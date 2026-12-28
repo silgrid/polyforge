@@ -10,12 +10,10 @@ export type LocatedView = { wi: string; step: string; round: number; session: st
 export type InterruptedMember = { step: string; session: string; seq: number; at: string; model?: string };
 export type MemberCrashpoint = 'beforeMemberWrite' | 'afterMemberWrite';
 
-/** A sync step with a brief runs as a session too. */
 export function memberSteps(header: LaneSnapshot['header']): string[] {
   return header.steps.filter(step => step.run === 'session' || (step.run === 'tool:sync' && !!step.brief)).map(step => step.id);
 }
 
-/** The member file lives beside work item state, outside the published capsule. */
 export class MemberStore {
   readonly #root: string;
   readonly #point?: (point: MemberCrashpoint, wi: string) => void;
@@ -62,7 +60,6 @@ export class MemberStore {
   }
 }
 
-/** A ledger dispatch or a replan is newer than a woken record and takes precedence. */
 export function ledgerTakesOver(ledger: readonly LedgerEntry[], step: string, seq: number): boolean {
   return ledger.some(entry => entry.seq > seq && (
     (entry.change.kind === 'step.started' && entry.change.step === step)
@@ -74,7 +71,6 @@ function hasMessages(messages: (session: string) => readonly unknown[], session:
   return messages(session).length > 0;
 }
 
-/** Undefined when it cannot be resumed. */
 export function previousSession(
   ledger: readonly LedgerEntry[], members: Members, step: string,
   messages: (session: string) => readonly unknown[],
@@ -90,7 +86,6 @@ export function previousSession(
   return last.change.session;
 }
 
-/** Recovery: ledger-winning and empty woken records are dropped; live members are reported once. */
 export function recoverWoken(
   ledger: readonly LedgerEntry[], members: Members, messages: (session: string) => readonly unknown[], reportLive: boolean,
 ) {
@@ -113,7 +108,6 @@ export function recoverWoken(
   return { changed, interrupted };
 }
 
-/** The current ledger step wins over a woken member; a woken member sees round zero. */
 export function locateSession(
   runs: Iterable<Run>, membersOf: (wi: string) => Members, session: string,
 ): LocatedView | undefined {

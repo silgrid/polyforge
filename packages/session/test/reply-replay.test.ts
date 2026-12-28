@@ -16,11 +16,9 @@ import { SessionStore } from '../src/store.ts';
 type Event = Record<string, unknown>;
 const opts = { timeout: 30_000 };
 
-/** Folds the reply as a page does (wire.ts agentEvent, SessionView's blocks). */
 function watch(host: SessionHost) {
   const events: Event[] = [];
   const stop = host.subscribe(event => events.push(event));
-  // Pi also starts the user's message.
   const starts = () => events.filter(event => event.type === 'message_start' && (event.message as Event).role === 'assistant').length;
   return { events, stop, starts };
 }
@@ -39,7 +37,6 @@ function page(events: Event[], id: string) {
   return { text: Object.values(blocks).join('\n'), stamp };
 }
 
-/** What the at-work line names (wire.ts `activity`). */
 const activityOf = (events: Event[], id: string) => events.flatMap(event => {
   const seen = agentEvent(event, id);
   return seen?.type === 'activity' || seen?.type === 'activity-end' ? [seen] : [];
@@ -53,7 +50,6 @@ async function root(t: TestContext) {
   return { dir, workspace, store: new SessionStore(join(dir, 'state')) };
 }
 
-/** The runtime holds each prompt: `emit` speaks for it. */
 async function held(t: TestContext) {
   const { workspace, store } = await root(t);
   const { id } = store.create('pi', workspace);
@@ -83,7 +79,6 @@ async function held(t: TestContext) {
   return { id, host, first, emit, delta };
 }
 
-// As Pi starts a reply: the whole message, content still empty.
 const piStart = (timestamp: number) => ({ type: 'message_start', message: { role: 'assistant', content: [], api: 'openai-completions',
   provider: 'zai', model: 'glm-5.3', usage: { input: 10, output: 0 }, stopReason: 'stop', timestamp } });
 
@@ -102,7 +97,6 @@ test('a watch that joins while a reply streams gets its start as it was, with th
     { type: 'thinking', thinking: '想' }, { type: 'text', text: '前半段，改过。' }, { type: 'thinking', thinking: '' }, { type: 'text', text: '第二块' },
   ] } }]);
   delta(3, '接着流。');
-  // The start's stamp keys the page's rate.
   const stamp = { timestamp: 1_764_900_000_000, provider: 'zai', model: 'glm-5.3' };
   assert.deepEqual(page(late.events, id), { text: '前半段，改过。\n第二块接着流。', stamp });
   assert.deepEqual(page(first.events, id), page(late.events, id));
@@ -138,7 +132,6 @@ test('a reply that ended is not sent again; the next one of the turn is; nothing
   delta(0, '第一段');
   emit({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: '第一段' }], timestamp: 1_764_900_000_000 } });
   emit({ type: 'tool_execution_start', toolCallId: 'read-1', toolName: 'read', args: { path: 'a.md' } });
-  // The turn runs on, but the recorded reply is the history's.
   assert.equal(host.status().running, true);
   assert.equal(watch(host).starts(), 0);
 
@@ -150,7 +143,6 @@ test('a reply that ended is not sent again; the next one of the turn is; nothing
   assert.equal(second.starts(), 1);
   assert.deepEqual(page(second.events, id), { text: '第二段', stamp: { timestamp: 1_764_900_005_000, provider: 'zai', model: 'glm-5.3' } });
 
-  // Claude leaves a reply without text unended.
   emit({ type: 'agent_settled' });
   assert.equal(host.status().running, false);
   assert.equal(watch(host).starts(), 0);
@@ -185,7 +177,6 @@ test('two watches joining one reply at different points each get it whole, once'
     message: { ...piStart(1_764_900_000_000).message, content: [{ type: 'text', text: '一二' }] } });
 });
 
-/** Undefined deletes. The homes, pf's data dir and the harness CLIs must lie under the test's own directory. */
 function withEnv(t: TestContext, vars: Record<string, string | undefined>) {
   const previous = Object.keys(vars).map(key => [key, process.env[key]] as const);
   for (const [key, value] of Object.entries(vars)) {
@@ -208,7 +199,6 @@ async function until(check: () => boolean, what: string) {
   }
 }
 
-/** The fixture CLI's `stream held` turn: a watch joins the reply mid-stream, another during the tool call after it. */
 async function harnessTurn(t: TestContext, harness: 'claude' | 'pi', adapter: Adapter, workspace: string, store: SessionStore) {
   const { id } = store.create(harness, workspace);
   const host = new SessionHost(store, store.sessions.get(id)!, adapter, workspace);
@@ -223,7 +213,6 @@ async function harnessTurn(t: TestContext, harness: 'claude' | 'pi', adapter: Ad
 
   const late = watch(host);
   const replayed = late.events.filter(event => event.type === 'message_start');
-  // Pi's fixture streams a summary, Claude's a thinking block with none.
   assert.deepEqual(replayed, [{ type: 'message_start', message: { ...original.message as Event,
     content: [{ type: 'thinking', thinking: harness === 'pi' ? '想一想' : '' }, { type: 'text', text: '前半段，' }] } }]);
   await writeFile(join(workspace, '.fixture-release'), '');
@@ -281,7 +270,6 @@ test('Claude: a watch joining while the model thinks, then while it writes a cal
   t.after(() => host.close());
   const first = watch(host);
   host.prompt('tool input stream');
-  // Claude thinks before it writes any text.
   await until(() => activityOf(first.events, id).some(item => item.type === 'activity' && item.kind === 'thinking'), 'thinking');
   assert.equal(first.starts(), 0);
   assert.deepEqual(activityOf(watch(host).events, id).map(item => item.type === 'activity' && item.kind), ['thinking']);
@@ -302,7 +290,6 @@ test('Pi: a watch joining mid-reply gets the reply so far under its own stamp; o
   await mkdir(home);
   withEnv(t, { PF_STATION_PI: executable, HOME: home, POLYFORGE_DATA_DIR: join(dir, 'pf data'), PI_CODING_AGENT_DIR: undefined,
     PATH: [dirname(process.execPath), process.env.PATH].filter(Boolean).join(delimiter) });
-  // The fixture is no Pi the Bundle extensions could check.
   const pi = createPiAdapter(undefined, { launch: async () => undefined, startFailed: async () => false, status: async () => ({ state: 'enabled' }) });
   const message = await harnessTurn(t, 'pi', pi, workspace, store);
   assert.equal(message.provider, 'fixture');

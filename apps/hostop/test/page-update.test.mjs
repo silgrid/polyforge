@@ -1,4 +1,3 @@
-// A real update from the page: an installed host downloads the next version, hostop swaps it, the page follows over HTTP.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
@@ -18,7 +17,6 @@ const [installed, next, broken] = [1, 2, 3].map(n => `0.3.0-dev.20261226.${n}`);
 const options = { skip: process.platform !== 'linux', timeout: 180_000 };
 const arch = process.arch === 'arm64' ? 'arm64' : 'amd64';
 
-// Short: the engine's socket lies below it.
 const dir = realpathSync(mkdtempSync(join(tmpdir(), 'pu-'))), home = join(dir, 'home');
 const install = join(home, '.local/lib/polyforge'), host = join(home, '.local/state/polyforge/station/host');
 const served = new Map(), channel = updateChannel();
@@ -28,13 +26,12 @@ let base, cookie;
 const json = path => JSON.parse(readFileSync(join(host, path), 'utf8'));
 const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
-/** Three consecutive free ports, below those the system hands out. */
 async function freePorts() {
   for (;;) {
     const port = 20_000 + 5 * Math.floor(Math.random() * 2_000);
     const three = [port, port + 1, port + 2].map(at => createServer().listen(at, '127.0.0.1'));
     try { await Promise.all(three.map(server => once(server, 'listening'))); return port; }
-    catch { /* try others */ }
+    catch {}
     finally { for (const server of three) server.close(); }
   }
 }
@@ -44,7 +41,6 @@ async function build(tree) {
   copyFileSync(process.execPath, join(tree, 'runtime/bin/node'));
   execFileSync(process.execPath, [join(repo, 'apps/station/bundle/build-station.mjs'), '--out', join(tree, 'station'), '--version', installed]);
   execFileSync(process.execPath, [join(repo, 'apps/pf/scripts/build.mjs'), '--outfile', join(tree, 'bin/pf.mjs'), '--version', installed]);
-  // Only the account's home is redirected: every path of the host follows from it.
   await buildHostop(join(tree, 'hostop/hostop.mjs'), [{ name: 'fixture-account', setup(builder) {
     builder.onResolve({ filter: /^\.\/linux\.ts$/ }, () => ({ path: 'fixture', namespace: 'fixture' }));
     builder.onLoad({ filter: /./, namespace: 'fixture' }, () => ({ resolveDir: dir, contents: `
@@ -167,7 +163,6 @@ test('a version that fails goes back and is not offered again', options, async t
   assert.deepEqual(await answer('/api/host/update/candidate'), { version: broken, channel: 'dev' });
   assert.equal((await call('/api/host/update', 'POST')).status, 200);
   const end = (await follow(t.signal)).at(-1);
-  // Without a reason of the host's, the page writes its own sentence for a rollback.
   assert.deepEqual([end.status, end.op.to, end.reason], ['rolled-back', broken, undefined], JSON.stringify(end));
   assert.ok(end.events.some(({ step, code }) => step === 'migrate' && code === 'aihub-migrate-failed'));
   assert.equal((await answer('/api/version')).version, version);

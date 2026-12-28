@@ -1,5 +1,4 @@
 // carries: packages/host/src/harnesses.ts
-// set/unset and present/absent only, never a value.
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -27,7 +26,6 @@ function setEnv(t: TestContext, vars: Record<string, string | undefined>) {
   }
 }
 
-/** claudeConfigDir() follows process.env.HOME. */
 async function tempHome(t: TestContext) {
   const home = await tempDir(t, 'pf-hf-home-');
   const ccDir = join(home, '.claude');
@@ -48,7 +46,6 @@ const cellOf = (over: Partial<HarnessCell>): HarnessCell => ({
   profile: '', ...over,
 });
 
-/** Appends one line to `count` per run. */
 async function fakeClaude(dir: string, name: string, line: string, count: string) {
   const bin = join(dir, name);
   await writeFile(bin, `#!/bin/sh\necho x >> '${count}'\necho '${line}'\n`, { mode: 0o755 });
@@ -57,7 +54,6 @@ async function fakeClaude(dir: string, name: string, line: string, count: string
 
 const runs = async (count: string) => (await readFile(count, 'utf8').catch(() => '')).split('\n').filter(Boolean).length;
 
-/** Equal only when no key is unknown or zero-but-set. */
 function assertWireShape(status: cli.HarnessStatus) {
   assert.deepEqual(JSON.parse(marshal(cli.HarnessStatus, status)), JSON.parse(JSON.stringify(status)));
 }
@@ -96,7 +92,6 @@ test('TestHarnessStatusesNeverCarryValues: claude found and verified, set/unset 
   await harnesses.statuses(cell);
   assert.equal(await runs(count), 1);
 
-  // A new mtime/ctime is probed again; one older than the minimum is found, not verified.
   await new Promise(resolve => setTimeout(resolve, 20));
   await fakeClaude(dir, 'claude', '2.1.325 (Claude Code)', count);
   const older = (await harnesses.statuses(cell)).claude;
@@ -170,11 +165,9 @@ test('TestClaudeConfigFacts: the operator settings.json env facts, harness dirs,
   assert.ok(!JSON.stringify(cl).includes('SENTINEL'), 'the facts carry the token value');
   assertWireShape(cl);
 
-  // The official pair: an oat token, no BASE_URL.
   await writeSettings(JSON.stringify({ env: { ANTHROPIC_AUTH_TOKEN: token } }));
   assert.equal((await probe()).settings_warning, undefined);
 
-  // A CLAUDE_CONFIG_DIR in the env block would move the steps' sessions.
   await writeSettings('{"env":{"ANTHROPIC_AUTH_TOKEN":"tok-SENTINEL","CLAUDE_CONFIG_DIR":"/cfg"}}');
   const configDirWarning = `the env block of ${settings} sets CLAUDE_CONFIG_DIR: remove it — claude steps run on ${ccDir} ` +
     'and the daemon reads their sessions there, while the env block value would move them';
@@ -184,12 +177,10 @@ test('TestClaudeConfigFacts: the operator settings.json env facts, harness dirs,
   const both = (await probe()).settings_warning ?? '';
   assert.ok(both.includes('rejected') && both.includes(`; ${configDirWarning}`), both);
 
-  // The adapter's own switches: the same value is harmless.
   await writeSettings('{"env":{"ANTHROPIC_AUTH_TOKEN":"tok-SENTINEL","CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC":"1","DISABLE_AUTOUPDATER":"1"}}');
   assert.equal((await probe()).settings_warning, undefined);
   await writeSettings('{"env":{"ANTHROPIC_AUTH_TOKEN":"tok-SENTINEL","CLAUDE_CODE_ENABLE_TASKS":"true","CLAUDE_CODE_HARBOR_KITE":"1",' +
     '"CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH":"3","CLAUDE_CODE_STARTUP_FAILURE_RESULTS":"0"}}');
-  // In the adapter's order, never their values.
   assert.equal((await probe()).settings_warning, `the env block of ${settings} sets CLAUDE_CODE_HARBOR_KITE, ` +
     'CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH, CLAUDE_CODE_STARTUP_FAILURE_RESULTS, CLAUDE_CODE_ENABLE_TASKS to another value ' +
     "than the claude adapter's: the env block wins over the step's environment, so claude steps lose that switch — " +
@@ -240,7 +231,6 @@ test('TestClaudeVersionAtLeast: a minimum, not an allowlist — re-based on the 
     '': false, abc: false, '2.1.x': false, 'v2.1.326': false, '2..1': false,
   };
   for (const [v, want] of Object.entries(table)) assert.equal(claudeVersionAtLeast(v, minimum), want, `claudeVersionAtLeast(${JSON.stringify(v)})`);
-  // Shorter versions are padded with zeros.
   assert.equal(claudeVersionAtLeast('2.1.326', 'x'), false);
   assert.equal(claudeVersionAtLeast('2.1', '2.1.0'), true);
 });
@@ -268,7 +258,6 @@ test('TestW85HarnessCellFacts: pi credential set/unset, config roots, no per-Cel
   assert.equal(hs.claude.credentials_file, 'present');
   assert.ok(!JSON.stringify(hs).includes('SENTINEL'), 'the harness facts carry a credential value');
 
-  // Every Cell uses the Settings › Harness credentials.
   const named = await harnesses.statuses(cellOf({ harnessRoot: root, profile: 'beta' }));
   for (const h of [named.pi, named.claude]) {
     assert.ok(!('source' in h) && !('source_kind' in h), JSON.stringify(h));

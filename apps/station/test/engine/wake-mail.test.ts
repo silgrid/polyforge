@@ -119,7 +119,6 @@ async function world(t: TestContext, options: {
   });
   const acpStart = acp.start.bind(acp);
   acp.start = async input => { exits.set(input.id!, input.onExit as never); return acpStart(input); };
-  // The fixture logs a prompt a moment after the letter in it counts as delivered: wait for the text, then read.
   const acpPrompts = async () => (await readFile(acpLog, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean)
     .map(line => JSON.parse(line)).filter(e => e.kind === 'recv' && e.message?.method === 'session/prompt')
     .map(e => e.message.params.prompt[0].text as string);
@@ -814,7 +813,6 @@ test('a current step reply waits while another member is being woken', async t =
   await until(() => w.held.some(turn => turn.step === 'alpha'), 'alpha held');
   const sent = await w.sendButler('beta', 'wake beta');
   await until(() => w.startGates.size === 1, 'beta wake starting');
-  // Drop the letter while the wake is still in flight so only "being woken" can keep alpha alive.
   await w.station.mailbox.failPending(`session:${w.fixed('beta')}` as never, 'test', () => true);
   w.held.find(turn => turn.step === 'alpha')!.release();
   await tick(100);

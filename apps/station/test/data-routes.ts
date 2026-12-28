@@ -1,4 +1,3 @@
-// Serves one route alone with a stub WorkspaceScope, the way station.ts does after its login and same-origin checks.
 import { once } from 'node:events';
 import { createServer, request, type IncomingHttpHeaders } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -9,7 +8,6 @@ import type { RouteHandler } from '../src/faces/page.ts';
 
 export const unregistered = '未登记的工作空间。';
 
-/** pairs undefined = pf unreadable; a workspace outside the registered ones is a 404, as the real scope answers it. */
 export function stubScope(pairs: Pair[] | undefined, registered = [...new Set(pairs?.map(pair => pair.workspace))]) {
   const state = { pairs, asked: [] as (string | undefined)[] };
   const scope: WorkspaceScope = {
@@ -70,7 +68,6 @@ export async function serveRoute(t: TestContext, handler: RouteHandler) {
 
   return {
     raw, bytes,
-    /** Logs the current session out: its pending requests fail their next verify. */
     logout() { revoked.add(session); session = `${session}+`; },
     switchSession(name: string) { session = name; },
   };

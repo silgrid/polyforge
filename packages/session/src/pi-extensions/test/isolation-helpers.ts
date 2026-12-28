@@ -11,7 +11,6 @@ export const gitIn = (cwd: string, ...args: string[]) =>
   execFileSync('git', ['-c', 'user.email=t@example.com', '-c', 'user.name=T', '-c', 'init.defaultBranch=main', '-C', cwd, ...args],
     { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' } }).trim();
 
-/** A root with a workspace `ws` holding a committed repository `ws/repo` (README.md, src/a.txt). */
 export async function workstation(t: Context) {
   const root = realpathSync(await mkdtemp(join(tmpdir(), 'pf-isolation-')));
   later(t, () => rm(root, { recursive: true, force: true }));

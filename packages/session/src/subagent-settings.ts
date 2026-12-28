@@ -1,6 +1,3 @@
-// The settings package's files hold the subagent settings; what is read from them is published where the Pi extensions
-// and Claude starts read it.
-
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { isCandidateHarness as isHarness, type Catalog, type Harness } from '@polyforge/contract';
 import type { ConfigFile } from '@polyforge/settings';
@@ -28,7 +25,6 @@ function isModelChoice(value: unknown): value is PiModelChoice {
   return value === 'parent' || value === 'default';
 }
 
-/** Each harness's fields: how a stored value is read and how a written string becomes one. */
 const FIELDS: Partial<Record<Harness, Record<string, { read(value: unknown): boolean; parse(value: string): unknown }>>> = {
   pi: {
     enabled: { read: value => typeof value === 'boolean', parse: value => value === 'true' ? true : value === 'false' ? false : undefined },
@@ -58,12 +54,10 @@ function readDefaultChain(file?: ConfigFile) {
 
 export function createSubagentSettings({ state, dataRoot, file, catalog, claudeCatalog }: {
   state: string; dataRoot: string; file?: ConfigFile; catalog: () => Promise<Catalog | null>;
-  /** Claude Code's model catalog, read only when its subagent model (or a type's) is the host default chain. */
   claudeCatalog?: () => Promise<Catalog | null>;
 }) {
   let writing: Promise<unknown> = Promise.resolve();
 
-  /** The default chain, and Pi's catalog only when that chain is chosen (a catalog read starts a Pi probe); likewise Claude's. */
   async function context(choice: PiModelChoice, claude?: Data, types?: TypesListing) {
     const piTypes = types ? typesNameDefault(types, 'pi') : false;
     const claudeTypes = types ? typesNameDefault(types, 'claude') : false;
@@ -72,20 +66,15 @@ export function createSubagentSettings({ state, dataRoot, file, catalog, claudeC
     return { chain, models, claudeModels };
   }
 
-  /**
-   * Writes Pi's effective values where the extension reads them, unless the file already says so. With nothing saved
-   * and no copy there, the defaults apply already and nothing is written under HOME. Throws what the write throws.
-   */
   function publish(rows: Stored['rows'], effective: Effective, force = false, typeModel?: SubagentModel | null): void {
     const file = subagentSettingsFile(dataRoot);
     const values = piValues(rows.pi);
-    // A null default tells the extension to fall back to the parent and say so.
     const chain = typeModel === undefined ? {} : { default: typeModel };
     const text = `${JSON.stringify({ subagents: { enabled: values.enabled, limit: values.limit, model: publishedModel(effective), ...chain } })}\n`;
     const present = existsSync(file);
     if (!force && !present && !Object.keys(rows.pi ?? {}).length && typeModel === undefined) return;
     if (present) {
-      try { if (readFileSync(file, 'utf8') === text) return; } catch { /* rewritten below */ }
+      try { if (readFileSync(file, 'utf8') === text) return; } catch {}
     }
     mkdirSync(dataRoot, { recursive: true, mode: 0o700 });
     writeFileAtomic(file, text);
@@ -112,7 +101,6 @@ export function createSubagentSettings({ state, dataRoot, file, catalog, claudeC
     };
   }
 
-  /** `force`: write Pi's (or Claude's) file even with nothing saved. publishAll throws what a write throws. */
   async function resolveAndPublish(rows: Stored['rows'], force: { pi?: boolean; claude?: boolean }, verify?: () => void) {
     const types = readTypes(dataRoot);
     const { chain, models, claudeModels } = await context(piValues(rows.pi).model, rows.claude, types);
@@ -145,10 +133,8 @@ export function createSubagentSettings({ state, dataRoot, file, catalog, claudeC
       verify();
       return result;
     },
-    /** At start and after the host default chain changed: republishes; failures go to stderr. */
     refresh(): Promise<void> {
       const done = writing.then(() => {
-        // Nothing saved and nothing published: the defaults apply already; no pf or Pi is asked.
         const { rows } = loadSubagentSettings(state);
         if (!Object.keys(rows.pi ?? {}).length && !existsSync(subagentSettingsFile(dataRoot)) &&
           !claudePublished(dataRoot, rows.claude) && !readTypes(dataRoot).files.length) return;
@@ -173,7 +159,6 @@ export function createSubagentSettings({ state, dataRoot, file, catalog, claudeC
         const { rows, damaged } = loadSubagentSettings(state);
         const next: Stored['rows'] = { ...rows, [id]: { ...rows[id], [rawField]: parsed } };
         const { chain, effective, claudeEffective, publishAll, types } = await resolveAndPublish(next, { pi: id === 'pi', claude: id === 'claude' }, verify);
-        // Published first: a setting the extension (or a Claude start) cannot read is not reported as saved.
         try {
           publishAll();
         } catch { throw new PfError('HTTP-503', saveFailure); }

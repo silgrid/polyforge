@@ -1,8 +1,3 @@
-// Node built-ins only, so the leaf packages (harness) can import it.
-// One lookup rule everywhere: a name with a slash is checked as it is; a bare name is searched in PATH's absolute
-// directories in order (a relative or empty entry never resolves one), and the first executable regular file wins,
-// links followed.
-
 import { accessSync, constants, statSync } from 'node:fs';
 import { access, stat } from 'node:fs/promises';
 import { delimiter, isAbsolute, join } from 'node:path';
@@ -33,7 +28,6 @@ function candidates(file: string, path: string): string[] {
   return path.split(delimiter).filter((dir) => isAbsolute(dir)).map((dir) => join(dir, file));
 }
 
-/** `path` is a PATH value; null = not found. */
 export function lookPathSync(file: string, path: string): string | null {
   return candidates(file, path).find(isExecutableSync) ?? null;
 }
@@ -43,14 +37,13 @@ export async function lookPath(file: string, path: string): Promise<string | nul
   return null;
 }
 
-/** KEY=VALUE entries; an undefined value is left out. */
 export function environ(env: Readonly<Record<string, string | undefined>> = process.env): string[] {
   const out: string[] = [];
   for (const [k, v] of Object.entries(env)) if (v !== undefined) out.push(`${k}=${v}`);
   return out;
 }
 
-/** A later duplicate wins. An entry without a key (no '=' or a leading one) is dropped: node cannot pass it on. */
+/** A later duplicate wins; node cannot pass an entry without a key on. */
 export function envObject(list: readonly string[]): Record<string, string> {
   const out: Record<string, string> = {};
   for (const kv of list) {

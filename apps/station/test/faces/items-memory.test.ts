@@ -27,7 +27,6 @@ const projectedRow = {
   id: 'mem_first', title: 'Read-only memory', project: 'polyforge', type: 'doc.design', updatedAt: row.updated_at,
 };
 
-/** `recall`: the memory search. `exit`: a refusal. `wait`: JSON once a release file appears. */
 type Reply = { kind: 'json'; body: unknown } | { kind: 'exit' | 'bad-json' | 'bad-utf8' | 'timeout' } | { kind: 'wait'; release: string; body: unknown };
 const json = (body: unknown): Reply => ({ kind: 'json', body });
 
@@ -53,13 +52,11 @@ async function fixture(t: TestContext) {
       default: return refuse('CORE-404', `fixture: no ${verb} reply`);
     }
   };
-  // pf shows a memory as its metadata with the body as `content`: the metadata read, then the body read.
   station.hub('GET', '/api/v1/memories/{id}', answer('memory', (body, req) => {
     const { content, ...meta } = body as Record<string, unknown>;
     if (req.query.get('format') !== 'content') return ok(meta);
     return typeof content === 'string' ? { text: content } : refuse('MEM-404', 'fixture: no body');
   }));
-  // Registered after the memory row: the search path matches the {id} pattern too, and the latest registration wins.
   station.hub('GET', '/api/v1/memories/search', answer('recall', body => ok(body)));
   station.hub('GET', '/api/v1/projects/{p}', answer('projects', body => ok(body)));
   const scope = { profile: 'cell-1', project: 'polyforge', cwd };

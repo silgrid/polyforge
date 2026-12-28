@@ -1,5 +1,4 @@
-// An engine without pages: `node --conditions=source apps/station/test/engine/main.ts <engine flags>`. It never forks:
-// the engine host judges the socket's listener by pid.
+// Usage: node --conditions=source apps/station/test/engine/main.ts <engine flags>. Never forks: the socket's listener is judged by pid.
 
 import { homedir } from 'node:os';
 import { ENGINE_EXIT, EngineRefusal, createEngine } from '../../src/engine/host.ts';
@@ -12,7 +11,6 @@ export interface MainIO {
   home: string;
   cwd: string;
   stderr: { write(s: string): unknown };
-  /** Tests pass a stub. */
   onSignal?: (handler: (signal: NodeJS.Signals) => void) => () => void;
 }
 
@@ -22,7 +20,7 @@ function processSignals(handler: (signal: NodeJS.Signals) => void): () => void {
     for (const s of sigs) process.off(s, once);
   };
   const once = (s: NodeJS.Signals): void => {
-    stop(); // one shot: a second signal takes the default disposition and aborts the waits hard
+    stop();
     handler(s);
   };
   for (const s of sigs) process.on(s, once);
@@ -33,7 +31,6 @@ const SIGNAL_TEXT: Readonly<Record<string, string>> = { SIGTERM: 'terminated (si
 
 export async function main(argv: readonly string[], io: MainIO): Promise<number> {
   const log = (line: string): void => void io.stderr.write(`${line}\n`);
-  // A station reads the Cells' AIHub keys and talks to AIHub with them: never from inside a workflow step.
   if (io.env['PF_WI_ID'] && io.env['PF_DAEMON_ID']) {
     log('pf daemon: refused inside a workflow step (PF_WI_ID and PF_DAEMON_ID are set): only a human\'s session runs the daemon');
     return ENGINE_EXIT.FAILURE;
@@ -81,6 +78,5 @@ export async function main(argv: readonly string[], io: MainIO): Promise<number>
 
 if (import.meta.main) {
   const code = await main(process.argv.slice(2), { env: process.env, home: homedir(), cwd: process.cwd(), stderr: process.stderr });
-  // Nothing the run left (a detached step agent is its own session) may hold the process.
   process.exit(code);
 }

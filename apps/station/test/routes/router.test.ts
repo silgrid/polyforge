@@ -104,7 +104,6 @@ test('ServeMux answers: 404 for no path, 405 with Allow for another method, HEAD
   assert.equal(m.text, 'Method Not Allowed\n');
   assert.equal(m.headers['allow'], 'POST');
   assert.equal((await call(router, 'DELETE', '/jobs/wi_1/overrides')).headers['allow'], 'GET, HEAD, POST');
-  // A Host row's other method goes to the Cell's table, then the Allow of both tables answers 405.
   const d = await call(router, 'GET', '/ops/pause');
   assert.equal(d.status, 405);
   assert.equal(d.headers['allow'], 'POST');

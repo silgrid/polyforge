@@ -12,15 +12,6 @@ import { BUILTIN_PROFILES } from './pi-extensions/subagents/profiles.ts';
 import type { SubagentModel } from './pi-extensions/subagents/settings.ts';
 import { writeFileAtomic } from '@polyforge/settings';
 
-/**
- * The custom subagent types both harnesses share, one Markdown file each in `<data root>/agents/`
- * (pi-extensions/subagents/agent-files.ts, PROTOCOL.md §10). Pi reads the directory itself on every Agent call; the host
- * publishes only what Pi cannot resolve alone, the host default chain's Pi model. Claude Code gets the types with
- * `claude-tools` compiled into `<data root>/claude-agents.json`, the `--agents` file of every native Claude start; no such
- * type, no file. Both are rewritten whenever the settings are published: at start, on every read of the settings route,
- * after a type or the host default chain was saved.
- */
-
 const PIECE = { pi: 'Pi', claude: 'Claude Code' } as const;
 
 export interface TypesListing { dir: string; files: AgentFile[]; truncated: boolean }
@@ -29,7 +20,6 @@ export function readTypes(dataRoot: string): TypesListing {
   return listAgentFiles(dataRoot);
 }
 
-/** Whether a valid type runs `harness` on the host default chain (`model: default`; a harness-specific model wins). */
 export function typesNameDefault(listing: TypesListing, harness: 'pi' | 'claude'): boolean {
   return listing.files.some(({ type }) => type?.model === 'default' &&
     (harness === 'pi' ? type.piTools && !type.piModel : type.claudeTools && !type.claudeModel));
@@ -60,7 +50,7 @@ export function publishClaudeAgents(dataRoot: string, agents: Record<string, Cla
     return;
   }
   const text = `${JSON.stringify(agents)}\n`;
-  try { if (readFileSync(file, 'utf8') === text) return; } catch { /* written below */ }
+  try { if (readFileSync(file, 'utf8') === text) return; } catch {}
   mkdirSync(dataRoot, { recursive: true, mode: 0o700 });
   writeFileAtomic(file, text);
 }
@@ -98,11 +88,6 @@ export function typesSnapshot(listing: TypesListing, pi: SubagentModel | null, c
   };
 }
 
-/**
- * Saves a type from the page: `{action:'save', type:{…}, previous?}` (previous: the name it had, for a rename) or
- * `{action:'delete', name}`. Field errors are a 400 with `fields` (field → message); an existing other type of that
- * name is a 409.
- */
 export function writeType(dataRoot: string, input: Data): { saved?: string; deleted?: string } {
   const dir = join(dataRoot, AGENTS_DIR);
   if (input.action === 'delete') {
@@ -130,11 +115,10 @@ export function writeType(dataRoot: string, input: Data): { saved?: string; dele
   const file = join(dir, `${type.name}.md`);
   const renamed = previous !== undefined && previous !== type.name;
   if ((previous === undefined || renamed) && existsSync(file)) throw failure(409, `已经有名为 ${type.name} 的类型。`);
-  // The unknown keys of the file it replaces are kept as written.
   let extra = '';
   const old = join(dir, `${previous ?? type.name}.md`);
   if (previous !== undefined) {
-    try { extra = parseAgentFile(`${previous}.md`, readFileSync(old, 'utf8')).extra; } catch { /* a new file */ }
+    try { extra = parseAgentFile(`${previous}.md`, readFileSync(old, 'utf8')).extra; } catch {}
   }
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   writeFileAtomic(file, serializeAgent(type, extra));

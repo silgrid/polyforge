@@ -153,7 +153,7 @@ test('fixture HTTP defaults persist and reach both runtimes only through new ses
   };
   assert.deepEqual(await findGateway(), { value: gatewayValue, label: 'Custom Model · 新网关名' });
   assert.doesNotMatch(JSON.stringify(savedGateway), /fixture-secret|fixture\.example/);
-  await writeFile(nativePaths[1], '{'); // A failed connection metadata read must not disable defaults.
+  await writeFile(nativePaths[1], '{');
   assert.deepEqual(await findGateway(), { value: gatewayValue, label: 'Custom Model · 第三方网关' });
   await writeFile(nativePaths[1], native);
   managedModel = undefined;
@@ -225,8 +225,6 @@ test('fixture HTTP defaults persist and reach both runtimes only through new ses
   assert.equal(runtime.runtime.effort, undefined);
   assert.equal((await permissions()).active.id, 'ask');
   const log = (await readFile(env.PF_STATION_CLAUDE_FIXTURE_LOG, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
-  // The sub-agent nesting limit (adapters/claude-subagents.ts) and the session rules (adapters/session-rules.ts) sit in
-  // between.
   const launch = log.find(row => row.kind === 'launch').args.slice(7, 17);
   const rules = createHash('sha256').update(launch[7]).digest('hex');
   assert.deepEqual(launch.with(7, rules), ['--model', 'opus', '--effort', 'max',

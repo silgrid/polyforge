@@ -17,36 +17,23 @@ import { firstWords, toolResultText } from './store.ts';
 import type { Session, SessionStore, ToolProjection } from './store.ts';
 import { backgroundTask, subagentProjection, toolArgs, toolDiff } from './tool-projection.ts';
 
-// `resumeAt` and `cut` belong to a Claude 「从此处编辑」: the runtime starts with a truncating resume, and the history
-// projection is cut before row `cut` once Claude's own output shows it took the new turn; until then the prompt it echoed
-// is held (`echo`). `exited` is told when the runtime has exited.
 type RuntimeSlot = {
   starting?: Promise<Runtime>; runtime?: Runtime; retiring?: boolean;
-  /** The start in progress is the 「/」 palette's (commands): a prompt sent meanwhile waits for it instead of being refused. */
   listing?: boolean;
   resumeAt?: string; cut?: string; echo?: Data; exited?: () => void;
 };
-// Events a runtime emits by itself around a prompt, before the native harness has answered anything.
 const ownEvents = new Set(['connected', 'agent_start', 'queue_update', 'prompt_error', 'background_task']);
-// `saved` is the call's last stored row. A sub-agent that outlives its call appends one final row. `startedAt` is when
-// the call's first frame arrived (epoch ms).
 type ToolCall = { toolKey: string; toolName: string; ended: boolean; saved: ToolProjection; agentSaved?: boolean; startedAt: number };
 export type DispatchBoundary = {
-  /** Returns at most the next input for a continuable Step's normal response boundary; undefined settles. */
   beforeSettle(id: string, turn: { token: string; dispatch?: string }): Promise<NextDispatchInput | undefined>;
-  /** Whether the Step's local watch has already ended (timeout/overtime), so no continuation may be sent. */
   stopped?(id: string): boolean;
-  /** Restores the tracker's model wait for the continued request without resetting step start or budget. */
   requestStarted?(id: string): void;
 };
-/** `reply`: the assistant reply streaming now, which a watch that joins gets whole (subscribe). `since`: when it was
- * asked for, then when it started. */
 type Turn = {
   token: string;
   started: boolean;
   boundary?: boolean;
   hasError?: boolean;
-  /** The initial or continued prompt write is in flight: runtime events wait in `buffered` until it succeeds. */
   writePending?: boolean;
   buffered?: Data[];
   abortRequested: boolean;
@@ -59,27 +46,15 @@ type Turn = {
   sendId?: string;
   dispatch?: string;
 };
-/** A local opening reservation: the token names this run, never a persistent address. */
 export type HostReservation =
   | { outcome: 'accepted'; token: string; start(onCommitted?: () => void): Promise<void> }
   | { outcome: 'deferred'; reason: string; detail: string }
   | { outcome: 'refused'; reason: string; detail: string };
 type KeptRead<T> = { result: Promise<T | null>; account: string | undefined; expiresAt: number };
 type Dialog = { nativeId: string; event: Data };
-/** `seq`: the event's place in the session's journal; a watch's replay of the session's state comes without one. */
 type Listener = (event: Data, seq?: number) => void;
-/**
- * The newest session events a page whose connection dropped can catch up from (event-stream.ts, a watch's `since`):
- * at most this many, and at most this many characters of their JSON; the oldest go first. A page that missed more reads
- * the history again.
- */
 export const journalEvents = 2000;
 export const journalBytes = 2 * 1024 * 1024;
-/**
- * Progress a later frame of the same call replaces whole: a call's partial result and a sub-agent's snapshot. The first
- * one in a quiet stretch goes out at once; those that follow within coalesceMs wait, the latest per call, until the
- * stretch ends or any other event goes out, which they precede.
- */
 const coalescedTypes = new Set(['tool_execution_update', 'subagent_update']);
 export const coalesceMs = 150;
 
@@ -87,10 +62,8 @@ const claudeRules = '规则已下发，由 Claude 执行。';
 const queuePreviewItems = 20;
 const queuePreviewText = 200;
 const agentCallMemory = 256;
-// The adapters word an unexpected exit `<harness> exited (<signal or code>)`: SIGKILL, or 137 from a wrapper whose child
-// was killed, is what the kernel's OOM killer leaves (host-memory.ts tells the pages when it was).
+// 137 comes from a wrapper whose child was killed; both are what the kernel's OOM killer leaves.
 const killedExit = /\bexited \((?:SIGKILL|137)\)/;
-/** An event type the 调试 panel shows as it is; any other reads `other`. */
 const plainEventType = /^[a-z_]{1,40}$/;
 const killedMessage = '会话运行时被系统强制结束（SIGKILL），本轮未完成。可能因为内存不足。';
 const noHarnessCommands = '工作流编辑会话和管家会话不提供扩展命令与技能。';
@@ -110,14 +83,8 @@ export class SessionHost {
   private dispatching = false;
   private delivering = false;
   private controlling = false;
-  /**
-   * The page's request IDs (its Idempotency-Key) of the prompt and the messages delivered into this turn that no user
-   * message has taken yet: the page matches its own copy of a message to the runtime's by it.
-   */
   private sends: { id: string; text?: string; prompt?: true }[] = [];
-  /** Events arriving while a delivery is in flight are held until it confirms or fails. */
   private echoBuffered: Data[] = [];
-  /** The token of the just-finished turn: its trailing duplicate settlement may publish without settling again. */
   private lastTurnToken?: string;
   private settledBoundaryToken?: string;
   private catalogRead?: KeptRead<Catalog>;
@@ -126,34 +93,20 @@ export class SessionHost {
   private closed = false;
   private exiting = false;
   private readonly listeners = new Set<Listener>();
-  /** Names this host's journal: a seq of another epoch (a restarted service, a host made again) means nothing here. */
   readonly epoch = randomUUID();
   private seq = 0;
-  // The progress frames waiting for their stretch to end, by type and call (publish), and the stretch's timer.
   private readonly progress = new Map<string, Data>();
   private holding?: ReturnType<typeof setTimeout>;
   private readonly journal: { seq: number; event: Data; size: number }[] = [];
   private journalSize = 0;
   private readonly dialogs = new Map<string, Dialog>();
-  // The runtime's background work still running, by task id. It lives at most as long as the runtime that runs it.
   private readonly background = new Map<string, BackgroundTask>();
-  // The calls of this runtime's sub-agents that can report after their turn, by tool call id: a background one still
-  // running (Claude's run after its launch receipt ended the turn) and one the runtime named (`agent.agentId`), which
-  // the main agent can wake after it ended (Claude's SendMessage); each end is saved with the call's card. The latest
-  // agentCallMemory.
   private readonly agentCalls = new Map<string, ToolCall>();
-  // The 调试 panel's (debug()), each only assigned on a path that already runs: when the runtime last became starting,
-  // ready or retiring; how many starts; the last event and the last exit.
   private runtimeAt?: number;
   private starts = 0;
   private lastEvent?: { type: string; at: number };
   private lastExit?: { at: number; killed: boolean };
 
-  /**
-   * `onKilled`: the runtime was killed (SIGKILL), so the host's memory events are read at once rather than at the next poll.
-   * `onBackground`: each background work report this host publishes, also to pages that do not watch the session.
-   * `env`: variables each runtime of this session starts with (RuntimeInput.env).
-   */
   constructor(store: SessionStore, session: Session, adapter: Adapter, workspace: string | (() => string), onKilled?: () => void,
     onBackground?: (task: BackgroundTask) => void, env?: Readonly<Record<string, string>>, onRow?: (event: Data) => void,
     onIdle?: () => void, boundaryPort?: DispatchBoundary, onDeliverable?: () => void) {
@@ -183,10 +136,6 @@ export class SessionHost {
   private readonly env?: Readonly<Record<string, string>>;
   private readonly exitWatchers = new Set<() => void>();
 
-  /**
-   * Calls `listener` each time a runtime of this session exits on its own (a crash, a kill), idle or not; a close the
-   * host asked for is no such exit. The butler supervisor restarts its sessions by it.
-   */
   watchExit(listener: () => void): () => void {
     this.exitWatchers.add(listener);
     return () => this.exitWatchers.delete(listener);
@@ -195,8 +144,6 @@ export class SessionHost {
   status() {
     const running = this.turn !== undefined;
     const awaitingInput = this.dialogs.size > 0;
-    // The lease carries the last usage, since an idle client does not open the event stream; and how much background work
-    // runs, so a page opening the idle session watches it for that work (its watch replays it, subscribe).
     const { contextUsage, usageStats } = this.session;
     return { running, awaitingInput, interrupted: !running && this.session.inFlight, ...(contextUsage ? { contextUsage } : {}),
       ...(usageStats ? { usageStats } : {}), ...(this.working ? { background: this.working } : {}) };
@@ -204,18 +151,12 @@ export class SessionHost {
 
   get held(): boolean { return this.holds().length > 0; }
 
-  /** Whether a reservation could succeed right now; the workspace authorization is not checked. */
   openingAvailable(): boolean {
     const slot = this.slot;
     return !this.exiting && !this.forkLock && !this.turn && !this.dispatching && !this.delivering && !this.controlling &&
       !slot?.retiring && !(slot?.starting && !slot.listing);
   }
 
-  /**
-   * What holds the session now, read synchronously from this host's fields and the runtime's options() (an in-memory
-   * report, no I/O). Neither its directory nor the login is checked: a session whose directory went away runs nothing,
-   * and only what runs may hold off maintenance.
-   */
   holds(): SessionHold[] {
     const slot = this.slot;
     const flags: Record<SessionHold, unknown> = {
@@ -235,7 +176,6 @@ export class SessionHost {
 
   backgroundTasks(): BackgroundTask[] { return [...this.background.values()]; }
 
-  /** Whether the next prompt leaves the runtime's account for the one in use now (onAccountInUse). */
   get leavesAccount(): boolean {
     const runtime = this.slot?.runtime;
     return Boolean(runtime && runtime.account !== this.adapter.account?.().key && !runtime.permissionsBusy?.());
@@ -243,14 +183,8 @@ export class SessionHost {
 
   get backgroundRunning(): boolean { return this.working > 0; }
 
-  /** How much background work runs now: a timer waiting for its time (`kind: 'cron'`) runs nothing. */
   private get working(): number { return [...this.background.values()].filter(task => task.kind !== 'cron').length; }
 
-  /**
-   * The 调试 panel's row (debug-snapshot.ts), read in memory and changing nothing; the queue's two counts,
-   * never its previews. `watchers` counts the listeners: event-stream.ts's watches are the only subscribers, so another
-   * subscriber needs a count of its own here.
-   */
   debug(): DebugSessionRow {
     const { slot, turn } = this;
     const runtime = !slot ? 'none' : slot.retiring ? 'retiring' : slot.runtime ? 'ready' : slot.starting ? 'starting' : 'none';
@@ -273,10 +207,6 @@ export class SessionHost {
     };
   }
 
-  /**
-   * Closes the runtime — the turn, an input request, background work, timers — and waits for it, at most 10 s. A fork or
-   * another command in progress refuses it; nothing is stopped then.
-   */
   async stopFor(action: '删除' | '归档' | '注销'): Promise<void> {
     if (this.forkLock) throw refused(409, `会话正在创建分支，请稍后再${action}。`);
     if (this.controlling || this.delivering) throw refused(409, `会话正在处理另一条命令，请稍后再${action}。`);
@@ -290,7 +220,6 @@ export class SessionHost {
     return this.catalogRead.result;
   }
 
-  /** A read is kept 30 s while the account stays the same, a failure is not. */
   private keptRead<T>(kept: KeptRead<T> | undefined, read: () => Promise<T | null>): KeptRead<T> {
     const account = this.adapter.account?.().key;
     if (kept && kept.account === account && kept.expiresAt > Date.now()) return kept;
@@ -300,17 +229,10 @@ export class SessionHost {
     return next;
   }
 
-  /** What shapes the catalog changed (connections, models, defaults, Harness installs, logins). */
   forgetCatalog(): void {
     this.catalogRead = this.commandRead = undefined;
   }
 
-  /**
-   * The 「/」 palette's Harness commands (`get_commands`). An adapter that reads them without a session (Claude) describes
-   * them, and a live runtime's own list then says which of them the session has. Otherwise the session's runtime is asked
-   * (Pi), started as 恢复 starts it; a message or model change sent during that start waits for it (prompt,
-   * configureHarness). A butler or workflow session runs none of them.
-   */
   async commands(verify: () => void): Promise<SessionCommands> {
     this.authorizeCommand();
     if (this.session.kind) return { commands: [], unavailable: noHarnessCommands };
@@ -352,7 +274,6 @@ export class SessionHost {
     return this.permissionsSnapshot(capability);
   }
 
-  /** undefined when the adapter reports nothing: only 全部放行 can start. */
   private async permissionCapability(requested = this.session.requested): Promise<AccessCapability | undefined> {
     try {
       return await this.adapter.accessCapability?.(this.session.cwd, requested, this.store.runtimeDir(this.session.id));
@@ -361,7 +282,6 @@ export class SessionHost {
     }
   }
 
-  /** GET/POST /api/sessions/<id>/permissions; `active`: the point the runtime confirmed. */
   private permissionsSnapshot(capability: AccessCapability | undefined) {
     const harness = this.session.harness;
     const requested = this.session.access ?? allowAll;
@@ -371,7 +291,7 @@ export class SessionHost {
     const pending = active ? !sameAccess(requested, active) : !sameAccess(requested, allowAll);
     const state = refusal ? `已请求的权限不可用：${refusal}`
       : pending ? runtime && !this.slot?.retiring ? '运行时未确认已请求的权限。' : '下次启动会话时生效。' : '';
-    // Claude echoes its mode and the tools a deny removed, never its ask/deny rules themselves.
+    // Claude echoes its mode and the tools a deny removed, never its ask/deny rules.
     const rules = harness === 'claude' && active && compileClaudeSession(active).permissions
       ? claudeRules : '';
     const reason = state + rules;
@@ -403,7 +323,6 @@ export class SessionHost {
     this.controlling = true;
     try {
       if (!sameAccess(requested, access)) this.store.update(this.session, { access });
-      // A runtime takes its point at launch: one running with another stops, and the next prompt starts it anew.
       if (runtime && slot && !(active && sameAccess(active, access))) this.interrupt(slot, 'The permission profile will apply on the next launch.');
     } finally {
       this.controlling = false;
@@ -421,7 +340,6 @@ export class SessionHost {
 
   async configureHarness(input: unknown, verify: () => void) {
     this.authorizeCommand();
-    // The 「/」 palette's start (commands) is no change of the user's: /model chosen from it waits for that start.
     const listing = this.slot?.listing ? this.slot.starting : undefined;
     if (listing) {
       await listing.catch(() => undefined);
@@ -461,8 +379,7 @@ export class SessionHost {
         if (!runtime.configure) throw failure(409, '运行时不支持修改选项。', { accepted: false });
         try { await runtime.configure(change); }
         catch { throw failure(502, '运行时未确认选项变更，请查看当前值。', { accepted: false }); }
-        // Admission was authorized before writing to the runtime. Save the result
-        // even if the browser disconnects while the runtime acknowledges it.
+        // Save the result even if the browser disconnects while the runtime acknowledges it.
       }
       this.store.update(this.session, { requested });
     } finally {
@@ -472,10 +389,8 @@ export class SessionHost {
     return this.optionsSnapshot();
   }
 
-  /** 0 before the first event. */
   get head(): number { return this.seq; }
 
-  /** The events after `since` of journal `epoch`, when every one of them is still kept; undefined when not. */
   missed(epoch: string, since: number): { seq: number; event: Data }[] | undefined {
     if (epoch !== this.epoch || since > this.seq) return;
     const oldest = this.journal[0]?.seq ?? this.seq + 1;
@@ -483,10 +398,6 @@ export class SessionHost {
     return this.journal.slice(since - oldest + 1).map(({ seq, event }) => ({ seq, event }));
   }
 
-  /**
-   * `snapshot`: the listener first gets the session's state, last the reply streaming now; a watch that caught up from the
-   * journal has it.
-   */
   subscribe(listener: Listener, snapshot = true): () => void {
     this.listeners.add(listener);
     if (!snapshot) return () => this.listeners.delete(listener);
@@ -495,8 +406,6 @@ export class SessionHost {
     const queue = this.turn?.queue;
     if (queue) listener(queue);
     for (const dialog of this.dialogs.values()) listener(dialog.event);
-    // A watch that joins later still lists this turn's unfinished calls, each with its original start time, and the
-    // latest snapshot of a sub-agent still running (of an unfinished or an ended call); then the background work.
     for (const [toolCallId, call] of this.turn?.tools ?? []) {
       const { agent, args } = call.saved;
       const runningAgent = agent?.status === 'running';
@@ -506,10 +415,8 @@ export class SessionHost {
       if (runningAgent) listener({ type: 'subagent_update', ...identity, agent });
     }
     for (const task of this.background.values()) listener({ type: 'background_task', ...task });
-    // The reply's next deltas go on from its text so far; one that ended is in the history, not here.
     const reply = this.turn?.reply;
     if (reply) listener(reply.start());
-    // Then what it writes that shows no text, a reply streaming or not: the page names it in the at-work line.
     for (const frame of this.turn?.writing?.current() ?? []) listener(frame);
     return () => this.listeners.delete(listener);
   }
@@ -523,20 +430,15 @@ export class SessionHost {
     await (slot.starting ?? this.start(slot, this.store.runtimeDir(this.session.id)));
   }
 
-  /**
-   * Reserves this session's local opening slot synchronously, before any external I/O. A reservation that is
-   * accepted must be started by the caller; a deferred/refused one changed nothing.
-   */
+  /** Synchronous, before any I/O: an accepted reservation must be started by the caller. */
   reserve(input: {
     text: string; images?: readonly ImageAttachment[]; rewound?: { resumeAt: string; cut: string }; sendId?: string;
     source?: InputSource; dispatch?: string;
-    /** Built once the input holds the session, ahead of its text. */
     preface?: () => Promise<string>;
   }): HostReservation {
     this.authorizeCommand();
     const slot = this.slot ?? {};
     const { rewound } = input;
-    // A runtime the 「/」 palette's command list is starting is the one this prompt waits for (dispatch).
     if (this.forkLock || this.turn || this.dispatching || this.delivering || this.controlling || slot.retiring ||
         (slot.starting && (rewound || !slot.listing))) {
       return { outcome: 'deferred', reason: 'session-busy', detail: '会话正在处理另一条命令，请稍后再试。' };
@@ -565,11 +467,6 @@ export class SessionHost {
     return failure(409, reservation.detail, { accepted: false, reason: reservation.reason });
   }
 
-  /**
-   * 「从此处编辑」: the runtime is stopped first, so the native transcript holds still while `rewind` moves its branch; a
-   * Claude rewind returns the entry its truncating resume keeps up to. Refused, changing nothing, while the session is
-   * held or background work runs (editRefusal).
-   */
   async edit(text: string, images: readonly ImageAttachment[], rowId: string, rewind: () => Promise<{ resumeAt?: string }>,
     verify: () => void, sendId?: string): Promise<void> {
     this.authorizeCommand();
@@ -579,8 +476,6 @@ export class SessionHost {
     this.controlling = true;
     let resumeAt: string | undefined;
     try {
-      // A runtime still starting (the 「/」 palette's, 恢复) or still going (a stop, a permission change) is waited for,
-      // not refused: stopping it, the rewind and the new prompt are one step of the idle session.
       await this.slot?.starting?.catch(() => undefined);
       const slot = this.slot;
       if (slot?.retiring) await this.exitOf(slot);
@@ -593,15 +488,10 @@ export class SessionHost {
       this.onIdle?.();
       throw error;
     }
-    // The edited prompt goes first: whoever waits for the session is told once that one ended.
     this.controlling = false;
     void this.prompt(text, images, resumeAt === undefined ? undefined : { resumeAt, cut: rowId }, sendId).catch(() => undefined);
   }
 
-  /**
-   * Closes the runtime and waits until it has exited (it flushes its native transcript first), at most 10 s. A turn,
-   * its input requests and its background work end with it, told `message`.
-   */
   private async stop(slot: RuntimeSlot, message = 'The session is continuing from an earlier message.',
     stopFailure = failure(502, 'The runtime did not stop.', { accepted: false })): Promise<void> {
     const exited = this.exitOf(slot, stopFailure);
@@ -609,7 +499,6 @@ export class SessionHost {
     await exited;
   }
 
-  /** Rejects `stopFailure` after 10 s. */
   private async exitOf(slot: RuntimeSlot, stopFailure = failure(502, 'The runtime did not stop.', { accepted: false })): Promise<void> {
     const { promise, resolve } = Promise.withResolvers<void>();
     const told = slot.exited;
@@ -634,7 +523,6 @@ export class SessionHost {
     const turn = this.turn;
     const slot = this.slot;
     const runtime = slot?.runtime;
-    // Each `reason` holds only until the turn ends: the page sends the message then as the next prompt.
     const notNow = !turn ? 'turn-ended' : !turn.started ? 'turn-starting'
       : turn.abortRequested || slot?.retiring ? 'turn-stopping'
       : this.delivering || this.controlling || this.status().awaitingInput ? 'turn-busy' : undefined;
@@ -644,7 +532,6 @@ export class SessionHost {
     }
     this.delivering = true;
     this.echoBuffered = [];
-    // Registered before it goes: a runtime may echo it before it confirms the delivery.
     const send = sendId === undefined ? undefined : { id: sendId, text };
     if (send) this.sends.push(send);
     try {
@@ -661,7 +548,6 @@ export class SessionHost {
       for (const event of buffered) {
         if (!(event.type === 'message_end' && record(event.message)?.role === 'user')) this.onEvent(slot, event);
       }
-      // Refused before anything was written: nothing to check, the page keeps the draft and says why.
       if (error instanceof DeliveryRefused) throw failure(409, error.message, { accepted: false, reason: error.reason });
       throw failure(502, 'The runtime did not confirm message delivery.');
     } finally {
@@ -693,10 +579,6 @@ export class SessionHost {
     return failure(409, '会话正在处理另一条命令，请稍后再试。', { accepted: false, reason: 'session-busy' });
   }
 
-  /**
-   * Why 「从此处编辑」 cannot run now, if it cannot. A runtime starting or going is no reason (edit waits for it); background
-   * work is: the stop would end it.
-   */
   private editRefusal(): { reason: string; text: string } | undefined {
     const slot = this.slot;
     if (this.turn || this.dispatching) return { reason: 'turn-running', text: '这一轮还在运行：等它结束或先停止，再从此处编辑。' };
@@ -754,8 +636,6 @@ export class SessionHost {
         },
       });
     } catch (error) {
-      // A refusal of the service's own (an Effort the model does not take, say)
-      // keeps its status and words; anything else is the runtime's business and reads as a failed start.
       const refusal = error instanceof PfError ? failure(error.httpStatus, error.detail, { accepted: false }) : startFailure();
       if (this.slot === slot && this.turn && !this.turn.started) this.slot = undefined;
       else this.interrupt(slot, refusal.detail, true);
@@ -775,7 +655,6 @@ export class SessionHost {
     turn.writePending = true;
     turn.buffered = [];
     try {
-      // Nothing to wait for on the same account: a live runtime takes the prompt before start() returns.
       if (slot.runtime && slot.runtime.account !== this.adapter.account?.().key) slot = await this.onAccountInUse(slot, slot.runtime, turn);
       const runtime = slot.runtime ?? await (slot.starting ?? this.start(slot, stateDir));
       const ahead = preface && await preface();
@@ -810,8 +689,6 @@ export class SessionHost {
       if (this.turn === turn) {
         if (turn.started) this.interrupt(slot, detail);
         else {
-          // Recording the end can fail too (a full disk, a removed session directory): the turn still ends, unrecorded,
-          // rather than leave a rejection nobody handles.
           try { this.finish(wasInterrupted); } catch { this.turn = undefined; }
           this.publish({ type: 'prompt_error', errorMessage: detail });
           this.publish({ type: 'prompt_done', aborted: true, interrupted: wasInterrupted });
@@ -824,10 +701,6 @@ export class SessionHost {
     }
   }
 
-  /**
-   * The slot a prompt goes to when `slot`'s `runtime` is not on the account in use: that one still while its background
-   * work runs, which a stop would end, else a new one, once it has exited. The prompt holds the session (`turn`) meanwhile.
-   */
   private async onAccountInUse(slot: RuntimeSlot, runtime: Runtime, turn: Turn): Promise<RuntimeSlot> {
     const note = (text: string) =>
       this.publish(this.recordMessage(this.stamp({ type: 'message_end', message: accountNotice(text) }, randomUUID())));
@@ -843,7 +716,6 @@ export class SessionHost {
     return this.slot ?? {};
   }
 
-  /** In arrival order. */
   private flushBuffered(slot: RuntimeSlot, turn: Turn): void {
     const pending = turn.buffered ?? [];
     turn.buffered = [];
@@ -926,13 +798,11 @@ export class SessionHost {
     try {
       if (slot.cut !== undefined) {
         if (event.type === 'message_end' && record(event.message)?.role === 'user' && !slot.echo) {
-          // Recorded once Claude moved its branch, under the row ID the page already holds.
           slot.echo = this.stamp(event, randomUUID());
           this.publish(slot.echo);
           return;
         }
         if (!ownEvents.has(event.type)) {
-          // Claude answered the truncating resume: the native branch moved, and the projection follows it.
           if (!this.store.truncateHistory(this.session.id, slot.cut)) this.store.update(this.session, { firstMessage: undefined });
           const echo = slot.echo;
           slot.cut = slot.echo = undefined;
@@ -946,7 +816,6 @@ export class SessionHost {
       switch (event.type) {
         case 'connected': return;
         case 'agent_start':
-          // A runtime can report a live native turn before we send a prompt.
           if (!this.turn?.started) {
             const queued = this.turn;
             if (!this.session.inFlight) this.store.update(this.session, { inFlight: true });
@@ -984,8 +853,6 @@ export class SessionHost {
         case 'context_usage': {
           const marker = (event as Record<symbol, unknown>)[turnMark];
           if (typeof marker === 'string' && this.turn && this.turn.token !== marker) return;
-          // Each report replaces the last one whole: usage and statistics are one snapshot, which meta.json keeps under
-          // two keys (store.ts Session.usageStats).
           const { stats, ...counts } = contextUsage(event) ?? {};
           const usage = Object.keys(counts).length ? counts : undefined;
           if (!usage && !stats) return;
@@ -1020,10 +887,6 @@ export class SessionHost {
     }
   }
 
-  /**
-   * A settlement belongs to the round whose marker it carries. A stale round never closes the one now running; the
-   * trailing duplicate a runtime may send after settling publishes without settling again.
-   */
   private settlementFor(slot: RuntimeSlot, event: Data): boolean {
     const marker = (event as Record<symbol, unknown>)[turnMark];
     const token = typeof marker === 'string' ? marker : undefined;
@@ -1061,7 +924,6 @@ export class SessionHost {
     return this.slot === slot && this.turn === turn && !this.closed && !slot.retiring;
   }
 
-  /** Handles one normal response boundary of a continuable Step: either sends the next input or settles once. */
   private async continueBoundary(slot: RuntimeSlot, turn: Turn, event: Data): Promise<void> {
     const finish = () => {
       turn.boundary = false;
@@ -1101,7 +963,6 @@ export class SessionHost {
     }
   }
 
-  /** Settles the current turn once as aborted without publishing a normal terminal event. */
   private settleAborted(slot: RuntimeSlot, turn: Turn): boolean {
     if (!this.turnCurrent(slot, turn) || this.turn !== turn) return false;
     turn.boundary = false;
@@ -1112,11 +973,6 @@ export class SessionHost {
     return true;
   }
 
-  /**
-   * A message event with the history row ID it is recorded under and, for a user message, the page's request ID of the
-   * send it echoes: the page drops its live copy once a history read holds that row, and its own copy once the echo
-   * names its send.
-   */
   private stamp(event: Data, entryId: string): Data {
     const message = record(event.message);
     if (!message) return event;
@@ -1124,7 +980,6 @@ export class SessionHost {
     return { ...event, message: { ...message, entryId, ...(sendId ? { requestId: sendId } : {}) } };
   }
 
-  /** A send is claimed by its own text in registration order; an expanded skill prompt matches the prompt's own first. */
   private claimSend(message: Record<string, unknown>): string | undefined {
     const text = (typeof message.content === 'string' ? [message.content] : Array.isArray(message.content) ? message.content
       .flatMap(block => record(block)?.type === 'text' && typeof record(block)?.text === 'string' ? [record(block)!.text as string] : []) : []).join('\n');
@@ -1133,7 +988,6 @@ export class SessionHost {
     return at < 0 ? undefined : this.sends.splice(at, 1)[0].id;
   }
 
-  /** Records a stamped message event (stamp); one the history keeps nothing of loses its row ID. */
   private recordMessage(event: Data): Data {
     const message = record(event.message);
     const { entryId, requestId, ...input } = message ?? {};
@@ -1158,7 +1012,6 @@ export class SessionHost {
     if (existing && (existing.ended || existing.toolName !== toolName || event.type === 'tool_execution_start')) return;
     const toolKey = existing?.toolKey ?? randomUUID();
     const startedAt = existing?.startedAt ?? Date.now();
-    // Arguments come from the first frame of a call, normally its start.
     const { args, agent } = existing?.saved ?? { args: toolArgs(event.args), agent: undefined };
     const tool: ToolProjection = { type: 'tool', toolKey, toolName, ...(args ? { args } : {}), ...(agent ? { agent } : {}) };
     const ended = event.type === 'tool_execution_end';
@@ -1169,11 +1022,8 @@ export class SessionHost {
     let saved = existing?.saved ?? tool;
     if (ended) {
       const isError = event.result != null && typeof event.isError === 'boolean' ? event.isError : undefined;
-      // A patch describes an applied change, so only a successful call keeps one.
       const diff = isError === false ? toolDiff(event.diff) : undefined;
-      // An isolated Pi sub-agent's worktree, for the card's 「移除 worktree」 (pi-worktree.ts).
       const worktree = subagentWorktree(event.worktree);
-      // The result's pictures the runtime kept through saveImage (history-images.ts): their references, or why one was left out.
       const images = toolImages(event.images);
       saved = { ...tool, ended: true, isError, output: toolResultText(event.result), ...(diff ? { diff } : {}), ...(worktree ? { worktree } : {}),
         ...(images.length ? { images } : {}) };
@@ -1191,19 +1041,12 @@ export class SessionHost {
     const reported = subagentProjection(event.agent);
     if (!id || !reported) return;
     const named = (this.turn?.started ? this.turn.tools.get(id) : undefined) ?? this.agentCalls.get(id);
-    // A call of another tool (the SendMessage that woke an agent its runtime never saw start) reports the agent by its
-    // id: its saved card, never a card of that call.
     const call = named?.toolName === event.toolName ? named : reported.agentId ? this.agentCallOf(id, reported.agentId) : undefined;
     if (!call) return;
-    // A sub-agent started with its call unless the runtime knows better.
     const agent = { ...reported, startedAt: reported.startedAt ?? call.startedAt };
     const known = call.saved.agent?.agentId !== undefined;
     call.saved = { ...call.saved, agent };
-    // A sub-agent woken after it ended saves its next end too.
     if (agent.status === 'running') call.agentSaved = false;
-    // A running call saves its sub-agent with its end row. A finished call records the final state, and a sub-agent it
-    // first learns the id of (a background one, reported after its call's receipt): a later report through that id,
-    // after the turn, finds the card by it (agentCallOf).
     if (call.ended && !call.agentSaved && (agent.status !== 'running' || (!known && agent.agentId !== undefined))) {
       this.store.appendTool(this.session.id, call.saved);
       call.agentSaved = agent.status !== 'running';
@@ -1211,16 +1054,11 @@ export class SessionHost {
     this.publish({ type: 'subagent_update', toolCallId: event.toolCallId, toolName: call.toolName, toolKey: call.toolKey, agent });
   }
 
-  /**
-   * The card of the Claude sub-agent `agentId`, now reported through call `id`: one this runtime followed, else the
-   * latest saved in the history (an earlier runtime's); kept under `id` for its next reports. None for an agent never saved.
-   */
   private agentCallOf(id: string, agentId: string): ToolCall | undefined {
     let call = [...this.agentCalls.values()].findLast(known => known.saved.agent?.agentId === agentId);
     if (!call) {
       const saved = this.store.agentTool(this.session.id, agentId);
       if (!saved) return;
-      // A card saved as running still saves how its sub-agent ends.
       call = { toolKey: saved.toolKey, toolName: saved.toolName, ended: true, saved, agentSaved: saved.agent?.status !== 'running',
         startedAt: saved.agent?.startedAt ?? Date.now() };
     }
@@ -1229,12 +1067,7 @@ export class SessionHost {
     return call;
   }
 
-  /**
-   * Background work outside a call's own frames. The runtime names the call that started it by `toolCallId`, which
-   * becomes that call's `toolKey`; a task that ends leaves the table.
-   */
   private backgroundEvent(event: Data): void {
-    // A sub-agent's call as its reports found it (subagentEvent), else the turn's.
     const call = typeof event.toolCallId === 'string' ? this.agentCalls.get(event.toolCallId) ?? this.turn?.tools.get(event.toolCallId) : undefined;
     const task = backgroundTask({ ...event, toolKey: event.toolKey ?? call?.toolKey });
     if (!task) return;
@@ -1246,7 +1079,6 @@ export class SessionHost {
     const running = this.background.get(task.taskId);
     if (!running) return;
     this.background.delete(task.taskId);
-    // Its end keeps the card and start time it ran with: after its turn, the call that started it is gone.
     const toolKey = task.toolKey ?? running.toolKey;
     this.publishBackground({ ...task, ...(toolKey && { toolKey }), startedAt: task.startedAt ?? running.startedAt });
   }
@@ -1256,17 +1088,12 @@ export class SessionHost {
     this.onBackground?.(task);
   }
 
-  /** The runtime is gone, and its background work with it. */
   private endBackground(): void {
     for (const task of this.background.values()) this.publishBackground({ ...task, status: 'stopped' });
     this.background.clear();
     this.agentCalls.clear();
   }
 
-  /**
-   * At most the last 8 KiB of a Claude background command's output, read from the live runtime with no turn; the bytes
-   * before the tail are not served.
-   */
   async backgroundOutput(taskId: string): Promise<{ text: string; startByte: number; endByte: number; totalBytes: number }> {
     const runtime = this.slot?.retiring ? undefined : this.slot?.runtime;
     if (!runtime?.taskOutput) throw refused(409, '会话没有在运行，读不到任务输出。');
@@ -1278,20 +1105,15 @@ export class SessionHost {
     return { text: reply.output, startByte: total - shown, endByte: total, totalBytes: total };
   }
 
-  /** Stops a Claude background command or Monitor still running; its end comes as its own `background_task`. */
   async stopBackground(taskId: string): Promise<void> {
     const task = this.background.get(taskId);
     const runtime = this.slot?.retiring ? undefined : this.slot?.runtime;
     if ((task?.kind !== 'bash' && task?.kind !== 'monitor') || !runtime?.stopTask) throw refused(409, '任务已经结束，无需停止。');
     try { await runtime.stopTask(taskId); }
-    // Sent: whether Claude stopped it is unknown until its end is reported, so no `refused` outcome.
     catch (error) { throw failure(502, `停止任务未确认：${error instanceof Error ? error.message : String(error)}`); }
   }
 
-  /**
-   * Moves a Claude sub-agent running in the foreground to the background, so the main agent can SendMessage it: Claude
-   * takes a message to a sub-agent only from the background. One already there needs no move.
-   */
+  /** Claude takes a SendMessage to a sub-agent only from the background. */
   async detachAgent(agentId: string): Promise<void> {
     const runtime = this.slot?.retiring ? undefined : this.slot?.runtime;
     const found = [...this.turn?.tools ?? []].find(([, call]) => call.saved.agent?.agentId === agentId && call.saved.agent.status === 'running');
@@ -1306,7 +1128,6 @@ export class SessionHost {
   private finish(inFlight = false): void {
     this.store.update(this.session, { inFlight });
     if (this.turn) this.lastTurnToken = this.turn.token;
-    // The turn's sub-agents that can report on after it (subagentEvent).
     for (const [id, call] of this.turn?.tools ?? []) {
       const agent = call.saved.agent;
       if (!agent?.agentId && !(agent?.background && agent.status === 'running')) continue;
@@ -1343,7 +1164,7 @@ export class SessionHost {
   }
 
   private async closeRuntime(runtime: Runtime): Promise<void> {
-    try { await runtime.close(); } catch { /* Runtime errors are not exposed to clients. */ }
+    try { await runtime.close(); } catch {}
   }
 
   private publish(event: Data): void {
@@ -1358,7 +1179,6 @@ export class SessionHost {
     this.send(event);
   }
 
-  /** A stretch of progress starts: frames of it wait coalesceMs, then go out and the next stretch starts (or none). */
   private hold(): void {
     this.holding = setTimeout(() => {
       this.holding = undefined;
@@ -1397,7 +1217,7 @@ export class SessionHost {
       : method === 'select' ? !Array.isArray(event.options) || !event.options.every(option => typeof option === 'string')
       : method !== 'input' && method !== 'editor') return;
     for (const dialog of this.dialogs.values()) if (dialog.nativeId === id) return;
-    // Public IDs belong to this request and cannot address a later runtime generation.
+    // Public IDs belong to this request and must not address a later runtime generation.
     const publicId = randomUUID();
     const publicEvent = { ...event, id: publicId };
     this.dialogs.set(publicId, { nativeId: id, event: publicEvent });

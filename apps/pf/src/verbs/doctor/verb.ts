@@ -1,8 +1,3 @@
-// `pf doctor`. Exit codes: 0 every check passes, 1 any check fails, 2 usage errors. --page serves the health page: the
-// checks it shows, a JSON line each as it ends, then a line with the cells. `--profile` narrows nothing: every Cell is
-// always examined. The verb loads the config itself, because an unloadable config is the subject of the report, not an
-// early exit. Credential values are never shown.
-
 import { cli as wire, GoTyped } from '@polyforge/contract/host';
 import { extensionsPointer, type Verb } from '../../kernel/command.ts';
 import { stationToken } from '@polyforge/execution';
@@ -42,7 +37,6 @@ export function countFails(checks: readonly DoctorCheck[]): number {
   return checks.filter((c) => c.status === 'fail').length;
 }
 
-/** A named Cell's rows go under a header naming the Cell and its file; the default Cell's carry none. */
 export function renderHuman(checks: readonly DoctorCheck[], sections: readonly DoctorSection[], ok: boolean): string {
   const files = new Map<string, string>();
   for (const s of sections) files.set(s.profile, s.path);
@@ -121,7 +115,6 @@ export const doctorVerb: Verb = {
     } else {
       cli.stdout.write(renderHuman(all, sections, ok));
     }
-    // any failed check exits 1; the kernel prints the one-line verdict
     if (fails > 0) throw new Error(`doctor: ${fails} check(s) failed — see the report above`);
   },
 };

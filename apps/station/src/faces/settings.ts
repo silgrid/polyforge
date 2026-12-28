@@ -29,7 +29,6 @@ export function settingsPages({ harnesses, pi, modelConnections, harnessEnv, har
     let requested: Harness | undefined;
     const input = method === 'POST' ? await readJson(req, 1024) : undefined;
     if (input && Object.hasOwn(input, 'registry')) {
-      // `{registry}` alone chooses the npm registry later installs and updates use.
       if (Object.keys(input).length !== 1) throw new HttpError(400, 'Expected only the registry.');
       const refused = await harnesses.setRegistry(input.registry, verify);
       if (refused) throw new HttpError(400, refused);
@@ -50,8 +49,6 @@ export function settingsPages({ harnesses, pi, modelConnections, harnessEnv, har
     const snapshot = await harnesses.snapshot();
     verify();
     const installing = requested && snapshot.harnesses.some(row => row.id === requested && row.state === 'installing');
-    // The Harness page reads this again on entering it and on focus, so the extensions' line follows the first native
-    // Pi session without a page reload.
     const piExtensions = await pi.extensionStatus?.();
     return json(res, installing ? 202 : 200, { ...snapshot, ...(piExtensions && { piExtensions }) });
   }
@@ -81,7 +78,6 @@ export function settingsPages({ harnesses, pi, modelConnections, harnessEnv, har
     if (method === 'GET') return json(res, 200, harnessEnv.read(verify));
     const body = await readJson(req, maxHarnessEnvRequestBytes);
     verify();
-    // A paired phone (its app or its browser) never gets a value: its page only says to edit them on a computer.
     if (body.action === 'reveal' && !authorize(call.principal, selectPage('http', 'POST', url.pathname, native, true)!.operation)) throw new HttpError(403, '环境变量的值请在电脑上查看。');
     return json(res, 200, harnessEnv.write(body, verify));
   }
@@ -92,7 +88,6 @@ export function settingsPages({ harnesses, pi, modelConnections, harnessEnv, har
     if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
     const body = method === 'POST' ? await readJson(req, maxInstructionsRequestBytes) : undefined;
     verify();
-    // A paired phone (its app or its browser) neither reads nor writes them: its page says to edit them on a computer.
     return json(res, 200, body ? harnessInstructions.write(body, verify) : harnessInstructions.read(verify));
   }
 
@@ -135,7 +130,6 @@ export function settingsPages({ harnesses, pi, modelConnections, harnessEnv, har
     }
     verify();
     const written = await settings.write(input, verify, requestAborted(res));
-    // Published subagents can inherit the host model chain.
     if (input.kind === 'tier') void subagentSettings.refresh();
     return json(res, 200, written);
   }

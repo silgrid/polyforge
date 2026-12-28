@@ -12,33 +12,24 @@ export interface Derivation<F extends Stdio> {
   readonly child: ChildProcess;
   readonly pid: number;
   readonly frames: F;
-  /**
-   * Closes stdin first (the harness's orderly shutdown request), then kills the whole group, also after node reaped the
-   * child: its pid, and so its pgid, may by then carry a stranger, an accepted tiny window. Rejects when the group survives
-   * boundMs.
-   */
   terminate(boundMs: number): Promise<void>;
 }
 export async function startHarness<F extends Stdio>(
   cmd: HarnessCmd,
   attach: (child: ChildProcess) => F,
 ): Promise<Derivation<F>> {
-  // setsid (detached): the child leads its own session and process group — the teardown collects a step and
-  // its command children by the group — and has no controlling terminal (a step inheriting the station's pty hung on
-  // an interactive shell or a /dev/tty prompt); stdin is the dispatch's command channel, stdout/stderr its pipes
+  // setsid: a step that inherited the station's pty hung on a /dev/tty prompt, and the teardown collects by the group.
   let child: ChildProcess;
   try {
     child = spawnChild(cmd.bin, cmd.args, { cwd: cmd.cwd || undefined, env: cmd.env, stdio: 'pipe', detached: true });
   } catch (err) {
     throw new WrappedError('runtime: harness start failed: ', err);
   }
-  // a refused spawn (no such binary or cwd) reports itself on the next tick; attach (and its listeners) first
   const failed = child.pid === undefined ? new Promise<unknown>((resolve) => child.once('error', resolve)) : null;
   let frames: F;
   try {
     frames = attach(child);
   } catch (err) {
-    // nothing can read or end the process now: it never outlives this refusal
     if (child.pid !== undefined) await killGroup(child.pid, 5_000).catch(() => {});
     throw err;
   }
@@ -50,7 +41,6 @@ export async function startHarness<F extends Stdio>(
     frames,
     async terminate(boundMs: number): Promise<void> {
       frames.closeInput();
-      // setsid: the child leads a new session, so it IS the group leader
       return killGroup(pid, boundMs);
     },
   };

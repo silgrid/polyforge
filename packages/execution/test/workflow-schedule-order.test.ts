@@ -1,5 +1,3 @@
-// The host and AIHub must agree on conformance/tables/ready-order.json.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

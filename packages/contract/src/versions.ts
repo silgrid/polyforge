@@ -1,5 +1,4 @@
-// A Polyforge release orders by release-order.mjs (X.dev.N before X), never by compareVersions, which orders any other
-// dotted version (the tools the host installs, a harness).
+// A Polyforge release orders by release-order.mjs (X.dev.N before X), never by compareVersions.
 import { compareReleaseVersions, parseReleasePayloadVersion, parseReleaseTag } from './release-order.mjs';
 
 export { compareReleaseVersions, parseReleasePayloadVersion, parseReleaseTag };
@@ -10,26 +9,19 @@ export type ChannelName = UpdateChannel | 'dev';
 export const DEFAULT_UPDATE_CHANNEL: UpdateChannel = 'rc';
 export const isUpdateChannel = (value: unknown): value is UpdateChannel => UPDATE_CHANNELS.includes(value as UpdateChannel);
 
-/** Read the selected channel first for ties, then every steadier one; the development channel stands alone. */
 export function channelsFrom(name: ChannelName): ChannelName[] {
   if (name === 'dev') return ['dev'];
   return UPDATE_CHANNELS.slice(0, UPDATE_CHANNELS.indexOf(name) + 1).reverse();
 }
 
-// X.Y.Z-dev.YYYYMMDD.N: a development build's date and sequence number.
 const DEV_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-dev\.(\d{8})\.([1-9]\d*)$/;
 
 export function isDevVersion(version: string): boolean {
   return DEV_VERSION.test(version);
 }
 
-/** X.Y.Z with an optional pre-release (0.3.0-dev.26): no build metadata, no leading zeros. */
 export const releaseVersion = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
 
-/**
- * <0, 0 or >0 as `a` is older than, the same as or newer than `b`: the dotted numbers in order (a missing one counts as
- * 0, so 1.104 is 1.104.0), then semver precedence of the pre-release (0.3.0-dev.2 < 0.3.0-dev.10 < 0.3.0).
- */
 export function compareVersions(a: string, b: string): number {
   const parse = (value: string) => {
     const [core, pre] = value.split(/-(.*)/s);
@@ -55,16 +47,11 @@ export function compareVersions(a: string, b: string): number {
   return x.pre.length - y.pre.length;
 }
 
-/** Whether `candidate` is a Polyforge release newer than `current` in the release order; false when either is not one. */
 export function newerRelease(candidate: string, current: string): boolean {
   const release = (value: string) => Boolean(parseReleasePayloadVersion(value)) || DEV_VERSION.test(value);
   return release(candidate) && release(current) && compareHostVersions(candidate, current) > 0;
 }
 
-/**
- * A release version or a development version `X.Y.Z-dev.YYYYMMDD.N`: `base` is the comparable release version
- * (`X.Y.Z` for a development build), `dev` is its `YYYYMMDD.N` stamp or null. undefined for anything else.
- */
 export function parseHostVersion(value: unknown): { base: string; dev: string | null } | undefined {
   if (typeof value !== 'string') return;
   const development = DEV_VERSION.exec(value);
@@ -75,7 +62,6 @@ export function parseHostVersion(value: unknown): { base: string; dev: string | 
   return { base: value, dev: null };
 }
 
-/** The version a client presents to a host's minClient check; a development client compares by its base release. */
 export function clientMinVersion(version: string): string {
   const parsed = parseHostVersion(version);
   return parsed && parsed.dev !== null ? parsed.base : version;
@@ -86,18 +72,12 @@ export function compareHostVersions(left: string, right: string): -1 | 0 | 1 {
   return compareReleaseVersions(left, right);
 }
 
-/**
- * Whether the plain version `version` (22.19.0, an optional leading v) satisfies the npm `engines` range `range`: `||`
- * alternatives of space-separated comparators (`>= > <= < =`, bare, `^`, `~`, x-ranges `22.x` / `*`) and hyphen
- * ranges `a - b`. undefined when either is not one of these: the caller says it could not judge, never guesses.
- */
 export function satisfiesRange(version: string, range: string): boolean | undefined {
   const plain = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(version.trim());
   if (!plain) return;
   const have = plain.slice(1).map(Number);
   const cmp = (a: number[], b: number[]) => a[0]! - b[0]! || a[1]! - b[1]! || a[2]! - b[2]!;
   const part = /^v?(\d+|[xX*])(?:\.(\d+|[xX*]))?(?:\.(\d+|[xX*]))?$/;
-  // A partial version's parts, the wildcards and missing ones left undefined.
   const parse = (text: string) => {
     const found = part.exec(text);
     if (!found) return;
@@ -107,7 +87,6 @@ export function satisfiesRange(version: string, range: string): boolean | undefi
   };
   const known = (parts: (number | undefined)[]) => parts.filter((item): item is number => item !== undefined).length;
   const floor = (parts: (number | undefined)[]) => parts.map(item => item ?? 0);
-  // The exclusive upper bound of a partial version (1.2 → 1.3.0, 1 → 2.0.0); none for `*`.
   const ceiling = (parts: (number | undefined)[]) => {
     const n = known(parts);
     if (!n) return;

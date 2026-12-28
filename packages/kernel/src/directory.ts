@@ -2,13 +2,11 @@ import { opendir } from 'node:fs/promises';
 export type DirectoryEntry = { name: string; isDirectory: boolean; isFile: boolean; isSymbolicLink: boolean };
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
-/** As the file routes accept it. */
 export function validDirectoryName(name: string): boolean {
   return !!name && name !== '.' && name !== '..' && Buffer.byteLength(name) <= 255 &&
     !/^[A-Za-z]:|[/\\\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(name);
 }
 
-/** Entry names that are valid UTF-8, sorted; `maxScanned` caps raw entries. */
 export async function readDirectoryEntries(directory: string, options: {
   maxScanned?: number; accept?: (entry: DirectoryEntry) => boolean | 'stop';
 } = {}): Promise<{ entries: DirectoryEntry[]; truncated: boolean }> {

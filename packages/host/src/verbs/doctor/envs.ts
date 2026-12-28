@@ -1,6 +1,3 @@
-// The "environment declarations" row, by checkEnvDecl, the rule the hand-off gate applies. The messages never repeat
-// the address-shaped literal they found. Reads files only: no command runs.
-
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkEnvDecl, EnvDeclDir, EnvDeclMaxBytes, envNameOf } from '@polyforge/contract/host';

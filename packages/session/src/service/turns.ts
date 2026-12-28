@@ -19,37 +19,28 @@ export type SessionOptions = {
   state: string;
   workspace: string | (() => string);
   adapters: Partial<Record<Harness, Adapter>> & { pi: Adapter; claude: Adapter };
-  /** The next input for a live Step dispatch at a continuable response boundary. */
   takeNextForDispatch?(input: { id: string; token: string; dispatch?: string }): Promise<NextDispatchInput | undefined>;
   stepAdapters?: Partial<Record<Harness, Adapter>>;
   limits?: TurnLimits | ((id: string) => TurnLimits);
-  /** Whether a step reply that ended normally waits for a wake; a running background task waits regardless. */
   stayRound?(id: string): boolean;
   workspaceFor?(session: Session): string;
   onKilled?(): void;
   onBackground?(session: Session, task: BackgroundTask): void;
   publish?(topic: `session/${string}`, kind: 'session.row' | WatchEvent, data: Record<string, unknown>): void;
-  /** Test-injected harness facts table; the production table is the closed set from @polyforge/contract. */
   facts?: HarnessFactsTable;
-  /** The workspace registry facts the session routes check. */
   workspaces?: {
     of(cwd: string): string | undefined;
     protectedPath(root: string): boolean;
     disabledAt(cwd: string): boolean | undefined;
     deletedAt(cwd: string): string | undefined;
-    /** The registered workspaces worktrees may live in. */
     roots?(): readonly string[];
   };
-  /** What else holds a workspace back besides its sessions (its open terminals); its count names them. */
   busyOutside?(path: string): number;
   initialOptions?(harness: Harness): SessionInitialOptions | undefined;
-  /** An unavailable harness refuses the create. */
   available?(harness: Harness): Promise<boolean>;
   onChange?(): void;
   onEnd?(id: string): void;
-  /** A fork in flight, for whoever awaits outstanding work at close. */
   onFork?(fork: Promise<Session>): void;
-  /** The directory of a workflow edit copy, undefined once the copy is gone; ensure asks again after waiting for a harness. */
   workflowCopyDir?(id: string): string | undefined;
 };
 
@@ -59,14 +50,7 @@ export type LifecycleRound = {
   id: string; token: string; source: InputSource; sendId?: string; dispatch?: string; text: string; error?: string;
   usage?: Promise<void>;
 };
-/** Text prepared for the first accepted business input; non-butler workflow-system input skips handbooks. */
 export type SessionPreface = { handbooks?: string; handover?: string };
-/**
- * A session's injected lifecycle: `prepare` builds the preface of the first input after an attach, once that input holds
- * the session; `consumed` runs when it was accepted and answers false to have the next input prepare again;
- * `ended` runs at each normal business round end and may hold ordinary admission with its returned work; `hold` pauses
- * a session from attach until it resolves.
- */
 export type SessionLifecycle = {
   prepare?(): Promise<SessionPreface | undefined> | SessionPreface | undefined;
   consumed?(): boolean | void;
@@ -79,9 +63,7 @@ export type Delivery = Ref & { text: string; images?: readonly ImageAttachment[]
   source?: InputSource; dispatch?: string };
 export type Turn = {
   id: string; token: string; source: InputSource; sendId?: string; dispatch?: string;
-  /** Resolves when this local round finishes normally; rejects with its failure or stop cause. */
   done: Promise<void>;
-  /** Resolves once the initial prompt write was accepted into the runtime (or failed and settled). */
   submitted: Promise<void>;
 };
 export type AdmitResult =
@@ -126,11 +108,8 @@ function admissionDetail(error: unknown): { reason: string; detail: string; stat
   return { reason: 'refused', detail: error instanceof Error ? error.message : String(error), status: 500 };
 }
 
-// Pi's background completion wakes the idle session on its own next poll; leave it time to start that reply.
 const wakeGraceMs = 2_000;
-/** What a turn stopped by a used-up allowance is told once there is some again. */
 const goOnText = '订阅额度恢复了，从停下的地方接着做；已经做完的不要重做。';
-/** Past the reset, which is told to the second by another clock. */
 const resetSlackMs = 60_000;
 
 export function createTurns(options: SessionOptions, store: SessionStore, harnessRegistry: ReturnType<typeof createHarnessRegistry>,
@@ -142,7 +121,6 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
   const rounds = new Map<string, Round>();
   const waiting = new Map<string, { event: Record<string, unknown> }>();
   const spontaneous = new Set<string>();
-  /** Where a used-up allowance stopped a turn: it goes on at `until`; `due` once it only waits for the session to be free. */
   const holds = new Map<string, { until: number; timer: NodeJS.Timeout; due?: boolean }>();
   const backgroundEndedDuringRound = new Set<string>();
   const wakeTimers = new Map<string, NodeJS.Timeout>();
@@ -152,7 +130,6 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
   let waiterSeq = 0;
   const lifecycles = new Map<string, SessionLifecycle>();
   const paused = new Map<string, Set<Promise<void>>>();
-  /** The attached sessions whose next input carries a preface. */
   const prefaces = new Set<string>();
   const watchStops = new Map<string, { promise: Promise<void>; stop(): void; stopped: boolean }>();
   const boundary: DispatchBoundary = {
@@ -199,11 +176,9 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
     if (lifecycle.prepare) prefaces.add(id); else prefaces.delete(id);
     if (lifecycle.hold) holdSession(id, Promise.resolve(lifecycle.hold).catch(() => {}));
   }
-  /** Keeps the turn, its round still open, until its allowance is back; an account put in use since is tried at once. */
   function hold(id: string, resetsAt: number) {
     clearTimeout(holds.get(id)?.timer);
     const until = live.get(id)?.leavesAccount ? Date.now() : resetsAt + resetSlackMs;
-    // One timer spans at most 2^31 - 1 ms; a longer wait takes several.
     const arm = () => setTimeout(() => {
       if (Date.now() >= until) goOn(id);
       else holds.get(id)!.timer = arm();
@@ -256,7 +231,7 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
     const ordered = [...list].filter(select).sort((a, b) => sourceRank[a.source] - sourceRank[b.source] || a.seq - b.seq);
     for (const waiter of ordered) {
       if (!waiters.get(id)?.includes(waiter)) continue;
-      try { waiter.listener(); } catch { /* a source retries on its own next wake */ }
+      try { waiter.listener(); } catch {}
     }
   }
   function notifyAvailable(id: string) {
@@ -264,7 +239,6 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
     if (rounds.has(id) || live.get(id)?.openingAvailable() === false || paused.has(id)) return;
     notifyWaiters(id, () => true);
   }
-  /** Reserved lifecycle requests may wait on a paused session; ordinary admission stays paused. */
   function notifyLifecycle(id: string) {
     if (rounds.has(id) || live.get(id)?.openingAvailable() === false) return;
     notifyWaiters(id, waiter => waiter.internal === true);
@@ -393,7 +367,7 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
           break;
         case 'claude':
           Object.assign(env, claudeStepEnv(), claudeBashTimeoutEnv(await readClaudeSettingsEnv(claudeConfigDir()),
-            Number(env.PF_TOOL_WINDOW_MS) || 0, false)); // A host limit is not a lane override of the default.
+            Number(env.PF_TOOL_WINDOW_MS) || 0, false));
           break;
         case 'antigravity': break;
         default: {
@@ -403,7 +377,6 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
       }
       return adapter.start({ ...input, dispatch: { ...profile, env }, onRecord: line => watches.get(id)?.feed(line),
         onEvent(event) {
-          // A failed provider call can have no content blocks for history to keep.
           const message = event.type === 'message_end' && item.dispatch === 'step' ? object(event.message) : undefined;
           if (message?.role === 'assistant' && message.stopReason === 'error' && typeof message.errorMessage === 'string'
             && Array.isArray(message.content) && !message.content.length) {
@@ -432,7 +405,6 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
         hold(id, resetsAt);
         return;
       }
-      // Only a turn the harness began by itself ends while one is held: answered, so there is allowance again.
       if (holds.has(id) && !error && cause === undefined) {
         spontaneous.delete(id);
         goOn(id);
@@ -487,7 +459,6 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
     live.set(id, host);
     host.watchExit(() => {
       if (live.get(id) !== host) return;
-      // Page watchers and exit diagnostics belong to the host, not one runtime.
       if (item.dispatch || butler) live.delete(id);
       finish({}, exitCause ?? 'exit_other');
     });
@@ -540,7 +511,6 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
       options.publish?.(`session/${id}`, event, { id, cause });
     }));
   }
-  /** Rechecks a waiting step after a background task ends or another member's state changes. */
   function reconsider(id: string): void {
     if (holds.has(id)) {
       if (live.get(id)?.leavesAccount) goOn(id);
@@ -560,7 +530,6 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
     }
     notifyAvailable(id);
   }
-  /** A woken step became the formal dispatch: update its live watch limits in place. */
   function promote(id: string): void {
     const item = store.sessions.get(id);
     const watch = watches.get(id);
@@ -568,11 +537,7 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
     const limits = typeof options.limits === 'function' ? options.limits(id) : options.limits;
     watch.updateLimits(limits ?? {});
   }
-  /**
-   * The single opening point for every source. The local slot is reserved synchronously before any external I/O;
-   * an explicit interjection into a running turn stays immediate. Pending requests belong to their sources, which
-   * ask again through onAvailable; the priority order applies only among requests ready at the same opening.
-   */
+  /** The local slot is reserved synchronously before any external I/O. */
   function admit(input: Delivery): AdmitResult | Promise<AdmitResult> {
     return admitWith(input, false);
   }
@@ -601,7 +566,7 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
     const lifecycle = !internal && prefaces.has(input.id) ? lifecycles.get(input.id) : undefined;
     const preface = lifecycle && (async () => {
       let prepared: SessionPreface | undefined;
-      try { prepared = await lifecycle.prepare!(); } catch { /* the input goes without it */ }
+      try { prepared = await lifecycle.prepare!(); } catch {}
       return [source === 'workflow-system' && !item.butler ? undefined : prepared?.handbooks, prepared?.handover].filter(Boolean).join('\n\n');
     });
     const reservation = host.reserve({ ...input, ...(preface ? { preface } : {}), source });
@@ -616,7 +581,6 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
     void done.promise.catch(() => {});
     const turn: Turn = { id: input.id, token: reservation.token, source, ...(input.sendId ? { sendId: input.sendId } : {}),
       ...(input.dispatch ? { dispatch: input.dispatch } : {}), done: done.promise, submitted: Promise.resolve() };
-    // A held turn goes on in this one: who waits for its end waits for this one's.
     const held = takeHold(input.id), stopped = held && rounds.get(input.id);
     if (stopped) done.promise.then(stopped.resolve, stopped.reject);
     const round: Round = { turn, text: input.text, internal, resolve: done.resolve, reject: done.reject, finished: false };
@@ -635,7 +599,6 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
     });
     return { outcome: 'accepted' as const, turn };
   }
-  /** Waits through deferred openings for the given source, honoring abort; refused openings reject. */
   function acquire(input: Delivery, signal?: AbortSignal, internal = false): Promise<{ outcome: 'accepted'; turn: Turn }> {
     return new Promise((resolve, reject) => {
       let unsubscribe: (() => void) | undefined;
@@ -713,7 +676,6 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
     } catch (error) { return refusal(error); }
     finally { signal?.removeEventListener('abort', cancel); }
   }
-  /** A reserved lifecycle turn: bypasses the paused ordinary admission and does not trigger another end callback. */
   async function lifecycleTurn(principal: Principal, input: Ref & { text: string }, signal?: AbortSignal) {
     signal?.throwIfAborted();
     requireWorkflowHostSession(principal, session(input.id));
@@ -754,13 +716,9 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
     hostOf: (id: string) => live.get(id),
     deadlineCause: (id: string, budgetMs: number) => stopping.get(id)?.cause ?? supervisionCause(id, watches.get(id)?.deadlineCause(budgetMs)),
     progress: (id: string) => watches.get(id)?.progress(),
-    /** When the turn a used-up allowance stopped goes on by itself. */
     quotaUntil: (id: string) => holds.get(id)?.until,
-    /** How long the step has waited for its allowance in all. */
     heldMs: (id: string) => watches.get(id)?.heldMs() ?? 0,
-    /** Another account is in use: what the last one's allowance stopped is tried on it now. */
     retryQuota: () => { for (const id of holds.keys()) reconsider(id); },
-    /** Ends the turn a used-up allowance stopped as if it had answered. */
     endQuotaWait: (id: string) => { if (takeHold(id)) settleRound(id); },
     deliver: (...args: Parameters<typeof deliver>) => deliver(...args).catch(refusal),
     close: (id: string, cause?: string) => close(id, cause), reconsider, promote,

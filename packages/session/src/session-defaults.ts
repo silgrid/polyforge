@@ -20,7 +20,6 @@ type Field = 'model' | 'effort';
 type Capability = { catalog: Catalog | null; access: AccessCapability | undefined };
 const permissionNote = '仅作为新会话的请求，以运行时实际生效为准。';
 
-// Model values are opaque to the client. Pi IDs can repeat across providers.
 function modelValue(model: ModelRef): string {
   return model.provider === undefined ? model.id : JSON.stringify([model.provider, model.id]);
 }
@@ -48,11 +47,9 @@ function wrapEffort(harness: Harness, adapter: Adapter, facts: HarnessFactsTable
         async start(input) {
           const { model, effort } = input.requested ?? {};
           if (!effort) return adapter.start(input);
-          // A native resume can select a transcript model instead of the catalog default.
           const runtime = await adapter.start({ ...input, requested: model ? { model } : undefined });
           try {
             if (!runtime.configure) throw unsupportedEffort();
-            // The runtime refreshes its active model and supported levels after an options request.
             if (!runtime.options?.().efforts) await runtime.configure({});
             if (!facts[harness].efforts.includes(effort) || !runtime.options?.().efforts?.includes(effort)) throw unsupportedEffort();
             input.authorizePermissionApplication?.();
@@ -74,7 +71,6 @@ function wrapEffort(harness: Harness, adapter: Adapter, facts: HarnessFactsTable
           const effectiveModel = model ?? catalog?.defaultModel;
           if (!effectiveModel || !supportedEfforts(harness, catalog, effectiveModel, facts).includes(effort)) throw unsupportedEffort();
           input.authorizePermissionApplication?.();
-          // This harness takes Effort at launch. Bind it to the verified model.
           return adapter.start(model ? input : { ...input, requested: { model: effectiveModel, effort } });
         },
       };
@@ -113,7 +109,6 @@ function project(harness: Harness, defaults: Defaults | undefined, { catalog, ac
     effortOptions.push({ value: effort, label: `${effortLabels[effort] ?? effort}（已保存，当前不可用）` });
   }
   if (effortOptions.length) effortOptions.unshift(nativeChoice);
-  // The same preset table as a session's chip (host.ts).
   const requested = defaults?.access ?? allowAll;
   const refusal = permissionRefusal(requested, access);
   return {
@@ -124,7 +119,6 @@ function project(harness: Harness, defaults: Defaults | undefined, { catalog, ac
     },
     effortDescription: staleEffort ? '当前模型可能不支持已保存的 Effort，请更改或清除。'
       : efforts.length ? '仅作为新会话的请求，以运行时实际生效为准。'
-      // Claude Code's catalog names no default model: with 沿用原生默认值 nothing says which levels the session gets.
       : !catalog ? '无法读取模型目录。' : !selected && !nativeModel ? '默认模型为「沿用原生默认值」时无法确定可选档位；在上方选定一个模型后即可设置。'
       : '目录未报告当前模型的可用 Effort。',
   };
@@ -156,7 +150,6 @@ export function createSessionDefaults({ state, cwd, adapters: given, readPiGatew
   cwd: string;
   adapters: Partial<Record<Harness, Adapter>> & { pi: Adapter; claude: Adapter };
   readPiGatewayNames?: () => ReadonlyMap<string, string>;
-  /** Test-injected harness facts table; the production table is the closed set from @polyforge/contract. */
   facts?: HarnessFactsTable;
 }) {
   const factsTable = facts ?? harnessFacts;
@@ -178,10 +171,9 @@ export function createSessionDefaults({ state, cwd, adapters: given, readPiGatew
   function snapshot(saved: SavedDefaults, caps: Capability[]) {
     let piGatewayNames: ReadonlyMap<string, string> = new Map();
     try { piGatewayNames = readPiGatewayNames?.() ?? piGatewayNames; }
-    catch { /* Connection metadata is optional for the defaults API. */ }
+    catch {}
     return { harnessDefaults: harnesses.map((harness, i) => project(harness, saved[harness], caps[i], piGatewayNames, factsTable)) };
   }
-  // A file this version cannot read reads as empty here (the settings model's own rule); the next save replaces it.
   function current(): SavedDefaults {
     const rows = loadSessionDefaults(state);
     const saved: SavedDefaults = {};
@@ -202,10 +194,6 @@ export function createSessionDefaults({ state, cwd, adapters: given, readPiGatew
       verify();
       return snapshot(saved, caps);
     },
-    /**
-     * `{harness, field: 'model' | 'effort', value}`, or `{harness, access: <point> | null}` for the new-session point
-     * (null: 全部放行). Only the host login cookie reaches the route; a step agent holds none.
-     */
     async write(input: Record<string, unknown>, verify: () => void) {
       const { harness, field, value } = input;
       const point = isHarness(harness) && Object.hasOwn(input, 'access') ? postedAccess(input, ['harness', 'access']) : undefined;

@@ -37,7 +37,6 @@ async function setup(context: TestContext) {
   await chmod(bin, 0o700);
   const station = settingsStation(cwd, configHome);
   const service = createSettingsService({ pf: station.pf, cwd, selectPi: () => bin });
-  /** One line per request: `<profile>|<METHOD> <path>[?query][ body]`. */
   const trace = () => station.seen;
   const hostFile = () => readFile(join(configDir, 'config.toml'), 'utf8');
   return { cwd, configDir, service, trace, station, hostFile, bin };
@@ -304,7 +303,6 @@ test('distinguishes pending reload, unknown outcome, and expired auth', async co
   const tier = { kind: 'tier', id: 'default', expected: ['pi:fixture/swift:high'], candidates: ['claude:sonnet:low'] };
   await assert.rejects(service.write(tier, () => { throw new Error('revoked'); }), /revoked/);
   assert.deepEqual(reloads(trace()), []);
-  // The reload after the write fails: the file was written, the write's outcome is unknown.
   await writeFile(join(cwd, 'write-failed'), '1');
   await assert.rejects(service.write(tier, verify), /无法确认主机默认回退链的写入结果/);
   await rm(join(cwd, 'write-failed'));
@@ -334,7 +332,6 @@ test('creates the default chain\'s row, unsets its last model with section CAS, 
   assert.deepEqual(await state(), {});
   assert.deepEqual((await service.read(verify)).tiers, [{ id: 'default', name: 'default', candidates: [], builtin: true }]);
   assert.equal(reloads(trace()).length, 2);
-  // pf stores no empty row, and default is the only row; pf is not asked.
   const before = trace().length;
   await assert.rejects(service.write({ kind: 'tier', id: 'default', expected: null, candidates: [] }, verify),
     (error: { status?: number; message?: string }) => error.status === 400 && error.message === '主机默认回退链至少需要一个模型。');
@@ -350,8 +347,6 @@ test('creates the default chain\'s row, unsets its last model with section CAS, 
   assert.deepEqual(await state(), { default_models: ['claude:haiku'] });
 });
 
-// pf takes a candidate's last `:` segment as the effort only when it is an effort word, so a model ID may hold colons
-// itself.
 test('writes a default chain whose model IDs hold colons, as pf reads them, and still refuses one with whitespace', async context => {
   const { service } = await setup(context);
   const candidates = ['pi:ollama/qwen3:32b', 'pi:ollama/qwen3:32b:q4_K_M', 'pi:ollama/qwen3:32b:high'];
@@ -541,7 +536,6 @@ test('adds a just-removed Cell again under the same name; a listed Cell of that 
   assert.equal(receipt.cell?.id, 'second');
   assert.equal(receipt.cell?.state, 'serving');
   assert.equal(trace().filter(line => line === '|POST /profiles {"profile":"second"}').length, 3);
-  // A removed name is taken too while another listed Cell serves its address.
   await assert.rejects(service.write(newCell, verify), { status: 409, message: /已在注册表中/ });
   await service.write({ ...newCell, id: 'third', server: 'https://hub-3.example.test' }, verify);
   await service.write({ ...removal, id: 'third' }, verify);
@@ -564,14 +558,12 @@ test('a write whose request ends while its pf write waits for a slot writes noth
     await Promise.all(busy);
   }
   await delay(200);
-  // Only the shared reads ran.
   await readFile(file);
   assert.equal(await readFile(join(configDir, 'config.toml'), 'utf8'), host);
   assert.deepEqual(trace().slice(before).filter(line => !line.endsWith('GET /profiles')), []);
   assert.equal((await service.read(verify)).cells?.find(cell => cell.id === 'second')?.state, 'serving');
 });
 
-// The page gets a fixed code; pf's text itself never reaches it.
 test('projects why a Cell cannot run work items as a fixed reason code', async context => {
   const { cwd, service, station } = await setup(context);
   const reasons: [string | undefined, string | undefined][] = [

@@ -1,9 +1,3 @@
-// At most maxBytes bytes of one line are kept, so no harness output can balloon the station: a longer line is counted
-// and skipped through its newline, and the reading goes on. Bytes are counted, not UTF-16 units.
-//
-// A line ending in a newline is overlong when its content, without the newline and one carriage return before it,
-// exceeds maxBytes; the unfinished last line at EOF when all its bytes do.
-
 export const MaxLineBytes = 4 << 20;
 
 const LF = 0x0a;
@@ -14,14 +8,12 @@ export class LineReader {
   readonly #max: number;
   #parts: Buffer[] = [];
   #size = 0;
-  // The line passed max + 1 bytes: overlong whatever ends it, so its bytes are dropped whole.
   #dropping = false;
 
   constructor(maxBytes: number = MaxLineBytes) {
     this.#max = maxBytes;
   }
 
-  /** The lines chunk finishes; an overlong one is counted in `overlong` instead. */
   push(chunk: Uint8Array): string[] {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength);
     const lines: string[] = [];
@@ -38,7 +30,6 @@ export class LineReader {
     return lines;
   }
 
-  /** The unfinished last line; null when there is none, or it was overlong. */
   end(): string | null {
     if (this.#size === 0 && !this.#dropping) return null;
     return this.#finish(false);
@@ -53,7 +44,7 @@ export class LineReader {
       this.#parts = [];
       return;
     }
-    this.#parts.push(Buffer.from(piece)); // a copy: the chunk's memory is the stream's
+    this.#parts.push(Buffer.from(piece));
   }
 
   #finish(newline: boolean): string | null {

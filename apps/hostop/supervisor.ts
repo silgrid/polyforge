@@ -148,13 +148,13 @@ export function serviceSpecs(account: Account, paths: HostPaths): ServiceSpec[] 
 }
 function appendLog(file: string, line: string): void {
   try { const fd = openHostLog(file); try { writeSync(fd, `${line}\n`); } finally { closeSync(fd); } }
-  catch { /* a log write never blocks supervision */ }
+  catch {}
 }
 async function waitFor(check: () => Promise<boolean>, timeoutMs: number,
   deps: { now?(): number; sleep?(ms: number): Promise<void> }, intervalMs = 1000): Promise<boolean> {
   const now = deps.now ?? Date.now, pause = deps.sleep ?? sleep, deadline = now() + timeoutMs;
   for (;;) {
-    try { if (await check()) return true; } catch { /* a probe error is not readiness */ }
+    try { if (await check()) return true; } catch {}
     if (now() >= deadline) return false;
     await pause(Math.min(intervalMs, Math.max(0, deadline - now())));
   }
@@ -178,9 +178,9 @@ async function stopStaleServices(record: SupervisorRecord | undefined, deps: Sup
     if (!service) continue;
     const owner: HostOpOwner = { pid: service.pid, pidStart: service.pidStart, bootId: record.bootId };
     if (!safeAlive(alive, owner)) continue;
-    try { kill(service.pid, 'SIGTERM'); } catch { /* already gone */ }
+    try { kill(service.pid, 'SIGTERM'); } catch {}
     if (await waitDead(owner, timeouts[name], deps, alive)) continue;
-    try { kill(service.pid, 'SIGKILL'); } catch { /* already gone */ }
+    try { kill(service.pid, 'SIGKILL'); } catch {}
     await waitDead(owner, Math.min(5_000, Math.max(200, timeouts[name])), deps, alive);
   }
 }
@@ -211,7 +211,7 @@ export async function supervise(account: Account, paths: HostPaths, deps: Superv
   const flock = spawnSync('/usr/bin/flock', ['-n', '-x', '3'], { stdio: ['ignore', 'ignore', 'pipe', lockFd] });
   if (flock.error) { closeSync(lockFd); throw flock.error; }
   if (flock.status !== 0) { closeSync(lockFd); return 0; }
-  try { fchmodSync(lockFd, 0o600); } catch { /* the lock still works on a wider mode */ }
+  try { fchmodSync(lockFd, 0o600); } catch {}
   const ownerOf = deps.owner ?? processOwner, owner = ownerOf(process.pid), version = readCurrentVersion(paths.install);
   if (!owner || !version) throw new OpError('hostop-state-invalid');
   const logDir = join(hostDir, 'logs'), logFile = join(logDir, 'supervisor.log');
@@ -235,7 +235,7 @@ export async function supervise(account: Account, paths: HostPaths, deps: Superv
     onCrashLoop: service => log(`service ${service} crash loop`), onServices: save,
   }, { pidStart: pid => ownerOf(pid)?.pidStart });
   const timer = setInterval(() => {
-    try { rotateHostLogWhileRunning(logFile); } catch { /* absent until first write */ }
+    try { rotateHostLogWhileRunning(logFile); } catch {}
   }, 200);
   await new Promise<void>(resolve => {
     let stopping = false;
@@ -305,7 +305,7 @@ export function createSupervisedServices(account: Account, paths: HostPaths, dep
       setHold(hostDir, true);
       const record = readSupervisor(hostDir);
       if (record && safeAlive(alive, record)) {
-        try { kill(record.pid, 'SIGTERM'); } catch { /* already gone */ }
+        try { kill(record.pid, 'SIGTERM'); } catch {}
         if (!await waitDead(record, supervisorMs, deps, alive)) throw new OpError('hostop-supervisor-stop-timeout');
       }
       await stopStaleServices(readSupervisor(hostDir), { ...deps, alive, kill }, { station: stationMs, aihub: hubMs });

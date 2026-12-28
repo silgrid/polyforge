@@ -34,7 +34,6 @@ function fixture(t: TestContext, current = v1, platform = thisHost) {
   const { channel: rc, envelope } = testChannel();
   const channel = (name: ChannelName) => ({ ...rc, name, root: `/channels/${name}` });
   const files = new Map<string, Buffer>(), asked: string[] = [];
-  /** Its `node` only notes how it was started and exits with `code`, in place of running hostop. */
   function pack(version: string, page = '', packed: string = platform, code = 0) {
     const tree = mkdtempSync(join(root, 'tree-'));
     mkdirSync(join(tree, 'runtime/bin'), { recursive: true });
@@ -50,7 +49,6 @@ function fixture(t: TestContext, current = v1, platform = thisHost) {
     files.set(`${series}/${version}/polyforge-host-${version}-${target}.tar`, bytes);
     return bytes;
   }
-  /** While set, a package's bytes after the first half wait for it. */
   const line: { held?: PromiseWithResolvers<void>; down?: boolean } = {};
   const request = (async (url: string, init: RequestInit) => {
     asked.push(url);
@@ -234,7 +232,6 @@ test('an update whose process is gone is interrupted', T, async t => {
   assert.deepEqual([status, reason, mark, events.at(-1)?.step], ['failed', interrupted, true, 'migrate']);
   await assert.rejects(f.update.start(), { httpStatus: 409, detail: interrupted });
   assert.equal(f.downloads(), 0);
-  // killed between its last event and the archive: the update is over all the same
   f.event('op_1', 'commit', 'committed');
   assert.equal(f.update.progress()!.status, 'committed');
 });
@@ -263,7 +260,6 @@ test('a late click after a rollback starts nothing', T, async t => {
   await assert.rejects(f.update.start(), none);
   assert.equal(f.update.progress()?.op.id, 'op_1');
   assert.equal(f.downloads(), 0);
-  // another device's click, after the update brought the channel's version here
   const g = fixture(t, v2);
   g.publish('dev', v2);
   finished(g, 'op_2', 'committed');

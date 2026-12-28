@@ -1,15 +1,10 @@
 export interface Target {
-  /** no query */
   escaped: string;
-  /** after "?" */
   rawQuery: string;
-  /** unescaped */
   decoded: string;
-  /** each unescaped */
   segments: string[];
 }
 
-/** "+" stays "+"; null for a malformed escape. */
 export function unescape(s: string): string | null {
   if (!s.includes('%')) return s;
   const bytes: number[] = [];
@@ -30,7 +25,6 @@ export function unescape(s: string): string | null {
   return Buffer.from(bytes).toString('utf8');
 }
 
-/** Null for what must answer 400: no leading "/", a bad escape. */
 export function parseTarget(target: string): Target | null {
   const q = target.indexOf('?');
   const escaped = q < 0 ? target : target.slice(0, q);
@@ -90,7 +84,6 @@ function matchPath(p: Pattern<unknown>, segments: readonly string[]): Record<str
 
 const RANK = { lit: 2, wild: 1, rest: 0 } as const;
 
-/** >0 when a is more specific than b. */
 function specificity(a: Pattern<unknown>, b: Pattern<unknown>): number {
   for (let i = 0; i < Math.min(a.segs.length, b.segs.length); i++) {
     const d = RANK[a.segs[i]!.kind] - RANK[b.segs[i]!.kind];
@@ -104,7 +97,6 @@ function methodMatches(pattern: string, method: string): boolean {
   return pattern === '' || pattern === method || (pattern === 'GET' && method === 'HEAD');
 }
 
-/** `allow`: without a row, the methods the path is served for; empty = 404. */
 export function match<R>(table: readonly Pattern<R>[], method: string, segments: readonly string[]): { row: R; params: Record<string, string> } | { row: null; allow: string[] } {
   let best: { p: Pattern<R>; params: Record<string, string> } | null = null;
   const allow = new Set<string>();

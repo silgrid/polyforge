@@ -12,29 +12,23 @@ import { answerError, answerErrorOf, answerJSON } from '@polyforge/contract/host
 import { fileKeyed } from './keyedfile.ts';
 import type { StepCall } from './stepcall.ts';
 
-/**
- * No step writes these, whatever its hub.attrs lists: the holding daemon's current step and AIHub's parked seal.
- * claim_for is a step's only when its lane lists it in that step's hub.attrs.
- */
+/** No step may write these, whatever its hub.attrs lists: the daemon's current step and AIHub's parked seal. */
 const reservedAttrKeys: readonly string[] = [wistatus.CurrentStepKey, 'parked_seal'];
 
 function sprintList(xs: readonly string[]): string {
   return '[' + xs.join(' ') + ']';
 }
 
-/** In HubVerbs order; "none" when empty. */
 function verbList(allowed: ReadonlySet<string>): string {
   const out = stepcall.HubVerbs.filter((v) => allowed.has(v));
   return out.length === 0 ? 'none' : sprintList(out);
 }
 
-/** Sorted; "none" when empty. */
 function keyList(keys: ReadonlySet<string>): string {
   const out = [...keys].sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
   return out.length === 0 ? 'none' : sprintList(out);
 }
 
-/** What one hub op may carry. */
 const OpArgs: ArgSpec = {
   verb: 'string', key: 'string', project: 'string', lane: 'string', goal: 'string', content: 'string',
   priority: 'string', labels: 'strings', relations: 'any', target: 'string', if: 'any',
@@ -60,7 +54,7 @@ export async function hubVerb(sc: StepCall, verb: string, raw: GoRawJSON | undef
       return hubList(sc, raw);
     case stepcall.HubBatch: {
       const ops = (stepArgs(raw, BatchArgs).ops ?? []) as stepcall.Op[];
-      return recordWrites(sc, ops, allowed); // none: a recorded no-op
+      return recordWrites(sc, ops, allowed);
     }
   }
   const op = stepArgs(raw, OpArgs) as unknown as stepcall.Op;
@@ -68,13 +62,11 @@ export async function hubVerb(sc: StepCall, verb: string, raw: GoRawJSON | undef
   return recordWrites(sc, [op], allowed);
 }
 
-/** AIHub's typed refusal verbatim; anything else means the hub was not reached: DAEMON-503. */
 function answerHubErr(err: unknown): EngineResponse {
   if (asPfError(err) === null) return answerError(ERROR_CODES.ErrDaemonHubUnavailable, 'aihub unreachable: ' + (err as Error).message);
   return answerErrorOf(err);
 }
 
-/** Another project's work item answers not found, whatever AIHub said. */
 async function hubGet(sc: StepCall, raw: GoRawJSON | undefined): Promise<EngineResponse> {
   const a = stepArgs(raw, { wi: 'string' }) as { wi?: string };
   const wi = a.wi ?? '';
@@ -97,7 +89,6 @@ async function hubGet(sc: StepCall, raw: GoRawJSON | undefined): Promise<EngineR
   return { status: 200, headers: { 'content-type': 'application/json' }, body: item ?? new Uint8Array(0) };
 }
 
-/** Each attrs filter `<path>=<value>` goes on as attr=<path>:<value>; AIHub judges the path. */
 async function hubList(sc: StepCall, raw: GoRawJSON | undefined): Promise<EngineResponse> {
   const a = stepArgs(raw, { project: 'string', status: 'string', bundle: 'string', attrs: 'strings', limit: 'int' }) as {
     project?: string; status?: string; bundle?: string; attrs?: string[] | null; limit?: number;
@@ -125,14 +116,9 @@ async function hubList(sc: StepCall, raw: GoRawJSON | undefined): Promise<Engine
   return { status: 200, headers: { 'content-type': 'application/json' }, body: page ?? new Uint8Array(0) };
 }
 
-/**
- * Records ops as pending writes of the step round. One defect refuses the whole call and nothing is recorded; an empty
- * batch is answered ok. A file whose key the round already has pending is that write. A key:<K> reference must name a file
- * recorded before it in the round. After the dispatch handed off nothing more is recorded.
- */
 async function recordWrites(sc: StepCall, ops: stepcall.Op[], allowed: ReadonlySet<string>): Promise<EngineResponse> {
   const j = sc.j;
-  const files = new Map<string, string>(); // key → the id of the step round's pending file
+  const files = new Map<string, string>();
   for (const op of sc.previous) if (op.verb === stepcall.HubFile) files.set(op.key ?? '', op.id ?? '');
   const recorded: stepcall.Op[] = [];
   const ids: string[] = [];
@@ -185,7 +171,7 @@ async function recordWrites(sc: StepCall, ops: stepcall.Op[], allowed: ReadonlyS
       const filed = files.get(op.key ?? '');
       if (filed !== undefined) {
         ids.push(filed);
-        continue; // the same ticket: recorded once
+        continue;
       }
       files.set(op.key ?? '', id);
     }
@@ -216,7 +202,6 @@ async function ownerMessage(sc: StepCall, at: string, op: stepcall.Op): Promise<
   return { op: { ...op, owner_message: { words: msg.text, by: msg.by || 'owner', at: msg.at } } };
 }
 
-/** Absent equals null. */
 function deepEqualJSON(a: unknown, b: unknown): boolean {
   a ??= null;
   b ??= null;
@@ -233,11 +218,7 @@ function deepEqualJSON(a: unknown, b: unknown): boolean {
 
 type SinkHub = Pick<AihubClient, 'listWorkItems' | 'createWorkItem' | 'writeAttrs' | 'getWorkItem'> & Partial<Pick<AihubClient, 'createWorkItemStamped'>>;
 
-/**
- * What a step files is ai, except from a step whose hub.attrs lists claim_for (it names who fixes what it found) on a work
- * item the butler filed: those fixes are the butler's too. A work item that cannot be read counts as ai. AIHub takes this
- * stamp from the signed create only.
- */
+/** AIHub takes this stamp from the signed create only. */
 export async function stepFileSource(hub: Pick<AihubClient, 'getWorkItem'>, wi: string, declaresClaimFor: boolean): Promise<string> {
   if (!declaresClaimFor) return wistatus.SourceAI;
   try {
@@ -255,10 +236,6 @@ export function stepHubSink(hub: SinkHub, sourceOf: ((step: string) => Promise<s
       const source = sourceOf === null ? '' : await sourceOf(step);
       return fileKeyed(hub, op.project ?? '', op.lane ?? '', op.key ?? '', op.goal ?? '', op.content ?? '', op.priority ?? '', op.labels ?? null, source, op.relations ?? null);
     },
-    /**
-     * A fence refusal (CORE-409) whose key already holds the value is no failure: a resumed round repeats a write that was
-     * made before its execution was recorded.
-     */
     async attrs(_signal: AbortSignal | null, op: stepcall.Op, _step?: string) {
       const req: { key: string; value: unknown; if?: Record<string, unknown> | null; owner_message?: typeof op.owner_message } = {
         key: op.name ?? '',

@@ -1,4 +1,3 @@
-// The local Anthropic Messages server the tests with a real Claude Code CLI point it at: no account, no real model.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -7,12 +6,10 @@ import type { TestContext } from 'node:test';
 import { later } from '../../../../test/fixtures/teardown.ts';
 
 export type Wire = Record<string, unknown>;
-/** One block of an answer; a tool call stops the turn for its result. */
 export type Block = { text: string } | { tool: string; input: Wire };
 
 export const toolsOf = (body: Wire) => (Array.isArray(body.tools) ? (body.tools as { name: string }[]).map(tool => tool.name) : []);
 
-/** Serves `answer`'s blocks to each Messages request until the test ends; anything else is a 404, told to `other` first. */
 export async function fakeClaudeApi(t: TestContext, answer: (body: Wire & { messages: Wire[] }) => Block[] | Promise<Block[]>, other: (url: string) => void = () => {}): Promise<string> {
   const server = createServer(async (req, res) => {
     let raw = '';

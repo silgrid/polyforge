@@ -71,7 +71,7 @@ test('every mint is a fresh secret: two derivations of one dispatch both resolve
 test('unknown, revoked and malformed tokens fail closed (null, never a face)', { timeout: 5_000 }, () => {
   const reg = new TokenRegistry();
   const dispatchSecret = reg.mint(disp);
-  const other = new TokenRegistry().mint(disp); // well-formed, never minted here
+  const other = new TokenRegistry().mint(disp);
   assert.equal(reg.revokeDispatch('wi_a', 's1', 1), 1);
   assert.equal(reg.size(), 0);
   for (const h of [bearer(dispatchSecret), bearer(other), 'Bearer ', 'Bearer pfst_short', 'Basic dXNlcjpwYXNz', 'bearer ' + other, '',
@@ -85,7 +85,6 @@ test('a task token: pftk_ prefix, kind task', { timeout: 5_000 }, () => {
   const h = bearer(reg.mint({ ...disp, kind: 'task' }));
   assert.match(h, /^Bearer pftk_[A-Za-z0-9_-]{43}$/);
   assert.equal(reg.resolve(h)?.kind, 'task');
-  // the prefix is part of the secret: the same body under the other prefix is unknown
   assert.equal(reg.resolve('Bearer pfst_' + h.slice('Bearer pftk_'.length)), null);
 });
 

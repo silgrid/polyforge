@@ -1,6 +1,3 @@
-// Every recorded harness stream goes through the translators: the signals of each line and of the exit, and the Tracker's
-// facts after the stream, must equal those in <stream>.parsed.json.
-
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import { test } from 'node:test';
@@ -27,7 +24,6 @@ function fan(...sinks: Sink[]): Sink {
   };
 }
 
-/** In the parsed.json shape. */
 function factsOf(tr: Tracker, at: Date): unknown {
   const s = tr.snapshot();
   return {
@@ -58,7 +54,6 @@ for (const name of streams) {
   test(`${name}: every line's signals, the exit signals and the Tracker's facts equal Go's parsed.json`, opts, () => {
     const want = readParsed(name) as ReturnType<typeof readParsed> & { tracker: unknown };
     const rec = new RecSink();
-    // As the files were recorded: Unix 1000, token granularity, the default Y and T.
     const clock = new Date(1_000_000);
     const def = fillDefaults({});
     const tr = new Tracker(1, () => clock);

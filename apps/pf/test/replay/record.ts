@@ -1,10 +1,4 @@
-// Re-records the cli-unit recording from a pf under test. What the replay judges alike stays byte for byte, so a
-// re-record's diff is the behaviour change and nothing else; a run the replay does not judge (known.ts) keeps its
-// recording. A request nothing matched is recorded with the engine's answer (599 REPLAY-UNRECORDED). The trees a run
-// leaves feed the next run of its test.
-// Each rewritten recording gets a <Test>.meta.json beside it; the shared MANIFEST.json is never rewritten, so branches
-// that re-record different tests do not collide.
-// Exit 0 = recorded; 1 = some run could not be recorded; 2 = bad usage.
+// The shared MANIFEST.json is never rewritten, so branches that re-record different tests do not collide.
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -81,7 +75,6 @@ function parse(argv: string[]): Options | string {
   return o;
 }
 
-/** Object keys sorted at every level. */
 export function recordLine(v: unknown): string {
   return JSON.stringify(v, (_k, x: unknown) =>
     x !== null && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x,
@@ -90,7 +83,6 @@ export function recordLine(v: unknown): string {
 
 type Rec = (RunRec | ReqRec) & Record<string, unknown>;
 
-/** text: the line as it stands; next: its replacement, if any. */
 interface Line {
   text: string;
   ev: Rec;
@@ -113,7 +105,6 @@ function compose(acc: Delta, set: Record<string, TreeEntry> | undefined, gone: r
   }
 }
 
-/** A deleted run's tree changes (the test's before it and its own) fold into the next kept run's; its requests go with it. */
 export function dropRuns(lines: Line[], drop: ReadonlySet<number>): Line[] {
   if (drop.size === 0) return lines;
   const runs = lines.filter((l) => l.ev.kind === 'run').sort((a, b) => (a.ev.run as number) - (b.ev.run as number));
@@ -139,15 +130,10 @@ export function dropRuns(lines: Line[], drop: ReadonlySet<number>): Line[] {
   return lines.filter((l) => !drop.has(l.ev.run as number));
 }
 
-/** Each line is kept as it stands unless replaced. */
 function render(lines: readonly Line[]): string {
   return lines.map((l) => (l.next !== undefined ? recordLine(l.next) : l.text)).join('\n') + '\n';
 }
 
-/**
- * The config files a run could read were recorded after it, so they follow the trees: a changed text is taken, a file gone
- * is dropped, a path outside the trees stays. Answers the same object when nothing changed.
- */
 function filesAfter(files: Record<string, string>, tree: ReadonlyMap<string, TreeEntry>): Record<string, string> {
   let out = files;
   for (const [p, c] of Object.entries(files)) {
@@ -165,7 +151,6 @@ function filesAfter(files: Record<string, string>, tree: ReadonlyMap<string, Tre
 
 interface TestOutcome {
   name: string;
-  /** null when nothing is left to record (the file goes) */
   text: string | null;
   changed: number[];
   dropped: number[];
@@ -174,7 +159,6 @@ interface TestOutcome {
   errors: string[];
 }
 
-/** What the pf did, as against what it was given. */
 const OUTCOME_FIELDS = ['exit', 'stdout', 'stderr', 'tree_after', 'tree_after_gone', 'files'] as const;
 
 export async function recordTest(name: string, text: string, drop: ReadonlySet<number>, opt: ReplayOptions): Promise<TestOutcome> {
@@ -221,7 +205,6 @@ export async function recordTest(name: string, text: string, drop: ReadonlySet<n
   };
   const facts = factsFor(name);
   if (facts.unreplayable === undefined && g.runs.length > 0) await replayTest(g, opt, facts, onRun);
-  // the config files after every run: a run before it may have been re-recorded
   const tree = new Map<string, TreeEntry>();
   for (const n of [...runLines.keys()].sort((a, b) => a - b)) {
     const line = runLines.get(n) as Line;
@@ -283,7 +266,6 @@ export async function recordTest(name: string, text: string, drop: ReadonlySet<n
   return out;
 }
 
-/** One <Test>#<run> per line; a # at the line's start or after a space starts a comment. */
 function readDrops(file: string): Map<string, Set<number>> {
   const m = new Map<string, Set<number>>();
   for (const raw of readFileSync(file, 'utf8').split('\n')) {
@@ -298,7 +280,7 @@ function readDrops(file: string): Map<string, Set<number>> {
   return m;
 }
 
-// The meta is committed: a machine's directories in it leak and make lanes' records differ.
+// The meta is committed: a machine's directories in it leak and make records differ.
 function neutralPaths(s: string): string {
   return s.split(REPO_ROOT + '/').join('').replace(/(^|[\s'"=:,(])\/[^\s'"]*/g, '$1<path>');
 }

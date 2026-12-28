@@ -17,7 +17,6 @@ function commit(dir: string, name: string) {
   git(dir, 'commit', '-qm', name);
 }
 
-/** The capsule's clone is of the same remote as `.repo/demo`. */
 function fixture() {
   const ws = tempDir();
   const remote = join(ws, 'remote.git'), upstream = join(ws, '.repo', 'demo');

@@ -18,8 +18,6 @@ async function fixture(t: TestContext) {
   const binary = join(dir, 'pi');
   await copyFile(new URL('../../../../packages/session/src/adapters/fixtures/pi.mjs', import.meta.url), `${binary}.mjs`);
   await chmod(`${binary}.mjs`, 0o700);
-  // PF_STATION_PI_FIXTURE_ARGS is set by the tests that log launches. The sessions' NODE_COMPILE_CACHE lies under pf's
-  // data dir, so that is the fixture's.
   const old = new Map<string, string | undefined>([['POLYFORGE_CONFIG_DIR', process.env.POLYFORGE_CONFIG_DIR],
     ['PF_STATION_PI_FIXTURE_ARGS', process.env.PF_STATION_PI_FIXTURE_ARGS]]);
   for (const [key, value] of Object.entries({
@@ -49,7 +47,6 @@ async function fixture(t: TestContext) {
   return { dir, events, exit: exit.promise, input };
 }
 
-/** `prelude` runs first, with `args` and `log` (the fixture's argument log) in scope. */
 async function wrappedFixture(dir: string, prelude: string) {
   const log = join(dir, 'args.jsonl');
   const wrapper = join(dir, 'wrapped-pi.mjs');
@@ -60,7 +57,6 @@ const log = ${JSON.stringify(log)};
 ${prelude}
 await import(${JSON.stringify(new URL('../../../../packages/session/src/adapters/fixtures/pi.mjs', import.meta.url).href)});
 `, { mode: 0o700 });
-  // fixture() restores both.
   Object.assign(process.env, { PF_STATION_PI: wrapper, PF_STATION_PI_FIXTURE_ARGS: log });
   return async () => (await readFile(log, 'utf8')).trim().split('\n').map(line => JSON.parse(line).args as string[]);
 }
@@ -99,7 +95,6 @@ process.stdout.write(JSON.stringify({ type: 'entry_appended', entry: { type: 'cu
   await writeFile(join(taskDir, 'log'), 'building…\nok\n');
   const { spawn } = await import('node:child_process');
   const sleeper = spawn('/bin/sleep', ['30'], { stdio: 'ignore' });
-  // A failing assertion leaves it to the after hook, which must not wait for it.
   sleeper.unref();
   later(t, () => sleeper.kill('SIGKILL'));
   await once(sleeper, 'spawn');
@@ -147,7 +142,6 @@ process.stdout.write(JSON.stringify({ type: 'entry_appended', entry: { type: 'cu
     { role: 'assistant', content: [{ type: 'text', text: 'found 3 callers' }] },
   ] } });
   for (const [path, status] of [[`${route(sessionId, taskId, 'output')}?maxBytes=9000`, 400], [`${route(sessionId, taskId, 'output')}?before=-1`, 400],
-    // A Claude session's output is its live runtime's (claude-background.test.ts): none runs here.
     [route(sessionId, '..', 'output'), 404], [route(sessionId, randomUUID(), 'transcript'), 404], [route(claudeSession, taskId, 'output'), 409]] as const) {
     const reply = await send(path);
     assert.equal(reply.status, status, path);
@@ -199,7 +193,6 @@ test('a watch on the page event stream subscribes and only a POST prompt starts 
     const hello = (await stream.next()).value as { channel: string; event: Record<string, unknown> };
     assert.deepEqual(hello, { channel: 'pi', event: { type: 'connected', sessionId, isStreaming: false, epoch: hello.event.epoch, seq: 0, resumed: false } });
     assert.equal(starts, 0);
-    // Before any native start has checked this Pi, the Harness page's read says the check is still to come.
     const before = await fetch(new URL('/api/settings', origin), { signal, headers: { cookie } });
     assert.equal(Object.hasOwn(await before.json() as object, 'piExtensions'), false);
     const harnessesBefore = await fetch(new URL('/api/harnesses', origin), { signal, headers: { cookie } });
@@ -217,12 +210,10 @@ test('a watch on the page event stream subscribes and only a POST prompt starts 
       if (event.type === 'prompt_done') break;
     }
     assert.equal(starts, 1);
-    // The host names the history row it recorded the message under (host.ts stamp).
     const echo = events.find(event => event.type === 'message_end')?.message as Record<string, unknown> | undefined;
     assert.deepEqual(echo, { role: 'user', content: text, entryId: echo?.entryId });
     assert.match(String(echo?.entryId), /^[0-9a-f-]{36}$/);
     assert.equal(events.at(-1)?.type, 'prompt_done');
-    // The first start is the extensions' check, so the Harness page's read says enabled at once, without a page reload.
     const harnesses = await fetch(new URL('/api/harnesses', origin), { signal, headers: { cookie } });
     assert.equal(harnesses.status, 200);
     const { piExtensions } = (await harnesses.json()) as { piExtensions?: { state: string } };

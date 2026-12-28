@@ -9,7 +9,6 @@ interface Options {
   guard: Guard;
   claims: { sessionID(wi: string): string | undefined; forget(wi: string): void };
   verify(wi: string, id: string): Promise<{ matches: boolean; status: string }>;
-  /** Told of a ticket this host turns out not to hold, before its records move away: finding its members needs them. */
   lost(wi: string, project: string): Promise<void>;
   log(message: string): void;
 }
@@ -38,7 +37,6 @@ export function revalidation({ root, guard, claims, verify, lost, log }: Options
       missing = true;
     }
     if (claims.sessionID(wi) !== id) return false;
-    // The close may have reached the hub before the local claim was removed.
     const stop = guard.ledger(wi).findLast(entry => entry.change.kind !== 'run.settings')?.change;
     const action = stop?.kind === 'decision' ? stop.action : undefined;
     if (((status === 'draft' || status === 'ready') && draftReason(guard.ledger(wi)))

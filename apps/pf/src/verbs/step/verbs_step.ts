@@ -19,7 +19,6 @@ import { recallTypeFilter } from '@polyforge/memory';
 import { plan, readGit, stationClient } from '@polyforge/execution';
 import * as d from '../../transport/daemon.ts';
 
-/** How a step's text is read: at most 1 MiB of stdin, the command named before an error. */
 const stepText = (what: string) => ({ what, maxStdin: 1 << 20 });
 
 export async function stepCall(engine: EngineTransport, verb: string, args: unknown): Promise<RawJSON> {
@@ -87,7 +86,6 @@ export const step: Verb = {
   },
 };
 
-/** What a step would run for the checkout around the current directory: its files as they are, its commits since --base. */
 async function sessionPlan(cli: CliContext, args: string[]): Promise<void> {
   const f = subFlags(cli, 'step plan');
   const base = f.string('base', '', 'the commit the change starts from');
@@ -108,11 +106,6 @@ function deployAnswer(source: string) {
     log_tail: read('log_tail'), evidence: read('evidence') };
 }
 
-/**
- * ok and skipped (this host lacks the values) exit 0, a failed run 1. A shared environment another run holds is asked
- * again until half the call bound, then exit 75; the call itself waits as long as the step's bound allows, since a deploy
- * is answered when it ended.
- */
 async function stepEnv(cli: CliContext, args: string[]): Promise<void> {
   if (args.length !== 2 || args[0] !== 'deploy' || args[1] === '') throw new Error('step env: expected pf step env deploy <env>');
   const env = args[1]!;
@@ -237,7 +230,6 @@ async function stepHub(cli: CliContext, args: string[]): Promise<void> {
       const body = readValueOrStdin(cli, content.value, stepText('step hub file --content'));
       a = { key: key.value, lane: lane.value, goal: goal.value, content: body, priority: priority.value, labels: listOrNull(labels) };
       if (relations.items.length > 0) {
-        // KIND is up to the first colon; the station checks both halves
         a.relations = relations.items.map((r) => {
           const i = r.indexOf(':');
           return { kind: i < 0 ? r : r.slice(0, i), from: i < 0 ? '' : r.slice(i + 1).trim() };
@@ -288,12 +280,10 @@ async function stepHub(cli: CliContext, args: string[]): Promise<void> {
   });
 }
 
-/** null when none was given. */
 function listOrNull(l: StringList): string[] | null {
   return l.items.length === 0 ? null : [...l.items];
 }
 
-/** null is the empty list (a recorded no-op). */
 function batchOps(ops: unknown): unknown[] {
   if (ops === null) return [];
   if (Array.isArray(ops)) return ops;
@@ -301,7 +291,6 @@ function batchOps(ops: unknown): unknown[] {
   throw new Error(`step hub batch: the ops file is a JSON array of writes ({"verb": "file"|"attrs"|"wrap-attrs", …}): expected an array, got ${got}`);
 }
 
-/** One JSON document, inline or @file / "-". */
 function readJSONArg(cli: CliContext, what: string, v: string): unknown {
   if (v === '') throw new Error(`${what} is required (JSON, @file or -)`);
   const text = readValueOrStdin(cli, v, stepText(what));
@@ -320,7 +309,6 @@ function renderNotes(cli: CliContext, l: api.RunNotesList): void {
   cli.stdout.write(notes.length === 0 ? 'no notes\n' : notes.map(noteLine).join(''));
 }
 
-/** The flags of a new note, and the note they and the words after them make. */
 function noteFlags(f: FlagSet): (cli: CliContext, words: string[]) => { kind: string; title: string; body: string; evidence: string } {
   const kind = f.string('kind', '', 'decision | question | notice | out-of-scope | risk (自行决定 | 待确认 | 注意点 | 范围外 | 风险)');
   const title = f.string('title', '', 'one line: what you chose, doubted or noticed');
@@ -333,7 +321,6 @@ function noteFlags(f: FlagSet): (cli: CliContext, words: string[]) => { kind: st
   };
 }
 
-/** `pf step note --wi <id>` outside a step. The wrap marks the notes, so there is no mark here. */
 async function sessionNote(cli: CliContext, args: string[]): Promise<void> {
   const list = args[0] === 'list';
   const f = subFlags(cli, list ? 'step note list' : 'step note');
@@ -356,7 +343,6 @@ async function sessionNote(cli: CliContext, args: string[]): Promise<void> {
   finishRead(cli, raw, readNote, (n) => cli.stdout.write(`noted ${n.id} (${n.kind}) on ${wi.value}\n`));
 }
 
-/** The daemon fills in the work item and the time. The kind and the mark also take their Chinese names. */
 async function stepNote(cli: CliContext, args: string[]): Promise<void> {
   if (args[0] === 'list') {
     const f = subFlags(cli, 'step note list');
@@ -391,7 +377,6 @@ function followupLine(f: api.Followup): string {
   return `${f.id}  ${f.state}  seen ${f.occurrences}  ${f.title}\n`;
 }
 
-/** The daemon fills in the work item; only the wrap step may report. */
 async function stepFollowup(cli: CliContext, args: string[]): Promise<void> {
   if (args[0] === 'list') {
     const f = subFlags(cli, 'step followup list');

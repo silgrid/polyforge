@@ -1,5 +1,4 @@
-// Antigravity's quota: `agy usage --json`, which starts no conversation and spends none of it. Its JSON is undocumented,
-// so an answer of another shape is a failed query.
+// `agy usage --json` is undocumented: an answer of another shape is a failed query.
 import { agyCommandEnv, object } from '@polyforge/contract';
 import type { QuotaMeter } from '@polyforge/contract';
 import { agyAccountArgs } from '../../agy-account.ts';
@@ -13,7 +12,6 @@ const list = (value: unknown): Record<string, unknown>[] => {
   return value;
 };
 
-/** Each group of models has its own windows; the answer gives what is left of one, not what is used. */
 export function antigravityMeters(stdout: string): QuotaMeter[] {
   const data = object(object(object(JSON.parse(stdout))?.command)?.data);
   return list(data?.groups).flatMap(({ name: group, buckets }) => list(buckets).map(bucket => {
@@ -24,7 +22,6 @@ export function antigravityMeters(stdout: string): QuotaMeter[] {
   }));
 }
 
-/** `select`: the Antigravity command to run; none when it answers undefined. */
 export const antigravityQuota = (select: () => string | undefined): QuotaSource => ({
   interval: 60,
   read: async ({ id }, { signal }) =>

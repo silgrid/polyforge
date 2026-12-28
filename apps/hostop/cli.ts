@@ -57,7 +57,6 @@ export function parseCli(argv: string[]): CliArgs {
   }
   if (kind === 'readdress') {
     const address = flags.get('--address');
-    // The same shape the desktop's hostop-transport.ts sends.
     if (!address || !addressShape.test(address)) return invalid();
     return { kind, id, client, address, rotateCert: flags.has('--rotate-cert'), resume: flags.has('--resume') };
   }
@@ -69,7 +68,7 @@ export function parseCli(argv: string[]): CliArgs {
   if (kind !== 'install' && kind !== 'upgrade' && kind !== 'rollback') return invalid();
   const to = flags.get('--to'), rawPort = flags.get('--port'), rawAihubPort = flags.get('--aihub-port');
   const address = flags.get('--address'), rollbackSnapshot = flags.get('--snapshot');
-  // The page, preview (page + 1) and AIHub listeners must not share a port; no port number is reserved.
+  // The page, the preview (page + 1) and the AIHub listener must not share a port.
   const port = rawPort ? Number(rawPort) : undefined, aihubPort = rawAihubPort ? Number(rawAihubPort) : undefined;
   if (!to || !versionName(to) ||
       (rawPort && (!/^\d{4,5}$/.test(rawPort) || port! < 1024 || port! > 65534)) ||

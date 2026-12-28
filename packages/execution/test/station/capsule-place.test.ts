@@ -51,7 +51,6 @@ test('a submitted ticket has its capsule in the workspace under its project and 
 test('a directory that holds something else keeps its name and content; the ticket takes the next free one', async t => {
   const { root, capsules, claims } = fixture(t);
   for (const [name, file, text] of [['alpha-3', 'capsule.json', '{"work_item_id":"wi_other"}'], ['alpha-3-2', 'notes.md', 'mine'],
-    // A former scene of the same ticket that no link names: its checkouts can hold work nothing else has.
     ['alpha-4', 'capsule.json', '{"work_item_id":"wi_b"}'], ['alpha-4', 'repos/r/kept.txt', 'work'],
     ['alpha-4-2', 'capsule.json', '{"work_']] as const) {
     mkdirSync(dirname(join(capsules, name, file)), { recursive: true });

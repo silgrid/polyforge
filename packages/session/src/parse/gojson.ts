@@ -1,6 +1,3 @@
-// Text and JSON reading with Go's exact semantics: byte cuts, raw members and type checks.
-
-/** Cut at n UTF-8 bytes; a character split by the cut leaves one U+FFFD per remaining byte. */
 export function goTruncateBytes(s: string, n: number): string {
   const bytes = Buffer.from(s, 'utf8');
   if (bytes.length <= n) return s;
@@ -49,7 +46,6 @@ function skipValue(t: string, i: number): number {
   return i;
 }
 
-/** `text` is valid JSON. The last of duplicate keys wins; undefined when absent. */
 export function rawMember(text: string | undefined, key: string): string | undefined {
   if (text === undefined) return undefined;
   let i = skipWs(text, 0);
@@ -69,7 +65,6 @@ export function rawMember(text: string | undefined, key: string): string | undef
   return found;
 }
 
-/** undefined when `text` is not an array. */
 export function rawElements(text: string | undefined): string[] | undefined {
   if (text === undefined) return undefined;
   let i = skipWs(text, 0);
@@ -89,19 +84,15 @@ export type GoKind =
   | 'string' | 'bool' | 'int' | 'float' | 'raw'
   | { struct: GoShape } | { slice: GoKind } | { map: GoKind };
 
-/** Fields not listed are ignored. */
 export type GoShape = Readonly<Record<string, GoKind>>;
 
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 
-/** null fits every kind. */
 export function goFits(value: unknown, kind: GoKind): boolean {
   if (value === null || kind === 'raw') return true;
   switch (kind) {
     case 'string': return typeof value === 'string';
     case 'bool': return typeof value === 'boolean';
-    // A literal with a fraction or an exponent (1.0, 1e3) parses to the same JS number and passes: claude and pi never write
-    // one.
     case 'int': return typeof value === 'number' && Number.isInteger(value) && value >= -(2 ** 63) && value < 2 ** 63;
     case 'float': return typeof value === 'number';
   }
@@ -110,7 +101,6 @@ export function goFits(value: unknown, kind: GoKind): boolean {
   return isObject(value) && Object.values(value).every(item => goFits(item, kind.map));
 }
 
-/** One field of the wrong type fails the whole value. */
 export function goShapeFits(value: unknown, shape: GoShape): boolean {
   if (value === null) return true;
   if (!isObject(value)) return false;

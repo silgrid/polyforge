@@ -1,4 +1,3 @@
-// The Go hub's table is the same file.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

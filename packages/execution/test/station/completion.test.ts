@@ -99,7 +99,6 @@ test('a ticket parked and then finished is one run in the statistics', async t =
     async getWorkItemRaw() { return JSON.stringify({ slug: 'alpha#1', project: 'alpha', session_started_at: claimed[written.length] }); },
     async writeRunSummary(_wi: string, summary: RunSummary) { written.push(summary); },
   } as unknown as Parameters<typeof completeRun>[0];
-  // Each claim writes the capsule's identity again.
   const claim = (id: string, at: string) => writeFileSync(join(root, wi, 'capsule.json'), JSON.stringify({ capsule_id: id, created_at: at }));
   claim('c1', claimed[0]);
   await completeRun(client, 'm1', root, run, ledger, { status: 'parked', reason: 'parked:env: no key', reason_kind: 'parked' });

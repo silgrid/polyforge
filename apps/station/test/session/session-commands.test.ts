@@ -104,7 +104,6 @@ test('a Pi session answers get_commands from its own Pi, started for it; a messa
   const { serve } = await fixture(t);
   const station = await serve();
   const id = await station.create('pi');
-  // The message may follow before Pi is up: neither is refused as busy.
   const [listed, sent] = await Promise.all([station.command(id, 'get_commands'), station.command(id, 'prompt', { message: '/skill:polyforge 列出工单' })]);
   assert.deepEqual([listed.status, listed.value], [200, { commands: piCommands }]);
   assert.deepEqual([sent.status, sent.value], [200, { success: true }]);
@@ -121,10 +120,7 @@ test('a Claude session answers get_commands without starting it, then by the nam
   const id = await station.create('claude');
   const before = await station.command(id, 'get_commands');
   assert.equal(before.status, 200);
-  // Never compact (the page's own) or clear (the exclusion table); doctor until an init frame says only a terminal runs
-  // it.
   assert.deepEqual(before.value.commands.map((row: { name: string }) => row.name), ['review', 'deep-research', 'retired', 'doctor']);
-  // Only the standalone initialize ran: no session process wrote the fixture's log.
   await assert.rejects(readFile(log, 'utf8'), { code: 'ENOENT' });
   assert.equal((await station.command(id, 'prompt', { message: 'hello' })).status, 200);
   await eventually(() => station.command(id, 'get_harness_options'), reply => reply.value.locked === false);
@@ -196,7 +192,6 @@ test('a Claude command list that could not be read answers 502 and is read again
   assert.equal(failed.value.error, '未能读取 Claude 的命令列表。');
   assert.equal(failed.value.unavailable, undefined);
   assert.deepEqual((await station.command(id, 'get_commands')).value, { commands: [{ name: 'review', source: 'command' }] });
-  // A list that was read is kept for 30 s.
   assert.deepEqual((await station.command(id, 'get_commands')).value, { commands: [{ name: 'review', source: 'command' }] });
   assert.equal(reads, 2);
 });
@@ -218,7 +213,6 @@ test('从此处编辑 of an idle Claude session goes, just after a turn and afte
     assert.deepEqual([edited.status, edited.value], [200, { success: true }], message);
     await idle();
   }
-  // A background task runs on after its turn: the edit's stop would end it.
   assert.equal((await station.command(id, 'prompt', { message: 'permission-background' })).status, 200);
   await idle();
   const refused = await station.command(id, 'prompt', { message: '后台任务时编辑', editOf: await lastPrompt() });

@@ -1,14 +1,7 @@
 import { failure } from '@polyforge/kernel';
 
-// The 网页 tab's frame page: /frame/?to=<address> on a preview origin, where the address is a dev server's
-// /preview/<port><path> or a static page's /files/<workspace>/…. It holds the shown page in a frame of its own origin,
-// so it can read what the host page, of another origin, cannot (address, title, the pf-preview-error marker), and tells
-// the host page by postMessage.
-// The shown page shares this origin and may write the same messages: the host page takes them as what to show, never as
-// a command. Only the host origin it belongs to may frame it (frame-ancestors) or command it (the message's origin and
-// source).
+// The shown page shares this origin and can post the same messages: the host page must take them as what to show, never as a command.
 
-/** Anything else under /frame/ is 404. */
 export function frame(pathname: string, home: URL) {
   let type: string;
   let body: string;
@@ -27,14 +20,7 @@ export function frame(pathname: string, home: URL) {
   return { type, body, headers };
 }
 
-// Runs before <body> exists: everything waits for DOMContentLoaded. It posts {pf:'web-tab', kind, …}:
-// ready: the frame page runs, the host page's sign that the port is reachable
-// page {path, title}: the shown page's address on this origin and its title
-// closed {status, title, detail}: the host's own error page instead of the page
-// away: the shown page left for another origin; invalid: `to` names no page this frame shows
-// image {src, name}: a clicked picture of a static page, as a data URL, and its name
-// It takes {pf:'web-tab', command}: back, forward, reload, go {path}, follow (the answer to a picture not shown there).
-// `baseOf` must agree with previewTarget (packages/ui/src/kit/preview-link.ts).
+// Runs before <body> exists. `baseOf` must agree with previewTarget (packages/ui/src/kit/preview-link.ts).
 const frameScript = `'use strict';
 addEventListener('DOMContentLoaded', () => {
   const home = document.querySelector('meta[name="pf-frame-home"]').content;

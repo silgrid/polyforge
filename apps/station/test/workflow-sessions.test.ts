@@ -35,8 +35,8 @@ function adapterOf(control: Control): Adapter {
           input.onEvent({ type: 'agent_settled' });
         },
         async abort() { input.onEvent({ type: 'agent_settled', aborted: true }); },
-        async answer() { /* no dialogs */ },
-        close() { /* nothing to hold */ },
+        async answer() {},
+        close() {},
       };
     },
   };

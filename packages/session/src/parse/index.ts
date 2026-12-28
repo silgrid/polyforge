@@ -1,5 +1,3 @@
-// The harness stdout parse shared by the station's engine and the workstation. Pure: no process, no I/O.
-
 export {
   type Frame,
   type ClaudeBlock,

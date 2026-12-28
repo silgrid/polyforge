@@ -21,7 +21,6 @@ import { boundedText, toolTexts } from './tool-projection.ts';
 
 const appended = new RegExp(`^(?:${mentionMark}|${referenceMark})`, 'mu');
 
-/** What names a session: the owner's words, without what the page put after them. A letter stays whole, its reader needs its first line. */
 export function firstWords(message: string): string {
   const at = readLetter(message) ? -1 : message.search(appended);
   return ((at < 0 ? '' : message.slice(0, at).trim()) || message.trim()).slice(0, 160);
@@ -37,22 +36,13 @@ export type Session = {
   inFlight: boolean;
   dispatch?: 'step';
   requested?: HarnessPicks;
-  /** The session's authorization point (permissions.ts), normalized; without one the session runs 全部放行. */
   access?: Access;
-  /** The runtime's last report, kept so an idle session still shows it; its statistics are `usageStats`. */
   contextUsage?: Omit<ContextUsage, 'stats'>;
-  /**
-   * The statistics of that report. A key of its own: an older service reads `contextUsage` strictly and would refuse
-   * to start on extra fields there, while it carries an unknown key along.
-   */
+  /** A key of its own: an older service reads `contextUsage` strictly and would refuse to start on extra fields there. */
   usageStats?: UsageStats;
-  /** The owner's name for the session (the sidebar's 重命名); without one the list names it by its first message. */
   title?: string;
-  /** 归档: listed apart until restored; the page keeps it read only. */
   archived?: boolean;
-  /** 公开给队友: teammates find it in AIHub's agent directory; without it only its owner does. */
   public?: boolean;
-  /** The latest message time (`lastMessageAt`) the owner has seen, epoch ms: a later message is unread. */
   seenAt?: number;
   kind?: 'butler' | 'workflow';
   butler?: ButlerSessionKey;
@@ -64,7 +54,6 @@ export type SessionKind =
   | { kind: 'butler'; butler: ButlerSessionKey }
   | { kind: 'workflow'; workflow: WorkflowSessionKey };
 const handbookHash = /^[0-9a-f]{64}$/;
-/** As meta.json keeps it: exactly the known fields, with wi and book checked by shape. */
 export const validButlerKey = (value: unknown): value is ButlerSessionKey => {
   const key = record(value);
   if (key === undefined) return false;
@@ -75,13 +64,11 @@ export const validButlerKey = (value: unknown): value is ButlerSessionKey => {
     validWorkItem(key.wi) &&
     (key.book === undefined || (typeof key.book === 'string' && handbookHash.test(key.book)));
 };
-/** As meta.json keeps it: exactly the copy id. */
 export const validWorkflowKey = (value: unknown): value is WorkflowSessionKey => {
   const key = record(value);
   return key !== undefined && Object.keys(key).length === 1 && typeof key.id === 'string' && workflowIdPattern.test(key.id);
 };
 
-/** A point as a session keeps it: 全部放行 is no point. */
 const keptAccess = (access: Access | undefined) => access === undefined || sameAccess(access, allowAll) ? undefined : access;
 
 export const maxSessionTitle = 200;
@@ -93,22 +80,13 @@ export type ToolProjection = { type: 'tool'; toolKey: string; toolName: string; 
   | { ended?: undefined }
   | { ended: true; isError?: boolean; output?: string; diff?: ToolDiff; worktree?: SubagentWorktree; images?: (StoredImage | OmittedImage)[] }
 );
-/** An assistant message keeps the model that wrote it (`model`, and Pi's `provider`), so a mid-session switch reads per message. */
 export type MessageProjection = {
   role: 'user' | 'assistant';
   content: ({ type: 'text'; text: string } | HistoryImage | ThinkingProjection)[];
   model?: string;
   provider?: string;
 };
-/**
- * A row that is neither prompt nor reply: background work that ended and woke the agent (a Pi extension's
- * notification, or the Claude adapter's for a turn Claude starts by itself). The round it opens continues the turn
- * before it on the page. It is kept under `message` so a service without notices passes it through as a message of an
- * unknown role, which its page leaves out.
- */
 export type NoticeProjection = { role: 'notice'; source: 'background_task' | 'subagent' | 'compaction' | 'wake' | 'error' | 'account'; content: { type: 'text'; text: string }[] };
-// `at` is the native message time in epoch milliseconds. Rows without one have no known time.
-// `requestId`: the page's request ID of the send a user message echoes (host.ts stamp).
 type Entry = { id: string } & ({ message: MessageProjection | NoticeProjection; at?: number; requestId?: string } | { tool: ToolProjection });
 
 function messageTime(input: unknown): number | undefined {
@@ -117,7 +95,6 @@ function messageTime(input: unknown): number | undefined {
   return Number.isSafeInteger(at) && at > 0 ? at : undefined;
 }
 
-/** A reply's thinking summary, kept up to thinkingLimit; `durationMs`: how long the model thought, when it said. */
 export type ThinkingProjection = { type: 'thinking'; thinking: string; durationMs?: number };
 const thinkingLimit = 64 * 1024;
 
@@ -130,7 +107,6 @@ function projectThinking(block: Record<string, unknown>): ThinkingProjection | u
     ...(typeof durationMs === 'number' && Number.isSafeInteger(durationMs) && durationMs > 0 ? { durationMs } : {}) };
 }
 
-/** A message's content without its thinking: what the reply says. */
 export const spoken = (message: MessageProjection) => message.content.filter(block => block.type !== 'thinking');
 
 export function projectMessage(input: unknown): MessageProjection | undefined {
@@ -144,7 +120,6 @@ export function projectMessage(input: unknown): MessageProjection | undefined {
     if (block?.type === 'text' && typeof block.text === 'string' && block.text) content.push({ type: 'text', text: block.text });
     const thought = message.role === 'assistant' && block?.type === 'thinking' ? projectThinking(block) : undefined;
     if (thought) content.push(thought);
-    // A native block's bytes are never kept (history-images.ts).
     if (block?.type === 'image') content.push(historyImage(block));
   }
   if (!content.length) return;
@@ -153,10 +128,6 @@ export function projectMessage(input: unknown): MessageProjection | undefined {
   return { role: 'assistant', content, ...(modelLabel(model) ? { model } : {}), ...(modelLabel(provider) ? { provider } : {}) };
 }
 
-// The Pi extensions' wake-up messages (pi-extensions/PROTOCOL.md §6), by customType; the Claude adapter words its own so.
-// Both adapters mark a compaction of the context the same way (adapters/types.ts compactionNotice), where a round of the
-// turn starts on the page; Claude marks a round it began with nothing to note (roundMark), which the page does not
-// show. A turn whose model failed ends in a row that says why (turnErrorNotice).
 const noticeSources = new Map<unknown, NoticeProjection['source']>([
   ['polyforge.bg-task-notification', 'background_task'], ['polyforge.subagent-notification', 'subagent'],
   ['polyforge.compaction-notification', 'compaction'], ['polyforge.wake-notification', 'wake'],
@@ -175,7 +146,6 @@ export function projectNotice(input: unknown): NoticeProjection | undefined {
   return { role: 'notice', source, content: [{ type: 'text', text: clipped }] };
 }
 
-/** A model or provider name worth keeping: Claude's placeholder for a reply it made up itself is no model. */
 export const modelLabel = (value: unknown): value is string =>
   typeof value === 'string' && value.length > 0 && value.length <= 128 && !/[\u0000-\u001f]/.test(value) && value !== '<synthetic>';
 
@@ -184,30 +154,24 @@ export function toolResultText(result: unknown): string | undefined {
   const pieces = typeof content === 'string' ? [content]
     : Array.isArray(content) ? toolTexts({ content }, true) : undefined;
   if (!pieces) return;
-  // 4 KiB, the history's byte budget for a tool result's JSON-encoded text preview.
   return boundedText(pieces.join('\n'), 4_096, '\n…（输出已截断）');
 }
 
 export const validId = (value: unknown): value is string => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value);
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
-// The names this store's mkdtempSync calls give their hidden directories: the prefix and six letters or digits.
-// stage() publishes a session from a staging directory; remove() empties a session through a trash directory.
 const leftoverNames = [['trash', /^\.removed-[A-Za-z0-9]{6}$/], ['staging', /^\.new-[A-Za-z0-9]{6}$/]] as const;
 export const isHarness = (value: unknown): value is Harness => isCandidateHarness(value);
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT';
-/** A message's content as the native transcripts (pi-fork.ts, claude-fork.ts) know it: an image by its marker alone. */
 const marked = (message: MessageProjection): MessageProjection =>
   ({ ...message, content: message.content.map(block => block.type === 'image' ? { type: 'image' } : block) });
 const parseRow = (line: Buffer) => JSON.parse(line.toString('utf8')) as Entry;
 const endedMark = Buffer.from('"ended":true');
 const userMark = Buffer.from('"message":{"role":"user"');
 const noticeMark = Buffer.from('"message":{"role":"notice"');
-/** The message of a row where the page may start a round: the user's, or a notice of anything but a compaction or a failure. */
 const roundOpener = (row: Entry) => 'message' in row && (row.message.role === 'user' ||
   (row.message.role === 'notice' && row.message.source !== 'compaction' && row.message.source !== 'error')) ? row.message : undefined;
 const turnTextLimit = 300;
 const toolKeyMark = Buffer.from('"tool":{"type":"tool","toolKey":"');
-/** A tool row's key read from its bytes (host.ts writes `type` and `toolKey` first); undefined when it does not read so. */
 function toolKeyOf(line: Buffer): string | undefined {
   const at = line.indexOf(toolKeyMark);
   if (at < 0) return;
@@ -225,9 +189,7 @@ export class SessionStore {
   onChange?: () => void;
   private readonly root: string;
   private readonly prepared = new Set<string>();
-  /** Read from a session's directory at its first image (imagesUsed). */
   private readonly imageUse = new Map<string, number>();
-  /** What the user and the AI said: a reply of thinking alone is part of the turn's work, as a tool call is. */
   private readonly messageCounts = new MessageCounts('"message":{"role":"', line => {
     const row = parseRow(line);
     return 'message' in row && row.message.role !== 'notice' && spoken(row.message).length > 0;
@@ -240,10 +202,7 @@ export class SessionStore {
     const leftovers = new Map(leftoverNames.map(([kind]) => [kind, { found: 0, failed: 0 }]));
     const skipped: string[] = [];
     for (const entry of readdirSync(this.root, { withFileTypes: true })) {
-      // Only real directories: a link is never followed, whatever its name.
       if (!entry.isDirectory()) continue;
-      // A crash inside remove() leaves its trash directory behind, a crash between stage() and publish() (a fork
-      // copying its transcript, say) its staging directory. Neither is a session; the next start removes both.
       const kind = leftoverNames.find(([, name]) => name.test(entry.name))?.[0];
       if (kind) {
         const count = leftovers.get(kind)!;
@@ -255,10 +214,8 @@ export class SessionStore {
       if (!uuid.test(entry.name)) continue;
       let value: Data | undefined;
       try { value = record(JSON.parse(readFileSync(join(this.root, entry.name, 'meta.json'), 'utf8'))); }
-      catch { /* skipped below */ }
+      catch {}
       const harness = value && isHarness(value.harness) ? value.harness : undefined;
-      // A session this version cannot read (a newer one wrote a value it does not know, say) is left out and left as it
-      // is, so that version still finds it whole.
       if (!value || !harness || value.id !== entry.name || typeof value.cwd !== 'string' || !isAbsolute(value.cwd) ||
           typeof value.createdAt !== 'number' || typeof value.inFlight !== 'boolean' ||
           (value.firstMessage !== undefined && typeof value.firstMessage !== 'string') ||
@@ -279,13 +236,11 @@ export class SessionStore {
       const point = value.kind === 'workflow' ? workflowAccess(stored?.autonomy ?? 'full') : keptAccess(stored);
       if (point) value.access = point;
       else delete value.access;
-      // Statistics are display-only: a part this version does not accept is dropped, never a start failure.
       if (value.usageStats !== undefined) {
         const stats = usageStats(value.usageStats);
         if (stats) value.usageStats = stats;
         else delete value.usageStats;
       }
-      // So are the sidebar's name, archive mark, public mark and last-seen time.
       if (value.title !== undefined && !validTitle(value.title)) delete value.title;
       if (value.archived !== undefined && value.archived !== true) delete value.archived;
       if (value.public !== undefined && value.public !== true) delete value.public;
@@ -320,7 +275,6 @@ export class SessionStore {
     catch (error) { discard(); throw error; }
     return {
       id: session.id, stateDir, discard,
-      /** `imagesFrom`: the session whose rows `history` copies (a fork): the images they name are copied with them. */
       publish: (history: Entry[] = [], imagesFrom?: string) => {
         if (imagesFrom) this.copyImages(imagesFrom, staging, history);
         for (const row of history) {
@@ -353,7 +307,6 @@ export class SessionStore {
       next.access = next.kind === 'workflow' ? workflowAccess(patch.access?.autonomy ?? 'full') : keptAccess(patch.access);
     }
     const dir = join(this.root, session.id);
-    // No fsync, here nor for images and the history: this runs on every session change; only a host crash can lose the last write.
     const tmp = join(dir, '.meta.tmp');
     rmSync(tmp, { force: true });
     writeFileSync(tmp, JSON.stringify(next), { mode: 0o600, flag: 'wx' });
@@ -367,10 +320,6 @@ export class SessionStore {
       session.usageStats === undefined && withFile(this.historyFile(session.id), fd => fd === undefined || completeLength(fd).size === 0);
   }
 
-  /**
-   * Removes a session's directory; the caller checked that nothing uses it. The rename comes first, so the directory
-   * is either complete under its id or gone from the next start's scan (hidden names are skipped).
-   */
   remove(id: string): void {
     const trash = mkdtempSync(join(this.root, '.removed-'));
     renameSync(join(this.root, id), join(trash, id));
@@ -380,10 +329,9 @@ export class SessionStore {
     this.imageUse.delete(id);
     this.messageCounts.forget(this.historyFile(id));
     try { rmSync(trash, { recursive: true, force: true }); }
-    catch { /* The next start removes the hidden leftover; the session is already gone. */ }
+    catch {}
   }
 
-  /** The last activity in epoch ms. */
   modified(session: Session): number {
     const times = ['history.jsonl', 'meta.json'].flatMap(name => {
       try { return [Math.floor(statSync(join(this.root, session.id, name)).mtimeMs)]; }
@@ -392,23 +340,17 @@ export class SessionStore {
     return times.length ? Math.max(...times) : session.createdAt;
   }
 
-  /**
-   * The time of the session's latest message in epoch ms: its history's last write (each message and tool row is
-   * appended as it completes), else its creation time. A rename, an archive or a read of it changes only the metadata.
-   */
   lastMessageAt(session: Session): number {
     try { return Math.floor(statSync(this.historyFile(session.id)).mtimeMs); }
     catch { return session.createdAt; }
   }
 
-  /** The messages of the session, tool calls and notices aside; undefined while they are not counted (message-count.ts). */
   messageCount(session: Session): number | undefined {
     return this.messageCounts.of(this.historyFile(session.id));
   }
 
   private historyFile(id: string): string { return join(this.root, id, 'history.jsonl'); }
 
-  /** Answers whether the history keeps anything of it. */
   append(id: string, input: unknown, entryId: string = randomUUID(), requestId?: string): boolean {
     const message = projectMessage(input) ?? projectNotice(input);
     const at = messageTime(input);
@@ -433,11 +375,6 @@ export class SessionStore {
     catch (error) { this.prepared.delete(id); throw error; }
   }
 
-  /**
-   * Keeps an image with session `id`'s history as `images/<sha256>.<ext>`, so a repeat is the same file. One over a limit is
-   * left out with its reason. One that is not PNG, JPEG, GIF or WebP of those bytes, or that cannot be written (the session
-   * gone meanwhile, a full disk), stays the bare marker: a history row never fails over its picture.
-   */
   saveImage(id: string, input: unknown): HistoryImage {
     const { mimeType, data } = record(input) ?? {};
     if (!isImageMime(mimeType) || typeof data !== 'string' || !data) return { type: 'image' };
@@ -454,7 +391,6 @@ export class SessionStore {
       if (existsSync(path)) return image;
       const used = this.imagesUsed(id);
       if (used + bytes.length > maxSessionImageBytes) return { type: 'image', omitted: 'session-limit' };
-      // Not recursive: a session directory removed meanwhile is not made again.
       try { mkdirSync(dir, { mode: 0o700 }); }
       catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
       const tmp = join(dir, `.${randomUUID()}.tmp`);
@@ -467,13 +403,11 @@ export class SessionStore {
     } catch { return { type: 'image' }; }
   }
 
-  /** Whether or not the file is there; undefined for no such session or a name imageFile does not give. */
   imagePath(id: string, name: string): string | undefined {
     if (!this.sessions.has(id) || !imageFileName.test(name)) return;
     return join(this.root, id, 'images', name);
   }
 
-  /** Counted once from the directory, then kept up to date by saveImage. */
   private imagesUsed(id: string): number {
     let used = this.imageUse.get(id);
     if (used !== undefined) return used;
@@ -487,7 +421,6 @@ export class SessionStore {
     return used;
   }
 
-  /** An image already gone is skipped. */
   private copyImages(from: string, staging: string, rows: readonly Entry[]): void {
     const names = referencedImages(rows);
     if (!names.size) return;
@@ -501,27 +434,21 @@ export class SessionStore {
   forkHistory(id: string, nativePrefix: MessageProjection[], isAnchor: (message: MessageProjection) => boolean): Entry[] {
     if (!nativePrefix.length) return [];
     const rows = this.historyRows(id);
-    // What the replies say decides: a reply's thinking is kept apart by one harness and with its text by another.
     const natives = nativePrefix.filter(message => spoken(message).length);
     let index = 0;
     for (const [at, row] of rows.entries()) {
-      // The native prefix holds prompts and replies only.
       if (!('message' in row) || row.message.role === 'notice' || !spoken(row.message).length) continue;
       if (index === natives.length) {
-        // Copy raw rows so start and end keep their cursors, and an end beyond the cut stays out.
         if (row.message.role === 'user' && isAnchor(marked(row.message))) return rows.slice(0, at);
         break;
       }
-      // The text decides; a row's model, which the native prefix does not carry, does not, nor where its images are kept.
       const native = natives[index];
       if (row.message.role !== native.role || JSON.stringify(spoken(marked(row.message))) !== JSON.stringify(spoken(native))) break;
       index++;
     }
-    // An abandoned branch or a missing projection cannot supply reliable tool previews.
     return nativePrefix.map(message => ({ id: randomUUID(), message }));
   }
 
-  /** Every row: for a fork or an edit, which work on the rows up to a cut anywhere in the history. */
   private historyRows(id: string): Entry[] {
     let data: Buffer;
     try { data = readFileSync(this.historyFile(id)); }
@@ -530,7 +457,6 @@ export class SessionStore {
     return complete < 0 ? [] : data.subarray(0, complete).toString('utf8').split('\n').map(line => JSON.parse(line) as Entry);
   }
 
-  /** The latest saved card of Claude sub-agent `agentId` (its `agent.agentId`), ended rows first: how it last ended. */
   agentTool(id: string, agentId: string): ToolProjection | undefined {
     const needle = Buffer.from(`"agentId":${JSON.stringify(agentId)}`);
     let latest: ToolProjection | undefined;
@@ -546,7 +472,6 @@ export class SessionStore {
     return ended ?? latest;
   }
 
-  /** The user messages up to and including history row `rowId`, which must be one (its native prompt is at the same position). */
   userRows(id: string, rowId: string): MessageProjection[] | undefined {
     const rows = this.historyRows(id);
     const at = rows.findIndex(row => row.id === rowId);
@@ -555,11 +480,6 @@ export class SessionStore {
     return rows.slice(0, at + 1).flatMap(row => 'message' in row && row.message.role === 'user' ? [row.message] : []);
   }
 
-  /**
-   * Cuts the history projection before row `rowId` (「从此处编辑」 once the native branch moved). The rows are rewritten
-   * through a temporary file and a rename, so a crash leaves the old or the new projection. Returns whether a user message
-   * remains.
-   */
   truncateHistory(id: string, rowId: string): boolean {
     const rows = this.historyRows(id);
     const at = rows.findIndex(row => row.id === rowId);
@@ -575,7 +495,6 @@ export class SessionStore {
     return kept.some(row => 'message' in row && row.message.role === 'user');
   }
 
-  /** Every user message of the history in order, each a turn: its row, the start of its text and the send it echoes. */
   turns(id: string): { entryId: string; text: string; requestId?: string }[] {
     const turns: { entryId: string; text: string; requestId?: string }[] = [];
     withFile(this.historyFile(id), fd => fd !== undefined && linesWith(fd, 0, completeLength(fd).complete, userMark, line => {
@@ -587,26 +506,17 @@ export class SessionStore {
     return turns;
   }
 
-  /**
-   * The `tail` rows before row `before` (the latest without one), read from the file's end: the latest page costs its own
-   * rows whatever the history's length, an older one also a scan without parsing of the rows after it. With `from` the
-   * page reaches back to that row, however many rows that is. `wake`: the notice before the page that woke the round the
-   * page begins inside; finding where that round opens scans back to it.
-   */
   history(id: string, tail: number, before?: string, from?: string) {
     const page: Entry[] = [];
     let found = before === undefined;
     let reached = from === undefined;
     let hasMore = false;
     let wake: { entryId: string; message: NoticeProjection } | undefined;
-    // Both records of a call keep their cursor, and each shows its confirmed outcome. An outcome is written after its
-    // start, so it is in the page or after it.
     const tools = new Map<string, ToolProjection>();
     withFile(this.historyFile(id), fd => {
       if (fd === undefined) return;
       const { complete } = completeLength(fd);
-      // Where the rows after the page begin: the cursor's row. Each row is written by JSON.stringify with `id` its first
-      // key, so its bytes find it; a row written otherwise is found by parsing each row.
+      // `id` must stay the first key of a row's JSON: its bytes find the row.
       let after = before === undefined ? complete : lastLineStarting(fd, Buffer.from(`{"id":${JSON.stringify(before)},`), complete);
       if (after === undefined) {
         linesBackward(fd, (line, start) => {

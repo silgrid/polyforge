@@ -1,7 +1,3 @@
-// `pf feedback` is refused inside a workflow step, inside a task agent and to the butler. Only submit sends anything,
-// and only once the user agreed to the draft they saw: the polyforge-feedback skill must keep to that, no program can
-// tell.
-
 import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import * as os from 'node:os';
@@ -63,7 +59,6 @@ function workItemText(s: protocol.WatchSnapshot): string {
   return lines.join('\n');
 }
 
-/** Every item is kept; chat and code are gathered only when asked for. */
 export async function preview(ctx: PreviewSource | null, cfgEngine: string, input: PreviewInput, env: Env, cwd: string, ctxErr: Error | null, version: string): Promise<fb.Draft> {
   for (const v of input.include) {
     if (!(IncludeValues as readonly string[]).includes(v)) throw new Error(`feedback preview: --include ${JSON.stringify(v)}: chat or code`);
@@ -78,9 +73,7 @@ export async function preview(ctx: PreviewSource | null, cfgEngine: string, inpu
     try {
       const st = JSON.parse((await ctx.station(socket.getStatus, { signal: AbortSignal.timeout(5_000) })).toString('utf8')) as { version?: string };
       if (st.version) versions.station = st.version;
-    } catch {
-      // the station's version is optional
-    }
+    } catch {}
   }
 
   let engineLine = cfgEngine === '' ? 'container engine: not configured' : `container engine: ${cfgEngine}`;
@@ -148,17 +141,14 @@ export async function preview(ctx: PreviewSource | null, cfgEngine: string, inpu
 export interface IssueResult {
   title: string;
   url: string;
-  /** the part of the body the link could not carry ("" when none): the user pastes it into the issue */
   rest: string;
 }
 
 export interface SubmitResult extends IssueResult {
-  /** true: gh filed it and url is the issue itself; false: url and rest are issue's and reason says why */
   submitted: boolean;
   reason?: string;
 }
 
-/** A secret-scan hit refuses CORE-422 naming the item. */
 function checked(draft: fb.Draft): fb.Issue {
   let is: fb.Issue;
   try {
@@ -173,13 +163,11 @@ function checked(draft: fb.Draft): fb.Issue {
   return is;
 }
 
-/** Nothing is stored or sent. */
 export function issue(draft: fb.Draft): IssueResult {
   const is = checked(draft);
   return { title: is.title, ...fb.issueURL(is) };
 }
 
-/** When gh cannot file it, answers issue's link and why. */
 export async function submit(draft: fb.Draft, env: Env): Promise<SubmitResult> {
   const is = checked(draft);
   const home = env.HOME || os.homedir();
@@ -190,7 +178,7 @@ export async function submit(draft: fb.Draft, env: Env): Promise<SubmitResult> {
       if (!err) resolve({ url: stdout.trim() });
       else resolve({ reason: err.killed ? 'gh did not answer in 30 s' : (stderr.trim() || err.message).split('\n')[0]! });
     });
-    // A gh that is not signed in exits without reading the body; its exit code is the answer, not the broken pipe.
+    // A gh that is not signed in exits without reading the body: its exit code is the answer, not the broken pipe.
     child.stdin!.on('error', () => {});
     child.stdin!.end(is.body);
   });

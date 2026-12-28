@@ -5,13 +5,9 @@ import { download, fail, megabytes, type DownloadOptions } from './tool-install.
 
 export type HostRelease = { version: string; platform: 'linux/amd64' | 'linux/arm64' | 'darwin/arm64'; sha256: string; url: string };
 
-/**
- * Published by rename, so `<releases>/<version>` is whole or absent. The stamped source has the shape hostop records.
- */
 export async function prepareHostRelease(releases: string, { version, platform, sha256, url }: HostRelease,
   { signal, progress, request = fetch }: Pick<DownloadOptions, 'signal' | 'progress'> & { request?: typeof fetch }): Promise<string> {
   const final = join(releases, version);
-  // Not the names hostop-artifact.ts uses over SSH: both may run at once.
   const staging = `${final}.page.partial`, archive = join(releases, '.dl', `${version}.page.tar.partial`);
   const existing = await readFile(join(final, '.release.json'), 'utf8').then(JSON.parse, () => undefined);
   if (existing?.source?.sha256 === sha256) return final;
@@ -29,9 +25,8 @@ export async function prepareHostRelease(releases: string, { version, platform, 
     const metaPath = join(staging, '.release.json'), meta = JSON.parse(await readFile(metaPath, 'utf8'));
     if (meta.version !== version || meta.platform !== platform) fail('package-invalid', '主机安装包的版本或平台不对，已拒绝更新。');
     await writeFile(metaPath, `${JSON.stringify({ ...meta, source: { type: 'channel', sha256 } })}\n`);
-    // A visible release must not outlive its contents after power loss.
+    // A visible release must not outlive its contents after a power loss.
     await runFile('sync', ['-f', staging], { timeoutMs: 120_000, env: { PATH: process.env.PATH } });
-    // The same version published again with other bytes replaces the one a rollback left here.
     await rm(final, { recursive: true, force: true });
     await rename(staging, final);
     return final;

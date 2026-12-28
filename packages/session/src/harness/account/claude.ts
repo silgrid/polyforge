@@ -1,5 +1,3 @@
-// Claude Code's side of its accounts: `claude auth status`, `claude auth logout` and `claude auth login`, which needs a
-// terminal of its own. Each runs on one account's own login (claude-account.ts).
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { firstAccount, object as record } from '@polyforge/contract';
@@ -31,10 +29,8 @@ const manualCallbacks = new Set([
   'https://console.anthropic.com/oauth/code/callback',
 ]);
 
-/** The short form of the same page (2.1.355): one opaque word that stands for the parameters. */
 const shortSearch = /^\?z-[A-Za-z0-9_-]{20,200}$/;
 
-/** The official manual authorization URL, and no other. */
 function official(url: URL): boolean {
   const { searchParams } = url;
   const code = searchParams.get('code');
@@ -59,7 +55,6 @@ function parseStatus(stdout: string): Status {
     if (typeof answer?.loggedIn !== 'boolean') return unknown;
     const method = answer.authMethod;
     const known = typeof method === 'string' && Object.hasOwn(credentials, method) ? method : undefined;
-    // Any ANTHROPIC_AUTH_TOKEN, a gateway's too, reads as oauth_token; only a sign-in names whose it is.
     const credential = known === 'oauth_token' && (answer.email || answer.subscriptionType) ? 'login' : known && credentials[known];
     return { state: answer.loggedIn ? 'signed-in' : 'signed-out',
       ...(credential && { credential }), ...(known && { detail: known }),
@@ -67,10 +62,6 @@ function parseStatus(stdout: string): Status {
   } catch { return unknown; }
 }
 
-/**
- * `select`: the Claude Code to run (harnesses.ts); none when it answers undefined. `state`: the host's state directory.
- * `darwinPty`: the Bundle's pf-pty, which gives the login its terminal on a Mac.
- */
 export function claudeProvider(select: () => string | undefined, state: string, darwinPty?: string): AccountProvider {
   const reading = new Map<string | undefined, Promise<Status>>();
   const of = (account: string) => {
@@ -78,13 +69,11 @@ export function claudeProvider(select: () => string | undefined, state: string, 
     return { env: { ...cli(), ...env }, args };
   };
 
-  /** Without `account`: of what Claude Code runs on when nothing is put over its settings and environment. */
   async function run(account: string | undefined, signal: AbortSignal): Promise<Status> {
     const binary = select();
     if (!binary) return { state: 'unavailable', reason: notFound(name) };
     const { env, args } = account ? of(account) : { env: cli(), args: [] };
     const { code, stdout } = await runCommand(binary, [...args, 'auth', 'status'], { env, timeout: 5000, signal }).result;
-    // Signed out, it exits 1 with its status.
     if (code === 0 || code === 1) return parseStatus(stdout);
     return notStarted(code) ? { state: 'unavailable', reason: notFound(name) } : unknown;
   }
@@ -100,21 +89,18 @@ export function claudeProvider(select: () => string | undefined, state: string, 
     if (!binary) throw failure(503, notFound(name));
     const { env, args } = of(account);
     const advice = account === firstAccount ? '请在主机的终端里运行 claude auth login 登录。' : '';
-    // The owner completes browser authorization for this attempt.
     delete env.CLAUDE_CODE_OAUTH_REFRESH_TOKEN;
     delete env.CLAUDE_CODE_OAUTH_SCOPES;
     if (process.platform === 'darwin') {
       if (!darwinPty) throw failure(503, '此主机没有登录要用的终端程序。');
-      // macOS's script(1) lacks the options used below and refuses a stdin that is no terminal; pf-pty is wide enough to
-      // keep the link on one line. It reads JSON frames and ends the login when its stdin closes.
+      // macOS's script(1) lacks the options used below and refuses a stdin that is no terminal; pf-pty stands in there.
       const child = spawn(darwinPty, ['400', '50', binary, ...args, 'auth', 'login'], {
         env: { ...env, BROWSER: '/usr/bin/false', TERM: 'dumb' }, stdio: ['pipe', 'pipe', 'ignore'],
       });
       return commandSignIn(report, { name, child, official, force: 'SIGTERM', advice, stop: () => child.stdin.destroy(),
         encode: line => `${JSON.stringify({ type: 'input', data: Buffer.from(line).toString('base64') })}\n` });
     }
-    // script invokes /bin/sh with a constant program. The optional service binary override and the settings are quoted
-    // arguments and browser input only goes to stdin.
+    // Everything here is quoted: browser input must only go to stdin.
     const child = spawn('/usr/bin/script', [
       '-q', '-e', '-f', '-E', 'never', '-c', 'printf "%s\\n" "$$" >&3; exec "$PF_CLAUDE_LOGIN_BIN" --settings "$PF_CLAUDE_LOGIN_SETTINGS" auth login 3>&-', '/dev/null',
     ], {
@@ -126,11 +112,9 @@ export function claudeProvider(select: () => string | undefined, state: string, 
     const killTerminal = () => {
       if (!child.pid || !login) return;
       try {
-        // Kill the direct PTY child so script can reap it. Older script versions
-        // can leave a zombie when signalled if the container has no init reaper.
         const children = readFileSync(`/proc/${child.pid}/task/${child.pid}/children`, 'utf8');
         if (children.trim().split(/\s+/).includes(String(login))) process.kill(login, 'SIGKILL');
-      } catch { /* The child may have exited before the signal. */ }
+      } catch {}
     };
     const pidPipe = child.stdio[3];
     let pidLine = '';
@@ -165,7 +149,6 @@ export function claudeProvider(select: () => string | undefined, state: string, 
       async unpicked(signal) {
         const { state: signedIn, credential } = await status(undefined, signal);
         const login = credential === 'login';
-        // Signed in by hand: no connection of the page's stands for it.
         const gateway = claudeGateway() ?? (signedIn === 'signed-in' && !login ? { name: ownConfiguration, manual: true as const, ready: true } : undefined);
         return { login, ...(gateway && { gateway }) };
       },

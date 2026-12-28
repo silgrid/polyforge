@@ -14,7 +14,6 @@ import { claudeHome, gatewaySettings } from './fixtures/claude-home.ts';
 const T = { timeout: 60_000 };
 const link = `https://claude.ai/oauth/authorize?z-${'aB3_-'.repeat(8)}xyz`;
 
-/** A Claude Code by its own order: a token or key in `--settings`, settings.json or the environment, then its directory's login. */
 const command = (log: string) => `#!/usr/bin/env node
 import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -50,7 +49,6 @@ function host(t: TestContext) {
     return accounts;
   };
   let accounts = open();
-  /** Whatever happened, one account is in use. */
   const one = (rows: HarnessAccounts) => {
     assert.equal([...rows.accounts, rows.gateway].filter(row => row?.inUse).length, 1, JSON.stringify(rows));
     return rows;

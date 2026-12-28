@@ -2,14 +2,12 @@ export type HealthCheck = {
   name: string;
   scope: 'cell' | 'host';
   need: 0 | 1 | 2;
-  /** Absent: only the command line runs the check. The page makes the checks of one title on one connection one row. */
   title?: string;
   group?: 'host' | 'workspace';
   fix?: Partial<Record<'warn' | 'fail', string>>;
   action?: 'connections' | 'workspaces' | 'identity';
 };
 
-// Scope controls repetition per connection; group is the object the page helps repair.
 export const healthChecks = {
   doctor: [
     { name: 'config', scope: 'cell', need: 0, title: '主机配置文件', group: 'host', fix: { fail: '配置文件读不出来，依赖它的检查都跳过了，见原文。' } },

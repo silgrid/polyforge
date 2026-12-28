@@ -1,5 +1,3 @@
-// A decoded field the body left out is undefined here; every reader treats it as the zero value.
-
 import type { api, cli } from '@polyforge/contract/host';
 import type { Writer } from '../../kernel/flag.ts';
 import { nullable, orDash } from '../../render/index.ts';
@@ -12,7 +10,6 @@ export interface DepEdge {
   status?: string;
 }
 
-/** The answer of GET /work-items/{id}/dependencies. */
 export interface DepsView {
   blocking?: DepEdge[] | null;
   blocked_by?: DepEdge[] | null;
@@ -32,7 +29,6 @@ export function readDeps(source: string): DepsView {
   return doc;
 }
 
-/** The `blocks` edges only, the one kind the CLI shows. */
 export function renderDeps(w: Writer, d: DepsView | null): void {
   if (d === null) return;
   const side = (edges: readonly DepEdge[] | null | undefined): string => {
@@ -93,7 +89,6 @@ export function renderWIDetail(w: Writer, wi: cli.WIView): void {
   w.write(b);
 }
 
-/** One line per event, the payload as compact JSON unless empty. */
 export function renderEvents(w: Writer, events: unknown): void {
   const list = Array.isArray(events) ? (events as Array<Record<string, unknown>>) : [];
   let b = `  events: ${list.length}\n`;

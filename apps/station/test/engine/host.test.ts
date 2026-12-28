@@ -1,5 +1,3 @@
-// A real station process in a hermetic environment, with an AIHub address nothing listens on. Run it in a network
-// namespace (tools/netns-run.sh).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -138,7 +136,6 @@ ${original}`);
     const res = await waitStatus(r, w.sock);
     assert.equal(res.status, 200, res.body);
     let doc = JSON.parse(res.body);
-    // The socket answers before the host has opened its projects.
     for (const until = Date.now() + 30_000; !doc.auto && Date.now() < until; doc = JSON.parse((await get(w.sock, '/status')).body)) await new Promise(done => setTimeout(done, 50));
     assert.equal(doc.queue.max_concurrent, 7);
     assert.equal(doc.tasks.limit, 4);
@@ -238,7 +235,6 @@ test('the engine assembles from the host state directories while the account\'s 
   try {
     const home = join(dir, 'home'), workspace = join(dir, 'ws');
     await mkdir(workspace, { recursive: true });
-    // The account's own pf: a foreign AIHub identity and configuration in the account's home directories.
     const accountCell = join(home, '.local/share/polyforge/cells/default');
     await mkdir(accountCell, { recursive: true });
     const accountIdentity = join(accountCell, 'identity.json');
@@ -248,7 +244,6 @@ test('the engine assembles from the host state directories while the account\'s 
     const accountConfig = join(accountConfigDir, 'config.toml');
     await writeFile(accountConfig, '[hub.default]\nserver = "http://127.0.0.1:1"\napi_key = "foreign"\n');
     const before = await Promise.all([readFile(accountIdentity), readFile(accountConfig)]);
-    // The native host's own directories, as station.env names them: no launch flag points anywhere.
     const state = join(home, '.local/state/polyforge/station');
     await mkdir(join(state, 'config'), { recursive: true });
     await writeFile(join(state, 'config/config.toml'),

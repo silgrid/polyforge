@@ -6,8 +6,6 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { readConfig, type HostTlsProbe } from '../src/config.ts';
 
-// The station's entry probes <state>/host/tls (settings imports no host package) and passes the answer to readConfig.
-
 const key = 'fixture-only-host-key';
 const version = '0.3.0-tls';
 

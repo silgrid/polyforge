@@ -1,7 +1,3 @@
-// The replay's command line. <command> is a shell command the recorded argv is appended to; a bare first word is resolved
-// on PATH. A run the replay cannot reproduce (known.ts) is skipped with its reason; --all replays those too.
-// Exit 0 = every replayed test passed; 1 = some failed; 2 = bad usage.
-
 import { writeFileSync } from 'node:fs';
 import { describeFailure, replaySuite, SelectionError, type SuiteOptions } from './suite.ts';
 

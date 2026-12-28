@@ -1,19 +1,11 @@
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-/**
- * Custom subagent types: one Markdown file each in `<data root>/agents/`, shared by Pi and Claude Code; the format is
- * PROTOCOL.md §10. The one parser and validator, imported by the extension and by the host (subagent-types.ts), so the
- * page and the runtime cannot disagree on what a file means. A save keeps the keys this version does not know as written:
- * a file can carry keys of a newer version or of other tools.
- */
+/** A save keeps the keys this version does not know: they are a newer version's or another tool's. */
 
 export const AGENTS_DIR = 'agents';
-/** Extension tools (Agent, steer_subagent, …) never: no nested agents. */
 export const PI_AGENT_TOOLS = ['read', 'bash', 'edit', 'write', 'grep', 'find', 'ls'] as const;
-/** Refused in `claude-tools`: a subagent never starts agents. */
 const CLAUDE_AGENT_TOOLS = new Set(['agent', 'task', 'workflow', 'sendmessage']);
-/** The built-in types of both harnesses. */
 export const RESERVED_TYPE_NAMES = ['general-purpose', 'explore', 'plan', 'claude', 'statusline-setup'] as const;
 export const PI_THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
 
@@ -24,7 +16,6 @@ export const PROMPT_MAX_BYTES = 32 * 1024;
 
 export const namePattern = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const piModelPattern = /^[^\s\0-][^\s\0]{0,255}$/;
-/** A Claude model alias or ID as `--model` takes it; nothing that could read as an option or carry whitespace. */
 export const claudeModelPattern = /^[A-Za-z0-9][A-Za-z0-9._:@/[\]-]{0,199}$/;
 const claudeToolPattern = /^(?:[A-Za-z][A-Za-z0-9_]{0,63}|mcp__[A-Za-z0-9_-]{1,64}(?:__[A-Za-z0-9_-]{1,64})?)$/;
 const keyPattern = /^[A-Za-z_][A-Za-z0-9_-]*$/;
@@ -35,31 +26,21 @@ export interface AgentType {
   name: string;
   description: string;
   prompt: string;
-  /** `inherit`: the 子代理模型 setting; `parent`: the parent session's model; `default`: the host default chain. */
   model: ModelChoice;
-  /** null: the type is not offered to Pi. */
   piTools: string[] | null;
-  /** null: the type is not offered to Claude Code. */
   claudeTools: string[] | null;
-  /** Pi only, wins over `model`: `provider/id` (or a bare id). */
   piModel?: string;
   piThinking?: string;
-  /** Claude only, wins over `model`: an alias or model id. */
   claudeModel?: string;
-  /** Pi only: an explicit `Agent{isolation}` wins over it, and `"none"` opts out. Claude Code does it natively. */
   isolation?: 'worktree';
 }
 
 export interface AgentFile {
   file: string;
   name: string;
-  /** Absent when `errors` is not empty. */
   type?: AgentType;
-  /** One Chinese sentence each, shown in the page and to the model. */
   errors: string[];
-  /** What could be read, for editing an invalid file in the page. */
   fields: Partial<AgentType>;
-  /** The unknown keys' lines as written. */
   extra: string;
 }
 
@@ -77,7 +58,6 @@ function unquote(text: string, line: number): string {
     if (!value.endsWith("'") || value.length < 2) throw new FrontmatterError(`第 ${line} 行：单引号没有闭合。`);
     return value.slice(1, -1).replaceAll("''", "'");
   }
-  // A plain scalar ends before ` #`.
   const comment = value.search(/\s#/);
   return (comment === -1 ? value : value.slice(0, comment)).trim();
 }
@@ -159,7 +139,6 @@ function rawText(raw: Raw): string {
   return [`${raw.key}:${raw.inline}`, ...raw.block].join('\n');
 }
 
-/** As read from a file or sent by the page. */
 export interface AgentInput {
   name?: unknown;
   description?: unknown;
@@ -173,7 +152,6 @@ export interface AgentInput {
   isolation?: unknown;
 }
 
-/** The page shows each error at its field; `type` is there when there is none. */
 export function validateAgent(input: AgentInput): { type?: AgentType; errors: Partial<Record<keyof AgentInput, string>>; fields: Partial<AgentType> } {
   const errors: Partial<Record<keyof AgentInput, string>> = {};
   const fields: Partial<AgentType> = {};
@@ -272,7 +250,6 @@ const keyOf: Record<string, keyof AgentInput> = {
   'claude-tools': 'claudeTools', 'claude-model': 'claudeModel', isolation: 'isolation',
 };
 
-/** Never throws. */
 export function parseAgentFile(file: string, text: string): AgentFile {
   const stem = file.replace(/\.md$/, '');
   let parsed: { raws: Raw[]; body: string };
@@ -309,7 +286,6 @@ export function parseAgentFile(file: string, text: string): AgentFile {
   };
 }
 
-/** By file name; an unreadable or oversized file is an entry with its error. */
 export function listAgentFiles(root: string): { dir: string; files: AgentFile[]; truncated: boolean } {
   const dir = join(root, AGENTS_DIR);
   let names: string[];
@@ -339,7 +315,6 @@ function scalar(text: string): string {
   return plainSafe.test(text) && !/[:,[\]]\s|\s$|^(?:true|false|null|yes|no|on|off|~)$/i.test(text) && !text.includes(': ') ? text : JSON.stringify(text);
 }
 
-/** `extra`: the unknown keys of the file it replaces. */
 export function serializeAgent(type: AgentType, extra = ''): string {
   const lines = ['---', `name: ${type.name}`, `description: ${scalar(type.description)}`];
   if (type.model !== 'inherit') lines.push(`model: ${type.model}`);

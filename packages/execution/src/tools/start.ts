@@ -45,7 +45,6 @@ export type StartOptions = {
     for(principal: MailPrincipal, scope: MailScope): Mailbox;
     ownerMessage?(scope: MailScope, id: string): Promise<Pick<Message, 'workItem' | 'ref'> | undefined>;
   };
-  /** Runtime failures of a woken member (no startable model, crash, timeout); wired to the member.failed event. */
   memberFailed?(failure: MemberFailure): void;
   dispatch?(wi: string, step: string, round: number, hub: NonNullable<LaneStep['hub']>): Issued;
   candidate?(name: string | undefined, run: Run, step: string): Pick<Start, 'requested' | 'harness'>;
@@ -57,7 +56,6 @@ export type StartOptions = {
 type WorkspaceRules = { readonly path: string; readonly content: string };
 const maxWorkspaceRulesBytes = 256 * 1024;
 
-/** Absent or blank rules are skipped; read failures and oversize files are visible errors. */
 function workspaceRules(options: StartOptions, project: string): WorkspaceRules | undefined {
   const workspace = options.workspaceOf?.(project);
   if (!workspace) return undefined;
@@ -144,7 +142,6 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
   const { root, hub, guard, sessions } = options;
   type Entry = {
     wi: string; step: string; dispatch: Issued; pending?: string; stopBrief?: () => void; brief?: { text: string; dispatch: string };
-    /** The butler's notes of this round: the one its brief or promotion notice carries, and those sent since. */
     notes: Set<string>;
   };
   const issued = new Map<string, Entry>();
@@ -194,7 +191,7 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     write(join(dir, 'work-item.md'), Buffer.from(claim.content ?? ''), 0o644);
     write(join(dir, 'work-item.goal'), Buffer.from(claim.goal ?? ''), 0o644);
   }
-  // Keep the intent outside the published capsule. A new holder must never replay the prior session's close.
+  // Outside the published capsule: a new holder must never replay the prior session's close.
   const intent = (wi: string) => join(root, '.reclaim', wi);
   const pending = (run: Run) => existsSync(intent(run.wi)) && readFileSync(intent(run.wi), 'utf8') === String(run.round);
   async function reacquire(run: Run, signal?: AbortSignal) {
@@ -231,10 +228,8 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
         frozen = JSON.parse(readFileSync(claimed, 'utf8'));
         await options.pin(wi, frozen.lane.lane_pin);
       } else {
-        // A stop can cut a clone off, and its half stays unusable. No step has run before the ledger's first entry.
         if (!guard.ledger(wi).length) rmSync(join(root, wi, 'repos'), { recursive: true, force: true });
         const claim = await options.claim(wi, signal);
-        // The claim places the capsule, so its real path is known only now.
         const dir = capsuleDir(root, wi), file = join(dir, 'claim.json');
         mkdirSync(join(dir, 'artifacts'), { recursive: true });
         const { header, pin } = await options.snapshot(claim.lane, join(root, wi, 'lane'), claim.pin);
@@ -287,7 +282,7 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     if (woken?.session !== session || !woken.live) return;
     try {
       await guard.setWoken(wi, step, { session, seq: woken.seq, at: woken.at, ...(woken.model !== undefined && { model: woken.model }), live: false });
-    } catch { /* the ticket may already be closed */ }
+    } catch {}
   }
   async function ended(session: string, cause?: string) {
     const view = guard.view(session);
@@ -386,7 +381,6 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
   }
   const deferred = (result: unknown) => result !== null && typeof result === 'object' &&
     (result as { accepted?: unknown }).accepted === false && (result as { deferred?: unknown }).deferred === true;
-  /** A letter fails on `steer-unsupported`; what a dispatch has to say goes once the turn ends. */
   const transient = (error: unknown) => {
     const reason = reasonCode(error), wait = mailWait(reason);
     return wait === 'notice' || wait === 'later' || reason === 'steer-unsupported';
@@ -423,7 +417,6 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     entry.stopBrief = stopBrief;
     return 'waiting';
   }
-  /** One attempt, unlike a brief: the butler learns of a refusal and sends a letter, so a later retry would tell the step twice. */
   async function sendNote({ wi, step, session, context }: { wi: string; step: string; session: string; context: string },
     p: ToolPrincipal, signal?: AbortSignal) {
     const entry = issued.get(session)!;
@@ -648,7 +641,6 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
       }
     });
   }
-  /** A dispatch or promotion notice still waits for the session to accept it. */
   const undelivered = (session: string) => issued.get(session)?.stopBrief !== undefined;
   return { undelivered, start, step, stop, ended, close, release, takeBrief, wake, withSteps };
 }

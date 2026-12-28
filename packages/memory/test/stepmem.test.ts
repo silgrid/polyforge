@@ -45,7 +45,6 @@ test('Go wording, limits and byte/rune counting', { timeout: 5_000 }, () => {
   assert.equal(WrapType, 'experience.wrap');
   assert.deepEqual([BodyMax, TitleRunes, MaxTags], [2048, 200, 8]);
   assert.equal(check('x\ty', 't', null, 'b'), 'a workflow step writes only its experience.wrap summary (got type "x\\ty")');
-  // U+0085 is trimmed as space, U+FEFF is not
   assert.equal(check(WrapType, '\u0085', null, 'b'), 'a title is required');
   assert.equal(check(WrapType, '\ufeff', null, 'b'), '');
   assert.equal(check(WrapType, 'a\rb', null, 'b'), 'the title must be one line');

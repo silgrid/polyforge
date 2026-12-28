@@ -4,11 +4,8 @@ const user = ['user'] as const;
 const login = ['user', 'device'] as const;
 import { laneOps, ownerInbox } from './management.ts';
 const everyone = ['none', 'user', 'device', 'step', 'task', 'butler'] as const;
-// The phone app reads its host's own certificate here before it pairs; a public certificate, nothing secret — but the
-// step and task agents never reach it.
 const noAgents = ['none', 'user', 'device', 'butler'] as const;
 
-// The page client calls these by name. Each also sits in httpOps below, the table a page request is checked against.
 export const pageAuth = {
   read: op('http', 'GET /api/web-auth', everyone),
   signIn: op('http', 'POST /api/web-auth', everyone),
@@ -38,7 +35,6 @@ export const pageJobs = {
   readDispatch: op('http', 'GET /api/polyforge/override', login),
   writeDispatch: op('http', 'POST /api/polyforge/override', login),
 };
-// The page's update card. A step or task agent reaches none of these.
 export const pageHostUpdate = {
   candidate: op('http', 'GET /api/host/update/candidate', login),
   progress: op('http', 'GET /api/host/update', login),
@@ -62,13 +58,11 @@ export const pageAgent = {
   command: op('http', 'POST /api/agent/{id}', login),
   lease: op('http', 'POST /api/agent/{id}/lease', login),
 };
-// A step or task agent reaches none of these; a paired device reads the two lists, for its 「@」 menu.
 export const pageLocal = {
   agents: op('http', 'GET /api/local-agents', login),
   aihubAgents: op('http', 'GET /api/aihub-agents', login),
   show: op('http', 'GET /api/local-agents/show', user),
 };
-// A step or task agent reaches none of these; a paired device gets the rounds over AIHub only, not this host's own.
 export const pageRounds = {
   list: op('http', 'GET /api/agent-rounds', login),
   read: op('http', 'GET /api/agent-rounds/{id}', login),
@@ -149,7 +143,6 @@ export const httpOps = [
   op('http', 'POST /api/settings/subagents/types', login),
   op('http', 'GET /api/settings/session-defaults', login),
   op('http', 'POST /api/settings/session-defaults', login),
-  // An account only the host's owner may touch refuses a phone in the route itself (harnessFacts' `ownerOnly`).
   op('http', 'GET /api/settings/accounts/{harness}', login),
   op('http', 'GET /api/settings/accounts/{harness}/sign-in', login),
   op('http', 'POST /api/settings/accounts/{harness}/sign-in', login),

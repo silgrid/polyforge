@@ -1,16 +1,9 @@
-// An answer comes from `replies`, most specific first (`<profile>/<key>/<target>`, `<profile>/<key>`, `<key>/<target>`,
-// `<key>`), else from `baseline`. A reply is `{json}`, `{refuse: [code, detail, extra?]}`, `{status, text}` (a body
-// that is no JSON), `{delay}` before it, `{never: true}` (no answer) or, for the queue, `pageless` (an AIHub that
-// predates paging). The queue pages its `json.items` as AIHub does.
-// The log names each request by the pf verb whose op makes it, with that verb's values in their order, so a test states
-// which reads and writes a page made; `stdins` holds a file create's body.
 import { setTimeout as delay } from 'node:timers/promises';
 import { fakeStation, ok, refuse } from '../station-fake.ts';
 import type { FakeCell, FakeReply, FakeRequest, FakeStation } from '../station-fake.ts';
 
 export type WorkReply = { json?: unknown; refuse?: [string, string, unknown?]; status?: number; text?: string; delay?: number; never?: boolean;
   pageless?: boolean };
-/** One request as it started (`prefix` names its Cell, `pid` the request) or as it ended (`end`: the pid). */
 export type WorkLine = { prefix: [string, string, string]; argv: string[]; pid: number } | { end: number };
 
 const place = (item: any) => `wil1|${item.created_at}|${item.id}`;
@@ -67,7 +60,6 @@ export function workItemsStation(root: string, cells: Record<string, FakeCell>, 
       return { ...json, items, total: items.length, ...(reply.pageless ? {} : { next_cursor: next }) };
     });
   }
-  // Registered after the item row: the summary path matches its pattern too, and the latest registration wins.
   s.hub('GET', '/api/v1/work-items/summary', req => queueAnswer(req, true));
   s.hub('GET', '/api/v1/work-items', req => req.query.has('milestone') || req.query.has('attr')
     ? answer(req, 'list', req.query.get('milestone') ?? req.query.get('attr') ?? '', ['list'])

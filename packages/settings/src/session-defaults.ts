@@ -8,7 +8,6 @@ const fileName = 'session-defaults.json';
 const saveFailure = '无法保存主机的会话默认值。';
 type SavedDefaults = Partial<Record<Harness, { requested?: HarnessPicks; access?: unknown }>>;
 
-/** A file this version cannot read is overwritten, not kept. */
 export function saveSessionDefaults(state: string, saved: SavedDefaults) {
   try {
     writeFileAtomic(join(state, fileName), defaultsFile(saved));
@@ -20,13 +19,12 @@ function defaultsFile(saved: SavedDefaults): string {
   return `${JSON.stringify(rows, null, 2)}\n`;
 }
 
-/** A file this version cannot read (one a newer version wrote, say) reads as absent, and the next save replaces it. */
 export function loadSessionDefaults(state: string): SavedDefaults {
   const file = readSmallFile(join(state, fileName), 16 * 1024);
   let data: Record<string, unknown> | undefined;
   if (file.kind === 'file') {
     try { data = record(JSON.parse(file.bytes.toString('utf8'))); }
-    catch { /* unreadable JSON: read as absent */ }
+    catch {}
   }
   if (!data) return {};
   const saved: SavedDefaults = {};

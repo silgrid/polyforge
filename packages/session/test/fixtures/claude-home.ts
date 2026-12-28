@@ -1,4 +1,3 @@
-// No sign-in comes from the environment.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -20,7 +19,6 @@ export function claudeHome(t: TestContext) {
   return { root, home, state, claude, settings: (value: unknown) => writeFileSync(join(claude, 'settings.json'), JSON.stringify(value)) };
 }
 
-/** As 设置 › Harness saves it. */
 export const gatewaySettings = (name = '公司网关', key = 'fixture-gateway-key') => ({
   env: { ANTHROPIC_BASE_URL: 'https://gateway.example.com', ANTHROPIC_AUTH_TOKEN: key },
   polyforgeConnection: { name, address: 'https://gateway.example.com' },

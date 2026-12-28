@@ -24,7 +24,6 @@ async function root(t: TestContext) {
   return { dir, workspace };
 }
 
-/** Its events are the test's; it reads task output, stops tasks and moves agents as the Claude adapter's do. */
 function stubAdapter(calls: string[]) {
   let input: RuntimeInput | undefined;
   const adapter: Adapter = {
@@ -60,7 +59,6 @@ function stubAdapter(calls: string[]) {
   return { adapter, emit: (event: Event) => input!.onEvent(event) };
 }
 
-/** Beside the session's transcript, under `config`. */
 async function sidecar(config: string, sessionId: string, rows: object[], meta: object | undefined = { agentType: 'general-purpose', toolUseId: 'toolu_late' }) {
   const project = join(config, 'projects', '-work');
   const dir = join(project, sessionId, 'subagents');
@@ -106,7 +104,6 @@ test('a background sub-agent reporting after its turn: its card is saved with ho
 
   emit(agent('running', { toolCount: 1, tools: [{ name: 'Read', status: 'success' }] }));
   emit(agent('completed', { toolCount: 3, tools: [{ name: 'Read', status: 'success' }], result: '复核完成' }));
-  // Within coalesceMs of the last one sent only the latest goes out (host.ts publish).
   await delay(coalesceMs + 50);
   const published = events.filter(event => event.type === 'subagent_update').map(event => event.agent.status);
   assert.deepEqual(published, ['running', 'completed']);
@@ -117,7 +114,6 @@ test('a background sub-agent reporting after its turn: its card is saved with ho
   assert.deepEqual([...new Set(saved.map((row: any) => JSON.stringify([row.toolKey, row.agent?.status, row.agent?.agentId, row.agent?.result])))],
     [JSON.stringify([toolKey, 'completed', agentId, '复核完成'])]);
 
-  // Claude's SendMessage in a later turn: the woken run reports on the same card and the same background task.
   const woken = events.length;
   host.prompt('再看一遍');
   while (!events.slice(woken).some(event => event.type === 'message_end')) await setImmediate();
@@ -141,7 +137,6 @@ test('an agent woken after its runtime was replaced: its saved card found by its
   const { dir, workspace } = await root(t);
   const store = new SessionStore(join(dir, 'state'));
   const { id } = store.create('claude', workspace);
-  // As a service before a restart did.
   const first = stubAdapter([]);
   const before = new SessionHost(store, store.sessions.get(id)!, first.adapter, workspace);
   const seen: Event[] = [];
@@ -198,7 +193,6 @@ test('a Claude background command: its output tail and its stop go through the l
   while (!events.some(event => event.type === 'message_end')) await setImmediate();
   emit({ type: 'background_task', taskId: 'shell-1', kind: 'bash', label: 'npm run serve', status: 'running', detail: 'output' });
   emit({ type: 'agent_settled', aborted: false });
-  // The tail only: its bytes end at the total written.
   assert.deepEqual(await host.backgroundOutput('shell-1'), { text: '第二行\n', startByte: 9000 - 10, endByte: 9000, totalBytes: 9000 });
   await assert.rejects(host.backgroundOutput('shell-2'), { httpStatus: 502, detail: /No task shell-2/ });
   await host.stopBackground('shell-1');
@@ -255,7 +249,6 @@ test('a Claude sub-agent\'s own session from its sidecar: prompt, words and call
   const tail = await claudeBackgroundTranscript(sessionId, agentId, 2, config);
   assert.equal(tail.context.messages.length, 2);
   assert.equal(tail.context.hasMore, true);
-  // A sidecar not written yet.
   await rm(join(subagents, `agent-${agentId}.jsonl`));
   await rm(join(subagents, `agent-${agentId}.meta.json`));
   assert.deepEqual(await claudeBackgroundTranscript(sessionId, agentId, undefined, config), { agentId, context: { messages: [], hasMore: false } });

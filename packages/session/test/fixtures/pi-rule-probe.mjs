@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// A stand-in for Pi that records the launch facts the suite checks. It never contacts a provider or reads credentials.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -25,7 +24,7 @@ for (let i = 0; i < args.length; i++) {
   if (args[i] !== '--append-system-prompt') continue;
   const value = args[i + 1];
   let content = null;
-  try { if (value && existsSync(resolve(value))) content = readFileSync(resolve(value), 'utf8'); } catch { /* literal text */ }
+  try { if (value && existsSync(resolve(value))) content = readFileSync(resolve(value), 'utf8'); } catch {}
   appendSystemPrompt.push({ value, content });
 }
 const envNames = ['HOME', 'PI_CODING_AGENT_DIR', 'PF_STEP', 'PF_STEP_WORKSPACE_RULES', 'POLYFORGE_SUBAGENT', 'PF_STATION_SESSION', 'CLAUDE_CONFIG_DIR'];

@@ -3,7 +3,6 @@ import type { Guard, Slots } from '@polyforge/execution';
 import type { Sessions } from '@polyforge/session/host';
 import { HttpError, record } from './http.ts';
 
-/** Event kinds published on mailbox/<address>; msg.status carries delivery state changes, msg.done a round's mark. */
 export const mailboxEventKinds = ['msg.received', 'msg.ack', 'msg.status', 'msg.done'] as const;
 export type MailboxEventKind = (typeof mailboxEventKinds)[number];
 
@@ -64,7 +63,6 @@ export async function pollEvents(bus: Bus, query: URLSearchParams, signal?: Abor
   const cancel = () => ready.resolve();
   signal?.addEventListener('abort', cancel);
   try {
-    // Replay drains synchronously before this continuation, including any changes during a reset.
     await ready.promise;
     return messages;
   } finally {

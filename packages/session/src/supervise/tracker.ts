@@ -1,7 +1,3 @@
-// One Tracker exists per dispatch, so no turn state survives into the next one. Only the latest state is kept, never a
-// queue. Instants are epoch milliseconds, handed out as fresh Date objects, so a caller cannot change the tracker through
-// a snapshot.
-
 import { PiSubagentTool } from '../parse/index.ts';
 import { byteText } from '@polyforge/kernel';
 import { trimSpace } from '@polyforge/contract/host';
@@ -13,16 +9,12 @@ export { PiSubagentTool };
 export interface ToolRun {
   id: string;
   name: string;
-  /** The tool's arguments, cut for evidence text (240 UTF-8 bytes + "..."). */
   args: string;
-  /** The human-readable command: the bash command line, or the tool name plus its key argument. */
   summary: string;
   since: Date;
-  /** The newest inner record of the sub-agent running in this call (Sink.toolActive); absent for none. */
   lastActive?: Date;
 }
 
-/** An empty list is [], never absent. */
 export interface Snapshot {
   spawnN: number;
   step: string;
@@ -36,16 +28,13 @@ export interface Snapshot {
 
   workSignals: number;
   noiseCount: number;
-  /** Absent = no work-class signal yet. */
   lastWork?: Date;
   lastNoise?: Date;
 
   waiting: boolean;
   waitingSince?: Date;
   lastOutput?: Date;
-  /** The COMPLETED model calls' durations in close order, ms. */
   modelCallLatenciesMs: number[];
-  /** Running tools, oldest first. */
   tools: ToolRun[];
 
   turnEnded: boolean;
@@ -57,11 +46,9 @@ export interface Snapshot {
   lastError: string;
   exit: ExitInfo | null;
 
-  /** The latest report per model; null = none. */
   contextWindows: Map<string, number> | null;
 }
 
-/** Instants in epoch ms. */
 interface Run {
   id: string;
   name: string;
@@ -71,23 +58,16 @@ interface Run {
   lastActive: number | undefined;
 }
 
-/**
- * One model call closed since the last supervisor tick, kept only until that
- * tick so a declared observation gap can remove the span the supervisor never
- * watched from the call's recorded latency.
- */
 interface ClosedPhase {
   start: number;
   end: number;
   latIdx: number;
 }
 
-/** Bounds the pending list for a tracker whose monitor never ticks (unit tests). */
 const maxClosedSinceTick = 256;
 
 const maxArgsEvidenceBytes = 240;
 
-/** undefined is earlier than any instant. */
 function after(a: number | undefined, b: number | undefined): boolean {
   if (a === undefined) return false;
   if (b === undefined) return true;
@@ -98,11 +78,6 @@ function toDate(ms: number | undefined): Date | undefined {
   return ms === undefined ? undefined : new Date(ms);
 }
 
-/**
- * Tool names that run a sub-agent: Agent, Pi's and Claude Code's (its wire
- * name Task in some versions). Only such a call's rule-3 clock follows its
- * inner activity.
- */
 const subagentTools = new Set([PiSubagentTool, 'Task']);
 
 export class Tracker implements Sink {
@@ -114,13 +89,11 @@ export class Tracker implements Sink {
   #startedAt: number;
   #thresh: Thresholds = {};
 
-  #work = 0; // work-class signals seen
-  #noise = 0; // non-work records seen (UI chatter etc.)
+  #work = 0;
+  #noise = 0;
   #lastWork: number | undefined;
   #lastNoise: number | undefined;
 
-  // model phase: waiting is true from waitingModel, once no tool is running,
-  // until a tool starts or the turn ends; lastOutput moves on every output
   #waiting = false;
   #waitingSince: number | undefined;
   #lastOutput: number | undefined;
@@ -175,7 +148,7 @@ export class Tracker implements Sink {
 
   #closeModelLocked(now: number): void {
     if (this.#waiting) {
-      this.#recordCallLocked(this.#waitingSince!, now); // waiting always carries its start
+      this.#recordCallLocked(this.#waitingSince!, now);
       this.#waiting = false;
     }
   }
@@ -189,12 +162,6 @@ export class Tracker implements Sink {
     }
   }
 
-  /**
-   * The model wait starts only once no tool is running: a tool result that
-   * returns while another call of the same turn (a sub-agent) still runs is no
-   * model wait — rule 3 judges that call — and the wait starts when the last
-   * tool returns.
-   */
   waitingModel(): void {
     const now = this.#clock();
     this.#workLocked();
@@ -202,11 +169,10 @@ export class Tracker implements Sink {
       this.#waiting = true;
       this.#waitingSince = now;
     }
-    // a new model call supersedes an earlier error: the harness went on
     this.#turnEnded = false;
     this.#turnErr = false;
     this.#turnErrText = '';
-    this.#lastError = ''; // stale evidence of an earlier turn must not outlive it
+    this.#lastError = ''; // Stale evidence of an earlier turn must not outlive it.
   }
 
   modelOutput(kind: OutputKind): void {
@@ -214,10 +180,9 @@ export class Tracker implements Sink {
     const now = this.#clock();
     this.#workLocked();
     this.#lastOutput = now;
-    this.#turnErr = false; // the harness produced more output: it went on
+    this.#turnErr = false;
     this.#lastError = '';
     if (!this.#waiting) {
-      // output without a seen turn_start: still a model phase
       this.#waiting = true;
       this.#waitingSince = now;
     }
@@ -226,7 +191,7 @@ export class Tracker implements Sink {
   toolStart(id: string, name: string, args: string): void {
     const now = this.#clock();
     this.#workLocked();
-    this.#closeModelLocked(now); // the reply is complete once a tool starts
+    this.#closeModelLocked(now);
     if (id === '') id = name;
     const summary = summarizeTool(name, args);
     let evidence = args;
@@ -235,7 +200,7 @@ export class Tracker implements Sink {
       evidence = byteText(raw.subarray(0, maxArgsEvidenceBytes)) + '...';
     }
     const run: Run = { id, name, args: evidence, summary, since: now, lastActive: undefined };
-    this.#tools.delete(id); // a restarted id is the newest start
+    this.#tools.delete(id);
     this.#tools.set(id, run);
     this.#turnEnded = false;
     this.#turnErr = false;
@@ -248,11 +213,6 @@ export class Tracker implements Sink {
     this.#tools.delete(id);
   }
 
-  /**
-   * Life, and — when the running call id is a sub-agent call — the restart of
-   * its rule-3 clock. Any other call, or an id no running call carries, is
-   * life only: a plain tool is judged on its whole run.
-   */
   toolActive(id: string): void {
     const now = this.#clock();
     this.#workLocked();
@@ -288,16 +248,10 @@ export class Tracker implements Sink {
     this.#exit = { ...info };
   }
 
-  /**
-   * One supervisor observation. shiftMs > 0 declares a gap the supervisor did not watch: every instant at or before `cutoff`
-   * moves forward by it, and the recorded latency of each model call that straddles `cutoff` loses the same span. A zero
-   * shift just closes the window. Without a `cutoff` nothing moves.
-   */
   observeTick(cutoff: Date | undefined, shiftMs: number): void {
     if (shiftMs > 0) {
       const c = cutoff?.getTime();
       const at = (ts: number | undefined): number | undefined => (ts !== undefined && !after(ts, c) ? ts + shiftMs : ts);
-      // until begin there is no dispatch start to shift
       if (this.#begun) this.#startedAt = at(this.#startedAt)!;
       this.#waitingSince = at(this.#waitingSince);
       this.#lastOutput = at(this.#lastOutput);
@@ -320,7 +274,7 @@ export class Tracker implements Sink {
   snapshot(): Snapshot {
     const m = this.#meta;
     const tools: ToolRun[] = [...this.#tools.values()]
-      .sort((a, b) => a.since - b.since) // oldest first (stable: equal instants keep start order)
+      .sort((a, b) => a.since - b.since)
       .map((r) => ({ id: r.id, name: r.name, args: r.args, summary: r.summary, since: new Date(r.since), lastActive: toDate(r.lastActive) }));
     return {
       spawnN: this.#spawn,
@@ -358,13 +312,11 @@ export class Tracker implements Sink {
   }
 }
 
-/** Where rule 3's clock of this call starts: its start, or its sub-agent's newest inner record when later. */
 export function clockStart(r: ToolRun): Date {
   if (r.lastActive !== undefined && r.lastActive.getTime() > r.since.getTime()) return r.lastActive;
   return r.since;
 }
 
-/** The running tool whose rule-3 clock started first. */
 export function stalestTool(s: Snapshot): ToolRun | null {
   if (s.tools.length === 0) return null;
   let best = s.tools[0]!;
@@ -374,7 +326,6 @@ export function stalestTool(s: Snapshot): ToolRun | null {
   return best;
 }
 
-/** null for anything but a JSON object. */
 function parseObject(args: string): Record<string, unknown> | null {
   if (args === '') return null;
   try {
@@ -385,7 +336,6 @@ function parseObject(args: string): Record<string, unknown> | null {
   }
 }
 
-/** The command it runs, or the tool name plus its key argument. */
 export function summarizeTool(name: string, args: string): string {
   const m = parseObject(args);
   const get = (k: string): unknown => (m !== null && Object.hasOwn(m, k) ? m[k] : undefined);

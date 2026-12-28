@@ -16,17 +16,9 @@ import {
 import { messageOf, runFile, StepFailure, type Ran } from '@polyforge/kernel';
 import type { Long, Origin } from './tool-install.ts';
 
-// The host's gh and its github.com login. gh is the one file ~/.local/bin/gh, so the terminal, the pf daemon and the
-// steps all find the same one; its token stays where gh's own lookup puts it, so they share one login. Steps may use
-// this login, never AIHub's credentials.
-// One install or login runs at a time. A login's gh is killed on cancel, when the station closes and after 16 minutes
-// (GitHub's device codes live 15); <state>/github-login.json records its pid and start time, so a station that died
-// without closing kills the leftover at its next start.
-
 const host = 'github.com';
 const deviceUrl = 'https://github.com/login/device';
 const releases = 'https://github.com/cli/cli/releases';
-/** The first gh with `gh auth status --json`. */
 export const minimumGhVersion = '2.81.0';
 const deviceCodeMs = 15 * 60_000;
 const keepFinishedMs = 10 * 60_000;
@@ -38,10 +30,6 @@ const origin: Origin = { host: 'github.com', name: 'GitHub', size: bytes => `${b
 const pidFileName = 'github-login.json';
 const scratchPrefix = '.pf-gh-';
 
-/**
- * A slow link to GitHub gets 30 minutes for the tarball (about 15 MB) while data keeps coming: two minutes without a
- * byte stop it.
- */
 export type GitHubTimeouts = {
   resolveMs: number; checksumsMs: number; downloadMs: number; stallMs: number; extractMs: number; probeMs: number;
   loginMs: number; commandMs: number; statusMs: number; codeWaitMs: number;
@@ -56,7 +44,6 @@ export type GhState =
   | { state: 'ready'; version: string }
   | { state: 'outdated'; version: string; minimum: string }
   | { state: 'broken'; error: string };
-/** `git`: git's HTTPS credentials for github.com come from gh. */
 export type GitHubAccount =
   | { state: 'signed-in'; login: string; scopes: string[]; gitProtocol?: string; git: boolean }
   | { state: 'signed-out' }
@@ -77,7 +64,6 @@ function fail(message: string, detail?: string): never {
   throw new StepFailure('github', message, detail);
 }
 
-/** For a failure's detail: ANSI escapes gone, HOME shortened, anything token-like masked, its last 40 lines. */
 function cleanOutput(text: string, home: string): string {
   return redactedTail(text, ghMasks, [[home, '~']]);
 }
@@ -88,24 +74,18 @@ const ghMasks = [
 const lastLine = (text: string, home: string) => cleanOutput(text, home).split('\n').at(-1)?.slice(0, 240).replace(/[.。]+$/, '') ?? '';
 
 export type GitHubOptions = {
-  /** Holds github-login.json. */
   state: string;
-  /** ~/.local must lie outside it: session tools write there. */
   workspace: string;
-  /** The registered workspaces the native host bounds ~/.local by; unset: the workstation root alone. */
   registeredWorkspaces?: () => readonly string[];
   home?: string;
-  /** Where gh's lookup and proxy variables come from. */
   env?: NodeJS.ProcessEnv;
   request?: typeof fetch;
   timeouts?: Partial<GitHubTimeouts>;
   platform?: NodeJS.Platform;
   arch?: string;
-  /** Test only: a stand-in for the Mac's tar, which reads zip archives. */
   tar?: string;
 };
 
-/** The page's login and `pf feedback issue --submit` both use it, so they share one login. */
 export function ghEnv(home: string, base: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): NodeJS.ProcessEnv {
   const noBrowser = platform === 'darwin' ? '/usr/bin/false' : '/bin/false';
   return passEnv({
@@ -134,7 +114,6 @@ export function createGitHub({ state, workspace, registeredWorkspaces, home = ho
   let account: { key: string; at: number; value: GitHubAccount } | undefined;
   let accountRead: { key: string; result: Promise<GitHubAccount> } | undefined;
 
-  /** Undefined when it can. */
   function issue(): string | undefined {
     if (!target) return `此主机平台（${platform}/${nodeArch}）没有可安装的 gh。`;
     if (!isAbsolute(home)) return 'gh 的安装目录 ~/.local 必须在工作空间之外。';
@@ -142,7 +121,6 @@ export function createGitHub({ state, workspace, registeredWorkspaces, home = ho
     if (conflict) return `gh 的安装目录 ~/.local 必须在工作空间 ${conflict} 之外。`;
   }
 
-  // A station that died without closing left these behind.
   function reapLeftovers(): void {
     const pid = reapRecorded(pidFile);
     if (pid) console.warn(`[github] 结束了上次主机进程留下的 gh auth login（pid ${pid}）。`);
@@ -150,7 +128,7 @@ export function createGitHub({ state, workspace, registeredWorkspaces, home = ho
       for (const name of readdirSync(prefix)) {
         if (name.startsWith(scratchPrefix)) rmSync(join(prefix, name), { recursive: true, force: true });
       }
-    } catch { /* no ~/.local yet */ }
+    } catch {}
   }
   reapLeftovers();
 
@@ -158,7 +136,6 @@ export function createGitHub({ state, workspace, registeredWorkspaces, home = ho
     return runFile(file, args, { env, timeoutMs, signal: signal ? AbortSignal.any([signal, closing.signal]) : closing.signal });
   }
 
-  /** `reason` is one line; `detail` is the cleaned output. */
   function commandFailure(command: string, ran: Ran, timeoutMs: number): { reason: string; detail: string } {
     const output = cleanOutput(`${ran.stdout}\n${ran.stderr}`, home);
     const said = lastLine(`${ran.stdout}\n${ran.stderr}`, home);
@@ -169,7 +146,6 @@ export function createGitHub({ state, workspace, registeredWorkspaces, home = ho
       ...(output ? ['--- 输出末尾 ---', output] : [])].join('\n') };
   }
 
-  /** Probed once per file revision. */
   function ghState(): Promise<GhState> {
     let info;
     try { info = statSync(ghPath); }
@@ -195,7 +171,6 @@ export function createGitHub({ state, workspace, registeredWorkspaces, home = ho
     return ran.code === 0 && ran.stdout.split('\n').some(line => /^!.*\bgh auth git-credential$/.test(line.trim()));
   }
 
-  /** It asks GitHub whether the token still works. */
   async function readAccount(): Promise<GitHubAccount> {
     const ran = await run(ghPath, ['auth', 'status', '--json', 'hosts', '--hostname', host], timeouts.statusMs);
     if (ran.code !== 0) return { state: 'error', error: `无法读取 gh 的登录状态：${commandFailure('gh auth status', ran, timeouts.statusMs).reason}。` };
@@ -257,7 +232,6 @@ export function createGitHub({ state, workspace, registeredWorkspaces, home = ho
     const gh = await ghState();
     if (job?.ended !== undefined && performance.now() - job.ended > keepFinishedMs) job = undefined;
     const running = job?.state === 'running';
-    // A running job changes what gh would say; the page reads the account again once it ended.
     const known = gh.state === 'ready' ? (running ? account?.value : await accountFor(fresh)) : undefined;
     const refused = issue();
     return {
@@ -268,7 +242,6 @@ export function createGitHub({ state, workspace, registeredWorkspaces, home = ho
     };
   }
 
-  /** The redirect of releases/latest names the tag without the API's rate limit. */
   async function latestVersion(signal: AbortSignal): Promise<string> {
     const url = `${releases}/latest`;
     let response: Response;
@@ -305,7 +278,6 @@ export function createGitHub({ state, workspace, registeredWorkspaces, home = ho
     if (!expected) fail(`gh ${version} 的校验和文件里没有 ${asset}，已拒绝安装。`, `地址：${base}/gh_${version}_checksums.txt`);
     await mkdir(join(prefix, 'bin'), { recursive: true, mode: 0o755 })
       .catch(error => fail(`无法创建 ~/.local/bin：${cleanOutput(messageOf(error), home)}`));
-    // On the same file system, so the checked binary moves into place with one rename.
     const scratch = await mkdtemp(join(prefix, scratchPrefix)).catch(error => fail(`无法创建临时目录：${cleanOutput(messageOf(error), home)}`));
     try {
       const tarball = join(scratch, asset);
@@ -413,7 +385,6 @@ export function createGitHub({ state, workspace, registeredWorkspaces, home = ho
     return current;
   }
 
-  /** Under the same one-at-a-time rule as a job. */
   async function single<T>(work: () => Promise<T>): Promise<T> {
     if (job?.state === 'running') throw new PfError('HTTP-409', job.kind === 'install' ? '正在安装 gh，请稍后再试。' : 'GitHub 登录正在进行，请先完成或取消。');
     if (quick) throw new PfError('HTTP-409', '另一个 GitHub 操作正在进行，请稍后再试。');
@@ -449,14 +420,12 @@ export function createGitHub({ state, workspace, registeredWorkspaces, home = ho
       if (quick) throw new PfError('HTTP-409', '另一个 GitHub 操作正在进行，请稍后再试。');
       const gh = await ghState();
       verify();
-      // Another request may have started one while gh answered.
       if (busy()) throw new PfError('HTTP-409', '另一个 GitHub 操作正在进行，请稍后再试。');
       if (action === 'install') {
         if (gh.state !== 'ready') launch('install', install);
         return status();
       }
       const current = launch('login', login);
-      // gh prints the code within a second or two; after an install, the page polls for it.
       const deadline = performance.now() + timeouts.codeWaitMs;
       while (gh.state === 'ready' && current.state === 'running' && current.step === 'start' && performance.now() < deadline) await delay(50);
       return status();
@@ -477,8 +446,7 @@ export function createGitHub({ state, workspace, registeredWorkspaces, home = ho
         forgetAccount();
         if (ran.code !== 0) {
           const { reason, detail } = commandFailure(`gh ${args.join(' ')}`, ran, timeouts.commandMs);
-          // gh 2.106+ revokes the token first and keeps the local login when that fails, naming --no-revoke. The cause
-          // is its first line, not the last.
+          // gh 2.106+ revokes the token first and keeps the local login when that fails; the cause is its first line, not the last.
           const keptLocal = input.revoke !== false && /--no-revoke/.test(`${ran.stdout}${ran.stderr}`);
           const cause = cleanOutput(`${ran.stdout}\n${ran.stderr}`, home).split('\n')[0]?.slice(0, 240).replace(/[.。]+$/, '');
           throw new PfError('HTTP-502', keptLocal ? `退出登录失败：GitHub 没能吊销这个令牌${cause ? `（${cause}）` : ''}，此主机上的登录已保留。`
@@ -517,13 +485,11 @@ export function createGitHub({ state, workspace, registeredWorkspaces, home = ho
     return job?.state === 'running' || quick !== undefined;
   }
 
-  /** For the 系统软件包 default list, which names gh. An install already running is waited for. */
   async function ensureGh(): Promise<{ ready: boolean; error?: string }> {
     if ((await ghState()).state === 'ready') return { ready: true };
     const refused = issue();
     if (refused) return { ready: false, error: refused };
     if (quick) await quick.catch(() => {});
-    // A page's install may have started meanwhile: wait for that one.
     if (!busy()) launch('install', install);
     const current = job!;
     await current.done;

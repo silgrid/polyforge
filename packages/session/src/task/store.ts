@@ -1,6 +1,3 @@
-// One task's metadata and report is one JSON document, <dataDir>/task-reports/<id>.json (0600), written atomically, so a
-// reader sees no report or a complete one. Nothing is uploaded.
-
 import { readFile, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { writeAsync, PfError, errorText } from '@polyforge/kernel';
@@ -10,10 +7,8 @@ import { RetentionAgeMs, RetentionMaxEntries, Task } from './task.ts';
 
 export const ReportsDirName = 'task-reports';
 
-/** 0001-01-01 as Unix nanoseconds: an absent or unparsable created_at sorts as it. */
 const zeroTimeNs = -62135596800n * 1_000_000_000n;
 
-/** Instants are compared, never their text. */
 export function createdNs(t: Task): bigint {
   return (t.created_at ? instantNanos(t.created_at) : null) ?? zeroTimeNs;
 }
@@ -48,7 +43,6 @@ export class Store {
     }
   }
 
-  /** null: never written, or pruned. An unreadable report rejects. */
   async load(id: string): Promise<Task | null> {
     let raw: string;
     try {
@@ -64,7 +58,6 @@ export class Store {
     }
   }
 
-  /** Oldest first (created_at, then id). */
   async list(): Promise<Task[]> {
     let ents;
     try {
@@ -90,9 +83,8 @@ export class Store {
     });
   }
 
-  /** Keeps the newest RetentionMaxEntries of the last RetentionAgeMs; a zero created_at is the oldest. Answers how many went. */
   async prune(now: Date): Promise<number> {
-    const tasks = (await this.list()).reverse(); // newest first: the rank is the count bound
+    const tasks = (await this.list()).reverse();
     const nowNs = BigInt(now.getTime()) * 1_000_000n;
     const ageNs = BigInt(RetentionAgeMs) * 1_000_000n;
     let removed = 0;

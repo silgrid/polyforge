@@ -13,7 +13,6 @@ export const AntigravitySystemPromptAppend = 'Follow the instructions in the pro
 export const antigravityDefaultMode = 'default';
 export const antigravityModes = ['default', 'accept-edits', 'plan'] as const;
 
-/** task stays off until its tools are verified. */
 export const antigravityFacts: HarnessFacts = harnessFacts.antigravity;
 
 export interface AntigravityRegistration {
@@ -40,7 +39,6 @@ const acpPolicy: AcpPolicy = {
   },
 };
 
-/** Removes the one session a model catalog read created; a failure logs one line and is not retried. */
 export function agyCatalogCleanup({ sessionId, command, cwd, env, accountArgs, timeoutMs }: AcpCatalogCleanup): void {
   const { result } = runCommand(command, [...accountArgs, 'conversations', 'clean', '--yes', sessionId], {
     env, cwd, timeout: timeoutMs, signal: new AbortController().signal,
@@ -53,7 +51,6 @@ export function agyCatalogCleanup({ sessionId, command, cwd, env, accountArgs, t
   });
 }
 
-/** `state`: the host's state directory. */
 export function createAntigravityAdapter(select: SelectAcp, state: string, available?: () => boolean | Promise<boolean>,
   options: { cleanupTimeoutMs?: number } = {}) {
   return createAcpAdapter(select, {

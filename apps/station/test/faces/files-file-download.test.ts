@@ -164,7 +164,6 @@ test('a download needs the host login and a same-origin request, and takes only 
   for (const method of ['POST', 'PUT', 'DELETE']) {
     assert.equal((await fetchAll(url('file.txt'), { method, headers: { cookie, origin, 'sec-fetch-site': 'same-origin' } })).status, 405, method);
   }
-  // The maintenance lease (a host update) holds writes, not downloads.
   const lease = await fetchAll('/api/workstation/maintenance', { method: 'POST', body: JSON.stringify({ action: 'enter' }),
     headers: { cookie, origin, 'content-type': 'application/json' } });
   assert.equal(lease.status, 200, lease.body.toString());
@@ -178,7 +177,6 @@ test('a download stops when its login ends or the file shrinks mid-way, never en
   const size = 48 * 1024 * 1024;
   await writeFile(join(cwd, 'a.bin'), Buffer.alloc(size, 1));
   await writeFile(join(cwd, 'b.bin'), Buffer.alloc(size, 2));
-  /** Reads the first chunk, runs `between`, then the rest: the bytes received and whether the reply ended cleanly. */
   const interrupted = async (path: string, between: () => Promise<unknown>) => {
     const res = await send(url(path), { headers: { cookie } });
     assert.equal(res.statusCode, 200);
@@ -200,8 +198,6 @@ test('a download stops when its login ends or the file shrinks mid-way, never en
 
   const second = await fetchAll('/api/web-auth', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password }) });
   const again = String(second.headers['set-cookie']).split(';', 1)[0];
-  // On a kept-alive connection a reply that merely ended short would leave the client waiting for the rest: the
-  // host cuts the connection instead.
   const agent = new Agent({ keepAlive: true });
   t.after(() => agent.destroy());
   const res = await send(url('b.bin'), { headers: { cookie: again }, agent });

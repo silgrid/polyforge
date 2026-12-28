@@ -75,7 +75,6 @@ test('the preflight of an install that will sign refuses a host without openssl'
   assert.deepEqual(calls.map(([file]) => file), ['openssl']);
 });
 
-// The tree of the release an upgrade goes to, without the one it comes from.
 function macHome(t, from = A) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'hostop-address-')));
   t.after(() => rmSync(home, { recursive: true, force: true }));

@@ -2,19 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { closeSync, fstatSync, openSync, readFileSync, renameSync } from 'node:fs';
 import type { BigIntStats } from 'node:fs';
 
-/** The caller decides what each outcome means for its file. */
 export type SmallFile =
-  | { kind: 'missing' } // ENOENT
-  | { kind: 'unopenable' } // any other open failure
-  | { kind: 'not-file' } // a directory, FIFO, socket or device
+  | { kind: 'missing' }
+  | { kind: 'unopenable' }
+  | { kind: 'not-file' }
   | { kind: 'too-large' }
-  | { kind: 'unreadable' } // stat or read failed once open
+  | { kind: 'unreadable' }
   | { kind: 'file'; bytes: Buffer; stat: BigIntStats; changed: boolean };
 
-/**
- * `path` is one of the service's own state files. Never throws. `changed`: its size, mtime or ctime moved while
- * reading.
- */
 export function readSmallFile(path: string, maxBytes: number): SmallFile {
   let fd: number;
   try { fd = openSync(path, 'r'); }
@@ -33,7 +28,6 @@ export function readSmallFile(path: string, maxBytes: number): SmallFile {
 
 export { writeFileAtomic } from '@polyforge/kernel';
 
-/** As `<path>.damaged-<at>-<8 hex>`, its bytes kept for inspection; throws what the rename throws. */
 export function moveAside(path: string, at = Date.now()): void {
   renameSync(path, `${path}.damaged-${at}-${randomUUID().slice(0, 8)}`);
 }

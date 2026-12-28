@@ -4,10 +4,7 @@ import type { DoctorRow } from './host-health.ts';
 const args = ['--json', 'doctor', '--prune-scratch', '--prune-repos'];
 const cleaned = ['workspace scratch', 'capsule retention'];
 
-/**
- * Starts ten minutes after the host. In a child process: doctor's walks and removals are synchronous and would hold
- * every page.
- */
+/** In a child process: doctor's walks and removals are synchronous and would hold every page. */
 export function startDailyCleaning({ pf, env, log, firstMs = 10 * 60_000, everyMs = 24 * 3600_000 }:
   { pf: string; env: NodeJS.ProcessEnv; log: (line: string) => void; firstMs?: number; everyMs?: number }) {
   const stopped = new AbortController();

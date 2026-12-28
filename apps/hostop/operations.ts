@@ -25,14 +25,12 @@ export interface HostPlatform {
   snapshot(version: string, name: string): Promise<void>;
   schema(version: string): Promise<'current' | 'pending' | 'newer'>;
   migrate(version: string): Promise<void>;
-  /** Ensure the built-in AIHub's existing owner is an admin, without creating a user or issuing a key. */
   ensureAdmin(version: string): Promise<void>;
   restore(version: string, name: string, purpose: RestorePurpose): Promise<void>;
   finishInterruptedRestore(version: string, name: string): Promise<void>;
   pageReady(): Promise<boolean>;
   authReady(): Promise<boolean>;
   socketReady(version: string): Promise<boolean>;
-  /** The station's own line saying why its engine is not coming up (its log's last `pf daemon:` refusal), when it has one. */
   stationIssue?(): Promise<string | undefined>;
   hubReady(): Promise<boolean>;
   restartIdentity(): Promise<string | null>;
@@ -105,13 +103,11 @@ export async function runLifecycle(run: HostOpRun, p: HostPlatform, opts: { roll
         `page=${probes[0]} auth=${probes[1]} socket=${probes[2]} aihub=${probes[3]} services=${!!after}` });
       await p.sleep(Math.min(1_000, deadline - now + 1));
     }
-    // A bare timeout hides the cause; the station's own refusal line names the holder of the socket, the lock or the layout.
     const issue = await p.stationIssue?.().catch(() => undefined);
     if (issue) run.append({ ev: 'wait', detail: issue });
     throw new OpError('hostop-readiness-timeout');
   };
   const commit = async (version: string, replay: boolean) => {
-    // A crash after resume may have let work in; this checkpoint only goes forward.
     if (replay) await verify(version);
     run.read();
     await p.resume();
@@ -141,7 +137,6 @@ export async function runLifecycle(run: HostOpRun, p: HostPlatform, opts: { roll
       const s = run.read();
       if (s.step !== 'undo-commit' && s.step !== 'cancel') {
         const retryStep = s.step === 'undo-verify' || s.step === 'undo-start' ? 'undo-start' : 'undo-stop';
-        // Stuck last: a run killed during the stop keeps a record that can be resumed.
         run.update({ step: retryStep });
         await stop().catch(() => {});
       }
@@ -192,17 +187,14 @@ export async function runLifecycle(run: HostOpRun, p: HostPlatform, opts: { roll
     ['select', async () => { if (p.current() !== to) await p.select(to); }],
     ['migrate', async () => {
       if (kind === 'install' && !run.read().snapshot) {
-        // Init is idempotent: a replay finds the same user and issues a fresh key for the default Cell.
         run.update({ touched: true });
         await hub(() => p.init(to));
         if (!p.hasData()) throw new OpError('aihub-init-incomplete');
         return;
       }
-      // Replay a half-finished manual restore before inspecting the store it was swapping.
       if (kind === 'rollback' && rollbackSnapshot && run.read().touched) await hub(() => p.finishInterruptedRestore(to, rollbackSnapshot));
       const schema = await hub(() => p.schema(to));
       if (schema !== 'current') {
-        // An install that took over a stuck operation restores the snapshot that operation took.
         const fallback = kind === 'rollback' ? rollbackSnapshot : kind === 'install' && initial.snapshot !== snapName ? initial.snapshot : undefined;
         if (schema === 'newer' && fallback) {
           run.update({ touched: true });
@@ -239,8 +231,6 @@ export async function runLifecycle(run: HostOpRun, p: HostPlatform, opts: { roll
     }
     if (s.step === 'preflight' && (kind !== 'install' || !initial.snapshot)) return finish('failed', code);
     if (kind === 'install' || s.step === 'commit') {
-      // A failed install leaves nothing it started on: the services are stopped, and a rerun starts from the
-      // install files instead of a verify that cannot pass while they are down.
       if (kind === 'install' && s.step !== 'commit') {
         await stop().catch(() => {});
         run.update({ step: 'host-files' });
@@ -252,7 +242,7 @@ export async function runLifecycle(run: HostOpRun, p: HostPlatform, opts: { roll
     return recovery(code);
   }
   finish('committed');
-  // Cleanup runs after commit so a deletion error cannot change the operation's recorded result.
+  // After the commit: a deletion error must not change the operation's recorded result.
   p.dropOlder();
   return 'committed';
 }

@@ -38,7 +38,6 @@ test('the page\'s conversation goes on under A, B and A again: one id, one histo
     ['notice', '已改用「默认账号」'], ['user', 'three'], ['assistant', 'login of default: three']]);
 });
 
-/** Before and after each switch between the gateway and an account. */
 async function everywhere(h: Pick<ReturnType<typeof claudeAccounts>, 'starts' | 'history' | 'settingsKept' | 'workspace' | 'dir'>, sessions: Sessions, b: string, use: (account: string) => Promise<unknown>) {
   const at = { harness: 'claude' as const, cwd: h.workspace };
   const ids = [

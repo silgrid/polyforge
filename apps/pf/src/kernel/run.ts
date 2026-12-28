@@ -1,7 +1,3 @@
-// One pf invocation. Exit codes: 0 success; 1 a client-class failure (local validation, a sub-action's flag or argument
-// error, a 4xx answer, a transport failure); 2 a server-class failure (a 5xx answer), an unknown verb, and a parse error
-// of the global or the verb's own flag set.
-
 import { withEnv } from '@polyforge/settings';
 import { envelopeLine } from '@polyforge/contract/host';
 import { asPfError, errorText, exitCode } from '@polyforge/kernel';
@@ -26,7 +22,6 @@ export interface RunOptions {
   commands?: readonly Command[];
 }
 
-/** Every path derived (config.toml, the data dir, the default daemon socket) comes from io.env, never from the hosting process's environment. */
 export function run(argv: readonly string[], io: RunIO, opts: RunOptions = {}): Promise<number> {
   return withEnv(io.env, () => runIn(argv, io, opts));
 }
@@ -54,7 +49,6 @@ async function runIn(argv: readonly string[], io: RunIO, opts: RunOptions): Prom
     return 0;
   }
   const given = gfs.args();
-  // --json reads the same before and after the command; what follows a bare -- belongs to another program.
   const dash = given.indexOf('--');
   const own = dash < 0 ? given : given.slice(0, dash);
   const json = jsonFlag.value || own.includes('--json');
@@ -85,7 +79,6 @@ async function runIn(argv: readonly string[], io: RunIO, opts: RunOptions): Prom
     return 2;
   }
 
-  // a task agent's verbs are refused before the config read and any wire call
   const taskID = taskProcessID(env);
   if (taskID !== '' && stepWorkItem(env) === '') {
     const err = taskRefusal(cmd, args, env);
@@ -176,7 +169,6 @@ export function renderError(cli: Pick<CliContext, 'json' | 'stderr'>, err: unkno
 
 const localRepairVerbs = ['doctor', 'version'];
 
-/** The retired connection variables that are set (names only). */
 function inheritedConnectionEnv(env: RunIO['env']): string[] {
   return ['PF_SERVER', 'PF_API_KEY'].filter((k) => (env[k] ?? '') !== '');
 }
@@ -187,7 +179,6 @@ function warnInheritedConnectionEnv(cmd: Command, stderr: Writer, env: RunIO['en
   stderr.write(`pf ${cmd.name}: ignoring the inherited ${set.join(' and ')} — a Cell's connection comes only from its config file, and this local command dials no address from the environment (unset it to silence this notice)\n`);
 }
 
-/** --server/--api-key are refused on every verb, PF_SERVER/PF_API_KEY on all but the local repair verbs. */
 function refuseConnectionOverride(cmd: Command, server: string, apiKey: string, verbArgs: readonly string[], env: RunIO['env']): Error | null {
   const named: string[] = [];
   if (server !== '') named.push('--server');

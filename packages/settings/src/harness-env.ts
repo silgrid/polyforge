@@ -9,20 +9,7 @@ import { PfError } from '@polyforge/kernel';
 import { configObject, markerKey, readNative, writePrivate } from './model-connections.ts';
 import type { NativeFile } from './model-connections.ts';
 
-// The variables of every process of one harness the host starts, for the whole host: every workspace shares the
-// station's HOME.
-// Claude Code: the `env` block of its own ~/.claude/settings.json, which it applies over its process environment, in a
-// terminal too. A write patches the one entry it names. The gateway's pair and the sign-in variables belong to 授权状态.
-// Pi has no file-level variables, so they live in `<state>/harness-env.json` (0600, `{"pi": {NAME: value}}`) and the
-// host adds them to each Pi it starts; a `pi` run in a terminal does not get them.
-// A value whose name looks like a secret leaves the host only on an explicit `reveal`, a managed one never.
-
 export type EnvHarness = CandidateHarness;
-/**
- * `gateway`: 授权状态's pair. `signin`: a Claude sign-in variable the owner wrote by hand, never revealed, set or deleted
- * here. `reserved`: a name polyforge sets, which a hand edit put there; it may be deleted, never set. `value`: only on
- * a row neither managed nor named like a secret.
- */
 export type HarnessEnvRow = { name: string; managed?: 'gateway' | 'signin' | 'reserved'; value?: string };
 export type HarnessEnvSide = { version: string; rows: HarnessEnvRow[]; error?: string };
 export type HarnessEnvRead = { claude: HarnessEnvSide; pi: HarnessEnvSide };
@@ -34,12 +21,8 @@ const maxValueBytes = 8 * 1024;
 const namePattern = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 const actions = new Map([['set', ['harness', 'name', 'value', 'version']], ['delete', ['harness', 'name', 'version']],
   ['reveal', ['harness', 'name']]]);
-// The host sets these for its own work on every harness process it starts.
 const hostNames = new Set(['PATH', 'HOME', 'PWD', 'NODE_COMPILE_CACHE', 'CLAUDE_CONFIG_DIR', 'PI_CODING_AGENT_DIR']);
 const hostPrefixes = ['PF_', 'POLYFORGE_'];
-// Claude: the switches every Claude step carries (its settings.json env block would win over them), and the sign-in
-// with the settings sources. The switch for nonessential traffic is the owner's: only steps and tasks carry it, so an
-// ordinary session has it from here.
 const claudeSwitches = new Set(Object.keys(claudeStepEnv()));
 claudeSwitches.delete('CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC');
 const claudeSignIn = new Set([...claudeSignInEnv, ...claudeManagedSettingsEnv]);
@@ -61,7 +44,6 @@ export function refusedName(harness: EnvHarness, name: string): string | undefin
 const claudePath = () => join(homedir(), '.claude', 'settings.json');
 const piPath = (state: string) => join(state, fileName);
 
-/** A member that is not a string makes the whole file unsupported. */
 function variables(file: NativeFile, key: string): Record<string, string> {
   const block = configObject(file.value, key);
   if (Object.values(block).some(value => typeof value !== 'string')) throw new PfError('HTTP-409', '原生配置结构不受支持。');
@@ -95,7 +77,6 @@ function rowsOf(harness: EnvHarness, side: Side): HarnessEnvRow[] {
   });
 }
 
-/** A name refused here never goes to a Pi. A missing or unreadable file gives none; the page shows why. */
 export function piVariables(state: string): Record<string, string> {
   try {
     const { vars } = load('pi', state);
@@ -119,7 +100,6 @@ export function createHarnessEnv({ state }: { state: string }) {
     return { claude: side('claude'), pi: side('pi') };
   }
 
-  /** A set or delete answers the read after it, a reveal `{value}`. */
   function write(input: Data, verify: () => void = () => {}): HarnessEnvRead | { value: string } {
     verify();
     const { action, harness, name, value, version } = input;
@@ -137,7 +117,6 @@ export function createHarnessEnv({ state }: { state: string }) {
       return { value: current.vars[name]! };
     }
     const refusal = refusedName(harness, name);
-    // A reserved name a hand edit put there may still be taken out. A sign-in is the owner's to edit in the file.
     if (refusal && (action === 'set' || managed === 'gateway' || managed === 'signin' || claudeSignIn.has(name))) throw invalid(refusal);
     if (action === 'set' && (typeof value !== 'string' || value.includes('\0') || Buffer.byteLength(value) > maxValueBytes)) {
       throw invalid('变量值不能包含空字符，最长 8 KiB。');

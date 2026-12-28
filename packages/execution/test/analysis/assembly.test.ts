@@ -1,5 +1,3 @@
-// Over the production assembly: newTaskManager with the face's hooks, the Host Slots and the real task-reports Store.
-
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { StuckError } from '@polyforge/session/host';

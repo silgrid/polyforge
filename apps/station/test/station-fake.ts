@@ -1,6 +1,3 @@
-// A station in this process: the real Router with fake handlers on the rows the pf library calls, and a fake AIHub
-// behind its /aihub proxy. The service's own Pf runs against it, so a test drives the real pf library ops and checks
-// the requests they made. Nothing reads this machine's HOME or config, and nothing listens on a socket.
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -12,10 +9,6 @@ import type { RouteRequest, Scope } from '@polyforge/contract/host';
 import { assembleCalls } from '../src/assemble.ts';
 import type { Pf } from '@polyforge/contract/host';
 
-/**
- * The nearest workflows/ holding the develop lane above the working directory. Found without import.meta: the
- * Playwright specs load this file as CommonJS.
- */
 export const builtinLanes = (() => {
   for (let dir = process.cwd(); ; dir = dirname(dir)) {
     if (existsSync(join(dir, 'workflows', 'develop', 'LANE.md'))) return join(dir, 'workflows');
@@ -24,7 +17,6 @@ export const builtinLanes = (() => {
 })();
 
 export type FakeRequest = {
-  /** '' = the Host face, or the default Cell without a stamp. */
   profile: string;
   method: string;
   path: string;
@@ -33,7 +25,6 @@ export type FakeRequest = {
   params: Readonly<Record<string, string>>;
   headers: Readonly<Record<string, string>>;
   body: string;
-  /** undefined when the body is no JSON. */
   json(): any;
 };
 
@@ -41,7 +32,6 @@ export type FakeReply = EngineResponse | { status?: number; json?: unknown; text
 export type FakeHandler = (req: FakeRequest) => FakeReply | undefined | Promise<FakeReply | undefined>;
 
 export const ok = (json: unknown, status = 200): FakeReply => ({ status, json });
-/** `status` defaults to the code's own. */
 export const refuse = (code: string, detail: string, extra?: unknown, status?: number): FakeReply => ({ refuse: code, detail, extra, status });
 
 function response(reply: FakeReply): EngineResponse {
@@ -64,21 +54,12 @@ export interface FakeStation {
   readonly home: string;
   readonly configDir: string;
   readonly env: Record<string, string>;
-  /** One line per request: `<profile>|<METHOD> <path>[?<query>][ <body>]`. */
   readonly seen: string[];
-  /** Each was answered 500 FAKE-500. */
   readonly unanswered: string[];
-  /** In `path`, `{x}` matches one segment, `{x...}` the rest; the latest registration wins. */
   hub(method: string, path: string, answer: FakeHandler | FakeReply): void;
-  /**
-   * The latest registration wins. `scope` narrows it to one face: 'host' a request without a Cell, 'cell' one that
-   * names a Cell (GET /status and POST /config/reload serve both, as the station's one row does).
-   */
   route(method: string, path: string, answer: FakeHandler | FakeReply, scope?: Scope): void;
   cell(profile: string, cell: FakeCell): void;
-  /** Fields the registry reports over what the Cell's file says; null: as its file says. */
   patch(profile: string, fields: Record<string, unknown> | null): void;
-  /** Each call that needs the engine then refuses DAEMON-410, `reason` the page's cause. */
   down(reason?: string): void;
   up(): void;
   reset(): void;
@@ -120,10 +101,6 @@ export function fixtureConfig(cells: Record<string, FakeCell>, folders: Record<s
   return lines.join('\n') + '\n';
 }
 
-/**
- * Defaults: a default Cell with no workspace, a new temporary `root` that close removes, `configHome` at
- * <root>/home/.config, `running` until down().
- */
 export function fakeStation(options: { cells?: Record<string, FakeCell>; root?: string; configHome?: string; running?: () => boolean } = {}): FakeStation {
   const root = options.root ?? realpathSync(mkdtempSync(join(tmpdir(), 'station-fake-')));
   const home = join(root, 'home');
@@ -191,7 +168,6 @@ export function fakeStation(options: { cells?: Record<string, FakeCell>; root?: 
   for (const [method, path, scope] of engineRows) {
     router.registerRoute(method, path, scope, async req => {
       const at = `${req.method} ${path}`;
-      // pf-station's Host rows resolve the Cell themselves.
       const face = req.identity.kind === 'user' && req.identity.profile !== '' ? 'cell' : 'host';
       seen.push(`${req.identity.kind === 'user' ? req.identity.profile : '?'}|${req.method} ${req.path}${req.rawQuery ? `?${req.rawQuery}` : ''}` +
         `${req.body.length ? ` ${Buffer.from(req.body).toString('utf8')}` : ''}`);

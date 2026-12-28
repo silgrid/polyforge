@@ -32,16 +32,11 @@ const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const incompatible = () => new PiForkError('source-incompatible', 'Unsupported or inconsistent Pi native transcript.');
 const conflict = () => new PiForkError('destination-conflict', 'Pi fork requires a fresh workstation UUID and runtime directory.');
 
-/** `line` is the record as written. */
 export type PiSessionEntry = { id: string; parentId: string | null; line: string; value: Record<string, unknown> };
 
 type Branch = { sessionFile: string; entries: PiSessionEntry[]; ids: ReadonlySet<string>; terminated: boolean };
 
-/**
- * The one parser of Pi's session files (version 3). A parent comes before its entry, which also rules out broken chains
- * and cycles. `branch` is the active one, root first: Pi (1.4.0, 1.7.0) rebuilds its leaf from the last entry in append
- * order. Throws on anything else; each caller checks what it needs beyond this.
- */
+/** Pi (1.4.0, 1.7.0) rebuilds its leaf from the last entry in append order. */
 export function parsePiSession(data: string) {
   let header: Record<string, unknown> | undefined;
   const byId = new Map<string, PiSessionEntry>();
@@ -71,8 +66,6 @@ const message = (entry: PiSessionEntry) => entry.value.type === 'message' ? reco
 const timed = (value: Record<string, unknown>) => typeof value.timestamp === 'string' && Number.isFinite(Date.parse(value.timestamp));
 
 function readTranscript(path: string): string {
-  // SessionManager.open can migrate/repair files. Read through a read-only fd
-  // and reject non-regular files and changes observed during the read.
   const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
     const before = fstatSync(fd, { bigint: true });
@@ -95,8 +88,6 @@ function readTranscript(path: string): string {
 function loadBranch(source: PiForkSource): Branch | undefined {
   const dir = resolve(source.stateDir);
   if (!workstationId.test(source.id) || !isAbsolute(source.cwd)) throw incompatible();
-  // The workstation gives each session a dedicated runtime directory. Refuse
-  // ambiguity rather than choosing a file by mtime, a prefix match, or cwd alone.
   const files = readdirSync(dir, { withFileTypes: true }).filter(file => file.name.endsWith('.jsonl'));
   if (!files.length) return;
   if (files.length !== 1 || !files[0].isFile()) throw incompatible();
@@ -106,7 +97,6 @@ function loadBranch(source: PiForkSource): Branch | undefined {
   try { session = parsePiSession(data); }
   catch { throw incompatible(); }
   const { header, entries, branch } = session;
-  // A fork also needs every record timed, Pi's own entry ids and a role on every message.
   if (header.id !== source.id || header.cwd !== source.cwd || !timed(header) ||
       entries.some(entry => !entry.value.type || !timed(entry.value) || !nativeId.test(entry.id) ||
         entry.value.type === 'message' && typeof message(entry)?.role !== 'string')) throw incompatible();
@@ -137,7 +127,6 @@ function projectMessage(entry: PiSessionEntry): PiForkMessage | undefined {
   return { role, content: blocks };
 }
 
-/** Cut at 240 characters. */
 export function forkPreview(content: readonly PreviewBlock[]): Omit<PiForkAnchor, 'entryId'> {
   let text = '';
   let imageCount = 0;
@@ -182,8 +171,6 @@ export function forkPiSession(source: PiForkSource, destination: PiForkDestinati
 
   const header = { type: 'session', version: sessionVersion, id: destination.id, timestamp: new Date().toISOString(),
     cwd: source.cwd, parentSession: branch.sessionFile };
-  // Pi finds the session by its header. A stable basename prevents two
-  // writers targeting the same UUID from publishing different files.
   const sessionFile = join(dir, `${destination.id}.jsonl`);
   const staging = mkdtempSync(join(dir, '.pi-fork-'));
   try {
@@ -200,11 +187,8 @@ export function forkPiSession(source: PiForkSource, destination: PiForkDestinati
   return { sessionFile, history, anchor };
 }
 
-/**
- * 「从此处编辑」 in the same session. Pi's RPC has no tree navigation and Pi rebuilds its leaf from the last entry in append
- * order, so a custom entry (never part of the model context) goes under the prompt's parent: the old turns stay on a
- * branch of their own, as after Pi's own /tree. The caller has stopped the session's runtime: nothing else writes the file.
- */
+// Pi's RPC has no tree navigation: a custom entry under the prompt's parent, appended last, moves the leaf there.
+// Only with the session's runtime stopped: nothing else may write the file.
 export function rewindPiSession(source: PiForkSource, entryId: string): void {
   const branch = loadBranch(source);
   if (!branch) throw new PiForkError('source-missing', 'Pi native transcript has not been saved.');

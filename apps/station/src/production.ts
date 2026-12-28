@@ -15,13 +15,11 @@ import { hostDataDir } from './engine/station.ts';
 import { customWorkflowsDir } from '@polyforge/workflow/host';
 import { createStation, workspaceRootsOf } from './station.ts';
 
-/** A readdress only restarts the station: it neither waits for idle nor resumes, so its record holds back no work. */
 function maintenance(state: string) {
   try { return parseHostOpState(readFileSync(join(state, 'host', 'host-op.json'), 'utf8')).kind !== 'readdress'; }
   catch (error) { return (error as NodeJS.ErrnoException).code !== 'ENOENT'; }
 }
 
-/** Pages stay available for repairs even when a connection refuses startup. */
 export function production(config: Config, launch: EngineLaunch | undefined, opts: EngineOptions, issue?: string) {
   const configPath = launch?.config || defaultConfigPath({ ...opts.env, HOME: opts.home });
   const file = configFile(configPath);

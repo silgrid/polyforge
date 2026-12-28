@@ -8,10 +8,9 @@ import { hostFineSamples, hostMinuteSamples, hostResourceWindowMs } from '@polyf
 import { createResourceHistory, startResourceSampler } from '../src/host-resource-history.ts';
 import type { HostCounters } from '../src/host-resources.ts';
 
-const start = 1_765_000_000_000; // on a minute boundary
+const start = 1_765_000_000_000;
 const hour = 3_600_000;
 
-/** One core and 1000 B/s on average, every other sample busy. */
 function feed(history: ReturnType<typeof createResourceHistory>, ms: number, from = start) {
   let usage = 0;
   let rx = 0;
@@ -36,7 +35,6 @@ test('the last hour at 5 s, older ones as 1-minute averages; each window cut at 
   assert.ok(five.points.every(point => point.rxPerSec === 1000 && point.txPerSec === 0 && point.readPerSec === null));
   assert.equal(history.window('15m', now).points.length, 180);
   assert.equal(history.window('1h', now).points.length, hostFineSamples);
-  // the hour before the last as 60 averages, then the last hour at 5 s
   const six = history.window('6h', now).points;
   const minutes = six.filter(point => point.seconds === 60);
   assert.equal(minutes.length, 60);
@@ -44,9 +42,7 @@ test('the last hour at 5 s, older ones as 1-minute averages; each window cut at 
   assert.ok(minutes.every(point => point.cpuCores === 1 && point.rxPerSec === 1000 && point.readPerSec === null));
   assert.ok(minutes.every(point => point.at % 60_000 === 0));
   for (let index = 1; index < six.length; index++) assert.ok(six[index].at > six[index - 1].at, 'oldest first');
-  // The averages stop where the 5 s points start.
   assert.ok(minutes.at(-1)!.at <= six[60].at - 5_000);
-  // Nothing before the host started: the 24-hour window holds the same points.
   assert.deepEqual(history.window('24h', now).points, six);
 });
 
@@ -83,7 +79,6 @@ test('the sampler reads every interval until stopped, then leaves no timer behin
   let usage = 0;
   await writeFile(join(root, 'cgroup', 'io.stat'), '8:0 rbytes=10 wbytes=20\n');
   await writeFile(join(root, 'proc', 'net', 'dev'), 'h\nh\n  eth0: 100 1 0 0 0 0 0 0 200 2 0 0 0 0 0 0\n');
-  // Replaced by rename: a sample never reads a half-written file.
   const write = async () => {
     await writeFile(join(root, 'cpu.stat.next'), `usage_usec ${usage}\n`);
     await rename(join(root, 'cpu.stat.next'), join(root, 'cgroup', 'cpu.stat'));
@@ -92,13 +87,11 @@ test('the sampler reads every interval until stopped, then leaves no timer behin
   let clock = start;
   const sampler = startResourceSampler({ cgroup: join(root, 'cgroup'), proc: join(root, 'proc') },
     { intervalMs: 20, now: () => (clock += 5_000) });
-  // A sample can read the counter just before its update: go on until one has seen it rise.
   const risen = () => sampler.history.window('5m', clock).points.some(point => (point.cpuCores ?? 0) > 0);
   for (let tries = 0; tries < 200 && (sampler.history.size().fine < 3 || !risen()); tries++) {
     const before = sampler.history.size().fine;
     usage += 2_500_000;
     await write();
-    // The next sample must record this counter before the following update.
     for (let poll = 0; poll < 1000 && sampler.history.size().fine === before; poll++) await new Promise(resolve => setTimeout(resolve, 1));
   }
   sampler.stop();

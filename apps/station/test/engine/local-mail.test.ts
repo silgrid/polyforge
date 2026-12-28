@@ -422,9 +422,7 @@ test('the host registers its ordinary open sessions alone, and says of a ticket\
   assert.deepEqual(receipts.map(row => row.outcome), wis.map(() => 'stored'));
   const kept = (wi: string) => { const letter = station.mailbox.letter(`msg_${wi}`)!; return [letter.to, letter.status, letter.workItem]; };
   assert.deepEqual(kept('wi_run'), ['session:fixed-wi_run', 'pending', 'wi_run']);
-  // Claimed here, its run still to be opened or opened anew: the butler to come takes it from the box all butlers share.
   for (const wi of ['wi_new', 'wi_again']) assert.deepEqual(kept(wi), ['butler:demo/fixture', 'pending', wi]);
-  // Let go: another host may run it, so its fixed address here is nobody's.
   assert.equal(kept('wi_let_go')[0], 'user:owner@localhost');
 });
 
@@ -449,7 +447,6 @@ test('an address at AIHub reaches a session of this host here; one that is not h
   const send = async (to: string, text: string, aboutWi?: string) => await localAction(svc, ctx, 'send', { body: { to, text, aboutWi } }) as { to: string; id: string };
   assert.equal((await show(`agent:${session.id}@aihub`)).member?.address, `agent:${session.id}@localhost`);
   assert.equal((await send(`agent:${session.id}@aihub`, 'here')).to, `session:${session.id}`);
-  // What the letter is about goes with it here; another host has no place for it, and is not asked to guess.
   const about = async (to: string) => mailbox.letter((await send(to, 'about', 'wi_7')).id)?.ref;
   assert.deepEqual([await about(`agent:${session.id}@localhost`), await about(`agent:${session.id}@aihub`)], [{ wi: 'wi_7' }, { wi: 'wi_7' }]);
   const elsewhere = 'agent:0faf1898-ea66-41bb-8a09-6fa48381bdee@aihub';
@@ -457,7 +454,6 @@ test('an address at AIHub reaches a session of this host here; one that is not h
   assert.equal((await show(elsewhere)).reason, 'not-on-this-host');
   await assert.rejects(send(elsewhere, 'no'), { code: 'CORE-409' });
   await assert.rejects(send('agent:0faf1898-ea66-41bb-8a09-6fa48381bdee@localhost', 'no'), { code: 'CORE-404' });
-  // An archived session is no address of the directory, and what is written to it waits for the owner under its name.
   station.sessions.patch(owner, { id: gone.id, name: '旧会话' });
   station.sessions.stop(owner, { id: gone.id });
   await new Promise(resolve => setTimeout(resolve, 20));

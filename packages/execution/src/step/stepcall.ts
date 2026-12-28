@@ -125,7 +125,6 @@ export function productionSteps(cell: ProductionSteps): StepServices {
       const grants = frozenLane(run.lane).header.steps.find(s => s.id === step)?.hub ?? { verbs: [] };
       const j = { wi, project, step, round, capsuleDir, session, slug: String(run.lane.slug ?? ''), model };
       const sc: StepCall = { j, cell, started: at, call, grants, previous: writes(lines, round) };
-      // A deploy runs for minutes and changes nothing this queue owns: the owner's pause does not wait for it.
       if (verb === 'env.deploy') return () => answered(sc);
       const value = await answered(sc);
       return () => value;

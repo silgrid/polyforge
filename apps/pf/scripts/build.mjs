@@ -1,10 +1,5 @@
 #!/usr/bin/env node
-// build.mjs: bundles the TypeScript pf CLI into one ESM file, a Bundle's bin/pf.mjs (the Bundle's bin/pf runs it on
-// the release's own Node, so the shebang serves a checkout only). It prints the output path and its size.
-//
-//   node scripts/build.mjs [--outfile F] [--version V] [--commit C] [--shebang PATH] [--metafile F]
-//
-// Defaults: dist/bin/pf; version $PF_BUILD_VERSION or "dev"; commit $PF_BUILD_COMMIT or "".
+// Usage: node scripts/build.mjs [--outfile F] [--version V] [--commit C] [--shebang PATH] [--metafile F]
 
 import { build } from 'esbuild';
 import { chmodSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
@@ -25,7 +20,6 @@ const { values } = parseArgs({
 });
 const outfile = resolve(values.outfile);
 
-// each verb module as a lazy import, so only the verb that runs is initialized (kernel/verbs-index.ts)
 const verbsDir = join(pkg, 'src', 'verbs');
 const dirs = existsSync(verbsDir) ? readdirSync(verbsDir, { withFileTypes: true }).filter((d) => d.isDirectory() && existsSync(join(verbsDir, d.name, 'index.ts'))).map((d) => d.name).sort() : [];
 const verbsIndex = {

@@ -4,7 +4,6 @@ import { pathBytes } from './text.ts';
 import { getSystemErrorMessage } from 'node:util';
 import { errorText } from './errors/index.ts';
 
-// These refusal texts differ from libuv's descriptions.
 const wording: Record<string, string> = {
   EEXIST: 'file exists', ENOTDIR: 'not a directory', EISDIR: 'is a directory',
   EIO: 'input/output error', EBUSY: 'device or resource busy', EXDEV: 'invalid cross-device link',
@@ -28,7 +27,6 @@ export function codeOf(error: unknown): string | undefined {
   return (error as NodeJS.ErrnoException | null)?.code;
 }
 
-/** What went wrong, without the system call and the path node's message carries. */
 export function fileErrorText(cause: unknown): string {
   const errno = (cause as NodeJS.ErrnoException | null)?.errno;
   return wording[codeOf(cause) ?? ''] ?? (errno && errno < 0 ? getSystemErrorMessage(errno) : errorText(cause));

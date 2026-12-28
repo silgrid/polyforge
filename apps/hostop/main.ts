@@ -17,7 +17,6 @@ async function main(argv: string[]) {
   const darwin = process.platform === 'darwin';
   if ((process.platform !== 'linux' && !darwin) || uid === undefined) throw new OpError('hostop-platform-unsupported');
   const args = parseCli(argv);
-  // The Mac host belongs to the app of the account that runs it: no root, no system files.
   if (darwin && uid === 0) throw new OpError('hostop-platform-unsupported');
   const sudoUid = process.env.SUDO_UID;
   if ((uid === 0 || args.kind === 'request') && sudoUid && sudoUid !== String(uid)) throw new OpError('hostop-lifecycle-use-install-account');
@@ -58,14 +57,12 @@ async function main(argv: string[]) {
   }
   if (args.kind === 'request') {
     validateEntry(cmd[1].split('/').at(-3) ?? '');
-    // This local CLI shares the install UID's authority; it adds no station or network endpoint.
     const accepted = !!lstatOptional(hostDir) && requestHostOp(hostDir, args.id, args.attempt, args.action);
     process.stdout.write(accepted ? '{"status":"accepted"}\n' : '{"status":"stale"}\n');
     return accepted ? 0 : 1;
   }
   if (args.kind === 'install' && !args.resume) mkdirSync(paths.state, { recursive: true, mode: 0o700 });
   const active = readHostOp(hostDir);
-  /** Claims this operation on version v (or resumes it) and carries it out: 0 once it is committed. */
   const claim = async (kind: HostOpKind, v: string, work: (run: HostOpRun) => Promise<string>, versions: { from?: string; to?: string } = { from: v }) => {
     const result = claimHostOp(hostDir, args.resume ? { id: args.id, resume: true } :
       { id: args.id, kind, cmd, client: args.client, ...versions, source: releaseSource(release(v), v) });
@@ -81,7 +78,6 @@ async function main(argv: string[]) {
   }
   const platform = (options: { kind: string; id: string; port?: number; aihubPort?: number; address?: string }) =>
     darwin ? hostPlatform(account, options, command, darwinServices(paths.state)) : hostPlatform(account, options);
-  /** The version the operation starts from; a resumed one keeps its own. `invoking` picks the version this program must be. */
   const startingVersion = (p: ReturnType<typeof platform>, invoking = (from: string) => from) => {
     const resumed = args.resume && active?.id === args.id;
     if (resumed && JSON.stringify(active.cmd) !== JSON.stringify(cmd)) throw new OpError('hostop-resume-argv-mismatch');
@@ -116,7 +112,6 @@ function lstatOptional(path: string) {
 }
 
 void main(process.argv.slice(2)).then(code => { process.exitCode = code; }, error => {
-  // A parse error quotes the unreadable record, so only its code is printed.
   process.stderr.write(`${error instanceof OpError ? error.message : error instanceof SyntaxError ? 'hostop-cannot-run' :
     `hostop-cannot-run: ${error instanceof Error ? error.message : String(error)}`}\n`);
   process.exitCode = 2;

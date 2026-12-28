@@ -8,7 +8,6 @@ import { logLines, node, start, until } from './helpers.ts';
 const T = { timeout: 30_000 };
 
 test('every non-blank stdout line reaches onLine in order, the last ones before the exit report (Go TestSpawnOnRecordFeedsEveryStdoutRecord, TestSpawnExitInfoCarriesCodeStderrAndTailRecords)', T, async t => {
-  // The records written right before the exit (an error turn's agent_end) decide the exit's class.
   const child = node(t, `
     for (let i = 0; i < 2000; i++) process.stdout.write('{"type":"r","n":' + i + '}\\n');
     process.stdout.write('\\n   \\nnot json\\n{"type":"agent_end"}');
@@ -28,7 +27,6 @@ test('every non-blank stdout line reaches onLine in order, the last ones before 
 });
 
 test('a busy consumer still sees every record the dead process left before the exit report', T, async t => {
-  // It blocks the event loop longer than the catch-up's probe interval at every record.
   const child = node(t, `
     let n = 0;
     const tick = () => { process.stdout.write('{"n":' + n + '}\\n'); if (++n < 30) setTimeout(tick, 1); else process.exit(0); };
@@ -38,7 +36,7 @@ test('a busy consumer still sees every record the dead process left before the e
   const stdio = attachStdio(child, line => {
     lines.push(line);
     const until = Date.now() + 40;
-    while (Date.now() < until) { /* busy */ }
+    while (Date.now() < until) {}
   }, { onExit: () => { atExit = lines.length; } });
   const info = await stdio.exited;
   assert.equal(atExit, 30);
@@ -94,8 +92,6 @@ test('the exit is reported while a grandchild still holds the pipes', T, async t
 });
 
 test('a descendant that keeps writing holds the report up to the bound, and the log says the reader never caught up', T, async t => {
-  // The flood never pauses, and the harness exits only once it has reached the reader: no quiet stretch as long as the
-  // catch-up's probe, however loaded the host.
   const child = node(t, `
     require('node:child_process').spawn('yes', ['flood'], { stdio: ['ignore', 'inherit', 'inherit'] });
     process.stdin.once('data', () => process.exit(0));`);
@@ -136,7 +132,6 @@ test('a write into a process that stopped reading fails as "not accepting comman
   const lines: string[] = [];
   const stdio = attachStdio(child, line => lines.push(line));
   await until('the reader never closed its stdin', () => lines.length === 1);
-  // Too large to land in the pipe buffer of a closed reader.
   await assert.rejects(stdio.writeLine('x'.repeat(1 << 20)), /^Error: runtime: agent not accepting commands: /);
   assert.equal(stdio.inputClosed(), true);
 });

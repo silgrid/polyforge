@@ -61,10 +61,6 @@ const baseline: Record<string, unknown> = {
     step: { id: 'merge', skippable: true, skip: true, skip_by: 'owner', can_override_models: true } },
   'file create': { ...row, id: 'wi_created1', slug: `${project}#287`, status: 'ready', goal: '新建的工单', updated_at: at },
 };
-/**
- * `{exit, stderr}`: pf's refusal envelope is the last stderr line, without one a server failure; `{stdout}`: a body
- * that is no JSON.
- */
 function toWork(reply: any): WorkReply {
   const base = { ...(reply.delay ? { delay: reply.delay } : {}), ...(reply.pageless ? { pageless: true } : {}) };
   if (Object.hasOwn(reply, 'json')) return { ...base, json: reply.json };
@@ -75,8 +71,6 @@ function toWork(reply: any): WorkReply {
   return { ...base, refuse: ['DAEMON-500', String(reply.stderr ?? '').trim().replace(/^pf: /, '') || 'fixture: failed'] };
 }
 
-// The station's credentials stay in its environment while it serves, as in the real service; every request checks its
-// answer and every pf call for the secret (fixture().raw).
 const secret = 'synthetic-secret-never-forward';
 const stationSecrets = ['PF_STATION_PASSWORD', 'PF_API_KEY', 'PF_USER_ID', 'PF_PROFILE', 'ANTHROPIC_API_KEY'];
 const savedEnv = new Map(stationSecrets.map(key => [key, process.env[key]]));
@@ -257,7 +251,6 @@ test('pair queues run at most four at a time', async t => {
   const projects = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6'];
   const f = await fixture(t, { pairs: a => projects.map(project => ({ workspace: a, profile: 'fixture-cell', project })) });
   await f.replies({ queue: { delay: 150, json: { items: [], total: 0 } }, 'ops status': { json: { queue: {}, jobs: [] } } });
-  // `all` reads one page per pair, so each pf queue is one pair.
   assert.deepEqual((await f.raw(`${prefix}/work-items?status=all`)).body.items, []);
   const queued = new Set<number>();
   let open = 0;
@@ -438,7 +431,6 @@ test('a ready ticket says what keeps it from starting, or that auto_run starts i
   const item = (n: number, extra: Record<string, unknown> = {}) => ({ ...row, id: `wi_l${n}`, slug: `${project}#${n}`, status: 'ready', bundle_name: 'quick-fix', created_at: rowCreated, ...extra });
   const blocked = (status: string) => ({ waiting_for: [{ slug: `${project}#9`, status, via: 'child' }] });
   const items = [item(1, blocked('running')), item(2, { bundle_name: null }), item(3), item(4), item(5), item(6, { status: 'draft' }), item(7, blocked('failed'))];
-  // wi_l4 ran here before; the host read wi_l5 as held and wi_l6 as ready before it went back to a draft.
   const run = { wi: 'wi_l4', project, status: 'needs_owner' as const, awaiting: 'owner' as const, returnedToDraft: false, claimed: false, ownerPaused: false };
   const line = (auto: boolean): LocalCardFacts => ({ ...emptyLocalCardFacts(), runs: [run], queues: [{ project, auto,
     tickets: [{ wi: 'wi_l3', ...(auto && { reason: '轮到时自动开跑' }) }, { wi: 'wi_l5', reason: '等 polyforge#8 做完：都改 core' }, { wi: 'wi_l6' }, { wi: 'wi_gone' }] }] });
@@ -659,7 +651,6 @@ test('a detail carries its comments as the AIHub stores them, in time order, a r
   const thread = [
     { id: 'c_2', author: 'zhou', body: '同意，补一张截图。', reply_to: 'c_1', created_at: '2026-11-29T16:31:00Z' },
     { id: 'c_1', author: 'owner', body: '## 验收\n- 表格可读', created_at: '2026-11-29T16:30:00Z' },
-    // Not a comment the page can show: no id, a body with a control character, no time.
     { author: 'x', body: 'no id', created_at: '2026-11-29T16:32:00Z' },
     { id: 'c_bad', author: 'x', body: 'nul\0', created_at: '2026-11-29T16:33:00Z' },
     { id: 'c_untimed', author: 'x', body: 'no time' },
@@ -717,7 +708,6 @@ test('a detail carries the run notes its steps recorded, after its scope is chec
     stored('win_b', { kind: 'question', title: '要不要改名', body: '', evidence: '', step: '', round: 0, state: 'follow_up', mark_reason: '要人定',
       noted_at: '2026-11-29T16:20:00Z' }),
     stored('win_c', { kind: 'risk', state: 'dropped', noted_at: '2026-11-29T16:05:00Z' }),
-    // Not a note the page can show: no id, an unknown kind or state, a title with a control character, no time.
     stored('', {}), stored('win_d', { kind: 'gossip' }), stored('win_e', { title: 'bad\u0000' }), stored('win_f', { noted_at: '' }),
     stored('win_g', { state: 'pending' }),
   ], tickets: [{ id: wi, slug: row.slug, goal: row.goal, status: 'running', reporter: 'usr_owner' }] } } });
@@ -732,7 +722,6 @@ test('a detail carries the run notes its steps recorded, after its scope is chec
     { id: 'win_b', kind: 'question', state: 'follow_up', title: '要不要改名', notedAt: '2026-11-29T16:20:00Z', markReason: '要人定' },
   ]);
   assert.equal('notesError' in read.body.item, false);
-  // The detail is read first: its project decides whether the notes may be read at all.
   assert.deepEqual(await f.calls(), [['file', 'show', wi], ['file', 'note', 'list', wi]]);
   await f.replies({ 'file note list': { json: { notes: [], tickets: [] } } });
   const none = (await f.raw(detail)).body.item;
@@ -876,7 +865,6 @@ test('an empty or unreadable scope, a missing executable and malformed JSON degr
   assert.equal((await f.raw(`${prefix}/work-items/${wi}?profile=fixture-cell`)).status, 503);
 });
 
-// As pf answered `pf --json watch <wi> --once` against a real AIHub, scrubbed.
 const snapshots: Record<string, Record<string, unknown>> = JSON.parse(readFileSync(new URL('../fixtures/pf-watch-snapshots.json', import.meta.url), 'utf8'));
 const snapshot = (prefix: string) => {
   const key = Object.keys(snapshots).find(name => name.startsWith(prefix));
@@ -917,7 +905,6 @@ test('the watch says why a work item has no steps here, from pf\'s real answers,
 test('the watch names a run on another machine, a claim without steps yet and a holder that did not answer', async t => {
   const f = await fixture(t);
   const bare = { work_item: wi, slug: row.slug, events: [], last_seq: 0 };
-  // Shapes no item of that AIHub was in.
   const cases: [string, Record<string, unknown>, string][] = [
     ['running elsewhere, no relay', { ...bare, known: false, hub_status: 'running' }, '此工单由其他机器执行，本机看不到它的执行步骤。'],
     ['paused elsewhere', { ...bare, known: false, hub_status: 'paused' }, '此工单由其他机器执行，本机看不到它的执行步骤。'],
@@ -1118,7 +1105,6 @@ test('creating a work item names its workspace Pair, passes the title as one fla
 
   await f.replies({ 'file create': onExit('CORE-400', 'bundle "nope" is not a lane of project polyforge') });
   const refusedCreate = await make({ goal: 'g', content: '交付说明', bundle: 'nope', ...pair });
-  // pf's refusal at its code's status
   assert.equal(refusedCreate.status, 400);
   assert.equal(refusedCreate.body.error, 'CORE-400: bundle "nope" is not a lane of project polyforge');
   await f.replies({ 'file create': { exit: 2, stderr: '{"code":"CORE-500","detail":"internal"}\n' } });
@@ -1217,7 +1203,6 @@ test('the transcript reads pf watch --transcript through the item\'s Cell once i
   await f.raw(transcript('&spawn=3&after=0'));
   await f.raw(transcript(`&step=build&workspace=${encodeURIComponent(f.a)}`));
   assert.deepEqual(await f.calls(), [
-    // The op always sends its page size (200 unless asked), a cursor only past 0.
     ['file', 'show', wi], ['watch', wi, '--transcript', '--limit', '200'],
     ['file', 'show', wi], ['watch', wi, '--transcript', '--step', 'build', '--round', '2', '--after', '200', '--limit', '50'],
     ['file', 'show', wi], ['watch', wi, '--transcript', '--spawn', '3', '--limit', '200'],
@@ -1285,7 +1270,6 @@ test('a list pf cannot read carries why: pf\'s code and words, its time limit or
   assert.match(tasks.detail, /^fixture-cell\n步骤：读取任务列表\n调用：进程内调用 task list（AIHub fixture-cell，目录 .+）\n/);
 
   await f.replies({ queue: { stdout: '{"items": [' }, 'task list': { json: { error: 'x' } }, 'ops status': { json: { jobs: [] } } });
-  // The AIHub client refuses to read a body that is no JSON, and JSON.parse's words are the cause.
   const broken = (await f.raw(`${prefix}/work-items`)).body;
   assert.equal(broken.reason, 'fixture-cell·polyforge：Unexpected end of JSON input。');
   assert.match(broken.detail, /\n信息：Unexpected end of JSON input(?:\n|$)/);
@@ -1298,7 +1282,6 @@ test('a list pf cannot read carries why: pf\'s code and words, its time limit or
 
   const missing = await fixture(t, { missing: true });
   assert.equal((await missing.raw(`${prefix}/work-items`)).body.reason, 'fixture-cell·polyforge：pf 返回 DAEMON-410：the station engine is not running。');
-  // One per failed response: four queue lists, two task lists, the cards.
   assert.equal(logs().length, 7);
   assert.ok(logs().every(line => line.startsWith('[work-items] 无法读取')));
 });
@@ -1362,7 +1345,6 @@ test('a view of several AIHub statuses (the client\'s status filter) merges thei
   assert.equal((await f.raw(`${prefix}/work-items?status=failed&cursor=${nextCursor}`)).status, 400);
 });
 
-/** Newest first, a minute apart, cycling through `statuses`. */
 function series(count: number, { project = 'polyforge', statuses = ['ready'], from = 0, start = Date.parse('2026-11-01T00:00:00Z') } = {}) {
   return Array.from({ length: count }, (_, index) => {
     const seq = from + count - index;
@@ -1436,7 +1418,6 @@ test('a cursor is the station\'s own for the same view and scope: anything else 
   const { nextCursor } = (await f.raw(`${prefix}/work-items?status=all&project=polyforge`)).body;
   assert.ok(nextCursor);
   const count = (await f.fullCalls()).length;
-  // The station's own format (deflated base64url JSON) around content it never issues; plain base64url JSON is not it.
   const forged = (doc: unknown) => deflateRawSync(JSON.stringify(doc)).toString('base64url');
   assert.equal((await f.raw(`${prefix}/work-items?status=all&cursor=${Buffer.from(JSON.stringify({ v: 1, view: 'all',
     lists: [['fixture-cell', 'polyforge', '', '']] })).toString('base64url')}`)).status, 400);
@@ -1463,7 +1444,6 @@ test('rows filed while paging may push the last row shown past its re-read page:
   await f.replies({ queue: { json: { items: [...queued, ...running] } }, 'ops status': { json: { queue: {}, jobs: [] } } });
   const first = (await f.raw(`${prefix}/work-items`)).body;
   assert.deepEqual(first.items.map((item: { slug: string }) => item.slug), [...queued, ...running.slice(0, 2)].map(item => item.slug));
-  // 49 running work items filed meanwhile come before every row of the running list's first pf page.
   const filed = series(49, { statuses: ['running'], from: 500, start: Date.parse('2026-11-01T00:00:00Z') });
   await f.replies({ queue: { json: { items: [...filed, ...queued, ...running] } }, 'ops status': { json: { queue: {}, jobs: [] } } });
   const second = (await f.raw(`${prefix}/work-items?cursor=${first.nextCursor}`)).body;
@@ -1639,7 +1619,6 @@ test('「核对通过，关票」 closes a ticket that waits for the check with 
   assert.deepEqual(told.splice(0), [['fixture-cell', 'polyforge', wi]], 'the pages that show it are told');
 
   const changed = '这张票已经变了，不再等你核对，没有关；刷新后再看';
-  // [what the ticket reads as, the AIHub's answer to the close, the reply's status, its words]; no answer: nothing is sent.
   const cases: [string, Record<string, unknown>, unknown, number, string][] = [
     ['with a workflow', { ...checked, bundle_name: 'develop' }, undefined, 409, '这张票带着工作流，由工作流收尾，不能在这里关'],
     ['worked by the main session', { ...checked, bundle_name: 'session' }, undefined, 409, '这张票由主会话做，由会话收尾，不能在这里关'],

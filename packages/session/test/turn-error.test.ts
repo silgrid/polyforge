@@ -55,7 +55,6 @@ async function session(t: TestContext, harness: Harness) {
       await pause(5);
     }
   };
-  /** Stopped once the event `stopAt` came. */
   const turn = async (text: string, stopAt?: string) => {
     const from = events.length;
     host.prompt(text);
@@ -67,7 +66,6 @@ async function session(t: TestContext, harness: Harness) {
     while (host.status().running) await pause(5);
     return events.slice(from);
   };
-  /** From the disk. */
   const read = () => {
     const { messages, entryIds } = new SessionStore(state).history(id, 200);
     const rows = messages as Record<string, unknown>[];
@@ -137,7 +135,6 @@ test('a Pi turn leaves no error row when a retry answers, or when it is stopped 
   const h = await session(t, 'pi');
   const recovered = await h.turn(failing({ error: unavailable, retries: 2, end: 'recover' }));
   const answering = await h.turn(failing({ error: unavailable, retries: 1, end: 'answering' }), 'message_update');
-  // Pi's own transcript ends in the error here too: only the stop tells them apart.
   const waiting = await h.turn(failing({ error: unavailable, end: 'wait' }), 'auto_retry_start');
   for (const events of [recovered, answering, waiting]) assert.deepEqual(errorsOf(events), []);
   assert.deepEqual([answering, waiting].map(events => events.find(event => event.type === 'agent_settled')?.aborted), [true, true]);
@@ -166,6 +163,5 @@ test('Pi and Claude report a retry to the page the same way: which one, of how m
   assert.deepEqual(retries(await pi.turn(failing({ error: unavailable, retries: 2, end: 'recover' }))),
     [{ type: 'retry', attempt: 1, maxAttempts: 3 }, { type: 'retry', attempt: 2, maxAttempts: 3 }, { type: 'retry-end' }]);
   const claude = await session(t, 'claude');
-  // The words that follow end it.
   assert.deepEqual(retries(await claude.turn('retried')), [{ type: 'retry', attempt: 1, maxAttempts: 10 }, { type: 'retry', attempt: 2, maxAttempts: 10 }]);
 });

@@ -49,18 +49,15 @@ for (const { bin, version } of pis) {
     const system = textOf((child.messages as Wire[]).find(message => message.role === 'system' || message.role === 'developer'));
     assert.match(system, /You are a subagent: another agent delegated one task to you[\s\S]*CANARY-REVIEWER: you review code\./);
 
-    // The registry of the running Pi may still list the removed provider's model.
     await setProviders(providers);
     before = requests.length;
     from = await rpc.prompt('sa3 type');
     const [fellBack] = rpc.toolEnds('Agent', from);
     assert.equal(fellBack.isError, false, JSON.stringify(fellBack.result));
-    // Which check caught it (the registry, or Pi's startup error and a relaunch) depends on whether Pi reloaded models.json.
     t.diagnostic(textOf(fellBack.result));
     assert.match(textOf(fellBack.result), /^child on station-fixture with ls,read\n\n\[The subagent model tiered\/tier-model( \(the host default chain, type reviewer\))? is not available in Pi .*; this agent runs on the parent session's model \(fixture\/station-fixture\) instead\.\]$/);
     assert.deepEqual([...new Set(requests.slice(before).filter(request => !toolsOf(request).includes('Agent')).map(request => request.model))], ['station-fixture']);
 
-    // A known provider, so Pi itself would only warn and send the unknown id.
     await writeFile(join(data, 'settings.json'), JSON.stringify({ subagents: { default: { model: 'fixture/never-there' } } }));
     before = requests.length;
     from = await rpc.prompt('sa3 type');

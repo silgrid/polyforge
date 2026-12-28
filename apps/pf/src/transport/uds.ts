@@ -1,34 +1,26 @@
-// One HTTP/1.1 exchange over the station's unix socket, by hand over node:net: that is in Node's startup snapshot, while
-// node:http adds 20 ms to every cold start. The request is written whole with `Connection: close` and the socket is never
-// half-closed: a FIN makes Node's server abort a pending answer.
+// By hand over node:net, which is in Node's startup snapshot: node:http adds 20 ms to every cold start.
+// Never half-close the socket: a FIN makes Node's server abort a pending answer.
 
 import { connect, type Socket } from 'node:net';
 import { getSystemErrorMap } from 'node:util';
 
-/** The strings are binary: UTF-8 bytes as latin1. */
 export interface UdsExchange {
   socket: string;
   method: string;
-  /** the request target (path and query, escaped) */
   target: string;
-  /** header lines in write order */
   headers: readonly (readonly [string, string])[];
   body: Uint8Array | null;
   signal?: AbortSignal;
-  /** answer on the first part of an answer the station keeps open, and leave the connection to `release` */
   hold?: boolean;
 }
 
-/** Header names are lower-cased, their values in order; the body is transfer-decoded. */
 export interface UdsAnswer {
   status: number;
   headers: Record<string, string[]>;
   body: Buffer;
-  /** ends an answer still open (`hold`) */
   release?: () => void;
 }
 
-// Keep the socket and file refusals stable where libuv names the error differently.
 const errors = new Map([...getSystemErrorMap().values()]);
 errors.set('EIO', 'input/output error');
 errors.set('EISDIR', 'is a directory');
@@ -43,7 +35,6 @@ export function errnoText(code: string | undefined): string {
 
 export class DialError extends Error {
   readonly socket: string;
-  /** e.g. "connect: no such file or directory" */
   readonly reason: string;
   constructor(socket: string, reason: string, options?: ErrorOptions) {
     super(`dial unix ${socket}: ${reason}`, options);
@@ -54,7 +45,6 @@ export class DialError extends Error {
 }
 
 export class ExchangeAbortedError extends Error {
-  /** true = a timeout signal; false = the caller's cancel */
   readonly timeout: boolean;
   constructor(timeout: boolean) {
     super(timeout ? "timed out waiting for this host's service" : 'context canceled');
@@ -70,7 +60,6 @@ class Reader {
   buf: Buffer = Buffer.alloc(0);
   status = 0;
   headers: Record<string, string[]> = {};
-  /** body framing once the head is read */
   mode: 'head' | 'none' | 'length' | 'chunked' | 'close' = 'head';
   length = 0;
   bodyStart = 0;
@@ -83,7 +72,6 @@ class Reader {
     this.method = method;
   }
 
-  /** True once the answer is complete. Throws on a malformed answer. */
   feed(d: Buffer): boolean {
     this.buf = this.buf.length === 0 ? d : Buffer.concat([this.buf, d]);
     if (this.mode === 'head') {
@@ -100,7 +88,6 @@ class Reader {
       }
       this.bodyStart = end + 4;
       if (this.status >= 100 && this.status < 200) {
-        // an interim answer (never asked for: no Expect is sent): skip it
         this.buf = this.buf.subarray(this.bodyStart);
         this.headers = {};
         return this.feed(Buffer.alloc(0));
@@ -153,7 +140,6 @@ class Reader {
   }
 }
 
-/** Rejects with DialError, ExchangeAbortedError, or an Error for a malformed or cut answer ("EOF", "unexpected EOF", …). */
 export function udsExchange(x: UdsExchange): Promise<UdsAnswer> {
   return new Promise<UdsAnswer>((resolve, reject) => {
     const sig = x.signal;
@@ -179,7 +165,6 @@ export function udsExchange(x: UdsExchange): Promise<UdsAnswer> {
       for (const [k, v] of x.headers) head += `${k}: ${v}\r\n`;
       head += '\r\n';
       const h = Buffer.from(head, 'latin1');
-      // write, never end(): the server ends the exchange (Connection: close)
       sock!.write(x.body && x.body.length > 0 ? Buffer.concat([h, x.body]) : h);
     });
     sock.on('data', (d: Buffer) => {

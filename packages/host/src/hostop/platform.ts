@@ -10,7 +10,6 @@ const darwinRead = (file: string, args: string[]) =>
   execFileSync(file, args, { encoding: 'utf8', env: { LC_ALL: 'C', TZ: 'UTC' }, stdio: ['ignore', 'pipe', 'ignore'] });
 
 function bootId(): string {
-  // Lowercased, so both platforms share the client's boot-id format.
   const id = darwin ? darwinRead('/usr/sbin/sysctl', ['-n', 'kern.bootsessionuuid']).trim().toLowerCase() :
     readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim();
   if (!id) throw new Error('Missing host boot identity');
@@ -25,7 +24,6 @@ function livePidStart(pid: number): string | undefined {
     stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-    // A hidden /proc entry is not evidence that a process is dead.
     try {
       process.kill(pid, 0);
     } catch (probe) {
@@ -49,7 +47,6 @@ function darwinPidStart(pid: number): string | undefined {
   return state.startsWith('Z') ? undefined : String(seconds);
 }
 
-/** Undefined when its start time cannot be read. */
 export function processOwner(pid: number): HostOpOwner | undefined {
   let pidStart: string | undefined;
   try { pidStart = livePidStart(pid); } catch { return undefined; }
@@ -67,16 +64,11 @@ export function isHostOpOwnerAlive(owner: HostOpOwner): boolean {
   return owner.bootId === bootId() && owner.pidStart === livePidStart(owner.pid);
 }
 
-/** The exit status of a non-waiting `lockCommand` when another process holds the lock. */
 export const lockHeldExit = 75;
 
-/**
- * Takes an exclusive flock on inherited descriptor 3, which keeps it until it is closed. macOS has no flock(1); its
- * perl does it.
- */
+/** macOS has no flock(1); its perl does it, on inherited descriptor 3. */
 export function lockCommand(mac = darwin, wait = true): [file: string, args: string[]] {
   if (!mac) return ['/usr/bin/flock', [...wait ? [] : ['-n', '-E', String(lockHeldExit)], '-x', '3']];
-  // Two statements: a `my` variable is not visible until the statement that declares it has ended.
   const take = wait ? 'flock($h, LOCK_EX) or die "$!\\n"' :
     `flock($h, LOCK_EX | LOCK_NB) or do { exit ${lockHeldExit} if $!{EWOULDBLOCK}; die "$!\\n" }`;
   return ['/usr/bin/perl', ['-Mstrict', '-MErrno', '-MFcntl=:flock', '-e', `open(my $h, ">>&=", 3) or die "$!\\n"; ${take}`]];
@@ -85,7 +77,6 @@ export function lockCommand(mac = darwin, wait = true): [file: string, args: str
 export function withHostOpLock<T>(path: string, turn: () => T): T {
   const fd = openSync(path, 'a', 0o600);
   try {
-    // The lock belongs to the inherited open-file description: this fd holds it after the command exits.
     const [file, args] = lockCommand();
     const result = spawnSync(file, args, { stdio: ['ignore', 'ignore', 'pipe', fd] });
     if (result.error) throw result.error;

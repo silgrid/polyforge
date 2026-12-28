@@ -1,13 +1,8 @@
-// A class stands for a versioned list of command globs, `cmd:<glob>` for its one glob. On Claude a glob becomes a
-// Bash(<glob>) rule and Claude matches it; on Pi match.ts matches it against each segment's words joined by one space
-// (`*`: any run of characters, everything else literal). Pi loads the policy apart from this package, so the shared
-// matcher lives with the extension.
 import { parseCommandSegments } from '../pi-extensions/policy/guard-rules.ts';
 import { matchWith, segmentsWith } from '../pi-extensions/policy/match.ts';
 import { actionClasses, canonicalActions } from './normalize.ts';
 import type { Action, ActionClass, ActionHit, ExpandedAction } from './types.ts';
 
-/** A change to any list below is a new version: the Pi policy and PF_STEP_ACCESS carry it. */
 export const actionsVersion = 1;
 
 /** Soft by nature: an indirect run (a script, bash -c, npx, env) is not seen. */
@@ -38,7 +33,6 @@ export function commandSegments(command: string): string[] {
   return segmentsWith(parseCommandSegments, command);
 }
 
-/** Each action once, with the first segment and glob that hit it, in the list's order. */
 export function matchCommand(command: string, actions: readonly ExpandedAction[]): ActionHit[] {
   return matchWith(parseCommandSegments, command, actions) as ActionHit[];
 }

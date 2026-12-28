@@ -9,10 +9,7 @@ export function harnessAccountPages({ harnessAccounts, harnessQuota, sessions, c
   sessions: Sessions;
   catalogsChanged<T>(result: T): T;
 }) {
-  /**
-   * Settled before the request's body is read, a command runs or a sign-in is looked up: an account only the owner may
-   * touch gives a paired phone nothing, not even whether there is such a sign-in.
-   */
+  /** Settled before the body is read or a sign-in is looked up: a paired phone must not learn whether there is one. */
   function accountHarness({ params: { harness }, principal }: PageCall): Harness {
     const account = isCandidateHarness(harness) && harnessFacts[harness].account;
     if (!account) throw new HttpError(404, '此 Harness 没有账户。');
@@ -45,7 +42,6 @@ export function harnessAccountPages({ harnessAccounts, harnessQuota, sessions, c
   async function quotaAction(call: PageCall) {
     const harness = accountHarness(call);
     const body = await readJson(call.req, maxSignInRequestBytes);
-    // A new interval is a write like any other; a query, which can take half a minute, holds off no maintenance.
     if (body.action === undefined) call.admitWrite();
     call.verify();
     const quota = await harnessQuota.act(harness, body);

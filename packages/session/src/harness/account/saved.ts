@@ -1,10 +1,8 @@
-// The accounts of a harness that keeps several on this host, in the host's state: their names by id, and the one picked.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { firstAccount } from '@polyforge/contract';
 import { write } from '@polyforge/kernel';
 
-/** `picked`: an id of `names`; none while the harness runs on its own configuration. */
 export type SavedAccounts = { names: Record<string, string>; picked?: string | undefined };
 
 const fileOf = (state: string) => join(state, 'harness-accounts.json');

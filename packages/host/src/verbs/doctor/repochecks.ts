@@ -1,6 +1,3 @@
-// The "repository checks" row: clones with a manifest the verification planner reads that declare no checks of their
-// own.
-
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { mappedClones } from './clones.ts';

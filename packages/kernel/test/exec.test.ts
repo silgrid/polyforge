@@ -29,8 +29,8 @@ async function both(name: string, pathValue: string): Promise<string | null> {
 test('lookPath: the first executable regular file in an absolute PATH directory', T, async (t) => {
   const a = tempDir(t);
   const b = tempDir(t);
-  file(a, 'tool', 0o644); // not executable: skipped
-  fs.mkdirSync(path.join(a, 'dir'), { mode: 0o755 }); // a directory: skipped
+  file(a, 'tool', 0o644);
+  fs.mkdirSync(path.join(a, 'dir'), { mode: 0o755 });
   const hit = file(b, 'tool', 0o755);
   file(b, 'dir', 0o755);
   assert.equal(await both('tool', `${a}${path.delimiter}${b}`), hit);

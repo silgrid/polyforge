@@ -41,7 +41,6 @@ test('the embedded segmenter is a leaf shared with the harness', { timeout: 30_0
   };
   visit(sf);
   assert.ok(specs.length > 0, `${allowed}: no import found: the scan looks in the wrong place`);
-  // The step agent loads the segmenter on its own.
   assert.deepEqual(specs.filter(spec => !spec.startsWith('node:')), [], `${relative(src, allowed)} imports beyond node: built-ins`);
   let used = false;
   for (const file of await harnessSources()) {

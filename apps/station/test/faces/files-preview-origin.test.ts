@@ -1,6 +1,4 @@
 // carries: apps/station/src/faces/files.ts packages/files/src/preview.ts packages/files/src/preview-frame.ts apps/station/src/station.ts packages/identity/src/origins.ts packages/identity/src/auth.ts packages/settings/src/config.ts
-// A dev server's page on the preview origin is of another origin than the host page: no parent's bridge, no same-origin
-// login to /api.
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import type { IncomingMessage } from 'node:http';
@@ -45,7 +43,6 @@ async function station(t: TestContext, env: Record<string, string> = { PF_STATIO
   config.pfCalls = await registeredFolders(state, [workspace]);
   useTable(root, t);
   const { served, port } = await serve(t, config);
-  // A browser's login: Fetch Metadata, so the port's own cookie name comes beside pi_web_session.
   const login = await send(port, 'POST', '/api/web-auth', { host, origin: primary, 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' },
     JSON.stringify({ password }));
   assert.equal(login.status, 200, login.text);
@@ -116,7 +113,6 @@ test('the preview origin\'s login is its host origin\'s cookie; refusals are pag
   const anonymous = await send(port, 'GET', page, { host: previewHost });
   assert.equal(anonymous.status, 401);
   assert.match(anonymous.text, /请先登录主机/);
-  // pi_web_session_<the host origin's port> is the one: a cookie named after the preview port is nobody's.
   const token = cookie.slice(cookie.indexOf('=') + 1);
   assert.equal((await send(port, 'GET', page, { host: previewHost, cookie: `pi_web_session_30144=${token}` })).status, 401);
   assert.equal((await send(port, 'GET', page, { host: previewHost, cookie: `pi_web_session=${token}` })).status, 200);
@@ -248,7 +244,6 @@ test('the frame page reads a picture of its own origin, which the host page may 
   assert.equal((await at(path, { 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty' })).status, 403);
 });
 
-/** The frame page's script run on a page of the preview origin with `to`: what it holds, says and does when told. */
 function framed(to: string) {
   const listeners = new Map<string, (event?: unknown) => void>();
   const said: Record<string, unknown>[] = [];

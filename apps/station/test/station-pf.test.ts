@@ -1,6 +1,4 @@
 // carries: apps/station/src/assemble.ts apps/station/src/http.ts apps/pf/src/kernel/context.ts apps/pf/src/transport/index.ts apps/station/src/settings/settings-service.ts
-// Every station request stays in process, never over a socket, even where the pf library hands the work to a copy of
-// the invocation routed to one Cell (forCell), as a read of a directory several Cells map does.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -131,7 +129,6 @@ test('pf\'s refusals become one PfRefusal: typed code, detail and extra; a local
     skip: false, unskip: false, param: '', clearParam: '', by: '' })));
   assert.deepEqual([local.code, local.declined], ['', true]);
   assert.match(local.detail, /nope:x/);
-  // A server-class failure leaves a write's outcome unknown.
   s.hub('GET', '/api/v1/me', refuse('CORE-503', 'the store is down'));
   const down = await refusal(s.pf.hub('whoami', at, ctx => ctx.hub.me()));
   assert.deepEqual([down.code, down.declined], ['CORE-503', false]);
@@ -181,7 +178,6 @@ test('a directory several Cells map: a read routed to one of them asks the stati
   mkdirSync(shared);
   s.cell('default', { workspaces: { [shared]: ['alpha'] } });
   s.cell('lab', { server: 'http://lab.invalid:1', workspaces: { [shared]: ['beta'] } });
-  // The station's socket answers too, as in production: a request that reaches it left the process.
   mkdirSync(join(s.root, 'sock'));
   const socket = join(s.root, 'sock', 'station.sock');
   const overSocket: string[] = [];

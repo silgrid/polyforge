@@ -17,7 +17,6 @@ import { production } from '../../src/production.ts';
 import { letGo } from './let-go.ts';
 import { eventually } from '../../../../test/fixtures/teardown.ts';
 
-// 14.4–23.2 s over 22 full-suite rounds, 3.3 s alone: 20 s times out under load.
 test('submit, start, park and answer keep the same ticket, dispatch and watch cursor', { timeout: 60_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'owner-answer-'));
   const config = join(root, 'config.toml');
@@ -99,7 +98,6 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
     return doc;
   }
   await mkdir(join(root, '.repo/present/.git'), { recursive: true });
-  // Parked on another host: what a claim here would refuse is refused before the hub's door, so the ticket stays parked.
   const elsewhere = async (change: object, status: number) => {
     const before = { ...item };
     Object.assign(item, { status: 'parked' }, change);
@@ -191,7 +189,6 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
     const { step, round } = station.services.hub('default').guard.get(item.id);
     return call('/run/decide', { wi: item.id, action: 'park', why, question, expect: { step, round } });
   };
-  /** Stopped by an earlier host: no question, and the claim let go. */
   const stopped = async (why: string) => {
     const decided = await park(why, 'repaired?');
     const [asked] = await station.services.mailbox.questions(scope, item.id);
@@ -295,7 +292,6 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   failClaim = false;
   station.services.hub('default').retryClaimed!(item.id);
   await started();
-  // The kept words reach the new capsule just after its run is live.
   await eventually(async () => assert.equal((await readFile(join(dir, 'owner-answers.jsonl'), 'utf8')).split('再来').length, 2));
 
   const human = station.services.mailbox.local({ kind: 'user' });

@@ -34,7 +34,6 @@ test('a tool the owner put in ~/.local/bin runs ahead of a same-named one, from 
   for (const dir of [join(home, '.local', 'bin'), system]) await mkdir(dir, { recursive: true });
   await writeFile(join(home, '.local', 'bin', 'go'), '#!/bin/sh\necho owner-go\n', { mode: 0o755 });
   await writeFile(join(system, 'go'), '#!/bin/sh\necho system-go\n', { mode: 0o755 });
-  // as when a container is replaced and the volume kept: each environment is built anew
   for (let start = 0; start < 2; start++) {
     const env = withUserBin({ HOME: home, PATH: `${system}:/usr/bin:/bin` });
     assert.equal(execFileSync('/bin/sh', ['-c', 'command -v go; go'], { env, encoding: 'utf8' }),

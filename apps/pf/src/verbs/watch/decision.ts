@@ -1,4 +1,3 @@
-/** Keys: the driver's workflow_status words (completed, failed_gate, blocked) and the AIHub statuses a manual close reports. */
 export const statusClass: ReadonlyMap<string, string> = new Map([
   ['completed', 'done'],
   ['failed_gate', 'failed'],
@@ -10,7 +9,6 @@ export const statusClass: ReadonlyMap<string, string> = new Map([
   ['paused', 'paused'],
 ]);
 
-/** Any character outside the safe set becomes "_" and the result stops at 80, so an id or slug can never smuggle text. */
 export function safeID(s: string): string {
   let b = '';
   for (const ch of s) {

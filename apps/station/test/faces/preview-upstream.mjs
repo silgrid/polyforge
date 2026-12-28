@@ -1,9 +1,3 @@
-// A dev server stand-in, run as a process of its own: the station never forwards to a port its own process listens on.
-// `node preview-upstream.mjs [host]` prints `listening <port>` once it serves; a route is the path's last segment,
-// under any prefix.
-// stream: `data: first` at once, `data: last` and the end once /release is asked. An upgrade of …/refuse answers 400;
-// any other is a WebSocket that first sends the {host, origin} it saw, then echoes each text frame back as
-// `echo:<text>`.
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 
@@ -82,7 +76,6 @@ server.on('upgrade', (req, socket) => {
   let pending = Buffer.alloc(0);
   socket.on('data', chunk => {
     pending = Buffer.concat([pending, chunk]);
-    // Client frames are masked; payloads here stay under 126 bytes.
     while (pending.length >= 6) {
       const opcode = pending[0] & 15;
       const length = pending[1] & 127;

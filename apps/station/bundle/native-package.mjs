@@ -15,7 +15,6 @@ import { bundleInputs, stationEntries } from './package.mjs';
 const usage = 'Usage: node native-package.mjs --unsigned --version V --min-client V [--os linux|darwin] --arch amd64|arm64\n'
   + '  --pf-artifact DIR --runtime DIR --tailscale DIR --web DIR --hostop FILE --out DIR [--prune-dev]';
 
-// The tar name is the commit marker: discovery sees a build only once both the tar and its sidecar exist.
 function publish(tree, names, out, name, pruneDev, os) {
   const dest = join(out, name), partial = `${dest}.partial`;
   try {
@@ -52,7 +51,6 @@ async function main() {
   } });
   if (!o.unsigned || mandatory.some(key => !o[key])) throw new Error(usage);
   const { arch, os, version } = o;
-  // The embedded Tailscale node ships in every host tar: the Mac's own host runs it under the app's supervisor.
   if (!o.tailscale) throw new Error(usage);
   const name = nativeFilename(version, arch, os);
   const minClient = o['min-client'];
@@ -62,8 +60,6 @@ async function main() {
   try {
     const { artifact, stamp, entries } = await bundleInputs(o, built);
     if (os === 'darwin') entries.push([join(artifact, 'pf-pty'), PTY_ENTRY, 0o755]);
-    // tailscale.json pins the version: Linux takes the pkgs.tailscale.com release, darwin the source build of that
-    // version.
     const dir = resolve(o.tailscale);
     if (readdirSync(dir).sort().join() !== 'LICENSE,tailscale,tailscaled') {
       throw new Error('Expected --tailscale to hold exactly tailscale, tailscaled and LICENSE.');

@@ -14,7 +14,6 @@ import { fakePi, groupAlive, pollUntil } from './helpers.ts';
 
 type Context = { after(fn: () => unknown): void };
 
-/** The test ends each task when it wants. */
 function fakeSupervisor() {
   const spawned: { options: BgSupervisorSpawnOptions; end(result: BgSupervisorResult): void; stops: number }[] = [];
   const spawnTask = (options: BgSupervisorSpawnOptions): BgSupervisorTask => {
@@ -133,7 +132,6 @@ test('bg_stop stops the group and records stopped at once without waking the mod
   const stopped = await call('bg_stop', { task_id: task.id });
   assert.equal((stopped.details as any).task.status, 'stopped');
   assert.equal(supervisor.spawned[0].stops, 1);
-  // The wrapper's own report afterwards.
   supervisor.spawned[0].end({ exitCode: null, signal: 'SIGTERM', bytesWritten: 0, reason: 'stopped' });
   await flush();
   await tasks.settled();
@@ -182,7 +180,6 @@ test('bg_output returns the log tail within the 8 KiB budget, range and path inc
   assert.match(text, /TAIL-é\n--- log: .*\/log \(bytes \d+-20007 of 20007, tail excerpt\)$/);
   const small = await call('bg_output', { task_id: task.id, max_bytes: 10 });
   assert.match(small.content[0].text, /^Output of background task [0-9a-f-]+:\naaaTAIL-é\n/);
-  // An oversized excerpt is cut from its front, never losing the newest bytes.
   const formatted = formatOutput('x', { text: 'b'.repeat(9000) + 'END', startByte: 0, endByte: 9003, totalBytes: 9003, logPath: '/l', truncated: false });
   assert.ok(Buffer.byteLength(formatted.content[0].text) <= BG_OUTPUT_MAX_BYTES);
   assert.match(formatted.content[0].text, /END\n--- log: \/l \(bytes \d+-9003 of 9003, tail excerpt\)$/);

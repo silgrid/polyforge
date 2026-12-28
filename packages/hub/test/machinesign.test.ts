@@ -1,6 +1,3 @@
-// machinesign-vectors.json is written by conformance/go/machinesignvec, machinesign-ts-vectors.json by
-// scripts/gen-b3-vectors.ts and verified by the same Go package.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

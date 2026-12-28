@@ -27,12 +27,10 @@ function host(t: TestContext) {
       return (await service.start(user, { harness: 'antigravity', cwd: h.workspace, ...(model && { requested: { model: { id: model } } }) })).id;
     },
     say: (id: string, text: string) => service.turn(user, { id, text, source: 'user' }),
-    /** A notice by its source. */
     page: (id: string) => service.store.history(id, 100).messages.flatMap(message => {
       const { role, source, content } = message as { role: string; source?: string; content?: { text: string }[] };
       return content ? [[source ?? role, content[0]!.text]] : [];
     }),
-    /** Without the accounts service's own commands. */
     acp: () => h.rows().flatMap(({ event, signIn, text, session, args }) => event === 'run' ? args!.at(-1) === 'acp' ? [['run', signIn]] : []
       : [[event, signIn, event === 'prompt' ? text : session]]),
   };

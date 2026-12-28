@@ -7,16 +7,13 @@ type AckRow = { ack: string };
 type StatusRow = { status: string; state: MessageState; at?: string; reason?: string };
 type NoticeRow = { failureNotice: string };
 type RetractRow = { retract: string };
-/** Closed here unread, as AIHub has it again: it may come once more under its id. */
 type GivenBackRow = { givenBack: string };
-/** The round that letter opens is done as of its letter `last`; null takes a mark back. */
 type DoneRow = { done: string; last: string | null };
 type Row = Message | AckRow | StatusRow | NoticeRow | RetractRow | GivenBackRow | DoneRow;
 type StatusRecord = { state: MessageState; at?: string; reason?: string };
 type Cached = { messages: Map<string, Message>; states: Map<string, StatusRecord>; notices: Set<string>; retracted: Set<string>;
   givenBack: Set<string>; done: Map<string, string | null> };
 
-/** None when there is no file. */
 export function readRows<T>(file: string): T[] {
   let data: Buffer;
   try { data = readFileSync(file); }
@@ -24,14 +21,12 @@ export function readRows<T>(file: string): T[] {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     return [];
   }
-  // A killed append can leave a partial final line. Only a newline commits it.
   const end = data.lastIndexOf(10) + 1;
   if (end < data.length) truncateSync(file, end);
   return data.toString('utf8', 0, end).split('\n').filter(line => line).map(line => JSON.parse(line) as T);
 }
 export const appendRow = (file: string, row: unknown) => appendFileSync(file, JSON.stringify(row) + '\n', { flush: true });
 
-/** When this host began to keep rounds: the ones whose last letter is older count as done. */
 function roundsSince(dir: string): string {
   const file = join(dir, 'rounds-since');
   if (!existsSync(file)) write(file, Buffer.from(new Date().toISOString()), 0o600);
@@ -173,9 +168,7 @@ export function mailboxStore(state: string) {
       msg.read = true;
       return true;
     },
-    /** Whether an address was once an ordinary session here, as the letters it got say. */
     hadSession(address: LocalAddress) { return [...box(address).messages.values()].some(message => message.toName !== undefined); },
-    /** Oldest first in each box. */
     all() {
       return readdirSync(dir).filter(file => file.endsWith('.jsonl')).flatMap(file => {
         const address = decodeURIComponent(file.slice(0, -6));
@@ -183,7 +176,6 @@ export function mailboxStore(state: string) {
       });
     },
     since,
-    /** Closed here once AIHub has it again: only there is it still undelivered. */
     giveBack(address: LocalAddress, id: string) {
       const current = box(address);
       append(address, { givenBack: id });
@@ -196,7 +188,6 @@ export function mailboxStore(state: string) {
       append(address, { done: id, last });
       box(address).done.set(id, last);
     },
-    /** The box lists it no more, and a cursor that names it still finds its place. */
     retract(address: LocalAddress, id: string) {
       const current = box(address);
       if (!current.messages.has(id) || current.retracted.has(id)) return;

@@ -1,14 +1,11 @@
 import { trimSpace } from '../whitespace.ts';
 import { sectionSpan } from './analysis-section.ts';
 
-/** The shipped release lane: the one bundle a version ticket is bound to, at the maintainer's confirmation only. */
 export const ReleaseBundle = 'release';
-/** The attrs key of a version ticket: `{milestone, cutoff_at?, next?, frozen_at?}`. */
 export const ReleaseAttr = 'release';
 
 const rfc3339Re = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})$/;
 
-/** An RFC 3339 stamp with a zone as epoch milliseconds; null for anything else (a stamp without a zone is no instant). */
 export function stampOf(v: unknown): number | null {
   if (typeof v !== 'string' || !rfc3339Re.test(v)) return null;
   const t = Date.parse(v);
@@ -26,13 +23,9 @@ export function nonEmpty(v: unknown): v is string {
 
 export interface ReleasePlan {
   milestone: string;
-  /** From content's 主线分支; DefaultReleaseBranch when unset. */
   branch: string;
-  /** From content's 加票截止: after it, a ticket filed into the milestone goes to `next`. */
   cutoff_at?: string;
-  /** From content's 下一版: the milestone after this one. */
   next?: string;
-  /** Written into attrs by the gate, when it first found the milestone finished. */
   frozen_at?: string;
 }
 
@@ -43,10 +36,6 @@ const planHeadingRe = /^##[\t ]+版本计划[\t ]*$/;
 const planItemRe = /^ ?[-*+][\t ]+([^：:]+)[：:][\t ]*(.*)$/;
 const planKeys: Record<string, 'branch' | 'cutoff_at' | 'next'> = { 主线分支: 'branch', 加票截止: 'cutoff_at', 下一版: 'next' };
 
-/**
- * The milestone and the freeze come from the `release` attrs, the rest from content's `## 版本计划` section (a list of
- * `键：值`); problems name each bad entry. A ticket without the attrs key is no version ticket.
- */
 export function releasePlanOf(attrs: Record<string, unknown> | null | undefined, content = ''): { plan: ReleasePlan | null; problems: string[] } {
   const raw = objectAt(attrs, ReleaseAttr);
   if (raw === null) return { plan: null, problems: attrs && ReleaseAttr in attrs ? [`${ReleaseAttr} is not an object`] : [] };
@@ -89,10 +78,6 @@ export function releasePlanOf(attrs: Record<string, unknown> | null | undefined,
   return { plan, problems };
 }
 
-/**
- * content with the plan entries given set in its `## 版本计划` section (the section added before `## 已定`, or at
- * the end, when absent); an entry given as '' is emptied. Other lines of the section stay as they are.
- */
 export function setPlanEntries(content: string, set: { branch?: string; cutoff_at?: string; next?: string }): string {
   const names: [keyof typeof set, string][] = [['branch', '主线分支'], ['cutoff_at', '加票截止'], ['next', '下一版']];
   const lines = content.split('\n');
@@ -122,7 +107,6 @@ export function setPlanEntries(content: string, set: { branch?: string; cutoff_a
   return lines.join('\n');
 }
 
-/** Unbound: binding the release lane is the maintainer's confirmation. */
 export function releaseTicketDraft(milestone: string): { goal: string; content: string; attrs: Record<string, unknown> } {
   return {
     goal: `发版 ${milestone}`,
@@ -154,10 +138,8 @@ export interface GateItem {
 export interface GateResult {
   pass: boolean;
   items: GateItem[];
-  /** Not yet terminal: the ones that hold the release back. */
   blockers: string[];
   batch: BatchChoice;
-  /** The gate found the milestone finished: the moment freezing starts when not frozen yet. */
   milestoneFinished: boolean;
 }
 

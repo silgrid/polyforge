@@ -114,7 +114,6 @@ test('the scoped session gets frozen lane paths on workflow events without handb
   const decided = await first.guard.apply(wi, { kind: 'decision', action: 'next', target: 'probe', why: 'retry' }, first.guard.get(wi));
   await assert.rejects(first.written, /lost reply/);
   b.stop();
-  // A process restart loses the failed writer's retry timer, not its ledger entry.
   t.mock.timers.reset();
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   await mailbox.for(principal, scope).send('owner', address, { text: 'resume toy', ref: { wi } });

@@ -7,7 +7,6 @@ export type Row =
 
 export type RecordPage = { rows: Row[]; hasMore: boolean; before?: string };
 
-// A tool has two cursors, but just one visible call. Keep pagination on raw entries.
 export function recordPage(page: { messages: unknown[]; entryIds: string[]; hasMore: boolean; oldestEntryId?: string }): RecordPage {
   const rows: Row[] = [];
   const seen = new Set<string>();

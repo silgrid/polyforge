@@ -1,24 +1,17 @@
-// Item 1 (改动范围) of a ticket's `## 分析`: the expected paths and the facts AIHub schedules by. A scope with problems is
-// never acted on: scheduling trusts the facts, so a guess is worse than none.
-
 import { trimSpace } from '../whitespace.ts';
 import { reportItemLines } from './prep-report.ts';
 
 export interface ChangeScope {
-  /** the 涉及路径 lines: each expected path with its repository */
   paths: { repo: string; path: string }[];
-  /** "<repo>:<component>", sorted, each once */
   components: string[];
   foundational: boolean;
-  /** why it cannot be read, one per line that is missing or malformed (empty = it can) */
   problems: string[];
 }
 
 const componentsRe = /^组件[:：][\t ]*([0-9]+)[\t ]*个[\t ]*(?:[（(](.*)[）)])?/;
 const foundationalRe = /^底层[:：][\t ]*(\S)/;
 const pathsRe = /^涉及路径[:：][\t ]*(.*)$/;
-// Must agree with AIHub's check of one entry (internal/aihub/core/analysisfacts.go): it refuses the whole write over
-// one bad name.
+// Must agree with internal/aihub/core/analysisfacts.go, which refuses the whole write over one bad name.
 const componentRe = /^[^\s:\p{C}]{1,128}:[^\s:\p{C}]{1,128}$/u;
 
 const names = (list: string): string[] => list.split(/[,，、]/).map(v => trimSpace(v).replace(/^`|`$/g, '')).filter(v => v !== '');

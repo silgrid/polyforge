@@ -15,7 +15,6 @@ type WatchOp<I, R> = (ctx: WatchSource, input: I) => Promise<R>;
 
 const watchQuery = (fields: Record<string, string>): string => query(new URLSearchParams(fields));
 
-/** wi: an id or <project>#<seq>; after: the event cursor (0 = from the start). */
 export interface WatchOnceInput {
   wi: string;
   after: number | bigint;
@@ -30,7 +29,6 @@ export const watchOnce: WatchOp<WatchOnceInput, protocol.WatchSnapshot> = async 
   }
 };
 
-/** Zero values are not sent: the station's defaults apply. */
 export interface TranscriptQuery {
   wi: string;
   step?: string;
@@ -41,7 +39,6 @@ export interface TranscriptQuery {
   maxChars?: number;
 }
 
-/** Leave the response bytes intact for JSON output. */
 export const watchTranscript: WatchOp<TranscriptQuery, RawJSON> = async (ctx, q) => {
   const v: Record<string, string> = {};
   if ((q.step ?? '') !== '') v.step = q.step!;
@@ -51,6 +48,5 @@ export const watchTranscript: WatchOp<TranscriptQuery, RawJSON> = async (ctx, q)
   return ctx.station(socket.getJobsTranscript, { params: { wi: q.wi }, query: watchQuery(v), signal: ctx.signal });
 };
 
-/** Answered from the local holder or through a signed remote relay. */
 export const watchArtifact: WatchOp<{ wi: string; path: string }, RawJSON> = async (ctx, input) =>
   ctx.station(socket.getJobsArtifact, { params: { wi: input.wi }, query: watchQuery({ path: input.path }), signal: ctx.signal });

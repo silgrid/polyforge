@@ -4,7 +4,6 @@ import { byteText, codeOf, fileError as layoutError } from '@polyforge/kernel';
 
 export { codeOf, layoutError };
 
-// Directory names and the unmanaged part of notes may contain non-UTF-8 bytes.
 export function diskBytes(text: string): Buffer {
   if (text.isWellFormed()) return Buffer.from(text);
   return Buffer.concat(text.split(/([\udc80-\udcff])/u).map((part, i) =>

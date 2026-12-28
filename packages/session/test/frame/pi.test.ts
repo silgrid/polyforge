@@ -1,4 +1,3 @@
-// Judged against the test double test/fakepi, and small Node stand-ins for the shapes it never produces.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { attachPi, PiCommandError } from '../../src/frame/index.ts';
@@ -33,7 +32,6 @@ test('fakepi round trip: prompt → turn → settle; the process stays resident 
   const prompt = await eventually('the prompt was not journaled', async () => (await journal(c, 'pi')).filter(e => e.type === 'prompt'));
   assert.deepEqual([prompt[0]!.n_in_session, prompt[0]!.prompt_bytes], [1, 'begin the step'.length]);
   assert.equal(pi.done(), false);
-  // fakepi parks on stdin EOF: the teardown kills it.
   pi.closeInput();
   process.kill(-child.pid!, 'SIGKILL');
   const exit = await pi.exited;
@@ -55,7 +53,6 @@ test('a bare prompt mid-run is refused with pi\'s words (Go TestPiSendMessageMid
   assert.match(refused.message, /^Agent is already processing\. Specify streamingBehavior/);
 });
 
-/** `answer(command)` gives a JSON value, or null for silence. */
 function piStandIn(t: Parameters<typeof node>[0], answer: string) {
   return node(t, `
     const answer = ${answer};
@@ -89,7 +86,6 @@ test('no response within the signal: the wait ends unanswered; an exit ends it t
 });
 
 test('the response settles at its place in the stream, before the records after it reach the sink', T, async t => {
-  // One write carries both, in pi's wire order.
   const child = piStandIn(t, `c => JSON.stringify({ id: '1', type: 'response', command: 'prompt', success: true, data: { disposition: 'started' } }) + '\\n' + JSON.stringify({ type: 'agent_start' }) + '\\n'`);
   const seen: string[] = [];
   const pi = attachPi(child, r => seen.push(r.type));

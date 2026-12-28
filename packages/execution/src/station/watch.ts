@@ -10,10 +10,9 @@ import { asPfError, errorText, GoRawJSON, PfError, write } from '@polyforge/kern
 import type { Sessions } from '@polyforge/session/host';
 import type { FrozenSettings } from '@polyforge/workspace';
 
-// the engine turns and the history are read as this owner
 const owner = { kind: 'user' } as const;
 
-// Keep the last event outside the capsule: watch must still answer after quarantine.
+// Outside the capsule: watch must still answer after quarantine.
 export function releaseEvents(dataDir: string) {
   const path = (wi: string) => join(dataDir, 'events', `${encodeURIComponent(wi)}.release.json`);
   return {
@@ -43,7 +42,6 @@ export function snapshot(guard: Guard, wi: string, since = 0): protocol.WatchSna
     }
   }
   const declared = run.lane.header.steps.map(({ id, run }) => ({ id, on_fail: null, skippable: run === 'session' }));
-  // A skip setting is still reversible until the butler finishes without dispatching the step.
   if (run.status === 'done') {
     const settings: Pick<FrozenSettings, 'step'> = run.settings;
     for (const { id, skippable } of declared) {
@@ -55,7 +53,6 @@ export function snapshot(guard: Guard, wi: string, since = 0): protocol.WatchSna
     events: history.filter(entry => entry.seq > since).map(({ seq, at, change }) => ({ seq, at, kind: change.kind, body: change })), last_seq: run.seq };
 }
 
-// Share successful relays within one hub to stay under its query budget, never across connections.
 type Progress = { status: string; updated: string; expires: number; snapshot: protocol.WatchSnapshot };
 const progress = new WeakMap<AihubClient, Map<string, Progress>>();
 
@@ -164,13 +161,11 @@ export async function readArtifact(root: string, guard: Guard, wi: string, path:
 
 export type InboxMail = {
   faces(): string;
-  /** Whether it is still coming up: until then a round is short, for the next one may ask for letters too. */
   starting(): boolean;
   receive(inbox: api.MachineInbox): Promise<void>;
   sync(): Promise<void>;
 };
 
-/** The one long poll of a connection: AIHub's queries, answered first, and the letters to this host's sessions. */
 export async function inboxLoop(client: Pick<AihubClient, 'inbox' | 'answerQuery'>, machine: string, root: string, guard: Guard, signal: AbortSignal,
   log: (message: string) => void, mail?: InboxMail) {
   let failure = '', online = true;

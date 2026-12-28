@@ -9,12 +9,10 @@ import { evidence, handoffs, passed, type Evidence, type Heads } from './records
 import { frozenLane, heads } from './snapshot.ts';
 import type { ToolOptions } from './index.ts';
 
-/** `why` says what is missing; without it the item is there. Only a waivable item can be let through by the owner. */
 type Item = { key: string; why?: string; note?: string; waivable?: boolean };
 type Facts = { run: Run; dir: string; current: Heads; rows: Evidence[]; ledger: ReturnType<Guard['ledger']> };
 
 const short = (sha: string | undefined) => sha?.slice(0, 7) ?? '未知';
-// A refusal is read line by line, so a command never brings its own line breaks.
 const command = (argv: string[]) => (argv[0] === 'sh' && argv[1] === '-c' ? argv[2]! : argv.join(' ')).replace(/\s+/g, ' ').trim();
 function red({ run }: Facts, e: Evidence): string {
   const repo = e.repo ?? frozenLane(run.lane).repos.find(({ dir }) => e.cwd === dir || e.cwd.startsWith(dir + '/'))?.name;
@@ -48,7 +46,6 @@ async function planEvidence(facts: Facts, key: string, step: string, planned: No
   return { key, ...(why.length && { why: why.join('；') }) };
 }
 
-/** Evidence of any other label: the last run of each check in the last round of the steps that owe it. */
 function roundEvidence(facts: Facts, key: string, step: string, owing: Set<string>): Item {
   let replayed: Run | undefined, round = 0;
   for (const entry of facts.ledger) {
@@ -85,7 +82,6 @@ async function declared(facts: Facts, key: string): Promise<Item[]> {
   return [planned ? await planEvidence(facts, key, step, planned) : roundEvidence(facts, key, step, ids)];
 }
 
-/** Each merged repository needs passing evidence, or a step that handed off done, on the commit that went in. */
 function merged({ dir, rows, ledger }: Facts): Item[] {
   const heads = new Map<string, Set<string>>();
   for (const { change } of ledger) {
@@ -109,7 +105,6 @@ async function wrapReport({ workItem }: ToolOptions, wi: string): Promise<Item> 
   return { key: 'wrap_report', ...(!item.attrs?.wrap_report && { why: '还没登记收尾，先执行 pf run wrap' }) };
 }
 
-/** Changes nothing. Returns the reason to record and the item lines; refuses with the fixed lines the conversation page reads. */
 export async function checkDone(options: ToolOptions, { wi, why, perOwner }: { wi: string; why: string; perOwner?: string }) {
   const { guard, root } = options;
   const run = guard.get(wi);
@@ -127,7 +122,6 @@ export async function checkDone(options: ToolOptions, { wi, why, perOwner }: { w
     items.push(...(await declared(facts, key)).map(item => ({ ...item, waivable: true })));
   }
   items.push(report, ...merged(facts));
-  // Read last: mail can wake a step while the plan is worked out, and that moves no round for --expect to catch.
   const busy = running(guard, wi);
   if (busy.length) items.unshift({ key: 'idle', why: busy.join('；') });
   const waived = perOwner ? items.filter(item => item.why && item.waivable) : [];

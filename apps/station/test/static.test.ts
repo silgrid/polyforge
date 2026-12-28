@@ -37,7 +37,6 @@ async function host(t: TestContext) {
   await once(server, 'listening');
   t.after(() => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()); }));
   const { port } = server.address() as AddressInfo;
-  // node:http sends no Accept-Encoding of its own and never decompresses: the bytes are the wire's.
   const get = (path: string, headers: Record<string, string> = {}, method = 'GET') => new Promise<Reply>((resolve, reject) => {
     request({ host: '127.0.0.1', port, path, method, headers }, res => {
       const chunks: Buffer[] = [];
@@ -49,7 +48,6 @@ async function host(t: TestContext) {
   return { web, get };
 }
 
-/** Brotli is made in the background; until then the answer is gzip. */
 async function untilBrotli(get: (path: string, headers?: Record<string, string>) => Promise<Reply>, path: string) {
   for (let i = 0; i < 400; i++) {
     const reply = await get(path, { 'accept-encoding': 'gzip, deflate, br, zstd' });
@@ -82,7 +80,6 @@ test('text files go out compressed as the browser accepts — brotli, else gzip 
   assert.deepEqual(brotliDecompressSync(br.body), script);
   assert.equal((await get(path, { 'accept-encoding': '*' })).headers['content-encoding'], 'br');
   assert.equal((await get(path, { 'accept-encoding': 'br;q=0, gzip' })).headers['content-encoding'], 'gzip');
-  // Still marked as varying, so a shared cache never hands it to a gzip browser.
   let plain: Reply | undefined;
   for (const accept of [undefined, 'identity', 'br;q=0, gzip;q=0', 'zstd, deflate']) {
     plain = await get(path, accept === undefined ? {} : { 'accept-encoding': accept });

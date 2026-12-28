@@ -19,7 +19,6 @@ export function runRecovery({ c, station, root, guard, claims, tools, starts, wo
   const { bus, log } = station;
   const machine = cfg.machineID;
   const { lost, mayAttach } = progress, { parkOf, setAside } = answers;
-  /** Lets go of a claim whose capsule cannot be used. Letters it took for a run that never opened here have no butler to wait for. */
   async function letGo(wi: string, opened: boolean) {
     const project = claims.projectOf(wi);
     if (!opened && project !== undefined) await lost(wi, project, neverOpened);
@@ -34,14 +33,12 @@ export function runRecovery({ c, station, root, guard, claims, tools, starts, wo
       await reapOrphans({ wi, daemonID: machine });
       tickets.push(wi);
     }
-    // Recovery can publish and resume sessions. Check ownership before replaying the ledger.
     await checks.verify(tickets, true);
     const pending = new Set(claims.pending());
     for (const wi of new Set([...tickets, ...pending])) {
       const session = claims.sessionID(wi);
       if (!session) continue;
       const dir = capsuleDir(root, wi);
-      // A crash after the rename can leave the claim journal one write behind.
       if (!existsSync(dir) && checks.released(wi).known) {
         pending.delete(wi);
         await letGo(wi, false);
@@ -56,9 +53,7 @@ export function runRecovery({ c, station, root, guard, claims, tools, starts, wo
       if (!opened) await reapOrphans({ wi, daemonID: machine });
       let quarantine = '';
       const note = existsSync(dir) ? `lane snapshot missing: ${missing}` : `capsule missing: ${dir}`;
-      // Replay publishes the worktree. Keep a damaged copy out of both replay and the next checkout.
       await guard.discard(wi, () => { quarantine = quarantineCapsule(root, wi); });
-      // The local ledger and artifacts can be ahead of the last push at the time of the crash.
       if (opened?.kind === 'run.opened') {
         try {
           const { lane_pin } = opened.lane as Snapshot;
@@ -93,7 +88,6 @@ export function runRecovery({ c, station, root, guard, claims, tools, starts, wo
           await checks.verify([wi], true);
         }
       } else if (ownerPaused(guard, run) && !c.executionDisabled() && !station.disabled(workspace(project))) {
-        // Only the caller can clear the operator pause while the holder is down.
         if (await mayAttach(wi).catch(error => { log(errorText(error)); return false; })) await tools.resume(wi);
       }
     }
@@ -101,7 +95,6 @@ export function runRecovery({ c, station, root, guard, claims, tools, starts, wo
       if (guard.list().some(run => run.wi === wi)) continue;
       const project = claims.projectOf(wi);
       if (project === undefined) continue;
-      // Without its settings the project has no ticket butler to hand the run to; its program starts the ticket later.
       const unread = await settings(project).then(() => undefined, errorText);
       if (unread === undefined) starts.launch({ wi, project });
       else starts.wait(wi, unread);

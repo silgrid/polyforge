@@ -82,6 +82,5 @@ export function world(t: { after(cleanup: () => void): void }, header: LaneHeade
     return run;
   }
   return { root, remote, base, calls, ordinary, events, options, pin, lanes, settings, guard, tools, wi, owner, worker, dir, repo, start,
-    /** The guard stops its sessions through these tools instead. */
     stopWith(stop: typeof stopSession) { stopSession = stop; } };
 }

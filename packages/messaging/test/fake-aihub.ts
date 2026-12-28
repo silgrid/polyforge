@@ -1,6 +1,4 @@
-// AIHub's side of agent mail (internal/common/api/agent_mail.go) in memory: the directory, the rounds with their two
-// sides, the machine inbox and its receipts. Its refusals must carry the codes and texts of
-// internal/aihub/core/agent_mail.go.
+// Refusals must carry the codes and texts of internal/aihub/core/agent_mail.go.
 import { randomUUID } from 'node:crypto';
 import type { api } from '@polyforge/contract/host';
 import { AihubError, AihubTransportError } from '@polyforge/hub';
@@ -13,7 +11,6 @@ type Letter = api.Message & { conversation: Round; undelivered?: string; bounced
 type Agent = api.AgentRow & { machine: string; closed: boolean };
 
 export class FakeAihub {
-  /** machine → its person */
   readonly machines = new Map<string, string>();
   readonly projects = new Map<string, string[]>();
   readonly tickets = new Map<string, { project: string; machine?: string }>();
@@ -23,13 +20,10 @@ export class FakeAihub {
   readonly posts: api.AgentLetter[] = [];
   readonly receipts: api.MailReceipt[] = [];
   offline = false;
-  /** Takes the next letter but loses the answer. */
   loseAnswer = false;
-  /** Takes the next receipts but loses the answer. */
   loseReceipt = false;
   refuse?: (letter: api.AgentLetter) => AihubError | undefined;
   refuseReport?: AihubError;
-  /** Knows no machine: every signed call is refused until a heartbeat registers it again. */
   unknown = false;
 
   #signed(machine: string) {
@@ -44,7 +38,6 @@ export class FakeAihub {
     const row = this.agents.get(id);
     return row && !row.closed ? row.machine : undefined;
   }
-  /** The person a round is opened to; a closed session still has one, who gives the letter out. */
   #receiver(agent: string): string {
     const id = agent.slice(agent.indexOf(':') + 1);
     if (agent.startsWith('agent:')) {
@@ -72,7 +65,6 @@ export class FakeAihub {
     const refused = this.refuse?.(req);
     if (refused) throw refused;
     const user = this.machines.get(machine)!;
-    // A session that closed since may still have letters waiting on its host.
     const registered = req.from_agent.startsWith('agent:') ? this.agents.get(req.from_agent.slice('agent:'.length))?.machine : this.#machineOf(req.from_agent);
     if (registered !== machine) throw new AihubError('AUTH-403', `${req.from_agent} is not registered on machine ${machine}`);
     let round: Round, start = true;
@@ -81,11 +73,9 @@ export class FakeAihub {
       if (!parent) throw new AihubError('CORE-404', 'message not found');
       round = parent.conversation;
       if (round.from.user !== user && round.to.user !== user) throw new AihubError('AUTH-403', 'not your round');
-      // Between two sides of one person: the side the agent wrote for last, else the one opposite the letter it answers.
       const last = this.letters.findLast(row => row.conversation === round && row.from_agent === req.from_agent);
       start = round.from.user !== round.to.user ? round.from.user === user : last ? last.from_start === true : !parent.from_start;
       const side = start ? round.from : round.to;
-      // A session that closed since it wrote replaces no open one.
       if (side.agent !== req.from_agent && (this.#machineOf(req.from_agent) || !this.#machineOf(side.agent))) {
         for (const row of this.letters) {
           if (row.conversation === round && row.from_start !== start && row.seq <= parent.seq) row.delivered_at ??= 'taken';
@@ -111,7 +101,6 @@ export class FakeAihub {
     const name = this.agents.get(message.from_agent!.slice('agent:'.length))?.name;
     return { ...message, sender_name: `名字-${message.sender_id}`, ...(name && { from_agent_name: name }), ...(undelivered && { undelivered_at: undelivered }) };
   }
-  /** A round as `user` sees it, if it is theirs. */
   #round(round: Round, user: string): api.AgentConversation[] {
     if (round.from.user !== user && round.to.user !== user) return [];
     const rows = this.letters.filter(row => row.conversation === round), last = rows.at(-1)!;
@@ -133,7 +122,6 @@ export class FakeAihub {
       from_machine_name: (sender?.machine ?? '').replace(/^m-/, ''), ...(row.reply_to && { reply_to: row.reply_to }), text: row.text,
       created_at: row.created_at, ...(row.undelivered && { undelivered_at: row.undelivered }) };
   }
-  /** What a machine's long poll brings now. */
   inbox(machine: string): api.MachineInbox {
     this.#reach();
     const waiting = this.letters.filter(row => !row.delivered_at && !row.undelivered &&

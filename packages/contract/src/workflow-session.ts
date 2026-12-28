@@ -1,9 +1,7 @@
 import type { CandidateHarness } from './candidate.ts';
 
-/** Its edit copy id. The copy is the host's, so the session has no workspace. */
 export type WorkflowSessionKey = { id: string };
 
-/** A hidden workflow session row; the ordinary session list leaves these out. */
 export type WorkflowSessionView = {
   id: string;
   workflowId: string;

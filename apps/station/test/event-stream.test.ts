@@ -17,9 +17,7 @@ type Frame = { type?: string; id?: string; mine?: number; channel?: string; seq?
   session?: string; task?: Record<string, unknown>; backgrounds?: unknown[] };
 const password = 'event-stream-fixture';
 
-// The turns held by `hold`, by session: the test speaks for their runtime.
 const held = new Map<string, (event: Record<string, unknown>) => void>();
-// Each live runtime's events, by session: background work reports between turns too.
 const runtimes = new Map<string, (event: Record<string, unknown>) => void>();
 const starts = new Map<string, number>();
 const prompts = new Map<string, number>();
@@ -36,14 +34,12 @@ const adapter: Adapter = {
         prompts.set(input.id, (prompts.get(input.id) ?? 0) + 1);
         input.onEvent({ type: 'agent_start' });
         input.onEvent({ type: 'message_end', message: { role: 'user', content: text } });
-        // `hold`: a reply starts streaming, and the turn waits for the test.
         if (text === 'hold') {
           input.onEvent({ type: 'message_start', message: replyStart });
           input.onEvent(delta('一'));
           held.set(input.id, event => input.onEvent(event));
           return;
         }
-        // `progress <n>`: a call reports n partial results at once, another call one, then the first ends.
         const progress = /^progress (\d+)$/.exec(text);
         if (progress) {
           const call = { toolCallId: 'call-a', toolName: 'Bash' };
@@ -55,7 +51,6 @@ const adapter: Adapter = {
           input.onEvent({ type: 'tool_execution_end', ...call, isError: false, result: 'done' });
           input.onEvent({ type: 'tool_execution_end', ...other, isError: false, result: 'done' });
         }
-        // `flood <n>`: n streamed updates before the turn settles.
         const flood = /^flood (\d+)$/.exec(text);
         for (let i = 0; i < Number(flood?.[1] ?? 0); i++) {
           input.onEvent({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: `d${i} ` } });
@@ -63,8 +58,8 @@ const adapter: Adapter = {
         input.onEvent({ type: 'agent_settled' });
       },
       async abort() { input.onEvent({ type: 'agent_settled', aborted: true }); },
-      async answer() { /* no dialogs */ },
-      close() { /* nothing to release */ },
+      async answer() {},
+      close() {},
     };
   },
 };
@@ -101,7 +96,6 @@ async function fixture(t: TestContext) {
   const prompt = async (cookie: string, id: string, message: string) => {
     assert.equal((await post(`/api/agent/${id}`, { type: 'prompt', message }, cookie)).status, 200);
   };
-  /** One page's stream: its id, its first frame's `mine`, its frames (heartbeats skipped) and its short requests. */
   async function page(cookie: string) {
     const controller = new AbortController();
     const response = await fetch(`${origin}/api/stream`, { headers: { cookie }, signal: controller.signal });
@@ -233,7 +227,6 @@ test('each window has its own stream: channels never cross, and another login fi
   assert.equal((await first.request('close', { channel: 'pane' })).status, 200);
   await f.prompt(cookie, id, 'only the second window');
   assert.deepEqual(texts(await second.read(settled('pane')), 'pane'), ['only the second window']);
-  // The first window saw nothing after its close: the next frame it gets is the second prompt's.
   await f.prompt(cookie, id, 'reopened');
   assert.equal((await first.request('watch', { channel: 'pane', session: id })).status, 200);
   assert.equal((await first.next())?.event?.type, 'connected');
@@ -307,7 +300,6 @@ test('a call\'s progress reaches the page as its latest frame per stretch, never
   const frames = await page.read(settled('pane'));
   const events = frames.filter(frame => frame.channel === 'pane').map(frame => frame.event!);
   const updates = (call: string) => events.filter(event => event.type === 'tool_execution_update' && event.toolCallId === call);
-  // 200 partial results at once: the first goes out, the rest wait and only the latest follows, before the call's end.
   assert.deepEqual(updates('call-a').map(event => event.partialResult), ['line 0', 'line 199']);
   assert.deepEqual(updates('call-b').map(event => event.partialResult), ['lint ok']);
   const order = events.map(event => `${event.type}:${event.toolCallId ?? ''}`);
@@ -465,7 +457,6 @@ test(`a gap beyond the kept ${journalEvents} events (${journalBytes / 1024 / 102
     return frame.event!.seq as number;
   };
   const head = await fresh('gap', { epoch, since: last });
-  // The flood's turn published what the seen one did, plus its updates.
   assert.equal(head, last + seen.length + journalEvents + 10);
   assert.equal((await second.request('close', { channel: 'gap' })).status, 200);
   await fresh('other-epoch', { epoch: '00000000-0000-4000-8000-000000000000', since: last });

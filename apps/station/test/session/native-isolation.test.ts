@@ -7,10 +7,6 @@ import { test } from 'node:test';
 import { gitIn, workstation } from './isolation-helpers.ts';
 import { piHome, pis, real, textOf, toolsOf, type Reply, type Wire } from './real-pi.ts';
 
-/**
- * A parent request offers Agent; a child follows a script keyed by the end of its first prompt (an isolated child's
- * starts with the extension's note).
- */
 function answer(state: { agent?: string }, request: Wire, { say, call }: Reply) {
   const messages = request.messages as Wire[];
   const last = messages[messages.length - 1];
@@ -52,7 +48,6 @@ for (const { bin, version } of pis) {
     const { root, repo, head } = await workstation(t);
     const script: { agent?: string } = {};
     const { agentDir, requests, start } = await piHome(t, (request, reply) => answer(script, request, reply), { root, cwd: join(repo, 'src') });
-    // Worktrees go under the registered workspace holding the repository.
     const rpc = start(bin, { env: { PF_STATION_WORKSPACES: JSON.stringify([root]),
       GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.com' } });
     await rpc.idle();

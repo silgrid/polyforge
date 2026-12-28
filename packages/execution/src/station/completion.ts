@@ -7,7 +7,6 @@ import type { AihubClient } from '@polyforge/hub';
 import { removeRepos, unpushedWork } from '@polyforge/workspace';
 import { git } from '../taskrepo/index.ts';
 
-// A final review can still request rework or pause; only close-out needs wrapping for follow-up writes.
 export function wrapsUp(step: string, steps: readonly LaneStep[]) {
   const last = steps.at(-1);
   return last?.run === 'session' && last.id === step && last.owes?.some(owe =>
@@ -103,7 +102,7 @@ export async function completeRun(client: AihubClient, machine: string, root: st
     usage: { known_dispatches: 0, unknown_dispatches: history.steps.length,
       total: { input: 0, cache_read: 0, cache_write: 0, output: 0 }, by_step: {}, by_model: {} },
   };
-  // The hub caps the entire summary at 64 KiB, even when individual arrays fit their schema bounds.
+  // AIHub caps the entire summary at 64 KiB, even when each array fits its schema bound.
   summary.review.rounds.splice(50);
   summary.verification.rounds.splice(50);
   summary.rewinds.splice(200);
@@ -116,7 +115,6 @@ export async function completeRun(client: AihubClient, machine: string, root: st
   await client.writeRunSummary(wi, summary);
 }
 
-/** Deletes a closed ticket's repository clones, unless one of them holds work that is not pushed. Its records stay. */
 export async function dropRepos(dir: string, log: (line: string) => void) {
   const reason = await unpushedWork(dir, git);
   if (reason) log(`${basename(dir)}: repos/ kept: ${reason}`);

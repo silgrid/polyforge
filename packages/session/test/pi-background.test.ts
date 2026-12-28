@@ -35,7 +35,6 @@ async function home(t: TestContext) {
 test('a command log is read as whole UTF-8 characters from its tail backwards, never outside the data root', async t => {
   const { dir, root, sessionId, work } = await home(t);
   const taskId = randomUUID();
-  // 3-byte characters around the window edges.
   const log = `head\n${'界'.repeat(5000)}\ntail ✓\n`;
   await writeFile(join(await work('bg-tasks', taskId), 'log'), log);
   const total = Buffer.byteLength(log);
@@ -93,7 +92,6 @@ test('a stop signals only the recorded running process of this session, checked 
   await stopPiBackground(sessionId, taskId, 'bash');
   assert.deepEqual(await exited, [null, 'SIGTERM']);
 
-  // agent.json names a sub-agent's guard.
   const agentId = randomUUID();
   const guard = spawn('/bin/sleep', ['30'], { stdio: 'ignore' });
   guard.unref();
@@ -107,7 +105,6 @@ test('a stop signals only the recorded running process of this session, checked 
   assert.deepEqual(await guardExit, [null, 'SIGTERM']);
 });
 
-// As Pi 1.4.0 and 1.7.0 write it.
 const transcript = (agentId: string) => [
   { type: 'session', version: 3, id: agentId, timestamp: '2026-12-01T10:54:35.755Z', cwd: '/work' },
   { type: 'model_change', id: 'a', parentId: null, provider: 'f', modelId: 'm' },
@@ -130,7 +127,6 @@ test('a background sub-agent\'s own session reads as the history projects it: pr
   await writeFile(join(dir, 'agent.json'), JSON.stringify({ agentId, sessionId, subagentType: 'explore', status: 'completed' }));
   const all = await piBackgroundTranscript(sessionId, agentId);
   assert.equal(JSON.stringify(all).includes('secret-value'), false);
-  // As the history's own rows are.
   assert.deepEqual(all, { agentId, subagentType: 'explore', context: { hasMore: false, messages: [
     { role: 'user', content: [{ type: 'text', text: 'list the dir' }], timestamp: 1796122475781 },
     { role: 'assistant', content: [{ type: 'text', text: 'checking' }], model: 'm', provider: 'f', timestamp: 1796122475788 },
@@ -151,7 +147,6 @@ test('removing a session\'s background work deletes its two directories and noth
   await writeFile(join(await work('subagents', randomUUID()), 'agent.json'), '{}');
   const other = join(root, 'bg-tasks', randomUUID(), 'task');
   await mkdir(other, { recursive: true });
-  // What a link points at stays.
   const outside = join(dir, 'outside');
   await mkdir(outside);
   await writeFile(join(outside, 'keep'), 'keep');
@@ -161,7 +156,6 @@ test('removing a session\'s background work deletes its two directories and noth
   assert.equal(existsSync(join(root, 'subagents', sessionId)), false);
   assert.ok(existsSync(other));
   assert.equal(await readFile(join(outside, 'keep'), 'utf8'), 'keep');
-  // An id that is no path segment removes nothing.
   await removePiBackground(sessionId);
   await removePiBackground(randomUUID());
   for (const id of ['', '.', '..', '../x', 'a/b', '.hidden']) await removePiBackground(id);
@@ -187,7 +181,6 @@ test('a Pi extension\'s wake-up message is kept as a notice row of the history',
     { entryId: history.entryIds[2], source: 'subagent', text: 'Background agent `5e6f` completed', timestamp: 1796122475781 },
   ]);
   assert.equal(projectNotice(wake('polyforge.subagent-notification', 'x'.repeat(5000)))?.content[0].text.length, 4001);
-  // A notice is no prompt: the fork's native prefix skips it.
   store.append(session.id, { role: 'user', content: 'next' });
   const next = store.history(session.id, 50).entryIds.at(-1)!;
   const prompt = (text: string) => ({ role: 'user' as const, content: [{ type: 'text' as const, text }] });

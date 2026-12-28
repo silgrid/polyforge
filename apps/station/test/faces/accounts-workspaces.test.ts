@@ -18,15 +18,9 @@ import { signedIn } from './accounts-page.ts';
 import { fakeStation, ok, refuse } from '../station-fake.ts';
 
 type Reply = { status: number; body: Record<string, any> };
-/** A Cell of the fixture: as its file says, or degraded (the registry says so), or invalid (its file does not parse). */
 type CellSpec = { state?: 'degraded' | 'invalid'; executionDisabled?: string };
-/**
- * `projectsList`: AIHub refuses its project list. `onProjectRead` runs on each project read: a mapping written after
- * the service read the Cell.
- */
 type World = { projects: string[]; projectsList?: 'forbidden'; onProjectRead?: () => void };
 
-/** Only the engine and remote project reads are fakes; the page uses the real section store. */
 async function fixture(t: TestContext, cells: Record<string, CellSpec> = { default: {} }) {
   const base = await realpath(await mkdtemp(join(tmpdir(), 'pf-workspaces-')));
   t.after(() => rm(base, { recursive: true, force: true }));
@@ -35,7 +29,6 @@ async function fixture(t: TestContext, cells: Record<string, CellSpec> = { defau
   const outside = join(base, 'outside');
   const home = join(base, 'home');
   for (const dir of [root, state, outside, home]) await mkdir(dir, { mode: 0o700 });
-  // Each Cell its own AIHub (pf refuses two Cells on one server).
   const serverOf = (profile: string) => `http://${profile}.hub.invalid:1`;
   const station = fakeStation({ root: join(base, 'station'), cells: Object.fromEntries(Object.keys(cells).map(profile => [profile, { server: serverOf(profile) }])) });
   const path = join(station.configDir, 'config.toml');
@@ -109,13 +102,10 @@ async function fixture(t: TestContext, cells: Record<string, CellSpec> = { defau
     },
     text: () => readFileSync(path, 'utf8'),
     mappings: (profile: string) => projects(profile),
-    /** The station requests since the last reset: `<Cell>|<METHOD> <path>[ <body>]`. */
     seen: () => [...station.seen],
     reset: () => station.reset(),
     registryReads: () => station.seen.filter(line => line === '|GET /profiles').length,
-    /** The Cell of each configuration write: the reload asked after it. */
     writes: () => station.seen.filter(line => line.includes('|POST /config/reload')).map(line => line.split('|')[0]),
-    /** Each mapping write as pf proposed it to the station before writing: [Cell, `<path>=<projects>`…]. */
     proposals: () => station.seen.filter(line => line.includes('|POST /config/check ')).map(line => [line.split('|')[0],
       ...(JSON.parse(line.slice(line.indexOf('{'))).mapping ?? []).map((row: { workspace: string; projects: string[] }) => `${row.workspace}=${row.projects.join(',')}`)]),
     registryDown: () => station.route('GET', '/profiles', refuse('DAEMON-410', 'no daemon answers on /fixture/daemon.sock'), 'host'),
@@ -257,8 +247,7 @@ test('a folder the workstation cannot write is refused', { skip: process.getuid?
   const f = await fixture(t);
   const locked = join(f.root, 'locked');
   await mkdir(locked, { mode: 0o500 });
-  // The mode is restored in the test body: after-hooks run in the order they were added, and the fixture's removal of
-  // the whole tree was added first.
+  // Restored in the test body: after-hooks run in the order they were added, and the tree's removal was added first.
   try {
     const { call } = await f.start();
     const reply = await registerPath(call, locked);
@@ -269,7 +258,6 @@ test('a folder the workstation cannot write is refused', { skip: process.getuid?
 test('a registry write that fails registers nothing and leaves the folder', async t => {
   const f = await fixture(t);
   const { call, service } = await f.start();
-  // The registry file turns into a non-empty directory after the service read it: the atomic rename fails.
   await rm(f.path);
   await mkdir(join(f.path, 'blocker'), { recursive: true });
   const path = join(f.root, 'proj');
@@ -578,7 +566,6 @@ test('pf\'s own project-taken refusal (a mapping the service had not read) reads
   const a = join(f.root, 'a');
   await mkdir(a);
   f.register([a]);
-  // A maps alpha only once the service has read the Cell and checks the project: pf finds it when it writes.
   const mapLater = () => { f.world.onProjectRead = () => { f.world.onProjectRead = undefined; f.map('default', { [a]: ['alpha'] }); }; };
   const { call } = await f.start();
   const b = join(f.root, 'b');

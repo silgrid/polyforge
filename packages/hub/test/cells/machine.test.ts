@@ -90,7 +90,6 @@ test('Go TestSupersededDaemonDropsToRunnerAndKeepsExecution: superseded → runn
   const st = faceStatus(core);
   assert.equal(st['role'], MachineRoleRunner);
   assert.equal(st['superseded'], true);
-  // a superseded answer that still names interactive drops to runner all the same
   applyHeartbeat(core, beat({ machine_face_version: MachineFaceVersion, role: MachineRoleInteractive, multi_machine: true, superseded: true, superseded_by: 'm-new' }));
   assert.equal(core.face.role, MachineRoleRunner);
   assert.equal(rt.logs.length, 1, 'the superseded line is logged on the transition only');

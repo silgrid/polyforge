@@ -1,5 +1,3 @@
-// Static facts live in @polyforge/contract; this module holds only the runtime lookup and refusal.
-
 import {
   candidateHarnesses, harnessFacts, type CandidateHarness, type HarnessFacts, type HarnessUse,
 } from '@polyforge/contract';
@@ -18,7 +16,6 @@ export function useRefusal(id: unknown, use: HarnessUse, factsTable: HarnessFact
   return facts.uses[use] ? undefined : `${facts.displayName} does not support ${use}`;
 }
 
-/** Unknown ids, unsupported uses and missing adapters are refused, never guessed. */
 export function resolveHarness(
   id: unknown,
   use: HarnessUse,

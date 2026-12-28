@@ -1,5 +1,4 @@
 // carries: packages/session/src/harness/quota/*.ts packages/session/src/harness/account/*.ts
-// The answers are the documented structure (Claude Code) and a real one with the account taken out (Antigravity).
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -18,7 +17,6 @@ const T = { timeout: 60_000 };
 const account: AccountEntry = { id: 'default', state: 'signed-in', credential: 'login' };
 const sample = () => readFile(new URL('./fixtures/agy-usage.json', import.meta.url), 'utf8');
 
-/** As `claude -p /usage` prints it: beside the text of an assistant message, between other messages. */
 const answer = (report?: unknown) => [
   { type: 'system', subtype: 'init', tools: [] },
   { type: 'assistant', message: { model: '<synthetic>', content: [{ type: 'text', text: 'Total cost: $0.00' }] },
@@ -88,7 +86,6 @@ test('Antigravity: a window without its share is unknown, not 0, and an answer o
   }
 });
 
-/** `script` stands for both commands and logs what it was run with. */
 async function commands(t: TestContext, script: string) {
   const root = await mkdtemp(join(tmpdir(), 'pf-quota-provider-'));
   const [home, tmp, log, binary] = ['home', 'tmp', 'calls.jsonl', "a harness ' $binary.mjs"].map(name => join(root, name)) as [string, string, string, string];
@@ -124,7 +121,6 @@ test('Claude Code runs /usage in an empty directory gone afterwards, and nothing
   const { credential: _, ...unsaid } = account;
   assert.equal((await claude.read(unsaid, { signal: signal(), known: false }))?.length, 1);
   const [call] = await calls();
-  // With it on in the user's settings Claude Code does not ask for the limits.
   const settings = { ...claudeLoginOnly, env: { ...claudeLoginOnly.env, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '' } };
   assert.deepEqual(call.args, ['--settings', JSON.stringify(settings), '-p', '/usage', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--safe-mode',
     '--strict-mcp-config', '--tools', '']);

@@ -11,7 +11,6 @@ import {
 } from '../cells/index.ts';
 import type { HubConfig } from './cellconfig.ts';
 
-/** Activity belongs to the host. A connection only observes it and applies reloads. */
 export type HubActivity = Pick<HubPorts,
   'jobs' | 'queue' | 'runningSlots' | 'runningTasks' | 'tasksHeld' | 'heartbeatMode' | 'hostSlots' |
   'setVerifyLimits' | 'hostPauseRefusal' | 'reconcileMapping' | 'laneExclusive' | 'liveJobs' | 'liveSlots' |
@@ -90,7 +89,7 @@ export class HubEngine implements Hub {
             if (target.profile === profile) continue;
             try {
               if (normalizeServer(target.server) === address) return target.profile;
-            } catch { /* An invalid address holds no server. */ }
+            } catch {}
           }
           return '';
         },

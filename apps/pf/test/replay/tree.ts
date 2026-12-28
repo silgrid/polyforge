@@ -1,9 +1,3 @@
-// A recorded run's directory trees: the whole tree on a test's first run, a delta (tree + tree_gone) on each later one. The
-// replay folds the deltas in run order and syncs the disk to that tree exactly before each run; sockets are the engines'.
-// tree_after is what the run itself changed; after a run every entry that differs from the tree it should leave is reported.
-// A file's own placeholder spelling (an AGENTS.md naming `.repo/<repo>/`) is recorded as <lt>repo>: the placeholders are
-// filled first, then <lt> turns back into <.
-
 import { chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { compareStream } from './compare.ts';
@@ -17,7 +11,6 @@ export function fillTreeText(s: string, L: Layout): string {
   return fill(s, L).replaceAll('<lt>', '<');
 }
 
-/** Keyed by normalized path. */
 export function applyTreeDelta(tree: Map<string, TreeEntry>, run: Pick<RunRec, 'tree' | 'tree_gone'>): void {
   for (const p of run.tree_gone ?? []) tree.delete(p);
   for (const [p, e] of Object.entries(run.tree ?? {})) tree.set(p, e);
@@ -27,10 +20,8 @@ export function applyAfterDelta(tree: Map<string, TreeEntry>, run: Pick<RunRec, 
   applyTreeDelta(tree, { tree: run.tree_after, tree_gone: run.tree_after_gone });
 }
 
-/** A file's own placeholder spellings, which the recording escapes. */
 const LITERAL = /<(tmp|repo|PATH|port|now|sha256|n|lt)>/g;
 
-/** Each root with the subtrees the recording skips. */
 function treeRoots(tree: ReadonlyMap<string, TreeEntry>, L: Layout): Map<string, string[]> {
   const roots = new Map<string, string[]>();
   for (const p of tree.keys()) {
@@ -40,7 +31,6 @@ function treeRoots(tree: ReadonlyMap<string, TreeEntry>, L: Layout): Map<string,
   return roots;
 }
 
-/** Keyed by normalized path. */
 function readTree(roots: ReadonlyMap<string, string[]>, L: Layout, keep: ReadonlySet<string>): Map<string, TreeEntry> {
   const out = new Map<string, TreeEntry>();
   const text = new TextDecoder('utf-8', { fatal: true });
@@ -65,21 +55,16 @@ function readTree(roots: ReadonlyMap<string, string[]>, L: Layout, keep: Readonl
       let c: string | undefined;
       try {
         c = text.decode(raw);
-      } catch {
-        // not UTF-8
-      }
+      } catch {}
       out.set(at, c !== undefined ? { t: 'f', m: st.mode & 0o777, c: norm(c.replace(LITERAL, '<lt>$1>'), L, keep) } : { t: 'f', m: st.mode & 0o777, b64: raw.toString('base64') });
     }
   };
   for (const [root, skip] of roots) {
     if (root === L.nnnRoot) {
-      // the test's own temp dirs (<tmp>/<NNN>), not the dir holding them
       let names: string[] = [];
       try {
         names = readdirSync(root);
-      } catch {
-        // none
-      }
+      } catch {}
       for (const n of names) walk(join(root, n), skip, false);
     } else {
       walk(root, skip, true);
@@ -88,7 +73,6 @@ function readTree(roots: ReadonlyMap<string, string[]>, L: Layout, keep: Readonl
   return out;
 }
 
-/** null = alike; sockets are the engines', not judged. */
 function entryDiff(want: TreeEntry, got: TreeEntry): string | null {
   if (want.t !== got.t) return `want a ${want.t} entry, got a ${got.t}`;
   if (want.t === 'l') return want.to === got.to ? null : `symlink target: want ${JSON.stringify(want.to)}, got ${JSON.stringify(got.to)}`;
@@ -103,10 +87,6 @@ export function readBack(after: ReadonlyMap<string, TreeEntry>, L: Layout, keep:
   return readTree(treeRoots(after, L), L, keep);
 }
 
-/**
- * A dir that holds a recorded entry existed, recorded or not, and a dir the replay itself made (made) is not a write;
- * neither is reported. Sockets are the engines', not judged.
- */
 function writeDiffs(want: ReadonlyMap<string, TreeEntry>, got: ReadonlyMap<string, TreeEntry>, made: readonly string[]): { path: string; w?: TreeEntry; g?: TreeEntry; why: string }[] {
   const holders = new Set<string>();
   for (const p of [...want.keys(), ...made.map((m) => m + '/x')]) for (let d = dirname(p); d.includes('/') && !holders.has(d); d = dirname(d)) holders.add(d);
@@ -126,7 +106,6 @@ function writeDiffs(want: ReadonlyMap<string, TreeEntry>, got: ReadonlyMap<strin
   return out;
 }
 
-/** got defaults to the trees read now; made = dirs the replay itself made, not the run's writes. */
 export function checkWrites(
   after: ReadonlyMap<string, TreeEntry>,
   L: Layout,
@@ -137,11 +116,6 @@ export function checkWrites(
   return writeDiffs(after, got, made).map((d) => `write ${d.path}: ${d.why}`);
 }
 
-/**
- * tree_after and tree_after_gone with every path checkWrites would report taken from got: an entry the run left is recorded
- * as left, a recorded one it did not leave is dropped (and recorded as removed when it was there before the run). The
- * paths the replay already accepts stay as recorded.
- */
 export function recordWrites(
   before: ReadonlyMap<string, TreeEntry>,
   run: Pick<RunRec, 'tree_after' | 'tree_after_gone'>,
@@ -156,7 +130,6 @@ export function recordWrites(
     const was = before.get(d.path);
     gone.delete(d.path);
     if (d.g !== undefined) {
-      // unchanged from before the run
       if (was !== undefined && entryDiff(was, d.g) === null) delete after[d.path];
       else after[d.path] = d.g;
     } else {
@@ -169,7 +142,6 @@ export function recordWrites(
   return { tree_after: sorted, tree_after_gone: [...gone].sort() };
 }
 
-/** Named *.sock: the tests' fakes, not a tmux server. */
 export function treeSockets(tree: ReadonlyMap<string, TreeEntry>): string[] {
   return [...tree].filter(([p, e]) => e.t === 's' && p.endsWith('.sock')).map(([p]) => p);
 }
@@ -185,7 +157,6 @@ function rootOf(p: string, L: Layout): string | undefined {
   return m ? fill(m[0], L) : undefined;
 }
 
-/** Leaves the disk under the tree's roots exactly the recorded tree. */
 export function syncTree(tree: ReadonlyMap<string, TreeEntry>, L: Layout): void {
   const want = new Map<string, TreeEntry>();
   const roots = new Set<string>();
@@ -214,16 +185,14 @@ export function syncTree(tree: ReadonlyMap<string, TreeEntry>, L: Layout): void 
       let same = false;
       try {
         same = lstatSync(path).isSymbolicLink() && readlinkSync(path) === to;
-      } catch {
-        // absent
-      }
+      } catch {}
       if (!same) {
         rmSync(path, { recursive: true, force: true });
         symlinkSync(to, path);
       }
     }
   }
-  // modes last, deepest first: a read-only dir must not stop the writes beneath it
+  // Modes last, deepest first: a read-only dir must not stop the writes beneath it.
   for (const [path, m] of dirs.reverse()) chmodSync(path, m);
 }
 

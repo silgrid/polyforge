@@ -94,7 +94,6 @@ test('a copy without steps or summary yet reads without errors, saving it is ref
     assert.equal(view.header, null, broken);
     assert.equal(view.errors.length, 1, broken);
   }
-  // A step whose brief is missing is still named, whatever else the draft has yet to fill in.
   const missing = await lanes.writeCopy(copy.id, { path: 'LANE.md',
     content: head("format: 1\nlane: blank\nsummary: ''\nsteps:\n  - id: work\n    run: session\n    brief: steps/work.md") });
   assert.match(missing.errors.join(), /缺少 steps\/work\.md/);
@@ -285,12 +284,10 @@ test('a lane without a recorded version shows its short hash; a repeated hash sh
   await writeLane(lanes, 'fresh', laneFiles('fresh'));
   const doc = JSON.parse(await readFile(manifestPath, 'utf8'));
   assert.equal(doc.lanes.legacy, undefined);
-  // A hand written lane with an entry whose versions do not include its hash uses the short hash.
   const fresh = await lanes.read('fresh');
   doc.lanes.fresh.versions = [{ label: '20260101.1', hash: 'sha256:' + '0'.repeat(64), savedAt: '2026-01-01T00:00:00Z' }];
   await writeFile(manifestPath, JSON.stringify(doc));
   assert.equal((await lanes.read('fresh')).versionLabel, shortHash(fresh.hash));
-  // Same hash repeated: the most recent label wins.
   doc.lanes.fresh.versions.push({ label: '20260101.2', hash: fresh.hash, savedAt: '2026-01-01T00:00:01Z' });
   await writeFile(manifestPath, JSON.stringify(doc));
   assert.equal((await lanes.read('fresh')).versionLabel, '20260101.2');
@@ -353,7 +350,6 @@ test('reconciliation removes orphan copies, keeps pending saves, deletes missing
   await mkdir(join(local, '_versions'));
   await writeFile(manifestPath, JSON.stringify(doc));
   port.setBound([pendingId, goneId, staleId]);
-  // list is pure read: it exposes the pending save but does not delete the orphan or reconcile the rest.
   const listed = await lanes.list();
   assert.equal(listed.find(row => row.name === 'pending')?.pending, true);
   assert.equal(listed.find(row => row.name === 'pending')?.versionLabel, '待完成保存');
@@ -555,10 +551,8 @@ test('readLaneDirectory validates a draft by its LANE.md header and resolves _sh
   assert.equal(read.versionLabel, shortHash(read.hash));
   const files = { ...shared, 'LANE.md': shared['LANE.md']!.replace('lane: shared-check', 'lane: draft-name') };
   assert.equal(read.hash, contentHash(files));
-  // It is not named by its directory's id instead.
   await rm(join(dir, 'LANE.md'));
   await assert.rejects(readLaneDirectory(dir), /LANE\.md/);
-  // The shared brief is read from the custom root when the draft does not carry its own copy.
   await writeFile(join(dir, 'LANE.md'), files['LANE.md']!);
   await rm(join(local, '_shared/steps/sync.md'));
   await assert.rejects(readLaneDirectory(dir), /_shared\/steps\/sync\.md|ENOENT/);

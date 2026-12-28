@@ -4,7 +4,6 @@ import { canonicalAgentAddress } from '@polyforge/contract';
 import { addressBook, stepDuty, type AddressBookEntry } from '@polyforge/messaging';
 import type { Guard } from './guard/index.ts';
 
-/** Every member step and the ticket butler; a step's duty comes from its brief's heading. */
 export function ticketAddressBook(guard: Pick<Guard, 'list' | 'members'>, root: string, wi: string): string {
   const members = guard.members(wi);
   const run = guard.list().find(row => row.wi === wi);
@@ -21,10 +20,10 @@ export function ticketAddressBook(guard: Pick<Guard, 'list' | 'members'>, root: 
       try { duty = stepDuty(readFileSync(join(root, wi, 'lane', brief), 'utf8'), step); }
       catch { duty = step; }
     }
-    try { entries.push({ member: step, address: canonicalAgentAddress(id), duty }); } catch { /* skip invalid id */ }
+    try { entries.push({ member: step, address: canonicalAgentAddress(id), duty }); } catch {}
   }
   if (members.butler) {
-    try { entries.push({ member: 'butler', address: canonicalAgentAddress(members.butler), duty: '票管家' }); } catch { /* skip invalid id */ }
+    try { entries.push({ member: 'butler', address: canonicalAgentAddress(members.butler), duty: '票管家' }); } catch {}
   }
   return addressBook(entries);
 }

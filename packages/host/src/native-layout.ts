@@ -3,9 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { parseHostVersion } from '@polyforge/contract';
 
-/** The station's terminal entry. */
 export const PTY_ENTRY = 'bin/pf-pty';
-/** In the archive's layout. */
 export const requiredFiles = Object.freeze([
   'bin/pf', 'bin/pf.mjs', 'runtime/bin/node', 'runtime/LICENSE', 'station/station.mjs',
   'station/aihub/aihub', 'station/package.json', 'station/skills/polyforge/SKILL.md', 'station/skills/output-format/SKILL.md',

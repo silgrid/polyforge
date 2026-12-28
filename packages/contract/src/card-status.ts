@@ -15,7 +15,6 @@ export const cardStatuses = [
   { value: 'start_failed', label: '没跑起来', group: 'queue' }, { value: 'queued', label: '排队中', group: 'queue' },
   { value: 'ready', label: '就绪', group: 'queue' }, { value: 'draft', label: '草稿', group: 'queue' },
 ] as const satisfies readonly { value: CardStatusValue; label: string; group: CardGroupValue }[];
-/** In the order they show. */
 export const queueSections = [
   { value: 'line', label: '排队中', statuses: ['start_failed', 'queued', 'ready'] },
   { value: 'check', label: '等你核对', statuses: ['awaiting_check'] },
@@ -27,7 +26,6 @@ export const workItemDisplayStatuses = [
   { value: 'awaiting_release', label: '等确认发布' }, { value: 'draft', label: '草稿' },
   { value: 'done', label: '已完成' }, { value: 'canceled', label: '已取消' }, { value: 'failed', label: '失败' },
 ] as const satisfies readonly { value: WorkItemDisplayStatus; label: string }[];
-/** The AIHub statuses each display filter reads before the host filters the page by display status. */
 export const displayStatusReads: Readonly<Record<WorkItemDisplayStatus, readonly string[]>> = {
   awaiting_answer: ['running', 'paused', 'wrapping'], paused: ['running', 'paused', 'wrapping'],
   stuck: ['running', 'paused', 'parked', 'wrapping'], butler_down: ['running', 'paused', 'wrapping'],
@@ -36,84 +34,56 @@ export const displayStatusReads: Readonly<Record<WorkItemDisplayStatus, readonly
   queued: ['ready'], ready: ['ready'], parked: ['parked', 'running', 'paused'], start_failed: ['ready', 'running', 'needs_owner'], wrapping: ['wrapping'], draft: ['draft'],
   done: ['done'], canceled: ['canceled'], failed: ['failed'],
 };
-/** Who of a ticket waits for its account's allowance, a step or `butler`, and when the host has it go on (ISO). */
 export type QuotaWait = { step: string; until: string };
-/** Facts the host knows about one ticket; absent fields mean the host has no such record. */
 export type LocalRunFacts = {
   wi: string; project: string; slug?: string;
   status: 'active' | 'needs_owner' | 'done' | 'fail';
   awaiting: 'butler' | 'session' | 'tool' | 'owner' | null;
   returnedToDraft: boolean; claimed: boolean; ownerPaused: boolean;
-  /** The host parked the run after its butler twice made no progress. */
   stuck?: boolean;
   unmappedReason?: string; failWhy?: string; reworkWhy?: string; finishReason?: string; step?: string;
-  /** A test command of its step waits for the host's exclusive one. */
   gated?: boolean;
   quota?: QuotaWait;
-  /** The ticket butler's process state on this host, with why it is down. */
   butler?: { state: string; reason?: string };
 };
 export type LocalManualFacts = { wi: string; project: string; slug?: string; state: string };
-/** A ticket this host is to run and has not opened: `reason` why it still waits, `failed` why its start failed. */
 export type LocalSubmittedFacts = { wi: string; project: string; slug?: string; waiting: boolean; reason?: string; failed?: string };
-/** As this host last read it. */
 export type LocalQueueFacts = {
   project: string;
-  /** `butler.auto_run`: the host starts the project's ready tickets by itself. */
   auto: boolean;
-  /** Why the host takes no ticket of the project at all: its settings cannot be used, say. */
   closed?: string;
-  /** Why the latest read of the queue failed. */
   unread?: string;
-  /**
-   * Its tickets that nobody submitted and no run took, absent until the queue is read once; `reason`: what holds one, and
-   * with auto_run why it has not started.
-   */
   tickets?: { wi: string; reason?: string }[];
 };
 export type LocalCardFacts = {
   runs: LocalRunFacts[]; manual: LocalManualFacts[]; submitted: LocalSubmittedFacts[];
   questions: string[];
-  /** Absent: the host cannot say yet. */
   queues?: LocalQueueFacts[];
 };
 export const emptyLocalCardFacts = (): LocalCardFacts => ({ runs: [], manual: [], submitted: [], questions: [] });
 export type CardStatusFacts = {
   aiStatus?: string; versionTicket?: boolean;
-  /** The host never starts it: the main session works it by hand. */
   bySession?: boolean;
   submitted?: Pick<LocalSubmittedFacts, 'waiting' | 'reason' | 'failed'>;
-  /** A ready ticket: its workflow, its predecessors not done, and its place in the project's queue on this host. */
   ready?: Pick<LocalQueueFacts, 'auto' | 'closed' | 'unread'> & {
     workflow: boolean; blockers: readonly Blocker[];
-    /** Its `waiting_on` is the owner: without a workflow, the work is done and the owner checks it. */
     waitsOnOwner?: boolean;
-    /** The queue was read; `listed`: the ticket's row in it. */
     read: boolean; listed?: { reason?: string };
-    /** An earlier run of it still lies on this host: auto_run passes it by, a submit moves the run away. */
     ran?: boolean;
   };
   hasQuestion?: boolean; manualState?: 'executing' | 'paused';
   run?: Omit<LocalRunFacts, 'wi' | 'project' | 'slug' | 'step'>;
 };
-/** What 「重试」 on a card does: submit the ticket again, or restart its butler. */
 export type CardRetry = 'submit' | 'butler';
 export type CardState = { status: CardStatusValue; group: CardGroupValue; reason?: string; retry?: CardRetry; quota?: QuotaWait };
 export type Blocker = { slug: string; status: string };
 const ended: Record<string, string> = { failed: '已失败', canceled: '已取消' };
-/** What a ticket waits for: the predecessors not done, apart those that ended and will not be. */
 export function waitingWords(blockers: readonly Blocker[]): string | undefined {
   const open = blockers.filter(({ status }) => !ended[status]).map(({ slug }) => slug);
   return [...blockers.filter(({ status }) => ended[status]).map(({ slug, status }) => `前置票 ${slug} ${ended[status]}`),
     ...(open.length ? [`等 ${open.join('、')} 完成`] : [])].join('；') || undefined;
 }
-/** Whether a ticket's card and page offer 「开跑」: only a ready one that says nothing against it. */
 export const startable = (status: string, reason?: string) => status === 'ready' && !reason;
-/**
- * A ready ticket nobody submitted. One that only waits for its owner's check comes first, whatever its queue says.
- * `ready` without a reason is one a person may start; every other one has its reason: what blocks it, that the host
- * cannot tell yet or, with auto_run, why the host has not started it.
- */
 function readyState({ workflow, waitsOnOwner, auto, closed, blockers, read, listed, unread, ran }: NonNullable<CardStatusFacts['ready']>): CardState {
   if (!workflow && waitsOnOwner) return { status: 'awaiting_check', group: 'queue', reason: '已经做完，等你核对；核对通过后关票' };
   if (!workflow) return { status: 'ready', group: 'queue', reason: '没有工作流，不能开跑：要先在会话里审查一次' };
@@ -123,7 +93,6 @@ function readyState({ workflow, waitsOnOwner, auto, closed, blockers, read, list
   return { status: 'queued', group: 'queue', reason: held ?? (ran ? '它在这台主机上停过，不会自动开跑：在会话里提交一次就接着跑'
     : listed ? '轮到时自动开跑' : unread ?? '就绪队列里还没有它，主机每分钟看一次，轮到时自动开跑') };
 }
-/** The first matching row of the status table; undefined when no row makes a card. */
 export function deriveCardStatus(facts: CardStatusFacts): CardState | undefined {
   if (facts.versionTicket) return undefined;
   const run = facts.run;
@@ -133,7 +102,6 @@ export function deriveCardStatus(facts: CardStatusFacts): CardState | undefined 
       const reason = run.status === 'fail' ? (run.finishReason ?? run.failWhy ?? '运行失败') : run.finishReason;
       return { status: 'wrapping', group: 'running', ...(reason ? { reason } : {}) };
     }
-    // Before the question: the host asks its own after this park.
     if (run.stuck) return { status: 'stuck', group: 'waiting' };
     if (facts.hasQuestion) return { status: 'awaiting_answer', group: 'waiting' };
     if (run.ownerPaused) return { status: 'paused', group: 'running' };
@@ -163,10 +131,8 @@ export function deriveCardStatus(facts: CardStatusFacts): CardState | undefined 
   return undefined;
 }
 export function deriveWorkItemState(facts: CardStatusFacts): { status: WorkItemDisplayStatus; reason?: string } {
-  // A version ticket makes no card; ready, its page follows the cards' rule.
   const card = deriveCardStatus(facts) ?? (facts.ready && readyState(facts.ready));
   if (card) {
-    // A card says these two by its `waiting` mark.
     const reason = card.reason ?? (card.status === 'queued' ? facts.submitted?.waiting ? '等空位' : '正在开跑' : undefined);
     return { status: card.status, ...(reason ? { reason } : {}) };
   }

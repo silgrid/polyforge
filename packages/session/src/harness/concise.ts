@@ -1,5 +1,3 @@
-// The one source of the output-discipline rule every agent surface carries, byte for byte the same.
-
 const conciseRuleText =
   '## Output discipline (concise, plain speech)\n\n' +
   '- Lead with the outcome: the first line of a reply states the result or the next action — no preamble, no process retelling, no sign-off.\n' +

@@ -1,9 +1,3 @@
-// The "rebuildable artifacts" row, once per Cell: the declared build directories inside terminal work items' capsules,
-// without waiting for the 14-day retention. `--prune-rebuildables` removes only a directory that passes the probe;
-// artifacts/, capsule.json, git state and local commits never move. A capsule in flight, held by a job or of unreadable
-// state, or a repository whose declaration cannot be proven, is kept and named. With the station down nothing is
-// removed.
-
 import { dirname, join } from 'node:path';
 import { DirRepos } from '@polyforge/contract/host';
 import { isRepoClone, repoCloneDir } from '@polyforge/workspace';
@@ -27,7 +21,7 @@ export async function rebuildablesCheck(r: DoctorRun, dataDir: string): Promise<
   const owners: string[] = [];
   const asked = new Set<string>();
   for (const d of dirs) {
-    if (!d.capsule) continue; // an external git dir holds no build products
+    if (!d.capsule) continue;
     caps.push(d);
     if (d.err !== '' || d.wi === '' || live.has(d.wi) || asked.has(d.wi)) continue;
     asked.add(d.wi);
@@ -81,7 +75,6 @@ export async function rebuildablesCheck(r: DoctorRun, dataDir: string): Promise<
       if (!e.isDir) continue;
       const clone = join(reposDir, e.name);
       if (!isRepoClone(clone)) continue;
-      // from the committed default branch, so an uncommitted declaration removes nothing
       let decl: Declaration | null;
       try {
         decl = await readCommitted(r.env, repoCloneDir(ws, e.name), '');

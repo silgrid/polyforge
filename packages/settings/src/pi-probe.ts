@@ -3,7 +3,6 @@ import { object as record } from '@polyforge/contract';
 
 const maxBytes = 4 * 1024 * 1024;
 
-// Loads no project extensions, creates no session, sends no prompt and tests no provider.
 export function readPi(cwd: string, piBin: string | undefined) {
   if (!piBin) return Promise.resolve(undefined);
   return new Promise<{ models: unknown; state: unknown } | undefined>(resolveResult => {

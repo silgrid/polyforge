@@ -1,5 +1,3 @@
-// The framing and the exit report of a harness process the caller spawned: a step, a task or a workstation session.
-
 export { MaxLineBytes, LineReader } from './lines.ts';
 export {
   type ExitInfo,

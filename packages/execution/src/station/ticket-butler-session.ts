@@ -12,7 +12,6 @@ import { ticketPreface } from '../addressbook.ts';
 import { readTicketHandbook, ticketButler, ticketOpen, type Guard, type TicketButlerOptions } from '../index.ts';
 import type { StationWiring } from './connect.ts';
 
-// the session turns run as this owner
 const owner = { kind: 'user' } as const;
 const handbookWaitMs = 20_000;
 async function within<T>(ms: number, task: Promise<T>): Promise<T> {
@@ -25,7 +24,6 @@ export type TicketButlerPorts = {
   c: HubEngine; station: StationWiring; guard: Guard; tokens: TokenRegistry; root: string;
   handbook: ReturnType<typeof workflow>['handbook']; park: TicketButlerOptions['park'];
   settingsNow(project: string): Partial<ProjectSettings> | undefined;
-  /** The ends under way of the butlers whose ticket is gone. */
   ending: Set<Promise<unknown>>;
 };
 
@@ -117,7 +115,6 @@ export function ticketButlerSession({ c, station, guard, tokens, root, handbook,
       }),
     ]);
     const handbooks = [...parts, projectText?.text].filter((text): text is string => typeof text === 'string' && text.length > 0).join('\n\n');
-    // A failed read is not a handbook change: without a hash the session keeps the one it has.
     const book = unread ? undefined : createHash('sha256').update(handbooks).digest('hex');
     return { handbooks, book };
   }
@@ -187,7 +184,6 @@ export function ticketButlerSession({ c, station, guard, tokens, root, handbook,
     },
   };
   function lifecycle(): SessionLifecycle {
-    // `carried`: an input took the handbooks without the project's own, which could not be read.
     let sent: string | undefined, carried = false;
     return {
       async prepare() {
@@ -273,7 +269,6 @@ export function ticketButlerSession({ c, station, guard, tokens, root, handbook,
         throw error;
       }
     }, onError });
-  /** Resolves once its session has ended, one still starting included. */
   function end() {
     clearTimeout(retry); retry = undefined;
     abort.abort();
@@ -299,12 +294,10 @@ export function ticketButlerSession({ c, station, guard, tokens, root, handbook,
   }
   return { pair, driver, wi, attach: () => attach(), start: () => driver.start(),
     async checkStuck() {
-      // A butler that is not up shows why on the card instead.
       const host = id && state === 'running' && !switching ? sessions.hosts.get(id) : undefined;
       if (guard.slots.snapshot().paused || (host && !host.held && !host.backgroundRunning)) await driver.checkStuck().catch(onError);
     },
     async restart() {
-      // A retry follows the models set since; an open conversation keeps the ones it started with.
       config = settingsNow(project) ?? config;
       clearTimeout(retry); retry = undefined; failures = 0; become('starting');
       await detach();
@@ -312,7 +305,6 @@ export function ticketButlerSession({ c, station, guard, tokens, root, handbook,
     },
     stop: end,
     remove: (force = false) => requestRemove(force),
-    /** Goes once the turn in progress ends. */
     get leaving() { return pendingRemoval; },
     view() {
       const session = id && state !== 'no-model' ? sessions.store.sessions.get(id) : undefined;

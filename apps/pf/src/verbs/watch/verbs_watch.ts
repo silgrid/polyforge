@@ -1,6 +1,3 @@
-// `pf watch`. The watch skill reads both --json forms: under --once the snapshot is re-encoded from the decoded
-// protocol.WatchSnapshot (without the run notes); under --transcript the page is the station's answer verbatim.
-
 import { watchArtifact, watchOnce, watchTranscript } from '@polyforge/execution';
 import { renderTranscript } from '@polyforge/execution';
 import { api, cli as cliTypes, decode, ERROR_CODES, marshal, protocol } from '@polyforge/contract/host';
@@ -67,7 +64,7 @@ export const watch: Verb = {
       return;
     }
     if (args.length === 1 && args[0] !== '') {
-      cli.bindRef(args[0]!); // a <project>#<seq> names its Cell in a shared directory
+      cli.bindRef(args[0]!);
       return watchOnceVerb(cli, fs, args[0]!);
     }
     if (args.length > 1) throw new Error('watch: expected one work item id (with --once)');
@@ -101,7 +98,6 @@ async function watchOnceVerb(cli: CliContext, fs: FlagSet, wi: string): Promise<
     return;
   }
   cli.stdout.write(formatOnce(snap, cli.now(), fs.number('events')));
-  // The notes live on the work item's AIHub, not in the station's snapshot: a failure to read them is a line, not an error.
   let notes: api.RunNotesList | undefined;
   let failure = '';
   try {
@@ -114,7 +110,6 @@ async function watchOnceVerb(cli: CliContext, fs: FlagSet, wi: string): Promise<
 
 const transcriptOnlyFlags = ['step', 'round', 'spawn', 'limit', 'max-chars'];
 
-/** A misplaced or out-of-range flag is refused, never dropped or clamped; DAEMON-400 is the code the station gives the same invocation. */
 function transcriptFlagsValid(fs: FlagSet): void {
   const bad = (detail: string): PfError => new PfError(ERROR_CODES.ErrDaemonBadInput, detail);
   if (!fs.on('transcript')) {

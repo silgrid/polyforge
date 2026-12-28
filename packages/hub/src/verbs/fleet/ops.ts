@@ -1,7 +1,3 @@
-// The reads behind `pf fleet live` and `pf fleet alerts`; the workstation service calls fleetLive in process. Never for
-// a step: stepctx refuses them inside a workflow step or a task agent before any request, and the station's /aihub
-// proxy refuses a step or task token.
-
 import { api, decode } from '@polyforge/contract/host';
 import { diagnosticString } from '@polyforge/kernel';
 import type { AihubClient } from '../../aihub/index.ts';
@@ -9,28 +5,20 @@ import type { AihubClient } from '../../aihub/index.ts';
 type RawJSON = Buffer;
 type Op<I, R> = (ctx: { hub: AihubClient }, input: I) => Promise<R>;
 
-/**
- * Must agree with AIHub's api.Mine*: reported = I filed it, assigned = it is assigned to me, ran = it runs on a machine
- * I operate, any = one of them.
- */
+/** Must agree with AIHub's api.Mine*. */
 export const MineValues: readonly string[] = ['any', 'reported', 'assigned', 'ran'];
 
-/** "" = no filter. */
 export interface FleetLiveInput {
-  /** a project name or id */
   project?: string;
-  /** any | reported | assigned | ran */
   mine?: string;
   machine?: string;
 }
 
-/** raw: the server's body byte for byte, for --json. */
 export interface FleetLiveResult {
   raw: RawJSON;
   live: api.FleetLive;
 }
 
-/** Before any request: nothing is sent on a refusal. */
 export function fleetLiveCheck(input: FleetLiveInput): void {
   const mine = input.mine ?? '';
   if (mine !== '' && !MineValues.includes(mine)) throw new Error(`fleet live: --mine ${diagnosticString(mine)} is not one of ${MineValues.join('|')}`);
@@ -38,7 +26,6 @@ export function fleetLiveCheck(input: FleetLiveInput): void {
 
 const text = (raw: Uint8Array | null): string => (raw ? Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength).toString('utf8') : '');
 
-/** Only the machines and jobs the key may see. */
 export const fleetLive: Op<FleetLiveInput, FleetLiveResult> = async (ctx, input) => {
   fleetLiveCheck(input);
   const body = await ctx.hub.fleetLiveRaw({ project: input.project ?? '', mine: input.mine ?? '', machine: input.machine ?? '' }) ?? Buffer.alloc(0);
@@ -51,28 +38,23 @@ export const fleetLive: Op<FleetLiveInput, FleetLiveResult> = async (ctx, input)
   return { raw: body, live };
 };
 
-/** raw: the server's body byte for byte, for --json. */
 export interface AlertsListResult {
   raw: RawJSON;
   list: api.AlertsList;
 }
 
-/** all: the cleared ones too. */
 export const alertsList: Op<{ all: boolean }, AlertsListResult> = async (ctx, input) => {
   const body = await ctx.hub.alertsRaw(input.all) ?? Buffer.alloc(0);
   const list = decode(api.AlertsList, text(body)) ?? { alerts: [] };
   return { raw: body, list };
 };
 
-/** A field set is written, an unset one keeps its value; none set only reads. */
 export interface AlertsConfigInput {
-  /** a conversation id (conv_…) or the name of a group the caller is in; "" = no team messages */
   group?: string;
   machineLostMinutes?: number;
   rateLimitMinutes?: number;
 }
 
-/** Writing needs an admin's key. */
 export const alertsConfig: Op<AlertsConfigInput, api.AlertSettings> = async (ctx, input) => {
   const cur = await ctx.hub.alertSettings();
   if (input.group === undefined && input.machineLostMinutes === undefined && input.rateLimitMinutes === undefined) return cur;
@@ -84,7 +66,6 @@ export const alertsConfig: Op<AlertsConfigInput, api.AlertSettings> = async (ctx
   });
 };
 
-/** An id as is; a name must match exactly one of the caller's groups. */
 async function groupID(hub: { listConversations(): Promise<Buffer | null> }, group: string): Promise<string> {
   if (group === '' || group.startsWith('conv_')) return group;
   const answer = decode(api.ConversationsAnswer, text(await hub.listConversations())) ?? { conversations: [] };

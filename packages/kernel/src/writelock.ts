@@ -7,16 +7,10 @@ import { parseProcStat } from './proc/index.ts';
 
 export const ConfigLockSuffix = '.wlock';
 
-/** In a lock directory, one line: `<pid> <starttime> <boot id>`. */
 export const LockOwnerFile = 'owner';
 
-/** Inside a stale lock: only the breaker whose mkdir made it may remove the lock. */
 const BreakMarker = 'break';
 
-/**
- * How long a lock directory without a readable holder record (or a break marker) may stand before it counts as left by
- * a crash: the holder writes its record right after its mkdir, so only a dead process stays there.
- */
 export const OwnerlessGraceMs = 10_000;
 
 const PollMinMs = 2;
@@ -26,17 +20,12 @@ export function writeLockDir(path: string): string {
   return path + ConfigLockSuffix;
 }
 
-/**
- * `starttime` is /proc/<pid>/stat field 22 (clock ticks since boot, decimal text), `boot`
- * /proc/sys/kernel/random/boot_id. "" = unreadable on this system (no /proc): liveness then rests on the pid alone.
- */
 export interface LockHolder {
   pid: number;
   starttime: string;
   boot: string;
 }
 
-/** null = no such process (or no /proc). */
 function procStat(pid: number): { state: string; start: string } | null {
   let s: string;
   try {
@@ -51,7 +40,6 @@ function procStat(pid: number): { state: string; start: string } | null {
 
 let bootCache: string | undefined;
 
-/** "" without /proc. */
 function bootId(): string {
   if (bootCache === undefined) {
     try {
@@ -79,7 +67,6 @@ function sameHolder(a: LockHolder, b: LockHolder): boolean {
   return a.pid === b.pid && a.starttime === b.starttime && a.boot === b.boot;
 }
 
-/** null without a readable record: the holder is between its mkdir and its record, or died there. */
 export function readLockHolder(lockDir: string): LockHolder | null {
   let text: string;
   try {
@@ -88,19 +75,18 @@ export function readLockHolder(lockDir: string): LockHolder | null {
     return null;
   }
   const nl = text.indexOf('\n');
-  if (nl < 0) return null; // a record not yet complete
+  if (nl < 0) return null;
   const f = text.slice(0, nl).split(' ');
   if (f.length !== 3 || !/^[1-9]\d*$/.test(f[0]!) || !/^\d*$/.test(f[1]!)) return null;
   return { pid: Number(f[0]), starttime: f[1]!, boot: f[2]! };
 }
 
-/** The same boot, a live pid that is not a zombie, and the same starttime. False is proof the lock is stale. */
 export function holderAlive(h: LockHolder): boolean {
   const boot = bootId();
   if (h.boot !== '' && boot !== '' && h.boot !== boot) return false;
   const st = procStat(h.pid);
   if (st !== null) {
-    if (st.state === 'Z' || st.state === 'X' || st.state === 'x') return false; // exited, not yet reaped: holds nothing
+    if (st.state === 'Z' || st.state === 'X' || st.state === 'x') return false;
     return h.starttime === '' || st.start === h.starttime;
   }
   if (hasProc()) return false;
@@ -112,7 +98,6 @@ export function holderAlive(h: LockHolder): boolean {
   }
 }
 
-/** By its last change; null = it is gone. */
 function ageMs(path: string): number | null {
   try {
     return Date.now() - fs.statSync(pathBytes(path)).mtimeMs;
@@ -124,12 +109,9 @@ function ageMs(path: string): number | null {
 function removeQuiet(path: string): void {
   try {
     fs.rmSync(pathBytes(path), { recursive: true, force: true });
-  } catch {
-    // best effort: a later writer judges what is left
-  }
+  } catch {}
 }
 
-/** Removes a stale lock directory; true = gone (by this call or already), so the caller retries its mkdir at once. */
 function takeOver(lockDir: string): boolean {
   const judged = readLockHolder(lockDir);
   if (judged !== null) {
@@ -144,36 +126,29 @@ function takeOver(lockDir: string): boolean {
     fs.mkdirSync(pathBytes(marker), { mode: 0o700 });
   } catch (err) {
     const code = codeOf(err);
-    if (code === 'ENOENT') return true; // the lock went away meanwhile
+    if (code === 'ENOENT') return true;
     if (code === 'EEXIST') {
-      // another takeover is under way, or its breaker died: a marker past the grace is removed
       const age = ageMs(marker);
       if (age !== null && age > OwnerlessGraceMs) {
         try {
           fs.rmdirSync(pathBytes(marker));
-        } catch {
-          // someone else removed it first
-        }
+        } catch {}
       }
     }
     return false;
   }
-  // under the marker, remove only the lock judged stale: a fresh one has a live holder or is younger than the grace
   const again = readLockHolder(lockDir);
   const same = judged === null ? again === null : again !== null && sameHolder(again, judged);
   if (!same) {
     try {
       fs.rmdirSync(pathBytes(marker));
-    } catch {
-      // the lock went away with it
-    }
+    } catch {}
     return false;
   }
   removeQuiet(lockDir);
   return true;
 }
 
-/** Answers the record written. */
 async function acquire(path: string, lockDir: string, signal: AbortSignal | undefined): Promise<LockHolder> {
   ensureParent(dirname(path));
   const me = selfHolder();
@@ -188,7 +163,7 @@ async function acquire(path: string, lockDir: string, signal: AbortSignal | unde
       try {
         isDir = fs.lstatSync(pathBytes(lockDir)).isDirectory();
       } catch {
-        continue; // gone again: retry the mkdir
+        continue;
       }
       if (!isDir) throw fileError('mkdir', lockDir, { code: 'ENOTDIR' });
       if (takeOver(lockDir)) {
@@ -209,7 +184,6 @@ async function acquire(path: string, lockDir: string, signal: AbortSignal | unde
   }
 }
 
-/** Only if it is still this holder's. */
 function release(lockDir: string, me: LockHolder): void {
   const h = readLockHolder(lockDir);
   if (h === null || !sameHolder(h, me)) return;
@@ -217,11 +191,10 @@ function release(lockDir: string, me: LockHolder): void {
 }
 
 export interface WriteLockOptions {
-  /** gives up waiting for a live holder: the lock is not taken and fn does not run */
   signal?: AbortSignal;
 }
 
-/** The cross-process lock is not reentrant; callers must serialize writes to the same path. */
+/** Not reentrant: callers must serialize writes to the same path. */
 export async function withWriteLock<T>(path: string, fn: () => T | Promise<T>, opts: WriteLockOptions = {}): Promise<T> {
   const lockDir = writeLockDir(path);
   const me = await acquire(path, lockDir, opts.signal);

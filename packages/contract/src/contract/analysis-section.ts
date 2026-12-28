@@ -1,10 +1,8 @@
 import { trimRightASCII } from '@polyforge/kernel';
 import { trimSpace } from '../whitespace.ts';
 
-// A case-insensitive heading also accepts the long s (U+017F).
 const analysisHeadingRe = /^##[\t\n\f\r ]+(?:[aA][nN][aA][lL][yY][sSſ][iI][sSſ]\b|分析)/;
 
-/** The first section under heading, up to the next heading of level one or two; a line inside a code block is no heading. */
 export function sectionSpan(lines: string[], heading: RegExp): { start: number; end: number } | null {
   let fenced = false;
   let start = -1;
@@ -22,7 +20,6 @@ export function isAnalysisHeading(line: string): boolean {
   return analysisHeadingRe.test(trimSpace(line));
 }
 
-/** Only the first analysis section counts; an unpaired code block mark above it does not hide it. */
 export function analysisText(doc: string): { text: string; found: boolean } {
   const lines = doc.split('\n');
   const at = lines.findIndex(isAnalysisHeading);

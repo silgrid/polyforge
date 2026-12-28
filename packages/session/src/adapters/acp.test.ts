@@ -28,7 +28,7 @@ async function environment(t: TestContext) {
   await chmod(executable, 0o700);
   const active: Runtime[] = [];
   t.after(async () => {
-    for (const runtime of active) { try { await runtime.close(); } catch { /* already closed */ } }
+    for (const runtime of active) { try { await runtime.close(); } catch {} }
     await rm(root, { recursive: true, force: true, maxRetries: 5 });
   });
   function adapter(config: { args?: readonly string[]; env?: Record<string, string>; policy?: AcpPolicy;

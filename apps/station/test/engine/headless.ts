@@ -5,7 +5,6 @@ import type { EngineLaunch, EngineOptions } from '../../src/engine/index.ts';
 import { stationServices } from '../../src/services.ts';
 import { workspaceRootsOf } from '../../src/station.ts';
 
-/** The services of an engine that serves its socket and no pages. */
 export function headless(launch: EngineLaunch, opts: EngineOptions) {
   const root = resolve(opts.cwd, launch.dataDir || opts.env.POLYFORGE_DATA_DIR || join(opts.home, '.local/share/polyforge'));
   const state = join(root, 'station');

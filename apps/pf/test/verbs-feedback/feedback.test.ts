@@ -1,5 +1,3 @@
-// The gh here is always a fake one.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -137,7 +135,6 @@ test('issue with a secret-shaped item is refused CORE-422 naming the item; send 
   }
 });
 
-/** A HOME whose ~/.local/bin/gh is `script`; what the script writes to $HOME/<name> is read back with `got`. */
 function fakeGh(dir: string, script: string) {
   const home = join(dir, 'home');
   mkdirSync(join(home, '.local', 'bin'), { recursive: true });
@@ -188,7 +185,7 @@ test('issue --submit without a working gh answers the link', T, async () => {
     mkdirSync(none);
     const signIn = 'To get started with GitHub CLI, please run:  gh auth login';
     const signedOut = fakeGh(sc.dir, `echo '${signIn}' >&2\necho 'or set GH_TOKEN' >&2\nexit 4\n`);
-    // more than a pipe holds: a gh that exits without reading it breaks the pipe
+    // More than a pipe holds: a gh that exits without reading it breaks the pipe.
     const d: fb.Draft = { summary: 'long', items: [{ id: 'log', label: 'Log tail', content: '字'.repeat(60_000) }] };
     const input = { stdin: JSON.stringify(d) };
     for (const [home, reason] of [[none, '.+'], [signedOut.home, signIn]] as const) {

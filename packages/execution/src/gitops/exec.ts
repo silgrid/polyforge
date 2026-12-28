@@ -10,7 +10,7 @@ function timeoutLabel(ms: number): string {
 
 export { ctxError, environ, isDeadline };
 
-/** env null = the process environment. Pinned to the C locale, since git's output is parsed. */
+/** Pinned to the C locale: git's output is parsed. */
 export function cEnv(env: readonly string[] | null): string[] {
   const src = env ?? environ();
   const out: string[] = [];
@@ -22,7 +22,6 @@ export function cEnv(env: readonly string[] | null): string[] {
   return out;
 }
 
-/** The formatted message, git's stdout, and the run error as cause (for exit-code checks). */
 export class GitError extends Error {
   readonly stdout: string;
   constructor(msg: string, stdout: string, cause: Error) {
@@ -32,13 +31,11 @@ export class GitError extends Error {
   }
 }
 
-/** out is filled on failure too. */
 export interface GitResult {
   out: string;
   err: GitError | null;
 }
 
-/** Looks along the cause chain; -1 when it is not an exit error. */
 export function exitCode(err: unknown): number {
   for (let e: unknown = err; e instanceof Error; e = e.cause) {
     if (e instanceof ExitError) return e.exitCode;
@@ -50,15 +47,11 @@ export function wrapError(prefix: string, err: Error): Error {
   return new WrappedError(prefix, err);
 }
 
-/** timeoutMs 0 = unbounded. */
 export function runGit(timeoutMs: number, env: readonly string[] | null, dir: string, ...args: string[]): Promise<GitResult> {
   return runGitCtx(null, timeoutMs, env, dir, ...args);
 }
 
-/**
- * When either the signal or the timeout ends, the whole git process group is killed (git spawns remote helpers and
- * pack-objects), so a hung remote cannot hold the work item's lock forever.
- */
+/** The whole group: git spawns remote helpers and pack-objects, and a hung one would hold the work item's lock. */
 export async function runGitCtx(
   signal: AbortSignal | null,
   timeoutMs: number,

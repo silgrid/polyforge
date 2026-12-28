@@ -12,9 +12,7 @@ export interface CapsuleOptions {
   sessionID(wi: string): string | undefined;
   history(id: string): unknown[];
   log(line: string): void;
-  /** A push failure the caller keeps in memory for the card's reason. */
   onPushFailed?(wi: string, reason: string): void;
-  /** A successful push clears an earlier push failure reason (not the close failure). */
   onPushSucceeded?(wi: string): void;
 }
 
@@ -36,8 +34,6 @@ export class Capsule {
     return secret && { ...this.#git, secret };
   }
 
-  // The claim already owns a frozen lane in the destination. Keep a partial clone and its
-  // ledger invisible to recovery until the carrier checkouts and pin have succeeded.
   async checkout(signal?: AbortSignal) {
     const opts = this.#current();
     if (!opts) throw new Error('Capsule requires a claim');

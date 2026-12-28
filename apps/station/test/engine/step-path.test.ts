@@ -1,6 +1,3 @@
-// doctor reads the station's effective PATH, which carries the owner's ~/.local/bin first (src.ts withUserBin); the
-// process's own PATH does not. A fake `go` there stands for the owner's own install. Run it in a network namespace
-// (tools/netns-run.sh).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawn } from 'node:child_process';
@@ -77,7 +74,6 @@ test('command_path unset: step_path is the PATH the station hands its engine, so
   assert.equal(status.command_path, env.PATH, 'unset, the in-process commands run under the engine environment\'s PATH');
   assert.equal(status.step_path, env.PATH);
 
-  // From a shell whose PATH lacks ~/.local/bin.
   const { stdout } = await promisify(execFile)(process.execPath, ['--conditions=source', '--input-type=module', '-e',
     `import { main } from ${JSON.stringify(PF_MAIN)}; await main(process.argv.slice(1));`, '--', '--json', 'doctor'], {
     cwd: ws, timeout: 90_000, maxBuffer: 16 * 1024 * 1024,
@@ -102,7 +98,6 @@ for (const [platform, added] of [['darwin', '/opt/homebrew/bin:'], ['linux', '']
     await mkdir(join(home, 'ws'));
     const config = join(home, 'config.toml');
     await writeFile(config, '[hub.default]\nserver = "http://127.0.0.1:9"\n', { mode: 0o600 });
-    // The platform is the test's; at its end the process says the PATH its harness lookups read.
     const preload = `Object.defineProperty(process, 'platform', { value: '${platform}' });
       process.on('exit', () => process.stdout.write('PATH=' + process.env.PATH + '\\n'));`;
     const child = spawn(process.execPath, ['--conditions=source', '--import', `data:text/javascript,${encodeURIComponent(preload)}`, STATION,

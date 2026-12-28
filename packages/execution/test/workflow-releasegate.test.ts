@@ -1,5 +1,3 @@
-// The release lane's resolver replays the same vectors (conformance/tables/release-gate.json).
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -139,31 +137,22 @@ test('release gate: a finished, green, settled milestone passes items 1–5', { 
 test('release gate: each item fails on its own and the report names it', { timeout: 10_000 }, () => {
   const fails = (inp: GateInputs) => evaluateReleaseGate(inp).items.filter((i) => !i.ok).map((i) => i.id);
   const base = world();
-  // 1 and 3: a parked ticket of the milestone waits for a person
   const parked = world({ milestoneItems: [...base.milestoneItems, { id: 'wi_3', slug: 'p#3', status: 'parked', milestone: 'v2' }] });
   assert.deepEqual(fails(parked), ['1', '3']);
   assert.match(evaluateReleaseGate(parked).items[2]!.details.join('\n'), /p#3：parked/);
-  // 1 only: a running ticket waits for nobody
   assert.deepEqual(fails(world({ milestoneItems: [...base.milestoneItems, { id: 'wi_3', slug: 'p#3', status: 'running', milestone: 'v2' }] })), ['1']);
   assert.deepEqual(evaluateReleaseGate(parked).blockers, ['p#3']);
   assert.equal(evaluateReleaseGate(parked).milestoneFinished, false);
-  // 1: a second open version ticket of the milestone
   assert.deepEqual(fails(world({ milestoneItems: [...base.milestoneItems, { id: 'wi_r2', status: 'draft', milestone: 'v2', attrs: { release: { milestone: 'v2' } } }] })), ['1']);
-  // 1: not a version ticket at all
   assert.deepEqual(fails(world({ release: { ...base.release, attrs: {} } })), ['1']);
-  // 2: the latest batch is red
   assert.deepEqual(fails(world({ batches: [...base.batches, { id: 'wi_b2', status: 'done', attrs: { integration_batch: { branch: 'main', result: 'red', closed_at: '2026-12-07T11:00:00Z', main: { app: 'b'.repeat(40) } } } }] })), ['2']);
-  // 2: an open known red; then the same red under an expired waiver
   const red = (waived?: object): GateWorkItem => ({ id: 'wi_f', status: 'done', attrs: { known_red: { branch: 'main', state: waived ? 'waived' : 'open', ...(waived ? { waived } : {}) } } });
   assert.deepEqual(fails(world({ knownReds: [red()] })), ['2']);
   assert.deepEqual(fails(world({ knownReds: [red({ reason: 'r', by: 'u', until: '2026-12-07T11:00:00Z' })] })), ['2']);
   assert.deepEqual(fails(world({ knownReds: [red({ reason: 'r', by: 'u', until: '2026-12-08T00:00:00Z' })] })), []);
-  // 3: a ticket waiting for a person's answer; the version ticket itself is not counted
   assert.deepEqual(fails(world({ milestoneItems: [...base.milestoneItems, { id: 'wi_3', slug: 'p#3', status: 'needs_owner', milestone: 'v2' }] })), ['1', '3']);
   assert.deepEqual(fails(world({ release: { ...base.release, status: 'needs_owner' }, milestoneItems: [{ ...base.release, status: 'needs_owner' }, base.milestoneItems[1]!] })), []);
-  // 4: an untagged ruling
   assert.deepEqual(fails(world({ release: { ...base.release, content: '## 已定\n- 一条\n' } })), ['4']);
-  // 5: a manual check without a record fails; any record of it passes, whatever its mark; unreadable notes fail
   const manual: GateWorkItem = { id: 'wi_4', slug: 'p#4', status: 'done', milestone: 'v2', content: '## 验收\n- AC1 x\n- AC2 y [人工核对: review]\n' };
   const rec: GateNote = { id: 'n2', work_item_id: 'wi_4', title: '人工核对 AC2: y', state: 'open' };
   assert.deepEqual(fails(world({ milestoneItems: [...base.milestoneItems, manual] })), ['5']);
@@ -191,9 +180,7 @@ test('release gate 2c: a landed ticket of the milestone must be in a finished ba
     batch('wi_b2', 'main', 'running', [{ sha: 'a2', ticket: 'p#3', tickets: ['p#3'], how: 'record', at: '' }]),
   ];
   assert.deepEqual(unbatchedLandings(items, batches, 'main'), ['p#3：落地了，但 main 上还没有一批包含它']);
-  // a landing of several tickets counts for each of them
   assert.deepEqual(unbatchedLandings(items, [...batches, batch('wi_b3', 'main', 'done', [{ sha: 'a3', ticket: 'p#9', tickets: ['p#9', 'p#3'], how: 'message', at: '' }])], 'main'), []);
-  // a batch whose record keeps no landings: not judged
   const old = unbatchedLandings(items, [batch('wi_b0', 'main', 'done', undefined), ...batches], 'main');
   assert.equal(old.length, 1);
   assert.match(old[0]!, /^p#3：落地是否进了批次判不了（1 个批次/);
@@ -204,7 +191,6 @@ test('release gate 2d: after the freeze every landing came through a lane', { ti
   const batch = (id: string, closed: string, landings: unknown): GateWorkItem =>
     ({ id, status: 'done', attrs: { integration_batch: { branch: 'main', result: 'green', closed_at: closed, main: { app: 'a'.repeat(40) }, ...(landings === undefined ? {} : { landings }) } } });
   const l = (sha: string, how: string, at: string, tickets: string[] = ['p#2']) => ({ sha, ticket: tickets[0] ?? '', tickets, how, at });
-  // the landing's own time decides
   assert.deepEqual(frozenLandings([batch('wi_b', '2026-12-07T12:00:00Z', [
     l('aaaaaaaa1', 'message', '2026-12-07T09:00:00Z'),
     l('bbbbbbbb1', 'record', '2026-12-07T11:00:00Z'),
@@ -214,10 +200,8 @@ test('release gate 2d: after the freeze every landing came through a lane', { ti
     'wi_b cccccccc：封版后的落地没有经车道（message，p#2）',
     'wi_b dddddddd：封版后的落地没有经车道（none，无票）',
   ]);
-  // no time: the batch's close decides (conservative), before the freeze it is not judged
   assert.deepEqual(frozenLandings([batch('wi_b', '2026-12-07T12:00:00Z', [l('aaaaaaaa1', 'message', '')]), batch('wi_a', '2026-12-07T09:00:00Z', [l('eeeeeeee1', 'message', '')])], 'main', frozen),
     ['wi_b aaaaaaaa：封版后的落地没有经车道（message，p#2）']);
-  // an unreadable time, and a batch after the freeze without landings: not judged
   assert.deepEqual(frozenLandings([batch('wi_b', '2026-12-07T12:00:00Z', [l('ffffffff1', 'record', 'noon')]), batch('wi_c', '2026-12-07T12:00:00Z', undefined)], 'main', frozen), [
     'wi_b ffffffff：落地时间 noon 读不出来',
     'wi_c：封版后的批次没有落地清单，判不了',
@@ -244,6 +228,5 @@ test('release gate: plan entries are set in place, the section added before the 
   const bare = setPlanEntries('## 范围\n\nx\n\n## 已定\n\n- a【照发】\n', { branch: 'trunk' });
   assert.equal(bare, '## 范围\n\nx\n\n## 版本计划\n\n- 主线分支：trunk\n- 加票截止：\n- 下一版：\n\n## 已定\n\n- a【照发】\n');
   assert.match(setPlanEntries('just text', { next: 'v9' }), /^just text\n\n## 版本计划\n\n- 主线分支：\n- 加票截止：\n- 下一版：v9\n$/);
-  // a line the section lacks is added after its last entry
   assert.equal(setPlanEntries('## 版本计划\n\n- 主线分支：main\n\n## 已定\n', { next: 'v3' }), '## 版本计划\n\n- 主线分支：main\n- 下一版：v3\n\n## 已定\n');
 });

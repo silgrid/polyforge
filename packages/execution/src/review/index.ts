@@ -1,12 +1,8 @@
-// Reach: POST /ticket/review is the user face's only. The guard refuses a step, a task and a butler token DAEMON-403
-// before the handler; the route's AIHub calls run on the Cell's own client.
-
 import { socket } from '@polyforge/contract';
 import { bindSocket, type Hub, type Route, type SocketRegistrar } from '@polyforge/contract/host';
 import type { CellTaskFace } from '../analysis/index.ts';
 import { ticketReviewRoute, type ReviewPorts } from './ticket-review.ts';
 
-/** The face's gate lets a review in flight finish at shutdown. */
 export interface ReviewDeps {
   face(c: Hub): CellTaskFace;
   ports(c: Hub): ReviewPorts;

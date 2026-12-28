@@ -1,6 +1,3 @@
-// The CLI and the station's pages both call these ops, each with its own context: a check an op makes cannot be bypassed by
-// calling the station directly.
-
 import { socket } from '@polyforge/contract';
 import { GoRawJSON, WrappedError, diagnosticString } from '@polyforge/kernel';
 import { marshal, protocol } from '@polyforge/contract/host';
@@ -17,28 +14,20 @@ export const taskList: Op<void, RawJSON, AihubClient> = async ctx => ctx.station
 export const taskShow: Op<{ id: string }, RawJSON, AihubClient> = async (ctx, input) =>
   ctx.station(socket.getTaskShow, { params: { id: input.id } });
 
-/** The view (no action), or exactly one action on one step. */
 export interface OverrideInput {
-  /** the work item (an id or <project>#<seq>) */
   wi: string;
-  /** the step the action applies to (required with an action) */
   step?: string;
-  /** --models: the overlay model chain, comma-separated ("" = not given) */
   models?: string;
   clearModels?: boolean;
   skip?: boolean;
   unskip?: boolean;
-  /** --param: <name>=<value> ("" = not given) */
   param?: string;
-  /** --clear-param: the param whose override is cleared ("" = not given) */
   clearParam?: string;
-  /** the operator recorded on the change ("" = the caller, ctx.identity.user) */
   by?: string;
 }
 
 export type OverrideResult = { kind: 'view'; raw: RawJSON } | { kind: 'write'; raw: RawJSON; req: protocol.OverrideWriteRequest };
 
-/** Runs before any request, so a refusal sends nothing; null for the view. */
 export function overrideRequest(input: OverrideInput, user: string): protocol.OverrideWriteRequest | null {
   const step = input.step ?? '';
   const setModels = (input.models ?? '') !== '';

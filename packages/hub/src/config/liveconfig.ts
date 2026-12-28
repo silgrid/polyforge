@@ -5,7 +5,6 @@ function substringRules(pats: readonly string[] | null): RegExp[] | null {
   return pats === null ? null : pats.map(p => new RegExp(p.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'), 'iu'));
 }
 
-/** A reload replaces snapshots; a claim holding the previous settings must not follow the edit. */
 export class LiveState {
   private mapping: Plan;
   private claudeBin: string;

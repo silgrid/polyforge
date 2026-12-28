@@ -1,7 +1,4 @@
-// The page's service worker (/app/sw.js), for installability (Android Chrome, the iPhone Home Screen) and a faster
-// start only. It never answers outside /app/, and a navigation goes to the host first, so the API, the event stream,
-// logins and uploads never come from its cache.
-// `version` is index.html's hash: a new page is a new script, which takes over at once and drops the old caches.
+// Never answers outside /app/, and a navigation goes to the host first: the API, logins and uploads must not come from a cache.
 
 export function appWorker(version: string): string {
   if (!/^[a-f0-9]{16}$/.test(version)) throw new TypeError('Invalid app worker version.');

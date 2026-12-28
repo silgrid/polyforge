@@ -14,9 +14,6 @@ function fail(message: string, detail?: string): never {
   throw new StepFailure('agy-install', message, detail);
 }
 
-// The command is agy; antigravity is the harness id this installer serves. The new version is unpacked and answers its
-// version before the managed directory and ~/.local/bin/agy switch, so a failure leaves the previous installation in
-// place.
 export const agyCommandName = 'agy';
 export const agyManagedLink = '../share/pf-antigravity/current/agy';
 const scratchPrefix = '.pf-agy-';
@@ -24,7 +21,6 @@ const maxManifestBytes = 1024 * 1024;
 const maxTarballBytes = 512 * 1024 * 1024;
 const managedRootName = 'pf-antigravity';
 
-/** The official flat per-platform shape, or the controlled package-keyed one. */
 export type AgyManifest = {
   version: string;
   url?: string;
@@ -52,18 +48,15 @@ const platformKeys: Readonly<Record<string, Readonly<Record<string, string>>>> =
   linux: { x64: 'linux-x64', arm64: 'linux-arm64' },
   darwin: { x64: 'darwin-x64', arm64: 'darwin-arm64' },
 };
-/** Undefined where the controller publishes none. */
 export function agyPackageKey(platform: string, arch: string): string | undefined {
   return platformKeys[platform]?.[arch];
 }
 
-/** The official names differ from the package keys above. */
 const officialManifestFiles: Readonly<Record<string, string>> = {
   'linux-x64': 'linux_amd64', 'darwin-arm64': 'darwin_arm64',
 };
 const officialManifestBase = 'https://antigravity-cli-auto-updater-974169037036.us-central1.run.app';
 
-/** Undefined where none is published. */
 export function agyManifestUrl(platform: NodeJS.Platform, arch: string, base = officialManifestBase): string | undefined {
   const key = agyPackageKey(platform, arch);
   const file = key ? officialManifestFiles[key] : undefined;

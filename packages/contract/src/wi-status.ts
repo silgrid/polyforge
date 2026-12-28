@@ -1,6 +1,3 @@
-// The statuses of conformance/tables/wi-status.json, which test/wi-status.test.ts holds equal, with the pages' labels.
-
-/** In display order: the unfinished ones first. */
 export const workItemStatuses = [
   { value: 'draft', label: '草稿' },
   { value: 'needs_owner', label: '等你确认' },
@@ -14,5 +11,4 @@ export const workItemStatuses = [
   { value: 'failed', label: '失败', terminal: true },
 ] as const;
 
-/** The work item runs no more. */
 export const terminalWorkItemStatuses: readonly string[] = workItemStatuses.filter(s => 'terminal' in s).map(s => s.value);

@@ -7,7 +7,6 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { GoRawJSON, PfError } from '@polyforge/kernel';
 import { Guard, Slots, type LandingOptions } from '../../src/guard/index.ts';
 
-/** AIHub's refusal of a lease that ran out, as its client throws it. */
 const expired = () => new PfError('CORE-409', 'lease landing/r expired', new GoRawJSON('{"reason":"LEASE_LOST"}'));
 
 async function setup(t: TestContext, renewMs = 10000) {
@@ -200,7 +199,6 @@ test('AIHub away for a moment keeps the lock and its refusal ends it', { timeout
     state.denied = away;
     const seen = state.renewals;
     await until(() => state.renewals >= seen + 3, 'it stopped renewing');
-    // A merge still asks AIHub itself, so it does not go ahead on a lock nobody confirms.
     await assert.rejects(g.landing.check('a'));
     assert.deepEqual(events, []);
   }
@@ -232,12 +230,10 @@ for (const [name, waits] of [['has the lock', false], ['queues for it', true]] a
     const { g, create, state, holders, root } = await setup(t);
     if (waits) holders.set('r/main', 'another host');
     assert.equal(await g.landing.enter('a', ['r']), !waits);
-    // AIHub answers so to every release and lookup of a ticket this machine holds no session of.
     state.release = state.lookup = new PfError('AUTH-403', 'machine m does not hold the current session of a', new GoRawJSON('{"reason":"LEASE_SESSION_NOT_HELD"}'));
     const restarted = create();
     await restarted.recover();
     await g.landing.leave('a');
-    // Nobody renews the lease, so it runs out.
     holders.clear();
     for (const guard of [g, restarted]) {
       assert.equal(await guard.landing.enter('b', ['r']), true);

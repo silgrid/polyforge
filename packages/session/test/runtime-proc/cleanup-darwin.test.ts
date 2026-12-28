@@ -1,5 +1,4 @@
 // carries: packages/session/src/runtime/proc/procinfo_darwin.ts packages/session/src/runtime/proc/cleanup.ts
-// Against real processes: the ps stand-in prints them as macOS does (helpers.ts onMac).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -11,7 +10,6 @@ import { alive, groupMembers, marked, onMac, owning, readPid, runMarker, until }
 
 const linux = { skip: process.platform !== 'linux', timeout: 30_000 };
 
-/** One command in the harness's own group, one in a new group, and one whose shell exits at once. */
 const harnessJS = `
 const { spawn } = require('node:child_process');
 const { writeFileSync } = require('node:fs');
@@ -35,7 +33,7 @@ for (const detached of [true, false]) {
     const strangers = [o.start('/bin/sleep', ['300']).pid!,
       o.start(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { env: marked(wiID, daemonID, { PF_STEP_TOKEN: 'next' }) }).pid!];
     const [plain, group, orphan] = [await readPid(files.PLAIN), await readPid(files.GROUP), await readPid(files.ORPHAN)];
-    t.after(() => { for (const pid of [plain, -group, orphan]) { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } } });
+    t.after(() => { for (const pid of [plain, -group, orphan]) { try { process.kill(pid, 'SIGKILL'); } catch {} } });
     assert.ok(await until(async () => (await groupMembers(group)).length === 2, 20_000));
 
     noteStepProcesses({ PF_STEP_TOKEN: stepToken }, harness.pid);

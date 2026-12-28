@@ -38,7 +38,6 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     if (options.workspaces?.disabledAt(cwd)) return 'disabled';
     return 'active';
   };
-  /** The owner's name for it, else the head of its first message. */
   function calledBy({ title, firstMessage }: Session): { name?: string; auto?: string } {
     const words = (readLetter(firstMessage ?? '')?.text ?? firstMessage ?? '').replace(/\s+/gu, ' ').trim();
     return { ...(title && { name: title }), ...(words && { auto: Array.from(words).slice(0, 40).join('') }) };
@@ -58,7 +57,6 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       const id = topic.slice('session/'.length);
       if (kind === 'session.row') {
         mailbox.sessionRow(id, data);
-        // The service judges the turn after it told of its end: one that waits for its allowance is not over.
         if (data.type === 'agent_settled' || data.type === 'prompt_done') queueMicrotask(() => recheckForSession(id));
         return;
       }
@@ -134,7 +132,6 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     butler(profile, wi) {
       const connection = hubs.get(profile), run = connection && runOf(connection, wi);
       if (!connection) return undefined;
-      // A ticket this host let go of may run on another one: AIHub knows.
       if (connection.claims?.sessionID(wi) === undefined) return run?.status === 'done' ? 'ended' : undefined;
       if (!run || returnedToDraft(run)) {
         const project = connection.claims.projectOf?.(wi);
@@ -162,14 +159,12 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
           const free = service.hostFor(session).openingAvailable();
           if (free && !ready) {
             ready = await question();
-            // Meanwhile the draft may have been stopped, or the session begun something else.
             continue;
           }
           const admitted = ready && service.admit({ id, ...ready, sendId, source: 'user' });
           const result = admitted instanceof Promise ? await admitted : admitted;
           if (result?.outcome === 'refused') throw new PfError('', result.detail ?? result.reason);
           if (result?.outcome === 'accepted') {
-            // The reply may take hours: its images are not held meanwhile.
             ready = undefined;
             answering = true;
             try {
@@ -178,7 +173,6 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
               return await result.turn.done;
             } finally { answering = false; }
           }
-          // The session is busy: the message waits here for its end.
           await new Promise<void>(resolve => {
             const off = service.onAvailable(id, 'user', () => { off(); resolve(); });
           });
@@ -188,7 +182,6 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     },
     changed: ({ id, state }) => { bus.publish(topics.drafts, 'draft.changed', { id, state }); } });
   const directory = createDirectory(() => {
-    // Each lookup reads config.toml, and the sessions share a few directories.
     const places = new Map<string, { workspace?: string; state: ReturnType<typeof workspaceState> }>();
     const sessionRows = [...service.store.sessions.values()].map(session => {
       let place = places.get(session.cwd);
@@ -199,7 +192,6 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
         id: session.id, harness: session.harness, cwd: session.cwd,
         ...(session.title && { title: session.title }),
         ...(session.archived && { archived: true }),
-        // What runs now: the flag on disk also stays set for a turn the host's stop cut off.
         inFlight: service.hosts.get(session.id)?.status().running === true,
         ...(model && { model: model.provider ? `${model.provider}/${model.id}` : model.id }),
         lastActiveAt: new Date(service.store.lastMessageAt(session)).toISOString(),

@@ -1,8 +1,4 @@
-// Work items a session on this host works by hand: AIHub's normal claim, held here without a capsule or a driver,
-// closed by `pf wrap`. The record holds the session secret, so its file is 0600. It is written before every hub call
-// whose answer may be lost, and a start finishes what a crash left half done.
-// Each work item's operations run one at a time; the table is read and written with no await in between. Only the user
-// face reaches these: a step or task token is refused DAEMON-403.
+// Written before every hub call whose answer may be lost; read and written with no await in between. Holds the secret: 0600.
 
 import { randomBytes, createHash } from 'node:crypto';
 import { readFile, rename } from 'node:fs/promises';
@@ -24,11 +20,9 @@ export interface SessionClaim {
   work_item_id: string;
   slug: string;
   project: string;
-  /** the secret: never answered on any route */
   session_id: string;
   state: string;
   claimed_at: string;
-  /** where the ticket goes back to when AIHub never took the claim */
   was?: string;
 }
 
@@ -45,7 +39,6 @@ export interface SessionClaimsOpts {
   now?(): Date;
 }
 
-/** An answer below 500: nothing was committed. */
 function refused(err: unknown): boolean {
   const pe = asPfError(err);
   return pe !== null && pe.httpStatus < 500;
@@ -61,7 +54,6 @@ export class SessionClaims {
   readonly #recs = new Map<string, SessionClaim>();
   readonly #turns = new Map<string, Promise<unknown>>();
   #saving = Promise.resolve();
-  /** work items a claim is being made for: the auto-pull leaves them alone */
   readonly #taking = new Set<string>();
 
   constructor(o: SessionClaimsOpts) {
@@ -73,7 +65,6 @@ export class SessionClaims {
     return this.#o.now?.() ?? new Date();
   }
 
-  /** The turns of one work item run one at a time. */
   #turn<T>(wi: string, f: () => Promise<T>): Promise<T> {
     const prev = this.#turns.get(wi) ?? Promise.resolve();
     const next = prev.catch(() => {}).then(f);
@@ -85,12 +76,11 @@ export class SessionClaims {
   }
 
   #save(): Promise<void> {
-    // Different tickets share one journal; an older write must never land last.
+    // Different tickets share one journal: an older write must never land last.
     const body = JSON.stringify({ version: 1, claims: [...this.#recs.values()] }, null, 2) + '\n';
     return this.#saving = this.#saving.catch(() => {}).then(() => writeAsync(this.#path, Buffer.from(body), 0o600));
   }
 
-  /** No file reads as no claims; an unreadable one is set aside and logged. */
   async load(): Promise<void> {
     let raw: string;
     try {
@@ -111,9 +101,6 @@ export class SessionClaims {
     for (const c of doc.claims) if (typeof c.work_item_id === 'string' && typeof c.session_id === 'string') this.#recs.set(c.work_item_id, c);
   }
 
-  /**
-   * Finishes what a crash left half done: a claim whose answer was lost, a wrap past wrapping, a claim ended elsewhere.
-   */
   async reconcile(onGone?: (wi: string) => void): Promise<void> {
     for (const wi of [...this.#recs.keys()]) {
       await this.#turn(wi, async () => {
@@ -156,7 +143,6 @@ export class SessionClaims {
     return this.#recs.has(wi);
   }
 
-  /** The auto-pull skips it. */
   taking(wi: string): boolean {
     return this.#taking.has(wi) || this.#recs.has(wi);
   }
@@ -171,11 +157,6 @@ export class SessionClaims {
       .catch((err: unknown) => this.#o.log(`daemon: session claim ${c.slug || c.work_item_id}: the current step was not marked at the hub (best effort): ${errorText(err)}`));
   }
 
-  /**
-   * One with no workflow is named the main session's (sessionLane) first. One still in preparation moves to ready, as
-   * `pf submit` does; approve is a maintainer's approval. A refused claim puts it back where it was; one already held
-   * answers the same claim.
-   */
   async claim(spelled: string, approve = false): Promise<SessionClaim> {
     const wi = await this.#o.hub.getWorkItem(spelled);
     const id = wi.id;
@@ -196,13 +177,11 @@ export class SessionClaims {
       try {
         let cur = await this.#o.hub.getWorkItem(id);
         if (!cur.bundle_name?.trim()) {
-          // Kept when the claim is refused: the ticket stays the main session's and the same command goes on.
           await this.#o.hub.patchWorkItem(id, { expected_updated_at: cur.updated_at, bundle_name: sessionLane });
           cur = await this.#o.hub.getWorkItem(id);
         }
         const waited = cur.status === wistatus.StatusDraft || cur.status === wistatus.StatusNeedsOwner;
         if (waited) await moveToReady(this.#o.hub, cur, approve, 'pf submit --session');
-        // A repeated claim finds the ticket ready by the first one's move.
         const was = waited ? cur.status : held?.was;
         const c: SessionClaim = {
           work_item_id: id, slug: cur.slug ?? '', project: cur.project ?? '', session_id: randomBytes(32).toString('hex'),
@@ -237,7 +216,6 @@ export class SessionClaims {
     });
   }
 
-  /** Unless something moved it meanwhile. Answers why it did not go back. */
   async #goBack(id: string, to: string, why: string): Promise<unknown> {
     try {
       await this.#o.hub.transitionWorkItem(id, { from: wistatus.StatusReady, to, note: `pf submit --session: ${why}` });
@@ -254,7 +232,6 @@ export class SessionClaims {
     return c;
   }
 
-  /** Force-ended, or a stale record: the claim is dropped. */
   async #endedElsewhere(c: SessionClaim, err: unknown): Promise<never> {
     let matches = true;
     try {
@@ -281,7 +258,6 @@ export class SessionClaims {
       throw err;
     }
     crashAt('session.wrapping');
-    // the wrap's marks need the session, which done ends
     try {
       const list = await this.#o.hub.workItemNotes(c.work_item_id);
       for (const note of list.notes ?? []) {
@@ -303,7 +279,6 @@ export class SessionClaims {
     await this.#save();
   }
 
-  /** Repeating it after a crash finishes it. */
   wrap(wi: string): Promise<SessionClaim> {
     return this.#turn(wi, async () => {
       const c = this.#need(wi);
@@ -320,7 +295,6 @@ export class SessionClaims {
     });
   }
 
-  /** The session stays held at the hub. */
   pause(wi: string): Promise<SessionClaim> {
     return this.#turn(wi, async () => {
       const c = this.#need(wi);
@@ -356,7 +330,6 @@ export class SessionClaims {
     });
   }
 
-  /** By the AIHub route a step's note takes: it checks that this host holds the session. */
   note(wi: string, a: { kind: string; title: string; body: string; evidence: string }): Promise<api.RunNote> {
     return this.#turn(wi, async () => {
       const c = this.#need(wi);

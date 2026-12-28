@@ -27,9 +27,7 @@ async function host(t: TestContext) {
   const env = { HOME: root, PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1' };
   const factory = join(root, 'package/workflows'), custom = join(root, 'data/custom-workflows');
   const items = new Map<string, Item>();
-  // Only the default Cell takes the launch's git remote: a ticket goes back to draft there.
   const hubs = ['default', 'two'];
-  // More jobs at once than the tickets here; the default follows the machine's processors.
   let config = '[host]\nmax_jobs = 8\n';
   for (const name of hubs) {
     const hub = await recordingHub(t, ({ uri, body }) => {
@@ -84,7 +82,6 @@ async function host(t: TestContext) {
     return answer;
   }
   const lane = (hub: string, wi: string) => join(root, 'data/cells', hub, 'capsules', wi, 'lane');
-  /** Answers the pin the AIHub holds and the brief frozen for it. */
   async function run(hub: string, wi: string, bundle: string) {
     const item = items.get(wi) ?? { id: wi, project: `p-${hub}`, slug: `p-${hub}#1`, seq: 1, goal: 'test', bundle_name: bundle, status: '' };
     item.status = 'ready';
@@ -159,7 +156,6 @@ test('AC2: a ticket claimed before the upgrade that stopped for its owner goes o
   const old = await f.run('default', 'wi_stop', 'sample');
   await f.stop('default', 'wi_stop', old.expect);
   await f.ship('second');
-  // As a claim from before the content library: the ticket's directory has the only copy.
   await rm(join(f.custom, '_versions'), { recursive: true });
   await f.restart();
   const again = await f.answer('default', 'wi_stop');

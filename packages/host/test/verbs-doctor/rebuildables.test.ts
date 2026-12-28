@@ -19,7 +19,6 @@ afterEach(async () => {
 const T = { timeout: 60_000 };
 const env = process.env;
 
-/** Its own HOME, no system config. */
 function g(dir: string, ...args: string[]): string {
   return execFileSync('git', args, { cwd: dir, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_GLOBAL: '/dev/null' }, stdio: ['ignore', 'pipe', 'pipe'] });
 }
@@ -45,7 +44,6 @@ test('TestParseGCDeclaration', T, () => {
   assert.throws(() => parseDeclaration('rebuild_dir=build\nkeep_dir=secrets\n'), { message: 'capsule-gc declaration line 2 (keep_dir=secrets): not a rebuild_dir line' });
 });
 
-/** conf is the committed declaration ("" = none). */
 function gcClone(conf: string): string {
   const src = t.dir();
   g(src, '-c', 'init.defaultBranch=main', 'init', '-q');
@@ -133,14 +131,13 @@ test('TestGCDeclaredDirRemove', T, async () => {
   assert.equal(g(clone, 'status', '--porcelain'), status);
   assert.equal(g(clone, 'rev-list', '--all', '--not', '--remotes'), unpushed);
   assert.equal(g(clone, 'rev-parse', 'HEAD').trim(), head);
-  remove(clone, 'build/dist'); // idempotent
+  remove(clone, 'build/dist');
   const outside = join(dirname(clone), 'outside');
   write(join(outside, 'keep.txt'), 5);
   assert.throws(() => remove(clone, '../outside'), /path escapes from parent/);
   lstatSync(join(outside, 'keep.txt'));
 });
 
-/** conf is the declaration ("" = none). */
 function rgcSrc(conf: string): string {
   const src = t.dir();
   g(src, '-c', 'init.defaultBranch=main', 'init', '-q');
@@ -171,7 +168,6 @@ function rgcCapsule(f: Fixture, name: string, wi: string, src: string, repo: str
 }
 const rebuildables = async (f: Fixture, ...args: string[]) => find((await doctorJSON(f.env, ...args)).doc, 'rebuildable artifacts');
 
-/** Each path with its kind; a file's size and sha256. */
 function snapshot(root: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const p of walk(root)) {
@@ -323,7 +319,6 @@ test('TestW145PruneKeepsSetAsideCapsuleWithUnmergedCommits', T, async () => {
   assert.ok(row.detail.includes(`${capsuleDir} (demo: commits on no remote-tracking ref)`), row.detail);
 });
 
-/** One station whose /aihub answers per Cell. */
 async function w20Retention() {
   const root = t.dir('c8-w20r-');
   const cfgDir = join(root, 'xdg', 'polyforge');

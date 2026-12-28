@@ -1,6 +1,5 @@
 import { harnessFacts } from '@polyforge/contract';
 import { claudeIsolationEnv } from '@polyforge/contract/host';
-// Judged against fake harness scripts, never a real model.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -115,7 +114,6 @@ test('a task refuses ACP protocols and never falls back to Pi or reuses session 
   await assert.rejects(r.innerArgv({ harness: 'acp', model: 'm', effort: '' }), /task does not support acp/);
 });
 
-// The manager walks the candidates by the class: a transient one retries the same candidate, anything else moves on.
 test('a failed run is classified by the step classifier the station binds: 503/429 transient, an unknown model model-class', opts, async (t) => {
   const classify = (rules: { transient: RegExp[] | null; model: RegExp[] | null } | null) =>
     (f: RunExitFacts): string => classifyExitFacts(f, rules);
@@ -134,7 +132,6 @@ test('a failed run is classified by the step classifier the station binds: 503/4
   const r = await fakePi(t, 'cat >/dev/null\necho \'gateway hiccup E777\' >&2\nexit 1\n', { classify: classify({ transient: [/E777/], model: null }) });
   const out = await r.run(never, await piSpec(t, 100));
   assert.equal((out.err as RunFailure).failureCause, 'upstream_transient');
-  // Without a classifier the manager moves on.
   const bare = await fakePi(t, 'cat >/dev/null\necho \'503 Service Temporarily Unavailable\' >&2\nexit 1\n');
   assert.equal(((await bare.run(never, await piSpec(t, 100))).err as RunFailure).failureCause, '');
 });
@@ -277,13 +274,11 @@ async function loadRecordings(): Promise<Recording[]> {
   return out;
 }
 
-/** The binary as `claude`, the env sorted. */
 function profile(cmd: { args: string[]; env: Record<string, string> }): { argv: string[]; env: string[] } {
   const env = Object.entries(cmd.env).filter(([k]) => k.startsWith('CLAUDE_CODE_') || k === 'DISABLE_AUTOUPDATER').map(([k, v]) => `${k}=${v}`).sort();
   return { argv: ['claude', ...cmd.args], env };
 }
 
-/** The init frame names the Agent tool Task. */
 function toolSurfaceDiff(initTools: string[], declared: string): { missing: string[]; extra: string[] } {
   const got = new Map<string, number>();
   for (let n of initTools) {
@@ -334,7 +329,6 @@ test('TestClaudeTaskInitToolsEqualDeclared (the standard profile; the read-only 
     const { CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG: dialog, ...env } = (await r.command(spec, 'pftk_x')).env;
     assert.equal(dialog, '1', 'not in the recordings');
     const p = profile({ ...await r.command(spec, 'pftk_x'), env });
-    // --include-partial-messages streams token deltas only.
     assert.equal(p.argv.filter((a) => a === '--include-partial-messages').length, 1, mode.name);
     const argv = p.argv.filter((a) => a !== '--include-partial-messages');
     const matched = recs.filter((rec) => JSON.stringify(rec.argv) === JSON.stringify(argv) && JSON.stringify(rec.env) === JSON.stringify(p.env));
@@ -414,7 +408,6 @@ echo '{"type":"message_end","message":{"role":"assistant","content":[{"type":"te
   const claims = tokens.resolve('Bearer ' + tokenKV.slice('PF_TASK_TOKEN='.length));
   assert.deepEqual(claims, { cell: 'cell-g6', wi: '', step: 'task_00000000000000e8', round: 0, spawnN: 2, kind: 'task' });
   assert.ok(environ.includes('PF_TASK_ID=task_00000000000000e8') && environ.includes('PF_DAEMON_ID=m-g6') && environ.includes('PF_DAEMON_SOCKET=/data/station.sock'));
-  // As an addition, not as an inherited copy.
   assert.ok(environ.includes('POLYFORGE_CONFIG_DIR=/state/config'), 'no POLYFORGE_CONFIG_DIR');
   assert.ok(environ.includes('PF_STATION_WORKSPACES=["/workspace/osp-ws"]'), 'no PF_STATION_WORKSPACES');
   await writeFile(release, '');
@@ -426,7 +419,6 @@ echo '{"type":"message_end","message":{"role":"assistant","content":[{"type":"te
 
 test('TestTaskAgentHasNoControllingTerminal (the station on a pty: `script` gives it one)', opts, async (t) => {
   const probe = join(repoRoot, 'packages/session/test/task/ctty-probe.ts');
-  // Nothing of this machine's own config is reachable.
   const home = await tempDir(t);
   const r = spawnSync('script', ['-qec', `${process.execPath} --conditions=source ${probe}`, '/dev/null'], {
     cwd: join(repoRoot, 'packages/session'), encoding: 'utf8', timeout: 30_000,

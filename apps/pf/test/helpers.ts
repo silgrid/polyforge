@@ -1,5 +1,3 @@
-// The command tests' bench: pf run in process, and a fake host on a unix socket.
-
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -22,7 +20,6 @@ export class Sink {
   }
 }
 
-/** env is the whole environment over a fresh home; process.env is swapped for the run because the settings read it. */
 export async function runPf(argv: string[], env: Record<string, string>, opts: { stdin?: string | Buffer; cwd?: string; now?: () => Date } = {}): Promise<{ code: number; stdout: string; stderr: string }> {
   const root = mkdtempSync(join(tmpdir(), 'pf-run-'));
   const home = join(root, 'home');
@@ -65,7 +62,6 @@ export interface FakeStation {
   close(): Promise<void>;
 }
 
-/** Answers by a function, or from a table of "METHOD /path" (404 for the rest). */
 export async function fakeStation(answers: Handler | Record<string, Answer | Handler>): Promise<FakeStation> {
   const dir = mkdtempSync(join(tmpdir(), 'pf-st-'));
   const socket = join(dir, 'polyforge.sock');
@@ -91,10 +87,8 @@ export async function fakeStation(answers: Handler | Record<string, Answer | Han
   };
 }
 
-/** The answer of a host that maps no workspace. */
 export const noIndex: Answer = { body: '{"profiles":[],"index":[]}' };
 
-/** A workspace mapped to the project "polyforge" in a config of its own. */
 export async function scratch() {
   const dir = mkdtempSync(join(tmpdir(), 'pf-ws-'));
   const ws = join(dir, 'ws');

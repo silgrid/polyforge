@@ -1,6 +1,3 @@
-// The TS side of conformance/tables/wi-status.json; test/wi-status.test.ts holds the two equal. The engine's own
-// verdict words (a close's stop_reason, a capsule's workflow_status) are another vocabulary.
-
 import { terminalWorkItemStatuses } from '../wi-status.ts';
 
 export const StatusDraft = 'draft';
@@ -14,43 +11,28 @@ export const StatusDone = 'done';
 export const StatusCanceled = 'canceled';
 export const StatusFailed = 'failed';
 
-/** In display order: preparation, run, wrap-up, then the terminal ones. */
 export const Statuses = [StatusDraft, StatusNeedsOwner, StatusReady, StatusRunning, StatusPaused, StatusParked,
   StatusWrapping, StatusDone, StatusCanceled, StatusFailed] as const;
 export type Status = (typeof Statuses)[number];
 
-/** The work item is read-only. */
 export const TerminalStatuses = terminalWorkItemStatuses;
-/** The lane may still be bound or changed. */
 export const PrepStatuses: readonly string[] = [StatusDraft, StatusNeedsOwner, StatusReady];
 
 export function isTerminal(s: string): boolean {
   return TerminalStatuses.includes(s);
 }
-/** A live session holds the work item. */
 export function isHeld(s: string): boolean {
   return s === StatusRunning || s === StatusPaused || s === StatusWrapping;
 }
 
-/** A work item's source (who filed it): human, ai or butler; rows filed before the butler may carry schedule:<name>. */
 export const SourceAI = 'ai';
 export const SourceButler = 'butler';
 
-/** The dependency kinds; only blocks holds a work item back. */
 export const DependencyKinds = ['blocks', 'supersedes', 'related', 'fixes', 'follows_up'] as const;
 
-/** The reserved attrs key of a held work item's current step, written only by the daemon holding its session. */
 export const CurrentStepKey = 'current_step';
-/**
- * The reserved attrs key naming whose host should claim a work item ({user, reason: "fixes:<culprit>"}): a step whose
- * hub.attrs lists it writes it, the claim clears it.
- */
 export const ClaimForKey = 'claim_for';
 
-/**
- * Whether a person must approve the work item before it runs: an agent's filing, and the butler's unless it is a fix a
- * step filed for what it found (it names whose host claims it).
- */
 export function approvalNeeded(source: string, attrs: Record<string, unknown> | null | undefined): boolean {
   if (source === SourceAI) return true;
   return source === SourceButler && (attrs?.[ClaimForKey] ?? null) === null;

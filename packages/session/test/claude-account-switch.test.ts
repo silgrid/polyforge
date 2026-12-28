@@ -37,7 +37,6 @@ function host(t: TestContext) {
       return id;
     },
     say: (id: string, text: string) => service.turn(user, { id, text, source: 'user' }),
-    /** A notice by its source. */
     page: (id: string) => service.store.history(id, 100).messages.flatMap(message => {
       const { role, source, content } = message as { role: string; source?: string; content?: { text: string }[] };
       return content ? [[source ?? role, content[0]!.text]] : [];
@@ -141,7 +140,6 @@ test('while the old process goes, a deletion is refused and leaves the session u
     else await assert.rejects(h.service.erase(user, { id, removeWorktrees: false }), { httpStatus: 409 });
     h.tell('gone');
     if (stop) {
-      // Once the prompt is given up no start comes after it.
       await assert.rejects(submitted, { httpStatus: 409 });
       assert.equal(h.starts().length, 1);
     } else {

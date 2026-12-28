@@ -1,5 +1,3 @@
-// A model candidate `<harness>:<model>[:<effort>]`, read here once for pf, the host service and the page.
-// conformance/tables/candidate-vectors.json pins every reading below.
 import { trimSpace } from './whitespace.ts';
 import type { HarnessPicks, ModelRef } from './harness-options.ts';
 
@@ -9,7 +7,6 @@ export const claudeEfforts = ['low', 'medium', 'high', 'xhigh', 'max'];
 export const candidateHarnesses = ['pi', 'claude', 'antigravity'] as const;
 export type CandidateHarness = (typeof candidateHarnesses)[number];
 
-/** The purposes a harness can serve; each table keyed by this must list every purpose. */
 export type HarnessUse = 'interactive' | 'step' | 'butler' | 'task';
 
 export type HarnessFacts = {
@@ -20,10 +17,6 @@ export type HarnessFacts = {
   readonly effortFlag: string | null;
   readonly uses: Readonly<Record<HarnessUse, boolean>>;
   readonly install: 'npm' | 'agy' | 'external';
-  /**
-   * The harness's own account, signed in to on the host; false when it has none. `ownerOnly`: a paired phone neither
-   * reads nor changes it. `several`: further ones can be added, and one of them all is in use.
-   */
   readonly account: false | { readonly signOut: boolean; readonly ownerOnly: boolean; readonly several: boolean };
   readonly model: { readonly requiresProvider: boolean; readonly effortTiming: 'runtime' | 'catalog' };
   readonly features: {
@@ -64,25 +57,14 @@ export const isCandidateHarness = (value: unknown): value is CandidateHarness =>
 
 export const isEffort = (value: string): boolean => piEfforts.includes(value);
 
-/**
- * How a reader splits and judges a candidate. pf's own reading is the default: any word of the closed set ends the
- * model as its effort, and two efforts or one its harness does not accept are refused. `efforts: 'harness'` splits off
- * only the harness's own words (`claude:x:minimal` is the model `x:minimal`), as the butler picks a session's model;
- * `strict: false` refuses only a missing prefix, an unknown harness and an empty model.
- */
 export type CandidateReading = { efforts?: 'closed-set' | 'harness'; strict?: boolean };
 
 export type CandidateRefusal = 'no-prefix' | 'unknown-harness' | 'no-model' | 'two-efforts' | 'effort-not-accepted';
 
-/**
- * One read candidate (`effort` '' when none is given), or why it is refused: `raw` is the trimmed input, `harness`
- * the prefix read, `effort` the trailing effort and `other` the second effort before it.
- */
 export type CandidateRead =
   | { ok: true; harness: CandidateHarness; model: string; effort: string }
   | { ok: false; refusal: CandidateRefusal; raw: string; harness: string; effort: string; other: string };
 
-/** Whitespace around the whole and around each part is ignored. */
 export function readCandidate(s: string, { efforts = 'closed-set', strict = true }: CandidateReading = {}): CandidateRead {
   const raw = trimSpace(s);
   const refuse = (refusal: CandidateRefusal, harness = '', effort = '', other = ''): CandidateRead =>
@@ -109,10 +91,6 @@ export function readCandidate(s: string, { efforts = 'closed-set', strict = true
   return { ok: true, harness, model, effort };
 }
 
-/**
- * A session's picks: the model, split into provider and ID where the harness requires a provider, and the effort;
- * undefined without a model ID.
- */
 export function candidatePicksOf({ harness, model, effort }: { harness: CandidateHarness; model: string; effort: string }):
   { harness: CandidateHarness; requested: { model: ModelRef; effort?: string } } | undefined {
   const slash = harnessFacts[harness]?.model.requiresProvider ? model.indexOf('/') : -1;
@@ -131,13 +109,8 @@ export function candidatePicks(candidate: string): { harness: CandidateHarness; 
 export const candidateString = (c: { harness: string; model: string; effort?: string }) =>
   `${c.harness}:${c.model}${c.effort ? `:${c.effort}` : ''}`;
 
-/** A model ID the page may send as a candidate's model: no whitespace, no control character, not a flag. */
 const modelId = /^[A-Za-z0-9][A-Za-z0-9._/@+:-]{0,199}$/;
 
-/**
- * A candidate the page sends as parts (`{ harness, model, effort? }`, nothing else): a model ID that pf reads back as
- * the same model, so it does not end in an effort word, and an effort of the harness's own.
- */
 export function isCandidateParts(value: unknown): value is { harness: CandidateHarness; model: string; effort?: string } {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
   const { harness, model, effort, ...rest } = value as Record<string, unknown>;

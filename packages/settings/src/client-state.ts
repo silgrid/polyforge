@@ -3,8 +3,6 @@ import { object as record } from '@polyforge/contract';
 import { PfError } from '@polyforge/kernel';
 import { moveAside, readSmallFile, writeFileAtomic } from './state-file.ts';
 
-// The /app/ page keeps its UI state here, not in browser storage, so a desktop window with a memory-only profile gets
-// it back after a restart. The page decides what each key means.
 const fileName = 'client-state.json';
 export const maxClientStateRequestBytes = 128 * 1024;
 const maxFileBytes = 256 * 1024;
@@ -20,7 +18,6 @@ function shallowEnough(value: unknown, depth: number): boolean {
   return depth < maxDepth && Object.values(value).every(item => shallowEnough(item, depth + 1));
 }
 
-/** `null` is the delete marker, never a value. */
 function refusal(value: unknown): PfError | undefined {
   if (value === null || !shallowEnough(value, 0)) return new PfError('HTTP-400', '界面状态的值无效。');
   if (Buffer.byteLength(JSON.stringify(value)) > maxValueBytes) return new PfError('HTTP-413', '界面状态的单个值过大。');
@@ -29,8 +26,6 @@ function refusal(value: unknown): PfError | undefined {
 type Data = Record<string, unknown>;
 type Stored = { values: Data; damaged: boolean };
 
-// A file that is not valid as a whole is still read entry by entry; `damaged` asks the next write to move it aside
-// instead of overwriting it.
 function load(path: string): Stored {
   const file = readSmallFile(path, maxFileBytes);
   if (file.kind === 'missing') return { values: {}, damaged: false };
@@ -38,7 +33,7 @@ function load(path: string): Stored {
   let data: Data | undefined;
   if (file.kind === 'file') {
     try { data = record(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(file.bytes))); }
-    catch { /* unreadable JSON */ }
+    catch {}
   }
   if (!data) return { values: {}, damaged: true };
   const values: Data = {};
@@ -59,10 +54,7 @@ export function createClientState(state: string) {
     read(): Data {
       return { state: load(path).values };
     },
-    /**
-     * A value replaces its key, `null` removes it, and every other key keeps what another window saved. Read, merge and
-     * rename run without yielding, so concurrent requests cannot interleave.
-     */
+    /** Read, merge and rename must not yield: concurrent requests would interleave. */
     write(patch: Data): Data {
       const entries = Object.entries(patch);
       if (!entries.length) throw new PfError('HTTP-400', '请求未包含界面状态。');
@@ -80,7 +72,6 @@ export function createClientState(state: string) {
       const text = `${JSON.stringify(values)}\n`;
       if (Buffer.byteLength(text) > maxFileBytes) throw new PfError('HTTP-413', '界面状态过大。');
       try {
-        // Keep the damaged bytes for inspection; the valid entries carry over into the new file.
         if (damaged) moveAside(path);
         writeFileAtomic(path, text);
       } catch { throw new PfError('HTTP-503', saveFailure); }

@@ -2,31 +2,21 @@ import { closeSync, fstatSync, openSync, readSync, realpathSync, statSync, const
 import { relative, resolve, sep } from 'node:path';
 import { isWithin } from '../common.ts';
 
-/**
- * `Agent{input_files}` (PROTOCOL.md §11.2), adapted from an MIT source (../SOURCE.md). The files go in front of the child's
- * first prompt, so the subagent need not read them itself. Each path must resolve, links followed, to a regular UTF-8 text
- * file inside the parent session's cwd. A child model with a small context window lowers the size limit to a tenth of it,
- * at about four characters a token, as Pi estimates.
- */
-
 export const MAX_INPUT_FILES = 8;
 export const MAX_INPUT_BYTES = 512 * 1024;
 const CHARS_PER_TOKEN = 4;
 const CONTEXT_WINDOW_SHARE = 10;
 
 export interface InputFile {
-  /** Relative to the parent's cwd, with `/`. */
   path: string;
   content: string;
 }
 
 export interface InputLimits {
   maxBytes?: number;
-  /** Set when its window set `maxBytes`: the refusal names it. */
   model?: string;
 }
 
-/** The flat limit when the window is unknown or large. */
 export function inputLimits(model: { provider?: string; id?: string; contextWindow?: unknown } | undefined): InputLimits {
   const window = model?.contextWindow;
   if (typeof window !== 'number' || !Number.isFinite(window) || window <= 0) return {};
@@ -34,7 +24,6 @@ export function inputLimits(model: { provider?: string; id?: string; contextWind
   return maxBytes < MAX_INPUT_BYTES ? { maxBytes, model: `${model?.provider ?? '?'}/${model?.id ?? '?'}` } : {};
 }
 
-/** The shape only: {@link loadInputFiles} reads the paths. */
 export function parseInputFiles(value: unknown): string[] | undefined {
   if (value === undefined) return undefined;
   if (!Array.isArray(value) || value.some(item => typeof item !== 'string')) throw new Error('Agent: input_files must be a list of file paths');
@@ -46,7 +35,6 @@ export function parseInputFiles(value: unknown): string[] | undefined {
 
 const kib = (bytes: number) => bytes < 1024 ? `${bytes}-byte` : `${Math.floor(bytes / 1024)} KiB`;
 
-/** Throws an Error whose message is for the model. */
 export function loadInputFiles(cwd: string, paths: readonly string[], limits: InputLimits = {}): InputFile[] {
   const maxBytes = limits.maxBytes ?? MAX_INPUT_BYTES;
   if (paths.length > MAX_INPUT_FILES) throw new Error(`Agent: input_files accepts at most ${MAX_INPUT_FILES} files`);
@@ -67,7 +55,6 @@ export function loadInputFiles(cwd: string, paths: readonly string[], limits: In
     if (!statSync(file).isFile()) throw new Error(`Agent: input path is not a regular file: ${requested}`);
     if (seen.has(file)) continue;
     seen.add(file);
-    // Opened without blocking (a file swapped for a FIFO) and checked again once open.
     const fd = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK);
     let buffer: Buffer;
     try {

@@ -12,10 +12,6 @@ import { extensionsRoot, extensionTools, piHome, pis, processEnv, real, subagent
 const unknownAgent = '00000000-0000-4000-8000-000000000000';
 const usersOf = (request: Wire) => (request.messages as Wire[]).filter(message => message.role === 'user').map(textOf);
 
-/**
- * A request is the parent's when it offers Agent, a probe's when its first user message is a probe, a child's
- * otherwise. `nested` is the command the nested child runs in bash.
- */
 async function answer(state: { hung: boolean; nested: string }, request: Wire, { res, chunk, say, call }: Reply) {
   const messages = request.messages as Wire[];
   const last = messages[messages.length - 1];
@@ -29,7 +25,6 @@ async function answer(state: { hung: boolean; nested: string }, request: Wire, {
       return say(`child done; users=${JSON.stringify(users)}`);
     }
     if (task === 'child final') {
-      // It takes 1.5 s: a steer meanwhile lands in the final step.
       if (users.length === 1) {
         chunk({ role: 'assistant', content: 'thinking… ' });
         await delay(1_500);
@@ -65,7 +60,7 @@ const childrenOf = (pid: number) => readFileSync(`/proc/${pid}/task/${pid}/child
 
 for (const { bin, version } of pis) {
   let binPath = bin;
-  if (real) try { binPath = bin.includes('/') ? bin : execFileSync('sh', ['-c', `command -v ${bin}`], { encoding: 'utf8' }).trim(); } catch { /* as given */ }
+  if (real) try { binPath = bin.includes('/') ? bin : execFileSync('sh', ['-c', `command -v ${bin}`], { encoding: 'utf8' }).trim(); } catch {}
   test(`Pi ${version} (${bin}): steer from the model and the page at the next step; unknown id; abort; child crash; no nesting; nothing installed`, {
     skip: !real, timeout: 180_000,
   }, async t => {
@@ -81,7 +76,6 @@ for (const { bin, version } of pis) {
     for (const value of handshakes) assert.equal(value.protocol, 2);
     assert.deepEqual(handshakes.find(value => value.polyforgeExtension === 'subagents')!.tools, subagentTools);
 
-    // Both steers arrive together after the tool, which runs to its end.
     let from = await rpc.prompt('agent bg steps');
     const started = rpc.toolEnds('Agent', from)[0];
     assert.equal(started.isError, false, JSON.stringify(started.result));
@@ -114,7 +108,6 @@ for (const { bin, version } of pis) {
     await rpc.idle();
     await assert.rejects(steerPiSubagent(rpc.id, agentId, 'too late'), { httpStatus: 409 });
 
-    // The child still gets it, in one more round before it finishes.
     from = await rpc.prompt('agent bg final');
     const finalId = /Started background agent ([0-9a-f-]{36})/.exec(textOf(rpc.toolEnds('Agent', from)[0].result))![1];
     await rpc.until(() => requests.some(request => usersOf(request)[0] === 'child final') || undefined, 'the final child\'s request');
@@ -133,7 +126,6 @@ for (const { bin, version } of pis) {
     await rpc.idle();
     from = rpc.events.length;
     const hangPrompt = rpc.request({ type: 'prompt', message: 'agent hang' });
-    // A foreground agent writes its running entry too (it is in the page's running list and takes steers).
     await rpc.until(() => rpc.entries('polyforge.subagent', from).find(entry => entry.status === 'running' && entry.background === false), 'hanging agent');
     assert.equal((await hangPrompt).success, true);
     await delay(300);
@@ -148,7 +140,6 @@ for (const { bin, version } of pis) {
     const fgEntries = rpc.entries('polyforge.subagent', from);
     assert.deepEqual(fgEntries.map(entry => [entry.status, entry.background]), [['running', false], ['stopped', false]]);
 
-    // As the OOM killer would: only this child's run fails.
     from = await rpc.prompt('agent bg hang');
     const bg = await rpc.until(() => rpc.entries('polyforge.subagent', from).find(entry => entry.status === 'running'), 'bg hang running');
     const [childPi] = await rpc.until(() => { const kids = childrenOf(bg.childPid); return kids.length ? kids : undefined; }, 'the child Pi');
@@ -175,9 +166,7 @@ for (const { bin, version } of pis) {
     assert.ok(probe, 'the nested Pi asked the model');
     assert.deepEqual(toolsOf(probe), ['read'], 'the nested Pi registered no subagent tool');
 
-    // A terminal's Pi in the same HOME, without -e.
     await rpc.close();
-    // Asynchronously: the fixture model answers from this process.
     const plainPi = spawn(bin, ['--mode', 'json', '-p', '--offline', '--no-session', '--no-approve', '--tools', ['read', ...extensionTools].join(','),
       'plain probe'], { cwd, env: { PATH: process.env.PATH, ...env }, stdio: 'ignore' });
     const [plainCode] = await Promise.race([once(plainPi, 'exit'), delay(30_000).then(() => ['timeout'])]);

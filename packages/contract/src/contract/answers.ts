@@ -1,15 +1,11 @@
-// Reads a pf op's answer, as the cli views it.
-
 import { wrongKind } from './gojson.ts';
 
-/** The document's own fields; a null document has none. */
 function fields(doc: unknown, name: string): Record<string, unknown> {
   if (doc === null) return {};
   if (typeof doc !== 'object' || Array.isArray(doc)) throw wrongKind(name, 'an object', doc);
   return doc as Record<string, unknown>;
 }
 
-/** The string fields among `keys`; a null one is left out. */
 export function answerStrings<K extends string>(value: unknown, keys: readonly K[], name: string) {
   const out: Partial<Record<K, string>> = {};
   const from = fields(value, name);

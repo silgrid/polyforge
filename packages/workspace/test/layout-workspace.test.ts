@@ -1,5 +1,4 @@
-// Times are whole seconds (nowSec): utimes takes a double of seconds, so only those land exactly, and "a batch exactly
-// at the boundary" must be exact.
+// Whole seconds: utimes takes a double, so only those land exactly on the boundary.
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
@@ -42,12 +41,10 @@ const SEC = 1_000_000_000n;
 const HOUR = 3600n * SEC;
 const DAY = 24n * HOUR;
 
-/** Truncated to a whole second, in Unix nanoseconds. */
 function nowSec(): bigint {
   return BigInt(Math.floor(Date.now() / 1000)) * SEC;
 }
 
-/** For a whole-second at. */
 function chtimes(p: string, atNs: bigint): void {
   const s = Number(atNs / SEC);
   fs.utimesSync(p, s, s);
@@ -94,7 +91,6 @@ test('TestInitKeepsHumanPartAndManagedListing: inserted into the managed listing
   writeFile(path.join(ws, ClaudeNotes), old);
   assert.equal(init(ws).notes_file, 'updated');
   assert.equal(readFile(path.join(ws, ClaudeNotes)), want);
-  // another version's opening marker opens the block all the same
   const versioned = (text: string) => text.replace(ManagedOpen, '<!-- polyforge:managed:version="0.9" -->');
   writeFile(path.join(ws, ClaudeNotes), versioned(orig));
   assert.equal(init(ws).notes_file, 'inserted');
@@ -117,7 +113,6 @@ test('a refresh rewrites only an outdated section', (t) => {
   const after = fs.statSync(file, { bigint: true });
   assert.deepEqual([after.mtimeNs, after.ino], [before.mtimeNs, before.ino], 'an up-to-date file was written');
 
-  // no notes file, no managed block, a block whose layout section somebody took out, no workspace
   for (const body of [undefined, '# mine\n', ManagedOpen + '\nlisting\n' + ManagedClose + '\n']) {
     const other = tempDir(t);
     if (body !== undefined) writeFile(path.join(other, AgentsNotes), body);
@@ -170,7 +165,6 @@ function mtimeOnly(t: TestContext): void {
   });
 }
 
-/** Every path's mtime is set to at. */
 function scratchBatch(ws: string, name: string, atNs: bigint): void {
   const p = path.join(ws, ScratchDir, name);
   writeFile(path.join(p, 'data.bin'), 'x');
@@ -229,7 +223,6 @@ test('scratch/keep is never stale, stray or pruned', (t) => {
   for (const prune of [false, true]) assert.deepEqual(scratch(ws, now, prune), { stale: [], stray: [], skipped: [] }, `prune=${prune}`);
   assert.deepEqual(fs.readdirSync(path.join(ws, ScratchDir, ScratchKeepDir), { recursive: true }).sort(), ['loose.sh', 'tools', 'tools/data.bin']);
 
-  // the name taken by a file or a symlink is no keep directory
   for (const occupy of [(p: string) => writeFile(p, 'x'), (p: string) => fs.symlinkSync(path.join(ws, ScratchDir, ScratchKeepDir), p)]) {
     const other = tempDir(t);
     fs.mkdirSync(path.join(other, ScratchDir));
@@ -302,7 +295,6 @@ test('a batch is not walked past its first fresh entry', (t) => {
     }
     chtimes(p, old);
   };
-  // a ctime cannot be backdated: count the paths looked at, judge by mtime alone
   let seen = 0;
   mtimeOnly(t);
   scratchSeams.changeTime = () => {
@@ -538,7 +530,6 @@ test('task scratch creates scratch/tasks/<id>/ and scratch/raw/<yyyy-mm-dd-hhmms
   assert.equal(raw.length, 1, 'the raw batch was not created');
   assert.match(raw[0]!, /^\d{4}-\d{2}-\d{2}-\d{6}-tk_1-[0-9a-f]+$/);
   assert.equal(rawDir, path.join(ws, ScratchDir, ScratchRawDir, raw[0]!));
-  // the task dir is reused, a new raw batch is made
   await taskScratch(ws, 'tk_1', now);
   assert.equal(fs.readdirSync(path.join(ws, ScratchDir, ScratchRawDir)).length, 2);
 });
@@ -696,7 +687,6 @@ test('TS: init makes www/ and keeps what it holds; www/ is no stray; the layout 
   const text = layoutBlock().split('\n').map((l) => l.trim()).join(' ');
   assert.ok(text.includes('`www/` — static pages for the browser'), text);
   assert.ok(text.includes('`/files/<workspace>/<folder>/`'), text);
-  // A www that is not a plain directory is refused, as scratch is: never followed.
   const linked = tempDir(t);
   fs.symlinkSync(ws, path.join(linked, WwwDir));
   assert.throws(() => init(linked), /www exists and is not a plain directory/);

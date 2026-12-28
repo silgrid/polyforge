@@ -17,7 +17,6 @@ export function openWebSocket(port: number, path: string, headers: Record<string
       const frames: string[] = [];
       const waiters: ((text: string) => void)[] = [];
       const take = () => {
-        // Server frames are unmasked text; a payload of 126+ bytes carries a 16-bit length.
         while (pending.length >= 2) {
           let length = pending[1] & 127;
           let offset = 2;

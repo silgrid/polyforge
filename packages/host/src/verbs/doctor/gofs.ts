@@ -7,7 +7,6 @@ export { pathError };
 export const missing = (e: unknown) => (e as NodeJS.ErrnoException)?.code === 'ENOENT';
 export const compareNames = (a: string, b: string) => Buffer.compare(Buffer.from(a), Buffer.from(b));
 
-/** A symlink is reported as a symlink. */
 export interface DirEntry {
   name: string;
   isDir: boolean;
@@ -15,7 +14,6 @@ export interface DirEntry {
   isSymlink: boolean;
 }
 
-/** Sorted by name; a failure reads "open <dir>: …". */
 export function readDir(dir: string): DirEntry[] {
   try {
     return readdirSync(dir, { encoding: 'buffer', withFileTypes: true })
@@ -26,7 +24,6 @@ export function readDir(dir: string): DirEntry[] {
   }
 }
 
-/** A failure reads "lstat <path>: …". */
 export function lstat(path: string): Stats {
   try {
     return lstatSync(path);
@@ -35,14 +32,8 @@ export function lstat(path: string): Stats {
   }
 }
 
-/** An Error stops the walk. */
 export type WalkAnswer = void | Error;
 
-/**
- * The root first, then each directory's entries in lexical order; symlinks are reported, never followed. When a
- * directory cannot be read, fn is called a second time with the entry and the error. An Error answer stops the walk and
- * is returned.
- */
 export function walkDir(root: string, fn: (path: string, e: DirEntry | null, err: Error | null) => WalkAnswer): Error | null {
   let st: Stats;
   try {
@@ -72,7 +63,6 @@ function walk(path: string, d: DirEntry, fn: (path: string, e: DirEntry | null, 
   return undefined;
 }
 
-/** As Go prints a mode: the type letters, then rwxrwxrwx. */
 export function goModeString(mode: number, perm = false): string {
   let s = '';
   if (!perm) {

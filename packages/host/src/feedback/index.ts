@@ -1,43 +1,29 @@
-// A report for the maintainers as a public GitHub issue. `pf feedback`, the page's 反馈 and the polyforge-feedback skill
-// all use this module, so a report is shaped and scanned for secrets one way. Nothing here touches the network or the
-// disk: the user's browser sends the report, or gh does (verbs/feedback/ops.ts).
-
 import { PATTERNS } from '@polyforge/kernel';
 
 export const ISSUE_REPO = 'github.com/silgrid/polyforge';
 export const ISSUE_NEW_URL = 'https://github.com/silgrid/polyforge/issues/new';
 export const MY_ISSUES_URL = 'https://github.com/silgrid/polyforge/issues?q=is%3Aissue+author%3A%40me';
 
-/** Of an item, its last lines and bytes. */
 export const ITEM_MAX_LINES = 200;
 export const ITEM_MAX_BYTES = 32 << 10;
 /** GitHub refuses a longer issue body. */
 export const MAX_BODY_CHARS = 65_536;
 export const TITLE_MAX_CHARS = 120;
-/**
- * The body's percent-encoded length in the link: browsers and GitHub's front end refuse links much past 8 KB, and the
- * title and the rest of the URL need the remainder.
- */
+/** Browsers and GitHub's front end refuse links much past 8 KB; the title and the rest of the URL need the remainder. */
 export const BODY_BUDGET = 6_000;
-/** The user pastes the rest here. An HTML comment: GitHub does not render it. */
 export const REST_MARKER = '\n<!-- the rest of this report did not fit in the link: paste it here -->\n';
 
-/** keep=false leaves it out of the issue. */
 export interface DraftItem {
   id: string;
   label: string;
   content: string;
-  /** in UTF-8; informational */
   bytes?: number;
   keep?: boolean;
 }
 
-/** `pf feedback preview` prints it; `pf feedback issue` reads it back after the user reviewed it. */
 export interface Draft {
   kind?: string;
-  /** what happened */
   summary: string;
-  /** what was expected */
   expected?: string;
   error_code?: string;
   versions?: Record<string, string>;
@@ -49,7 +35,6 @@ export interface Issue {
   body: string;
 }
 
-/** In whole characters. */
 export function tail(text: string): string {
   let lines = text.split('\n');
   if (lines.length > 0 && lines[lines.length - 1] === '') lines = lines.slice(0, -1);
@@ -72,7 +57,6 @@ function keptItems(d: Draft): DraftItem[] {
   return (d.items ?? []).filter((it) => it && it.keep !== false);
 }
 
-/** In anything the issue would carry; null = clean. */
 export function scanDraft(d: Draft): { where: string; pattern: string } | null {
   const fields: [string, string][] = [['summary', d.summary ?? ''], ['expected', d.expected ?? ''], ['error_code', d.error_code ?? '']];
   for (const k of Object.keys(d.versions ?? {}).sort()) fields.push([`versions.${k}`, String(d.versions![k] ?? '')]);
@@ -89,7 +73,6 @@ function fenceFor(content: string): string {
   return '`'.repeat(Math.max(3, longest + 1));
 }
 
-/** Kept items only; throws on a draft that is malformed or too long for GitHub. */
 export function issueOf(d: Draft): Issue {
   if (typeof d !== 'object' || d === null) throw new Error('the draft is not a JSON object');
   const summary = typeof d.summary === 'string' ? d.summary.trim() : '';
@@ -123,15 +106,10 @@ function link(title: string, body: string): string {
   return `${ISSUE_NEW_URL}?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`;
 }
 
-/**
- * A body whose encoding passes BODY_BUDGET is cut after the last whole line that fits, else at a whole character, and
- * ends with REST_MARKER; `rest` is the remainder ("" when none).
- */
 export function issueURL(is: Issue): { url: string; rest: string } {
   if (encodeURIComponent(is.body).length <= BODY_BUDGET) return { url: link(is.title, is.body), rest: '' };
   const chars = Array.from(is.body);
   const room = BODY_BUDGET - encodeURIComponent(REST_MARKER).length;
-  // the encoded length grows with the prefix, so halving finds the longest that fits
   let lo = 0;
   let hi = chars.length;
   while (lo < hi) {

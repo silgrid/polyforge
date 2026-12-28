@@ -16,7 +16,6 @@ import { agyStation, setEnv } from './claude-station.ts';
 const T = { timeout: 60_000 };
 const [asDefault, asB] = ['login of default', 'login of B'];
 
-/** Made on the default account and resumed for each switch; every message came once, on the account in use. */
 function assertOneConversation(h: Pick<ReturnType<typeof agyAccounts>, 'rows' | 'prompts'>) {
   const made = h.rows().filter(row => row.event === 'new');
   assert.equal(made.length, 1);

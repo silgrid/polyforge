@@ -59,7 +59,6 @@ test('only the host login reads it, with GET and no query, from its own origin',
   assert.equal(answer.status, 200);
   assert.equal(answer.headers.get('cache-control'), 'no-store');
   const body = await answer.json() as HostResources;
-  // Whatever this machine has: the shape, not the values.
   assert.equal(body.version, hostResourcesVersion);
   assert.ok(typeof body.now === 'number' && Array.isArray(body.disks) && 'cpu' in body && 'memory' in body);
 });

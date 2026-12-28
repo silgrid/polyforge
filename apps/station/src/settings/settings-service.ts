@@ -65,7 +65,6 @@ async function readPiAuthorizations(): Promise<PiAuthorization[] | undefined> {
   }
 }
 
-/** Only the authenticated workstation operator can read these management projections. */
 export function createSettingsService({ pf, cwd, selectPi, catalogClaude, catalogAgy, piConnectionNames, engineIssue, onCellsChanged }: {
   pf: Pf; cwd: string; selectPi: () => string | undefined;
   catalogClaude?: (cwd: string) => Promise<Catalog | null> | undefined;
@@ -102,7 +101,7 @@ export function createSettingsService({ pf, cwd, selectPi, catalogClaude, catalo
   }
 
   function readConfigured<T>(load: () => T): T {
-    try { if (configured) return load(); } catch { /* Never expose a parser diagnostic to the page. */ }
+    try { if (configured) return load(); } catch {}
     throw new HttpError(503, '无法读取主机配置。');
   }
 
@@ -195,7 +194,6 @@ export function createSettingsService({ pf, cwd, selectPi, catalogClaude, catalo
       } catch (error) {
         if (error instanceof PfRefusal) throw new HttpError(pfStatus(error), error.detail,
           { ...(input.kind !== 'cell-rotate-key' && { source: 'pf' }), ...(error.code && { code: error.code }) });
-        // The settings and hub packages refuse with PfError; the page's answer keeps its status, detail and extra.
         throw error instanceof PfError ? httpErrorOf(error) : error;
       } finally { writing = false; }
     },

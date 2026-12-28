@@ -1,4 +1,3 @@
-// A step and a task share one candidate-walk rule.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TransientBackoffMax, failover, transientBackoff, transientCause } from '../../src/supervise/index.ts';

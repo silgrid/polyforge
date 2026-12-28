@@ -56,7 +56,6 @@ test('Pi defaults: on, 20, following the parent; nothing is written under HOME u
       { value: 'parent', label: '跟随父会话' }, { value: 'default', label: '主机默认回退链' }] },
   });
   assert.equal('issue' in snapshot, false);
-  // A catalog read starts a Pi probe.
   assert.equal(catalogReads(), 0);
   await assert.rejects(readdir(dataRoot), { code: 'ENOENT' });
 });
@@ -71,7 +70,6 @@ test('each save is kept per harness in the state directory and published to the 
   await service.write({ harness: 'pi', field: 'enabled', value: 'false' }, noop);
   assert.deepEqual(await published(), { subagents: { enabled: false, limit: 3, model: null } });
   assert.deepEqual(await saved(), { pi: { limit: 3, enabled: false } });
-  // As a newer version may write.
   await writeFile(join(state, 'subagent-settings.json'), JSON.stringify({ pi: { limit: 3, enabled: false, future: 1 }, claude: { x: true }, other: 2 }));
   await service.write({ harness: 'pi', field: 'enabled', value: 'true' }, noop);
   assert.deepEqual(await saved(), { pi: { limit: 3, enabled: true, future: 1 }, claude: { x: true }, other: 2 });
@@ -98,7 +96,6 @@ test('the host default chain resolves to its first Pi model the catalog lists; a
   await service.refresh();
   assert.deepEqual((await published()).subagents.model, { model: 'polyforge-12345678-1234-4234-8234-123456789abc/team-chat' });
   assert.equal(((await service.read(noop)).harnesses.pi.model.effective as any).label, 'Team Chat · 团队网关');
-  // An older release's other rows are never read.
   await tiers({});
   const unconfigured = await service.read(noop);
   assert.deepEqual(unconfigured.harnesses.pi.model.effective, { kind: 'fallback', reason: '主机默认回退链未配置，子代理沿用父会话的模型。' });
@@ -109,7 +106,6 @@ test('the host default chain resolves to its first Pi model the catalog lists; a
   await tiers({ default: ['pi:gone/model'] });
   assert.match(((await service.read(noop)).harnesses.pi.model.effective as any).reason, /都不在 Pi 的模型目录里/);
   assert.equal((await published()).subagents.model, null);
-  // An older release's tier choice is not converted: it reads as the default.
   await writeFile(join(state, 'subagent-settings.json'), JSON.stringify({ pi: { model: 'tier:strong' } }));
   assert.deepEqual((await service.read(noop)).harnesses.pi.model.effective, { kind: 'parent' });
   await assert.rejects(service.write({ harness: 'pi', field: 'model', value: 'tier:strong' }, noop), { httpStatus: 400 });

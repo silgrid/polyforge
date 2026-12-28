@@ -1,7 +1,3 @@
-// The "workspace repo clones" row over the clones in .repo/ and their linked worktrees. Uncommitted or unpushed work is
-// covered only by an in-flight work item named by its polyforge/<project>-<seq> delivery branch; anything else warns. A
-// unit whose cover cannot be read is a skip note, never counted healthy. Never writes, never fetches.
-
 import { wistatus } from '@polyforge/contract/host';
 import { join, normalize } from 'node:path';
 import { isRepoClone } from '@polyforge/workspace';
@@ -12,21 +8,15 @@ import { proxyClient, type DoctorRun, type Env } from './ladder.ts';
 import { probeGit } from './proc.ts';
 import { capRows, type Row } from './report.ts';
 
-/** A clone directly under .repo/, or a worktree linked to one. */
 export interface RepoUnit {
-  /** cleaned and absolute */
   dir: string;
-  /** the .repo clone it belongs to */
   cloneName: string;
-  /** "" = detached HEAD */
   branch: string;
   dirty: boolean;
   unpushed: boolean;
-  /** "" = facts read; else why the probe failed */
   checked: string;
 }
 
-/** None when there is no .repo/. */
 export async function workspaceRepoUnits(env: Env, ws: string): Promise<RepoUnit[]> {
   const repoDir = join(ws, '.repo');
   let entries;
@@ -46,7 +36,6 @@ export async function workspaceRepoUnits(env: Env, ws: string): Promise<RepoUnit
     await probeRepoUnit(env, u);
     units.push(u);
   }
-  // a worktree that is itself a clone under .repo/ is already listed
   const phaseOne = units.length;
   for (let i = 0; i < phaseOne; i++) {
     const u = units[i]!;
@@ -75,7 +64,6 @@ async function cloneWorktreeDirs(env: Env, dir: string): Promise<string[]> {
   return dirs;
 }
 
-/** Sets the failure reason instead of throwing. */
 async function probeRepoUnit(env: Env, u: RepoUnit): Promise<void> {
   let status: string;
   try {
@@ -92,7 +80,7 @@ async function probeRepoUnit(env: Env, u: RepoUnit): Promise<void> {
   try {
     await probeGit(env, u.dir, 'rev-parse', '-q', 'HEAD');
   } catch {
-    return; // unborn HEAD: judged by status alone
+    return;
   }
   let contained: string;
   try {
@@ -106,13 +94,11 @@ async function probeRepoUnit(env: Env, u: RepoUnit): Promise<void> {
 
 const inFlightWI: readonly string[] = wistatus.Statuses.filter((s) => !wistatus.isTerminal(s));
 
-/** "skip": the cover went unread. */
 interface CloneEntry {
   kind: '' | 'warn' | 'skip';
   note: string;
 }
 
-/** polyforge/<project>-<seq>. */
 export function repoDeliveryBranchFace(branch: string): { proj: string; seq: string } | null {
   if (!branch.startsWith('polyforge/')) return null;
   const rest = branch.slice('polyforge/'.length);
@@ -124,10 +110,8 @@ export function repoDeliveryBranchFace(branch: string): { proj: string; seq: str
   return { proj, seq };
 }
 
-/** Which projects register a clone as their repo; read once, and only when a warning fires. */
 export class RepoRegistry {
   #read = false;
-  /** the first read that failed (null = every read answered) */
   answer: Error | null = null;
   #all: Map<string, string[]> | null = null;
   readonly client: AihubClient;
@@ -137,7 +121,6 @@ export class RepoRegistry {
     this.projects = projects;
   }
 
-  /** in config order */
   async assigned(name: string): Promise<string[]> {
     if (!this.#read) {
       this.#read = true;
@@ -211,7 +194,6 @@ async function cloneUnitVerdict(u: RepoUnit, aihub: AihubClient, reg: RepoRegist
   return { kind: 'warn', note: `${u.dir}: branch ${branch} with ${facts.join(' and ')}; ${await cloneRemediation(u.cloneName, reg)}` };
 }
 
-/** pass, skip or warn, never fail. */
 export async function repoClonesCheck(r: DoctorRun): Promise<Row> {
   const aihub = proxyClient(r);
   const reg = new RepoRegistry(aihub, r.cfg.mapping.projects());

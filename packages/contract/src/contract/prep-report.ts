@@ -1,13 +1,11 @@
 import { trimSpace } from '../whitespace.ts';
 import { analysisText } from './analysis-section.ts';
 
-/** A top-level list item and its text. */
 export const ListItemRe = /^ ?(?:[-*+]|[0-9]+[.)])[\t\n\f\r ]+([^\n]*)$/;
 
 const itemHeadingRe = /^###[\t ]+([1-9])\.[\t ]*\S/;
 const subHeadingRe = /^###[\t ]/;
 
-/** The `###` subsections; item number 0 = none. */
 function subsections(text: string): { item: number; lines: string[] }[] {
   const out: { item: number; lines: string[] }[] = [];
   let fenced = false;
@@ -23,7 +21,6 @@ function subsections(text: string): { item: number; lines: string[] }[] {
   return out;
 }
 
-/** [] when the section or the item is absent. */
 export function reportItemLines(content: string, n: number): string[] {
   const { text, found } = analysisText(content);
   if (!found) return [];
@@ -36,7 +33,6 @@ export interface WaitingEntry {
   via?: string;
 }
 
-/** 「前置被搁置」: a `via` edge is no dependency. */
 export function parkedPredecessors(waiting: readonly WaitingEntry[] | null | undefined): WaitingEntry[] {
   return (waiting ?? []).filter((w) => (w.via ?? '') === '' && w.status === 'parked');
 }
@@ -44,7 +40,6 @@ export function parkedPredecessors(waiting: readonly WaitingEntry[] | null | und
 const dependencyLineRe = /^(?:[-*][\t ]+)?`?依赖[:：][\t ]*(.*?)`?$/;
 const afterRe = /^after[\t ]+([^\s#]*)#([0-9]+)$/;
 
-/** The slugs (`<project>#<seq>`) item 4's 依赖 lines name after, in order, each once. */
 export function afterDependenciesOf(content: string, project: string): string[] {
   const out: string[] = [];
   for (const raw of reportItemLines(content, 4)) {
@@ -52,7 +47,6 @@ export function afterDependenciesOf(content: string, project: string): string[] 
     if (m === null) continue;
     for (const part of m[1]!.split(/[,，、;；]/)) {
       const a = afterRe.exec(trimSpace(part));
-      // Only this project's work items: an edge across projects is not the analysis's to write.
       if (a === null || (a[1] !== '' && a[1] !== project)) continue;
       const slug = project + '#' + a[2];
       if (!out.includes(slug)) out.push(slug);

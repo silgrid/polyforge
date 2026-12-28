@@ -1,7 +1,3 @@
-// The release gate of a version ticket and the rules around it. Pure functions over hub records: the station gathers
-// them and writes the answer. conformance/tables/release-gate.json holds the batch and known-red vectors the gate
-// replays.
-
 import { acceptanceCriteria } from './acceptance.ts';
 import { sectionSpan } from './analysis-section.ts';
 import { ListItemRe } from './prep-report.ts';
@@ -9,13 +5,11 @@ import { trimSpace } from '../whitespace.ts';
 import { nonEmpty, objectAt, releasePlanOf, stampOf, type BatchChoice, type GateItem, type GateResult, type ReleasePlan } from './version-ticket.ts';
 import * as wistatus from './wistatus.ts';
 
-/** Data-format names: read whatever lane wrote them. */
 export const BatchAttr = 'integration_batch';
 export const KnownRedAttr = 'known_red';
 export const LandingRecordAttr = 'integration';
 
 export const TerminalStatuses: readonly string[] = wistatus.TerminalStatuses;
-/** The statuses a ticket waits for a person in: an answer to its questions, or a parked step's. */
 const WaitingStatuses: readonly string[] = [wistatus.StatusNeedsOwner, wistatus.StatusParked];
 export const DoneStatus = wistatus.StatusDone;
 
@@ -33,7 +27,6 @@ export interface GateWorkItem {
   bundle_name?: string | null;
   priority?: string;
   attrs?: Record<string, unknown> | null;
-  /** Only details carry it; the gate reads it of the version ticket and of done milestone tickets. */
   content?: string;
 }
 
@@ -52,11 +45,6 @@ function label(it: GateWorkItem): string {
   return it.slug ? it.slug : it.id;
 }
 
-/**
- * Where a ticket filed (or moved) into a milestone goes once that milestone's
- * cutoff has passed: its version's `next`, else no milestone. `plans` are the
- * open version tickets' plans; an explicit after-cutoff keeps the milestone.
- */
 export function cutoffDecision(
   milestone: string, plans: readonly ReleasePlan[], now: number, afterCutoff: boolean,
 ): { milestone: string | null; redirected: boolean; cutoff_at: string } {
@@ -70,11 +58,6 @@ export function cutoffDecision(
   return { milestone, redirected: false, cutoff_at: '' };
 }
 
-/**
- * The branch's latest finished batch: refused while a batch of the branch is unfinished, when none ever finished, or
- * when the latest is red with a new red. A red batch with `new_red: false` (only known reds failed) passes here and
- * leaves the verdict to the known-red list. Batches without a branch count for none.
- */
 export function latestBatch(items: readonly GateWorkItem[], branch: string): BatchChoice {
   const none = { batch: '', result: '', main: {}, closed_at: '' };
   const running: string[] = [];
@@ -121,13 +104,6 @@ export interface KnownRedEntry {
   why: string;
 }
 
-/**
- * The branch's known reds against a release at `now`: a settled one (fixed, or
- * not fixed with a new fix ticket carrying the test on) is gone; an open one
- * blocks; a waived one passes only under a waiver with a reason, a signer and
- * an end not yet reached. Any other shape blocks: a red the gate cannot read is
- * no red it may let through.
- */
 export function knownRedVerdict(items: readonly GateWorkItem[], branch: string, now: number): { ok: boolean; blocking: KnownRedEntry[]; waived: KnownRedEntry[] } {
   const blocking: KnownRedEntry[] = [];
   const waived: KnownRedEntry[] = [];
@@ -172,7 +148,6 @@ interface BatchLanding {
   at: string;
 }
 
-/** `landings`: null when the record keeps none. */
 function finishedBatches(items: readonly GateWorkItem[], branch: string): { it: GateWorkItem; closedAt: number | null; landings: BatchLanding[] | null }[] {
   const out: { it: GateWorkItem; closedAt: number | null; landings: BatchLanding[] | null }[] = [];
   for (const it of items) {
@@ -195,10 +170,6 @@ function finishedBatches(items: readonly GateWorkItem[], branch: string): { it: 
   return out;
 }
 
-/**
- * The milestone's done tickets that landed (they carry a landing record) but
- * that no finished batch of the branch took in: the release would not carry them.
- */
 export function unbatchedLandings(milestoneItems: readonly GateWorkItem[], batches: readonly GateWorkItem[], branch: string): string[] {
   const fin = finishedBatches(batches, branch);
   const taken = new Set<string>();
@@ -219,11 +190,6 @@ export function unbatchedLandings(milestoneItems: readonly GateWorkItem[], batch
   return out.sort();
 }
 
-/**
- * The landings on branch after frozenAt that did not come through a lane (how
- * is not record). A landing's own time decides; a landing without one is
- * judged by its batch's close, the conservative side.
- */
 export function frozenLandings(batches: readonly GateWorkItem[], branch: string, frozenAt: number): string[] {
   const out: string[] = [];
   for (const b of finishedBatches(batches, branch)) {
@@ -254,7 +220,6 @@ const deferredRe = /【推迟[\t ]*(?:→|->)[\t ]*([^】]+)】/;
 const releasedAsIsRe = /【照发】/;
 const refRe = /^(?:[A-Za-z0-9._-]+)?#[0-9]+$/;
 
-/** The top-level list items of content's first `## 已定` section. */
 export function rulingsOf(content: string): string[] {
   const out: string[] = [];
   const lines = content.split('\n');
@@ -269,12 +234,6 @@ export function rulingsOf(content: string): string[] {
   return out;
 }
 
-/**
- * Each ruling of the version ticket that is not reconciled: landed (the named
- * ticket is done), deferred (to another milestone or an existing ticket), or
- * the release's own as-is ruling. `statusOf` answers a ticket reference's
- * status, null when no such ticket exists.
- */
 export function rulingsProblems(content: string, milestone: string, statusOf: (ref: string) => string | null): string[] {
   const problems: string[] = [];
   for (const r of rulingsOf(content)) {
@@ -310,29 +269,20 @@ export function manualChecksOf(content: string): string[] {
 
 export interface GateInputs {
   release: GateWorkItem;
-  /** The done ones with content. */
   milestoneItems: readonly GateWorkItem[];
-  /** Those with a batch record of the branch, in any status. */
   batches: readonly GateWorkItem[];
   knownReds: readonly GateWorkItem[];
-  /** Every note of a done ticket that has manual checks; null when unreadable. */
   notesOf: ((wi: string) => readonly GateNote[] | null) | null;
-  /** A ticket reference's status (null: no such ticket). */
   statusOf: (ref: string) => string | null;
   branch: string;
   now: number;
 }
 
-/**
- * The gate's items 1–5 (item 6, the maintainer's confirmation, is the hub's).
- * Every item is judged even after a failure, so one report names everything.
- */
 export function evaluateReleaseGate(inp: GateInputs): GateResult {
   const { plan, problems } = releasePlanOf(inp.release.attrs, inp.release.content ?? '');
   const milestone = plan?.milestone ?? '';
   const items: GateItem[] = [];
 
-  // 1: the milestone's tickets are all terminal.
   const d1: string[] = [...problems];
   if (plan === null) d1.push('这张票不是版本票（没有 release attrs）');
   if (milestone !== '' && inp.release.milestone !== milestone) d1.push(`票的里程碑是 ${inp.release.milestone ?? '(空)'}，release attrs 写的是 ${milestone}`);
@@ -352,7 +302,6 @@ export function evaluateReleaseGate(inp: GateInputs): GateResult {
   const milestoneFinished = d1.length === 0;
   items.push({ id: '1', ok: d1.length === 0, title: '里程碑的票全部到终态', details: d1 });
 
-  // 2: the latest batch is green, the known reds are cleared or waived.
   const d2: string[] = [];
   const batch = latestBatch(inp.batches, inp.branch);
   if (!batch.ok) d2.push(`${batch.code}：${batch.reason}`);
@@ -362,7 +311,6 @@ export function evaluateReleaseGate(inp: GateInputs): GateResult {
   if (plan?.frozen_at !== undefined) d2.push(...frozenLandings(inp.batches, inp.branch, stampOf(plan.frozen_at)!));
   items.push({ id: '2', ok: d2.length === 0, title: `${inp.branch} 最新一批是绿的，已知红为空或豁免有效`, details: d2 });
 
-  // 3: no ticket of the milestone waits for a person.
   const d3: string[] = [];
   for (const it of inp.milestoneItems) {
     if (it.id !== inp.release.id && WaitingStatuses.includes(it.status)) d3.push(`${label(it)}：${it.status}`);
@@ -370,7 +318,6 @@ export function evaluateReleaseGate(inp: GateInputs): GateResult {
   d3.sort();
   items.push({ id: '3', ok: d3.length === 0, title: '没有等你确认或搁置的票', details: d3 });
 
-  // 5: every manual check of a done ticket has its record.
   const d5: string[] = [];
   for (const it of inp.milestoneItems) {
     if (it.id === inp.release.id || it.status !== DoneStatus) continue;
@@ -390,7 +337,6 @@ export function evaluateReleaseGate(inp: GateInputs): GateResult {
     }
   }
 
-  // 4: the rulings.
   const d4 = rulingsProblems(inp.release.content ?? '', milestone, inp.statusOf);
   items.push({ id: '4', ok: d4.length === 0, title: '已定全部对账', details: d4 });
 

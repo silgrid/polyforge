@@ -19,7 +19,6 @@ const user = { kind: 'user' as const };
 type Session = { title?: string; projects?: string[]; public?: boolean; archived?: boolean; at?: string };
 type Host = ReturnType<typeof host>;
 
-/** A session takes in every letter at once. */
 function host(t: TestContext, options: { sessions?: Record<string, Session>; state?: string; noMembers?: boolean; answerMs?: number } = {}) {
   const state = options.state ?? mkdtempSync(join(tmpdir(), 'post-office-'));
   if (!options.state) t.after(() => rmSync(state, { recursive: true, force: true }));
@@ -91,7 +90,6 @@ const refused = (code: string, words: RegExp) => (error: { code?: string; detail
   return true;
 };
 
-/** A asks B on the other host, whose answer reaches A's host while A is busy, then A is archived. */
 async function unreadAnswer(t: TestContext) {
   const world = pair(t), { hub, one, two, turn } = world;
   await turn();
@@ -120,7 +118,6 @@ test('an answer kept for a session that is archived before reading it goes back 
   for (let n = 0; n < 3; n++) await turn();
   assert.deepEqual([one.texts(A), answer.delivered_at], [['改了'], 'now']);
   await one.office.reply(agent(A), answer.id, { text: '好' });
-  // Read this time: archived again, it stays where it is, on a host started anew too.
   one.sessions.get(A)!.archived = true;
   await turn();
   const again = host(t, { state: one.state, sessions: { [A]: { archived: true } } });
@@ -179,7 +176,6 @@ test('a letter on its way into a session that is archived meanwhile is not given
   one.clock.entering = promise;
   await turn();
   row.archived = true;
-  // Giving it back would wait for the delivery under way.
   const turns = (async () => { for (let n = 0; n < 2; n++) await turn(); })();
   await Promise.race([turns, sleep(2_000)]);
   const seen = [gone(), answer.delivered_at, one.got.length];
@@ -214,7 +210,6 @@ test('a letter given back waits for the network, a restart and the first heartbe
   await poll(again, hub, 'm-one');
   assert.deepEqual([gone(), answer.delivered_at], [[], 'now']);
   version = 2;
-  // The sessions are not read yet: none may be called gone.
   again.clock.ready = false;
   await poll(again, hub, 'm-one');
   assert.deepEqual(gone(), []);
@@ -327,7 +322,6 @@ test('an AIHub that lost its directory gets the sessions again, and the letter w
   await turn();
   hub.agents.delete(A);
   assert.equal((await one.office.send(agent(A), { to: 'user:usr_2@aihub', text: '恢复备份以后' })).state, 'sent');
-  // It lost the machine too: the letter waits for the next heartbeat to bring that back.
   hub.agents.clear();
   hub.unknown = true;
   const sent = await one.office.send(agent(A), { to: 'user:usr_2@aihub', text: '连主机也不认识' });
@@ -380,7 +374,6 @@ test('a letter AIHub refuses is not sent again, and its sender reads why', async
   await turn();
   assert.equal(hub.posts.length, 1);
   assert.equal(one.got.length, 0, 'the refusal was its own answer: nothing more tells it');
-  // Refused only once the network is back: the session is told, once.
   hub.offline = true;
   const late = await one.office.send(agent(A), { to: 'user:usr_9@aihub', text: '后来才知道' });
   hub.offline = false;
@@ -403,7 +396,6 @@ test('a sender over its limit waits as long as AIHub asks, in order, while other
   assert.equal((await one.office.send(agent(A), { to: `agent:${B}@aihub`, text: '一' })).state, 'pending');
   assert.equal((await one.office.send(agent(A), { to: `agent:${B}@aihub`, text: '二' })).state, 'pending');
   assert.equal((await one.office.send(agent(C), { to: `agent:${B}@aihub`, text: '别人的' })).state, 'sent');
-  // Neither the answers of the long poll nor another session's letters bring the next try forward.
   for (let n = 0; n < 5; n++) await turn();
   assert.deepEqual([tries(), hub.letters.length], [1, 1]);
   full = false;
@@ -526,7 +518,6 @@ test('with several AIHubs that may have the reader the letter names one; an answ
     await poll(two, hub, 'm-two', profile);
   }
   await assert.rejects(one.office.send(agent(A), { to: 'user:usr_2@aihub', text: '在吗' }), refused('CORE-409', /--profile .*red、blue/));
-  // The directory lists no teammate's private session: only the sender can say which AIHub an agent's address is of.
   await assert.rejects(one.office.send(agent(A), { to: `agent:${B}@aihub`, text: '在吗' }), refused('CORE-409', /--profile .*red、blue/));
   await one.office.send(agent(A), { to: 'user:usr_3@aihub', text: '只有蓝的有' });
   await one.office.send(agent(A), { to: 'butler:wi_7@aihub', text: '这张票也只有蓝的有' });
@@ -552,7 +543,6 @@ test('the agents of other hosts are listed for each AIHub the reader belongs to,
   hub.offline = true;
   assert.equal((await one.office.agentsThere(agent(A), {}))[0]!.missing, '连不上 AIHub「red」');
   assert.match(one.logs.at(-1)!, /red: .*ECONNREFUSED/);
-  // The list waits for a silent AIHub only as long as a letter does.
   two.office.attach('blue', { ...hub.line('m-two'), client: { ...hub.line('m-two').client, listAgents: () => new Promise(() => {}) } });
   two.sessions.get(B)!.projects = ['blue'];
   assert.deepEqual(names(await two.office.agentsThere(agent(B), {})), [['blue', [], 'AIHub「blue」没有答复']]);
@@ -568,7 +558,6 @@ test('a letter that cannot be taken in holds up nothing behind it: a closed sess
   await poll(two, hub, 'm-two');
   assert.deepEqual(hub.receipts, [{ id: lost.id, agent: `agent:${X}`, outcome: 'agent_gone' }, { id: kept.id, agent: `agent:${B}`, outcome: 'stored' }]);
   assert.deepEqual(two.texts(B), ['给还在的']);
-  // A letter to a session AIHub knows as closed is taken there, for its owner to give out.
   assert.equal((await one.office.send(agent(A), { to: `agent:${X}@aihub`, text: '还是给它' })).state, 'sent');
   assert.deepEqual(hub.inbox('m-two').messages, []);
 
@@ -576,7 +565,6 @@ test('a letter that cannot be taken in holds up nothing behind it: a closed sess
   await two.office.sync('red');
   const fine = await one.office.send(agent(A), { to: `agent:${B}@aihub`, text: '写得进' });
   const stuck = await one.office.send(agent(A), { to: `agent:${id(8)}@aihub`, text: '写不进' });
-  // A directory in the place of the box: the append fails whoever runs the test.
   const box = join(two.state, 'mailbox', `${encodeURIComponent(`session:${id(8)}`)}.jsonl`);
   mkdirSync(box);
   await assert.rejects(two.office.receive('red', hub.inbox('m-two')), /EISDIR/);
@@ -627,7 +615,6 @@ test("a letter that names only a person reaches no session; the one its owner an
   assert.deepEqual(one.texts(A), ['我来']);
   const answer = one.got[0]!.message.id;
   await one.office.reply(agent(A), answer, { text: '谢谢' });
-  // Going on from its own first letter reaches the same session.
   await one.office.reply(agent(A), sent.id, { text: '还有一件' });
   await turn();
   assert.deepEqual([two.texts(X), two.texts(B)], [['谢谢', '还有一件'], []]);
@@ -694,7 +681,6 @@ test('an archived session leaves its owner the question it had not answered and 
   assert.deepEqual(one.texts(A), ['好', '也好']);
   archive(A, true);
   assert.deepEqual(states(), ['waiting', 'answered', 'answered']);
-  // One written after it was archived is with the owner and stays there when the session is back.
   await one.office.reply(agent(B), got.id, { text: '补一句' });
   assert.equal(state(got), 'pending');
   archive(A, false);
@@ -844,7 +830,6 @@ test('the rounds that ended before the upgrade count as done; steps, questions a
   assert.deepEqual(one.mailbox.rounds().map(round => [round.from.wi, round.state])[0], ['wi_1', 'pending']);
 });
 
-/** The page's list on one host; a ticket's slug is its id's number. */
 const indexOf = ({ mailbox, office, sessions }: Host, drafts: AgentIndexPorts['drafts'] = { list: () => [], messages: () => undefined }) =>
   createAgentIndex({ mailbox, office, drafts, ticket: wi => wi.replace('wi_', 'demo#'),
   session: id => { const row = sessions.get(id); return row && { ...(row.title && { name: row.title }) }; } });
@@ -885,7 +870,6 @@ test('the agent index puts each round in one group, says who wrote whom, and cou
   await mine.done(there.id, false, there.profile);
   assert.equal((await mine.list(all, true)).groups.away!.total, 2);
 
-  // A paired device gets nothing that is on this host alone.
   const device = await mine.list(all, false);
   assert.deepEqual([device.groups.local, device.groups.pending!.total, device.groups.done!.total, device.notices], [undefined, 0, 0, []]);
   assert.equal(waits.state, 'delivered');
@@ -893,7 +877,6 @@ test('the agent index puts each round in one group, says who wrote whom, and cou
   const cut = await mine.list(all, true);
   assert.deepEqual([cut.missing, cut.hubs], [[{ profile: 'red', reason: '连不上 AIHub「red」' }], []]);
   await assert.rejects(mine.letters(there.id, 'red'), refused('CORE-409', /^连不上 AIHub「red」$/));
-  // A silent AIHub is waited for once, however many states are asked of it.
   one.office.detach('red');
   one.office.attach('red', { ...hub.line('m-one'), client: { ...hub.line('m-one').client, agentConversations: () => new Promise(() => {}) } });
   assert.deepEqual((await mine.list(all, true)).missing, [{ profile: 'red', reason: 'AIHub「red」没有答复' }]);
@@ -916,7 +899,6 @@ test('the drafts sessions write for the owner\'s chats stand among this host\'s 
   assert.deepEqual([groups.local!.total, groups.done!.total, groups.pending!.total], [4, 2, 0]);
   assert.deepEqual(groups.local!.rows[1], { id: 'd_text', draft: true, title: '字段要改名吗', state: 'drafted', lastId: rows[1]!.changedAt, lastAt: rows[1]!.changedAt,
     from: { mine: true, chat: '张三' }, to: { mine: true, agent: 'session', name: '排查 401', session: A } });
-  // A deleted session keeps the name it had.
   assert.deepEqual(groups.local!.rows[2]!.to, { mine: true, agent: 'session', name: '旧名字' });
   assert.deepEqual((await index.list({ ...all, local: 1 }, true)).groups.local, { total: 4, rows: [groups.local!.rows[0]] });
   assert.deepEqual(await index.letters('d_text'), [{ id: 'msg_1', text: '字段要改名吗\n急', from: { mine: false, person: '张三' } },
@@ -945,7 +927,6 @@ test('a round whose reading session is gone comes back to its owner under that n
   assert.deepEqual(both.map(row => row.title), ['本机的', '连接超时'], 'the latest first, wherever it is kept');
   assert.deepEqual([here.gone, await index.letters(kept.id)], [undefined, [{ id: kept.id, at: here.lastAt, text: '本机的',
     from: { mine: true, agent: 'session', name: '乙的第二个', session: X } }]]);
-  // The side that started it may be the one that is gone.
   one.sessions.delete(A);
   await turn();
   await two.office.reply(agent(X), round.lastId, { text: '调大' });
@@ -1070,7 +1051,6 @@ test('with the sessions of both sides gone a round names the one the last letter
   alone.sessions.delete(B);
   assert.deepEqual(await waits(alone), [['本机的', '对面的', '发起的']]);
 
-  // One person's two hosts: both sides are the owner's, and either may be the one that waits.
   const hub = new FakeAihub();
   hub.machines.set('m-one', 'usr_1').set('m-two', 'usr_1');
   hub.projects.set('demo', ['usr_1']);

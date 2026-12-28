@@ -5,9 +5,6 @@ import { open } from 'node:fs/promises';
 import { StepFailure, readCapped, messageOf, parseProcStat, redactedTail, urlCredentials, type Mask, spawnGrouped } from '@polyforge/kernel';
 export { redactedTail, urlCredentials, type Mask };
 
-// Shared by the host's on-demand tool installs and its long checks. A long command runs in its own process group with
-// its pid recorded, so the next station can kill a leftover.
-
 export function fail(reason: string, message: string, detail?: string): never {
   throw new StepFailure(reason, message, detail);
 }
@@ -15,26 +12,19 @@ export function fail(reason: string, message: string, detail?: string): never {
 export const megabytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 export const seconds = (ms: number) => ms >= 60_000 && ms % 60_000 === 0 ? `${ms / 60_000} 分钟` : `${Math.round(ms / 1000)} 秒`;
 
-/** As a gh release asset names it; undefined where none is installed. */
 export function releaseTarget(platform: string, arch: string): string | undefined {
   if (platform === 'darwin') return arch === 'arm64' ? 'macOS_arm64' : undefined;
   if (platform !== 'linux') return;
   return arch === 'x64' ? 'linux_amd64' : arch === 'arm64' ? 'linux_arm64' : undefined;
 }
 
-/** As a download's failures name it. */
 export type Origin = {
-  /** The host the network reason names (`github.com`). */
   host: string;
-  /** Who answered an HTTP error (`GitHub`). */
   name: string;
-  /** A size limit, as the page says it. */
   size: (bytes: number) => string;
-  /** A stalled download also asks to check the network to `host`. */
   stallHint?: boolean;
 };
 
-/** One sentence for the page. */
 export function networkReason(what: string, error: unknown, timeoutMs: number, host: string): string {
   const failure = error as { name?: string; code?: string; cause?: { code?: string; message?: string } };
   if (failure?.name === 'TimeoutError') return `${what}超过 ${seconds(timeoutMs)}没有完成，已中止。请检查主机到 ${host} 的网络后重试。`;
@@ -50,7 +40,6 @@ export function networkReason(what: string, error: unknown, timeoutMs: number, h
 
 export const proxyKeys = ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'NO_PROXY', 'no_proxy', 'ALL_PROXY', 'all_proxy',
   'SSL_CERT_FILE', 'SSL_CERT_DIR'];
-/** Adds each of `keys` that `base` sets to a non-empty value. */
 export function passEnv(env: NodeJS.ProcessEnv, base: NodeJS.ProcessEnv, keys: readonly string[]): NodeJS.ProcessEnv {
   for (const key of keys) if (base[key]) env[key] = base[key];
   return env;
@@ -58,7 +47,6 @@ export function passEnv(env: NodeJS.ProcessEnv, base: NodeJS.ProcessEnv, keys: r
 
 const notHttps = (response: Response, url: string) => !response.ok || !response.body || new URL(response.url || url).protocol !== 'https:';
 
-/** https only, redirects followed, at most `limit` bytes. Failures are `download-failed`. */
 export async function fetchBytes(request: typeof fetch, url: string, origin: Origin, what: string, limit: number, timeoutMs: number,
   signal: AbortSignal): Promise<Buffer> {
   let response: Response;
@@ -83,20 +71,15 @@ export async function fetchBytes(request: typeof fetch, url: string, origin: Ori
 
 export type DownloadOptions = {
   origin: Origin;
-  /** Such as `gh`: 「下载 <name>」, 「<name> 的安装包」. */
   name: string;
-  /** Checked against the announced length and against what arrives. */
   limit: number;
-  /** The whole download, and the longest wait for the next byte. */
   downloadMs: number;
   stallMs: number;
   signal: AbortSignal;
-  /** node:crypto hash names. */
   hashes: readonly string[];
   progress: (received: number, total?: number) => void;
 };
 
-/** https only, redirects followed; `file` is new, mode 0600. Digests are by hash name. */
 export async function download(request: typeof fetch, url: string, file: string,
   { origin, name, limit, downloadMs, stallMs, signal, hashes, progress }: DownloadOptions): Promise<{ digests: Record<string, Buffer>; size: number }> {
   const stall = new AbortController();
@@ -144,46 +127,34 @@ export async function download(request: typeof fetch, url: string, file: string,
   } finally { clearTimeout(timer); }
 }
 
-/**
- * For a station that died without closing: kills the process group `pidFile` records when the pid still is that process
- * (same start time), and removes the file. Answers the pid it killed.
- */
 export function reapRecorded(pidFile: string): number | undefined {
   let saved: Record<string, unknown> | undefined;
   try { saved = record(JSON.parse(readFileSync(pidFile, 'utf8'))); }
-  catch { /* none, or unreadable: nothing to kill */ }
+  catch {}
   rmSync(pidFile, { force: true });
   const pid = saved?.pid;
   if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 1 || typeof saved?.start !== 'string' ||
       procStat(pid)?.start !== saved.start) return;
   try { process.kill(-pid, 'SIGKILL'); }
   catch {
-    try { process.kill(pid, 'SIGKILL'); } catch { /* gone meanwhile */ }
+    try { process.kill(pid, 'SIGKILL'); } catch {}
   }
   return pid;
 }
 
-/** `output` is stdout and stderr interleaved. */
 export type Long = { code: number | null; signal?: string | null; error?: string; stdout: string; output: string; timedOut: boolean; overflow: boolean };
 
 export type LongOptions = {
   env: NodeJS.ProcessEnv;
-  /**
-   * SIGTERM to the group, SIGKILL two seconds later whether or not its first process still runs; a second after that it
-   * stops waiting for the output to close.
-   */
   signal: AbortSignal;
   timeoutMs: number;
-  /** In characters; more stops the command. */
   maxOutput: number;
-  /** Where its pid and start time are kept while it runs, and the log line when they cannot be. */
   pidFile: string;
   pidFileError: string;
   onOutput: (stdout: string, output: string) => void;
   cwd?: string;
 };
 
-/** In its own process group, without stdin. */
 export async function runLong(file: string, args: string[], { env, signal, timeoutMs, maxOutput, pidFile, pidFileError, onOutput,
   cwd = '/' }: LongOptions): Promise<Long> {
   signal.throwIfAborted();

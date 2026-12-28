@@ -175,7 +175,6 @@ test('a step silence timeout while the boundary waits settles once and sends not
   t.after(() => service.stop(principal, { id }));
   const running = service.turn(principal, { id, text: 'brief', dispatch: 'wi/demo/fix', source: 'workflow-system' });
   await t.waitFor(() => assert.equal(fake.prompts.length, 1), { timeout: 20_000 });
-  // A quiet runtime records no work before silence.
   fake.input().onEvent(markTurn({ type: 'prompt_done' }, fake.tokens[0]));
   await assert.rejects(running, /model_hung/);
   assert.equal(events.filter(kind => kind === 'step.ended').length, 1);

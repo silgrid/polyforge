@@ -12,10 +12,6 @@ export interface QueryGet {
   get(k: string): string | null | undefined;
 }
 
-/**
- * who names the caller in the refusal of a foreign project. An empty q is refused: a step or task agent never reaches
- * AIHub's browse mode.
- */
 export async function forwardMemorySearchQuery(cell: StepHubContext, q: QueryGet, project: string, who: string): Promise<EngineResponse> {
   const get = (k: string) => q.get(k) ?? '';
   const p = get('project');
@@ -41,7 +37,6 @@ function answerRawJSON(raw: Uint8Array | null): EngineResponse {
 }
 
 
-/** MEM-404 for a memory of any other project. */
 export async function forwardMemoryRead(cell: StepHubContext, id: string, project: string): Promise<EngineResponse> {
   const fail = (err: unknown): EngineResponse => {
     const ae = asPfError(err);
@@ -68,7 +63,6 @@ export async function forwardMemoryRead(cell: StepHubContext, id: string, projec
   return answerJSON(200, JSON.stringify(out));
 }
 
-/** {} when raw is no JSON object; strict throws instead. */
 function parseIDs(raw: Uint8Array | null, strict = false): { id?: string; project_id?: string } {
   if (raw === null) return {};
   try {
@@ -89,7 +83,6 @@ export interface StepRememberRequest {
 }
 
 
-/** The writer is the dispatch the token names; the caller cannot report one itself. */
 export async function stepRememberAs(cell: StepHubContext, j: StepJob, req: StepRememberRequest): Promise<EngineResponse> {
   const project = req.project ?? '';
   const workItem = req.work_item ?? '';
@@ -112,8 +105,6 @@ export async function stepRememberAs(cell: StepHubContext, j: StepJob, req: Step
     title: trimSpace(title),
     content,
     tags: req.tags ?? null,
-    // keyed by work item and step, not dispatch: a wrap step dispatched again — retried, restarted, re-claimed on
-    // another machine — answers the summary its first dispatch stored instead of storing a second
     idempotency_key: stepmem.idempotencyKey(j.wi, j.step, 0),
     writer_kind: 'step',
     writer_details: { work_item: j.wi, step: j.step, attempt: j.round, model: model === '' ? null : model },
@@ -128,8 +119,6 @@ export async function stepRememberAs(cell: StepHubContext, j: StepJob, req: Step
     }
     return answerErrorOf(e);
   }
-  // AIHub replays the key's first memory without comparing bodies: a different body is a second summary, refused
-  // rather than dropped
   let id = '';
   try {
     id = stored === null ? '' : (hubFields(stored, ['id']).id ?? '');

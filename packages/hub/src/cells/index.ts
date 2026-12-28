@@ -1,5 +1,3 @@
-// Only the station holds the AIHub key. No route returns it.
-
 import { socket } from '@polyforge/contract';
 import { bindSocket } from '@polyforge/contract/host';
 import type { Route, SocketRegistrar } from '@polyforge/contract/host';

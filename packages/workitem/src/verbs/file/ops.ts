@@ -12,7 +12,6 @@ export function displayName(slug: string | undefined | null, id: string | undefi
 
 const terminal = new Set(wistatus.TerminalStatuses);
 
-/** An empty answer is an empty body. */
 function raw(b: Buffer | null): RawJSON {
   return b ?? Buffer.alloc(0);
 }
@@ -21,16 +20,13 @@ function text(b: Uint8Array): string {
   return Buffer.from(b.buffer, b.byteOffset, b.byteLength).toString('utf8');
 }
 
-/** The refusal names pf commands, which a page cannot run, so it carries the page's own words too. */
 export const worded = <E extends Error>(error: E, page: string): E => Object.assign(error, { page });
 
-/** The refusal's own or those of the one it wraps; undefined when it has none. */
 export function pageWords(error: unknown): string | undefined {
   if (!(error instanceof Error)) return undefined;
   return 'page' in error ? String(error.page) : pageWords(error.cause);
 }
 
-/** The refusal's extra.reason; "" when none or unreadable. */
 export function errorReason(ae: PfError): string {
   if (ae.extra === undefined || ae.extra.text.length === 0) return '';
   try {
@@ -40,7 +36,6 @@ export function errorReason(ae: PfError): string {
   }
 }
 
-/** Puts the server's reason (DEPENDENCY_CYCLE, IMMUTABLE …) in front of the detail: the envelope line would drop it. */
 export function reasonErr(err: unknown): unknown {
   const ae = asPfError(err);
   if (ae === null) return err;
@@ -48,10 +43,6 @@ export function reasonErr(err: unknown): unknown {
   return reason !== '' ? new PfError(ae.code, reason + ': ' + ae.detail, ae.extra) : err;
 }
 
-/**
- * For AIHub's CORE-409 OPEN_ON_BUNDLE: names the open work item and its status, and how to run or drop one no machine
- * ever claimed. AIHub's own refusal stands when the open one cannot be read; any other error is answered as it is.
- */
 export async function openOnBundleRefusal(hub: AihubClient, req: CreateWorkItemRequest, err: unknown): Promise<unknown> {
   const ae = asPfError(err);
   if (ae === null || ae.code !== ERROR_CODES.ErrCoreConflict || errorReason(ae) !== 'OPEN_ON_BUNDLE' || req.bundle_name === null || req.bundle_name === undefined) return err;
@@ -76,9 +67,7 @@ export async function openOnBundleRefusal(hub: AihubClient, req: CreateWorkItemR
 }
 
 interface CutoffInput {
-  /** keeps the milestone past its version's cutoff */
   afterCutoff?: boolean;
-  /** called before the write; milestone null: none */
   onRedirect?(to: { milestone: string | null; cutoff_at: string }): void;
 }
 
@@ -86,13 +75,11 @@ export interface FileCreateInput extends CutoffInput {
   req: CreateWorkItemRequest;
 }
 
-/** Past the version's cutoff: the version's next milestone (null: none). A version ticket itself is never moved. */
 async function cutoffMilestone(ctx: WorkContext, project: string, milestone: string, attrs: Record<string, unknown> | null | undefined, afterCutoff: boolean): Promise<{ milestone: string | null; redirected: boolean; cutoff_at: string }> {
   if (releasePlanOf(attrs ?? null).plan !== null) return { milestone, redirected: false, cutoff_at: '' };
   return ctx.cutoff(ctx.hub, project, milestone, Date.now(), afterCutoff);
 }
 
-/** An exclusive lane's OPEN_ON_BUNDLE refusal names the open work item. */
 export const fileCreate: Op<FileCreateInput, RawJSON> = async (ctx, { req, afterCutoff, onRedirect }) => {
   if (req.milestone && req.project) {
     const d = await cutoffMilestone(ctx, req.project, req.milestone, req.attrs, afterCutoff ?? false);
@@ -110,11 +97,6 @@ export const fileCreate: Op<FileCreateInput, RawJSON> = async (ctx, { req, after
   return raw(created);
 };
 
-/**
- * A draft just bound to a lane that requires no acceptance has no plan to review, so it moves to ready; on any other
- * lane it waits for its review. Answers why the move failed ('' = moved, or nothing to move); the ticket stays draft
- * then.
- */
 export const fileReadyExempt: Op<{ ref: string; status?: string; requiresAcceptance: () => Promise<boolean> }, string> = async (ctx, { ref, status, requiresAcceptance }) => {
   if (await requiresAcceptance()) return '';
   try {
@@ -128,13 +110,11 @@ export const fileReadyExempt: Op<{ ref: string; status?: string; requiresAccepta
   }
 };
 
-/** deps: also read the dependency view. events: AIHub's event history, in attrs.events. */
 export interface FileShowInput {
   ref: string;
   deps: boolean;
   events?: boolean;
 }
-/** deps is null unless asked for. */
 export interface FileShowResult {
   wi: RawJSON;
   deps: RawJSON | null;
@@ -145,13 +125,11 @@ export const fileShow: Op<FileShowInput, FileShowResult> = async (ctx, { ref, de
   return { wi, deps: deps ? raw(await ctx.hub.dependenciesRaw(ref)) : null };
 };
 
-/** body holds only the fields the caller gives; null clears milestone, waiting_on, bundle_name, parent_id. */
 export interface FileEditInput extends CutoffInput {
   ref: string;
   body: Record<string, unknown>;
 }
 
-/** The refusal is AIHub's as it is. A lane bound to a draft needs fileReadyExempt after. */
 export const fileEdit: Op<FileEditInput, RawJSON> = async (ctx, { ref, body, afterCutoff, onRedirect }) => {
   if (typeof body.milestone === 'string' && body.milestone !== '' && !afterCutoff) {
     const wi = await ctx.hub.getWorkItem(ref);
@@ -171,26 +149,20 @@ export interface FileCommentInput {
   req: api.AddCommentRequest;
 }
 
-/** There is no edit and no delete. */
 export const fileComment: Op<FileCommentInput, RawJSON> = async (ctx, { ref, req }) => raw(await ctx.hub.addComment(ref, req));
 
-/** For kind blocks, blocking blocks blocked. */
 export interface FileDepEdge {
   blocking: string;
   blocked: string;
   kind: string;
 }
 
-/** Answers blocked's dependency view. */
 export const fileDepAdd: Op<FileDepEdge, RawJSON> = async (ctx, { blocking, blocked, kind }) => raw(await ctx.hub.addDependency(blocking, blocked, kind));
 
-/** Answers blocked's dependency view. */
 export const fileDepRm: Op<FileDepEdge, RawJSON> = async (ctx, { blocking, blocked, kind }) => raw(await ctx.hub.removeDependency(blocking, blocked, kind));
 
-/** Both sides. */
 export const fileDepList: Op<{ ref: string }, RawJSON> = async (ctx, { ref }) => raw(await ctx.hub.dependenciesRaw(ref));
 
-/** For an AI-started ticket without a maintainer's approval; '' when it needs none. */
 export function approvalMissing(wi: api.WorkItem, approve: boolean): string {
   const source = wi.source ?? '';
   if (approve || !wistatus.approvalNeeded(source, wi.attrs as Record<string, unknown> | null | undefined)) return '';
@@ -198,21 +170,13 @@ export function approvalMissing(wi: api.WorkItem, approve: boolean): string {
     'add --approve only when the owner has said so, or approve it on the work item page';
 }
 
-/**
- * Predecessors that failed or were canceled never finish, so the ticket would never be claimed. Read off its
- * dependencies: AIHub fills `waiting_for` for a ready ticket only.
- */
 export async function deadPredecessors(hub: Pick<AihubClient, 'dependenciesRaw'>, id: string): Promise<{ slug: string; status: string }[]> {
   const deps = JSON.parse(text(raw(await hub.dependenciesRaw(id)))) as { blocked_by?: { slug: string; status: string; kind: string }[] | null };
   return (deps.blocked_by ?? []).filter((e) => e.kind === 'blocks' && (e.status === wistatus.StatusFailed || e.status === wistatus.StatusCanceled))
     .map(({ slug, status }) => ({ slug, status }));
 }
 
-/**
- * First the blocks edges the analysis's 依赖 line names, then the move, fenced by the ticket as it was read. A refused
- * edge throws before the move; edges already written stay, and writing them again has no effect. A dead predecessor
- * refuses the move: AIHub would answer it as done and send the ticket to needs_owner in the same write.
- */
+/** The edges first, then the move: AIHub would answer a dead predecessor as done and send the ticket to needs_owner. */
 export async function moveToReady(hub: Pick<AihubClient, 'addDependency' | 'dependenciesRaw' | 'patchWorkItem'>, wi: api.WorkItem, approve: boolean, note?: string): Promise<RawJSON> {
   for (const blocking of afterDependenciesOf(wi.content ?? '', wi.project ?? '')) {
     try {
@@ -222,7 +186,6 @@ export async function moveToReady(hub: Pick<AihubClient, 'addDependency' | 'depe
       const ae = asPfError(err);
       if (ae === null) throw new WrappedError(why, err);
       const restated = new PfError(ae.code, why + ae.detail, ae.extra);
-      // Only AIHub's own verdict on the edge says that the line is wrong.
       if (ae.httpStatus >= 500 || ae.code === ERROR_CODES.ErrAuthForbidden) throw restated;
       throw worded(restated, `正文「依赖」一行写的前置票 ${blocking} 加不上，先在会话里改正这一行`);
     }
@@ -249,10 +212,6 @@ export async function moveToReady(hub: Pick<AihubClient, 'addDependency' | 'depe
 
 const changedMeanwhile = (ae: PfError): boolean => ae.code === ERROR_CODES.ErrCoreConflict && ['STATUS_CHANGED', 'CONTENT_STALE'].includes(errorReason(ae));
 
-/**
- * Moves needs_owner → ready without submitting. A draft is refused: no review has passed it yet. On a refusal nothing
- * is written, save the edges before a refused one.
- */
 export const fileAnalysisConfirm: Op<{ ref: string; approve?: boolean }, RawJSON> = async (ctx, { ref, approve }) => {
   const wi = await ctx.hub.getWorkItem(ref);
   const name = displayName(wi.slug, wi.id);

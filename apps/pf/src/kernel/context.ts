@@ -1,5 +1,3 @@
-// The CLI's invocation context: the execution package's call context plus what only the CLI has, its stdio and its socket link.
-
 import { CallContext, contextWork, type CallInit, type StationLink } from '@polyforge/execution';
 import { checkVersionTicket, milestoneAfterCutoff, version } from '@polyforge/host';
 import type { AihubClient } from '@polyforge/hub';

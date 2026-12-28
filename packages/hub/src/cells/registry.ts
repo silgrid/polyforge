@@ -14,29 +14,20 @@ import { hubPlan } from './reload.ts';
 export interface HubEntry {
   readonly profile: string;
   file: string;
-  /** null while invalid or removed */
   hub: Hub | null;
-  /** "" = it has one */
   invalid: string;
-  /** its state dir is kept */
   removed: boolean;
 }
 
-/** The runtime half of a Cell's add or repair. */
 export interface HubLifecycle {
-  /** rejects with the load failure; its message is the reason */
   assemble(c: { profile: string; file: RuntimeConfig }): Promise<Hub>;
-  /** resolves at the Cell's serving point; rejects when it ended first or exceeded its bound */
   start(hub: Hub): Promise<void>;
-  /** resolves once its run returned */
   stop(hub: Hub, cause: string): Promise<void>;
 }
 
 export interface HubRegistryOptions {
-  /** All profiles share the host's config.toml. */
   hostPath: string;
   configDir: string;
-  /** Cells live under cells/<profile>. */
   dataDir: string;
   coreOf(hub: Hub): HubCore;
   lifecycle: HubLifecycle;
@@ -48,7 +39,6 @@ export class HubRegistry implements HubResolver {
   readonly dataDir: string;
   readonly coreOf: (hub: Hub) => HubCore;
   readonly lifecycle: HubLifecycle;
-  /** serializes the lifecycle operations; no reader takes it */
   readonly lifeLock = new AsyncLock();
 
   readonly #hubs = new Map<string, HubEntry>();
@@ -61,7 +51,6 @@ export class HubRegistry implements HubResolver {
     this.lifecycle = opts.lifecycle;
   }
 
-  /** Refuses DAEMON-404 for an unknown profile or a Cell with no live runtime. */
   resolve(profile: string): Hub {
     const e = this.#hubs.get(profile);
     if (e === undefined) throw new PfError(ERROR_CODES.ErrDaemonNotFound, unknownProfileDetail(profile, this.configDir));
@@ -74,7 +63,6 @@ export class HubRegistry implements HubResolver {
     return e.hub;
   }
 
-  /** Adds or replaces. */
   install(entry: HubEntry): void {
     this.#hubs.set(entry.profile, entry);
   }
@@ -83,7 +71,6 @@ export class HubRegistry implements HubResolver {
     return this.#hubs.get(profile);
   }
 
-  /** default first, then by profile */
   sorted(): HubEntry[] {
     return [...this.#hubs.values()].sort((a, b) => {
       const da = a.profile === DefaultProfile;
@@ -93,7 +80,6 @@ export class HubRegistry implements HubResolver {
     });
   }
 
-  /** In profile order. */
   serving(): Hub[] {
     const out: Hub[] = [];
     for (const e of this.sorted()) if (e.hub !== null) out.push(e.hub);
@@ -104,7 +90,6 @@ export class HubRegistry implements HubResolver {
     return join(this.dataDir, 'cells', profile);
   }
 
-  /** "" = no conflict. Judged against the mappings the other Cells run, not their files. */
   mappingConflict(profile: string, proposed: Plan): string {
     const others = this.sorted().filter((e) => e.profile !== profile && e.hub !== null);
     others.sort((a, b) => compareNames(a.profile, b.profile));

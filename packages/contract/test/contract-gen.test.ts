@@ -1,6 +1,3 @@
-// conformance/schema and the tables are frozen from the Go export, whose writers are gone. A schema, layout or error
-// code changed there without regenerating is red here.
-
 import { GoRawJSON, PfError } from '@polyforge/kernel';
 import { envelopeLine } from '../index.ts';
 import { test } from 'node:test';
@@ -54,7 +51,6 @@ test('the hand-maintained cli and protocol: every exported interface has its str
     for (const [name, v] of Object.entries(ns)) {
       const t = v as GoType;
       if (typeof t !== 'object' || t === null || t.kind !== 'struct') continue;
-      // The Go name, its package dropped when it is the module's own ("modelhealth.Cell" is cli.ModelhealthCell).
       assert.equal(t.name!.replace(`${mod}.`, '').replace('.', '').toLowerCase(), name.toLowerCase(), `${mod}.${name} is ${t.name}`);
       const names = (t.fields!() as readonly GoField[]).map((f) => f.name);
       assert.equal(new Set(names).size, names.length, `${mod}.${name}: a field twice`);
@@ -64,7 +60,6 @@ test('the hand-maintained cli and protocol: every exported interface has its str
   }
 });
 
-// Only the schema subset conformance/schema uses.
 function validate(schema: any, v: unknown, base: string, path: string, errs: string[]): void {
   if (schema.$ref) {
     const target = new URL(schema.$ref, base);

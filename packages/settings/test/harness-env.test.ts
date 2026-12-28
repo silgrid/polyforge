@@ -7,7 +7,6 @@ import type { TestContext } from 'node:test';
 import { createHarnessEnv, piVariables } from '../src/harness-env.ts';
 import { PfError } from '@polyforge/kernel';
 
-// Values a read must never carry: a gateway token and two of the owner's own.
 const token = 'synthetic-gateway-token-326';
 const ownValue = 'synthetic-own-value-326';
 const secretValue = 'synthetic-secret-value-326';
@@ -43,7 +42,6 @@ test('Claude: a set or delete changes its one env entry and keeps every other ke
     env: { OWN_SECRET: ownValue, ANTHROPIC_BASE_URL: 'https://gateway.example.invalid', ANTHROPIC_AUTH_TOKEN: token },
     polyforgeConnection: { name: '网关', address: 'https://gateway.example.invalid' },
   };
-  // The owner keeps the file in a dotfiles directory: writes go through the link, which stays.
   const target = join(fx.root, 'dotfiles-settings.json');
   await writeFile(target, json(original), { mode: 0o600 });
   await symlink(target, fx.settings);
@@ -93,12 +91,10 @@ test('Claude: a broken or foreign settings.json is never overwritten; a missing 
   assert.equal((await stat(fx.claudeDir)).mode & 0o777, 0o700);
   assert.equal((await stat(fx.settings)).mode & 0o777, 0o600);
   assert.deepEqual(await parse(fx.settings), { env: { HTTPS_PROXY: 'http://proxy.example.invalid:3128' } });
-  // The last entry out takes `env` with it.
   const emptied = service.write({ action: 'delete', harness: 'claude', name: 'HTTPS_PROXY', version: created.claude.version });
   assert.ok('claude' in emptied);
   assert.deepEqual(await parse(fx.settings), {});
 
-  // Someone else wrote the file after the page read it: the write is refused and theirs stays.
   await writeFile(fx.settings, json({ env: { THEIRS: '1' } }));
   assert.throws(() => service.write({ action: 'set', harness: 'claude', name: 'MINE', value: '1', version: emptied.claude.version }), status(409));
   assert.deepEqual(await parse(fx.settings), { env: { THEIRS: '1' } });
@@ -123,7 +119,6 @@ test('Claude: a sign-in the owner wrote by hand (no gateway marker) is listed as
   await writeFile(fx.settings, original);
   const listed = service.read().claude;
   blind(listed);
-  // 授权状态 leaves such a file to the owner too, so the page offers no button for it: it names where it is managed.
   assert.deepEqual(listed.rows, [{ name: 'ANTHROPIC_API_KEY', managed: 'signin' }, { name: 'ANTHROPIC_BASE_URL', managed: 'signin' },
     { name: 'PATH', managed: 'reserved' }, { name: 'OWN_SECRET' }]);
   for (const action of ['reveal', 'delete']) {
@@ -142,13 +137,11 @@ test('names polyforge or the sign-in sets, bad names and bad values are refused'
     assert.throws(set('claude', name), status(400), name);
     assert.throws(set('pi', name), status(400), name);
   }
-  // Claude: the switches every Claude step carries, and the sign-in (授权状态 owns it).
   for (const name of ['CLAUDE_CODE_HARBOR_KITE', 'CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH', 'DISABLE_AUTOUPDATER', 'CLAUDE_CODE_ENABLE_TASKS',
     'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK',
     'CLAUDE_CODE_MANAGED_SETTINGS_PATH']) {
     assert.throws(set('claude', name), status(400), name);
   }
-  // Pi: where its sessions are kept; Pi has no sign-in variables of polyforge's, so a provider key is the owner's.
   assert.throws(set('pi', 'PI_CODING_AGENT_SESSION_DIR'), status(400));
   assert.ok('pi' in service.write({ action: 'set', harness: 'pi', name: 'OPENAI_API_KEY', value: secretValue, version: 'missing' }));
   for (const name of ['', '1A', 'A-B', 'A B', 'Ä', 'A'.repeat(129), 7]) assert.throws(set('claude', name), status(400), String(name));
@@ -221,7 +214,6 @@ test('Pi: its variables are the host state\'s, private, and piVariables hands th
   assert.deepEqual(service.write({ action: 'reveal', harness: 'pi', name: 'OWN_KEY' }), { value: secretValue });
   await assert.rejects(stat(fx.settings));
 
-  // A hand edit that names a reserved variable: listed as such, never handed to a Pi.
   await writeFile(fx.piFile, json({ pi: { PATH: '/tmp/evil', PF_STEP_TOKEN: 'x', OWN_KEY: secretValue } }));
   assert.deepEqual(service.read().pi.rows, [{ name: 'PATH', managed: 'reserved' }, { name: 'PF_STEP_TOKEN', managed: 'reserved' }, { name: 'OWN_KEY' }]);
   assert.deepEqual(piVariables(fx.state), { OWN_KEY: secretValue });
@@ -229,7 +221,6 @@ test('Pi: its variables are the host state\'s, private, and piVariables hands th
   assert.ok('pi' in cleaned);
   assert.deepEqual(cleaned.pi.rows.map(row => row.name), ['PF_STEP_TOKEN', 'OWN_KEY']);
 
-  // A broken file: the page says so, no Pi gets anything from it, and nothing overwrites it.
   await writeFile(fx.piFile, '{"pi":');
   assert.equal(typeof service.read().pi.error, 'string');
   assert.deepEqual(piVariables(fx.state), {});

@@ -1,5 +1,3 @@
-// The suites run in a network namespace (tools/netns-run.sh): the AIHub here listens on 127.0.0.1.
-
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { laneReader, recordingHub } from '../../../../test/ts/hub.mts';
 import { tmpdir } from 'node:os';
@@ -41,7 +39,6 @@ export class FakeHub implements HubClient {
     machine_id: 'm-test',
     operator_id: 'usr_1',
   });
-  /** rejects as the AIHub refused */
   meAnswer: (key: string) => Promise<unknown> = async () => ({});
   forwardAnswer: (method: string, pathQuery: string, body: Uint8Array | null) => Promise<{ status: number; contentType: string; body: Buffer }> = async () => ({
     status: 200,
@@ -88,16 +85,12 @@ export interface FakeRuntime {
   logs: string[];
   queriesStarted: number;
   mappingReconciliations: number;
-  /** the `<project> <lane>` keys laneExclusive answers true for */
   exclusive?: Set<string>;
-  /** liveFail makes liveJobs reject */
   liveJobs: api.MachineLiveJob[];
   liveSlots: api.MachineLiveSlots;
   liveFail: Error | null;
   liveReads: number;
-  /** normalized address → profile */
   serverHolders?: Map<string, string>;
-  /** the causes the Cell asked the Host to restart it for */
   reinstalls?: string[];
 }
 
@@ -176,7 +169,6 @@ export interface TestHubOptions {
   fileAPIKey?: string;
   machineID?: string;
   launcher?: string;
-  /** default: server + api_key + one workspace */
   file?: RuntimeConfig;
   workflowsDir?: string;
   flagPinned?: string[];
@@ -302,7 +294,6 @@ export function testHost(t: TestContext, hostToml = '[hub.default]\nserver = "ht
   return { dir, conf, data, hostPath, reg, lifecycle, def, writeHub };
 }
 
-/** An unknown key is refused 401. */
 export async function keyUserHub(t: TestContext, users: Record<string, string>, onBeat?: (key: string) => void): Promise<string> {
   const { url } = await recordingHub(t, req => {
     const key = (req.headers.authorization ?? '').replace(/^Bearer /, '');
@@ -316,7 +307,6 @@ export async function keyUserHub(t: TestContext, users: Record<string, string>, 
   return url;
 }
 
-/** The verify-key texts are the client's own. */
 export const realHub = (server: string, key: string): HubClient => httpHub(server, key, { timeoutMs: 5_000 });
 
 export { Plan };

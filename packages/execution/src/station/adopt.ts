@@ -18,7 +18,6 @@ async function git(cwd: string, signal: AbortSignal | undefined, ...args: string
 
 type Staged = { store: string; pin: LanePin; refs: Record<string, string> };
 
-// User-only staging. The CLI binds an unbound ticket after it receives the lane name.
 export function adoption(root: string, hub: LaneClaimOptions['hub'], lanes: LaneClaimOptions['lanes']) {
   const dir = join(root, '.adopt');
   const path = (wi: string) => join(dir, `${wi}.json`);

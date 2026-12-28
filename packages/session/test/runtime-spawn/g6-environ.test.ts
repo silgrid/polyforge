@@ -44,7 +44,6 @@ for (const binary of ['script', 'fakepi', 'fakeclaude']) test(`the ${binary} age
       assert.equal(value, claudeFlags[name]);
       continue;
     }
-    // The test's wrapper sets FAKEPI_* itself, after the station's environment.
     const ok = name.startsWith('PF_') || name.startsWith('POLYFORGE_') ? isStepEnvPfName(name)
       : daemonEnvAllowed(name) || ['PI_CODING_AGENT_DIR', 'PI_CODING_AGENT_SESSION_DIR', 'NODE_COMPILE_CACHE',
         'FAKEPI_PLANS', 'FAKEPI_TEST_PID'].includes(name);

@@ -3,9 +3,6 @@ import { join } from 'node:path';
 import { isPathSegment, pathUnder, sameProcess } from '../common.ts';
 import type { SubagentRecord } from './runtime.ts';
 
-/** What an ended subagent left on disk (PROTOCOL.md §3, §9). */
-
-/** The message is for the model. */
 export class AgentLookupError extends Error {
   readonly code: 'unknown' | 'foreign' | 'running' | 'unrecorded' | 'invalid';
   constructor(code: AgentLookupError['code'], message: string) {
@@ -24,12 +21,10 @@ export function readAgentRecord(agentsDir: string, sessionId: string, agentId: s
   }
 }
 
-/** A `running` record whose guard is gone reads as `interrupted`, as session_start writes it. */
 export function effectiveStatus(value: SubagentRecord): SubagentRecord['status'] {
   return value.status === 'running' && !sameProcess(value.childPid, value.childStart) ? 'interrupted' : value.status;
 }
 
-/** Throws an AgentLookupError; `foreign` is another session's agent. */
 export function lookupAgent(agentsDir: string, sessionId: string, agentId: unknown, tool: string): SubagentRecord {
   if (!isPathSegment(agentId)) throw new AgentLookupError('invalid', `${tool}: ${JSON.stringify(agentId)} is not an agent id.`);
   const value = readAgentRecord(agentsDir, sessionId, agentId);
@@ -47,20 +42,15 @@ function ownedElsewhere(agentsDir: string, sessionId: string, agentId: string): 
 }
 
 export interface TranscriptSummary {
-  /** User prompts and steers. */
   user: number;
   assistant: number;
   toolCalls: number;
-  /** Oldest first, at most 8. */
   recentTools: string[];
-  /** Of the last assistant reply that had any text. */
   lastText: string;
-  /** The file was larger than read: the counts cover its end only. */
   partial: boolean;
   bytes: number;
 }
 
-/** Past it, only the last bytes are read. */
 export const TRANSCRIPT_READ_MAX_BYTES = 8 * 1024 * 1024;
 
 function readTail(path: string, maxBytes: number): { text: string; bytes: number; partial: boolean } {
@@ -76,7 +66,6 @@ function readTail(path: string, maxBytes: number): { text: string; bytes: number
       offset += count;
     }
     let text = buffer.subarray(0, offset).toString('utf8');
-    // A cut file starts mid-line.
     if (size > length) text = text.slice(text.indexOf('\n') + 1);
     return { text, bytes: size, partial: size > length };
   } finally {
@@ -90,7 +79,6 @@ function textOf(content: unknown): string {
   return content.filter(part => part?.type === 'text').map(part => String(part.text ?? '')).join('\n').trim();
 }
 
-/** Unreadable lines are skipped. */
 export function summarizeTranscript(path: string, maxBytes = TRANSCRIPT_READ_MAX_BYTES): TranscriptSummary | undefined {
   let file: { text: string; bytes: number; partial: boolean };
   try { file = readTail(path, maxBytes); } catch { return undefined; }

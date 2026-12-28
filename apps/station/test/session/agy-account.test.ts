@@ -89,7 +89,6 @@ test('agy account routes are owner-only: device rejected, login input and logout
   ] as const) {
     assert.equal((await app.api(method, path, body, app.device)).status, 403, `${method} ${path} device`);
   }
-  // A body no route would take: the phone is refused before it is read.
   const unread = await fetch(app.origin + signIn, { method: 'POST', body: 'x',
     headers: { origin: app.origin, cookie: app.device, 'content-type': 'text/plain' } });
   assert.equal(unread.status, 403);
@@ -144,7 +143,6 @@ test('each session reads its model catalog again once a sign-in is done and afte
   const app = await serve(t);
   const created = await app.api('POST', '/api/agent/new', { type: 'ensure_session', harness: 'pi', cwd: app.workspace }, app.owner);
   assert.equal(created.status, 200);
-  /** How often the catalog was read by the time the session has answered with its models. */
   const reads = async () => {
     const reply = await app.api('POST', `/api/agent/${created.body.sessionId}`, { type: 'get_harness_options', catalog: true }, app.owner);
     assert.equal(reply.status, 200);

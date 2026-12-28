@@ -5,7 +5,6 @@ import type { LaneRoots } from '@polyforge/workflow/host';
 import { stationClient } from './engine-call.ts';
 import type { CallContext } from './call-context.ts';
 
-/** `laneRoots` is null when the station does not answer or names no workflows dir. */
 export interface DaemonFacts { reachable: boolean; laneRoots: LaneRoots | null }
 export type FactsReader = () => Promise<DaemonFacts>;
 

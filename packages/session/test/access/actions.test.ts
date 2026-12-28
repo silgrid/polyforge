@@ -1,4 +1,3 @@
-// The Pi matcher and the Claude rules are both held to test/fixtures/access-commands.json.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -37,13 +36,13 @@ test('globMatches: the whole text, * any run (empty too), every other character 
     ['git push', 'git push', true],
     ['git push', 'git push origin', false],
     ['git push *', 'git push origin main', true],
-    ['git push *', 'git push', false], // the space before * is literal: the bare form needs its own glob
+    ['git push *', 'git push', false],
     ['git push *', 'git pushx', false],
     ['git reset --hard*', 'git reset --hard', true],
     ['git reset --hard*', 'git reset --hard HEAD~1', true],
     ['rm -rf *', 'rm -rf /', true],
     ['make deploy', 'make deploy-all', false],
-    ['a.b *', 'axb c', false], // a regex character stays literal
+    ['a.b *', 'axb c', false],
     ['x (y) [z] *', 'x (y) [z] w', true],
     ['echo *', 'echo a\nb', true],
     ['*', '', true],

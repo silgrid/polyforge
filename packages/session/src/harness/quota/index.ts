@@ -1,5 +1,3 @@
-// The quota of each harness's accounts: when it is queried, and the last result of each account, kept over a restart.
-// What a query is, its default interval and its note are a QuotaSource's; nothing here starts a process or logs.
 import { readFileSync } from 'node:fs';
 import { object, quotaIntervals } from '@polyforge/contract';
 import type { AccountEntry, AccountQuota, HarnessQuota, QuotaInterval, QuotaMeter } from '@polyforge/contract';
@@ -9,33 +7,22 @@ import type { AccountProvider, createHarnessAccounts } from '../account/index.ts
 
 const minuteMs = 60_000;
 const queryTimeoutMs = 30_000;
-/** The first query by itself waits this long after the start. */
 const startDelayMs = minuteMs;
-/** A manual refresh this soon after the last query answers with its result. */
 const manualGapMs = minuteMs;
 
-/** How one harness's quota is queried, a part of its AccountProvider; without it the harness has none to show. */
 export type QuotaSource = {
-  /** The interval until the user picks one. */
   interval: QuotaInterval;
   note?: string;
-  /**
-   * One signed-in account's meters, or undefined when the harness has none for it; a throw is a failed query. It settles
-   * once `signal` aborts. `known`: the last result still holds figures.
-   */
   read(account: AccountEntry, query: { signal: AbortSignal; known: boolean }): Promise<QuotaMeter[] | undefined>;
 };
 
-/** One harness in the state file. `since`: the last query or change of the interval, which the next query counts from. */
 type Saved = { interval?: QuotaInterval; since?: string; accounts: Record<string, AccountQuota> };
 type Run = { stop: AbortController; dropped: Set<string>; done: Promise<void> };
 
 class QuotaSchedule {
   private timer?: NodeJS.Timeout;
   private run?: Run;
-  /** An account came or went since the last query: a refresh does not answer with its result. */
   private due = false;
-  /** A sign-in succeeded since the last query: the next one is now, at any interval, off too. */
   private signedIn = false;
   private closed = false;
   private readonly startedAt = Date.now();
@@ -55,7 +42,6 @@ class QuotaSchedule {
   private get interval(): QuotaInterval { return this.saved.interval ?? this.source.interval; }
 
   private get next(): number | undefined {
-    // A clock set back leaves times ahead of it: a last query is then none, and the start is now.
     const now = Date.now();
     const start = Math.min(this.startedAt, now);
     if (this.signedIn) return start;
@@ -82,10 +68,6 @@ class QuotaSchedule {
     this.save();
   }
 
-  /**
-   * Drops the results of these accounts, those still to come of a query under way too. `ended`: that query is over and
-   * the next one, of every account, is due at once; with the interval off only a sign-in has one.
-   */
   forget(ids: string[], ended?: 'sign-in' | 'sign-out'): void {
     const known = ids.some(id => id in this.saved.accounts);
     for (const id of ids) {
@@ -100,20 +82,17 @@ class QuotaSchedule {
       delete this.saved.since;
       this.schedule();
     }
-    // Signing in or out goes on where the file cannot be written.
-    if (ended || known) try { this.save(); } catch { /* the next result writes it */ }
+    if (ended || known) try { this.save(); } catch {}
   }
 
   private schedule(): void {
     clearTimeout(this.timer);
     const { next } = this;
     if (next === undefined || this.closed) return;
-    // A failed save is no reason to stop: the result is shown all the same.
     this.timer = setTimeout(() => void this.query().catch(() => {}), Math.max(0, next - Date.now()));
     this.timer.unref();
   }
 
-  /** Queries the accounts one after the other; one asked for meanwhile is the same query. */
   private query(): Promise<void> {
     if (this.run) return this.run.done;
     const run: Run = { stop: new AbortController(), dropped: new Set(), done: Promise.resolve() };
@@ -125,7 +104,6 @@ class QuotaSchedule {
     try {
       for (const account of await this.list()) {
         const last = this.saved.accounts[account.id];
-        // Signed out, it has nothing to query; in an unknown state only figures there are can be out of date.
         if (signal.aborted || account.state !== 'signed-in' && !last) continue;
         const result = await this.queryAccount(account, last, signal);
         if (!signal.aborted && !dropped.has(account.id)) this.saved.accounts[account.id] = result;
@@ -166,7 +144,6 @@ function load(file: string): Record<string, Saved> {
   try { return (object(JSON.parse(readFileSync(file, 'utf8'))) ?? {}) as Record<string, Saved>; } catch { return {}; }
 }
 
-/** `file`: the host's state file for it. The host's own queries go on with no page open, from now until close(). */
 export function createHarnessQuota(providers: Readonly<Record<string, AccountProvider>>,
   accounts: Pick<ReturnType<typeof createHarnessAccounts>, 'list' | 'onChanged'>, file: string) {
   const saved = load(file);

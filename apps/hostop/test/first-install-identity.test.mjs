@@ -26,7 +26,6 @@ test('a first install signs the default hub in to the new built-in AIHub in a pr
   });
   await p.init(version);
   const state = `${home}/.local/state/polyforge/station/aihub`;
-  // The aihub subcommand stays bare: bin/pf hands it to the AIHub binary before any CLI dispatch.
   assert.deepEqual(calls, [
     ['aihub', 'init', '--data-dir', `${state}/data`, '--role', 'admin', '--key-out', `${state}/hostop-init.key`],
   ]);
@@ -94,7 +93,6 @@ test('installed host files record the AIHub port and refuse one that meets the p
   const chosen = mk();
   await chosen.platform({ port: 30141, aihubPort: 8455 }).installFiles();
   assert.equal(readFileSync(join(chosen.host, 'aihub.env'), 'utf8'), 'PF_AIHUB_LISTEN=127.0.0.1:8455\n');
-  // The page and preview listeners are port and port + 1; the AIHub port must stay off both.
   for (const aihubPort of [30141, 30142]) {
     await assert.rejects(mk().platform({ port: 30141, aihubPort }).installFiles(), /hostop-aihub-port-invalid/);
   }

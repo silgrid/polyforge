@@ -10,17 +10,13 @@ import { PfError, readCapped } from '@polyforge/kernel';
 import { savedDefaultModel } from './session-defaults.ts';
 import { readSmallFile, writeFileAtomic } from './state-file.ts';
 
-// A connection write may carry a batch of models picked from a gateway's list; a probe carries one key.
 export const maxModelConnectionsRequestBytes = 64 * 1024;
 export const maxModelProbeRequestBytes = 8 * 1024;
 type Data = Record<string, unknown>;
 type ModelConnectionHarness = 'pi' | 'claude';
-/** `api` of a managed provider in Pi's models.json; Claude Code's gateway only speaks anthropic-messages. */
 type ModelConnectionProtocol = 'openai-completions' | 'openai-responses' | 'anthropic-messages';
 type ModelConnectionRef = { id: string; version: string };
-/** An absent field was not reported. */
 export type GatewayModel = { id: string; name?: string; contextTokens?: number; imageInput?: boolean };
-/** Absent = Pi's default. */
 type ConnectionModel = {
   id: string; name: string; enabled: boolean; reasoning?: boolean; efforts?: string[];
   contextTokens?: number; imageInput?: boolean; inputPrice?: number; outputPrice?: number;
@@ -39,17 +35,11 @@ export type ModelConnection = ModelConnectionRef & {
 
 type Marker = { name: string; address: string };
 export type NativeFile = { path: string; target: string; version: string; value: Data };
-/** `key`: the saved literal key, for the host's own requests to the gateway; never returned. */
 type SavedConnection = { harness: ModelConnectionHarness; protocol: ModelConnectionProtocol; id: string; marker: Marker; ready: boolean;
   hasApiKey: boolean; key?: string; models: ModelConnection['models']; disabled: Data[]; file: NativeFile };
 type Config = {
   minimumHarnessVersions: Readonly<Record<ModelConnectionHarness, string>>;
-  /** Whether that harness answers a supported release. */
   state: string; cwd: string; localFixtureOrigin?: string; ready: (harness: ModelConnectionHarness) => Promise<boolean>;
-  /**
-   * The capability tiers and lane steps naming each of one provider's Pi models, by model ID; undefined when
-   * unreadable.
-   */
   modelReferences: (provider: string, modelIds: readonly string[]) => Promise<ReadonlyMap<string, readonly string[]> | undefined>;
 };
 
@@ -62,10 +52,8 @@ const providerId = /^polyforge-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-
 const tokenName = 'ANTHROPIC_AUTH_TOKEN';
 const baseUrlName = 'ANTHROPIC_BASE_URL';
 const modelIdPattern = /^[a-zA-Z0-9][a-zA-Z0-9._:/@-]{0,159}$/;
-// Pi's auth.json key for a built-in provider. The managed namespace stays in models.json.
 const authProviderPattern = /^(?!polyforge-)[a-z][a-z0-9-]{0,63}$/;
 const metadataFields = ['contextTokens', 'imageInput', 'efforts', 'inputPrice', 'outputPrice'] as const;
-// Besides `action`; set-provider-key checks its own.
 const actionFields = new Map<string, readonly string[]>([
   ['add', ['harness', 'name', 'protocol', 'address', 'apiKey', 'keyRef', 'models']],
   ['edit', ['id', 'version', 'name', 'protocol', 'address', 'apiKey']],
@@ -75,24 +63,19 @@ const actionFields = new Map<string, readonly string[]>([
   ['set-model-metadata', ['id', 'version', 'modelId', ...metadataFields]],
   ['set-model-enabled', ['id', 'version', 'modelId', 'enabled']],
 ]);
-// Pi maps unmapped levels through high to the provider default; xhigh and max need an explicit value.
 const mappedByDefault = new Set(['off', 'minimal', 'low', 'medium', 'high']);
 const maxNativeBytes = 4 * 1024 * 1024;
 const maxContextTokens = 100_000_000;
 const maxPrice = 1_000_000;
-// One add or set-models names at most this many models (each way).
 const maxPicks = 500;
 const pickFields = ['id', 'contextTokens', 'imageInput'];
-// A gateway's model list: one deadline for every page, a bounded body per page, a bounded list.
 const gatewaySeconds = 15;
 const maxListBytes = 8 * 1024 * 1024;
 const maxListModels = 5000;
 const maxListPages = 10;
 const anthropicVersion = '2023-06-01';
-// A probed key waits in host memory for the add that follows; the page never sends it twice.
 const keyRefMs = 15 * 60_000;
 const maxKeyRefs = 32;
-// Reject non-public IP literals without resolving hostnames during Settings operations.
 const reservedGatewayIPs = new BlockList();
 for (const [host, prefix] of [
   ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16],
@@ -115,7 +98,6 @@ const claudeFile = (file: string) => join(homedir(), '.claude', file);
 
 function parseNative(text: string, jsonc: boolean): Data {
   if (jsonc) {
-    // Pi's models.json loader supports a BOM, line comments and trailing commas.
     text = text.replace(/^\uFEFF/, '').replace(/"(?:\\.|[^"\\])*"|\/\/[^\n]*/g, match => match[0] === '"' ? match : '')
       .replace(/"(?:\\.|[^"\\])*"|,(\s*[}\]])/g, (match, tail: string | undefined) => tail ?? match);
     if (!text.trim()) return {};
@@ -134,14 +116,12 @@ export function readNative(path: string, jsonc = false): NativeFile {
       if (missing(error)) return { path, target, version: 'missing', value: {} };
       throw error;
     }
-    // Operators keep dotfiles behind symlinks: write through to the target.
     target = realpathSync(path);
     const file = readSmallFile(target, maxNativeBytes);
     if (file.kind === 'not-file' || file.kind === 'too-large') throw conflict('原生配置文件类型或大小不受支持。');
     if (file.kind !== 'file') throw unreadable();
     const value = parseNative(file.bytes.toString('utf8'), jsonc);
     if (file.changed) throw conflict();
-    // An opaque file revision contains no digest of credential material.
     const { dev, ino, ctimeNs, mtimeNs, size } = file.stat;
     const version = createHash('sha256').update(`${dev}:${ino}:${ctimeNs}:${mtimeNs}:${size}`).digest('hex');
     return { path, target, version, value };
@@ -151,7 +131,6 @@ export function readNative(path: string, jsonc = false): NativeFile {
   }
 }
 
-/** `verify` runs just before the rename. */
 export function writePrivate(path: string, value: Data, verify: () => void): void {
   writeFileAtomic(path, `${JSON.stringify(value, null, 2)}\n`, { beforeRename: verify });
 }
@@ -169,8 +148,7 @@ function text(value: unknown, length: number): string | undefined {
 }
 
 function literalKey(value: unknown): string | undefined {
-  // Pi runs a value of !command and expands $ENV. Its escape syntax is refused too, so Pi sends the literal the user
-  // entered.
+  // Pi runs a value of !command and expands $ENV.
   return typeof value === 'string' && /^[!-~]{1,4096}$/.test(value) && !value.startsWith('!') &&
     !/\$[A-Za-z_{!$]/.test(value) ? value : undefined;
 }
@@ -227,14 +205,12 @@ function price(value: unknown): number | undefined {
 }
 
 function plainModel(value: unknown): Data | undefined {
-  // Managed models inherit the provider transport. A per-model transport means the native file changed.
   const model = record(value);
   return model && validModelId(model.id) && model.baseUrl === undefined && model.api === undefined && model.headers === undefined
     ? model : undefined;
 }
 
 function disabledModels(value: unknown): Data[] | undefined {
-  // Pi has no per-model switch. A disabled model leaves Pi's models list and waits in the marker with its metadata.
   const data = record(value);
   if (!data || !Object.hasOwn(data, 'disabledModels')) return [];
   if (!Array.isArray(data.disabledModels)) return;
@@ -242,7 +218,6 @@ function disabledModels(value: unknown): Data[] | undefined {
   if (models.every(model => model !== undefined) && new Set(models.map(model => model.id)).size === models.length) return models;
 }
 
-// The configured levels, with the same rules as Pi's getSupportedThinkingLevels. An empty list means no reasoning.
 function modelEfforts(row: Data): string[] | undefined {
   if (row.reasoning === false) return [];
   if (row.reasoning !== true) return;
@@ -282,7 +257,6 @@ function checkMetadata(input: Data): void {
   if (set(outputPrice) && price(outputPrice) === undefined) throw invalid('输出价格须为非负数，或留空。');
 }
 
-// Writes only Pi models.json fields: contextWindow, input, reasoning, thinkingLevelMap and cost. Null restores Pi's default.
 function applyMetadata(model: Data, input: Data): Data {
   const next: Data = { ...model };
   if (Object.hasOwn(input, 'contextTokens')) {
@@ -307,7 +281,6 @@ function applyMetadata(model: Data, input: Data): Data {
           if (!wanted) map[level] = null;
           else if (map[level] === null) delete map[level];
         } else if (!wanted) delete map[level];
-        // Pi sends a mapped level's value to the provider. Keep a custom value, else send the level name.
         else if (typeof map[level] !== 'string') map[level] = level;
       }
       next.reasoning = true;
@@ -323,7 +296,6 @@ function applyMetadata(model: Data, input: Data): Data {
     const outputCost = pick('outputPrice', 'output');
     const cacheRead = price(cost?.cacheRead);
     const cacheWrite = price(cost?.cacheWrite);
-    // Pi requires all four rates in a cost object and treats a missing cost as zero.
     if (inputCost === null && outputCost === null && !cacheRead && !cacheWrite && cost?.tiers === undefined) delete next.cost;
     else next.cost = { ...cost, input: inputCost ?? 0, output: outputCost ?? 0, cacheRead: cacheRead ?? 0, cacheWrite: cacheWrite ?? 0 };
   }
@@ -336,7 +308,6 @@ function batch(value: unknown): unknown[] {
   return value;
 }
 
-/** The metadata the list reported is prefilled; a repeated ID counts once. */
 function modelPicks(value: unknown): Data[] {
   const picks = new Map<string, Data>();
   for (const entry of batch(value)) {
@@ -366,7 +337,7 @@ function gatewayStatus(status: number): string {
   return `网关返回了 HTTP ${status}。`;
 }
 
-// A transport failure's reason (undici puts it in `cause`). The key is scrubbed in case a future error quotes a header.
+// undici puts the reason in `cause`; the key is scrubbed in case an error quotes a header.
 function unreachable(error: unknown, key: string): PfError {
   const cause = (error as { cause?: unknown } | undefined)?.cause;
   const code = (cause as NodeJS.ErrnoException | undefined)?.code;
@@ -392,8 +363,6 @@ function acceptsImages(...lists: unknown[]): boolean | undefined {
   for (const list of lists) if (Array.isArray(list) && list.every(item => typeof item === 'string')) return list.includes('image');
 }
 
-// OpenAI-style lists carry `id` only; OpenRouter adds context_length and architecture; Anthropic adds display_name and
-// max_input_tokens. An ID Pi could not store is dropped.
 function gatewayModel(entry: unknown): GatewayModel | undefined {
   const row = record(entry);
   if (!row || !validModelId(row.id)) return;
@@ -405,7 +374,6 @@ function gatewayModel(entry: unknown): GatewayModel | undefined {
     ...(imageInput === undefined ? {} : { imageInput }) };
 }
 
-// `{data: [...]}` or a bare array. Anthropic pages on with has_more and last_id.
 function listPage(value: unknown): { entries: unknown[]; next?: string } | undefined {
   if (Array.isArray(value)) return { entries: value };
   const body = record(value);
@@ -414,10 +382,6 @@ function listPage(value: unknown): { entries: unknown[]; next?: string } | undef
   return { entries: body.data, ...(body.has_more === true && typeof last === 'string' && last ? { next: last } : {}) };
 }
 
-/**
- * Reads a gateway's model list as the harness will call it: OpenAI protocols GET {base}/models with a Bearer key; Anthropic
- * GET {base}/v1/models (the SDK appends /v1), Pi with x-api-key, Claude Code with its ANTHROPIC_AUTH_TOKEN as Bearer.
- */
 async function listGatewayModels(harness: ModelConnectionHarness, protocol: ModelConnectionProtocol, address: string,
   key: string): Promise<GatewayModel[]> {
   const messages = protocol === anthropic;
@@ -438,7 +402,7 @@ async function listGatewayModels(harness: ModelConnectionHarness, protocol: Mode
       }
       const body = await readBounded(response);
       let list: ReturnType<typeof listPage>;
-      try { list = listPage(JSON.parse(body)); } catch { /* not JSON */ }
+      try { list = listPage(JSON.parse(body)); } catch {}
       if (!list) throw gatewayError('网关返回的模型列表无法识别。');
       for (const entry of list.entries) {
         const model = gatewayModel(entry);
@@ -456,7 +420,6 @@ async function listGatewayModels(harness: ModelConnectionHarness, protocol: Mode
   return [...found.values()].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 
-/** Undefined without one, or when the file cannot be read. */
 export function claudeGateway(): { name: string; ready: boolean } | undefined {
   try {
     const { value } = readNative(claudeFile('settings.json'));
@@ -465,7 +428,6 @@ export function claudeGateway(): { name: string; ready: boolean } | undefined {
   } catch { return undefined; }
 }
 
-/** Undefined once the file's own pair is another. */
 function gatewayKey(settings: Data, saved: Marker): string | undefined {
   const env = configObject(settings, 'env');
   return env[baseUrlName] === saved.address ? literalKey(env[tokenName]) : undefined;
@@ -480,13 +442,11 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, ready, 
   const safeAddress = (raw: string) => {
     try { return normalizeAddress(raw, localFixtureOrigin) === raw; } catch { return false; }
   };
-  // Every write but a removal needs this.
   async function requireSupported(harness: ModelConnectionHarness) {
     if (await ready(harness)) return;
     throw conflict(harness === 'pi' ? `保存连接需要 Pi 1.x（不低于 ${minimumHarnessVersions.pi}）。`
       : `保存网关需要 Claude Code 2.x（不低于 ${minimumHarnessVersions.claude}）。`);
   }
-  // Probed keys by handle; Map order is age order.
   const keyRefs = new Map<string, { key: string; address: string; expires: number }>();
 
   function keepKey(key: string, address: string): string {
@@ -498,7 +458,6 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, ready, 
     return ref;
   }
 
-  // A handle only stands for the key at the address it was probed with.
   function heldKey(ref: unknown, address: string): string {
     const held = typeof ref === 'string' ? keyRefs.get(ref) : undefined;
     if (!held || held.expires <= Date.now() || held.address !== address) throw invalid('请重新输入 API Key。');
@@ -508,7 +467,6 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, ready, 
   function piRows(file: NativeFile): SavedConnection[] {
     const entries = configObject(file.value, 'providers');
     return Object.entries(entries).flatMap(([id, raw]) => {
-      // Allocate IDs in our own namespace. A display name never aliases a reserved Pi auth/provider ID.
       const provider = record(raw);
       const saved = marker(provider?.[markerKey]);
       const ids = piModelIds(provider?.[markerKey]);
@@ -524,7 +482,6 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, ready, 
         provider.headers === undefined && provider.oauth === undefined;
       const models = [...ids.map((model, index) => modelRow(ready ? nativeModels![index]! : { id: model }, true, ready)),
         ...(disabled ?? []).map(model => modelRow(model, false, ready))];
-      // An api Pi was given elsewhere reads as the default protocol; the row is amber until fixed in Pi's config.
       const protocol = isProtocol(provider.api) ? provider.api : completions;
       return [{ harness: 'pi', protocol, id, marker: saved, hasApiKey, ...(key ? { key } : {}), ready, models,
         disabled: ready ? disabled! : [], file }];
@@ -551,7 +508,6 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, ready, 
       : process.platform === 'win32' ? 'C:\\ProgramData\\ClaudeCode\\managed-settings.json' : '/etc/claude-code/managed-settings.json';
     const shadowing = [managedPath, join(cwd, '.claude', 'settings.json'), join(cwd, '.claude', 'settings.local.json')];
     if (claudeSignInEnv.some(key => !!process.env[key]) || authConflict(file.value, existing ? [tokenName, baseUrlName] : []) ||
-        // A host whose folder is the user's home has Claude Code's own file among them.
         shadowing.map(path => readNative(path)).some(({ target, value }) => target !== file.target && authConflict(value))) {
       throw conflict('Claude 已在环境或原生配置中设置认证，请在原处管理。');
     }
@@ -587,8 +543,6 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, ready, 
     }) };
   }
 
-  // Session defaults name a model by provider and ID. Pi falls back to its own default when none is saved.
-  // `subject` names the model when a batch removes several.
   function refuseDefaultModel(provider: string, modelId: string, subject = '此模型') {
     let saved;
     try { saved = savedDefaultModel(state, 'pi'); }
@@ -596,15 +550,13 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, ready, 
     let native: Data = {};
     if (!saved) {
       try { native = readNative(piFile('settings.json'), true).value; }
-      catch { /* Without readable Pi settings only the saved default is known. */ }
+      catch {}
     }
     if (saved ? saved.provider === provider && saved.id === modelId : native.defaultProvider === provider && native.defaultModel === modelId) {
       throw conflict(`${subject}是新会话默认值，请先在「默认值」中改用其他模型。`);
     }
   }
 
-  // pf dispatches the tiers' and lanes' pi candidates, and the daemon refuses a pi model Pi has delisted.
-  // One pf read answers for every model a write takes out.
   const unreadableReferences = () => conflict('无法读取主机默认回退链与工作流的模型引用，请稍后重试。');
   async function referencesOf(provider: string, modelIds: readonly string[]) {
     const references = await modelReferences(provider, modelIds);
@@ -621,7 +573,6 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, ready, 
     }
   }
 
-  // Writes one api_key credential in Pi's native auth.json. The key is never echoed or logged.
   async function writeProviderKey(input: Data, verify: () => void): Promise<ReturnType<typeof read>> {
     if (Object.keys(input).some(key => !['action', 'provider', 'apiKey'].includes(key))) throw invalid('连接请求包含不支持的字段。');
     const provider = typeof input.provider === 'string' && authProviderPattern.test(input.provider) ? input.provider : undefined;
@@ -650,16 +601,10 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, ready, 
     return read(verify);
   }
 
-  /**
-   * The Claude gateway's env pair and marker, or a Pi provider entry. A Pi connection stays while one of the models Pi
-   * lists under it is the new-session default or named by a capability tier or lane step; the Claude gateway's models
-   * are Claude's own catalog and stay usable through its login.
-   */
   async function removeConnection(selected: SavedConnection, file: NativeFile, verify: () => void): Promise<ReturnType<typeof read>> {
     if (selected.harness === 'pi') {
       const providers = configObject(file.value, 'providers');
       const native = record(providers[selected.id])?.models;
-      // Pi lists the entry's own models, which an amber row's marker may not name.
       const listed = Array.isArray(native) ? native.flatMap(model => validModelId(record(model)?.id) ? [record(model)!.id as string] : []) : [];
       const modelIds = [...new Set([...selected.models.filter(model => model.enabled).map(model => model.id), ...listed])];
       for (const modelId of modelIds) refuseDefaultModel(selected.id, modelId, `模型「${modelId}」`);
@@ -718,10 +663,9 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, ready, 
     if (action === 'set-model-enabled' && typeof input.enabled !== 'boolean') throw invalid('模型启用状态必须使用布尔值。');
     if (action === 'set-model-metadata') checkMetadata(input);
     if (exposesKey([name, address, modelId, ...picks.map(pick => pick.id as string)], apiKey)) throw invalid('显示字段不能包含 API Key。');
-    // Read both projections before changing either native file so a pre-existing bad file cannot mask a successful save.
+    // Both are read before either file changes: a bad one must not mask a successful save.
     read(verify);
     const before = snapshot(harness);
-    // Removing writes no field of a harness's own; it needs no recognized version, nor a harness at all.
     if (action !== 'remove') await requireSupported(harness);
     verify();
     const file = snapshot(harness);
@@ -736,7 +680,6 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, ready, 
     }
     if (action === 'test') {
       if (!selected?.ready || !selected.key) throw conflict('已保存的连接与原生配置不一致，请重新配置。');
-      // A check is a real request with the saved key; only a readable model list records it.
       await listGatewayModels(harness, selected.protocol, selected.marker.address, selected.key);
       verify();
       mkdirSync(checkDir, { mode: 0o700, recursive: true });
@@ -744,7 +687,6 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, ready, 
       writePrivate(checkPath, { ...previous, [selected.id]: { version, time: new Date().toISOString() } }, verify);
       return read(verify);
     }
-    // A Pi connection changed in Pi's own config is repaired there: a key typed here cannot undo that.
     if (pi && selected && !selected.ready) throw conflict('此连接已在 Pi 配置中被改动，请先修复。');
     if (action === 'edit' && selected && !apiKey && (address !== selected.marker.address || !selected.ready)) {
       throw invalid('更换接口地址或修复原生配置时，请重新输入 API Key。');
@@ -780,8 +722,6 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, ready, 
           disabled = disabled.filter(row => row !== parked);
         }
       } else if (action === 'set-models') {
-        // Removals are checked in order and the first refusal stops the write. The enabled ones share one pf read,
-        // taken where the first of them reaches the reference check.
         const enabledRemovals = removals.filter(removed => models.some(model => model.id === removed));
         let references: ReadonlyMap<string, readonly string[]> | undefined;
         for (const removed of removals) {
@@ -797,7 +737,6 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, ready, 
         }
         for (const pick of picks) {
           if (models.some(model => model.id === pick.id)) continue;
-          // A disabled model comes back with the parameters it had, not the list's.
           const restored = disabled.find(model => model.id === pick.id);
           models = [...models, restored ?? pick];
           disabled = disabled.filter(model => model !== restored);
@@ -809,7 +748,6 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, ready, 
       const display = [auth.name, auth.address, ...modelIds, ...disabled.map(model => model.id as string)];
       if (exposesKey(display, current?.apiKey) || exposesKey(display, apiKey)) throw invalid('显示字段不能包含 API Key。');
       const authFields = authWrite ? { name, baseUrl: address, api: protocol, apiKey: apiKey ?? current?.apiKey } : {};
-      // Unrelated marker fields stay.
       const { disabledModels: _parked, ...extra } = record(current?.[markerKey]) ?? {};
       providers[key] = { ...current, ...authFields, models, [markerKey]: { ...extra, name: auth.name, address: auth.address, modelIds,
         ...(disabled.length ? { disabledModels: disabled } : {}) } };
@@ -828,15 +766,10 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, ready, 
       const latest = snapshot(harness);
       if (latest.target !== file.target || latest.version !== file.version) throw conflict();
     });
-    // The handle stood for one add; a failed add keeps it for a retry until it expires.
     if (typeof keyRef === 'string') keyRefs.delete(keyRef);
     return read(verify);
   }
 
-  /**
-   * For a Pi connection. A new one sends {protocol, address, apiKey} and gets a `keyRef` its add sends instead of the
-   * key. A saved one sends {id, version, protocol?, address?}; its saved key is never used for another address.
-   */
   async function probe(input: Data, verify: () => void = () => {}): Promise<{ models: GatewayModel[]; keyRef?: string }> {
     verify();
     if (!Object.hasOwn(input, 'id')) {

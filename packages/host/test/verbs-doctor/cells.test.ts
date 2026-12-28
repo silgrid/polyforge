@@ -1,6 +1,3 @@
-// The black-box suite and the workstation's account page read `cells.<cell>.harnesses`, so its shape is asserted field
-// by field.
-
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -21,7 +18,6 @@ const hostFacts = () => {
   seams.lookPath = () => (name) => '/usr/bin/' + name;
 };
 
-/** Carries undeclared fields the typed relay must drop, an older station's credential source among them. */
 function harnessFacts(stepAgent: string, claudeConfig: string, piCredential: string, claudeToken: string, credentialsFile: string): Record<string, unknown> {
   return {
     pi: { bin: 'pi', found: false, config_root: stepAgent, credential: piCredential, source: '/old/source', source_kind: 'shared-default', note: 'sk-SENTINEL-W85-undeclared' },
@@ -37,7 +33,6 @@ function harnessFacts(stepAgent: string, claudeConfig: string, piCredential: str
   };
 }
 
-/** Execution is disabled for gamma, and delta gets no answer. */
 async function w85Host() {
   const root = t.dir('c8-w85-');
   const xdg = join(root, 'xdg');
@@ -125,7 +120,6 @@ test('TestW85DoctorHarnessesCells', T, async () => {
     assert.deepEqual(cl.settings_permissions, { ask: 0, deny: 1 });
     for (const v of Object.values(obj(cl.settings_env, 'settings_env'))) assert.ok(v === 'set' || v === 'unset');
     assert.ok(['set', 'unset'].includes(String(harness(r.doc, p, 'pi').credential)));
-    // every Cell uses the Settings › Harness credentials: no per-Cell source or kind is reported
     for (const h of ['pi', 'claude']) {
       const facts = harness(r.doc, p, h);
       assert.ok(!('source' in facts) && !('source_kind' in facts), `${p}.${h}: ${JSON.stringify(facts)}`);
@@ -193,7 +187,6 @@ test('TestW20DoctorEveryCell', T, async () => {
   const r = await doctorJSON(env);
   assert.equal(r.code, 0, JSON.stringify(r.doc.checks.filter((c) => c.status === 'fail')));
   assert.equal(r.doc.ok, true);
-  // a default row must never follow alpha's
   const firstAlpha = r.doc.checks.findIndex((c) => c.cell === 'alpha');
   assert.ok(firstAlpha > 0);
   assert.deepEqual(r.doc.checks[firstAlpha], { name: 'config', status: 'pass', detail: 'loaded from ' + path, cell: 'alpha' });
@@ -215,7 +208,6 @@ test('TestW20DoctorEveryCell', T, async () => {
   assert.ok(!seen.some((s) => s.path.includes('dproj') && s.profile === 'alpha'));
   assert.ok(seen.some((s) => s.path === '/status' && s.profile === 'alpha'));
   assert.ok(seen.some((s) => s.path === '/status' && s.profile === ''));
-  // --profile narrows nothing
   const p = await runPf(['--profile', 'alpha', 'doctor'], env);
   assert.equal(p.code, 0);
   assert.equal(p.stdout.split(header).length, 2, 'the alpha section once');

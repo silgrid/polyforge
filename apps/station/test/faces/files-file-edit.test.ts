@@ -1,7 +1,6 @@
 // carries: apps/station/src/faces/files.ts packages/files/src/files.ts apps/station/src/faces/sessions.ts
-// Run as root and as a user without privileges: `setpriv --reuid=65534 --regid=65534 --clear-groups
-// --inh-caps=+dac_read_search --ambient-caps=+dac_read_search node --test <this file>` (the capability only lets it
-// read this checkout; write checks stay those of the user).
+// Also run as a user without privileges: `setpriv --reuid=65534 --regid=65534 --clear-groups
+// --inh-caps=+dac_read_search --ambient-caps=+dac_read_search node --test <this file>`
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -22,21 +21,18 @@ const version = (bytes: string | Buffer) => createHash('sha256').update(bytes).d
 async function setup(t: TestContext, { deleted = false } = {}) {
   const dir = await mkdtemp(join(await realpath(tmpdir()), 'pf-file-edit-'));
   t.after(async () => {
-    // A user without privileges cannot empty the folders a test sealed (symlinks inside are not followed).
     if (!root) execFileSync('chmod', ['-R', 'u+rwX', dir]);
     await rm(dir, { recursive: true, force: true });
   });
   const { workspace, cwd, id, cookie, fetchAll } = await fileSession(t, dir, { deleted });
   const url = (route: string, path: string, session = id) => `/api/sessions/${session}/${route}?path=${encodeURIComponent(path)}`;
   const preview = (path: string) => fetchAll(url('file-preview', path), { headers: { cookie } });
-  /** A save as the editor sends it: the text, the version it read (`*` for 「仍然覆盖」), same origin. */
   const save = (path: string, text: string | Buffer, match: string | undefined, headers: Record<string, string> = {}) =>
     fetchAll(url('file-text', path), { method: 'PUT', body: text, headers: { cookie, origin, 'content-type': 'text/plain; charset=utf-8',
       ...match !== undefined && { 'if-match': match === '*' ? '*' : `"${match}"` }, ...headers } });
   return { dir, workspace, cwd, id, cookie, url, fetchAll, preview, save };
 }
 
-/** A save leaves no temporary file behind. */
 async function leftovers(dir: string, ...keep: string[]) {
   return (await readdir(dir)).filter(name => !keep.includes(name));
 }
@@ -60,10 +56,8 @@ test('a preview of a whole file names its version and whether the host may repla
   assert.deepEqual(whole.json(), { path: 'notes.md', text, truncated: false, size: Buffer.byteLength(text), version: version(text), writable: true });
   assert.deepEqual((await preview('empty.txt')).json(), { path: 'empty.txt', text: '', truncated: false, size: 0, version: version(''), writable: true });
   assert.deepEqual((await preview('large.txt')).json(), { path: 'large.txt', text: 'a'.repeat(maxBytes), truncated: true, size: maxBytes + 1 });
-  // Root writes a file without write bits and in a folder without them; a user without privileges does not.
   assert.equal((await preview('locked.txt')).json().writable, root);
   assert.equal((await preview('sealed/inner.txt')).json().writable, root);
-  // A replacement would leave the other name on the old text.
   assert.equal((await preview('twin.txt')).json().writable, false);
 });
 
@@ -74,7 +68,6 @@ test('a save replaces the file atomically with the new text, keeping its mode, a
   await chmod(target, 0o751);
   const before = await stat(target);
   const read = (await preview('script.sh')).json();
-  // A reader that opened the old file keeps reading the old text: the save renames a new file over it.
   await using held = await fs.open(target, constants.O_RDONLY);
   const text = '#!/bin/sh\necho 新的\n';
   const reply = await save('script.sh', text, read.version as string);
@@ -130,7 +123,6 @@ test('a save refuses a change that lands while it writes, and removes its tempor
   let raced = false;
   fs.open = async (...args: Parameters<typeof fs.open>) => {
     const file = await originalOpen(...args);
-    // The temporary file is created exclusively: another writer changes the target right then.
     if (!raced && typeof args[1] === 'number' && (args[1] & constants.O_EXCL)) {
       raced = true;
       await writeFile(target, 'the agent was faster');

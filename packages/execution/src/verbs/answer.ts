@@ -1,6 +1,3 @@
-// The CLI and the station both call this op, each with its own context: a check it makes cannot be bypassed by calling the
-// station directly.
-
 import { socket } from '@polyforge/contract';
 import { api, cli as cliT, decode, ERROR_CODES, protocol, wistatus, type Op, type WorkContext } from '@polyforge/contract/host';
 import { asPfError, diagnosticString, errorText, PfError, WrappedError } from '@polyforge/kernel';
@@ -15,7 +12,6 @@ type AnswerOp<I, R> = Op<I, R, AihubClient>;
 const text = (raw: Uint8Array | null | undefined): string =>
   raw ? Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength).toString('utf8') : '';
 
-/** {} when the body does not decode (a mismatched body reads as empty). */
 function decodeLoose<T>(read: (source: string) => T, raw: Uint8Array | null | undefined): Partial<T> {
   try {
     const v = read(text(raw));
@@ -25,7 +21,6 @@ function decodeLoose<T>(read: (source: string) => T, raw: Uint8Array | null | un
   }
 }
 
-/** null when raw is not a JSON object. */
 function objectOf(raw: Uint8Array | null | undefined): Record<string, unknown> | null {
   try {
     const v: unknown = JSON.parse(text(raw));
@@ -43,7 +38,6 @@ function withOrigin(body: Record<string, unknown>, user: string): Record<string,
 export interface AnswerPayload {
   answer_text: string;
   answered_by: string;
-  /** the park whose door the caller opened ("" = none) */
   wake?: string;
 }
 
@@ -54,24 +48,15 @@ function answerRoute(ctx: AnswerCtx, wi: string, payload: AnswerPayload, user: s
   } });
 }
 
-/** The answer's status for a parked work item: nothing recorded; the caller opens the park's door and asks again naming it. */
 const ackParked = 'parked';
 
 export interface AnswerInput {
-  /** the work item (an id or <project>#<seq>) */
   wi: string;
-  /** the owner's words, verbatim (required) */
   text: string;
-  /** the answerer ("" = the caller, ctx.identity.user) */
   by?: string;
-  /** a parked work item only: give up the work its sealing machine never pushed, so this machine continues it */
   acceptLostWork?: boolean;
 }
 
-/**
- * raw is null when the words were not recorded. continued says how a work item with no scene to wake here was continued
- * first; unrecorded why the words then were not.
- */
 export interface AnswerResult {
   raw: RawJSON | null;
   ack: Partial<protocol.OwnerMessageAck>;
@@ -79,7 +64,6 @@ export interface AnswerResult {
   unrecorded?: string;
 }
 
-/** The door to a parked work item (stage "door") or its wake (stage "wake") failed; cause is the failure. */
 export class ParkError extends Error {
   readonly wi: string;
   readonly park: string;
@@ -95,7 +79,6 @@ export class ParkError extends Error {
   }
 }
 
-/** Runs before any request, so a refusal sends nothing; answers the answerer it settles on. */
 export function answerCheck(input: AnswerInput, user: string): string {
   if (input.text === '') throw new Error('answer: --text is required');
   const who = input.by || user;
@@ -103,11 +86,6 @@ export function answerCheck(input: AnswerInput, user: string): string {
   return who;
 }
 
-/**
- * A parked work item's door is opened with the caller's own key (the station never reopens a park at aihub on its own)
- * and the station asked again naming the park. A work item the station holds no scene of, or whose agent could not start,
- * is continued by a claim first; then the words go to its running step.
- */
 export const answer: AnswerOp<AnswerInput, AnswerResult> = async (ctx, input) => {
   const who = answerCheck(input, ctx.identity.user);
   const accept = input.acceptLostWork === true;
@@ -142,10 +120,6 @@ export const answer: AnswerOp<AnswerInput, AnswerResult> = async (ctx, input) =>
   return { raw, ack };
 };
 
-/**
- * The station's typed refusals a claim answers: no scene here to wake, or a park whose agent could not start. The claim
- * composes the step again after the owner's fix, and parks again when it still cannot run.
- */
 const ByClaim = new Set(['WAKE_BY_CLAIM', 'WAKE_CANNOT_START', 'WAKE_CANNOT_START_CONTRACT']);
 
 function typedReason(e: unknown): string {
@@ -159,10 +133,6 @@ function typedReason(e: unknown): string {
   }
 }
 
-/**
- * A parked work item goes through the hub's resume-parked door and this Cell's claim, a paused one through its holder's
- * in-place resume. A step not yet running after a short wait leaves the words unrecorded, and the result says why.
- */
 async function continueByClaim(ctx: AnswerCtx, input: AnswerInput, who: string): Promise<AnswerResult> {
   await submitPrecheck(ctx.hub, input.wi);
   const wi = (await ctx.hub.getWorkItem(input.wi)) ?? ({} as api.WorkItem);
@@ -201,7 +171,6 @@ async function continueByClaim(ctx: AnswerCtx, input: AnswerInput, who: string):
   return { raw: null, ack: {}, continued, unrecorded: errorText(last) };
 }
 
-/** stop: it does not run here. */
 async function resumePausedHere(ctx: AnswerCtx, id: string, name: string): Promise<{ line: string; stop: boolean; why?: string }> {
   let res: cliT.ResumePausedResponse;
   try {
@@ -229,7 +198,6 @@ async function resumePausedHere(ctx: AnswerCtx, id: string, name: string): Promi
   return { line: `${name} continues: the holder daemon re-attached the paused session and continues the current step in place`, stop: false };
 }
 
-/** With the caller's key: resume-parked to ready at aihub, or clean_pause cleared. */
 export async function openParkDoor(ctx: Pick<AnswerCtx, 'hub'>, wi: string, park: string, acceptLostWork: boolean): Promise<void> {
   if (park === wistatus.StatusParked) {
     await parkedDoor(ctx, wi, wi, acceptLostWork);
@@ -285,7 +253,6 @@ async function resumePaused(ctx: AnswerCtx, wi: string, user: string): Promise<c
   }
 }
 
-/** "" = open, or the status is unreadable. */
 async function daemonExecutionDisabled(ctx: AnswerCtx): Promise<string> {
   try {
     return decode(cliT.StatusResponse, text(await ctx.station(socket.getStatus)))?.execution_disabled ?? '';
@@ -294,7 +261,6 @@ async function daemonExecutionDisabled(ctx: AnswerCtx): Promise<string> {
   }
 }
 
-/** deferred: the claim waits for the hub. */
 interface ResumeParkedResult {
   name: string;
   raw: RawJSON;
@@ -307,7 +273,6 @@ async function resumeParkedWorkItem(ctx: AnswerCtx, id: string, name: string, ac
   return { name, raw, deferred: objectOf(raw)?.deferred === true };
 }
 
-/** The human's own key: the hub checks for reporter, maintainer or admin. With acceptLostWork a parked seal still in the answer is an error. */
 async function parkedDoor(ctx: Pick<AnswerCtx, 'hub'>, id: string, name: string, acceptLostWork: boolean): Promise<void> {
   const door = await ctx.hub.resumeParkedWorkItem(id, acceptLostWork ? { to: wistatus.StatusReady, accept_lost_work: true } : { to: wistatus.StatusReady });
   if (!acceptLostWork) return;

@@ -100,7 +100,6 @@ test('TaskPeerIsRefusedEverythingButItsReadFace: a task token reads; every write
       const r = await w.req('GET', path, '', as);
       assert.equal(r.code, 200, `${path}: ${r.body}`);
     }
-    // a step token may read the list, not write
     assert.equal((await w.req('GET', '/task/list', '', w.stepIdentity('wi_x'))).code, 200);
     assert.equal((await w.req('POST', '/task/cancel/' + tk.id, '', w.stepIdentity('wi_x'))).code, 403);
   } finally {

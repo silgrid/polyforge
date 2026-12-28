@@ -2,12 +2,10 @@ import { protocol, trimSpace } from '@polyforge/contract/host';
 
 const TranscriptKindToolCall = 'tool_call';
 
-/** In characters, per rendered entry. */
 const transcriptLineMax = 160;
 
 const same = (a: number | bigint | undefined, b: number | bigint | undefined): boolean => BigInt(a ?? 0) === BigInt(b ?? 0);
 
-/** The selection, then one line per entry (seq, time, role/kind, tool, first line of text or input) and the next page's cursor. */
 export function renderTranscript(wi: string, ans: protocol.TranscriptAnswer): string {
   const name = (ans.slug ?? '') !== '' ? ans.slug! : (ans.work_item ?? '');
   const dispatches = ans.dispatches ?? [];

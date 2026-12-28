@@ -41,7 +41,7 @@ export const submitVerb: Verb = {
   async run(cli, fs, args) {
     if (args.length !== 1) throw new Error('submit: expected exactly one work item id');
     const id = args[0]!;
-    cli.bindRef(id); // a <project>#<seq> names its Cell in a shared directory
+    cli.bindRef(id);
     let models: string[] | null = null;
     if (fs.text('models') !== '') {
       try {
@@ -68,10 +68,6 @@ function sessionClaim(source: string) {
   return { slug: replyString(slug), machine_id: replyString(machine_id), work_item_id: replyString(work_item_id), state: replyString(state) };
 }
 
-/**
- * The owner's session works the work item by hand. After the acceptance check the station names a ticket with no workflow
- * the main session's, moves it to ready when it is still in preparation and claims it; nothing runs a lane for it.
- */
 async function submitSession(cli: CliContext, id: string, noAcceptance: boolean, approve: boolean): Promise<void> {
   if (cli.step !== '') {
     throw new PfError(ERROR_CODES.ErrDaemonForbidden, `pf submit --session refused inside a workflow step: a session claim is the owner's move (${stepModeNote(cli.env)})`);
@@ -94,7 +90,6 @@ async function submitSession(cli: CliContext, id: string, noAcceptance: boolean,
   });
 }
 
-/** false: not an accepted answer (the caller prints it raw). */
 function printSubmitted(cli: CliContext, name: string, sr: cliT.SubmitResponse): boolean {
   if (!sr.accepted) return false;
   let b = `submitted ${name} (accepted by the local daemon)\n`;
@@ -219,7 +214,6 @@ export const wrapVerb: Verb = {
       raw = await d.wrap(await cli.engine(), id);
     } catch (err) {
       const ae = asPfError(err);
-      // no station here, or no local job: the work item may be a ticket with no bundle, or one parked on another host
       if (ae === null || ae.code === ERROR_CODES.ErrDaemonNotFound) {
         const r = await hubWrap(await cli.aihub(), cli.step, id, note);
         if (r.done) {
@@ -261,15 +255,12 @@ export const opsVerb: Verb = {
   },
 };
 
-/** `pf ops exclusive -- <command>`: the station holds the host's test gate for as long as this process keeps its connection. */
 async function opsExclusive(cli: CliContext, args: string[]): Promise<void> {
   if (args[0] !== '--' || !args[1]) throw new Error('ops exclusive: expected -- <command>');
   const argv = args.slice(1);
   const release = await holdExclusive(cli.hostSocket(), stationToken(cli.env), argv.join(' '));
-  // This process outlives the command, or the gate would open while it still winds down: a terminal's interrupt
-  // reaches the command by itself, the other signals are passed on.
+  // This process must outlive the command, or the gate opens while it still winds down.
   const stay = () => {}, pass = (signal: NodeJS.Signals) => child.kill(signal);
-  // Before the spawn: the command can run, and a signal come, before the spawn returns.
   process.on('SIGINT', stay).on('SIGTERM', pass).on('SIGHUP', pass);
   const child = spawn(argv[0]!, argv.slice(1), { cwd: cli.cwd, stdio: 'inherit' });
   try {
@@ -284,10 +275,6 @@ async function opsExclusive(cli: CliContext, args: string[]): Promise<void> {
   }
 }
 
-/**
- * The recovery door for a dead or stuck holder, at AIHub with the caller's own key (admin, project maintainer, or a
- * project writer operating the holder machine); the work item is ready again.
- */
 async function opsEndSession(cli: CliContext, args: string[]): Promise<void> {
   const f = new FlagSet('pf ops end-session', cli.stderr);
   const reason = f.string('reason', '', "why the holder's session is being ended (required; recorded in the session_superseded event)");

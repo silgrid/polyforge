@@ -1,5 +1,3 @@
-// Replays the whole recording, or a selection, and builds the report.
-
 import { readFileSync } from 'node:fs';
 import { cpus } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -16,17 +14,12 @@ export interface SuiteOptions extends Omit<ReplayOptions, 'repo' | 'hostPath'> {
   golden?: string;
   repo?: string;
   hostPath?: string;
-  /** empty = all */
   only?: readonly string[];
   match?: RegExp;
-  /** groups.json keys, e.g. verbs_memory */
   groups?: readonly string[];
-  /** also the tests and runs known.ts skips */
   all?: boolean;
-  /** tests replayed at once */
   jobs?: number;
   onResult?: (r: TestResult) => void;
-  /** default known.ts */
   facts?: (name: string) => TestFacts;
 }
 
@@ -39,7 +32,6 @@ export interface Report {
   tests: TestResult[];
 }
 
-/** Frozen with the recording. */
 export function loadGroups(): Record<string, string[]> {
   return JSON.parse(readFileSync(join(HERE, 'groups.json'), 'utf8')) as Record<string, string[]>;
 }
@@ -50,7 +42,6 @@ export function groupOf(groups: Record<string, string[]>): Map<string, string> {
   return m;
 }
 
-/** A bad --only or --group is a usage error, not a crash. */
 export class SelectionError extends Error {}
 
 export function selectTests(all: GoldenTest[], opt: Pick<SuiteOptions, 'only' | 'match' | 'groups'>): GoldenTest[] {
@@ -75,7 +66,6 @@ export function selectTests(all: GoldenTest[], opt: Pick<SuiteOptions, 'only' | 
   return sel;
 }
 
-/** The newest <Test>.meta.json's describe, else the manifest's. */
 function recordedAtOf(golden: string, tests: GoldenTest[]): string {
   let at = '';
   let describe = '';
@@ -83,9 +73,7 @@ function recordedAtOf(golden: string, tests: GoldenTest[]): string {
     try {
       const m = JSON.parse(readFileSync(join(golden, `${g.name}.meta.json`), 'utf8')) as { describe?: string; recorded_at?: string };
       if ((m.recorded_at ?? '') > at) [at, describe] = [m.recorded_at ?? '', m.describe ?? ''];
-    } catch {
-      // not re-recorded since the per-test split
-    }
+    } catch {}
   }
   if (describe !== '') return describe;
   try {
@@ -141,7 +129,6 @@ export async function replaySuite(opt: SuiteOptions): Promise<Report> {
   };
 }
 
-/** The first problems of each failing run. */
 export function describeFailure(r: TestResult, perRun = 3): string {
   const lines = [`FAIL ${r.name}`];
   for (const run of r.runs) {

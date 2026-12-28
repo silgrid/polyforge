@@ -1,6 +1,3 @@
-// The API and the error codes are generated from the Go AIHub's schema export (gen/, scripts/gen-contract.ts); cli
-// and protocol are kept by hand.
-
 export * as api from './api.ts';
 export * as cli from './cli.ts';
 export * as protocol from './protocol.ts';

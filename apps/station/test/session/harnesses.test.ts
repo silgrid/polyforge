@@ -25,7 +25,6 @@ const account = '/api/settings/accounts/claude';
 const login = '/api/settings/accounts/claude/sign-in';
 const piPackage = '@earendil-works/pi-coding-agent';
 const claudePackage = `@anthropic-ai/claude-code-linux-${process.arch}`;
-// The first install takes whatever npm offers as the newest supported release, as an update does.
 const firstPi = '1.5.0';
 const firstClaude = '2.1.330';
 const piSpec = `${piPackage}@${firstPi}`;
@@ -42,11 +41,6 @@ const accountFixture = new URL('../fixtures/claude-account.mjs', import.meta.url
 const tarballBytes = (version: string) => Buffer.from(`fixture tarball ${version}`);
 const integrityOf = (bytes: Buffer) => `sha512-${createHash('sha512').update(bytes).digest('base64')}`;
 
-/**
- * A registry stand-in for `fetch`: `answer(name, origin)` gives the latest tag and the versions a registry lists, or an
- * HTTP status to answer with; each listed version carries a dist as a real one does, its tarball served from the same
- * origin (through `tamper`). `seen` collects `<host> <package>` for each metadata lookup.
- */
 function fakeRegistry(answer: (name: string, origin: string) => { latest: string; versions: string[]; engines?: string } | number,
   seen: string[] = [], tamper = (bytes: Buffer, _origin: string) => bytes): typeof fetch {
   return async url => {
@@ -64,8 +58,6 @@ function fakeRegistry(answer: (name: string, origin: string) => { latest: string
   };
 }
 
-// The harnesses run on the Node and npm PATH finds: this file's own Node and an npm stand-in come first on PATH for
-// every case (the installs themselves are fakes).
 const ownerBin = await mkdtemp(join(tmpdir(), 'station-harness-node-'));
 await symlink(process.execPath, join(ownerBin, 'node'));
 await writeFile(join(ownerBin, 'npm'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
@@ -82,7 +74,6 @@ function restoreEnv(keys: string[]) {
   };
 }
 
-// 30 s: usually 6–8 s, but it starts real processes and servers throughout and runs past 15 s on a host at load 30.
 test('HTTP installs and updates both harnesses under ~/.local, keeps working versions, and resumes sessions after restart', {
   skip: process.platform !== 'linux' || !['x64', 'arm64'].includes(process.arch), timeout: 30_000,
 }, async t => {
@@ -96,12 +87,8 @@ test('HTTP installs and updates both harnesses under ~/.local, keeps working ver
   const claudeConfig = join(home, '.claude');
   const env = { HOME: home, PF_STATION_CLAUDE_FIXTURE_LOG: nativeLog,
     PF_CLAUDE_ACCOUNT_FIXTURE_MODE: 'signed-out', PF_CLAUDE_ACCOUNT_FIXTURE_PID: join(root, 'login.pid'), ...credentials };
-  // A developer shell's Claude credentials, a harness override or its own PI_OFFLINE would change what is asserted
-  // below: an override bypasses the managed installation, and the fixture pi takes an ambient PI_OFFLINE for the
-  // harness probe's clean environment.
   const ambient = Object.keys(process.env).filter(key => /^(ANTHROPIC_|CLAUDE_CODE_)|^PF_STATION_(PI|CLAUDE)$|^PI_OFFLINE$/.test(key));
   const restore = restoreEnv([...Object.keys(env), ...ambient]);
-  // A failed install or update is written to the host's log (console.error); other errors still print.
   const print = console.error.bind(console);
   const logged = t.mock.method(console, 'error', (...values: unknown[]) => {
     if (!String(values[0]).startsWith('[harnesses] ')) print(...values);
@@ -154,15 +141,12 @@ test('HTTP installs and updates both harnesses under ~/.local, keeps working ver
     } });
   };
   const calls: { spec: string; prefix: string; scratch: string }[] = [];
-  // Stands in for `npm install --global --prefix <prefix> <spec>`: the package lands in <prefix>/lib/node_modules and
-  // npm links the command a package declares (Pi declares `pi`; Claude's native package declares none).
   async function install({ spec, registry: from }: { spec: string; registry: string }, target: string,
     scratch: string, signal: AbortSignal) {
     calls.push({ spec, prefix: target, scratch });
     assert.equal(from, 'https://registry.npmmirror.com/');
     const initializing = spec === piSpec || spec === claudeSpec;
-    // close() can abort before the service reaches the installer, and an aborted signal never fires 'abort' again:
-    // waiting on it would keep harnesses.close() and the after hook pending forever.
+    // An aborted signal never fires 'abort' again: waiting on it would hang close() and the after hook.
     signal.throwIfAborted();
     await Promise.race([(initializing ? gate : updateGate).promise, once(signal, 'abort')]);
     signal.throwIfAborted();
@@ -171,7 +155,6 @@ test('HTTP installs and updates both harnesses under ~/.local, keeps working ver
     if (!initializing && installError) throw new Error('fixture installer error');
     if (spec === piSpec && firstPiFails) {
       firstPiFails = false;
-      // As execFile rejects for npm's exit 1: its stderr carries npm's own words, a credential and the HOME path.
       throw Object.assign(new Error(`Command failed: npm install --global --prefix ${target} ${spec}`), { code: 1, stdout: '',
         stderr: `npm error code ETIMEDOUT\nnpm error network request to https://registry.npmjs.org/x failed, reason: connect ETIMEDOUT\n` +
           `npm error //registry.npmjs.org/:_authToken=npm_fixtureFixtureFixture0123456789\n` +
@@ -187,7 +170,6 @@ test('HTTP installs and updates both harnesses under ~/.local, keeps working ver
     }
     const requested = spec.split('@').at(-1)!;
     const version = pi ? (mismatchedPi ? '1.4.1' : requested) : `${requested} (Claude Code)`;
-    // npm replaces the file: a new inode, as an in-place upgrade does.
     await rm(bin, { force: true });
     await writeFile(bin, `#!/usr/bin/env node
 import assert from 'node:assert/strict';
@@ -424,7 +406,6 @@ test('Pi runs on the owner\'s Node: none on PATH or one below its engines is ref
   };
 
   assert.deepEqual(await initialize(), { id: 'pi', state: 'failed', error: 'PATH 上没有 Node.js（node）。请装好后把 node 放到 PATH 上，例如把 node 和 npm 链接到 ~/.local/bin。' });
-  // Ubuntu's Node 18; Pi 1.8.0 asks for >=22.19.0.
   env.PATH = old;
   assert.deepEqual(await initialize(), { id: 'pi', state: 'failed',
     error: `PATH 上的 Node.js 是 18.19.1（${join(old, 'node')}），Pi 要 Node.js >=22.19.0。请换一个满足要求的版本。` });

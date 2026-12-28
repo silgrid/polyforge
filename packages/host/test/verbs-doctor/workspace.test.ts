@@ -14,7 +14,6 @@ afterEach(async () => {
 const T = { timeout: 60_000 };
 const DAY = 24 * 3600 * 1000;
 
-/** The station is down. */
 function doctorWorkspace() {
   const m = machine(t, deadSocket(t), ['polyforge']);
   return { m, env: m.env, ws: m.ws.polyforge! };
@@ -26,7 +25,6 @@ function touch(p: string, at: Date) {
   utimesSync(p, at, at);
 }
 
-/** By mtime alone: a test cannot backdate a ctime. */
 const mtimeOnly = () => {
   scratchSeams.changeTime = () => ZeroTimeNs;
 };
@@ -37,7 +35,6 @@ test('TestDoctorWorkspaceLayoutCleanPasses', T, async () => {
   for (const d of ['.repo/polyforge', 'capsules/polyforge-1', '.polyforge/repo-map', '.pi']) mkdirSync(join(ws, d), { recursive: true });
   touch(join(ws, '.gitignore'), new Date());
   touch(join(ws, 'scratch', 'raw', 'b1', 'out.txt'), new Date());
-  // www/ with a page in it is part of the layout, never a stray and never cleaned.
   touch(join(ws, 'www', 'report', 'index.html'), new Date(Date.now() - 400 * DAY));
   const { doc } = await doctorJSON(env);
   for (const name of ['workspace layout', 'workspace scratch']) assert.equal(find(doc, name).status, 'pass', find(doc, name).detail);

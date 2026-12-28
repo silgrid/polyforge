@@ -8,7 +8,6 @@ const at = (h: number) => `2026-12-20T${String(h).padStart(2, '0')}:00:00Z`;
 const until = '2026-12-21T00:00:00Z';
 const since = '2026-12-01T00:00:00Z';
 
-/** Of ticket proj#n; `bad` makes its first review fail with a bug and one charged rewind. */
 function summary(n: number, o: { bad?: boolean; version?: number; parked?: boolean; lane?: string } = {}): Record<string, any> {
   const rounds = o.bad ? [{ round: 1, verdict: 'redo', blocking: 1, non_blocking: 0, classes: { bug: 1 }, acceptance: {} },
     { round: 2, verdict: 'merge', blocking: 0, non_blocking: 0, classes: {}, acceptance: {} }]
@@ -50,7 +49,6 @@ test('findings start one task; its answer keeps only the suggestions that name a
     assert.equal(a.rows, 4, 'the other lane\'s summary is not read');
     assert.equal(w.hub.calls.find(c => c.path.startsWith('/api/v1/run-summaries?'))?.path,
       '/api/v1/run-summaries?lane=develop&since=2026-12-01T00%3A00%3A00Z&until=2026-12-21T00%3A00%3A00Z&limit=200&project=proj');
-    // F1 parked (proj#4), F2 first pass (proj#2–4), F3 review→build rewinds, F4 bug
     assert.deepEqual(a.findings.map((f: any) => [f.id, f.kind]), [['F1', 'parked'], ['F2', 'first_pass'], ['F3', 'rewind'], ['F4', 'review_class']]);
     assert.match(a.task_id, /^task_/);
     assert.equal((await w.tasks.show(a.task_id)).spec.title, '车道分析 develop');

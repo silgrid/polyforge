@@ -1,5 +1,3 @@
-// Generic Agent Client Protocol adapter. It carries no vendor policy: the caller injects the command and an AcpPolicy.
-
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
@@ -41,16 +39,11 @@ export interface AcpPermissionContext {
   options: readonly AcpPermissionOption[];
 }
 export interface AcpPolicy {
-  /** Refusal reason for a session access point; undefined supports it. */
   sessionRefusal?(access: Access): string | undefined;
-  /** Refusal reason for a Step access declaration; undefined supports it. */
   stepRefusal?(access: StepAccess): string | undefined;
   launch?(input: RuntimeInput): { args?: readonly string[]; env?: Readonly<Record<string, string>> } | undefined;
-  /** Full child environment for a policy-configured launch; absent keeps the generic merge. */
   environment?(input: RuntimeInput, extra: Readonly<Record<string, string>>): Record<string, string>;
-  /** Extra session/new and session/resume fields. */
   sessionParams?(input: RuntimeInput): Record<string, unknown> | undefined;
-  /** Default mode applied after the session is established (when the agent advertises modes). */
   defaultMode?: string;
   permission?(ctx: AcpPermissionContext): AcpPermissionDecision;
 }
@@ -60,7 +53,6 @@ export interface AcpCatalogSession {
   command: string;
   cwd: string;
   env: NodeJS.ProcessEnv;
-  /** Those of the account it was made on, which go before a subcommand. */
   accountArgs: readonly string[];
 }
 
@@ -70,17 +62,13 @@ export interface AcpCatalogCleanup extends AcpCatalogSession {
 
 export interface AcpAdapterOptions {
   args?: readonly string[];
-  /** The account in use, read at every start; its arguments go before `args`. Absent for a harness of one account. */
   account?(): { key: string; name: string; args: readonly string[] };
   env?: Readonly<Record<string, string>>;
   policy?: AcpPolicy;
-  /** Whether the executable is currently usable (installed, supported version); absent checks the path only. */
   available?: () => boolean | Promise<boolean>;
   handshakeTimeoutMs?: number;
   optionTimeoutMs?: number;
-  /** Cleans up the one session a model catalog read created; only `catalog` invokes it. */
   cleanupSession?(session: AcpCatalogCleanup): void | Promise<void>;
-  /** How long the cleanup may run before its hook must stop it; defaults to 10 s. */
   cleanupTimeoutMs?: number;
 }
 
@@ -539,7 +527,6 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
     emit({ type: 'extension_ui_request', id, method: 'select', title: `ACP 请求使用 ${subject}`, options: labels, expiresAt });
   }
 
-  /** A turn the user stopped leaves no row, whatever its agent answered to the stop. */
   function turnFailed(current: Turn, error: string): void {
     if (!current.cancelled) emit({ type: 'message_end', message: turnErrorNotice(error) });
     emit(markTurn({ type: 'prompt_error', errorMessage: error, ...(current.cancelled ? {} : { recorded: true }) }, current.token));
@@ -649,7 +636,6 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
     return resultObject(method, response);
   }
 
-  /** The page shows only a PfError's words: the agent's own say why this conversation cannot go on. */
   async function callToResume(...[method, params, timeoutMs]: Parameters<typeof call>): Promise<Record<string, unknown>> {
     const response = await frames.request(method, params, { timeoutMs }).response;
     if (response.error) throw new PfError('', response.error.message);
@@ -833,9 +819,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
 function startCatalogCleanup(cleanup: NonNullable<AcpAdapterOptions['cleanupSession']>, session: AcpCatalogCleanup): void {
   try {
     void Promise.resolve(cleanup(session)).catch(() => {});
-  } catch {
-    // The hook reports its own failure; the catalog answer is already decided.
-  }
+  } catch {}
 }
 
 export function createAcpAdapter(select: SelectAcp, options: AcpAdapterOptions = {}): Adapter {

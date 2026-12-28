@@ -1,7 +1,3 @@
-// The capsule chain against a frozen snapshot of the same scenario (conformance/tables/d3b-chain-vectors.json). Commit dates
-// and identity are pinned, so the hub must end with byte-identical refs, the same objects, shallow roots, capsule tree and
-// per-step answers.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
@@ -41,7 +37,6 @@ async function stepClone(o: Opts): Promise<string> {
   }
 }
 
-/** With the pinned identity and dates. */
 function gitPinned(...args: string[]): string {
   return mustRun('env', ...Object.entries(pinned).map(([k, v]) => `${k}=${v}`), 'git', ...args);
 }
@@ -102,10 +97,8 @@ async function scenario(root: string, variant: string): Promise<Snapshot> {
   gitPinned('-C', repo, 'commit', '-q', '-a', '-m', 'repo work 2');
 
   answers.push({ v2: await stepCommitPush(o, 'observe: execution v2') });
-  // no commit, the standing HEAD is pushed again
   answers.push({ clean: await stepCommitPush(o, 'observe: execution v3') });
   answers.push({ head: mustRun('git', '--git-dir', o.gitDir, 'rev-parse', 'HEAD').trim() });
-  // the claim side
   const restored = path.join(base, 'restored', 'demo');
   gitPinned('clone', '-q', origin, restored);
   answers.push({ carrier: await fetchTaskRef(null, o, restored, 'demo') });
@@ -135,7 +128,6 @@ test('the capsule chain matches Go answers, refs, objects and file bytes on iden
   const root = tempDir(t);
   const ref = (JSON.parse(fs.readFileSync(path.join(repoRoot, 'conformance', 'tables', 'd3b-chain-vectors.json'), 'utf8')) as { ggg: Snapshot }).ggg;
 
-  // the reference itself has the shape this is about
   const v1 = (ref.answers[1] as { v1: Answer }).v1;
   const v2 = (ref.answers[2] as { v2: Answer }).v2;
   const clean = (ref.answers[3] as { clean: Answer }).clean;

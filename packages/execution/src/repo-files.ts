@@ -1,4 +1,3 @@
-// Git paths and repository names sort by UTF-8 bytes, not UTF-16 code units.
 export const compareNames = (a: string, b: string) => Buffer.compare(Buffer.from(a), Buffer.from(b));
 export const missing = (err: unknown) => (err as NodeJS.ErrnoException)?.code === 'ENOENT';
 

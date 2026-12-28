@@ -1,6 +1,3 @@
-// One Cell with its analysis face over a real AihubClient on a fake transport. Requests go through registerAnalysis and the
-// station's guard, exactly as the socket hands them over.
-
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -34,16 +31,11 @@ export interface Ticket {
   content: string | null;
   updatedAt: string;
   repoInventory?: string[];
-  /** who started it (human, ai, butler); absent = not on the wire */
   source?: string;
-  /** its predecessors: listed on the dependencies at any status, as waiting_for on a ready ticket only */
   blockers?: { slug: string; status: string; kind?: string }[];
-  /** the status_changed events of every transition */
   events?: { type: string; payload: unknown }[];
   attrs?: Record<string, unknown>;
-  /** the title (absent = 'the goal') */
   goal?: string;
-  /** when it finished (absent = not finished) */
   closedAt?: string;
 }
 
@@ -53,10 +45,8 @@ export interface HubCall {
   body: string;
 }
 
-/** For a ticket read: an envelope, or a transport throw. */
 export type HubFail = { status: number; code: string; detail: string } | { transport: string };
 
-/** Its `analysis` lease. */
 export interface FakeRound {
   requestID: string;
   machine: string;
@@ -64,34 +54,24 @@ export interface FakeRound {
   expiresMs: number;
 }
 
-/** The server's lease time of the analysis kind. */
 export const roundTTLms = 300_000;
 
-/** Its lease rules (one holder per ticket, refused at once naming it, the PATCH lease_fence) must be those of internal/aihub/core/lease.go. */
+/** The lease rules must be those of internal/aihub/core/lease.go. */
 export class Hub {
   readonly tickets = new Map<string, Ticket>();
   readonly comments = new Map<string, string[]>();
   readonly reads = new Map<string, number>();
   readonly fail = new Map<string, HubFail>();
   readonly calls: HubCall[] = [];
-  /** newest first */
   runSummaries: Array<Record<string, any>> = [];
-  /** the first content PATCH of this id answers CONTENT_STALE and injects an owner edit elsewhere */
   staleOnce = '';
-  /** a ticket read of this id waits for the promise */
   readonly gate = new Map<string, Promise<void>>();
-  /** by project */
   readonly projectRepos = new Map<string, string[]>();
   memAnswer = '{"items":[]}';
-  /** the dependency edges written */
   readonly deps: Array<{ blocking: string; blocked: string; kind: string }> = [];
-  /** a dependency write naming one of these blockers is refused CORE-404 */
   readonly refuseBlockers = new Set<string>();
-  /** smaller than what the client asks for, so it must follow the pages */
   listPageSize = 2;
-  /** by ticket id */
   readonly rounds = new Map<string, FakeRound>();
-  /** the round clock (ms); null = the wall clock */
   clockMs: number | null = null;
   #stampN = 0;
   readonly client: AihubClient;
@@ -100,7 +80,6 @@ export class Hub {
     this.client = this.clientFor(machine);
   }
 
-  /** Another station on this AIHub: its own machine identity, the same tickets and rounds. */
   clientFor(machine: string): AihubClient {
     const c = new AihubClient('http://aihub.test', 'hub-key', {
       transport: { send: (x: HubExchange) => this.#send(x) },
@@ -113,7 +92,6 @@ export class Hub {
     return this.clockMs ?? Date.now();
   }
 
-  /** An expired round is gone at the very millisecond, as on the server. */
   roundOf(wi: string): FakeRound | undefined {
     const r = this.rounds.get(wi);
     if (r !== undefined && r.expiresMs <= this.nowMs()) {
@@ -181,7 +159,6 @@ export class Hub {
     return this.reads.get(id) ?? 0;
   }
 
-  /** A stamp no previous read has seen. */
   freshStamp(): string {
     this.#stampN++;
     return `2026-11-17T00:00:${String(this.#stampN % 60).padStart(2, '0')}.${String(this.#stampN).padStart(6, '0')}Z`;
@@ -201,7 +178,6 @@ export class Hub {
       return this.#lease(m[1]!, machine, body);
     }
     if ((m = /^\/api\/v1\/work-items\/([^/]+)\/analysis-facts$/.exec(p)) && x.method === 'PUT') {
-      // the AIHub's rule: only the machine holding the ticket's live analysis round writes its facts
       const id = decodeURIComponent(m[1]!);
       let machine = '';
       for (let i = 0; i < x.headers.length; i += 2) if (x.headers[i]!.toLowerCase() === 'x-pf-machine-id') machine = x.headers[i + 1]!;
@@ -230,7 +206,6 @@ export class Hub {
         capsule_id: s.capsule.id, written_at: s.written_at, summary: s })), next_cursor: next }));
     }
     if (p === '/api/v1/work-items' && x.method === 'GET') {
-      // newest first, as the AIHub; the cursor is the offset
       const q = new URLSearchParams(query ?? '');
       const rows = [...this.tickets.values()].filter((t) => !q.has('project') || t.project === q.get('project')).reverse();
       const from = Number(q.get('after') ?? '0');
@@ -361,7 +336,6 @@ export function writeLane(root: string, name: string, front: string): string {
 }
 
 
-/** Every run waits on one gate (or the run's signal). */
 export class GateRunner implements Runner {
   readonly calls: string[] = [];
   readonly specs: RunSpec[] = [];
@@ -369,7 +343,6 @@ export class GateRunner implements Runner {
   capped = false;
   #open!: () => void;
   #gate: Promise<void>;
-  /** undefined = the gate run */
   custom: ((signal: AbortSignal, spec: RunSpec, n: number) => Promise<RunOutcome>) | undefined;
 
   constructor() {
@@ -403,27 +376,20 @@ export class GateRunner implements Runner {
 }
 
 export interface WorldOptions {
-  /** a restart shares it */
   dataDir?: string;
-  /** the workspace of project proj; a restart shares it */
   ws?: string;
-  /** the workflows dir; a restart shares it */
   wf?: string;
   hub?: Hub;
-  /** this station's machine on the hub (default: the hub's own client, m_test) */
   machine?: string;
   runner?: GateRunner;
   execDisabled?: string;
-  /** the project's task candidates (default pi:w72/m) */
   candidates?: string[];
-  /** 'real': a Manager over the real Store; 'production': the one newTaskManager assembles */
   manager?: 'real' | 'production';
   limits?: Defaults;
 }
 
 export class World {
   readonly root: string;
-  /** names the directory of the projects' settings files; no file is written there */
   get configPath() { return join(this.root, 'config.toml'); }
   dataDir!: string;
   ws!: string;
@@ -505,7 +471,6 @@ export class World {
     }) });
   }
 
-  /** identity defaults to the user face. */
   async req(method: string, path: string, body = '', identity: Identity = { kind: 'user', profile: '' }): Promise<{ code: number; body: string; json: any }> {
     const res: EngineResponse = await this.router.dispatch({ method, path, body: body === '' ? null : Buffer.from(body) }, identity);
     const text = Buffer.from(res.body).toString('utf8');
@@ -518,7 +483,6 @@ export class World {
     return { code: res.status, body: text, json };
   }
 
-  /** claims.step carries the task id. */
   taskIdentity(taskID: string, wi = ''): Identity {
     const claims: Claims = { cell: DEFAULT_PROFILE, wi, step: taskID, round: 0, spawnN: 1, kind: 'task' };
     return { kind: 'task', claims };

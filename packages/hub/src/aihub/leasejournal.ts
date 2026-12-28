@@ -1,6 +1,3 @@
-// The lease requests this station owns, so a restart can release a grant by its request id. The journal never holds the
-// plaintext token or a credential.
-
 import { readFile } from 'node:fs/promises';
 import { decode, go } from '@polyforge/contract/host';
 import { WrappedError, writeAsync } from '@polyforge/kernel';
@@ -9,7 +6,6 @@ import { LeaseJournalEntry } from './types.ts';
 
 export class LeaseJournal {
   readonly path: string;
-  /** serializes the read-modify-write cycles */
   #tail: Promise<unknown> = Promise.resolve();
 
   constructor(path: string) {
@@ -22,7 +18,6 @@ export class LeaseJournal {
     return run;
   }
 
-  /** The same id replaces its entry. */
   add(e: LeaseJournalEntry): Promise<void> {
     if (!/\P{White_Space}/u.test(e.request_id ?? '')) return Promise.reject(new Error('aihubclient: lease journal entry carries no request id'));
     return this.#locked(async () => {
@@ -40,7 +35,6 @@ export class LeaseJournal {
     });
   }
 
-  /** In insertion order. */
   entries(): Promise<LeaseJournalEntry[]> {
     return this.#locked(() => this.#read());
   }

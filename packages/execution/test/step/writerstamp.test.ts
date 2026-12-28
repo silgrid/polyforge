@@ -1,4 +1,3 @@
-// The routing, the decoded-path match and the forwarding are the /aihub proxy's.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PfError } from '@polyforge/kernel';

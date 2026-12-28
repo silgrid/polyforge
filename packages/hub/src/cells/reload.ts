@@ -16,7 +16,6 @@ export function hubPlan(core: HubCore): Plan {
 
 export async function reloadConfig(core: HubCore, file?: RuntimeConfig): Promise<cli.ConfigReloadResponse> {
   const { resp, reconcile } = await core.applyLock.run(() => reloadLocked(core, file));
-  // Starting project sessions can involve I/O; release the config lock before waiting for them.
   if (reconcile) await core.ports.reconcileMapping();
   return resp;
 }
@@ -45,7 +44,6 @@ async function reloadLocked(core: HubCore, file?: RuntimeConfig) {
       'config reload: the [workspace] mapping conflicts with a serving Cell — ' + why +
       "; nothing was applied: a directory may be a workspace of several Cells only with disjoint projects, and no Cell's workspace may lie inside another Cell's");
   }
-  // Close admission before checking held work; undo it on refusal.
   const unbinding = mapping.isEmpty() && !plan.isEmpty();
   let reopen = unbinding && setExecDisabled(core, '', ExecDisabledNoWorkspace);
   try {

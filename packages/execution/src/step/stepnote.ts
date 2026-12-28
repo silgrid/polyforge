@@ -1,7 +1,3 @@
-// `pf step note`, for step agents only. The work item is the one the caller's step token names and the time is the host's
-// call stamp: a key naming either is refused. AIHub checks that this machine holds the work item's session. A note is
-// made at once, not recorded pending: it stays when the dispatch fails or parks.
-
 import { createHash } from 'node:crypto';
 import { diagnosticString as quoted, type GoRawJSON } from '@polyforge/kernel';
 import { stepArgs } from '../request.ts';
@@ -19,7 +15,6 @@ interface AddArgs {
   evidence?: string;
 }
 
-/** The same note re-sent after a lost answer is stored once. */
 export function noteDedup(wi: string, step: string, round: number, spawn: number, a: Required<AddArgs>): string {
   return createHash('sha256').update(JSON.stringify([wi, step, round, spawn, a.kind, a.title, a.body, a.evidence])).digest('hex');
 }
@@ -43,7 +38,6 @@ export async function noteVerb(sc: StepCall, verb: string, raw: GoRawJSON | unde
       const title = trimSpace(a.title ?? '');
       if (title === '' || /[\r\n]/.test(title)) return answerError(ERROR_CODES.ErrDaemonBadInput, 'note: --title is one non-empty line');
       const text: Required<AddArgs> = { kind, title, body: a.body ?? '', evidence: a.evidence ?? '' };
-      // A step a letter woke outside its turn is in no round.
       const round = sc.j.round && startsOf(sc.cell.guard.ledger(sc.j.wi), sc.j.step);
       const req: api.RunNoteAdd = {
         ...text,

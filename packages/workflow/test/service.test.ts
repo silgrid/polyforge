@@ -54,7 +54,6 @@ test('a new host package changes the built-ins at once; a lane frozen before it 
   const { factory, root, custom, lanes } = await setup(t, ['alpha', 'beta', 'gamma']);
   const old = await lanes.snapshot('alpha', join(root, 'first'));
   const gamma = await lanes.snapshot('gamma', join(root, 'gamma'));
-  // A claim reads the lane first and freezes it by that pin, before anything stored its content.
   const { pin } = await lanes.read('alpha');
   assert.deepEqual((await workflow({ factory, custom: join(root, 'fresh') }).lanes.snapshot('alpha', join(root, 'by-pin'), pin)).pin, pin);
   const beta = await lanes.read('beta');
@@ -71,7 +70,6 @@ test('a new host package changes the built-ins at once; a lane frozen before it 
   assert.equal(await readFile(join(root, 'again/_shared/steps/sync.md'), 'utf8'), 'sync shared\n');
   assert.equal((await next.read('gamma', gamma.pin)).header.lane, 'gamma');
   await assert.rejects(next.read('gamma'), laneCode('lane-not-found'));
-  // Without the pinned content a claim is refused, never given the current lane.
   await assert.rejects(next.read('beta', beta.pin), laneCode('lane-not-found'));
 });
 
@@ -237,7 +235,6 @@ test('reconciling recovers only recognized interrupted custom replacements', asy
   assert.equal(existsSync(join(local, '.keep-user-dir')), true);
   await lanes.reconcile();
   assert.equal((await lanes.read('note')).files['steps/work.md'], oldFiles['steps/work.md']);
-  // A complete target wins and stale recognized leftovers are cleaned.
   await writeLane(lanes, 'note', newFiles, { ifHash: contentHash(oldFiles) });
   await mkdir(join(local, `.note.${suffix}.old`), { recursive: true });
   await mkdir(join(local, `.note.${suffix}.tmp`), { recursive: true });
@@ -248,7 +245,6 @@ test('reconciling recovers only recognized interrupted custom replacements', asy
   await lanes.remove('note', { ifHash: contentHash(newFiles) });
   await lanes.reconcile();
   await assert.rejects(lanes.read('note'), laneCode('lane-not-found'));
-  // A failed recovery keeps the only old copy; fixing it lets a retry restore it.
   const bad = laneFiles('bad', false);
   await writeLane(lanes, 'bad', bad);
   const badOld = join(local, `.bad.${suffix}.old`);
@@ -260,7 +256,6 @@ test('reconciling recovers only recognized interrupted custom replacements', asy
   await lanes.reconcile();
   assert.equal((await lanes.read('bad')).hash, contentHash(bad));
   assert.equal(existsSync(badOld), false);
-  // A pure new custom write interrupted before LANE.md does not block the lanes.
   const orphan = join(local, '.note.123.abcdef00.tmp');
   await mkdir(join(orphan, 'steps'), { recursive: true });
   await writeFile(join(orphan, 'steps/work.md'), 'partial');
@@ -284,12 +279,10 @@ test('a handwritten lane takes briefs from the shared directory, and a save of i
   await lanes.snapshot('mine', join(root, 'claimed'));
   assert.equal(await readFile(join(root, 'claimed/_shared/steps/sync.md'), 'utf8'), sync);
 
-  // Killed while the new directory was still being written: the lane itself is whole.
   const tmp = join(custom, '.mine.1234.abcdef12.tmp');
   await mkdir(tmp);
   await lanes.reconcile();
   assert.equal(existsSync(tmp), false);
-  // Killed between the two renames: the lane comes back.
   await rename(join(custom, 'mine'), join(custom, '.mine.1234.abcdef12.old'));
   await lanes.reconcile();
   assert.equal((await lanes.read('mine')).hash, read.hash);

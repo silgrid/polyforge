@@ -1,5 +1,4 @@
 // carries: packages/files/src/preview.ts
-// In lsof's format. lsof run by the user lists the user's own processes only.
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { createPreview, parseLsof } from '../src/preview.ts';

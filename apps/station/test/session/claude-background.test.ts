@@ -57,7 +57,6 @@ function stubAdapter(calls: string[]) {
   return { adapter, emit: (event: Event) => input!.onEvent(event) };
 }
 
-/** Beside the session's transcript, under `config`. */
 async function sidecar(config: string, sessionId: string, rows: object[], meta: object | undefined = { agentType: 'general-purpose', toolUseId: 'toolu_late' }) {
   const project = join(config, 'projects', '-work');
   const dir = join(project, sessionId, 'subagents');
@@ -149,7 +148,6 @@ test('/api/sessions/:id/background/:taskId/(transcript|output|stop|detach) for a
     [`${route(sessionId, 'shell-1', 'stop')}?x=1`, {}, 'POST', 400],
     [`${route(sessionId, agentId, 'transcript')}?tail=abc`, undefined, 'GET', 400],
     [route(sessionId, '.hidden', 'transcript'), undefined, 'GET', 404],
-    // A task id that is no plain id reaches no runtime (calls below).
     [route(sessionId, '.hidden', 'output'), undefined, 'GET', 404],
     [route(sessionId, 'shell%201', 'output'), undefined, 'GET', 404],
     [route(sessionId, '.hidden', 'stop'), {}, 'POST', 404],

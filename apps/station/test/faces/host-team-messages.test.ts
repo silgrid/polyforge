@@ -25,7 +25,6 @@ const otherPeer = 'contact-fixture';
 const id = 'conv_fixture';
 const groupId = 'conv_group';
 const createdAt = '2026-11-29T15:50:03.123456789Z';
-// The AIHub requests the pf ops make, as `<METHOD> <path>[?query][ <body>]` (the station's /aihub proxy stripped).
 const whoamiArgs = 'GET /api/v1/me';
 const contactsArgs = (project: string) => `GET /api/v1/projects/${project}/members`;
 const listArgs = 'GET /api/v1/conversations';
@@ -55,7 +54,6 @@ const received = {
   about_wi: 'polyforge#286', hidden: 'fixture-secret',
 };
 const sent = { id: 'msg_sent', seq: 8, sender_id: owner, conversation_id: id, text: '确认', created_at: createdAt };
-/** `exit`: a server failure; `large`: a body of another shape; `wait`: JSON once a release file appears. */
 type Reply = { kind: 'json'; body: unknown } | { kind: 'refuse'; code: string; detail: string } | { kind: 'exit'; body?: unknown }
   | { kind: 'bytes'; mime: string; body: Buffer } | { kind: 'bad-json' | 'bad-utf8' | 'large' | 'timeout' } | { kind: 'wait'; release: string; body: unknown };
 const json = (body: unknown) => ({ kind: 'json', body }) as const;
@@ -109,7 +107,6 @@ async function fixture(t: TestContext, options: { unreadable?: boolean; pairs?: 
   const station = fakeStation({ root, cells: { default: {}, 'fixture-cell': { workspaces: { [a]: ['polyforge', 'web'] } },
     'second-cell': { workspaces: { [b]: ['docs'] } } } });
   let current: Record<string, Reply> = {};
-  /** The most specific reply wins: `<profile>/<verb>`, `<verb>`, `<profile>/<verb kind>`, `<verb kind>`. */
   const answer = async (req: FakeRequest): Promise<FakeReply> => {
     const verb = verbOf(req);
     const kind = verb.split(':')[0];
@@ -215,10 +212,8 @@ test('projects contacts, member-only direct and group conversations, the owner a
   });
   const index = await f.raw(at(api));
   assert.equal(index.status, 200);
-  // conv_no_name's newest message has no time, so it is not shown.
   assert.deepEqual(index.body, {
     owner,
-    // A contact without a display name reads as the empty one.
     contacts: [{ id: '工程部/张三', name: '张三\u0085（工程）' }, { id: 'missing-name', name: '' }, { id: otherPeer, name: '新联系人' }],
     conversations: [{ id, kind: 'direct', name: '同行', peer, unread: 3, last: { text: '收到 第二行', createdAt, mine: false } },
       projectedGroup, { id: 'conv_no_name', kind: 'direct', name: '', peer: 'unnamed', unread: 0 }],
@@ -324,7 +319,6 @@ test('project groups are the Cell\'s projects in the scope and list only human c
   assert.deepEqual((await f.raw(at(api, 'fixture-cell', f.a))).body.projects, expected);
   assert.deepEqual((await f.raw(at(api, 'second-cell', f.b))).body.projects, [{ name: 'docs', members: [peer] }]);
   const reads = (await f.allCalls()).filter(call => /^GET \/api\/v1\/projects\/[^/]+$/.test(call.args));
-  // Cached per Cell for two minutes.
   assert.deepEqual(reads.map(call => [call.profile, call.args]).sort(), [
     ['fixture-cell', projectArgs('polyforge')], ['fixture-cell', projectArgs('web')], ['second-cell', projectArgs('docs')]].sort());
 });
@@ -383,7 +377,6 @@ test('invalid route, send and group fields are refused before reading the scope 
 
 test('the owner is who the Cell\'s AIHub key answers for (whoami): a Cell added in Settings has no local user_id', async t => {
   const f = await fixture(t);
-  // Settings' cell add writes no user_id: the Cell's file has none, pf answers the empty default.
   await f.replies({ config: json({ key: 'user_id', source: 'default', value: '' }),
     whoami: json({ id: owner, display_name: 'Owner', user_type: 'human', hidden: 'fixture-secret' }) });
   const listed = (await f.raw(at(api))).body;
@@ -645,7 +638,6 @@ test('a group pf answers 404 or 403 for is dropped from the listing and refused,
 
 test('a request that ends while its pf calls wait for a slot runs none of them later; a send, shared by its retries, still runs', async t => {
   const f = await fixture(t);
-  // Every service-wide pf slot busy for about 1.5 s.
   const busy = Array.from({ length: pfConcurrency }, () => f.station.pf.local('hold', { cwd: f.a }, () => delay(1500)));
   const gone = async (path: string, options: { method?: string; body?: unknown } = {}) => {
     const client = new AbortController();
@@ -756,7 +748,6 @@ test('groups: why a member change did not happen is said', async t => {
   assert.equal((await f.raw(at(members), { method: 'POST', body: { members: [peer] } })).body.outcome, 'unknown');
 });
 
-/** Bytes a PNG begins with, `size` of them, no two images alike. */
 const png = (size: number) => Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), randomBytes(size - 8)]);
 const sentImage = (bytes: Buffer, mime = 'image/png') => ({ mime, data: bytes.toString('base64') });
 const imagesApi = '/api/team-message-images/msg_sent';
@@ -816,7 +807,6 @@ test('a message with images sent again under its request ID gets the first recei
   const f = await fixture(t), kept = [{ id: 'img_aaaaaaaaaaa1', mime: 'image/png', size: 1_200_000 }];
   const request = { method: 'POST', body: { to: peer, text: sent.text, images: [sentImage(png(1_200_000))] }, messageKey: randomUUID() };
   await f.replies({ send: { kind: 'wait', release: 'release-send', body: { ...sent, images: kept } } });
-  // The page's time ran out: its connection closes while the AIHub still takes the message.
   const client = new AbortController(), first = f.raw(at(api), { ...request, signal: client.signal });
   const deadline = Date.now() + 20_000;
   while (!(await f.calls()).some(isSend) && Date.now() < deadline) await delay(20);

@@ -106,7 +106,6 @@ test('a started ticket works in the workspace, found by its id through a link; a
     assert.deepEqual(['capsule.json', 'lane/work.md', 'ledger.jsonl', 'artifacts'].filter(path => !existsSync(join(dir, path))), []);
     assert.equal(JSON.parse(readFileSync(join(dir, 'capsule.json'), 'utf8')).bundle_name, 'sample');
   }
-  // Where every capsule was before the workspace held them.
   rmSync(join(index, 'wi_other'));
   renameSync(join(capsules, 'demo-2'), join(index, 'wi_other'));
   const restarted = await start();
@@ -194,7 +193,6 @@ test('a directory an earlier engine left for the same ticket is untouched by a s
   assert.deepEqual(scene(), before);
 });
 
-/** Unless it `opens`, the clone fails, so the claim stays and no run opens. */
 async function claimedWithLetter(t: TestContext, opens = false) {
   const host = await fixture(t), wi = 'wi_first', station = await host.start();
   host.aihub.claimed = async () => {

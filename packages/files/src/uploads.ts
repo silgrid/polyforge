@@ -10,7 +10,7 @@ export const maxUploadBytes = 10 * 1024 * 1024;
 const attachmentsName = '.polyforge-attachments';
 const directoryFlags = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
 const fileFlags = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW;
-const maxNameBytes = 255 - 37; // room for the UUID and hyphen
+const maxNameBytes = 255 - 37;
 
 function changed(): PfError {
   return failure(409, 'Upload path changed or is not a regular attachment path.');
@@ -20,15 +20,12 @@ function code(error: unknown): string | undefined {
   return (error as NodeJS.ErrnoException | undefined)?.code;
 }
 
-// The working directory is resolved once up front; every entry below it is opened without following a link and without
-// replacing what is there.
 export async function storeUpload(workspace: string, cwd: string, name: string, body: Buffer, authorize?: () => void): Promise<string> {
   if (body.length > maxUploadBytes) throw failure(413, 'Attachment exceeds 10 MiB.');
   if (typeof name !== 'string' || !name.trim() || name === '.' || name === '..' ||
       Buffer.byteLength(name, 'utf8') > maxNameBytes || /[/\\\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(name)) {
     throw failure(400, 'Invalid attachment filename.');
   }
-  // Keep the returned path usable as an unquoted @ reference.
   const suffix = name.replace(/[^\p{L}\p{M}\p{N}._-]/gu, '_');
   if (!cwd || authorizedCwd(workspace, cwd) !== cwd) {
     throw failure(403, 'Working directory must resolve inside the workstation workspace.');
@@ -39,7 +36,6 @@ export async function storeUpload(workspace: string, cwd: string, name: string, 
     try { await mkdir(attachmentsPath, { mode: 0o700 }); }
     catch (error) { if (code(error) !== 'EEXIST') throw error; }
     await using attachments = await open(attachmentsPath, directoryFlags);
-    // A session's directory may be a repository: git leaves the folder alone.
     await writeFile(join(attachmentsPath, '.gitignore'), '*\n', { flag: 'wx' }).catch(error => { if (code(error) !== 'EEXIST') throw error; });
     for (let attempt = 0; attempt < 3; attempt++) {
       const leaf = `${randomUUID()}-${suffix}`;
@@ -51,7 +47,6 @@ export async function storeUpload(workspace: string, cwd: string, name: string, 
         throw error;
       }
       await using file = opened;
-      // On failure, leave any created inode alone. A pathname unlink could remove a replacement.
       authorize?.();
       await file.writeFile(body);
       return `${attachmentsName}/${leaf}`;

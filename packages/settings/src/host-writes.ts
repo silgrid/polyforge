@@ -1,6 +1,3 @@
-// Each write is a locked CAS write with its validation, followed by the caller's reload of every profile. The station's
-// route maps a refusal's code to its answer.
-
 import { readCandidate } from '@polyforge/contract';
 import { durationNanos, PfError } from '@polyforge/kernel';
 import { ConfigConflict, hostResources, resolveHost, type ConfigFile, type HostConfig, type Patch } from './index.ts';
@@ -55,7 +52,6 @@ export async function save<T>(operation: () => Promise<T>) {
   catch (error) {
     if (error instanceof ConfigConflict) conflict();
     if ((error as NodeJS.ErrnoException).code) throw new PfError('HTTP-503', '无法写入主机配置。');
-    // A write error can include credentials. Only the schema field path belongs in the response.
     if (error instanceof Error && 'key' in error && typeof error.key === 'string' && error.key.startsWith('config.workspace.')) {
       invalid(`配置字段或值无效：${error.key}`);
     }
@@ -72,7 +68,6 @@ export function outcome(doc: Data | undefined, key: string) {
   if (Array.isArray(doc?.outcomes)) return doc.outcomes.map((row: unknown) => row && typeof row === 'object' && !Array.isArray(row) ? row as Data : undefined).find(row => row?.key === key);
 }
 
-/** `reload` re-reads a profile's configuration in the engine and answers its receipt. */
 export function hostWrites(file: ConfigFile, reload: (profile: string) => Promise<Data | undefined>) {
   const profiles = () => new Set(['default', ...Object.keys(file.read().hub)]);
 
@@ -87,7 +82,6 @@ export function hostWrites(file: ConfigFile, reload: (profile: string) => Promis
   }
 
   return {
-    /** `{kind: tier | host-capacity | host-timeout, …}` */
     async writeHost(input: Data) {
       const { kind, key, value, expected, candidates } = input;
       const { value: host, cas } = readHost(file);
@@ -119,7 +113,6 @@ export function hostWrites(file: ConfigFile, reload: (profile: string) => Promis
       if (!sameDuration(after[key] ?? null, value)) conflict();
       return { kind: 'host-timeout', key, value } as const;
     },
-    /** `{kind: host, patch, cas}`: any host field the three writes above do not own. */
     async editHost(input: Data) {
       const { kind, cas, patch } = input;
       const keys = Object.keys(patch ?? {});

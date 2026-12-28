@@ -35,7 +35,6 @@ function alive(owner: HostOpOwner): boolean {
 const ownerUnit = (owner: HostOpOwner | undefined): UnitHealth =>
   owner === undefined ? unknownUnit : { active: alive(owner) ? 'active' : 'inactive', enabled: null };
 
-// Existence is enough: a broken or stuck operation still blocks readiness, and its contents stay private.
 async function marker(state: string, name: 'hold' | 'host-op.json'): Promise<boolean | null> {
   try { await lstat(join(state, 'host', name)); return true; }
   catch (error) { return (error as NodeJS.ErrnoException).code === 'ENOENT' ? false : null; }
@@ -57,13 +56,8 @@ export async function nativeLinuxHealth(state: string, _port: number, _installRo
 
 export type NativeLinuxHealthOptions = { port: number; installRoot: string; command?: Command };
 
-/** The page port comes from host.json. */
 export type NativeTailscaleOptions = { state: string; installRoot: string; command?: Command };
 
-/**
- * Its own socket separates it from any system Tailscale. With the switch off (host.json `tailscaleEnabled === false`)
- * there is no row at all.
- */
 export async function nativeTailscaleHealth(options: NativeTailscaleOptions, signal: AbortSignal): Promise<TailscaleHealth | undefined> {
   const run = options.command ?? command;
   const host = readHostConfig(join(options.state, 'host'));

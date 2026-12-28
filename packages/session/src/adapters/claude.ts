@@ -35,8 +35,6 @@ const allowOnce = '允许一次';
 const allowSession = '本会话内总是允许';
 const deny = '拒绝';
 
-// get_context_usage honors `detail: 'summary'` (a local estimate, no count_tokens request) from the versions verified
-// here on. An older CLI may ignore the field and count every category with the API, so it is not asked.
 function summaryUsage(version: unknown): boolean {
   const match = typeof version === 'string' ? /^(\d+)\.(\d+)\.(\d+)$/.exec(version) : null;
   if (!match) return false;
@@ -59,10 +57,8 @@ type Turn = {
   nativeActive: boolean;
   canSteer: boolean;
   steered: boolean;
-  /** Claude started it by itself (wake): it has no input of ours to track a steer against. */
   own?: true;
   error?: string;
-  /** When the used-up allowance that failed it resets. */
   resetsAt?: number;
   token?: string;
 };
@@ -74,7 +70,6 @@ function userInput(text: string, images: readonly ImageAttachment[]) {
       type: 'image' as const, source: { type: 'base64', media_type: mimeType, data },
     })),
   ];
-  // Claude owns the full transcript. The echo (echoUser) carries what the host keeps of an image, never its bytes.
   return {
     frame: { type: 'user', uuid: randomUUID(), message: { role: 'user', content } },
     summary: content,
@@ -83,7 +78,6 @@ function userInput(text: string, images: readonly ImageAttachment[]) {
 
 type ThinkingBlock = { type: 'thinking'; thinking: string; durationMs?: number };
 
-/** A block with only its signature has no text; `durationMs`, Claude's measure of the whole frame, goes to its last block. */
 function thinkingContent(content: unknown, durationMs: unknown): ThinkingBlock[] {
   if (!Array.isArray(content)) return [];
   const found: ThinkingBlock[] = content.flatMap((item: unknown) => {
@@ -113,8 +107,6 @@ function toolResult(content: unknown): unknown {
   return boundToolResult({ content: blocks }, () => blocks.map(block => block.text));
 }
 
-// Native permission suggestions can add session rules or directories. Never
-// forward a mode change, a rule removal, or a persistent settings destination.
 function sessionUpdates(request: Frame): Frame[] {
   if (request.suppress_always_allow_rule === true || !Array.isArray(request.permission_suggestions)) return [];
   const updates: Frame[] = [];
@@ -180,7 +172,6 @@ type Approval = {
   nativeId: string;
   toolUseId: unknown;
   background: boolean;
-  /** The sub-agent that asks, by the name the running list gives it; none for the main agent. */
   agent?: string;
   input: Frame;
   title: string;
@@ -194,7 +185,7 @@ type Approval = {
   timer: ReturnType<typeof setTimeout>;
 };
 
-/** Claude takes one inline `--settings` object: the point's rules are joined into it and must not drop the subagent env. */
+/** Claude takes one inline `--settings` object: the rules are joined into it and must not drop the subagent env. */
 export function withPermissionRules(args: readonly string[], permissions: ClaudePermissionRules | undefined): string[] {
   return permissions ? withClaudeSettings(args, { permissions }) : [...args];
 }
@@ -205,7 +196,6 @@ function childEnv(): NodeJS.ProcessEnv {
 
 async function start(input: RuntimeInput, select: SelectClaude, state: string): Promise<Runtime> {
   if (!uuid.test(input.id)) throw new Error('Claude requires the workstation session UUID');
-  // 全部放行 compiles to the flags and no rule, and nothing of it is checked.
   const access = input.access ?? allowAll;
   const native = sameAccess(access, allowAll);
   const compiled = compileClaudeSession(access);
@@ -214,18 +204,13 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
   const executable = await select();
   if (!executable) throw new Error('Claude executable not found.');
   const cwd = input.cwd;
-  // Claude owns the transcript under its native config. A launch with no transcript (a session closed before its first
-  // prompt, say) still uses --session-id.
   const resume = (await claudeTranscript(input.id))?.size ? input.id : undefined;
   if (input.resumeAt !== undefined && !resume) throw new Error('A truncating resume needs a Claude transcript');
   if (!native) input.authorizePermissionApplication?.();
   const account = claudeAccount(state);
-  // By the marker 端口 names this session for a server its tools start.
   const env = { ...(input.dispatch ? launchEnvironment('claude', input.dispatch, process.env)
     : { ...childEnv(), ...input.env, [sessionMarker]: input.id }), ...account.env };
-  // Step stderr is for classification only; never expose it to pages.
-  // Claude refuses bypassPermissions as root outside a declared sandbox: a host that runs as root has IS_SANDBOX=1 in
-  // its station environment, which this child inherits.
+  // Never expose a step's stderr to pages. Claude refuses bypassPermissions as root unless IS_SANDBOX=1.
   const launch = { command: executable, args: [
     '--include-partial-messages',
     ...claudeOptionArgs(input.requested),
@@ -243,7 +228,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
   child.once('exit', (code, signal) => { exitStatus = { code, signal }; });
   const frames = attachClaude(child, ({ json, raw }, line) => {
     input.onRecord?.(line);
-    if (closing || !json) return; // CLI startup notices can be non-JSON.
+    if (closing || !json) return;
     try { frame(raw); } catch (error) { fail(error); }
   }, {
     maxLineBytes: maxFrame,
@@ -262,34 +247,27 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
   let boundaryTimer: ReturnType<typeof setTimeout> | undefined;
   let interrupt: { id: string; acknowledged: boolean } | undefined;
   let interruptTimer: ReturnType<typeof setTimeout> | undefined;
-  // Claude tells a used-up allowance's reset once, not again at each request it refuses until then.
+  // Claude tells a used-up allowance's reset once, not at each request it refuses until then.
   let limitReset = 0;
   let model: string | undefined;
   let effort: string | undefined;
-  // Whether Claude confirmed the point's mode.
   let verified = false;
-  // The names the last init frame listed after 「/」 (each turn starts with one), less those the palette never offers
-  // (claudeCommands); its skills are among them.
   let listed: SessionCommand[] | undefined;
   let optionRequest: Pending | undefined;
   let replyAt = 0;
   const blocks = new Map<number, string>();
-  // The reply's thinking summaries, whole from their assistant frames: they go before its text.
   let held: ThinkingBlock[] = [];
   const thinking = new Set<number>();
   const calls = new CallProgress();
   const tools = new Map<string, ToolCall>();
   const approvals = new Map<string, Approval>();
   const background = claudeBackgroundWork(event => emit(event), tools);
-  // The host's control requests Claude has not answered yet, by request id. `refused` is Claude's error reply, `end` every
-  // other ending: a failed write, the timeout, the process's end.
   type Pending = {
     id: string;
     timer: ReturnType<typeof setTimeout>;
     receive: (reply: Frame) => void;
     refused: (response: Frame) => void;
     end: (error: Error) => void;
-    /** Runs one outcome once: a late or superseded answer finds nothing. */
     settle: (run: () => void) => void;
   };
   const requests = new Map<string, Pending>();
@@ -342,7 +320,6 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     return promise;
   }
 
-  /** Task requests take no turn: they may go any time the process runs, beside a turn or an option request. */
   function taskRequest(request: Frame): Promise<Frame> {
     const { promise, resolve, reject } = Promise.withResolvers<Frame>();
     controlRequest(request, {
@@ -354,12 +331,11 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     return promise;
   }
 
-  // It runs from close()'s timers: a refused group signal (EPERM) falls back to the child itself, never throws.
   function signal(signal: NodeJS.Signals): void {
     if (child.pid === undefined || exited) return;
     try { process.kill(-child.pid, signal); }
     catch {
-      try { child.kill(signal); } catch { /* already gone */ }
+      try { child.kill(signal); } catch {}
     }
   }
 
@@ -387,7 +363,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     for (const approval of approvals.values()) drop(approval);
     noteStepProcesses(input.dispatch?.env, child.pid);
     frames.closeInput();
-    // Give Claude a chance to flush its transcript before terminating its process group.
+    // Claude needs a moment to flush its transcript before its process group is terminated.
     stopTimer = setTimeout(() => {
       signal('SIGTERM');
       killTimer = setTimeout(() => signal('SIGKILL'), 1000);
@@ -416,7 +392,6 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
       .flatMap(([, text]) => text ? [{ type: 'text', text }] : []));
   }
 
-  /** Sent once per reply. */
   function startReply(): void {
     if (replyAt) return;
     replyAt = Date.now();
@@ -424,7 +399,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
   }
 
   function reportModel(value: unknown) {
-    // `<synthetic>` marks a reply Claude made up itself (an API error, say): no model answered it.
+    // `<synthetic>` marks a reply Claude made up itself (an API error, say).
     const reported = claudeReportedModel(value);
     if (!reported) return;
     if (model && model !== reported) effort = undefined;
@@ -454,7 +429,6 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     } else if (event.type === 'content_block_delta' && thinking.has(index) && record(event.delta).type === 'thinking_delta') {
       const text = record(event.delta).thinking;
       if (typeof text !== 'string' || !text) return;
-      // A thinking block with no words (no summary asked) starts nothing on the page.
       startReply();
       emit({ type: 'message_update', assistantMessageEvent: { type: 'thinking_delta', contentIndex: index, delta: text } });
     } else if (event.type === 'content_block_stop' && thinking.delete(index)) {
@@ -486,8 +460,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
 
   function startTools(content: unknown): void {
     if (!Array.isArray(content)) return;
-    // Claude's complete assistant tool_use blocks carry the authoritative IDs.
-    // The stream's input_json_delta describes arguments, not execution output.
+    // Claude's complete tool_use blocks carry the authoritative IDs; the stream's input_json_delta describes arguments.
     for (const item of content) {
       const { type, id, name, input } = record(item);
       if (type !== 'tool_use' || typeof id !== 'string' || !id || typeof name !== 'string' || !name || tools.has(id)) continue;
@@ -497,13 +470,12 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     }
   }
 
-  /** An `init` starts each of Claude's turns; one with no prompt of ours running is a turn Claude starts by itself. */
+  /** An `init` starts each of Claude's turns; with no prompt of ours running, Claude started it by itself. */
   function wake(): void {
     const notices = background.takeWakes();
     if (turn || closing || !started) return;
     turn = { commands: new Map(), nativeActive: true, canSteer: false, steered: false, own: true };
     emit({ type: 'agent_start' });
-    // With no notice — an agent waiting on its own work, a reminder — a mark still starts the round on the page.
     for (const message of notices.length ? notices : [roundMark()]) emit({ type: 'message_end', message });
   }
 
@@ -518,11 +490,8 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
       ...(Object.keys(stats).length ? { stats } : {}) });
   }
 
-  // Asked after each native result; it answers in milliseconds, also mid-turn, and writes nothing to the transcript.
-  // Until its answer the last breakdown stands; a refusal or a timeout leaves the breakdown out, the rest stays.
   function requestContextUsage(): void {
     if (!askUsage || closing || exited) return;
-    // A newer result supersedes an unanswered request; its late answer finds no request to answer.
     if (usageRequest) { clearTimeout(usageRequest.timer); requests.delete(usageRequest.id); }
     const failed = () => {
       usageRequest = undefined;
@@ -538,12 +507,10 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
   }
 
   function receiveContextUsage(reply: Frame): void {
-    // Only these: the reply also lists memory files and skills by path.
     categories = usageStats({ categories: reply.categories })?.categories;
     autoCompact = reply.isAutoCompactEnabled === false ? false
       : reply.isAutoCompactEnabled === true && count(reply.autoCompactThreshold) && reply.autoCompactThreshold > 0 ? reply.autoCompactThreshold
       : undefined;
-    // apiUsage is the latest request's final usage, its output count included.
     usage.reportApiUsage(reply.apiUsage);
     emitUsage();
   }
@@ -562,7 +529,6 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     const { toolCallId, toolName } = call;
     background.callEnded(toolCallId, isError);
     const diff = isError ? undefined : argumentDiff(toolName, call.input);
-    // The host keeps a read picture; the event carries only its reference.
     const images = toolImages((Array.isArray(content) ? content : []).filter(block => record(block).type === 'image')
       .slice(0, maxToolImages).map(block => keepImage(block, save)));
     emit({ type: 'tool_execution_end', toolCallId, toolName, result: toolResult(content), isError, ...(diff ? { diff } : {}),
@@ -662,8 +628,6 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     if (!turn || typeof raw.command_uuid !== 'string') return;
     const command = turn.commands.get(raw.command_uuid);
     if (!command) return;
-    // 2.1.319 emits queued/started/completed for each UUID. An absorbed command
-    // can complete before its result, while a standalone command completes after it.
     if (raw.state === 'queued') {
       if (command.state === 'sent') command.state = 'queued';
       if (command.receipt) {
@@ -719,7 +683,6 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
         if (typeof tool_name === 'string' && tool_name) endTool(tool_use_id, `claude 拒绝了 ${tool_name}`, true);
       }
     }
-    // Tools and approvals end with the native result, even between two native turns of one Workstation turn.
     tools.clear();
     for (const approval of approvals.values()) {
       if (approval.background) void refuse(approval, 'The foreground turn ended before approval').catch(fail);
@@ -731,8 +694,6 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
       current.error ??= message.slice(0, 2000);
       if (raw.api_error_status === 429 && limitReset > Date.now()) current.resetsAt = limitReset;
     }
-    // result.modelUsage and total_cost_usd are the session's running totals (sub-agents included, continued across a
-    // --resume), never added up; an errored result reporting zeros keeps the last ones.
     usage.reportContextWindow(raw.modelUsage, model);
     usage.reportTotals(raw);
     emitUsage();
@@ -803,19 +764,17 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     }
     if (!turn?.nativeActive) return;
     if (raw.type === 'system' && raw.subtype === 'api_retry') {
-      // As Pi reports its own. Claude names no end of one: the reply's words, or the turn's end, are it.
+      // Claude names no end of a retry: the reply's words, or the turn's end, are it.
       emit({ type: 'auto_retry_start', attempt: raw.attempt, maxAttempts: raw.max_retries });
     } else if (raw.type === 'stream_event') {
       stream(record(raw.event));
     } else if (raw.type === 'assistant') {
       const message = record(raw.message);
       reportModel(message.model);
-      // The frames of one request share its message id; an assistant frame carries a placeholder output count.
       usage.reportUsage(message.usage, message);
       held.push(...thinkingContent(message.content, raw.thinking_duration_ms));
       const content = textContent(message.content);
       if (content.length) finishReply(content);
-      // Thinking before a call, with no text between: a reply of its own, before the call.
       else if (held.length && hasToolUse(message.content)) finishReply([]);
       startTools(message.content);
     } else if (raw.type === 'user' && raw.isReplay !== true) {
@@ -843,7 +802,6 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
   child.stdin.on('error', error => { if (!closing) fail(error); });
   child.stdout.on('error', fail);
   child.once('error', error => { failure ??= error; });
-  // Every record of the dead process went through frame() by now.
   function exitReported(diagnostic: string): void {
     const { code, signal } = exitStatus ?? { code: null, signal: null };
     exited = true;
@@ -860,8 +818,6 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     if (started) input.onExit(error, input.dispatch ? diagnostic : undefined);
   }
   await once(child, 'spawn');
-  // A soft point takes effect once Claude confirms its mode. The rules are not echoed: the page says Claude enforces
-  // what was sent.
   if (!native) {
     try {
       input.authorizePermissionApplication?.();
@@ -883,11 +839,9 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
       throw error;
     }
   }
-  // Claude streams no thinking text in this mode unless the session asks for summaries (they cost nothing more); a
-  // release that does not know the request refuses it, and the session runs on without them.
+  // Claude streams no thinking text in this mode unless asked; a release that does not know the request refuses it.
   try {
     await configureOption({ subtype: 'set_max_thinking_tokens', thinking_display: 'summarized' }, () => {});
-    // A step has no timer tools. The hook answers nothing, so a turn ends as it would without it.
     if (!input.dispatch) await configureOption({ subtype: 'initialize', hooks: { Stop: [{ hookCallbackIds: ['crons'] }] } }, () => {},
       reply => background.cronLevel(record(reply.work_in_flight).session_cron_list));
   } catch (error) {
@@ -905,7 +859,6 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
   }
 
   return {
-    // 全部放行 is never checked (it runs as bypassPermissions).
     access: () => closing || exited ? undefined : native ? allowAll : verified ? access : undefined,
     account: account.key,
     permissionsBusy: background.running,
@@ -915,7 +868,6 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
       if (picks.model) {
         const reply = await configureOption({ subtype: 'set_model', model: picks.model.id }, () => { model = undefined; effort = undefined; });
         model = label(reply.model);
-        // A model switch can change native per-model effort. The reply reports only the model.
         effort = undefined;
       }
       if (picks.effort) {
@@ -938,9 +890,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     async deliver(text, mode, images = []) {
       if (mode !== 'steer') throw new Error('Claude does not support native followUp delivery');
       if (closing || exited || !child.stdin.writable) throw new Error('Claude process is closed');
-      // A result names the inputs its turn took in; a turn of Claude's own has none to name a steer against.
       if (turn?.own) throw new DeliveryRefused('claude-self-started', 'Claude started this turn by itself; it takes no message until it ends.');
-      // Claude takes a steer once it reports the turn's command started, and not while it stops one.
       if (!turn?.canSteer || interrupt) throw new DeliveryRefused('claude-steer-not-ready', 'Claude cannot take a message at this point of the turn.');
       const { frame, summary } = userInput(text, images);
       const { promise, resolve, reject } = Promise.withResolvers<void>();
@@ -959,19 +909,15 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
         truncated: reply.truncated === true };
     },
     async stopTask(taskId) {
-      // Its end comes as Claude's own task events (claude-background-work.ts).
       await taskRequest({ subtype: 'stop_task', task_id: taskId });
     },
     async backgroundAgent(toolCallId) {
-      // The move itself comes as a task_updated with is_backgrounded (claude-background-work.ts).
       const reply = await taskRequest({ subtype: 'background_tasks', tool_use_id: toolCallId });
       return reply.backgrounded === true;
     },
     async abort() {
       if (!turn || interrupt || closing || exited) return;
       if (!turn.nativeActive) {
-        // A plain interrupt in this gap can stop background work. We have no
-        // recorded way to retract a queued user command without an active turn.
         if ([...turn.commands.values()].some(command => !command.inResult)) {
           fail(new Error('Claude cannot confirm cancellation of a queued steer'));
         }
@@ -990,7 +936,6 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
         throw new Error('Claude permission request expired');
       }
       if (value.cancelled === true) return refuse(approval, 'The user denied this in Workstation');
-      // Validated against the pending request already (host.ts validateAnswer).
       const selected = value.value as string;
       const question = approval.questions[approval.step];
       if (!question) {
@@ -1037,7 +982,6 @@ export function createClaudeAdapter(select: SelectClaude, state: string): Adapte
   }
   return {
     account: () => claudeAccount(state),
-    // Files 「workspace」 needs Claude Code ≥ 2.1.314, below the supported minimum (minimumHarnessVersions.claude).
     accessCapability: async () => ({ refusal: () => undefined }),
     available: async () => !!await select(),
     taskLaunch: async () => ({ binary: await select() }),

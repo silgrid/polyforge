@@ -1,5 +1,4 @@
 // carries: packages/execution/src/tools/start.ts packages/execution/src/guard/index.ts packages/session/src/service/turns.ts
-// A step whose Claude Code account runs out at night: the ticket stays where it is and the same session goes on after the reset.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -15,7 +14,6 @@ const wi = 'W1', signIn = 'login of default';
 const header: LaneHeader = { format: LANE_FORMAT, summary: 'Quota', lane: 'quota', steps: [
   { id: 'build', run: 'session', brief: 'build.md', budget: '1h' }] };
 
-/** A ticket whose step ran out of allowance until `reset`, and goes on a minute after. */
 async function night(t: Parameters<typeof claudeAccounts>[0]) {
   const h = claudeAccounts(t);
   const w = world(t, header, { async cancel() {} });

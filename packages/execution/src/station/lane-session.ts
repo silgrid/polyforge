@@ -4,7 +4,6 @@ import { laneCopyDir, laneCopyExists, reconcileLanes, withLaneWrite, type LaneSe
 
 const owner = { kind: 'user' } as const;
 
-/** Keyed by the id of the workflow's edit copy. */
 export function laneSessionPort(sessions: Sessions): LaneSessionPort {
   const bound = () => sessions.workflowBindings(owner);
   const sessionsOf = (id: string) => bound().filter(row => row.id === id).map(row => row.sessionId);
@@ -20,7 +19,6 @@ export function laneSessionPort(sessions: Sessions): LaneSessionPort {
   };
 }
 
-/** Undefined when the edit copy is gone. */
 export function laneCopyCwd(custom: string, id: string): string | undefined {
   return laneCopyExists(custom, id) ? laneCopyDir(custom, id) : undefined;
 }
@@ -31,7 +29,6 @@ export async function ensureLaneSession(sessions: Sessions, custom: string, inpu
   return await sessions.ensureWorkflowSession(owner, { id: input.id, harness: input.harness });
 }
 
-/** Archived rows included unless asked otherwise. */
 export function listLaneSessions(sessions: Sessions, input: { id?: string; includeArchived?: boolean }): WorkflowSessionView[] {
   return sessions.workflowSessions(owner, {
     ...(input.id ? { id: input.id } : {}),

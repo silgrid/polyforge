@@ -1,5 +1,3 @@
-// kill -9 the station while its step runs: the quiet step lives on, and the station that comes back sweeps it by its env
-// markers. Its token is dead: tokens are memory-only.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -15,7 +13,6 @@ const host = fileURLToPath(new URL('./g3-host.ts', import.meta.url));
 for (const binary of ['script', 'fakepi', 'fakeclaude']) test(`after kill -9 of the station, the marker sweep reaps the ${binary} step and its old token resolves to nothing`, T, async (t) => {
   const wi = `wi_g3_${process.pid}`;
   const harness = binary === 'fakeclaude' ? 'claude' : 'pi';
-  // Claude exits on idle EOF; hold a tool call open to leave a real orphan.
   const c = await gateCapsule(t, wi, { actions: [{ do: 'envelope', id: 'build',
     ...(harness === 'claude' ? { tool_hang: true } : { end_turn: true }) }] });
   const args = binary === 'script' ? [] : [await fakepiWrapper(await tempDir(t), c.plans, harness)];
@@ -31,7 +28,6 @@ for (const binary of ['script', 'fakepi', 'fakeclaude']) test(`after kill -9 of 
   await until('the station derived its step', () => /ready \d+\n/.test(out), 60_000);
   const agent = Number(/ready (\d+)/.exec(out)![1]);
   killGroupAfter(t, () => agent);
-  // Read the way any same-uid process could.
   const token = (await procEnviron(agent)).PF_STEP_TOKEN!;
   assert.match(token, /^pfst_/);
 

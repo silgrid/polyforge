@@ -3,14 +3,12 @@ import { api, wistatus } from '@polyforge/contract/host';
 
 type RawJSON = Buffer;
 
-/** done=false leaves the station's error standing. */
 export interface HubWrapResult {
   done: boolean;
   err?: unknown;
   raw: RawJSON | null;
 }
 
-/** A ticket with no bundle never has a station job, and a parked one no session, so aihub closes them. Step agents hold no aihub access. */
 export async function hubWrap(hub: AihubClient, step: string, id: string, note: string): Promise<HubWrapResult> {
   if (step !== '') return { done: false, raw: null };
   let wi: api.WorkItem;

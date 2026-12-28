@@ -1,8 +1,5 @@
-// Times are Unix nanoseconds, as a bigint lstat gives them.
-// Node cannot remove relative to an open directory, so a category or batch swapped for a symlink between the listing
-// and the removal could lead a removal outside scratch/. Right before each one, the scratch dir must still be the one
-// scanned (same dev and inode at the same path), and the category and the batch must be real directories whose realpath
-// is exactly their path under it. A violation is reported in skipped, never deleted.
+// Node cannot remove relative to an open directory, so a swapped symlink could lead a removal outside scratch/:
+// right before each one, the same inode, real directories and their realpath are checked.
 
 import * as fs from 'node:fs';
 import * as fsp from 'node:fs/promises';
@@ -14,26 +11,19 @@ import {
   RawMaxAge, ScratchDir, ScratchKeepDir, ScratchRawDir, ScratchSessionsDir, ScratchTasksDir, SessionsMaxAge, TasksMaxAge, ensureScratchAsync,
 } from './workspace.ts';
 
-/** 0001-01-01T00:00:00Z. */
 export const ZeroTimeNs = -62135596800n * 1_000_000_000n;
 
-/** What a dispatched task's harness runs with: its own scratch directory and its raw batch. */
 export const EnvScratchDir = 'PF_SCRATCH_DIR';
 export const EnvScratchRawDir = 'PF_SCRATCH_RAW_DIR';
 
 export interface ScratchReport {
-  /** batches past their category's retention, sorted ("raw/<batch>"); with prune: the ones removed */
   stale: string[];
-  /** entries outside the layout, sorted; reported only, never removed */
   stray: string[];
-  /** "<path>: reason" for entries that could not be judged or removed */
   skipped: string[];
 }
 
-/** A seam: tests cannot backdate a ctime, so they judge by mtime alone (return ZeroTimeNs). */
 export const scratchSeams: { changeTime: (st: fs.BigIntStats) => bigint } = { changeTime: (st) => st.ctimeNs };
 
-/** How long a batch of each category is kept, in ns. */
 const scratchCategories: readonly { dir: string; age: bigint }[] = [
   { dir: ScratchRawDir, age: RawMaxAge },
   { dir: ScratchTasksDir, age: TasksMaxAge },
@@ -45,10 +35,6 @@ function categoryAge(dir: string): bigint {
   return -1n;
 }
 
-/**
- * The resolved path, or "" when there is none. Anything but a plain directory, a symlink above all, is refused: it is
- * never scanned or pruned.
- */
 function scratchRoot(root: string): string {
   const p = join(root, ScratchDir);
   let st: fs.BigIntStats;
@@ -63,17 +49,10 @@ function scratchRoot(root: string): string {
   return isAbsolute(p) ? real : relative('.', real) || '.';
 }
 
-/** By bytes. */
 function sortBytes(list: string[]): string[] {
   return list.sort((a, b) => Buffer.compare(diskBytes(a), diskBytes(b)));
 }
 
-/**
- * A category's immediate subdirectory is one batch, judged by the newest mtime or ctime of its whole subtree (symlinks
- * not followed); one exactly at the boundary stays. Every entry outside the categories except keep/ is a stray:
- * reported at any age, never removed. Each batch is judged immediately before its removal. An entry that cannot be
- * judged or removed is skipped and reported, never fatal.
- */
 export function scratch(root: string, nowNs: bigint, prune: boolean): ScratchReport {
   const rep: ScratchReport = { stale: [], stray: [], skipped: [] };
   const dir = scratchRoot(root);
@@ -85,7 +64,6 @@ export function scratch(root: string, nowNs: bigint, prune: boolean): ScratchRep
     if (name === ScratchKeepDir && e.dirent.isDirectory()) continue;
     const age = categoryAge(name);
     if (age < 0n || !e.dirent.isDirectory()) {
-      // also a category's name taken by a file or a symlink
       rep.stray.push(name);
       continue;
     }
@@ -100,7 +78,7 @@ export function scratch(root: string, nowNs: bigint, prune: boolean): ScratchRep
     for (const b of batches) {
       const rel = name + '/' + b.name;
       if (!b.isDir) {
-        rep.stray.push(rel); // a loose file or a symlink where a batch belongs
+        rep.stray.push(rel);
         continue;
       }
       let failure: string | null = null;
@@ -122,15 +100,12 @@ export function scratch(root: string, nowNs: bigint, prune: boolean): ScratchRep
 
 const SLASH = Buffer.from('/');
 
-/** Removals within the resolved scratch dir (see the file's head). */
 interface Anchor {
   readCategory(rawName: Buffer, name: string): { name: string; raw: Buffer; isDir: boolean }[];
-  /** Null on success or when it is already gone, else the error text. */
   removeAll(rawCat: Buffer, rawBatch: Buffer, rel: string): string | null;
 }
 
 function openAnchor(dir: string): Anchor {
-  // dir itself may be relative
   let absRaw: Buffer;
   let id: fs.BigIntStats;
   try {
@@ -139,7 +114,7 @@ function openAnchor(dir: string): Anchor {
   } catch (err) {
     throw layoutError('open', dir, err);
   }
-  // the JS realpathSync decodes a Buffer path as UTF-8 and loses an invalid byte; realpath(3) does not
+  // The JS realpathSync decodes a Buffer path as UTF-8 and loses an invalid byte; realpath(3) does not.
   const inside = (p: Buffer): boolean => fs.realpathSync.native(p, { encoding: 'buffer' }).equals(p);
   const sameAnchor = (): boolean => {
     try {
@@ -181,7 +156,6 @@ function openAnchor(dir: string): Anchor {
   };
 }
 
-/** Stops at the first change at or after cutoff. The first error before it is thrown. */
 function changedSince(cutoff: bigint, path: string, raw: Buffer): boolean {
   let st: fs.BigIntStats;
   try {
@@ -215,7 +189,6 @@ function changedSince(cutoff: bigint, path: string, raw: Buffer): boolean {
   return walk(path, raw, st, st.isDirectory());
 }
 
-/** The UTC time as yyyy-mm-dd-hhmmss, which the layout block promises, then the run's id and a unique suffix. */
 export function rawBatchName(sourceID: string, nowNs: bigint, suffix: string): string {
   const sec = nowNs / 1_000_000_000n - (nowNs % 1_000_000_000n < 0n ? 1n : 0n);
   const d = new Date(Number(sec) * 1000);
@@ -229,11 +202,7 @@ function randSuffix(): string {
   return randomBytes(4).toString('hex');
 }
 
-/**
- * Creates <ws>/scratch/tasks/<taskID>/ and <ws>/scratch/raw/<batch>/. A path that exists as anything but a plain
- * directory is refused, and taskID must be one safe path segment. Async: the engine calls it, where sync fs is not
- * allowed.
- */
+/** Async: the engine calls it, where sync fs is not allowed. */
 export async function taskScratch(ws: string, taskID: string, nowNs: bigint): Promise<{ taskDir: string; rawDir: string }> {
   if (taskID === '' || taskID === '.' || taskID === '..' || /[\\/]/.test(taskID)) {
     throw new Error(`task scratch: ${diagnosticString(taskID)} is not one safe path segment`);

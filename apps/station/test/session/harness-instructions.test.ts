@@ -10,7 +10,6 @@ import { createClaudeAdapter, createPiAdapter } from '@polyforge/session/host';
 import { readConfig } from '@polyforge/settings/host';
 import { createStation } from '../../src/station.ts';
 
-/** A HOME of the test's own: the files are `<home>/.claude/AGENTS.md` (with the `CLAUDE.md` that imports it) and `<home>/.pi/agent/<name>`. */
 async function isolated(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'pf-harness-instructions-'));
   const home = join(root, 'home');
@@ -45,7 +44,6 @@ test('the station route needs the host login, which a step agent never holds, an
   const post = (body: object | string, headers: Record<string, string> = {}, target = url) => fetch(target, { method: 'POST',
     headers: { 'content-type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) });
 
-  // A step agent has no host login cookie; a bearer of its own is no login either.
   const save = { harness: 'claude', content: 'from a step', version: 'missing' };
   for (const headers of [{}, { authorization: 'Bearer synthetic-step-token' }] as Record<string, string>[]) {
     assert.equal((await fetch(url, { headers })).status, 401);

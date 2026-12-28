@@ -1,12 +1,8 @@
-// The `pf <verb>` table. A row holds what `pf help`, the step and task refusals and the config pre-load need before the
-// verb runs; the rest is in src/verbs/<dir>/index.ts (`verbs`, keyed by verb name), loaded only when that verb runs.
-
 import type { CliContext } from './context.ts';
 import { type FlagSet, type Writer } from './flag.ts';
 import { diagnosticString } from '@polyforge/kernel';
 import { verbModules } from './verbs-index.ts';
 
-/** Help groups, in print order; '' = dispatchable but not listed. */
 export type Group = 'data' | 'exec' | 'mgmt' | 'diag' | 'process' | '';
 export const GroupData: Group = 'data';
 export const GroupExec: Group = 'exec';
@@ -16,12 +12,7 @@ export const GroupProcess: Group = 'process';
 
 export interface Verb {
   usage: string;
-  /** A set left without flags hands the tail over verbatim. */
   setup(fs: FlagSet): void;
-  /**
-   * pos are the positionals parseCommandArgs left. The kernel renders a throw: a PfError as "pf: CODE: detail" (the
-   * envelope under --json), exit 2 for a 5xx code, else 1; any other Error as "pf: <message>", exit 1.
-   */
   run(cli: CliContext, fs: FlagSet, pos: string[]): Promise<void>;
 }
 
@@ -29,12 +20,10 @@ export interface Command {
   name: string;
   group: Group;
   summary: string;
-  /** the verb loads its config itself: run skips the shared pre-load */
   noConfigLoad: boolean;
   load(): Promise<Verb>;
 }
 
-/** A verb that ran a command of its own ends with that command's exit status: the kernel answers the code and renders nothing. */
 export class ExitStatus extends Error {
   readonly code: number;
   constructor(code: number) {
@@ -50,11 +39,10 @@ export class VerbMissingError extends Error {
   }
 }
 
-/** False when the module itself threw. */
 function moduleMissing(e: unknown, dir: string): boolean {
   const err = e as { code?: string; message?: string };
   if (err?.code === 'ERR_MODULE_NOT_FOUND') return String(err.message ?? '').includes(`/verbs/${dir}/`);
-  // esbuild's glob-import table: "Module not found in bundle: ../verbs/<dir>/index.ts"
+  // esbuild's glob-import table words a missing module this way.
   return /not found in bundle/i.test(String(err?.message ?? '')) && String(err.message).includes(`/verbs/${dir}/`);
 }
 
@@ -62,7 +50,6 @@ async function loadVerb(dir: string, name: string): Promise<Verb> {
   let m: { verbs?: Record<string, Verb> };
   try {
     const bundled = verbModules?.[dir];
-    // from source: the module by computed path (a variable keeps bundlers from resolving it)
     const spec = '../verbs/' + dir + '/index.ts';
     m = (await (bundled ? bundled() : import(spec))) as { verbs?: Record<string, Verb> };
   } catch (e) {
@@ -114,7 +101,6 @@ export function lookupCommand(name: string, table: readonly Command[] = commands
   return table.find((c) => c.name === name);
 }
 
-/** In print order. */
 const helpGroups: readonly { id: Group; title: string }[] = [
   { id: GroupData, title: "Data-plane verbs (via the daemon to the Cell's aihub):" },
   { id: GroupExec, title: 'Execution-plane verbs (local daemon UDS face):' },
@@ -157,10 +143,8 @@ export async function printCommandUsage(w: Writer, name: string, table: readonly
 
 export const helpTopicExtensions = 'extensions';
 
-/** Doctor's config failure details carry it. */
 export const extensionsPointer = 'shapes: docs/extending.md (pf help extensions)';
 
-/** Each names its subsection of docs/extending.md. */
 const extensionPoints: readonly [string, string][] = [
   ['repos/<repo>/AGENTS.md (else CLAUDE.md)', 'Per-repo rules'],
   ['docs/agents/ area notes', 'Area notes'],

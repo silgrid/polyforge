@@ -1,6 +1,3 @@
-// The task agent's station face. Who reaches each route is stated in index.ts. GET /task/list answers step and task agents
-// too, so its rows carry only a bounded summary of the prompt and the report's last line.
-
 import { diagnosticString as quoted } from '@polyforge/kernel';
 import { ERROR_CODES, formatTime, marshal, wire } from '@polyforge/contract/host';
 import { PfError, asPfError, errorText } from '@polyforge/kernel';
@@ -27,7 +24,6 @@ export function newTaskManager(face: CellTaskFace, base: TaskManagerBase): Manag
   return m;
 }
 
-/** The project's own workspace: an unmapped project is refused, never widened to another workspace. */
 export function taskWorkDir(face: CellTaskFace, project: string): string {
   try {
     return face.ports.workspaceFor(project);
@@ -39,7 +35,6 @@ export function taskWorkDir(face: CellTaskFace, project: string): string {
   }
 }
 
-/** The manager's own errors carry no code: each gets its typed answer. */
 export function taskErr(err: unknown): EngineResponse {
   const msg = errorText(err);
   if (err instanceof ErrLimit) return answerError(ERROR_CODES.ErrDaemonConflict, msg);
@@ -57,7 +52,6 @@ function withoutReporterFacts(t: Task): Task {
   return { ...t, spec };
 }
 
-/** The report and the prompt are cleared; reporter is a member's display name or ReporterMachine. */
 export type TaskListRow = Task & { prompt_summary: string; reporter: string; report_tail: string };
 
 const taskRow = (row: TaskListRow) =>
@@ -102,7 +96,6 @@ export async function taskCancelRoute(face: CellTaskFace, req: RouteRequest): Pr
   return answerJSON(200, JSON.stringify({ id, cancelling: true }));
 }
 
-/** The project of the running task the caller's token names, or the refusal; path is the request's unescaped path. */
 async function taskProject(face: CellTaskFace, req: RouteRequest, path: string): Promise<{ project: string } | { answer: EngineResponse }> {
   const id = req.identity;
   if (id.kind !== 'task') {

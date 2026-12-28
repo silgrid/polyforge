@@ -1,15 +1,9 @@
-// A repository declares capabilities in `.polyforge/capabilities.json`, each with a check command; the host has one
-// when its check exits 0 in the clone. Checks run in the background, so a claim never waits on one: until a workspace's
-// first round finished, `have` is null and a work item needing capabilities is not claimed here.
-
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { errorText, spawnGrouped } from '@polyforge/kernel';
 import { CapabilitiesFile, parseCapabilities, type Capability } from '@polyforge/contract/host';
 
-/** What a check inherits from the station: no AIHub key, no step or task token. */
 export const CheckEnvAllowlist: readonly string[] = ['PATH', 'HOME', 'LANG', 'LC_ALL', 'TMPDIR', 'USER', 'TZ'];
-/** More stdout than this ends the check. */
 export const MaxCheckOutputBytes = 1 << 20;
 
 export const CapabilitiesEveryMs = 600_000;
@@ -40,7 +34,6 @@ export class HostCapabilities {
     this.#now = now;
   }
 
-  /** A stale entry is refreshed in the background. */
   facts(ws: string): CapabilityFacts {
     let e = this.#byWs.get(ws);
     if (e === undefined) {
@@ -57,7 +50,6 @@ export class HostCapabilities {
     return [...out].sort();
   }
 
-  /** A round under way is awaited, not doubled. */
   refresh(ws: string): Promise<void> {
     const e = this.#byWs.get(ws) ?? { at: 0, declared: new Set<string>(), have: null, running: null };
     this.#byWs.set(ws, e);
@@ -115,7 +107,6 @@ export class HostCapabilities {
   }
 }
 
-/** code null: killed by its timeout. */
 interface CheckAnswer {
   code: number | null;
   stdout: string;
@@ -123,7 +114,6 @@ interface CheckAnswer {
   overflow: boolean;
 }
 
-/** Runs in its own process group: a member that outlives the shell does not outlive the run. */
 export function runCheck(cmd: string, cwd: string, env: Record<string, string>, timeoutMs: number): Promise<CheckAnswer> {
   const run = spawnGrouped('/bin/sh', ['-c', cmd], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], timeoutMs, reap: true });
   const out: Buffer[] = [];
@@ -148,10 +138,8 @@ export function runCheck(cmd: string, cwd: string, env: Record<string, string>, 
 }
 
 export interface ClaimFacts {
-  /** the ready row's held_by, asked for this machine ('' = nothing holds it) */
   heldBy: string;
   required: readonly string[];
-  /** have null: not judged yet */
   declared: ReadonlySet<string>;
   have: ReadonlySet<string> | null;
 }

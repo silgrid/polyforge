@@ -4,9 +4,6 @@ import { jsonOf, PfRefusal, type Pf } from '@polyforge/contract/host';
 import type { WorkspaceScope } from '@polyforge/workspace';
 import type { PageBindings, PageCall } from './page.ts';
 
-// Only for the host login: a step agent never reaches these pages, and the station's /lane-analysis rows refuse step
-// and task tokens too.
-
 const lanePattern = /^[a-z][a-z0-9-]{0,39}$/;
 const idPattern = /^la_[0-9a-f]{16}$/;
 const startTimeoutMs = 60_000;
@@ -16,7 +13,6 @@ export function createLaneAnalysis({ pf, scope }: { pf: Pf; scope: WorkspaceScop
   const badRequest = (message: string) => new HttpError(400, message);
   const notFound = (message: string) => new HttpError(404, message, { code: 'not-found' });
 
-  /** Any workspace of the AIHub for a record read by its id. */
   async function placeOf(profile: unknown, project?: unknown): Promise<{ ws: string; profile: string }> {
     if (typeof profile !== 'string') throw badRequest('须指定 AIHub。');
     const pairs = await scope.pairs();
@@ -32,7 +28,6 @@ export function createLaneAnalysis({ pf, scope }: { pf: Pf; scope: WorkspaceScop
       const raw = await pf.hub(op, { profile: at.profile, cwd: at.ws }, ctx => callEngine(ctx.engine, method, path, options), { timeoutMs });
       return (jsonOf(raw) ?? {}) as Data;
     } catch (error) {
-      // The station's DAEMON-503 is an AIHub that keeps no run summaries: unavailable there, not a broken gateway.
       if (error instanceof PfRefusal) {
         throw pfHttpError(error, `没有完成车道分析：${error.reason() || 'pf 未能完成。'}`,
           { write: method === 'POST', ...error.code === 'DAEMON-503' ? { status: 503 } : {} });
@@ -48,7 +43,6 @@ export function createLaneAnalysis({ pf, scope }: { pf: Pf; scope: WorkspaceScop
   return {
     'POST /api/workflow-analyses': async call => {
       const { req, verify, origin } = call;
-      // Starting one spawns a model task on the station: only the host page may ask.
       if (req.headers.origin !== origin.origin) throw new HttpError(403, '需要主机页面发起的请求（Origin）。', { ok: false, outcome: 'refused' });
       const input = await readJson(req, 4096);
       verify();

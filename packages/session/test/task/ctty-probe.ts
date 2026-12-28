@@ -1,5 +1,3 @@
-// dispatch.test.ts runs this under `script`, a pty as its controlling terminal: one task agent, run as the station does,
-// reports its own tty number, and both numbers are printed.
 import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

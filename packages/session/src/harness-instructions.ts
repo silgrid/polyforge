@@ -8,17 +8,10 @@ import { readSmallFile, writeFileAtomic } from '@polyforge/settings';
 import { isCandidateHarness, type CandidateHarness } from '@polyforge/contract';
 import { CONTEXT_CANDIDATES } from './pi-extensions/common.ts';
 
-// 设置 › Harness › AGENTS.md: the file a harness's native sessions read at start. Claude and Pi work-item
-// steps and tasks do not read it (--safe-mode; a PI_CODING_AGENT_DIR of their own), nor do hosted sessions; Antigravity's
-// do, through the shared HOME.
-// - Claude Code itself reads only ~/.claude/CLAUDE.md, so a save makes that file import AGENTS.md; its own rules stay.
-// - Pi reads the first of its candidates that is a file in ~/.pi/agent and no other: editing another would be hidden by
-//   it, and creating AGENTS.md beside a CLAUDE.md would hide the one Pi reads now.
-// The route needs the host login cookie, which a step agent never holds.
+// Claude Code reads only ~/.claude/CLAUDE.md, so a save makes it import AGENTS.md.
+// Pi reads only the first of its candidates: creating AGENTS.md beside a CLAUDE.md would hide the one it reads.
 
 export type InstructionsHarness = CandidateHarness;
-/** `file`: the path as the page shows it; `version`: an opaque revision a save must carry; `error`: why it is not editable;
- * `claudeMdRules`: Claude Code's CLAUDE.md holds rules of its own, which still apply. */
 export type InstructionsSide = { file: string; exists: boolean; content: string; version: string; error?: string; claudeMdRules?: true };
 export type InstructionsRead = Record<InstructionsHarness, InstructionsSide>;
 
@@ -30,7 +23,6 @@ export function agyInstructionsPath(home: string): string {
 }
 
 export const maxInstructionsBytes = 256 * 1024;
-// JSON may escape a control character to six bytes.
 export const maxInstructionsRequestBytes = 6 * maxInstructionsBytes + 4096;
 const missingVersion = 'missing';
 const claudeMdShown = '~/.claude/CLAUDE.md';
@@ -73,7 +65,6 @@ function loadFile({ path, shown }: { path: string; shown: string }, name?: strin
   let content: string;
   try { content = new TextDecoder('utf-8', { fatal: true }).decode(file.bytes); }
   catch { return broken('文件不是 UTF-8 文本，请直接编辑这个文件。'); }
-  // The name is part of the revision: Pi starting to read another candidate makes an earlier read stale.
   const version = createHash('sha256').update(`${basename(path)}\0`).update(file.bytes).digest('hex');
   return { ...blank, target, exists: true, content, version, bytes: file.bytes, mode: Number(file.stat.mode) & 0o7777 };
 }
@@ -81,10 +72,8 @@ function loadFile({ path, shown }: { path: string; shown: string }, name?: strin
 const load = (harness: InstructionsHarness): Loaded => loadFile(locate(harness));
 const loadClaudeMd = (): Loaded => loadFile({ path: join(homedir(), '.claude', 'CLAUDE.md'), shown: claudeMdShown }, 'CLAUDE.md');
 
-/** Replaces the file `current` was loaded from unless `reload` finds it changed since. */
 function replace(current: Loaded, content: string, reload: () => Loaded, verify: () => void, name?: string): void {
   writeFileAtomic(current.target, content, {
-    // A new file is private like the rest of the harness's directory; an existing one keeps its bits.
     mode: current.mode ?? 0o600,
     beforeRename: () => {
       verify();
@@ -96,25 +85,23 @@ function replace(current: Loaded, content: string, reload: () => Loaded, verify:
 
 const trimmedLines = (text: string): string[] => text.split('\n').map(line => line.trim());
 
-/** The real path of a file that may not exist yet, in a directory that does. */
 function realFile(path: string): string {
   try { return realpathSync(path); } catch { return join(realpathSync(dirname(path)), basename(path)); }
 }
 
-/** Appends the import of AGENTS.md to CLAUDE.md unless it has one or the two names are one file. */
 function importAgents(agents: Loaded, verify: () => void): void {
   const file = loadClaudeMd();
   if (file.target === agents.target) return;
   const refuse = (reason: string) => failure(409, `无法在 ${claudeMdShown} 里引用 AGENTS.md：${reason}`);
   if (file.error !== undefined) throw refuse(file.error);
-  // Claude Code resolves a relative import from the real directory of a linked CLAUDE.md, which may hold no AGENTS.md.
+  // Claude Code resolves a relative import from the real directory of a linked CLAUDE.md.
   const beside = realFile(join(dirname(file.target), 'AGENTS.md')) === realFile(agents.path);
   const working = beside ? claudeImports : [homeImport];
   if (trimmedLines(file.content).some(line => working.includes(line))) return;
   // From the bytes, not `content`: decoding drops a byte order mark.
   let text = file.bytes?.toString('utf8') ?? '';
   if (text && !text.endsWith('\n')) text += '\n';
-  // A blank line before it: Claude Code expands no import inside an HTML block, which a last line like </rules> leaves open.
+  // Claude Code expands no import inside an HTML block, which a last line like </rules> leaves open.
   if (text && !/(^|\n)[ \t]*\r?\n$/.test(text)) text += '\n';
   try { replace(file, `${text}${working[0]}\n`, loadClaudeMd, verify, 'CLAUDE.md'); }
   catch (error) {
@@ -139,7 +126,6 @@ export function createHarnessInstructions() {
     return { claude: claudeSide(), pi: side(load('pi')), antigravity: side(load('antigravity')) };
   }
 
-  /** Replaces one harness's file with `content` when `version` is still the file's; answers the read after it. */
   function write(input: Data, verify: () => void = () => {}): InstructionsRead {
     verify();
     const { harness, content, version } = input;
@@ -154,7 +140,6 @@ export function createHarnessInstructions() {
     if (current.error !== undefined) throw failure(409, current.error);
     if (current.version !== version) throw changed();
     if (!current.exists) mkdirSync(join(current.path, '..'), { recursive: true, mode: 0o700 });
-    // The import first: if it fails, AGENTS.md keeps its version and the same save can be repeated.
     if (harness === 'claude') importAgents(current, verify);
     replace(current, content, () => load(harness), verify);
     return read(verify);

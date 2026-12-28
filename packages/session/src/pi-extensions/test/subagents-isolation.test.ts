@@ -1,5 +1,4 @@
 // carries: packages/session/src/pi-extensions/subagents/runtime.ts packages/session/src/pi-extensions/subagents/index.ts packages/session/src/pi-extensions/subagents/resume.ts packages/session/src/pi-extensions/subagents/worktree.ts packages/session/src/pi-extensions/subagents/input.ts packages/session/src/pi-extensions/test/fixtures/fake-pi-rpc.mjs
-// The fake Pi RPC peer (its `sa4:` scripts) runs behind the real guard, in temporary git repositories.
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -33,7 +32,6 @@ async function setup(t: Context) {
   });
   await fake.emit('session_start', ctx);
   let calls = 0;
-  // The tool's default is the background.
   const call = (params: Record<string, unknown>, at: PiContext = ctx) =>
     fake.tools.get('Agent')!.execute(`tool-${++calls}`, { run_in_background: false, ...params }, undefined, undefined, at);
   const agentDir = (agentId: string) => join(data, 'subagents', 'session-1', agentId);
@@ -129,7 +127,6 @@ test('isolation is refused before any agent starts when the cwd is no git checko
 test('the subagent limit holds across parallel isolated calls (counted again after git), and a refused call takes its worktree back', async t => {
   const { call, data, repo } = await setup(t);
   writeFileSync(join(data, 'settings.json'), JSON.stringify({ subagents: { limit: 1 } }));
-  // Both pass the first count, and both make a worktree: the second to finish git is refused.
   const outcomes = await Promise.allSettled([
     call({ description: 'a', prompt: 'sa4:hold 300', isolation: 'worktree' }),
     call({ description: 'b', prompt: 'sa4:hold 300', isolation: 'worktree' }),
@@ -155,7 +152,6 @@ test('a resumed isolated agent continues in its worktree; a removed worktree can
   assert.equal(detailsOf(again).worktree.path, worktree.path);
   assert.match(textOf(again), /Changes: 2 untracked files\./);
 
-  // As the host's route does with removeWorktree.
   gitIn(repo, 'worktree', 'remove', '--force', worktree.path);
   await assert.rejects(call({ description: 'again', prompt: 'sa4:look', resume: agentId }), /its worktree .* was removed; start a new agent/);
 });
@@ -202,7 +198,6 @@ test('a custom type with `isolation: worktree` isolates by default; an explicit 
   assert.equal(detailsOf(forced).worktree.state, 'kept');
   assert.equal(existsSync(join(repo, 'src', 't3.txt')), false);
 
-  // A type's isolation never moves a resume.
   const resumed = await call({ description: 'resume', prompt: 'sa4:look', resume: detailsOf(optedOut).agentId });
   assert.equal(detailsOf(resumed).worktree, undefined);
   assert.match(textOf(resumed), new RegExp(`^cwd=${repo}/src`));

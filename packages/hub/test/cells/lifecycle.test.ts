@@ -184,7 +184,6 @@ test('TestW286UnboundCellServesPlacementVerbs: an unbound Cell (execution closed
   };
   assert.deepEqual(await post('/aihub/api/v1/memories', { project: 'workbench', type: 'fact.note', content: 'w286 unbound cell memory' }), { status: 201, body: '{"id":"mem_1"}' });
   assert.deepEqual(await post('/aihub/api/v1/work-items', { project: 'workbench', goal: 'w286 filed from an unbound Cell' }), { status: 201, body: '{"id":"mem_1"}' });
-  // AIHub's refusal as it is, never a local mapping refusal
   const ghost = await post('/aihub/api/v1/memories', { project: 'w286ghost', type: 'fact.note', content: 'x' });
   assert.deepEqual(ghost, { status: 404, body: '{"code":"PROJECT-404","detail":"project w286ghost not found"}' });
   assert.equal(def.hub.forwards.length, 3, 'every placement call reached the AIHub');

@@ -1,8 +1,3 @@
-// The headless stream-json fold for an Antigravity task: the controlled `type` frames and agy 1.6's `event` frames with
-// nested init/step_update/result payloads. A step_update's usage is that step's fresh count; a result frame's is the
-// accumulated snapshot, used only when no step usage was reported so it is never added twice. A repeated result is
-// ignored.
-
 import type { Frame } from './claude.ts';
 import { trimSpace } from '@polyforge/contract/host';
 import type { ExitInfo, Sink, Translator } from './supervise.ts';
@@ -12,7 +7,6 @@ const isObject = (value: unknown): value is Frame => value !== null && typeof va
 const str = (value: unknown): string => typeof value === 'string' ? value : '';
 const count = (value: unknown): number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0;
 
-/** Input + output; total_tokens only when neither is positive. */
 export function agyUsageTotal(holder: unknown): number {
   if (!isObject(holder)) return 0;
   const usage = isObject(holder.usage) ? holder.usage : undefined;

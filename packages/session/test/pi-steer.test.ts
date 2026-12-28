@@ -1,5 +1,4 @@
 // carries: packages/session/src/pi-steer.ts apps/station/src/faces/sessions.ts packages/session/src/pi-extensions.ts
-// A stand-in answers for the extension, whose side is pi-extensions/test/subagents.test.ts.
 import assert from 'node:assert/strict';
 import { GoRawJSON } from '@polyforge/kernel';
 import { spawn } from 'node:child_process';
@@ -20,7 +19,6 @@ const startTime = (pid: number) => {
   return Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]);
 };
 
-/** As the extension keeps it, with a live process as its guard. */
 async function agentHome(t: TestContext, record: Record<string, unknown> = {}, inbox = true) {
   const home = await mkdtemp(join(tmpdir(), 'pf-pi-steer-'));
   const old = process.env.HOME;
@@ -43,7 +41,6 @@ async function agentHome(t: TestContext, record: Record<string, unknown> = {}, i
   return { home, sessionId, agentId, dir, inbox: join(dir, 'inbox'), sleeper };
 }
 
-/** As the extension does: takes each request, then writes its ack. */
 function answering(t: TestContext, inbox: string, answer: (message: unknown) => object | undefined, seen: unknown[] = []) {
   const handle = () => {
     let names: string[];

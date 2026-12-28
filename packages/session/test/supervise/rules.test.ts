@@ -19,7 +19,6 @@ import {
 import { medianDuration, p90Duration } from '../../src/supervise/rules.ts';
 import { FixClock, HOUR, MIN, SEC, feedSignals, judgeNow, newTrackerAt, unix } from './helpers.ts';
 
-/** Every other field zero. */
 function snap(p: Partial<Snapshot> & { startedAt: Date }): Snapshot {
   return {
     spawnN: 0, step: '', model: '', harness: '', pid: 0, thresholds: {}, begun: false,
@@ -76,7 +75,7 @@ test('TestJudgeRuleTable/rule 1 model_error: grace then verdict; cleared by a ne
   assert.equal(v?.cause, CauseModelError);
   assert.equal(v?.turnError, 'auth failed');
   assert.equal(v?.evidence, 'turn ended with an error 1m1s ago and no `pf step handoff` followed within the 1m0s grace: auth failed');
-  tr.waitingModel(); // the harness went on
+  tr.waitingModel();
   assert.notEqual(judgeNow(c, tr)?.cause, CauseModelError);
 });
 
@@ -94,7 +93,7 @@ test('TestJudgeRuleTable/rule 1 ended_without_result: ok-ended turn, no result a
   const tr2 = newTrackerAt(c, th);
   tr2.turnEnded(true, '');
   c.advance(30 * SEC);
-  tr2.waitingModel(); // a new turn
+  tr2.waitingModel();
   c.advance(2 * MIN);
   assert.notEqual(judgeNow(c, tr2)?.cause, CauseEndedWithoutResult);
 });
@@ -130,7 +129,7 @@ test('TestJudgeRuleTable/rule 4 classifies where the time went', { timeout: 5_00
   const c = new FixClock(unix(1000));
   const tr = newTrackerAt(c, { silenceMs: HOUR, toolMs: 10 * HOUR, stepTimeoutMs: T });
   tr.waitingModel();
-  tr.toolStart('c1', 'bash', '{}'); // closes the model phase
+  tr.toolStart('c1', 'bash', '{}');
   c.advance(91 * MIN);
   const v = judgeNow(c, tr);
   assert.equal(v?.cause, CauseStepTimeoutLongTask, 'one 0s completed call, under the 5-call minimum');
@@ -146,7 +145,7 @@ test('TestJudgeRuleTable/rule 4 classifies where the time went', { timeout: 5_00
     tr2.toolStart(id, 'bash', '');
     tr2.toolEnd(id, 'bash');
   }
-  c.advance(7 * MIN); // past T, in tool/idle time
+  c.advance(7 * MIN);
   assert.equal(judgeNow(c, tr2)?.cause, CauseStepTimeoutSlowModel, 'six completed 14m calls');
 });
 
@@ -193,7 +192,6 @@ test('TestJudgeStepTimeoutBlamesOnlyTheDyingDispatch', { timeout: 5_000 }, () =>
     ['exactly half of T, exactly the 5-call minimum', 45 * MIN, 45 * MIN, repeat(5, 70 * SEC), CauseStepTimeoutSlowModel],
     ['one second under half of T, slow calls', 45 * MIN + SEC, 45 * MIN - SEC, repeat(5, 70 * SEC), CauseStepTimeoutLongTask],
     ['the whole T, only four completed calls', 0, 90 * MIN, repeat(4, 80 * SEC), CauseStepTimeoutLongTask],
-    // From the field: 652 calls, median 6s, p90 15s, longest 120s.
     ['many fast calls, over half the clock waiting', 0, 90 * MIN, [...repeat(560, 6 * SEC), ...repeat(90, 15 * SEC), 120 * SEC, 90 * SEC], CauseStepTimeoutLongTask],
     ['the whole T, fifty fast calls of 40s', 0, 90 * MIN, repeat(50, 40 * SEC), CauseStepTimeoutLongTask],
     ['the whole T, the p90 tail past the bound', 0, 90 * MIN, repeat(4, 10 * SEC, 200 * SEC), CauseStepTimeoutSlowModel],
@@ -267,12 +265,12 @@ test('TestW51TrackerRecordsCompletedCallLatencies', { timeout: 5_000 }, () => {
     tr.turnEnded(false, '');
   }
   assert.deepEqual(tr.snapshot().modelCallLatenciesMs, [6 * SEC, 6 * SEC, 6 * SEC]);
-  tr.waitingModel(); // the call in progress is recorded nowhere
+  tr.waitingModel();
   c.advance(2 * MIN);
   assert.equal(tr.snapshot().modelCallLatenciesMs.length, 3);
   c.advance(MIN);
   tr.turnEnded(false, '');
-  tr.observeTick(c.add(-MIN), 3 * MIN); // cutoff in the past, shift the unwatched span
+  tr.observeTick(c.add(-MIN), 3 * MIN);
   const l = tr.snapshot().modelCallLatenciesMs;
   assert.equal(l.length, 4);
   assert.equal(l[3], 0, 'the gap-forgiven call loses the 3m gap');
@@ -294,7 +292,6 @@ test('TestW51P90NearestRank', { timeout: 5_000 }, () => {
 });
 
 
-/** A thinking delta every 30s for streamFor; answers the instant of the last output. */
 function piStreamUntilSilence(c: FixClock, tr: Tracker, streamFor: number): Date {
   feedSignals(tr, ['alive', 'alive', 'waiting', 'alive']);
   let last = c.now;

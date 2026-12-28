@@ -1,6 +1,4 @@
 // carries: apps/station/src/faces/files.ts packages/files/src/preview.ts apps/station/src/station.ts packages/session/src/adapters/session-rules.ts
-// The dev server is a process of its own (preview-upstream.mjs), since the station never forwards to a port its own
-// process listens on.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
@@ -71,9 +69,7 @@ test('the rules: a port nobody listens on, a privileged one, the host\'s own, an
     `   0: ${address}:${port.toString(16).toUpperCase().padStart(4, '0')} 00000000:0000 ${state} 00000000:00000000 00:00000000 00000000 ${uid} 0 ${inode} 1`;
   await mkdir(join(proc, 'net'), { recursive: true });
   await writeFile(join(proc, 'net', 'tcp'), ['header', line('00000000', 5173, 1000, 901),
-    // Root's (a container engine Kiri runs as root, say): not this host service's user.
     line('0100007F', 5174, 0, 902),
-    // The station process's own listener, and the fixed ports of the host's services.
     line('0100007F', 5175, 1000, 900), line('0100007F', 30141, 1000, 910), line('0100007F', 30142, 1000, 911), line('0100007F', 8420, 1000, 912),
     line('00000000', 80, 1000, 913), line('0100007F', 6000, 1000, 914, '01')].join('\n'));
   await writeFile(join(proc, 'net', 'tcp6'), ['header', line('00000000000000000000000001000000', 5176, 1000, 920),
@@ -90,8 +86,6 @@ test('the rules: a port nobody listens on, a privileged one, the host\'s own, an
   await symlink('socket:[920]', join(proc, '456', 'fd', '3'));
   await writeFile(join(proc, '456', 'cmdline'), ['python3', '-m', 'http.server', '5176', ''].join('\0'));
   await symlink('/srv/elsewhere/a/very/long/path/that/goes/on/and/on/to/reach/the/limit/of/sixty/characters', join(proc, '456', 'cwd'));
-  // Who started each: the session or terminal marker the station puts in its children's environment,
-  // or a step's work item; nothing else of the environment is kept.
   await writeFile(join(proc, '123', 'environ'), ['HOME=/home/u', 'PF_STATION_SESSION=sess_1', 'SECRET=never', ''].join('\0'));
   await writeFile(join(proc, '456', 'environ'), ['PF_STATION_SESSION=terminal', ''].join('\0'));
   await writeFile(join(proc, 'net', 'tcp'), `${await readFile(join(proc, 'net', 'tcp'), 'utf8')}\n${line('00000000', 5179, 1000, 930)}\n${line('00000000', 5180, 1000, 931)}`);
@@ -105,7 +99,6 @@ test('the rules: a port nobody listens on, a privileged one, the host\'s own, an
   const preview = createPreview({ denied: [30141, 30142, 8420], workspace, home: join(root, 'home'), proc, uid: 1000 });
   assert.deepEqual(await preview.check(5173), { ok: true, addresses: ['127.0.0.1'] });
   assert.deepEqual(await preview.check(5176), { ok: true, addresses: ['::1'] });
-  // A listener on `::` is tried at ::1 and then 127.0.0.1: a host without ::1 still reaches it (Linux's `::` takes IPv4).
   assert.deepEqual(await preview.check(5177), { ok: true, addresses: ['::1', '127.0.0.1'] });
   assert.deepEqual(await preview.check(5174), { ok: false, status: 403, reason: 'user' });
   for (const port of [5175, 30141, 30142, 8420]) assert.deepEqual(await preview.check(port), { ok: false, status: 403, reason: 'host' }, String(port));
@@ -178,7 +171,6 @@ test('the deny table: privileged ports, the ingress, the station, the built-in A
 test('the deny list names the built-in AIHub at the port PF_STATION_AIHUB_PORT set, not the default', async t => {
   process.env.PF_STATION_AIHUB_PORT = '8437';
   t.after(() => { delete process.env.PF_STATION_AIHUB_PORT; });
-  // hostPorts is read once at the module's load, so a fresh copy is imported with the variable set.
   const fresh = new URL(`../../../../packages/files/src/preview.ts?aihub-port=${Date.now()}`, import.meta.url).href;
   const { hostPorts } = await import(fresh);
   assert.deepEqual(hostPorts, [30141, 8437, 80, 443, 47391]);
@@ -208,7 +200,6 @@ test('forwarding keeps method, path, query and body; the dev server sees a local
   assert.equal(seen.get('x-custom'), 'kept');
   assert.equal(seen.get('content-type'), 'text/plain');
   for (const name of seen.keys()) assert.doesNotMatch(name, /^(x-forwarded-|forwarded$|tailscale-|x-real-ip$)/, name);
-  // The station's request IDs never answer for the dev server: the same Idempotency-Key reaches it again.
   const second = JSON.parse((await post()).text);
   assert.equal(second.count, echo.count + 1);
   const alone = JSON.parse((await send(port, 'GET', `/preview/${dev}/echo`, { host, cookie })).text);

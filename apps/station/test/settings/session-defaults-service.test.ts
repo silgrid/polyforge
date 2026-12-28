@@ -195,7 +195,6 @@ test('the defaults file keeps each row\'s point alone; a point this version cann
   const { service, path, aside } = notedService(t, state);
   await service.write({ harness: 'claude', access: presets.guard }, noop);
   assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), { claude: { access: presets.guard } });
-  // An earlier version's 项目内隔离 and a point with an unknown key: each row stays, asking first.
   const model = { id: 'native-model', provider: 'fixture' };
   await writeFile(path, JSON.stringify({
     pi: { requested: { model }, access: { autonomy: 'full', files: 'workspace', network: 'off', confirm: [], deny: [], enforce: 'hard' } },

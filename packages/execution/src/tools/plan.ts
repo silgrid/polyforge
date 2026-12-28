@@ -23,7 +23,6 @@ function forced(stack: string, file: string) {
     python: /^(pyproject\.toml|requirements.*\.txt|setup\.py|setup\.cfg|pytest\.ini|tox\.ini|conftest\.py)$/, rust: /^(Cargo\.(lock|toml)|build\.rs|rust-toolchain.*)$/ };
   return triggers[stack]?.test(file) ?? false;
 }
-/** How the package manager the lock file names installs, runs a script and starts the type checker. */
 function packageManager(root: string) {
   const has = (file: string) => existsSync(join(root, file));
   const pm = has('package-lock.json') ? undefined : has('pnpm-lock.yaml') ? 'pnpm' : has('yarn.lock') ? 'yarn' : undefined;
@@ -189,7 +188,6 @@ async function analyze(s: Scope, repo: Repo, tier: Options['tier'], audit: boole
       for (const cmd of container) cmd.argv = ['docker', 'run', '--rm', '-v', `${source}:/repo`, '-w', workdir, tag, ...cmd.argv];
       commands.unshift({ name: 'build', repo: repo.name, cwd: root, heavy: true, phase: 'fast', argv: ['docker', 'build', '-f', '.polyforge/Dockerfile.verify', '-t', tag, '.'] });
     } catch (error) {
-      // On an empty directory some checks pass (a formatter finds no fault in no files): they fail here instead.
       const reason = `cannot mount ${repo.dir} into the verification container: ${(error as Error).message.trim()}`;
       for (const cmd of container) cmd.argv = ['sh', '-c', 'printf "%s\\n" "$1" >&2; exit 1', 'sh', reason];
     }

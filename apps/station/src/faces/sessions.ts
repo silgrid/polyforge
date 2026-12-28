@@ -43,7 +43,6 @@ export function sessionPages({ sessions, events, workspaces, workspacePlaces, fi
 
   async function deleteWithHistory(call: PageCall): Promise<void> {
     const { url } = call;
-    // The owner chose to remove the session's kept sub-agent worktrees with it.
     const removeWorktrees = url.search === '?worktrees=remove';
     if (url.search && !removeWorktrees) throw refused(400, '删除会话不接受查询参数。');
     json(call.res, 200, await sessions.erase(call.principal, { id: call.params.id, removeWorktrees }));
@@ -96,7 +95,6 @@ export function sessionPages({ sessions, events, workspaces, workspacePlaces, fi
     const part = operation.path.split('/').at(-1)!;
     const session = store.sessions.get(id);
     if (!session) throw new HttpError(404, 'Session not found.');
-    // Each branch has its own query and method rules, and reads its body only after the checks that precede it.
     if (session.harness === 'claude' && (part === 'output' || part === 'transcript' || part === 'stop' || part === 'detach')) {
       if ((part === 'detach' || part === 'stop') && url.search) {
         throw new HttpError(400, part === 'detach' ? 'Moving a sub-agent to the background does not accept query parameters.'
@@ -119,12 +117,9 @@ export function sessionPages({ sessions, events, workspaces, workspacePlaces, fi
   async function browse(call: PageCall) {
     const { res, url, verify, params, operation } = call;
     const route = operation.path.split('/').at(-1) as 'files' | 'file-preview' | 'file-image' | 'file-search' | 'file-index' | 'workspace-search';
-    // Its link, its directory searched already, its own workspace first.
     const session = route === 'workspace-search' ? store.sessions.get(params.id) : filePlace(params.id);
     if (!session) throw new HttpError(404, 'Session not found.');
     const own = (place: WorkspacePlace) => Number(place.path === workspaces.workspaceOf(session.cwd));
-    // file-search: a reply's file link not found where it says; workspace-search: nor anywhere in the session's
-    // directory; file-index: the files the composer's 「@」 menu filters.
     const root = readRoot(session.cwd);
     const result = route === 'file-search' ? await searchSessionFiles(root, session.cwd, url.search)
       : route === 'file-index' ? await indexSessionFiles(root, session.cwd, url.search)
@@ -196,7 +191,6 @@ export function sessionPages({ sessions, events, workspaces, workspacePlaces, fi
       throw error;
     });
     verify();
-    // The composer's attachments and the page's request ID are the route's own inputs.
     const images = readImages(input.images);
     const header = req.headers['idempotency-key'];
     const sendId = typeof header === 'string' && validId(header) ? header : undefined;

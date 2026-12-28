@@ -28,7 +28,6 @@ export function ensureDirectory(path: string): void {
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
   }
-  // A contender may see the directory before its creator has synced the parent.
   syncPath(dirname(path));
 }
 
@@ -50,7 +49,6 @@ export function appendJsonLine(path: string, value: unknown): void {
   try {
     const data = readFileSync(fd);
     const end = completeLines(data).length;
-    // A killed writer can leave a partial record. Never truncate a visible line.
     if (end !== data.length) ftruncateSync(fd, end);
     writeFileSync(fd, `${JSON.stringify(value)}\n`, 'utf8');
     fsyncSync(fd);

@@ -8,12 +8,6 @@ import { refused } from './errors.ts';
 import { openRecordFile, piWorkDir, readPiRecord } from './pi-background.ts';
 import { procStartTime } from './pi-extensions/common.ts';
 
-// A steer typed in the page for a running Pi sub-agent (pi-extensions/PROTOCOL.md §7): the request goes into the
-// agent's inbox under the extensions' data root and the extension in the session's Pi answers it once Pi queued the
-// steer. Pi delivers it after the sub-agent's current step, before its next model call; nothing is interrupted.
-// The parent model is not told now: the extension lists page steers in the agent's completion notification.
-
-/** The longest steer, in UTF-8 bytes (the extension's STEER_MAX_BYTES). */
 export const steerMaxBytes = 8 * 1024;
 export const steerAnswerMs = 5_000;
 const pollMs = 50;
@@ -38,11 +32,6 @@ async function readAnswer(path: string): Promise<Record<string, unknown> | undef
   } catch { return {}; } finally { await file.handle.close(); }
 }
 
-/**
- * Waits at most `waitMs` for the extension to queue the steer. A refusal (`outcome: 'refused'`) means it was not
- * delivered: the agent ended, is run by another process, or did not take the request in time (withdrawn). A 504 means
- * the extension took it but did not answer: the outcome is unknown.
- */
 export async function steerPiSubagent(sessionId: string, agentId: string, message: string, waitMs = steerAnswerMs):
   Promise<{ disposition: 'queued' }> {
   const dir = await piWorkDir('subagents', sessionId, agentId);
@@ -78,11 +67,9 @@ export async function steerPiSubagent(sessionId: string, agentId: string, messag
     if (Date.now() >= deadline) break;
     await delay(pollMs);
   }
-  // Still there: the extension never took it, so withdrawing it means it was not delivered.
   try {
     await unlink(request);
   } catch {
-    // Taken: its answer may have come just now.
     const late = await readAnswer(answerPath);
     if (late?.disposition === 'queued') {
       await unlink(answerPath).catch(() => {});

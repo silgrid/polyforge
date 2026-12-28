@@ -12,12 +12,11 @@ import { tempDir } from './harness.ts';
 const T = { timeout: 60_000 };
 const writer = fileURLToPath(new URL('./fixtures/r1-writer.ts', import.meta.url));
 
-/** Temp-dir HOME/XDG, so it never reads the real config. */
 function cliWriter(t: TestContext, dir: string, file: string, tag: string, count: number): { ready: Promise<void>; done: Promise<string> } {
   const child = spawn(process.execPath, ['--conditions=source', writer, file, tag, String(count)], {
     env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: dir, XDG_CONFIG_HOME: join(dir, 'xdg'), PF_DAEMON_SOCKET: join(dir, 'none.sock') },
     stdio: ['ignore', 'pipe', 'pipe'],
-    detached: true, // the test's end kills the whole group and waits for it
+    detached: true,
   });
   const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
   t.after(async () => {
@@ -67,7 +66,7 @@ test('a lock left by a dead holder is taken over; the write lands and no lock st
   const saved = await service.add('second', { server: 'http://hub.test:8420', api_key: 'k' });
   const lock = writeLockDir(file);
   mkdirSync(lock);
-  // a pid that cannot exist: pid_max is ≤ 4194304 on Linux
+  // A pid that cannot exist: pid_max is ≤ 4194304 on Linux.
   writeFileSync(join(lock, LockOwnerFile), '4194303 1 ' + readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim() + '\n');
   const started = Date.now();
   await service.update('second', { max_jobs: 3 }, saved);

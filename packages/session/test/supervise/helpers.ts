@@ -6,7 +6,6 @@ export const SEC = 1_000;
 export const MIN = 60 * SEC;
 export const HOUR = 60 * MIN;
 
-/** The recorded streams and their parsed.json. */
 export const testdata = new URL('../../../../conformance/corpus/dev28/go-testdata/supervise/testdata/', import.meta.url);
 
 export function unix(s: number): Date {
@@ -27,14 +26,12 @@ export class FixClock {
   get = (): Date => this.now;
 }
 
-/** Begun, spawn 1. */
 export function newTrackerAt(c: FixClock, th: Thresholds): Tracker {
   const tr = new Tracker(1, c.get);
   tr.begin({ kind: 'step_started', step: 's', spawnN: 1, harness: '', startedAt: c.now, thresholds: th });
   return tr;
 }
 
-/** With a 1m grace. */
 export function judgeNow(c: FixClock, tr: Tracker): StepDead | null {
   return judge(tr.snapshot(), c.now, MIN);
 }
@@ -43,7 +40,6 @@ export function judgeAt(tr: Tracker, at: Date): StepDead | null {
   return judge(tr.snapshot(), at, MIN);
 }
 
-/** The non-empty lines, trimmed. */
 export function readFixtureLines(name: string): string[] {
   const raw = readFileSync(new URL(name, testdata), 'utf8');
   return raw
@@ -56,7 +52,6 @@ export function readParsed(name: string): any {
   return JSON.parse(readFileSync(new URL(name.replace(/\.jsonl$/, '.parsed.json'), testdata), 'utf8'));
 }
 
-/** parsed.json records tool_start and tool_end without the call's id: it is recovered from the native line. */
 function lineToolIds(line: string): { starts: { name: string; id: string }[]; ends: { name: string; id: string }[] } {
   const starts: { name: string; id: string }[] = [];
   const ends: { name: string; id: string }[] = [];
@@ -78,13 +73,10 @@ function lineToolIds(line: string): { starts: { name: string; id: string }[]; en
   };
   try {
     walk(JSON.parse(line));
-  } catch {
-    // an unparseable line carries no tool signal
-  }
+  } catch {}
   return { starts, ends };
 }
 
-/** `line` recovers the tool ids. */
 export function feedSignals(sink: Sink, signals: readonly string[], line = ''): void {
   const ids = lineToolIds(line);
   const take = (list: { name: string; id: string }[], name: string, what: string): string => {
@@ -143,7 +135,6 @@ export function feedSignals(sink: Sink, signals: readonly string[], line = ''): 
   }
 }
 
-/** `signals` are the recorded ones. */
 export interface RecordedLine {
   raw: string;
   signals: string[];
@@ -164,10 +155,6 @@ export function recordTime(line: string): Date {
   return d;
 }
 
-/**
- * One session-storage record as signals: a model reply is output, a toolUse reply starts its tool calls, a toolResult ends
- * them, a normally ended turn closes the turn, a user prompt opens the next model wait, all else is noise.
- */
 export function replaySignal(s: Sink, raw: string): void {
   const rec = JSON.parse(raw) as { type?: string; message?: any };
   switch (rec.type) {

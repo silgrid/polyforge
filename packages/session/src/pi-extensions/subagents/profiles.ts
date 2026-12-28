@@ -1,25 +1,18 @@
 import { listAgentFiles } from './agent-files.ts';
 import type { AgentType, ModelChoice } from './agent-files.ts';
 
-/**
- * The two built-ins, whose prompts are adapted from an MIT source (../SOURCE.md), then the custom types in Polyforge's own
- * `<data root>/agents/` (PROTOCOL.md §10). Never `~/.pi/agent/agents/`: the operator's own extensions share that one, and
- * each one's agents would leak into the others. A file cannot take a built-in name.
- */
+/** Never `~/.pi/agent/agents/`: the operator's own extensions share that directory. */
 
 export interface SubagentProfile {
   name: string;
-  /** One line, for the Agent tool's description. */
   description: string;
   tools: readonly string[];
   systemPrompt: string;
-  /** `user`: from a file. */
   source: 'builtin' | 'user';
   file?: string;
   model?: ModelChoice;
   piModel?: string;
   piThinking?: string;
-  /** A custom type's default; an explicit Agent{isolation} wins. */
   isolation?: 'worktree';
 }
 
@@ -69,7 +62,6 @@ export const BUILTIN_PROFILES: ReadonlyMap<string, SubagentProfile> = new Map([
 
 export const DEFAULT_PROFILE = generalPurpose.name;
 
-/** Before a custom type's prompt: the child must know it is a subagent whose final message is all that counts. */
 export const USER_TYPE_PREAMBLE = [
   'You are a subagent: another agent delegated one task to you and reads only your final message.',
   'You run in an isolated context and cannot ask questions; work autonomously with the tools you have until the task is done.',
@@ -85,16 +77,12 @@ export function userProfile(type: AgentType & { piTools: string[] }, file: strin
 }
 
 export interface ProfileCatalog {
-  /** Built-ins first, then the valid custom types Pi may use. */
   profiles: Map<string, SubagentProfile>;
-  /** By type name. */
   invalid: Map<string, { file: string; errors: string[] }>;
-  /** Valid types without `pi-tools` (Claude Code only). */
   claudeOnly: Set<string>;
   dir: string;
 }
 
-/** Read anew each time; never throws: a bad file is an `invalid` entry, a missing directory means no types. */
 export function loadProfiles(root: string, step = false): ProfileCatalog {
   const profiles = new Map<string, SubagentProfile>(BUILTIN_PROFILES);
   const invalid: ProfileCatalog['invalid'] = new Map();
@@ -110,13 +98,10 @@ export function loadProfiles(root: string, step = false): ProfileCatalog {
       } else if (!entry.type.piTools) claudeOnly.add(entry.name);
       else profiles.set(entry.name, userProfile(entry.type as AgentType & { piTools: string[] }, `${listing.dir}/${entry.file}`));
     }
-  } catch {
-    // The built-ins still work.
-  }
+  } catch {}
   return { profiles, invalid, claudeOnly, dir };
 }
 
-/** For the model; undefined when `name` can run on Pi. */
 export function profileProblem(catalog: ProfileCatalog, name: string): string | undefined {
   if (catalog.profiles.has(name)) return undefined;
   const available = [...catalog.profiles.keys()].join(', ');

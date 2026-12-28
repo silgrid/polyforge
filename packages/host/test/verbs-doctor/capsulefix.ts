@@ -5,7 +5,6 @@ import { deadSocket, doctorJSON, fakeStation, find, machine, type Seen, type Tem
 
 export const OLD = new Date(Date.now() - 30 * 24 * 3600 * 1000);
 
-/** Deepest first; root included. */
 export function walk(root: string): string[] {
   const out: string[] = [];
   const rec = (p: string) => {
@@ -97,7 +96,6 @@ export const assertSlimmed = (dir: string) => {
 };
 export const retention = async (f: Fixture, ...args: string[]) => find((await doctorJSON(f.env, ...args)).doc, 'capsule retention');
 
-/** full: with every top-level entry a capsule carries. */
 export function liveCapsule(f: Fixture, name: string, wi: string, full: boolean): string {
   const dir = join(dirname(f.retiredCap), name);
   touch(join(dir, 'artifacts', 'plan.md'));

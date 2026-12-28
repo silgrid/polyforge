@@ -8,7 +8,6 @@ import {
 } from '../model/config-file.ts';
 import { parse, render, workspaceKey } from './config-toml.ts';
 
-// The cross-process lock is non-reentrant; serialize local writers by file first.
 const writers = new Map<string, Promise<void>>();
 
 function withConfigWriter<T>(path: string, writeSection: () => T): Promise<T> {
@@ -74,7 +73,6 @@ function snapshot<S extends Section>(doc: ReturnType<typeof parse>, id: S): Snap
 export function configFile(filename?: string) {
   const path = resolve(filename || defaultConfigPath());
 
-  // Only connection assembly may consume this snapshot, never a page or socket response.
   function runtime(): RuntimeConfig {
     return load(path).config;
   }
@@ -114,7 +112,6 @@ export function configFile(filename?: string) {
         else delete entries[name];
       }
       let source = target.replace(render(section, next));
-      // Removing a connection and its project mappings is one atomic change.
       if (!next && typeof id !== 'string' && 'hub' in id) {
         for (const [workspace, ws] of Object.entries(doc.config.workspace)) {
           const projects = Object.entries(ws.project ?? {});

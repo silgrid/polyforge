@@ -1,14 +1,8 @@
 import type { Writable } from 'node:stream';
 import { LineSplitter, groupAlive, sameProcess, spawnGroupLeader } from '../common.ts';
 
-/**
- * The guard process that runs one child Pi, detached as a process group leader like the background-task wrapper. It relays
- * the child's stdout and stderr through pipes of its own: a shared stream turns non-blocking under the child's Node, and a
- * child that exits mid-line would leave the guard's report glued to its last line. The guard never reads the stdin the
- * child inherits: closing it is the child's orderly shutdown (Pi's RPC mode exits on EOF). A SIGTERM to the guard, or the
- * host's death, sends SIGTERM to the child so that Pi ends its own tool processes, then SIGKILLs the whole group after a
- * grace period. Its report waits 2 seconds at most for the child's pipes to close: a straggler cannot hold it.
- */
+// The child gets pipes of its own: a shared stream turns non-blocking under its Node, and a mid-line exit would glue the report on.
+// The guard never reads the stdin the child inherits: closing it is Pi's orderly shutdown.
 const GUARD_SOURCE = String.raw`
 const fs = require("node:fs");
 const { spawn } = require("node:child_process");
@@ -87,21 +81,16 @@ hostWatch.unref();
 export interface GuardExit {
   code: number | null;
   signal: string | null;
-  /** `stopped`: a SIGTERM to the guard; `host-exit`: the parent Pi died; `line-limit`: a stdout line over {@link GUARD_LINE_LIMIT}. */
   reason: 'stopped' | 'host-exit' | 'line-limit' | null;
   error?: string;
 }
 
 export interface GuardedChild {
-  /** Also the process group id. */
   pid: number;
-  /** Null when it cannot be read. */
   start: number | null;
   ready: Promise<void>;
   done: Promise<GuardExit>;
-  /** `end()` asks the child to exit. */
   stdin: Writable;
-  /** SIGTERM, then SIGKILL to the group; idempotent. */
   stop(): Promise<void>;
 }
 
@@ -110,14 +99,12 @@ export interface GuardOptions {
   args: readonly string[];
   cwd: string;
   env: NodeJS.ProcessEnv;
-  /** Every stdout line that is not the guard's own. */
   onLine(line: string): void;
   onStderr?(chunk: string): void;
   graceMs?: number;
 }
 
 export const GUARD_GRACE_MS = 5_000;
-/** In characters: the host's limit for one Pi RPC record. */
 export const GUARD_LINE_LIMIT = 32 * 1024 * 1024;
 const POLL_MS = 50;
 const sleep = (ms: number) => new Promise<void>(done => { setTimeout(done, ms); });
@@ -128,7 +115,6 @@ export function spawnGuarded(options: GuardOptions): GuardedChild {
     [String(process.pid), String(graceMs), options.command, ...options.args], { ...options, stdin: 'pipe' },
     'Could not start the subagent process.');
   const stdin = guard.stdin!;
-  // A child that is gone (or a guard that died) makes writes fail with EPIPE: the run's end reports it.
   stdin.on('error', () => {});
   let exited = false;
   const done = new Promise<GuardExit>(resolve => {
@@ -153,16 +139,13 @@ export function spawnGuarded(options: GuardOptions): GuardedChild {
             };
             return;
           }
-        } catch {
-          // Not the guard's line after all: hand it on.
-        }
+        } catch {}
       }
       options.onLine(line);
     };
     guard.stdout.setEncoding('utf8').on('data', (chunk: string) => {
       for (const line of lines.next(chunk)) handle(line);
       if (!lines.tooLong || overflow) return;
-      // The rest of the stream, the guard's report included, goes unread.
       overflow = true;
       lines.rest();
       void stop();
@@ -171,10 +154,9 @@ export function spawnGuarded(options: GuardOptions): GuardedChild {
     const finish = (fallback: GuardExit) => {
       if (exited) return;
       exited = true;
-      // Without a guard nobody waits for the child.
       stdin.destroy();
       if (!result && groupAlive(pid)) {
-        try { process.kill(-pid, 'SIGKILL'); } catch { /* gone */ }
+        try { process.kill(-pid, 'SIGKILL'); } catch {}
       }
       const rest = lines.rest();
       if (rest) handle(rest);
@@ -187,14 +169,13 @@ export function spawnGuarded(options: GuardOptions): GuardedChild {
   const stop = async () => {
     await ready;
     if (exited) return;
-    // The guard by pid only while its pid still names the process started here.
     if (start !== null ? sameProcess(pid, start) : true) {
-      try { process.kill(pid, 'SIGTERM'); } catch { /* gone */ }
+      try { process.kill(pid, 'SIGTERM'); } catch {}
     }
     const deadline = Date.now() + graceMs + 1_000;
     while (!exited && Date.now() < deadline) await sleep(POLL_MS);
     if (groupAlive(pid)) {
-      try { process.kill(-pid, 'SIGKILL'); } catch { /* gone */ }
+      try { process.kill(-pid, 'SIGKILL'); } catch {}
     }
   };
   return { pid, start, ready, done, stdin, stop };

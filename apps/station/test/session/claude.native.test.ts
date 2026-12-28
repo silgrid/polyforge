@@ -23,7 +23,6 @@ async function until<T>(find: () => T | undefined): Promise<T> {
   }
 }
 
-// The text a message carries for the model, without Claude's injected <system-reminder> blocks.
 function text(message: Wire): string {
   const content = message.content;
   const blocks = typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? content as Wire[] : [];
@@ -31,11 +30,6 @@ function text(message: Wire): string {
     .map(block => block.text).join('');
 }
 
-/**
- * A session's directories, with this process's HOME and Claude settings pointed at them and at `url`. Claude reads the
- * default ~/.claude of the station's HOME; the caller's credentials and Claude session variables are kept away from the
- * child, so only the dummy key reaches the fixture.
- */
 async function claudeHome(t: TestContext, url: string) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'station-claude-')));
   later(t, () => rm(root, { recursive: true, force: true }));
@@ -51,7 +45,6 @@ async function claudeHome(t: TestContext, url: string) {
     HOME: home, XDG_CACHE_HOME: join(root, 'cache'), XDG_CONFIG_HOME: join(root, 'config'),
     ANTHROPIC_BASE_URL: url, ANTHROPIC_API_KEY: 'sk-ant-fixture-not-a-key',
     DISABLE_TELEMETRY: '1', DISABLE_AUTOUPDATER: '1', DISABLE_ERROR_REPORTING: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-    // Claude refuses bypassPermissions as root outside a declared sandbox; a root host sets IS_SANDBOX=1 the same way.
     ...(process.getuid?.() === 0 ? { IS_SANDBOX: '1' } : {}),
   });
   await mkdir(cwd);
@@ -59,8 +52,6 @@ async function claudeHome(t: TestContext, url: string) {
   return { root, id, cwd, home, stateDir };
 }
 
-// 「从此处编辑」 relies on the hidden --resume-session-at flag: Claude keeps the conversation up to the
-// given chain entry, and the next prompt continues the same session file from there.
 test('Claude CLI: a truncating resume continues the same native session from before an earlier prompt', {
   skip: process.env.PF_STATION_CLAUDE_TEST_REAL !== '1', timeout: 180_000,
 }, async t => {
@@ -108,7 +99,6 @@ test('Claude CLI: a truncating resume continues the same native session from bef
   assert.equal(await claude.available(), true);
   runtime = await start();
   await ask('一');
-  // Each result asks for the summary breakdown (detail 'summary'): it arrives without a single count_tokens request.
   const breakdown = await until(() => events.find(event => event.type === 'context_usage' && Array.isArray((event.stats as Wire)?.categories)));
   t.diagnostic(`usage: ${JSON.stringify(breakdown)}`);
   assert.ok(((breakdown.stats as Wire).categories as Wire[]).some(row => row.kind === 'used'));
@@ -139,7 +129,6 @@ test('Claude CLI: a truncating resume continues the same native session from bef
   const transcript = await readFile(join(home, '.claude', 'projects', files[0]!), 'utf8');
   const rows = transcript.trimEnd().split('\n').map(line => JSON.parse(line) as Wire);
   const user = (prompt: string) => rows.filter(row => row.type === 'user' && text(row.message as Wire) === prompt);
-  // The edited prompt hangs off the resume point; the replaced turns stay in the file on their own branch.
   assert.deepEqual(user('二改').map(row => row.parentUuid), [resumeAt]);
   assert.deepEqual(user('二').map(row => row.parentUuid), [resumeAt]);
   assert.equal(user('三').length, 1);
@@ -157,7 +146,6 @@ async function pointSession(t: TestContext, access: Access, calls: Record<string
     const prompt = [...messages].reverse().map(message => message.role === 'user' ? text(message) : '').find(Boolean) ?? '';
     const tools = toolsOf(body);
     requests.push({ tools, prompt, results });
-    // Claude's own side requests (no tools) and the turn after the tool result get plain text.
     return [tools.length && !results.length && calls[prompt] ? calls[prompt](root) : { text: '好' }];
   }));
   const events: Wire[] = [];
@@ -188,7 +176,6 @@ test('Claude CLI: 防误操作 under bypassPermissions puts git push to the host
     push: () => ({ tool: 'Bash', input: { command: 'git push origin main', description: 'push' } }),
     write: root => ({ tool: 'Write', input: { file_path: join(root, 'outside.txt'), content: 'OUTSIDE' } }),
   });
-  // The mode echo at launch: Claude took bypassPermissions with the rules.
   assert.equal(s.runtime.access!(), presets.guard);
   let from = s.events.length;
   await s.runtime.prompt('push');
@@ -201,7 +188,6 @@ test('Claude CLI: 防误操作 under bypassPermissions puts git push to the host
 
   from = s.events.length;
   await s.runtime.prompt('write');
-  // A dialog would be a question, not the refusal the rule promises: answering it 允许一次 must still not write.
   const settledOrAsked = await until(() => s.events.slice(from).find(event => event.type === 'agent_settled' || event.type === 'extension_ui_request'));
   if (settledOrAsked.type === 'extension_ui_request') {
     t.diagnostic(`write dialog: ${JSON.stringify(settledOrAsked)}`);
@@ -219,7 +205,6 @@ test('Claude CLI: a read-only point starts without Edit and Write (the init fram
   const from = s.events.length;
   await s.runtime.prompt('hello');
   await s.settled(from);
-  // The init frame passed the adapter's echo check (a listed Edit would have ended the session); the request agrees.
   assert.equal(s.events.some(event => event.type === 'prompt_error'), false);
   const tools = s.requests.find(row => row.prompt === 'hello' && row.tools.length)?.tools ?? [];
   t.diagnostic(`tools: ${tools.join(',')}`);

@@ -5,7 +5,6 @@ import { ContextReader, contextUsage, type Context } from '../../src/sessionjson
 const T = { timeout: 60_000 };
 const ZERO: Context = { tokens: 0, tokensKnown: false, model: '', at: '' };
 
-/** The context after the last consumed line. */
 function feedFresh(harness: string, lines: string[], now: () => Date = () => new Date(0)): Context {
   const r = new ContextReader(harness, now);
   let got = ZERO;
@@ -19,7 +18,6 @@ function feedFresh(harness: string, lines: string[], now: () => Date = () => new
 const ts = (sec: string) => '2026-01-02T03:04:' + sec + '.000Z';
 
 
-/** Without a timestamp of their own. */
 const messageEnd = (message: unknown) => JSON.stringify({ type: 'message_end', message });
 
 const piUser = messageEnd({ role: 'user', content: [{ type: 'text', text: 'hello' }] });
@@ -53,7 +51,6 @@ test('TestContextUsagePiSession: replies lead, tool results trail at chars/4, in
   assert.deepEqual(feedFresh('pi', [piUser], clock), { tokens: 2, tokensKnown: true, model: '', at });
   const lines = [piUser, piReplyA, piToolA, piReplyB, piToolB];
   assert.deepEqual(feedFresh('pi', lines, clock), { tokens: 1610, tokensKnown: true, model: 'example-gateway/model-a', at });
-  // An error-ended or zero reply keeps the last valid count and adds only its estimate.
   assert.deepEqual(feedFresh('pi', [...lines, ...piInvalidUsage], clock), { tokens: 1610, tokensKnown: true, model: 'example-gateway/model-a', at });
   const none = new ContextReader('pi', clock);
   for (const line of piSessionRecords) assert.equal(none.feed(line), null, line);
@@ -131,7 +128,6 @@ test('the fold consumes a pi message_end with a message only; anything else on t
   assert.equal(r.feed('not json at all'), null);
   assert.deepEqual(r.context(), ZERO);
   assert.deepEqual(r.feed('{"type":"message_end","message":5}'), ZERO);
-  // The receive time is the stamp; without a role it folds an estimate of zero.
   assert.deepEqual(r.feed('{"type":"message_end","message":{"a" : 1}}'), { tokens: 0, tokensKnown: true, model: '', at });
   assert.deepEqual(r.feed('{"type":"message_end","timestamp":5,"message":{}}'), null, 'a record whose timestamp is not a string is refused');
   assert.deepEqual(r.feed('{"type":"assistant","message":{}}'), null, 'a pi assistant record is not a message_end');
@@ -148,7 +144,6 @@ test('the fold consumes claude assistant and system records, stamped with their 
   assert.deepEqual(r.feed(unstamped), { tokens: 10, tokensKnown: true, model: 'claude-model-x', at: '2026-11-22T11:00:00Z' });
   const stamped = '{"type":"system","subtype":"compact_boundary","timestamp":"2026-01-01T00:00:00Z","compactMetadata":{"postTokens":7}}';
   assert.deepEqual(r.feed(` ${stamped} `), { tokens: 7, tokensKnown: true, model: 'claude-model-x', at: '2026-01-01T00:00:00Z' });
-  // A system record that is no compaction boundary is consumed but decides nothing.
   assert.deepEqual(r.feed('{"type":"system","subtype":"init"}'), { tokens: 7, tokensKnown: true, model: 'claude-model-x', at: '2026-01-01T00:00:00Z' });
 });
 
@@ -158,7 +153,7 @@ test('TestTaskContextPiMessageEnd: 4200, then 4300, then 4310 after an errored r
   let u = usageOf('{"type":"message_end","message":{"role":"assistant","provider":"openai","model":"m1","stopReason":"toolUse","content":[],"usage":{"input":1000,"output":200,"cacheRead":3000,"cacheWrite":0}}}');
   assert.equal(u?.tokens, 4200);
   assert.equal(u?.model, 'openai/m1');
-  assert.equal(u?.as_of, '2026-11-22T10:00:00Z'); // no fraction when it is zero
+  assert.equal(u?.as_of, '2026-11-22T10:00:00Z');
   u = usageOf(`{"type":"message_end","message":{"role":"toolResult","toolCallId":"c1","toolName":"read","content":[{"type":"text","text":"${'a'.repeat(400)}"}]}}`);
   assert.equal(u?.tokens, 4300);
   assert.equal(u?.model, 'openai/m1');
@@ -188,7 +183,6 @@ test('TestTaskContextClaudeRecords: 535, the repeat stays, 549; sidechain and sy
   assert.equal(u?.model, 'claude-model-x');
 });
 
-/** usageOf feeds one line and answers the task card's five fields. */
 function realFold(harness: string, now: () => Date) {
   const r = new ContextReader(harness, now);
   const usageOf = (line: string) => {

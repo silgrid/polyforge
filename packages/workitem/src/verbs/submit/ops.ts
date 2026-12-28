@@ -1,6 +1,3 @@
-// The submit from its checks to its claim, for `pf submit` and the page's 「确认并开跑」. The lane rule comes in as
-// `laneRequires`: workitem sees no workflow package.
-
 import { type AihubClient } from '@polyforge/hub';
 import { socket as routes, workedBySession } from '@polyforge/contract';
 import { api, cli as cliT, decode, ERROR_CODES, hasAcceptance, hasAnalysis, releasePlanOf, trimSpace, wistatus } from '@polyforge/contract/host';
@@ -11,13 +8,8 @@ import { approvalMissing, displayName, errorReason, moveToReady, reviewCommand, 
 const text = (raw: Uint8Array | null | undefined): string =>
   raw ? Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength).toString('utf8') : '';
 
-/** Whether the ticket's lane requires acceptance; a missing lane does. */
 export type LaneRequires = (project: string, bundle: string, pin: api.LanePin | null) => Promise<boolean>;
 
-/**
- * A submit counts as the owner's confirmation: a work item in preparation moves to ready, because the claim takes ready
- * only.
- */
 export async function submitReady(hub: AihubClient, wi: api.WorkItem, name: string, approve = false): Promise<void> {
   if (wi.status !== wistatus.StatusDraft && wi.status !== wistatus.StatusNeedsOwner) return;
   try {
@@ -29,11 +21,9 @@ export async function submitReady(hub: AihubClient, wi: api.WorkItem, name: stri
 
 export interface ClaimOptions {
   priority?: string;
-  /** null or empty = the default chain */
   models?: readonly string[] | null;
 }
 
-/** A refusal is restated (submitRefusal). */
 export async function claimTicket(ctx: WorkContext, wi: string, name: string, { priority, models }: ClaimOptions): Promise<Buffer> {
   const body = { priority: priority || 'normal', ...(models?.length ? { models: [...models] } : {}),
     ...(ctx.identity.user !== '' ? { origin: { owner: ctx.identity.user } } : {}) };
@@ -49,11 +39,9 @@ export interface SubmitInput extends ClaimOptions {
   laneRequires: LaneRequires;
   approve?: boolean;
   allowNoAcceptance?: boolean;
-  /** called once the ticket is ready: a later refusal leaves it so */
   onReady?(): void;
 }
 
-/** A refusal before onReady left the ticket as it was. */
 export async function submitTicket(ctx: WorkContext, input: SubmitInput): Promise<{ name: string; raw: Buffer }> {
   const { wi: id, laneRequires, approve = false } = input;
   const { name, wi } = await submitPrecheck(ctx.hub, id);
@@ -75,10 +63,6 @@ export async function submitTicket(ctx: WorkContext, input: SubmitInput): Promis
 const reviewFirst = (name: string): string => `Review its plan first: ${reviewCommand(name)}\n` +
   `or, when the owner said to skip the review: pf file review ${name} --skip '<the owner's words>'`;
 
-/**
- * A ticket with no workflow, or a draft on a lane that requires acceptance, was not reviewed: a passed review binds the
- * workflow and moves the ticket on. A version ticket has its own confirmation.
- */
 async function submitReviewCheck(wi: api.WorkItem, name: string, laneRequires: LaneRequires): Promise<void> {
   if (!wistatus.PrepStatuses.includes(wi.status)) return;
   const bundle = bundleOf(wi);
@@ -93,7 +77,6 @@ async function submitReviewCheck(wi: api.WorkItem, name: string, laneRequires: L
     '这张票的方案还没审过，先在会话里审查一次再开跑');
 }
 
-/** CORE-404 and a terminal status refuse here; any other read failure is left to the claim (wi null). */
 export async function submitPrecheck(hub: AihubClient, wiID: string): Promise<{ name: string; wi: api.WorkItem | null }> {
   let wi: api.WorkItem;
   try {
@@ -111,7 +94,6 @@ export async function submitPrecheck(hub: AihubClient, wiID: string): Promise<{ 
 }
 
 export const noWorkspace = '这台主机上没有这个项目的工作空间，或它已停用；到「设置 › 工作空间」处理后才能开跑';
-/** Told apart by code and `<reason> <detail>`; most of this host's own carry no reason. */
 const claimWords: [code: string, match: RegExp, words: string][] = [
   ['CORE-409', /^ALREADY_HELD /, '这张票已经在跑，不用再开'],
   ['CORE-409', /^DEPENDENCY_BLOCKED /, '前置票还没完成，等它做完再开跑'],
@@ -124,7 +106,6 @@ const claimWords: [code: string, match: RegExp, words: string][] = [
   ['DAEMON-409', / is (parked|paused), not ready$/, '这张票停着等人，先答复它'],
   ['DAEMON-409', / is (running|wrapping), not ready$/, '这张票已经在跑，不用再开'],
 ];
-/** Parses `held_by` as internal/aihub/core/claimhold.go words it; a hold it does not know is answered as it is. */
 function holdWords(held: string): string {
   const [, component, holder] = /^component (?:[^\s:]+:)?(\S+) is taken by (\S+) \(\w+\)$/.exec(held) ?? [];
   if (holder) return `等 ${holder} 做完：都改 ${component}`;
@@ -134,7 +115,6 @@ function holdWords(held: string): string {
   if (max) return `项目同时最多跑 ${max} 张，等空位`;
   return held.startsWith('waits for the primary host ') ? `这张票只能在执行人的主力主机上跑，到那台主机上开跑（${held}）` : held;
 }
-/** From this host or AIHub; undefined for a refusal it does not know. */
 export function refusalWords(err: unknown): string | undefined {
   const ae = asPfError(err);
   if (ae === null) return undefined;
@@ -143,10 +123,6 @@ export function refusalWords(err: unknown): string | undefined {
   return claimWords.find(([code, match]) => code === ae.code && match.test(`${reason} ${ae.detail}`))?.[2];
 }
 
-/**
- * AIHub's refusal with the same code and extra, a detail saying nothing was submitted and, for DEPENDENCY_BLOCKED, the
- * blockers and what to do. Any other error as it is.
- */
 export async function submitRefusal(hub: AihubClient, name: string, err: unknown): Promise<unknown> {
   const ae = asPfError(err);
   const words = refusalWords(err);
@@ -159,7 +135,6 @@ export async function submitRefusal(hub: AihubClient, name: string, err: unknown
   return worded(new PfError(ae.code, `${detail}; ${guidance}`, ae.extra), `前置票${named}还没完成，等它做完再开跑`);
 }
 
-/** Names the blockers in waiting_for and how to clear each kind. */
 async function submitBlockedGuidance(hub: AihubClient, name: string): Promise<{ guidance: string; blockers: string[] }> {
   let waiting = '';
   let edges: string[] = [];
@@ -170,9 +145,7 @@ async function submitBlockedGuidance(hub: AihubClient, name: string): Promise<{ 
       waiting = 'waiting for ' + waitingText(v.waiting_for) + ' — ';
       ({ edges, children } = waitingSplit(v.waiting_for));
     }
-  } catch {
-    // without the blockers, the generic guidance
-  }
+  } catch {}
   const one = (slugs: string[], placeholder: string): string => (slugs.length === 1 ? slugs[0]! : placeholder);
   const ways: string[] = [];
   if (edges.length > 0 || children.length === 0) ways.push(`remove the edge: pf file dep rm ${one(edges, '<blocker>')} ${name}`);
@@ -180,15 +153,12 @@ async function submitBlockedGuidance(hub: AihubClient, name: string): Promise<{ 
   return { guidance: `${waiting}wait until the blocker is merged (wrapped), then pf submit ${name} again, or ${ways.join(', or ')}`, blockers: [...edges, ...children] };
 }
 
-/** waiting_for's `via` for a child of a bundle-bound parent. */
 export const waitingViaChild = 'child';
 
-/** "<ref> (running), <ref> (child, failed)". */
 export function waitingText(list: readonly api.WaitingBlocker[]): string {
   return list.map((b) => (b.via === waitingViaChild ? `${b.slug ?? ''} (child, ${b.status ?? ''})` : `${b.slug ?? ''} (${b.status ?? ''})`)).join(', ');
 }
 
-/** In list order. */
 export function waitingSplit(list: readonly api.WaitingBlocker[]): { edges: string[]; children: string[] } {
   const edges: string[] = [];
   const children: string[] = [];
@@ -196,10 +166,8 @@ export function waitingSplit(list: readonly api.WaitingBlocker[]): { edges: stri
   return { edges, children };
 }
 
-/** "" = a registration ticket, which the checks leave to the station. */
 const bundleOf = (wi: api.WorkItem): string => (wi.bundle_name === null || wi.bundle_name === undefined || trimSpace(wi.bundle_name) === '' ? '' : wi.bundle_name);
 
-/** A lane that requires acceptance refuses a ticket that lists no criterion. */
 export async function submitAcceptanceCheck(wi: api.WorkItem, name: string, laneRequires: LaneRequires): Promise<void> {
   const bundle = bundleOf(wi);
   if (bundle === '') return;
@@ -211,10 +179,6 @@ export async function submitAcceptanceCheck(wi: api.WorkItem, name: string, lane
     `To submit it without acceptance anyway: pf submit ${name} --allow-no-acceptance`), '票里没有验收，先在会话里补上');
 }
 
-/**
- * A lane that requires acceptance refuses a ticket with no `## 分析` content, as the claim does, unless it already made
- * release progress.
- */
 export async function submitAnalysisCheck(hub: AihubClient, wi: api.WorkItem, name: string, laneRequires: LaneRequires): Promise<void> {
   const bundle = bundleOf(wi);
   if (bundle === '') return;
@@ -227,7 +191,6 @@ export async function submitAnalysisCheck(hub: AihubClient, wi: api.WorkItem, na
 
 const PROGRESS_EVENTS = new Set(['session_claimed', 'session_attached', 'session_paused', 'session_ended', 'session_superseded', 'wi_resumed']);
 
-/** An unreadable history counts as progress. */
 async function wiHasReleaseProgress(hub: AihubClient, name: string): Promise<boolean> {
   let events;
   try {
@@ -238,7 +201,6 @@ async function wiHasReleaseProgress(hub: AihubClient, name: string): Promise<boo
   return (events ?? []).some((e) => PROGRESS_EVENTS.has(e.type ?? ''));
 }
 
-/** The given spelling when the read fails. */
 export async function wiDisplayName(hub: AihubClient, idOrSlug: string): Promise<string> {
   try {
     const wi = await hub.getWorkItem(idOrSlug);

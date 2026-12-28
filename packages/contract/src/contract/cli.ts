@@ -1,6 +1,3 @@
-// The JSON bodies between pf and the station, and pf's --json documents. A descriptor's field order and omitempty are
-// what goes over the wire.
-
 import { go, type GoType } from './gotype.ts';
 import * as api from './api.ts';
 import * as protocol from './protocol.ts';
@@ -263,7 +260,6 @@ export const StatusJob: GoType<StatusJob> = go.struct("cli.StatusJob", () => [
   go.field("pause_settled", go.bool, 'omitempty'),
 ]);
 
-/** The workflow contracts a host loads: max is the one it implements, min the oldest its adapters read. */
 export interface ContractRange {
   min: number;
   max: number;
@@ -290,7 +286,6 @@ export const SubmittedJob: GoType<SubmittedJob> = go.struct("cli.SubmittedJob", 
   go.field("profile", go.string, 'omitempty'),
 ]);
 
-/** One command that holds the host's test gate or waits for it. */
 export interface TestGateRow { who: string; command: string; exclusive: boolean; since: string; wi?: string }
 export const TestGateRow: GoType<TestGateRow> = go.struct("cli.TestGateRow", () => [
   go.field("who", go.string),
@@ -422,7 +417,7 @@ export interface WIView {
   acceptance_missing?: boolean;
   analysis_missing?: boolean;
   child_failed?: boolean;
-  blocker_parked?: boolean; // a dependency blocker parked for a person (前置被搁置)
+  blocker_parked?: boolean;
   cell?: string;
   content_facts?: api.ContentFacts | null;
   child_count?: number;

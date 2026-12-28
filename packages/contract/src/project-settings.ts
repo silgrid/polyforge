@@ -1,4 +1,3 @@
-// Both the host config and the host's project settings files are checked with these.
 import { candidateString, readCandidate } from './candidate.ts';
 
 export interface StepSettings {
@@ -34,7 +33,6 @@ export function configInvalid(key: string, reason = 'Invalid config.toml', hint 
   throw Object.assign(new Error(`${reason}: ${key}${hint}`), { key });
 }
 
-/** Where the entry a check refused stands, for settingsProblems; kept off the error, since the table may hold a secret. */
 const places = new WeakMap<object, { table: object; name: string; unknown: boolean }>();
 
 function checkEntry(table: object, name: string, unknown: boolean, check: () => void): void {
@@ -94,7 +92,6 @@ export interface ConfigChecks {
   count: ConfigCheck;
 }
 
-/** Every refusal is phrased in `reason`'s wording. */
 export function configChecks(reason = 'Invalid config.toml'): ConfigChecks {
   const text = (valid: (s: string) => boolean): ConfigCheck => (v, k) => configRequireValue(typeof v === 'string' && valid(v), k, reason);
   const nonblank = (s: string) => s.trim().length > 0;
@@ -104,7 +101,6 @@ export function configChecks(reason = 'Invalid config.toml'): ConfigChecks {
   return { text, nonblank, string, bool, count };
 }
 
-/** Unique canonical model candidates. */
 export function configCandidateList(reason = 'Invalid config.toml'): ConfigCheck {
   return (value, key) => {
     const seen = new Set<string>();
@@ -160,7 +156,6 @@ export function projectSettingsSchema(reason = 'Invalid config.toml'): ConfigSch
   };
 }
 
-/** The workflow a project binds for tickets that name none. */
 export const DEFAULT_WORKFLOW = 'develop';
 
 export function defaultWorkflow(settings?: Pick<ProjectSettings, 'default_workflow'> | null): string {
@@ -174,14 +169,8 @@ export function parseProjectSettings(value: unknown, key = 'settings'): ProjectS
   return value as ProjectSettings;
 }
 
-/** What keeps stored settings from being read: every unknown key found, and the first known key without a valid value. */
 export interface SettingsProblems { unknown: string[]; invalid?: string }
 
-/**
- * Names what the strict parse refuses: each refused entry leaves a copy, which is parsed again. `rest` is the settings
- * without the unknown keys, everything else as it was; a step or memory policy that held nothing else goes with them,
- * for it may not be empty. No `rest` beside an `invalid`.
- */
 export function settingsProblems(value: unknown): SettingsProblems & { rest?: ProjectSettings } {
   const copy = structuredClone(value);
   const unknown: string[] = [];

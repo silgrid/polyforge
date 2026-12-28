@@ -1,5 +1,4 @@
-// User and ticket butler only; the router refuses step and task identities before forwarding.
-// The effective key stays in the station. Never retry a proxied write.
+// Never retry a proxied write.
 
 import type { EngineResponse } from '@polyforge/contract/host';
 import { ERROR_CODES, wistatus } from '@polyforge/contract/host';
@@ -11,14 +10,11 @@ import { identityConflict, noteHubFailure, noteHubOK } from './heartbeat.ts';
 export const ProxyPrefix = '/api/v1/';
 export const WorkItemsCreatePath = ProxyPrefix + 'work-items';
 
-/** The decoded path decides attribution; null leaves an unrelated request untouched. */
 export type SessionWriterStamp = (machineID: string, method: string, path: string, profile: string, body: Uint8Array) => Uint8Array | null;
 
 export interface ProxyRequest {
   method: string;
-  /** below /aihub */
   escapedPath: string;
-  /** decoded, below /aihub */
   path: string;
   rawQuery: string;
   contentType: string;
@@ -28,7 +24,7 @@ export interface ProxyRequest {
 
 export async function serveProxy(core: HubCore, req: ProxyRequest, profile: string, stamp: SessionWriterStamp): Promise<EngineResponse> {
   const q = diagnosticString(profile);
-  // the ESCAPED path, byte for byte: the Hub is the one place that decodes a path segment
+  // The escaped path, byte for byte: AIHub is the one place that decodes a path segment.
   let path = req.escapedPath;
   if (!path.startsWith(ProxyPrefix)) {
     throw new PfError(ERROR_CODES.ErrDaemonBadInput, `the data-plane proxy forwards ${ProxyPrefix}* paths only (got ${path})`);
@@ -58,7 +54,6 @@ export async function serveProxy(core: HubCore, req: ProxyRequest, profile: stri
     );
   }
   if (fwd.status === 401) {
-    // the Hub refuses this Cell's credential: the Cell reads degraded — the answer itself is relayed unchanged
     noteHubFailure(core, new Error("the AIHub refused this Cell's credential (HTTP 401)"));
   } else {
     noteHubOK(core);
@@ -68,7 +63,6 @@ export async function serveProxy(core: HubCore, req: ProxyRequest, profile: stri
   return { status: fwd.status, headers, body: fwd.body };
 }
 
-/** Null for any other request, and for a body that is not one JSON object. */
 function createFields(method: string, pathQuery: string, body: Uint8Array): Record<string, unknown> | null {
   if (method !== 'POST' || pathQuery !== WorkItemsCreatePath) return null;
   try {
@@ -79,12 +73,6 @@ function createFields(method: string, pathQuery: string, body: Uint8Array): Reco
   }
 }
 
-/**
- * A work-item create through the proxy comes from a pf CLI process, so its source is set to "ai", or to "butler" when
- * it says so; the request is then signed, so AIHub takes the stamp. The butler stamp only spares its batch and fix
- * tickets a person's approval and lets them file ready. Null for any other request; a body that is not one JSON object
- * is forwarded as it is, for AIHub's own refusal.
- */
 export function stampCreateSource(method: string, pathQuery: string, body: Uint8Array): Uint8Array | null {
   const fields = createFields(method, pathQuery, body);
   if (fields === null) return null;
@@ -92,10 +80,6 @@ export function stampCreateSource(method: string, pathQuery: string, body: Uint8
   return Buffer.from(JSON.stringify({ ...fields, source }));
 }
 
-/**
- * A create on a lane this host declares `exclusive: true` gets "exclusive": true. No pin is added: the first claim pins
- * the lane on the host that runs it. A body that names no lane, or does not decode, is forwarded as sent.
- */
 export async function laneBind(core: HubCore, method: string, pathQuery: string, body: Uint8Array): Promise<Uint8Array> {
   const fields = createFields(method, pathQuery, body);
   if (fields === null || fields.exclusive === true) return body;

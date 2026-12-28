@@ -13,14 +13,11 @@ import { readConfig } from '@polyforge/settings/host';
 import { createStation, hostTlsProbe } from '../src/station.ts';
 import { jsonApi } from './faces/http-station.ts';
 
-// One file of the pair fails the boot instead of guessing a mode; none keeps the http loopback listener.
-
 const key = 'fixture-only-host-key';
 const version = '0.3.0-tls';
 const address = '203.0.113.7';
 const adapter: Adapter = { available: async () => true, async start() { throw new Error('No agent in these tests.'); } };
 
-/** The first free pair of consecutive loopback ports the two listeners below can bind. */
 async function consecutivePorts(): Promise<number> {
   for (let port = 30210; port < 30290; port += 2) {
     const first = createServer();
@@ -32,8 +29,8 @@ async function consecutivePorts(): Promise<number> {
       try {
         await once(second, 'listening');
         return port;
-      } catch { /* the next port's pair */ } finally { second.close(); }
-    } catch { /* the next port's pair */ } finally { first.close(); }
+      } catch {} finally { second.close(); }
+    } catch {} finally { first.close(); }
   }
   throw new Error('no consecutive free loopback ports available');
 }
@@ -78,7 +75,6 @@ test('a release with a pair serves https on both listeners, all interfaces, with
 test('one file of the pair fails the read', async t => {
   const { state } = await native(t, true);
   await unlink(join(state, 'host/tls/server.key'));
-  // readConfig refuses a count of 1 (packages/settings/test/host-tls.test.ts).
   assert.equal(hostTlsProbe(state).found, 1);
 });
 

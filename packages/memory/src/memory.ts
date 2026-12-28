@@ -12,10 +12,8 @@ const bodyMaxBytes = 256 * 1024;
 const controls = /[\x00-\x1f\x7f-\x9f]/;
 const memoryId = /^mem_[A-Za-z0-9]{1,124}$/;
 
-/** The memory route authorizes this tuple (a Pair of the request's scope) before calling the reader. */
 type MemoryScope = Readonly<{ profile: string; project: string; cwd: string }>;
 
-/** Omit q to browse. after is a cursor from a browse in the same scope. */
 type MemoryListInput = { q?: unknown; after?: unknown };
 
 type MemoryHit = { id: string; title: string; project: string; type: string; updatedAt: string };
@@ -24,7 +22,6 @@ export type MemoryDetail = MemoryHit & { text: string };
 type MemoryResult<T> = { ok: true; value: T } | { ok: false; reason: 'invalid' | 'unavailable' };
 
 type JsonObject = Record<string, unknown>;
-/** What the page shows of a memory, as the AIHub's search and detail answer it. */
 type MemoryRow = { id: string; title: string | null; type: string; updated_at: string };
 
 function boundedText(value: unknown, maxBytes: number): value is string {
@@ -63,7 +60,6 @@ export interface MemorySource {
 }
 
 export function createMemoryReader(source: MemorySource) {
-  /** Undefined for a failed read and an answer that is not JSON. */
   async function read<T>(call: Promise<unknown>, signal?: AbortSignal) {
     try { return record(await call) as T | undefined; } catch (error) {
       if (signal?.aborted && error === signal.reason) throw error;
@@ -97,8 +93,6 @@ export function createMemoryReader(source: MemorySource) {
 
     async show(scope: MemoryScope, id: unknown, signal?: AbortSignal): Promise<MemoryResult<MemoryDetail>> {
       if (!token(id, 128, memoryId)) return { ok: false, reason: 'invalid' };
-      // `memory show` takes only an ID: resolve the authorized project name to its ID before the detail's metadata or
-      // body leaves the reader.
       const pinned = { profile: scope.profile, project: scope.project, cwd: scope.cwd };
       const project = await read<{ id: string }>(source.project(pinned, signal), signal);
       if (!project) return { ok: false, reason: 'unavailable' };

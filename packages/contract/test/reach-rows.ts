@@ -189,7 +189,6 @@ const http = [
     'POST /api/butler/handbook/restore',
     'POST /api/butler/{profile}/{project}/restart',
     'GET /api/stream',
-    // Step read-only watch and lease keep history's reach: host and paired device only, never step or task tokens.
     'POST /api/stream/{id}/watch',
     'POST /api/stream/{id}/shell',
     'POST /api/stream/{id}/close',
@@ -243,7 +242,6 @@ export const expected: Record<'production' | 'scenario', readonly Row[]> = {
     ]),
   ],
   scenario: [
-    // The scenario assembly mounts no session routes (history, event stream watch, lease); their reach rows sit in production.
     ...rows('socket', host, ['GET /events']),
     ...rows('socket', ['host', 'step', 'butler'], ['POST /msg/send']),
     ...rows('socket', ['host', 'butler'], [

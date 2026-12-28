@@ -23,7 +23,6 @@ export function initResult(value: unknown): InitResult {
   return result.ok ? result : { ...result, error: result.error || '初始化失败，未返回原因。' };
 }
 
-/** 200 saved, 422 a failed project check (nothing written), 409 pf or the workstation refused the write. */
 export function bindingResult(status: number, value: unknown): BindingResult | undefined {
   if (status === 200) {
     const saved = value as Omit<Extract<BindingResult, { kind: 'saved' }>, 'kind'>;

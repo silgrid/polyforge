@@ -1,5 +1,3 @@
-// The replay's own tests are in selftest.ts; the unit run keeps only these.
-
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

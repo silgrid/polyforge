@@ -1,15 +1,8 @@
-// One shared type, so each domain package types its ops without depending on the others. The AIHub client is the type
-// parameter `Hub`, because this package cannot see @polyforge/hub (arch.tsv).
-
 import type { CallInput } from '../client.ts';
 import type { Operation } from '../op.ts';
 import type { WorkItem } from './gen/api.ts';
 import type { GateResult, ReleasePlan } from './version-ticket.ts';
 
-/**
- * `hub`: the routed Cell's AIHub client. `identity.task`: the work item of the step or task agent the caller runs in,
- * '' for neither. `versionCheck` and `cutoff`: the work-item services the cross-verb ops share.
- */
 export interface WorkContext<Hub> {
   hub: Hub;
   identity: { user: string; task: string };

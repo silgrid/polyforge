@@ -8,7 +8,6 @@ export const LauncherPiWeb = 'pi-web';
 
 export interface MachineFaceState {
   available: boolean;
-  /** The machine_face_version of the last heartbeat answer, 0 when it named none; null before the first one. */
   version: number | null;
   role: string;
   desiredRole: string;
@@ -41,10 +40,6 @@ export function initialFace(launcher: string): MachineFaceState {
 
 export const MachineFaceVersion = 3;
 
-/**
- * The machine-face methods this station answers. AIHub checks progress.query and artifact.read before it relays a query
- * (internal/aihub/server/progress.go) and stores the card otherwise unread.
- */
 export function fullCapability(): api.CapabilityCard {
   return { methods: ['progress.query', 'artifact.read'], version: MachineFaceVersion };
 }
@@ -53,7 +48,6 @@ export function faceHeartbeat(core: HubCore): { role: string; capability: api.Ca
   return { role: core.face.desiredRole, capability: fullCapability() };
 }
 
-/** Starts the query face the first time AIHub answers that it is available. */
 export function applyHeartbeat(core: HubCore, res: api.MachineHeartbeatResult | null): void {
   if (res === null) return;
   const face = core.face;
@@ -84,7 +78,6 @@ export function applyHeartbeat(core: HubCore, res: api.MachineHeartbeatResult | 
   }
 }
 
-/** GET /status's machine_face block; keys are written sorted. */
 export function faceStatus(core: HubCore): Record<string, unknown> {
   const f = core.face;
   return {

@@ -1,6 +1,3 @@
-// A stand-in pf for the replay's own tests: `fail` prints an envelope on stderr and exits 1; `tree` prints what it finds in
-// the run's tree, environment and engine, then writes out.txt.
-
 import { request } from 'node:http';
 import { existsSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs';
 

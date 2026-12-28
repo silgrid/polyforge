@@ -26,7 +26,6 @@ function fixture(step = 'claim') {
   const platform = {
     now: () => disk.time,
     sleep: async ms => { disk.time += ms; },
-    // One poll of a restarting station is still the old listener; the second already answers.
     pageReady: async () => ++disk.polls > 1,
     readdressApply: async (address, rotateCert) => { disk.applied.push([address, rotateCert]); },
     readdressRestart: async () => { disk.restarts++; },
@@ -73,7 +72,7 @@ test('the ready step waits once a second for the page and times out naming the r
 test('a resume reruns from its recorded step, and the rotation flag reaches the apply step', async () => {
   const from = fixture('readdress-restart');
   assert.equal(await from.exec({ rotateCert: true }), 'committed');
-  assert.deepEqual(from.disk.applied, []);   // the apply step is not repeated
+  assert.deepEqual(from.disk.applied, []);
   assert.equal(from.disk.restarts, 1);
   assert.equal(from.journal.at(-1).ev, 'committed');
   const fresh = fixture();
@@ -86,7 +85,6 @@ test('a resume reruns from its recorded step, and the rotation flag reaches the 
   await assert.rejects(wrong.exec(), /hostop-invalid-operation/);
 });
 
-/** openssl calls go to the system command, everything else to the stub. */
 function host(t, app, cmd, options = {}) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'hostop-readdress-')));
   t.after(() => rmSync(home, { recursive: true, force: true }));
@@ -212,7 +210,6 @@ test('a failed rotation keeps the old address and pair', unix, async t => {
 test('a station that never stops in time is let go on', async t => {
   const timeout = async () => { throw new OpError('hostop-supervisor-stop-timeout'); };
   const linux = { lang: 'C.UTF-8', isActive: async () => true, restartIdentity: async () => null, stop: timeout };
-  // The Mac's own services, on ports something listens on for good.
   const mac = darwinServices(tmpdir(), async () => ({ code: 0, stdout: '9\n', stderr: '' }), async () => {});
   for (const [name, services, code, startFails] of [
     ['linux', linux, 'hostop-supervisor-stop-timeout', false],

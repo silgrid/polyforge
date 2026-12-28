@@ -1,5 +1,3 @@
-// Reads tools, usage and prompt results out of ACP records, vendor-neutral.
-
 import { sessionCommands, type SessionCommand } from '@polyforge/contract';
 import { decodeAcp, type AcpMessage, type AcpResponse } from '../frame/acp.ts';
 import { boundedArgs, type Frame } from './claude.ts';
@@ -17,7 +15,6 @@ export interface AcpUpdate {
   update: Frame;
 }
 
-/** null for any other frame or a malformed update. */
 export function acpUpdateOf(message: AcpMessage): AcpUpdate | null {
   if (message.kind !== 'notification' || message.method !== 'session/update' || !isObject(message.params)) return null;
   const params = message.params;
@@ -38,7 +35,6 @@ export interface AcpPromptResult {
   error?: string;
 }
 
-/** A cancellation is ok too; every other reason is a failure. */
 export function acpPromptResult(response: AcpResponse): AcpPromptResult {
   if (response.error) return { ok: false, stopReason: '', error: `ACP session/prompt failed (${response.error.code}): ${response.error.message}` };
   if (!isObject(response.result)) return { ok: false, stopReason: '', error: 'ACP session/prompt returned an invalid result' };
@@ -53,7 +49,6 @@ export interface AcpUsageUpdate {
   size?: number;
 }
 
-/** Only the counts that are non-negative safe integers. */
 export function acpUsageUpdate(update: Frame): AcpUsageUpdate | null {
   const used = count(update.used) ? update.used : undefined;
   const size = count(update.size) && update.size > 0 ? update.size : undefined;
@@ -67,7 +62,6 @@ export interface AcpTotals {
   cacheWrite: number;
 }
 
-/** null without positive counts. */
 export function acpResultUsage(result: unknown): AcpTotals | null {
   if (!isObject(result)) return null;
   const meta = isObject(result._meta) ? result._meta : {};
@@ -105,7 +99,6 @@ export function acpTool(update: Frame): AcpTool {
   return { id, name: title || kind || id, args: update.rawInput, status: str(update.status), title, kind };
 }
 
-/** The ACP content wrappers flattened into public result blocks. */
 export function acpToolContent(update: Frame): unknown[] {
   const content: unknown[] = [];
   if (Array.isArray(update.content)) {

@@ -1,6 +1,3 @@
-// A null device replaced by a regular file holding text makes git fail on every call that reads it as config, so the
-// daemon's git reads its own empty file, checked and rebuilt before each use.
-
 import {
   bareRefSHA,
   mkBare,
@@ -24,7 +21,6 @@ import { taskRefName } from '../../src/gitops/gitops.ts';
 
 const brokenNullText = 'bash: line 1: x: command not found\n';
 
-// Writes what such a broken null device holds.
 function plantBrokenConfig(p: string): void {
   fs.mkdirSync(path.dirname(p), { recursive: true, mode: 0o755 });
   fs.rmSync(p, { force: true });
@@ -47,7 +43,6 @@ function assertEmptyConfig(p: string, when: string): void {
 test('TestCapsuleGitSurvivesBrokenNullDevice', { timeout: 120_000 }, async (t) => {
   setIdentity(t);
 
-  // git does refuse such a file as config
   const standIn = path.join(tempDir(t), 'null');
   plantBrokenConfig(standIn);
   const repro = runIn(tempDir(t), { GIT_CONFIG_GLOBAL: standIn, GIT_CONFIG_NOSYSTEM: '1', LC_ALL: 'C' }, 'git', 'config', '--list');
@@ -55,7 +50,6 @@ test('TestCapsuleGitSurvivesBrokenNullDevice', { timeout: 120_000 }, async (t) =
     assert.fail(`the stand-in must reproduce the failure: ok=${repro.ok} out=${repro.out}`);
   }
 
-  // the capsule clone succeeds and leaves the file empty and read-only
   const { o, bare: barePath } = testOpts(t, 'wi_nullclone');
   mkBare(barePath, false);
   const sym = run('git', '--git-dir', barePath, 'symbolic-ref', 'HEAD', 'refs/heads/main');
@@ -77,7 +71,6 @@ test('TestCapsuleGitSurvivesBrokenNullDevice', { timeout: 120_000 }, async (t) =
   assert.ok(fs.existsSync(path.join(o.capsuleDir, 'seed.txt')), 'the clone did not check the history out');
   assertEmptyConfig(cfg, 'after Clone');
 
-  // the carrier lane does the same
   const { o: to, base } = taskOpts(t, 'wi_nullcarrier');
   mkBare(to.remoteURL, false);
   await mkTaskCapsule(to);

@@ -12,7 +12,6 @@ export interface ClaudeForkEntry {
   content: ({ type: 'text'; text: string } | { type: 'image' })[];
 }
 export interface ClaudeForkResult {
-  /** Null when there is nothing to publish: launch fresh with --session-id. */
   transcriptPath: string | null;
 }
 
@@ -41,10 +40,6 @@ const invalid = (message: string) => new ClaudeForkError('invalid-transcript', m
 const unsafe = (message: string) => new ClaudeForkError('unsafe-prefix', message);
 const collision = () => new ClaudeForkError('destination-exists', 'Claude destination already exists.');
 
-/**
- * Claude's own transcript of session `id` (config: the station HOME's ~/.claude, as claude.start() uses), a regular file
- * and never a link: the first one found. A fork reads it through `locate`, which also wants it unique and protected.
- */
 export async function claudeTranscript(id: string, config = join(homedir(), '.claude')): Promise<{ path: string; size: number } | undefined> {
   const projects = join(config, 'projects');
   const dirs = await readdir(projects, { withFileTypes: true }).catch((error: unknown) => {
@@ -70,7 +65,6 @@ async function locate(source: ClaudeForkSource, destinationId?: string) {
   if (!isUuid(source.id) || !isAbsolute(source.cwd)) {
     throw new ClaudeForkError('invalid-input', 'Claude fork needs a session UUID and an absolute cwd.');
   }
-  // Match claude.start(). stateDir belongs to the workstation, while Claude owns this config.
   const config = await realpath(join(homedir(), '.claude')).catch((error: unknown) => {
     if (errno(error) !== 'ENOENT') throw error;
     return undefined;
@@ -80,7 +74,6 @@ async function locate(source: ClaudeForkSource, destinationId?: string) {
   if (!(await lstatIfPresent(projects))) return;
 
   let project: string | undefined;
-  // Claude project names are opaque. Search only ordinary child directories, as claude.start() does.
   for (const dir of await readdir(projects, { withFileTypes: true })) {
     if (!dir.isDirectory()) continue;
     const candidate = join(projects, dir.name);
@@ -101,7 +94,7 @@ async function readTranscript(path: string) {
     if (!before.isFile()) throw invalid('Claude source transcript is not a regular file.');
     const bytes = await file.readFile();
     const after = await file.stat({ bigint: true });
-    // Claude may still be writing while a rewind reads: a change during the read is a real race, not paranoia.
+    // Claude may still be writing while a rewind reads.
     if (BigInt(bytes.length) !== before.size || before.size !== after.size ||
         before.mtimeNs !== after.mtimeNs || before.ctimeNs !== after.ctimeNs) {
       throw invalid('Claude source transcript changed while it was being read.');
@@ -138,7 +131,6 @@ function userContent(frame: Frame): ClaudeForkEntry['content'] | undefined {
 
 export type ClaudeConversation = ReturnType<typeof conversation>;
 
-/** The active chain is root first. Every row must be of session `source` and its cwd, with a unique UUID and its parent before it. */
 function conversation(text: string, source: ClaudeForkSource) {
   const rows = new Map<string, Row>();
   let explicitLeaf: string | undefined;
@@ -154,7 +146,6 @@ function conversation(text: string, source: ClaudeForkSource) {
       throw invalid('Claude source transcript has a different session ID.');
     }
     if (frame.type === 'last-prompt') {
-      // A native rewind can set a checkpoint without appending a message.
       if (frame.explicit === true && !isUuid(frame.leafUuid)) throw invalid('Invalid Claude rewind checkpoint.');
       explicitLeaf = isUuid(frame.leafUuid) && (frame.explicit === true || explicitLeaf === frame.leafUuid)
         ? frame.leafUuid : undefined;
@@ -186,13 +177,11 @@ function conversation(text: string, source: ClaudeForkSource) {
   return { rows, chain };
 }
 
-/** Empty when the session has no native transcript. */
 export async function readClaudeConversation(source: ClaudeForkSource): Promise<ClaudeConversation> {
   const project = await locate(source);
   return conversation(project ? await readTranscript(join(project, `${source.id}.jsonl`)) : '', source);
 }
 
-/** Native prompt UUIDs in active-chain order. */
 export function claudeForkEntries({ chain }: ClaudeConversation): ClaudeForkEntry[] {
   return chain.flatMap(row => {
     const content = userContent(row.frame);
@@ -212,8 +201,6 @@ function verifyPrefix(rows: Map<string, Row>, chain: Row[], at: number) {
     if (row === chain[at]) break;
     if (!onChain.has(row)) offChain.push(row);
   }
-  // Resuming an abandoned branch can write hooks before its first prompt.
-  // A wrapper is safe to omit if each of its child paths leads to an abandoned prompt.
   const leadsToPrompt = new Map<Row, boolean>();
   const branchRoots = new Set<Row>();
   for (let index = offChain.length - 1; index >= 0; index--) {
@@ -226,7 +213,6 @@ function verifyPrefix(rows: Map<string, Row>, chain: Row[], at: number) {
   const abandoned = new Set<Row>();
   for (const row of offChain) {
     if (!branchRoots.has(row) && !(row.parent && abandoned.has(row.parent))) {
-      // An off-chain tool/assistant row may still be part of a retained turn.
       throw unsafe('Claude prefix contains off-chain entries with an unknown turn boundary.');
     }
     abandoned.add(row);
@@ -281,10 +267,6 @@ function verifyPrefix(rows: Map<string, Row>, chain: Row[], at: number) {
   return prefix;
 }
 
-/**
- * The caller authorizes cwd, keeps the source idle, reserves the destination UUID and launches it in the same cwd and
- * config. Only the active prefix before `entryId` is published; the source's transcript and both stateDirs are untouched.
- */
 export async function forkClaudeSession(
   source: ClaudeForkSource, destination: ClaudeForkDestination, entryId: string, read?: ClaudeConversation,
 ): Promise<ClaudeForkResult> {
@@ -299,8 +281,6 @@ export async function forkClaudeSession(
 
   const prefix = verifyPrefix(rows, chain, at);
   if (!prefix.some(row => row.frame.type === 'assistant' || userContent(row.frame))) return { transcriptPath: null };
-  // Tree rows carry native context. Queue entries, last-prompt checkpoints, and
-  // other unchained bookkeeping belong to the source's submissions and branch.
   const text = prefix.map(({ frame }) => JSON.stringify({ ...frame, sessionId: destination.id, cwd: source.cwd })).join('\n') + '\n';
   const transcriptPath = join(project, `${destination.id}.jsonl`);
   const staging = await mkdtemp(join(project, '.fork-'));
@@ -319,16 +299,11 @@ export async function forkClaudeSession(
   return { transcriptPath };
 }
 
-/**
- * 「从此处编辑」 in the same session: the native entry that `--resume-session-at` keeps up to, included, so that the next
- * prompt replaces `entryId` and all after it. The prefix must be as safe as a fork's; a first prompt has none to resume at.
- */
 export async function claudeRewindPoint(source: ClaudeForkSource, entryId: string, read?: ClaudeConversation): Promise<string> {
   if (!isUuid(entryId)) throw new ClaudeForkError('invalid-input', 'Claude rewind needs a native entry UUID.');
   const { rows, chain } = read ?? await readClaudeConversation(source);
   const at = chain.findIndex(row => row.id === entryId && userContent(row.frame));
   if (at < 0) throw new ClaudeForkError('invalid-entry', 'Claude rewind point is not a user prompt on the active chain.');
-  // Claude resumes no further back than its latest compaction.
   if (chain.slice(at).some(row => row.frame.type === 'system' && row.frame.subtype === 'compact_boundary')) {
     throw unsafe('Claude cannot resume before its latest compaction.');
   }

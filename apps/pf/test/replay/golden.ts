@@ -1,10 +1,6 @@
-// Loads conformance/golden/cli-unit/<Test>.jsonl: one JSON object per line, the request lines ("daemon" | "hub") before
-// the "run" line of the same run number. Run 0 tags a request made outside any pf run, which no pf can reproduce.
-
 import { readFileSync, readdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
-/** hub: a request to the fake AIHub, made through the Cell front. */
 export interface ReqRec {
   kind: 'daemon' | 'hub';
   test: string;
@@ -20,22 +16,15 @@ export interface ReqRec {
   socket: string;
 }
 
-/** A dir, a file (text, base64 bytes, or only its size), a symlink or a socket. */
 export interface TreeEntry {
   t: 'd' | 'f' | 'l' | 's';
-  /** permission bits (dirs and files) */
   m?: number;
-  /** a file's text (normalized) */
   c?: string;
-  /** a file's bytes when they are not UTF-8 */
   b64?: string;
-  /** the size of a file whose content was over the recording's size bound */
   size?: number;
-  /** a symlink's target (normalized) */
   to?: string;
 }
 
-/** The files were read after the run. */
 export interface RunRec {
   kind: 'run';
   test: string;
@@ -49,28 +38,19 @@ export interface RunRec {
   stdout: string;
   stderr: string;
   environ: Record<string, string>;
-  /** the working directory the CLI saw */
   cwd: string;
-  /** the process's own, when the CLI was told another one */
   cwd_os?: string;
-  /** the trees before the run: whole on a test's first run, then what the test changed since the previous run ended */
   tree: Record<string, TreeEntry>;
-  /** paths the test removed since the previous run ended */
   tree_gone?: string[];
-  /** what the run itself made or changed */
   tree_after: Record<string, TreeEntry>;
-  /** what the run itself removed */
   tree_after_gone?: string[];
 }
 
 export interface GoldenTest {
-  /** the recorded test's name, which is the file's base name */
   name: string;
   file: string;
   runs: RunRec[];
-  /** by run number, without run 0 */
   requests: Map<number, ReqRec[]>;
-  /** the requests of run 0 */
   orphans: ReqRec[];
 }
 

@@ -1,7 +1,3 @@
-// One pf invocation's context: the configuration, the Cell a call routes to and the links its AIHub and engine calls go
-// through. The CLI's subclass in apps/pf adds the stdio writers and the socket link; the station constructs this base
-// with its in-process link.
-
 import { basename, dirname } from 'node:path';
 import { socket as routes } from '@polyforge/contract';
 import { cli, decode, ERROR_CODES, projectOfRef, protocol } from '@polyforge/contract/host';
@@ -22,19 +18,14 @@ import { renderTranscript } from './transcript.ts';
 export interface CallInit {
   config?: ConfigDocument;
   configPath: string;
-  /** the CLI's --socket (the station never names one) */
   flagSocket?: string;
-  /** the CLI's --user (the station never names one) */
   flagUser?: string;
   flagProfile: string;
   env: Readonly<Record<string, string | undefined>>;
   cwd: string;
   now?: () => Date;
-  /** the station's in-process link; the CLI's subclass supplies its socket link when none is given */
   link: StationLink;
-  /** the build's version string; the host package owns it and execution cannot import that */
   version: string;
-  /** the version gate and cutoff read, injected for the same reason */
   work: Pick<WorkContext<AihubClient>, 'versionCheck' | 'cutoff'>;
 }
 
@@ -42,7 +33,6 @@ export function indexUnreadable(cause: Error): PfError {
   return new PfError(ERROR_CODES.ErrDaemonGone, `the Host's effective workspace index could not be read (GET /profiles: ${cause.message}), so this command's Cell is unknown and nothing was sent — start or repair the station (open the Polyforge app and connect to this host) and retry, or name the Cell with --profile; pf doctor works without it`);
 }
 
-/** The watch ops are loaded only when the preview asks for them, so the context stays light on the step's hot path. */
 export function previewSource(ctx: OpContext | null) {
   if (!ctx) return null;
   return {
@@ -65,7 +55,6 @@ const stationCarrier = {
   },
 } satisfies Pick<WorkContext<AihubClient>, 'station'>;
 
-/** work is the host package's pair, which execution cannot import: the apps and the tests wire it in. */
 export function contextWork(work: Pick<WorkContext<AihubClient>, 'versionCheck' | 'cutoff'>) {
   return { ...stationCarrier, ...work };
 }
@@ -102,9 +91,7 @@ export class CallContext<Init extends CallInit = CallInit> {
     this.link = init.link;
   }
 
-  // Doctor reports bad configuration itself; local lane validation need not read it at all.
   get config(): ConfigDocument {
-    // The station must report project policy failures on the affected operation, not every CLI call.
     return this.#config ??= configFile(this.configPath).routing();
   }
 
@@ -187,7 +174,6 @@ export class CallContext<Init extends CallInit = CallInit> {
     return (await readHostFacts(this)).laneRoots;
   }
 
-  /** A lane requires acceptance unless it says none; one this host cannot read does. */
   async requiresAcceptance(_project: string, bundle: string, pin: api.LanePin | null): Promise<boolean> {
     const { laneOf, requiresAcceptance } = await import('@polyforge/workflow/host');
     const { lanePin } = await import('./station/laneclaim.ts');
@@ -195,7 +181,7 @@ export class CallContext<Init extends CallInit = CallInit> {
     try {
       bound = lanePin(pin);
     } catch {
-      return true; // the claim refuses an invalid pin
+      return true;
     }
     return requiresAcceptance(await laneOf(this, bundle, bound));
   }
@@ -235,7 +221,6 @@ export class CallContext<Init extends CallInit = CallInit> {
     return { socket: this.hostSocket(), token: stationToken(this.env) };
   }
 
-  // The station identifies dispatched actors by their token, not a caller-selected header.
   async #wireProfile(): Promise<string> {
     if (this.step || this.task) return '';
     const profile = await this.cellProfile();

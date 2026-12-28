@@ -75,7 +75,6 @@ test('a job\'s state or step change sends one early beat carrying it; a field ou
     await sleep(120);
     assert.equal(c.hub.beats.length, before + 1, `one change, one early beat ("${what}")`);
   }
-  // Throttling and model changes wait for the next beat.
   const before = c.hub.beats.length;
   c.rt.liveJobs = [{ ...job('wi_b', 'running', 'review'), harness: 'claude' }];
   await waitFor('the new job\'s beat', 3_000, () => c.hub.beats.length > before);
@@ -101,7 +100,6 @@ test('a harness reported after the running step brings the next heartbeat forwar
 });
 
 test('10 jobs switching all the time: beats stay at least the debounce apart — at most window/debounce + window/cadence + 1', T, async (t) => {
-  // in production: 600 s / 5 s + 10 cadence beats = 130; here 1500 ms / 50 ms + 1500/500 + 1
   const debounce = 50;
   const every = 500;
   const c = liveHub(t, every, debounce, 2);
@@ -153,7 +151,6 @@ test('no early beat cuts a failure backoff short', T, async (t) => {
   await sleep(400);
   clearInterval(churn);
   const fails = c.at.slice(n);
-  // backoff 80, 160, 320 … ms after a 40 ms cadence: at most a handful in 400 ms
   assert.ok(fails.length <= 4, `failed beats in 400 ms: ${fails.length}`);
   for (let i = 1; i < fails.length; i++) assert.ok(fails[i]! - fails[i - 1]! >= 70, `gap ${fails[i]! - fails[i - 1]!} ms`);
 });

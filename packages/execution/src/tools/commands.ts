@@ -10,7 +10,6 @@ import type { ToolPrincipal, ToolOptions } from './index.ts';
 export type CommandInput = {
   phase: 'begin'; argv: string[]; label?: string; unit?: string; repo?: string;
   cwd?: string; heavy?: boolean; exclusive?: boolean; expect?: 'pass' | 'fail';
-  /** How long the command may wait for its turn, in ms; then the answer carries `waiting` and nothing is held. */
   wait?: number;
 } | { phase: 'end'; id: string; exit: number };
 
@@ -44,7 +43,6 @@ export function commands(options: ToolOptions) {
       closeSync(openSync(join(dir, log), 'wx'));
       const row = { id, log, cwd, argv, label, unit, expect, repo, ...stamp(run, {}), started: '' };
       pending.set(key(id), row);
-      // The host ends a long wait itself: a caller that hung up instead could miss a turn granted in that moment.
       const late = new AbortController();
       const timer = wait ? setTimeout(() => late.abort(), wait) : undefined;
       const turn = signal ? AbortSignal.any([signal, late.signal]) : late.signal;

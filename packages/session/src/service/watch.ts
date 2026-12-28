@@ -68,7 +68,6 @@ export function watchTurn(harness: Harness | 'acp', limits: TurnLimits, notify: 
     if (heldAt !== undefined) return;
     const now = new Date();
     const s = tracker.snapshot();
-    // Waiting for a wake is not missing output: only the cumulative step budget applies.
     const verdict = judge(judged(s), now, modelErrorGraceMs);
     if (verdict) {
       close();
@@ -102,7 +101,6 @@ export function watchTurn(harness: Harness | 'acp', limits: TurnLimits, notify: 
       clearTimeout(timer);
       check();
     },
-    /** Replaces the bounds in force without dropping the tracker or a tool it sees running. */
     updateLimits(next: TurnLimits) {
       if (closed) return;
       const startedAt = tracker.snapshot().startedAt;
@@ -111,14 +109,12 @@ export function watchTurn(harness: Harness | 'acp', limits: TurnLimits, notify: 
       clearTimeout(timer);
       check();
     },
-    /** A settled round keeps the process waiting for a wake; only the cumulative budget still runs. */
     waiting() {
       if (closed) return;
       awaiting = true;
       clearTimeout(timer);
       check();
     },
-    /** The account's allowance is used up: nothing is judged and no time counts until the next request. */
     hold() {
       heldAt ??= Date.now();
       clearTimeout(timer);
@@ -126,7 +122,6 @@ export function watchTurn(harness: Harness | 'acp', limits: TurnLimits, notify: 
       quota = undefined;
     },
     heldMs: () => heldMs + (heldAt === undefined ? 0 : Date.now() - heldAt),
-    /** A continuation request begins: the same tracker restores its model wait, keeping start time and budget. */
     requestStarted() {
       if (closed) return;
       awaiting = false;
@@ -149,7 +144,6 @@ export function watchTurn(harness: Harness | 'acp', limits: TurnLimits, notify: 
     deadlineCause(budgetMs: number) {
       const now = new Date();
       const s = judged(tracker.snapshot());
-      // The guard starts before delivery. Only dispatch age includes that gap, not model or tool waits.
       s.startedAt = new Date(now.getTime() - budgetMs);
       s.thresholds.stepTimeoutMs = 0;
       return judge(s, now, modelErrorGraceMs)?.cause;

@@ -20,7 +20,6 @@ test('station startup clears what a cut-off save left, reads and writes nothing 
   const root = await mkdtemp(join(tmpdir(), 'station-lanes-'));
   const workspaceRoot = join(root, 'root'), ws = join(root, 'ws'), factory = join(root, 'factory'), custom = join(root, 'data/custom-workflows');
   await mkdir(workspaceRoot);
-  // What an older version left in a workspace: not read, not removed.
   const old = join(ws, '.polyforge/workflows');
   await mkdir(join(old, '_installed'), { recursive: true });
   await writeFile(join(old, '_installed/manifest.json'), '{broken');

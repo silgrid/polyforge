@@ -1,8 +1,3 @@
-// Generates src/contract/gen/*.ts, the wire types of the Go AIHub, from conformance/schema/api/*.schema.json,
-// conformance/schema/error-codes.json (internal/common/api/errors.go) and conformance/tables/go-layout.json (field
-// order and tag options). `--check` writes nothing and exits 1 when a generated file is stale;
-// test/contract-gen.test.ts is the guard. An input shape the generator does not know is an error, not a guess.
-
 import { readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,7 +28,6 @@ function readJSON(rel: string): Json {
   return JSON.parse(readFileSync(join(repoRoot, rel), 'utf8'));
 }
 
-/** "modelhealth.Cell.schema.json" → "ModelhealthCell"; "WorkItem.schema.json" → "WorkItem". */
 function tsName(file: string): string {
   const base = file.replace(/\.schema\.json$/, '');
   return base
@@ -42,7 +36,6 @@ function tsName(file: string): string {
     .join('');
 }
 
-/** "github.com/x/internal/common/api.WorkItem" → "api.WorkItem". */
 function shortTitle(title: string): string {
   return title.slice(title.lastIndexOf('/') + 1);
 }
@@ -52,17 +45,15 @@ function lit(s: string): string {
 }
 
 interface Ctx {
-  file: string; // e.g. "WorkItem.schema.json"
+  file: string;
 }
 
-/** A $ref names a sibling schema of the group; the AIHub's types name no other group. */
 function refName(ref: string, ctx: Ctx): string {
   const m = /^([^/]+\.schema\.json)$/.exec(ref);
   if (!m) throw new Error(`${GROUP}/${ctx.file}: unknown $ref ${ref}`);
   return tsName(m[1]!);
 }
 
-/** The leaf Go type of a layout type string ("[]*float32" → "float32"). */
 function goLeaf(goType: string): string {
   return goType.replace(/^(\*|\[\d*\]|map\[[^\]]+\])+/, '');
 }
@@ -71,7 +62,6 @@ function isNull(s: Json): boolean {
   return s && s.type === 'null' && Object.keys(s).length === 1;
 }
 
-/** [TS type, descriptor expression] of a property schema. */
 function convert(s: Json, goType: string, inline: LayoutField[] | undefined, ctx: Ctx, path: string): [string, string] {
   const keys = Object.keys(s).sort().join(',');
   if (s.$ref !== undefined) {
@@ -137,7 +127,6 @@ function convert(s: Json, goType: string, inline: LayoutField[] | undefined, ctx
   throw new Error(`${path}: unknown type ${base}`);
 }
 
-/** The interface members and field descriptors of an object schema, in layout order. */
 function structBody(s: Json, layout: LayoutField[], ctx: Ctx, path: string): { ts: string[]; desc: string[] } {
   const props = s.properties as Record<string, Json>;
   const required = new Set<string>(s.required ?? []);
@@ -212,7 +201,6 @@ function genErrors(): string {
   );
 }
 
-/** Every generated file: path relative to the package root → content. */
 export function generate(): Map<string, string> {
   const layout = readJSON('conformance/tables/go-layout.json').types;
   const schemaFiles = readdirSync(join(repoRoot, 'conformance', 'schema', GROUP)).map((f) => `${GROUP}/${f}`);

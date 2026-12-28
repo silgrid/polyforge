@@ -14,13 +14,10 @@ class Pool {
   queue = new Map<string, Waiter>();
 }
 
-/** One command in the gate, as `pf ops status` lists it; `since` is when it got here, for a held one when it started. */
 export interface GateRow { who: string; command: string; exclusive: boolean; since: string; wi?: string }
 
-/**
- * Shared holders run together, an exclusive one runs alone. One queue in arrival order: a shared command that comes
- * after a waiting exclusive one stays behind it. A paused host still grants, or the steps it drains could not end.
- */
+// In arrival order: a shared command behind a waiting exclusive one stays behind it.
+// A paused host still grants, or the steps it drains could not end.
 export class Gate {
   readonly #held = new Map<string, GateRow>();
   readonly #queue = new Map<string, Waiter & { row: GateRow }>();
@@ -33,7 +30,6 @@ export class Gate {
         signal?.removeEventListener('abort', cancel);
         this.#queue.delete(key);
         reject(signal?.aborted ? signal.reason : new Error('Released while queued'));
-        // An exclusive command that leaves the queue lets those behind it go.
         this.#drain();
       };
       signal?.addEventListener('abort', cancel, { once: true });
@@ -64,14 +60,12 @@ export class Gate {
   }
 }
 
-/** One instance shared by all the host's hub connections. */
 export class Slots {
   #paused = false;
   #lastHub = '';
   readonly #hubLimits = new Map<string, number>();
   readonly #limits: Record<SlotKind, number>;
   readonly #bus?: GuardBus;
-  /** Taken before a heavy slot and given back after it: a holder of a heavy slot never waits here. */
   readonly gate = new Gate();
   readonly #pools = { job: new Pool(), task: new Pool(), heavy: new Pool() };
 
@@ -126,7 +120,6 @@ export class Slots {
     if (this.#paused || busy.size >= this.max(kind)) return false;
     if (kind === 'job') {
       const hub = jobHub(key);
-      // Queued jobs can only remain with host capacity free if their hubs are full.
       if (this.#full(hub)) return false;
       this.#lastHub = hub;
     } else if (queue.size) return false;

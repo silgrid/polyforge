@@ -5,7 +5,6 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { clone } from '../../src/gitops/index.ts';
 
-// A git-dir there is a previous session's: no silent reuse, no merge, nothing touched.
 test('TestCloneRefusesExistingGitDirTarget', { timeout: 60_000 }, async (t) => {
   setIdentity(t);
   const { o, bare } = testOpts(t, 'wi_stale_gd');

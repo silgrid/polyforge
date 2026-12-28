@@ -29,7 +29,6 @@ export type LaneHeader = {
   branch?: string;
   fits?: { conf_paths: string };
   params?: Record<string, string>;
-  /** What a finished run must have; each entry is one some step owes. */
   done?: LaneOwe[];
   steps: LaneStep[];
 };
@@ -45,9 +44,7 @@ export type LaneEntry = LaneVersion & {
   versionLabel?: string;
   header?: LaneHeader;
   error?: string;
-  /** The lane identity (a custom lane's `wf_<16hex>` id). */
   id?: string;
-  /** A custom lane whose last save has not finished writing its published directory. */
   pending?: boolean;
 };
 export type LaneRead = {
@@ -105,7 +102,6 @@ export interface LaneClient {
   ensureWorkflowSession(input: { id: string; harness: string }): Promise<{ success: boolean; sessionId: string; harness: string; cwd: string }>;
   workflowSessions(options?: { id?: string }): Promise<WorkflowSessionView[]>;
 }
-/** `workspace` is a custom lane of the host that claimed the work item. */
 export type LanePin = {
   source: 'workspace' | 'factory' | 'registry';
   name: string;

@@ -1,9 +1,5 @@
 import { type Principal } from '@polyforge/contract';
 import { PfError } from '@polyforge/kernel';
-// What this host may use and uses now (README「主机资源」), from cgroup v2 and /proc: in a container its own, else the
-// machine's. Without a limit the limit is the whole machine, marked `kernel`. Anything unreadable is null (or
-// `unreadable`), never an error. Running counters only: the page makes the rates. Only the host login reaches the
-// route, which no step or task agent has.
 import { readFile, statfs } from 'node:fs/promises';
 import { join } from 'node:path';
 import { hostDisksMax, hostResourceWindows, hostResourcesVersion } from '@polyforge/contract';
@@ -15,10 +11,8 @@ const hostCgroup = '/sys/fs/cgroup';
 
 type StatFs = (path: string) => Promise<{ bsize: number; blocks: number; bfree: number; bavail: number }>;
 
-/** Defaults: the host's own cgroup and /proc. */
 export type ResourceRoots = { cgroup?: string; proc?: string; statfs?: StatFs; statfsTimeoutMs?: number };
 
-/** A hard-mounted network disk whose server went away never answers: it is unreadable. */
 export const statfsTimeoutMs = 2_000;
 
 const read = (path: string) => readFile(path, 'utf8').catch(() => undefined);
@@ -29,7 +23,6 @@ function count(text: string | undefined): number | undefined {
   return Number.isSafeInteger(value) ? value : undefined;
 }
 
-/** Lines whose value is not a count are left out. */
 function keyed(text: string | undefined): Map<string, number> {
   const values = new Map<string, number>();
   for (const line of (text ?? '').split('\n')) {
@@ -40,7 +33,6 @@ function keyed(text: string | undefined): Map<string, number> {
   return values;
 }
 
-/** Such as `0-3,8`; undefined for an empty or malformed list. */
 export function cpusetCount(text: string): number | undefined {
   const list = text.trim();
   if (!list) return;
@@ -56,7 +48,6 @@ export function cpusetCount(text: string): number | undefined {
   return total;
 }
 
-/** Undefined without any. */
 function processors(text: string | undefined): number | undefined {
   const found = text?.match(/^processor\s*:/gm)?.length;
   return found ? found : undefined;
@@ -110,10 +101,8 @@ async function memory(cgroup: string, proc: string): Promise<HostMemory> {
   };
 }
 
-// They count bytes another interface already counts: loopback, a veth's peer and the nested engine's bridges.
 const sharedInterface = /^(lo|veth.*|docker\d*|br-.*|virbr.*)$/;
 
-/** Undefined without any interface line. */
 export function networkTotals(text: string): HostNetwork | undefined {
   let lines = 0;
   const totals: HostNetwork = { rxBytes: 0, txBytes: 0, interfaces: [] };
@@ -142,7 +131,6 @@ function ioTotals(text: string): HostIo {
 
 const unescape = (path: string) => path.replace(/\\([0-7]{3})/g, (_, code: string) => String.fromCharCode(parseInt(code, 8)));
 
-/** `device` is major:minor. */
 export function mountPoints(text: string): { device: string; point: string; fs: string }[] {
   const mounts = [];
   for (const line of text.split('\n')) {
@@ -155,14 +143,12 @@ export function mountPoints(text: string): { device: string; point: string; fs: 
   return mounts;
 }
 
-// Not a disk: kernel and memory file systems, and the files Docker binds into /etc.
 const pseudo = new Set(['autofs', 'binfmt_misc', 'bpf', 'cgroup', 'cgroup2', 'configfs', 'debugfs', 'devpts', 'devtmpfs',
   'efivarfs', 'fusectl', 'hugetlbfs', 'mqueue', 'nsfs', 'proc', 'pstore', 'ramfs', 'rpc_pipefs', 'securityfs', 'selinuxfs',
   'sysfs', 'tmpfs', 'tracefs']);
 const systemDirs = ['/proc', '/sys', '/dev', '/etc'];
 
-// One statfs at a time per mount point, so a disk that hangs holds one thread of the pool, never one more per read; a
-// read that finds one running says unreadable at once.
+// One statfs at a time per mount point: a disk that hangs holds one thread of the pool, not one more per read.
 const statfsRunning = new Map<string, Promise<unknown>>();
 
 async function sizes(mount: string, statfsOf: StatFs, timeoutMs: number) {
@@ -197,7 +183,6 @@ async function disks(proc: string, statfsOf: StatFs, timeoutMs: number): Promise
   }));
 }
 
-/** Never throws. */
 export async function readHostResources({ cgroup = hostCgroup, proc = '/proc', statfs: statfsOf = statfs,
   statfsTimeoutMs: timeoutMs = statfsTimeoutMs }: ResourceRoots = {}, now = Date.now()): Promise<HostResources> {
   const [cpuPart, memoryPart, net, io, diskList] = await Promise.all([cpu(cgroup, proc), memory(cgroup, proc),
@@ -210,11 +195,9 @@ export async function readHostResources({ cgroup = hostCgroup, proc = '/proc', s
   };
 }
 
-/** null where unreadable. */
 export type HostCounters = { at: number; usageUsec: number | null; rxBytes: number | null; txBytes: number | null;
   readBytes: number | null; writeBytes: number | null };
 
-/** The sampler's read every 5 s: no limits, no statfs. Never throws. */
 export async function readHostCounters({ cgroup = hostCgroup, proc = '/proc' }: ResourceRoots = {}, at = Date.now()): Promise<HostCounters> {
   const [stat, net, io] = await Promise.all([read(join(cgroup, 'cpu.stat')), read(join(proc, 'net', 'dev')), read(join(cgroup, 'io.stat'))]);
   const network = net === undefined ? undefined : networkTotals(net);

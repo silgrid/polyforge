@@ -1,33 +1,18 @@
-// Frames on the stdio of a process the caller already spawned; the caller owns the binary path (a test injects fakepi),
-// argv, environment, cwd, setsid and the teardown.
-//
-// closeInput ends stdin: pi reads EOF as its orderly shutdown request, claude exits on it once idle. After the reap the
-// stdout reader and the stderr copy each get their own bound to catch up with what the dead process left in its pipe; a
-// descendant merely holding a pipe open costs nothing.
+// pi reads EOF on stdin as its orderly shutdown request; claude exits on it once idle.
 
 import type { Readable, Writable } from 'node:stream';
 import { LineReader, MaxLineBytes } from './lines.ts';
 
 export interface ExitInfo {
-  /** -1: killed by a signal */
   code: number;
-  /** "": exited normally */
   signal: string;
-  /** the kept part of stderr (StdioOptions.stderrKeep) */
   stderrTail: string;
 }
 
-/** How long the exit report waits, after the reap, for the stdout reader to catch up. */
 export const StdoutDrainMs = 5000;
-/** The same for the stderr copy. */
 export const StderrDrainMs = 5000;
-/** Of a resident harness's stderr the last bytes are kept. */
 export const StderrTailBytes = 4096;
 
-/**
- * A ChildProcess spawned with stdio pipes satisfies it. Attach right after the spawn, before the event loop turns, or
- * the exit can be missed.
- */
 export interface HarnessProcess {
   readonly pid?: number | undefined;
   readonly stdin: Writable | null;
@@ -40,45 +25,32 @@ export interface HarnessProcess {
 }
 
 export interface StdioOptions {
-  /** Default MaxLineBytes; a longer line is dropped and logged. */
   maxLineBytes?: number;
-  /** Default StderrTailBytes. */
   stderrBytes?: number;
-  /** The last bytes (a resident harness) or the first (attachOnce). */
   stderrKeep?: 'tail' | 'head';
   stdoutDrainMs?: number;
   stderrDrainMs?: number;
-  /** Called exactly once, after stdout and stderr caught up or passed their bounds, before done() turns true and exited settles. */
   onExit?: ((info: ExitInfo) => void) | null;
-  /** Diagnostics; default: process.stderr. */
   log?: (text: string) => void;
   onOverlong?: (() => void) | null;
 }
 
 export interface Stdio {
-  /** 0 when the spawn failed. */
   pid(): number;
-  /** Settles once the bytes are handed to the pipe; rejects after closeInput or when the pipe refuses them. */
   writeLine(text: string): Promise<void>;
-  /** Idempotent; written lines still reach the process, then EOF. */
   closeInput(): void;
-  /** Also true once stdin failed. */
   inputClosed(): boolean;
-  /** Never rejects. */
   readonly exited: Promise<ExitInfo>;
   done(): boolean;
-  /** Before the exit: code -1 and nothing else. */
   exitInfo(): ExitInfo;
 }
 
-// Go's unicode.IsSpace set (strings.TrimSpace; unlike String.prototype.trim it keeps U+FEFF).
 const goSpace = '\\t\\n\\v\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000';
 const goTrim = new RegExp(`^[${goSpace}]+|[${goSpace}]+$`, 'g');
 const goBlank = new RegExp(`^[${goSpace}]*$`);
 
 const quietMs = 20;
 
-/** `caught`: a read after the reap found the pipe empty. */
 interface Pipe {
   seq: number;
   caught: boolean;
@@ -96,12 +68,7 @@ function markCaught(p: Pipe): void {
   wake?.();
 }
 
-/**
- * Resolves true once p caught up from the reap, false when boundMs passed first. Node reads a readable pipe in the event
- * loop's poll phase, so caught up means a poll phase after the reap that delivered nothing: each probe waits quietMs (a
- * timer), then compares in the check phase (setImmediate), which runs right after the poll phase of the same loop turn,
- * however late a busy loop runs the timer.
- */
+/** Node reads a pipe in the poll phase: a timer, then setImmediate right after that turn's poll phase, proves nothing was left. */
 function catchUp(p: Pipe, boundMs: number): Promise<boolean> {
   if (p.caught) return Promise.resolve(true);
   return new Promise(resolve => {
@@ -294,7 +261,6 @@ export function attachStdio(proc: HarnessProcess, onLine: (line: string) => void
   if (proc.exitCode !== null || proc.signalCode !== null) reap(proc.exitCode, proc.signalCode);
   proc.once('exit', (c, s) => reap(c, s));
   proc.once('error', err => {
-    // A spawn that failed (no pid) never emits 'exit'; any other error (a failed kill) is not an exit.
     if (proc.pid !== undefined) return;
     log(`runtime: harness start failed: ${errorText(err)}`);
     closed = true;
@@ -312,7 +278,6 @@ export function attachStdio(proc: HarnessProcess, onLine: (line: string) => void
   };
 }
 
-/** A line for which decode answers null is dropped. */
 export function attachRecords<R>(proc: HarnessProcess, decode: (line: string) => R | null, onRecord: (record: R, line: string) => void, o: StdioOptions = {}): Stdio {
   return attachStdio(proc, (line) => {
     const record = decode(line);

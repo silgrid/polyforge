@@ -1,15 +1,11 @@
-// RecSink's words are the ones the corpus's parsed.json files pin.
-
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { ExitInfo, OutputKind, Sink } from '../../src/parse/index.ts';
 
 export const repoRoot = fileURLToPath(new URL('../../../../', import.meta.url));
 
-/** The recorded streams and their parsed.json. */
 export const superviseTestdata = `${repoRoot}conformance/corpus/dev28/go-testdata/supervise/testdata/`;
 
-/** `ids` keeps the tool ids the log drops. */
 export class RecSink implements Sink {
   log: string[] = [];
   ids: string[] = [];
@@ -26,7 +22,6 @@ export class RecSink implements Sink {
   contextWindow(model: string, window: number): void { this.log.push(`context_window:${model}:${window}`); }
 }
 
-// The space set the recorded lines were trimmed with: Latin-1 and Unicode's White_Space.
 const goSpace = /^[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+|[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+$/g;
 
 export function splitJSONLines(raw: string): string[] {
@@ -42,7 +37,6 @@ export interface ParsedLine {
   signals: string[];
 }
 
-/** Only the fields the parse half reads. */
 export interface ParsedDoc {
   stream: string;
   translator?: string;

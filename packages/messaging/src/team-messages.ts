@@ -6,12 +6,10 @@ import type { Drafts } from './drafts.ts';
 
 type Data = Record<string, unknown>;
 
-const textMaxBytes = 16 * 1024; // AIHub's bound
-const groupNameBytes = 128; // AIHub's bound
-const groupMaxMembers = 64; // AIHub's bound, the creator included
+const textMaxBytes = 16 * 1024;
+const groupNameBytes = 128;
+const groupMaxMembers = 64;
 const historyLimit = 50;
-// One listing refreshes at most this many stale previews; the rest keep their cached one (or none) until a later
-// listing.
 const previewFetchLimit = 12;
 const previewConcurrency = 4;
 const previewChars = 80;
@@ -44,7 +42,6 @@ const imagesInvalid = '图片无效，请选择 PNG、JPEG、GIF 或 WebP。';
 const imageGone = '图片已删除，或你看不到这条消息。';
 const imageUnavailable = '无法读取图片。';
 const imageDeleteUnknown = '无法确认图片是否已删除，请重试。';
-/** The text of a message of images alone, for a page that shows no images; packages/ui/src/messaging/team-request.ts has it too. */
 const imagesOnlyText = '[图片]';
 
 type Contact = { id: string; name: string };
@@ -58,12 +55,10 @@ type Group = {
 };
 type Conversation = Direct | Group;
 type Listed = Conversation & { lastSeq: number };
-/** sender and senderName are set on group messages: a group has more than one other side. aiDrafted: a session wrote it, its sender sent it. */
 type Message = { id: string; text: string; createdAt: string; mine: boolean; aboutWi?: string; replyTo?: string; aiDrafted?: true; images?: MessageImage[]; sender?: string; senderName?: string };
 type Sequenced = Message & { seq: number; from: string };
 type Project = { name: string; members: string[] };
 type Verify = () => void;
-// Queued reads follow the caller's lifetime. A send has no signal: its retries share it.
 type Target = Readonly<{ cwd: string; projects: readonly string[]; signal?: AbortSignal }>;
 type SendInput = ({ to: string } | { conversation: string }) & { text: string; replyTo?: string; images?: SentImage[] };
 
@@ -100,9 +95,7 @@ export type TeamHub = {
   leave(target: Target, conversation: string): Promise<unknown>;
 };
 export type TeamPorts = {
-  /** The replies this host's sessions drafted. */
   drafts: Pick<Drafts, 'find' | 'sent'>;
-  /** Undefined while the Cell is not connected. Its key can change while it stays. */
   connection(profile: string): { readonly apiKey: string } | undefined;
 };
 
@@ -110,12 +103,10 @@ function declined(result: unknown): result is PfRefusal {
   return result instanceof PfRefusal && result.declined;
 }
 
-/** A group answer of AIHub that the request may not see (deleted, or the owner left it elsewhere). */
 function gone(result: unknown): boolean {
   return declined(result) && (result.code === 'CORE-404' || result.code === 'AUTH-403');
 }
 
-/** pf wrote nothing, so the route answers with its own text; undefined for any other outcome. */
 function groupRefusal(result: unknown): PfError | undefined {
   if (!declined(result) || !result.reason()) return;
   return new PfError(`HTTP-${pfStatus(result)}`, result.reason(), new GoRawJSON(JSON.stringify({
@@ -123,15 +114,12 @@ function groupRefusal(result: unknown): PfError | undefined {
   })));
 }
 
-/** Undefined for a refusal or an answer that is not JSON. */
 function answer<T = Data>(result: unknown): T | undefined {
   return result instanceof Error ? undefined : record(result) as T | undefined;
 }
 
-/** A write whose outcome is unknown: it may have taken effect. */
 const unknownOutcome = new GoRawJSON(JSON.stringify({ ok: false, outcome: 'unknown' }));
 
-/** Undefined for one without an id or a time. */
 function projectMessage(row: api.Message, owner: string): Sequenced | undefined {
   if (!row.id || !row.created_at) return;
   return {
@@ -161,7 +149,6 @@ async function eachLimited<T>(items: T[], limit: number, work: (item: T) => Prom
   }));
 }
 
-// An operator who is a Hub admin is listed conversations of others too: only the owner's own are shown.
 function groupRow(row: api.Conversation, owner: string): Group | undefined {
   const members = row.members ?? [];
   if (row.kind !== 'group' || !members.includes(owner)) return;
@@ -179,7 +166,6 @@ function directRow(row: api.Conversation, owner: string): Direct | undefined {
   return { id: row.id, kind: 'direct', peer, name: row.member_names?.[peer]?.trim() ?? '', unread: row.unread ?? 0 };
 }
 
-/** AIHub's own checks, made before it is asked. */
 function validImages(images: unknown): SentImage[] {
   const oversized = () => new PfError('HTTP-413', imagesOversized), invalid = () => new PfError('HTTP-400', imagesInvalid);
   if (!Array.isArray(images)) throw invalid();
@@ -217,7 +203,6 @@ function validRead(input: Data): number {
   return seq;
 }
 
-/** Distinct, and fewer than a group holds: its creator is in it. */
 function validMembers(members: unknown): members is string[] {
   return Array.isArray(members) && members.length >= 1 && members.length < groupMaxMembers &&
     members.every(id => token(id, userId)) && new Set(members).size === members.length;
@@ -232,17 +217,13 @@ function validGroup(input: Data): { name: string; members: string[] } {
   return { name: name.trim(), members };
 }
 
-/** Each Cell has its own identity, previews and in-flight sends. */
 function createTeamCell(hub: TeamHub, connection: () => { readonly apiKey: string } | undefined) {
   const sends = new Set<string>();
 
   const { history } = hub;
 
   let known: { connection: object; key: string; owner: string } | undefined;
-  /**
-   * The user the Cell's AIHub key answers for (`pf whoami`), as whom AIHub sends and lists. Not the local user_id: a
-   * Cell added in Settings has none, and one that is set may name someone else.
-   */
+  /** Not the local user_id: a Cell added in Settings has none, and one that is set may name someone else. */
   async function readOwner(target: Target): Promise<{ owner?: string }> {
     const now = connection(), key = now?.apiKey ?? '';
     if (known && known.connection === now && known.key === key) return known;
@@ -252,7 +233,6 @@ function createTeamCell(hub: TeamHub, connection: () => { readonly apiKey: strin
   }
 
   async function readContacts(target: Target, owner: string): Promise<Contact[] | undefined> {
-    // the contacts are the members of the projects the Cell's mapping names
     const raw = answer<api.ProjectMemberContacts>(await hub.contacts(target));
     return raw && (raw.contacts ?? []).filter(({ id }) => id !== owner).map(({ id, display_name }) => ({ id, name: display_name.trim() }));
   }
@@ -275,8 +255,6 @@ function createTeamCell(hub: TeamHub, connection: () => { readonly apiKey: strin
     return { owner, conversations, conversation: conversations.find(c => c.id === id) };
   }
 
-  // Messages are append-only: a conversation's newest message changes only when its last_seq moves past the cached one.
-  // Entries that leave the listing are dropped, which bounds the cache.
   const previews = new Map<string, Preview & { seq: number }>();
 
   async function attachPreviews(target: Target, owner: string, conversations: Listed[]): Promise<Conversation[]> {
@@ -301,7 +279,6 @@ function createTeamCell(hub: TeamHub, connection: () => { readonly apiKey: strin
     });
   }
 
-  // Read per project of the request's scope (`pf projects get`): `pf projects list` is admin-only upstream.
   let projectCache: { key: string; at: number; projects: Project[] } | undefined;
 
   async function readProjects(target: Target, owner: string): Promise<Project[] | undefined> {
@@ -317,13 +294,11 @@ function createTeamCell(hub: TeamHub, connection: () => { readonly apiKey: strin
     return projects;
   }
 
-  /** A group the request learned is deleted or left: drop it here, and tell the client to drop it. */
   function dropGroup(id: string): never {
     previews.delete(id);
     throw new PfError('HTTP-404', groupGone);
   }
 
-  /** Passes for a group the owner created, which `act` needs. */
   async function ownGroup(target: Target, id: string, verify: Verify, act: string) {
     const { owner, conversation } = await listed(target, id, verify);
     if (!conversation) dropGroup(id);
@@ -343,7 +318,6 @@ function createTeamCell(hub: TeamHub, connection: () => { readonly apiKey: strin
       const conversations = rows && await attachPreviews(target, owner, rows);
       verify();
       const unavailable = [!contacts && contactsUnavailable, !conversations && conversationsUnavailable].filter(Boolean).join('');
-      // Only known human contacts: a project's members include machine users, which are not message addresses.
       const known = new Set((contacts ?? []).map(contact => contact.id));
       return {
         owner, contacts: contacts ?? [], conversations: conversations ?? [],
@@ -353,10 +327,6 @@ function createTeamCell(hub: TeamHub, connection: () => { readonly apiKey: strin
       };
     },
 
-    /**
-     * Without side effects: the client acknowledges `newestSeq`, the newest sequence shown, through `markRead` when the
-     * owner actually opens the conversation.
-     */
     async show(target: Target, id: string, verify: Verify) {
       const { owner, conversation } = await listed(target, id, verify);
       if (!conversation) throw new PfError('HTTP-404', conversationMissing);
@@ -369,7 +339,6 @@ function createTeamCell(hub: TeamHub, connection: () => { readonly apiKey: strin
       let newest: Sequenced | undefined;
       for (const message of messages) if (!newest || message.seq > newest.seq) newest = message;
       if (conversation.kind === 'group') {
-        // A member who left the group is missing from member_names: fall back to the contacts, then to the id.
         const { memberNames } = conversation;
         const unnamed = messages.some(message => !Object.hasOwn(memberNames, message.from));
         const contacts = unnamed ? await readContacts(target, owner) : undefined;
@@ -384,7 +353,6 @@ function createTeamCell(hub: TeamHub, connection: () => { readonly apiKey: strin
       return { messages: messages.map(withoutSeq), unread: conversation.unread, ...(newest ? { newestSeq: newest.seq } : {}) };
     },
 
-    /** Acknowledges exactly the sequence the owner was shown, never a later unseen one. */
     async markRead(target: Target, id: string, seq: number, verify: Verify) {
       const { conversation } = await listed(target, id, verify);
       if (!conversation) throw new PfError('HTTP-404', conversationMissing);
@@ -393,11 +361,9 @@ function createTeamCell(hub: TeamHub, connection: () => { readonly apiKey: strin
       verify();
       if (conversation.kind === 'group' && gone(ack)) dropGroup(id);
       if (answer(ack)?.ok !== true) throw new PfError('HTTP-502', readUnavailable);
-      // Messages after the shown sequence stay unread; the next listing counts them.
       return { unread: seq >= conversation.lastSeq ? 0 : conversation.unread };
     },
 
-    /** `draftOf`: the conversation of the draft the text began as; `marked`: it goes out as an AI's. */
     async send(target: Target, input: SendInput, draftOf: string | undefined, marked: boolean, verify: Verify) {
       const key = 'to' in input ? input.to : input.conversation;
       const { text } = input;
@@ -442,7 +408,6 @@ function createTeamCell(hub: TeamHub, connection: () => { readonly apiKey: strin
           if (error instanceof PfError) throw new PfError(error.code, error.detail, unknownOutcome);
           throw error;
         }
-        // A refusal that wrote nothing: a group deleted or left elsewhere.
         if ('conversation' in input && gone(result)) dropGroup(input.conversation);
         const receipt = answer<api.Message>(result), message = receipt && projectMessage(receipt, owner);
         if (message) {
@@ -468,7 +433,6 @@ function createTeamCell(hub: TeamHub, connection: () => { readonly apiKey: strin
       throw gone(result) ? new PfError('HTTP-404', imageGone) : new PfError('HTTP-502', imageUnavailable);
     },
 
-    /** Only the message's sender deletes an image of it, for everyone and for good. */
     async deleteImage(target: Target, message: string, image: string) {
       const result = await hub.deleteImage(target, message, image);
       if (answer(result)?.ok === true) return { deleted: true };
@@ -476,7 +440,6 @@ function createTeamCell(hub: TeamHub, connection: () => { readonly apiKey: strin
       throw gone(result) ? new PfError('HTTP-404', imageGone) : new PfError('HTTP-502', imageDeleteUnknown, unknownOutcome);
     },
 
-    /** The owner creates it and is its first member. */
     async createGroup(target: Target, input: { name: string; members: string[] }, verify: Verify) {
       const { owner } = await readOwner(target);
       verify();
@@ -489,7 +452,6 @@ function createTeamCell(hub: TeamHub, connection: () => { readonly apiKey: strin
       throw groupRefusal(result) ?? new PfError('HTTP-502', createUnknown, unknownOutcome);
     },
 
-    /** Only its creator deletes it, its messages included. */
     async deleteGroup(target: Target, id: string, verify: Verify) {
       await ownGroup(target, id, verify, '删除群聊');
       const result = await hub.remove(target, id);
@@ -502,7 +464,6 @@ function createTeamCell(hub: TeamHub, connection: () => { readonly apiKey: strin
       throw groupRefusal(result) ?? new PfError('HTTP-502', deleteUnknown, unknownOutcome);
     },
 
-    /** Only the group's creator adds members; whoever is in it already stays as they are. */
     async addMembers(target: Target, id: string, members: string[], verify: Verify) {
       const owner = await ownGroup(target, id, verify, '给群聊加人');
       const result = await hub.addMembers(target, id, members);
@@ -512,7 +473,6 @@ function createTeamCell(hub: TeamHub, connection: () => { readonly apiKey: strin
       throw groupRefusal(result) ?? new PfError('HTTP-502', membersUnknown, unknownOutcome);
     },
 
-    /** Only the group's creator takes a member out. AIHub does not answer the members left: the page reads them again. */
     async removeMember(target: Target, id: string, user: string, verify: Verify) {
       await ownGroup(target, id, verify, '从群聊移人');
       const result = await hub.removeMember(target, id, user);
@@ -580,10 +540,8 @@ export function createTeam(connect: (profile: string) => TeamHub, { drafts, conn
       if (request && request.fingerprint !== fingerprint) throw new PfError('HTTP-409', '此请求 ID 已用于另一条团队消息。');
       if (!request) {
         if (requests.size >= messageRetryLimit) throw new PfError('HTTP-429', '发送请求过多，请稍后再试。');
-        // the receipt answers this request's retries too: no request's end takes its calls out of the queue
         const id = raw.draft as string | undefined, draft = id === undefined ? undefined : drafts.find(id);
         if (id !== undefined && draft?.profile !== profile) throw new PfError('HTTP-400', draftElsewhere);
-        // A text the session wrote is an AI's whenever it goes out: after the chat was handed over again, and a second time.
         const written = draft?.text !== undefined;
         const receipt = cell.send({ cwd: target.cwd, projects: target.projects }, input, draft?.conversation, written, verify).then(sent => {
           if (written && draft.state !== 'sent') drafts.sent(id!);

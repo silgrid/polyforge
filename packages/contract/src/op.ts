@@ -14,7 +14,6 @@ export function op(face: Face, key: `${string} /${string}`, allow: Operation['al
   return { face, method, path, allow, variant };
 }
 
-/** Split before unescaping: an escaped slash belongs to one parameter. */
 export function decode(operation: Operation, path: string): Record<string, string> | undefined {
   const params: Record<string, string> = {};
   const parts = path.split('/');

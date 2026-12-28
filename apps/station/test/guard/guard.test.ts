@@ -23,7 +23,6 @@ function hostRow(method: string, path: string): StationRoute {
   return r;
 }
 
-/** The refusal text or ""; a thrown identify is its detail. */
 function decide(tokens: TokenRegistry, method: string, path: string, auth: string | undefined, host: StationRoute | null = null): string {
   let id: Identity;
   try {
@@ -87,7 +86,7 @@ test('an answer from a step token names the caller and requires a human session'
 test('unknown, revoked, malformed, empty and repeated tokens fail closed (DAEMON-403, never the user face)', T, () => {
   const reg = new TokenRegistry();
   const dispatchSecret = reg.mint(disp);
-  const other = new TokenRegistry().mint(disp); // well-formed, never minted here
+  const other = new TokenRegistry().mint(disp);
   assert.equal(reg.revokeDispatch('wi_a', 's1', 1), 1);
   const bad = ['Bearer ' + dispatchSecret, 'Bearer ' + other, 'Bearer ', 'Bearer pfst_short', 'Basic dXNlcjpwYXNz', 'bearer ' + other, ''];
   for (const h of bad) {
@@ -156,7 +155,6 @@ test('the wording functions answer "" for a caller they do not concern', T, () =
   assert.equal(taskOriginRefusal('POST', '/jobs/wi_a/claim', step), '');
   assert.match(taskOriginRefusal('POST', '/ticket/review', tk), /never drives the daemon; only a human session may$/);
   assert.equal(agentRefusal('GET', '/profiles', user), '');
-  // transcript and artifact keep the step wording on a GET: the route calls stepOriginRefusal itself.
   assert.equal(
     stepOriginRefusal('GET', '/jobs/wi_a/transcript', step),
     'GET /jobs/wi_a/transcript refused: the caller (step s1, spawn 1) belongs to the step process tree of work item wi_a — a step agent must never drive the daemon; only a human session may',

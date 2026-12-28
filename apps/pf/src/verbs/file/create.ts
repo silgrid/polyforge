@@ -23,7 +23,6 @@ function requiredProjectFlagErrorIn(file: string): string {
   return `file create: --project is required — there is no default project (polyforge#113); workspaces and their projects are declared in [workspace."<path>"] sections of ${file} (\`pf doctor\` checks the mapping)`;
 }
 
-/** The one project several Cells map in the directory, or the required-flag error naming each with its Cell. */
 function inferAcrossCells(cwd: string, cands: readonly CwdCandidate[]): string {
   const pairs: string[] = [];
   let project = '';
@@ -37,10 +36,6 @@ function inferAcrossCells(cwd: string, cands: readonly CwdCandidate[]): string {
   throw new Error(`file create: --project is required — the working directory ${cwd} is a workspace of ${cands.length} Cells mapping ${pairs.length} project(s) there (${pairs.join(', ')}); pass --project explicitly, it names the Cell too (no default is invented)`);
 }
 
-/**
- * Exactly one workspace mapping containing the cwd that maps exactly one project answers; anything else asks for
- * --project, never an ambient pick. A directory several Cells map infers over the union of their projects there.
- */
 export async function inferProjectFromCwd(cli: CliContext): Promise<string> {
   const cwd = cli.cwd;
   if (cli.step === '' && cli.task === '' && !cli.explicitProfile()) {
@@ -76,13 +71,11 @@ export async function inferProjectFromCwd(cli: CliContext): Promise<string> {
   return projects[0]!;
 }
 
-/** Keeps "__proto__" an own key. */
 function setKey(o: Record<string, unknown>, k: string, v: unknown): void {
   if (k === '__proto__') Object.defineProperty(o, k, { value: v, enumerable: true, writable: true, configurable: true });
   else o[k] = v;
 }
 
-/** The JSON value when the text parses, else the text as a string. */
 function parseAttrValue(v: string): unknown {
   try {
     return JSON.parse(v);
@@ -95,7 +88,6 @@ function sameSegments(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((s, i) => s === b[i]);
 }
 
-/** One path a strict segment-prefix of the other. */
 function overlaps(a: readonly string[], b: readonly string[]): boolean {
   const n = Math.min(a.length, b.length);
   if (n === a.length && n === b.length) return false;
@@ -103,11 +95,6 @@ function overlaps(a: readonly string[], b: readonly string[]): boolean {
   return true;
 }
 
-/**
- * A dotted key nests as the path it names (split.origin=X stores {"split":{"origin":"X"}}); paths sharing a prefix
- * merge. A path assigned twice, a path beside its sub-path (an object value included), or an empty segment refuses the
- * whole create, decided on the declared paths before anything is built.
- */
 export function attrsFromFlags(attrs: readonly { key: string; value: string }[]): Record<string, unknown> {
   const segsOf = attrs.map((kv) => {
     const segs = kv.key.split('.');
@@ -144,20 +131,17 @@ export function attrsFromFlags(attrs: readonly { key: string; value: string }[])
   });
   return root;
 }
-/** "" when the lane has no steps or requires no acceptance. */
 export function carrierAdvisory(bundle: string, lane: Awaited<ReturnType<typeof laneOf>>): string {
   if (lane === null || lane.steps.length === 0 || lane.acceptance === 'none') return '';
   return `file create: bundle steps: ${bundle} = ${lane.steps.map((s) => s.id).join(' -> ')}; every acceptance criterion must name the step that carries it, written as <criterion> — carried by <step id>\n`;
 }
 
-/** A draft just bound to a lane that requires no acceptance moves to ready; a failed move is a warning. The butler's filing stays as filed. */
 export async function readyExempt(cli: CliContext, ctx: OpContext, wi: { id: string; status: string; project: string; bundle: string }, verb: string): Promise<void> {
   if (wi.id === '' || wi.bundle === '' || isButler(cli.env)) return;
   const failed = await fileReadyExempt(ctx, { ref: wi.id, status: wi.status, requiresAcceptance: () => cli.requiresAcceptance(wi.project, wi.bundle, null) });
   if (failed !== '') cli.stderr.write(`${verb}: the work item stays draft — moving it to ready failed (\`pf submit\` still runs it): ${failed}\n`);
 }
 
-/** Decoded from the answer itself: --json runs no human renderer. */
 function createdID(raw: RawJSON): { id: string; status: string } {
   try {
     const d = JSON.parse(raw.toString('utf8'));
@@ -217,13 +201,11 @@ export async function runCreate(cli: CliContext, args: string[]): Promise<void> 
     if (b !== '' && b !== 'null' && b !== '[]') throw new Error("stdin JSON: repo_inventory_base is not supported; omit it (the work machine clones each repo's default branch)");
   }
   const butler = isButler(cli.env);
-  // the station stamps a create ai unless it says butler: only the butler's pf says so
   if (butler) req.source = wistatus.SourceButler;
   else delete req.source;
   if (project.value !== '') req.project = project.value;
   if (goal.value !== '') req.goal = goal.value;
   if (!req.project) {
-    // An ambiguous mapping must not silently pick a project.
     req.project = await inferProjectFromCwd(cli);
   }
   await checkPlacementProject(cli, 'file create', req.project);
@@ -240,7 +222,6 @@ export async function runCreate(cli: CliContext, args: string[]): Promise<void> 
     }
     req.repo_inventory = repos.items.map((name) => ({ name }));
   }
-  // --after rides the create body: AIHub writes the edges inside the create transaction
   if (after.items.length > 0) req.after = [...(req.after ?? []), ...after.items];
   if (rels.length > 0) req.relations = [...(req.relations ?? []), ...rels];
   if (attrs.items.length > 0) req.attrs = attrsFromFlags(attrs.items);

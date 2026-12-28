@@ -1,7 +1,6 @@
 import { memberMailboxPort } from '@polyforge/execution';
 import { stationServices } from '../../src/services.ts';
 
-/** The station's services, each Cell put in `hubs` given the projects, member mailbox and tools the engine wires itself. */
 export function wiredServices(...args: Parameters<typeof stationServices>): ReturnType<typeof stationServices> {
   const station = stationServices(...args) as any;
   const set = station.hubs.set.bind(station.hubs);

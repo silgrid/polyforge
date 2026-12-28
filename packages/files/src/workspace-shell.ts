@@ -12,26 +12,12 @@ import { sessionMarker } from '@polyforge/contract/host';
 
 type Data = Record<string, unknown>;
 type Environment = (home: string, path: string) => { path: string; env: NodeJS.ProcessEnv };
-/** For every login and page together. */
 export const maxWorkspaceShells = 8;
 const maxInputBytes = 16 * 1024;
-/** One input chunk, JSON-escaped, and its channel. */
 export const maxShellRequestBytes = 6 * maxInputBytes + 512;
 const maxQueuedBytes = 256 * 1024;
-/**
- * Long enough for long builds. The output has no total cap: the page gets it throttled and the replay buffer keeps only
- * the newest replayBytes.
- */
 export const terminalLifetimeMs = 12 * 60 * 60 * 1000;
-/**
- * How long a terminal no page holds keeps running for a page to attach it again: its stream dropped, the page reloaded,
- * a phone slept.
- */
 export const detachedGraceMs = 30 * 60 * 1000;
-/**
- * The client's default scrollback (10 000 rows) at about 100 bytes a row. Every terminal keeps it, held or not, so the
- * workstation holds at most maxWorkspaceShells times this.
- */
 export const replayBytes = 1024 * 1024;
 const frameBytes = 8192;
 const python = '/usr/bin/python3';
@@ -40,7 +26,7 @@ const bash = '/bin/bash';
 const linuxColors = String.raw`command -v dircolors >/dev/null 2>&1 && eval "$(dircolors -b)"
 alias ls='ls --color=auto' grep='grep --color=auto'`;
 
-// Owner aliases and prompt win; restore PATH so the rc cannot hide the service's tools at startup.
+// After the owner's rc, so it cannot hide the service's tools from PATH.
 function terminalRc(colors: string): string {
   return String.raw`__pf_service=$(declare -p PATH 2>/dev/null)
 __pf_branch() { local b; b=$(git symbolic-ref --quiet --short HEAD 2>/dev/null); case $? in 0) ;; 1) b=$(git rev-parse --short HEAD 2>/dev/null) || return 0 ;; *) return 0 ;; esac; printf ' (%s)' "$b"; }
@@ -55,8 +41,7 @@ exec 3<&-
 `;
 }
 
-// The Linux helper owns the PTY, terminal size and child reaping. Its stdin closes even if Node dies. As a subreaper it
-// also owns orphaned jobs, including those in another process group.
+// The helper owns the PTY and, as a subreaper, orphaned jobs: its stdin closes even if Node dies.
 const helper = String.raw`
 import base64, ctypes, errno, fcntl, json, os, pty, selectors, signal, struct, sys, termios, time
 
@@ -218,7 +203,7 @@ function sessionDirectory(workspace: string, path: string): string {
 }
 
 function pinDarwin(dir: string, refusal: PfError, folder?: string): number {
-  // Darwin's O_NOFOLLOW_ANY (not exposed by Node) rejects symlinks in *every* component in one open.
+  // Darwin's O_NOFOLLOW_ANY (not exposed by Node) rejects symlinks in every component in one open.
   try {
     return openSync(folder === undefined ? dir : join(dir, folder), constants.O_RDONLY | constants.O_DIRECTORY | 0x20000000);
   } catch (error) {
@@ -229,10 +214,6 @@ function pinDarwin(dir: string, refusal: PfError, folder?: string): number {
   }
 }
 
-/**
- * `folder` is relative and already checked; the held directory `fd` is taken over. Each level is opened by its held
- * parent with O_NOFOLLOW, so no symlink is followed.
- */
 function pinBelow(fd: number, folder: string): number {
   let current = fd;
   try {
@@ -250,10 +231,6 @@ function pinBelow(fd: number, folder: string): number {
   }
 }
 
-/**
- * The newest `limit` bytes. Offsets count from the terminal's start (`total`: every byte it ever wrote), so a page that
- * knows how many bytes it has gets exactly what follows them.
- */
 class OutputBuffer {
   private chunks: Buffer[] = [];
   private size = 0;
@@ -275,7 +252,6 @@ class OutputBuffer {
         this.size -= head.length;
         continue;
       }
-      // A copy, so the cut chunk's memory goes; a replay starting at a line boundary within 4 KiB reads cleaner.
       const line = head.indexOf(0x0a, excess);
       const cut = line >= 0 && line - excess < 4096 ? line + 1 : excess;
       this.chunks[0] = Buffer.from(head.subarray(cut));
@@ -284,7 +260,6 @@ class OutputBuffer {
     }
   }
 
-  /** `from` is at least `start`. */
   from(from: number): Buffer {
     const all = Buffer.concat(this.chunks, this.size);
     return all.subarray(Math.max(0, from - this.start));
@@ -293,12 +268,9 @@ class OutputBuffer {
 
 type Shell = {
   token: string;
-  /** Undefined for the workspace root: openIn counts session directories only. */
   cwd?: string;
   child: ChildProcessByStdio<Writable, Readable, null>;
-  /** Undefined while detached. */
   sink?: ShellSink;
-  /** Set while detached: stops it when no page attached it in time. */
   grace?: ReturnType<typeof setTimeout>;
   output: OutputBuffer;
   stop(reason?: string, code?: number | null): void;
@@ -306,17 +278,12 @@ type Shell = {
   stopping: boolean;
 };
 
-/** Its channel on a page's event stream. */
 export type ShellSink = {
-  /** False once the stream is gone. */
   send(event: Data): boolean;
-  /** Pauses `output` while the stream has too much unsent, until it drains. */
   throttle(output: Readable): void;
-  /** The terminal left this channel: it stopped (told once, whatever stopped it) or another channel attached it. */
   end(): void;
 };
 
-/** Bounded independently of Node's pipe read size. */
 function deliver(sink: ShellSink, data: Buffer): boolean {
   for (let start = 0; start < data.length; start += frameBytes) {
     if (!sink.send({ type: 'output', data: data.subarray(start, start + frameBytes).toString('base64') })) return false;
@@ -324,14 +291,7 @@ function deliver(sink: ShellSink, data: Buffer): boolean {
   return true;
 }
 
-/**
- * Call only after the station's Host, Origin and owner-cookie checks. Bash has the workstation account's OS
- * permissions, including access outside the initial cwd, and the service's own HOME, so dotfiles, git and ssh
- * configuration and history persist across terminals.
- * One channel holds a terminal at a time. When its stream drops the terminal is detached: it keeps running and
- * buffering for `detachedGraceMs`, and a page of the same login may attach it again. The last attach wins; the channel
- * it leaves gets exit reason `moved`. The page stream caps a login's terminals, this class the whole workstation's.
- */
+/** Call only after the station's Host, Origin and owner-cookie checks: Bash has the workstation account's permissions. */
 export class WorkspaceShell {
   private readonly shells = new Map<string, Shell>();
   private closing = false;
@@ -360,17 +320,14 @@ export class WorkspaceShell {
 
   get busy(): boolean { return this.shells.size > 0; }
 
-  /** For every login; stopping ones not counted. */
   get running(): number {
     return [...this.shells.values()].filter(shell => !shell.stopping).length;
   }
 
-  /** Their stream dropped: each stops unless a page attaches it in time. */
   get detached(): number {
     return [...this.shells.values()].filter(shell => !shell.stopping && !shell.sink).length;
   }
 
-  /** In `path` or below it: a workspace's delete waits for them. */
   openIn(path: string): number {
     return [...this.shells.values()].filter(shell => !shell.stopping && shell.cwd !== undefined &&
       (shell.cwd === path || shell.cwd.startsWith(`${path}/`))).length;
@@ -381,7 +338,6 @@ export class WorkspaceShell {
     if (this.closing) throw failure(503, 'Workstation is shutting down.');
   }
 
-  /** `{type:'input', data}` or `{type:'resize', cols, rows}` */
   write(id: string, token: string, body: Data): void {
     this.authorize(token);
     const shell = this.shells.get(id);
@@ -402,13 +358,11 @@ export class WorkspaceShell {
     shell.child.stdin.write(frame);
   }
 
-  /** Its page closed it: no exit event. With `token`, only that login's terminal. */
   stop(id: string, token?: string): void {
     const shell = this.shells.get(id);
     if (shell && (token === undefined || shell.token === token)) shell.stop();
   }
 
-  /** The stream of `sink` dropped: the terminal keeps running until a channel attaches it or the grace ends. */
   detach(id: string, sink: ShellSink): void {
     const shell = this.shells.get(id);
     if (shell && shell.sink === sink) this.release(shell);
@@ -417,21 +371,16 @@ export class WorkspaceShell {
   private release(shell: Shell): void {
     if (shell.stopping) return;
     shell.sink = undefined;
-    // Output a dropped stream paused would wait for a drain that never comes; the buffer takes it now.
+    // Output a dropped stream paused would wait for a drain that never comes.
     if (shell.child.stdout.isPaused()) shell.child.stdout.resume();
     clearTimeout(shell.grace);
     shell.grace = setTimeout(() => shell.stop('detached'), this.detachedMs);
     shell.grace.unref();
   }
 
-  /**
-   * Takes it from the channel that held it, if any (exit reason `moved` there). `ready` names the offset of the first
-   * byte that follows: `since`, or the oldest byte still kept when `since` is older.
-   */
   attach(sink: ShellSink, token: string, id: string, since: unknown): void {
     this.authorize(token);
     const shell = this.shells.get(id);
-    // The code tells a page that the terminal is gone (reaped, stopped, a restarted host) from a stream it lost.
     if (!shell || shell.stopping || shell.token !== token) throw failure(404, 'Terminal not found.', { code: 'terminal-gone' });
     if (typeof since !== 'number' || !Number.isSafeInteger(since) || since < 0 || since > shell.output.total) {
       throw failure(400, 'Invalid terminal output offset.');
@@ -450,10 +399,6 @@ export class WorkspaceShell {
     sink.throttle(shell.child.stdout);
   }
 
-  /**
-   * In the workspace root, or in `sessionCwd` (a stored session's directory), or in its folder `folder` (relative to
-   * it). A root that is gone or replaced refuses with 503, and the page's 「重新启动」 tries again.
-   */
   open(sink: ShellSink, token: string, sessionCwd: string | undefined, dimensions: ReturnType<typeof shellSize>, folder?: string): string {
     this.authorize(token);
     if (folder !== undefined && (sessionCwd === undefined || !relativeNames(folder))) {
@@ -483,7 +428,6 @@ export class WorkspaceShell {
       const { path, env: passed } = this.environment(home, pty ? `${dirname(pty)}:${system}` : system);
       const env = { ...passed, [sessionMarker]: 'terminal' };
       const size = [String(dimensions.cols), String(dimensions.rows)];
-      // The here-string needs no persistent rc file and leaves stdin free for terminal input.
       const args = pty
         ? ['--cwd-fd=3', ...size, bash, '--noprofile', '--norc', '-c',
           'exec /bin/bash --noprofile --rcfile /dev/fd/3 -i 3<<<"$1"', bash, terminalRc("alias ls='ls -G'")]
@@ -493,7 +437,7 @@ export class WorkspaceShell {
           ? { ...env, HOME: home, SHELL: bash, TERM: 'xterm-256color', COLORTERM: 'truecolor', LANG: 'en_US.UTF-8', PATH: path }
           : { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', ...env },
         stdio: ['pipe', 'pipe', 'ignore', cwd],
-      }) as Shell['child']; // the extra cwd descriptor falls outside Node's three-stream overloads
+      }) as Shell['child']; // The extra cwd descriptor falls outside Node's three-stream overloads.
     } finally {
       closeSync(cwd);
     }
@@ -508,7 +452,6 @@ export class WorkspaceShell {
         shell.stopping = true;
         clearTimeout(expiry);
         clearTimeout(shell.grace);
-        // Destroying the pipe drops queued input and delivers EOF to the helper.
         child.stdin.destroy();
         force = setTimeout(() => child.kill('SIGKILL'), 3_000);
         force.unref();
@@ -535,7 +478,6 @@ export class WorkspaceShell {
       shell.output.push(chunk);
       const holder = shell.sink;
       if (!holder) return;
-      // A stream that cannot take it is gone or about to be cut: the terminal waits for a page to attach it again.
       if (!deliver(holder, chunk)) return this.release(shell);
       holder.throttle(child.stdout);
     });
@@ -547,7 +489,6 @@ export class WorkspaceShell {
     for (const shell of this.shells.values()) if (!this.active(shell.token)) shell.stop();
   }
 
-  /** An update waits for the terminal helpers to exit. */
   async closeAll(): Promise<number> {
     const current = [...this.shells.values()];
     const running = current.filter(shell => !shell.stopping).length;

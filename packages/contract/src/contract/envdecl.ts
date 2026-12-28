@@ -1,13 +1,7 @@
-// A repository's environment declarations, `.polyforge/envs/<name>.json`: how an environment is deployed, checked and
-// torn down, and the names of the variables and credentials it needs. Where it deploys to and the keys stay on the
-// host.
-// conformance/tables/env-decl-vectors.json pins checkEnvDecl. An unknown key or value or a secret-shaped literal refuses the
-// whole file; an address-shaped one only warns, as a command may name one. No message repeats the literal, so a report
-// never spreads what it found.
+// No message repeats the literal it refuses: a report must not spread a secret.
 
 import { PATTERNS } from '@polyforge/kernel';
 
-/** Where a repository keeps its environment declarations, from its root. */
 export const EnvDeclDir = '.polyforge/envs';
 export const EnvDeclFormat = 'pf-env/1';
 export const EnvDeclMaxBytes = 65536;
@@ -35,14 +29,12 @@ export interface EnvDecl {
   requires?: string[];
 }
 
-/** `decl` only when nothing refuses it; warnings either way. */
 export interface EnvDeclCheck {
   decl?: EnvDecl;
   problems: string[];
   warnings: string[];
 }
 
-/** From the file name `<name>.json` (the capability id rule). */
 export const envNameRe = /^[a-z][a-z0-9-]{0,39}$/;
 const valueNameRe = /^[A-Z][A-Z0-9_]{1,63}$/;
 const capabilityRe = /^[a-z][a-z0-9-]{0,39}$/;
@@ -50,10 +42,9 @@ const topKeys = ['format', 'kind', 'deploy', 'health', 'teardown', 'e2e', 'vars'
 const maxEntries = 100;
 const maxMinutes = 1440;
 
-// A digest names content, not a key: without this, every image pinned by digest would read as a hex64 secret.
+// Without this, every image pinned by digest would read as a hex64 secret.
 const digestRe = /sha256:[0-9a-fA-F]{64}(?![0-9A-Za-z_])/g;
 
-/** The first secret shape text carries ('' when none). */
 export function secretShape(text: string): string {
   const t = text.replace(digestRe, 'sha256:');
   for (const p of PATTERNS) if (p.re.test(t)) return p.name;
@@ -62,7 +53,7 @@ export function secretShape(text: string): string {
 
 const H = '[0-9A-Fa-f]{1,4}';
 const octet = '(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])';
-// The expressions use only ASCII classes and look-arounds, so Python's re (re.ASCII) reads them the same.
+// Only ASCII classes and look-arounds: Python's re (re.ASCII) must read them the same.
 const addressShapes: readonly (readonly [string, RegExp, (m: RegExpExecArray) => boolean])[] = [
   ['ip address', new RegExp(`(?<![0-9A-Za-z.])${octet}(?:\\.${octet}){3}(?![0-9A-Za-z]|\\.[0-9A-Za-z])`, 'g'),
     (m) => !m[0].startsWith('127.') && m[0] !== '0.0.0.0'],
@@ -80,7 +71,6 @@ function loopback(host: string): boolean {
   return h === 'localhost' || h.endsWith('.localhost') || h.startsWith('127.') || h === '0.0.0.0' || h === '[::1]';
 }
 
-/** Each shape once, in the list's order. */
 export function addressShapesOf(text: string): string[] {
   const out: string[] = [];
   for (const [kind, re, counts] of addressShapes) {
@@ -176,7 +166,6 @@ function shape(doc: unknown): EnvDecl {
   return decl;
 }
 
-/** Every string of doc (object keys too), with its field path, objects walked in sorted key order. */
 function strings(v: unknown, at: string, out: [string, string][]): void {
   if (typeof v === 'string') out.push([at, v]);
   else if (Array.isArray(v)) v.forEach((x, i) => strings(x, `${at}[${i}]`, out));
@@ -189,10 +178,6 @@ function strings(v: unknown, at: string, out: [string, string][]): void {
   }
 }
 
-/**
- * Problems: the secret-shaped literals, one per field, then the first shape defect. Warnings: each field with an
- * address-shaped literal.
- */
 export function checkEnvDecl(text: string): EnvDeclCheck {
   const problems: string[] = [];
   const warnings: string[] = [];
@@ -223,7 +208,6 @@ export function checkEnvDecl(text: string): EnvDeclCheck {
     }
   }
   if (problems.length === 0) {
-    // A value JSON.parse dropped (a repeated key) is still in the file.
     const s = secretShape(text);
     if (s !== '') problems.push(`declaration: carries a secret-shaped literal (${s}): keep the value on the host and declare only its name`);
   }

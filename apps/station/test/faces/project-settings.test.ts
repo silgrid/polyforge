@@ -17,7 +17,6 @@ async function fixture(t: Parameters<typeof serveRoute>[0]) {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const config = join(root, 'config.toml');
   let reconciles = 0;
-  // No AIHub client: the routes ask AIHub nothing, a role on the project included.
   const services = {
     hubs: new Map([['default', { async reconcile() { reconciles++; } }]]),
     log: (_line: string) => {},

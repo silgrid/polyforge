@@ -1,6 +1,4 @@
-// Every answer but a held one is framed by Content-Length, which pf's udsExchange and the launcher read. One station
-// per socket: a live listener refuses the start, a dead one's socket (its station was killed) is unlinked. The socket
-// is born 0600, so only the station's uid reaches the user face.
+// Every answer but a held one needs its Content-Length: pf's udsExchange and the launcher read by it.
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { connect } from 'node:net';
@@ -11,7 +9,6 @@ import { answerErrorOf, type EngineResponse } from '@polyforge/contract/host';
 import { identify, parseTarget, MAX_BODY_BYTES, type Router, type TokenResolver } from '@polyforge/identity';
 
 export interface StationOptions {
-  /** --socket > PF_DAEMON_SOCKET > host.socket > $POLYFORGE_DATA_DIR/daemon.sock */
   socket: string;
   router: Router;
   tokens: TokenResolver;
@@ -22,18 +19,15 @@ export interface StationServer {
   close(): Promise<void>;
 }
 
-/** Rejects when another station answers on the socket. Main thread only. */
 export async function listenStation(opts: StationOptions): Promise<StationServer> {
   if (!isMainThread) throw new Error('listenStation: the socket is bound on the main thread (process.umask, which makes it 0600, is not available in a worker)');
   const { socket, router, tokens } = opts;
   await claimSocket(socket);
-  // Made before the umask narrows.
   await mkdir(dirname(socket), { recursive: true, mode: 0o755 });
   const server = createServer((req, res) => {
     void serve(router, tokens, req, res).catch(() => res.destroy());
   });
-  // Node's server ends its side when the client half-closes, before a slow answer is written; with this the answer goes
-  // out first (the connection still closes after it). Not in @types/node.
+  // Node's server ends its side when the client half-closes, before a slow answer is written. Not in @types/node.
   (server as Server & { httpAllowHalfOpen: boolean }).httpAllowHalfOpen = true;
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
@@ -110,17 +104,12 @@ async function serve(router: Router, tokens: TokenResolver, req: IncomingMessage
   writeAnswer(req, res, answer);
 }
 
-/** The requests that wait for the host's test gate: a caller that is gone must not keep its place. Every other one goes on without its caller. */
 function waitsForTurn(target: string, body: Uint8Array): boolean {
   if (target !== '/step/run') return target === '/ops/exclusive';
   try { return JSON.parse(Buffer.from(body).toString())?.phase === 'begin'; }
   catch { return false; }
 }
 
-/**
- * A killed caller reads like one that only finished sending. An empty write tells them apart: it puts nothing on the
- * wire, and fails, which ends the exchange, only when nobody is there.
- */
 function endWithCaller(req: IncomingMessage, res: ServerResponse): void {
   const finished = () => { req.socket.write(''); };
   if (req.socket.readableEnded) return finished();
@@ -134,7 +123,6 @@ function firstValues(req: IncomingMessage): Record<string, string> {
   return out;
 }
 
-/** Reads the whole body and keeps at most MAX_BODY_BYTES. */
 async function readBody(req: IncomingMessage): Promise<Uint8Array> {
   const chunks: Buffer[] = [];
   let n = 0;
@@ -145,7 +133,6 @@ async function readBody(req: IncomingMessage): Promise<Uint8Array> {
   return Buffer.concat(chunks);
 }
 
-/** Framing is the server's, so a handler's hop-by-hop headers are not passed on. */
 const HOP_BY_HOP = new Set(['connection', 'keep-alive', 'transfer-encoding', 'content-length', 'te', 'trailer', 'upgrade', 'proxy-connection']);
 
 function writeAnswer(req: IncomingMessage, res: ServerResponse, a: EngineResponse): void {

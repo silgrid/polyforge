@@ -1,5 +1,3 @@
-// A parent's child is not a dependency, so it never makes 前置被搁置; a main session's ticket is never 未分析.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { noIndex, runPf, scratch, fakeStation } from '../helpers.ts';

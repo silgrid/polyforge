@@ -1,4 +1,3 @@
-// Every step name the hostop sources write is one HOST_OP_STEPS knows, so the clients' copy can map each.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -7,9 +6,7 @@ import { WORKSTATION_COPY } from '../../desktop/src/shared/workstation-copy.ts';
 
 const steps = new Set(HOST_OP_STEPS);
 const read = file => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
-/** A sequence entry: `['<name>', …]`. */
 const sequenceLiteral = /\[(?:'([^']*)'|`([^`]*)`)[^`'\[\]]*?,/g;
-/** `step: '<name>'`. */
 const stepUpdate = /\bstep:\s*['"]([^'"]+)['"]/g;
 
 test('every step literal in the hostop sources is a step HOST_OP_STEPS names', () => {

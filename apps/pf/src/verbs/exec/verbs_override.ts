@@ -1,6 +1,3 @@
-// `pf override`. The write goes through the station (a step agent is refused there, DAEMON-403) and governs the step's
-// next dispatch.
-
 import { decode, protocol } from '@polyforge/contract/host';
 import { diagnosticString } from '@polyforge/kernel';
 import type { Verb } from '../../kernel/command.ts';
@@ -65,12 +62,10 @@ export function renderOverrideView(w: Writer, v: protocol.OverrideView, final: R
     if (s.skip !== null && s.skip !== undefined) b += ` overlay-skip=${s.skip ? 'true' : 'false'} (by ${s.skip_by ?? ''})`;
     for (const p of s.params ?? []) b += ` param ${p.name ?? ''}=${diagnosticString(p.value ?? '')} (by ${p.by ?? ''})`;
     if (s.pending) b += ' pending';
-    // a done or running step's model overlay is for its next dispatch
     if (s.status === 'done' || s.status === 'in_progress') {
       if (s.can_override_models) b += ' model-overlay=next-dispatch';
       else if (s.model_override_reason) b += ' model-overlay=refused';
     }
-    // the source shows even when the effective chain is empty
     if (s.effective && s.effective.length > 0) b += `\n              next dispatch: ${s.effective.join(',')} (${s.source ?? ''})`;
     else if (s.source) b += `\n              next dispatch: (none) (${s.source})`;
     else b += '\n              next dispatch: (none — the harness adapter\'s default model)';
@@ -80,7 +75,6 @@ export function renderOverrideView(w: Writer, v: protocol.OverrideView, final: R
   w.write(b);
 }
 
-/** req is the change sent: a param change names its param. */
 export function renderOverrideWrite(w: Writer, res: protocol.OverrideWriteResult, req: protocol.OverrideWriteRequest): void {
   const step = res.step ?? ({} as protocol.OverrideStepView);
   let b = `step ${step.id ?? ''}: `;

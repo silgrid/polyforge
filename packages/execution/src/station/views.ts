@@ -24,7 +24,6 @@ export function ticketViews({ c, station, guard, claims, manual, starts, project
     });
   }
   function statusJobs(): cli.StatusJob[] {
-    // A butler waiting on a reply retains its session, not an execution job.
     const jobs = activityRows().flatMap(job => {
       const run = guard.get(job.wi);
       if (job.state === 'paused' && !ownerPaused(guard, run)) return [];
@@ -60,7 +59,6 @@ export function ticketViews({ c, station, guard, claims, manual, starts, project
       }),
     };
   }
-  /** The tickets this host is to run and has not opened, less those a person holds by hand. */
   function pendingStarts() {
     const manually = new Set(manual.list().map(row => row.work_item_id));
     return starts.list().filter(row => !manually.has(row.wi));
@@ -71,7 +69,6 @@ export function ticketViews({ c, station, guard, claims, manual, starts, project
   }
   function pending() {
     const ids = new Set([...slots.waitingJobs(hub), ...claims.pending()]);
-    // Only count submitted work still ready here, not tickets taken by another station.
     for (const { driver } of projects.rows.values()) for (const wi of driver.claimable()) if (starts.submission(wi)) ids.add(wi);
     return ids.size;
   }

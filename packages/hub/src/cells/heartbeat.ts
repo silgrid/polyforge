@@ -1,8 +1,3 @@
-// The first beat goes at once; failures are only logged, with a bounded backoff. Every beat carries the live summary, and
-// a change of its key brings the next beat forward, never sooner than debounceMs after the previous one: at most
-// 600/5 + 10 = 130 beats per 600 s, where AIHub's machine replay lane allows 512. No early beat cuts a failure backoff
-// short, except when AIHub does not know the machine (requestReRegister).
-
 import { setTimeout as sleep } from 'node:timers/promises';
 declare const __PF_VERSION__: string | undefined;
 import { waitDuration } from '../aihub/target.ts';
@@ -14,13 +9,11 @@ import { missingCredential, pendingChange } from './drain.ts';
 import { recordIdentity } from './identity.ts';
 import { applyHeartbeat, faceHeartbeat } from './machineface.ts';
 
-/** In multiples of the base cadence. */
 export const HeartbeatBackoffCap = 16;
 
-/** Runs until signal aborts; a cadence ≤ 0 returns at once. */
 export async function heartbeatLoop(core: HubCore, signal: AbortSignal): Promise<void> {
   if (core.heartbeatEveryMs <= 0) return;
-  let delay = 0; // the first heartbeat goes at once: registration must not wait one cadence
+  let delay = 0; // At once: registration must not wait one cadence.
   let failStreak = 0;
   let lastBeat = Number.NEGATIVE_INFINITY;
   let rebeat = false;
@@ -62,16 +55,14 @@ export async function heartbeatLoop(core: HubCore, signal: AbortSignal): Promise
   }
 }
 
-/** Coalesced while a beat is in flight; does nothing when the loop is stopped. */
 export function requestReRegister(core: HubCore): void {
   core.rebeat?.();
 }
 
-/** lastBeat null = no early beat (a failure backoff runs). Rejects when signal aborts. */
 async function waitBeat(core: HubCore, delayMs: number, lastBeat: number | null, signal: AbortSignal,
   rebeat: () => boolean, setWake: (wake: (() => void) | undefined) => void): Promise<void> {
   const due = Date.now() + delayMs;
-  let seen: number | null = null; // when the change was first seen
+  let seen: number | null = null;
   for (;;) {
     if (rebeat()) return;
     let wake = due;
@@ -103,11 +94,10 @@ async function liveChanged(core: HubCore): Promise<boolean> {
   try {
     return liveKey(await core.ports.liveJobs()) !== core.hb.liveKey;
   } catch {
-    return false; // an unreadable summary moves no beat; the beat itself says why
+    return false;
   }
 }
 
-/** A step can already be running when dispatch reports its harness. Fleet needs both updates. */
 export function liveKey(jobs: readonly api.MachineLiveJob[]): string {
   return jobs
     .map((j) => [j.wi, j.state, j.step ?? '', j.harness ?? ''].join('\t'))
@@ -115,7 +105,6 @@ export function liveKey(jobs: readonly api.MachineLiveJob[]): string {
     .join('\n');
 }
 
-/** "upgrade": the Host is paused, as an upgrade pauses it. "" = no drain. */
 export function liveDrain(core: HubCore): string {
   if (pendingChange(core) !== '') return 'connection';
   if (core.ports.hostPauseRefusal() !== null) return 'upgrade';
@@ -129,7 +118,6 @@ export async function liveSummary(core: HubCore): Promise<api.MachineLive> {
   return { as_of: new Date().toISOString(), slots, drain: liveDrain(core), jobs, ...(capabilities.length > 0 ? { capabilities } : {}) };
 }
 
-/** Rejects with its error; the loop logs it. */
 export async function sendHeartbeat(core: HubCore): Promise<void> {
   const req = heartbeatRequest(core, true);
   let sent: string | null = null;
@@ -137,7 +125,6 @@ export async function sendHeartbeat(core: HubCore): Promise<void> {
     req.live = await liveSummary(core);
     sent = liveKey(req.live.jobs ?? []);
   } catch (err) {
-    // the liveness beat never waits on its summary: it goes without one, and the next beat tries again
     core.ports.log(`daemon: heartbeat live summary unreadable (the beat goes without it): ${errorText(err)}`);
   }
   const res = await core.ports.hub.heartbeat(req);
@@ -152,7 +139,6 @@ export async function sendHeartbeat(core: HubCore): Promise<void> {
   core.hb.liveKey = sent;
 }
 
-/** withFace false = verifyKeyUser's request, without role or capability. */
 export function heartbeatRequest(core: HubCore, withFace: boolean): api.MachineHeartbeat {
   const req: api.MachineHeartbeat = {
     machine_id: core.machineID,
@@ -170,7 +156,6 @@ export function heartbeatRequest(core: HubCore, withFace: boolean): api.MachineH
   return req;
 }
 
-/** Sticky. */
 export function noteIdentityConflict(core: HubCore, why: string): void {
   core.hb.identity = why;
 }
@@ -179,7 +164,6 @@ export function identityConflict(core: HubCore): string {
   return core.hb.identity;
 }
 
-/** err null = success */
 export function noteHeartbeat(core: HubCore, operator: string, err: unknown): void {
   if (err !== null && err !== undefined) {
     core.hb.last = 'error: ' + errorText(err);
@@ -200,7 +184,6 @@ export function nextHeartbeatDelay(baseMs: number, failStreak: number): number {
   return cappedBackoff(baseMs, failStreak, HeartbeatBackoffCap);
 }
 
-/** Doubles once per failure, never past capMult × base. */
 export function cappedBackoff(baseMs: number, failStreak: number, capMult: number): number {
   const limit = baseMs * capMult;
   let d = baseMs;
@@ -208,7 +191,6 @@ export function cappedBackoff(baseMs: number, failStreak: number, capMult: numbe
   return d > limit ? limit : d;
 }
 
-/** Sorted; never null. */
 export function liveWIIDs(jobs: readonly HubJob[]): string[] {
   const out: string[] = [];
   for (const j of jobs) {
@@ -225,7 +207,6 @@ export function noteHubOK(core: HubCore): void {
   core.hb.degraded = '';
 }
 
-/** "" = healthy */
 export function degradedReason(core: HubCore): string {
   const why = missingCredential(core);
   if (why !== '') return why;
@@ -233,7 +214,6 @@ export function degradedReason(core: HubCore): string {
   return core.hb.degraded;
 }
 
-/** A typed refusal of one request does not degrade the Cell. */
 export function hubFailure(err: unknown): boolean {
   const pe = asPfError(err);
   if (pe === null) return true;

@@ -1,4 +1,4 @@
-// Timeline ordering and process birth checks must not round fractions to milliseconds.
+// Ordering and process birth checks must not round fractions to milliseconds.
 export function instantNanos(text: string): bigint | null {
   const m = /^(\d{4}-\d\d-\d\d)T(\d\d?):(\d\d):(\d\d)(?:[.,](\d+))?(Z|[+-]\d\d:\d\d)$/.exec(text);
   if (!m) return null;

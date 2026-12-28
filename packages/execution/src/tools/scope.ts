@@ -112,7 +112,7 @@ function globs(file: string, s: Scope, required = true) {
   try {
     const list = carries(text(s.root, file));
     if (list.length || !required) return list;
-  } catch { /* An invalid declaration invalidates the selection, not the full tail. */ }
+  } catch {}
   s.diagnostics.push(`carries: missing or malformed in ${file}`);
   s.full = true;
   return [];

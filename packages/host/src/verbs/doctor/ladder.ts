@@ -30,7 +30,6 @@ import { lanesAvailableCheck, workflowLanesCheck } from './lanes.ts';
 
 const configName = healthChecks.doctor[0]!.name;
 
-/** `factory`: the host package's built-in workflows; `custom`: the host's own. */
 export type LaneRoots = { factory: string; custom: string };
 
 export interface DoctorPorts {
@@ -39,22 +38,16 @@ export interface DoctorPorts {
   extensionsPointer: string;
   proxy(socket: string, profile: string, timeoutMs: number): AihubClient;
   status(socket: string, profile: string, timeoutMs: number, harnesses: boolean): Promise<Uint8Array>;
-  /** With its header or its contract errors. */
   laneInspect(roots: LaneRoots): Promise<readonly { name: string; builtin?: boolean; sameNameAsBuiltin?: boolean; errors: string[] }[]>;
-  /** Of every lane that loads. */
   laneHeaders(roots: LaneRoots): Promise<import('@polyforge/contract').LaneHeader[]>;
-  /** For queued work items on a lane this host does not have: the WFC-123 text (null = none). */
   laneMissingText(roots: LaneRoots, items: readonly Partial<cli.WIView>[]): Promise<string | null>;
-  /** A row that does not decode is a loud failure. */
   workItems(source: string): cli.WIView[];
 }
 
 export type Env = Readonly<Record<string, string | undefined>>;
 
-/** A zero value when the station does not answer. */
 export interface Status {
   machine_id: string;
-  /** null: the station reports no workflow directories */
   lane_roots: LaneRoots | null;
   step_path: string;
   jobs: { work_item_id: string }[];
@@ -65,13 +58,11 @@ export interface Status {
 
 export const zeroStatus = (): Status => ({ machine_id: '', lane_roots: null, step_path: '', jobs: [], reload: null, harnesses: null, execution_disabled: '' });
 
-/** The default hub is labelled "default" but sends no X-PF-Profile header. */
 export interface DoctorRun {
   cell: string;
   profile: string;
   hubPath: string;
   cfg: { mapping: Plan; daemonSocket: string; document: ConfigDocument };
-  /** `present`: mapped workspaces that exist as directories; `missing`: the ones that do not */
   present: string[];
   missing: string[];
   prune: boolean;
@@ -84,13 +75,8 @@ export interface DoctorRun {
   sockMsg: string;
   noProjects: boolean;
   status: Status;
-  /** set by the aihub projects row */
   auth: DoctorCheck;
-  /**
-   * per mapped workspace directory (symlinks resolved): every project some Cell maps there; null = not judged per Cell
-   */
   dirs: Map<string, string[]> | null;
-  /** per directory: the first Cell in report order that maps it */
   firstCell: Map<string, string> | null;
   env: Env;
   ports: DoctorPorts;
@@ -99,19 +85,17 @@ export interface DoctorRun {
 import { capsuleProject } from './gitdirs.ts';
 export { capsuleProject };
 
-/** project "" = unattributed. A capsule no Cell's mapping claims counts for the first Cell that maps the directory. */
 export function ownsCapsule(r: DoctorRun, ws: string, project: string): boolean {
   if (r.dirs === null) return true;
   if (project !== '' && (r.cfg.mapping.projectsOf(ws) ?? []).includes(project)) return true;
   const dir = resolvePath(ws);
-  if (project !== '' && (r.dirs.get(dir) ?? []).includes(project)) return false; // another Cell's project there
+  if (project !== '' && (r.dirs.get(dir) ?? []).includes(project)) return false;
   const first = r.firstCell?.get(dir) ?? '';
   return first === '' || first === r.cell;
 }
 
 export type RowFn = (r: DoctorRun) => Row | Promise<Row>;
 
-/** A directory several Cells map is judged once, in the first Cell of the report that maps it. */
 export function onceRow(run: RowFn): RowFn {
   return async (r) => {
     if (r.firstCell === null) return run(r);
@@ -138,7 +122,6 @@ type CheckSpec = HealthCheck & { run: RowFn };
 const homeDir = (r: DoctorRun): string => r.env.HOME ?? '';
 const nowOf = (): Date => seams.now();
 
-/** In report order. */
 export const doctorChecks: readonly CheckSpec[] = health.register(healthChecks.doctor.slice(1), {
   'workspace mapping': mappingCheck,
   'workspace dirs': (r) => {
@@ -175,7 +158,6 @@ export const doctorChecks: readonly CheckSpec[] = health.register(healthChecks.d
   'auth': (r) => row(r.auth),
 });
 
-/** A pending restart or flag override does not prevent a claim. */
 export function reloadCheck(r: DoctorRun): Row {
   if (!r.sockOK) return ['skip', 'not run: the daemon does not answer'];
   const rel = r.status.reload;
@@ -187,7 +169,6 @@ export function reloadCheck(r: DoctorRun): Row {
   return ['warn', parts.join('; ') + ' — apply a pending change by restarting the station'];
 }
 
-/** A Cell without a mapping only warns: its reads are served, it executes no work item. */
 export function mappingCheck(r: DoctorRun): Row {
   if (r.cfg.mapping.isEmpty()) {
     if (r.noProjects) return ['pass', 'no project on the AIHub yet'];
@@ -208,7 +189,6 @@ export function proxyClient(r: DoctorRun, timeoutMs = 120_000): AihubClient {
   return r.ports.proxy(r.cfg.daemonSocket, r.profile, timeoutMs);
 }
 
-/** Also judges auth from the same reads into r.auth: a 401/403 fails it, any successful read proves it. */
 export async function projectsCheck(r: DoctorRun): Promise<Row> {
   const client = proxyClient(r);
   const fails: string[] = [];
@@ -245,10 +225,6 @@ export async function projectsCheck(r: DoctorRun): Promise<Row> {
   return ['pass', `all ${r.cfg.mapping.projects().length} mapped project(s) are known to aihub`];
 }
 
-/**
- * Through the station's data proxy: the CLI never dials a Hub itself. With the station down the rows that need the Hub
- * are skipped, never failed.
- */
 export async function probeServerReach(r: DoctorRun): Promise<[boolean, string]> {
   const name = r.profile === '' ? DefaultProfile : r.profile;
   if (!r.sockOK) return [false, `the daemon does not answer — the Hub-dependent checks go through it (${startStation})`];
@@ -265,7 +241,6 @@ export async function probeServerReach(r: DoctorRun): Promise<[boolean, string]>
   }
 }
 
-/** An answer that does not decode reads as nothing. */
 export function parseStatus(raw: Uint8Array): Status {
   try {
     const st = decode(cli.StatusResponse, Buffer.from(raw).toString('utf8'));
@@ -280,12 +255,10 @@ export function parseStatus(raw: Uint8Array): Status {
   }
 }
 
-/** profile "" = no X-PF-Profile. */
 async function stationStatus(sock: string, profile: string, ports: DoctorPorts, timeoutMs: number, harnesses: boolean): Promise<Status> {
   return parseStatus(await ports.status(sock, profile, timeoutMs, harnesses));
 }
 
-/** The status is zero when it is unreachable. */
 export async function probeDaemonSocket(sock: string, ports: DoctorPorts): Promise<[boolean, string, Status]> {
   try {
     const st = await stationStatus(sock, '', ports, 5_000, false);
@@ -295,7 +268,6 @@ export async function probeDaemonSocket(sock: string, ports: DoctorPorts): Promi
   }
 }
 
-/** X-PF-Profile routes it. */
 export async function probeCellStatus(sock: string, profile: string, ports: DoctorPorts): Promise<[boolean, string, Status]> {
   try {
     const st = await stationStatus(sock, profile, ports, 5_000, false);
@@ -305,7 +277,6 @@ export async function probeCellStatus(sock: string, profile: string, ports: Doct
   }
 }
 
-/** Or its probe error. */
 export async function cellHarnessFacts(sock: string, profile: string, ports: DoctorPorts): Promise<DoctorCellHarnesses> {
   try {
     const st = await stationStatus(sock, profile, ports, 15_000, true);
@@ -333,7 +304,6 @@ function splitPresent(m: Plan): { present: string[]; missing: string[] } {
   return { present, missing };
 }
 
-/** `cell` only for a Cell-level row. */
 export function checkOf(name: string, cell: string | undefined, [status, detail, items]: Row): DoctorCheck {
   const c: DoctorCheck = { name, status, detail };
   if (cell !== undefined) c.cell = cell;
@@ -348,10 +318,6 @@ export interface PruneFlags {
   rebuildables: boolean;
 }
 
-/**
- * The report and all probes use one public snapshot, including the socket shared by every hub. With `page` only the
- * checks the health page shows (the titled ones) run, and it gets each as it ends.
- */
 export async function runDoctorChecks(ports: DoctorPorts, prune: PruneFlags, page?: (check: DoctorCheck) => void): Promise<{ checks: DoctorCheck[]; sections: DoctorSection[]; cells: Record<string, DoctorCellHarnesses> | null }> {
   const { env, configPath } = ports;
   const path = configPath || defaultConfigPath(env);

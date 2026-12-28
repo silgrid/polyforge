@@ -8,10 +8,6 @@ import { failure } from '@polyforge/kernel';
 import type { Data } from './errors.ts';
 import { piTranscriptRows, readPiRecord, transcriptContext } from './pi-background.ts';
 
-// A Claude sub-agent's own session: Claude writes `<config>/projects/<project>/<session>/subagents/agent-<agentId>.jsonl`
-// and its `.meta.json` (the agent's type) beside the session's transcript. The agent id is Claude's task id, which the
-// adapter reports as the background task's id and the card's `agent.agentId`.
-
 const notFound = () => failure(404, '找不到这个子 Agent 的记录。');
 
 async function sidecarDir(sessionId: string, config: string): Promise<string> {
@@ -40,7 +36,6 @@ function claudeLine(entry: Data) {
   };
 }
 
-/** The shape of the Pi route (pi-background.ts piBackgroundTranscript). A sidecar not written yet reads as an empty session. */
 export async function claudeBackgroundTranscript(sessionId: string, agentId: string, tail = piTranscriptRows,
   config = join(homedir(), '.claude')) {
   if (!backgroundId(agentId)) throw notFound();

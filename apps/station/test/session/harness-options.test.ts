@@ -22,7 +22,6 @@ async function fixture(t: TestContext) {
     PF_STATION_PI: join(root, 'pi'), PF_STATION_CLAUDE: join(root, 'claude'),
     HOME: join(root, 'home'), PF_STATION_CLAUDE_FIXTURE_LOG: log,
   };
-  // Keep every subprocess inside the deterministic fixture, including discovery.
   for (const [flag, name] of [['PF_STATION_PI', 'pi'], ['PF_STATION_CLAUDE', 'claude']] as const) {
     await copyFile(new URL(`../../../../packages/session/src/adapters/fixtures/${name}.mjs`, import.meta.url), env[flag]);
     await chmod(env[flag], 0o700);

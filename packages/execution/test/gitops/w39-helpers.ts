@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
-/** An oversize asset that a later upstream commit deletes: reachable from the upstream head, absent from the tree. Answers the upstream head. */
 export function w39Origin(origin: string, assetBytes: number, upstreamCommits: number): string {
   const r = run('git', 'init', '-q', '-b', 'main', origin);
   if (!r.ok) assert.fail(`task origin init: ${r.out}`);

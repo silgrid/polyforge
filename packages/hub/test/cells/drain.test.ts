@@ -1,5 +1,3 @@
-// Keys are verified through the real AIHub client against a key-to-user hub on 127.0.0.1; the Cell's runtime is fake
-// ports.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
@@ -55,7 +53,6 @@ test('TestConnectionChangeIdentityRulesAndDrain: server change / other user / un
   assert.equal(pendingChange(core), '', 'a refused change left a pending record');
   assert.equal(await checkConnectionChange(core, c.url, 'k-old'), '', 'an unchanged key is no change');
 
-  // the Cell holds work: the verified key is taken anyway, nothing drains
   setBusy(c.rt, true);
   const out = await checkConnectionChange(core, c.url, 'k-new');
   assert.equal(out, KeyRotatedOutcome, 'a same-identity rotation applies at once');
@@ -83,7 +80,7 @@ test('TestAssemblyHoldsTheRecordedIdentity: every assembly checks the recorded s
   assert.equal((await readEffective(dataDir))?.apiKey, 'k-old', 'the first start must persist the effective credential');
   await writeIdentity(dataDir, { server: 'http://hub-a:1', user: 'usr_1' });
   await assert.rejects(assembleHubIdentity(input('http://hub-b:1', 'k-old')), /new profile/);
-  await assembleHubIdentity(input('http://HUB-A:1/', 'k-old')); // the same server spelled differently
+  await assembleHubIdentity(input('http://HUB-A:1/', 'k-old'));
   const again = await assembleHubIdentity(input('http://hub-a:1', 'k-other'));
   assert.equal(again.apiKey, 'k-old');
   assert.equal(again.fileAPIKey, 'k-other');
@@ -117,7 +114,7 @@ test('TestHeartbeatForAnotherUserIsolatesTheCell: a beat answered for another us
   await assert.rejects(sendHeartbeat(core), /never changes its user/);
   assert.equal((await readIdentity(dataDir))?.user, 'usr_1', 'the recorded user was overwritten');
   assert.notEqual(degradedReason(core), '', 'the Cell must read degraded');
-  noteHubOK(core); // a later success does not clear an identity mismatch
+  noteHubOK(core);
   assert.notEqual(identityConflict(core), '', 'the identity mismatch must be sticky');
   assert.notEqual(degradedReason(core), '');
   const r = await refusal(serveProxy(core, proxyGet(), 'default', () => null));

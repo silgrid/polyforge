@@ -47,7 +47,7 @@ function serverAddress(value: unknown): string | undefined {
   try {
     const url = new URL(serverUrl(text));
     if ((url.protocol === 'http:' || url.protocol === 'https:') && !url.username && !url.password) return url.origin;
-  } catch { /* not an address */ }
+  } catch {}
 }
 
 export function readWhoami(pf: Accounts['pf'], at: { profile: string; cwd: string }, timeoutMs: number): Promise<unknown> {
@@ -59,7 +59,6 @@ export function whoamiOf(result: unknown): { me: ProjectsMe } | { unreadable: tr
   return me ? { me } : { unreadable: true };
 }
 
-/** Undefined for an answer that names no user. */
 export function meOf(value: unknown): ProjectsMe | undefined {
   const doc = record(value) as api.Me | undefined;
   if (!doc?.id) return;
@@ -74,29 +73,21 @@ function memberOf(row: api.ProjectMember, me: ProjectsMe | undefined): ProjectMe
     role: row.role as ProjectRole, me: row.user_id === me?.id };
 }
 
-/** An admin (a scoped key only on its project) or the project's maintainer. */
 function canManage(me: ProjectsMe | undefined, projectId: string, myRole: ProjectRole | null): boolean {
   if (!me) return false;
   return (me.admin && (!me.projectScope || me.projectScope === projectId)) || myRole === 'maintainer';
 }
 
-/** The description as written: a write sends it back for every entry it does not change. */
 type HeldRepo = { name: string; url: string; description?: string };
 
-/** pf trims a name and an address and refuses a blank one, so such a repo cannot be written back unchanged. */
 function writable(repo: HeldRepo): boolean {
   return Boolean(repo.name.trim() && repo.url.trim()) && repo.name === repo.name.trim() && repo.url === repo.url.trim();
 }
 
-/** On one line, at most shownChars characters; '' for none. */
 export function shown(text: string | undefined): string {
   return text ? text.replace(/[\x00-\x1f\x7f-\x9f]+/g, ' ').trim().slice(0, shownChars) : '';
 }
 
-/**
- * `held`: as AIHub holds them; `repos`: as the page shows them, entry for entry; `block`: why pf would not write them
- * back unchanged (undefined: it would).
- */
 function reposOf(value: unknown): { held: HeldRepo[]; repos: ProjectRepoRow[]; block?: string } {
   if (!Array.isArray(value)) return { held: [], repos: [], block: projectsText.repoUnreadable };
   const held: HeldRepo[] = [];
@@ -109,7 +100,6 @@ function reposOf(value: unknown): { held: HeldRepo[]; repos: ProjectRepoRow[]; b
       unreadable = true;
       continue;
     }
-    // AIHub drops an empty description; any other is kept as written, blanks and line breaks included.
     held.push({ name, url, ...(description ? { description } : {}) });
     const note = shown(description);
     repos.push({ name, url, ...(note ? { description: note } : {}) });
@@ -118,7 +108,6 @@ function reposOf(value: unknown): { held: HeldRepo[]; repos: ProjectRepoRow[]; b
   return { held, repos, ...(block ? { block } : {}) };
 }
 
-/** Undefined for an answer that is not JSON. */
 export function projectOf(value: unknown, me: ProjectsMe | undefined):
   { row: ProjectRow; members: ProjectMemberRow[]; repos: ProjectRepoRow[]; reposBlock?: string } | undefined {
   const doc = record(value) as api.Project | undefined;
@@ -144,7 +133,6 @@ function createBlock(me: ProjectsMe | undefined): string | undefined {
   if (me.projectScope) return '此 AIHub 连接的密钥只限一个项目，不能新建项目。';
 }
 
-/** Undefined for the generic sentence. */
 function refusalText(action: Action, result: PfRefusal): string | undefined {
   const { code } = result;
   if (code === 'CORE-409' && result.extra?.reason === 'LAST_MAINTAINER') return projectsText.lastMaintainer;
@@ -187,10 +175,6 @@ function refusalText(action: Action, result: PfRefusal): string | undefined {
   }
 }
 
-/**
- * A write's error names its outcome: `refused` when nothing was written (AIHub or pf declined with exit 1), `unknown`
- * when pf may have written (a server-class exit 2, a time limit, unreadable output).
- */
 function failure(action: Action, result: PfRefusal) {
   const write = action === 'create' || action === 'max-running' || action.startsWith('member-') || action.startsWith('repo-');
   const extra: Data = { detail: result.reason(), ...(typeof result.extra?.reason === 'string' ? { reason: result.extra.reason } : {}) };
@@ -210,10 +194,6 @@ function byStatusThenName(a: ProjectRow, b: ProjectRow): number {
   return a.name.localeCompare(b.name);
 }
 
-/**
- * `was`: the address the page showed for the repo being edited or removed. An edit changes either the address or the
- * description ('' for none), never both.
- */
 type RepoWrite =
   | { action: 'repo-add'; profile: string; project: string; name: string; url: string; description?: string }
   | { action: 'repo-edit'; profile: string; project: string; name: string; was: string; url?: string;
@@ -228,26 +208,22 @@ type WriteInput =
 
 const isRepoWrite = (input: WriteInput): input is RepoWrite => input.action.startsWith('repo-');
 
-/** `field`: the request field the refusal is about; the page shows it under that field. */
 function refusedInput(message: string, field?: 'name' | 'url' | 'description' | 'maxRunning') {
   return problem(400, message, { ok: false, outcome: 'refused', ...(field ? { field } : {}) });
 }
 
-/** On one line and cloneable by the claiming host; credentials stay out of AIHub. */
 function repoUrl(value: unknown): string {
   const problem = repoUrlProblem(value);
   if (problem) throw refusedInput(problem, 'url');
   return (value as string).trim();
 }
 
-/** Trimmed; '' for none. */
 function repoDescription(value: unknown): string {
   const problem = repoDescriptionProblem(value);
   if (problem) throw refusedInput(problem, 'description');
   return (value as string).trim();
 }
 
-// The accepted request shapes, by their sorted keys.
 const repoShapes: Record<RepoWrite['action'], string[]> = {
   'repo-add': ['action,name,profile,project,url', 'action,description,name,profile,project,url'],
   'repo-edit': ['action,name,profile,project,url,was', 'action,description,name,profile,project,was,wasDescription'],
@@ -265,8 +241,6 @@ function repoInput(input: Data, action: RepoWrite['action'], profile: string, ke
     const description = input.description === undefined ? '' : repoDescription(input.description);
     return { action, profile, project, name, url, ...(description ? { description } : {}) };
   }
-  // A repo that exists is taken by the name and address the page showed; the fresh read decides whether it is still
-  // there.
   const held = (value: unknown): value is string => typeof value === 'string' && value.length <= 4096 && !controls.test(value);
   if (!held(name) || !name) throw refusedInput('仓库名称无效。', 'name');
   if (!held(input.was)) throw refusedInput('仓库操作的请求无效。');
@@ -345,7 +319,6 @@ function searchText(value: string | null): string {
 
 export function createProjects({ pf, cwd, registry: registryRead, builtin }: Accounts) {
   const writing = new Set<string>();
-  /** The answer's JSON, or pf's refusal. */
   const read = (op: string, profile: string, body: (ctx: OpContext) => Promise<Buffer | null>, timeoutMs = readTimeoutMs) =>
     settled(pf.hub(op, { profile, cwd }, async ctx => jsonOf(await body(ctx)), { timeoutMs }));
 
@@ -380,7 +353,6 @@ export function createProjects({ pf, cwd, registry: registryRead, builtin }: Acc
     }
     const registry = hubRows(listed);
     if (!registry) return { cells: [], unavailable: `${projectsText.registry}（返回结果无法识别）` };
-    // pf's unset default Cell: no AIHub listens there.
     const rows = registry.filter(({ profile }) => profile !== 'default' || defaultHub?.identity !== 'placeholder')
       .map(({ profile, state, row }) => ({ profile, state, server: serverAddress(row.server) }));
     const isBuiltin = (profile: string) => profile === 'default' && defaultHub?.identity === 'builtin';
@@ -413,15 +385,10 @@ export function createProjects({ pf, cwd, registry: registryRead, builtin }: Acc
     if (result instanceof PfRefusal) throw failure('search', result);
     const doc = record(result) as { items: api.UserSummary[] | null; total: number } | undefined;
     if (!doc) throw problem(502, '无法识别此 AIHub 返回的用户列表。');
-    // Only people are added through the page.
     const users = (doc.items ?? []).filter(row => row.user_type === 'human').map(row => ({ id: row.id, displayName: shown(row.display_name) || row.id }));
     return { users, total: doc.total };
   }
 
-  /**
-   * Reads the list again, so another client's change since the page read it stays. An existing entry is matched by its
-   * name and the address the page showed. Every refusal here precedes the write.
-   */
   async function repoPatch(input: RepoWrite, verify: Verify): Promise<ProjectWrite> {
     const got = await read('projects get', input.profile, ctx => projectsGet(ctx, { project: input.project }));
     verify();
@@ -461,7 +428,6 @@ export function createProjects({ pf, cwd, registry: registryRead, builtin }: Acc
     try {
       verify();
       const call = isRepoWrite(input) ? await repoPatch(input, verify) : writeCall(input);
-      // whoami can run beside the write: the write does not change it
       const [result, who] = await Promise.all([read(call.op, input.profile, call.run, writeTimeoutMs), whoami(input.profile)]);
       try { verify(); } catch (error) {
         if (!(error instanceof PfError)) throw error;
@@ -471,7 +437,6 @@ export function createProjects({ pf, cwd, registry: registryRead, builtin }: Acc
       }
       if (result instanceof PfRefusal) throw failure(input.action, result);
       const answer = detailOf(input.profile, result, who);
-      // pf wrote; without a detail the page just reads again
       return { ok: true, ...(answer ? { detail: answer } : {}) };
     } finally { writing.delete(input.profile); }
   }

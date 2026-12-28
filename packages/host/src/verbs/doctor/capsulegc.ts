@@ -1,8 +1,4 @@
-// A repository declares the directories that hold only rebuildable build products; `pf doctor` may remove those from
-// capsules. A removal takes only a directory whose content is all git-ignored, with no nested repository and no symlink
-// on its path.
-// Node cannot remove relative to an open directory, so remove() checks every path component again right before an rm
-// that never follows a symlink.
+// Node cannot remove relative to an open directory, so every path component is checked again right before the rm.
 
 import { lstatSync, rmSync } from 'node:fs';
 import { posix } from 'node:path';
@@ -11,7 +7,6 @@ import { missing, pathError, walkDir } from './gofs.ts';
 import type { Env } from './ladder.ts';
 import { probeGit } from './proc.ts';
 
-/** relative to the repository's root */
 export const ConfPath = '.polyforge/capsule-gc.conf';
 
 function pathClean(p: string): string {
@@ -21,10 +16,6 @@ function pathClean(p: string): string {
   return c;
 }
 
-/**
- * One `rebuild_dir=<directory>` per line, relative to the repository's root; `#` comments and blank lines are ignored.
- * One unknown key or unsafe entry rejects the whole declaration.
- */
 export function parseDeclaration(raw: string): string[] {
   const dirs: string[] = [];
   raw.split('\n').forEach((line, i) => {
@@ -50,22 +41,17 @@ export function parseDeclaration(raw: string): string[] {
 }
 
 export interface Declaration {
-  /** relative to the repository's root, in the file's order */
   dirs: string[];
-  /** the ref the bytes were read at */
   ref: string;
-  /** the commit the ref resolved to */
   sha: string;
 }
 
-/** As recorded locally: no network. */
 export async function defaultBranch(env: Env, root: string): Promise<string> {
   const ref = (await probeGit(env, root, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD')).trim();
   if (ref === '') throw new Error('git symbolic-ref --short refs/remotes/origin/HEAD: no default branch recorded');
   return ref;
 }
 
-/** ref "" = the default branch. Null when the repository has no such file; one that does not parse throws. */
 export async function readCommitted(env: Env, root: string, ref: string): Promise<Declaration | null> {
   if (ref === '') ref = await defaultBranch(env, root);
   const sha = await probeGit(env, root, 'rev-parse', ref);
@@ -78,16 +64,12 @@ export async function readCommitted(env: Env, root: string, ref: string): Promis
 
 export interface Target {
   rel: string;
-  /** of the regular files under it, logical bytes */
   size: number;
-  /** "" = a removal may take it; else why not */
   skip: string;
 }
 
-/** A nested repository under a declared directory. */
 class GCMetadataError extends Error {}
 
-/** Null when the declared directory is not there. A probe that could not be made throws. */
 export async function probe(env: Env, root: string, rel: string): Promise<Target | null> {
   let cur = root;
   for (const c of rel.split('/')) {
@@ -125,7 +107,6 @@ export async function probe(env: Env, root: string, rel: string): Promise<Target
   return { rel, size, skip: '' };
 }
 
-/** Refuses any path that leaves the clone or crosses a symlink. */
 export function remove(root: string, rel: string): void {
   try {
     if (!lstatSync(root).isDirectory()) throw new Error(`openat ${root}: not a directory`);

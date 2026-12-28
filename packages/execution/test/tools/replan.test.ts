@@ -121,7 +121,6 @@ test('a step the butler starts while the owner pauses or cancels is stopped too'
   w.options.cancel = async () => {};
   await w.start();
   const begin = () => w.tools.call(butler(w.wi), '/agent/start', { role: 'step', wi: w.wi, step: 'begin' });
-  // The butler, told the step ended, starts it again before the pause is recorded.
   const { stopAll } = w.guard;
   let quick = true;
   w.guard.stopAll = async (...args) => {

@@ -6,7 +6,6 @@ import { repoRoot } from './helpers.ts';
 
 const opts = { timeout: 10_000 };
 
-// The line itself stays untrimmed.
 function fixtureLines(name: string): string[] {
   return readFileSync(`${repoRoot}conformance/corpus/dev28/go-testdata/task/testdata/${name}`, 'utf8').split('\n').filter(line => line.trim() !== '');
 }

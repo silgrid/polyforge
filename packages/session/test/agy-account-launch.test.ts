@@ -16,13 +16,11 @@ function host(t: TestContext) {
   let runs = 0;
   return {
     ...h, adapter,
-    /** Its key. */
     async run(over: { env?: Record<string, string>; dispatch?: { kind: 'step'; env: Record<string, string>; access: { network: 'open' } } } = {}) {
       const runtime = await adapter.start({ id: 'agy', cwd: h.workspace, stateDir: join(h.root, `run-${++runs}`), access: undefined, onEvent() {}, onExit() {}, ...over });
       await runtime.close();
       return runtime.account;
     },
-    /** Waits for the end of the conversation it made. */
     async models() {
       const cleaned = () => h.commands().filter(args => args.includes('conversations')).length;
       const before = cleaned();

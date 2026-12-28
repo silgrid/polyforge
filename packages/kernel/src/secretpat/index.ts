@@ -1,11 +1,6 @@
-// AIHub (Go, internal/common/secretpat) enforces the same list before it stores a message (CORE-422);
-// conformance/tables/secretpat-vectors.json pins that both match the same texts. So each expression must match exactly
-// what RE2 matches:
-// - RE2's \b is ASCII-only; JS's with the `u` and `i` flags also counts U+017F and U+212A as word characters, so it is
-//   spelled out as ASCII look-arounds;
-// - RE2's \s is [\t\n\f\r ], without \v and Unicode spaces;
-// - RE2's (?i)s also matches U+017F and (?i)k U+212A. No `i` flag, which would fold the look-arounds too: each letter's
-//   case orbit is listed instead.
+// Each expression must match exactly what RE2 matches in internal/common/secretpat: \b spelled out as ASCII look-arounds,
+// \s as [\t
+// \f\r ], and no `i` flag: (?i)s also matches U+017F and (?i)k U+212A, so each case is listed.
 
 export interface Pattern {
   readonly name: string;
@@ -13,13 +8,10 @@ export interface Pattern {
 }
 
 const W = '[0-9A-Za-z_]';
-/** RE2's ASCII word boundary. */
 const B = `(?:(?<=${W})(?!${W})|(?<!${W})(?=${W}))`;
-/** RE2's \s and its complement. */
 const S = '[\\t\\n\\f\\r ]';
 const NS = '[^\\t\\n\\f\\r ]';
 
-/** A letter's case orbit, as RE2's (?i) folds it. */
 function fold(c: string): string {
   if (c === 'k' || c === 'K') return 'kK\u212A';
   if (c === 's' || c === 'S') return 'sS\u017F';
@@ -33,7 +25,6 @@ function ci(word: string): string {
   return out;
 }
 
-/** For ASCII letters, digits and punctuation. */
 function ciClass(members: string): string {
   return `[${members}\u017F\u212A]`;
 }
@@ -42,7 +33,6 @@ function re(source: string): RegExp {
   return new RegExp(source, 'u');
 }
 
-/** In scan order: the first match names the text. */
 export const PATTERNS: readonly Pattern[] = [
   { name: 'polyforge_key', re: re('pf_k1_[A-Za-z0-9]{16,}') },
   { name: 'polyforge_short_key', re: re(`${B}key_[A-Za-z0-9]{12}`) },
@@ -56,14 +46,8 @@ export const PATTERNS: readonly Pattern[] = [
   { name: 'hex64', re: re(`${B}[0-9a-fA-F]{64}${B}`) },
 ];
 
-/**
- * The shapes mask replaces beside PATTERNS: URL userinfo, an assignment whose name says it holds a credential, the
- * `--password <value>` flag. Values are greedy: over-masking costs only fidelity, under-masking leaks.
- */
 const MASKS: readonly (readonly [RegExp, string])[] = [
-  // (?i)\b([a-z][a-z0-9+.-]*://)[^/\s@]+@
   [new RegExp(`${B}(${ciClass('a-zA-Z')}${ciClass('a-zA-Z0-9+.\\-')}*://)[^/\\t\\n\\f\\r @]+@`, 'gu'), '$1***@'],
-  // (?i)\b([a-z0-9_]*(?:api_key|token|secret|password|passwd)=)\S+
   [
     new RegExp(
       `${B}(${ciClass('a-zA-Z0-9_')}*(?:${['api_key', 'token', 'secret', 'password', 'passwd'].map(ci).join('|')})=)${NS}+`,
@@ -71,13 +55,11 @@ const MASKS: readonly (readonly [RegExp, string])[] = [
     ),
     '$1***',
   ],
-  // (?i)(--password\s+)\S+
   [new RegExp(`(--${ci('password')}${S}+)${NS}+`, 'gu'), '$1***'],
 ];
 
 const GLOBAL = PATTERNS.map((p) => new RegExp(p.re.source, 'gu'));
 
-/** MASKS' shapes become `***`, then each pattern's `[masked <name>]`. */
 export function mask(text: string): string {
   for (const [r, repl] of MASKS) text = text.replace(r, repl);
   PATTERNS.forEach((p, i) => {

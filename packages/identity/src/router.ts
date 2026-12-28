@@ -13,7 +13,6 @@ interface Served {
   readonly handler: RouteHandler;
 }
 
-/** The most body buffered; the rest is dropped. The /aihub proxy needs it this large. */
 export const MAX_BODY_BYTES = 32 << 20;
 
 export interface RouterOptions {
@@ -29,7 +28,6 @@ export class Router {
     this.#hubs = opts.hubs;
   }
 
-  /** Throws when the row already has a handler. */
   registerRoute(method: string, path: string, scope: Scope, handler: RouteHandler): void {
     const table = scope === 'host' ? this.#host : this.#hub;
     if (table.some((p) => p.method === method && p.row.route.path === path)) throw new Error(`registerRoute: ${scope} ${patternOf(method, path)} already has a handler`);
@@ -38,11 +36,6 @@ export class Router {
     table.push(compile({ route, handler }, method, path));
   }
 
-  /**
-   * The scope guard (an agent's refusal, DAEMON-403), then the Host table, else the identity's Cell and its table; 404,
-   * or 405 with the methods either table serves the path for. Every outcome is an answer; it rejects only when
-   * req.signal aborted.
-   */
   async dispatch(req: EngineRequest, identity: Identity): Promise<EngineResponse> {
     const signal = req.signal ?? new AbortController().signal;
     signal.throwIfAborted();
@@ -60,12 +53,10 @@ export class Router {
     return req.method === 'HEAD' ? { ...res, body: EMPTY } : res;
   }
 
-  /** The Host's first, each table in registration order. */
   routes(): StationRoute[] {
     return [...this.#host, ...this.#hub].map((p) => p.row.route);
   }
 
-  /** hostAllow: the methods the Host rows serve the path for. */
   async #serveCell(ex: Exchange, hostAllow: readonly string[], m: ReturnType<typeof match<Served>>): Promise<EngineResponse> {
     const named = ex.identity.kind === 'user' ? ex.identity.profile : ex.identity.claims.cell;
     let hub: Hub;
@@ -112,12 +103,10 @@ interface Exchange {
 
 const EMPTY = new Uint8Array(0);
 
-/** The path alone for every method. */
 function patternOf(method: string, path: string): string {
   return method === '' ? path : `${method} ${path}`;
 }
 
-/** Lower-case names, without what the identity already carries. */
 function handlerHeaders(h: Readonly<Record<string, string>> | undefined): Readonly<Record<string, string>> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(h ?? {})) {
@@ -157,7 +146,6 @@ function plain(status: number, text: string, extra: Record<string, string> = {})
 }
 
 const NOT_FOUND = Object.freeze(plain(404, '404 page not found\n'));
-/** For a request target that does not parse. */
 const BAD_REQUEST: EngineResponse = Object.freeze({ status: 400, headers: { 'content-type': 'text/plain; charset=utf-8' }, body: Buffer.from('400 Bad Request') });
 
 function methodNotAllowed(allow: readonly string[]): EngineResponse {

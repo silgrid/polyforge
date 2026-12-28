@@ -12,12 +12,10 @@ export const T = { timeout: 60_000 };
 export interface HubCall {
   signed: boolean;
   method: string;
-  /** path and query */
   path: string;
   body: string;
 }
 
-/** A JSON text (200), {status, body}, or a throw (a transport failure). */
 export type HubHandler = (c: HubCall) => string | { status: number; body: string };
 
 export class FakeHub {

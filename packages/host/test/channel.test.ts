@@ -13,7 +13,6 @@ test('release and rc are public directories of dl.polyforge.silgrid.ai; the inte
     assert.equal(channel.origin, 'https://dl.polyforge.silgrid.ai');
     assert.equal(channel.root, `/channels/${name}`);
     assert.equal(channel.home, 'https://polyforge.silgrid.ai');
-    // The key id is the name and the first 16 hex of sha256(SPKI DER): it must name the embedded key.
     assert.equal(channel.keyId, 'dev-1a312310322d2bf5');
     const der = Buffer.from(channel.publicKeyPem.replace(/-----[A-Z ]+-----|\s/g, ''), 'base64');
     assert.equal(createHash('sha256').update(der).digest('hex'),

@@ -26,12 +26,10 @@ test('lines end at LF; trailing CRs go; the unfinished last line comes at the en
 });
 
 test('a line over the bound is counted and skipped through its newline; the reading goes on (Go)', T, () => {
-  // One CR before the LF does not count.
   assert.deepEqual(read('12345\n12345\r\n123456\nok\n', 5), { lines: ['12345', '12345', 'ok'], rest: null, overlong: 1 });
   const huge = 'x'.repeat(10_000) + '\nnext\n';
   const cuts = Array.from({ length: 50 }, (_, i) => (i + 1) * 199);
   assert.deepEqual(read(huge, 64, cuts), { lines: ['next'], rest: null, overlong: 1 });
-  // At EOF every byte counts.
   assert.deepEqual(read('ab\n12345\r', 5), { lines: ['ab'], rest: null, overlong: 1 });
   assert.deepEqual(read('ab\n1234\r', 5), { lines: ['ab'], rest: '1234', overlong: 0 });
 });
@@ -42,7 +40,6 @@ test('bytes are counted, and a character split across chunks decodes whole', T, 
   for (let cut = 1; cut < bytes.length; cut++) {
     assert.deepEqual(read(bytes, 6, [cut]).lines, ['你好', 'ééé'], `cut at ${cut}`);
   }
-  // The bound counts bytes: '你好' is 6, though 2 UTF-16 units.
   assert.deepEqual(read('你好\nok\n', 5), { lines: ['ok'], rest: null, overlong: 1 });
 });
 
@@ -59,7 +56,6 @@ test('parity with V LineSplitter: the same lines for any chunking within the bou
     const bytes = Buffer.from(text, 'utf8');
     const cuts = [...new Set(Array.from({ length: rand(6) }, () => rand(bytes.length + 1)))].sort((a, b) => a - b);
     const ours = read(bytes, 1 << 20, cuts);
-    // Its decoder keeps a split character for the next chunk, as setEncoding('utf8') does.
     const v = new LineSplitter(1 << 20);
     const decoder = new TextDecoder();
     const vLines: string[] = [];

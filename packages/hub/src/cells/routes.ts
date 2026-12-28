@@ -1,7 +1,3 @@
-// No step or task token reaches these routes; only the proxy also serves ticket butlers. The Cell lifecycle is the
-// owner's: an agent never moves a Cell to another AIHub address. No handler answers a Cell's AIHub key: verify-key
-// never echoes the key it takes, and the proxy forwards on the Cell's own client inside the station.
-
 import type { EngineResponse } from '@polyforge/contract/host';
 import { DefaultProfile } from '@polyforge/settings';
 import { cli, go, marshal, decode, ERROR_CODES, trimSpace, type GoType } from '@polyforge/contract/host';
@@ -42,7 +38,6 @@ function ok<T>(t: GoType<T>, v: T): EngineResponse {
   return answerJSON(200, marshal(t, v));
 }
 
-/** "" = the default Cell. */
 function namedProfile(req: RouteRequest): string {
   return req.identity.kind === 'user' ? req.identity.profile : req.identity.claims.cell;
 }
@@ -51,7 +46,6 @@ export function profilesRoute(deps: HubsDeps): RouteHandler {
   return async () => ok(cli.ProfilesResponse, profilesResponse(deps.registry));
 }
 
-/** Adds or repairs a Cell from its file. */
 export function addProfileRoute(deps: HubsDeps): RouteHandler {
   return async (req) => {
     const body = decodeBody(profileBody, req.body);
@@ -59,7 +53,6 @@ export function addProfileRoute(deps: HubsDeps): RouteHandler {
   };
 }
 
-/** The key comes in the body and is never echoed. */
 export function verifyKeyRoute(deps: HubsDeps): RouteHandler {
   return async (req) => {
     const body = decodeBody(apiKeyBody, req.body);
@@ -67,7 +60,6 @@ export function verifyKeyRoute(deps: HubsDeps): RouteHandler {
   };
 }
 
-/** Checks and registers the address before the file is written. */
 export function prepareServerRoute(deps: HubsDeps): RouteHandler {
   return async (req) => {
     const body = decodeBody(serverBody, req.body);
@@ -75,10 +67,6 @@ export function prepareServerRoute(deps: HubsDeps): RouteHandler {
   };
 }
 
-/**
- * A named profile may add or repair the Cell from its file; default (or none) reloads the default Cell and is
- * DAEMON-404 when it has no live runtime.
- */
 export function configReloadRoute(deps: HubsDeps): RouteHandler {
   return async (req) => {
     const p = namedProfile(req);
@@ -109,7 +97,6 @@ export function proxyRoute(deps: HubsDeps): RouteHandler {
   };
 }
 
-/** Body: {"mapping": [{workspace, projects}]}. */
 export function configCheckRoute(deps: HubsDeps): RouteHandler {
   return async (req) => {
     const body = decodeBody(checkBody, req.body);

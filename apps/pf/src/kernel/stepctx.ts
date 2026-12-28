@@ -1,7 +1,3 @@
-// `pf` inside a workflow step or a task agent. Step mode = PF_WI_ID and PF_DAEMON_ID both set; task mode = PF_TASK_ID and
-// PF_DAEMON_ID (a process carrying both is a step). The station enforces the same by the step or task token; these
-// refusals only guard against accidents, before any wire call.
-
 import { ERROR_CODES } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
 import { GroupData, GroupMgmt, type Command } from './command.ts';
@@ -14,11 +10,9 @@ const trim = (v: string | undefined): string => trimSpace(v ?? '');
 
 export { stepDaemonIDEnv, stepMarkerEnv };
 
-/** Claude's Bash maximum and the station's tool window, both in ms. */
 const callBoundEnvs = ['BASH_MAX_TIMEOUT_MS', 'PF_TOOL_WINDOW_MS'] as const;
 export const maxCallMs = 60 * 60_000;
 
-/** The tightest bound declared (0 = none). */
 export function callBoundMs(env: Env): number {
   let bound = 0;
   for (const name of callBoundEnvs) {
@@ -52,13 +46,11 @@ export function stepAccessRefusal(verb: string, env: Env): PfError {
 
 const taskAllowed = new Set(['recall', 'memory', 'watch', 'version']);
 
-/** null = allowed; args = the verb and its tail. */
 export function taskRefusal(cmd: Command, args: readonly string[], env: Env): PfError | null {
   if (taskAllowed.has(cmd.name)) return null;
   return new PfError(ERROR_CODES.ErrDaemonForbidden, `pf ${args.join(' ')} refused inside a task agent: a task reads memories (\`pf recall\`, \`pf memory show\`) and watch snapshots (\`pf watch <wi> --once\`) only (PF_TASK_ID=${env.PF_TASK_ID ?? ''} is set — unset it if this is not a task)`);
 }
 
-/** Refuses what the butler leaves to a person; null = allowed; args = the verb's tail. */
 export function butlerRefusal(cmd: Command, args: readonly string[], env: Env): PfError | null {
   if (!isButler(env)) return null;
   if (!trim(env.PF_BUTLER_TOKEN)) return new PfError(ERROR_CODES.ErrDaemonForbidden, 'missing station token for the butler');

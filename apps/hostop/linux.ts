@@ -14,14 +14,12 @@ import { configFile } from '@polyforge/settings';
 import { createSupervisedServices, stationIssueFromLog, systemPath, versionName, type SupervisedServices } from './supervisor.ts';
 
 export { versionName };
-// An external address: a lowercase DNS name or an IPv4 literal, an optional port, never IPv6.
 export const addressShape = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?::\d{1,5})?$/i;
 
 export function engineFlags(state: string): string[] {
   return ['--config', join(state, 'config', 'config.toml'), '--socket', join(state, 'engine', 'daemon.sock')];
 }
 
-/** The origins an address names: a port carries both listeners; a bare name keeps the tailnet Serve convention. */
 export function originOf(address: string): { origin: string; preview: string } {
   const colon = address.lastIndexOf(':');
   const host = colon < 0 ? address : address.slice(0, colon);
@@ -32,10 +30,6 @@ export function originOf(address: string): { origin: string; preview: string } {
   };
 }
 
-/**
- * A remote install must name its address unless the host already has one; the Mac app's own host keeps its loopback
- * origin.
- */
 export function installAddressIssue(kind: string, app: boolean, old: Record<string, unknown>, address: string | undefined):
   'hostop-address-required' | 'hostop-address-invalid' | undefined {
   if (kind !== 'install' || app) return;
@@ -46,7 +40,6 @@ export function installAddressIssue(kind: string, app: boolean, old: Record<stri
 
 const isIPv4 = (host: string) => /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host);
 
-/** True when the pair on disk already names the address's host. A pair that does not parse names nothing. */
 function certCoversAddress(certPath: string, keyPath: string, address: string): boolean {
   if (!regular(certPath) || !regular(keyPath)) return false;
   try {
@@ -57,10 +50,6 @@ function certCoversAddress(certPath: string, keyPath: string, address: string): 
   } catch { return false; }
 }
 
-/**
- * Keeps a pair that already names the address's host, so clients' pins stay valid; re-signs it otherwise. Throws when
- * openssl is missing or fails.
- */
 export async function installHostCert(state: string, address: string, run: HostCertRun): Promise<void> {
   const { cert, key } = hostTlsPaths(state);
   if (!certCoversAddress(cert, key, address)) {
@@ -94,7 +83,6 @@ export const command: Command = (file, args, home, timeout = 20_000) => new Prom
 export interface Account { name: string; home: string; uid: number }
 export function accountPaths(account: Account) {
   const { name, home, uid } = account;
-  // These values appear literally in the pf wrapper and service environment files. A Mac's names have dots and capitals.
   if (!/^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/.test(name) || !/^\/[A-Za-z0-9_./-]+$/.test(home) || posix.normalize(home) !== home ||
       home.endsWith('/') || home.split('/').some(part => part === '.' || part === '..') || (uid === 0) !== (name === 'root')) denied('hostop-account-invalid');
   return {
@@ -133,14 +121,11 @@ async function publishFile(path: string, write: (tmp: string) => void, exclusive
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
-// Pins the host's own engine data and config directories, so `pf` in a terminal reaches the host's engine, never the
-// account's own pf under ~/.local/share/polyforge.
 export const pfWrapper = (install: string, state: string) =>
   `#!/bin/sh\nPOLYFORGE_DATA_DIR='${state}/engine'\nPOLYFORGE_CONFIG_DIR='${state}/config'\nexport POLYFORGE_DATA_DIR POLYFORGE_CONFIG_DIR\nexec ${install}/current/bin/pf "$@"\n`;
 interface Probe { status: number; length: number; body: unknown }
 function localProbe(port: number, path: string, method = 'GET', secure = false): Promise<Probe | null> {
   return new Promise(resolve => {
-    // A loopback readiness probe: the station's own certificate is self-signed, so only the answer's shape is read.
     const req = (secure ? httpsRequest : request)({ host: '127.0.0.1', port, path, method,
       ...(secure && { rejectUnauthorized: false }), signal: AbortSignal.timeout(2_000) }, res => {
       let body = '';
@@ -166,13 +151,11 @@ export function hostPlatform(account: Account, options: { kind: string; id: stri
   const { id } = options;
   if (!/^[A-Za-z0-9_-]{1,96}$/.test(id)) denied('hostop-id-invalid');
   const tls = hostTlsPaths(state);
-  // The station serves https once its certificate pair exists; the probes follow it.
   const stationSecure = () => regular(tls.cert) && regular(tls.key);
   const call = (file: string, args: string[], timeout?: number) => cmd(file, args, account.home, timeout);
   const services: SupervisedServices = app ?? createSupervisedServices(account, { install, state, entry });
   const release = (v: string) => versionName(v) ? join(install, 'releases', v) : denied('hostop-version-invalid');
-  // The calls run without the host's env, so the flags name the state directory's config and socket.
-  // `pf aihub …` is handed to the AIHub binary by execve before any CLI dispatch, so no CLI flag may precede it.
+  // These calls run without the host's env, so the flags name its config and socket; no CLI flag may precede `aihub`.
   const pfFlags = ['--config', join(state, 'config', 'config.toml'), '--socket', join(state, 'engine', 'daemon.sock')];
   const pf = (v: string, args: string[], timeout?: number) => call(join(release(v), 'bin/pf'),
     args[0] === 'aihub' ? args : [...pfFlags, ...args], timeout);
@@ -189,7 +172,6 @@ export function hostPlatform(account: Account, options: { kind: string; id: stri
     const aihubPort = old.aihubPort ?? options.aihubPort ?? 8420;
     if (typeof port !== 'number' || !Number.isInteger(port) || port < 1024 || port > 65534 ||
         (options.port !== undefined && options.port !== port)) return denied('hostop-port-invalid');
-    // The preview listener is always port + 1, so the AIHub port must differ from both.
     if (typeof aihubPort !== 'number' || !Number.isInteger(aihubPort) || aihubPort < 1024 || aihubPort > 65534 ||
         aihubPort === port || aihubPort === port + 1 ||
         (options.aihubPort !== undefined && options.aihubPort !== aihubPort)) return denied('hostop-aihub-port-invalid');
@@ -210,7 +192,6 @@ export function hostPlatform(account: Account, options: { kind: string; id: stri
     const aside = asidePath(purpose);
     const args = ['--from', snapshotPath(name), '--aside', aside];
     check(await hub(version, 'restore', args), 'aihub-restore-failed');
-    // The restore command can finish a pending rename before consulting --aside; that alone may be the manual restore.
     if (!node(aside)) check(await hub(version, 'restore', args), 'aihub-restore-failed');
     if (!node(aside) || !regular(join(data, 'aihub.db'))) denied('aihub-restore-incomplete');
   };
@@ -240,19 +221,16 @@ export function hostPlatform(account: Account, options: { kind: string; id: stri
       `POLYFORGE_DATA_DIR=${join(state, 'engine')}\nPOLYFORGE_CONFIG_DIR=${join(state, 'config')}\n` +
       `PATH=${selected}/bin:${account.home}/.local/bin:${systemPath}\nLANG=${app?.lang ?? 'C.UTF-8'}\n${account.uid === 0 ? 'IS_SANDBOX=1\n' : ''}`);
   };
-  // The certificate pair rides the platform's own command runner, so a test's stand-in counts as the system's openssl.
   const certRun: HostCertRun = (file, args, timeout) => call(file, [...args], timeout);
   const self: HostPlatform & AihubPlatform = {
     now: () => performance.now(), sleep, current,
     async preflight(from, to, rollbackSnapshot) {
       if (current() !== from || (options.kind !== 'install' && (!from || from === to))) denied('hostop-current-mismatch');
-      // The certificate the host-files step may sign needs the system's openssl; a missing one fails before anything changes.
+      // The certificate step may need openssl: a missing one must fail before anything changes.
       if (options.kind === 'install' && options.address !== undefined && !app &&
         (await call('openssl', ['version'])).code) denied('hostop-openssl-missing');
       {
         const dir = release(to);
-        // Both packages carry the tailscale trio, but the Mac's node answers to the app that supervises it, so
-        // only a remote Linux install inspects the release's copy.
         if (realpathSync(dir) !== dir || obj(json(join(dir, '.release.json'))).version !== to || !regular(join(dir, 'bin/pf')) ||
           !regular(join(dir, 'runtime/bin/node')) || !regular(join(dir, 'station/station.mjs')) ||
           (!app && (!regular(join(dir, 'tailscale/tailscale')) || !regular(join(dir, 'tailscale/tailscaled')) ||
@@ -267,8 +245,6 @@ export function hostPlatform(account: Account, options: { kind: string; id: stri
     async installFiles() {
       const config = hostConfig();
       const old = obj(config);
-      // A remote install names the address its station answers on; the Mac host keeps the loopback address until its
-      // login names a tailnet one.
       const external = !app && options.address !== undefined ? originOf(options.address) : undefined;
       const origin = external?.origin ?? (typeof old.origin === 'string' ? old.origin : `http://127.0.0.1:${config.port}`);
       const preview = external?.preview ?? (typeof old.preview === 'string' ? old.preview : `http://127.0.0.1:${config.port + 1}`);
@@ -361,8 +337,6 @@ export function hostPlatform(account: Account, options: { kind: string; id: stri
     async readdressApply(given: string, rotateCert: boolean) {
       if (!addressShape.test(given)) denied('hostop-address-invalid');
       const config = hostConfig();
-      // The Mac host answers on its tailnet name through Serve, without a port; a remote host's station serves
-      // exactly the configured port, so a bare address takes it and a different one is not this host's.
       let address = given;
       if (!app) {
         const colon = given.lastIndexOf(':');
@@ -382,7 +356,6 @@ export function hostPlatform(account: Account, options: { kind: string; id: stri
       await self.hold(true);
       try { await services.stop(port); }
       catch (error) {
-        // Nothing else would take the hold away. The stop's own failure is what the operation reports.
         await self.hold(false);
         await services.start(port).catch(() => {});
         throw error;
@@ -406,7 +379,7 @@ export function hostPlatform(account: Account, options: { kind: string; id: stri
     },
     async restoreSnapshot(v, name) {
       if (!node(asidePath('manual')) || !regular(join(data, 'aihub.db'))) await restore(v, name, 'manual');
-      // A restored snapshot may carry an older data format; migrate is idempotent and must run on a replayed restore too.
+      // A restored snapshot may carry an older data format, so migrate also runs on a replayed restore.
       await self.migrate(v);
     },
     async deleteStore(v) {
@@ -423,7 +396,6 @@ export function hostPlatform(account: Account, options: { kind: string; id: stri
         renameSync(partial, entry);
         sync(quarantine);
       }
-      // A replay of init finds the same user and issues a fresh key.
       await init(v, current, keep);
       if (!regular(join(data, 'aihub.db'))) denied('aihub-init-incomplete');
     },

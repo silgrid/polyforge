@@ -5,7 +5,6 @@ import type { CliContext } from '../kernel/context.ts';
 
 type Input = Pick<CliContext, 'stdin' | 'cwd'>;
 
-/** The invocations whose stdin was read: a second read answers nothing. */
 const drained = new WeakSet<Input>();
 
 export function readStdin(cli: Input): Buffer {
@@ -15,15 +14,11 @@ export function readStdin(cli: Input): Buffer {
 }
 
 interface ReadOptions {
-  /** what is read, before an error */
   what?: string;
-  /** bytes of stdin at most */
   maxStdin?: number;
-  /** false: "-" and "@path" alone are accepted */
   inline?: boolean;
 }
 
-/** "-" reads stdin, "@path" the file (relative to the working directory); any other value is the literal. */
 export function readValueOrStdin(cli: Input, v: string, { what = '', maxStdin, inline = true }: ReadOptions = {}): string {
   if (v === '-') return readStdin(cli).toString('utf8', 0, maxStdin);
   if (v.startsWith('@')) {
@@ -39,7 +34,6 @@ export function readValueOrStdin(cli: Input, v: string, { what = '', maxStdin, i
   return v;
 }
 
-/** The positionals as one text: a single "-" or "@path" is read, words are joined. */
 export function readWords(cli: Input, words: readonly string[], options?: ReadOptions): string {
   const [first = ''] = words;
   return words.length === 1 && (first === '-' || first.startsWith('@')) ? readValueOrStdin(cli, first, options) : words.join(' ');

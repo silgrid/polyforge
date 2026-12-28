@@ -8,7 +8,6 @@ import { callBoundMs, maxCallMs } from '../../kernel/stepctx.ts';
 import type { CommandInput, ToolInputs } from '@polyforge/execution';
 
 type Call = (path: keyof ToolInputs, input: ToolInputs[keyof ToolInputs], signal?: AbortSignal) => Promise<unknown>;
-/** A missing file is refused in node's own words, as a wrong flag of these commands is. */
 const textOf = (value: string) => value.startsWith('@') ? readFileSync(value.slice(1), 'utf8') : value;
 function parse(args: string[], strings: string[] = [], flags: string[] = []) {
   const options: Record<string, { type: 'string' | 'boolean'; multiple?: boolean }> = {};
@@ -134,7 +133,6 @@ export async function dispatchTool(cli: CliContext, argv: string[], handoffBody?
     const op = toolOps.find(row => row.path === path);
     if (!op) throw new Error(`Unknown tool: ${path}`);
     if ('wi' in input) cli.bindRef(input.wi);
-    // The command waits for its turn inside this call: at most half of what the step's shell allows, never the default timeout.
     const begin = path === '/step/run' && (input as CommandInput).phase === 'begin';
     const bound = begin ? callBoundMs(cli.env) || maxCallMs : undefined;
     const raw = await stationClient(await cli.engine(bound))(op, { body: bound ? { ...input, wait: Math.floor(bound / 2) } : input, signal });

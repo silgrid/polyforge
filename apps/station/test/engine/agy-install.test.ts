@@ -13,7 +13,6 @@ import { pathWithout } from '../../../../test/ts/path.mts';
 
 const run = promisify(execFile);
 const hostPath = pathWithout('agy');
-// The unit runs name an agy that is not there (tools/unit-env.mjs); these tests install and find their own.
 delete process.env.PF_STATION_AGY;
 
 async function settled(harnesses: ReturnType<typeof createHarnesses>, action: () => Promise<void>) {

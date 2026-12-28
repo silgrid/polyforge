@@ -1,5 +1,3 @@
-// The release gate's reads against AIHub: everything a version ticket is judged on.
-
 import { api, decode } from '@polyforge/contract/host';
 import { AihubError, type AihubClient, type WorkItemFilter } from '@polyforge/hub';
 import { BatchAttr, KnownRedAttr, TerminalStatuses, cutoffDecision, evaluateReleaseGate, manualChecksOf, rulingsOf, type GateNote, type GateWorkItem } from '@polyforge/contract/host';
@@ -44,7 +42,6 @@ export async function checkVersionTicket(hub: ReleaseHub, ref: string, now: numb
   const milestoneItems = milestone === '' ? [] : await listAll(hub, { project, milestone });
   const batches = branch === '' ? [] : await listAll(hub, { project, attrs: [`${BatchAttr}.branch:${branch}`] });
   const knownReds = branch === '' ? [] : await listAll(hub, { project, attrs: [`${KnownRedAttr}.branch:${branch}`] });
-  // a list row may carry no content: a done ticket without it is read again
   const items = milestoneItems.map(asGate);
   const notesBy = new Map<string, GateNote[] | null>();
   for (const it of items) {
@@ -58,7 +55,6 @@ export async function checkVersionTicket(hub: ReleaseHub, ref: string, now: numb
       notesBy.set(it.id, null);
     }
   }
-  // each read once
   const statuses = new Map<string, string | null>();
   for (const r of rulingsOf(ticket.content ?? '')) {
     for (const m of r.matchAll(/(?:[A-Za-z0-9._-]+)?#[0-9]+/g)) {
@@ -86,7 +82,6 @@ export async function checkVersionTicket(hub: ReleaseHub, ref: string, now: numb
   return { ticket, plan, result };
 }
 
-/** The ones a cutoff or a freeze reads. */
 export async function openVersionTickets(hub: Pick<ReleaseHub, 'listWorkItemsFilteredRaw' | 'getWorkItem'>, project: string, milestone: string): Promise<api.WorkItem[]> {
   const out: api.WorkItem[] = [];
   for (const w of await listAll(hub, { project, attrs: [`release.milestone:${milestone}`] })) {
@@ -96,10 +91,6 @@ export async function openVersionTickets(hub: Pick<ReleaseHub, 'listWorkItemsFil
   return out;
 }
 
-/**
- * Past its version's cutoff: the version's next milestone, else none. Before it, or with afterCutoff: the milestone
- * itself.
- */
 export async function milestoneAfterCutoff(hub: Pick<ReleaseHub, 'listWorkItemsFilteredRaw' | 'getWorkItem'>, project: string, milestone: string, now: number, afterCutoff: boolean): Promise<{ milestone: string | null; redirected: boolean; cutoff_at: string }> {
   if (milestone === '' || afterCutoff) return { milestone, redirected: false, cutoff_at: '' };
   const plans = (await openVersionTickets(hub, project, milestone)).map((w) => releasePlanOf(w.attrs, w.content ?? '').plan).filter((p): p is ReleasePlan => p !== null);

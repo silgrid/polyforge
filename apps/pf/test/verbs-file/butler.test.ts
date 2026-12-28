@@ -1,5 +1,3 @@
-// The ticket butler's pf is the one with PF_ACTOR=butler.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';

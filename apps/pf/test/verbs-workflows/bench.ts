@@ -1,6 +1,3 @@
-// pf runs as a child process whose environment is temp directories and the fake station's socket only, never the test
-// process's own.
-
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -16,12 +13,10 @@ export interface Bench {
   custom: string;
   socket: string;
   hub: string[];
-  /** removed by close */
   dir: string;
   close(): Promise<void>;
 }
 
-/** The built-in lanes are <dir>/workflows (only its _shared/ exists), the custom ones <dir>/custom-workflows (absent). */
 export async function startBench(): Promise<Bench> {
   const dir = mkdtempSync(join(tmpdir(), 'pf-wfcli-'));
   const root = join(dir, 'workflows');
@@ -64,7 +59,6 @@ export interface Ran {
   stderr: string;
 }
 
-/** The config.toml it writes names no real AIHub. */
 export function pf(b: Bench, argv: string[], opts: { env?: Record<string, string>; cwd?: string } = {}): Promise<Ran> {
   const home = join(b.dir, 'home');
   const xdg = join(b.dir, 'xdg');

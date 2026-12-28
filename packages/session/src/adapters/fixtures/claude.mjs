@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// Deterministic Claude stream-json CLI. It never invokes a tool or a provider.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
@@ -17,8 +16,6 @@ const catalog = [
   { value: 'sonnet', displayName: 'Claude Sonnet Fixture', resolvedModel: 'fixture-sonnet', supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high'] },
   { value: 'haiku', displayName: 'Claude Haiku Fixture', resolvedModel: 'fixture-haiku', supportsEffort: false },
 ];
-// `initialize` reports the commands with a description and each `init` only their names. `clear` is one the host never
-// offers (CLAUDE_COMMAND_EXCLUSIONS), `doctor` one only a terminal runs, as the init frame says.
 const commands = [
   { name: 'compact', description: 'Clear conversation history but keep a summary in context', argumentHint: '<optional custom summarization instructions>' },
   { name: 'review', description: 'Review a pull request', argumentHint: '' },
@@ -51,12 +48,9 @@ const [mode, id] = args.slice(-2);
 const modelArg = args.indexOf('--model');
 const effortArg = args.indexOf('--effort');
 const permissionArg = args.indexOf('--permission-mode');
-// The subagent settings: `--settings <json>` with the environment, or the tools turned off (claude-subagents.ts).
 const settingsArg = args.indexOf('--settings');
 const disallowArg = args.findIndex(arg => arg.startsWith('--disallowedTools'));
-// A file, as Claude takes it.
 const agentsArg = args.indexOf('--agents');
-// The host's session rules, once.
 const rulesArg = args.indexOf('--append-system-prompt');
 assert.equal(args.lastIndexOf('--append-system-prompt'), rulesArg);
 if (disallowArg !== -1) assert.equal(args[disallowArg], '--disallowedTools=Agent,Workflow');
@@ -71,8 +65,6 @@ const optionIndices = new Set([
 ]);
 assert.ok(['default', 'acceptEdits', 'bypassPermissions', 'dontAsk'].includes(args[permissionArg + 1]));
 const launchMode = args[permissionArg + 1];
-// As Claude does, the echo leaves out the tools a bare-name or `prefix*` deny removes. ECHO=tools keeps every tool,
-// =mode echoes default whatever the launch said.
 const deniedTools = settingsArg === -1 ? [] : JSON.parse(args[settingsArg + 1]).permissions?.deny ?? [];
 const echoFault = process.env.PF_STATION_CLAUDE_FIXTURE_ECHO;
 const echo = {
@@ -89,7 +81,6 @@ assert.ok(mode === '--resume' || mode === '--session-id');
 if (effortArg !== -1) assert.ok(selectedModel?.supportedEffortLevels?.includes(args[effortArg + 1]));
 const logPath = process.env.PF_STATION_CLAUDE_FIXTURE_LOG || process.env.CLAUDE_FIXTURE_LOG;
 assert.ok(logPath);
-// The default ~/.claude, or the directory of an account the workstation keeps; never one it inherited.
 assert.match(process.env.CLAUDE_CONFIG_DIR ?? '/claude-accounts/', /\/claude-accounts\//);
 assert.equal(process.env.CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG, '1');
 assert.equal(Object.hasOwn(process.env, 'PI_CODING_AGENT_DIR'), false);
@@ -117,7 +108,6 @@ let steerFixture;
 const lifecycle = (uuid, state) => emit({ type: 'command_lifecycle', command_uuid: uuid, state });
 
 function recording(name, promptFrame) {
-  // Only the IDs of the current run differ from the recording.
   const root = join(process.env.PF_STATION_CLAUDE_FIXTURE_RECORDINGS, name);
   const jsonl = file => readFileSync(join(root, file), 'utf8').trim().split('\n').map(JSON.parse);
   const [first, second] = jsonl('stdin.jsonl');
@@ -153,7 +143,6 @@ function permission(requestId) {
   } });
 }
 
-// Synthetic adversarial interleavings for UUID scoping, not CLI recordings.
 function receiveSteer(frame) {
   const { base, steers, mode } = steerFixture;
   steers.push(frame.uuid);
@@ -241,7 +230,6 @@ function finish(text, authoritative = true) {
   emit({ type: 'result', subtype: 'success' });
 }
 
-// A background Bash that ends within the turn, a Monitor that outlives it, and a foreground Bash.
 function backgroundShell() {
   const assistant = content => emit({ type: 'assistant', parent_tool_use_id: null, message: { role: 'assistant', model: activeModel, content } });
   const user = content => emit({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null });
@@ -259,8 +247,6 @@ function backgroundShell() {
   finish('build started');
 }
 
-// Work that ends after the turn: Claude follows it up with a turn of its own, an `init` with no user line before it. A
-// stopped task gets no follow-up; a task ended before the next prompt is taken in by it. `holdMs` delays that turn's reply.
 function backgroundWake(holdMs = 0) {
   const assistant = content => emit({ type: 'assistant', parent_tool_use_id: null, message: { role: 'assistant', model: activeModel, content } });
   const user = content => emit({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null });
@@ -292,9 +278,6 @@ function backgroundWake(holdMs = 0) {
   }, 50);
 }
 
-// The sub-agent's own background command reports at the top level, naming the sub-agent's call, as Claude sends it. The
-// agent stops with that command still running, which Claude reports as `completed`, waking the main agent for it; the
-// command ends, the agent runs again (task_started), ends, and its end comes twice.
 function backgroundNoise() {
   const assistant = content => emit({ type: 'assistant', parent_tool_use_id: null, message: { role: 'assistant', model: activeModel, content } });
   const user = content => emit({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null });
@@ -315,7 +298,6 @@ function backgroundNoise() {
       is_backgrounded: true });
     emit({ type: 'system', subtype: 'task_notification', task_id: 'noise-agent', tool_use_id: agent.id, status: 'completed',
       summary: '先看到这，等命令' });
-    // Claude wakes the main agent for the wait all the same, with nothing ended to note.
     emit({ type: 'system', subtype: 'init', model: activeModel, ...echo });
     assistant([textFrame('复核还在等它自己的命令')]);
     emit({ type: 'result', subtype: 'success', user_message_uuids: [] });
@@ -331,9 +313,6 @@ function backgroundNoise() {
   }, 50);
 }
 
-// An agent that stops to wait on two background commands of its own (Claude 2.1.x): `completed` with its reply as the
-// summary, the level of live tasks without it; one command ends, then the agent runs again and ends.
-// `stopped`: the main agent's TaskStop ends it as it waits; Claude 2.1.355 says so in its task_updated alone.
 function subagentWaiting(stopped = false) {
   const assistant = (content, more = {}) => emit({ type: 'assistant', parent_tool_use_id: null, ...more, message: { role: 'assistant', model: activeModel, content } });
   const user = (content, more = {}) => emit({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, ...more });
@@ -384,9 +363,6 @@ function subagentWaiting(stopped = false) {
   }, 50);
 }
 
-// A background Agent outlives its turn (Claude 2.1.337): its launch receipt ends the call, then between turns come its own
-// frames, a task_progress, its task_notification and the level of live tasks, and Claude follows up with a turn of its
-// own. The task id is the agent id, as in Claude's sidecar `subagents/agent-<id>.jsonl`.
 function backgroundAgentLate() {
   const assistant = (content, more = {}) => emit({ type: 'assistant', parent_tool_use_id: null, ...more, message: { role: 'assistant', model: activeModel, content } });
   const user = (content, more = {}) => emit({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, ...more });
@@ -414,9 +390,8 @@ function backgroundAgentLate() {
   }, 50);
 }
 
-// SendMessage wakes an ended agent (a Claude 2.1.322 recording): the task events carry the same task id and the
-// SendMessage call's id, the agent's frames the Agent call's. A search and the text reply after it name the SendMessage
-// call instead, with no agent id, as a later Claude was seen to.
+// A Claude 2.1.322 recording: the task events carry the SendMessage call's id, the agent's frames the Agent call's.
+// A later Claude's search and text reply name the SendMessage call instead, with no agent id.
 const resumedAgentId = 'ab1c2d3e4f5a6b7c8';
 function backgroundAgentResumed() {
   const assistant = (content, more = {}) => emit({ type: 'assistant', parent_tool_use_id: null, ...more, message: { role: 'assistant', model: activeModel, content } });
@@ -474,8 +449,6 @@ function sendMessageResume() {
   }, 30);
 }
 
-// The agent ran under an earlier runtime: the task events name the SendMessage call, a frame an Agent call this runtime
-// does not know, every frame the agent's id.
 function sendMessageUnknown() {
   const assistant = (content, more = {}) => emit({ type: 'assistant', parent_tool_use_id: null, ...more, message: { role: 'assistant', model: activeModel, content } });
   const user = (content, more = {}) => emit({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, ...more });
@@ -501,8 +474,6 @@ function sendMessageUnknown() {
   }, 30);
 }
 
-// To an agent still running (Claude queues the message, no task event comes) and to no agent at all (an error result). A
-// frame naming either call, with no agent id, comes too: neither call is a sub-agent.
 function sendMessageRunning() {
   const assistant = (content, more = {}) => emit({ type: 'assistant', parent_tool_use_id: null, ...more, message: { role: 'assistant', model: activeModel, content } });
   const user = (content, more = {}) => emit({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, ...more });
@@ -534,7 +505,6 @@ function sendMessageRunning() {
   }, 30);
 }
 
-// The end never comes as task_updated or task_notification: Claude only drops the task from the level of live ones.
 function backgroundShellLevel() {
   const bash = { type: 'tool_use', id: 'toolu_level_bash', name: 'Bash', input: { command: 'make watch', run_in_background: true } };
   emit({ type: 'assistant', parent_tool_use_id: null, message: { role: 'assistant', model: activeModel, content: [bash] } });
@@ -545,7 +515,6 @@ function backgroundShellLevel() {
   setTimeout(() => emit({ type: 'system', subtype: 'background_tasks_changed', tasks: [] }), 50);
 }
 
-// get_task_output reads its tail (8 KiB at most); it runs until stop_task.
 function backgroundShellOutput() {
   const bash = { type: 'tool_use', id: 'toolu_out_bash', name: 'Bash', input: { command: 'npm run serve', run_in_background: true } };
   emit({ type: 'assistant', parent_tool_use_id: null, message: { role: 'assistant', model: activeModel, content: [bash] } });
@@ -555,8 +524,7 @@ function backgroundShellOutput() {
 }
 const liveShells = new Set(['shell-out']);
 
-// The order in which Claude 2.1.322 answers background_tasks: the level, the task's is_backgrounded, the answer, then the
-// call's async receipt and the turn's end; the agent ends later on its own.
+// The order in which Claude 2.1.322 answers: the level, is_backgrounded, the answer, then the receipt and the turn's end.
 let foreground;
 function foregroundAgent() {
   const agent = { type: 'tool_use', id: 'toolu_fg', name: 'Agent', input: { description: '长任务', prompt: 'Read every file.', subagent_type: 'general-purpose' } };
@@ -586,16 +554,13 @@ function moveToBackground(requestId, toolUseId) {
   }, 30);
 }
 
-/** A test releases a held fixture by writing the file `name` into the working directory. */
 async function released(name) {
   while (!existsSync(join(process.cwd(), name))) {
-    // Never released: the workstation closed the session.
     if (process.stdin.readableEnded || process.stdin.destroyed) process.exit(0);
     await new Promise(resolve => setTimeout(resolve, 10));
   }
 }
 
-// As Claude streams a long tool input: 32 input_json_delta frames over about 1.6 s, before the whole assistant frame.
 async function toolInputStream() {
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
   stream({ type: 'message_start', message: { model: activeModel } });
@@ -616,8 +581,6 @@ async function toolInputStream() {
   emit({ type: 'result', subtype: 'success' });
 }
 
-// As Claude 2.1.337 streams them with display summarized: a summary (deltas and a signature, then its whole assistant
-// frame with thinking_duration_ms) before the reply's text; then thinking before a Read call, with no text between.
 function thinkingSummary() {
   const frameOf = (content, extra = {}) => ({ type: 'assistant', parent_tool_use_id: null, ...extra,
     message: { role: 'assistant', model: activeModel, content } });
@@ -643,7 +606,6 @@ function thinkingSummary() {
   emit({ type: 'result', subtype: 'success' });
 }
 
-// Held mid-stream until `.fixture-release`, and after the Read call until `.fixture-release-2`.
 async function streamHeld() {
   stream({ type: 'message_start', message: { model: activeModel } });
   stream({ type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } });
@@ -661,7 +623,6 @@ async function streamHeld() {
   emit({ type: 'result', subtype: 'success' });
 }
 
-// Shapes as Claude 2.1.312 (subagent frames) and 2.1.319 (usage, modelUsage) send them.
 function subagentSequence() {
   const usage = (input, cached, output) => ({ input_tokens: input, cache_creation_input_tokens: 0, cache_read_input_tokens: cached, output_tokens: output });
   const assistant = (content, more = {}) => emit({ type: 'assistant', parent_tool_use_id: null, ...more,
@@ -689,8 +650,6 @@ function subagentSequence() {
   emit({ type: 'result', subtype: 'success', modelUsage: { [activeModel]: { contextWindow: 200000 }, 'fixture-other': { contextWindow: 1 } } });
 }
 
-// Shapes as Claude 2.1.326 and 2.1.329 send them: the assistant frame carries a placeholder output count and message_delta
-// the real one; modelUsage and total_cost_usd are the session's totals, so each turn reports them grown.
 let usageTurns = 0;
 function usageTurn() {
   usageTurns += 1;
@@ -708,7 +667,6 @@ function usageTurn() {
   } } });
 }
 
-// get_context_usage { detail: 'summary' } as 2.1.326 answers it (memoryFiles keeps its paths; the adapter drops them).
 function contextUsageReply(requestId) {
   const mode = process.env.PF_STATION_CLAUDE_FIXTURE_USAGE;
   if (mode === 'silent') return;
@@ -762,7 +720,6 @@ function toolSequence() {
 
 for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
   const frame = JSON.parse(line);
-  // Kinds of their own: the tests that compare the stdin frames compare only the turns'.
   log({ kind: { set_max_thinking_tokens: 'thinking', initialize: 'initialize' }[frame.request?.subtype] ?? 'stdin', frame });
   if (frame.type === 'user') {
     assert.equal(frame.message.role, 'user');
@@ -823,7 +780,6 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
       continue;
     }
     if (prompt === 'image tool') {
-      // As a base64 image block: a URL one is no bytes of ours.
       const read = { type: 'tool_use', id: 'toolu_image', name: 'Read', input: { file_path: 'shot.png' } };
       emit({ type: 'assistant', parent_tool_use_id: null, message: { role: 'assistant', content: [read] } });
       emit({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: read.id, content: [
@@ -866,7 +822,6 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
       continue;
     }
     if (prompt === 'compact boundary') {
-      // Auto-compaction within the turn.
       emit({ type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'auto', pre_tokens: 180000 } });
       finish('压缩后继续');
       continue;
@@ -924,7 +879,6 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
     if (['approve', 'suppress', 'withdraw', 'unsafe-suggestion', 'question', 'subagent-approve'].includes(prompt)) {
       pending = `native-${turn}`;
       const isQuestion = prompt === 'question';
-      // The request names the asking agent by its task id.
       const fromAgent = prompt === 'subagent-approve' ? 'agent-lint' : undefined;
       if (fromAgent) {
         const call = { type: 'tool_use', id: 'toolu_lint', name: 'Agent', input: { description: '检查代码风格', prompt: 'Run the linter.' } };
@@ -955,7 +909,6 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
       continue;
     }
     if (prompt === 'synthetic') {
-      // What Claude writes when the API fails: a reply it made up itself, counting nothing.
       emit({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_synthetic', model: '<synthetic>', role: 'assistant',
         content: [textFrame('API Error: 529 overloaded')],
         usage: { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } });
@@ -963,21 +916,18 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
       continue;
     }
     if (prompt === 'retried') {
-      // As Claude 2.1.355 does, one frame before each wait.
       for (const attempt of [1, 2]) emit({ type: 'system', subtype: 'api_retry', attempt, max_retries: 10, retry_delay_ms: 559, error_status: 503,
         error: 'server_error' });
       finish('重试后好了');
       continue;
     }
     if (prompt === 'linger') {
-      // Closing it takes a SIGKILL.
       process.on('SIGTERM', () => {});
       setInterval(() => {}, 1000);
       finish('lingering');
       continue;
     }
     if (prompt.startsWith('timers ')) {
-      // The turn ends once the host answers the Stop hook, which carries the timers.
       pending = `stop-${turn}`;
       emit({ type: 'control_request', request_id: pending, request: { subtype: 'hook_callback', callback_id: 'crons',
         input: { hook_event_name: 'Stop', stop_hook_active: false, background_tasks: [], session_crons: JSON.parse(prompt.slice(7)) } } });
@@ -1053,7 +1003,6 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
       contextUsageReply(frame.request_id);
       continue;
     }
-    // As Claude 2.1.337 answers them; it settles a stopped task with the task's own task_updated and task_notification.
     if (frame.request.subtype === 'get_task_output') {
       assert.deepEqual(Object.keys(frame.request).sort(), ['subtype', 'task_id']);
       const known = frame.request.task_id === 'shell-out';
@@ -1079,7 +1028,6 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
       emit({ type: 'system', subtype: 'task_notification', task_id: taskId, tool_use_id: 'toolu_out_bash', status: 'stopped', output_file: '', summary: '' });
       continue;
     }
-    // As Claude 2.1.337 takes it; `refuse` answers as a release that does not know the request.
     if (frame.request.subtype === 'set_max_thinking_tokens') {
       assert.deepEqual(frame.request, { subtype: 'set_max_thinking_tokens', thinking_display: 'summarized' });
       const refused = process.env.PF_STATION_CLAUDE_FIXTURE_THINKING === 'refuse';
@@ -1088,8 +1036,6 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
         : { subtype: 'success', request_id: frame.request_id } });
       continue;
     }
-    // With the timers a resumed session still has, as Claude 2.1.355 gives them; `refuse` answers as a release that does
-    // not take the request.
     if (frame.request.subtype === 'initialize') {
       const timers = process.env.PF_STATION_CLAUDE_FIXTURE_TIMERS || '[]';
       emit({ type: 'control_response', response: timers === 'refuse'
@@ -1114,7 +1060,6 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
       lifecycle(queued, 'started');
       continue;
     }
-    // A CLI may omit control_cancel_request on interrupt.
     assert.ok(pending);
     pending = undefined;
     emit({ type: 'control_response', response: { subtype: 'success', request_id: frame.request_id } });

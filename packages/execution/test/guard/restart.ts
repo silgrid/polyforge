@@ -31,7 +31,6 @@ for (const scenario of cuts) test(`SIGKILL / ${scenario} / restart twice`, { tim
   const lines = (file: string) => read(file).trim().split('\n').map(line => JSON.parse(line));
   let session: ChildProcess | undefined;
   if (scenario === 'live session') {
-    // The fixture owns the orphan across both worker processes.
     session = spawn(process.execPath, ['-e', 'process.stdin.resume(); process.stdout.write("ready")'], { env, cwd });
     children.add(session);
     await once(session.stdout!, 'data');

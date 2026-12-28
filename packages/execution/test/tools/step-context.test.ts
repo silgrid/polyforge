@@ -29,7 +29,6 @@ async function running(t: Parameters<typeof world>[0]) {
   await w.start();
   const step = (more: { resume?: boolean; context?: string } = {}) =>
     w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'work', ...more });
-  /** The session became available: whatever still waits for it is sent now. */
   const available = async () => { for (const listener of [...listeners]) listener(); await tick(10); };
   const carrying = (text: string) => sent.filter(m => m.text.includes(text));
   return { ...w, sent, stops, answer, step, available, carrying };

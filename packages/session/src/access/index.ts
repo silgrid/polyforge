@@ -1,6 +1,3 @@
-// One authorization model for sessions (the workstation) and workflow steps (the engine). Everything here is pure: no
-// process, no I/O.
-
 export type {
   Harness,
   AccessHarness,

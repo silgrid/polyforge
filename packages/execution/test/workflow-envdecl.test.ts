@@ -1,5 +1,4 @@
-// The hand-off gate's Python judge (workflows/_shared/scripts/tests/test_envdecl.py) replays the same table and must answer
-// the same.
+// workflows/_shared/scripts/tests/test_envdecl.py replays the same table and must answer the same.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

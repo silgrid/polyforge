@@ -1,5 +1,4 @@
-// The replay's own tests, run by `npm run test:replay -w apps/pf` after a change under test/replay/; the unit run keeps
-// red.test.ts.
+// Run by `npm run test:replay -w apps/pf` after a change under test/replay/.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -200,7 +199,6 @@ test('the recording shows which runs cannot replay', T, () => {
   assert.equal(run(['--json', 'queue']), undefined);
 });
 
-/** `fake-pf tree` satisfies it. Run 2 changes the lane file and drops the symlink; neither run had out.txt. */
 const laneText = (id: string) => `---\nformat: 1\nlane: a\nsummary: test\nsteps: [{id: ${id}, run: tool:sync}]\n---\n# Sync\n`;
 
 function treeGolden(mut: (lines: Record<string, unknown>[]) => void = () => {}): string {
@@ -349,7 +347,7 @@ describe('record (record.ts): the recording re-recorded from the pf under test',
     const broken = treeGolden((l) => {
       (l[1] as { stdout: string }).stdout = 'not what it prints\n';
       (l[1] as { tree_after: object }).tree_after = { '<tmp>/001/ws/out.txt': { t: 'f', m: 420, c: 'y' }, '<tmp>/001/ws/gone.txt': { t: 'f', m: 420, c: 'z' } };
-      l.splice(2, 1); // run 2's GET /profiles
+      l.splice(2, 1);
     });
     assert.equal((await replay(broken)).status, 'fail');
     const o = await recordTest('TestTree', broken, new Set(), opt);
@@ -360,7 +358,6 @@ describe('record (record.ts): the recording re-recorded from the pf under test',
     assert.deepEqual(run1?.tree_after, { '<tmp>/001/ws/out.txt': { t: 'f', m: 420, c: 'x' } });
     assert.deepEqual([req2?.kind, req2?.method, req2?.path, req2?.status, req2?.socket, req2?.run], ['daemon', 'GET', '/profiles', 599, '/tmp/pfp-<n>/h.sock', 2]);
     assert.match(run2?.stdout as string, /^profiles 599 \{"code":"REPLAY-UNRECORDED"/m);
-    // a second pass over its own recording changes nothing
     assert.equal((await recordTest('TestTree', o.text as string, new Set(), opt)).text, o.text);
   });
 
@@ -399,7 +396,6 @@ describe('record (record.ts): the recording re-recorded from the pf under test',
     }
   });
 
-  // The meta is committed; a machine's directories in it leak and differ per lane.
   test('the meta names no absolute path: not the pf built under a temp dir, its HOME, nor the tree', { timeout: 120_000 }, () => {
     const dir = mkdtempSync(join(tmpdir(), 'cr-meta-abs-'));
     try {

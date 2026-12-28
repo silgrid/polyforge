@@ -14,7 +14,6 @@ import { PfError } from '@polyforge/kernel';
 import { SessionHost } from '../src/host.ts';
 import { SessionStore } from '../src/store.ts';
 
-/** Every start waits for the test, so the 「/」 palette's start is in progress when the next request comes. */
 async function heldStart(t: TestContext) {
   const dir = await mkdtemp(join(tmpdir(), 'station-held-start-'));
   t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5 }));
@@ -81,7 +80,6 @@ test('a message sent while the palette\'s start is in progress waits for it; one
   assert.deepEqual(await answer, { commands: h.listed });
   await h.until('prompt_done');
   assert.deepEqual(h.prompts, ['/skill:polyforge 列出工单']);
-  // 恢复 is the user's own start.
   h.host.close();
   const again = await heldStart(t);
   const resumed = again.host.resume();

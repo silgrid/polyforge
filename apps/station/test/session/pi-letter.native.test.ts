@@ -22,7 +22,6 @@ test('a letter to a busy Pi step leaves its running command alone and is in the 
     else say('all done');
   });
   processEnv(t, env);
-  // A step takes the account's models and credentials, not its defaults, so its model is named below.
   const service = sessions({ state, workspace: cwd, adapters: { pi: createPiAdapter(() => pis[0].bin), claude } });
   const { id } = await service.start(owner, { harness: 'pi', cwd, requested: { model: { provider: 'fixture', id: 'station-fixture' } },
     profile: { kind: 'step', capsuleDir: cwd, stepAgent: { harnessRoot: state, operatorAgentDir: agentDir }, access: { files: 'workspace', network: 'open' }, env: { PF_STEP: 'build' } } });
@@ -38,7 +37,6 @@ test('a letter to a busy Pi step leaves its running command alone and is in the 
   assert.ok(toolsOf(requests[0]!).includes('Agent'), 'the host extension is loaded');
 
   assert.equal(await service.deliver(owner, { id, text: letter }), 'queued');
-  // Long enough for an interruption to show: the command holds until it is released.
   await delay(1_000);
   assert.equal(requests.length, 1);
   assert.equal(ends.length, 0);

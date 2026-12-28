@@ -1,13 +1,8 @@
-// Reads a session's history.jsonl a block at a time, so that a page costs the rows it shows and not the whole file.
-// Only complete lines count: a line without its newline is a row an append (or a crash) left unfinished.
 import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
 
 const block = 64 * 1024;
 
-/**
- * One open file, so a rewrite through a rename between two of `use`'s reads cannot mix two files; `use` gets undefined
- * when there is no such file.
- */
+/** One open file, so a rewrite through a rename between two reads cannot mix two files. */
 export function withFile<T>(path: string, use: (fd: number | undefined) => T): T {
   let fd: number;
   try { fd = openSync(path, 'r'); }
@@ -30,7 +25,6 @@ function readAt(fd: number, length: number, position: number): Buffer {
   return buffer;
 }
 
-/** `complete`: the length up to and including the last newline. */
 export function completeLength(fd: number): { size: number; complete: number } {
   const { size } = fstatSync(fd);
   for (let end = size; end > 0;) {
@@ -42,15 +36,9 @@ export function completeLength(fd: number): { size: number; complete: number } {
   return { size, complete: 0 };
 }
 
-/**
- * Visits the complete lines that end before byte `end` (the file's size by default), from the last to the first, each
- * without its newline and with the byte offset it starts at, until `visit` answers false. Answers where the complete
- * lines end.
- */
 export function linesBackward(fd: number, visit: (line: Buffer, start: number) => boolean | void, end = fstatSync(fd).size): number {
   let position = end;
   let complete: number | undefined;
-  // The line being gathered, its parts in file order; a line may span several blocks.
   let pieces: Buffer[] = [];
   while (position > 0) {
     const start = Math.max(0, position - block);
@@ -67,19 +55,14 @@ export function linesBackward(fd: number, visit: (line: Buffer, start: number) =
     }
     if (complete !== undefined && until > 0) pieces.unshift(buffer.subarray(0, until));
   }
-  // The first line, which no newline precedes.
   if (complete !== undefined) visit(Buffer.concat(pieces), 0);
   return complete ?? 0;
 }
 
-/**
- * `end` is a line's end. The bytes are searched, not split into lines; undefined when no line starts with `prefix`.
- */
 export function lastLineStarting(fd: number, prefix: Buffer, end: number): number | undefined {
   const needle = Buffer.concat([Buffer.from('\n'), prefix]);
   for (let position = end; position > 0;) {
     const start = Math.max(0, position - block);
-    // The blocks overlap by the needle's length, so a needle across two of them is found.
     const buffer = readAt(fd, Math.min(end, position + needle.length) - start, start);
     const found = buffer.lastIndexOf(needle);
     if (found >= 0) return start + found + 1;
@@ -89,10 +72,6 @@ export function lastLineStarting(fd: number, prefix: Buffer, end: number): numbe
   return undefined;
 }
 
-/**
- * Visits, in order, the complete lines containing `marker` between byte `from` (a line's start) and `to`: the bytes are
- * searched, not split into lines. Answers where those complete lines end.
- */
 export function linesWith(fd: number, from: number, to: number, marker: Buffer, visit: (line: Buffer) => void): number {
   let carry = Buffer.alloc(0);
   let position = from;
@@ -101,7 +80,6 @@ export function linesWith(fd: number, from: number, to: number, marker: Buffer, 
     if (!buffer.length) break;
     position += buffer.length;
     const data = carry.length ? Buffer.concat([carry, buffer]) : buffer;
-    // Only whole lines: the part after the last newline waits for the next block.
     const whole = data.lastIndexOf(10) + 1;
     let at = data.indexOf(marker);
     while (at >= 0 && at < whole) {
