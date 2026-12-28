@@ -8,9 +8,10 @@ import { jobTicket, openParkDoor, ownerPaused, ownerReply, readArtifact, remoteW
 import { PfError } from '@polyforge/kernel';
 import { agyStepRefusal } from '@polyforge/session/service';
 import { butlerAddress, type Content, type LocalAddress, type MailPrincipal, type Project } from '@polyforge/messaging';
+import { localAction, sendAway, type LocalServices } from '@polyforge/messaging/station';
 import { override, overrideView, paramsView } from '@polyforge/workspace';
 import { pollEvents } from '../events.ts';
-import { formalParty, localAction, sendAway, stationLocalContext, stationSessionID, type LocalServices } from '../local.ts';
+import { formalParty, stationLocalContext, stationSessionID } from '../local.ts';
 import { record, type Data } from '../http.ts';
 import type { StationServices } from '../services.ts';
 

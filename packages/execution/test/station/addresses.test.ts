@@ -6,7 +6,9 @@ import { test } from 'node:test';
 import { canonicalAgentAddress } from '@polyforge/contract';
 import { TokenRegistry } from '@polyforge/identity';
 import { Guard, Slots, type LaneSnapshot, type Members, type Run } from '../../src/guard/index.ts';
-import { cleanupEndedTicket, directoryExecution, directoryMembers, memberMailboxPort, mintStepToken, projectOfMember } from '../../src/station/connect.ts';
+import { mintStepToken } from '../../src/station/connect.ts';
+import { directoryExecution, directoryMembers, memberMailboxPort, projectOfMember } from '../../src/station/members.ts';
+import { cleanupEndedTicket } from '../../src/station/progress.ts';
 import { ticketAddressBook, ticketPreface } from '../../src/addressbook.ts';
 
 const fixedA = '0faf1898-ea66-41bb-8a09-6fa48381bdee';

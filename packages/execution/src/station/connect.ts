@@ -1,36 +1,36 @@
 import { execFile } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readdirSync, renameSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { candidatePicks, canonicalAgentAddress, harnessFacts, parseAddress, type Catalog, type HarnessUse, type LaneHeader, type LocalCardFacts, type QuotaWait, type RunMembers } from '@polyforge/contract';
-import { type api, type cli } from '@polyforge/contract/host';
+import { candidatePicks, harnessFacts, type Catalog, type HarnessUse, type LaneHeader } from '@polyforge/contract';
+import type { api } from '@polyforge/contract/host';
 import { topics, type Bus } from '@polyforge/events';
 import { pendingwrites } from '@polyforge/hub';
 import { drainRefusal, isBuiltinServer, type HubEngine, type HostServices } from '@polyforge/hub/host';
 import type { PostOffice } from '@polyforge/messaging/station';
 import { type TokenRegistry } from '@polyforge/identity';
-import { asPfError, errorText, GoRawJSON, PfError } from '@polyforge/kernel';
-import type { createMailbox, DirectoryContribution, DirectoryExecution, DirectoryMemberFile, LocalAddress, MemberMailboxPort } from '@polyforge/messaging';
+import { asPfError, errorText, PfError } from '@polyforge/kernel';
+import type { createMailbox } from '@polyforge/messaging';
 import { configFile, projectSettings, UnmappedError } from '@polyforge/settings';
-import { ExecRunner, TaskStore, claudeConfigDir, reapOrphans, stepAgentDir, syncStepAgentDir, type Harness, type Sessions, type TaskSlots } from '@polyforge/session/service';
+import { ExecRunner, TaskStore, claudeConfigDir, stepAgentDir, syncStepAgentDir, type Harness, type Sessions, type TaskSlots } from '@polyforge/session/service';
 import { customWorkflowsDir, laneRegistry, workflow } from '@polyforge/workflow';
 import { SessionClaims } from '@polyforge/workitem';
 import { freezeSettings, isRepoClone, registeredWorkspacePaths, repoCloneDir } from '@polyforge/workspace';
-import { AnalysisFace, Guard, capsuleDir, contentFactsOf, gitops, newTaskManager, placeCapsule, productionSteps, pullRequests, quarantineCapsule,
-  returnedToDraft, runTools, startsOf, type Members, type Run, type Slots, type Snapshot } from '../index.ts';
+import { AnalysisFace, Guard, capsuleDir, contentFactsOf, newTaskManager, placeCapsule, productionSteps, pullRequests,
+  returnedToDraft, runTools, type Slots, type Snapshot } from '../index.ts';
+import { ticketAnswers } from './answers.ts';
 import { laneClaims } from './laneclaim.ts';
-import { completeRun, dropRepos, wrapsUp } from './completion.ts';
-import { inboxLoop } from './watch.ts';
-import { revalidation } from './revalidate.ts';
+import { ticketMembers } from './members.ts';
+import { cleanupEndedTicket, neverOpened, ticketProgress, unmapped } from './progress.ts';
 import { projectDrivers } from './projects.ts';
-import { openParkDoor } from '../verbs/answer.ts';
-import { localRunFacts, ownerPaused } from './card-facts.ts';
-import { claimHeld, refusalReason, ticketStarts } from './starts.ts';
+import { runRecovery } from './recover.ts';
+import { revalidation } from './revalidate.ts';
+import { claimHeld, refusalReason, ticketStarts, type TicketStarts } from './starts.ts';
+import { ticketViews } from './views.ts';
+import { inboxLoop } from './watch.ts';
 import { laneSessionPort } from '../workflow/lane-session.ts';
 
 const exec = promisify(execFile);
-const active = (run: Run) => run.status === 'active';
-const unmapped = (project: string) => `Project ${project} is not mapped on this machine`;
 const ALIGNMENT_INTERVAL_MS = 60_000;
 
 /** apps/station's EngineOptions satisfies this. */
@@ -63,92 +63,13 @@ export interface StationWiring {
   threshold(): number;
 }
 
-export { ownerPaused } from './card-facts.ts';
-function fixedIdOf(value: string): string | undefined {
-  const parsed = parseAddress(value);
-  if (parsed?.kind === 'agent' && parsed.domain === 'localhost' && !parsed.short) return parsed.id;
-  if (value.startsWith('session:')) {
-    const id = value.slice('session:'.length);
-    try { canonicalAgentAddress(id); return id; } catch { return undefined; }
-  }
-}
-
-/** Maps fixed ticket member addresses to the mailbox that currently serves them. */
-export function memberMailboxPort(options: {
-  runs(): readonly Run[];
-  members(wi: string): Members;
-  startedStep?(wi: string, session: string): string | undefined;
-  butlerSession(wi: string, project: string): string | undefined;
-  logicalButler(project: string): LocalAddress;
-}): MemberMailboxPort {
-  const scan = (address: LocalAddress) => {
-    const id = fixedIdOf(address);
-    if (!id) return undefined;
-    for (const run of options.runs()) {
-      const members = options.members(run.wi);
-      for (const [step, fixed] of Object.entries(members.agents)) {
-        if (fixed !== id) continue;
-        const session = run.step === step && run.session ? run.session : members.woken[step]?.session;
-        return { kind: 'step' as const, wi: run.wi, session: session ? `session:${session}` as LocalAddress : undefined };
-      }
-      if (members.butler === id) {
-        if (run.status === 'done' || run.status === 'fail') return { kind: 'butler' as const, wi: run.wi };
-        const session = options.butlerSession(run.wi, run.lane.project);
-        return { kind: 'butler' as const, wi: run.wi,
-          target: session ? `session:${session}` as LocalAddress : options.logicalButler(run.lane.project) };
-      }
-    }
-    return undefined;
-  };
-  return {
-    fixedStep(session) {
-      for (const run of options.runs()) {
-        const members = options.members(run.wi);
-        const started = options.startedStep?.(run.wi, session);
-        if (started && members.agents[started]) return `session:${members.agents[started]}` as LocalAddress;
-        if (run.session === session && members.agents[run.step]) return `session:${members.agents[run.step]}` as LocalAddress;
-        for (const [step, woken] of Object.entries(members.woken)) {
-          if (woken.session === session && members.agents[step]) return `session:${members.agents[step]}` as LocalAddress;
-        }
-      }
-      return undefined;
-    },
-    resolve: scan,
-  };
-}
-export function directoryMembers(members: Members): DirectoryMemberFile | undefined {
-  if (!Object.keys(members.agents).length && !members.butler) return undefined;
-  return {
-    agents: members.agents,
-    ...(members.butler && { butler: members.butler }),
-    woken: Object.fromEntries(Object.entries(members.woken).map(([step, woken]) => [step, { session: woken.session, live: woken.live }])),
-  };
-}
-
-export function directoryExecution(run: Run, cell: string, workspacePath: string | undefined,
-  members: Members): DirectoryExecution {
-  const memberFile = directoryMembers(members);
-  return {
-    cell, project: run.lane.project, wi: run.wi, status: run.status, step: run.step, round: run.round,
-    ...(run.session && { session: run.session }), ...(workspacePath && { workspace: workspacePath }),
-    ...(memberFile && { members: memberFile }),
-  };
-}
-
-export function cleanupEndedTicket(mailbox: Pick<ReturnType<typeof createMailbox>, 'expireTicket'>, hub: string,
-  event: Run | { wi: string; removed: true }, log: (line: string) => void) {
-  if ('removed' in event || (event.status !== 'done' && event.status !== 'fail')) return;
-  void mailbox.expireTicket({ hub, project: event.lane.project }, event.wi).catch(error => log(errorText(error)));
-}
-
-/** id: a fixed member address, or a woken session recorded in a ticket's member file. */
-export function projectOfMember(guard: Pick<Guard, 'list' | 'members'>, id: string): string | undefined {
-  for (const run of guard.list()) {
-    const members = guard.members(run.wi);
-    if (members.butler === id || Object.values(members.agents).includes(id) ||
-        Object.values(members.woken).some(woken => woken.session === id)) return run.lane.project;
-  }
-  return undefined;
+/** What the parts of one connection share. */
+export interface Link {
+  c: HubEngine; station: StationWiring; root: string; guard: Guard;
+  claims: ReturnType<typeof laneClaims>; manual: SessionClaims; tools: ReturnType<typeof runTools>;
+  starts: TicketStarts; projects: ReturnType<typeof projectDrivers>;
+  workspace(project: string): string;
+  admission(project?: string, continuing?: boolean): void;
 }
 
 /** A step credential proves the session and step; the ledger round is always read from guard.view(session). */
@@ -201,73 +122,19 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   const paused = () => slots.snapshot().paused ? new PfError('DAEMON-409', 'Host is paused') : null;
   let headers: LaneHeader[] = [];
   slots.setHubMax(hub, cfg.hubMaxConcurrentJobs);
-  // Push and close failures live in memory: after a restart the next retry failure records them again.
-  const finishFailures = new Map<string, string>();
   const claims = laneClaims({ root, hub: client, machineID: machine, workspace, contentFactsOf,
     lanes, settings: async item => freezeSettings(await settings(item.project), item.bundle_name ?? '', c.live.getDefaultModels()) });
-  const markWrapping = async (wi: string) => {
-    const id = claims.sessionID(wi);
-    if (id) await client.sessionEnd(wi, { session_id: id, status: 'wrapping' });
-  };
   const guard: Guard = new Guard({ root, hub, slots, bus, log,
     capsule: { remoteBase: cfg.gitRemoteBase, sessionID: claims.sessionID, log,
       history: id => sessions.store.history(id, Infinity).messages,
-      onPushFailed: (wi, reason) => finishFailures.set(wi, `推送失败：${reason}`),
-      onPushSucceeded: wi => { if (finishFailures.get(wi)?.startsWith('推送失败：')) finishFailures.delete(wi); } },
+      onPushFailed: (wi, reason) => progress.pushFailed(wi, reason),
+      onPushSucceeded: wi => progress.pushSucceeded(wi) },
     get stepTimeoutMs() { return Number(c.live.getStepTimeout()) / 1e6; },
     deadlineCause: sessions.deadlineCause, heldMs: sessions.heldMs,
     landing: { client, branch: wi => (guard.get(wi).lane as Snapshot).repos[0]?.target ?? 'main' },
     pendingwrites: pendingwrites.decisionWrites(root, client),
     stop: (_, id, cause) => tools.close(id, cause),
   });
-  const memberMail = memberMailboxPort({
-    runs: () => guard.list(),
-    members: wi => guard.members(wi),
-    startedStep: (wi, session) => {
-      const change = guard.ledger(wi).findLast(({ change }) => change.kind === 'step.started' && change.session === session)?.change;
-      return change?.kind === 'step.started' ? change.step : undefined;
-    },
-    butlerSession: (wi, project) => projects.rowFor(project, wi)?.view().sessionId,
-    logicalButler: project => `butler:${hub}/${project}` as LocalAddress,
-  });
-  /** The ticket's live steps, its current one first, and its butler that wait for an account's allowance or did. */
-  function quotaOf(run: Run): NonNullable<RunMembers['quota']> {
-    const woken = Object.entries(guard.members(run.wi).woken).flatMap(([step, { live, session }]) => live ? [{ step, session }] : []);
-    const butler = { step: 'butler', session: projects.rowFor(run.lane.project, run.wi)?.view().sessionId };
-    return Object.fromEntries([{ step: run.step, session: run.session }, ...woken, butler].flatMap(({ step, session = '' }) => {
-      const until = sessions.quotaUntil(session), heldMs = session === run.session ? guard.heldMs(run.wi) : sessions.heldMs(session);
-      return until || heldMs ? [[step, { ...(until && { until: new Date(until).toISOString() }), heldMs }]] : [];
-    }));
-  }
-  const quotaWait = (run: Run): QuotaWait | undefined =>
-    Object.entries(quotaOf(run)).flatMap(([step, { until }]) => until ? [{ step, until }] : [])[0];
-  const held = () => guard.list().filter(active);
-  const pausedFingerprints = new Map<string, string>();
-  async function verifyHolder(wi: string, id: string, pausing = false) {
-    const holder = await client.sessionVerify(wi, id);
-    if (holder.matches && holder.current_fingerprint && (pausing || holder.clean_pause)) {
-      pausedFingerprints.set(wi, holder.current_fingerprint);
-    } else pausedFingerprints.delete(wi);
-    return holder;
-  }
-  const lost = (wi: string, project: string, reason?: string) => mailbox.expireTicket({ hub, project }, wi, reason).catch(error => log(errorText(error)));
-  // The letters stay in the project's butler box, so a later run here still takes them.
-  const neverOpened = '这张票在这台主机上没能开跑；它再在这里跑时，信会交给票管家';
-  /** Takes back the session of a run that goes on: AIHub refuses its pushes while the ticket is paused there. */
-  async function attach(wi: string) {
-    if (await mayAttach(wi)) await client.sessionAttach(wi, { work_item_id: wi, session_id: claims.sessionID(wi)!, machine_id: machine });
-  }
-  const checks = revalidation({ root, guard, claims, log, lost, async verify(wi, id) {
-    const holder = await verifyHolder(wi, id);
-    if (holder.matches && holder.status === 'paused') await guard.whileActive(wi, () => attach(wi));
-    return holder;
-  } });
-  /** Lets go of a claim whose capsule cannot be used. Letters it took for a run that never opened here have no butler to wait for. */
-  async function letGo(wi: string, opened: boolean) {
-    const project = claims.projectOf(wi);
-    if (!opened && project !== undefined) await lost(wi, project, neverOpened);
-    claims.forget(wi);
-  }
   const analysis = new AnalysisFace({ root, hub: client, dataDir: cfg.dataDir, slots: taskSlots,
     shuttingDown: () => controller.signal.aborted, execDisabledRefusal: () => c.execDisabledRefusal(),
     drainRefusal: () => paused() ?? drainRefusal(c.core), workspaceFor: workspace,
@@ -323,7 +190,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     const missing = missingClones(cwd, repositories);
     await projects.ensure(project, cwd, cwd === checked ? config : await settings(project));
     starts.submit(id, { project, at, slug: submitted.slug });
-    if (guard.list().some(run => run.wi === id && parkOf(run) === 'parked')) await setAside(id);
+    if (guard.list().some(run => run.wi === id && answers.parkOf(run) === 'parked')) await answers.setAside(id);
     station.sources.submitted(hub, submitted.project, id);
     await projects.rowFor(project)?.driver.refresh();
     return { ...queuedReply(id), missing_repos: missing };
@@ -341,68 +208,6 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     if (refusal) throw refusal;
     if (project && station.disabled(workspace(project))) throw new PfError('DAEMON-409', 'Workspace is disabled');
   }
-  async function mayAttach(wi: string) {
-    const id = claims.sessionID(wi);
-    if (!id) return false;
-    const holder = await client.sessionVerify(wi, id);
-    return holder.matches && holder.status === 'paused' && !holder.clean_pause;
-  }
-  /** Nothing waits for it, and no close fails with it: the next start takes what is left. */
-  const dropClones = (wi: string) => void dropRepos(capsuleDir(root, wi), log).catch(error => log(`${wi}: repos/ not removed: ${errorText(error)}`));
-  /** Statistics: a summary that cannot be written holds back no stop. */
-  const summarizeFailure = (run: Run, reason: string) => completeRun(client, machine, root, run, guard.ledger(run.wi),
-    { status: 'failed', reason: reason.slice(0, 1000), reason_kind: 'other' })
-    .catch(error => log(`Run summary of ${run.wi}: ${errorText(error)}`));
-  async function progress(run: Run, draftReason?: string) {
-    const id = claims.sessionID(run.wi);
-    if (!id) {
-      if (run.status === 'done') dropClones(run.wi);
-      return;
-    }
-    if (draftReason) {
-      await client.sessionEnd(run.wi, { session_id: id, status: 'draft', note: draftReason });
-      claims.forget(run.wi);
-      finishFailures.delete(run.wi);
-    } else if (run.status === 'active') {
-      // Failing now, the next claim check does it.
-      if (guard.ledger(run.wi).at(-1)?.change.kind === 'run.resumed') await attach(run.wi).catch(error => log(`Session of ${run.wi}: ${errorText(error)}`));
-      if (wrapsUp(run.step, (run.lane as Snapshot).header.steps)) await markWrapping(run.wi);
-      if (run.step) await client.writeAttrs(run.wi, { key: 'current_step', value: { step: run.step, machine, since: new Date().toISOString() } })
-        .catch(error => log(`Current step of ${run.wi}: ${errorText(error)}`));
-    } else if (run.status === 'needs_owner') {
-      const clean = ownerPaused(guard, run);
-      if (!clean && !c.plan().projects().includes(run.lane.project)) {
-        await client.sessionEnd(run.wi, { session_id: id, status: 'parked', note: unmapped(run.lane.project) });
-      } else {
-        // The hub never pauses a work item once its wrap report started: it stays wrapping while a person answers.
-        const { status } = await verifyHolder(run.wi, id, clean);
-        if (status !== 'wrapping' && !(clean && status === 'paused')) {
-          await client.sessionEnd(run.wi, { session_id: id, status: 'paused', clean_pause: clean });
-        }
-      }
-    } else {
-      const status = run.status === 'done' ? 'done' : 'failed';
-      try {
-        if (status === 'done') {
-          await client.sessionEnd(run.wi, { session_id: id, status: 'wrapping' });
-          await completeRun(client, machine, root, run, guard.ledger(run.wi));
-        } else {
-          const last = guard.ledger(run.wi).at(-1)!.change;
-          await summarizeFailure(run, last.kind === 'decision' ? last.why : '');
-        }
-        await client.sessionEnd(run.wi, { session_id: id, status, clean_pause: false });
-        await claims.forget(run.wi);
-        finishFailures.delete(run.wi);
-      } catch (error) {
-        finishFailures.set(run.wi, `关票失败：${errorText(error)}`);
-        throw error;
-      }
-      if (status === 'done') dropClones(run.wi);
-    }
-    station.sources.progress(hub, run.wi, { step: run.step, round: run.round, status: run.status });
-    // A closed ticket can unblock the next one.
-    if (run.status === 'done' || run.status === 'fail') void projects.rowFor(run.lane.project)?.driver.refresh();
-  }
   const tools = runTools({ root, hub, guard, sessions, mailbox, snapshot: claims.snapshot, pin: claims.pin,
     log, inject: () => stepHeader(),
     memberFailed: failure => { bus.publish(topics.run(hub, failure.wi), 'member.failed', failure); },
@@ -413,7 +218,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       const before = claims.projectOf(wi);
       const claim = await claims.claim(wi, signal).catch(async error => {
         // A claim kept from an earlier try that AIHub refuses now is forgotten: without a run here, the letters it took have no reader.
-        if (before !== undefined && claims.projectOf(wi) === undefined && !guard.list().some(run => run.wi === wi)) await lost(wi, before, neverOpened);
+        if (before !== undefined && claims.projectOf(wi) === undefined && !guard.list().some(run => run.wi === wi)) await progress.lost(wi, before, neverOpened);
         const submission = starts.submission(wi);
         const refusal = asPfError(error);
         if (submission && refusal?.code === 'CORE-409' && refusalReason(error) !== 'CLAIM_HELD') rejected(wi, submission.project, refusal, submission.at);
@@ -424,7 +229,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       if (missing.length) log(`daemon: claim ${wi}: no local clone under .repo/ for repo(s) ${missing.join(', ')} — the claim clones fresh`);
       return claim;
     },
-    progress, quota: quotaWait, async cancel(wi) {
+    progress: (run, draftReason) => progress.report(run, draftReason), quota: run => members.quotaWait(run), async cancel(wi) {
       await client.cancelWorkItem(wi);
       starts.cancel(wi);
       // Cancel already revoked the session. The guard's fail decision is local.
@@ -450,7 +255,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     },
     attrs: async (wi, patch, previous) => {
       for (const [key, value] of Object.entries(patch)) await client.writeAttrs(wi, { key, value, if: previous });
-    }, followups: client, wrapping: markWrapping, workItem: wi => client.getWorkItem(wi),
+    }, followups: client, wrapping: wi => progress.markWrapping(wi), workItem: wi => client.getWorkItem(wi),
     async project(project) {
       const repos = (await projectRepos(project)).map(({ name }) => ({ name, dir: join(workspace(project), '.repo', name), branch: 'main', target: 'main', base: '' }));
       return { repos, items: (await client.listWorkItems({ project }) ?? []).map(item => ({ ...item, content: item.content ?? undefined, attrs: item.attrs ?? undefined })), branch: repos[0]?.target ?? 'main' };
@@ -458,78 +263,13 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     forge: pullRequests({ run: async (repo, cmd, args, signal) => (await exec(cmd, args, { cwd: repo.dir, signal })).stdout.trim(),
       record: async input => { bus.publish(`wi/${hub}/${guard.get(input.wi).lane.project}`, 'landings.changed', { wi: input.wi }); } }),
   });
-  /** Moves a run whose claim is released out of the way of the next one, which checks out the hub ledger and task refs and must not reuse claim.json. */
-  async function setAside(wi: string) {
-    await guard.discard(wi, () => {
-      const dir = capsuleDir(root, wi), aside = `${dir}.quarantined.${Date.now()}`;
-      mkdirSync(aside);
-      // The frozen lane stays: this host may have no other copy. The ledger goes last: until then a restart finds the run and moves the rest.
-      for (const name of [...readdirSync(dir).filter(name => name !== 'lane' && name !== 'ledger.jsonl'), 'ledger.jsonl']) renameSync(join(dir, name), join(aside, name));
-    });
-    finishFailures.delete(wi);
-  }
-  /** The owner's words to a run whose claim is released. They are kept first, so no failed start loses them; the ticket then starts by itself, and its butler reads them in its first prompt. */
-  async function answerParked(run: Run, text: string, by: string | undefined) {
-    const { wi, lane: { project } } = run;
-    const { status, slug } = await client.getWorkItem(wi);
-    if (status !== 'ready') throw new PfError('DAEMON-409', '这张票已不在等开跑，可能被别的主机领走了，这句没有发出');
-    const ack = await mailbox.answer({ hub, project }, run, text, by, true);
-    // Written down before the old run goes: a restart then finishes what a crash cut off, and the queue starts the ticket.
-    starts.submit(wi, { project, slug: slug ?? wi, at: ack.at });
-    await setAside(wi);
-    station.sources.submitted(hub, project, wi);
-    starts.launch({ wi, project, slug });
-    return ack;
-  }
-  /** The owner's words kept for a ticket's next run here, which no butler has read. */
-  const keptAnswers = (wi: string, project: string) => mailbox.pending([`butler:${hub}/${project}`])
-    .map(({ message }) => message).filter(message => message.from === 'owner' && message.ref?.wi === wi);
-  /** Further words to a ticket that an answer put in line to start here: kept with the first, for the same prompt. */
-  async function answerMore(wi: string, text: string, by: string) {
-    const project = starts.list().find(row => row.wi === wi)?.project ?? '';
-    const first = keptAnswers(wi, project)[0]?.ref;
-    if (!first) {
-      const item = await client.getWorkItem(wi);
-      // Refused here, a ticket parked elsewhere stays parked: after the hub made it ready only a cancel would be left.
-      if (item.status === 'parked') await claims.prepare(item);
-      throw new PfError('DAEMON-409', `No step agent to wake for ${wi}`, new GoRawJSON(JSON.stringify({ reason: 'WAKE_BY_CLAIM' })));
-    }
-    return mailbox.answer({ hub, project }, { wi, step: first.step ?? '', round: 0, lane: { project }, status: 'needs_owner' }, text, by, true);
-  }
-  /** What must be opened before the owner's words can wake a run: its released claim (`parked`), or the owner's own pause (`paused`). */
-  function parkOf(run: Run): 'parked' | 'paused' | undefined {
-    if (run.awaiting === 'owner' && !claims.sessionID(run.wi)) return 'parked';
-    return ownerPaused(guard, run) ? 'paused' : undefined;
-  }
-  /** The owner's formal words to a run, with a question or without: they get a message id, and a run that waits for its owner goes on. */
-  async function answer(run: Run, text: string, by: string | undefined) {
-    const park = parkOf(run);
-    if (park === 'parked') return answerParked(run, text, by);
-    if (park && !await mayAttach(run.wi)) throw new PfError('DAEMON-409', 'The paused session has not been released for resume');
-    const ack = await mailbox.answer({ hub, project: run.lane.project }, run, text, by);
-    if (run.status === 'needs_owner') await tools.resume(run.wi);
-    return ack;
-  }
-  /** The page's answer to a run that waits without a question; undefined: no such run here. */
-  async function answerWaiting(wi: string, text: string) {
-    const run = guard.list().find(row => row.wi === wi);
-    if (!run && starts.list().some(row => row.wi === wi)) throw new PfError('DAEMON-409', '这张票正在重新开跑，这句没有发出');
-    if (!run) return;
-    if (!text.trim()) throw new PfError('CORE-400', 'Invalid message text.');
-    if (run.awaiting !== 'owner') throw new PfError('DAEMON-409', '这张票没在等你，没有发出');
-    admission(run.lane.project);
-    const park = parkOf(run);
-    // A retry finds the door its first try opened.
-    if (park === 'paused' || (park && (await client.getWorkItem(wi)).status === 'parked')) await openParkDoor({ hub: client }, wi, park, false);
-    return answer(run, text, undefined);
-  }
   const starts = ticketStarts({ root, claims, log, waitingForSlot, ticket: async wi => JSON.parse(String(await client.getWorkItemRaw(wi))),
     open: (wi, signal) => tools.call({ kind: 'user' }, '/run/start', { wi }, AbortSignal.any([controller.signal, signal])),
     admission: project => admission(project), stopping: () => controller.signal.aborted,
     opened: wi => guard.list().some(run => run.wi === wi && !returnedToDraft(run)),
     changed: ({ wi, project }, error) => { bus.publish(topics.wi(hub, project), 'ticket.start_failed', { wi, error }); },
     gone({ wi, project, slug }) {
-      const words = keptAnswers(wi, project).map(({ text }) => `「${text}」`).join('');
+      const words = answers.keptAnswers(wi, project).map(({ text }) => `「${text}」`).join('');
       if (!words) return;
       const at = new Date().toISOString(), reason = `这张票已不在等开跑，可能被别的主机领走了。你的答复没有送到：${words}`;
       void mailbox.ingest({ id: `answer-lost:${hub}:${wi}:${at}`, from: 'user:owner@localhost', to: 'user:owner@localhost',
@@ -538,8 +278,19 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     } });
   const projects = projectDrivers(c, station, guard, tokens, root, handbook, settings, { starts, taking: wi => manual.taking(wi),
     park: ({ wi, step, round }, why, question) => tools.call({ kind: 'user' }, '/run/decide', { wi, action: 'park', why, question, expect: { step, round } }) });
+  const link: Link = { c, station, root, guard, claims, manual, tools, starts, projects, workspace, admission };
+  const members = ticketMembers(link);
+  const progress = ticketProgress(link);
+  const answers = ticketAnswers(link, progress);
+  const views = ticketViews(link, members, progress);
+  const checks = revalidation({ root, guard, claims, log, lost: progress.lost, async verify(wi, id) {
+    const holder = await progress.verifyHolder(wi, id);
+    if (holder.matches && holder.status === 'paused') await guard.whileActive(wi, () => progress.attach(wi));
+    return holder;
+  } });
+  const recoverRuns = runRecovery(link, { progress, answers, checks, lanes, settings, signal: controller.signal });
   guard.onChange(event => {
-    if (!('removed' in event) && !returnedToDraft(event) && parkOf(event) !== 'parked') starts.drop(event.wi);
+    if (!('removed' in event) && !returnedToDraft(event) && answers.parkOf(event) !== 'parked') starts.drop(event.wi);
     projects.syncTicket(event);
     cleanupEndedTicket(mailbox, hub, event, log);
     station.recheckTicket(hub, event.wi);
@@ -562,86 +313,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   let verifying: Promise<number> | undefined;
   let queries: Promise<void> | undefined;
   async function recover() {
-    const tickets: string[] = [];
-    if (existsSync(root)) for (const wi of readdirSync(root)) {
-      if (wi.includes('.quarantined.')) continue;
-      const dir = capsuleDir(root, wi);
-      if (!existsSync(join(dir, 'ledger.jsonl'))) continue;
-      await reapOrphans({ wi, daemonID: machine, capsuleDir: dir });
-      tickets.push(wi);
-    }
-    // Recovery can publish and resume sessions. Check ownership before replaying the ledger.
-    await checks.verify(tickets, true);
-    const pending = new Set(claims.pending());
-    for (const wi of new Set([...tickets, ...pending])) {
-      const session = claims.sessionID(wi);
-      if (!session) continue;
-      const dir = capsuleDir(root, wi);
-      // A crash after the rename can leave the claim journal one write behind.
-      if (!existsSync(dir) && checks.released(wi).known) {
-        pending.delete(wi);
-        await letGo(wi, false);
-        continue;
-      }
-      const opened = guard.ledger(wi)[0]?.change;
-      const steps = opened?.kind === 'run.opened' ? opened.lane.header.steps : [];
-      const files = ['LANE.md', ...steps.flatMap(step => step.brief ? [step.brief] : [])];
-      const missing = files.map(file => join(dir, 'lane', file)).find(path => !existsSync(path));
-      if (!missing) continue;
-      pending.delete(wi);
-      if (!opened) await reapOrphans({ wi, daemonID: machine, capsuleDir: dir });
-      let quarantine = '';
-      const note = existsSync(dir) ? `lane snapshot missing: ${missing}` : `capsule missing: ${dir}`;
-      // Replay publishes the worktree. Keep a damaged copy out of both replay and the next checkout.
-      await guard.discard(wi, () => { quarantine = quarantineCapsule(root, wi); });
-      // The local ledger and artifacts can be ahead of the last push at the time of the crash.
-      if (opened?.kind === 'run.opened') {
-        try {
-          const { lane_pin } = opened.lane as Snapshot;
-          await lanes.snapshot(lane_pin.name, join(quarantine, 'lane'), lane_pin);
-          const gitDir = join(cfg.dataDir, 'git', `${wi}.git`);
-          const remoteURL = `${cfg.gitRemoteBase.replace(/\/$/, '')}/${wi}.git`;
-          const opts = { workItemID: wi, username: wi, secret: session, gitDir, capsuleDir: quarantine, remoteURL };
-          await gitops.clearIndexLocks(wi, gitDir, quarantine);
-          const { err, pushed } = await gitops.commitPush(controller.signal, opts, `Checkpoint ${wi} before parking`);
-          if (err) throw err;
-          await gitops.pushTaskWIP(opts, true, pushed);
-        } catch (error) { log(`daemon: checkpoint ${wi} in ${quarantine}: ${errorText(error)}`); }
-      }
-      try {
-        await client.sessionEnd(wi, { session_id: session, status: 'parked', note });
-        await letGo(wi, !!opened);
-        bus.publish(`run/${hub}/${wi}`, 'capsule_missing', { wi, note });
-      } catch (error) {
-        const refusal = asPfError(error);
-        const stale = refusal?.code === 'CORE-403' && refusal.extra && JSON.parse(refusal.extra.text)?.reason === 'STALE_SESSION';
-        if (refusal?.code === 'CORE-404' || stale) await letGo(wi, !!opened);
-        log(`daemon: park ${wi}: ${errorText(error)}`);
-      }
-    }
-    await guard.recover();
-    for (const run of guard.list()) {
-      const { wi, lane: { project } } = run;
-      if (starts.submission(wi) && parkOf(run) === 'parked') { await setAside(wi); continue; }
-      if (!c.plan().projects().includes(project)) {
-        if (active(run)) {
-          await guard.apply(wi, { kind: 'decision', action: 'park', why: unmapped(project) }, run);
-          await checks.verify([wi], true);
-        }
-      } else if (ownerPaused(guard, run) && !c.executionDisabled() && !station.disabled(workspace(project))) {
-        // Only the caller can clear the operator pause while the holder is down.
-        if (await mayAttach(wi).catch(error => { log(errorText(error)); return false; })) await tools.resume(wi);
-      }
-    }
-    for (const wi of pending) {
-      if (guard.list().some(run => run.wi === wi)) continue;
-      const project = claims.projectOf(wi);
-      if (project === undefined) continue;
-      // Without its settings the project has no ticket butler to hand the run to; its program starts the ticket later.
-      const unread = await settings(project).then(() => undefined, errorText);
-      if (unread === undefined) starts.launch({ wi, project });
-      else starts.wait(wi, unread);
-    }
+    await recoverRuns();
     await manual.load();
     await catalogue();
     await syncStepAgentDir(stepAgent);
@@ -685,62 +357,6 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     await Promise.all([projects.stop(), verifying?.catch(error => log(errorText(error)))]);
     await Promise.all([analysis.close(), guard.close(), queries]);
   }
-  function activityRows() {
-    return guard.list().filter(run => active(run) || (run.awaiting === 'owner' && claims.sessionID(run.wi))).map(run => {
-      const session = run.session ? sessions.store.sessions.get(run.session) : undefined;
-      const model = session?.requested?.model;
-      const started = run.session && guard.ledger(run.wi).findLast(({ change }) =>
-        change.kind === 'step.started' && change.session === run.session)?.at;
-      return { wi: run.wi, state: active(run) ? 'running' : 'paused', step: run.step, round: startsOf(guard.ledger(run.wi), run.step), harness: session?.harness, step_started_at: started,
-        model: model?.provider ? `${model.provider}/${model.id}` : model?.id, throttled: false };
-    });
-  }
-  function statusJobs(): cli.StatusJob[] {
-    // A butler waiting on a reply retains its session, not an execution job.
-    const jobs = activityRows().flatMap(job => {
-      const run = guard.get(job.wi);
-      if (job.state === 'paused' && !ownerPaused(guard, run)) return [];
-      const id = run.session;
-      const progress = id && sessions.progress(id);
-      const slug = typeof run.lane.slug === 'string' ? run.lane.slug : undefined;
-      return [{ work_item_id: job.wi, ...(slug && { slug }), status: job.state, candidate: job.model,
-        session_fingerprint: job.state === 'paused' ? pausedFingerprints.get(job.wi) : undefined,
-        ...(progress && { step_age_sec: progress.ageSec, last_work_ago_sec: progress.lastWorkAgoSec }) }];
-    });
-    return [...jobs,
-      ...manual.list().map(row => ({ work_item_id: row.work_item_id, slug: row.slug, status: row.state === 'held' ? 'running' : row.state }))];
-  }
-  async function cardFacts(): Promise<LocalCardFacts> {
-    const mapped = c.plan().projects();
-    const questionRows = await mailbox.for({ kind: 'user' }, { hub, project: mapped[0] ?? '' }).inbox('owner', { unread: true });
-    const questions = [...new Set(questionRows.flatMap(m => m.hub === hub && m.project !== undefined && m.ref?.wi ? [m.ref.wi] : []))];
-    return {
-      runs: guard.list().map(run => localRunFacts(run, guard.ledger(run.wi), {
-        claimed: claims.sessionID(run.wi) !== undefined,
-        projectMapped: mapped.includes(run.lane.project),
-        gated: slots.gate.snapshot().waiting.some(row => row.wi === run.wi && !row.exclusive),
-        quota: quotaWait(run),
-        butler: projects.rowFor(run.lane.project, run.wi)?.view(),
-        ...(finishFailures.has(run.wi) ? { finishReason: finishFailures.get(run.wi)! } : {}),
-      })),
-      manual: manual.list().map(row => ({ wi: row.work_item_id, project: row.project, slug: row.slug, state: row.state })),
-      submitted: pendingStarts().map(({ at: _at, ...row }) => row),
-      questions,
-      queues: mapped.map(project => {
-        const row = projects.rows.get(project), closed = projects.unread.get(project)?.reason ?? (row ? undefined : starts.refusal(project));
-        return { project, auto: row?.autoStart ?? false, ...(closed && { closed }), ...row?.driver.queue() };
-      }),
-    };
-  }
-  /** The tickets this host is to run and has not opened, less those a person holds by hand. */
-  function pendingStarts() {
-    const manually = new Set(manual.list().map(row => row.work_item_id));
-    return starts.list().filter(row => !manually.has(row.wi));
-  }
-  function submittedJobs(): cli.SubmittedJob[] {
-    return pendingStarts().flatMap(row => row.at !== undefined && row.slug !== undefined
-      ? [{ work_item_id: row.wi, slug: row.slug, project: row.project, submitted_at: row.at, waiting_for_slot: row.waiting }] : []);
-  }
   async function recheck() {
     let released = 0;
     await manual.reconcile(wi => { checks.manualGone(wi); released++; });
@@ -749,44 +365,17 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   function verify() {
     return verifying ??= recheck().finally(() => { verifying = undefined; });
   }
-  function directory(): DirectoryContribution {
-    const plan = c.plan();
-    const mappings = plan.workspaces().map(workspacePath => {
-      const state = station.workspaceState?.(workspacePath);
-      return { cell: hub, workspace: workspacePath, projects: plan.projectsOf(workspacePath) ?? [],
-        ...((state === 'disabled' || station.disabled(workspacePath)) && { disabled: true }),
-        ...(state === 'deleted' && { deleted: true }) };
-    });
-    const executions = guard.list().map(run => {
-      let workspacePath: string | undefined;
-      try { workspacePath = workspace(run.lane.project); } catch { workspacePath = undefined; }
-      return directoryExecution(run, hub, workspacePath, guard.members(run.wi));
-    });
-    const butlerRows = [...projects.tickets.values()].flatMap(tickets => [...tickets.values()]);
-    const butlers = butlerRows.map(row => {
-      const view = row.view();
-      return { cell: view.cell, project: view.project, generation: view.generation,
-        wi: view.wi,
-        ...(view.sessionId && { session: view.sessionId }), state: view.state,
-        ...(view.harness && { harness: view.harness }), ...(view.model && { model: view.model }),
-        ...(view.cwd && { workspace: view.cwd }) };
-    });
-    return { cell: hub, mappings, executions, butlers };
-  }
-  return { root, client, hub, guard, tools, quotaOf, manual, projects, claims, tasks, analysis, held, activityRows, statusJobs, submittedJobs, cardFacts, verify,
-    starts, lanes, recover, reconcile, stop, workspace, machine, settings, directory, memberMailbox: memberMail,
+  return { root, client, hub, guard, tools, quotaOf: members.quotaOf, manual, projects, claims, tasks, analysis, ...views, verify,
+    starts, lanes, recover, reconcile, stop, workspace, machine, settings, directory: members.directory, memberMailbox: members.mailbox,
+    projectOf: members.projectOf,
     /** Makes sure the ticket has a capsule here, for words kept in it before it runs. */
     async placeCapsule(wi: string) {
       if (existsSync(join(root, wi))) return;
       const item = await client.getWorkItem(wi);
       placeCapsule(root, workspace(item.project), item);
     },
-    ownerAnswerRecorded(wi: string) {
-      const run = guard.list().find(row => row.wi === wi);
-      if (!run) return;
-      projects.rowFor(run.lane.project, run.wi)?.driver.ownerReady();
-    },
-    admission, mayAttach, submit, retryClaimed, parkOf, answer, answerMore, answerWaiting, released: checks.released,
+    admission, mayAttach: progress.mayAttach, submit, retryClaimed, parkOf: answers.parkOf, answer: answers.answer, answerMore: answers.answerMore,
+    answerWaiting: answers.answerWaiting, ownerAnswerRecorded: answers.ownerAnswerRecorded, released: checks.released,
     turnLimits() {
       const { silenceWindowMs, toolWindowMs, modelErrorGraceMs } = cfg.supervision;
       // The guard owns the lane budget, which can exceed the host timeout.
@@ -795,24 +384,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     },
     /** The projects a session's workspace is bound to here. */
     projectsAt: (cwd: string) => c.plan().projectsOf(c.plan().matchWorkspace(cwd)) ?? [],
-    projectOf(id: string) {
-      const session = sessions.store.sessions.get(id);
-      if (session?.butler?.cell === hub) return session.butler.project;
-      for (const run of guard.list()) {
-        if (run.session === id || guard.ledger(run.wi).some(({ change }) => change.kind === 'step.started' && change.session === id)) return run.lane.project;
-      }
-      const memberProject = projectOfMember(guard, id);
-      if (memberProject) return memberProject;
-      // A step works in a workspace that several connections or projects can share: only its ticket tells its project.
-      if (session && !session.dispatch) return c.plan().projectsOf(c.plan().matchWorkspace(session.cwd))?.[0];
-    },
     max: () => slots.hubMax(hub), setMax(n: number) { slots.setHubMax(hub, n); },
-    pending() {
-      const ids = new Set([...slots.waitingJobs(hub), ...claims.pending()]);
-      // Only count submitted work still ready here, not tickets taken by another station.
-      for (const { driver } of projects.rows.values()) for (const wi of driver.claimable()) if (starts.submission(wi)) ids.add(wi);
-      return ids.size;
-    },
     startQueries() {
       const { office } = station;
       queries ??= inboxLoop(client, machine, root, guard, controller.signal, log, office && {

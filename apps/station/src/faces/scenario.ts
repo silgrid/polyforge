@@ -9,7 +9,8 @@ import { PfError, failure } from '@polyforge/kernel';
 import type { Bus } from '@polyforge/events';
 import { butlerAddress, createDirectory, localAddress, type Content, type LocalAddress,
   type MailPrincipal, type Project, type createMailbox } from '@polyforge/messaging';
-import { localAction, localFilter, localList, scenarioLocalContext } from '../local.ts';
+import { localAction, localFilter, localList } from '@polyforge/messaging/station';
+import { scenarioLocalContext } from '../local.ts';
 import { pollEvents } from '../events.ts';
 
 type Caller = Principal & { session?: string; wi?: string };

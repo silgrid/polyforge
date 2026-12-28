@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { LANE_FORMAT, type LaneHeader } from '@polyforge/contract';
 import { createMailbox } from '@polyforge/messaging';
-import { memberMailboxPort } from '../../src/station/connect.ts';
+import { memberMailboxPort } from '../../src/station/members.ts';
 import { world } from './world.ts';
 
 const header: LaneHeader = { format: LANE_FORMAT, summary: 'WakeMail', lane: 'wake', steps: [
