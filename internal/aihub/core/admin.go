@@ -345,11 +345,11 @@ type HeartbeatProof struct {
 	CallerID string
 	Signed   bool
 	KeyB64   string // the key the signature verified against
-	// Commit records the signature in the server's anti-replay cache and
-	// answers nil when it was fresh. It runs once, immediately before the
-	// write: a refused beat must not burn its signature (an eligible caller
-	// may retry with the same body and second), and an accepted one can never
-	// be replayed byte-for-byte.
+	// Commit records the signature in the server's anti-replay cache; its error
+	// is the refusal (a replay, or a machine over its quota). It runs once,
+	// immediately before the write: a refused beat must not burn its signature
+	// (an eligible caller may retry with the same body and second), and an
+	// accepted one can never be replayed byte-for-byte.
 	Commit func() error
 }
 

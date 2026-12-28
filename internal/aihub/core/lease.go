@@ -602,6 +602,7 @@ func waiterPosition(q leaseStmt, kind, key string, seq int64) (int, error) {
 	return n, err
 }
 
+// heldGrant never carries the plaintext token.
 func heldGrant(h *leaseHolder) *LeaseGrant {
 	return &LeaseGrant{Kind: h.kind, Key: h.key, RequestID: h.requestID,
 		Status: LeaseStatusHeld, HeldSince: stamp(h.acquiredAtNS), ExpiresAt: stamp(h.expiresAtNS)}

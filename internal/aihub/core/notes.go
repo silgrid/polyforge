@@ -16,8 +16,8 @@ import (
 	"github.com/silgrid/polyforge/internal/common/secretpat"
 )
 
-// noteSessionStatuses are the statuses in which the session holder may write
-// and mark notes: the wrap marks them.
+// noteSessionStatuses are the statuses in which the session holder may write and
+// mark notes: wrapping too, as the wrap marks them.
 var noteSessionStatuses = []string{api.StatusRunning, api.StatusPaused, api.StatusWrapping}
 
 var noteListMax = 500

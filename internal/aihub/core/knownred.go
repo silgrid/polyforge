@@ -40,6 +40,8 @@ func checkKnownRedWaiver(attrs, stored map[string]any) error {
 		"attrs %s.%s is written by a maintainer's waiver only (POST /work-items/{id}/known-red/waive)", knownRedKey, knownRedWaiverKey)
 }
 
+// keepKnownRedWaiver: a lane's own rewrite of the known red never drops the
+// stored waiver.
 func keepKnownRedWaiver(stored map[string]any, value any) any {
 	next, ok := value.(map[string]any)
 	if !ok {

@@ -61,7 +61,8 @@ func sharedProjectsSQL(projects, a, b string) string {
 
 // ReportAgents replaces what the directory holds of machineID's sessions: one
 // missing from the report is closed, one registered on another machine of the
-// same operator moves here, one on another person's machine is refused alone.
+// same operator moves here, and one on another person's machine is refused
+// without failing the rest.
 func (m *AdminManager) ReportAgents(machineID, operatorID string, req api.AgentsReport) (*api.AgentsReported, error) {
 	active := make([]string, len(req.Agents))
 	for i, a := range req.Agents {

@@ -25,7 +25,7 @@ type WorkstationInitRequest struct {
 	KeyName     string
 	// UserID, when set, is the id the user must have, or the call is refused:
 	// deleting the built-in hub's data makes a new store for the same
-	// administrator, whose id other records name. Empty makes a fresh id.
+	// administrator, to whose id the host stays bound. Empty makes a fresh id.
 	UserID string
 }
 

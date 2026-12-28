@@ -604,6 +604,7 @@ func loadAttrsTx(tx txExecer, wiID string) (map[string]any, error) {
 	return attrs, nil
 }
 
+// setParkedSealTx records the seal when head is set, else clears it if clear.
 func setParkedSealTx(tx txExecer, wiID, head, machine string, clear bool) error {
 	if head == "" && !clear {
 		return nil

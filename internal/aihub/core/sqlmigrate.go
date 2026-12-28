@@ -97,6 +97,8 @@ type sqlQueryer interface {
 	QueryRow(query string, args ...any) *sql.Row
 }
 
+// ProbeSQLVersion errs on any answer but a non-negative integer, as deploy.sh
+// refuses it.
 func ProbeSQLVersion(q sqlQueryer, v SQLVersion) (int64, error) {
 	var val any
 	if err := q.QueryRow(v.Probe).Scan(&val); err != nil {

@@ -138,6 +138,7 @@ func (m *WIManager) ReadyQueue(project string) (*ReadyQueue, error) {
 	return m.readyQueue(project, false, nil)
 }
 
+// ReadyQueueItems never reads the running and paused rows and their bodies.
 func (m *WIManager) ReadyQueueItems(project string) (*ReadyQueue, error) {
 	return m.readyQueue(project, true, nil)
 }

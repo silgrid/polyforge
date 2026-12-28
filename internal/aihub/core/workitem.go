@@ -1042,7 +1042,9 @@ func (m *WIManager) PatchJudged(idOrSlug string, fields map[string]json.RawMessa
 		sets, args = append(sets, "assignee=?"), append(args, nullableString(v))
 	}
 	if bp != nil || pinPatched {
-		// The lane pin freezes with the bundle: the same gate.
+		// Judged on this transaction's snapshot: on the store's single connection no
+		// claim or child create interleaves before the write below. The lane pin
+		// freezes with the bundle: the same gate.
 		if err := diagnoseR2Window(tx, id); err != nil {
 			return nil, err
 		}

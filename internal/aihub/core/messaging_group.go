@@ -119,9 +119,8 @@ func (m *AdminManager) CreateGroup(callerID string, req api.CreateGroup) (*api.C
 	return m.conversationRow(callerID, id)
 }
 
-// AddGroupMembers: only the group's creator adds. The creator is checked before
-// the listed ids, so nobody else learns which ids exist; a listed user already
-// in the group is skipped.
+// AddGroupMembers: only the group's creator adds, checked before the listed ids.
+// A listed user already in the group is skipped.
 func (m *AdminManager) AddGroupMembers(callerID, convID string, req api.AddMembers) (*api.Conversation, error) {
 	if len(req.Members) == 0 {
 		return nil, Fail(api.ErrCoreBadInput, "", "members is required")
