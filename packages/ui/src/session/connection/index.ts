@@ -149,7 +149,7 @@ export class Workstation {
         throw new Error(`${harnessLabel(installation.id)} 尚未就绪，请查看模型设置中的安装状态。`);
       }
       this.requireHarness(state, harness);
-      const session = await state.api.create(harness, (input.cwd as string).trim());
+      const session = await state.api.create(harness, (input.cwd as string).trim(), input.replaces as string | undefined);
       state.sessions.set(session.id, session);
       return session;
     }

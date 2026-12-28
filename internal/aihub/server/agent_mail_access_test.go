@@ -551,6 +551,7 @@ func TestAgentDirectory(t *testing.T) {
 	wi := newRunningWI(t, e, "m-b")
 	e.sql(t, `UPDATE work_items SET updated_at='2030-01-01T02:30:00Z' WHERE id=?1`, wi)
 	butler := "butler:" + wi
+	b.runs(t, "2030-01-01T00:00:00Z", api.MachineLiveJob{WI: wi, State: "running", Public: true})
 
 	var list api.AgentsList
 	a.person().must(t, "GET", "/api/v1/agents?limit=10", nil, &list)
@@ -623,4 +624,81 @@ func (e *srvEnv) slugSeq(t *testing.T, wi string) string {
 		t.Fatal(err)
 	}
 	return seq
+}
+
+func (h mailHost) runs(t *testing.T, asOf string, jobs ...api.MachineLiveJob) {
+	t.Helper()
+	h.must(t, "POST", hbPath, map[string]any{"machine_id": h.machine, "live": api.MachineLive{AsOf: asOf, Jobs: jobs}}, nil)
+}
+
+func TestButlerIsListedOnItsHostsWord(t *testing.T) {
+	e, a, b := mailPeople(t)
+	a.reports(t, "sa")
+	id, key := memberUser(t, e, "stranger", "")
+	stranger := newMailHost(t, e, id, key, "m-s")
+	wi, other := newRunningWI(t, e, "m-b"), newRunningWI(t, e, "m-b")
+	butler := "butler:" + wi
+	e.sql(t, `UPDATE work_items SET updated_at='2030-01-01T00:00:00Z' WHERE id=?1`, wi)
+	e.sql(t, `UPDATE work_items SET updated_at='2029-01-01T00:00:00Z', bundle_name='session' WHERE id=?1`, other)
+	finds := func(when string, h mailHost, query, want string) {
+		t.Helper()
+		if got := h.directory(t, query); got != want {
+			t.Fatalf("%s: %s finds %q with %q, want %q", when, h.machine, got, query, want)
+		}
+	}
+
+	finds("before a heartbeat", a, "machine=m-b", "")
+	b.runs(t, "2026-12-28T10:00:00Z", api.MachineLiveJob{WI: wi, State: "running"})
+	finds("not public", a, "machine=m-b", "")
+	finds("not public", b, "machine=m-b", butler)
+	finds("not public, by its ticket", a, "wi="+wi, butler)
+	finds("not public, by its ticket", stranger, "wi="+wi, "")
+	a.writes(t, "agent:sa", butler, "still reaches it")
+	if got := b.waiting(t); got != butler+"<still reaches it" {
+		t.Fatalf("the ticket's host is brought %q", got)
+	}
+
+	b.runs(t, "2026-12-28T10:00:01Z", api.MachineLiveJob{WI: wi, State: "running", Public: true})
+	finds("public", a, "machine=m-b", butler)
+	finds("public", stranger, "", "")
+	b.runs(t, "2026-12-28T10:00:02Z", api.MachineLiveJob{WI: wi, State: "running"})
+	finds("private again", a, "machine=m-b", "")
+
+	b.runs(t, "2026-12-28T10:00:03Z", api.MachineLiveJob{WI: wi, State: "running", Public: true})
+	e.ticketAt(t, wi, api.StatusWrapping, "m-b")
+	b.runs(t, "2026-12-28T10:00:04Z")
+	finds("wrapping up", a, "machine=m-b", "")
+	finds("wrapping up", b, "machine=m-b", butler)
+
+	b.runs(t, "2026-12-28T10:00:05Z", api.MachineLiveJob{WI: other, State: "running", Public: true})
+	finds("a ticket a session works", a, "machine=m-b", "")
+	finds("a ticket a session works", b, "wi="+other, "")
+}
+
+func TestFirstWordsAreTheirOwnersAlone(t *testing.T) {
+	_, a, b := mailPeople(t)
+	a.must(t, "PUT", reportPath, api.AgentsReport{Agents: []api.AgentRow{{ID: "sa", Projects: []string{"alpha"}, AutoName: "typed first",
+		Public: true, LastActiveAt: "2030-01-01T00:00:00Z"}}}, nil)
+	b.reports(t, "sb")
+	a.writes(t, "agent:sa", "agent:sb", "a letter")
+
+	for _, c := range []struct {
+		who                mailHost
+		name, found, party string
+	}{{a, "typed first", "agent:sa", "typed first"}, {b, "", "", ""}} {
+		var list api.AgentsList
+		c.who.person().must(t, "GET", "/api/v1/agents?machine=m-a", nil, &list)
+		if len(list.Agents) != 1 || list.Agents[0].Name != c.name {
+			t.Fatalf("%s reads the directory %+v, want the name %q", c.who.machine, list.Agents, c.name)
+		}
+		if got := c.who.directory(t, "q=typed"); got != c.found {
+			t.Fatalf("%s finds %q by the first words, want %q", c.who.machine, got, c.found)
+		}
+		if rounds := c.who.rounds(t, "").Conversations; len(rounds) != 1 || rounds[0].From.AgentName != c.party {
+			t.Fatalf("%s reads the rounds %+v, want the name %q", c.who.machine, rounds, c.party)
+		}
+	}
+	if in := b.inbox(t).Messages; len(in) != 1 || in[0].FromAgentName != "" {
+		t.Fatalf("the letter arrives as %+v", in)
+	}
 }

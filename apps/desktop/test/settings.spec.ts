@@ -102,7 +102,7 @@ test.beforeEach(async ({ page }, info) => {
   originalConfigHome = process.env.XDG_CONFIG_HOME;
   process.env.XDG_CONFIG_HOME = configHome;
   station = settingsStation(cwd, configHome);
-  service = createSettingsService({ pf: station.pf, cwd, selectPi: () => bin });
+  service = createSettingsService({ pf: station.pf, cwd, state: cwd, selectPi: () => bin });
   rejectReads = false;
   expect((await page.request.post(`${origin}/__fixture/reset`, { data: {} })).ok()).toBe(true);
 });
@@ -211,7 +211,7 @@ test('此主机 signs a browser out from its last row after asking @host30', asy
   await openWorkstationPage(page);
   await expect(settings(page).getByRole('button', { name: /断开连接|退出主机|退出登录|刷新配置/ })).toHaveCount(0);
   const login = settings(page).getByRole('region', { name: '连接', exact: true });
-  await expect(login.locator('.pf-set-row-label')).toHaveText(['名称', '地址', '版本', '此浏览器']);
+  await expect(login.locator('.pf-set-row-label')).toHaveText(['名称', '地址', /^会话公开给队友/, '版本', '此浏览器']);
   const signOut = login.getByRole('button', { name: '退出此浏览器', exact: true });
   const confirm = page.getByRole('dialog', { name: '退出此浏览器？', exact: true });
   await signOut.click();
@@ -479,7 +479,7 @@ test('此主机 shows the host and its version in one card, and none of the Harn
   await goToSettings(page, '此主机');
   await expect(settings(page).locator('.pf-settings-page:not([hidden]) .pf-settings-page-head h2')).toHaveText(/^127\.0\.0\.1:\d+已连接$/);
   const record = settings(page).getByRole('region', { name: '连接', exact: true });
-  await expect(record.locator('.pf-set-row-label')).toHaveText(['名称', '地址', '版本', '此浏览器']);
+  await expect(record.locator('.pf-set-row-label')).toHaveText(['名称', '地址', /^会话公开给队友/, '版本', '此浏览器']);
   await expect(record.locator('.pf-set-row').nth(1)).toHaveText(/127\.0\.0\.1:\d+$/);
   await expect(settingsGroup(page, '主机').getByRole('button', { name: '此主机', exact: true })).toBeVisible();
   await expect(settings(page).getByRole('button', { name: '添加远程主机' })).toHaveCount(0);

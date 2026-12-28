@@ -69,6 +69,9 @@ function ShownHost({ props, target, navigate, hosts }: {
         <SettingRow label={copy.name}><span>{shown?.name ?? workstation.name}</span></SettingRow>
         <SettingRow label={copy.address}><code>{workstation.address}</code></SettingRow>
       </>}
+      {props.publicSessions !== undefined && <SettingRow label={copy.sharing} help={copy.sharingHelp}>
+        <InlineSwitch label={copy.sharing} layout="bare" checked={props.publicSessions} onChange={props.onSetPublicSessions} />
+      </SettingRow>}
       {!phone && <>{bundle}{signOut}{refreshed}</>}
     </SettingsSection>}
     {phone && workstation && <SettingsSection id="versions" title={copy.versions} actions={refresh}>

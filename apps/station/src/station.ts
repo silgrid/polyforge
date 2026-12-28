@@ -12,7 +12,7 @@ import { hostTlsPaths } from '@polyforge/host';
 import type { Adapter } from '@polyforge/session/host';
 import { authorize } from '@polyforge/identity';
 import { accountProviders, createHarnessAccounts, createHarnessQuota, createAntigravityAdapter } from '@polyforge/session/host';
-import { createClientState, type Config, createHarnessEnv, createModelConnections, piVariables } from '@polyforge/settings/host';
+import { createClientState, type Config, createHarnessEnv, createModelConnections, piVariables, readPublicSessions } from '@polyforge/settings/host';
 import { createSettingsService } from './settings/settings-service.ts';
 import { createPiAdapter, createClaudeAdapter, createSessionDefaults, createSubagentSettings } from '@polyforge/session/host';
 import { workspacePlaceId, type WorkspacePlace, hostPorts, isPreviewTarget, isFilesPath } from '@polyforge/files';
@@ -177,10 +177,10 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
   void subagentSettings.refresh();
   const home = homedir();
   const sessionSkills = config.skill ? linkSessionSkills({ skill: config.skill, home }) : Promise.resolve([]);
-  const settings = createSettingsService({ pf, cwd: workspace,
+  const settings = createSettingsService({ pf, cwd: workspace, state,
     selectPi: () => executable('pi'), catalogClaude: cwd => adapters.claude.catalog?.(cwd),
     catalogAgy: cwd => adapters.antigravity.catalog?.(cwd), piConnectionNames,
-    engineIssue: config.engineDown, onCellsChanged: () => workspaces.invalidate() });
+    engineIssue: config.engineDown, onCellsChanged: () => workspaces.invalidate(), onSharingChanged: () => services.office.sessionsChanged() });
   const launch = runtime?.launch;
   const stepAdapters: Partial<Record<Harness, Adapter>> = {
     ...(launch?.piBin && { pi: createPiAdapter(() => launch.piBin) }),
@@ -200,6 +200,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
       disabledAt: cwd => workspaces.disabledAt(cwd), deletedAt: cwd => workspaces.deletedAt(cwd), roots },
     busyOutside: path => workspaceShell.openIn(path),
     initialOptions: harness => sessionDefaults.initialOptions(harness),
+    publicByDefault: () => readPublicSessions(state),
     onEnd: id => events.endSession(id),
     onFork: fork => { forks.add(fork); void fork.finally(() => forks.delete(fork)).catch(() => {}); },
   }, bus, runtime?.log, launch?.maxConcurrentJobs || undefined);

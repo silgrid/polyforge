@@ -155,11 +155,12 @@ test('no early beat cuts a failure backoff short', T, async (t) => {
   for (let i = 1; i < fails.length; i++) assert.ok(fails[i]! - fails[i - 1]! >= 70, `gap ${fails[i]! - fails[i - 1]!} ms`);
 });
 
-test('liveKey keys each job by (wi, state, step, harness) in a stable order; liveDrain names the Cell\'s drain', T, () => {
+test('liveKey keys each job by (wi, state, step, harness, public) in a stable order; liveDrain names the Cell\'s drain', T, () => {
   const a = [job('wi_b', 'running', 'x'), job('wi_a', 'paused', 'y')];
   const b = [{ ...job('wi_a', 'paused', 'y'), model: 'm', throttled: true }, job('wi_b', 'running', 'x')];
   assert.equal(liveKey(a), liveKey(b), 'order and fields outside the key do not move it');
   assert.notEqual(liveKey(a), liveKey([job('wi_b', 'running', 'x'), job('wi_a', 'paused', 'z')]));
+  assert.notEqual(liveKey([job('wi_a', 'running')]), liveKey([{ ...job('wi_a', 'running'), public: true }]));
   assert.equal(liveKey([]), '');
 
   const tc = testHubContext({ dataDir: '/nonexistent-live-drain' });

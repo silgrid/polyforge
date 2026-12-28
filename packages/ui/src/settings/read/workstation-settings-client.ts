@@ -10,7 +10,7 @@ import type { Method } from '../../kit/http-outcome.ts';
 type SectionChange = { cas: string } & (
   | { kind: 'host'; patch: Patch<HostConfig> }
   | { kind: 'hub'; id: string; patch: Patch<Pick<HubSection, 'heartbeat_every'>> });
-type SettingsSnapshot = Pick<SettingsProps, 'cells' | 'canAddCells' | 'tiers' | 'capacity' | 'stepTimeout' | 'stallWindow' |
+type SettingsSnapshot = Pick<SettingsProps, 'cells' | 'canAddCells' | 'tiers' | 'capacity' | 'stepTimeout' | 'stallWindow' | 'publicSessions' |
   'harnessDefaults' | 'harnessCatalogs' | 'piAuthorizations' | 'failures' | 'issues' | 'bundleVersion'> & {
   version?: string;
   config?: { host: Snapshot<HostConfig>; hub: Record<string, Snapshot<HubSection>>; workspace: Record<string, Snapshot<WorkspaceSection>> };
@@ -170,6 +170,10 @@ export function useWorkstationSettings(scope: string | undefined, active: boolea
     const result = await writeHost({ kind: 'host-capacity', ...input });
     await update(snapshot => ({ ...snapshot, capacity: result.capacity as SettingsCapacity }));
   } : undefined;
+  const onSetPublicSessions: SettingsViewProps['onSetPublicSessions'] = current?.snapshot ? async shared => {
+    await writeHost({ kind: 'session-sharing', public: shared });
+    wrote(snapshot => ({ ...snapshot, publicSessions: shared }));
+  } : undefined;
   const onSetCellLimit: SettingsViewProps['onSetCellLimit'] = current?.snapshot?.canWriteCells ? async input => {
     const result = await writeHost({ kind: 'cell-limit', ...input });
     const cell = result.cell as SettingsCell;
@@ -207,6 +211,7 @@ export function useWorkstationSettings(scope: string | undefined, active: boolea
     onRefreshSettings: scope ? refresh : undefined,
     onSaveTier,
     onSetHostCapacity,
+    onSetPublicSessions,
     onAddCell,
     onSetCellLimit,
     onSetHostTimeout,

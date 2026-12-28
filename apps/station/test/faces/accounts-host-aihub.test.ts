@@ -144,7 +144,7 @@ test('settings: the default Cell names its identity, and the built-in AIHub\'s k
     { profile: 'default', state: 'degraded', valid: true, server: 'http://localhost:8420', workspaces: [] },
     { profile: 'public', state: 'serving', valid: true, server: 'https://hub.example.test:443', workspaces: [] },
   ] }), 'host');
-  const service = createSettingsService({ pf: host.station.pf, cwd: host.workspace, selectPi: () => undefined });
+  const service = createSettingsService({ pf: host.station.pf, cwd: host.workspace, state: host.workspace, selectPi: () => undefined });
   const verify = () => {};
   const identities = async () => (await service.read(verify)).cells?.map(defaultHub => [defaultHub.id, (defaultHub as { identity?: string }).identity]);
   assert.deepEqual(await identities(), [['default', 'placeholder'], ['public', undefined]]);

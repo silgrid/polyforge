@@ -1019,6 +1019,12 @@
           "omitempty": true
         },
         {
+          "name": "public",
+          "go": "MachineLiveJob.Public",
+          "type": "bool",
+          "omitempty": true
+        },
+        {
           "name": "project",
           "go": "Project",
           "type": "string"
@@ -1935,6 +1941,12 @@
           "name": "context_pct",
           "go": "ContextPct",
           "type": "*float64",
+          "omitempty": true
+        },
+        {
+          "name": "public",
+          "go": "Public",
+          "type": "bool",
           "omitempty": true
         }
       ]

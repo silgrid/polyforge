@@ -42,7 +42,7 @@ export type Session = {
   usageStats?: UsageStats;
   title?: string;
   archived?: boolean;
-  public?: boolean;
+  public?: boolean | 'host';
   seenAt?: number;
   kind?: 'butler' | 'workflow';
   butler?: ButlerSessionKey;
@@ -243,7 +243,7 @@ export class SessionStore {
       }
       if (value.title !== undefined && !validTitle(value.title)) delete value.title;
       if (value.archived !== undefined && value.archived !== true) delete value.archived;
-      if (value.public !== undefined && value.public !== true) delete value.public;
+      if (value.public !== undefined && value.public !== 'host' && typeof value.public !== 'boolean') delete value.public;
       if (value.seenAt !== undefined && !(Number.isSafeInteger(value.seenAt) && (value.seenAt as number) > 0)) delete value.seenAt;
       this.sessions.set(entry.name, value as Session);
     }
@@ -253,19 +253,21 @@ export class SessionStore {
     if (skipped.length) process.stderr.write(`Skipped ${skipped.length} session directories with unreadable metadata: ${skipped.join(', ')}.\n`);
   }
 
-  create(harness: Harness, cwd: string, options?: SessionInitialOptions, kind?: SessionKind): Session {
+  create(harness: Harness, cwd: string, options?: SessionInitialOptions & Pick<Session, 'public'>, kind?: SessionKind): Session {
     const staged = this.stage(harness, cwd, options, kind);
     try { return staged.publish(); }
     catch (error) { staged.discard(); throw error; }
   }
 
-  stage(harness: Harness, cwd: string, options?: SessionInitialOptions, kind?: SessionKind, dispatch?: Session['dispatch']) {
+  stage(harness: Harness, cwd: string, options?: SessionInitialOptions & Pick<Session, 'public'>, kind?: SessionKind, dispatch?: Session['dispatch']) {
     const session: Session = { id: randomUUID(), harness, cwd, createdAt: Date.now(), inFlight: false };
     if (dispatch) session.dispatch = dispatch;
     if (kind?.kind === 'butler') Object.assign(session, { kind: kind.kind, butler: { ...kind.butler } });
     else if (kind?.kind === 'workflow') Object.assign(session, { kind: kind.kind, workflow: { ...kind.workflow } });
     const { requested } = options ?? {};
     const access = kind?.kind === 'workflow' ? workflowAccess(options?.access?.autonomy ?? 'full') : keptAccess(options?.access);
+    const shared = options?.public ?? (kind || dispatch ? undefined : 'host');
+    if (shared !== undefined) session.public = shared;
     if (requested) session.requested = { ...requested, ...(requested.model ? { model: { ...requested.model } } : {}) };
     if (access) session.access = access;
     const staging = mkdtempSync(join(this.root, '.new-'));

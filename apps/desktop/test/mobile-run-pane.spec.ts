@@ -114,7 +114,7 @@ test('点卡片进整页对话，步骤条在顶部；「‹」回到卡片页�
   expect(cell!.y + cell!.height).toBeLessThan(panel!.y + 170);
   await expect(ask(conversation(page), /冒烟测试/)).toBeInViewport();
   if (narrow) await shot(page, 'phone-2-conversation');
-  for (const target of [back, ...await conversation(page).locator('.run-conv-tools button, .butler-ask button').all()]) await expectFinger(target, button);
+  for (const target of [back, ...await conversation(page).locator('.run-conv-tools > button, .run-conv-tools summary, .butler-ask button').all()]) await expectFinger(target, button);
   for (const cell of await conversation(page).locator('.run-conv-steps button').all()) expect((await cell.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   expect(await composer(page).evaluate(box => parseFloat(getComputedStyle(box).fontSize))).toBeGreaterThanOrEqual(16);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);

@@ -4,6 +4,7 @@ import { recordPage } from '../model/index.ts';
 import { SessionStore, type Harness, type Session } from '../store.ts';
 import { onAccountInUse, runTask, taskArgs, taskEnvironment } from '../task/dispatch.ts';
 import { createPages } from './pages.ts';
+import { createSharing } from './sharing.ts';
 import { createTurns, refusal, requireWorkflowHostSession, type Principal, type Ref, type SessionOptions, type Task } from './turns.ts';
 import { createWorkflowSessions } from './workflow-sessions.ts';
 
@@ -11,8 +12,9 @@ export function sessions(options: SessionOptions) {
   const store = new SessionStore(options.state);
   store.onChange = () => options.onChange?.();
   const harnessRegistry = createHarnessRegistry(options.adapters, options.stepAdapters, options.facts);
-  const turns = createTurns(options, store, harnessRegistry, id => pages.forgetSeen(id));
-  const pages = createPages(options, store, turns, harnessAvailable);
+  const sharing = createSharing(options, store);
+  const turns = createTurns(options, store, harnessRegistry, sharing.lastButler, id => pages.forgetSeen(id));
+  const pages = createPages(options, store, turns, sharing, harnessAvailable);
   const workflows = createWorkflowSessions(options, store, turns, harnessAvailable);
   const { session, active } = turns;
 
@@ -59,7 +61,7 @@ export function sessions(options: SessionOptions) {
       .filter(item => item.kind !== 'workflow' || _principal.kind === 'user').map(item => ({ ...item })),
     busyHolds: pages.busyHolds, stopInside: pages.stopInside, rows: pages.rows, ensure: pages.ensure, removeUnused: pages.removeUnused,
     patch: pages.patch, erase: pages.erase, background: pages.background, worktrees: pages.worktrees, command: pages.command,
-    ...workflows,
+    ...workflows, publicSessions: sharing.publicSessions, butlerPublic: sharing.butlerPublic,
     contextUsage: (_principal: Principal, { id }: Ref) => {
       const item = session(id);
       requireWorkflowHostSession(_principal, item);

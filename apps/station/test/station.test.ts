@@ -2691,8 +2691,10 @@ test('the sidebar renames, archives and restores a session, records what was see
   assert.ok(seen >= before && seen <= Date.now(), `seenAt ${seen} is not clamped to now`);
   await refused(await patch(used.id, { seenAt: -1 }), 400, '已读位置无效。');
 
-  assert.equal((await rows()).get(used.id)!.public, undefined);
+  assert.equal((await rows()).get(used.id)!.public, true);
   await refused(await patch(used.id, { public: 'yes' }), 400, '公开状态无效。');
+  assert.equal((await jsonOf(await patch(used.id, { public: false }))).public, undefined);
+  assert.equal((await rows()).get(used.id)!.public, undefined);
   assert.equal((await jsonOf(await patch(used.id, { public: true }))).public, true);
   assert.equal((await rows()).get(used.id)!.public, true);
 
