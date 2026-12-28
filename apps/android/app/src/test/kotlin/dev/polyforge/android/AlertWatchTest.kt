@@ -7,7 +7,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** AlertWatch: the host's GET /api/alerts read, what to notify and what recovered, and the mute. */
 class AlertWatchTest {
     private val body = JSONObject("""{"cells":[
         {"profile":"team","alerts":[{"id":"alr_1","kind":"machine_lost","subject":"m-b","detail":"最后心跳在 12 分钟前","openedAt":"2026-12-07T08:00:00Z"},

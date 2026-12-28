@@ -60,7 +60,7 @@ ap.add_argument("--redroid")
 a = ap.parse_args()
 
 comps = components(a.owner)
-# exported without a permission: only the launcher (androidx's ProfileInstallReceiver is exported behind DUMP)
+# androidx's ProfileInstallReceiver is exported behind the DUMP permission
 exported = sorted(c["name"] for c in comps if c["exported"] and not c["permission"])
 check("owner APK: only the launcher is exported without a permission", exported == ["dev.polyforge.android.MainActivity"],
       str(exported) + " protected: " + str(sorted(f'{c["name"]}({c["permission"]})' for c in comps if c["exported"] and c["permission"])))

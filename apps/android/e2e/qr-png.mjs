@@ -1,5 +1,5 @@
-// The host page's QR code as a PNG (same encoder and options as desktop/src/renderer/settings/qr.ts: uqr, ECC M,
-// two-module quiet zone), for feeding the app's ZXing decoder on a device without a camera (Redroid).
+// The host page's QR code as a PNG (same encoder and options as packages/ui/src/settings/settings/qr.ts), for
+// feeding the app's ZXing decoder on a device without a camera.
 //   node e2e/qr-png.mjs <out.png>   (the text is read from stdin, so a ticket never appears in a process list)
 import { writeFileSync, readFileSync } from 'node:fs';
 import { deflateSync, crc32 } from 'node:zlib';

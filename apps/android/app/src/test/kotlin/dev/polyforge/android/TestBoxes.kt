@@ -4,7 +4,7 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.spec.GCMParameterSpec
 
-/** KeystoreBox's format (IV ‖ AES-256-GCM ciphertext+tag) with a software key, for JVM tests. */
+/** KeystoreBox's format (IV ‖ AES-256-GCM ciphertext+tag) with a software key. */
 class SoftwareBox : SecretBox {
     private val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
     override fun seal(aad: ByteArray, plain: ByteArray): ByteArray {
@@ -17,7 +17,6 @@ class SoftwareBox : SecretBox {
     }
 }
 
-/** CookieJar that records what DeviceAuth stored, in order. */
 class RecordingJar : CookieJar {
     val events = java.util.Collections.synchronizedList(mutableListOf<String>())
     override suspend fun put(origin: String, setCookie: String) { events.add("put $origin ${setCookie.substringBefore(';')}") }

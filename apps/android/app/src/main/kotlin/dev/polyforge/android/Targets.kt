@@ -2,7 +2,6 @@ package dev.polyforge.android
 
 import java.net.URI
 
-/** Pure helpers (JVM unit tests): which URLs go through the embedded node and what the proxy allowlist is. */
 object Targets {
     data class Target(val scheme: String, val host: String, val port: Int) {
         val hostPort get() = (if (host.contains(':')) "[$host]" else host) + ":" + port
@@ -10,7 +9,7 @@ object Targets {
             (if ((scheme == "http" && port == 80) || (scheme == "https" && port == 443)) "" else ":$port")
     }
 
-    /** http(s) URL without user info → Target; anything else → null. */
+    /** null for anything but an http(s) URL without user info. */
     fun parse(url: String?): Target? {
         if (url.isNullOrBlank()) return null
         val u = try { URI(url.trim()) } catch (_: Exception) { return null }
@@ -22,7 +21,6 @@ object Targets {
         return Target(scheme, host, port)
     }
 
-    /** plan §2.2: *.ts.net, 100.64.0.0/10 and the private test domain go through the embedded node. */
     fun isTailnet(t: Target, extraSuffixes: List<String> = emptyList()): Boolean {
         if (t.host.endsWith(".ts.net")) return true
         if (extraSuffixes.any { it.isNotEmpty() && t.host.endsWith(it) }) return true
@@ -34,6 +32,5 @@ object Targets {
         return false
     }
 
-    /** Allowlist string for Tsbridge.setTargets. */
     fun allowlist(ts: List<Target>): String = ts.map { it.hostPort }.distinct().joinToString(",")
 }

@@ -50,7 +50,7 @@ args = ap.parse_args()
 
 sys.argv = [sys.argv[0], "--work", args.work, "--s0-work", args.s0_work, "--apk", args.apk] + (["--skip-web-build"] if args.skip_web_build else [])
 sys.path.insert(0, HERE)
-import run_e2e_ts as T  # noqa: E402
+import run_e2e_ts as T
 
 E = T.E
 E.SHOTS = os.path.join(E.OUT, "shots-slow")
@@ -152,12 +152,10 @@ class WebStation(E.Station):
         raise RuntimeError(f"station {self.name} did not start")
 
 
-# ---------------------------------------------------------------- what the screen shows
-
 def page():
     try:
         return E.cdp(BOOT)
-    except Exception as e:  # noqa: BLE001 - no WebView page yet
+    except Exception as e: # no WebView page yet
         return {"error": str(e)[:80]}
 
 
@@ -180,13 +178,13 @@ def overlay(ns):
 def sample(t0):
     ns = nodes()
     ov = overlay(ns)
-    busy = find(desc="web-busy", ns=ns) is not None  # the shell's login spinner (baseline runs)
+    busy = find(desc="web-busy", ns=ns) is not None # the shell's login spinner
     err = find(desc="web-error", ns=ns)
     p = page()
     s = {"t": round(time.time() - t0, 1), "overlay": ov, "busy": busy, "error": (err.get("text") or "")[:120] if err is not None else None,
          "banner": find(desc="web-banner", ns=ns) is not None, "boot": p.get("boot"), "fatal": p.get("fatal"),
          "rendered": p.get("rendered"), "rs": p.get("rs"), "url": p.get("url")}
-    # A blank page: neither a native screen nor the page's first screen (the white WebView the owner saw).
+    # neither a native screen nor the page's first screen: a white WebView
     s["blank"] = ov is None and not busy and err is None and not s["rendered"]
     return s
 
@@ -263,8 +261,6 @@ def wait_bytes_shown(t0, minimum, timeout=90):
 def no_reload(lines):
     return [ln for ln in lines if " reload " in f" {ln} " or "blank-check" in ln]
 
-
-# ================================================================ scenarios
 
 def first(a, measure=True):
     """Fresh install, login, QR pairing; with `measure` the page loads over the slow link and is judged, else at full speed."""
@@ -375,15 +371,15 @@ def cache(a):
     t0 = cold_start(clear_cache=False)
     samples, ready = watch_load("cache", t0, 300, a.origin, after_ready=2)
     b = bytes_down()
-    # Where each piece came from (Resource Timing): transferSize 0 = the HTTP cache; the document's own status (304 when
-    # the host revalidated index.html, 200 when it sent it again).
+    # transferSize 0 = the HTTP cache; the document's own status: 304 when the host revalidated index.html, 200 when it sent
+    # it again
     try:
         timing = E.cdp("""(() => { const n = performance.getEntriesByType('navigation')[0];
           const r = performance.getEntriesByType('resource').filter(e => e.name.includes('/app/assets/'));
           return { document: { status: n.responseStatus ?? null, transferSize: n.transferSize },
             assets: r.length, fromCache: r.filter(e => e.transferSize === 0).length,
             assetBytes: r.reduce((a, e) => a + e.transferSize, 0) }; })()""")
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         timing = {"error": str(e)[:120]}
     summary["cache"] = {"readyAfterS": ready, "bytesDown": b, "blankS": blank_seconds(samples), "timing": timing}
     log(f"cache: {json.dumps(summary['cache'])}")
@@ -431,8 +427,6 @@ def old(c):
               ready is not None and p.get("guard") is False and not banner and blank_seconds(samples) == 0, json.dumps(summary["old"]))
 
 
-# ================================================================ the run
-
 def main():
     if not args.skip_web_build or not os.path.isdir(os.path.join(E.WORK, "web")):
         log("build the host page (client vite web build) into the work dir")
@@ -443,7 +437,7 @@ def main():
     r = E.run(["go", "build", "-trimpath", "-o", os.path.join(E.WORK, "bin", "e2e-forward"), "./cmd/e2e-forward"],
               cwd=os.path.join(ROOT, "tsbridge"), env={**os.environ, "CGO_ENABLED": "0"})
     assert r.returncode == 0, r.stderr[-2000:]
-    # The broken page: its entry script is gone (404), the boot guard reports asset-load.
+    # its entry script is gone (404): the boot guard reports asset-load
     broken = os.path.join(E.WORK, "web-broken")
     shutil.rmtree(broken, ignore_errors=True)
     shutil.copytree(os.path.join(E.WORK, "web"), broken)
@@ -474,7 +468,7 @@ def main():
             fatal(b)
         if "old" in scen and c is not None:
             old(c)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         check("unexpected", False, f"{type(e).__name__}: {e}")
         shot("zz-failure")
     finally:
@@ -484,7 +478,7 @@ def main():
         with open(os.path.join(E.OUT, f"{FWD}.log"), "w") as f:
             f.write(T.fwd_log(FWD))
         subprocess.run(["docker", "rm", "-f", FWD], capture_output=True)
-        for n in T.hs_nodes():  # the nodes this run registered (forwarder, the app); AND's tshost etc. stay
+        for n in T.hs_nodes(): # only the nodes this run registered (forwarder, the app): the lab's own stay
             if n["id"] not in before_nodes:
                 T.hs("nodes", "delete", "--identifier", str(n["id"]), "--force", check_rc=False)
         for s in stations:

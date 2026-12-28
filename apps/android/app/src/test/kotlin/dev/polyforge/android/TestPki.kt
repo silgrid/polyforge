@@ -8,11 +8,7 @@ import java.security.PrivateKey
 import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
 
-/**
- * Throwaway certificates for the pinned-certificate tests, made with the JDK's keytool in a temporary directory
- * (deleted at exit): a host's own certificate as a station serves it — self-signed, EC P-256, the host's address
- * in its SAN — and another host's. Nothing is kept in the repository.
- */
+/** Throwaway certificates made with the JDK's keytool in a temporary directory; nothing is kept in the repository. */
 object TestPki {
     class Server(val leaf: X509Certificate, val key: PrivateKey) {
         /** What the host sends: the one certificate, nothing else. */
@@ -32,7 +28,7 @@ object TestPki {
         return out
     }
 
-    /** A self-signed certificate as the station's openssl req -x509 makes it: one certificate, the address in its SAN. */
+    /** As the station's openssl req -x509 makes it: one certificate, the address in its SAN. */
     private fun selfSigned(store: String, alias: String, dn: String, san: String): Server {
         run(store, "-genkeypair", "-alias", alias, "-keyalg", "EC", "-groupname", "secp256r1", "-dname", dn,
             "-validity", "3650", "-startdate", "-1d", "-ext", "SAN=$san", "-ext", "KU=digitalSignature")
@@ -45,10 +41,8 @@ object TestPki {
     private val a = selfSigned("a.p12", "a", "CN=203.0.113.10", "ip:127.0.0.1,dns:office.example.com")
     private val b = selfSigned("b.p12", "b", "CN=192.0.2.7", "ip:192.0.2.7")
 
-    /** The host's certificate its QR code pins, and the PEM GET /api/devices/ca hands out. */
     val serverA: Server = a
     val pemA: String = String(run("a.p12", "-exportcert", "-alias", "a", "-rfc"))
-    /** Another host's certificate, or this host's after its certificate was rotated. */
     val serverB: Server = b
     val pemB: String = String(run("b.p12", "-exportcert", "-alias", "b", "-rfc"))
 }

@@ -4,11 +4,9 @@ import java.io.File
 import java.util.Base64
 
 /**
- * Encrypted key/value files for the tsnet state (plan-android §2.7.3): `box` (on the phone a non-exportable
- * AndroidKeyStore AES-256-GCM key, KeystoreBox) with AAD = package + key id, one file per key under `dir`
- * (noBackupFilesDir/tsstate). Tsbridge writes nothing secret elsewhere (Go test TestStateOnlyThroughHost). A value that
- * fails to decrypt (key lost, file corrupt, file moved to another key) is deleted and reads as absent, so the node
- * falls back to a fresh login instead of failing. File names are unchanged since S0 (`s-<base64url(id)>.enc`).
+ * The tsnet state, one sealed file per key (`s-<base64url(id)>.enc`), AAD = package + key id. A value that fails to decrypt
+ * (key lost, file corrupt, file moved to another key) is deleted and reads as absent, so the node falls back to a fresh
+ * login instead of failing.
  */
 class StateCrypto(private val dir: File, private val box: SecretBox, private val pkg: String) {
     init { dir.mkdirs() }
@@ -33,7 +31,7 @@ class StateCrypto(private val dir: File, private val box: SecretBox, private val
         }
     }
 
-    /** An empty value deletes the key (tailscale writes nil to drop a profile, e.g. on logout). */
+    /** An empty value deletes the key: tailscale writes nil to drop a profile, e.g. on logout. */
     @Synchronized
     fun write(id: String, data: ByteArray) {
         if (data.isEmpty()) { file(id).delete(); return }

@@ -1,8 +1,6 @@
 package tsbridge
 
-// AND-DIAG regression tests (real-phone S0 runs 1+2): CONNECT dial retry while the path to the peer is not ready yet,
-// client aborts not counted as upstream errors, live per-target byte counters (a reused tunnel still proves the route),
-// closing stale tunnels on a network change, and the proxy event log. Loopback only (run under `unshare -n`).
+// Loopback only (run under `unshare -n`).
 
 import (
 	"bufio"
@@ -18,7 +16,6 @@ import (
 	"time"
 )
 
-// echoServer accepts connections and echoes bytes back.
 func echoServer(t *testing.T) string {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -38,7 +35,6 @@ func echoServer(t *testing.T) string {
 	return ln.Addr().String()
 }
 
-// rawConnect sends a CONNECT with the proxy credential and returns the conn, the status code and the reader.
 func rawConnect(t *testing.T, p *localProxy, target string) (net.Conn, int, *bufio.Reader) {
 	t.Helper()
 	c, err := net.Dial("tcp", p.Addr())
@@ -244,8 +240,8 @@ func isTimeout(err error) bool {
 	return errors.As(err, &ne) && ne.Timeout()
 }
 
-// Chromium on Android gives an HTTP proxy CONNECT 10 s (ERR_TIMED_OUT, seen on Redroid WebView 161); a dial that hangs
-// must end inside retryWindow (8 s) with a 502 so the WebView gets a clean ERR_TUNNEL_CONNECTION_FAILED.
+// Chromium on Android gives a proxy CONNECT 10 s (ERR_TIMED_OUT); a dial that hangs must end inside retryWindow with a 502,
+// so the WebView gets a clean ERR_TUNNEL_CONNECTION_FAILED.
 func TestHangingDialBoundedByRetryWindow(t *testing.T) {
 	p, err := newProxy(func(ctx context.Context, n, a string) (net.Conn, error) { <-ctx.Done(); return nil, ctx.Err() })
 	if err != nil {

@@ -7,9 +7,9 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
 
 /**
- * The shell's icons: Material Symbols Outlined, weight 400, 24 px (Apache-2.0, github.com/google/material-design-icons
+ * Material Symbols Outlined, weight 400, 24 px (Apache-2.0, github.com/google/material-design-icons
  * symbols/web/<name>/materialsymbolsoutlined/<name>_24px.svg), path data copied verbatim. Their viewBox is
- * 0 -960 960 960, hence the translation. Add one: fetch the SVG and paste its single path here.
+ * 0 -960 960 960, hence the translation.
  */
 object Symbols {
     private fun symbol(name: String, d: String): ImageVector = ImageVector.Builder(

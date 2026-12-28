@@ -1,11 +1,10 @@
 package dev.polyforge.android
 
 /**
- * One WebView load as the S0 self-check sees it (pure, JVM-tested). AND-DIAG: WebView posts onPageFinished for
- * navigations that never commit — the ERR_ABORTED compat callback of a navigation the new loadUrl cancelled (phone
- * run 1: 7 ms, title of the old page 'about:blank') and, with IgnoreDuplicateNavs, synthetic ones for ignored duplicate
- * loads. So a load is finished only by onPageFinished for the target origin AFTER a main-frame commit of that origin
- * seen since this load started, or by a main-frame net error / SSL error for it.
+ * One WebView load as the self-check sees it (pure, JVM-tested). WebView posts onPageFinished for navigations that never
+ * commit: the ERR_ABORTED compat callback of a navigation the new loadUrl cancelled, and with IgnoreDuplicateNavs synthetic
+ * ones for ignored duplicate loads. So a load is finished only by onPageFinished for the target origin AFTER a main-frame
+ * commit of that origin seen since this load started, or by a main-frame net error / SSL error for it.
  */
 class NavGate(val url: String, private val clock: () -> Long = { System.nanoTime() / 1_000_000 }) {
     data class Result(
@@ -24,7 +23,6 @@ class NavGate(val url: String, private val clock: () -> Long = { System.nanoTime
 
     fun onPageStarted(u: String) { if (sameOrigin(u)) started = true }
 
-    /** doUpdateVisitedHistory / onPageCommitVisible: the main frame committed u. */
     fun onCommit(u: String) { if (sameOrigin(u)) committedUrl = u }
 
     fun onHttpError(u: String, status: Int) { if (sameOrigin(u)) httpStatus = status }
@@ -53,17 +51,16 @@ class NavGate(val url: String, private val clock: () -> Long = { System.nanoTime
     }
 }
 
-/** Verdicts of the self-check page items (pure). */
 object S0Judge {
-    /** Proxy deltas during the loads: per-target connects / tunnel bytes / plain http, and other proxy hits. */
+    /** Proxy deltas during the loads. */
     data class Route(val connects: Long, val bytesDown: Long, val plainHttp: Long, val otherProxyHits: Long)
 
     data class Verdict(val result: String, val reached: Boolean, val routeOk: Boolean, val notes: List<String>)
 
     /**
-     * reached: every load committed the target origin without a net or TLS error — ANY HTTP status counts (the host
-     * answered; a 404 means "wrong path", not "no connectivity"). Route: via the proxy = a new CONNECT, plain http, or
-     * bytes through an existing tunnel (a reload normally reuses the tunnel: phone run 2); direct = no proxy traffic.
+     * reached: ANY HTTP status counts (the host answered; a 404 means "wrong path", not "no connectivity"). Route: via the proxy
+     * = a new CONNECT, plain http, or bytes through an existing tunnel, as a reload normally reuses it; direct = no proxy
+     * traffic.
      */
     fun page(results: List<NavGate.Result>, viaProxy: Boolean, route: Route, url: String): Verdict {
         val reached = results.isNotEmpty() && results.all { it.committed && it.error == null && it.ssl == null }

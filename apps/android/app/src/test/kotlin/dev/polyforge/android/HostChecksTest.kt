@@ -11,12 +11,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * ANDSTATUS: the host list says 「离线 · 连不上主机（网络错误）」 for a host that opened fine,
- * with the embedded Tailscale connected. The host list's look at each host, on virtual time: a probe without an answer
- * right after the node's path came up is tried again instead of standing on the row; 「⋯ › 刷新状态」 looks at that one
- * host again; network changes while the list is shown look again once they settle.
- */
+/** On virtual time. */
 class HostChecksTest {
     private fun host(id: String, origin: String, revoked: Boolean = false) =
         Host(id, origin.substringAfter("://"), origin, "d$id", "phone", addedAt = 1, revoked = revoked)
@@ -27,7 +22,6 @@ class HostChecksTest {
     private val ok: HostApi.Result<HostApi.Probe> = HostApi.Result.Ok(HostApi.Probe(authenticated = false, deviceId = null))
     private fun err(f: HostApi.Failure): HostApi.Result<HostApi.Probe> = HostApi.Result.Err(f)
 
-    /** One row's statuses in order, every probe call, the notes. */
     private class Rig(scope: TestScope, probe: suspend (Host, Int) -> HostApi.Result<HostApi.Probe>, var blocked: (Host) -> String? = { null }) {
         val shown = mutableMapOf<String, MutableList<HostStatus>>()
         val calls = mutableMapOf<String, Int>()
@@ -43,11 +37,7 @@ class HostChecksTest {
         fun last(id: String) = shown[id]?.lastOrNull()
     }
 
-    /**
-     * The owner's case: the node just turned Running (the host list probes at that moment), and the path to the host
-     * needs ≈5.2 s more (tsbridge lab after a node restart). A 5 s probe times out, the next one answers: the row ends
-     * 在线 and never says 离线 on the way.
-     */
+    /** Right after the node turns Running the path to the host needs ≈5.2 s more: a 5 s probe times out, the next one answers. */
     @Test(timeout = 10_000) fun aHostWhosePathIsStillComingUpEndsOnlineNotOffline() = runTest {
         val upAt = 5_200L
         val rig = Rig(this, { _, _ ->
@@ -60,7 +50,7 @@ class HostChecksTest {
         assertEquals("one timed-out probe, then the answer", 2, rig.calls[ts.id])
     }
 
-    /** The same with the failure the owner saw: an immediate 「网络错误」 (no answer) while the path comes up. */
+    /** The same with an immediate failure while the path comes up. */
     @Test(timeout = 10_000) fun anImmediateNetworkErrorWhileThePathComesUpIsTriedAgain() = runTest {
         val rig = Rig(this, { _, _ ->
             if (testScheduler.currentTime < 6_000) err(HostApi.Failure.Unreachable("网络错误", cause = "IOException: tailnet unreachable: dial tcp: no route")) else ok
@@ -72,7 +62,6 @@ class HostChecksTest {
             rig.notes.any { it.contains("no route") && it.contains(ts.id) })
     }
 
-    /** A host that really does not answer: 离线 with the last reason, after a bounded look (≤ window + one probe). */
     @Test(timeout = 10_000) fun aHostThatNeverAnswersIsOfflineWithItsReasonAfterABoundedLook() = runTest {
         val rig = Rig(this, { _, _ -> delay(5_000); err(HostApi.Failure.Unreachable("超时")) })
         rig.checks.check(ts)
@@ -89,7 +78,6 @@ class HostChecksTest {
         assertTrue("immediate failures: a handful of attempts, not a busy loop", fast.calls[lan.id]!! in 4..8)
     }
 
-    /** An answer settles at once: online, a refusal (D2 wording), TLS, not Polyforge, the host's own error (a 503 too). */
     @Test(timeout = 10_000) fun anAnswerSettlesAtOnce() = runTest {
         for ((f, want) in listOf(
             HostApi.Failure.Refused("对外访问只放行此主机登录的 Tailscale 账号。") to "被拒绝 · D2：对外访问只放行此主机登录的 Tailscale 账号。",
@@ -110,7 +98,6 @@ class HostChecksTest {
         assertEquals(listOf("检查中…", "在线"), up.lines(ts.id))
     }
 
-    /** The embedded node does not carry the host now (closed, logging in): its state, no probe; mid-look it ends the look. */
     @Test(timeout = 10_000) fun theNodesStateWinsBeforeAndDuringALook() = runTest {
         val rig = Rig(this, { _, _ -> err(HostApi.Failure.Unreachable("网络错误")) }, blocked = { "内置 Tailscale 未连接" })
         rig.checks.check(ts)
@@ -126,10 +113,6 @@ class HostChecksTest {
         assertEquals("no probe after the node stopped carrying the host", 1, mid.calls[ts.id])
     }
 
-    /**
-     * 「⋯ › 刷新状态」: that one host is looked at again at once (检查中… first), the look in flight is replaced and its
-     * late result never lands; the other host is left alone.
-     */
     @Test(timeout = 10_000) fun refreshLooksAtThatHostAgainAndReplacesTheLookInFlight() = runTest {
         val rig = Rig(this, { h, n ->
             if (h.id == ts.id && n == 1) { delay(4_000); err(HostApi.Failure.Unreachable("超时")) } else { delay(100); ok }
@@ -145,7 +128,6 @@ class HostChecksTest {
         assertFalse("the replaced look's failure never reached the row", rig.lines(ts.id).any { it.startsWith("离线") })
     }
 
-    /** Network changes while the list is shown: one look at every host once they settle (a burst is one look). */
     @Test(timeout = 10_000) fun aSettledNetworkChangeLooksAgainOnce() = runTest {
         var down = true
         val rig = Rig(this, { _, _ -> if (down) err(HostApi.Failure.Unreachable("网络错误")) else ok })
@@ -170,7 +152,7 @@ class HostChecksTest {
     }
 }
 
-/** A row's line as the host list words it (Screens.kt HostCard, the whole sentence). */
+/** The whole sentence of Screens.kt's HostCard. */
 private fun line(s: HostStatus) = when (s) {
     HostStatus.Checking -> "检查中…"
     HostStatus.Online -> "在线"

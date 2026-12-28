@@ -4,7 +4,7 @@ package tsbridge
 
 import "tailscale.com/net/netmon"
 
-// setDefaultRouteInterface hands Android's default route interface to netmon (Go cannot read the routing table there).
+// setDefaultRouteInterface: Go cannot read the routing table on Android, so netmon takes the interface from here.
 func setDefaultRouteInterface(iface string) {
 	lastDefaultRoute.Store(iface)
 	netmon.UpdateLastKnownDefaultRouteInterface(iface)

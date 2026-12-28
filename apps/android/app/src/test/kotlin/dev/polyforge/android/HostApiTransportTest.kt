@@ -6,11 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * HostApi over the embedded node (S9): TsTransport hands each request to Tsbridge.fetch as (method, URL, headers JSON,
- * body) and turns its JSON reply or failure kind into what HostApi branches on (tsbridge/fetch.go; Go test
- * TestFetchThroughNode covers the other side).
- */
+/** The other side of Tsbridge.fetch's contract is the Go test TestFetchThroughNode. */
 class HostApiTransportTest {
     data class Call(val method: String, val url: String, val headers: JSONObject, val body: String?)
 
@@ -57,7 +53,6 @@ class HostApiTransportTest {
             val r = HostApi(origin, f.transport).probe()
             val fl = (r as HostApi.Result.Err).failure
             assertTrue("$kind → ${fl.javaClass.simpleName}", check(fl))
-            // ANDSTATUS: the node's own error stays with the failure for 「复制诊断」 (the shown sentence is unchanged).
             if (fl is HostApi.Failure.Unreachable && kind != "too-large") assertTrue(fl.cause, fl.cause.contains("go says $kind"))
             val l = HostApi(origin, f.transport).login(DeviceCredential("0123456789abcdef", "x".repeat(43)))
             assertTrue("$kind: the credential is kept (no device-invalid)", (l as HostApi.Result.Err).failure !is HostApi.Failure.DeviceInvalid)
@@ -73,7 +68,7 @@ class HostApiTransportTest {
         assertTrue(Tailnet.d2Hint(fl.message, "owner").contains("当前登录的账号是 owner"))
     }
 
-    /** Every 503, with Retry-After or without, is the host's own error, shown as it says: the shell does not wait it out. */
+    /** The shell does not wait a Retry-After out. */
     @Test fun a503IsAServerErrorWithOrWithoutRetryAfter() {
         val cred = DeviceCredential("0123456789abcdef", "x".repeat(43))
         for (headers in listOf(arrayOf("retry-after" to "2"), emptyArray())) {
@@ -87,7 +82,6 @@ class HostApiTransportTest {
         }
     }
 
-    /** A pinned host's TLS refusal keeps its reason (PinnedTlsException); one the embedded node would carry says so. */
     @Test fun pinnedRefusalsMapToTheirFailures() {
         for ((e, isIt) in listOf<Pair<PinnedTlsException, (HostApi.Failure) -> Boolean>>(
             PinnedTlsException(PinnedCa.Verdict.OTHER_CERT) to { it is HostApi.Failure.PinnedTls },

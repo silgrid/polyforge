@@ -10,7 +10,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 
-/** AlertPoller against FakeHost with the real DeviceAuth: posts, recoveries, an ended login, the mute, a host away. */
+/** Against FakeHost with the real DeviceAuth. */
 class AlertPollerTest {
     @get:Rule val tmp = TemporaryFolder()
 

@@ -9,17 +9,14 @@ import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 import org.json.JSONObject
 
-/**
- * The system bars over the host page (SHELLFIX): edge to edge, so the colour behind them shows — the page's canvas
- * while the page itself shows and it gave one (a palette it picked, 雾青 among them), the shell's own canvas otherwise.
- */
+/** Edge to edge: the colour behind the system bars is the page's canvas while the page shows and gave one, else the shell's. */
 object SystemBars {
     private val hex = Regex("^#[0-9a-fA-F]{6}$")
 
-    /** setThemeSource's canvas, `#rrggbb`, as an opaque ARGB colour; null for anything else. */
+    /** `#rrggbb` as an opaque ARGB colour; null for anything else. */
     fun canvas(value: Any?): Int? = (value as? String)?.takeIf { hex.matches(it) }?.let { (0xFF000000L or it.substring(1).toLong(16)).toInt() }
 
-    /** Dark icons over `argb`: black contrasts more with it than white does (WCAG relative luminance). */
+    /** Black contrasts more with `argb` than white does (WCAG relative luminance). */
     fun darkIcons(argb: Int): Boolean {
         fun linear(shift: Int): Double {
             val c = ((argb shr shift) and 0xFF) / 255.0
@@ -30,7 +27,6 @@ object SystemBars {
     }
 }
 
-/** The back button after the page had its turn (plan §2.2, AS3 §1). */
 object BackPolicy {
     enum class Action { HANDLED_BY_PAGE, HOST_LIST, BACKGROUND }
 
@@ -44,10 +40,7 @@ object BackPolicy {
     const val PAGE_TIMEOUT_MS = 300L
 }
 
-/**
- * The WebView this shell needs (plan §2.2 版本门槛): the host page uses URL.parse (Chrome 126) and
- * Promise.withResolvers (119); the bridge needs addWebMessageListener and document-start scripts.
- */
+/** The host page uses URL.parse (Chrome 126); the bridge needs addWebMessageListener and document-start scripts. */
 object WebViewGate {
     const val MIN_MAJOR = 126
 
@@ -64,7 +57,7 @@ object WebViewGate {
     }
 }
 
-/** onShowFileChooser's `accept` (plan §2.2): images go to the photo picker, anything else to the document picker. */
+/** Images go to the photo picker, anything else to the document picker. */
 object FileChooserPolicy {
     sealed class Kind {
         object Images : Kind()
@@ -84,7 +77,6 @@ object FileChooserPolicy {
     }
 }
 
-/** The QR decoder behind 「从图片识别」 and the camera's frames (ZXing, A10). */
 object QrImage {
     private val hints = mapOf(
         DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE),
@@ -103,35 +95,17 @@ object QrImage {
 }
 
 /**
- * window.polyforgeClient on the active host's page (plan §2.3, AS3 §1, R401): a document-start script injected only
- * for the active host's origin, talking to the shell through the `polyforgeAndroid` web message listener (same origin
- * rule). No credential ever crosses it: `reauth` only answers true or false. CONN-BAR: the shell's recovery of the way
- * to the host reaches the page's one connection bar (`onConnection`, the last value replayed to a new listener), and
- * the bar's 「立即重试」 comes back as `retryConnection`.
- *
- * M-BRIDGE: `saveFile` and `share` move a file's bytes to the shell as a `save`/`share` header, ArrayBuffer
- * messages of at most CHUNK bytes and an `end` with the count, one transfer at a time (Transfers). A host route is read
- * by the page itself — its own login, its own way to the host (the embedded node's proxy for a tailnet host) — so the
- * shell never sends a request with the page's cookie; only the active origin's /api/ is taken. `readClipboard` is a
- * call the shell answers from ClipboardManager right after a touch (ClipboardGate). `__polyforgeAndroidSave` is the
- * DownloadListener's way back in: an <a download> of a host route the page did not hand to saveFile (an older host
- * page) is read by the page the same way. Without ArrayBuffer messages (`binary` false) saveFile and share are left
- * out, so the page keeps its <a download>.
- *
- * Host switching (「乙」): `listHosts` answers the app's saved hosts (HostSwitch.list), `switchHost` logs
- * the device in to another one first and only then replaces the page (a failure leaves the page as it is, with its
- * reason), `openHostList` goes back to the app's own list (adding a host stays there).
- *
- * `onBottomInset` is a page's word that it pads its own bottom: only then does the WebView reach under the navigation
- * bar, and the page hears that bar's height (PageEdge); a page that never says it (an older host) keeps the padded
- * WebView. `onKeyboard` is its word that it makes room for the keyboard itself: the WebView keeps its size under it, and
- * the page hears the height the keyboard ends at, once as it starts to move.
+ * window.polyforgeClient on the page: a document-start script for the active host's origin only. No credential ever crosses
+ * it: `reauth` only answers true or false.
+ * - The page reads a host route itself and hands over the bytes: the shell never sends a request with the page's cookie.
+ * - Without ArrayBuffer messages (`binary` false) saveFile and share are left out, so the page keeps its <a download>.
+ * - `onBottomInset` and `onKeyboard` are the page's word that it makes that room itself; one that never says so (an older
+ *   host) keeps the padded WebView (PageEdge).
  */
 object Bridge {
     const val OBJECT = "polyforgeAndroid"
     /** The hidden function the DownloadListener calls (evaluateJavascript) with an <a download>'s URL. */
     const val SAVE_FUNCTION = "__polyforgeAndroidSave"
-    /** The largest ArrayBuffer message the shim sends. */
     const val CHUNK = 262_144
 
     fun shim(version: String, binary: Boolean = true): String = """
@@ -285,7 +259,6 @@ object Bridge {
 })();
 """.trimIndent()
 
-    /** What a transfer carries: a file into 「下载」, a file or a text for the share sheet. */
     enum class Kind { SAVE, SHARE_FILE, SHARE_TEXT }
 
     sealed class Message {
@@ -294,27 +267,23 @@ object Bridge {
         data class Back(val id: Int, val handled: Boolean) : Message()
         /** `method`: reauth (answers a boolean) or clipboard (answers the clipboard's text, CLIPBOARD_MAX_CHARS at most). */
         data class Call(val id: Int, val method: String) : Message()
-        /** setThemeSource: `canvas` the page's --canvas for a palette it picked (雾青 among them), opaque ARGB; null when none. */
+        /** `canvas`: the page's --canvas for a palette it picked, opaque ARGB; null when none. */
         data class Theme(val value: String, val canvas: Int? = null) : Message()
-        /** The page's connection bar: 「立即重试」. */
         object Retry : Message()
-        /** A transfer's header: the file's name and type as the page gave them (cleaned later, SaveNames). `fallback`: the DownloadListener's. */
+        /** The name and type as the page gave them (cleaned later, SaveNames). `fallback`: the DownloadListener's. */
         data class Begin(val id: Int, val kind: Kind, val name: String, val mime: String, val fallback: Boolean = false) : Message()
-        /** A transfer's end: `size` bytes sent, or the page could not read them all (`aborted`). */
+        /** `aborted`: the page could not read all the bytes. */
         data class End(val id: Int, val size: Long, val aborted: Boolean) : Message()
-        /** switchHost: to the saved host `host` (its id; an unknown one is answered 'not-found'). */
+        /** `host`: a saved host's id; an unknown one is answered 'not-found'. */
         data class Switch(val id: Int, val host: String) : Message()
-        /** openHostList: back to the app's own host list. */
         object HostList : Message()
-        /** onBottomInset: the page pads its own bottom, so the WebView may reach under the navigation bar. */
         object Edge : Message()
-        /** onKeyboard: the page makes room for the keyboard itself, so the WebView keeps its size under it. */
         object Keyboard : Message()
     }
 
     private val callable = setOf("reauth", "clipboard", "hosts")
 
-    /** A message from the page; null for anything malformed or unknown. */
+    /** null for anything malformed or unknown. */
     fun parse(data: String?): Message? {
         if (data == null || data.length > 4096) return null
         val o = try { JSONObject(data) } catch (_: Exception) { return null }
@@ -344,23 +313,18 @@ object Bridge {
     }
 
     fun reply(id: Int, value: Boolean) = JSONObject().put("t", "reply").put("id", id).put("value", value).toString()
-    /** A reply carrying an object (a transfer's result, the clipboard), an array (the hosts) or null. */
     fun reply(id: Int, value: Any?) = JSONObject().put("t", "reply").put("id", id).put("value", value ?: JSONObject.NULL).toString()
     fun backRequest(id: Int) = JSONObject().put("t", "back").put("id", id).toString()
     fun connection(down: Boolean) = """{"t":"connection","down":$down}"""
-    /** The navigation bar's height the page pads, in CSS pixels. */
+    /** In CSS pixels. */
     fun bottomInset(px: Int) = """{"t":"inset","bottom":$px}"""
-    /** The height the keyboard ends at over the page, in CSS pixels; 0 when it goes. */
+    /** The height the keyboard ends at, in CSS pixels; 0 when it goes. */
     fun keyboard(px: Int) = """{"t":"keyboard","height":$px}"""
-    /** The DownloadListener's call into the page (evaluateJavascript). */
     fun saveCall(url: String, name: String, mime: String) =
         "window.$SAVE_FUNCTION && window.$SAVE_FUNCTION(${JSONObject.quote(url)}, ${JSONObject.quote(name)}, ${JSONObject.quote(mime)})"
 }
 
-/**
- * CONN-BAR: the shell recovering the way to the host (ConnectionWatch's recovery), as the page's connection
- * bar hears it: each change once, and a new document (hello) the current value. `post` sends to the page's bridge.
- */
+/** ConnectionWatch's recovery as the page's connection bar hears it: each change once, and a new document the current value. */
 class PageConnection(private val post: (String) -> Unit) {
     var down = false; private set
 
@@ -373,13 +337,11 @@ class PageConnection(private val post: (String) -> Unit) {
     fun hello() = post(Bridge.connection(down))
 }
 
-/** Which bottom insets pad the WebView: all (bars and keyboard), the keyboard alone, or none. */
 enum class WebBottom { ALL, KEYBOARD, NONE }
 
 /**
- * The page under the navigation bar and the keyboard: a document that declared it pads its own bottom (onBottomInset)
- * hears the bar's height, one that declared the keyboard (onKeyboard) the height that ends at, each change once; a new
- * document (hello) is undeclared until it says so, and keeps the padded WebView.
+ * What a page that pads its own bottom (onBottomInset) or makes room for the keyboard (onKeyboard) hears, each change once.
+ * A new document is undeclared until it says so, and keeps the padded WebView.
  */
 class PageEdge(private val post: (String) -> Unit) {
     var declared = false; private set
@@ -419,9 +381,8 @@ class PageEdge(private val post: (String) -> Unit) {
 
     companion object {
         /**
-         * The navigation bar's height for the page, in dp (its CSS pixels): what a keyboard that pads the WebView leaves
-         * of it; the whole bar for a page that covers it with the keyboard's height itself, `imePx` not even read (it
-         * changes on every frame of the keyboard's way).
+         * In dp, the page's CSS pixels: the part of the bar a keyboard that pads the WebView leaves; the whole bar for a page that
+         * covers it with the keyboard's height itself. `imePx` is not read then: it changes on every frame of the keyboard's way.
          */
         fun pageBottom(web: WebBottom, navPx: Int, density: Float, imePx: () -> Int): Int =
             if (density <= 0f) 0 else Math.round((navPx - if (web == WebBottom.NONE) 0 else imePx()).coerceAtLeast(0) / density)

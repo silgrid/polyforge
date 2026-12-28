@@ -2,5 +2,5 @@
 
 package tsbridge
 
-// setDefaultRouteInterface only records the value off Android (tests; netmon reads the routing table itself there).
+// setDefaultRouteInterface only records the value: off Android netmon reads the routing table itself.
 func setDefaultRouteInterface(iface string) { lastDefaultRoute.Store(iface) }

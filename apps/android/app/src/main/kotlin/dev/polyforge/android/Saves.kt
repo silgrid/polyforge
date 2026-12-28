@@ -27,22 +27,19 @@ import java.util.UUID
 import java.util.concurrent.Executors
 
 /**
- * The shell's half of saveFile and share (M-BRIDGE): the page's transfers (Transfers, on one I/O
- * thread in the order they came) end in 「下载」 — MediaStore Downloads from Android 10 (no permission), the public
- * Download directory with the storage permission on Android 8–9 — or in the share sheet (a file under cache/shared/
- * through the FileProvider, or a text). A save shows 「已存到「下载」 · <name>」 with 「打开」 (Ui.saved); its result goes
- * back to the page, which shows a failure itself — only the DownloadListener's saves, which no page waits for, show
- * theirs in the shell (Ui.saveFailed). Messages arrive on the main thread; replies are posted back to it.
+ * Transfers run on one I/O thread in the order they came. A result goes back to the page, which shows a failure itself;
+ * only the DownloadListener's saves, which no page waits for, show theirs in the shell (Ui.saveFailed). Messages arrive on
+ * the main thread; replies are posted back to it.
  */
 class Saves(private val activity: ComponentActivity, private val ui: Ui) {
     interface Ui {
-        /** A file is in 「下载」 as `name` (the system may have renamed it): the hint with 「打开」 (ACTION_VIEW of `uri`). */
+        /** `name`: the system may have renamed the file. */
         fun saved(name: String, uri: Uri, mime: String)
-        /** A save no page waits for (the DownloadListener's) failed or could not start: say why. */
+        /** A save no page waits for (the DownloadListener's) failed or could not start. */
         fun saveFailed(message: String)
-        /** Android 8–9: 「下载」 needs WRITE_EXTERNAL_STORAGE; ask for it (the page was told to try again). */
+        /** Android 8–9: 「下载」 needs WRITE_EXTERNAL_STORAGE; the page was told to try again. */
         fun askStoragePermission()
-        /** The system share sheet with `intent` (ACTION_SEND, already wrapped in a chooser). */
+        /** `intent`: ACTION_SEND, already wrapped in a chooser. */
         fun share(intent: Intent)
     }
 
@@ -54,11 +51,11 @@ class Saves(private val activity: ComponentActivity, private val ui: Ui) {
     private val resolver get() = activity.contentResolver
     private val authority = activity.packageName + ".files"
     private val sharedDir = File(activity.cacheDir, "shared")
-    /** Who waits for each transfer's result (I/O thread only, as Transfers). */
+    /** I/O thread only, as Transfers. */
     private val replies = HashMap<Int, (JSONObject) -> Unit>()
     private val transfers = Transfers(::open)
 
-    /** A transfer's header; `reply` gets its result once, on the main thread. */
+    /** `reply` gets the result once, on the main thread. */
     fun begin(m: Bridge.Message.Begin, reply: (JSONObject) -> Unit) = io.execute {
         transfers.begin(m)?.let(::settle)
         replies[m.id] = reply
@@ -68,10 +65,9 @@ class Saves(private val activity: ComponentActivity, private val ui: Ui) {
 
     fun end(m: Bridge.Message.End) = io.execute { transfers.end(m)?.let(::settle) }
 
-    /** A new document, or the WebView went away: the open transfer fails. */
     fun reset() = io.execute { transfers.reset()?.let(::settle) }
 
-    /** The DownloadListener's data: URL, decoded natively (DataUrls): saved as a save no page waits for. */
+    /** The DownloadListener's data: URL: a save no page waits for. */
     fun saveBytes(name: String, mime: String, bytes: ByteArray) = io.execute {
         val b = Bridge.Message.Begin(0, Bridge.Kind.SAVE, name, mime, fallback = true)
         settle(try {
@@ -110,8 +106,6 @@ class Saves(private val activity: ComponentActivity, private val ui: Ui) {
         }
     }
 
-    // ---------------------------------------------------------------- sinks (I/O thread)
-
     private fun open(b: Bridge.Message.Begin): Transfers.Sink {
         val name = SaveNames.clean(b.name, b.mime)
         val mime = mimeOf(name)
@@ -131,7 +125,7 @@ class Saves(private val activity: ComponentActivity, private val ui: Ui) {
     private fun mimeOf(name: String): String =
         MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
 
-    /** Android 10+: a pending MediaStore Downloads entry, written as the bytes come, published at the end. */
+    /** A pending MediaStore entry, published at the end. */
     @RequiresApi(29)
     private fun downloadSink(clean: String, mime: String): Transfers.Sink {
         val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
@@ -160,10 +154,9 @@ class Saves(private val activity: ComponentActivity, private val ui: Ui) {
     }
 
     /**
-     * Android 8–9 (no MediaStore Downloads): the public Download directory, which needs WRITE_EXTERNAL_STORAGE
-     * (maxSdkVersion 28 in the manifest). Without it the save is refused and the permission asked for; the user taps
-     * 「下载」 again. Indexed by the media scanner; 「打开」 goes through the FileProvider. Not exercised on a device yet
-     * (Redroid is Android 15): owner checklist.
+     * Android 8–9 have no MediaStore Downloads: the public Download directory needs WRITE_EXTERNAL_STORAGE. Without it the save
+     * is refused and the permission asked for; the user taps 「下载」 again. Not exercised on a device yet (Redroid is Android
+     * 15).
      */
     private fun legacyDownloadSink(clean: String, mime: String): Transfers.Sink {
         if (ContextCompat.checkSelfPermission(activity, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
@@ -191,7 +184,7 @@ class Saves(private val activity: ComponentActivity, private val ui: Ui) {
         override fun removed() { file.delete() }
     }
 
-    /** A text to share, held in memory: at most MAX_TEXT bytes (an Intent extra crosses the binder). */
+    /** At most MAX_TEXT bytes: an Intent extra crosses the binder. */
     private class TextSink : Transfers.Sink {
         private val out = ByteArrayOutputStream()
         override fun write(bytes: ByteArray) {

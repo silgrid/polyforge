@@ -7,7 +7,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
 
-/** M-BRIDGE: names for 「下载」, the page → shell transfer, the clipboard's gate and the URLs a save may come from. */
 class SavePolicyTest {
     @Test fun namesAreCleanedForDownloads() {
         assertEquals("upgrade.md", SaveNames.clean("upgrade.md", ""))
@@ -53,7 +52,6 @@ class SavePolicyTest {
         assertFalse(Origins.hostRoute(o, "/api/x"))
     }
 
-    /** The DownloadListener's data: URLs are decoded natively (the page's CSP keeps its fetch to 'self'). */
     @Test fun dataUrlsDecode() {
         val (mime, bytes) = DataUrls.decode("data:image/svg+xml;base64,PHN2Zy8+")!!
         assertEquals("image/svg+xml" to "<svg/>", mime to String(bytes))
@@ -85,7 +83,6 @@ class SavePolicyTest {
         assertTrue(big.getBoolean("truncated"))
     }
 
-    /** A sink that keeps the bytes and records what happened to it. */
     private class MemorySink(val log: MutableList<String>, val failAt: Int = -1) : Transfers.Sink {
         val out = ByteArrayOutputStream()
         override fun write(bytes: ByteArray) {
@@ -109,7 +106,6 @@ class SavePolicyTest {
         assertEquals(5L, done.size)
         assertEquals(listOf<Byte>(1, 2, 3, 4, 5), (done.result as ByteArray).toList())
         assertEquals(listOf("finish 5"), log)
-        // Bytes with no transfer open are dropped; an empty file is a file.
         t.bytes(byteArrayOf(9))
         assertNull(t.begin(begin(2)))
         assertTrue(t.end(Bridge.Message.End(2, 0, false)) is Transfers.Outcome.Done)

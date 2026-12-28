@@ -40,7 +40,7 @@ args = ap.parse_args()
 
 sys.argv = [sys.argv[0], "--work", args.work, "--s0-work", args.s0_work, "--apk", args.apk] + (["--skip-web-build"] if args.skip_web_build else [])
 sys.path.insert(0, HERE)
-import run_e2e_ts as T  # noqa: E402
+import run_e2e_ts as T
 
 E = T.E
 
@@ -63,7 +63,6 @@ NET2_BASE = os.environ.get("PF_REDROID_NET2", "172.31.227")
 NET2, NET2_SUBNET, DHCP = f"{E.PREFIX}-net2", f"{NET2_BASE}.0/24", f"{E.PREFIX}-dhcp2"
 REDROID = E.PREFIX
 VALSRV_PORT = int(os.environ.get("PF_E2E_VALSRV_PORT", "30199"))
-# the scenarios that bring the second network eth1 up
 NET2_SCENARIOS = {"second", "flap"}
 BAD = os.path.join(E.WORK, "valsrv-bad")
 LAB = os.path.join(HERE, "netlab")
@@ -91,7 +90,7 @@ def adb_back():
     return False
 
 
-# ---------------------------------------------------------------- logcat with wall-clock time (the buffer may wrap)
+# with wall-clock time: the logcat buffer may wrap
 
 def lines_since(t0):
     out = []
@@ -105,8 +104,6 @@ def lines_since(t0):
 def now_dev():
     return float(adb("shell", "date", "+%s.%N").strip()[:17] or time.time())
 
-
-# ---------------------------------------------------------------- network lab
 
 class Lab:
     def __init__(self):
@@ -248,8 +245,6 @@ class Lab:
 LAB_ = Lab()
 
 
-# ---------------------------------------------------------------- measuring a scenario
-
 def set_marker(tag):
     E.cdp(f"window.__pfMarker = '{tag}'; 1")
 
@@ -284,8 +279,6 @@ def measure(name, t0, origin, marker, expect_recoveries=0, allow_more=False, ext
         log(f"BASELINE {name}: " + json.dumps({k: row[k] for k in ("networkEvents", "realTrue", "oldReconnectOverlay", "pageKept", "pageWorks")}))
     return row
 
-
-# ---------------------------------------------------------------- scenarios
 
 def sc_second(origin):
     """A second network comes up and goes away while the default stays (Wi-Fi + 5G both up)."""
@@ -539,8 +532,6 @@ def sc_hostlist(origin, bg_s=25):
             check(f"hostlist: back from a background close (node closed and restarted){what}: the row ends 在线, never 连不上主机",
                   cl and bool(lines) and lines[-1] == "在线" and not any("连不上主机" in x for x in lines),
                   json.dumps(lines, ensure_ascii=False))
-        # 刷新状态 while the host's path is paused: the look shows 检查中… (a probe without an answer is tried again)
-        # and ends 在线 once the path is back.
         more = E.find(contains="更多：")
         refreshed = []
         if more is not None:
@@ -574,8 +565,6 @@ def sc_hostlist(origin, bg_s=25):
     page_ok(origin, 60)
     return row
 
-
-# ---------------------------------------------------------------- setup and run
 
 def setup():
     log("fresh install, test CA, login through the debug hook, pair the tailnet station")
@@ -641,13 +630,13 @@ def main():
                     sc_eth(a.origin, int(n) if n else 4)
                 else:
                     raise ValueError(f"unknown scenario {s}")
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 check(f"{s}: unexpected", False, f"{type(e).__name__}: {e}")
                 shot(f"zz-{name}-failure")
                 adb("shell", "am", "start", "-n", f"{PKG}/.MainActivity")
                 E.tap(E.wait_for(10, desc=f"host-{a.origin}")) if E.find(desc=f"host-{a.origin}") is not None else None
                 page_ok(a.origin, 30)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         check("unexpected", False, f"{type(e).__name__}: {e}")
         shot("zz-failure")
     finally:
@@ -657,7 +646,7 @@ def main():
             d = T.diag()
             with open(os.path.join(E.OUT, "diag-reconnect.json"), "w") as f:
                 json.dump(d, f, indent=1, ensure_ascii=False)
-        except Exception:  # noqa: BLE001
+        except Exception:
             pass
         with open(os.path.join(E.OUT, f"{T.FWD}.log"), "w") as f:
             f.write(T.fwd_log(T.FWD))

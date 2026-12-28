@@ -41,7 +41,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** The shell's building blocks (AND4 redesign). Spacing: 16 dp page margin, 12 dp between blocks, 8 dp inside. */
 object PfSpace {
     val page = 16.dp
     val block = 12.dp
@@ -52,7 +51,6 @@ object PfSpace {
 fun PfIcon(icon: ImageVector, tint: Color = LocalPf.current.muted, size: Dp = 20.dp, desc: String? = null) =
     Icon(icon, contentDescription = desc, tint = tint, modifier = Modifier.size(size))
 
-/** Page title row: optional back arrow, title, actions on the right; a hairline under it. */
 @Composable
 fun PfTopBar(title: String, onBack: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
     val p = LocalPf.current
@@ -69,13 +67,12 @@ fun PfTopBar(title: String, onBack: (() -> Unit)? = null, actions: @Composable R
     }
 }
 
-/** An icon action in the top bar, found by its label (content description). */
+/** Found by its label (content description). */
 @Composable
 fun PfBarAction(icon: ImageVector, label: String, onClick: () -> Unit) {
     IconButton(onClick = onClick, modifier = Modifier.semantics { contentDescription = label }) { PfIcon(icon, LocalPf.current.dim, 24.dp) }
 }
 
-/** A card: surface, 1 dp line, 8 dp radius. */
 @Composable
 fun PfCard(modifier: Modifier = Modifier, padding: PaddingValues = PaddingValues(PfSpace.page), content: @Composable ColumnScope.() -> Unit) {
     val p = LocalPf.current
@@ -128,7 +125,6 @@ fun toneColors(t: Tone): Pair<Color, Color> {
     }
 }
 
-/** A small tag (「明文」, connection mode, 「已被移除」). */
 @Composable
 fun Tag(text: String, tone: Tone = Tone.Neutral, icon: ImageVector? = null) {
     val (bg, fg) = toneColors(tone)
@@ -142,14 +138,12 @@ fun Tag(text: String, tone: Tone = Tone.Neutral, icon: ImageVector? = null) {
 @Composable
 fun StatusDot(color: Color) = Box(Modifier.size(8.dp).background(color, CircleShape))
 
-/** A muted heading over a group of cards/rows. */
 @Composable
 fun SectionLabel(text: String) {
     Text(text, style = MaterialTheme.typography.labelMedium, color = LocalPf.current.muted,
         modifier = Modifier.padding(start = 4.dp, top = PfSpace.block, bottom = 6.dp))
 }
 
-/** A row inside a settings card: icon, title + optional note, trailing control. */
 @Composable
 fun SettingRow(title: String, note: String? = null, icon: ImageVector? = null, onClick: (() -> Unit)? = null, enabled: Boolean = true,
                modifier: Modifier = Modifier, trailing: @Composable () -> Unit = {}) {
@@ -168,7 +162,6 @@ fun SettingRow(title: String, note: String? = null, icon: ImageVector? = null, o
 @Composable
 fun RowDivider(inset: Dp = PfSpace.page) = HorizontalDivider(Modifier.padding(start = inset), color = LocalPf.current.line, thickness = 1.dp)
 
-/** An inline message (notice, warning, error) with an optional action. */
 @Composable
 fun Notice(text: String, tone: Tone = Tone.Blue, icon: ImageVector = Symbols.Info, desc: String? = null, modifier: Modifier = Modifier,
            action: (@Composable () -> Unit)? = null) {
@@ -184,7 +177,6 @@ fun Notice(text: String, tone: Tone = Tone.Blue, icon: ImageVector = Symbols.Inf
     }
 }
 
-/** A centred state (empty list, waiting, error): a round icon, title, text, actions stacked full width. */
 @Composable
 fun CenterState(icon: ImageVector, title: String, body: String?, tone: Tone = Tone.Neutral, modifier: Modifier = Modifier,
                 bodyDesc: String? = null, actions: @Composable ColumnScope.() -> Unit = {}) {
@@ -212,7 +204,6 @@ fun Busy(text: String) {
     }
 }
 
-/** A host address in monospace. */
 @Composable
 fun Address(text: String, color: Color = LocalPf.current.muted, modifier: Modifier = Modifier) =
     Text(text, style = PfType.mono, color = color, modifier = modifier)

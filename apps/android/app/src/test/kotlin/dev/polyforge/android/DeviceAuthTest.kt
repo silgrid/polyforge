@@ -38,7 +38,6 @@ class DeviceAuthTest {
                 listOf("put ${h.origin} pi_web_session", "put ${h.origin} pi_web_session_$port"), e.jar.events.map { it.substringBefore('=') })
             assertEquals("one login, one value", 1, e.jar.events.map { it.substringAfter('=') }.distinct().size)
             assertTrue(e.auth.login(host.id) is DeviceAuth.Outcome.Ok)
-            // A second scan of the same host replaces the device, keeps the entry.
             val again = paired(e.auth.pair(Origins.pairingLink(h.pairingUrl(h.ticket()))!!))
             assertEquals(host.id, again.id)
             assertEquals(1, e.hosts.all().size)
@@ -156,7 +155,6 @@ class DeviceAuthTest {
             val n = h.seen.size
             assertTrue("a revoked host is not asked again", e.auth.login(host.id) is DeviceAuth.Outcome.Revoked)
             assertEquals(n, h.seen.size)
-            // A new scan brings it back.
             val back = paired(e.auth.pair(Origins.pairingLink(h.pairingUrl(h.ticket()))!!))
             assertFalse(back.revoked)
             assertTrue(e.auth.login(host.id) is DeviceAuth.Outcome.Ok)
@@ -200,7 +198,6 @@ class DeviceAuthTest {
             assertFalse(e.creds.exists(host.id))
             assertEquals("clear ${h.origin}", e.jar.events.last())
         }
-        // An unreachable host: removed from the phone anyway, reported as not told.
         val e = Env(tmp.newFolder())
         val h = FakeHost()
         val host = paired(e.auth.pair(Origins.pairingLink(h.pairingUrl(h.ticket()))!!))
@@ -210,9 +207,8 @@ class DeviceAuthTest {
     }
 
     /**
-     * Two hosts at one address on two ports (MULTIHOST). Each login keeps its cookie under
-     * pi_web_session_<port> too, the name the host reads first (auth.ts reads it), so another host's login at the
-     * same address cannot take it: switching back finds the host's own login (holds) and needs none.
+     * Each login keeps its cookie under pi_web_session_<port> too, the name the host reads first, so another host's login at
+     * the same address cannot take it.
      */
     @Test fun twoHostsAtOneAddressEachHoldTheirOwnLogin() = runBlocking {
         FakeHost().use { ha -> FakeHost().use { hb ->
@@ -246,10 +242,7 @@ class DeviceAuthTest {
         } }
     }
 
-    /**
-     * Revoking or removing a host clears the cookies at its address, the host name's pi_web_session too: a host without
-     * a port at that name (whose place that is) does not hold its login there anymore, its next open logs in.
-     */
+    /** The host name's pi_web_session is the place of a host without a port at that name: it goes with the cleared host's. */
     @Test fun clearingAHostsCookiesEndsWhatTheyHeldForAnotherHostAtTheName() = runBlocking {
         FakeHost().use { h ->
             val dir = tmp.newFolder()
@@ -270,10 +263,7 @@ class DeviceAuthTest {
         }
     }
 
-    /**
-     * Without a port, the cookie's place in the WebView is the host name (cookies ignore ports and schemes): the login of
-     * any other host there takes it. With a port, its own name pi_web_session_<port> is the host's alone.
-     */
+    /** Cookies ignore ports and schemes, so without a port any other host's login at the name takes the place. */
     @Test fun theCookiesPlaceIsTheHostNameOrTheOriginWithAPort() {
         assertEquals(listOf("pi_web_session"), HostApi.cookieNames("https://pf.tail1.ts.net"))
         assertEquals(listOf("pi_web_session", "pi_web_session_30190"), HostApi.cookieNames("http://10.0.0.7:30190"))

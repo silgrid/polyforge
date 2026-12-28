@@ -1,17 +1,11 @@
 package tsbridge
 
-// The local HTTP/CONNECT proxy the WebView and the native HTTP client use to reach tailnet hosts (plan-android §2.7.2).
-// It listens on 127.0.0.1 only, requires a per-start random Basic credential (Proxy-Authorization) and forwards only to
-// the host:port allowlist the app set; everything else gets 407 (no or wrong credential) or 403 (not allowed). Bytes of
-// CONNECT tunnels are relayed as-is, so TLS stays end to end between the WebView and the tailnet host.
+// The local HTTP/CONNECT proxy the WebView uses to reach tailnet hosts: on 127.0.0.1 only, behind a random Basic credential
+// and an allowlist of host:ports. CONNECT bytes are relayed as-is, so TLS stays end to end.
 //
-// Right after the node (re)starts the path to the peer is often not ready (real phone: first CONNECT after a background
-// restart failed, a reload 14 s later worked), so a CONNECT dial is retried with backoff for up to retryWindow (8 s:
-// Chromium on Android times a proxy tunnel out after 10 s, so we answer 502 before that). A client
-// that goes away while we dial (WebView aborted the navigation) is counted as clientAborts, not as an upstream error.
-// Per-target counters include live tunnel bytes (a reload usually reuses the tunnel and opens no new CONNECT), and the
-// last proxyEventMax events (no secrets) are kept for the self-check / diagnostics. CloseTunnels drops every open
-// tunnel and idle upstream connection (network change: stale paths would otherwise hang until the WebView times out).
+// Right after the node (re)starts the path to the peer is often not ready, so a CONNECT dial is retried with backoff for up
+// to retryWindow (8 s): Chromium on Android times a proxy tunnel out after 10 s, so we answer 502 before that. A client that
+// goes away while we dial is counted as clientAborts, not as an upstream error.
 
 import (
 	"context"
@@ -32,10 +26,10 @@ import (
 	"time"
 )
 
-// dialFunc dials a tailnet address ("host:port"); in the app it is tsnet's Server.Dial.
+// dialFunc is tsnet's Server.Dial in the app.
 type dialFunc func(ctx context.Context, network, addr string) (net.Conn, error)
 
-// localProxy is the local proxy. The zero value is not usable; use newProxy.
+// localProxy: the zero value is not usable; use newProxy.
 type localProxy struct {
 	user, pass string
 	dial       dialFunc
@@ -67,10 +61,10 @@ type targetStats struct {
 	LastDialMs                                                         int64
 }
 
-// proxyEvent is one line of the diagnostics log: no credentials, no paths (CONNECT has none; plain http keeps only host).
+// proxyEvent holds no credentials and no paths (plain http keeps only the host).
 type proxyEvent struct {
-	AtMs    int64  `json:"at"`      // unix ms
-	Method  string `json:"method"`  // CONNECT, GET, …
+	AtMs    int64  `json:"at"` // unix ms
+	Method  string `json:"method"`
 	Target  string `json:"target"`  // host:port
 	Outcome string `json:"outcome"` // 407, 403, ok, dial-error, client-abort, closed, http
 	Ms      int64  `json:"ms"`      // dial time (CONNECT) or request time
@@ -85,17 +79,16 @@ const proxyEventMax = 64
 type proxyStats struct {
 	Authorized  atomic.Int64 // requests that passed the credential check
 	Unauthed    atomic.Int64 // 407 answers
-	Forbidden   atomic.Int64 // 403 answers (not on the allowlist)
-	Connects    atomic.Int64 // CONNECT tunnels opened
+	Forbidden   atomic.Int64 // 403 answers
+	Connects    atomic.Int64
 	PlainHTTP   atomic.Int64 // absolute-URI requests forwarded
 	DialErrors  atomic.Int64 // 502 answers
 	DialRetries atomic.Int64 // extra dial attempts of CONNECTs
 	Aborts      atomic.Int64 // client went away while we dialed
-	Closed      atomic.Int64 // tunnels closed by CloseTunnels
+	Closed      atomic.Int64 // by CloseTunnels
 	LastTargetN atomic.Value // string: last allowed target
 }
 
-// newProxy listens on 127.0.0.1 with a random port and a random credential.
 func newProxy(dial dialFunc) (*localProxy, error) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -138,13 +131,11 @@ func newProxy(dial dialFunc) (*localProxy, error) {
 	return p, nil
 }
 
-// Addr is "127.0.0.1:<port>".
 func (p *localProxy) Addr() string { return p.ln.Addr().String() }
 
-// Credential returns the Basic user and password of this proxy instance.
 func (p *localProxy) Credential() (string, string) { return p.user, p.pass }
 
-// SetTargets replaces the allowlist. Entries are "host:port" (port required); case-insensitive.
+// SetTargets replaces the allowlist: "host:port" entries (port required), case-insensitive.
 func (p *localProxy) SetTargets(list []string) {
 	m := make(map[string]bool, len(list))
 	for _, t := range list {
@@ -168,10 +159,9 @@ func (p *localProxy) allowed(hostport string) bool {
 	return p.targets[strings.ToLower(hostport)]
 }
 
-// Close stops the listener and open handlers.
 func (p *localProxy) Close() error { return p.srv.Close() }
 
-// StatsJSON is a snapshot of the counters (no secrets). "targets" has per host:port counters incl. live tunnel bytes.
+// StatsJSON has no secrets; "targets" has per host:port counters incl. live tunnel bytes.
 func (p *localProxy) StatsJSON() string {
 	last, _ := p.stats.LastTargetN.Load().(string)
 	p.tmu.Lock()
@@ -193,7 +183,7 @@ func (p *localProxy) StatsJSON() string {
 	return string(b)
 }
 
-// EventsJSON is the recent event log (oldest first, at most proxyEventMax; no secrets).
+// EventsJSON is oldest first, at most proxyEventMax; no secrets.
 func (p *localProxy) EventsJSON() string {
 	p.tmu.Lock()
 	ev := append([]proxyEvent(nil), p.events...)
@@ -202,7 +192,7 @@ func (p *localProxy) EventsJSON() string {
 	return string(b)
 }
 
-// CloseTunnels closes every open CONNECT tunnel and idle upstream http connection; returns the number of tunnels.
+// CloseTunnels also closes idle upstream http connections; it returns the number of tunnels.
 func (p *localProxy) CloseTunnels(why string) int {
 	p.tmu.Lock()
 	ts := make([]*tunnel, 0, len(p.tunnels))
@@ -301,8 +291,8 @@ func (p *localProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p.event(proxyEvent{Method: r.Method, Target: target, Outcome: "http", Ms: time.Since(t0).Milliseconds()})
 }
 
-// dialRetry dials target, retrying failed attempts with backoff until retryWindow has passed. aborted reports that
-// the client went away (request context done) — not an upstream problem.
+// dialRetry retries failed attempts with backoff until retryWindow has passed. aborted: the client went away (request
+// context done), which is not an upstream problem.
 func (p *localProxy) dialRetry(r *http.Request, target string) (up net.Conn, retries int, aborted bool, err error) {
 	start := time.Now()
 	backoff := p.retryBase
@@ -333,7 +323,7 @@ func (p *localProxy) dialRetry(r *http.Request, target string) (up net.Conn, ret
 	}
 }
 
-// countingWriter adds written bytes to a live counter (tunnel bytes are visible while the tunnel is open).
+// countingWriter counts live: tunnel bytes are visible while the tunnel is open.
 type countingWriter struct {
 	w           io.Writer
 	total, mine *atomic.Int64 // per target, per tunnel

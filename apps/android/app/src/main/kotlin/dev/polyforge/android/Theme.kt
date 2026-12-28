@@ -18,11 +18,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/**
- * The shell's look (AND4, owner: match the Polyforge host page): the host page's tokens from
- * V/desktop/src/renderer/style.css (:root and [data-theme='dark']) mapped onto Material 3; system font; 8 dp cards.
- * Tweak colours here (PfPalette), sizes in PfType, radii in PfShapes; screens only use MaterialTheme / LocalPf.
- */
+/** The host page's tokens (desktop/src/renderer/style.css, :root and [data-theme='dark']) mapped onto Material 3. */
 @Immutable
 data class PfPalette(
     val canvas: Color, val surface: Color, val sub: Color, val hover: Color,
@@ -67,7 +63,7 @@ private fun scheme(p: PfPalette): ColorScheme {
     )
 }
 
-/** System font throughout; sizes follow the host page (body 15, small 13, titles 17–22, semibold not bold). */
+/** Sizes follow the host page. */
 object PfType {
     private val f = FontFamily.Default
     val typography = Typography(

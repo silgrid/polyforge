@@ -29,26 +29,20 @@ import java.security.cert.X509Certificate
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * A host's preview (the station forwards /preview/<port>/ to a dev server inside it) in the
- * app's own screen, as the Mac app opens one in a window of its own (desktop/src/main/index.ts openPreview). A Custom Tab
- * has no login (the host asks for one again) and, through the embedded Tailscale node, no way to the host at all.
- *
- * Its own WebView: the global CookieManager gives it the host page's login, and the embedded node's proxy override
- * applies process-wide. No bridge is attached (the dev server's page is not the host's page), no file access, no
- * permission, no new window. It stays on that host's /preview/ pages (Origins.isPreviewPage); another http(s) link goes
- * to a Custom Tab, anything else is refused. A host paired with its own certificate is verified as the host page is
- * (WebShell.verifyPinned). Back goes back in its history, then closes it. Not exported: only MainActivity starts it, and
- * the request travels in memory (`pending`), never in the intent.
+ * A host's /preview/<port>/ page in a screen of its own: a Custom Tab has no login and, through the embedded Tailscale node,
+ * no way to the host at all. The global CookieManager gives it the host page's login, and the node's proxy override applies
+ * process-wide. No bridge, no file access, no permission: the dev server's page is not the host's page. It stays on that
+ * host's /preview/ pages; another http(s) link goes to a Custom Tab. The request travels in memory (`pending`), never in
+ * the intent.
  */
 class PreviewActivity : ComponentActivity() {
-    /** What MainActivity.openPreview hands over: the preview's URL, its host's origin and that host's pinned certificate. */
     class Request(val url: String, val origin: String, val ca: X509Certificate?)
 
     private var view: WebView? = null
     private lateinit var origin: String
     private var ca: X509Certificate? = null
     private val main = Handler(Looper.getMainLooper())
-    /** 407s of the embedded node's proxy answered for this screen (a wrong credential must not loop). */
+    /** 407s of the embedded node's proxy answered here (a wrong credential must not loop). */
     private var proxyAuths = 0
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -105,9 +99,8 @@ class PreviewActivity : ComponentActivity() {
         }
 
         /**
-         * The app's WebViews share one render process: when it goes (the preview ran out of memory, the system reclaimed
-         * it) a client answering false takes the whole app down, WebShell's recovery of the host page included. The
-         * preview is not restored: this screen lets go of its WebView and closes.
+         * The app's WebViews share one render process: when it goes, a client answering false takes the whole app down, WebShell's
+         * recovery of the host page included. The preview is not restored: this screen lets go of its WebView and closes.
          */
         override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail): Boolean {
             Log.i(TAG, "preview: render process gone (crash=${detail.didCrash()}), closed")
@@ -118,7 +111,7 @@ class PreviewActivity : ComponentActivity() {
             return true
         }
 
-        /** The embedded node's local proxy (realm "polyforge" on 127.0.0.1), as WebShell answers it; nothing else. */
+        /** The embedded node's local proxy, as WebShell answers it; nothing else. */
         override fun onReceivedHttpAuthRequest(v: WebView, handler: HttpAuthHandler, host: String, realm: String) {
             val cred = EmbeddedTs.webProxyCredential(host, realm)
             if (cred != null && proxyAuths++ < 3) handler.proceed(cred.first, cred.second) else handler.cancel()
@@ -136,7 +129,6 @@ class PreviewActivity : ComponentActivity() {
         const val TAG = "PF-SHELL"
         private val pending = AtomicReference<Request?>(null)
 
-        /** Opens `r` in a new preview screen over `from`. */
         fun open(from: Activity, r: Request) {
             pending.set(r)
             from.startActivity(Intent(from, PreviewActivity::class.java))
@@ -144,7 +136,7 @@ class PreviewActivity : ComponentActivity() {
     }
 }
 
-/** A link the app does not keep (the host page's, a preview's): a Custom Tab, else any browser. */
+/** A Custom Tab, else any browser. */
 fun openExternalLink(from: Activity, url: String) {
     val uri = Uri.parse(url)
     try { CustomTabsIntent.Builder().build().launchUrl(from, uri) } catch (_: ActivityNotFoundException) {

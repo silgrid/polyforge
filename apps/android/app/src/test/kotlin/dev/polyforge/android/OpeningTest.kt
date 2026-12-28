@@ -7,7 +7,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Two hosts, A and B, and one WebView: whose answer may touch the screen, and when a page is kept. */
 class OpeningTest {
     private var t = 1_000_000L
     private val load = PageLoad({ t })
@@ -18,11 +17,10 @@ class OpeningTest {
 
     private val ready = PageLoad.Marker(boot = "ready", fatal = null, message = null, guard = true, root = true, complete = true)
 
-    /** The tap on a host: its turn once the login starts, null when its page is kept. */
+    /** The turn once the login starts, null when the page is kept. */
     private fun tap(host: String, held: Boolean = false): Int? =
         opening.open(host, shell, held)?.also { load.begin(listOf(PageLoad.Step.LOGIN, PageLoad.Step.DOWNLOAD, PageLoad.Step.START)) }
 
-    /** The WebView goes to `host`'s page: `downloads` it, or `shows` it. */
     private fun downloads(host: String) { shell = host; navigates(); opening.document(shell, gen) }
     private fun navigates() { opening.navigation(shell, ++gen) }
     private fun shows(host: String) { downloads(host); opening.marker(shell, gen, ready) }

@@ -18,10 +18,6 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLSocketFactory
 
-/**
- * The pinned certificate: the host's own self-signed certificate against the one its QR code pinned, the
- * native client's TLS for that host, and reading the chain a server sends (a WebView's SslError can lack it).
- */
 class PinnedCaTest {
     private val a = TestPki.serverA
     private val now = Date()
@@ -64,7 +60,7 @@ class PinnedCaTest {
         }
     }
 
-    /** 已定 10: the certificate's hash is the whole decision — its names are never asked (a readdress keeps it). */
+    /** A readdress keeps the certificate, so its names can be old. */
     @Test(timeout = 60_000) fun theNamesInTheCertificateAreNeverAsked() {
         serve(TestPki.serverB).use { s -> // its SAN names 192.0.2.7; the server is reached at 127.0.0.1
             assertEquals(200, get(URL("https://127.0.0.1:${s.port}/x"), PinnedCa.socketFactory(TestPki.serverB.leaf), ignoreNames = true))
@@ -95,7 +91,7 @@ class PinnedCaTest {
         return Served(server)
     }
 
-    /** `ignoreNames`: the pinned host's connection skips the host name check, as HttpUrlTransport does (the hash decides). */
+    /** `ignoreNames`: as HttpUrlTransport does for a pinned host. */
     private fun get(url: URL, factory: SSLSocketFactory?, ignoreNames: Boolean = false): Int {
         val c = url.openConnection(java.net.Proxy.NO_PROXY) as HttpsURLConnection
         if (factory != null) c.sslSocketFactory = factory

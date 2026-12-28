@@ -1,7 +1,6 @@
 package tsbridge
 
-// Loopback-only tests of the local proxy (run under `unshare -n` with lo up). The tailnet dialer is replaced by a plain
-// net.Dialer; the tsnet path itself is covered by the Redroid + Headscale spike (../S0.md).
+// Loopback only (run under `unshare -n` with lo up): a plain net.Dialer replaces the tailnet dialer.
 
 import (
 	"bufio"
