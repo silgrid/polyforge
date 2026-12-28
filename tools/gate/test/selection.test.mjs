@@ -43,6 +43,11 @@ function fixture(t) {
   return { cwd, put, commit, shell };
 }
 
+test('every gate runs the native host matrix', () => {
+  assert.match(groupsTsv, /^group\tG5\tnever\talways$/m);
+  assert.match(groupsTsv, /^item\tG5\thost-native\tcmd\tnetns\tbash tools\/gate\/host-native$/m);
+});
+
 test('scenario replay is manual only: no gate round selects it, not even --release', t => {
   assert.ok(!requiredGroups(groupsTsv, false).includes('SC'));
   assert.ok(!requiredGroups(groupsTsv, true).includes('SC'));

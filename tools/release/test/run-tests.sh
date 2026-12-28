@@ -1559,16 +1559,6 @@ no '配置：origin 带路径' cfg_case "$(cfg_with PF_RELEASE_DL_ORIGIN=https:/
 no '配置：组可写的文件' cfg_case "$CFG_OK" 664
 eq '配置：~/ 展开成 HOME，引号去掉一层' "$HOME/m x" bash -c 'printf "%s\n" "$1" | sed "s#^PF_RELEASE_MIRROR=.*#PF_RELEASE_MIRROR=\"~/m x\"#" > "$2/q.env"; chmod 600 "$2/q.env"
   PF_RELEASE_CONFIG=$2/q.env bash -c ". \"\$1\"; release_config_load && printf %s \"\$PF_RELEASE_MIRROR\"" _ "$3"' _ "$CFG_OK" "$T" "$LIB/config.sh"
-CFG_NOLEGACY=$(grep -v '^PF_RELEASE_LEGACY_ORIGIN=' <<< "$CFG_OK")
-ok '配置：没有 PF_RELEASE_LEGACY_ORIGIN 也能读（旧频道退役）' cfg_case "$CFG_NOLEGACY"
-ok '配置：还写着 PF_RELEASE_LEGACY_ORIGIN 不报错，也不读进变量（同一份配置还给 dev.31 的发布工具用）' bash -c '
-  printf "%s\nPF_RELEASE_LEGACY_ORIGIN=http://192.0.2.66:8080\n" "$1" > "$2/legacy.env"; chmod 600 "$2/legacy.env"
-  PF_RELEASE_CONFIG=$2/legacy.env bash -c ". \"\$1\"; release_config_load && [[ -z \${PF_RELEASE_LEGACY_ORIGIN:-} ]]" _ "$3"' \
-  _ "$CFG_NOLEGACY" "$T" "$LIB/config.sh"
-ok '配置：还写着 PF_RELEASE_ANDROID_ENV 不报错，也不读进变量' bash -c '
-  printf "%s\nPF_RELEASE_ANDROID_ENV=/opt/android-env.sh\n" "$1" > "$2/android-env.env"; chmod 600 "$2/android-env.env"
-  PF_RELEASE_CONFIG=$2/android-env.env bash -c ". \"\$1\"; release_config_load && [[ -z \${PF_RELEASE_ANDROID_ENV:-} ]]" _ "$3"' \
-  _ "$CFG_OK" "$T" "$LIB/config.sh"
 eq '配置：common.sh 的 VM、账号、私钥、镜像目录都来自配置' "192.0.2.10 pubtest $T/no-pub-key $T/no-signing-key.pem $T/no-mirror $T/no-state" \
   bash -c '. "$1"; echo "$VM_IP $PUB_USER $PUB_SSH_KEY $KEY $MIRROR $STATE_DIR"' _ "$LIB/common.sh"
 eq '配置：pub_ssh 用配置的账号与主机' "pubtest@192.0.2.10 ping" bash -c '. "$1"; ssh() { for a; do :; done; printf "%s %s\n" "${@: -2:1}" "${@: -1}"; }; pub_ssh ping' _ "$LIB/common.sh"

@@ -10,9 +10,6 @@ RELEASE_CONFIG_REQUIRED=(PF_RELEASE_SIGNING_KEY PF_RELEASE_PUBLIC_KEY
   PF_RELEASE_DL_ORIGIN PF_RELEASE_SITE_ORIGIN PF_RELEASE_VM_HOST PF_RELEASE_VM_PUB_USER PF_RELEASE_VM_PUB_KEY)
 # Only vm/provision.sh needs these; it checks them itself.
 RELEASE_CONFIG_OPTIONAL=(PF_RELEASE_VM_ROOT_KEY PF_RELEASE_VM_HOSTKEY PF_RELEASE_VM_SSH_ALLOW_FROM)
-# Accepted and skipped, so that a config file still naming them loads. Transition: drop PF_RELEASE_LEGACY_ORIGIN once the old
-# download server's rollback window closes, PF_RELEASE_ANDROID_ENV (tools/android-env.sh replaces it) once v0.3.0 is released.
-RELEASE_CONFIG_IGNORED=(PF_RELEASE_LEGACY_ORIGIN PF_RELEASE_ANDROID_ENV)
 
 release_config_file() { printf '%s\n' "${PF_RELEASE_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/polyforge-release/release.env}"; }
 
@@ -30,7 +27,7 @@ release_config_check() {
 
 # The file is the one source: PF_RELEASE_* already set in the environment are overwritten.
 release_config_load() {
-  local file line key value n=0 problem known=" ${RELEASE_CONFIG_REQUIRED[*]} ${RELEASE_CONFIG_OPTIONAL[*]} ${RELEASE_CONFIG_IGNORED[*]} "
+  local file line key value n=0 problem known=" ${RELEASE_CONFIG_REQUIRED[*]} ${RELEASE_CONFIG_OPTIONAL[*]} "
   local -a problems=()
   local -A seen=()
   file=$(release_config_file)
@@ -41,7 +38,7 @@ release_config_load() {
     return 1
   fi
   [[ -z $(find "$file" -maxdepth 0 -perm /022) ]] || problems+=("$file 组或其他用户可写（它决定用哪把私钥签名、发到哪台机器）：chmod 600")
-  for key in "${RELEASE_CONFIG_REQUIRED[@]}" "${RELEASE_CONFIG_OPTIONAL[@]}" "${RELEASE_CONFIG_IGNORED[@]}"; do unset "$key"; done
+  for key in "${RELEASE_CONFIG_REQUIRED[@]}" "${RELEASE_CONFIG_OPTIONAL[@]}"; do unset "$key"; done
   while IFS= read -r line || [[ -n $line ]]; do
     n=$((n + 1))
     [[ $line =~ ^[[:space:]]*(#.*)?$ ]] && continue
@@ -50,7 +47,6 @@ release_config_load() {
     [[ $known == *" $key "* ]] || { problems+=("第 $n 行：未知的键 $key"); continue; }
     [[ -z ${seen[$key]:-} ]] || { problems+=("第 $n 行：$key 重复（第 ${seen[$key]} 行已给出）"); continue; }
     seen[$key]=$n
-    [[ " ${RELEASE_CONFIG_IGNORED[*]} " != *" $key "* ]] || continue
     if [[ $value =~ ^\"(.*)\"$ || $value =~ ^\'(.*)\'$ ]]; then value=${BASH_REMATCH[1]}; fi
     if [[ $value == *[\$\`\<\>]* ]]; then problems+=("第 $n 行：$key 还是模板占位符或含 \$ \` < >：'$value'"); continue; fi
     [[ ${value:0:1} == '~' && ${value:1:1} == / ]] && value=$HOME/${value:2}
