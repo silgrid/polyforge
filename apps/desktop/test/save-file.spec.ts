@@ -149,6 +149,8 @@ test('the Android app\'s shim streams a file as a header, ArrayBuffer chunks and
     const history = await openReply(page);
     await expect(page.locator('html')).toHaveAttribute('data-shell', 'android');
 
+    // The page read the app's hosts when it opened, for this one's name: only the file's messages from here.
+    await page.evaluate(() => { window.__native.length = 0; });
     // 「SVG」 in the app: one header, the file's bytes, an end with their count.
     await svgButton(history).click();
     await expect.poll(async () => (await transfers(page)).length).toBe(3);

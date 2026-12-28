@@ -156,11 +156,11 @@ async function journey(page: Page) {
   await hostMenu.locator('summary').tap();
   await hosts.getByRole('button', { name: '添加主机…', exact: true }).tap();
   await expect(hosts).toBeHidden();
-  expect(await calls(page)).toEqual(['hosts', 'hosts', 'switch', 'hosts', 'hostList']);
+  expect(await calls(page)).toEqual(['hosts', 'hosts', 'hosts', 'switch', 'hosts', 'hostList']);
   await hostMenu.locator('summary').tap();
   await hosts.getByRole('button', { name: /办公室/ }).tap();
   await expect.poll(() => unlessReloading(page.evaluate(() => sessionStorage.getItem('journey-host')))).toBe('h2');
-  await expect.poll(async () => (await unlessReloading(calls(page)))?.length, 'the app loaded the host: a new page').toBe(0);
+  await expect.poll(() => unlessReloading(calls(page)), 'the app loaded the host: a new page, which read the hosts once').toEqual(['hosts']);
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-shell', 'android');
   await hostMenu.locator('summary').tap();

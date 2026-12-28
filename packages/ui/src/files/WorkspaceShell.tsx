@@ -904,13 +904,13 @@ function LazyRun({ lazy, ...props }: RunProps & { lazy: Lazy }) {
   return <View {...props} />;
 }
 
-/** The tabs a reloaded page attaches again, per host name, in the tab's own sessionStorage (a new window starts none). */
-const storageKey = (station: string) => `polyforge.workspace-shell.${station}`;
+/** The tabs a reloaded page attaches again, per host address, in the tab's own sessionStorage (a new window starts none). */
+const storageKey = (origin: string) => `polyforge.workspace-shell.${origin}`;
 type Kept = { n: number; host: string; session?: Session };
 
-function keptTabs(station: string): Tab[] {
+function keptTabs(origin: string): Tab[] {
   try {
-    const rows: unknown = JSON.parse(sessionStorage.getItem(storageKey(station)) ?? '[]');
+    const rows: unknown = JSON.parse(sessionStorage.getItem(storageKey(origin)) ?? '[]');
     if (!Array.isArray(rows)) return [];
     return rows.filter((row): row is Kept => typeof row?.n === 'number' && Number.isInteger(row.n) && row.n > 0 &&
       typeof row.host === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(row.host) &&
@@ -921,12 +921,12 @@ function keptTabs(station: string): Tab[] {
   } catch { return []; }
 }
 
-function keepTabs(station: string, tabs: Tab[]) {
+function keepTabs(origin: string, tabs: Tab[]) {
   const rows: Kept[] = tabs.filter(tab => tab.host && tab.status !== 'exited' && tab.status !== 'error')
     .map(tab => ({ n: tab.n, host: tab.host!, ...(tab.session && { session: tab.session }) }));
   try {
-    if (rows.length) sessionStorage.setItem(storageKey(station), JSON.stringify(rows));
-    else sessionStorage.removeItem(storageKey(station));
+    if (rows.length) sessionStorage.setItem(storageKey(origin), JSON.stringify(rows));
+    else sessionStorage.removeItem(storageKey(origin));
   } catch { /* A reload then starts fresh terminals; the host reaps the old ones. */ }
 }
 
@@ -941,8 +941,10 @@ function keepTabs(station: string, tabs: Tab[]) {
  * is 44 px high and carries A−/A+, which size this panel's text only (TerminalRun has the rest of the phone's terminal).
  * The panel and its terminals take the palette 设置 names; 跟随界面 picks one by `theme`, the page's theme shown.
  */
-export function WorkspaceShell({ session, transport, connection, station, onClose, hidden, preferences, theme, request, lazy }: {
-  session?: Session; transport: Transport; connection?: string; station: string; onClose: () => void; hidden: boolean;
+export function WorkspaceShell({ session, transport, connection, origin, station, onClose, hidden, preferences, theme, request, lazy }: {
+  session?: Session; transport: Transport; connection?: string; onClose: () => void; hidden: boolean;
+  /** The host's address, which its kept tabs go by, and its name, which a rename changes. */
+  origin: string; station: string;
   /** 「在终端打开」 (the file tree): a new terminal in this place, once per `serial`. */
   request?: { at: Session; serial: number };
   /** 设置 › 界面 › 终端; a change applies to the running terminals at once. */
@@ -952,11 +954,11 @@ export function WorkspaceShell({ session, transport, connection, station, onClos
   lazy: Lazy;
 }) {
   const panelId = useId();
-  const [tabs, setTabs] = useState<Tab[]>(() => connection ? keptTabs(station) : []);
+  const [tabs, setTabs] = useState<Tab[]>(() => connection ? keptTabs(origin) : []);
   const [active, setActive] = useState<number | undefined>(() => tabs[0]?.n);
   const numbered = useRef(Math.max(0, ...tabs.map(tab => tab.n)));
   const started = useRef(tabs.length > 0);
-  useEffect(() => { if (connection) keepTabs(station, tabs); }, [connection, station, tabs]);
+  useEffect(() => { if (connection) keepTabs(origin, tabs); }, [connection, origin, tabs]);
   const menu = useRef<HTMLDetailsElement>(null);
   const full = tabs.length >= maxTerminals;
   const phone = usePhone();

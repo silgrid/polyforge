@@ -9,6 +9,7 @@ import { TERM, WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import type { BrowserTransport } from './browser-transport.ts';
 import { clientApp, nativeSetupSsh, remoteInstallBridge, useClientWorkstations } from './client-workstations.ts';
 import type { NativeSetupSsh } from '../shared/native-remote-bridge.ts';
+import type { AppHost } from '../shared/client-app-bridge.ts';
 import { phoneHosts } from './app-hosts.ts';
 import { call } from '@polyforge/ui/kit/browser';
 import { groupRunCards, useButlers, useCards, type RunPaneFocus } from '@polyforge/ui/execution';
@@ -119,6 +120,9 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   // A phone app's saved hosts for the top bar's host menu; none in a browser, a Mac app
   // or an older phone app, which switches hosts in its own host list only (AND2).
   const [appHosts] = useState(() => phoneShell() ? phoneHosts() : undefined);
+  // The one list the page reads names from: this host's in the top bar, over the composer and in 设置.
+  const [appHostList, setAppHostList] = useState<AppHost[]>();
+  const readAppHosts = useCallback(() => void appHosts?.list().then(setAppHostList, () => undefined), [appHosts]);
   const [connected, setConnection] = useState<Connection>();
   const [restoring, setRestoring] = useState(true);
   const [password, setPassword] = useState('');
@@ -355,6 +359,18 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     return () => { current = false; };
   }, [transport, activateConnection, clientStore]);
 
+  // Read when the page opens and when the app's own host list, where a host is renamed, gives the page back. The app only
+  // hides the page's container meanwhile, so the return is no visibilitychange, focus or pageshow; the page's height
+  // changes, as the list and the page leave room for the navigation bar differently (measured on Android 15, WebView 128).
+  // The visual viewport's resize: the window's own is also sent after each keyboard slide (mobile-shell.ts), which must
+  // not render the page.
+  useEffect(() => {
+    if (!appHosts) return;
+    readAppHosts();
+    window.visualViewport?.addEventListener('resize', readAppHosts);
+    return () => window.visualViewport?.removeEventListener('resize', readAppHosts);
+  }, [appHosts, readAppHosts]);
+
   useEffect(() => {
     const update = () => setViewport(window.innerWidth);
     window.addEventListener('resize', update);
@@ -516,8 +532,8 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const deletedOpen = !clientState.deletedWorkspacesFolded || Boolean(term);
   const shownCount = generalRows.length + [...directoryRows.values(), ...deletedRows.values(), ...workspaceGroups.map(group => group.rows)]
     .reduce((count, rows) => count + rows.length, 0);
-  // The Mac app's name for this host (its list), else 本机 or the host and port.
-  const station = hosts?.current?.name ?? stationLabel(origin);
+  // The Mac or phone app's name for this host (its list), else 本机 or the host and port.
+  const station = hosts?.current?.name ?? appHostList?.find(row => row.current)?.name ?? stationLabel(origin);
   const localStation = hosts?.current ? hosts.current.local : origin === LOCAL_ORIGIN;
   const currentDirectory = session?.cwd ? directoryLabel(session.cwd) : undefined;
   const sessionWorkspace = sessionPlace?.workspace ?? undefined;
@@ -1058,7 +1074,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     sessionFor, transport, origin, hosts, connected, adoptWorkspaces,
     setSettings, setSettingsShown, theme, preferences, setJobsRevision, currentConnectionKey, harnessSetup, claude,
     all, sessionFilter, station, localStation, settingsScope, debugVersions, sessionDefaults,
-    managedConnections, usersAccess, connections, setTheme, signOut, refresh, appHosts, password, setPassword, dispatchPanes,
+    managedConnections, usersAccess, connections, setTheme, signOut, refresh, appHosts, appHostList, readAppHosts, password, setPassword, dispatchPanes,
     composers, teamUnread, creating, setDialog, nativeRemote, nativeSsh, nativeAvailable, scopeWorkspaces, erasingSession,
     erasing, removeWorktrees, setRemoveWorktrees, addPath, dialogPane, chatSendKey, paneMinWidth, compact,
     chatShowThinking, shownTheme, stateSettled, runningJobs, keptFiles, fileReveal, setFileReveal, terminalRequest,

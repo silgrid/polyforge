@@ -21,10 +21,13 @@ export type WorkstationMenuProps = {
   /** The Mac app's hosts; without them (an older app, a browser) the menu lists the page's own host only. */
   hosts?: ClientHosts;
   /**
-   * A phone app's saved hosts (app-hosts.ts) in place of the Mac app's: read each time the menu opens,
-   * a row switches through the app, and 「添加主机…」 goes back to the app's own host list, where hosts are added.
+   * A phone app's saved hosts (app-hosts.ts) in place of the Mac app's: a row switches through the app, and 「添加主机…」
+   * goes back to the app's own host list, where hosts are added.
    */
   phone?: PhoneHosts;
+  /** Those hosts as the page last read them (useDesktop.tsx); opening the menu asks for them again. */
+  phoneList?: AppHost[];
+  onPhoneRead?(): void;
   /**
    * The page's own host, shown until the host list arrives and without one: a tailnet name by its first label, as the
    * session's place line has it (session-place.ts), the full address in the title.
@@ -95,10 +98,9 @@ const phoneRow = (row: AppHost): Row => ({
  * The top bar's host menu (design workstation.js:47-57): the hosts, the shown one checked, and 「添加远程主机」; in the Mac
  * app each row ends in 「管理…」 (⋯).
  */
-export function WorkstationMenu({ ref, hosts, phone, own, disabled, icon: Icon, onAdd, onKeyRejected, onManage, onCheck }: WorkstationMenuProps) {
+export function WorkstationMenu({ ref, hosts, phone, phoneList, onPhoneRead, own, disabled, icon: Icon, onAdd, onKeyRejected, onManage, onCheck }: WorkstationMenuProps) {
   const ownRef = useRef<HTMLDetailsElement>(null);
   const details = ref ?? ownRef;
-  const [phoneList, setPhoneList] = useState<AppHost[]>();
   const [phoneOpening, setPhoneOpening] = useState<AppHost>();
   const current = phone ? phoneList?.find(row => row.current) : hosts?.current;
   const name = shortHostName(current?.name ?? own.name);
@@ -172,7 +174,7 @@ export function WorkstationMenu({ ref, hosts, phone, own, disabled, icon: Icon, 
   return <details ref={details} className="shell-station-menu" onToggle={event => {
     if (!event.currentTarget.open) return;
     hosts?.refresh();
-    phone?.list().then(setPhoneList, () => undefined);
+    onPhoneRead?.();
   }} {...menuClosing}>
     <summary className="shell-button" aria-label={menu.summary(name)} title={current?.origin ?? own.origin}
       aria-description={dot === 'on' ? undefined : dotText[dot]}>

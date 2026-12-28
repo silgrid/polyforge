@@ -42,7 +42,7 @@ function Fixture() {
     <div style={{ width: 'min(100%, 480px)', height: '85vh' }}>
       {/* As App mounts it: once per connection, hidden while collapsed, so its terminals keep running. */}
       <WorkspaceShell key={key ?? 'disconnected'} hidden={!open} session={{ id: ids[session], cwd: `/fixture/${session}` }}
-        transport={transport} connection={key} station="Fixture" onClose={() => setOpen(false)} preferences={terminalPreferences(state)}
+        transport={transport} connection={key} origin={location.origin} station="Fixture" onClose={() => setOpen(false)} preferences={terminalPreferences(state)}
         theme={theme} lazy={shellLazy} />
     </div>
     <SettingsView open={settings} onClose={() => setSettings(false)} place={{ page: 'terminal' }} preferences={state}

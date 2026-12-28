@@ -155,7 +155,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const workModels = useDispatchModels(state.dataBlocked ? undefined : 'page');
   // The 运行态 panel offers the shell's own workstation's models (its settings scope).
   const panelModels = useDispatchModelsOf(state.workstationSettings, state.settingsScope);
-  const { origin, hosts, appHosts, restoring, password, setPassword, layout, dispatchPanes, composers, teamUnread,
+  const { origin, hosts, appHosts, appHostList, readAppHosts, restoring, password, setPassword, layout, dispatchPanes, composers, teamUnread,
     creating, dialog, setDialog, nativeRemote, nativeSsh, nativeAvailable, scopeWorkspaces, erasure, archiving, setArchived,
     erasingSession, erasing, removeWorktrees, setRemoveWorktrees, addPath, dialogPane, settings,
     setSettings, phone, clientState, clientStore, theme, compact, shownTheme,
@@ -270,7 +270,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
         aria-controls="session-navigation" onClick={() => { navFromBack.current = false; setMobileNav(!mobileNav); }}><Icon name="menu" />
         {updateMark && !mobileNav && <HostUpdateDot mark={updateMark} />}</button>
       {/* The hosts only; signing out is on 设置 › 主机 › 此主机. A phone app lists its own saved hosts here (appHosts). */}
-      {(!phoneShell() || appHosts) && <WorkstationMenu ref={stationMenu} hosts={hosts} phone={appHosts}
+      {(!phoneShell() || appHosts) && <WorkstationMenu ref={stationMenu} hosts={hosts} phone={appHosts} phoneList={appHostList} onPhoneRead={readAppHosts}
         own={{ name: station, origin, local: localStation }} disabled={restoring} icon={Icon} onAdd={openHostDialog}
         onKeyRejected={row => openSettings('workstation', { host: row.id, focus: 'key' })}
         onManage={row => void openNativeManage(row)}
@@ -441,7 +441,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
         {/* Keyed by the connection only: another panel, a collapsed panel or another session leaves its terminal running. */}
         <WorkspaceShell key={connection ? `shell:${connection.key}` : 'shell:disconnected'} hidden={!(panelOpen && panel === 'shell')}
           session={connection && session ? { id: session.id, cwd: session.cwd } : undefined}
-          transport={transport} connection={connection?.key} station={station} onClose={closePanel} preferences={terminalPreferences(clientState)}
+          transport={transport} connection={connection?.key} origin={origin} station={station} onClose={closePanel} preferences={terminalPreferences(clientState)}
           theme={shownTheme} request={terminalRequest} lazy={shellLazy} />
       </div>
     </div></OpenInFilesContext.Provider>
