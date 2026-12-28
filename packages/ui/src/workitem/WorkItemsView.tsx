@@ -129,6 +129,7 @@ async function lookupWork(ref: string, place: Pick<Scope, 'workspace' | 'options
     const path = `${api}/work-items/${encodeURIComponent(ref)}?${new URLSearchParams({ profile, ...(workspace ? { workspace } : {}) })}`;
     let data: Record<string, unknown>;
     try { data = await request(path, { signal }); } catch (error) {
+      // Not in this Cell, or in a project of it outside the scope (403): try the next one.
       if (error instanceof HostError && (error.status === 404 || error.status === 403)) continue;
       throw error;
     }
@@ -531,6 +532,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
       setLinked(found);
       setSelected(found.id);
     } else if (range.option) {
+      // Only one Cell·project is listed: the request stays, to look again in all of the workspace's pairs.
       range.selectOption('');
       return;
     } else if ('task' in focus) {
@@ -543,7 +545,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
       const wanted = focus.wi;
       void findWork(wanted, range, controller.signal).then(({ row, elsewhere }) => {
         if (controller.signal.aborted) return;
-        if (elsewhere) return range.select(elsewhere, '');
+        if (elsewhere) return range.select(elsewhere, ''); // the request stays: that workspace's list finds it
         if (row) {
           setNotice(undefined);
           setLinked(row);

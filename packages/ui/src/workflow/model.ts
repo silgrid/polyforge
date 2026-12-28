@@ -55,7 +55,7 @@ export function pendingSave(error: unknown): boolean {
   }
   return /待完成保存|冲突|变化|changed|conflict|409/i.test(errorText(error));
 }
-/** A list without the built-in flag marks one as installed from the factory. */
+/** Without the `builtin` flag, `source` 'factory' tells. */
 export const isBuiltin = (entry: Pick<LaneEntry, 'builtin' | 'readonly' | 'source'>) =>
   entry.builtin === true || entry.readonly === true || (entry.builtin === undefined && entry.source === 'factory');
 export const runText: Record<LaneStep['run'], string> = { session: '会话', 'tool:sync': '工具 · 同步', 'tool:publish': '工具 · 发布', 'tool:merge': '工具 · 合入' };
