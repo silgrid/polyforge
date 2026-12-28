@@ -2,8 +2,7 @@ package core
 
 // session_test.go — the v1.5 session model's core-level red lines: CAS
 // race, replay by the session secret and the stale-session refusal,
-// compare-only verify, attach gates, force-end
-// + audit event, session-end fence + full field clear, claim gates, the
+// attach gates, force-end + audit event, session-end fence + full field clear, claim gates, the
 // pause/clean_pause distinction, and the git credential's session path.
 
 import (
@@ -192,53 +191,6 @@ func countEvents(t *testing.T, env *testEnv, wiID, eventType string) int {
 	return n
 }
 
-// TestSessionVerifyCompareOnly (B3): match, mismatch and unheld answers;
-// verify never mutates anything and never echoes the secret.
-func TestSessionVerifyCompareOnly(t *testing.T) {
-	env, m := sessionEnv(t)
-	secret := "feedfacefeedfacefeedfacefeedface"
-	// Unheld: matches=false, no current fingerprint, status served.
-	id := mustCreateExecWI(t, env, "verify goal", nil, "")
-	resp, err := m.Verify(id, secret)
-	if err != nil {
-		t.Fatalf("verify unheld: %v", err)
-	}
-	if resp.Matches || resp.CurrentFingerprint != "" || resp.Status != api.StatusReady || resp.CleanPause {
-		t.Fatalf("unheld verify wrong: %+v", resp)
-	}
-	// Held + matching secret.
-	mustSessionClaim(t, m, env, id, secret)
-	resp, err = m.Verify(id, secret)
-	if err != nil {
-		t.Fatalf("verify held: %v", err)
-	}
-	if !resp.Matches || resp.Status != api.StatusRunning || resp.CurrentFingerprint != api.SessionFingerprint(secret) {
-		t.Fatalf("held verify wrong: %+v", resp)
-	}
-	// Held + foreign secret: the answer names the current holder.
-	resp, err = m.Verify(id, "deadbeefdeadbeefdeadbeefdeadbeef")
-	if err != nil {
-		t.Fatalf("verify mismatch: %v", err)
-	}
-	if resp.Matches || resp.CurrentFingerprint != api.SessionFingerprint(secret) {
-		t.Fatalf("mismatch verify wrong: %+v", resp)
-	}
-	// Compare-only: no event was written and the status did not move.
-	events, err := env.WIs.Events(id)
-	if err != nil {
-		t.Fatalf("events: %v", err)
-	}
-	for _, e := range events {
-		if strings.HasPrefix(e.Type, "session_") && e.Type != "session_claimed" {
-			t.Fatalf("verify wrote a session event: %+v", e)
-		}
-	}
-	// Unknown WI: typed 404.
-	if _, err := m.Verify("wi_nosuchthing", secret); !IsCode(err, api.ErrCoreNotFound) {
-		t.Fatalf("unknown WI verify: %v", err)
-	}
-}
-
 // TestSessionAttachGates: attach requires hash match AND status==paused
 // AND clean_pause==0; each violation gets its typed refusal.
 func TestSessionAttachGates(t *testing.T) {
@@ -388,8 +340,7 @@ func TestSessionForceEndRefusals(t *testing.T) {
 
 // TestSessionEndFenceAndClear: the end is fenced on the live session
 // (a foreign secret answers CORE-403 STALE_SESSION), a successful end
-// clears EVERY session field, blocked is excluded from the claim gate
-// (M2), and the session_ended event is recorded.
+// clears EVERY session field and the session_ended event is recorded.
 func TestSessionEndFenceAndClear(t *testing.T) {
 	env, m := sessionEnv(t)
 	secret := "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
@@ -413,10 +364,6 @@ func TestSessionEndFenceAndClear(t *testing.T) {
 	if status != api.StatusParked || hash != nil || fp != nil || machine != nil || started != nil || clean {
 		t.Fatalf("blocked did not clear the session row: status=%s hash=%v fp=%v machine=%v started=%v clean=%v",
 			status, hash, fp, machine, started, clean)
-	}
-	// Blocked is NOT claimable (M2): excluded until a human unblocks.
-	if _, err := m.Claim(id, api.SessionClaimRequest{SessionID: "0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c"}, env.UserID); !IsCode(err, api.ErrCoreConflict) || ErrorReason(err) != "NOT_CLAIMABLE" {
-		t.Fatalf("blocked WI is claimable: %v", err)
 	}
 	// The session_ended event carries the ended fingerprint + status.
 	found := false
@@ -465,19 +412,9 @@ func TestOwnerDoorsOnBlockedWI(t *testing.T) {
 		t.Fatalf("a plain claim of a parked WI must still refuse: %v", err)
 	}
 
-	// The resume door: blocked → queued (wi_resumed), waiting_on cleared.
+	// The resume door: blocked → queued (TestResumeParkedTwoExits reads the row).
 	if _, err := env.WIs.ResumeParked(id, env.UserID, api.ResumeParkedRequest{To: api.StatusReady}); err != nil {
 		t.Fatalf("resume-blocked: %v", err)
-	}
-	wi, err := env.WIs.Get(id, GetOptions{})
-	if err != nil {
-		t.Fatalf("get: %v", err)
-	}
-	if wi.Status != api.StatusReady {
-		t.Fatalf("the resume door must land queued: %s", wi.Status)
-	}
-	if wi.WaitingOn != nil {
-		t.Fatalf("the resume door must clear waiting_on: %v", *wi.WaitingOn)
 	}
 	// The owner's re-claim now goes through the unchanged claim gate.
 	reclaim := "1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c"
@@ -492,7 +429,7 @@ func TestOwnerDoorsOnBlockedWI(t *testing.T) {
 	if _, err := env.WIs.Cancel(id, env.UserID, api.CancelRequest{}); err != nil {
 		t.Fatalf("abandon (cancel) of the parked WI: %v", err)
 	}
-	wi, err = env.WIs.Get(id, GetOptions{})
+	wi, err := env.WIs.Get(id, GetOptions{})
 	if err != nil {
 		t.Fatalf("get: %v", err)
 	}
@@ -759,108 +696,49 @@ func TestRacePatchBundleVsClaim(t *testing.T) {
 	t.Logf("w140 race1: PATCH serialized first %d, claim first %d of 10 rounds", patchWins, claimFirst)
 }
 
-// Only a WRAPPED blocker releases its dependent. A failed
-// or canceled blocker moves the ready dependent to needs_owner (settle.go),
-// out of the ready queue and unclaimable; removing the edge and confirming
-// it again is the way forward.
+// A dependent waits, named blocker and all, until its blocker is wrapped;
+// then it is queued and claimable. Failed and canceled blockers and removed
+// edges are cascade_tx_test.go's.
 func TestDependencyOnlyWrappedBlockerReleases(t *testing.T) {
 	env, m := sessionEnv(t)
-	inItems := func(id string) bool {
+	blocker := mustCreateExecWI(t, env, "blocker that wraps", nil, "")
+	dep := mustCreateExecWI(t, env, "after the wrapped one", nil, "")
+	if err := env.WIs.AddDependency(blocker, dep, "blocks"); err != nil {
+		t.Fatal(err)
+	}
+	inItems := func() bool {
 		t.Helper()
 		q, err := env.WIs.ReadyQueue("alpha")
 		if err != nil {
 			t.Fatalf("ready queue: %v", err)
 		}
-		for _, wi := range q.Items {
-			if wi.ID == id {
-				return true
-			}
-		}
-		return false
+		return hasQueuedID(queueIDs(t, q, "items"), dep)
 	}
-	waitingFor := func(id string) []WaitingBlocker {
+	waitingFor := func() []WaitingBlocker {
 		t.Helper()
-		wi, err := env.WIs.Get(id, GetOptions{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		v, err := env.WIs.Get(wi.ID, GetOptions{})
+		v, err := env.WIs.Get(dep, GetOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return v.WaitingFor
 	}
-
-	// failed blocker
-	failedBlocker := mustCreateExecWI(t, env, "blocker that fails", nil, "")
-	depF := mustCreateExecWI(t, env, "after the failing one", nil, "")
-	if err := env.WIs.AddDependency(failedBlocker, depF, "blocks"); err != nil {
-		t.Fatal(err)
-	}
-	if w := waitingFor(depF); len(w) != 1 || w[0].Status != api.StatusReady || w[0].Slug == "" {
+	if w := waitingFor(); len(w) != 1 || w[0].Status != api.StatusReady || w[0].Slug == "" {
 		t.Fatalf("waiting_for on a queued blocker = %+v", w)
 	}
-	secret := "21212121212121212121212121212121"
-	mustSessionClaim(t, m, env, failedBlocker, secret)
-	if err := m.End(failedBlocker, api.SessionEndRequest{SessionID: secret, Status: api.StatusFailed}, env.UserID); err != nil {
-		t.Fatalf("end failed: %v", err)
-	}
-	if inItems(depF) {
-		t.Fatalf("a failed blocker released its dependent into the ready queue")
-	}
-	if _, err := m.Claim(depF, api.SessionClaimRequest{SessionID: "22222222222222222222222222222222"}, env.UserID); !IsCode(err, api.ErrCoreConflict) {
-		t.Fatalf("claim behind a failed blocker: %v", err)
-	}
-	if wi, _ := env.WIs.Get(depF, GetOptions{}); wi.Status != api.StatusNeedsOwner {
-		t.Fatalf("the dependent of a failed blocker waits for a person, got %s", wi.Status)
-	}
-	// Removing the edge and confirming again releases it.
-	if err := env.WIs.RemoveDependency(failedBlocker, depF, "blocks"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := env.WIs.Transition(depF, env.UserID, api.TransitionRequest{From: api.StatusNeedsOwner, To: api.StatusReady}); err != nil {
-		t.Fatal(err)
-	}
-	if !inItems(depF) || len(waitingFor(depF)) != 0 {
-		t.Fatalf("edge removal did not release the dependent")
-	}
-
-	// canceled blocker
-	canceledBlocker := mustCreateExecWI(t, env, "blocker that is canceled", nil, "")
-	depC := mustCreateExecWI(t, env, "after the canceled one", nil, "")
-	if err := env.WIs.AddDependency(canceledBlocker, depC, "blocks"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := env.WIs.Cancel(canceledBlocker, env.UserID, api.CancelRequest{}); err != nil {
-		t.Fatal(err)
-	}
-	if inItems(depC) {
-		t.Fatalf("a canceled blocker released its dependent into the ready queue")
-	}
-	if wi, _ := env.WIs.Get(depC, GetOptions{}); wi.Status != api.StatusNeedsOwner {
-		t.Fatalf("the dependent of a canceled blocker waits for a person, got %s", wi.Status)
-	}
-
-	// wrapped blocker releases
-	wrappedBlocker := mustCreateExecWI(t, env, "blocker that wraps", nil, "")
-	depW := mustCreateExecWI(t, env, "after the wrapped one", nil, "")
-	if err := env.WIs.AddDependency(wrappedBlocker, depW, "blocks"); err != nil {
-		t.Fatal(err)
-	}
-	secret = "23232323232323232323232323232323"
-	mustSessionClaim(t, m, env, wrappedBlocker, secret)
-	if inItems(depW) {
+	secret := "23232323232323232323232323232323"
+	mustSessionClaim(t, m, env, blocker, secret)
+	if inItems() {
 		t.Fatalf("a running blocker released its dependent")
 	}
-	if err := endDone(m, wrappedBlocker, api.SessionEndRequest{SessionID: secret, Status: api.StatusDone}, env.UserID); err != nil {
+	if err := endDone(m, blocker, api.SessionEndRequest{SessionID: secret, Status: api.StatusDone}, env.UserID); err != nil {
 		t.Fatalf("end wrapped: %v", err)
 	}
-	if !inItems(depW) || len(waitingFor(depW)) != 0 {
+	if !inItems() || len(waitingFor()) != 0 {
 		t.Fatalf("a wrapped blocker did not release its dependent")
 	}
-	mustSessionClaim(t, m, env, depW, "24242424242424242424242424242424")
+	mustSessionClaim(t, m, env, dep, "24242424242424242424242424242424")
 	// A claimed (non-queued) WI carries no waiting_for.
-	if w := waitingFor(depW); len(w) != 0 {
+	if w := waitingFor(); len(w) != 0 {
 		t.Fatalf("running WI carries waiting_for %+v", w)
 	}
 }

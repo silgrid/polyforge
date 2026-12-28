@@ -2,30 +2,15 @@
 
 package server
 
-// w343_holder_operator_e2e_test.go — the HTTP contract suite for the widened
-// blocked owner-decision gate (artifacts/spec.md, "## Acceptance criteria").
-// Authored BEFORE `code`, against the spec alone: every scenario drives a real
-// aihub server over HTTP on a real sqlite store, and every kept one is red on
-// the pre-implementation tree for an assertion reason, never a build one.
-//
-// Run (targeted):
-//
-//	GOWORK=off go test ./internal/aihub/server -run '^TestMachineRights' -count=1 -v
-//
-// The scenario document is artifacts/e2e-scenarios.md. Every scenario prints
-// one `PASS S<n>` marker line when it passes, so verification binds each
-// scenario to its own output line.
-//
-// Scope note: the spec leaves the AUTH-403 wording open, so S9 pins the facts
-// it fixes — the holder machine id, the word "operator", the door's own verb —
-// and never a literal sentence.
+// w343_holder_operator_e2e_test.go — the operator of the machine holding a
+// blocked work item may resume and cancel it: what those events record, and
+// what a refused member is told. Which roles may is roles_matrix_test.go's,
+// who the holder is core/holder_operator_test.go's.
 
 import (
 	"encoding/json"
-	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/silgrid/polyforge/internal/common/api"
 )
@@ -56,25 +41,6 @@ func w343Held(t *testing.T, e *srvEnv, goal, secret, machine, operator, key, hea
 	return id
 }
 
-// w343StaleMachine seeds a machines row whose last heartbeat is far older than
-// any normal cadence, keeping the holder right (the spec has no liveness test).
-func w343StaleMachine(t *testing.T, e *srvEnv, machine, operator string) {
-	t.Helper()
-	if _, err := e.db.Exec(`INSERT INTO machines(id,last_heartbeat_at,role,operator_id)
-		VALUES (?1,?2,'runner',?3)`, machine,
-		time.Now().Add(-720*time.Hour).UTC().Format(time.RFC3339Nano), operator); err != nil {
-		t.Fatalf("seed stale machine %s: %v", machine, err)
-	}
-}
-
-// w343SetOperator hands a machine row to another operator (the handover case).
-func w343SetOperator(t *testing.T, e *srvEnv, machine, operator string) {
-	t.Helper()
-	if _, err := e.db.Exec(`UPDATE machines SET operator_id=?2 WHERE id=?1`, machine, operator); err != nil {
-		t.Fatalf("hand %s to %s: %v", machine, operator, err)
-	}
-}
-
 // w343Status answers the work item's status straight from the store.
 func w343Status(t *testing.T, e *srvEnv, id string) string {
 	t.Helper()
@@ -83,16 +49,6 @@ func w343Status(t *testing.T, e *srvEnv, id string) string {
 		t.Fatalf("status of %s: %v", id, err)
 	}
 	return st
-}
-
-// w343WaitingOn answers the work item's waiting_on ("" for NULL).
-func w343WaitingOn(t *testing.T, e *srvEnv, id string) string {
-	t.Helper()
-	var wo string
-	if err := e.db.QueryRow(`SELECT COALESCE(waiting_on,'') FROM work_items WHERE id=?1`, id).Scan(&wo); err != nil {
-		t.Fatalf("waiting_on of %s: %v", id, err)
-	}
-	return wo
 }
 
 // w343Event answers the LAST event of typ, read back over HTTP.
@@ -119,16 +75,6 @@ func w343Payload(t *testing.T, ev map[string]any) map[string]any {
 	return p
 }
 
-// w343Pass prints a scenario's marker only when none of its assertions failed,
-// so a marker line can never appear on a red run.
-func w343Pass(t *testing.T, marker string) {
-	t.Helper()
-	if t.Failed() {
-		t.FailNow()
-	}
-	fmt.Println(marker)
-}
-
 // w343Refusal decodes a typed refusal body.
 func w343Refusal(t *testing.T, raw []byte) api.Error {
 	t.Helper()
@@ -148,148 +94,6 @@ func w343Resume(t *testing.T, e *srvEnv, id, key string, body any) (int, []byte)
 func w343Cancel(t *testing.T, e *srvEnv, id, key string) (int, []byte) {
 	t.Helper()
 	return e.do(t, "POST", "/api/v1/work-items/"+id+"/cancel", key, map[string]any{}, nil)
-}
-
-// S1 — the holder operator resumes a blocked work item: 200, queued,
-// waiting_on cleared, wi_resumed.actor is the caller.
-func TestMachineRightsHolderOperatorResumesBlocked(t *testing.T) {
-	e := newSrvEnv(t)
-	op, opKey := memberUser(t, e, "w343-s1-operator", "writer")
-	id := w343Held(t, e, "s1 holder resume", strings.Repeat("a1", 16), "m-s1", op, opKey, "")
-
-	if code, raw := w343Resume(t, e, id, opKey, map[string]any{"to": "ready"}); code != 200 {
-		t.Fatalf("holder operator resume answered %d %s, want 200", code, raw)
-	}
-	if st := w343Status(t, e, id); st != api.StatusReady {
-		t.Errorf("the resumed work item is %q, want queued", st)
-	}
-	if wo := w343WaitingOn(t, e, id); wo != "" {
-		t.Errorf("the resumed work item still waits on %q, want cleared", wo)
-	}
-	if actor := w343Event(t, e, id, "wi_resumed")["actor"]; actor != op {
-		t.Errorf("wi_resumed actor is %v, want the holder operator %s", actor, op)
-	}
-	w343Pass(t, "PASS S1")
-}
-
-// S2 — the holder operator clears a blocked seal with accept_lost_work: 200,
-// queued, seal cleared, parked_seal_abandoned records the head and machine.
-func TestMachineRightsHolderOperatorClearsSeal(t *testing.T) {
-	e := newSrvEnv(t)
-	op, opKey := memberUser(t, e, "w343-s2-operator", "writer")
-	id := w343Held(t, e, "s2 holder accept_lost_work", strings.Repeat("a1", 16), "m-s2", op, opKey, "abc123")
-
-	if code, raw := w343Resume(t, e, id, opKey, map[string]any{"to": "ready", "accept_lost_work": true}); code != 200 {
-		t.Fatalf("holder operator accept_lost_work answered %d %s, want 200", code, raw)
-	}
-	if st := w343Status(t, e, id); st != api.StatusReady {
-		t.Errorf("the resumed work item is %q, want queued", st)
-	}
-	attrs, events := wiEvents(t, e, id)
-	if _, has := attrs["parked_seal"]; has {
-		t.Errorf("accept_lost_work must clear the seal: %v", attrs["parked_seal"])
-	}
-	abandoned := eventsOfType(events, "parked_seal_abandoned")
-	if len(abandoned) != 1 {
-		t.Fatalf("want one parked_seal_abandoned event, got %v", events)
-	}
-	if p := w343Payload(t, abandoned[0]); p["head_sha"] != "abc123" || p["machine_id"] != "m-s2" {
-		t.Errorf("the abandoned event must name the head and machine: %v", p)
-	}
-	w343Pass(t, "PASS S2")
-}
-
-// S3 — a machine's new operator holds the right after an operator handover:
-// the previous operator gets 403, the new one 200 and the WI is queued.
-func TestMachineRightsOperatorHandoverMovesRight(t *testing.T) {
-	e := newSrvEnv(t)
-	oldOp, oldKey := memberUser(t, e, "w343-s3-old", "writer")
-	newOp, newKey := memberUser(t, e, "w343-s3-new", "writer")
-	id := w343Held(t, e, "s3 handover", strings.Repeat("a1", 16), "m-s3", oldOp, oldKey, "")
-	w343SetOperator(t, e, "m-s3", newOp)
-
-	if code, raw := w343Resume(t, e, id, oldKey, map[string]any{"to": "ready"}); code != 403 {
-		t.Errorf("the previous operator's resume answered %d %s, want 403", code, raw)
-	}
-	if code, raw := w343Resume(t, e, id, newKey, map[string]any{"to": "ready"}); code != 200 {
-		t.Fatalf("the new operator's resume answered %d %s, want 200", code, raw)
-	}
-	if st := w343Status(t, e, id); st != api.StatusReady {
-		t.Errorf("the resumed work item is %q, want queued", st)
-	}
-	w343Pass(t, "PASS S3")
-}
-
-// S4 — an offline machine's operator keeps the right: a long-silent holder
-// machine's operator still gets 200; no liveness state withdraws it.
-func TestMachineRightsOfflineMachineOperatorKeepsRight(t *testing.T) {
-	e := newSrvEnv(t)
-	op, opKey := memberUser(t, e, "w343-s4-operator", "writer")
-	w343StaleMachine(t, e, "m-s4", op)
-	id := w343Held(t, e, "s4 offline holder", strings.Repeat("a1", 16), "m-s4", op, opKey, "")
-
-	if code, raw := w343Resume(t, e, id, opKey, map[string]any{"to": "ready"}); code != 200 {
-		t.Fatalf("a long-silent machine's operator answered %d %s, want 200", code, raw)
-	}
-	if st := w343Status(t, e, id); st != api.StatusReady {
-		t.Errorf("the resumed work item is %q, want queued", st)
-	}
-	w343Pass(t, "PASS S4")
-}
-
-// S5 — a later claim moves the holder: the earlier machine's operator gets
-// 403, the later machine's operator 200.
-func TestMachineRightsLaterClaimMovesHolder(t *testing.T) {
-	e := newSrvEnv(t)
-	opA, keyA := memberUser(t, e, "w343-s5-a", "writer")
-	opB, keyB := memberUser(t, e, "w343-s5-b", "writer")
-	id := w343Held(t, e, "s5 first holder", strings.Repeat("a1", 16), "m-s5a", opA, keyA, "")
-
-	// the admin (the reporter) resumes, then machine B claims and blocks it.
-	if code, raw := w343Resume(t, e, id, e.key, map[string]any{"to": "ready"}); code != 200 {
-		t.Fatalf("fixture: admin resume answered %d %s", code, raw)
-	}
-	seedSessionMachine(t, e, "m-s5b", opB)
-	secret := strings.Repeat("b2", 16)
-	var claim api.SessionClaimResponse
-	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/claim", keyB,
-		map[string]any{"session_id": secret, "machine_id": "m-s5b"}, &claim); code != 200 {
-		t.Fatalf("fixture: claim on m-s5b answered %d %s", code, raw)
-	}
-	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/session-end", keyB,
-		map[string]any{"session_id": secret, "status": "parked"}, nil); code != 200 {
-		t.Fatalf("fixture: blocked close on m-s5b answered %d %s", code, raw)
-	}
-
-	if code, raw := w343Resume(t, e, id, keyA, map[string]any{"to": "ready"}); code != 403 {
-		t.Errorf("the earlier machine's operator answered %d %s, want 403", code, raw)
-	}
-	if code, raw := w343Resume(t, e, id, keyB, map[string]any{"to": "ready"}); code != 200 {
-		t.Fatalf("the later machine's operator answered %d %s, want 200", code, raw)
-	}
-	if st := w343Status(t, e, id); st != api.StatusReady {
-		t.Errorf("the resumed work item is %q, want queued", st)
-	}
-	w343Pass(t, "PASS S5")
-}
-
-// S6 — the holder operator cancels a blocked work item: 200, canceled, and
-// work_item_canceled.actor is the caller.
-func TestMachineRightsHolderOperatorCancelsBlocked(t *testing.T) {
-	e := newSrvEnv(t)
-	op, opKey := memberUser(t, e, "w343-s6-operator", "writer")
-	id := w343Held(t, e, "s6 holder cancel", strings.Repeat("a1", 16), "m-s6", op, opKey, "")
-
-	if code, raw := w343Cancel(t, e, id, opKey); code != 200 {
-		t.Fatalf("holder operator cancel answered %d %s, want 200", code, raw)
-	}
-	if st := w343Status(t, e, id); st != api.StatusCanceled {
-		t.Errorf("the canceled work item is %q, want canceled", st)
-	}
-	if actor := w343Event(t, e, id, "work_item_canceled")["actor"]; actor != op {
-		t.Errorf("work_item_canceled actor is %v, want the holder operator %s", actor, op)
-	}
-	w343Pass(t, "PASS S6")
 }
 
 // S7 — a holder-only resume records the basis and machine id on wi_resumed.
@@ -327,7 +131,6 @@ func TestMachineRightsHolderOnlyResumeAudit(t *testing.T) {
 	if _, has := opPayload["machine_id"]; has {
 		t.Errorf("an existing basis must not gain machine_id: %v", opPayload)
 	}
-	w343Pass(t, "PASS S7")
 }
 
 // S8 — a holder-only cancel records the basis and machine id on
@@ -348,7 +151,6 @@ func TestMachineRightsHolderOnlyCancelAudit(t *testing.T) {
 	if ev["actor"] != op {
 		t.Errorf("work_item_canceled actor is %v, want the caller %s", ev["actor"], op)
 	}
-	w343Pass(t, "PASS S8")
 }
 
 // S9 — a refused member is told which machine holds the work item, on both
@@ -394,5 +196,4 @@ func TestMachineRightsRefusalNamesHoldingMachine(t *testing.T) {
 		len(eventsOfType(events, "work_item_canceled")) != 0 {
 		t.Errorf("a refused call must write no decision event: %v", events)
 	}
-	w343Pass(t, "PASS S9")
 }

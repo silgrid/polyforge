@@ -25,15 +25,6 @@ func w446Exclusive(env *testEnv, project, bundle string) (*WIView, error) {
 	return fileWI(env, req)
 }
 
-func w446Count(t *testing.T, env *testEnv) int {
-	t.Helper()
-	var n int
-	if err := env.DB.QueryRow(`SELECT COUNT(*) FROM work_items`).Scan(&n); err != nil {
-		t.Fatal(err)
-	}
-	return n
-}
-
 func TestExclusiveWorkItemCreate(t *testing.T) {
 	env, sm := sessionEnv(t)
 	for _, name := range []string{"p", "q"} {
@@ -46,7 +37,7 @@ func TestExclusiveWorkItemCreate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the first exclusive create succeeds: %v", err)
 	}
-	before := w446Count(t, env)
+	before := countOf(t, env, `SELECT COUNT(*) FROM work_items`)
 	_, err = w446Exclusive(env, "p", "integrate")
 	if !IsCode(err, api.ErrCoreConflict) || ErrorReason(err) != "OPEN_ON_BUNDLE" {
 		t.Fatalf("a second exclusive create is refused CORE-409 OPEN_ON_BUNDLE: %v", err)
@@ -54,7 +45,7 @@ func TestExclusiveWorkItemCreate(t *testing.T) {
 	if d := err.(*api.Error).Detail; !strings.Contains(d, first.Slug) || !strings.Contains(d, api.StatusReady) {
 		t.Fatalf("the refusal names the open work item %s and its status: %q", first.Slug, d)
 	}
-	if got := w446Count(t, env); got != before {
+	if got := countOf(t, env, `SELECT COUNT(*) FROM work_items`); got != before {
 		t.Fatalf("a refused create writes nothing: %d rows, want %d", got, before)
 	}
 

@@ -414,6 +414,43 @@ func TestHeartbeatRegistrationNeedsProof(t *testing.T) {
 	}
 }
 
+// TestRekeyIsAdminOnlyAndRetiresTheOldKey: only an admin rebinds a machine's
+// key. The operator stays; the old key's signature stops counting at once
+// and the new key's counts.
+func TestRekeyIsAdminOnlyAndRetiresTheOldKey(t *testing.T) {
+	e := newSrvEnv(t)
+	opID, opKey := memberUser(t, e, "rekey-operator", "maintainer")
+	pubOld, privOld := machineKey(t)
+	pubNew, privNew := machineKey(t)
+	e.registerSigned(t, opKey, "m-rekey", pubOld, privOld)
+
+	path, body := "/api/v1/machines/m-rekey/rekey", map[string]any{"public_key": pubNew}
+	if code, raw := e.do(t, "POST", path, opKey, body, nil); code != http.StatusForbidden || errCodeOf(raw) != api.ErrAuthForbidden {
+		t.Fatalf("a non-admin rekey = %d %s, want 403", code, raw)
+	}
+	if got := e.machineRow(t, "m-rekey", "public_key"); got != pubOld {
+		t.Fatalf("a refused rekey bound %q", got)
+	}
+	if code, raw := e.do(t, "POST", path, e.key, body, nil); code != http.StatusOK {
+		t.Fatalf("admin rekey: %d %s", code, raw)
+	}
+	if key, op := e.machineRow(t, "m-rekey", "public_key"), e.machineRow(t, "m-rekey", "operator_id"); key != pubNew || op != opID {
+		t.Fatalf("after the rekey: key %q operator %q, want %q %q", key, op, pubNew, opID)
+	}
+
+	beat := map[string]any{"machine_id": "m-rekey", "live_wi_ids": []string{"wi-rekey"}}
+	live := e.machineRow(t, "m-rekey", "live_wi_ids")
+	if code, raw := e.doSigned(t, "POST", hbPath, opKey, "m-rekey", privOld, 0, beat); code == http.StatusOK {
+		t.Fatalf("a beat signed by the retired key was accepted: %s", raw)
+	}
+	if key, got := e.machineRow(t, "m-rekey", "public_key"), e.machineRow(t, "m-rekey", "live_wi_ids"); key != pubNew || got != live {
+		t.Fatalf("the refused beat wrote: key %q live %q", key, got)
+	}
+	if code, raw := e.doSigned(t, "POST", hbPath, opKey, "m-rekey", privNew, 0, beat); code != http.StatusOK {
+		t.Fatalf("a beat signed by the new key = %d %s, want 200", code, raw)
+	}
+}
+
 func TestMachinesFaceUnparseableStamp(t *testing.T) {
 	e := newSrvEnv(t)
 	pub, priv := machineKey(t)

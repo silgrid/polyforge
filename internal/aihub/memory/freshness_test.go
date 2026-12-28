@@ -41,14 +41,6 @@ func createTyped(t *testing.T, e *env, typ, content string) *Entry {
 	return got
 }
 
-func ids(hits []Entry) []string {
-	out := make([]string, len(hits))
-	for i, h := range hits {
-		out[i] = h.ID
-	}
-	return out
-}
-
 func TestSearchFresherWinsEqualMatch(t *testing.T) {
 	e := newEnv(t)
 	pinClock(e)
@@ -65,7 +57,7 @@ func TestSearchFresherWinsEqualMatch(t *testing.T) {
 			t.Fatal(err)
 		}
 		if len(hits) != 2 || hits[0].ID != fresh.ID {
-			t.Fatalf("%s %q: order %v, want fresh %s first", m.mode, m.q, ids(hits), fresh.ID)
+			t.Fatalf("%s %q: order %v, want fresh %s first", m.mode, m.q, entryIDs(hits), fresh.ID)
 		}
 	}
 }
@@ -84,7 +76,7 @@ func TestSearchRuleNeverDecays(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := ids(hits)
+	got := entryIDs(hits)
 	if len(got) != 3 || got[0] != rule.ID || got[1] != doc.ID || got[2] != exp.ID {
 		t.Fatalf("order %v, want [rule %s, doc %s, experience %s]: rule.*/doc.* never decay", got, rule.ID, doc.ID, exp.ID)
 	}
@@ -115,7 +107,7 @@ func TestSearchMuchBetterOldMatchBeatsWeakFresh(t *testing.T) {
 			t.Fatal(err)
 		}
 		if len(hits) != 2 || hits[0].ID != strong.ID {
-			t.Fatalf("%s: order %v, want the much better old match %s first", mode, ids(hits), strong.ID)
+			t.Fatalf("%s: order %v, want the much better old match %s first", mode, entryIDs(hits), strong.ID)
 		}
 	}
 }
@@ -150,7 +142,7 @@ func TestSearchFresherWinsNearTie(t *testing.T) {
 			t.Fatal(err)
 		}
 		if len(hits) != 2 || hits[0].ID != fresh.ID {
-			t.Fatalf("%s: order %v, want fresh %s first on a near-tie", mode, ids(hits), fresh.ID)
+			t.Fatalf("%s: order %v, want fresh %s first on a near-tie", mode, entryIDs(hits), fresh.ID)
 		}
 	}
 }
@@ -172,7 +164,7 @@ func TestSearchDocKindsDecay(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{decision.ID, design.ID, audit.ID, review.ID}
-	if got := ids(hits); strings.Join(got, ",") != strings.Join(want, ",") {
+	if got := entryIDs(hits); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("order %v, want %v: doc.design/doc.decision never decay, doc.review/doc.audit do", got, want)
 	}
 }
@@ -237,7 +229,7 @@ func TestSearchUnparseableAndFutureUpdatedAt(t *testing.T) {
 	// future and now tie at w = 1 (updated_at DESC puts future first);
 	// the year-old entry keeps a little weight; garbage has none.
 	want := []string{future.ID, now.ID, old.ID, bad.ID}
-	if got := ids(hits); strings.Join(got, ",") != strings.Join(want, ",") {
+	if got := entryIDs(hits); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("order %v, want %v", got, want)
 	}
 }
@@ -462,7 +454,7 @@ func TestSearchModeExactOrder(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := ids(hits); strings.Join(got, ",") != strings.Join(want, ",") {
+		if got := entryIDs(hits); strings.Join(got, ",") != strings.Join(want, ",") {
 			t.Fatalf("%+v:\n got  %v\n want %v", c, got, want)
 		}
 		if len(want) == 0 {

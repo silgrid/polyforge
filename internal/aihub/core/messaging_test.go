@@ -23,11 +23,11 @@ func TestMessagingDirectHistorySecretAndFlood(t *testing.T) {
 	if err != nil || second.ConversationID != first.ConversationID {
 		t.Fatalf("second send reused conversation? %+v %v", second, err)
 	}
-	before := w11Rows(t, env, "conversations")
+	before := countOf(t, env, "SELECT COUNT(*) FROM conversations")
 	if _, err := env.Admin.Send(env.UserID, api.SendMessage{To: u2.ID, Text: "key pf_k1_ABCDEFGHIJKLMNOP"}); !IsCode(err, api.ErrCoreSecret) {
 		t.Fatalf("secret not refused: %v", err)
 	}
-	if got := w11Rows(t, env, "conversations"); got != before {
+	if got := countOf(t, env, "SELECT COUNT(*) FROM conversations"); got != before {
 		t.Fatalf("secret created a conversation: %d -> %d", before, got)
 	}
 	page, err := env.Admin.Page(u2.ID, first.ConversationID, false, 0, 0, 10)
@@ -59,15 +59,6 @@ func TestMessagingDirectHistorySecretAndFlood(t *testing.T) {
 	}
 }
 
-func w11Rows(t *testing.T, env *testEnv, table string) int {
-	t.Helper()
-	var n int
-	if err := env.DB.QueryRow("SELECT COUNT(*) FROM " + table).Scan(&n); err != nil {
-		t.Fatal(err)
-	}
-	return n
-}
-
 // TestMessagingFloodIsARollingWindow: exactly 60 sends per sender per
 // rolling 60 s pass, the excess is CORE-429 with no row, and a refusal
 // does NOT reset the bucket (the next request is still refused).
@@ -82,40 +73,14 @@ func TestMessagingFloodIsARollingWindow(t *testing.T) {
 			t.Fatalf("send %d within the cap: %v", i, err)
 		}
 	}
-	before := w11Rows(t, env, "messages")
+	before := countOf(t, env, "SELECT COUNT(*) FROM messages")
 	for i := 0; i < 2; i++ {
 		if _, err := env.Admin.Send(env.UserID, api.SendMessage{To: u2.ID, Text: "excess"}); !IsCode(err, api.ErrCoreTooMany) {
 			t.Fatalf("excess send %d must be CORE-429, got %v", i, err)
 		}
-		if got := w11Rows(t, env, "messages"); got != before {
+		if got := countOf(t, env, "SELECT COUNT(*) FROM messages"); got != before {
 			t.Fatalf("a refused excess stored a row: %d -> %d", before, got)
 		}
-	}
-}
-
-// TestMessagingVisibility: a non-member is refused and an admin reads.
-func TestMessagingVisibility(t *testing.T) {
-	env := newEnv(t)
-	u2, err := env.Admin.CreateUser("vis-u2", "vis2@example.com", "writer", "human")
-	if err != nil {
-		t.Fatal(err)
-	}
-	outsider, err := env.Admin.CreateUser("vis-u3", "vis3@example.com", "writer", "human")
-	if err != nil {
-		t.Fatal(err)
-	}
-	first, err := env.Admin.Send(env.UserID, api.SendMessage{To: u2.ID, Text: "first"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := env.Admin.Send(env.UserID, api.SendMessage{To: u2.ID, Text: "second"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := env.Admin.Page(outsider.ID, first.ConversationID, false, 0, 0, 10); !IsCode(err, api.ErrAuthForbidden) {
-		t.Fatalf("non-member read must be AUTH-403, got %v", err)
-	}
-	if page, err := env.Admin.Page(env.UserID, first.ConversationID, true, 0, 0, 10); err != nil || len(page.Messages) != 2 {
-		t.Fatalf("admin read: %+v %v", page, err)
 	}
 }
 

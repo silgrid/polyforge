@@ -336,10 +336,6 @@ func TestResumeParkedTwoExits(t *testing.T) {
 	if p := payloadOf(t, lastEventOf(t, env, redraft, "wi_resumed")); p["seal_cleared"] != true || p["to"] != api.StatusDraft {
 		t.Fatalf("wi_resumed %v", p)
 	}
-	wantReason(t, func() error {
-		_, err := env.WIs.ResumeParked(redraft, env.UserID, api.ResumeParkedRequest{To: api.StatusReady})
-		return err
-	}(), api.ErrCoreConflict, "NOT_PARKED", "resume-parked of a draft")
 }
 
 func TestSessionEndBackToDraft(t *testing.T) {

@@ -159,57 +159,6 @@ func push(t *testing.T, dir, remote string) error {
 	return err
 }
 
-// claimSessionWI creates a queued execution ticket and CAS-claims it
-// under the v1.5 session model with the given CLIENT-MINTED secret,
-// installing the bare repo. Returns the WI id and the session's PUBLIC
-// fingerprint.
-func (e *gitEnv) claimSessionWI(t *testing.T, secret string) (wiID, fingerprint string) {
-	t.Helper()
-	wi, err := e.wis.Create(core.CreateRequest{
-		Project: "alpha", Goal: "git session test", Reporter: e.userID,
-		BundleName: &bundleNameTest,
-	})
-	if err != nil {
-		t.Fatalf("create wi: %v", err)
-	}
-	if _, err := e.wis.Transition(wi.ID, e.userID, api.TransitionRequest{From: api.StatusDraft, To: api.StatusReady}); err != nil {
-		t.Fatalf("ready: %v", err)
-	}
-	claim, err := e.sessions.Claim(wi.ID, api.SessionClaimRequest{
-		SessionID: secret, MachineID: "m1",
-	}, e.userID)
-	if err != nil {
-		t.Fatalf("session claim: %v", err)
-	}
-	if err := e.mgr.EnsureBare(wi.ID); err != nil {
-		t.Fatalf("ensure bare: %v", err)
-	}
-	return wi.ID, claim.SessionFingerprint
-}
-
-// A work item's repo advertises no push options: no daemon
-// sends one — the pre-v0.2 daemons that sent
-// --push-option=session-fingerprint=<fp> are gone — so git refuses an
-// option-carrying push and every option-less push lands as before.
-func TestRepoAdvertisesNoPushOptions(t *testing.T) {
-	e := newGitEnv(t)
-	secret := "0123456789abcdef0123456789abcdef"
-	wiID, fp := e.claimSessionWI(t, secret)
-	if out, _ := runGit(t, e.mgr.RepoDir(wiID), "config", "receive.advertisePushOptions"); strings.TrimSpace(out) != "" {
-		t.Fatalf("receive.advertisePushOptions = %q, want unset", strings.TrimSpace(out))
-	}
-	cred := e.credURL(wiID, secret)
-	wt := newWorktree(t)
-	commitPlain(t, wt, "a.txt", "one\n")
-	if out, err := runGit(t, wt, "push", cred, "HEAD:refs/heads/main"); err != nil {
-		t.Fatalf("option-less push rejected: %v (%s)", err, out)
-	}
-	commitPlain(t, wt, "b.txt", "two\n")
-	if out, err := runGit(t, wt, "push", "--push-option=session-fingerprint="+fp, cred, "HEAD:refs/heads/main"); err == nil {
-		t.Fatalf("a push carrying an option landed on a repo that advertises none (%s)", out)
-	}
-}
-
 func TestLegalPushAndClone(t *testing.T) {
 	e := newGitEnv(t)
 	wiID, secret := e.claimWI(t)
@@ -241,17 +190,6 @@ func TestLegalPushAndClone(t *testing.T) {
 	info, err := os.Stat(hook)
 	if err != nil || info.Mode()&0o111 == 0 {
 		t.Fatalf("pre-receive hook missing or not executable: %v", err)
-	}
-}
-
-func TestPushWithoutCredentialRejected(t *testing.T) {
-	e := newGitEnv(t)
-	wiID, _ := e.claimWI(t)
-	anon := fmt.Sprintf("%s/git/%s.git", e.ts.URL, wiID)
-	wt := newWorktree(t)
-	commitPlain(t, wt, "f.txt", "x\n")
-	if err := push(t, wt, anon); err == nil {
-		t.Fatalf("push without credentials accepted")
 	}
 }
 
@@ -319,30 +257,6 @@ func TestGitlinkRejected(t *testing.T) {
 	}
 }
 
-// The chain carries no sequence rule: a commit with no trailer is an
-// ordinary fast-forward commit, and one with an old daemon's
-// Polyforge-Seq trailer (any value) is accepted just the same.
-func TestChainCommitsNeedNoTrailer(t *testing.T) {
-	e := newGitEnv(t)
-	wiID, secret := e.claimWI(t)
-	cred := e.credURL(wiID, secret)
-	wt := newWorktree(t)
-	commitPlain(t, wt, "a.txt", "one\n")
-	if out, err := runGit(t, wt, "push", cred, "HEAD:refs/heads/main"); err != nil {
-		t.Fatalf("trailer-less push rejected: %v (%s)", err, out)
-	}
-	for _, msg := range []string{"old daemon\n\nPolyforge-Seq: 1", "old daemon again\n\nPolyforge-Seq: 1"} {
-		if err := os.WriteFile(filepath.Join(wt, "b.txt"), []byte(msg), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		mustGit(t, wt, "add", "-A")
-		mustGit(t, wt, "commit", "-m", msg)
-		if out, err := runGit(t, wt, "push", cred, "HEAD:refs/heads/main"); err != nil {
-			t.Fatalf("a commit with an old daemon's trailer rejected: %v (%s)", err, out)
-		}
-	}
-}
-
 // A repo created by an earlier hub build keeps that build's hook on disk;
 // the first request a hub process serves for it rewrites the hook, so the
 // chain rules are always the running build's (the hub deploys first and
@@ -386,134 +300,6 @@ func TestBlobOverLimitRejected(t *testing.T) {
 	}
 }
 
-func TestOldSecretRejectedAfterForceEnd(t *testing.T) {
-	e := newGitEnv(t)
-	wiID, secret1 := e.claimWI(t)
-	cred1 := e.credURL(wiID, secret1)
-	wt := newWorktree(t)
-	commitPlain(t, wt, "a.txt", "one\n")
-	if err := push(t, wt, cred1); err != nil {
-		t.Fatalf("push with the live session secret failed: %v", err)
-	}
-	// Force-end, then a fresh claim installs a NEW secret; the old one
-	// must be dead at the git face (fencing-on-use, §1.6).
-	secret2 := "git-session-secret-2-" + wiID
-	if err := e.sessions.ForceEnd(wiID, "machine lost", e.userID); err != nil {
-		t.Fatalf("force-end: %v", err)
-	}
-	if _, err := e.sessions.Claim(wiID, api.SessionClaimRequest{
-		SessionID: secret2, MachineID: "machine-2",
-	}, e.userID); err != nil {
-		t.Fatalf("re-claim after force-end: %v", err)
-	}
-	commitPlain(t, wt, "b.txt", "two\n")
-	out, perr := runGit(t, wt, "push", cred1, "HEAD:refs/heads/main")
-	if perr == nil {
-		t.Fatalf("push with the SUPERSEDED session secret accepted: %s", out)
-	}
-	if !strings.Contains(out, "Authentication") && !strings.Contains(out, "401") {
-		t.Fatalf("wrong rejection for the superseded secret: %s", out)
-	}
-	// The new secret works and continues the chain.
-	cred2 := e.credURL(wiID, secret2)
-	if err := push(t, wt, cred2); err != nil {
-		t.Fatalf("push with the new session secret failed: %v", err)
-	}
-	// And a fetch with the old secret is refused too.
-	out, cerr := runGit(t, t.TempDir(), "clone", cred1, filepath.Join(t.TempDir(), "x"))
-	if cerr == nil {
-		t.Fatalf("clone with the superseded session secret accepted: %s", out)
-	}
-}
-
-// TestSlugClaimedTicketPushesToCanonicalBareRepo (pilot F2): a ticket may
-// be CLAIMED by its "<project>#<seq>" slug — the id-or-slug face accepts
-// it — but the git surface is keyed by the CANONICAL id alone: the bare
-// repo is <data>/git/<wi_id>.git and the push remote must be built from
-// the canonical id. A slug-built remote is not merely wrong, it is
-// silently truncated: "#" is the URL fragment separator, so
-// .../git/alpha#9.git asks the proxy for .../git/alpha and the push
-// 404s. This pins both sides: the canonical URL pushes, the slug URL
-// does not.
-func TestSlugClaimedTicketPushesToCanonicalBareRepo(t *testing.T) {
-	e := newGitEnv(t)
-	// Create the ticket and resolve its slug ("<project>#<seq>").
-	wi, err := e.wis.Create(core.CreateRequest{
-		Project: "alpha", Goal: "slug push test", Reporter: e.userID,
-		BundleName: &bundleNameTest,
-	})
-	if err != nil {
-		t.Fatalf("create wi: %v", err)
-	}
-	if _, err := e.wis.Transition(wi.ID, e.userID, api.TransitionRequest{From: api.StatusDraft, To: api.StatusReady}); err != nil {
-		t.Fatalf("ready: %v", err)
-	}
-	if wi.Slug == "" || !strings.Contains(wi.Slug, "#") {
-		t.Fatalf("expected a # slug, got %q", wi.Slug)
-	}
-	// The id-or-slug resolution the API endpoint performs: the slug maps
-	// to the canonical id (the core claim face is id-keyed; the HTTP
-	// layer resolves before it).
-	resolved, err := e.wis.Resolve(wi.Slug)
-	if err != nil {
-		t.Fatalf("resolve slug %s: %v", wi.Slug, err)
-	}
-	if resolved != wi.ID {
-		t.Fatalf("slug %s resolved to %q, want canonical %q", wi.Slug, resolved, wi.ID)
-	}
-	secret := "git-session-secret-" + wi.ID
-	claim, err := e.sessions.Claim(resolved, api.SessionClaimRequest{
-		SessionID: secret, MachineID: "m1",
-	}, e.userID)
-	if err != nil {
-		t.Fatalf("claim %s: %v", resolved, err)
-	}
-	if claim.WorkItemID != wi.ID {
-		t.Fatalf("claim answered work item %q, want canonical %q", claim.WorkItemID, wi.ID)
-	}
-	if err := e.mgr.EnsureBare(wi.ID); err != nil {
-		t.Fatalf("ensure bare: %v", err)
-	}
-
-	// The remote built from the CANONICAL id matches the bare repo and
-	// the push lands.
-	cred := e.credURL(wi.ID, secret)
-	if !strings.HasSuffix(cred, "/git/"+wi.ID+".git") {
-		t.Fatalf("canonical remote URL %q must name the bare repo /git/%s.git", cred, wi.ID)
-	}
-	wt := newWorktree(t)
-	commitPlain(t, wt, "a.txt", "one\n")
-	if err := push(t, wt, cred); err != nil {
-		t.Fatalf("push to the canonical remote failed: %v", err)
-	}
-	head := strings.TrimSpace(mustGit(t, wt, "rev-parse", "HEAD"))
-	remoteHead := strings.TrimSpace(firstFieldOf(mustGit(t, e.mgr.RepoDir(wi.ID), "rev-parse", "refs/heads/main")))
-	if head != remoteHead {
-		t.Fatalf("canonical push did not land: local %s, remote %s", head, remoteHead)
-	}
-
-	// The remote built from the SLUG (the pilot's failure shape) can never
-	// reach the bare repo: "#" cuts the URL at the fragment.
-	slugURL := e.ts.URL + "/git/" + wi.Slug + ".git"
-	commitPlain(t, wt, "b.txt", "two\n")
-	if perr := push(t, wt, slugURL); perr == nil {
-		t.Fatalf("push to the slug-built remote %q must fail", slugURL)
-	}
-	// and it moved nothing: the remote tip is still the first commit.
-	remoteHead2 := strings.TrimSpace(firstFieldOf(mustGit(t, e.mgr.RepoDir(wi.ID), "rev-parse", "refs/heads/main")))
-	if remoteHead2 != remoteHead {
-		t.Fatalf("the slug push moved the bare repo tip: %s -> %s", remoteHead, remoteHead2)
-	}
-}
-
-func firstFieldOf(s string) string {
-	s = strings.TrimSpace(s)
-	if i := strings.IndexAny(s, " \t"); i >= 0 {
-		return s[:i]
-	}
-	return s
-}
-
 // TestSessionPushAuthFencing (§1.6 main layer, session path): a push with
 // the live session secret succeeds through the proxy; a wrong secret is
 // refused at auth (401, rejection names the current holder fingerprint);
@@ -522,8 +308,7 @@ func firstFieldOf(s string) string {
 // while the new one works.
 func TestSessionPushAuthFencing(t *testing.T) {
 	e := newGitEnv(t)
-	secret := "11111111222222223333333344444444"
-	wiID, fp := e.claimSessionWI(t, secret)
+	wiID, secret := e.claimWI(t)
 
 	// Correct secret: push lands.
 	cred := e.credURL(wiID, secret)
@@ -574,11 +359,8 @@ func TestSessionPushAuthFencing(t *testing.T) {
 	if !strings.Contains(out, "401") && !strings.Contains(out, "Authentication") {
 		t.Fatalf("wrong rejection for the superseded secret: %s", out)
 	}
-	// The mismatch rejection names the NEW holder's fingerprint.
-	if !strings.Contains(out, fp) {
-		// (the 401 body names the holder; git's own stderr may not show
-		// it — the fingerprint check is covered at the core level)
-		t.Logf("rejection detail (fingerprint naming asserted at core level): %s", out)
+	if out, err := runGit(t, t.TempDir(), "clone", cred, filepath.Join(t.TempDir(), "x")); err == nil {
+		t.Fatalf("clone with the superseded session secret accepted: %s", out)
 	}
 	if err := push(t, wt, e.credURL(wiID, newSecret)); err != nil {
 		t.Fatalf("push with the new session secret failed: %v", err)

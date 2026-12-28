@@ -16,15 +16,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-func idemCount(t *testing.T, env *testEnv) int {
-	t.Helper()
-	var n int
-	if err := env.DB.QueryRow(`SELECT COUNT(*) FROM work_items`).Scan(&n); err != nil {
-		t.Fatal(err)
-	}
-	return n
-}
-
 func TestIdempotentCreateFilesOnce(t *testing.T) {
 	env := newEnv(t)
 	if _, err := env.Admin.CreateProject(CreateProjectRequest{Name: "beta"}, env.UserID); err != nil {
@@ -33,7 +24,7 @@ func TestIdempotentCreateFilesOnce(t *testing.T) {
 	req := func(project, key string) CreateRequest {
 		return CreateRequest{Project: project, Goal: "sweep", Reporter: env.UserID, IdempotencyKey: key}
 	}
-	before := idemCount(t, env)
+	before := countOf(t, env, `SELECT COUNT(*) FROM work_items`)
 
 	// 16 racing creates with one key: one files, every one answers that work item
 	const n = 16
@@ -68,8 +59,8 @@ func TestIdempotentCreateFilesOnce(t *testing.T) {
 			filed++
 		}
 	}
-	if filed != 1 || idemCount(t, env) != before+1 {
-		t.Fatalf("%d creates said filed, %d rows added; want exactly one", filed, idemCount(t, env)-before)
+	if filed != 1 || countOf(t, env, `SELECT COUNT(*) FROM work_items`) != before+1 {
+		t.Fatalf("%d creates said filed, %d rows added; want exactly one", filed, countOf(t, env, `SELECT COUNT(*) FROM work_items`)-before)
 	}
 
 	// the key is the project's; no key is no idempotency
@@ -84,13 +75,13 @@ func TestIdempotentCreateFilesOnce(t *testing.T) {
 	}
 
 	// a malformed key writes nothing
-	n0 := idemCount(t, env)
+	n0 := countOf(t, env, `SELECT COUNT(*) FROM work_items`)
 	for _, bad := range []string{strings.Repeat("k", MaxIdempotencyKeyBytes+1), "two\nlines"} {
 		if _, _, err := env.WIs.CreateIdempotent(req("alpha", bad)); !IsCode(err, api.ErrCoreBadInput) {
 			t.Fatalf("key %q: %v, want CORE-400", bad[:4], err)
 		}
 	}
-	if idemCount(t, env) != n0 {
+	if countOf(t, env, `SELECT COUNT(*) FROM work_items`) != n0 {
 		t.Fatal("a refused create wrote a row")
 	}
 }
@@ -114,12 +105,12 @@ func TestOpenMaxCountsAfterTheReplay(t *testing.T) {
 	if err != nil || created || again.ID != first.ID {
 		t.Fatalf("the rerun with the same key must replay %s past the bound: %v %v", first.ID, created, err)
 	}
-	n := idemCount(t, env)
+	n := countOf(t, env, `SELECT COUNT(*) FROM work_items`)
 	_, _, err = env.WIs.CreateIdempotent(req("b2"))
 	if !IsCode(err, api.ErrCoreConflict) || ErrorReason(err) != "OPEN_LIMIT" {
 		t.Fatalf("a new key at the bound: %v, want CORE-409 OPEN_LIMIT", err)
 	}
-	if idemCount(t, env) != n {
+	if countOf(t, env, `SELECT COUNT(*) FROM work_items`) != n {
 		t.Fatal("a create refused at the bound wrote a row")
 	}
 	if _, err := env.DB.Exec(`UPDATE work_items SET status=?1 WHERE id=?2`, api.StatusCanceled, first.ID); err != nil {

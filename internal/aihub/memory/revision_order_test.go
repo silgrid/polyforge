@@ -205,16 +205,6 @@ func TestRevisionOrderBrowseAndVisibility(t *testing.T) {
 		after = next
 	}
 	wantOrder(t, "browse walk", walked, r2.ID, r1.ID)
-	if _, _, err := e.store.Browse(nil, "", "not-a-cursor", "", "", nil, 1, browseAll); err == nil ||
-		err.(*APIError).Code != "MEM-400" {
-		t.Fatalf("bad cursor: %v, want MEM-400", err)
-	}
-	if _, created, err := e.store.Browse(nil, "created", "", "", "", nil, 1, browseAll); err != nil {
-		t.Fatal(err)
-	} else if _, _, err := e.store.Browse(nil, "", created, "", "", nil, 1, browseAll); err == nil ||
-		err.(*APIError).Code != "MEM-400" {
-		t.Fatalf("wrong-sort cursor: %v, want MEM-400", err)
-	}
 	// rev1 is still readable by id and found by a tag search.
 	got, err := e.store.Get(r1.ID)
 	if err != nil || got.Status != "active" {

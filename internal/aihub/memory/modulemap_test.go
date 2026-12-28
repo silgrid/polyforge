@@ -51,7 +51,7 @@ func TestModuleMapConformingAccepted(t *testing.T) {
 		if strings.HasPrefix(c.title, "demo/pkg") {
 			tags = []string{"demo", "pkg/sub"}
 		}
-		entry, err := mmCreate(e, strPtr(c.title), tags, c.body)
+		entry, err := mmCreate(e, sp(c.title), tags, c.body)
 		if err != nil {
 			t.Fatalf("%q: conforming create refused: %v", c.title, err)
 		}
@@ -73,15 +73,15 @@ func TestModuleMapTitleRefused(t *testing.T) {
 		got   string
 	}{
 		{"absent", nil, "got nothing"},
-		{"blank", strPtr("   "), "got nothing"},
-		{"no rev", strPtr("demo/widget"), `got "demo/widget"`},
-		{"no slash", strPtr("demowidget rev1"), `got "demowidget rev1"`},
-		{"empty repo", strPtr("/widget rev1"), `got "/widget rev1"`},
-		{"empty module", strPtr("demo/ rev1"), `got "demo/ rev1"`},
-		{"space in module", strPtr("demo/wid get rev1"), `got "demo/wid get rev1"`},
-		{"non-numeric", strPtr("demo/widget revX"), `got "demo/widget revX"`},
-		{"rev0", strPtr("demo/widget rev0"), `got "demo/widget rev0"`},
-		{"two spaces", strPtr("demo/widget  rev1"), `got "demo/widget  rev1"`},
+		{"blank", sp("   "), "got nothing"},
+		{"no rev", sp("demo/widget"), `got "demo/widget"`},
+		{"no slash", sp("demowidget rev1"), `got "demowidget rev1"`},
+		{"empty repo", sp("/widget rev1"), `got "/widget rev1"`},
+		{"empty module", sp("demo/ rev1"), `got "demo/ rev1"`},
+		{"space in module", sp("demo/wid get rev1"), `got "demo/wid get rev1"`},
+		{"non-numeric", sp("demo/widget revX"), `got "demo/widget revX"`},
+		{"rev0", sp("demo/widget rev0"), `got "demo/widget rev0"`},
+		{"two spaces", sp("demo/widget  rev1"), `got "demo/widget  rev1"`},
 	} {
 		_, err := mmCreate(e, c.title, tags, mmBody)
 		d := mmRefusal(t, c.name, err)
@@ -112,7 +112,7 @@ func TestModuleMapTagsRefused(t *testing.T) {
 		{"module", []string{"demo", "other"}, []string{`"widget"`}, []string{`"demo"`}},
 		{"case-sensitive", []string{"Demo", "widget"}, []string{`"demo"`}, []string{`"widget"`}},
 	} {
-		_, err := mmCreate(e, strPtr("demo/widget rev2"), c.tags, mmBody)
+		_, err := mmCreate(e, sp("demo/widget rev2"), c.tags, mmBody)
 		d := mmRefusal(t, c.name, err)
 		for _, a := range c.absent {
 			if !strings.Contains(d, "missing tag "+a) {
@@ -144,7 +144,7 @@ func TestModuleMapBaselineRefused(t *testing.T) {
 		"see baseline @abc1234 2026-11-01\n",   // not the whole line
 		"baseline @abc1234 2026-11-01 extra\n", // trailing text
 	} {
-		_, err := mmCreate(e, strPtr("demo/widget rev1"), []string{"demo", "widget"}, body)
+		_, err := mmCreate(e, sp("demo/widget rev1"), []string{"demo", "widget"}, body)
 		d := mmRefusal(t, body, err)
 		if d != `doc.module-map convention: body must carry a line "baseline @<commit> <YYYY-MM-DD>"` {
 			t.Fatalf("%q: detail %q", body, d)
@@ -157,7 +157,7 @@ func TestModuleMapBaselineRefused(t *testing.T) {
 
 func TestModuleMapNamesEveryMissingPiece(t *testing.T) {
 	e := newEnv(t)
-	_, err := mmCreate(e, strPtr("not a module title"), nil, "no pin\n")
+	_, err := mmCreate(e, sp("not a module title"), nil, "no pin\n")
 	d := mmRefusal(t, "all three", err)
 	want := `doc.module-map convention: title must have the form "<repo>/<module> rev<N>" (N a decimal >= 1), got "not a module title"; ` +
 		`tags must contain the repo and the module named by the title; ` +
@@ -165,7 +165,7 @@ func TestModuleMapNamesEveryMissingPiece(t *testing.T) {
 	if d != want {
 		t.Fatalf("detail\n %q\nwant\n %q", d, want)
 	}
-	_, err = mmCreate(e, strPtr("demo/widget rev1"), []string{"x"}, "no pin\n")
+	_, err = mmCreate(e, sp("demo/widget rev1"), []string{"x"}, "no pin\n")
 	d = mmRefusal(t, "tags and baseline", err)
 	for _, p := range []string{`missing tag "demo"`, `missing tag "widget"`, "baseline"} {
 		if !strings.Contains(d, p) {
@@ -203,13 +203,13 @@ func TestParseModuleTitle(t *testing.T) {
 func TestModuleMapOtherTypesUnchanged(t *testing.T) {
 	e := newEnv(t)
 	if _, err := e.store.Create(CreateRequest{
-		Project: "alpha", Type: "doc.track", Title: strPtr("ledger"),
+		Project: "alpha", Type: "doc.track", Title: sp("ledger"),
 		Visibility: "project", Content: "no baseline here",
 	}, e.user); err != nil {
 		t.Fatalf("doc.track without baseline/revision refused: %v", err)
 	}
 	_, err := e.store.Create(CreateRequest{
-		Project: "alpha", Type: "module-map", Title: strPtr("demo/widget rev1"),
+		Project: "alpha", Type: "module-map", Title: sp("demo/widget rev1"),
 		Visibility: "project", Content: mmBody, Tags: []string{"demo", "widget"},
 	}, e.user)
 	ae, ok := err.(*APIError)
@@ -217,5 +217,3 @@ func TestModuleMapOtherTypesUnchanged(t *testing.T) {
 		t.Fatalf("unknown kind: %v, want today's namespace MEM-400", err)
 	}
 }
-
-func strPtr(s string) *string { return &s }

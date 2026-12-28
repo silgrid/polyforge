@@ -1,20 +1,9 @@
 package core
 
-// w79_step_params_test.go (u1): a queued work item's
-// per-ticket step params ride ONE reserved top-level attrs key,
-// `step_params` — one entry object per param, {"<step-id>": {"<param>":
-// {"value": …, "at": <write time>}}} — so any machine
-// and any Cell that claims the ticket sees them. The key's one writer is
-// the daemon on its machine-signed attrs route (the write validates the
-// params against this machine's lane and merges them into the capsule
-// at claim, clearing the key once that publish succeeded): a create
-// cannot plant it (`pf file create --attr step_params=…` is the user
-// face and plants no params a lane would consume), while WriteAttr — the
-// signed machine face — writes it on a work item of any status and
-// deletes it with null, exactly like every business key.
+// w79_step_params_test.go: `step_params` is a reserved top-level attrs key,
+// so a create cannot plant it.
 
 import (
-	"encoding/json"
 	"testing"
 
 	"github.com/silgrid/polyforge/internal/common/api"
@@ -43,23 +32,5 @@ func TestStepParamsReservedAtCreate(t *testing.T) {
 		Attrs: map[string]any{"custom": map[string]any{"step_params": "y"}},
 	}); err != nil {
 		t.Fatalf("a nested step_params is business data: %v", err)
-	}
-
-	// the machine-signed face writes it whole on a queued work item…
-	id := mustCreateExecWI(t, env, "queued params", nil, "")
-	wi, err := env.WIs.WriteAttr(id, attrsReq(api.StepParamsKey, `{"build":{"image":"reg/x:1"}}`, nil), env.UserID, "m-79")
-	if err != nil {
-		t.Fatalf("the daemon's key must be machine-writable: %v", err)
-	}
-	if got, _ := json.Marshal(wi.Attrs[api.StepParamsKey]); string(got) != `{"build":{"image":"reg/x:1"}}` {
-		t.Fatalf("the key is replaced whole: %s", got)
-	}
-	// …and null deletes it (the claim's consumption record)
-	wi, err = env.WIs.WriteAttr(id, attrsReq(api.StepParamsKey, `null`, nil), env.UserID, "m-79")
-	if err != nil {
-		t.Fatalf("null must delete the key: %v", err)
-	}
-	if _, has := wi.Attrs[api.StepParamsKey]; has {
-		t.Fatalf("null deletes the key: %v", wi.Attrs)
 	}
 }

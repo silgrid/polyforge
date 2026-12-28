@@ -8,6 +8,7 @@ package server
 import (
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -18,14 +19,9 @@ type contactsAnswer struct {
 	Contacts []map[string]any `json:"contacts"`
 }
 
-func readContacts(t *testing.T, e *srvEnv, key, project string) (int, []byte, contactsAnswer) {
+func readContacts(t *testing.T, e *srvEnv, key, project, query string) (int, []byte, contactsAnswer) {
 	t.Helper()
-	return readContactsAt(t, e, key, "/api/v1/projects/"+project+"/members")
-}
-
-func readContactsAt(t *testing.T, e *srvEnv, key, path string) (int, []byte, contactsAnswer) {
-	t.Helper()
-	code, raw := e.do(t, "GET", path, key, nil, nil)
+	code, raw := e.do(t, "GET", "/api/v1/projects/"+project+"/members"+query, key, nil, nil)
 	var answer contactsAnswer
 	if code == http.StatusOK {
 		if err := json.Unmarshal(raw, &answer); err != nil {
@@ -35,83 +31,17 @@ func readContactsAt(t *testing.T, e *srvEnv, key, path string) (int, []byte, con
 	return code, raw, answer
 }
 
-func TestAihubMemberContactsReadableCallers(t *testing.T) {
-	e := newSrvEnv(t)
-	project, err := e.admin.GetProject("alpha")
-	if err != nil {
-		t.Fatalf("project: %v", err)
-	}
-	member, err := e.admin.CreateUser("Member Mia", "mia@example.com", "writer", "human")
-	if err != nil {
-		t.Fatalf("member: %v", err)
-	}
-	mate, err := e.admin.CreateUser("Mate Mo", "mo@example.com", "writer", "human")
-	if err != nil {
-		t.Fatalf("mate: %v", err)
-	}
-	machine, err := e.admin.CreateUser("Machine Max", "", "writer", "machine")
-	if err != nil {
-		t.Fatalf("machine: %v", err)
-	}
-	for _, user := range []string{member.ID, mate.ID, machine.ID} {
-		if err := e.admin.AddMember(project.ID, user, "writer"); err != nil {
-			t.Fatalf("add member %s: %v", user, err)
-		}
-	}
-	memberKey, err := e.admin.CreateAPIKey(member.ID, "member", "")
-	if err != nil {
-		t.Fatalf("member key: %v", err)
-	}
-
-	// A member reads the human co-members: self and the machine member are
-	// absent, and every row carries only id + display_name.
-	code, raw, answer := readContacts(t, e, memberKey.Plain, project.ID)
-	if code != http.StatusOK {
-		t.Fatalf("member read: %d %s", code, raw)
-	}
-	names := map[string]string{}
-	for _, row := range answer.Contacts {
+// contactNames answers id → display_name; a row carrying anything else fails.
+func contactNames(t *testing.T, a contactsAnswer) map[string]any {
+	t.Helper()
+	out := map[string]any{}
+	for _, row := range a.Contacts {
 		if len(row) != 2 {
 			t.Fatalf("a contact row carries more than id + display_name: %#v", row)
 		}
-		id, _ := row["id"].(string)
-		name, _ := row["display_name"].(string)
-		if id == "" || name == "" {
-			t.Fatalf("a contact row lacks id or display_name: %#v", row)
-		}
-		names[id] = name
+		out[row["id"].(string)] = row["display_name"]
 	}
-	if _, ok := names[member.ID]; ok {
-		t.Fatalf("the caller's own row is in the answer: %#v", names)
-	}
-	if _, ok := names[machine.ID]; ok {
-		t.Fatalf("a machine member is in the answer: %#v", names)
-	}
-	if names[mate.ID] != "Mate Mo" {
-		t.Fatalf("the human co-member is not listed with its display name: %#v", names)
-	}
-
-	// A global admin that is not a member gets the same scope: every human
-	// member other than the caller, still no machine row.
-	code, raw, answer = readContacts(t, e, e.key, project.ID)
-	if code != http.StatusOK {
-		t.Fatalf("admin read: %d %s", code, raw)
-	}
-	names = map[string]string{}
-	for _, row := range answer.Contacts {
-		if len(row) != 2 {
-			t.Fatalf("an admin row carries more than id + display_name: %#v", row)
-		}
-		names[row["id"].(string)] = row["display_name"].(string)
-	}
-	for _, id := range []string{member.ID, mate.ID} {
-		if names[id] == "" {
-			t.Fatalf("the admin answer lacks human member %s: %#v", id, names)
-		}
-	}
-	if _, ok := names[machine.ID]; ok {
-		t.Fatalf("the admin answer carries a machine member: %#v", names)
-	}
+	return out
 }
 
 // TestAihubMemberContactsIncludeCaller: only the explicit
@@ -123,6 +53,10 @@ func TestAihubMemberContactsIncludeCaller(t *testing.T) {
 	if err != nil {
 		t.Fatalf("project: %v", err)
 	}
+	// Nobody but the caller in the project yet: an empty list, never null.
+	if code, raw, _ := readContacts(t, e, e.key, project.ID, ""); code != http.StatusOK || !strings.Contains(string(raw), `"contacts":[]`) {
+		t.Fatalf("empty project read: %d %s", code, raw)
+	}
 	member, err := e.admin.CreateUser("Member Mia", "mia@example.com", "writer", "human")
 	if err != nil {
 		t.Fatalf("member: %v", err)
@@ -144,7 +78,6 @@ func TestAihubMemberContactsIncludeCaller(t *testing.T) {
 	if err != nil {
 		t.Fatalf("member key: %v", err)
 	}
-	base := "/api/v1/projects/" + project.ID + "/members"
 	for _, tc := range []struct {
 		query      string
 		wantCaller bool
@@ -154,23 +87,37 @@ func TestAihubMemberContactsIncludeCaller(t *testing.T) {
 		{"?include_caller=1", false},
 		{"?include_caller=true", true},
 	} {
-		code, raw, answer := readContactsAt(t, e, memberKey.Plain, base+tc.query)
+		code, raw, answer := readContacts(t, e, memberKey.Plain, project.ID, tc.query)
 		if code != http.StatusOK {
 			t.Fatalf("%q read: %d %s", tc.query, code, raw)
 		}
-		ids := map[string]bool{}
-		for _, row := range answer.Contacts {
-			if len(row) != 2 {
-				t.Fatalf("%q row carries more than id + display_name: %#v", tc.query, row)
-			}
-			ids[row["id"].(string)] = true
+		want := map[string]any{e.adminID: "root", mate.ID: "Mate Mo"}
+		if tc.wantCaller {
+			want[member.ID] = "Member Mia"
 		}
-		if ids[member.ID] != tc.wantCaller {
-			t.Fatalf("%q: caller present = %v, want %v (%s)", tc.query, ids[member.ID], tc.wantCaller, raw)
+		if got := contactNames(t, answer); !reflect.DeepEqual(got, want) {
+			t.Fatalf("%q = %v, want %v", tc.query, got, want)
 		}
-		if !ids[mate.ID] || ids[machine.ID] {
-			t.Fatalf("%q: want the human co-member and no machine member: %s", tc.query, raw)
-		}
+	}
+	// A global admin who is no member reads every human member, by project
+	// name too, and a blank display name stays blank (never the id).
+	admin, err := e.admin.CreateUser("Admin Ada", "ada@example.com", "admin", "human")
+	if err != nil {
+		t.Fatalf("admin: %v", err)
+	}
+	adminKey, err := e.admin.CreateAPIKey(admin.ID, "admin", "")
+	if err != nil {
+		t.Fatalf("admin key: %v", err)
+	}
+	if _, err := e.db.Exec(`UPDATE users SET display_name='' WHERE id=?1`, mate.ID); err != nil {
+		t.Fatal(err)
+	}
+	code, raw, answer := readContacts(t, e, adminKey.Plain, "alpha", "")
+	if want := map[string]any{e.adminID: "root", member.ID: "Member Mia", mate.ID: ""}; code != http.StatusOK || !reflect.DeepEqual(contactNames(t, answer), want) {
+		t.Fatalf("admin read by name: %d %s, want %v", code, raw, want)
+	}
+	if code, raw, _ := readContacts(t, e, e.key, "nope", ""); code != http.StatusNotFound {
+		t.Fatalf("unknown project: %d %s", code, raw)
 	}
 }
 
@@ -205,7 +152,7 @@ func TestAihubMemberContactsRefusals(t *testing.T) {
 
 	// Neither member nor admin: the existing concealed 404, with no member
 	// id, name or count in the refusal.
-	code, raw, _ := readContacts(t, e, outsiderKey.Plain, project.ID)
+	code, raw, _ := readContacts(t, e, outsiderKey.Plain, project.ID, "")
 	if code != http.StatusNotFound {
 		t.Fatalf("non-member read: %d %s", code, raw)
 	}
@@ -217,7 +164,7 @@ func TestAihubMemberContactsRefusals(t *testing.T) {
 
 	// An admin key scoped to another project is refused by the existing
 	// project-scope rule and learns nothing about alpha's members.
-	code, raw, _ = readContacts(t, e, scopedKey.Plain, project.ID)
+	code, raw, _ = readContacts(t, e, scopedKey.Plain, project.ID, "")
 	if code != http.StatusForbidden {
 		t.Fatalf("scoped read: %d %s", code, raw)
 	}

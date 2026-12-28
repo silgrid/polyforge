@@ -68,17 +68,20 @@ func TestReadyQueueSegments(t *testing.T) {
 		return wi.ID
 	}
 
-	x := mk("executable bound", strPtrTest("q-x"), nil)    // bound → items
-	reg := mk("registration ticket", nil, nil)             // no bundle → no segment
-	w := mk("waiting excluded", strPtrTest("q-w"), nil)    // waiting_on → excluded
-	bq := mk("blocker", strPtrTest("q-bq"), nil)           // bound blocker → items
-	d := mk("dependency excluded", strPtrTest("q-d"), nil) // blocked → excluded
-	e := mk("epic parent", nil, nil)                       // epic → no segment
+	x := mk("executable bound", strPtrTest("q-x"), nil)     // bound → items
+	reg := mk("registration ticket", nil, nil)              // no bundle → no segment
+	w := mk("waiting excluded", strPtrTest("q-w"), nil)     // waiting_on → excluded
+	wd := mk("waiting dependency", strPtrTest("q-wd"), nil) // waiting_on → excluded
+	bq := mk("blocker", strPtrTest("q-bq"), nil)            // bound blocker → items
+	d := mk("dependency excluded", strPtrTest("q-d"), nil)  // blocked → excluded
+	e := mk("epic parent", nil, nil)                        // epic → no segment
 	ec := mk("epic bound child", strPtrTest("q-ec"), strPtrTest(e))
 	v := mk("later unbound", strPtrTest("q-v"), nil) // bound now, unbound below
 
-	if _, err := env.WIs.Patch(w, map[string]json.RawMessage{"waiting_on": json.RawMessage(`"owner"`)}, env.UserID); err != nil {
-		t.Fatalf("patch waiting_on: %v", err)
+	for id, v := range map[string]string{w: `"owner"`, wd: `"dependency:demo-bundle"`} {
+		if _, err := env.WIs.Patch(id, map[string]json.RawMessage{"waiting_on": json.RawMessage(v)}, env.UserID); err != nil {
+			t.Fatalf("patch waiting_on=%s: %v", v, err)
+		}
 	}
 	if err := env.WIs.AddDependency(bq, d, "blocks"); err != nil {
 		t.Fatalf("add dependency: %v", err)
@@ -109,7 +112,7 @@ func TestReadyQueueSegments(t *testing.T) {
 			t.Fatalf("executable segment lost %s", id)
 		}
 	}
-	for _, id := range []string{reg, w, d, e} {
+	for _, id := range []string{reg, w, wd, d, e} {
 		if hasQueuedID(items, id) {
 			t.Fatalf("executable segment gained %s (must stay excluded)", id)
 		}
@@ -126,6 +129,10 @@ func TestReadyQueueSegments(t *testing.T) {
 	if _, err := env.WIs.Patch(v, map[string]json.RawMessage{"bundle_name": json.RawMessage("null")}, env.UserID); err != nil {
 		t.Fatalf("unbind %s in R2 window: %v", v, err)
 	}
+	// clearing waiting_on puts that ticket back, and only that one.
+	if _, err := env.WIs.Patch(w, map[string]json.RawMessage{"waiting_on": json.RawMessage("null")}, env.UserID); err != nil {
+		t.Fatalf("clear waiting_on: %v", err)
+	}
 	q2, err := env.WIs.ReadyQueue("alpha")
 	if err != nil {
 		t.Fatalf("ready queue: %v", err)
@@ -133,60 +140,8 @@ func TestReadyQueueSegments(t *testing.T) {
 	if hasQueuedID(queueIDs(t, q2, "items"), v) {
 		t.Fatalf("unbound ticket %s still in the executable segment", v)
 	}
-}
-
-// TestReadyQueueWaitingOnRetainedValueExclusion: a
-// queued bound ticket holding EITHER retained waiting_on value ('owner'
-// or 'dependency:<slug>') is excluded from the executable `items`
-// segment; clearing waiting_on re-includes it.
-func TestReadyQueueWaitingOnRetainedValueExclusion(t *testing.T) {
-	env := newEnv(t)
-	mk := func(goal string, bundle *string) string {
-		wi, err := fileWI(env, CreateRequest{
-			Project: "alpha", Goal: goal, Reporter: env.UserID,
-			BundleName: bundle,
-		})
-		if err != nil {
-			t.Fatalf("create %s: %v", goal, err)
-		}
-		return wi.ID
-	}
-	wo := mk("waiting owner ticket", strPtrTest("q-wo"))      // waiting_on=owner
-	wd := mk("waiting dependency ticket", strPtrTest("q-wd")) // waiting_on=dependency:slug
-
-	patch := func(id, v string) {
-		t.Helper()
-		if _, err := env.WIs.Patch(id, map[string]json.RawMessage{
-			"waiting_on": json.RawMessage(`"` + v + `"`),
-		}, env.UserID); err != nil {
-			t.Fatalf("patch waiting_on=%q on %s: %v", v, id, err)
-		}
-	}
-	patch(wo, "owner")
-	patch(wd, "dependency:demo-bundle")
-
-	q, err := env.WIs.ReadyQueue("alpha")
-	if err != nil {
-		t.Fatalf("ready queue: %v", err)
-	}
-	for _, id := range []string{wo, wd} {
-		if hasQueuedID(queueIDs(t, q, "items"), id) {
-			t.Fatalf("waiting ticket %s appears in the executable segment", id)
-		}
-	}
-
-	if _, err := env.WIs.Patch(wo, map[string]json.RawMessage{"waiting_on": json.RawMessage("null")}, env.UserID); err != nil {
-		t.Fatalf("clear waiting_on on %s: %v", wo, err)
-	}
-	q2, err := env.WIs.ReadyQueue("alpha")
-	if err != nil {
-		t.Fatalf("ready queue 2: %v", err)
-	}
-	if !hasQueuedID(queueIDs(t, q2, "items"), wo) {
-		t.Fatalf("cleared ticket %s not re-included in items", wo)
-	}
-	if hasQueuedID(queueIDs(t, q2, "items"), wd) {
-		t.Fatalf("still-waiting ticket %s leaked into items", wd)
+	if items := queueIDs(t, q2, "items"); !hasQueuedID(items, w) || hasQueuedID(items, wd) {
+		t.Fatalf("after clearing waiting_on: items %v, want %s back and %s still out", items, w, wd)
 	}
 }
 

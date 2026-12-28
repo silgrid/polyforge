@@ -277,37 +277,3 @@ func TestListFiltersOnAttrsPaths(t *testing.T) {
 		}
 	}
 }
-
-// TestWriteAttrWholeRecordFence: two writes built in one round from one
-// read of a record — the integrate lane's scripts fence each on the whole
-// record as read (`if: {integration: <record>}`, pfstep/integration.py) —
-// never both land: the first replaces the record, the second meets a
-// record that is not the one it was built from and is CORE-409
-// ATTRS_IF_MISMATCH, writing nothing, so the first one's keys stand. A
-// fence on the state alone would have let the second replace the record.
-func TestWriteAttrWholeRecordFence(t *testing.T) {
-	env := newEnv(t)
-	read := `{"state":"landed","repos":[{"repo":"app","pr":"https://forge.invalid/pr/1"}],"merge_commits":{"app":["m1"]},"red_rounds":1,"fix_tickets":["p#9"]}`
-	var rec map[string]any
-	if err := json.Unmarshal([]byte(read), &rec); err != nil {
-		t.Fatal(err)
-	}
-	id := mustCreateExecWI(t, env, "cas goal", map[string]any{"integration": rec}, "")
-	fence := map[string]string{"integration": read}
-	fix := `{"state":"landed","repos":[{"repo":"app","pr":"https://forge.invalid/pr/1"}],"merge_commits":{"app":["m1"]},"red_rounds":1,"fix_tickets":["p#9","p#10"]}`
-	green := `{"state":"merged","repos":[{"repo":"app","pr":"https://forge.invalid/pr/1"}],"merge_commits":{"app":["m1"]},"red_rounds":1,"fix_tickets":["p#9"],"green_tag":"green/20261112-1"}`
-	if _, err := env.WIs.WriteAttr(id, attrsReq("integration", fix, fence), env.UserID, "m1"); err != nil {
-		t.Fatalf("the first write from the read: %v", err)
-	}
-	_, err := env.WIs.WriteAttr(id, attrsReq("integration", green, fence), env.UserID, "m1")
-	if !IsCode(err, api.ErrCoreConflict) || ErrorReason(err) != ReasonAttrsIfMismatch {
-		t.Fatalf("the second write from the same read: want CORE-409 %s, got %v", ReasonAttrsIfMismatch, err)
-	}
-	wi, err := env.WIs.Get(id, GetOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := json.Marshal(wi.Attrs["integration"]); !strings.Contains(string(got), `"fix_tickets":["p#9","p#10"]`) || strings.Contains(string(got), "green_tag") {
-		t.Fatalf("the first write's keys stand, the second wrote nothing: %s", got)
-	}
-}

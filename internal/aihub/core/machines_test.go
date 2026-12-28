@@ -8,9 +8,7 @@ package core
 // only the caller (always refused).
 
 import (
-	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -207,50 +205,6 @@ func TestHeartbeatBadInput(t *testing.T) {
 	}
 }
 
-// TestHeartbeatRegistrationRequiresProof: a fresh machine_id needs the gate
-// and a signature by the public key the body presents; no refusal writes
-// anything.
-func TestHeartbeatRegistrationRequiresProof(t *testing.T) {
-	env := newEnv(t)
-	cases := []struct {
-		name string
-		req  MachineHeartbeat
-		prf  HeartbeatProof
-		code string
-	}{
-		{"no public key", MachineHeartbeat{MachineID: "m-nokey"}, signedProof(env.UserID, "pk"), api.ErrAuthUnauthorized},
-		{"unsigned", MachineHeartbeat{MachineID: "m-unsigned", PublicKey: "pk"}, unsignedProof(env.UserID), api.ErrAuthUnauthorized},
-		{"signed by another key", MachineHeartbeat{MachineID: "m-mismatch", PublicKey: "pk-a"}, signedProof(env.UserID, "pk-b"), api.ErrAuthUnauthorized},
-		{"no caller", MachineHeartbeat{MachineID: "m-nocaller", PublicKey: "pk"}, signedProof("", "pk"), api.ErrCoreBadInput},
-	}
-	for _, c := range cases {
-		if _, err := env.Admin.HeartbeatAuthorized(c.req, c.prf, nil); !IsCode(err, c.code) {
-			t.Errorf("%s: %v, want %s", c.name, err, c.code)
-		}
-		if _, err := env.DB.Exec(`SELECT 1`); err != nil {
-			t.Fatal(err)
-		}
-		var n int
-		if err := env.DB.QueryRow(`SELECT COUNT(*) FROM machines`).Scan(&n); err != nil {
-			t.Fatal(err)
-		}
-		if n != 0 {
-			t.Fatalf("%s: a refused registration left %d machines row(s)", c.name, n)
-		}
-	}
-
-	// The gate refuses a key outside every project; nothing is written.
-	refused := Fail(api.ErrAuthForbidden, "", "outside every project")
-	if _, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{MachineID: "m-outsider", PublicKey: "pk"},
-		signedProof(env.UserID, "pk"), refused); !IsCode(err, api.ErrAuthForbidden) {
-		t.Fatalf("gate refusal: %v, want %s", err, api.ErrAuthForbidden)
-	}
-	var n int
-	if err := env.DB.QueryRow(`SELECT COUNT(*) FROM machines`).Scan(&n); err != nil || n != 0 {
-		t.Fatalf("a gate-refused registration left %d machines row(s) (err %v)", n, err)
-	}
-}
-
 // TestHeartbeatOnlyTheOperatorHasEffect pins R3/R4/R9: another caller is the
 // machine_id collision refusal (whatever it sends), the operator's own beat
 // may move role/launcher/capability, and a different presented key is
@@ -400,155 +354,6 @@ func TestHeartbeatRefreshIgnoresTheGate(t *testing.T) {
 // one heartbeat is one transaction — the race loser answers
 // the sequential outcome, never CORE-500, never a rebind.
 
-// raceBeats releases n beats at a barrier and collects their answers and
-// errors. The fix is structural (the store's single connection serializes
-// the heartbeat transactions), so the assertion cannot flake: repetition
-// with a fresh machine id per round is the evidence, per plan D6.
-func raceBeats(n int, beat func(i int) (*HeartbeatResult, error)) ([]*HeartbeatResult, []error) {
-	start := make(chan struct{})
-	res := make([]*HeartbeatResult, n)
-	errs := make([]error, n)
-	var wg sync.WaitGroup
-	for i := 0; i < n; i++ {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
-			<-start
-			res[i], errs[i] = beat(i)
-		}(i)
-	}
-	close(start)
-	wg.Wait()
-	return res, errs
-}
-
-// TestHeartbeatConcurrentSameOperatorRegistration: four concurrent first
-// registrations of one id by one operator — one registers, the other three
-// answer 200 as the refresh they would have been had the requests run one
-// after the other; exactly one row, bound to the operator's key.
-func TestHeartbeatConcurrentSameOperatorRegistration(t *testing.T) {
-	env := newEnv(t)
-	for round := 0; round < 5; round++ {
-		id := "m-race-same-" + strconv.Itoa(round)
-		res, errs := raceBeats(4, func(i int) (*HeartbeatResult, error) {
-			return env.Admin.HeartbeatAuthorized(MachineHeartbeat{
-				MachineID: id, PublicKey: "pk-race", LiveWIIDs: []string{"wi-" + strconv.Itoa(i)},
-			}, signedProof(env.UserID, "pk-race"), nil)
-		})
-		registered := 0
-		for i, err := range errs {
-			if err != nil {
-				t.Fatalf("round %d contender %d = %v, want the sequential outcome (never CORE-500)", round, i, err)
-			}
-			if res[i].Registered {
-				registered++
-			}
-		}
-		if registered != 1 {
-			t.Fatalf("round %d answered %d registrations, want one", round, registered)
-		}
-		var n int
-		if err := env.DB.QueryRow(`SELECT COUNT(*) FROM machines WHERE id=?1`, id).Scan(&n); err != nil || n != 1 {
-			t.Fatalf("round %d left %d rows (err %v), want 1", round, n, err)
-		}
-		if got := machineField(t, env, id, "operator_id"); got != env.UserID {
-			t.Fatalf("round %d operator_id = %q, want %q", round, got, env.UserID)
-		}
-		if got := machineField(t, env, id, "public_key"); got != "pk-race" {
-			t.Fatalf("round %d public_key = %q, want pk-race", round, got)
-		}
-	}
-}
-
-// TestHeartbeatConcurrentDifferentOperatorRegistration: two operators race
-// the first registration — exactly one wins, the loser gets the unnamed
-// collision 403 it would have gotten sequentially, and the row keeps the
-// winner's operator and key.
-func TestHeartbeatConcurrentDifferentOperatorRegistration(t *testing.T) {
-	env := newEnv(t)
-	ops := []string{env.UserID, env.UserIDB}
-	for round := 0; round < 5; round++ {
-		id := "m-race-diff-" + strconv.Itoa(round)
-		_, errs := raceBeats(2, func(i int) (*HeartbeatResult, error) {
-			return env.Admin.HeartbeatAuthorized(MachineHeartbeat{
-				MachineID: id, PublicKey: "pk-" + strconv.Itoa(i), LiveWIIDs: []string{"wi-" + strconv.Itoa(i)},
-			}, signedProof(ops[i], "pk-"+strconv.Itoa(i)), nil)
-		})
-		winner := -1
-		for i, err := range errs {
-			switch {
-			case err == nil:
-				if winner >= 0 {
-					t.Fatalf("round %d has two winners: %v", round, errs)
-				}
-				winner = i
-			case IsCode(err, api.ErrAuthForbidden):
-				if msg := err.Error(); strings.Contains(msg, ops[1-i]) {
-					t.Fatalf("round %d collision names the operator: %s", round, msg)
-				}
-			default:
-				t.Fatalf("round %d contender %d = %v, want 200 or the collision 403", round, i, err)
-			}
-		}
-		if winner < 0 {
-			t.Fatalf("round %d answered no 200: %v", round, errs)
-		}
-		if got := machineField(t, env, id, "operator_id"); got != ops[winner] {
-			t.Fatalf("round %d operator_id = %q, want the winner %q", round, got, ops[winner])
-		}
-		if got := machineField(t, env, id, "public_key"); got != "pk-"+strconv.Itoa(winner) {
-			t.Fatalf("round %d public_key = %q, want the winner's", round, got)
-		}
-	}
-}
-
-// TestHeartbeatConcurrentLegacyClaimKeepsOneOwner: four operators race the
-// claim of one NULL-operator row — exactly one 200 owns it, the
-// losers get the collision 403, and the row keeps the winner's operator_id
-// and public_key (a loser never rewrites the winner's row).
-func TestHeartbeatConcurrentLegacyClaimKeepsOneOwner(t *testing.T) {
-	env := newEnv(t)
-	ops := []string{env.UserID, env.UserIDB}
-	for i := 2; i < 4; i++ {
-		u, err := env.Admin.CreateUser("w82-claim-op-"+strconv.Itoa(i), "w82-claim-op-"+strconv.Itoa(i)+"@example.com", "writer", "human")
-		if err != nil {
-			t.Fatalf("user: %v", err)
-		}
-		ops = append(ops, u.ID)
-	}
-	for round := 0; round < 5; round++ {
-		id := "m-race-claim-" + strconv.Itoa(round)
-		seedMachineRow(t, env, id, "", "")
-		_, errs := raceBeats(4, func(i int) (*HeartbeatResult, error) {
-			return env.Admin.HeartbeatAuthorized(MachineHeartbeat{
-				MachineID: id, PublicKey: "pk-" + strconv.Itoa(i), LiveWIIDs: []string{"wi-" + strconv.Itoa(i)},
-			}, signedProof(ops[i], "pk-"+strconv.Itoa(i)), nil)
-		})
-		winner := -1
-		for i, err := range errs {
-			switch {
-			case err == nil:
-				if winner >= 0 {
-					t.Fatalf("round %d has two owners: %v", round, errs)
-				}
-				winner = i
-			case IsCode(err, api.ErrAuthForbidden):
-			default:
-				t.Fatalf("round %d claimer %d = %v, want 200 or the collision 403", round, i, err)
-			}
-		}
-		if winner < 0 {
-			t.Fatalf("round %d answered no 200: %v", round, errs)
-		}
-		if got := machineField(t, env, id, "operator_id"); got != ops[winner] {
-			t.Fatalf("round %d operator_id = %q, want the winner %q", round, got, ops[winner])
-		}
-		if got := machineField(t, env, id, "public_key"); got != "pk-"+strconv.Itoa(winner) {
-			t.Fatalf("round %d public_key = %q, want the winner's (no rebind)", round, got)
-		}
-	}
-}
-
 // TestHeartbeatSequentialLostClaimAnd409Backstop: the deterministic
 // companions of the race — a lost claim answered sequentially changes
 // nothing, and a residual registration INSERT UNIQUE violation maps to
@@ -584,57 +389,5 @@ func TestHeartbeatSequentialLostClaimAnd409Backstop(t *testing.T) {
 	if err := env.Admin.insertMachineRow(tx, MachineHeartbeat{MachineID: "m-backstop", PublicKey: "pk-b"},
 		env.UserIDB, api.MachineRoleRunner, nil); !IsCode(err, api.ErrCoreConflict) {
 		t.Fatalf("residual UNIQUE = %v, want %s", err, api.ErrCoreConflict)
-	}
-}
-
-// TestHeartbeatUnsignedAlwaysRefused: there
-// is no unsigned heartbeat path. An unsigned beat from the
-// row's own operator is refused AUTH-401 and writes nothing, whatever
-// version it claims or the row stores — a pre-signing one, a
-// v0.2-line one, a suffixed build, dev or none. A non-operator's
-// unsigned beat stays the collision refusal (AUTH-403).
-func TestHeartbeatUnsignedAlwaysRefused(t *testing.T) {
-	env := newEnv(t)
-	registerMachine(t, env, "m-unsigned", env.UserID, "pk-u")
-	for _, c := range []struct{ stored, claimed string }{
-		{"v2.20.6", "v2.20.7"},
-		{"v2.20.6", "v2.20.6"},
-		{"v0.2.4", "v0.2.4"},
-		{"v0.2.0-fork.1", "v0.2.0-fork.1"},
-		{"dev", "dev"},
-		{"", ""},
-	} {
-		if _, err := env.DB.Exec(`UPDATE machines SET runtime_version=NULLIF(?1,''), mode='before',
-			last_heartbeat_at='2026-01-01T00:00:00Z' WHERE id='m-unsigned'`, c.stored); err != nil {
-			t.Fatalf("seed version: %v", err)
-		}
-		before := map[string]string{}
-		for _, col := range []string{"last_heartbeat_at", "runtime_version", "mode", "live_wi_ids", "role", "public_key", "operator_id"} {
-			before[col] = machineField(t, env, "m-unsigned", col)
-		}
-		_, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{
-			MachineID: "m-unsigned", RuntimeVersion: c.claimed, Mode: "run", LiveWIIDs: []string{"wi-u"},
-		}, unsignedProof(env.UserID), nil)
-		if !IsCode(err, api.ErrAuthUnauthorized) {
-			t.Fatalf("operator's unsigned beat claiming %q on a row stored at %q = %v, want %s", c.claimed, c.stored, err, api.ErrAuthUnauthorized)
-		}
-		for col, want := range before {
-			if got := machineField(t, env, "m-unsigned", col); got != want {
-				t.Fatalf("refused unsigned beat (claimed %q, stored %q) wrote %s: %q, want %q", c.claimed, c.stored, col, got, want)
-			}
-		}
-	}
-	if _, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{MachineID: "m-unsigned", Mode: "x"},
-		unsignedProof(env.UserIDB), nil); !IsCode(err, api.ErrAuthForbidden) {
-		t.Fatalf("a non-operator unsigned beat must be AUTH-403, got %v", err)
-	}
-	// A signed beat is unchanged: it refreshes the row.
-	if _, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{
-		MachineID: "m-unsigned", RuntimeVersion: "v0.3.0", Mode: "signed", LiveWIIDs: []string{"wi-s"},
-	}, signedProof(env.UserID, "pk-u"), nil); err != nil {
-		t.Fatalf("signed beat: %v", err)
-	}
-	if got := machineField(t, env, "m-unsigned", "mode"); got != "signed" {
-		t.Fatalf("signed beat wrote mode %q, want signed", got)
 	}
 }

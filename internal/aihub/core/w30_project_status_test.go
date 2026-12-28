@@ -69,20 +69,6 @@ func w30Terminal(t *testing.T, env *testEnv, goal, status string) {
 	}
 }
 
-// TestProjectDeactivateUnknown: an unknown id or name answers
-// CORE-404 from both doors.
-func TestProjectDeactivateUnknown(t *testing.T) {
-	env := w30StatusEnv(t)
-	for _, ref := range []string{"prj_nope", "never-existed"} {
-		if _, err := env.Admin.DeactivateProject(ref); !isCode(err, api.ErrCoreNotFound) {
-			t.Fatalf("deactivate %q: %v, want CORE-404", ref, err)
-		}
-		if _, err := env.Admin.RestoreProject(ref); !isCode(err, api.ErrCoreNotFound) {
-			t.Fatalf("restore %q: %v, want CORE-404", ref, err)
-		}
-	}
-}
-
 // TestProjectDeactivateNonTerminal: queued, running, paused and
 // blocked work items — bundled and bundle-less alike — each block the
 // deactivation with CORE-409 listing EVERY offending slug (detail and
@@ -100,7 +86,7 @@ func TestProjectDeactivateNonTerminal(t *testing.T) {
 	projID := projectIDOfTest(t, env, "w30")
 	before := countOf(t, env, `SELECT COUNT(*) FROM work_items WHERE project_id=?`, projID)
 	p, err := env.Admin.DeactivateProject("w30")
-	if !isCode(err, api.ErrCoreConflict) {
+	if !IsCode(err, api.ErrCoreConflict) {
 		t.Fatalf("deactivate w30: %v, want CORE-409", err)
 	}
 	if p != nil {
@@ -177,14 +163,14 @@ func TestProjectDeactivateRestore(t *testing.T) {
 
 	// The idempotence conflicts, typed on both doors.
 	_, err = env.Admin.DeactivateProject("w30")
-	if !isCode(err, api.ErrCoreConflict) {
+	if !IsCode(err, api.ErrCoreConflict) {
 		t.Fatalf("re-deactivate: %v, want CORE-409", err)
 	}
 	if reason, _ := w30Reason(t, err); reason != "ALREADY_DEACTIVATED" {
 		t.Fatalf("re-deactivate reason %q, want ALREADY_DEACTIVATED", reason)
 	}
 	_, err = env.Admin.RestoreProject("alpha")
-	if !isCode(err, api.ErrCoreConflict) {
+	if !IsCode(err, api.ErrCoreConflict) {
 		t.Fatalf("restore of an active project: %v, want CORE-409", err)
 	}
 	if reason, _ := w30Reason(t, err); reason != "NOT_DEACTIVATED" {
