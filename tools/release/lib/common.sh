@@ -359,22 +359,22 @@ dev_selected_series() {
   fi
   printf '%s\n' "${picked# }"
 }
-dev_tag_check() {
+release_tag_check() {
   local repo=$1 commit=$2 tag=$3 got
   if git -C "$repo" rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
     got=$(git -C "$repo" rev-parse -q --verify "refs/tags/$tag^{commit}") || { echo "标签 $tag 不指向提交" >&2; return 1; }
     [[ $got == "$commit" ]] || { echo "标签 $tag 已存在并指向 $got，不是 $commit" >&2; return 1; }
   fi
 }
-dev_release_tag() {
+release_tag() {
   local repo=$1 commit=$2 tag=$3
   git -C "$repo" rev-parse -q --verify "$commit^{commit}" > /dev/null || { echo "读不到提交 $commit" >&2; return 1; }
-  dev_tag_check "$repo" "$commit" "$tag" || return 1
+  release_tag_check "$repo" "$commit" "$tag" || return 1
   git -C "$repo" rev-parse -q --verify "refs/tags/$tag" > /dev/null && return 0
   git -C "$repo" tag -a "$tag" -m "Polyforge $tag" "$commit"
 }
-dev_publish_aihub() {
-  jq -e '(.pointers // {} | keys) | any(test("^dl/channels/dev/aihub/(arm64|amd64)/manifest\\.json$"))' "$1" > /dev/null
+publishes_aihub() {
+  jq -e '(.pointers // {} | keys) | any(test("^dl/channels/(dev|rc|release)/aihub/(arm64|amd64)/manifest\\.json$"))' "$1" > /dev/null
 }
 dev_mac_min_macos() {
   node "$LIB/dev-mac-minos.mjs" --dmg "$1" --tools "${PF_DMG_TOOLS:-$DMG_TOOLS}"
