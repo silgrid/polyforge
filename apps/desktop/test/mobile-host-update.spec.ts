@@ -1,7 +1,7 @@
-// carries: apps/desktop/src/renderer/native-host-update-card.css, apps/desktop/src/renderer/NativeHostUpdateCard.tsx, apps/desktop/src/renderer/host-update-http.ts
+// carries: apps/desktop/src/renderer/native-host-update-card.css, apps/desktop/src/renderer/NativeHostUpdateCard.tsx, apps/desktop/src/renderer/host-update-http.ts, apps/desktop/src/renderer/host-version.ts, apps/desktop/src/renderer/refresh-check.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { candidate, expectAtRailFoot, expectMark, fakeHostUpdate, followUpdate, interrupted, navButton, offer, openHostPage, summary, updating } from './host-update-fixture.ts';
+import { candidate, expectAtRailFoot, expectMark, fakeHostUpdate, followUpdate, interrupted, navButton, offer, openHostPage, replaceableHost, restartHost, summary, updating } from './host-update-fixture.ts';
 import { fromDrawer, phoneReset, realHeight } from './phone-fixture.ts';
 
 const slow = { timeout: 20_000 };
@@ -48,4 +48,23 @@ test('the card is in the drawer only, over its foot, and a dot on the closed dra
   await expect(updating(page)).toHaveCount(0);
   await fromDrawer(page, 'Pi 历史', true);
   await expectMark(navButton(page));
+});
+
+test('newer host: the phone keeps an unsent message, and the closed drawer\'s button says to refresh', async ({ page }) => {
+  test.setTimeout(90_000);
+  await fakeHostUpdate(page);
+  const host = await replaceableHost(page);
+  await openHostPage(page);
+  await fromDrawer(page, 'Pi 历史', true);
+  const box = page.getByRole('textbox', { name: '消息', exact: true });
+  await box.fill('没发出的一句');
+  const { loads } = host;
+  await restartHost(page, () => { host.version = '0.3.0-rc.6'; });
+  await expectMark(navButton(page), '主机已更新，请手动刷新');
+  await expect(box).toHaveValue('没发出的一句');
+  expect(host.loads).toBe(loads);
+  await box.fill('');
+  await navButton(page).tap();
+  await updating(page).getByRole('button', { name: '手动刷新', exact: true }).tap();
+  await expect.poll(() => host.loads, slow).toBe(loads + 1);
 });

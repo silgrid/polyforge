@@ -1,8 +1,9 @@
-// carries: apps/desktop/src/renderer/host-update-http.ts, apps/desktop/src/renderer/NativeHostUpdateCard.tsx, apps/desktop/src/renderer/App.tsx
+// carries: apps/desktop/src/renderer/host-update-http.ts, apps/desktop/src/renderer/host-version.ts, apps/desktop/src/renderer/NativeHostUpdateCard.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/refresh-check.ts, apps/desktop/src/renderer/reload-place.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { fakeMacApp } from './fake-bridges.ts';
-import { candidate, fakeHostUpdate, followUpdate, interrupted, offer, openHostPage, progress, summary, unfold, updating } from './host-update-fixture.ts';
+import { at, candidate, fakeHostUpdate, followUpdate, interrupted, offer, openHostPage, progress, replaceableHost, restartHost, summary, unfold, updating } from './host-update-fixture.ts';
+import { goToSettings, settingsDialog } from './settings-nav.ts';
 
 const slow = { timeout: 20_000 };
 const shots = process.env.HOST_UPDATE_CARD_SHOTS;
@@ -121,5 +122,98 @@ for (const [name, local] of [['a remote host\'s card asks the host', false], ['t
     await expect(summary(page)).toHaveText('正在下载 45%', slow);
     expect(host.calls.filter(call => call.startsWith('POST'))).toEqual(['POST /api/host/update']);
     expect(await page.evaluate(() => (window as unknown as { __updateCalls: string[] }).__updateCalls)).toEqual([]);
+  });
+}
+
+const blocked = (page: Page) => page.locator('.native-host-update-blocked');
+const newer = '0.3.0-rc.6';
+
+test('newer host refreshes once', async ({ page }) => {
+  test.setTimeout(90_000);
+  const update = await fakeHostUpdate(page), host = await replaceableHost(page);
+  await openHostPage(page);
+  const { loads } = host;
+  await restartHost(page, () => { host.version = newer; });
+  await expect.poll(() => host.loads, slow).toBe(loads + 1);
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible(slow);
+  const asked = update.calls.length;
+  await restartHost(page);
+  await expect.poll(() => update.calls.slice(asked), slow).toContain('GET /api/host/update/candidate');
+  expect(host.loads).toBe(loads + 1);
+});
+
+test('newer host waits for the update: one that goes back does not refresh, the next that commits does', async ({ page }) => {
+  test.setTimeout(90_000);
+  const update = await fakeHostUpdate(page), host = await replaceableHost(page);
+  await openHostPage(page);
+  const { loads } = host;
+  await restartHost(page, () => { host.version = newer; update.progress = at('verify'); });
+  await expect(summary(page)).toHaveText('正在确认新版本运行正常…', slow);
+  expect(host.loads).toBe(loads);
+  await restartHost(page, () => { host.version = '0.3.0-rc.5'; update.progress = progress('rolled-back'); });
+  await expect(summary(page)).toHaveText('更新未完成，已回到原版本。', slow);
+  expect(host.loads).toBe(loads);
+
+  const op = { id: 'op_next', kind: 'upgrade', to: '0.3.0-rc.7' } as const;
+  await restartHost(page, () => { host.version = op.to; update.progress = { ...at('verify'), op }; });
+  await expect(summary(page)).toHaveText('正在确认新版本运行正常…', slow);
+  expect(host.loads).toBe(loads);
+  update.progress = progress('committed', { op });
+  await expect.poll(() => host.loads, slow).toBe(loads + 1);
+});
+
+test('newer host keeps an unsent message', async ({ page }) => {
+  test.setTimeout(90_000);
+  await fakeHostUpdate(page);
+  const host = await replaceableHost(page);
+  await openHostPage(page);
+  await page.locator('#session-navigation').getByRole('button', { name: 'Pi 历史', exact: false }).click();
+  const box = page.getByRole('textbox', { name: '消息', exact: true });
+  await box.fill('没发出的一句');
+  const { loads } = host;
+  await restartHost(page, () => { host.version = newer; });
+  await expect(summary(page)).toHaveText('主机已更新。', slow);
+  await expect(blocked(page)).toHaveText('以下内容影响刷新：会话输入，未刷新，请手动刷新。');
+  await expect(updating(page).getByRole('button', { name: '手动刷新', exact: true })).toBeVisible();
+  await expect(box).toHaveValue('没发出的一句');
+  expect(host.loads).toBe(loads);
+});
+
+test('newer host keeps a new key', async ({ page }) => {
+  test.setTimeout(90_000);
+  await fakeHostUpdate(page);
+  const host = await replaceableHost(page), server = 'https://hub.example.test';
+  await openHostPage(page, { projects: { cells: [{ profile: 'team', state: 'serving', server, me: 'usr_root', projects: [] }] },
+    settings: { cells: [{ id: 'team', name: 'team', state: 'serving', server, limit: 0, effectiveLimit: 8, workspaces: [] }] } });
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await goToSettings(page, '用户');
+  const user = settingsDialog(page).getByRole('listitem', { name: '王五', exact: true });
+  await user.getByRole('button', { name: '发密钥', exact: true }).click();
+  await expect(user).toContainText('pf_fixture_secret_1');
+  const { loads } = host;
+  await restartHost(page, () => { host.version = newer; });
+  await expect(blocked(page)).toHaveText('以下内容影响刷新：设置，未刷新，请手动刷新。', slow);
+  await expect(user).toContainText('pf_fixture_secret_1');
+  expect(host.loads).toBe(loads);
+});
+
+for (const settings of [false, true]) {
+  test(`newer host returns to the page shown${settings ? ', 设置 open over it' : ''}`, async ({ page }) => {
+    test.setTimeout(90_000);
+    await fakeHostUpdate(page);
+    const host = await replaceableHost(page);
+    await openHostPage(page);
+    const work = page.getByRole('heading', { name: '工单', exact: true });
+    await page.locator('#session-navigation').getByRole('button', { name: '工单入口' }).click();
+    await expect(work).toBeVisible(slow);
+    if (settings) {
+      await page.getByRole('button', { name: '设置', exact: true }).click();
+      await goToSettings(page, '终端');
+    }
+    const { loads } = host;
+    await restartHost(page, () => { host.version = newer; });
+    await expect.poll(() => host.loads, slow).toBe(loads + 1);
+    await expect(work).toBeVisible(slow);
+    await expect(settingsDialog(page)).toHaveCount(settings ? 1 : 0);
   });
 }

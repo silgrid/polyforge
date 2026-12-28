@@ -90,6 +90,23 @@ export async function expectAtRailFoot(page: Page) {
 const outage = async (page: Page, offline: boolean) =>
   expect((await page.request.post('/__fixture/outage', { data: { offline } })).ok()).toBe(true);
 
+export async function replaceableHost(page: Page) {
+  const host = { version: '0.3.0-rc.5', loads: 0 };
+  await page.route('**/api/version', route => route.fulfill({ json: { version: host.version, minClient: host.version } }));
+  page.on('load', () => { host.loads++; });
+  return host;
+}
+
+export async function restartHost(page: Page, change: () => void = () => {}) {
+  const down = page.locator('.connection-bar[data-phase="down"]');
+  await outage(page, true);
+  expect((await page.request.post('/__fixture/drop', { data: {} })).ok()).toBe(true);
+  await expect(down).toBeVisible({ timeout: 20_000 });
+  change();
+  await outage(page, false);
+  await expect(down).toHaveCount(0, { timeout: 20_000 });
+}
+
 export async function followUpdate(page: Page, host: FakeHostUpdate, button: Locator, close: () => Promise<void>) {
   test.setTimeout(90_000);
   const slow = { timeout: 20_000 };
