@@ -353,7 +353,7 @@ export class Guard {
     if (run.status === 'active' && prev?.status !== 'active') {
       for (const other of this.#runs.values()) {
         if (other.status === 'active' && other.lane.project === run.lane.project &&
-          (run.lane.header.exclusive || other.lane.header.exclusive)) throw new Error('Exclusive project run');
+          (run.lane.header.exclusive || other.lane.header.exclusive)) throw new Error('同项目有一张独占的票在跑，等它跑完再答一次');
       }
     }
     const point = (p: Crashpoint) => this.#options.crashpoint?.(p, wi, change.kind);
