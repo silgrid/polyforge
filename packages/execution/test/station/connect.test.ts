@@ -95,7 +95,7 @@ async function connected(t: TestContext, client: object) {
     },
     sources: { submitted() {}, progress() {} },
     recheckTicket() {}, disabled: () => false, threshold: () => 0,
-    available: async () => true, piExecutable: () => undefined,
+    available: async () => true,
   };
   const live = { getStepTimeout: () => 60_000_000_000n, getStallWindow: () => 0n, getDefaultModels: () => [],
     getClaudeBin: () => 'claude', getAgentLanguage: () => 'zh', getStallWindowMs: () => 0 };

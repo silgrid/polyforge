@@ -60,7 +60,6 @@ export interface StationWiring {
   available(harness: Harness, use?: HarnessUse): Promise<boolean>;
   /** null: unavailable right now. */
   catalog?(harness: Harness, cwd: string): Promise<Catalog | null>;
-  piExecutable(): string | undefined;
   office?: Pick<PostOffice, 'attach' | 'detach' | 'faces' | 'starting' | 'receive' | 'sync'>;
   threshold(): number;
 }

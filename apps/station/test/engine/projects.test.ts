@@ -13,7 +13,7 @@ import type { HubEngine } from '@polyforge/hub/host';
 import { TokenRegistry } from '@polyforge/identity';
 import { PfError } from '@polyforge/kernel';
 import { readConfig } from '@polyforge/settings/host';
-import type { Adapter } from '@polyforge/session/host';
+import { createPiAdapter, type Adapter } from '@polyforge/session/host';
 import { workflow } from '@polyforge/workflow/host';
 import { projectDrivers, ticketStarts } from '@polyforge/execution';
 import { stationServices } from '../../src/services.ts';
@@ -60,6 +60,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   t.after(() => { if (old === undefined) delete process.env.PF_STATION_PI; else process.env.PF_STATION_PI = old; });
   const pi: Adapter = {
     async available() { return extra?.piAvailable !== false; },
+    catalog: createPiAdapter(() => bin).catalog,
     async start(input) {
       if (extra?.failStart?.()) throw new Error('fixture start failure');
       const child = spawn(process.execPath, ['-e', 'process.stdin.resume()'], { cwd: input.cwd, env: {} });
@@ -100,7 +101,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
       PF_STATION_PASSWORD: 'fixture', PF_STATION_ORIGIN: 'https://host.test', PF_STATION_STATE: join(root, 'station-state'),
       PF_STATION_WORKSPACE: cwd, PF_STATION_PF: join(root, 'absent-pf'),
     }), adapters }), served.services)
-    : stationServices({ state: root, workspace: cwd, adapters, piExecutable: () => bin,
+    : stationServices({ state: root, workspace: cwd, adapters,
       ...(extra?.facts ? { facts: extra.facts } : {}) }, undefined, line => logs.push(line));
   const guard = new Guard({ root, hub: 'local', bus: station.bus, slots: station.slots, stepTimeoutMs: 60_000,
     async stop() {}, pendingwrites: { async enqueue() {} } });

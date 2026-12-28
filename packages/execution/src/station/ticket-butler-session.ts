@@ -4,10 +4,8 @@ import { topics } from '@polyforge/events';
 import type { HubEngine } from '@polyforge/hub/host';
 import type { TokenRegistry } from '@polyforge/identity';
 import { errorText } from '@polyforge/kernel';
-import { piCatalog } from '@polyforge/session';
-import type { SessionLifecycle } from '@polyforge/session/host';
+import type { Harness, SessionLifecycle } from '@polyforge/session/host';
 import type { ProjectSettings } from '@polyforge/settings';
-import { readPi } from '@polyforge/settings/host';
 import { ticketButlerModels } from '@polyforge/workspace';
 import { butlerHandbookPreface, type workflow } from '@polyforge/workflow/host';
 import { ticketPreface } from '../addressbook.ts';
@@ -71,18 +69,18 @@ export function ticketButlerSession({ c, station, guard, tokens, root, handbook,
   async function select() {
     const chain = ticketButlerModels(config, c.live.getDefaultModels());
     if (!chain?.length) return await station.available('pi', 'butler') ? { harness: 'pi' as const, requested: undefined } : undefined;
-    let catalog: ReturnType<typeof piCatalog> | undefined;
-    let agyCatalog: Catalog | null | undefined;
+    let catalog: Catalog | null | undefined, agyCatalog: Catalog | null | undefined;
+    const readCatalog = async (harness: Harness) => station.catalog ? await station.catalog(harness, cwd).catch(() => null) : null;
     for (const candidate of chain) {
       const pick = candidatePicks(candidate);
       if (!pick || !await station.available(pick.harness, 'butler').catch(() => false)) continue;
       if (pick.harness === 'pi') {
-        if (catalog === undefined) catalog = piCatalog(await readPi(cwd, station.piExecutable()));
+        if (catalog === undefined) catalog = await readCatalog(pick.harness);
         const model = pick.requested.model!;
         if (catalog && !catalog.models.some(m => m.id === model.id && (!model.provider || m.provider === model.provider))) continue;
       }
       if (pick.harness === 'antigravity') {
-        if (agyCatalog === undefined) agyCatalog = station.catalog ? await station.catalog(pick.harness, cwd).catch(() => null) : null;
+        if (agyCatalog === undefined) agyCatalog = await readCatalog(pick.harness);
         if (agyCatalog && !agyCatalog.models.some(m => sameModel(m, pick.requested.model))) continue;
       }
       return pick;
