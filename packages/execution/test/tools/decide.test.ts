@@ -122,7 +122,7 @@ test('a park without its question is refused and changes nothing; the owner\'s p
   const w = world(t, header);
   await w.start();
   const before = w.guard.get(w.wi);
-  for (const question of [undefined, '']) {
+  for (const question of [undefined, '', ' \n']) {
     await assert.rejects(w.tools.call(butler(w.wi), '/run/decide', { wi: w.wi, action: 'park', why: 'engine: disk full', question, expect: before }),
       { httpStatus: 400, detail: '停票要带上问题（question）：写明要所有者答什么' });
   }

@@ -45,10 +45,10 @@ func TestWrappedEndMergesAttrs(t *testing.T) {
 	}
 }
 
-func TestWrappedEndClearsTheMarksAndMergesInOneWrite(t *testing.T) {
-	env, m := sessionEnv(t)
-	secret := strings.Repeat("e7", 16)
-	id := mustCreateExecWI(t, env, "one write", map[string]any{"keep": "me", "gone": "x"}, "")
+func markedClaim(t *testing.T, env *testEnv, m *SessionManager) (id, secret string) {
+	t.Helper()
+	secret = strings.Repeat("e7", 16)
+	id = mustCreateExecWI(t, env, "one write", map[string]any{"keep": "me", "gone": "x"}, "")
 	mustSessionClaim(t, m, env, id, secret)
 	tx, err := env.DB.Begin()
 	if err != nil {
@@ -65,6 +65,27 @@ func TestWrappedEndClearsTheMarksAndMergesInOneWrite(t *testing.T) {
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
+	return id, secret
+}
+
+func TestParkedEndWithoutAHeadKeepsTheSeal(t *testing.T) {
+	env, m := sessionEnv(t)
+	id, secret := markedClaim(t, env, m)
+	if err := m.End(id, api.SessionEndRequest{SessionID: secret, Status: api.StatusParked}, env.UserID); err != nil {
+		t.Fatal(err)
+	}
+	wi, err := env.WIs.Get(id, GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := json.Marshal(wi.Attrs); string(got) != `{"gone":"x","keep":"me","parked_seal":{"head":"h0","machine":"m1"}}` {
+		t.Fatalf("attrs after the end: %s", got)
+	}
+}
+
+func TestWrappedEndClearsTheMarksAndMergesInOneWrite(t *testing.T) {
+	env, m := sessionEnv(t)
+	id, secret := markedClaim(t, env, m)
 	if err := endDone(m, id, api.SessionEndRequest{SessionID: secret, Status: api.StatusDone,
 		Attrs: map[string]any{"integration": map[string]any{"state": "landed"}, "gone": nil}}, env.UserID); err != nil {
 		t.Fatal(err)

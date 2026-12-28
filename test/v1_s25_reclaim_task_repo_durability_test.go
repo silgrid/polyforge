@@ -73,14 +73,14 @@ func waitReclaimedReview(t *testing.T, dir string, round int, bound time.Duratio
 	})
 }
 
-// The butler parks without a question, so the ticket's next run is a new claim. The tool is a direct child of the review harness:
-// it kills that process before the hand-off and leaves the station alive to count the exit.
+// The tool is a direct child of the review harness: it kills that process before the hand-off and leaves the station alive to
+// count the exit.
 func crashReviewWI(t *testing.T, inst *v1Install, title, authored string) string {
 	t.Helper()
 	wi := inst.newWI(t, title, nil, nil)
 	crash := map[string]any{"id": "review", "run": []string{`kill -KILL "$PPID"`}}
 	actions := []map[string]any{recoveryFix(authored), crash, crash, crash, {"id": "review", "ms": 120000}}
-	writePlanExtra(t, inst, wi, actions, nil, map[string]any{"project_exit_limit": 3, "park_asks_nothing": true})
+	writePlanExtra(t, inst, wi, actions, nil, map[string]any{"project_exit_limit": 3})
 	return wi
 }
 
@@ -90,6 +90,7 @@ func TestReclaimTaskRepoNotDurable(t *testing.T) {
 	t.Cleanup(func() { killOrphans(wi) })
 	d := newSessionDaemon(t, inst)
 	dir := submitSessionPlan(t, d, wi)
+	letClaimGo(t, d, wi)
 	inst.waitWIStatus(t, wi, "parked", 180*time.Second)
 	repo := filepath.Join(dir, "repos", "demo-src")
 	head := strings.TrimSpace(gitRun(t, repo, "rev-parse", "HEAD"))

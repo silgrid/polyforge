@@ -88,10 +88,10 @@ func TestOverrideWhileBlockedAppliesAfterResumeClaim(t *testing.T) {
 		{"do": "envelope", "id": "review", "outcome": "ask", "blocker": map[string]any{"reason": "env: blocked for the overlay window"}},
 		{"do": "envelope", "id": "review", "outcome": "completed"},
 	}, nil)
-	parkAsksNothing(t, d.inst, wi)
 	d.start()
 	dir := submitModelPlan(t, d, wi)
 	waitModelRun(t, dir, "active", "review", 120*time.Second)
+	letClaimGo(t, d, wi)
 	d.inst.waitWIStatus(t, wi, "parked", 120*time.Second)
 	hs := gateRows[gateHandoff](t, gateRead(t, dir, "handoffs.jsonl"))
 	if len(hs) != 2 || hs[1].Step != "review" || hs[1].Status != "ask" {

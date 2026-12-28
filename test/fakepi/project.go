@@ -1,13 +1,8 @@
 package main
 
 import (
-	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"net"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -167,34 +162,6 @@ func (e projectWake) call(verb string, args ...string) ([]byte, error) {
 		return nil, err
 	}
 	return out, nil
-}
-
-// parkAskingNothing uses the station's own route: the pf command always asks.
-func (e projectWake) parkAskingNothing(r projectRun, why string) error {
-	body, err := json.Marshal(map[string]any{"wi": e.WI, "action": "park", "why": why, "expect": map[string]any{"step": r.Step, "round": r.Round}})
-	if err != nil {
-		return err
-	}
-	req, err := http.NewRequest(http.MethodPost, "http://daemon/run/decide", bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+os.Getenv("PF_BUTLER_TOKEN"))
-	req.Header.Set("X-PF-Profile", os.Getenv("PF_PROFILE"))
-	client := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", os.Getenv("PF_DAEMON_SOCKET"))
-	}}}
-	resp, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		out, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("run decide: HTTP %d: %s", resp.StatusCode, out)
-	}
-	return nil
 }
 
 func (e projectWake) start(step string, args ...string) ([]byte, error) {
@@ -514,9 +481,6 @@ func (e projectWake) play(d *driveEnv, dir string, newClaim bool) error {
 			return err
 		}
 		park := func(why, question string) error {
-			if script.ParkAsksNothing {
-				return e.parkAskingNothing(r, why)
-			}
 			return decide(why, "--park", "--question", question)
 		}
 		var target stepEntry
