@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { noIndex, runPf, scratch, startStation, type Seen } from './helpers.ts';
+import { noIndex, runPf, scratch, fakeStation, type Seen } from '../helpers.ts';
 
 const T = { timeout: 20_000 };
 
@@ -19,7 +19,7 @@ const item = (o: Record<string, unknown> = {}) => ({
 test('file followup list: unclaimed by default, the filters on the query, --json as is, the next cursor', T, async () => {
   const sc = await scratch();
   const page = JSON.stringify({ followups: [item({ area: 'core' })], total: 3, next: 'fu_1' });
-  const st = await startStation(sc.dir, {
+  const st = await fakeStation({
     'GET /profiles': noIndex,
     'GET /aihub/api/v1/followups?limit=50&project=polyforge&state=unclaimed': { status: 200, body: page },
     'GET /aihub/api/v1/followups?after=fu_1&area=web&limit=2&project=polyforge&source=polyforge%2341&state=all': { status: 200, body: JSON.stringify({ followups: [], total: 0 }) },
@@ -49,7 +49,7 @@ test('file followup add, claim, dismiss: the bodies the flags say, the record re
     bodies.push(JSON.parse(s.body));
     return { status: 200, body: answer };
   };
-  const st = await startStation(sc.dir, {
+  const st = await fakeStation({
     'GET /profiles': noIndex,
     'POST /aihub/api/v1/followups': keep(JSON.stringify({ followup: item(), created: false, linked: true })),
     'POST /aihub/api/v1/followups/fu_1/claim': keep(JSON.stringify(item({ state: 'claimed', claim_wi: 'wi_c', claim_slug: 'polyforge#50' }))),
@@ -80,7 +80,7 @@ test('file followup add, claim, dismiss: the bodies the flags say, the record re
 
 test('file followup: an AIHub without the routes is named; refused inside a step', T, async () => {
   const sc = await scratch();
-  const st = await startStation(sc.dir, { 'GET /profiles': noIndex });
+  const st = await fakeStation({ 'GET /profiles': noIndex });
   try {
     const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
     const old = await runPf(['file', 'followup', 'list', '--project', 'polyforge'], env);

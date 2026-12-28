@@ -228,12 +228,10 @@ export async function recordTest(name: string, text: string, drop: ReadonlySet<n
     if (observed.exit !== run.exit) next.exit = observed.exit;
     if (compareStream('stdout', run.stdout, observed.stdout) !== null) next.stdout = observed.stdout;
     if (compareStream('stderr', run.stderr, observed.stderr) !== null) next.stderr = observed.stderr;
-    if (observed.after !== undefined) {
-      const w = recordWrites(before, run, observed.after, observed.made);
-      next.tree_after = w.tree_after;
-      if (w.tree_after_gone.length > 0) next.tree_after_gone = w.tree_after_gone;
-      else delete next.tree_after_gone;
-    }
+    const w = recordWrites(before, run, observed.after, observed.made);
+    next.tree_after = w.tree_after;
+    if (w.tree_after_gone.length > 0) next.tree_after_gone = w.tree_after_gone;
+    else delete next.tree_after_gone;
     for (const s of observed.requests) {
       if (s.seq === null) added.set(run.run, [...(added.get(run.run) ?? []), s]);
       else if (s.headerProblem !== null) headerPatch.set(s.seq, s.headers);
@@ -286,7 +284,7 @@ export async function recordTest(name: string, text: string, drop: ReadonlySet<n
         response_headers: s.responseHeaders,
         run: run.run,
         seq: ++seq,
-        ...(s.socket !== undefined ? { socket: s.socket } : {}),
+        socket: s.socket,
         status: s.status,
         test: run.test,
       } as unknown as Rec;

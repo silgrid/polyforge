@@ -3,8 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { configFile } from '@polyforge/settings';
-import { fakeStation } from '../verbs-step/station.ts';
-import { runPf } from './helpers.ts';
+import { fakeStation, runPf } from '../helpers.ts';
 
 async function configured(socket: string) {
   const root = dirname(socket);
@@ -21,16 +20,16 @@ async function configured(socket: string) {
 }
 
 test('one config routes the index and the selected project to the same socket and attributes origin to its hub user', async t => {
-  const st = await fakeStation(req => ({ body: req.url === '/profiles' ? JSON.stringify({ index: [
-    { profile: 'default', workspace: dirname(st.sock), projects: ['other'] },
-    { profile: 'blue', workspace: dirname(st.sock), projects: ['app'] },
+  const st = await fakeStation(req => ({ body: req.path === '/profiles' ? JSON.stringify({ index: [
+    { profile: 'default', workspace: dirname(st.socket), projects: ['other'] },
+    { profile: 'blue', workspace: dirname(st.socket), projects: ['app'] },
   ] }) : '{}' }));
   t.after(() => st.close());
-  const { path } = await configured(st.sock);
-  const r = await runPf(['--config', path, 'resume', 'app#1'], {}, { cwd: dirname(st.sock) });
+  const { path } = await configured(st.socket);
+  const r = await runPf(['--config', path, 'resume', 'app#1'], {}, { cwd: dirname(st.socket) });
   assert.equal(r.code, 0, r.stderr);
   assert.equal(st.seen.length, 2);
-  assert.equal(st.seen[0]!.url, '/profiles');
+  assert.equal(st.seen[0]!.path, '/profiles');
   assert.equal(st.seen[0]!.headers['x-pf-profile'], undefined);
   const sent = st.seen[1]!;
   assert.equal(sent.headers['x-pf-profile'], 'blue');
@@ -42,7 +41,7 @@ test('one config routes the index and the selected project to the same socket an
 test('project errors from the station reach the CLI while a broken hub mapping refuses before dispatch', async t => {
   const st = await fakeStation(() => ({ status: 414, body: '{"code":"DAEMON-414","detail":"bad project policy"}' }));
   t.after(() => st.close());
-  const { path, file, ws } = await configured(st.sock);
+  const { path, file } = await configured(st.socket);
   const original = readFileSync(path, 'utf8');
   const invoke = () => runPf(['--json', '--config', path, '--profile', 'blue', 'resume', 'app#1'], {});
   const policy = await invoke();
@@ -60,13 +59,13 @@ test('project errors from the station reach the CLI while a broken hub mapping r
 test('explicit socket, hub and nominal user override their environment and configured values', async t => {
   const st = await fakeStation(() => ({ body: '{}' }));
   t.after(() => st.close());
-  const { path, file } = await configured(st.sock);
-  await file.update('host', { socket: st.sock + '.unused' }, file.read('host'));
+  const { path, file } = await configured(st.socket);
+  await file.update('host', { socket: st.socket + '.unused' }, file.read('host'));
   const base = ['--config', path];
-  const env = { PF_DAEMON_SOCKET: st.sock, PF_PROFILE: 'blue', PF_USER_ID: 'env-user' };
+  const env = { PF_DAEMON_SOCKET: st.socket, PF_PROFILE: 'blue', PF_USER_ID: 'env-user' };
   const a = await runPf([...base, 'resume', 'wi_1'], env);
-  const b = await runPf([...base, '--profile', 'default', '--user', 'flag-user', '--socket', st.sock, 'resume', 'wi_1'],
-    { ...env, PF_DAEMON_SOCKET: st.sock + '.unused' });
+  const b = await runPf([...base, '--profile', 'default', '--user', 'flag-user', '--socket', st.socket, 'resume', 'wi_1'],
+    { ...env, PF_DAEMON_SOCKET: st.socket + '.unused' });
   assert.equal(a.code, 0, a.stderr);
   assert.equal(b.code, 0, b.stderr);
   assert.deepEqual(st.seen.map(req => [req.headers['x-pf-profile'], JSON.parse(req.body).origin.owner]),
@@ -76,7 +75,7 @@ test('explicit socket, hub and nominal user override their environment and confi
 test('placement is scoped to the selected hub; missing connections and connection overrides send no requests', async t => {
   const st = await fakeStation(() => ({ body: '{}' }));
   t.after(() => st.close());
-  const { path } = await configured(st.sock);
+  const { path } = await configured(st.socket);
   const invoke = (flags: string[], env = {}) => runPf(['--config', path, ...flags, 'file', 'create', '--project', 'other', '--goal', 'demo'], env);
   assert.match((await invoke(['--profile', 'blue'])).stderr, /mapped here: app/);
   assert.match((await invoke(['--profile', 'absent'])).stderr, /DAEMON-404: .*absent/);
@@ -95,13 +94,13 @@ test('placement is scoped to the selected hub; missing connections and connectio
 test('a routed verb is refused while the index is down; the lane list needs no index', async t => {
   const st = await fakeStation(() => ({ status: 503, body: '{"code":"DAEMON-503","detail":"offline"}' }));
   t.after(() => st.close());
-  const { path, ws } = await configured(st.sock);
+  const { path, ws } = await configured(st.socket);
   const invoke = (...args: string[]) => runPf(['--json', '--config', path, ...args], {}, { cwd: ws.workspace });
   const routed = await invoke('resume', 'app#1');
   assert.equal(routed.code, 1);
   assert.equal(JSON.parse(routed.stderr).code, 'DAEMON-410');
-  assert.deepEqual(st.seen.map(req => req.url), ['/profiles']);
+  assert.deepEqual(st.seen.map(req => req.path), ['/profiles']);
   const list = await invoke('workflows', 'list');
   assert.equal(list.code, 0, list.stderr);
-  assert.deepEqual(st.seen.map(req => req.url), ['/profiles', '/status']);
+  assert.deepEqual(st.seen.map(req => req.path), ['/profiles', '/status']);
 });

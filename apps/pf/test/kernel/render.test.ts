@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { go } from '@polyforge/contract/host';
 import { emit, finish, finishAs, finishOrRaw, memoryHits, printJSON, printTable, renderMemories, truncate } from '../../src/render/index.ts';
-import { Sink } from './helpers.ts';
+import { Sink } from '../helpers.ts';
 
 test('render: renderMemories reproduces the Go memory table (two goldens)', { timeout: 10_000 }, () => {
   const page = memoryHits('{"items":[{"id":"mem_1","type":"experience.debug","title":"sqlite busy","content_excerpt":"x"}],"total":1}');

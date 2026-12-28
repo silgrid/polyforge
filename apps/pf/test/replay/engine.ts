@@ -30,8 +30,8 @@ export interface SeenRequest {
   status: number;
   response: string;
   responseHeaders: Record<string, string>;
-  /** The recorded spelling of the socket it came in on (when the engine was given one). */
-  socket?: string;
+  /** The recorded spelling of the socket it came in on. */
+  socket: string;
 }
 
 /** The engine's view of how a recorded value reaches the wire and how a live value is normalized. */
@@ -45,13 +45,13 @@ export interface EngineIO {
 export class FakeEngine {
   private readonly pending: ReqRec[];
   private readonly io: EngineIO;
-  private readonly socket: string | undefined;
+  private readonly socket: string;
   private readonly servers: Server[] = [];
   readonly seen: SeenRequest[] = [];
   readonly problems: string[] = [];
 
   /** socket = the recorded spelling of the one socket this engine stands for (stamped on what it sees). */
-  constructor(recorded: readonly ReqRec[], io: EngineIO, socket?: string) {
+  constructor(recorded: readonly ReqRec[], io: EngineIO, socket: string) {
     this.pending = [...recorded].sort((a, b) => a.seq - b.seq);
     this.io = io;
     this.socket = socket;
@@ -106,12 +106,12 @@ export class FakeEngine {
     const path = this.io.norm(req.url ?? '');
     const body = this.io.norm(Buffer.concat(chunks).toString('utf8'));
     const reqHeaders = this.recordedSpelling(req);
-    const socket = this.socket !== undefined ? { socket: this.socket } : {};
+    const { socket } = this;
     const i = this.pending.findIndex((r) => r.method === method && samePath(r.path, path) && sameBody(r.body, body));
     if (i < 0) {
       const response = JSON.stringify({ code: 'REPLAY-UNRECORDED', detail: `the cli-unit replay has no recorded answer for ${method} ${path}` });
       const responseHeaders = { 'Content-Type': 'application/json' };
-      this.seen.push({ method, path, body, seq: null, headers: reqHeaders, headerProblem: null, status: 599, response, responseHeaders, ...socket });
+      this.seen.push({ method, path, body, seq: null, headers: reqHeaders, headerProblem: null, status: 599, response, responseHeaders, socket });
       this.problems.push(`unrecorded request: ${method} ${path}${body ? ' body ' + clip(body) : ''}${this.nearest(method, path)}`);
       res.writeHead(599, responseHeaders);
       res.end(response);
@@ -119,7 +119,7 @@ export class FakeEngine {
     }
     const rec = this.pending.splice(i, 1)[0] as ReqRec;
     const hdrProblem = this.headerProblem(rec, req);
-    this.seen.push({ method, path, body, seq: rec.seq, headers: reqHeaders, headerProblem: hdrProblem, status: rec.status, response: rec.response, responseHeaders: rec.response_headers, ...socket });
+    this.seen.push({ method, path, body, seq: rec.seq, headers: reqHeaders, headerProblem: hdrProblem, status: rec.status, response: rec.response, responseHeaders: rec.response_headers, socket });
     if (hdrProblem) this.problems.push(`${method} ${path}: ${hdrProblem}`);
     const payload = Buffer.from(this.io.fill(rec.response), 'utf8');
     const headers: Record<string, string> = {};

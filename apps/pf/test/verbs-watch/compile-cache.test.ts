@@ -9,7 +9,7 @@ import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fakeStation } from '../verbs-step/station.ts';
+import { fakeStation } from '../helpers.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pkg = join(here, '..', '..');
@@ -27,7 +27,7 @@ test('the bin/pf step verb answers the same with and without NODE_COMPILE_CACHE'
   try {
     const cwd = mkdtempSync(join(tmpdir(), 'c6-ncc-cwd-'));
     writeFileSync(join(cwd, 'h.md'), 'body\n');
-    const base = { PATH: process.env.PATH!, HOME: cwd, XDG_CONFIG_HOME: join(cwd, 'xdg'), PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm', PF_DAEMON_SOCKET: st.sock, PF_STEP_TOKEN: 'pfst_x' };
+    const base = { PATH: process.env.PATH!, HOME: cwd, XDG_CONFIG_HOME: join(cwd, 'xdg'), PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm', PF_DAEMON_SOCKET: st.socket, PF_STEP_TOKEN: 'pfst_x' };
     // async: the fake station answers from this process's event loop
     const pfRun = (env: Record<string, string>): Promise<[number, string, string]> =>
       new Promise((ok) => {
@@ -44,7 +44,7 @@ test('the bin/pf step verb answers the same with and without NODE_COMPILE_CACHE'
     assert.deepEqual(new Set(st.seen.map((s) => s.body)).size, 1);
     assert.equal(st.seen.length, 3);
     for (const req of st.seen) {
-      assert.equal(req.url, '/step/handoff');
+      assert.equal(req.path, '/step/handoff');
       assert.equal(req.body, '{"body":"body\\n","status":"done"}');
       assert.equal(req.headers.authorization, 'Bearer pfst_x');
     }

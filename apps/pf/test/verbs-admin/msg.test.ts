@@ -13,7 +13,7 @@ import { projectsMembersSetRole } from '@polyforge/hub';
 import { msgAck, msgContacts } from '@polyforge/messaging';
 import { newProxyClient } from '../../src/transport/index.ts';
 import type { OpContext } from '@polyforge/execution';
-import { fakeStation, runAt, type FakeStation } from './helpers.ts';
+import { fakeStation, noIndex, runPf, type FakeStation } from '../helpers.ts';
 
 const T = { timeout: 20_000 };
 
@@ -40,14 +40,14 @@ test('msgContacts: at most 4 project reads in flight, one per project, merged in
     if (active === 4) release();
     await Promise.race([released, new Promise((r2) => setTimeout(r2, 5_000).unref())]);
     active--;
-    if (r.path === '/api/v1/projects/p3/members') return { status: 500, body: '{"code":"CORE-500","detail":"boom"}' };
-    const n = r.path.split('/')[4]!;
+    if (r.path === '/aihub/api/v1/projects/p3/members') return { status: 500, body: '{"code":"CORE-500","detail":"boom"}' };
+    const n = r.path.split('/')[5]!;
     return { body: `{"contacts":[{"id":"u_${n}","display_name":"${n}"},{"id":"u_shared","display_name":"from ${n}"},{"id":"","display_name":"blank"}]}` };
   });
   try {
     const got = await msgContacts(opCtx(st), { projects: ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'] });
     assert.equal(peak, 4);
-    assert.equal(st.hub.length, 7);
+    assert.equal(st.seen.length, 7);
     assert.deepEqual(got.contacts!.map((c) => `${c.id}:${c.display_name}`), [
       'u_p1:p1', 'u_shared:from p1', 'u_p2:p2', 'u_p4:p4', 'u_p5:p5', 'u_p6:p6', 'u_p7:p7',
     ]);
@@ -67,13 +67,13 @@ test('msgAck: without a seq it reads the newest (before=MaxInt64, limit=1) and a
     const a = await msgAck(opCtx(st), { conversation: 'conv_1' });
     assert.equal(String(a.seq), '12');
     assert.equal(String(a.payload), '{"ok":true}');
-    assert.deepEqual(st.hub.map((r) => `${r.method} ${r.path} ${r.body}`), [
-      'GET /api/v1/conversations/conv_1/messages?before=9223372036854775807&limit=1 ',
-      'POST /api/v1/messages/ack {"conversation_id":"conv_1","seq":12}',
+    assert.deepEqual(st.seen.map((r) => `${r.method} ${r.path} ${r.body}`), [
+      'GET /aihub/api/v1/conversations/conv_1/messages?before=9223372036854775807&limit=1 ',
+      'POST /aihub/api/v1/messages/ack {"conversation_id":"conv_1","seq":12}',
     ]);
     const e = await msgAck(opCtx(st), { conversation: 'conv_1', seq: -3 });
     assert.equal(String(e.seq), '-3');
-    assert.equal(st.hub.at(-1)!.body, '{"conversation_id":"conv_1","seq":-3}');
+    assert.equal(st.seen.at(-1)!.body, '{"conversation_id":"conv_1","seq":-3}');
     last = 0;
     await assert.rejects(msgAck(opCtx(st), { conversation: 'conv_1' }), { message: 'msg ack: conversation conv_1 has no messages to acknowledge' });
   } finally {
@@ -88,9 +88,9 @@ test('projectsMembersSetRole: a non-member is refused before any write (the op c
     await assert.rejects(projectsMembersSetRole(opCtx(st), { project: 'alpha', user: 'usr_x', role: 'viewer' }), {
       message: 'usr_x is not a member of alpha; add them in Settings → Projects before changing their role',
     });
-    assert.deepEqual(st.hub.map((r) => r.method), ['GET']);
+    assert.deepEqual(st.seen.map((r) => r.method), ['GET']);
     await projectsMembersSetRole(opCtx(st), { project: 'alpha', user: 'usr_b', role: 'maintainer' });
-    assert.deepEqual(st.hub.map((r) => `${r.method} ${r.body}`), ['GET ', 'GET ', 'PATCH {"members":[{"user_id":"usr_b","role":"maintainer"}]}']);
+    assert.deepEqual(st.seen.map((r) => `${r.method} ${r.body}`), ['GET ', 'GET ', 'PATCH {"members":[{"user_id":"usr_b","role":"maintainer"}]}']);
   } finally {
     await st.close();
   }
@@ -98,8 +98,9 @@ test('projectsMembersSetRole: a non-member is refused before any write (the op c
 
 test('msg: the usage drops analyze/prompt; they answer the unknown-action refusal, no request', T, async () => {
   const st = await fakeStation(() => ({ body: '{}' }));
+  const pf = (...argv: string[]) => runPf(argv, { PF_DAEMON_SOCKET: st.socket });
   try {
-    const h = await runAt(st, ['help', 'msg']);
+    const h = await pf('help', 'msg');
     assert.equal(h.code, 0);
     assert.equal(
       h.stdout,
@@ -124,12 +125,35 @@ test('msg: the usage drops analyze/prompt; they answer the unknown-action refusa
         'User-to-user messages: direct and group conversations with permanent, server-owned history\n',
     );
     for (const sub of ['analyze', 'prompt']) {
-      const r = await runAt(st, ['msg', sub, 'msg_1']);
+      const r = await pf('msg', sub, 'msg_1');
       assert.deepEqual(r, { code: 1, stdout: '', stderr: 'pf: msg: unknown action (expected send|list|members|group|inbox|ack|show|contacts|reply|status|done|draft)\n' });
     }
-    assert.deepEqual(await runAt(st, ['msg']), { code: 1, stdout: '', stderr: 'pf: msg: expected send|list|members|group|inbox|ack|show|contacts|reply|status|done|draft\n' });
-    assert.deepEqual(st.hub, []);
-    assert.equal(st.profiles, 0);
+    assert.deepEqual(await pf('msg'), { code: 1, stdout: '', stderr: 'pf: msg: expected send|list|members|group|inbox|ack|show|contacts|reply|status|done|draft\n' });
+    assert.deepEqual(st.seen, []);
+  } finally {
+    await st.close();
+  }
+});
+
+// A number a JS double cannot hold.
+test('msg list and msg ack send an int64 flag as typed; one past the range is refused before any request', T, async () => {
+  const st = await fakeStation({
+    'GET /profiles': noIndex,
+    'GET /aihub/api/v1/conversations/c1/messages?after=9007199254740993&before=9223372036854775807&limit=9223372036854775807': { body: '{"messages":[],"last_seq":7}' },
+    'POST /aihub/api/v1/messages/ack': { body: '{"ok":true}' },
+  });
+  const pf = (...argv: string[]) => runPf(argv, { PF_DAEMON_SOCKET: st.socket });
+  try {
+    const max = '9223372036854775807';
+    const list = await pf('msg', 'list', '--conversation', 'c1', '--before', max, '--after', '9007199254740993', '--limit', max);
+    assert.equal(list.code, 0, list.stderr);
+    assert.deepEqual(await pf('msg', 'ack', 'c1', '--seq', max), { code: 0, stdout: `acknowledged c1 through seq ${max}\n`, stderr: '' });
+    assert.equal(st.seen.at(-1)!.body, `{"conversation_id":"c1","seq":${max}}`);
+    const sent = st.seen.length;
+    const past = await pf('msg', 'list', '--conversation', 'c1', '--before', '9223372036854775808');
+    assert.equal(past.code, 1);
+    assert.ok(past.stderr.includes('invalid value "9223372036854775808" for flag -before: value out of range\n'), past.stderr);
+    assert.equal(st.seen.length, sent);
   } finally {
     await st.close();
   }

@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { noIndex, runPf, scratch, startStation, type Answer } from './helpers.ts';
+import { noIndex, runPf, scratch, fakeStation, type Answer } from '../helpers.ts';
 
 const T = { timeout: 20_000 };
 const route = 'POST /ticket/review';
 
 async function fixture(t: { after(fn: () => Promise<void>): void }, answer: Answer) {
   const sc = await scratch();
-  const st = await startStation(sc.dir, { 'GET /profiles': noIndex, [route]: answer });
+  const st = await fakeStation({ 'GET /profiles': noIndex, [route]: answer });
   t.after(async () => { await st.close(); sc.cleanup(); });
   const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
   return { sc, env, review: (...argv: string[]) => runPf(['--user', 'usr_o', 'file', 'review', ...argv], env),

@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { noIndex, runPf, scratch, startStation, type Seen } from '../verbs-file/helpers.ts';
+import { noIndex, runPf, scratch, fakeStation, type Seen } from '../helpers.ts';
 
 const T = { timeout: 20_000 };
 
@@ -19,7 +19,7 @@ const settings = (o: Record<string, unknown> = {}) => JSON.stringify({ group_id:
 
 test('fleet alerts: the open records through the station proxy, --all asks for the cleared too, --json as is', T, async () => {
   const sc = await scratch();
-  const st = await startStation(sc.dir, {
+  const st = await fakeStation({
     'GET /profiles': noIndex,
     'GET /aihub/api/v1/alerts': { status: 200, body: JSON.stringify({ alerts: [] }) },
     'GET /aihub/api/v1/alerts?state=all': { status: 200, body: open },
@@ -43,7 +43,7 @@ test('fleet alerts: the open records through the station proxy, --all asks for t
 test('fleet alerts config: no flag only reads; a flag writes the set fields over the current ones', T, async () => {
   const sc = await scratch();
   const puts: string[] = [];
-  const st = await startStation(sc.dir, {
+  const st = await fakeStation({
     'GET /profiles': noIndex,
     'GET /aihub/api/v1/alerts/settings': { status: 200, body: settings({ group_id: 'conv_old', group_name: 'ops', updated_by: 'usr_a', updated_at: '2026-12-07T08:00:00Z' }) },
     'GET /aihub/api/v1/conversations': { status: 200, body: JSON.stringify({ conversations: [
@@ -79,7 +79,7 @@ test('fleet alerts config: no flag only reads; a flag writes the set fields over
 
 test('fleet alerts: an AIHub without the routes is named; a stray argument sends nothing; refused inside a step', T, async () => {
   const sc = await scratch();
-  const st = await startStation(sc.dir, { 'GET /profiles': noIndex });
+  const st = await fakeStation({ 'GET /profiles': noIndex });
   try {
     const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
     const old = await runPf(['fleet', 'alerts'], env);

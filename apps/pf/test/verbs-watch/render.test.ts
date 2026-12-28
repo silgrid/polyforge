@@ -34,6 +34,12 @@ test('watch shows the age of the active session but not a parked or finished ste
   ex.workflow_status = 'active';
   ex.steps!.build!.status = 'done';
   assert.match(formatOnce(s, now, 8), /^step: {7}build \(done\)$/m);
+  ex.workflow_status = 'completed';
+  assert.match(formatOnce(s, now, 8), /^step: {7}build \(done\)$/m);
+  // a blocked workflow parks its in_progress step: waiting on the owner, not running
+  ex.workflow_status = 'blocked';
+  ex.steps!.build!.status = 'in_progress';
+  assert.match(formatOnce(s, now, 8), /^step: {7}build \(in_progress\)$/m);
 });
 
 test('TestOnceNamesTheWIBySlug', T, () => {
@@ -44,19 +50,6 @@ test('TestOnceNamesTheWIBySlug', T, () => {
   assert.ok(formatOnce(snap, now, 8).startsWith('work item:  wi_LRLfXwxPqtEw\n'));
   // and the step's age: 4m12s after its start
   assert.match(formatOnce(snap, now, 8), /^step: {7}grill \(in_progress, running 4m12s\)$/m);
-});
-
-test('the step line names a running age only while the step runs ("merge (done, running 2m18s)")', T, () => {
-  const s = running('wi_1', 'merge');
-  s.execution!.workflow_status = 'completed';
-  s.execution!.steps!.merge!.status = 'done';
-  assert.match(formatOnce(s, now, 8), /^step: {7}merge \(done\)$/m);
-  // a blocked workflow parks its in_progress step: waiting on the owner, not running
-  s.execution!.workflow_status = 'blocked';
-  s.execution!.steps!.merge!.status = 'in_progress';
-  assert.match(formatOnce(s, now, 8), /^step: {7}merge \(in_progress\)$/m);
-  s.execution!.workflow_status = 'running';
-  assert.match(formatOnce(s, now, 8), /^step: {7}merge \(in_progress, running 4m12s\)$/m);
 });
 
 test('TestSubmittedButUnregisteredWIShowsQueuedNotAnError', T, () => {
@@ -92,12 +85,6 @@ test('the status line speaks the work item state words the queue shows: done and
   }
 });
 
-test('TestHubStatusOutranksAStaleExecution', T, () => {
-  const snap = running('wi_1', 's1');
-  snap.hub_status = 'canceled';
-  assert.equal(stateLabel(snap), 'canceled');
-});
-
 test('TestOnceShowsTheStepsWaitCalls', T, () => {
   const snap = running('wi_1', 'verification');
   snap.progress = { tool_calls: 12, wait_calls: 3, wait_seconds: 240 };
@@ -131,19 +118,11 @@ test('TestUncountedRewindsRenderApartInWatch', T, () => {
     execution: { workflow_status: 'running', current_step: 'merge', rewinds: { agent: 1, max_rewinds: 4, owner: 2, uncounted: 1, max_uncounted_rewinds: 2 } },
   };
   assert.ok(formatOnce(s, new Date(), 5).includes('rewinds:    agent 1/4 (max_rewinds), owner-initiated 2 (charged to no budget), lane-declared uncounted 1/2'));
+  s.execution!.rewinds = { agent: 1, max_rewinds: 4, owner: 2, uncounted: 0, max_uncounted_rewinds: 0 };
+  assert.ok(formatOnce(s, new Date(), 5).includes('rewinds:    agent 1/4 (max_rewinds), owner-initiated 2 (charged to no budget)\n'));
   s.execution!.rewinds = { agent: 0, max_rewinds: 4, owner: 0, uncounted: 0, max_uncounted_rewinds: 2 };
   const out = formatOnce(s, new Date(), 5);
   assert.ok(!out.includes('uncounted') && !out.includes('rewinds:'), out);
-});
-
-test('TestW420OnceRendersTheRewindTallyApart', T, () => {
-  const s: protocol.WatchSnapshot = {
-    work_item: 'wi_1', known: false, events: null, last_seq: 0,
-    execution: { workflow_status: 'running', current_step: 'plan', rewinds: { agent: 1, max_rewinds: 4, owner: 2, uncounted: 0, max_uncounted_rewinds: 0 } },
-  };
-  assert.ok(formatOnce(s, new Date(), 5).includes('rewinds:    agent 1/4 (max_rewinds), owner-initiated 2 (charged to no budget)'));
-  s.execution!.rewinds = { agent: 0, max_rewinds: 4, owner: 0, uncounted: 0, max_uncounted_rewinds: 0 };
-  assert.ok(!formatOnce(s, new Date(), 5).includes('rewinds:'));
 });
 
 test('render.go edges: ages, the 60-rune cut, safeID, the overlay event suffix, the latest events only', T, () => {

@@ -15,7 +15,7 @@ import { FakeEngine } from './engine.ts';
 import { parseGolden, type ReqRec } from './golden.ts';
 import { ruleFor } from './known.ts';
 import { fill, norm, type Layout } from './normalize.ts';
-import { replayTest } from './replay.ts';
+import { replayTest, type TestFacts } from './replay.ts';
 import { recordTest } from './record.ts';
 import { REPO_ROOT } from './suite.ts';
 import { applyTreeDelta, syncTree, treeSockets } from './tree.ts';
@@ -111,8 +111,10 @@ describe('compare', () => {
   });
 });
 
+const SOCK = '/tmp/pfp-<n>/h.sock';
+
 function rec(over: Partial<ReqRec>): ReqRec {
-  return { kind: 'daemon', test: 'T', run: 1, seq: 1, method: 'GET', path: '/status', headers: {}, body: '', status: 200, response_headers: { 'Content-Type': 'application/json' }, response: '{}', ...over };
+  return { kind: 'daemon', test: 'T', run: 1, seq: 1, method: 'GET', path: '/status', headers: {}, body: '', status: 200, response_headers: { 'Content-Type': 'application/json' }, response: '{}', socket: SOCK, ...over };
 }
 
 function send(socketPath: string, method: string, path: string, body = '', headers: Record<string, string> = {}): Promise<{ status: number; body: string }> {
@@ -133,7 +135,7 @@ describe('fake engine', () => {
   test('answers recorded requests in any order, each once', T, async () => {
     const dir = mkdtempSync(join(tmpdir(), 'cr-eng-'));
     try {
-      const eng = new FakeEngine([rec({ seq: 1, path: '/a', response: '{"n":1}' }), rec({ seq: 2, method: 'POST', path: '/b', body: '{"x":1}', status: 409, response: '{"code":"CORE-409"}' })], io);
+      const eng = new FakeEngine([rec({ seq: 1, path: '/a', response: '{"n":1}' }), rec({ seq: 2, method: 'POST', path: '/b', body: '{"x":1}', status: 409, response: '{"code":"CORE-409"}' })], io, SOCK);
       await eng.listen(join(dir, 's.sock'));
       const b = await send(join(dir, 's.sock'), 'POST', '/b', '{ "x": 1 }');
       const a = await send(join(dir, 's.sock'), 'GET', '/a');
@@ -148,7 +150,7 @@ describe('fake engine', () => {
   test('the body picks among requests to the same target', T, async () => {
     const dir = mkdtempSync(join(tmpdir(), 'cr-eng-'));
     try {
-      const eng = new FakeEngine([rec({ seq: 1, method: 'POST', path: '/b', body: '{"x":1}', response: 'one' }), rec({ seq: 2, method: 'POST', path: '/b', body: '{"x":2}', response: 'two' })], io);
+      const eng = new FakeEngine([rec({ seq: 1, method: 'POST', path: '/b', body: '{"x":1}', response: 'one' }), rec({ seq: 2, method: 'POST', path: '/b', body: '{"x":2}', response: 'two' })], io, SOCK);
       await eng.listen(join(dir, 's.sock'));
       const two = await send(join(dir, 's.sock'), 'POST', '/b', '{"x":2}');
       const one = await send(join(dir, 's.sock'), 'POST', '/b', '{"x":1}');
@@ -163,7 +165,7 @@ describe('fake engine', () => {
   test('an unrecorded request, a second use and a request never made are failures', T, async () => {
     const dir = mkdtempSync(join(tmpdir(), 'cr-eng-'));
     try {
-      const eng = new FakeEngine([rec({ seq: 1, path: '/a' }), rec({ seq: 2, path: '/never' })], io);
+      const eng = new FakeEngine([rec({ seq: 1, path: '/a' }), rec({ seq: 2, path: '/never' })], io, SOCK);
       await eng.listen(join(dir, 's.sock'));
       await send(join(dir, 's.sock'), 'GET', '/a');
       const again = await send(join(dir, 's.sock'), 'GET', '/a');
@@ -180,7 +182,7 @@ describe('fake engine', () => {
   test('the recorded X-PF headers must come along', T, async () => {
     const dir = mkdtempSync(join(tmpdir(), 'cr-eng-'));
     try {
-      const eng = new FakeEngine([rec({ headers: { 'X-Pf-Profile': 'alpha' } })], io);
+      const eng = new FakeEngine([rec({ headers: { 'X-Pf-Profile': 'alpha' } })], io, SOCK);
       await eng.listen(join(dir, 's.sock'));
       await send(join(dir, 's.sock'), 'GET', '/status', '', { 'X-PF-Profile': 'default', 'X-PF-User': 'u' });
       await eng.close();
@@ -192,76 +194,22 @@ describe('fake engine', () => {
   });
 });
 
-describe('rules', () => {
-  const run = (argv: string[], stdout = '') => ({ kind: 'run' as const, test: 'T', run: 1, seq: 1, argv, stdin: '', env: {}, files: {}, exit: 0, stdout, stderr: '' });
-
-  test('the recording shows which runs cannot replay', T, () => {
-    assert.match(ruleFor(run(['--json', 'doctor'], '{"checks":[{"name":"disk watermark"}]}'))?.why ?? '', /host-dependent/);
-    assert.equal(ruleFor(run(['daemon']))?.exec, false);
-    assert.match(ruleFor(run(['step', 'remember', '@<tmp>/002/body.md']))?.why ?? '', /@file/);
-    assert.equal(ruleFor({ ...run(['step', 'remember', '@<tmp>/002/body.md']), tree: { '<tmp>/002/body.md': { t: 'f', m: 420, c: 'x' } } }), undefined);
-    assert.equal(ruleFor(run(['--json', 'queue'])), undefined);
-  });
-});
-
-/** A two-run recording fake-pf.ts can satisfy. */
-function fakeGolden(stdout1: string, dropEcho = false): string {
-  const lines: object[] = [
-    { kind: 'daemon', test: 'TestFake', run: 1, seq: 1, method: 'GET', path: '/profiles', headers: {}, body: '', status: 200, response_headers: {}, response: '{"profiles":[],"index":[]}' },
-    {
-      kind: 'daemon', test: 'TestFake', run: 1, seq: 2, method: 'POST', path: '/echo', headers: { 'Content-Type': 'application/json', 'X-Pf-Profile': 'default' },
-      body: '{"word":"world"}', status: 200, response_headers: { 'Content-Type': 'application/json' }, response: '{"echo":"world","dir":"<tmp>/001"}',
-    },
-    {
-      kind: 'run', test: 'TestFake', run: 1, seq: 3, argv: ['echo', 'world'], stdin: '',
-      env: { PF_DAEMON_SOCKET: '<tmp>/001/polyforge.sock', XDG_CONFIG_HOME: '<tmp>/002/xdg' },
-      files: { '<tmp>/002/xdg/polyforge/config.toml': '[hub.default]\nserver = "http://127.0.0.1:<port>"\n' }, exit: 0, stdout: stdout1, stderr: '',
-    },
-    { kind: 'run', test: 'TestFake', run: 2, seq: 4, argv: ['fail'], stdin: '', env: {}, files: {}, exit: 1, stdout: '', stderr: '{"code":"CORE-409","detail":"refused at <tmp>/004"}\n' },
-  ];
-  return lines.filter((_, i) => !(dropEcho && i === 1)).map((l) => JSON.stringify(l)).join('\n') + '\n';
-}
-
-describe('a whole replay against fake-pf', () => {
-  const pf = `'${process.execPath}' '${join(HERE, 'fixtures', 'fake-pf.ts')}'`;
-  const opt = { pf, repo: '/nonexistent-repo', hostPath: process.env.PATH ?? '', runTimeoutMs: 20_000 };
-  const good = '200 {"echo":"world","dir":"<tmp>/001"}\n[hub.default]\nserver = "http://127.0.0.1:<port>"\nhome <tmp>/003\n';
-
-  test('the recorded runs pass', T, async () => {
-    const r = await replayTest(parseGolden('TestFake', 'mem', fakeGolden(good)), opt);
-    assert.equal(r.status, 'pass', JSON.stringify(r.runs.map((x) => x.problems)));
-  });
-
-  test('a broken expectation turns the test red', T, async () => {
-    const r = await replayTest(parseGolden('TestFake', 'mem', fakeGolden(good.replace('world', 'WORLD'))), opt);
-    assert.equal(r.status, 'fail');
-    assert.match(r.runs[0]?.problems.join('\n') ?? '', /stdout line 1/);
-  });
-
-  test('a deleted recorded request turns the test red', T, async () => {
-    const r = await replayTest(parseGolden('TestFake', 'mem', fakeGolden(good, true)), opt);
-    assert.equal(r.status, 'fail');
-    assert.match(r.runs[0]?.problems.join('\n') ?? '', /unrecorded request: POST \/echo/);
-  });
-
-  test('a run the facts skip is reported with its reason', T, async () => {
-    const r = await replayTest(parseGolden('TestFake', 'mem', fakeGolden(good.replace('world', 'WORLD'))), opt, { skipRuns: new Map([[1, { why: 'because', exec: true }]]) });
-    assert.equal(r.status, 'pass');
-    assert.deepEqual(r.runs.map((x) => [x.status, x.reason]), [['skipped', 'because'], ['pass', undefined]]);
-  });
+test('the recording shows which runs cannot replay', T, () => {
+  const run = (argv: string[]) => ruleFor({ kind: 'run', test: 'T', run: 1, seq: 1, argv, stdin: '', env: {}, files: {}, environ: {}, cwd: '', tree: {}, tree_after: {}, exit: 0, stdout: '', stderr: '' });
+  assert.equal(run(['daemon'])?.exec, false);
+  assert.match(run(['queue', '\uFFFD'])?.why ?? '', /not valid UTF-8/);
+  assert.equal(run(['--json', 'queue']), undefined);
 });
 
 /**
- * A two-run recording in the extended format (record_test.go: environ, cwd, tree as a delta, socket) that
- * `fake-pf tree` can satisfy: run 2 changes the lane file and drops the symlink; neither run had out.txt.
+ * A two-run recording that `fake-pf tree` can satisfy: run 2 changes the lane file and drops the symlink; neither run had out.txt.
  */
 const laneText = (id: string) => `---\nformat: 1\nlane: a\nsummary: test\nsteps: [{id: ${id}, run: tool:sync}]\n---\n# Sync\n`;
 
 function treeGolden(mut: (lines: Record<string, unknown>[]) => void = () => {}): string {
-  const sock = '/tmp/pfp-<n>/h.sock';
-  const environ = { HOME: '<tmp>/002', XDG_CONFIG_HOME: '', PF_DAEMON_SOCKET: sock, PF_PROFILE: 'alpha', PATH: '<PATH>', TMPDIR: '<tmp>' };
+  const environ = { HOME: '<tmp>/002', XDG_CONFIG_HOME: '', PF_DAEMON_SOCKET: SOCK, PF_PROFILE: 'alpha', PATH: '<PATH>', TMPDIR: '<tmp>' };
   const profiles = (run: number, seq: number) => ({
-    kind: 'daemon', test: 'TestTree', run, seq, socket: sock, method: 'GET', path: '/profiles', headers: {}, body: '', status: 200, response_headers: {}, response: '{"index":[]}',
+    kind: 'daemon', test: 'TestTree', run, seq, socket: SOCK, method: 'GET', path: '/profiles', headers: {}, body: '', status: 200, response_headers: {}, response: '{"index":[]}',
   });
   const out = (id: string, link: string) => `cwd <tmp>/001/ws\nlane ${JSON.stringify(laneText(id))}\nlink ${link}\nout absent\nprofile alpha\nprofiles 200 {"index":[]}\n`;
   const lines: Record<string, unknown>[] = [
@@ -292,10 +240,10 @@ function treeGolden(mut: (lines: Record<string, unknown>[]) => void = () => {}):
   return lines.map((l) => JSON.stringify(l)).join('\n') + '\n';
 }
 
-describe('a replay of the extended recording (tree, cwd, environ, socket)', () => {
+describe('a whole replay against fake-pf (tree, cwd, environ, socket)', () => {
   const pf = `'${process.execPath}' '${join(HERE, 'fixtures', 'fake-pf.ts')}'`;
   const opt = { pf, repo: '/nonexistent-repo', hostPath: process.env.PATH ?? '', runTimeoutMs: 20_000 };
-  const replay = (text: string) => replayTest(parseGolden('TestTree', 'mem', text), opt);
+  const replay = (text: string, facts?: TestFacts) => replayTest(parseGolden('TestTree', 'mem', text), opt, facts);
   const problems = (r: Awaited<ReturnType<typeof replay>>) => r.runs.flatMap((x) => x.problems).join('\n');
 
   test('each run starts from its recorded tree, cwd and environ, served on its recorded socket', T, async () => {
@@ -328,10 +276,21 @@ describe('a replay of the extended recording (tree, cwd, environ, socket)', () =
     const other = await replay(treeGolden((l) => ((l[1] as { tree_after: Record<string, object> }).tree_after = { '<tmp>/001/ws/out.txt': { t: 'f', m: 420, c: 'y' } })));
     assert.equal(other.status, 'fail');
     assert.match(other.runs[0]?.problems.join('\n') ?? '', /write <tmp>\/001\/ws\/out\.txt: .*want "y", got "x"/);
-    const none = await replay(treeGolden((l) => delete (l[1] as { tree_after?: object }).tree_after));
-    assert.equal(none.status, 'pass', 'a recording without tree_after checks no writes');
     const unmade = await replay(treeGolden((l) => ((l[1] as { tree_after: object }).tree_after = {})));
     assert.match(unmade.runs[0]?.problems.join('\n') ?? '', /write <tmp>\/001\/ws\/out\.txt: the recorded run left none/);
+  });
+
+  test('a deleted recorded request turns the run red', T, async () => {
+    const r = await replay(treeGolden((l) => l.splice(2, 1)));
+    assert.equal(r.status, 'fail');
+    assert.match(r.runs[1]?.problems.join('\n') ?? '', /unrecorded request: GET \/profiles/);
+  });
+
+  test('a run the facts skip is reported with its reason', T, async () => {
+    const broken = treeGolden((l) => ((l[1] as { stdout: string }).stdout = 'not what it prints\n'));
+    const r = await replay(broken, { skipRuns: new Map([[1, { why: 'because', exec: true }]]) });
+    assert.equal(r.status, 'pass');
+    assert.deepEqual(r.runs.map((x) => [x.status, x.reason]), [['skipped', 'because'], ['pass', undefined]]);
   });
 
   test('a broken environ turns the run red', T, async () => {

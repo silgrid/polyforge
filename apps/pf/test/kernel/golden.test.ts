@@ -17,7 +17,7 @@ import { GOLDEN_DIR, loadGroups, replaySuite } from '../replay/suite.ts';
 
 const pkg = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 /** The share of the recorded runs that must pass: a known.ts entry or rule that silences more than a few fails here. */
-const PASS_SHARE = 0.89;
+const PASS_SHARE = 0.99;
 
 const dir = mkdtempSync(join(tmpdir(), 'pf-g1-'));
 test.after(() => rmSync(dir, { recursive: true, force: true }));

@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { fakeStation, runPf } from '../verbs-step/station.ts';
+import { fakeStation, runPf } from '../helpers.ts';
 
 test('submit distinguishes a queued target from a confirmed claim and leaves JSON intact', async t => {
   const target = { machine_id: 'm1', capsule_path: '/data/cells/blue/capsules/w' };
   const accepted = { accepted: true, work_item_id: 'w' };
   const queued = { ...accepted, state: 'queued', queued_reason: 'starting on this host', ...target, missing_repos: ['app', 'lib'] };
   let reply = { status: 200, body: JSON.stringify(queued) };
-  const station = await fakeStation(req => req.url === '/jobs/w/claim' ? reply : { body: JSON.stringify({ id: 'w', status: 'ready', bundle_name: 'develop', content: '## Acceptance\n\n- AC1 ok\n\n## 分析\n\n- ok\n' }) });
+  const station = await fakeStation(req => req.path === '/jobs/w/claim' ? reply : { body: JSON.stringify({ id: 'w', status: 'ready', bundle_name: 'develop', content: '## Acceptance\n\n- AC1 ok\n\n## 分析\n\n- ok\n' }) });
   t.after(() => station.close());
-  const submit = (...flags: string[]) => runPf([...flags, 'submit', 'w'], { PF_PROFILE: 'blue', PF_DAEMON_SOCKET: station.sock });
+  const submit = (...flags: string[]) => runPf([...flags, 'submit', 'w'], { PF_PROFILE: 'blue', PF_DAEMON_SOCKET: station.socket });
   const line = 'submitted w (accepted by the local daemon)\n';
   const waiting = await submit();
   assert.equal(waiting.code, 0, waiting.stderr);

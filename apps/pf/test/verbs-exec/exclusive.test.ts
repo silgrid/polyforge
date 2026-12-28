@@ -8,7 +8,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fakeStation, runPf } from '../verbs-step/station.ts';
+import { fakeStation, runPf } from '../helpers.ts';
 
 const T = { timeout: 60_000 };
 
@@ -22,8 +22,8 @@ async function eventually(what: string, holds: () => boolean) {
 
 /** A station whose held answers go out on `grant`; `open` counts the callers still connected. */
 async function holdingStation(t: { after(fn: () => void): void }, granted = false) {
-  const dir = mkdtempSync(join(tmpdir(), 'pf-exclusive-')), sock = join(dir, 's.sock');
-  const state = { dir, sock, open: 0, bodies: [] as string[], auth: [] as (string | undefined)[], grant() { granted = true; for (const send of waiting.splice(0)) send(); } };
+  const dir = mkdtempSync(join(tmpdir(), 'pf-exclusive-')), socket = join(dir, 's.sock');
+  const state = { dir, socket, open: 0, bodies: [] as string[], auth: [] as (string | undefined)[], grant() { granted = true; for (const send of waiting.splice(0)) send(); } };
   const waiting: (() => void)[] = [];
   const server = createServer((req, res) => {
     let body = '';
@@ -37,22 +37,22 @@ async function holdingStation(t: { after(fn: () => void): void }, granted = fals
       if (granted) send(); else waiting.push(send);
     });
   });
-  await new Promise<void>(resolve => server.listen(sock, resolve));
+  await new Promise<void>(resolve => server.listen(socket, resolve));
   t.after(() => { server.closeAllConnections(); server.close(); rmSync(dir, { recursive: true, force: true }); });
   return state;
 }
 
 /** pf in a process of its own, to be signalled. */
-function pf(station: { sock: string; dir: string }, command: string[]) {
+function pf(station: { socket: string; dir: string }, command: string[]) {
   const child = spawn(process.execPath, ['--conditions=source', fileURLToPath(new URL('../verbs-workflows/pf-child.ts', import.meta.url)),
-    'ops', 'exclusive', '--', ...command], { stdio: 'ignore', env: { PATH: process.env.PATH, HOME: station.dir, XDG_CONFIG_HOME: station.dir, PF_DAEMON_SOCKET: station.sock } });
+    'ops', 'exclusive', '--', ...command], { stdio: 'ignore', env: { PATH: process.env.PATH, HOME: station.dir, XDG_CONFIG_HOME: station.dir, PF_DAEMON_SOCKET: station.socket } });
   return { child, exit: new Promise<[number | null, string | null]>(resolve => child.once('close', (code, signal) => resolve([code, signal]))) };
 }
 
 test('the command starts only once the gate is granted, its exit comes back and the gate is given back', T, async t => {
   const st = await holdingStation(t);
   const mark = join(st.dir, 'ran');
-  const running = runPf(['ops', 'exclusive', '--', process.execPath, '-e', 'require("node:fs").writeFileSync(process.argv[1], "x"); process.exit(7)', mark], { PF_DAEMON_SOCKET: st.sock });
+  const running = runPf(['ops', 'exclusive', '--', process.execPath, '-e', 'require("node:fs").writeFileSync(process.argv[1], "x"); process.exit(7)', mark], { PF_DAEMON_SOCKET: st.socket });
   await eventually('no request', () => st.open === 1);
   await new Promise(resolve => setTimeout(resolve, 150));
   assert.equal(existsSync(mark), false, 'started before its turn');
@@ -62,8 +62,8 @@ test('the command starts only once the gate is granted, its exit comes back and 
   await eventually('the gate is still held', () => st.open === 0);
   assert.equal(st.bodies.length, 1);
   assert.match(st.bodies[0]!, /^POST \/ops\/exclusive \{"command":".* -e .*\/ran"\}$/);
-  assert.equal((await runPf(['ops', 'exclusive', '--', '/nonexistent/program'], { PF_DAEMON_SOCKET: st.sock })).code, 127);
-  assert.equal((await runPf(['ops', 'exclusive', '--', process.execPath, '-e', ''], { PF_DAEMON_SOCKET: st.sock })).code, 0);
+  assert.equal((await runPf(['ops', 'exclusive', '--', '/nonexistent/program'], { PF_DAEMON_SOCKET: st.socket })).code, 127);
+  assert.equal((await runPf(['ops', 'exclusive', '--', process.execPath, '-e', ''], { PF_DAEMON_SOCKET: st.socket })).code, 0);
   await eventually('the gate is still held', () => st.open === 0);
 });
 
@@ -81,13 +81,13 @@ test('an open answer that is no grant runs nothing', T, async t => {
 test('a refused caller runs nothing', T, async t => {
   const st = await fakeStation(() => ({ status: 403, body: '{"code":"DAEMON-403","detail":"not for a step"}' }));
   t.after(() => st.close());
-  const mark = st.sock + '.ran';
-  const r = await runPf(['ops', 'exclusive', '--', 'touch', mark], { PF_DAEMON_SOCKET: st.sock, PF_WI_ID: 'w', PF_DAEMON_ID: 'm', PF_STEP_TOKEN: 'step-test' });
+  const mark = st.socket + '.ran';
+  const r = await runPf(['ops', 'exclusive', '--', 'touch', mark], { PF_DAEMON_SOCKET: st.socket, PF_WI_ID: 'w', PF_DAEMON_ID: 'm', PF_STEP_TOKEN: 'step-test' });
   assert.deepEqual([r.code, r.stderr], [1, 'pf: DAEMON-403: not for a step\n']);
   assert.equal(st.seen[0]!.headers.authorization, 'Bearer step-test');
   assert.equal(existsSync(mark), false);
   for (const args of [[], ['--'], ['touch', mark]]) {
-    assert.match((await runPf(['ops', 'exclusive', ...args], { PF_DAEMON_SOCKET: st.sock })).stderr, /expected -- <command>/);
+    assert.match((await runPf(['ops', 'exclusive', ...args], { PF_DAEMON_SOCKET: st.socket })).stderr, /expected -- <command>/);
   }
   assert.equal(st.seen.length, 1);
 });
@@ -116,7 +116,7 @@ test('ops status is the host\'s own and lists the commands that hold the gate an
   let answer = body;
   const st = await fakeStation(() => ({ body: answer }));
   t.after(() => st.close());
-  const env = { PF_DAEMON_SOCKET: st.sock, PF_PROFILE: 'blue' };
+  const env = { PF_DAEMON_SOCKET: st.socket, PF_PROFILE: 'blue' };
   const human = await runPf(['ops', 'status'], env);
   assert.equal(human.code, 0, human.stderr);
   assert.match(human.stdout, /^running +exclusive +pf ops exclusive +01:0\d +bash tools\/gate\/run\.sh$/m);
@@ -124,5 +124,5 @@ test('ops status is the host\'s own and lists the commands that hold the gate an
   assert.deepEqual(await runPf(['--json', 'ops', 'status'], env), { code: 0, stdout: body + '\n', stderr: '' });
   answer = '{"machine_id":"m","jobs":[]}';
   assert.doesNotMatch((await runPf(['ops', 'status'], env)).stdout, /TESTS/);
-  assert.deepEqual(st.seen.map(r => [r.url, r.headers['x-pf-profile']]), Array(3).fill(['/status', undefined]));
+  assert.deepEqual(st.seen.map(r => [r.path, r.headers['x-pf-profile']]), Array(3).fill(['/status', undefined]));
 });

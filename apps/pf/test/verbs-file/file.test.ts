@@ -18,7 +18,7 @@ import type { OpContext } from '@polyforge/execution';
 import { newProxyClient, udsTransport } from '../../src/transport/index.ts';
 import { fileShow } from '@polyforge/workitem';
 import { attrsFromFlags } from '../../src/verbs/file/create.ts';
-import { cannedWI, noIndex, runPf, scratch, startStation, writeDevelopLane, type Seen } from './helpers.ts';
+import { cannedWI, noIndex, runPf, scratch, fakeStation, writeDevelopLane, type Seen } from '../helpers.ts';
 
 const hint = 'file create: bundle steps: develop = build -> review -> sync -> verification -> publish -> merge; every acceptance criterion must name the step that carries it, written as <criterion> — carried by <step id>\n';
 const route = (s: Seen): string => `${s.method} ${s.path}`;
@@ -26,7 +26,7 @@ const route = (s: Seen): string => `${s.method} ${s.path}`;
 test('file create --stdin: the advisory and the analysis notice on stderr, the stdin body filed as given (Go TestFileCreateAcceptanceCarrierStdin)', { timeout: 20_000 }, async () => {
   const sc = await scratch();
   const lanes = writeDevelopLane(join(sc.dir, 'lanes'));
-  const st = await startStation(sc.dir, {
+  const st = await fakeStation({
     'GET /profiles': noIndex,
     'GET /status': { status: 200, body: JSON.stringify({ machine_id: 'm-c', workflows_dir: lanes, custom_workflows_dir: join(sc.dir, 'custom-workflows'), jobs: [], queue: {} }) },
     'POST /aihub/api/v1/work-items': { status: 200, body: cannedWI },
@@ -54,7 +54,7 @@ test('file create --stdin: the advisory and the analysis notice on stderr, the s
 
 test('file create --stdin: repo_inventory_base is refused before anything is sent; null or [] passes and is never sent', { timeout: 20_000 }, async () => {
   const sc = await scratch();
-  const st = await startStation(sc.dir, { 'GET /profiles': noIndex, 'POST /aihub/api/v1/work-items': { status: 200, body: cannedWI } });
+  const st = await fakeStation({ 'GET /profiles': noIndex, 'POST /aihub/api/v1/work-items': { status: 200, body: cannedWI } });
   try {
     const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
     const r = await runPf(['file', 'create', '--stdin'], env, { stdin: '{"project":"polyforge","goal":"g","repo_inventory_base":[{"name":"a"}]}' });
@@ -74,7 +74,7 @@ test('file create --stdin: repo_inventory_base is refused before anything is sen
 
 test('file create: a --stdin repo_inventory passes through verbatim; beside --repo it is refused after the placement check', { timeout: 20_000 }, async () => {
   const sc = await scratch();
-  const st = await startStation(sc.dir, { 'GET /profiles': noIndex, 'POST /aihub/api/v1/work-items': { status: 200, body: cannedWI } });
+  const st = await fakeStation({ 'GET /profiles': noIndex, 'POST /aihub/api/v1/work-items': { status: 200, body: cannedWI } });
   try {
     const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
     const stdin = '{"project":"polyforge","goal":"g","repo_inventory":[ {"name":"x","url":"u"} ]}';
@@ -93,7 +93,7 @@ test('file create: a --stdin repo_inventory passes through verbatim; beside --re
 
 test('file create --content: "-" reads stdin (drained after --stdin, as Go’s reader), "@path" a file from the working directory, a missing one Go’s PathError', { timeout: 20_000 }, async () => {
   const sc = await scratch();
-  const st = await startStation(sc.dir, { 'GET /profiles': noIndex, 'POST /aihub/api/v1/work-items': { status: 200, body: cannedWI } });
+  const st = await fakeStation({ 'GET /profiles': noIndex, 'POST /aihub/api/v1/work-items': { status: 200, body: cannedWI } });
   try {
     const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
     const posted = (): string => st.seen.find((s) => s.method === 'POST')!.body;
@@ -123,7 +123,7 @@ test('file create --content: "-" reads stdin (drained after --stdin, as Go’s r
 
 test('file edit --stdin: the stdin object less its id is the PATCH body; its id names the work item unless one is given', { timeout: 20_000 }, async () => {
   const sc = await scratch();
-  const st = await startStation(sc.dir, {
+  const st = await fakeStation({
     'GET /profiles': noIndex,
     'PATCH /aihub/api/v1/work-items/wi_9': { status: 200, body: cannedWI },
     'PATCH /aihub/api/v1/work-items/wi_1': { status: 200, body: cannedWI },
@@ -152,7 +152,7 @@ test('file edit --stdin: the stdin object less its id is the PATCH body; its id 
 test('file comment --body -: the body from stdin, --reply-to on the request, the stored comment rendered', { timeout: 20_000 }, async () => {
   const sc = await scratch();
   const comment = '{"id":"c_2","author":"usr_1","body":"line1\\nline2","reply_to":"c_1","created_at":"2026-10-01T00:00:00Z"}';
-  const st = await startStation(sc.dir, { 'GET /profiles': noIndex, 'POST /aihub/api/v1/work-items/pf%231/comments': { status: 201, body: comment } });
+  const st = await fakeStation({ 'GET /profiles': noIndex, 'POST /aihub/api/v1/work-items/pf%231/comments': { status: 201, body: comment } });
   try {
     const r = await runPf(['file', 'comment', 'pf#1', '--body', '-', '--reply-to', 'c_1'], { ...sc.env, PF_DAEMON_SOCKET: st.socket }, { stdin: 'line1\nline2' });
     assert.deepEqual(r, {
@@ -170,7 +170,7 @@ test('file comment --body -: the body from stdin, --reply-to on the request, the
 test('ops: called with an OpContext alone (the station’s direct call) — the body byte for byte; the analysis request never throws', { timeout: 20_000 }, async () => {
   const sc = await scratch();
   const body = '{ "id" : "wi_1",  "slug":"pf#1" }';
-  const st = await startStation(sc.dir, { 'GET /aihub/api/v1/work-items/pf%231': { status: 200, body } });
+  const st = await fakeStation({ 'GET /aihub/api/v1/work-items/pf%231': { status: 200, body } });
   try {
     const ctx = (socket: string): OpContext => ({
       hub: newProxyClient(socket, ''), engine: udsTransport({ socket }), ...workCalls, profile: '', identity: { user: '', step: '', task: '' },
@@ -196,7 +196,7 @@ test('file show --events: asks AIHub for the event history; --json is the body a
       ],
     },
   });
-  const st = await startStation(sc.dir, {
+  const st = await fakeStation({
     'GET /profiles': noIndex,
     'GET /aihub/api/v1/work-items/wi_abc?include=events': { status: 200, body: withEvents },
     'GET /aihub/api/v1/work-items/wi_abc/dependencies': { status: 200, body: '{}' },

@@ -6,59 +6,23 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer, type Server } from 'node:http';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { runPf } from '../kernel/helpers.ts';
+import { fakeStation, noIndex, runPf, Sink } from '../helpers.ts';
 import { renderStatus } from '../../src/verbs/exec/index.ts';
 import { formatRFC3339, sortStrings } from '../../src/shared/response.ts';
 
-class Sink {
-  chunks: Buffer[] = [];
-  write(c: string | Uint8Array): boolean {
-    this.chunks.push(typeof c === 'string' ? Buffer.from(c, 'utf8') : Buffer.from(c));
-    return true;
-  }
-  text(): string {
-    return Buffer.concat(this.chunks).toString('utf8');
-  }
-}
-
-/** A fake station on a unix socket: answers "METHOD path" from a table (404 otherwise). */
-async function station(dir: string, table: Record<string, string>): Promise<{ sock: string; server: Server; seen: string[] }> {
-  const sock = join(dir, 'pf.sock');
-  const seen: string[] = [];
-  const server = createServer((req, res) => {
-    const key = `${req.method} ${req.url}`;
-    seen.push(key);
-    const body = table[key];
-    res.writeHead(body === undefined ? 404 : 200, { 'Content-Type': 'application/json' });
-    res.end(body ?? '404 page not found\n');
-  });
-  await new Promise<void>((ok) => server.listen(sock, ok));
-  return { sock, server, seen };
-}
-
-/** One in-process pf run at a fixed clock (the kernel's shared runner: process.env swapped, isolation asserted). */
-function pf(argv: string[], env: Record<string, string>, now: Date): Promise<{ code: number; stdout: string; stderr: string }> {
-  return runPf(argv, env, { cwd: env.HOME!, now: () => now });
-}
-
 test('task list: AGE is now − created_at truncated to the second, 0s for a zero or future created_at (TestTaskListAndShowRender run 1)', { timeout: 20_000 }, async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'c5-age-'));
-  const st = await station(dir, {
-    'GET /profiles': '{"profiles":[],"index":[]}',
-    'GET /task/list': JSON.stringify({ tasks: [
+  const st = await fakeStation({
+    'GET /profiles': noIndex,
+    'GET /task/list': { body: JSON.stringify({ tasks: [
       { id: 'task_0123456789abcdef', spec: { project: 'p' }, state: 'capped', created_at: '2026-01-01T00:00:00Z' },
       { id: 'task_b', spec: { project: 'q' }, state: 'running', created_at: '2026-12-04T09:59:59.400+00:00' },
       { id: 'task_c', spec: { project: 'q' }, state: 'running' },
       { id: 'task_d', spec: { project: 'q' }, state: 'running', created_at: '2027-01-01T00:00:00Z' },
-    ] }),
+    ] }) },
   });
   try {
     const now = new Date('2026-12-04T10:00:00.900Z');
-    const r = await pf(['task', 'list'], { PATH: process.env.PATH ?? '', HOME: dir, XDG_CONFIG_HOME: join(dir, 'xdg'), PF_DAEMON_SOCKET: st.sock }, now);
+    const r = await runPf(['task', 'list'], { PF_DAEMON_SOCKET: st.socket }, { now: () => now });
     assert.equal(r.stderr, '');
     assert.equal(r.code, 0);
     // 2026-01-01 → 2026-12-04T10:00:00.9: 337 days 10 h → 8098h0m0s
@@ -68,50 +32,45 @@ test('task list: AGE is now − created_at truncated to the second, 0s for a zer
       'task_b                 q        running  1s\n' +
       'task_c                 q        running  0s\n' +
       'task_d                 q        running  0s\n');
-    assert.deepEqual(st.seen, ['GET /profiles', 'GET /task/list']);
+    assert.deepEqual(st.seen.map((r) => `${r.method} ${r.path}`), ['GET /profiles', 'GET /task/list']);
   } finally {
-    st.server.close();
-    rmSync(dir, { recursive: true, force: true });
+    await st.close();
   }
 });
 
 test('task show: created/ended in RFC 3339 (no fraction, Z for a zero offset), wall truncated to the second', { timeout: 20_000 }, async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'c5-show-'));
-  const st = await station(dir, {
-    'GET /profiles': '{"profiles":[],"index":[]}',
-    'GET /task/show/task_1': JSON.stringify({ id: 'task_1', spec: { project: 'p', max_duration_ns: 2_400_000_000_000, max_tokens: 1000000 }, state: 'failed',
-      created_at: '2026-12-04T08:00:00.123456+08:00', ended_at: '2026-12-04T00:05:00.5+00:00', wall_consumed_ns: 300_987_654_321, tokens_consumed: 1234, error: 'boom', report: '' }),
+  const st = await fakeStation({
+    'GET /profiles': noIndex,
+    'GET /task/show/task_1': { body: JSON.stringify({ id: 'task_1', spec: { project: 'p', max_duration_ns: 2_400_000_000_000, max_tokens: 1000000 }, state: 'failed',
+      created_at: '2026-12-04T08:00:00.123456+08:00', ended_at: '2026-12-04T00:05:00.5+00:00', wall_consumed_ns: 300_987_654_321, tokens_consumed: 1234, error: 'boom', report: '' }) },
   });
   try {
-    const r = await pf(['task', 'show', 'task_1'], { PATH: process.env.PATH ?? '', HOME: dir, XDG_CONFIG_HOME: join(dir, 'xdg'), PF_DAEMON_SOCKET: st.sock }, new Date());
+    const r = await runPf(['task', 'show', 'task_1'], { PF_DAEMON_SOCKET: st.socket });
     assert.equal(r.code, 0, r.stderr);
     assert.equal(r.stdout, 'id: task_1\nproject: p\nstate: failed\ncreated: 2026-12-04T08:00:00+08:00\nended: 2026-12-04T00:05:00Z\n' +
       'wall: 5m0s of 40m0s\ntokens: 1234 of 1000000\nerror: boom\n\n\n');
   } finally {
-    st.server.close();
-    rmSync(dir, { recursive: true, force: true });
+    await st.close();
   }
 });
 
 test('task show: a stuck attempt reads stuck:, a transient one failed:', { timeout: 20_000 }, async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'c5-show-'));
-  const st = await station(dir, {
-    'GET /profiles': '{"profiles":[],"index":[]}',
-    'GET /task/show/task_2': JSON.stringify({ id: 'task_2', spec: { project: 'p', max_duration_ns: 2_400_000_000_000, max_tokens: 1000000 }, state: 'completed',
+  const st = await fakeStation({
+    'GET /profiles': noIndex,
+    'GET /task/show/task_2': { body: JSON.stringify({ id: 'task_2', spec: { project: 'p', max_duration_ns: 2_400_000_000_000, max_tokens: 1000000 }, state: 'completed',
       created_at: '2026-12-04T00:00:00Z', ended_at: '2026-12-04T00:05:00Z', wall_consumed_ns: 300_000_000_000, tokens_consumed: 9, report: 'r',
       attempts: [
         { candidate: 'pi:p/glm', cause: 'upstream_transient', evidence: 'pi failed: exit status 1: 503' },
         { candidate: 'pi:p/kimi', cause: 'model_hung', evidence: 'no token for 5m' },
-      ] }),
+      ] }) },
   });
   try {
-    const r = await pf(['task', 'show', 'task_2'], { PATH: process.env.PATH ?? '', HOME: dir, XDG_CONFIG_HOME: join(dir, 'xdg'), PF_DAEMON_SOCKET: st.sock }, new Date());
+    const r = await runPf(['task', 'show', 'task_2'], { PF_DAEMON_SOCKET: st.socket });
     assert.equal(r.code, 0, r.stderr);
     assert.ok(r.stdout.includes('failed: pi:p/glm (upstream_transient): pi failed: exit status 1: 503\n'), r.stdout);
     assert.ok(r.stdout.includes('stuck: pi:p/kimi (model_hung): no token for 5m\n'), r.stdout);
   } finally {
-    st.server.close();
-    rmSync(dir, { recursive: true, force: true });
+    await st.close();
   }
 });
 

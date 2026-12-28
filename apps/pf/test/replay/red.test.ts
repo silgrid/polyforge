@@ -16,6 +16,7 @@ test('a broken expectation turns the replay red', T, async () => {
   const opt = { pf, repo: '/nonexistent-repo', hostPath: process.env.PATH ?? '', runTimeoutMs: 20_000 };
   const replay = (code: string) => replayTest(parseGolden('TestFake', 'mem', JSON.stringify({
     kind: 'run', test: 'TestFake', run: 1, seq: 1, argv: ['fail'], stdin: '', env: {}, files: {}, exit: 1, stdout: '',
+    environ: { HOME: '<tmp>/001' }, cwd: '<tmp>/001', tree: { '<tmp>/001': { t: 'd', m: 448 } }, tree_after: {},
     stderr: `{"code":"${code}","detail":"refused at <tmp>/001"}\n`,
   }) + '\n'), opt);
   const good = await replay('CORE-409');

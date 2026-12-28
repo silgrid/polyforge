@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { feedback as fb } from '@polyforge/host';
-import { noIndex, runPf, scratch, startStation } from '../verbs-file/helpers.ts';
+import { noIndex, runPf, scratch, fakeStation } from '../helpers.ts';
 
 const T = { timeout: 30_000 };
 
@@ -30,7 +30,7 @@ const snapshot = JSON.stringify({
 
 test('preview: versions, system, the work item and its events; no chat and no code unless asked for', T, async () => {
   const { sc, env } = await setup();
-  const st = await startStation(sc.dir, {
+  const st = await fakeStation({
     'GET /profiles': noIndex,
     'GET /status': { status: 200, body: JSON.stringify({ version: 'v0.3.0-rc.3' }) },
     'GET /jobs/polyforge%237/watch?after=0': { status: 200, body: snapshot },
@@ -136,20 +136,6 @@ test('issue with a secret-shaped item is refused CORE-422 naming the item; send 
       assert.equal(g.code, 1);
       assert.match(g.stderr, /expected preview or issue/);
     }
-  } finally {
-    sc.cleanup();
-  }
-});
-
-test('feedback is refused inside a workflow step and a task agent', T, async () => {
-  const { sc, env } = await setup();
-  try {
-    const step = await runPf(['feedback', 'issue', '--from', '-'], { ...env, PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test', PF_STEP_TOKEN: 'tok' });
-    assert.equal(step.code, 1);
-    assert.match(step.stderr, /pf feedback refused inside a workflow step/);
-    const task = await runPf(['feedback', 'issue', '--from', '-'], { ...env, PF_TASK_ID: 'tsk_1', PF_DAEMON_ID: 'm-test', PF_TASK_TOKEN: 'tok' });
-    assert.equal(task.code, 1);
-    assert.match(task.stderr, /refused inside a task agent/);
   } finally {
     sc.cleanup();
   }

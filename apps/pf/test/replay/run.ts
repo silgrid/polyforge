@@ -1,7 +1,7 @@
 // run.ts — the cli-unit replay's command line (plan-test R2 → G1).
 //
 //   node apps/pf/test/replay/run.ts --pf '<command>' [--only T[,T...]] [--group G[,G...]] [--match RE] [--report FILE]
-//        [--golden DIR] [--jobs N] [--timeout MS] [--restore chain|post] [--all] [--keep] [--verbose]
+//        [--golden DIR] [--jobs N] [--timeout MS] [--all] [--keep] [--verbose]
 //
 // Every run is held to the recording strictly (the recording is the TS pf's own: record.ts); a run
 // the replay cannot reproduce (known.ts) is skipped with its reason, --all replays those too.
@@ -14,7 +14,7 @@ import { writeFileSync } from 'node:fs';
 import { describeFailure, replaySuite, SelectionError, type SuiteOptions } from './suite.ts';
 
 const USAGE = `usage: node apps/pf/test/replay/run.ts --pf '<command>' [--only T[,T...]] [--group G[,G...]] [--match RE]
-       [--report FILE] [--golden DIR] [--jobs N] [--timeout MS] [--restore chain|post] [--all] [--keep] [--verbose]`;
+       [--report FILE] [--golden DIR] [--jobs N] [--timeout MS] [--all] [--keep] [--verbose]`;
 
 type CliOptions = SuiteOptions & { report?: string; verbose?: boolean };
 
@@ -54,12 +54,6 @@ function parse(argv: string[]): CliOptions | string {
       case '--timeout':
         o.runTimeoutMs = Number(val());
         break;
-      case '--restore': {
-        const v = val();
-        if (v !== 'chain' && v !== 'post') return `--restore: want chain or post, got ${v}`;
-        o.restore = v;
-        break;
-      }
       case '--all':
         o.all = true;
         break;

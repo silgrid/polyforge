@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { noIndex, runPf, scratch, startStation, type Seen } from '../verbs-file/helpers.ts';
+import { noIndex, runPf, scratch, fakeStation, type Seen } from '../helpers.ts';
 
 const T = { timeout: 20_000 };
 const route = (s: Seen): string => `${s.method} ${s.path}`;
@@ -18,7 +18,7 @@ const pageOf = (mine: string, project = 'polyforge') =>
 
 test('queue --mine: the human table of the merged mapping, every mapped project\'s query carrying it; no value is a flag error', T, async () => {
   const sc = await scratch();
-  const st = await startStation(sc.dir, {
+  const st = await fakeStation({
     'GET /profiles': noIndex,
     'GET /aihub/api/v1/work-items?mine=assigned&project=polyforge': { status: 200, body: pageOf('assigned') },
   });

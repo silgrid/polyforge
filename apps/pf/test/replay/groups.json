@@ -27,69 +27,6 @@
   "TestDaemonRequestsCarryTheResolvedProfile",
   "TestOpsAutoAndMaxVerbs"
  ],
- "doctor_adopt_store": [
-  "TestDoctorPrunesTheAdoptStoreOfACanceledTicket"
- ],
- "doctor_audit_tools": [
-  "TestDoctorAuditToolsRow"
- ],
- "doctor_display": [
-  "TestDoctorDisplayGapKeepsExitCode"
- ],
- "doctor_gitdirs": [
-  "TestDoctorCapsuleRetentionKeepsWrappedCapsuleWithUnmergedWork",
-  "TestDoctorCapsuleRetentionSlimsNothingWhileDaemonDown",
-  "TestDoctorCapsuleRetentionSlimsWrappedLiveCapsule",
-  "TestDoctorGitDirsAihubReadsAreBounded",
-  "TestDoctorGitDirsKeepsSceneWithUncommittedChange",
-  "TestDoctorGitDirsLocalRetentionReadsNothing",
-  "TestDoctorGitDirsPruneNothingWhileDaemonDown",
-  "TestDoctorGitDirsPruneRemovesOnlyTerminalPastRetention",
-  "TestDoctorGitDirsPrunesSceneWhoseWorkTheWorkspaceCarried",
-  "TestDoctorGitDirsReportOnlyByDefault",
-  "TestDoctorGitDirsWalksOnlyPruneCandidates"
- ],
- "doctor_harness": [
-  "TestDoctorCandidatePrefixAndClaudeTrigger"
- ],
- "doctor_harness_prompts": [
-  "TestDoctorFixHarnessPromptsFlag"
- ],
- "doctor_layout": [
-  "TestDoctorDaemonSupervision",
-  "TestDoctorFixInstallLayoutFlag"
- ],
- "doctor_rebuildables": [
-  "TestDoctorRebuildablesProtectsTheLive",
-  "TestDoctorRebuildablesPruneRemovesDeclaredDirs",
-  "TestDoctorRebuildablesReportOnlyByDefault"
- ],
- "doctor_repos": [
-  "TestRepoClonesCleanAndPlainSilent",
-  "TestRepoClonesCoveredInFlightSilent",
-  "TestRepoClonesDelivery404Warns",
-  "TestRepoClonesDirtyReleaseWarns",
-  "TestRepoClonesLinkedWorktreeScanned",
-  "TestRepoClonesPassNoUnits",
-  "TestRepoClonesTerminalAndDetachedWarn",
-  "TestRepoClonesUnpushedLocalCommitWarns",
-  "TestRepoClonesUnreachableSplit",
-  "TestRepoClonesUnregisteredWarns",
-  "TestRepoClonesWarnOnlyNotInHarness",
-  "TestRepoClonesWiReadFailSkip"
- ],
- "doctor_workspace": [
-  "TestDoctorMemoryPolicyWarnsUntilInit",
-  "TestDoctorNotesLayoutOutdatedWarns",
-  "TestDoctorScratchPrunesPerRetention",
-  "TestDoctorScratchSymlinkNeverPruned",
-  "TestDoctorScratchWarnsEveryPath",
-  "TestDoctorWorkspaceAgentsNotes",
-  "TestDoctorWorkspaceChecksSkipWithoutMapping",
-  "TestDoctorWorkspaceLayoutCleanPasses",
-  "TestDoctorWorkspaceLayoutWarnsWithDestination",
-  "TestDoctorWorkspaceNotesWithoutLayoutWarns"
- ],
  "errors": [
   "TestAihubNoEnvelopeDegradesToHTTPCode",
   "TestDaemonUnreachableExits1",
@@ -121,7 +58,6 @@
   "TestVerbFileEditDetachParent"
  ],
  "help_extensions": [
-  "TestDoctorConfigFailuresPointAtExtending",
   "TestHelpExtensionsIndexesTheExtendingSubsections",
   "TestHelpRegistryListsTheExtensionsTopic"
  ],
@@ -212,13 +148,7 @@
   "TestVerbQueueWaitingForColumn"
  ],
  "verbs_doctor": [
-  "TestDoctorConnectivityFailsDistinctly",
-  "TestDoctorHealthyMachineAllPassExit0",
-  "TestDoctorMappingChecksFailDistinctly",
-  "TestDoctorPrerequisitesRow",
-  "TestDoctorUnloadableConfigDoesNotFakeGreen",
-  "TestDoctorUsageErrorExit2",
-  "TestDoctorWorkspaceYamlReportsUnknownStepKeys"
+  "TestDoctorUsageErrorExit2"
  ],
  "verbs_memory": [
   "TestVerbMemoryRedactFailures",
@@ -292,15 +222,10 @@
  ],
  "verbs_workflow": [
   "TestWorkflowHeaderDiagnostics",
-  "TestDoctorWorkflowLanesRow",
   "TestQueueListsWorkItemsOnMissingLanes",
-  "TestW433DoctorWorkflowLanesRowUserLanes",
   "TestW433ValidateJudgesTheWorkspaceLaneSet",
   "TestW433ValidateRefusesANonLaneUnderTheUserLaneRoot",
   "TestWorkflowValidateJudgesLanes"
- ],
- "w145_prune_unmerged_repro": [
-  "TestW145PruneKeepsSetAsideCapsuleWithUnmergedCommits"
  ],
  "w174_attr_paths": [
   "TestW174FileCreateAttrPathConflicts",
@@ -320,20 +245,6 @@
   "TestW18QueueMergesTheRoutedCellsMapping",
   "TestW18SubmitAcceptanceCheckReadsTheRoutedMapping"
  ],
- "w20_doctor_cells": [
-  "TestW20DoctorCellSocketFromEnv",
-  "TestW20DoctorEveryCell"
- ],
- "w20_doctor_default_only": [
-  "TestW20DoctorDefaultOnly"
- ],
- "w20_doctor_mapping": [
-  "TestW20DoctorMappingVerdict"
- ],
- "w20_doctor_retention": [
-  "TestW20DoctorCellRetention",
-  "TestW20DoctorPruneScratchEveryCell"
- ],
  "w286_queue_summary": [
   "TestW286QueueAfter",
   "TestW286QueueSummaryMerged",
@@ -348,7 +259,6 @@
  ],
  "w286_unbound_cell": [
   "TestW286BoundCellKeepsTheMappingRule",
-  "TestW286DoctorEveryCellUnbound",
   "TestW286UnboundCellPlacesAnyNamedProject"
  ],
  "w286_validate_mirror": [
@@ -356,7 +266,6 @@
  ],
  "w286_workflows_show": [
   "TestW286WorkflowsShowBuiltinMirrorAndRefusals",
-  "TestW286WorkflowsShowShippedLanes",
   "TestW286WorkflowsShowUserLane"
  ],
  "w287_watch_transcript": [
@@ -379,9 +288,6 @@
   "TestW350EffectiveIndexIsTheOnlyCwdSource",
   "TestW350ExplicitRouteReplacesTheRefusal",
   "TestW350UnreadableIndexFailsBusinessClosed"
- ],
- "w433_lane_set_wiring": [
-  "TestW433DoctorWorkspaceYamlJudgesTheWorkspaceLaneSet"
  ],
  "w454_queue_filters": [
   "TestW454QueuePassesBundleAndAttrFilters"
@@ -407,18 +313,11 @@
  "w72_task_show_attempts": [
   "TestW72TaskShowRendersStuckAttempts"
  ],
- "w78_doctor_params": [
-  "TestW78DoctorNamesAnUndeclaredParam"
- ],
  "w78_params": [
   "TestW78OverrideParamFlags"
  ],
  "w79_params_verb": [
   "TestW79ParamsVerbView"
- ],
- "w85_doctor_harnesses": [
-  "TestW85DoctorHarnessesCells",
-  "TestW85DoctorHarnessesDaemonDown"
  ],
  "wrap_nobundle": [
   "TestStepWrapNeverReachesAihub",

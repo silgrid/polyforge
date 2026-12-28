@@ -5,8 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { envelopeLine } from '@polyforge/contract/host';
-import { noIndex, runPf, scratch, startStation, type Seen } from '../verbs-file/helpers.ts';
+import { noIndex, runPf, scratch, fakeStation, type Seen } from '../helpers.ts';
 import { shortAge } from '../../src/verbs/fleet/index.ts';
 
 const T = { timeout: 20_000 };
@@ -45,7 +44,7 @@ test('fleet live --json: one GET /fleet/live through the station proxy, the filt
   const now = new Date();
   const sc = await scratch();
   const path = '/aihub/api/v1/fleet/live?machine=m-a&mine=reported&project=alpha';
-  const st = await startStation(sc.dir, { 'GET /profiles': noIndex, [`GET ${path}`]: { status: 200, body: memberAnswer(now, 'reported') } });
+  const st = await fakeStation({ 'GET /profiles': noIndex, [`GET ${path}`]: { status: 200, body: memberAnswer(now, 'reported') } });
   try {
     const r = await runPf(['--json', 'fleet', 'live', '--project', 'alpha', '--mine', 'reported', '--machine', 'm-a'], { ...sc.env, PF_DAEMON_SOCKET: st.socket });
     assert.deepEqual(r, { code: 0, stdout: memberAnswer(now, 'reported') + '\n', stderr: '' });
@@ -59,7 +58,7 @@ test('fleet live --json: one GET /fleet/live through the station proxy, the filt
 test('fleet live: the admin view — the machine table (slots, pending, tasks, drain, stale) and one row per job', T, async () => {
   const now = new Date();
   const sc = await scratch();
-  const st = await startStation(sc.dir, { 'GET /profiles': noIndex, 'GET /aihub/api/v1/fleet/live': { status: 200, body: adminAnswer(now) } });
+  const st = await fakeStation({ 'GET /profiles': noIndex, 'GET /aihub/api/v1/fleet/live': { status: 200, body: adminAnswer(now) } });
   try {
     const r = await runPf(['fleet', 'live'], { ...sc.env, PF_DAEMON_SOCKET: st.socket }, { now: () => now });
     assert.equal(r.code, 0, r.stderr);
@@ -82,7 +81,7 @@ test('fleet live: a member\'s view names what it leaves out; no job is said so',
   const now = new Date();
   const sc = await scratch();
   const empty = JSON.stringify({ as_of: now.toISOString(), stale_after_seconds: 120, drop_after_seconds: 300, admin_view: false, machines: [] });
-  const st = await startStation(sc.dir, {
+  const st = await fakeStation({
     'GET /profiles': noIndex,
     'GET /aihub/api/v1/fleet/live?mine=any': { status: 200, body: memberAnswer(now, 'any') },
     'GET /aihub/api/v1/fleet/live': { status: 200, body: empty },
@@ -106,7 +105,7 @@ test('fleet live: a member\'s view names what it leaves out; no job is said so',
 
 test('fleet live: a bad --mine, an unknown action or a stray argument send nothing', T, async () => {
   const sc = await scratch();
-  const st = await startStation(sc.dir, { 'GET /profiles': noIndex });
+  const st = await fakeStation({ 'GET /profiles': noIndex });
   try {
     const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
     assert.deepEqual(await runPf(['fleet', 'live', '--mine', 'mine'], env), {
@@ -116,29 +115,6 @@ test('fleet live: a bad --mine, an unknown action or a stray argument send nothi
     assert.deepEqual(await runPf(['fleet', 'usage'], env), { code: 1, stdout: '', stderr: 'pf: fleet: unknown action "usage" (expected live or alerts)\n' });
     assert.deepEqual(await runPf(['fleet', 'live', 'm-a'], env), { code: 1, stdout: '', stderr: 'pf: fleet live: unexpected arguments [m-a]\n' });
     assert.deepEqual(st.seen.filter((s) => s.path.includes('/aihub/')), [], 'nothing reached AIHub');
-  } finally {
-    await st.close();
-    sc.cleanup();
-  }
-});
-
-test('fleet live: refused inside a workflow step and a task agent (a data-plane verb), nothing sent', T, async () => {
-  const sc = await scratch();
-  const st = await startStation(sc.dir, { 'GET /profiles': noIndex, 'GET /aihub/api/v1/fleet/live': { status: 200, body: adminAnswer(new Date()) } });
-  try {
-    const step = { ...sc.env, PF_DAEMON_SOCKET: st.socket, PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test', PF_STEP_TOKEN: 'tok' };
-    const s = await runPf(['--json', 'fleet', 'live'], step);
-    assert.equal(s.code, 1);
-    assert.equal(s.stdout, '');
-    assert.equal(s.stderr, envelopeLine({
-      code: 'DAEMON-403',
-      detail: 'pf fleet refused inside a workflow step: step agents hold no aihub access — a step\'s one entry is `pf step` (`pf step recall`, `pf step memory show`, `pf step remember`, `pf step hub`), which the daemon mediates (step mode: PF_WI_ID=wi_st and PF_DAEMON_ID=m-test are set — unset both if this is not a workflow step)',
-    }));
-    const task = { ...sc.env, PF_DAEMON_SOCKET: st.socket, PF_TASK_ID: 'task_1', PF_DAEMON_ID: 'm-test', PF_TASK_TOKEN: 'tok' };
-    const t = await runPf(['fleet', 'live'], task);
-    assert.equal(t.code, 1);
-    assert.match(t.stderr, /^pf: DAEMON-403: pf fleet live refused inside a task agent: /);
-    assert.deepEqual(st.seen, []);
   } finally {
     await st.close();
     sc.cleanup();

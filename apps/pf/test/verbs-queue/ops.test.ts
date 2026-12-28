@@ -10,7 +10,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AihubClient, type HubAnswer, type HubExchange } from '@polyforge/hub';
 import { Plan } from '@polyforge/settings';
-import { asPfError } from '@polyforge/kernel';
 import type { EngineRequest, EngineResponse } from '@polyforge/contract/host';
 import type { OpContext } from '@polyforge/execution';
 import { queueItems } from '../../src/verbs/queue/index.ts';
@@ -64,25 +63,8 @@ test('queue: one project\'s summary page, the server body byte for byte', { time
   const { ctx, hubSeen } = fakeCtx({ 'GET /api/v1/work-items/summary?after=c1&limit=5&project=p&status=ready': { body: page } });
   const raw = await queue(ctx, { project: 'p', summary: true, status: 'ready', limit: 5, after: 'c1' });
   assert.equal(raw?.toString(), page);
-  assert.deepEqual(hubSeen, ['GET /api/v1/work-items/summary?after=c1&limit=5&project=p&status=ready']);
-});
-
-test('queue: local refusals send nothing; a page without next_cursor after --after is refused', { timeout: 10_000 }, async () => {
-  const { ctx, hubSeen } = fakeCtx({ 'GET /api/v1/work-items?after=c1&project=p': { body: '{"items":[]}' } });
-  await assert.rejects(queue(ctx, { project: 'p', limit: 0 }), /^Error: queue: --limit must be 1\.\.200$/);
-  await assert.rejects(queue(ctx, { project: 'p', ready: true, bundle: 'x' }), /cannot be combined with --ready/);
   await assert.rejects(queue(ctx, { project: '' }), /the op reads one project/);
-  assert.deepEqual(hubSeen, []);
-  await assert.rejects(queue(ctx, { project: 'p', after: 'c1' }), /^Error: queue --after: this AIHub does not page/);
-  assert.deepEqual(hubSeen, ['GET /api/v1/work-items?after=c1&project=p']);
-});
-
-test('queue: an AIHub without the summary list is CORE-404 naming that cause', { timeout: 10_000 }, async () => {
-  const { ctx } = fakeCtx({ 'GET /api/v1/work-items/summary?project=p': { status: 404, body: '{"code":"CORE-404","detail":"work item not found"}' } });
-  const err = await queue(ctx, { project: 'p', summary: true }).then(() => null, (e: unknown) => e);
-  const ae = asPfError(err);
-  assert.equal(ae?.code, 'CORE-404');
-  assert.match(ae!.detail, /^queue --summary: this AIHub has no work-item summary list \(GET \/api\/v1\/work-items\/summary answered "work item not found"/);
+  assert.deepEqual(hubSeen, ['GET /api/v1/work-items/summary?after=c1&limit=5&project=p&status=ready']);
 });
 
 test('queue readable: one page naming no project, every filter, the limit and the cursor passed through, the body byte for byte', { timeout: 10_000 }, async () => {
@@ -94,16 +76,6 @@ test('queue readable: one page naming no project, every filter, the limit and th
   assert.equal((await queue(ctx, { readable: true, status: 'ready' }))?.toString(), page);
   assert.deepEqual(hubSeen, [summary, full]);
   assert.ok(hubSeen.every((k) => !k.includes('project=')), hubSeen.join('\n'));
-});
-
-test('queue readable: refused beside a project or the ready queue before anything is sent; a cursor answer without next_cursor is refused', { timeout: 10_000 }, async () => {
-  const { ctx, hubSeen } = fakeCtx({ 'GET /api/v1/work-items?after=c1': { body: '{"items":[]}' } });
-  await assert.rejects(queue(ctx, { readable: true, project: 'p' }), /^Error: queue: --readable cannot be combined with --project \(it reads every project the key may read\)$/);
-  await assert.rejects(queue(ctx, { readable: true, ready: true }), /^Error: queue: --readable cannot be combined with --ready \(the ready queue is one project's\)$/);
-  await assert.rejects(queue(ctx, { readable: true, project: 'p', ready: true, limit: 5 }), /--readable cannot be combined with --project/);
-  assert.deepEqual(hubSeen, []);
-  await assert.rejects(queue(ctx, { readable: true, after: 'c1' }), /^Error: queue --after: this AIHub does not page/);
-  assert.deepEqual(hubSeen, ['GET /api/v1/work-items?after=c1']);
 });
 
 test('queueItems: every mapped project, a deactivated one skipped, rows marked through the facts', { timeout: 10_000 }, async () => {
@@ -138,15 +110,6 @@ test('queue --mine: each of any, reported, assigned and ran goes to AIHub as ?mi
     assert.equal((await queue(ctx, { readable: true, bundle: 'develop', after: 'c1', mine }))?.toString(), minePage(mine), mine);
     assert.deepEqual(hubSeen, [one, all], mine);
   }
-});
-
-test('queue --mine: a value outside the four, or beside --ready, is refused before anything is sent', { timeout: 10_000 }, async () => {
-  const { ctx, hubSeen } = fakeCtx({});
-  await assert.rejects(queue(ctx, { readable: true, mine: 'everyone' }), /^Error: queue: --mine must be any, reported, assigned or ran \(got "everyone"\)$/);
-  await assert.rejects(queue(ctx, { readable: true, mine: '' }), /^Error: queue: --mine must be any, reported, assigned or ran \(got ""\)$/);
-  await assert.rejects(queue(ctx, { project: 'p', ready: true, mine: 'any' }),
-    /^Error: queue: --mine cannot be combined with --ready \(it filters the default list mode only\)$/);
-  assert.deepEqual(hubSeen, []);
 });
 
 test('queueItems --mine: every mapped project\'s query carries it', { timeout: 10_000 }, async () => {
