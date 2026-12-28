@@ -68,7 +68,7 @@ input:where([role='switch'])::before {
 }
 input:where([role='switch']):where(:checked) { background: var(--blue); }
 input:where([role='switch']:checked)::before { background: var(--surface); transform: translateX(16px); }
-input:where([role='switch']:disabled) { opacity: .5; }
+input:where([role='switch']:disabled) { opacity: .55; }
 @media (prefers-reduced-motion: reduce) { input:where([role='switch'])::before { transition: none; } }
 @media (forced-colors: active) {
   input:where([type='checkbox']) { appearance: auto; }
@@ -80,7 +80,7 @@ button:where(:not([aria-pressed='true'], [aria-current]:not([aria-current='false
 }
 button:disabled { cursor: not-allowed; opacity: .55; }
 :focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
-:is(input:not([type='checkbox'], [type='radio'], [type='range']), textarea, select):focus-visible { border-color: var(--blue); }
+:is(input:not([type='checkbox'], [type='radio'], [type='range']), textarea, select):where(:not([aria-invalid='true'])):focus-visible { border-color: var(--blue); }
 :where(input:not([type='checkbox'], [type='radio'], [type='range']), textarea, select):focus-visible { outline-color: color-mix(in srgb, var(--blue) 25%, transparent); outline-offset: 0; }
 a { text-decoration: none; }
 button, summary, label, select, [role='tab'], [role='option'], [role^='menuitem'] { cursor: default; }

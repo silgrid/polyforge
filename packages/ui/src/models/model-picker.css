@@ -1,7 +1,6 @@
 .pf-model-picker { display: grid; gap: 6px; min-width: 0; padding: 8px 0; }
 .pf-model-picker-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .pf-model-picker-head input[type='search'] { flex: 1 1 200px; }
-.pf-settings .pf-model-picker .pf-inline-input { border-color: var(--line); background: var(--surface); }
 .pf-model-picker-count { white-space: nowrap; }
 .pf-model-picker-list {
   max-height: 264px;

@@ -202,6 +202,8 @@ test('「端口 N」 lists the ports with command, folder and who started them; 
     await address.fill(other);
     await address.press('Enter');
     await expect(address, other).toHaveAttribute('aria-invalid', 'true');
+    await expect(address, other).toBeFocused();
+    await expect(address, other).toHaveCSS('border-color', 'rgb(156, 51, 65)');
   }
   await expect(frame.getByRole('heading')).toHaveText('fixture preview /preview/5173/docs/');
 
