@@ -203,7 +203,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const link = useSyncExternalStore(subscribeConnection, connectionSnapshot);
   const checkableRow = (() => {
     const row = hosts?.current ?? hosts?.rows?.find(item => item.origin === origin);
-    return row && !row.local && !row.legacy && !phone && nativeAvailable && nativeRemote ? row : undefined;
+    return row && !row.local && !phone && nativeAvailable && nativeRemote ? row : undefined;
   })();
   const liveCheckRow = hostCheck === undefined ? undefined : hosts?.rows?.find(item => item.id === hostCheck.row.id) ?? hostCheck.row;
   const openHostCheck = (row: ClientWorkstation) => {
@@ -215,7 +215,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     });
   };
   const openNativeManage = async (row: ClientWorkstation) => {
-    if (row.local || row.legacy || !nativeAvailable || !nativeRemote) return openSettings('workstation', { host: row.id });
+    if (row.local || !nativeAvailable || !nativeRemote) return openSettings('workstation', { host: row.id });
     const targets = await remoteInstallBridge()?.targets().catch(() => undefined);
     const target = targets?.[row.id];
     if (target) setNativeManage({ row, target });
@@ -291,7 +291,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
           {/* A reply's /preview/<port>/ or /files/ link opens a 网页 tab when the host names a preview origin. */}
           <PreviewOriginContext.Provider value={previewOrigin}>
           <OpenWebTabContext.Provider value={webTabs ? openWebTab : undefined}><WorkRefs.Provider value={sessionRefs}>
-          <SessionPanes layout={layout} dispatch={dispatchPanes} connected={Boolean(connection)} narrow={narrow || phone} phone={phone}
+          <SessionPanes layout={layout} dispatch={dispatchPanes} connected={Boolean(connection)} view={phone ? 'phone' : narrow ? 'single' : 'split'}
             minPaneWidth={Number(preferences.paneMinWidth)} icon={Icon} activity={activity}
             onOpen={openSession} onAdd={panes.length > 1 ? pane => open('choose', pane) : canCreate ? newSession : undefined}
             renderContent={(pane, row) => connection && row ? <SessionView key={`${connection.key}:${row.id}`} {...paneProps(connection, row)}

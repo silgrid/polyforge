@@ -74,14 +74,12 @@ test('file followup add, claim, dismiss: the bodies the flags say, the record re
   }
 });
 
-test('file followup: an AIHub without the routes is named; refused inside a step', T, async () => {
+test('file followup: an AIHub refusal is shown as it is; refused inside a step', T, async () => {
   const sc = await scratch();
   const st = await fakeStation({ 'GET /profiles': noIndex });
   try {
     const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
-    const old = await runPf(['file', 'followup', 'list', '--project', 'polyforge'], env);
-    assert.equal(old.code, 1);
-    assert.equal(old.stderr, 'pf: HTTP-404: file followup list: this AIHub has no follow-up ledger (its route answered 404: it predates it) — upgrade the AIHub\n');
+    assert.deepEqual(await runPf(['file', 'followup', 'list', '--project', 'polyforge'], env), { code: 1, stdout: '', stderr: 'pf: HTTP-404: HTTP 404: 404 page not found\n\n' });
     st.seen.length = 0;
     const step = { ...env, PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test', PF_STEP_TOKEN: 'tok' };
     const s = await runPf(['file', 'followup', 'list', '--project', 'polyforge'], step);

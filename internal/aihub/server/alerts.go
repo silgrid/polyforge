@@ -35,9 +35,6 @@ func (s *Server) hOpenAlert(w http.ResponseWriter, r *http.Request, idn *identit
 	if err != nil {
 		return err
 	}
-	if out.MessageID != "" {
-		s.pending.signal()
-	}
 	return reply(w, http.StatusOK, out)
 }
 
@@ -49,9 +46,6 @@ func (s *Server) hClearAlert(w http.ResponseWriter, r *http.Request, idn *identi
 	out, err := s.Alerts.Clear(idn.UserID, r.PathValue("id"), req)
 	if err != nil {
 		return err
-	}
-	if out.MessageID != "" {
-		s.pending.signal()
 	}
 	return reply(w, http.StatusOK, out)
 }

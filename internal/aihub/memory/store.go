@@ -41,16 +41,13 @@ type Entry struct {
 
 type Store struct {
 	db *core.DB
-	// dataDir's memory/ tree is read by the content migration only, never
-	// written.
-	dataDir string
 
 	// now is the clock the freshness term ages entries against; tests pin it.
 	now func() time.Time
 }
 
-func NewStore(db *core.DB, dataDir string) *Store {
-	return &Store{db: db, dataDir: dataDir, now: time.Now}
+func NewStore(db *core.DB) *Store {
+	return &Store{db: db, now: time.Now}
 }
 
 type CreateRequest struct {
@@ -248,8 +245,7 @@ func (s *Store) Content(memID string) ([]byte, error) {
 	return []byte(doc), nil
 }
 
-// load reads one row. One whose content was never filled (its file was missing
-// at migration) does not exist for serving.
+// load reads one row. One without content does not exist for serving.
 func (s *Store) load(memID string) (*Entry, error) {
 	var e Entry
 	var wi, title, writerKind, writerDetails sql.NullString
@@ -674,8 +670,7 @@ func (s *Store) Redact(memID string) error {
 	return tx.Commit()
 }
 
-// authorityRel is where a database from before the content column kept the row's
-// memory.md.
+// authorityRel fills the authority_path column, which is required and never read.
 func authorityRel(projectID, memID string) string { return "memory/" + projectID + "/" + memID }
 
 // ftsReplace deletes, then inserts: a mem_id has at most one FTS row.

@@ -79,7 +79,7 @@ test('the begin of a step run lasts as long as its shell allows, not the default
   t.after(() => { server.close(); rmSync(dir, { recursive: true }); });
   const r = await runPf(['step', 'run', '--', 'true'], { ...step, PF_DAEMON_SOCKET: join(dir, 's.sock'), BASH_MAX_TIMEOUT_MS: '400' });
   assert.equal(r.code, 1);
-  assert.match(r.stderr, /deadline exceeded/);
+  assert.match(r.stderr, /: timed out waiting for this host's service\b/);
 });
 
 test('mail routes questions to owner and permits a step to send only to its own butler', async t => {

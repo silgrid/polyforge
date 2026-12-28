@@ -1,13 +1,14 @@
-// carries: packages/contract/src/wire/client/workspace-wire.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/session/connection/index.ts, packages/ui/src/kit/transport.ts
+// carries: packages/contract/src/wire/client/workspace-wire.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/session/connection/index.ts, packages/ui/src/kit/browser/host-connection.ts, packages/ui/src/kit/transport.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { HostUnavailable } from '@polyforge/contract';
+import { CommandOutcomeUnknown, HostRefused, HostUnavailable, TimedOut, WriteRefused } from '@polyforge/contract';
 import type { Connection } from '@polyforge/contract';
 import { PageTransport } from '@polyforge/ui/kit/requests';
 import { call } from '@polyforge/ui/kit/browser';
 import { workstationTransport } from '../src/renderer/workstation-transport.ts';
 import { bindingResult, initResult, projectCandidates, workspaceIndex } from '@polyforge/contract';
 import { Workstation } from '@polyforge/ui/session/connection';
+import { replying } from './station-reply.ts';
 
 const index = {
   root: '/workspace',
@@ -20,22 +21,14 @@ const index = {
     { profile: 'locked', state: 'serving', configHash: null, unreadable: true as const }],
 };
 
-test('the workspace index is taken whole or refused', () => {
+test('the workspace index is taken as the host sent it, however long a project name', () => {
   assert.deepEqual(workspaceIndex(index), index);
   assert.deepEqual(workspaceIndex({ ...index, unavailable: 'pf 不可读' }).unavailable, 'pf 不可读');
   // null: the workstation does not know it.
   assert.equal(workspaceIndex({ ...index, hostRoot: null }).hostRoot, null);
-  for (const broken of [
-    { ...index, root: 'workspace' },
-    { ...index, hostRoot: undefined },
-    { ...index, hostRoot: 'relative' },
-    { ...index, hostRoot: '/home/a\nb' },
-    { ...index, workspaces: [{ path: '/workspace/x', name: '', bindings: [] }] },
-    { ...index, workspaces: [{ path: '/workspace/x', name: 'x', bindings: [{ profile: 'Bad Cell', projects: [] }] }] },
-    { ...index, cells: [{ profile: 'default', state: 'gone', configHash: null }] },
-    { ...index, cells: [{ profile: 'default', state: 'serving', configHash: null, unreadable: 'yes' }] },
-    { ...index, unregistered: undefined },
-  ]) assert.throws(() => workspaceIndex(broken), /无效的工作空间数据/);
+  // The AIHub's project names have no length the page knows.
+  const long = { ...index, workspaces: [{ ...index.workspaces[0], bindings: [{ profile: 'default', projects: ['p'.repeat(65)] }] }] };
+  assert.deepEqual(workspaceIndex(long), long);
 });
 
 test('init results keep pf\'s own failure text', () => {
@@ -43,15 +36,13 @@ test('init results keep pf\'s own failure text', () => {
     { ok: true, profile: null, notesFile: '/workspace/x/AGENTS.md', memoryPolicy: 'unmapped' });
   assert.deepEqual(initResult({ ok: false, profile: 'default', error: 'layout: permission denied' }),
     { ok: false, profile: 'default', error: 'layout: permission denied' });
-  assert.throws(() => initResult({ ok: true, profile: 'default', notesFile: 'AGENTS.md', memoryPolicy: 'other' }));
+  assert.deepEqual(initResult({ ok: false, profile: 'default', error: '' }), { ok: false, profile: 'default', error: '初始化失败，未返回原因。' });
 });
 
 test('candidates and bindings read their success and refusal shapes', () => {
   assert.deepEqual(projectCandidates({ candidates: [{ name: 'polyforge', description: '主仓库' }, { name: 'sandbox' }] }),
     { candidates: [{ name: 'polyforge', description: '主仓库' }, { name: 'sandbox' }] });
   assert.deepEqual(projectCandidates({ candidates: null, reason: 'unavailable' }), { candidates: null, reason: 'unavailable' });
-  assert.throws(() => projectCandidates({ candidates: null, reason: 'unsupported' }), /无效的工作空间数据/);
-  assert.throws(() => workspaceIndex({ ...index, workspaces: [{ ...index.workspaces[0], disabled: 'yes' }] }), /无效的工作空间数据/);
   assert.deepEqual(bindingResult(422, { error: '项目不存在', projects: [{ name: 'polyforge', ok: true }, { name: 'nope', ok: false }] }),
     { kind: 'invalid', error: '项目不存在', projects: [{ name: 'polyforge', ok: true }, { name: 'nope', ok: false }] });
   // Only pf's refusal carries source: 'pf'; the workstation's own 409 has none.
@@ -63,10 +54,8 @@ test('candidates and bindings read their success and refusal shapes', () => {
     { profile: 'default', project: 'docs', path: '/workspace/legacy', name: null }];
   assert.deepEqual(bindingResult(409, { error: '项目 polyforge 已绑定到工作空间 polyforge（AIHub default）。', conflicts }),
     { kind: 'conflict', error: '项目 polyforge 已绑定到工作空间 polyforge（AIHub default）。', conflicts });
-  assert.throws(() => bindingResult(409, { error: 'x', conflicts: [{ ...conflicts[0], path: 'relative' }] }), /无效的工作空间数据/);
   assert.deepEqual(bindingResult(200, { workspace: index.workspaces[0], init: null, configHash: 'b'.repeat(64) }),
     { kind: 'saved', workspace: index.workspaces[0], init: null, configHash: 'b'.repeat(64) });
-  assert.equal(bindingResult(200, { workspace: index.workspaces[0], init: null })?.kind, 'saved');
   assert.equal(bindingResult(500, {}), undefined);
 });
 
@@ -78,7 +67,7 @@ test('the transport maps workspace refusals to results', async () => {
     const [status, body] = replies.shift() ?? [200, {}];
     return Response.json(body, { status });
   };
-  const workstation = new Workstation(origin => new PageTransport(origin, true, fetch as typeof globalThis.fetch), () => {});
+  const workstation = replying(new Workstation(origin => new PageTransport(origin, true, fetch as typeof globalThis.fetch), () => {}));
   replies.push([200, { enabled: false, authenticated: true }], [200, { sessions: [{ id: 's1', cwd: '/workspace/polyforge/sub', workspace: '/workspace/polyforge',
     general: false, createdAt: 3, modified: 5 }, { id: 's2', cwd: '/workspace', general: true },
     { id: 's3', cwd: '/workspace/gone', workspace: null, general: false, deletedWorkspace: 'gone' }], defaultCwd: '/workspace' }], [200, { available: true }]);
@@ -112,7 +101,7 @@ test('a failure between the page and the host service is told from the host\'s o
     if (reply === 'drop') throw new TypeError('fetch failed');
     return new Response(reply[1] || null, { status: reply[0], headers: { 'content-type': reply[2] } });
   };
-  const workstation = new Workstation(origin => new PageTransport(origin, true, fetch as typeof globalThis.fetch), () => {});
+  const workstation = replying(new Workstation(origin => new PageTransport(origin, true, fetch as typeof globalThis.fetch), () => {}));
   replies.push([200, JSON.stringify({ enabled: false, authenticated: true }), 'application/json'],
     [200, JSON.stringify({ sessions: [], defaultCwd: '/workspace' }), 'application/json'], [200, JSON.stringify({ harnesses: [] }), 'application/json']);
   const connected = await workstation.call('connect', { address: 'https://station.test', auth: 'none', password: '' });
@@ -145,6 +134,22 @@ test('a failure between the page and the host service is told from the host\'s o
   await assert.rejects(call(transport, 'workspaces', { key: page.key }), error => !(error instanceof HostUnavailable) && error instanceof Error);
 });
 
+test('a 5xx with the host\'s own words is thrown as its words: no lost connection, no refusal, no unknown outcome', async () => {
+  const replies: [number, unknown][] = [[200, { enabled: false, authenticated: true }], [200, { sessions: [] }], [200, { harnesses: [] }]];
+  const fetch = async () => {
+    const [status, body] = replies.shift()!;
+    return Response.json(body, { status });
+  };
+  const transport = workstationTransport(origin => new PageTransport(origin, true, fetch as typeof globalThis.fetch));
+  const { key } = await call(transport, 'connect', { address: 'https://station.test', auth: 'none', password: '' });
+  replies.push([503, { error: '工作空间登记表损坏，已暂停读写。' }]);
+  await assert.rejects(call(transport, 'workspaces', { key }), (error: Error) => {
+    assert.equal(error.message, '工作空间登记表损坏，已暂停读写。');
+    for (const kind of [HostUnavailable, TimedOut, HostRefused, WriteRefused, CommandOutcomeUnknown]) assert.ok(!(error instanceof kind), kind.name);
+    return true;
+  });
+});
+
 test('workspace writes use only the owner page routes and preserve refusal and unknown outcomes', async () => {
   const origin = 'https://station.test';
   const writes: unknown[] = [];
@@ -166,7 +171,7 @@ test('workspace writes use only the owner page routes and preserve refusal and u
     }
     return Response.json({});
   };
-  const workstation = new Workstation(addr => new PageTransport(addr, 'browser', fetch), () => {});
+  const workstation = replying(new Workstation(addr => new PageTransport(addr, 'browser', fetch), () => {}));
   const connected = await workstation.call('connect', { address: origin, auth: 'none', password: '' });
   assert.ok(connected.ok);
   const { key } = connected.value as Connection;
@@ -177,9 +182,6 @@ test('workspace writes use only the owner page routes and preserve refusal and u
   remove = () => Response.json({ error: '无法读取工作空间登记表。' }, { status: 503 });
   assert.deepEqual(await workstation.call('deregisterWorkspace', { key, path: workspace.path }),
     { ok: false, error: '无法读取工作空间登记表。' });
-  remove = () => Response.json({ deleted: true, sessions: 2 });
-  const unknown = await workstation.call('deregisterWorkspace', { key, path: workspace.path });
-  assert.ok(!unknown.ok && unknown.outcome === 'unknown');
   remove = () => { throw new TypeError('connection reset'); };
   const lost = await workstation.call('deregisterWorkspace', { key, path: workspace.path });
   assert.ok(!lost.ok && lost.outcome === 'unknown');
@@ -187,7 +189,7 @@ test('workspace writes use only the owner page routes and preserve refusal and u
   assert.deepEqual(await workstation.call('deregisterWorkspace', { key, path: workspace.path }),
     { ok: true, value: { deregistered: true, sessions: 2 } });
   assert.deepEqual(writes, [['/api/workspaces/register', { path }],
-    ...Array.from({ length: 6 }, () => ['/api/workspaces/deregister', { path: workspace.path }])]);
+    ...Array.from({ length: 5 }, () => ['/api/workspaces/deregister', { path: workspace.path }])]);
   workstation.close();
 });
 
@@ -206,7 +208,7 @@ test('workspace browse and folder actions send their routes and headers and read
     const [status, body] = replies.shift() ?? [200, {}];
     return Response.json(body, { status });
   };
-  const workstation = new Workstation(addr => new PageTransport(addr, 'browser', fetch), () => {});
+  const workstation = replying(new Workstation(addr => new PageTransport(addr, 'browser', fetch), () => {}));
   const connected = await workstation.call('connect', { address: origin, auth: 'none', password: '' });
   assert.ok(connected.ok);
   const { key } = connected.value as Connection;
@@ -243,16 +245,5 @@ test('workspace browse and folder actions send their routes and headers and read
   replies.push([200, { deleted: true, path: '/home/example/empty' }]);
   assert.deepEqual(await workstation.call('deleteWorkspaceFolder', { key, path: '/home/example/empty' }),
     { ok: true, value: { deleted: true, path: '/home/example/empty' } });
-  replies.push([200, { deleted: false, path: '/home/example/empty' }]);
-  const invalidDelete = await workstation.call('deleteWorkspaceFolder', { key, path: '/home/example/empty' });
-  assert.ok(!invalidDelete.ok && invalidDelete.error.includes('无效的工作空间数据'));
-  replies.push([200, { state: 'ok', path: 'relative' }]);
-  const invalidRename = await workstation.call('renameWorkspaceFolder', { key, path: '/home/example/new', name: 'renamed' });
-  assert.ok(!invalidRename.ok && invalidRename.error.includes('无效的工作空间数据'));
-  for (const path of ['/home/example/../bad', 'relative']) {
-    replies.push([200, { ...browsed, path }]);
-    const invalid = await workstation.call('browseWorkspace', { key });
-    assert.ok(!invalid.ok && invalid.error.includes('无效的工作空间数据'), path);
-  }
   workstation.close();
 });

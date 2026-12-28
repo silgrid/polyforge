@@ -74,7 +74,7 @@ function macHint(row: ClientWorkstation) {
 }
 const macRow = (row: ClientWorkstation): Row => ({
   id: row.id, name: shortHostName(row.name), hint: macHint(row), current: row.current,
-  badge: macBadge(row), checkable: !row.local && !row.legacy, reinstall: row.localPhase === 'unfinished',
+  badge: macBadge(row), checkable: !row.local, reinstall: row.localPhase === 'unfinished',
 });
 const phoneBadges: Partial<Record<AppHost['status'], string>> = { offline: menu.offline, refused: menu.refused, revoked: menu.revoked };
 /** The app's reason under the name, else its address; a host that removed this phone: pair again. */

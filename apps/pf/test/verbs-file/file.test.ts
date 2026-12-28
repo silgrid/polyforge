@@ -45,6 +45,17 @@ test('file create --stdin: the advisory and the analysis notice on stderr, the s
   }
 });
 
+test('file edit --stdin: a body that is no object is refused in plain words, nothing sent', { timeout: 20_000 }, async () => {
+  const sc = await scratch();
+  try {
+    for (const [stdin, got] of [['[]', 'an array'], ['"x"', 'a string'], ['1', 'a number'], ['true', 'a boolean']]) {
+      assert.deepEqual(await runPf(['file', 'edit', 'wi_x', '--stdin'], sc.env, { stdin }), { code: 1, stdout: '', stderr: `pf: stdin JSON: expected an object, got ${got}\n` });
+    }
+  } finally {
+    sc.cleanup();
+  }
+});
+
 test('file create --stdin: repo_inventory_base is refused before anything is sent; null or [] passes and is never sent', { timeout: 20_000 }, async () => {
   const sc = await scratch();
   const st = await fakeStation({ 'GET /profiles': noIndex, 'POST /aihub/api/v1/work-items': { status: 200, body: cannedWI } });

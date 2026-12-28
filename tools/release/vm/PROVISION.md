@@ -68,7 +68,6 @@ them aside (not into `dl/`), e.g. `mkdir -p /srv/polyforge-retired && mv /srv/po
 ```
 vm/provision.sh            # idempotent; rerun after any change in vm/files or vm/site; prints and checks helper sha256s
 vm/vm-check.sh             # read-only; exit 0 = no FAIL (WARN allowed)
-vm/channel-e2e.sh          # the S1 proof on the real VM, channel `test` only (see below)
 vm/restore-from-mirror.sh  # a new VM's channel from the mirror (below: Rebuild from the mirror)
 ```
 
@@ -246,13 +245,6 @@ standing in for a freshly provisioned VM (dev.31 RELTOOLS handoff); the drill on
 
 `R/lib/steps/{stage,rehearse,publish-vm,prune-vm}.sh` (README: 分发频道; dev builds via `dev-release.sh dev-publish`). The mirror `R/../mirror/root` runs the same
 pf-channel and must equal the VM before and after every publish.
-
-## S1 proof: channel-e2e.sh
-
-`vm/channel-e2e.sh` (≈ 1 min) on the real VM, channel `test`, dummy artifacts signed by a throwaway key made in the run
-(deleted at exit): v1 stage → rehearse → publish-vm → HTTPS download with sha256 → overwrite refused (stage and VM) →
-v2..v6 → prune-vm keeps 5 → revert --snapshot to before v6 (VM and mirror, HTTPS shows v5) → the ledger only grew and
-is `+a` → purge-test on VM and mirror → `channels/test` 404. Results in `<work>/summary.tsv`.
 
 ## Speed test (mainland, evening peak)
 

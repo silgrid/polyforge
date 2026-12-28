@@ -16,12 +16,11 @@ type Props = {
   layout: PaneLayout;
   dispatch: Dispatch<PaneAction>;
   connected: boolean;
-  narrow: boolean;
   /**
-   * A phone shows the selected pane alone, without the panes' controls; a split the host saved stays as it is for the
-   * desktop.
+   * `single`: the selected pane alone, with a menu to switch; `phone`: without the panes' controls either. A split the
+   * host saved stays as it is for the desktop.
    */
-  phone?: boolean;
+  view: 'split' | 'single' | 'phone';
   /** Desktop splits that cannot keep every pane this wide scroll sideways. */
   minPaneWidth: number;
   icon: PaneIcon;
@@ -48,7 +47,7 @@ function paneLabel(pane: Pane, index: number) {
   return pane.tabs.find(row => row.id === pane.active)?.title ?? `窗格 ${index + 1}`;
 }
 
-function ConversationPane({ pane, panes, layout, dispatch, connected, narrow, phone, icon: Icon, activity, renderContent, onOpen, onAdd, focusAfter, move, tabDrag }: Props & {
+function ConversationPane({ pane, panes, layout, dispatch, connected, view, icon: Icon, activity, renderContent, onOpen, onAdd, focusAfter, move, tabDrag }: Props & {
   pane: Pane; panes: Pane[]; focusAfter: RefObject<{ pane: number; target: string } | undefined>;
   move: (id: string, to: TabPlace) => void; tabDrag: ReturnType<typeof useTabDrag>;
 }) {
@@ -57,7 +56,7 @@ function ConversationPane({ pane, panes, layout, dispatch, connected, narrow, ph
   const active = pane.tabs.find(row => row.id === pane.active);
   const activeSession = isSessionTab(active) ? active : undefined;
   const selected = pane.id === layout.selected;
-  const visible = !narrow || selected;
+  const visible = view === 'split' || selected;
   const canMerge = pane.id !== panes[0].id;
   const canSplit = panes.length < maxPanes;
   const content = `session-content-${pane.id}`;
@@ -102,11 +101,11 @@ function ConversationPane({ pane, panes, layout, dispatch, connected, narrow, ph
     dispatch({ type: 'merge', pane: pane.id });
   }
 
-  return <section className="conversation-pane" id={`session-pane-${pane.id}`} aria-label="会话窗格" data-phone={phone || undefined}
+  return <section className="conversation-pane" id={`session-pane-${pane.id}`} aria-label="会话窗格" data-phone={view === 'phone' || undefined}
     data-selected={selected} data-session={activeSession?.id ?? ''}
     onFocusCapture={select} onPointerDownCapture={event => { if (event.button === 0) select(); }}>
     <div className="pane-tabbar">
-      {narrow && !phone && panes.length > 1 && <PaneMenu switcher button={<Icon name="grid" />}>
+      {view === 'single' && panes.length > 1 && <PaneMenu switcher button={<Icon name="grid" />}>
         {panes.map((item, index) => <button key={item.id} type="button" className="shell-button"
           aria-current={item.id === pane.id ? 'true' : undefined} onClick={event => {
             if (item.id === pane.id) {
@@ -130,7 +129,7 @@ function ConversationPane({ pane, panes, layout, dispatch, connected, narrow, ph
               onKeyDown={event => {
                 if (event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
                   event.preventDefault();
-                  const to = tabStep(narrow ? [pane] : panes, pane.id, index, event.key === 'ArrowLeft' ? -1 : 1);
+                  const to = tabStep(view === 'split' ? panes : [pane], pane.id, index, event.key === 'ArrowLeft' ? -1 : 1);
                   if (to) move(row.id, to);
                   return;
                 }
@@ -155,15 +154,15 @@ function ConversationPane({ pane, panes, layout, dispatch, connected, narrow, ph
       </div>
       <button ref={add} type="button" className="shell-button shell-icon-button pane-tab-add" aria-label={panes.length === 1 ? '新建标签' : '打开会话标签页'}
         title={panes.length === 1 ? '新建标签' : '打开会话标签页'} disabled={!connected || !onAdd} onClick={() => onAdd?.(pane.id)}><Icon name="plus" /></button>
-      {connected && !phone && (!narrow || canMerge) && <PaneMenu button={<Icon name="grid" />}>
-        {!narrow && (['columns', 'rows'] as const).map(axis => <button key={axis} type="button" className="shell-button" disabled={!canSplit}
+      {connected && view !== 'phone' && (view === 'split' || canMerge) && <PaneMenu button={<Icon name="grid" />}>
+        {view === 'split' && (['columns', 'rows'] as const).map(axis => <button key={axis} type="button" className="shell-button" disabled={!canSplit}
           title={!canSplit ? `最多 ${maxPanes} 个窗格` : undefined} onClick={() => {
             focusAfter.current = { pane: layout.nextId, target: '.pane-empty-choose, .pane-tab-add' };
             dispatch({ type: 'split', pane: pane.id, axis });
           }}>{axis === 'columns' ? '左右分屏' : '上下分屏'}</button>)}
         {canMerge && <button type="button" className="shell-button" onClick={merge}><Icon name="close" />关闭当前窗格</button>}
       </PaneMenu>}
-      {canMerge && !phone && <button type="button" className="shell-button shell-icon-button pane-close" aria-label="关闭窗格" title="关闭窗格" onClick={merge}>
+      {canMerge && view !== 'phone' && <button type="button" className="shell-button shell-icon-button pane-close" aria-label="关闭窗格" title="关闭窗格" onClick={merge}>
         <Icon name="close" />
       </button>}
     </div>
@@ -223,13 +222,13 @@ function PaneDivider({ node, length, origin, dispatch }: { node: Split; length: 
 }
 
 export function SessionPanes(props: Props) {
-  const { layout, narrow, dispatch, minPaneWidth } = props;
+  const { layout, view, dispatch, minPaneWidth } = props;
   const viewport = useRef<HTMLDivElement>(null);
   const focusAfter = useRef<{ pane: number; target: string }>(undefined);
-  const revealed = useRef({ revision: layout.reveal, narrow });
+  const revealed = useRef({ revision: layout.reveal, view });
   const [size, setSize] = useState({ width: 0, height: 0 });
   const panes = listPanes(layout.tree);
-  const single = narrow || panes.length === 1;
+  const single = view !== 'split' || panes.length === 1;
   const minimumWidth = minSize(layout.tree, 'columns', minPaneWidth);
   const width = !single && minimumWidth > minPaneWidth ? Math.max(size.width, minimumWidth) : size.width;
   const height = single ? size.height : Math.max(size.height, minSize(layout.tree, 'rows', minPaneWidth));
@@ -264,7 +263,7 @@ export function SessionPanes(props: Props) {
   const revealPane = (id: number) => {
     const el = viewport.current;
     const pane = el?.querySelector<HTMLElement>(`#session-pane-${id}`);
-    if (!el || !pane || narrow) return;
+    if (!el || !pane || view !== 'split') return;
     const target = pane.getBoundingClientRect();
     const visible = el.getBoundingClientRect();
     if (target.left < visible.left || target.right > visible.left + el.clientWidth) el.scrollLeft += target.left - visible.left;
@@ -273,8 +272,8 @@ export function SessionPanes(props: Props) {
 
   useLayoutEffect(() => {
     // Keep its controls under the pointer until the click finishes.
-    if (revealed.current.revision !== layout.reveal || revealed.current.narrow !== narrow) {
-      revealed.current = { revision: layout.reveal, narrow };
+    if (revealed.current.revision !== layout.reveal || revealed.current.view !== view) {
+      revealed.current = { revision: layout.reveal, view };
       revealPane(layout.selected);
     }
     const pending = focusAfter.current;
@@ -284,14 +283,14 @@ export function SessionPanes(props: Props) {
       const selectors = pending.target.split(', ');
       selectors.map(selector => pane?.querySelector<HTMLElement>(selector)).find(Boolean)?.focus({ preventScroll: true });
     }
-  }, [layout.selected, layout.reveal, narrow]);
+  }, [layout.selected, layout.reveal, view]);
 
   return <div className="pane-workspace" data-single={single} data-split={panes.length > 1} data-tab-drag={tabDrag.drag ? true : undefined}>
     <div ref={viewport} className="pane-viewport" tabIndex={overflow ? 0 : undefined} role="region" aria-label="会话分屏区域">
       <span className="session-sr-only" aria-live="polite">{moved}</span>
       <div className="pane-canvas" style={single ? undefined : { width: overflow ? width : '100%', height: height > size.height ? height : '100%' }}>
         {items.map(item => <div key={item.node.id} className="pane-placement" style={item.rect}
-          hidden={narrow && item.node.id !== layout.selected}>
+          hidden={view !== 'split' && item.node.id !== layout.selected}>
           {'length' in item ? <PaneDivider node={item.node} length={item.length} origin={item.origin} dispatch={dispatch} />
             : <ConversationPane {...props} pane={item.node} panes={panes} focusAfter={focusAfter} move={move} tabDrag={tabDrag} />}
         </div>)}

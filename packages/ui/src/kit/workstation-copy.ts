@@ -372,7 +372,6 @@ export const WORKSTATION_COPY = {
       'hostop-openssl-missing': '服务器上没有 openssl，无法生成主机的自签证书；请先安装 openssl。',
       'hostop-cert-failed': '无法生成或读取主机的自签证书；请查看服务器的 openssl 配置后重试。',
       'hostop-readiness-timeout': '主机界面在等待期内没有就绪；步骤列表里 pf daemon: 开头的一行是引擎给出的原因。',
-      'hostop-legacy-units-present': '发现旧的 systemd 单元，请先移除后重试。',
       'hostop-start-timeout': '主机在等待期内没有启动；请查看主机日志。',
       'hostop-supervisor-stop-timeout': '看管进程在等待期内没有停止；请查看主机日志。',
     } as Record<string, string>,

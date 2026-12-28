@@ -161,8 +161,7 @@ export function SettingsDevices({ connected }: { connected: boolean }) {
       </>}
       {phone || !list ? <SettingBlock>
         <h4 className="pf-settings-subhead">已添加的手机</h4>
-        {!list ? (readError?.status === 404 ? <p className="pf-settings-note" role="note">此主机版本过旧，不支持添加手机。请先更新主机。</p>
-          : <ReadState loading={loading} error={readError?.message ?? '无法读取手机列表。'} what="手机列表" onRetry={() => void read()} />)
+        {!list ? <ReadState loading={loading} error={readError?.message ?? '无法读取手机列表。'} what="手机列表" onRetry={() => void read()} />
           : <DeviceRows list={list} pending={pending === 'remove'} onRemove={removing.ask} />}
       </SettingBlock> : <DesktopRows list={list} pending={pending === 'remove'} onRemove={removing.ask} />}
       {shown && <SettingBlock><div ref={reveal} className="pf-settings-panel pf-settings-devices-pair" role="group" aria-label="配对二维码">

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { DebugSessionRow, DebugSnapshot } from '@polyforge/contract';
 import {
-  copyJson, debugIssues, debugVerdict, emptyServerReading, hostNow, parseDebugSnapshot, pollAnswered, pollCancelled, pollFailed,
+  copyJson, debugIssues, debugVerdict, emptyServerReading, hostNow, pollAnswered, pollCancelled, pollFailed,
   pollStarted, streamState,
 } from '../src/host/debug/debug-state.ts';
 import type { DebugInput, DebugIssue, DebugWiring, ServerReading } from '../src/host/debug/debug-state.ts';
@@ -83,7 +83,7 @@ test('the poll: one issue at most, by its last outcome, slow before it times out
   assert.deepEqual(failed('login').map(item => [item.id, item.tone]), [['poll-login', 'error']]);
   assert.deepEqual(failed('http', 500).map(item => item.id), ['poll-http']);
   assert.match(failed('http', 500)[0].text, /HTTP 500/);
-  assert.match(failed('http', 404)[0].text, /HTTP 404（主机版本不提供调试快照）/);
+  assert.equal(failed('http', 404)[0].text, '主机返回 HTTP 404');
   assert.deepEqual(failed('network').map(item => [item.id, item.tone]), [['poll-network', 'error']]);
   assert.deepEqual(failed('invalid').map(item => [item.id, item.tone]), [['poll-invalid', 'error']]);
 });
@@ -239,29 +239,6 @@ test('errors come first, then warnings, each in the table order; the verdict rea
   const waiting = quiet({ server: emptyServerReading });
   assert.deepEqual(ids(waiting), []);
   assert.equal(debugVerdict(waiting, []).text, '等待主机…');
-});
-
-test('only an answer of the snapshot shape is read, rebuilt field by field: unknown fields are dropped', { timeout: 5_000 }, () => {
-  const value = snapshot();
-  const extended = structuredClone(value) as unknown as Record<string, any>;
-  extended.extra = 'CANARY';
-  extended.service.secret = 'CANARY';
-  extended.streams.mine[0].id = streamId;
-  extended.sessions.rows[0].title = 'CANARY';
-  extended.sessions.rows[0].busy.other = true;
-  extended.holds.other = true;
-  extended.holds.writes.oldest = { route: '/api/agent/:id', since: now - 1_000, path: 'CANARY' };
-  value.holds.writes.oldest = { route: '/api/agent/:id', since: now - 1_000 };
-  const parsed = parseDebugSnapshot(extended);
-  assert.deepEqual(parsed, value);
-  assert.ok(!JSON.stringify(parsed).includes('CANARY') && !JSON.stringify(parsed).includes(streamId));
-  for (const broken of [null, [], { ...value, version: 2 }, { ...value, now: -1 }, { ...value, streams: { ...value.streams, mine: [{}] } },
-    { ...value, holds: undefined }, { ...value, holds: { ...value.holds, github: 'yes' } },
-    { ...value, holds: { ...value.holds, writes: { count: 1, oldest: { route: '/api/agent/abc def', since: now } } } },
-    { ...value, sessions: { rows: [{ ...row('x'), locked: undefined }], omitted: 0 } },
-    { ...value, sessions: { rows: [{ ...row('x'), runtime: 'flying' }], omitted: 0 } }, { ...value, terminals: undefined }]) {
-    assert.equal(parseDebugSnapshot(broken), null);
-  }
 });
 
 test('the copy: a versioned object with the session ids, no title, no stream id, no path', { timeout: 5_000 }, () => {

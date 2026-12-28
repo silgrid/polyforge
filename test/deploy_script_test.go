@@ -478,9 +478,8 @@ func TestDeployBackupRetentionFailedRunsNotCounted(t *testing.T) {
 	d := newReadyWorld(t)
 	srv := filepath.Join(d.w, "srv", "data")
 	seedBackups(t, srv, true, "aihub-backup-v2.0.0-20260101T000000Z", "aihub-backup-v2.1.0-20260201T000000Z")
-	orphan := filepath.Join(srv, "aihub", "memory", "p", "mem_x", "memory.md")
+	d.sqlOn(bareMemory) // step 4 never verifies the backup
 	for i := 0; i < 2; i++ {
-		wf(t, orphan, "orphan\n", 0o644) // step 4 never verifies the backup
 		out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0")
 		if exitCode(err) != 1 {
 			t.Fatalf("run %d: want exit 1 at step 4, got %v\n%s", i, err, out)
@@ -491,9 +490,7 @@ func TestDeployBackupRetentionFailedRunsNotCounted(t *testing.T) {
 	if len(failed) != 2 {
 		t.Fatalf("failed runs left %v, want two backup dirs", failed)
 	}
-	if err := os.Remove(orphan); err != nil {
-		t.Fatal(err)
-	}
+	d.sqlOn("delete from memories")
 	out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0")
 	if err != nil {
 		t.Fatalf("deploy failed: %v\n%s", err, out)
@@ -540,8 +537,8 @@ func TestDeployBackupRetentionDryRunAndUnverified(t *testing.T) {
 		t.Errorf("dry-run must name the backups it would delete and the --confirm-prune that allows it:\n%s", out)
 	}
 
-	// A memory file without its row fails step 4, so the backup is never verified.
-	wf(t, filepath.Join(srv, "aihub", "memory", "p", "mem_x", "memory.md"), "orphan\n", 0o644)
+	// An active memory without content fails step 4, so the backup is never verified.
+	d.sqlOn(bareMemory)
 	out, err = d.run("", "v2.3.0", "--confirm", "v2.3.0", "--confirm-prune", retentionPrune)
 	if exitCode(err) != 1 {
 		t.Fatalf("want exit 1 at step 4, got %v\n%s", err, out)
@@ -572,65 +569,33 @@ func TestDeployRefusesNonPlainPaths(t *testing.T) {
 	}
 }
 
-// dbOnlyMemories adds the memories columns the step-4 check reads, one filled row, and rows without content.
-func (d *deployWorld) dbOnlyMemories(rows ...nullRow) {
+// sqlOn runs one statement on the server's database.
+func (d *deployWorld) sqlOn(stmt string) {
 	d.t.Helper()
-	py := `import sqlite3,sys
-c=sqlite3.connect(sys.argv[1])
-for col in ("content text", "status text", "authority_path text"): c.execute("alter table memories add column " + col)
-c.execute("insert into memories(id, content, status, authority_path) values (1, 'doc', 'active', 'memory/p/mem_1')")
-for i, st in enumerate(sys.argv[2:]): c.execute("insert into memories(id, status, authority_path) values (?, ?, ?)", (i + 2, st, "memory/p/mem_%d" % (i + 2)))
-c.commit()`
-	data := filepath.Join(d.w, "srv", "data", "aihub")
-	args := []string{"-I", "-c", py, filepath.Join(data, "aihub.db")}
-	for i, r := range rows {
-		args = append(args, r.status)
-		if r.withFile {
-			wf(d.t, filepath.Join(data, "memory", "p", fmt.Sprintf("mem_%d", i+2), "memory.md"), "doc\n", 0o644)
-		}
-	}
-	if out, err := exec.Command("python3", args...).CombinedOutput(); err != nil {
-		d.t.Fatalf("memories fixture: %v\n%s", err, out)
+	py := "import sqlite3,sys\nc=sqlite3.connect(sys.argv[1])\nc.execute(sys.argv[2])\nc.commit()"
+	db := filepath.Join(d.w, "srv", "data", "aihub", "aihub.db")
+	if out, err := exec.Command("python3", "-I", "-c", py, db, stmt).CombinedOutput(); err != nil {
+		d.t.Fatalf("%s: %v\n%s", stmt, err, out)
 	}
 }
 
-type nullRow struct {
-	status   string
-	withFile bool
-}
+const bareMemory = "insert into memories(id, status) values (3, 'active')"
 
-// A row without content passes when the backup holds its file (a rollback to an older aihub wrote it, and the new one fills it
-// in) or when it is redacted, which is never served.
-func TestDeployConsistencyDBOnlyMemories(t *testing.T) {
+// A redacted memory may lack its content, as it is never served; an active one without it stops the deploy.
+func TestDeployStopsOnActiveMemoryWithoutContent(t *testing.T) {
 	d := newReadyWorld(t)
-	d.dbOnlyMemories()
-	wf(t, filepath.Join(d.w, "srv", "data", "aihub", "memory", "p", "mem_x", "memory.md"), "left over\n", 0o644)
+	d.sqlOn("insert into memories(id, content, status) values (1, 'doc', 'active'), (2, null, 'redacted')")
 	out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0")
 	if err != nil {
-		t.Fatalf("deploy failed: %v\n%s", err, out)
-	}
-	if !strings.Contains(out, "snapshot memories rows without content: 0") || strings.Contains(out, "memory.md files in the backup:") {
-		t.Errorf("step 4 did not check the content column:\n%s", out)
+		t.Fatalf("deploy with a redacted row failed: %v\n%s", err, out)
 	}
 
 	d = newReadyWorld(t)
-	d.dbOnlyMemories(nullRow{"active", true}, nullRow{"redacted", false})
+	d.sqlOn("insert into memories(id, content, status) values (1, 'doc', 'active'), (2, null, 'redacted')")
+	d.sqlOn(bareMemory)
 	out, err = d.run("", "v2.3.0", "--confirm", "v2.3.0")
-	if err != nil {
-		t.Fatalf("deploy with fillable / redacted rows failed: %v\n%s", err, out)
-	}
-	if !strings.Contains(out, "every active row without content has its memory.md in the backup") {
-		t.Errorf("step 4 did not check the files of rows without content:\n%s", out)
-	}
-
-	d = newReadyWorld(t)
-	d.dbOnlyMemories(nullRow{"active", true}, nullRow{"active", false})
-	out, err = d.run("", "v2.3.0", "--confirm", "v2.3.0")
-	if exitCode(err) != 1 || !strings.Contains(out, "1 active memories rows have neither content nor a memory.md in the backup (3)") {
+	if exitCode(err) != 1 || !strings.Contains(out, "1 active memories rows have no content (3)") {
 		t.Fatalf("want exit 1 at step 4 naming row 3, got %v\n%s", err, out)
-	}
-	if strings.Contains(out, "delete the row") {
-		t.Errorf("step 4 advises deleting rows:\n%s", out)
 	}
 	if strings.Contains(d.logOf("log-docker"), "stop -t") {
 		t.Errorf("the service was stopped although step 4 refused:\n%s", d.logOf("log-docker"))

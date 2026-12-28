@@ -1,7 +1,6 @@
 // Ed25519 over METHOD\nPATH\nsha256hex(body)\nTIMESTAMP\nMACHINE_ID\nNONCE, sent in the X-PF-* headers. AIHub (Go)
 // verifies, so the string must equal Go's: conformance/tables/machinesign*-vectors.json hold both sides to it. The
-// nonce is fresh per request, because Ed25519 is deterministic and AIHub refuses a repeat; an empty nonce builds the
-// five-line form AIHub still accepts from older hosts, never sent here.
+// nonce is fresh per request, because Ed25519 is deterministic and AIHub refuses a repeat.
 // PATH is the URL path only: query parameters are not covered. A Uint8Array is raw bytes, as a decoded path need not be
 // UTF-8. The timestamp is unix seconds.
 
@@ -31,13 +30,10 @@ function int64(ts: number | bigint): bigint {
   return b;
 }
 
-/** An empty nonce is the five-line form. */
 export function canonical(method: GoBytes, path: GoBytes, body: Uint8Array | null | undefined, timestamp: number | bigint, machineID: GoBytes, nonce: string): Buffer {
   const sum = createHash('sha256').update(bytes(body)).digest('hex');
   const nl = Buffer.from('\n');
-  const parts = [bytes(method), nl, bytes(path), nl, Buffer.from(sum), nl, Buffer.from(int64(timestamp).toString()), nl, bytes(machineID)];
-  if (nonce !== '') parts.push(nl, Buffer.from(nonce, 'utf8'));
-  return Buffer.concat(parts);
+  return Buffer.concat([bytes(method), nl, bytes(path), nl, Buffer.from(sum), nl, Buffer.from(int64(timestamp).toString()), nl, bytes(machineID), nl, bytes(nonce)]);
 }
 
 const PKCS8_ED25519 = Buffer.from('302e020100300506032b657004220420', 'hex');

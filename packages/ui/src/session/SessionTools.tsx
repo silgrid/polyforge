@@ -13,7 +13,6 @@ import { WorkingLine } from './TurnActivity.tsx';
 import type { RunningCall, TurnActivity } from './TurnActivity.tsx';
 import { CardWorktree } from './SubagentWorktree.tsx';
 import { ShowThinking } from './SessionMessage.tsx';
-import { RowView, type RowRenderers } from '@polyforge/ui/session';
 import { isAnchor, layoutTurns, processLabel, wakeLabel } from './session-turns.ts';
 import type { WakeCause } from './session-turns.ts';
 import type { ToolRun, ToolRuns } from './tool-runs.ts';
@@ -508,12 +507,6 @@ export const SessionTools = memo(function SessionTools({ runs, history, live, ar
     ...(message.model ? { model: { id: message.model, ...(message.provider ? { provider: message.provider } : {}) } } : {}),
   });
 
-  const savedRows: RowRenderers = {
-    notice: notice => notice.source === 'wake' ? null : <NoticeRow notice={notice} target={noticeTarget} onLocate={onLocate} />,
-    tool: run => <ToolCard run={run} inline={false} settled={!reporting.has(run.key)} open={run.key === latestPlan} />,
-    message: value => renderMessage(value, history.messages.indexOf(value), { switched: false, final: false }),
-  };
-
   // Interleave positioned tools and notices with history without moving text that has no entry ID.
   const rows: Row[] = [];
   const positioned = [
@@ -522,7 +515,8 @@ export const SessionTools = memo(function SessionTools({ runs, history, live, ar
       const at = positions.get(notice.entryId);
       return at === undefined ? [] : [{ at, row: {
         // A `wake` mark only starts a round (session-turns.ts): nothing of it shows.
-        node: <RowView key={`notice:${notice.entryId}`} row={{ kind: 'notice', notice }} render={savedRows} />,
+        node: notice.source === 'wake' ? null
+          : <NoticeRow key={`notice:${notice.entryId}`} notice={notice} target={noticeTarget} onLocate={onLocate} />,
         notice, role: 'notice' as const, key: notice.entryId, timestamp: notice.timestamp,
         ...(noticeFailed(notice) ? { failed: true } : {}),
         ...(notice.source === 'compaction' ? { compaction: true } : notice.source === 'error' ? { error: true } : notice.source === 'account' ? { account: true } : {}),
@@ -553,9 +547,7 @@ export const SessionTools = memo(function SessionTools({ runs, history, live, ar
 
   const latestPlan = rows.findLast(row => row.run && planItems(row.run))?.run?.key;
   const card = (run: ToolRun, inline: boolean) =>
-    !inline && 'entryId' in run && run.status !== 'running'
-      ? <RowView key={`tool:${run.key}`} row={{ kind: 'tool', tool: run as History['tools'][number] }} render={savedRows} />
-      : <ToolCard key={`tool:${run.key}`} run={run} inline={inline} settled={!reporting.has(run.key)} open={run.key === latestPlan} />;
+    <ToolCard key={`tool:${run.key}`} run={run} inline={inline} settled={!reporting.has(run.key)} open={run.key === latestPlan} />;
   function renderRows(list: Row[], { switched, final }: { switched?: ReadonlySet<Row>; final?: Row } = {}) {
     const nodes: ReactNode[] = [];
     for (let index = 0; index < list.length; index++) {
@@ -572,9 +564,7 @@ export const SessionTools = memo(function SessionTools({ runs, history, live, ar
       } else if (message) {
         const value = row === final && row.thinking ? answerView(message.value).answer : message.value;
         const look = { switched: Boolean(switched?.has(row)), final: row === final };
-        nodes.push(value.entryId === undefined ? renderMessage(value, message.index, look) :
-          <RowView key={value.entryId} row={{ kind: 'message', message: value as Message & { entryId: string } }}
-            render={{ ...savedRows, message: item => renderMessage(item, message.index, look) }} />);
+        nodes.push(renderMessage(value, message.index, look));
       } else if (!run) {
         nodes.push(node);
       } else if (run.agent) {

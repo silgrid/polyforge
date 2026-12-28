@@ -11,7 +11,6 @@
     "./execution": "./src/execution/index.ts",
     ".": "./src/index.ts",
     "./kit": "./src/kit/index.ts",
-    "./session": "./src/session/index.ts",
     "./session/account": "./src/session/account/index.ts",
     "./session/connection": "./src/session/connection/index.ts",
     "./session/list": "./src/session/list/index.ts",

@@ -354,17 +354,7 @@ test('both accounts resume a dead operation automatically', async () => {
   }
 });
 
-test('legacy systemd units fail preflight, tools no longer need sudo, and host.json ownership decides the owner check', async () => {
-  const f = fixture();
-  const base = f.deps.exec;
-  f.deps.exec = async (argv, stdin) => {
-    if (argv[0] === 'test' && argv[1] === '-e' && argv.includes('/etc/systemd/system/polyforge-aihub.service')) return { code: 0, stdout: '', stderr: '' };
-    return base(argv, stdin);
-  };
-  const legacy = await new NativeRemote(f.deps).preflight(undefined, { full: true });
-  assert.equal(legacy.checks.find(row => row.id === 'legacy-units')?.status, 'fail');
-  assert.equal(legacy.checks.find(row => row.id === 'legacy-units')?.message, '发现旧的 systemd 单元，请先移除后重试。');
-  assert.equal(legacy.checks.some(row => row.id === 'systemd' || row.id === 'wsl' || row.id === 'detach'), false);
+test('missing tools fail preflight without asking for sudo, and host.json ownership decides the owner check', async () => {
   const tools = fixture();
   const toolsBase = tools.deps.exec;
   let toolsProbe = '';
@@ -467,7 +457,7 @@ test('an unsupported system still fails closed', async () => {
   f.deps.exec = (argv, stdin) => argv[0] === 'getconf' ? Promise.resolve({ code: 0, stdout: 'glibc 2.27', stderr: '' }) : exec(argv, stdin);
   const flow = new NativeRemote(f.deps);
   const check = await flow.preflight(undefined, { full: true });
-  assert.deepEqual(check.checks.map(row => row.id), ['linux', 'root', 'glibc', 'tools', 'git', 'owner', 'legacy-units', 'ports', 'disk', 'channel']);
+  assert.deepEqual(check.checks.map(row => row.id), ['linux', 'root', 'glibc', 'tools', 'git', 'owner', 'ports', 'disk', 'channel']);
   assert.deepEqual(check.checks.filter(row => row.status === 'fail').map(row => row.id), ['glibc']);
   await assert.rejects(flow.start({ kind: 'install', version, address: installAddress }));
   assert.deepEqual(f.order, []);
@@ -812,7 +802,7 @@ const installHead = (account: boolean) => [
   checkRow('linux', 'pass', 'Linux amd64 已支持。'),
   account ? checkRow('account', 'pass', 'SSH 已以 fixture 登录。') : checkRow('root', 'pass', 'SSH 已以 root 登录。'),
   checkRow('glibc', 'pass', 'glibc 满足要求。'), checkRow('tools', 'pass', '安装工具齐全。'), checkRow('git', 'warn', '建议安装 Git。'),
-  checkRow('owner', 'pass', '主机文件归属正确。'), checkRow('legacy-units', 'pass', '没有旧的 systemd 单元。')];
+  checkRow('owner', 'pass', '主机文件归属正确。')];
 const installTail = (channelStatus: 'pass' | 'warn') => [
   checkRow('ports', 'pass', '将使用 8443、8444（AIHub 8420）。'), checkRow('disk', 'pass', '安装与状态磁盘各有至少 1 GiB 空间。'),
   channelStatus === 'pass' ? checkRow('channel', 'pass', '已读取更新频道。') : checkRow('channel', 'warn', '暂时连不上更新频道，无法列出可安装版本。')];
@@ -858,7 +848,7 @@ async function streamed(f: ReturnType<typeof fixture>, account: { user: string; 
 }
 
 test('install preflight streams each item in fixed order and matches the recorded checks', async t => {
-  const rootIds = ['linux', 'root', 'glibc', 'tools', 'git', 'owner', 'legacy-units', 'ports', 'disk'];
+  const rootIds = ['linux', 'root', 'glibc', 'tools', 'git', 'owner', 'ports', 'disk'];
   const scenarios = [
     { name: 'root', run: 'fixture-run-01', baseline: baselineInstallRoot, ids: rootIds, make: () => ({ f: fixture() }) },
     { name: 'conditional rows', run: 'fixture-run-02', baseline: baselineInstallOtherPfChannelFail, ids: rootIds,
@@ -868,7 +858,7 @@ test('install preflight streams each item in fixed order and matches the recorde
         f.deps.catalogue = async () => { throw new Error('offline'); };
         return { f }; } },
     { name: 'ordinary root install', run: 'fixture-run-03', baseline: baselineInstallOrdinaryRootInstall,
-      ids: ['linux', 'account', 'glibc', 'tools', 'git', 'owner', 'legacy-units', 'ports', 'disk'],
+      ids: ['linux', 'account', 'glibc', 'tools', 'git', 'owner', 'ports', 'disk'],
       make: () => ordinaryRootFixture('install') },
   ];
   for (const scenario of scenarios) await t.test(scenario.name, async () => {

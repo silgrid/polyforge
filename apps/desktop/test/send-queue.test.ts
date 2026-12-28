@@ -51,6 +51,22 @@ test('a message put back first goes before the ones queued while it was on its w
   }
 });
 
+test('two windows share one storage: what one sends and removes leaves the other\'s waiting messages in it', { timeout: 5_000 }, () => {
+  const storage = memoryStorage();
+  const stored = () => createSendQueue(storage, () => undefined).all().map(item => item.requestId);
+  const other = createSendQueue(storage, () => undefined);
+  const queue = createSendQueue(storage, () => undefined);
+  queue.add(message('a', 'r-1'));
+  other.add(message('b', 'r-2'));
+  assert.deepEqual(stored().sort(), ['r-1', 'r-2']);
+  other.remove('b', 'r-2');
+  assert.deepEqual(stored(), ['r-1']);
+  queue.update('a', 'r-1', { requestId: 'r-3' });
+  assert.deepEqual(stored(), ['r-3'], 'a new request ID replaces its own');
+  queue.remove('a', 'r-3');
+  assert.equal(storage.items.has('polyforge.sendQueue.v2'), false);
+});
+
 test('a send cut off by a reload goes again with its request ID; a new request ID replaces the old in place', { timeout: 5_000 }, () => {
   const storage = memoryStorage();
   const queue = createSendQueue(storage, () => undefined);
@@ -107,4 +123,16 @@ test('what the composer held goes with its message: removed with it, moved to it
   assert.deepEqual([queue.draft('r-1'), queue.draft('r-2')], [undefined, draft]);
   queue.remove('a', 'r-2');
   assert.equal(queue.draft('r-2'), undefined);
+});
+
+test('a message that goes at once is marked so until it waits again or leaves; a reload forgets the mark', { timeout: 5_000 }, () => {
+  const storage = memoryStorage();
+  const queue = createSendQueue(storage, () => undefined);
+  for (const id of ['r-1', 'r-2']) queue.add(message('a', id), false, undefined, true);
+  queue.update('a', 'r-1', { state: 'sending' });
+  assert.equal(queue.direct('r-1'), true);
+  assert.equal(createSendQueue(storage, () => undefined).direct('r-1'), false);
+  queue.update('a', 'r-1', { state: 'held' });
+  queue.remove('a', 'r-2');
+  assert.deepEqual([queue.direct('r-1'), queue.direct('r-2')], [false, false]);
 });

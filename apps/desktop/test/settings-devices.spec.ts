@@ -14,7 +14,7 @@ type Devices = {
   /** The host certificate's pin, when the fixture plays a remote host serving its own https. */
   pin?: string;
   /** Requests in order: `POST pairing`, `DELETE pairing`, `DELETE <id>`. */
-  calls: string[]; urls: string[]; missing?: boolean;
+  calls: string[]; urls: string[]; unreadable?: boolean;
 };
 
 const lan = 'http://192.168.1.20:30080';
@@ -38,7 +38,7 @@ async function serveDevices(page: Page, state: Devices) {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     const method = request.method();
-    if (state.missing) return route.fulfill({ status: 404, json: { error: 'Not found.' } });
+    if (state.unreadable) return route.fulfill({ status: 500, json: { error: 'x' } });
     if (path === '/api/devices' && method === 'GET') return route.fulfill({ json: { devices: state.devices, max: 32, canPair: state.canPair } });
     if (path === '/api/devices/pairing' && method === 'POST') {
       state.calls.push('POST pairing');
@@ -258,7 +258,7 @@ test('over cleartext HTTP the code says a phone browser cannot use it (only the 
   await expect(panel(page).getByRole('note')).toContainText('手机浏览器不能用此码登录（只有安卓 App 可以）：要用 iPhone 或手机浏览器，请用主机的 ts.net 地址打开此页，再重新生成。');
 });
 
-test('a phone\'s own page cannot add another phone and marks itself; an older host says it cannot pair @host30', async ({ page }, testInfo) => {
+test('a phone\'s own page cannot add another phone and marks itself @host30', async ({ page }, testInfo) => {
   await open(page, { canPair: false, devices: [row('0011223344556677', 'Galaxy S24', { current: true })] });
   await expect(block(page).getByRole('button', { name: '添加手机' })).toHaveCount(0);
   await expect(block(page).getByRole('note')).toHaveText('只有用主机密钥登录的页面能添加手机。');
@@ -268,10 +268,11 @@ test('a phone\'s own page cannot add another phone and marks itself; an older ho
   await self.getByRole('button', { name: '移除 Galaxy S24', exact: true }).click();
   await expect(page.getByRole('dialog', { name: '移除「Galaxy S24」？' })).toContainText('这是此设备：移除后此页也会退出。');
   await page.getByRole('dialog', { name: '移除「Galaxy S24」？' }).getByRole('button', { name: '取消' }).click();
+});
 
-  await page.unrouteAll({ behavior: 'ignoreErrors' });
-  await open(page, { missing: true });
-  await expect(block(page).getByText('此主机版本过旧，不支持添加手机。请先更新主机。')).toBeVisible();
+test('phones that cannot be read say why and can be read again', async ({ page }) => {
+  await open(page, { unreadable: true });
+  await expect(block(page).getByRole('button', { name: '重试' })).toBeVisible();
   await expect(block(page).getByRole('link', { name: '下载安卓 App' })).toBeVisible();
 });
 

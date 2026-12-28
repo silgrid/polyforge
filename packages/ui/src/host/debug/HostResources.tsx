@@ -8,7 +8,7 @@ import { formatBytes } from '@polyforge/ui/kit/browser';
 import { pageFetch } from '@polyforge/ui/kit/requests';
 import { usePoll } from '@polyforge/ui/kit/browser';
 import {
-  addHistory, addReading, defaultWindow, emptySeries, formatClock, formatCores, formatRate, isWindow, limitNote, linePath, parseHostResources, readFailed,
+  addHistory, addReading, defaultWindow, emptySeries, formatClock, formatCores, formatRate, isWindow, limitNote, linePath, readFailed,
   resourcesCopy as copy, resourcesGapSeconds, resourcesPollMs, resourcesPollTimeoutMs, sinceNote,
 } from './resources-state.ts';
 import type { ResourcePoint, ResourceSeries } from './resources-state.ts';
@@ -48,7 +48,7 @@ export function HostResources({ active }: HostResourcesProps) {
         if (!signal.aborted) setSeries(current => readFailed(current, response.status, 'http'));
         return;
       }
-      const read = parseHostResources(await response.json().catch(() => undefined));
+      const read = await response.json().catch(() => undefined) as Resources | undefined;
       if (signal.aborted) return;
       if (read) lastReadAt.current = performance.now();
       setSeries(current => !read ? readFailed(current, null, timeout.aborted ? 'network' : 'invalid')

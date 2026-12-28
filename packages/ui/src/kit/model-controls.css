@@ -1,4 +1,4 @@
-:where(.session-option-anchor) > .session-chip {
+.session-chip {
   display: inline-flex;
   align-items: center;
   justify-content: center;

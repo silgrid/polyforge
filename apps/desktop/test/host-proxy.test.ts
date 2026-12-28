@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { HostPartitions, isTailnetOrigin } from '../src/main/host-proxy.ts';
+import { HostPartitions } from '../src/main/host-proxy.ts';
 import type { PartitionSession, ProxyMode } from '../src/main/host-proxy.ts';
 
 /** A partition's session as far as host-proxy uses it, recording what it was told. */
@@ -42,14 +42,4 @@ test('a partition pinned to a certificate installs its verify proc once; a later
   await partitions.prepare(session, 'https://box.example.com', 'fixture-pinned-cert');
   await partitions.prepare(session, 'https://box.example.com', 'another-cert');
   assert.deepEqual(calls, ['verify:true', 'system']);
-});
-
-test('an origin is tailnet only as https on a *.ts.net host', () => {
-  assert.equal(isTailnetOrigin('https://host.tailnet.ts.net'), true);
-  assert.equal(isTailnetOrigin('https://preview.tailnet.ts.net:8443'), true);
-  assert.equal(isTailnetOrigin('http://host.tailnet.ts.net'), false, 'plain http is not the tailnet host');
-  assert.equal(isTailnetOrigin('https://office.example.com'), false);
-  assert.equal(isTailnetOrigin('https://ts.net'), false, 'the bare suffix is not a host under it');
-  assert.equal(isTailnetOrigin('https://not-ts.net.example.com'), false);
-  assert.equal(isTailnetOrigin('office.example.com'), false, 'not an origin at all');
 });

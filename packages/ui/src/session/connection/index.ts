@@ -1,21 +1,14 @@
-// The page's one connection to one host: its session list, the watches and terminals on the page's event stream, and
-// the topic subscriptions.
-import { hostBackgroundFrame, hostBackgroundLost } from '@polyforge/ui/kit/requests';
-import { connectionLink, type ConnectionLink } from '@polyforge/ui/kit/browser';
+// The page's sessions on the host it is connected to: the list, each view's watch, and what the user does in them.
+import { forwards, HostConnection, hostSwitched } from '@polyforge/ui/kit/browser';
+import type { ChannelListener, ConnectedHost, Forward, PageStream } from '@polyforge/ui/kit/browser';
 import { noteWorkstation, type WorkstationDebug } from '@polyforge/ui/kit/requests';
-import { onHostNotice, PageStream, terminalEvent } from '@polyforge/ui/kit/browser';
-import type { ChannelListener } from '@polyforge/ui/kit/browser';
-import type { Cursor as TopicCursor, Message } from '@polyforge/events';
-import { AnswerLost, CommandOutcomeUnknown, effectiveClaude, errorText, harnessLabel, harnessUsable, HostUnavailable, HttpError, runtimeCapability, TimedOut, TurnRefused, WriteRefused } from '@polyforge/contract';
-import type { Action, Answer, Config, Dialog, Event, EventPacket, Harness, HarnessInstallation, HarnessInstallations, ImageAttachment, Input, Session, TerminalCommand, WorkspaceBinding } from '@polyforge/contract';
-import { agentEvent, jobDispatchChange, randomUuid, record } from '@polyforge/contract';
+import { effectiveClaude, errorText, harnessLabel, harnessUsable, HostRefused, HostUnavailable, HttpError, runtimeCapability, TimedOut, TurnRefused, WriteRefused } from '@polyforge/contract';
+import type { Action, Answer, Config, Dialog, Event, EventPacket, Harness, ImageAttachment, Input, Output, Session } from '@polyforge/contract';
+import { agentEvent, record } from '@polyforge/contract';
 import type { PageConnection } from '@polyforge/contract';
-
 
 /** As many as the host lets one stream watch (apps/station/src/event-stream.ts maxStreamWatches). */
 const maxWatches = 16;
-/** In UTF-8 bytes; must agree with the host's limit (pi-steer.ts). */
-const steerMaxBytes = 8 * 1024;
 
 /** `epoch` and `seq`: the session's journal and the last event of it this watch received. */
 /** `readyAt` is for the 调试 panel (page-debug.ts). */
@@ -25,121 +18,62 @@ type Watch = {
 /** Where a watch that ended stood, for the same token watching again with `resume`. */
 type Cursor = { id: string; epoch: string; seq: number; dialogs: Map<string, Dialog> };
 const maxCursors = 8;
-// The last delay repeats until a stream opens.
-const reopenDelays = [1_000, 2_000, 4_000, 8_000, 10_000];
-const epochPattern = /^[a-f0-9-]{36}$/;
-type TopicWatch = {
-  listeners: Set<() => void>;
-  since?: TopicCursor;
-  channel?: string;
-  retry?: ReturnType<typeof setTimeout>;
-};
 type Active = {
-  key: string;
+  host: ConnectedHost;
   api: PageConnection;
-  /** From connecting, then each harness request; Claude Code runs only by it. */
-  harnesses?: readonly HarnessInstallation[];
   sessions: Map<string, Session>;
   /** Workflow edit sessions this page opened; the session list leaves them out. */
   workflowSessions: Map<string, Session>;
   /** By token: one session may be shown in two places, each with a watch of its own. */
   watches: Map<string, Watch>;
-  /** Opened by the first watch or terminal (page-stream.ts). */
-  stream?: PageStream;
-  terminals: Map<string, PageStream>;
   sending: Set<string>;
   cursors: Map<string, Cursor>;
-  /** Down from a stream lost under its channels until a stream opens again. */
-  link: ConnectionLink;
-  streamDown: boolean;
-  reopenAttempt: number;
-  reopenTimer?: ReturnType<typeof setTimeout>;
-  /** For the 调试 panel's countdown. */
-  reopenDueAt?: number;
 };
 
-function required(value: unknown, max: number, label: string): string {
-  if (typeof value !== 'string' || !value.trim() || value.length > max || value.includes('\0')) {
-    throw new Error(`${label}为空或超过长度限制。`);
-  }
-  return value;
-}
-
-function promptImages(value: ImageAttachment[] | undefined): ImageAttachment[] {
-  if (value === undefined) return [];
-  if (value.length > 4) throw new Error('图片附件无效。');
-  return value;
-}
-
-const denied = (error: unknown) => error instanceof HttpError && error.status >= 400 && error.status < 500;
+const denied = (error: unknown): error is HttpError => error instanceof HttpError && error.status >= 400 && error.status < 500;
 
 /** A Step session whose host is not live yet; an unknown id is a 404. */
 function notRunning(error: unknown): boolean {
   return error instanceof HttpError && error.status === 409 && error.payload.code === 'not-running';
 }
 
-/** Keystrokes, at most 16 KiB a write, or the new size. */
-function terminalCommand(input: { key: string; terminal: string } & TerminalCommand): TerminalCommand {
-  if (input.type === 'input') {
-    if (!input.data || input.data.length > 16 * 1024) throw new Error('终端命令无效。');
-    return { type: 'input', data: input.data };
-  }
-  return { type: 'resize', cols: input.cols, rows: input.rows };
-}
-
-/** An editor's reply is bounded to one message's length. */
-function dialogAnswer(dialog: Dialog, answer: Answer): Answer {
-  if ((dialog.method === 'input' || dialog.method === 'editor') && (answer as { value: string }).value.length > 100_000) {
-    throw new Error('答复与主机的原生请求不匹配。');
-  }
-  return answer;
-}
-
 export class Workstation {
   private active?: Active;
-  private pending?: PageConnection;
+  private readonly connection: HostConnection;
+  private readonly emit: (packet: EventPacket) => void;
   // A lost HTTP response is not permission to submit the same dialog again.
   private readonly attemptedAnswers = new Set<string>();
   private readonly forking = new Set<string>();
-  private readonly topics = new Map<string, TopicWatch>();
 
-  readonly subscribeTopic = (topic: string, refresh: () => void) => {
-    let watch = this.topics.get(topic);
-    if (!watch) {
-      watch = { listeners: new Set() };
-      this.topics.set(topic, watch);
-      if (this.active?.stream) this.watchTopic(this.active.stream, topic, watch);
-      else if (this.active) this.stream(this.active);
-    }
-    const current = watch;
-    current.listeners.add(refresh);
-    return () => {
-      if (!current.listeners.delete(refresh) || current.listeners.size) return;
-      this.topics.delete(topic);
-      clearTimeout(current.retry);
-      if (current.channel) this.active?.stream?.close(current.channel);
-    };
-  };
-
-  private watchTopic(stream: PageStream, topic: string, watch: TopicWatch) {
-    clearTimeout(watch.retry);
-    const channel = watch.channel = randomUuid();
-    const lost = () => {
-      // A stream loss retries all channels through the connection bar, not one timer per view.
-      if (this.active?.stream !== stream || watch.channel !== channel || this.topics.get(topic) !== watch) return;
-      stream.close(channel);
-      watch.retry = setTimeout(() => {
-        if (this.active?.stream === stream) this.watchTopic(stream, topic, watch);
-      }, reopenDelays[0]);
-    };
-    void stream.open('watch', channel, { topics: [topic], since: watch.since }, {
-      lost,
-      event: value => {
-        const { epoch, seq } = value as Message;
-        watch.since = { epoch, seq };
-        for (const refresh of watch.listeners) refresh();
+  constructor(makeApi: (address: string) => PageConnection, emit: (packet: EventPacket) => void) {
+    this.emit = emit;
+    this.connection = new HostConnection(makeApi, {
+      opened: (host, list) => {
+        this.active = { host, api: host.api, sessions: new Map(list.sessions.map(session => [session.id, session])), workflowSessions: new Map(),
+          watches: new Map(), sending: new Set(), cursors: new Map() };
       },
-    }).catch(lost);
+      closed: () => { this.active = undefined; },
+      emit,
+    });
+    noteWorkstation(this);
+  }
+
+  /** For the 调试 panel (page-debug.ts). */
+  debug(): WorkstationDebug | undefined {
+    const host = this.connection.debug();
+    return host && { ...host, watches: [...this.active!.watches.values()].map(watch => ({ id: watch.id, ready: watch.ready, readyAt: watch.readyAt ?? null })) };
+  }
+
+  readonly subscribeTopic: HostConnection['subscribeTopic'] = (topic, refresh) => this.connection.subscribeTopic(topic, refresh);
+
+  close() { this.connection.close(); }
+
+  harnessInstallations(...args: Parameters<HostConnection['harnessInstallations']>) {
+    return this.connection.harnessInstallations(...args);
+  }
+
+  setHarnessRegistry(...args: Parameters<HostConnection['setHarnessRegistry']>) {
+    return this.connection.setHarnessRegistry(...args);
   }
 
   private answerKey(state: Active, watch: Watch, id: string) {
@@ -158,101 +92,44 @@ export class Workstation {
     return watch;
   }
 
-  /** For a request that outlived its connection. */
-  private switched(): Error {
-    return new Error('主机连接已切换。');
-  }
-
-  private readonly makeApi: (address: string) => PageConnection;
-  private readonly emit: (packet: EventPacket) => void;
-
-  constructor(makeApi: (address: string) => PageConnection, emit: (packet: EventPacket) => void) {
-    this.makeApi = makeApi;
-    this.emit = emit;
-    noteWorkstation(this);
-  }
-
-  /** For the 调试 panel (page-debug.ts). */
-  debug(): WorkstationDebug | undefined {
-    const state = this.active;
-    if (!state) return undefined;
-    return {
-      streamDown: state.streamDown, reopenAttempt: state.reopenAttempt, reopenDueAt: state.reopenDueAt ?? null, hasStream: Boolean(state.stream),
-      watches: [...state.watches.values()].map(watch => ({ id: watch.id, ready: watch.ready, readyAt: watch.readyAt ?? null })),
-      terminals: state.terminals.size,
-    };
-  }
-
-  close() {
-    const { active, pending } = this;
-    this.active = this.pending = undefined;
-    if (active) {
-      for (const watch of this.topics.values()) {
-        clearTimeout(watch.retry);
-        watch.channel = watch.since = undefined;
-      }
-      active.watches.clear();
-      active.terminals.clear();
-      clearTimeout(active.reopenTimer);
-      active.link.dispose();
-      active.stream?.end();
-      active.api.close();
-    }
-    pending?.close();
-  }
-
-  async harnessInstallations(key: string, signal: AbortSignal, harness?: Harness, action?: 'update') {
-    return this.harnessRead(key, signal, api => api.harnessInstallations(signal, harness, action));
-  }
-
-  async setHarnessRegistry(key: string, signal: AbortSignal, registry: string) {
-    return this.harnessRead(key, signal, api => api.setHarnessRegistry(signal, registry));
-  }
-
-  /** Its snapshot becomes the connection's. */
-  private async harnessRead(key: string, signal: AbortSignal, send: (api: PageConnection) => Promise<HarnessInstallations>) {
-    const state = this.active;
-    if (!state || state.key !== key) throw this.switched();
-    signal.throwIfAborted();
-    const result = await send(state.api);
-    signal.throwIfAborted();
-    if (this.active !== state) throw this.switched();
-    if (result.kind === 'expired') this.close();
-    else state.harnesses = result.harnesses;
-    return result;
-  }
-
   /** `signal` stops the workspace reads that take one. */
-  async call<A extends Action>(action: A, input: Input<A>, signal?: AbortSignal) {
+  async call<A extends Action>(action: A, input: Input<A>, signal?: AbortSignal): Promise<Output<A>> {
     try {
-      return { ok: true as const, value: await this.perform(action, record(input), signal) };
+      const row = forwards[action];
+      return row ? await this.forward(row, input, signal) : await this.perform(action, record(input)) as Output<A>;
     } catch (error) {
-      return { ok: false as const, error: errorText(error), ...(error instanceof CommandOutcomeUnknown ? { outcome: 'unknown' as const } : {}),
-        ...(error instanceof AnswerLost ? { answerLost: true as const } : {}),
-        ...(error instanceof WriteRefused ? { outcome: 'refused' as const } : {}),
-        ...(error instanceof TurnRefused ? { afterTurn: true as const, ...(error.waitAvailability ? { waitAvailability: true as const } : {}) } : {}),
-        // A read whose own time ran out got no answer either: the page tells both apart from the host's refusals.
-        ...(error instanceof HostUnavailable || error instanceof TimedOut ? { unavailable: true as const } : {}),
-        ...(denied(error) ? { denied: true as const } : {}) };
+      if (denied(error)) throw new HostRefused(error.message, { cause: error });
+      // A read whose own time ran out got no answer either: the page tells both apart from the host's refusals.
+      if (error instanceof TimedOut) throw new HostUnavailable(error.message, { cause: error });
+      throw error;
     }
   }
 
-  private async perform(action: unknown, input: Record<string, unknown>, signal?: AbortSignal) {
+  private current(key: unknown): Active {
+    if (!this.active || key !== this.active.host.key) throw hostSwitched();
+    return this.active;
+  }
+
+  private async forward<A extends Action>(row: Forward<A>, input: Input<A>, signal?: AbortSignal) {
+    const { key, id } = input as { key: string; id?: string };
+    const state = this.current(key);
+    if (row.session) {
+      const session = state.sessions.get(id!) ?? state.workflowSessions.get(id!);
+      if (!session) throw new Error('会话不在当前主机的列表中。');
+      this.requireHarness(state, session.harness);
+    }
+    return this.connection.forward(state.host, row, input, signal);
+  }
+
+  private requireHarness(state: Active, harness: Session['harness']) {
+    const unsupported = runtimeCapability(harness, effectiveClaude('unknown', state.host.harnesses), state.host.harnesses);
+    if (unsupported) throw new Error(unsupported);
+  }
+
+  private async perform(action: Action, input: Record<string, unknown>) {
     if (action === 'disconnect') return this.close();
-    if (action === 'connect') return this.connect(input);
-    const state = this.active;
-    if (!state || input.key !== state.key) throw this.switched();
-    if (action === 'jobs') {
-      const result = await state.api.jobs();
-      if (this.active !== state) throw this.switched();
-      return result;
-    }
-    if (action === 'jobDispatch' || action === 'jobOverride') {
-      const result = action === 'jobDispatch' ? await state.api.jobDispatch(input.wi as string, input.profile as string)
-        : await state.api.jobOverride(input.wi as string, input.profile as string, input.step as string, jobDispatchChange(input.change));
-      if (this.active !== state) throw this.switched();
-      return result;
-    }
+    if (action === 'connect') return this.connection.connect(input as Config);
+    const state = this.current(input.key);
     if (action === 'jobDetail') {
       const detail = await state.api.jobDetail(input.wi as string, input.profile as string).catch(() => null);
       return this.active === state ? detail : null;
@@ -262,12 +139,6 @@ export class Workstation {
       for (const session of list.sessions) state.sessions.set(session.id, session);
       return list;
     }
-    const workspace = this.workspaceAction(state.api, action, input, signal);
-    if (workspace) {
-      const result = await workspace;
-      if (this.active !== state) throw this.switched();
-      return result;
-    }
     if (action === 'unwatch') {
       const watch = state.watches.get(input.watch as string);
       if (!watch) return;
@@ -276,54 +147,34 @@ export class Workstation {
       this.keepCursor(state, watch);
       return;
     }
-    if (action === 'terminalInput' || action === 'closeTerminal') {
-      const terminal = input.terminal as string;
-      const stream = state.terminals.get(terminal);
-      if (action === 'closeTerminal') {
-        const host = input.host as string | undefined;
-        if (stream) {
-          state.terminals.delete(terminal);
-          stream.close(terminal, host);
-        } else if (host) {
-          // Its stream dropped: a stream of this page names it, so the host stops it at once instead of after the
-          // grace.
-          this.stream(state).close(terminal, host);
-        }
-        return;
-      }
-      if (!stream) throw new Error('终端已关闭。');
-      return stream.command(terminal, terminalCommand(input as { key: string; terminal: string } & TerminalCommand));
-    }
+    if (action === 'terminalInput') return this.connection.terminalInput(state.host, input as Input<'terminalInput'>);
+    if (action === 'closeTerminal') return this.connection.closeTerminal(state.host, input as Input<'closeTerminal'>);
     if (action === 'openTerminal') {
-      // Without `id` it starts in the workspace root; with one, in that session's directory or its folder `path`.
-      const session = input.id === undefined ? undefined : state.sessions.get(input.id as string);
-      if (input.id !== undefined && !session) throw new Error('会话不在当前主机的列表中。');
-      return this.openTerminal(state, session, input);
+      const { id, terminal } = input as Input<'openTerminal'>;
+      if (id !== undefined && !state.sessions.has(id)) throw new Error('会话不在当前主机的列表中。');
+      if (state.watches.has(terminal)) throw new Error('终端标识无效或已被使用。');
+      return this.connection.openTerminal(state.host, input as Input<'openTerminal'>);
     }
-    const claude = effectiveClaude('unknown', state.harnesses);
     if (action === 'create') {
       const harness = input.harness as Harness;
-      const installation = state.harnesses?.find(row => row.id === harness);
+      const installation = state.host.harnesses?.find(row => row.id === harness);
       if (installation && !harnessUsable(installation)) {
         throw new Error(`${harnessLabel(installation.id)} 尚未就绪，请查看模型设置中的安装状态。`);
       }
-      const unsupported = runtimeCapability(harness, claude, state.harnesses);
-      if (unsupported) throw new Error(unsupported);
-      const cwd = required(input.cwd, 4096, '工作目录').trim();
-      if (!cwd.startsWith('/') && !/^(?:[A-Za-z]:[\\/]|\\\\)/.test(cwd)) throw new Error('请输入主机上的绝对路径。');
-      const session = await state.api.create(harness, cwd);
+      this.requireHarness(state, harness);
+      const session = await state.api.create(harness, (input.cwd as string).trim());
       state.sessions.set(session.id, session);
       return session;
     }
     if (action === 'butlerSession') {
       const session = await state.api.butlerSession(input.cell as string, input.project as string, input.wi as string);
-      if (this.active !== state) throw this.switched();
+      if (this.active !== state) throw hostSwitched();
       state.sessions.set(session.id, session);
       return session;
     }
     if (action === 'ensureWorkflowSession') {
       const session = await state.api.ensureWorkflowSession({ id: input.id as string, harness: input.harness as Harness });
-      if (this.active !== state) throw this.switched();
+      if (this.active !== state) throw hostSwitched();
       state.workflowSessions.set(session.id, session);
       return session;
     }
@@ -331,14 +182,8 @@ export class Workstation {
     const listed = state.sessions.get(id);
     const workflow = listed ? undefined : state.workflowSessions.get(id);
     const session = listed ?? workflow;
-    // Step sessions are not in the session list: history, background work's log and transcript, status and watch
-    // address them directly, while interactive actions need a listed session or a workflow session this page ensured.
-    if (action === 'history') {
-      return state.api.history(id, input.before as string | undefined, input.tail as number | undefined,
-        input.from as string | undefined);
-    }
-    if (action === 'backgroundOutput') return state.api.backgroundOutput(id, input.taskId as string, input.before as number | undefined);
-    if (action === 'backgroundTranscript') return state.api.backgroundTranscript(id, input.taskId as string);
+    // Step sessions are not in the session list: status and watch address them directly, while interactive actions need
+    // a listed session or a workflow session this page ensured.
     if (action === 'status') {
       if (session) return state.api.status(session.id);
       try { return await state.api.status(id); }
@@ -358,13 +203,13 @@ export class Workstation {
       if (known?.id === id) return;
       // Events and unwatch are routed by token alone.
       if (known) throw new Error('事件流标识已被另一会话使用。');
-      if (state.terminals.has(token)) throw new Error('事件流标识已被终端使用。');
+      if (state.host.terminals.has(token)) throw new Error('事件流标识已被终端使用。');
       if (state.watches.size >= maxWatches) throw new Error(`同时订阅的会话已达上限（${maxWatches} 个）。`);
       // The same token watching again after its watch was lost catches up from where it stood.
       const cursor = input.resume === true ? state.cursors.get(token) : undefined;
       state.cursors.delete(token);
       const from = cursor?.id === id ? cursor : undefined;
-      const stream = this.stream(state);
+      const stream = this.connection.stream(state.host);
       const watch: Watch = { token, id, stream, ready: false, dialogs: from?.dialogs ?? new Map(),
         ...(from && { epoch: from.epoch, seq: from.seq }) };
       state.watches.set(token, watch);
@@ -395,9 +240,7 @@ export class Workstation {
       return;
     }
     if (action === 'renameSession') {
-      const name = input.name as string;
-      if (name.length > 1_000) throw new Error('会话名称无效。');
-      const renamed = await state.api.updateSession(session.id, { name });
+      const renamed = await state.api.updateSession(session.id, { name: input.name as string });
       if (this.active === state) state.sessions.set(session.id, { ...session, title: renamed });
       return renamed;
     }
@@ -415,8 +258,7 @@ export class Workstation {
       await state.api.updateSession(session.id, { seenAt: input.at as number });
       return;
     }
-    const unsupported = runtimeCapability(session.harness, claude, state.harnesses);
-    if (unsupported) throw new Error(unsupported);
+    this.requireHarness(state, session.harness);
     if (action === 'fork') {
       if (session.archived || session.harness === 'unknown') throw new Error('只读会话无法创建分支。');
       const forkKey = JSON.stringify([state.api.origin, session.id]);
@@ -424,7 +266,7 @@ export class Workstation {
       this.forking.add(forkKey);
       try {
         const lease = await state.api.status(session.id);
-        if (this.active !== state) throw this.switched();
+        if (this.active !== state) throw hostSwitched();
         if (lease.running || lease.awaiting) throw new Error('会话当前不空闲，请等到会话空闲后再创建分支。');
         const forked = await state.api.fork(session.id, input.entryId as string, session.harness);
         if (this.active === state) state.sessions.set(forked.id, forked);
@@ -437,13 +279,13 @@ export class Workstation {
         if (session.archived) throw new Error('归档会话无法调整模型与 Effort。');
         const result = action === 'harnessOptions' ? await state.api.harnessOptions(session.id, input.catalog === true)
           : await state.api.configureHarness(session.id, input.change);
-        if (this.active !== state) throw this.switched();
+        if (this.active !== state) throw hostSwitched();
         return result;
       }
       case 'sessionCommands': {
         if (session.archived) throw new Error('归档会话没有可用的命令。');
         const result = await state.api.sessionCommands(session.id);
-        if (this.active !== state) throw this.switched();
+        if (this.active !== state) throw hostSwitched();
         return result;
       }
       case 'send': {
@@ -452,51 +294,23 @@ export class Workstation {
         const { requestId, retry, images, text, delivery, editOf } = input as {
           requestId?: string; retry?: true; images?: ImageAttachment[]; text: string;
           delivery?: 'steer' | 'followUp'; editOf?: string };
-        const attached = promptImages(images);
-        if (text.length > 100_000 || text.includes('\0') || (!text.trim() && !attached.length)) {
-          throw new Error('请输入消息或添加图片。');
-        }
-        if (delivery !== undefined && delivery !== 'steer' && !(delivery === 'followUp' && session.harness === 'pi')) {
-          throw new Error('当前 Harness 不支持这种投递方式。');
-        }
-        if (editOf !== undefined && delivery !== undefined) throw new Error('要编辑的消息标识无效。');
         if (state.sending.has(session.id)) throw new Error('消息正在提交。');
         state.sending.add(session.id);
         try {
           // A resend of an unknown outcome is not checked: if the first one ran, the session moved on, and the host
           // answers the request ID as it did then.
           if (retry !== true) {
-            // A lease read that got no answer in time is the network's, as one that got none at all: nothing was sent.
-            const lease = await state.api.status(session.id).catch((error: unknown) => {
-              throw error instanceof TimedOut ? new HostUnavailable(error.message, { cause: error }) : error;
-            });
+            const lease = await state.api.status(session.id);
             // Subscribed anew meanwhile: nothing was sent either, and the queue sends it again.
             if (!watch.ready || !this.isCurrent(state, watch)) throw new HostUnavailable('当前会话的事件流已断开或切换。');
-            if (lease.awaiting || (delivery === undefined ? lease.running : !lease.running)) throw new Error('会话状态已变化，请先核对当前运行状态。');
+            if (lease.awaiting || (delivery === undefined ? lease.running : !lease.running)) throw new TurnRefused('会话状态已变化，请先核对当前运行状态。');
           }
           await state.api.command(session.id, {
-            type: 'prompt', message: text, ...(attached.length ? { images: attached } : {}),
+            type: 'prompt', message: text, ...(images?.length ? { images } : {}),
             ...(delivery ? { streamingBehavior: delivery } : {}), ...(editOf !== undefined ? { editOf } : {}),
           }, requestId);
         } finally { state.sending.delete(session.id); }
         return;
-      }
-      case 'stopBackground':
-      case 'detachAgent':
-      case 'steerBackground':
-      case 'subagentWorktree':
-      case 'removeSubagentWorktree': {
-        // The Pi extensions' ids: one plain path segment (pi-extensions/PROTOCOL.md §3).
-        const taskId = input.taskId as string;
-        if (action === 'stopBackground') return state.api.stopBackground(session.id, taskId);
-        if (action === 'detachAgent') return state.api.detachAgent(session.id, taskId);
-        if (action === 'steerBackground') {
-          const message = (input.message as string).trim();
-          if (!message || new TextEncoder().encode(message).length > steerMaxBytes) throw new Error(`插话内容需为 1–${steerMaxBytes} 字节的文字。`);
-          return state.api.steerBackground(session.id, taskId, message);
-        }
-        if (action === 'subagentWorktree') return state.api.subagentWorktree(session.id, taskId);
-        return state.api.removeSubagentWorktree(session.id, taskId);
       }
       case 'resume': {
         this.watched(state, session.id, input.watch);
@@ -506,7 +320,7 @@ export class Workstation {
       }
       case 'stop': {
         if (!(await state.api.status(session.id)).running) return 'idle';
-        if (this.active !== state) throw this.switched();
+        if (this.active !== state) throw hostSwitched();
         await state.api.command(session.id, { type: 'abort' });
         return 'requested';
       }
@@ -522,12 +336,11 @@ export class Workstation {
           return dialog;
         };
         const dialog = pending();
-        const answer = dialogAnswer(dialog, input.answer as Answer);
         const lease = await state.api.status(session.id);
         if (!lease.awaiting || pending() !== dialog) throw new Error('主机已不再等待此请求。');
         this.attemptedAnswers.add(attempt);
         try {
-          await state.api.command(session.id, { type: 'extension_ui_response', id: requestId, ...answer });
+          await state.api.command(session.id, { type: 'extension_ui_response', id: requestId, ...(input.answer as Answer) });
         } catch (error) {
           // Refused at the host's login check (the page client's command): it recorded nothing, so the answer may go again.
           if (error instanceof WriteRefused) this.attemptedAnswers.delete(attempt);
@@ -536,95 +349,6 @@ export class Workstation {
         return;
       }
     }
-  }
-
-  /** Undefined for any other action. */
-  private workspaceAction(api: PageConnection, action: unknown, input: Record<string, unknown>, signal?: AbortSignal) {
-    switch (action) {
-      case 'workspaces': return api.workspaces(signal);
-      case 'registerWorkspace':
-      case 'deregisterWorkspace': return api[action](input.path as string);
-      case 'renameWorkspace': {
-        const name = (input.name as string).trim();
-        if (!name || name.length > 64 || /\p{Cc}/u.test(name)) throw new Error('名称须为 1–64 个字符，且不含控制字符。');
-        return api.renameWorkspace(input.path as string, name);
-      }
-      case 'setWorkspaceDisabled': return api.setWorkspaceDisabled(input.path as string, input.disabled as boolean);
-      case 'initWorkspace': return api.initWorkspace(input.path as string, input.profile as string | null);
-      case 'workspaceProjects': return api.workspaceProjects(input.profile as string, signal);
-      case 'bindWorkspace': return api.bindWorkspace(input as WorkspaceBinding);
-      case 'browseWorkspace': return api.browseWorkspace(input.path as string | undefined, input.hidden === true, signal);
-      case 'createWorkspaceFolder': return api.createWorkspaceFolder(input.parent as string, input.name as string, input.hidden === true);
-      case 'renameWorkspaceFolder': return api.renameWorkspaceFolder(input.path as string, input.name as string, input.hidden === true);
-      case 'deleteWorkspaceFolder': return api.deleteWorkspaceFolder(input.path as string);
-      default: return undefined;
-    }
-  }
-
-  private async connect(input: Record<string, unknown>) {
-    const config = input as Config;
-    required(config.address, 2048, '主机地址');
-    if (config.auth === 'cookie') required(config.password, 4096, '密码');
-    const api = this.makeApi(config.address);
-    this.close();
-    this.pending = api;
-    try {
-      await api.authenticate(config);
-      const list = await api.list();
-      // Whether Claude Code can run comes from the harness snapshot; without one it stays unknown (read-only Claude sessions).
-      const snapshot = await api.harnessInstallations(AbortSignal.timeout(15_000)).catch(() => undefined);
-      const harnesses = snapshot?.kind === 'snapshot' ? snapshot.harnesses : undefined;
-      if (this.pending !== api) throw this.switched();
-      const key = randomUuid();
-      const state: Active = {
-        key, api, harnesses, sessions: new Map(list.sessions.map(session => [session.id, session])), workflowSessions: new Map(),
-        watches: new Map(), terminals: new Map(), sending: new Set(), cursors: new Map(),
-        link: connectionLink('stream', () => this.reopen(state)), streamDown: false, reopenAttempt: 0,
-      };
-      this.active = state;
-      if (this.topics.size) this.stream(state);
-      return { key, address: api.origin, list, claude: effectiveClaude('unknown', harnesses), harnesses, device: api.device === true };
-    } finally {
-      if (this.pending === api) this.pending = undefined;
-      if (this.active?.api !== api) api.close();
-    }
-  }
-
-  /** One lost under its channels is opened again even when no view is left to watch, so the connection bar clears. */
-  private stream(state: Active): PageStream {
-    if (!state.stream) {
-      const stream: PageStream = new PageStream(state.api, {
-        opened: () => {
-          if (this.active !== state) return;
-          clearTimeout(state.reopenTimer);
-          state.streamDown = false;
-          state.reopenAttempt = 0;
-          state.link.up();
-        },
-        ended: lost => {
-          hostBackgroundLost();
-          if (state.stream === stream) state.stream = undefined;
-          if (this.active !== state) return;
-          if (lost) {
-            state.streamDown = true;
-            state.link.down(lost);
-          }
-          if (!state.streamDown || state.stream) return;
-          clearTimeout(state.reopenTimer);
-          const delay = reopenDelays[Math.min(state.reopenAttempt++, reopenDelays.length - 1)];
-          state.reopenDueAt = Date.now() + delay;
-          state.reopenTimer = setTimeout(() => this.reopen(state), delay);
-        },
-      });
-      state.stream = stream;
-      for (const [topic, watch] of this.topics) this.watchTopic(stream, topic, watch);
-    }
-    return state.stream;
-  }
-
-  private reopen(state: Active) {
-    clearTimeout(state.reopenTimer);
-    if (this.active === state && state.streamDown) this.stream(state);
   }
 
   /** Without a journal there is nothing to resume from. */
@@ -667,8 +391,8 @@ export class Workstation {
           watch.ready = true;
           watch.readyAt = Date.now();
           const { epoch, seq: head } = record(value);
-          if (typeof epoch === 'string' && epochPattern.test(epoch) && (projected.resumed || (Number.isSafeInteger(head) && (head as number) >= 0))) {
-            watch.epoch = epoch;
+          if (epoch !== undefined) {
+            watch.epoch = epoch as string;
             if (!projected.resumed) watch.seq = head as number;
           } else watch.epoch = watch.seq = undefined;
           // The host keeps this session's journal: if this watch is lost, the view may catch up instead of starting
@@ -692,38 +416,4 @@ export class Workstation {
       },
     };
   }
-
-  /**
-   * The call ends once the host started or attached it; `ready`, output and exit follow as packets. `'gone'`: the host
-   * has stopped the terminal.
-   */
-  private async openTerminal(state: Active, session: Session | undefined, input: Record<string, unknown>): Promise<void | 'gone'> {
-    const { terminal, cols, rows, attach } = input as { terminal: string; cols: number; rows: number; path?: string;
-      attach?: { terminal: string; since: number } };
-    if (state.terminals.has(terminal) || state.watches.has(terminal)) {
-      throw new Error('终端标识无效或已被使用。');
-    }
-    const stream = this.stream(state);
-    const current = () => this.active === state && state.terminals.get(terminal) === stream;
-    const publish = (event: Event) => { if (current()) this.emit({ watch: terminal, event }); };
-    state.terminals.set(terminal, stream);
-    const request = attach ? { type: 'attach', terminal: attach.terminal, since: attach.since }
-      : { type: 'open', ...(session && { session: session.id, ...(input.path !== undefined && { path: input.path }) }), cols, rows };
-    try {
-      await stream.open('shell', terminal, request, {
-        event: value => publish(terminalEvent(value)),
-        lost: text => {
-          publish({ type: 'lost', text });
-          if (current()) state.terminals.delete(terminal);
-        },
-      });
-    } catch (error) {
-      if (current()) state.terminals.delete(terminal);
-      if (attach && record(record(error).payload).code === 'terminal-gone') return 'gone';
-      throw error;
-    }
-    if (this.active !== state) throw this.switched();
-  }
 }
-
-onHostNotice(hostBackgroundFrame);

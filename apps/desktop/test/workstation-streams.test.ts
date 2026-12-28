@@ -5,6 +5,7 @@ import type { EventPacket, Session, SessionList } from '@polyforge/contract';
 import { connectionSnapshot, retryConnections } from '@polyforge/ui/kit/browser';
 import { PageTransport } from '@polyforge/ui/kit/requests';
 import { Workstation } from '@polyforge/ui/session/connection';
+import { replying, type StationReply } from './station-reply.ts';
 
 // One more than a page may watch.
 const sessionIds = ['pi-a', 'claude-b', 'pi-c', ...Array.from({ length: 14 }, (_, index) => `pi-${index + 4}`)];
@@ -48,6 +49,9 @@ function fixture() {
     status: (id: string): typeof idle | Promise<typeof idle> => leases.get(id) ?? idle,
     /** A lease request's own answer, before `status`: e.g. the 409 not-running of a Step session. */
     statusResponse: (_id: string): Response | Promise<Response> | undefined => undefined,
+    /** What a forwarded action's route answers, before the routes below. */
+    forwarded: (_path: string): Response | Promise<Response> | undefined => undefined,
+    harnesses: [{ id: 'pi', state: 'ready' }, { id: 'claude', state: 'ready' }],
     /** A status other than 200 refuses the page stream. */
     open: 200,
     /** A short request's answer; undefined is `{ok: true}`. */
@@ -55,13 +59,17 @@ function fixture() {
     /** A session command's answer; undefined is `{success: true}`. */
     command: (): Response | Promise<Response> | undefined => undefined,
   };
+  let requests = 0;
   // Each session command's Idempotency-Key, in order.
   const keys: (string | null)[] = [];
   const fetchImpl: typeof fetch = async (input, init) => {
+    requests++;
     const url = new URL(String(input));
     assert.ok([address, 'https://other.example'].includes(url.origin));
+    const forwarded = mock.forwarded(url.pathname);
+    if (forwarded) return forwarded;
     if (url.pathname === '/api/web-auth') return Response.json({ enabled: false, authenticated: true });
-    if (url.pathname === '/api/harnesses') return Response.json({ harnesses: [{ id: 'pi', state: 'ready' }, { id: 'claude', state: 'ready' }] });
+    if (url.pathname === '/api/harnesses') return Response.json({ harnesses: mock.harnesses });
     if (url.pathname === '/api/lanes/sessions' && init?.method === 'POST') {
       const body = JSON.parse(String(init.body)) as { id: string; harness: string };
       ensures.push({ query: Object.fromEntries(url.searchParams), body });
@@ -87,6 +95,7 @@ function fixture() {
       return await mock.reply(post) ?? Response.json({ ok: true });
     }
     const history = /^\/api\/sessions\/([\w-]+)$/.exec(url.pathname);
+    if (history && init?.method === 'PATCH') return Response.json({ name: history[1] });
     if (history) return Response.json({ sessionId: history[1], context: { messages: [], entryIds: [] } });
     const work = /^\/api\/sessions\/step-1\/background\/([\w-]+)\/(output|transcript)$/.exec(url.pathname);
     if (work) return Response.json(work[2] === 'output' ? { text: '日志', startByte: 0, endByte: 6, totalBytes: 6 }
@@ -105,7 +114,7 @@ function fixture() {
     keys.push(new Headers(init.headers).get('idempotency-key'));
     return await mock.command() ?? Response.json({ success: true });
   };
-  const ws = new Workstation(origin => new PageTransport(origin, false, fetchImpl), packet => packets.push(packet));
+  const ws = replying(new Workstation(origin => new PageTransport(origin, false, fetchImpl), packet => packets.push(packet)));
   async function connect(origin = address) {
     const reply = await ws.call('connect', { address: origin, auth: 'none', password: '' });
     assert.ok(reply.ok && reply.value && typeof reply.value === 'object' && 'key' in reply.value);
@@ -113,7 +122,7 @@ function fixture() {
   }
   const watches = () => posts.filter(post => post.action === 'watch').map(post => [post.body.channel, post.body.session]);
   const closes = () => posts.filter(post => post.action === 'close').map(post => post.body.channel);
-  return { ws, connect, streams, posts, watches, closes, packets, commands, ensures, keys, leases, mock };
+  return { ws, connect, streams, posts, watches, closes, packets, commands, ensures, keys, leases, mock, requests: () => requests };
 }
 
 /** Lets the stream's reads and the short requests run. */
@@ -159,7 +168,7 @@ test('views of one topic share a channel beside the session and resume on the ne
 const connected = (sessionId: string, isStreaming = true) => ({ type: 'connected', sessionId, isStreaming });
 const answer = { requestId: 'shared', answer: { confirmed: true } };
 
-function rejected(reply: Awaited<ReturnType<Workstation['call']>>, pattern: RegExp) {
+function rejected(reply: StationReply<unknown>, pattern: RegExp) {
   assert.ok(!reply.ok);
   assert.match(reply.error, pattern);
 }
@@ -459,6 +468,54 @@ test('switch and disconnect end the stream and reject stale actions', async t =>
   assert.deepEqual(commands, []);
 });
 
+test('an answer that comes after a switch of hosts: a write to a session still succeeded, a read or a workspace change is an error', async t => {
+  const { ws, connect, streams, commands, mock } = fixture();
+  t.after(() => ws.close());
+  const key = await connect();
+  const view = { key, id: 'pi-a', watch: 'pi-view' };
+  await ws.call('watch', view);
+  await settle();
+  streams[0].emit(view.watch, connected(view.id, false));
+  await settle();
+  const switched = Promise.withResolvers<void>();
+  t.after(() => switched.resolve());
+  const answers: [RegExp, unknown][] = [
+    [/\/background\/task\/steer$/, { ok: true, disposition: 'queued' }], [/\/background\/task\/stop$/, { ok: true }],
+    [/\/polyforge\/cards$/, { cards: [], failures: [] }],
+    [/\/workspaces\/binding$/, { workspace: { path: '/fixture/w', name: 'w', bindings: [] }, init: null, configHash: null }],
+  ];
+  const asked: string[] = [];
+  mock.forwarded = path => {
+    const answer = answers.find(([route]) => route.test(path))?.[1];
+    if (!answer) return;
+    asked.push(path);
+    return switched.promise.then(() => Response.json(answer));
+  };
+  mock.command = () => switched.promise.then(() => Response.json({ success: true }));
+  const task = { key, id: view.id, taskId: 'task' };
+  const steer = ws.call('steerBackground', { ...task, message: '插话' }), stop = ws.call('stopBackground', task);
+  const send = ws.call('send', { ...view, text: 'sent' });
+  const jobs = ws.call('jobs', { key });
+  const bind = ws.call('bindWorkspace', { key, path: '/fixture/w', profile: 'default', projects: [], expectHash: null });
+  await settle();
+  assert.deepEqual([asked.length, commands.length], [4, 1], 'every request is on its way');
+  await connect('https://other.example');
+  switched.resolve();
+  assert.deepEqual(await Promise.all([steer, stop, send]), [watched, watched, watched]);
+  rejected(await jobs, /主机连接已切换/);
+  rejected(await bind, /主机连接已切换/);
+});
+
+test('a steer to a session whose harness cannot run is refused here: the host gets no request', async t => {
+  const { ws, connect, requests, mock } = fixture();
+  t.after(() => ws.close());
+  mock.harnesses = [{ id: 'pi', state: 'ready' }, { id: 'claude', state: 'missing' }];
+  const key = await connect();
+  const sent = requests();
+  rejected(await ws.call('steerBackground', { key, id: 'claude-b', taskId: 'task', message: '插话' }), /没有可用的 Claude Code/);
+  assert.equal(requests(), sent);
+});
+
 const epoch = '6f1c2b0e-8d4a-4c3e-9b1f-2a7d5e6c8b90';
 const journaled = (sessionId: string, seq: number, resumed = false, isStreaming = true) =>
   ({ type: 'connected', sessionId, isStreaming, epoch, seq, resumed });
@@ -573,6 +630,42 @@ test('a send carries its request ID; a resend of an unknown outcome skips the st
   assert.ok(!lost.ok && lost.outcome === 'unknown' && lost.answerLost, JSON.stringify(lost));
 });
 
+test('a message still queued when its session is archived (归档) is refused here: the host gets no request at all', async t => {
+  const { ws, connect, streams, commands, requests } = fixture();
+  t.after(() => ws.close());
+  const key = await connect();
+  const view = { key, id: 'pi-a', watch: 'pi-view' };
+  await ws.call('watch', view);
+  await settle();
+  streams[0].emit(view.watch, connected(view.id, false));
+  await settle();
+  assert.deepEqual(await ws.call('archiveSession', { key, id: view.id, archived: true }), watched);
+  const sent = requests();
+  rejected(await ws.call('send', { ...view, text: 'queued' }), /归档会话无法发送/);
+  assert.equal(requests(), sent);
+  assert.deepEqual(commands, []);
+});
+
+test('a message the host refuses says whether it may go once the turn ends, once the session is free, or not at all', async t => {
+  const { ws, connect, streams, leases, mock } = fixture();
+  t.after(() => ws.close());
+  const key = await connect();
+  const view = { key, id: 'pi-a', watch: 'pi-view' };
+  await ws.call('watch', view);
+  await settle();
+  streams[0].emit(view.watch, connected(view.id));
+  await settle();
+  leases.set(view.id, running);
+  const steer = { ...view, text: '插话', delivery: 'steer' as const };
+  mock.command = () => Response.json({ accepted: false, reason: 'turn-ended' }, { status: 409 });
+  assert.deepEqual(await ws.call('send', steer), { ok: false, error: '这一轮刚结束；接着作为下一条消息自动发送。', outcome: 'refused', afterTurn: true });
+  mock.command = () => Response.json({ accepted: false, reason: 'session-busy' }, { status: 409 });
+  assert.deepEqual(await ws.call('send', steer),
+    { ok: false, error: '会话正在处理另一条命令，请稍后再试。', outcome: 'refused', afterTurn: true, waitAvailability: true });
+  mock.command = () => Response.json({ accepted: false, reason: 'edit-gone', error: '这条消息已经不能编辑。' }, { status: 409 });
+  assert.deepEqual(await ws.call('send', steer), { ok: false, error: '这条消息已经不能编辑。', outcome: 'refused' });
+});
+
 test('a Step session outside the list allows history, status, watch and reading its background work; every interactive action stays refused', async t => {
   const { ws, connect, streams, packets, posts, closes, commands, mock } = fixture();
   t.after(() => ws.close());
@@ -619,7 +712,7 @@ test('a Step session outside the list allows history, status, watch and reading 
     'stopBackground', 'detachAgent', 'steerBackground', 'subagentWorktree', 'removeSubagentWorktree', 'openTerminal'];
   for (const action of actions) {
     const input = { key, id, watch: 'step-view', taskId: 'task', text: 'x', terminal: 'term', cols: 80, rows: 24 };
-    const reply = await (ws.call as (action: string, input: unknown) => ReturnType<Workstation['call']>)(action, input);
+    const reply = await (ws.call as (action: string, input: unknown) => Promise<StationReply<unknown>>)(action, input);
     rejected(reply, /会话不在当前主机的列表中/);
   }
   assert.equal(commands.length, before);

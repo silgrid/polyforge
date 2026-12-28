@@ -5,7 +5,7 @@
   padding: 0;
   flex-direction: column;
   box-sizing: border-box;
-  max-height: min(60vh, 440px, var(--composer-menu-room, 100vh));
+  max-height: min(60dvh, 440px, var(--composer-menu-room, 100dvh));
   overflow: hidden;
   border: var(--hair) solid var(--line);
   border-radius: var(--desktop-menu-radius);

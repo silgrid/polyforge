@@ -6,7 +6,7 @@ import kotlin.math.roundToLong
 
 /**
  * What the native loading screen shows until the page's first screen, and when it gives up. Pure (PageLoadTest).
- * - Ready: <html data-pf-boot="ready">; a page without the boot guard (window.__pfBoot) once its document is complete.
+ * - Ready: <html data-pf-boot="ready">.
  *   Only a marker read in a document that started after the latest navigation counts (the bridge's hello): a load that a
  *   reload replaced reports its own finish.
  * - Failed: the page's fatal marker; no byte for `stallMs` where bytes are counted; a loaded page that did not start within
@@ -29,14 +29,14 @@ class PageLoad(private val now: () -> Long, val cfg: Config = Config()) {
     data class Row(val step: Step, val mark: Mark, val ms: Long?, val detail: String?)
     data class View(val rows: List<Row>, val elapsedMs: Long, val slow: Boolean)
 
-    /** `root` = the page's #root exists (not an error page), `complete` = readyState. */
-    data class Marker(val boot: String?, val fatal: String?, val message: String?, val guard: Boolean, val root: Boolean, val complete: Boolean) {
+    /** `complete` = readyState. */
+    data class Marker(val boot: String?, val fatal: String?, val message: String?, val complete: Boolean) {
         companion object {
             /** evaluateJavascript's JSON of WebShell.BOOT_PROBE; null for anything else (no document, a script error). */
             fun parse(json: String?): Marker? = try {
                 val o = JSONObject(json ?: return null)
                 fun str(k: String) = if (o.isNull(k)) null else o.optString(k)
-                Marker(str("boot"), str("fatal"), str("message"), o.optBoolean("guard"), o.optBoolean("root"), o.optBoolean("complete"))
+                Marker(str("boot"), str("fatal"), str("message"), o.optBoolean("complete"))
             } catch (_: Exception) { null }
         }
     }
@@ -132,7 +132,6 @@ class PageLoad(private val now: () -> Long, val cfg: Config = Config()) {
         when {
             m.fatal != null -> fail("主机页面无法启动", "页面报告启动失败（代码 ${m.fatal}）：${(m.message ?: "").take(300)}", stop = false)
             m.boot == "ready" -> ready()
-            !m.guard && m.root && m.complete -> ready() // no boot guard: the load event is all there is
             m.complete && loadedAt == null -> { loadedAt = now(); step(Step.START); progress(); record("loaded") }
         }
         return outcome

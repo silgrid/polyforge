@@ -1,5 +1,5 @@
 // What GET /api/workstation/resources answers: limits and running counters, which the page turns into rates from two
-// reads. Both sides build it field by field, so a field an object gains later never rides along. Never a configuration
+// reads. The host builds it field by field, so a field an object gains later never rides along. Never a configuration
 // value, an address or a login token; the paths are the container's own mount points. The history comes from the host's
 // own sampler, in memory only.
 

@@ -1,27 +1,9 @@
 import { api, decode, marshal } from '@polyforge/contract/host';
-import { asPfError, PfError } from '@polyforge/kernel';
 import type { FollowupFilter } from '@polyforge/hub';
 import type { CliContext } from '../../kernel/context.ts';
 import { parseCommandArgs, subFlags, type Writer } from '../../kernel/flag.ts';
 import { emit, orDash, printTable, truncate } from '../../render/index.ts';
 import { readValueOrStdin } from '../../shared/input.ts';
-
-/** Names the reason when the AIHub lacks the ledger route (the router's plain-text 404). */
-function ledgerAbsent(what: string, e: unknown): unknown {
-  const ae = asPfError(e);
-  if (ae !== null && ae.code === 'HTTP-404' && !ae.detail.startsWith('{')) {
-    return new PfError(ae.code, `${what}: this AIHub has no follow-up ledger (its route answered 404: it predates it) — upgrade the AIHub`, undefined, { cause: e });
-  }
-  return e;
-}
-
-async function guarded<T>(what: string, fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (e) {
-    throw ledgerAbsent(what, e);
-  }
-}
 
 function sourcesCell(f: api.Followup): string {
   const s = f.sources ?? [];
@@ -72,7 +54,7 @@ async function runList(cli: CliContext, args: string[]): Promise<void> {
   cli.bindProject(project.value);
   const filter: FollowupFilter = { state: state.value, area: area.value, source: source.value, after: after.value, limit: limit.value };
   const ctx = await cli.opContext();
-  const raw = await guarded('file followup list', () => ctx.hub.followupsRaw(project.value, filter));
+  const raw = await ctx.hub.followupsRaw(project.value, filter);
   if (cli.json) {
     emit(cli, raw ?? Buffer.alloc(0));
     return;
@@ -106,7 +88,7 @@ async function runAdd(cli: CliContext, args: string[]): Promise<void> {
   if (note.value !== '') req.note_id = note.value;
   if (recurs.value !== '') req.recurs = recurs.value;
   const ctx = await cli.opContext();
-  const out = await guarded('file followup add', () => ctx.hub.addFollowup(req));
+  const out = await ctx.hub.addFollowup(req);
   if (!cli.json) cli.stdout.write(out.created ? 'added\n' : out.linked ? 'already in the ledger: added this work item as a source\n' : 'already reported by this work item\n');
   finishOne(cli, out.followup, out);
 }
@@ -119,7 +101,7 @@ async function runClaim(cli: CliContext, args: string[]): Promise<void> {
   if (ticket.value === '') throw new Error('file followup claim: --ticket is required');
   cli.bindRef(ticket.value);
   const ctx = await cli.opContext();
-  finishOne(cli, await guarded('file followup claim', () => ctx.hub.claimFollowup(rest[0]!, ticket.value)));
+  finishOne(cli, await ctx.hub.claimFollowup(rest[0]!, ticket.value));
 }
 
 async function runDismiss(cli: CliContext, args: string[]): Promise<void> {
@@ -129,7 +111,7 @@ async function runDismiss(cli: CliContext, args: string[]): Promise<void> {
   if (rest.length !== 1) throw new Error('file followup dismiss: expected exactly one follow-up id');
   if (reason.value === '') throw new Error('file followup dismiss: --reason is required');
   const ctx = await cli.opContext();
-  finishOne(cli, await guarded('file followup dismiss', () => ctx.hub.dismissFollowup(rest[0]!, reason.value)));
+  finishOne(cli, await ctx.hub.dismissFollowup(rest[0]!, reason.value));
 }
 
 export async function runFollowup(cli: CliContext, args: string[]): Promise<void> {

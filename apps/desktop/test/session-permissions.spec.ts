@@ -298,13 +298,12 @@ test('a point that is no preset shows as 自定义, checked above the presets', 
   await expect(picker(page).getByRole('menuitemradio', { checked: true })).toHaveCount(1);
 });
 
-for (const result of ['missing route', 'HTML fallback', 'dev.30 shape'] as const) {
+for (const result of ['missing route', 'HTML fallback'] as const) {
   test(`${result} leaves the permission placeholder in the composer`, async ({ page }, info) => {
     await page.setViewportSize({ width: 1440, height: 980 });
     await page.route(endpoint(), route => result === 'missing route'
       ? route.fulfill({ status: 404, json: { error: 'Not found' } })
-      : result === 'dev.30 shape' ? route.fulfill({ json: { requested: 'confirm', active: 'confirm', available: ['confirm'] } })
-        : route.fulfill({ contentType: 'text/html', body: '<html>Fixture index</html>' }));
+      : route.fulfill({ contentType: 'text/html', body: '<html>Fixture index</html>' }));
     await signIn(page);
     const [reply] = await Promise.all([
       page.waitForResponse(response => response.url().endsWith('/api/sessions/seed-pi/permissions')),

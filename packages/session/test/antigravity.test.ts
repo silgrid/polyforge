@@ -95,7 +95,7 @@ async function exists(path: string): Promise<boolean> {
 function spec(workDir: string, maxTokens = 1000, extra: Partial<RunSpec> = {}): RunSpec {
   return {
     candidate: { harness: 'antigravity' as never, model: 'gemini-test', effort: '' }, prompt: 'hello', maxTokens,
-    taskID: 'task_0123456789abcdef', workItem: '', attempt: 1, workDir, scratchTaskDir: '', scratchRawDir: '',
+    taskID: 'task_0123456789abcdef', attempt: 1, workDir, scratchTaskDir: '', scratchRawDir: '',
     limits: {}, ...extra,
   };
 }

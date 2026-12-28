@@ -19,17 +19,10 @@ import './native-wizard.css';
 const wizardCopy = WORKSTATION_COPY.wizard;
 const { dialog: dialogCopy, ssh: sshCopy, check: checkCopy, install: installCopy, busy: busyCopy, manage: manageCopy } = WORKSTATION_COPY;
 
-const legacyUnitCommands = [
-  'systemctl disable --now polyforge-station.service polyforge-aihub.service polyforge-tailscale.service',
-  'rm -f /etc/systemd/system/polyforge-station.service /etc/systemd/system/polyforge-aihub.service /etc/systemd/system/polyforge-tailscale.service /etc/sudoers.d/polyforge',
-  'systemctl daemon-reload',
-];
-
 /** The copyable fix of a failed check, for the Debian family. */
-const checkFixes: Partial<Record<string, (ordinary: boolean) => string>> = {
-  tools: () => 'apt-get install -y curl tar coreutils util-linux openssl',
-  git: () => 'apt-get install -y git',
-  'legacy-units': ordinary => legacyUnitCommands.map(line => `${ordinary ? 'sudo ' : ''}${line}`).join('\n'),
+const checkFixes: Partial<Record<string, string>> = {
+  tools: 'apt-get install -y curl tar coreutils util-linux openssl',
+  git: 'apt-get install -y git',
 };
 
 // A DNS name or an IPv4 literal; the install's port rides separately.
@@ -602,7 +595,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
         <span className="native-wizard-mark" aria-hidden="true">{mark(row.state)}</span>
         <span>{row.message ?? (row.state === 'checking' ? checkCopy.checking : row.state === 'unfinished' ? checkCopy.unfinished : '')}</span>
         {row.state === 'fail' && row.message !== undefined && checkFixes[row.id] &&
-          <CommandBlock label={row.message} text={checkFixes[row.id]!(ordinary)} />}
+          <CommandBlock label={row.message} text={checkFixes[row.id]!} />}
       </li>)}
     </ul>;
   }

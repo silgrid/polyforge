@@ -104,8 +104,6 @@ object QrImage {
  */
 object Bridge {
     const val OBJECT = "polyforgeAndroid"
-    /** The hidden function the DownloadListener calls (evaluateJavascript) with an <a download>'s URL. */
-    const val SAVE_FUNCTION = "__polyforgeAndroidSave"
     const val CHUNK = 262_144
 
     fun shim(version: String, binary: Boolean = true): String = """
@@ -179,10 +177,10 @@ object Bridge {
     }
     return result(await reply);
   }
-  async function file(t, source, name, mime, extra) {
+  async function file(t, source, name, mime) {
     name = typeof name === 'string' ? name : '';
     mime = typeof mime === 'string' ? mime : '';
-    if (source && source.bytes instanceof Blob) return stream(Object.assign({ t, name, mime: mime || source.bytes.type }, extra), blobChunks(source.bytes));
+    if (source && source.bytes instanceof Blob) return stream({ t, name, mime: mime || source.bytes.type }, blobChunks(source.bytes));
     const url = source && typeof source.url === 'string' ? hostRoute(source.url) : null;
     if (!url) return failure('refused', '只能保存当前主机的文件。');
     let r;
@@ -191,24 +189,20 @@ object Bridge {
       if (r.body) r.body.cancel().catch(() => {});
       return failure('failed', '主机拒绝了下载（HTTP ' + r.status + '）。', r.status);
     }
-    return stream(Object.assign({ t, name: name || dispositionName(r.headers.get('content-disposition')),
-      mime: mime || (r.headers.get('content-type') || '').split(';')[0].trim() }, extra), bodyChunks(r.body));
+    return stream({ t, name: name || dispositionName(r.headers.get('content-disposition')),
+      mime: mime || (r.headers.get('content-type') || '').split(';')[0].trim() }, bodyChunks(r.body));
   }
   let queue = Promise.resolve();
   const serial = (job) => { const run = queue.then(job); queue = run.catch(() => {}); return run; };
   const binary = $binary;
-  if (binary) Object.defineProperty(window, '$SAVE_FUNCTION', {
-    value: (url, name, mime) => { serial(() => file('save', { url }, name, mime, { fallback: true })).catch(() => {}); },
-    enumerable: false, configurable: false, writable: false,
-  });
   const files = binary ? {
-    saveFile(source, name, mime) { return serial(() => file('save', source, name, mime, {})); },
+    saveFile(source, name, mime) { return serial(() => file('save', source, name, mime)); },
     share(input) {
       if (input && typeof input.text === 'string') {
         const text = input.text;
         return serial(() => stream({ t: 'share', text: true, name: '', mime: 'text/plain' }, (async function* () { yield new TextEncoder().encode(text); })()));
       }
-      return serial(() => file('share', input && input.source, input && input.name, input && input.mime, {}));
+      return serial(() => file('share', input && input.source, input && input.name, input && input.mime));
     },
   } : {};
   window.polyforgeClient = Object.freeze(Object.assign({
@@ -270,8 +264,8 @@ object Bridge {
         /** `canvas`: the page's --canvas for a palette it picked, opaque ARGB; null when none. */
         data class Theme(val value: String, val canvas: Int? = null) : Message()
         object Retry : Message()
-        /** The name and type as the page gave them (cleaned later, SaveNames). `fallback`: the DownloadListener's. */
-        data class Begin(val id: Int, val kind: Kind, val name: String, val mime: String, val fallback: Boolean = false) : Message()
+        /** The name and type as the page gave them (cleaned later, SaveNames). */
+        data class Begin(val id: Int, val kind: Kind, val name: String, val mime: String) : Message()
         /** `aborted`: the page could not read all the bytes. */
         data class End(val id: Int, val size: Long, val aborted: Boolean) : Message()
         /** `host`: a saved host's id; an unknown one is answered 'not-found'. */
@@ -301,7 +295,7 @@ object Bridge {
                     o.optBoolean("text") -> Kind.SHARE_TEXT
                     else -> Kind.SHARE_FILE
                 }
-                Message.Begin(o.optInt("id"), kind, o.getString("name"), o.getString("mime"), kind == Kind.SAVE && o.optBoolean("fallback"))
+                Message.Begin(o.optInt("id"), kind, o.getString("name"), o.getString("mime"))
             }
             "end" -> if (o.has("id") && o.has("size")) Message.End(o.optInt("id"), o.optLong("size", -1), o.optBoolean("abort")) else null
             "switch" -> (o.opt("host") as? String)?.takeIf { o.has("id") && it.length <= 64 }?.let { Message.Switch(o.optInt("id"), it) }
@@ -320,8 +314,6 @@ object Bridge {
     fun bottomInset(px: Int) = """{"t":"inset","bottom":$px}"""
     /** The height the keyboard ends at, in CSS pixels; 0 when it goes. */
     fun keyboard(px: Int) = """{"t":"keyboard","height":$px}"""
-    fun saveCall(url: String, name: String, mime: String) =
-        "window.$SAVE_FUNCTION && window.$SAVE_FUNCTION(${JSONObject.quote(url)}, ${JSONObject.quote(name)}, ${JSONObject.quote(mime)})"
 }
 
 /** ConnectionWatch's recovery as the page's connection bar hears it: each change once, and a new document the current value. */

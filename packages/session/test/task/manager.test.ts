@@ -327,8 +327,8 @@ test('TestW72ManagerRotatesCandidateOnStuck', opts, async (t) => {
   assert.deepEqual(done.attempts, [{ candidate: 'pi:a/one', cause: 'harness_silent', evidence: 'no work-class signal within 300ms of dispatch' }]);
   assert.equal(specs.length, 2);
   assert.equal(candidateString(specs[1]!.candidate), 'pi:b/two');
-  // The attempt ordinal is the spawn number; an ordinary task serves no work item.
-  assert.deepEqual(specs.map((s) => [s.attempt, s.workItem, s.taskID]), [[1, '', done.id], [2, '', done.id]]);
+  // The attempt ordinal is the spawn number.
+  assert.deepEqual(specs.map((s) => [s.attempt, s.taskID]), [[1, done.id], [2, done.id]]);
   assert.equal(done.tokens_consumed, 8);
   await eventually(() => terms.length === 1, 'one terminal record');
 });
@@ -420,17 +420,6 @@ test('TestW121TaskScratchDirs', opts, async (t) => {
   assert.ok(spec.prompt.startsWith(taskProhibitedActions(ws)));
   assert.ok(spec.prompt.endsWith(scratchSection(taskDir, rawDir)));
   assert.equal(done.spec.prompt, 'the filed prompt');
-});
-
-test('a run is told the work item its task serves', opts, async (t) => {
-  const specs: RunSpec[] = [];
-  const { m } = await newTestManager(t, fakeRunner((_s, spec) => {
-    specs.push(spec);
-    return { report: 'done', tokens: 1 };
-  }), ['pi:a/one']);
-  const tk = await m.spawn({ project: 'p', prompt: 'the filed prompt', analysis_of: 'wi_121' });
-  await waitState(m, tk.id, StateCompleted);
-  assert.equal(specs[0]!.workItem, 'wi_121');
 });
 
 test('TestW121TaskScratchRefusal', opts, async (t) => {

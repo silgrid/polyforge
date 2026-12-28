@@ -158,7 +158,7 @@ test('a file changed elsewhere refuses the save, keeps the draft, and 重新读�
   expect(fixture.posts.at(-1)).toEqual({ harness: 'claude', content: '在新版本上改', version: 'c2' });
 });
 
-test('a file the host cannot edit says why and offers no save; an older host says to upgrade', async ({ page }) => {
+test('a file the host cannot edit says why and offers no save', async ({ page }) => {
   const fixture = host();
   fixture.files.claude = { file: '~/.claude/AGENTS.md', exists: true, content: '', version: '', error: '文件不是 UTF-8 文本，请直接编辑这个文件。' };
   await fixture.install(page);
@@ -167,8 +167,4 @@ test('a file the host cannot edit says why and offers no save; an older host say
   await expect(tab.getByRole('alert')).toContainText('文件不是 UTF-8 文本');
   await expect(tab.getByRole('textbox')).toHaveCount(0);
   await expect(tab.getByRole('button', { name: '保存', exact: true })).toHaveCount(0);
-  await page.unroute('**/api/settings/harness-instructions');
-  await page.route('**/api/settings/harness-instructions', route => route.fulfill({ status: 404, json: { error: 'Not found.' } }));
-  await tab.getByRole('button', { name: '重新读取', exact: true }).click();
-  await expect(tab).toContainText('此主机版本没有 AGENTS.md 设置，请先升级主机。');
 });

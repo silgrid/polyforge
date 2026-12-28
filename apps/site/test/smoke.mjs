@@ -220,12 +220,11 @@ try {
             assert.deepEqual([cols, rows], device === 'mobile' ? [1, 6] : [3, 2]);
             if (device === 'desktop') for (const f of feats) assert.ok(f.descLines <= 2, `${f.title}: ${f.descLines} lines`);
           });
-          const ip = await page.evaluate(() => ({ steps: [...document.querySelectorAll('#iphone .steps li')].map(e => e.textContent), note: document.querySelector('#iphone .note')?.textContent,
+          const ip = await page.evaluate(() => ({ steps: [...document.querySelectorAll('#iphone .steps li')].map(e => e.textContent),
             host: [...document.querySelectorAll('#android .facts dt')].find(e => e.textContent === '主机')?.nextElementSibling.textContent }));
-          check(`${label}: iPhone browser-pairing steps + one fallback line; Android host line from minHost`, () => {
+          check(`${label}: iPhone browser-pairing steps; Android host line from minHost`, () => {
             assert.equal(ip.steps.length, 5);
             assert.ok(ip.steps[3].includes('「登录此浏览器」') && ip.steps[4].includes('「添加到主屏幕」'));
-            assert.equal(ip.note, '主机低于 0.3.0-dev.27：扫网址码并输入主机密钥');
             assert.equal(ip.host, '需 0.3.0-dev.26 或更新');
           });
           const shaShown = () => page.evaluate(sha => [...document.querySelectorAll('code')].some(e => e.textContent === sha && e.checkVisibility()), mac.sha256);

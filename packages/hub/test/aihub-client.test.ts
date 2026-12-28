@@ -311,12 +311,12 @@ test('aihub client: a gzip body is cut at 32 MiB decompressed', async () => {
   }
 });
 
-test('aihub client: the client timeout bounds the whole call (Go: Client.Timeout)', async () => {
+test('aihub client: the client timeout bounds the whole call', async () => {
   const srv = await rawServer(() => {});
   try {
     const c = httpHub(srv.origin, 'k', { timeoutMs: 200 });
     const t0 = Date.now();
-    await assert.rejects(c.me(), (e: unknown) => e instanceof AihubTransportError && /Client\.Timeout exceeded/.test(e.message) && e.message.startsWith(`Get "${srv.origin}/api/v1/me": `));
+    await assert.rejects(c.me(), (e: unknown) => e instanceof AihubTransportError && e.message === `Get "${srv.origin}/api/v1/me": timed out waiting for the AIHub`);
     assert.ok(Date.now() - t0 < 5000);
   } finally {
     await srv.close();

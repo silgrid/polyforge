@@ -17,7 +17,6 @@ import { EnvelopeError, keyIdFor, verifyEnvelope } from '../../tools/release/lib
 const here = dirname(fileURLToPath(import.meta.url));
 const GiB = 1024 ** 3;
 export const GITHUB = 'https://github.com/silgrid/polyforge';
-// The docs/ tree the home page's 「三种用法」 cards link: a branch, from before the 0.3 docs were on main; point it at blob/main.
 export const DOCS = `${GITHUB}/blob/main/docs`;
 // GitHub mark (Octicons mark-github, 16 px grid).
 const GITHUB_MARK = 'M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z';
@@ -68,12 +67,11 @@ export function readMacEnvelope(text, keys, channel) {
   want(typeof p.sha256 === 'string' && /^[0-9a-f]{64}$/.test(p.sha256), 'sha256');
   want(typeof p.minMacOS === 'string' && /^\d+(\.\d+){0,2}$/.test(p.minMacOS), 'minMacOS');
   want(p.signing === 'adhoc' || p.signing === 'developer-id', 'signing');
-  // Optional: the DMG of the same app beside the zip. A mac envelope without one can still be live, and the page then
-  // offers the zip only; require dmg once no channel can go live on such an envelope.
+  // The DMG of the same app beside the zip.
   const dmg = p.dmg;
-  want(dmg === undefined || (dmg !== null && typeof dmg === 'object' && !Array.isArray(dmg) && Object.keys(dmg).sort().join() === 'file,sha256,size' &&
+  want(dmg !== null && typeof dmg === 'object' && !Array.isArray(dmg) && Object.keys(dmg).sort().join() === 'file,sha256,size' &&
     typeof dmg.file === 'string' && /^[A-Za-z0-9][A-Za-z0-9._+-]*\.dmg$/.test(dmg.file) && Number.isSafeInteger(dmg.size) && dmg.size > 0 &&
-    dmg.size <= GiB && typeof dmg.sha256 === 'string' && /^[0-9a-f]{64}$/.test(dmg.sha256)), 'dmg');
+    dmg.size <= GiB && typeof dmg.sha256 === 'string' && /^[0-9a-f]{64}$/.test(dmg.sha256), 'dmg');
   return p;
 }
 
@@ -239,13 +237,13 @@ function channelPanel(ch, entry, { dl, site, primary }) {
   const macBase = `${dl}/channels/${mac.channel}/mac`;
   const cmdId = `install-cmd-${ch}`;
   const macCard = `          <article id="${ch}-mac" class="platform platform-mac">
-            ${macHead(`版本 <strong>${esc(mac.version)}</strong> · Apple 芯片 · macOS ${esc(mac.minMacOS)} 或更新 · ${mb(mac.dmg ? mac.dmg.size : mac.size)} MB`)}
+            ${macHead(`版本 <strong>${esc(mac.version)}</strong> · Apple 芯片 · macOS ${esc(mac.minMacOS)} 或更新 · ${mb(mac.dmg.size)} MB`)}
             <div class="cmd">
               <code id="${cmdId}">${esc(`curl -fsSL ${site}/install-mac-${ch}.sh | sh`)}</code>
               <button type="button" class="copy" data-copy="${cmdId}" aria-live="polite">复制</button>
             </div>
-            <p><a class="button primary" href="${esc(mac.dmg ? `${macBase}/latest.dmg` : `${macBase}/latest`)}" download>下载 ${esc(mac.dmg ? mac.dmg.file : mac.file)}</a></p>${mac.dmg ? `
-            <p class="note">或下载 <a href="${esc(`${macBase}/latest`)}" download>zip 包</a></p>` : ''}
+            <p><a class="button primary" href="${esc(`${macBase}/latest.dmg`)}" download>下载 ${esc(mac.dmg.file)}</a></p>
+            <p class="note">或下载 <a href="${esc(`${macBase}/latest`)}" download>zip 包</a></p>
           </article>`;
   const androidCard = android ? `
           <article id="${ch}-android" class="platform">
@@ -288,7 +286,7 @@ export function build({ channels, primary = PRIMARY, publicKeyPem, out, dl = 'ht
   const installerSha = installerShas[primary];
   const macBase = `${dl}/channels/${mac.channel}/mac`;
   const adhoc = mac.signing === 'adhoc';
-  // With a DMG the browser gets the DMG; the zip that install-mac.sh and the in-app update use stays one link away.
+  // The browser gets the DMG; the zip that install-mac.sh and the in-app update use stays one link away.
   const dmg = mac.dmg;
   const copySha = (id, sha) => `<code id="${id}">${sha}</code> <button type="button" class="copy" data-copy="${id}" aria-live="polite">复制</button>`;
   const latestFact = url => `<dt>固定地址</dt><dd><code>${esc(url)}</code> <span class="note">总指向本频道当前版本</span></dd>`;
@@ -307,22 +305,20 @@ export function build({ channels, primary = PRIMARY, publicKeyPem, out, dl = 'ht
       .map(ch => `\n  <tr><th>${esc(channelLabel(ch))}</th><td><a href="/install-mac-${ch}.sh">${esc(`${site}/install-mac-${ch}.sh`)}</a><br><code class="fp">${installerShas[ch]}</code></td></tr>`).join(''),
     published: esc(mac.published.slice(0, 10)),
     macUrl: esc(`${macBase}/${mac.file}`),
-    macPrimaryUrl: esc(dmg ? `${macBase}/latest.dmg` : `${macBase}/latest`),
-    macPrimaryFile: esc(dmg ? dmg.file : mac.file),
-    macZipLink: dmg ? `<p class="note">或下载 <a href="${esc(`${macBase}/latest`)}" download>zip 包</a></p>\n            ` : '',
-    macLinkFacts: dmg ? `                ${latestFact(`${macBase}/latest.dmg`)}
+    macPrimaryUrl: esc(`${macBase}/latest.dmg`),
+    macPrimaryFile: esc(dmg.file),
+    macZipLink: `<p class="note">或下载 <a href="${esc(`${macBase}/latest`)}" download>zip 包</a></p>\n            `,
+    macLinkFacts: `                ${latestFact(`${macBase}/latest.dmg`)}
                 <dt>sha256</dt><dd>${copySha('sha-mac-dmg', dmg.sha256)}</dd>
                 <dt>zip 地址</dt><dd><code>${esc(`${macBase}/latest`)}</code></dd>
-                <dt>zip sha256</dt><dd>${copySha('sha-mac', mac.sha256)}</dd>` : `                ${latestFact(`${macBase}/latest`)}
-                <dt>sha256</dt><dd>${copySha('sha-mac', mac.sha256)}</dd>`,
-    macDmgRows: dmg ? `
+                <dt>zip sha256</dt><dd>${copySha('sha-mac', mac.sha256)}</dd>`,
+    macDmgRows: `
   <tr><th>DMG</th><td><a href="${esc(`${macBase}/${dmg.file}`)}">${esc(dmg.file)}</a></td></tr>
   <tr><th>DMG 大小</th><td>${dmg.size} 字节</td></tr>
-  <tr><th>DMG sha256</th><td><code class="fp">${dmg.sha256}</code></td></tr>` : '',
-    macDmgCheck: dmg ? `\nshasum -a 256 ${esc(dmg.file)}\n# 应当输出 ${dmg.sha256}` : '',
-    macDmgFields: dmg ? '；DMG 对 dmg 里的同名三项' : '',
+  <tr><th>DMG sha256</th><td><code class="fp">${dmg.sha256}</code></td></tr>`,
+    macDmgCheck: `\nshasum -a 256 ${esc(dmg.file)}\n# 应当输出 ${dmg.sha256}`,
     macFile: esc(mac.file),
-    macSizeMb: mb(dmg ? dmg.size : mac.size),
+    macSizeMb: mb(dmg.size),
     macSize: String(mac.size),
     macSha: mac.sha256,
     minMacOS: esc(mac.minMacOS),
@@ -343,8 +339,7 @@ export function build({ channels, primary = PRIMARY, publicKeyPem, out, dl = 'ht
     linuxBlock: linuxBlock(read[primary].linux, dl),
     androidVerifyBlock: blocks.verify,
     // Browser downloads carry the quarantine flag: an ad-hoc signed app is blocked on first open, so say how right here.
-    browserHint: dmg ? `<p class="note">打开后拖进「应用程序」${adhoc ? '；首次被拦：按住 Control 点按 → 「打开」' : ''}</p>`
-      : adhoc ? '<p class="note">首次打开被拦：按住 Control 点按 → 「打开」</p>' : '',
+    browserHint: `<p class="note">打开后拖进「应用程序」${adhoc ? '；首次被拦：按住 Control 点按 → 「打开」' : ''}</p>`,
     gatekeeperSteps: adhoc ? `                <div>
                   <p class="d-head">首次打开（浏览器下载）</p>
                   <ol class="steps">

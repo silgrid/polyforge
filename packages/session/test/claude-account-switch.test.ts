@@ -194,7 +194,7 @@ test('every attempt of a task takes the account in use then', T, async t => {
   for (const [attempt, account] of ['default', b, 'gateway'].entries()) {
     await h.use(account);
     const { err } = await runner.run(new AbortController().signal, { candidate: parseCandidate('claude:m'), prompt: `attempt ${attempt}`, maxTokens: 100,
-      workDir: h.workspace, taskID: 'task_1', workItem: '', attempt, scratchTaskDir: '', scratchRawDir: '', limits: {} });
+      workDir: h.workspace, taskID: 'task_1', attempt, scratchTaskDir: '', scratchRawDir: '', limits: {} });
     assert.equal(err, null);
     await h.service.tasks.run(user, { harness: 'claude', cwd: h.workspace, env: {}, text: `task ${attempt}`, maxTokens: 100 });
   }

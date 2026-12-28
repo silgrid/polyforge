@@ -1,5 +1,5 @@
 // What GET /api/workstation/debug answers: states, counts and times only, never a prompt, a message, a path, a
-// configuration value, an address, a login token or a stream id. Both sides build it field by field, so a field an
+// configuration value, an address, a login token or a stream id. The host builds it field by field, so a field an
 // object gains later never rides along.
 
 export const debugSnapshotVersion = 3;

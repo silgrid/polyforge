@@ -56,17 +56,10 @@ export class DialError extends Error {
 export class ExchangeAbortedError extends Error {
   /** true = a timeout signal; false = the caller's cancel */
   readonly timeout: boolean;
-  /** the status line was already read when it was cut */
-  readonly headersRead: boolean;
-  constructor(timeout: boolean, headersRead: boolean) {
-    super(timeout
-      ? headersRead
-        ? 'context deadline exceeded (Client.Timeout or context cancellation while reading body)'
-        : 'context deadline exceeded (Client.Timeout exceeded while awaiting headers)'
-      : 'context canceled');
+  constructor(timeout: boolean) {
+    super(timeout ? "timed out waiting for this host's service" : 'context canceled');
     this.name = 'ExchangeAbortedError';
     this.timeout = timeout;
-    this.headersRead = headersRead;
   }
 }
 
@@ -176,7 +169,7 @@ export function udsExchange(x: UdsExchange): Promise<UdsAnswer> {
       if (err) reject(err);
       else resolve(ans!);
     };
-    const onAbort = () => settle(new ExchangeAbortedError((sig?.reason as Error | undefined)?.name === 'TimeoutError', r.mode !== 'head'));
+    const onAbort = () => settle(new ExchangeAbortedError((sig?.reason as Error | undefined)?.name === 'TimeoutError'));
     if (sig?.aborted) return onAbort();
     sig?.addEventListener('abort', onAbort, { once: true });
     sock = connect(x.socket);

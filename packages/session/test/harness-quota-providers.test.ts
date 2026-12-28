@@ -124,7 +124,9 @@ test('Claude Code runs /usage in an empty directory gone afterwards, and nothing
   const { credential: _, ...unsaid } = account;
   assert.equal((await claude.read(unsaid, { signal: signal(), known: false }))?.length, 1);
   const [call] = await calls();
-  assert.deepEqual(call.args, ['--settings', JSON.stringify(claudeLoginOnly), '-p', '/usage', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--safe-mode',
+  // With it on in the user's settings Claude Code does not ask for the limits.
+  const settings = { ...claudeLoginOnly, env: { ...claudeLoginOnly.env, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '' } };
+  assert.deepEqual(call.args, ['--settings', JSON.stringify(settings), '-p', '/usage', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--safe-mode',
     '--strict-mcp-config', '--tools', '']);
   assert.deepEqual(call.files, []);
   assert.ok(call.cwd.startsWith(tmp), call.cwd);

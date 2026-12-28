@@ -49,7 +49,7 @@ async function script(page: Page, { health, healthStatus = 200 }: { health: Json
   const posts: string[] = [];
   const next = (views: Json[]) => views.length > 1 ? views.shift()! : views[0];
   await page.route('**/api/host/health', async (route: Route) => {
-    if (healthStatus !== 200) return route.fulfill({ status: healthStatus, json: { error: 'Not found.' } });
+    if (healthStatus !== 200) return route.fulfill({ status: healthStatus, json: { error: '无法读取健康检查。' } });
     const body = route.request().method() === 'POST' ? route.request().postDataJSON() : undefined;
     if (body) posts.push(`health:${body.action}`);
     return route.fulfill({ json: next(health) });
@@ -131,7 +131,7 @@ test('开始检查 runs the check; one list, what needs care first with its sent
   await expect(settings(page).locator('[data-settings-section="identity"]')).toBeInViewport();
 });
 
-test('a check that fails says why with its detail; a host without the route says so', async ({ page }) => {
+test('a check that fails says why with its detail; a page whose read fails can read again', async ({ page }) => {
   await script(page, { health: [{ run: { id: 'r3', state: 'failed', startedAt: '2026-12-05T10:00:00.000Z', elapsedMs: 180_000,
     error: '检查超过 3 分钟没有完成，已中止。', detail: '命令：pf doctor --page', disks: [] } }] });
   await open(page);
@@ -142,7 +142,8 @@ test('a check that fails says why with its detail; a host without the route says
   await page.getByRole('button', { name: '关闭设置', exact: true }).click();
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, '健康检查');
-  await expect(healthPage(page)).toContainText('此主机的版本还没有健康检查，请先更新主机。');
+  await expect(healthPage(page).getByRole('alert')).toContainText('无法读取健康检查。');
+  await expect(healthPage(page).getByRole('button', { name: '重试', exact: true })).toBeVisible();
   await expect(healthPage(page).getByRole('button', { name: '开始检查', exact: true })).toHaveCount(0);
 });
 

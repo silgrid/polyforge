@@ -600,10 +600,6 @@ function HarnessDefaults({ values, disabled, onChange }: {
     {modelField}
     <DefaultPermission harness={values.harness} permission={values.permission} disabled={disabled} onChange={onChange} />
     {effortField}
-    {/* An older host reads its defaults with the settings and has no route to write them (App's harnessDefaults). */}
-    {!onChange && !disabled && <SettingBlock>
-      <p className="pf-settings-muted" role="note">只读：此主机版本不支持在这里修改默认值。</p>
-    </SettingBlock>}
   </>;
 }
 

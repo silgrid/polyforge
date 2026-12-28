@@ -1,4 +1,4 @@
-// carries: packages/ui/src/kit/connection-status.ts, packages/ui/src/kit/host-login.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/session/connection/index.ts
+// carries: packages/ui/src/kit/connection-status.ts, packages/ui/src/kit/host-login.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/session/connection/index.ts, packages/ui/src/kit/browser/host-connection.ts
 // A read that got no answer reports to the page's connection bar and tells the place that read to say nothing
 // (connectionLost); a refusal the host answered, a lost login and a write whose outcome is unknown stay in place.
 import assert from 'node:assert/strict';
@@ -10,6 +10,7 @@ import { TimedOut } from '@polyforge/contract';
 import { PageTransport } from '@polyforge/ui/kit/requests';
 import { Workstation } from '@polyforge/ui/session/connection';
 import { connectionLost, HostError, hostJsonFrom, hostText, placeError, requestAnswered } from '@polyforge/ui/kit/browser';
+import { replying } from './station-reply.ts';
 
 afterEach(requestAnswered);
 
@@ -111,7 +112,7 @@ async function connectedThenSilent() {
       init?.signal?.addEventListener('abort', () => reject(init.signal!.reason), { once: true });
     });
   };
-  const workstation = new Workstation(origin => new PageTransport(origin, true, fetch as typeof globalThis.fetch), () => {});
+  const workstation = replying(new Workstation(origin => new PageTransport(origin, true, fetch as typeof globalThis.fetch), () => {}));
   const connected = await workstation.call('connect', { address: 'https://station.test', auth: 'none', password: '' });
   assert.ok(connected.ok);
   silent = true;

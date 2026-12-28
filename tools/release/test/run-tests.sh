@@ -496,7 +496,7 @@ helpers_status null "$KIT_PFCS"
 no 'vm_helpers_current：VM 读不到 pf-channel（null）→ 停' vm_helpers_current "$T/helpers/vm.json"
 ok 'preflight 的 vm_ready 与 publish-vm（rsync 之前）都用 vm_helpers_current 核对 helper' bash -c '
   grep -q "vm_helpers_current \"\$tmp/vm.json\"" "$1" &&
-  h=$(grep -n "vm_helpers_current \"\$CW/vm-before.json\"" "$2" | cut -d: -f1) && up=$(grep -n "^pub_rsync " "$2" | cut -d: -f1) &&
+  h=$(grep -n "vm_helpers_current \"\$CW/vm-now.json\"" "$2" | cut -d: -f1) && up=$(grep -n "^pub_rsync " "$2" | cut -d: -f1) &&
   [[ -n $h && -n $up ]] && (( h < up ))' _ "$LIB/steps/preflight.sh" "$LIB/steps/publish-vm.sh"
 mkdir -p "$T/room/upload/files"
 head -c 1000 /dev/zero > "$T/room/upload/files/a"; head -c 24 /dev/zero > "$T/room/upload/PROMOTE.json"
@@ -510,8 +510,8 @@ eq 'vm_room：不够时说剩余、上传量、需要多少与怎么办' \
   bash -c '. "$1"; vm_room "$2" "$3" 2>&1' _ "$LIB/common.sh" "$T/room/vm.json" "$T/room/upload"
 printf '{"disk_used_pct": 40}\n' > "$T/room/vm.json"
 no 'vm_room：VM 的 status 没有 disk_free_bytes（旧 pf-channel）→ 不够' vm_room "$T/room/vm.json" "$T/room/upload"
-ok 'publish-vm：rsync 之前核对 VM 容量（vm_room vm-before.json 与本次 upload）' bash -c '
-  room=$(grep -n "vm_room \"\$CW/vm-before.json\" \"\$CW/upload\"" "$1" | cut -d: -f1); up=$(grep -n "^pub_rsync " "$1" | cut -d: -f1)
+ok 'publish-vm：rsync 之前核对 VM 容量（vm_room vm-now.json 与本次 upload）' bash -c '
+  room=$(grep -n "vm_room \"\$CW/vm-now.json\" \"\$CW/upload\"" "$1" | cut -d: -f1); up=$(grep -n "^pub_rsync " "$1" | cut -d: -f1)
   [[ -n $room && -n $up ]] && (( room < up ))' _ "$LIB/steps/publish-vm.sh"
 ok 'package（dry-run）：每个平台 native-package.mjs（--min-client、--hostop、--runtime、--tailscale：Linux 用 tailscale_dir 钉值，darwin 用 tailscale_source_dir 源码构建），信封由 native-envelope.mjs 签（私钥只走 stdin）' bash -c '
   out=$(DRY=1 MODE=host DIST_CHANNEL=rc DIST_KEY_NAME=dev DIST_PUBKEY=$2 DIST_KEY=$3 W=/w L=/l VERSION=0.3.0-rc.5 TAG=rc5 PFX=x PUBLISHED=2026-12-03T00:00:00Z MIN_CLIENT=0.3.0-rc.4 \
@@ -1152,7 +1152,7 @@ ok '频道流水线：stage → rehearse → publish-vm → prune-vm（fake VM�
 ok 'dev-publish：从 5 件读版本并校验新于频道、签名、install-mac-dev.sh 渲染、假 VM 全流水线与不写发布状态' \
   bash "$HERE/channel/dev-channel-test.sh"
 ok 'vm/ 的脚本语法（provision、vm-check、remote-provision、pf-channel-ssh）' bash -c '
-  for f in "$1"/provision.sh "$1"/vm-check.sh "$1"/channel-e2e.sh "$1"/files/remote-provision.sh "$1"/lib/dummy-items.sh; do bash -n "$f" || exit 1; done
+  for f in "$1"/provision.sh "$1"/vm-check.sh "$1"/files/remote-provision.sh "$1"/lib/dummy-items.sh; do bash -n "$f" || exit 1; done
   sh -n "$1/files/pf-channel-ssh" && python3 -I -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" "$1/files/pf-channel" || exit 1
   node --check "$1/lib/stage.mjs"' _ "$VM_KIT"
 
@@ -1559,16 +1559,6 @@ no '配置：origin 带路径' cfg_case "$(cfg_with PF_RELEASE_DL_ORIGIN=https:/
 no '配置：组可写的文件' cfg_case "$CFG_OK" 664
 eq '配置：~/ 展开成 HOME，引号去掉一层' "$HOME/m x" bash -c 'printf "%s\n" "$1" | sed "s#^PF_RELEASE_MIRROR=.*#PF_RELEASE_MIRROR=\"~/m x\"#" > "$2/q.env"; chmod 600 "$2/q.env"
   PF_RELEASE_CONFIG=$2/q.env bash -c ". \"\$1\"; release_config_load && printf %s \"\$PF_RELEASE_MIRROR\"" _ "$3"' _ "$CFG_OK" "$T" "$LIB/config.sh"
-CFG_NOLEGACY=$(grep -v '^PF_RELEASE_LEGACY_ORIGIN=' <<< "$CFG_OK")
-ok '配置：没有 PF_RELEASE_LEGACY_ORIGIN 也能读（旧频道退役）' cfg_case "$CFG_NOLEGACY"
-ok '配置：还写着 PF_RELEASE_LEGACY_ORIGIN 不报错，也不读进变量（同一份配置还给 dev.31 的发布工具用）' bash -c '
-  printf "%s\nPF_RELEASE_LEGACY_ORIGIN=http://192.0.2.66:8080\n" "$1" > "$2/legacy.env"; chmod 600 "$2/legacy.env"
-  PF_RELEASE_CONFIG=$2/legacy.env bash -c ". \"\$1\"; release_config_load && [[ -z \${PF_RELEASE_LEGACY_ORIGIN:-} ]]" _ "$3"' \
-  _ "$CFG_NOLEGACY" "$T" "$LIB/config.sh"
-ok '配置：还写着 PF_RELEASE_ANDROID_ENV 不报错，也不读进变量' bash -c '
-  printf "%s\nPF_RELEASE_ANDROID_ENV=/opt/android-env.sh\n" "$1" > "$2/android-env.env"; chmod 600 "$2/android-env.env"
-  PF_RELEASE_CONFIG=$2/android-env.env bash -c ". \"\$1\"; release_config_load && [[ -z \${PF_RELEASE_ANDROID_ENV:-} ]]" _ "$3"' \
-  _ "$CFG_OK" "$T" "$LIB/config.sh"
 eq '配置：common.sh 的 VM、账号、私钥、镜像目录都来自配置' "192.0.2.10 pubtest $T/no-pub-key $T/no-signing-key.pem $T/no-mirror $T/no-state" \
   bash -c '. "$1"; echo "$VM_IP $PUB_USER $PUB_SSH_KEY $KEY $MIRROR $STATE_DIR"' _ "$LIB/common.sh"
 eq '配置：pub_ssh 用配置的账号与主机' "pubtest@192.0.2.10 ping" bash -c '. "$1"; ssh() { for a; do :; done; printf "%s %s\n" "${@: -2:1}" "${@: -1}"; }; pub_ssh ping' _ "$LIB/common.sh"
@@ -1825,7 +1815,26 @@ FK_RC=$(env PF_DMG_TOOLS="$FK/dmgtools" ANDROID_BUILD_TOOLS="$DBA/bt" RELEASE_SE
   RELEASE_WATCH_TICK=0.1 RELEASE_WATCH_GRACE=1 bash "$FKK/dev-release.sh" dev-publish --from "$FK/from" > "$FK/dp.out" 2>&1; echo $?)
 ok 'dev-release.sh（假 kit）：dev-publish 失败后的续跑命令用 --from 与 --resume，不带 --version' bash -c '
   [[ $1 == 1 ]] && grep -q -- "--from $2/from --resume stage" "$2/dp.out" && ! grep -q -- "--version" "$2/dp.out"' _ "$FK_RC" "$FK"
+mkdir -p "$FK/mirror/root"/dl/channels/rc
+printf '{"payload":"%s"}\n' "$(printf '{"version":"0.3.0-dev.90"}' | base64 -w0)" > "$FK/mirror/root"/dl/channels/rc/index.json
+fk_hint() {   # fk_hint NAME ARGS...: the fake kit's dev-release.sh ARGS, then the command it prints as is, plus --dry-run
+  local name=$1 cmd
+  shift
+  local -a envs=(MIRROR="$FK/mirror" PF_DMG_TOOLS="$FK/dmgtools" ANDROID_BUILD_TOOLS="$DBA/bt" RELEASE_SESSIONS="$FK/s-$name" RELEASE_RAW="$FK/r-$name"
+    RELEASE_STATE_DIR="$FK/state" RELEASE_RUN_LOCK="$FK/lock" RELEASE_WATCH_TICK=0.1)
+  env "${envs[@]}" bash "$FKK/dev-release.sh" "$@" > "$FK/$name.out" 2>&1
+  cmd=$(sed -nE 's/^.*(修好后续跑：|继续：)//p' "$FK/$name.out")
+  echo "$cmd"
+  env "${envs[@]}" bash -c "$cmd --dry-run"
+}
+host=(host --version 0.3.0-dev.90 --channel rc --min-client 0.3.0-rc.1)
+ok '打印的续跑命令能原样用：site 失败后' fk_hint hint-site-fail site --channel rc
+ok '打印的续跑命令能原样用：dev-publish 失败后' fk_hint hint-dev-fail dev-publish --from "$FK/from"
+ok '打印的续跑命令能原样用：host 失败后' fk_hint hint-host-fail "${host[@]}"
 rm -f "$FK/rc/stage"
+ok '打印的续跑命令能原样用：site --until' fk_hint hint-site-until site --channel rc --until stage
+ok '打印的续跑命令能原样用：dev-publish --until' fk_hint hint-dev-until dev-publish --from "$FK/from" --until stage
+ok '打印的续跑命令能原样用：host --until' fk_hint hint-host-until "${host[@]}" --until stage
 # the rehearsal: dev-release.sh full --rehearsal
 ok 'rehearsal_plan full：full 的计划到 rehearse 为止（不发 VM、不修剪、不 handoff），再 docker-restore、secret-scan' bash -c '
   . "$1"; r=$(rehearsal_plan full) f=$(plan_for full); [[ $r == "${f%% publish-vm *} docker-restore secret-scan" ]] &&

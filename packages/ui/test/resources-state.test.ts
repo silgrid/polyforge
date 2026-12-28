@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { HostResourcePoint, HostResources } from '@polyforge/contract';
 import {
-  addHistory, addReading, emptySeries, formatClock, limitNote, linePath, parseHostResources, readFailed, sinceNote,
+  addHistory, addReading, emptySeries, formatClock, limitNote, linePath, readFailed, sinceNote,
 } from '../src/host/debug/resources-state.ts';
 
 const now = 1_764_900_000_000;
@@ -16,20 +16,6 @@ const read = (change: Partial<HostResources> = {}): HostResources => ({
   disks: [{ mount: '/', also: [], fs: 'overlay', totalBytes: 100, usedBytes: 40, availableBytes: 60 },
     { mount: '/data', also: ['/root/.pi'], fs: 'ext4', unreadable: true }],
   ...change,
-});
-
-test('the answer is rebuilt field by field; anything off is no answer', { timeout: 5_000 }, () => {
-  assert.deepEqual(parseHostResources(read()), read());
-  const extra = { ...read(), secret: 'x', cpu: { ...read().cpu, more: 1 } };
-  assert.deepEqual(parseHostResources(extra), read());
-  const empty = read({ cpu: { limitCores: null, limitSource: null, usageUsec: null, throttledUsec: null, throttledPeriods: null },
-    network: null, io: null, disks: [] });
-  assert.deepEqual(parseHostResources(empty), empty);
-  for (const bad of [null, {}, { ...read(), version: 2 }, { ...read(), now: 0 }, { ...read(), cpu: { ...read().cpu, limitSource: 'vm' } },
-    { ...read(), memory: { ...read().memory, currentBytes: -1 } }, { ...read(), disks: [{ mount: 'relative', also: [], fs: 'ext4', unreadable: true }] },
-    { ...read(), network: { rxBytes: 1, txBytes: 1, interfaces: ['a b'] } }, { ...read(), disks: Array(13).fill(read().disks[0]) }]) {
-    assert.equal(parseHostResources(bad), null, JSON.stringify(bad)?.slice(0, 80));
-  }
 });
 
 test('two reads make a point per second on the host clock; a counter that went back is a gap; 5 minutes kept', { timeout: 5_000 }, () => {
@@ -49,9 +35,8 @@ test('two reads make a point per second on the host clock; a counter that went b
 
 test('a failed read keeps the curves and says why', { timeout: 5_000 }, () => {
   const series = addReading(addReading(emptySeries, read()), read({ now: now + 5_000 }));
-  assert.deepEqual(readFailed(series, 404, 'http'), { ...series, failure: 'missing' });
+  assert.deepEqual(readFailed(series, 404, 'http'), { ...series, failure: 'http' });
   assert.equal(readFailed(series, 401, 'http').failure, 'login');
-  assert.equal(readFailed(series, 500, 'http').failure, 'http');
   assert.equal(readFailed(series, null, 'network').failure, 'network');
   assert.equal(addReading(readFailed(series, null, 'network'), read({ now: now + 10_000 })).failure, null);
 });
@@ -93,9 +78,7 @@ const history = (window: '5m' | '24h', since: number, points: HostResourcePoint[
 
 test("a window's history replaces the curves; later reads append and the window's start cuts the oldest", { timeout: 5_000 }, () => {
   const points = Array.from({ length: 60 }, (_, index) => point(now - 295_000 + index * 5_000, 5, 1));
-  const answer = parseHostResources(history('5m', now - 3_600_000, points));
-  assert.ok(answer?.history);
-  let series = addHistory(readFailed(emptySeries, null, 'network'), answer as HostResources & { history: NonNullable<HostResources['history']> });
+  let series = addHistory(readFailed(emptySeries, null, 'network'), history('5m', now - 3_600_000, points));
   assert.equal(series.last?.history, undefined);
   assert.deepEqual([series.window, series.since, series.points.length, series.failure], ['5m', now - 3_600_000, 60, null]);
   series = addReading(series, read({ now: now + 5_000, cpu: { ...read().cpu, usageUsec: 20_000_000 } }));
@@ -104,18 +87,8 @@ test("a window's history replaces the curves; later reads append and the window'
   // Each point within the window is kept: 24 hours of minutes and an hour at 5 s.
   const day = [...Array.from({ length: 1380 }, (_, index) => point(now - 86_340_000 + index * 60_000, 60, 1)),
     ...Array.from({ length: 720 }, (_, index) => point(now - 3_595_000 + index * 5_000, 5, 1))];
-  const long = addHistory(emptySeries, parseHostResources(history('24h', now - 90_000_000, day)) as HostResources & { history: NonNullable<HostResources['history']> });
+  const long = addHistory(emptySeries, history('24h', now - 90_000_000, day));
   assert.equal(long.points.length, 2100);
-});
-
-test('a history that is off makes the answer no answer', { timeout: 5_000 }, () => {
-  assert.equal(parseHostResources({ ...read(), history: { span: '2h', since: now, points: [] } }), null);
-  assert.equal(parseHostResources({ ...read(), history: { span: '5m', since: 0, points: [] } }), null);
-  assert.equal(parseHostResources({ ...read(), history: { span: '5m', since: now, points: [{ ...point(now, 5, 1), cpuCores: -1 }] } }), null);
-  assert.equal(parseHostResources({ ...read(), history: { span: '5m', since: now, points: [{ ...point(now, 0, 1) }] } }), null);
-  assert.equal(parseHostResources({ ...read(), history: { span: '5m', since: now, points: Array(3000).fill(point(now, 5, 1)) } }), null);
-  const extra = parseHostResources({ ...read(), history: { span: '5m', since: now, more: 1, points: [{ ...point(now, 5, 0.5), more: 1 }] } });
-  assert.deepEqual(extra?.history, { span: '5m', since: now, points: [point(now, 5, 0.5)] });
 });
 
 test('the axis times and the note when the window reaches back before the host started', { timeout: 5_000 }, () => {

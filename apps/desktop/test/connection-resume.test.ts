@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/connection/index.ts packages/ui/src/kit/browser/page-stream.ts packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts apps/station/src/event-stream.ts packages/session/src/host.ts apps/station/src/request-ids.ts
+// carries: packages/ui/src/session/connection/index.ts packages/ui/src/kit/browser/host-connection.ts packages/ui/src/kit/browser/page-stream.ts packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts apps/station/src/event-stream.ts packages/session/src/host.ts apps/station/src/request-ids.ts
 // The page against a real host service through a proxy that can cut it.
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
@@ -16,6 +16,7 @@ import { createStation } from '../../station/src/station.ts';
 import type { EventPacket } from '@polyforge/contract';
 import { PageTransport } from '@polyforge/ui/kit/requests';
 import { Workstation } from '@polyforge/ui/session/connection';
+import { replying } from './station-reply.ts';
 
 const password = 'connection-resume-fixture';
 
@@ -95,7 +96,7 @@ async function fixture(t: TestContext) {
   stationPort = (station.server.address() as { port: number }).port;
   const origin = `http://127.0.0.1:${proxy.port}`;
   const packets: EventPacket[] = [];
-  const ws = new Workstation(address => new PageTransport(address, false), packet => packets.push(packet));
+  const ws = replying(new Workstation(address => new PageTransport(address, false), packet => packets.push(packet)));
   t.after(async () => {
     ws.close();
     await station.close();

@@ -1,4 +1,4 @@
-// carries: packages/ui/src/kit/host-login.ts, apps/desktop/src/renderer/LoginRenewal.tsx, apps/desktop/src/renderer/browser-transport.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/session/connection/index.ts
+// carries: packages/ui/src/kit/host-login.ts, apps/desktop/src/renderer/LoginRenewal.tsx, apps/desktop/src/renderer/browser-transport.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/session/connection/index.ts, packages/ui/src/kit/browser/host-connection.ts
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { fakeAndroidApp, fakeMacApp } from './fake-bridges.ts';
@@ -235,8 +235,9 @@ test('a running session refused for the lost login has its live output back soon
   await prompt(page).getByRole('button', { name: '稍后', exact: true }).click();
   const refusal = page.locator('.session-notice').filter({ hasText: '登录已过期' });
   await expect(refusal).toBeVisible();
-  // The connection bar may lie over the notice's button: the stream is down too.
-  await page.getByRole('button', { name: '重新登录' }).dispatchEvent('click');
+  // The stream is down too: both notices show, neither over the other.
+  await expect(page.locator('.connection-bar')).toBeVisible();
+  await page.getByRole('button', { name: '重新登录' }).click({ timeout: 5_000 });
   await prompt(page).getByLabel('主机密钥').fill('fixture-secret');
   await prompt(page).getByRole('button', { name: '登录', exact: true }).click();
   await expect(prompt(page)).toHaveCount(0);

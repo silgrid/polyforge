@@ -3,7 +3,7 @@
 // proxy refuses a step or task token.
 
 import { api, decode } from '../../../../contract/index.ts';
-import { asPfError, diagnosticString, PfError } from '@polyforge/kernel';
+import { diagnosticString } from '@polyforge/kernel';
 import type { AihubClient } from '../../aihub/index.ts';
 
 type RawJSON = Buffer;
@@ -51,15 +51,6 @@ export const fleetLive: Op<FleetLiveInput, FleetLiveResult> = async (ctx, input)
   return { raw: body, live };
 };
 
-/** An alert route this AIHub lacks answers the router's plain-text 404. */
-function alertsAbsent(what: string, e: unknown): unknown {
-  const ae = asPfError(e);
-  if (ae !== null && ae.code === 'HTTP-404') {
-    return new PfError(ae.code, `${what}: this AIHub has no alerts (its alert route answered 404: it predates them) — upgrade the AIHub`, undefined, { cause: e });
-  }
-  return e;
-}
-
 /** raw: the server's body byte for byte, for --json. */
 export interface AlertsListResult {
   raw: RawJSON;
@@ -68,13 +59,7 @@ export interface AlertsListResult {
 
 /** all: the cleared ones too. */
 export const alertsList: Op<{ all: boolean }, AlertsListResult> = async (ctx, input) => {
-  let raw: RawJSON | null;
-  try {
-    raw = await ctx.hub.alertsRaw(input.all);
-  } catch (e) {
-    throw alertsAbsent('fleet alerts', e);
-  }
-  const body = raw ?? Buffer.alloc(0);
+  const body = await ctx.hub.alertsRaw(input.all) ?? Buffer.alloc(0);
   const list = decode(api.AlertsList, text(body)) ?? { alerts: [] };
   return { raw: body, list };
 };
@@ -89,18 +74,14 @@ export interface AlertsConfigInput {
 
 /** Writing needs an admin's key. */
 export const alertsConfig: Op<AlertsConfigInput, api.AlertSettings> = async (ctx, input) => {
-  try {
-    const cur = await ctx.hub.alertSettings();
-    if (input.group === undefined && input.machineLostMinutes === undefined && input.rateLimitMinutes === undefined) return cur;
-    const group = input.group === undefined ? cur.group_id : await groupID(ctx.hub, input.group);
-    return await ctx.hub.putAlertSettings({
-      group_id: group,
-      machine_lost_minutes: input.machineLostMinutes ?? cur.machine_lost_minutes,
-      rate_limit_minutes: input.rateLimitMinutes ?? cur.rate_limit_minutes,
-    });
-  } catch (e) {
-    throw alertsAbsent('fleet alerts config', e);
-  }
+  const cur = await ctx.hub.alertSettings();
+  if (input.group === undefined && input.machineLostMinutes === undefined && input.rateLimitMinutes === undefined) return cur;
+  const group = input.group === undefined ? cur.group_id : await groupID(ctx.hub, input.group);
+  return ctx.hub.putAlertSettings({
+    group_id: group,
+    machine_lost_minutes: input.machineLostMinutes ?? cur.machine_lost_minutes,
+    rate_limit_minutes: input.rateLimitMinutes ?? cur.rate_limit_minutes,
+  });
 };
 
 /** An id as is; a name must match exactly one of the caller's groups. */

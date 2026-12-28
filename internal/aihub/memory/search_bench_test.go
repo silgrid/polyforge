@@ -73,5 +73,5 @@ func benchCorpus(b testing.TB, n int) (*Store, string) {
 	if err := tx.Commit(); err != nil {
 		b.Fatal(err)
 	}
-	return NewStore(db, b.TempDir()), ftsJoin(vocab[:maxAnyTerms], " OR ")
+	return NewStore(db), ftsJoin(vocab[:maxAnyTerms], " OR ")
 }

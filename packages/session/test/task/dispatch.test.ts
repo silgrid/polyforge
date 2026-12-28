@@ -46,7 +46,7 @@ async function fakePi(t: TestContext, body: string, o: Partial<ExecRunnerOptions
 
 async function piSpec(t: TestContext, max: number, extra: Partial<RunSpec> = {}): Promise<RunSpec> {
   return {
-    candidate: parseCandidate('pi:m'), prompt: 'hi', maxTokens: max, taskID: 'task_0123456789abcdef', workItem: '', attempt: 1,
+    candidate: parseCandidate('pi:m'), prompt: 'hi', maxTokens: max, taskID: 'task_0123456789abcdef', attempt: 1,
     workDir: await tempDir(t), scratchTaskDir: '', scratchRawDir: '', limits: {}, ...extra,
   };
 }
@@ -393,7 +393,7 @@ echo '{"type":"message_end","message":{"role":"assistant","content":[{"type":"te
     workspaceRoots: () => ['/workspace/osp-ws'] });
   const over = new AbortController();
   t.after(() => over.abort());
-  const running = r.run(over.signal, await piSpec(t, 1000, { taskID: 'task_00000000000000e8', workItem: 'wi_g6', attempt: 2 }));
+  const running = r.run(over.signal, await piSpec(t, 1000, { taskID: 'task_00000000000000e8', attempt: 2 }));
   let pid = 0;
   for (let i = 0; i < 200 && pid === 0; i++) {
     pid = Number((await readFile(pidFile, 'utf8').catch(() => '')).trim()) || 0;
@@ -412,7 +412,7 @@ echo '{"type":"message_end","message":{"role":"assistant","content":[{"type":"te
   const tokenKV = environ.find((kv) => kv.startsWith('PF_TASK_TOKEN='));
   assert.ok(tokenKV, 'no PF_TASK_TOKEN');
   const claims = tokens.resolve('Bearer ' + tokenKV.slice('PF_TASK_TOKEN='.length));
-  assert.deepEqual(claims, { cell: 'cell-g6', wi: 'wi_g6', step: 'task_00000000000000e8', round: 0, spawnN: 2, kind: 'task' });
+  assert.deepEqual(claims, { cell: 'cell-g6', wi: '', step: 'task_00000000000000e8', round: 0, spawnN: 2, kind: 'task' });
   assert.ok(environ.includes('PF_TASK_ID=task_00000000000000e8') && environ.includes('PF_DAEMON_ID=m-g6') && environ.includes('PF_DAEMON_SOCKET=/data/station.sock'));
   // As an addition, not as an inherited copy.
   assert.ok(environ.includes('POLYFORGE_CONFIG_DIR=/state/config'), 'no POLYFORGE_CONFIG_DIR');

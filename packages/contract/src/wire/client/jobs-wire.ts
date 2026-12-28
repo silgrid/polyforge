@@ -1,13 +1,11 @@
-import { contextUsage, hubNamePattern, isCandidateParts, readCandidate } from '../../index.ts';
-import { cardGroups, cardStatuses, type WorkItemDisplayStatus } from '../../card-status.ts';
+import { isCandidateParts, readCandidate } from '../../index.ts';
+import type { WorkItemDisplayStatus } from '../../card-status.ts';
 import type {
-  CardFailure, JobCandidate, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchStep, JobDispatchView,
-  CardsTruncated, ListFailure, NoteKind, Output, QueueCardFacts, TaskRow,
+  CardsReply, JobCandidate, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchView, ListFailure, NoteKind, Output, TaskRow,
 } from './contract.ts';
 import { record } from './wire.ts';
 
 export const validWorkItem = (value: unknown): value is string => typeof value === 'string' && /^wi_[A-Za-z0-9]{1,64}$/.test(value);
-export const validProfile = (value: unknown): value is string => typeof value === 'string' && hubNamePattern.test(value);
 const line = (value: unknown, max = 256): value is string =>
   typeof value === 'string' && value.length <= max && value.trim() !== '' && !/[\u0000-\u001f\u007f]/.test(value);
 const words = (value: unknown, max: number): value is string =>
@@ -39,57 +37,9 @@ export function listFailure(data: Record<string, unknown>): ListFailure | undefi
   return { reason, ...(words(detail, 200_000) ? { detail } : {}) };
 }
 
-const priorities: readonly unknown[] = ['urgent', 'high', 'normal', 'low'] satisfies QueueCardFacts['priority'][];
-function queueFacts({ priority, createdAt, waitingFor, butlerMade, brief, verdict, approval, noWorkflow }: Record<string, unknown>): QueueCardFacts {
-  const slugs = Array.isArray(waitingFor) ? waitingFor.filter((slug): slug is string => line(slug, 512)) : [];
-  const lines = workBrief(brief);
-  return {
-    ...(priorities.includes(priority) ? { priority: priority as QueueCardFacts['priority'] } : {}), ...(isoTime(createdAt) ? { createdAt } : {}),
-    ...(slugs.length ? { waitingFor: slugs } : {}), ...(butlerMade === true ? { butlerMade } : {}), ...(lines ? { brief: lines } : {}),
-    ...(reviewVerdicts.includes(verdict) ? { verdict: verdict as ReviewVerdict } : {}), ...(approval === true ? { approval } : {}),
-    ...(noWorkflow === true ? { noWorkflow } : {}),
-  };
-}
-
-/** A malformed card is dropped, never guessed. */
 export function jobList(data: Record<string, unknown>): Output<'jobs'> {
-  const rawFailures = Array.isArray(data.failures) ? data.failures : [];
-  const failures: CardFailure[] = rawFailures.flatMap(value => {
-    const { profile, project, reason } = record(value);
-    if (!line(profile) || !words(reason, 2_000) || (project !== undefined && !line(project, 128))) return [];
-    return [{ profile, reason, ...(project !== undefined ? { project } : {}) }];
-  });
-  if (data.unconfigured === true) return { cards: null, unconfigured: true, failures };
-  const error = words(data.error, 2_000) ? data.error : undefined;
-  if (!Array.isArray(data.cards)) {
-    return { cards: null, error: error ?? '无法读取工单列表。', failures };
-  }
-  const statuses = new Set<string>(cardStatuses.map(row => row.value));
-  const groups = new Set<string>(cardGroups.map(row => row.value));
-  const cards = data.cards.flatMap(value => {
-    const card = record(value);
-    const { key, wi, taskId, profile, workspace, project, slug, goal, status, group, reason, retry, waiting, step, model } = card;
-    if (!line(key, 512) || !line(profile) || !line(workspace, 2_000) || !line(project, 128) ||
-        !statuses.has(status as string) || !groups.has(group as string) ||
-        (wi !== undefined && !validWorkItem(wi)) || (taskId !== undefined && !line(taskId, 128)) ||
-        (waiting !== undefined && waiting !== 'taking' && waiting !== 'waiting')) return [];
-    const context = contextUsage(card.context), quota = record(card.quota);
-    return [{
-      key, profile, workspace, project, status: status as import('../../card-status.ts').CardStatusValue,
-      group: group as import('../../card-status.ts').CardGroupValue,
-      ...(wi !== undefined ? { wi } : {}), ...(taskId !== undefined ? { taskId } : {}),
-      ...(line(slug, 512) ? { slug } : {}), ...(words(goal, 16_000) ? { goal } : {}),
-      ...(words(reason, 2_000) ? { reason } : {}), ...(retry === 'submit' || retry === 'butler' ? { retry: retry as import('../../card-status.ts').CardRetry } : {}), ...(waiting === 'taking' || waiting === 'waiting' ? { waiting: waiting as 'taking' | 'waiting' } : {}),
-      ...(line(step) ? { step } : {}), ...(line(model, 256) ? { model } : {}),
-      ...(context ? { context } : {}), ...(line(quota.step) && line(quota.until) ? { quota: { step: quota.step, until: quota.until } } : {}),
-      ...queueFacts(card),
-    }];
-  });
-  const truncated = (Array.isArray(data.truncated) ? data.truncated : []).flatMap((value): CardsTruncated[] => {
-    const { profile, project, status } = record(value);
-    return line(profile) && line(project, 128) && (status === 'draft' || status === 'ready') ? [{ profile, project, status }] : [];
-  });
-  return { cards, ...(error ? { error } : {}), failures, ...(truncated.length ? { truncated } : {}) };
+  const reply = data as CardsReply;
+  return reply.cards || reply.unconfigured ? reply : { ...reply, cards: null, error: reply.error ?? '无法读取工单列表。' };
 }
 
 /** `in_progress` comes from older hosts. */
@@ -168,89 +118,11 @@ export type WorkNote = {
 };
 export type WorkComment = { id: string; author: string; body: string; createdAt: string; replyTo?: string };
 
-/** Any missing or blank line drops it. */
-function workBrief(value: unknown): TicketBrief | undefined {
-  const { what, why, after } = record(value);
-  if (!optionalText(what) || !optionalText(why) || !optionalText(after)) return;
-  return { what: what as string, why: why as string, after: after as string };
-}
-
-const reviewVerdicts: readonly unknown[] = ['pass', 'revise', 'reject', 'waived'] satisfies ReviewVerdict[];
-
-/** One without a known verdict is dropped. */
-function workReview(value: unknown): TicketReview | undefined {
-  const { verdict, text } = record(value);
-  if (reviewVerdicts.includes(verdict) && typeof text === 'string') return { verdict: verdict as ReviewVerdict, text };
-}
-
-/** One that does not name itself and its time is left out. */
-function workComments(value: unknown): WorkComment[] | undefined {
-  if (!Array.isArray(value)) return;
-  const rows = value.flatMap(entry => {
-    const { id, author, body, createdAt, replyTo } = record(entry);
-    if (typeof id !== 'string' || !id || typeof body !== 'string' || !isoTime(createdAt)) return [];
-    return [{ id, author: typeof author === 'string' ? author : '', body, createdAt,
-      ...(typeof replyTo === 'string' && replyTo ? { replyTo } : {}) }];
-  });
-  return rows.length ? rows : undefined;
-}
-
-const optionalText = (value: unknown) => typeof value === 'string' && value.trim() ? value : undefined;
-
-const workNoteKinds: readonly string[] = ['decision', 'question', 'notice', 'out_of_scope', 'risk'];
-const workNoteText = ['body', 'evidence', 'step', 'markReason'] as const;
-
-/** One that does not name itself, its kind, state, title and time is left out. */
-function workNotes(value: unknown): WorkNote[] | undefined {
-  if (!Array.isArray(value)) return;
-  const rows = value.flatMap(entry => {
-    const raw = record(entry);
-    const { id, kind, state, title, notedAt, round } = raw;
-    if (typeof id !== 'string' || !/^win_[A-Za-z0-9]{1,64}$/.test(id) || !workNoteKinds.includes(kind as string) || typeof state !== 'string' ||
-        !state.trim() || typeof title !== 'string' || !title.trim() || !isoTime(notedAt)) return [];
-    const note: WorkNote = { id, kind: kind as NoteKind, state, title, notedAt };
-    for (const key of workNoteText) if (optionalText(raw[key])) note[key] = raw[key] as string;
-    if (Number.isSafeInteger(round) && (round as number) > 0) note.round = round as number;
-    return [note];
-  });
-  return rows.length ? rows : undefined;
-}
-
-/** Throws on a row that does not name itself, its project and its Cell. */
 export function workRow(value: unknown, task: boolean): WorkRow {
-  const { id, project, goal, status, displayStatus, displayReason, profile, slug, bundle_name, summary, content, updatedAt, currentStep, model, startedAt,
-    endedAt, wallMs, childCount, comments, source, approval, notes, notesError, brief, review, blockerParked, version } = record(value);
-  if (typeof id !== 'string' || !id.trim() || id === '.' || id === '..' || typeof project !== 'string' || !project.trim() ||
-      !validProfile(profile) || typeof goal !== 'string' || typeof status !== 'string' || !status.trim() ||
-      (!task && (typeof slug !== 'string' || !slug.trim()))) throw new Error('主机返回了无效的记录。');
-  const thread = workComments(comments);
-  const recorded = task ? undefined : workNotes(notes);
-  return {
-    id, project, goal, status, profile,
-    ...(!task && typeof displayStatus === 'string' && displayStatus.trim() ? { displayStatus: displayStatus as WorkItemDisplayStatus } : {}),
-    ...(!task && optionalText(displayReason) ? { displayReason: displayReason as string } : {}),
-    slug: !task && typeof slug === 'string' ? slug : undefined,
-    bundle: !task && typeof bundle_name === 'string' ? bundle_name : undefined,
-    summary: task && typeof summary === 'string' ? summary : undefined,
-    content: typeof content === 'string' ? content : undefined,
-    updatedAt: isoTime(updatedAt) ? updatedAt : undefined,
-    currentStep: !task ? optionalText(currentStep) : undefined,
-    model: task ? optionalText(model) : undefined,
-    startedAt: task && isoTime(startedAt) ? startedAt : undefined,
-    endedAt: task && isoTime(endedAt) ? endedAt : undefined,
-    wallMs: task && typeof wallMs === 'number' && Number.isFinite(wallMs) && wallMs > 0 ? wallMs : undefined,
-    ...(!task && typeof childCount === 'number' && Number.isSafeInteger(childCount) && childCount > 0 ? { childCount } : {}),
-    ...(!task && thread ? { comments: thread } : {}),
-    ...(!task && optionalText(source) ? { source: source as string } : {}),
-    ...(!task && approval === true ? { approval: true as const } : {}),
-    ...(recorded ? { notes: recorded } : {}),
-    ...(!task && optionalText(notesError) ? { notesError: notesError as string } : {}),
-    ...(!task && optionalText(version) ? { version: version as string } : {}),
-    ...(!task && workBrief(brief) ? { brief: workBrief(brief) } : {}),
-    ...(!task && workReview(review) ? { review: workReview(review) } : {}),
-    ...(!task && Array.isArray(blockerParked) && blockerParked.some(slug => typeof slug === 'string' && slug)
-      ? { blockerParked: blockerParked.filter((slug): slug is string => typeof slug === 'string' && slug !== '') } : {}),
-  };
+  const { id, project, goal, status, profile, content, updatedAt, summary, model, startedAt, endedAt, wallMs, bundle_name: bundle, ...item } =
+    value as WorkRow & { bundle_name?: string };
+  const row = { id, project, goal, status, profile, content, updatedAt };
+  return task ? { ...row, summary, model, startedAt, endedAt, wallMs } : { ...row, ...item, bundle };
 }
 
 /**
@@ -264,72 +136,33 @@ export type WorkListing = { rows: WorkRow[]; next?: string; unavailable?: string
  * fails with the host's reason, so reading it again retries.
  */
 export function workListing(data: Record<string, unknown>, task: boolean, cursor?: string): WorkListing {
-  const { unavailable, nextCursor } = data;
-  const values = task ? data.tasks : data.items;
-  if (!Array.isArray(values) || (unavailable !== undefined && typeof unavailable !== 'string') ||
-      (nextCursor !== undefined && (typeof nextCursor !== 'string' || !nextCursor || nextCursor === cursor))) {
-    throw new Error('主机返回了无效的列表。');
-  }
-  const rows = values.map(value => workRow(value, task));
+  const { items, tasks, unavailable, nextCursor } = data as { items: unknown[]; tasks: unknown[]; unavailable?: string; nextCursor?: string };
+  if (cursor && nextCursor === cursor) throw new Error('主机返回了无效的列表。');
+  const rows = (task ? tasks : items).map(value => workRow(value, task));
   if (new Set(rows.map(row => row.id)).size !== rows.length) throw new Error('主机返回了重复的记录标识。');
   const failure = unavailable !== undefined ? listFailure(data) : undefined;
   if (cursor && unavailable !== undefined && !rows.length) throw new Error(failure?.reason ?? (unavailable || '无法读取更多工单。'));
-  return { rows, ...(typeof nextCursor === 'string' ? { next: nextCursor } : {}), ...(unavailable !== undefined ? { unavailable } : {}),
+  return { rows, ...(nextCursor ? { next: nextCursor } : {}), ...(unavailable !== undefined ? { unavailable } : {}),
     ...(failure ? { failure } : {}) };
 }
 
-export function jobDetail(data: Record<string, unknown>, wi: string, profile: string): JobDetail | null {
-  const status = record(data.status);
-  const { slug, workflowStatus, currentStep } = status;
-  if (data.error !== undefined || status.wi !== wi || (status.profile !== undefined && status.profile !== profile) ||
-      status.lockOnly === true || !line(slug, 512) || !line(workflowStatus, 64) || !Array.isArray(status.steps) ||
-      (currentStep !== undefined && !line(currentStep))) return null;
-  const steps: JobDetail['steps'] = [];
-  for (const step of status.steps) {
-    const { name, status } = record(step);
-    if (!line(name) || !line(status, 64)) return null;
-    steps.push({ name, status });
-  }
-  // The display facts below are optional: an unreadable entry is dropped, never a reason to refuse the detail.
-  const declaredSteps = Array.isArray(status.declared_steps) ? status.declared_steps.slice(0, 200).flatMap(value => {
-    const { id, skippable } = record(value);
-    return line(id) ? [{ id, skippable: skippable === true }] : [];
-  }) : [];
-  const events = Array.isArray(status.events) ? status.events.slice(-40).flatMap(value => {
-    const { at, kind, step } = record(value);
-    return isoTime(at) && line(kind, 128) ? [{ at, kind, ...(line(step) ? { step } : {}) }] : [];
-  }) : [];
-  const context = contextUsage(status.context);
-  return { wi, slug, status: workflowStatus, ...(currentStep !== undefined ? { currentStep } : {}), steps,
-    ...(declaredSteps.length ? { declaredSteps } : {}), ...(events.length ? { events } : {}), ...(context ? { context } : {}),
-    ...(isoTime(status.updatedAt) ? { updatedAt: status.updatedAt } : {}) };
-}
+type WatchStatus = Omit<JobDetail, 'status' | 'declaredSteps'> & {
+  profile?: string; lockOnly?: boolean; workflowStatus: string; declared_steps?: JobDetail['declaredSteps'] | null;
+};
 
-function dispatchStep(value: unknown): JobDispatchStep | undefined {
-  const { id, status, skippable, canOverrideModels, models, skip, effective, source, modelOverrideReason, pending } = record(value);
-  const chain = (list: unknown): list is string[] => Array.isArray(list) && list.length <= 16 && list.every(item => line(item));
-  if (!validStep(id) || (status !== undefined && !line(status, 64)) || (models !== undefined && !chain(models)) ||
-      (effective !== undefined && !chain(effective)) || (skip !== undefined && typeof skip !== 'boolean')) return;
-  return { id, skippable: skippable === true, canOverrideModels: canOverrideModels === true,
-    ...(status !== undefined ? { status } : {}), ...(models !== undefined ? { models } : {}), ...(skip !== undefined ? { skip } : {}),
-    ...(effective !== undefined ? { effective } : {}), ...(line(source) ? { source } : {}),
-    ...(line(modelOverrideReason, 1024) ? { modelOverrideReason } : {}), ...(pending === true ? { pending } : {}) };
+export function jobDetail(data: Record<string, unknown>, wi: string, profile: string): JobDetail | null {
+  const { profile: cell, lockOnly, workflowStatus, declared_steps: declaredSteps, events, ...detail } = record(data.status) as WatchStatus;
+  if (data.error !== undefined || detail.wi !== wi || (cell !== undefined && cell !== profile) || lockOnly) return null;
+  return { ...detail, status: workflowStatus, ...(declaredSteps ? { declaredSteps } : {}), ...(events ? { events: events.slice(-40) } : {}) };
 }
 
 export function jobDispatchView(data: Record<string, unknown>, wi: string): JobDispatchView | null {
-  const view = record(data.view);
-  if (view.wi !== wi || !line(view.posture, 64) || !Array.isArray(view.steps)) return null;
-  const steps = view.steps.slice(0, 200).map(dispatchStep);
-  if (steps.some(step => !step)) return null;
-  return { wi, posture: view.posture, steps: steps as JobDispatchStep[] };
+  const view = data.view as JobDispatchView | undefined;
+  return view?.wi === wi ? view : null;
 }
 
 export function jobDispatchResult(data: Record<string, unknown>): JobDispatchResult | null {
-  const result = record(data.result);
-  const step = dispatchStep(result.step);
-  if (data.ok !== true || typeof result.changed !== 'boolean' || !line(result.posture, 64) || !step) return null;
-  return { changed: result.changed, posture: result.posture, published: result.published === true, step,
-    ...(line(result.note, 1024) ? { note: result.note } : {}) };
+  return data.ok === true && data.result ? data.result as JobDispatchResult : null;
 }
 
 export function jobDispatchChange(value: unknown): JobDispatchChange {

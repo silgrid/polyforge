@@ -61,20 +61,31 @@ export function createSendQueue(storage: Store | undefined, count: (pending: num
   const reveals = new Set<(session: string) => void>();
   // By request ID, in memory only: an attachment's pictures are large, so they go with their message.
   const drafts = new Map<string, PendingDraft>();
+  // By request ID, in memory only: one read back after a reload may have gone before, so it waits for the history.
+  const directs = new Set<string>();
+  // Request IDs this page held: what else the storage holds is another window's.
+  const held = new Set<string>();
   let revealed: string | undefined;
-  try {
-    const saved: unknown = JSON.parse(storage?.getItem(storageKey) ?? '[]');
-    for (const value of Array.isArray(saved) ? saved : []) {
-      const message = parse(value);
-      if (message && !messages.some(item => item.requestId === message.requestId)) messages.push(message);
-    }
-  } catch { /* an unreadable queue is an empty one */ }
+  /** What the storage holds that this page never did. */
+  function others(): QueuedMessage[] {
+    try {
+      const saved: unknown = JSON.parse(storage?.getItem(storageKey) ?? '[]');
+      return (Array.isArray(saved) ? saved : []).flatMap(value => parse(value) ?? []).filter(item => !held.has(item.requestId));
+    } catch { return []; /* an unreadable queue is an empty one */ }
+  }
+  for (const message of others()) {
+    if (held.has(message.requestId)) continue;
+    held.add(message.requestId);
+    messages.push(message);
+  }
   messages.sort((a, b) => a.seq - b.seq);
 
   // An empty queue leaves nothing in the browser.
   function save() {
+    for (const { requestId } of messages) held.add(requestId);
+    const kept = [...others(), ...messages];
     try {
-      if (messages.length) storage?.setItem(storageKey, JSON.stringify(messages));
+      if (kept.length) storage?.setItem(storageKey, JSON.stringify(kept));
       else storage?.removeItem(storageKey);
     } catch { /* kept in memory only */ }
   }
@@ -98,9 +109,12 @@ export function createSendQueue(storage: Store | undefined, count: (pending: num
     all: () => [...messages],
     /** None after a reload. */
     draft: (requestId: string) => drafts.get(requestId),
+    /** It goes at once, to the end of the conversation; false once it had to wait. */
+    direct: (requestId: string) => directs.has(requestId),
     /** `first`: before the rest, for one sent before them that could not go. */
-    add(message: Omit<QueuedMessage, 'seq' | 'queuedAt'>, first = false, draft?: PendingDraft) {
+    add(message: Omit<QueuedMessage, 'seq' | 'queuedAt'>, first = false, draft?: PendingDraft, direct = false) {
       if (draft) drafts.set(message.requestId, draft);
+      if (direct) directs.add(message.requestId);
       const order = messages.map(item => item.seq);
       const added = { ...message, queuedAt: Date.now(), seq: first ? Math.min(1, ...order) - 1 : Math.max(0, ...order) + 1 };
       messages = first ? [added, ...messages] : [...messages, added];
@@ -116,6 +130,7 @@ export function createSendQueue(storage: Store | undefined, count: (pending: num
         return next as QueuedMessage;
       });
       if (!found) return;
+      if (change.state === 'held') directs.delete(requestId);
       const draft = drafts.get(requestId);
       if (draft && change.requestId) {
         drafts.delete(requestId);
@@ -128,6 +143,7 @@ export function createSendQueue(storage: Store | undefined, count: (pending: num
       if (left.length === messages.length) return;
       messages = left;
       drafts.delete(requestId);
+      directs.delete(requestId);
       changed();
     },
     subscribe(listener: () => void) {

@@ -371,7 +371,7 @@ export class Manager {
       try {
         out = await this.cfg.runner.run(signal, {
           candidate: c, prompt, maxTokens: t.spec.max_tokens - tokens, workDir: dir, taskID: t.id,
-          workItem: t.spec.analysis_of ?? '', attempt: n, scratchTaskDir: e.scratchTask, scratchRawDir: e.scratchRaw,
+          attempt: n, scratchTaskDir: e.scratchTask, scratchRawDir: e.scratchRaw,
           limits: limits(),
           onContext: (u) => {
             if (u) e.t.context = u;

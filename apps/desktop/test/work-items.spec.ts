@@ -297,7 +297,7 @@ async function mock(page: Page, options: {
         displayStatus: 'draft', goal: input.goal, bundle_name: input.bundle };
       queue.unshift(item);
       if (options.create === 'unknown') return send({ ok: false, outcome: 'unknown', error: '无法确认工单是否已创建，请刷新核对，勿重复提交。' }, 502);
-      if (options.create === 'garbled') return send({ ok: true, item: { id: item.id } });
+      if (options.create === 'garbled') return send({ ok: true });
       return send({ ok: true, item });
     }
     if (pathname === '/api/inbox/ack' && request.method() === 'POST') {

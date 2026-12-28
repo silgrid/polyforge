@@ -37,36 +37,6 @@ class SavePolicyTest {
         assertEquals("Makefile (1)", SaveNames.unique("Makefile", taken::contains))
     }
 
-    @Test fun onlyTheActiveHostsApiRoutesAreSaved() {
-        val o = "http://172.31.230.1:30190"
-        assertTrue(Origins.hostRoute(o, "$o/api/sessions/s/file-download?path=%E8%BF%81%2Fa.txt"))
-        assertTrue(Origins.hostRoute(o, "$o/api/migrations/kit"))
-        assertFalse("the page itself", Origins.hostRoute(o, "$o/app/"))
-        assertFalse("another port", Origins.hostRoute(o, "http://172.31.230.1:30191/api/x"))
-        assertFalse("another scheme", Origins.hostRoute(o, "https://172.31.230.1:30190/api/x"))
-        assertFalse("user info", Origins.hostRoute(o, "http://u:p@172.31.230.1:30190/api/x"))
-        assertFalse("dot segments", Origins.hostRoute(o, "$o/api/../app/"))
-        assertFalse("encoded dot segments", Origins.hostRoute(o, "$o/api/%2e%2e/app/"))
-        assertFalse("encoded separators", Origins.hostRoute(o, "$o/api%2Fx"))
-        assertFalse("no active host", Origins.hostRoute(null, "$o/api/x"))
-        assertFalse(Origins.hostRoute(o, "/api/x"))
-    }
-
-    @Test fun dataUrlsDecode() {
-        val (mime, bytes) = DataUrls.decode("data:image/svg+xml;base64,PHN2Zy8+")!!
-        assertEquals("image/svg+xml" to "<svg/>", mime to String(bytes))
-        assertEquals("text/plain" to "a b+c,你", DataUrls.decode("DATA:Text/Plain;charset=utf-8,a%20b+c,%E4%BD%A0")!!.let { it.first to String(it.second) })
-        val bare = DataUrls.decode("data:,x")!!
-        assertEquals("no type", "" to "x", bare.first to String(bare.second))
-        assertEquals("base64 with %-escapes", "<svg/>", String(DataUrls.decode("data:;base64,PHN2Zy8%2B")!!.second))
-        assertNull("no comma", DataUrls.decode("data:text/plain"))
-        assertNull("bad base64", DataUrls.decode("data:;base64,@@@"))
-        assertNull("bad escape", DataUrls.decode("data:,%zz"))
-        assertNull("cut escape", DataUrls.decode("data:,%4"))
-        assertNull(DataUrls.decode("blob:http://h/1"))
-        assertNull(DataUrls.decode("http://h/data:,x"))
-    }
-
     @Test fun theClipboardIsReadOnlyRightAfterATouch() {
         assertTrue(ClipboardGate.allowed(10_000, 9_000))
         assertTrue(ClipboardGate.allowed(10_000, 10_000 - ClipboardGate.WINDOW_MS))

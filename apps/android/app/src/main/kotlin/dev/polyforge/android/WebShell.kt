@@ -20,7 +20,6 @@ import android.webkit.HttpAuthHandler
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
-import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -156,7 +155,12 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
             webViewClient = Client()
             webChromeClient = Chrome()
             setOnTouchListener { _, e -> if (e.actionMasked == MotionEvent.ACTION_UP) lastTouchUp = e.eventTime; false }
-            setDownloadListener { url, _, disposition, mime, _ -> fallbackDownload(url, disposition, mime) }
+            // The page hands its files to saveFile, where the shim offers it.
+            setDownloadListener { url, _, _, _, _ ->
+                Log.i(TAG, "download kept out of the app: ${pathOf(url)}")
+                events.saveUi.saveFailed(if (binary) "这个下载无法在 App 里保存。"
+                    else "手机上的 WebView 不支持在 App 里保存文件，请更新「Android System WebView」。")
+            }
         }
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         container.addView(view, ViewGroup.LayoutParams(-1, -1))
@@ -258,26 +262,6 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
         return ClipboardGate.value(text)
     }
 
-    /**
-     * An <a download> the page did not hand to saveFile (an older host page). A host route goes back to the page, which reads it
-     * with its own login (Bridge.SAVE_FUNCTION); a blob: URL cannot be read by anyone (the page's Content-Security-Policy keeps
-     * fetch to 'self'). The page's own file name is gone here: the reply's Content-Disposition, else the type's.
-     */
-    private fun fallbackDownload(url: String, disposition: String?, mime: String?) {
-        val name = if (disposition.isNullOrBlank()) "" else URLUtil.guessFileName(url, disposition, mime)
-        val data = DataUrls.decode(url)
-        when {
-            data != null -> { Log.i(TAG, "download of a data: URL saved natively"); saves.saveBytes(name, data.first.ifEmpty { mime.orEmpty() }, data.second) }
-            Origins.hostRoute(activeOrigin, url) && binary -> {
-                Log.i(TAG, "download handed back to the page: ${pathOf(url)}")
-                view.evaluateJavascript(Bridge.saveCall(url, name, mime.orEmpty()), null)
-            }
-            Origins.hostRoute(activeOrigin, url) -> events.saveUi.saveFailed("手机上的 WebView 不支持在 App 里保存文件，请更新「Android System WebView」。")
-            url.startsWith("blob:") -> events.saveUi.saveFailed("这个文件要在新版主机页面里保存：请把主机更新到 0.3.0-dev.30 或更新版本。")
-            else -> { Log.i(TAG, "download kept out of the app: ${pathOf(url)}"); events.saveUi.saveFailed("这个下载无法在 App 里保存。") }
-        }
-    }
-
     /** The host was removed or revoked. */
     fun unload() {
         hostId = null; activeOrigin = null; activeCa = null; verdicts.clear(); pageProxy = null; backTaken = false; gen++
@@ -296,8 +280,8 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
     fun post(message: String) { pageProxy?.postMessage(message) }
 
     /**
-     * The page's onBack answers within 300 ms whether it closed something. No answer, no listener (an older page), or false: the
-     * shell goes on.
+     * The page's onBack answers within 300 ms whether it closed something. No answer, no listener, or false: the shell
+     * goes on.
      */
     suspend fun askBack(): Boolean {
         val proxy = pageProxy ?: return false
@@ -491,9 +475,9 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
                 ?.let { CertificateFactory.getInstance("X.509").generateCertificate(ByteArrayInputStream(it)) as X509Certificate }
         } catch (_: Exception) { null }
 
-        /** Read by PageLoad.Marker.parse; `root`: the page's #root (an error page has none). */
+        /** Read by PageLoad.Marker.parse. */
         const val BOOT_PROBE = "(function(){var d=document.documentElement,f=window.__pfFatal;return {boot:d.getAttribute('data-pf-boot')," +
-            "fatal:d.getAttribute('data-pf-fatal')||(f?f.code:null),message:f?String(f.message):null,guard:typeof window.__pfBoot==='object'," +
-            "root:!!document.getElementById('root'),complete:document.readyState==='complete'}})()"
+            "fatal:d.getAttribute('data-pf-fatal')||(f?f.code:null),message:f?String(f.message):null," +
+            "complete:document.readyState==='complete'}})()"
     }
 }

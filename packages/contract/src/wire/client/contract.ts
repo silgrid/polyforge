@@ -394,13 +394,7 @@ type Operations = {
 export type Action = keyof Operations;
 export type Input<A extends Action> = Operations[A][0];
 export type Output<A extends Action> = Operations[A][1];
-/**
- * `outcome`: `refused` — the workstation refused the write and wrote nothing (`afterTurn`: until the running turn ends,
- * TurnRefused); `unknown` — it may have taken effect (`answerLost`: because its answer never came, AnswerLost);
- * `unavailable`: the request never got the host service's answer (HostUnavailable, or its own time ran out); `denied`:
- * the host answered with a 4xx (HostRefused).
- */
-export type Reply<T> = { ok: true; value: T } | { ok: false; error: string; outcome?: 'unknown' | 'refused'; answerLost?: true; afterTurn?: true; waitAvailability?: true; unavailable?: true; denied?: true };
+/** A write that may have taken effect. */
 export class CommandOutcomeUnknown extends Error {}
 /** The host answered and would not (a 4xx: the session is gone, say); a 5xx is a host that is not well, and tried again. */
 export class HostRefused extends Error {}
@@ -429,8 +423,11 @@ export class HostUnavailable extends Error {}
 /** The request's own time ran out: the host may not have answered because the network is gone. */
 export class TimedOut extends Error {}
 export interface Transport {
-  /** `signal` stops a read that takes one (the workspace index and projects: their dialog closed). */
-  call<A extends Action>(action: A, input: Input<A>, signal?: AbortSignal): Promise<Reply<Output<A>>>;
+  /**
+   * `signal` stops a read that takes one (the workspace index and projects: their dialog closed). Rejects with an error
+   * of the classes above where one fits: a host's 4xx is a HostRefused, a request out of time a HostUnavailable.
+   */
+  call<A extends Action>(action: A, input: Input<A>, signal?: AbortSignal): Promise<Output<A>>;
   onEvent(listener: (packet: EventPacket) => void): () => void;
   harnessInstallations(key: string, signal: AbortSignal, harness?: Harness, action?: 'update'): Promise<HarnessInstallations>;
   /** `registry`: `npmmirror`, `npmjs` or an https address; rejects with the host's reason. */

@@ -6,7 +6,7 @@
 #  2. stage.mjs build: one process signs every new envelope with DIST_KEY on its stdin, verifies each, and builds the page from this
 #     upload's client envelopes, or the channel's live one for a client it does not ship. It refuses a name the mirror already
 #     serves with other bytes and a series whose live version is not older than VERSION.
-# Outside a release run (no W/bundle: vm/channel-e2e.sh, test/channel/pipeline-test.sh) the caller writes items.json and no page is
+# Outside a release run (no W/bundle: test/channel/pipeline-test.sh) the caller writes items.json and no page is
 # built. A finished stage (W/channel/run exists) is kept on --resume.
 #
 # --site-only (dev-release.sh site): only the home page; nothing is signed and the private key is never read.

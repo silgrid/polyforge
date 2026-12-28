@@ -186,8 +186,7 @@ contract. `deploy.sh` promotes the image onto the aihub service host with
 seconds of downtime (no startup auto-migration, see
 [upgrade.md](../upgrade.md)), reading the new server's version with
 `/aihub -version`. It deploys onto a running AIHub of `v0.3.0-dev` or
-later only: a `v0.2.x` AIHub (whose image answers `/pf aihub -version`)
-is first upgraded with a `v0.3.0-dev.31` checkout's `deploy.sh`.
+later only.
 
 `deploy.sh` deploys the AIHub path above and nothing else:
 `.polyforge/deploy.sh <version> --confirm <version>`,
@@ -250,8 +249,8 @@ lines (`from`, `to`, `sql`, `backup`, `prune`).
 - **What it keeps.** The old binary as `<root>/aihub-bin-<old version>-<time>` and the backup as
   `aihub-backup-<version>-<time>`, on the server and under `BACKUP_ROOT`. A backup gets its `.verified` file once
   checked; one without it is never pruned.
-- **Backup check.** Every active memory in the snapshot carries its content or has its `memory.md` in the backup; for a
-  snapshot from before `memories.content`, the rows must equal the `memory.md` files.
+- **Backup check.** Every active memory in the snapshot carries its content; otherwise the deploy stops with nothing
+  changed.
 - **Upgrade SQL** runs one transaction per script. When running it fails (ssh lost, say), the version's probe runs
   again and a script it reports as applied gets its `rollback.sql` too. Tables with `expected_deltas` are counted
   before and after the SQL inside the window; the count after it is the baseline from then on.
@@ -519,8 +518,7 @@ never sees the private key. The procedure, its steps, its hard constraints
 and how a failed run resumes are in
 [tools/release/README.md](../../tools/release/README.md) (in Chinese). The
 old `/bundle/dev` and `/bundle/dev2` channel is retired: a run neither reads,
-checks nor needs its server (`pf286-dev-bundle-http`), and the release
-config no longer requires `PF_RELEASE_LEGACY_ORIGIN`.
+checks nor needs its server (`pf286-dev-bundle-http`).
 
 A release rehearsal, `dev-release.sh full --rehearsal`, runs the same
 steps through `rehearse` and then puts Docker back and deletes its key: it

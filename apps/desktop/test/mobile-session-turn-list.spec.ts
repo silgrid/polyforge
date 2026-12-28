@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/TurnRail.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/session-history.ts, packages/ui/src/session/session-view.css, packages/ui/src/session/connection/index.ts, packages/contract/src/wire/client/page-client.ts
+// carries: packages/ui/src/session/TurnRail.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/session-history.ts, packages/ui/src/session/session-view.css, packages/ui/src/session/connection/index.ts, packages/ui/src/kit/browser/host-connection.ts, packages/contract/src/wire/client/page-client.ts
 // The same table of turns as on a desktop (turn-list.ts, session-turn-list.spec.ts). Where a return finds the thread
 // does not depend on the width: at 390 alone.
 import { expect, test } from '@playwright/test';

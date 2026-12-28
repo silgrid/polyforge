@@ -343,8 +343,7 @@ whole gate with `pf ops exclusive -- bash tools/gate/run.sh`.
   architecture lint and the shipped SQL directory freeze among them), Go units and fast checks
   (`G0`), dependency audit (`AU`), Go acceptance (`G2`),
   the guard crash matrix, eleven real restarts and remaining kill -9 checks
-  (`G3`), native recovery (`G5`), production entry (`G6`), compatibility with
-  the previous release (`G7`, only with `--release`),
+  (`G3`), native recovery (`G5`), production entry (`G6`),
   release verification, reachability and package units (`G8`), and scenario
   replay (`SC` for releases or changes to execution, the handbook or
   scenarios). A red scenario blocks release unless the owner explicitly

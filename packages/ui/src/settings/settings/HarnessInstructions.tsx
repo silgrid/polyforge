@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react';
 import { errorText, harnessLabel } from '@polyforge/contract';
 import type { Harness } from '@polyforge/contract';
 import { object } from '@polyforge/contract';
-import { HostError, hostJson } from '../../kit/host-login.ts';
+import { hostJson } from '../../kit/host-login.ts';
 import { usePhone } from '../../kit/mobile-shell.ts';
-import { Button, Empty, ReadState } from '../../kit/settings/ui.tsx';
+import { Button, ReadState } from '../../kit/settings/ui.tsx';
 import { HelpTip, SettingBlock, SettingsSection } from '@polyforge/ui/kit/components';
 import './settings-harness-env.css';
 import { useHarnessRead } from '../harness-read.ts';
@@ -62,13 +62,13 @@ export function HarnessInstructions({ harness, active, disabled }: { harness: Ha
       setDrafts(({ [harness]: _, ...rest }) => rest);
       setSaved(true);
     } catch (error) {
-      setSaveError(error instanceof HostError && error.status === 404 ? '此主机版本没有 AGENTS.md 设置，请先升级主机。' : errorText(error));
+      setSaveError(errorText(error));
     } finally { setBusy(false); }
   }
 
   return <SettingsSection id="instructions" title="AGENTS.md" className="pf-settings-harness-instructions pf-set-untitled">
     {!load ? <SettingBlock><ReadState loading what="AGENTS.md" /></SettingBlock>
-      : load.unsupported ? <SettingBlock><Empty>此主机版本没有 AGENTS.md 设置，请先升级主机。</Empty></SettingBlock> : <>
+      : <>
         {load.error && <SettingBlock><ReadState error="无法读取 AGENTS.md。" detail={load.error} onRetry={retry} /></SettingBlock>}
         {side?.error && <SettingBlock><div className="pf-settings-env-broken">
           <p className="pf-settings-error" role="alert">无法在这里编辑 {side.file}：{side.error}</p>

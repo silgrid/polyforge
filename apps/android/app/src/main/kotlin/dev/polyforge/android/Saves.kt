@@ -27,15 +27,14 @@ import java.util.UUID
 import java.util.concurrent.Executors
 
 /**
- * Transfers run on one I/O thread in the order they came. A result goes back to the page, which shows a failure itself;
- * only the DownloadListener's saves, which no page waits for, show theirs in the shell (Ui.saveFailed). Messages arrive on
- * the main thread; replies are posted back to it.
+ * Transfers run on one I/O thread in the order they came. A result goes back to the page, which shows a failure itself.
+ * Messages arrive on the main thread; replies are posted back to it.
  */
 class Saves(private val activity: ComponentActivity, private val ui: Ui) {
     interface Ui {
         /** `name`: the system may have renamed the file. */
         fun saved(name: String, uri: Uri, mime: String)
-        /** A save no page waits for (the DownloadListener's) failed or could not start. */
+        /** A download the page did not hand to saveFile, which the shell does not save. */
         fun saveFailed(message: String)
         /** Android 8–9: 「下载」 needs WRITE_EXTERNAL_STORAGE; the page was told to try again. */
         fun askStoragePermission()
@@ -67,19 +66,6 @@ class Saves(private val activity: ComponentActivity, private val ui: Ui) {
 
     fun reset() = io.execute { transfers.reset()?.let(::settle) }
 
-    /** The DownloadListener's data: URL: a save no page waits for. */
-    fun saveBytes(name: String, mime: String, bytes: ByteArray) = io.execute {
-        val b = Bridge.Message.Begin(0, Bridge.Kind.SAVE, name, mime, fallback = true)
-        settle(try {
-            val sink = open(b)
-            try { sink.write(bytes); Transfers.Outcome.Done(b, sink.finish(), bytes.size.toLong()) } catch (e: Exception) { sink.abandon(); throw e }
-        } catch (e: Transfers.Refused) {
-            Transfers.Outcome.Failed(b, "refused", e.message ?: Transfers.WRITE_FAILED)
-        } catch (_: Exception) {
-            Transfers.Outcome.Failed(b, "failed", Transfers.WRITE_FAILED)
-        })
-    }
-
     private fun settle(o: Transfers.Outcome) {
         val reply = replies.remove(o.begin.id)
         val ok = JSONObject().put("ok", true)
@@ -88,7 +74,6 @@ class Saves(private val activity: ComponentActivity, private val ui: Ui) {
                 is Transfers.Outcome.Failed -> {
                     Log.i(TAG, "transfer ${o.begin.kind} failed: ${o.code}")
                     reply?.invoke(o.json())
-                    if (o.begin.fallback) ui.saveFailed(o.message)
                 }
                 is Transfers.Outcome.Done -> {
                     Log.i(TAG, "transfer ${o.begin.kind} done, ${o.size} bytes")

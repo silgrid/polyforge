@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/connection/index.ts, apps/station/src/event-stream.ts, packages/session/src/host.ts
+// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/connection/index.ts, packages/ui/src/kit/browser/host-connection.ts, apps/station/src/event-stream.ts, packages/session/src/host.ts
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { expect, test } from '@playwright/test';
@@ -126,4 +126,44 @@ test("a reply that comes while the recovery's history read is on its way stays, 
   reply();
   await page.waitForTimeout(1_500);
   await expect(pane.getByText('中间回复', { exact: true })).toHaveCount(1);
+});
+
+test('a finished call opened while the turn runs stays open when the history is read again after a gap the host cannot fill', async ({ page }) => {
+  test.setTimeout(90_000);
+  const { id } = await control(page, 'session', { name: '展开的卡片' }) as { id: string };
+  await page.goto(`${base}/app/`);
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密钥').fill('conn-fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await page.getByRole('button', { name: /^展开的卡片/ }).first().click();
+  const pane = page.locator('.conversation-pane[data-selected="true"]');
+  await pane.getByRole('textbox', { name: '消息', exact: true }).fill('hold 展开的卡片');
+  await pane.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(pane.getByText('hold 展开的卡片', { exact: true })).toBeVisible();
+  // Two calls after one reply: neither is drawn inline.
+  const calls = [{ id: 'call-one', command: 'npm run lint' }, { id: 'call-two', command: 'npm run build' }];
+  await control(page, 'event', { id, event: { type: 'message_end', message: { role: 'assistant', stopReason: 'toolUse', timestamp: Date.now(),
+    content: [{ type: 'text', text: '先跑两项检查' }, ...calls.map(call => ({ type: 'toolCall', id: call.id, name: 'bash', arguments: { command: call.command } }))] } } });
+  for (const call of calls) {
+    await control(page, 'event', { id, event: { type: 'tool_execution_start', toolCallId: call.id, toolName: 'bash', args: { command: call.command } } });
+    const content = [{ type: 'text', text: `${call.id} 的输出` }];
+    await control(page, 'event', { id, event: { type: 'tool_execution_end', toolCallId: call.id, toolName: 'bash', result: { content }, isError: false } });
+    await control(page, 'event', { id, event: { type: 'message_end', message: { role: 'toolResult', toolCallId: call.id, toolName: 'bash', content,
+      isError: false, timestamp: Date.now() } } });
+  }
+  const card = pane.locator('details.session-tool').filter({ hasText: 'npm run lint' });
+  await expect(card).toHaveAttribute('data-state', 'success');
+  await card.locator('summary').click();
+  await expect(card).toHaveAttribute('open', '');
+
+  await control(page, 'network', { offline: true });
+  await control(page, 'event', { id, event: { type: 'message_end', message: { role: 'assistant', stopReason: 'toolUse', timestamp: Date.now(),
+    content: [{ type: 'text', text: '断线时写的' }, { type: 'toolCall', id: 'call-three', name: 'bash', arguments: { command: 'sleep 60' } }] } } });
+  await control(page, 'flood', { id, count: 2100 });
+  await control(page, 'network', { offline: false });
+  // Only the history read holds it.
+  await expect(pane.getByText('断线时写的', { exact: true })).toHaveCount(1, { timeout: 30_000 });
+  await expect(pane.getByRole('button', { name: '停止', exact: true })).toBeVisible();
+  await expect(card).toHaveCount(1);
+  await expect(card).toHaveAttribute('open', '');
 });

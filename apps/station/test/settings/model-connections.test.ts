@@ -248,21 +248,36 @@ test('Pi connections save each protocol as provider.api with picked models; Clau
   assert.equal(renamed.name, 'Claude 网关二');
 });
 
-test('Pi set-models adds and removes in one write, reads a legacy marker and rejects stale writes', async t => {
+test('a connection saved with the single modelId is not listed and stays in the file as it is', async t => {
   const fx = await isolated(t);
   const service = createModelConnections(fx);
   const [original] = (await service.write(draft)).connections;
   const native = JSON.parse(await readFile(fx.models, 'utf8'));
   const provider = native.providers[original.id];
-  const legacyModel = { id: chatModel, name: 'Team Chat', reasoning: true, input: ['text', 'image'], contextWindow: 100_000 };
-  provider.models = [legacyModel];
   provider.polyforgeConnection = { name: original.name, address: original.address, modelId: chatModel };
+  const bytes = JSON.stringify(native);
+  await writeFile(fx.models, bytes);
+  assert.deepEqual(service.read(), { connections: [] });
+  assert.equal(await readFile(fx.models, 'utf8'), bytes);
+  const [again] = (await service.write(draft)).connections;
+  assert.notEqual(again.id, original.id);
+  assert.deepEqual(JSON.parse(await readFile(fx.models, 'utf8')).providers[original.id], provider);
+});
+
+test('Pi set-models adds and removes in one write and rejects stale writes', async t => {
+  const fx = await isolated(t);
+  const service = createModelConnections(fx);
+  const [original] = (await service.write(draft)).connections;
+  const native = JSON.parse(await readFile(fx.models, 'utf8'));
+  const provider = native.providers[original.id];
+  const chat = { id: chatModel, name: 'Team Chat', reasoning: true, input: ['text', 'image'], contextWindow: 100_000 };
+  provider.models = [chat];
   await writeFile(fx.models, JSON.stringify(native));
-  const [legacy] = service.read().connections;
-  const legacyRow = { ...modelRow(chatModel), reasoning: true, efforts: piDefaultEfforts, contextTokens: 100_000, imageInput: true };
-  assert.deepEqual(legacy.models, [legacyRow]);
-  assert.equal(legacy.status.tone, 'green');
-  const set = { action: 'set-models', ...ref(legacy) };
+  const [saved] = service.read().connections;
+  const chatRow = { ...modelRow(chatModel), reasoning: true, efforts: piDefaultEfforts, contextTokens: 100_000, imageInput: true };
+  assert.deepEqual(saved.models, [chatRow]);
+  assert.equal(saved.status.tone, 'green');
+  const set = { action: 'set-models', ...ref(saved) };
   await assert.rejects(service.write(set), status(400));
   await assert.rejects(service.write({ ...set, add: [], remove: [] }), status(400));
   for (const invalid of [{ add: 'fixture/second' }, { add: [{ id: 'bad model' }] }, { add: [{ id: draft.apiKey }] },
@@ -273,7 +288,7 @@ test('Pi set-models adds and removes in one write, reads a legacy marker and rej
     await assert.rejects(service.write({ ...set, ...invalid }), status(400));
   }
   await assert.rejects(service.write({ ...set, id: `polyforge-${randomUUID()}`, add: [{ id: 'fixture/second' }] }), status(409));
-  await assert.rejects(service.write({ action: 'add-model', ...ref(legacy), modelId: 'fixture/second' }), status(400));
+  await assert.rejects(service.write({ action: 'add-model', ...ref(saved), modelId: 'fixture/second' }), status(400));
 
   const concurrent = await Promise.allSettled(['fixture/second', 'fixture/third'].map(id => service.write({ ...set, add: [{ id }] })));
   const winners = concurrent.filter(result => result.status === 'fulfilled');
@@ -283,12 +298,11 @@ test('Pi set-models adds and removes in one write, reads a legacy marker and rej
   const [appended] = winners[0].value.connections;
   const addedId = appended.models[1].id;
   assert.ok(['fixture/second', 'fixture/third'].includes(addedId));
-  assert.deepEqual(appended.models, [legacyRow, modelRow(addedId)]);
+  assert.deepEqual(appended.models, [chatRow, modelRow(addedId)]);
   assert.deepEqual(createModelConnections(fx).read().connections, [appended]);
   const bytes = await readFile(fx.models, 'utf8');
-  const savedProvider = JSON.parse(bytes).providers[legacy.id];
-  assert.deepEqual(savedProvider.models, [legacyModel, { id: addedId }]);
-  // Older files hold a single-model marker field; modelIds replaces it.
+  const savedProvider = JSON.parse(bytes).providers[saved.id];
+  assert.deepEqual(savedProvider.models, [chat, { id: addedId }]);
   assert.deepEqual(savedProvider.polyforgeConnection, { name: original.name, address: original.address, modelIds: [chatModel, addedId] });
   assert.equal(savedProvider.apiKey, draft.apiKey);
   assert.deepEqual((await service.write({ ...set, ...ref(appended), add: [{ id: addedId }], remove: ['fixture/absent'] })).connections, [appended]);
@@ -297,14 +311,14 @@ test('Pi set-models adds and removes in one write, reads a legacy marker and rej
 
   const [batch] = (await service.write({ ...set, ...ref(appended), remove: [addedId, 'fixture/absent'],
     add: [{ id: 'fixture/fourth', contextTokens: 32_000 }, { id: 'fixture/fifth', imageInput: false }, { id: 'fixture/fourth' }] })).connections;
-  assert.deepEqual(batch.models, [legacyRow, { ...modelRow('fixture/fourth'), contextTokens: 32_000 }, { ...modelRow('fixture/fifth'), imageInput: false }]);
-  assert.deepEqual(JSON.parse(await readFile(fx.models, 'utf8')).providers[legacy.id].models,
-    [legacyModel, { id: 'fixture/fourth', contextWindow: 32_000 }, { id: 'fixture/fifth', input: ['text'] }]);
+  assert.deepEqual(batch.models, [chatRow, { ...modelRow('fixture/fourth'), contextTokens: 32_000 }, { ...modelRow('fixture/fifth'), imageInput: false }]);
+  assert.deepEqual(JSON.parse(await readFile(fx.models, 'utf8')).providers[saved.id].models,
+    [chat, { id: 'fixture/fourth', contextWindow: 32_000 }, { id: 'fixture/fifth', input: ['text'] }]);
 
   const edit = { action: 'edit', ...ref(batch), protocol: batch.protocol, address: batch.address, name: '新网关' };
   const [edited] = (await service.write({ ...edit, apiKey: 'synthetic-replacement-key' })).connections;
   assert.deepEqual(edited.models, batch.models);
-  assert.equal(JSON.parse(await readFile(fx.models, 'utf8')).providers[legacy.id].apiKey, 'synthetic-replacement-key');
+  assert.equal(JSON.parse(await readFile(fx.models, 'utf8')).providers[saved.id].apiKey, 'synthetic-replacement-key');
   secretBlind([appended, batch, edited]);
 });
 

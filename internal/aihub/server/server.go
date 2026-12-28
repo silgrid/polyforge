@@ -62,7 +62,7 @@ func New(db *core.DB, dataDir string, gitMgr *git.Manager) *Server {
 		WIs:          core.NewWIManager(db),
 		Sessions:     core.NewSessionManager(db),
 		Admin:        core.NewAdminManager(db),
-		Mems:         memory.NewStore(db, dataDir),
+		Mems:         memory.NewStore(db),
 		Git:          gitMgr,
 		DataDir:      dataDir,
 		Leases:       core.NewLeaseManager(db),

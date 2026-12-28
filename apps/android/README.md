@@ -22,9 +22,8 @@ per `plan-android` (owner-approved A1–A20). Package `dev.polyforge.android`, a
   never sends the page's cookie. `Saves.kt` writes MediaStore Downloads (Android 10+, no permission; 8–9: the public
   Download directory with WRITE_EXTERNAL_STORAGE, asked on the first save) and shows 「已存到「下载」 · <name>」 with
   「打开」 (ACTION_VIEW); a share goes through the FileProvider (`cache/shared/`) or as text. `readClipboard` reads
-  ClipboardManager only within 1.5 s of a touch on the page (`ClipboardGate`). The DownloadListener hands an older
-  page's `<a download>` of a host route back to the page and decodes `data:` natively (a `blob:` one cannot be read:
-  the page's CSP keeps fetch to 'self').
+  ClipboardManager only within 1.5 s of a touch on the page (`ClipboardGate`). An `<a download>` that reaches the
+  DownloadListener is not saved: the shell says so, and names the WebView when that is too old for `saveFile`.
 - **Embedded Tailscale (S9, A20 = go)**: the default 「Tailscale 连接方式」 (「使用手机上的 Tailscale App」 is the fallback).
   Started on demand (a tailnet host opened, 「登录 Tailscale」); closed 10 min after the app leaves the foreground
   (设置 → 后台, 1–60 min), never while 「后台保持连接」 (default off) runs its foreground service (`KeepAliveService`,
@@ -47,11 +46,10 @@ per `plan-android` (owner-approved A1–A20). Package `dev.polyforge.android`, a
   explained as D2 (another Tailscale account).
   ANDLOAD: opening a host shows a native loading screen until the page's first screen (`PageLoad.kt`, pure, JVM
   tests): steps 连接 Tailscale / 登录主机 / 下载主机页面 (bytes and speed through the proxy's tunnels) / 启动页面, the
-  seconds waited, 「返回主机列表」 at any time. It ends on the page's boot marker (`data-pf-boot="ready"`; a dev.26 page
-  without the guard at its load event), or with the reason, 「重试」 and 「返回主机列表」: the fatal marker, 60 s without
-  a byte, 60 s loaded but not started, 10 min in the foreground. Only a document the shell saw start after its latest
+  seconds waited, 「返回主机列表」 at any time. It ends on the page's boot marker (`data-pf-boot="ready"`), or with
+  the reason, 「重试」 and 「返回主机列表」: the fatal marker, 60 s without a byte, 60 s loaded but not started, 10 min in the foreground. Only a document the shell saw start after its latest
   navigation counts (the bridge's hello); nothing is decided from a fixed wait. The resume check never reloads a page
-  that is still loading. The host version gate is the device API (`HostApi.TooOld`, dev.26), not the page.
+  that is still loading. The host version gate is the device API (`HostApi.TooOld`), not the page.
   Every open has a number (`Opening.kt`, pure, JVM tests, #750): a login, a node or a pairing that answers after the
   user went back to the host list or on to another host is finished (its credential is kept) and leaves the screen
   alone. A page that is good or still downloading is shown again as it is; one that failed meanwhile is opened anew.
@@ -223,8 +221,8 @@ python3 -I e2e/run_e2e_reconnect.py --work <dir> --s0-work <redroid.sh WORK> [--
 python3 -I e2e/shots_and4.py --work <dir> --s0-work <redroid.sh WORK> --out <dir>
 # ANDLOAD: opening a host page over a slow link (https tailnet host, --rate bytes/s shared like one radio link):
 # loading screen from the tap, never blank, no reload after a background spell, stall → reason + 重试, HTTP cache on
-# the second open, fatal boot marker, a dev.26 page; --expect baseline records an older build
-python3 -I e2e/run_e2e_slow.py --work <dir> --s0-work <redroid.sh WORK> [--scenarios ...] [--old-web <dev.26 web dir>]
+# the second open, fatal boot marker; --expect baseline records an older build
+python3 -I e2e/run_e2e_slow.py --work <dir> --s0-work <redroid.sh WORK> [--scenarios ...]
 python3 -I e2e/check_apk_hooks.py --owner app/build/outputs/apk/debug/app-debug.apk --redroid app/build/outputs/apk/redroid/app-redroid.apk
 ```
 
