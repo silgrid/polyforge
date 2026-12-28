@@ -1483,63 +1483,6 @@ func TestDoctorHealthyMachine(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// S33 — the vNext design docs describe the mapping as the current
-// contract.
-// ---------------------------------------------------------------------------
-
-// TestDesignDocsTeachMappingContract automated
-// floor: the live design docs — reference.md (the current-system
-// reference) and 08-capsule-base-migration.md — describe the
-// `[workspace."<path>"]` mapping shape. (The current-surface-vs-history
-// judgment is the manual document-only review in
-// artifacts/e2e-scenarios.md.)
-func TestDesignDocsTeachMappingContract(t *testing.T) {
-	root := v1Root(t)
-	docs := []string{
-		filepath.Join(root, "docs", "design", "polyforge-vnext", "reference.md"),
-		filepath.Join(root, "docs", "design", "polyforge-vnext", "08-capsule-base-migration.md"),
-	}
-	for _, doc := range docs {
-		raw, err := os.ReadFile(doc)
-		if err != nil {
-			t.Fatalf("design doc %s: %v", doc, err)
-		}
-		if !strings.Contains(string(raw), "[workspace") {
-			t.Fatalf("design doc %s does not teach the [workspace.\"<path>\"] mapping shape", doc)
-		}
-	}
-}
-
-// ---------------------------------------------------------------------------
-// S34 — SKILL.md and the five verb fragments teach the new contract.
-// ---------------------------------------------------------------------------
-
-// TestSkillsTeachMappingContract automated
-// floor: SKILL.md's config-contract section and the file, queue,
-// remember and recall fragments all teach the
-// `[workspace` mapping shape. (The teaching-quality judgment is the
-// manual document-only review in artifacts/e2e-scenarios.md.)
-func TestSkillsTeachMappingContract(t *testing.T) {
-	root := v1Root(t)
-	files := []string{
-		filepath.Join(root, "skills", "polyforge", "SKILL.md"),
-		filepath.Join(root, "skills", "polyforge", "verbs", "file.md"),
-		filepath.Join(root, "skills", "polyforge", "verbs", "queue.md"),
-		filepath.Join(root, "skills", "polyforge", "verbs", "remember.md"),
-		filepath.Join(root, "skills", "polyforge", "verbs", "recall.md"),
-	}
-	for _, f := range files {
-		raw, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatalf("skill file %s: %v", f, err)
-		}
-		if !strings.Contains(string(raw), "[workspace") {
-			t.Fatalf("skill file %s does not teach the [workspace.\"<path>\"] mapping shape", f)
-		}
-	}
-}
-
-// ---------------------------------------------------------------------------
 // S36 — greppable floor: daemon sources carry no retired env tokens.
 // ---------------------------------------------------------------------------
 

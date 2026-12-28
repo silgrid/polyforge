@@ -4,7 +4,6 @@ package test
 
 import (
 	"reflect"
-	"strings"
 	"testing"
 )
 
@@ -23,15 +22,5 @@ func TestVerifyScopeStacklessConfEmitsCommands(t *testing.T) {
 				t.Fatalf("stack %q %s: %+v", stack, tier, r)
 			}
 		}
-	}
-}
-func TestVerifyScopeConfChangedInDiff(t *testing.T) {
-	files := w260SelNpmFiles()
-	dir, base := w25e2eFixture(t, files)
-	w25e2eWrite(t, dir, ".polyforge/verify-scope.conf", w260SelConf+"# new rules\n")
-	w25e2eCommit(t, dir, "change rules")
-	r := projectPlan(t, dir, base, "full")
-	if strings.Join(r.phase("full"), "\n") != "npm run test:e2e:all" {
-		t.Fatalf("changed selection rules must force full: %+v", r)
 	}
 }

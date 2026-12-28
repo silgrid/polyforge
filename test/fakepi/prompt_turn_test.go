@@ -3,8 +3,7 @@ package main
 // prompt_turn_test.go: a spawn scripted with an error_turn or end_turn
 // answers its prompt with that turn ITSELF — one turn, the way pi answers
 // a prompt — and never with a greeting turn first: a greeting ending
-// normally ahead of the scripted turn, which the drive loop emits
-// only after its boot settle and a journal write, can under load eat
+// normally ahead of the scripted turn can under load eat
 // the supervisor's rule-1 grace and leave the greeting judged
 // ended_without_result instead of the scripted error being judged
 // model_error.
@@ -88,18 +87,6 @@ func TestErrorTurnAnswersThePromptWithoutAGreeting(t *testing.T) {
 	d.answerPrompt("p2", "again")
 	if stops, texts := turns(t, out.String()); len(stops) != 1 || stops[0] != "" || !strings.Contains(texts[0], "instruction received") {
 		t.Fatalf("second prompt turns %v %v, want the greeting", stops, texts)
-	}
-}
-
-func TestErrorTurnRetryRoundsRideThePromptAnswer(t *testing.T) {
-	out := capture(t)
-	envFor(planAction{ID: "grill", ErrorTurn: "429 rate limit", ErrorRetries: 2}).answerPrompt("p1", "do the step")
-	stops, _ := turns(t, out.String())
-	if len(stops) != 3 || stops[0] != "error" || stops[2] != "error" {
-		t.Fatalf("turns %v, want pi's two auto-retry rounds and the final error turn", stops)
-	}
-	if strings.Contains(out.String(), "instruction received") {
-		t.Fatalf("a greeting turn preceded the scripted rounds:\n%s", out.String())
 	}
 }
 

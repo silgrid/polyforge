@@ -834,12 +834,6 @@ func sessionResult(act planAction) (string, string) {
 }
 
 func (d *driveEnv) sessionHandoff(act planAction) int {
-	if act.OutputFile != "" {
-		act.Output = d.scriptedFile(act.OutputFile, "output")
-		if act.Output == nil {
-			return 1
-		}
-	}
 	status, body := sessionResult(act)
 	return d.pfStepIn("handoff", body, "handoff", "--status", status, "--body", "-")
 }

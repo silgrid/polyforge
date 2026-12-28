@@ -7,18 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/silgrid/polyforge/conformance/go/oracle/stepcall"
 )
-
-func w374Ledger(t *testing.T, capDir string) []stepcall.Line {
-	t.Helper()
-	lines, err := stepcall.Read(capDir)
-	if err != nil {
-		t.Fatalf("the call ledger: %v", err)
-	}
-	return lines
-}
 
 type parkHandoff struct {
 	Step, Status, Body string

@@ -369,8 +369,7 @@ func parseClaudeUserMessage(line string) (text, uuid string, ok bool) {
 // claudeMessageLoop answers each further stdin message that arrives
 // while the process idles with one turn of its own (the `started`
 // acknowledgement — `queued` was emitted on arrival —, the native
-// session's user record carrying the uuid and the text, then the
-// scripted on_message action in this same dispatch, or a plain
+// session's user record carrying the uuid and the text, then a plain
 // assistant text naming the message, and a result); stdin EOF exits 0.
 func claudeMessageLoop(d *driveEnv, msgs <-chan claudeUserMessage) {
 	for m := range msgs {
@@ -379,15 +378,8 @@ func claudeMessageLoop(d *driveEnv, msgs <-chan claudeUserMessage) {
 		d.appendTranscript(map[string]any{"type": "user", "uuid": m.uuid, "sessionId": d.sessionArg, "spawn_n": d.spawnN, "at": nowStamp(),
 			"message": map[string]any{"role": "user", "content": m.text}})
 		emitClaude(map[string]any{"type": "system", "subtype": "init", "session_id": d.sessionArg})
-		if act := d.currentAction(); act != nil && act.OnMessage != nil {
-			// the owner-message relay (PR 6d): the scripted turn answers
-			// the message in this dispatch
-			claudeJournal("on_message", map[string]any{"spawn_n": d.spawnN, "uuid": m.uuid, "text": m.text})
-			d.runClaudeAction(*act.OnMessage)
-		} else {
-			claudeAssistantText("fakeclaude: message " + m.uuid + " received: " + m.text)
-			claudeResultOK(d)
-		}
+		claudeAssistantText("fakeclaude: message " + m.uuid + " received: " + m.text)
+		claudeResultOK(d)
 		claudeLifecycle(m.uuid, "completed")
 	}
 	claudeExit(d.wi, "stdin_eof", 0)
@@ -469,7 +461,6 @@ func (d *driveEnv) runClaudeAction(act planAction) {
 	// call the turn makes before it ends — `pf step ask "<question>"` then the
 	// turn's end is the v2 ask shape (PR 6c).
 	d.runCommands(act.Run)
-	d.runWorld(act.World)
 	if act.EndTurn {
 		// the turn ends normally WITHOUT the envelope: a result record,
 		// then the process idles (rule 1b's shape; the ask shape with an
@@ -490,12 +481,6 @@ func (d *driveEnv) runClaudeAction(act planAction) {
 		d.absorbQueued() // a message queued during the tool call joins the turn here
 	}
 	sleepMS(act.MS)
-	for p, content := range act.Files {
-		full := filepath.Join(d.capsuleRoot(), p)
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err == nil {
-			_ = os.WriteFile(full, []byte(content), 0o644)
-		}
-	}
 	if act.Crash == "before" {
 		claudeJournal("crash_before", map[string]any{"step": act.ID, "spawn_n": d.spawnN})
 		if act.CrashStderr != "" {
@@ -509,15 +494,11 @@ func (d *driveEnv) runClaudeAction(act planAction) {
 	claudeToolUse("toolu_handoff", "Bash", map[string]any{"command": "pf step handoff --body -"})
 	// journaled before the hand-off: the daemon may end this process as soon as it records it
 	claudeJournal("envelope", map[string]any{"step": act.ID, "outcome": act.Outcome, "spawn_n": d.spawnN})
-	if d.plan.SessionTurn {
-		if d.sessionHandoff(act) != 0 {
-			claudeToolResult("toolu_handoff")
-			claudeAssistantText("Handoff refused.")
-			claudeResultOK(d)
-			return
-		}
-	} else {
-		d.writeEnvelope(act)
+	if d.sessionHandoff(act) != 0 {
+		claudeToolResult("toolu_handoff")
+		claudeAssistantText("Handoff refused.")
+		claudeResultOK(d)
+		return
 	}
 	claudeToolResult("toolu_handoff")
 	if act.Crash == "after" {

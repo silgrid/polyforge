@@ -1,7 +1,4 @@
-// drive.go: the fake agent's scripted executor (the Go
-// driver spawns one process per step and this executor performs the
-// matching "envelope" action — under workflow contract 4 the step's wrap
-// attrs and its one step hand-off, writeEnvelope). The plan file is a
+// drive.go: the fake agent's scripted executor. The plan file is a
 // JSON document describing what each derivation does on the capsule side —
 // run commands, emit record bursts, hand off, park or die. Every action is
 // journaled to logs/fakepi.jsonl inside the capsule, which the scenarios
@@ -13,11 +10,9 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -27,38 +22,13 @@ type planAction struct {
 	ID       string `json:"id"`       // step id / question id
 	Question string `json:"question"` // ask: the question text
 	MS       int    `json:"ms"`       // sleep / ui_noise: milliseconds
-	Name     string `json:"name"`     // repo: the repos/ subdirectory
-	Origin   string `json:"origin"`   // repo: the origin remote URL
-	// Envelope mode (v2 Driver): the outcome the envelope action hands
-	// off (writeEnvelope translates it into the step hand-off).
-	Outcome string `json:"outcome,omitempty"` // envelope: completed|needs_input|gate_failed|incomplete|intent
+	// Outcome is what the envelope action hands off (sessionResult).
+	Outcome string `json:"outcome,omitempty"` // completed|gate_failed|incomplete, or a hand-off status
 
 	// --- envelope-mode extensions (confined to fakepi) ---
 
-	// QuestionID/Question are the needs_input question text, copied
-	// onto the result envelope VERBATIM (the driver refuses a
-	// needs_input result without question_id/question —
-	// internal/polyforge/driver/transition.go). An EMPTY question_id is
-	// scriptable on purpose: the empty-id refusal tests script the
-	// malformed envelope exactly. The question TEXT rides the existing
-	// Question field above (shared with the ask action).
-	QuestionID string `json:"question_id,omitempty"`
-	// Blocker is an incomplete's obstacle ({reason, evidence,
-	// required_action}), copied onto the envelope's top level verbatim
-	// (the driver reads it nowhere else). Its park names the park kind of
-	// the blocked hand-off; its reason_file, a capsule-relative file a Run
-	// command wrote, carries a reason only known while running.
+	// Blocker is an incomplete's obstacle: its reason is the hand-off's body.
 	Blocker map[string]any `json:"blocker,omitempty"`
-	// IntentFile names the capsule-relative file holding the owner's move
-	// a hand-off citing the owner carries ({kind, reply_at, reason, to?}),
-	// written by the Run commands (a reply_at a real agent reads off
-	// runtime-state/asks.jsonl while running); writeEnvelope translates it
-	// into the hand-off's status, --to and --per-owner.
-	IntentFile string `json:"intent_file,omitempty"`
-	// Accepts names the result files whose reds the owner's message
-	// releases (`--accepts`); a done hand-off then cites the message the
-	// intent file's reply_at names (`--per-owner`).
-	Accepts []string `json:"accepts,omitempty"`
 	// Park is the silent-live wedge shape: open a turn, emit nothing further,
 	// never write the envelope, never exit — the process sits alive at
 	// zero activity while the driver's stepRun.Wait watches a drop path
@@ -79,16 +49,8 @@ type planAction struct {
 	// provider error makes the driver advance the candidate chain; the
 	// bare crash stays an unclassified exit).
 	CrashStderr string `json:"crash_stderr,omitempty"`
-	// Output replaces the default output payload verbatim (populated
-	// error outputs for gate_failed envelopes, schema-shaped payloads,
-	// refusal probes).
+	// Output carries the hand-off's summary, verdict, fail_reason and back.
 	Output map[string]any `json:"output,omitempty"`
-	// Files writes extra capsule-relative files (path → content) BEFORE
-	// the envelope write — the declared-input shape: a later step's
-	// declared `inputs:` entry must exist on disk at ITS dispatch, and
-	// this is how a scripted step produces it (e.g. the bug-fix lane's
-	// root-cause consuming artifacts/repro.md).
-	Files map[string]string `json:"files,omitempty"`
 
 	// Run executes shell commands (sh -c, capsule root as cwd, in order)
 	// FIRST, before any other part of the action (park, crash, envelope) — the scripted stand-in for the commands a
@@ -96,15 +58,6 @@ type planAction struct {
 	// journaled with its exit code and output; a failing command does not
 	// stop the rest.
 	Run []string `json:"run,omitempty"`
-	// World runs shell commands right after Run (sh -c, capsule root as
-	// cwd) that stand for the world acting while the step runs — another
-	// PR landing on origin — never the step's own: they are never recorded
-	// as a tool call of the step.
-	World []string `json:"world,omitempty"`
-	// OutputFile, when set, replaces the output payload with the JSON
-	// object in this capsule-relative file (written by the Run commands:
-	// the values a real agent learns while running, e.g. a merge commit).
-	OutputFile string `json:"output_file,omitempty"`
 	// OpenTurn opens a stdout turn and leaves it open before the
 	// envelope write (the F15 record-stream shapes on driver step
 	// processes).
@@ -127,13 +80,6 @@ type planAction struct {
 	// agent_end all carry stopReason=error), then parks alive without ever
 	// writing the envelope.
 	ErrorTurn string `json:"error_turn,omitempty"`
-	// ErrorRetries prefixes the ErrorTurn with that many rounds of pi's
-	// own auto-retry (agent-session.js: the error-ended turn closes with
-	// agent_end willRetry=true, then auto_retry_start), ending with
-	// auto_retry_end success=false after the final error turn — the
-	// sequence a real pi emits for an error text it deems retryable
-	// (429, overloaded, ...). The process still parks alive afterwards.
-	ErrorRetries int `json:"error_retries,omitempty"`
 	// EndTurn is the ok-ended twin of ErrorTurn (rule 1b): the dispatch
 	// emits an assistant turn that ends NORMALLY, then parks alive without
 	// ever writing the envelope.
@@ -144,11 +90,6 @@ type planAction struct {
 	ToolMS   int    `json:"tool_ms,omitempty"`
 	ToolName string `json:"tool_name,omitempty"`
 	ToolHang bool   `json:"tool_hang,omitempty"`
-	// PoisonGitlink / UnpoisonGitlink run the poison shape (lay or
-	// clean an embedded git repository) before the envelope write; the
-	// version bump inside arms the observe push round.
-	PoisonGitlink   bool `json:"poison_gitlink,omitempty"`
-	UnpoisonGitlink bool `json:"unpoison_gitlink,omitempty"`
 
 	// --- claude persona shapes (claude.go) ---
 
@@ -163,28 +104,6 @@ type planAction struct {
 	// ClaudeRetries emits that many system/api_retry records first
 	// (Claude's own bounded retry), with ClaudeStatus / ClaudeError.
 	ClaudeRetries int `json:"claude_retries,omitempty"`
-
-	// --- the owner-message relay (workflow contract v2 §5.2, PR 6d) ---
-
-	// OnMessage is the turn this process answers a LATER owner message
-	// with — a message the daemon relays into the resident process while
-	// it idles after its scripted turn (pi: a later `prompt`; claude: a
-	// later stream-json user message): an envelope action played in the
-	// SAME dispatch, so its envelope carries this process's spawn ordinal.
-	// Absent, a later message gets a plain acknowledgement turn. A message
-	// that arrives mid-turn (queued by the harness) is delivered at the
-	// turn's next boundary and answered by nothing (the turn goes on).
-	OnMessage *planAction `json:"on_message,omitempty"`
-
-	// AskOnRefusal is the question the agent asks the owner (`pf step
-	// ask`) when the daemon refuses its step hand-off — a gate's fail
-	// once the rewind budget is spent, which the command refuses without
-	// the owner's word — before its turn ends with no hand-off: the way
-	// the step skills tell a real agent to go on after that refusal.
-	AskOnRefusal string `json:"ask_on_refusal,omitempty"`
-	// KeepRecord: the scripted review ran the real record check itself
-	// (artifacts/review/record.json); fakepi writes no stand-in over it.
-	KeepRecord bool `json:"keep_record,omitempty"`
 }
 
 // plan is the whole scripted behavior of one derivation.
@@ -406,155 +325,11 @@ func loadPlan(wi string) (*plan, string) {
 	return &pl, path
 }
 
-// ---------------------------------------------------------------------------
-// runDriveLoop executes the plan actions in order. The plan is re-read at
-// every process start, so a re-derived agent follows whatever the scenario
-// wrote most recently.
-func runDriveLoop(d *driveEnv) {
-	// Boot settle: a real harness spends its first moments loading
-	// context before the first action; the pause also keeps an
-	// immediately-flushing plan clear of the spawn-window races (the
-	// monitor adopts the new handle on the RTRecovered attach, and the
-	// runtime finishes its RECOVERING→RUNNING transition, both of which
-	// lag a just-spawned process by microseconds).
-	sleepMS(250)
-	// Envelope mode IS the mode: each step spawn
-	// executes ONLY the envelope action matching its PF_SPAWN_N
-	// (the Driver spawns each step as a separate process; all share this
-	// plan file). The Nth envelope action in the plan fires for spawn N —
-	// across fresh AND resume dispatches alike (every re-dispatch takes
-	// the next ordinal, so resume_actions script crash + continuation in
-	// one file, deterministically). No matching envelope action for this
-	// spawn: park.
-	// A by-step plan (plan.ByStep) picks the action by the step and its
-	// dispatch count instead (currentAction).
-	if a := d.currentAction(); a != nil {
-		d.runEnvelopeAction(*a)
-	}
-	parkForever()
-}
-
 func sleepMS(n int) {
 	if n <= 0 {
 		n = 50
 	}
 	time.Sleep(time.Duration(n) * time.Millisecond)
-}
-
-// runEnvelopeAction performs one envelope action in full: the optional
-// pre-write side effects (turn/noise records, repo, poison shapes, the
-// ms delay), the crash shapes, and the envelope write itself (the wrap
-// attrs and the one step hand-off, writeEnvelope).
-func (d *driveEnv) runEnvelopeAction(act planAction) {
-	// Scripted commands run first, whatever the action does afterwards
-	// (park, crash, envelope) — except for a scripted turn (end_turn /
-	// error_turn), whose commands the prompt handler ran inside that
-	// turn (emitScriptedTurn).
-	if act.ErrorTurn == "" && !act.EndTurn {
-		d.runCommands(act.Run)
-	}
-	d.runWorld(act.World)
-	if act.Silent {
-		// The zero-signal harness: no record at all (UI noise optionally),
-		// no envelope, no exit.
-		d.journal("silent", map[string]any{"step": act.ID, "pid": os.Getpid(), "spawn_n": d.spawnN})
-		if act.Noise != "" {
-			d.startNoise(act.Noise, act.NoiseMS)
-		}
-		parkForever()
-		return
-	}
-	if act.ErrorTurn != "" || act.EndTurn {
-		// F5 / rule 1b: the turn IS the prompt's answer — the prompt
-		// handler emits it (answerPrompt → emitScriptedTurn), then nothing.
-		parkForever()
-		return
-	}
-	if act.ToolMS > 0 || act.ToolHang {
-		d.emitToolRun(act.ToolName, act.ToolMS, act.ToolHang)
-	}
-	if act.Park {
-		// The silent-live wedge (the e2e-author shape): a
-		// real harness whose provider call for the next turn never
-		// returns. Open the turn (the in-flight silence the hang
-		// watchdog discriminates on), then sit: no envelope write, no
-		// exit, no further stdout record, zero activity — indefinitely.
-		d.journal("park", map[string]any{
-			"step": act.ID, "pid": os.Getpid(), "spawn_n": d.spawnN,
-		})
-		emitOpenTurn()
-		parkForever()
-		return
-	}
-	if act.OpenTurn {
-		d.beginOpenTurn("open_turn")
-	}
-	if act.Noise != "" {
-		d.startNoise(act.Noise, act.NoiseMS)
-	}
-	if act.Name != "" {
-		d.makeRepo(act.Name, act.Origin)
-	}
-	if act.PoisonGitlink {
-		d.poisonGitlink()
-	}
-	if act.UnpoisonGitlink {
-		d.unpoisonGitlink()
-	}
-	sleepMS(act.MS) // the delayed-envelope-write shape (the hang lane)
-	// Extra capsule-relative files, verbatim content (the declared-input
-	// producer: a downstream step's declared inputs must exist at its
-	// dispatch).
-	// The step's own report artifact, artifacts/<step>.md: written unless
-	// a plan wrote it.
-	if act.ID != "" {
-		own := filepath.Join(d.capsuleRoot(), "artifacts", act.ID+".md")
-		if _, err := os.Stat(own); os.IsNotExist(err) {
-			if os.MkdirAll(filepath.Dir(own), 0o755) == nil {
-				_ = os.WriteFile(own, []byte("# "+act.ID+"\n\nfakepi report\n"), 0o644)
-			}
-		}
-	}
-	for p, content := range act.Files {
-		if err := os.MkdirAll(filepath.Dir(filepath.Join(d.capsuleRoot(), p)), 0o755); err == nil {
-			if err := os.WriteFile(filepath.Join(d.capsuleRoot(), p), []byte(content), 0o644); err != nil {
-				d.journal("file_error", map[string]any{"path": p, "err": err.Error()})
-			} else {
-				d.journal("file", map[string]any{"path": p, "bytes": len(content)})
-			}
-		} else {
-			d.journal("file_error", map[string]any{"path": p, "err": err.Error()})
-		}
-	}
-	if act.Crash == "before" {
-		d.journal("crash_before", map[string]any{"step": act.ID, "outcome": act.Outcome})
-		if act.CrashStderr != "" {
-			fmt.Fprintln(os.Stderr, act.CrashStderr)
-		}
-		os.Exit(101) // die before the envelope write: the envelope never lands
-	}
-	if act.Crash == "after" {
-		// The crash lands on cue, never pre-empted by the teardown: the
-		// driver tears the process down (stdin closed, then SIGTERM to its
-		// group) the moment its ledger poll finds the recorded hand-off,
-		// which can come before this process is back from the step
-		// hand-off to journal and die by itself (the release gate's red
-		// S17). Caught, the SIGTERM waits for the exit below.
-		signal.Notify(make(chan os.Signal, 1), syscall.SIGTERM)
-	}
-	d.writeEnvelope(act)
-	if act.Crash == "after" {
-		d.journal("crash_after", map[string]any{"step": act.ID, "outcome": act.Outcome})
-		os.Exit(101) // die after the write: the envelope is on the drop path
-	}
-	// The agent's run ends after its hand-off attempt, as a real agent's
-	// does: the scripted commands opened a run (agent_start … turn_end,
-	// runCommands) that only an agent_end closes. Under contract 3 the
-	// collected envelope ended the dispatch whatever the stream said;
-	// under contract 4 a refused hand-off leaves the dispatch to the
-	// supervision, whose ended-without-hand-off rule keys on the turn's end.
-	emitRecord(map[string]any{"type": "agent_end", "willRetry": false,
-		"messages": []any{map[string]any{"role": "assistant", "stopReason": "stop", "content": []any{}}}})
 }
 
 // pinnedModelOf reads the --model argv the runtime pinned this derivation
@@ -660,21 +435,12 @@ func (d *driveEnv) promptTurnAction() *planAction {
 func (d *driveEnv) emitScriptedTurn(act planAction) {
 	if act.ErrorTurn != "" {
 		d.journal("error_turn", map[string]any{"step": act.ID, "error": act.ErrorTurn, "spawn_n": d.spawnN})
-		for i := 1; i <= act.ErrorRetries; i++ {
-			emitErrorRound(act.ErrorTurn, true)
-			emitRecord(map[string]any{"type": "auto_retry_start", "attempt": i, "maxAttempts": act.ErrorRetries,
-				"delayMs": 10, "errorMessage": act.ErrorTurn})
-		}
 		emitAssistantTurn(d, "the provider connection dropped mid-reply", act.ErrorTurn)
-		if act.ErrorRetries > 0 {
-			emitRecord(map[string]any{"type": "auto_retry_end", "success": false, "attempt": act.ErrorRetries,
-				"finalError": act.ErrorTurn})
-		}
 		return
 	}
 	// an end_turn action's scripted commands are the tool calls the turn
 	// makes before it ends (`pf step ask "<question>"` then the turn's end is
-	// the v2 ask shape, PR 6c); the drive loop skips them for this action
+	// the v2 ask shape, PR 6c)
 	d.runCommands(act.Run)
 	d.journal("end_turn", map[string]any{"step": act.ID, "spawn_n": d.spawnN})
 	emitAssistantTurn(d, "I have finished my reply.", "")
@@ -823,293 +589,6 @@ func withKind(body map[string]any, kind string) map[string]any {
 	return out
 }
 
-// poisonGitlink lays an embedded git repository (with its own commit —
-// the shape `git add -A` stages as a mode-160000 gitlink) OUTSIDE the
-// gitignored repos/ tree.
-func (d *driveEnv) poisonGitlink() {
-	dir := filepath.Join("poison")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return
-	}
-	run := func(args ...string) error {
-		cmd := exec.Command("git", args...)
-		cmd.Dir = dir
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "fakepi: poison: git %v: %v: %s\n", args, err, out)
-			return err
-		}
-		return nil
-	}
-	ok := run("init", "-q", "-b", "main", ".") == nil &&
-		os.WriteFile(filepath.Join(dir, "inner.txt"), []byte("embedded history for "+d.wi+"\n"), 0o644) == nil &&
-		run("-c", "user.name=fake-agent", "-c", "user.email=fake-agent@invalid", "add", "-A") == nil &&
-		run("-c", "user.name=fake-agent", "-c", "user.email=fake-agent@invalid", "commit", "-q", "-m", "embedded history") == nil
-	d.journal("poison_gitlink", map[string]any{"path": "poison", "laid": ok})
-}
-
-// unpoisonGitlink performs the refusal message's documented cleanup —
-// delete the embedded repository's .git: the formerly embedded files
-// become plain untracked work.
-func (d *driveEnv) unpoisonGitlink() {
-	err := os.RemoveAll(filepath.Join("poison", ".git"))
-	// the staged gitlink (if the index still carried one) goes with it
-	d.journal("unpoison_gitlink", map[string]any{"path": "poison", "err": errString(err)})
-}
-
-func errString(err error) string {
-	if err == nil {
-		return ""
-	}
-	return err.Error()
-}
-
-// makeRepo lays a real git worktree under repos/<name> with an origin
-// remote — a scenario's inventory repo (the daemon never pushes it;
-// delivery is the workflows' deliver step).
-// When an origin carries a main baseline, the worktree descends from it
-// (the real-agent shape: clone the repo, work on top) so the origin's
-// history and the delivered branch share a root — github's PR API refuses
-// to open a PR for a head with no history in common with the base. An
-// origin without a main (s04's fresh empty bare repo) keeps today's
-// fresh-init worktree.
-func (d *driveEnv) makeRepo(name, origin string) {
-	if name == "" {
-		name = "demo"
-	}
-	dir := filepath.Join("repos", name)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return
-	}
-	run := func(args ...string) error {
-		cmd := exec.Command("git", args...)
-		cmd.Dir = dir
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "fakepi: repo %s: git %v: %v: %s\n", name, args, err, out)
-			return err
-		}
-		return nil
-	}
-	if err := run("init", "-q", "-b", "main"); err != nil {
-		return
-	}
-	if origin != "" {
-		_ = run("remote", "add", "origin", origin)
-		if run("fetch", "--quiet", "origin", "main") == nil {
-			_ = run("checkout", "--quiet", "-B", "main", "FETCH_HEAD")
-		}
-	}
-	_ = os.WriteFile(filepath.Join(dir, "work.txt"), []byte("fake agent repo work for "+d.wi+"\n"), 0o644)
-	_ = run("add", "-A")
-	_ = run("-c", "user.name=fake-agent", "-c", "user.email=fake-agent@invalid",
-		"commit", "-q", "-m", "repo work "+d.wi)
-	d.journal("repo", map[string]any{"name": name, "origin": origin})
-}
-
-// writeEnvelope performs the action's result the way a workflow
-// contract 4 step does: the wrap attrs it registers (`pf step hub
-// wrap-attrs`), then one step hand-off — the daemon checks and records
-// it on the call ledger, which is the only result the driver reads. The
-// action keeps its envelope-era script (the plan files' `outcome`,
-// `intent_file`, `blocker`, `output`, `output_file`), translated:
-//
-//   - outcome completed (or none) → done, except that a gate whose output
-//     carries `verdict: fail` hands off fail (the scripted agent routes on
-//     the verdict its own check computed, as a real gate agent does; under
-//     contract 3 the driver bound such an envelope to gate_failed);
-//     gate_failed → fail (an intent
-//     waive → waive, one_more_round → fail citing the owner); incomplete
-//     → blocked (the blocker's reason as --reason); intent cancel →
-//     cancel, rewind → rewind --to, retry → rewind --to the step itself,
-//     each citing the intent's reply_at (--per-owner); needs_input (the
-//     v1 question) is a status the command refuses — the scripted
-//     refusal shape;
-//   - an output's landing / integration_batch → `pf step hub
-//     wrap-attrs integration` / `integration_batch`;
-//   - the body carries every section the command checks for (the seven,
-//     and 回应上一轮 for a re-run) in both agent languages, the output's
-//     summary in its Conclusion and 结论.
-//
-// Every command is journaled with its exit code and output.
-func (d *driveEnv) writeEnvelope(act planAction) {
-	outcome := act.Outcome
-	if outcome == "" {
-		outcome = "completed"
-	}
-	stepID := act.ID
-	output := act.Output
-	if fromFile := d.scriptedFile(act.OutputFile, "output"); fromFile != nil {
-		output = fromFile
-	}
-	for field, name := range map[string]string{"landing": "integration", "integration_batch": "integration_batch"} {
-		if v, ok := output[field]; ok {
-			raw, _ := json.Marshal(v)
-			d.pfStep("hub_wrap_attrs", "hub", "wrap-attrs", name, string(raw))
-		}
-	}
-	d.writeFastCheckProof(stepID)
-	args := []string{"handoff"}
-	reason := ""
-	if outcome == "completed" && str(output, "verdict") == "fail" {
-		outcome = "gate_failed"
-	}
-	switch outcome {
-	case "completed":
-		args = append(args, "--status", "done")
-		if len(act.Accepts) > 0 {
-			args = append(args, "--per-owner", str(d.scriptedFile(act.IntentFile, "intent"), "reply_at"))
-		}
-	case "gate_failed":
-		in := d.scriptedFile(act.IntentFile, "intent")
-		switch str(in, "kind") {
-		case "waive":
-			args = append(args, "--status", "waive", "--per-owner", str(in, "reply_at"))
-		case "one_more_round":
-			args = append(args, "--status", "fail", "--per-owner", str(in, "reply_at"))
-		default:
-			args = append(args, "--status", "fail")
-		}
-		reason = str(output, "fail_reason")
-		if reason == "" {
-			reason = "scripted gate failure (fakepi)"
-		}
-	case "incomplete":
-		args = append(args, "--status", "ask")
-		reason = str(act.Blocker, "reason")
-		if rf := str(act.Blocker, "reason_file"); rf != "" {
-			if raw, err := os.ReadFile(filepath.Join(d.capsuleRoot(), rf)); err == nil {
-				reason = string(raw)
-			} else {
-				d.journal("reason_file_error", map[string]any{"path": rf, "err": err.Error()})
-			}
-		}
-	case "intent":
-		in := d.scriptedFile(act.IntentFile, "intent")
-		switch str(in, "kind") {
-		case "cancel":
-			args = append(args, "--status", "cancel")
-		case "retry":
-			args = append(args, "--status", "rewind", "--to", stepID)
-		default:
-			args = append(args, "--status", "rewind", "--to", str(in, "to"))
-		}
-		args = append(args, "--per-owner", str(in, "reply_at"))
-		reason = str(in, "reason")
-	default:
-		args = append(args, "--status", outcome)
-	}
-	for _, p := range act.Accepts {
-		args = append(args, "--accepts", p)
-	}
-	reason = oneLineText(reason)
-	summary := str(output, "summary")
-	if summary == "" {
-		summary = "envelope action"
-	}
-	// every heading in both agent languages, so the body passes the check
-	// whichever language the dispatch was told
-	body := "### Reply to the previous round\n\n(fakepi) every point answered in place.\n\n" +
-		"### Conclusion\n\n" + summary + "\n\n" +
-		"### The question this step answers\n\n(fakepi) step " + stepID + ".\n\n" +
-		"### What was done\n\n(fakepi) the scripted action.\n\n" +
-		"### Decisions and why\n\nnone\n\n" +
-		"### Verification\n\nnone\n\n" +
-		"### Problems and risks found\n\nnone\n\n" +
-		"### For downstream, and what is open\n\nnone\n\n" +
-		"### 回应上一轮\n\n(fakepi) every point answered in place.\n\n" +
-		"### 结论\n\n" + summary + "\n\n" +
-		"### 这一步要回答什么\n\n(fakepi) step " + stepID + ".\n\n" +
-		"### 做了什么\n\n(fakepi) the scripted action.\n\n" +
-		"### 关键决定和理由\n\nnone\n\n" +
-		"### 验证\n\nnone\n\n" +
-		"### 发现的问题和风险\n\nnone\n\n" +
-		"### 给下游与未决\n\nnone\n"
-	if reason != "" {
-		body = reason + "\n\n" + body
-	}
-	args = append(args, "--body", body)
-	// journaled before the call: the daemon may end this process as soon as it records the hand-off
-	d.journal("envelope", map[string]any{"step": stepID, "outcome": outcome, "args": args, "crash": act.Crash})
-	code := d.pfStepIn("handoff", "", args...)
-	if code != 0 && act.AskOnRefusal != "" {
-		d.pfStep("ask_on_refusal", "ask", oneLineText(act.AskOnRefusal))
-	}
-}
-
-// writeProofs writes a passing pf-step-result/1 proof of every task
-// repo's HEAD under dir (capsule relative) — the shape the daemon's done
-// gate reads for `fast_check_proof` and `facts_proof`.
-// A lane that declares no such proof ignores the files.
-func writeProofs(root, dir string) error {
-	ents, err := os.ReadDir(filepath.Join(root, "repos"))
-	if err != nil {
-		return err
-	}
-	heads := map[string]string{}
-	for _, e := range ents {
-		if !e.IsDir() {
-			continue
-		}
-		out, err := exec.Command("git", "-C", filepath.Join(root, "repos", e.Name()), "rev-parse", "--verify", "HEAD^{commit}").Output()
-		if err != nil {
-			continue
-		}
-		heads[e.Name()] = strings.TrimSpace(string(out))
-	}
-	if len(heads) == 0 {
-		return nil
-	}
-	raw, err := json.Marshal(map[string]any{"schema": "pf-step-result/1", "verdict": "pass", "heads": heads})
-	if err != nil {
-		return err
-	}
-	out := filepath.Join(root, filepath.FromSlash(dir))
-	if err := os.MkdirAll(out, 0o755); err != nil {
-		return err
-	}
-	for name := range heads {
-		if err := os.WriteFile(filepath.Join(out, name+".json"), raw, 0o644); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// writeFastCheckProof writes the proofs a real build or sync step hands off
-// under a lane declaring them: the scripted agent is no repository's
-// checker, but it must satisfy the daemon's gates the way a real step's own
-// checks do — a pass at each task repo's HEAD. build also writes the
-// mechanical facts proof its `facts_proof` names.
-func (d *driveEnv) writeFastCheckProof(stepID string) {
-	root := d.capsuleRoot()
-	var dir string
-	switch stepID {
-	case "build":
-		dir = filepath.Join("artifacts", "build", "fast-checks")
-	case "sync":
-		dir = filepath.Join("artifacts", "sync", "fast-checks")
-	default:
-		return
-	}
-	_ = writeProofs(root, dir)
-	if stepID == "build" {
-		_ = writeProofs(root, filepath.Join("artifacts", "build", "handoff-facts"))
-	}
-}
-
-// pfStep runs one `pf step <args>` from the capsule root. It journals the
-// call (kind "step_<what>") BEFORE running it — a hand-off or an ask may make
-// the daemon end this process the moment it is recorded — and, only when the
-// command fails, its exit code and output after it (kind
-// "step_<what>_failed"): a call line with no failed line succeeded. The binary is the harness's own pf (harnessPf):
-// exec.Command resolves a bare name on this process's PATH when it is
-// built, not on cmd.Env's, so a bare "pf" would run the machine's
-// installed CLI (or none).
-func (d *driveEnv) pfStep(what string, args ...string) {
-	d.pfStepIn(what, "", args...)
-}
-
 // pfStepIn is pfStep with stdin (a `-` argument's content); it answers the
 // command's exit code.
 func (d *driveEnv) pfStepIn(what, stdin string, args ...string) int {
@@ -1131,37 +610,6 @@ func (d *driveEnv) pfStepIn(what, stdin string, args ...string) int {
 func str(m map[string]any, k string) string {
 	s, _ := m[k].(string)
 	return s
-}
-
-// oneLineText collapses s to one line (the hand-off's --reason is one).
-func oneLineText(s string) string {
-	out := []rune{}
-	for _, r := range s {
-		if r == '\n' || r == '\r' {
-			r = ' '
-		}
-		out = append(out, r)
-	}
-	return string(out)
-}
-
-// scriptedFile answers the JSON object in the capsule-relative file an
-// action names for field (written by its Run commands); nil when none is
-// named, or when the file cannot be read (journaled <field>_file_error).
-func (d *driveEnv) scriptedFile(file, field string) map[string]any {
-	if file == "" {
-		return nil
-	}
-	var fromFile map[string]any
-	raw, err := os.ReadFile(filepath.Join(d.capsuleRoot(), file))
-	if err == nil {
-		err = json.Unmarshal(raw, &fromFile)
-	}
-	if err != nil {
-		d.journal(field+"_file_error", map[string]any{"path": file, "err": err.Error()})
-		return nil
-	}
-	return fromFile
 }
 
 // runCommands executes an action's Run commands (see planAction.Run).
@@ -1217,15 +665,4 @@ func (d *driveEnv) spawnNumber() int64 {
 		return int64(d.spawnN)
 	}
 	return 1
-}
-
-// runWorld runs an action's World commands (planAction.World): unrecorded.
-func (d *driveEnv) runWorld(cmds []string) {
-	for _, c := range cmds {
-		cmd := exec.Command("sh", "-c", c)
-		cmd.Dir = d.capsuleRoot()
-		cmd.Env = harnessEnv() // a bare pf is the binary under test
-		out, err := cmd.CombinedOutput()
-		d.journal("world", map[string]any{"cmd": c, "exit_code": exitOf(err), "output": string(out)})
-	}
 }

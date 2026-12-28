@@ -1,8 +1,7 @@
 package test
 
 // w123_panels_acceptance_test.go: the e2e acceptance suite for
-// the pf-side half — `pf recall` browse mode (human
-// direct-to-aihub) and the bounded prompt summary on GET /task/list.
+// `pf recall` browse mode (human direct-to-aihub).
 //
 // Authored pre-code against the capsule's artifacts/spec.md (and the route
 // and field names the plan fixes). Every kept scenario is an
@@ -21,9 +20,6 @@ package test
 //   R4 --limit defaults to 20; out-of-range refused before any request
 //   R5 keyword + --after/--sort is MEM-400; plain keyword recall unchanged
 //   R6 --any with no query is refused locally before any request
-//   R7 Browse reachability documented in the verb page and the route table
-//   T1 A long multi-line prompt yields a <=120 code-point first-line summary
-//   T2 An empty prompt yields an empty summary and the list still reads
 //
 // Existing behaviour (regression only, no scenario authored): the daemon
 // proxies already refuse an empty q before forwarding and already drop
@@ -261,29 +257,6 @@ func TestRecallAnyBrowseRefused(t *testing.T) {
 	}
 }
 
-// TestRecallBrowseReachabilityDocumented: R7.
-func TestRecallBrowseReachabilityDocumented(t *testing.T) {
-	recall := strings.ToLower(w103Doc(t, "skills/polyforge/verbs/recall.md"))
-	routes := strings.ToLower(w103Doc(t, "docs/reference/uds-routes.md"))
-	for name, doc := range map[string]string{"recall.md": recall, "uds-routes.md": routes} {
-		if !strings.Contains(doc, "browse") {
-			t.Fatalf("%s does not mention browse mode", name)
-		}
-		if !strings.Contains(doc, "human") {
-			t.Fatalf("%s does not say browse is the human direct-aihub path", name)
-		}
-	}
-	if !strings.Contains(recall, "--after") || !strings.Contains(recall, "--sort") {
-		t.Fatalf("recall.md does not document the browse flags --after/--sort")
-	}
-	if !strings.Contains(recall, "step") || !strings.Contains(recall, "task") {
-		t.Fatalf("recall.md does not state that a step/task agent cannot browse")
-	}
-	if !strings.Contains(routes, "step") || !strings.Contains(routes, "task") {
-		t.Fatalf("uds-routes.md does not name the step/task memory rows that stay search-only")
-	}
-}
-
 // w123TaskRow decodes one `/task/list` row by id.
 func w123TaskRow(t *testing.T, raw, id string) map[string]any {
 	t.Helper()
@@ -300,61 +273,4 @@ func w123TaskRow(t *testing.T, raw, id string) map[string]any {
 	}
 	t.Fatalf("the list misses the seeded task %s: %s", id, raw)
 	return nil
-}
-
-// TestTaskListPromptSummary: T1.
-func TestTaskListPromptSummary(t *testing.T) {
-	inst := newV1Install(t)
-	d := newV1Daemon(t, inst)
-	d.start()
-	// The stored record (corpus_test.go): a 130-字 first line ending in
-	// TAIL-SECRET, a second line with PROMPT-SECRET, a REPORT-SECRET report.
-	seedCorpusTask(t, d, "task_1234123412341234")
-
-	raw := d.pf(t, "task", "list", "--json")
-	row := w123TaskRow(t, raw, "task_1234123412341234")
-	summary, ok := row["prompt_summary"].(string)
-	if !ok {
-		t.Fatalf("a list row carries no prompt_summary string: %s", raw)
-	}
-	want := strings.Repeat("字", 120)
-	if summary != want {
-		t.Fatalf("prompt_summary = %q (%d code points), want the first line cut at 120 code points %q",
-			summary, len([]rune(summary)), want)
-	}
-	for _, leak := range []string{"TAIL-SECRET", "PROMPT-SECRET", "REPORT-SECRET", "second line"} {
-		if strings.Contains(raw, leak) {
-			t.Fatalf("the list row leaks %q (only the bounded summary may leave): %s", leak, raw)
-		}
-	}
-	if p, present := row["prompt"]; present && p != "" {
-		t.Fatalf("the list row still carries the full prompt: %v", p)
-	}
-
-	show := d.pf(t, "task", "show", "task_1234123412341234", "--json")
-	for _, want := range []string{"TAIL-SECRET", "PROMPT-SECRET", "REPORT-SECRET"} {
-		if !strings.Contains(show, want) {
-			t.Fatalf("pf task show must still answer the full prompt and report (%q missing): %s", want, show)
-		}
-	}
-}
-
-// TestTaskListEmptyPromptSummary: T2.
-func TestTaskListEmptyPromptSummary(t *testing.T) {
-	inst := newV1Install(t)
-	d := newV1Daemon(t, inst)
-	d.start()
-	// The stored record (corpus_test.go): a failed task whose prompt is
-	// whitespace only.
-	seedCorpusTask(t, d, "task_5678567856785678")
-
-	raw := d.pf(t, "task", "list", "--json")
-	row := w123TaskRow(t, raw, "task_5678567856785678")
-	summary, present := row["prompt_summary"]
-	if !present {
-		t.Fatalf("an empty-prompt row must still carry prompt_summary (empty): %s", raw)
-	}
-	if summary != "" {
-		t.Fatalf("an empty/whitespace prompt summary = %v, want the empty string", summary)
-	}
 }

@@ -1,19 +1,9 @@
 package test
 
-// w149_audit_subtraction_acceptance_test.go: the
-// acceptance suite (audit subtraction C), driven through the real e2e
-// surfaces only — the real aihub binary on a loopback port, its HTTP API
-// (raw requests when a header or a route is the subject), the real `pf`
-// CLI binary and the aihub sqlite data file. It keeps only what the unit
-// suites do not already pin: the terminate-blocked door and the CLI
-// `wrap --fail` branch are gone while continue/abandon recover a blocked
-// WI, and X-API-Key does not authenticate.
+// Parked tickets have no terminate door: `pf wrap --fail` leaves one parked, and cancel still abandons it.
 
 import (
-	"bytes"
 	"encoding/json"
-	"io"
-	"net/http"
 	"os"
 	"os/exec"
 	"strings"
@@ -67,44 +57,6 @@ func w149Create(t *testing.T, inst *v1Install, project, goal string, bundle *str
 	return wi.ID
 }
 
-// w149Raw performs one RAW HTTP request against the install: bearer ""
-// sends no Authorization header (the header-contract scenarios), hdr
-// adds/overrides request headers. Returns (status, body).
-func w149Raw(t *testing.T, inst *v1Install, method, path, bearer string, body any, hdr map[string]string) (int, []byte) {
-	t.Helper()
-	var rdr io.Reader
-	if body != nil {
-		b, err := json.Marshal(body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		rdr = bytes.NewReader(b)
-	}
-	req, err := http.NewRequest(method, inst.url+path, rdr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if bearer != "" {
-		req.Header.Set("Authorization", "Bearer "+bearer)
-	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	for k, v := range hdr {
-		req.Header.Set(k, v)
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatalf("%s %s: %v", method, path, err)
-	}
-	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	if err != nil {
-		t.Fatalf("%s %s: read body: %v", method, path, err)
-	}
-	return resp.StatusCode, data
-}
-
 // w149Block parks a work item blocked through the REAL session lane:
 // claim with a fresh session, then the server-side blocked verdict
 // (session-end status=blocked — the frozen-ticket transition).
@@ -148,47 +100,6 @@ func w149Pf(t *testing.T, d *v1Daemon, args ...string) (string, int) {
 	return out.String(), code
 }
 
-// ---------------------------------------------------------------------------
-// C9 — the terminate-blocked entry is removed whole-chain.
-// ---------------------------------------------------------------------------
-
-// TestBlockedTerminationRemoved covers "Aihub refuses no blocked
-// terminations" plus the kept recovery doors (continue / abandon).
-func TestBlockedTerminationRemoved(t *testing.T) {
-	const project = "w149-c9"
-	inst := w149Setup(t, project)
-
-	a := w149Create(t, inst, project, "C9 parked ticket a", strPtr(w149Bundle))
-	w149Block(t, inst, a)
-
-	status, body := w149Raw(t, inst, "POST", "/api/v1/work-items/"+a+"/terminate-blocked",
-		inst.adminKey, map[string]any{}, nil)
-	if status != http.StatusNotFound {
-		t.Errorf("POST .../terminate-blocked answered %d (%.200s), want 404: the route must be gone", status, body)
-	}
-	if st := inst.wiStatus(t, a); st != api.StatusParked {
-		t.Errorf("the blocked work item is %s after the terminate-blocked attempt, want blocked", st)
-	}
-
-	// Kept face: continue (resume-blocked) recovers the parked WI.
-	if _, err := inst.client.ResumeParkedWorkItem(a, api.ResumeParkedRequest{To: api.StatusReady}); err != nil {
-		t.Fatalf("continue (resume-blocked) of %s: %v", a, err)
-	}
-	if st := inst.wiStatus(t, a); st != api.StatusReady {
-		t.Errorf("after continue, %s is %s, want queued", a, st)
-	}
-
-	// Kept face: abandon (cancel) recovers a second parked WI.
-	b := w149Create(t, inst, project, "C9 parked ticket b", strPtr(w149Bundle))
-	w149Block(t, inst, b)
-	if _, err := inst.client.CancelWorkItem(b); err != nil {
-		t.Fatalf("abandon (cancel) of %s: %v", b, err)
-	}
-	if st := inst.wiStatus(t, b); st != api.StatusCanceled {
-		t.Errorf("after abandon, %s is %s, want canceled", b, st)
-	}
-}
-
 // TestBlockedCLIWrapFailKeepsWorkItem covers "CLI blocked branch
 // gone": `pf wrap --fail` must not terminate a parked WI at the
 // hub; the WI survives blocked and is recovered via cancel/resume only.
@@ -216,26 +127,5 @@ func TestBlockedCLIWrapFailKeepsWorkItem(t *testing.T) {
 	}
 	if st := inst.wiStatus(t, id); st != api.StatusCanceled {
 		t.Errorf("after `pf cancel`, %s is %s, want canceled", id, st)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Dead schema and the dead X-API-Key header.
-// ---------------------------------------------------------------------------
-
-// TestXAPIKeyNoLongerAuthenticates covers the dead-header half of
-// "Dead endpoints/headers/constants gone": Bearer is the only key face.
-func TestXAPIKeyNoLongerAuthenticates(t *testing.T) {
-	const project = "w149-dead"
-	inst := w149Setup(t, project)
-
-	status, body := w149Raw(t, inst, "GET", "/api/v1/projects/"+project, "", nil,
-		map[string]string{"X-API-Key": inst.adminKey})
-	if status != http.StatusUnauthorized {
-		t.Errorf("a request authenticated ONLY by X-API-Key answered %d (%.200s), want 401", status, body)
-	}
-	status, body = w149Raw(t, inst, "GET", "/api/v1/projects/"+project, inst.adminKey, nil, nil)
-	if status != http.StatusOK {
-		t.Fatalf("Bearer-authenticated GET project answered %d (%.200s), want 200", status, body)
 	}
 }

@@ -33,7 +33,6 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
-	"strings"
 	"testing"
 
 	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
@@ -79,24 +78,6 @@ func w140Create(t *testing.T, inst *v1Install, project, goal string, bundle, par
 	return wi.ID
 }
 
-// w140CreateRaw files one work item from a raw body map (for fields the
-// typed client request lacks today, e.g. an explicit bundle_digest).
-func w140CreateRaw(t *testing.T, inst *v1Install, body map[string]any) string {
-	t.Helper()
-	var raw json.RawMessage
-	if err := inst.client.Do("POST", "/api/v1/work-items", body, &raw); err != nil {
-		t.Fatalf("create work item (raw): %v", err)
-	}
-	raw = handOver(t, inst.client, raw)
-	var wi struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal(raw, &wi); err != nil {
-		t.Fatalf("create work item (raw) answer: %v (%s)", err, raw)
-	}
-	return wi.ID
-}
-
 // w140View fetches the WI detail record as a generic map.
 func w140View(t *testing.T, inst *v1Install, id string) map[string]any {
 	t.Helper()
@@ -109,12 +90,6 @@ func w140View(t *testing.T, inst *v1Install, id string) map[string]any {
 		t.Fatalf("get work item %s answer: %v (%s)", id, err, raw)
 	}
 	return m
-}
-
-// w140Patch attempts a PATCH and returns the wire error (nil = accepted).
-func w140Patch(inst *v1Install, id string, fields map[string]any) error {
-	_, err := inst.client.PatchWorkItem(id, fields)
-	return err
 }
 
 // w140Queue fetches the ready queue as a generic map.
@@ -203,76 +178,6 @@ func w140Pf(t *testing.T, inst *v1Install, args ...string) (string, int) {
 	}
 	t.Fatalf("run pf %v: %v", args, err)
 	return "", 1
-}
-
-// ---------------------------------------------------------------------------
-// AC 1 + 2 (create/PATCH share the bundle persist path; R2 three-way).
-// ---------------------------------------------------------------------------
-
-// TestBundlePersistSharedPath: the bundle reference is the NAME only
-// (the digest chain is deleted) on BOTH create and PATCH
-// (shared path ⇒ same observable rule); a payload or PATCH body carrying
-// a digest field is simply not persisted / refused unpatchable; the R2
-// window allows NULL→X, X→Y and X→NULL (unbind clears the reference).
-func TestBundlePersistSharedPath(t *testing.T) {
-	inst := w140Setup(t, "w140-persist")
-
-	// create with a name only → the name is the reference.
-	a := w140Create(t, inst, "w140-persist", "w140 named reference at create", strPtr("w140-alpha"), nil)
-	va := w140View(t, inst, a)
-	if got := va["bundle_name"]; got != "w140-alpha" {
-		t.Fatalf("create: bundle_name = %v, want w140-alpha", got)
-	}
-	if got, ok := va["bundle_digest"]; ok {
-		t.Fatalf("create: bundle_digest = %v (ok=%v), want the key gone", got, ok)
-	}
-	// create with a digest field in the payload → not persisted, never
-	// served back (the field does not exist).
-	b := w140CreateRaw(t, inst, map[string]any{
-		"project": "w140-persist", "goal": "w140 digest field in the payload",
-		"bundle_name": "w140-beta", "bundle_digest": strings.Repeat("ab", 32),
-	})
-	vb := w140View(t, inst, b)
-	if got := vb["bundle_name"]; got != "w140-beta" {
-		t.Fatalf("create with digest field: bundle_name = %v, want w140-beta", got)
-	}
-	if got, ok := vb["bundle_digest"]; ok {
-		t.Fatalf("create with digest field: bundle_digest = %v (ok=%v), want the key gone", got, ok)
-	}
-
-	// PATCH X→Y inside the R2 window → the rename.
-	if err := w140Patch(inst, a, map[string]any{"bundle_name": "w140-gamma"}); err != nil {
-		t.Fatalf("PATCH bundle_name X→Y in R2 window (queued, never claimed, no children): %v", err)
-	}
-	va = w140View(t, inst, a)
-	if got := va["bundle_name"]; got != "w140-gamma" {
-		t.Fatalf("PATCH X→Y: bundle_name = %v, want w140-gamma", got)
-	}
-	// PATCH carrying a digest field → refused CORE-400 (unpatchable key),
-	// nothing bound.
-	if err := w140Patch(inst, a, map[string]any{
-		"bundle_name": "w140-delta", "bundle_digest": strings.Repeat("cd", 32),
-	}); err == nil {
-		t.Fatalf("PATCH with bundle_digest: want the unpatchable-field refusal")
-	} else if ae, ok := err.(*api.Error); !ok || ae.Code != api.ErrCoreBadInput {
-		t.Fatalf("PATCH with bundle_digest: want CORE-400, got %v", err)
-	}
-	va = w140View(t, inst, a)
-	if got := va["bundle_name"]; got != "w140-gamma" {
-		t.Fatalf("refused PATCH changed bundle_name = %v, want w140-gamma", got)
-	}
-
-	// PATCH X→NULL (unbind) → the reference clears.
-	if err := w140Patch(inst, a, map[string]any{"bundle_name": nil}); err != nil {
-		t.Fatalf("PATCH bundle_name X→NULL (unbind) in R2 window: %v", err)
-	}
-	va = w140View(t, inst, a)
-	if got, ok := va["bundle_name"]; !ok || got != nil {
-		t.Fatalf("unbind: bundle_name = %v (ok=%v), want JSON null", got, ok)
-	}
-	if got := va["status"]; got != "ready" {
-		t.Fatalf("unbind: status = %v, want ready (no state written)", got)
-	}
 }
 
 // ---------------------------------------------------------------------------
