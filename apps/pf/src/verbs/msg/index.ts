@@ -1,11 +1,11 @@
 import { decode, api, marshal } from '@polyforge/contract/host';
-import { parseAddress, parseSendTarget } from '@polyforge/contract';
+import { parseSendTarget } from '@polyforge/contract';
 import { PfError, WrappedError } from '@polyforge/kernel';
 import { parseCommandArgs, StringList, subFlags, type CliContext, type Verb } from '../../kernel/index.ts';
 import { dispatchTool } from '../run/index.ts';
 
 import { finish, finishRead, finishLine, printTable } from '../../render/index.ts';
-import { msgAck, msgContacts, msgConversations, msgGroupAdd, msgGroupCreate, msgGroupDelete, msgGroupLeave, msgMembers, msgMessages, msgSend, msgShow } from '@polyforge/messaging';
+import { msgAck, msgContacts, msgConversations, msgGroupAdd, msgGroupCreate, msgGroupDelete, msgGroupLeave, msgMembers, msgMessages, msgSend, msgShow, sendRoute } from '@polyforge/messaging';
 import { socket } from '@polyforge/contract';
 import { isButler, stationClient } from '@polyforge/execution';
 import { withStationSession } from '../../transport/index.ts';
@@ -63,39 +63,30 @@ const msgVerb: Verb = {
         const parsedTarget = to.value !== '' || member.value !== '' ? parseSendTarget({ to: to.value, member: member.value }) : undefined;
         if (parsedTarget && !parsedTarget.ok) throw new Error(`msg send: ${parsedTarget.message}`);
         if (member.value !== '' && conv.value !== '') throw new Error('msg send: --member and --conversation are exclusive');
-        const localTarget = member.value.trim() !== '' || to.value.startsWith('agent:') || to.value === 'user:owner@localhost';
-        if (cli.step) {
-          if (conv.value !== '' || (to.value === 'user:owner@localhost') || (!localTarget && to.value !== 'butler')) {
-            throw stepAccessRefusal('msg', cli.env);
-          }
-        }
-        if (to.value !== '' && conv.value !== '') throw new Error('msg send: --to and --conversation are exclusive');
         const inSession = (cli.env.PF_STATION_SESSION ?? '').trim() !== '' || isButler(cli.env);
-        if (conv.value !== '' && inSession) {
+        const route = sendRoute({ to: to.value, member: member.value, conversation: conv.value, inStep: Boolean(cli.step), inSession });
+        if (route.via === 'refused' && route.why === 'step') throw stepAccessRefusal('msg', cli.env);
+        if (to.value !== '' && conv.value !== '') throw new Error('msg send: --to and --conversation are exclusive');
+        if (route.via === 'refused' && route.why === 'conversation') {
           throw new PfError('AUTH-403', '聊天由人发，会话里不能在单聊和群里说话。写给某个人的 AI 用 --to <用户>，等他选一个会话来回。');
         }
-        const parsedUser = parseAddress(to.value);
-        const teamUserId = !localTarget && to.value !== 'owner' && to.value !== 'butler' && conv.value === ''
-          ? (parsedUser?.kind === 'user' && parsedUser.domain === 'aihub' ? parsedUser.id
-            : /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(to.value) ? to.value : undefined)
-          : undefined;
-        if (teamUserId !== undefined && inSession) {
+        if (route.via === 'person') {
           if (left.length !== 0 || replyTo.value || title.value || options.items.length || text.value === '') {
             throw new Error('msg send: team send expects --text and one user target');
           }
           if (project.value !== '') cli.bindProject(project.value);
           const raw = await stationClient(withStationSession(await cli.engine(), cli.env))(socket.msgSend, { body: {
-            to: `user:${teamUserId}@aihub`, text: text.value, ...(project.value !== '' && { project: project.value }),
+            to: `user:${route.user}@aihub`, text: text.value, ...(project.value !== '' && { project: project.value }),
             ...(about.value !== '' && { ref: { wi: about.value } }),
           } });
           finishRead(cli, raw, JSON.parse, (m: { id: string; state: string }) =>
-            cli.stdout.write(`sent ${m.id} to ${teamUserId} (${m.state})\n`));
+            cli.stdout.write(`sent ${m.id} to ${route.user} (${m.state})\n`));
           return;
         }
-        if (parsedUser?.kind === 'user' && parsedUser.domain === 'aihub') {
+        if (route.via === 'refused') {
           throw new Error('msg send: user:<uid>@aihub is only available to an active interactive session');
         }
-        if (localTarget) {
+        if (route.via === 'local') {
           if (left.length !== 0 || replyTo.value || title.value || options.items.length || text.value === '') {
             throw new Error('msg send: local send expects --text and one local target');
           }
@@ -108,7 +99,7 @@ const msgVerb: Verb = {
           return finishRead(cli, raw, JSON.parse, (r: { id: string; to: string; state: string }) =>
             cli.stdout.write(`sent ${r.id} to ${r.to} (${r.state})\n`));
         }
-        if (/^(?:owner(?:@|$)|butler(?:$|:)|session:)/.test(to.value)) {
+        if (route.via === 'mailbox') {
           if (left.length || replyTo.value || !(text.value || title.value)) throw new Error('msg send: expected a message or question');
           const raw = await stationClient(withStationSession(await cli.engine(), cli.env))(socket.msgSend, { body: {
             to: to.value, text: [title.value, text.value].filter(Boolean).join('\n'), project: project.value || undefined,

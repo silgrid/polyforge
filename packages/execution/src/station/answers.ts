@@ -7,7 +7,7 @@ import { ownerPaused } from './card-facts.ts';
 import type { Link } from './connect.ts';
 import type { ticketProgress } from './progress.ts';
 
-export function ticketAnswers({ c, station, root, guard, claims, tools, starts, projects, admission }: Link,
+export function ticketAnswers({ c, station, root, guard, claims, manual, tools, starts, projects, admission }: Link,
   { finishFailures, mayAttach }: ReturnType<typeof ticketProgress>) {
   const { hub: client, profile: hub } = c;
   const { mailbox } = station;
@@ -76,10 +76,33 @@ export function ticketAnswers({ c, station, root, guard, claims, tools, starts, 
     if (park === 'paused' || (park && (await client.getWorkItem(wi)).status === 'parked')) await openParkDoor({ hub: client }, wi, park, false);
     return answer(run, text, undefined);
   }
+  async function answerTicket(wi: string, text: string, by: string, wake: unknown) {
+    if (!guard.list().some(run => run.wi === wi)) return answerMore(wi, text, by);
+    const run = guard.get(wi);
+    const park = parkOf(run);
+    if (park && !wake) return { status: 'parked', at: '', kind: '', step: run.step, spawn_n: run.round, delivered: false, park, wake: park };
+    if (park === 'parked' && wake !== park) throw new PfError('DAEMON-409', 'Expected a parked work item');
+    if (park === 'paused' && wake !== park) throw new PfError('DAEMON-409', 'The paused session has not been released for resume');
+    return answer(run, text, by);
+  }
+  async function resumePaused(wi: string) {
+    if (manual.holds(wi)) {
+      await manual.resume(wi);
+      return { resumed: true, work_item_id: wi, outcome: 'session_attached' };
+    }
+    const run = guard.get(wi);
+    if (run.awaiting === 'owner' && !claims.sessionID(wi)) throw new PfError('DAEMON-409', 'A parked work item requires a new claim');
+    if (ownerPaused(guard, run)) {
+      await openParkDoor({ hub: client }, wi, 'paused', false);
+      if (!await mayAttach(wi)) throw new PfError('DAEMON-409', 'The paused session has not been released for resume');
+    }
+    if (run.status === 'needs_owner') await tools.resume(wi);
+    return { resumed: run.status === 'needs_owner', work_item_id: wi, outcome: run.status === 'active' ? 'already_live' : run.status === 'needs_owner' ? 'attached' : 'closed' };
+  }
   function ownerAnswerRecorded(wi: string) {
     const run = guard.list().find(row => row.wi === wi);
     if (!run) return;
     projects.rowFor(run.lane.project, run.wi)?.driver.ownerReady();
   }
-  return { setAside, keptAnswers, parkOf, answer, answerMore, answerWaiting, ownerAnswerRecorded };
+  return { setAside, keptAnswers, parkOf, answer, answerWaiting, answerTicket, resumePaused, ownerAnswerRecorded };
 }
