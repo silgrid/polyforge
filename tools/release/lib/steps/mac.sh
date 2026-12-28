@@ -1,13 +1,6 @@
 #!/usr/bin/env bash
-# mac (client, full): the ad-hoc signed Mac app from the snapshot client, nothing bundled beside it but
-# Resources/release.json (PF_APP_RELEASE = this release, the version the app compares). No Developer ID, then
-#  verify-mac.py (Info.plist, Resources/release.json, app.asar = the snapshot build, the wording, blockmap, signature);
-#  test:desktop on the out/ package:mac built;
-#  W/delivery: Polyforge-<v>-arm64.zip (hard link; the channel's mac/ file and install-mac.sh's download),
-#  Polyforge-<v>-arm64.dmg (hard link; the same signed app for the home page's browser download: package:mac builds it
-#  with DMG_TOOLS and checks that the zip and the DMG both unpack to the signed bundle), UPGRADE.md, SHA256SUMS.
-#  UPGRADE.md is lib/templates/UPGRADE-<VERSION>.md when this release has its own notes, else UPGRADE.md (render_upgrade:
-#  PREV = VIA = the last release, NEXT, ZIP).
+# mac (client, full): the ad-hoc signed Mac app (no Developer ID) from the snapshot, checked, then the delivery directory: the zip (the
+# channel's mac/ file, which install-mac.sh downloads), the DMG for the home page's browser download, UPGRADE.md and SHA256SUMS.
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
@@ -20,25 +13,21 @@ built_dmg=${built_zip%.zip}.dmg
 delivered_zip=Polyforge-$VERSION-arm64.zip
 delivered_dmg=Polyforge-$VERSION-arm64.dmg
 
-# 1. The package.
 check '产品名 Polyforge' test "$(jq -r .build.productName "$client/package.json" 2> /dev/null || echo Polyforge)" = Polyforge
 run rm -rf "$client/release" "$client/out"
 mac_env=(env -u PF_CLIENT_SIGN_IDENTITY -u APPLE_KEYCHAIN_PROFILE
   "PF_APP_RELEASE=$VERSION" "RCODESIGN=$RCODESIGN" "PF_DMG_TOOLS=$DMG_TOOLS")
-# Under the kit's umask 022 (dev-release.sh): a shell's 077 gives the ZIP 0700 directories and 0600 files (app.asar,
-# CodeResources). verify-mac.py checks every entry.
+# Under the kit's umask: a shell's 077 would give the ZIP 0700 directories and 0600 files. verify-mac.py checks every entry.
 run_in "$client" "$L/mac-preflight.log" flock "$HEAVY_LOCK" "${mac_env[@]}" npm run package:mac -- --preflight
 run_in "$client" "$L/mac-package.log" flock "$HEAVY_LOCK" "${mac_env[@]}" npm run package:mac
 check "$built_zip 已生成" test -s "$client/release/$built_zip"
 # shellcheck disable=SC2016  # expanded by bash -c
 check "$built_dmg 已生成，sha256 与 .sha256 一致" bash -c 'cd "$1" && sha256sum --quiet -c "$2.sha256"' _ "$client/release" "$built_dmg"
 
-# 2. Checks on the package.
 run rm -rf "$W/mac-verify" "$W/mac-verify-asar"
 run_to "$L/mac-verify.log" env RCODESIGN="$RCODESIGN" python3 -I "$LIB/smoke/verify-mac.py" "$W" "$built_zip" "$VERSION"
 run_to "$L/mac-test-desktop.log" flock "$HEAVY_LOCK" bash "$LIB/run-desktop-smoke.sh" packaged "$client" "$W/desktop-mac"
 
-# 3. The delivery directory.
 run rm -rf "$W/delivery"
 run mkdir -p "$W/delivery"
 run ln "$client/release/$built_zip" "$W/delivery/$delivered_zip"

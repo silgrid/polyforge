@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# deps: the frozen commit's locked dependencies, as every lane installs them: npm ci at W/source (the workspaces' single
-# lockfile, package-lock.json at the root), without install scripts, then the Electron binary and the client's
-# node_modules/electron link (common.sh snapshot_deps). node_modules is outside the fingerprint.
+# deps: the frozen commit's locked dependencies (common.sh snapshot_deps). node_modules is outside the fingerprint.
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"

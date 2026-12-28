@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Unit tests of the kit. Everything runs in a temp directory with a throwaway Ed25519 key and a simulated channel: no real channel,
 # key, Docker or network.
-# The bash -c snippets read their own $1.. at run time, and helpers like vrf take their arguments from the ok/no wrappers, which
-# shellcheck does not follow.
+# The bash -c snippets read their own $1.. at run time; helpers like vrf get their arguments through the ok/no wrappers.
 # shellcheck disable=SC2016,SC2119,SC2120
 set -uo pipefail
 # A VERIFY_* left in the caller's shell would change what the verify cases see.
@@ -1196,7 +1195,7 @@ for s in android-smoke knob-audit; do
   done
   ok "full：$s 在 stage 之前（失败就不签名、不上传）" test "$(idx "$s" "${FP[@]}")" -lt "$(idx stage "${FP[@]}")"
 done
-# The client ships the APK too: both gates must be in its plan.
+# plan_for knows no app mode, so these cases do not run.
 if AP=$(plan_for app 2> /dev/null); then
   read -r -a AP <<< "$AP"
   for s in android-smoke knob-audit; do

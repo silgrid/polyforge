@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
-# baseline: the Docker state before anything of this run exists: container names, volumes, networks (docker-restore
-# compares against these), images (reported only) and every running container with its start time (docker-restore
-# proves no in-use container was restarted). Nothing in particular must be running: the old channel's server is
-# retired.
-# Leftovers of an earlier run of this same version (names PFX*) are removed first: only this version's runs make them.
+# baseline: the Docker state before anything of this run exists, which docker-restore compares against; the start times prove that no
+# in-use container was restarted. Leftovers of an earlier run of this same version (names PFX*) are removed first.
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"

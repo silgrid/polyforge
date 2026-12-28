@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
-# linux-client (client, full): the Linux client from the snapshot (package:linux: a user-local tar.gz with the
-# .desktop entry; apps/desktop/scripts/package-linux.mjs), on this run's Electron. Checks:
-# the archive holds one top-level directory with the client executable, its icon and its .desktop entry; then
-#  W/delivery/Polyforge-<v>-linux-amd64.tar.gz (hard link; the channel's linux-client/linux-amd64/ file) + SHA256SUMS
-#  line. linux-amd64 only (LINUX_CLIENT_PLATFORMS).
+# linux-client (client, full): the Linux client from the snapshot (package:linux: a user-local tar.gz with its .desktop entry), checked
+# and hard-linked into W/delivery.
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
