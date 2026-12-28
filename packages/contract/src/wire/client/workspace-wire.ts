@@ -1,6 +1,4 @@
-// Reads the workstation's workspace replies (/api/workspaces…, wave2 plan §2) into the
-// shapes of ./workspaces.ts and ./contract.ts. Anything that does not match is refused
-// whole: the shell then shows a read error instead of a partial workspace list.
+// Anything that does not match is refused whole: the shell then shows a read error instead of a partial workspace list.
 import type { Binding, BindingConflict, BuiltinState, CellRef, InitResult, Workspace, WorkspaceBrowse, WorkspaceBrowseEntry, WorkspaceDirectoryVerdict, WorkspaceFolder, WorkspaceFolderDeleted, WorkspaceIndex, WorkspaceProtectedReason, WorkspaceRef } from '../../index.ts';
 import type { BindingResult, ProjectCandidates, WorkspaceDeregistered } from './contract.ts';
 import { validProfile } from './jobs-wire.ts';
@@ -167,7 +165,7 @@ export function projectCandidates(value: unknown): ProjectCandidates {
   }) };
 }
 
-/** PUT /api/workspaces/binding: 200 saved, 422 a failed project check (nothing written), 409 pf or the workstation refused the write. */
+/** 200 saved, 422 a failed project check (nothing written), 409 pf or the workstation refused the write. */
 export function bindingResult(status: number, value: unknown): BindingResult | undefined {
   const row = record(value);
   if (status === 200) {

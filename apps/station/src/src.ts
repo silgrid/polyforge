@@ -25,7 +25,7 @@ async function main(): Promise<void> {
   if (releaseRoot && launch) launch.workflowsDir = join(releaseRoot, 'workflows');
   let config: ReturnType<typeof readConfig>;
   try {
-    // The release's TLS pair (<state>/host/tls) decides the https listeners readConfig describes.
+    // The release's TLS pair decides the https listeners readConfig describes.
     config = { ...readConfig(process.env, releaseRoot, hostTlsProbe), skill: fileURLToPath(new URL('./skills/polyforge', import.meta.url)) };
   } catch (error) {
     process.stderr.write(`${errorText(error)}\n`);

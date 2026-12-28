@@ -23,23 +23,19 @@ export function nonEmpty(v: unknown): v is string {
   return typeof v === 'string' && trimSpace(v) !== '';
 }
 
-// ---------------------------------------------------------------- the version ticket
-
 export interface ReleasePlan {
   milestone: string;
-  /** the mainline the release ships from (content, 主线分支; DefaultReleaseBranch when unset) */
+  /** From content's 主线分支; DefaultReleaseBranch when unset. */
   branch: string;
-  /** after it, a ticket filed into the milestone goes to next (content, 加票截止) */
+  /** From content's 加票截止: after it, a ticket filed into the milestone goes to `next`. */
   cutoff_at?: string;
-  /** the milestone after this one (content, 下一版) */
+  /** From content's 下一版: the milestone after this one. */
   next?: string;
-  /** when the gate first found the milestone finished (attrs, written by the gate) */
+  /** Written into attrs by the gate, when it first found the milestone finished. */
   frozen_at?: string;
 }
 
-/** The mainline a version ticket ships from when its plan names none. */
 export const DefaultReleaseBranch = 'main';
-/** The section of a version ticket's content its people plan in. */
 export const ReleasePlanHeading = '## 版本计划';
 
 const planHeadingRe = /^##[\t ]+版本计划[\t ]*$/;
@@ -47,10 +43,8 @@ const planItemRe = /^ ?[-*+][\t ]+([^：:]+)[：:][\t ]*(.*)$/;
 const planKeys: Record<string, 'branch' | 'cutoff_at' | 'next'> = { 主线分支: 'branch', 加票截止: 'cutoff_at', 下一版: 'next' };
 
 /**
- * A version ticket's plan: the milestone and the freeze from its `release`
- * attrs, the branch, the cutoff and the next milestone from content's
- * `## 版本计划` section (a list of `键：值`); problems name each bad entry. A
- * ticket without the attrs key is no version ticket.
+ * The milestone and the freeze come from the `release` attrs, the rest from content's `## 版本计划` section (a list of
+ * `键：值`); problems name each bad entry. A ticket without the attrs key is no version ticket.
  */
 export function releasePlanOf(attrs: Record<string, unknown> | null | undefined, content = ''): { plan: ReleasePlan | null; problems: string[] } {
   const raw = objectAt(attrs, ReleaseAttr);
@@ -134,7 +128,7 @@ export function setPlanEntries(content: string, set: { branch?: string; cutoff_a
   return lines.join('\n');
 }
 
-/** The draft of a milestone's version ticket: unbound (binding the release lane is the maintainer's confirmation). */
+/** Unbound: binding the release lane is the maintainer's confirmation. */
 export function releaseTicketDraft(milestone: string): { goal: string; content: string; attrs: Record<string, unknown> } {
   return {
     goal: `发版 ${milestone}`,
@@ -166,14 +160,13 @@ export interface GateItem {
 export interface GateResult {
   pass: boolean;
   items: GateItem[];
-  /** The milestone tickets not yet terminal: the ones that hold the release back. */
+  /** Not yet terminal: the ones that hold the release back. */
   blockers: string[];
   batch: BatchChoice;
   /** The gate found the milestone finished: the moment freezing starts when not frozen yet. */
   milestoneFinished: boolean;
 }
 
-/** The `## 发版门禁` section body for a result checked at `at` (RFC 3339). */
 export function renderGateSection(r: GateResult, at: string): string {
   const lines = [`检查于 ${at}。第 1–5 项全部通过后转「等你确认」，由维护者确认发版（第 6 项）。`, ''];
   for (const it of r.items) {

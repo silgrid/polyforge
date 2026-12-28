@@ -1,28 +1,12 @@
 #!/usr/bin/env node
-// build-station.mjs — the station component's code as one esbuild bundle:
-// the station runs from station/station.mjs, its engine and every workspace package inside it, instead of
-// service/*.ts by type stripping (26 MB more RSS and twice the start time, A1 §2) and without node_modules (a Bundle
-// has none, and Node refuses to strip types under node_modules). One entry, an ESM file with node:* external:
-//   station.mjs   src/src.ts: the station process.
-// The workspace packages resolve to their TypeScript sources (export condition "source"); __PF_VERSION__ and
-// __PF_COMMIT__ are stamped as bin/pf's build stamps them (apps/pf/scripts/build.mjs), so the station's
-// /status reports the version `bin/pf --json version` does.
-//
-// The files the station finds beside its own sources stay where they were: a service or session adapter module at <rel> that reads
-// import.meta.url gets the URL of station/<rel> in the Bundle (adapters/pi.ts → station/adapters/pi.ts, whose
-// ../pi-extensions/ is station/pi-extensions/), so package.mjs ships those files (adapters/*.mjs and *.py, the Pi
-// extensions, the skills) at the same paths. import.meta.main is true only in an entry. Any other import.meta use, an
-// import.meta.url outside those roots (its file is not in a Bundle), an import esbuild cannot resolve, or a dynamic
-// import of a computed specifier (it would resolve against station/ at run time) fails the build — but one: the pf
-// kernel's source-mode verb loading (apps/pf/src/kernel/command.ts), which never runs here because kernel/verbs-index.ts is
-// replaced by the table of the verb modules present, as bin/pf's build replaces it (apps/pf/scripts/build.mjs).
-//
-//   node build-station.mjs --out DIR [--version V] [--commit C] [--metafile F]
-//
-// Defaults: version $PF_BUILD_VERSION or "dev", commit $PF_BUILD_COMMIT or "" (as bin/pf's build). Needs the
-// repository's dependencies (npm ci at the root: esbuild). Prints each output path and its size. The output does not
-// depend on the working directory or the checkout's place: esbuild works from the repository root, so its module
-// comments name sources relative to it.
+// Builds the station as one ESM file, every workspace package inside it: type stripping cost 26 MB more RSS and twice
+// the start time, and a Bundle has no node_modules.
+// A module that reads import.meta.url gets the URL of station/<rel>, as if it stayed at its place in the source tree,
+// so package.mjs ships the files it opens at the same paths.
+// The build fails on any other import.meta use, an import esbuild cannot resolve, and a dynamic import of a computed
+// specifier (it would resolve against station/ at run time).
+// Usage: node build-station.mjs --out DIR [--version V] [--commit C] [--metafile F]; the defaults are $PF_BUILD_VERSION
+// or "dev", and $PF_BUILD_COMMIT or "".
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,7 +18,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '..', '..', '..');
 export const service = resolve(repo, 'apps/station/src');
 export const session = join(repo, 'packages', 'session', 'src');
-/** Output file → entry module under service/. */
+/** Output file → entry module under apps/station/src. */
 export const STATION_ENTRIES = Object.freeze({ 'station.mjs': 'src.ts' });
 
 const loaders = { '.ts': 'ts', '.mts': 'ts', '.mjs': 'js', '.js': 'js' };
@@ -43,7 +27,7 @@ const metaPattern = /\bimport\.meta(\.\w+)/g;
 // A dynamic import whose specifier is not a string literal (a comment's "import(" followed by a name counts too).
 const computedImport = /\bimport\(\s*[A-Za-z_$]/;
 const pfKernel = join(repo, 'apps', 'pf', 'src', 'kernel');
-/** The modules allowed a computed dynamic import (see the header). */
+/** The pf kernel's source-mode verb loading never runs here: verbsIndex() replaces kernel/verbs-index.ts. */
 const computedAllowed = new Set([join(pfKernel, 'command.ts')]);
 
 /** kernel/verbs-index.ts as bin/pf's build writes it: one lazy import per src/verbs/<dir>/index.ts present. */
@@ -54,11 +38,7 @@ function verbsIndex() {
   return `export const verbModules = {${dirs.map(d => `${JSON.stringify(d)}: () => import(${JSON.stringify(`../verbs/${d}/index.ts`)})`).join(', ')}};\n`;
 }
 
-/**
- * The esbuild plugin that keeps the sources meaning what they meant in the source tree (see the header): rewrites
- * import.meta.url of a service or session adapter module to its station/ URL and import.meta.main of a non-entry module to false, writes
- * the pf kernel's verb table, and refuses what the bundle could not serve.
- */
+/** Refuses what the bundle could not serve. import.meta.main becomes false in every module but an entry. */
 export function stationSourcesPlugin(root, entries) {
   const entryFiles = new Set(entries.map(entry => resolve(root, entry)));
   return {
@@ -88,10 +68,7 @@ export function stationSourcesPlugin(root, entries) {
   };
 }
 
-/**
- * Builds the station's files into OUT; returns {file: bytes}. `root` and `entries` (output file → entry under root)
- * default to service/ and STATION_ENTRIES (tests give their own).
- */
+/** Returns {file: bytes}. `root` and `entries` (output file → entry under root) are there for tests. */
 export async function buildStation({ out, version = 'dev', commit = '', metafile, root = service, entries = STATION_ENTRIES } = {}) {
   mkdirSync(out, { recursive: true });
   // Loaded here, not at the top: package.mjs and its tests import this module's names without needing esbuild.
@@ -109,7 +86,6 @@ export async function buildStation({ out, version = 'dev', commit = '', metafile
     target: 'node24',
     conditions: ['source'],
     alias,
-    // the license notice of the third-party code bundled (tools/third-party.mjs)
     banner: { js: notice() },
     define: { __PF_VERSION__: JSON.stringify(version), __PF_COMMIT__: JSON.stringify(commit) },
     legalComments: 'none',

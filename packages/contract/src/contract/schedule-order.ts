@@ -1,6 +1,5 @@
 // The host must match AIHub's ready queue (conformance/tables/ready-order.json).
 
-/** One row's order keys. */
 export interface OrderKeys {
   waitedBy: number;
   priority: string;
@@ -9,7 +8,7 @@ export interface OrderKeys {
 
 const priorityRank: Readonly<Record<string, number>> = { urgent: 0, high: 1, normal: 2, low: 3 };
 
-/** readyLess: the ready order — more work items waiting on it first, then priority, then age. */
+/** More work items waiting on it first, then priority, then age. */
 export function readyLess(a: OrderKeys, b: OrderKeys): boolean {
   if (a.waitedBy !== b.waitedBy) return a.waitedBy > b.waitedBy;
   const ra = priorityRank[a.priority] ?? 2;
@@ -18,7 +17,7 @@ export function readyLess(a: OrderKeys, b: OrderKeys): boolean {
   return a.createdAt < b.createdAt;
 }
 
-/** readyOrder: rows sorted by the ready order (stable). */
+/** Stable. */
 export function readyOrder<T>(rows: readonly T[], keys: (r: T) => OrderKeys): T[] {
   return rows
     .map((r, i) => ({ r, i, k: keys(r) }))
@@ -39,7 +38,7 @@ export interface Capability {
 
 const capabilityId = /^[a-z][a-z0-9-]{0,39}$/;
 
-/** parseCapabilities: the declaration's capabilities, or a thrown Error naming the defect. */
+/** Throws an Error naming the defect. */
 export function parseCapabilities(text: string): Capability[] {
   const doc = JSON.parse(text) as { format?: unknown; capabilities?: unknown };
   if (doc === null || typeof doc !== 'object' || doc.format !== CapabilitiesFormat) throw new Error(`format is not ${CapabilitiesFormat}`);

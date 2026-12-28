@@ -57,7 +57,7 @@ export function parseCli(argv: string[]): CliArgs {
   }
   if (kind === 'readdress') {
     const address = flags.get('--address');
-    // The address names the origins the apply step rewrites; the shape is the same one the desktop validates.
+    // The same shape the desktop's hostop-transport.ts sends.
     if (!address || !addressShape.test(address)) return invalid();
     return { kind, id, client, address, rotateCert: flags.has('--rotate-cert'), resume: flags.has('--resume') };
   }

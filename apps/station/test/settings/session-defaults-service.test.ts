@@ -24,7 +24,6 @@ test('concurrent field saves compose, authorization is checked before commit and
   const unstarted = { start: async () => assert.fail('defaults must not start a session'), available: async () => true };
   const service = createSessionDefaults({ state, cwd: state, adapters: {
     pi: { ...unstarted, catalog: async () => ({ models: [model, unsupported] }),
-      // the points that do not ask, on the supported model only
       accessCapability: async (_cwd, requested) => ({ refusal: access => sameAccess(access, allowAll) ? undefined
         : requested?.model?.id !== model.id ? 'Select a supported model' : access.autonomy === 'ask' ? 'Not here' : undefined }) },
     claude: { ...unstarted, accessCapability: async () => ({ refusal: () => undefined }) },
@@ -46,7 +45,6 @@ test('concurrent field saves compose, authorization is checked before commit and
   const path = join(state, 'session-defaults.json');
   assert.deepEqual(await readdir(state), ['session-defaults.json']);
   await writeFile(path, '{"pi":');
-  // A file this version cannot read is overwritten by the next save, not kept aside.
   await service.write(selectPi, noop);
   assert.deepEqual(await readdir(state), ['session-defaults.json']);
   assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), { pi: { requested: { model: { id: 'native-model', provider: 'fixture' } } } });
@@ -85,7 +83,6 @@ test('a defaults file that is not JSON reads as absent, without a note, and is o
   assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), { claude: { access: presets.ask } });
   assert.deepEqual(service.initialOptions('claude')?.access, presets.ask);
 
-  // Something that is not a regular file reads as absent; a save over it still fails.
   await rm(path);
   await mkdir(path);
   assert.equal(service.initialOptions('pi'), undefined);
@@ -198,7 +195,7 @@ test('the defaults file keeps each row\'s point alone; a point this version cann
   const { service, path, aside } = notedService(t, state);
   await service.write({ harness: 'claude', access: presets.guard }, noop);
   assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), { claude: { access: presets.guard } });
-  // An earlier version's 项目内隔离 and a point with a key this version does not know: each row stays, asking first.
+  // An earlier version's 项目内隔离 and a point with an unknown key: each row stays, asking first.
   const model = { id: 'native-model', provider: 'fixture' };
   await writeFile(path, JSON.stringify({
     pi: { requested: { model }, access: { autonomy: 'full', files: 'workspace', network: 'off', confirm: [], deny: [], enforce: 'hard' } },

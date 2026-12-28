@@ -45,7 +45,6 @@ function call(socketPath: string, path: string, method = 'GET', body?: string): 
   });
 }
 
-/** A host's version tree with the built station and pf, its state and one registered workspace; `start` runs that station. */
 async function nativeHost(t: TestContext) {
   const dir = await mkdtemp(join(tmpdir(), 'pf-native-station-'));
   later(t, () => rm(dir, { recursive: true, force: true }));
@@ -183,7 +182,6 @@ test('native station boots from a version tree and keeps host admissions paused 
   const after = await call(socket, '/jobs/wi_fixture/session-claim', 'POST');
   assert.doesNotMatch(after.body, /Host is paused/);
   await end();
-  // Archiving the record changes nothing for a running station: only its start read it.
   for (const { kind, held } of [{ kind: 'upgrade', held: true }, { kind: 'readdress', held: false }]) {
     const record = join(state, 'host/host-op.json');
     await writeFile(record, JSON.stringify({ v: 1, id: 'op_fixture', kind, phase: 'running', step: 'claim' }));

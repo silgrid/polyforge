@@ -1,7 +1,6 @@
-// An owner's own Node under `<dir>` (bin/node, bin/npm), laid out as nodejs.org's tarball unpacks: bin/node answers
-// `--version` with the release and otherwise runs this test's own Node (PF_TEST_NODE set to the release), and npm
-// records its arguments and environment's names in <dir>/npm-args.json and installs Pi as npm would from the release's
-// spec (`npm install @earendil-works/pi-coding-agent@1.8.0`): a command that prints its version only when it runs on
+// An owner's own Node under `<dir>`, laid out as nodejs.org's tarball unpacks: bin/node answers `--version` with the
+// release and otherwise runs this test's own Node (PF_TEST_NODE set to the release). npm records its arguments and
+// environment's names in <dir>/npm-args.json and installs a Pi whose command prints its version only when it runs on
 // this Node.
 import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -23,7 +22,6 @@ fs.rmSync(path.join(prefix, 'bin/pi'), { force: true });
 fs.symlinkSync('../lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js', path.join(prefix, 'bin/pi'));
 `;
 
-/** Places Node `version` (`v24.99.0`) with its npm under `dir`. */
 export async function ownerNode(dir: string, version: string): Promise<void> {
   await mkdir(join(dir, 'bin'), { recursive: true });
   await mkdir(join(dir, 'lib/node_modules/npm/bin'), { recursive: true });

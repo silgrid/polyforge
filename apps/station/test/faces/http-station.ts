@@ -46,7 +46,6 @@ export const jsonApi = (port: number, host?: string, secure = false) => async (m
   return { ...reply, body: parsed, cookies: reply.headers['set-cookie'] ?? [] };
 };
 
-/** The cookie a login set, as a browser sends it back. */
 export const cookieOf = (reply: { headers: IncomingHttpHeaders }) => String(reply.headers['set-cookie']).split(';', 1)[0];
 
 export async function serve(t: TestContext, config: Config, resourceRoots?: { cgroup: string; proc: string }) {

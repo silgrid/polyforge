@@ -1,6 +1,4 @@
-// Test harness of the data route factories (memory, work items, team messages):
-// one route served alone with a stub WorkspaceScope, the way station.ts
-// serves it after its login and same-origin checks.
+// Serves one route alone with a stub WorkspaceScope, the way station.ts does after its login and same-origin checks.
 import { once } from 'node:events';
 import { createServer, request, type IncomingHttpHeaders } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -49,7 +47,6 @@ export async function serveRoute(t: TestContext, handler: RouteHandler) {
   t.after(() => new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); }));
   const port = (server.address() as AddressInfo).port;
 
-  /** `signal`: the client gives up (its connection closes) when it aborts. */
   function bytes(path: string, { method = 'GET', body, headers = {}, signal }:
     { method?: string; body?: unknown; headers?: Record<string, string>; signal?: AbortSignal } = {}) {
     return new Promise<{ status?: number; headers: IncomingHttpHeaders; body: Buffer }>((resolve, reject) => {
@@ -75,7 +72,6 @@ export async function serveRoute(t: TestContext, handler: RouteHandler) {
     raw, bytes,
     /** Logs the current session out: its pending requests fail their next verify. */
     logout() { revoked.add(session); session = `${session}+`; },
-    /** Later requests come from another login session. */
     switchSession(name: string) { session = name; },
   };
 }

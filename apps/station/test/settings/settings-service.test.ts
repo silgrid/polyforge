@@ -26,7 +26,6 @@ async function setup(context: TestContext) {
   const previous = process.env.XDG_CONFIG_HOME;
   const previousHome = process.env.HOME;
   process.env.XDG_CONFIG_HOME = configHome;
-  // Pi's configuration is read from its default ~/.pi/agent.
   process.env.HOME = cwd;
   context.after(() => {
     if (previous === undefined) delete process.env.XDG_CONFIG_HOME;
@@ -38,13 +37,11 @@ async function setup(context: TestContext) {
   await chmod(bin, 0o700);
   const station = settingsStation(cwd, configHome);
   const service = createSettingsService({ pf: station.pf, cwd, selectPi: () => bin });
-  /** The station requests so far: `<profile>|<METHOD> <path>[?query][ body]`. */
+  /** One line per request: `<profile>|<METHOD> <path>[?query][ body]`. */
   const trace = () => station.seen;
-  /** The default Cell's file (and the host default chain in it). */
   const hostFile = () => readFile(join(configDir, 'config.toml'), 'utf8');
   return { cwd, configDir, service, trace, station, hostFile, bin };
 }
-/** A configuration write's station request: its reload. */
 const reloads = (seen: readonly string[]) => seen.filter(line => line.includes('POST /config/reload'));
 
 test('the settings page shares section CAS with the host and connection editors', async t => {
@@ -176,7 +173,6 @@ test('edits host step and stall timeouts with section CAS and confirms the norma
   await assert.rejects(service.write({ ...stall, value: '5m', expected: '-1m' }, () => { throw new Error('revoked'); }), /revoked/);
 });
 
-// There is no per-Cell model credential source: every Cell uses Settings › Harness, so the page has nothing to write.
 test('a Cell model credential source write is no settings kind', async context => {
   const { service } = await setup(context);
   await assert.rejects(service.write({ kind: 'cell-model-source', id: 'second', source: 'shared-default', expected: null }, verify),
@@ -224,7 +220,6 @@ test('a read pf could not answer names pf\'s cause and what 「复制详情」 c
   assert.equal(data.failures?.cells?.reason, 'AIHub 列表：pf 返回 DAEMON-503：fixture-daemon-diagnostic。');
   assert.match(data.failures?.cells?.detail ?? '',
     /^AIHub 列表\n步骤：读取 AIHub 列表\n调用：进程内调用 GET \/profiles（目录 .+）\n时限：10 秒\n原因：pf 返回 DAEMON-503：fixture-daemon-diagnostic\n错误码：DAEMON-503\n信息：fixture-daemon-diagnostic$/);
-  // Without a running engine every pf read says so.
   const unconfigured = await createSettingsService({ pf: offlinePf(), cwd, selectPi: () => undefined }).read(verify);
   assert.deepEqual(Object.fromEntries(Object.entries(unconfigured.failures ?? {}).map(([key, value]) => [key, value.reason])), {
     cells: 'AIHub 列表：pf 返回 DAEMON-410：the station engine is not running。',
@@ -309,7 +304,7 @@ test('distinguishes pending reload, unknown outcome, and expired auth', async co
   const tier = { kind: 'tier', id: 'default', expected: ['pi:fixture/swift:high'], candidates: ['claude:sonnet:low'] };
   await assert.rejects(service.write(tier, () => { throw new Error('revoked'); }), /revoked/);
   assert.deepEqual(reloads(trace()), []);
-  // the reload after the write fails: the file was written, the write's outcome is unknown
+  // The reload after the write fails: the file was written, the write's outcome is unknown.
   await writeFile(join(cwd, 'write-failed'), '1');
   await assert.rejects(service.write(tier, verify), /无法确认主机默认回退链的写入结果/);
   await rm(join(cwd, 'write-failed'));
@@ -334,14 +329,12 @@ test('creates the default chain\'s row, unsets its last model with section CAS, 
   const state = async () => Object.fromEntries([...(await hostFile()).matchAll(/^(\w+) = (\[.*\])$/gm)].map(([, name, list]) => [name, JSON.parse(list!)]));
   const created = await service.write({ kind: 'tier', id: 'default', expected: null, candidates: ['pi:fixture/swift', 'claude:haiku'] }, verify);
   assert.deepEqual(created, { kind: 'tier', tier: { id: 'default', name: 'default', candidates: ['pi:fixture/swift', 'claude:haiku'] } });
-  // The last model: pf unsets the row and the page shows the placeholder again.
   const cleared = await service.write({ kind: 'tier', id: 'default', expected: ['pi:fixture/swift', 'claude:haiku'], candidates: [] }, verify);
   assert.deepEqual(cleared, { kind: 'tier', tier: { id: 'default', name: 'default', candidates: [] } });
   assert.deepEqual(await state(), {});
   assert.deepEqual((await service.read(verify)).tiers, [{ id: 'default', name: 'default', candidates: [], builtin: true }]);
   assert.equal(reloads(trace()).length, 2);
-  // An empty list with no row to remove is refused, and so is an expected empty row (pf stores none) and any row but
-  // default; pf is not asked.
+  // pf stores no empty row, and default is the only row; pf is not asked.
   const before = trace().length;
   await assert.rejects(service.write({ kind: 'tier', id: 'default', expected: null, candidates: [] }, verify),
     (error: { status?: number; message?: string }) => error.status === 400 && error.message === '主机默认回退链至少需要一个模型。');
@@ -352,14 +345,13 @@ test('creates the default chain\'s row, unsets its last model with section CAS, 
   await assert.rejects(service.write({ kind: 'tier', id: 'cheap', expected: null, candidates: ['claude:haiku'] }, verify),
     (error: { status?: number }) => error.status === 400);
   assert.equal(trace().length, before);
-  // A stale unset is refused before pf writes.
   await service.write({ kind: 'tier', id: 'default', expected: null, candidates: ['claude:haiku'] }, verify);
   await assert.rejects(service.write({ kind: 'tier', id: 'default', expected: ['claude:sonnet'], candidates: [] }, verify), /已变化/);
   assert.deepEqual(await state(), { default_models: ['claude:haiku'] });
 });
 
-// pf's ParseCandidate (internal/common/harness) takes the last `:` segment as the effort only when it is an effort word, so a
-// model ID may hold colons itself (Q8 #8): the default chain's write takes every candidate pf takes.
+// pf takes a candidate's last `:` segment as the effort only when it is an effort word, so a model ID may hold colons
+// itself.
 test('writes a default chain whose model IDs hold colons, as pf reads them, and still refuses one with whitespace', async context => {
   const { service } = await setup(context);
   const candidates = ['pi:ollama/qwen3:32b', 'pi:ollama/qwen3:32b:q4_K_M', 'pi:ollama/qwen3:32b:high'];
@@ -382,7 +374,6 @@ test('adds a Cell and only returns the registered Cell projection', async contex
   assert.deepEqual(receipt.cell?.workspaces, []);
   assert.equal(receipt.cell?.executionDisabled, true);
   assert.equal(receipt.cell?.executionDisabledReason, 'no-workspace');
-  // The new Cell runs on the Settings › Harness credentials: its file declares no source of its own.
   assert.doesNotMatch(await readFile(join(configDir, 'config.toml'), 'utf8'), /\[model\]/);
   const calls = [...trace()];
   assert.deepEqual(calls, ['|GET /profiles', '|POST /profiles {"profile":"second"}', '|GET /profiles']);
@@ -462,7 +453,6 @@ test('rotates a Cell token and never returns it', async context => {
   const { cwd, service, trace } = await setup(context);
   const receipt = await service.write(rotate, verify);
   assert.deepEqual(receipt, { kind: 'cell-rotate-key', id: 'default', status: 'unchanged', detail: '' });
-  // the key goes to the station's verify-key in the request body and to the Cell's file, never into a reply
   assert.deepEqual(trace().map(line => line.replace(/ \{.*/, '')), ['|POST /profiles/default/verify-key', '|POST /profiles']);
   assert.equal(await readFile(join(cwd, 'rotate-stdin.log'), 'utf8'), 'fixture-rotated-key\n');
   assert.doesNotMatch(JSON.stringify(receipt), /fixture-rotated-key/);
@@ -498,7 +488,6 @@ test('moves a Cell to another address of its AIHub: checked first, switched when
   ]);
   assert.match(await readFile(file, 'utf8'), /server = "https:\/\/hub-new\.example\.test"/);
   assert.equal((await service.read(verify)).cells?.find(cell => cell.id === 'second')?.server, 'https://hub-new.example.test/');
-  // the same address again: nothing written or applied
   assert.deepEqual(await service.write(move, verify), { kind: 'cell-server', id: 'second', status: 'unchanged' });
 
   await writeFile(join(cwd, 'drains'), '1');
@@ -538,7 +527,6 @@ test('removes a Cell through the settings service, which deletes its section and
   assert.deepEqual(trace().at(-1), '|POST /profiles {"profile":"second"}');
   assert.doesNotMatch(await readFile(file, 'utf8'), /fixture-add-key|hub-2/);
   assert.equal((await service.read(verify)).cells?.find(cell => cell.id === 'second')?.state, 'removed');
-  // A revoked login after pf ran is still reported as such.
   await service.write({ ...newCell, id: 'third', server: 'https://hub-3.example.test' }, verify);
   await assert.rejects(service.write({ ...removal, id: 'third' }, () => { throw new Error('revoked'); }), /revoked/);
 });
@@ -553,7 +541,7 @@ test('adds a just-removed Cell again under the same name; a listed Cell of that 
   assert.equal(receipt.cell?.id, 'second');
   assert.equal(receipt.cell?.state, 'serving');
   assert.equal(trace().filter(line => line === '|POST /profiles {"profile":"second"}').length, 3);
-  // serving again: the name is taken, as is a removed name whose address another listed Cell serves
+  // A removed name is taken too while another listed Cell serves its address.
   await assert.rejects(service.write(newCell, verify), { status: 409, message: /已在注册表中/ });
   await service.write({ ...newCell, id: 'third', server: 'https://hub-3.example.test' }, verify);
   await service.write({ ...removal, id: 'third' }, verify);
@@ -567,7 +555,6 @@ test('a write whose request ends while its pf write waits for a slot writes noth
   const host = await readFile(join(configDir, 'config.toml'), 'utf8');
   const before = trace().length;
   for (const write of [removal, { kind: 'cell-limit', id: 'default', limit: 3, expected: 2 }]) {
-    // Every service-wide pf slot busy for about 1 s.
     const busy = Array.from({ length: pfConcurrency }, () => station.pf.local('hold', { cwd }, () => delay(1000)));
     const gone = new AbortController();
     const pending = service.write(write, verify, gone.signal);
@@ -577,15 +564,14 @@ test('a write whose request ends while its pf write waits for a slot writes noth
     await Promise.all(busy);
   }
   await delay(200);
-  // no Cell removed, no file written, no reload asked: only the shared reads ran
+  // Only the shared reads ran.
   await readFile(file);
   assert.equal(await readFile(join(configDir, 'config.toml'), 'utf8'), host);
   assert.deepEqual(trace().slice(before).filter(line => !line.endsWith('GET /profiles')), []);
   assert.equal((await service.read(verify)).cells?.find(cell => cell.id === 'second')?.state, 'serving');
 });
 
-// 设置 → AIHub 「工单执行」 names why pf keeps a Cell's execution plane closed, as a fixed
-// code the page turns into a sentence and a fix; pf's text itself never reaches the page.
+// The page gets a fixed code; pf's text itself never reaches it.
 test('projects why a Cell cannot run work items as a fixed reason code', async context => {
   const { cwd, service, station } = await setup(context);
   const reasons: [string | undefined, string | undefined][] = [
@@ -624,7 +610,6 @@ test('passes pf\'s refusal of a Cell removal on as is', async context => {
   });
   assert.equal((await service.read(verify)).cells?.find(cell => cell.id === 'second')?.state, 'serving');
   await rm(join(cwd, 'holds-work'));
-  // an unknown Cell: the Host's DAEMON-404 at its own status (U4)
   await assert.rejects(service.write({ ...removal, id: 'third' }, verify), { status: 404, extra: { source: 'pf', code: 'DAEMON-404' } });
 });
 
@@ -638,7 +623,6 @@ test('a Cell add, token rotation or removal, refused or not, tells the workspace
   assert.equal(changed, 2);
   await assert.rejects(service.write(removal, verify), { status: 404 });
   assert.equal(changed, 3);
-  // Other settings writes never invalidate the index.
   await assert.rejects(service.write({ kind: 'cell-limit', id: 'default', limit: 'x' }, verify));
   assert.equal(changed, 3);
 });
@@ -659,7 +643,6 @@ test('names a managed connection\'s Pi models by the connection, never by its in
       { provider: 'gateway-fixture', providerName: undefined, id: 'looks-like-reasoning' }, { provider: managed, providerName: '团队网关', id: 'team-chat' }],
     option: 'Team Chat · 团队网关',
   });
-  // Without the connection's name the key still stays out of sight; Pi's own providers keep their IDs.
   const unnamed = await project();
   assert.equal(unnamed.catalog?.at(-1)?.providerName, '第三方网关');
   assert.equal(unnamed.option, 'Team Chat · 第三方网关');

@@ -45,9 +45,7 @@ test('sessionCommands keeps rows a 「/」 can name, once each, with a one-line 
   assert.equal(sessionCommands(Array.from({ length: 600 }, (_, index) => `c${index}`)).length, 500);
 });
 
-// The commands a Claude session's 「/」 palette offers (pi-web's claudeSlashCommands).
 test('Claude\'s commands leave out the exclusion table, compact and the names only a terminal runs', { timeout: 10_000 }, () => {
-  // pi-web's fifteen, each with its reason.
   assert.deepEqual([...claudeCommandExclusions.keys()].sort(), ['__remote-workflow', 'agents', 'autocompact', 'clear', 'config', 'context',
     'effort', 'fast', 'list-agents', 'mcp', 'model', 'output-style', 'rename', 'usage', 'workflow-launch-exec']);
   for (const [name, reason] of claudeCommandExclusions) assert.ok(reason.length > 20, name);

@@ -8,9 +8,9 @@ import type { TestContext } from 'node:test';
 import { readConfig } from '@polyforge/settings/service';
 import { jsonApi, serve } from './http-station.ts';
 
-// Several hosts on one server : a browser keeps cookies by host name, not port, so a login at an origin with an
-// explicit port also goes under pi_web_session_<port>, read first; native clients keep pi_web_session alone, as before
-// (apps/desktop/test/host-cookie-ports.spec.ts shows it in a real browser, two host services at one address).
+// A browser keeps cookies by host name, not port, so a login at an origin with an explicit port also goes under
+// pi_web_session_<port>, read first; native clients use pi_web_session alone. In a real browser:
+// apps/desktop/test/host-cookie-ports.spec.ts.
 
 const password = 'cookie-ports-fixture';
 const day = 24 * 3600_000;
@@ -59,7 +59,6 @@ test('the port\'s cookie is read first: another host\'s pi_web_session at the sa
   const both = `pi_web_session=${other}; pi_web_session_30283=${other}; pi_web_session_30282=${token}`;
   assert.equal((await send('GET', '/api/web-auth', { cookie: both })).body.authenticated, true);
   assert.equal((await send('GET', '/api/sessions', { cookie: both })).status, 200);
-  // Another port's cookie is never this host's login.
   assert.equal((await send('GET', '/api/web-auth', { cookie: `pi_web_session_30283=${token}` })).body.authenticated, false);
   // pi_web_session alone still signs in (an older login, a native client's).
   assert.equal((await send('GET', '/api/web-auth', { cookie: `pi_web_session=${token}` })).body.authenticated, true);
@@ -71,15 +70,12 @@ test('a browser\'s login under pi_web_session alone is set again under both name
   const login = await send('POST', '/api/web-auth', {}, { password });
   const old = pair(login.cookies[0]);
   t.mock.timers.tick(2 * 3600_000);
-  // A native client's check changes nothing.
   assert.deepEqual((await send('GET', '/api/web-auth', { cookie: old })).cookies, []);
   const opened = await send('GET', '/api/web-auth', { ...browser, cookie: old });
   assert.equal(opened.body.authenticated, true);
   assert.deepEqual(opened.cookies, [`${old}; HttpOnly; SameSite=Strict; Path=/; Max-Age=36000`,
     `pi_web_session_30284=${value(old)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=36000`]);
-  // Once the port's cookie came back with it, nothing more is set.
   assert.deepEqual((await send('GET', '/api/web-auth', { ...browser, cookie: `${old}; pi_web_session_30284=${value(old)}` })).cookies, []);
-  // No login, nothing to adopt.
   assert.deepEqual((await send('GET', '/api/web-auth', { ...browser, cookie: `pi_web_session=${'B'.repeat(43)}` })).cookies, []);
 });
 
@@ -89,7 +85,7 @@ test('a phone browser\'s 30-day web device session renews under both names; one 
   const host = pair((await send('POST', '/api/web-auth', {}, { password })).cookies[0]);
   const ticketUrl = (await send('POST', '/api/devices/pairing', { cookie: host }, {})).body.url as string;
   const ticket = /#v1\.([A-Za-z0-9_-]{43})$/.exec(ticketUrl)![1];
-  // Claimed the old way: pi_web_session, 30 days.
+  // Claimed with pi_web_session alone, for 30 days.
   const claimed = await send('POST', '/api/devices/claim', {}, { ticket, name: 'iPhone · Safari', platform: 'web' });
   assert.equal(claimed.cookies.length, 1);
   const old = pair(claimed.cookies[0]);
@@ -98,7 +94,6 @@ test('a phone browser\'s 30-day web device session renews under both names; one 
   assert.deepEqual(kept.body.device, { id: claimed.body.deviceId, name: 'iPhone · Safari' });
   assert.deepEqual(kept.cookies.map(cookie => cookie.split('; ').at(-1)), ['Max-Age=2548800', 'Max-Age=2548800']);
   assert.equal(pair(kept.cookies[1]), `pi_web_session_30285=${value(old)}`);
-  // The daily renewal sets both names for 30 days again.
   t.mock.timers.tick(day);
   const renewed = await send('GET', '/api/web-auth', { ...browser, cookie: `pi_web_session_30285=${value(old)}` });
   assert.deepEqual(renewed.cookies, [`${old}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000`,
@@ -116,7 +111,6 @@ test('signing out clears the port\'s cookie, and pi_web_session only when it hel
   const again = value((await send('POST', '/api/web-auth', browser, { password })).cookies[0]);
   const both = await send('DELETE', '/api/web-auth', { ...browser, cookie: `pi_web_session=${again}; pi_web_session_30286=${again}` });
   assert.deepEqual(both.cookies, [cleared('pi_web_session'), cleared('pi_web_session_30286')]);
-  // A native client signing out clears pi_web_session as before.
   const native = pair((await send('POST', '/api/web-auth', {}, { password })).cookies[0]);
   assert.deepEqual((await send('DELETE', '/api/web-auth', { cookie: native })).cookies, [cleared('pi_web_session')]);
 });

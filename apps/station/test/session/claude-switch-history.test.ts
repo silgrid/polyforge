@@ -1,5 +1,4 @@
 // carries: apps/station/src/production.ts apps/station/src/station.ts apps/station/src/headless.ts packages/session/src/host.ts packages/session/src/claude-account.ts
-// One conversation over several Claude Code accounts and a gateway, on the host's own code: with its pages and without.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -13,7 +12,6 @@ import { owner } from '../../src/services.ts';
 import { claudeStation } from './claude-station.ts';
 
 const T = { timeout: 60_000 };
-/** The sign-in settings a start carries. */
 const signInSettings = ({ args = [] }: ClaudeRow) => {
   const { env = {}, apiKeyHelper } = JSON.parse(args[args.indexOf('--settings') + 1] ?? '{}');
   return { apiKeyHelper, env: Object.fromEntries(Object.entries(env).filter(([name]) => claudeSignInEnv.includes(name))) };
@@ -40,7 +38,7 @@ test('the page\'s conversation goes on under A, B and A again: one id, one histo
     ['notice', '已改用「默认账号」'], ['user', 'three'], ['assistant', 'login of default: three']]);
 });
 
-/** A chat, a ticket butler, a step and a task before and after each switch between the gateway and an account. */
+/** Before and after each switch between the gateway and an account. */
 async function everywhere(h: Pick<ReturnType<typeof claudeAccounts>, 'starts' | 'history' | 'settingsKept' | 'workspace' | 'dir'>, sessions: Sessions, b: string, use: (account: string) => Promise<unknown>) {
   const at = { harness: 'claude' as const, cwd: h.workspace };
   const ids = [

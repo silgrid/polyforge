@@ -1,5 +1,4 @@
-// Both product tables of work-item statuses — the page's and the station's — are conformance/tables/wi-status.json's,
-// the Go hub's table.
+// The Go hub's table is the same file.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

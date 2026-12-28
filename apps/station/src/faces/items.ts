@@ -37,9 +37,8 @@ export function memorySource(pf: Pf): MemorySource {
 export function items(pf: Pf, cwd: string, scope: WorkspaceScope, builtin: (() => Promise<DefaultHub>) | undefined,
   { now, localCards, retryClaimed, closed, ...limits }: { now?: () => number; jobsShareMs?: number; listTimeoutMs?: number;
     localCards?: (profile: string) => Promise<LocalCardFacts> | LocalCardFacts;
-    /** Opens the run of a ticket this host already claimed; undefined when it holds no such claim. */
+    /** undefined when this host holds no claim of the ticket. */
     retryClaimed?: (profile: string, wi: string) => unknown;
-    /** Tells the pages that show it of a ticket closed after its check. */
     closed?: (profile: string, project: string, wi: string) => unknown } = {}): PageBindings {
   const reopened = (profile: string, { wi, action }: { wi: string; action: PrepAction }) => action === 'submit' ? retryClaimed?.(profile, wi) : undefined;
   const call = <R>(op: string, { profile, cwd, timeoutMs, signal }: ReadAt, run: (ctx: WorkContext<AihubClient>, cli: CallContext) => Promise<R>) =>

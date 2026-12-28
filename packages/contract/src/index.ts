@@ -1,6 +1,5 @@
-// @polyforge/contract: what the page (apps/desktop) and the host service (apps/station) both read, one copy.
-// Isomorphic: no Node API and no browser-only global (test/isomorphic.test.ts), so Vite builds it into the page and
-// esbuild into the station bundle (apps/station/bundle/build-station.mjs) from these sources.
+// What the page and the host service both read, one copy. Isomorphic: no Node API and no browser-only global
+// (test/isomorphic.test.ts), so Vite builds it into the page and esbuild into the station bundle.
 export * from './agent-address.ts';
 export * from './agent-index.ts';
 export * from './agy.ts';

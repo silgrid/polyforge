@@ -103,7 +103,6 @@ test('a Mac install writes the host files with the Mac locale', async t => {
   assert.match(env, /^PF_STATION_AIHUB_PORT=8420$/m);
   assert.match(env, /^PF_STATION_ORIGIN=http:\/\/127\.0\.0\.1:30143$/m);
   assert.match(env, /^LANG=en_US\.UTF-8$/m);
-  // The Mac host reaches the same engine data and config directories as a Linux one.
   assert.match(env, /^POLYFORGE_DATA_DIR=.*\.local\/state\/polyforge\/station\/engine$/m);
   assert.match(env, /^POLYFORGE_CONFIG_DIR=.*\.local\/state\/polyforge\/station\/config$/m);
   assert.equal(readFileSync(join(state, 'host/aihub.env'), 'utf8'), 'PF_AIHUB_LISTEN=127.0.0.1:8420\n');

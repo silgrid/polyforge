@@ -1,13 +1,10 @@
-// envdecl.ts — a repository's environment declarations: `.polyforge/envs/<name>.json`, format pf-env/1. The file
-// says only how an environment is deployed, checked and torn down and which variables and credentials it needs, by
-// name; where it deploys to and the keys stay on the host. checkEnvDecl is the one judge: pf doctor reads it, and the
-// hand-off gate's Python copy (workflows/_shared/scripts/pfstep/envdecl.py) must answer the same, which
-// conformance/tables/env-decl-vectors.json pins for both.
-//
-// A declaration is refused whole (fail closed), naming the field: a key or a value pf-env/1 does not know, or a
-// secret-shaped literal anywhere in it (the secretpat list). An address-shaped literal — an IP, a URL's host, a
-// user@host, a home path — is only a warning: a command may legitimately name one, and loopback is never one. Neither
-// message repeats the literal, so a report never spreads what it found.
+// A repository's environment declarations, `.polyforge/envs/<name>.json`: how an environment is deployed, checked and
+// torn down, and the names of the variables and credentials it needs. Where it deploys to and the keys stay on the
+// host.
+// The hand-off gate's Python copy (workflows/_shared/scripts/pfstep/envdecl.py) must answer the same as checkEnvDecl;
+// conformance/tables/env-decl-vectors.json pins both. An unknown key or value or a secret-shaped literal refuses the
+// whole file; an address-shaped one only warns, as a command may name one. No message repeats the literal, so a report
+// never spreads what it found.
 
 import { PATTERNS } from '@polyforge/kernel';
 
@@ -39,14 +36,14 @@ export interface EnvDecl {
   requires?: string[];
 }
 
-/** One declaration judged: decl only when nothing refuses it; warnings either way. */
+/** `decl` only when nothing refuses it; warnings either way. */
 export interface EnvDeclCheck {
   decl?: EnvDecl;
   problems: string[];
   warnings: string[];
 }
 
-/** The environment's name, from its file name `<name>.json` (the capability id rule). */
+/** From the file name `<name>.json` (the capability id rule). */
 export const envNameRe = /^[a-z][a-z0-9-]{0,39}$/;
 const valueNameRe = /^[A-Z][A-Z0-9_]{1,63}$/;
 const capabilityRe = /^[a-z][a-z0-9-]{0,39}$/;
@@ -84,7 +81,7 @@ function loopback(host: string): boolean {
   return h === 'localhost' || h.endsWith('.localhost') || h.startsWith('127.') || h === '0.0.0.0' || h === '[::1]';
 }
 
-/** The address shapes text carries, each once, in the list's order. */
+/** Each shape once, in the list's order. */
 export function addressShapesOf(text: string): string[] {
   const out: string[] = [];
   for (const [kind, re, counts] of addressShapes) {
@@ -194,8 +191,8 @@ function strings(v: unknown, at: string, out: [string, string][]): void {
 }
 
 /**
- * checkEnvDecl judges one declaration's text: problems (each refuses it) come first for secret-shaped literals, one
- * per field, then the first shape defect; warnings name each field carrying an address-shaped literal.
+ * Problems: the secret-shaped literals, one per field, then the first shape defect. Warnings: each field with an
+ * address-shaped literal.
  */
 export function checkEnvDecl(text: string): EnvDeclCheck {
   const problems: string[] = [];
@@ -227,7 +224,7 @@ export function checkEnvDecl(text: string): EnvDeclCheck {
     }
   }
   if (problems.length === 0) {
-    // a value JSON.parse dropped (a repeated key) is still in the file
+    // A value JSON.parse dropped (a repeated key) is still in the file.
     const s = secretShape(text);
     if (s !== '') problems.push(`declaration: carries a secret-shaped literal (${s}): keep the value on the host and declare only its name`);
   }
@@ -249,7 +246,6 @@ export function checkEnvDecl(text: string): EnvDeclCheck {
   return problems.length === 0 && decl !== undefined ? { decl, problems, warnings } : { problems, warnings };
 }
 
-/** The environment's name from a declaration file's base name, or why it is no declaration's name. */
 export function envNameOf(file: string): { name: string } | { problem: string } {
   if (!file.endsWith('.json')) return { problem: 'not a declaration: a declaration is <name>.json' };
   const name = file.slice(0, -'.json'.length);

@@ -1,6 +1,4 @@
 // carries: apps/station/src/production.ts apps/station/src/faces/execution.ts packages/execution/src/station/laneclaim.ts packages/execution/src/station/connect.ts
-// One workflow set per host, on the whole station: two workspaces whose projects live on two AIHubs see and run the same
-// workflows, and the built-in ones are the host package's as it is now, while a ticket keeps the lane it was claimed on.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -83,7 +81,7 @@ async function host(t: TestContext) {
     return answer;
   }
   const lane = (hub: string, wi: string) => join(root, 'data/cells', hub, 'capsules', wi, 'lane');
-  /** Submits the ticket and opens its run; answers the pin the AIHub holds and the brief frozen for it. */
+  /** Answers the pin the AIHub holds and the brief frozen for it. */
   async function run(hub: string, wi: string, bundle: string) {
     const item = items.get(wi) ?? { id: wi, project: `p-${hub}`, slug: `p-${hub}#1`, seq: 1, goal: 'test', bundle_name: bundle, status: '' };
     item.status = 'ready';
@@ -100,12 +98,10 @@ async function host(t: TestContext) {
       await call(hub, '/run/decide', { wi, action: 'park', why: 'replan: more to do', expect });
       assert.equal(items.get(wi)!.status, 'draft');
     },
-    /** Stops the run with its claim released, as the engine does when it needs the owner. */
     async stop(hub: string, wi: string, expect: object) {
       await call(hub, '/run/decide', { wi, action: 'park', why: 'engine: disk full', expect });
       assert.equal(items.get(wi)!.status, 'parked');
     },
-    /** The owner's answer, its door at the AIHub already open. */
     async answer(hub: string, wi: string) {
       items.get(wi)!.status = 'ready';
       await call(hub, `/jobs/${wi}/answer`, { answer_text: 'go on', answered_by: 'usr_root', wake: 'parked' });
@@ -159,7 +155,7 @@ test('AC2: a ticket claimed before the upgrade that stopped for its owner goes o
   const old = await f.run('default', 'wi_stop', 'sample');
   await f.stop('default', 'wi_stop', old.expect);
   await f.ship('second');
-  // A claim made before the upgrade left nothing in this content library: the ticket's directory has the only copy.
+  // As a claim from before the content library: the ticket's directory has the only copy.
   await rm(join(f.custom, '_versions'), { recursive: true });
   await f.restart();
   const again = await f.answer('default', 'wi_stop');

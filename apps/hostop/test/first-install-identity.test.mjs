@@ -26,7 +26,6 @@ test('a first install signs the default hub in to the new built-in AIHub in a pr
   });
   await p.init(version);
   const state = `${home}/.local/state/polyforge/station/aihub`;
-  // The pf call carries the host's own config and socket: the state directory's, never the account's.
   // The aihub subcommand stays bare: bin/pf hands it to the AIHub binary before any CLI dispatch.
   assert.deepEqual(calls, [
     ['aihub', 'init', '--data-dir', `${state}/data`, '--role', 'admin', '--key-out', `${state}/hostop-init.key`],
@@ -79,13 +78,11 @@ test('installed host files record the AIHub port and refuse one that meets the p
     mkdirSync(host, { recursive: true, mode: 0o700 });
     return { platform, host, home };
   };
-  // An install that names no AIHub port keeps the default one, and a replay names the same port again.
   const plain = mk();
   await plain.platform({ port: 30141 }).installFiles();
   assert.deepEqual(JSON.parse(readFileSync(join(plain.host, 'host.json'), 'utf8')),
     { port: 30141, aihubPort: 8420, origin: 'http://127.0.0.1:30141', preview: 'http://127.0.0.1:30142' });
   assert.equal(readFileSync(join(plain.host, 'aihub.env'), 'utf8'), 'PF_AIHUB_LISTEN=127.0.0.1:8420\n');
-  // The station and the pf wrapper reach the host's own engine data and config under the state directory.
   const env = readFileSync(join(plain.host, 'station.env'), 'utf8');
   assert.match(env, /^PF_STATION_AIHUB_PORT=8420$/m);
   assert.match(env, /^POLYFORGE_DATA_DIR=.*\.local\/state\/polyforge\/station\/engine$/m);
@@ -93,7 +90,6 @@ test('installed host files record the AIHub port and refuse one that meets the p
   assert.equal(readFileSync(join(plain.home, '.local/bin/pf'), 'utf8'),
     pfWrapper(`${plain.home}/.local/lib/polyforge`, `${plain.home}/.local/state/polyforge/station`));
   assert.match(readFileSync(join(plain.home, '.local/bin/pf'), 'utf8'), /^export POLYFORGE_DATA_DIR POLYFORGE_CONFIG_DIR$/m);
-  // A configured AIHub port may not change under the operation that named it.
   await assert.rejects(plain.platform({ port: 30141, aihubPort: 8455 }).installFiles(), /hostop-aihub-port-invalid/);
   const chosen = mk();
   await chosen.platform({ port: 30141, aihubPort: 8455 }).installFiles();
@@ -152,7 +148,6 @@ test('an install refuses a pf entry whose wrapper is not this host\'s own, witho
   const state = join(home, '.local/state/polyforge/station');
   mkdirSync(join(state, 'host'), { recursive: true, mode: 0o700 });
   mkdirSync(join(home, '.local/bin'), { recursive: true });
-  // A wrapper an earlier install (or the account's own pf) left behind differs from the host's own wrapper.
   const foreign = '#!/bin/sh\nexec /somewhere/else/bin/pf "$@"\n';
   writeFileSync(join(home, '.local/bin/pf'), foreign);
   const app = { lang: 'C.UTF-8', start: async () => {}, stop: async () => {}, isActive: async () => false, restartIdentity: async () => null };

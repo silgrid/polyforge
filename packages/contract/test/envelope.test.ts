@@ -34,7 +34,6 @@ test('another key or a bad signature is signature-invalid, anything else manifes
     ['another channel', envelope(payload({ channel: 'dev' })), 'manifest-invalid'],
     ['opened', envelope(payload()), 'opened'],
   ] as const) assert.equal(code(input), want, what);
-  // A key the caller cannot even read refuses as a bad signature, not a crash.
   assert.equal((() => { try { openEnvelope(envelope(payload()), expect, () => { throw new Error('bad key'); }); } catch (error) { return (error as EnvelopeError).code; } })(),
     'signature-invalid');
 });

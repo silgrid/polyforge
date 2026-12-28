@@ -1,4 +1,4 @@
-// The file panel's tests: a station under `dir` with one session in work/project, logged in as its page is.
+// A station under `dir` with one session in work/project, logged in as its page is.
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';

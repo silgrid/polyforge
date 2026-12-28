@@ -11,7 +11,6 @@ export const isRecord = (value: unknown): value is Record<string, unknown> =>
 export const object = (value: unknown): Record<string, unknown> | undefined => isRecord(value) ? value : undefined;
 /** `value` if it is a JSON object, else an empty one. */
 export const record = (value: unknown): Record<string, unknown> => isRecord(value) ? value : {};
-/** A non-negative safe integer: a count or a size. */
 export const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 /** A positive safe integer: a time in epoch milliseconds. */
 export const epochMs = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
@@ -31,7 +30,6 @@ export function randomUuid(): string {
 const imageTypes = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 const pixels = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 
-/** A history image block as the host writes it (packages/session/src/history-images.ts): kept, or left out with its reason. */
 export function historyImage(value: unknown): HistoryImage | undefined {
   const { type, sha256, mimeType, size, width, height, omitted } = record(value);
   if (type !== 'image') return;
@@ -64,7 +62,6 @@ export function textBlocks(value: unknown, images?: HistoryImage[]): Record<numb
   return blocks;
 }
 
-/** A reply's thinking blocks with words by content index, and how long they took where the harness said. */
 export function thinkingBlocks(value: unknown): { blocks: Record<number, string>; ms: number } {
   const blocks: Record<number, string> = {};
   let ms = 0;
@@ -130,7 +127,6 @@ export function message(value: unknown): Message | null {
     role: source.role, text, ...(images.length ? { images } : {}), ...(epochMs(timestamp) ? { timestamp } : {}),
     ...(rowId(entryId) ? { entryId } : {}), ...(source.role === 'user' && validRequestId(requestId) ? { requestId } : {}),
     ...(thinking ? { thinking } : {}), ...(thought?.ms ? { thinkingMs: thought.ms } : {}),
-    // The model that wrote a reply, as the workstation keeps it per message.
     ...(source.role === 'assistant' && modelName(model) ? { model } : {}),
     ...(source.role === 'assistant' && modelName(provider) ? { provider } : {}),
   };
@@ -216,7 +212,7 @@ function subagent(value: unknown): SubagentRun | undefined {
   };
 }
 
-/** `GET|POST …/background/<agentId>/worktree`: the worktree now, undefined unless it answers for `agentId`. */
+/** undefined unless it answers for `agentId`. */
 export function subagentWorktreeState(value: unknown, agentId: string): SubagentWorktreeState | undefined {
   const response = record(value);
   const worktree = subagentWorktree(response);
@@ -235,7 +231,6 @@ export function subagentWorktreeState(value: unknown, agentId: string): Subagent
 const taskKinds = new Set(['bash', 'monitor', 'agent', 'cron']);
 const taskStates = new Set(['running', 'completed', 'failed', 'stopped']);
 
-/** A `background_task` event: background work outside a call's own frames, bounded as the workstation sends it. */
 export function backgroundTask(value: unknown): BackgroundTask | undefined {
   const event = record(value);
   if (!validRequestId(event.taskId) || event.taskId.length > 128 || !taskKinds.has(event.kind as string) ||
@@ -253,7 +248,6 @@ export function backgroundTask(value: unknown): BackgroundTask | undefined {
   };
 }
 
-/** A waiting sub-agent's commands as the host reports them (BackgroundTask.waiting), bounded. */
 function waitingOf(value: unknown): { waiting?: BackgroundTask['waiting'] } {
   const { since, tasks } = record(value);
   if (!epochMs(since) || !Array.isArray(tasks)) return {};
@@ -264,10 +258,6 @@ function waitingOf(value: unknown): { waiting?: BackgroundTask['waiting'] } {
   }) } };
 }
 
-/**
- * A background task's log excerpt (`GET /api/sessions/<id>/background/<taskId>/output`), pi-web's `BgTaskOutput`: the
- * text of bytes `startByte`–`endByte` of the `totalBytes` written. The host sends at most 8 KiB.
- */
 export function backgroundOutput(value: unknown): BackgroundOutput | undefined {
   const { text, startByte, endByte, totalBytes } = record(value);
   if (typeof text !== 'string' || text.length > 16_384 || !isCount(startByte) || !isCount(endByte) || !isCount(totalBytes) ||
@@ -275,10 +265,7 @@ export function backgroundOutput(value: unknown): BackgroundOutput | undefined {
   return { text, startByte, endByte, totalBytes };
 }
 
-/**
- * A background sub-agent's own session (`GET /api/sessions/<id>/background/<agentId>/transcript`): its latest rows in
- * the history's projection (prompts, replies, tool rows), read only; undefined unless it answers for `agentId`.
- */
+/** Read only; undefined unless it answers for `agentId`. */
 export function backgroundTranscript(value: unknown, agentId: string): BackgroundTranscript | undefined {
   const response = record(value);
   const context = record(response.context);
@@ -304,8 +291,8 @@ export function backgroundTranscript(value: unknown, agentId: string): Backgroun
 }
 
 /**
- * A notice row of the history (`role: 'notice'`): background work that ended and woke the agent, a compaction, or the
- * mark of a round the runtime began with nothing to note (`wake`, which the page does not show), or why a turn failed.
+ * Background work that ended and woke the agent, a compaction, why a turn failed, or the mark of a round the runtime
+ * began with nothing to note (`wake`, which the page does not show).
  */
 export function historyNotice(value: unknown, entryId: string): HistoryNotice | undefined {
   const row = record(value);

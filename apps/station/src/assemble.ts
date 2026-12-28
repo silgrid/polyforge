@@ -24,10 +24,8 @@ export function pfEnv(): NodeJS.ProcessEnv {
   return Object.fromEntries(pfEnvironment.flatMap(key => process.env[key] === undefined ? [] : [[key, process.env[key]]]));
 }
 
-/** The refusal of every call while no engine runs in this process (an embedding without one: tests, tools). */
 const engineNotRunning = 'the station engine is not running';
 
-/** A Pf whose every call refuses DAEMON-410 (engineNotRunning) and touches nothing. */
 export function offlinePf(): Pf {
   const refuse = (op: string) => Promise.reject(new PfRefusal(op, { code: 'DAEMON-410', detail: engineNotRunning, declined: true }));
   return { hub: refuse, local: refuse, engineDown: () => engineNotRunning };
@@ -39,10 +37,9 @@ function clean(text: string, secret?: string): string {
   return value.length > maxDetail ? `${value.slice(0, maxDetail)}…` : value;
 }
 
-/** Any error of a pf function as its PfRefusal. */
 function refusalOf(op: string, error: unknown, secret?: string): PfRefusal {
   if (error instanceof PfRefusal) return error;
-  // `pf answer` to a parked work item says which door it was before the refusal
+  // `pf answer` to a parked work item says which door it was before the refusal.
   const context = error instanceof ParkError ? clean(error.message, secret) : undefined;
   const cause = error instanceof ParkError ? error.cause : error;
   const typed = asPfError(cause);
@@ -52,7 +49,6 @@ function refusalOf(op: string, error: unknown, secret?: string): PfRefusal {
   return new PfRefusal(op, { code: typed?.code, detail, extra, context, declined: exitCode(cause) === 1 }, { cause: error });
 }
 
-/** The service-wide slots, the abort of a waiting call, the time limit: `task` runs once it holds a slot. */
 function slots() {
   let running = 0;
   const waiting: (() => void)[] = [];
@@ -78,7 +74,6 @@ function slots() {
     });
   }
 
-  /** Hands the slot to the next waiting call, or frees it. */
   function release(): void {
     const next = waiting.shift();
     if (next) next();
@@ -91,7 +86,7 @@ function slots() {
     let timer: NodeJS.Timeout | undefined;
     const late = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
-        // answered first: whatever the call makes of its abort comes after
+        // Answered first: whatever the call makes of its abort comes after.
         reject(new PfRefusal(op, { detail: pfTimedOut, declined: false, timedOut: true }));
         deadline.abort(new Error(pfTimedOut));
       }, timeoutMs);
@@ -105,15 +100,12 @@ function slots() {
   };
 }
 
-/** What the station's pf needs of the engine: its Router's dispatch. */
 export interface PfEngine {
   dispatch(req: EngineRequest, identity: Identity): Promise<EngineResponse>;
 }
 
 /**
- * `engine`: the running engine's Router, or null while it is not running (each call that needs it then refuses
- * DAEMON-410 with the page's sentence, `down` its reason). `env`: the environment pf sees (pfEnv); every config path
- * the library derives reads it (settings withEnv), never the process's.
+ * `engine`: null while it is not running. `env`: every config path the library derives reads it, never the process's.
  */
 export type CallsOptions = {
   engine: () => PfEngine | null; down?: () => string | undefined; env: Readonly<Record<string, string | undefined>>; now?: () => Date;
@@ -127,7 +119,6 @@ declare module '@polyforge/contract/host' {
   interface Pf { configPath?: string; retry?: () => void }
 }
 
-/** The station's pf: every call in this process, through `opts.engine`. */
 export function assembleCalls(opts: CallsOptions): Pf {
   const { env } = opts;
   const path = opts.configPath || defaultConfigPath(env);
@@ -136,7 +127,6 @@ export function assembleCalls(opts: CallsOptions): Pf {
   const engineDown = () => opts.engine() ? undefined : engineDownText(opts.down?.());
   const notRunning = () => engineDownText(opts.down?.());
 
-  /** The in-process link of one call: each request through the Router, ended by the call's deadline. */
   function link(deadline: AbortSignal): StationLink {
     const face = (profile: string): EngineTransport => ({
       request(req) {
@@ -168,8 +158,7 @@ export function assembleCalls(opts: CallsOptions): Pf {
     };
   }
 
-  // The base context's injected bits: this build's version and the host package's version gate (execution cannot
-  // see the host package; the assembly wires them).
+  // Execution cannot see the host package, so the assembly hands it the version gate.
   const work = { versionCheck: checkVersionTicket, cutoff: milestoneAfterCutoff };
   function context(profile: string, cwd: string, deadline: AbortSignal, config?: ConfigDocument): CallContext {
     return new CallContext({

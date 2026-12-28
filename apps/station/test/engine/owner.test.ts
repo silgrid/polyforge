@@ -16,7 +16,7 @@ import { parseEngineArgs } from '../../src/engine/index.ts';
 import { production } from '../../src/production.ts';
 import { eventually } from '../../../../test/fixtures/teardown.ts';
 
-// Measured 14.4–23.2 s over 22 full-suite rounds (3.3 s alone); 20 s timed out under load.
+// 14.4–23.2 s over 22 full-suite rounds, 3.3 s alone: 20 s times out under load.
 test('submit, start, park and answer keep the same ticket, dispatch and watch cursor', { timeout: 60_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'owner-answer-'));
   const config = join(root, 'config.toml');
@@ -148,7 +148,6 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   assert.equal(door.park, 'paused');
   await call('/jobs/wi_local/answer', { ...input, wake: door.park }, 409);
   assert.equal(hub.seen.filter(r => r.uri.endsWith('/session-attach')).length, 1);
-  // `pf resume` opens the owner's own pause by itself and goes on without any words.
   const words = (await mail.inbox(address)).length;
   assert.deepEqual(await call('/jobs/wi_local/resume-paused', {}), { resumed: true, work_item_id: item.id, outcome: 'attached' });
   assert.equal(clean, false);
@@ -231,7 +230,6 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   assert.equal((await call('/run/show', { wi: item.id })).seq, before.run.seq + 1);
   assert.equal(hub.seen.filter(r => r.uri.endsWith('/session-attach')).length, 4);
 
-  // The page answers a run that waits without a question by its work item id.
   const route = signedIn(executionPages(station.services, { lanes: {} as never, custom: '' }));
   const page = async (id: string, reply: string) => {
     const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ id, reply }))]), { method: 'POST', url: '/api/inbox/ack',
@@ -250,7 +248,6 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
     await started();
     assert.equal((await call('/run/show', { wi: item.id })).status, 'active');
   }
-  // Answered through its question, a run the owner paused, or whose claim is released, goes on just the same.
   for (const stop of [() => call('/jobs/wi_local/pause', {}), () => decide('env: and again')]) {
     await stop();
     const ask = await box.send(address, 'owner', { ref: { wi: item.id }, text: '接着做吗？' });
@@ -279,7 +276,6 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   // The kept words reach the new capsule just after its run is live.
   await eventually(async () => assert.equal((await readFile(join(dir, 'owner-answers.jsonl'), 'utf8')).split('再来').length, 2));
 
-  // Ended elsewhere: what waited for the ticket goes back and nobody is asked any more.
   const human = station.services.mailbox.local({ kind: 'user' });
   const waiting = await human.send({ to: address, text: 'still there?', ref: { wi: item.id }, scope });
   assert.equal(waiting.state, 'pending');

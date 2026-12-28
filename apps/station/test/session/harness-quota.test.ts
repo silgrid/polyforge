@@ -17,7 +17,6 @@ const agy = '/api/settings/accounts/antigravity/quota';
 const claude = '/api/settings/accounts/claude/quota';
 const secret = 'fixture-secret';
 
-/** Both harnesses signed in: each command logs its arguments, and prints more than its figures. */
 const command = (log: string, hold: string) => `#!/usr/bin/env node
 import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
 const args = process.argv.slice(process.argv[2] === '--settings' ? 4 : 2).join(' ');
@@ -82,7 +81,6 @@ test('a paired phone neither reads nor queries the quota of an account only the 
     assert.equal((await api('POST', agy, { action: 'refresh' }, cookie)).status, status);
     assert.equal((await api('POST', agy, { interval: 0 }, cookie)).status, status);
   }
-  // Refused before the body is read.
   assert.equal((await fetch(origin + agy, { method: 'POST', body: 'x', headers: { origin, cookie: device, 'content-type': 'text/plain' } })).status, 403);
   assert.deepEqual(await calls(), []);
   assert.equal((await api('GET', claude, undefined, device)).status, 200);

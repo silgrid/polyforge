@@ -1,16 +1,9 @@
-// A dev server stand-in for the preview tests (preview.test.ts, preview-station.test.ts), run as a process of its own:
-// the station never forwards to a port its own process listens on. Routes by the path's last segment under any
-// prefix; `node preview-upstream.mjs [host]` prints `listening <port>` once it serves.
-//   echo     {count, method, url, headers (raw), length, sha256} of the request as it arrived (count: echoes so far)
-//   big      ?mb=N megabytes of 0x07, with a content-length
-//   stream   an event stream: `data: first` at once, `data: last` and the end once /release is asked
-//   release  ends every open stream; hangup: the connection is dropped before any answer
-//   redirect 302 to http://localhost:<port>/preview/<port>/target?x=1; away: 302 to https://example.com/elsewhere
-//   headers  201 Made Here with four Set-Cookie (pi_web_session and pi_web_session_8443 among them), Service-Worker-Allowed, Clear-Site-Data, x-kept
-//   framed   X-Frame-Options DENY and a CSP with frame-ancestors 'none' (?only: that directive alone), x-kept
-//   anything else: a small HTML page naming the request
-// Upgrades: …/refuse answers 400; any other is a WebSocket that first sends {host, origin} it saw, then echoes each
-// text frame back as `echo:<text>`.
+// A dev server stand-in, run as a process of its own: the station never forwards to a port its own process listens on.
+// `node preview-upstream.mjs [host]` prints `listening <port>` once it serves; a route is the path's last segment,
+// under any prefix.
+// stream: `data: first` at once, `data: last` and the end once /release is asked. An upgrade of …/refuse answers 400;
+// any other is a WebSocket that first sends the {host, origin} it saw, then echoes each text frame back as
+// `echo:<text>`.
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 
@@ -72,7 +65,6 @@ const server = createServer(async (req, res) => {
   res.end(`<p>upstream ${req.method} ${req.url}</p>`);
 });
 
-/** One unmasked text frame (server to client). */
 function frame(text) {
   const payload = Buffer.from(text);
   const head = payload.length < 126 ? Buffer.from([0x81, payload.length]) : Buffer.from([0x81, 126, payload.length >> 8, payload.length & 255]);

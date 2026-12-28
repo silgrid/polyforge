@@ -63,7 +63,7 @@ async function main(argv: string[]) {
   }
   if (args.kind === 'request') {
     validateEntry(cmd[1].split('/').at(-3) ?? '');
-    // This local CLI shares the install UID's authority; it does not add a station or network endpoint.
+    // This local CLI shares the install UID's authority; it adds no station or network endpoint.
     const accepted = !!lstatOptional(hostDir) && requestHostOp(hostDir, args.id, args.attempt, args.action);
     process.stdout.write(accepted ? '{"status":"accepted"}\n' : '{"status":"stale"}\n');
     return accepted ? 0 : 1;

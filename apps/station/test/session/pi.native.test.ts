@@ -25,7 +25,7 @@ function untimed(event: ReturnType<typeof agentEvent>) {
 
 const degradedReason = (status: PiExtensionStatus) => status.state === 'degraded' ? status.reason : '';
 
-/** piHome for a Pi this process starts: it reads the account under the station's own HOME. */
+/** Pi reads the account under the station's own HOME, so this process's environment is set too. */
 async function stationHome(...args: Parameters<typeof piHome>) {
   const home = await piHome(...args);
   processEnv(args[0], home.env);
@@ -40,7 +40,6 @@ test('Pi CLI RPC: streamed messages, image prompts, dialogs, abort, and native s
   let runtime: Runtime | undefined;
   const finishFirstReply = Promise.withResolvers<void>();
   const finishSteeredReply = Promise.withResolvers<void>();
-  // Pi reads the default ~/.pi/agent of the station's HOME.
   const { cwd, agentDir, stateDir, requests } = await stationHome(t, async (body, { chunk, done }) => {
     const message = textOf((body.messages as Wire[]).findLast(message => message.role === 'user'));
     chunk({ role: 'assistant', content: '你好\u2028Pi' });
@@ -105,21 +104,18 @@ test('Pi CLI RPC: streamed messages, image prompts, dialogs, abort, and native s
   const wireEvents = events.map(event => untimed(agentEvent(event, id)));
   assert.deepEqual(wireEvents.filter(event => event?.type === 'message'), [
     { type: 'message', message: { role: 'user', text: '第一条消息' } },
-    // A reply keeps the model that wrote it.
     { type: 'message', message: { role: 'assistant', text: '你好\u2028Pi RPC', model: 'station-fixture', provider: 'fixture' } },
   ]);
   assert.ok(wireEvents.some(event => event?.type === 'snapshot'));
   assert.ok(wireEvents.some(event => event?.type === 'delta' && event.text === '你好\u2028Pi'));
   assert.ok(events.findIndex(event => event.type === 'agent_end') < events.findIndex(event => event.type === 'agent_settled'));
   assert.ok(events.findIndex(event => event.type === 'agent_settled') < events.findIndex(event => event.type === 'prompt_done'));
-  // Pi answers get_session_stats after the settled run with the model's context window.
   const usage = await until(() => events.find(event => event.type === 'context_usage'));
   assert.ok(typeof usage.contextWindow === 'number' && usage.contextWindow > 0, JSON.stringify(usage));
-  // With no compaction settings Pi keeps its default reserve of 16384 tokens before auto-compaction.
+  // With no compaction settings Pi keeps 16384 tokens in reserve.
   t.diagnostic(`usage: ${JSON.stringify(usage)}`);
   assert.equal((usage.stats as Wire).model, 'fixture/station-fixture');
   assert.equal((usage.stats as Wire).autoCompact, usage.contextWindow - 16_384);
-  // The Bundle's Pi extensions passed their self-check and add their tools.
   assert.deepEqual(toolsOf(requests[0]).sort(),
     ['Agent', 'ask_question', 'bash', 'bg_output', 'bg_run', 'bg_status', 'bg_stop', 'edit', 'find', 'get_subagent_result', 'grep', 'ls', 'read', 'steer_subagent', 'write']);
 
@@ -282,7 +278,6 @@ test('Pi CLI RPC: streamed messages, image prompts, dialogs, abort, and native s
 test('Pi CLI RPC: a rewind continues the same native session from before an earlier prompt', {
   skip: !real, timeout: 30_000,
 }, async t => {
-  // Each request records the user and assistant texts the model is given.
   const contexts: string[][] = [];
   const { cwd, stateDir } = await stationHome(t, (body, { say }) => {
     contexts.push((body.messages as Wire[]).filter(message => message.role === 'user' || message.role === 'assistant')
@@ -323,12 +318,11 @@ test('Pi CLI RPC: a rewind continues the same native session from before an earl
   const files = (await readdir(stateDir)).filter(name => name.endsWith('.jsonl'));
   assert.equal(files.length, 1);
   const lines = (await readFile(join(stateDir, files[0]), 'utf8')).trimEnd().split('\n').map(line => JSON.parse(line));
-  // The replaced turns stay in the file on their own branch.
   assert.ok(lines.some(line => line.message?.role === 'user' && JSON.stringify(line.message.content).includes('三')));
 });
 
-// A stand-in for one Bundle extension: it registers `tools` and announces itself from session_start, as the real
-// ones do. `guard` runs first, at load time.
+// Registers `tools` and announces itself from session_start, as the Bundle extensions do. `guard` runs first, at load
+// time.
 const fakeExtension = (id: string, tools: string[], guard = '') => `import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -343,14 +337,11 @@ export default function (pi) {
 }
 `;
 
-/**
- * A station HOME whose Pi runs on the model `reply` plays (piHome). `session` runs one native session with `extensions`.
- */
 async function extensionHome(t: TestContext, reply: (body: Wire, reply: Reply) => void = (_body, { say }) => say('ok')) {
   const { root, cwd, agentDir, requests } = await stationHome(t, reply);
   const runtimes: Runtime[] = [];
   later(t, () => { for (const runtime of runtimes) runtime.close(); });
-  /** Starts a native session with these extensions and runs one prompt to its end; `answer` replies to its question cards. */
+  /** `answer` replies to its question cards. */
   const session = async (extensions: ReturnType<typeof createPiExtensions>, prompt = 'hello', answer?: (card: Wire) => string) => {
     const events: Wire[] = [];
     const exits: (Error | undefined)[] = [];
@@ -392,7 +383,6 @@ test('Pi CLI RPC: checked Bundle extensions load with -e and add their tools; a 
     return createPiExtensions({ root: dir });
   };
 
-  // A syntax error: the self-check fails on it and sessions start without both extensions.
   const broken = await bundle('broken', '', 'export default function (pi) { this is broken }');
   const without = await session(broken);
   await without.close();
@@ -408,10 +398,9 @@ test('Pi CLI RPC: checked Bundle extensions load with -e and add their tools; a 
   assert.deepEqual(withExtensions.tools,
     [...without.tools, 'Agent', 'bg_output', 'bg_run', 'bg_status', 'bg_stop', 'get_subagent_result', 'steer_subagent'].sort());
   assert.deepEqual(handshakes(withExtensions.events), []);
-  // Nothing is installed into Pi's agent directory.
   assert.deepEqual((await readdir(agentDir)).filter(name => name === 'extensions'), []);
 
-  // Loads in the self-check's private HOME, fails in the station's: the start goes on without them, and so do later ones.
+  // It loads in the self-check's private HOME and fails in the station's.
   await writeFile(join(agentDir, 'refuse-subagents'), '');
   const refusing = await bundle('refusing',
     `if (existsSync(join(homedir(), '.pi', 'agent', 'refuse-subagents'))) throw new Error('fixture refuses this HOME');`);
@@ -429,7 +418,6 @@ test('Pi CLI RPC: the Bundle\'s own extensions pass the self-check; a background
   timeout: 60_000,
 }, async t => {
   const binary = process.env.PF_STATION_PI?.trim() || 'pi';
-  // The model starts one background command, then answers the tool result and the notification that it ended.
   const { session, requests } = await extensionHome(t, (_body, { n, say, call }) =>
     n === 0 ? call('bg_run', { command: 'sleep 1; echo fixture-done' }) : say(n === 1 ? 'started' : 'noted'));
   const extensions = bundled();
@@ -450,7 +438,6 @@ test('Pi CLI RPC: the Bundle\'s own extensions pass the self-check; a background
     ['bash', 'running', 'call_0', 'output', 'sleep 1; echo fixture-done'], ['bash', 'completed', 'call_0', 'output', 'sleep 1; echo fixture-done']]);
   assert.equal(run.events.some(event => event.type === 'entry_appended' && JSON.stringify(event).includes('polyforge.')), false);
   assert.match((await piBackgroundOutput(run.id, String(tasks[0].taskId))).text, /fixture-done/);
-  // The extension wakes the model once the command has ended, without a prompt.
   await until(() => requests.length >= 3 || undefined);
   const settled = run.events.filter(event => event.type === 'agent_settled').length;
   assert.ok(settled >= 1);
@@ -494,7 +481,6 @@ test('Pi CLI RPC: the host stops a background command, the wake-up becomes a not
   skip: !real,
   timeout: 90_000,
 }, async t => {
-  // Replies by the last text the model was given: the parent asks for a command or an agent, the child answers.
   const { session } = await extensionHome(t, (body, { say, call }) => {
     const last = (body.messages as Wire[]).at(-1);
     const said = last?.role === 'user' ? textOf(last) : '';
@@ -506,7 +492,6 @@ test('Pi CLI RPC: the host stops a background command, the wake-up becomes a not
   const run = await session(extensions, 'run a long command');
   const started = await until(() => run.events.find(event => event.type === 'background_task' && event.status === 'running'));
   assert.equal(run.runtime.permissionsBusy?.(), true);
-  // The host's stop: the extension records it and wakes the model with a notice.
   await stopPiBackground(run.id, String(started.taskId), 'bash');
   const stopped = await until(() => run.events.find(event => event.type === 'background_task' && event.status === 'stopped'));
   assert.equal(stopped.taskId, started.taskId);
@@ -536,7 +521,7 @@ test('Pi CLI RPC: the host stops a background command, the wake-up becomes a not
 test('Pi CLI RPC: a native session carries the host\'s session rules in its system prompt, from the first prompt and after a compaction', {
   skip: !real, timeout: 60_000,
 }, async t => {
-  // Each reply reports its context; the one to the second prompt fills the window, so Pi compacts after that run.
+  // The reply to the second prompt fills the window, so Pi compacts after that run.
   const { cwd, stateDir, requests } = await stationHome(t, (body, { send, chunk, done }) => {
     const prompt = textOf((body.messages as Wire[]).findLast(message => message.role === 'user'));
     chunk({ role: 'assistant', content: 'noted' });
@@ -551,7 +536,7 @@ test('Pi CLI RPC: a native session carries the host\'s session rules in its syst
   });
   const exited = Promise.withResolvers<Error | undefined>();
   const events: Wire[] = [];
-  // The station's native launch, without the Bundle extensions: the rules do not depend on them.
+  // Without the Bundle extensions: the rules do not depend on them.
   const none = { launch: async () => undefined, startFailed: async () => false, status: async () => ({ state: 'enabled' as const }) };
   const runtime = await createPiAdapter(undefined, none).start({ id: randomUUID(), cwd, stateDir, access: undefined, onEvent: event => events.push(event),
     onExit: exited.resolve });
@@ -570,7 +555,6 @@ test('Pi CLI RPC: a native session carries the host\'s session rules in its syst
   await run('second prompt');
   await until(() => events.find(event => event.type === 'compaction_end'));
   const after = await run('after compaction');
-  // The compaction summarized the first prompt away; the rules are still in the system prompt.
   assert.equal((after.messages as Wire[]).some(message => message.role === 'user' && textOf(message) === 'first prompt'), false);
   assert.ok(systemOf(after).includes(SESSION_RULES), systemOf(after).slice(-1200));
 });
@@ -578,10 +562,8 @@ test('Pi CLI RPC: a native session carries the host\'s session rules in its syst
 test('Pi CLI RPC: a soft point runs under the access policy extension: 按需确认 asks over the host dialog, deny blocks bash and bg_run, a subagent inherits it, a policy that fails to load stops the start', {
   skip: !real, timeout: 120_000,
 }, async t => {
-  // The Pi this ran on (PF_STATION_PI, as the adapter picks it), for the log.
   const binary = process.env.PF_STATION_PI?.trim() || 'pi';
   t.diagnostic(`Pi ${versionOf(binary)} (${binary})`);
-  // The parent (offered Agent) follows the prompt; a child runs the command its prompt names and echoes the result.
   const { root, cwd } = await extensionHome(t, (body, { say, call }) => {
     const last = (body.messages as Wire[]).at(-1);
     const parent = toolsOf(body).includes('Agent');
@@ -620,10 +602,9 @@ test('Pi CLI RPC: a soft point runs under the access policy extension: 按需确
     return { runtime, events, run, ended };
   };
 
-  // 1. 按需确认: a bash call is asked over the host's dialog; allowed it runs, declined it is blocked with the fixed reason.
   const ask = await start(normalize(presets.ask));
   assert.deepEqual(ask.runtime.access?.(), normalize(presets.ask));
-  // the startup proof never reaches the page
+  // The startup proof never reaches the page.
   assert.equal(ask.events.some(event => event.type === 'extension_ui_request' && String(event.message).includes('polyforgeExtension')), false);
   let slice = await ask.run('run: echo asked-and-allowed', true);
   const dialog = slice.find(event => event.type === 'extension_ui_request' && event.method === 'confirm')!;
@@ -634,7 +615,6 @@ test('Pi CLI RPC: a soft point runs under the access policy extension: 按需确
   slice = await ask.run('run: echo declined', false);
   assert.equal(textOf(ask.ended(slice, 'bash').result as Wire), reasons.declined('bash'));
 
-  // 2. 防误操作 with a denied command: blocked in bash and in the background-command tool, without a dialog.
   const access = normalize({ ...presets.guard, deny: ['cmd:make deploy'] });
   const guard = await start(access);
   assert.deepEqual(guard.runtime.access?.(), access);
@@ -644,14 +624,12 @@ test('Pi CLI RPC: a soft point runs under the access policy extension: 按需确
     assert.equal(slice.some(event => event.type === 'extension_ui_request' && event.method === 'confirm'), false, prompt);
   }
 
-  // 3. A subagent runs under the same policy: its denied command is blocked, and one that needs a confirmation too.
   slice = await guard.run('agent: make deploy');
   assert.match(textOf(guard.ended(slice, 'Agent').result as Wire), new RegExp(reasons.denied('cmd:make deploy', 'make deploy').slice(0, 60).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   slice = await guard.run('agent: git push origin main');
   assert.match(textOf(guard.ended(slice, 'Agent').result as Wire), /subagent cannot ask for/);
   assert.equal(slice.some(event => event.type === 'extension_ui_request' && event.method === 'confirm'), false);
 
-  // 4. A policy extension that fails to load: the start fails, no session runs without it.
   const broken = join(root, 'broken-policy.ts');
   await writeFile(broken, 'export default function () { throw new Error("fixture policy refuses to load"); }\n');
   await assert.rejects(start(access, broken), /fixture policy refuses to load|Failed to load extension/);

@@ -10,7 +10,7 @@ import type { Connection } from '@polyforge/execution';
 import { createEngine, parseEngineArgs } from '../../src/engine/index.ts';
 import { headless } from '../../src/headless.ts';
 
-/** An engine of project a in workspace a and project b in workspace b; AIHub's own copy of every project's settings differs from what this host may use. */
+/** AIHub's own copy of every project's settings differs from what this host may use. */
 async function twoProjects(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), 'admission-'));
   const config = join(root, 'config.toml');

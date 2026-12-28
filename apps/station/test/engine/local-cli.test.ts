@@ -19,7 +19,6 @@ class Sink implements Writer {
   text(): string { return Buffer.concat(this.chunks).toString('utf8'); }
 }
 
-/** A station whose tickets wi_1 and wi_2 each run a step named `work`, and the CLI on its socket. */
 async function localCli(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'local-cli-'));
   const adapter: Adapter = { available: async () => true, async start() {
@@ -275,7 +274,7 @@ test('a member is found by its ticket', { timeout: 20_000 }, async t => {
   }
 });
 
-/** What one AIHub was asked for and sent, and the agents it knows: the caller's own `usr_me` and the teammate `usr_li`. */
+/** The caller is `usr_me`, the teammate `usr_li`. */
 function aihub(t: TestContext, services: ReturnType<typeof stationServices>, profile = 'default', { version = 2, agents = [] as Partial<api.AgentEntry>[], more = false, down = false } = {}) {
   const asked: Record<string, string>[] = [], letters: api.AgentLetter[] = [], marks: [string, boolean][] = [];
   t.after(() => services.office.detach(profile));
@@ -349,7 +348,6 @@ test('only the starting agent marks it done', { timeout: 20_000 }, async t => {
   assert.match((await pf(['msg', 'done', id])).stderr, /AUTH-403: .*「Agent」/);
   assert.match((await pf(['msg', 'done', id], stepEnv)).stderr, /refused inside a workflow step/);
   assert.equal(state(), 'answered');
-  // Any letter of the round names it.
   assert.deepEqual(await json(['msg', 'done', answer.id], as(a)), { id: answer.id, done: true });
   assert.equal(state(), 'done');
   assert.equal((await pf(['msg', 'done', id, '--undo'], as(a))).code, 0);
@@ -385,7 +383,6 @@ test('the agent list spans hosts for a session, and a step sees its own ticket o
   const { asked } = aihub(t, services, 'default', { agents: [mine, ticket, teammate], more: true });
   const env = { PF_STATION_SESSION: a.id };
   const { agents, more, missing } = await json(['agent', 'list'], env) as unknown as Listing;
-  // The most recently active first, whichever host has it; butlers are asked for, as on this host.
   assert.deepEqual([agents[0]!.address, agents.at(-1)!.address], [`agent:${remote(1)}@aihub`, `agent:${remote(2)}@aihub`]);
   assert.ok(agents.some(row => row.address === `agent:${b.id}@localhost` && row.own && row.host === undefined && row.lastActiveAt));
   assert.deepEqual([agents[0], agents.at(-1)].map(row => [row!.own, row!.owner, row!.host]), [[false, '李四', 'lisi'], [true, '张三', 'home']]);
@@ -425,7 +422,6 @@ test('a member who is not on this host is looked for at AIHub', { timeout: 20_00
   assert.match((await send(['--member', '改登录页'], {})).stderr, /CORE-404/);
   assert.match((await send(['--member', '改登录页'], stepEnv)).stderr, /CORE-404/);
   assert.equal(asked.length, before);
-  // Two AIHubs with the same session: the writer names one.
   services.hubs.set('other', { ...services.hubs.get('default'), hub: 'other' } as never);
   const other = aihub(t, services, 'other', { agents: [teammate] });
   assert.match((await send(['--member', '改登录页'])).stderr, /CORE-409: .*--profile.*default.*other/);
@@ -444,7 +440,6 @@ test('the agent list asks the AIHub that is named, and says whose row is which w
   const { stdout } = await pf(['agent', 'list'], env);
   assert.deepEqual(stdout.split('\n').slice(0, 2), [`${row}  default`, `${row}  other`]);
   assert.match(stdout, new RegExp(`agent:${a.id}@localhost  .*Z  -\\n`));
-  // Either flag asks the one AIHub alone, whose name then needs no saying.
   for (const args of [['agent', 'list', '--cell', 'other'], ['--profile', 'other', 'agent', 'list']]) {
     const before = one.asked.length, asked = two.asked.length;
     assert.ok((await pf(args, env)).stdout.startsWith(`${row}\n`));

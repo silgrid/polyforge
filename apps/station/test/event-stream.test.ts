@@ -26,7 +26,6 @@ const prompts = new Map<string, number>();
 const delta = (text: string) => ({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: text } });
 const replyStart = { role: 'assistant', content: [], provider: 'zai', model: 'glm-5.3', timestamp: 1_764_900_000_000 };
 
-/** A runtime that answers each prompt with its own text and settles. */
 const adapter: Adapter = {
   available: async () => true,
   async start(input) {
@@ -120,7 +119,6 @@ async function fixture(t: TestContext) {
     assert.match(first.id!, /^[a-f0-9-]{36}$/);
     const id = first.id!;
     const request = (action: string, body: unknown, as = cookie) => post(`/api/stream/${id}/${action}`, body, as);
-    /** The frames up to and including the first `until` accepts. */
     async function read(until: (frame: Frame) => boolean) {
       const seen: Frame[] = [];
       for (let frame; (frame = await next());) {
@@ -131,7 +129,6 @@ async function fixture(t: TestContext) {
     }
     return { id, mine: first.mine, backgrounds: first.backgrounds, next, read, request, abort: () => controller.abort() };
   }
-  /** The login's streams as the 调试 snapshot counts them. */
   const streamsOf = async (cookie: string) => {
     const response = await fetch(`${origin}/api/workstation/debug`, { headers: { cookie } });
     assert.equal(response.status, 200);
@@ -195,7 +192,6 @@ test('one stream carries every watched session, each on its own channel; close e
   assert.deepEqual(after.filter(frame => frame.channel === 'pane-a'), []);
   assert.deepEqual(texts(after, 'pane-b'), ['still watched']);
 
-  // Malformed requests, a taken channel and an unknown session are refused.
   for (const [body, status] of [
     [{ channel: 'pane-b', session: a }, 409], [{ channel: 'bad channel', session: a }, 400],
     [{ channel: 'pane-c', session: 'missing' }, 404], [{ channel: 'pane-c', session: a, extra: true }, 400],
@@ -203,7 +199,6 @@ test('one stream carries every watched session, each on its own channel; close e
   ] as const) assert.equal((await page.request('watch', body)).status, status, JSON.stringify(body));
   assert.equal((await fetch(`${f.origin}/api/stream?holder=x`, { headers: { cookie } })).status, 400);
   assert.equal((await fetch(`${f.origin}/api/stream/${page.id}/watch`, { headers: { cookie } })).status, 405);
-  // The per-session stream is gone.
   assert.equal((await fetch(`${f.origin}/api/agent/${a}/events`, { headers: { cookie } })).status, 404);
 });
 
@@ -229,7 +224,6 @@ test('each window has its own stream: channels never cross, and another login fi
   const id = await f.session(cookie);
   const [first, second] = [await f.page(cookie), await f.page(cookie)];
   assert.notEqual(first.id, second.id);
-  // The same channel name on two streams is two subscriptions.
   for (const page of [first, second]) {
     assert.equal((await page.request('watch', { channel: 'pane', session: id })).status, 200);
     assert.equal((await page.next())?.event?.type, 'connected');
@@ -255,7 +249,6 @@ test("the first frame counts the login's streams open then, this one included; a
   pages.push(await f.page(cookie));
   assert.equal(pages[2].mine, 3);
   assert.equal(await f.streamsOf(cookie), 3);
-  // A page that went away counts no more once the host saw its stream close.
   pages[0].abort();
   let left = 3;
   for (let i = 0; i < 100 && left !== 2; i++) {
@@ -275,7 +268,6 @@ test('a login is required, logout ends its streams, and a closed stream leaves n
   const page = await f.page(cookie);
   assert.equal((await page.request('watch', { channel: 'pane', session: id }, '')).status, 401);
 
-  // A page that went away: its stream and watches are gone.
   const gone = await f.page(cookie);
   assert.equal((await gone.request('watch', { channel: 'pane', session: id })).status, 200);
   gone.abort();
@@ -286,7 +278,6 @@ test('a login is required, logout ends its streams, and a closed stream leaves n
   }
   assert.equal(status, 404);
 
-  // The service bounds open streams; closing one frees its place.
   const open = [];
   for (let i = 0; i < 63; i++) open.push(await f.page(cookie));
   assert.equal((await fetch(`${f.origin}/api/stream`, { headers: { cookie } })).status, 503);
@@ -336,7 +327,6 @@ test('every stream hears each session\'s background work without watching it: a 
   const task = { taskId: 'bg-1', kind: 'bash', label: 'npm run dev', status: 'running', startedAt: 1_764_900_000_000 };
   runtimes.get(second)!({ type: 'background_task', ...task });
   assert.deepEqual(await before.next(), { type: 'background', session: second, task });
-  // A page opening now finds it in the snapshot; the session list names the session.
   const after = await f.page(cookie);
   assert.deepEqual(after.backgrounds, [{ session: second, task }]);
   const list = await (await fetch(`${f.origin}/api/sessions`, { headers: { cookie } })).json() as { backgroundSessionIds: string[] };
@@ -352,7 +342,6 @@ test('a Step session\'s watch and lease observe only an existing host, answer no
   const f = await fixture(t);
   const cookie = await f.login();
   const sessions = f.station.services.sessions;
-  // A stored Step session with no live host: both reads answer not-running and create no host.
   const staged = sessions.store.stage('pi', f.workspace, undefined, undefined, 'step');
   const stored = staged.publish().id;
   const page = await f.page(cookie);
@@ -365,10 +354,8 @@ test('a Step session\'s watch and lease observe only an existing host, answer no
   assert.equal(sessions.hosts.has(stored), false);
   assert.equal((await page.request('watch', { channel: 'missing', session: 'missing' })).status, 404);
   assert.equal((await f.post('/api/agent/missing/lease', {}, cookie)).status, 404);
-  // History keeps addressing the Step session while it has no host.
   assert.equal((await fetch(`${f.origin}/api/sessions/${stored}`, { headers: { cookie } })).status, 200);
 
-  // A Step host the dispatch started: both reads use it without creating another runtime or sending input.
   const started = await sessions.start({ kind: 'user' }, { harness: 'pi', cwd: f.workspace, profile: { kind: 'step', env: {} } });
   t.after(() => sessions.stop({ kind: 'user' }, { id: started.id }).catch(() => undefined));
   const host = sessions.hosts.get(started.id);
@@ -385,7 +372,6 @@ test('a Step session\'s watch and lease observe only an existing host, answer no
   assert.equal(starts.get(started.id), 1);
   assert.equal(sessions.hosts.size, 1);
 
-  // A turn on that host streams to the read-only watch; the lease reports it running.
   const turn = sessions.turn({ kind: 'user' }, { id: started.id, text: 'hold', source: 'workflow-system', dispatch: `wi/demo/build/1/${started.id}` })
     .catch((error: unknown) => error);
   const frames = await page.read(frame => frame.channel === 'step-live' && frame.event?.type === 'message_update');
@@ -398,7 +384,6 @@ test('a Step session\'s watch and lease observe only an existing host, answer no
   assert.equal(starts.get(started.id), 1);
   assert.equal(sessions.hosts.size, 1);
 
-  // Read-only paths do not open interaction: Step commands and permission writes stay refused and send nothing.
   const command = await f.post(`/api/agent/${started.id}`, { type: 'prompt', message: 'must not reach the Step' }, cookie);
   assert.notEqual(command.status, 200);
   const permission = await fetch(`${f.origin}/api/sessions/${started.id}/permissions`, { method: 'POST',
@@ -408,7 +393,6 @@ test('a Step session\'s watch and lease observe only an existing host, answer no
   assert.equal(starts.get(started.id), 1);
   assert.equal(sessions.store.sessions.get(started.id)?.access, undefined);
 
-  // The Step ends (its host goes): new reads answer not-running, history stays readable, and the stored session is not made a host.
   await sessions.stop({ kind: 'user' }, { id: started.id });
   await turn;
   assert.equal(sessions.hosts.has(started.id), false);
@@ -435,7 +419,6 @@ test('each session event carries its seq; a watch naming the last seq it saw get
   assert.ok(seqs.every(seq => Number.isSafeInteger(seq)), JSON.stringify(seen));
   assert.deepEqual(seqs, seqs.map((_, index) => seqs[0]! + index), 'consecutive');
   const last = seqs.at(-1)!;
-  // The page's connection drops; the session goes on without it.
   first.abort();
   await f.prompt(cookie, id, 'missed');
 
@@ -446,13 +429,11 @@ test('each session event carries its seq; a watch naming the last seq it saw get
   const missed = await second.read(settled('pane'));
   assert.deepEqual(texts(missed, 'pane'), ['missed']);
   assert.equal(missed[0].seq, last + 1);
-  // No replay of the state a fresh watch gets: the page kept it.
   assert.ok(missed.every(frame => frame.seq !== undefined), JSON.stringify(missed));
   await f.prompt(cookie, id, 'live');
   const live = await second.read(settled('pane'));
   assert.deepEqual(texts(live, 'pane'), ['live']);
   assert.equal(live[0].seq, missed.at(-1)!.seq! + 1);
-  // Bad resume fields are refused.
   for (const body of [
     { channel: 'x1', session: id, epoch }, { channel: 'x2', session: id, since: last },
     { channel: 'x3', session: id, epoch: 'not-an-epoch', since: last }, { channel: 'x4', session: id, epoch, since: -1 },
@@ -491,7 +472,6 @@ test(`a gap beyond the kept ${journalEvents} events (${journalBytes / 1024 / 102
   assert.equal((await second.request('close', { channel: 'other-epoch' })).status, 200);
   await fresh('ahead', { epoch, since: head + 1 });
   assert.equal((await second.request('close', { channel: 'ahead' })).status, 200);
-  // The newest events are still kept: a watch at the head resumes with nothing missed.
   assert.equal((await second.request('watch', { channel: 'head', session: id, epoch, since: head })).status, 200);
   assert.equal((await second.next())?.event?.resumed, true);
 });
@@ -506,7 +486,6 @@ test('a new watch of a reply under way gets it so far right after `connected`; a
   await f.prompt(cookie, id, 'hold');
   const seen = await first.read(frame => frame.event?.type === 'message_update');
   const last = seen.at(-1)!.seq!;
-  // The page's connection drops while the reply streams on.
   first.abort();
   const emit = held.get(id)!;
   emit(delta('二'));
@@ -516,13 +495,11 @@ test('a new watch of a reply under way gets it so far right after `connected`; a
   const [hello, start] = await second.read(frame => frame.event?.type === 'message_start');
   assert.equal(hello.event?.type, 'connected');
   assert.equal(hello.event?.isStreaming, true);
-  // The reply's start as it was, its text so far as content; a replay, so no seq.
   assert.deepEqual(start, { channel: 'fresh', event: { type: 'message_start', message: { ...replyStart, content: [{ type: 'text', text: '一二' }] } } });
   assert.equal((await second.request('watch', { channel: 'resume', session: id, epoch, since: last })).status, 200);
   const resumed = await second.read(frame => frame.channel === 'resume' && frame.event?.type === 'message_update');
   assert.equal(resumed[0].event?.resumed, true);
   assert.deepEqual(resumed.slice(1).map(frame => frame.event), [delta('二')]);
-  // Both go on alike; the reply's end is the end of it.
   emit(delta('三'));
   emit({ type: 'message_end', message: { ...replyStart, content: [{ type: 'text', text: '一二三' }] } });
   emit({ type: 'agent_settled' });
@@ -530,7 +507,6 @@ test('a new watch of a reply under way gets it so far right after `connected`; a
   const tail = (channel: string) => rest.filter(frame => frame.channel === channel).map(frame => frame.event?.type);
   assert.deepEqual(tail('fresh'), ['message_update', 'message_end', 'agent_settled']);
   assert.deepEqual(tail('resume'), ['message_update', 'message_end', 'agent_settled']);
-  // A watch after the end replays no reply: all it got before the next watch's `connected` is its own.
   assert.equal((await second.request('watch', { channel: 'after', session: id })).status, 200);
   assert.equal((await second.request('watch', { channel: 'marker', session: id })).status, 200);
   const after = await second.read(frame => frame.channel === 'marker');

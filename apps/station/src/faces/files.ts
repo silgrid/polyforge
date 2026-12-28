@@ -129,7 +129,6 @@ export function files(preview: ReturnType<typeof createPreview>, readRoot: (cwd:
 
 export function createWww(options: Parameters<typeof staticFiles>[0]) {
   const { find } = staticFiles(options);
-  /** A static file request the preview origin's gate admitted (`home`: its host origin). */
   async function serve(req: IncomingMessage, res: ServerResponse, url: URL, home: URL): Promise<void> {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.setHeader('allow', 'GET, HEAD');
@@ -152,7 +151,6 @@ export function createWww(options: Parameters<typeof staticFiles>[0]) {
     await stream(file.createReadStream(), res).catch(() => res.destroy());
   }
 
-  /** The host origin's static file address: the same path on its preview origin, or why there is none. */
   function redirect(req: IncomingMessage, res: ServerResponse, url: URL, preview: URL | undefined): void {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.setHeader('allow', 'GET, HEAD');
@@ -165,7 +163,6 @@ export function createWww(options: Parameters<typeof staticFiles>[0]) {
     res.writeHead(302, { location: `${preview.origin}${url.pathname}${url.search}` }).end();
   }
 
-  /** The preview origin's refusal for the login: the host page to log in at is the host origin's. */
   function refusePage(res: ServerResponse, status: 401 | 403, home: URL): void {
     if (status === 401) {
       return page(res, 401, '请先登录主机', ['静态文件只对已登录主机的浏览器开放。请先打开主机页面登录，再回到这个链接。'],
@@ -187,10 +184,7 @@ export function createPreview(options: PreviewOptions) {
   /** Open WebSocket tunnels and forwarded requests: the station's close ends them (closeAllConnections misses tunnels). */
   const open = new Set<{ destroy(): void }>();
 
-  /**
-   * The station gate admitted the request: forward it to the port's listener, or answer why not with a page. `home`: on
-   * the preview origin, its host origin, which the error pages link to.
-   */
+  /** `home`: on the preview origin, its host origin, which the error pages link to. */
   async function serve(req: IncomingMessage, res: ServerResponse, url: URL, origin: URL, home?: URL): Promise<void> {
     const named = previewPort(url.pathname);
     if (!named) return refusePage(res, 400, home);
@@ -230,7 +224,6 @@ export function createPreview(options: PreviewOptions) {
     req.pipe(upstream);
   }
 
-  /** A WebSocket (or any upgrade) the station gate admitted: tunnel it to the listener once it switches protocols. */
   async function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer, url: URL, origin: URL): Promise<void> {
     const named = previewPort(url.pathname);
     const verdict = named?.slash ? await check(named.port) : undefined;
@@ -270,7 +263,6 @@ export function createPreview(options: PreviewOptions) {
     upstream.end();
   }
 
-  /** The answer to a request the gate refused for its login or its origin: a page the browser shows. */
   function refusePage(res: ServerResponse, status: 400 | 401 | 403, home?: URL): void {
     if (status === 401) return page(res, 401, '请先登录主机', ['预览只对已登录主机的浏览器开放。请先打开主机页面登录，再回到这个链接。'], { actions: [{ href: `${home?.origin ?? ''}/app/`, text: '打开主机页面' }] });
     if (status === 403) return page(res, 403, '请求来源不被允许', ['预览链接只能从主机页面打开，或直接输入到地址栏。']);
@@ -288,7 +280,6 @@ export function createPreview(options: PreviewOptions) {
       actions: [{ href: `/preview/${port}/`, text: '重试' }, backHome(home)] });
   }
 
-  /** 502: the listener is there but does not answer (exited, restarting); the page retries itself every 5 s. */
   function unreachable(res: ServerResponse, url: URL, port: number, home?: URL): void {
     page(res, 502, `连不上端口 ${port} 上的服务`, ['服务可能刚退出或正在重启，本页每 5 秒自动重试。'],
       { reasons: causes, refresh: 5, actions: [{ href: `${url.pathname}${url.search}`, text: '重试' }, backHome(home)] });
@@ -329,7 +320,7 @@ const hopByHop = new Set(['connection', 'keep-alive', 'proxy-connection', 'proxy
   'upgrade', 'expect', 'host', 'forwarded', 'x-real-ip']);
 const proxyAdded = /^(x-forwarded-|tailscale-)/;
 
-/** The request's headers as the dev server gets them (raw pairs, duplicates kept): a local request, see the top. */
+/** As a local request to the dev server; raw pairs, so duplicates are kept. */
 function forwardHeaders(req: IncomingMessage, origin: URL, port: number, upgrading = false): string[] {
   const local = `http://localhost:${port}`;
   const named = new Set(String(req.headers.connection ?? '').toLowerCase().split(',').map(name => name.trim()).filter(Boolean));
@@ -365,8 +356,8 @@ function withoutFrameAncestors(policy: string): string {
 }
 
 /**
- * The dev server's answer headers as the browser gets them (raw pairs): see the module comment for what changes.
- * `framedBy`: a dev page in a frame of the preview origin of that host origin (heldByFrame).
+ * The dev server's headers as the browser gets them (raw pairs). `framedBy`: the host origin of a dev page in a frame
+ * of its preview origin.
  */
 function answerHeaders(answer: IncomingMessage, port: number, upgraded = false, framedBy?: URL): string[] {
   const framed = framedBy !== undefined;
@@ -408,7 +399,6 @@ const headerLines = (pairs: string[]) => {
   return text;
 };
 
-/** A plain-text answer on an upgrade's socket, which then closes. */
 export function rawReply(socket: Duplex, status: number, message: string): void {
   if (socket.destroyed) return;
   const body = Buffer.from(`${message}\n`);
@@ -422,11 +412,8 @@ const escape = (text: string) => text.replace(/[&<>"']/g, char => entities[char]
 
 type Link = { href: string; text: string };
 type PageParts = {
-  /** The usual causes, listed under 「常见原因」. */
   reasons?: readonly string[];
-  /** A titled list of links (the ports that do listen). */
   list?: { title: string; links: Link[] };
-  /** Buttons: 重试, 返回主机, 打开主机页面. */
   actions?: Link[];
   /** Seconds until the page reloads itself. */
   refresh?: number;
@@ -435,15 +422,14 @@ type PageParts = {
 const backHome = (home?: URL): Link => ({ href: `${home?.origin ?? ''}/app/`, text: '返回主机' });
 const causes = ['服务没有启动或已经退出', '端口不对', '开发服务器没有用 /preview/<端口>/ 作 base', '服务跑在别的网络里（例如另一个容器），主机看不到它'] as const;
 
-// Neutral colours that follow the system's light or dark; the page's 网页 tab draws its own state in the chosen theme
-// instead, seeing the pf-preview-error marker (renderer WebTab.tsx).
+// Follows the system's light or dark; the 网页 tab, which sees the pf-preview-error marker, draws its own state in the
+// chosen theme instead.
 const pageStyle = `:root{color-scheme:light dark;--bg:#f6f7f8;--fg:#1f2328;--muted:#5b636e;--line:#d6dadf;--button:#fff;font:15px/1.6 system-ui,sans-serif}
 @media (prefers-color-scheme: dark){:root{--bg:#16181b;--fg:#e6e8eb;--muted:#9aa3ad;--line:#353a40;--button:#22262a}}
 body{background:var(--bg);color:var(--fg);max-width:38rem;margin:12vh auto;padding:0 20px}h1{font-size:1.25rem;margin:0 0 .5rem}
 p,li{color:var(--muted)}h2{font-size:.95rem;margin:1.25rem 0 .25rem}a{color:inherit}ul{padding-left:1.25rem}
 .actions{display:flex;gap:.5rem;margin-top:1.5rem}.actions a{border:1px solid var(--line);background:var(--button);border-radius:6px;padding:.3rem .9rem;text-decoration:none}`;
 
-/** A small page in the host's words: the title, its lines, the usual causes, links and buttons; marked as the host's. */
 function page(res: ServerResponse, status: number, title: string, lines: string[], parts: PageParts = {}): void {
   const { reasons = [], list, actions = [], refresh } = parts;
   const links = (items: Link[]) => `<ul>${items.map(link => `<li><a href="${escape(link.href)}">${escape(link.text)}</a></li>`).join('')}</ul>`;

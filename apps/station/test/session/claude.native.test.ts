@@ -64,7 +64,6 @@ async function claudeHome(t: TestContext, url: string) {
 test('Claude CLI: a truncating resume continues the same native session from before an earlier prompt', {
   skip: process.env.PF_STATION_CLAUDE_TEST_REAL !== '1', timeout: 180_000,
 }, async t => {
-  // Each request records the user and assistant texts the model is given.
   const contexts: string[][] = [];
   let countTokens = 0;
   const { id, cwd, home, stateDir } = await claudeHome(t, await fakeClaudeApi(t, body => {
@@ -131,7 +130,6 @@ test('Claude CLI: a truncating resume continues the same native session from bef
   await stop();
   assert.deepEqual(await prompts(), [[{ type: 'text', text: '一' }], [{ type: 'text', text: '二改' }]]);
 
-  // A plain resume continues from the edited branch: the truncation is in the same native file.
   runtime = await start();
   assert.deepEqual(await ask('四'), ['user:一', 'assistant:答一', 'user:二改', 'assistant:答二改', 'user:四']);
   await stop();
@@ -149,13 +147,8 @@ test('Claude CLI: a truncating resume continues the same native session from bef
   if (evidence) await writeFile(evidence, transcript);
 });
 
-// ---------------------------------------------------------------------------------------------------------------------
-// The authorization point on the real CLI (auth-model §2.1, AUTH-SESSION): a local fake Messages endpoint asks
-// for one tool call per scripted prompt; nothing reaches a real model.
-
 type Request = { tools: string[]; prompt: string; results: Wire[] };
 
-/** A real Claude session under `access` against a fake endpoint that answers a prompt named in `calls` with that tool call. */
 async function pointSession(t: TestContext, access: Access, calls: Record<string, (root: string) => Block>) {
   const requests: Request[] = [];
   const { root, id, cwd, stateDir } = await claudeHome(t, await fakeClaudeApi(t, ({ messages, ...body }) => {
@@ -180,7 +173,6 @@ async function pointSession(t: TestContext, access: Access, calls: Record<string
   };
   await start();
   const settled = (from: number) => until(() => events.slice(from).find(event => event.type === 'agent_settled'));
-  /** Ends the process and opens the same session again. */
   const reopen = async () => {
     runtime!.close();
     assert.equal(await exited.promise, undefined);
@@ -251,7 +243,6 @@ test('Claude CLI: a timer is reported as its turn ends, comes back with the sess
   assert.ok(Number(made!.nextAt) > Date.now());
   id = String(made!.taskId);
 
-  // The same session opened again, nothing said to it yet.
   let from = s.events.length;
   const runtime = await s.reopen();
   assert.deepEqual(timers(from), [made]);

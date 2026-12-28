@@ -1,8 +1,6 @@
 // carries: apps/station/src/faces/files.ts packages/files/src/preview.ts packages/files/src/preview-frame.ts apps/station/src/station.ts packages/identity/src/origins.ts packages/identity/src/auth.ts packages/settings/src/config.ts
-// The preview origin: the host's own name on a port of its own (PF_STATION_PREVIEW_ORIGIN; a native station's
-// loopback address's next port), reached through the same ingress and told apart by its Host. It answers
-// /preview/ and the 网页 tab's frame page and nothing else, behind the login of the host origin it belongs to, so a dev
-// server's page there is of another origin than the host page: no parent's bridge, no same-origin login to /api.
+// A dev server's page on the preview origin is of another origin than the host page: no parent's bridge, no same-origin
+// login to /api.
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import type { IncomingMessage } from 'node:http';
@@ -82,7 +80,6 @@ test('match: each host origin\'s preview origin by its exact Host', () => {
   assert.equal(origins.match(incoming({ host }))?.previewOf, undefined);
   assert.equal(origins.previewOf(new URL(primary))?.origin, preview);
   for (const other of ['127.0.0.1:30145', 'localhost:30144', `${tailnet}:8443`]) assert.equal(origins.match(incoming({ host: other })), undefined, other);
-  // A native station: the ts.net name's preview origin is PF_STATION_PREVIEW_ORIGIN, its loopback address's the next port.
   const native = createOrigins(new URL(`https://${tailnet}`), { preview: new URL(`https://${tailnet}:8443`),
     native: { local: new URL(primary), localPreview: new URL(preview) } });
   const named = native.match(incoming({ host: `${tailnet}:8443` }));
@@ -90,7 +87,6 @@ test('match: each host origin\'s preview origin by its exact Host', () => {
   assert.equal(named?.previewOf?.origin, `https://${tailnet}`);
   assert.equal(native.match(incoming({ host: previewHost }))?.previewOf?.origin, primary);
   assert.equal(native.previewOf(new URL(primary))?.origin, preview);
-  // Without PF_STATION_PREVIEW_ORIGIN the primary has none.
   const bare = createOrigins(new URL(primary));
   assert.equal(bare.previewOf(new URL(primary)), undefined);
   assert.equal(bare.match(incoming({ host: previewHost })), undefined);
@@ -108,10 +104,8 @@ test('the preview origin answers /preview/ and the frame page only: no API, no p
     assert.equal(reply.status, 404, path);
     assert.doesNotMatch(reply.text, /authenticated|<title>page<\/title>/, path);
   }
-  // A dot segment that stays on the preview origin lands on another port's preview, as a link of the page would.
   const other = await at(`/preview/${dev}/x/%2e%2e/`, { 'sec-fetch-site': 'same-origin' });
   assert.equal(other.status, 200);
-  // The host origin still serves the API and the page.
   assert.equal((await send(port, 'GET', '/api/web-auth', { host })).status, 200);
 });
 
@@ -131,8 +125,6 @@ test('the preview origin\'s login is its host origin\'s cookie; refusals are pag
     { 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' }] as Record<string, string>[]) {
     assert.equal((await at(page, headers)).status, 200, JSON.stringify(headers));
   }
-  // Another page of the same site (the host page, another port of the address) frames only the frame page, never a
-  // dev server's page itself; a subresource or a fetch from it is refused; another site gets nothing.
   for (const headers of [{ 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'iframe' },
     { 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty' },
     { 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'no-cors', 'sec-fetch-dest': 'script' },
@@ -146,10 +138,8 @@ test('the preview origin\'s login is its host origin\'s cookie; refusals are pag
   assert.equal((await send(port, 'POST', echo, { host: previewHost, cookie, origin: preview, 'sec-fetch-site': 'same-origin' }, 'x')).status, 200);
   assert.equal((await send(port, 'POST', echo, { host: previewHost, cookie, origin: primary, 'sec-fetch-site': 'same-site' }, 'x')).status, 403);
   assert.equal((await send(port, 'POST', echo, { host: previewHost, cookie, 'sec-fetch-site': 'same-origin' }, 'x')).status, 403);
-  // The dev server never sees the host's login.
   const seen = JSON.parse((await at(echo, { 'sec-fetch-site': 'same-origin', cookie: `${cookie}; theme=dark` })).text) as { headers: string[] };
   assert.equal(seen.headers[seen.headers.findIndex(name => name.toLowerCase() === 'cookie') + 1], 'theme=dark');
-  // A WebSocket of the page: same origin only.
   const socket = await openWebSocket(port, `/preview/${dev}/live`, { host: previewHost, cookie, origin: preview });
   assert.ok(socket.upgraded, JSON.stringify(socket));
   later(t, () => socket.socket.destroy());
@@ -237,7 +227,6 @@ test('the frame page: the host origin may frame it alone, its script reports to 
   assert.match(String(script.headers['content-type']), /^text\/javascript/);
   assert.match(script.text, /postMessage/);
   assert.doesNotThrow(() => new Script(script.text), 'the frame script parses');
-  // Behind the login, and only under its host origin's page: another page of the site, the host origin itself, no Host.
   assert.equal((await send(port, 'GET', '/frame/?to=%2Fpreview%2F5173%2F', { host: previewHost, ...framed })).status, 401);
   assert.equal((await send(port, 'GET', '/frame/?to=%2Fpreview%2F5173%2F', { host, ...framed })).status, 404);
   assert.equal((await at('/frame/other', framed)).status, 404);

@@ -26,7 +26,7 @@ export function darwinServices(state: string, cmd: Command = command, wait = sle
     if (r.code || !/^(?:\d+\n)+$/.test(r.stdout)) throw new OpError('hostop-listener-unknown');
     return r.stdout.trim().split('\n').join(',');
   };
-  // The AIHub listener's port lives in the host configuration; installs before it existed used the default.
+  // Absent from an older host's configuration: the default port.
   const aihubPort = () => {
     try {
       const value = (JSON.parse(readFileSync(join(state, 'host/host.json'), 'utf8')) ?? {}).aihubPort;
@@ -54,7 +54,6 @@ export function darwinServices(state: string, cmd: Command = command, wait = sle
   };
 }
 
-/** The Mac uninstall: no system files to remove. */
 export function darwinUninstallPlatform(account: Account, layout: HostPaths, version: string,
   cmd: Command = command, services = darwinServices(layout.state, cmd)): UninstallPlatform {
   const host = join(layout.state, 'host');
@@ -62,7 +61,7 @@ export function darwinUninstallPlatform(account: Account, layout: HostPaths, ver
   return {
     ...uninstallActions(account, layout, version, cmd, services, port),
     async logout() {
-      // The built-in node's own CLI over its socket; a stopped node or a missing binary only makes this a harmless failure.
+      // A stopped node or a missing binary only makes this a harmless failure.
       await cmd(tailscaleCliPath(layout.install), ['--socket', tailscaleSocket(layout.state), 'logout'], account.home);
     },
   };

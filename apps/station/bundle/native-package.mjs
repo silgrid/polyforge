@@ -62,8 +62,8 @@ async function main() {
   try {
     const { artifact, stamp, entries } = await bundleInputs(o, built);
     if (os === 'darwin') entries.push([join(artifact, 'pf-pty'), PTY_ENTRY, 0o755]);
-    // The embedded Tailscale node (tailscale.json pins the version: Linux takes the pkgs.tailscale.com release,
-    // darwin the source build of that version), exactly those three files, like the runtime beside them.
+    // tailscale.json pins the version: Linux takes the pkgs.tailscale.com release, darwin the source build of that
+    // version.
     const dir = resolve(o.tailscale);
     if (readdirSync(dir).sort().join() !== 'LICENSE,tailscale,tailscaled') {
       throw new Error('Expected --tailscale to hold exactly tailscale, tailscaled and LICENSE.');

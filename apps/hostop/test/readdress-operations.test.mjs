@@ -13,7 +13,6 @@ import { parseHostCert } from '@polyforge/host';
 
 const unix = { skip: process.platform === 'win32' && 'needs the system openssl' };
 
-/** The operation record and a fake platform that records what each step did. */
 function fixture(step = 'claim') {
   const state = { id: 'op_addr', kind: 'readdress', step, phase: 'running', startedAt: '2026-12-11T09:30:00Z' };
   const disk = { time: 0, polls: 0, applied: [], restarts: 0 };
@@ -87,7 +86,7 @@ test('a resume reruns from its recorded step, and the rotation flag reaches the 
   await assert.rejects(wrong.exec(), /hostop-invalid-operation/);
 });
 
-/** A real platform under a temporary home; openssl calls go to the system command, everything else to the stub. */
+/** openssl calls go to the system command, everything else to the stub. */
 function host(t, app, cmd, options = {}) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'hostop-readdress-')));
   t.after(() => rmSync(home, { recursive: true, force: true }));
@@ -111,16 +110,13 @@ test('the apply step rewrites host.json and station.env to the address, and a ro
     { port: 8443, aihubPort: 8420, origin: 'https://box.example.com:8443', preview: 'https://box.example.com:8444' });
   assert.match(readFileSync(join(f.host, 'station.env'), 'utf8'), /^PF_STATION_ORIGIN=https:\/\/box\.example\.com:8443$/m);
   assert.match(readFileSync(join(f.host, 'station.env'), 'utf8'), /^PF_STATION_PREVIEW_ORIGIN=https:\/\/box\.example\.com:8444$/m);
-  // Without a rotation no certificate appears: the pair is the install's or the rotation's business, never implicit.
   assert.equal(existsSync(join(f.host, 'tls')), false);
   await f.p.readdressApply('box.example.com:8443', true);
   const first = readFileSync(join(f.host, 'tls/server.crt'), 'utf8');
   assert.equal(new X509Certificate(first).subjectAltName, 'DNS:box.example.com, DNS:localhost, IP Address:127.0.0.1');
   assert.equal(statSync(join(f.host, 'tls/server.key')).mode & 0o777, 0o600);
-  // A rerun without the rotation keeps the pair; with it, the pair is signed again for the new address.
   await f.p.readdressApply('box.example.com:8443', false);
   assert.equal(parseHostCert(readFileSync(join(f.host, 'tls/server.crt'), 'utf8')).pin, parseHostCert(first).pin);
-  // A remote host fills its configured port into a bare name, so both listeners stay on the station's own ports.
   await f.p.readdressApply('other.example.com', true);
   assert.deepEqual(JSON.parse(readFileSync(join(f.host, 'host.json'), 'utf8')),
     { port: 8443, aihubPort: 8420, origin: 'https://other.example.com:8443', preview: 'https://other.example.com:8444' });
@@ -136,7 +132,6 @@ test('a remote host fills the configured port into a bare address and refuses a 
   assert.deepEqual(JSON.parse(readFileSync(join(f.host, 'host.json'), 'utf8')),
     { port: 8443, aihubPort: 8420, origin: 'https://box.example.com:8443', preview: 'https://box.example.com:8444' });
   assert.match(readFileSync(join(f.host, 'station.env'), 'utf8'), /^PF_STATION_ORIGIN=https:\/\/box\.example\.com:8443$/m);
-  // The configured port is the address's own: naming it stays valid, naming another one is refused untouched.
   await f.p.readdressApply('box.example.com:8443', false);
   await assert.rejects(f.p.readdressApply('box.example.com:9443', false), /hostop-address-invalid/);
   assert.deepEqual(JSON.parse(readFileSync(join(f.host, 'host.json'), 'utf8')),
@@ -180,7 +175,6 @@ test('the restart step holds, stops and starts the supervised services', async t
 
 const claim = (f, id, kind = 'readdress') => claimHostOp(f.host, { id, kind, from: '0.3.0', to: '0.3.1', cmd: [], client: 'desktop' });
 
-/** One whole readdress over the real operation record; the page answers at once. */
 async function readdress(f, id, address, { rotateCert, restart = async () => {} } = {}) {
   const claimed = claim(f, id);
   assert.equal(claimed.status, 'started');

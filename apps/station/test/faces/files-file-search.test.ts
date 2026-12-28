@@ -1,11 +1,4 @@
 // carries: apps/station/src/faces/files.ts packages/files/src/files.ts apps/station/src/station.ts
-// GET /api/sessions/<id>/file-search?path=<relative path>: the regular files below the session's working directory whose
-// path ends with the given path at a segment boundary (files.ts searchSessionFiles) — what a reply's file link falls back
-// to when its path is not found where it says. Read-only, limited to the working directory, capped in matches and in
-// entries scanned; never follows a symlink, skips .git and node_modules, and leaves out what it cannot read.
-// GET /api/sessions/<id>/workspace-search?path=: the same lookup in the host's other registered workspaces, or the
-// workspace an absolute path lies in (searchWorkspaces, FILELINK2); the file routes then read that workspace's folder
-// by its place id (workspacePlaceId).
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { chmod, mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
@@ -60,11 +53,9 @@ test('the search lists the files whose path ends with the given one, shallow one
   assert.deepEqual(found, { path: 'indexer/traits.rs', truncated: false, matches: [
     'indexer/traits.rs', '.repo/app/indexer/traits.rs', 'lib/kv_router/indexer/traits.rs', 'deep/a/b/c/indexer/traits.rs',
   ] });
-  // A bare name matches that name in any folder; a directory of that name is not a match.
   const named = await searchSessionFiles(workspace, cwd, query('traits.rs'));
   assert.deepEqual(named.matches, ['indexer/traits.rs', 'lib/xindexer/traits.rs', '.repo/app/indexer/traits.rs',
     'lib/kv_router/indexer/traits.rs', 'deep/a/b/c/indexer/traits.rs']);
-  // The whole path from the working directory matches too; nothing found is an empty list.
   assert.deepEqual((await searchSessionFiles(workspace, cwd, query('lib/kv_router/indexer/traits.rs'))).matches,
     ['lib/kv_router/indexer/traits.rs']);
   assert.deepEqual(await searchSessionFiles(workspace, cwd, query('routing_host.rs')), { path: 'routing_host.rs', matches: [], truncated: false });
@@ -90,7 +81,6 @@ test('a path of several names is looked up below each folder named like its firs
   const found = await searchSessionFiles(workspace, cwd, query('apps/desktop/src/renderer/FileView.tsx'), { matches: 20, scanned: 15 });
   assert.deepEqual(found, { path: 'apps/desktop/src/renderer/FileView.tsx', truncated: true,
     matches: ['.repo/polyforge/apps/desktop/src/renderer/FileView.tsx'] });
-  // A folder of the first name without the rest below it is no match; a symlink on the way is not followed.
   await put('lib/apps/readme.md');
   await symlink(join(cwd, '.repo', 'polyforge', 'apps', 'desktop'), join(cwd, 'lib', 'apps', 'desktop'));
   const all = await searchSessionFiles(workspace, cwd, query('apps/desktop/src/renderer/FileView.tsx'));
@@ -110,7 +100,6 @@ test('the search leaves out a folder it cannot read and goes on', fileTest, asyn
   assert.equal(found.truncated, false);
 });
 
-/** Two more registered workspaces beside the session's: osp-wx and gmi-ws, the owner's case (FILELINK2). */
 async function workspaces(t: TestContext) {
   const found = await tree(t);
   const { workspace } = found;
@@ -131,19 +120,16 @@ test('the workspace search finds a relative path in the other registered workspa
   const { workspace, cwd, osp, gmi, places, put, putIn } = await workspaces(t);
   await putIn(gmi, '.repo/ieops-datachain/kv-indexer/Cargo.toml');
   await putIn(osp, 'notes/Cargo.toml');
-  // The session's directory was searched already (file-search): its files are not offered again.
   await put('ieops-datachain/kv-indexer/Cargo.toml');
   const gmiPlace = { workspace: workspacePlaceId(gmi), name: 'gmi-ws', root: gmi };
   assert.deepEqual(await searchWorkspaces(workspace, places, query('ieops-datachain/kv-indexer/Cargo.toml'), cwd), {
     path: 'ieops-datachain/kv-indexer/Cargo.toml', truncated: false,
     matches: [{ ...gmiPlace, path: '.repo/ieops-datachain/kv-indexer/Cargo.toml' }] });
-  // Several: each with its workspace, in the order given (the station puts the session's own workspace first).
   assert.deepEqual((await searchWorkspaces(workspace, places, query('Cargo.toml'), cwd)).matches, [
     { workspace: workspacePlaceId(osp), name: 'osp-wx', root: osp, path: 'notes/Cargo.toml' },
     { ...gmiPlace, path: '.repo/ieops-datachain/kv-indexer/Cargo.toml' },
   ]);
   assert.deepEqual(await searchWorkspaces(workspace, places, query('routing_host.rs'), cwd), { path: 'routing_host.rs', matches: [], truncated: false });
-  // Relative paths are names the file routes take: no climbing out, no absolute form of them.
   for (const path of ['../gmi-ws/x.rs', 'a//b', 'src/', '']) {
     await assert.rejects(searchWorkspaces(workspace, places, query(path), cwd), { httpStatus: 400 }, JSON.stringify(path));
   }
@@ -157,7 +143,6 @@ test('the workspace search never leaves the registered workspaces: no symlink fo
   await symlink(join(base, 'outside', 'secret', 'keys.toml'), join(gmi, 'keys.toml'));
   assert.deepEqual((await searchWorkspaces(workspace, places, query('secret/keys.toml'), cwd)).matches, []);
   assert.deepEqual((await searchWorkspaces(workspace, places, query('keys.toml'), cwd)).matches, []);
-  // A workspace outside the host root, or replaced by a symlink to elsewhere, is not read; the others still are.
   await putIn(gmi, 'lib/main.rs');
   const outside = { id: workspacePlaceId(join(base, 'outside')), name: 'outside', path: join(base, 'outside') };
   await rename(osp, join(workspace, 'osp-moved'));
@@ -187,10 +172,8 @@ test('an absolute path names the innermost registered workspace holding it, its 
   assert.deepEqual(await at(join(gmi, '.repo/ieops-datachain/kv-indexer/Cargo.toml')),
     [{ workspace: workspacePlaceId(gmi), name: 'gmi-ws', root: gmi, path: '.repo/ieops-datachain/kv-indexer/Cargo.toml' }]);
   assert.deepEqual(await at(`${gmi}/./a/../.repo/nested/x.rs`), [{ workspace: workspacePlaceId(inner), name: 'nested', root: inner, path: 'x.rs' }]);
-  // The session's own directory is a registered workspace like any (the page opens it there before asking).
   assert.deepEqual(await at(join(cwd, 'src/a.rs')), [{ workspace: workspacePlaceId(cwd), name: 'project', root: cwd, path: 'src/a.rs' }]);
   assert.deepEqual(await at(gmi), [{ workspace: workspacePlaceId(gmi), name: 'gmi-ws', root: gmi, path: '' }]);
-  // Outside every workspace, `..` included: nothing; the disk is not read for it.
   for (const path of [join(base, 'outside', 'x.rs'), `${gmi}-other/x.rs`, `${gmi}/../outside/x.rs`, '/etc/passwd', '/']) {
     assert.deepEqual(await at(path), [], path);
   }
@@ -222,7 +205,6 @@ test('GET file-search answers the session\'s matches behind the host login, and 
   assert.equal((await search('traits.rs', {})).status, 401);
   assert.equal((await fetchAll(`/api/sessions/${id}/file-search${query('traits.rs')}`,
     { method: 'POST', headers: { cookie, origin, 'sec-fetch-site': 'same-origin' } })).status, 405);
-  // The session's directory replaced by a symlink to elsewhere: the request is refused.
   await mkdir(join(base, 'outside', 'src', 'indexer'), { recursive: true });
   await writeFile(join(base, 'outside', 'src', 'indexer', 'traits.rs'), 'outside the session');
   await rename(cwd, join(workspace, 'moved'));
@@ -249,10 +231,8 @@ test('GET workspace-search answers the other workspaces\' matches behind the hos
   assert.deepEqual(JSON.parse((await search('/etc/passwd')).text).matches, []);
   assert.equal((await search('Cargo.toml', {})).status, 401);
   assert.equal((await search('Cargo.toml', { cookie }, 'missing')).status, 404);
-  // A workspace's place id reads files, not a session's searches.
   assert.equal((await search('Cargo.toml', { cookie }, place)).status, 404);
 
-  // The files panel reads, downloads and saves below the workspace's folder by its place id.
   const file = '.repo/ieops-datachain/kv-indexer/Cargo.toml';
   const listing = await fetchAll(`/api/sessions/${place}/files${query('.repo/ieops-datachain')}`, { headers: { cookie } });
   assert.equal(listing.status, 200, listing.text);
@@ -268,14 +248,12 @@ test('GET workspace-search answers the other workspaces\' matches behind the hos
   const saved = await fetchAll(`/api/sessions/${place}/file-text${query(file)}`, { method: 'PUT', body: '[package]\n',
     headers: { cookie, origin, 'sec-fetch-site': 'same-origin', 'content-type': 'text/plain; charset=utf-8', 'if-match': `"${version}"` } });
   assert.equal(saved.status, 200, saved.text);
-  // Still no way out: a path that climbs, an id no registered workspace has, a session route the id does not open.
   assert.equal((await fetchAll(`/api/sessions/${place}/files${query('../project')}`, { headers: { cookie } })).status, 400);
   assert.equal((await fetchAll(`/api/sessions/${workspacePlaceId(join(workspace, 'other'))}/files`, { headers: { cookie } })).status, 404);
   assert.equal((await fetchAll(`/api/sessions/${place}/uploads?name=a.txt`, { method: 'POST', body: 'x',
     headers: { cookie, origin, 'sec-fetch-site': 'same-origin', 'content-type': 'application/octet-stream' } })).status, 404);
 });
 
-// GET /api/sessions/<id>/file-index: the files the composer's 「@」 menu filters (files.ts indexSessionFiles), read inside the same boundary as the search.
 test('the index lists the files below the working directory, shallow ones first, inside the search\'s boundary', fileTest, async t => {
   const { base, workspace, cwd, put } = await tree(t);
   await put('src/lib/file fuzzy.ts');
@@ -295,15 +273,14 @@ test('the index lists the files below the working directory, shallow ones first,
   assert.deepEqual(await indexSessionFiles(workspace, cwd, ''), { truncated: false, files: [
     'README.md', ...(root ? ['locked/hidden.txt'] : []), 'src/app.ts', '.repo/app/main.go', 'src/lib/file fuzzy.ts',
   ] });
-  // Each cap cuts the list short and says so.
   assert.deepEqual(await indexSessionFiles(workspace, cwd, '', { files: 2, scanned: 1000 }),
     { files: ['README.md', root ? 'locked/hidden.txt' : 'src/app.ts'], truncated: true });
   assert.equal((await indexSessionFiles(workspace, cwd, '', { files: 100, scanned: 3 })).truncated, true);
   await assert.rejects(indexSessionFiles(workspace, cwd, '?path=src'), { httpStatus: 400 });
 });
 
-// SLASHFIX: in a git repository the index lists what git does (tracked, and untracked but not ignored), each file still
-// read through the same held folders; a repository nested untracked inside is listed whole, as git names it.
+// The index lists what git does (tracked, and untracked but not ignored); a repository nested untracked inside is
+// listed whole, as git names it.
 test('in a git repository the index leaves out what .gitignore ignores', fileTest, async t => {
   const { base, workspace, cwd, put } = await tree(t);
   const git = (...args: string[]) => execFileSync('git', args, { cwd, env: { PATH: process.env.PATH, HOME: base, GIT_CONFIG_NOSYSTEM: '1' } });
@@ -321,7 +298,6 @@ test('in a git repository the index leaves out what .gitignore ignores', fileTes
   assert.deepEqual(await indexSessionFiles(workspace, cwd, ''), { truncated: false, files: [
     '.gitignore', 'README.md', 'notes/plan.md', 'src/app.ts', 'vendor/lib/index.js',
   ] });
-  // A folder below the repository's top reads its own part of it.
   assert.deepEqual(await indexSessionFiles(workspace, join(cwd, 'src'), ''), { truncated: false, files: ['app.ts'] });
 });
 
@@ -329,15 +305,11 @@ test('at a workspace\'s root the index leaves out capsules and scratch, below it
   const { base, workspace, cwd, put, id, cookie, fetchAll } = await station(t);
   for (const path of ['AGENTS.md', 'www/scratch/z.md', '.repo/app/main.go', 'capsules/a/x.ts', 'scratch/tasks/y.log']) await put(path);
   const files = ['AGENTS.md', '.repo/app/main.go', 'www/scratch/z.md'];
-  // The two folders take no place in the list either.
   assert.deepEqual(await indexSessionFiles(cwd, cwd, '', { files: 3, scanned: 1000 }), { files, truncated: false });
-  // The host asks for its session at the workspace's root this way.
   assert.deepEqual(JSON.parse((await fetchAll(`/api/sessions/${id}/file-index`, { headers: { cookie } })).text), { files, truncated: false });
-  // A session further down lists its own folders of these names; the search still finds what the index leaves out.
   assert.deepEqual((await indexSessionFiles(workspace, cwd, '')).files,
     ['AGENTS.md', '.repo/app/main.go', 'capsules/a/x.ts', 'scratch/tasks/y.log', 'www/scratch/z.md']);
   assert.deepEqual((await searchSessionFiles(cwd, cwd, query('y.log'))).matches, ['scratch/tasks/y.log']);
-  // Nor does a repository there that ignores neither list them.
   execFileSync('git', ['init', '-q'], { cwd, env: { PATH: process.env.PATH, HOME: base, GIT_CONFIG_NOSYSTEM: '1' } });
   assert.deepEqual(await indexSessionFiles(cwd, cwd, ''), { files, truncated: false });
 });

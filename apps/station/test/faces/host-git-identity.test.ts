@@ -12,7 +12,7 @@ import type { createGitIdentity } from '@polyforge/host/station';
 type GitIdentityStatus = Awaited<ReturnType<ReturnType<typeof createGitIdentity>['read']>>;
 const T = { timeout: 60_000 };
 const noreply = '1234+owner@users.noreply.github.com';
-/** The owner's hand-written configuration, as described for the acceptance (comments, odd spacing and all). */
+/** As an owner writes it by hand, comments, odd spacing and all. */
 const ownerSample = [
   '# my git config',
   '[user]',

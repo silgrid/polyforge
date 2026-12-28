@@ -1,13 +1,8 @@
-// The AIHubs the project route tests run against (test/station-fake.ts): one world for every Cell — the registry rows
-// (`cells`) and, per Cell, an AIHub (`hubs[<profile>]`: who its key is, its users and projects) — answered the way AIHub
-// does now (GET /api/v1/me, the user search, self-service project creation, display names on member
-// rows, LAST_MAINTAINER, a project PATCH replacing the whole repo list, descriptions included).
-// A refusal writes nothing. `faults["<profile>/<op>"]` (or `faults["<op>"]`)
-// replaces one op's answer — ops: cell-list, whoami, users-search, projects-list, projects-get, projects-create,
-// projects-patch, members-add (a member PATCH that adds or changes one), members-remove, users-list, users-create,
-// api-keys-create (users.ts: an admin's routes; a key's plaintext answered once) — with `{refuse: code,
-// detail?, extra?}`, `{stderr: text}` (DAEMON-500), `{timeout: true}`, `{garbage: true}` (a body that is no JSON) or
-// `{wait: "<file in dir>"}` (held until the file appears).
+// One world for every Cell: the registry rows (`cells`) and, per Cell, an AIHub (`hubs[<profile>]`), answered as the
+// real one does. A refusal writes nothing.
+// `faults["<profile>/<op>"]` or `faults["<op>"]` replaces one op's answer with `{refuse: code, detail?, extra?}`,
+// `{stderr: text}` (DAEMON-500), `{timeout: true}`, `{garbage: true}` (a body that is no JSON) or `{wait: "<file in
+// dir>"}` (held until the file appears).
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';

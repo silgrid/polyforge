@@ -1,8 +1,4 @@
 // carries: packages/host/src/feedback.ts
-// /api/feedback/{preview,issue}, the page's 反馈 over the station's in-process pf feedback: a work item's draft
-// through its Cell (the page's error card and step come along), a reviewed draft answered as a prefilled GitHub issue
-// link with kept items only and nothing written under the data dir, a secret refused; a work item outside the scope and
-// malformed bodies refused, the removed session-conversation field among them.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';

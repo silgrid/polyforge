@@ -1,6 +1,5 @@
-// The page's online calls (the former shared/pi-web.ts): every /api route the page reads or writes, as typed
-// methods over client(transport) (client.ts) and the page operations (ops/http.ts pageOps) — the transport that signs
-// in, renews a lost login and times each attempt is the page's own (ui/kit requests/page-transport.ts).
+// Every /api route the page reads or writes, as typed methods. The transport that signs in, renews a lost login and
+// times each attempt is the page's own (packages/ui/src/kit/requests/page-transport.ts).
 import type { Operation } from '../../op.ts';
 import { client } from '../../client.ts';
 import { pageAgent, pageButler, pageHarnesses, pageJobs, pageSessions, pageStream, pageWorkspaces } from '../../ops/http.ts';
@@ -17,7 +16,6 @@ import type { BindingResult, ProjectCandidates, WorkspaceBinding } from '../../i
 import { bindingResult, initResult, projectCandidates, workspaceBrowse, workspaceDeregistered, workspaceFolder, workspaceFolderDeleted, workspaceIndex, workspaceRegistered } from '../../index.ts';
 
 const string = (value: unknown) => typeof value === 'string' ? value : '';
-/** A page id as the routes take it: the host's own session, stream and task ids. */
 const validId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 // The side panel's lists: the host waits up to 65 s for a pf queue or task list on a slow link (listTimeout in
 // packages/workitem/src/work-items.ts), and the cards read pf ops status and each job's watch first (10 s each).
@@ -32,7 +30,7 @@ const deliveryRefusals: Record<string, string> = {
   'claude-steer-not-ready': 'Claude 还没准备好接收插话；这一轮结束后自动发送。',
   // Pi runs no turn while it compacts (/compact): a steer or follow-up would not be taken in.
   'pi-compacting': '正在压缩上下文；压缩结束后自动发送。',
-  // The host's own refusals (host.ts deliver): the turn is at a point where nothing can be delivered into it.
+  // The host's own refusals: the turn is at a point where nothing can be delivered into it.
   'turn-ended': '这一轮刚结束；接着作为下一条消息自动发送。',
   'turn-starting': '这一轮还在启动，暂不能插话；这一轮结束后自动发送。',
   'turn-stopping': '这一轮正在停止；停止后自动发送。',
@@ -43,7 +41,6 @@ const deliveryRefusals: Record<string, string> = {
 };
 const availabilityRefusals = new Set(['session-busy', 'lifecycle']);
 
-/** The host service answered, but not with what the request asked for: `status` and its JSON answer. */
 export class HttpError extends Error {
   readonly status: number;
   readonly payload: Record<string, unknown>;
@@ -63,7 +60,7 @@ const workspaceStatus: Record<number, string> = {
   503: '无法读取工作空间登记表。',
 };
 
-/** No answer from the host service (the connection, the request's own time, a proxy that could not reach it). */
+/** The connection, the request's own time, or a proxy that could not reach the host. */
 const noAnswer = (error: unknown) => error instanceof HostUnavailable || error instanceof TimedOut;
 
 /** A lost login: thrown as is, so the page shows its reconnect hint, never a read's or an answer's own failure. */
@@ -89,12 +86,13 @@ function workspaceRefusal(error: unknown) {
   return new HttpError(detail || workspaceStatus[error.status] || error.message, error.status, error.payload);
 }
 
-/** One request as the page transport takes it: `timeoutMs` each attempt's own time, `key` a write's request ID
- *  (README「Request IDs」), `stream` the event stream's text/event-stream answer. */
+/**
+ * `timeoutMs`: each attempt's own time; `key`: a write's request ID (apps/station/service.md「Request IDs」); `stream`: a
+ * text/event-stream answer.
+ */
 export type PageSend = (request: { method: string; path: string; body?: unknown; signal?: AbortSignal; timeoutMs?: number;
   stream?: boolean; key?: string }) => Promise<Response>;
 
-/** One page operation's inputs as the typed methods below take them. */
 type PageCall = {
   params?: Record<string, string>;
   query?: string | URLSearchParams;
@@ -107,30 +105,24 @@ type PageCall = {
 
 type Command = { type: 'prompt'; message: string; images?: ImageAttachment[]; streamingBehavior?: 'steer' | 'followUp'; editOf?: string } | { type: 'abort' | 'resume' } | ({ type: 'extension_ui_response'; id: string } & Answer);
 
-/** `GET`/`POST /api/harnesses`: each harness's install (with why a failed one failed) and the chosen npm registry. */
 function harnessSnapshot(data: Record<string, unknown>): HarnessInstallations & { kind: 'snapshot' } {
-  // The page is served by this very host (main/index.ts), so its answer is the snapshot as the host wrote it.
+  // The page is served by this very host, so its answer is the snapshot as the host wrote it.
   const { harnesses, registry, piExtensions, node } = data as Omit<HarnessInstallations & { kind: 'snapshot' }, 'kind'>;
   return { kind: 'snapshot', harnesses, ...(registry && { registry }), ...(piExtensions && { piExtensions }), ...(node && { node }) };
 }
 
-/**
- * The page's online calls, every route a typed method: `send` is the page transport (ui/kit requests/page-transport.ts),
- * which expands no path of its own — client(transport) (client.ts) fills each operation's path parameters here.
- */
 export class PageClient {
   private readonly send: PageSend;
   constructor(send: PageSend) {
     this.send = send;
   }
 
-  /** One operation's request: the transport times each attempt (`timeoutMs`), carries a write's request ID and renews a lost login. */
   protected async raw(operation: Operation, input: PageCall = {}): Promise<Response> {
     const expand = client<Response>(request => this.send({ ...request, timeoutMs: input.timeoutMs, key: input.key, stream: input.stream }));
     return expand(operation, input);
   }
 
-  /** One operation's JSON answer; a write carries its request ID (`key`, README「Request IDs」), the same on its repeat after a new login. */
+  /** A write carries its request ID (`key`), the same on its repeat after a new login. */
   protected async json(operation: Operation, input: PageCall = {}) {
     const response = await this.raw(operation, { ...input, timeoutMs: input.timeoutMs ?? 25_000,
       ...(input.key === undefined && operation.method !== 'GET' && { key: randomUuid() }) });
@@ -149,7 +141,6 @@ export class PageClient {
     }
   }
 
-  /** Chooses the npm registry the host installs and updates the harnesses from; a refusal reads as the host's reason. */
   async setHarnessRegistry(signal: AbortSignal, registry: string): Promise<HarnessInstallations> {
     try {
       return harnessSnapshot(await this.json(pageHarnesses.write, { signal, timeoutMs: 15_000, body: { registry } }));
@@ -164,7 +155,6 @@ export class PageClient {
   }
 
   async list(): Promise<SessionList> {
-    // The host's own answer: rows as it wrote them, renamed and grouped as the page reads them.
     const { sessions: rows, runningSessionIds, awaitingSessionIds, backgroundSessionIds, defaultCwd } = await this.json(pageSessions.list) as {
       sessions: { id: string; name?: string; cwd: string; harness: Session['harness']; archived?: boolean; public?: boolean; workspace?: string | null;
         general?: boolean; deletedWorkspace?: string; modified?: number; lastMessageAt?: number; messageCount?: number; seenAt?: number }[];
@@ -172,7 +162,7 @@ export class PageClient {
       defaultCwd?: string };
     const sessions = rows.map(({ id, name, cwd, harness, archived, public: shared, workspace, general, deletedWorkspace, modified,
       lastMessageAt, messageCount, seenAt }): Session => ({ id, title: name || '未命名会话', cwd,
-      // The host names its own harnesses; anything else it may name is an unknown one, read only (M12's rule).
+      // The host names its own harnesses; anything else it may name is an unknown one, read only.
       harness: isCandidateHarness(harness) ? harness : 'unknown', archived: archived === true, ...(shared && { public: true }),
       workspace: workspace ?? null, general: general === true,
       ...(deletedWorkspace && { deletedWorkspace }), ...(modified !== undefined && { modified }),
@@ -366,7 +356,6 @@ export class PageClient {
       workspace: null, general: false };
   }
 
-  /** The workflow edit session of one copy, as the host's session ensure opens or continues it. */
   async ensureWorkflowSession(input: { id: string; harness: Harness }): Promise<Session> {
     const response = await this.json(laneOps.ensureSession, { body: { id: input.id, harness: input.harness } }) as { success: boolean; sessionId: string; harness: string; cwd: string };
     return { id: response.sessionId, harness: input.harness, cwd: response.cwd, title: '', archived: false,
@@ -386,9 +375,8 @@ export class PageClient {
   }
 
   /**
-   * PATCH /api/sessions/<id> with one change — `{name}`, `{archived}`, `{public}` or `{seenAt}` — answering the row's new name. A
-   * refusal (`outcome: 'refused'`) changed nothing and reads as the host's reason. An archive stops a running session
-   * first, which the host waits up to 10 s for.
+   * Changes one thing and answers the row's new name. A refusal (`outcome: 'refused'`) changed nothing and reads as the
+   * host's reason. An archive stops a running session first, which the host waits up to 10 s for.
    */
   async updateSession(id: string, change: { name: string } | { archived: boolean } | { public: boolean } | { seenAt: number }): Promise<string> {
     let response: Record<string, unknown>;
@@ -401,13 +389,10 @@ export class PageClient {
     return response.name;
   }
 
-  /**
-   * Deletes a session for good with its history and the harness's own session file. The host stops a running one first
-   * and waits up to 10 s for it, so the request may take that long.
-   */
+  /** The host stops a running session first and waits up to 10 s for it. */
   async deleteSessionWithHistory(id: string, removeWorktrees = false): Promise<void> {
     try {
-      // Removing worktrees runs git for each (pi-worktree.ts): a large checkout takes a while.
+      // Removing worktrees runs git for each: a large checkout takes a while.
       await (removeWorktrees ? this.json(pageSessions.erase, { params: { id }, query: 'worktrees=remove', timeoutMs: 180_000 })
         : this.json(pageSessions.erase, { params: { id }, timeoutMs: 30_000 }));
     } catch (error) {
@@ -459,12 +444,12 @@ export class PageClient {
     }
   }
 
-  /** Claude answers whether it moved the sub-agent to the background; a host without the route answers 404. */
+  /** Claude answers whether it moved the sub-agent. */
   async detachAgent(id: string, taskId: string): Promise<void> {
     try {
       await this.json(pageSessions.detachAgent, { params: { id, task: taskId }, timeoutMs: 15_000 });
     } catch (error) {
-      // A host before the move had no route for it: nothing moved, the text stays to send again.
+      // A host without this route answers 404: nothing moved, the text stays to send again.
       if (error instanceof HttpError && error.status === 404) throw new WriteRefused('此主机版本不能转话前台运行的子 Agent，请先升级主机。');
       throw writeFailure(error, '转到后台的结果未知，没有转话。');
     }
@@ -488,7 +473,6 @@ export class PageClient {
     return transcript;
   }
 
-  /** The worktrees a session's sub-agents kept (`GET /api/sessions/<id>/worktrees`). */
   async sessionWorktrees(id: string): Promise<SubagentWorktreeState[]> {
     const response = await this.json(pageSessions.worktrees, { params: { id }, timeoutMs: 30_000 });
     const rows = Array.isArray(response.worktrees) ? response.worktrees.map(row => subagentWorktreeState(row, String(record(row).agentId))) : undefined;
@@ -496,14 +480,13 @@ export class PageClient {
     return rows as SubagentWorktreeState[];
   }
 
-  /** An isolated sub-agent's worktree as the host reads it now. */
   async subagentWorktree(id: string, taskId: string): Promise<SubagentWorktreeState> {
     const state = subagentWorktreeState(await this.json(pageSessions.worktree, { params: { id, task: taskId }, timeoutMs: 30_000 }), taskId);
     if (!state) throw new Error('主机未返回这个子 Agent 的 worktree。');
     return state;
   }
 
-  /** The host removes the kept worktree of an ended sub-agent (git may take a while on a large checkout). */
+  /** git may take a while on a large checkout. */
   async removeSubagentWorktree(id: string, taskId: string): Promise<SubagentWorktreeState> {
     let response: Record<string, unknown>;
     try {
@@ -521,7 +504,6 @@ export class PageClient {
     return parseHarnessOptions(response);
   }
 
-  /** The session's commands for the 「/」 palette (host.ts commands). */
   async sessionCommands(id: string): Promise<SessionCommands> {
     const response = await this.json(pageAgent.command, { params: { id }, body: { type: 'get_commands' } });
     if (!Array.isArray(response.commands)) throw new Error('主机未返回命令列表。');
@@ -549,7 +531,7 @@ export class PageClient {
       if (response.success !== true) throw new HttpError(string(response.error).slice(0, 2000) || '主机未确认命令。', 200, response);
     } catch (error) {
       if (command.type === 'prompt' && error instanceof HttpError && error.payload.accepted === false) {
-        // The runtime refused the message before writing it, for a reason the page can name (host.ts deliver).
+        // The runtime refused the message before writing it, for a reason the page can name.
         const code = string(error.payload.reason);
         const reason = deliveryRefusals[code];
         if (reason) throw new TurnRefused(reason, availabilityRefusals.has(code));
@@ -565,14 +547,12 @@ export class PageClient {
     }
   }
 
-  /** The page's one event stream (`GET /api/stream`); its first frame names it. */
   async openStream(signal: AbortSignal) {
     const response = await this.raw(pageStream.open, { signal, stream: true });
     if (!response.body) throw new Error('主机未返回事件流。');
     return response.body;
   }
 
-  /** A short request on the page's event stream: watch a session, a terminal command, or close a channel. */
   async streamCommand(stream: string, action: 'watch' | 'shell' | 'close', body: Record<string, unknown>) {
     if (!validId(stream)) throw new Error('事件流标识无效。');
     await this.json(pageStream[action], { params: { id: stream }, body, timeoutMs: 15_000 });
@@ -580,8 +560,8 @@ export class PageClient {
 }
 
 /**
- * A page client as a workstation connection holds it (session/connection.ts): its transport (ui/kit
- * requests/page-transport.ts) signs in, renews a lost login, tracks the page's requests and closes itself.
+ * As a workstation connection holds it: its transport signs in, renews a lost login, tracks the page's requests and
+ * closes itself.
  */
 export type PageConnection = PageClient & {
   readonly origin: string;

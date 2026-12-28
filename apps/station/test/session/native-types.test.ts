@@ -1,13 +1,10 @@
 // carries: packages/session/src/pi-extensions/subagents/* packages/session/src/pi-extensions/common.ts
-// A custom type from <data root>/agents/*.md with a real Pi (real-pi.ts): its prompt, tools and (host default chain) model
-// reach the child Pi; the Agent tool lists it; a chain model that is gone falls back to the parent's model and the result says so.
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { piHome, pis, real, textOf, toolsOf, type Reply, type Wire } from './real-pi.ts';
 
-/** Parent requests (they offer Agent) follow the prompt; a child answers with what it was given. */
 function answer(request: Wire, { say, call }: Reply) {
   const messages = request.messages as Wire[];
   const last = messages[messages.length - 1];
@@ -27,7 +24,6 @@ for (const { bin, version } of pis) {
     const providers = { fixture: provider(['station-fixture', 'station-fixture-2'].map(id => ({ id, input: ['text'] }))) };
     await setProviders({ ...providers, tiered: provider([{ id: 'tier-model', input: ['text'] }]) });
     await mkdir(join(data, 'agents'));
-    // A custom type (the shared format, PROTOCOL.md §10), and the host's resolution of the default chain it names.
     await writeFile(join(data, 'agents', 'reviewer.md'), [
       '---', 'name: reviewer', 'description: Reviews a change for bugs', 'model: default', 'pi-tools: read, ls',
       'claude-tools: Read, Glob', '---', '', 'CANARY-REVIEWER: you review code.', '',
@@ -37,7 +33,6 @@ for (const { bin, version } of pis) {
     const rpc = start(bin);
     await rpc.idle();
 
-    // 1. The type runs: its tools only, its prompt after Pi's own system prompt, the default chain's model; the parent offered it.
     let before = requests.length;
     let from = await rpc.prompt('sa3 type');
     const parent = requests.slice(before).find(request => toolsOf(request).includes('Agent'))!;
@@ -54,8 +49,7 @@ for (const { bin, version } of pis) {
     const system = textOf((child.messages as Wire[]).find(message => message.role === 'system' || message.role === 'developer'));
     assert.match(system, /You are a subagent: another agent delegated one task to you[\s\S]*CANARY-REVIEWER: you review code\./);
 
-    // 2. The chain model's provider is removed after this Pi started (its registry may still list it): the agent runs on the
-    //    parent's model and the result says so, it does not fail.
+    // The registry of the running Pi may still list the removed provider's model.
     await setProviders(providers);
     before = requests.length;
     from = await rpc.prompt('sa3 type');
@@ -66,8 +60,7 @@ for (const { bin, version } of pis) {
     assert.match(textOf(fellBack.result), /^child on station-fixture with ls,read\n\n\[The subagent model tiered\/tier-model( \(the host default chain, type reviewer\))? is not available in Pi .*; this agent runs on the parent session's model \(fixture\/station-fixture\) instead\.\]$/);
     assert.deepEqual([...new Set(requests.slice(before).filter(request => !toolsOf(request).includes('Agent')).map(request => request.model))], ['station-fixture']);
 
-    // 2b. A chain model this Pi's registry does not list (a known provider, so Pi itself would only warn and send the
-    //     unknown id): caught before the start, on the parent's model.
+    // A known provider, so Pi itself would only warn and send the unknown id.
     await writeFile(join(data, 'settings.json'), JSON.stringify({ subagents: { default: { model: 'fixture/never-there' } } }));
     before = requests.length;
     from = await rpc.prompt('sa3 type');
@@ -75,7 +68,6 @@ for (const { bin, version } of pis) {
     assert.match(textOf(unlisted.result), /^child on station-fixture with ls,read\n\n\[The subagent model fixture\/never-there \(the host default chain, type reviewer\) is not available in Pi \(it was removed\)/);
     assert.ok(!requests.slice(before).some(request => request.model === 'never-there'));
 
-    // 3. An unknown type fails with the list.
     from = await rpc.prompt('sa3 unknown');
     const [unknown] = rpc.toolEnds('Agent', from);
     assert.equal(unknown.isError, true);

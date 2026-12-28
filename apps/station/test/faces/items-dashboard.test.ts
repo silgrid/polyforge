@@ -1,8 +1,6 @@
 // carries: packages/workitem/src/dashboard.ts packages/contract/src/dashboard.ts apps/station/src/assemble.ts packages/hub/src/verbs/fleet/ops.ts
-// The AIHub 大盘's host routes (design v2 §13/§15) on the in-process station (test/station-fake.ts) and a fake AIHub
-// that pages its work items the way AIHub does: created_at DESC, id DESC, past `after`, at most `limit`, summary rows
-// without the full row's body; `mine=` filters by the key's user and is echoed.
-// The assertions read the AIHub requests the station's pf made.
+// The fake AIHub pages its work items as AIHub does: created_at DESC, id DESC, past `after`, at most `limit`, summary
+// rows without the full row's body; `mine=` filters by the key's user and is echoed.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { join } from 'node:path';
@@ -26,7 +24,7 @@ const projects = () => [project('polyforge', [['usr_lin', 'maintainer'], ['usr_o
 
 type Item = Record<string, any>;
 let seq = 0;
-/** A full work-item row; each later one is created later (it lists first). */
+/** Each later one is created later (it lists first). */
 function wi(status: string, extra: Item = {}): Item {
   seq++;
   const project = extra.project ?? 'polyforge';
@@ -41,9 +39,9 @@ const before = (a: Item, b: Item) => a.created_at !== b.created_at ? a.created_a
 
 type World = {
   me: Item; projects: Item[]; items: Item[]; machines?: Item[]; jobs?: Item[]; watch?: Record<string, Item>;
-  /** an AIHub request's answer replaced: `me`, `projects`, `project`, `item`, `machines`, `list:<status>`, `summary:<status>` */
+  /** An answer replaced: `me`, `projects`, `project`, `item`, `machines`, `list:<status>`, `summary:<status>`. */
   faults?: Record<string, FakeReply>;
-  /** AIHub's live view: the reporting machines, each with its live summary's jobs (`project`, `slug` as AIHub adds them) */
+  /** AIHub's live view: each reporting machine with its live summary's jobs. */
   fleet?: Item[];
 };
 
@@ -86,10 +84,10 @@ async function fixture(t: TestContext, world: World,
       next_cursor: rows.length > page.length ? cursorOf(page.at(-1)!) : '', ...(mine ? { mine } : {}) });
   };
   s.hub('GET', '/api/v1/work-items', list(false));
-  // after the item row: the summary path matches its pattern too, and the latest registration wins
+  // After the item row: the summary path matches its pattern too, and the latest registration wins.
   s.hub('GET', '/api/v1/work-items/summary', list(true));
-  // the live view: an admin's unscoped key sees every machine with operator, slots and drain, anyone else only the
-  // machines running a job and of each its id and age; mine and project as AIHub applies them
+  // An admin's unscoped key sees every machine with operator, slots and drain, anyone else only the machines running a
+  // job and of each its id and age.
   s.hub('GET', '/api/v1/fleet/live', req => {
     const faulted = fault('fleet');
     if (faulted) return faulted;
@@ -115,7 +113,6 @@ async function fixture(t: TestContext, world: World,
   let clock = now;
   const { scope } = stubScope(options.pairs ?? [{ workspace: '/workspace/pf', profile: 'public', project: 'polyforge' }]);
   const served = await serveItems(t, s.pf, s.root, scope, { now: () => clock, builtin: options.builtin });
-  /** The AIHub requests made since the last call (each a GET: the dashboard changes nothing): the path and the query. */
   const hubCalls = () => {
     const lines = s.seen.filter(line => line.includes(' /aihub/'));
     for (const line of lines) assert.match(line, /^[a-z0-9-]*\|GET \/aihub\//, line);
@@ -146,7 +143,6 @@ test('a Row carries reporter and assignee; a job a host reports carries its live
     [[silent.slug, 'usr_other', undefined, 'm-old', silent.session_started_at], [running.slug, 'usr_lin', 'usr_ci', 'm-ci', running.session_started_at]]);
   const live: RowLive = { state: 'running', step: 'build', round: 2, harness: 'claude', model: 'opus', effort: 'high', stepStartedAt: ago(120), throttled: false };
   assert.deepEqual(active.items[1].live, live);
-  // a member's key reads no machine list: the silent machine's version is not known
   assert.deepEqual(active.items[0].unreported, {});
   assert.equal('live' in active.items[0], false);
   const item = (await f.get(`/api/dashboard/item?profile=public&wi=${running.id}`)).body.item;
@@ -155,19 +151,17 @@ test('a Row carries reporter and assignee; a job a host reports carries its live
 });
 
 test('the queue wait is the nearest-rank p50 and p95 of now − updated_at over the executable queued work items', async t => {
-  // five executable queued work items waited 60, 120, 300, 600 and 3600 s; a registered one (no lane) does not count
   const queued = [60, 3600, 300, 120, 600].map(seconds => wi('ready', { updated_at: ago(seconds) }));
   const registered = wi('ready', { bundle_name: null, updated_at: ago(99_999) });
   const f = await fixture(t, { me, projects: projects(), items: [...queued, registered, wi('running')] });
   const { status, body } = await f.get('/api/dashboard?profile=public');
   assert.equal(status, 200);
-  // ranks: ⌈0.5·5⌉ = 3rd (300 s), ⌈0.95·5⌉ = 5th (3600 s)
+  // Nearest rank: ⌈0.5·5⌉ = 3rd (300 s), ⌈0.95·5⌉ = 5th (3600 s).
   assert.deepEqual(body.queueWait, { p50: 300, p95: 3600 });
   assert.equal(body.counts.ready, 5);
   assert.equal(body.byProject.polyforge.ready, 5);
   assert.equal(body.readAt, new Date(now).toISOString());
 
-  // nothing ready: no queueWait at all
   const empty = await fixture(t, { me, projects: projects(), items: [wi('running')] });
   const answer = (await empty.get('/api/dashboard?profile=public')).body;
   assert.equal(answer.counts.ready, 0);
@@ -183,7 +177,7 @@ test('more queued work items than one read holds: no queue wait', async t => {
 test('只看我的 is the AIHub\'s own filter (mine=any) on every status, queued too; the host keeps what it answers', async t => {
   const mine = [wi('running', { reporter: 'usr_lin' }), wi('running', { assignee: 'usr_lin', session_machine: 'm-lin', session_started_at: ago(30) }),
     wi('paused', { reporter: 'usr_lin', updated_at: ago(50) }), wi('parked', { assignee: 'usr_lin', updated_at: ago(70) }),
-    // on a machine I operate, filed and claimed by others (ran): AIHub counts it as mine, the host does not judge
+    // On a machine I operate, filed and claimed by others (ran): AIHub counts it as mine, the host does not judge.
     wi('running', { reporter: 'usr_wang', assignee: 'usr_ci', session_machine: 'm-mine', session_started_at: ago(10) }),
     wi('ready', { reporter: 'usr_lin', updated_at: ago(90) })];
   const others = [wi('running'), wi('paused', { assignee: 'usr_ci' }), wi('parked', { reporter: 'usr_wang' }), wi('ready'), wi('ready')];
@@ -197,9 +191,7 @@ test('只看我的 is the AIHub\'s own filter (mine=any) on every status, queued
   assert.deepEqual(overview.byProject, { polyforge: { running: 3, paused: 1, parked: 1, ready: 1 } });
   assert.deepEqual(overview.attention.map((row: AttentionRow) => [row.slug, row.reasons]),
     [[mine[3]!.slug, ['parked']], [mine[2]!.slug, ['paused']]]);
-  // 我的执行: the latest started or changed first (a summary row carries the session's start now)
   assert.deepEqual(ids(overview.recent), [mine[4]!.slug, mine[1]!.slug, mine[2]!.slug, mine[3]!.slug, mine[0]!.slug]);
-  // one summary read per status, mine=any, at most 200: no full rows, nothing filtered here
   const reads = f.hubCalls().filter(call => call.path.startsWith('/api/v1/work-items'));
   assert.deepEqual(reads.map(call => `${call.path}?${new URLSearchParams(Object.entries(call.query).sort()).toString()}`).sort(), [
     '/api/v1/work-items/summary?limit=200&mine=any&status=parked', '/api/v1/work-items/summary?limit=200&mine=any&status=paused',
@@ -209,7 +201,6 @@ test('只看我的 is the AIHub\'s own filter (mine=any) on every status, queued
     ['parked', [mine[3]!.slug]], ['ready', [mine[5]!.slug]]] as const) {
     const page = (await f.get(`/api/dashboard/active?profile=public&lens=mine&status=${status}`)).body;
     assert.deepEqual(ids(page.items), expected, status);
-    // running reads every running work item at once (the page pages them); the others one page of 25
     assert.deepEqual(f.hubCalls().filter(call => call.path.startsWith('/api/v1/work-items')).map(call => [call.path, call.query]),
       [[status === 'ready' ? '/api/v1/work-items/summary' : '/api/v1/work-items', { status, mine: 'any', limit: status === 'running' ? '200' : '25' }]],
       status);
@@ -234,7 +225,6 @@ test('只看我的 pages at the AIHub: 25 a page, its cursor passed through as i
   assert.equal('nextCursor' in second, false);
   assert.deepEqual(f.hubCalls().filter(call => call.path === '/api/v1/work-items').map(call => call.query),
     [{ status: 'paused', mine: 'any', limit: '25' }, { status: 'paused', mine: 'any', limit: '25', after: first.nextCursor }]);
-  // a cursor of another shape is refused before any read
   assert.equal((await f.get('/api/dashboard/active?profile=public&lens=mine&status=paused&cursor=-bad')).status, 400);
   assert.deepEqual(f.hubCalls(), []);
 });
@@ -249,7 +239,6 @@ test('执行 asks AIHub for one page: status, bundle, after and limit=25, no pro
   assert.equal(first.body.items[0].machine, 'm-1');
   const read = f.hubCalls().filter(call => call.path.startsWith('/api/v1/work-items'));
   assert.deepEqual(read, [{ path: '/api/v1/work-items', query: { status: 'paused', bundle: 'develop', limit: '25' } }]);
-  // AIHub's next_cursor, as is, both ways
   assert.equal(first.body.nextCursor, cursorOf(items[2]!));
   const second = await f.get(`/api/dashboard/active?profile=public&status=paused&bundle=develop&cursor=${first.body.nextCursor}`);
   assert.deepEqual(ids(second.body.items), [items[1]!.slug, items[0]!.slug]);
@@ -257,7 +246,6 @@ test('执行 asks AIHub for one page: status, bundle, after and limit=25, no pro
   assert.deepEqual(f.hubCalls().filter(call => call.path.startsWith('/api/v1/work-items')),
     [{ path: '/api/v1/work-items', query: { status: 'paused', bundle: 'develop', limit: '25', after: first.body.nextCursor } }]);
 
-  // a project named: the read names it; queued reads summary rows and leaves out registered work items
   await f.get('/api/dashboard/active?profile=public&status=paused&project=polyforge');
   assert.deepEqual(f.hubCalls().filter(call => call.path.startsWith('/api/v1/work-items')),
     [{ path: '/api/v1/work-items', query: { project: 'polyforge', status: 'paused', limit: '25' } }]);
@@ -273,7 +261,6 @@ test('a count read stops at 200 work items and names its status capped (the page
   const body = (await f.get('/api/dashboard?profile=public')).body;
   assert.equal(body.counts.running, 200);
   assert.deepEqual(body.counts.capped, ['running']);
-  // one summary read per status, no project, at most 200
   const reads = f.hubCalls().filter(call => call.path.startsWith('/api/v1/work-items'));
   assert.deepEqual(reads.map(call => `${call.path}?${new URLSearchParams(Object.entries(call.query).sort()).toString()}`).sort(), [
     '/api/v1/work-items/summary?limit=200&status=parked', '/api/v1/work-items/summary?limit=200&status=paused',
@@ -301,7 +288,6 @@ test('attention: one row per work item, every reason, 持有机器失联 > 搁�
   assert.deepEqual(body.stale, { machines: ['m-gone'], items: [local.id, onStale.id] });
   assert.deepEqual(body.me, { id: 'usr_lin', displayName: '林', kind: 'human', admin: true });
 
-  // a member's key reads no machine list: no stale, no request for it
   const member = await fixture(t, { me, projects: projects(), items: [local], machines: [] });
   const answer = (await member.get('/api/dashboard?profile=public')).body;
   assert.equal('stale' in answer, false);
@@ -316,17 +302,15 @@ test('projects carry my role, counts and the workspaces that map them; reads are
   assert.deepEqual(a.body.projects, [
     { id: 'prj_polyforge', name: 'polyforge', status: 'active', myRole: 'maintainer', memberCount: 2, repoCount: 1, canManage: true, bound: ['/workspace/pf'] },
     { id: 'prj_archive', name: 'archive', status: 'deactivated', myRole: 'viewer', memberCount: 1, repoCount: 1, canManage: false, bound: [] }]);
-  // two requests at once: each AIHub read once
   const once = f.hubCalls();
   assert.equal(once.length, new Set(once.map(call => JSON.stringify(call))).size);
   assert.equal(once.filter(call => call.path === '/api/v1/work-items/summary').length, 4);
-  // within 10 s: nothing read again; after it: the lists again, whoami (5 min) and the projects (2 min) not
+  // The lists are kept for 10 s, the projects for 2 min, whoami for 5 min.
   f.advance(9_000);
   await f.get('/api/dashboard?profile=public');
   assert.deepEqual(f.hubCalls(), []);
   f.advance(2_000);
   await f.get('/api/dashboard?profile=public');
-  // the lists and the live view again
   assert.deepEqual(f.hubCalls().map(call => call.path).sort(), ['/api/v1/fleet/live', ...Array(4).fill('/api/v1/work-items/summary')]);
   f.advance(120_000);
   await f.get('/api/dashboard?profile=public');
@@ -347,7 +331,6 @@ test('item, progress and project detail read one work item or project; the key d
   const item = await f.get(`/api/dashboard/item?profile=public&wi=${local.id}`);
   assert.equal(item.status, 200);
   assert.equal(item.body.item.content, '# 正文');
-  // its step and since when it runs it: the live view's, for this host's job as for any other
   assert.deepEqual(item.body.item.local, {}, 'this host\'s job, not waiting');
   assert.deepEqual(item.body.item.live, { state: 'running', step: 'build', round: 0, harness: 'pi', model: '', stepStartedAt: ago(30), throttled: false });
   assert.equal((await f.get('/api/dashboard/item?profile=public&wi=wi_missing')).status, 404);
@@ -379,7 +362,6 @@ test('执行池: an admin reads every machine; anyone else the machines that hol
   const body = (await f.get('/api/dashboard/machines?profile=public')).body;
   assert.equal(body.admin, true);
   assert.equal(body.staleAfter, 300);
-  // its live summary's slots and drain; a machine that sends none has no live part
   assert.deepEqual(body.machines, [{ id: 'm-1', operator: 'usr_lin', role: 'interactive', launcher: 'station', version: '0.3.0-dev.30',
     heartbeatAt: ago(20), heartbeatAgeSeconds: 20, stale: false, items: [held.slug, 'wi_unreadable'],
     live: { slots: { busy: 4, max: 6, pending: 2, tasksBusy: 1, tasksMax: 2 }, drain: 'upgrade' } },
@@ -429,14 +411,13 @@ test('GET only, listed parameters once each, a known AIHub; no answer names a fo
     '/api/dashboard/active?profile=public&status=wrapped', '/api/dashboard/active?profile=public&status=running&bundle=-x',
     '/api/dashboard/active?profile=public&status=running&cursor=-bad', '/api/dashboard/item?profile=public&wi=nope',
     '/api/dashboard/project?profile=public&project=../x', '/api/dashboard/machines?profile=public&status=running',
-    // running is read whole and paged on the page: no cursor; a machine id of another shape
+    // running is read whole and paged on the page, so it takes no cursor.
     '/api/dashboard/active?profile=public&status=running&cursor=abc', '/api/dashboard/live?profile=public&machine=-x',
     '/api/dashboard/live?profile=public&status=running']) {
     assert.equal((await f.get(path)).status, 400, path);
   }
   assert.equal((await f.get('/api/dashboard?profile=nowhere')).status, 404);
   assert.equal((await f.get('/api/dashboard/unknown?profile=public')).status, 404);
-  // every route read through GETs only (hubCalls checks each AIHub request's method)
   for (const path of ['/api/dashboard?profile=public', '/api/dashboard/active?profile=public&status=running',
     '/api/dashboard/project?profile=public&project=polyforge', '/api/dashboard/machines?profile=public', '/api/dashboard/live?profile=public']) {
     assert.equal((await f.get(path)).status, 200, path);
@@ -446,7 +427,7 @@ test('GET only, listed parameters once each, a known AIHub; no answer names a fo
   for (const word of ['工作站', '客户端', '宿主机', 'Cell']) assert.equal(texts.includes(word), false, word);
 });
 
-/** Every status the dashboard knows, for a compile-time check of the union. */
+/** For a compile-time check of the union. */
 const statuses: DashboardStatus[] = ['running', 'paused', 'parked', 'ready'];
 void statuses;
 
@@ -465,7 +446,6 @@ test('an AIHub that is not serving reads nothing and says why; the placeholder d
   assert.equal((await placeholder.get('/api/dashboard?profile=default')).status, 404);
 });
 
-/** A live job of the fake AIHub's view. */
 const liveJob = (item: Item, extra: Item = {}) => ({ wi: item.id, state: 'running', step: 'build', round: 1, harness: 'pi', model: 'glm-5.3',
   step_started_at: ago(60), throttled: false, project: item.project, slug: item.slug, ...extra });
 
@@ -474,7 +454,6 @@ test('dev.31 live: one fleet read every 10 s at most, shared by every route and 
   const f = await fixture(t, { me: admin, projects: projects(), items: [run],
     fleet: [{ machine_id: 'm-a', operator_id: 'usr_lin', slots: { max: 4, busy: 1, pending: 0, tasks_max: 2, tasks_busy: 0 }, jobs: [liveJob(run)] }] });
   const fleetCalls = () => f.hubCalls().filter(call => call.path === '/api/v1/fleet/live');
-  // two pages at once, then the overview and 执行 within 10 s: one read
   const [a, b] = await Promise.all([f.get('/api/dashboard/live?profile=public'), f.get('/api/dashboard/live?profile=public')]);
   assert.equal(a.status, 200);
   assert.deepEqual(a.body, b.body);
@@ -487,11 +466,9 @@ test('dev.31 live: one fleet read every 10 s at most, shared by every route and 
     slots: { busy: 1, max: 4, pending: 0, tasksBusy: 0, tasksMax: 2 }, drain: '' }]);
   assert.equal(a.body.admin, true);
   assert.equal(a.body.staleAfter, 120);
-  // 10 s later: read again
   f.advance(10_000);
   await f.get('/api/dashboard/live?profile=public');
   assert.equal(fleetCalls().length, 1);
-  // lens=mine, a project, a machine: AIHub's own filters
   await f.get('/api/dashboard/live?profile=public&lens=mine&project=polyforge&machine=m-a');
   assert.deepEqual(fleetCalls(), [{ path: '/api/v1/fleet/live', query: { project: 'polyforge', mine: 'any', machine: 'm-a' } }]);
 });
@@ -520,7 +497,6 @@ test('dev.31 live: 运行态势 counts rate-limited jobs, an admin the slots; �
   assert.deepEqual(body.attention.map((row: AttentionRow) => [row.slug, row.reasons]), [
     [throttled.slug, ['throttled']], [paused.slug, ['paused']]]);
   assert.equal(body.attention[0].live.step, 'build');
-  // a member: the same counts of what it may read, no slots
   const member = await fixture(t, { me, projects: projects(), items: [busy, throttled],
     fleet: [{ machine_id: 'm-b', slots: { max: 6, busy: 2, pending: 1, tasks_max: 2, tasks_busy: 0 },
       jobs: [liveJob(busy), liveJob(throttled, { throttled: true })] }] });
@@ -545,7 +521,7 @@ test('dev.31 执行 at running: every running work item at once with its live su
   assert.ok(onOld.every((row: Row) => !row.live && row.unreported?.version === '0.3.0-dev.30'));
   const calls = f.hubCalls();
   assert.deepEqual(calls.filter(call => call.path === '/api/v1/work-items').map(call => call.query), [{ status: 'running', limit: '200' }]);
-  // the list's step is the live view's: this host's jobs are not watched one by one any more
+  // The list's step is the live view's: no job is watched for it.
   assert.equal(f.s.seen.some(line => line.includes('/watch')), false);
 });
 

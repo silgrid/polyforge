@@ -10,7 +10,6 @@ import { owner, stationServices } from '../../src/services.ts';
 
 const timeout = 30_000;
 
-/** Sessions of the real session service whose replies end when the test says so. */
 async function station(t: TestContext) {
   const state = await mkdtemp(join(tmpdir(), 'station-drafts-'));
   const prompts: string[] = [], aborts: string[] = [], settle = new Map<string, () => void>();

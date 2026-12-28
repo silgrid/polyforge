@@ -1,17 +1,14 @@
-// candidate.ts — a model candidate `<harness>:<model>[:<effort>]`, read by @polyforge/contract's readCandidate (the
-// one reading pf, the host service and the page share); this module gives pf's names and the Go refusal texts.
+// pf's names and refusal texts over the shared readCandidate.
 
 import { candidateHarnesses, candidateString, harnessEfforts, readCandidate, type CandidateHarness, type CandidateRead } from '../candidate.ts';
 import { diagnosticString } from '@polyforge/kernel';
 
 export { candidateString, type CandidateHarness };
 
-/** The closed harness set. */
 export const Pi = candidateHarnesses[0];
 export const Claude = candidateHarnesses[1];
 export const Antigravity = candidateHarnesses[2];
 
-/** One parsed model candidate. */
 export interface Candidate {
   harness: string;
   model: string;
@@ -22,7 +19,6 @@ export interface Candidate {
 /** PrefixHint: the shape every refusal of an unprefixed candidate names. */
 export const PrefixHint = candidateHarnesses.map(harness => `${harness}:…`).join(' or ');
 
-/** A refused candidate: `.message` is the Go refusal's text. */
 export class CandidateError extends Error {
   constructor(message: string) {
     super(message);
@@ -42,17 +38,13 @@ function refusalText(c: Extract<CandidateRead, { ok: false }>): string {
   }
 }
 
-/**
- * ParseCandidate: one `<harness>:<model>[:<effort>]` candidate (whitespace around the whole and each part ignored);
- * throws a CandidateError with the Go refusal's text.
- */
 export function parseCandidate(s: string): Candidate {
   const c = readCandidate(s);
   if (!c.ok) throw new CandidateError(refusalText(c));
   return { harness: c.harness, model: c.model, effort: c.effort };
 }
 
-/** Normalize: the canonical form of one candidate, or the ParseCandidate refusal (thrown). */
+/** Throws parseCandidate's refusal. */
 export function normalizeCandidate(s: string): string {
   return candidateString(parseCandidate(s));
 }

@@ -1,4 +1,3 @@
-/** The effective policy of one project. */
 export interface MemoryPolicy {
   record: string[];
   skip: string[];
@@ -18,7 +17,7 @@ const builtinPolicy: { record: readonly string[]; skip: readonly string[] } = Ob
   ]),
 });
 
-/** The built-in policy (a fresh copy). */
+/** A fresh copy. */
 export function defaultMemoryPolicy(): MemoryPolicy {
   return { record: [...builtinPolicy.record], skip: [...builtinPolicy.skip] };
 }

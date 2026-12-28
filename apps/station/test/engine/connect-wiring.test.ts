@@ -18,7 +18,6 @@ async function prepare(root: string) {
   await writeFile(join(root, 'config', 'config.toml'), `[hub.default]\nserver = "http://127.0.0.1:9"\n[workspace."${root}"]\nname = "ws"\nproject.demo.hub = "default"\n`, { mode: 0o600 });
 }
 
-/** An engine of one Cell whose AIHub has nothing to say. */
 function engine(root: string, claudeBin = 'claude', models: string[] = []) {
   const dataDir = join(root, 'data'), configDir = join(root, 'config'), factory = join(root, 'lanes');
   const client = {

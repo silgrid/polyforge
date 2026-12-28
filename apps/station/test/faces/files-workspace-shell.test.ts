@@ -23,7 +23,6 @@ async function fixture(t: TestContext) {
   const second = join(workspace, 'two');
   const outside = join(root, 'outside');
   const link = join(workspace, 'escape');
-  // The terminal HOME is the service's own HOME (on the state volume in the image).
   const home = join(root, 'home');
   for (const path of [cwd, second, outside, home]) await mkdir(path, { recursive: true });
   const previousHome = process.env.HOME;
@@ -49,7 +48,7 @@ async function fixture(t: TestContext) {
     return response.headers.get('set-cookie')!.split(';')[0];
   }
   const sessionId = (session = 's1') => station.ids.get(session) ?? session;
-  /** A page's event stream: every terminal of these tests runs on one of its own. */
+  /** Every terminal of these tests runs on an event stream of its own. */
   async function page(cookie: string) {
     const controller = new AbortController();
     const response = await fetch(`${station.origin}/api/stream`, { headers: { cookie }, signal: controller.signal });
@@ -75,9 +74,7 @@ async function fixture(t: TestContext) {
     const shell = (data: Record<string, unknown>, as = cookie) => post(`/api/stream/${id}/shell`, { channel: 'terminal', ...data }, as);
     return { id, next, shell, abort: () => controller.abort() };
   }
-  /** An open request in the stored session's directory, or in the workspace root for null. */
   const opening = (session: string | null = 's1') => ({ type: 'open', ...(session !== null && { session: sessionId(session) }), ...start });
-  /** `folder`: a folder below the session's directory to start in. */
   async function open(cookie: string, session: string | null = 's1', waitForSlot = false, folder?: string) {
     const stream = await page(cookie);
     const request = { ...opening(session), ...(folder !== undefined && { path: folder }) };
@@ -90,18 +87,17 @@ async function fixture(t: TestContext) {
     assert.equal(response.status, 200, response.ok ? '' : await response.text());
     return terminalOn(stream, cookie);
   }
-  /** Attaches terminal `terminal` (its host id) on a new stream of `cookie`, asking for its output from byte `since`. */
   async function attach(cookie: string, terminal: string, since: number) {
     const stream = await page(cookie);
     const response = await stream.shell({ type: 'attach', terminal, since });
     assert.equal(response.status, 200, response.ok ? '' : await response.text());
     return terminalOn(stream, cookie);
   }
-  /** The terminal channel of `stream`, once its `ready` arrived: `terminal` its host id, `received` the bytes so far. */
+  /** Once the channel's `ready` arrived: `terminal` is its host id, `received` the bytes so far. */
   async function terminalOn(stream: Awaited<ReturnType<typeof page>>, cookie: string) {
     const outputDecoder = new StringDecoder('utf8');
     let output = '';
-    /** The terminal channel's next event; undefined when the stream ended. */
+    /** undefined when the stream ended. */
     async function next(): Promise<Record<string, unknown> | undefined> {
       const frame = await stream.next();
       if (!frame) return;
@@ -115,7 +111,6 @@ async function fixture(t: TestContext) {
     const handle = {
       terminal: ready.terminal as string, offset: ready.offset as number, received: ready.offset as number,
       input, until, next, exit, stream, cookie, abort: stream.abort,
-      /** Everything received so far, decoded. */
       get output() { return output; },
     };
     async function input(data: string) { assert.equal((await stream.shell({ type: 'input', data })).status, 200); }
@@ -150,7 +145,6 @@ test('owner and Origin checks, stored cwd, and login and stream isolation', opti
   const body = { channel: 'probe', ...f.opening() };
   assert.equal((await f.post(path, body)).status, 401);
   assert.equal((await f.post(path, body, owner, 'http://different.invalid')).status, 403);
-  // Another login cannot reach this page's stream.
   assert.equal((await f.post(path, body, other)).status, 404);
   assert.equal((await f.post(path, { ...body, session: 'missing' }, owner)).status, 404);
   for (const session of ['outside', 'link']) assert.equal((await f.post(path, { ...body, ...f.opening(session) }, owner)).status, 403);
@@ -158,7 +152,6 @@ test('owner and Origin checks, stored cwd, and login and stream isolation', opti
   assert.equal((await f.post(`${path}?cwd=/`, body, owner)).status, 400);
   const terminal = await f.open(owner);
   const sibling = await f.open(owner, 's2');
-  // A login may run several terminals for one session, also from another page.
   assert.equal((await f.post(path, body, owner)).status, 200);
   assert.equal((await terminal.stream.shell({ type: 'input', data: 'x' }, other)).status, 404);
   assert.equal((await f.post(`/api/stream/${terminal.stream.id}/shell`, { channel: 'unknown', type: 'input', data: 'x' }, owner)).status, 404);
@@ -201,7 +194,6 @@ test('a terminal starts in the workspace root unless the page names a session, H
   await session.input('pwd\r');
   assert.deepEqual((await root.until(/\r\nPWD=(\/[^\r\n ]*) HOME=([^\r\n]*)\r\n/)).slice(1), [f.workspace, f.home]);
   assert.equal((await session.until(/\r\n(\/[^\r\n]*\/two)\r\n/))[1], f.second);
-  // Deleting the unused sessions leaves both terminals running, also the one in a deleted session's directory.
   for (const label of ['s1', 's2']) {
     const removed = await fetch(`${f.origin}/api/sessions/${f.sessionId(label)}`, {
       method: 'DELETE', headers: { cookie: owner, origin: f.origin } });
@@ -234,7 +226,6 @@ test('without its workspace root a terminal outside a session is refused (503) a
   await rm(workspace, { recursive: true });
   assert.throws(() => shells.open(sink, 'owner', undefined, start),
     (error: Error & { httpStatus: number; detail: string }) => error.httpStatus === 503 && error.detail === '工作空间根目录不可用，终端未启动。');
-  // A symlink in its place is no root either.
   await mkdir(join(root, 'elsewhere'));
   await symlink(join(root, 'elsewhere'), workspace);
   assert.throws(() => shells.open(sink, 'owner', undefined, start), (error: Error & { httpStatus: number; detail: string }) => error.httpStatus === 503);
@@ -259,7 +250,6 @@ test(`one stream runs at most ${maxStreamTerminals} terminals, several for one s
   const refused = await stream.shell(extra);
   assert.equal(refused.status, 429);
   assert.deepEqual(await refused.json(), { error: `每个页面最多运行 ${maxStreamTerminals} 个终端。` });
-  // Another page of the same login has its own places.
   assert.equal((await (await f.page(owner)).shell(extra)).status, 200);
   assert.equal((await f.post(`/api/stream/${stream.id}/close`, { channel: 't0' }, owner)).status, 200);
   assert.equal((await stream.shell(extra)).status, 200);
@@ -280,18 +270,16 @@ test('a confirmed update closes every login\'s terminals, so the maintenance lea
   assert.equal((await terminals('POST')).status, 405);
   assert.equal((await fetch(`${f.origin}/api/workstation/terminals?all=1`, { headers: { cookie: owner } })).status, 400);
   assert.equal((await fetch(`${f.origin}/api/workstation/terminals`, { method: 'DELETE' })).status, 401);
-  // A running terminal keeps the update's maintenance lease busy.
   assert.equal((await f.post('/api/workstation/maintenance', { action: 'enter' }, owner)).status, 409);
   const closed = await terminals('DELETE');
   assert.equal(closed.status, 200);
   assert.deepEqual(await closed.json(), { ok: true, closed: 2 });
-  // Their jobs end with them.
   assert.equal(await gone(pid), true);
   for (const terminal of [first, second]) assert.deepEqual(await terminal.exit(), { type: 'exit', code: null, reason: 'update' });
   assert.deepEqual(await (await terminals()).json(), { running: 0 });
   const lease = await f.post('/api/workstation/maintenance', { action: 'enter' }, owner);
   assert.equal(lease.status, 200, await lease.text());
-  // During the update no terminal starts and no close is admitted (both are writes); the count still answers.
+  // Starting and closing a terminal are writes, so the update refuses both; the count still answers.
   assert.equal((await (await f.page(other)).shell(f.opening(null))).status, 409);
   assert.equal((await terminals('DELETE', other)).status, 409);
   assert.deepEqual(await (await terminals()).json(), { running: 0 });
@@ -301,8 +289,8 @@ test('interactive PTY resizes, handles Ctrl-C and starts without service credent
   const f = await fixture(t);
   const owner = await f.login();
   const names = ['PF_STATION_PASSWORD', 'ANTHROPIC_API_KEY', 'CLAUDE_CONFIG_DIR', 'PI_CODING_AGENT_DIR', 'OPENAI_API_KEY', 'SSH_AUTH_SOCK'];
-  // pf's configuration reaches the terminal as it reaches the service's own pf calls (assemble.ts), so `pf --profile` finds
-  // the host's Cells there; so does a root host's IS_SANDBOX, for Claude Code's root check.
+  // pf's configuration reaches the terminal, so `pf --profile` finds the host's Cells there; so does a root host's
+  // IS_SANDBOX, for Claude Code's root check.
   const pf = { XDG_CONFIG_HOME: `${f.home}/.config-fixture`, POLYFORGE_DATA_DIR: `${f.home}/.pf-data-fixture`, POLYFORGE_CONFIG_DIR: `${f.home}/.pf-config-fixture`,
     PF_DAEMON_SOCKET: '/run/polyforge/fixture.sock', IS_SANDBOX: '1' };
   const original = [...names, ...Object.keys(pf)].map(name => process.env[name]);
@@ -328,11 +316,9 @@ test('interactive PTY resizes, handles Ctrl-C and starts without service credent
   for (const name of names) assert.doesNotMatch(environment, new RegExp(`^${name}=`, 'm'));
   assert.doesNotMatch(environment, /synthetic-fixture-secret/);
   assert.equal(environment.match(/^HOME=([^\r\n]+?)\r?$/m)?.[1], f.home);
-  // The owner's ~/.local/bin comes first, then the system's.
   assert.equal(environment.match(/^PATH=([^\r\n]+?)\r?$/m)?.[1], `${f.home}/.local/bin:/usr/local/bin:/usr/bin:/bin`);
   // Colours: xterm's 24-bit palette is announced; ls and grep get dircolors' colours (the service's rcfile).
   assert.match(environment, /^COLORTERM=truecolor\r?$/m);
-  // 端口 (PORTS): a server started here is named the terminal's (preview.ts sessionMarker).
   assert.match(environment, /^PF_STATION_SESSION=terminal\r?$/m);
   assert.match(environment, /^LS_COLORS=.+$/m);
   for (const [name, value] of Object.entries(pf)) assert.equal(environment.match(new RegExp(`^${name}=([^\\r\\n]+?)\\r?$`, 'm'))?.[1], value, name);
@@ -364,14 +350,12 @@ test('the terminal reads the owner\'s ~/.bashrc, keeps the service\'s PATH, colo
   assert.equal(path, `${f.home}/.local/bin:/usr/local/bin:/usr/bin:/bin`);
   await terminal.until(/alias ls='ls --color=auto'\r\nalias grep='grep --color=auto'\r\n/);
   await terminal.until(new RegExp(`\\r\\nH=${f.home.replaceAll('/', '\\/')}\\/\\.bash_history\\r\\n`));
-  // The prompt is coloured and names the git branch in a repository.
   await terminal.input('git init -q -b pf-branch repo && cd repo\r');
   await terminal.until(/\x1b\[[0-9;]*m \(pf-branch\)/);
   await terminal.input(' printf "%s\\n" secret-not-kept\r');
   await terminal.until(/\r\nsecret-not-kept\r\n/);
   await terminal.input('printf "%s\\n" kept-in-history\rexit 0\r');
   assert.deepEqual(await terminal.exit(), { type: 'exit', code: 0, reason: 'exited' });
-  // History is appended to ~/.bash_history (0600; a command starting with a space is left out); the owner's rc is untouched.
   const history = join(f.home, '.bash_history');
   assert.equal((await stat(history)).mode & 0o777, 0o600);
   const kept = await readFile(history, 'utf8');
@@ -400,7 +384,6 @@ test('closing the channel stops the terminal and its jobs; the channel is gone',
   assert.equal((await f.post(`/api/stream/${terminal.stream.id}/close`, { channel: 'terminal' }, cookie)).status, 200);
   assert.equal(await gone(pid), true);
   assert.equal((await terminal.stream.shell({ type: 'input', data: 'x' })).status, 404);
-  // Closing is idempotent, and the session takes a new terminal on the same stream.
   assert.equal((await f.post(`/api/stream/${terminal.stream.id}/close`, { channel: 'terminal' }, cookie)).status, 200);
   assert.equal((await terminal.stream.shell(f.opening())).status, 200);
 });
@@ -427,10 +410,8 @@ test('a dropped stream only detaches; logout, station shutdown and the global ca
   assert.deepEqual(await detached.json(), { error: `主机最多同时运行 ${maxWorkspaceShells} 个终端，请先关闭其他终端。` +
     '其中 1 个已断开连接，30 分钟内没有页面接回会自动结束。' });
   assert.equal((await fetch(f.origin + '/api/web-auth', { method: 'DELETE', headers: { cookie: owner } })).status, 200);
-  // Logout ends the login's terminals, the detached one too.
   assert.equal(await gone(pid), true);
   assert.equal((await terminals[1].stream.shell({ type: 'input', data: 'x' })).status, 401);
-  // Logout ends the login's streams; their terminals stop without an exit event.
   for (const revoked of terminals.slice(1)) {
     for (let event; (event = await revoked.next());) assert.notEqual(event.type, 'exit');
   }
@@ -450,7 +431,6 @@ test('a dropped stream leaves the terminal running: a new stream attaches it, ge
   await first.until(/sleep 0\.5/);
   first.abort();
   await new Promise(resolve => setTimeout(resolve, 1_000));
-  // The page asks for what follows the bytes it has: nothing is lost and nothing comes twice.
   const second = await f.attach(owner, first.terminal, first.received);
   assert.equal(second.terminal, first.terminal);
   assert.equal(second.offset, first.received);
@@ -475,7 +455,6 @@ test('a dropped stream leaves the terminal running: a new stream attaches it, ge
   await third.input("printf 'THIRD_%s\\n' PAGE\r");
   await third.until(/\r\nTHIRD_PAGE\r\n/);
 
-  // Unknown terminals, another login's, and offsets the terminal never reached are refused.
   const probe = await f.page(owner);
   const other = await f.login();
   const unknown = await probe.shell({ type: 'attach', terminal: '00000000-0000-4000-8000-000000000000', since: 0 });
@@ -547,7 +526,6 @@ test('a detached terminal is reaped when no page attached it in time; its replay
   assert.ok((ready.offset as number) > 300_000 - 64 * 1024, JSON.stringify(ready));
   await until(() => second.text().includes('TAIL_END'), 'replay holds the tail');
   assert.ok(second.text().length <= 64 * 1024 + 4096, String(second.text().length));
-  // Detached again, it is reaped after the grace period, with its jobs; nothing can attach it any more.
   shells.detach(id, second.sink);
   shells.detach(id, first.sink);
   await new Promise(resolve => setTimeout(resolve, 300));
@@ -558,7 +536,6 @@ test('a detached terminal is reaped when no page attached it in time; its replay
   assert.throws(() => shells.attach(sink().sink, 'owner', id, 0), (error: Error & { httpStatus: number; detail: string }) => error.httpStatus === 404);
 });
 
-/** A WorkspaceShell of its own, `limits` as given, and a page channel that takes every event at once. */
 async function directShells(t: TestContext, limits: ConstructorParameters<typeof WorkspaceShell>[2]) {
   const root = await mkdtemp(join(tmpdir(), 'workspace-shell-direct-'));
   const previousHome = process.env.HOME;

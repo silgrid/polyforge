@@ -13,7 +13,6 @@ import { production } from '../../src/production.ts';
 export const accountsPath = '/api/settings/accounts/claude';
 export const signInPath = `${accountsPath}/sign-in`;
 
-/** Puts these in the environment until the test is over. */
 export function setEnv(t: TestContext, env: Record<string, string>) {
   for (const [name, value] of Object.entries(env)) {
     const before = process.env[name];

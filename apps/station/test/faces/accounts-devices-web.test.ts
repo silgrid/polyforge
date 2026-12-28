@@ -10,10 +10,8 @@ import type { TestContext } from 'node:test';
 import { readConfig } from '@polyforge/settings/service';
 import { cookieOf, jsonApi, serve } from './http-station.ts';
 
-// A phone browser pairs as a device of its own (platform "web", the PWA lane): the pairing QR opened in Safari or
-// Chrome claims the ticket and signs the browser in with a 30-day sliding device session, as an HttpOnly cookie only (the
-// page never sees a credential). Same tickets, limits and revocation as the phone apps; refused over cleartext HTTP
-// outside loopback and the tailnet. The host also serves the page's service worker at /app/sw.js.
+// A phone browser gets its 30-day sliding session as an HttpOnly cookie only: the page never sees a credential. Refused
+// over cleartext HTTP outside loopback and the tailnet.
 
 const password = 'devices-web-fixture';
 const tailnet = 'polyforge.tail1234.ts.net';
@@ -47,7 +45,6 @@ async function station(t: TestContext, root: string, { origin = 'http://127.0.0.
   return { send: jsonApi(port, host), stream, close };
 }
 
-/** The page in a browser of `origin`: Origin and Fetch Metadata on every write. */
 const page = (origin: string, cookie?: string, extra: Headers = {}): Headers =>
   ({ origin, 'sec-fetch-site': 'same-origin', 'user-agent': iphone, ...(cookie && { cookie }), ...extra });
 const ticketOf = (url: string) => /#v1\.([A-Za-z0-9_-]{43})$/.exec(url)![1];
@@ -63,7 +60,6 @@ async function ticket(send: Send, cookie: string, origin: string, extra: Headers
   assert.equal(reply.status, 200, JSON.stringify(reply.body));
   return ticketOf(reply.body.url);
 }
-/** The pairing page in the phone's browser claims for itself. */
 const browserClaim = (send: Send, secret: string, origin: string, extra: Headers = {}, name = 'iPhone · Safari') =>
   send('POST', '/api/devices/claim', page(origin, undefined, extra), { ticket: secret, name, platform: 'web' });
 
@@ -77,7 +73,6 @@ test('a phone browser claims a ts.net ticket as a "web" device: a 30-day Secure 
   const claimed = await browserClaim(first.send, secret, remote, ts);
   assert.equal(claimed.status, 200, JSON.stringify(claimed.body));
   assert.equal(claimed.headers['cache-control'], 'no-store');
-  // The cookie is the browser's only secret: the page gets no device credential to keep.
   assert.deepEqual(Object.keys(claimed.body).sort(), ['deviceId', 'expiresAt', 'name']);
   assert.equal(claimed.body.name, 'iPhone · Safari');
   assert.ok(claimed.body.expiresAt >= before + 30 * day && claimed.body.expiresAt <= Date.now() + 30 * day);
@@ -89,13 +84,10 @@ test('a phone browser claims a ts.net ticket as a "web" device: a 30-day Secure 
   assert.equal((await first.send('GET', '/api/sessions', { cookie: browser, ...ts })).status, 200);
   const rows = (await first.send('GET', '/api/devices', { cookie: host, ...ts })).body.devices as Record<string, unknown>[];
   assert.deepEqual(rows.map(row => [row.name, row.platform, row.origin]), [['iPhone · Safari', 'web', remote]]);
-  // Single use, as for the apps; and a browser session never pairs another device (A4).
   assert.equal((await browserClaim(first.send, secret, remote, ts)).body.code, 'pairing-invalid');
   assert.equal((await first.send('POST', '/api/devices/pairing', page(remote, browser, ts), {})).body.code, 'pairing-needs-host-key');
-  // No credential exists to log in with: a guessed one is refused like any other.
   assert.equal((await first.send('POST', '/api/devices/login', ts, { deviceId: claimed.body.deviceId, credential: randomBytes(32).toString('base64url') })).body.code, 'device-invalid');
 
-  // The session outlives a restart (session file v2 keeps its 30-day expiry).
   await first.close();
   const second = await station(t, root, { origin: remote });
   assert.equal((await second.send('GET', '/api/sessions', { cookie: browser, ...ts })).status, 200);
@@ -112,25 +104,20 @@ test('a web device session slides: the page\'s GET /api/web-auth renews it to 30
   const claimed = await browserClaim(send, await ticket(send, host, 'http://127.0.0.1:30280'), 'http://127.0.0.1:30280');
   assert.equal(claimed.status, 200, JSON.stringify(claimed.body));
   const browser = cookieOf(claimed);
-  // Within a day nothing is rewritten.
   t.mock.timers.tick(day / 2);
   const early = await send('GET', '/api/web-auth', { cookie: browser });
   assert.equal(early.body.authenticated, true);
   assert.equal(early.headers['set-cookie'], undefined);
-  // After 20 days the page's check renews it: the same value, a fresh Max-Age.
   t.mock.timers.tick(20 * day);
   const renewed = await send('GET', '/api/web-auth', { cookie: browser });
   assert.equal(renewed.body.authenticated, true);
   assert.equal(String(renewed.headers['set-cookie']), `${browser}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${webAge}`);
-  // The renewal is the browser's 最近登录 in the list.
   const [row] = (await send('GET', '/api/devices', { cookie: browser })).body.devices;
   assert.ok(row.lastSeenAt >= row.createdAt + 20 * day, JSON.stringify(row));
   t.mock.timers.tick(25 * day);
   assert.equal((await send('GET', '/api/sessions', { cookie: browser })).status, 200);
-  // A host-key session and an app's device session are never extended this way.
   const hostCheck = await send('GET', '/api/web-auth', { cookie: await hostLogin(send, 'http://127.0.0.1:30280') });
   assert.equal(hostCheck.headers['set-cookie'], undefined);
-  // 30 days without opening the page: signed out.
   t.mock.timers.tick(30 * day + 1000);
   assert.deepEqual((await send('GET', '/api/web-auth', { cookie: browser })).body, { enabled: true, authenticated: false });
   assert.equal((await send('GET', '/api/sessions', { cookie: browser })).status, 401);
@@ -173,7 +160,6 @@ test('the host serves the page\'s service worker at /app/sw.js: script type, no-
   const worker = await send('GET', '/app/sw.js');
   assert.equal(worker.status, 200);
   assert.equal(worker.headers['content-type'], 'text/javascript; charset=utf-8');
-  // Revalidated every time (static.ts, WEBPERF): its ETag answers 304 while the page is unchanged.
   assert.equal(worker.headers['cache-control'], 'no-cache');
   assert.ok(worker.headers.etag);
   assert.equal(worker.headers['service-worker-allowed'], undefined, 'served inside /app/: its default scope is /app/');
@@ -184,12 +170,10 @@ test('the host serves the page\'s service worker at /app/sw.js: script type, no-
   assert.doesNotMatch(worker.text, /['"`]\/api/);
   assert.equal((await send('HEAD', '/app/sw.js')).status, 200);
   assert.equal((await send('POST', '/app/sw.js')).status, 405);
-  // A new page (a new Bundle) is a new worker, which replaces the old caches.
   await writeFile(join(web, 'index.html'), '<!doctype html><script type="module" src="/app/assets/index-def.js"></script>');
   const next = /const version = '([a-f0-9]{16})';/.exec((await send('GET', '/app/sw.js')).text)?.[1];
   assert.ok(next);
   assert.notEqual(next, version);
-  // The manifest ships as a content-hashed asset like the rest.
   const manifest = await send('GET', '/app/assets/manifest-abc.json');
   assert.equal(manifest.status, 200);
   assert.equal(manifest.headers['cache-control'], 'public, max-age=31536000, immutable');

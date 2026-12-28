@@ -1,20 +1,17 @@
-// A model candidate `<harness>:<model>[:<effort>]`: pf's grammar (Go internal/common/harness ParseCandidate, the TS
-// pf's packages/session/src/harness), read here once for pf, the host service and the page.
-// conformance/tables/candidate-vectors.json pins every reading below, and the Go parse, to the same cases.
+// A model candidate `<harness>:<model>[:<effort>]`, read here once for pf, the host service and the page.
+// conformance/tables/candidate-vectors.json pins every reading below.
 import { trimSpace } from './whitespace.ts';
 import type { HarnessPicks, ModelRef } from './harness-options.ts';
 
 export const piEfforts = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 export const claudeEfforts = ['low', 'medium', 'high', 'xhigh', 'max'];
 
-/** The closed harness set. */
 export const candidateHarnesses = ['pi', 'claude', 'antigravity'] as const;
 export type CandidateHarness = (typeof candidateHarnesses)[number];
 
 /** The purposes a harness can serve; each table keyed by this must list every purpose. */
 export type HarnessUse = 'interactive' | 'step' | 'butler' | 'task';
 
-/** Static facts about one harness, keyed by the closed harness set. */
 export type HarnessFacts = {
   readonly displayName: string;
   readonly pickerName: string;
@@ -25,8 +22,7 @@ export type HarnessFacts = {
   readonly install: 'npm' | 'agy' | 'external';
   /**
    * The harness's own account, signed in to on the host; false when it has none. `ownerOnly`: a paired phone neither
-   * reads nor changes it. `several`: further ones can be added, and one of them all is in use. The page and the
-   * station's routes read this; the host's account service reads its providers.
+   * reads nor changes it. `several`: further ones can be added, and one of them all is in use.
    */
   readonly account: false | { readonly signOut: boolean; readonly ownerOnly: boolean; readonly several: boolean };
   readonly model: { readonly requiresProvider: boolean; readonly effortTiming: 'runtime' | 'catalog' };
@@ -42,7 +38,6 @@ export type HarnessFacts = {
 const allUses: Readonly<Record<HarnessUse, boolean>> = { interactive: true, step: true, butler: true, task: true };
 const baseFeatures = { fork: true, resume: true, backgroundTasks: true, subagents: true, usage: true } as const;
 
-/** The one static table of harness facts. */
 export const harnessFacts: Readonly<Record<CandidateHarness, HarnessFacts>> = {
   pi: {
     displayName: 'Pi', pickerName: 'pi', command: 'pi', efforts: piEfforts, effortFlag: '--thinking', uses: allUses,
@@ -60,7 +55,6 @@ export const harnessFacts: Readonly<Record<CandidateHarness, HarnessFacts>> = {
   },
 } satisfies Record<CandidateHarness, HarnessFacts>;
 
-/** The closed harness set's effort lists, derived from {@link harnessFacts}. */
 export const harnessEfforts: Readonly<Record<CandidateHarness, readonly string[]>> = {
   pi: harnessFacts.pi.efforts, claude: harnessFacts.claude.efforts, antigravity: harnessFacts.antigravity.efforts,
 };
@@ -68,7 +62,6 @@ export const harnessEfforts: Readonly<Record<CandidateHarness, readonly string[]
 export const isCandidateHarness = (value: unknown): value is CandidateHarness =>
   typeof value === 'string' && (candidateHarnesses as readonly string[]).includes(value);
 
-/** A word of the closed effort set. */
 export const isEffort = (value: string): boolean => piEfforts.includes(value);
 
 /**
@@ -89,7 +82,7 @@ export type CandidateRead =
   | { ok: true; harness: CandidateHarness; model: string; effort: string }
   | { ok: false; refusal: CandidateRefusal; raw: string; harness: string; effort: string; other: string };
 
-/** Reads one candidate; whitespace around the whole and around each part is ignored. */
+/** Whitespace around the whole and around each part is ignored. */
 export function readCandidate(s: string, { efforts = 'closed-set', strict = true }: CandidateReading = {}): CandidateRead {
   const raw = trimSpace(s);
   const refuse = (refusal: CandidateRefusal, harness = '', effort = '', other = ''): CandidateRead =>
@@ -117,8 +110,8 @@ export function readCandidate(s: string, { efforts = 'closed-set', strict = true
 }
 
 /**
- * One read candidate as a session's picks: its model, split into provider and ID where the harness requires a provider,
- * and its effort; undefined without a model ID.
+ * A session's picks: the model, split into provider and ID where the harness requires a provider, and the effort;
+ * undefined without a model ID.
  */
 export function candidatePicksOf({ harness, model, effort }: { harness: CandidateHarness; model: string; effort: string }):
   { harness: CandidateHarness; requested: { model: ModelRef; effort?: string } } | undefined {
@@ -135,7 +128,6 @@ export function candidatePicks(candidate: string): { harness: CandidateHarness; 
   return picks && { ...picks, model: read.model };
 }
 
-/** The canonical `<harness>:<model>[:<effort>]`. */
 export const candidateString = (c: { harness: string; model: string; effort?: string }) =>
   `${c.harness}:${c.model}${c.effort ? `:${c.effort}` : ''}`;
 

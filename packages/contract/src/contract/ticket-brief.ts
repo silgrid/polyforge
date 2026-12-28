@@ -10,7 +10,7 @@ const lineRe = {
   after: /^\*\*做完后：\*\*[\t ]*(.+)$/,
 };
 
-/** Reads the three lines from block; missing or blank any one gives null. */
+/** Missing or blank any one of the three lines gives null. */
 function parseBrief(block: string): TicketBrief | null {
   const out: Partial<TicketBrief> = {};
   for (const raw of block.split('\n')) {
@@ -24,7 +24,7 @@ function parseBrief(block: string): TicketBrief | null {
   return out.what && out.why && out.after ? { what: out.what, why: out.why, after: out.after } : null;
 }
 
-/** briefOf: the brief at the start of `## 分析` (before its first `###`), else the one above the ticket's first `##`. */
+/** At the start of `## 分析` (before its first `###`), else above the ticket's first `##`. */
 export function briefOf(content: string): TicketBrief | null {
   const { text, found } = analysisText(content);
   if (found) {

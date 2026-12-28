@@ -1,8 +1,4 @@
 // carries: packages/session/src/pi-extensions/subagents/* packages/session/src/pi-extensions/common.ts
-// Isolated sub-agents with a real Pi (real-pi.ts), which gets PF_STATION_WORKSPACES as the host's Pi does. Covers
-// Agent{isolation: "worktree"} (the child runs and edits in its worktree, on its branch; the parent checkout stays
-// untouched; the kept worktree is reported), a resume continuing in it, a clean run leaving no worktree, the refusal for
-// tracked changes, and Agent{input_files}.
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -12,8 +8,8 @@ import { gitIn, workstation } from './isolation-helpers.ts';
 import { piHome, pis, real, textOf, toolsOf, type Reply, type Wire } from './real-pi.ts';
 
 /**
- * The scripted model. A parent request (it offers Agent) calls Agent as its prompt says; a child request follows a
- * script keyed by the end of its first prompt (an isolated child's starts with the extension's note).
+ * A parent request offers Agent; a child follows a script keyed by the end of its first prompt (an isolated child's
+ * starts with the extension's note).
  */
 function answer(state: { agent?: string }, request: Wire, { say, call }: Reply) {
   const messages = request.messages as Wire[];
@@ -56,12 +52,11 @@ for (const { bin, version } of pis) {
     const { root, repo, head } = await workstation(t);
     const script: { agent?: string } = {};
     const { agentDir, requests, start } = await piHome(t, (request, reply) => answer(script, request, reply), { root, cwd: join(repo, 'src') });
-    // The host's Pi gets the registered workspaces (adapters/pi.ts): worktrees go under the one holding the repository.
+    // Worktrees go under the registered workspace holding the repository.
     const rpc = start(bin, { env: { PF_STATION_WORKSPACES: JSON.stringify([root]),
       GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.com' } });
     await rpc.idle();
 
-    // 1. An isolated agent: it runs in the worktree's copy of src/ on its branch, writes there; the parent is untouched.
     let from = await rpc.prompt('sa4 isolate');
     const [isolated] = rpc.toolEnds('Agent', from);
     assert.equal(isolated.isError, false, JSON.stringify(isolated.result));
@@ -81,7 +76,6 @@ for (const { bin, version } of pis) {
     assert.match(textOf(isolated.result), /^edited in the worktree/);
     assert.match(textOf(isolated.result), new RegExp(`Its git worktree was kept: ${worktree.path} \\(branch ${worktree.branch}`));
     assert.match(textOf(isolated.result), /untracked: src\/child\.txt/);
-    // What the child saw: its cwd and branch (bash), and the note in front of its task.
     const childRequests = requests.filter(request => !toolsOf(request).includes('Agent'));
     const bashResult = textOf((childRequests.find(request => (request.messages as Wire[]).some(message => message.role === 'tool'))!.messages as Wire[])
       .find(message => message.role === 'tool'));
@@ -89,7 +83,6 @@ for (const { bin, version } of pis) {
     const firstPrompt = textOf((childRequests[0].messages as Wire[]).find(message => message.role === 'user'));
     assert.match(firstPrompt, new RegExp(`^You work in an isolated git worktree of ${repo}: ${worktree.path}, on branch ${worktree.branch}`));
 
-    // 2. Resumed, it continues in the same worktree.
     from = await rpc.prompt('sa4 resume');
     const [resumed] = rpc.toolEnds('Agent', from);
     assert.equal(resumed.isError, false, JSON.stringify(resumed.result));
@@ -98,7 +91,6 @@ for (const { bin, version } of pis) {
     assert.equal(existsSync(join(repo, 'src', 'second.txt')), false);
     assert.match(textOf(resumed.result), /Changes: 2 untracked files\./);
 
-    // 3. An isolated agent that changes nothing leaves no worktree and no branch.
     from = await rpc.prompt('sa4 clean');
     const [clean] = rpc.toolEnds('Agent', from);
     assert.equal(clean.isError, false, JSON.stringify(clean.result));
@@ -106,7 +98,6 @@ for (const { bin, version } of pis) {
     assert.equal(existsSync(clean.result.details.worktree.path), false);
     assert.deepEqual(gitIn(repo, 'branch', '--list', '--format=%(refname:short)', 'polyforge/*').split('\n'), [worktree.branch]);
 
-    // 3b. A custom type whose file says `isolation: worktree` isolates without the argument (parsed by agent-files.ts).
     await mkdir(join(agentDir, 'polyforge', 'agents'), { recursive: true });
     await writeFile(join(agentDir, 'polyforge', 'agents', 'iso-writer.md'),
       '---\nname: iso-writer\ndescription: Writes in its own worktree\npi-tools: read, bash, write\nisolation: worktree\n---\nDo the task.\n');
@@ -120,12 +111,10 @@ for (const { bin, version } of pis) {
     assert.equal(gitIn(repo, 'status', '--porcelain'), '');
     const branches = [worktree.branch, typed.result.details.worktree.branch].sort();
 
-    // 4. input_files: a.txt (from the parent's cwd) is in front of the child's prompt.
     from = await rpc.prompt('sa4 inputs');
     const [inputs] = rpc.toolEnds('Agent', from);
     assert.equal(textOf(inputs.result), 'saw a.txt');
 
-    // 5. Tracked changes in the parent checkout refuse isolation, nothing made.
     writeFileSync(join(repo, 'README.md'), 'dirty\n');
     from = await rpc.prompt('sa4 isolate');
     const [dirty] = rpc.toolEnds('Agent', from);

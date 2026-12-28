@@ -1,5 +1,3 @@
-// `pf ops exclusive` against a running station: the gate is held for as long as the caller's connection, whatever
-// ends it, only the owner reaches it, and status and the tickets' cards say who holds it and who waits.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
@@ -47,7 +45,6 @@ async function station(t: { after(fn: () => Promise<void>): void }, server = 'ht
     } };
 }
 
-/** A process that asks for the gate and keeps its connection. */
 function caller(t: { after(fn: () => unknown): void }, socket: string, command: string) {
   const body = JSON.stringify({ command });
   const child = spawn(process.execPath, ['-e', 'const c = require("node:net").connect(process.argv[1]); c.write(process.argv[2]); c.resume(); setInterval(() => {}, 1000)',
@@ -113,7 +110,7 @@ test('a ticket whose test command waits for the gate says so on its card', T, as
   gate.release('step');
 });
 
-/** A station with one ticket at its sync step, over an AIHub where another ticket has the landing lock until `lock.taken` is false. */
+/** Another ticket has the landing lock until `lock.taken` is false. */
 async function queueing(t: Parameters<typeof station>[0] & Parameters<typeof recordingHub>[0]) {
   const lock = { taken: true }, asked = new Set<string>(), withdrawn: string[] = [];
   const hub = await recordingHub(t, ({ uri, body }) => {

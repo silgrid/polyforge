@@ -87,13 +87,11 @@ test('a first install that fails verification tears down what it started; a reru
   const f = fixture('install', '', B);
   f.platform.authReady = async () => false;
   assert.equal(await f.exec(), 'failed');
-  // The services the failed install started are stopped, not left running for the operator.
   assert.equal(f.disk.active, false);
   assert.equal(f.disk.hold, true);
   assert.deepEqual(f.calls.filter(x => x === 'stop'), ['stop', 'stop']);
   assert.equal(f.calls.includes('disable'), false);
   assert.equal(f.state.phase, 'stuck');
-  // A rerun starts from the install files, starts the services again, and commits.
   assert.equal(f.state.step, 'host-files');
   f.platform.authReady = async () => true;
   assert.equal(await f.exec(), 'committed');
@@ -115,7 +113,6 @@ test('a new install takes over the record a failed one left stuck, finishes and 
   assert.equal(await install('op_first'), 'failed');
   const stuck = readHostOp(hostDir);
   assert.equal(stuck.phase, 'stuck');
-  // The process that ran it is gone.
   writeFileSync(join(hostDir, 'host-op.json'), JSON.stringify({ ...stuck, bootId: 'another-boot' }));
   assert.equal(claimHostOp(hostDir, { id: 'op_upgrade', kind: 'upgrade', cmd: [], client: 'mac-app', from: A, to: B }).status, 'blocked');
   f.platform.authReady = async () => f.disk.active;
@@ -149,7 +146,6 @@ test('a readiness timeout carries the station engine refusal the station log rep
   const waits = f.journal.filter(x => x.ev === 'wait');
   assert.equal(waits.at(-1)?.detail, 'pf daemon: refusing to start: another station is listening on the default socket');
   assert.ok(waits.length >= 2 && waits[0]?.detail?.startsWith('page='));
-  // Without a station line of its own the timeout reports the probes alone.
   const quiet = fixture('install', '', B);
   quiet.platform.socketReady = async () => false;
   assert.equal(await quiet.exec(), 'failed');

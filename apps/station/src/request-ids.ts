@@ -2,7 +2,7 @@ import type { ServerResponse } from 'node:http';
 import { json, onAnswer } from './http.ts';
 import type { Data } from './http.ts';
 
-/** The answers kept for repeated writes, newest first out of the budget: at most this many… */
+/** Newest first out of the budget: at most this many answers… */
 export const maxKeptAnswers = 1000;
 /** …and at most this many characters of their JSON together. */
 export const maxKeptBytes = 2 * 1024 * 1024;
@@ -13,12 +13,10 @@ export type Answer = { status: number; value: Data | null };
 type Kept = { answer: Answer; size: number };
 
 /**
- * Writes by request ID (`Idempotency-Key`, README「Request IDs」): a page sends every write with an ID of its own and,
- * when the answer was lost (the connection dropped while the write ran), sends it again with the same ID. The first
- * request under a key runs; its answer is kept, and a repeat — also one that arrives while the first still runs — gets
- * that answer (`idempotent-replayed: true`) without running anything. An answer that says nothing ran (`accepted: false`
- * or `outcome: 'refused'`), one that set a cookie, or one written other than as JSON is not kept: the repeat runs. Kept
- * in memory only: a restarted service runs a repeat again.
+ * Writes by request ID (`Idempotency-Key`; service.md「Request IDs」): the page sends a write whose answer was lost again
+ * under the same ID, and the repeat gets the first one's answer without running anything. An answer that says nothing
+ * ran (`accepted: false`, `outcome: 'refused'`), one that set a cookie and one not written as JSON are not kept: the
+ * repeat runs. In memory only: a restarted service runs a repeat again.
  */
 export function createRequestIds({ entries = maxKeptAnswers, bytes = maxKeptBytes } = {}) {
   const kept = new Map<string, Kept>();
@@ -38,10 +36,7 @@ export function createRequestIds({ entries = maxKeptAnswers, bytes = maxKeptByte
   }
 
   return {
-    /**
-     * Runs `run` once per `key` (undefined: no key, it just runs). `failure` is the answer a thrown error is given (the
-     * server writes it), so a failed write is kept as well.
-     */
+    /** `failure` is the answer a thrown error is given (the server writes it), so a failed write is kept as well. */
     async run(key: string | undefined, res: ServerResponse, run: () => Promise<void>, failure: (error: unknown) => Answer): Promise<void> {
       if (key === undefined) return run();
       for (let first = running.get(key); first; first = running.get(key)) await first;

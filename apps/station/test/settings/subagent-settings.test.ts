@@ -17,7 +17,6 @@ import { settingsStation } from './settings-station.ts';
 import type { Pf } from '@polyforge/contract/host';
 
 const noop = () => {};
-// The settings fixture pf reads its CLI config under XDG_CONFIG_HOME (as assemble.ts passes it on).
 const configHome = await mkdtemp(join(tmpdir(), 'station-subagents-config-'));
 process.env.XDG_CONFIG_HOME ??= configHome;
 after(() => rm(configHome, { recursive: true, force: true }));
@@ -57,7 +56,7 @@ test('Pi defaults: on, 20, following the parent; nothing is written under HOME u
       { value: 'parent', label: '跟随父会话' }, { value: 'default', label: '主机默认回退链' }] },
   });
   assert.equal('issue' in snapshot, false);
-  // Following the parent needs no catalog (a catalog read starts a Pi probe).
+  // A catalog read starts a Pi probe.
   assert.equal(catalogReads(), 0);
   await assert.rejects(readdir(dataRoot), { code: 'ENOENT' });
 });
@@ -72,18 +71,16 @@ test('each save is kept per harness in the state directory and published to the 
   await service.write({ harness: 'pi', field: 'enabled', value: 'false' }, noop);
   assert.deepEqual(await published(), { subagents: { enabled: false, limit: 3, model: null } });
   assert.deepEqual(await saved(), { pi: { limit: 3, enabled: false } });
-  // A key this version does not know (a newer version's, a later harness section) is kept.
+  // As a newer version may write.
   await writeFile(join(state, 'subagent-settings.json'), JSON.stringify({ pi: { limit: 3, enabled: false, future: 1 }, claude: { x: true }, other: 2 }));
   await service.write({ harness: 'pi', field: 'enabled', value: 'true' }, noop);
   assert.deepEqual(await saved(), { pi: { limit: 3, enabled: true, future: 1 }, claude: { x: true }, other: 2 });
-  // Refused: out of bounds, not a field of that harness, malformed.
   for (const input of [
     { harness: 'pi', field: 'limit', value: '0' }, { harness: 'pi', field: 'limit', value: '33' }, { harness: 'pi', field: 'limit', value: '2.5' },
     { harness: 'pi', field: 'enabled', value: 'yes' }, { harness: 'pi', field: 'model', value: 'tier:default' },
     { harness: 'pi', field: 'model', value: 'fixture/swift' }, { harness: 'claude', field: 'limit', value: '33' },
     { harness: 'pi', field: 'nope', value: '1' }, { harness: 'pi', field: 'limit', value: 3 }, { harness: 'pi', field: 'limit' },
   ]) await assert.rejects(service.write(input, noop), { httpStatus: 400 }, JSON.stringify(input));
-  // A file that is not an object is moved aside by the next save.
   await writeFile(join(state, 'subagent-settings.json'), '{"pi":');
   assert.equal((await service.read(noop)).harnesses.pi.limit.value, 20);
   await service.write({ harness: 'pi', field: 'limit', value: '5' }, noop);
@@ -97,12 +94,11 @@ test('the host default chain resolves to its first Pi model the catalog lists; a
   const chain = await service.write({ harness: 'pi', field: 'model', value: 'default' }, noop);
   assert.deepEqual(chain.harnesses.pi.model.effective, { kind: 'chain', model: 'fixture/swift', label: 'Fast Model · fixture', thinking: 'high' });
   assert.deepEqual((await published()).subagents.model, { model: 'fixture/swift', thinking: 'high' });
-  // The chain changes (设置 → Harness → 默认值): a refresh republishes; a managed connection is named, never its key.
   await tiers({ default: ['claude:opus', 'pi:gone/model', 'pi:polyforge-12345678-1234-4234-8234-123456789abc/team-chat'] });
   await service.refresh();
   assert.deepEqual((await published()).subagents.model, { model: 'polyforge-12345678-1234-4234-8234-123456789abc/team-chat' });
   assert.equal(((await service.read(noop)).harnesses.pi.model.effective as any).label, 'Team Chat · 团队网关');
-  // Unconfigured (an older release's other rows are never read), no Pi model, none listed.
+  // An older release's other rows are never read.
   await tiers({});
   const unconfigured = await service.read(noop);
   assert.deepEqual(unconfigured.harnesses.pi.model.effective, { kind: 'fallback', reason: '主机默认回退链未配置，子代理沿用父会话的模型。' });
@@ -113,17 +109,15 @@ test('the host default chain resolves to its first Pi model the catalog lists; a
   await tiers({ default: ['pi:gone/model'] });
   assert.match(((await service.read(noop)).harnesses.pi.model.effective as any).reason, /都不在 Pi 的模型目录里/);
   assert.equal((await published()).subagents.model, null);
-  // An older release's tier choice is not converted: it reads as the default, the parent.
+  // An older release's tier choice is not converted: it reads as the default.
   await writeFile(join(state, 'subagent-settings.json'), JSON.stringify({ pi: { model: 'tier:strong' } }));
   assert.deepEqual((await service.read(noop)).harnesses.pi.model.effective, { kind: 'parent' });
   await assert.rejects(service.write({ harness: 'pi', field: 'model', value: 'tier:strong' }, noop), { httpStatus: 400 });
-  // Without a readable pf (no engine runs): the chain cannot be read, the choice falls back.
   await service.write({ harness: 'pi', field: 'model', value: 'default' }, noop);
   const noPf = create({ pf: withRegistry(offlinePf()) });
   const read = await noPf.read(noop);
   assert.equal(read.harnesses.pi.model.chainIssue, '无法读取主机默认回退链。');
   assert.match((read.harnesses.pi.model.effective as any).reason, /无法读取主机默认回退链/);
-  // Back to the parent.
   await service.write({ harness: 'pi', field: 'model', value: 'parent' }, noop);
   assert.deepEqual((await published()).subagents, { enabled: true, limit: 20, model: null });
 });

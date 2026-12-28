@@ -1,6 +1,4 @@
-// The AIHub 大盘's wire shapes (design v2 §13): what the host service's dashboard.ts answers and
-// the page's dashboard/ reads. A field the host does not have yet is absent, never a made-up value: the page shows its
-// placeholder from its own table (v2 §4).
+// A field the host does not have yet is absent, never a made-up value: the page shows its own placeholder.
 import type { ProjectMemberRow, ProjectRepoRow, ProjectRole, ProjectsMe } from './projects.ts';
 
 /**

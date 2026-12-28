@@ -3,58 +3,42 @@ import type { cli } from '@polyforge/contract/host';
 import type { Router } from '@polyforge/identity';
 import type { EngineLaunch } from './launch.ts';
 
-/** The exit codes of a station run (Go daemon/main.go; supervisor.NeedsOperatorExit). */
 export const ENGINE_EXIT = Object.freeze({
-  /** a clean shutdown */
   OK: 0,
-  /** a run error (the socket died, a Cell crashed) */
   FAILURE: 1,
-  /** a command line the vocabulary refuses */
   USAGE: 2,
-  /** a startup refusal only an operator can fix (configuration, identity, workspace, on-disk state; EX_CONFIG) */
+  /** A startup refusal only an operator can fix (EX_CONFIG). */
   NEEDS_OPERATOR: 78,
 } as const);
 
 /** The station's process-level inputs (never read from globals: tests pass a hermetic set). */
 export interface EngineOptions {
-  /** the station's environment (PF_DAEMON_SOCKET, POLYFORGE_DATA_DIR, PATH …); never expanded into a step's (D1b whitelist) */
+  /** PF_DAEMON_SOCKET, POLYFORGE_DATA_DIR, PATH …; never expanded into a step's environment. */
   env: Readonly<Record<string, string | undefined>>;
-  /** the home dir the default config, data dir and operator agent dir resolve under */
   home: string;
-  /** the working dir the relative --workflows-dir / --data-dir resolve against */
+  /** What the relative --workflows-dir and --data-dir resolve against. */
   cwd: string;
-  /** one stderr line ("daemon: …"), without the newline */
+  /** One stderr line, without the newline. */
   log(line: string): void;
-  /** the clock (default () => new Date()) */
   now?: () => Date;
   /** Read before starting any Cell; a persisted host operation keeps queued claims waiting for explicit resume. */
   hostPausedOnStart?: () => boolean;
-  /**
-   * GET /status?harnesses=1's provider (F3: apps/station harnesses.ts `statuses(cell)`, the one harness
-   * inventory, cut-list M4): one Cell's harness facts in the cli.HarnessStatus shape. null/absent = none injected —
-   * `harnesses` is then omitted (the dev entry injects none).
-   */
+  /** The harness facts of GET /status?harnesses=1, which omits `harnesses` without them. */
   harnesses?: ((cell: HarnessCell) => Promise<Record<string, cli.HarnessStatus>>) | null;
-  /**
-   * The owner's Pi variables (设置 › Harness › 环境变量, packages/settings/src/harness-env.ts
-   * piVariables), read at each pi step's and pi task's start and added under the names the station sets. null/absent =
-   * none (the dev entry injects none).
-   */
+  /** The owner's Pi variables (设置 › Harness › 环境变量), read at each pi step's and pi task's start. */
   piEnv?: (() => Readonly<Record<string, string>>) | null;
 }
 
-/** One Cell's current harness settings, read anew at every GET /status?harnesses=1 (F3 HarnessCell's shape). */
+/** Read anew at every GET /status?harnesses=1. */
 export interface HarnessCell {
-  /** the configured commands ('' = `pi` / `claude` on PATH); claudeBin is the live (reloaded) value */
+  /** '' = `pi` / `claude` on PATH; claudeBin is the reloaded value. */
   piBin: string;
   claudeBin: string;
-  /** the Cell's harness root (step-agent, step-agent-sessions) */
   harnessRoot: string;
-  /** '' for the default Cell */
+  /** '' for the default Cell. */
   profile: string;
 }
 
-/** A refused start (Go "pf daemon: refusing to start: …"): the message names the cause; exitCode is NEEDS_OPERATOR or FAILURE. */
 export class EngineRefusal extends Error {
   override readonly name = 'EngineRefusal';
   readonly exitCode: number;
@@ -64,30 +48,19 @@ export class EngineRefusal extends Error {
   }
 }
 
-/** The assembled station engine. */
 export interface EngineHost {
-  /** the station's Router: the socket face serves it; F1 calls `router.dispatch(req, identity)` in process */
   readonly router: Router;
-  /** the resolved socket path */
   readonly socket: string;
-  /** the resolved Host data dir */
   readonly dataDir: string;
-  /**
-   * Go Host.Run up to its serving point: the data-dir lock, every Cell started (default first — its failure rejects
-   * with EngineRefusal; a named Cell's isolates it), the socket bound (E0 listenStation), then every Cell's
-   * reconcile(), which wakes its butlers. Call once.
-   */
+  /** Call once. The default Cell's failure rejects with EngineRefusal; a named Cell's only isolates that Cell. */
   start(): Promise<void>;
-  /** Settles with the run's exit code (ENGINE_EXIT) once the run ended: a shutdown, the default Cell stopping, a dead socket. */
+  /** Settles once the run ended: a shutdown, the default Cell stopping, a dead socket. */
   readonly done: Promise<number>;
-  /** Stops every Cell (in parallel) and then the socket, in the W72 order. Idempotent: later callers wait for the first. */
+  /** Stops every Cell, then the socket. Idempotent: later callers wait for the first. */
   shutdown(cause: string): Promise<void>;
 }
 
-/**
- * Assembles the station engine from a launch (Go daemon.Main up to NewHost): the Host file set, the data-dir layout
- * gate, each Cell's config, engine and routes. Nothing listens and no Cell runs yet (start()). Throws EngineRefusal.
- */
+/** Throws EngineRefusal. Nothing listens and no Cell runs before start(). */
 export async function createEngine(launch: EngineLaunch, opts: EngineOptions, services?: StationServices): Promise<EngineHost> {
   const { assembleStation } = await import('./station.ts');
   if (services) return assembleStation(launch, opts, services);

@@ -1,5 +1,4 @@
-// The closed shape of a project's settings and the config-file validation combinators both the host config and
-// the host's project settings files use.
+// Both the host config and the host's project settings files are checked with these.
 import { candidateString, readCandidate } from './candidate.ts';
 
 export interface StepSettings {
@@ -95,7 +94,7 @@ export interface ConfigChecks {
   count: ConfigCheck;
 }
 
-/** The primitive value checks, with every refusal phrased in `reason`'s wording. */
+/** Every refusal is phrased in `reason`'s wording. */
 export function configChecks(reason = 'Invalid config.toml'): ConfigChecks {
   const text = (valid: (s: string) => boolean): ConfigCheck => (v, k) => configRequireValue(typeof v === 'string' && valid(v), k, reason);
   const nonblank = (s: string) => s.trim().length > 0;
@@ -105,7 +104,7 @@ export function configChecks(reason = 'Invalid config.toml'): ConfigChecks {
   return { text, nonblank, string, bool, count };
 }
 
-/** A list of unique canonical model candidates in `reason`'s wording. */
+/** Unique canonical model candidates. */
 export function configCandidateList(reason = 'Invalid config.toml'): ConfigCheck {
   return (value, key) => {
     const seen = new Set<string>();
@@ -170,7 +169,6 @@ export function defaultWorkflow(settings?: Pick<ProjectSettings, 'default_workfl
 
 const parse = configFields<ProjectSettings>(projectSettingsSchema('Invalid project settings'), [], 'Invalid project settings');
 
-/** Validates one project's settings object (without its hub binding). */
 export function parseProjectSettings(value: unknown, key = 'settings'): ProjectSettings {
   parse(value, key);
   return value as ProjectSettings;

@@ -19,7 +19,6 @@ const repoWorkflows = fileURLToPath(new URL('../../../workflows', import.meta.ur
 const version = '0.3.0-dev.20261211.1';
 const commit = 'a'.repeat(40);
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
-/** Every file of the service's pi-extensions tree outside its test/ directories, named as the package should. */
 async function piExtensionSources(dir = extensions, parent = 'station/pi-extensions') {
   const found = [];
   for (const item of await readdir(dir, { withFileTypes: true })) {
@@ -60,7 +59,6 @@ async function fixture(t) {
   await mkdir(join(web, 'assets'), { recursive: true });
   await mkdir(join(runtime, 'bin'), { recursive: true });
 
-  // The pf artifact's pf is the TS pf, bin/pf.mjs in the package: JavaScript the packager checks and asks its version.
   const pf = Buffer.from(`#!/usr/bin/env node\nprocess.stdout.write(JSON.stringify(${JSON.stringify({ version, commit })}) + '\\n');\n`);
   await writeFile(join(artifact, 'pf'), pf, { mode: 0o600 });
   const node = Buffer.from('release node\n');
@@ -107,7 +105,6 @@ async function extract(t, archive) {
 
 const members = archive => execFileSync('tar', ['-tf', archive], { encoding: 'utf8' }).trim().split('\n');
 
-/** A TCP port free on 127.0.0.1 now. */
 async function freePort() {
   const server = createServer();
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -145,7 +142,6 @@ test('the package carries pf, its Node, the station, the skills, the page and th
   ]) assert.ok(stationNames.includes(expected), expected);
   assert.deepEqual(stationNames.filter(name => name.startsWith('station/pi-extensions/')).sort(), (await piExtensionSources()).sort());
   assert.ok(names.every(name => !/\.test\.(?:ts|mjs)$|\.d\.mts$|(?:^|\/)(?:fixtures|test)\/|unrelated\.txt$/.test(name)));
-  // The service's TypeScript is inside station.mjs (build-station.mjs): only the Pi extensions are .ts.
   assert.deepEqual(stationNames.filter(name => name.endsWith('.ts') && !name.startsWith('station/pi-extensions/')), []);
   assert.deepEqual(stationNames.filter(name => name.startsWith('station/adapters/')), []);
   assert.deepEqual(names.filter(name => name.startsWith('workflows/')).sort(), ['workflows/_butler/common.md', 'workflows/_butler/ticket.md',
@@ -168,7 +164,6 @@ test('the package carries pf, its Node, the station, the skills, the page and th
   assert.equal((await stat(join(extracted, 'bin', 'pf.mjs'))).mode & 0o111, 0);
   assert.deepEqual(await readFile(join(extracted, NODE_ENTRY)), node);
   assert.equal((await stat(join(extracted, NODE_ENTRY))).mode & 0o111, 0o111);
-  // The output-format skill is the pf artifact's (the commit that built pf), beside the routing skill.
   assert.deepEqual(stationNames.filter(name => name.startsWith('station/skills/output-format/')), ['station/skills/output-format/SKILL.md']);
   assert.deepEqual(await readFile(join(extracted, 'station', 'skills', 'output-format', 'SKILL.md')), await readFile(join(formatSkill, 'SKILL.md')));
   assert.deepEqual(await readFile(join(extracted, 'station', 'skills', 'ticket-talk', 'SKILL.md')), await readFile(join(talk, 'SKILL.md')));
@@ -199,7 +194,6 @@ test('the package carries pf, its Node, the station, the skills, the page and th
     if (status !== 200) await delay(100);
   }
   assert.equal(status, 200, stderr);
-  // The stamp: the station's engine answers on its pf socket with bin/pf's own version.
   let answer = null;
   for (let i = 0; i < 100 && !answer; i++) {
     answer = await pfStatus(join(home, 'data', 'daemon.sock'));

@@ -1,33 +1,10 @@
-// gojson.ts — JSON as Go's encoding/json (v1) writes and reads it, over the
-// native JSON (JSON.stringify and
-// JSON.parse underneath). The descriptor (gotype.ts) says what a JS value
-// cannot: struct field order, omitempty, nil against empty, time.Time,
-// []byte, json.RawMessage and interface{}.
-//
-// - marshal = json.Marshal, marshalIndent = json.MarshalIndent, encodeLine =
-//   json.Encoder.Encode (a trailing newline; escapeHTML false is
-//   SetEscapeHTML(false)), indent = json.Indent, compact = the compaction a
-//   json.RawMessage gets inside Marshal.
-// - Strings are JSON.stringify's with Go's spelling on top: `<` `>` `&` as
-//   \u003c \u003e \u0026 unless escapeHTML is false, U+2028/U+2029 always
-//   escaped, a lone surrogate as \ufffd. A Uint8Array in a string slot is a Go
-//   string's raw bytes.
-// - Typed values follow their descriptor: undefined is the Go zero value;
-//   time.Time is RFC 3339 with nanoseconds, []byte base64. An untyped value
-//   (go.any) is Go's interface{}: number → float64, a plain object or a Map →
-//   map (keys in code point order, as Go sorts the UTF-8 bytes), an
-//   OrderedObject in its own order, a GoTyped by its type, a GoRawJSON
-//   compacted, a Date a time.Time, a Uint8Array []byte. NaN and ±Infinity
-//   are an error, as in Go.
-// - decode = json.Unmarshal into a typed value: unknown fields dropped; an
-//   exact, then a case-insensitive field match; null leaves a non-nilable
-//   field as it was and makes a nilable one nil, a null map element is the
-//   element's zero; integers must be integer literals in int64/uint64 range
-//   (beyond 2^53 a bigint), floats finite; times valid RFC 3339; []byte
-//   base64; interface{} gets plain objects and float64 numbers; a
-//   RawMessage keeps its source text. A duplicate key decodes into the value
-//   already there (struct, pointer target and slice elements merge, a map
-//   keeps its other entries).
+// JSON as Go's encoding/json (v1) writes and reads it; the descriptor (gotype.ts) says what a JS value cannot.
+// Writing: undefined is the zero value, NaN and ±Infinity are errors, and a Uint8Array in a string slot is a Go
+// string's raw bytes. An untyped value (go.any) is Go's interface{}: a plain object or a Map is a map with sorted keys,
+// an OrderedObject keeps its order, a GoTyped follows its type.
+// Reading: unknown fields are dropped, a field name matches exactly, then case-insensitively, and null leaves a
+// non-nilable field as it was. An integer beyond 2^53 is a bigint. A duplicate key decodes into the value already
+// there: a struct, a pointer target and slice elements merge, a map keeps its other entries.
 
 import { byteText, GoRawJSON } from '@polyforge/kernel';
 import { GoTyped, OrderedObject, type GoField, type GoType } from './gotype.ts';
@@ -48,7 +25,7 @@ export class GoJSONError extends Error {
 export const GO_ZERO_TIME = '0001-01-01T00:00:00Z';
 
 const u4 = (c: string) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0');
-// over JSON.stringify's output: an escaped backslash is passed over, a lone surrogate's escape is \ufffd
+// Over JSON.stringify's output: an escaped backslash is passed over, a lone surrogate's escape becomes \ufffd.
 const GO_ESCAPES = /\\\\|\\ud[89a-f][0-9a-f]{2}|[<>&\u2028\u2029]/g;
 const GO_ESCAPES_NO_HTML = /\\\\|\\ud[89a-f][0-9a-f]{2}|[\u2028\u2029]/g;
 const goEscape = (m: string) => (m === '\\\\' ? m : m.length > 1 ? '\\ufffd' : u4(m));
@@ -67,9 +44,8 @@ function formatFloat(n: number): string {
 const RFC3339 = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:\d{2})$/;
 
 /**
- * A time.Time as encoding/json writes it (time.RFC3339Nano: fraction
- * without trailing zeros, Z for a zero offset). A string is read as
- * RFC 3339 and normalized; a Date is UTC with millisecond precision.
+ * As time.RFC3339Nano: the fraction without trailing zeros, Z for a zero offset. A string is read as RFC 3339 and
+ * normalized; a Date is UTC with millisecond precision.
  */
 export function formatTime(v: string | Date): string {
   if (v instanceof Date) {
@@ -95,7 +71,6 @@ export function formatTime(v: string | Date): string {
   return `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}${frac ? '.' + frac : ''}${zone}`;
 }
 
-/** base64.StdEncoding (padded), as encoding/json writes []byte. */
 const base64 = (b: Uint8Array) => Buffer.from(b.buffer, b.byteOffset, b.byteLength).toString('base64');
 
 function typeErr(t: GoType, v: unknown): GoJSONError {
@@ -158,7 +133,7 @@ export function encodeDocument(v: unknown, h = true): string {
   return encMap(v, h, (x) => encodeDocument(x, h));
 }
 
-/** Go's isEmptyValue (omitempty). */
+/** Go's rule for omitempty. */
 function isEmpty(t: GoType, v: unknown): boolean {
   switch (t.kind) {
     case 'string':
@@ -245,17 +220,15 @@ function enc(t: GoType, v: unknown, h: boolean): string {
   }
 }
 
-/** json.Marshal. */
 export function marshal<T>(t: GoType<T>, v: T, opts: GoEncodeOptions = {}): string {
   return enc(t, v, opts.escapeHTML ?? true);
 }
 
-/** json.MarshalIndent. */
 export function marshalIndent<T>(t: GoType<T>, v: T, prefix: string, ind: string, opts: GoEncodeOptions = {}): string {
   return indent(marshal(t, v, opts), prefix, ind);
 }
 
-/** json.Encoder.Encode (with SetEscapeHTML and SetIndent): one value and a newline. */
+/** One value and a newline. */
 export function encodeLine<T>(t: GoType<T>, v: T, opts: GoEncodeOptions & { prefix?: string; indent?: string } = {}): string {
   const s = marshal(t, v, opts);
   return (opts.prefix || opts.indent ? indent(s, opts.prefix ?? '', opts.indent ?? '') : s) + '\n';
@@ -305,16 +278,12 @@ export function compact(src: string, escapeHTML = true): string {
   return escapeHTML ? out.replace(/[<>&\u2028\u2029]/g, u4) : out;
 }
 
-// ---- parsing ---------------------------------------------------------------
-
 type Span = [number, number];
 const INT_LITERAL = /^-?(?:0|[1-9]\d*)$/;
 
 /**
- * A JSON text (JSON.parse has judged it) as Go sees it: an object is an
- * OrderedObject (its key order kept), an integer literal outside the safe
- * range a bigint; spans keeps each container's members' source spans (what
- * a RawMessage keeps).
+ * A JSON text JSON.parse has judged, as Go sees it: an object is an OrderedObject, an integer literal outside the safe
+ * range a bigint. `spans` keeps each container's members' source spans, what a RawMessage keeps.
  */
 class Tree {
   readonly spans = new WeakMap<object, Span[]>();
@@ -374,20 +343,16 @@ class Tree {
 }
 
 /**
- * Parse JSON keeping what Go wrote: an object is an OrderedObject (its
- * key order kept), an integer literal outside the safe range a bigint.
- * marshal(go.any, parseOrdered(s)) reproduces a Go-written s.
+ * An object is an OrderedObject, an integer literal outside the safe range a bigint: marshal(go.any, parseOrdered(s))
+ * reproduces a Go-written s.
  */
 export function parseOrdered(text: string): unknown {
   return new Tree(text).top().value;
 }
 
 /**
- * The top-level members of a JSON object as raw spans, one json.RawMessage
- * per member: the replies that embed JSON which must not be re-encoded (the
- * claim and memory replies). The parser validates the document and reads
- * the names; only the value spans are needed. A null document has none
- * ({}), a non-object is a loud failure.
+ * The top-level members as raw spans, for the replies that embed JSON which must not be re-encoded (the claim and
+ * memory replies). A null document has none; a non-object is a loud failure.
  */
 export function rawMembers(source: string): Record<string, GoRawJSON> {
   const doc = parseOrdered(source);
@@ -407,21 +372,20 @@ export function rawMembers(source: string): Record<string, GoRawJSON> {
   return result;
 }
 
-/** The lenient `_ = json.Unmarshal(raw, &s)` read of one member: the string, a null left out (undefined), another kind Go's unmarshal error. */
+/** Go's lenient read of one member: a null is left out (undefined), another kind is Go's unmarshal error. */
 export function replyString(value: unknown): string | undefined {
   if (value == null) return undefined;
   if (typeof value !== 'string') throw new Error('json: cannot unmarshal ' + (Array.isArray(value) ? 'array' : typeof value) + ' into Go value of kind string');
   return value;
 }
 
-/** The lenient `_ = json.Unmarshal(raw, &n)` read of one int64 member: the integer, a null left out (undefined), anything else a loud failure. */
+/** Go's lenient read of one int64 member: a null is left out (undefined), anything else is a loud failure. */
 export function replyCount(value: unknown): bigint | number | undefined {
   if (value == null) return undefined;
   if ((typeof value === 'bigint' || typeof value === 'number' && Number.isInteger(value)) && BigInt.asIntN(64, BigInt(value)) === BigInt(value)) return value;
   throw new Error('expected a signed integer');
 }
 
-/** json.Unmarshal into a value of type t (see the file comment). */
 export function decode<T>(t: GoType<T>, text: string): T {
   const p = new Tree(text);
   const { value, span } = p.top();

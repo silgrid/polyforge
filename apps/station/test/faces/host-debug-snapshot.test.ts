@@ -1,7 +1,6 @@
 // carries: packages/host/src/debug-snapshot.ts apps/station/src/event-stream.ts packages/session/src/host.ts packages/files/src/workspace-shell.ts apps/station/src/station.ts packages/contract/src/debug.ts
-// The 调试 panel's snapshot (GET /api/workstation/debug, README「调试快照」): who may read it, what it says, and that
-// reading it changes nothing — no session host made, no adapter or pf called (of a runtime only its in-memory options()),
-// no file written, no frame sent, no timer.
+// Reading the snapshot changes nothing: no session host made, no adapter or pf called (of a runtime only its in-memory
+// options()), no file written, no frame sent, no timer.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
@@ -25,7 +24,6 @@ type Frame = { type?: string; id?: string; channel?: string; event?: Record<stri
 const password = 'debug-snapshot-fixture';
 const canary = 'CANARY-7f3a';
 
-/** Every call the service makes into an adapter, its runtimes and its pf, by name. */
 function counted<T extends object>(target: T, calls: Map<string, number>, prefix: string): T {
   return new Proxy(target, {
     get(object, key, receiver) {
@@ -113,7 +111,6 @@ async function fixture(t: TestContext) {
   const prompt = async (cookie: string, id: string, message: string) => {
     assert.equal((await post(`/api/agent/${id}`, { type: 'prompt', message }, cookie)).status, 200);
   };
-  /** One page's stream: its id and its frames, heartbeats skipped. */
   async function page(cookie: string) {
     const controller = new AbortController();
     streams.push(controller);
@@ -147,7 +144,6 @@ async function fixture(t: TestContext) {
   return { origin, root, state, workspace, calls, post, get, login, session, prompt, page, snapshot };
 }
 
-/** Every entry under `dir`: a file's size, mtime and sha256, a directory's entries and mtime. */
 async function tree(dir: string, into = new Map<string, string>()): Promise<Map<string, string>> {
   const info = await stat(dir);
   const entries = await readdir(dir, { withFileTypes: true });
@@ -193,11 +189,9 @@ test('reading the snapshot 20 times changes nothing: no host made, no adapter or
     for (let i = 0; i < 20; i++) answers.push((await snapshot(cookie, `?stream=${mine.id}`)).value);
   } finally { t.mock.restoreAll(); }
 
-  // The runtime's options() is its in-memory report (the row's runtimeBusy), one per read.
   assert.deepEqual(Object.fromEntries(calls), { 'runtime.options': 20 }, 'no adapter or pf call, of the runtime only options()');
   assert.deepEqual(started, [], 'no timer started by the service');
   for (const answer of answers) {
-    // Only the used session has a host; reading never makes one for the unused one.
     assert.deepEqual(answer.sessions.rows.map(row => row.id), [used]);
     assert.equal(answer.sessions.omitted, 0);
     assert.ok(!answer.sessions.rows.some(row => row.id === unused));
@@ -206,7 +200,6 @@ test('reading the snapshot 20 times changes nothing: no host made, no adapter or
   }
   assert.deepEqual(await tree(state), before, 'the state directory is as it was');
   assert.deepEqual(await readFile(join(state, 'auth-sessions.json')), auth);
-  // Neither stream got a frame meanwhile (heartbeats aside).
   for (const stream of [mine, other]) {
     const frame = await Promise.race([stream.next(), delay(300).then(() => 'none' as const)]);
     assert.equal(frame, 'none');
@@ -261,10 +254,8 @@ test("the login's own streams, the page's marked self; another login's only coun
   for (const secret of [first.id, second.id, foreign.id, cookie.split('=')[1], otherCookie.split('=')[1]]) {
     assert.ok(!text.includes(secret), 'no stream id or login token in the answer');
   }
-  // Another login's stream named: nothing is self.
   const named = (await snapshot(cookie, `?stream=${foreign.id}`)).value;
   assert.deepEqual(named.streams.mine.map(stream => stream.self), [false, false]);
-  // A closed stream leaves the list.
   first.close();
   await delay(100);
   assert.equal((await snapshot(cookie)).value.streams.mine.length, 1);
@@ -277,7 +268,6 @@ test('maintenance reads as such while its lease holds, and reading keeps the lea
     headers: { 'content-type': 'application/json', origin, cookie }, body: JSON.stringify({ action }) });
   assert.equal((await lease('enter')).status, 200);
   for (let i = 0; i < 3; i++) assert.equal((await snapshot(cookie)).value.service.maintenance, true);
-  // Still held: a write is refused.
   const write = await fetch(`${origin}/api/client-state`, { method: 'PATCH',
     headers: { 'content-type': 'application/json', origin, cookie }, body: JSON.stringify({ theme: 'dark' }) });
   assert.equal(write.status, 409);
@@ -296,7 +286,6 @@ test('a session row says where its runtime and turn stand, by state, from the ho
   };
   assert.equal(await rowOf(), undefined, 'a session never used has no row');
 
-  // Its runtime starting: the prompt waits.
   const gate = Promise.withResolvers<void>();
   startGate = gate.promise;
   t.after(() => { startGate = undefined; gate.resolve(); });
@@ -312,7 +301,6 @@ test('a session row says where its runtime and turn stand, by state, from the ho
   assert.deepEqual([current.locked, current.runtimeBusy], [true, false]);
   assert.equal(current.lastExit, null);
 
-  // Started: the turn runs and streams; a watch counts.
   gate.resolve();
   startGate = undefined;
   await delay(100);
@@ -327,7 +315,6 @@ test('a session row says where its runtime and turn stand, by state, from the ho
   assert.equal(current.lastEvent?.type, 'message_start');
   assert.ok(current.journal.head >= 3 && current.journal.kept === current.journal.head && current.journal.bytes > 0);
 
-  // It settles; the next prompt kills the runtime.
   held.get(id)!({ type: 'agent_settled' });
   await delay(50);
   current = (await rowOf())!;
@@ -374,7 +361,6 @@ test('the stream counts: opened, refused at 64, cut for a backlog; the self mark
   assert.equal(view.refused, 1);
   assert.equal(view.cut, 0);
   assert.deepEqual(view.mine.map(stream => stream.self), [false, false]);
-  // A stream that cannot take a frame more is cut; it leaves the list.
   responses[0].backlog = 4 * 1024 * 1024;
   events.broadcast({ type: 'host-memory' });
   view = events.debug('mine', undefined);

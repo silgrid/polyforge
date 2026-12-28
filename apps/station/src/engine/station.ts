@@ -28,16 +28,13 @@ import { ENGINE_EXIT, EngineRefusal, type EngineHost, type EngineOptions } from 
 import type { EngineLaunch } from './launch.ts';
 import { ENGINE_ROUTES, type HarnessProvider, type HostView } from './status.ts';
 
-/**
- * Every row the station serves: the modules' tables in registration order (Station#register attaches each with its
- * module's dependencies). The route set's one declaration; test/engine/routes.test.ts pins it.
- */
+/** The route set's one declaration, in registration order; test/engine/routes.test.ts pins it. */
 export const STATION_ROUTES: readonly RoutePattern[] = Object.freeze([...HUBS_ROUTES, ...ANALYSIS_ROUTES, ...REVIEW_ROUTES, ...executionRoutes, ...ENVS_ROUTES, ...ENGINE_ROUTES]);
 
-/** Go cellStartBound: how long the Host waits for one Cell to reach its serving point. */
+/** How long the Host waits for one Cell to reach its serving point. */
 export const hubStartBoundMs = 60_000;
 
-/** Go retiredEnvWarnings: a retired harness variable set to a value differing from what the station resolved. */
+/** Retired harness variables whose value differs from what the station resolved. */
 function retiredEnvWarnings(env: EngineOptions['env'], harnessRoot: string, dataDir: string, operatorAgentDir: string, home: string): string[] {
   const out: string[] = [];
   const clean = (p: string): string => resolve('/', p).replace(/\/+$/, '') || '/';
@@ -52,7 +49,7 @@ function retiredEnvWarnings(env: EngineOptions['env'], harnessRoot: string, data
   return out;
 }
 
-/** Go stampServedLayout: on a migrated data dir, close the cell-layout rollback window before any Cell writes. */
+/** On a migrated data dir, closes the cell-layout rollback window before any Cell writes. */
 async function stampServedLayout(dataDir: string, now: Date): Promise<void> {
   try {
     await stat(join(dataDir, MigrationDirName));
@@ -64,7 +61,6 @@ async function stampServedLayout(dataDir: string, now: Date): Promise<void> {
     await stat(path);
     return;
   } catch {
-    // not stamped yet
   }
   try {
     await mkdir(dirname(path), { recursive: true, mode: 0o755 });
@@ -74,13 +70,11 @@ async function stampServedLayout(dataDir: string, now: Date): Promise<void> {
   }
 }
 
-/** One registry entry's Cell as its engine (the Router's Cell objects are CellEngines). */
 function engineOf(hub: unknown): HubEngine {
   if (!(hub instanceof HubEngine)) throw new Error('the station routed a request to an object that is not one of its Cells');
   return hub;
 }
 
-/** The assembled station (Go Host). */
 class Station implements EngineHost {
   readonly router: Router;
   readonly socket: string;
@@ -134,7 +128,6 @@ class Station implements EngineHost {
     return this.#opts.now?.() ?? new Date();
   }
 
-  /** Every module's rows on the one Router (STATION_ROUTES, in its order). */
   #register(): void {
     const r = this.router;
     for (const row of HUBS_ROUTES) {
@@ -196,7 +189,6 @@ class Station implements EngineHost {
     }
   }
 
-  /** What a Cell's environment deploys read (the routes behind `pf ops envs` and a step's env.deploy). */
   #envsContext(c: unknown): EnvsContext {
     const e = engineOf(c);
     return {
@@ -228,12 +220,10 @@ class Station implements EngineHost {
     };
   }
 
-  /** Go servingDaemons: the serving Cells in registry order. */
   #serving(): HubEngine[] {
     return this.#registry.serving().map(engineOf);
   }
 
-  /** What every Cell reads off the Host. */
   services(): HostServices {
     return {
       hubTransport: httpTransport,
@@ -280,7 +270,7 @@ class Station implements EngineHost {
         this.#registry.install({ profile, file, hub: null, invalid: `load failure: ${(err as Error).message}`, removed: false });
       }
     }
-    // a machine id names one Cell: a named Cell sharing one with another Cell is invalid
+    // A machine id names one Cell: a named Cell sharing one with another Cell is invalid.
     const byID = new Map<string, string[]>();
     for (const e of this.#registry.sorted()) {
       if (e.hub === null) continue;
@@ -344,7 +334,6 @@ class Station implements EngineHost {
     } finally { clearTimeout(timer); }
   }
 
-  /** Go Host.Run up to serving: the data-dir guard, the served-layout stamp, the Cells (default first), the socket, the Cells' reconcile(). */
   async start(): Promise<void> {
     if (this.#started) throw new Error('the station was started already');
     this.#started = true;
@@ -371,7 +360,7 @@ class Station implements EngineHost {
             this.#registry.install({ ...e, hub: null, invalid: `load failure: ${(err as Error).message}` });
           }
         }
-        // a shutdown that arrived meanwhile (a signal during startup) leaves nothing to serve
+        // A shutdown that arrived meanwhile (a signal during startup) leaves nothing to serve.
         if (this.#shutdown !== null) throw new EngineRefusal('the station shut down during its startup', ENGINE_EXIT.OK);
       };
       await eachHub(c => this.#startHub(c, false));
@@ -379,7 +368,7 @@ class Station implements EngineHost {
       // Not through #connection(): it refuses during a shutdown, which must still end 0.
       await eachHub(async c => this.#connections.get(c.profile)?.reconcile());
     } catch (err) {
-      // a shutdown closes the socket itself, and a second close rejects
+      // A shutdown closes the socket itself, and a second close rejects.
       if (this.#shutdown === null) await this.#server?.close();
       await this.#shutdownHubs('default Cell start failure or socket refused');
       this.#lock.release();
@@ -390,7 +379,6 @@ class Station implements EngineHost {
     log(`daemon: Host serving ${this.#serving().length} Cell(s) on ${this.socket}`);
   }
 
-  /** Go shutdownCells: every live Cell's shutdown in parallel, each bounded. */
   async #shutdownHubs(cause: string): Promise<void> {
     await Promise.all(this.#serving().map(async (c) => {
       await this.#stopHub(c, cause);
@@ -411,12 +399,11 @@ class Station implements EngineHost {
   }
 }
 
-/** The host's data dir: the engine's Cells and the host's custom workflows live under it. */
+/** The engine's Cells and the host's custom workflows live under it. */
 export function hostDataDir(launch: EngineLaunch, opts: Pick<EngineOptions, 'cwd' | 'env' | 'home'>): string {
   return resolve(opts.cwd, launch.dataDir || defaultDataDir(opts.home, { ...opts.env, HOME: opts.home }));
 }
 
-/** Go daemon.Main's assembly half, up to NewHost (see createEngine). */
 export async function assembleStation(launch: EngineLaunch, opts: EngineOptions, services: StationServices): Promise<EngineHost> {
   const env = { ...opts.env, HOME: opts.home };
   const cfgPath = launch.config ? resolve(opts.cwd, launch.config) : defaultConfigPath(env);

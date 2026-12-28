@@ -1,13 +1,11 @@
-// Versions: a release's (a Bundle, an image, the Mac app, a channel payload) and the order of any dotted version (the
-// tools the host installs, a harness). A Polyforge release orders by release-order.mjs (X.dev.N before X), never by
-// compareVersions.
+// A Polyforge release orders by release-order.mjs (X.dev.N before X), never by compareVersions, which orders any other
+// dotted version (the tools the host installs, a harness).
 import { compareReleaseVersions, parseReleasePayloadVersion, parseReleaseTag } from './release-order.mjs';
 
 export { compareReleaseVersions, parseReleasePayloadVersion, parseReleaseTag };
 
 export const UPDATE_CHANNELS = ['release', 'rc'] as const;
 export type UpdateChannel = typeof UPDATE_CHANNELS[number];
-/** The public channels a user can pick from, plus the internal development channel. */
 export type ChannelName = UpdateChannel | 'dev';
 export const DEFAULT_UPDATE_CHANNEL: UpdateChannel = 'rc';
 export const isUpdateChannel = (value: unknown): value is UpdateChannel => UPDATE_CHANNELS.includes(value as UpdateChannel);
@@ -21,7 +19,6 @@ export function channelsFrom(name: ChannelName): ChannelName[] {
 // X.Y.Z-dev.YYYYMMDD.N: a development build's date and sequence number.
 const DEV_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-dev\.(\d{8})\.([1-9]\d*)$/;
 
-/** Whether `version` is a development channel version X.Y.Z-dev.YYYYMMDD.N. */
 export function isDevVersion(version: string): boolean {
   return DEV_VERSION.test(version);
 }
@@ -84,7 +81,6 @@ export function clientMinVersion(version: string): string {
   return parsed && parsed.dev !== null ? parsed.base : version;
 }
 
-/** The order of two host package versions, ordinary releases and development versions alike: the release order. */
 export function compareHostVersions(left: string, right: string): -1 | 0 | 1 {
   if (!parseHostVersion(left) || !parseHostVersion(right)) throw new TypeError('Expected two host package versions');
   return compareReleaseVersions(left, right);

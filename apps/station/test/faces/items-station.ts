@@ -1,14 +1,9 @@
-// The station the work-item route tests run against (test/station-fake.ts): the AIHub's work items (the summary list,
-// one work item, a create) and the engine rows of one Cell (ops status, tasks, watch, transcript, override,
-// analysis). Each answer comes from `replies`, most specific first — `<profile>/<key>/<target>`, `<profile>/<key>`,
-// `<key>/<target>`, `<key>` — else from `baseline`; a reply is `{json}`, `{refuse: [code, detail, extra?]}` (a typed
-// refusal), `{status, text}` (a body that is no JSON), `{delay}` before it, `{never: true}` (no answer) and, for the
-// queue, `pageless` (an AIHub that predates paging). The queue pages its `json.items` the way AIHub does: only the
-// asked status, created_at DESC, past `after`, at most `limit`, the summary row, next_cursor naming the last row.
-//
-// The log names each request by the pf verb whose op makes it, with that verb's values in their order — e.g. the
-// summary list read `['queue', '--project', p, '--summary', '--status', s, '--limit', n, '--after', c]` — so a test
-// states which reads and writes a page made; `stdins` holds a file create's body.
+// An answer comes from `replies`, most specific first (`<profile>/<key>/<target>`, `<profile>/<key>`, `<key>/<target>`,
+// `<key>`), else from `baseline`. A reply is `{json}`, `{refuse: [code, detail, extra?]}`, `{status, text}` (a body
+// that is no JSON), `{delay}` before it, `{never: true}` (no answer) or, for the queue, `pageless` (an AIHub that
+// predates paging). The queue pages its `json.items` as AIHub does.
+// The log names each request by the pf verb whose op makes it, with that verb's values in their order, so a test states
+// which reads and writes a page made; `stdins` holds a file create's body.
 import { setTimeout as delay } from 'node:timers/promises';
 import { fakeStation, ok, refuse } from '../station-fake.ts';
 import type { FakeCell, FakeReply, FakeRequest, FakeStation } from '../station-fake.ts';
@@ -52,7 +47,6 @@ export function workItemsStation(root: string, cells: Record<string, FakeCell>, 
     const ref = decodeURIComponent(req.path.split('/')[4]!);
     return answer(req, 'file note list', ref, ['file', 'note', 'list', ref]);
   });
-  /** One queue page: `pf queue` summary rows, or the full list (the brief search) with content and attrs. */
   function queueAnswer(req: FakeRequest, summary: boolean) {
     const q = req.query;
     const project = q.get('project') ?? '';
@@ -73,7 +67,7 @@ export function workItemsStation(root: string, cells: Record<string, FakeCell>, 
       return { ...json, items, total: items.length, ...(reply.pageless ? {} : { next_cursor: next }) };
     });
   }
-  // registered after the item row: the summary path matches its pattern too, and the latest registration wins
+  // Registered after the item row: the summary path matches its pattern too, and the latest registration wins.
   s.hub('GET', '/api/v1/work-items/summary', req => queueAnswer(req, true));
   s.hub('GET', '/api/v1/work-items', req => req.query.has('milestone') || req.query.has('attr')
     ? answer(req, 'list', req.query.get('milestone') ?? req.query.get('attr') ?? '', ['list'])
@@ -103,7 +97,6 @@ export function workItemsStation(root: string, cells: Record<string, FakeCell>, 
     return answer(req, 'override write', req.params.wi!, ['override', req.params.wi!, `--step=${body.step}`, flag]);
   });
   s.route('POST', '/jobs/{wi}/claim', req => answer(req, 'claim', req.params.wi!, ['submit', req.params.wi!]));
-  // a confirm's one PATCH of the work item (ready, a version ticket's release lane bound)
   s.hub('PATCH', '/api/v1/work-items/{wi}', req => answer(req, 'door', '', ['resume', req.path.split('/')[4]!]));
 
   s.hub('POST', '/api/v1/work-items/{wi}/wrap', req => answer(req, 'wrap', '', ['wrap', req.path.split('/')[4]!]));

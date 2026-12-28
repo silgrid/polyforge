@@ -26,7 +26,6 @@ async function fixture(t: { after(fn: () => unknown): void }) {
   const dataRoot = join(root, 'home', '.pi', 'agent', 'polyforge');
   await Promise.all([mkdir(state), mkdir(cwd)]);
   const station = settingsStation(cwd, join(root, 'config'));
-  // The host default chain: a Pi and a Claude candidate.
   station.state({ limit: 2, tiers: { default: ['pi:fixture/swift:high', 'claude:opus:high'] } });
   const service = createSubagentSettings({ state, file: configFile(station.pf.configPath), dataRoot, catalog: async () => catalog, claudeCatalog: async () => claudeCatalog });
   const file = (name: string) => readFile(join(dataRoot, 'agents', `${name}.md`), 'utf8');
@@ -68,23 +67,18 @@ test('create, list, edit (unknown keys kept), rename and delete a type; each cha
     pi: { label: 'Pi', model: '主机默认回退链 → fixture/swift' },
     claude: { label: 'Claude Code', model: '主机默认回退链 → Opus' },
   });
-  // Pi resolves the chain through settings.json; Claude gets the compiled definition.
   assert.deepEqual((await published()).subagents.default, { model: 'fixture/swift', thinking: 'high' });
   assert.deepEqual(await compiled(), { reviewer: { description: 'Reviews a change', prompt: 'You review code.', tools: ['Read', 'Grep', 'Glob'], model: 'opus' } });
 
-  // Edit by hand (a key of another tool), then from the page: the key stays.
   await writeFile(join(dataRoot, 'agents', 'reviewer.md'), (await file('reviewer')).replace('---\n\n', 'color: blue\n---\n\n'));
-  // The chain now holds only a Pi model the catalog does not list.
   station.state({ limit: 2, tiers: { default: ['pi:fixture/gone'] } });
   await service.writeType({ action: 'save', previous: 'reviewer', type: { ...reviewer, claudeTools: null, isolation: 'worktree' } }, noop);
   assert.match(await file('reviewer'), /isolation: worktree\ncolor: blue\n---/);
   let snapshot = await service.read(noop);
   assert.deepEqual(snapshot.types.items[0].harnesses, { pi: { label: 'Pi', model: '主机默认回退链：没有可用的 Pi 模型，沿用父会话的模型' } });
   assert.deepEqual((await published()).subagents.default, null);
-  // No Claude type left: the --agents file goes.
   await assert.rejects(readFile(join(dataRoot, 'claude-agents.json')), { code: 'ENOENT' });
 
-  // Rename keeps the unknown keys and removes the old file; a rename onto another type is refused.
   await service.writeType({ action: 'save', previous: 'reviewer', type: { ...reviewer, name: 'critic', model: 'parent' } }, noop);
   assert.deepEqual((await readdir(join(dataRoot, 'agents'))).sort(), ['critic.md']);
   assert.match(await file('critic'), /color: blue/);

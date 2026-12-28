@@ -26,12 +26,11 @@ interface EventDetail {
   detail?: string;
   code?: string;
 }
-/** What a run's append takes: a progress event (step defaults to the current one). */
+/** `step` defaults to the current one. */
 export interface HostOpProgress extends EventDetail {
   ev: 'start' | 'skip' | 'done' | 'wait' | 'fail';
   step?: string;
 }
-/** What a run's finish takes: the operation is over. */
 export interface HostOpTerminal extends EventDetail {
   ev: 'committed' | 'rolled-back' | 'failed';
 }

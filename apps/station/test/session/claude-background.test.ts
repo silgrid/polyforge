@@ -22,7 +22,6 @@ async function root(t: TestContext) {
   return { dir, workspace };
 }
 
-/** A runtime whose events the test speaks; it reads task output, stops tasks and moves agents as the Claude adapter's do. */
 function stubAdapter(calls: string[]) {
   let input: RuntimeInput | undefined;
   const adapter: Adapter = {
@@ -58,7 +57,7 @@ function stubAdapter(calls: string[]) {
   return { adapter, emit: (event: Event) => input!.onEvent(event) };
 }
 
-/** Claude's sidecar of one sub-agent beside the session's transcript, under `config`. */
+/** Beside the session's transcript, under `config`. */
 async function sidecar(config: string, sessionId: string, rows: object[], meta: object | undefined = { agentType: 'general-purpose', toolUseId: 'toolu_late' }) {
   const project = join(config, 'projects', '-work');
   const dir = join(project, sessionId, 'subagents');
@@ -121,7 +120,6 @@ test('/api/sessions/:id/background/:taskId/(transcript|output|stop|detach) for a
   const { sessionId } = await (await send('/api/agent/new', { type: 'ensure_session', harness: 'claude', cwd: workspace })).json() as { sessionId: string };
   await sidecar(join(home, '.claude'), sessionId, sidecarRows(sessionId));
 
-  // Without the host login: 401, nothing read or stopped.
   for (const [part, method] of [['transcript', 'GET'], ['output', 'GET'], ['stop', 'POST'], ['detach', 'POST']] as const) {
     const reply = await fetch(new URL(route(sessionId, agentId, part), origin), { method });
     assert.equal(reply.status, 401, part);
@@ -133,12 +131,10 @@ test('/api/sessions/:id/background/:taskId/(transcript|output|stop|detach) for a
   assert.equal(body.agentId, agentId);
   assert.equal(body.subagentType, 'general-purpose');
   assert.equal(body.context.messages.length, 5);
-  // No runtime: the output and the stop are refused.
   const early = await send(route(sessionId, 'shell-1', 'output'));
   assert.deepEqual([early.status, (await early.json() as Event).outcome], [409, 'refused']);
 
   assert.equal((await send(`/api/agent/${sessionId}`, { type: 'prompt', message: '开服务' })).status, 200);
-  // The runtime starts with the prompt; then it reports a background command.
   for (;;) {
     try {
       emit({ type: 'background_task', taskId: 'shell-1', kind: 'bash', label: 'npm run serve', status: 'running', detail: 'output' });
@@ -171,14 +167,12 @@ test('/api/sessions/:id/background/:taskId/(transcript|output|stop|detach) for a
   assert.deepEqual([stop.status, await stop.json()], [200, { ok: true }]);
   const again = await send(route(sessionId, 'shell-1', 'stop'), {});
   assert.deepEqual([again.status, (await again.json() as Event).outcome], [409, 'refused']);
-  // A sub-agent in the foreground goes to the background; one the turn does not run is refused.
   const unknown = await send(route(sessionId, agentId, 'detach'), {});
   assert.deepEqual([unknown.status, (await unknown.json() as Event).outcome], [409, 'refused']);
   foregroundAgent(emit, 'toolu_fg', agentId);
   const detach = await send(route(sessionId, agentId, 'detach'), {});
   assert.deepEqual([detach.status, await detach.json()], [200, { ok: true }]);
   assert.deepEqual(calls, ['output shell-1', 'stop shell-1', 'detach toolu_fg']);
-  // Only a Claude session has sub-agents to move.
   const pi = await (await send('/api/agent/new', { type: 'ensure_session', harness: 'pi', cwd: workspace })).json() as { sessionId: string };
   const piDetach = await send(route(pi.sessionId, agentId, 'detach'), {});
   assert.equal(piDetach.status, 404);

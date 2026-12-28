@@ -34,7 +34,6 @@ const projects = () => [
   project('archive', [['usr_zhang', 'viewer']], { status: 'deactivated' }),
   project('secret', [['usr_wang', 'maintainer']]),
 ];
-/** A hub per Cell: who the Cell's key is, and the AIHub world it sees. */
 const hub = (me: string, extra: Record<string, unknown> = {}) => ({ me, users, projects: projects(), ...extra });
 
 async function fixture(t: TestContext, world: Record<string, any>) {
@@ -46,7 +45,6 @@ async function fixture(t: TestContext, world: Record<string, any>) {
   await mkdir(tools);
   const hubs = projectsHub(tools, structuredClone(world));
   const served = await serveRoute(t, signedIn(hubPages(hubs.pf, root)));
-  /** The AIHub requests the station's pf made: each one's Cell, `<METHOD> <path>[?query]` and JSON body. */
   const calls = async () => hubs.calls();
   const state = async () => hubs.world;
   const change = async (edit: (value: Record<string, any>) => void) => edit(hubs.world);
@@ -72,7 +70,6 @@ test('lists each Cell\'s projects with my role, member count and rights; pf read
   assert.deepEqual(pub.me, { id: 'usr_zhang', displayName: '张三', kind: 'human', admin: false });
   assert.equal(pub.server, 'https://public.example.com');
   assert.equal(pub.canCreate, true);
-  // A member sees the projects they belong to: maintainer, writer, viewer; a deactivated one comes last.
   assert.deepEqual(pub.projects.map((row: any) => [row.name, row.myRole, row.memberCount, row.canManage, row.status]), [
     ['polyforge', 'maintainer', 3, true, 'active'],
     ['workbench', 'writer', 3, false, 'active'],
@@ -80,7 +77,6 @@ test('lists each Cell\'s projects with my role, member count and rights; pf read
   ]);
   assert.equal(pub.projects[0].description, '主仓库');
 
-  // An admin sees every project and manages each, member or not.
   assert.equal(team.me.admin, true);
   assert.deepEqual(team.projects.map((row: any) => [row.name, row.myRole, row.canManage]),
     [['polyforge', null, true], ['secret', null, true], ['workbench', null, true], ['archive', null, true]]);
@@ -199,7 +195,7 @@ test('adds a member, changes a role and removes one; only a maintainer or admin 
   const removed = await f.post({ action: 'member-remove', profile: 'public', project: 'polyforge', user: 'usr_li' });
   assert.equal(removed.status, 200);
   assert.equal(removed.body.detail.members.some((row: any) => row.id === 'usr_li'), false);
-  // set-role reads the members first: it changes a member's role, never adds one
+  // set-role reads the members first: it changes a member's role, never adds one.
   const writes = (await f.calls()).filter(call => call.request === 'PATCH /api/v1/projects/polyforge').map(call => call.body);
   assert.deepEqual(writes, [
     { members: [{ user_id: 'usr_wang', role: 'viewer' }] },
@@ -207,12 +203,10 @@ test('adds a member, changes a role and removes one; only a maintainer or admin 
     { remove_members: ['usr_li'] },
   ]);
 
-  // A writer or viewer of the project may not manage it.
   const denied = await f.post({ action: 'member-add', profile: 'viewer', project: 'workbench', user: 'usr_bot', role: 'writer' });
   assert.deepEqual([denied.status, denied.body.error, denied.body.code, denied.body.outcome],
     [403, '只有项目维护者或管理员能管理成员。', 'AUTH-403', 'refused']);
 
-  // The last maintainer can be neither demoted nor removed, by a maintainer or an admin.
   const solo = { profile: 'admin', project: 'secret', user: 'usr_wang' };
   for (const body of [{ action: 'member-role', ...solo, role: 'writer' }, { action: 'member-remove', ...solo }]) {
     const refused = await f.post(body);
@@ -223,7 +217,6 @@ test('adds a member, changes a role and removes one; only a maintainer or admin 
   const secret = (await f.state()).hubs.admin.projects.find((row: any) => row.name === 'secret');
   assert.deepEqual(secret.members, [{ user_id: 'usr_wang', role: 'maintainer' }]);
 
-  // pf's own refusal of a role change for someone who has left the project.
   const gone = await f.post({ action: 'member-role', profile: 'public', project: 'polyforge', user: 'usr_li', role: 'writer' });
   assert.deepEqual([gone.status, gone.body.error, gone.body.outcome], [409, '该用户已不是此项目的成员，请刷新后重试。', 'refused']);
   const unknown = await f.post({ action: 'member-add', profile: 'public', project: 'polyforge', user: 'usr_nobody', role: 'writer' });
@@ -245,7 +238,6 @@ test('searches people by display name for the picker; a non-maintainer is told w
   const found = await f.get(`${api}/users?profile=public&q=${encodeURIComponent(' 李 ')}`);
   assert.equal(found.status, 200);
   assert.deepEqual(found.body, { users: [{ id: 'usr_li', displayName: '李四' }, { id: 'usr_li2', displayName: '李四' }], total: 2 });
-  // Only people: the machine user matches the text and is not listed.
   assert.deepEqual((await f.get(`${api}/users?profile=public&q=bot`)).body, { users: [], total: 0 });
   // A leading dash is dropped (pf's search text never starts with one).
   await f.get(`${api}/users?profile=public&q=--wang`);
@@ -278,13 +270,11 @@ test('pf failures: a daemon or pf that cannot answer, a write whose outcome is u
   const key = await f.post(add);
   assert.deepEqual([key.status, key.body.error], [502, 'AIHub 不接受此连接的 AIHub 密钥。']);
 
-  // A Cell whose whoami fails for another reason keeps its list, without rights, and says why.
   await f.change(world => { world.faults = { 'public/whoami': { refuse: 'DAEMON-503', detail: 'upstream unreachable' } }; });
   const listed = (await f.get(api)).body.cells[0];
   assert.equal(listed.issue.error, '无法连接 Polyforge 服务（pf daemon），请稍后重试。');
   assert.equal(listed.canCreate, false);
   assert.ok(listed.projects.every((row: any) => row.canManage === false));
-  // So does one whose whoami finds no route (a wrong server address): it is not told to upgrade its AIHub.
   await f.change(world => { world.faults = { 'public/whoami': { refuse: 'HTTP-404', detail: '404 page not found' } }; });
   assert.equal((await f.get(api)).body.cells[0].issue.reason, 'unavailable');
 
@@ -306,7 +296,6 @@ test('one project write per Cell at a time; a login that ends during a write lea
   while (!(await f.calls()).some(call => call.request === 'PATCH /api/v1/projects/polyforge')) await delay(10);
   const second = await f.post({ ...add, user: 'usr_li' });
   assert.deepEqual([second.status, second.body.error, second.body.outcome], [409, '此 AIHub 正有一项项目操作进行中，请稍后再试。', 'refused']);
-  // Another Cell is not held.
   assert.equal((await f.post({ ...add, profile: 'other', user: 'usr_li' })).status, 200);
   f.logout();
   await writeFile(join(f.tools, 'release'), '');
@@ -327,9 +316,8 @@ test('an unreadable Cell list or a station whose engine is not running answers a
   assert.deepEqual([write.status, write.body.code, write.body.outcome], [503, 'DAEMON-410', 'refused']);
 });
 
-// 仓库 (the project's task-repo inventory, AIHub projects.repos): read with the projectsGet op, changed with the
-// projectsPatch op (a PATCH whose body carries the list), which replaces the whole list, descriptions
-// included — so every change starts from a fresh read. `repos`: the list each patch wrote.
+// projectsPatch replaces the whole repo list, descriptions included, so every change starts from a fresh read. `repos`:
+// the list each patch wrote.
 const patchArgv = 'PATCH /api/v1/projects/polyforge';
 const repoPatches = async (f: Awaited<ReturnType<typeof fixture>>) =>
   (await f.calls()).filter(call => call.request === patchArgv && call.body?.repos !== undefined)
@@ -353,7 +341,6 @@ test('a project\'s detail lists its repos; a maintainer or an admin may change t
   assert.deepEqual(writer.body.repos, [{ name: 'workbench', url: 'git@git.example.com:team/workbench.git' }]);
   assert.equal(writer.body.project.canManage, false);
 
-  // An admin manages a project it is not a member of; a project without repos answers an empty list.
   const admin = await f.get(`${api}/detail?profile=admin&project=secret`);
   assert.deepEqual([admin.body.repos, admin.body.project.canManage], [[], true]);
 });
@@ -377,7 +364,6 @@ test('adds, re-points and removes a repo: pf reads the project afresh and writes
   const write = requests.indexOf(patchArgv);
   assert.ok(read >= 0 && write > read, JSON.stringify(requests));
 
-  // Someone adds a repo behind the page's back: the next write keeps it.
   await f.change(world => { world.hubs.public.projects[0].repos.push({ name: 'docs', url: 'file:///srv/git/docs.git' }); });
   const edited = await f.post({ action: 'repo-edit', ...target, name: 'pi-web', was: 'https://git.example.com/team/pi-web.git',
     url: 'git@git.example.com:team/pi-web.git' });
@@ -404,11 +390,9 @@ test('adds, re-points and removes a repo: pf reads the project afresh and writes
     { argv: patchArgv, repos: [polyforge, piWeb, docs] },
     { argv: patchArgv, repos: [piWeb, docs] },
     { argv: patchArgv, repos: [docs] },
-    // The last repo removed: an explicit empty list.
     { argv: patchArgv, repos: [] },
   ]);
 
-  // An admin changes a project it is not a member of.
   assert.equal((await f.post({ action: 'repo-add', profile: 'admin', project: 'secret', name: 'secret', url: 'https://h/s.git' })).status, 200);
 });
 
@@ -443,7 +427,6 @@ test('a repo write is checked against the fresh list and the input before pf wri
     [{ action: 'repo-add', ...target, name: 'ok', url: 'https://user:token@h/a.git' }, 'url'],
     [{ action: 'repo-add', ...target, name: 'ok', url: `https://h/${'x'.repeat(2048)}` }, 'url'],
     [{ action: 'repo-edit', ...target, name: 'polyforge', was: 'https://github.com/silgrid/polyforge.git', url: 'https://h/a b.git' }, 'url'],
-    // A description: one line of at most 500 characters, a string.
     [{ action: 'repo-add', ...target, name: 'ok', url: 'https://h/a.git', description: 'x'.repeat(501) }, 'description'],
     [{ action: 'repo-add', ...target, name: 'ok', url: 'https://h/a.git', description: '第一行\n第二行' }, 'description'],
     [{ action: 'repo-add', ...target, name: 'ok', url: 'https://h/a.git', description: 7 }, 'description'],
@@ -469,7 +452,6 @@ test('a repo write is checked against the fresh list and the input before pf wri
   }
   assert.equal((await f.calls()).length, before, 'a malformed request never reaches pf');
 
-  // A writer of the project: AIHub refuses the write, in the host's words.
   const denied = await f.post({ action: 'repo-add', profile: 'writer', project: 'workbench', name: 'ok', url: 'https://h/a.git' });
   assert.deepEqual([denied.status, denied.body.error, denied.body.code, denied.body.outcome],
     [403, '只有项目维护者或管理员能管理仓库。', 'AUTH-403', 'refused']);
@@ -492,10 +474,8 @@ test('repo descriptions stay as AIHub holds them on every write, are added and e
   assert.deepEqual(added.body.detail.repos.at(-1), { name: 'pi-web', url: 'https://h/pi-web.git', description: '前端' });
   const piWeb = { name: 'pi-web', url: 'https://h/pi-web.git', description: '前端' };
 
-  // A new address keeps the repo's description as AIHub holds it, not as the page shows it.
   const moved = { ...polyforge, url: 'git@github.com:silgrid/polyforge.git' };
   assert.equal((await f.post({ action: 'repo-edit', ...target, name: 'polyforge', was: polyforge.url, url: moved.url })).status, 200);
-  // A description is changed, and cleared, naming the one the page showed.
   const edited = await f.post({ action: 'repo-edit', ...target, name: 'docs', was: docs.url, description: '文档仓库', wasDescription: '文档' });
   assert.equal(edited.status, 200);
   assert.deepEqual(edited.body.detail.repos[1], { ...docs, description: '文档仓库' });
@@ -512,7 +492,6 @@ test('repo descriptions stay as AIHub holds them on every write, are added and e
     { argv: patchArgv, repos: [moved, { name: 'pi-web', url: 'https://h/pi-web.git' }] },
   ]);
   assert.deepEqual((await f.state()).hubs.public.projects[0].repos, [moved, { name: 'pi-web', url: 'https://h/pi-web.git' }]);
-  // The list travels in the PATCH body only: no request names a repo in its path or query.
   assert.ok((await f.calls()).every(call => !call.request.includes('repos')));
 });
 
@@ -525,13 +504,12 @@ test('a description another client changed since the page read it is not overwri
   const stale = await f.post({ action: 'repo-edit', ...target, description: '主仓库', wasDescription: '主干' });
   assert.deepEqual([stale.status, stale.body.error, stale.body.outcome], [409, '仓库「polyforge」的说明已被他人修改，请刷新后重试。', 'refused']);
   assert.deepEqual(await repoPatches(f), []);
-  // A new address alone does not touch the description: the other client's stays.
   const moved = await f.post({ action: 'repo-edit', ...target, url: 'git@github.com:silgrid/polyforge.git' });
   assert.equal(moved.status, 200);
   assert.deepEqual((await f.state()).hubs.public.projects[0].repos,
     [{ name: 'polyforge', url: 'git@github.com:silgrid/polyforge.git', description: '主干代码' }]);
 
-  // The page shows up to 2000 characters and names them back: a request well past the old 4 KiB.
+  // A request body well past 4 KiB.
   const long = '长'.repeat(2000);
   await f.change(world => { world.hubs.public.projects[0].repos[0].description = long; });
   const shown = await f.get(`${api}/detail?profile=public&project=polyforge`);
@@ -550,15 +528,12 @@ test('a comma, an equals sign or two repos of one name leave the list writable; 
   await f.change(world => { world.hubs.public.projects[0].repos = [odd, twinA, twinB]; });
   const read = await f.get(`${api}/detail?profile=public&project=polyforge`);
   assert.deepEqual([read.body.repos, read.body.reposBlock], [[odd, twinA, twinB], undefined]);
-  // Two repos of one name: the address the page showed tells them apart, so a change reaches that one only.
   assert.equal((await f.post({ action: 'repo-edit', ...target, name: 'twin', was: twinA.url, url: 'https://h/c.git' })).status, 200);
   assert.equal((await f.post({ action: 'repo-remove', ...target, name: 'twin', was: twinB.url })).status, 200);
-  // An address with a comma is an address like any other now.
   assert.equal((await f.post({ action: 'repo-add', ...target, name: 'comma', url: 'https://h/x,y.git' })).status, 200);
   assert.deepEqual((await f.state()).hubs.public.projects[0].repos,
     [odd, { name: 'twin', url: 'https://h/c.git' }, { name: 'comma', url: 'https://h/x,y.git' }]);
 
-  // Two repos alike in name and address cannot be told apart: changing either is refused before pf writes.
   await f.change(world => { world.hubs.public.projects[0].repos = [twinA, { ...twinA, description: '副本' }]; });
   const same = await f.post({ action: 'repo-remove', ...target, name: 'twin', was: twinA.url });
   assert.deepEqual([same.status, same.body.error, same.body.outcome],
@@ -573,7 +548,6 @@ test('a comma, an equals sign or two repos of one name leave the list writable; 
     const refused = await f.post({ action: 'repo-add', ...target, name: 'ok', url: 'https://h/ok.git' });
     assert.deepEqual([refused.status, refused.body.error], [409, unwritable]);
   }
-  // An entry that is not two strings and an optional string is not shown, and the list stays read-only.
   await f.change(world => { world.hubs.public.projects[0].repos = [{ name: 'x', url: 'https://h/x.git', description: 7 }]; });
   assert.equal((await f.get(`${api}/detail?profile=public&project=polyforge`)).body.reposBlock, '无法识别此项目的仓库列表，暂不能在此修改仓库。');
   assert.equal((await repoPatches(f)).length, 3);
@@ -603,7 +577,6 @@ test('an edit or a removal of a repo someone re-pointed since the page read it w
   assert.deepEqual([remove.status, remove.body.error, remove.body.outcome], [409, stale, 'refused']);
   assert.deepEqual(await repoPatches(f), []);
   assert.deepEqual((await f.state()).hubs.public.projects[0].repos, [{ name: 'polyforge', url: 'git@github.com:silgrid/polyforge.git' }]);
-  // Read again, the page names the address AIHub holds now, and the change goes through.
   const fresh = await f.post({ action: 'repo-edit', ...target, was: 'git@github.com:silgrid/polyforge.git', url: 'https://git.example.com/mirror/polyforge.git' });
   assert.equal(fresh.status, 200);
   assert.deepEqual(fresh.body.detail.repos, [{ name: 'polyforge', url: 'https://git.example.com/mirror/polyforge.git' }]);

@@ -22,7 +22,6 @@ export interface UninstallPlatform {
 const parse = (value: string): unknown => { try { return JSON.parse(value); } catch { return null; } };
 const object = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 
-/** Shared uninstall actions; the platform supplies its port reader and optional logout. */
 export function uninstallActions(account: Account, layout: HostPaths, version: string,
   cmd: Command, services: SupervisedServices, port: () => number): Omit<UninstallPlatform, 'logout'> {
   const host = join(layout.state, 'host');
@@ -74,7 +73,7 @@ export async function runUninstall(run: HostOpRun, p: UninstallPlatform, opts: {
       }
     }],
     ['uninstall-stop', async () => {
-      // While the node still runs, sign it out once so the state data removal drops its login too; failure is tolerated.
+      // While the node still runs, sign it out so the state data removal drops its login too; failure is tolerated.
       if (opts.deleteData) await p.logout?.().catch(() => {});
       await p.stop();
     }],

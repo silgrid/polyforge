@@ -1,27 +1,20 @@
-// main.ts — the station's dev entry : `node --conditions=source
-// apps/station/src/main.ts <engine flags>` runs one station in this process (it holds the socket itself: R0's
-// engineHost judges the listener by pid, so never fork). The flags are R0's vocabulary (engine/launch.ts).
-// Go: internal/polyforge/daemon/main.go Main.
-//
-// SIGTERM/SIGINT run the shutdown once (a second signal falls back to the default disposition, Go's one-shot).
-// Exit codes: engine/host.ts ENGINE_EXIT.
+// The station's dev entry: `node --conditions=source apps/station/src/main.ts <engine flags>`. It never forks: the
+// engine host judges the socket's listener by pid.
 
 import { homedir } from 'node:os';
 import { ENGINE_EXIT, EngineRefusal, createEngine } from './engine/host.ts';
 import { EngineUsageError, parseEngineArgs, type EngineLaunch } from './engine/launch.ts';
 import { errorText } from '@polyforge/kernel';
 
-/** The dev entry's process-level inputs. */
 export interface MainIO {
   env: Readonly<Record<string, string | undefined>>;
   home: string;
   cwd: string;
   stderr: { write(s: string): unknown };
-  /** installs the shutdown signal handlers (default: SIGTERM/SIGINT on process; tests pass a stub) */
+  /** Tests pass a stub. */
   onSignal?: (handler: (signal: NodeJS.Signals) => void) => () => void;
 }
 
-/** Go signal.Notify(SIGTERM, SIGINT) with the one-shot Stop after the first delivery. */
 function processSignals(handler: (signal: NodeJS.Signals) => void): () => void {
   const sigs: NodeJS.Signals[] = ['SIGTERM', 'SIGINT'];
   const stop = (): void => {
@@ -35,13 +28,11 @@ function processSignals(handler: (signal: NodeJS.Signals) => void): () => void {
   return stop;
 }
 
-/** Node's signal numbers for the cause line (Go "signal: terminated (signal 15)"). */
 const SIGNAL_TEXT: Readonly<Record<string, string>> = { SIGTERM: 'terminated (signal 15)', SIGINT: 'interrupt (signal 2)' };
 
-/** Runs one station: parse, refuse inside a step, createEngine, start, wait for the end. Answers the exit code. */
 export async function main(argv: readonly string[], io: MainIO): Promise<number> {
   const log = (line: string): void => void io.stderr.write(`${line}\n`);
-  // a station reads the Cells' AIHub keys and talks to AIHub with them: never from inside a workflow step
+  // A station reads the Cells' AIHub keys and talks to AIHub with them: never from inside a workflow step.
   if (io.env['PF_WI_ID'] && io.env['PF_DAEMON_ID']) {
     log('pf daemon: refused inside a workflow step (PF_WI_ID and PF_DAEMON_ID are set): only a human\'s session runs the daemon');
     return ENGINE_EXIT.FAILURE;
@@ -88,6 +79,6 @@ export async function main(argv: readonly string[], io: MainIO): Promise<number>
 
 if (import.meta.main) {
   const code = await main(process.argv.slice(2), { env: process.env, home: homedir(), cwd: process.cwd(), stderr: process.stderr });
-  // Go's Main returning ends the process: nothing the run left (a detached step agent is its own session) holds it
+  // Nothing the run left (a detached step agent is its own session) may hold the process.
   process.exit(code);
 }

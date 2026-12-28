@@ -25,10 +25,8 @@ export function harnessCell(c: HubEngine): HarnessCell {
   };
 }
 
-/** The provider of the harness facts (EngineOptions.harnesses), null = none injected. */
 export type HarnessProvider = ((cell: HarnessCell) => Promise<Record<string, cli.HarnessStatus>>) | null;
 
-/** Go statusSnapshot: this Cell's GET /status answer (the Host aggregate starts from the default Cell's). */
 export async function statusSnapshot(h: HostView, c: HubEngine, withHarnesses: boolean, harnesses: HarnessProvider): Promise<cli.StatusResponse> {
   const connection = h.connection(c);
   const jobs = connection.statusJobs(), running = connection.held().length, submitted = connection.submittedJobs();
@@ -61,7 +59,6 @@ export async function statusSnapshot(h: HostView, c: HubEngine, withHarnesses: b
   return s;
 }
 
-/** The Host's shared state the Host routes read. */
 export interface HostView {
   registry: HubRegistry;
   hubOf(cell: unknown): HubEngine;
@@ -71,9 +68,8 @@ export interface HostView {
   harnesses: HarnessProvider;
 }
 
-/** Go statusRoute (cells.go:801): the Host aggregate. */
 export async function hostStatus(h: HostView, withHarnesses: boolean): Promise<cli.StatusResponse> {
-  const def = h.hubOf(h.registry.resolve('default')); // Go routeTo: DAEMON-404 when the default Cell has no runtime
+  const def = h.hubOf(h.registry.resolve('default')); // DAEMON-404 when the default Cell has no runtime
   const agg = await statusSnapshot(h, def, withHarnesses, h.harnesses);
   agg.jobs = [];
   delete agg.submitted;
@@ -107,8 +103,7 @@ export async function hostStatus(h: HostView, withHarnesses: boolean): Promise<c
 }
 
 /**
- * GET /status: a user request naming a profile is that Cell's own snapshot (Go: the Cell's statusRoute; DAEMON-404
- * for an unknown profile or a Cell with no live runtime); otherwise, an agent's included, the Host aggregate.
+ * A user request naming a profile gets that Cell's own snapshot; any other, an agent's included, the Host aggregate.
  */
 export function statusRoute(h: HostView): RouteHandler {
   return async (req) => {
@@ -121,7 +116,6 @@ export function statusRoute(h: HostView): RouteHandler {
   };
 }
 
-/** The Host pause (`pf pause --host`): in memory, or held from the start until `pf resume --host`. */
 function busyHubs(h: HostView) {
   return h.registry.serving().filter(c => {
     const conn = h.connection(c);
@@ -159,7 +153,6 @@ function exclusiveRoute(h: HostView): RouteHandler {
   };
 }
 
-/** The engine's own rows, all at the Host layer. */
 export const ENGINE_ROUTES: readonly Route<HostView>[] = Object.freeze([
   bindSocket<HostView>(socket.getStatus, 'host', statusRoute),
   bindSocket<HostView>(socket.postOpsPause, 'host', hostPauseRoute(true)),
