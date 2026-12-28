@@ -16,9 +16,8 @@ import { AddRow, GroupField, InlineField, InlineRadio, InlineRange, InlineSelect
 import { Button, choices, HelpTip, Icon, ObjectPage, ScrollList, SettingBlock, SettingRow, SettingsSection, useSettingsAction } from '@polyforge/ui/kit/components';
 import './settings-interface.css';
 
-// 设置 › 界面: 外观, 使用偏好 and 终端. Their values are the shown host's client state (client-state.ts: every device
-// opening this host shares them, another host keeps its own), so each section says 此主机. Choices of up to four short
-// options are segments, the interface's font sizes sliders, a long list (fonts) a drop-down.
+// Every value here is the shown host's client state (client-state.ts): every device opening this host shares it, another
+// host keeps its own.
 
 type Navigate = (page: SettingsPage, target?: SettingsTarget) => void;
 
@@ -30,7 +29,6 @@ const daysProblem = (value: string) =>
 const wholeIn = ({ min, max, step = 1 }: { min: number; max: number; step?: number }) => (value: string) =>
   /^\d+$/.test(value) && +value >= min && +value <= max && (+value - min) % step === 0 ? undefined : `请填写 ${min}–${max} 的整${step === 10 ? '十' : ''}数。`;
 
-/** The sidebar's session filter, each value saved in place (see ../session-filter.ts). */
 function SessionFilterRows({ filter, onChange }: { filter: SettingsSessionFilter; onChange?: SettingsViewProps['onChangeSessionFilter'] }) {
   const rules = filter.hideRules;
   const removing = useSettingsAction();
@@ -57,14 +55,11 @@ const widths = choices([['narrow', '窄'], ['moderate', '适度'], ['tiled', '�
 const shortcuts = choices([['enter', 'Enter'], ['modifier', 'Ctrl / ⌘ + Enter']]);
 type ThemeChoice = NonNullable<SettingsPreferences['theme']>;
 
-/** 外观's value in 设置's list on a phone (nav.tsx summary): the theme chosen. */
 export const appearanceSummary = (props: SettingsViewProps) =>
   themeChoices.find(([choice]) => choice === props.preferences?.theme)?.[1];
-/** 终端's value in 设置's list on a phone: its font size. */
 export const terminalSummary = (props: SettingsViewProps) =>
   props.preferences?.terminalFontSize === undefined ? undefined : `字号 ${props.preferences.terminalFontSize}`;
 
-/** 主题 as swatches, applied on change; a refusal goes back to the saved theme and says why. */
 function ThemeOptions({ value, onChange }: { value?: ThemeChoice; onChange?: (theme: ThemeChoice) => void | Promise<void> }) {
   const theme = useInstant(value, onChange && ((next?: ThemeChoice) => onChange(next ?? 'system')));
   return <fieldset className="pf-settings-theme-options" disabled={!theme.enabled}>
@@ -80,16 +75,13 @@ function ThemeOptions({ value, onChange }: { value?: ThemeChoice; onChange?: (th
   </fieldset>;
 }
 
-/**
- * The preferences and their writes, through App (a ✓ waits for the host to store the value). `when(key, write)` is the
- * write while that value is known, else undefined (its control shows disabled).
- */
+/** `when(key, write)` is the write while that value is known, else undefined (its control shows disabled). */
 function usePreferences(props: SettingsViewProps) {
   const { preferences: prefs, onChangePreferences } = props;
   const save = onChangePreferences && ((patch: Partial<SettingsPreferences>) => onChangePreferences(patch));
   const when = <V,>(key: keyof SettingsPreferences, write: (value: V) => void | Promise<void>) =>
     save && prefs?.[key] !== undefined ? write : undefined;
-  // A slider row's props for a preference kept as its digits: its range, its default for ↺, and its value as a number.
+  // A preference is kept as its digits.
   const range = (key: RangePreference) => ({
     ...rangePreferences[key], reset: Number(defaultPreferences[key]), value: prefs?.[key] === undefined ? undefined : Number(prefs[key]),
     onChange: when(key, (value: number) => save!({ [key]: `${value}` })),
@@ -114,7 +106,6 @@ export function AppearancePage({ props }: { props: SettingsViewProps }) {
       </SettingRow>
       <SettingRow label="对话字号"><InlineRange layout="bare" label="对话字号" {...range('chatFontSize')} /></SettingRow>
     </SettingsSection>
-    {/* A phone's session is the screen's width, it has no split panes and its drawer has one set of row sizes. */}
     {!phone && <SettingsSection title="布局" className="pf-set-untitled">
       <SegmentedRow label="会话宽度" value={prefs?.chatContentWidth} options={widths}
         onChange={when('chatContentWidth', (value: string) => save!({ chatContentWidth: value as SettingsPreferences['chatContentWidth'] }))} />
@@ -137,10 +128,7 @@ const onboardingSteps = [
   { id: 'session', title: '打开第一个会话', action: '新建会话' },
 ] as const satisfies readonly { id: SettingsOnboardingStep; title: string; action: string }[];
 
-/**
- * 入门: the steps to a first session not done yet, each a row with its way there; none left, no section. The first two
- * go to their page in 设置; the last closes 设置 and starts a session, once a host is connected.
- */
+/** The steps not done yet; none left, no section. The last one needs a connected host. */
 function Onboarding({ props, navigate }: { props: SettingsViewProps; navigate: Navigate }) {
   const { onboarding: done, onNewSession } = props;
   const go: Record<SettingsOnboardingStep, (() => void) | undefined> = {
@@ -178,10 +166,7 @@ export function PreferencesPage({ props, navigate, updateChannel }: {
 
 const cursorStyles = choices([['block', '方块'], ['bar', '竖线'], ['underline', '下划线']]);
 
-/**
- * 主题 in 终端面板: each palette as a small screen in its own colours — a prompt, a listing and its 16 ANSI colours —
- * applied to the running terminals on change. 跟随界面 shows the palette it takes on the page's theme now (`page`).
- */
+/** 跟随界面 shows the palette it takes on the page's theme now (`page`). */
 function TerminalThemeOptions({ value, page, onChange, id }: {
   value?: TerminalThemeChoice; page: Theme; onChange?: (choice: TerminalThemeChoice) => void | Promise<void>; id?: string;
 }) {
@@ -210,7 +195,6 @@ function TerminalThemeOptions({ value, page, onChange, id }: {
   </fieldset>;
 }
 
-/** How a terminal looks with the values above: its colours, font, size and cursor. */
 function TerminalPreview({ prefs, page }: { prefs: SettingsPreferences; page: Theme }) {
   const { colors } = terminalTheme(prefs.terminalTheme ?? 'default', page);
   const font = prefs.terminalFont ?? 'system';
@@ -222,10 +206,7 @@ function TerminalPreview({ prefs, page }: { prefs: SettingsPreferences; page: Th
 }
 const fonts = [...Object.entries(terminalFonts).map(([value, [label]]) => ({ value, label })), { value: 'custom', label: '自定义' }];
 
-/**
- * 终端: the Shell panel's terminals. Each value applies to the running terminals at once; a new font or size fits them
- * to the panel again, a new 主题 repaints them and the panel. Every value waits for the saved ones to be known.
- */
+/** Each value applies to the running terminals at once. Every value waits for the saved ones to be known. */
 export function TerminalPage({ props }: { props: SettingsViewProps }) {
   const { prefs, save } = usePreferences(props);
   const write = save && prefs?.terminalScrollback !== undefined ? save : undefined;

@@ -19,7 +19,6 @@ const hostFields = {
 
 const capacityKeys = ['max_jobs', 'max_tasks', 'heavy_slots', 'default_models', 'step_timeout', 'stall_window'];
 
-/** How many of the advanced host settings have a value in the file (the folded section's summary). */
 export const hostAdvancedChanged = (value: HostConfig) =>
   (Object.keys(hostFields) as (keyof HostConfig)[]).filter(key => !capacityKeys.includes(key) && value[key] !== undefined).length;
 

@@ -9,12 +9,10 @@ import './subagent-types.css';
 import { object } from '@polyforge/contract';
 
 /*
- * 设置 › Harness › Pi / Claude Code › 子代理 › 可用类型 (SA3; a tab of each Harness): the custom
- * subagent types Pi and Claude Code share, one Markdown file each in
- * the host's `<data root>/agents/` (packages/session/src/subagent-types.ts; format: pi-extensions/PROTOCOL.md §10).
- * The list comes with GET /api/settings/subagents (`types`); POST /api/settings/subagents/types saves
- * (`{action:'save', type, previous?}`) or deletes (`{action:'delete', name}`), answering the whole snapshot, or 400 with
- * `fields` (field → message) for a type that does not validate.
+ * Custom types are one Markdown file each in the host's `<data root>/agents/` (packages/session/src/subagent-types.ts;
+ * format: pi-extensions/PROTOCOL.md §10). POST /api/settings/subagents/types saves (`{action:'save', type, previous?}`) or
+ * deletes (`{action:'delete', name}`), answering the whole snapshot, or 400 with `fields` (field → message) for a type that
+ * does not validate.
  */
 
 export type TypeFields = {
@@ -54,7 +52,7 @@ function readFields(value: unknown): TypeFields {
   return fields;
 }
 
-/** The `types` of a snapshot; undefined for a host from before SA3 (or a shape this page cannot read). */
+/** undefined for a host that sends no `types` (or a shape this page cannot read). */
 export function readSubagentTypes(value: unknown): SubagentTypes | undefined {
   const row = object(value);
   const tools = object(row?.tools);
@@ -76,14 +74,12 @@ export function readSubagentTypes(value: unknown): SubagentTypes | undefined {
   return { dir: row.dir, truncated: row.truncated === true, items, builtins, tools: { pi: tools!.pi as string[], claude: tools!.claude as string[] }, thinking: row.thinking };
 }
 
-/** What a new type starts with on a harness's tab: that harness's read-only tools (those the host offers). */
+/** The harness's read-only tools (those the host offers). */
 const newTypeTools = { pi: ['read', 'grep', 'find', 'ls'], claude: ['Read', 'Grep', 'Glob'] } as const;
 
 /**
- * The 可用类型 section's body on `harness`'s tab: the types it can use, a row each — the built-in ones (Pi's), the custom
- * ones, and every file that does not validate (it may be meant for either) — with 「＋ 新建类型」 at the
- * list's end; a type's name opens its form under it. One file serves both harnesses: editing it here edits it for the
- * other too. `save`: undefined while the list is read-only (disconnected, a host that may not write, or a phone).
+ * A file that does not validate shows on both tabs (it may be meant for either). One file serves both harnesses: editing it
+ * here edits it for the other too. `save`: undefined while the list is read-only.
  */
 export function SubagentTypesSection({ types, harness, save }: {
   types: SubagentTypes; harness: 'pi' | 'claude';
@@ -172,10 +168,7 @@ export function SubagentTypesSection({ types, harness, save }: {
   </div>;
 }
 
-/**
- * 新建 / 编辑 a type, in place. Esc (the settings stay open) and 取消 close it at any time: a save under way goes on, and
- * a toast says how it ended; a save that ends with the editor open closes it.
- */
+/** Closing never waits: a save under way goes on, and a toast says how it ended. */
 function TypeEditor({ initial, previous, types, onChange, onClose, save }: {
   initial: TypeFields; previous?: string; types: SubagentTypes;
   onChange(): void; onClose(): void; save(input: Record<string, unknown>): Promise<void>;
@@ -189,7 +182,6 @@ function TypeEditor({ initial, previous, types, onChange, onClose, save }: {
   const set = (patch: TypeFields) => {
     onChange();
     setFields(previous => ({ ...previous, ...patch }));
-    // An error stays until its field changes.
     setErrors(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => !(key in patch))));
   };
   const forPi = fields.piTools !== null && fields.piTools !== undefined;

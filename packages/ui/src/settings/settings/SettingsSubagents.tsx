@@ -16,21 +16,11 @@ import { object } from '@polyforge/contract';
 import { useReadAgain } from '../../kit/after-outage.ts';
 
 /*
- * 设置 › Harness › Pi / Claude Code › 子代理 (a tab of each Harness, no page of its own): the
- * owner's subagent settings of that harness and the types it can use, read from and saved to the host's
- * /api/settings/subagents (station/src/subagent-settings.ts; the shapes are its answers as the page reads them,
- * kept in step by desktop/test/settings-subagents.spec.ts and the service's subagent-settings.test.ts).
- *
- * GET → { issue?, harnesses: { pi?: PiSubagents, claude?: … } }; POST { harness, field, value: string } → the same
- * snapshot plus `saved`. A host without the service answers 404: the page says it has none.
- *
- * Pi: 启用子代理 (enabled), 子代理数量 (limit), 子代理模型 (model: 'parent' or 'default', the host default chain, with
- * what it resolves to).
- * 可用类型 (SA3, SettingsSubagentTypes.tsx): `types` in the same snapshot; a custom type is one file both harnesses share,
- * each tab lists those its harness can use, and only a desktop edits them.
- * Claude Code (claude-subagent-settings.ts): 启用子代理, 子代理数量 (empty: Claude's own 20), 子代理模型 ('native',
- * 'parent' or 'default'; the last two are strict: Claude ignores the call's and the definition's model). A Claude subagent
- * never starts subagents (the host always passes CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1).
+ * The host's /api/settings/subagents (station/src/subagent-settings.ts). GET → { issue?, harnesses: { pi?, claude? }, types };
+ * POST { harness, field, value: string } → the same snapshot plus `saved`. A host without the service answers 404. Claude
+ * Code's limit is Claude's own 20 when empty; its model 'parent' and 'default' are strict: Claude ignores the call's and the
+ * definition's model. A Claude subagent never starts subagents (the host always passes
+ * CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1).
  */
 
 type Effective =
@@ -83,24 +73,18 @@ export async function saveSubagentSetting(harness: Harness, field: Field, value:
   return readSubagentSnapshot(data);
 }
 
-/** Saves (`{action:'save', type, previous?}`) or deletes (`{action:'delete', name}`) a custom type; the new snapshot. */
+/** Saves (`{action:'save', type, previous?}`) or deletes (`{action:'delete', name}`) a custom type. */
 export async function saveSubagentType(input: Record<string, unknown>): Promise<SubagentSnapshot> {
   return readSubagentSnapshot(await call('POST', input, undefined, typesPath));
 }
 
-/**
- * A Harness's 子代理 tab: one read of the host's subagent settings each time it shows, then this harness's
- * 启用、数量、模型 (section 'subagents') and the types it can use (section 'types'; a phone lists them and says to edit
- * them on a computer). A host that answers 404 has none: the tab says so. Not installed, the harness's section says
- * so. `onOpenDefaultChain`: Harness › 默认值 › 主机默认回退链 (「去主机默认回退链 ›」 under a 子代理模型 on it).
- */
+/** Reads the settings again each time the tab shows. */
 export function HarnessSubagents({ props, harness, active, onOpenDefaultChain }: {
   props: SettingsViewProps; harness: Harness; active: boolean; onOpenDefaultChain?: () => void;
 }) {
   const phone = usePhone();
   const disabled = !props.workstation?.connected;
   const [load, setLoad] = useState<{ snapshot?: SubagentSnapshot; error?: string; unsupported?: boolean }>();
-  // Counts 「重试」 after a failed read.
   const [revision, setRevision] = useState(0);
   // No answer is the connection bar's to say: the page keeps reading, and reads again once the connection is back.
   const lost = useReadAgain(() => setRevision(value => value + 1));
@@ -154,7 +138,6 @@ export function HarnessSubagents({ props, harness, active, onOpenDefaultChain }:
   </>;
 }
 
-/** 「去主机默认回退链 ›」 under a 子代理模型 on the host default chain: where its models are set. */
 const chainLink = (kind: string, onOpen?: () => void) => onOpen && (kind === 'chain' || kind === 'fallback')
   && <button type="button" className="pf-set-link" onClick={onOpen}>去主机默认回退链 ›</button>;
 
