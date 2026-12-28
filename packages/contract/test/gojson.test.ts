@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { GoRawJSON, httpStatusOf } from '@polyforge/kernel';
-import { ERROR_CODE_TABLE, GoTyped, api, decode, envelopeLine, formatTime, go, marshal, rawMembers, replyCount, replyString } from '../index.ts';
+import { ERROR_CODE_TABLE, GoTyped, api, decode, envelopeLine, formatTime, go, marshal, rawMembers, replyString } from '../index.ts';
 
 const Inner = go.struct<{ a?: string; b?: number }>('Inner', () => [go.field('a', go.string), go.field('b', go.int, 'omitempty')]);
 const kinds = {
@@ -74,7 +74,6 @@ test('a value of the wrong kind is refused, naming the field, what it wants and 
   ] as const) assert.throws(() => decode(Row, text), { message }, text);
   assert.throws(() => decode(Row, '{"text":'), SyntaxError);
   assert.throws(() => replyString(1), { message: 'expected a string, got a number' });
-  assert.throws(() => replyCount('1'), { message: 'expected an integer, got a string' });
 });
 
 test('rawMembers: each top-level member by itself; a null document has none', () => {

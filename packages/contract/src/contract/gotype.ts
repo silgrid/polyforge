@@ -25,20 +25,6 @@ export interface GoType<T = unknown> {
   readonly __t?: T;
 }
 
-/** Goes with its last caller: a plain object keeps its order too. */
-export class OrderedObject {
-  readonly entries: [string, unknown][];
-  constructor(entries: [string, unknown][] = []) {
-    this.entries = entries;
-  }
-  get(key: string): unknown {
-    return this.entries.findLast(e => e[0] === key)?.[1];
-  }
-  toJSON(): unknown {
-    return Object.fromEntries(this.entries);
-  }
-}
-
 export const go = {
   string: { kind: 'string' } as GoType<string>,
   bool: { kind: 'bool' } as GoType<boolean>,

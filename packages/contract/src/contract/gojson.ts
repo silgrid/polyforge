@@ -2,11 +2,11 @@
 // keep every field: an unset one is written as its zero value unless its descriptor omits it when empty.
 // Reading drops the fields the type does not name, and a null where the type takes none reads as absent.
 
-import { byteText, GoRawJSON } from '@polyforge/kernel';
-import { OrderedObject, type GoType } from './gotype.ts';
+import { GoRawJSON } from '@polyforge/kernel';
+import type { GoType } from './gotype.ts';
 
 /** An unset time in a record. */
-export const GO_ZERO_TIME = '0001-01-01T00:00:00Z';
+const GO_ZERO_TIME = '0001-01-01T00:00:00Z';
 
 /** RFC 3339 in UTC, the fraction without trailing zeros. */
 export function formatTime(at: Date): string {
@@ -161,38 +161,4 @@ export function replyString(value: unknown): string | undefined {
   if (value == null) return undefined;
   if (typeof value !== 'string') throw wrongKind('', wanted.string, value);
   return value;
-}
-
-/** One member that is an integer, or left out (null reads so too). */
-export function replyCount(value: unknown): number | undefined {
-  if (value == null) return undefined;
-  if (!Number.isInteger(value)) throw wrongKind('', wanted.int, value);
-  return value as number;
-}
-
-// The rest goes with its last caller.
-
-export function encodeDocument(v: unknown): string {
-  return JSON.stringify(v ?? null, (_, x) => (x instanceof Map ? Object.fromEntries(x) : typeof x === 'bigint' ? Number(x) : x));
-}
-
-export function quote(s: string | Uint8Array): string {
-  return JSON.stringify(typeof s === 'string' ? s : byteText(s));
-}
-
-export function indent(src: string, _prefix: string, ind: string): string {
-  return JSON.stringify(JSON.parse(src), null, ind);
-}
-
-export function compact(src: string): string {
-  return JSON.stringify(JSON.parse(src));
-}
-
-/** Every object an OrderedObject. */
-export function parseOrdered(text: string): unknown {
-  const ordered = (v: unknown): unknown => {
-    if (Array.isArray(v)) return v.map(ordered);
-    return isObject(v) ? new OrderedObject(Object.entries(v).map(([k, x]) => [k, ordered(x)])) : v;
-  };
-  return ordered(JSON.parse(text));
 }
