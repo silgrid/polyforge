@@ -100,6 +100,7 @@ test('会话: the composer\'s row, an approval, and choices in two rows', async 
   const approval = [name(page, '确认'), name(page, '拒绝')];
   for (const target of approval) await expectFinger(target, { ...button, font: '12px' });
   await expectTaps(approval, 44);
+  await expectFinger(name(page.locator('.session-meta'), '停止'), { box: 25 });
   await approval[0]!.click();
   await expect(approval[0]!).toHaveCount(0);
   await show({ id: 'pi-select', method: 'select', title: '选择发布渠道', options: ['开发渠道，每天都发', '候选渠道，验收后再发', '正式渠道'] });

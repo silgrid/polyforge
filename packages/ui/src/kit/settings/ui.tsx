@@ -57,8 +57,6 @@ export function Icon({ name }: { name: IconName }) {
     strokeWidth="1.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={icons[name]} /></svg>;
 }
 
-/** Pass an icon as <Icon name=…/>. */
-
 export type BadgeTone = 'blue' | 'green' | 'amber' | 'red';
 /** `tone` omitted reads neutral. */
 export function StatusBadge({ label, tone }: { label: ReactNode; tone?: BadgeTone }) {

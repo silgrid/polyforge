@@ -75,7 +75,7 @@ export function Composer({ state: pane }: { state: Pane }) {
         </span> : <span className="session-sr-only">{ready ? '实时事件已连接' : '主机 API'}</span>}
         <SessionState word={unavailable ? '只读' : needsConfirmation ? '待你确认' : state} />
         {background}
-        {needsConfirmation && showStop && !session.archived && stopButton(pane)}
+        {needsConfirmation && showStop && !session.archived && stopButton(pane, false)}
         <button ref={summaryToggle} className="session-plain" type="button" aria-expanded={summaryOpen} aria-controls={summaryId}
           onClick={() => setSummaryOpen(open => !open)}>{summaryOpen ? '收起总结' : '总结'}</button>
         {feedback && <FeedbackAction feedback={feedback} workspace={session.workspace ?? undefined}
@@ -130,8 +130,8 @@ export function Composer({ state: pane }: { state: Pane }) {
 }
 
 /** Not a component: 发送 turns into it in place, and a focused button keeps the focus. */
-function stopButton({ stopping, stopDisabled, needsConfirmation, stop }: Pane) {
-  return <button type="button" className="session-command session-stop" data-tap aria-label={stopping ? '停止中…' : '停止'}
+function stopButton({ stopping, stopDisabled, needsConfirmation, stop }: Pane, tap = true) {
+  return <button type="button" className="session-command session-stop" data-tap={tap || undefined} aria-label={stopping ? '停止中…' : '停止'}
     title={needsConfirmation ? '停止' : '停止（Esc）'} disabled={stopDisabled} onClick={() => void stop()}><SessionIcon name="stop" /></button>;
 }
 
