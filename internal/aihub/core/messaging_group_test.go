@@ -1,12 +1,5 @@
 package core
 
-// messaging_group_test.go: group conversations — the
-// create bounds, membership as the one read and write gate (an admin
-// reads and writes only the groups it is in), the creator as the one
-// member who adds and deletes, a newcomer's cursors, what leaving and a
-// delete take and keep, the per-member unread count, and the seq order
-// of concurrent group sends.
-
 import (
 	"fmt"
 	"strings"
@@ -16,8 +9,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// groupUsers creates human writers named after the given labels and
-// answers their ids in the same order.
 func groupUsers(t *testing.T, env *testEnv, labels ...string) []string {
 	t.Helper()
 	out := make([]string, len(labels))
@@ -69,7 +60,7 @@ func TestGroupCreateRefusalsWriteNothing(t *testing.T) {
 		t.Fatalf("refused creates wrote %d member row(s)", n)
 	}
 
-	// The bound counts the creator: GroupMembersMax-1 others fit.
+	// The bound counts the creator.
 	g, err := env.Admin.CreateGroup(u[0], api.CreateGroup{Name: " full ", Members: append([]string{u[0]}, many[:api.GroupMembersMax-1]...)})
 	if err != nil {
 		t.Fatalf("a group at the bound: %v", err)
@@ -77,7 +68,6 @@ func TestGroupCreateRefusalsWriteNothing(t *testing.T) {
 	if len(g.Members) != api.GroupMembersMax || g.Name != "full" || g.CreatedBy != u[0] || g.Kind != api.ConversationKindGroup {
 		t.Fatalf("group row = %+v", g)
 	}
-	// Adding keeps the same bound; a refused add writes nothing.
 	members := countOf(t, env, "SELECT COUNT(*) FROM conversation_members")
 	if _, err := env.Admin.AddGroupMembers(u[0], g.ID, api.AddMembers{Members: []string{u[1]}}); !IsCode(err, api.ErrCoreTooLarge) {
 		t.Fatalf("adding past the bound: %v, want CORE-413", err)
@@ -102,13 +92,10 @@ func TestGroupMembershipGatesEveryWrite(t *testing.T) {
 	if err != nil || first.ConversationID != g.ID {
 		t.Fatalf("member send: %+v %v", first, err)
 	}
-	// Every member starts at seq 0: the first message is unread for the
-	// others.
 	if row, err := env.Admin.Conversation(carol, g.ID, false); err != nil || row.Unread != 1 || row.LastSeq != first.Seq {
 		t.Fatalf("carol's row: %+v %v", row, err)
 	}
 
-	// A non-member (dave) neither reads nor writes; nothing is stored.
 	before := countOf(t, env, "SELECT COUNT(*) FROM messages")
 	if _, err := env.Admin.Send(dave, api.SendMessage{ConversationID: g.ID, Text: "let me in"}); !IsCode(err, api.ErrAuthForbidden) {
 		t.Fatalf("non-member send: %v, want AUTH-403", err)
@@ -137,7 +124,6 @@ func TestGroupMembershipGatesEveryWrite(t *testing.T) {
 	if list, err := env.Admin.ListConversations(dave, false); err != nil || len(list) != 0 {
 		t.Fatalf("non-member list: %+v %v", list, err)
 	}
-	// An unknown conversation is CORE-404 on every face.
 	if _, err := env.Admin.Send(bob, api.SendMessage{ConversationID: "conv_nope", Text: "x"}); !IsCode(err, api.ErrCoreNotFound) {
 		t.Fatalf("unknown send: %v", err)
 	}
@@ -150,14 +136,12 @@ func TestGroupMembershipGatesEveryWrite(t *testing.T) {
 	if err := env.Admin.LeaveGroup(alice, "conv_nope"); !IsCode(err, api.ErrCoreNotFound) {
 		t.Fatalf("unknown leave: %v", err)
 	}
-	// Exactly one address.
 	if _, err := env.Admin.Send(bob, api.SendMessage{To: alice, ConversationID: g.ID, Text: "x"}); !IsCode(err, api.ErrCoreBadInput) {
 		t.Fatalf("both addresses: %v", err)
 	}
 	if _, err := env.Admin.Send(bob, api.SendMessage{Text: "x"}); !IsCode(err, api.ErrCoreBadInput) {
 		t.Fatalf("no address: %v", err)
 	}
-	// reply_to stays inside the group.
 	direct, err := env.Admin.Send(alice, api.SendMessage{To: bob, Text: "direct"})
 	if err != nil {
 		t.Fatal(err)
@@ -165,8 +149,6 @@ func TestGroupMembershipGatesEveryWrite(t *testing.T) {
 	if _, err := env.Admin.Send(bob, api.SendMessage{ConversationID: g.ID, Text: "x", ReplyTo: direct.ID}); !IsCode(err, api.ErrCoreNotFound) {
 		t.Fatalf("cross-conversation reply_to: %v", err)
 	}
-	// A direct conversation takes its id as an address too, and its two
-	// members stay fixed.
 	if m, err := env.Admin.Send(bob, api.SendMessage{ConversationID: direct.ConversationID, Text: "by id"}); err != nil || m.ConversationID != direct.ConversationID {
 		t.Fatalf("send to a direct conversation by id: %+v %v", m, err)
 	}
@@ -178,11 +160,6 @@ func TestGroupMembershipGatesEveryWrite(t *testing.T) {
 	}
 }
 
-// TestGroupAddByCreatorAndLeave: only the creator adds; a newcomer starts
-// after the group's newest message, with no unread backlog and none of the
-// history before it (TestChatNewMember); leaving deletes the leaver's
-// member row and ends its reads and writes while the others keep the
-// group; a creator who left adds and deletes no more.
 func TestGroupAddByCreatorAndLeave(t *testing.T) {
 	env := newEnv(t)
 	u := groupUsers(t, env, "gl-alice", "gl-bob", "gl-carol", "gl-dave")
@@ -195,8 +172,6 @@ func TestGroupAddByCreatorAndLeave(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Only the creator adds; a non-human id is checked only after the
-	// gate, and a refusal writes nothing.
 	members := countOf(t, env, "SELECT COUNT(*) FROM conversation_members")
 	if _, err := env.Admin.AddGroupMembers(bob, g.ID, api.AddMembers{Members: []string{dave}}); !IsCode(err, api.ErrAuthForbidden) {
 		t.Fatalf("non-creator add: %v", err)
@@ -216,13 +191,10 @@ func TestGroupAddByCreatorAndLeave(t *testing.T) {
 	if got := countOf(t, env, "SELECT COUNT(*) FROM conversation_members"); got != members {
 		t.Fatalf("a refused add wrote member rows: %d -> %d", members, got)
 	}
-	// A listed member already in the group (and the creator) is skipped.
 	added, err := env.Admin.AddGroupMembers(alice, g.ID, api.AddMembers{Members: []string{dave, bob, alice}})
 	if err != nil || len(added.Members) != 4 || added.MemberNames[dave] != "gl-dave" {
 		t.Fatalf("creator add: %+v %v", added, err)
 	}
-	// The newcomer starts after the newest message: no unread backlog and
-	// no history.
 	if row, err := env.Admin.Conversation(dave, g.ID, false); err != nil || row.Unread != 0 || row.LastSeq != 0 {
 		t.Fatalf("newcomer row: %+v %v", row, err)
 	}
@@ -236,8 +208,6 @@ func TestGroupAddByCreatorAndLeave(t *testing.T) {
 		t.Fatalf("newcomer unread after a new message: %+v %v", row, err)
 	}
 
-	// Leaving deletes the leaver's row and ends its reads and writes; the
-	// messages and the others stay.
 	msgs := countOf(t, env, "SELECT COUNT(*) FROM messages")
 	if err := env.Admin.LeaveGroup(carol, g.ID); err != nil {
 		t.Fatal(err)
@@ -262,7 +232,6 @@ func TestGroupAddByCreatorAndLeave(t *testing.T) {
 	} else if _, ok := row.MemberNames[carol]; ok {
 		t.Fatalf("member_names still names the leaver: %v", row.MemberNames)
 	}
-	// A leaver the creator adds back rejoins at the newest message.
 	if _, err := env.Admin.AddGroupMembers(alice, g.ID, api.AddMembers{Members: []string{carol}}); err != nil {
 		t.Fatalf("re-adding a leaver: %v", err)
 	}
@@ -270,8 +239,6 @@ func TestGroupAddByCreatorAndLeave(t *testing.T) {
 		t.Fatalf("a re-added member's row: %+v %v", row, err)
 	}
 
-	// The creator may leave too; it then adds and deletes no more, and
-	// the remaining members keep the group.
 	if err := env.Admin.LeaveGroup(alice, g.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -286,9 +253,6 @@ func TestGroupAddByCreatorAndLeave(t *testing.T) {
 	}
 }
 
-// TestChatNewMember: a member sees a group from its joining on, on every
-// read face and in the row's last_seq and unread count, whether an admin or
-// not; one who left and is added back joins anew.
 func TestChatNewMember(t *testing.T) {
 	env := newEnv(t)
 	u := groupUsers(t, env, "cn-alice", "cn-bob", "cn-carol")
@@ -324,8 +288,7 @@ func TestChatNewMember(t *testing.T) {
 		}
 		return strings.Join(texts, " ")
 	}
-	// sees checks the row, the list and the pages both ways against the
-	// messages who may see, oldest first.
+	// sees checks the row, the list and the pages both ways.
 	sees := func(when, who string, unread int, want ...*api.Message) {
 		t.Helper()
 		var texts []string
@@ -363,12 +326,9 @@ func TestChatNewMember(t *testing.T) {
 	if m, err := env.Admin.Get(carol, third.ID, false); err != nil || m.Text != "m3" {
 		t.Fatalf("a newcomer reads a later message: %+v %v", m, err)
 	}
-	// The bound comes before the page's size and its cursors.
 	if a, b, c := page(carol, 0, 0, 1), page(carol, first.Seq, 0, 1), page(carol, 0, third.Seq, 10); a != "m3" || b != "m3" || c != "" {
 		t.Fatalf("a newcomer's short pages: %q %q %q, want m3, m3 and nothing", a, b, c)
 	}
-	// Unread counts no message the member cannot see, wherever its read
-	// cursor stands.
 	if _, err := env.DB.Exec(`UPDATE conversation_members SET read_seq=0 WHERE user_id=?1`, carol); err != nil {
 		t.Fatal(err)
 	}
@@ -391,7 +351,7 @@ func TestChatNewMember(t *testing.T) {
 }
 
 // A member removed after the access check and before the read has no join to
-// read from: the read answers nothing, not the whole history.
+// read from.
 func TestGroupReadWithoutAMemberRowIsEmpty(t *testing.T) {
 	env := newEnv(t)
 	u := groupUsers(t, env, "gr-alice", "gr-bob", "gr-carol")
@@ -415,10 +375,6 @@ func TestGroupReadWithoutAMemberRowIsEmpty(t *testing.T) {
 	}
 }
 
-// TestGroupAdminReadsOnlyItsOwnGroups: an admin reads and writes a group
-// only as one of its members — every read face refuses it otherwise and
-// its list leaves such a group out — while a direct conversation it is not
-// in stays readable to it, as before groups.
 func TestGroupAdminReadsOnlyItsOwnGroups(t *testing.T) {
 	env := newEnv(t)
 	u := groupUsers(t, env, "ga-alice", "ga-bob", "ga-eve")
@@ -465,12 +421,10 @@ func TestGroupAdminReadsOnlyItsOwnGroups(t *testing.T) {
 	if got := countOf(t, env, "SELECT COUNT(*) FROM conversation_members"); got != members {
 		t.Fatalf("an admin's refused add/leave wrote: %d -> %d", members, got)
 	}
-	// An unknown id stays CORE-404 for an admin too.
 	if _, err := env.Admin.Conversation(admin, "conv_nope", true); !IsCode(err, api.ErrCoreNotFound) {
 		t.Fatalf("admin unknown conversation: %v", err)
 	}
 
-	// The direct rule is unchanged: the admin reads a pair's conversation.
 	if row, err := env.Admin.Conversation(admin, dm.ConversationID, true); err != nil || row.Kind != api.ConversationKindDirect {
 		t.Fatalf("admin direct conversation: %+v %v", row, err)
 	}
@@ -483,7 +437,6 @@ func TestGroupAdminReadsOnlyItsOwnGroups(t *testing.T) {
 	if _, err := env.Admin.Page(u[2], dm.ConversationID, false, 0, 0, 10); !IsCode(err, api.ErrAuthForbidden) {
 		t.Fatalf("a direct conversation read by an outsider: %v, want AUTH-403", err)
 	}
-	// ...and reads its own group like any member.
 	if page, err := env.Admin.Page(admin, mine.ID, true, 0, 0, 10); err != nil || len(page.Messages) != 0 {
 		t.Fatalf("admin member page: %+v %v", page, err)
 	}
@@ -500,8 +453,6 @@ func TestGroupAdminReadsOnlyItsOwnGroups(t *testing.T) {
 		t.Fatalf("admin list = %+v, want the direct conversation and its own group only", list)
 	}
 
-	// In a group it is in but did not create, an admin is a plain member:
-	// it adds nobody, and once it leaves the group refuses it.
 	if _, err := env.Admin.AddGroupMembers(admin, mine.ID, api.AddMembers{Members: []string{bob}}); !IsCode(err, api.ErrAuthForbidden) {
 		t.Fatalf("admin non-creator add: %v, want AUTH-403", err)
 	}
@@ -516,9 +467,6 @@ func TestGroupAdminReadsOnlyItsOwnGroups(t *testing.T) {
 	}
 }
 
-// TestGroupDeleteByCreatorOnly: only the creator deletes a group; the
-// delete takes its messages, member rows and row in one go and leaves
-// every other conversation as it was; a refusal writes nothing.
 func TestGroupDeleteByCreatorOnly(t *testing.T) {
 	env := newEnv(t)
 	u := groupUsers(t, env, "gd-alice", "gd-bob", "gd-carol", "gd-dave")
@@ -584,7 +532,6 @@ func TestGroupDeleteByCreatorOnly(t *testing.T) {
 	if dangling {
 		t.Fatal("the delete left a dangling reference")
 	}
-	// The group is gone on every face, for its former members too.
 	if _, err := env.Admin.Conversation(bob, g.ID, false); !IsCode(err, api.ErrCoreNotFound) {
 		t.Fatalf("conversation after delete: %v", err)
 	}
@@ -600,7 +547,6 @@ func TestGroupDeleteByCreatorOnly(t *testing.T) {
 	if err := env.Admin.DeleteGroup(alice, g.ID); !IsCode(err, api.ErrCoreNotFound) {
 		t.Fatalf("second delete: %v", err)
 	}
-	// Everything else stays.
 	if list, err := env.Admin.ListConversations(bob, false); err != nil || len(list) != 2 {
 		t.Fatalf("bob's list after the delete: %+v %v", list, err)
 	}
@@ -638,11 +584,9 @@ func TestGroupUnreadCountsPerMember(t *testing.T) {
 		}
 		return row.Unread
 	}
-	// Own messages never count.
 	if a, b, c := unread(alice), unread(bob), unread(carol); a != 1 || b != 2 || c != 3 {
 		t.Fatalf("unread alice/bob/carol = %d/%d/%d, want 1/2/3", a, b, c)
 	}
-	// Each member's cursor is its own.
 	if err := env.Admin.Acknowledge(carol, api.AckMessage{ConversationID: g.ID, Seq: last.Seq}); err != nil {
 		t.Fatal(err)
 	}
@@ -657,9 +601,6 @@ func TestGroupUnreadCountsPerMember(t *testing.T) {
 	}
 }
 
-// TestGroupConcurrentSendsKeepSeqMonotonic: members sending at once each
-// get a distinct seq, the stored history is in strictly ascending seq
-// order, and every sender's messages keep the order it sent them in.
 func TestGroupConcurrentSendsKeepSeqMonotonic(t *testing.T) {
 	env := newEnv(t)
 	const senders, each = 6, 25

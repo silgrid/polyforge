@@ -1,9 +1,5 @@
-// memface.ts — the claim-time memory adapter: the station-side half of the recalled-memories snapshot.
-// The AIHub call is made HERE, with the
-// Cell's own credential: the spawned agents hold no AIHub credential, no AIHub URL and no direct server path. The
-// runtime's materialize (runtime Config.memoryRecall) writes the answer as the static snapshot.
-//
-// Reach: station code only; no route serves it and no step agent reaches it.
+// The recalled-memories snapshot of a claim. The AIHub call is made here with the Cell's own credential: the spawned agents
+// hold no AIHub credential or URL, and no route serves this.
 
 import { byteText } from '@polyforge/kernel';
 import { OrderedObject, parseOrdered } from '@polyforge/contract/host';
@@ -11,14 +7,12 @@ import { hubStrings } from './hub-data.ts';
 import type { RecalledMemory } from '@polyforge/memory';
 import type { StepHub } from './types.ts';
 
-/** Go snapshotExcerptRunes: each hit's excerpt bound — the static snapshot carries short prefixes. */
+/** The bound of each hit's excerpt, in characters. */
 const snapshotExcerptRunes = 1200;
 
 /**
- * Go recallSnapshot: the claim-time seam — goal+content (and the work item's own project, so the search is scoped
- * to exactly that project) in, the top-K hits (identity + bounded excerpt) out. Failures reject; materialize
- * degrades them to a noticed empty list. The search is the raw route's, not the client's keyword retrieval: the
- * snapshot's excerpts run longer than a search answer's.
+ * The search is scoped to the work item's own project. A failure rejects: the caller degrades it to an empty list with a
+ * notice. It takes the raw route, not the client's keyword retrieval, whose excerpts are shorter than the snapshot's.
  */
 export function recallSnapshot(hub: Pick<StepHub, 'recallMemories'>): (query: string, project: string, topK: number) => Promise<RecalledMemory[]> {
   return async (query, project, topK) => {

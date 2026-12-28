@@ -1,6 +1,4 @@
 // carries: packages/ui/src/execution/**, packages/ui/src/workspace/StepSettings.tsx, packages/ui/src/workflow/**, packages/ui/src/session/**, packages/ui/src/workitem/WorkItemsView.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/pages/work-execution.tsx, apps/desktop/test/butler-fixture.mjs
-// The work page's run view: flow graph, selected step, ticket butler conversation, running-step row and composer; at the end
-// the 运行态 panel's step row and step flyout, and what the panel shows of a ticket that has not run or cannot be read.
 import { letterText } from '@polyforge/contract';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
@@ -82,7 +80,6 @@ async function openPane(page: Page) {
   if (await tool(page).getAttribute('aria-expanded') !== 'true') await tool(page).click();
   await expect(pane(page)).toBeVisible();
 }
-/** Chooses the ticket in the panel: its conversation under the cards. */
 async function openConversation(page: Page) {
   await openPane(page);
   await cardOf(page, 'polyforge#473').click();
@@ -142,11 +139,9 @@ test('步骤条: 默认选中正在跑的步骤并跟随前进，手动点选后
   await expect(pending).toHaveAttribute('data-state', 'pending');
   await expect(pending).toContainText('未开始');
   await expect(pending).not.toContainText('模型未知');
-  // The step strip shows no model name; the actual model lives only in the step card.
   await expect(steps).not.toContainText('Opus 5.5');
   await expect(detail.getByRole('region', { name: '选中步骤' })).toContainText('Opus 5.5');
 
-  // Four blocks from top to bottom: step strip, selected step, ticket butler output, composer input; the running row sits above the composer.
   const order = await Promise.all([
     steps.boundingBox(), detail.getByRole('region', { name: '选中步骤' }).boundingBox(),
     detail.locator('.ticket-butler-session').boundingBox(), detail.locator('button.run-running-row').boundingBox(),
@@ -154,7 +149,6 @@ test('步骤条: 默认选中正在跑的步骤并跟随前进，手动点选后
   ]);
   for (let index = 1; index < order.length; index++) expect(order[index]!.y).toBeGreaterThan(order[index - 1]!.y + 10);
 
-  // The run advances to verification: the default follows.
   state.current = {
     ...initial,
     run: { ...initial.run, step: 'verification', session: 'step-verification' },
@@ -171,7 +165,6 @@ test('步骤条: 默认选中正在跑的步骤并跟随前进，手动点选后
   await expect(verification).toHaveAttribute('data-state', 'running');
   await expect(detail.getByRole('region', { name: '选中步骤' })).toContainText('验证');
 
-  // Manual selection sticks when the run moves on to publish.
   await build.click();
   await expect(build).toHaveAttribute('aria-selected', 'true');
   state.current = {
@@ -206,7 +199,7 @@ test('单步设置: 只显示选中步骤，四条 override 写入与原格式�
   const verification = settings.locator('[data-step="verification"]');
   await expect(verification).toBeVisible();
 
-  // A half-chosen Harness draft is discarded when switching steps; menus and the add panel close on Esc without closing the detail.
+  // A half-chosen Harness draft is dropped with its step; Esc closes a menu or the add panel, not the detail.
   await verification.getByRole('button', { name: '选择 Harness', exact: true }).click();
   await page.getByRole('option', { name: 'Claude Code', exact: true }).click();
   await expect(verification.getByRole('button', { name: '选择 Harness', exact: true })).toHaveText('Claude Code');
@@ -247,13 +240,11 @@ test('单步设置: 只显示选中步骤，四条 override 写入与原格式�
     { step: 'verification', action: 'models', models: [{ harness: 'claude', model: 'claude-opus-5-5', effort: 'high' }, { harness: 'pi', model: 'zai/glm-5.3' }] },
     { step: 'verification', action: 'skip', models: undefined },
   ]);
-  // Deleting asks for confirmation; Esc closes only the confirmation.
   await verification.getByRole('button', { name: /^删除 GLM 5\.3/ }).click();
   await expect(page.getByRole('dialog', { name: '删除模型？' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', { name: '删除模型？' })).toHaveCount(0);
   await expect(detail).toBeVisible();
-  // The budgetless selected step says so.
   await expect(detail.getByRole('region', { name: '选中步骤' })).toContainText('未设上限');
 });
 
@@ -285,7 +276,6 @@ test('票管家输入框: 输入只发到票管家会话；步骤浮框只读，
   const record = popover.getByRole('region', { name: '步骤记录', exact: true });
   await expect(record).toContainText('正在写 syncFactory 的测试。');
   await expect(popover.locator('textarea')).toHaveCount(0);
-  // The usage detail inside the popover closes first; a second Esc closes the step popover and leaves the detail open.
   await meter(record).click();
   await expect(page.locator('.session-context-detail[popover]:popover-open')).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('desktop-run-view-popover.png') });
@@ -383,14 +373,12 @@ async function preserved(detail: Locator, page: Page) {
   await expect(selected).toContainText('第 1 轮');
   await expect(detail).toContainText('执行人 你 · 本机');
   await expect(detail.getByRole('button', { name: '打开运行工单' })).toBeVisible();
-  // The step card's 看会话 opens the latest session in the shared popover.
   await selected.getByRole('button', { name: '看会话', exact: true }).click();
   const popover = page.locator('.run-step-popover:visible');
   await expect(popover).toBeVisible();
   await expect(popover.getByRole('region', { name: '步骤记录', exact: true })).toContainText('正在写 syncFactory 的测试。');
   await page.keyboard.press('Escape');
   await expect(popover).toBeHidden();
-  // The removed old lines and labels do not come back.
   await expect(detail.getByText('active', { exact: true })).toHaveCount(0);
   await expect(detail.getByText(/· build · 第 1 轮$/)).toHaveCount(0);
   await expect(detail.getByRole('button', { name: /查看 .* 会话/ })).toHaveCount(0);
@@ -691,7 +679,6 @@ test('步骤卡片: 已中断加用时与超时、跳过、未设上限、模型
   const detail = await openWorkItem(page);
   const selected = detail.getByRole('region', { name: '选中步骤' });
   const steps = detail.getByRole('tablist', { name: '步骤', exact: true });
-  // Stopped: 已中断 with its duration, model unknown and an overtime bar.
   await steps.getByRole('tab', { name: /^构建/ }).click();
   await expect(selected).toContainText('已中断');
   await expect(selected).toContainText('模型未知');
@@ -701,22 +688,19 @@ test('步骤卡片: 已中断加用时与超时、跳过、未设上限、模型
   await expect(selected).toContainText('已超时');
   await expect(selected).toContainText('最多 30 秒');
   expect(await selected.locator('.run-step-progress i').evaluate(el => (el as HTMLElement).style.width)).toBe('100%');
-  // No running step: the running row is not rendered; the ticket butler input is still there.
+  // No step runs, but the ticket butler still takes messages.
   await expect(detail.locator('.run-running-row')).toHaveCount(0);
   await expect(ticketButler(page).getByLabel('消息', { exact: true })).toBeVisible();
-  // Pending without a budget: 未设上限, no progress bar, no 模型未知.
   await steps.getByRole('tab', { name: /^验证/ }).click();
   await expect(selected).toContainText('未开始');
   await expect(selected).toContainText('未设上限');
   await expect(selected.locator('.run-step-progress')).toHaveCount(0);
   await expect(selected).not.toContainText('模型未知');
-  // Skipped (the fixture's dispatch marks publish skipped): 已跳过 with no duration.
   await steps.getByRole('tab', { name: /^发布/ }).click();
   await expect(steps.getByRole('tab', { name: /^发布/ })).toHaveAttribute('data-state', 'skipped');
   await expect(selected).toContainText('已跳过');
   await expect(selected.locator('.run-step-progress')).toHaveCount(0);
   await expect(selected.getByRole('button', { name: /^下一轮/ })).toContainText('跳过');
-  // Done session step: the actual model appears only once, in the card.
   await steps.getByRole('tab', { name: /^审查/ }).click();
   await expect(selected).toContainText('GLM 5.3');
   await expect(selected).not.toContainText('模型未知');
@@ -821,7 +805,6 @@ test('票管家会话: 左边是 AI，右边每条输入写明是谁；系统的
   await expect(from(butler, '系统 · 输入').locator('time')).toHaveCount(0);
   await expect(butler.getByText(/系统通知|派发说明/)).toHaveCount(0);
 
-  // The program's data stands behind the sentence.
   await expect(butler).not.toContainText('"kind"');
   await event.getByRole('button', { name: '看原文' }).click();
   await expect(event.locator('pre')).toHaveText(handed);
@@ -830,7 +813,6 @@ test('票管家会话: 左边是 AI，右边每条输入写明是谁；系统的
   await event.getByRole('button', { name: '收起' }).click();
   await expect(event.locator('pre')).toHaveCount(0);
 
-  // Replies start at the left edge, inputs end at the right one; the three senders differ in colour.
   const box = async (root: Locator) => (await root.boundingBox())!;
   const reply = butler.locator('.session-message[data-role="assistant"]').first();
   const column = await box(butler.locator('.session-transcript').first());
@@ -1082,7 +1064,6 @@ test('票结束后，步骤浮框和工单页的步骤卡片都没有「下一�
   const next = card.getByRole('button', { name: /^下一轮/ });
   await next.click();
   await expect(card.getByRole('dialog', { name: '下一轮怎么跑' })).toBeVisible();
-  // It hangs over what is under the card, scrolled into the window.
   await expect(card.getByRole('switch', { name: '跳过 审查' })).toBeInViewport({ ratio: 1 });
   await page.keyboard.press('Escape');
   await expect(card.getByRole('dialog', { name: '下一轮怎么跑' })).toHaveCount(0);
@@ -1157,7 +1138,7 @@ test('面板的步骤浮框: 关掉再打开，停在上次读到的那条', asy
   const box = stepFlyout(page), read = box.getByText('第 11 条记录', { exact: true });
   const fromTop = async () => (await read.boundingBox())!.y - (await box.locator('.session-thread').boundingBox())!.y;
   await stepCell(page, '审查').click();
-  // It opens at its end, before anything was read in it.
+  // The step's record opens at its end, before anything was read in it.
   await expect(box.getByText('第 39 条记录', { exact: true })).toBeInViewport();
   await read.evaluate(node => node.scrollIntoView({ block: 'start' }));
   await expect(read).toBeInViewport();

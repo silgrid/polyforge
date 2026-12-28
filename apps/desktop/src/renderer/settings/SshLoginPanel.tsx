@@ -1,5 +1,3 @@
-// The shared SSH login half of the native host wizard, manage window and repin panel: server/port/account,
-// app-key or password auth, host-key verification and the action feedback every async button uses.
 import { useEffect, useRef, useState } from 'react';
 import type { SshFailure, SshHostKey, SshIdentity, SshTarget } from '../../shared/client-app-bridge.ts';
 import type { NativeRemoteBridge, NativeSetupSsh } from '../../shared/native-remote-bridge.ts';
@@ -32,7 +30,7 @@ export type SshLoginPanelProps = {
   pendingLabel: string;
   onConnected(result: SshConnected): Promise<void> | void;
   onError?(message: string): void;
-  /** Called synchronously on click before the login runs (the wizard moves its step bar at once). */
+  /** Called synchronously on click before the login runs, so the wizard moves its step bar at once. */
   onPending?(label: string): void;
   onSettled?(): void;
   allowPassword?: boolean;
@@ -105,7 +103,7 @@ export function SshLoginPanel({ ssh, initial, chooseAccount, submitLabel, trustL
 
   useEffect(() => {
     if (automatic) void login().finally(() => setAutomatic(false));
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- Once, for the target the panel opened with.
+  }, []); // Once, for the target the panel opened with.
 
   async function loadIdentity() {
     if (!ssh || identity) return;
@@ -195,7 +193,6 @@ export type RepinHostPanelProps = {
   className?: string;
 };
 
-/** 设置 › 主机页的「通过 SSH 重新钉证书」: SSH login then an open action carrying the saved host id. */
 export function RepinHostPanel({ ssh, bridge, row, initial, onDone, onClose, className }: RepinHostPanelProps) {
   return <SshLoginPanel ssh={ssh} initial={initial} chooseAccount allowPassword
     submitLabel={WORKSTATION_COPY.rowMenu.repinSubmit} trustLabel={manageCopy.trust}

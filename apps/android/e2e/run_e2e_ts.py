@@ -36,10 +36,10 @@ ap.add_argument("--apk", default=os.path.join(ROOT, "app/build/outputs/apk/redro
 ap.add_argument("--skip-web-build", action="store_true")
 args = ap.parse_args()
 
-# The S5/S6 E2E's helpers (adb, uiautomator, DevTools, stations, QR images) with this run's work dir.
+# run_e2e's helpers with this run's work dir
 sys.argv = [sys.argv[0], "--work", args.work, "--apk", args.apk] + (["--skip-web-build"] if args.skip_web_build else [])
 sys.path.insert(0, HERE)
-import run_e2e as E  # noqa: E402
+import run_e2e as E
 
 E.SHOTS = os.path.join(E.OUT, "shots-ts")
 os.makedirs(E.SHOTS, exist_ok=True)
@@ -49,7 +49,7 @@ NET = f"{E.PREFIX}-net"
 DOMAIN = "tse2e.test"
 CONTROL = f"https://{E.NET_BASE}.10"
 TS_ORIGIN = f"http://station.{DOMAIN}"
-# The forwarder containers' name prefix (PF_E2E_FWD_PREFIX: a lane's own prefix, e.g. pf286-dev28-andload).
+# The forwarder containers' name prefix.
 _FWD = os.environ.get("PF_E2E_FWD_PREFIX", E.PREFIX)
 FWD = f"{_FWD}-fwd"
 check, log, adb, shot, find, wait_for, tap, tap_text, back, nodes = E.check, E.log, E.adb, E.shot, E.find, E.wait_for, E.tap, E.tap_text, E.back, E.nodes
@@ -195,8 +195,6 @@ def app_node_ids():
     return [n["id"] for n in hs_nodes() if n.get("given_name", "").startswith("polyforge-") and n["given_name"] != "polyforge-redroid"]
 
 
-# ================================================================ the run
-
 def main():
     if not args.skip_web_build or not os.path.isdir(os.path.join(E.WORK, "web")):
         log("build the host page (client vite web build) into the work dir")
@@ -216,7 +214,7 @@ def main():
     try:
         start_forwarder(FWD, "station", a.port, "")
         steps(a, b)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         check("unexpected", False, f"{type(e).__name__}: {e}")
         shot("zz-failure")
     finally:
@@ -226,7 +224,7 @@ def main():
             with open(os.path.join(E.OUT, f"{name}.log"), "w") as f:
                 f.write(fwd_log(name))
             subprocess.run(["docker", "rm", "-f", name], capture_output=True)
-        for n in hs_nodes():  # the nodes this run registered (forwarders, the app); AND's tshost etc. stay
+        for n in hs_nodes(): # only the nodes this run registered (forwarders, the app): the lab's own stay
             if n["id"] not in before_nodes:
                 hs("nodes", "delete", "--identifier", str(n["id"]), "--force", check_rc=False)
         a.stop(); b.stop()
@@ -274,7 +272,7 @@ def steps(a, b):
     check("T02b 开源许可 lists tailscale.com with its BSD-3 text", ok)
     back_to_list()
 
-    # -- App-internal login: link → (Custom Tab; Redroid: a browser) → Headscale registration → back in the shell
+    # link → (Custom Tab; Redroid: a browser) → Headscale registration → back in the shell
     m0 = mark()
     tap_text("登录 Tailscale")
     registered = register_login(m0)
@@ -287,7 +285,6 @@ def steps(a, b):
           json.dumps({"registered": registered, "running": bool(running), "back": bool(back_in), "top": top, "card": st}, ensure_ascii=False))
     shot("t03-logged-in")
 
-    # -- pairing over the tailnet: the QR's origin is the station's tailnet name
     url = a.pairing_url()
     E.feed_qr(E.qr_png(url, "qr-ts.png"))
     ok = wait_for(text=a.origin) is not None
@@ -310,8 +307,8 @@ def steps(a, b):
           json.dumps({"hosts": d.get("proxyHosts"), "mode": d.get("proxyMode"), "targets": list(targets)}))
     shot("t05-page-ts")
 
-    # -- the native client over https through the embedded node (Tsbridge.fetch: TLS verified in-app against the test
-    #    CA): 「手动填写」 against the S0 test host (an https tsnet page, not a Polyforge host) must get as far as its reply
+    # 「手动填写」 against the S0 test host (an https tsnet page, not a Polyforge host) must get as far as its reply: the native
+    # client goes through the embedded node (Tsbridge.fetch, TLS verified against the test CA)
     back_to_list()
     seen_before = subprocess.run(["docker", "logs", f"{E.PREFIX}-tshost"], capture_output=True, text=True).stderr.count("tailnet-https GET /api/web-auth")
     tap_text("手动填写")
@@ -335,7 +332,6 @@ def steps(a, b):
     E.tap(wait_for(desc=f"host-{a.origin}"))
     E.wait_page(a.origin, 40)
 
-    # -- a direct host next to it: not through the proxy
     back_to_list()
     url_b = b.pairing_url()
     E.feed_qr(E.qr_png(url_b, "qr-direct.png"))
@@ -351,8 +347,7 @@ def steps(a, b):
     st = E.wait_page(a.origin, 40)
     check("T07 switch back to the tailnet host: signed in", st and st.get("authenticated"))
 
-    # -- background > 60 s (debug override of the 10 min setting): node closed; foreground: recovery under the bar, the
-    #    page is kept (AND4: no reload)
+    # bgCloseSec overrides the 10 min setting: node closed, then recovery under the bar with the page kept
     E.cdp("window.__pfMarker = 'before-bg'; 1")
     m2 = mark()
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
@@ -368,7 +363,6 @@ def steps(a, b):
           (rec or "").split("PF-SHELL:")[-1].strip())
     shot("t08-after-foreground")
 
-    # -- a real network change: eth0 down/up inside Android → tunnels closed, reconnect, reload
     E.cdp("window.__pfMarker = 'before-net'; 1")
     m3 = mark()
     flip = os.path.join(E.WORK, "netflip.sh")
@@ -387,7 +381,6 @@ def steps(a, b):
           json.dumps({"real": bool(real), "closedTunnels": bool(closed_t), "probe": (rec or "").split("PF-SHELL:")[-1].strip()}))
     shot("t09-after-network-change")
 
-    # -- key expiry within 7 days: warning on the host list
     ids = app_node_ids()
     soon = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 3 * 86400 - 3600))
     for i in ids:
@@ -406,7 +399,6 @@ def steps(a, b):
     for i in ids:
         hs("nodes", "expire", "--identifier", str(i), "--disable", check_rc=False)
 
-    # -- logout, then login again
     tap_text("设置")
     m4 = mark()
     tap_text("退出登录")
@@ -428,7 +420,6 @@ def steps(a, b):
     st = E.wait_page(a.origin, 60)
     check("T13 login again → the tailnet host opens", ok and st and st.get("authenticated"))
 
-    # -- fallback: 「使用手机上的 Tailscale App」: node stops, no override; the tailnet host now needs the phone's app
     back_to_list()
     tap_text("设置")
     m6 = mark()
@@ -457,7 +448,6 @@ def steps(a, b):
           and wait_lc(r"AUTHURL", 1, m7) is None)
     shot("t16-embedded-again")
 
-    # -- secrets
     text = adb("logcat", "-d")
     text_no_authurl = re.sub(r"AUTHURL \S+", "", text)
     secrets = [url.split("#v1.")[1], url_b.split("#v1.")[1], a.key, b.key]

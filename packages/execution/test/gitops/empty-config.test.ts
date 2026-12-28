@@ -1,9 +1,5 @@
-// The daemon's hub and carrier git calls read their global config from a
-// daemon-owned empty file next to the external git-dirs, never from the
-// null device. A null device replaced by a regular file holding text makes
-// git fail on every call that reads it as config ("bad config line 1"); the
-// daemon-owned file is checked and rebuilt before each use, so such text
-// there never reaches git either.
+// A null device replaced by a regular file holding text makes git fail on every call that reads it as config, so the
+// daemon's git reads its own empty file, checked and rebuilt before each use.
 
 import {
   bareRefSHA,
@@ -28,15 +24,13 @@ import { taskRefName } from '../../src/gitops/gitops.ts';
 
 const brokenNullText = 'bash: line 1: x: command not found\n';
 
-// plantBrokenConfig writes the broken null device's bytes at p as a
-// regular 0644 file.
+// Writes what such a broken null device holds.
 function plantBrokenConfig(p: string): void {
   fs.mkdirSync(path.dirname(p), { recursive: true, mode: 0o755 });
   fs.rmSync(p, { force: true });
   fs.writeFileSync(p, brokenNullText, { mode: 0o644 });
 }
 
-// assertEmptyConfig requires p to be a regular, empty, read-only file.
 function assertEmptyConfig(p: string, when: string): void {
   let st: fs.Stats;
   try {
@@ -53,8 +47,7 @@ function assertEmptyConfig(p: string, when: string): void {
 test('TestCapsuleGitSurvivesBrokenNullDevice', { timeout: 120_000 }, async (t) => {
   setIdentity(t);
 
-  // 1–2. A stand-in for a null device turned into a regular file holding
-  // shell error text reproduces the failure: git refuses it as config.
+  // git does refuse such a file as config
   const standIn = path.join(tempDir(t), 'null');
   plantBrokenConfig(standIn);
   const repro = runIn(tempDir(t), { GIT_CONFIG_GLOBAL: standIn, GIT_CONFIG_NOSYSTEM: '1', LC_ALL: 'C' }, 'git', 'config', '--list');
@@ -62,8 +55,7 @@ test('TestCapsuleGitSurvivesBrokenNullDevice', { timeout: 120_000 }, async (t) =
     assert.fail(`the stand-in must reproduce the failure: ok=${repro.ok} out=${repro.out}`);
   }
 
-  // 3–5. The capsule clone succeeds with those bytes at the daemon-owned
-  // path, and the file is an empty read-only regular file afterwards.
+  // the capsule clone succeeds and leaves the file empty and read-only
   const { o, bare: barePath } = testOpts(t, 'wi_nullclone');
   mkBare(barePath, false);
   const sym = run('git', '--git-dir', barePath, 'symbolic-ref', 'HEAD', 'refs/heads/main');
@@ -85,8 +77,7 @@ test('TestCapsuleGitSurvivesBrokenNullDevice', { timeout: 120_000 }, async (t) =
   assert.ok(fs.existsSync(path.join(o.capsuleDir, 'seed.txt')), 'the clone did not check the history out');
   assertEmptyConfig(cfg, 'after Clone');
 
-  // 6. The carrier lane (a publish with a task repo) lands its ref with
-  // the same bytes planted, and leaves the file empty again.
+  // the carrier lane does the same
   const { o: to, base } = taskOpts(t, 'wi_nullcarrier');
   mkBare(to.remoteURL, false);
   await mkTaskCapsule(to);

@@ -1,5 +1,5 @@
-// The scripted model of post_office_test.go behind fixtures/butler/fake-pi.mjs. It writes down each turn's input and,
-// like a model at work, runs pf in the session's own shell where its input asks for it.
+// The scripted model of post_office_test.go behind fixtures/butler/fake-pi.mjs. It writes down each turn's input and, like a
+// model at work, runs pf in the session's own shell where its input asks for it.
 import { appendFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';

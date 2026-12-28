@@ -1,11 +1,5 @@
-// verbs_override.ts — `pf override` (Go:
-// internal/polyforge/cli/verbs_override.go):
-// view a work item's per-step overlay, or apply one change to one step — a
-// model chain, the skip switch, one param (no capability tier). The write goes
-// through the station (a step agent is refused there, DAEMON-403) and governs
-// the step's next dispatch.
-//
-// The override op is shared with the station (F1 calls it directly).
+// `pf override`. The write goes through the station (a step agent is refused there, DAEMON-403) and governs the step's
+// next dispatch.
 
 import { decode, protocol } from '@polyforge/contract/host';
 import { diagnosticString } from '@polyforge/kernel';
@@ -64,7 +58,6 @@ export const overrideVerb: Verb = {
   },
 };
 
-/** Go renderOverrideView: one line per step — the overlay aspects — and the effective chain with its source. */
 export function renderOverrideView(w: Writer, v: protocol.OverrideView, final: ReadonlyMap<string, protocol.ParamFinalView[]>): void {
   let b = `work item:  ${v.work_item ?? ''}\nposture:    ${v.posture ?? ''}\n`;
   for (const s of v.steps ?? []) {
@@ -80,7 +73,7 @@ export function renderOverrideView(w: Writer, v: protocol.OverrideView, final: R
       if (s.can_override_models) b += ' model-overlay=next-dispatch';
       else if (s.model_override_reason) b += ' model-overlay=refused';
     }
-    // Q13 A: the source shows even when the effective chain is empty
+    // the source shows even when the effective chain is empty
     if (s.effective && s.effective.length > 0) b += `\n              next dispatch: ${s.effective.join(',')} (${s.source ?? ''})`;
     else if (s.source) b += `\n              next dispatch: (none) (${s.source})`;
     else b += '\n              next dispatch: (none — the harness adapter\'s default model)';
@@ -90,7 +83,7 @@ export function renderOverrideView(w: Writer, v: protocol.OverrideView, final: R
   w.write(b);
 }
 
-/** Go renderOverrideWrite: one change's answer (req is the change sent: a param change names its param). */
+/** req is the change sent: a param change names its param. */
 export function renderOverrideWrite(w: Writer, res: protocol.OverrideWriteResult, req: protocol.OverrideWriteRequest): void {
   const step = res.step ?? ({} as protocol.OverrideStepView);
   let b = `step ${step.id ?? ''}: `;
@@ -116,7 +109,6 @@ export function renderOverrideWrite(w: Writer, res: protocol.OverrideWriteResult
   if (res.published) b += 'published: the capsule chain carries it\n';
   else if (res.note) b += `${res.note}\n`;
   else b += 'not published yet\n';
-  // the models answer names when the change applies
   if (step.model_effect_scope === 'next_dispatch' && res.note) b += `next dispatch: ${res.note}\n`;
   else if (step.model_effect_scope === 'next_dispatch') b += "next dispatch: the change applies on the step's next dispatch only\n";
   w.write(b);

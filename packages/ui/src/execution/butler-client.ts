@@ -1,6 +1,4 @@
-// The host's 管家 routes and a running work item's run view, read and written by the 运行态 panel and 设置 › AIHub.
-// Every route sits behind the host login like the other /api/polyforge routes: a step agent holds no host login, so it
-// reaches none of them.
+// Every route here sits behind the host login: a step agent holds none, so it reaches none of them.
 import { record, type Harness } from '@polyforge/contract';
 import { isoTime, validStep } from '@polyforge/contract';
 import type { SettingsProblems } from '@polyforge/contract';
@@ -16,16 +14,14 @@ export const butlerStateLabels: Record<ButlerState, string> = {
 export type ButlerOption = { id: string; label: string; recommended?: boolean };
 export type ButlerPending = {
   id: string; at: string; title: string; body?: string; step?: string; options: ButlerOption[];
-  /** The question's ticket: its Cell, its project and its wi_ ID or slug. */
+  /** `slug` is the ticket's wi_ ID or slug. */
   cell: string; project: string; slug: string;
 };
-/** One mapped project: its butlers' unanswered questions, and with a `?wi=` read that ticket's butler. */
 export type ButlerRow = {
   cell: string; project: string;
   pending: ButlerPending[];
   /** Its settings on this host cannot be used now, so none of its tickets starts; the problems and the file they are in, once it reads as JSON. */
   unread?: { reason: string; file?: string } & Partial<SettingsProblems>;
-  /** The latest archived ticket butler session per work item. */
   ended?: ButlerEnded[];
   /** The running ticket butler of the work item a `?wi=` read names. */
   ticket?: ButlerTicket;
@@ -53,7 +49,7 @@ const text = (value: unknown) => typeof value === 'string' && value ? value : un
 const count = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 const list = (value: unknown) => Array.isArray(value) ? value : [];
 
-/** An owner-inbox question as the run views ask it: `title` the first line of the message's text, `body` the rest, `slug` the work item it names. */
+/** An owner-inbox question: `title` is the first line of the message's text, `body` the rest, `slug` the work item it names. */
 function pending(value: unknown, cell: string, project: string): ButlerPending | undefined {
   const row = record(value);
   const id = text(row.id);
@@ -86,7 +82,6 @@ export async function readButlers(signal?: AbortSignal): Promise<ButlerView> {
   return result;
 }
 
-/** The pending questions of a project that name a work item by its wi_ ID or slug. */
 export function runAsks(rows: readonly ButlerRow[] | undefined, cell: string, project: string, refs: readonly (string | undefined)[]): readonly ButlerPending[] {
   const keys = new Set(refs.filter((value): value is string => Boolean(value)));
   return rows?.find(row => row.cell === cell && row.project === project)?.pending.filter(item => keys.has(item.slug)) ?? [];
@@ -99,7 +94,7 @@ export async function readTicketButler(cell: string, project: string, wi: string
   const row = view.rows.find(item => item.cell === cell && item.project === project);
   return { ...(row?.ticket && { running: row.ticket }), ...(row?.ended?.find(item => item.wi === wi) && { ended: row.ended.find(item => item.wi === wi) }) };
 }
-/** The owner's formal answer: `id` the question's, or the wi_ ID of a ticket that waits without one. Without `reply` a question is only read. */
+/** `id`: the question's, or the wi_ ID of a ticket that waits without one. Without `reply` a question is only read. */
 export const answerTicket = (id: string, reply?: string) => hostJson('/api/inbox/ack', { method: 'POST', body: { id, reply } });
 
 export async function saveHandoverThreshold(handoverThreshold: number): Promise<number> {
@@ -112,7 +107,6 @@ export async function readHandbook(cell: string, project: string, signal?: Abort
 export async function saveHandbook(cell: string, project: string, part: HandbookPart, body: string): Promise<Handbook> {
   return await hostJson('/api/butler/handbook', { method: 'PUT', body: { cell, project, part, text: body } }) as Handbook;
 }
-/** One factory part back to the shipped copy. */
 export async function restoreHandbook(cell: string, project: string, part: HandbookFactoryPart): Promise<Handbook> {
   return await hostJson('/api/butler/handbook/restore', { method: 'POST', body: { cell, project, part } }) as Handbook;
 }

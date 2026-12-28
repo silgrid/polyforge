@@ -27,7 +27,6 @@ const groupId = 'conv_group';
 const createdAt = '2026-11-29T15:50:03.123456789Z';
 // The AIHub requests the pf ops make, as `<METHOD> <path>[?query][ <body>]` (the station's /aihub proxy stripped).
 const whoamiArgs = 'GET /api/v1/me';
-/** `msg contacts` reads each project the Cell maps (fixture-cell: polyforge and web). */
 const contactsArgs = (project: string) => `GET /api/v1/projects/${project}/members`;
 const listArgs = 'GET /api/v1/conversations';
 const historyArgs = (conv = id) => `GET /api/v1/conversations/${conv}/messages?before=9223372036854775807&limit=50`;
@@ -56,7 +55,7 @@ const received = {
   about_wi: 'polyforge#286', hidden: 'fixture-secret',
 };
 const sent = { id: 'msg_sent', seq: 8, sender_id: owner, conversation_id: id, text: '确认', created_at: createdAt };
-/** What the fake AIHub answers a verb with: JSON, a refusal, a server failure (`exit`), a body that is no JSON or no UTF-8, one of another shape (`large`), no answer, or JSON once a release file appears. */
+/** `exit`: a server failure; `large`: a body of another shape; `wait`: JSON once a release file appears. */
 type Reply = { kind: 'json'; body: unknown } | { kind: 'refuse'; code: string; detail: string } | { kind: 'exit'; body?: unknown }
   | { kind: 'bytes'; mime: string; body: Buffer } | { kind: 'bad-json' | 'bad-utf8' | 'large' | 'timeout' } | { kind: 'wait'; release: string; body: unknown };
 const json = (body: unknown) => ({ kind: 'json', body }) as const;
@@ -79,11 +78,9 @@ const defaultPairs = (a: string, b: string): Pair[] => [
   { workspace: a, profile: 'fixture-cell', project: 'web' },
   { workspace: b, profile: 'second-cell', project: 'docs' },
 ];
-/** A route path for one Cell, the profile query every team-messages request carries. */
 const at = (path: string, profile = 'fixture-cell', workspace?: string) =>
   `${path}?profile=${profile}${workspace ? `&workspace=${encodeURIComponent(workspace)}` : ''}`;
 
-/** The verb a request answers for, as the replies name it (see fixture). */
 function verbOf(req: FakeRequest): string {
   const conversation = /^\/api\/v1\/conversations\/([^/]+)/.exec(req.path)?.[1];
   if (req.path === '/api/v1/me') return 'whoami';
@@ -141,13 +138,11 @@ async function fixture(t: TestContext, options: { unreadable?: boolean; pairs?: 
   const served = await serveRoute(t, signedIn(teamPages(station.pf, scope, { version: () => options.aihub === undefined ? 3 : options.aihub, drafts: { sent: draft => { draftsSent.push(draft); },
     find: draft => ({ draft_ready: { profile: 'fixture-cell', conversation: id, state: 'written' as const, text: '好的' },
       draft_stopped: { profile: 'fixture-cell', conversation: id, state: 'done' as const } })[draft] } })));
-  /** Every AIHub request the station's pf made: its Cell and the request. */
   const allCalls = async () => station.seen.filter(entry => entry.includes('|') && entry.split('|')[1]!.split(' ')[1]!.startsWith('/aihub/'))
     .map(entry => {
       const [profile, rest] = [entry.slice(0, entry.indexOf('|')), entry.slice(entry.indexOf('|') + 1)];
       return { profile, args: rest.replace(' /aihub/', ' /') };
     });
-  /** The requests, each of them through fixture-cell. */
   const calls = async () => (await allCalls()).map(call => {
     assert.equal(call.profile, 'fixture-cell');
     return call.args;
@@ -162,7 +157,6 @@ async function fixture(t: TestContext, options: { unreadable?: boolean; pairs?: 
   };
   const replies = async (overrides: Record<string, unknown> = {}) => { current = { ...baseline, ...overrides } as Record<string, Reply>; };
   await replies();
-  /** `signal`: the client gives up (its connection closes) when it aborts. */
   function raw(path: string, { method = 'GET', body, messageKey = randomUUID(), signal }:
     { method?: string; body?: unknown; messageKey?: string | null; signal?: AbortSignal } = {}) {
     const headers: Record<string, string> = {};
@@ -228,7 +222,7 @@ test('projects contacts, member-only direct and group conversations, the owner a
   // conv_no_name's preview reply belongs to another conversation, so it is dropped.
   assert.deepEqual(index.body, {
     owner,
-    // msg contacts decodes each row: a contact without a display name reads as the empty one
+    // A contact without a display name reads as the empty one.
     contacts: [{ id: 'missing-name', name: '' }, { id: otherPeer, name: '新联系人' }],
     conversations: [{ id, kind: 'direct', name: '同行', peer, unread: 3, last: { text: '收到 第二行', createdAt, mine: false } },
       projectedGroup, { id: 'conv_no_name', kind: 'direct', name: '', peer: 'unnamed', unread: 0 }],
@@ -264,7 +258,6 @@ test('reading a conversation is pure; opening it acknowledges exactly the shown 
   assert.equal(opened.status, 200);
   assert.deepEqual(opened.body, { unread: 0 });
   assert.deepEqual((await f.calls()).slice(-3), [whoamiArgs, listArgs, ackArgs(id, sent.seq)]);
-  // A message newer than the shown one stays unread until the next listing counts it.
   assert.deepEqual((await f.raw(read, { method: 'POST', body: { seq: 6 } })).body, { unread: 3 });
   assert.deepEqual((await acks()).at(-1), ackArgs(id, 6));
 
@@ -405,7 +398,6 @@ test('the owner is who the Cell\'s AIHub key answers for (whoami): a Cell added 
   assert.equal(listed.owner, owner);
   assert.equal((await f.raw(at(`${api}/${id}`))).status, 200);
   assert.equal((await f.raw(at(api), { method: 'POST', body: { to: peer, text: '确认' } })).status, 200);
-  // A local user_id that names someone else does not decide: the key's user does.
   await f.replies({ config: json({ key: 'user_id', source: 'file', value: 'someone-else' }), whoami: json({ id: owner }) });
   assert.equal((await f.raw(at(api))).body.owner, owner);
   assert.ok((await f.calls()).every(args => !args.includes('config')), 'the local user_id is never read');
@@ -429,14 +421,12 @@ test('absent identity and invalid history fail closed, while partial list failur
   assert.equal((await f.raw(at(groupsApi), { method: 'POST', body: { name: 'x', members: [peer] } })).status, 503);
   assert.deepEqual(await f.calls(), [whoamiArgs, whoamiArgs, whoamiArgs, whoamiArgs]);
 
-  // a project whose members cannot be read adds no contact (msg contacts); the conversations still list
   await f.replies({ contacts: { kind: 'bad-utf8' } });
   const partial = await f.raw(at(api));
   assert.equal(partial.status, 200);
   assert.equal(partial.body.unavailable, undefined);
   assert.deepEqual(partial.body.contacts, []);
   assert.equal(partial.body.conversations[0].id, id);
-  // the conversations unreadable: said, beside the contacts
   await f.replies({ list: { kind: 'bad-utf8' } });
   const noList = await f.raw(at(api));
   assert.equal(noList.status, 200);
@@ -472,7 +462,6 @@ test('sends once to a verified direct peer or contact and treats text as one lit
   assert.deepEqual(fresh.body, {
     conversationId: newId, message: { id: sent.id, text: '@literal', createdAt, mine: true },
   });
-  // A receipt in a listed group is not the direct conversation with the recipient.
   await f.replies({ list: json({ conversations: [conversation, group] }), send: json({ ...sent, conversation_id: groupId, text: 'x' }) });
   assert.equal((await f.raw(at(api), { method: 'POST', body: { to: otherPeer, text: 'x' } })).status, 502);
   assert.deepEqual((await f.calls()).filter(isSend),
@@ -494,7 +483,6 @@ test('a repeated message request shares the pending result and replays the compl
   assert.equal(receipt.status, 200);
   assert.deepEqual(await retry, receipt);
   assert.deepEqual(await f.raw(at(api), request), receipt);
-  // The request ID belongs to its login session and its Cell.
   f.switchSession('session-2');
   await f.replies({ send: json({ ...sent, seq: 9 }) });
   assert.equal((await f.raw(at(api), request)).status, 200);
@@ -565,13 +553,11 @@ test('each Cell has its own instance: identity, previews and pf calls in its own
   const other = (await f.raw(at(api, 'second-cell', f.b))).body;
   assert.equal(first.owner, owner);
   assert.equal(other.owner, 'second-owner');
-  // The second Cell does not see the first Cell's direct conversation as its own.
   assert.deepEqual(other.conversations.map((row: { id: string }) => row.id), ['conv_second']);
   assert.equal(other.conversations[0].last.text, '收到 第二行');
   await f.raw(at(api));
   await f.raw(at(api, 'second-cell'));
   const calls = await f.allCalls();
-  // One preview fetch per Cell: the second listings reuse each Cell's own cache.
   assert.deepEqual(calls.filter(call => call.args.endsWith('&limit=1')).map(call => [call.profile, /conversations\/([^/]+)\//.exec(call.args)?.[1]]),
     [['fixture-cell', id], ['second-cell', 'conv_second']]);
 });
@@ -637,7 +623,6 @@ test('group messages name every sender, members who left through the contacts an
   assert.deepEqual(shown.body.messages.map(({ sender, senderName, mine }: Record<string, unknown>) => [sender, senderName, mine]), [
     [owner, 'Owner', true], [peer, '同行', false], ['left-member', '已退群的人', false], ['ghost', 'ghost', false]]);
   assert.equal(shown.body.newestSeq, 4);
-  // The contacts are read only because some sender has left the project.
   await f.replies({ list: json({ conversations: [{ ...group, last_seq: 4 }] }), history: json({ messages: [inGroup(peer, 2)] }) });
   const before = (await f.calls()).filter(args => args === contactsArgs('polyforge')).length;
   assert.equal((await f.raw(at(`${api}/${groupId}`))).body.messages[0].senderName, '同行');
@@ -697,7 +682,6 @@ test('a request that ends while its pf calls wait for a slot runs none of them l
   await assert.rejects(send, { name: 'AbortError' });
   await Promise.all(busy);
   await f.waitForCall(sendArgs(peer, sent.text));
-  // Only the send ran (its owner, contacts and conversations read first); its retry answers its receipt without sending again.
   assert.deepEqual((await f.calls()).sort(), [whoamiArgs, contactsArgs('polyforge'), contactsArgs('web'), listArgs, sendArgs(peer, sent.text)].sort());
   const retry = await f.raw(at(api), { method: 'POST', body: { to: peer, text: sent.text }, messageKey: key });
   assert.equal(retry.status, 200);
@@ -870,7 +854,6 @@ test('a message with images sent again under its request ID gets the first recei
   await assert.rejects(first, { name: 'AbortError' });
   assert.equal((await f.raw(at(api), { ...request, body: { ...request.body, images: [sentImage(png(64))] } })).status, 409);
   await f.release('release-send');
-  // The receipt stands even while the AIHub's version is being asked for again.
   options.aihub = null;
   assert.deepEqual((await f.raw(at(api), request)).body.message.images, kept);
   assert.equal((await f.calls()).filter(isSend).length, 1);

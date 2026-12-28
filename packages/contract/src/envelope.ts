@@ -93,7 +93,6 @@ export function readEnvelope(bytes: Uint8Array, expect: EnvelopeExpect, verify: 
   return { keyId, payloadBytes, payload: checkPayload(payloadBytes, expect) };
 }
 
-/** The payload of a signed envelope (readEnvelope). */
 export function openEnvelope(bytes: Uint8Array, expect: EnvelopeExpect, verify: SignatureCheck): ChannelPayload {
   return readEnvelope(bytes, expect, verify).payload;
 }

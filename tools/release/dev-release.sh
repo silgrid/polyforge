@@ -1,70 +1,48 @@
 #!/usr/bin/env bash
-# dev-release.sh: one Polyforge release, always the same steps in the same order (README.md), to one of the public
-# distribution channels release, rc and dev (DL_ORIGIN/channels/<channel>, --channel): one pipeline and one signing key
-# for all; only the target directory differs. dev-publish publishes the changed series of its six dev-build inputs to
-# channel dev.
-# A release ships one commit: the HEAD of the checkout this kit lives in, run in a clean, detached release worktree
-# (README: 发布 worktree); source, pf and page all come from it. Each step is lib/steps/<step>.sh, run with this run's
-# context in its environment, its output in L/steps/<NN>-<step>.log and its exit code in W/steps.tsv; a failed run
-# continues with --resume <step>.
+# One Polyforge release, always the same steps in the same order (README.md). It ships one commit, this checkout's HEAD, from a
+# clean, detached release worktree (README: 发布 worktree). Each step is lib/steps/<step>.sh, its output in
+# L/steps/<NN>-<step>.log and its exit code in W/steps.tsv.
+# long-ok: the block from Usage to Env is what the script prints as its help.
 #
 # Usage: dev-release.sh host|client|full --version V --channel release|rc|dev [--min-client V] [--commit SHA] [--security]
 #                       [--resume STEP [--only CHECK,...]] [--until STEP] [--keep-going] [--dry-run]
 #        dev-release.sh full --rehearsal --version V --min-client V [--commit SHA] [--until STEP] [--keep-going] [--dry-run]
 #        dev-release.sh site --channel release|rc|test [--commit SHA] [--resume STEP] [--until STEP] [--dry-run]
 #        dev-release.sh dev-publish --from DIR [--commit SHA] [--resume STEP] [--until STEP] [--dry-run]
-#   V       a release version of this line (packages/contract/src/release-order.mjs): 0.3.0, 0.3.0-rc.N; newer than
-#           everything live on the channel
-#   host    frequent: the native host Bundles (linux-amd64, linux-arm64, darwin-arm64, signed) and the shared AIHub,
-#           smoked in a throwaway unprivileged container without systemd or sudo (host-smoke), the channel.
-#           Never ships a client.
-#   client  rare: the Mac app, the Linux client and the pinned APK, their gates (mac checks, android-smoke,
-#           knob-audit), the channel.
-#   full    host + client in one run, one version for both.
-#   site    only the home page (V/site) changed: build it from the channel's live signed envelopes, diff against the
-#           live page, upload only the changed site/ files, rehearse, publish-vm. Never signs or reads the private key,
-#           never touches envelopes or the index; --version is the live index's (optional; read from the mirror).
-#           --dry-run prints the diff. Nothing changed: stops after stage.
-#   dev-publish only the changed series of the six dev-build inputs (and optional AIHub files from `dev-build.sh aihub`)
-#           in --from: sign, stage, rehearse, publish-vm, prune-vm on channel dev; no build, preflight or gates; version
-#           is read from the inputs and must be newer than the channel's. A fresh run (including --dry-run) refuses when
-#           no series differs from the live channel; --resume skips that refusal. A run that publishes the AIHub series
-#           creates the annotated tag v<VERSION> locally after publish-vm promote succeeds (never pushed here).
-#   --from DIR  dev-publish: directory with the six files, their .sha256 and .content-digest sidecars, and the
-#               Android source snapshot; any present AIHub files must be all five with their sidecars
+#   V       a release version of this line (packages/contract/src/release-order.mjs), newer than everything live on the channel
+#   host    the native host Bundles and the shared AIHub; never ships a client
+#   client  the Mac app, the Linux client and the pinned APK
+#   full    host + client in one run, one version for both
+#   site    only the home page, built from the channel's live signed envelopes: uploads the changed site/ files. Never signs or
+#           reads the private key. --version is the live index's (optional). Nothing changed: stops after stage.
+#   dev-publish  the changed series of the dev-build files in --from, to channel dev; no build, preflight or gates. The version
+#           is read from the files and must be newer than the channel's. Refuses when no series differs from the live channel
+#           (--resume skips that). Publishing the AIHub series creates the annotated tag v<VERSION> here; it is never pushed.
+#   --from DIR          the six files with their .sha256 and .content-digest sidecars and the Android source snapshot; AIHub
+#                       files are optional, but all five or none
 #   --channel CH        the distribution channel to publish (release, rc or dev; no default)
-#   --min-client V      host, full (required): the oldest client release the host Bundles accept (.release.json
-#                       minClient); a client below it is told to update first
-#   --commit SHA        the commit this release must be: HEAD must be it (preflight, freeze); default: whatever HEAD is
-#   --resume STEP       continue the newest run of this version from STEP (every earlier step must have ended 0); past
-#                       the freeze HEAD must still be the frozen commit, or differ from it only in tools/release/**
-#   --only CHECK,...    with --resume verify: run only these verify checks again (VERIFY_ITEMS, build-web), keep this
-#                       run's last result of every other one; verify passes when all are 0
-#   --until STEP        stop after STEP (e.g. rehearse: everything built, checked and rehearsed, nothing published;
-#                       the owner approves, then --resume publish-vm)
-#   --keep-going        a failed smoke (keep_going_step: host-smoke, android-smoke) is recorded and the following smokes
-#                       still run; the run stops before the next other step with every failure listed
+#   --min-client V      host, full (required): the oldest client the host Bundles accept; an older one is told to update first
+#   --commit SHA        the commit this release must be; default: whatever HEAD is
+#   --resume STEP       continue the newest run of this version from STEP (every earlier step must have ended 0); past the
+#                       freeze HEAD must still be the frozen commit, or differ from it only in tools/release/**
+#   --only CHECK,...    with --resume verify: run only these verify checks again, keep this run's last result of the others
+#   --until STEP        stop after STEP (e.g. rehearse: everything built, checked and rehearsed, nothing published)
+#   --keep-going        a failed smoke is recorded and the following smokes still run; the run stops before the next other step
+#                       with every failure listed
 #   --dry-run           print every step's commands and arguments; nothing runs, nothing is written
 #   --security          the envelopes this run signs say security: true
-#   --rehearsal         full only: every step through rehearse on the test channel, signed with a key made for this run
-#                       (the release's private key is never read), the VM never asked; then Docker back to the baseline
-#                       and the logs scanned, the throwaway key deleted whatever the outcome. Release state and
-#                       artifacts are read through copies; no handoff (provenance-ok: handoff is the kit's own
-#                       step name). Runs are named <UTC>-286-rh-<tag>-<hex>, apart
-#                       from the release's, and never resume: a rehearsal starts over.
+#   --rehearsal         full only: every step through rehearse on the test channel, signed with a key made for this run (the
+#                       release's private key is never read, the VM never asked), then Docker back to the baseline. The release
+#                       state is read through copies and left alone; a rehearsal never resumes.
 # Env: RUN_DIR (with --resume: that run instead of the newest), PF_RELEASE_CONFIG (the release config, lib/config.sh;
 #      default ~/.config/polyforge-release/release.env), overrides RELEASE_STATE_DIR, RELEASE_GATE_RECORDS;
 #      RELEASE_RUN_LOCK_WAIT (seconds to wait for the one-release-at-a-time lock; default: refuse at once).
 # Context variables are consumed by name (env_write, export of CONTEXT_VARS), not read here.
 # shellcheck disable=SC2034
 set -uo pipefail
-# A session Pi Web 0.1.14 started carries NODE_ENV=production: npm ci then leaves out devDependencies and the client's
-# test servers run in another mode. Dropped before this script runs its first command (lib/common.sh, which every step
-# sources, drops it too).
+# Before this script's first command: NODE_ENV=production in the caller's session makes npm ci leave out devDependencies.
 unset NODE_ENV
-# Files the kit writes get the modes the gates and the released packages assume: the umask the repository declares
-# (lib/env-settings.sh), whatever the caller's. What must stay private is made so explicitly, not by the umask: W and
-# L 0700 (below), the release state and the secret scan's cache 0700 (handoff.sh, gates.sh) — provenance-ok: handoff.sh is the step script's own name.
+# The repository's umask, whatever the caller's. What must stay private is made 0700 explicitly, not by the umask.
 # shellcheck source=lib/env-settings.sh
 . "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/lib/env-settings.sh"
 KIT=$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")
@@ -176,7 +154,6 @@ if [[ $MODE == client || $MODE == site || $MODE == dev-publish ]]; then
 elif [[ -z $RESUME ]]; then
   version_valid "$MIN_CLIENT" || die "$MODE 必须给出 --min-client（主机接受的最旧客户端版本；得到 '${MIN_CLIENT}'）"
 fi
-# The commit: this checkout's HEAD; --commit names the one it must be (resolved to a full sha).
 head=$(release_head) || die "$REPO 不是 git checkout：发布工具只发布它所在 checkout 的提交"
 WANT_COMMIT=''
 if [[ -n $cli_commit ]]; then
@@ -207,7 +184,6 @@ if ! dry; then   # one release at a time, taken before anything is created (a re
   fi
 fi
 
-# A rehearsal's throwaway key and the copies it reads the release state and artifacts through (rehearsal_context).
 link_copy() {   # link_copy SRC DEST: SRC's tree under DEST (0700), hard links when they work, else a copy
   install -d -m 0700 "$2" || return 1
   [[ -d $1 ]] || return 0
@@ -219,8 +195,7 @@ rehearsal_prepare() {
   openssl pkey -in "$W/rehearsal-key/private.pem" -pubout -out "$W/rehearsal-key/public.pem" 2> /dev/null || return 1
   link_copy "$STATE_DIR" "$W/state" && link_copy "$ARTIFACTS" "$W/artifacts"
 }
-# rehearsal_finish (EXIT trap of a rehearsal): whatever the outcome, Docker back to the baseline when this run took one
-# and its docker-restore step has not passed, and the throwaway private key gone.
+# Whatever the outcome: Docker back to the baseline when its own step has not passed, and the throwaway private key gone.
 rehearsal_finish() {
   dry && return 0
   [[ -n ${W:-} && -d $W ]] || return 0
@@ -242,8 +217,7 @@ if [[ -n $RESUME ]]; then
   [[ -z $cli_channel || $cli_channel == "$DIST_CHANNEL" ]] || die "续跑沿用该运行的频道 $DIST_CHANNEL，不能换成 $cli_channel"
   WANT_COMMIT=${cli_want:-$WANT_COMMIT}   # a resume may name the commit it expects; else the run's own --commit
   resume_check "$W/steps.tsv" "$RESUME" "${PLAN[@]}" || exit 1
-  # Past the freeze (site: the stage) the run goes on with what it froze: HEAD must still be that commit, or differ from
-  # it in the kit only (R fixed mid-release: committed, the release worktree moved; plan-repo §3 10).
+  # Past the freeze (site: the stage) HEAD must still be the frozen commit, or differ from it in the kit only.
   freezer=freeze past=0
   [[ $MODE != site ]] || freezer=stage
   for s in "${PLAN[@]}"; do [[ $s == "$RESUME" ]] && break; [[ $s != "$freezer" ]] || past=1; done
@@ -263,8 +237,7 @@ else
   L=$RAW/$name
   CREATED=$(utc)
   PUBLISHED=$CREATED   # every signed payload of this run (package.mjs, stage.mjs) carries it: reruns sign the same bytes
-  # The last release (any channel), as its handoff step recorded it (README: 发布状态) — provenance-ok: handoff
-# is the kit's own step name.
+  # The last release to any channel, as its last step recorded it (README: 发布状态).
   [[ $MODE == site || $MODE == dev-publish ]] || env_load "$STATE_DIR/last-release.env" || true
   if (( REHEARSAL )); then trap rehearsal_finish EXIT; fi
   if ! dry; then
@@ -295,8 +268,7 @@ say "提交：$head$( [[ -z $WANT_COMMIT ]] || printf '（= --commit）')；$REP
 say "W=$W"
 say "L=$L"
 dry && say '（dry-run：只打印命令和参数，不执行、不写任何文件）'
-# site runs: W/handoff.md is this summary — provenance-ok: handoff.md and handoff.sh are the kit's own
-# artifact and step names (the step is for releases and updates the release state; a page is not one).
+# A page is no release: this summary leaves the release state alone.
 site_handoff() {   # site_handoff STATUS
   local cw=$W/channel run=- snap=-
   [[ -f $cw/run ]] && run=$(cat "$cw/run")
@@ -371,8 +343,7 @@ for step in "${PLAN[@]}"; do
   begun=$(utc)
   read -r limit_t limit_s <<< "$(step_limits "$step")"
   printf '[%d/%d] %-18s %s … ' "$i" "$total" "$step" "$(step_title "$step" "$MODE")"
-  # Every step under the watchdog (run_watched): more than limit_t seconds of work or limit_s seconds without progress
-  # stops it with 124/125 and the reason, instead of a run that hangs unattended.
+  # Under the watchdog, so that no step hangs unattended.
   : > "$log"
   if [[ $MODE == site && $step != stage ]]; then   # nothing but site/ files may reach rehearse or the VM
     site_only_guard "$W/channel" >> "$log" 2>&1 &&

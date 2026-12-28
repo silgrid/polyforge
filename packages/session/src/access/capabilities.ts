@@ -1,12 +1,9 @@
-// capabilities.ts — the session capability matrix and enforcement() (auth-model §2.1, §2.2, §2.5). Each harness ×
-// dimension value: how it is enforced (native / extension) and the structured caveats; the host words them (no
-// user-facing text here). Every value of both harnesses can be carried.
+// The reasons are codes: the host words them, so no user-facing text lives here.
 
 import type { Access, AccessStrengths, AccessHarness, Capability, CapabilityMatrix, Enforcement, ReasonCode, Strength } from './types.ts';
 
 const cell = (strength: Strength, ...reasons: ReasonCode[]): Capability => Object.freeze({ strength, reasons: Object.freeze(reasons) });
 
-/** The session matrix (Claude: auth-model §2.1; Pi: §2.2). */
 export const capabilities: CapabilityMatrix = Object.freeze({
   claude: Object.freeze({
     // --permission-mode bypassPermissions / acceptEdits / default
@@ -18,7 +15,7 @@ export const capabilities: CapabilityMatrix = Object.freeze({
       // permissions.deny Edit/Write/NotebookEdit: the tools leave the context
       'read-only': cell('native', 'soft-not-shell'),
     }),
-    // permissions.deny WebFetch/WebSearch/mcp__* (OD-AM9)
+    // permissions.deny WebFetch/WebSearch/mcp__*
     network: Object.freeze({ open: cell('native'), off: cell('native', 'soft-not-shell') }),
     // permissions.ask / deny Bash(<glob>): an explicit ask rule prompts even under bypassPermissions
     confirm: cell('native', 'commands-direct-only'),
@@ -53,7 +50,6 @@ export const capabilities: CapabilityMatrix = Object.freeze({
   }),
 });
 
-/** How each dimension of a point would be enforced on a harness. */
 export function enforcement(harness: AccessHarness, access: Access): Enforcement {
   const row = capabilities[harness];
   return { strengths: {

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { TouchEvent, WheelEvent } from 'react';
 
-/** How far a list is pulled past its top before it refreshes (pi-web SessionSidebar's pull-to-refresh: 64px). */
+/** In px. */
 export const PULL_THRESHOLD = 64;
 /** A wheel gesture ends when its events stop for this long (a trackpad's momentum keeps sending them). */
 const WHEEL_IDLE_MS = 300;

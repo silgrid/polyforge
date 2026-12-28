@@ -21,7 +21,7 @@ export class HttpError extends Error {
 
 const answers = new WeakMap<ServerResponse, (status: number, value: Data | null) => void>();
 
-/** Tells `listener` the JSON answer `json` writes to `res` (request-ids.ts keeps a write's answer by its request ID). */
+/** request-ids.ts keeps a write's answer by its request ID. */
 export function onAnswer(res: ServerResponse, listener: (status: number, value: Data | null) => void): void {
   answers.set(res, listener);
 }
@@ -32,7 +32,7 @@ export function json(res: ServerResponse, status: number, value: Data | null): v
   res.end(JSON.stringify(value));
 }
 
-/** Whether Accept-Encoding allows `coding` (q > 0, by name or by `*`). */
+/** `coding` by name or by `*`, with q > 0. */
 export function accepts(header: string | undefined, coding: 'br' | 'gzip'): boolean {
   let any = false;
   for (const part of (header ?? '').toLowerCase().split(',')) {
@@ -48,7 +48,6 @@ export function accepts(header: string | undefined, coding: 'br' | 'gzip'): bool
 // Below this a compressed answer saves less than the time compressing it takes.
 const minCompressed = 8 * 1024;
 
-/** As json(), gzip-compressed for a request that accepts it when the answer is large enough to gain from it. */
 export function compressedJson(req: IncomingMessage, res: ServerResponse, status: number, value: Data): void {
   answers.get(res)?.(status, value);
   const body = JSON.stringify(value);
@@ -57,14 +56,13 @@ export function compressedJson(req: IncomingMessage, res: ServerResponse, status
   res.end(gzip ? gzipSync(body) : body);
 }
 
-/** A write refused before anything was written: `{ok: false, outcome: 'refused'}` beside the message. */
 export function refused(status: number, message: string, extra: Data = {}): HttpError {
   return new HttpError(status, message, { ...extra, ok: false, outcome: 'refused' });
 }
 
 /**
- * A write's error that names no outcome yet is a refusal: it came before the write ran (a request check, the scope,
- * the preflight, the login check). Errors after the write ran name their outcome themselves.
+ * A write's error that names no outcome yet came before the write ran, so it is a refusal; errors after it ran name
+ * their outcome themselves.
  */
 export function writeError(error: unknown): unknown {
   if (!(error instanceof HttpError) || error.extra.outcome !== undefined) return error;
@@ -101,7 +99,6 @@ export async function readBody(req: IncomingMessage, limit: number, message: str
   return Buffer.concat(chunks, size);
 }
 
-/** Refuses a query naming a key outside `allowed` or repeating any key. */
 export function queryKeys(query: URLSearchParams, allowed: readonly string[]): void {
   for (const key of query.keys()) {
     if (!allowed.includes(key) || query.getAll(key).length !== 1) throw new HttpError(400, '查询参数无效。');

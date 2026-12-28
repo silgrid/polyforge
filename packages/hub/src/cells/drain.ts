@@ -1,16 +1,8 @@
-// drain.ts — a Cell's connection rules and an AIHub address change's drain (a same-identity
-// key rotation switches at once).
-// Go: internal/polyforge/daemon/drain.go. Identity never changes in place: another server is refused with the
-// new-profile route, another Hub user's key is refused, an unverifiable key is never taken.
-//
-// The effective key lives in core (memory) and effective-connection.json (0600); no answer carries one.
-//
-// An AIHub address change (a named Cell only) takes a drain: the new address must answer GET /api/v1/me for
-// the Cell's effective key with the Hub user identity.json records — the same AIHub reached another way; another
-// AIHub or user, or no answer, is refused and nothing changes. Verified, it is registered (pending_server) before
-// the Cell's file names it, so a kill -9 between the steps resumes the drain instead of refusing the file; once
-// safe-idle the identity is rewritten and the Host restarts the Cell on its file. The drain is kept even though the
-// AIHub is the same one: running capsules hold `<server>/git` remotes written at their claim.
+// A Cell never changes identity in place: another AIHub or another Hub user's key is refused, and a key that cannot be
+// verified is never taken. A same-user key rotation applies at once. No answer carries a key.
+// An AIHub address change (the same AIHub reached another way) drains first: running capsules hold `<server>/git`
+// remotes written at their claim. It is registered (pending_server) before the Cell's file names it, so a crash in
+// between resumes the drain instead of refusing the file.
 
 import { createHash } from 'node:crypto';
 import { DefaultProfile, normalizeServer } from '@polyforge/settings';
@@ -21,36 +13,31 @@ import type { HubCore } from './core.ts';
 import { readIdentity, writeEffective, writeIdentity } from './files.ts';
 import { heartbeatRequest } from './heartbeat.ts';
 
-/** Go keyCheckTTL: how long a successful identity check of one credential stands. */
+/** How long a successful identity check of one credential stands. */
 export const KeyCheckTTLMs = 60_000;
 
-/** The bound of one identity-check probe of a candidate address or key (the old rotation probe's 10 s). */
 const probeTimeoutMs = 10_000;
 
-/** Go keyAppliedOutcome. */
 export const KeyAppliedOutcome = 'applied: the Cell held no api_key; the verified key (same Hub user) is its credential now';
 
-/** The reload outcome of a verified same-identity key rotation, applied at once (no drain). */
 export const KeyRotatedOutcome = "applied: the verified api_key (same Hub user) is the Cell's credential now";
 
-/** Go keyRemovedOutcome. */
 export const KeyRemovedOutcome =
   'pending restart: the file has no api_key — the Cell keeps its effective credential until the Host restarts; from then on it holds none and refuses AIHub business naming the missing key (set a key of the same Hub user to keep it serving)';
 
 const conflict = (detail: string) => new PfError(ERROR_CODES.ErrDaemonConflict, detail);
 const internal = (detail: string) => new PfError(ERROR_CODES.ErrDaemonInternal, detail);
 
-/** The reload outcome of a verified AIHub address change. */
 export const ServerPendingOutcome =
   'pending: the AIHub address change (same AIHub, same Hub user) drains — new submits wait, the Host restarts the Cell on the new address by itself once idle';
 
-/** Go pendingChange: the Cell's pending connection change ("" = none). */
+/** "" = none */
 export function pendingChange(core: HubCore): string {
   if (core.pendingServer !== '') return `AIHub address change to ${core.pendingServer} (same AIHub, same Hub user) waits for the Cell to go idle`;
   return '';
 }
 
-/** Go drainRefusal: the one refusal of new work while a change drains (PfError DAEMON-409), the Host pause's, or null. */
+/** Null when new work is admitted. */
 export function drainRefusal(core: HubCore): Error | null {
   const p = pendingChange(core);
   if (p !== '') {
@@ -64,9 +51,8 @@ export function drainRefusal(core: HubCore): Error | null {
 }
 
 /**
- * Go checkConnectionChange: a reload's identity rules — the outcome to report, or a PfError refusal. A verified
- * key is applied at once, whatever the Cell holds: nothing in flight drains on the old key (every request is
- * stamped per call, and an AIHub that refused it refuses every held job's call too).
+ * The outcome to report, or a refusal. A verified key applies at once: every request is stamped per call, so nothing in
+ * flight drains on the old one.
  */
 export async function checkConnectionChange(core: HubCore, newServer: string, newKey: string): Promise<string> {
   let cur: string;
@@ -88,7 +74,7 @@ export async function checkConnectionChange(core: HubCore, newServer: string, ne
   }
   const effective = core.effectiveKey;
   if (newKey === '' && effective !== '') {
-    // decided before the equality check: with no key in the file there is no other change to adopt
+    // with no key in the file there is no other change to adopt
     return recordKeyRemoval(core, effective);
   }
   if (newKey === effective) {
@@ -121,10 +107,7 @@ export async function checkConnectionChange(core: HubCore, newServer: string, ne
   return effective === '' ? KeyAppliedOutcome : KeyRotatedOutcome;
 }
 
-/**
- * A reload's AIHub address rules (run before checkConnectionChange): the outcome to report ("" = no change), or a
- * PfError refusal that changed nothing. A file back on the current address drops a pending change.
- */
+/** Runs before checkConnectionChange. The outcome to report ("" = no change), or a refusal that changed nothing. */
 export async function checkServerChange(core: HubCore, newServer: string, newKey: string): Promise<string> {
   let cur: string;
   try {
@@ -173,10 +156,7 @@ export async function checkServerChange(core: HubCore, newServer: string, newKey
   return ServerPendingOutcome;
 }
 
-/**
- * The checks before a Cell moves to next (normalized, ≠ the current address): a named Cell, no other Cell on
- * next, and next answering the effective key for the recorded Hub user. Changes nothing.
- */
+/** next is normalized and differs from the current address. Changes nothing. */
 async function verifyServerChange(core: HubCore, next: string, what: string, cur: string): Promise<string> {
   if (core.profile === '' || core.profile === DefaultProfile) {
     throw conflict(
@@ -210,7 +190,7 @@ async function verifyServerChange(core: HubCore, next: string, what: string, cur
   return user;
 }
 
-/** The user id of a GET /api/v1/me answer ("" = none). */
+/** "" = none */
 function meUser(raw: unknown): string {
   const text = raw instanceof Uint8Array ? Buffer.from(raw).toString('utf8') : typeof raw === 'string' ? raw : '';
   try {
@@ -222,9 +202,8 @@ function meUser(raw: unknown): string {
 }
 
 /**
- * The check before the Cell's file names a new AIHub address (POST /profiles/{profile}/prepare-server): verified as a
- * reload would, then registered so a start finding the file on it resumes the change. The current address is no
- * change. Answers the normalized address and the Hub user; a refusal registers nothing.
+ * Verifies as a reload would, then registers the address so a start that finds the file on it resumes the change. Call
+ * it before the Cell's file names the address. A refusal registers nothing.
  */
 export async function prepareServerChange(core: HubCore, server: string): Promise<{ server: string; user: string }> {
   let next: string;
@@ -253,8 +232,8 @@ export async function prepareServerChange(core: HubCore, server: string): Promis
 }
 
 /**
- * Go keyUsers: the Hub user a credential answers for (verr: it could not be verified) and the Hub user the Cell
- * belongs to ("" = not known yet): the recorded identity first, else the last heartbeat's.
+ * The Hub user a credential answers for (verr: it could not be verified) and the one the Cell belongs to ("" = not
+ * known yet).
  */
 async function keyUsers(core: HubCore, server: string, key: string): Promise<{ user: string; recorded: string; verr: unknown }> {
   const digest = createHash('sha256').update(server + '\n' + key).digest('hex');
@@ -277,7 +256,7 @@ async function keyUsers(core: HubCore, server: string, key: string): Promise<{ u
   return { user, recorded, verr };
 }
 
-/** Go verifyCandidateKey: the Hub user a candidate key answers for, or the refusal a reload of it would get; changes nothing. */
+/** The refusal is the one a reload of this key would get; changes nothing. */
 export async function verifyCandidateKey(core: HubCore, key: string): Promise<string> {
   if (!/\P{White_Space}/u.test(key)) {
     throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'verify-key: an api_key is required; nothing was changed');
@@ -299,7 +278,7 @@ export async function verifyCandidateKey(core: HubCore, key: string): Promise<st
   return user;
 }
 
-/** Go recordKeyRemoval: an api_key removed from the file is decided, never shadowed by the persisted copy. */
+/** A key removed from the file is recorded: the persisted copy must not stand in for it. */
 async function recordKeyRemoval(core: HubCore, effective: string): Promise<string> {
   try {
     await persistConnection(core, effective);
@@ -311,7 +290,7 @@ async function recordKeyRemoval(core: HubCore, effective: string): Promise<strin
   return KeyRemovedOutcome;
 }
 
-/** Go missingCredential: why a Cell holding no api_key refuses AIHub business ("" = it holds one). */
+/** "" = it holds one */
 export function missingCredential(core: HubCore): string {
   try {
     normalizeServer(core.server);
@@ -322,17 +301,15 @@ export function missingCredential(core: HubCore): string {
   return `api_key is not set in ${core.configPath} [hub.${core.profile}] — this Cell holds no AIHub credential; set one in Settings › AIHub`;
 }
 
-/** Go setConnNotice. */
 export function setConnNotice(core: HubCore, why: string): void {
   core.connNotice = why;
 }
 
-/** Go connectionNotice ("" = none). */
 export function connectionNotice(core: HubCore): string {
   return core.connNotice;
 }
 
-/** Go adoptFileKey: a differing file credential at start goes through the identity check (log-only). */
+/** A file credential that differs at start goes through the identity check; the outcome is only logged. */
 export async function adoptFileKey(core: HubCore): Promise<void> {
   const key = core.fileAPIKey;
   if (key === '') return;
@@ -348,7 +325,6 @@ export async function adoptFileKey(core: HubCore): Promise<void> {
   });
 }
 
-/** Go verifyKeyUser: one heartbeat of this Cell's machine identity with key. */
 async function verifyKeyUser(core: HubCore, server: string, key: string): Promise<string> {
   const c = core.ports.newHub(server, key);
   if (core.machineKey !== null) c.setMachineIdentity(core.machineID, core.machineKey.key);
@@ -356,17 +332,14 @@ async function verifyKeyUser(core: HubCore, server: string, key: string): Promis
   return res.operator_id;
 }
 
-/** The connection record as the Cell holds it: the key and the address change kept. */
 async function persistConnection(core: HubCore, apiKey: string, pendingServer = core.pendingServer): Promise<void> {
   await writeEffective(core.dataDir, { apiKey, ...(pendingServer !== '' && { pendingServer }) });
 }
 
-/** Go safeIdle: no job record, no queued or in-flight submit, no admitted task. */
 function safeIdle(core: HubCore): boolean {
   return core.ports.jobs().length === 0 && core.ports.queue.idle() && core.ports.tasksHeld() === 0;
 }
 
-/** A pending AIHub address change waits for the Cell to go idle; then the tick switches it. */
 export async function maybeSwitchConnection(core: HubCore): Promise<void> {
   const release = core.applyLock.tryLock();
   if (release === null) return; // a reload is deciding the connection: the next tick retries
@@ -378,9 +351,8 @@ export async function maybeSwitchConnection(core: HubCore): Promise<void> {
 }
 
 /**
- * The address switch of an idle Cell (the caller holds applyLock): identity.json first — from then on a start runs on
- * the new address — then the record without the change, then the Host's restart of the Cell. Admissions stay refused
- * until the old runtime stops. A file that stops naming the address drops the change.
+ * The caller holds applyLock. The order matters: identity.json first, so a start from then on runs on the new address,
+ * then the record without the change, then the restart.
  */
 async function switchServer(core: HubCore): Promise<void> {
   const next = core.pendingServer;

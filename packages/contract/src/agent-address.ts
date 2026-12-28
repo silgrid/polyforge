@@ -69,7 +69,6 @@ export function parseAddress(value: unknown): ParsedAddress | undefined {
   return undefined;
 }
 
-/** Parse only an agent address (local full/short, or one reached through AIHub). */
 export function parseAgentAddress(value: unknown): Extract<ParsedAddress, { kind: 'agent' }> | undefined {
   const parsed = parseAddress(value);
   return parsed?.kind === 'agent' ? parsed : undefined;
@@ -102,7 +101,7 @@ export type SendTargetResult =
   | { ok: true; target: SendTarget }
   | { ok: false; reason: SendTargetRefusal; message: string };
 
-/** One-shot entry parsing for --to and --member: exactly one may be set. */
+/** Exactly one of --to and --member must be set. */
 export function parseSendTarget(input: SendTargetInput): SendTargetResult {
   const to = typeof input.to === 'string' ? input.to.trim() : '';
   const member = typeof input.member === 'string' ? input.member.trim() : '';

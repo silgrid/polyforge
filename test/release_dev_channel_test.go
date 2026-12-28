@@ -2,11 +2,7 @@
 
 package test
 
-// Fake-env tests for .polyforge/release.sh's dev channel: `--channel dev
-// --version vX.Y.Z-rc.N.dev.M --commit <sha>` with --dry-run (nothing
-// published) or --confirm <version>. Same world as release_script_test.go:
-// a local bare origin, stubs for git push/docker/gh/npm on PATH; nothing
-// real is touched.
+// release.sh's dev channel, in the fake world of release_script_test.go.
 
 import (
 	"os"
@@ -17,10 +13,7 @@ import (
 
 const devVer = "v0.3.0-rc.4.dev.1"
 
-// newDevWorld is a release world whose origin carries the release tag
-// v0.2.4 and whose clone is a release worktree detached at origin/main's
-// head (the commit already on a branch of origin). It answers the world
-// and the commit.
+// newDevWorld's clone is a release worktree detached at origin/main's head.
 func newDevWorld(t *testing.T, originTags ...string) (*relWorld, string) {
 	t.Helper()
 	if len(originTags) == 0 {
@@ -31,8 +24,6 @@ func newDevWorld(t *testing.T, originTags ...string) (*relWorld, string) {
 	return w, relGit(t, w.work, "rev-parse", "HEAD")
 }
 
-// devPublished reports whether the run published anything public: a tag
-// push, an image push, or a GitHub release create/upload.
 func devPublished(calls []string) []string {
 	var p []string
 	for _, c := range calls {
@@ -45,13 +36,9 @@ func devPublished(calls []string) []string {
 	return p
 }
 
-// TestReleaseDevDryRunPublishesNothing: a --dry-run runs every check and
-// the build (from git archive of the commit - no ignored local file in it)
-// and the image build, prints what a real run would publish, and stops:
-// no tag (local or origin), no image push, no GitHub release.
 func TestReleaseDevDryRunPublishesNothing(t *testing.T) {
 	w, commit := newDevWorld(t)
-	// an ignored local file the archive must not carry
+	// An ignored local file, which the archive must not carry.
 	relWrite(t, filepath.Join(w.work, "artifacts", "release-local", "leak"), "x\n", 0o644)
 	build := `RELEASE_BUILD_CMD=echo build >> "$CALLLOG"; [ -d .git ] && echo build-in-a-git-checkout >> "$CALLLOG"; ` +
 		`[ -e artifacts/release-local/leak ] && echo build-saw-ignored-file >> "$CALLLOG"; ` +
@@ -97,12 +84,8 @@ func TestReleaseDevDryRunPublishesNothing(t *testing.T) {
 	}
 }
 
-// TestReleaseDevPublishesAPrerelease: --confirm publishes the same objects
-// as a formal release, in the same order - tag, image, GitHub release with
-// the same three assets - the release marked a pre-release, its notes
-// naming the dev channel instead of an integrate batch. A first-parent
-// commit with no merged PR does not block it (the PR-only check is the
-// formal main line's), and no pins file is read.
+// The dev channel publishes a formal release's objects in the same order. The PR-only check and the pins belong to the formal
+// line alone.
 func TestReleaseDevPublishesAPrerelease(t *testing.T) {
 	w := newRelWorld(t, []string{"v0.2.4"}, nil)
 	w.commitOnMain("lane", "lane merge, no PR") // a formal release would refuse this
@@ -151,9 +134,6 @@ func TestReleaseDevPublishesAPrerelease(t *testing.T) {
 	}
 }
 
-// TestReleaseDevResumesItsOwnTag: --version's tag already on origin at the
-// same commit (an earlier run died after the claim) is resumed like a
-// formal release: the tag is not pushed again, what is missing is published.
 func TestReleaseDevResumesItsOwnTag(t *testing.T) {
 	w, commit := newDevWorld(t)
 	relGit(t, w.work, "tag", "-a", "-m", devVer, devVer, commit)
@@ -176,8 +156,6 @@ func TestReleaseDevResumesItsOwnTag(t *testing.T) {
 	}
 }
 
-// TestReleaseDevRefusals: every refusal comes before anything is built or
-// published.
 func TestReleaseDevRefusals(t *testing.T) {
 	type tc struct {
 		name  string
@@ -252,8 +230,7 @@ func TestReleaseDevRefusals(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			// the "tags" cases put the tags on origin's FIRST commit (newRelWorld
-			// tags it), so the released head is another commit
+			// newRelWorld puts the tags on origin's first commit, so the released head is another commit.
 			w, commit := newDevWorld(t, c.tags...)
 			args := c.setup(w, commit)
 			out, err := w.run(nil, args...)
@@ -268,9 +245,6 @@ func TestReleaseDevRefusals(t *testing.T) {
 	}
 }
 
-// TestReleaseFormalPathIgnoresDevTags: the dev channel's tags never move
-// the formal line - the version floor, the resume and --verify read plain
-// vX.Y.Z tags only.
 func TestReleaseFormalPathIgnoresDevTags(t *testing.T) {
 	t.Run("floor", func(t *testing.T) {
 		w := newRelWorld(t, []string{"v0.2.4", "v0.3.0-dev.30"}, nil)

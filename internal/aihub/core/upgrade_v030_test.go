@@ -2,21 +2,6 @@ package core
 
 // carries: deploy/sql/<sqlVer030>/upgrade.sql, deploy/sql/<sqlVer030>/probe.sql, deploy/sql/<sqlVer030>/rollback.sql, internal/aihub/core/store.go, internal/aihub/core/messaging.go, internal/aihub/core/upgrade_v030_test.go
 
-// upgrade_v030_test.go — the group
-// conversations window SQL (deploy/sql, sqlVer030) on a POPULATED database
-// of the window's preceding shape:
-// every earlier deploy/sql version applied to the preW149DDL fixture, then
-// direct conversations, member cursors and messages seeded through raw
-// SQL. Pinned: the probe's run-once answers; that the rebuild refuses as
-// one transaction (nothing applied) on a foreign_keys ON connection;
-// that on the runner's foreign_keys OFF connection every direct row,
-// member cursor and message survives byte for byte, the references still
-// name `conversations` and foreign_key_check is clean; that the current
-// code reads the old direct history and creates, writes, joins, leaves
-// and deletes a group on the upgraded file; and that the rollback drops exactly the
-// groups (their messages and members) and restores the direct-only shape
-// the old binary writes, with a rollback→upgrade round trip working.
-
 import (
 	"database/sql"
 	"path/filepath"
@@ -25,7 +10,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// v030Probe answers probe.sql's final statement: 0 = applied.
 func v030Probe(t *testing.T, db *sql.DB) int {
 	t.Helper()
 	stmts := upgradeStatements(loadSQLFileOf(t, sqlVer030, "probe.sql"))
@@ -36,9 +20,8 @@ func v030Probe(t *testing.T, db *sql.DB) int {
 	return v
 }
 
-// v030Fixture answers a populated database of the window's preceding
-// shape: data dir plus a
-// raw handle (foreign_keys OFF, the deploy runner's connection).
+// v030Fixture answers a populated database of the schema before v0.3.0 and a
+// raw handle with foreign_keys OFF, as the deploy runner's.
 func v030Fixture(t *testing.T) (string, *sql.DB) {
 	t.Helper()
 	dataDir, raw := oldSchemaDB(t, true)
@@ -73,8 +56,6 @@ func v030Fixture(t *testing.T) (string, *sql.DB) {
 	return dataDir, raw
 }
 
-// v030Dump answers every messaging row as text, the byte-for-byte
-// comparison of what the window must keep.
 func v030Dump(t *testing.T, db *sql.DB) map[string][]string {
 	t.Helper()
 	out := map[string][]string{}
@@ -115,7 +96,6 @@ func v030SameDump(t *testing.T, label string, got, want map[string][]string) {
 	}
 }
 
-// v030References answers the tables a child's foreign keys name.
 func v030References(t *testing.T, db *sql.DB, child string) map[string]bool {
 	t.Helper()
 	rows, err := db.Query(`SELECT "table" FROM pragma_foreign_key_list(?1)`, child)
@@ -153,8 +133,7 @@ func TestUpgradeV025GroupConversations(t *testing.T) {
 		t.Fatal("probe answers 0 (already applied) on a v0.2.4-shaped database")
 	}
 
-	// foreign_keys ON: the DROP refuses on the member rows and the one
-	// transaction applies nothing.
+	// foreign_keys ON: the DROP refuses on the member rows.
 	if _, err := raw.Exec(`PRAGMA foreign_keys=ON`); err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +148,6 @@ func TestUpgradeV025GroupConversations(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The runner's connection: the rebuild applies as one transaction.
 	if err := w174ApplyTx(t, raw, loadSQLFileOf(t, sqlVer030, "upgrade.sql")); err != nil {
 		t.Fatalf("upgrade: %v", err)
 	}
@@ -192,8 +170,6 @@ func TestUpgradeV025GroupConversations(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The current code on the upgraded file: the old direct history reads
-	// with its cursors, a send by `to` reuses it, and a group works.
 	env := newEnvAt(t, dataDir)
 	list, err := env.Admin.ListConversations("u-alice", false)
 	if err != nil || len(list) != 2 {
@@ -216,8 +192,7 @@ func TestUpgradeV025GroupConversations(t *testing.T) {
 	if _, err := env.Admin.Send("u-bob", api.SendMessage{ConversationID: group.ID, Text: "group hello"}); err != nil {
 		t.Fatalf("post-upgrade group send: %v", err)
 	}
-	// A member joins, leaves, and the group deletes cleanly on the
-	// rebuilt table (foreign_keys ON).
+	// The rebuilt table under foreign_keys ON.
 	gone, err := env.Admin.CreateGroup("u-alice", api.CreateGroup{Name: "gone", Members: []string{"u-carol"}})
 	if err != nil {
 		t.Fatal(err)
@@ -239,8 +214,6 @@ func TestUpgradeV025GroupConversations(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Rollback: exactly the groups go; the direct rows and the direct
-	// conversation's new message stay; the old binary's shape is back.
 	raw, err = sql.Open("sqlite", "file:"+filepath.Join(dataDir, "aihub.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -282,7 +255,6 @@ func TestUpgradeV025GroupConversations(t *testing.T) {
 		t.Fatal("the rolled-back table accepted a group row")
 	}
 
-	// Round trip: the window applies again on the rolled-back file.
 	if err := w174ApplyTx(t, raw, loadSQLFileOf(t, sqlVer030, "upgrade.sql")); err != nil {
 		t.Fatalf("re-upgrade after the rollback: %v", err)
 	}
@@ -291,9 +263,6 @@ func TestUpgradeV025GroupConversations(t *testing.T) {
 	}
 }
 
-// TestFreshDatabaseCarriesTheGroupShape: Open's DDL installs the group
-// shape (the probe answers applied) and its CHECK keeps the two kinds
-// apart.
 func TestFreshDatabaseCarriesTheGroupShape(t *testing.T) {
 	env := newEnv(t)
 	if v := v030Probe(t, env.DB.DB); v != 0 {

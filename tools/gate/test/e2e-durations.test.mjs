@@ -1,5 +1,3 @@
-// e2e-durations.test.mjs: the durations a dev run keeps across gates (GATE_RECORDS/e2e-durations), and the six-lane
-// split of a list run against them; which tests each run takes from the markers on the tests themselves.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';

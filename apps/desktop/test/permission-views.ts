@@ -1,5 +1,5 @@
-// The host's answers of GET/POST /api/sessions/<id>/permissions (apps/station permissions.ts), as the
-// browser tests stub them: each point worded for its harness, the presets, and which this host can start.
+// The host's answers of GET/POST /api/sessions/<id>/permissions: each point worded for its harness, the presets, and which
+// this host can start.
 import type { PermissionChoice, PermissionPreset, SessionPermissions } from '@polyforge/contract';
 
 type Id = 'allow-all' | 'ask' | 'guard' | 'custom';
@@ -23,7 +23,7 @@ export function choice(id: Id, harness: 'pi' | 'claude' | 'antigravity' = 'pi'):
   return { id, label: labels[id], ...(id === 'allow-all' ? {} : { tag: '软约束' }), description: descriptions[harness][id], access: points[id] };
 }
 
-/** A host's answer: `unavailable` maps the presets it cannot start to their reasons. */
+/** `unavailable` maps the presets the host cannot start to their reasons. */
 export function permissionView({ harness = 'pi', requested = 'allow-all', active, unavailable = {}, reason }: {
   harness?: 'pi' | 'claude' | 'antigravity'; requested?: Id; active?: Id | null; unavailable?: Partial<Record<Id, string>>; reason?: string;
 } = {}): SessionPermissions {
@@ -40,7 +40,7 @@ export function postedId(body: { access?: unknown }): Id | undefined {
   return (Object.keys(points) as Id[]).find(id => JSON.stringify(points[id]) === JSON.stringify(body.access));
 }
 
-/** A harness's new-session point as /api/settings/session-defaults rows carry it (session-defaults.ts project). */
+/** As /api/settings/session-defaults rows carry it (session-defaults.ts project). */
 export function defaultPermission(harness: 'pi' | 'claude' | 'antigravity', requested: Id = 'allow-all', unavailable: Partial<Record<Id, string>> = {}) {
   const { requested: point, presets } = permissionView({ harness, requested, unavailable });
   return { requested: point, presets, description: '仅作为新会话的请求，以运行时实际生效为准。' };

@@ -23,7 +23,7 @@ test('a /api/version answer\'s status carries a verdict only when the declaratio
   assert.equal(versionAnswerOf(200), 'body');
   // A host without the endpoint declares nothing this client could ever work with.
   assert.equal(versionAnswerOf(404), 'invalid');
-  // A restarting host\'s passing 502, or any other status, is no answer: the open goes on and fails in its own words.
+  // A restarting host's passing 502, or any other status, is no answer: the open goes on and fails in its own words.
   for (const status of [301, 400, 401, 500, 502, 503]) assert.equal(versionAnswerOf(status), 'none', String(status));
 });
 

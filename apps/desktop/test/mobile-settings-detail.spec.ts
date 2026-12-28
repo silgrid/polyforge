@@ -1,9 +1,7 @@
 // carries: apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/settings/nav.tsx, packages/ui/src/kit/settings/ui.tsx, apps/desktop/src/renderer/settings-view.css, packages/ui/src/settings/settings/connections.css, packages/ui/src/settings/settings/SettingsModels.tsx, packages/ui/src/hub/SettingsPolyforge.tsx, packages/ui/src/hub/SettingsProjects.tsx, packages/ui/src/workspace/SettingsWorkspaces.tsx, packages/ui/src/settings/settings/SettingsDefaultChain.tsx, packages/ui/src/settings/SettingsInterface.tsx, apps/desktop/test/settings-place-fixture.tsx
-// 设置 on a phone, one level deeper (dev.31 PHONESET, the M-DESIGN phone screens): a page that lists objects — Harness,
-// AIHub › 连接 (项目 and 工作空间 are a computer's) — shows its list; a row goes in to its object on the whole screen, its name in the
-// head over its path (设置 › Harness), and ←, Esc and the phone app's back go up one level at a time. Opened at an object
-// (openSettings' target), it shows that object. The first level's rows say their page's value at their right (浅色,
-// 2 个), from what 设置 has read already; a desktop's navigation says none.
+// A page that lists objects goes one level deeper on a phone; 项目 and 工作空间 are a computer's. ←, Esc and the phone app's
+// back go up one level at a time. Opened at an object (openSettings' target), 设置 shows that object. A row says its
+// page's value from what 设置 has read already; a desktop's navigation says none.
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -40,7 +38,7 @@ async function level(page: Page, title: string, path: string | undefined, backNa
   else await expect(nav(page)).toBeVisible();
 }
 
-/** What on the page shown sticks out of the content or is missed by a finger. */
+/** What sticks out of the content or is missed by a finger. */
 async function misfits(page: Page, name: string) {
   const out = await content(page).evaluate((root, name) => {
     const found: string[] = [];
@@ -59,7 +57,6 @@ async function misfits(page: Page, name: string) {
 
 const settingsCell = (id: string) => ({ id, name: id, state: 'serving', server: `https://${id}.example.test/`, limit: 0, effectiveLimit: 8,
   workspaces: [] });
-// Pi and Claude Code installed, two AIHubs, two workspaces; the fixture's projects (polyforge, workbench).
 const data = {
   harnesses: { pi: { state: 'ready', version: '1.0.0' }, claude: { state: 'ready', version: '2.0.0' } },
   settings: { cells: [settingsCell('team'), settingsCell('qa')], canAddCells: true, canWriteCells: true },
@@ -93,14 +90,11 @@ test.describe('in the page, a phone browser', () => {
       const row = nav(page).getByRole('button', { name, exact: true });
       await expect(row, name).toHaveAccessibleDescription(value);
       await expect(row.getByText(value, { exact: true })).toBeVisible();
-      // At the row's right, before its chevron; the row stays one line of 48px.
       const [rowBox, valueBox] = await Promise.all([box(row), box(row.getByText(value, { exact: true }))]);
       expect(rowBox.x + rowBox.width - (valueBox.x + valueBox.width), name).toBeLessThanOrEqual(48);
       expect(rowBox.height, name).toBeLessThan(60);
     }
-    // A page with no value of its own says none.
     await expect(nav(page).getByRole('button', { name: 'Git 与 GitHub', exact: true })).toHaveAccessibleDescription('');
-    // 外观's value follows the theme chosen.
     await go(page, '外观');
     await settings(page).getByText('深色', { exact: true }).click();
     await head(page).getByRole('button', { name: '返回设置列表', exact: true }).click();
@@ -109,7 +103,7 @@ test.describe('in the page, a phone browser', () => {
     const { height } = page.viewportSize()!;
     await page.setViewportSize({ width: 1000, height });
     await expect(settings(page)).not.toHaveAttribute('data-phone');
-    // A desktop's menu says no value: 外观 is a row of 界面's group there.
+    // On a desktop 外观 is a row of 界面's group.
     await expect(nav(page).getByText('深色', { exact: true })).toHaveCount(0);
     await expect(nav(page).getByRole('group', { name: '界面', exact: true }).getByRole('button', { name: '外观', exact: true }))
       .toHaveAccessibleDescription('');
@@ -124,7 +118,6 @@ test.describe('in the page, a phone browser', () => {
     const list = settings(page).getByRole('navigation', { name: 'Harness 列表', exact: true });
     const detail = settings(page).getByRole('region', { name: 'Harness 详情', exact: true });
     await expect(detail).toBeHidden();
-    // The rows across the page, one under the other, each a finger's size, each saying its install.
     const [listBox, pi, claude] = await Promise.all([box(list), box(list.getByRole('button', { name: 'Pi', exact: true })),
       box(list.getByRole('button', { name: 'Claude Code', exact: true }))]);
     expect(pi.width).toBeGreaterThanOrEqual(listBox.width - 2);
@@ -157,7 +150,7 @@ test.describe('in the page, a phone browser', () => {
     await expect(settings(page)).toHaveCount(0);
   });
 
-  // Each page that lists objects: its list, its row going in to the object under its name, back to the list at that row.
+  // Back returns to the list at that object's row.
   for (const [name, path, listName, row, title, detailName] of [
     ['连接', '设置 › AIHub › 连接', 'AIHub 列表', /^qa/, 'AIHub qa', 'AIHub 详情'],
   ] as const) {
@@ -177,10 +170,9 @@ test.describe('in the page, a phone browser', () => {
       await level(page, title, path, `返回${name}`);
       await expect(detail).toBeVisible();
       await expect(list).toBeHidden();
-      // a phone reads an AIHub's address; changing it is a computer's
+      // A phone reads an AIHub's address; changing it is a computer's.
       await expect(detail.getByText('https://qa.example.test/')).toBeVisible();
       await expect(detail.getByRole('button', { name: '修改', exact: true })).toHaveCount(0);
-      // The object's name is said once, in the head.
       await expect(settings(page).getByRole('heading', { name: title, exact: true })).toHaveCount(1);
       expect(await misfits(page, title)).toEqual([]);
 
@@ -192,7 +184,7 @@ test.describe('in the page, a phone browser', () => {
   }
 });
 
-// 设置 opened at a place in the phone app (settings-place-fixture.tsx): a fake Android bridge with its back button.
+// settings-place-fixture.tsx opens 设置 at a place, over a fake Android bridge with its back button.
 test.describe('opened at an object, the phone app', () => {
   const html = '<!doctype html><html lang="zh-CN"><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">' +
@@ -262,8 +254,7 @@ test.describe('opened at an object, the phone app', () => {
     await openAt(page, { page: 'models' });
     await level(page, 'Harness', '设置', '返回设置列表');
     expect(await pressBack(page)).toBe(true);
-    // Opened at Harness's 授权状态 and no Harness (a computer's 使用偏好 links there): the list (M-DESIGN: only
-    // a Harness named goes a level deeper), then the one picked at that section.
+    // No Harness named (a computer's 使用偏好 links there): the list first, then the one picked at that section.
     await openAt(page, { page: 'models', section: 'auth' });
     await level(page, 'Harness', '设置', '返回设置列表');
     await settings(page).getByRole('navigation', { name: 'Harness 列表', exact: true }).getByRole('button', { name: 'Claude Code', exact: true }).click();

@@ -1,15 +1,9 @@
 # shellcheck shell=bash
-# lib/verify-items.sh: the core verification's checks (VERIFY_ITEMS), defined once: the verify step runs them on the
-# frozen commit, the local gate's G8 (tools/gate/lib/g8.sh) runs the very same commands on an archive of HEAD and
-# records the result (GATE_RECORDS/<commit>.txt, items GATE_VERIFY_GROUP.<name>). common.sh sources it (steps/verify.sh
-# sources it again: definitions only); its commands call common.sh's runners.
-#  - each check's command, and next to it its inputs: the paths whose change can change its result;
-#  - verify_plan: which checks an earlier gate record's result still holds for (reused, 「复用自 <提交>」), which run;
-#  - verify_items_run: the checks to run, in the lanes of VERIFY_LANES side by side unless the machine is loaded.
+# The core verification's checks, defined once: the verify step runs them on the frozen commit, the local gate's G8 on an archive
+# of HEAD, and a gate record's results are reused. Definitions only; the commands call common.sh's runners.
 
-# sub NAME DIR CMD...: CMD in DIR under the heavy lock (not taken again while VERIFY_LOCK_HELD=1: verify_items_run holds
-# it for both lanes), its output in VERIFY_OUT/NAME.log (never a pipe); appends "name rc began ended log run" to
-# VERIFY_OUT/exit-codes.tsv and prints "name rc". A dry run prints the command.
+# sub NAME DIR CMD...: CMD in DIR under the heavy lock (VERIFY_LOCK_HELD=1: verify_items_run already holds it), its output in
+# VERIFY_OUT/NAME.log, never a pipe; appends "name rc began ended log run" to VERIFY_OUT/exit-codes.tsv.
 sub() {
   local name=$1 dir=$2 began rc
   shift 2
@@ -24,54 +18,42 @@ sub() {
   return 0
 }
 
-# The checks, in the order verify runs and reports them.
+# In the order verify runs and reports them.
 VERIFY_ITEMS=(typecheck test-unit test-browser test-e2e-workstation test-desktop service-typecheck service-test
   bundle-test segfetch-test site-test)
 
-# ---------------------------------------------------------------- inputs
-# A check's result holds for its inputs. Next to each command below, `inputs` names them: globs relative to the
-# repository root (* spans /); after --not, paths taken out again: only another check's own test files (they run
-# there and this check does not read them; the client's *.spec.ts stay test-unit's inputs, its tests read them). Every
-# check also has VERIFY_KIT_IN: its command and runner (this file, common.sh), the workspaces' package.json and the
-# lockfile (also in the toolchain fingerprint). Shared groups:
+# A check's result holds for its inputs: globs relative to the repository root (* spans /); after --not, paths taken out again, only
+# another check's own test files. The client's *.spec.ts stay test-unit's inputs, its tests read them. Every check also has:
 VERIFY_KIT_IN=(tools/release/lib/verify-items.sh tools/release/lib/common.sh tools/release/lib/aihub-build.sh package.json package-lock.json)
-# the client and what it builds and imports: @polyforge/* (packages/), the host service's modules its tests import
-# (apps/station/), the shared tsconfig; its fixtures and e2e also read the repo's workflows/ and skills/
+# the client, what it builds and imports, and what its fixtures and e2e read
 CLIENT_TS=('apps/desktop/*' 'packages/*' 'apps/pf/*' 'apps/station/*' 'apps/hostop/state/*' tsconfig.base.json)
 CLIENT_IN=("${CLIENT_TS[@]}" 'workflows/*' 'skills/*')
-# the client's test files, by the check whose command runs them; unit tests also read the specs' text (phone-widths,
-# playwright-commonjs) and the Playwright config (playwright-slots), so test-unit takes none of CLIENT_SPECS out
+# the client's test files by the check that runs them; unit tests also read the specs' text and the Playwright config, so test-unit
+# takes none of CLIENT_SPECS out
 CLIENT_UNIT=('apps/desktop/test/*.test.ts')
 CLIENT_SPECS=('apps/desktop/test/*.spec.ts' apps/desktop/playwright.config.ts)
 CLIENT_E2E=(apps/desktop/test/workstation-e2e.mjs)
 CLIENT_DESKTOP=(apps/desktop/test/desktop-smoke.mjs)
-# what the client's tests read outside apps/desktop (test/inputs-reach.mjs keeps these lists whole): the unit tests the
-# brand icons, the Android launcher icon and the home page's favicon (brand-icon), the hostop tree the native install
-# tests read (native-ordinary-install) and tools/dev-build.sh (dev-client-identity); the
-# browser specs the Android shell's source its shim mirrors (android-shim), the brand mark and the
-# hostop one builds and runs (native-manage-readdress)
+# what the client's tests read outside apps/desktop; tools/release/test/inputs-reach.mjs keeps these lists whole
 CLIENT_UNIT_READS=('apps/brand/*' conformance/tables/candidate-vectors.json apps/android/app/src/main/res/values/ic_launcher.xml apps/site/src/favicon.svg
   'apps/hostop/*' tools/dev-build.sh tools/unit-env.mjs)
 CLIENT_BROWSER_READS=(test/ts/github-fixture.mts 'apps/brand/*' apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt
   'apps/hostop/*' tools/third-party.mjs)
-# the station checks' own test files (the globs their commands run)
 WS_SERVICE_TESTS=('apps/station/test/*.test.ts')
 WS_BUNDLE_TESTS=('apps/station/bundle/*.test.mjs')
 WS_TESTS=("${WS_SERVICE_TESTS[@]}" "${WS_BUNDLE_TESTS[@]}")
 SITE_SEGFETCH_TESTS=(apps/site/test/segfetch.test.sh)
-# The root's runners some checks share with `npm run test:station` and the netns runs: they count for the checks they run.
+# Runners some checks share with `npm run test:station` and the netns runs.
 GATE_STATION=(tools/test-station.sh)
 GATE_NETNS=(tools/netns-run.sh)
-# Paths no check reads (README「按项复用」has the evidence) but the files the inputs above name in them (docs/ for
-# site-test, test/fixtures/transcripts/ for service-test, a few apps/android, apps/brand files for the client):
-# an input wins. A change elsewhere here leaves every result standing. A changed path that is neither a check's input
-# nor here cannot be judged: every check runs.
+# Paths no check reads (README 「按项复用」 has the evidence) but for those the inputs above name: an input wins. A changed path that
+# is neither an input nor here cannot be judged, and then every check runs.
 VERIFY_NOT_INPUTS=('docs/*' 'test/*' 'internal/*' 'cmd/*' go.mod go.sum Makefile 'conformance/*' 'deploy/*'
   '.github/*' '.polyforge/*' 'tools/*' 'apps/android/*' 'apps/brand/*' apps/TESTING-real-devices.md
   apps/.gitignore AGENTS.md CLAUDE.md README.md LICENSE NOTICE .gitignore .nvmrc)
 
-# inputs GLOB... [--not GLOB...]: under VERIFY_INPUTS_OF (verify_inputs) print the globs (excluded ones as !GLOB) and the
-# kit's, and stop the command (return 1); otherwise nothing (the command runs).
+# Under VERIFY_INPUTS_OF (verify_inputs) prints the globs (excluded ones as !GLOB) and the kit's and returns 1, so that the command
+# is not run; otherwise nothing.
 inputs() {
   [[ -n ${VERIFY_INPUTS_OF:-} ]] || return 0
   local g neg=''
@@ -82,50 +64,41 @@ inputs() {
   return 1
 }
 
-# verify_item NAME SRC WORK: check NAME (one of VERIFY_ITEMS) through sub on the installed snapshot SRC (a checkout's
-# root, dependencies installed by snapshot_deps), its scratch under WORK (desktop/, local/), the browser test results
-# under VERIFY_OUT/test-results.
+# On the installed snapshot SRC, scratch under WORK.
 verify_item() {
   local name=$1 src=$2 work=$3
   local apps=$src/apps client=$src/apps/desktop
-  # The Chromium checks run in a network namespace with only lo: Docker starting and stopping containers on this host
-  # changes its interfaces, and Chromium then fails requests in flight with ERR_NETWORK_CHANGED, loopback ones too.
-  # The local-HTTP ones run there too (their own headers ask for it).
+  # Docker starting and stopping containers changes the host's interfaces, and Chromium then fails requests in flight with
+  # ERR_NETWORK_CHANGED, loopback ones too: the Chromium and local-HTTP checks run with only lo.
   local -a netns=(unshare -n sh -c 'ip link set lo up && exec "$@"' netns)
   case $name in
-    # tsc over src/ and test/*.ts (tsconfig include): the unit and browser test files are its inputs, the .mjs smokes not
+    # tsc covers src/ and test/*.ts, so the test files are its inputs and the .mjs smokes are not
     typecheck) inputs "${CLIENT_TS[@]}" test/ts/github-fixture.mts --not "${CLIENT_E2E[@]}" "${CLIENT_DESKTOP[@]}" "${WS_SERVICE_TESTS[@]}" &&
       sub typecheck "$client" npm run typecheck ;;
     test-unit) inputs "${CLIENT_IN[@]}" "${CLIENT_UNIT_READS[@]}" --not "${CLIENT_E2E[@]}" "${CLIENT_DESKTOP[@]}" \
         "${WS_SERVICE_TESTS[@]}" &&
       sub test-unit "$client" npm run test:unit ;;
-    # VERIFY_BROWSER_WORKERS: the Playwright workers (CLIENT_BROWSER_WORKERS, the client's playwright.config.ts) when given
     test-browser) inputs "${CLIENT_IN[@]}" "${CLIENT_BROWSER_READS[@]}" "${GATE_NETNS[@]}" --not "${CLIENT_UNIT[@]}" "${CLIENT_E2E[@]}" \
         "${CLIENT_DESKTOP[@]}" "${WS_SERVICE_TESTS[@]}" &&
       sub test-browser "$client" "${netns[@]}" env CLIENT_FIXTURE_PORT=4490 \
         ${VERIFY_BROWSER_WORKERS:+"CLIENT_BROWSER_WORKERS=$VERIFY_BROWSER_WORKERS"} npm run test:browser -- --reporter=line \
         --output="$VERIFY_OUT/test-results" ;;
-    # the e2e starts the host service from source with the repo's workflows (and the rest of apps/station it reads)
+    # the e2e starts the host service from source
     test-e2e-workstation) inputs "${CLIENT_IN[@]}" 'apps/station/*' "${GATE_NETNS[@]}" --not "${CLIENT_UNIT[@]}" "${CLIENT_SPECS[@]}" \
         "${CLIENT_DESKTOP[@]}" "${WS_TESTS[@]}" &&
       sub test-e2e-workstation "$client" "${netns[@]}" npm run test:e2e:workstation ;;
     test-desktop) inputs "${CLIENT_IN[@]}" tools/release/lib/run-desktop-smoke.sh --not "${CLIENT_UNIT[@]}" "${CLIENT_SPECS[@]}" \
         "${CLIENT_E2E[@]}" "${WS_SERVICE_TESTS[@]}" &&
       sub test-desktop "$work" bash "$LIB/run-desktop-smoke.sh" source "$client" "$work/desktop" ;;
-    # The service runs its .ts files with Node 24's type stripping; its tsc (the root install's typescript and
-    # @types/node) also rejects what stripping cannot run (erasableSyntaxOnly).
-    # Both import @polyforge/* and the client's src/ (shared contract, wire, migration copy); the tests read workflows/.
+    # Node runs the service's .ts files by type stripping; its tsc also rejects what stripping cannot run (erasableSyntaxOnly).
     service-typecheck) inputs test/fixtures/teardown.ts test/fixtures/project-settings.ts test/fixtures/update-channel.ts test/fixtures/agy-package.ts test/fixtures/claude-accounts.mts test/fixtures/agy-accounts.mts test/ts/hub.mts test/ts/path.mts 'apps/station/*' 'packages/*' 'apps/pf/*' 'apps/desktop/src/*' tsconfig.base.json &&
       sub service-typecheck "$apps/station" npm run typecheck ;;
-    # the adapter tests replay the repo's recorded transcripts (test/fixtures/transcripts/); claude-accounts.mts and agy-accounts.mts each start their -cli.mjs
+    # claude-accounts.mts and agy-accounts.mts each start their -cli.mjs
     service-test) inputs test/fixtures/teardown.ts test/fixtures/project-settings.ts test/fixtures/update-channel.ts test/fixtures/agy-package.ts test/fixtures/claude-accounts.mts test/fixtures/claude-accounts-cli.mjs \
         test/fixtures/agy-accounts.mts test/fixtures/agy-accounts-cli.mjs 'apps/station/*' 'packages/*' 'apps/pf/*' 'apps/desktop/src/*' 'workflows/*' 'skills/*' \
         test/ts/hub.mts test/ts/path.mts 'test/fixtures/transcripts/*' 'test/fixtures/butler/*' conformance/tables/candidate-vectors.json tools/unit-env.mjs &&
       sub service-test "$apps/station" npm test ;;
-    # Packaging (bundle/), install-mac.sh's downloader (site/segfetch.sh in dash and bash), the home page and
-    # install-mac.sh (site/).
-    # bundle/ packages the service, pf (packages/), workflows/ and the skills: all of apps/station; the bundled
-    # third parties' alias and license banner (tools/third-party.mjs)
+    # bundle/ packages the service, pf, workflows/ and the skills
     bundle-test) inputs test/fixtures/teardown.ts 'apps/station/bundle/*' 'apps/station/*' 'packages/*' 'apps/pf/*' tools/third-party.mjs 'workflows/*' 'skills/*' \
         deploy/Dockerfile deploy/docker-compose.yml \
         "${GATE_STATION[@]}" "${GATE_NETNS[@]}" --not "${WS_SERVICE_TESTS[@]}" &&
@@ -133,10 +106,8 @@ verify_item() {
     segfetch-test) inputs apps/site/segfetch.sh "${SITE_SEGFETCH_TESTS[@]}" apps/site/test/test-server.mjs "${GATE_STATION[@]}" \
         "${GATE_NETNS[@]}" &&
       sub segfetch-test "$apps" "${netns[@]}" bash -c 'site/test/segfetch.test.sh' ;;
-    # build.mjs inlines site/segfetch.sh, verifies with the release kit's lib/envelope.mjs (packages/contract/src reads the
-    # envelope) and admits versions by the shared release order; its test reads the shared vectors, the brand
-    # master (the page accent), and docs/ headings the page links to.
-    # smoke.mjs opens the built pages in the client's Playwright, under the CSP of the VM's Caddyfile.
+    # The page inlines site/segfetch.sh, verifies with the release kit's envelope.mjs and links docs/ headings; smoke.mjs opens the
+    # built pages under the CSP of the VM's Caddyfile.
     site-test) inputs 'apps/site/*' tools/release/lib/envelope.mjs 'packages/contract/src/*' conformance/tables/release-versions.json \
         apps/desktop/package.json 'apps/brand/*' 'docs/*' \
         tools/release/vm/files/Caddyfile.tmpl "${GATE_STATION[@]}" "${GATE_NETNS[@]}" \
@@ -146,7 +117,7 @@ verify_item() {
   esac
 }
 
-# verify_inputs NAME: NAME's input globs, one per line (!GLOB: taken out); exit 2 for an unknown check.
+# NAME's input globs, one per line (!GLOB: taken out); exit 2 for an unknown check.
 verify_inputs() {
   local IFS=' '
   [[ " ${VERIFY_ITEMS[*]} " == *" $1 "* ]] || { echo "未知的核心验证子项：$1" >&2; return 2; }
@@ -154,10 +125,8 @@ verify_inputs() {
   return 0
 }
 
-# verify_hits FILE: the checks FILE is an input of, space-separated; "-" when it is none's and in VERIFY_NOT_INPUTS;
-# "?" when neither (it cannot be judged). The globs are read once per shell (VERIFY_GLOBS); a check whose globs cannot
-# be read (verify_inputs fails or prints nothing: it always prints VERIFY_KIT_IN) is in VERIFY_GLOBS_BAD, and then no
-# file can be judged ("?"): a check with no globs would never be hit, and would be reused on any change.
+# The checks FILE is an input of; "-" when it is none's and in VERIFY_NOT_INPUTS; "?" when neither. When any check's globs cannot be
+# read every file is "?": a check with no globs would never be hit, and would be reused on any change.
 declare -A VERIFY_GLOBS=()
 VERIFY_GLOBS_BAD=''
 verify_globs_load() {
@@ -188,10 +157,8 @@ verify_hits() {
   echo '?'
 }
 
-# verify_diff_hits REPO A B: the checks some file of `git diff --no-renames --name-only A B` in REPO is an input of (a
-# move counts both its paths), on one line, each name between spaces; or "?FILE" for the first changed file that cannot
-# be judged (verify_hits "?"; an unreadable diff is "?unreadable diff", unreadable inputs "?(the inputs of NAME …)").
-# Reader: verify_plan; it takes an answer that is neither (empty: this failed) as "?" too.
+# The checks some file changed between A and B is an input of, each name between spaces; "?..." for the first one that cannot be
+# judged, an unreadable diff included. --no-renames: a move counts both its paths. verify_plan takes any other answer as "?" too.
 verify_diff_hits() {
   local f hit hits=' '
   verify_globs_load   # once here: each verify_hits below runs in a subshell
@@ -204,8 +171,7 @@ verify_diff_hits() {
   printf '%s\n' "$hits"
 }
 
-# env_differs RECORDED NOW: the first env.* line the two fingerprints disagree on, as "key 记录的值 ≠ 现在的值"
-# ("（没有）" for a line one side lacks: a record from before the environment was part of the fingerprint).
+# The first env.* line the two fingerprints disagree on.
 env_differs() {
   local k
   for k in $( { grep -o '^env\.[^'$'\t'']*' <<< "$1"; grep -o '^env\.[^'$'\t'']*' <<< "$2"; } | awk '!seen[$0]++'); do
@@ -217,13 +183,9 @@ env_differs() {
   echo '环境行的顺序不同'
 }
 
-# verify_plan COMMIT SRC OUT: per check, whether it is reused or runs. A check reuses the result of an
-# earlier gate record of commit A (GATE_RECORDS/*.txt, newest `recorded` first) when all three hold: A's toolchain
-# and environment lines are SRC's (lib/toolchain-fingerprint.sh: a record made under another umask, user, HOME,
-# engine or tool path is reused for nothing), its exit code in A is 0 and it was not
-# flaky there (tools/gate/lib/rerun.sh), and no file of `git diff --no-renames --name-only A COMMIT` (in REPO; a move counts both its paths) is one of its inputs. A record whose diff has a file that cannot be judged (verify_hits "?") is
-# used for nothing; VERIFY_REUSE=0 reuses nothing (the gates' GATE_REUSE is theirs: never read here). OUT: one line per check, "name<TAB>reuse<TAB>record<TAB>A" or
-# "name<TAB>run<TAB>why".
+# A check reuses the newest gate record whose toolchain and environment lines are SRC's, where it ended 0 and was not flaky, and
+# since whose commit none of its inputs changed. A record whose diff has a file that cannot be judged is used for nothing;
+# VERIFY_REUSE=0 reuses nothing. OUT, per check: "name<TAB>reuse<TAB>record<TAB>commit" or "name<TAB>run<TAB>why".
 verify_plan() {
   local commit=$1 src=$2 out=$3 tool rec a name hits rc have diff
   local -A from=() why=()
@@ -272,8 +234,7 @@ verify_plan() {
   done
 }
 
-# verify_plan_apply PLAN: the reused checks' lines into VERIFY_OUT/exit-codes.tsv (from = the record), one 「复用自」 line
-# each on stdout; prints nothing else. The names to run are left in VERIFY_TO_RUN.
+# The reused checks' lines go into VERIFY_OUT/exit-codes.tsv; the names to run are left in VERIFY_TO_RUN.
 verify_plan_apply() {
   local name what rec a
   VERIFY_TO_RUN=()
@@ -289,21 +250,13 @@ verify_plan_apply() {
   done < "$1"
 }
 
-# ---------------------------------------------------------------- lanes
-# The lanes verify_items_run runs side by side, each one's checks one after another in this order: Playwright, the two
-# longest station check alone, the other station checks, and every check not named here in the last lane.
+# Side by side, each lane's checks one after another; a check not named here runs in the last lane.
 VERIFY_LANES=(test-browser segfetch-test 'bundle-test site-test')
 
-# verify_items_run SRC WORK NAME...: the named checks, in the lanes of VERIFY_LANES at once, under one hold of the
-# heavy lock for them all. They share nothing: the browser lane is in a network namespace of its own (its fixture port
-# 4490, the specs' servers), writes VERIFY_OUT/test-results and the client's .cache/browser-fixture-4490*; the station
-# checks serve HTTP in namespaces of their own or on ports the system picks, every temporary directory a mkdtemp
-# (tools/test-station.sh runs the same commands at once); test-desktop builds a copy of the client under
-# WORK; the e2e's build:web writes its own directory; Xvfb (desktop) picks a free display. Serial instead when
-# VERIFY_PARALLEL=0, when only one lane has checks, or when the 1-minute load average is above
-# VERIFY_PARALLEL_MAX_LOAD (default 3/4 of the CPUs) still after up to 2 minutes of waiting for it to drop (the load a
-# gate's previous group leaves decays within that; a machine busy with other work stays above it). The browser lane's Playwright workers: VERIFY_BROWSER_WORKERS
-# (default 8 beside the other lanes).
+# All lanes under one hold of the heavy lock. They share nothing: the browser lane has a network namespace of its own, the station
+# checks serve HTTP in namespaces of their own or on ports the system picks, test-desktop builds a copy of the client under WORK, and
+# Xvfb picks a free display. Serial when VERIFY_PARALLEL=0, or while the 1-minute load average stays above VERIFY_PARALLEL_MAX_LOAD
+# (default 3/4 of the CPUs) for 2 minutes: the load an earlier gate group leaves decays within that.
 verify_items_run() {
   local src=$1 work=$2 name load max lock lane picked
   shift 2

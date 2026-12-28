@@ -1,22 +1,14 @@
 #!/usr/bin/env bash
-# publish-vm: W/channel/upload onto the VM (plan-distribution v1 §4.2, v2 §4.4).
-#  1. VM `status --json --verify` → W/channel/vm-before.json (the verified restore point); the VM's helpers are the kit's
-#     (sha256), no lock, ledger append-only, disk below DIST_MAX_DISK_PCT (85 %) and at least 2 × the upload + 1 GiB
-#     free (common.sh vm_room); the VM's channel equals the mirror's (no out-of-band change).
-#  2. rsync the upload into incoming/<run>/ (rrsync -wo).
-#  3. promote --dry-run must cover the paths and bytes the rehearsal did (a resume skips some); promote --confirm VERSION.
-#     exit 1 = refused, nothing changed → this step fails; any other failure → revert to vm-before.json, exit 10.
-#  4. Over public HTTPS (DL_ORIGIN): every new pointer is byte-identical to the stage and verifies with DIST_PUBKEY;
-#     every home page file (SITE_ORIGIN) is byte-identical to the stage, every one it removed (plan site.remove)
-#     answers 404; every new file downloads with its sha256;
-#     every new pointer of a series with a stable URL (LATEST: mac, android, linux-client/linux-amd64) has its
-#     …/<series>/latest answering 302 to exactly the file that pointer's signed payload names (common.sh latest_alias).
-#     A failure reverts to vm-before.json, exit 10 (as deploy.sh's rollback).
-#  5. The mirror promotes the same upload; VM and mirror must then agree; vm-before.json is kept as
-#     mirror/snapshots/<run>.json (a later `revert --snapshot` target); incoming/<run> is dropped on both;
-#     a dev-publish that published the AIHub series creates the annotated tag vVERSION locally (never pushed);
-#     W/channel/published (the run and plan.json's sha256) makes a rerun stop at once.
-# Resuming is safe: identical bytes are skipped by pf-channel.
+# publish-vm: W/channel/upload onto the VM. Resuming is safe: pf-channel skips identical bytes.
+# long-ok: the order is the safety of a public publish, and the exit codes tell whether the VM went back.
+#  1. The VM's verified status becomes W/channel/vm-before.json, the restore point. Its helpers must be the kit's, the ledger
+#     append-only, the disk roomy, and its channel the mirror's (no out-of-band change).
+#  2. rsync into incoming/<run>/, then promote --dry-run must cover the paths and bytes the rehearsal did.
+#  3. promote --confirm VERSION: exit 1 = refused, nothing changed; any other failure reverts to vm-before.json, exit 10.
+#  4. Over public HTTPS every new pointer, page and file must answer with the stage's bytes, a removed page with 404, and
+#     <series>/latest with a 302 to the file its signed pointer names. A failure reverts, exit 10.
+#  5. The mirror promotes the same upload; vm-before.json is kept as mirror/snapshots/<run>.json, a later revert's target. A
+#     dev-publish of the AIHub series tags vVERSION locally, never pushed. W/channel/published makes a rerun stop at once.
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
@@ -58,7 +50,7 @@ revert_vm() {   # back to vm-before.json; exit 10 when the pointers are back, 1 
   pub_ssh status --json --verify > "$CW/vm-reverted.json" || die '回退后取不到 VM 状态：需要人工处理'
   [[ $(channel_view "$CW/vm-reverted.json" "$ch" | jq -S .pointers) == "$(channel_view "$CW/vm-before.json" "$ch" | jq -S .pointers)" ]] ||
     die '回退后指针仍与发布前不同：需要人工处理（vm-revert.json、vm-reverted.json）'
-  # The mirror records the same history: the run's immutable files stay (as on the VM), the pointers go back.
+  # The mirror records the same history as the VM: the run's immutable files stay, the pointers go back.
   mkdir -p "$MIRROR_ROOT/incoming"
   rm -rf "$MIRROR_ROOT/incoming/$run_name"
   cp -a "$CW/upload" "$MIRROR_ROOT/incoming/$run_name"
@@ -123,7 +115,7 @@ post_check() {
     cmp -s "$post/p$n" "$CW/upload/files/$rel" || { echo "$url 与 stage 不同"; return 1; }
     node "$ENVELOPE_MJS" verify --public-key "$DIST_PUBKEY" --channel "$ch" "$post/p$n" > /dev/null || { echo "$url 验签失败"; return 1; }
     printf 'pointer ok  %s\n' "$url"
-    # LATEST: pf-channel rewrote the alias at promote from this pointer; the public answer must follow it.
+    # pf-channel rewrote the alias from this pointer at promote; the public answer must follow it.
     alias=$(latest_alias "$rel" "$(jq -r .payload "$post/p$n" | base64 -d | jq -r .file)") || { echo "$rel 的 payload file 不合规"; return 1; }
     if [[ -n $alias ]]; then
       got=$(curl --http1.1 -sS --max-time 30 -o /dev/null -w '%{http_code} %{redirect_url}' "${alias%% *}") || { echo "取不到 ${alias%% *}"; return 1; }
@@ -132,14 +124,13 @@ post_check() {
     fi
     n=$((n + 1))
   done
-  # Home page files (replaced last, plan v2 §4.4) over SITE_ORIGIN, byte-identical to the stage.
+  # Home page files over SITE_ORIGIN, byte-identical to the stage.
   for rel in $(jq -r '.pointers | keys[] | select(startswith("site/"))' "$CW/plan.json"); do
     url=$SITE_ORIGIN/${rel#site/}
     curl --http1.1 -fsS --max-time 30 -o "$post/s" "$url" || { echo "取不到 $url"; return 1; }
     cmp -s "$post/s" "$CW/upload/files/$rel" || { echo "$url 与 stage 不同"; return 1; }
     printf 'site ok     %s %s\n' "$url" "$(jq -r --arg r "$rel" '.pointers[$r]' "$CW/plan.json")"
   done
-  # Home page files this run removed (b8): gone over SITE_ORIGIN too.
   for rel in $(jq -r '.site.remove // [] | .[]' "$CW/plan.json"); do
     url=$SITE_ORIGIN/$rel
     code=$(curl --http1.1 -sS --max-time 30 -o /dev/null -w '%{http_code}' "$url") || { echo "取不到 $url"; return 1; }

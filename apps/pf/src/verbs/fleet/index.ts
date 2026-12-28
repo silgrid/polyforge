@@ -60,7 +60,6 @@ const fleetVerb: Verb = {
   },
 };
 
-/** `pf fleet alerts [--all]` and `pf fleet alerts config [flags]`. */
 async function runAlerts(cli: Parameters<Verb['run']>[0], args: readonly string[]): Promise<void> {
   if (args[0] === 'config') {
     const f = subFlags(cli, 'fleet alerts config');
@@ -93,5 +92,4 @@ async function runAlerts(cli: Parameters<Verb['run']>[0], args: readonly string[
   renderAlerts(cli.stdout, list, all.value);
 }
 
-/** The kernel's table entry (C0): src/verbs/<dir>/index.ts exports `verbs` keyed by verb name. */
 export const verbs: Record<string, Verb> = { fleet: fleetVerb };

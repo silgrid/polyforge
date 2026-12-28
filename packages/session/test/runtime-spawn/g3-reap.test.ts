@@ -1,7 +1,5 @@
-// Gate G3: kill -9 the station while its
-// step runs. The step lives on (setsid; a quiet agent survives its parent), the station that comes back sweeps
-// it by its env markers — no journal, no recorded pid; the token the orphan holds is dead (a new registry:
-// tokens are memory-only, so a restart invalidates them all).
+// kill -9 the station while its step runs: the quiet step lives on, and the station that comes back sweeps it by its env
+// markers. Its token is dead: tokens are memory-only.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -33,7 +31,7 @@ for (const binary of ['script', 'fakepi', 'fakeclaude']) test(`after kill -9 of 
   await until('the station derived its step', () => /ready \d+\n/.test(out), 60_000);
   const agent = Number(/ready (\d+)/.exec(out)![1]);
   killGroupAfter(t, () => agent);
-  // the token the agent holds (read the way any same-uid process could)
+  // Read the way any same-uid process could.
   const token = (await procEnviron(agent)).PF_STEP_TOKEN!;
   assert.match(token, /^pfst_/);
 
@@ -42,7 +40,6 @@ for (const binary of ['script', 'fakepi', 'fakeclaude']) test(`after kill -9 of 
   await new Promise((r) => setTimeout(r, 300));
   assert.ok(await alive(agent), 'the quiet step outlived the killed station (setsid)');
 
-  // the station comes back: a fresh registry, the marker sweep over the WI
   const restarted = new TokenRegistry();
   await reapOrphans({ wi, capsuleDir: c.dir, daemonID: 'm-g3', boundMs: 5_000, log: () => {} });
   await waitGone(agent);

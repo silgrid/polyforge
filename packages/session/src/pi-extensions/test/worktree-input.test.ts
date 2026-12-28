@@ -1,6 +1,4 @@
 // carries: packages/session/src/pi-extensions/subagents/worktree.ts packages/session/src/pi-extensions/subagents/input.ts
-// The isolation and input_files building blocks on their own, with temporary git repositories: refusals, location,
-// branch, the child's cwd, change detection, the end-of-run cleanup and the owner's removal; input_files limits.
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -32,9 +30,8 @@ test('a worktree is made beside the workspaces on a new branch from HEAD; the ch
   assert.equal(gitIn(repo, 'rev-parse', 'polyforge/agent-0a1b2c3d'), head);
   assert.ok(await registeredWorktree(repo, info.path));
   assert.ok(plausibleWorktree(info, root));
-  // The parent's checkout is untouched: same branch, nothing new tracked or untracked but its own log.
   assert.equal(gitIn(repo, 'status', '--porcelain'), '?? scratch.log');
-  // A second agent whose short id collides gets the full id.
+  // The short id collides.
   const second = await createWorktree({ cwd: repo, agentId: `${AGENT.slice(0, 8)}-ffff-4fff-8fff-ffffffffffff`, root });
   assert.equal(second.branch, `polyforge/agent-${AGENT.slice(0, 8)}-ffff-4fff-8fff-ffffffffffff`);
   assert.notEqual(second.path, info.path);
@@ -66,12 +63,10 @@ test('isolation is refused clearly, with nothing written, when the checkout cann
   gitIn(repo, 'merge', '--abort');
   mkdirSync(join(repo, 'build'));
   await refused(join(repo, 'build'), /build is not in the last commit/);
-  // The root itself inside the repository, or a repository outside the root.
   await refused(repo, /holds the whole registered workspace/, join(repo, 'src'));
   const outside = realpathSync(await mkdtemp(join(tmpdir(), 'pf-isolation-other-')));
   t.after(() => rm(outside, { recursive: true, force: true }));
   await refused(repo, /is outside the registered workspace/, outside);
-  // Nothing was made by any refusal but the build folder's worktree, which was taken back.
   assert.equal(gitIn(repo, 'branch', '--list', 'polyforge/*'), '');
   assert.equal(gitIn(repo, 'worktree', 'list', '--porcelain').split('\n').filter(line => line.startsWith('worktree ')).length, 1);
   assert.deepEqual(registeredWorkspaces({ PF_STATION_WORKSPACES: JSON.stringify([root]) }), [root]);
@@ -137,10 +132,10 @@ test('the owner removes a kept worktree: its changes go, a branch with commits s
   assert.deepEqual(await removeWorktree(committed), { branchDeleted: false, branchCommits: 1 });
   assert.equal(existsSync(committed.path), false);
   assert.match(gitIn(repo, 'log', '--oneline', '-1', committed.branch), /keep me/);
-  // Removing again: the folder is gone, the branch with its commit stays.
+  // Its commit keeps the branch.
   assert.deepEqual(await removeWorktree(committed), { branchDeleted: false, branchCommits: 1 });
 
-  // A folder in the worktrees directory that git does not list is not touched.
+  // git does not list it.
   const stray = { ...committed, path: join(root, WORKTREES_DIR, 'stray') };
   mkdirSync(stray.path);
   await assert.rejects(removeWorktree(stray), /is not a worktree of/);

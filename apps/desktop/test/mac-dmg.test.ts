@@ -25,7 +25,6 @@ function file(path: string, body: string | Buffer, mode = 0o644) {
   chmodSync(path, mode);
 }
 
-/** A small signed-bundle look-alike: executables, framework symlinks, a name with a space, an empty and a multi-MiB file. */
 function fakeApp(root: string) {
   const app = join(root, 'Polyforge.app');
   const fw = join(app, 'Contents', 'Frameworks', 'Electron Framework.framework');
@@ -91,7 +90,7 @@ test('Linux needs PF_DMG_TOOLS: a directory with executable dmg, hfsplus and mkf
   assert.deepEqual(dmgTools({}, 'darwin'), { kind: 'hdiutil' });
 });
 
-/** package-mac.mjs --preflight in a throwaway client directory (package.json only; release/ as given). */
+/** In a throwaway client directory: package.json only; release/ as given. */
 function preflight(t: test.TestContext, env: Record<string, string>, existing: string[] = []) {
   const dir = scratch(t);
   writeFileSync(join(dir, 'package.json'), JSON.stringify({ version: '0.3.0', build: { productName: 'Polyforge' } }));

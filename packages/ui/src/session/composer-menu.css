@@ -1,5 +1,3 @@
-/* The composer's two menus, one popup over the message box (ComposerMenus.tsx, which places it in the top layer): the
-   「/」 command palette (cards by source) and the 「@」 list of sessions and files. */
 .composer-menu {
   position: fixed;
   inset: auto;

@@ -1,24 +1,21 @@
-// cli.ts — @polyforge/contract/host's `cli`: the wire types of the station's pf face (the CLI ↔ station JSON bodies
-// and the --json documents), each an interface and its Go type descriptor in the Go pf's field order and tag options
-// (each field's trailing comment names the Go field and type it mirrors). The TS station and pf are its only
-// implementation.
+// The JSON bodies between pf and the station, and pf's --json documents. A descriptor's field order and omitempty are
+// what goes over the wire.
 
 import { go, type GoType } from './gotype.ts';
 import * as api from './api.ts';
 import * as protocol from './protocol.ts';
 
-/** cli.AdoptResponse */
 export interface AdoptResponse {
-  work_item_id: string; // WorkItemID string
-  source_work_item: string; // SourceWorkItem string
-  lane: string; // Lane string
-  bound_lane: string; // BoundLane string
-  head: string; // Head string
-  current_step: string; // CurrentStep string
-  workflow_status: string; // WorkflowStatus string
-  steps_done: string[] | null; // StepsDone []string
-  task_refs: string[] | null; // TaskRefs []string
-  wip_refs: string[] | null; // WipRefs []string
+  work_item_id: string;
+  source_work_item: string;
+  lane: string;
+  bound_lane: string;
+  head: string;
+  current_step: string;
+  workflow_status: string;
+  steps_done: string[] | null;
+  task_refs: string[] | null;
+  wip_refs: string[] | null;
 }
 export const AdoptResponse: GoType<AdoptResponse> = go.struct("cli.AdoptResponse", () => [
   go.field("work_item_id", go.string),
@@ -33,30 +30,27 @@ export const AdoptResponse: GoType<AdoptResponse> = go.struct("cli.AdoptResponse
   go.field("wip_refs", go.slice(go.string)),
 ]);
 
-/** cli.BackgroundCalls */
 export interface BackgroundCalls {
-  bound: number; // Bound int
-  running: number; // Running int
+  bound: number;
+  running: number;
 }
 export const BackgroundCalls: GoType<BackgroundCalls> = go.struct("cli.BackgroundCalls", () => [
   go.field("bound", go.int),
   go.field("running", go.int),
 ]);
 
-/** cli.ConfigCheckResponse */
 export interface ConfigCheckResponse {
-  ok: boolean; // OK bool
+  ok: boolean;
 }
 export const ConfigCheckResponse: GoType<ConfigCheckResponse> = go.struct("cli.ConfigCheckResponse", () => [
   go.field("ok", go.bool),
 ]);
 
-/** cli.ConfigKeyOutcome */
 export interface ConfigKeyOutcome {
-  key: string; // Key string
-  class?: string; // Class string
-  status: string; // Status string
-  detail?: string; // Detail string
+  key: string;
+  class?: string;
+  status: string;
+  detail?: string;
 }
 export const ConfigKeyOutcome: GoType<ConfigKeyOutcome> = go.struct("cli.ConfigKeyOutcome", () => [
   go.field("key", go.string),
@@ -65,11 +59,10 @@ export const ConfigKeyOutcome: GoType<ConfigKeyOutcome> = go.struct("cli.ConfigK
   go.field("detail", go.string, 'omitempty'),
 ]);
 
-/** cli.ConfigReloadResponse */
 export interface ConfigReloadResponse {
-  outcomes: ConfigKeyOutcome[] | null; // Outcomes []cli.ConfigKeyOutcome
-  pending?: string[] | null; // Pending []string
-  overridden?: string[] | null; // Overridden []string
+  outcomes: ConfigKeyOutcome[] | null;
+  pending?: string[] | null;
+  overridden?: string[] | null;
 }
 export const ConfigReloadResponse: GoType<ConfigReloadResponse> = go.struct("cli.ConfigReloadResponse", () => [
   go.field("outcomes", go.slice(ConfigKeyOutcome)),
@@ -77,36 +70,34 @@ export const ConfigReloadResponse: GoType<ConfigReloadResponse> = go.struct("cli
   go.field("overridden", go.slice(go.string), 'omitempty'),
 ]);
 
-/** cli.HarnessDir */
 export interface HarnessDir {
-  path?: string; // Path string
-  exists: boolean; // Exists bool
+  path?: string;
+  exists: boolean;
 }
 export const HarnessDir: GoType<HarnessDir> = go.struct("cli.HarnessDir", () => [
   go.field("path", go.string, 'omitempty'),
   go.field("exists", go.bool),
 ]);
 
-/** cli.HarnessStatus */
 export interface HarnessStatus {
-  bin: string; // Bin string
-  found: boolean; // Found bool
-  path?: string; // Path string
-  version?: string; // Version string
-  verified?: boolean; // Verified bool
-  min_version?: string; // MinVersion string
-  version_error?: string; // VersionError string
-  auth_token_env?: string; // AuthTokenEnv string
-  api_key_env?: string; // APIKeyEnv string
-  base_url_env?: string; // BaseURLEnv string
-  settings_env?: Record<string, string> | null; // SettingsEnv map[string]string
-  harness_dirs?: Record<string, HarnessDir> | null; // HarnessDirs map[string]cli.HarnessDir
-  settings_warning?: string; // SettingsWarning string
-  settings_permissions?: Record<string, number> | null; // SettingsPermissions map[string]int
-  background_tasks?: string; // BackgroundTasks string
-  config_root?: string; // ConfigRoot string
-  credential?: string; // Credential string
-  credentials_file?: string; // CredentialsFile string
+  bin: string;
+  found: boolean;
+  path?: string;
+  version?: string;
+  verified?: boolean;
+  min_version?: string;
+  version_error?: string;
+  auth_token_env?: string;
+  api_key_env?: string;
+  base_url_env?: string;
+  settings_env?: Record<string, string> | null;
+  harness_dirs?: Record<string, HarnessDir> | null;
+  settings_warning?: string;
+  settings_permissions?: Record<string, number> | null;
+  background_tasks?: string;
+  config_root?: string;
+  credential?: string;
+  credentials_file?: string;
 }
 export const HarnessStatus: GoType<HarnessStatus> = go.struct("cli.HarnessStatus", () => [
   go.field("bin", go.string),
@@ -129,35 +120,33 @@ export const HarnessStatus: GoType<HarnessStatus> = go.struct("cli.HarnessStatus
   go.field("credentials_file", go.string, 'omitempty'),
 ]);
 
-/** cli.KeyVerifyResponse */
 export interface KeyVerifyResponse {
-  profile: string; // Profile string
-  user: string; // User string
+  profile: string;
+  user: string;
 }
 export const KeyVerifyResponse: GoType<KeyVerifyResponse> = go.struct("cli.KeyVerifyResponse", () => [
   go.field("profile", go.string),
   go.field("user", go.string),
 ]);
 
-/** cli.ProfileInfo */
 export interface ProfileInfo {
-  profile: string; // Profile string
-  file: string; // File string
-  state: string; // State string
-  valid: boolean; // Valid bool
-  reason?: string; // Reason string
-  server?: string; // Server string
-  workspaces: string[] | null; // Workspaces []string
-  data_dir?: string; // DataDir string
-  machine_id?: string; // MachineID string
-  heartbeat?: string; // Heartbeat string
-  execution_disabled?: string; // ExecutionDisabled string
-  cell_max_concurrent_jobs?: number; // CellMaxConcurrentJobs int
-  max_concurrent?: number; // MaxConcurrent int
-  running: number; // Running int
-  pending: number; // Pending int
-  draining?: boolean; // Draining bool
-  pending_change: string; // PendingChange string
+  profile: string;
+  file: string;
+  state: string;
+  valid: boolean;
+  reason?: string;
+  server?: string;
+  workspaces: string[] | null;
+  data_dir?: string;
+  machine_id?: string;
+  heartbeat?: string;
+  execution_disabled?: string;
+  cell_max_concurrent_jobs?: number;
+  max_concurrent?: number;
+  running: number;
+  pending: number;
+  draining?: boolean;
+  pending_change: string;
 }
 export const ProfileInfo: GoType<ProfileInfo> = go.struct("cli.ProfileInfo", () => [
   go.field("profile", go.string),
@@ -179,15 +168,14 @@ export const ProfileInfo: GoType<ProfileInfo> = go.struct("cli.ProfileInfo", () 
   go.field("pending_change", go.string),
 ]);
 
-/** cli.ProfilesResponse */
 export interface ProfilesResponse {
-  dir: string; // Dir string
-  profiles: ProfileInfo[] | null; // Profiles []cli.ProfileInfo
+  dir: string;
+  profiles: ProfileInfo[] | null;
   index: ({
-    profile: string; // Profile string
-    workspace: string; // Workspace string
-    projects: string[] | null; // Projects []string
-  })[] | null; // Index []cellcfg.IndexEntry
+    profile: string;
+    workspace: string;
+    projects: string[] | null;
+  })[] | null;
 }
 export const ProfilesResponse: GoType<ProfilesResponse> = go.struct("cli.ProfilesResponse", () => [
   go.field("dir", go.string),
@@ -199,12 +187,11 @@ export const ProfilesResponse: GoType<ProfilesResponse> = go.struct("cli.Profile
   ]))),
 ]);
 
-/** cli.QueueStats */
 export interface QueueStats {
-  pending: number; // Pending int
-  running: number; // Running int
-  max_concurrent: number; // MaxConcurrent int
-  max_configured?: number; // MaxConfigured int
+  pending: number;
+  running: number;
+  max_concurrent: number;
+  max_configured?: number;
 }
 export const QueueStats: GoType<QueueStats> = go.struct("cli.QueueStats", () => [
   go.field("pending", go.int),
@@ -213,11 +200,10 @@ export const QueueStats: GoType<QueueStats> = go.struct("cli.QueueStats", () => 
   go.field("max_configured", go.int, 'omitempty'),
 ]);
 
-/** cli.ReloadStatus */
 export interface ReloadStatus {
-  pending?: string[] | null; // Pending []string
-  overridden?: string[] | null; // Overridden []string
-  outcomes?: ConfigKeyOutcome[] | null; // Outcomes []cli.ConfigKeyOutcome
+  pending?: string[] | null;
+  overridden?: string[] | null;
+  outcomes?: ConfigKeyOutcome[] | null;
 }
 export const ReloadStatus: GoType<ReloadStatus> = go.struct("cli.ReloadStatus", () => [
   go.field("pending", go.slice(go.string), 'omitempty'),
@@ -225,11 +211,10 @@ export const ReloadStatus: GoType<ReloadStatus> = go.struct("cli.ReloadStatus", 
   go.field("outcomes", go.slice(ConfigKeyOutcome), 'omitempty'),
 ]);
 
-/** cli.ResumePausedResponse */
 export interface ResumePausedResponse {
-  resumed: boolean; // Resumed bool
-  work_item_id: string; // WorkItemID string
-  outcome?: string; // Outcome string
+  resumed: boolean;
+  work_item_id: string;
+  outcome?: string;
 }
 export const ResumePausedResponse: GoType<ResumePausedResponse> = go.struct("cli.ResumePausedResponse", () => [
   go.field("resumed", go.bool),
@@ -237,26 +222,25 @@ export const ResumePausedResponse: GoType<ResumePausedResponse> = go.struct("cli
   go.field("outcome", go.string, 'omitempty'),
 ]);
 
-/** cli.StatusJob */
 export interface StatusJob {
-  work_item_id: string; // WorkItemID string
-  profile?: string; // Profile string
-  slug?: string; // Slug string
-  status: string; // Status string
-  spawn_n?: number; // SpawnN int
-  session_fingerprint?: string; // SessionFingerprint string
-  agent_pid?: number; // AgentPID int
-  step_age_sec?: number | null; // StepAgeSec *int64
-  last_work_ago_sec?: number | null; // LastWorkAgoSec *int64
-  candidate?: string; // Candidate string
-  wait_calls?: number | null; // WaitCalls *int64
-  wait_seconds?: number | null; // WaitSeconds *int64
-  context?: protocol.ContextUsage | null; // Context *protocol.ContextUsage
-  retry_in_sec?: number | null; // RetryInSec *int64
-  retry_cause?: string; // RetryCause string
-  verify_queue?: protocol.WatchVerifyQueue | null; // VerifyQueue *protocol.WatchVerifyQueue
-  origin?: protocol.Origin | null; // Origin *protocol.Origin
-  pause_settled?: boolean; // PauseSettled bool
+  work_item_id: string;
+  profile?: string;
+  slug?: string;
+  status: string;
+  spawn_n?: number;
+  session_fingerprint?: string;
+  agent_pid?: number;
+  step_age_sec?: number | null;
+  last_work_ago_sec?: number | null;
+  candidate?: string;
+  wait_calls?: number | null;
+  wait_seconds?: number | null;
+  context?: protocol.ContextUsage | null;
+  retry_in_sec?: number | null;
+  retry_cause?: string;
+  verify_queue?: protocol.WatchVerifyQueue | null;
+  origin?: protocol.Origin | null;
+  pause_settled?: boolean;
 }
 export const StatusJob: GoType<StatusJob> = go.struct("cli.StatusJob", () => [
   go.field("work_item_id", go.string),
@@ -289,14 +273,13 @@ export const ContractRange: GoType<ContractRange> = go.struct("cli.ContractRange
   go.field("max", go.int),
 ]);
 
-/** cli.SubmittedJob */
 export interface SubmittedJob {
-  work_item_id: string; // WorkItemID string
-  slug: string; // Slug string
-  project: string; // Project string
-  submitted_at: string; // SubmittedAt string
-  waiting_for_slot: boolean; // WaitingForSlot bool
-  profile?: string; // Profile string
+  work_item_id: string;
+  slug: string;
+  project: string;
+  submitted_at: string;
+  waiting_for_slot: boolean;
+  profile?: string;
 }
 export const SubmittedJob: GoType<SubmittedJob> = go.struct("cli.SubmittedJob", () => [
   go.field("work_item_id", go.string),
@@ -307,7 +290,7 @@ export const SubmittedJob: GoType<SubmittedJob> = go.struct("cli.SubmittedJob", 
   go.field("profile", go.string, 'omitempty'),
 ]);
 
-/** One command that holds the host's test gate or waits for it (packages/execution guard GateRow). */
+/** One command that holds the host's test gate or waits for it. */
 export interface TestGateRow { who: string; command: string; exclusive: boolean; since: string; wi?: string }
 export const TestGateRow: GoType<TestGateRow> = go.struct("cli.TestGateRow", () => [
   go.field("who", go.string),
@@ -322,33 +305,32 @@ export const TestGate: GoType<TestGate> = go.struct("cli.TestGate", () => [
   go.field("waiting", go.slice(TestGateRow)),
 ]);
 
-/** cli.StatusResponse */
 export interface StatusResponse {
-  machine_id: string; // MachineID string
-  version?: string; // Version string
-  display_name?: string; // DisplayName string
-  auto: boolean; // Auto bool
-  workspaces: string[] | null; // Workspaces []string
-  workflows_dir?: string; // WorkflowsDir string
-  custom_workflows_dir?: string; // CustomWorkflowsDir string
-  harnesses?: Record<string, HarnessStatus> | null; // Harnesses map[string]cli.HarnessStatus
-  shutting_down: boolean; // ShuttingDown bool
-  env_warnings?: string[] | null; // EnvWarnings []string
-  env_names?: string[] | null; // EnvNames []string
-  pi_models_env_refs?: string[] | null; // PiModelsEnvRefs []string
-  command_path?: string; // CommandPath string
-  step_path?: string; // StepPath string
-  jobs: StatusJob[] | null; // Jobs []cli.StatusJob
-  submitted?: SubmittedJob[] | null; // Submitted []cli.SubmittedJob
-  queue: QueueStats; // Queue cli.QueueStats
-  supervision?: SupervisionStatus | null; // Supervision *cli.SupervisionStatus
-  reload?: ReloadStatus | null; // Reload *cli.ReloadStatus
-  machine_face?: Record<string, unknown> | null; // MachineFace map[string]interface {}
-  tasks?: TaskSummary | null; // Tasks *task.Summary
-  background_model_calls?: BackgroundCalls | null; // BackgroundModelCalls *cli.BackgroundCalls
+  machine_id: string;
+  version?: string;
+  display_name?: string;
+  auto: boolean;
+  workspaces: string[] | null;
+  workflows_dir?: string;
+  custom_workflows_dir?: string;
+  harnesses?: Record<string, HarnessStatus> | null;
+  shutting_down: boolean;
+  env_warnings?: string[] | null;
+  env_names?: string[] | null;
+  pi_models_env_refs?: string[] | null;
+  command_path?: string;
+  step_path?: string;
+  jobs: StatusJob[] | null;
+  submitted?: SubmittedJob[] | null;
+  queue: QueueStats;
+  supervision?: SupervisionStatus | null;
+  reload?: ReloadStatus | null;
+  machine_face?: Record<string, unknown> | null;
+  tasks?: TaskSummary | null;
+  background_model_calls?: BackgroundCalls | null;
   test_gate?: TestGate | null;
-  execution_disabled?: string; // ExecutionDisabled string
-  cells?: ProfileInfo[] | null; // Cells []cli.ProfileInfo
+  execution_disabled?: string;
+  cells?: ProfileInfo[] | null;
   contract?: ContractRange | null;
 }
 export const StatusResponse: GoType<StatusResponse> = go.struct("cli.StatusResponse", () => [
@@ -380,15 +362,14 @@ export const StatusResponse: GoType<StatusResponse> = go.struct("cli.StatusRespo
   go.field("contract", go.ptr(ContractRange), 'omitempty'),
 ]);
 
-/** cli.SubmitResponse */
 export interface SubmitResponse {
-  accepted: boolean; // Accepted bool
-  work_item_id: string; // WorkItemID string
-  state?: string; // State string
-  queued_reason?: string; // QueuedReason string
-  machine_id?: string; // MachineID string
-  capsule_path?: string; // CapsulePath string
-  missing_repos?: string[] | null; // MissingRepos []string
+  accepted: boolean;
+  work_item_id: string;
+  state?: string;
+  queued_reason?: string;
+  machine_id?: string;
+  capsule_path?: string;
+  missing_repos?: string[] | null;
 }
 export const SubmitResponse: GoType<SubmitResponse> = go.struct("cli.SubmitResponse", () => [
   go.field("accepted", go.bool),
@@ -400,10 +381,9 @@ export const SubmitResponse: GoType<SubmitResponse> = go.struct("cli.SubmitRespo
   go.field("missing_repos", go.slice(go.string), 'omitempty'),
 ]);
 
-/** cli.SupervisionStatus */
 export interface SupervisionStatus {
-  step_timeout: string; // StepTimeout string
-  stall_window: string; // StallWindow string
+  step_timeout: string;
+  stall_window: string;
 }
 export const SupervisionStatus: GoType<SupervisionStatus> = go.struct("cli.SupervisionStatus", () => [
   go.field("step_timeout", go.string),
@@ -412,43 +392,42 @@ export const SupervisionStatus: GoType<SupervisionStatus> = go.struct("cli.Super
 
 
 
-/** cli.WIView */
 export interface WIView {
-  id: string; // WorkItem.ID string
-  slug: string; // WorkItem.Slug string
-  seq: number; // WorkItem.Seq int64
-  project_id: string; // WorkItem.ProjectID string
-  project: string; // WorkItem.ProjectName string
-  goal: string; // WorkItem.Goal string
-  content: string | null; // WorkItem.Content *string
-  parent_id: string | null; // WorkItem.ParentID *string
-  status: string; // WorkItem.Status string
-  priority: string; // WorkItem.Priority string
-  milestone: string | null; // WorkItem.Milestone *string
-  labels: string[] | null; // WorkItem.Labels []string
-  attrs: Record<string, unknown> | null; // WorkItem.Attrs map[string]interface {}
-  reporter: string; // WorkItem.Reporter string
-  assignee: string | null; // WorkItem.Assignee *string
-  waiting_on: string | null; // WorkItem.WaitingOn *string
-  bundle_name: string | null; // WorkItem.BundleName *string
-  source: string; // WorkItem.Source string
-  created_at: string; // WorkItem.CreatedAt string
-  updated_at: string; // WorkItem.UpdatedAt string
-  closed_at: string | null; // WorkItem.ClosedAt *string
-  landing_lock?: api.LeaseProjection | null; // WorkItem.LeaseProjection *api.LeaseProjection
-  session_fingerprint?: string; // SessionFingerprint string
-  session_machine?: string; // SessionMachine string
-  session_started_at?: string; // SessionStartedAt string
-  clean_pause?: boolean; // CleanPause bool
-  waiting_for?: api.WaitingBlocker[] | null; // WaitingFor []api.WaitingBlocker
-  comments: api.Comment[] | null; // Comments []api.Comment
-  acceptance_missing?: boolean; // AcceptanceMissing bool
-  analysis_missing?: boolean; // AnalysisMissing bool
-  child_failed?: boolean; // ChildFailed bool
+  id: string;
+  slug: string;
+  seq: number;
+  project_id: string;
+  project: string;
+  goal: string;
+  content: string | null;
+  parent_id: string | null;
+  status: string;
+  priority: string;
+  milestone: string | null;
+  labels: string[] | null;
+  attrs: Record<string, unknown> | null;
+  reporter: string;
+  assignee: string | null;
+  waiting_on: string | null;
+  bundle_name: string | null;
+  source: string;
+  created_at: string;
+  updated_at: string;
+  closed_at: string | null;
+  landing_lock?: api.LeaseProjection | null;
+  session_fingerprint?: string;
+  session_machine?: string;
+  session_started_at?: string;
+  clean_pause?: boolean;
+  waiting_for?: api.WaitingBlocker[] | null;
+  comments: api.Comment[] | null;
+  acceptance_missing?: boolean;
+  analysis_missing?: boolean;
+  child_failed?: boolean;
   blocker_parked?: boolean; // a dependency blocker parked for a person (前置被搁置)
-  cell?: string; // Cell string
-  content_facts?: api.ContentFacts | null; // ContentFacts *api.ContentFacts
-  child_count?: number; // ChildCount int
+  cell?: string;
+  content_facts?: api.ContentFacts | null;
+  child_count?: number;
 }
 export const WIView: GoType<WIView> = go.struct("cli.WIView", () => [
   go.field("id", go.string),
@@ -488,20 +467,19 @@ export const WIView: GoType<WIView> = go.struct("cli.WIView", () => [
   go.field("child_count", go.int, 'omitempty'),
 ]);
 
-/** modelhealth.Cell */
 export interface ModelhealthCell {
-  model: string; // Model string
-  effort?: string; // Effort string
-  step: string; // Step string
-  dispatches: number; // Dispatches int
-  successes: number; // Successes int
-  model_deaths: number; // ModelDeaths int
-  non_model_deaths: number; // NonModelDeaths int
-  excluded_deaths: number; // ExcludedDeaths int
-  rate: number; // Rate float64
-  mean_wall_ms: number; // MeanWallMs int64
-  last_cause?: string; // LastCause string
-  last_death_at?: string; // LastDeathAt string
+  model: string;
+  effort?: string;
+  step: string;
+  dispatches: number;
+  successes: number;
+  model_deaths: number;
+  non_model_deaths: number;
+  excluded_deaths: number;
+  rate: number;
+  mean_wall_ms: number;
+  last_cause?: string;
+  last_death_at?: string;
 }
 export const ModelhealthCell: GoType<ModelhealthCell> = go.struct("modelhealth.Cell", () => [
   go.field("model", go.string),
@@ -518,11 +496,10 @@ export const ModelhealthCell: GoType<ModelhealthCell> = go.struct("modelhealth.C
   go.field("last_death_at", go.string, 'omitempty'),
 ]);
 
-/** modelhealth.Profile */
 export interface ModelhealthProfile {
-  window: ModelhealthWindow; // Window modelhealth.Window
-  cells: ModelhealthCell[] | null; // Cells []modelhealth.Cell
-  warnings: ModelhealthWarning[] | null; // Warnings []modelhealth.Warning
+  window: ModelhealthWindow;
+  cells: ModelhealthCell[] | null;
+  warnings: ModelhealthWarning[] | null;
 }
 export const ModelhealthProfile: GoType<ModelhealthProfile> = go.struct("modelhealth.Profile", () => [
   go.field("window", ModelhealthWindow),
@@ -530,25 +507,23 @@ export const ModelhealthProfile: GoType<ModelhealthProfile> = go.struct("modelhe
   go.field("warnings", go.slice(ModelhealthWarning)),
 ]);
 
-/** modelhealth.Summary */
 export interface ModelhealthSummary {
-  window: ModelhealthWindow; // Window modelhealth.Window
-  warnings: ModelhealthWarning[] | null; // Warnings []modelhealth.Warning
+  window: ModelhealthWindow;
+  warnings: ModelhealthWarning[] | null;
 }
 export const ModelhealthSummary: GoType<ModelhealthSummary> = go.struct("modelhealth.Summary", () => [
   go.field("window", ModelhealthWindow),
   go.field("warnings", go.slice(ModelhealthWarning)),
 ]);
 
-/** modelhealth.Warning */
 export interface ModelhealthWarning {
-  model: string; // Model string
-  effort?: string; // Effort string
-  step?: string; // Step string
-  rule: string; // Rule string
-  model_deaths: number; // ModelDeaths int
-  dispatches?: number; // Dispatches int
-  rate?: number; // Rate float64
+  model: string;
+  effort?: string;
+  step?: string;
+  rule: string;
+  model_deaths: number;
+  dispatches?: number;
+  rate?: number;
 }
 export const ModelhealthWarning: GoType<ModelhealthWarning> = go.struct("modelhealth.Warning", () => [
   go.field("model", go.string),
@@ -560,11 +535,10 @@ export const ModelhealthWarning: GoType<ModelhealthWarning> = go.struct("modelhe
   go.field("rate", go.float64, 'omitempty'),
 ]);
 
-/** modelhealth.Window */
 export interface ModelhealthWindow {
-  duration: string; // Duration string
-  from: string; // From string
-  to: string; // To string
+  duration: string;
+  from: string;
+  to: string;
 }
 export const ModelhealthWindow: GoType<ModelhealthWindow> = go.struct("modelhealth.Window", () => [
   go.field("duration", go.string),
@@ -572,11 +546,10 @@ export const ModelhealthWindow: GoType<ModelhealthWindow> = go.struct("modelheal
   go.field("to", go.string),
 ]);
 
-/** task.Attempt */
 export interface TaskAttempt {
-  candidate?: string; // Candidate string
-  cause?: string; // Cause string
-  evidence?: string; // Evidence string
+  candidate?: string;
+  cause?: string;
+  evidence?: string;
 }
 export const TaskAttempt: GoType<TaskAttempt> = go.struct("task.Attempt", () => [
   go.field("candidate", go.string, 'omitempty'),
@@ -584,18 +557,17 @@ export const TaskAttempt: GoType<TaskAttempt> = go.struct("task.Attempt", () => 
   go.field("evidence", go.string, 'omitempty'),
 ]);
 
-/** task.Spec */
 export interface TaskSpec {
-  project: string; // Project string
-  prompt?: string; // Prompt string
-  candidates?: string[] | null; // Candidates []string
-  max_duration_ns: number; // MaxDuration time.Duration
-  max_tokens: number; // MaxTokens int64
-  caller_id?: string; // CallerID string
-  reporter?: string; // Reporter string
-  read_only_tools?: boolean; // ReadOnlyTools bool
-  synchronous?: boolean; // Synchronous bool
-  analysis_of?: string; // AnalysisOf string
+  project: string;
+  prompt?: string;
+  candidates?: string[] | null;
+  max_duration_ns: number;
+  max_tokens: number;
+  caller_id?: string;
+  reporter?: string;
+  read_only_tools?: boolean;
+  synchronous?: boolean;
+  analysis_of?: string;
   title?: string;
 }
 export const TaskSpec: GoType<TaskSpec> = go.struct("task.Spec", () => [
@@ -612,14 +584,13 @@ export const TaskSpec: GoType<TaskSpec> = go.struct("task.Spec", () => [
   go.field("title", go.string, 'omitempty'),
 ]);
 
-/** task.Summary */
 export interface TaskSummary {
-  running: number; // Running int
-  limit: number; // Limit int
-  completed: number; // Completed int
-  capped: number; // Capped int
-  failed: number; // Failed int
-  interrupted: number; // Interrupted int
+  running: number;
+  limit: number;
+  completed: number;
+  capped: number;
+  failed: number;
+  interrupted: number;
 }
 export const TaskSummary: GoType<TaskSummary> = go.struct("task.Summary", () => [
   go.field("running", go.int),
@@ -630,22 +601,21 @@ export const TaskSummary: GoType<TaskSummary> = go.struct("task.Summary", () => 
   go.field("interrupted", go.int),
 ]);
 
-/** task.Task */
 export interface TaskTask {
-  id: string; // ID string
-  spec: TaskSpec; // Spec task.Spec
-  state: string; // State task.State
-  created_at: string; // CreatedAt time.Time
-  started_at?: string; // StartedAt time.Time
-  ended_at?: string; // EndedAt time.Time
-  candidate?: string; // Candidate string
-  wall_consumed_ns: number; // WallConsumed time.Duration
-  tokens_consumed: number; // TokensConsumed int64
-  report?: string; // Report string
-  truncated?: boolean; // Truncated bool
-  error?: string; // Error string
-  attempts?: TaskAttempt[] | null; // Attempts []task.Attempt
-  context?: protocol.ContextUsage | null; // Context *protocol.ContextUsage
+  id: string;
+  spec: TaskSpec;
+  state: string;
+  created_at: string;
+  started_at?: string;
+  ended_at?: string;
+  candidate?: string;
+  wall_consumed_ns: number;
+  tokens_consumed: number;
+  report?: string;
+  truncated?: boolean;
+  error?: string;
+  attempts?: TaskAttempt[] | null;
+  context?: protocol.ContextUsage | null;
 }
 export const TaskTask: GoType<TaskTask> = go.struct("task.Task", () => [
   go.field("id", go.string),

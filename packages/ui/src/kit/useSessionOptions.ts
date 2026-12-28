@@ -7,14 +7,13 @@ import { whenShown } from './poll.ts';
 
 type Catalog = NonNullable<HarnessOptions['catalog']>;
 
-// Reading a catalog starts a harness process on the workstation. Sessions of one harness in one working
-// directory share their catalog, so one read serves every session view for as long as the workstation
-// caches it (30 seconds per session); a failed read is not kept.
+// Reading a catalog starts a harness process on the workstation. Sessions of one harness in one working directory share
+// one read for as long as the workstation caches it (30 seconds per session); a failed read is not kept.
 const catalogTtl = 30_000;
 const catalogReads = new Map<string, { result: Promise<Catalog | null>; expiresAt: number }>();
 
-// Harness settings shape every session's options: a saved change (connections, models, defaults, Effort levels,
-// installs, logins) or a closed settings dialog drops the shared catalogs, and each session view reads its options again.
+// A saved change of the harness settings (connections, models, defaults, Effort levels, installs, logins) or a closed
+// settings dialog drops the shared catalogs, and each session view reads its options again.
 let optionsEpoch = 0;
 const optionsListeners = new Set<() => void>();
 const subscribeOptions = (listener: () => void) => {
@@ -23,7 +22,6 @@ const subscribeOptions = (listener: () => void) => {
 };
 const readOptionsEpoch = () => optionsEpoch;
 
-/** Harness settings changed: every open session reads its harness, model and Effort options again. */
 export function invalidateSessionOptions() {
   catalogReads.clear();
   optionsEpoch++;
@@ -45,9 +43,9 @@ function readCatalog(transport: Transport, key: string, id: string, scope: strin
 }
 
 /**
- * The session's model and Effort. `scope` names the harness and working directory whose catalog the session
- * shares. The catalog is read when a menu opens, or at once when the session has no requested or running model:
- * then only the catalog can tell whether any model is available (`noModels`).
+ * `scope` names the harness and working directory whose catalog the session shares. The catalog is read when a menu
+ * opens, or at once when the session has no requested or running model: then only the catalog can tell whether any
+ * model is available (`noModels`).
  */
 export function useSessionOptions(transport: Transport, key: string, id: string, scope: string, enabled: boolean, leaseKnown: boolean, running: boolean) {
   const [value, setValue] = useState<HarnessOptions>();
@@ -109,13 +107,13 @@ export function useSessionOptions(transport: Transport, key: string, id: string,
     seenEpoch.current = epoch;
     if (leaseKnown) void refresh();
     if (catalogWanted.current) void loadCatalog();
-  }, [epoch]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [epoch]);
 
   const unpicked = value !== undefined && !value.requested.model && !value.runtime.model;
   const catalogNeeded = enabled && unpicked && value.catalog === undefined;
   useEffect(() => {
     if (catalogNeeded) void loadCatalog();
-  }, [catalogNeeded]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [catalogNeeded]);
   const noModels = unpicked && value.catalog?.models.length === 0 && !value.catalog.defaultModel;
 
   async function change(change: HarnessPicks) {

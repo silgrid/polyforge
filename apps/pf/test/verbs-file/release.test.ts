@@ -1,7 +1,3 @@
-// `pf file release` and the cutoff against a fake station whose AIHub keeps a few work items: check prints the gate
-// and fails while it fails, confirm binds the release lane with needs_owner → ready only when the gate passes, waive
-// sends the waiver, and a create past a milestone's cutoff goes to the next version unless --after-cutoff.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { noIndex, runPf, scratch, fakeStation, type Answer, type Seen } from '../helpers.ts';
@@ -16,7 +12,7 @@ function wi(over: Partial<WI> & { id: string }): WI {
   };
 }
 
-/** A fake AIHub behind the station's /aihub proxy over the given work items; every write kept. */
+/** Keeps every write. */
 function hubRoutes(items: WI[], writes: { method: string; path: string; body: unknown }[]): Record<string, Answer | ((s: Seen) => Answer)> {
   const json = (v: unknown, status = 200): Answer => ({ status, body: JSON.stringify(v) });
   const handle = (s: Seen): Answer => {
@@ -109,9 +105,7 @@ test('file release waive and plan: the waiver is sent as given, the plan lands i
       { method: 'POST', path: '/work-items/wi_5/known-red/waive', body: { reason: 'flaky host', until: '2026-12-20T00:00:00Z' } },
       { method: 'PATCH', path: '/work-items/wi_1', body: { content: '## 范围\n\nx\n\n## 版本计划\n\n- 主线分支：\n- 加票截止：2026-12-10T00:00:00Z\n- 下一版：v3\n\n## 已定\n' } },
     ]);
-    // the plan names no other version ticket's own milestone
     assert.equal((await runPf(['file', 'release', 'plan', 'wi_1', '--next', 'v2'], env)).code, 1);
-    // new: one version ticket per milestone, unbound, its plan filled
     writes.length = 0;
     r = await runPf(['file', 'release', 'new', '--project', 'polyforge', '--milestone', 'v2'], env);
     assert.equal(r.code, 1);

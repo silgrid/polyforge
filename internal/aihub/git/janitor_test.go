@@ -1,17 +1,5 @@
 package git
 
-// Direct unit tests for the git janitor
-// (AIHUBMAINT): a pass gives a repo whose last full gc is a week old — or
-// never ran — one full `git gc` (not --auto: a work item's small repo
-// never reaches gc.auto's loose-object threshold), records its time in
-// the repo's marker file and logs the size before and after; a repo gc'd
-// within the week is left alone, so a second pass is a silent no-op; a
-// missing git root is a silent nil no-op.
-//
-// The git binary is required (the janitor shells out to `git gc`), so the
-// same LookPath skip guard the git-chain tests in git_test.go use is
-// applied here.
-
 import (
 	"bytes"
 	"crypto/sha256"
@@ -29,8 +17,6 @@ import (
 	"time"
 )
 
-// requireGitBin skips the test when git or the shell is unavailable
-// (mirrors the guard in newGitEnv).
 func requireGitBin(t *testing.T) {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
@@ -41,8 +27,6 @@ func requireGitBin(t *testing.T) {
 	}
 }
 
-// gitStdin runs git in repo with input fed on stdin; fails the test on
-// error. (runGit/mustGit in git_test.go have no stdin support.)
 func gitStdin(t *testing.T, repo, input string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command("git", args...)
@@ -55,7 +39,6 @@ func gitStdin(t *testing.T, repo, input string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// looseObjects lists the loose objects under <repo>/objects/XX/.
 func looseObjects(t *testing.T, repo string) []string {
 	t.Helper()
 	objs, err := filepath.Glob(filepath.Join(repo, "objects", "[0-9a-f][0-9a-f]", "*"))
@@ -65,7 +48,6 @@ func looseObjects(t *testing.T, repo string) []string {
 	return objs
 }
 
-// packFiles lists the pack files under <repo>/objects/pack/.
 func packFiles(t *testing.T, repo string) []string {
 	t.Helper()
 	packs, err := filepath.Glob(filepath.Join(repo, "objects", "pack", "*.pack"))
@@ -75,8 +57,7 @@ func packFiles(t *testing.T, repo string) []string {
 	return packs
 }
 
-// objectBytes is the apparent size of the repo's object store — the
-// test's own measure, independent of the janitor's logged one.
+// objectBytes is the test's own measure, independent of the janitor's log.
 func objectBytes(t *testing.T, repo string) int64 {
 	t.Helper()
 	var n int64
@@ -97,8 +78,6 @@ func objectBytes(t *testing.T, repo string) int64 {
 	return n
 }
 
-// captureLog swaps the standard logger's output for the duration of fn
-// and returns what was written (the janitor reports through log.Printf).
 func captureLog(t *testing.T, fn func()) string {
 	t.Helper()
 	var buf bytes.Buffer
@@ -108,7 +87,6 @@ func captureLog(t *testing.T, fn func()) string {
 	return buf.String()
 }
 
-// newJanitorManager builds a Manager over a fresh data dir.
 func newJanitorManager(t *testing.T) *Manager {
 	t.Helper()
 	mgr, err := NewManager(t.TempDir(), nil)
@@ -118,7 +96,6 @@ func newJanitorManager(t *testing.T) *Manager {
 	return mgr
 }
 
-// ensureRepo creates the work item's bare repo and answers its path.
 func ensureRepo(t *testing.T, mgr *Manager, wiID string) string {
 	t.Helper()
 	if err := mgr.EnsureBare(wiID); err != nil {
@@ -127,12 +104,10 @@ func ensureRepo(t *testing.T, mgr *Manager, wiID string) string {
 	return mgr.RepoDir(wiID)
 }
 
-// seedLooseHistory writes n similar blobs (one shared body, a differing
-// last line each), a tree naming them and a commit on refs/heads/main
-// into the bare repo with plumbing only, so every object is loose. The
-// repo keeps git's default gc config: gc.auto's 6700-object threshold is
-// far above n, so `git gc --auto` leaves every one of them loose. It
-// answers the commit id.
+// seedLooseHistory writes n similar blobs, their tree and a commit on
+// refs/heads/main with plumbing only, so every object is loose. n is far below
+// gc.auto's 6700, so `git gc --auto` would leave them loose. It answers the
+// commit id.
 func seedLooseHistory(t *testing.T, repo string, n int) string {
 	t.Helper()
 	var body strings.Builder
@@ -183,11 +158,8 @@ func gcMarkerTime(t *testing.T, repo string) time.Time {
 	return at
 }
 
-// gcLogRe matches the janitor's one success line for a repo.
 var gcLogRe = regexp.MustCompile(`git janitor: full gc (\S+): (\d+) -> (\d+) bytes in `)
 
-// loggedSizes answers the before/after sizes the log reports for repo
-// (ok false: no success line for it).
 func loggedSizes(logged, repoName string) (before, after int64, ok bool) {
 	for _, m := range gcLogRe.FindAllStringSubmatch(logged, -1) {
 		if m[1] == repoName {
@@ -199,13 +171,6 @@ func loggedSizes(logged, repoName string) (before, after int64, ok bool) {
 	return 0, 0, false
 }
 
-// TestGCOnceFullGCPacksASmallRepo: a small repo with git's default gc
-// config — what `git gc --auto` never packed — is fully gc'd by the first
-// pass: every loose object packed, the object store smaller (by the
-// test's own measure and by the before/after sizes the pass logs), the
-// marker recording the gc's time. A second pass is a side-effect-free
-// no-op — nil, nothing logged, the pack set unchanged, history intact and
-// the repo fsck-clean.
 func TestGCOnceFullGCPacksASmallRepo(t *testing.T) {
 	requireGitBin(t)
 	mgr := newJanitorManager(t)
@@ -247,7 +212,7 @@ func TestGCOnceFullGCPacksASmallRepo(t *testing.T) {
 		t.Fatalf("marker time %v, want the pass's own time (after %v)", at, start)
 	}
 
-	// Second pass: the repo was gc'd within the week — nothing to do.
+	// Gc'd within the week: nothing to do.
 	var secondErr error
 	logged = captureLog(t, func() { secondErr = j.GCOnce() })
 	if secondErr != nil {
@@ -265,13 +230,10 @@ func TestGCOnceFullGCPacksASmallRepo(t *testing.T) {
 	}
 }
 
-// TestGCOnceMissingRootIsNoop: a Janitor whose Manager.Root does not
-// exist (data dir vanished before the pass) returns nil without error.
 func TestGCOnceMissingRootIsNoop(t *testing.T) {
 	requireGitBin(t)
 	mgr := newJanitorManager(t)
-	// NewManager creates the root; make it missing to simulate a data
-	// dir that disappeared before the janitor ran.
+	// NewManager creates the root: remove it, as when the data dir disappeared.
 	if err := os.RemoveAll(mgr.Root); err != nil {
 		t.Fatalf("remove git root: %v", err)
 	}
@@ -280,7 +242,6 @@ func TestGCOnceMissingRootIsNoop(t *testing.T) {
 	}
 }
 
-// writeGCMarker plants a repo's last-full-gc marker.
 func writeGCMarker(t *testing.T, repo string, at time.Time) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(repo, "pf-last-full-gc"), []byte(at.UTC().Format(time.RFC3339)+"\n"), 0o640); err != nil {
@@ -288,9 +249,6 @@ func writeGCMarker(t *testing.T, repo string, at time.Time) {
 	}
 }
 
-// TestPassShareBringsEveryRepoRoundInAWeek: one pass's share is the
-// tree's part of a week's passes, rounded up, never below one — 757
-// repos (gmi-aihub, 12-04) at the hourly default take five a pass.
 func TestPassShareBringsEveryRepoRoundInAWeek(t *testing.T) {
 	for _, c := range []struct {
 		repos  int
@@ -307,10 +265,6 @@ func TestPassShareBringsEveryRepoRoundInAWeek(t *testing.T) {
 	}
 }
 
-// TestGCOnceSpreadsTheWeekOldestFirst: a pass gc's only the repos whose
-// last full gc the next pass would find a week old (or that never had
-// one), oldest first, up to its share; the rest wait their turn and a
-// repo gc'd within the week is left alone.
 func TestGCOnceSpreadsTheWeekOldestFirst(t *testing.T) {
 	requireGitBin(t)
 	mgr := newJanitorManager(t)
@@ -362,10 +316,9 @@ func TestGCOnceSpreadsTheWeekOldestFirst(t *testing.T) {
 	}
 }
 
-// slowGitWrapper puts a `git` first on PATH that, for a `git gc` in a
-// repo whose path ends in /<slowRepo> and while the returned sentinel
-// file exists, starts `sleep 60` as a grandchild — its pid written to the
-// returned pid file — and waits on it; every other call is the real git.
+// slowGitWrapper puts a `git` first on PATH that, for a `git gc` in <slowRepo>
+// while the sentinel file exists, starts `sleep 60` as a grandchild, writes its
+// pid to pidFile and waits on it; every other call is the real git.
 func slowGitWrapper(t *testing.T, slowRepo string) (sentinel, pidFile string) {
 	t.Helper()
 	realGit, err := exec.LookPath("git")
@@ -391,8 +344,7 @@ exec %q "$@"
 	return sentinel, pidFile
 }
 
-// requireDead waits (bounded) for the process in pidFile to be gone — no
-// /proc entry, or a zombie nobody has reaped yet.
+// requireDead waits (bounded) for the process in pidFile to be gone or a zombie.
 func requireDead(t *testing.T, pidFile string) {
 	t.Helper()
 	raw, err := os.ReadFile(pidFile)
@@ -418,11 +370,6 @@ func requireDead(t *testing.T, pidFile string) {
 	}
 }
 
-// TestGCOnceTimeoutKillsTheGroupAndTheNextRepoStillRuns: a repo whose gc
-// outlives Timeout has its gc's whole process group killed (the
-// grandchild too), is logged and skipped — no marker, objects as they
-// were — and the same pass goes on to gc the next repo; the next pass
-// retries it, and once its gc is quick it is done.
 func TestGCOnceTimeoutKillsTheGroupAndTheNextRepoStillRuns(t *testing.T) {
 	requireGitBin(t)
 	mgr := newJanitorManager(t)
@@ -454,7 +401,6 @@ func TestGCOnceTimeoutKillsTheGroupAndTheNextRepoStillRuns(t *testing.T) {
 		t.Fatalf("the repo after the timed-out one was not gc'd in the same pass: %q", logged)
 	}
 
-	// the next pass retries it (still slow: timed out again)
 	if err := os.Remove(pidFile); err != nil {
 		t.Fatal(err)
 	}
@@ -464,7 +410,6 @@ func TestGCOnceTimeoutKillsTheGroupAndTheNextRepoStillRuns(t *testing.T) {
 	}
 	requireDead(t, pidFile)
 
-	// once quick, the retry succeeds
 	if err := os.Remove(sentinel); err != nil {
 		t.Fatal(err)
 	}
@@ -475,9 +420,6 @@ func TestGCOnceTimeoutKillsTheGroupAndTheNextRepoStillRuns(t *testing.T) {
 	mustGit(t, slow, "fsck", "--strict")
 }
 
-// TestGCOnceAFailedRepoWaitsBehindTheOthers: with a share of one repo a
-// pass, a repo whose gc timed out goes behind the repos still waiting
-// their turn — it never holds the queue's head pass after pass.
 func TestGCOnceAFailedRepoWaitsBehindTheOthers(t *testing.T) {
 	requireGitBin(t)
 	mgr := newJanitorManager(t)
@@ -506,8 +448,6 @@ func TestGCOnceAFailedRepoWaitsBehindTheOthers(t *testing.T) {
 	}
 }
 
-// TestStopKillsAnInFlightGC: Stop during a running gc kills the gc's
-// process group and returns once the loop has, recording nothing.
 func TestStopKillsAnInFlightGC(t *testing.T) {
 	requireGitBin(t)
 	mgr := newJanitorManager(t)
@@ -545,25 +485,16 @@ func TestStopKillsAnInFlightGC(t *testing.T) {
 	}
 }
 
-// TestFullGCWithConcurrentPushesLosesNoCommit: pushes through the git
-// proxy go on while the repo's full gc runs — before, during and after
-// it — and every one is accepted and lands: the bare repo's main is the
-// last pushed commit, every pushed commit is in its history, and the repo
-// is fsck-clean; the gc itself completed (marker and size line).
 func TestFullGCWithConcurrentPushesLosesNoCommit(t *testing.T) {
 	e := newGitEnv(t)
 	wiID, secret := e.claimWI(t)
 	cred := e.credURL(wiID, secret)
 	repo := e.mgr.RepoDir(wiID)
 	wt := newWorktree(t)
-	// A first push big enough that the gc takes a while: its objects are
-	// kept loose (receive.unpackLimit lifted for this push only, then
-	// back to git's default), so the gc packs and prunes thousands. The
-	// receive side's own `gc --auto` is off for the whole test: with that
-	// many loose objects a push would start one, and the janitor's gc
-	// meeting git's gc lock is refused and retried later
-	// (TestGCOnceLeavesGitsOwnGCLockAlone) — here the janitor's gc must
-	// be the one that runs.
+	// The first push's objects are kept loose (receive.unpackLimit lifted for
+	// it only), so the gc has thousands to pack. The receive side's own
+	// `gc --auto` is off: it would hold git's gc lock, and the janitor's gc
+	// must be the one that runs here.
 	mustGit(t, repo, "config", "receive.autogc", "false")
 	for i := 0; i < 12000; i++ {
 		if err := os.WriteFile(filepath.Join(wt, fmt.Sprintf("seed%05d.txt", i)), []byte(fmt.Sprintf("seed file %d\n%s\n", i, strings.Repeat("x", i%97))), 0o644); err != nil {
@@ -667,11 +598,8 @@ func TestFullGCWithConcurrentPushesLosesNoCommit(t *testing.T) {
 	t.Logf("gc %s, %d pushes, %d overlapping it", gcEnd.Sub(gcStart).Round(time.Millisecond), len(results), during)
 }
 
-// TestGCOnceLeavesGitsOwnGCLockAlone: a repo where git's own gc is
-// running (gc.pid naming a live process of this host — what a push's
-// receive-side `gc --auto` leaves while it works) is not forced: the
-// janitor's gc is refused by git, logged and skipped, nothing recorded,
-// and a later pass gc's it once the lock is gone.
+// gc.pid naming a live process of this host is what a push's own `gc --auto`
+// leaves while it works.
 func TestGCOnceLeavesGitsOwnGCLockAlone(t *testing.T) {
 	requireGitBin(t)
 	mgr := newJanitorManager(t)

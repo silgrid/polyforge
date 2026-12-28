@@ -1,9 +1,5 @@
 package server
 
-// agent_mail_access_test.go: who reaches the agent directory and agents'
-// letters, and what each may see of the other's; and which machine's
-// long-poll a letter answers, and how often.
-
 import (
 	"fmt"
 	"net/http"
@@ -78,7 +74,6 @@ func TestAgentMailAccess(t *testing.T) {
 			t.Fatalf("a session of bob's other project shows as %q", got)
 		}
 		a.refused(t, api.ErrAuthForbidden, "POST", letterPath, letterTo("agent:sa", "agent:sb", "x"))
-		// It may write to alice, and be answered.
 		m := b.writes(t, "agent:sb", "agent:sa", "from beta")
 		a.writes(t, "agent:sa", m.ID, "answer")
 	})
@@ -250,8 +245,8 @@ func TestAgentMailAccess(t *testing.T) {
 			}
 			h.refused(t, api.ErrAuthForbidden, "POST", letterPath, letterTo("agent:s"+strings.TrimPrefix(h.machine, "m-")[:1], m.ID, "me too"))
 		}
-		// The chat takes nothing from the two either, and a chat message is
-		// no letter to reply to.
+		// The chat takes nothing from the two either, and a chat message is no letter
+		// to reply to.
 		b.person().refused(t, api.ErrAuthForbidden, "POST", "/api/v1/messages", api.SendMessage{ConversationID: m.ConversationID, Text: "hi"})
 		var chat api.Message
 		a.person().must(t, "POST", "/api/v1/messages", api.SendMessage{To: b.user, Text: "hi"}, &chat)
@@ -325,7 +320,7 @@ func TestAgentMailAccess(t *testing.T) {
 	t.Run("a letter's id tells another sender nothing", func(t *testing.T) {
 		_, a, b := world(t)
 		m := a.writes(t, "agent:sa", a.user, "a note to myself")
-		// Bob names alice's agent and her letter: a repeat answers its text.
+		// Bob names alice's agent and her letter: a repeat would answer its text.
 		theft := api.AgentLetter{ID: m.ID, FromAgent: "agent:sa", ToUser: b.user, Text: "x"}
 		if raw := b.refused(t, api.ErrCoreConflict, "POST", letterPath, theft); strings.Contains(raw, "note") {
 			t.Fatalf("the refusal quotes the letter: %s", raw)
@@ -378,7 +373,6 @@ func TestAgentMailAccess(t *testing.T) {
 	})
 }
 
-// polls answers how long one long-poll of the host took and what it brought.
 func (h mailHost) polls(t *testing.T, wait time.Duration) (api.MachineInbox, time.Duration) {
 	t.Helper()
 	var in api.MachineInbox
@@ -397,8 +391,7 @@ func TestAgentMailReachesOnlyItsHost(t *testing.T) {
 		in   api.MachineInbox
 		took time.Duration
 	}
-	// poll starts one long-poll per host and answers each one's channel once
-	// every poll has looked at an empty inbox.
+	// poll answers each host's channel once every poll has looked at an empty inbox.
 	poll := func(wait time.Duration, hosts ...mailHost) []chan answer {
 		out := []chan answer{}
 		for _, h := range hosts {
@@ -426,8 +419,8 @@ func TestAgentMailReachesOnlyItsHost(t *testing.T) {
 	}
 	b.takes(t)
 
-	// A notice alone answers its sender's host at once, and a session that
-	// opens wakes the host for what waited.
+	// A notice alone answers its sender's host at once, and a session that opens
+	// wakes the host for what waited.
 	lost := a.writes(t, "agent:sa", "agent:sb", "lost")
 	told := poll(long, a)
 	if n, err := e.admin.ExpireMail(time.Now().Add(8 * 24 * time.Hour)); err != nil || n != 1 {
@@ -457,7 +450,6 @@ func TestAgentMailReachesOnlyItsHost(t *testing.T) {
 			t.Fatalf("a letter nobody has taken answered a poll after %s: %+v", r.took, r.in)
 		}
 	}
-	// A poll that asks for queries alone has no letters.
 	a.writes(t, "agent:sa", "agent:sb", "x")
 	var in api.MachineInbox
 	b.must(t, "GET", inboxPoll, nil, &in)
@@ -552,7 +544,6 @@ func TestAgentDirectory(t *testing.T) {
 		t.Fatalf("bob finds %q in beta", got)
 	}
 
-	// Page by page, over two rows of the same moment.
 	e.sql(t, `UPDATE agents SET last_active_at='2030-01-01T02:30:00Z' WHERE id='sa'`)
 	pages, cursor := []string{}, ""
 	for {
@@ -568,7 +559,6 @@ func TestAgentDirectory(t *testing.T) {
 	}
 	a.person().refused(t, api.ErrCoreBadInput, "GET", "/api/v1/agents?after=junk", nil)
 
-	// Left out of the report the session is closed, and listed on request.
 	b.must(t, "PUT", reportPath, api.AgentsReport{Agents: []api.AgentRow{sb}}, nil)
 	if got := a.directory(t, ""); got != "agent:sb agent:sa "+butler {
 		t.Fatalf("after a session closed: %q", got)
@@ -578,7 +568,6 @@ func TestAgentDirectory(t *testing.T) {
 	if n := len(list.Agents); n != 3 || list.Agents[2].Address != "agent:sb2" || list.Agents[2].ClosedAt == "" || list.Agents[0].ClosedAt != "" {
 		t.Fatalf("with the closed ones: %+v", list.Agents)
 	}
-	// The butler is listed while its ticket runs or wraps up.
 	for _, c := range []struct {
 		status  string
 		machine any

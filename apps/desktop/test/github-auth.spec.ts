@@ -1,4 +1,4 @@
-// carries: packages/ui/src/host/settings/SettingsGitHub.tsx, packages/ui/src/host/settings/github-client.ts, packages/ui/src/host/settings/settings-github.css, apps/desktop/src/renderer/settings/SettingsGitIdentity.tsx (the page), apps/desktop/src/renderer/SettingsView.tsx, packages/host/src/github.ts
+// carries: packages/ui/src/host/settings/SettingsGitHub.tsx, packages/ui/src/host/settings/github-client.ts, packages/ui/src/host/settings/settings-github.css, apps/desktop/src/renderer/settings/SettingsGitIdentity.tsx, apps/desktop/src/renderer/SettingsView.tsx, packages/host/src/github.ts
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -11,8 +11,8 @@ import { githubPages } from '../../station/src/faces/host.ts';
 import { signedIn } from '../../station/test/faces/accounts-page.ts';
 import { ghRelease } from '../../../test/ts/github-fixture.mts';
 
-// 设置 → 主机 → GitHub against the real route (packages/host/src/github.ts): the release is answered in memory and
-// gh is fixtures/gh-fake.sh, steered through files in the test HOME's .fake-gh.
+// The real route (packages/host/src/github.ts); the release is answered in memory and gh is fixtures/gh-fake.sh,
+// steered through files in the test HOME's .fake-gh.
 const fakeGh = resolve('../station/test/fixtures/gh-fake.sh');
 let root: string;
 let home: string;
@@ -27,12 +27,11 @@ const host = tlsFixture((request, response, { url, origin, verify }) => {
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const region = (page: Page) => settings(page).getByRole('region', { name: 'GitHub 授权', exact: true });
 const ghRow = (page: Page) => region(page).getByRole('group', { name: 'gh 命令行', exact: true });
-/** The page's 「刷新」, at its title: both tabs read again. */
+/** One 「刷新」, at the page's title, reads both tabs again. */
 const refresh = (page: Page) => settings(page).locator('.pf-settings-page:not([hidden]) .pf-settings-page-head').getByRole('button', { name: '刷新', exact: true });
 const accountRow = (page: Page) => region(page).getByRole('group', { name: 'GitHub 账号', exact: true });
 const control = (name: string, value = '') => writeFileSync(join(home, '.fake-gh', name), value);
 
-/** The smallest window the settings spec checks. */
 const smallest = { width: 1280, height: 800 };
 
 function preinstall() {
@@ -120,13 +119,11 @@ test('shows the device code, then the account, and 「退出 GitHub」 signs out
   await expect(accountRow(page).locator('strong')).toHaveText('octocat');
   await expect(device).toHaveCount(0);
   const info = accountRow(page);
-  // Signed in and git set up: the name says it, its scopes and where the login is kept behind it.
   await expect(info.locator('.pf-set-row-label')).toHaveText(['账号']);
   await expect(info.locator('strong')).toHaveAttribute('title', '权限：gist、read:org、repo、workflow · 凭据在 ~/.config/gh');
   await expect(region(page).getByText('已登录 GitHub，git 推送已配置。')).toBeVisible();
   await expectFits(page, 'the signed-in account', smallest);
 
-  // Named for what it signs out of (K10), and it asks first.
   await expect(region(page).getByRole('button', { name: '退出登录' })).toHaveCount(0);
   await accountRow(page).getByRole('button', { name: '退出 GitHub' }).click();
   const confirm = page.getByRole('dialog', { name: '退出 GitHub 账号 octocat？' });
@@ -161,13 +158,12 @@ test('says why an install, a login or a logout failed; a logout GitHub could not
     .toHaveText('GitHub 登录没有完成（gh 退出码 1）：error: access_denied: The user has denied your application access。');
   await expect(accountRow(page).getByRole('status')).toHaveText('未登录');
 
-  // A login cancelled from the page.
   rmSync(join(home, '.fake-gh', 'deny'));
   await accountRow(page).getByRole('button', { name: '登录 GitHub' }).click();
   await region(page).getByRole('group', { name: 'GitHub 设备码登录' }).getByRole('button', { name: '取消登录' }).click();
   await expect(region(page).getByText('已取消登录。')).toBeVisible();
 
-  // GitHub cannot revoke the token: the logout says so and offers to sign out on this host only.
+  // GitHub cannot revoke the token, so the logout offers to sign out on this host only.
   mkdirSync(join(home, '.config', 'gh'), { recursive: true });
   writeFileSync(join(home, '.config', 'gh', 'fake-login'), 'octocat');
   control('revoke-fails');

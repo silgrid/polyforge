@@ -1,10 +1,5 @@
-// leasejournal.ts — the station-private lease request journal (Go:
-// internal/polyforge/aihubclient/landinglock.go
-// LeaseJournal): the request ids this station owns, so a restart can release
-// its grant by request id without ever keeping the plaintext token. It holds
-// no token and no credential; 0600, written atomically (kernel writeAsync:
-// temp file, fsync, rename). Reachability: station code only — a step agent
-// holds neither an AIHub key nor the machine key.
+// The lease requests this station owns, so a restart can release a grant by its request id. The journal never holds the
+// plaintext token or a credential.
 
 import { readFile } from 'node:fs/promises';
 import { compact, indent } from '@polyforge/contract/host';
@@ -28,7 +23,7 @@ function readEntry(value: unknown): LeaseJournalEntry {
 
 export class LeaseJournal {
   readonly path: string;
-  /** serializes the read-modify-write cycles (Go's mutex) */
+  /** serializes the read-modify-write cycles */
   #tail: Promise<unknown> = Promise.resolve();
 
   constructor(path: string) {
@@ -41,7 +36,7 @@ export class LeaseJournal {
     return run;
   }
 
-  /** Records one request id; the same id replaces its entry. */
+  /** The same id replaces its entry. */
   add(e: LeaseJournalEntry): Promise<void> {
     if (!/\P{White_Space}/u.test(e.request_id ?? '')) return Promise.reject(new Error('aihubclient: lease journal entry carries no request id'));
     return this.#locked(async () => {
@@ -53,14 +48,13 @@ export class LeaseJournal {
     });
   }
 
-  /** Drops one request id (an unknown id writes the journal unchanged). */
   remove(requestID: string): Promise<void> {
     return this.#locked(async () => {
       await this.#write((await this.#read()).filter((x) => (x.request_id ?? '') !== requestID));
     });
   }
 
-  /** Every recorded cycle, in insertion order. */
+  /** In insertion order. */
   entries(): Promise<LeaseJournalEntry[]> {
     return this.#locked(() => this.#read());
   }

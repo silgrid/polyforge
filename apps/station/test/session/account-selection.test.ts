@@ -1,5 +1,4 @@
 // carries: apps/station/src/station.ts packages/session/src/harness/account/*.ts
-// Several Claude Code accounts over the host's routes: what a page, a paired phone and a step's agent can do with them.
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';

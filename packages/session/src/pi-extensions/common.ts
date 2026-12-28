@@ -1,16 +1,7 @@
 /**
- * What both Polyforge Pi extensions share: the data root, path and pid
- * identity checks, the handshake the host reads, and the completion wake.
- *
- * Node built-ins only. The extensions run inside Pi (loaded with `-e`), and the
- * unit tests import these modules with Node's own TypeScript support, so no
- * module here may import Pi, TypeBox or anything else outside Node.
- *
- * Only extension API that Pi 1.4.0 and 1.7.0 both declare is used (see
- * PROTOCOL.md): `registerTool`, `on('session_start' | 'session_shutdown')`,
- * `sendMessage(…, { deliverAs: 'followUp', triggerTurn })`, `appendEntry`,
- * `getThinkingLevel`, and on the context `cwd`, `mode`, `model`, `isIdle()`,
- * `ui.notify`, `ui.select`, `ui.input`, `sessionManager.getSessionId()`.
+ * What the Polyforge Pi extensions share. Node built-ins only: the extensions run inside Pi (loaded with `-e`) and the
+ * unit tests import these modules with Node's own TypeScript support. Only extension API that Pi 1.4.0 and 1.7.0 both
+ * declare is used (PROTOCOL.md).
  */
 
 import { execFileSync, spawn } from 'node:child_process';
@@ -20,7 +11,7 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { Readable } from 'node:stream';
 
-/** The host protocol version both extensions speak (PROTOCOL.md). */
+/** PROTOCOL.md. */
 export const PROTOCOL_VERSION = 2;
 /** The registered workspace paths the host hands Pi, as a JSON array, for worktree isolation. */
 export const WORKSPACES_ENV = 'PF_STATION_WORKSPACES';
@@ -28,7 +19,7 @@ export const WORKSPACES_ENV = 'PF_STATION_WORKSPACES';
 export const STEP_WORKSPACE_RULES_ENV = 'PF_STEP_WORKSPACE_RULES';
 const CONTEXT_CANDIDATES = ['AGENTS.override.md', 'AGENTS.md', 'AGENTS.MD', 'CLAUDE.md', 'CLAUDE.MD'] as const;
 
-/** Whether Pi's native context-file loader walking up from `cwd` would read `rulesPath`. */
+/** As Pi's native context-file loader finds them: the first candidate of each directory, walking up from `cwd`. */
 export function piLoadsContextFile(cwd: string, rulesPath: string): boolean {
   const target = resolve(rulesPath);
   let dir = resolve(cwd);
@@ -47,7 +38,7 @@ export function piLoadsContextFile(cwd: string, rulesPath: string): boolean {
   }
 }
 
-/** Pi arguments that deliver the workspace rules once without duplicating natively loaded ancestor files. */
+/** Empty when Pi already loads the file by itself. */
 export function workspaceRulesArgs(cwd: string, rulesPath: string | undefined): string[] {
   if (!rulesPath) return [];
   const target = resolve(rulesPath);
@@ -56,10 +47,7 @@ export function workspaceRulesArgs(cwd: string, rulesPath: string | undefined): 
   } catch { return []; }
   return piLoadsContextFile(cwd, target) ? [] : ['--append-system-prompt', target];
 }
-/** The extensions' own version, reported in the handshake. */
 export const EXTENSION_VERSION = '2.0.0';
-
-// ---- The slice of Pi's extension API the extensions use ----------------------------------------------------------
 
 export type NotifyLevel = 'info' | 'warning' | 'error';
 
@@ -115,13 +103,7 @@ export interface PiApi {
   getThinkingLevel?(): string;
 }
 
-// ---- Data root and paths ---------------------------------------------------------------------------------------------
-
-/**
- * `~/.pi/agent/polyforge`: everything the extensions write lives here. The host
- * removes PI_CODING_AGENT_DIR before it starts Pi, so `~/.pi/agent` is Pi's agent
- * directory too; the root is fixed so the host can bound its reads to it.
- */
+/** Fixed, so the host can bound its reads to it; the host removes PI_CODING_AGENT_DIR before it starts Pi. */
 export function polyforgeDataRoot(home: string = homedir()): string {
   return join(home, '.pi', 'agent', 'polyforge');
 }
@@ -132,13 +114,12 @@ export function isPathSegment(value: unknown): value is string {
     /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(value) && value !== '.' && value !== '..';
 }
 
-/** Whether `path` (resolved) lies strictly inside `root`. */
+/** Strictly inside. */
 function isWithin(root: string, path: string): boolean {
   const rel = relative(resolve(root), resolve(path));
   return rel !== '' && !isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`);
 }
 
-/** Joins `parts` below `root`, refusing any part that is not one plain segment. */
 export function pathUnder(root: string, ...parts: string[]): string {
   for (const part of parts) {
     if (!isPathSegment(part)) throw new Error(`Invalid path segment: ${JSON.stringify(part)}`);
@@ -148,11 +129,9 @@ export function pathUnder(root: string, ...parts: string[]): string {
   return path;
 }
 
-// ---- Process identity ------------------------------------------------------------------------------------------------
-
 /**
- * Fields 3 (state) and 22 (start time, clock ticks after boot) of a `/proc/<pid>/stat` text, or null when field 22 is
- * no decimal number. A pid plus its start time names one process: a recycled pid has a different start time.
+ * Fields 3 (state) and 22 (start time, clock ticks after boot) of a `/proc/<pid>/stat` text. A pid plus its start time
+ * names one process: a recycled pid has a different start time.
  */
 export function parseProcStat(stat: string): { state: string; start: string } | null {
   // The command name (field 2) may hold spaces, newlines and parentheses: count from its closing one.
@@ -160,7 +139,7 @@ export function parseProcStat(stat: string): { state: string; start: string } | 
   return /^\d+$/.test(fields[19] ?? '') ? { state: fields[0], start: fields[19] } : null;
 }
 
-/** macOS ps(1): what it prints for `args`, dates in English and UTC. It throws when no process matches. */
+/** Dates in English and UTC. It throws when no process matches. */
 export const macPs = {
   read: (args: readonly string[]): string => execFileSync('/bin/ps', args, {
     encoding: 'utf8', env: { LC_ALL: 'C', TZ: 'UTC' }, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'],
@@ -169,8 +148,8 @@ export const macPs = {
 };
 
 /**
- * `procStat` on a Mac, which has no /proc: ps reads it and `start` counts seconds since 1970, as in
- * packages/host/src/hostop/platform.ts. Null only when ps names no such process; a ps that fails itself throws.
+ * A Mac has no /proc: `start` counts seconds since 1970, as in packages/host/src/hostop/platform.ts. Null only when ps
+ * names no such process; a ps that fails itself throws.
  */
 function macStat(pid: number): { state: string; start: string } | null {
   let row: string;
@@ -186,7 +165,7 @@ function macStat(pid: number): { state: string; start: string } | null {
   return { state, start: String(start) };
 }
 
-/** `parseProcStat` of a live process, or null when the process is gone or cannot be read. */
+/** Null when the process is gone or cannot be read. */
 export function procStat(pid: number): { state: string; start: string } | null {
   if (!Number.isSafeInteger(pid) || pid <= 0) return null;
   try {
@@ -197,13 +176,11 @@ export function procStat(pid: number): { state: string; start: string } | null {
   }
 }
 
-/** A process's start time as a number (see `procStat`), or null. */
 export function procStartTime(pid: number): number | null {
   const start = Number(procStat(pid)?.start);
   return Number.isSafeInteger(start) ? start : null;
 }
 
-/** True when `pid` still runs and is the process whose start time was recorded. */
 export function sameProcess(pid: number | null | undefined, start: number | null | undefined): boolean {
   if (typeof pid !== 'number' || typeof start !== 'number') return false;
   return procStartTime(pid) === start;
@@ -222,7 +199,7 @@ export function stillRuns(pid: number, start: unknown): boolean | undefined {
   } catch { return undefined; }
 }
 
-/** Whether the process group `pgid` still has a member (EPERM still means it exists). */
+/** EPERM still means the group exists. */
 export function groupAlive(pgid: number): boolean {
   if (!Number.isSafeInteger(pgid) || pgid <= 0) return false;
   try {
@@ -233,10 +210,7 @@ export function groupAlive(pgid: number): boolean {
   }
 }
 
-/**
- * The Node binary that runs a wrapper script: Pi's own runtime when it is Node,
- * else `node` from PATH (a Pi compiled with Bun cannot run `-e <script>` as Node).
- */
+/** Pi's own runtime when it is Node, else `node` from PATH: a Pi compiled with Bun cannot run `-e <script>` as Node. */
 export function nodeExecutable(execPath: string = process.execPath): string {
   const name = execPath.split(/[\\/]/).pop()?.toLowerCase() ?? '';
   return /^node(?:\.exe)?$/.test(name) ? execPath : 'node';
@@ -245,14 +219,12 @@ export function nodeExecutable(execPath: string = process.execPath): string {
 const READY_TIMEOUT_MS = 10_000;
 
 /**
- * Starts `node -e <source> -- …args` (the bg-tasks wrapper, the subagent guard) detached, so it leads its own process
- * group, with stdout and stderr piped (stdin too with `stdin: 'pipe'`, else ignored). Its start time is read at once: it is fixed at fork, so it names the process
- * even after it execs. `ready` resolves on `markReady` or after 10 s, so a process that never reports in (crashed,
- * host gone) cannot block a stop. Throws `failure` when the spawn itself fails.
+ * Starts `node -e <source>` detached, so it leads its own process group. Its start time is fixed at fork, so it names the
+ * process even after it execs. `ready` resolves on `markReady` or after 10 s: a process that never reports in cannot
+ * block a stop.
  */
 export function spawnGroupLeader(source: string, args: readonly string[],
   options: { cwd: string; env: NodeJS.ProcessEnv; stdin?: 'ignore' | 'pipe' }, failure: string) {
-  // stdout and stderr are always pipes; stdin only with `stdin: 'pipe'`.
   const child = spawn(nodeExecutable(), ['-e', source, '--', ...args],
     { detached: true, cwd: options.cwd, env: options.env, stdio: [options.stdin ?? 'ignore', 'pipe', 'pipe'] }) as
     ChildProcess & { stdout: Readable; stderr: Readable };
@@ -270,9 +242,6 @@ export function spawnGroupLeader(source: string, args: readonly string[],
   return { child, pid, start, ready, markReady };
 }
 
-// ---- Session ---------------------------------------------------------------------------------------------------------
-
-/** The Pi session id of a context, checked to be one plain path segment. */
 export function sessionIdOf(ctx: PiContext | undefined): string {
   let id: unknown;
   try {
@@ -284,10 +253,7 @@ export function sessionIdOf(ctx: PiContext | undefined): string {
   return id;
 }
 
-/**
- * One `notify` the host consumes and never forwards. Sent in RPC mode only:
- * in the terminal UI it would just print JSON at the user.
- */
+/** The host consumes it and never forwards it. In RPC mode only: in the terminal UI it would just print JSON at the user. */
 export function sendToHost(ctx: PiContext, value: object): void {
   if (ctx.mode !== undefined && ctx.mode !== 'rpc') return;
   try {
@@ -297,12 +263,10 @@ export function sendToHost(ctx: PiContext, value: object): void {
   }
 }
 
-/** The handshake, sent before the session is ready. */
+/** Sent before the session is ready. */
 export function sendHandshake(ctx: PiContext, extension: 'bg-tasks' | 'subagents', tools: readonly string[]): void {
   sendToHost(ctx, { polyforgeExtension: extension, protocol: PROTOCOL_VERSION, version: EXTENSION_VERSION, tools: [...tools] });
 }
-
-// ---- Completion wake -------------------------------------------------------------------------------------------------
 
 export const WAKE_IDLE_POLL_MS = 500;
 export const WAKE_IDLE_TIMEOUT_MS = 10 * 60_000;
@@ -317,10 +281,8 @@ export interface WakeTarget {
 const sleep = (ms: number) => new Promise<void>(done => { setTimeout(done, ms); });
 
 /**
- * Wakes the model with one custom message. It waits until the session is idle,
- * so the message starts a run of its own instead of extending the current one;
- * past the deadline it is sent anyway and Pi queues it as a follow-up.
- * `followUp` + `triggerTurn` both start a run when idle and queue when busy.
+ * Waits until the session is idle, so the message starts a run of its own instead of extending the current one; past the
+ * deadline Pi queues it as a follow-up.
  */
 export async function wakeSession(
   pi: PiApi, target: WakeTarget, message: CustomMessage,
@@ -346,7 +308,7 @@ export async function wakeSession(
   }
 }
 
-/** appendEntry that never throws: a torn-down session only loses the record. */
+/** Never throws: a torn-down session only loses the record. */
 export function appendEntrySafe(pi: PiApi, customType: string, data: unknown): boolean {
   try {
     pi.appendEntry(customType, data);
@@ -356,7 +318,7 @@ export function appendEntrySafe(pi: PiApi, customType: string, data: unknown): b
   }
 }
 
-/** Cuts `text` to at most `maxBytes` UTF-8 bytes without splitting a character. */
+/** Never splits a character. */
 export function utf8Truncate(text: string, maxBytes: number): string {
   if (!Number.isFinite(maxBytes) || maxBytes <= 0) return '';
   const bytes = Buffer.from(text, 'utf8');
@@ -367,10 +329,9 @@ export function utf8Truncate(text: string, maxBytes: number): string {
 }
 
 /**
- * Splits a child's stdout into lines. Each chunk is searched for newlines on its own and an unfinished line is
- * kept as a list of pieces, joined once its end arrives, so a long line costs O(length) instead of re-copying the
- * whole buffer for every chunk. A line, finished or not, longer than `limit` characters sets `tooLong`: `next`
- * returns the lines before it and the caller stops reading. Used by the host's Claude and Pi readers too.
+ * An unfinished line is kept as a list of pieces, so a long one costs O(length) instead of re-copying the buffer for every
+ * chunk. A line longer than `limit` characters, finished or not, sets `tooLong`: `next` returns the lines before it and
+ * the caller stops reading. The host's Claude and Pi readers use it too.
  */
 export class LineSplitter {
   private pieces: string[] = [];
@@ -378,7 +339,6 @@ export class LineSplitter {
   private readonly limit: number;
   tooLong = false;
   constructor(limit: number) { this.limit = limit; }
-  /** The lines `chunk` completes, in order. */
   next(chunk: string): string[] {
     const lines: string[] = [];
     if (this.tooLong) return lines;
@@ -398,7 +358,6 @@ export class LineSplitter {
     }
     return lines;
   }
-  /** Takes the unfinished line, if any. */
   rest(): string {
     const rest = this.pieces.join('');
     this.pieces = [];

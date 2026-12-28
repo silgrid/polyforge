@@ -1,9 +1,3 @@
-// The context fold of a one-shot task's stdout records: the cases run onto
-// the stream shapes the task lane reads (a pi `message_end`, a
-// claude `assistant` / `system` record), with the same counts, models and stamps, plus the task's own
-// cases over the same fold: which lines are consumed, and the five fields
-// (model/tokens/as_of/window/percent) the task card reads.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ContextReader, contextUsage, type Context } from '../../src/sessionjsonl/index.ts';
@@ -11,7 +5,7 @@ import { ContextReader, contextUsage, type Context } from '../../src/sessionjson
 const T = { timeout: 60_000 };
 const ZERO: Context = { tokens: 0, tokensKnown: false, model: '', at: '' };
 
-/** Folds lines into a fresh reader on the fixed clock; the context after the last consumed line. */
+/** The context after the last consumed line. */
 function feedFresh(harness: string, lines: string[], now: () => Date = () => new Date(0)): Context {
   const r = new ContextReader(harness, now);
   let got = ZERO;
@@ -24,9 +18,8 @@ function feedFresh(harness: string, lines: string[], now: () => Date = () => new
 
 const ts = (sec: string) => '2026-01-02T03:04:' + sec + '.000Z';
 
-// ---- contextusage_test.go, on the stream shapes ---------------------------------------------
 
-/** The pi stream's records: the messages the session fixtures carried, as message_end records (no stamp of their own). */
+/** Without a timestamp of their own. */
 const messageEnd = (message: unknown) => JSON.stringify({ type: 'message_end', message });
 
 const piUser = messageEnd({ role: 'user', content: [{ type: 'text', text: 'hello' }] });
@@ -60,13 +53,11 @@ test('TestContextUsagePiSession: replies lead, tool results trail at chars/4, in
   assert.deepEqual(feedFresh('pi', [piUser], clock), { tokens: 2, tokensKnown: true, model: '', at });
   const lines = [piUser, piReplyA, piToolA, piReplyB, piToolB];
   assert.deepEqual(feedFresh('pi', lines, clock), { tokens: 1610, tokensKnown: true, model: 'example-gateway/model-a', at });
-  // an error-ended or zero reply keeps the last valid count and adds only its estimate
+  // An error-ended or zero reply keeps the last valid count and adds only its estimate.
   assert.deepEqual(feedFresh('pi', [...lines, ...piInvalidUsage], clock), { tokens: 1610, tokensKnown: true, model: 'example-gateway/model-a', at });
-  // session metadata, model changes and compactions are not part of the stream fold
   const none = new ContextReader('pi', clock);
   for (const line of piSessionRecords) assert.equal(none.feed(line), null, line);
   assert.deepEqual(none.context(), ZERO);
-  // a later reply replaces the count
   const later = messageEnd({ role: 'assistant', content: [{ type: 'text', text: 'done' }], provider: 'example-gateway',
     model: 'model-a', usage: { input: 300, output: 30, cacheRead: 70, cacheWrite: 0, totalTokens: 400 }, stopReason: 'stop' });
   assert.deepEqual(feedFresh('pi', [piUser, later], clock), { tokens: 400, tokensKnown: true, model: 'example-gateway/model-a', at });
@@ -128,7 +119,6 @@ test('TestContextUsageFeedLines: junk lines are not consumed and change nothing'
   assert.deepEqual(feed('claude', claudeLines), { tokens: 4170, tokensKnown: true, model: 'claude-model-x', at: ts('03') });
 });
 
-// ---- task/context_test.go: what the stream fold consumes, and the card's five fields -------------------------
 
 test('the fold consumes a pi message_end with a message only; anything else on the stream is not conversation fill', T, () => {
   const now = () => new Date(Date.UTC(2026, 0, 2, 3, 4, 5, 6));
@@ -140,13 +130,11 @@ test('the fold consumes a pi message_end with a message only; anything else on t
   assert.equal(r.feed('{"type":"message_update","usage":{"input":5,"output":5,"cacheRead":0,"cacheWrite":0},"assistantMessageEvent":{"type":"text_delta","delta":"hi"}}'), null);
   assert.equal(r.feed('not json at all'), null);
   assert.deepEqual(r.context(), ZERO);
-  // a message of another type is consumed but folds nothing
   assert.deepEqual(r.feed('{"type":"message_end","message":5}'), ZERO);
-  // a message is consumed with the receive time as its stamp; one without a role folds an estimate of zero
+  // The receive time is the stamp; without a role it folds an estimate of zero.
   assert.deepEqual(r.feed('{"type":"message_end","message":{"a" : 1}}'), { tokens: 0, tokensKnown: true, model: '', at });
   assert.deepEqual(r.feed('{"type":"message_end","timestamp":5,"message":{}}'), null, 'a record whose timestamp is not a string is refused');
   assert.deepEqual(r.feed('{"type":"assistant","message":{}}'), null, 'a pi assistant record is not a message_end');
-  // an unknown protocol is refused instead of being read as pi
   assert.throws(() => new ContextReader('task-other', now), /Unsupported context protocol/);
 });
 
@@ -158,10 +146,9 @@ test('the fold consumes claude assistant and system records, stamped with their 
   }
   const unstamped = '{"type":"assistant","message":{"id":"m1","role":"assistant","model":"claude-model-x","content":[],"usage":{"input_tokens":10}}}';
   assert.deepEqual(r.feed(unstamped), { tokens: 10, tokensKnown: true, model: 'claude-model-x', at: '2026-11-22T11:00:00Z' });
-  // a record with its own timestamp is stamped with it
   const stamped = '{"type":"system","subtype":"compact_boundary","timestamp":"2026-01-01T00:00:00Z","compactMetadata":{"postTokens":7}}';
   assert.deepEqual(r.feed(` ${stamped} `), { tokens: 7, tokensKnown: true, model: 'claude-model-x', at: '2026-01-01T00:00:00Z' });
-  // an unstamped system record that is not a compaction boundary is consumed but decides nothing
+  // A system record that is no compaction boundary is consumed but decides nothing.
   assert.deepEqual(r.feed('{"type":"system","subtype":"init"}'), { tokens: 7, tokensKnown: true, model: 'claude-model-x', at: '2026-01-01T00:00:00Z' });
 });
 
@@ -171,7 +158,7 @@ test('TestTaskContextPiMessageEnd: 4200, then 4300, then 4310 after an errored r
   let u = usageOf('{"type":"message_end","message":{"role":"assistant","provider":"openai","model":"m1","stopReason":"toolUse","content":[],"usage":{"input":1000,"output":200,"cacheRead":3000,"cacheWrite":0}}}');
   assert.equal(u?.tokens, 4200);
   assert.equal(u?.model, 'openai/m1');
-  assert.equal(u?.as_of, '2026-11-22T10:00:00Z'); // Go RFC3339Nano: no fraction when it is zero
+  assert.equal(u?.as_of, '2026-11-22T10:00:00Z'); // no fraction when it is zero
   u = usageOf(`{"type":"message_end","message":{"role":"toolResult","toolCallId":"c1","toolName":"read","content":[{"type":"text","text":"${'a'.repeat(400)}"}]}}`);
   assert.equal(u?.tokens, 4300);
   assert.equal(u?.model, 'openai/m1');
@@ -201,7 +188,7 @@ test('TestTaskContextClaudeRecords: 535, the repeat stays, 549; sidechain and sy
   assert.equal(u?.model, 'claude-model-x');
 });
 
-/** One reader over the fixed clock: usageOf feeds one line and answers the card's five fields for the context it left. */
+/** usageOf feeds one line and answers the task card's five fields. */
 function realFold(harness: string, now: () => Date) {
   const r = new ContextReader(harness, now);
   const usageOf = (line: string) => {

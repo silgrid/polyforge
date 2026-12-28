@@ -1,4 +1,4 @@
-// carries: acp.ts fixtures/acp.mjs ../frame/acp.ts
+// carries: packages/session/src/adapters/acp.ts packages/session/src/adapters/fixtures/acp.mjs packages/session/src/frame/acp.ts
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';

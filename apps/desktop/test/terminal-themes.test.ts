@@ -35,9 +35,9 @@ function contrast(a: string, b: string): number {
   return (light + 0.05) / (dark + 0.05);
 }
 
-// Text in any ANSI colour shows on the screen: every colour but the one on the screen's own side — black on a dark screen,
-// white on a light one, which programs paint behind text (Gruvbox's black is its background, as upstream) — keeps 1.5:1
-// against the background. Upstream Solarized had a text colour at the background's own colour in each palette.
+// The colour on the screen's own side — black on a dark screen, white on a light one — is one programs paint behind text
+// (Gruvbox's black is its background, as upstream). Upstream Solarized has a text colour at the background's own colour in
+// each palette.
 test('every ANSI colour but the screen\'s own side reads on its background at 1.5:1 or more', { timeout: 10_000 }, () => {
   const low = Object.entries(terminalThemes).flatMap(([name, { colors }]) => {
     const own = contrast(colors.background, '#000000') < contrast(colors.background, '#ffffff') ? 'black' : 'white';

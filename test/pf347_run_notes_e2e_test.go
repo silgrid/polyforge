@@ -1,16 +1,9 @@
 package test
 
-// carries: packages/execution/src/step/stepnote.ts, apps/pf/src/verbs/step/verbs_step.ts, apps/pf/src/verbs/file/note.ts, packages/workitem/src/verbs/file/note.ts, apps/station/src/engine/connect.ts, packages/execution/src/guard/*, internal/aihub/core/notes.go, internal/aihub/server/notes.go
+// carries: packages/execution/src/step/stepnote.ts, apps/pf/src/verbs/step/verbs_step.ts, apps/pf/src/verbs/file/note.ts, packages/workitem/src/verbs/file/note.ts, packages/execution/src/station/connect.ts, packages/execution/src/guard/*, internal/aihub/core/notes.go, internal/aihub/server/notes.go
 
-// pf347_run_notes_e2e_test.go — run notes end to end: a real aihub and a
-// real station, a vehicle-lane work item whose fix step records two notes
-// with `pf step note` (fakepi runs them as scripted commands). The notes
-// land on the step's own work item, stamped by the station with the
-// dispatch and the session's machine; the wrapped seal marks the open ones
-// by kind (the decision handled, the notice a follow-up); `pf file note
-// list --state` reads them back, and nothing concludes a note. A kill -9
-// between the marks and the session-end converges on the same marks, made
-// once.
+// Run notes end to end: a step's notes land on its own work item, stamped by the station; the seal marks the open ones by kind;
+// nothing concludes a note. A kill -9 between the marks and the session end leaves the same marks, made once.
 
 import (
 	"encoding/json"
@@ -74,7 +67,6 @@ func runNotesWI(t *testing.T, inst *v1Install, goal string) string {
 	})
 }
 
-// runNotesOf reads the work item's notes through the hub.
 func runNotesOf(t *testing.T, inst *v1Install, wi string) []runNoteRow {
 	t.Helper()
 	var l struct {
@@ -125,7 +117,6 @@ func checkDispatches(t *testing.T, d *v1Daemon, wi, want string) {
 	}
 }
 
-// assertMarked: the two notes, the station's stamps, the seal's marks.
 func assertMarked(t *testing.T, notes []runNoteRow, wi, machine string) {
 	t.Helper()
 	if len(notes) != 2 {
@@ -145,8 +136,8 @@ func assertMarked(t *testing.T, notes []runNoteRow, wi, machine string) {
 	}
 }
 
-// Hold the real hub's successful answer, so the station cannot send done
-// before SIGKILL. A retry must observe the committed write.
+// Hold the real hub's successful answer, so the station cannot send done before SIGKILL. A retry must observe the committed
+// write.
 func crashAfterRunWrite(t *testing.T, inst *v1Install, wi, endpoint string, opts ...daemonOpt) *v1Daemon {
 	t.Helper()
 	target, err := url.Parse(inst.url)

@@ -1,19 +1,10 @@
 #!/usr/bin/env bash
-# verify: the core verification on the frozen commit, every release: the 14 checks of lib/verify-items.sh
-# (VERIFY_ITEMS), then build:web (W/web, the page the Bundles carry). Each check runs under the heavy lock with its output
-# in L/verify/<check>.log (never a pipe); all run, then the step fails if any exit code is not 0.
-# L/verify/exit-codes.tsv: name, rc, began, ended, log, from (run, or the gate record reused); a name's last line counts.
-# Which checks run:
-#  - VERIFY_ONLY=a,b (dev-release.sh --resume verify --only a,b): only those again; every other check (build-web too)
-#    keeps this run's last result on the same snapshot (L/verify/snapshot.txt) under the same toolchain and environment
-#    (L/verify/fingerprint.txt; another umask, user, HOME, engine or tool path refuses --only); the step passes when
-#    all are 0;
-#  - else each check whose earlier result still holds is taken from a gate record (GATE_RECORDS/*.txt: the local
-#    gate, tools/gate/gate.sh): same toolchain and environment (lib/toolchain-fingerprint.sh), exit code 0 there, and no file changed
-#    since that record's commit is one of the check's inputs (lib/verify-items.sh verify_plan; L/verify/plan.tsv, its
-#    「复用自 <提交>」 lines; L/verify/reused-from.txt "name commit record" per reused check, the handoff (provenance-ok: W/handoff.md is the kit's own artifact) names them);
-#    the others run (lib/verify-items.sh verify_items_run: test-browser in a lane of its own beside the rest unless the
-#    machine is loaded). A failed check, a changed input, another toolchain or a change that cannot be judged: it runs.
+# verify: the core verification (lib/verify-items.sh) on the frozen commit, then build:web (W/web, the page the Bundles carry). All
+# checks run, then the step fails if any exit code is not 0. L/verify/exit-codes.tsv: a name's last line counts.
+#  - VERIFY_ONLY=a,b (--resume verify --only a,b) runs only those again and keeps this run's last result of the others, on the same
+#    snapshot under the same toolchain and environment;
+#  - else a check whose earlier gate result still holds is reused (verify_plan). A failed check, a changed input, another toolchain
+#    or a change that cannot be judged: it runs.
 set -uo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
@@ -33,7 +24,7 @@ if dry; then
   note "否则按项复用门禁记录 $GATE_RECORDS/*.txt：工具链与环境指纹相同、该项在那次是 0、那次提交以来改动的文件都不是该项的输入（lib/verify-items.sh）；其余照跑"
   plan_commit=${WANT_COMMIT:-$(release_head 2> /dev/null)}
   if [[ -n $plan_commit ]]; then
-    # dry run: the plan for the commit this run would freeze, the toolchain read from this checkout's install
+    # dry run: the commit this run would freeze, with this checkout's toolchain
     tmp=$(mktemp -d)
     verify_plan "$plan_commit" "$REPO" "$tmp/plan.tsv"
     note "按项复用（提交 ${plan_commit:0:12}；工具链取本 checkout 的安装，实跑取冻结快照的）："

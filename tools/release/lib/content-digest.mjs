@@ -1,13 +1,9 @@
 #!/usr/bin/env node
-// Content digests of the dev release artifacts: a series' build output reduced to its portable content, so a new
-// version with unchanged content has the same digest. Only paths, types, whether a file's owner executable bit is set
-// (files 0755 or 0644, directories 0755), symlink targets and file bytes count; container metadata (tar order/mtime/owner/pax, DMG/HFS+ timestamps, gzip header) and the version stamps
-// (release.json, pf.mjs/station.mjs version and commit literals, Mach-O code signature tail, CodeResources) do not.
-// mac-app reuses client-package-check.mjs's extractDmg/walk so there is one DMG extraction. android digests the source
-// snapshot (from android_snapshot) plus the signing certificate, never the APK's manifest or dex (which embed version).
-// aihub digests both architectures' unstamped cmd/aihub builds (-buildvcs=false, from the checkout source, with the
-// Go toolchain pinned by source/go.mod), deploy/Dockerfile and the deploy package's file list without released-versions,
-// so version stamps stay out.
+// Content digests of the release artifacts, so that a new version with unchanged content has the same digest. Only paths, types, the
+// owner's executable bit, symlink targets and file bytes count; container metadata and the version stamps (release.json, version and
+// commit literals in pf.mjs/station.mjs, Mach-O signature tails, CodeResources) do not. An APK's manifest and dex embed the version,
+// so android digests the source snapshot and the signing certificate; aihub digests unstamped cmd/aihub builds, deploy/Dockerfile
+// and the deploy package without released-versions.
 // CLI: node content-digest.mjs native-host TAR | linux-client TAR.GZ | mac-app DMG [--dmg-tools DIR] |
 //                              android APK SNAPSHOT | aihub FILE [--source DIR]
 import { execFileSync } from 'node:child_process';
@@ -24,7 +20,6 @@ const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const byteOrder = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b));
 const modeOf = st => (st.isDirectory() || (st.mode & 0o100)) ? '0755' : '0644';
 
-/** Canonical JSON: object keys sorted at every level, no whitespace. */
 export function canonicalJson(value) {
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
   if (value && typeof value === 'object') {
@@ -99,7 +94,6 @@ function hostRelease(data) {
   return meta;
 }
 
-/** Content digest of a native host tar: .release.json without version/commit, pf.mjs/station.mjs version/commit literals normalized. */
 export function hostTarDigest(tar) {
   const work = mkdtempSync(join(tmpdir(), 'pf-digest-host-'));
   try {
@@ -119,7 +113,6 @@ export function hostTarDigest(tar) {
   } finally { rmSync(work, { recursive: true, force: true }); }
 }
 
-/** Content digest of a Linux client tar.gz: the resources/release.json version is dropped. */
 export function linuxClientDigest(file) {
   const work = mkdtempSync(join(tmpdir(), 'pf-digest-linux-'));
   try {
@@ -192,7 +185,6 @@ function u32Canonical(value) {
   return out;
 }
 
-/** Content digest of a Mac app DMG: app tree without HFS+ times, CodeResources, release.json version and signature tails. */
 export function macAppDigest(dmg, { dmgTools = '' } = {}) {
   const work = mkdtempSync(join(tmpdir(), 'pf-digest-mac-'));
   try {
@@ -239,7 +231,6 @@ function androidSnapshotRoot(source, work) {
   return names.length === 1 && statSync(join(tree, names[0])).isDirectory() ? join(tree, names[0]) : tree;
 }
 
-/** Content digest of an Android APK's source snapshot (file contents and executable bits only, AAR included) plus its signing certificate. */
 export function androidDigest(apk, source) {
   const work = mkdtempSync(join(tmpdir(), 'pf-digest-android-'));
   try {
@@ -290,7 +281,6 @@ function aihubToolchain(source) {
   throw new Error('aihub: go.mod pins no Go toolchain');
 }
 
-/** Content digest of the AIHub series: unstamped cmd/aihub builds per arch, deploy/Dockerfile, deploy package minus released-versions. */
 export function aihubDigest(file, { source = defaultAihubSource(), go = 'go' } = {}) {
   const work = mkdtempSync(join(tmpdir(), 'pf-digest-aihub-'));
   try {

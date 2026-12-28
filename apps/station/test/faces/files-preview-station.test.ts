@@ -1,8 +1,6 @@
 // carries: apps/station/src/faces/files.ts packages/files/src/preview.ts apps/station/src/station.ts apps/station/src/src.ts
-// The preview end to end: the station as the launcher starts it (src.ts, its engine in
-// process), a small HTTP server with a WebSocket and the repository's own Vite as dev servers in processes of their
-// own, everything reached through /preview/<port>/ with the host login. Hermetic: HOME, the config and the data dir in
-// a fresh temp dir, no process.env inherited but PATH, an AIHub address nothing listens on.
+// The station as the launcher starts it, with a WebSocket server and the repository's own Vite as dev servers in
+// processes of their own. Hermetic: a fresh HOME, config and data dir, and an AIHub address nothing listens on.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
@@ -48,7 +46,6 @@ async function freePort(): Promise<number> {
   throw new Error('no free test port in 20000-29999');
 }
 
-/** Starts `args` in `cwd` and waits until its output matches `ready`; killed, and waited for, when the test ends. */
 async function start(t: TestContext, args: string[], cwd: string, env: Record<string, string>, ready: RegExp): Promise<{ child: ChildProcess; said: () => string; match: RegExpExecArray }> {
   const child = spawn(process.execPath, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
   later(t, () => stop(child), { timeout: 30_000 });
@@ -95,7 +92,6 @@ test('a WebSocket server and Vite in the host open through the real station\'s /
   assert.equal(auth.status, 200);
   const cookie = auth.headers.get('set-cookie')!.split(';', 1)[0];
 
-  // A small server: its page.
   const ws = await start(t, [upstreamScript], join(workspace, 'demo', 'ws'), { PATH }, /listening (\d+)/);
   const wsPort = Number(ws.match[1]);
   await listener(wsPort, join(workspace, 'demo', 'ws'), [upstreamScript], '127.0.0.1', dir);
@@ -103,7 +99,6 @@ test('a WebSocket server and Vite in the host open through the real station\'s /
   assert.equal(page.status, 200);
   assert.equal(await page.text(), `<p>upstream GET /preview/${wsPort}/</p>`);
 
-  // The repository's Vite under the base the session rules name: its page, its client and its hot-reload socket.
   await writeFile(join(app, 'index.html'), '<!doctype html><html><body><p id="app">preview fixture</p><script type="module" src="./main.js"></script></body></html>\n');
   await writeFile(join(app, 'main.js'), 'document.querySelector("#app").textContent = "loaded";\n');
   const vitePort = await freePort();
@@ -130,7 +125,6 @@ test('a WebSocket server and Vite in the host open through the real station\'s /
   const tokenless = await openWebSocket(port, `/preview/${vitePort}/`, { host, cookie, origin, 'sec-websocket-protocol': 'vite-hmr' });
   assert.equal(tokenless.upgraded, false);
 
-  // The page's list names both, with their command and folder.
   const listed = await fetch(`${origin}/api/preview/ports`, { headers: { cookie } });
   assert.equal(listed.status, 200);
   const { ports } = await listed.json() as { ports: { port: number; process: string | null; cwd: string | null }[] };

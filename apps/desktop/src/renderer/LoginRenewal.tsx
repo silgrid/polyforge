@@ -4,10 +4,8 @@ import { renewalText } from '@polyforge/ui/kit/browser';
 import { Button, Dialog, Field } from '@polyforge/ui/kit/components';
 import './login-renewal.css';
 
-/**
- * A browser's way back from a lost login (host-login.ts): one prompt for the host key while requests wait for it, and
- * after 「稍后」 a notice with 「重新登录」 until the user signs in. The Mac app signs in by itself and never shows either.
- */
+/** One prompt for the host key while requests wait for it, and after 「稍后」 a notice until the user signs in. The Mac app signs
+ * in by itself and never shows either. */
 export function LoginRenewal({ renewal }: { renewal: Renewal }) {
   const { prompt, declined } = useSyncExternalStore(renewal.subscribe, renewal.snapshot);
   const [key, setKey] = useState('');

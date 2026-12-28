@@ -21,11 +21,11 @@ import './session-running-detail.css';
 import { connectionLost } from '../kit/host-login.ts';
 import { useAfterOutage } from '../kit/after-outage.ts';
 
-// pi-web's cadence: an open task's log every 2 s while it runs, and once more after it ends; a sub-agent's session every 3 s.
+// An open task's log every 2 s while it runs, and once more after it ends; a sub-agent's session every 3 s.
 const outputPollMs = 2_000;
 const transcriptPollMs = 3_000;
 
-/** Reads `read` now, every `everyMs` while `running` (and the page shows: poll.ts), and once more when it stops running. */
+/** It reads now, and once more when the work stops running. */
 function useTaskRead<T>(read: () => Promise<T>, running: boolean, everyMs: number, apply: (value: T) => void) {
   const [error, setError] = useState('');
   // No answer is the connection bar's to say: the read stays under way and goes again once the connection is back.
@@ -45,7 +45,7 @@ function useTaskRead<T>(read: () => Promise<T>, running: boolean, everyMs: numbe
   return error;
 }
 
-/** A scroll box that stays at its end while the reader is there, and keeps its place when text is added above. */
+/** It keeps its place when text is added above. */
 function useFollow<T>(content: T) {
   const box = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
@@ -63,7 +63,7 @@ function useFollow<T>(content: T) {
       const element = box.current;
       if (element) follow.current = element.scrollHeight - element.scrollTop - element.clientHeight < 24;
     },
-    /** Before text is added above: keep what the reader sees where it is. */
+    /** To be called before text is added above. */
     hold() {
       const element = box.current;
       if (element) fromEnd.current = element.scrollHeight - element.scrollTop;
@@ -71,7 +71,7 @@ function useFollow<T>(content: T) {
   };
 }
 
-/** A task's log: the tail, re-read while it runs; scrolling to the top (or 「加载更早日志」) reads the bytes before. */
+/** `before`: the bytes before that offset, once the reader scrolls to the top. */
 function TaskLog({ read, running }: { read: (before?: number) => Promise<BackgroundOutput>; running: boolean }) {
   const [log, setLog] = useState<LogRange>();
   const [back, setBack] = useState<'idle' | 'loading' | 'unsupported'>('idle');
@@ -117,18 +117,14 @@ function TaskLog({ read, running }: { read: (before?: number) => Promise<Backgro
   </div>;
 }
 
-// pi-web's page of a sub-agent's process (CLAUDE_SUBAGENT_PAGE_SIZE): the first steps, the rest behind 「再显示 N 条」.
 const stepPage = 25;
 
-/**
- * A sub-agent's body as pi-web's (ClaudeSubagentBody): its task, its process — replies, calls in the session's own tool
- * cards, later prompts as 插话 — and, once it ended, its result. Its session is read now and re-read while it runs.
- */
+/** The agent's session is read now and re-read while it runs. */
 function AgentBody({ read, running, prompt, result, waiting, onProfile, onTranscript }: {
   read: () => Promise<BackgroundTranscript>; running: boolean;
-  /** It ended its turn to wait on background commands of its own: they come first, by state only. */
+  /** It ended its turn to wait on background commands of its own. */
   waiting?: BackgroundTask['waiting'];
-  /** The task as the starting call gave it, for a session whose first prompt the read left out. */
+  /** For a session whose first prompt the read left out. */
   prompt?: string;
   result?: string;
   onProfile: (profile: string) => void;
@@ -180,7 +176,7 @@ function AgentBody({ read, running, prompt, result, waiting, onProfile, onTransc
   </div>;
 }
 
-/** The commands a waiting sub-agent waits on: what each runs, how long it has run, how it stands; never its output. */
+/** Never the commands' output. */
 function WaitingTasks({ waiting }: { waiting: NonNullable<BackgroundTask['waiting']> }) {
   const now = useNow(1_000, true);
   const left = waiting.tasks.filter(task => task.status === 'running').length;
@@ -201,37 +197,32 @@ const promptsWith = (transcript: BackgroundTranscript | undefined, text: string)
   transcript?.rows.filter(row => row.kind === 'message' && row.message.role === 'user' && row.message.text.includes(text)).length ?? 0;
 
 /**
- * A steer in the box's list: `sending` until the host answers, then `queued`, `delivered` once it shows among the
- * agent's prompts; `failed` (refused, `error` says why) or `unknown` (the answer was lost) keep its text there.
+ * `delivered` once it shows among the agent's prompts; `failed` (refused, `error` says why) or `unknown` (the answer
+ * was lost) keep their text in the list.
  */
 type SentSteer = { id: number; text: string; state: 'sending' | 'queued' | 'delivered' | 'failed' | 'unknown'; seen: number; error?: string };
-/** What a sub-agent's 插话 box holds, kept in the session's `ComposerState`. */
+/** Kept in the session's `ComposerState`. */
 export type Steering = { draft: string; sent: readonly SentSteer[];
-  /** It goes through the main session (转话), which passes it on to an ended sub-agent too. */
+  /** It goes through the main session, which passes it on to an ended sub-agent too. */
   relayed?: true };
 export const noSteering: Steering = { draft: '', sent: [] };
 type UpdateSteering = (update: (current: Steering) => Steering) => void;
-/** A steer that did not go, or may not have, has its words in the list alone. */
+/** Its words are in the list alone. */
 export const unsentSteering = ({ draft, sent }: Steering) =>
   Boolean(draft.trim()) || sent.some(item => item.state === 'failed' || item.state === 'unknown');
 const steerStateLabel = { sending: '正在发送…', queued: '已排队', delivered: '已送达', failed: '未送达', unknown: '结果未知' } as const;
 const steerLimit = 8 * 1024;
 
 /**
- * 「插话」 for a running Pi sub-agent (`task.steerable`): the text goes to the agent's queue and reaches it after its
- * current step — including a command it is running — before its next model call; nothing is interrupted. A steer leaves
- * the box at once and is listed as 「正在发送…」, 「已排队」 once the host confirms it and 「已送达」 once it
- * shows up among the agent's prompts in its session; the next one goes once it is queued. A refused one stays listed
- * with the reason, 「重试」 and 「改后重发」 (back into the box); one whose outcome is unknown offers 「改后重发」 only, and
- * reads as 「已送达」 if it shows up in the session after all. Enter sends, Shift+Enter breaks the line. The box is the
- * panel's foot for any sub-agent, as pi-web's: one that takes no steer has it disabled, with why.
+ * The text goes to the agent's queue and reaches it after its current step — including a command it is running — before
+ * its next model call; nothing is interrupted. A steer whose outcome is unknown offers 「改后重发」 only, and reads as 「已送达」
+ * if it shows up in the session after all. An agent that takes no steer has the box disabled, with why.
  */
 function SteerBox({ held: { draft, sent }, update, send, transcript, reason, hint = '当前这一步（含正在运行的命令）结束后送达，不会打断它' }: {
   held: Steering; update: UpdateSteering;
   send: (message: string) => Promise<void>; transcript?: BackgroundTranscript;
-  /** Why nothing can be sent now: the box shows it and stays disabled. */
+  /** Why nothing can be sent now. */
   reason?: string;
-  /** How a sent text reaches the agent, on 发送. */
   hint?: string;
 }) {
   const phone = usePhone();
@@ -243,7 +234,7 @@ function SteerBox({ held: { draft, sent }, update, send, transcript, reason, hin
   useEffect(() => {
     const arrived = (item: SentSteer) => (item.state === 'queued' || item.state === 'unknown') && promptsWith(transcript, item.text) > item.seen;
     if (sent.some(arrived)) setSent(items => items.map(item => arrived(item) ? { ...item, state: 'delivered', error: undefined } : item));
-  }, [transcript]); // eslint-disable-line react-hooks/exhaustive-deps -- Each read of the transcript is judged once.
+  }, [transcript]); // Each read of the transcript is judged once.
 
   const text = draft.trim();
   const tooLong = new TextEncoder().encode(text).length > steerLimit;
@@ -282,7 +273,6 @@ function SteerBox({ held: { draft, sent }, update, send, transcript, reason, hin
 
   return <form className="session-running-steer" aria-label="插话" onSubmit={event => { event.preventDefault(); submit(); }}>
     {(reason || tooLong) && <p className="session-running-detail-muted">{tooLong ? `插话最长 ${formatBytes(steerLimit)}。` : reason}</p>}
-    {/* The main composer's box (SessionView): the text and 发送 in one bordered row. */}
     <div className="session-composer-box">
       <div className="session-input-row">
         <textarea ref={continueMarkdownLists} aria-label="插话内容" rows={1} value={draft} disabled={Boolean(reason)}
@@ -316,8 +306,7 @@ function SteerBox({ held: { draft, sent }, update, send, transcript, reason, hin
   </form>;
 }
 
-// The panel's height once the reader dragged its top edge, kept on this device (pi-web's subagent panel keeps its own
-// so); the shortest it gets, and a key press's step.
+// Kept on this device.
 const heightKey = 'polyforge.session-detail-height';
 const minHeight = 160;
 const heightStep = 32;
@@ -333,10 +322,7 @@ function storeHeight(height: number): void {
   try { globalThis.localStorage?.setItem(heightKey, String(Math.round(height))); } catch { /* storage denied: this panel only */ }
 }
 
-/**
- * The panel's height: unset (its CSS default) until the reader drags its top edge or moves it with the arrow keys; it
- * stays between minHeight and the room above the composer (the transcript the panel floats over).
- */
+/** Unset (its CSS default) until the reader changes it; it stays between minHeight and the room above the composer. */
 function usePanelHeight(root: { current: HTMLElement | null }) {
   const [height, setHeight] = useState(storedHeight);
   const drag = useRef<{ pointer: number; y: number; from: number }>(undefined);
@@ -380,8 +366,8 @@ function usePanelHeight(root: { current: HTMLElement | null }) {
   };
 }
 
-// Gives the CSS the edges of the panel's room: the transcript's frame, down to the open running list, whose other rows
-// stay in reach; a list that would leave less than 60% of the frame, or 240 px, is covered.
+// The panel's room ends at the open running list, whose other rows stay in reach; a list that would leave less than 60%
+// of the frame, or 240 px, is covered.
 function placeDetail(box: HTMLElement, list?: Element | null) {
   const frame = box.parentElement!.getBoundingClientRect();
   const over = list?.matches(':popover-open') ? list.getBoundingClientRect().top : frame.bottom;
@@ -392,14 +378,9 @@ function placeDetail(box: HTMLElement, list?: Element | null) {
 }
 
 /**
- * The detail panel of a session's background work and sub-agents, opened from the running list or a sub-agent's card
- * (pi-web's subagent and task panels): it floats over the foot of the transcript, right above the running list and the
- * composer, one at a time. Its head: kind or profile, name, the status line — state, time, a task's 「停止」 (asked twice)
- * and 「定位」 (its card) at its right — and 「关闭」. A press outside it and the list or a Tab out of it closes it. A task's body is its log; a sub-agent's its task, process and result, with the 插话 box
- * at its foot (disabled, with why, when the host cannot steer it). It re-reads while the
- * work runs and follows its reports, so work that ends while it is open stays shown with how it ended. Its top edge
- * drags its height (the arrow keys move it too; kept on this device). Non-modal: Esc or 「关闭」 closes it, and focus
- * returns to where it was.
+ * It floats over the foot of the transcript, one at a time, and follows the task's reports, so work that ends while it
+ * is open stays shown with how it ended. Non-modal: a press outside it and the list or a Tab out of it closes it, and
+ * focus returns to where it was.
  */
 export function SessionRunningDetail({ transport, connectionKey, sessionId, harness, readOnly, task, args, result, relay, steering = noSteering, onSteering, onClose, onOpenCard }: {
   transport: Transport;
@@ -409,21 +390,18 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
   /** A Step's record: no 停止, no 插话 or 转话, no worktree removal. */
   readOnly: boolean;
   task: BackgroundTask;
-  /** The arguments of the call that started it, when its card is known. */
+  /** The call's, when its card is known. */
   args?: ToolArgs;
-  /** A sub-agent's result as its card has it. */
   result?: string;
   /**
-   * 转话, for a Claude sub-agent (which takes no steer of the host's): `send` hands `message` to the main session to pass
-   * on, `ready` says whether it could now; each answers why not, else nothing. `foreground`: the agent runs in the
-   * foreground, so the host moves it to the background before the text goes.
+   * For a Claude sub-agent, which takes no steer of the host's: `send` hands `message` to the main session to pass on,
+   * `ready` says whether it could now; each answers why not, else nothing. `foreground`: the host moves the agent to
+   * the background before the text goes.
    */
   relay?: { send: (message: string) => string | undefined; ready: () => string | undefined; foreground?: true };
-  /** What its 插话 box holds, and the box's changes to it. */
   steering?: Steering;
   onSteering: UpdateSteering;
   onClose: () => void;
-  /** Shows the call's card in the transcript. */
   onOpenCard?: (key: string) => void;
 }) {
   const running = task.status === 'running';
@@ -463,9 +441,8 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
       window.removeEventListener('scroll', place, true);
     };
   }, []);
-  // Focus moves into the drawer when it opens and back to the opener when it closes, or to the session's composer once
-  // the opener is gone (the 后台 button goes with the last running work) — unless a press or the focus went elsewhere,
-  // which keeps the focus where the reader put it.
+  // Focus goes back to the opener when the drawer closes, or to the composer once the opener is gone (the 后台 button
+  // goes with the last running work), unless the reader put it elsewhere.
   const keepFocus = useRef(false);
   useLayoutEffect(() => {
     const opener = document.activeElement;
@@ -487,7 +464,7 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
     keepFocus.current = true;
     latest.current.onClose();
   };
-  // A press anywhere else closes it; the running list switches it instead, and a stop waiting for its confirmation keeps it.
+  // The running list switches it instead, and a stop waiting for its confirmation keeps it.
   useEffect(() => {
     const press = (event: globalThis.PointerEvent) => {
       const target = event.target;
@@ -533,12 +510,10 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
   const relayText = (message: string) =>
     `请用 SendMessage 把下面这段话原样转给 subagent ${task.taskId}（${task.label || task.taskId}），不要做别的：\n${message}`;
   const jump = task.toolKey && onOpenCard ? task.toolKey : undefined;
-  // pi-web's panel head: the kind (a sub-agent's profile), the name, the status line — the state (pulsing while it runs),
-  // the time, a task's 停止 and 定位 — and 关闭. A sub-agent's is one line; a task's status line goes under its command. A phone's is two:
-  // the name and 关闭, then the rest.
   return <section ref={root} popover="manual" className="session-running-detail" role="dialog" aria-label={agent ? '子 Agent 详情' : '后台任务详情'}
     data-kind={task.kind} data-status={task.status} data-phone={phone || undefined} tabIndex={-1} style={panel.style} onBlur={event => {
-      // The focus left for a control outside it and the list (Tab): it closes. A press without one is the pointer's to judge.
+      // The focus left for a control outside it and the list (Tab). A press without a focus target is the pointer's to
+      // judge.
       const next = event.relatedTarget;
       if (next instanceof Element && !event.currentTarget.contains(next) && !inList(next) && !confirming) dismiss();
     }} onKeyDown={(event: KeyboardEvent) => {
@@ -548,14 +523,12 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
       if (confirming) setConfirming(false);
       else onClose();
     }}>
-    {/* The top edge: a drag (or ↑/↓) sets the panel's height. On a phone the panel keeps its default. */}
     {!phone && <div className="session-running-detail-resize" role="separator" aria-orientation="horizontal" aria-label="调整详情高度"
       aria-valuemin={minHeight} {...panel.height === undefined ? {} : { 'aria-valuenow': panel.height }} tabIndex={0} {...panel.handle} />}
     <header className="session-running-detail-head">
       {agent && kindProfile ? <code className="session-running-detail-kind" title="Profile">{kindProfile}</code>
         : <span className="session-running-detail-kind"><SessionIcon name={agent ? 'spark' : 'terminal'} />{agent ? '子 Agent' : '任务'}</span>}
       <h2 className={agent ? undefined : 'session-running-detail-command'} title={task.label}>{task.label || task.taskId}</h2>
-      {/* The status line: state and time, its actions at its right. */}
       <div className="session-running-detail-state">
         <span className="session-running-detail-status" data-status={task.status}>{agentLabel[task.status]}</span>
         <span className="session-running-detail-time">{elapsed(task.startedAt, endedAt ?? now)}</span>

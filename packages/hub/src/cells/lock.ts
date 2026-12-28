@@ -1,12 +1,9 @@
-// lock.ts — an async mutex with TryLock: Go's sync.Mutex where the holder awaits I/O
-// (Host.lifeMu, Daemon.reloadApplyMu). FIFO; not reentrant.
-
-/** A FIFO async mutex. */
+/** A FIFO async mutex; not reentrant. */
 export class AsyncLock {
   #held = false;
   readonly #waiters: (() => void)[] = [];
 
-  /** Go Lock: resolves with the release function once the lock is held. */
+  /** Resolves with the release function once the lock is held. */
   async lock(): Promise<() => void> {
     if (!this.#held) {
       this.#held = true;
@@ -16,14 +13,13 @@ export class AsyncLock {
     return this.#releaser();
   }
 
-  /** Go TryLock: the release function, or null when the lock is held. */
+  /** The release function, or null when the lock is held. */
   tryLock(): (() => void) | null {
     if (this.#held) return null;
     this.#held = true;
     return this.#releaser();
   }
 
-  /** fn under the lock. */
   async run<T>(fn: () => T | Promise<T>): Promise<T> {
     const release = await this.lock();
     try {

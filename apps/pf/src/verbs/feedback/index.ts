@@ -1,6 +1,5 @@
-// verbs/feedback — `pf feedback preview|issue`: a report to the harness maintainers as a public GitHub issue. The user
-// sees the draft first; issue prints a prefilled new-issue link the user opens and submits with their own account, and
-// issue --submit files it with the host's gh instead.
+// `pf feedback`: a public GitHub issue to the harness maintainers. The user sees the draft first; issue prints a prefilled
+// new-issue link they submit with their own account, and issue --submit files it with the host's gh instead.
 
 import { readFileSync } from 'node:fs';
 import { feedback, issue, preview, submit, type IssueResult, type SubmitResult } from '@polyforge/host';
@@ -113,5 +112,4 @@ async function runIssue(cli: CliContext, args: readonly string[]): Promise<void>
   renderIssue(cli, send.value ? await submit(draft, cli.env) : issue(draft));
 }
 
-/** The kernel's table entry: src/verbs/<dir>/index.ts exports `verbs` keyed by verb name. */
 export const verbs: Record<string, Verb> = { feedback: feedbackVerb };

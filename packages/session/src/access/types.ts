@@ -1,15 +1,8 @@
-// types.ts — the unified authorization model's types.
-//
-// One authorization point = autonomy × files × network × confirm/deny actions. A session stores the whole normalized
-// point (Access); a workflow step declares only files, network and deny (StepAccess). The compilers translate a point
-// into each harness's own arguments; the capability matrix says how each value is enforced there. Everything here is
-// data: no process, no I/O.
+// A session stores a whole point (Access); a workflow step declares only files, network and deny (StepAccess).
 
 import type { CandidateHarness } from '@polyforge/contract';
 
-/** The harnesses a point compiles to. */
 export type Harness = CandidateHarness;
-/** The access matrix harnesses. */
 export type AccessHarness = Harness;
 
 /** full: act directly; edits: edit files directly, ask before a command; ask: ask before an edit or a command (reads never ask). */
@@ -24,56 +17,43 @@ export type Files = 'any' | 'workspace' | 'read-only';
 /** off: no web tool (and no MCP tool on Claude); the model endpoint is not "network" here. */
 export type Network = 'open' | 'off';
 
-/** The built-in action classes (actions.ts holds their versioned command globs). */
 export type ActionClass = 'push' | 'destructive' | 'install';
 
-/** A command glob action: `cmd:<glob>`, `*` the only wildcard, matched segment by segment. */
+/** `*` is the only wildcard; the glob is matched segment by segment. */
 export type CommandAction = `cmd:${string}`;
 
-/** An action name: a built-in class or `cmd:<glob>`. */
 export type Action = ActionClass | CommandAction;
 
-/** A whole authorization point, normalized: every key present, the lists canonical (normalize.ts). */
+/** Normalized: every key present, the lists canonical (normalize.ts). */
 export interface Access {
   readonly autonomy: Autonomy;
   readonly files: Files;
   readonly network: Network;
-  /** Actions asked before they run (sessions only; unattended they join deny). */
+  /** Sessions only; unattended they join deny. */
   readonly confirm: readonly Action[];
-  /** Actions refused with a reason. */
   readonly deny: readonly Action[];
 }
 
-/**
- * What a workflow step may declare (auth-model §4.1): files, network and deny only. An absent key keeps the built-in
- * default (today's step tool surface: files any, network off, no deny). A session's keys in a lane are the loader's
- * WFC-112.
- */
+/** An absent key keeps the step default: files any, network off, no deny. */
 export interface StepAccess {
   readonly files?: Files;
   readonly network?: Network;
   readonly deny?: readonly Action[];
 }
 
-/** The presets (auth-model §1.2); presetOf answers 'custom' for any other point. */
+/** presetOf answers 'custom' for any other point. */
 export type PresetId = 'allow-all' | 'ask' | 'guard';
 
-// ---------------------------------------------------------------------------------------------------------------
-// capability matrix
-
-/** How a value is enforced on a harness: by the harness itself or by a polyforge extension. */
+/** By the harness itself or by a polyforge extension. */
 export type Strength = 'native' | 'extension';
 
 /**
- * The structured reasons and caveats (the host words them; no user-facing text lives here).
- *
- * - soft-not-shell: a soft files/network value binds the file and web tools only; a shell command goes around it.
- * - claude-block-writes-min-version: files workspace on Claude needs Claude Code ≥ 2.1.314
- *   (permissions.blockWritesOutsideWorkingDirectories).
+ * The host words them; no user-facing text lives here.
+ * - soft-not-shell: the value binds the file and web tools only; a shell command goes around it.
+ * - claude-block-writes-min-version: files workspace needs Claude Code ≥ 2.1.314.
  * - pi-no-network-tools: Pi has no web tool and starts with --offline --no-mcp; network off removes nothing more.
- * - commands-direct-only: confirm/deny match the usual direct command forms; an indirect run (a script, bash -c) is not
- *   seen.
- * - step-pi-network-open: on a Pi step network open changes nothing (no web tool; its shell reaches the network anyway).
+ * - commands-direct-only: the usual direct command forms match; an indirect run (a script, bash -c) is not seen.
+ * - step-pi-network-open: Pi has no web tool and its shell reaches the network anyway, so open changes nothing.
  */
 export type ReasonCode =
   | 'soft-not-shell'
@@ -83,14 +63,11 @@ export type ReasonCode =
   | 'step-pi-network-open'
   | 'agy-no-network-off';
 
-/** One cell of the matrix. */
 export interface Capability {
   readonly strength: Strength;
-  /** What to say about this strength; empty when nothing needs saying. */
   readonly reasons: readonly ReasonCode[];
 }
 
-/** One harness's session row: each dimension's values. */
 export interface SessionCapabilities {
   readonly autonomy: Readonly<Record<Autonomy, Capability>>;
   readonly files: Readonly<Record<Files, Capability>>;
@@ -99,10 +76,8 @@ export interface SessionCapabilities {
   readonly deny: Capability;
 }
 
-/** The session matrix: harness × dimension. */
 export type CapabilityMatrix = Readonly<Record<AccessHarness, SessionCapabilities>>;
 
-/** How one point's dimensions are enforced on one harness. */
 export interface AccessStrengths {
   readonly autonomy: Strength;
   readonly files: Strength;
@@ -111,56 +86,40 @@ export interface AccessStrengths {
   readonly deny: Strength;
 }
 
-/** enforcement(harness, access): how the point would be enforced there. */
 export interface Enforcement {
   readonly strengths: AccessStrengths;
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// action expansion
-
-/** An action with the command globs it stands for (actions.ts, the versioned table). */
 export interface ExpandedAction {
   readonly action: Action;
   readonly globs: readonly string[];
 }
 
-/** matchCommand's answer for one action: the segment (its words joined by one space) and the glob that hit it. */
+/** `segment`: its words joined by one space. */
 export interface ActionHit {
   readonly action: Action;
   readonly segment: string;
   readonly glob: string;
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// the session compilers
-
-/** Claude Code's permission modes a point compiles to (full → bypassPermissions, edits → acceptEdits, ask → default). */
 export type ClaudePermissionMode = 'bypassPermissions' | 'acceptEdits' | 'default';
 
-/** The `permissions` object of an inline `--settings` JSON (paths in rules are `//` absolute). */
+/** Paths in rules are `//` absolute. */
 export interface ClaudePermissionRules {
   readonly blockWritesOutsideWorkingDirectories?: true;
   readonly deny?: readonly string[];
   readonly ask?: readonly string[];
 }
 
-/** compileClaudeSession's result. */
 export interface ClaudeSessionCompiled {
   readonly permissionMode: ClaudePermissionMode;
-  /** The rules the inline `--settings` carries; undefined: no `--settings` argument. */
+  /** undefined: no `--settings` argument. */
   readonly permissions?: ClaudePermissionRules;
-  /**
-   * The permission part of the argv, in order: `--permission-mode <mode> --permission-prompts host
-   * --permission-prompt-tool stdio` [`--settings <json>`] (the prompt flags on every mode).
-   */
+  /** Only the permission part of the argv, in order. */
   readonly args: readonly string[];
 }
 
-/**
- * The policy extension's input (a session's Pi policy, passed in an environment variable — not a credential).
- * writeRoots: null = anywhere, [] = nowhere, else the absolute roots the file tools may write under.
- */
+/** Passed in an environment variable. writeRoots: null = anywhere, [] = nowhere. */
 export interface PiPolicyConfig {
   readonly version: 1;
   readonly actionsVersion: number;
@@ -170,47 +129,37 @@ export interface PiPolicyConfig {
   readonly network: Network;
   readonly confirm: readonly ExpandedAction[];
   readonly deny: readonly ExpandedAction[];
-  /** The tools that pass without a check; any other tool the extension does not handle is refused. */
+  /** These pass without a check; any other tool the extension does not handle is refused. */
   readonly readOnlyTools: readonly string[];
   readonly unknownTools: 'deny';
 }
 
-/** compilePiSession's context: the session's working directory (absolute) and extra read-only tool names. */
 export interface PiSessionContext {
   readonly cwd: string;
-  /** Read-only tools of the loaded extensions (the Bundle's), added to the built-in read-only set. */
+  /** Of the loaded extensions, added to the built-in read-only set. */
   readonly readOnlyTools?: readonly string[];
 }
 
-/** compilePiSession's result. */
 export interface PiSessionCompiled {
-  /** The built-in tools for `--tools` (the loaded extensions' tools are the adapter's to add). */
+  /** The adapter adds the loaded extensions' tools. */
   readonly tools: readonly string[];
-  /** The policy extension's input; undefined: no policy extension (allow-all argv). */
+  /** undefined: allow-all, no policy extension. */
   readonly policy?: PiPolicyConfig;
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// the step compilers
-
-/** compileClaudeStep's context: the capsule directory (absolute). */
 export interface StepContext {
   readonly capsuleDir: string;
 }
 
-/** compileClaudeStep's result: what joins the step's `--settings` and tool surface. Nothing set = today's argv. */
 export interface ClaudeStepCompiled {
   readonly harness: 'claude';
-  /** Rules merged into the step's `--settings` JSON; undefined: the settings stay as they are. */
+  /** undefined: the step's settings stay as they are. */
   readonly permissions?: ClaudePermissionRules;
-  /** Tools appended to `--tools` and `--allowedTools`. */
+  /** Appended to `--tools` and `--allowedTools`. */
   readonly addTools: readonly string[];
 }
 
-/**
- * The PF_STEP_ACCESS value a Pi step's guard reads (JSON). writeRoots: null = anywhere, else the roots writes must
- * fall under; readOnlyRoots: roots no write may fall under (read-only: <capsule>/repos).
- */
+/** What PF_STEP_ACCESS holds. writeRoots: null = anywhere; readOnlyRoots: no write may fall under them. */
 export interface PiStepPolicy {
   readonly version: 1;
   readonly actionsVersion: number;
@@ -220,10 +169,9 @@ export interface PiStepPolicy {
   readonly deny: readonly ExpandedAction[];
 }
 
-/** compilePiStep's result. Nothing set = today's environment. */
 export interface PiStepCompiled {
   readonly harness: 'pi';
   readonly policy?: PiStepPolicy;
-  /** The PF_STEP_ACCESS value (JSON of policy); undefined: the variable is not set. */
+  /** undefined: PF_STEP_ACCESS is not set. */
   readonly env?: string;
 }

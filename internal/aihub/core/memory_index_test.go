@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-// TestMemoriesWorkItemIndex: the memories(work_item_id) index exists on a
-// fresh database and is created by Open on one that predates it.
 func TestMemoriesWorkItemIndex(t *testing.T) {
 	dir := t.TempDir()
 	db, err := Open(dir)

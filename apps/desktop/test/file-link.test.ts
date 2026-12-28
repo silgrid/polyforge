@@ -1,8 +1,6 @@
 // carries: packages/ui/src/kit/file-link.ts
-// A reply's file paths (file-link.ts): which Markdown links and inline code name a file, with their `:line[:col]` or
-// `#L` line, and how a click finds the file — the session directory, then the workspace root, then the host's search by
-// path suffix there and at last in the host's other registered workspaces (one match opens, several are offered, none
-// is said; an absolute path opens in the workspace holding it, FILELINK2) — before the files panel opens it (open-in-files.ts).
+// A click looks for the file in the session directory, then the workspace root, then by path suffix there and at last in
+// the host's other registered workspaces: one match opens, several are offered.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fileLinkFromCode, fileLinkFromHref, fileLinkFromWebUrl, fileLinkName, resolveFileLink, searchSuffix, wwwAddress } from '@polyforge/ui/kit/browser';
@@ -115,10 +113,7 @@ const gmi: Workspace = { id: 'workspace-gmi', name: 'gmi-ws', path: '/w/gmi-ws',
 const osp: Workspace = { id: 'workspace-osp', name: 'osp-wx', path: '/w/osp-wx', files: [] };
 const at = ({ id, name, path }: Workspace) => ({ id, name, path });
 
-/**
- * A host with these files below the session directory and these other registered workspaces (FILELINK2), and what each
- * call asked. Its workspace-search answers an absolute path's workspace without reading files, as the host's does.
- */
+/** Its workspace-search answers an absolute path's workspace without reading files, as the host's does. */
 function host(files: string[], { search, failure, workspaces = [], others }: {
   search?: FileSearchResult; failure?: OpenInFilesResult; workspaces?: Workspace[]; others?: WorkspaceSearchResult;
 } = {}) {
@@ -180,8 +175,7 @@ test('a relative path the session directory lacks is tried from the workspace ro
   assert.equal(unique.busy(), 1);
   assert.deepEqual(unique.opened.at(-1), { sessionId: 's1', path: 'lib/kv_router/indexer/traits.rs', line: 40 });
 
-  // From the workspace root the path lies outside the session directory: it opens in the workspace, the files panel
-  // switching to it (it read the session directory only before FILELINK2).
+  // The path lies outside the session directory: it opens in the workspace, the files panel switching to it.
   const own: Workspace = { id: 'workspace-w', name: 'w', path: '/w', files: ['docs/plan.md'] };
   const above = host([], { workspaces: [own] });
   assert.deepEqual(await resolveFileLink(nested, { path: 'docs/plan.md', line: 2 }, above.deps),
@@ -247,13 +241,13 @@ test('an absolute path opens in the session directory or in the registered works
   assert.deepEqual(await resolveFileLink(nested, { path: '/w/repo/src/a.ts', line: 3 }, inside.deps), { kind: 'opened', path: 'src/a.ts' });
   assert.deepEqual(inside.opened, [{ sessionId: 's1', path: 'src/a.ts', line: 3 }]);
   assert.deepEqual(inside.across, []);
-  // In another workspace (the owner's case: a session of osp-wx names gmi-ws's file by its absolute path).
+  // An absolute path in another workspace.
   const other = host([], { workspaces: [osp, gmi] });
   assert.deepEqual(await resolveFileLink(nested, { path: '/w/gmi-ws/.repo/ieops-datachain/kv-indexer/Cargo.toml', line: 9 }, other.deps),
     { kind: 'opened', path: '.repo/ieops-datachain/kv-indexer/Cargo.toml', workspace: at(gmi) });
   assert.deepEqual(other.opened, [{ sessionId: 's1', path: '.repo/ieops-datachain/kv-indexer/Cargo.toml', workspace: at(gmi), line: 9 }]);
   assert.deepEqual(other.searched, []);
-  // Outside every registered workspace: refused, the files panel opens only theirs.
+  // The files panel opens only registered workspaces.
   const outside = host(['src/a.ts'], { workspaces: [gmi] });
   assert.deepEqual(await resolveFileLink(nested, { path: '/etc/passwd' }, outside.deps),
     { kind: 'message', text: '/etc/passwd 不在本主机的工作空间里，文件栏只打开工作空间里的文件。' });
@@ -287,13 +281,13 @@ test('a path in a workspace\'s www/ opens as its static page, never through the 
   assert.deepEqual(await resolveFileLink(session, { path: 'www/report/index.html' }, own.deps), web('/files/acme/report/index.html'));
   assert.deepEqual(await resolveFileLink(session, { path: './www/report/index.html', line: 4 }, own.deps), web('/files/acme/report/index.html'));
   assert.deepEqual(await resolveFileLink(session, { path: 'www/report/' }, own.deps), web('/files/acme/report'));
-  // Absolute: in the session's workspace, or in whichever registered workspace holds it (its folder's name, not its title).
+  // Under the workspace folder's name, not its title.
   assert.deepEqual(await resolveFileLink(session, { path: '/w/acme/www/report/index.html' }, own.deps), web('/files/acme/report/index.html'));
   assert.deepEqual(await resolveFileLink(session, { path: '/w/gmi-ws/www/图表 1.svg' }, own.deps), web('/files/gmi-ws/%E5%9B%BE%E8%A1%A8%201.svg'));
   assert.deepEqual(own.opened, []);
   assert.deepEqual(own.searched, []);
   assert.deepEqual(own.across, ['/w/gmi-ws/www/图表 1.svg']);
-  // Not in a workspace's www/: the files panel as before.
+  // Not in a workspace's www/.
   const rest = host(['notes/www/a.html'], { workspaces: [osp2] });
   assert.deepEqual(await resolveFileLink({ ...session, cwd: '/w/acme' }, { path: 'notes/www/a.html' }, rest.deps), { kind: 'opened', path: 'notes/www/a.html' });
   assert.deepEqual(await resolveFileLink(session, { path: '../wwwx/a.html' }, rest.deps), { kind: 'message', text: '本主机的工作空间里都找不到 ../wwwx/a.html。' });

@@ -1,9 +1,6 @@
 // carries: packages/ui/src/files/FileEditor.tsx, packages/ui/src/files/file-edit.ts, packages/ui/src/files/file-edit.css, packages/ui/src/files/file-view.css, packages/ui/src/files/FileView.tsx, packages/ui/src/files/FileExplorer.tsx, packages/ui/src/kit/code-highlight.ts
-// The files panel edits a text file in place (「像 VS Code 那样」「能编辑」): highlighted, numbered, Tab
-// indents, the browser's undo; Ctrl/⌘+S or 「保存」 saves against the version read, a file changed elsewhere offers
-// 重新载入 or 仍然覆盖; an unsaved edit is marked on its tab, survives the tab or the session going away, asks before
-// its tab closes, and leaving the page asks; other files say why they stay read-only. At 1280 wide, with the panel
-// narrow (one column: the tree a tab) and dragged to its widest (the tree beside the file, FILEIDE); a phone only reads a file (mobile-files.spec.ts).
+// At 1280, with the panel narrow (one column) and at its widest (the tree beside the file). A phone only reads a file
+// (mobile-files.spec.ts).
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { editableHost, gutterEdges, version } from './file-edit-fixture.ts';
@@ -17,11 +14,11 @@ const layer = (page: Page) => view(page).locator('.file-editor-layer');
 const unsaved = (page: Page) => view(page).getByRole('img', { name: '未保存' });
 const saveButton = (page: Page) => view(page).getByRole('button', { name: /^(保存|正在保存…)$/ });
 
-/** A file's tab; one with unsaved edits is named with its mark (「a.txt 未保存」). */
+/** A tab with unsaved edits is named with its mark (「a.txt 未保存」). */
 const literal = (text: string) => text.replace(/[.*+?^$()|[\]\\{}]/g, '\\$&');
 const tab = (page: Page, name: string) => explorer(page).getByRole('tab', { name: new RegExp(`^${literal(name)}( 未保存)?$`) });
 
-/** Opens a file from the tree: the tree's own tab first in one column, the tree beside the file in two. */
+/** In one column the tree's own tab comes first; in two the tree stands beside the file. */
 async function open(page: Page, name: string) {
   const treeTab = explorer(page).getByRole('tab', { name: 'work', exact: true });
   if (await treeTab.count()) await treeTab.click();
@@ -29,7 +26,7 @@ async function open(page: Page, name: string) {
   await expect(tab(page, name)).toHaveAttribute('aria-selected', 'true');
 }
 
-/** Drags the right panel's handle all the way left: the panel at its widest shows the tree beside the file. */
+/** At its widest the panel shows the tree beside the file. */
 async function widestPanel(page: Page) {
   const box = (await page.getByRole('separator', { name: '调整右栏宽度', exact: true }).boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -59,8 +56,7 @@ for (const split of [false, true]) test.describe(`1280px ${split ? 'two columns'
   test.use({ viewport: { width: 1280, height: 900 } });
   test.describe.configure({ timeout: 30_000 });
   test.beforeEach(async ({ page, request }) => {
-    // The one-column cases keep the panel at the pre-FILEIDE default width (389 px), below the two-column threshold;
-    // the right panel now opens wide enough for two columns at 1280 by default (file-ide.spec.ts).
+    // The one-column cases need a panel below the 520 px split: the default at 1280 is wide enough for two columns.
     expect((await request.post('/__fixture/reset', { data: split ? {} : { clientState: { rightSidebarWidth: 389 } } })).ok()).toBe(true);
     files = hostFiles();
     saves = await editableHost(page, files);
@@ -77,7 +73,6 @@ for (const split of [false, true]) test.describe(`1280px ${split ? 'two columns'
     const input = editor(page, 'long.ts');
     const body = view(page).locator('.file-view-body');
     await input.focus();
-    // Focused, the field wider than the view (its last line) still starts right of the numbers.
     let edges = await gutterEdges(view(page), 1);
     expect(edges.text).toBeGreaterThanOrEqual(edges.gutter);
     expect(edges.caret).toBeGreaterThanOrEqual(edges.gutter);
@@ -86,7 +81,6 @@ for (const split of [false, true]) test.describe(`1280px ${split ? 'two columns'
     await page.keyboard.press('End');
     await page.keyboard.type(';');
     await expect.poll(() => body.evaluate(element => [element.scrollTop > 0, element.scrollLeft > 0])).toEqual([true, true]);
-    // The caret's line is on screen: its number in the gutter, and the typed character at its end.
     await expect(view(page).locator('.file-code-gutter')).toBeInViewport();
     const caret = await input.evaluate((element: HTMLTextAreaElement) => {
       const box = element.getBoundingClientRect();
@@ -99,7 +93,6 @@ for (const split of [false, true]) test.describe(`1280px ${split ? 'two columns'
     expect(caret.top).toBeGreaterThanOrEqual(visible.top);
     expect(caret.bottom).toBeLessThanOrEqual(visible.bottom);
     expect(await input.evaluate(element => [element.scrollTop, element.scrollLeft])).toEqual([0, 0]);
-    // The long line scrolled sideways passes under the numbers, which stay on top; Home brings its start back beside them.
     edges = await gutterEdges(view(page), 201);
     expect(edges.onTop).toBe('gutter');
     expect(edges.rows).toBe(202);
@@ -107,7 +100,7 @@ for (const split of [false, true]) test.describe(`1280px ${split ? 'two columns'
     await expect.poll(async () => { const { text, gutter } = await gutterEdges(view(page), 201); return text >= gutter; }).toBe(true);
   });
 
-  // What an edit, its save and its draft do does not depend on the layout: one column only.
+  // What an edit, its save and its draft do does not depend on the layout: one column is enough.
   if (split) return;
 
   test('a code file opens as a highlighted editor; Ctrl+S saves against the version read; reopened it has the new text', async ({ page }, info) => {
@@ -119,7 +112,8 @@ for (const split of [false, true]) test.describe(`1280px ${split ? 'two columns'
     await expect(layer(page).locator('.token.keyword').first()).toHaveText('export');
     await expect(view(page).locator('.file-code-gutter')).toHaveText('1\n2\n3\n4');
     await expect(saveButton(page)).toBeDisabled();
-    // The textarea lies on the highlighted text in the same metrics, as large as the text: it never scrolls itself.
+    // The textarea must share the highlighted text's metrics and be as large as the text, so that it never scrolls
+    // itself.
     const metrics = (selector: string) => view(page).locator(selector).evaluate(element => {
       const style = getComputedStyle(element);
       return [style.fontFamily, style.fontSize, style.lineHeight, style.paddingTop, style.paddingLeft, style.whiteSpace, style.tabSize];
@@ -135,7 +129,6 @@ for (const split of [false, true]) test.describe(`1280px ${split ? 'two columns'
     const after = `${before}export const more = 1;`;
     await expect(input).toHaveValue(after);
     await expect(unsaved(page)).toBeVisible();
-    // The highlighted layer follows each keystroke.
     expect(await layer(page).textContent()).toBe(`${after}\n`);
     await expect(view(page).locator('.file-code-gutter')).toHaveText('1\n2\n3\n4');
     await page.screenshot({ path: info.outputPath('fileedit-1280-unsaved.png'), animations: 'disabled' });
@@ -185,7 +178,7 @@ for (const split of [false, true]) test.describe(`1280px ${split ? 'two columns'
     await open(page, 'app.ts');
     const input = editor(page, 'app.ts');
     await input.focus();
-    // On 「  return 42;」: the file indents by two spaces.
+    // This file indents by two spaces.
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Home');
     await page.keyboard.press('Tab');
@@ -203,7 +196,7 @@ for (const split of [false, true]) test.describe(`1280px ${split ? 'two columns'
     await page.keyboard.press('Enter');
     await page.keyboard.type('x;');
     await expect(input).toHaveValue('export function answer() {\n  return 42;\n  x;\n}\n');
-    // Esc keeps the panel open and the focus; Tab then leaves the editor.
+    // Esc is the way out: Tab indents until then.
     await page.keyboard.press('Escape');
     await expect(explorer(page)).toBeVisible();
     await expect(input).toBeFocused();
@@ -231,7 +224,6 @@ for (const split of [false, true]) test.describe(`1280px ${split ? 'two columns'
     await input.focus();
     await page.keyboard.press('Control+End');
     await page.keyboard.type('- 我的改动');
-    // The agent writes the file meanwhile.
     files['notes.md'].text = '# 发布清单\n\n- 别处的改动\n';
     await page.keyboard.press('Control+s');
     const conflict = view(page).getByRole('alert').filter({ hasText: '文件已在别处改动' });
@@ -245,7 +237,6 @@ for (const split of [false, true]) test.describe(`1280px ${split ? 'two columns'
     await expect(unsaved(page)).toHaveCount(0);
     expect(saves.at(-1)).toMatchObject({ match: '*', status: 200 });
     expect(files['notes.md'].text).toBe('# 发布清单\n\n- 核对升级章节\n- 我的改动');
-    // The rendered preview follows the saved text.
     await view(page).getByRole('button', { name: '预览', exact: true }).click();
     await expect(view(page).getByRole('listitem').last()).toHaveText('我的改动');
     await view(page).getByRole('button', { name: '源码', exact: true }).click();
@@ -294,7 +285,6 @@ for (const split of [false, true]) test.describe(`1280px ${split ? 'two columns'
     await ask.getByRole('button', { name: '取消', exact: true }).click();
     await expect(ask).toHaveCount(0);
     await expect(editor(page, 'a.txt')).toHaveValue('alpha\nx');
-    // 不保存: the tab goes with its edit; the file opens again as the host has it.
     await close.click();
     await ask.getByRole('button', { name: '不保存', exact: true }).click();
     await expect(tab(page, 'a.txt')).toHaveCount(0);
@@ -302,7 +292,6 @@ for (const split of [false, true]) test.describe(`1280px ${split ? 'two columns'
     await expect(editor(page, 'a.txt')).toHaveValue('alpha\n');
     await expect(tab(page, 'a.txt').getByRole('img', { name: '未保存' })).toHaveCount(0);
     expect(saves).toEqual([]);
-    // 保存: saved, then closed.
     await editor(page, 'a.txt').focus();
     await page.keyboard.press('Control+End');
     await page.keyboard.type('y');

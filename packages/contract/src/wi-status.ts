@@ -1,7 +1,6 @@
-// The work-item main statuses as the page and the host service show them: the value, its label, and the unfinished
-// ones first — conformance/tables/wi-status.json's statuses (test/wi-status.test.ts holds the two equal).
+// The statuses of conformance/tables/wi-status.json, which test/wi-status.test.ts holds equal, with the pages' labels.
 
-/** Every status in display order, with its label. */
+/** In display order: the unfinished ones first. */
 export const workItemStatuses = [
   { value: 'draft', label: '草稿' },
   { value: 'needs_owner', label: '等你确认' },
@@ -15,5 +14,5 @@ export const workItemStatuses = [
   { value: 'failed', label: '失败' },
 ] as const;
 
-/** The terminal statuses: the work item runs no more. */
+/** The work item runs no more. */
 export const terminalWorkItemStatuses: readonly string[] = ['done', 'canceled', 'failed'];

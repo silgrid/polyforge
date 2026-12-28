@@ -4,16 +4,15 @@ import type { Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 import { pickSettings, settingsPage } from './settings-nav.ts';
 
-// 设置 › Harness › Pi / Claude Code › AGENTS.md (HarnessInstructions.tsx: a tab of each Harness, read once
-// each time it shows) against a scripted /api/settings/harness-instructions in the shapes of the host's
-// harness-instructions.ts (its own test runs them against a temporary HOME).
+// A scripted /api/settings/harness-instructions in the shapes of the host's harness-instructions.ts, whose own test
+// runs them against a temporary HOME. The tab reads it once each time it shows.
 
 const detail = settingsPage;
 const section = (page: Page) => detail(page).getByRole('region', { name: 'AGENTS.md', exact: true });
 
 type Side = { file: string; exists: boolean; content: string; version: string; error?: string; claudeMdRules?: true };
 
-/** A scripted host: each Harness's file, and every request the page sent. */
+/** Each Harness's file, and every request the page sent. */
 function host() {
   const files: Record<string, Side> = {
     claude: { file: '~/.claude/AGENTS.md', exists: true, content: '# 我的规则\n', version: 'c1' },
@@ -40,7 +39,6 @@ function host() {
   } };
 }
 
-/** Harness › `harness` › AGENTS.md. */
 async function openTab(page: Page, harness: 'Pi' | 'Claude Code') {
   await signIn(page);
   await page.getByRole('button', { name: '设置', exact: true }).click();

@@ -1,4 +1,3 @@
-// result.test.mjs: the signed gate result (tools/gate/result.mjs): what it binds, and that a forged one is refused.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

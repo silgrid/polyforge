@@ -12,7 +12,6 @@ import { fakeStation, ok, refuse } from '../station-fake.ts';
 
 const origin = 'https://station.test';
 
-/** A host with workspace ws mapped to cell-a·app, the lane analysis routes served alone over the in-process station. */
 async function fixture(t: TestContext) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'pf-lane-analysis-')));
   t.after(() => rm(root, { recursive: true, force: true }));

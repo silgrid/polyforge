@@ -1,28 +1,25 @@
-// How the pages name an AIHub and its projects (D1, owner 2026-12-02): the Cell that is the host's built-in AIHub
-// reads 「内置 AIHub」; any other Cell by its profile.
+// The Cell that is the host's built-in AIHub has its own name; any other Cell goes by its profile.
 import type { BuiltinState } from '@polyforge/contract';
 import type { BadgeTone } from './settings/ui.tsx';
 
 type NamedCell = { profile: string; builtin?: unknown };
 
-/** The built-in AIHub's name on every page. */
 export const builtinName = '内置 AIHub';
 
 const builtinCell = (cells: readonly NamedCell[] | undefined, profile: string) =>
   Boolean(cells?.some(cell => cell.profile === profile && cell.builtin));
 
-/** 「内置 AIHub」 or 「AIHub <profile>」. */
 export const aihubName = (cells: readonly NamedCell[] | undefined, profile: string) =>
   builtinCell(cells, profile) ? builtinName : `AIHub ${profile}`;
 
-/** A single Cell's name from its own builtin mark: 「内置 AIHub」 or 「AIHub <profile>」. */
+/** By its own builtin mark. */
 export const cellName = (cell: NamedCell) => cell.builtin ? builtinName : `AIHub ${cell.profile}`;
 
-/** A project in the pickers' short form `<profile>.<项目>` (owner 2026-12-01); the built-in AIHub's reads 「内置 AIHub·项目」. */
+/** The pickers' short form. */
 export const projectLabel = (cells: readonly NamedCell[] | undefined, profile: string, project: string) =>
   builtinCell(cells, profile) ? `${builtinName}·${project}` : `${profile}.${project}`;
 
-/** A Cell in the pickers: 「内置 AIHub」 or its profile. */
+/** For the pickers. */
 export const cellLabel = (cells: readonly NamedCell[] | undefined, profile: string) =>
   builtinCell(cells, profile) ? builtinName : profile;
 
@@ -31,7 +28,7 @@ const builtinStateText: Record<Exclude<BuiltinState, 'unknown'>, string> = {
 };
 const builtinStateTone: Partial<Record<BuiltinState, BadgeTone>> = { running: 'blue', starting: 'amber', failed: 'red' };
 
-/** The badge of the built-in AIHub, from the workspace index's cached state; none while it is unknown. */
+/** None while the state is unknown. */
 export function builtinBadge(state: BuiltinState | undefined): { text: string; tone?: BadgeTone } | undefined {
   if (!state || state === 'unknown') return undefined;
   return { text: builtinStateText[state], tone: builtinStateTone[state] };

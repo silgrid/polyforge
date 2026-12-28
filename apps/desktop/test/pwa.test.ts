@@ -3,9 +3,6 @@ import { test } from 'node:test';
 import { browserPairingAllowed, pairingLinkTicket } from '../src/renderer/browser-pairing.ts';
 import { appleMobile, browserDeviceName } from '../src/renderer/pwa.ts';
 
-// The installable web app's pure parts (PWA lane): the browser's name in the device list, iPhone/iPad detection, the
-// pairing link a Home Screen app pastes, and where a browser may pair (devices.ts browserSafe on the host).
-
 const ua = {
   iphoneSafari: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1',
   iphoneChrome: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0.6778.73 Mobile/15E148 Safari/604.1',

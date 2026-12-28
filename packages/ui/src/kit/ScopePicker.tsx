@@ -9,60 +9,56 @@ import { WorkspaceIcon } from './ui/icons.tsx';
 import './scope-picker.css';
 
 /**
- * Where a data view reads: the workspace of the session it serves (unset for a general conversation or an
- * uninitialized directory). A view without a scope is the global view over every registered workspace (AIHub).
+ * `workspace` is unset for a general conversation or an uninitialized directory. A view without a scope is the global
+ * view over every registered workspace (AIHub).
  */
 export type DataScope = { workspace?: string };
-/** `pair` needs one Cell·项目 (memory), `filter` offers all or one (work items), `cell` needs one Cell (team messages). */
+/** `pair` needs one Cell·项目, `filter` offers all or one, `cell` needs one Cell. */
 export type ScopeMode = 'pair' | 'filter' | 'cell';
-/** `label`: the Cell, or `<Cell>.<项目>` for a pair (owner, 2026-12-01: the short dotted form); the built-in AIHub as aihub-label.ts names it. */
+/** `label`: the Cell, or `<Cell>.<项目>` for a pair; the built-in AIHub as aihub-label.ts names it. */
 export type ScopeOption = { key: string; profile: string; project?: string; label: string };
 export type ScopeStatus =
   | { kind: 'loading' }
-  /** `detail`: pf's own reason, shown folded under the message. */
+  /** pf's own reason. */
   | { kind: 'error'; message: string; detail?: string }
-  /**
-   * Nothing to read yet. `need`: a workspace to add (the add-workspace dialog), or a Cell·项目 to set up for the
-   * workspaces there are (the Polyforge settings).
-   */
+  /** `need`: a workspace to add, or a Cell·项目 to set up for the workspaces there are. */
   | { kind: 'empty'; need: 'workspace' | 'cell'; message: string }
   | { kind: 'ready' };
-/** A workspace's options (the picker's group under the workspace's name); the global view has one group without one. */
+/** The global view has one group without a workspace. */
 export type ScopeGroup = { workspace?: Workspace; options: readonly ScopeOption[] };
 export type Scope = {
   mode: ScopeMode;
   global: boolean;
   status: ScopeStatus;
   workspaces: readonly Workspace[];
-  /** The selected workspace; unset in the global view. */
+  /** Unset in the global view. */
   workspace?: Workspace;
   options: readonly ScopeOption[];
-  /** Every workspace's options, in workspace order (the global view: `options` in one group). */
+  /** In workspace order. */
   groups: readonly ScopeGroup[];
-  /** The selected Cell·项目 or Cell; unset means all of them (`filter` only). */
+  /** Unset means all of them (`filter` only). */
   option?: ScopeOption;
   /**
-   * The query every request of the view carries: workspace, then profile and project when one is selected. One object
-   * per selection and workspace revision: a view that reads with it as a dependency reads again after a refresh.
+   * The query every request of the view carries. One object per selection and workspace revision: a view that reads
+   * with it as a dependency reads again after a refresh.
    */
   params: Readonly<Record<string, string>>;
-  /** Identity of the selection, for state that belongs to one selection. */
+  /** For state that belongs to one selection. */
   key: string;
-  /** Picks an option of the selected workspace (`''`: all of them, `filter` only). */
+  /** `''`: all of them, `filter` only. */
   selectOption: (key: string) => void;
-  /** Picks a workspace and one of its options at once (`''`: all of them, or the first one for `pair`/`cell`). */
+  /** `key` `''`: all of them, or the first one for `pair`/`cell`. */
   select: (path: string, key: string) => void;
   retry: () => void;
 };
 
 /**
- * The shell's one read of the registered workspaces (ui/workspace useWorkspaceRead): `index` stays while a reread runs or
- * fails, `error` is a refusal of the host's (no answer is the connection bar's), `revision` moves when the index or a
- * Cell's projects changed.
+ * `index` stays while a reread runs or fails; `error` is a refusal of the host's (no answer is the connection bar's);
+ * `revision` moves when the index or a Cell's projects changed.
  */
 export type ScopeWorkspaces = { index?: WorkspaceIndex; error?: string; revision: number; reload: () => void };
 
-/** The Cell·项目 pairs (or the Cells) of some bindings, each once, in binding order. */
+/** Each once, in binding order. */
 function optionsOf(bindings: readonly Binding[], mode: ScopeMode, cells: readonly Pick<CellRef, 'profile' | 'builtin'>[] = []): ScopeOption[] {
   const options = new Map<string, ScopeOption>();
   for (const { profile, projects } of bindings) {
@@ -81,14 +77,14 @@ function optionsOf(bindings: readonly Binding[], mode: ScopeMode, cells: readonl
 }
 
 /**
- * The scope a data view reads. The workspace defaults to the session's own, then the one last picked in any data
- * view (client state `dataWorkspace`), then the first registered one. A view without `scope` reads globally.
- * The selection survives a workspace or Cell change made elsewhere; `params` is renewed with it, so the views read again.
+ * The workspace defaults to the session's own, then the one last picked in any data view (client state
+ * `dataWorkspace`), then the first registered one. The selection survives a workspace or Cell change made elsewhere;
+ * `params` is renewed with it, so the views read again.
  */
 export function useScope(scope: DataScope | undefined, mode: ScopeMode, { index, error, revision, reload }: ScopeWorkspaces, enabled = true): Scope {
   const global = scope === undefined;
   const basis = scope?.workspace;
-  // The page's UI state: `dataWorkspace` is the workspace last picked here. The global view keeps no choice.
+  // The global view keeps no choice.
   const [clientState, clientStore] = useClientState();
   const [stateKnown, setStateKnown] = useState(false);
   const [picked, setPicked] = useState<{ basis?: string; path: string }>();
@@ -133,7 +129,7 @@ export function useScope(scope: DataScope | undefined, mode: ScopeMode, { index,
   };
   const key = JSON.stringify(selection);
   // One object per selection and revision: views use it as an effect dependency.
-  const params = useMemo(() => selection, [key, revision]); // eslint-disable-line react-hooks/exhaustive-deps
+  const params = useMemo(() => selection, [key, revision]);
   return {
     mode, global, status, workspaces, workspace, options, groups, option, params, key,
     selectOption(key) { setChosen({ workspace: path, key }); },
@@ -146,13 +142,11 @@ export function useScope(scope: DataScope | undefined, mode: ScopeMode, { index,
   };
 }
 
-/** The name an option goes by in the closed picker: its project (its Cell for `cell`). */
 const shortName = (option: ScopeOption) => option.project ?? option.label;
 
 /**
- * The closed picker's face for an option: its project's name (owner 2026-12-02), the full 「AIHub·项目」 where another
- * Cell of the same workspace maps a project of that name, and the workspace after it where another workspace lists the
- * same name.
+ * The full 「AIHub·项目」 where another Cell of the same workspace maps a project of that name, and the workspace after it
+ * where another workspace lists the same name.
  */
 function faceOf(option: ScopeOption, group: ScopeGroup, groups: readonly ScopeGroup[]) {
   const name = shortName(option);
@@ -162,13 +156,9 @@ function faceOf(option: ScopeOption, group: ScopeGroup, groups: readonly ScopeGr
 }
 
 /**
- * A data view's scope as one dropdown (owner 2026-12-02): the workspaces' 「AIHub·项目」 (or Cells) grouped under each
- * workspace's name, with each workspace's 全部项目 first for `filter`; the global view lists its options without groups.
- * Closed it shows the project (faceOf), or 项目 with nothing filtered; the workspace joins it only where there are several.
- * The tooltip and the accessible name carry the workspace and the full 「AIHub·项目」.
- *
- * A popover of radio buttons (ChoiceSelect), not a native select with optgroups: a native select's closed face is its
- * selected option's text, and the face here is shorter than the choice (the project, not 「AIHub·项目」 under its workspace).
+ * A popover of radio buttons, not a native select with optgroups: a native select's closed face is its selected
+ * option's text, and the face here is shorter than the choice. The tooltip and the accessible name carry the workspace
+ * and the full 「AIHub·项目」.
  */
 export function ScopePicker({ scope, className }: { scope: Scope; className?: string }) {
   const { mode, global, workspaces, workspace, groups, options, option } = scope;
@@ -196,7 +186,6 @@ export function ScopePicker({ scope, className }: { scope: Scope; className?: st
   return <div className={`scope-picker${className ? ` ${className}` : ''}`} role="group" aria-label="数据范围">
     <ChoiceSelect className="scope-picker-select" label={label} groups={choiceGroups} summary={face} spoken={title} title={title}
       value={group ? value(group, option?.key ?? '') : ''}
-      // Nothing to pick: no option here and no other workspace.
       disabled={!options.length && (global || workspaces.length < 2)}
       onChange={next => {
         const [path, key] = JSON.parse(next) as [string, string];
@@ -206,13 +195,8 @@ export function ScopePicker({ scope, className }: { scope: Scope; className?: st
   </div>;
 }
 
-/** What a data view offers to set up its scope: the Polyforge settings (a Cell·项目) and the add-workspace dialog. */
 export type ScopeActions = { configure?: { label: string; run: () => void }; addWorkspace?: () => void };
 
-/**
- * A data view's page while its scope is not ready: the shared empty state with the action that fixes it — the
- * add-workspace dialog when there is no workspace, the Polyforge settings when a workspace has no Cell·项目.
- */
 export function ScopeState({ scope, configure, addWorkspace }: { scope: Scope } & ScopeActions) {
   const { status } = scope;
   if (status.kind === 'ready') return null;

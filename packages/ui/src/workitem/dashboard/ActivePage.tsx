@@ -1,11 +1,6 @@
-// 执行 (design v2 §5; 只看我的 lists queued too, a step past 60 minutes is marked, running comes from the live view):
-// one status at a time and a work item's read-only detail beside the list (on a phone, instead of it). Paused, blocked
-// and ready: 25 work items a page from the host (its cursor passed back as is), filtered by project (the top bar) and
-// workflow at the AIHub, grouped within the page. Running: every running work item at once with its host's live
-// summary — step, harness and model, a rate-limit backoff — filtered by step, harness, model and
-// machine and grouped over all of them here, 25 a page shown. 已运行 turns amber with 「本步已超过 60 分钟」 once the
-// current step — when its live summary names its start — has run longer than stepOverdueMinutes. A row without a live
-// summary says why: its machine's version sends none.
+// Paused, blocked and ready are read 25 work items a page from the host (its cursor passed back as is), filtered at the
+// AIHub and grouped within the page. Running is read at once with each host's live summary, and filtered, grouped over
+// all of them and paged here. A row without a live summary says why: its machine's version sends none.
 import { useEffect } from 'react';
 import type { DashboardActive, DashboardLens, DashboardOverview, DashboardProject, DashboardStatus, Row } from '@polyforge/contract';
 import { workflowLabel } from '@polyforge/contract';
@@ -21,38 +16,26 @@ import { GapNote, ItemName, Loading, ReadError, Tag } from './parts.tsx';
 import { HostError } from '@polyforge/ui/kit/browser';
 import { dashboardPaths, readDashboard, refreshMs, usePolledRead } from './reads.ts';
 
-/** The host pages 执行 25 at a time (v2 §5). */
 export const perPage = 25;
 
-/**
- * What 执行 shows: the status, the workflow filter, the grouping, the 「仅看」 tag, running's filters by its live faces
- * and the pages read so far.
- */
 export type ActiveView = {
   status: DashboardStatus; bundle: string; grouping: Grouping; tag?: ActiveTag; filter: LiveFilter;
-  /** `cursors[i]`: the cursor that reads page i (none for the first; running reads all at once); `of`: the list they belong to. */
+  /** `cursors[i]` reads page i (none for the first; running reads all at once); `of`: the list they belong to. */
   paging: { of: string; page: number; cursors: (string | undefined)[] };
 };
 
-/**
- * running's filter selects, in the toolbar's order: each its field's name (its accessible name) and what it says with
- * nothing chosen — no label beside it (UI-COPY R1).
- */
 /** A grouping as its option says it, so the select needs no 「分组」 label: 「不分组」, 「按项目分组」, 「按 harness 分组」. */
 const groupingText = ({ id, label }: { id: Grouping; label: string }) =>
   id === 'none' ? label : /^[a-z]/i.test(label) ? `按 ${label} 分组` : `按${label}分组`;
 const filterKeys = [['step', '步骤', '全部步骤'], ['harness', 'harness', '全部 harness'], ['model', '模型', '全部模型'], ['machine', '机器', '全部机器']] as const;
 
 type Props = {
-  /**
-   * A phone: 我的工单 — the statuses one row, no filter, no grouping; each work item a card of two lines
-   * (its number and title with its marks; project, workflow, step and time) and its detail in the list's place.
-   */
+  /** A phone: no filter and no grouping; the detail takes the list's place. */
   phone?: boolean;
   profile: string; lens: DashboardLens; project: string; overview: DashboardOverview; now: number;
   view: ActiveView; onView: (next: ActiveView) => void;
   selected?: Row; onSelect: (row: Row | undefined) => void;
-  /** The workflows seen in this AIHub's rows so far: the workflow filter's choices. */
+  /** The workflows seen in this AIHub's rows so far. */
   bundles: readonly string[]; onRows: (rows: readonly Row[]) => void;
   projectOf: (name: string) => DashboardProject | undefined;
   onOpenWorkItem?: (wi: string) => void;
@@ -60,7 +43,7 @@ type Props = {
   token: number;
 };
 
-/** The list a page of cursors belongs to: a new status, project, workflow or lens starts again at its first page. */
+/** A new status, project, workflow or lens starts again at its first page. */
 export const listOf = (profile: string, lens: DashboardLens, project: string, view: Pick<ActiveView, 'status' | 'bundle'>) =>
   JSON.stringify([profile, lens, project, view.status, view.bundle]);
 
@@ -81,7 +64,7 @@ export function ActivePage({ phone = false, profile, lens, project, overview, no
   const rows = answer?.items ? sortPage(answer.items, view.status) : [];
   const grouping: Grouping = running || !liveGroupings.includes(view.grouping) ? view.grouping : 'none';
   const shown = running ? filtered(tagged(rows, view.tag, stale), view.filter, stepLabel) : tagged(rows, view.tag, stale);
-  // running: grouped over every row, then shown 25 a page (a group's count is all of it); the others: their page
+  // running: grouped over every row, then shown 25 a page (a group's count is all of it)
   const ordered = groupPage(shown, grouping, stepLabel);
   const page = running ? ordered.flatMap(group => group.rows.map(row => ({ group, row }))).slice(paging.page * perPage, (paging.page + 1) * perPage) : undefined;
   const groups = page ? ordered.flatMap(group => {
@@ -153,7 +136,6 @@ export function ActivePage({ phone = false, profile, lens, project, overview, no
           </table>;
   return <div className="dash-active" data-detail={selected ? true : undefined}>
     <div className="dash-list">
-      {/* The statuses, then the filters and the grouping, on one row as far as the width allows. */}
       <div className="dash-toolbar">
         <div className="dash-status-tabs" role="group" aria-label="状态">{activeStatuses.map(status =>
           <button key={status.id} type="button" aria-pressed={view.status === status.id}

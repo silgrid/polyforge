@@ -1,9 +1,6 @@
 package test
 
-// pf357_run_summary_e2e_test.go: the run summary a real station writes at
-// its done end validates against the schema and lands once per end — a
-// station killed after writing it, before the end, writes it again on the
-// restart into the same row.
+// A station killed after writing its run summary, before the done end, writes it again on the restart into the same row.
 
 import (
 	"bytes"

@@ -1,13 +1,7 @@
 /**
- * The session rules: what the host tells every session it starts
- * with full file access, appended to the system prompt with `--append-system-prompt` — Pi's native launch
- * (adapters/pi.ts) and Claude Code's (adapters/claude.ts) both take this one text. It is not part of the polyforge
- * skill. The first rule makes a path the page can open (client file-link.ts): a file outside the session's workspace
- * named by its absolute path, which the files panel finds in whichever registered workspace holds it. The second
- * makes a dev server's link one the page opens (client preview-link.ts): the server
- * under the base /preview/<port>/, which the station forwards (preview.ts), and the link as that bare path. The third
- * puts a static page in the workspace's www/, which the station serves at /files/ (www.ts). The fourth is for letters
- * between sessions. The fifth has the agent ask what only the user can decide, by the question tool of its harness. A step of a work item never gets these rules: it receives its lane brief instead.
+ * Appended with `--append-system-prompt` to every session started with full file access, Pi's and Claude Code's alike. A
+ * step of a work item never gets these rules: it receives its lane brief. The paths they name must stay the ones the page
+ * and the station open: file-link.ts (rule 1), preview-link.ts and preview.ts (rule 2), www.ts (rule 3).
  */
 export const SESSION_RULES = [
   'Session rules from the Polyforge host:',
@@ -33,7 +27,6 @@ export const SESSION_RULES = [
 ].join('\n');
 
 
-/** What a workflow editing session is told beyond the host's session rules. */
 export const WORKFLOW_RULES = [
   'Workflow editing session rules from the Polyforge host:',
   '1. 这是工作流编辑会话，只在当前工作目录的副本（_drafts/<wf_id>/）内修改；不要改正式工作流目录。',
@@ -42,7 +35,6 @@ export const WORKFLOW_RULES = [
   '4. 修改后在副本目录里用 `pf workflows validate .` 自检副本，按报告修正格式错误。',
 ].join('\n');
 
-/** The system prompt append for a session kind. */
 export function sessionRules(kind?: 'butler' | 'workflow'): string {
   return kind === 'workflow' ? `${SESSION_RULES}\n\n${WORKFLOW_RULES}` : SESSION_RULES;
 }

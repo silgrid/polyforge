@@ -1,26 +1,15 @@
 #!/usr/bin/env bash
-# precheck.sh (RELFLOW C, RELFLOW2): the release kit's own checks run against this checkout before the freeze (INTEG),
-# so a check or smoke gone stale against the product fails there, all at once, and not as a stop-fix-resume cycle in the
-# release run. Reads the product tree (the
-# checkout's apps/, or --product-root); writes only --work. Every check runs whatever
-# the others did; one report, WORK/report.txt; exit 1 when any check failed. The local gate's G8 runs it on an archive
-# of HEAD (tools/gate/lib/g8.sh), beside the verify step's checks.
-#  1. verify-mac 静态   lib/smoke/verify-mac.py --static on the client build (--client-out, default ROOT/desktop/out) and
-#                       ROOT/desktop/package.json; a build older than ROOT/desktop/src fails as stale (run npm run build first)
-#  2. 页面禁用字样     npm run build:web of ROOT/client into WORK/web (the checkout's dependencies: npm ci at the
-#                       repository root first), then bundle-check's scan of the page JS (common.sh page_text_scan:
-#                       PAGE_FORBIDDEN, 工作站 / 客户端 / randomUUID)
+# precheck.sh: the kit's own checks against this checkout before the freeze, so one gone stale against the product fails here
+# and not in the release run. Every check runs whatever the others did; the report is WORK/report.txt. Also run by the local gate's G8.
+#   1  verify-mac.py --static on the client build; a build older than ROOT/desktop/src fails as stale (npm run build first)
+#   2  npm run build:web (npm ci at the repository root first), then the scan for words the page must not carry
 # Usage: precheck.sh [--product-root DIR] [--client-out DIR] [--work DIR]
-#   --product-root  default this checkout's apps/ (lib/common.sh APPS)
+#   --product-root  default this checkout's apps/; --client-out  default ROOT/desktop/out
 #   --work          default SCRATCH/sessions/<UTC>-286-precheck-<hex>
 set -uo pipefail
-# A session Pi Web 0.1.14 started carries NODE_ENV=production: npm ci then leaves out devDependencies and the client's
-# test servers run in another mode. Dropped before this script runs its first command (lib/common.sh, which every step
-# sources, drops it too).
+# Before this script's first command: NODE_ENV=production in the caller's session makes npm ci leave out devDependencies.
 unset NODE_ENV
-# Files the kit writes get the modes the gates and the released packages assume: the umask the repository declares
-# (lib/env-settings.sh), whatever the caller's. What must stay private is made so explicitly, not by the umask: WORK
-# 0700 (below).
+# The repository's umask, whatever the caller's. What must stay private is made 0700 explicitly, not by the umask.
 # shellcheck source=lib/env-settings.sh
 . "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/lib/env-settings.sh"
 # shellcheck source=lib/common.sh

@@ -1,12 +1,9 @@
-// AIHub client, the fleet's live view and ?mine=: the request each call puts on the wire, and the answer it
-// makes of AIHub's. A Go-client vector cannot carry these — the frozen Go
-// client predates them — so an in-process transport records the exchange.
+// The frozen Go client predates these calls, so no vector covers them: an in-process transport records the exchange.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AihubClient, type HubExchange, type HubTransport } from '../src/aihub/index.ts';
 
-/** A transport that records each exchange and answers 200 with body. */
 function recorder(body: string): { transport: HubTransport; got: HubExchange[] } {
   const got: HubExchange[] = [];
   return {

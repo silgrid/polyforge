@@ -29,7 +29,6 @@ export function claudeSubagentSettings({ CLAUDE_SUBAGENT_LIMIT, claudeSubagentsF
   isClaudeModelId(value: unknown): boolean;
   isClaudeSubagentLimit(value: unknown): boolean;
 }) {
-  /** The `claude` fields of subagent-settings.ts: how a stored value is read and how a written string becomes one. */
   const claudeFields: Record<string, { read(value: unknown): boolean; parse(value: string): unknown }> = {
     enabled: { read: value => typeof value === 'boolean', parse: value => value === 'true' ? true : value === 'false' ? false : undefined },
     // '' clears it: Claude's own limit.
@@ -49,12 +48,14 @@ export function claudeSubagentSettings({ CLAUDE_SUBAGENT_LIMIT, claudeSubagentsF
     return { enabled: field('enabled', true), limit: field<number | null>('limit', null), model: field<ClaudeModelChoice>('model', 'native') };
   }
 
-  /** Whether resolving the row needs Claude's model catalog (a catalog read starts a Claude probe). */
+  /** A catalog read starts a Claude probe: only a row that needs it gets one. */
   function needsClaudeCatalog(row: Data | undefined): boolean {
     return claudeValues(row).model === 'default';
   }
 
-  /** `claude:<model>[:<effort>]` as pf splits it, an effort Claude does not take dropped; undefined for another harness. */
+  /**
+   * `claude:<model>[:<effort>]` as pf splits it, an effort Claude does not take dropped; undefined for another harness.
+   */
   function claudeCandidate(candidate: string): { model: string; effort?: string } | undefined {
     const read = readCandidate(candidate, { strict: false });
     if (!read.ok || read.harness !== 'claude' || !isClaudeModelId(read.model)) return;
@@ -62,8 +63,8 @@ export function claudeSubagentSettings({ CLAUDE_SUBAGENT_LIMIT, claudeSubagentsF
   }
 
   /**
-   * What `choice` means now: Claude's own choice, the parent's model, the host default chain's first usable Claude model
-   * (`chain`: that row's candidates, undefined when pf cannot be read), or the fallback with why.
+   * `chain`: the candidates of the host's default chain, whose first usable Claude model counts; undefined when pf
+   * cannot be read.
    */
   function resolveClaudeModel(choice: ClaudeModelChoice, chain: readonly string[] | undefined, catalog: Catalog | null): ClaudeEffective {
     if (choice === 'native' || choice === 'parent') return { kind: choice };
@@ -81,7 +82,6 @@ export function claudeSubagentSettings({ CLAUDE_SUBAGENT_LIMIT, claudeSubagentsF
     return { kind: 'fallback', reason: '主机默认回退链里没有可用的 Claude Code 模型，子代理沿用父会话的模型。' };
   }
 
-  /** The `claude` section of the route's snapshot. */
   function claudeSnapshot(row: Data | undefined, chain: readonly string[] | undefined, effective: ClaudeEffective) {
     const values = claudeValues(row);
     return {
@@ -104,9 +104,8 @@ export function claudeSubagentSettings({ CLAUDE_SUBAGENT_LIMIT, claudeSubagentsF
   }
 
   /**
-   * Writes Claude's effective values where a Claude start reads them, unless the file already says so. With nothing saved
-   * and no copy there (and no `force`), Claude's own behaviour applies already and nothing is written under HOME.
-   * Throws what the write throws.
+   * Writes the values where a Claude start reads them. With nothing saved and no copy there (and no `force`), Claude's
+   * own behaviour applies already and nothing is written under HOME.
    */
   function publishClaude(dataRoot: string, row: Data | undefined, effective: ClaudeEffective, force = false): void {
     const file = claudeSubagentsFile(dataRoot);
@@ -120,7 +119,6 @@ export function claudeSubagentSettings({ CLAUDE_SUBAGENT_LIMIT, claudeSubagentsF
     writeFileAtomic(file, text);
   }
 
-  /** Whether a refresh has anything to do: something saved for Claude, or a copy published earlier. */
   function claudePublished(dataRoot: string, row: Data | undefined): boolean {
     return !!Object.keys(row ?? {}).length || existsSync(claudeSubagentsFile(dataRoot));
   }

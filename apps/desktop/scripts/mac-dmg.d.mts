@@ -1,4 +1,3 @@
-/** How this platform builds a DMG (mac-dmg.mjs). */
 export type DmgTools = { kind: 'hdiutil' } | { kind: 'libdmg'; dmg: string; hfsplus: string; mkfs: string };
 
 export function dmgTools(env: Record<string, string | undefined>, platform: string): DmgTools;

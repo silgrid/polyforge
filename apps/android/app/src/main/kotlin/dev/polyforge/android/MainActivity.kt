@@ -58,21 +58,14 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * The shell (plan §2.2, S5/S6/S9): native Compose screens (hosts, adding, settings, licenses) over one WebView that shows
- * the active host's page. A host switch logs the device in first unless the host's own login of this run is still in the
- * WebView (DeviceAuth.holds: a port's own cookie; a 401 meanwhile is the page's reauth). Tailnet hosts
- * go through the embedded Tailscale node in the 「内置」 mode (EmbeddedTs): the node must be Running (login, device
- * approval handled here) before a page or a device login goes out. AND4: the page is never reloaded to reconnect; the
- * ConnectionWatch (Reconnect.kt) decides from debounced network callbacks, node restarts and main-frame failures whether
- * to probe, close stale tunnels, report a recovery or (only after repeated failures) show the error state. CONN-BAR: a loaded page shows a
- * recovery in its own connection bar (reported through the bridge, PageConnection; its 「立即重试」 probes now), the
- * loading screen while no page is loaded. ANDLOAD: from the tap to the page's first screen a native loading screen
- * (PageLoad: steps, seconds waited, bytes) covers the WebView; it ends on the page's boot marker, or with the reason,
- * 「重试」 and 「返回主机列表」 (fatal marker, stalled link, 10 min). An answer that comes after the user went back to the
- * list or on to another host leaves the screen alone (Opening).
+ * Compose screens over one WebView that shows the active host's page. A host switch logs the device in first unless the
+ * host's own login of this run is still in the WebView (DeviceAuth.holds). A tailnet host's page and login wait for the
+ * embedded node to be Running. The page is never reloaded to reconnect: ConnectionWatch decides, and a loaded page shows
+ * the recovery in its own connection bar (PageConnection), the loading screen while none is loaded. An answer that comes
+ * after the user went back to the list or on to another host leaves the screen alone (Opening).
  */
 class MainActivity : ComponentActivity(), Actions, WebShell.Events {
-    // internal (not private): the redroid build's TestHooks drive these; owner builds have no caller.
+    // internal (not private): the redroid build's TestHooks drive these; other builds have no caller.
     internal val app get() = application as PolyforgeApp
     internal val m = UiModel()
     internal var shell: WebShell? = null
@@ -86,13 +79,10 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     private val watch get() = EmbeddedTs.watch
     private var settleJob: Job? = null
     private var barFromWatch = false
-    /** CONN-BAR: the recovery as the page's connection bar hears it (each change, and each new document's hello). */
     private val pageConnection = PageConnection { shell?.post(it) }
     private val pageEdge = PageEdge { shell?.post(it) }
-    /** ANDLOAD: opening the shown host's page, and the job that polls it while it loads. */
     private val pageLoad = PageLoad(SystemClock::elapsedRealtime)
     private var loadJob: Job? = null
-    /** Which open the screen follows, and whether the WebView's page is good. */
     private val opening = Opening(pageLoad)
     private val onTs: () -> Unit = { tsChanged() }
     private val onTsRestart: () -> Unit = { run(watch.nodeRestarted()) }
@@ -107,7 +97,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     private val openDocs = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { deliver(it) }
     private val openDoc = registerForActivityResult(ActivityResultContracts.OpenDocument()) { deliver(listOfNotNull(it)) }
     private val qrFromImage = registerForActivityResult(ActivityResultContracts.GetContent()) { uri -> uri?.let { decodeImage(it) } }
-    /** M-BRIDGE: Android 8–9 only — 「下载」 is the public Download directory there. */
+    /** Android 8–9 only: 「下载」 is the public Download directory there. */
     private val askStorage = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         Log.i(TAG, "storage permission ${if (ok) "granted" else "denied"}")
     }
@@ -164,8 +154,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         shell?.onResume()
         EmbeddedTs.syncKeepAlive()
         m.notificationsDenied = !notificationsAllowed()
-        // Only a page that had started: one still loading after a background spell is slow, not blank (ANDLOAD; the
-        // owner's 95 s of download were thrown away by this reload).
+        // Only a page that had started: one still loading after a background spell is slow, not blank.
         if (m.screen == Screen.Web && opening.pageReady) shell?.checkBlankOnResume()
         if (m.screen == Screen.Hosts) probeAll()
     }
@@ -180,12 +169,10 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     @Composable
     private fun Root() {
         val dark = when (m.themeSource) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
-        // The page's canvas behind the system bars while the page itself shows (not a loading, error or Tailscale
-        // screen of the shell's), their icons by its contrast (SystemBars); the shell's screens keep their own colours.
+        // The page's canvas behind the system bars only while the page itself shows, not a screen of the shell's over it.
         val pageCanvas = m.pageCanvas.takeIf { m.screen == Screen.Web && m.loading == null && m.webError == null && m.webGate == null }
         val darkBars = pageCanvas?.let { !SystemBars.darkIcons(it) } ?: dark
         LaunchedEffect(m.screen, m.webHost, m.ts.mode, m.webGate) { syncWatch() }
-        // The navigation bar and where the keyboard is going, as the page makes room for them (PageEdge).
         val density = LocalDensity.current
         val navPx = WindowInsets.navigationBars.getBottom(density)
         val ime = WindowInsets.ime
@@ -200,9 +187,9 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         PfTheme(dark) {
             Surface(Modifier.fillMaxSize(), color = pageCanvas?.let { androidx.compose.ui.graphics.Color(it) } ?: LocalPf.current.canvas,
                 contentColor = LocalPf.current.text) {
-                // plan §2.2 窗口区域: system bars, cutout and IME as padding (bottom = max(ime, navigation bar)); a page
-                // that pads its own bottom has the WebView under the navigation bar, padded by the keyboard only, one that
-                // makes room for the keyboard too under both, never resized by it (WebBottom).
+                // The bottom padding is max(ime, navigation bar). A page that pads its own bottom has the WebView under the
+                // navigation bar, padded by the keyboard only; one that makes room for the keyboard too has it under both, never
+                // resized by it (WebBottom).
                 Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
                     val web = shell
                     if (web != null) {
@@ -238,8 +225,6 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         }
     }
 
-    // ---------------------------------------------------------------- navigation
-
     private fun back() {
         when (m.screen) {
             Screen.Web -> lifecycleScope.launch {
@@ -249,8 +234,8 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
                     BackPolicy.Action.HANDLED_BY_PAGE -> Log.i(TAG, "back: page handled it")
                     BackPolicy.Action.HOST_LIST -> { Log.i(TAG, "back: host list"); showHosts() }
                     BackPolicy.Action.BACKGROUND -> {
-                        // One host: the list (adding a host, settings) is otherwise out of reach, so the first press
-                        // offers it and a second press within EXIT_HINT_MS leaves (plan §2.2 moveTaskToBack).
+                        // One host: the list (adding a host, settings) is otherwise out of reach, so the first press offers it and a
+                        // second press within EXIT_HINT_MS leaves.
                         val now = android.os.SystemClock.elapsedRealtime()
                         if (m.exitHint && now - exitHintAt < EXIT_HINT_MS) {
                             Log.i(TAG, "back: to background"); m.exitHint = false; moveTaskToBack(true)
@@ -267,7 +252,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         }
     }
 
-    /** The user leaves the page or the pairing for another screen: what still answers leaves the screen alone. */
+    /** What still answers leaves the screen alone. */
     private fun leave() {
         opening.leave()
         m.loading = pageLoad.view()
@@ -289,10 +274,6 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     /** Debug previews (screenshots) own the host list's state. */
     internal var previewing = false
 
-    /**
-     * The host list's look at each host (ANDSTATUS: HostChecks — a probe without an answer is tried again, a new look
-     * replaces the one in flight). A tailnet host the embedded node does not carry yet shows the node's state instead.
-     */
     private val checks by lazy {
         HostChecks(lifecycleScope, SystemClock::elapsedRealtime,
             probe = { h -> withContext(Dispatchers.IO) { app.api(h.origin, h.pinnedCa).probe() } },
@@ -310,16 +291,12 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         checks.checkAll(m.hosts)
     }
 
-    /** A network change while the list is shown (foreground): every host is looked at again once the changes settle. */
     private fun networkOnList() {
         if (previewing || m.screen != Screen.Hosts || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
         checks.networkChanged { if (m.screen == Screen.Hosts) m.hosts else emptyList() }
     }
 
-    /**
-     * 「⋯ › 刷新状态」: that host is looked at again now. A tailnet host the embedded node carries needs the node: it is
-     * started if it is not running (idempotent; its Running state looks at the host again, tsChanged).
-     */
+    /** The embedded node is started if it is not running; its Running state looks at the host again (tsChanged). */
     override fun refreshStatus(host: Host) {
         watch.note("host list: 刷新状态 ${host.id}")
         if (EmbeddedTs.carries(host.origin)) EmbeddedTs.start()
@@ -342,9 +319,6 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         catch (_: ActivityNotFoundException) { openExternal("https://play.google.com/store/apps/details?id=$id") }
     }
 
-    // ---------------------------------------------------------------- opening hosts
-
-    /** Opens `host`: a device login (unless its own login is still in the WebView, DeviceAuth.holds), then its page. */
     override fun open(host: Host) {
         val s = shell ?: return
         m.notice = null
@@ -373,13 +347,10 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         }
     }
 
-    /** The error state over the page; whatever was loading stops being waited for. */
     private fun showError(message: String, title: String = "主机页面打不开") {
         pageLoad.cancel(); m.loading = null
         m.webErrorTitle = title; m.webError = message
     }
-
-    // ---------------------------------------------------------------- the loading screen (ANDLOAD)
 
     private fun beginLoad(steps: List<PageLoad.Step>) {
         pageLoad.begin(steps)
@@ -387,8 +358,8 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     }
 
     /**
-     * While the page loads: twice a second the boot marker of its document and the clocks, once a second the proxy's
-     * byte count (an https tailnet host); the screen's view follows. Ends when PageLoad leaves Loading.
+     * Twice a second the boot marker of the page's document and the clocks, once a second the proxy's byte count (an https
+     * tailnet host).
      */
     private fun followLoad() {
         m.loading = pageLoad.view()
@@ -419,7 +390,6 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         }
     }
 
-    /** The Web screen waits for the user (Tailscale login, device approval) or tells why the node cannot run. */
     private fun needsTs(g: Tailnet.Gate, then: () -> Unit) {
         Log.i(TAG, "embedded node not ready: ${g.javaClass.simpleName}")
         pageLoad.cancel(); m.loading = null; m.webError = null
@@ -427,7 +397,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         afterTsReady = then
     }
 
-    /** A host's refusal: on a tailnet host carried by the embedded node, a 403 is D2 (another Tailscale account). */
+    /** On a tailnet host carried by the embedded node, a 403 means another Tailscale account. */
     private fun failureText(origin: String, f: HostApi.Failure): String =
         if (f is HostApi.Failure.Refused && EmbeddedTs.carries(origin)) Tailnet.d2Hint(f.message, EmbeddedTs.loginName()) else f.message
 
@@ -453,22 +423,17 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         app.auth.forget(h.id); open(app.hosts.get(h.id) ?: h)
     }
 
-    // ---------------------------------------------------------------- connection watch (AND4)
-
-    /** The watch looks at the page only while a tailnet host carried by the embedded node is shown. */
     private fun syncWatch() {
         val h = m.webHost
         val on = m.screen == Screen.Web && h != null && shell?.hostId == h.id && EmbeddedTs.carries(h.origin) && m.webGate == null
         run(watch.setActive(on, TsNode.current))
     }
 
-    /** A recovery runs: the loading screen says so while no page is loaded, the page's connection bar once one is. */
     private fun bar() {
         m.reconnecting = barFromWatch
         pageConnection.set(m.reconnecting)
     }
 
-    /** Executes the watch's actions (main thread). */
     private fun run(actions: List<ConnectionWatch.Action>) {
         for (a in actions) when (a) {
             is ConnectionWatch.Action.Settle -> {
@@ -508,8 +473,6 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         }
     }
 
-    // ---------------------------------------------------------------- embedded Tailscale
-
     private fun refreshTs() {
         m.keepAlive = app.settings.keepAlive
         m.ts = TsView(EmbeddedTs.mode, TsNode.started, EmbeddedTs.gate(), EmbeddedTs.loginName(),
@@ -518,14 +481,13 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
             app.settings.tsControl, TsNode.storedKeys() > 0 || TsNode.info.optString("loginName").isNotEmpty())
     }
 
-    /** The node's state the host list's tailnet rows last followed (tsChanged looks at them again when it changes). */
+    /** The node's state the host list's tailnet rows last followed. */
     private var listGate: Tailnet.Gate? = null
 
     private fun tsChanged() {
         refreshTs()
         val g = m.ts.gate
-        // The rows of the hosts the node carries follow its state: its sentence, or (Running) a look at each host. Only a
-        // change: every listener call while Running would restart the looks in flight.
+        // Only a change: every listener call while Running would restart the looks in flight.
         if (g != listGate) {
             listGate = g
             if (m.screen == Screen.Hosts && !previewing) checks.checkAll(m.hosts.filter { EmbeddedTs.carries(it.origin) })
@@ -545,7 +507,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         }
     }
 
-    /** 「登录 Tailscale」: the login link in a Custom Tab (asked for when the node has none yet). */
+    /** The login link is asked for when the node has none yet. */
     override fun tsLogin() {
         lifecycleScope.launch {
             EmbeddedTs.start()
@@ -594,7 +556,6 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     private fun notificationsAllowed() = Build.VERSION.SDK_INT < 33 ||
         ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
-    /** 「后台保持连接」: the setting, the notification permission (Android 13+), then the service. */
     override fun setKeepAlive(on: Boolean) {
         app.settings.keepAlive = on
         m.keepAlive = on
@@ -637,7 +598,6 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         refreshTs()
     }
 
-    /** 「复制诊断」: EmbeddedTs's sections plus the last page load's steps (`load`). */
     internal fun diagnostics(): JSONObject =
         EmbeddedTs.diagnostics(webViewVersion, shell?.nav?.toList() ?: emptyList()).put("load", JSONArray(pageLoad.log.toList()))
 
@@ -656,7 +616,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         m.screen = Screen.Licenses
     }
 
-    /** The host removed this phone; `read`: it is the one being opened or read, so the host list takes the screen. */
+    /** `read`: the host is the one being opened or read, so the host list takes the screen. */
     private fun revoked(host: Host, message: String, read: Boolean) {
         Log.i(TAG, "device revoked by ${host.origin}")
         if (shell?.hostId == host.id) shell?.unload()
@@ -664,8 +624,6 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         if (read) { pageLoad.cancel(); showHosts() }
         m.dialog = Dialog.Revoked(host, message)
     }
-
-    // ---------------------------------------------------------------- WebShell.Events
 
     override fun reauth(reply: (Boolean) -> Unit) {
         val id = shell?.hostId ?: return reply(false)
@@ -696,7 +654,6 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     override fun mainFrameFailed(message: String, httpStatus: Int, tls: Boolean) {
         if (!opening.failed(shell?.hostId, watching = m.screen == Screen.Web)) { shell?.stopLoading(); return }
         val origin = m.webHost?.origin
-        // A network error on a tailnet page: the watch recovers (probe, then one reload) before any error shows.
         if (watch.recovers(httpStatus, tls)) { run(watch.pageFailed(message)); return }
         showError(if (httpStatus == 403 && origin != null && EmbeddedTs.carries(origin)) Tailnet.d2Hint(message, EmbeddedTs.loginName()) else message)
     }
@@ -731,8 +688,6 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         }
     }
 
-    // ---------------------------------------------------------------- the page's host switcher (「乙」)
-
     private var hostsProbedAt = 0L
 
     override fun listHosts(): JSONArray {
@@ -754,8 +709,8 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     }
 
     /**
-     * switchHost to `host`: its node path, then (`login`) the device login first, since only a host that let this phone
-     * in replaces the page; without `login` its own login is still in the WebView (DeviceAuth.holds, B21).
+     * `login`: the device login goes first, since only a host that let this phone in replaces the page; without it the host's
+     * own login is still in the WebView (DeviceAuth.holds).
      */
     private fun switchTo(host: Host, login: Boolean, reply: (JSONObject) -> Unit) {
         val turn = opening.turn
@@ -799,7 +754,6 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
 
     override fun openExternal(url: String) = openExternalLink(this, url)
 
-    /** The active host's preview in the app's preview screen, with that host's login and pinned certificate. */
     override fun openPreview(url: String) {
         val host = shell?.hostId?.let { app.hosts.get(it) } ?: return
         Log.i(TAG, "preview of the active host")
@@ -834,8 +788,6 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         fileCallback = null
         cb.onReceiveValue(if (uris.isEmpty()) null else uris.toTypedArray())
     }
-
-    // ---------------------------------------------------------------- pairing
 
     override fun scanned(text: String) {
         val link = Origins.pairingLink(text)
@@ -878,8 +830,8 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     override fun confirmPair(link: Origins.PairingLink) { pairWith(link.origin, { confirmPair(link) }) { app.auth.pair(link) } }
 
     /**
-     * Pairs with the host at `origin` (`pair`), again (`again`) once Tailscale is ready when it has to wait for the user.
-     * A pairing the user left is finished, its host is in the list; the screen stays where the user went.
+     * `again` pairs once Tailscale is ready, when it has to wait for the user. A pairing the user left is finished, its host is
+     * in the list; the screen stays where the user went.
      */
     private fun pairWith(origin: String, again: () -> Unit, pair: suspend () -> DeviceAuth.Paired) {
         if (m.pairBusy) return
@@ -896,15 +848,14 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         }
     }
 
-    /** The proxy stops allowing `origin` for its pairing (another pairing's stays). */
+    /** Another pairing's origin stays allowed. */
     private fun pairingEnded(origin: String) {
         if (!m.pairBusy && EmbeddedTs.pairing == origin) { EmbeddedTs.pairing = null; EmbeddedTs.applyProxy() }
     }
 
     /**
-     * A tailnet pairing target in the 「内置」 mode: the node must be Running and its proxy must allow the new origin
-     * (not in the host list yet). False = the screen now waits for the user (login, approval) or shows why not, or the
-     * user left meanwhile.
+     * The node must be Running and its proxy must allow the new origin (not in the host list yet). False = the screen now
+     * waits for the user or shows why not, or the user left meanwhile.
      */
     private suspend fun tsReadyForPairing(origin: String, turn: Int, again: () -> Unit): Boolean {
         if (!EmbeddedTs.carries(origin)) return true
@@ -952,9 +903,8 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     override fun askForgetTrust(host: Host) { m.dialog = Dialog.ForgetTrust(host) }
 
     /**
-     * 设置 → 主机证书: the pinned certificate goes (hosts.json), WebView forgets the chains it accepted, and that
-     * host's page, if loaded, goes too (its open connections would outlive the trust); the host stays and opens with
-     * a new login — against the system's roots, which refuse the certificate it signs itself with.
+     * WebView forgets the chains it accepted, and that host's page, if loaded, goes too: its open connections would outlive the
+     * trust. The host stays and opens with a new login, against the system's roots, which refuse a self-signed certificate.
      */
     override fun forgetTrust(host: Host) {
         app.hosts.update(host.id) { it.copy(ca = null) }
@@ -975,12 +925,9 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         }
     }
 
-    // ---------------------------------------------------------------- tests
-
     /**
-     * Redroid E2E only (TESTA/AND4 security fix): commands queued by TestHookActivity, which exists only in the redroid
-     * build type's sources and manifest (not exported; e2e starts it as root). The debug APK the owner installs has no
-     * hook code and no hook strings; nothing here reads intent extras.
+     * Redroid E2E only: commands queued by TestHookActivity, which exists only in the redroid build type (not exported; e2e
+     * starts it as root). The debug APK has no hook code and no hook strings; nothing here reads intent extras.
      */
     private fun runTestHooks() {
         while (true) { val c = ShellTestHooks.queue.poll() ?: break; c(this) }

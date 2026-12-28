@@ -11,10 +11,9 @@ import { piTranscriptRows } from './pi-background.ts';
 import { projectMessage } from './store.ts';
 import { toolArgs } from './tool-projection.ts';
 
-// A Claude sub-agent's own session, read from the sidecar Claude writes beside the session's transcript:
-// `<config>/projects/<project>/<session>/subagents/agent-<agentId>.jsonl` and its `.meta.json` (the agent's type). The
-// agent id is Claude's task id (task_started / background_tasks_changed), which the adapter reports as the background
-// task's id and the card's `agent.agentId`. Read only; the path is rebuilt from the session and the id.
+// A Claude sub-agent's own session: Claude writes `<config>/projects/<project>/<session>/subagents/agent-<agentId>.jsonl`
+// and its `.meta.json` (the agent's type) beside the session's transcript. The agent id is Claude's task id, which the
+// adapter reports as the background task's id and the card's `agent.agentId`.
 
 const transcriptLimit = 16 * 1024 * 1024;
 const metaLimit = 64 * 1024;
@@ -30,7 +29,6 @@ async function openFile(path: string) {
   await handle.close();
 }
 
-/** The session's `subagents/` directory. */
 async function sidecarDir(sessionId: string, config: string): Promise<string> {
   const transcript = await claudeTranscript(sessionId, config).catch(() => undefined);
   if (!transcript) throw notFound();
@@ -43,11 +41,7 @@ const text = (content: unknown): string => typeof content === 'string' ? content
   : Array.isArray(content) ? content.map(record).flatMap(block => block?.type === 'text' && typeof block.text === 'string' ? [block.text] : []).join('\n')
     : '';
 
-/**
- * The latest `tail` rows of Claude sub-agent `agentId`'s own session in the history's projection — its prompt, its words
- * and its tool calls (ended with their result) — with its type from the sidecar's meta file: the shape of the Pi route
- * (pi-background.ts piBackgroundTranscript). A sidecar not written yet reads as an empty session.
- */
+/** The shape of the Pi route (pi-background.ts piBackgroundTranscript). A sidecar not written yet reads as an empty session. */
 export async function claudeBackgroundTranscript(sessionId: string, agentId: string, tail = piTranscriptRows,
   config = join(homedir(), '.claude')) {
   if (!backgroundId(agentId)) throw notFound();

@@ -1,14 +1,5 @@
 package server
 
-// followups_test.go: the follow-up ledger's HTTP face. A workflow step
-// reports only through the machine holding its work item's session while
-// it wraps up; a report of an item the ledger has (same fingerprint, or
-// recurs) adds a source instead of a row; a member reports for a work item
-// it may decide on; the list counts and pages; a claim is a writer's, a
-// dismissal a decision; a claim whose work item was canceled reads as
-// unclaimed, and a recurrence after the claiming work item finished puts
-// the item back; a create that claims items is all or nothing.
-
 import (
 	"crypto/ed25519"
 	"encoding/json"
@@ -22,8 +13,7 @@ import (
 
 var fuNonce int
 
-// signedReport sends a machine-face report with a fresh nonce, as the
-// station's client does.
+// signedReport uses a fresh nonce, as the station's client does.
 func signedReport(t *testing.T, e *srvEnv, wi, machine string, priv ed25519.PrivateKey, req api.FollowupAdd) (int, []byte) {
 	t.Helper()
 	fuNonce++
@@ -31,7 +21,6 @@ func signedReport(t *testing.T, e *srvEnv, wi, machine string, priv ed25519.Priv
 	return e.doSigned(t, "POST", "/api/v1/work-items/"+wi+"/followups", e.key, machine, priv, 0, req)
 }
 
-// holdSession puts wi into a session machine holds, with status.
 func holdSession(t *testing.T, e *srvEnv, wi, machine, status string) {
 	t.Helper()
 	if _, err := e.db.Exec(`UPDATE work_items SET status=?3, session_machine=?2, session_hash='h', session_fingerprint='f' WHERE id=?1`,

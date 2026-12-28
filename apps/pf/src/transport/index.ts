@@ -1,11 +1,5 @@
-// @polyforge/pf/transport — the CLI's station socket client
-// (Go: internal/polyforge/cli/
-// daemon.go DaemonClient/do/parseWireError and cli.go newProxyClient/
-// daemonDownTransport). HTTP/1.1 written by hand over node:net (bin/pf
-// never loads node:http — A1 H2): one request per connection, written whole
-// with `Connection: close` and never half-closed (A1 S1); the answer framed
-// by Content-Length, chunked, or the server's close. The wire is
-// interface.md §2.
+// The CLI's station socket client: HTTP/1.1 written by hand over node:net, because loading node:http slows every start
+// (see uds.ts).
 
 import { AihubClient, decodeAnswer, type HubTransport } from '@polyforge/hub';
 import { ENGINE_TIMEOUT_MS, StationDownError, engineHost, parseWireError, proxyBase } from '@polyforge/execution';
@@ -14,8 +8,6 @@ import type { EngineTransport } from '@polyforge/contract/host';
 import { DialError, udsExchange } from './uds.ts';
 
 export { DialError, ExchangeAbortedError, errnoText, udsExchange, type UdsAnswer, type UdsExchange } from './uds.ts';
-// The call over any engine transport and its wire errors live in the execution package;
-// this file keeps only the CLI's own socket dialer and the AIHub proxy over it.
 
 /** Interactive sessions carry their station session id on mailbox requests; step, butler and task tokens keep their own identity. */
 export function withStationSession(engine: EngineTransport, env: Readonly<Record<string, string | undefined>>): EngineTransport {
@@ -25,12 +17,11 @@ export function withStationSession(engine: EngineTransport, env: Readonly<Record
   return { request: req => engine.request({ ...req, headers: { ...req.headers, 'X-Pf-Station-Session': session } }) };
 }
 
-/** The station transport's options. */
 export interface UdsOptions {
   socket: string;
   /** X-PF-Profile on every request ("" = none) */
   profile?: string;
-  /** the resolver's fail-closed answer: every request answers it before any dial (Go: ProfileErr) */
+  /** the resolver's fail-closed answer: every request throws it before any dial */
   refusal?: Error | null;
   /** Authorization: Bearer on every request (PF_STEP_TOKEN / PF_TASK_TOKEN; "" = the user face) */
   token?: string;
@@ -38,16 +29,15 @@ export interface UdsOptions {
   timeoutMs?: number;
 }
 
-/** A string's UTF-8 bytes as a binary (latin1) string: request lines and headers go out as bytes. */
+/** UTF-8 bytes as a latin1 string: request lines and headers go out as bytes. */
 const binary = (s: string): string => Buffer.from(s, 'utf8').toString('latin1');
 
-/** textproto.CanonicalMIMEHeaderKey for a token key ("x-pf-profile" → "X-Pf-Profile"). */
+/** "x-pf-profile" → "X-Pf-Profile" */
 function canonicalKey(k: string): string {
   if (!/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/.test(k)) return k;
   return k.toLowerCase().replace(/(^|-)([a-z])/g, (_m, p: string, c: string) => p + c.toUpperCase());
 }
 
-/** The CLI's EngineTransport over the station socket. */
 export function udsTransport(opts: UdsOptions): EngineTransport {
   return {
     async request(req) {
@@ -91,7 +81,7 @@ function stationDownDetail(socket: string, reason: string): string {
   return `the daemon does not answer (dial unix ${socket}: ${reason}): AIHub business goes through the daemon's Cell connection and never dials a Hub directly — start the station (open the Polyforge app and connect to this host); pf doctor works without it`;
 }
 
-/** The AIHub client's HubTransport over the station socket (the /aihub proxy route); a dial failure is DAEMON-410. */
+/** AIHub calls through the station's /aihub proxy route; a dial failure is DAEMON-410. */
 export function udsHubTransport(opts: { socket: string; token?: string; refusal?: Error | null }): HubTransport {
   return {
     async send(x) {
@@ -112,12 +102,7 @@ export function udsHubTransport(opts: { socket: string; token?: string; refusal?
   };
 }
 
-/**
- * Go newProxyClient: an AihubClient at proxyBase whose exchanges go over
- * the station socket, stamped with the routed Cell (profile "" = none) and
- * the token; refusal (the resolver's answer) refuses every call before any
- * dial; 120 s timeout.
- */
+/** An AIHub client whose exchanges go over the station socket, stamped with the routed Cell (profile "" = none). */
 export function newProxyClient(socket: string, profile: string, opts: { token?: string; refusal?: Error | null; timeoutMs?: number } = {}): AihubClient {
   return new AihubClient(proxyBase, '', {
     header: profile !== '' ? { 'X-PF-Profile': profile } : undefined,

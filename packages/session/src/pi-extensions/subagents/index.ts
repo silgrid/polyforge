@@ -1,13 +1,8 @@
 /**
- * polyforge-subagents: the `Agent`, `steer_subagent` and `get_subagent_result` tools for a native Pi session.
- *
- * Loaded by the Polyforge host with `pi -e <station>/pi-extensions/subagents/index.ts`
- * (never installed into `~/.pi/agent`). Each call runs a separate child Pi with
- * a fresh context (./runtime.ts) that can be steered while it runs (./steer.ts).
- * The host protocol is in ../PROTOCOL.md; the sources and licenses in ../SOURCE.md.
- *
- * In a subagent's own process tree (POLYFORGE_SUBAGENT=1, set for every child) the extension registers nothing:
- * a subagent never starts or steers agents, even through a `pi -e …` it runs in bash.
+ * The subagent tools of a native Pi session. The Polyforge host loads it with `pi -e` and never installs it into
+ * `~/.pi/agent` (../PROTOCOL.md); sources and licenses are in ../SOURCE.md. In a subagent's own process tree
+ * (POLYFORGE_SUBAGENT=1) it registers nothing: a subagent never starts or steers agents, even through a `pi -e …` it
+ * runs in bash.
  */
 
 import { sendHandshake, sessionIdOf } from '../common.ts';
@@ -21,10 +16,10 @@ import { STEER_MAX_BYTES, STEER_TOOL_NAME } from './steer.ts';
 import { MAX_INPUT_BYTES, MAX_INPUT_FILES } from './input.ts';
 
 export { RESULT_TOOL_NAME };
-/** The tools the handshake names, in this order (the host's list in pi-extensions.ts). */
+/** In the order of the host's list (pi-extensions.ts). */
 export const SUBAGENT_TOOLS = [AGENT_TOOL_NAME, STEER_TOOL_NAME, RESULT_TOOL_NAME] as const;
 
-/** The tool description's list of types, read when the extension loads (PROTOCOL.md §10). */
+/** For the tool description, read when the extension loads. */
 const TYPE_LINE_MAX = 300;
 function typeLines(root: string, step: boolean): string[] {
   const catalog = loadProfiles(root, step);
@@ -39,10 +34,7 @@ function typeLines(root: string, step: boolean): string[] {
   ];
 }
 
-/**
- * Registers the tools and the lifecycle on `pi`; the options are for tests. Returns undefined, registering nothing,
- * inside a subagent (`env[POLYFORGE_SUBAGENT] === '1'`; `env` defaults to this process's).
- */
+/** Undefined, registering nothing, inside a subagent. The options are for tests. */
 export function registerSubagents(pi: PiApi, options: Omit<SubagentsOptions, 'pi'> & { hostEnv?: NodeJS.ProcessEnv } = {}): Subagents | undefined {
   const { hostEnv = process.env, ...rest } = options;
   if (hostEnv[SUBAGENT_ENV] === '1') return undefined;

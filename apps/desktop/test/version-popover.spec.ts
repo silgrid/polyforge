@@ -6,7 +6,6 @@ import { signIn } from './page-fixture.ts';
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const panel = (page: Page) => page.getByRole('dialog', { name: 'Polyforge', exact: true });
 const row = (page: Page, label: string) => panel(page).locator('.pf-version-row').filter({ hasText: label });
-/** Whether focus is inside the version popover. */
 const focusInside = (page: Page) => page.evaluate(() => Boolean(document.activeElement?.closest('.pf-version')));
 
 test.beforeEach(async ({ page, request }) => {
@@ -25,7 +24,7 @@ async function closed(page: Page, trigger: Locator) {
   await expect(trigger).toHaveAttribute('aria-expanded', 'false');
 }
 
-/** Tab through the popover and out of it: focus moves on to the next control, and the popover closes. */
+/** Focus moves on to the next control, and the popover closes. */
 async function tabOut(page: Page, trigger: Locator) {
   await page.keyboard.press('Tab');
   expect(await focusInside(page)).toBe(true);
@@ -38,7 +37,6 @@ async function tabOut(page: Page, trigger: Locator) {
 test('the brand\'s version popover closes on a click outside, its button, Tab, Esc, the terminal and the window losing focus', async ({ page }) => {
   await signIn(page);
   const trigger = rail(page).locator('.shell-brand-button');
-  // A click on the session area, on the toolbar, and on another panel's button.
   await open(page, trigger);
   await expect(row(page, '应用版本')).toHaveCount(0);
   await expect(row(page, '当前主机版本').locator('code')).toHaveText('0.3.0-dev.19');
@@ -50,20 +48,17 @@ test('the brand\'s version popover closes on a click outside, its button, Tab, E
   await open(page, trigger);
   await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '终端', exact: true }).click();
   await closed(page, trigger);
-  // A click into the terminal, which takes focus into its own textarea.
+  // The terminal takes focus into its own textarea.
   const shell = page.getByRole('complementary', { name: '终端', exact: true });
   await expect(shell.getByRole('status')).toHaveText('已连接');
   await open(page, trigger);
   await shell.locator('.xterm-screen').click();
   await closed(page, trigger);
-  // Its button again.
   await open(page, trigger);
   await trigger.click();
   await closed(page, trigger);
-  // Tab moves focus out of it.
   await open(page, trigger);
   await tabOut(page, trigger);
-  // Esc hands focus back to its button.
   await open(page, trigger);
   await panel(page).getByRole('button', { name: '复制当前主机版本', exact: true }).focus();
   await page.keyboard.press('Escape');
@@ -73,7 +68,6 @@ test('the brand\'s version popover closes on a click outside, its button, Tab, E
   await open(page, trigger);
   await page.evaluate(() => window.dispatchEvent(new Event('blur')));
   await closed(page, trigger);
-  // A click on its own text keeps it open.
   await open(page, trigger);
   await panel(page).locator('.pf-version-head h2').click();
   await expect(panel(page)).toBeVisible();
@@ -104,7 +98,7 @@ test('under the brand it starts at the brand\'s left edge and keeps 8 px inside 
     const drawer = page.getByRole('button', { name: '会话导航', exact: true });
     if (await drawer.isVisible()) await drawer.click();
     for (const left of [40, viewport.width - 60]) {
-      // The brand moved to where it stands: near the left edge, then near the right one, where the window clamps it.
+      // The brand moved near the left edge, then near the right one, where the window clamps the popover.
       await trigger.evaluate((node, at) => { Object.assign((node as HTMLElement).style, { position: 'fixed', left: `${at}px`, top: '60px', zIndex: '1000' }); }, left);
       await open(page, trigger);
       const button = (await trigger.boundingBox())!;

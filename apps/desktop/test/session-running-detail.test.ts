@@ -49,7 +49,6 @@ test('a log grows at its end from each tail and at its start from each read back
   // A newer tail overlapping what was read keeps the bytes before it, then the tail.
   log = mergeLog(log, excerpt('庚辛\n壬癸\n', 26, 40));
   assert.deepEqual(log, { text: '甲乙丙丁\nline 2\n戊己庚辛\n壬癸\n', start: 0, end: 40, total: 40 });
-  // The same tail again changes nothing.
   assert.deepEqual(mergeLog(log, excerpt('壬癸\n', 33, 40)), log);
 });
 
@@ -86,8 +85,7 @@ test('a sub-agent\'s session reads its prompts, replies and tool rows for that a
   assert.equal(backgroundTranscript({ agentId: 'a-1', subagentType: '../x', context: { messages: [] } }, 'a-1')?.subagentType, undefined);
 });
 
-// The host's side of the same contract (packages/session/src/pi-background.ts), read from a Pi extension's data under a
-// scratch HOME: what the page parses and stitches together is what the host serves.
+// The host's side of the same contract, over a scratch HOME: what the page stitches together is what the host serves.
 test('the host\'s log pages, read back from the tail, stitch into the whole log, multi-byte text included', async () => {
   const { mkdtemp, mkdir, writeFile, appendFile, rm } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
@@ -115,7 +113,6 @@ test('the host\'s log pages, read back from the tail, stitch into the whole log,
       log = mergeLog(log, page);
     }
     assert.equal(log.text, full);
-    // The log grows; the next tail continues it.
     await appendFile(join(dir, 'log'), '新的一行 ✓\n');
     log = mergeLog(log, await read());
     assert.equal(log.text, `${full}新的一行 ✓\n`);

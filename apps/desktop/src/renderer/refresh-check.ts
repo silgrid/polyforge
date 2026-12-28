@@ -1,6 +1,6 @@
 import { phoneShell, unsentKinds } from '@polyforge/ui/kit/browser';
 
-/** A part of the page that must be saved or done before a host-page refresh can safely reload it. */
+/** A part of the page that must be saved or done before a refresh can safely reload it. */
 export type RefreshParticipant = {
   id: string;
   dirty(): boolean;
@@ -8,7 +8,7 @@ export type RefreshParticipant = {
 
 const participants = new Map<string, RefreshParticipant>();
 
-/** Registers a participant; repeated ids share one slot and the returned unregister is idempotent. */
+/** Repeated ids share one slot; unregistering twice is harmless. */
 export function registerRefreshParticipant(p: RefreshParticipant): () => void {
   participants.set(p.id, p);
   return () => {
@@ -27,7 +27,7 @@ const labelsOf = (rows: readonly RefreshParticipant[]) => [...new Set(rows.map(p
 export type RefreshReady = { ok: true } | { ok: false; reason: string; parts: string[] };
 
 let leaving = false;
-/** Reloads the page without asking: the user was just told what it loses. */
+/** Without asking: the user was just told what it loses. */
 export function reloadAnyway() {
   leaving = true;
   location.reload();
@@ -41,7 +41,6 @@ if (typeof window !== 'undefined') {
   });
 }
 
-/** Blocks a refresh while anything has unsaved changes, and names it. */
 export async function prepareRefresh(): Promise<RefreshReady> {
   const dirty = [...participants.values()].filter(dirtyOf);
   if (!dirty.length) return { ok: true };

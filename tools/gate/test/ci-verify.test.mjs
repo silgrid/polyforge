@@ -1,5 +1,3 @@
-// ci-verify.test.mjs: pf CI's gate-verify job (tools/gate/ci-verify.mjs) against a stand-in for the GitHub API: red
-// for no result, a changed one and another commit's; green for a valid one, also when it is posted while the job waits.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -11,7 +9,7 @@ import { C1, C2, gateDir, keys, signed, tempDir } from './helpers.mjs';
 
 const k = keys();
 
-/** A fake API: GET /repos/o/r/commits/<sha>/comments answers comments[sha]; every request's authorization is kept. */
+/** Answers comments[sha]; every request's authorization is kept. */
 async function fakeApi(t) {
   const api = { comments: {}, auth: [] };
   const server = createServer((req, res) => {

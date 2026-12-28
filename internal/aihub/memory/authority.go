@@ -1,13 +1,6 @@
-// Package memory is the v1 Core-side memory store: FTS5-trigram search
-// over memories kept entirely in the Core database.
-//
-// Each memory is one memories row whose content column holds the stored
-// document — a YAML frontmatter block mirroring the row's columns, then
-// the body verbatim. content_sha and content_len describe that document;
-// search reads the memory_fts row written in the same transaction
-// (delete-then-insert). Semantics of the search face are ported from the
-// pilot-validated v0 implementation (design authority
-// 06-memory-search.md).
+// Package memory is the memory store: one memories row per memory, whose content
+// column holds the stored document (a YAML frontmatter block, then the body
+// verbatim), and an FTS5-trigram index over the bodies.
 package memory
 
 import (
@@ -22,7 +15,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// APIError mirrors the other aihub packages.
 type APIError struct {
 	Code   string
 	Reason string
@@ -40,17 +32,12 @@ func errf(code, reason, format string, args ...any) *APIError {
 	return &APIError{Code: code, Reason: reason, Detail: fmt.Sprintf(format, args...)}
 }
 
-// Visibility tiers (06 §6; membership-first filtering is the server's).
 var visibilities = map[string]bool{"admin": true, "private": true, "project": true, "public": true, "team": true}
 
-// typeKinds is the memory type namespace: a type is kind or kind.name,
-// its kind (before the first dot) one of these. This var is the one
-// authority; docs that list the kinds mirror it and
-// change with it.
+// typeKinds is the memory type namespace: a type is kind or kind.name. The docs
+// that list the kinds must change with it.
 var typeKinds = []string{"experience", "fact", "doc", "rule", "methodology"}
 
-// checkType refuses a type outside the namespace with MEM-400 naming the
-// rejected type and the valid kinds.
 func checkType(typ string) error {
 	if typ == "" {
 		return errf(api.ErrMemBadInput, "", "type required")
@@ -63,11 +50,10 @@ func checkType(typ string) error {
 	return nil
 }
 
-// maxContentBytes is the MEM-413 body limit (≤ 1 MiB).
 const maxContentBytes = 1 << 20
 
-// frontmatter is the §4.2 field set, one-to-one mirror of the memories
-// columns, serialized in this exact order (deterministic document bytes).
+// frontmatter mirrors the memories columns; it is serialized in this exact
+// order, so the document bytes are deterministic.
 type frontmatter struct {
 	ID             string   `yaml:"id"`
 	Type           string   `yaml:"type"`
@@ -83,9 +69,8 @@ type frontmatter struct {
 	UpdatedAt      string   `yaml:"updated_at"`
 }
 
-// splitFrontmatter splits a stored document at its leading YAML
-// frontmatter block. A leading "---" that never closes is a thematic
-// break, not frontmatter: the whole content is the body.
+// splitFrontmatter splits a stored document at its leading frontmatter block. A
+// leading "---" that never closes is a thematic break: the whole is the body.
 func splitFrontmatter(content string) (fmBlock, body string, ok bool) {
 	if !strings.HasPrefix(content, "---\n") {
 		return "", content, false
@@ -102,11 +87,8 @@ func splitFrontmatter(content string) (fmBlock, body string, ok bool) {
 	return content[4:end], rest, true
 }
 
-// Body answers the memory body of a stored document: the
-// leading frontmatter block and its closing delimiter line are dropped,
-// everything after is returned verbatim (a "---" line inside the body is
-// content, never a second delimiter). A document without a closed
-// frontmatter block is all body.
+// Body answers the body of a stored document, verbatim: a "---" line inside it
+// is content.
 func Body(raw []byte) string {
 	_, body, ok := splitFrontmatter(string(raw))
 	if !ok {
@@ -116,7 +98,6 @@ func Body(raw []byte) string {
 	return strings.TrimPrefix(body, "\n")
 }
 
-// parseFrontmatterBlock parses a frontmatter block into a generic map.
 func parseFrontmatterBlock(block string) (map[string]any, error) {
 	var raw map[string]any
 	if err := yaml.Unmarshal([]byte(block), &raw); err != nil {
@@ -128,7 +109,6 @@ func parseFrontmatterBlock(block string) (map[string]any, error) {
 	return raw, nil
 }
 
-// buildDocument renders the stored document: frontmatter, then body.
 func buildDocument(fm *frontmatter, body string) (string, error) {
 	y, err := yaml.Marshal(fm)
 	if err != nil {
@@ -145,9 +125,8 @@ func buildDocument(fm *frontmatter, body string) (string, error) {
 	return sb.String(), nil
 }
 
-// extractBody derives the searchable text (06 §5.1): strip frontmatter,
-// drop structural '#','*','_','>' from regular lines; fenced and indented
-// code blocks stay verbatim.
+// extractBody derives the searchable text: markdown markers are dropped, while
+// fenced and indented code blocks stay verbatim.
 func extractBody(content string) string {
 	_, body, _ := splitFrontmatter(content)
 	var sb strings.Builder

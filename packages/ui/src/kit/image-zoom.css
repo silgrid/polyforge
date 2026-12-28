@@ -1,5 +1,4 @@
-/* The image zoom (ImageZoom.tsx), after pi-web's ImagePreview (pi-web/app/globals.css .image-preview-*): a full-window
-   modal over a dark scrim, the toolbar at the top right. The stage's padding is the frame the image fits into. */
+/* The stage's padding is the frame the image fits into. */
 .image-zoom-trigger {
   display: inline-block;
   max-width: 100%;
@@ -37,7 +36,7 @@
   overflow: hidden;
   padding: max(64px, calc(env(safe-area-inset-top) + 60px)) max(16px, env(safe-area-inset-right))
     max(16px, var(--pf-safe-bottom)) max(16px, env(safe-area-inset-left));
-  /* Every touch is the zoom's own: pan and pinch, not the page's scroll or zoom. */
+  /* Pan and pinch are the zoom's own, not the page's scroll or zoom. */
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
@@ -60,7 +59,7 @@
 }
 .image-zoom-stage[data-zoomed] .image-zoom-image { cursor: inherit; }
 .image-zoom-image[data-loading] { visibility: hidden; }
-/* A picture (an SVG): its own size until the view places it, on the surface its card shows it on, as its theme draws it
+/* An SVG has its own size until the view places it, on the surface its card shows it on, as its theme draws it
    (currentColor). */
 .image-zoom-picture {
   width: max-content;
@@ -119,5 +118,5 @@
   transform: translateX(-50%);
 }
 
-/* The Mac app's inset title bar drags the window from the top bar: not while the zoom covers it (app-shell.css:30). */
+/* The Mac app's inset title bar drags the window from the top bar: not while the zoom covers it. */
 :root[data-titlebar='inset']:has(.image-zoom[open]) :is(.shell-topbar, .shell-brand) { -webkit-app-region: no-drag; }

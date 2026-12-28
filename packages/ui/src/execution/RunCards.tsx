@@ -12,7 +12,6 @@ export const cardTitle = (row: CardRow) => isTask(row)
 /** A ticket that has run on this host has its butler's conversation; one that has not, and a task, have none. */
 export const hasConversation = (row: CardRow) => !isTask(row) && row.group !== 'queue';
 
-/** ← and → move between the buttons of one row. */
 export function moveInRow(event: ReactKeyboardEvent<HTMLElement>) {
   const move = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
   if (!move || !(event.target instanceof HTMLButtonElement)) return;
@@ -21,12 +20,10 @@ export function moveInRow(event: ReactKeyboardEvent<HTMLElement>) {
   if (next) { event.preventDefault(); next.focus(); }
 }
 
-/** One group of cards in a row that scrolls sideways (a phone: a grid); a group without cards shows nothing. */
 export function CardGroup({ value, label, lines, labels, pressed, expanded, onOpen }: {
   value: string; label: string; lines: readonly WaitingLine[]; labels: WorkLabels;
   /** The card whose conversation stands under the cards; absent on a phone, where it is a page of its own. */
   pressed?: string;
-  /** The card whose detail is open beside the panel. */
   expanded?: string;
   onOpen: (line: WaitingLine) => void;
 }) {

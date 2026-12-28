@@ -1,13 +1,7 @@
 package server
 
-// notes.go: the run-note doors (core/notes.go).
-//
-// Reachability (AGENTS.md): the two writes — add and mark — are signed
-// machine routes the work item's session holder calls; a step agent holds
-// no AIHub key and no machine key and reaches them only through its
-// station, which takes the work item from the step's own token. The reads
-// are Bearer routes a step agent cannot reach either: the CLI refuses `pf file` inside a step and the station's
-// `/aihub` proxy refuses a step or task token.
+// Run notes. Reachability: a step agent writes and lists only its own work item's,
+// through its station, which takes the work item from the step's own token.
 
 import (
 	"net/http"
@@ -16,9 +10,7 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// noteWriteGrant authorizes a signed note write: the machine's operator
-// writes the work item's project, which is live (the session holder is
-// checked in the write's own transaction).
+// noteWriteGrant: the session holder is checked in the write's own transaction.
 func (s *Server) noteWriteGrant(idn *identity, ref string) (*wiGrant, error) {
 	g, err := s.resolveWIGrant(idn, ref)
 	if err != nil {
@@ -30,8 +22,7 @@ func (s *Server) noteWriteGrant(idn *identity, ref string) (*wiGrant, error) {
 	return g, s.refuseDeactivated(g.projectID)
 }
 
-// hAddNote: 201 with a new note, 200 with the note its dedup already
-// stored.
+// hAddNote answers 201 for a new note, 200 for the one its dedup already stored.
 func (s *Server) hAddNote(w http.ResponseWriter, r *http.Request, idn *identity, m machineAuth) error {
 	g, err := s.noteWriteGrant(idn, r.PathValue("id"))
 	if err != nil {
@@ -83,8 +74,7 @@ func (s *Server) hWorkItemNotes(w http.ResponseWriter, r *http.Request, idn *ide
 	return reply(w, http.StatusOK, list)
 }
 
-// hGetNote reads one note for whoever reads its work item; anyone else
-// gets the missing-note answer.
+// hGetNote answers the missing-note error to whoever does not read its work item.
 func (s *Server) hGetNote(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	nid := r.PathValue("nid")
 	wi, err := s.WIs.NoteWorkItem(nid)
@@ -105,8 +95,7 @@ func (s *Server) hGetNote(w http.ResponseWriter, r *http.Request, idn *identity)
 	return reply(w, http.StatusOK, n)
 }
 
-// hListNotes narrows to the caller's readable projects before anything
-// else; an unreadable project answers an empty list, like a missing one.
+// hListNotes answers an unreadable project with an empty list, like a missing one.
 func (s *Server) hListNotes(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	q := r.URL.Query()
 	readable, err := s.readableProjects(idn)

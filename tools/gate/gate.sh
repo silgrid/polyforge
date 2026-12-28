@@ -1,19 +1,12 @@
 #!/usr/bin/env bash
-# gate.sh: the local gate, the repository's one full verification. It runs on the checkout it lives in (HEAD, clean):
-# the groups of tools/gate/groups.tsv, whose queue rows run first and serially and whose lane rows then run in
-# parallel; each item records its own exit code and the main process merges them in the table's order. A group whose
-# fingerprint an earlier passing run of this host already holds is taken from that run's record. A full run writes
-# one record, GATE_RECORDS/<commit>.txt (the release kit's format: its verify step reuses the G8 checks of it per
-# check), and signs a result of it with the release signing key, GATE_RECORDS/<commit>.result
-# (tools/gate/result.mjs). README.md says what each group runs. After the lanes, the red tests of an item are rerun
-# alone (lib/rerun.sh): one that passes 20 times is flaky, 0 for an ordinary gate and a failure for --release.
+# The local gate, the repository's one full verification, on the checkout it lives in (HEAD, clean). README.md: what each
+# group runs. A full run writes one signed record, GATE_RECORDS/<commit>.txt and .result.
 # Usage: gate.sh [--release] [--no-reuse] [--base REV] [--out DIR] [--groups G,G...]
-#   --release   also the groups marked release (a result the release kit accepts must have them)
-#   --no-reuse  every group runs (and is recorded)
+#   --release   also the groups marked release; a flaky test then fails the run
+#   --no-reuse  every group runs, whatever an earlier passing run of this host holds
 #   --base REV  the change's base for diff --check (default: the merge base with origin/main, else HEAD^1)
 #   --out DIR   logs and scratch (default SCRATCH/sessions/<UTC>-gate-<commit>)
 #   --groups    only these groups (prep always first): a partial run, no record and no signature
-# Exit 0 when every item of the run is 0, and with --release none is flaky.
 set -uo pipefail
 GATE=$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd -P)
 # shellcheck source=../release/lib/env-settings.sh
@@ -53,9 +46,8 @@ out=${out:-$SESSIONS/$(date -u +%Y%m%dT%H%M%SZ)-gate-${commit:0:12}}
 install -d -m 0700 "$out" || exit 2
 out=$(cd "$out" && pwd -P)
 
-# The gate host is a polyforge host itself: its station's settings (PF_STATION_*, the daemon socket) never reach a
-# test. PF_STATION_STATE names an empty directory of this run instead, so a station a suite starts with the inherited
-# environment writes there and not into the live state; anything found in it at the end fails the run.
+# The gate host is a polyforge host itself: its station's settings never reach a test. PF_STATION_STATE names an empty directory
+# instead, so a station a suite starts does not write into the live state; anything found in it at the end fails the run.
 while IFS= read -r name; do unset "$name"; done < <(compgen -e | grep -E '^(PF_STATION_.*|PF_DAEMON_SOCKET)$')
 inherited_state=$out/inherited-station-state
 install -d -m 0700 "$inherited_state" || exit 2
@@ -72,9 +64,8 @@ if [[ -n $only ]]; then
   for g in ${only//,/ }; do [[ " ${all[*]} " == *" $g "* ]] || { echo "gate.sh: no group $g in groups.tsv" >&2; exit 2; }; done
 fi
 
-# The record's toolchain lines are the release's (common.sh points PLAYWRIGHT_BROWSERS_PATH at the release's browsers,
-# as its verify step does, so verify reuses G8's checks); the items outside G8 (which sets it again) run with the
-# host's own browsers, as a developer's run of the same suites does.
+# The record's toolchain lines are the release's, browsers path included, so the release's verify reuses G8's checks. The items
+# outside G8 (which sets it again) run with the host's own browsers.
 release_browsers=$PLAYWRIGHT_BROWSERS_PATH
 unset PLAYWRIGHT_BROWSERS_PATH
 GATE_NODE=$(node -e 'process.stdout.write(process.execPath)')

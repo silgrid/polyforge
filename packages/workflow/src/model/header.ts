@@ -35,7 +35,7 @@ function owe(value: unknown) {
   return ['file', 'handoff', 'evidence'].includes(key) && text(name);
 }
 
-/** One owes or done entry as `kind:name`, whichever way the author wrote it. */
+/** As `kind:name`, whichever way the author wrote it. */
 export function oweKey(item: LaneOwe) {
   const [kind, name] = typeof item === 'string' ? [item.slice(0, item.indexOf(':')), item.slice(item.indexOf(':') + 1)] : Object.entries(item)[0]!;
   return `${kind}:${name.trim()}`;
@@ -55,7 +55,7 @@ export function parseHeader(md: string, name?: string): LaneHeader {
   return readHeader(md, name, false);
 }
 
-/** An edit copy's header: checked as `parseHeader` does, but the summary and the steps may still be empty, as a new copy starts. */
+/** Checked as `parseHeader` does, but the summary and the steps may still be empty, as a new copy starts. */
 export function parseCopyHeader(md: string, name?: string): LaneHeader {
   return readHeader(md, name, true);
 }

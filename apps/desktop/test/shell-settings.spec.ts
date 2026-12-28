@@ -3,8 +3,7 @@ import { expect, test } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 import { goToSettings } from './settings-nav.ts';
 
-// The built page as a host serves it, under index.html's CSP: the Shell panel's terminal (the fixture's fake one) and
-// 设置 → 界面 → 终端, wired through App and saved in the host's client state.
+// The built page as a host serves it, under index.html's CSP; the terminal is the fixture's fake one.
 
 test('the built page draws the terminal\'s cursor under its CSP, and 设置 → 界面 → 终端 applies to it and saves on the host', async ({ page, request }, info) => {
   // A font size saved earlier on this host.
@@ -33,7 +32,6 @@ test('the built page draws the terminal\'s cursor under its CSP, and 设置 → 
   expect(await cursor.evaluate(cell => cell.getBoundingClientRect().width)).toBeGreaterThan(4);
   await expect.poll(() => cursor.evaluate(cell => getComputedStyle(cell).backgroundColor)).toBe('rgb(139, 186, 255)');
 
-  // Changed while the terminal shows, a setting applies at once.
   await page.getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   await goToSettings(page, '终端');
@@ -46,7 +44,6 @@ test('the built page draws the terminal\'s cursor under its CSP, and 设置 → 
   await settings.getByRole('radio', { name: '下划线' }).check();
   await expect.poll(fontSize).toBe('17px');
   await expect.poll(saved).toMatchObject({ terminalFontSize: 17, terminalCursorStyle: 'underline' });
-  // The preview under them shows the same.
   await expect(preview).toHaveCSS('font-size', '17px');
   await expect(preview.locator('i')).toHaveAttribute('data-cursor', 'underline');
   await expect(preview).toHaveCSS('background-color', await page.locator('.xterm-viewport, .xterm-scrollable-element').first().evaluate(node => getComputedStyle(node).backgroundColor));
@@ -68,7 +65,7 @@ test('the built page draws the terminal\'s cursor under its CSP, and 设置 → 
   await expect.poll(() => columns.at(-1)).toBeGreaterThan(at17);
   await expect(cursor).toHaveClass(/xterm-cursor-underline/);
 
-  // The page fits the dialog at 1280x800, its custom font field included (as settings.spec.ts checks every page).
+  // At 1280x800, its custom font field included (settings.spec.ts checks every page like this).
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, '终端');
   await settings.getByRole('combobox', { name: '字体', exact: true }).selectOption('custom');

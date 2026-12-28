@@ -1,9 +1,5 @@
 package test
 
-// The documentation set under docs/: docs/upgrade.md is append-only, the
-// pages are English and carry no private address, and the in-tree pointers
-// name them where they are.
-
 import (
 	"crypto/sha256"
 	"encoding/hex"
@@ -19,9 +15,6 @@ import (
 	"github.com/silgrid/polyforge/internal/docfrag"
 )
 
-// w254Pages is the new/moved doc set (the spec's destinations; the page
-// names are the plan's choice, pinned here so the acceptance bar is
-// concrete). README.md is the landing page they hang off.
 var w254Pages = []string{
 	"docs/concepts.md",
 	"docs/install.md",
@@ -38,26 +31,16 @@ var w254Pages = []string{
 	"docs/reference/release.md",
 }
 
-// w254PureEnglishPages are the pages of the set that are pure English
-// by design: operator-facing pages that quote none of the zh workflow
-// vocabulary (the reference pages legitimately carry it — 「过目通过」,
-// `## 分析` — and stay under the 25% bar above). For these the bar is
-// total: no CJK codepoint anywhere (Chinese
-// passages passed the 25% ratio at 1.2%, so the ratio alone never
-// catches a stray insert).
+// Pages that quote none of the Chinese workflow vocabulary, so no CJK at all: the 25% ratio the other pages get
+// misses a stray insert.
 var w254PureEnglishPages = []string{
 	"docs/getting-started.md",
 }
 
-// w254CJKRe matches any CJK codepoint: the CJK blocks (radicals
-// through Yi, the CJK punctuation 「」、。 among them), the
-// compatibility ideographs and the fullwidth/halfwidth forms (the
-// CJK passages use （） ，；：). An em dash (U+2014) is not
-// CJK and stays legal.
+// The CJK blocks with their punctuation, the compatibility ideographs, the full- and half-width forms. An em
+// dash is not CJK.
 var w254CJKRe = regexp.MustCompile(`[\x{2e80}-\x{9fff}\x{f900}-\x{faff}\x{ff00}-\x{ffef}]`)
 
-// w254Root answers the repo root (this package's cwd is the repo's
-// test/ dir).
 func w254Root(t *testing.T) string {
 	t.Helper()
 	root, err := filepath.Abs("..")
@@ -67,8 +50,6 @@ func w254Root(t *testing.T) string {
 	return root
 }
 
-// w254Read answers a repo-relative file's body, failing on the named
-// path.
 func w254Read(t *testing.T, rel string) string {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(w254Root(t), rel))
@@ -78,10 +59,6 @@ func w254Read(t *testing.T, rel string) string {
 	return string(raw)
 }
 
-// w254Page answers one doc-set page's body, failing on the deliverable
-// itself when absent or empty — the doc set is this work item's
-// deliverable, and every page-content scenario's first assertion is
-// that the page exists.
 func w254Page(t *testing.T, rel string) string {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(w254Root(t), rel))
@@ -94,34 +71,22 @@ func w254Page(t *testing.T, rel string) string {
 	return string(raw)
 }
 
-// w254Norm answers the whitespace-normalized body (a wrapped sentence
-// still matches).
+// A wrapped sentence must still match.
 func w254Norm(body string) string {
 	return regexp.MustCompile(`\s+`).ReplaceAllString(body, " ")
 }
 
-// w254UpgradePrefixLen and w254UpgradePrefixSHA256 pin docs/upgrade.md's
-// frozen prefix: its first bytes, the whole file as dev.31
-// began (every section through the dev.30 one closing the dev.28
-// rollback window). An append never moves them. They move only when a
-// section inside the prefix that no tag includes yet is corrected in place
-// (AGENTS.md, coupled obligations): in that same commit, re-pinned to the
-// whole file as the commit leaves it.
+// docs/upgrade.md's frozen prefix. An append never moves it; it moves only when a section no tag includes yet is
+// corrected in place, in that same commit, re-pinned to the whole file as the commit leaves it.
 const (
 	w254UpgradePrefixLen    = 160723
 	w254UpgradePrefixSHA256 = "ba3a619ec9814e1fd08b691e5f8f056c61fd439bc69e9b3af0d5271518422af9"
 )
 
-// w254UpgradeSectionRe matches the heading every section appended to
-// docs/upgrade.md opens with: `## v` and the version's first digit (the
-// version itself is the upgrade section version test's concern).
+// The version itself is the upgrade section version test's concern.
 var w254UpgradeSectionRe = regexp.MustCompile(`^## v[0-9]`)
 
-// w254UpgradeAppendOnly answers why raw is not docs/upgrade.md's frozen
-// prefix followed only by whole sections, or "" when it is: the prefix's
-// bytes unchanged (a rewritten, inserted or deleted byte changes its
-// length or sha256), and past it either nothing or a `## v` heading as
-// the first non-blank line, with every later `## ` heading a `## v` one.
+// Answers why raw is not the frozen prefix followed only by whole sections, "" when it is.
 func w254UpgradeAppendOnly(raw []byte) string {
 	if len(raw) < w254UpgradePrefixLen {
 		return fmt.Sprintf("docs/upgrade.md is %d bytes, shorter than its frozen %d-byte prefix — an existing byte was deleted (append-only: a change adds whole sections at the end and removes nothing)", len(raw), w254UpgradePrefixLen)
@@ -154,13 +119,6 @@ func w254UpgradeAppendOnly(raw []byte) string {
 	return ""
 }
 
-// TestDocSetUpgradeAppendOnly: docs/upgrade.md — per-version upgrade
-// records, append-only history — keeps its frozen prefix byte-identical
-// and grows only by whole sections at its end, so appending a section
-// changes nothing here. The file starts at the first public release, v0.2.0: it was
-// replaced once, by owner ruling, when the public line began, and has
-// been append-only from that section on. The file is only routed to, from
-// the install ops page and the README landing page.
 func TestDocSetUpgradeAppendOnly(t *testing.T) {
 	// The file as a release assembles it: its fragments are sections too.
 	assembled, err := docfrag.Compose(w254Root(t), "docs/upgrade.md")
@@ -179,11 +137,6 @@ func TestDocSetUpgradeAppendOnly(t *testing.T) {
 	}
 }
 
-// TestDocSetUpgradeAppendOnlyShapes: the check over in-memory copies of the
-// file's frozen prefix — one or two sections appended pass; a rewritten
-// old byte, a section inserted mid-file, a deleted section, text added to
-// the last section without a heading, a blank-only tail and a `## `
-// heading without a version past the prefix fail.
 func TestDocSetUpgradeAppendOnlyShapes(t *testing.T) {
 	raw := w254Read(t, "docs/upgrade.md")
 	if len(raw) < w254UpgradePrefixLen {
@@ -223,14 +176,8 @@ func TestDocSetUpgradeAppendOnlyShapes(t *testing.T) {
 	}
 }
 
-// w254PrivateIPRe matches an RFC1918 private IPv4 literal — the class
-// of internal identifier the public-tree scrub removed; no doc example
-// may carry one.
 var w254PrivateIPRe = regexp.MustCompile(`\b(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})\b`)
 
-// TestDocSetNewDocsClean: every new/moved page (and the README landing
-// page) is English-only, and no example carries an internal identifier
-// (a private-network IP literal; the public tree stays clean).
 func TestDocSetNewDocsClean(t *testing.T) {
 	for _, p := range append(append([]string{"README.md"}, w254Pages...), "docs/user-guide.md") {
 		body := w254Page(t, p)
@@ -257,11 +204,6 @@ func TestDocSetNewDocsClean(t *testing.T) {
 	}
 }
 
-// TestDocSetInTreePointersFollowMoves: the in-tree surfaces that pointed
-// at the moved README sections point at the new locations — the CLI's
-// extension-point strings (`pf help extensions` names docs/extending.md),
-// the skill's extensions fragment, the lanes' budget references,
-// and the design reference's contributing pointer.
 func TestDocSetInTreePointersFollowMoves(t *testing.T) {
 	var stale []string
 	if cli := w254Read(t, "apps/pf/src/kernel/command.ts"); !strings.Contains(cli, "docs/extending.md") {
@@ -285,9 +227,6 @@ func TestDocSetInTreePointersFollowMoves(t *testing.T) {
 	if len(stale) > 0 {
 		t.Fatalf("every in-tree inbound link must follow the moved content to its new location — stale pointers:\n%s", strings.Join(stale, "\n"))
 	}
-	// the wired surface, driven for real: `pf help extensions` — the
-	// discovery chain chat → skill → help → docs — names the new
-	// extension-point home.
 	out, err := exec.Command(filepath.Join(v1Bins(t), "pf"), "help", "extensions").Output()
 	if err != nil {
 		t.Fatalf("pf help extensions: %v", err)

@@ -8,9 +8,7 @@ const everyone = ['none', 'user', 'device', 'step', 'task', 'butler'] as const;
 // step and task agents never reach it.
 const noAgents = ['none', 'user', 'device', 'butler'] as const;
 
-// The page client's operations (wire/client/page-client.ts): named so its calls expand them through client(transport)
-// (client.ts) instead of hand-written paths. Every row also sits in httpOps below, the table a page request is checked
-// against (kit/requests pageFetch).
+// The page client calls these by name. Each also sits in httpOps below, the table a page request is checked against.
 export const pageAuth = {
   read: op('http', 'GET /api/web-auth', everyone),
   signIn: op('http', 'POST /api/web-auth', everyone),

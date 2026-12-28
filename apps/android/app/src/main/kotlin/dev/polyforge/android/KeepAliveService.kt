@@ -15,12 +15,9 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 
 /**
- * 「后台保持连接」 (default off): while the setting is on, a foreground service with a persistent notification keeps the
- * process (and so the page's connections, the alert polling and the embedded node when it runs) running in the
- * background; TsLifecycle then never closes the node. Type specialUse (Android 14+ needs a type; none of
- * the fixed types fits a userspace Tailscale node without VpnService, and specialUse has no daily time limit unlike
- * dataSync). Started only from the foreground (sync() from the Activity / settings), stopped by the setting or by
- * the notification's 「停止」.
+ * 「后台保持连接」 (default off): keeps the process, and so the page's connections, the alert polling and the embedded node,
+ * running in the background; TsLifecycle then never closes the node. Type specialUse: Android 14+ needs a type, none of
+ * the fixed ones fits a userspace Tailscale node without VpnService, and unlike dataSync it has no daily time limit.
  */
 class KeepAliveService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
@@ -64,10 +61,10 @@ class KeepAliveService : Service() {
         const val NOTIFICATION_ID = 17
         const val ACTION_STOP = "dev.polyforge.android.KEEP_ALIVE_STOP"
         @Volatile var running = false; private set
-        /** Main thread: the service started or stopped (settings screen, TsLifecycle). */
+        /** Main thread. */
         @Volatile var onChanged: () -> Unit = {}
 
-        /** Starts or stops the service to match the setting; call from the foreground only. */
+        /** Call from the foreground only. */
         fun sync(ctx: Context, wanted: Boolean) {
             val i = Intent(ctx, KeepAliveService::class.java)
             if (wanted && !running) {

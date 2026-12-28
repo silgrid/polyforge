@@ -1,6 +1,4 @@
 // carries: apps/station/src/faces/files.ts packages/files/src/www.ts apps/station/src/station.ts packages/files/src/preview.ts
-// Static files: /files/<workspace>/<path> of a registered workspace's www/, served on the preview origin alone behind
-// the host login, read-only, never a listing, never a path out of www/.
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -37,7 +35,6 @@ async function station(t: TestContext, env: Record<string, string> = { PF_STATIO
   await writeFile(join(demo, 'outside.txt'), 'outside www');
   await symlink(join(demo, 'outside.txt'), join(www, 'report', 'out.txt'));
   await symlink(join(www, 'report', 'assets', 'a.css'), join(www, 'report', 'in.css'));
-  // Another workspace whose www/ is a symlink out of it.
   const other = join(workspace, 'other');
   await mkdir(other);
   await symlink(demo, join(other, 'www'));
@@ -71,12 +68,10 @@ test('a page of www/ opens on the preview origin with its relative assets; a fol
   const head = await at('/files/demo/report/', {}, 'HEAD');
   assert.equal(head.status, 200);
   assert.equal(head.text, '');
-  // A folder without its slash gets one, so its page's relative links resolve under it.
   const bare = await at('/files/demo/report?x=1');
   assert.equal(bare.status, 308);
   assert.equal(bare.headers.location, '/files/demo/report/?x=1');
   assert.equal((await at('/files/demo')).headers.location, '/files/demo/');
-  // No index.html: no listing.
   const listing = await at('/files/demo/bare/');
   assert.equal(listing.status, 404);
   assert.match(listing.text, /找不到这个文件/);
@@ -107,7 +102,6 @@ test('the login and the origin: no login 401, another site 403, the host origin 
     assert.equal((await at('/files/demo/report/', headers)).status, 403, JSON.stringify(headers));
   }
   assert.equal((await at('/files/demo/report/', { 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' })).status, 200);
-  // The host origin never serves the file as its own origin: it redirects, logged in or not.
   for (const headers of [{ host, cookie }, { host }] as Record<string, string>[]) {
     const moved = await send(port, 'GET', '/files/demo/report/?a=1', headers);
     assert.equal(moved.status, 302);

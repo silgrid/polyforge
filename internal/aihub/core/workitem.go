@@ -1,10 +1,7 @@
 package core
 
-// Work items: CRUD, WI state machine, dependencies and events.
-//
-// The state machine is wistatus.go's table (conformance/tables/
-// wi-status.json): each door here asks legalTransition and writes with a
-// guarded UPDATE. Terminal states are read-only (CORE-410).
+// Work items: CRUD, status changes, dependencies and events. Every door that
+// changes a status follows wistatus.go's table; terminal states are read-only.
 
 import (
 	"database/sql"
@@ -20,7 +17,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// WIManager is the work-item state machine.
 type WIManager struct {
 	db *DB
 	// leases judges a write's optional lease_fence; nil refuses a fenced
@@ -30,11 +26,9 @@ type WIManager struct {
 
 func NewWIManager(db *DB) *WIManager { return &WIManager{db: db} }
 
-// SetLeases binds the lease store a fenced write is judged against (the
-// server does it once at assembly, over the same database).
+// SetLeases binds the lease store a fenced write is judged against.
 func (m *WIManager) SetLeases(l *LeaseManager) { m.leases = l }
 
-// CreateRequest is the POST /api/v1/work-items body.
 type CreateRequest struct {
 	Project   string         `json:"project"` // project name or id
 	Goal      string         `json:"goal"`
@@ -45,78 +39,54 @@ type CreateRequest struct {
 	Labels    []string       `json:"labels"`
 	Attrs     map[string]any `json:"attrs"`
 	Reporter  string         `json:"reporter"` // user id (from auth)
-	// BundleName non-empty marks an execution ticket; NULL leaves a pure
-	// registration ticket (wi-kind-contract.md §1: not claimable, CORE-409 NOT_CLAIMABLE).
-	// The bundle reference freezes at FIRST CLAIM (the R2 window, w140):
-	// while the WI is queued and never claimed, PATCH may set, rename or
-	// clear bundle_name through the shared persist path (bundleRef);
-	// after the first claim it is immutable again (INV-2e as amended).
+	// BundleName empty leaves a registration ticket, which cannot be claimed.
+	// PATCH may change it until the first claim, never after.
 	BundleName *string `json:"bundle_name"`
-	// Repo inventory (reference.md §2.1): the project repos this WI works in,
-	// [{name}] only, frozen at create into work_items.repo_inventory and
-	// served by the claim (URLs resolved from the project then) in place
-	// of the project's full repo list.
+	// RepoInventory is frozen at create (inventory.go).
 	RepoInventory RepoInventoryInput `json:"repo_inventory"`
-	// After names the work items (id or slug) this one
-	// runs after: one `blocks` edge per entry, written INSIDE the create
-	// transaction under the AddDependency rules (same project, blocker
-	// must be an execution ticket). Any bad entry refuses the whole
-	// create — nothing is written.
+	// After names the work items (id or slug) this one runs after: one
+	// `blocks` edge per entry, written INSIDE the create transaction. Any bad
+	// entry refuses the whole create.
 	After []string `json:"after"`
-	// Exclusive refuses the create CORE-409
-	// OPEN_ON_BUNDLE while another work item of the same project on the
-	// same bundle is not done, failed or canceled. It needs a
-	// bundle_name. The check runs inside the create transaction on the
-	// single writer connection, so two racing creators never both commit:
-	// a lane's `exclusive: true`, stated by the caller because only the
-	// work machine's daemon knows the lane set (its proxy sets it).
+	// Exclusive refuses the create while another work item of the project on
+	// the same bundle is unfinished, judged inside the create transaction. It
+	// is a lane's `exclusive: true`; the caller states it because only the
+	// work machine's daemon knows the lanes.
 	Exclusive bool         `json:"exclusive"`
 	LanePin   *api.LanePin `json:"lane_pin"`
-	// Status is the status a create files: "" or draft, or ready — only
-	// for the butler's create (Source butler) with a bundle_name.
+	// Status is "" or draft, or ready — only for the butler's create (Source
+	// butler) with a bundle_name.
 	Status string `json:"status"`
-	// Source is who files it (api.Source*). The server sets it: from a
-	// machine-signed create's body, else human whatever the body said.
+	// Source is set by the server: from a machine-signed create's body, else
+	// human whatever the body said.
 	Source string `json:"source"`
-	// Relations names the work items this one relates to: one edge per
-	// entry, the new work item on the blocked_wi_id side, written in the
-	// create transaction under AddDependency's rules for its kind
-	// (blocks entries also join After's checks). Any bad entry refuses
-	// the whole create.
+	// Relations names the work items this one relates to; the new work item is
+	// on each edge's blocked_wi_id side. AddDependency's rules hold, and any
+	// bad entry refuses the whole create.
 	Relations []Relation `json:"relations"`
-	// ClaimsFollowups names follow-ups of the project the new work item
-	// claims in the create transaction: one that is not unclaimed refuses
-	// the whole create, so a work item filed for them never exists
-	// without its claims.
+	// ClaimsFollowups are claimed in the create transaction: one that is not
+	// unclaimed refuses the whole create, so a work item filed for them never
+	// exists without its claims.
 	ClaimsFollowups []string `json:"claims_followups"`
-	// IdempotencyKey makes the create idempotent within the project: the
-	// first create carrying a key files the work item and records the key
-	// in the same transaction; any later one answers that work item and
-	// writes nothing (the butler on several hosts, a retry after a
-	// crash).
+	// IdempotencyKey: a later create of the project with the same key answers
+	// the first one's work item and writes nothing (the butler on several
+	// hosts, a retry after a crash).
 	IdempotencyKey string `json:"idempotency_key"`
-	// OpenMax bounds the butler's open work items: a create that files
-	// (no replay of its idempotency key) is refused CORE-409 OPEN_LIMIT
-	// while the project holds this many unfinished work items of the
-	// create's own source. The count runs after the replay check and in
-	// the create's transaction, so a rerun always finds its work item and
-	// two hosts never file past the bound. Only the butler's create takes it.
+	// OpenMax refuses the butler's create while the project holds this many
+	// unfinished work items of its source. The count runs after the replay
+	// check, so a rerun always finds its work item, and in the create's
+	// transaction, so two hosts never file past the bound.
 	OpenMax int `json:"open_max,omitempty"`
 }
 
-// Relation is one create-time edge: kind and the other work item (id or
-// slug) it points at.
+// Relation is one create-time edge; From is the other work item's id or slug.
 type Relation struct {
 	Kind string `json:"kind"`
 	From string `json:"from"`
 }
 
-// MaxIdempotencyKeyBytes bounds a create's idempotency key.
 const MaxIdempotencyKeyBytes = 256
 
-// checkExclusiveTx refuses an exclusive create while another work item of
-// the project on bundle is unfinished, naming it and its
-// status.
 func checkExclusiveTx(tx *sql.Tx, projectID, bundle string) error {
 	var id, name, status string
 	var seq sql.NullInt64
@@ -138,11 +108,8 @@ func checkExclusiveTx(tx *sql.Tx, projectID, bundle string) error {
 		api.DisplayName(slug, id), status, name, bundle)
 }
 
-// maxAfter caps the create-time blockers of one work item.
 const maxAfter = 20
 
-// isPrepStatus answers whether status is a preparation one: draft,
-// needs_owner or ready.
 func isPrepStatus(status string) bool {
 	return status == api.StatusDraft || status == api.StatusNeedsOwner || status == api.StatusReady
 }
@@ -155,15 +122,12 @@ func validPriority(p string) bool {
 	return false
 }
 
-// reservedAttrs are the top-level attrs keys no create, PATCH or session
-// end may set: the hub writes parked_seal (End(parked)) and reads it at
-// the top level only; current_step is the holding daemon's own and
-// claim_for a step's whose lane declares it (both through WriteAttr, each
-// checked there), cleared by the hub.
+// reservedAttrs are the top-level attrs keys no create, PATCH or session end
+// may set: the hub writes parked_seal, the holding daemon current_step, a step
+// whose lane declares it claim_for (the last two through WriteAttr, which
+// checks them).
 var reservedAttrs = []string{parkedSealKey, api.CurrentStepKey, api.ClaimForKey}
 
-// checkAttrs refuses a reserved key (reservedAttrs) and the analysis
-// facts (checkAnalysisFacts).
 func checkAttrs(attrs map[string]any) error {
 	if err := checkAnalysisFacts(attrs); err != nil {
 		return err
@@ -177,21 +141,12 @@ func checkAttrs(attrs map[string]any) error {
 	return nil
 }
 
-// checkCreateAttrs is checkAttrs for the create path: it also refuses the
-// daemon-written reserved key a create must not plant — `step_params`, a
-// queued work item's per-work-item step params. The daemon's
-// machine-signed attrs route is its one writer (validating the params
-// against a lane before they ride the key); a filer planting them at
-// create would hand a lane values no lane ever judged.
+// checkCreateAttrs is checkAttrs for the create path. It also refuses
+// step_params: the daemon's machine-signed attrs route validates them against a
+// lane, and a filer planting them here would hand a lane values no lane judged.
 //
-// It also refuses a top-level attrs key that carries a dot:
-// every reader — the list filter's json_extract, WriteAttr's `if` — walks
-// dot paths, and the CLI writes a dotted --attr key as the nested path it
-// names, so a flat dotted key is a value no query can ever reach (the
-// defect that kept the epic split's duplicate check from ever matching).
-// The one accepted new-write shape is the nested path; the old flat rows
-// move with the attrs-path migration. Create-only: WriteAttr's key pattern
-// admits no dot, and the list filter's path shape is its own rule.
+// It refuses a top-level key that carries a dot too: every reader walks dot
+// paths, so no query would ever reach the value.
 func checkCreateAttrs(attrs map[string]any) error {
 	if err := checkAttrs(attrs); err != nil {
 		return err
@@ -220,16 +175,13 @@ func checkCreateAttrs(attrs map[string]any) error {
 	return nil
 }
 
-// Create inserts a new work item (draft, or ready for the butler's) and
-// returns it.
 func (m *WIManager) Create(req CreateRequest) (*WIView, error) {
 	wi, _, err := m.CreateIdempotent(req)
 	return wi, err
 }
 
-// CreateIdempotent is Create that also answers whether the work item was
-// filed now (false: the request's idempotency key named an earlier one,
-// which it answers unchanged).
+// CreateIdempotent also answers whether the work item was filed now; false: the
+// idempotency key named an earlier one, answered unchanged.
 func (m *WIManager) CreateIdempotent(req CreateRequest) (*WIView, bool, error) {
 	req.Goal = strings.TrimSpace(req.Goal)
 	if req.Goal == "" {
@@ -310,12 +262,9 @@ func (m *WIManager) CreateIdempotent(req CreateRequest) (*WIView, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
-	// The deactivation gate holds INSIDE the
-	// create transaction — a deactivation committing between the server
-	// handler's pre-check and this transaction would otherwise insert a
-	// queued work item a deactivated project can neither claim nor cancel
-	// (the same in-transaction discipline OPEN_ON_BUNDLE keeps). The typed
-	// answer is the server face's own.
+	// Judged INSIDE the create transaction: a deactivation committing after
+	// the server handler's check would otherwise leave a work item the
+	// project can neither claim nor cancel.
 	if projectStatus == api.ProjectStatusDeactivated {
 		return nil, false, Fail(api.ErrCoreForbidden, "PROJECT_DEACTIVATED",
 			"project %s is deactivated: it is read-only until an admin or project maintainer restores it", req.Project)
@@ -373,13 +322,8 @@ func (m *WIManager) CreateIdempotent(req CreateRequest) (*WIView, bool, error) {
 		if parentProject.String != projectID {
 			return nil, false, Fail(api.ErrCoreBadInput, "PARENT_PROJECT_MISMATCH", "parent belongs to another project")
 		}
-		// A bundle-bound ticket may
-		// be a parent (it executes its own workflow and, once bound, waits
-		// for its children to merge before it is claimable).
-		//
-		// Depth is one level (wi-kind-contract.md §2): the parent may not itself have
-		// a parent. parent_id is immutable after create (PATCH clears it only),
-		// so this create check is the whole rule.
+		// Depth is one level. PATCH only clears parent_id, so this check is the
+		// whole rule.
 		if grandParent.Valid && grandParent.String != "" {
 			return nil, false, Fail(api.ErrCoreBadInput, "PARENT_DEPTH", "parent %q is itself a child; work items nest one level only", *req.ParentID)
 		}
@@ -388,8 +332,6 @@ func (m *WIManager) CreateIdempotent(req CreateRequest) (*WIView, bool, error) {
 		req.ParentID = nil
 	}
 
-	// Create-time blockers: resolved and validated before
-	// anything is written.
 	if len(req.After) > maxAfter {
 		return nil, false, Fail(api.ErrCoreBadInput, "", "too many after entries (max %d)", maxAfter)
 	}
@@ -403,9 +345,9 @@ func (m *WIManager) CreateIdempotent(req CreateRequest) (*WIView, bool, error) {
 		if err := checkBlockerTx(tx, bid, ref, projectID); err != nil {
 			return nil, false, err
 		}
-		// The new work item gains an outgoing wait toward a
-		// bundle-bound parent (waitEdgesSQL), so a blocker its parent
-		// reaches — or the parent itself — would close a cycle.
+		// The new work item gains an outgoing wait toward a bundle-bound parent
+		// (waitEdgesSQL), so a blocker its parent reaches — or the parent itself
+		// — would close a cycle.
 		if parentID != "" {
 			reaches, err := reachesTx(tx, parentID, bid, "blocks")
 			if err != nil {
@@ -446,8 +388,6 @@ func (m *WIManager) CreateIdempotent(req CreateRequest) (*WIView, bool, error) {
 		}
 	}
 
-	// Repo inventory (reference.md §2.1): resolved INSIDE the create transaction
-	// against the project's repos, so a refused create persists nothing.
 	projectRepos, err := projectReposTx(tx, projectID)
 	if err != nil {
 		return nil, false, err
@@ -461,22 +401,13 @@ func (m *WIManager) CreateIdempotent(req CreateRequest) (*WIView, bool, error) {
 		return nil, false, err
 	}
 
-	// Display seq: PER-PROJECT monotonic (<project>#<seq>): WIs are
-	// numbered per project (aiterm#1 and defswitch#1 both
-	// exist) and slugs resolve by (project, seq) — MAX(seq) scoped to this
-	// project, not the whole table.
+	// seq is numbered per project: slugs resolve by (project, seq).
 	var maxSeq sql.NullInt64
 	if err := tx.QueryRow(`SELECT MAX(seq) FROM work_items WHERE project_id=?1`, projectID).Scan(&maxSeq); err != nil {
 		return nil, false, err
 	}
 	seq := maxSeq.Int64 + 1
 
-	// Bundle reference (wi-kind-contract.md §1): a non-empty bundle_name makes an
-	// execution ticket. The name resolves through the ONE shared persist
-	// path (bundleRef — the same helper the PATCH entry uses): a nil/empty
-	// name resolves to NULL. The reference is the name (no digest
-	// fixation): the bundle's
-	// truth is the materialized checkout.
 	bundleName := bundleRef(req.BundleName)
 	if req.Exclusive {
 		if bundleName == nil {
@@ -522,8 +453,7 @@ func (m *WIManager) CreateIdempotent(req CreateRequest) (*WIView, bool, error) {
 			return nil, false, err
 		}
 	}
-	// Cycle-checked above: the new work item's only outgoing wait is the
-	// one toward its parent.
+	// Cycle-checked above.
 	for _, bid := range blockers {
 		if _, err := tx.Exec(`INSERT OR IGNORE INTO wi_dependencies(blocking_wi_id, blocked_wi_id, kind, created_at)
 			VALUES (?1,?2,'blocks',?3)`, bid, id, now); err != nil {
@@ -549,15 +479,10 @@ func (m *WIManager) CreateIdempotent(req CreateRequest) (*WIView, bool, error) {
 	return wi, true, err
 }
 
-// checkBlockerTx enforces the blocker-side rules of a `blocks` edge:
-// the blocker exists, lives in projectID (dependency
-// edges never cross projects) and is an execution ticket — a ticket with
-// no bundle runs nothing: it closes only when someone runs `pf wrap` on
-// it once done (a parent only after its children are terminal), so
-// nothing would release the edge on its own. A bundle-bound parent is
-// an ordinary execution ticket here; its waiting on children is the shared
-// unfinished-blockers judgment, not this check.
-// ref is the caller's spelling for errors.
+// checkBlockerTx enforces the blocker-side rules of a `blocks` edge: the
+// blocker lives in projectID and is an execution ticket — one with no bundle
+// runs nothing, so nothing would release the edge on its own. ref is the
+// caller's spelling, for errors.
 func checkBlockerTx(q queryRower, blockingID, ref, projectID string) error {
 	var proj string
 	var bundle sql.NullString
@@ -586,14 +511,13 @@ func nullableString(p *string) any {
 }
 
 // Resolve maps an id, a "<project>#<seq>" slug, or the path-safe
-// "<project>-<seq>" form (api.PathName: capsule directory and delivery
-// branch spelling) to the work-item id.
+// "<project>-<seq>" form (capsule directories, delivery branches) to the id.
 func (m *WIManager) Resolve(idOrSlug string) (string, error) {
 	return resolveWith(m.db, idOrSlug)
 }
 
-// resolveWith is Resolve on a given reader (the create transaction must
-// resolve on its own connection: the store is single-connection).
+// resolveWith is Resolve on a given reader: a transaction must resolve on its
+// own connection, as the store has only one.
 func resolveWith(q queryRower, idOrSlug string) (string, error) {
 	// an id is letters and digits; a project may be named wi_… too
 	if strings.HasPrefix(idOrSlug, "wi_") && !strings.ContainsAny(idOrSlug, "#-") {
@@ -622,9 +546,8 @@ func resolveWith(q queryRower, idOrSlug string) (string, error) {
 	return id, nil
 }
 
-// splitSlug splits "<project><sep><seq>" at the last separator. The seq is
-// always the part after the last one in both the slug and PathName shapes
-// (project names carry neither "#" nor a trailing numeric segment).
+// splitSlug splits "<project><sep><seq>" at the last separator: a project name
+// may contain "-" itself.
 func splitSlug(value string, sep byte) (string, string, bool) {
 	i := strings.LastIndexByte(value, sep)
 	if i <= 0 || i == len(value)-1 {
@@ -633,14 +556,10 @@ func splitSlug(value string, sep byte) (string, string, bool) {
 	return value[:i], value[i+1:], true
 }
 
-// GetOptions controls detail assembly.
 type GetOptions struct {
 	IncludeEvents bool
 }
 
-// Get loads one work item view (id or slug): the work item, its public
-// session audit block, its frozen repo inventory (§4.6) and its derived
-// waiting_for list.
 func (m *WIManager) Get(idOrSlug string, opts GetOptions) (*WIView, error) {
 	id, err := m.Resolve(idOrSlug)
 	if err != nil {
@@ -655,15 +574,13 @@ func (m *WIManager) Get(idOrSlug string, opts GetOptions) (*WIView, error) {
 		if eerr != nil {
 			return nil, eerr
 		}
-		wi.Attrs["events"] = events // presentation-only; not persisted
+		wi.Attrs["events"] = events // presentation only, never stored
 	}
 	return wi, nil
 }
 
-// wiSelectCols reads one work item view row: the api.WorkItem columns,
-// the public session block, the raw frozen inventory and the lane pin;
-// scanWorkItem decodes it (any extra columns appended after the pin land
-// in extra).
+// wiSelectCols' columns are scanWorkItem's; extra columns appended after them
+// land in its extra.
 const wiSelectCols = `SELECT w.id, w.seq, w.project_id, p.name, w.goal, w.content, w.parent_id,
 	w.status, w.priority, w.milestone, w.labels, w.attrs, w.reporter, w.assignee, w.waiting_on,
 	w.bundle_name, w.created_at, w.updated_at, w.closed_at,
@@ -714,8 +631,6 @@ func nullStringPtr(v sql.NullString) *string {
 	return &s
 }
 
-// load reads one work item view: the row (work item, session block and
-// inventory in one read) plus its waiting_for list.
 func (m *WIManager) load(id string) (*WIView, error) {
 	v, err := scanWorkItem(m.db.QueryRow(wiSelectCols+wiFrom+` WHERE w.id=?1`, id).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -738,7 +653,6 @@ func (m *WIManager) load(id string) (*WIView, error) {
 	return v, nil
 }
 
-// Event is one wi_events row.
 type Event struct {
 	ID        int64           `json:"id"`
 	CreatedAt string          `json:"created_at"`
@@ -783,9 +697,7 @@ func appendEventTx(tx *sql.Tx, wiID, at, actor, eventType string, payload map[st
 	return err
 }
 
-// bundleRef is the ONE bundle-reference persist path, shared by create
-// and PATCH (spec: both entries MUST hit the same code path). A nil/empty
-// name resolves to NULL: an unbind clears the reference.
+// bundleRef is what create and PATCH store: a nil or empty name is NULL.
 func bundleRef(name *string) (bundleName any) {
 	if name == nil || *name == "" {
 		return nil
@@ -793,33 +705,22 @@ func bundleRef(name *string) (bundleName any) {
 	return *name
 }
 
-// patchableFields (reference.md §4.1). Workflow refs are immutable;
-// parent_id may only be cleared (parseDetachPatch: a child
-// is detached from its parent, never re-parented).
-// clean_pause rides the whitelist per the session-end paused verdict
-// (reference.md §3.3): `pf resume` clears the flag via WI PATCH — the
-// operator resume face.
-//
-// bundle_name rides the R2 window (w140): it is patchable exactly
-// while the WI is in preparation and never claimed — the window gate below
-// refuses it everywhere else. lane_pin rides the
-// same window through the same gate; on a store without the registry's
-// schema it is not patchable at all, as on an older AIHub.
+// patchableFields: parent_id may only be cleared (parseDetachPatch), and
+// bundle_name and lane_pin change only before the first claim
+// (diagnoseR2Window).
 var patchableFields = map[string]bool{
 	"goal": true, "content": true, "labels": true, "priority": true,
 	"milestone": true, "waiting_on": true, "clean_pause": true,
 	"bundle_name": true, "parent_id": true, "lane_pin": true,
-	// assignee is the work item's executor (claimhold.go executorOf):
-	// patchable in preparation only; a claim sets it to the claimant.
+	// assignee is the work item's executor (executorOf): patchable in
+	// preparation only; a claim sets it to the claimant.
 	"assignee": true,
-	// transition is not a column: the preparation move transitionTx makes
-	// in the PATCH's own transaction (an analysis write and its status).
+	// transition is not a column: the preparation move transitionTx makes in
+	// the PATCH's own transaction (an analysis write and its status).
 	"transition": true,
 }
 
-// parseDetachPatch reads a PATCH parent_id field: absent →
-// false; null or "" → true (detach); any other value is refused — the
-// field only clears.
+// parseDetachPatch answers true for null or "": parent_id only clears.
 func parseDetachPatch(fields map[string]json.RawMessage) (bool, error) {
 	raw, ok := fields["parent_id"]
 	if !ok {
@@ -836,21 +737,14 @@ func parseDetachPatch(fields map[string]json.RawMessage) (bool, error) {
 	return true, nil
 }
 
-// bundlePatch is a parsed PATCH bundle_name field. Name nil = the
-// JSON-null unbind; Name non-empty = bind or rename.
+// bundlePatch is a parsed PATCH bundle_name field; Name nil is the unbind.
 type bundlePatch struct {
 	Name *string
 }
 
-// binding reports whether the patch binds a non-NULL bundle (the
-// symmetric child rule applies only to binding, not to unbinding; the
-// parser already rejected an empty name).
 func (b *bundlePatch) binding() bool { return b != nil && b.Name != nil }
 
-// parseBundlePatch extracts the bundle name from a PATCH body. Absent →
-// nil (not a bundle patch); malformed shapes → typed CORE-400. A PATCH
-// body carrying a digest key is refused by the patchable-fields gate
-// below (the key is not patchable).
+// parseBundlePatch answers nil when the body carries no bundle_name.
 func parseBundlePatch(fields map[string]json.RawMessage) (*bundlePatch, error) {
 	raw, hasName := fields["bundle_name"]
 	if !hasName {
@@ -867,15 +761,10 @@ func parseBundlePatch(fields map[string]json.RawMessage) (*bundlePatch, error) {
 	return &bp, nil
 }
 
-// diagnoseR2Window is the R2 bundle-PATCH gate's error face (w140). The
-// window is a preparation status (draft, needs_owner, ready) AND never
-// claimed; "never claimed" uses the
-// claim judgment (spec Assumption 4): no live session row AND no
-// session_claimed event — a force-end clears the session row but the
-// claim event remains, and the freeze stays. waiting_on is deliberately
-// NOT consulted: a waiting ticket inside the window still accepts the
-// PATCH (whether it executes is a queue-segment question, not an
-// immutability one).
+// diagnoseR2Window refuses a change of the bundle or its lane pin outside the
+// window: a preparation status AND never claimed, which the session_claimed
+// event keeps after a force-end cleared the session. waiting_on is
+// deliberately not consulted: a waiting ticket still accepts the change.
 func diagnoseR2Window(q queryRower, wiID string) error {
 	var status string
 	var session, fp sql.NullString
@@ -910,12 +799,8 @@ func diagnoseR2Window(q queryRower, wiID string) error {
 	return nil
 }
 
-// refuseParentBundleFrozenTx refuses changing the bundle of a
-// bundle-bound parent once any of its children has been claimed
-// — the children started work against the parent's lane,
-// so the lane may not move. "Claimed" is the R2 judgment on the
-// children — a session_claimed event, which outlives the session. An
-// unbound parent (no bundle yet) is not under this rule.
+// refuseParentBundleFrozenTx: once a child of a bundle-bound parent has been
+// claimed, the parent's lane may not move, as the child works against it.
 func refuseParentBundleFrozenTx(q queryRower, wiID string) error {
 	var claimed int
 	if err := q.QueryRow(`SELECT COUNT(*) FROM work_items par
@@ -931,11 +816,8 @@ func refuseParentBundleFrozenTx(q queryRower, wiID string) error {
 	return nil
 }
 
-// refuseUnbindWhileBlockingTx refuses unbinding the bundle of a work item
-// that is still the blocker of a `blocks` edge: without a
-// bundle it runs nothing and closes only by a hand `pf wrap`, so its
-// dependents would wait on no run.
-// Rebinding to another bundle stays allowed.
+// refuseUnbindWhileBlockingTx: a blocker without a bundle runs nothing, so its
+// dependents would wait on no run. Rebinding to another bundle stays allowed.
 func refuseUnbindWhileBlockingTx(tx *sql.Tx, wiID string) error {
 	rows, err := tx.Query(`SELECT p.name, w.seq FROM wi_dependencies d
 		JOIN work_items w ON w.id = d.blocked_wi_id
@@ -965,31 +847,20 @@ func refuseUnbindWhileBlockingTx(tx *sql.Tx, wiID string) error {
 	return nil
 }
 
-// Patch updates the mutable field set. fields maps field name → raw JSON;
-// actor is the requesting user, recorded on the wi_content_updated event
-// (the event's actor is who PATCHed, read back through
-// GET /work-items/{id}?include=events; the payload stays empty and
-// historical events are not backfilled).
+// Patch updates the mutable field set; actor is who PATCHed, recorded on the
+// wi_content_updated event. Two body keys are conditions, not fields:
 //
-// expected_updated_at (optional, not a field): the `updated_at` the
-// writer read — a value that does not match the row is refused
-// CORE-409 CONTENT_STALE, the one concurrency check a content write
-// carries (the daemon's analysis write re-reads and
-// rewrites only its section, so an owner edit elsewhere never gets
-// overwritten). Without the key the write behaves exactly as before.
+// expected_updated_at is the `updated_at` the writer read; a row that changed
+// since refuses the write (CONTENT_STALE).
 //
-// lease_fence (optional, not a field): {kind, request_id, token} — the
-// write lands only while that request still holds its lease on this work
-// item (CheckFence, judged inside this write's transaction, after the
-// single writer is ours); otherwise CORE-409 LEASE_LOST and nothing
-// changes. A machine whose analysis round expired or was taken over
-// therefore cannot overwrite the round that replaced it.
+// lease_fence lands the write only while that request still holds its lease, so
+// a machine whose analysis round was taken over cannot overwrite the new one.
 func (m *WIManager) Patch(idOrSlug string, fields map[string]json.RawMessage, actor string) (*WIView, error) {
 	return m.PatchJudged(idOrSlug, fields, actor, "")
 }
 
-// PatchJudged is Patch with the basis the caller's gate found for the
-// patch's transition, recorded on its status_changed event.
+// PatchJudged records basis, what the caller's gate found for the patch's
+// transition, on its status_changed event.
 func (m *WIManager) PatchJudged(idOrSlug string, fields map[string]json.RawMessage, actor, basis string) (*WIView, error) {
 	expected := ""
 	if raw, ok := fields["expected_updated_at"]; ok {
@@ -1011,13 +882,6 @@ func (m *WIManager) PatchJudged(idOrSlug string, fields map[string]json.RawMessa
 			return nil, Fail(api.ErrCoreBadInput, "LEASE_BAD_REQUEST", "this store serves no lease_fence")
 		}
 	}
-	// Bundle fields (w140): parsed up front (pure — no DB access); the R2
-	// window gate and the CAS write run inside the transaction later on.
-	// Concurrency with Claim needs no extra arbitration: the single-writer
-	// connection serializes the two transactions and each one's CAS keeps
-	// the end state consistent — a claim first freezes the bundle (this
-	// write then finds a claimed row and is refused IMMUTABLE), a PATCH
-	// first is simply the bundle the later claim freezes.
 	bp, err := parseBundlePatch(fields)
 	if err != nil {
 		return nil, err
@@ -1030,7 +894,6 @@ func (m *WIManager) PatchJudged(idOrSlug string, fields map[string]json.RawMessa
 	if err != nil {
 		return nil, err
 	}
-	// The repo inventory (reference.md §2.1) is frozen at create: no UPDATE path.
 	if _, ok := fields["repo_inventory"]; ok {
 		return nil, Fail(api.ErrCoreBadInput, "IMMUTABLE",
 			"repo_inventory is frozen at create (no UPDATE path); cancel and re-create the work item to change it")
@@ -1099,9 +962,8 @@ func (m *WIManager) PatchJudged(idOrSlug string, fields map[string]json.RawMessa
 			continue
 		}
 		if field == "clean_pause" {
-			// Merge amend: the operator resume face. clean_pause=false
-			// re-enables the holder daemon's restart auto-attach; a pause
-			// sets it through the atomic SessionEnd, not PATCH.
+			// `pf resume`: false re-enables the holder daemon's auto-attach at
+			// its restart. A pause sets the flag through End, not here.
 			var v bool
 			if json.Unmarshal(raw, &v) != nil {
 				return nil, Fail(api.ErrCoreBadInput, "", "clean_pause must be a boolean")
@@ -1180,11 +1042,9 @@ func (m *WIManager) PatchJudged(idOrSlug string, fields map[string]json.RawMessa
 		sets, args = append(sets, "assignee=?"), append(args, nullableString(v))
 	}
 	if bp != nil || pinPatched {
-		// R2 window, judged on this transaction's snapshot; the store has a
-		// single connection (Open: SetMaxOpenConns(1)), so no claim or child
-		// create interleaves before the write below. A parent with children
-		// may bind a bundle.
-		// The lane pin freezes with the bundle: the same gate.
+		// Judged on this transaction's snapshot: on the store's single connection no
+		// claim or child create interleaves before the write below. The lane pin
+		// freezes with the bundle: the same gate.
 		if err := diagnoseR2Window(tx, id); err != nil {
 			return nil, err
 		}
@@ -1198,7 +1058,7 @@ func (m *WIManager) PatchJudged(idOrSlug string, fields map[string]json.RawMessa
 	}
 	if bp != nil {
 		if !bp.binding() {
-			// an unbound blocker runs nothing to release its dependents.
+			// An unbound blocker runs nothing to release its dependents.
 			if err := refuseUnbindWhileBlockingTx(tx, id); err != nil {
 				return nil, err
 			}
@@ -1206,8 +1066,8 @@ func (m *WIManager) PatchJudged(idOrSlug string, fields map[string]json.RawMessa
 		name := bundleRef(bp.Name)
 		sets = append(sets, "bundle_name=?")
 		args = append(args, name)
-		// a renamed or unbound lane drops the old lane's pin unless the
-		// same PATCH pins the new one
+		// A renamed or unbound lane drops the old lane's pin unless the same
+		// PATCH pins the new one.
 		if !pinPatched && name != bundle {
 			sets = append(sets, "lane_pin=NULL")
 		}
@@ -1246,7 +1106,7 @@ func (m *WIManager) PatchJudged(idOrSlug string, fields map[string]json.RawMessa
 			map[string]any{"parent_id": oldParent.String}); err != nil {
 			return nil, err
 		}
-		// the detached child may have been the last that held the parent back
+		// The detached child may have been the last that held the parent back.
 		if err := closeFinishedParentTx(tx, oldParent.String, Now()); err != nil {
 			return nil, err
 		}
@@ -1262,11 +1122,8 @@ func (m *WIManager) PatchJudged(idOrSlug string, fields map[string]json.RawMessa
 	return m.load(id)
 }
 
-// w72SameVersion answers whether the CAS value a writer carried still
-// matches the row's updated_at: both sides parse as RFC3339 timestamps
-// and name the same instant (the wire format is RFC3339Nano but any
-// valid RFC3339 spelling of the same instant is accepted); a value that
-// does not parse falls back to the exact string.
+// w72SameVersion compares instants, so any RFC3339 spelling of the same one
+// matches; a value that does not parse is compared as text.
 func w72SameVersion(expected, updatedAt string) bool {
 	te, e1 := time.Parse(time.RFC3339, expected)
 	tu, e2 := time.Parse(time.RFC3339, updatedAt)
@@ -1276,9 +1133,7 @@ func w72SameVersion(expected, updatedAt string) bool {
 	return expected == updatedAt
 }
 
-// validWaitingOn accepts the two LIVE values (the rewind-fix retention:
-// 'owner' and 'dependency:<slug>') plus the empty clear. The dead
-// branches ('gate' and 'runtime:*') are refused.
+// validWaitingOn accepts 'owner', 'dependency:<slug>' and the empty clear.
 func validWaitingOn(wo string) bool {
 	switch {
 	case wo == "" || wo == "owner":
@@ -1289,11 +1144,9 @@ func validWaitingOn(wo string) bool {
 	return false
 }
 
-// Cancel terminates an unheld work item or a paused one (wistatus.go's
-// cancel door); a running or wrapping work item is first force-ended or
-// paused. A non-empty req.Reason / req.QuestionID rides the
-// work_item_canceled event body verbatim (the owner's words and message
-// stamp a daemon carrying out an `intent: cancel` sends).
+// Cancel terminates an unheld work item or a paused one; a running or wrapping
+// one must be ended or paused first. req.Reason and req.QuestionID, the owner's
+// words, ride the event verbatim.
 func (m *WIManager) Cancel(idOrSlug string, actor string, req api.CancelRequest) (*WIView, error) {
 	id, err := m.Resolve(idOrSlug)
 	if err != nil {
@@ -1320,10 +1173,9 @@ func (m *WIManager) Cancel(idOrSlug string, actor string, req api.CancelRequest)
 	if err := legalTransition(doorCancel, status, api.StatusCanceled); err != nil {
 		return nil, err
 	}
-	// The holder operator's right is parked-only: the server admitted it on
-	// a status read outside this transaction, so a work item that left
-	// parked since (a concurrent resume) is refused here, and the guarded
-	// UPDATE below accepts only parked for that basis.
+	// The holder operator's right covers a parked work item only. The server
+	// read the status outside this transaction, so one that left parked since
+	// is refused here.
 	cancelable := fromStatuses(doorCancel, api.StatusCanceled)
 	if req.Basis == api.BasisHolderOperator {
 		if status != api.StatusParked {
@@ -1332,9 +1184,8 @@ func (m *WIManager) Cancel(idOrSlug string, actor string, req api.CancelRequest)
 		cancelable = []any{api.StatusParked}
 	}
 	now := Now()
-	// Guarded: only a cancelable row flips; 0 rows = concurrent transition.
-	// The session row is cleared with the status: a terminal WI must never
-	// stay "held" (M2's clearing rule applies to every terminal transition).
+	// Guarded: 0 rows = a concurrent transition. The session is cleared with
+	// the status: a terminal work item must never stay held.
 	res, err := tx.Exec(`UPDATE work_items SET status=?, closed_at=?, updated_at=?,
 		waiting_on=NULL, session_hash=NULL, session_fingerprint=NULL, session_machine=NULL,
 		session_started_at=NULL, clean_pause=0
@@ -1366,21 +1217,12 @@ func (m *WIManager) Cancel(idOrSlug string, actor string, req api.CancelRequest)
 	return m.load(id)
 }
 
-// placeholders answers n comma-separated `?`.
 func placeholders(n int) string {
 	return strings.TrimSuffix(strings.Repeat("?,", n), ",")
 }
 
-// Wrap is the terminal verdict on a work item with no bundle: a
-// registration ticket (design, decision, tracking) never runs a workflow,
-// so no daemon ever holds it and no session end can close it.
-// draft/needs_owner/ready/parked -> done (wistatus.go's wrap door),
-// closed_at set, event work_item_closed {status, note?} — one transaction. Refused: a
-// terminal WI (CORE-410 TERMINAL_STATE), a WI a session holds (CORE-409),
-// a WI with a bundle (CORE-409: an execution ticket is wrapped by its
-// daemon), an epic whose children are not all terminal (CORE-409
-// OPEN_CHILDREN). Authorization (server layer): the reporter/maintainer/admin
-// gate — cancel's base gate, without its blocked-only holder operator.
+// Wrap closes a work item with no bundle: no daemon ever holds one, so no
+// session end can close it. An execution ticket is wrapped by its daemon.
 func (m *WIManager) Wrap(idOrSlug, actor string, opts api.WrapRequest) (*WIView, error) {
 	id, err := m.Resolve(idOrSlug)
 	if err != nil {
@@ -1425,8 +1267,7 @@ func (m *WIManager) Wrap(idOrSlug, actor string, opts api.WrapRequest) (*WIView,
 	}
 	wrappable := fromStatuses(doorWrap, to)
 	now := Now()
-	// Guarded: only a no-bundle, unheld, open row flips; 0 rows = a
-	// concurrent transition.
+	// Guarded: 0 rows = a concurrent transition.
 	res, err := tx.Exec(`UPDATE work_items SET status=?, closed_at=?, updated_at=?,
 		waiting_on=NULL, clean_pause=0
 		WHERE id=? AND status IN (`+placeholders(len(wrappable))+`) AND session_hash IS NULL
@@ -1457,15 +1298,11 @@ func (m *WIManager) Wrap(idOrSlug, actor string, opts api.WrapRequest) (*WIView,
 	return m.load(id)
 }
 
-// HolderMachine resolves the machine that most recently held the work
-// item and that machine's CURRENT operator: the
-// machine_id on the latest session_claimed/session_attached event, then
-// machines.operator_id of that row. No liveness test applies — a blocked
-// work item carries no session by construction, an offline machine's
-// operator keeps the right, and a handover of the machine row moves it.
-// Both answers are empty ("no holder") when there is no such event, that
-// latest event recorded no machine, the machine row is gone, or the row
-// names no operator.
+// HolderMachine answers the machine that most recently held the work item, by
+// its latest claim or attach event, and that machine's CURRENT operator. There
+// is no liveness test: a parked work item carries no session, an offline
+// machine's operator keeps the right, and a handover of the machine moves it.
+// Both are empty when there is no such machine or operator.
 func (m *WIManager) HolderMachine(wiID string) (machineID, operatorID string, err error) {
 	err = m.db.QueryRow(`SELECT COALESCE(json_extract(payload,'$.machine_id'),'') FROM wi_events
 		WHERE work_item_id=?1 AND event_type IN ('session_claimed','session_attached')
@@ -1486,10 +1323,8 @@ func (m *WIManager) HolderMachine(wiID string) (machineID, operatorID string, er
 	return machineID, operatorID, nil
 }
 
-// withHolderBasis adds the sole-basis audit to a decision
-// event's payload: basis + machine_id only when the server admitted the
-// caller solely as the holder machine's operator; any other call keeps
-// today's payload unchanged.
+// withHolderBasis records basis and machine_id only when the server admitted
+// the caller solely as the holder machine's operator.
 func withHolderBasis(body map[string]any, basis, machineID string) map[string]any {
 	if basis != api.BasisHolderOperator || machineID == "" {
 		return body
@@ -1502,22 +1337,14 @@ func withHolderBasis(body map[string]any, basis, machineID string) map[string]an
 	return body
 }
 
-// ResumeParked is the parked work item's hub door (wistatus.go's
-// resume-parked): to ready (another round — the daemon claims it back and
-// the claim/start path resumes the parked capsule in place) or to draft
-// (a new direction — the plan is rewritten; the parked seal is cleared and
-// the branch stays for the next claim to take as input). Gate: status
-// parked AND the session row EMPTY (a parked work item still carrying a
-// session would orphan a holder). Authorization (server layer): the
-// work item's reporter, a project maintainer, an admin, or the holder
-// operator (the current operator of the machine on the latest
-// claim/attach, a project writer or maintainer); the same gate as cancel.
-// AcceptLostWork is the owner's override of the parked seal on the way
-// to ready: in the same transaction the seal is cleared and a
-// parked_seal_abandoned event records the abandoned head and machine, so
-// the claim that follows carries no seal and a different machine
-// continues from the chain aihub holds. Without it the seal stands and a
-// different machine's continue still refuses (DAEMON-518).
+// ResumeParked moves a parked work item to ready (another round: the claim
+// resumes the parked capsule) or to draft (a new direction: the seal is
+// cleared, the branch stays for the next claim). A row still carrying a session
+// is refused, as it would orphan a holder.
+//
+// AcceptLostWork drops the parked seal on the way to ready and records what was
+// abandoned, so another machine continues from the chain aihub holds; without
+// it that machine refuses to continue.
 func (m *WIManager) ResumeParked(idOrSlug string, actor string, opts api.ResumeParkedRequest) (*WIView, error) {
 	id, err := m.Resolve(idOrSlug)
 	if err != nil {
@@ -1558,7 +1385,7 @@ func (m *WIManager) ResumeParked(idOrSlug string, actor string, opts api.ResumeP
 			"a parked work item must carry no session; refuse rather than orphan the holder")
 	}
 	now := Now()
-	// Guarded: only a parked row flips; 0 rows = concurrent transition.
+	// Guarded: 0 rows = a concurrent transition.
 	res, err := tx.Exec(`UPDATE work_items SET status=?, waiting_on=NULL, updated_at=?
 		WHERE id=? AND status=?`, opts.To, now, id, api.StatusParked)
 	if err != nil {
@@ -1601,9 +1428,8 @@ func (m *WIManager) ResumeParked(idOrSlug string, actor string, opts api.ResumeP
 	return m.load(id)
 }
 
-// Transition is the preparation door (POST /work-items/{id}/transition):
-// draft, needs_owner and ready move among themselves on a work item no
-// session holds, compare-and-set on req.From (transitionTx).
+// Transition moves an unheld work item among draft, needs_owner and ready,
+// compare-and-set on req.From.
 func (m *WIManager) Transition(idOrSlug, actor string, req api.TransitionRequest) (*WIView, error) {
 	id, err := m.Resolve(idOrSlug)
 	if err != nil {
@@ -1629,11 +1455,8 @@ func (m *WIManager) Transition(idOrSlug, actor string, req api.TransitionRequest
 	return m.load(id)
 }
 
-// transitionTx applies one preparation move inside tx: the pair must be
-// the transition door's, the row must be at req.From with no session
-// (CORE-409 STATUS_CHANGED naming the status it is at, else), and
-// waiting_on follows the status (owner on needs_owner; an owner wait is
-// cleared on leaving it, any other wait stays). Event status_changed.
+// transitionTx applies one preparation move inside tx. waiting_on follows the
+// status: owner on needs_owner, and only an owner wait is cleared on leaving it.
 func transitionTx(tx *sql.Tx, id string, req api.TransitionRequest, actor, now string) error {
 	if !api.ValidStatus(req.From) || !api.ValidStatus(req.To) {
 		return Fail(api.ErrCoreBadInput, "", "transition from %q to %q: unknown status", req.From, req.To)
@@ -1674,47 +1497,37 @@ func transitionTx(tx *sql.Tx, id string, req api.TransitionRequest, actor, now s
 	return appendEventTx(tx, id, now, actor, "status_changed", payload)
 }
 
-// ListFilters is the list query.
 type ListFilters struct {
 	Project string // project name or id; "" = all visible
 	Status  string
-	// Source narrows to human, ai, butler, schedule (any older schedule
-	// row) or one schedule:<name>.
+	// Source narrows to human, ai, butler, schedule (any schedule row) or one
+	// schedule:<name>.
 	Source    string
 	Assignee  string
 	Priority  string
 	Milestone string
-	// Bundle narrows to one bundle ("" = any); Attrs to the work items
-	// whose attr at each path is that string (workflow contract 1: GET
-	// /work-items?attr=<path>:<value>).
+	// Attrs narrows to the work items whose attr at each path is that string.
 	Bundle string
 	Attrs  []AttrMatch
-	// Parent narrows the page to one parent's children ("" = any;
-	// the epic lane's daemon lists an epic's children
-	// through GET /work-items?parent=<id>).
+	// Parent narrows the page to one parent's children.
 	Parent string
-	// Limit caps the page. 0 = the production default (500, the queue
-	// views). Explicit values are clamped to maxListLimit.
+	// Limit caps the page: 0 = defaultListLimit, clamped to maxListLimit.
 	Limit int
-	// After continues the list strictly after the row a previous page's
-	// next cursor names ("" = from the newest). The cursor
-	// is opaque: encodeListCursor's, anything else CORE-400.
+	// After is the opaque cursor a previous page answered ("" = from the
+	// newest).
 	After string
-	// ReadableProjects narrows the page to the caller's readable
-	// projects BEFORE the LIMIT is applied: nil = no
-	// narrowing (a global admin); a non-nil EMPTY set = nothing readable
-	// anywhere, answered as an empty page without a query.
+	// ReadableProjects narrows BEFORE the LIMIT: nil = no narrowing, a
+	// non-nil EMPTY set = nothing readable.
 	ReadableProjects []string
-	// Mine narrows the page to Me's own work items (?mine=,
-	// api.Mine*): reported (reporter = Me), assigned (assignee =
-	// Me), ran (the current session's machine is one Me operates) or any
-	// of the three; "" = no narrowing, anything else CORE-400 (CheckMine).
+	// Mine (api.Mine*) narrows the page to what Me reported, is assigned, or
+	// runs on a machine Me operates; MineAny: any of the three, "" = no
+	// narrowing.
 	Mine string
 	Me   string
 }
 
-// CheckMine refuses a ?mine= value that is none of api.Mine* ("" passes:
-// no narrowing), so a misspelt one never answers the unfiltered list.
+// CheckMine refuses an unknown ?mine= value, so a misspelt one never answers
+// the unfiltered list.
 func CheckMine(mine string) error {
 	switch mine {
 	case "", api.MineReported, api.MineAssigned, api.MineRan, api.MineAny:
@@ -1724,30 +1537,21 @@ func CheckMine(mine string) error {
 		api.MineReported, api.MineAssigned, api.MineRan, api.MineAny, mine)
 }
 
-// mineRanSQL is ran's predicate: the work item's current session runs on
-// a machine the caller operates (session_machine is cleared when the
-// session ends).
+// mineRanSQL holds only while a session runs: session_machine is cleared when
+// it ends.
 const mineRanSQL = `w.session_machine IN (SELECT id FROM machines WHERE operator_id=?)`
 
-// maxListLimit clamps an explicit list page.
 const maxListLimit = 1000
 
 const defaultListLimit = 500
 
-// List returns one page of the work items matching the filters, newest
-// first, and the cursor of the next page ("" on the last). The
-// readable-project narrowing runs INSIDE the SQL, before the LIMIT —
-// a caller with readable items never gets an empty page because newer
-// unreadable rows filled the limit window first.
+// List returns one page, newest first, and the cursor of the next ("" on the
+// last). The readable-project narrowing runs INSIDE the SQL, before the LIMIT:
+// otherwise newer unreadable rows could fill the page.
 //
-// Paging is a keyset walk on (created_at, id), both
-// fixed at create: the order is created_at DESC (the list's order since
-// v0.1 — a string comparison of the stored RFC3339Nano stamps) with the
-// id as the tie-break, and a page continues strictly after the previous
-// page's last row. No update — a status change, an edit, a claim — moves
-// a row, so a walk lists every row that existed when it started exactly
-// once (one a filter drops in between excepted); a row created during the
-// walk sorts before its cursor and shows on the next walk's first page.
+// Paging is a keyset walk on (created_at, id), both fixed at create, so no
+// update moves a row and a walk lists every row that existed when it started
+// exactly once.
 func (m *WIManager) List(f ListFilters) ([]WIView, string, error) {
 	var afterAt, afterID string
 	if f.After != "" {
@@ -1760,7 +1564,6 @@ func (m *WIManager) List(f ListFilters) ([]WIView, string, error) {
 		return nil, "", err
 	}
 	if f.ReadableProjects != nil && len(f.ReadableProjects) == 0 {
-		// Nothing readable anywhere: the empty page, no query.
 		return []WIView{}, "", nil
 	}
 	q := wiSelectCols + wiFrom + ` WHERE 1=1`
@@ -1848,7 +1651,7 @@ func (m *WIManager) List(f ListFilters) ([]WIView, string, error) {
 	if limit > maxListLimit {
 		limit = maxListLimit
 	}
-	// One probe row past the page proves whether a next page exists.
+	// One probe row past the page tells whether a next page exists.
 	args = append(args, limit+1)
 	rows, err := m.db.Query(q, args...)
 	if err != nil {
@@ -1884,17 +1687,14 @@ func (m *WIManager) List(f ListFilters) ([]WIView, string, error) {
 	return out, next, nil
 }
 
-// listCursorTag versions the list cursor's encoding, so a value List did
-// not issue — another list's cursor included — is refused, never misread.
+// listCursorTag versions the cursor's encoding, so another list's cursor is
+// refused, never misread.
 const listCursorTag = "wil1"
 
-// encodeListCursor answers the opaque cursor of a page's last row:
-// base64url of "<tag>|<created_at>|<id>", unpadded.
 func encodeListCursor(createdAt, id string) string {
 	return base64.RawURLEncoding.EncodeToString([]byte(listCursorTag + "|" + createdAt + "|" + id))
 }
 
-// decodeListCursor parses a cursor encodeListCursor issued.
 func decodeListCursor(cursor string) (createdAt, id string, ok bool) {
 	raw, err := base64.RawURLEncoding.DecodeString(cursor)
 	if err != nil {
@@ -1910,9 +1710,8 @@ func decodeListCursor(cursor string) (createdAt, id string, ok bool) {
 	return parts[1], parts[2], true
 }
 
-// ChildCounts answers, in one query, how many children (work items whose
-// parent_id names it, of any status) each of ids has; an id without
-// children is absent.
+// ChildCounts answers how many children, of any status, each of ids has; an id
+// without children is absent.
 func (m *WIManager) ChildCounts(ids []string) (map[string]int, error) {
 	out := map[string]int{}
 	if len(ids) == 0 {
@@ -1941,9 +1740,7 @@ func (m *WIManager) ChildCounts(ids []string) (map[string]int, error) {
 	return out, rows.Err()
 }
 
-// WIOwner is what the fleet's live view needs of a work item a station
-// reports running: its project (id, name), seq, reporter and assignee
-// ("" when none).
+// WIOwner is what the fleet's live view needs of a running work item.
 type WIOwner struct {
 	ProjectID   string
 	ProjectName string
@@ -1952,11 +1749,9 @@ type WIOwner struct {
 	Assignee    string
 }
 
-// ownersChunk bounds one Owners query's id list.
 const ownersChunk = 500
 
-// Owners answers the WIOwner of each of ids this AIHub holds (an unknown
-// id is absent), one query per ownersChunk ids.
+// Owners answers the WIOwner of each of ids; an unknown id is absent.
 func (m *WIManager) Owners(ids []string) (map[string]WIOwner, error) {
 	out := map[string]WIOwner{}
 	for len(ids) > 0 {
@@ -1993,10 +1788,6 @@ func (m *WIManager) Owners(ids []string) (map[string]WIOwner, error) {
 	return out, nil
 }
 
-// SummaryOf answers the summary-list row of v (GET
-// /api/v1/work-items/summary): its list fields, the facts
-// its content carries in place of the content itself, and its number of
-// children (ChildCounts).
 func SummaryOf(v WIView, children int) api.WorkItemSummary {
 	content := ""
 	if v.Content != nil {
@@ -2017,19 +1808,13 @@ func SummaryOf(v WIView, children int) api.WorkItemSummary {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Dependencies
-
-// Deps is the two-sided dependency view.
 type Deps struct {
-	Blocking  []Edge `json:"blocking"`   // this WI blocks these
-	BlockedBy []Edge `json:"blocked_by"` // these block this WI
+	Blocking  []Edge `json:"blocking"`   // this work item blocks these
+	BlockedBy []Edge `json:"blocked_by"` // these block this work item
 }
 
-// Edge is one dependency edge seen from one side: the OTHER work item's
-// id plus (additive) its slug and current status, so a
-// client renders "blocked by <slug> (running)" without a second
-// read.
+// Edge is one dependency edge seen from one side; the fields are the OTHER work
+// item's.
 type Edge struct {
 	WI     string `json:"wi_id"`
 	Kind   string `json:"kind"`
@@ -2065,13 +1850,10 @@ func (m *WIManager) Dependencies(wiID string) (*Deps, error) {
 	return out, rows.Err()
 }
 
-// AddDependency creates a dependency edge with the v0 write-path rules:
-// same-project hard boundary, no self edge, cycle detection for
-// blocks/supersedes (related, fixes and follows_up are records: no cycle
-// check, the other side may be of any status) (a `blocks` cycle may run through a child's implicit
-// wait on its bundle-bound parent — reachesTx); a `blocks`
-// blocker must be an execution ticket. Adding an
-// existing edge is idempotent.
+// AddDependency creates an edge between two work items of one project; adding an
+// existing one is idempotent. Only blocks and supersedes are checked for
+// cycles: related, fixes and follows_up are records. A `blocks` blocker must be
+// an execution ticket.
 func (m *WIManager) AddDependency(blocking, blocked, kind string) error {
 	if kind == "" {
 		kind = "blocks"
@@ -2121,8 +1903,6 @@ func (m *WIManager) AddDependency(blocking, blocked, kind string) error {
 			return Fail(api.ErrCoreConflict, "DEPENDENCY_CYCLE", "edge would close a dependency cycle")
 		}
 	}
-	// Re-adding an existing edge is a no-op (the caller gets the current
-	// view), never a raw constraint failure.
 	if _, err := tx.Exec(`INSERT OR IGNORE INTO wi_dependencies(blocking_wi_id, blocked_wi_id, kind, created_at)
 		VALUES (?1,?2,?3,?4)`, blocking, blocked, kind, Now()); err != nil {
 		return err
@@ -2130,7 +1910,6 @@ func (m *WIManager) AddDependency(blocking, blocked, kind string) error {
 	return tx.Commit()
 }
 
-// RemoveDependency deletes an edge (physical delete).
 func (m *WIManager) RemoveDependency(blocking, blocked, kind string) error {
 	res, err := m.db.Exec(`DELETE FROM wi_dependencies WHERE blocking_wi_id=?1 AND blocked_wi_id=?2 AND kind=?3`,
 		blocking, blocked, kind)
@@ -2143,11 +1922,9 @@ func (m *WIManager) RemoveDependency(blocking, blocked, kind string) error {
 	return nil
 }
 
-// reachesTx reports whether src can reach dst over kind edges, walking
-// from blocker to blocked. For `blocks` the walk follows waitEdgesSQL
-// (explicit edges in any status, plus the implicit wait of
-// an unfinished child on its bundle-bound parent (a done child does
-// not hold its parent, so it can close no deadlock).
+// reachesTx reports whether src reaches dst over kind edges, from blocker to
+// blocked. For `blocks` it follows waitEdgesSQL: a child's implicit wait on its
+// bound parent counts until the child is done.
 func reachesTx(tx *sql.Tx, src, dst, kind string) (bool, error) {
 	next, extra := `SELECT blocked_wi_id FROM wi_dependencies WHERE blocking_wi_id=?1 AND kind=?2`, []any{kind}
 	if kind == "blocks" {

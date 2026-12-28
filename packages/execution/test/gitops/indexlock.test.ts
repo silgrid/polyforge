@@ -1,20 +1,5 @@
-// Gate G3 for capsule git: a git killed
-// with SIGKILL in the middle of a commit leaves the capsule's index.lock
-// behind, and the chain must still publish afterwards:
-//
-//   - a YOUNG lock is never removed by the publish (git's index.lock holds
-//     no PID, so its age is the only safe signal while step processes may
-//     run): the publish fails loudly and the lock stays;
-//   - once the lock has outlived the stale bound (10 min), the next publish
-//     removes it and commits;
-//   - after the work item's step processes are reaped, clearIndexLocks
-//     removes it whatever its age, and the next publish commits.
-//
-// The kill is real: a `git commit` whose pre-commit hook sleeps holds
-// index.lock; its whole process group gets SIGKILL. The chain published
-// after the crash is then read and continued. (Go read and continued it
-// through conformance/go/d3bgitxval until the Go pf was deleted; a TS-written
-// chain git state is not frozen, so the continuation is the TS side's.)
+// A git killed in the middle of a commit leaves index.lock behind, and the chain must still publish afterwards. The kill is
+// real: a `git commit` whose pre-commit hook sleeps holds the lock, and its whole process group gets SIGKILL.
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
@@ -24,10 +9,10 @@ import { spawn } from 'node:child_process';
 import { mkBare, mkCapsule, mkTaskRepoWithWork, tempDir, setIdentity, testOpts, writeDirty, mustRun, bareRefSHA } from './helpers.ts';
 import { clearIndexLocks, commitPush, type Opts } from '../../src/gitops/index.ts';
 
-/** Go's staleLockAge (gitops.go:1570). */
+/** Must equal the module's own bound. */
 const staleLockAgeMs = 10 * 60 * 1000;
 
-/** killMidCommit runs a capsule `git commit -a` whose pre-commit hook blocks, SIGKILLs its process group while it holds index.lock, and answers the lock path. */
+/** Answers the lock path. */
 async function killMidCommit(t: TestContext, o: Opts, hooks: string): Promise<string> {
   const marker = path.join(hooks, 'entered');
   fs.mkdirSync(hooks, { recursive: true });
@@ -67,13 +52,12 @@ test('publishing preserves a fresh index.lock after kill -9 and retries successf
   writeDirty(o, 'execution.json', '{"v":2}\n');
   const lock = await killMidCommit(t, o, path.join(base, 'hooks'));
 
-  // young: the publish never deletes a lock a live git could hold
+  // a live git could hold a young lock: it is left alone
   const young = await commitPush(null, o, 'observe: v2');
   assert.ok(young.err, 'a young index.lock fails the publish loudly');
   assert.match(young.err.message, /index\.lock/);
   assert.ok(fs.existsSync(lock), 'a young lock is left alone');
 
-  // aged past the stale bound: the next publish removes it and commits
   const old = new Date(Date.now() - staleLockAgeMs - 60_000);
   fs.utimesSync(lock, old, old);
   const r = await commitPush(null, o, 'observe: v2');
@@ -94,13 +78,11 @@ test('after reaping the writer, clearing a fresh index.lock allows publishing to
 
   writeDirty(o, 'execution.json', '{"v":2}\n');
   const lock = await killMidCommit(t, o, path.join(base, 'hooks'));
-  // the step processes are reaped: every index.lock of the work item goes, whatever its age
   assert.deepEqual(await clearIndexLocks(o.workItemID, o.gitDir, o.capsuleDir), [lock]);
   const r = await commitPush(null, o, 'observe: v2');
   assert.equal(r.err, null);
   assert.equal(r.pushed, true);
 
-  // the chain published after the crash reads back and continues
   writeDirty(o, 'execution.json', '{"v":3}\n');
   assert.equal(mustRun('git', '--git-dir', o.gitDir, 'rev-parse', 'HEAD').trim(), r.sha);
   const next = await commitPush(null, o, 'observe: v3');

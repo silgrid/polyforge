@@ -29,8 +29,10 @@ type State = {
   saving: boolean;
 };
 
-/** Reads and writes one project's settings on this host under their revision; a 409 rereads and asks for a retry. They take turns:
- * each write changes the newest settings. `revision` counts the page's 「刷新」. */
+/**
+ * Every write goes out under the revision read; a 409 rereads and asks for a retry. Writes take turns: each changes the
+ * newest settings. `revision` counts the page's 「刷新」.
+ */
 export function useProjectSettings(profile: string, project: string, revision: number) {
   const [state, setState] = useState<State>({ loading: true, saving: false });
   const abort = useRef<AbortController>(undefined);
@@ -93,7 +95,6 @@ export function useProjectSettings(profile: string, project: string, revision: n
 
 export type ProjectSettingsState = ReturnType<typeof useProjectSettings>;
 
-/** Why this project's settings cannot be read, and the button that writes them back without the keys nobody knows. */
 export function SettingsProblem({ problems: { unknown, invalid, rest }, file, state }: {
   problems: NonNullable<ProjectSettingsRecord['problems']>; file: string; state: ProjectSettingsState;
 }) {
@@ -118,7 +119,6 @@ function withoutEmpty<T extends object>(value: T): T | undefined {
 
 type WorkflowLane = { name: string; source: 'factory' | 'workspace'; header?: LaneHeader; error?: string };
 
-/** The host's workflows, built-in and custom: one set for every project. */
 function useWorkflowLanes() {
   const [state, setState] = useState<{ loading: boolean; lanes?: WorkflowLane[]; error?: string }>({ loading: true });
   const [readTick, setReadTick] = useState(0);
@@ -141,9 +141,8 @@ function useWorkflowLanes() {
 }
 
 /*
- * A chain that follows the layer above until it is set on its own. The row shows the first model of that layer's chain
- * and where it comes from; 「单独设置」 copies the layer above, 「改回跟随主机」 deletes the key. The UI never writes an empty
- * chain: removing the last model follows again, while a stored empty chain says what it means and stays on its own.
+ * A chain that follows the layer above until it is set on its own. The UI never writes an empty chain: removing the last
+ * model follows again, while a stored empty chain says what it means and stays on its own.
  */
 type FollowSource = { label: string; models?: readonly string[] };
 
@@ -202,7 +201,6 @@ function paramProblem(value: string) {
   return undefined;
 }
 
-/** The step shown: its chain (when it uses a session or has one), declared and stored params, skip and human merge. */
 function StepCard({ id, stepDef, laneParams, step, catalogs, saving, hostModels, stepUsesSession, onChange, onOpenConnections }: {
   id: string; stepDef?: LaneStep; laneParams?: Record<string, string>; step: StepSettings;
   catalogs: SettingsViewProps['harnessCatalogs']; saving: boolean; hostModels?: readonly string[];
@@ -401,7 +399,6 @@ const ruleFields = <>
   <GroupField name="min" label="满几张才建" inputMode="numeric" validate={value => positive(value) ? undefined : '须为正整数。'} />
 </>;
 
-/** 「定时建票」: the rules the host files tickets by; a rule's name opens its form under it. */
 function FilingRules({ state }: { state: ProjectSettingsState }) {
   const rules = state.record?.settings?.butler?.file ?? [];
   const save = (change: (rules: FilingRule[]) => FilingRule[]) => saveButler(state, ({ file }) => ({ file: change(file ?? []) }));
@@ -428,7 +425,6 @@ function FilingRules({ state }: { state: ProjectSettingsState }) {
   </SettingsSection>;
 }
 
-/** The ticket butler: the models it runs on and its handbooks. */
 function TicketButler({ state, catalogs, hostModels, profile, project, renderHandbook, onOpenConnections }: {
   profile: string; project: string; renderHandbook?: SettingsViewProps['renderHandbook'];
   state: ProjectSettingsState; catalogs: SettingsViewProps['harnessCatalogs'];
@@ -480,7 +476,7 @@ function MemoryTab({ state }: { state: ProjectSettingsState }) {
   </>;
 }
 
-/** What a project's 概况, 工作流 and 记忆 tabs show of its settings, sharing one read of the project's settings on this host. */
+/** The three tabs share one read of the project's settings on this host. */
 export function ProjectSettingsTab({ tab, state, catalogs, profile, project, hostModels,
   initialWorkflow, renderHandbook, renderLaneGraph, stepUsesSession, onOpenConnections }: {
   renderHandbook?: SettingsViewProps['renderHandbook'];

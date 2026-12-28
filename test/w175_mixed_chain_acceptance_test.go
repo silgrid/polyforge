@@ -1,4 +1,4 @@
-// carries: packages/execution/src/tools/start.ts, packages/workspace/src/service/ticket-settings.ts, packages/session/src/adapters/*, apps/station/src/engine/connect.ts
+// carries: packages/execution/src/tools/start.ts, packages/workspace/src/service/ticket-settings.ts, packages/session/src/adapters/*, packages/execution/src/station/connect.ts
 
 package test
 

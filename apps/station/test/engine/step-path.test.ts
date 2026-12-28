@@ -1,9 +1,6 @@
-// Without host.command_path, doctor needs the station's effective environment,
-// whose PATH carries the owner's ~/.local/bin first (apps/station/src/src.ts withUserBin) — the process's own
-// PATH does not. GET /status's step_path, and so `pf doctor`'s 「daemon command path」 and 「host prerequisites」 rows,
-// read that environment's PATH: a real in-process engine (createEngine + start, a hermetic environment, an AIHub address
-// nothing listens on) and the real `pf doctor` as a child process on its socket. A fake `go` in ~/.local/bin stands for
-// the owner's own install. Run it in a network namespace (tools/netns-run.sh).
+// doctor reads the station's effective PATH, which carries the owner's ~/.local/bin first (src.ts withUserBin); the
+// process's own PATH does not. A fake `go` there stands for the owner's own install. Run it in a network namespace
+// (tools/netns-run.sh).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawn } from 'node:child_process';
@@ -51,7 +48,6 @@ test('command_path unset: step_path is the PATH the station hands its engine, so
   const go = join(userBin, 'go');
   await writeFile(go, '#!/bin/sh\necho "go version go1.26.11-fake"\n');
   await chmod(go, 0o755);
-  // a Go clone of the workspace declaring go as its host prerequisite
   const clone = join(ws, '.repo', 'app');
   await mkdir(join(clone, '.polyforge'), { recursive: true });
   await writeFile(join(clone, 'go.mod'), 'module x.test/app\n');
@@ -78,7 +74,7 @@ test('command_path unset: step_path is the PATH the station hands its engine, so
   assert.equal(status.command_path, env.PATH, 'unset, the in-process commands run under the engine environment\'s PATH');
   assert.equal(status.step_path, env.PATH);
 
-  // the owner's pf doctor, from a shell whose PATH lacks ~/.local/bin
+  // From a shell whose PATH lacks ~/.local/bin.
   const { stdout } = await promisify(execFile)(process.execPath, ['--conditions=source', '--input-type=module', '-e',
     `import { main } from ${JSON.stringify(PF_MAIN)}; await main(process.argv.slice(1));`, '--', '--json', 'doctor'], {
     cwd: ws, timeout: 90_000, maxBuffer: 16 * 1024 * 1024,

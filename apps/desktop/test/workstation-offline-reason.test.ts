@@ -1,15 +1,13 @@
 // carries: apps/desktop/src/main/index.ts
-// noteResult (main/index.ts) keeps an offline row's reason line when a sign-in fails again: without it the
-// row's reconnect entries vanish until the next background probe, and a pinned row's TLS failure while
-// opening never said the host's own certificate has changed.
+// noteResult keeps an offline row's reason line when a sign-in fails again: without it the row's reconnect entries vanish
+// until the next background probe.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { failureStatus } from '../src/main/remote-auth.ts';
 import { offlineReasonOf } from '../src/main/offline-reason.ts';
 import { mainFactory, mainFunction } from './main-source.ts';
 
-// Execute setStatus and noteResult without launching Electron: their registered text runs against a stub of
-// the statuses map, the reason mappings imported for real.
+// The statuses map is a stub, the reason mappings are imported for real.
 const factory = new Function('statuses', 'announce', 'failureStatus', 'offlineReasonOf',
   `${mainFunction('setStatus')}\n` +
   `${mainFunction('noteResult')}\nreturn { setStatus, noteResult };`);
@@ -17,7 +15,7 @@ const factory = new Function('statuses', 'announce', 'failureStatus', 'offlineRe
 type Entry = { status: string; checkedAt: number; reason?: string };
 type Result = { ok: true } | { ok: false; code: string; message: string };
 
-/** The noted statuses over a recording announce, with the row's entry at hand. */
+/** With the row's entry at hand. */
 function fixture() {
   const statuses = new Map<string, Entry>();
   const announced: number[] = [];
@@ -58,7 +56,6 @@ test('a TLS failure without a pin is an untrusted certificate, not a plain offli
 test('a successful sign-in clears a refused saved host key', () => {
   const f = fixture();
   f.setStatus('r-1', 'offline', 'auth-expired');
-  // A successful sign-in does clear it.
   f.noteResult('r-1', { ok: true }, true);
   assert.equal(f.entry('r-1')?.status, 'online');
   assert.equal(f.entry('r-1')?.reason, undefined);

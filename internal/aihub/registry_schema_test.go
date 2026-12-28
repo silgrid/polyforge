@@ -1,13 +1,7 @@
 package aihub
 
-// registry_schema_test.go — the workflow registry window (deploy/sql)
-// through the built-in AIHub's executor: a store
-// from before it migrates with `pf aihub migrate` and opens with the
-// registry on; a store this binary created or migrated records it, so
-// a pf that does not embed it refuses the store as
-// aihub-schema-newer at its start gate and at `migrate --check` — the
-// signal a revert reads before it restores the snapshot taken before the
-// upgrade.
+// A pf that does not embed a store's version must refuse it as aihub-schema-newer: a
+// host rollback reads that before it restores the snapshot taken before the upgrade.
 
 import (
 	"io/fs"
@@ -20,8 +14,7 @@ import (
 	"github.com/silgrid/polyforge/internal/aihub/core"
 )
 
-// withoutVersion swaps the embedded deploy/sql tree for one without the
-// version's directory (an older pf's) for the test.
+// withoutVersion swaps the embedded tree for an older pf's, without the version.
 func withoutVersion(t *testing.T, version string) {
 	t.Helper()
 	m := fstest.MapFS{}
@@ -44,8 +37,7 @@ func withoutVersion(t *testing.T, version string) {
 }
 
 func TestV031BuiltinStoreMigratesAndAnOlderPfRefusesIt(t *testing.T) {
-	// a store an older pf initialized: the floor version recorded, no
-	// registry schema
+	// a store an older pf initialized: the floor version recorded, no registry schema
 	dir := func() string {
 		withoutVersion(t, "v0.3.1")
 		dir := initStore(t)
@@ -89,7 +81,7 @@ func TestV031BuiltinStoreMigratesAndAnOlderPfRefusesIt(t *testing.T) {
 		t.Fatalf("registry on the migrated store: %d missing, %v", missing, err)
 	}
 
-	// the rollback: a pf that does not embed the version refuses the store
+	// the rollback
 	withoutVersion(t, "v0.3.1")
 	if err := schemaGate(dir); err == nil || !strings.Contains(err.Error(), "aihub-schema-newer") || !strings.Contains(err.Error(), "v0.3.1") {
 		t.Fatalf("an older pf's gate: %v, want aihub-schema-newer naming v0.3.1", err)

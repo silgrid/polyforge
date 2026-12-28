@@ -1,14 +1,6 @@
-// routes.ts — the Cell face's route handlers. Go: cells.go profilesRoute, proxyRoute;
-// lifecycle.go addProfileRoute, verifyKeyRoute, configReloadRoute; routes.go configReloadRoute, configCheckRoute
-// (the Host's and the Cell's POST /config/reload are one Host row).
-//
-// Reach (project rule: every entry states whether a step agent reaches it):
-//   - Host GET /profiles, POST /profiles, POST /profiles/{profile}/verify-key, POST /profiles/{profile}/prepare-server
-//     (the Cell lifecycle is the owner's: an agent never moves a Cell to another AIHub address), POST /config/reload and
-//     ANY /aihub/{path...}: no step or task token. Only the proxy also serves ticket butlers.
-//   - Cell POST /config/check: a write — the guard refuses a step or task token DAEMON-403.
-// No handler hands an agent the Cell's AIHub key: verify-key takes a key in and never echoes it; the proxy forwards
-// on the Cell's own client inside the station.
+// No step or task token reaches these routes; only the proxy also serves ticket butlers. The Cell lifecycle is the
+// owner's: an agent never moves a Cell to another AIHub address. No handler answers a Cell's AIHub key: verify-key
+// never echoes the key it takes, and the proxy forwards on the Cell's own client inside the station.
 
 import type { EngineResponse } from '@polyforge/contract/host';
 import { DefaultProfile } from '@polyforge/settings';
@@ -46,22 +38,20 @@ const checkBody: GoType<{ mapping?: { workspace?: string; projects?: string[] | 
   go.field('mapping', go.slice(mappingEntry)),
 ]);
 
-/** Go writeJSON(200, v). */
 function ok<T>(t: GoType<T>, v: T): EngineResponse {
   return answerJSON(200, marshal(t, v));
 }
 
-/** The profile the user face names ("" = the default Cell). */
+/** "" = the default Cell. */
 function namedProfile(req: RouteRequest): string {
   return req.identity.kind === 'user' ? req.identity.profile : req.identity.claims.cell;
 }
 
-/** Host GET /profiles. */
 export function profilesRoute(deps: HubsDeps): RouteHandler {
   return async () => ok(cli.ProfilesResponse, profilesResponse(deps.registry));
 }
 
-/** Host POST /profiles {"profile"}: add or repair a Cell from its file. */
+/** Adds or repairs a Cell from its file. */
 export function addProfileRoute(deps: HubsDeps): RouteHandler {
   return async (req) => {
     const body = decodeBody(profileBody, req.body);
@@ -69,7 +59,7 @@ export function addProfileRoute(deps: HubsDeps): RouteHandler {
   };
 }
 
-/** Host POST /profiles/{profile}/verify-key {"api_key"}: the key rides the body in and is never echoed. */
+/** The key comes in the body and is never echoed. */
 export function verifyKeyRoute(deps: HubsDeps): RouteHandler {
   return async (req) => {
     const body = decodeBody(apiKeyBody, req.body);
@@ -77,7 +67,7 @@ export function verifyKeyRoute(deps: HubsDeps): RouteHandler {
   };
 }
 
-/** Host POST /profiles/{profile}/prepare-server {"server"}: the address check and registration before the file is written. */
+/** Checks and registers the address before the file is written. */
 export function prepareServerRoute(deps: HubsDeps): RouteHandler {
   return async (req) => {
     const body = decodeBody(serverBody, req.body);
@@ -86,8 +76,8 @@ export function prepareServerRoute(deps: HubsDeps): RouteHandler {
 }
 
 /**
- * Host POST /config/reload: a named profile is the Host's to apply (it may add or repair the Cell from its file);
- * default (or none) is the default Cell's own reload (DAEMON-404 when it has no live runtime).
+ * A named profile may add or repair the Cell from its file; default (or none) reloads the default Cell and is
+ * DAEMON-404 when it has no live runtime.
  */
 export function configReloadRoute(deps: HubsDeps): RouteHandler {
   return async (req) => {
@@ -97,7 +87,6 @@ export function configReloadRoute(deps: HubsDeps): RouteHandler {
   };
 }
 
-/** Host ANY /aihub/{path...}. */
 export function proxyRoute(deps: HubsDeps): RouteHandler {
   return async (req) => {
     const named = namedProfile(req);
@@ -120,7 +109,7 @@ export function proxyRoute(deps: HubsDeps): RouteHandler {
   };
 }
 
-/** Cell POST /config/check {"mapping": [{workspace, projects}]}. */
+/** Body: {"mapping": [{workspace, projects}]}. */
 export function configCheckRoute(deps: HubsDeps): RouteHandler {
   return async (req) => {
     const body = decodeBody(checkBody, req.body);

@@ -1,14 +1,5 @@
 package server
 
-// comment_test.go — the append-only work-item comment
-// door over real HTTP. Two different users comment on the same work item
-// and both persist; the detail read (plain and `?include=events`) answers
-// author, time, body and reply_to; a reply_to that names no comment on
-// that work item is refused and nothing is written; a caller without
-// write access (the same gate as `pf file edit`) cannot comment. The file
-// is self-contained against the pre-change tree, so the external oracle
-// can run it red on the base and green on the branch.
-
 import (
 	"strings"
 	"testing"
@@ -16,7 +7,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// w284CommentRow is one comment row as the wire carries it.
 type w284CommentRow struct {
 	ID        string `json:"id"`
 	Author    string `json:"author"`
@@ -25,13 +15,10 @@ type w284CommentRow struct {
 	CreatedAt string `json:"created_at"`
 }
 
-// w284Comment is the detail read's comment list shape.
 type w284Comment struct {
 	Comments []w284CommentRow `json:"comments"`
 }
 
-// w284GetComments reads one work item's comments over HTTP (optionally
-// with ?include=events).
 func w284GetComments(t *testing.T, e *srvEnv, key, id, query string) []w284CommentRow {
 	t.Helper()
 	var out w284Comment
@@ -41,8 +28,6 @@ func w284GetComments(t *testing.T, e *srvEnv, key, id, query string) []w284Comme
 	return out.Comments
 }
 
-// TestWorkItemCommentsTwoUsersAppend: two different users both persist,
-// in time (insertion) order, and the read faces answer their fields.
 func TestWorkItemCommentsTwoUsersAppend(t *testing.T) {
 	e := newSrvEnv(t)
 	id := createExecWIOverHTTP(t, e, "comment target")
@@ -62,7 +47,6 @@ func TestWorkItemCommentsTwoUsersAppend(t *testing.T) {
 		t.Fatalf("stored reply_to = %q, want %q", second.ReplyTo, first.ID)
 	}
 
-	// Both rows persist, in order, with author/time/body/reply_to.
 	for _, query := range []string{"", "?include=events"} {
 		list := w284GetComments(t, e, e.key, id, query)
 		if len(list) != 2 {
@@ -83,8 +67,6 @@ func TestWorkItemCommentsTwoUsersAppend(t *testing.T) {
 	}
 }
 
-// TestWorkItemCommentsRefusals: a bad reply_to writes nothing, a caller
-// without write access is refused, and a blank body is refused.
 func TestWorkItemCommentsRefusals(t *testing.T) {
 	e := newSrvEnv(t)
 	a := createExecWIOverHTTP(t, e, "comment target a")
@@ -106,8 +88,6 @@ func TestWorkItemCommentsRefusals(t *testing.T) {
 		t.Fatalf("a refused reply_to wrote a comment: %+v", list)
 	}
 
-	// A caller with no relationship to the project gets the missing-work-
-	// item answer (the same gate as PATCH); the writer role is the gate.
 	_, outKey := memberUser(t, e, "w284-nonmember", "")
 	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+a+"/comments", outKey,
 		map[string]any{"body": "from outside"}, nil); code != 404 {
@@ -120,7 +100,6 @@ func TestWorkItemCommentsRefusals(t *testing.T) {
 		t.Fatalf("viewer comment: %d %s, want 403 %s", code, raw, api.ErrAuthForbidden)
 	}
 
-	// Blank body: refused before any row.
 	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+a+"/comments", e.key,
 		map[string]any{"body": "   "}, nil); code != 400 {
 		t.Fatalf("blank body: %d %s, want 400", code, raw)

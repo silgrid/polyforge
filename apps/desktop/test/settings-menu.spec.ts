@@ -6,7 +6,7 @@ import { aihubRows, goToSettings, openSettingsGroup, pickSettings, settingsDialo
   settingsNav as nav, settingsPage, settingsTab, settingsTabs } from './settings-nav.ts';
 import type { SettingsGroup } from './settings-nav.ts';
 
-// 设置 on a desktop: the menu's groups, one open at a time, and the pages of its objects: a title line, tabs, the body.
+// The menu's groups open one at a time.
 
 const cell = (id: string, state = 'serving') => ({ id, name: id, state, server: `https://${id}.example.test/`, limit: 0, effectiveLimit: 8, workspaces: [] });
 const project = (name: string) => ({ name, members: [['usr_me', 'maintainer']], repos: [] });
@@ -34,7 +34,7 @@ async function open(page: Page, fixture: object = data) {
   await expect(page.locator('html')).toHaveCSS('overflow', 'hidden');
 }
 const current = (page: Page) => nav(page).locator('[aria-current="page"]');
-/** The menu's buttons, top to bottom. */
+/** Top to bottom. */
 const rows = (page: Page) => nav(page).getByRole('button');
 const heads = ['界面', '主机', 'Harness', 'AIHub', '工作空间'] as const;
 
@@ -51,13 +51,11 @@ test('one group of the menu is open at a time, the shown page\'s first; closing 
     for (const other of heads) await expect(settingsHead(page, other), other).toHaveAttribute('aria-expanded', String(other === group));
     await expect(settingsGroup(page, group).locator('[data-level="1"]')).toHaveText(objects[group]);
     await expect(nav(page).locator('[data-level="1"]')).toHaveCount(objects[group].length);
-    // Opening a group shows no other page.
     await expect(settingsPage(page).getByRole('heading', { name: '外观', level: 2 })).toBeVisible();
   }
   await settingsHead(page, '界面').click();
   await expect(nav(page).locator('[data-level]')).toHaveCount(0);
   await expect(settingsPage(page).getByRole('heading', { name: '外观', level: 2 })).toBeVisible();
-  // No arrow: the only icons are the two ＋.
   for (const group of heads) await expect(settingsHead(page, group).locator('svg'), group).toHaveCount(1);
   await settingsHead(page, '主机').click();
   await expect(nav(page).locator('[data-level] svg')).toHaveCount(0);
@@ -66,7 +64,6 @@ test('one group of the menu is open at a time, the shown page\'s first; closing 
 test('an AIHub shows the projects a workspace here uses, the rest on asking; another AIHub takes their place', async ({ page }) => {
   await open(page);
   const under = nav(page).locator('[data-level="2"]');
-  // The AIHub not serving marks its group while that is closed, and its row while it is open.
   await expect(settingsHead(page, 'AIHub')).toHaveAccessibleDescription('状态异常');
   await openSettingsGroup(page, 'AIHub');
   await expect(settingsHead(page, 'AIHub')).toHaveAccessibleDescription('');
@@ -80,7 +77,6 @@ test('an AIHub shows the projects a workspace here uses, the rest on asking; ano
   await pickSettings(page, 'AIHub', 'zeta');
   await expect(current(page)).toHaveText(['zeta']);
   await expect(settingsPage(page).getByRole('heading', { name: 'zeta', level: 2 })).toBeVisible();
-  // Folded again, the project shown stays in the list.
   await under.last().click();
   await expect(under).toHaveText(['delta', 'zeta', '其余 2 个']);
   await pickSettings(page, 'AIHub', 'default');
@@ -100,7 +96,6 @@ test('「＋」 on AIHub and 工作空间 opens their add forms; Esc goes back t
   await page.keyboard.press('Escape');
   await expect(settings(page)).toBeVisible();
   await expect(current(page)).toHaveText('team');
-  // From another group's page it opens 添加 AIHub's own group.
   await goToSettings(page, '外观');
   await nav(page).getByRole('button', { name: '添加 AIHub', exact: true }).click();
   await expect(settingsHead(page, 'AIHub')).toHaveAttribute('aria-expanded', 'true');
@@ -140,7 +135,6 @@ test('the menu works from the keyboard: a closed group\'s objects are no stop, a
   await expect(settingsPage(page).getByRole('heading', { name: /^Claude Code/, level: 2 })).toBeVisible();
   await expect(current(page)).toHaveText('Claude Code');
   await expect(current(page)).toBeFocused();
-  // The mouse leaves it there too.
   await settingsGroup(page, 'Harness').getByRole('button', { name: 'Pi', exact: true }).click();
   await expect(settingsPage(page).getByRole('heading', { name: /^Pi/, level: 2 })).toBeVisible();
   await expect(current(page)).toBeFocused();
@@ -155,7 +149,6 @@ test('an object\'s tabs: ← and → go through them, and the next object of its
   await expect(settingsTab(page, '连接')).toBeFocused();
   await expect(settingsTab(page, '连接')).toHaveAttribute('aria-selected', 'true');
   await expect(settingsPage(page).getByRole('textbox', { name: '地址', exact: true })).toBeVisible();
-  // Away and back, on another AIHub.
   await goToSettings(page, '外观');
   await pickSettings(page, 'AIHub', 'default');
   await expect(settingsTab(page, '连接')).toHaveAttribute('aria-selected', 'true');
@@ -166,7 +159,9 @@ test('an object\'s tabs: ← and → go through them, and the next object of its
   await expect(settingsTab(page, '项目')).toHaveAttribute('aria-selected', 'true');
 });
 
-/** A host long in use: eight Pi connections, forty models in one and in each Harness's own list, thirty sub-agent types. */
+/**
+ * A host long in use: eight Pi connections, forty models in one and in each Harness's own list, thirty sub-agent types.
+ */
 const many = <T>(count: number, row: (index: number) => T) => Array.from({ length: count }, (_, index) => row(index));
 const manyModels = many(40, index => ({ id: `model-${index}`, name: `Model ${index}`, contextTokens: 200_000, imageInput: true, reasoning: true, efforts: ['low', 'high'] }));
 const manyConnections = many(8, index => ({ id: `connection-${index}`, version: 'v1', name: `gateway-${index}`, harness: 'pi', authentication: 'third-party',
@@ -194,7 +189,6 @@ test('every object\'s page has no way back, one title and no scrolling as a whol
     ['主机', 'Git 与 GitHub', ['提交身份', 'GitHub']], ['主机', '对外访问', []],
     ['Harness', 'Pi', ['安装与登录', '模型', '默认值', '子代理', '环境变量', 'AGENTS.md']],
     ['Harness', 'Claude Code', ['安装与登录', '模型', '默认值', '子代理', '环境变量', 'AGENTS.md']],
-    // Not installed: the install card alone.
     ['Harness', 'Antigravity', []],
     ['AIHub', 'team', ['项目', '连接', '用户', '高级']], ['AIHub', 'delta', ['概况', '工作流', '记忆', '成员']],
     ['工作空间', 'work', ['项目', '基本信息', '维护']],

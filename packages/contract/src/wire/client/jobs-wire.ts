@@ -17,7 +17,6 @@ export const isoTime = (value: unknown): value is string => typeof value === 'st
   /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/.test(value) && Number.isFinite(Date.parse(value));
 export const validStep = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(value);
 
-/** A candidate as pf reads it, as parts the page may send back. */
 export function parseCandidate(value: string): JobCandidate | undefined {
   const read = readCandidate(value.trim());
   if (!read.ok) return;
@@ -33,10 +32,7 @@ export function workflowSteps(detail: JobDetail): JobDetail['steps'] {
   return [...steps.values()];
 }
 
-/**
- * The host's own reason a list (or part of it) could not be read — one line naming the AIHub·项目 and pf's cause — and
- * the detail 「复制详情」 copies after it. Undefined without a readable reason; an unreadable detail is dropped.
- */
+/** undefined without a readable reason; an unreadable detail is dropped. */
 export function listFailure(data: Record<string, unknown>): ListFailure | undefined {
   const { reason, detail } = data;
   if (!line(reason, 2_000)) return;
@@ -55,7 +51,7 @@ function queueFacts({ priority, createdAt, waitingFor, butlerMade, brief, verdic
   };
 }
 
-/** `GET /api/polyforge/cards`: the host's card rows; a malformed card is dropped, never guessed. */
+/** A malformed card is dropped, never guessed. */
 export function jobList(data: Record<string, unknown>): Output<'jobs'> {
   const rawFailures = Array.isArray(data.failures) ? data.failures : [];
   const failures: CardFailure[] = rawFailures.flatMap(value => {
@@ -96,7 +92,7 @@ export function jobList(data: Record<string, unknown>): Output<'jobs'> {
   return { cards, ...(error ? { error } : {}), failures, ...(truncated.length ? { truncated } : {}) };
 }
 
-/** pf's states of a task that still runs (internal/polyforge/task/task.go: running; in_progress from older hosts). */
+/** `in_progress` comes from older hosts. */
 export const runningTask = (status: string) => status === 'running' || status === 'in_progress';
 
 /** How long a task took, or has run so far while it runs; undefined when its times do not say. */
@@ -107,10 +103,9 @@ export function taskElapsed(task: Pick<TaskRow, 'status' | 'startedAt' | 'endedA
   return end === undefined ? undefined : end - Date.parse(task.startedAt);
 }
 
-/** The three plain-language lines a work item waiting on a person carries. */
 export type TicketBrief = { what: string; why: string; after: string };
 
-/** What a plan review came to: 通过, 改后通过, 退回, or waived by the owner (免审查). */
+/** 通过, 改后通过, 退回, or waived by the owner (免审查). */
 export type ReviewVerdict = 'pass' | 'revise' | 'reject' | 'waived';
 /** A ticket's `## 方案审查` section: its verdict and its text as written (for waived, the owner's words). */
 export type TicketReview = { verdict: ReviewVerdict; text: string };
@@ -122,30 +117,25 @@ export type TicketReview = { verdict: ReviewVerdict; text: string };
  * a maintainer's approval (`WorkRow.approval`).
  */
 export type PrepAction = 'confirm' | 'submit' | 'close';
-/** The answer of an accepted submit: taken at once, or queued with the reason it waits. */
 export type SubmitReply = { ok: true; action: 'submit'; state: 'claimed' | 'queued'; queuedReason?: string };
 /**
  * Where a submit was refused: `before_ready`, the ticket is unchanged (no acceptance, no permission, edited meanwhile);
  * `after_ready`, the ticket is ready and only the claim was refused (an unfinished predecessor, the engine down).
  */
 export type SubmitStage = 'before_ready' | 'after_ready';
-/** The body of a refused submit: `{ok: false, outcome: 'refused', stage, error, code?}`. */
 export type SubmitRefusal = { stage: SubmitStage; reason: string; code?: string };
 
-/** Reads a refused submit's body; undefined for any other failure (its outcome is unknown). */
+/** undefined for any other failure: its outcome is unknown. */
 export function submitRefusal(data: Record<string, unknown>): SubmitRefusal | undefined {
   const { stage, error, code } = data;
   if (data.ok !== false || data.outcome !== 'refused' || (stage !== 'before_ready' && stage !== 'after_ready') || !words(error, 2_000)) return;
   return { stage, reason: error, ...(line(code) ? { code } : {}) };
 }
 
-/**
- * One row of the 工单 page's lists and details (`GET /api/polyforge/work-items…` and `…/tasks…` with a workspace): a work
- * item (`slug`, `bundle` its lane, `currentStep`, `childCount`) or a task (`summary`, `model`, its times).
- */
+/** A work item (`slug`, `bundle` its lane, `currentStep`, `childCount`) or a task (`summary`, `model`, its times). */
 export type WorkRow = {
   id: string; project: string; goal: string; status: string; displayStatus?: WorkItemDisplayStatus; profile: string; slug?: string;
-  /** The work item's lane (the wire's `bundle_name`). */
+  /** The wire's `bundle_name`. */
   bundle?: string;
   /** A work item's detail: why it is in its display status, as its card says it. */
   displayReason?: string;
@@ -161,29 +151,24 @@ export type WorkRow = {
   version?: string;
   /** A work item waiting on a person: the three plain-language lines its body carries. */
   brief?: TicketBrief;
-  /** A draft or a work item waiting on a person: the plan review its body carries. */
   review?: TicketReview;
   /** 「前置被搁置」: the dependency blockers parked for a person (the slugs). */
   blockerParked?: string[];
-  /** A work item's detail: its comments in time order (the host's `comments`); absent: none. */
+  /** A work item's detail: in time order; absent: none. */
   comments?: WorkComment[];
-  /** A work item's detail: the run notes its steps recorded, oldest first (the host's `notes`); absent: none. */
+  /** A work item's detail: oldest first; absent: none. */
   notes?: WorkNote[];
   /** A work item's detail: why its run notes could not be read. */
   notesError?: string;
 };
-/**
- * One run note of a work item: what a step recorded (`kind`, `title`, `body`, `evidence`, where) and the wrap's mark in
- * `state`, with its reason.
- */
+/** `state` is the wrap's mark, `markReason` its reason. */
 export type WorkNote = {
   id: string; kind: NoteKind; state: string; title: string; notedAt: string; body?: string; evidence?: string; step?: string; round?: number;
   markReason?: string;
 };
-/** One comment of a work item; `replyTo` names the comment it answers. */
 export type WorkComment = { id: string; author: string; body: string; createdAt: string; replyTo?: string };
 
-/** The host's three-line brief of a row; any missing or blank line drops it. */
+/** Any missing or blank line drops it. */
 function workBrief(value: unknown): TicketBrief | undefined {
   const { what, why, after } = record(value);
   if (!optionalText(what) || !optionalText(why) || !optionalText(after)) return;
@@ -192,13 +177,13 @@ function workBrief(value: unknown): TicketBrief | undefined {
 
 const reviewVerdicts: readonly unknown[] = ['pass', 'revise', 'reject', 'waived'] satisfies ReviewVerdict[];
 
-/** The host's plan review of a row; one without a known verdict is dropped. */
+/** One without a known verdict is dropped. */
 function workReview(value: unknown): TicketReview | undefined {
   const { verdict, text } = record(value);
   if (reviewVerdicts.includes(verdict) && typeof text === 'string') return { verdict: verdict as ReviewVerdict, text };
 }
 
-/** The host's comments of a detail; one that does not name itself and its time is left out. */
+/** One that does not name itself and its time is left out. */
 function workComments(value: unknown): WorkComment[] | undefined {
   if (!Array.isArray(value)) return;
   const rows = value.flatMap(entry => {
@@ -215,7 +200,7 @@ const optionalText = (value: unknown) => typeof value === 'string' && value.trim
 const workNoteKinds: readonly string[] = ['decision', 'question', 'notice', 'out_of_scope', 'risk'];
 const workNoteText = ['body', 'evidence', 'step', 'markReason'] as const;
 
-/** The host's run notes of a detail; one that does not name itself, its kind, state, title and time is left out. */
+/** One that does not name itself, its kind, state, title and time is left out. */
 function workNotes(value: unknown): WorkNote[] | undefined {
   if (!Array.isArray(value)) return;
   const rows = value.flatMap(entry => {
@@ -231,7 +216,7 @@ function workNotes(value: unknown): WorkNote[] | undefined {
   return rows.length ? rows : undefined;
 }
 
-/** A row of the 工单 page as the host sends it; throws on one that does not name itself, its project and its Cell. */
+/** Throws on a row that does not name itself, its project and its Cell. */
 export function workRow(value: unknown, task: boolean): WorkRow {
   const { id, project, goal, status, displayStatus, displayReason, profile, slug, bundle_name, summary, content, updatedAt, currentStep, model, startedAt,
     endedAt, wallMs, childCount, comments, source, approval, notes, notesError, brief, review, blockerParked, version } = record(value);
@@ -347,7 +332,6 @@ export function jobDispatchResult(data: Record<string, unknown>): JobDispatchRes
     ...(line(result.note, 1024) ? { note: result.note } : {}) };
 }
 
-/** A change sent to pf override: one action, models only for the `models` action. */
 export function jobDispatchChange(value: unknown): JobDispatchChange {
   const { action, models, ...rest } = record(value);
   if (Object.keys(rest).length) throw new Error('派发设置参数无效。');
@@ -359,8 +343,8 @@ export function jobDispatchChange(value: unknown): JobDispatchChange {
 }
 
 /**
- * A refused write: the workstation marks `outcome: 'refused'` when nothing was recorded (pf's typed refusal, a work item
- * missing or out of scope, an unregistered workspace) and words why. Any other failure leaves the outcome unknown.
+ * The workstation marks `outcome: 'refused'` only when nothing was recorded, and words why. Any other failure leaves
+ * the outcome unknown.
  */
 export function jobRefusal(data: Record<string, unknown>): string | undefined {
   const { error } = data;

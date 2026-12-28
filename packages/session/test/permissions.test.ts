@@ -34,7 +34,6 @@ test('the host words each preset for its harness: name, strength tag (none on �
     ['ask', '按需确认', '软约束', '改文件、运行命令前先问你。'],
     ['guard', '防误操作', '软约束', '只在项目内改文件，直接运行命令；push、删除类命令先问你；只管文件工具和直接写出的命令，经脚本间接执行的拦不住。'],
   ]);
-  // Any other point is 自定义, described from its values.
   const custom: Access = { ...allowAll, autonomy: 'ask', files: 'workspace', network: 'off' };
   assert.deepEqual(permissionChoice('pi', custom), { id: 'custom', label: '自定义', tag: '软约束',
     description: '只在项目内改文件，改文件、运行命令前先问你；不能用联网工具；只管文件工具和直接写出的命令，经脚本间接执行的拦不住。', access: custom });

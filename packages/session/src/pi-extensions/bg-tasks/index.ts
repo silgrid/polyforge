@@ -1,10 +1,6 @@
 /**
- * polyforge-bg-tasks: background shell tasks for a native Pi session, and its question tool (ask-question.ts).
- *
- * Loaded by the Polyforge host with `pi -e <station>/pi-extensions/bg-tasks/index.ts`
- * (never installed into `~/.pi/agent`). The four `bg_*` tools keep pi-web's names and
- * contract — ported from pi-web `lib/bg-tools.ts` (MIT, see ../SOURCE.md) —
- * as a plain extension factory. The host protocol is in ../PROTOCOL.md.
+ * Background shell tasks for a native Pi session, and its question tool. The Polyforge host loads it with `pi -e` and
+ * never installs it into `~/.pi/agent` (../PROTOCOL.md); sources and licenses are in ../SOURCE.md.
  */
 
 import { sendHandshake } from '../common.ts';
@@ -17,7 +13,7 @@ import {
 } from './protocol.ts';
 import type { BgTaskInfo, BgTaskOutput } from './protocol.ts';
 
-/** Bytes reserved for bg_output's own prompt lines (header, range, log path). */
+/** For bg_output's own prompt lines (header, range, log path). */
 const BG_OUTPUT_RESERVE_BYTES = 256;
 
 const utf8Bytes = (text: string): number => Buffer.byteLength(text, 'utf8');
@@ -50,7 +46,7 @@ export function statusLine(info: BgTaskInfo): string {
   return `- ${info.id} ${outcome}${duration ? ` ${duration}` : ''}${size} · ${info.command}`;
 }
 
-/** bg_output's answer: the excerpt, then the byte range and the full log path, all within the budget. */
+/** Excerpt, byte range and log path together stay within the budget. */
 export function formatOutput(id: string, output: BgTaskOutput): ToolResult {
   const header = `Output of background task ${id}:\n`;
   let text = output.text;
@@ -72,7 +68,7 @@ export function formatOutput(id: string, output: BgTaskOutput): ToolResult {
 const text = (value: string): ToolResult['content'] => [{ type: 'text', text: value }];
 const taskIdParam = { type: 'string', minLength: 1, maxLength: 128, description: 'The task\'s id (as bg_run returned).' };
 
-/** Registers the tools and the lifecycle on `pi`; the options are for tests. */
+/** The options are for tests. */
 export function registerBgTasks(pi: PiApi, options: Omit<BgTasksOptions, 'pi'> = {}): BgTasks {
   const tasks = createBgTasks({ ...options, pi });
 

@@ -1,16 +1,10 @@
-// render.ts — the work-item faces `pf file` prints
-// (Go: internal/polyforge/cli/render.go renderWIDetail, renderDeps,
-// renderComment, depsView; the landing-lock and waiting-for cells are
-// src/shared/wi.ts).
-// A decoded field the body left out is undefined here where Go has its zero
-// value; every reader below treats the two alike.
+// A decoded field the body left out is undefined here; every reader treats it as the zero value.
 
 import type { api, cli } from '@polyforge/contract/host';
 import type { Writer } from '../../kernel/flag.ts';
 import { nullable, orDash } from '../../render/index.ts';
 import { leaseKeysText, leaseProjectionLine, waitingSplit, waitingText } from '../../shared/wi.ts';
 
-/** One edge of the dependency view (render.go depEdge). */
 export interface DepEdge {
   wi_id?: string;
   kind?: string;
@@ -18,7 +12,7 @@ export interface DepEdge {
   status?: string;
 }
 
-/** The two-sided dependency view, GET /work-items/{id}/dependencies (render.go depsView). */
+/** The answer of GET /work-items/{id}/dependencies. */
 export interface DepsView {
   blocking?: DepEdge[] | null;
   blocked_by?: DepEdge[] | null;
@@ -38,7 +32,7 @@ export function readDeps(source: string): DepsView {
   return doc;
 }
 
-/** render.go renderDeps: the `blocks` edges of a work item (the only kind the CLI shows); null renders nothing. */
+/** The `blocks` edges only, the one kind the CLI shows. */
 export function renderDeps(w: Writer, d: DepsView | null): void {
   if (d === null) return;
   const side = (edges: readonly DepEdge[] | null | undefined): string => {
@@ -53,7 +47,6 @@ export function renderDeps(w: Writer, d: DepsView | null): void {
   w.write(`  dependencies:\n    after:  ${side(d.blocked_by)}\n    before: ${side(d.blocking)}\n`);
 }
 
-/** render.go renderWIDetail: the detail record, with the session block whenever the body carries it. */
 export function renderWIDetail(w: Writer, wi: cli.WIView): void {
   const id = wi.id ?? '';
   const name = wi.slug ? wi.slug : id;
@@ -100,7 +93,7 @@ export function renderWIDetail(w: Writer, wi: cli.WIView): void {
   w.write(b);
 }
 
-/** The event list `file show --events` appends: one line per event, the payload as compact JSON unless empty. */
+/** One line per event, the payload as compact JSON unless empty. */
 export function renderEvents(w: Writer, events: unknown): void {
   const list = Array.isArray(events) ? (events as Array<Record<string, unknown>>) : [];
   let b = `  events: ${list.length}\n`;
@@ -113,7 +106,6 @@ export function renderEvents(w: Writer, events: unknown): void {
   w.write(b);
 }
 
-/** render.go renderComment: one stored comment (the append's answer). */
 export function renderComment(w: Writer, c: api.Comment): void {
   let b = `comment ${c.id ?? ''}\n`;
   b += `  author:   ${c.author ?? ''}\n`;

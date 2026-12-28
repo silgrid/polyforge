@@ -1,28 +1,11 @@
 package server
 
-// landinglock.go: the signed machine face of the generic lease base.
-// Four routes, all signed machine requests
-// (the Bearer user must speak for the machine's operator):
+// The signed machine face of the generic lease base.
 //
-//	POST /api/v1/leases/{kind}/acquire   acquire or poll (the waiter's own transaction grants)
-//	POST /api/v1/leases/{kind}/renew     extend the holder's lease
-//	POST /api/v1/leases/{kind}/release   release the holder, or withdraw a queued request
-//	GET  /api/v1/leases/requests/{rid}   look a grant up (no token; release by request id)
-//
-// Every route requires write access to the ticket's project and the
-// ticket to be live (not deactivated) — a project-keyed kind (schedule, env)
-// names the project itself and needs write access to it; a kind that requires it (landing)
-// also needs the signing machine to hold the ticket's current session,
-// while the analysis kind serves an unclaimed ticket and is keyed by the
-// ticket's own id. A step or task agent holds neither an aihub key nor a
-// machine key, so it reaches none of them directly; the daemon is the
-// only caller.
-//
-// The poll lane and the manage lane are separate anti-replay buckets. The
-// POST routes are scoped by the ticket the signed body names, so one
-// waiting ticket's traffic never spends another ticket's or the holder's
-// quota (decided Q12); the lookup is a read and keeps the machine-wide
-// manage bucket, so its unsigned query never decides a bucket.
+// The poll lane and the manage lane are separate anti-replay buckets, and the POST
+// routes are scoped by the ticket the signed body names, so one waiting ticket's
+// traffic never spends another ticket's or the holder's quota. The lookup keeps the
+// machine-wide manage bucket: its query is unsigned and must not decide a bucket.
 
 import (
 	"encoding/json"
@@ -33,11 +16,9 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// leaseAuthorize resolves one lease request's authorization: the work
-// item must be writable by the machine's operator and the project live;
-// for a kind that requires the session, the signing machine must hold the
-// ticket's current session too. A force-ended or reclaimed session
-// therefore refuses the old machine.
+// leaseAuthorize requires write access to a live project and, for a kind that
+// requires the session, that the signing machine holds the ticket's current session,
+// so a force-ended or reclaimed session refuses the old machine.
 func (s *Server) leaseAuthorize(idn *identity, m machineAuth, wiRef string, requireSession bool) (*wiGrant, error) {
 	g, err := s.resolveWIGrant(idn, wiRef)
 	if err != nil {
@@ -55,8 +36,6 @@ func (s *Server) leaseAuthorize(idn *identity, m machineAuth, wiRef string, requ
 	return g, s.leaseRequireSession(m, g)
 }
 
-// leaseRequireSession refuses a machine that does not hold the ticket's
-// current session.
 func (s *Server) leaseRequireSession(m machineAuth, g *wiGrant) error {
 	var sessionMachine string
 	if err := s.DB.QueryRow(`SELECT COALESCE(session_machine,'') FROM work_items WHERE id=?1`, g.id).
@@ -70,11 +49,9 @@ func (s *Server) leaseRequireSession(m machineAuth, g *wiGrant) error {
 	return nil
 }
 
-// leaseHolder resolves the holder side of one lease call: the ticket's
-// grant for a ticket kind, or for a project-keyed kind the project (write
-// access, active) with the holder recorded as "project:<id>" and the key
-// set to "<project id>/<name>" — so a caller can lock only its own
-// projects' names.
+// leaseHolder is the ticket's grant for a ticket kind. For a project-keyed kind it
+// is the project, the holder recorded as "project:<id>" and the key set to
+// "<project id>/<name>", so a caller can lock only its own projects' names.
 func (s *Server) leaseHolder(idn *identity, m machineAuth, cfg core.LeaseConfig, wiRef, project, key string) (holder, managedKey string, g *wiGrant, err error) {
 	if !cfg.ProjectKey {
 		g, err = s.leaseAuthorize(idn, m, wiRef, cfg.RequireSession)
@@ -96,8 +73,6 @@ func (s *Server) leaseHolder(idn *identity, m machineAuth, cfg core.LeaseConfig,
 	return "project:" + projectID, projectID + "/" + key, nil, nil
 }
 
-// projectWriteGate is the project write gate: a project writer (the
-// work-item create gate) on an active project.
 func (s *Server) projectWriteGate(idn *identity, ref string) (string, error) {
 	projectID, err := s.projectIDOf(ref)
 	if err != nil {
@@ -109,16 +84,12 @@ func (s *Server) projectWriteGate(idn *identity, ref string) (string, error) {
 	return projectID, s.refuseDeactivated(projectID)
 }
 
-// leaseKind answers one route's kind and its envelope (CORE-400 for a
-// kind the server does not serve).
 func (s *Server) leaseKind(r *http.Request) (string, core.LeaseConfig, error) {
 	kind := r.PathValue("kind")
 	cfg, err := s.Leases.KindConfig(kind)
 	return kind, cfg, err
 }
 
-// leaseManagedKey answers the key a renew or release names: the ticket's
-// own id for a WorkItemKey kind, else the caller's key.
 func leaseManagedKey(cfg core.LeaseConfig, g *wiGrant, key string) string {
 	if cfg.WorkItemKey {
 		return g.id
@@ -126,13 +97,11 @@ func leaseManagedKey(cfg core.LeaseConfig, g *wiGrant, key string) string {
 	return key
 }
 
-// leaseRequest is the common identity of one lease call.
 func leaseRequest(kind, key, requestID, workItem, machineID, operatorID string) core.LeaseRequest {
 	return core.LeaseRequest{Kind: kind, Key: key, RequestID: requestID,
 		MachineID: machineID, WorkItemID: workItem, OperatorID: operatorID}
 }
 
-// leaseGrantWire maps the core grant onto the shared wire type.
 func leaseGrantWire(g *core.LeaseGrant) *api.LeaseGrant {
 	if g == nil {
 		return nil
@@ -142,9 +111,7 @@ func leaseGrantWire(g *core.LeaseGrant) *api.LeaseGrant {
 		HeldSince: g.HeldSince, ExpiresAt: g.ExpiresAt, QueuedMS: g.QueuedMS}
 }
 
-// hLeaseAcquire serves POST /leases/{kind}/acquire: a new request queues
-// or grants, and an existing one polls (the grant happens in this
-// request's own transaction).
+// hLeaseAcquire queues a new request or polls an existing one; the poll's own transaction grants.
 func (s *Server) hLeaseAcquire(w http.ResponseWriter, r *http.Request, idn *identity, m machineAuth) error {
 	var req api.LeaseAcquire
 	if err := decodeBody(r, &req); err != nil {
@@ -170,14 +137,10 @@ func (s *Server) hLeaseAcquire(w http.ResponseWriter, r *http.Request, idn *iden
 	return reply(w, http.StatusOK, leaseGrantWire(out))
 }
 
-// leaseKey answers the key of one acquire. The landing kind derives it on
-// the server from the repository the ticket's project declares plus the
-// target branch (已定 Q2): the URL is normalized (ssh / https / a name
-// collapse), the explicit alias table applies, and a repository the
-// project does not declare is refused — so no caller can take another
-// project's repository lock by naming it. A WorkItemKey kind is keyed by
-// the ticket's canonical id whatever the body says. Kinds that carry
-// their own opaque key pass it through.
+// leaseKey derives the landing kind's key on the server, from a repository the
+// ticket's project declares plus the target branch, so no caller can take another
+// project's lock by naming it. A WorkItemKey kind is keyed by the ticket's id
+// whatever the body says; any other kind's key is opaque.
 func (s *Server) leaseKey(g *wiGrant, kind string, cfg core.LeaseConfig, req api.LeaseAcquire) (string, error) {
 	if cfg.WorkItemKey {
 		return g.id, nil
@@ -202,11 +165,9 @@ func (s *Server) leaseKey(g *wiGrant, kind string, cfg core.LeaseConfig, req api
 	return canonical + "\n" + branch, nil
 }
 
-// landingRepo normalizes one repository through the ticket's project
-// declaration: a declared name resolves to its URL, the normalized
-// identity must be one the project declares, and the explicit alias table
-// then answers the canonical key (an ambiguous alias is CORE-403, never a
-// silent pick).
+// landingRepo resolves a declared name to its URL, normalizes it, requires that the
+// project declares it, then applies the alias table; an ambiguous alias is CORE-403,
+// never a silent pick.
 func (s *Server) landingRepo(projectID, repo string) (string, error) {
 	var raw string
 	if err := s.DB.QueryRow(`SELECT repos FROM projects WHERE id=?1`, projectID).Scan(&raw); err != nil {
@@ -245,7 +206,6 @@ func (s *Server) landingRepo(projectID, repo string) (string, error) {
 	return s.Repos.Key(repo)
 }
 
-// hLeaseRenew serves POST /leases/{kind}/renew.
 func (s *Server) hLeaseRenew(w http.ResponseWriter, r *http.Request, idn *identity, m machineAuth) error {
 	var req api.LeaseRenew
 	if err := decodeBody(r, &req); err != nil {
@@ -266,9 +226,8 @@ func (s *Server) hLeaseRenew(w http.ResponseWriter, r *http.Request, idn *identi
 	return reply(w, http.StatusOK, leaseGrantWire(out))
 }
 
-// hLeaseRelease serves POST /leases/{kind}/release: a token releases the
-// holder, an empty token withdraws the queued request (or releases a
-// recovered daemon's own grant by request id).
+// hLeaseRelease: a token releases the holder; an empty one withdraws the queued
+// request, or releases a restarted daemon's own grant by request id.
 func (s *Server) hLeaseRelease(w http.ResponseWriter, r *http.Request, idn *identity, m machineAuth) error {
 	var req api.LeaseRelease
 	if err := decodeBody(r, &req); err != nil {
@@ -289,16 +248,14 @@ func (s *Server) hLeaseRelease(w http.ResponseWriter, r *http.Request, idn *iden
 	return reply(w, http.StatusOK, leaseGrantWire(out))
 }
 
-// hLeaseLookup serves GET /leases/requests/{rid}?work_item=<id>: the
-// grant (or queue position) this machine and ticket hold for the request
-// id, never the plaintext token.
+// hLeaseLookup never answers the plaintext token.
 func (s *Server) hLeaseLookup(w http.ResponseWriter, r *http.Request, idn *identity, m machineAuth) error {
 	workItem := strings.TrimSpace(r.URL.Query().Get("work_item"))
 	if workItem == "" {
 		return core.Fail(api.ErrCoreBadInput, "", "work_item is required")
 	}
-	// The session check follows the kind the request id names; an id that
-	// names nothing keeps the session check, as before the kinds differed.
+	// The session check follows the kind the request id names; an unknown id keeps
+	// the check.
 	rid := r.PathValue("rid")
 	requireSession := true
 	if kind, err := s.Leases.LookupKind(rid); err != nil {
@@ -322,8 +279,7 @@ func (s *Server) hLeaseLookup(w http.ResponseWriter, r *http.Request, idn *ident
 	return reply(w, http.StatusOK, leaseGrantWire(out))
 }
 
-// leaseBodyScope is the replay bucket's scope for the POST routes: the
-// ticket the body names, so each ticket polls in its own bucket.
+// leaseBodyScope gives each ticket its own replay bucket.
 func leaseBodyScope(_ *http.Request, body []byte) string {
 	var req struct {
 		WorkItem string `json:"work_item"`
@@ -338,10 +294,8 @@ func leaseBodyScope(_ *http.Request, body []byte) string {
 	return strings.TrimSpace(req.WorkItem)
 }
 
-// decorateLeaseProjections fills each work item's read-only landing-lock
-// projection from one batch read. It runs on
-// the read paths only, never on a write, and a row it cannot project keeps
-// no field (unknown) instead of failing the read.
+// decorateLeaseProjections leaves the field out of a row it cannot project (unknown)
+// instead of failing the read.
 func (s *Server) decorateLeaseProjections(items []core.WIView) {
 	if s.Leases == nil || len(items) == 0 {
 		return

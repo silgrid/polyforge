@@ -1,4 +1,3 @@
-// The workspace contract the host service answers (its workspaces.ts, /api/workspaces) and the page reads.
 // Bindings group the projects of one config.toml workspace section by their hub.
 
 export type WorkspaceProtectedReason =
@@ -41,12 +40,10 @@ export type WorkspaceBrowse = WorkspaceDirectoryVerdict & {
 export type WorkspaceFolder = WorkspaceDirectoryVerdict & { path: string };
 export type WorkspaceFolderDeleted = { deleted: true; path: string };
 export type Binding = { profile: string; projects: string[] };
-/**
- * `disabled` retains the bindings and session history but excludes the directory from active routing.
- */
+/** `disabled` retains the bindings and session history but excludes the directory from active routing. */
 export type Workspace = { path: string; name: string; bindings: Binding[]; disabled?: true };
 export type HubState = 'serving' | 'degraded' | 'invalid' | 'removed' | 'pending';
-/** The host's built-in AIHub's state (the host service's host-aihub.ts); `unknown` when its supervisor did not say. */
+/** `unknown` when its supervisor did not say. */
 export type BuiltinState = 'running' | 'starting' | 'stopped' | 'failed' | 'disabled' | 'unknown';
 /**
  * `configHash` covers the hub and workspace revisions used for binding. An `unreadable` hub cannot be edited.
@@ -56,7 +53,7 @@ export type BuiltinState = 'running' | 'starting' | 'stopped' | 'failed' | 'disa
 export type CellRef = { profile: string; state: HubState; configHash: string | null; unreadable?: true; builtin?: BuiltinState; placeholder?: true };
 export type WorkspaceIndex = {
   root: string;
-  /** Where the root lives on the machine that runs the workstation (PF_STATION_WORKSPACE_HOST); null when unknown. */
+  /** Where the root lives on the machine that runs the host; null when unknown. */
   hostRoot: string | null;
   workspaces: Workspace[];
   /** pf mappings whose directory the workstation has not registered. */

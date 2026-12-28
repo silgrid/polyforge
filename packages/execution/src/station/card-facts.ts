@@ -1,7 +1,7 @@
 import type { LocalRunFacts, QuotaWait } from '@polyforge/contract';
 import { StuckReasonPrefix } from '../butler/stuck.ts';
 import { returnedToDraft, type Guard, type LedgerEntry, type Run } from '../guard/index.ts';
-/** Whether the operator paused this run by hand (the last decision is a park naming the operator pause). */
+/** Whether the last decision is the operator's own pause. */
 export function ownerPaused(guard: Pick<Guard, 'ledger'>, run: Run): boolean {
   if (run.status !== 'needs_owner') return false;
   const change = guard.ledger(run.wi).findLast(entry => entry.change.kind === 'decision')?.change;
@@ -20,7 +20,6 @@ export function parkNote(guard: Pick<Guard, 'ledger'>, run: Run): string | undef
   }
 }
 export const unmappedReason = (project: string) => `项目 ${project} 在这台机器上没有对应的工作空间`;
-/** The card facts of one guard run, read from its ledger record. */
 export function localRunFacts(run: Run, ledger: readonly LedgerEntry[], options: {
   claimed: boolean; projectMapped: boolean; finishReason?: string; gated?: boolean; quota?: QuotaWait; butler?: { state: string; reason?: string };
 }): LocalRunFacts {

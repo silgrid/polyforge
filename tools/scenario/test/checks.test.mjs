@@ -7,7 +7,7 @@ import { select } from '../run.mjs';
 import { createRepo } from '../lib/repo.mjs';
 import { inspectRun } from '../lib/inspect.mjs';
 
-// Synthetic artifacts exercise the oracle only; no test here drives the butler.
+// Synthetic artifacts: no test here drives the butler.
 function sample(fixture, wi = 'W1') {
   const { repo, env } = fixture;
   const dir = join(env.HOME, wi);

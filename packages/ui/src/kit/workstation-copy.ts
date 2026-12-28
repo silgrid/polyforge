@@ -1,7 +1,6 @@
-// Every sentence about switching between and adding hosts, for the page, the launcher and the main process. The
-// host preload never imports it. Each name for a host comes from TERM, so a rename changes TERM only. The install and
-// busy step and kind keys stay aligned with packages/host's HOST_OP_STEPS and HostOpKind, which packages/ui may not
-// import: a missing kind fails the pages' typecheck, a missing step apps/hostop/test/step-names.test.mjs.
+// Each name for a host comes from TERM, so a rename changes TERM only. The host preload never imports this file. The
+// install and busy step and kind keys stay aligned with packages/host's HOST_OP_STEPS and HostOpKind, which packages/ui
+// may not import: a missing kind fails the pages' typecheck, a missing step apps/hostop/test/step-names.test.mjs.
 import type { SshFailureCode, WorkstationStatus } from './page-bridge.ts';
 
 
@@ -20,13 +19,12 @@ export const WORKSTATION_COPY = {
   menu: {
     localHint: '这台设备',
     offline: '离线',
-    /** The end of a Mac app's row : that host's page in 设置. */
     manage: '管理…',
     manageRow: (name: string) => `管理 ${name}…`,
     add: `添加${TERM.remote}`,
     summary: (name: string) => `切换${TERM.host}，当前为 ${name}`,
     opening: (name: string) => `正在打开 ${name}…`,
-    /** A phone app's host switcher : adding happens in the app's own host list. */
+    /** Adding happens in the app's own host list. */
     phoneAdd: `添加${TERM.host}…`,
     refused: '已拒绝',
     revoked: '已移除',
@@ -105,44 +103,35 @@ export const WORKSTATION_COPY = {
   expired: `${TERM.host}登录已过期。`,
   expiredAction: '重新登录',
   settings: {
-    /** 设置 › 主机 › 此主机: the host this window shows. */
+    /** The host this window shows. */
     nav: `此${TERM.host}`,
     /** Back from another saved host's page (the host menu's 「管理…」) to 此主机. */
     status: { online: '在线', offline: '离线', 'host-mismatch': '地址不符', unchecked: '未检查' } satisfies Record<WorkstationStatus, string>,
     open: `打开${TERM.host}`,
-    /** Only this Mac's record of a host goes (K3, K4): the entry says so. */
+    /** Only this Mac's record of a host goes: the entry says so. */
     remove: '从这台 Mac 移除',
     removeTitle: (name: string) => `从这台 Mac 移除「${name}」？`,
     removeBody: ['只删这台 Mac 上的地址和主机密钥。', `服务器上的${TERM.host}和数据不动。`],
     removeConfirm: '移除',
     removed: (name: string) => `已移除 ${name}。`,
-    /**
-     * A host's page names its rows 名称 and 地址: the page says whose already. The add dialog and the
-     * launcher, which name no host yet, say dialog.name and dialog.address.
-     */
+    /** The add dialog and the launcher, which name no host yet, say dialog.name and dialog.address. */
     name: '名称',
     address: '地址',
-    /** The address and key, saved together in place. */
     link: '地址与主机密钥',
-    /** The section of a remote host's name, address and key: this Mac's record of it. */
     record: '连接',
     connected: '已连接',
     disconnected: '未连接',
     refreshing: '正在刷新…',
     opening: `正在打开${TERM.host}…`,
-    /** A remote host's network block on its card: the proxy switch. */
-    /** A remote host's proxy mode (ClientWorkstation.proxy), a switch on its card. */
     proxy: '直连（不经过系统代理）',
     proxyHint: '内网或 VPN 里经代理连不上时打开；切换后页面会重连。',
     bundleVersion: 'Bundle 版本',
-    /** The section of the version and its 「刷新」. */
     versions: '版本',
     notConnected: `未连接${TERM.host}`,
-    /** The Harness block gave way to a pointer (S4): install states and models are the Harness page's. */
+    /** Install states and models are the Harness page's. */
     harness: 'Harness',
     harnessHelp: '安装状态、更新与模型都在 Harness 页。',
     toHarness: '前往 Harness',
-    /** A browser's sign-out (K7, K10): this browser's login to the host, at the page's end, asked first. */
     signIn: '登录',
     signOutLabel: '此浏览器',
     signOut: '退出此浏览器',
@@ -167,22 +156,19 @@ export const WORKSTATION_COPY = {
     removing: (name: string) => `正在移除 ${name}…`,
     managing: `正在打开原生${TERM.host}管理…`,
     invalidList: (file: string) => `已保存的${TERM.host}列表无法读取，已另存为 ${file}。`,
-    /** The local row's own operation (the menu bar item's install among them): the step line while it runs, its ends. */
     localOp: {
       starting: '正在准备…',
       running: (step: string, elapsed: string) => `${step}，已用 ${elapsed}`,
-      /** The version the row is installing, from its offer. */
       installing: (version: string) => `正在安装 ${version}`,
       /** The log excerpt under a failed operation's reason (the engine's verdict line and the tail). */
       logTitle: '主机日志（末尾）：',
-      /** The host package's own download, before the operation's steps: the bytes so far, out of the total when known. */
+      /** Before the operation's steps; `total` when known. */
       download: (received: string, total?: string) => `正在下载主机包（${total !== undefined ? `${received} / ${total}` : received}）`,
       committed: '已完成。',
       rolledBack: '没有完成，已回到原版本。',
-      /** A failed operation names the reason; 重试 runs the same install again. */
       failed: (reason: string) => `没有完成：${reason}`,
       retry: '重试',
-      /** Why a hostop failure code ends a local operation; a code without a line shows itself. */
+      /** A code without a line shows itself. */
       fail: {
         'hostop-readiness-timeout': '主机启动后迟迟没有就绪',
         'hostop-app-start-timeout': '主机迟迟没有启动',
@@ -196,7 +182,7 @@ export const WORKSTATION_COPY = {
       unknownFail: '未知原因',
     },
   },
-  /** Polyforge Dev's one-time first-start import card in the launcher (main/import-polyforge.ts). */
+  /** Polyforge Dev only (main/import-polyforge.ts). */
   importHosts: {
     prompt: '检测到 Polyforge 的已保存数据；可以一次性从 Polyforge 导入已保存的主机与 SSH 信任（只读复制，不改原数据）。',
     import: '从 Polyforge 导入已保存的主机与 SSH 信任',
@@ -207,8 +193,8 @@ export const WORKSTATION_COPY = {
     pending: '正在导入中…',
   },
   /**
-   * Quitting the Mac app (main/app-quit.ts, the launcher's quit view): this Mac's host stops, kept and not removed; a
-   * remote host's page only disconnects, and nothing here may read as if that host stopped too.
+   * This Mac's host stops, kept and not removed; a remote host's page only disconnects, and nothing here may read as if
+   * that host stopped too.
    */
   quit: {
     title: `正在保存${TERM.local}现场…`,
@@ -220,7 +206,7 @@ export const WORKSTATION_COPY = {
     after: `强制退出后${TERM.local}可能仍在运行，下次打开 Polyforge 时会接管它。`,
     force: '强制退出',
   },
-  /** The add dialog's SSH login (新建 Docker 主机). A `fix` is commands to run on the server as root, one per line. */
+  /** A `fix` is commands to run on the server as root, one per line. */
   ssh: {
     section: 'SSH 登录',
     host: '服务器',
@@ -277,12 +263,10 @@ export const WORKSTATION_COPY = {
       password: '请输入密码。',
     },
   },
-  /** The SSH login's steps (page only). */
   wizard: {
     target: (user: string, host: string, port: number) => `${user}@${host}:${port}`,
     hostChanged: (host: string, port: number) => `${host}:${port} 的指纹和上次不同`,
     copied: '已复制。',
-    /** The four-step add-host wizard's own sentences; the login fields' labels and every screen's buttons. */
     title: '添加远程 Linux 主机',
     address: '服务器地址',
     port: 'SSH 端口',
@@ -324,7 +308,6 @@ export const WORKSTATION_COPY = {
     trust: '信任并连接',
     back: '返回',
     cancel: '取消',
-    /** ② 检查。 */
     externalTitle: '对外访问',
     externalAddress: '对外地址',
     externalAddressHint: '手机和电脑用它连接主机，可以填 IP 或域名。',
@@ -342,7 +325,6 @@ export const WORKSTATION_COPY = {
     installedIncompatibleLine: (version: string) => `主机版本 ${version} 与当前 Polyforge 不兼容，请先升级主机。`,
     needsReinstall: (version: string) => `主机 ${version} 不是开发版本，需要重装开发版主机。`,
     reinstallHost: '重新安装主机',
-    /** ③ 安装。 */
     backgroundHint: '可以关闭窗口，安装会在服务器上继续。',
     background: '在后台继续',
     cancelInstall: '取消安装',
@@ -355,7 +337,6 @@ export const WORKSTATION_COPY = {
     retry: '重试',
     /** ④/失败卡: hand this dialog's SSH session to the manage window. */
     manage: '管理主机',
-    /** ④ 完成。 */
     doneTitle: '主机已装好',
     rowName: '名称',
     rowAddress: '地址',
@@ -369,9 +350,7 @@ export const WORKSTATION_COPY = {
     openedNote: '主机页面已打开。',
     close: '关闭',
   },
-  /** The native host install's progress: the StepBar's stages and every hostop step's Chinese name. */
   install: {
-    /** StepBar ①–④。 */
     stage: { connect: '连接', precheck: '检查', install: '安装', done: '完成' } as const,
     /** 连接已有主机的步骤条（不显示安装段）。 */
     stageConnect: { connect: '连接', precheck: '检查', done: '完成' } as const,
@@ -386,7 +365,7 @@ export const WORKSTATION_COPY = {
       'aihub-start': '启动 AIHub', 'aihub-ready': '等待 AIHub 就绪', 'aihub-commit': '恢复运行',
       'readdress-apply': '改写对外地址', 'readdress-restart': '重启主机', 'readdress-ready': '等待主机就绪',
       'uninstall-pause': '等待主机空闲', 'uninstall-stop': '停止主机', 'uninstall-files': '删除安装文件', 'uninstall-cancel': '正在取消卸载' },
-    /** The failure codes the clients know; an unknown code shows as-is. */
+    /** An unknown code shows as-is. */
     fail: {
       'hostop-aihub-port-invalid': 'AIHub 端口与页面/预览端口冲突或已变更；请重新检查。',
       'hostop-address-invalid': '对外地址不是合法的域名或 IP，或端口与主机当前端口不一致；请核对后重试。',
@@ -410,18 +389,16 @@ export const WORKSTATION_COPY = {
       'ssh-closed': 'SSH 连接已断开；请重新连接后重试。',
       'ssh-timeout': 'SSH 命令超时；请稍后重试。',
     } as Record<string, string>,
-    /** 步骤列表的标题。 */
     stepsTitle: '安装步骤',
     /** What a polled operation's own line says of its status, when it has no more specific reason. */
     status: { waiting: '正在等待主机写入操作记录', running: '主机操作进行中', committed: '操作已完成',
       'rolled-back': '操作已回退', failed: '操作失败', stuck: '操作停住，需检查日志', blocked: '暂不能继续查询操作',
       expired: '操作记录已失效' } as Record<string, string>,
-    /** The step list's markers and the elapsed time beside the running one. */
     running: '进行中',
     doneMark: '✓',
     failMark: '✗',
     elapsed: (seconds: number) => `已用 ${seconds} 秒`,
-    /** 「查看日志」: the raw events, folded; the host log's tail when an install failed. */
+    /** The raw events; the host log's tail when an install failed. */
     logToggle: '查看详细日志',
     stationLogTitle: '主机日志（最后 20 行）：',
     stationLogEmpty: '主机日志读不到（普通账户可能无权读）；可用下方命令查看。',
@@ -439,9 +416,7 @@ export const WORKSTATION_COPY = {
     interruptionCheckingTitle: '上次操作中断，正在确认版本…',
     clientLabel: '发起方',
     startedLabel: '开始时间',
-    /** busy 卡「种类」行的标签。 */
     kindLabel: '操作',
-    /** 「结束这个操作」与它的二次确认。 */
     stopRequest: '结束这个操作',
     stopConfirmTitle: '结束别的发起方的操作？',
     stopConfirmBody: (kind: string, client: string) =>
@@ -457,7 +432,6 @@ export const WORKSTATION_COPY = {
     /** busy 卡内展开的事件清单；中断卡清理后的重新检查。 */
     viewProgress: '查看它的进度',
     cleaned: '我已清理，重新检查',
-    /** 「结束这个操作」的回执（请求与拒绝）。 */
     requested: '主机已记录请求；处理结果以操作进度为准。',
     requestRefused: '主机未接受请求；请查看最新进度。',
     /** 开始于行的尾部：属主进程已不在，只留下记录。 */
@@ -519,10 +493,7 @@ export const WORKSTATION_COPY = {
     pendingResume: '正在续跑…',
     pendingClean: '正在清理记录…',
   },
-  /**
-   * Why a saved remote host is offline (the reason line under an offline row, and the open attempt's own words): the
-   * classifications the existing probes and sign-ins make, never a new request.
-   */
+  /** The classifications the existing probes and sign-ins make, never a new request. */
   offline: {
     /** `port` is the row's own port (443 without one); the preview port is the one after it. */
     unreachable: (port: number) => `连不上${TERM.host}；请检查网络，并在防火墙放行 ${port} 与 ${port + 1}（预览端口）。`,
@@ -548,10 +519,6 @@ export const WORKSTATION_COPY = {
       client: (need: string) => `版本不兼容：请先更新 Polyforge（需要 ${need} 或更新版本）。`,
     },
   },
-  /**
-   * The host check window (renderer/settings/HostCheckWindow.tsx) and its entries in the launcher and host page:
-   * the status rows, logs, the start button and the guidance when an operation or pause holds the host.
-   */
   hostCheck: {
     title: (name: string) => `检查 ${name}`,
     checking: '正在检查主机…',
@@ -567,7 +534,7 @@ export const WORKSTATION_COPY = {
     start: '启动',
     startTimeout: '等待主机启动超时（60 秒）；请查看主机日志。',
     manage: '管理主机',
-    /** The verdict atop the window: its title and the line under it. `at` is the account and address, when known. */
+    /** `at` is the account and address, when known. */
     verdict: {
       connecting: (at: string) => `正在通过 SSH 连接 ${at}`,
       login: '需要登录服务器才能检查',
@@ -593,7 +560,6 @@ export const WORKSTATION_COPY = {
       ok: '主机运行正常',
       okBody: (version: string, uptime?: string) => `版本 ${version}${uptime === undefined ? '' : ` · 已运行 ${uptime}`}`,
     },
-    /** The four rows under it and the tabs of the log. */
     row: {
       supervisor: '看管进程', station: '主机服务', aihub: 'AIHub', ports: '端口', page: '页面', preview: '预览',
       checking: '正在检查…', stopped: '没有运行', closed: '没有打开',
@@ -636,16 +602,11 @@ export const WORKSTATION_COPY = {
     failed: '操作失败，请重试。',
     openFailed: '无法打开主机检查，请重试。',
   },
-  /**
-   * The manage window of an installed native host (renderer/settings/NativeManageWindow.tsx): the left nav's five
-   * sections, every section's labels and gates, and the operation progress strip's sentences.
-   */
   manage: {
     title: (name: string) => `管理 ${name}`,
     nav: { overview: '概览', version: '版本', access: '对外访问', aihub: 'AIHub 数据', uninstall: '卸载' } as const,
     /** 连接失败/动作失败时的回退句。 */
     failed: '操作失败，请重试。',
-    /** 概览's rows. */
     statusLabel: '状态',
     versionLabel: '版本',
     sshLabel: 'SSH',
@@ -674,18 +635,15 @@ export const WORKSTATION_COPY = {
     upgrade: '升级',
     rollback: (version: string) => `回到上一版 ${version}`,
     noNewer: '没有高于当前版本的新版本。',
-    /** 对外访问区。 */
     addressLabel: '对外地址（可含端口）',
     rotateLabel: '同时更换证书（桌面和安卓会自动重新钉住，iPhone 需要重新安装证书）',
     saveAddress: '保存地址',
     iphoneHint: '不轮换证书时证书仍只含旧地址：iPhone 需要勾选轮换并重新安装证书。',
-    /** AIHub 数据区。 */
     snapshotLabel: 'AIHub 快照',
     restore: '从快照恢复',
     deleteAihub: '删除 AIHub 数据',
     clearQuarantine: '清空隔离区',
     noSnapshots: '没有 AIHub 快照。',
-    /** 卸载区。 */
     uninstallKeep: '卸载，保留数据',
     uninstallRemove: '卸载并删除数据…',
     /** The「删除数据」variant's note: what goes, what stays. */
@@ -697,10 +655,8 @@ export const WORKSTATION_COPY = {
     refresh: '刷新',
     force: '强制继续',
     cancelOp: '取消主机操作',
-    /** 对外访问区：主机证书的到期年月。 */
     certExpiry: (month: string) => `证书 ${month} 到期`,
   },
-  /** The brand's version popover (renderer/settings/SettingsVersionPopover.tsx): the version rows and their copy. */
   version: {
     client: '应用版本',
     host: '当前主机版本',

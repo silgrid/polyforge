@@ -12,11 +12,8 @@ export interface BrowserTransport extends Transport {
   signOut(): Promise<void>;
 }
 
-/**
- * The page's own host, whatever its name and over HTTPS or plain HTTP (the host's certificate is the system's
- * business): every request stays same-origin and the browser's login cookie authenticates it. A request that meets a
- * lost login waits for `renewal`, then goes again (pi-web.ts request).
- */
+/** Every request stays same-origin and the browser's login cookie authenticates it. A request that meets a lost login waits for
+ * `renewal`, then goes again. */
 export function browserTransport(): BrowserTransport & {
   /** The page's one way back from a lost login; LoginRenewal.tsx shows its prompt. */
   readonly renewal: LoginRenewal;
@@ -53,8 +50,7 @@ export function browserTransport(): BrowserTransport & {
       if (action === 'connect' && reply.ok) renewal.reset();
       return reply;
     },
-    // A harness read that finds the login lost expires the connection: the page shows its own sign-in (App.tsx
-    // expireConnection), and the renewal's prompt and notice give way to it.
+    // Expires the connection: the page shows its own sign-in, and the renewal's prompt and notice give way to it.
     async harnessInstallations(...args) {
       const result = await transport.harnessInstallations(...args);
       if (result.kind === 'expired') renewal.standDown();

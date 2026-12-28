@@ -1,12 +1,5 @@
 package core
 
-// Core tests: CRUD, terminal transitions, ready-queue ordering,
-// dependencies and admin faces. The claim/ownership red lines live in
-// session_test.go (the v1.5 session model replaced the generation-era
-// machinery these tests once exercised); this file keeps the WI-manager
-// behaviors that are model-agnostic. Every assertion is red when the
-// behavior it names is broken.
-
 import (
 	"encoding/json"
 	"strings"
@@ -15,13 +8,12 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// testEnv is a fresh core environment.
 type testEnv struct {
 	DB      *DB
 	Admin   *AdminManager
 	WIs     *WIManager
 	Owners  *OwnerManager
-	UserID  string // admin user id
+	UserID  string
 	UserIDB string // second (writer) user id
 	Project string // project id
 }
@@ -31,8 +23,6 @@ func newEnv(t *testing.T) *testEnv {
 	return newEnvAt(t, t.TempDir())
 }
 
-// newEnvAt opens (or creates) the database in dataDir and seeds the
-// admin user, a writer and project alpha through the live write paths.
 func newEnvAt(t *testing.T, dataDir string) *testEnv {
 	t.Helper()
 	db, err := Open(dataDir)
@@ -64,8 +54,7 @@ func newEnvAt(t *testing.T, dataDir string) *testEnv {
 	return env
 }
 
-// mustCreateWI creates a queued REGISTRATION ticket in project alpha
-// (no workflow bundle: never claimable).
+// mustCreateWI creates a ticket with no workflow bundle: never claimable.
 func mustCreateWI(t *testing.T, env *testEnv, goal string, attrs map[string]any, priority string) string {
 	t.Helper()
 	if priority == "" {
@@ -84,10 +73,7 @@ func mustCreateWI(t *testing.T, env *testEnv, goal string, attrs map[string]any,
 	return wi.ID
 }
 
-// mustCreateExecWI creates a queued EXECUTION ticket carrying a workflow
-// bundle reference (claimable). A client-pinned digest is included so the
-// pin is explicit in tests; the default stand-in path is covered by
-// TestWorkItemCRUD.
+// mustCreateExecWI creates a claimable ticket.
 func mustCreateExecWI(t *testing.T, env *testEnv, goal string, attrs map[string]any, priority string) string {
 	t.Helper()
 	if priority == "" {
@@ -108,8 +94,6 @@ func mustCreateExecWI(t *testing.T, env *testEnv, goal string, attrs map[string]
 	return wi.ID
 }
 
-// mustReady moves a draft work item to ready through the preparation
-// door, as filing on a lane does.
 func mustReady(t *testing.T, env *testEnv, id string) {
 	t.Helper()
 	if _, err := env.WIs.Transition(id, env.UserID, api.TransitionRequest{From: api.StatusDraft, To: api.StatusReady}); err != nil {
@@ -117,8 +101,8 @@ func mustReady(t *testing.T, env *testEnv, id string) {
 	}
 }
 
-// fileWI creates a work item the way filing on a lane does: draft, and
-// ready once a lane is bound.
+// fileWI creates a work item the way filing on a lane does: ready once a lane
+// is bound.
 func fileWI(env *testEnv, req CreateRequest) (*WIView, error) {
 	wi, err := env.WIs.Create(req)
 	if err != nil || wi.BundleName == nil {
@@ -127,8 +111,7 @@ func fileWI(env *testEnv, req CreateRequest) (*WIView, error) {
 	return env.WIs.Transition(wi.ID, req.Reporter, api.TransitionRequest{From: api.StatusDraft, To: api.StatusReady})
 }
 
-// endDone closes a session done the way the engine does: wrapping, then
-// done.
+// endDone closes a session the way the engine does: wrapping, then done.
 func endDone(m *SessionManager, id string, req api.SessionEndRequest, actor string) error {
 	if err := m.End(id, api.SessionEndRequest{SessionID: req.SessionID, Status: api.StatusWrapping}, actor); err != nil {
 		return err
@@ -136,7 +119,7 @@ func endDone(m *SessionManager, id string, req api.SessionEndRequest, actor stri
 	return m.End(id, req, actor)
 }
 
-// endAs is m.End, through wrapping first when the verdict is done.
+// endAs is m.End, through wrapping when the verdict is done.
 func endAs(m *SessionManager, id string, req api.SessionEndRequest, actor string) error {
 	if req.Status == api.StatusDone {
 		return endDone(m, id, req, actor)
@@ -161,7 +144,6 @@ func TestWorkItemCRUD(t *testing.T) {
 	if wi.Slug == "" || wi.Slug == "alpha#0" {
 		t.Fatalf("slug not assigned: %q", wi.Slug)
 	}
-	// Get by id and by slug.
 	got, err := env.WIs.Get(wi.ID, GetOptions{})
 	if err != nil || got.ID != wi.ID {
 		t.Fatalf("get by id: %v %v", got, err)
@@ -170,14 +152,13 @@ func TestWorkItemCRUD(t *testing.T) {
 	if err != nil || got.ID != wi.ID {
 		t.Fatalf("get by slug: %v %v", got, err)
 	}
-	// The path-safe "<project>-<seq>" spelling resolves too (the capsule
-	// directory / delivery branch name the Messages anchors carry).
+	// The path-safe "<project>-<seq>" spelling (the capsule directory and
+	// delivery branch name) resolves too.
 	pathName := api.PathName(wi.Slug, wi.ID)
 	got, err = env.WIs.Get(pathName, GetOptions{})
 	if err != nil || got.ID != wi.ID {
 		t.Fatalf("get by path name %q: %v %v", pathName, got, err)
 	}
-	// Patch.
 	newGoal := "do it better"
 	updated, err := env.WIs.Patch(wi.ID, map[string]json.RawMessage{
 		"goal":   json.RawMessage(`"` + newGoal + `"`),
@@ -189,13 +170,12 @@ func TestWorkItemCRUD(t *testing.T) {
 	if updated.Goal != newGoal || len(updated.Labels) != 2 {
 		t.Fatalf("patch did not apply: %+v", updated)
 	}
-	// List filter.
 	items, _, err := env.WIs.List(ListFilters{Project: "alpha", Status: api.StatusDraft})
 	if err != nil || len(items) != 1 {
 		t.Fatalf("list: %v %d", err, len(items))
 	}
-	// parked_seal is Core-written (the parked close) and current_step the
-	// holding daemon's: a create can plant neither.
+	// parked_seal is Core-written and current_step the holding daemon's: a
+	// create can plant neither.
 	if _, err := env.WIs.Create(CreateRequest{
 		Project: "alpha", Goal: "fake step", Reporter: env.UserID,
 		Attrs: map[string]any{api.CurrentStepKey: map[string]any{"step": "build"}},
@@ -208,18 +188,16 @@ func TestWorkItemCRUD(t *testing.T) {
 	}); !IsCode(err, api.ErrCoreBadInput) || ErrorReason(err) != "EXECUTION_STATE_REJECTED" {
 		t.Fatalf("a planted parked_seal not rejected: %v", err)
 	}
-	// Only the top-level reserved key is refused: other attrs, and a
-	// nested parked_seal (never read as a seal), are business data.
+	// Only the top-level reserved key is refused: a nested parked_seal is
+	// never read as a seal.
 	if _, err := env.WIs.Create(CreateRequest{
 		Project: "alpha", Goal: "free attrs", Reporter: env.UserID,
 		Attrs: map[string]any{"step": "x", "custom": map[string]any{"parked_seal": "y"}},
 	}); err != nil {
 		t.Fatalf("attrs without a top-level parked_seal refused: %v", err)
 	}
-	// Execution ticket: bundle_name pins the workflow reference (the name
-	// is the reference — no digest chain behind it). The
-	// reference freezes at FIRST CLAIM (the R2 window, w140): this ticket
-	// is queued and never claimed, so the PATCH renames the reference.
+	// The bundle freezes at the first claim; this ticket was never claimed, so
+	// the PATCH renames it.
 	exec, err := env.WIs.Create(CreateRequest{
 		Project: "alpha", Goal: "exec ticket", Reporter: env.UserID,
 		BundleName: strPtrTest("demo-bundle"),
@@ -237,7 +215,6 @@ func TestWorkItemCRUD(t *testing.T) {
 	if patched.BundleName == nil || *patched.BundleName != "other" {
 		t.Fatalf("bundle patch did not rename the reference: %+v", patched)
 	}
-	// Empty goal, unknown project.
 	if _, err := env.WIs.Create(CreateRequest{Project: "alpha", Goal: "  ", Reporter: env.UserID}); !IsCode(err, api.ErrCoreBadInput) {
 		t.Fatalf("empty goal not rejected: %v", err)
 	}
@@ -246,8 +223,6 @@ func TestWorkItemCRUD(t *testing.T) {
 	}
 }
 
-// A project may be named like a work item id; its work items are still
-// found by slug and path name, and an id is still an id.
 func TestProjectNamedLikeAWorkItemIDResolves(t *testing.T) {
 	env := newEnv(t)
 	if _, err := env.Admin.CreateProject(CreateProjectRequest{Name: "wi_tools"}, env.UserID); err != nil {
@@ -264,8 +239,6 @@ func TestProjectNamedLikeAWorkItemIDResolves(t *testing.T) {
 	}
 }
 
-// TestTerminalTransitions: a terminal WI's goal is read-only and it cannot
-// be canceled again; a parked one waits on the owner until then.
 func TestTerminalTransitions(t *testing.T) {
 	env := newEnv(t)
 	m := NewSessionManager(env.DB)
@@ -293,13 +266,10 @@ func TestTerminalTransitions(t *testing.T) {
 func TestReadyQueueOrdering(t *testing.T) {
 	env := newEnv(t)
 	m := NewSessionManager(env.DB)
-	// Created in an order that does NOT match priority order. These are
-	// EXECUTION tickets: registration tickets never appear in the
-	// executable segment.
+	// Created in an order that is not the priority order.
 	mustCreateExecWI(t, env, "low", nil, api.PriorityLow)
 	urgID := mustCreateExecWI(t, env, "urgent", nil, api.PriorityUrgent)
 	normID := mustCreateExecWI(t, env, "normal", nil, api.PriorityNormal)
-	// A running and a paused WI for the visibility segments.
 	rid := mustCreateExecWI(t, env, "running one", nil, "")
 	if _, err := m.Claim(rid, api.SessionClaimRequest{SessionID: "20202020202020202020202020202020"}, env.UserID); err != nil {
 		t.Fatalf("claim running: %v", err)
@@ -312,7 +282,6 @@ func TestReadyQueueOrdering(t *testing.T) {
 	if err := m.End(pid, api.SessionEndRequest{SessionID: psecret, Status: api.StatusPaused}, env.UserID); err != nil {
 		t.Fatalf("pause: %v", err)
 	}
-	// A waiting_on-tagged queued WI is not executable.
 	wid := mustCreateWI(t, env, "waiting", nil, "")
 	if _, err := env.WIs.Patch(wid, map[string]json.RawMessage{"waiting_on": json.RawMessage(`"owner"`)}, env.UserID); err != nil {
 		t.Fatalf("patch waiting_on: %v", err)
@@ -322,8 +291,6 @@ func TestReadyQueueOrdering(t *testing.T) {
 	if err != nil {
 		t.Fatalf("queue: %v", err)
 	}
-	// items: exactly the three executables, ordered
-	// urgent → normal → low by priority (created_at is a tiebreak).
 	if len(q.Items) != 3 {
 		t.Fatalf("items = %d, want 3: %+v", len(q.Items), q.Items)
 	}
@@ -336,7 +303,6 @@ func TestReadyQueueOrdering(t *testing.T) {
 	if len(q.Paused) != 1 || q.Paused[0].ID != pid {
 		t.Fatalf("paused segment wrong: %+v", q.Paused)
 	}
-	// The waiting_on-tagged WI is in NO executable segment.
 	for _, seg := range [][]WIView{q.Items} {
 		for _, wi := range seg {
 			if wi.ID == wid {
@@ -344,7 +310,6 @@ func TestReadyQueueOrdering(t *testing.T) {
 			}
 		}
 	}
-	// Unknown project is a clean 404.
 	if _, err := env.WIs.ReadyQueue("nope"); !IsCode(err, api.ErrCoreNotFound) {
 		t.Fatalf("unknown project: %v", err)
 	}
@@ -366,7 +331,6 @@ func TestDependencyBlocksClaimAndQueue(t *testing.T) {
 			t.Fatalf("dependency-blocked WI appeared in items")
 		}
 	}
-	// Cycle detection.
 	if err := env.WIs.AddDependency(blocked, blocker, "blocks"); !IsCode(err, api.ErrCoreConflict) || ErrorReason(err) != "DEPENDENCY_CYCLE" {
 		t.Fatalf("cycle not detected: %v", err)
 	}
@@ -379,10 +343,6 @@ func TestDependencyBlocksClaimAndQueue(t *testing.T) {
 	}
 }
 
-// TestSessionClaimCarriesProjectRepos pins the v0 claim semantics
-// restored for v1.5: the session claim response carries the project's
-// task-repo inventory, served from the projects row the claim
-// transaction reads.
 func TestSessionClaimCarriesProjectRepos(t *testing.T) {
 	env := newEnv(t)
 	if _, err := env.Admin.CreateProject(CreateProjectRequest{
@@ -415,9 +375,6 @@ func TestSessionClaimCarriesProjectRepos(t *testing.T) {
 	}
 }
 
-// TestPatchProjectAtomic: a project patch is one transaction — when a
-// later member entry is refused (unknown user), the earlier upsert and
-// the description change do not land.
 func TestPatchProjectAtomic(t *testing.T) {
 	env := newEnv(t)
 	desc := "changed"
@@ -445,9 +402,8 @@ func TestPatchProjectAtomic(t *testing.T) {
 	}
 }
 
-// TestUnknownIDsAnswerNotFound: a project (by id or by name), a user and a
-// work item that do not exist answer CORE-404. The HTTP faces resolve the
-// reference first, so only a delete or a direct caller reaches these.
+// The HTTP faces resolve the reference first, so only a delete or a direct
+// caller reaches these answers.
 func TestUnknownIDsAnswerNotFound(t *testing.T) {
 	env := newEnv(t)
 	calls := map[string]func(ref string) error{

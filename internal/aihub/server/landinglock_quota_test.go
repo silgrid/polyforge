@@ -2,13 +2,8 @@ package server
 
 // carries: internal/aihub/server/*, internal/aihub/core/*, internal/common/api/lease.go
 
-// landinglock_quota_test.go: the lease face's anti-replay quota isolation.
-// Five waiting tickets and one holder:
-// each ticket polls in its own (machine, lane, ticket) bucket, so a
-// waiting ticket that spends its whole poll quota cannot refuse the
-// holder's renew (its own lane and bucket) or another ticket's poll.
-// Exactly the 512th distinct signature of a bucket is accepted; the 513th
-// is CORE-429.
+// Each ticket polls in its own (machine, lane, ticket) bucket, so a waiter that spends
+// its whole poll quota cannot refuse the holder's renew or another ticket's poll.
 
 import (
 	"fmt"
@@ -52,8 +47,7 @@ func TestLeaseQuotaIsolation(t *testing.T) {
 		}
 	}
 
-	// Fill waiting ticket 1's own poll bucket: its setup poll is one live
-	// entry, and 511 more distinct signatures bring it to the quota.
+	// Its setup poll is one live entry; 511 more signatures fill the bucket.
 	for i := 0; i < 511; i++ {
 		c, _, raw := leasePost(t, e, leaseKindPath+"/acquire", e.key, "m-lease", priv,
 			now-290+int64(i), leaseAcquireBody(repo, branch, "r-1", wis[1]))
@@ -61,8 +55,6 @@ func TestLeaseQuotaIsolation(t *testing.T) {
 			t.Fatalf("poll %d of the bucket = %d %s", i+1, c, raw)
 		}
 	}
-	// That bucket now holds exactly its quota; the next signature is over
-	// it. The quota is the shared 512-entry one (machinesign.ReplayQuota).
 	if machinesign.ReplayQuota != 512 {
 		t.Fatalf("the quota fixture assumes the shared 512-entry bucket, got %d", machinesign.ReplayQuota)
 	}
@@ -70,18 +62,16 @@ func TestLeaseQuotaIsolation(t *testing.T) {
 		now+221, leaseAcquireBody(repo, branch, "r-1", wis[1])); c != http.StatusTooManyRequests {
 		t.Fatalf("513th signature of one ticket's bucket = %d %s, want CORE-429", c, raw)
 	}
-	// The holder's renew rides the manage lane and its own ticket bucket.
+	// The renew rides the manage lane and the holder's own ticket bucket.
 	if c, g, raw := leasePost(t, e, leaseKindPath+"/renew", e.key, "m-lease", priv, 0,
 		map[string]any{"key": key, "request_id": "r-hold", "work_item": wis[0], "token": holder.Token}); c != http.StatusOK || g.Status != "granted" {
 		t.Fatalf("holder renew after a waiter's bucket filled = %d %+v %s", c, g, raw)
 	}
-	// Another waiting ticket's poll is its own bucket, unaffected.
 	if c, g, raw := leasePost(t, e, leaseKindPath+"/acquire", e.key, "m-lease", priv, now+221,
 		leaseAcquireBody(repo, branch, "r-2", wis[2])); c != http.StatusOK || g.Status != "queued" {
 		t.Fatalf("another ticket's poll after a full bucket = %d %+v %s", c, g, raw)
 	}
-	// A waiter's withdrawal is its own call and still works from a full
-	// poll bucket (release rides the manage lane).
+	// A withdrawal works from a full poll bucket: release rides the manage lane.
 	if c, g, raw := leasePost(t, e, leaseKindPath+"/release", e.key, "m-lease", priv, 0,
 		map[string]any{"key": key, "request_id": "r-1", "work_item": wis[1]}); c != http.StatusOK || g.Status != "released" {
 		t.Fatalf("withdraw from a full poll bucket = %d %+v %s", c, g, raw)

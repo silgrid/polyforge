@@ -1,6 +1,4 @@
-// The action classes' versioned table, the glob and the segment matcher, and the shared command fixture.
-// test/fixtures/access-commands.json is the table the
-// Pi matcher and the Claude rules are both held to (the policy extension and the step compilers reuse it).
+// The Pi matcher and the Claude rules are both held to test/fixtures/access-commands.json.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -89,7 +87,6 @@ test('the shared command fixture: every case hits exactly its classes', T, () =>
     seen.add(c.command);
     assert.deepEqual(matchCommand(c.command, all).map(h => h.action), c.hits, JSON.stringify(c.command));
   }
-  // every class is exercised both ways
   for (const cls of ['push', 'destructive', 'install'] as const) {
     assert.ok(fixture.cases.some(c => c.hits.includes(cls)), cls);
   }

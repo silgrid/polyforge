@@ -11,7 +11,7 @@ export const installationLabels = {
   missing: '未安装', installing: '安装中…', ready: '已安装', failed: '安装失败',
 } satisfies Record<HarnessInstallation['state'], string>;
 
-/** `failed`: the host's reason and its detail to copy (the step, its error, npm's output); `unknown`: the request's error. */
+/** `failed`: the host's reason and its detail to copy; `unknown`: the request's error. */
 type UpdateFeedback = { kind: 'updated' | 'up-to-date' } | { kind: 'failed' | 'unknown'; error?: string; detail?: string };
 
 export type HarnessSetup = {
@@ -26,13 +26,13 @@ export type HarnessSetup = {
   refresh?: () => void;
   install?: (id: Harness) => void;
   update?: (id: Harness) => void;
-  /** The host's npm registry for installs and updates; absent on a host that does not report one. */
+  /** Absent on a host that does not report one. */
   registry?: HarnessRegistry;
-  /** Chooses it (`npmmirror`, `npmjs` or an https address); rejects with the host's reason. */
+  /** `npmmirror`, `npmjs` or an https address; rejects with the host's reason. */
   setRegistry?: (registry: string) => Promise<void>;
-  /** The Pi extensions' state as of the last read (GET/POST /api/harnesses); absent when the host does not report it. */
+  /** As of the last read; absent when the host does not report it. */
   piExtensions?: PiExtensionsState;
-  /** The harnesses' Node (PATH's node and npm). */
+  /** PATH's node and npm. */
   node?: HarnessNodeState;
 };
 
@@ -56,11 +56,11 @@ export function useHarnessSetup(transport: Transport, key: string | undefined, o
     const pending = new Set<Harness>();
     const pendingUpdates = new Set<Harness>();
     let reading = false;
-    // Whether a read has answered (rows or an error): only the first read shows as loading; a later one
-    // (the Harness page refreshes on entering it and on focus) keeps what the page shows.
+    // Only the first read shows as loading; a later one (the Harness page refreshes on entering it and on focus) keeps
+    // what the page shows.
     let answered = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    // Each response contains both harnesses. Apply snapshots in request order.
+    // Snapshots are applied in request order.
     let queue = Promise.resolve();
 
     function publish() {
@@ -85,7 +85,7 @@ export function useHarnessSetup(transport: Transport, key: string | undefined, o
       });
     }
 
-    /** A snapshot's rows and registry become the page's (expired: the connection ends). */
+    /** Expired: the connection ends. */
     function apply(result: HarnessInstallations) {
       if (result.kind === 'expired') {
         controller.abort();

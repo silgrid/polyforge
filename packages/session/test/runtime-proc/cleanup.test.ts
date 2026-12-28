@@ -1,6 +1,4 @@
-// The env-marker sweep regressions, against REAL child processes: a marked step tree, the
-// step-token scoping and the TERM-spawned late child. Every process is this test's own
-// (helpers.ts Owned), every marker unique to the run.
+// Against real child processes: each is this test's own (helpers.ts Owned), every marker unique to the run.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
@@ -32,10 +30,8 @@ test('closing a dispatch leaves another dispatch of the same ticket running', ()
   assert.equal(await alive(next), true);
 }));
 
-// A marked process's TERM handler leaves a marked child behind, born only AFTER the first scan.
-// The sweep must collect it with one bounded re-sweep and report nothing incomplete. The fixtures are node
-// processes that start no transient children: Go's version (cleanup_test.go:220) runs `sleep` loops whose
-// marked sleeps, orphaned when late.sh dies, race the re-sweep's scan (GATE-3C A) — nothing here can.
+// The TERM handler leaves a marked child behind, born only after the first scan. The fixtures are node processes: a shell's
+// transient children, orphaned when it dies, would race the re-sweep's scan.
 const parentJS = `
 const { spawn } = require('node:child_process');
 const { writeFileSync } = require('node:fs');
@@ -57,9 +53,9 @@ test('TestCleanupLayer4ReapsTermSpawnedDescendants', { timeout: 30_000 }, () => 
     env: marked(wi, '', { LATE_JS: lateJS, LATE_PID: latePidFile, READY: ready }),
   });
   const parentPid = parent.pid!;
-  assert.equal(await readPid(ready), parentPid); // the TERM handler is installed
+  assert.equal(await readPid(ready), parentPid);
   assert.ok(await until(async () => (await scanEnvMarker(wi, '')).length === 1), 'parent never marked');
-  // the pre-signal scan sees only the parent: the late child is born from the TERM handler
+  // The late child is not born yet.
   assert.deepEqual(await scanEnvMarker(wi, ''), [parentPid]);
 
   const { report, err } = await cleanup({ wiID: wi }, 2_000);

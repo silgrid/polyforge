@@ -1,5 +1,3 @@
-// Go internal/polyforge/mapping/plan_test.go replayed on the TS port.
-
 import { tempDir } from './temporary.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

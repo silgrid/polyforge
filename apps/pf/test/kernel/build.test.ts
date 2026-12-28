@@ -1,9 +1,4 @@
-// build.test.ts — bin/pf as scripts/build.mjs makes it (CONTRACT D1/D2):
-// one ESM file with the image's node shebang that `node --check` accepts;
-// node:http never loaded by a run (A1 H2); the version stamped like Go's
-// -ldflags -X (TestW136VersionJSONCommitField); a lane's verb module
-// bundled and loaded only when its verb runs; `pf aihub …` handed to
-// <bundle>/station/aihub/aihub by execve — same pid, argv after `aihub`.
+// bin/pf as scripts/build.mjs makes it.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -32,7 +27,7 @@ test('build: one ESM file, the env node shebang, node --check clean, no node:htt
   build(pkg, bin);
   const text = readFileSync(bin, 'utf8');
   assert.ok(text.startsWith('#!/usr/bin/env node\n'), text.slice(0, 60));
-  // the bundled npm yaml's license notice (ISC: in all copies), its LICENSE verbatim
+  // the license notice of the bundled npm yaml: ISC asks for it in all copies
   const yamlDir = dirname(createRequire(import.meta.url).resolve('yaml/package.json'));
   const yamlVersion = (JSON.parse(readFileSync(join(yamlDir, 'package.json'), 'utf8')) as { version: string }).version;
   assert.ok(text.startsWith(`#!/usr/bin/env node\n/*! Third-party code in this file: yaml@${yamlVersion} (ISC)\n\n${readFileSync(join(yamlDir, 'LICENSE'), 'utf8').trimEnd()}\n*/\n`), text.slice(0, 200));
@@ -62,7 +57,7 @@ test('build: the version and commit are stamped (TestW136VersionJSONCommitField)
   for (const argv of [['--json', 'version'], ['--json', '--version']]) {
     assert.equal(pf(rel, argv).stdout, '{"version":"v0.2.4","capabilities":["cells-v1","config-host-cell-v1"],"contract":{"min":1,"max":1}}\n');
   }
-  // NoConfigLoad: version answers under a malformed --config
+  // version loads no config, so a malformed one does not stop it
   writeFileSync(join(dir, 'broken.toml'), 'not valid toml at all');
   assert.equal(pf(rel, ['--config', join(dir, 'broken.toml'), 'version']).status, 0);
 });
@@ -70,7 +65,7 @@ test('build: the version and commit are stamped (TestW136VersionJSONCommitField)
 test('build: a lane’s verb module is bundled and initialized only when its verb runs', { timeout: 60_000 }, () => {
   const copy = join(dir, 'apps', 'pf');
   cpSync(join(pkg, 'src'), join(copy, 'src'), { recursive: true });
-  // the copy carries no landed lane's verbs: only the fake queue module below, whatever has landed
+  // only the fake queue module below, not this tree's verbs
   rmSync(join(copy, 'src', 'verbs'), { recursive: true, force: true });
   cpSync(join(pkg, 'scripts'), join(copy, 'scripts'), { recursive: true });
   cpSync(join(pkg, 'package.json'), join(copy, 'package.json'));
@@ -94,7 +89,6 @@ export const verbs: Record<string, Verb> = { cancel };
   assert.deepEqual([c.status, c.stdout, c.stderr], [0, 'fake cancel wi_1\n', 'queue module initialized\n']);
   const v = pf(bin, ['version']);
   assert.deepEqual([v.status, v.stderr], [0, '']);
-  // the module has no `queue` verb itself, and file's module is absent
   assert.deepEqual([pf(bin, ['queue']).status, pf(bin, ['queue']).stderr], [2, 'queue module initialized\npf: queue: not in this build of the TS pf yet\n']);
   assert.deepEqual([pf(bin, ['file', 'show', 'x']).status, pf(bin, ['file', 'show', 'x']).stderr], [2, 'pf: file: not in this build of the TS pf yet\n']);
 });
@@ -113,7 +107,6 @@ test('build: `pf aihub …` is the built-in AIHub binary by execve — same pid,
   const r = spawnSync(process.execPath, [link, 'aihub', 'migrate', '--data-dir', '/x y', '--check'], { encoding: 'utf8', env: { ...env, PF_PROBE: 'kept' } });
   assert.equal(r.status, 7, r.stderr);
   assert.equal(r.stdout, `pid=${r.pid}\nargv0=${aihub}\narg=migrate\narg=--data-dir\narg=/x y\narg=--check\nenv=kept\n`);
-  // no AIHub binary: the failure is named, exit 1
   rmSync(aihub);
   const m = pf(bin, ['aihub']);
   assert.equal(m.status, 1);

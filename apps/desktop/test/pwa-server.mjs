@@ -1,7 +1,6 @@
-// The page as the host serves it, for test/pwa-host.spec.ts (PWA lane): the production web build (vite.web.config.ts,
-// base /app/) behind the station's own static serving (station/src/static.ts: /app/, its assets and the
-// generated /app/sw.js), every response no-store unless the route says otherwise, as station.ts does. Everything else
-// (/api/…) goes to the Playwright fixture's stand-in host (fixture.mjs). Prints `listening <port>` once ready.
+// The production web build behind the station's own static serving (station/src/static.ts), every response no-store unless
+// the route says otherwise, as station.ts does; everything else goes to the fixture's stand-in host. Prints
+// `listening <port>` once ready.
 import { createServer } from 'node:http';
 import { createFixture, webBuild } from './fixture.mjs';
 import { serveApp } from '../../station/src/static.ts';

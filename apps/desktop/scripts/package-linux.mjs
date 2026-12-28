@@ -15,7 +15,7 @@ const dev = isDevClient(process.env);
 const appRelease = validateAppRelease(process.env.PF_APP_RELEASE, dev);
 const { productName } = identityFor(dev, build);
 const identity = identityArgs(dev);
-// A dev install sits beside the rc one under the same app root: its own version directory and desktop entry.
+// A dev install sits beside the rc one under the same app root.
 const appDir = dev ? `${version}-dev` : version;
 const desktopFile = dev ? desktopName.replace(/\.desktop$/, '-dev.desktop') : desktopName;
 const wmClass = dev ? productName : desktopName.replace(/\.desktop$/, '');

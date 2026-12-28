@@ -1,20 +1,7 @@
-# The repository's GitHub CI. Read-only token. It runs no test: the full
-# verification is the local gate (tools/gate/gate.sh), run on a gate host
-# the maintainers control, which signs its result with the release signing
-# key and posts it on the commit (tools/gate/post.sh: a commit comment and
-# the pf-gate status). This workflow only checks that result.
-#
-# gate-verify: on every push to main, the commit's newest signed gate
-# result (tools/gate/ci-verify.mjs) must verify with the pinned key
-# (tools/gate/release-public.pem), be that commit's, hold every group
-# tools/gate/groups.tsv lists and have every item 0; none, a changed one,
-# another commit's or one with a failure is red. The gate host posts after
-# the push, so the job waits for it (GATE_WAIT seconds); post.sh re-runs a
-# job that gave up before a late result arrived. The job id is the
-# check-run name post.sh re-runs: keep it stable
-# (internal/contracttest/gate_ci_coverage_contract_test.go pins the job).
-#
-# ticket-ref is .github/workflows/pf-ticket-ref.yml's.
+# Runs no test: the full verification is the local gate (tools/gate/gate.sh) on a host the maintainers control, which signs its
+# result and posts it on the commit (tools/gate/post.sh). gate-verify checks the newest signed result of every push to main.
+# The gate host posts after the push, so the job waits (GATE_WAIT seconds), and post.sh re-runs a job that gave up too early.
+# It finds the job by its id, the check-run name: keep it stable (internal/contracttest/gate_ci_coverage_contract_test.go).
 name: pf CI
 
 on:

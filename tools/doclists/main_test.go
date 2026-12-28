@@ -27,7 +27,6 @@ func TestGeneratedDocListsAreFresh(t *testing.T) {
 	}
 }
 
-// copyTree copies the files the blocks read and write into a temp root.
 func copyTree(t *testing.T) string {
 	t.Helper()
 	src, dst := repoRoot(t), t.TempDir()

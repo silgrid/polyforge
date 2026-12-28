@@ -21,7 +21,7 @@ const agySwitched = `${switched}换的时候，会话开着的开发服务器会
 const nameCheck = (value: string) => value ? undefined : '请输入名字。';
 const MoreIcon = () => <Icon name="more" />;
 
-// Each said once on this device: what a switch to the gateway, or between Antigravity's accounts, may send there.
+// What a switch to the gateway, or between Antigravity's accounts, may send there is said once on this device.
 const gatewayWarned = 'polyforge.gateway-warned';
 const agyWarned = 'polyforge.agy-account-warned';
 function warned(key: string) {
@@ -35,23 +35,16 @@ function setWarned(key: string) {
 const unread: { id: string } & Partial<AccountEntry> = { id: firstAccount };
 
 /**
- * A harness's accounts on the host, the blocks that open the Harness page's 授权 section: each one's state, its sign-in
- * and its quota (HarnessQuota.tsx). The host says what to do next in a sign-in: the page to open, a code to type there,
- * a code to paste back. The panel stays mounted while the page shows another harness, so a sign-in in progress goes on
- * (unmounting cancels it). `active`: the accounts are read while it is shown, and again at each new `revision` (the
- * page's 「刷新」). 「开始登录」 is the block's one primary while signed out; signed in, 「重新登录」 is secondary, and in a sign-in
- * under way 「提交」 leads.
- *
- * Where the harness keeps several (`several` of harnessFacts), the account alone reads as any other harness's; with a
- * second one or a gateway each is a row by its name, the one in use marked, 「启用」 on the others, the rest in its 「⋯」;
- * the interval of them all is then a card of its own under theirs.
- * `connections` renders the harness's gateway and what adds one, with how the gateway stands among the accounts;
- * Antigravity has none, and what adds an account stands here.
+ * The panel stays mounted while the page shows another harness, so a sign-in in progress goes on (unmounting cancels
+ * it). `active`: the accounts are read while it is shown, and again at each new `revision`.
+ * Where a harness keeps several accounts (`several` of harnessFacts), one alone reads as any other harness's.
+ * `connections` renders the harness's gateway and what adds one; Antigravity has none, and what adds an account stands
+ * here.
  */
 export function HarnessAccount({ harness, connected, device, active, onAuthenticated, revision: pageRevision = 0, connections }: {
   harness: Harness;
   connected: boolean;
-  /** The page is a paired phone's: an account only the owner may touch is neither read nor changed. */
+  /** A paired phone's page: an account only the owner may touch is neither read nor changed. */
   device: boolean;
   active: boolean;
   onAuthenticated?: () => void;
@@ -65,7 +58,7 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
   const [listed, setListed] = useState<HarnessAccounts>();
   const [revision, refresh] = useState(0);
   const [session, setSession] = useState<SignInStatus>();
-  // Whose sign-in `session` is, whose command failed and whose name is being changed; `switchedTo`: the one just taken into use.
+  // `signing`: whose sign-in `session` is. `switchedTo`: the one just taken into use.
   const [signing, setSigning] = useState(firstAccount);
   const [failed, setFailed] = useState({ on: '', message: '' });
   const [renaming, setRenaming] = useState('');
@@ -81,10 +74,8 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
   const busy = useRef(false);
   const alive = useRef(false);
   const phone = usePhone();
-  // As 「添加连接」 beside it adds its own.
   const Add = phone ? InlineAdd : AddRow;
   const removing = useConfirmAction<string>();
-  /** The account, or the gateway, a first switch would go to. */
   const warning = useConfirmAction<string>();
   const signedInIds = (listed?.accounts ?? []).filter(({ state }) => state === 'signed-in').map(({ id }) => id);
   const quota = useHarnessQuota(harness, enabled && active && signedInIds.length > 0, `${revision}/${pageRevision}`, signedInIds);
@@ -143,7 +134,6 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
     }
   }, enabled && runningId && !pending ? 900 : undefined, [enabled, runningId, pending], false);
 
-  /** Asks the host and shows its answer; rejects with its refusal. */
   async function send(action: SignInAction | AccountAction) {
     busy.current = true;
     setPending(true);
@@ -209,7 +199,6 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
 
   const { accounts = [], gateway } = listed ?? {};
   const rows = accounts.length ? accounts : [unread];
-  /** Each account a row by its name; else the one there is, as a harness with one shows it. */
   const many = rows.length > 1 || gateway !== undefined;
   const locked = pending || Boolean(runningId);
   const progress = pending && !session ? '正在启动原生登录…' : runningId && submitted ? '已提交输入，正在等待 CLI 确认。' :
@@ -222,7 +211,6 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
   const nameOf = (id?: string) => id === gatewayAccount ? gateway?.name : rows.find(row => row.id === id)?.name;
   const enableButton = (id: string) => <Button size={id === gatewayAccount ? 'small' : 'regular'} disabled={pending} onClick={() => enable(id)}
     aria-label={`启用 ${nameOf(id)}`}>启用</Button>;
-  /** What a row says under itself: that sessions change over with their next message, or why it was refused. */
   const said = (id: string, inUse?: boolean) => <>
     {inUse && switchedTo === id && <p className="pf-settings-muted" role="status">{agy ? agySwitched : switched}</p>}
     {failed.on === id && <p className="pf-settings-error" role="alert">{failed.message}</p>}

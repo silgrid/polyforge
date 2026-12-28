@@ -1,8 +1,4 @@
 // carries: apps/station/src/faces/files.ts packages/files/src/files.ts apps/station/src/station.ts packages/files/src/workspace-shell.ts apps/station/src/event-stream.ts
-// The file tree's row menu on the host: /api/sessions/<id>/file-entry creates a file or a folder (POST), renames one in
-// its folder (PATCH) and deletes one, a folder with everything in it (DELETE), under the session's working directory
-// only (files.ts sessionFileEntry): never through a symlink, never over a name already taken, never outside. Only the
-// host login reaches it; a step agent has none. A terminal opens in a folder below the session's directory the same way.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
@@ -77,7 +73,6 @@ test('a rename stays in its folder and never takes a name already there', fileTe
   assert.deepEqual(folder.json(), { path: 'new', kind: 'directory' });
   assert.equal(await readFile(join(cwd, 'new', 'inner.txt'), 'utf8'), 'inside');
 
-  // A file onto a file, a folder onto an empty folder: both refused, both kept.
   const onFile = await entry.rename('docs/c.md', 'b.md');
   assert.equal(onFile.status, 409);
   assert.match(String(onFile.json().error), /已有同名/);
@@ -88,7 +83,6 @@ test('a rename stays in its folder and never takes a name already there', fileTe
   assert.equal((await entry.rename('docs/empty-peer.txt', 'empty')).status, 409);
   assert.deepEqual((await readdir(join(cwd, 'docs'))).sort(), ['b.md', 'c.md', 'empty', 'empty-peer.txt']);
   assert.deepEqual(await readdir(join(cwd, 'docs', 'empty')), []);
-  // A name is one name: no moving into another folder by a slash, no `..`.
   for (const name of ['../c.md', 'x/y', '..', '']) assert.equal((await entry.rename('docs/c.md', name)).status, 400, name);
   assert.equal((await entry.rename('docs/missing.md', 'z.md')).status, 404);
 });
@@ -141,7 +135,6 @@ test('a delete removes a file, or a folder and all inside it, never what a symli
   await assert.rejects(lstat(join(cwd, 'tree')));
   assert.equal(await readFile(join(outside, 'keep.txt'), 'utf8'), 'outside the workspace');
   assert.deepEqual(await readdir(outside), ['keep.txt']);
-  // Never the session directory itself; a missing one is 404.
   assert.equal((await entry.remove('')).status, 400);
   assert.equal((await entry.remove('missing')).status, 404);
   assert.ok((await stat(cwd)).isDirectory());
@@ -157,11 +150,9 @@ test('no path leaves the session directory: `..`, absolute paths and symlinks �
     assert.equal((await entry.rename(path, 'x')).status, 400, path);
     assert.equal((await entry.create(path, 'x', 'file')).status, 400, path);
   }
-  // Through the symlinked folder: nothing created, renamed or deleted outside.
   assert.equal((await entry.create('out', 'new.txt', 'file')).status, 404);
   assert.equal((await entry.remove('out/keep.txt')).status, 404);
   assert.equal((await entry.rename('out/keep.txt', 'moved.txt')).status, 404);
-  // The symlinks themselves are not entries of the tree.
   assert.equal((await entry.remove('keep-link.txt')).status, 404);
   assert.equal((await entry.rename('out', 'renamed')).status, 404);
   assert.deepEqual((await readdir(outside)).sort(), ['keep.txt']);

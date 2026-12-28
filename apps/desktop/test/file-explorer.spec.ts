@@ -29,8 +29,7 @@ async function openFile(page: Page, name: string) {
 
 test.use({ viewport: { width: 1440, height: 980 } });
 test.beforeEach(async ({ page, request }) => {
-  // The single column (the tree a tab beside the file tabs): a right panel dragged to 389px, below the 520px split that the
-  // default (560px at 1440) opens with; the two columns are file-ide.spec.ts's.
+  // The single column: 389 px is below the 520 px split; two columns are file-ide.spec.ts's.
   expect((await request.post('/__fixture/reset', { data: { clientState: { rightSidebarWidth: 389 } } })).ok()).toBe(true);
   await signIn(page);
 });
@@ -48,7 +47,6 @@ test('the selected split owns the tree, its file tabs and draft insertion', asyn
   await expect(explorer(page).getByText('未打开会话', { exact: true })).toBeVisible();
   await openSession(page, 'Claude 历史');
   await composer(page, 'seed-claude').fill('右侧草稿');
-  // The tree starts with the directory's contents: its name is the pinned tab, its path the tab's tooltip.
   await expect(tab(page, 'work')).toHaveAttribute('title', '/fixture/work');
   await expect(explorer(page).locator('.file-explorer-row').first()).toHaveText('docs');
   await openFile(page, 'design brief #1.md');
@@ -73,7 +71,6 @@ test('the selected split owns the tree, its file tabs and draft insertion', asyn
   await expect(composer(page, 'seed-claude')).toHaveValue('右侧草稿 @"docs/design brief #1.md" ');
   await tab(page, 'work').click();
   await expect(entry(page, 'upgrade.md')).toHaveAttribute('aria-current', 'true');
-  // Opening an open file only activates its tab.
   await entry(page, 'upgrade.md').click();
   await expect(tabs(page).getByRole('tab')).toHaveCount(2);
   await explorer(page).getByRole('button', { name: '关闭 upgrade.md', exact: true }).click();
@@ -142,7 +139,7 @@ test('renders endpoint errors, a binary file, literal source and truncation', as
   await openSession(page, 'Pi 历史');
   await filesTool(page).click();
   await entry(page, 'pi-web').click();
-  // The host's own words are English: the tree says it in the page's language, as the file view does.
+  // The host's own words are English; the page says them in its language.
   await expect(explorer(page).getByRole('alert')).toHaveText('无权读取此目录。');
   await entry(page, 'pi-web').click();
   await openFile(page, 'workstation.md');
@@ -151,7 +148,7 @@ test('renders endpoint errors, a binary file, literal source and truncation', as
   await expect(composer(page, 'seed-pi')).toHaveValue('@docs/workstation.md ');
   await tab(page, 'work').click();
   await entry(page, 'README.md').click();
-  // A cut-off Markdown file is shown as source, never rendered: the raw tag stays text.
+  // A cut-off Markdown file is never rendered: the raw tag stays text.
   await expect(fileView(page).getByText('已显示前 256 KB，共 391 KB。')).toBeVisible();
   await expect(fileView(page).locator('.file-code-body')).toHaveText('<img src="/unexpected">\n真实预览内容');
   await expect(fileView(page).locator('img')).toHaveCount(0);
@@ -186,7 +183,6 @@ test('collapsing and reopening the panel keeps the expanded folders and the open
   await expect(entry(page, 'upgrade.md')).toHaveAttribute('aria-current', 'true');
   expect(requests).toHaveLength(read);
 
-  // Another session has its own tabs.
   await openSession(page, 'Claude 历史');
   await expect(tabs(page).getByRole('tab')).toHaveCount(1);
   await expect(fileView(page)).toHaveCount(0);
@@ -203,7 +199,6 @@ test('expanded folders and open file tabs come back from the host after a reload
     return [state.fileTrees, state.fileTabs];
   }).toEqual([{ 'seed-pi': ['docs'] }, { 'seed-pi': { paths: ['docs/upgrade.md'], active: 'docs/upgrade.md' } }]);
 
-  // The browser login resumes on reload.
   await page.reload();
   await expect(selected(page)).toHaveAttribute('data-session', 'seed-pi');
   await expect(tab(page, 'upgrade.md')).toHaveAttribute('aria-selected', 'true');
@@ -211,7 +206,6 @@ test('expanded folders and open file tabs come back from the host after a reload
   await tab(page, 'work').click();
   await expect(entry(page, 'docs')).toHaveAttribute('aria-expanded', 'true');
   await expect(entry(page, 'pi-web')).toHaveAttribute('aria-expanded', 'false');
-  // A closed tab is forgotten as well.
   await explorer(page).getByRole('button', { name: '关闭 upgrade.md', exact: true }).click();
   await expect.poll(async () => (await (await page.request.get('/api/client-state')).json()).state.fileTabs).toEqual({});
 });
@@ -236,7 +230,6 @@ test('tree rows are 24px without gaps; at most ten file tabs, the least recently
   await expect(rows).toHaveCount(3 + names.length + 1);
   const boxes = await rows.evaluateAll(elements => elements.slice(0, 4).map(element => element.getBoundingClientRect()));
   expect(boxes.map(box => box.height)).toEqual([24, 24, 24, 24]);
-  // No gap between rows; a nested row is indented by 14px.
   expect(boxes[2].top - boxes[1].top).toBe(24);
   expect(boxes[2].left - boxes[1].left).toBe(14);
   await expect(entry(page, 'docs').locator('.file-type-icon')).toHaveAttribute('data-icon', 'folder');
@@ -248,7 +241,6 @@ test('tree rows are 24px without gaps; at most ten file tabs, the least recently
     await expect(fileView(page).locator('.file-view-text')).toHaveText(`内容 many/${name}`);
   }
   await expect(tabs(page).getByRole('tab')).toHaveCount(11);
-  // Look at the first file again: the second one is now the least recently viewed.
   await tab(page, 'note-01.txt').click();
   await tab(page, 'work').click();
   await entry(page, 'note-11.txt').click();
@@ -258,7 +250,6 @@ test('tree rows are 24px without gaps; at most ten file tabs, the least recently
   await expect(explorer(page).getByRole('status').filter({ hasText: '已关闭最久未看的 note-02.txt' })).toHaveCount(1);
   await expect(tab(page, 'note-11.txt')).toHaveAttribute('aria-selected', 'true');
 
-  // Keyboard: arrows move between tabs, Delete closes the focused file tab; a middle click closes one too.
   await tab(page, 'note-11.txt').focus();
   await page.keyboard.press('ArrowLeft');
   await expect(tab(page, 'note-10.txt')).toBeFocused();
@@ -274,7 +265,6 @@ test('tree rows are 24px without gaps; at most ten file tabs, the least recently
   await expect(tab(page, 'note-03.txt')).toHaveCount(0);
   await expect(tabs(page).getByRole('tab')).toHaveCount(9);
 
-  // Two open files with one name are told apart by their folder.
   await tab(page, 'work').click();
   await entry(page, 'docs').click();
   await explorer(page).locator('.file-explorer-row[title="docs/upgrade.md"]').click();

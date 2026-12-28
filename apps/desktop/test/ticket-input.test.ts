@@ -1,6 +1,6 @@
 // carries: packages/ui/src/session/ticket-input.ts, packages/session/src/supervise/contract.ts, packages/session/src/task/classify.ts, packages/session/index.ts, packages/execution/src/tools/start.ts, packages/execution/src/guard/index.ts, apps/station/src/services.ts
-// What a step's and a ticket butler's session was given, and by whom: the texts are the ones the host writes
-// (packages/execution start.ts and butler/index.ts, packages/messaging model.ts), shortened.
+// The texts are the ones the host writes (packages/execution start.ts and butler/index.ts, packages/messaging model.ts),
+// shortened.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -130,7 +130,6 @@ test('every reason the host ends a step with reads in Chinese', () => {
     const [{ line }] = read(events({ kind: 'step.ended', data: { step: 'review', cause } })) as [TicketInput];
     assert.match(line, /^审查没有交接就停了：[^A-Za-z_]+。$/, `${cause}: ${line}`);
   }
-  // A failure's own words are kept.
   assert.equal(read(events({ kind: 'member.failed', data: { step: 'review', reason: 'No model' } }))[0]!.line, '审查还没轮到就停了：No model。');
 });
 

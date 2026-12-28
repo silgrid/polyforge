@@ -24,7 +24,7 @@ ap.add_argument("--only", default="")
 args = ap.parse_args()
 sys.argv = [sys.argv[0], "--work", args.work, "--s0-work", args.s0_work, "--apk", args.apk, "--skip-web-build", "--scenarios", ""]
 sys.path.insert(0, HERE)
-import run_e2e_reconnect as R  # noqa: E402
+import run_e2e_reconnect as R
 
 E, T, adb = R.E, R.T, R.adb
 PKG = E.PKG

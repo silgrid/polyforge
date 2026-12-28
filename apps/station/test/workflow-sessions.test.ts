@@ -52,7 +52,6 @@ async function fixture(t: TestContext) {
   const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: 'http://127.0.0.1',
     PF_STATION_STATE: state, PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(root, 'absent-pf') });
   config.factoryWorkflows = new URL('../../../workflows', import.meta.url).pathname;
-  // The host's data dir, reached through a link: sessions keep real paths.
   await mkdir(join(root, 'disk'));
   await symlink(join(root, 'disk'), join(root, 'data'));
   config.customWorkflows = join(root, 'data/custom-workflows');
@@ -124,7 +123,6 @@ test('workflow sessions stay out of the ordinary list and directory, refuse mail
   assert.equal(ids.includes(made.sessionId), false);
   assert.equal(service.directory.list(owner).some(member => member.address === `agent:${made.sessionId}@localhost`), false);
 
-  // Mail aimed at a workflow session is refused, and a reply to one is not a valid target.
   const user = service.mailbox.local({ kind: 'user' });
   const sent = await user.send({ to: `session:${made.sessionId}`, text: 'hello workflow' });
   const status = await user.status(sent.id);
@@ -132,14 +130,12 @@ test('workflow sessions stay out of the ordinary list and directory, refuse mail
   const wfBox = service.mailbox.local({ kind: 'agent', address: `session:${made.sessionId}` });
   const asked = await wfBox.send({ to: 'user:owner@localhost', text: 'question' });
   await assert.rejects(user.reply(asked.id, { text: 'answer' }), { code: 'CORE-404' });
-  // An ordinary session stays a valid reply target.
   const ordinary = service.sessions.store.create('pi', f.project);
   const normalBox = service.mailbox.local({ kind: 'agent', address: `session:${ordinary.id}` });
   const normalAsked = await normalBox.send({ to: 'user:owner@localhost', text: 'normal question' });
   const normalReply = await user.reply(normalAsked.id, { text: 'normal answer' });
   assert.equal(normalReply.state, 'delivered');
 
-  // A workflow session is not a pf caller identity; an ordinary host session still is.
   await service.sessions.resume(owner, { id: made.sessionId });
   assert.throws(() => stationSessionID(service, { 'x-pf-station-session': made.sessionId }),
     (error: unknown) => (error as { code?: string }).code === 'AUTH-403');
@@ -242,7 +238,6 @@ test('an editing session works outside every workspace: messages, files and uplo
     headers: { cookie: f.cookie, origin: f.origin, 'content-type': 'application/octet-stream' }, body: 'note' });
   assert.equal(uploaded.status, 200, await uploaded.clone().text());
   assert.equal(await readFile(join(made.cwd, ((await uploaded.json()) as { path: string }).path), 'utf8'), 'note');
-  // Discarding the copy archives its session; what was said stays readable.
   await writeFile(join(made.cwd, 'LANE.md'), formatLane({ format: 1, lane: 'other', summary: '', steps: [] }, ''));
   const discarded = await fetch(`${f.origin}/api/lanes/copies/${idA}`, { method: 'DELETE', headers: { cookie: f.cookie, origin: f.origin } });
   assert.equal(discarded.status, 200, await discarded.text());

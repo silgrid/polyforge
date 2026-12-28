@@ -1,7 +1,4 @@
-// The gitops module's test seams: the package
-// vars the tests replace (git, gitTimedCtx, carrierHealCut, the lane
-// timeouts and the WIP caps). Not part of the frozen surface; the
-// module reads them at call time.
+// What the tests replace; the module reads them at call time.
 
 import { MaxTaskBlobBytes } from './layout.ts';
 import { runGit, runGitCtx, type GitResult } from './exec.ts';
@@ -16,9 +13,9 @@ export type GitTimedFn = (
 ) => Promise<GitResult>;
 
 export const seams: {
-  /** git runs git once with the given environment (null = inherit) and dir */
+  /** env null = inherit */
   git: GitFn;
-  /** gitTimedCtx is git bounded by timeoutMs (0 = none) and signal, killing the process group */
+  /** timeoutMs 0 = none; ends by killing the process group */
   gitTimedCtx: GitTimedFn;
   /** runs between cutting a borrowed store and the connectivity check */
   carrierHealCut: ((dir: string) => void | Promise<void>) | null;

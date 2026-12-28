@@ -15,7 +15,7 @@ test.afterAll(async () => { await vite?.close(); });
 const dialog = (page: Page) => page.getByRole('dialog', { name: '原地编辑' });
 const events = (page: Page) => page.evaluate(() => (window as Window & { inlineEvents?: string[] }).inlineEvents ?? []);
 const failNext = (page: Page) => page.evaluate(() => { (window as Window & { inlineControl?: { fail: boolean } }).inlineControl!.fail = true; });
-/** The next save fails with a refusal naming `field`, as a host names the field it refuses. */
+/** The refusal names `field`, as a host names the field it refuses. */
 const failField = (page: Page, field: string) => page.evaluate(name => {
   Object.assign((window as Window & { inlineControl?: object }).inlineControl!, { fail: true, field: name });
 }, field);
@@ -32,7 +32,6 @@ test('a single value: a click edits it, Enter saves with a spinner then a check,
   await expect(name).toHaveValue('团队网关');
   await expect(revert).toHaveCount(0);
 
-  // A change shows ×; Esc reverts it and does not close the dialog.
   await name.click();
   await name.fill('研发网关');
   await expect(revert).toBeVisible();
@@ -42,24 +41,21 @@ test('a single value: a click edits it, Enter saves with a spinner then a check,
   await expect(dialog(page)).toBeVisible();
   expect(await events(page)).toEqual([]);
 
-  // × reverts too, and the caret stays in the field.
   await name.fill('研发网关');
   await revert.click();
   await expect(name).toHaveValue('团队网关');
   await expect(name).toBeFocused();
 
-  // A window switch blurs the field but keeps it the document's active element: the draft stays.
+  // A window switch blurs the field but keeps it the document's active element.
   await name.fill('研发网关');
   await name.evaluate(input => input.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null })));
   await page.waitForTimeout(50);
   await expect(name).toHaveValue('研发网关');
   await expect(revert).toBeVisible();
 
-  // Focus leaving the field cancels.
   await dialog(page).getByRole('button', { name: '外部按钮' }).click();
   await expect(name).toHaveValue('团队网关');
 
-  // An invalid value is not saved; its reason shows in red under it.
   await name.click();
   await name.fill('  ');
   await name.press('Enter');
@@ -67,7 +63,6 @@ test('a single value: a click edits it, Enter saves with a spinner then a check,
   await expect(name).toHaveAttribute('aria-invalid', 'true');
   expect(await events(page)).toEqual([]);
 
-  // Enter saves the trimmed value: a spinner, then a check that fades.
   await name.fill(' 研发网关 ');
   await name.press('Enter');
   await expect(dialog(page).getByRole('status', { name: '正在保存' })).toBeVisible();
@@ -77,7 +72,6 @@ test('a single value: a click edits it, Enter saves with a spinner then a check,
   expect(await events(page)).toEqual(['name=研发网关']);
   await expect(dialog(page).getByRole('status', { name: '已保存' })).toHaveCount(0, { timeout: 4000 });
 
-  // A refusal keeps the draft with the host's reason; Esc then reverts it and clears the reason.
   await failNext(page);
   await name.fill('别名');
   await name.press('Enter');
@@ -102,18 +96,15 @@ test('a group saves and reverts as one, moving within it keeps the draft, leavin
   await address.fill('https://gw2.example.com/v1');
   await protocol.selectOption('anthropic-messages');
   await key.fill('sk-new');
-  // Tabbing between the group's fields is no leaving.
   await key.press('Shift+Tab');
   await expect(address).toHaveValue('https://gw2.example.com/v1');
   await expect(group.getByText('Enter 保存 · Esc 撤销')).toBeVisible();
 
-  // × reverts every field at once.
   await group.getByRole('button', { name: '撤销修改' }).click();
   await expect(address).toHaveValue('https://gw.example.com/v1');
   await expect(protocol).toHaveValue('openai-completions');
   await expect(key).toHaveValue('');
 
-  // A field's rule and the group's rule stop the save.
   await address.fill('ftp://gw');
   await address.press('Enter');
   await expect(group.getByRole('alert')).toHaveText('请输入 HTTP(S) 地址。');
@@ -123,12 +114,11 @@ test('a group saves and reverts as one, moving within it keeps the draft, leavin
   await expect(group.getByRole('alert')).toHaveText('Anthropic 网关须用 HTTPS。');
   expect(await events(page)).toEqual([]);
 
-  // Leaving the group drops the draft.
   await dialog(page).getByRole('button', { name: '外部按钮' }).click();
   await expect(address).toHaveValue('https://gw.example.com/v1');
   await expect(group.getByRole('alert')).toHaveCount(0);
 
-  // Enter in any field saves the whole group once, with the fields that changed; the key field empties.
+  // One save for the whole group with only the changed fields; the key field empties.
   await address.fill('https://gw4.example.com/v1');
   await key.fill('sk-new');
   await key.press('Enter');
@@ -144,7 +134,7 @@ test('switches, selects and checkboxes apply at once and go back with the reason
   await compact.check();
   await expect(dialog(page).getByRole('status', { name: '已保存' })).toBeVisible();
   await expect(compact).toBeChecked();
-  // A refused change shows for a moment, so the click is no uncheck() (which wants the new state to stay).
+  // Not uncheck(), which wants the new state to stay: a refused change shows only for a moment.
   await failNext(page);
   await compact.click();
   await expect(dialog(page).getByRole('alert')).toHaveText('主机拒绝了这次修改。');
@@ -233,7 +223,7 @@ test('a refusal naming a group field shows under that field, and a name the grou
   const rowOf = (label: string) => link.locator('.pf-inline-row').filter({ has: page.getByLabel(label, { exact: true }) });
   const foot = link.locator('.pf-inline-group-foot');
 
-  // The host names the key: its reason shows under the key, the caret goes there, the group's end shows none.
+  // The host names the key: the reason and the caret go there, and the group's end shows none.
   await origin.fill('https://lab2.example.com');
   await key.fill('wrong-key');
   await failField(page, 'key');
@@ -246,21 +236,19 @@ test('a refusal naming a group field shows under that field, and a name the grou
   await expect(foot.getByRole('alert')).toHaveCount(0);
   await expect(key).toHaveValue('wrong-key');
 
-  // The next save clears it; a refusal naming the address shows under the address.
   await failField(page, 'origin');
   await key.press('Enter');
   await expect(rowOf('主机地址').getByRole('alert')).toHaveText('主机拒绝了「origin」。');
   await expect(rowOf('主机密钥').getByRole('alert')).toHaveCount(0);
   await expect(origin).toBeFocused();
 
-  // A field the group does not have: the reason shows at the group's end and marks no field.
+  // No such field in the group: the reason shows at the group's end.
   await failField(page, 'install');
   await origin.press('Enter');
   await expect(foot.getByRole('alert')).toHaveText('主机拒绝了「install」。');
   await expect(link.getByRole('alert')).toHaveCount(1);
   await expect(link.locator('[aria-invalid="true"]')).toHaveCount(0);
 
-  // Esc reverts the group and clears the reason; a save that goes through shows no reason.
   await origin.press('Escape');
   await expect(link.getByRole('alert')).toHaveCount(0);
   await expect(origin).toHaveValue('https://lab.example.com');
@@ -278,7 +266,7 @@ test('a slider writes once it comes to rest: quick steps send only the last valu
   const row = dialog(page).locator('.pf-settings-row', { has: page.getByRole('slider', { name: '界面字号', exact: true }) });
   const checks: number[] = [];
   await page.exposeFunction('sawCheck', () => checks.push(Date.now()));
-  // Counts each check that appears in the row (a new one per write that shows one).
+  // Counts each check that appears in the row, one per write that shows one.
   await row.evaluate(node => new MutationObserver(records => {
     for (const record of records) for (const added of record.addedNodes) {
       if (added instanceof Element && added.matches('[aria-label="已保存"]')) (window as Window & { sawCheck?: () => void }).sawCheck?.();
@@ -286,7 +274,6 @@ test('a slider writes once it comes to rest: quick steps send only the last valu
   }).observe(node, { childList: true, subtree: true }));
   await slider.focus();
   for (let step = 0; step < 4; step++) await slider.press('ArrowRight');
-  // The slider and its value follow every step at once.
   await expect(slider).toHaveValue('18');
   await expect(row.locator('output')).toHaveText('18 px');
   await expect(row.getByRole('status', { name: '已保存' })).toBeVisible();
@@ -294,7 +281,6 @@ test('a slider writes once it comes to rest: quick steps send only the last valu
   expect((await events(page)).filter(event => event.startsWith('scale='))).toEqual(['scale=18']);
   expect(checks).toHaveLength(1);
 
-  // ↺ writes its default at once.
   await row.getByRole('button', { name: '重置界面字号', exact: true }).click();
   await expect(slider).toHaveValue('13');
   await expect.poll(async () => (await events(page)).filter(event => event.startsWith('scale='))).toEqual(['scale=18', 'scale=13']);
@@ -303,7 +289,7 @@ test('a slider writes once it comes to rest: quick steps send only the last valu
 test('a group of row fields lines up with the single-field rows around it', async ({ page }) => {
   await load(page);
   const host = dialog(page).getByRole('region', { name: '主机' });
-  // The name row, the group's address and key rows, the switch row: one run of rows, as single-field rows alone make.
+  // A group's rows and single-field rows must look like one run of rows.
   const rows = await host.locator('.pf-settings-row').evaluateAll(list => list.map(row => {
     const box = row.getBoundingClientRect();
     const style = getComputedStyle(row);
@@ -312,12 +298,10 @@ test('a group of row fields lines up with the single-field rows around it', asyn
       inner: box.height - parseFloat(style.borderTopWidth), inputLeft: input?.left, inputRight: input?.right };
   }));
   expect(rows).toHaveLength(4);
-  // No gap or padding between them, and a line between two rows, a group's rows too (dev.29's rows again, dev.31).
+  // No gap or padding between them, and a line between any two, a group's rows too.
   for (let index = 1; index < rows.length; index++) expect(Math.abs(rows[index].top - rows[index - 1].bottom)).toBeLessThan(0.5);
   expect(rows.map(row => row.line)).toEqual(['0px', '1px', '1px', '1px']);
   expect(new Set(rows.map(row => `${row.left}:${row.right}`)).size).toBe(1);
-  // The name row and the group's key row (the same control; the address is monospace) are as tall as each other, and
-  // the three inputs stand in one column.
   const [name, address, key] = rows;
   expect(Math.round(key.inner)).toBe(Math.round(name.inner));
   const columns = [name, address, key].map(row => `${Math.round(row.inputLeft!)}:${Math.round(row.inputRight!)}`);

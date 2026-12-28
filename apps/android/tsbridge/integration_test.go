@@ -2,12 +2,9 @@
 
 package tsbridge
 
-// Integration tests of the gomobile API against Tailscale's in-process control server (testcontrol) and DERP/STUN on
-// 127.0.0.1 (plan-android §6.4, S7): the bridge is the phone, a second tsnet node in the test is the Polyforge host.
-// fakeHost plays the Kotlin side (TsNode: state store, interface list, OnState).
-//
-// Run inside a network namespace with lo up and one dummy interface (netmon pauses the control client while no
-// non-loopback interface is up):
+// Against Tailscale's in-process control server (testcontrol) and DERP/STUN on 127.0.0.1: the bridge is the phone, a second
+// tsnet node in the test is the Polyforge host. Run inside a network namespace with lo up and one dummy interface: netmon
+// pauses the control client while no non-loopback interface is up.
 //
 //	unshare -n sh -c 'ip link set lo up && ip link add pf0 type dummy && ip addr add 10.77.0.1/24 dev pf0 &&
 //	  ip link set pf0 up && exec go test -race -tags ts_omit_logtail .'
@@ -56,8 +53,6 @@ import (
 )
 
 const magicDomain = "tail-scale.ts.net"
-
-// ---------------------------------------------------------------- the Kotlin side
 
 type stateEv struct {
 	state, authURL string
@@ -145,7 +140,6 @@ func (h *fakeHost) snapshot() map[string][]byte {
 	return m
 }
 
-// await waits for an OnState that satisfies ok.
 func (h *fakeHost) await(t *testing.T, what string, timeout time.Duration, ok func(stateEv) bool) stateEv {
 	t.Helper()
 	h.mu.Lock()
@@ -175,8 +169,6 @@ func (h *fakeHost) awaitState(t *testing.T, state string) stateEv {
 	return h.await(t, state, 60*time.Second, func(e stateEv) bool { return e.state == state })
 }
 
-// ---------------------------------------------------------------- control, host node
-
 func startControl(t *testing.T, configure func(*testcontrol.Server)) *testcontrol.Server {
 	t.Helper()
 	netns.SetEnabled(false) // no SO_MARK / bind-to-device in tests
@@ -193,8 +185,8 @@ func startControl(t *testing.T, configure func(*testcontrol.Server)) *testcontro
 	return c
 }
 
-// hostNode is the Polyforge host on the tailnet: http on :80 and https (test certificate) on :443, both answering
-// with the caller's Tailscale login (WhoIs), as `tailscale serve` hands it to the station (D2).
+// hostNode answers http on :80 and https on :443 with the caller's Tailscale login (WhoIs), as `tailscale serve` hands it to
+// the station.
 type hostNode struct {
 	s     *tsnet.Server
 	name  string // MagicDNS name
@@ -249,7 +241,6 @@ func startHostNode(t *testing.T, c *testcontrol.Server, name string) *hostNode {
 	return &hostNode{s: s, name: fqdn, roots: &tls.Config{RootCAs: pool}}
 }
 
-// testCert makes a throwaway CA and a server certificate for name (the host's MagicDNS name).
 func testCert(t *testing.T, name string) (tls.Certificate, *x509.CertPool) {
 	t.Helper()
 	caKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -273,7 +264,6 @@ func testCert(t *testing.T, name string) (tls.Certificate, *x509.CertPool) {
 	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}, pool
 }
 
-// completeLogin waits for the node's login URL and completes it at the control server (the user's browser step).
 func completeLogin(t *testing.T, c *testcontrol.Server, lc *local.Client) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -299,8 +289,6 @@ func completeLogin(t *testing.T, c *testcontrol.Server, lc *local.Client) {
 		}
 	}
 }
-
-// ---------------------------------------------------------------- the bridge (phone)
 
 func startBridge(t *testing.T, c *testcontrol.Server, h *fakeHost, dir string) {
 	t.Helper()
@@ -330,7 +318,6 @@ func bridgeNodeKey(t *testing.T) key.NodePublic {
 	return st.Self.PublicKey
 }
 
-// viaProxy fetches url through the bridge's local proxy with its credential (what the WebView/HostApi do).
 func viaProxy(t *testing.T, rawURL string, roots *tls.Config) (int, string) {
 	t.Helper()
 	pu := &url.URL{Scheme: "http", Host: ProxyAddr(), User: url.UserPassword(ProxyUser(), ProxyPass())}
@@ -350,11 +337,6 @@ func viaProxy(t *testing.T, rawURL string, roots *tls.Config) (int, string) {
 	return 0, ""
 }
 
-// ---------------------------------------------------------------- tests
-
-// plan §2.7.3: NeedsLogin with a login URL → (user logs in) → Running with account/tailnet; the proxy reaches the host
-// by MagicDNS name (plain http and CONNECT+TLS end to end); Close → Start from the stored state without a new login;
-// Logout → NeedsLogin, a new Login gives a fresh URL.
 func TestLoginStateMachine(t *testing.T) {
 	c := startControl(t, func(c *testcontrol.Server) { c.RequireAuth = true; c.AllNodesSameUser = true })
 	host := startHostNode(t, c, "station")
@@ -404,7 +386,6 @@ func TestLoginStateMachine(t *testing.T) {
 		t.Fatalf("target off the allowlist: %d, want 403", code)
 	}
 
-	// Close keeps the state; Start again comes up Running without any login URL (foreground restart, A17).
 	if err := Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -426,8 +407,8 @@ func TestLoginStateMachine(t *testing.T) {
 		t.Fatalf("restart is another node: %q vs %q", again.info.DNSName, run.info.DNSName)
 	}
 
-	// Logout: the control server drops the node key, the state goes back to NeedsLogin with a fresh login URL at the
-	// same (custom) control server, the account is gone, and the stored profile does not hold the node key anymore.
+	// Logout: the state goes back to NeedsLogin at the same (custom) control server, and the stored profile does not hold
+	// the node key any more.
 	if err := Logout(); err != nil {
 		t.Fatalf("Logout: %v", err)
 	}
@@ -440,14 +421,11 @@ func TestLoginStateMachine(t *testing.T) {
 			t.Fatalf("logged-out profile %s still holds the node key", k)
 		}
 	}
-	// and a second login works (the node is usable again)
 	c.CompleteAuth(relog.authURL)
 	h2.await(t, "Running after re-login", 60*time.Second, func(e stateEv) bool { return e.state == "Running" && e.info.LoginName != "" })
 }
 
-// plan §2.7.2 step 7: the native client (HostApi) reaches a tailnet host through Fetch: plain http and https verified
-// end to end (a wrong root is a "tls" failure, never a silent pass), headers and body go through, redirects are not
-// followed, only allowlisted host:ports are reachable.
+// A wrong root is a "tls" failure, never a silent pass.
 func TestFetchThroughNode(t *testing.T) {
 	c := startControl(t, nil)
 	host := startHostNode(t, c, "station")
@@ -492,8 +470,7 @@ func TestFetchThroughNode(t *testing.T) {
 	}
 }
 
-// plan §2.7.3 设备审批: a tailnet that approves devices leaves the node in NeedsMachineAuth (the shell shows 「等待管理员
-// 批准」) until the admin approves it, then Running.
+// A tailnet that approves devices leaves the node in NeedsMachineAuth until the admin approves it.
 func TestNeedsMachineAuth(t *testing.T) {
 	c := startControl(t, func(c *testcontrol.Server) { c.RequireMachineAuth = true })
 	h := newFakeHost()
@@ -509,8 +486,7 @@ func TestNeedsMachineAuth(t *testing.T) {
 	h.awaitState(t, "Running")
 }
 
-// plan §2.7.3 密钥到期: the key expiry reaches the shell (OnState on the node's own change, the 7-day warning is the
-// shell's), an expired key turns the node to NeedsLogin, and a new login brings it back to Running.
+// The key expiry reaches the shell with OnState on the node's own change.
 func TestKeyExpiry(t *testing.T) {
 	c := startControl(t, func(c *testcontrol.Server) { c.RequireAuth = true })
 	h := newFakeHost()
@@ -543,8 +519,7 @@ func TestKeyExpiry(t *testing.T) {
 	h.awaitState(t, "Running")
 }
 
-// plan §2.7.3 状态保存: every piece of node state, keys included, goes through Host.WriteState (Kotlin encrypts it with
-// the Keystore); nothing secret is written under dir.
+// Kotlin encrypts what goes through Host.WriteState; nothing secret may be written under dir.
 func TestStateOnlyThroughHost(t *testing.T) {
 	c := startControl(t, nil)
 	h := newFakeHost()
@@ -583,9 +558,8 @@ func TestStateOnlyThroughHost(t *testing.T) {
 }
 
 // gomobile turns a returned error into a Java exception by keeping it in a map: an error whose dynamic type is not
-// hashable panics the whole app (Redroid E2E: Logout failed at Headscale, LocalClient returned local.httpStatusError,
-// which holds an http.Header map → "panic: hash of unhashable type", SIGABRT). Every exported function must return a
-// hashable error; here a control server that refuses the logout makes Logout fail through the LocalAPI.
+// hashable (local.httpStatusError holds an http.Header map) panics the whole app. A control server that refuses the
+// logout makes Logout fail through the LocalAPI.
 func TestExportedErrorsAreHashable(t *testing.T) {
 	var refuse atomic.Bool
 	c := startControl(t, func(c *testcontrol.Server) {
@@ -627,9 +601,8 @@ func keys(m map[string][]byte) []string {
 	return out
 }
 
-// plan §2.7.4 网络变化: Kotlin's NetworkCallback → NetworkChanged(iface): the default route interface is recorded, the
-// tunnels of the old path are dropped, and the node keeps working. (netmon's re-read of Host.InterfacesJSON happens
-// only behind the android/ios build tag; on the platform these tests run on, netmon reads the interfaces itself.)
+// The tunnels of the old path are dropped and the node keeps working. netmon re-reads Host.InterfacesJSON only behind the
+// android/ios build tag, so not here.
 func TestNetworkChangedFromKotlin(t *testing.T) {
 	c := startControl(t, nil)
 	host := startHostNode(t, c, "station")
@@ -659,9 +632,8 @@ func TestNetworkChangedFromKotlin(t *testing.T) {
 	}
 }
 
-// S0 crash regression: an Android app process has no HOME, no XDG dirs and no writable TMPDIR; before
-// appDirs, tsnet's logpolicy.LogsDir panicked ("no safe place found to store log state"). The child process below runs
-// as nobody with exactly that environment (cwd "/", /var/lib/tailscale not creatable) and must reach Running.
+// An Android app process has no HOME, no XDG dirs and no writable TMPDIR: without appDirs, tsnet's logpolicy.LogsDir
+// panics. The child process runs as nobody with exactly that environment (cwd "/", /var/lib/tailscale not creatable).
 func TestStartWithoutHomeOrTmpdir(t *testing.T) {
 	if os.Getuid() != 0 {
 		t.Skip("needs root to run the child as nobody")
@@ -732,9 +704,6 @@ func tail(s string, n int) string {
 	return s
 }
 
-// ---------------------------------------------------------------- helpers shared with the proxy tests
-
-// bridgeConnect sends a CONNECT through the bridge's proxy and returns the status line (test of the 407 path end to end).
 func bridgeConnect(t *testing.T, target, user, pass string) string {
 	t.Helper()
 	c, err := net.Dial("tcp", ProxyAddr())

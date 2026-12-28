@@ -25,7 +25,6 @@ test('hostResources reads the CPUs this process may use and a positive memory si
   const r = hostResources();
   assert.equal(r.cpus, availableParallelism());
   assert.ok(Number.isSafeInteger(r.memoryMiB) && r.memoryMiB > 0);
-  // the no-argument forms read the same host
   assert.equal(defaultMaxConcurrentJobs(), defaultMaxConcurrentJobs(r));
   assert.equal(defaultMaxConcurrentBars(), defaultMaxConcurrentBars(r));
 });

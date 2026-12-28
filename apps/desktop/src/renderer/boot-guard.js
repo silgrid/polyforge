@@ -1,13 +1,9 @@
-// The host page's boot guard (README「页面启动标记」): a classic script that runs before the bundle
-// (scripts/vite-boot-guard.mjs puts it in <head> as assets/boot-guard-<hash>.js), so it sees the page fail even when the
-// bundle never loads. Until boot-status.tsx reports the first screen rendered (window.__pfBoot.ready()):
-//   - a script or stylesheet of the page that fails to load        → fatal 'asset-load'
-//   - an uncaught error or an unhandled rejection                   → fatal 'boot-error'
-// At any time, the error boundary around the page (boot-status.tsx) → fatal 'render'.
-// Fatal sets, once (the first failure wins): <html data-pf-fatal="<code>" data-pf-boot="fatal">, a frozen
-// window.__pfFatal = { code, message, at }, a 'pf-fatal' event on window, a console.error line
-// `[pf-fatal] <code>: <message>` and the 「Polyforge 页面无法启动」 screen in place of #root.
-// Ready sets <html data-pf-boot="ready">. A normal start never sets data-pf-fatal.
+// The host page's boot guard (README「页面启动标记」): a classic script that runs before the bundle, so it sees the page fail
+// even when the bundle never loads. Until boot-status.tsx reports the first screen (window.__pfBoot.ready()), a script or
+// stylesheet that fails to load is fatal 'asset-load', an uncaught error or rejection 'boot-error'; a render error is
+// 'render' at any time. The first failure wins: <html data-pf-fatal="<code>" data-pf-boot="fatal">, window.__pfFatal =
+// { code, message, at }, a 'pf-fatal' event, one console.error line and the 「Polyforge 页面无法启动」 screen. Ready sets
+// <html data-pf-boot="ready">.
 (() => {
   const root = document.documentElement;
   let ready = false;
@@ -51,7 +47,7 @@
     if (document.body) show(detail);
     else document.addEventListener('DOMContentLoaded', () => show(detail), { once: true });
     window.dispatchEvent(new CustomEvent('pf-fatal', { detail }));
-    // One console line: a WebView's console log (Android logcat), a trace's console.log, the smokes' log.txt.
+    // One line, for a WebView's console log (Android logcat), a trace's console.log and the smokes' log.txt.
     console.error(`[pf-fatal] ${detail.code}: ${detail.message}`);
   }
 

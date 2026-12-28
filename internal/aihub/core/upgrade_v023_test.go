@@ -2,47 +2,16 @@ package core
 
 // carries: deploy/sql/<w107SQLVer>/upgrade.sql, deploy/sql/<w107SQLVer>/probe.sql, deploy/sql/<w107SQLVer>/rollback.sql, internal/aihub/core/store.go, internal/aihub/core/upgrade_test.go, internal/aihub/core/upgrade_v023_test.go
 
-// upgrade_v023_test.go — the memory
-// writer columns' window SQL (deploy/sql, w107SQLVer). The fixture is a real
-// database of the
-// pre-window shape: the preW149DDL with every earlier deploy/sql version
-// applied (the loop breaks BEFORE this window's upgrade, the same discipline
-// upgrade_v021_test.go keeps its fixture below its own release) plus the
-// memories.content column the pre-window binary's startup content
-// migration
-// adds, populated with the memory rows the backfill must and must not
-// touch. Pinned: a fresh database carries both columns (the DDL installs
-// them), the probe's run-once answers (nonzero on the pre-window shape, 0
-// after the upgrade — and still 0 after the no-op rollback, because the
-// columns stay), that the upgrade adds the two columns and rewrites no
-// pre-existing row beyond them, that the backfill marks only
-// pf-step-memory:-keyed rows as step with the details parsed from the
-// key, that the window's read shape (the users JOIN + the two new
-// columns)
-// fails on the un-migrated shape and works on the migrated one, that the
-// pre-window write and read shapes keep working on the migrated database
-// (the old binary lists its columns by name), and that the rollback
-// keeps the columns (the writer
-// attribution is durable data, never dropped).
-
 import (
 	"database/sql"
 	"testing"
 )
 
-// w107SQLVer is the release directory carrying the window
-// SQL. It deliberately breaks the fixture loop before its own upgrade:
-// at the red commit sqlVers does not know it yet, and once it does the
-// fixture keeps its pre-window shape either way.
 const w107SQLVer = "v0.2.3"
 
-// w107V022ShapeDB answers a populated database in the pre-window shape
-// (data dir + raw handle): every deploy/sql version before this window
-// applied, the memories.content column the pre-window binary's startup
-// content migration adds, and the three seeded memory rows the backfill
-// must sort — one keyed pf-step-memory: (the daemon's step write, its
-// key carrying the work item, step and attempt), one keyed anything
-// else, one with no key at all.
+// w107V022ShapeDB answers a populated database in the shape before v0.2.3, with
+// three memories for the backfill to sort: one keyed pf-step-memory:, one keyed
+// anything else, one with no key.
 func w107V022ShapeDB(t *testing.T) (string, *sql.DB) {
 	t.Helper()
 	dataDir, raw := oldSchemaDB(t, true)
@@ -52,8 +21,8 @@ func w107V022ShapeDB(t *testing.T) (string, *sql.DB) {
 		}
 		applySQLText(t, raw, loadSQLFileOf(t, v, "upgrade.sql"))
 	}
-	// The content column the pre-window binary serves with (memory/migrate.go
-	// adds it on start to a database from before it).
+	// That release's binary added the content column at start
+	// (memory/migrate.go).
 	applySQLText(t, raw, `ALTER TABLE memories ADD COLUMN content TEXT`)
 	if rawColumnExists(t, raw, "memories", "writer_kind") {
 		t.Fatal("fixture: the v0.2.2 shape must not carry memories.writer_kind")
@@ -77,9 +46,6 @@ func w107V022ShapeDB(t *testing.T) (string, *sql.DB) {
 	return dataDir, raw
 }
 
-// w107ProbeValue executes this window's probe.sql final statement
-// and answers its scalar (the deploy.sh contract: 0 = already applied,
-// nonzero = apply).
 func w107ProbeValue(t *testing.T, db *sql.DB) int {
 	t.Helper()
 	stmts := upgradeStatements(loadSQLFileOf(t, w107SQLVer, "probe.sql"))
@@ -93,9 +59,8 @@ func w107ProbeValue(t *testing.T, db *sql.DB) int {
 	return v
 }
 
-// w107MemDump answers every memories row's identity tuple — every column
-// except the two the migration adds — the values the migration must not
-// move, one line per row.
+// w107MemDump answers every memories row without the two columns the migration
+// adds: the values it must not move.
 func w107MemDump(t *testing.T, db *sql.DB) string {
 	t.Helper()
 	rows, err := db.Query(`SELECT id || ':' || project_id || ':' || owner_user_id || ':' ||
@@ -122,7 +87,6 @@ func w107MemDump(t *testing.T, db *sql.DB) string {
 	return out
 }
 
-// w107Writer answers one row's writer columns as (kind, details).
 func w107Writer(t *testing.T, db *sql.DB, id string) (sql.NullString, sql.NullString) {
 	t.Helper()
 	var kind, details sql.NullString
@@ -133,16 +97,7 @@ func w107Writer(t *testing.T, db *sql.DB, id string) (sql.NullString, sql.NullSt
 	return kind, details
 }
 
-// TestMemoryWriterUpgradeSchema — AC4: the DDL installs the two writer columns on a
-// fresh database; on the pre-window shape the probe decides the run-once,
-// the upgrade adds the columns without touching a pre-existing row, the
-// backfill marks only the pf-step-memory:-keyed row (its details parsed
-// from the key), the current read shape needs the SQL and works with it,
-// the pre-window write/read shapes keep working on the migrated database,
-// and the rollback keeps the columns (the writer attribution is durable).
 func TestMemoryWriterUpgradeSchema(t *testing.T) {
-	// A fresh database carries both columns: the DDL installs them, so
-	// only a database from before this window needs the window SQL.
 	fresh, err := Open(t.TempDir())
 	if err != nil {
 		t.Fatalf("open fresh: %v", err)
@@ -157,25 +112,19 @@ func TestMemoryWriterUpgradeSchema(t *testing.T) {
 
 	_, raw := w107V022ShapeDB(t)
 
-	// The probe: apply on the pre-window shape.
 	if v := w107ProbeValue(t, raw); v == 0 {
 		t.Fatal("probe answers 0 (already applied) on a v0.2.2-shape database")
 	}
 	before := w107MemDump(t, raw)
 
-	// The current read shape — the store's load/browse SELECT joins the
-	// users display name and reads both writer columns — fails on the
-	// un-migrated shape (no auto migration is the contract; the SQL is
-	// mandatory before the new server starts). The memory store imports
-	// core, so a core test pins the statement shape, not the call.
+	// Open never migrates, so the reads fail until the SQL ran. The memory
+	// store imports core, so a core test pins the statement shape, not the call.
 	if _, err := raw.Exec(`SELECT m.id, u.display_name, m.writer_kind, m.writer_details
 		FROM memories m JOIN users u ON u.id = m.owner_user_id
 		WHERE m.id='mem_w107_step' AND m.content IS NOT NULL`); err == nil {
 		t.Fatal("the v0.2.3 memory read shape works on an un-migrated v0.2.2-shape database; the v0.2.3 SQL is mandatory before the new server starts")
 	}
 
-	// The upgrade: both columns land and no pre-existing row changes
-	// beyond them.
 	applySQLText(t, raw, loadSQLFileOf(t, w107SQLVer, "upgrade.sql"))
 	if !rawColumnExists(t, raw, "memories", "writer_kind") ||
 		!rawColumnExists(t, raw, "memories", "writer_details") {
@@ -185,9 +134,8 @@ func TestMemoryWriterUpgradeSchema(t *testing.T) {
 		t.Errorf("memories rows changed across the upgrade beyond the writer columns:\nbefore:\n%safter:\n%s", before, after)
 	}
 
-	// The backfill: only the pf-step-memory:-keyed row is a step write,
-	// its details parsed from the key (wi / step / attempt); the other
-	// two rows stay NULL on both columns.
+	// Only the pf-step-memory:-keyed row is a step write; its details are parsed
+	// from the key.
 	kind, details := w107Writer(t, raw, "mem_w107_step")
 	if !kind.Valid || kind.String != "step" {
 		t.Fatalf("the pf-step-memory:-keyed row's writer_kind = %v, want step", kind)
@@ -204,8 +152,6 @@ func TestMemoryWriterUpgradeSchema(t *testing.T) {
 		}
 	}
 
-	// The probe: skip after the upgrade (the run-once guard), and the
-	// upgrade SQL itself is not re-runnable — a duplicate column fails.
 	if v := w107ProbeValue(t, raw); v != 0 {
 		t.Fatalf("probe answers %d (apply) after the upgrade — a re-deploy would run the SQL twice", v)
 	}
@@ -213,10 +159,8 @@ func TestMemoryWriterUpgradeSchema(t *testing.T) {
 		t.Fatal("re-adding the column must fail — the probe, not the SQL, carries the run-once guarantee")
 	}
 
-	// The current read shape works on the migrated database, and the
-	// pre-window binary's shapes keep working beside it: its INSERT and
-	// SELECT name their columns, so the two added nullable columns are
-	// no obstacle (the old-binary pin of Q7).
+	// The older binary's INSERT and SELECT name their columns, so it runs on
+	// the migrated database too.
 	if _, err := raw.Exec(`SELECT m.id, u.display_name, m.writer_kind, m.writer_details
 		FROM memories m JOIN users u ON u.id = m.owner_user_id
 		WHERE m.id='mem_w107_step' AND m.content IS NOT NULL`); err != nil {
@@ -234,9 +178,8 @@ func TestMemoryWriterUpgradeSchema(t *testing.T) {
 		t.Fatalf("the v0.2.2 read shape failed on the migrated database: %v", err)
 	}
 
-	// The rollback: a no-op by decision (Q7) — the columns stay, the
-	// probe still answers applied (a re-deploy skips the SQL, correctly:
-	// the columns are there), and the old write shape still works.
+	// The rollback is a no-op: the writer attribution is durable, so the columns
+	// stay and the probe still answers applied.
 	applySQLText(t, raw, loadSQLFileOf(t, w107SQLVer, "rollback.sql"))
 	if !rawColumnExists(t, raw, "memories", "writer_kind") ||
 		!rawColumnExists(t, raw, "memories", "writer_details") {

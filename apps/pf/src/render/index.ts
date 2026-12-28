@@ -1,8 +1,5 @@
-// @polyforge/pf/render — the rendering helpers several verbs share
-// (Go: internal/polyforge/cli/render.go). Rules:
-// --json emits the server's body as is (raw passthrough); the human form
-// is a per-verb renderer, falling back to pretty-printed JSON; errors are
-// the kernel's (run.ts renderError).
+// Rendering helpers several verbs share: --json emits the server's body as is; the human form is a per-verb renderer,
+// falling back to pretty-printed JSON; errors are the kernel's (run.ts renderError).
 
 export * from './output.ts';
 export { finishAs, finishOrRaw, itemList } from './management.ts';
@@ -10,7 +7,7 @@ import { trimSpace } from '@polyforge/contract/host';
 import type { Writer } from '../kernel/flag.ts';
 import type { RawJSON } from '@polyforge/execution';
 
-/** Go printTable: aligned columns, a dash rule under the header, no trailing whitespace. Widths count bytes, as Go's len does. */
+/** Aligned columns, a dash rule under the header, no trailing whitespace. Widths count bytes, not characters. */
 export function printTable(w: Writer, headers: readonly string[], rows: readonly (readonly string[])[]): void {
   const widths = headers.map(blen);
   for (const row of rows) {
@@ -30,32 +27,28 @@ export function padRunes(text: string, width: number): string {
   return text + ' '.repeat(Math.max(0, width - [...text].length));
 }
 
-/** Go pad (byte width). */
+/** Pads to a byte width. */
 export function pad(s: string, width: number): string {
   const n = blen(s);
   return n >= width ? s : s + ' '.repeat(width - n);
 }
-/** Go truncate: at most max runes, the last one "…" when cut. */
+/** At most max characters, the last one "…" when cut. */
 export function truncate(s: string, max: number): string {
   const r = [...s];
   if (r.length <= max) return s;
   if (max <= 1) return r.slice(0, max).join('');
   return r.slice(0, max - 1).join('') + '…';
 }
-/** Go nullable: "-" for a nil *string. */
 export function nullable(v: string | null | undefined): string {
   return v === null || v === undefined ? '-' : v;
 }
-/** Go orDash. */
 export function orDash(s: string): string {
   return s === '' ? '-' : s;
 }
-/** Go firstLine. */
 export function firstLine(s: string): string {
   const i = s.indexOf('\n');
   return i >= 0 ? s.slice(0, i) : s;
 }
-/** Go memorySearchHit: one memory search answer row (render.go:568). */
 export interface MemorySearchHit {
   id?: string;
   type?: string;
@@ -81,7 +74,6 @@ export function memoryHits(source: string): { items?: MemorySearchHit[] | null; 
   return page;
 }
 
-/** Go renderMemories: ID TYPE AUTHOR WRITER SUMMARY UPDATED TAGS (recall and pf step recall share it). */
 export function renderMemories(w: Writer, items: readonly MemorySearchHit[]): void {
   const rows = items.map((it) => {
     const tags = it.tags && it.tags.length > 0 ? it.tags.join(',') : '-';
@@ -92,17 +84,14 @@ export function renderMemories(w: Writer, items: readonly MemorySearchHit[]): vo
   printTable(w, ['ID', 'TYPE', 'AUTHOR', 'WRITER', 'SUMMARY', 'UPDATED', 'TAGS'], rows);
 }
 
-/** Go memoryAuthor (verbs_aihub.go:1848): the display name, else the owner id, else "-". */
 export function memoryAuthor(displayName: string, ownerID: string): string {
   if (displayName !== '') return displayName;
   if (ownerID !== '') return ownerID;
   return '-';
 }
 
-/** Go len(s): the UTF-8 byte length (printTable and pad measure bytes, as Go does). */
 function blen(s: string): number {
   return Buffer.byteLength(s, 'utf8');
 }
 
-/** The raw payload type of the helpers. */
 export type { RawJSON };

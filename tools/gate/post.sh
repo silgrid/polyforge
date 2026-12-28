@@ -1,11 +1,7 @@
 #!/usr/bin/env bash
-# post.sh [--repo OWNER/NAME] [--records DIR] [--public-key PEM] COMMIT: puts the local gate's signed result of COMMIT on GitHub, from the
-# gate host, after COMMIT is pushed (a comment or a status needs a commit GitHub has): the result as a commit comment
-# (pf CI's gate-verify reads it: tools/gate/ci-verify.mjs), then the commit status pf-gate (success or failure, the
-# comment as its target), then a re-run of the commit's failed gate-verify runs (a result posted after the job gave up
-# waiting). Uses gh's own stored login (no token in argv or the environment); GATE_GH names another gh.
-# --repo: default the origin remote's; --records: default the release config's GATE_RECORDS; --public-key: default the
-# pinned release-public.pem.
+# post.sh [--repo OWNER/NAME] [--records DIR] [--public-key PEM] COMMIT: puts the gate's signed result of COMMIT on GitHub, after
+# COMMIT is pushed (a comment or a status needs a commit GitHub has): the commit comment gate-verify reads, the status pf-gate,
+# then a re-run of the gate-verify jobs that gave up waiting. gh's own stored login only: no token in argv or the environment.
 set -euo pipefail
 GATE=$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd -P)
 gh=${GATE_GH:-gh}
@@ -29,7 +25,7 @@ fi
 [[ $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "post.sh: no GitHub repository ($repo)" >&2; exit 2; }
 result=$records/$commit.result
 [[ -f $result ]] || { echo "post.sh: no signed result $result (tools/gate/gate.sh first)" >&2; exit 1; }
-# the result must verify with the pinned key before it goes out; its verdict becomes the status
+# the result must verify with the pinned key before it goes out
 if out=$(node "$GATE/result.mjs" verify --public-key "$pem" --commit "$commit" --groups "$GATE/groups.tsv" "$result" 2>&1); then
   state=success
 else

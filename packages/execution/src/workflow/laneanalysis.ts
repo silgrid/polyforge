@@ -1,9 +1,6 @@
-// laneanalysis.ts — what a lane's run summaries say about the lane: per-ticket statistics, numbered findings with their
-// evidence, a sample of failing cases for a model to read, and the check a model's suggestions must pass. Pure
-// functions over pf-run-summary/1 records (conformance/tables/run-summary.schema.json): the caller gathers them.
-//
-// Every number a person sees is counted here. A model only names the finding a suggestion stands on; the evidence a
-// suggestion shows is copied from that finding, so a suggestion without one is dropped and no count is the model's.
+// What a lane's run summaries say about the lane, as pure functions over pf-run-summary/1 records
+// (conformance/tables/run-summary.schema.json). Every number a person sees is counted here: a model only names the finding
+// a suggestion stands on, and the evidence shown is copied from that finding, so no count is the model's.
 
 export const RunSummarySchema = 'pf-run-summary/1';
 
@@ -11,7 +8,7 @@ type Usage = { input: number; cache_read: number; cache_write: number; output: n
 type ReasonKind = '' | 'rework_exhausted' | 'model_unavailable' | 'parked' | 'other';
 type ReviewClass = 'bug' | 'ac_gap' | 'regression' | 'ruling' | 'project_rule';
 
-/** The fields of a pf-run-summary/1 record this module reads (the schema is the full contract). */
+/** Only the fields read here; the schema is the full contract. */
 export interface RunSummary {
   schema: string;
   written_at: string;
@@ -39,7 +36,7 @@ export interface RunSummary {
   usage: { known_dispatches: number; unknown_dispatches: number; total: Usage; by_step: Record<string, Usage>; by_model: Record<string, Usage> };
 }
 
-/** One session end: every summary keeps its outcome even when a later one of its capsule supersedes its counts. */
+/** Every summary keeps its outcome even when a later one of its capsule supersedes its counts. */
 export interface SessionOutcome {
   work_item: string;
   capsule: string;
@@ -54,9 +51,8 @@ const label = (s: RunSummary) => s.work_item.slug || s.work_item.id;
 const naturally = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true });
 
 /**
- * The latest summary of each (work item, capsule) — the one whose counts stand — and the outcome of every session end
- * in time order. One session end written twice (a retried write) counts once. A record of another schema is set
- * aside and counted, never read as this one.
+ * latest: per (work item, capsule), the summary whose counts stand; outcomes: every session end in time order, one written
+ * twice counted once. A record of another schema is counted as skipped, never read as this one.
  */
 export function latestPerCapsule(rows: readonly RunSummary[]): { latest: RunSummary[]; outcomes: SessionOutcome[]; skipped: number } {
   const latest = new Map<string, RunSummary>();
@@ -78,14 +74,14 @@ export function latestPerCapsule(rows: readonly RunSummary[]): { latest: RunSumm
   return { latest: [...latest.values()], outcomes, skipped };
 }
 
-/** The version a summary ran: a public lane's registry version, else its source and the pin's hash (prefix) when it has one. */
+/** A public lane's registry version, else its source and the pin's hash prefix. */
 export function versionKey(s: RunSummary): string {
   if (s.lane.source === 'public' && s.lane.version !== null) return `v${s.lane.version}`;
   const hash = s.lane.hash.replace(/^sha256:/, '').slice(0, 12);
   return hash ? `${s.lane.source}:${hash}` : s.lane.source;
 }
 
-/** Nearest-rank percentile (the ⌈p·n⌉-th smallest); null for no value. */
+/** The ⌈p·n⌉-th smallest; null for no value. */
 export function nearestRank(values: readonly number[], p: number): number | null {
   if (!values.length) return null;
   const sorted = [...values].sort((a, b) => a - b);
@@ -131,7 +127,7 @@ function add(into: Usage, u: Usage): void {
   into.input += u.input; into.cache_read += u.cache_read; into.cache_write += u.cache_write; into.output += u.output;
 }
 
-/** A tally of occurrences and the tickets they came from, sorted by count (desc) then key. */
+/** Sorted by count (desc), then key. */
 function tally<K extends string>(names: readonly K[]) {
   const rows = new Map<string, { keys: string[]; count: number; tickets: Set<string> }>();
   return {
@@ -241,10 +237,7 @@ function ticketsOf(rows: readonly RunSummary[]): { tickets: Ticket[]; skipped: n
   return { tickets: [...tickets.values()], skipped };
 }
 
-/**
- * A lane's statistics over its summaries, overall and per version. A ticket counts under the version of its latest
- * capsule (a ticket that went back to draft and ran again may have been re-pinned).
- */
+/** A ticket counts under the version of its latest capsule: one that went back to draft and ran again may have been re-pinned. */
 export function laneStats(rows: readonly RunSummary[]): LaneStats {
   const { tickets, skipped } = ticketsOf(rows);
   const groups = new Map<string, Ticket[]>();
@@ -262,13 +255,13 @@ export function laneStats(rows: readonly RunSummary[]): LaneStats {
   };
 }
 
-/** The summaries of the tickets laneStats counts under `version` (the version of each ticket's latest capsule). */
+/** The summaries of the tickets laneStats counts under version. */
 export function versionRows(rows: readonly RunSummary[], version: string): RunSummary[] {
   const keep = new Set(ticketsOf(rows).tickets.filter(t => versionKey(t.capsules.at(-1)!) === version).map(t => t.capsules[0]!.work_item.id));
   return rows.filter(s => s?.schema === RunSummarySchema && keep.has(s.work_item.id));
 }
 
-/** The metric a suggestion expects to move: a fixed set, so a comparison across versions can read it. */
+/** A fixed set, so a comparison across versions can read it. */
 export const SuggestionMetrics = ['first_pass_rate', 'rework_rounds', 'park_rate', 'step_duration', 'tokens'] as const;
 export type SuggestionMetric = (typeof SuggestionMetrics)[number];
 
@@ -285,18 +278,15 @@ export interface Finding {
   text: string;
 }
 
-/** A reason kind as a person reads it; the kinds are the schema's x-reason-prefixes plus other. */
+/** The kinds are the schema's x-reason-prefixes plus other. */
 const reasonWords: Partial<Record<ReasonKind, string>> = { rework_exhausted: '返工次数用完', model_unavailable: '没有可用的模型', parked: '停下等人处理', other: '其他' };
 
-/**
- * The tickets a kind needs before it is a finding: a parked or failed ticket stopped and is worth one; the
- * repeatable kinds need two tickets, since one ticket's trouble is not yet a pattern of the lane.
- */
+/** A parked or failed ticket stopped and is worth one; the repeatable kinds need two, since one ticket's trouble is not yet a pattern. */
 const minTickets: Record<FindingKind, number> = {
   parked: 1, failed: 1, first_pass: 2, rewind: 2, step_failure: 2, review_class: 2, verification_red: 2, infra: 2,
 };
 
-/** The findings of a statistics block, numbered F1… in a fixed order of kinds, then by count. */
+/** Numbered F1… in a fixed order of kinds, then by count. */
 export function laneFindings(stats: LaneStatsBlock): Finding[] {
   const out: Omit<Finding, 'id'>[] = [];
   const push = (kind: FindingKind, key: string, count: number, tickets: string[], metric: SuggestionMetric, text: string) => {
@@ -323,16 +313,14 @@ export function laneFindings(stats: LaneStatsBlock): Finding[] {
 
 export type LaneVerdict = { kind: 'insufficient'; tickets: number } | { kind: 'none' } | { kind: 'ask' };
 
-/** The fewest tickets an analysis reads before it says anything about a lane. */
 export const MinAnalysisTickets = 3;
 
-/** Whether a model is asked at all: too few tickets, nothing found (no suggestion), or findings to suggest on. */
 export function laneVerdict(stats: LaneStatsBlock, findings: readonly Finding[]): LaneVerdict {
   if (stats.tickets < MinAnalysisTickets) return { kind: 'insufficient', tickets: stats.tickets };
   return findings.length ? { kind: 'ask' } : { kind: 'none' };
 }
 
-/** A sampled failing ticket as a model reads it: the summaries' numbers and the engine's own reasons, nothing else. */
+/** What a model gets: the summaries' numbers and the engine's own reasons, nothing else. */
 export interface SampledCase {
   ticket: string;
   version: string;
@@ -344,10 +332,7 @@ export interface SampledCase {
   infra: { step: string; failure_cause: string }[];
 }
 
-/**
- * At most `max` tickets named by the findings, one per finding in turn (each finding's newest ticket not yet taken),
- * so every kind of trouble is shown before any is shown twice.
- */
+/** One ticket per finding in turn (its newest not yet taken), so every kind of trouble is shown before any is shown twice. */
 export function sampleCases(rows: readonly RunSummary[], findings: readonly Finding[], max: number): SampledCase[] {
   const { tickets } = ticketsOf(rows);
   const byLabel = new Map(tickets.map(t => [t.label, t]));
@@ -392,14 +377,14 @@ export interface Suggestion {
   evidence: { kind: FindingKind; key: string; count: number; tickets: string[] };
 }
 
-/** The most suggestions kept, and the longest text field (longer is cut). */
+/** A longer text field is cut. */
 export const MaxSuggestions = 10;
 export const MaxSuggestionText = 500;
 
 /**
- * A model's answer checked: its last JSON object with a `suggestions` array (a fenced ```json block, or the whole
- * answer). A suggestion is kept only when it names an existing finding, says the problem and the change, and picks a
- * known metric; its evidence is the finding's. An answer with no such object is a failure, not "no suggestion".
+ * Reads the last JSON object with a `suggestions` array (a fenced ```json block, or the whole answer). A suggestion is
+ * kept only when it names an existing finding, says the problem and the change, and picks a known metric. An answer with
+ * no such object is a failure, not "no suggestion".
  */
 export function checkSuggestions(answer: string, findings: readonly Finding[]):
   { ok: true; suggestions: Suggestion[]; dropped: number } | { ok: false; error: string } {

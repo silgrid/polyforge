@@ -12,8 +12,7 @@ import (
 	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 )
 
-// Only the project role uses the gate script. Step agents remain the Go
-// fakepi binary with no access to the project's decision channel.
+// Only the butler uses the gate script. Step agents remain the Go fakepi binary with no access to the butler's decisions.
 func gateProject(t *testing.T, inst *v1Install) *v1Daemon {
 	t.Helper()
 	root := filepath.Join(v1Root(t), "test")
@@ -58,8 +57,6 @@ func checkReviewRework(t *testing.T, entries []gateEntry, review, fix gateHandof
 	t.Fatalf("missing review → rework → fix in %+v", entries)
 }
 
-// newWIWithBundle files one execution ticket on an arbitrary bundle
-// (newWI files on vehicleLane) and scripts its agent with the plan.
 func newWIWithBundle(t *testing.T, inst *v1Install, goal, bundle string, actions []map[string]any) string {
 	t.Helper()
 	if bundle == "release" {
@@ -86,8 +83,6 @@ func newWIWithBundle(t *testing.T, inst *v1Install, goal, bundle string, actions
 	return wi.ID
 }
 
-// newConfirmedRelease files a release work item the way a release reaches
-// its lane (confirmRelease).
 func newConfirmedRelease(t *testing.T, inst *v1Install, goal string, actions []map[string]any) string {
 	t.Helper()
 	raw := confirmRelease(t, inst.client, aihubclient.CreateWorkItemRequest{Project: v1Project, Goal: goal, Content: strPtr("## 分析\n\n- fixture\n")})

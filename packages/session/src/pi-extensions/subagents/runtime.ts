@@ -31,41 +31,35 @@ import { inputLimits, loadInputFiles, parseInputFiles, withInputFiles } from './
 import { POLICY_ENV, parsePolicy } from '../policy/policy.ts';
 
 /**
- * The subagent runner: one child `pi --mode rpc` per Agent call, behind a
- * guard process (./guard.ts), driven over its stdin (./rpc-child.ts) so it can
- * be steered (./steer.ts) and aborted. The process model, the event reading and
- * the outcome rules come from Pi's `examples/extensions/subagent/index.ts`
- * (MIT, see ../SOURCE.md); the tool contract is the common subset of pi-web's
- * and Claude's `Agent`.
+ * One child `pi --mode rpc` per Agent call, behind a guard process. The event reading and the outcome rules are adapted
+ * from an MIT source (../SOURCE.md); the tool contract is a subset of Claude's `Agent`.
  *
- * Layout: `<root>/subagents/<piSessionId>/<agentId>/` is the child's
- * `--session-dir` (its session file is the transcript the host shows) and
- * holds `agent.json`, the record behind its entries, and `inbox/`, the host's
- * steer requests.
+ * `<root>/subagents/<piSessionId>/<agentId>/` is the child's `--session-dir` (its session file is the transcript the host
+ * shows) and holds `agent.json`, the record behind its entries, and `inbox/`, the host's steer requests.
  */
 
 export const AGENT_TOOL_NAME = 'Agent';
 export const SUBAGENT_ENTRY_TYPE = 'polyforge.subagent';
 export const SUBAGENT_NOTIFICATION_TYPE = 'polyforge.subagent-notification';
 export const SUBAGENT_DETAILS_KIND = 'polyforge-subagent';
-/** The tool list a progress update carries (the host projection keeps 12). */
+/** For a progress update; the host projection keeps 12 too. */
 export const DETAILS_TOOL_LIMIT = 12;
-/** A progress update stays under this so the host's 8 KiB tool-result bound keeps its details. */
+/** Under the host's 8 KiB tool-result bound, which then keeps the details. */
 export const UPDATE_MAX_BYTES = 6 * 1024;
-/** The result text the model receives (tool result or notification). */
+/** For the result text the model receives (tool result or notification). */
 export const RESULT_MAX_BYTES = 32 * 1024;
-/** The result excerpt inside details and entries (the host projection keeps 1024 characters). */
+/** For the excerpt inside details and entries; the host projection keeps 1024 characters. */
 const DETAILS_RESULT_MAX_BYTES = 1024;
 const PROMPT_MAX_BYTES = 100 * 1024;
-/** Ended runs get_subagent_result answers from memory; older ones are read back from disk. */
+/** Runs get_subagent_result answers from memory; older ones are read back from disk. */
 const KNOWN_RUNS = 64;
 const STDERR_TAIL_BYTES = 4096;
 const HEADER_WAIT_MS = 10_000;
-/** The steers a run keeps for its notification (each ≤ 1 KiB). */
+/** For a run's notification (each ≤ 1 KiB). */
 const MAX_STEER_NOTES = 200;
-/** How long a stop waits for the child to exit after its stdin closed, before the guard's SIGTERM. */
+/** For the child to exit after its stdin closed, before the guard's SIGTERM. */
 const STOP_EXIT_WAIT_MS = 2_000;
-/** session_shutdown: the host SIGKILLs Pi 3 s after closing its stdin, so the children get a short abort. */
+/** The host SIGKILLs Pi 3 s after closing its stdin, so session_shutdown gives the children only a short abort. */
 const SHUTDOWN_ABORT_MS = 300;
 const SHUTDOWN_EXIT_MS = 700;
 const sleep = (ms: number) => new Promise<void>(done => { setTimeout(done, ms); });
@@ -79,7 +73,6 @@ export interface SubagentToolCall {
   args?: unknown;
 }
 
-/** `details` of the Agent tool's updates and results (`details.kind === 'polyforge-subagent'`). */
 export interface SubagentDetails {
   kind: typeof SUBAGENT_DETAILS_KIND;
   agentId: string;
@@ -94,13 +87,12 @@ export interface SubagentDetails {
   startedAt: number;
   endedAt?: number;
   sessionFile?: string;
-  /** SA3: why the chosen subagent model is not used (the parent's runs instead). */
+  /** Why the chosen subagent model is not used (the parent's runs instead). */
   modelFallback?: string;
-  /** SA4: the git worktree an isolated agent runs in, and how its run left it (worktree.ts). */
   worktree?: WorktreeRecord;
 }
 
-/** An agent's `agent.json` and `polyforge.subagent` entry (foreground and background). */
+/** Both an agent's `agent.json` and its `polyforge.subagent` entry. */
 export interface SubagentRecord {
   agentId: string;
   sessionId: string;
@@ -113,12 +105,12 @@ export interface SubagentRecord {
   startedAt: number;
   endedAt: number | null;
   sessionFile: string | null;
-  /** The guard process (pid = process group id); the host sends SIGTERM here to stop the agent. */
+  /** The guard process, also the group id: the host sends SIGTERM here to stop the agent. */
   childPid: number;
-  /** The guard's start time (`procStartTime`), null when it cannot be read. */
+  /** Null when it cannot be read. */
   childStart: number | null;
   error: string | null;
-  /** SA4: an isolated agent's worktree (a resume continues in it). */
+  /** A resume continues in it. */
   worktree?: WorktreeRecord;
 }
 
@@ -128,19 +120,18 @@ export interface AgentParams {
   subagent_type?: string;
   /** Absent: true. */
   run_in_background?: boolean;
-  /** The id of an ended agent of this session to continue (./resume.ts). */
   resume?: string;
-  /** Set by execute, never by the model: the child's model from the owner's setting (the host default chain); absent: the parent's. */
+  // Set by execute, never by the model.
+  /** From the owner's setting; absent: the parent's model. */
   childModel?: SubagentModel;
-  /** Set by execute (SA3): the resolved profile (built-in or custom type), the thinking level for the parent's model, and why the chosen model is not used. */
   profile?: SubagentProfile;
   childThinking?: string;
   modelNote?: string;
-  /** SA4: `worktree` runs in a new git worktree (worktree.ts); `none` opts out of a type's default isolation. */
+  /** `none` opts out of a type's default isolation. */
   isolation?: 'worktree' | 'none';
-  /** SA4: files of the parent's cwd put in front of the prompt (input.ts). */
+  /** Files of the parent's cwd, put in front of the prompt. */
   input_files?: string[];
-  /** Set by execute (SA4): the worktree the child runs in, and its first prompt when it differs from `prompt`. */
+  // Set by execute; `childPrompt` when it differs from `prompt`.
   worktree?: WorktreeRecord;
   childPrompt?: string;
 }
@@ -150,10 +141,7 @@ export interface Invocation {
   args: string[];
 }
 
-/**
- * How to start the same Pi that runs this extension (from the Pi example's
- * getPiInvocation): the script Node is running, the Bun binary itself, or `pi`.
- */
+/** How to start the same Pi that runs this extension: the script Node is running, the Bun binary itself, or `pi`. */
 export function piInvocation(argv1: string | undefined = process.argv[1], execPath: string = process.execPath): Invocation {
   const bunVirtual = argv1 !== undefined && (argv1.startsWith('/$bunfs/root/') || /^[A-Za-z]:[\\/]~BUN[\\/]root[\\/]/.test(argv1));
   if (argv1 && !bunVirtual && existsSync(argv1)) return { command: execPath, args: [argv1] };
@@ -162,16 +150,10 @@ export function piInvocation(argv1: string | undefined = process.argv[1], execPa
   return { command: 'pi', args: [] };
 }
 
-/** The session access policy extension a child of a session under a policy loads too (PROTOCOL.md §12.5). */
+/** Loaded by a child of a session under a policy too (PROTOCOL.md §12.5). */
 export const POLICY_EXTENSION_PATH = fileURLToPath(new URL('../policy/index.ts', import.meta.url));
 
-/**
- * The child's arguments: RPC on stdin/stdout (the prompt goes as a command), a
- * persisted session in its own directory, and nothing the parent loaded — no
- * extension (no nested Agent, steer_subagent or get_subagent_result, no
- * background tasks), skill, prompt template or MCP server — but the parent's
- * access policy extension when the session runs under one (`policy`).
- */
+/** Nothing the parent loaded goes to the child (no extension, so no nested Agent; no skill, no MCP server) but the access policy. */
 export function childArgs(input: {
   sessionDir: string; agentId: string; profile: SubagentProfile; model?: string; thinking?: string; policy?: string;
   workspaceRules?: readonly string[];
@@ -189,15 +171,13 @@ export function childArgs(input: {
   ];
 }
 
-/** Set in a child's environment; an extension Pi loads where it is set registers nothing (index.ts). */
+/** An extension Pi loads where it is set registers nothing (index.ts). */
 export const SUBAGENT_ENV = 'POLYFORGE_SUBAGENT';
 
 /**
- * The child's environment: the parent's plus {@link SUBAGENT_ENV}. Its bash inherits it, so a `pi -e …/subagents`
- * the subagent runs itself cannot start agents either. The parent's access policy (PF_PI_POLICY) and nonce come
- * along; a child in its own worktree (`worktreeCwd`) may write there instead of the parent's directory (files
- * workspace; read-only stays read-only). A policy that does not read is passed as it is: the child then fails to load
- * it and does not start.
+ * The child's bash inherits {@link SUBAGENT_ENV}, so a `pi -e …/subagents` it runs cannot start agents either. The parent's
+ * access policy comes along; a child in its own worktree (`worktreeCwd`) may write there instead of the parent's directory.
+ * A policy that does not read is passed as it is: the child then fails to load it and does not start.
  */
 export function childEnv(env: NodeJS.ProcessEnv, worktreeCwd?: string): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = { ...env, [SUBAGENT_ENV]: '1' };
@@ -212,7 +192,7 @@ export function childEnv(env: NodeJS.ProcessEnv, worktreeCwd?: string): NodeJS.P
 
 const secretKey = /^(env|environment|headers)$|password|passwd|secret|token|api[-_]?key|authorization|credential|cookie/i;
 
-/** A small display copy of tool arguments: short strings, few items, no secrets. */
+/** For display: short strings, few items, no secrets. */
 export function clipArgs(value: unknown, depth = 0): unknown {
   if (typeof value === 'string') return value.length > 160 ? `${value.slice(0, 160)}…` : value;
   if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
@@ -259,21 +239,19 @@ interface Run {
   child?: GuardedChild;
   rpc?: RpcChild;
   inbox?: Inbox;
-  /** The RPC child's phase; `ended` once it exited. */
+  /** `ended` once the child exited. */
   phase: RpcPhase;
-  /** Every steer this run received (model and user), oldest first. */
+  /** Steers of the model and the user, oldest first. */
   steers: SteerNote[];
   header: Promise<void>;
-  /** The running entry is written (or skipped: the run ended first). */
+  /** The running entry is written, or skipped as the run ended first. */
   published: Promise<void>;
   done: Promise<void>;
   onChange?(): void;
-  /** SA3: why the chosen subagent model is not used (the parent's model runs instead). */
+  /** Why the chosen subagent model is not used (the parent's runs instead). */
   modelNote?: string;
-  /** SA4: the worktree an isolated agent runs in. */
   worktree?: WorktreeRecord;
-  // SA2 fields
-  /** The model received this run's final result through get_subagent_result: its completion notification is dropped. */
+  /** The model has the final result from get_subagent_result: the completion notification is dropped. */
   consumed?: boolean;
 }
 
@@ -281,18 +259,17 @@ export interface SubagentsOptions {
   pi: PiApi;
   /** The Polyforge data root; defaults to `~/.pi/agent/polyforge`. */
   root?: string;
-  /** How to start a child Pi; defaults to {@link piInvocation}. */
   invocation?: Invocation;
   env?: NodeJS.ProcessEnv;
   now?(): number;
   graceMs?: number;
   wakePollMs?: number;
   wakeTimeoutMs?: number;
-  /** How long a stop waits for the child to settle after `abort` before closing its stdin. */
+  /** How long a stop waits for the child to settle after `abort`, before closing its stdin. */
   abortWaitMs?: number;
   inboxScanMs?: number;
   spawn?(options: GuardOptions): GuardedChild;
-  /** SA4: a single workspace root for tests; defaults to {@link registeredWorkspaces} of `env`. */
+  /** For tests; defaults to {@link registeredWorkspaces} of `env`. */
   workspaceRoot?: string;
 }
 
@@ -304,20 +281,15 @@ export interface SteerInput {
 }
 
 export interface Subagents {
-  /** Runs one Agent call: returns at once for a background agent (the default), waits for a foreground one. */
+  /** Returns at once for a background agent (the default), waits for a foreground one. */
   execute(toolCallId: string, params: Record<string, unknown>, signal: AbortSignal | undefined,
     onUpdate: ((partial: ToolResult) => void) | undefined, ctx: PiContext): Promise<ToolResult>;
   sessionStart(ctx: PiContext): void;
   sessionShutdown(): Promise<void>;
-  /**
-   * Queues a steer for a running agent of session `sessionId`: delivered after its current step, before its next
-   * model call. Throws a SteerError: `invalid` message, `unknown` agent, `ended` run, `not-steerable` (run by another
-   * Pi process).
-   */
+  /** Delivered after the agent's current step, before its next model call. Throws a SteerError. */
   steer(input: SteerInput): Promise<{ disposition: 'queued' }>;
-  /** get_subagent_result: an agent's status, and its result so far or final (./result.ts). */
   result(params: Record<string, unknown>, ctx: PiContext): Promise<ToolResult>;
-  /** Resolves once every running agent ended and every wake was sent or dropped (tests). */
+  /** Every running agent ended and every wake was sent or dropped (tests). */
   settled(): Promise<void>;
   readonly agentsDir: string;
 }
@@ -339,7 +311,7 @@ export function parseAgentParams(params: Record<string, unknown>): AgentParams {
   if (resume !== undefined && (typeof resume !== 'string' || !isPathSegment(resume))) {
     throw new Error('Agent: resume must be the id of an agent this session started');
   }
-  // SA4: isolation and input_files (a resume continues in the agent's own worktree and takes no new files).
+  // A resume continues in the agent's own worktree and takes no new files.
   const isolation = params.isolation;
   if (isolation !== undefined && isolation !== 'worktree' && isolation !== 'none') throw new Error('Agent: isolation must be "worktree" or "none" (or omitted)');
   const inputFiles = parseInputFiles(params.input_files);
@@ -386,7 +358,7 @@ export function createSubagents(options: SubagentsOptions): Subagents {
     };
   }
 
-  /** A progress update small enough that the host keeps its details: tool arguments go first, oldest first. */
+  /** Small enough that the host keeps its details: the oldest tool arguments go first. */
   function update(run: Run): ToolResult {
     const terminal = run.status !== 'running';
     const line = terminal ? `Agent ${run.status}: ${run.description}` : `Agent running (${run.toolCount} tool calls): ${run.description}`;
@@ -466,7 +438,7 @@ export function createSubagents(options: SubagentsOptions): Subagents {
       run.status = 'failed';
       run.errorMessage ||= `The subagent exited with code ${exit.code}`;
     } else if (run.phase !== 'finishing') {
-      // Exited on its own before it settled: it never finished its work.
+      // Exited on its own before it settled.
       run.status = 'failed';
       run.errorMessage ||= 'The subagent exited before it finished.';
     } else if (run.stopReason === 'aborted') {
@@ -506,7 +478,7 @@ export function createSubagents(options: SubagentsOptions): Subagents {
       published: Promise.resolve(),
       done: Promise.resolve(),
     };
-    /** Starts the child Pi: on `childModel` (SA2: the owner's default chain; SA3: a type's model), else the parent's current one. */
+    /** Without `childModel`, on the parent's current model. */
     const launch = (childModel: SubagentModel | undefined): GuardedChild => {
       const model = childModel?.model ?? parentModel;
       const thinking = childModel ? childModel.thinking : params.childThinking ?? parentThinking();
@@ -551,8 +523,8 @@ export function createSubagents(options: SubagentsOptions): Subagents {
     });
     run.done = child.done.then(async first => {
       let exit = first;
-      // SA3: Pi exits at startup when the chosen model is gone (removed since the host resolved it, the registry of this
-      // Pi was stale): the same agent starts again on the parent's model, and the result says so.
+      // Pi exits at startup when the chosen model is gone (removed since the host resolved it): the same agent starts again
+      // on the parent's model, and the result says so.
       const missing = params.childModel && !run.stopRequested && exit.code !== 0 && !exit.signal && exit.reason === null &&
         run.toolCount === 0 && !run.sessionFile && MISSING_MODEL.exec(run.stderr);
       if (missing) {
@@ -567,7 +539,7 @@ export function createSubagents(options: SubagentsOptions): Subagents {
       run.rpc?.exited();
       run.inbox?.close();
       headerSeen();
-      // SA4: a worktree without changes goes now, one with changes is kept (worktree.ts).
+      // Removed when it has no changes, else kept.
       if (run.worktree) run.worktree = { ...run.worktree, ...await finishWorktree(run.worktree) };
       runs.delete(agentId);
       await run.published;
@@ -578,7 +550,7 @@ export function createSubagents(options: SubagentsOptions): Subagents {
     return run;
   }
 
-  /** A steer request from the host's inbox (a steer typed in the page): the answer the host shows. */
+  /** The answer the host shows for a steer typed in the page. */
   async function inboxSteer(run: Run, message: unknown): Promise<InboxAnswer> {
     try {
       return await steer({ sessionId: run.sessionId, agentId: run.agentId, message, by: 'user' });
@@ -627,7 +599,7 @@ export function createSubagents(options: SubagentsOptions): Subagents {
     return { disposition: 'queued' };
   }
 
-  /** Stops a run: `abort` and stdin EOF first, then the guard's SIGTERM and SIGKILL if the child does not exit. */
+  /** `abort` and stdin EOF first, then the guard's SIGTERM and SIGKILL if the child does not exit. */
   async function stopRun(run: Run, abortWaitMs?: number, exitWaitMs = STOP_EXIT_WAIT_MS): Promise<void> {
     run.stopRequested = true;
     const child = run.child;
@@ -652,7 +624,7 @@ export function createSubagents(options: SubagentsOptions): Subagents {
     if (run.status !== 'completed') lines.push('', `Error: ${failureText(run)}`);
     if (run.lastText) lines.push('', 'Result:', truncateResult(run.lastText, run));
     if (run.worktree) lines.push('', worktreeText(run.worktree));
-    // Steers typed in the page were not told to this session when they were sent: its result may follow them.
+    // This session was not told of the steers typed in the page, and the result may follow them.
     lines.push(...steerLines(run.steers));
     return lines.join('\n');
   }
@@ -686,7 +658,7 @@ export function createSubagents(options: SubagentsOptions): Subagents {
   async function backgroundStart(run: Run, ctx: PiContext): Promise<ToolResult> {
     // Pi drops the updates of a call that has returned.
     run.onChange = () => sendToHost(ctx, { polyforgeAgent: run.toolCallId, ...update(run).details as SubagentDetails });
-    // The running entry (written by start once the transcript is known) goes out before the tool returns.
+    // The running entry goes out before the tool returns.
     await run.published;
     track(run.done.then(() => {
       if (target.disposed || run.consumed) return;
@@ -706,12 +678,8 @@ export function createSubagents(options: SubagentsOptions): Subagents {
     };
   }
 
-  // ---- SA4: worktree isolation and input_files (worktree.ts, input.ts) ----
 
-  /**
-   * The prompt with the call's input_files in front, read now from the parent's cwd (sync), and a resumed agent's
-   * worktree, which must still be there.
-   */
+  /** Reads the input_files now, from the parent's cwd; a resumed agent's worktree must still be there. */
   function childInput(params: AgentParams, ctx: PiContext, previous: SubagentRecord | undefined): Pick<AgentParams, 'worktree' | 'childPrompt'> {
     const files = params.input_files ? loadInputFiles(ctx.cwd, params.input_files, inputLimits(ctx.model as { contextWindow?: unknown } | undefined)) : [];
     const recorded = readWorktreeRecord(previous?.worktree);
@@ -724,16 +692,15 @@ export function createSubagents(options: SubagentsOptions): Subagents {
     };
   }
 
-  /** A new worktree for agent `agentId` (awaits git); its note goes in front of the child's first prompt. */
+  /** Awaits git; the isolation note goes in front of the child's first prompt. */
   async function isolate(agentId: string, params: AgentParams, ctx: PiContext, input: Pick<AgentParams, 'childPrompt'>): Promise<Pick<AgentParams, 'worktree' | 'childPrompt'>> {
     const workspaces = options.workspaceRoot === undefined ? registeredWorkspaces(options.env ?? process.env) : [options.workspaceRoot];
     const info = await createWorktree({ cwd: ctx.cwd, agentId, workspaces });
     return { worktree: { ...info, state: 'active' }, childPrompt: `${isolationNote(info, ctx.cwd)}\n\n${input.childPrompt ?? params.prompt}` };
   }
 
-  // ---- SA2: get_subagent_result and resume ----
 
-  /** The runs this process started, ended ones too (the newest KNOWN_RUNS), for get_subagent_result. */
+  /** The newest KNOWN_RUNS this process started, ended ones too. */
   const known = new Map<string, Run>();
   function remember(run: Run): void {
     known.delete(run.agentId);
@@ -744,7 +711,7 @@ export function createSubagents(options: SubagentsOptions): Subagents {
     }
   }
 
-  /** The session's wake target, closed once the model took this run's result with get_subagent_result. */
+  /** Closed once the model took this run's result with get_subagent_result. */
   function wakeTargetFor(run: Run): WakeTarget {
     return {
       get ctx() { return target.ctx; },
@@ -776,7 +743,6 @@ export function createSubagents(options: SubagentsOptions): Subagents {
       const background = params.run_in_background !== false;
       const sessionId = sessionIdOf(ctx);
       // From here to start() nothing awaits: parallel Agent calls cannot both pass the limit.
-      // SA3: the built-ins and the custom types of <data root>/agents/, read on each call (profiles.ts).
       const catalog = loadProfiles(dirname(agentsDir), step);
       const resumed = params.resume === undefined ? undefined : resolveResume({
         agentsDir, sessionId, agentId: params.resume, subagentType: params.subagent_type,
@@ -786,21 +752,18 @@ export function createSubagents(options: SubagentsOptions): Subagents {
       const problem = profileProblem(catalog, typeName);
       if (problem) throw new Error(problem);
       const profile = catalog.profiles.get(typeName)!;
-      // The owner's settings are read on each call (PROTOCOL.md §9.3).
       const settings = step ? DEFAULT_SUBAGENT_SETTINGS : readSubagentSettings(dirname(agentsDir));
       if (!settings.enabled) {
         throw new Error('Subagents are turned off in Polyforge\'s Harness settings; do the work in this session instead.');
       }
-      // Every run of this session counts, foreground and background.
       const limit = settings.limit;
       const running = [...runs.values()].filter(run => run.sessionId === sessionId).length;
       if (running >= limit) {
         throw new Error(limitText(running, limit));
       }
-      // SA4: input_files are read here; a new worktree awaits git, so the limit is counted again after it (from there
-      // to start() nothing awaits) and a refused call takes its worktree back.
+      // A new worktree awaits git, so the limit is counted again after it: from there to start() nothing awaits.
       let isolated = childInput(params, ctx, resumed?.previous);
-      // An explicit isolation wins; without one a custom type's `isolation: worktree` applies (never to a resume).
+      // A type's `isolation: worktree` never applies to a resume.
       const isolatedId = (params.isolation ?? (resumed ? undefined : profile.isolation)) === 'worktree' ? randomUUID() : undefined;
       if (isolatedId) {
         isolated = await isolate(isolatedId, params, ctx, isolated);
@@ -827,7 +790,6 @@ export function createSubagents(options: SubagentsOptions): Subagents {
       const sessionId = sessionIdOf(ctx);
       const run = known.get(params.agentId);
       if (run && run.sessionId === sessionId) {
-        // An ended result the model now has is not announced again.
         if (run.status !== 'running') run.consumed = true;
         return resultOutput(liveSnapshot(run), { now: now(), maxResultBytes: RESULT_MAX_BYTES,
           summary: run.status !== 'running' && run.sessionFile ? summarizeTranscript(run.sessionFile) : undefined });
@@ -864,7 +826,7 @@ export function createSubagents(options: SubagentsOptions): Subagents {
           continue;
         }
         if (value?.agentId !== id || value.sessionId !== sessionId || value.status !== 'running') continue;
-        // A guard still alive belongs to another live Pi process on this session: leave it to that process.
+        // A live guard belongs to another live Pi process on this session.
         if (sameProcess(value.childPid, value.childStart)) continue;
         publish({ ...value, background: value.background ?? true, status: 'interrupted', endedAt: now(),
           error: 'Interrupted: the Pi process that ran this agent exited.' });

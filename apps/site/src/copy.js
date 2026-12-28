@@ -1,5 +1,4 @@
-// "复制" buttons: copy the text of the element named by data-copy. Progressive enhancement; the command text is
-// also selectable (user-select: all). Same-origin file because the CSP forbids inline scripts.
+// The 「复制」 buttons. A file of its own because the CSP forbids inline scripts; without it the text is still selectable.
 document.addEventListener('click', async event => {
   const button = event.target.closest('button[data-copy]');
   if (!button) return;

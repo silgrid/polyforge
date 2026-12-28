@@ -6,23 +6,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * The host list's look at each host (ANDSTATUS: 「离线 · 连不上主机（网络错误）」 for a host that
- * opened fine, the embedded Tailscale connected). Pure for the JVM tests; MainActivity hands in the probe (HostApi.probe,
- * 5 s), the node's state and the row, and runs it in its lifecycle scope (main thread).
- *
- * Why the row lied: one probe per trigger, and its result stayed. The list probes the moment the embedded node turns
- * Running (also after the background close and the restart on return), when the path to the host still needs a few
- * seconds (tsbridge lab: ≈5.2 s after a restart, longer than the probe; proxy.go saw the same on a real phone), and
- * overlapping probes landed in the order they finished, so an older failure could overwrite a newer success.
- *
- * - A probe without an answer (Failure.Unreachable) is tried again (pauses 1, 2, 4, 4… s) for up to `windowMs` while the
- *   row says 「检查中…」; the row says 离线 with the last reason only after that. An answer (online, a refusal, TLS, not
- *   Polyforge) settles at once.
- * - `blocked` (the embedded node does not carry the host now: closed, logging in, starting) ends a look with its sentence.
- * - A new look at a host (「⋯ › 刷新状态」, the list shown again, the node Running, a network change) replaces the one in
- *   flight, whose result never lands.
- * - Network changes while the list is shown: one look at every host after `networkDebounceMs` without another change.
- * - Every attempt without an answer and its cause go to `note` (「复制诊断」); no secret is in them.
+ * The host list's look at each host, pure for the JVM tests; MainActivity runs it in its lifecycle scope (main thread).
+ * A probe without an answer is tried again for up to `windowMs` before the row says 离线: right after the embedded node
+ * turns Running, the path to the host needs a few seconds more than one probe lasts (≈5.2 s in the tsbridge lab). Any
+ * answer settles at once. A new look at a host replaces the one in flight, whose result never lands: probes finish out of
+ * order, and an older failure must not overwrite a newer success. `blocked`: why the embedded node does not carry the
+ * host now. `note` gets every attempt without an answer, for 「复制诊断」 (no secret).
  */
 class HostChecks(
     private val scope: CoroutineScope,
@@ -41,7 +30,7 @@ class HostChecks(
 
     fun checkAll(hosts: List<Host>) = hosts.forEach { check(it) }
 
-    /** Looks at `h` now (replacing a look in flight): the node's state at once, else 「检查中…」 and then the result. */
+    /** Replaces a look in flight. */
     fun check(h: Host) {
         looks.remove(h.id)?.cancel()
         if (h.revoked) return
@@ -50,7 +39,7 @@ class HostChecks(
         looks[h.id] = scope.launch { publish(h.id, look(h)) }
     }
 
-    /** A network callback while the list is shown: `hosts` are looked at once the changes have settled. */
+    /** `hosts` are looked at once, when the changes have settled. */
     fun networkChanged(hosts: () -> List<Host>) {
         networkWait?.cancel()
         networkWait = scope.launch {

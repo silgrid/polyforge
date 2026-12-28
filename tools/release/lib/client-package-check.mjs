@@ -1,7 +1,6 @@
 #!/usr/bin/env node
-// Checks a delivered client package: a Mac DMG or Linux tar.gz must have a readable app.asar, and neither the outer
-// package tree (including any app.asar.unpacked) nor the ASAR file table may contain a .node module. One checker for
-// dev-build.sh delivery and dev-publish --from, so a polluted dependency tree cannot reach the dev channel.
+// Checks a delivered client package (Mac DMG, Linux tar.gz): a readable app.asar, and no .node module in it or beside it. Run by both
+// dev-build.sh and dev-publish --from, so that a polluted dependency tree cannot reach the dev channel.
 import { execFileSync } from 'node:child_process';
 import { closeSync, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

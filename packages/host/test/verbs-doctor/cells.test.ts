@@ -1,9 +1,5 @@
-// cells.test.ts — the doctor over every Cell and the per-Cell harness facts
-// (ports internal/polyforge/cli/
-// w85_doctor_harnesses_test.go, w20_doctor_cells_test.go,
-// w20_doctor_default_only_test.go, w20_doctor_mapping_test.go, same names).
-// `cells.<cell>.harnesses` is the shape the black-box suite and the
-// workstation's account page read: asserted field by field.
+// The black-box suite and the workstation's account page read `cells.<cell>.harnesses`, so its shape is asserted field
+// by field.
 
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -25,7 +21,7 @@ const hostFacts = () => {
   seams.lookPath = () => (name) => '/usr/bin/' + name;
 };
 
-/** Go w85HarnessFacts: one Cell's harness facts, with undeclared fields the typed relay must drop (an older station's credential source among them). */
+/** Carries undeclared fields the typed relay must drop, an older station's credential source among them. */
 function harnessFacts(stepAgent: string, claudeConfig: string, piCredential: string, claudeToken: string, credentialsFile: string): Record<string, unknown> {
   return {
     pi: { bin: 'pi', found: false, config_root: stepAgent, credential: piCredential, source: '/old/source', source_kind: 'shared-default', note: 'sk-SENTINEL-W85-undeclared' },
@@ -41,7 +37,7 @@ function harnessFacts(stepAgent: string, claudeConfig: string, piCredential: str
   };
 }
 
-/** The station answers per X-PF-Profile, with execution disabled for gamma and no answer for delta. */
+/** Execution is disabled for gamma, and delta gets no answer. */
 async function w85Host() {
   const root = t.dir('c8-w85-');
   const xdg = join(root, 'xdg');
@@ -145,7 +141,6 @@ test('TestW85DoctorHarnessesCells', T, async () => {
   assert.equal(delta.harnesses, undefined, 'an unavailable hub answers no harness facts');
   assert.ok(typeof delta.probe_error === 'string' && delta.probe_error !== '');
   assert.ok(!r.stdout.includes('sk-SENTINEL'), 'the typed relay drops undeclared fields');
-  // the typed relay re-encodes in the struct's field order (cli.HarnessStatus): bin, found, …, config_root, credential
   assert.ok(r.stdout.includes(`"pi":{"bin":"pi","found":false,"config_root":`), r.stdout.slice(r.stdout.indexOf('"cells"'), r.stdout.indexOf('"cells"') + 200));
   assert.ok(r.stdout.includes(`"claude":{"bin":"claude","found":false,"settings_env":{"ANTHROPIC_API_KEY":"unset","ANTHROPIC_AUTH_TOKEN":"set",`));
 });
@@ -162,7 +157,6 @@ test('TestW85DoctorHarnessesDaemonDown', T, async () => {
   }
 });
 
-/** A two-Cell machine (default maps dproj, alpha maps aproj), one station per X-PF-Profile, and the requests it saw. */
 async function dualCell() {
   const root = t.dir('c8-w20-');
   const cfgDir = join(root, 'xdg', 'polyforge');
@@ -196,7 +190,7 @@ test('TestW20DoctorEveryCell', T, async () => {
   const r = await doctorJSON(env);
   assert.equal(r.code, 0, JSON.stringify(r.doc.checks.filter((c) => c.status === 'fail')));
   assert.equal(r.doc.ok, true);
-  // the default Cell's full report first, then alpha's Cell-level rows (its config row first); never a default row after alpha's
+  // a default row must never follow alpha's
   const firstAlpha = r.doc.checks.findIndex((c) => c.cell === 'alpha');
   assert.ok(firstAlpha > 0);
   assert.deepEqual(r.doc.checks[firstAlpha], { name: 'config', status: 'pass', detail: 'loaded from ' + path, cell: 'alpha' });
@@ -207,13 +201,11 @@ test('TestW20DoctorEveryCell', T, async () => {
   assert.equal(alphaRows.length, 1 + r.doc.checks.slice(0, firstAlpha).filter((c) => c.cell === 'default').length - 1, 'alpha carries every Cell-level row once');
   assert.ok(find(r.doc, 'server reach', 'default').detail.includes("the default Cell's aihub answered"));
   assert.ok(find(r.doc, 'server reach', 'alpha').detail.includes("the alpha Cell's aihub answered"));
-  // human: alpha's section under its header
   const h = await runPf(['doctor'], env);
   assert.equal(h.code, 0);
   const header = '== Cell alpha: ' + path + ' ==\n';
   assert.ok(h.stdout.includes(header + 'pass   config  loaded from ' + path + '\n'), h.stdout);
   assert.ok(!h.stdout.includes('== Cell default'), 'the default Cell carries no header');
-  // per-Cell reads carry their profile
   const seen = st.seen;
   assert.ok(seen.some((s) => s.path.includes('aproj') && s.profile === 'alpha'));
   assert.ok(seen.some((s) => s.path.includes('dproj') && s.profile === ''));
@@ -242,7 +234,6 @@ test('TestW20DoctorDefaultOnly', T, async () => {
   await removeAlpha();
   const r = await doctorJSON(env);
   assert.equal(r.code, 0);
-  // the row order of the default-only report: Go's ladder less the cut rows
   assert.deepEqual(r.doc.checks.map((c) => c.name), [
     'config', 'workspace mapping', 'workspace dirs', 'workspace layout', 'workspace scratch', 'capsule retention', 'rebuildable artifacts', 'disk watermark',
     'workspace repo clones', 'light verification fallbacks', 'pf build', 'null device', 'audit tools', 'host prerequisites', 'environment declarations', 'repository checks', 'git identity',

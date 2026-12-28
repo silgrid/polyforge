@@ -1,7 +1,6 @@
 // carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/session-view.css, packages/ui/src/session/pending-send.ts
-// 「引导」 and 「排队」 (owner 2026-12-03, pi-web ChatInput's steer / follow-up): in the composer box next to 停止, only
-// while a turn runs, for both Harnesses. The page holds an 排队 — Pi's as Claude's — and sends it as the next message once
-// the turn ends.
+// 「引导」 and 「排队」 show only while a turn runs. The page holds an 排队, Pi's as Claude's, and sends it as the next message
+// once the turn ends.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
@@ -15,7 +14,6 @@ async function open(page: Page, title: RegExp) {
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: title }).click();
 }
 
-/** The next prompt the page sends, with how it asks to be delivered. */
 const nextPrompt = (page: Page) => page.waitForRequest(request => request.method() === 'POST' && /\/api\/agent\//.test(request.url()) &&
   request.postDataJSON()?.type === 'prompt').then(request => request.postDataJSON() as { message: string; streamingBehavior?: string });
 
@@ -35,7 +33,6 @@ test('a running Pi turn offers 引导 and 排队 beside 停止, 排队 going onc
   await expect(steer(page)).toBeVisible();
   await expect(followUp(page)).toBeVisible();
   await expect(page.locator('.session-composer-box').getByRole('button', { name: '停止', exact: true })).toBeVisible();
-  // Nothing to deliver yet.
   await expect(steer(page)).toBeDisabled();
   await expect(followUp(page)).toBeDisabled();
   await expect(steer(page)).toHaveAttribute('title', '在当前回复及其工具调用完成后送达（Enter）');

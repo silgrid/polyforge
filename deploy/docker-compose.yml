@@ -1,32 +1,24 @@
 # Production shape for aihub.
-# The volume carries SQLite + per-WI bare repos + the memory tree TOGETHER:
-# backup and restore are always whole-volume operations.
-# With AIHUB_DOMAIN in the deploy configuration, .polyforge/deploy.sh adds
-# and maintains an aihub-https service (a Caddy HTTPS front with automatic
-# certificates) at the end of the services; see docs/reference/release.md,
-# "Domain and HTTPS".
+# The volume carries SQLite, the per-work-item bare repos and the memory tree
+# together: back up and restore the whole volume only.
+# With AIHUB_DOMAIN in the deploy configuration, .polyforge/deploy.sh adds and
+# maintains an aihub-https service at the end of the services; see
+# docs/reference/release.md, "Domain and HTTPS".
 services:
   aihub:
-    # Images are built by .polyforge/release.sh (pushed to
-    # ghcr.io/silgrid/polyforge-aihub:<tag>) and pulled /
-    # loaded by .polyforge/deploy.sh (for the rollback image of a release
-    # without a GHCR image, deploy.sh reuses the running container's image
-    # when its ID verifies; deploy.sh --on-server, the Mac app's 「升级…」,
-    # loads the Bundle channel's archive and tags it by its image ID; both
-    # lock .deploy.lock beside this file), never by compose: a
-    # container recreate must not silently fall back to an older image. Production pins the literal tag
-    # (polyforge/aihub:<tag>); here it comes from the environment.
+    # Never built by compose: a container recreate must not silently fall back
+    # to an older image. .polyforge/deploy.sh pulls or loads it, and production
+    # pins the literal tag; here it comes from the environment.
     image: polyforge/aihub:${AIHUB_TAG:?set AIHUB_TAG to a built tag}
-    # SIGKILL deadline on stop: longer than aihub's own drain (it waits up to
-    # 10s for in-flight HTTP after SIGTERM), so the drain always completes
+    # Longer than aihub's own drain (up to 10s for in-flight HTTP after SIGTERM).
     stop_grace_period: 15s
     container_name: aihub
     ports: ["8080:8080"]
     volumes: ["<your-data-dir>:/data"]
     restart: unless-stopped
     healthcheck:
-      # aihub has no unauthenticated health route: any HTTP answer (even a
-      # 401/404) proves the server is up; curl fails only on connect errors.
+      # No unauthenticated health route: any HTTP answer, even a 401 or 404,
+      # proves the server is up; curl fails only on connect errors.
       test: ["CMD", "curl", "-s", "-o", "/dev/null", "http://127.0.0.1:8080/"]
       interval: 30s
       timeout: 3s

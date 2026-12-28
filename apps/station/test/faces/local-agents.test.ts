@@ -115,7 +115,6 @@ test('a chat\'s images reach the session with its question, read once and only w
   assert.deepEqual(read, [], 'nothing is read for a session that is busy');
   settle.get(session)!();
   await until(() => read.length === 1, 'the images of the draft still wanted are read');
-  // Something else enters the session while the image is on its way.
   void turn('插进来的事');
   await until(() => prompts.length === 2, 'the session is busy again');
   answer.resolve();

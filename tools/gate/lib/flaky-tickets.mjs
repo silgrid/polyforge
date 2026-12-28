@@ -1,5 +1,4 @@
-// flaky-tickets.mjs FLAKY_TSV: a draft ticket for each flaky test of a gate run (its flaky.tsv, lib/rerun.sh), or a comment
-// on the ticket of the same test while that one is open. Run by run.sh after the gate; exit 1 when one was not filed.
+// flaky-tickets.mjs FLAKY_TSV: a draft ticket for each flaky test of a gate run, or a comment on that test's ticket while it is open.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 

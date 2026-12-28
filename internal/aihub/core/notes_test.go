@@ -1,10 +1,5 @@
 package core
 
-// notes_test.go — run notes: only the session's machine writes and marks
-// them while the session runs; a retried note is stored once; the wrap's
-// default marking leaves a mark alone; the list's state and milestone
-// filters.
-
 import (
 	"strconv"
 	"strings"
@@ -13,7 +8,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// noteSession puts a work item in status with machine holding its session.
 func noteSession(t *testing.T, env *testEnv, wi, status, machine string) {
 	t.Helper()
 	if _, err := env.DB.Exec(`UPDATE work_items SET status=?2, session_machine=?3 WHERE id=?1`, wi, status, nullableText(machine)); err != nil {

@@ -1,6 +1,4 @@
 // carries: packages/session/src/history-images.ts packages/session/src/store.ts
-// The history's pictures (owner 2026-12-04): a user message's images and a tool result's are kept under the session's
-// directory by their sha256, the history row keeps the reference; over a limit the row says why instead.
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -21,7 +19,7 @@ async function stateDir(t: TestContext) {
   return state;
 }
 
-/** A PNG's signature and IHDR (all a size reader needs), then `fill` bytes of noise up to `length` when given. */
+/** All a size reader needs, then noise up to `length` when given. */
 function png(width: number, height: number, length = 0): Buffer {
   const header = Buffer.alloc(33);
   Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).copy(header);
@@ -44,7 +42,7 @@ test('a user message\'s image is kept once under its session by its sha256, with
   const ref = store.saveImage(session.id, raw(bytes));
   const expected = { type: 'image', sha256: sha(bytes), mimeType: 'image/png', size: bytes.length, width: 640, height: 480 } as const;
   assert.deepEqual(ref, expected);
-  // The same bytes again (a steer repeating the picture, a fork's copy) are the same file.
+  // As a steer repeating the picture, or a fork's copy, has them.
   assert.deepEqual(store.saveImage(session.id, raw(bytes)), expected);
   assert.deepEqual(await images(state, session.id), [`${sha(bytes)}.png`]);
   const file = join(state, 'sessions', session.id, 'images', `${sha(bytes)}.png`);
@@ -63,7 +61,7 @@ test('a user message\'s image is kept once under its session by its sha256, with
     { type: 'tool', toolKey: 'c0ffee00-0000-4000-8000-000000000001', toolName: 'read', ended: true, isError: false,
       output: 'Read image file [image/png]\n[图片]', images: [expected] },
   ]);
-  // A row an older version wrote keeps its bare marker; the first message is still the text.
+  // As an older version wrote it.
   store.append(session.id, { role: 'user', content: [{ type: 'image' }] });
   assert.deepEqual(store.history(session.id, 1).messages, [{ role: 'user', content: [{ type: 'image' }] }]);
 });
@@ -77,7 +75,7 @@ test('an image over 5 MiB, or one past the session\'s 100 MiB, is left out and t
   assert.deepEqual(store.saveImage(session.id, raw(png(10, 10, maxHistoryImageBytes + 1))), { type: 'image', omitted: 'too-large' });
   assert.deepEqual(await images(state, session.id), []);
 
-  // Twenty pictures of exactly 5 MiB fill the session to its limit, and are all kept.
+  // Twenty pictures of exactly 5 MiB fill the session to its limit.
   const kept: Buffer[] = [];
   for (let index = 0; index < maxSessionImageBytes / maxHistoryImageBytes; index++) {
     const bytes = png(100 + index, 100, maxHistoryImageBytes);
@@ -88,14 +86,12 @@ test('an image over 5 MiB, or one past the session\'s 100 MiB, is left out and t
   assert.equal((await images(state, session.id)).length, 20);
   const small = png(1, 1);
   assert.deepEqual(store.saveImage(session.id, raw(small)), { type: 'image', omitted: 'session-limit' });
-  // One the session already holds costs nothing and is still answered.
+  // One the session already holds costs nothing.
   assert.equal((store.saveImage(session.id, raw(kept[3])) as { sha256?: string }).sha256, sha(kept[3]));
-  // A restart counts what the directory holds.
   const again = new SessionStore(state);
   assert.deepEqual(again.saveImage(session.id, raw(small)), { type: 'image', omitted: 'session-limit' });
   assert.equal((await images(state, session.id)).length, 20);
 
-  // The row keeps the reason; the page names it.
   again.append(session.id, { role: 'user', content: [{ type: 'image', omitted: 'session-limit' }, { type: 'image', omitted: 'too-large' }] });
   assert.deepEqual(again.history(session.id, 1).messages[0], {
     role: 'user', content: [{ type: 'image', omitted: 'session-limit' }, { type: 'image', omitted: 'too-large' }],
@@ -116,7 +112,6 @@ test('an image the store cannot read as one of the four types stays the bare mar
     'image', null,
   ]) assert.deepEqual(store.saveImage(session.id, input), { type: 'image' });
   assert.deepEqual(await images(state, session.id), []);
-  // A session gone meanwhile gets no directory back.
   store.remove(session.id);
   assert.deepEqual(store.saveImage(session.id, raw(png(2, 2))), { type: 'image' });
   assert.equal(existsSync(join(state, 'sessions', session.id)), false);
@@ -134,7 +129,7 @@ test('the projection keeps a reference only in its own shape: anything else is t
     { type: 'image', sha256, mimeType: 'image/svg+xml', size: 1 },
     { type: 'image', sha256, mimeType: 'image/png', size: 0 },
     { type: 'image', omitted: 'other' },
-    // Pi's native block, its bytes inline.
+    // Pi's native block.
     { type: 'image', mimeType: 'image/png', data: 'iVBORw0KGgo=' },
   ]) assert.deepEqual(project(block), [{ type: 'image' }]);
 });
@@ -174,7 +169,7 @@ test('a fork keeps the rows before its prompt with their images, and its anchor 
     return JSON.stringify(message.content) === JSON.stringify([{ type: 'image' }]);
   });
   assert.deepEqual(anchors, [[{ type: 'image' }]]);
-  // The source's own rows, tool rows included (a rebuilt prefix would have none).
+  // Tool rows included: a rebuilt prefix would have none.
   assert.equal(rows.length, 4);
   const child = store.stage('pi', '/work');
   const forked = child.publish(rows, source.id);
@@ -182,7 +177,6 @@ test('a fork keeps the rows before its prompt with their images, and its anchor 
   assert.deepEqual(await readFile(join(state, 'sessions', forked.id, 'images', `${sha(shot)}.png`)), shot);
   const [last] = store.history(source.id, 1).entryIds;
   assert.deepEqual(store.history(forked.id, 50).messages, store.history(source.id, 50, last).messages);
-  // The source keeps its own; removing it leaves the fork's.
   store.remove(source.id);
   assert.equal((await images(state, forked.id)).length, 2);
   assert.equal(forked.firstMessage, '看图');
@@ -192,12 +186,12 @@ test('the pixel size reads from each type\'s header, and nothing from a header t
   assert.deepEqual(imageSize(png(7, 9), 'image/png'), { width: 7, height: 9 });
   const gif = Buffer.from('GIF89a\x0c\x00\x22\x00\x00\x00\x00', 'latin1');
   assert.deepEqual(imageSize(gif, 'image/gif'), { width: 12, height: 34 });
-  // JPEG: SOI, an APP0 segment, then a baseline frame (SOF0) with height 300 and width 500.
+  // SOI, an APP0 segment, then a baseline frame with height 300 and width 500.
   const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x00, 0x00, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x01, 0x2c, 0x01, 0xf4, 0x03]);
   assert.deepEqual(imageSize(jpeg, 'image/jpeg'), { width: 500, height: 300 });
   const riff = (chunk: string, body: number[]) => Buffer.concat([Buffer.from('RIFF\0\0\0\0WEBP', 'latin1'), Buffer.from(chunk, 'latin1'),
     Buffer.alloc(4), Buffer.from(body)]);
-  // VP8X: 24-bit width and height minus one; VP8L: 14 bits each minus one after the signature; VP8: a key frame's 14 bits.
+  // VP8X: 24-bit width and height minus one; VP8L: 14 bits each minus one after the signature.
   assert.deepEqual(imageSize(riff('VP8X', [0, 0, 0, 0, 0x1f, 0x03, 0x00, 0xc7, 0x00, 0x00]), 'image/webp'), { width: 800, height: 200 });
   assert.deepEqual(imageSize(riff('VP8L', [0x2f, 0x63, 0xc0, 0x18, 0x00]), 'image/webp'), { width: 100, height: 100 });
   assert.deepEqual(imageSize(riff('VP8 ', [0, 0, 0, 0x9d, 0x01, 0x2a, 0x40, 0x01, 0xf0, 0x00]), 'image/webp'), { width: 320, height: 240 });

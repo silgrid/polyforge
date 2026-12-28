@@ -1,19 +1,14 @@
 import type { DefaultHubIdentity } from '@polyforge/contract';
 import type { ConfigFile } from '@polyforge/settings';
 
-// The host's built-in AIHub as the station sees it: [hub.default] (a native hostop writes the loopback server it
-// chose, http://127.0.0.1:<port>). The default Cell's identity (defaultHubIdentity) is shared by settings-service.ts,
-// projects.ts and workspaces.ts: `builtin` when the default Cell names the built-in address and has a key,
-// `placeholder` when it names the built-in address and has no key, `foreign` when it names another address.
-
-/** The default Cell as projects.ts and workspaces.ts see it. */
 export type DefaultHub = { identity?: DefaultHubIdentity };
 
 const cacheMs = 1_000;
 
-/** Whether a Cell server is the built-in AIHub's address: a loopback host name on the port the host's launcher named
- * (PF_STATION_AIHUB_PORT, 8420 when unset). A native host's hostop writes `http://127.0.0.1:<port>`; pf's unset default
- * names `http://localhost:8420`, which the unset port keeps matching. */
+/**
+ * A loopback host name on the port of PF_STATION_AIHUB_PORT, 8420 when unset: a native host's hostop writes
+ * `http://127.0.0.1:<port>`, and pf's unset default names `http://localhost:8420`.
+ */
 export function isBuiltinServer(server: string): boolean {
   try {
     const url = new URL(server);
@@ -35,9 +30,8 @@ export function defaultHubFacts(file: ConfigFile, registryServer?: string): { ap
 }
 
 /**
- * The default Cell's identity from its address and whether it has a key: `builtin` for the built-in address with a
- * key, `placeholder` for the built-in address without one, `foreign` for another address, and undefined when the
- * key is unknown and the address is local.
+ * `placeholder`: the built-in address without a key; `foreign`: another address. Undefined when the key is unknown and
+ * the address is local.
  */
 export function defaultHubIdentity({ apiKey, server }: { apiKey?: boolean; server?: string }):
   DefaultHubIdentity | undefined {
@@ -48,8 +42,8 @@ export function defaultHubIdentity({ apiKey, server }: { apiKey?: boolean; serve
 }
 
 /**
- * The default Cell for the project and workspace routes: its identity from pf, shared for a second. The station runs
- * no built-in AIHub of its own, so it never knows that one's state.
+ * The identity is shared for a second. The station runs no built-in AIHub of its own, so it never knows that one's
+ * state.
  */
 export function createHostAihub({ file }: { file: ConfigFile }) {
   let identityRead: { at: number; value: Promise<DefaultHubIdentity | undefined> } | undefined;

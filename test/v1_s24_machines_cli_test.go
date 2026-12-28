@@ -16,8 +16,7 @@ import (
 	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 )
 
-// The dashboard consumes the raw Hub operation. Compare every field except
-// heartbeat age, which can advance between the two requests.
+// The dashboard consumes the raw Hub operation. Heartbeat age is left out: it can advance between the two requests.
 func listedMachine(t *testing.T, inst *v1Install, stale bool) time.Time {
 	t.Helper()
 	raw := machineOperation(t, inst, inst.adminKey, "machinesList", "", false)

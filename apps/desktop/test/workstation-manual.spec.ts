@@ -1,5 +1,6 @@
-// carries: apps/desktop/src/launcher/{index.ts,index.html,manual-host.ts}, apps/desktop/src/renderer/settings/{AddHostDialog,WorkstationDialog}.tsx
-// 启动页「添加远程主机」的「连接已有主机」：自签证书先失败带证书，核对指纹后勾选并带 cert 重试并钉住；http 撞 TLS 端口显示 https-required。
+// carries: apps/desktop/src/launcher/index.ts, apps/desktop/src/launcher/index.html, apps/desktop/src/launcher/manual-host.ts, apps/desktop/src/renderer/settings/AddHostDialog.tsx, apps/desktop/src/renderer/settings/WorkstationDialog.tsx
+// A self-signed certificate is refused with the certificate attached: the retry carries it as `cert`, once its
+// fingerprint is ticked, and pins it. http on a TLS port is https-required.
 import { execFileSync } from 'node:child_process';
 import { X509Certificate } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';

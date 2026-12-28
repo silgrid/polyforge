@@ -33,8 +33,8 @@ func fixHandoffs(t *testing.T, dir string) []parkHandoff {
 	return out
 }
 
-// A park that puts a question to the owner keeps the ticket claimed here, and the answer goes on in place. One that asks
-// nothing gives the claim up, and the answer starts the ticket again in a new capsule.
+// A park that puts a question to the owner keeps the ticket claimed here, and the answer goes on in place. One that asks nothing
+// gives the claim up, and the answer starts the ticket again in a new capsule.
 func TestParkResumeAndCancel(t *testing.T) {
 	for _, asks := range []bool{true, false} {
 		t.Run(map[bool]string{true: "asking", false: "asking nothing"}[asks], func(t *testing.T) { parkResumeAndCancel(t, asks) })

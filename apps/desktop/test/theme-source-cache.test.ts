@@ -26,7 +26,6 @@ test('each choice survives a write and a read, and the file holds only the value
     assert.equal(readFileSync(join(directory, THEME_SOURCE_FILE), 'utf8'), theme);
     assert.equal(statSync(join(directory, THEME_SOURCE_FILE)).mode & 0o777, 0o666 & ~process.umask());
   }
-  // The rename leaves no temporary file behind.
   assert.deepEqual(readdirSync(directory), [THEME_SOURCE_FILE]);
 });
 

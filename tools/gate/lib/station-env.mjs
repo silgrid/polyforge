@@ -1,8 +1,5 @@
-// station-env.mjs: the release entry's port choice under the e2e harness (tools/gate/lib/e2e.sh, g4.sh):
-// loaded with `node --import` before the workstation service's src.ts, it gives THIS station process a port of its
-// own — a free loopback port, PF_STATION_PORT and PF_STATION_ORIGIN. A
-// fixed port breaks tests that keep one station alive while another starts (TestV2M3EndSessionRecovery: EADDRINUSE,
-// the service stops by design). src.ts stays the argv's last element, so the harness's isEngineArgv knows the process.
+// Loaded with `node --import` before the station's src.ts: a free loopback port of its own, as a fixed one breaks tests that keep
+// one station alive while another starts. src.ts stays the argv's last element: the harness knows the engine process by it.
 import { createServer } from 'node:net';
 
 const port = await new Promise((resolve, reject) => {

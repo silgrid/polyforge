@@ -1,11 +1,5 @@
 package core
 
-// session_machine_test.go — claim and attach record the machine id the
-// caller names unless another operator owns its row: that is refused
-// AUTH-403 inside the claim/attach transaction with nothing written. A
-// machine without a row or an operator yet is recorded by its name, so its
-// first heartbeat makes it the holder; admins follow the same rule.
-
 import (
 	"encoding/json"
 	"strings"
@@ -14,8 +8,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// w74mEventMachine reads the machine_id of the work item's latest
-// session_claimed/session_attached event payload.
 func w74mEventMachine(t *testing.T, env *testEnv, wiID, event string) string {
 	t.Helper()
 	var payload string
@@ -31,9 +23,8 @@ func w74mEventMachine(t *testing.T, env *testEnv, wiID, event string) string {
 	return machine
 }
 
-// A machine row without an operator is recorded by its name, on the row and
-// on the event. Caller-owned, unknown and foreign machines are asserted over
-// HTTP (server/session_machine_test.go).
+// Caller-owned, unknown and foreign machines are asserted over HTTP
+// (server/session_machine_test.go).
 func TestClaimRecordsOnlyCallerOwnedMachine(t *testing.T) {
 	env, m := sessionEnv(t)
 	seedMachineRow(t, env, "m-free", "", "")
@@ -53,9 +44,6 @@ func TestClaimRecordsOnlyCallerOwnedMachine(t *testing.T) {
 	}
 }
 
-// An admin naming another operator's machine is refused like anyone else,
-// the paused work item untouched; an accepted attach names its machine on
-// the event.
 func TestAttachRecordsOnlyCallerOwnedMachine(t *testing.T) {
 	env, m := sessionEnv(t)
 	secret := strings.Repeat("b", 32)
@@ -80,8 +68,6 @@ func TestAttachRecordsOnlyCallerOwnedMachine(t *testing.T) {
 	}
 }
 
-// A claim may land before the machine's first heartbeat registers it; from
-// that heartbeat on the machine holds the session like any other.
 func TestClaimBeforeTheFirstHeartbeatKeepsItsMachine(t *testing.T) {
 	env, m := sessionEnv(t)
 	id := mustCreateExecWI(t, env, "claimed before the first heartbeat", nil, "")
@@ -113,9 +99,7 @@ func TestClaimBeforeTheFirstHeartbeatKeepsItsMachine(t *testing.T) {
 	}
 }
 
-// A paused work item continued under a machine name not registered yet (its
-// host was renamed) is held by that name; a request naming no machine keeps
-// the recorded one.
+// As when a host was renamed and its new name is not registered yet.
 func TestAttachUnderANewMachineNameKeepsIt(t *testing.T) {
 	env, m := sessionEnv(t)
 	id := mustCreateExecWI(t, env, "continued under a new name", nil, "")

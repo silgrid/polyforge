@@ -1,8 +1,6 @@
-// Closing and quitting the Mac app (main/app-quit.ts): the red button, ⌘W and ⌘Q are one quit
-// that stops this Mac's host (kept, not removed) behind 「正在保存本机现场…」 and then quits; a remote host's page only
-// disconnects; a slow or failed stop says so and offers 「强制退出」. The fake app below does what Electron's does: quit()
-// emits before-quit to every listener, and only when none prevented it closes each window, whose 'close' may prevent it
-// again; the menu's role 'close' (⌘W) closes the focused window as the red button does, role 'quit' (⌘Q) is app.quit().
+// The fake app does what Electron's does: quit() emits before-quit to every listener and, only when none prevented it,
+// closes each window, whose 'close' may prevent it again; the menu's role 'close' (⌘W) closes the window as the red
+// button does, role 'quit' (⌘Q) is app.quit().
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { MenuItemConstructorOptions } from 'electron';
@@ -22,7 +20,7 @@ function harness(options: { local?: boolean; remote?: boolean; mode?: () => Host
   let rejectStop!: (error: Error) => void;
   const stop = new Promise<void>((ok, fail) => { resolveStop = ok; rejectStop = fail; });
   const calls = { begin: 0, quit: 0, exit: 0, hide: 0 };
-  // Whether each begin kept this Mac's host running (the background mode's quit).
+  // Whether each begin kept this Mac's host running.
   const kept: boolean[] = [];
   const forced: string[] = [];
   const views: QuitView[] = [];
@@ -50,7 +48,6 @@ function harness(options: { local?: boolean; remote?: boolean; mode?: () => Host
       state.ended = true;
     },
   };
-  // The red button: the window's 'close', which closes it unless a listener prevents that.
   const closeWindow = () => {
     if (!state.windowOpen) return;
     const closing = event();
@@ -78,7 +75,6 @@ function harness(options: { local?: boolean; remote?: boolean; mode?: () => Host
   });
   beforeQuit.push(event => flow.beforeQuit(event));
   windowClose.push(event => flow.closeWindow(event));
-  // The menu's ⌘W and ⌘Q (app-menu.ts) by their roles, as Electron runs them.
   const menu = applicationMenu('darwin', {
     openSettings() {}, connectionSettings() {}, reloadWorkstation() {},
   });
@@ -109,7 +105,6 @@ test('the red button, ⌘W and ⌘Q are one quit: this Mac\'s host stops once be
     assert.equal(h.calls.begin, 1, name);
     assert.deepEqual(h.views, [{ phase: 'stopping', seconds: 0, remote: false }], name);
     assert.equal(h.flow.quitting, true, name);
-    // The window stays with the box while the host stops; nothing has quit yet.
     assert.deepEqual(h.state, { ended: false, windowOpen: true }, name);
     h.advance(1_000);
     h.advance(1_000);
@@ -133,7 +128,7 @@ test('closing or quitting again while the host stops keeps the box and stops not
   h.role('quit')();
   assert.equal(h.calls.begin, 1);
   assert.deepEqual(h.state, { ended: false, windowOpen: true });
-  // 强制退出 is not offered yet: the button's request does nothing.
+  // 强制退出 is not offered yet.
   h.flow.forceQuit();
   assert.equal(h.calls.exit, 0);
   h.resolveStop();
@@ -155,7 +150,6 @@ test('a stop that takes longer than the patience offers 强制退出 while it st
   assert.equal(h.calls.exit, 1);
   assert.equal(h.state.ended, true);
   assert.equal(h.tickers.size, 0);
-  // The stop ending afterwards quits nothing again.
   const quits = h.calls.quit;
   h.resolveStop();
   await settle();
@@ -174,7 +168,7 @@ test('a stop that fails says why and offers 强制退出; the app does not quit 
   assert.deepEqual(h.forced, ['exit']);
   assert.equal(h.state.ended, true);
 
-  // After a failure there is nothing left to wait for: closing or quitting again quits.
+  // After a failure there is nothing left to wait for.
   const again = harness();
   again.closeWindow();
   again.rejectStop(new Error(''));
@@ -198,23 +192,19 @@ test('a remote host is never stopped: with only remote pages the app quits at on
   both.resolveStop();
   await settle();
   assert.equal(both.state.ended, true);
-  // The words: the box names this Mac's host, and a remote host only disconnects.
   const copy = WORKSTATION_COPY.quit;
   assert.equal(copy.title, '正在保存本机现场…');
   assert.match(copy.remote, /^远程主机只断开连接，不会停止。$/);
   assert.equal(copy.force, '强制退出');
 });
 
-// The background mode: the red button and ⌘W only close the window — the app stays in
-// the menu bar, this Mac's host runs on — and ⌘Q quits the app without stopping the host. The menu bar's 「停止本机并退出」
-// is the foreground's quit: 「正在保存本机现场…」 until the host has stopped.
+// In the background mode only the menu bar's 「停止本机并退出」 stops the host.
 test('background mode: closing the window only hides the app, the host runs on; ⌘Q quits without stopping it', { timeout: 10_000 }, async () => {
   for (const close of ['red button', '⌘W'] as const) {
     const h = harness({ mode: () => 'background' });
     if (close === 'red button') h.closeWindow();
     else h.role('close')();
     assert.equal(h.calls.hide, 1, close);
-    // The window closes (its pages with it); nothing quits, nothing stops.
     assert.deepEqual(h.state, { ended: false, windowOpen: false }, close);
     assert.deepEqual([h.calls.begin, h.calls.quit, h.views.length, h.flow.quitting], [0, 0, 0, false], close);
   }
@@ -234,7 +224,6 @@ test('background mode: 停止本机并退出 stops the host behind 「正在保�
     assert.deepEqual(h.kept, [false]);
     assert.deepEqual(h.views, [{ phase: 'stopping', seconds: 0, remote: false }]);
     assert.equal(h.state.ended, false);
-    // Asking again while it stops changes nothing.
     h.flow.stopAndQuit();
     h.role('quit')();
     assert.equal(h.calls.begin, 1);
@@ -242,7 +231,6 @@ test('background mode: 停止本机并退出 stops the host behind 「正在保�
     await settle();
     assert.equal(h.state.ended, true);
   }
-  // A stop that fails offers 强制退出 as in the foreground; asking again then quits.
   const failed = harness({ mode: () => 'background' });
   failed.flow.stopAndQuit();
   failed.rejectStop(new Error('无法停止本机，请检查本地运行环境。'));
@@ -258,7 +246,6 @@ test('the mode that applies is read at each close: a host that is not running (o
   mode = 'background';
   h.closeWindow();
   assert.equal(h.calls.hide, 1);
-  // Opened again (index.ts makes a new window); the host is not in the background mode's settled state.
   h.state.windowOpen = true;
   mode = 'foreground';
   h.closeWindow();

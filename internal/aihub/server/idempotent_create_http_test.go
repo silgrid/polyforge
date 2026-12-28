@@ -2,11 +2,6 @@ package server
 
 // carries: internal/aihub/server/server.go, internal/aihub/core/workitem.go
 
-// idempotent_create_http_test.go: the create door's idempotency echo — the
-// first create with a key answers 201 and X-Pf-Idempotency: created, a
-// later one 200, replayed and the same work item; a create without a key
-// carries no echo.
-
 import (
 	"bytes"
 	"encoding/json"

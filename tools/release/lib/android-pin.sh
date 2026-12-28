@@ -1,18 +1,10 @@
 #!/usr/bin/env bash
-# android-pin.sh APK VERSION SHA256: archive the Android APK that release VERSION publishes on the channel's android
-# series (stage.sh, android_item in common.sh): ARTIFACTS/android/VERSION/polyforge-android-VERSION+<versionCode>-arm64.apk
-# (a copy, read-only) and android.json {file, sha256, size, versionCode, versionName, minSdk, abi, signing, certSha256,
-# source}. The fields come from the APK itself: aapt2 dump badging (versionCode, versionName, minSdk, native-code) and
-# apksigner verify --print-certs (the signing certificate's SHA-256; "Android Debug" → signing debug). SHA256 is the
-# value the APK's builder handed over; the copy must have it. Only arm64-v8a APKs. An existing record is kept when it
-# is the same APK and refused otherwise.
-# SRC_DIR (optional, the V/android tree the APK was built from): archived as android-src.tar.gz next to the APK
-# (android_snapshot: no build outputs, with the tsbridge AAR), sourceSha256 in android.json; android-smoke rebuilds the
-# APK from it (it must come out byte-identical) and runs the x86_64 build of it on Redroid (lane TESTA). Without it
-# android-smoke takes V/android as it is at the step, which works only while V/android is still the APK's source.
-# With SRC_DIR, android.json also gets minHost (the oldest host Bundle the APK pairs with: android_min_host, the single
-# `val minHost = "…"` line of SRC_DIR/app/build.gradle.kts); the envelope carries it and the home page shows
-# 「主机需 <minHost> 或更新」. Without SRC_DIR there is no minHost and the page shows no host line.
+# android-pin.sh APK VERSION SHA256 [SRC_DIR]: archives the arm64 APK that release VERSION publishes, as ARTIFACTS/android/VERSION/
+# polyforge-android-VERSION+<versionCode>-arm64.apk plus android.json, whose fields are read from the APK itself (aapt2, apksigner).
+# SHA256 is what the APK's builder handed over. An existing record of another APK is refused.
+# SRC_DIR, the source tree the APK was built from, is archived beside it (android_snapshot): android-smoke must be able to rebuild
+# the APK from it, and a client release needs it. It also gives minHost, the oldest host Bundle the APK pairs with, which the
+# envelope carries and the home page shows.
 # Env: ANDROID_BUILD_TOOLS (default the newest ~/Android/Sdk/build-tools/*), JAVA_HOME (default ~/.local/jdk-21).
 set -euo pipefail
 # shellcheck source=common.sh

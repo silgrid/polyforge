@@ -1,16 +1,11 @@
 #!/usr/bin/env bash
-# g8.sh: the release's own checks on an archive of HEAD, exactly as the release runs them: the snapshot (git archive,
-# dependencies as the release's deps step installs them, without install scripts; the client built in it), the
-# release kit's precheck.sh on that product tree, and the verify step's checks
-# (tools/release/lib/verify-items.sh) — each one whose earlier gate record still holds for it reused per check
-# (verify_plan), the others run. Writes one item line per check into GATE_ITEMS: snapshot, precheck, then those
-# under their VERIFY_ITEMS names.
+# The release's own checks on an archive of HEAD, exactly as the release runs them: its snapshot (dependencies without install
+# scripts), its precheck.sh, then its verify checks (tools/release/lib/verify-items.sh), reused where an earlier record holds.
 set -uo pipefail
 : "${GATE_OUT:?}" "${GATE_ITEMS:?}"
 # this run's own heavy lock: the release's would queue the gate behind any release on the machine
 export RELEASE_HEAVY_LOCK=${RELEASE_HEAVY_LOCK:-$GATE_OUT/heavy.lock}
-# the gate runs verify beside the other gate lanes: allow 1.5x the CPUs of load before falling back to serial (the
-# release verify keeps its own default); an externally set limit wins
+# verify runs beside the other gate lanes: 1.5x the CPUs of load before it falls back to serial
 export VERIFY_PARALLEL_MAX_LOAD=${VERIFY_PARALLEL_MAX_LOAD:-$(( $(nproc) * 3 / 2 ))}
 # shellcheck source=../../release/lib/env-settings.sh
 . tools/release/lib/env-settings.sh

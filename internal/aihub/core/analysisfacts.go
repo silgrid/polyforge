@@ -1,13 +1,10 @@
 package core
 
-// analysisfacts.go — what a ticket's analysis round found about it, kept in
-// two reserved attrs keys: components (["<repo>:<component>", …],
-// deduplicated, sorted, at most MaxAnalysisComponents) and foundational (a
-// boolean). Scheduling trusts them, so their one writer is the machine
-// holding the ticket's live analysis lease (WriteAnalysisFacts); a create,
-// an attrs write (a step's included) and a session end refuse either key.
-// Reachability: the server serves it as a signed machine route; a step
-// agent cannot reach it — it holds no AIHub key and no machine key.
+// What a ticket's analysis round found about it, in two reserved attrs keys:
+// components and foundational. Scheduling trusts them, so their one writer is
+// the machine holding the ticket's live analysis lease; every other door
+// refuses either key. A step agent cannot reach the write: it holds no AIHub
+// key and no machine key.
 
 import (
 	"encoding/json"
@@ -18,32 +15,25 @@ import (
 )
 
 const (
-	AnalysisComponentsKey   = "components"
-	AnalysisFoundationalKey = "foundational"
-	MaxAnalysisComponents   = 32
-	// ReasonAnalysisFactsReserved refuses a write of either key through
-	// any door but WriteAnalysisFacts (CORE-400).
+	AnalysisComponentsKey       = "components"
+	AnalysisFoundationalKey     = "foundational"
+	MaxAnalysisComponents       = 32
 	ReasonAnalysisFactsReserved = "ANALYSIS_FACTS_RESERVED"
-	// ReasonAnalysisLeaseNotHeld refuses a facts write from a machine that
-	// does not hold the ticket's live analysis lease (CORE-409).
-	ReasonAnalysisLeaseNotHeld = "ANALYSIS_LEASE_NOT_HELD"
+	ReasonAnalysisLeaseNotHeld  = "ANALYSIS_LEASE_NOT_HELD"
 )
 
-// analysisComponentPattern is one "<repo>:<component>": two printable
-// parts, no space and no colon in either.
+// analysisComponentPattern is one "<repo>:<component>".
 var analysisComponentPattern = regexp.MustCompile(`^[^\s:\p{C}]{1,128}:[^\s:\p{C}]{1,128}$`)
 
-// AnalysisFactsWrite is the PUT /work-items/{id}/analysis-facts body: both
-// facts, always together (an empty components list is a fact too). Nonce
-// makes a repeated write's signed bytes distinct.
+// AnalysisFactsWrite carries both facts, always together: an empty components
+// list is a fact too. Nonce makes a repeated write's signed bytes distinct.
 type AnalysisFactsWrite struct {
 	Components   []string `json:"components"`
 	Foundational *bool    `json:"foundational"`
 	Nonce        string   `json:"nonce,omitempty"`
 }
 
-// checkAnalysisFacts refuses attrs carrying either reserved key, a null
-// (a delete) included.
+// checkAnalysisFacts: a null value (a delete) is refused too.
 func checkAnalysisFacts(attrs map[string]any) error {
 	for _, k := range []string{AnalysisComponentsKey, AnalysisFoundationalKey} {
 		if _, has := attrs[k]; has {
@@ -54,8 +44,6 @@ func checkAnalysisFacts(attrs map[string]any) error {
 	return nil
 }
 
-// normalizeAnalysisComponents checks each entry and answers the list
-// deduplicated and sorted.
 func normalizeAnalysisComponents(in []string) ([]string, error) {
 	if in == nil {
 		return nil, Fail(api.ErrCoreBadInput, "", "components is a list of \"<repo>:<component>\" (empty when none)")
@@ -78,10 +66,8 @@ func normalizeAnalysisComponents(in []string) ([]string, error) {
 	return out, nil
 }
 
-// WriteAnalysisFacts replaces both facts of the work item, signed by
-// machine, which must hold the ticket's live analysis lease; it records an
-// analysis_facts_written event. updated_at stays: it is the content's
-// compare-and-set, and the facts are no content edit.
+// WriteAnalysisFacts replaces both facts. updated_at stays: it is the
+// content's compare-and-set, and the facts are no content edit.
 func (m *WIManager) WriteAnalysisFacts(idOrSlug string, req AnalysisFactsWrite, actor, machine string) (*WIView, error) {
 	components, err := normalizeAnalysisComponents(req.Components)
 	if err != nil {
@@ -133,9 +119,8 @@ func (m *WIManager) WriteAnalysisFacts(idOrSlug string, req AnalysisFactsWrite, 
 	return m.load(id)
 }
 
-// analysisFactsOf reads the two facts off attrs for a ready row: nil and
-// false when never written, or when a value is not of its shape (an older
-// AIHub took either key as a plain attr).
+// analysisFactsOf answers nil and false for a value not of its shape: an older
+// AIHub took either key as a plain attr.
 func analysisFactsOf(attrs map[string]any) ([]string, bool) {
 	var components []string
 	if list, ok := attrs[AnalysisComponentsKey].([]any); ok {

@@ -10,7 +10,6 @@ import (
 	"testing"
 )
 
-// w405Repo is a clone of a fresh bare origin carrying the gate tree.
 type w405Repo struct {
 	t      *testing.T
 	origin string
@@ -36,7 +35,6 @@ func newW405Repo(t *testing.T) *w405Repo {
 	return r
 }
 
-// sh runs a gate tool in the clone: its stdout, stderr and exit code.
 func (r *w405Repo) sh(args ...string) (string, string, int) {
 	r.t.Helper()
 	c := exec.Command("sh", args...)
@@ -72,10 +70,6 @@ func (r *w405Repo) gateID(rev string) string {
 	return out
 }
 
-// TestGateIDHashesTheGateLinesAndTheDockerfile pins what the id is:
-// sha256 over the documented text — a header, the Dockerfile's sha256 and
-// the conf's gate lines in order — of one commit's tree. A gate line or the
-// Dockerfile moves it; a comment or a non-gate key does not.
 func TestGateIDHashesTheGateLinesAndTheDockerfile(t *testing.T) {
 	r := newW405Repo(t)
 	base := r.gateID("HEAD")
@@ -95,12 +89,10 @@ func TestGateIDHashesTheGateLinesAndTheDockerfile(t *testing.T) {
 		t.Fatalf("the id %s is not the sha256 of the shown text (%s)", base, got)
 	}
 	first := relGit(t, r.work, "rev-parse", "HEAD")
-	// a comment, indentation and a non-gate key leave the gate unchanged
 	r.commit(".polyforge/verify-scope.conf", "# a comment\nstack=none\n  fast_gate=echo gate-fast\nforced_full=go.mod\ntest_glob=*_test.go\nfull_command=echo gate-full\n", "cosmetic")
 	if got := r.gateID("HEAD"); got != base {
 		t.Fatalf("a comment or a non-gate key moved the gate id: %s -> %s", base, got)
 	}
-	// a gate line moves it, and so does the Dockerfile
 	r.commit(".polyforge/verify-scope.conf", relGateConf+"full_command=echo more\n", "gate line")
 	moved := r.gateID("HEAD")
 	if moved == base {
@@ -121,7 +113,6 @@ func TestGateIDHashesTheGateLinesAndTheDockerfile(t *testing.T) {
 		t.Fatal("unstable id")
 	}
 	relGit(t, r.work, "checkout", "-q", "--", ".")
-	// no Dockerfile at the commit: no gate, exit 2
 	relGit(t, r.work, "rm", "-q", ".polyforge/Dockerfile.verify")
 	relGit(t, r.work, "commit", "-q", "-m", "no image")
 	if _, errb, code := r.sh("tools/gate-id"); code != 2 || !strings.Contains(errb, "Dockerfile.verify is not in the tree") {
@@ -139,8 +130,6 @@ func sha256Hex(s string) string {
 	return string(out[:64])
 }
 
-// w405Tool runs a gate tool in the release world's clone: stdout, stderr,
-// exit code.
 func w405Tool(t *testing.T, w *relWorld, env []string, args ...string) (string, string, int) {
 	t.Helper()
 	c := exec.Command("sh", args...)
@@ -158,7 +147,6 @@ func w405Tool(t *testing.T, w *relWorld, env []string, args ...string) (string, 
 	return strings.TrimSpace(out.String()), errb.String(), code
 }
 
-// w405GateID answers the tree's gate id (tools/gate-id at dir).
 func w405GateID(t *testing.T, dir string) string {
 	t.Helper()
 	c := exec.Command("sh", "tools/gate-id")
@@ -170,8 +158,7 @@ func w405GateID(t *testing.T, dir string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// w405PlantTag pushes a hand-made annotated tag named name on commit with
-// message msg (lightweight when msg is empty); push=false keeps it local.
+// A lightweight tag when msg is empty; push=false keeps it local.
 func w405PlantTag(t *testing.T, dir, name, commit, msg string, push bool) {
 	t.Helper()
 	if msg == "" {
@@ -184,7 +171,6 @@ func w405PlantTag(t *testing.T, dir, name, commit, msg string, push bool) {
 	}
 }
 
-// w405Record is a green tag's message.
 type w405Record struct {
 	Commit        string `json:"commit"`
 	GateID        string `json:"gate_id"`
@@ -218,9 +204,6 @@ func TestGreenTagLatestReadsAnnotatedMarkerButCannotCreateOne(t *testing.T) {
 	}
 }
 
-// TestGreenTagIgnoresWhatIsNotAMarker: a lightweight tag, a malformed
-// message, a message naming another commit, a record lacking the runner or
-// the plan digest, or a tag only in the local clone is never green.
 func TestGreenTagIgnoresWhatIsNotAMarker(t *testing.T) {
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Skip("python3 not installed")

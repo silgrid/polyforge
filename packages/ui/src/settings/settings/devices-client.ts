@@ -1,6 +1,4 @@
-// 设置 → 对外访问 → 手机: the host's paired phones through its device routes (packages/identity/src/devices.ts). The shapes are
-// those routes' answers as the page reads them (the service builds them from its own records), kept in step by the tests
-// on each side.
+// The host's paired phones through its device routes (packages/identity/src/devices.ts).
 import { HostError, hostJson } from '../../kit/host-login.ts';
 import { object } from '@polyforge/contract';
 
@@ -10,7 +8,6 @@ export type PairedDevice = {
   platform: string;
   createdAt: number;
   lastSeenAt: number;
-  /** The address it was paired on. */
   origin: string;
   /** This page's own session is this device's. */
   current: boolean;
@@ -30,7 +27,7 @@ export const devicesPath = '/api/devices';
 
 const time = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
 
-/** GET /api/devices, field by field; a host without it answers 404. */
+/** A host without the route answers 404. */
 export async function readDevices(signal?: AbortSignal): Promise<DeviceList> {
   const body = await hostJson(devicesPath, { signal });
   if (!Array.isArray(body.devices)) throw new HostError('主机返回了无法识别的设备列表。');
@@ -43,7 +40,7 @@ export async function readDevices(signal?: AbortSignal): Promise<DeviceList> {
   return { devices, max: typeof body.max === 'number' ? body.max : 32, canPair: body.canPair === true };
 }
 
-/** POST /api/devices/pairing: a new one-time ticket; this page's previous one stops working. */
+/** This page's previous ticket stops working. */
 export async function createPairing(): Promise<Pairing> {
   const body = await hostJson(`${devicesPath}/pairing`, { method: 'POST', body: {} });
   if (typeof body.url !== 'string' || typeof body.origin !== 'string' || !/#v1\.[A-Za-z0-9_-]{43}(?:\.[A-Za-z0-9_-]{43})?$/.test(body.url)) {
@@ -53,13 +50,12 @@ export async function createPairing(): Promise<Pairing> {
     cleartext: body.cleartext === true };
 }
 
-/** DELETE /api/devices/pairing: drops this page's ticket (closing the panel); best effort. */
+/** Drops this page's ticket (closing the panel); best effort. */
 export const cancelPairing = () => hostJson(`${devicesPath}/pairing`, { method: 'DELETE' }).then(() => undefined, () => undefined);
 
-/** DELETE /api/devices/<id>. */
 export const removeDevice = (id: string) => hostJson(`${devicesPath}/${encodeURIComponent(id)}`, { method: 'DELETE' }).then(() => undefined);
 
-/** An address a phone cannot open: this computer's own (loopback). */
+/** An address a phone cannot open: this computer's own. */
 export function loopbackOrigin(origin: string): boolean {
   try {
     const { hostname } = new URL(origin);
@@ -69,7 +65,7 @@ export function loopbackOrigin(origin: string): boolean {
   }
 }
 
-/** Plain HTTP outside the tailnet (a ts.net name, Tailscale's 100.64.0.0/10): readable on the way, as devices.ts decides. */
+/** Must agree with devices.ts: a ts.net name and Tailscale's 100.64.0.0/10 are encrypted on the way, any other plain HTTP is readable. */
 export function cleartextOrigin(origin: string): boolean {
   try {
     const { protocol, hostname } = new URL(origin);

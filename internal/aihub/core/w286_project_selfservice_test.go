@@ -1,13 +1,5 @@
 package core
 
-// w286_project_selfservice_test.go — project management
-// phase one, the core half: a project's creator becomes its maintainer
-// in the creating transaction; every membership row carries the user's
-// display name and type; a patch that would leave a project without a
-// maintainer is CORE-409 LAST_MAINTAINER and writes nothing; the user
-// search answers human users only, by display-name substring, as
-// id + name + type.
-
 import (
 	"fmt"
 	"reflect"
@@ -26,7 +18,6 @@ func TestCreatorBecomesMaintainer(t *testing.T) {
 	if !reflect.DeepEqual(p.Members, want) || p.Description != "d" {
 		t.Fatalf("created project = %+v, want the creator as its one maintainer", p)
 	}
-	// A name conflict writes neither the project nor a member row.
 	if _, err := env.Admin.CreateProject(CreateProjectRequest{Name: "mine"}, env.UserID); !IsCode(err, api.ErrCoreConflict) {
 		t.Fatalf("duplicate name: %v, want CORE-409", err)
 	}
@@ -34,8 +25,7 @@ func TestCreatorBecomesMaintainer(t *testing.T) {
 	if err := env.DB.QueryRow(`SELECT COUNT(*) FROM project_members WHERE project_id=?1`, p.ID).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("member rows after the refused duplicate = %d (%v), want 1", n, err)
 	}
-	// A creator id that names no user fails the whole create (one
-	// transaction): no project row is left behind.
+	// One transaction: no project row is left behind.
 	if _, err := env.Admin.CreateProject(CreateProjectRequest{Name: "orphan"}, "usr_nosuch"); err == nil {
 		t.Fatal("create with an unknown creator succeeded")
 	}
@@ -59,7 +49,6 @@ func TestMembersCarryDisplayNameAndType(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// ordered by display name: build-bot, root, second
 	want := []api.ProjectMember{
 		{UserID: bot.ID, Role: "viewer", DisplayName: "build-bot", UserType: "machine"},
 		{UserID: env.UserID, Role: "maintainer", DisplayName: "root", UserType: "human"},
@@ -113,8 +102,6 @@ func TestLastMaintainerGuard(t *testing.T) {
 	refused("demote it while adding a writer", ProjectPatchRequest{Members: members(
 		api.ProjectMember{UserID: third.ID, Role: "writer"}, api.ProjectMember{UserID: env.UserIDB, Role: "viewer"})})
 
-	// Handing the role over in one request passes: the project still has
-	// a maintainer afterwards.
 	if _, err := env.Admin.PatchProject("guarded", ProjectPatchRequest{
 		Members: members(api.ProjectMember{UserID: third.ID, Role: "maintainer"}), RemoveMembers: removes(env.UserIDB)}); err != nil {
 		t.Fatalf("hand-over: %v", err)
@@ -122,7 +109,6 @@ func TestLastMaintainerGuard(t *testing.T) {
 	if got := roles(); !reflect.DeepEqual(got, map[string]string{third.ID: "maintainer"}) {
 		t.Fatalf("after the hand-over: %v", got)
 	}
-	// With two maintainers either one may be demoted or removed.
 	if _, err := env.Admin.PatchProject("guarded", ProjectPatchRequest{Members: members(api.ProjectMember{UserID: env.UserIDB, Role: "maintainer"})}); err != nil {
 		t.Fatal(err)
 	}
@@ -131,8 +117,6 @@ func TestLastMaintainerGuard(t *testing.T) {
 	}
 	refused("remove the last maintainer again", ProjectPatchRequest{RemoveMembers: removes(env.UserIDB)})
 
-	// A project that never had a maintainer is not
-	// held to it: its writers come and go.
 	if err := env.Admin.AddMember(env.Project, env.UserIDB, "writer"); err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +155,7 @@ func TestSearchUsers(t *testing.T) {
 		want []string
 	}{
 		{"ZHANG", []string{"Zhang San", "zhang si"}}, // ASCII case-insensitive, machine left out
-		{" san ", []string{"Zhang San"}},             // trimmed
+		{" san ", []string{"Zhang San"}},
 		{"张", []string{"张三"}},
 		{"nobody", []string{}},
 	} {
@@ -182,7 +166,6 @@ func TestSearchUsers(t *testing.T) {
 	if _, _, err := env.Admin.SearchUsers("  "); !IsCode(err, api.ErrCoreBadInput) {
 		t.Fatalf("blank search: %v, want CORE-400", err)
 	}
-	// One page of searchUsersCap rows; total counts every match.
 	for i := 0; i < searchUsersCap+3; i++ {
 		if _, err := env.Admin.CreateUser(fmt.Sprintf("bulk-%02d", i), fmt.Sprintf("b%d@example.com", i), "writer", "human"); err != nil {
 			t.Fatal(err)

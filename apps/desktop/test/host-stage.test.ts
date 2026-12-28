@@ -107,14 +107,13 @@ test('show puts the page on top and focuses it before any other page is detached
   fake.log.length = 0;
   stage.show(asView(b));
   assert.deepEqual(fake.log, ['bounds b', 'add b', 'visible b', 'focus b', 'remove a']);
-  // c still loads under b; a is detached but kept (its page is not closed).
+  // c still loads under b; a is detached but its page is not closed.
   assert.deepEqual(names(fake.children), ['c', 'b']);
   assert.equal(a.webContents.isDestroyed(), false);
-  // Back to a: attached again on top, c still loading, b detached.
   stage.show(asView(a));
   assert.deepEqual(names(fake.children), ['c', 'a']);
   assert.deepEqual([a.visible, c.visible], [true, false]);
-  // c's load ends: it shows and a goes.
+  // c's load ended.
   stage.show(asView(c));
   assert.deepEqual(names(fake.children), ['c']);
   assert.equal(c.visible, true);
@@ -136,7 +135,6 @@ test('a resize or a full-screen change sizes the attached pages; a detached one 
   assert.deepEqual(b.bounds, size);
   stage.show(asView(a));
   assert.deepEqual(a.bounds, size);
-  // A closed window sizes nothing.
   fake.destroy();
   fake.resize(800, 600);
   assert.deepEqual(a.bounds, size);
@@ -156,7 +154,6 @@ test('close detaches the page first, then closes it; a detached page or a destro
   fake.log.length = 0;
   stage.close(asView(a));
   assert.deepEqual(fake.log, ['close a']);
-  // A page already closed is not closed again.
   stage.close(asView(a));
   assert.deepEqual(fake.log, ['close a']);
   // The window closed: no View call, the page still closes.
@@ -179,7 +176,6 @@ test('the background reaches the window and every page, attached or not, and a p
   assert.deepEqual([fake.window.background, a.background, b.background], ['#1e1e20', '#1e1e20', '#1e1e20']);
   stage.stage(asView(c));
   assert.equal(c.background, '#1e1e20');
-  // A closed page carries no colour.
   stage.close(asView(a));
   stage.setBackground('#f7f7f8');
   assert.deepEqual([a.background, b.background, c.background], ['#1e1e20', '#f7f7f8', '#f7f7f8']);
@@ -201,11 +197,10 @@ test('on a Mac the shown window has the under-window material, and only a page t
   assert.deepEqual(pages(), ['#f7f7f8', '#f7f7f8', '#f7f7f8']);
   stage.glassRail(asView(a));
   assert.deepEqual(pages(), ['#f7f7f8', clear, '#f7f7f8']);
-  // Another theme: the others follow it, the window and the page with the glass sidebar stay transparent.
+  // The window and the page with the glass sidebar stay transparent in another theme.
   stage.setBackground('#1e1e20');
   assert.deepEqual(pages(), ['#1e1e20', clear, '#1e1e20']);
   assert.deepEqual([fake.window.material, fake.window.background], ['under-window', clear]);
-  // Switched away and back.
   stage.show(asView(b));
   stage.show(asView(a));
   assert.deepEqual(pages(), ['#1e1e20', clear, '#1e1e20']);

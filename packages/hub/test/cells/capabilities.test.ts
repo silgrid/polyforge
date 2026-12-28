@@ -1,6 +1,3 @@
-// capabilities.test.ts — the host's capabilities: a repository's declaration, each check run in its clone, a refused
-// declaration said once.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

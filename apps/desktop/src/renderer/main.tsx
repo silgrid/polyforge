@@ -17,21 +17,18 @@ import './rail-glass.css';
 import '@polyforge/ui/kit/components';
 
 applyWindowChrome();
-// The phone app's shell (Android): <html data-shell>, its back gesture and the soft keyboard (mobile-shell.ts).
 installMobileShell();
-// The installable web app (pwa.ts): the service worker the host serves at /app/sw.js, Android Chrome's install prompt,
-// and the status bar colour following the page's theme.
+// Before the event can fire (pwa.ts).
 captureInstallPrompt();
 registerAppWorker();
 followThemeColor();
-// <BootStatus>: the boot marker's ready and render-fatal (boot-status.tsx; README「页面启动标记」).
 const root = createRoot(document.getElementById('root')!);
 const web = location.protocol === 'https:' || location.protocol === 'http:';
 const pairing = web && pairingPath(location.pathname) ? takePairingFragment() : undefined;
 
 function startApp() {
   const transport = browserTransport();
-  // Right after the pairing page signed this browser in: how to add the page to the Home Screen (once).
+  // Right after the pairing page signed this browser in, once.
   const guide = takeInstallGuide();
   function Guide() {
     const [open, setOpen] = useState(guide);
@@ -43,11 +40,11 @@ function startApp() {
 
 // A host's page at any address, over HTTPS or plain HTTP; the Playwright fixture is served the same way.
 if (web && pairing !== undefined && (pairing || !standalone())) {
-  // /app/pair: the phone's pairing link opened in a browser (PairLanding.tsx); the host's page itself does not start.
+  // The phone's pairing link opened in a browser: the host's page itself does not start.
   root.render(<BootStatus><PairLanding valid={pairing} /></BootStatus>);
 } else if (web && standalone() && !inAppShell()) {
-  // The installed web app: signed out (an iPhone's Home Screen app does not share Safari's cookies), it offers a pairing
-  // link or the host key first (PwaSignIn.tsx).
+  // Signed out (an iPhone's Home Screen app does not share Safari's cookies), the installed web app offers a pairing link or
+  // the host key first.
   void signedIn().then(yes => {
     if (yes) startApp();
     else root.render(<BootStatus><PwaSignIn onHostKey={startApp} /></BootStatus>);

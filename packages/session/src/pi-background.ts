@@ -9,10 +9,9 @@ import { isPathSegment, polyforgeDataRoot, procStartTime } from './pi-extensions
 import { projectMessage } from './store.ts';
 import { toolArgs } from './tool-projection.ts';
 
-// The details of a Pi session's background work, read from what the Bundle's Pi extensions keep under the station's
-// HOME (pi-extensions/PROTOCOL.md §3, §7): a command's log, a background sub-agent's own session, and the record of
-// the process to stop. The routes name the work by the session and the extension's id; every path is rebuilt from
-// them, so nothing outside `~/.pi/agent/polyforge/<kind>/<session>/<id>/` is named.
+// Read from what the Bundle's Pi extensions keep under the station's HOME (pi-extensions/PROTOCOL.md §3, §7). Every path
+// is rebuilt from the session and the extension's id, so nothing outside `~/.pi/agent/polyforge/<kind>/<session>/<id>/`
+// is named.
 
 export const piOutputLimit = 8 * 1024;
 const recordLimit = 64 * 1024;
@@ -28,7 +27,6 @@ async function workDir(kind: 'bg-tasks' | 'subagents', sessionId: string, taskId
   return dir;
 }
 
-/** A regular file, or undefined when there is none. */
 async function openFile(path: string) {
   let handle;
   try { handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK); }
@@ -47,13 +45,10 @@ async function readRecord(path: string): Promise<Data | undefined> {
   } catch { return; } finally { await file.handle.close(); }
 }
 
-// The same checks for the sub-agent steer route (pi-steer.ts).
+// For the sub-agent steer route (pi-steer.ts).
 export { openFile as openRecordFile, readRecord as readPiRecord, workDir as piWorkDir };
 
-/**
- * At most `maxBytes` (≤ 8 KiB) of a background command's log ending at byte `before` (its end by default), cut to
- * whole UTF-8 characters: pi-web's `BgTaskOutput` as `{ text, startByte, endByte, totalBytes }`.
- */
+/** At most `maxBytes` (≤ 8 KiB) ending at byte `before` (the log's end by default), cut to whole UTF-8 characters. */
 export async function piBackgroundOutput(sessionId: string, taskId: string, maxBytes = piOutputLimit, before?: number) {
   const dir = await workDir('bg-tasks', sessionId, taskId);
   const file = await openFile(join(dir, 'log'));
@@ -98,10 +93,8 @@ export async function stopPiBackground(sessionId: string, taskId: string, kind: 
 }
 
 /**
- * Removes what the extensions keep for a deleted session: its commands' logs and records (`bg-tasks/<session>/`) and
- * its background sub-agents' sessions (`subagents/<session>/`). Call it once the session's Pi has exited, since its
- * session_shutdown may still write. Missing directories are fine; an id that is no path segment names nothing the
- * extensions wrote, so nothing is removed. Rejects only when a removal itself fails.
+ * Call it once the session's Pi has exited, since its session_shutdown may still write. An id that is no path segment
+ * names nothing the extensions wrote, so nothing is removed.
  */
 export async function removePiBackground(sessionId: string): Promise<void> {
   if (!isPathSegment(sessionId)) return;
@@ -110,10 +103,6 @@ export async function removePiBackground(sessionId: string): Promise<void> {
     rm(join(root, kind, sessionId), { recursive: true, force: true }).catch(() => {})));
 }
 
-/**
- * The latest `tail` rows of a background sub-agent's own Pi session in the history's projection — prompts, replies
- * and its tool calls (ended with their result) — with its profile from `agent.json`. Read only.
- */
 export async function piBackgroundTranscript(sessionId: string, agentId: string, tail = piTranscriptRows) {
   const dir = await workDir('subagents', sessionId, agentId);
   const agent = await readRecord(join(dir, 'agent.json'));

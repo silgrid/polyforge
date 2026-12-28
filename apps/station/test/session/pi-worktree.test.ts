@@ -13,8 +13,8 @@ import { later } from '../../../../test/fixtures/teardown.ts';
 import { gitIn, workstation } from './isolation-helpers.ts';
 import { createWorktree } from './worktree.ts';
 /**
- * A Pi executable that only answers `--offline --version`: the routes need a Pi session to exist, never a Pi run, so
- * whether the host has a real `pi` on its PATH (an image has none: ensure_session answers 503) must not matter.
+ * Answers only `--offline --version`: the routes need a Pi session, never a Pi run, so a host without `pi` on its PATH
+ * must do too.
  */
 async function stubPi(dir: string): Promise<string> {
   const path = join(dir, 'pi');
@@ -101,8 +101,6 @@ test('GET and POST /api/sessions/:id/background/:agentId/worktree: auth, method,
   assert.equal(existsSync(info.path), false);
 });
 
-// Deleting a session: its kept worktrees are listed for the confirmation, and removed with it only when
-// asked (`?worktrees=remove`), before anything of the session goes; a removal refused leaves the session as it was.
 test('GET /api/sessions/:id/worktrees lists the kept worktrees; POST …/delete?worktrees=remove removes them first', { timeout: 30_000 }, async t => {
   const { root, repo } = await workstation(t);
   const dir = await mkdtemp(join(tmpdir(), 'pf-pi-worktree-delete-'));
@@ -143,7 +141,6 @@ test('GET /api/sessions/:id/worktrees lists the kept worktrees; POST …/delete?
     assert.equal(reply.status, 200, `ensure_session ${harness}`);
     return (await reply.json() as { sessionId: string }).sessionId;
   };
-  /** An ended agent of `sessionId`: with a kept worktree, one already removed, or none. */
   const agent = async (sessionId: string, worktree: 'kept' | 'gone' | 'none') => {
     const agentId = randomUUID();
     const info = worktree === 'none' ? undefined : await createWorktree({ cwd: repo, agentId, root });
@@ -171,7 +168,6 @@ test('GET /api/sessions/:id/worktrees lists the kept worktrees; POST …/delete?
   assert.equal((await list('missing-session')).status, 404);
   assert.equal((await send(`/api/sessions/${first}/worktrees?x=1`)).status, 400);
 
-  // Without asking, the delete leaves the worktree (as before); any other query is refused.
   assert.equal((await send(`/api/sessions/${first}/delete?worktrees=keep`, {})).status, 400);
   const second = await session();
   const other = await agent(second, 'kept');
@@ -179,14 +175,13 @@ test('GET /api/sessions/:id/worktrees lists the kept worktrees; POST …/delete?
   assert.equal(plain.status, 200);
   assert.ok(existsSync(kept.info!.path));
 
-  // Asked: the worktree and its branch go, then the session.
   const removed = await send(`/api/sessions/${second}/delete?worktrees=remove`, {});
   assert.equal(removed.status, 200, await removed.clone().text());
   assert.deepEqual(await removed.json(), { ok: true, sessionId: second });
   assert.equal(existsSync(other.info!.path), false);
   assert.equal(gitIn(repo, 'branch', '--list', other.info!.branch), '');
 
-  // A removal refused (the folder is no worktree git knows): nothing of the session is deleted.
+  // The folder is no worktree git knows, so its removal is refused.
   const third = await session();
   const stray = await agent(third, 'kept');
   gitIn(repo, 'worktree', 'remove', '--force', stray.info!.path);

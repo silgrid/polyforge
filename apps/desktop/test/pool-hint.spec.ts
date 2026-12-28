@@ -1,8 +1,7 @@
 // carries: apps/desktop/src/renderer/ConnectionBar.tsx, apps/desktop/src/renderer/connection-bar-state.ts, apps/desktop/src/renderer/connection-bar.css, packages/ui/src/kit/browser/page-stream.ts, apps/station/src/event-stream.ts, apps/desktop/test/conn-host-server.mjs
-// The HTTP/1.1 hint (OD-DP6) against a real host service (test/conn-host-server.mjs): each page
-// watching a session holds one event stream, whose first frame counts this login's streams open then. Over plain HTTP the
-// page that counts five shows 「本浏览器已开 5 个主机页面…」 on the connection bar's surface without the 调试 panel open;
-// the four before it counted fewer and say nothing. Over HTTP/2 (CONN_H2=1) the same five pages say nothing.
+// A real host service (test/conn-host-server.mjs). Each page watching a session holds one event stream, whose first
+// frame counts this login's open streams then; over plain HTTP the page that counts five shows the hint. HTTP/2
+// (CONN_H2=1) has no such limit.
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { expect, test } from '@playwright/test';
@@ -15,7 +14,7 @@ const hint = (page: Page) => page.locator('.connection-bar[data-phase="pool"]');
 
 test.describe.configure({ mode: 'serial', timeout: 150_000 });
 
-/** A conn-host-server on `port` (`h2`: over HTTP/2 with TLS); stopped after the describe's tests. */
+/** `h2`: over HTTP/2 with TLS. Stopped after the describe's tests. */
 function hostServer(port: number, h2: boolean) {
   let server: ChildProcess | undefined;
   test.beforeAll(async () => {
@@ -32,8 +31,8 @@ function hostServer(port: number, h2: boolean) {
 }
 
 /**
- * A page of this browser with the session open and watched. The first signs in and sends a held message (a running
- * session is watched on every page that opens it, an idle one is not); the others share the login.
+ * The first page signs in and sends a held message, as only a running session is watched on every page that opens it;
+ * the others share the login.
  */
 async function watching(page: Page, base: string, first = false) {
   await page.goto(`${base}/app/`);
@@ -75,7 +74,7 @@ test.describe('over HTTP/1.1', () => {
     for (const page of pages.slice(0, 4)) await expect(hint(page)).toHaveCount(0);
     expect(await hostStreams(context, base)).toBe(5);
 
-    // Close three extra tabs; the host sees their streams close, and the fifth page loaded again counts two.
+    // The host sees the closed tabs' streams close, so the fifth page loaded again counts two.
     for (const page of pages.splice(1, 3)) await page.close();
     await expect.poll(() => hostStreams(context, base)).toBe(2);
     await watching(pages[1], base);

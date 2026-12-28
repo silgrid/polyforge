@@ -2,13 +2,6 @@
 
 package core
 
-// parent_close_tx_test.go — a ready parent with no lane whose children
-// all finished, none failed, is closed done by the hub in the transaction
-// that closed its last child (or detached its last open or failed one, or
-// moved it into ready), its note one line per child. A failed child, a
-// parent not ready or a lane-bound parent stays for a person or its daemon;
-// racing closes close the parent once.
-
 import (
 	"encoding/json"
 	"strings"
@@ -18,7 +11,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// pcParent files an unbound parent and moves it to ready.
 func pcParent(t *testing.T, env *testEnv, goal string) string {
 	t.Helper()
 	wi, err := env.WIs.Create(CreateRequest{Project: "alpha", Goal: goal, Reporter: env.UserID})
@@ -29,7 +21,6 @@ func pcParent(t *testing.T, env *testEnv, goal string) string {
 	return wi.ID
 }
 
-// pcCloses answers the work_item_closed events of id.
 func pcCloses(t *testing.T, env *testEnv, id string) []Event {
 	t.Helper()
 	evs, err := env.WIs.Events(id)
@@ -96,7 +87,6 @@ func TestParentClosesWithItsLastChild(t *testing.T) {
 
 func TestParentLeftAloneWhenItMustNotClose(t *testing.T) {
 	env, m := sessionEnv(t)
-	// A failed child leaves the parent to a person.
 	p := pcParent(t, env, "plan")
 	c1 := pwChild(t, env, p, "fails")
 	c2 := pwChild(t, env, p, "done")
@@ -105,7 +95,6 @@ func TestParentLeftAloneWhenItMustNotClose(t *testing.T) {
 	if got := ctStatus(t, env, p); got != api.StatusReady {
 		t.Fatalf("a failed child keeps the parent ready, got %s", got)
 	}
-	// A parent not ready stays where it is.
 	d, err := env.WIs.Create(CreateRequest{Project: "alpha", Goal: "draft plan", Reporter: env.UserID})
 	if err != nil {
 		t.Fatal(err)
@@ -117,12 +106,10 @@ func TestParentLeftAloneWhenItMustNotClose(t *testing.T) {
 	if got := ctStatus(t, env, d.ID); got != api.StatusDraft {
 		t.Fatalf("a draft parent stays draft, got %s", got)
 	}
-	// Moving it to ready with every child finished closes it.
 	wi, err := env.WIs.Transition(d.ID, env.UserID, api.TransitionRequest{From: api.StatusDraft, To: api.StatusReady})
 	if err != nil || wi.Status != api.StatusDone {
 		t.Fatalf("a parent entering ready with its children finished closes: %v %+v", err, wi)
 	}
-	// A lane-bound parent runs its own workflow: never closed here.
 	b := mustCreateExecWI(t, env, "bound plan", nil, "")
 	bc := pwChild(t, env, b, "child of bound")
 	if _, err := env.WIs.Cancel(bc, env.UserID, api.CancelRequest{}); err != nil {
@@ -133,8 +120,6 @@ func TestParentLeftAloneWhenItMustNotClose(t *testing.T) {
 	}
 }
 
-// Detaching the child that held an unbound ready parent back closes it, as
-// that child finishing would have.
 func TestParentClosesWhenItsLastOpenChildIsDetached(t *testing.T) {
 	env, m := sessionEnv(t)
 	unbound := func() string { return pcParent(t, env, "plan") }
@@ -183,7 +168,6 @@ func TestParentClosesWhenItsLastOpenChildIsDetached(t *testing.T) {
 	}
 }
 
-// Two hosts closing the last two children at once close the parent once.
 func TestParentRacingClosesCloseOnce(t *testing.T) {
 	env, m := sessionEnv(t)
 	p := pcParent(t, env, "plan")

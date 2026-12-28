@@ -1,17 +1,6 @@
 package core
 
-// carries: deploy/sql/<sqlVer0311>/upgrade.sql, deploy/sql/<sqlVer0311>/probe.sql, deploy/sql/<sqlVer0311>/rollback.sql, internal/aihub/core/store.go, internal/aihub/core/workflows.go, internal/aihub/core/upgrade_v0311_test.go
-
-// upgrade_v0311_test.go — the AIHub-wide
-// lane installs and the market's switch window SQL (deploy/sql,
-// sqlVer0311) on a POPULATED database at the
-// schema before it. Pinned: the probe's run-once answers; that the
-// upgrade is purely additive (a project-scoped workflow and a project's
-// lane install stay as rows and are never read: the workflow is
-// visible to every key and no lane is installed); that its shape is the
-// Core DDL's; the rollback→upgrade round trip; and that a binary carrying
-// the version that opened the store first leaves the window nothing to
-// apply.
+// carries: deploy/sql/<sqlVer0311>/upgrade.sql, deploy/sql/<sqlVer0311>/probe.sql, deploy/sql/<sqlVer0311>/rollback.sql, internal/aihub/core/store.go, internal/aihub/core/upgrade_v0311_test.go
 
 import (
 	"database/sql"
@@ -61,8 +50,6 @@ func v0311Schema(t *testing.T, db *sql.DB) string {
 	return strings.Join(out, "\n")
 }
 
-// v0311Registry seeds what an older store carries: a workflow scoped to a
-// project, installed there.
 func v0311Registry(t *testing.T, db *sql.DB) {
 	t.Helper()
 	var user, project string
@@ -127,8 +114,8 @@ func TestV0311ProbeUpgradeRollbackRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// the current code on the upgraded store: the scoped workflow is
-	// everyone's, and its old project install is not a lane install
+	// The scoped workflow is everyone's now, and its old project install is not a
+	// lane install.
 	db, err := Open(dataDir)
 	if err != nil {
 		t.Fatal(err)

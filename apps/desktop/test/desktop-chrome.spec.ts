@@ -13,8 +13,7 @@ test.use({ viewport: { width: 1440, height: 900 } });
 
 /**
  * The Electron bridge as the Mac app's preload exposes it; `windowChrome` only in an app with an inset title bar.
- * `window.fullScreen(on)` plays the window entering or leaving full screen; `window.themeSources` records
- * setThemeSource calls.
+ * `window.fullScreen(on)` plays the window entering or leaving full screen.
  */
 async function desktopBridge(page: Page, windowChrome?: Record<string, unknown>) {
   await page.addInitScript(chrome => {
@@ -50,10 +49,7 @@ test('a browser or an older app keeps the plain title area', async ({ page }) =>
   expect(await style(page, '.shell-topbar', '-webkit-app-region')).toBe('none');
 });
 
-// A desktop's session list (after pi-web): a session row 44 px with 2 px between rows, a
-// workspace row 36 px; the workspace's name bold and always in the text colour, a session's title in the regular weight
-// and the text colour (600 when it is the current one), its time line 11 px. The phone's drawer has its own (touch)
-// sizes (mobile-chrome-height.spec.ts).
+// The phone's drawer has its own touch sizes (mobile-chrome-height.spec.ts).
 test('a desktop\'s session rows are 44 px, 2 px apart, its workspace rows 36 px, a workspace\'s name bolder than a session\'s title', async ({ page }) => {
   await signIn(page);
   const rows = rail(page).locator('.shell-session-item');
@@ -69,7 +65,7 @@ test('a desktop\'s session rows are 44 px, 2 px apart, its workspace rows 36 px,
     locator.evaluate((element, [inner, property]) => getComputedStyle(element.querySelector(inner!) ?? element).getPropertyValue(property!), [selector, name]);
   // This window is a 普通屏 (device scale 1): bold shows as 500 there, the regular weight as 400 (ui-type.spec.ts).
   expect(await weight(workspace, '.shell-workspace-name')).toBe('500');
-  // Sizes at the design's 12 for a title: the name 13, the time line 11 (the 界面字号 scales all three alike).
+  // At the design's 12 for a title the name is 13 and the time line 11; 界面字号 scales all three alike.
   const session = rail(page).locator('.shell-session-row').first();
   const size = async (locator: typeof workspace, selector: string) => parseFloat(await css(locator, selector, 'font-size'));
   const unit = await size(session, '.shell-session-title') / 12;
@@ -89,9 +85,8 @@ test('a desktop\'s session rows are 44 px, 2 px apart, its workspace rows 36 px,
   expect(await colour(workspace, '.shell-workspace-name')).toBe(true);
 });
 
-// A sidebar row lights up as one: under the pointer or with keyboard focus anywhere in it, the whole row — its count, 「⋯」
-// and 「+」 too — takes --nav-hover, and the 「⋯」 or 「+」 under the pointer adds --nav-hover-layer of its own. Both are
-// theme tokens, the row's short of the current row's --nav-active, in the light and the dark theme alike.
+// The whole row takes --nav-hover, its count, 「⋯」 and 「+」 too; the 「⋯」 or 「+」 under the pointer adds --nav-hover-layer
+// of its own. --nav-hover stays short of the current row's --nav-active in both themes.
 test('a sidebar row lights up whole under the pointer or keyboard focus, short of the current row, its 「⋯」 and 「+」 a layer above', async ({ page }) => {
   test.setTimeout(60_000);
   const clear = 'rgba(0, 0, 0, 0)';
@@ -164,8 +159,7 @@ test('a sidebar row lights up whole under the pointer or keyboard focus, short o
   }
 });
 
-// A keyboard focus ring in the sidebar's scrolling list is drawn whole: the list clips what lies outside it, so a ring
-// there may not reach past the list's edges.
+// The list clips what lies outside it, so a ring there may not reach past its edges.
 test('a focus ring in the sidebar\'s list is not clipped at the list\'s edges', async ({ page }) => {
   await signIn(page);
   const list = rail(page).locator('.shell-session-list');
@@ -202,14 +196,13 @@ test('the Mac app\'s inset title bar moves the window by the toolbar and leaves 
   expect(await style(page, 'html', '--titlebar-inset')).toBe('78px');
   expect(await style(page, '.shell-brand', 'padding-left')).toBe('78px');
   expect((await page.locator('.shell-brand-mark').boundingBox())!.x).toBeGreaterThanOrEqual(78);
-  // The traffic lights centre in the brand block's top 48px (main/window-chrome.ts y 16); the mark and name centre in the
-  // whole block beside them, which reaches the session tab bar's bottom line (42 + 32); the toolbar beside it is 42px.
+  // The traffic lights centre in the brand block's top 48 px (main/window-chrome.ts, y 16). The block reaches the
+  // session tab bar's bottom line (42 + 32).
   expect((await page.locator('.shell-brand').boundingBox())!.height).toBe(74);
   const mark = (await page.locator('.shell-brand-mark').boundingBox())!;
   expect(Math.abs(mark.y + mark.height / 2 - 37)).toBeLessThanOrEqual(1);
   expect((await page.locator('.shell-topbar').boundingBox())!.height).toBe(42);
   expect(await style(page, '.shell-topbar', '-webkit-app-region')).toBe('drag');
-  // The brand row is only the mark, so it moves the window too; every control in the toolbar stays clickable.
   expect(await style(page, '.shell-brand', '-webkit-app-region')).toBe('drag');
   for (const selector of ['.shell-topbar button', '.shell-topbar summary']) {
     expect(await style(page, selector, '-webkit-app-region'), selector).toBe('no-drag');
@@ -217,8 +210,6 @@ test('the Mac app\'s inset title bar moves the window by the toolbar and leaves 
   await page.locator('.shell-station-menu summary').click();
   expect(await style(page, '.shell-station-popover', '-webkit-app-region')).toBe('no-drag');
   await page.keyboard.press('Escape');
-  // Full screen hides the traffic lights, and their room goes with them: the mark and name move to the block's left edge,
-  // still centred in it, as in a browser; out of full screen they go back beside the lights.
   await page.evaluate(() => (window as unknown as { fullScreen: (on: boolean) => void }).fullScreen(true));
   expect(await style(page, '.shell-brand', 'padding-left')).toBe('12px');
   await expect(page.locator('html')).toHaveAttribute('data-fullscreen', '');
@@ -230,7 +221,7 @@ test('the Mac app\'s inset title bar moves the window by the toolbar and leaves 
   await expect(page.locator('html')).not.toHaveAttribute('data-fullscreen');
   const windowed = (await page.locator('.shell-brand-mark').boundingBox())!;
   expect(Math.abs(windowed.y + windowed.height / 2 - 37)).toBeLessThanOrEqual(1);
-  // With the sidebar folded away the toolbar is the window's top left (the lights sit 3px below its 42px centre).
+  // With the sidebar folded away the toolbar is the window's top left; the lights sit 3 px below its 42 px centre.
   await page.setViewportSize({ width: 700, height: 800 });
   expect(await style(page, '.shell-topbar', 'padding-left')).toBe('78px');
   expect((await page.locator('.shell-topbar').boundingBox())!.height).toBe(42);
@@ -241,9 +232,8 @@ test('the Mac app\'s inset title bar: Settings\' × over the toolbar row of the 
   await signIn(page);
   await rail(page).getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
-  // The app's minimum window height (main/index.ts minHeight 460): Settings is 436px high, its head 12px from the top,
-  // over the 42px toolbar row that moves the window; wide, the × is clear of the toolbar's own buttons. A press there
-  // never reached the page.
+  // At the app's minimum window height (main/index.ts minHeight 460) Settings' head starts 12 px from the top, over the
+  // 42 px toolbar row that moves the window: a press there never reached the page.
   await page.setViewportSize({ width: 1920, height: 460 });
   const close = settings.getByRole('button', { name: '关闭设置' });
   const point = await centre(close);
@@ -282,7 +272,6 @@ test('chrome stays out of a selection: Ctrl/⌘+A selects the conversation, not 
   expect(selected).toContain('历史提问');
   expect(selected).toContain('Pi 历史回答');
   for (const chrome of ['工作空间', '对话', '会话导航', '刷新会话']) expect(selected, chrome).not.toContain(chrome);
-  // The composer stays an ordinary text field.
   const composer = page.getByRole('textbox', { name: '消息', exact: true });
   await composer.fill('可选中的草稿');
   await composer.press('ControlOrMeta+A');
@@ -311,7 +300,6 @@ test('the theme follows the system until Settings picks light or dark, and follo
   await desktopBridge(page);
   await page.emulateMedia({ colorScheme: 'dark' });
   await signIn(page);
-  // The client app learns the saved choice once it is known, and every change after that.
   await expect.poll(() => themeSources(page)).toEqual(['system']);
   const html = page.locator('html');
   await expect(html).toHaveAttribute('data-theme', 'dark');
@@ -339,9 +327,7 @@ test('the theme follows the system until Settings picks light or dark, and follo
   expect(await themeSources(page)).toEqual(['system', 'dark', 'system']);
 });
 
-// The rail's foot on a desktop is four icons on one line at any width and font size — 收起侧栏 alone at its left end; 设置,
-// 端口 with its count on the icon's top right, and 反馈问题 together at its right end —, each named and titled; the brand's
-// icon is 34.5 px beside the name at its old size.
+// One line at any width and font size; 端口's count sits on its icon's top right.
 test('the rail\'s foot is 收起侧栏 at its left end and 设置, 端口 and 反馈问题 at its right, one line at the narrowest rail, the port count on the icon', async ({ page, request }) => {
   test.setTimeout(60_000);
   expect((await request.post('/__fixture/reset', { data: { previewPorts: [
@@ -351,13 +337,12 @@ test('the rail\'s foot is 收起侧栏 at its left end and 设置, 端口 and �
   await signIn(page);
   const brand = rail(page).locator('.shell-brand');
   expect((await brand.locator('.shell-brand-mark').boundingBox())!.width).toBe(34.5);
-  // The name stays at its 16 on the design's 12 for a session title (the 界面字号 scales both alike).
+  // 16 on the design's 12 for a session title; 界面字号 scales both alike.
   const size = (selector: string) => rail(page).locator(selector).first().evaluate(element => parseFloat(getComputedStyle(element).fontSize));
   expect(await size('.shell-brand-text')).toBeCloseTo(16 * await size('.shell-session-title') / 12, 2);
   const foot = rail(page).locator('.shell-rail-footer');
   const buttons = foot.getByRole('button');
   const names = ['收起侧栏', '设置', '端口', '反馈问题'];
-  // 收起侧栏 at the foot's left end, the others side by side at its right, all on one line.
   const atEnds = async (width: string) => {
     await expect(buttons).toHaveCount(names.length);
     for (const [i, name] of names.entries()) {
@@ -390,7 +375,6 @@ test('the rail\'s foot is 收起侧栏 at its left end and 设置, 端口 and �
   const count = (await buttons.nth(2).locator('.shell-preview-count').boundingBox())!;
   expect(count.x + count.width / 2).toBeGreaterThan(portsIcon.x + portsIcon.width / 2);
   expect(count.y + count.height / 2).toBeLessThan(portsIcon.y + portsIcon.height / 2);
-  // The largest interface font at the narrowest rail.
   await buttons.nth(1).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   await settings.getByRole('slider', { name: '界面字号' }).fill('18');
@@ -400,9 +384,7 @@ test('the rail\'s foot is 收起侧栏 at its left end and 设置, 端口 and �
   await atEnds('176, largest font');
 });
 
-// 收起侧栏 folds the rail to a strip of icons — the brand's, the three cards' (polyforge, 工作空间, 对话; each opens a
-// flyout, rail-cards.spec.ts), 设置, 端口, 反馈问题 and 展开侧栏 —, the pages' links, workspaces and sessions out of it; the fold is
-// this device's (its storage), kept over a reload, and 展开侧栏 or the keyboard brings the rail back at its width.
+// The fold is this device's own, in its storage. The three cards' flyouts are rail-cards.spec.ts's.
 test('收起侧栏 folds the rail to a strip of icons, kept over a reload; 展开侧栏 brings it back', async ({ page }) => {
   test.setTimeout(60_000);
   await signIn(page);
@@ -429,7 +411,6 @@ test('收起侧栏 folds the rail to a strip of icons, kept over a reload; 展�
       tops.push(box.y);
       expect(box.x + box.width, name).toBeLessThanOrEqual(56);
     }
-    // Top to bottom in that order, 展开侧栏 where 收起侧栏 was.
     expect(tops).toEqual([...tops].sort((a, b) => a - b));
     expect(Math.abs(tops.at(-1)! - height)).toBeLessThanOrEqual(1);
     for (const name of ['工单入口', '记忆', '工作流', 'AIHub']) await expect(rail(page).getByRole('button', { name, exact: true })).toHaveCount(0);
@@ -440,8 +421,7 @@ test('收起侧栏 folds the rail to a strip of icons, kept over a reload; 展�
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await folded();
   expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.includes('rail')))).toEqual(['polyforge.rail-collapsed']);
-  // From the keyboard: Tab reaches 展开侧栏 after the cards (Esc closes the flyout the focus opened), and Enter unfolds
-  // it, the focus staying on the same button.
+  // Tab passes the cards first; Esc closes the flyout the focus opened. The focus stays on the same button after Enter.
   await rail(page).getByRole('button', { name: '对话', exact: true }).focus();
   await expect(rail(page).locator('.shell-flyout')).toBeVisible();
   await page.keyboard.press('Escape');
@@ -458,8 +438,7 @@ test('收起侧栏 folds the rail to a strip of icons, kept over a reload; 展�
   await expect(rail(page).locator('.shell-session-list')).toBeVisible();
 });
 
-// The Mac app's inset title bar with the rail folded: the traffic lights keep the window's top left, the brand's icon
-// below their row, the toolbar starting where they end.
+// The lights keep the window's top left: the brand's icon goes below their row, the toolbar starts where they end.
 test('the Mac app\'s inset title bar with the rail folded keeps the traffic lights clear of the icon and the toolbar', async ({ page }) => {
   test.setTimeout(60_000);
   await desktopBridge(page, { titleBar: 'inset', trafficLights: { width: 78 }, fullScreen: false });

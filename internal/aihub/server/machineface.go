@@ -1,15 +1,7 @@
 package server
 
-// machineface.go: signature enforcement for the new cross-machine
-// endpoints. Every signed request carries the existing
-// Bearer authorization PLUS X-PF-Machine-ID, X-PF-Timestamp, X-PF-Nonce and
-// X-PF-Signature over METHOD\nPATH\nsha256hex(body)\nTIMESTAMP\nMACHINE_ID\nNONCE
-// (a request without X-PF-Nonce: the five-line form, see machinesign).
-// The Bearer user must equal the machine's operator_id. The ±300 s window
-// and the replay cache (512 live entries per bucket / 600 s) live in
-// internal/common/machinesign; aihub keys one bucket per machine id per
-// signed-route lane (replayLane below, A2).
-// Existing endpoints keep their auth byte-for-byte.
+// Every signed request carries the Bearer key too, and its user must be the machine's
+// operator.
 
 import (
 	"bytes"
@@ -28,7 +20,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/machinesign"
 )
 
-// machineAuth is the verified machine identity of one signed request.
 type machineAuth struct {
 	MachineID  string
 	OperatorID string
@@ -36,17 +27,11 @@ type machineAuth struct {
 
 type machineHandler func(w http.ResponseWriter, r *http.Request, idn *identity, m machineAuth) error
 
-// replayLane is the signed-route class whose anti-replay bucket a
-// machine's signature is recorded in (A2). One shared
-// bucket per machine let traffic another member induces — the answers to
-// its relayed queries and the inbox wakes they cause — fill the quota the
-// machine's own heartbeat needs, so a third party could push a holder
-// stale. Each lane has its own machinesign.ReplayQuota: the heartbeat
-// lane holds only the machine's own beats, which no other party can add
-// to. The duplicate check loses nothing: a signature covers its method
-// and path, every path is served by exactly one route, and every route
-// names exactly one lane, so a signature is only ever checked in one
-// bucket.
+// replayLane is the signed-route class whose anti-replay bucket records a signature.
+// With one bucket per machine, traffic another member induces (answers to its
+// queries, the inbox wakes they cause) could fill the quota the heartbeat needs, and
+// so push a holder stale. The duplicate check loses nothing: a signature covers its
+// method and path, and every path belongs to exactly one lane.
 type replayLane string
 
 const (
@@ -63,23 +48,17 @@ const (
 	laneAgents        replayLane = "agents"         // PUT /machines/agents
 	laneMail          replayLane = "mail"           // POST /agent-messages, an agent's /agent-conversations/{id}/done
 	laneReceipts      replayLane = "receipts"       // POST /machines/messages/received
-	// The lease base's two lanes: a waiter's poll
-	// and the holder's renew/release are separate buckets, and both are
-	// scoped by work item (replayBucketScoped), so one ticket's poll
-	// traffic never refuses another ticket or its holder.
+	// Both lease lanes are scoped by work item too, so one ticket's polls never
+	// refuse another ticket or its holder.
 	laneLeasePoll   replayLane = "lease-poll"   // POST /leases/{kind}/acquire
 	laneLeaseManage replayLane = "lease-manage" // POST /leases/{kind}/renew|release, GET /leases/requests/{rid}
 )
 
-// replayBucket is the cache key of one machine's lane. Lanes carry no
-// newline, so the last one splits a key unambiguously.
 func replayBucket(machineID string, lane replayLane) string {
 	return machineID + "\n" + string(lane)
 }
 
-// replayBucketScoped is replayBucket for a lane whose quota is per
-// (machine, ticket): an empty scope keeps the machine-wide bucket, a
-// non-empty one separates every ticket's traffic (the lease lanes).
+// replayBucketScoped gives a non-empty scope its own quota.
 func replayBucketScoped(machineID string, lane replayLane, scope string) string {
 	if scope == "" {
 		return replayBucket(machineID, lane)
@@ -87,23 +66,17 @@ func replayBucketScoped(machineID string, lane replayLane, scope string) string 
 	return machineID + "\n" + string(lane) + "\n" + scope
 }
 
-// replayScope names the per-request bucket scope of a scoped signed
-// lane; nil keeps the machine-wide bucket every existing lane uses.
+// replayScope names a request's bucket scope.
 type replayScope func(*http.Request, []byte) string
 
-// signedMachine authenticates the Bearer, verifies the machine signature,
-// requires the caller to speak for the machine's operator, records the
-// signature in the route's replay lane, and exposes the verified machine
-// id to the handler. Reachability: a step agent cannot reach it — step
-// processes hold no aihub key at all, and the daemon's aihub face
-// forwards no machine-face route.
+// signedMachine authenticates the Bearer key, verifies the machine signature and
+// that the caller is the machine's operator, and records the signature in lane.
 func (s *Server) signedMachine(lane replayLane, next machineHandler) http.HandlerFunc {
 	return s.signedMachineScoped(lane, nil, next)
 }
 
-// signedMachineScoped is signedMachine for a lane whose replay bucket is
-// scoped per request (the lease lanes): scope reads the bucket's scope
-// from the verified bytes, nil keeps the machine-wide bucket.
+// signedMachineScoped reads the bucket's scope from the verified bytes; nil keeps
+// the machine-wide bucket.
 func (s *Server) signedMachineScoped(lane replayLane, scope replayScope, next machineHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		idn, err := s.authenticate(r)
@@ -156,15 +129,11 @@ func (s *Server) verifyMachine(r *http.Request, idn *identity, lane replayLane, 
 	if !machinesign.Verify(ed25519.PublicKey(pub), time.Now(), r.Method, r.URL.Path, body, ts, machineID, nonce, sig, nil) {
 		return machineAuth{}, core.Fail(api.ErrAuthUnauthorized, "", "machine signature is missing, invalid, or out of the ±%d s window", machinesign.Window)
 	}
-	// Authorization precedes the replay check: a caller that does not
-	// speak for the machine gets AUTH-403 even when replaying another
-	// machine's signature.
+	// Before the replay check: a caller that does not speak for the machine gets
+	// AUTH-403 even when replaying that machine's signature.
 	if operatorID == "" || idn.UserID != operatorID {
 		return machineAuth{}, core.Fail(api.ErrAuthForbidden, "", "the Bearer user does not speak for machine %s", machineID)
 	}
-	// The cache's verdict, mapped: a verbatim replay stays AUTH-401; a
-	// machine over its lane's quota is CORE-429 (only that
-	// machine's lane is refused, and its own entries expire to recover).
 	bucketScope := ""
 	if scope != nil {
 		bucketScope = scope(r, body)
@@ -175,13 +144,8 @@ func (s *Server) verifyMachine(r *http.Request, idn *identity, lane replayLane, 
 	return machineAuth{MachineID: machineID, OperatorID: operatorID}, nil
 }
 
-// replayVerdict maps the shared anti-replay cache's verdict
-// to the machine face's two refusals — one mapping for every signed face,
-// verifyMachine and the heartbeat's Commit alike. A verbatim replay stays
-// AUTH-401 with the caller's own detail; a machine over its lane's quota
-// is CORE-429 naming the lane, and the quota and TTL in that detail text
-// come from machinesign's constants so the numbers cannot drift from the
-// cache's real bounds.
+// replayVerdict: a replay is AUTH-401; a machine over its lane's quota is CORE-429,
+// and only that lane is refused until its own entries expire.
 func replayVerdict(v machinesign.ReplayVerdict, machineID string, lane replayLane, replayDetail string) error {
 	switch v {
 	case machinesign.ReplayDuplicate:
@@ -195,18 +159,11 @@ func replayVerdict(v machinesign.ReplayVerdict, machineID string, lane replayLan
 	return nil
 }
 
-// heartbeatProof is the heartbeat face's cryptographic verdict (
-// R2/R3/R7/R8). A beat with none of the X-PF-* headers at all is unsigned
-// and says so in the proof (core refuses it, AUTH-401); a partially signed
-// beat is refused here. A signed beat verifies against
-// the key the body presents (a first registration, a first bind, a claim),
-// else the row's bound key, through the same ±300 s window and the shared
-// replay cache as the rest of the machine face — one scheme, no second one
-// — in the machine's heartbeat lane (A2: no other party can
-// add an entry to it, so relayed traffic can never refuse a beat).
+// heartbeatProof marks a beat with none of the X-PF-* headers as unsigned, which core
+// refuses; a partly signed one is refused here. It verifies against the key the body
+// presents (a first registration, a first bind, a claim), else the row's bound key.
 //
-// The replay cache is in memory: an aihub restart forgets it, so at most one
-// ±300 s window reopens per restart (recorded in the decision record).
+// The replay cache is in memory, so an aihub restart reopens one ±300 s window.
 func (s *Server) heartbeatProof(r *http.Request, body []byte, req core.MachineHeartbeat, idn *identity) (core.HeartbeatProof, error) {
 	machineID := strings.TrimSpace(r.Header.Get(machinesign.HeaderMachineID))
 	tsRaw := strings.TrimSpace(r.Header.Get(machinesign.HeaderTimestamp))
@@ -249,12 +206,9 @@ func (s *Server) heartbeatProof(r *http.Request, body []byte, req core.MachineHe
 		return core.HeartbeatProof{}, core.Fail(api.ErrAuthUnauthorized, "",
 			"machine heartbeat signature is missing, invalid, or out of the ±%d s window", machinesign.Window)
 	}
-	// The replay key is recorded at the accepted write, not here: a refused
-	// beat must not burn it (the same signed bytes may be retried once the
-	// caller's eligibility is fixed), while an accepted one can never be
-	// replayed byte-for-byte. The commit maps the cache's verdict: a
-	// verbatim repeat answers AUTH-401, a machine over its heartbeat
-	// lane's quota answers CORE-429.
+	// The replay key is recorded at the accepted write, not here: a refused beat must
+	// not burn it, as the same signed bytes may be retried once the caller's
+	// eligibility is fixed.
 	return core.HeartbeatProof{CallerID: idn.UserID, Signed: true, KeyB64: expected,
 		Commit: func() error {
 			return replayVerdict(s.replay.Check(time.Now(), replayBucket(machineID, laneHeartbeat), machinesign.ReplayKey(sig, nonce)),

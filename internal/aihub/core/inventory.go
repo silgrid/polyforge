@@ -1,16 +1,11 @@
 package core
 
-// WI repo inventory (reference.md §2.1): the project repos one work item declares
-// it works in. It is stored as ONE JSON array of NAMES in
-// work_items.repo_inventory (NULL = no inventory): [{"name": "..."}].
-// Frozen at create — there is no UPDATE path (a changed inventory means a
-// new WI). The claim answer serves it instead of the project's full repo
-// list, so a ticket only clones the repos it declared.
+// The project repos one work item declares it works in, frozen at create: a
+// changed inventory means a new work item. Its claim clones only those.
 //
-// Only names are accepted: every URL the claiming daemon clones (with
-// the machine's git credentials) comes from projects.repos, resolved at
-// claim time — never from the filer. A client-supplied url, a subdir or
-// any other key is refused at create instead of being stored.
+// Only names are accepted. The claiming daemon clones with the machine's git
+// credentials, so every URL comes from projects.repos at claim time, never from
+// the filer; any other key is refused at create instead of being stored.
 
 import (
 	"database/sql"
@@ -21,23 +16,18 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// RepoDecl is one stored repo_inventory entry: a project repo name.
 type RepoDecl struct {
 	Name string `json:"name"`
 }
 
-// RepoInventoryInput is the create body's repo_inventory: one object
-// per entry, kept raw so every key other than name is refused by name
+// RepoInventoryInput keeps the entries raw, so a key other than name is refused
 // rather than silently dropped.
 type RepoInventoryInput []map[string]json.RawMessage
 
-// maxRepoInventory is the §4.6 cardinality bound: 1..8 entries per WI.
 const maxRepoInventory = 8
 
-// resolveRepoInventory validates a create's declared inventory against
-// the §4.6 rules: 1..8 entries, each exactly {name}, the name one of the
-// project's repos and unique. It answers the array to freeze (nil when
-// none was declared).
+// resolveRepoInventory answers the inventory to freeze, nil when none was
+// declared.
 func resolveRepoInventory(in RepoInventoryInput, projectRepos []api.ProjectRepo) ([]RepoDecl, error) {
 	if len(in) == 0 {
 		return nil, nil
@@ -81,8 +71,6 @@ func resolveRepoInventory(in RepoInventoryInput, projectRepos []api.ProjectRepo)
 	return out, nil
 }
 
-// repoInventoryJSON is the column value of a resolved inventory: NULL
-// when none was declared.
 func repoInventoryJSON(inv []RepoDecl) (any, error) {
 	if len(inv) == 0 {
 		return nil, nil
@@ -94,8 +82,6 @@ func repoInventoryJSON(inv []RepoDecl) (any, error) {
 	return string(b), nil
 }
 
-// repoInventoryOf reads a WI's frozen inventory in declaration order
-// (nil when it declared none).
 func repoInventoryOf(q queryRower, wiID string) ([]RepoDecl, error) {
 	var raw sql.NullString
 	err := q.QueryRow(`SELECT repo_inventory FROM work_items WHERE id=?1`, wiID).Scan(&raw)
@@ -108,7 +94,6 @@ func repoInventoryOf(q queryRower, wiID string) ([]RepoDecl, error) {
 	return parseInventory(raw.String)
 }
 
-// parseInventory decodes a stored inventory column ("" = none: nil).
 func parseInventory(raw string) ([]RepoDecl, error) {
 	if raw == "" {
 		return nil, nil
@@ -120,13 +105,9 @@ func parseInventory(raw string) ([]RepoDecl, error) {
 	return inv, nil
 }
 
-// claimReposTx answers the claim's task repos: the WI's inventory when
-// it declared one — each name resolved to its URL from the project's
-// repos NOW, so the clone source is always the project's record — else
-// every repo of its project (WIs filed without an inventory keep the
-// pre-§4.6 behavior). A declared name the project does not have refuses
-// the claim (CORE-409 INVENTORY_REPO_GONE; the caller's transaction
-// rolls back, the WI stays queued).
+// claimReposTx answers the claim's task repos: the declared ones, else every
+// repo of the project. A declared name the project does not have refuses the
+// claim and leaves the work item as it was.
 func claimReposTx(tx *sql.Tx, wiID, projectID string) ([]api.ProjectRepo, error) {
 	inv, err := repoInventoryOf(tx, wiID)
 	if err != nil {
@@ -152,12 +133,9 @@ func claimReposTx(tx *sql.Tx, wiID, projectID string) ([]api.ProjectRepo, error)
 	return repos, nil
 }
 
-// inventoryRepoGone reports whether a WI's frozen inventory (the raw
-// repo_inventory column) names a repo
-// that is not in inProject (the project's current repo-name set). Such a
-// WI would only draw CORE-409 INVENTORY_REPO_GONE on every claim, so the
-// ready projection leaves it out (like an unfinished blocks edge) until
-// the repo is restored or the WI is canceled.
+// inventoryRepoGone reports whether the frozen inventory names a repo not in
+// inProject. Every claim of such a work item would only be refused
+// INVENTORY_REPO_GONE, so the ready queue leaves it out until the repo is back.
 func inventoryRepoGone(raw string, inProject map[string]bool) (bool, error) {
 	inv, err := parseInventory(raw)
 	if err != nil {

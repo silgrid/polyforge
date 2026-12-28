@@ -1,23 +1,12 @@
-// shared.ts — the small Go pieces only the execution-plane verbs use
-// the lenient json.Unmarshal the verbs ignore
-// errors of, closeName, the Go time/fmt formatting the renderers need. What
-// other verbs share too (display name, waiting-for text, readValueOrStdin,
-// laneOf) is src/shared since CDEDUP.
-
 import { cli, decode, encodeDocument, OrderedObject, parseOrdered } from '@polyforge/contract/host';
 import type { RawJSON } from '@polyforge/execution';
 import { displayName } from './wi.ts';
 
-/** The text of a raw body (empty for none). */
 export function text(raw: Uint8Array | null | undefined): string {
   return raw ? Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength).toString('utf8') : '';
 }
 
-/**
- * `_ = json.Unmarshal(raw, &v)` for a struct: the decoded value, or the
- * zero struct ({}) when the body does not decode (Go's partial fill on a
- * type mismatch is not reproduced: a mismatched body reads as empty).
- */
+/** The decoded value, or {} when the body does not decode (a mismatched body reads as empty). */
 export function decodeLoose<T>(read: (source: string) => T, raw: Uint8Array | null | undefined): Partial<T> {
   try {
     const v = read(text(raw));
@@ -40,7 +29,7 @@ export function workItems(source: string): cli.WIView[] {
   return items.map(item => decode(cli.WIView, encodeDocument(item)));
 }
 
-/** A top-level JSON object of raw (null when raw is not one): the `_ = json.Unmarshal(raw, &struct{...})` reads of single fields. */
+/** null when raw is not a JSON object. */
 export function objectOf(raw: Uint8Array | null | undefined): Record<string, unknown> | null {
   try {
     const v: unknown = JSON.parse(text(raw));
@@ -50,31 +39,30 @@ export function objectOf(raw: Uint8Array | null | undefined): Record<string, unk
   }
 }
 
-/** A string field of a JSON object ("" when absent or not a string). */
+/** "" when absent or not a string. */
 export function stringField(o: Record<string, unknown> | null, key: string): string {
   const v = o?.[key];
   return typeof v === 'string' ? v : '';
 }
 
-/** Go closeName: the display name a pause/wrap answer carries (its slug), else the operator's spelling. */
+/** The slug a pause or wrap answer carries, else the operator's spelling. */
 export function closeName(raw: RawJSON, arg: string): string {
   return displayName(stringField(objectOf(raw), 'slug'), arg);
 }
 
 const ZERO_TIME_MS = Date.parse('0001-01-01T00:00:00Z');
 
-/** A time.Time as written on the wire ("" or absent = the zero time), in epoch milliseconds. */
+/** Epoch milliseconds; "" or absent = the zero time, year 1. */
 export function timeMs(v: string | Date | null | undefined): number {
   if (v === undefined || v === null || v === '') return ZERO_TIME_MS;
   return v instanceof Date ? v.getTime() : Date.parse(v);
 }
 
-/** time.Time.IsZero of a wire time. */
 export function isZeroTime(v: string | Date | null | undefined): boolean {
   return timeMs(v) === ZERO_TIME_MS;
 }
 
-/** time.Time.Format(time.RFC3339) of a wire time: the seconds, no fraction, "Z" for a zero offset (else ±hh:mm as written). */
+/** Seconds, no fraction, "Z" for a zero offset (else ±hh:mm as written). */
 export function formatRFC3339(v: string | Date | null | undefined): string {
   if (v === undefined || v === null || v === '') return '0001-01-01T00:00:00Z';
   const s = v instanceof Date ? v.toISOString() : v;
@@ -84,7 +72,7 @@ export function formatRFC3339(v: string | Date | null | undefined): string {
   return m[1]! + zone;
 }
 
-/** sort.Strings: byte-wise (UTF-8) order. */
+/** By UTF-8 bytes. */
 export function sortStrings(list: readonly string[]): string[] {
   return [...list].sort((a, b) => Buffer.compare(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8')));
 }

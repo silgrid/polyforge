@@ -1,12 +1,7 @@
 // carries: apps/station/src/faces/files.ts packages/files/src/files.ts apps/station/src/station.ts
-// The files panel's editor: GET file-preview names the whole file's version and whether the host may replace it, and
-// PUT /api/sessions/<id>/file-text?path=<relative> replaces one existing UTF-8 text file under the session's working
-// directory (files.ts writeSessionText): never a directory, a symlink, a special file, a binary or an oversized file or
-// a path outside the directory; atomically (a new inode renamed over the old one) with the old mode and owner; and only
-// while the file still has the version the editor read (If-Match), or whatever it has (If-Match: *).
 // Run as root and as a user without privileges: `setpriv --reuid=65534 --regid=65534 --clear-groups
-// --inh-caps=+dac_read_search --ambient-caps=+dac_read_search node --test test/file-edit.test.ts` (the capability only
-// lets it read this checkout; write checks stay those of the user).
+// --inh-caps=+dac_read_search --ambient-caps=+dac_read_search node --test <this file>` (the capability only lets it
+// read this checkout; write checks stay those of the user).
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -41,7 +36,7 @@ async function setup(t: TestContext, { deleted = false } = {}) {
   return { dir, workspace, cwd, id, cookie, url, fetchAll, preview, save };
 }
 
-/** The entries of a directory other than `keep`: a save leaves no temporary file behind. */
+/** A save leaves no temporary file behind. */
 async function leftovers(dir: string, ...keep: string[]) {
   return (await readdir(dir)).filter(name => !keep.includes(name));
 }
@@ -64,7 +59,6 @@ test('a preview of a whole file names its version and whether the host may repla
   assert.equal(whole.status, 200);
   assert.deepEqual(whole.json(), { path: 'notes.md', text, truncated: false, size: Buffer.byteLength(text), version: version(text), writable: true });
   assert.deepEqual((await preview('empty.txt')).json(), { path: 'empty.txt', text: '', truncated: false, size: 0, version: version(''), writable: true });
-  // Only part of the file is in hand: no version to edit it against.
   assert.deepEqual((await preview('large.txt')).json(), { path: 'large.txt', text: 'a'.repeat(maxBytes), truncated: true, size: maxBytes + 1 });
   // Root writes a file without write bits and in a folder without them; a user without privileges does not.
   assert.equal((await preview('locked.txt')).json().writable, root);
@@ -93,7 +87,6 @@ test('a save replaces the file atomically with the new text, keeping its mode, a
   assert.deepEqual([after.uid, after.gid], [before.uid, before.gid]);
   assert.equal((await held.readFile('utf8')), '#!/bin/sh\necho old\n');
   assert.deepEqual(await leftovers(cwd, 'script.sh'), []);
-  // The answer's version is what the next preview reads, so the editor saves again without reading.
   assert.equal((await preview('script.sh')).json().version, version(text));
   const again = await save('script.sh', '', version(text));
   assert.equal(again.status, 200);
@@ -117,14 +110,12 @@ test('a save against a version the file no longer has is refused with 412 and ch
   const target = join(cwd, 'shared.txt');
   await writeFile(target, 'as the editor read it');
   const read = (await preview('shared.txt')).json().version as string;
-  // The agent or a terminal writes the file meanwhile.
   await writeFile(target, 'written elsewhere');
   const stale = await save('shared.txt', 'the editor\'s text', read);
   assert.equal(stale.status, 412);
   assert.deepEqual(stale.json(), { error: 'Session file changed since it was read.' });
   assert.equal(await readFile(target, 'utf8'), 'written elsewhere');
   assert.deepEqual(await leftovers(cwd, 'shared.txt'), []);
-  // 「仍然覆盖」.
   const forced = await save('shared.txt', 'the editor\'s text', '*');
   assert.equal(forced.status, 200);
   assert.equal(await readFile(target, 'utf8'), 'the editor\'s text');
@@ -183,11 +174,9 @@ test('a save refuses paths, files and bodies it may not write, and leaves the fi
     'missing.txt', 'folder/missing.txt']) {
     assert.equal((await save(path, 'text', '*')).status, 404, path);
   }
-  // Only an existing text file within the cap is replaced: the editor never had a binary or a cut-off file whole.
   assert.equal((await save('binary.bin', 'text', '*')).status, 415);
   assert.equal((await save('invalid.txt', 'text', '*')).status, 415);
   assert.equal((await save('large.txt', 'text', '*')).status, 413);
-  // The new text: UTF-8 without control characters (tab, LF and CR are text), at most 256 KiB.
   assert.equal((await save('file.txt', Buffer.from([0x61, 0xff]), current)).status, 415);
   assert.equal((await save('file.txt', 'nul\0byte', current)).status, 415);
   assert.equal((await save('file.txt', 'escape\x1b[0m', current)).status, 415);
@@ -196,7 +185,6 @@ test('a save refuses paths, files and bodies it may not write, and leaves the fi
     headers: { cookie, origin, 'content-type': 'text/plain', 'if-match': `"${current}"`, 'transfer-encoding': 'chunked' } });
   assert.equal(chunked.status, 413);
   assert.equal((await save('file.txt', 'text', current, { 'content-type': 'application/octet-stream' })).status, 415);
-  // A save names the version it replaces, or * to replace whatever is there.
   assert.equal((await save('file.txt', 'text', undefined)).status, 428);
   for (const match of ['abc', current, `W/"${current}"`, `"${current}", "${current}"`]) {
     assert.equal((await save('file.txt', 'text', undefined, { 'if-match': match })).status, 400, match);
@@ -211,7 +199,6 @@ test('a save refuses paths, files and bodies it may not write, and leaves the fi
   assert.deepEqual((await readdir(cwd)).sort(), ['binary.bin', 'device-link', 'file.txt', 'folder', 'inner-link.txt', 'invalid.txt',
     'large.txt', 'outside-link', 'pipe', 'secret-link.txt']);
   assert.equal((await preview('file.txt')).json().version, current);
-  // The session's directory replaced by a symlink to elsewhere: the request is refused.
   await rename(cwd, join(workspace, 'moved'));
   await symlink(outside, cwd);
   await writeFile(join(outside, 'file.txt'), 'outside the session');
@@ -235,7 +222,6 @@ test('a save refuses a file the host may not replace as it was: no write permiss
   assert.equal(twin.status, 403);
   assert.equal(await readFile(join(cwd, 'twin-link.txt'), 'utf8'), 'two names');
   if (root) {
-    // Root may write both; the mode stays as it was.
     assert.equal((await save('locked.txt', 'edited', '*')).status, 200);
     assert.equal((await stat(join(cwd, 'locked.txt'))).mode & 0o7777, 0o444);
     assert.equal((await save('sealed/inner.txt', 'edited', '*')).status, 200);

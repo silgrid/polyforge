@@ -1,5 +1,3 @@
-// abortableSleep's contract: resolves when the time is up, rejects with an AbortError the moment the signal aborts
-// (an already-aborted one at once), and leaves no abort listener behind either way.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { getEventListeners } from 'node:events';

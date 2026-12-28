@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Local Android test device for the S0 spike: Redroid (Android 15 x86_64 in a container) plus a private tailnet
-# (Headscale 0.29.8 + a tsnet test host) and a direct http host, all on one Docker network. Local testing only.
+# A local Android test device: Redroid (Android 15 x86_64 in a container) plus a private tailnet (Headscale 0.29.8 and a
+# tsnet test host) and a direct http host, all on one Docker network. Local testing only. (long-ok: this is the usage text)
 #
 #   s0/redroid.sh up       load binder_linux on the host (needs a privileged throwaway container), start everything
 #   s0/redroid.sh status   containers, adb, Headscale nodes
@@ -8,14 +8,13 @@
 #
 # Env: WORK (default ~/.cache/pf286-s0; certificates, keys and binaries, secrets 0600), HEADSCALE (required by up: the
 # headscale_0.29.8 linux_amd64 binary, sha256 checked), ADB_PORT (default 15555, bound to 127.0.0.1 only), REDROID_IMAGE,
-# REDROID_PREFIX (default pf286-d26-redroid) and REDROID_NET (the lab's /24 as its first three octets, default
-# 172.31.226): a second lab beside the first takes its own prefix, /24, ADB_PORT and WORK (the e2e scripts read the same
-# lab from PF_REDROID_PREFIX, PF_REDROID_NET and ADB_PORT, e2e/run_e2e.py). REDROID_CPUS caps the device's CPUs (docker
-# run --cpus; default 0 = no cap).
-# Names: every container, the network and the /data volume start with the prefix. Nothing else is touched.
+# REDROID_PREFIX (default pf286-d26-redroid; every container, the network and the /data volume start with it),
+# REDROID_NET (the lab's /24 as its first three octets, default 172.31.226), REDROID_CPUS (docker run --cpus; default 0 =
+# no cap). A second lab beside the first takes its own prefix, /24, ADB_PORT and WORK; the e2e scripts read the same lab
+# from PF_REDROID_PREFIX, PF_REDROID_NET and ADB_PORT.
 #
-# binder_linux on this kernel is "[permanent]" (no module_exit): it cannot be rmmod'ed; it stays loaded until the host
-# reboots. It does nothing unless something opens /dev/binder* or mounts binderfs.
+# binder_linux may be "[permanent]" in the host's kernel: then it stays loaded until the host reboots. It does nothing
+# unless something opens /dev/binder* or mounts binderfs.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 WORK=${WORK:-$HOME/.cache/pf286-s0}

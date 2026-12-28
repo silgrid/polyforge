@@ -15,7 +15,6 @@ const status = (expected: number) => (error: unknown) => error instanceof PfErro
   ![token, ownValue, secretValue].some(value => error.message.includes(value));
 const blind = (value: unknown) => assert.doesNotMatch(JSON.stringify(value), /synthetic-(?:gateway-token|own-value|secret-value)-326/);
 
-/** A station HOME and state of its own: Claude's settings.json is `<home>/.claude/settings.json`. */
 async function isolated(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'pf-harness-env-'));
   const home = join(root, 'home');
@@ -65,7 +64,6 @@ test('Claude: a set or delete changes its one env entry and keeps every other ke
   assert.ok((await lstat(fx.settings)).isSymbolicLink());
   assert.equal((await stat(target)).mode & 0o777, 0o600);
 
-  // A hand-written entry is the owner's to change here too.
   const edited = service.write({ action: 'set', harness: 'claude', name: 'OWN_SECRET', value: secretValue, version: set.claude.version });
   assert.ok('claude' in edited);
   assert.deepEqual(service.write({ action: 'reveal', harness: 'claude', name: 'OWN_SECRET' }), { value: secretValue });
@@ -76,7 +74,6 @@ test('Claude: a set or delete changes its one env entry and keeps every other ke
   assert.deepEqual(await parse(target), original);
   assert.equal(await readFile(target, 'utf8'), json(original));
 
-  // The gateway's pair stays with 授权状态: never shown, never written here.
   assert.throws(() => service.write({ action: 'reveal', harness: 'claude', name: 'ANTHROPIC_AUTH_TOKEN' }), status(400));
   assert.throws(() => service.write({ action: 'set', harness: 'claude', name: 'ANTHROPIC_AUTH_TOKEN', value: 'x', version: removed.claude.version }),
     status(400));
@@ -89,7 +86,6 @@ test('Claude: a set or delete changes its one env entry and keeps every other ke
 test('Claude: a broken or foreign settings.json is never overwritten; a missing one is created private', { timeout: 30_000 }, async t => {
   const fx = await isolated(t);
   const service = createHarnessEnv({ state: fx.state });
-  // Missing: the directory and the file are created, private.
   const missing = service.read();
   assert.deepEqual(missing.claude, { version: 'missing', rows: [] });
   const created = service.write({ action: 'set', harness: 'claude', name: 'HTTPS_PROXY', value: 'http://proxy.example.invalid:3128', version: 'missing' });
@@ -161,7 +157,6 @@ test('names polyforge or the sign-in sets, bad names and bad values are refused'
   assert.throws(set('codex', 'OK'), status(400));
   assert.throws(() => service.write({ action: 'list', harness: 'pi' }), status(400));
   assert.throws(() => service.write({ action: 'set', harness: 'claude', name: 'OK', value: '1' }), status(400));
-  // At most 64 per harness.
   let version = 'missing';
   for (let index = 0; index < 64; index++) {
     const next = service.write({ action: 'set', harness: 'claude', name: `V${index}`, value: String(index), version });
@@ -204,7 +199,6 @@ test('a read carries the value of a plain variable, never of one whose name look
     { name: 'GITHUB_TOKEN' }, { name: 'db_password' }, { name: 'ANTHROPIC_BASE_URL', managed: 'gateway' },
     { name: 'ANTHROPIC_AUTH_TOKEN', managed: 'gateway' }, { name: 'PATH', managed: 'reserved' }]);
   assert.deepEqual(read.pi.rows, [{ name: 'HTTPS_PROXY', value: 'http://proxy.example.invalid:3128' }, { name: 'OPENAI_API_KEY' }]);
-  // A masked one still comes on its own 显示; a set answers the read after it the same way.
   assert.deepEqual(service.write({ action: 'reveal', harness: 'pi', name: 'OPENAI_API_KEY' }), { value: secretValue });
   const set = service.write({ action: 'set', harness: 'pi', name: 'EDITOR', value: 'vim', version: read.pi.version });
   assert.ok('pi' in set);
@@ -225,7 +219,6 @@ test('Pi: its variables are the host state\'s, private, and piVariables hands th
   assert.deepEqual(await parse(fx.piFile), { pi: { HTTPS_PROXY: 'http://proxy.example.invalid:3128', OWN_KEY: secretValue } });
   assert.deepEqual(piVariables(fx.state), { HTTPS_PROXY: 'http://proxy.example.invalid:3128', OWN_KEY: secretValue });
   assert.deepEqual(service.write({ action: 'reveal', harness: 'pi', name: 'OWN_KEY' }), { value: secretValue });
-  // Claude's file is not touched by a Pi write.
   await assert.rejects(stat(fx.settings));
 
   // A hand edit that names a reserved variable: listed as such, never handed to a Pi.

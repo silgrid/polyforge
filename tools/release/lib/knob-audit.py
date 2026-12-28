@@ -90,7 +90,7 @@ def load_registry(path):
     return rows
 
 
-# ---------------------------------------------------------------- inventory
+# inventory
 
 def product_files(root):
     for dirpath, dirnames, filenames in os.walk(root):
@@ -157,7 +157,7 @@ def inventory(registry, roots):
     return bad
 
 
-# ---------------------------------------------------------------- release artefacts: env, images
+# release artefacts: env, images
 
 def knob_names(registry, classes=RUNTIME_CLASSES):
     return {r["name"] for r in registry if r["kind"] in {"env", "build-env"} and r["class"] in classes}
@@ -230,7 +230,7 @@ def image_tar(registry, label, path):
     return config_check(registry, label, json.loads(cfg_blob).get("config"))
 
 
-# ---------------------------------------------------------------- shipped JS bundles
+# shipped JS bundles
 
 def bundle_files(target):
     if os.path.isdir(target):
@@ -276,7 +276,7 @@ def bundle(registry, label, targets):
     return bad
 
 
-# ---------------------------------------------------------------- the APK
+# the APK
 
 def build_tools():
     bt = os.environ.get("ANDROID_BUILD_TOOLS")
@@ -417,7 +417,7 @@ def apk(registry, path):
     return bad
 
 
-# ---------------------------------------------------------------- self-test (pure functions)
+# self-test (pure functions)
 
 def self_test():
     ok = True
@@ -483,7 +483,7 @@ def self_test():
     return 0 if ok else 1
 
 
-# ---------------------------------------------------------------- CLI
+# CLI
 
 def main(argv):
     if argv[:1] == ["--self-test"]:

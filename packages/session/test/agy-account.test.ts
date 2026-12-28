@@ -55,7 +55,6 @@ async function waitFor<T>(read: () => Promise<T>, until: (value: T) => boolean):
 }
 
 const gone = (pid: number) => waitFor(async () => { try { process.kill(pid, 0); return false; } catch (error) { return (error as NodeJS.ErrnoException).code === 'ESRCH'; } }, Boolean);
-/** Antigravity's default account, the only one, through the service every harness shares. */
 function accountFor(binary: string | undefined, ownerActive: (owner: string) => boolean = () => true, timeout = 10_000) {
   const accounts = createHarnessAccounts(accountProviders(() => binary, '/nonexistent'), ownerActive, timeout);
   const act = accounts.act as (harness: string, owner: string, body: Record<string, unknown>) => Promise<SignInStatus & HarnessAccounts>;
@@ -71,12 +70,11 @@ function accountFor(binary: string | undefined, ownerActive: (owner: string) => 
     close: () => accounts.close(),
   };
 }
-/** The only account: in use, and signed out of all the same. */
+/** The only account can be signed out all the same. */
 const entry = (state: AccountEntry['state'], reason?: string): AccountEntry => ({ id: 'default', name: '默认账号', state, ...(reason && { reason }),
   inUse: true, can: ['rename', ...(state === 'signed-in' ? ['sign-out' as const] : [])] });
 const closed: AccountEntry = { id: 'default', state: 'unavailable', reason: '主机未找到可用的 Antigravity。' };
 const signedOut = { accounts: [entry('signed-out')] };
-/** A running sign-in that shows the official link and asks for the code. */
 const prompted = (login: Partial<SignInStatus>) => login.link === link && login.input === true;
 
 test('status uses the login exit code, projects no output, and keeps the shared HOME clean of station secrets', async t => {

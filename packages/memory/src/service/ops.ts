@@ -1,7 +1,5 @@
-// ops.ts — memory's cross-verb ops (Go: internal/polyforge/cli/verbs_aihub.go's recall,
-// remember, memory show and redact): `pf recall`, `pf remember`, `pf memory show` and `pf memory redact` call them
-// with the CLI's OpContext, the station and the butler with their own. The checks run before any request (Go's order),
-// so a refusal sends nothing.
+// The CLI, the station and the butler call these ops, each with its own context. The checks run before any request, so
+// a refusal sends nothing.
 
 import { ERROR_CODES, parseOrdered, quote, rawMembers, replyCount, replyString, trimSpace, answerStrings, pageItems, type Op, type WorkContext } from '@polyforge/contract/host';
 import { diagnosticString, PfError, WrappedError } from '@polyforge/kernel';
@@ -10,18 +8,14 @@ import type { AihubClient } from '@polyforge/hub';
 
 type RawJSON = Buffer;
 
-/** One of memory's ops: it runs against the routed Cell's AIHub client. */
+/** It runs against the routed Cell's AIHub client. */
 type MemoryOp<I, R> = Op<I, R, AihubClient>;
 
 const bytes = (raw: Uint8Array | null): string => (raw ? Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength).toString('utf8') : '');
 
-// ---------------------------------------------------------------------------
-// recall
-// ---------------------------------------------------------------------------
 /**
- * recallTypeFilter: the --type value for the wire. A plain value (exact),
- * a trailing ".*" (prefix) or a lone "*" (all types = no filter); any
- * other "*" placement is a typo refused loudly.
+ * The --type value for the wire: exact, a trailing ".*" (prefix) or a lone "*" (all types = no filter). Any other "*"
+ * is a typo and refused.
  */
 export function recallTypeFilter(memType: string): string {
   const bad = (): Error => new Error(`recall: --type must be a plain value (e.g. experience.debug), a trailing .* prefix (e.g. experience.*), or * for all types; got ${diagnosticString(memType)}`);
@@ -36,12 +30,11 @@ export function recallTypeFilter(memType: string): string {
 }
 
 
-/** recall's input: its flags. */
 export interface RecallInput {
   project: string;
   /** the query ("" or blank = browse mode) */
   q?: string;
-  /** ranked any-term match */
+  /** any-term match, ranked */
   any?: boolean;
   /** the --type form: exact, a trailing .* prefix, or * */
   type?: string;
@@ -55,18 +48,13 @@ export interface RecallInput {
   writerKind?: string;
 }
 
-/** The checked recall: what goes on the wire. */
 export interface RecallQuery {
   browse: boolean;
   limit: number;
   memType: string;
 }
 
-/**
- * recallCheck: recall's local checks, in Go's order (nothing is sent on a
- * refusal); task = the call runs inside a task agent (whose memory face
- * at the station is search-only).
- */
+/** task: the call runs inside a task agent, whose memory face at the station is search-only. */
 export function recallCheck(input: RecallInput, task: boolean): RecallQuery {
   const browse = trimSpace(input.q ?? '') === '';
   const after = input.after ?? '';
@@ -88,15 +76,13 @@ export function recallCheck(input: RecallInput, task: boolean): RecallQuery {
   return { browse, limit, memType: recallTypeFilter(input.type ?? '') };
 }
 
-/** recall's refusal without a project (the CLI names the unbound Cell's file instead when it routes to one). */
+/** The CLI names the unbound Cell's file instead when it routes to one. */
 export const recallProjectRequired = (): Error =>
   new Error('recall: --project is required — there is no default project (polyforge#113); the routing skill derives it from the WI under discussion');
 
 /**
- * checkWriterKindConsistency: a filtered recall's answer proven against
- * the requested --writer-kind (an aihub older than the filter ignores it):
- * the first item of another kind, or of none, refuses with nothing shown;
- * an empty page passes.
+ * An aihub older than the filter ignores --writer-kind, so the answer is checked: the first item of another kind, or of
+ * none, refuses with nothing shown.
  */
 export function checkWriterKindConsistency(raw: Uint8Array | null, want: string): void {
   let items;
@@ -113,12 +99,9 @@ export function checkWriterKindConsistency(raw: Uint8Array | null, want: string)
   }
 }
 
-/** The station's memory face of a task agent (search-only). */
-
 /**
- * recall: search a project's memories (a keyword search, or browse mode
- * with no query); the server's page as is. A task agent searches through
- * the station's task memory face; anyone else through the Cell's AIHub.
+ * Without a query: browse mode. The server's page as is. A task agent searches through the station's task memory face,
+ * anyone else through the Cell's AIHub.
  */
 export const recall: MemoryOp<RecallInput, RawJSON | null> = async (ctx, input) => {
   const task = ctx.identity.task !== '';
@@ -140,11 +123,6 @@ export const recall: MemoryOp<RecallInput, RawJSON | null> = async (ctx, input) 
   return raw;
 };
 
-// ---------------------------------------------------------------------------
-// remember
-// ---------------------------------------------------------------------------
-
-/** remember's input: its flags and the content. */
 export interface RememberInput {
   project: string;
   type: string;
@@ -161,16 +139,14 @@ export interface RememberInput {
   idempotencyKey?: string;
 }
 
-/** remember's refusal without a project. */
 export const rememberProjectRequired = (): Error => new Error('remember: --project is required — there is no default project (polyforge#113)');
 
-/** rememberCheck: --type required, then the --related ids (both before any request). */
 export function rememberCheck(input: Pick<RememberInput, 'type' | 'related'>): string[] {
   if (trimSpace(input.type) === '') throw new Error('remember: --type is required (e.g. experience.debug)');
   return relatedMemoryIDs(input.related ?? '');
 }
 
-/** relatedMemoryIDs: --related split ("" = none); every element must be a memory id (mem_…) with no whitespace anywhere. */
+/** "" = none; every element must be a memory id (mem_…) without whitespace. */
 export function relatedMemoryIDs(list: string): string[] {
   if (list === '') return [];
   const ids = list.split(',');
@@ -182,7 +158,6 @@ export function relatedMemoryIDs(list: string): string[] {
   return ids;
 }
 
-/** remember: store one memory (POST /api/v1/memories); the server's body. */
 export const remember: MemoryOp<RememberInput, RawJSON | null> = async (ctx, input) => {
   const related = rememberCheck(input);
   if (input.project === '') throw rememberProjectRequired();
@@ -195,10 +170,6 @@ export const remember: MemoryOp<RememberInput, RawJSON | null> = async (ctx, inp
   if ((input.idempotencyKey ?? '') !== '') body.idempotency_key = input.idempotencyKey;
   return ctx.hub.createMemory(body);
 };
-
-// ---------------------------------------------------------------------------
-// memory show / redact
-// ---------------------------------------------------------------------------
 
 // The task face forwards the original metadata, including whitespace and large integer literals.
 function metadata(text: string): string | undefined {
@@ -219,9 +190,8 @@ function metadata(text: string): string | undefined {
 }
 
 /**
- * readMemory: one memory by id — a task agent through the station's task
- * memory face, anyone else from the Cell's AIHub (metadata, then the body
- * from ?format=content: two requests).
+ * A task agent reads through the station's task memory face; anyone else from the Cell's AIHub in two requests, the
+ * metadata and then the body (?format=content).
  */
 export async function readMemory(ctx: WorkContext<AihubClient>, id: string): Promise<{ meta: RawJSON | null; body: Buffer }> {
   if (ctx.identity.task === '') {
@@ -242,9 +212,8 @@ export async function readMemory(ctx: WorkContext<AihubClient>, id: string): Pro
 }
 
 /**
- * memoryJSONWithContent: the server's metadata JSON, verbatim, with one
- * CLI-added top-level "content" string (the full body) inserted before its
- * closing brace; a non-object metadata body is a loud contract failure.
+ * The server's metadata JSON verbatim, with one top-level "content" string (the full body) inserted before its closing
+ * brace.
  */
 export function memoryJSONWithContent(metaRaw: Uint8Array | null, content: Uint8Array): Buffer {
   const esc = quote(content);
@@ -256,7 +225,7 @@ export function memoryJSONWithContent(metaRaw: Uint8Array | null, content: Uint8
   throw new Error('memory show: metadata is not a JSON object (unexpected server response)');
 }
 
-/** memoryMetaView: the show header's decode of the memory metadata (unknown fields ignored). */
+/** Unknown fields are ignored. */
 export interface MemoryMetaView {
   id?: string;
   type?: string;
@@ -273,7 +242,6 @@ export interface MemoryMetaView {
 const rawText = (v: unknown): string => (v && typeof v === 'object' && 'text' in v ? String((v as { text: unknown }).text) : '');
 const byteOrder = (a: string, b: string): number => Buffer.compare(Buffer.from(a), Buffer.from(b));
 
-/** decodeMemoryMeta: the show header's decode of the metadata (a body that is not one is a loud failure). */
 export function decodeMemoryMeta(meta: Uint8Array | null): MemoryMetaView {
   try {
     const view: MemoryMetaView = {};
@@ -301,10 +269,8 @@ export function decodeMemoryMeta(meta: Uint8Array | null): MemoryMetaView {
 }
 
 /**
- * memoryWriterLine: the writer of the show header — the kind with its
- * valued details, "kind (k=v, ...)", keys sorted, strings bare, anything
- * else as the server's JSON text; a null or "" detail is not listed; "-"
- * on a row written before the writer columns existed.
+ * "kind (k=v, ...)", keys sorted, strings bare, anything else as the server's JSON text; a null or "" detail is left
+ * out. "-" on a row written before the writer columns existed.
  */
 export function memoryWriterLine(kind: string | null | undefined, details: unknown): string {
   if (kind === null || kind === undefined) return '-';
@@ -334,15 +300,15 @@ export function memoryWriterLine(kind: string | null | undefined, details: unkno
   return parts.length === 0 ? kind : `${kind} (${parts.join(', ')})`;
 }
 
-/** defaultMemoryShowCap: the human-mode body cap, 256 KiB (--max-bytes 0 lifts it; --json is never capped). */
+/** --max-bytes 0 lifts it; --json is never capped. */
 export const defaultMemoryShowCap = 262144;
 
-/** memory redact inside a task agent: DAEMON-403 (a task reads memories only). */
+/** A task reads memories only. */
 export function redactRefusal(taskID: string): PfError {
   return new PfError(ERROR_CODES.ErrDaemonForbidden, `pf memory redact refused inside a task agent: a task reads memories (\`pf recall\`, \`pf memory show\`) only; redaction is a human session's write (PF_TASK_ID=${taskID} is set — unset it if this is not a task)`);
 }
 
-/** memoryRedact: soft-delete one memory by id (author or admin; irreversible); the server's body. */
+/** Soft-deletes; author or admin only, irreversible. */
 export const memoryRedact: MemoryOp<{ id: string }, RawJSON | null> = async (ctx, input) => {
   if (ctx.identity.task !== '') throw redactRefusal(ctx.env.PF_TASK_ID ?? '');
   const id = encodeURIComponent(input.id).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase())

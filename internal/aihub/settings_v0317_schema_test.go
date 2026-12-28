@@ -1,8 +1,5 @@
 package aihub
 
-// settings_v0317_schema_test.go — the project settings window through the
-// built-in AIHub's executor and the older-pf schema gate.
-
 import (
 	"slices"
 	"strings"

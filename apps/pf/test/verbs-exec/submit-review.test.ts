@@ -1,5 +1,3 @@
-// `pf submit` before and after the plan review: what it refuses without touching the ticket, and the doors that take a
-// ticket without one (--session, --adopt-capsule, a lane that requires no acceptance).
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

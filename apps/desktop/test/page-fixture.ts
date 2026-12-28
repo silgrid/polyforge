@@ -1,5 +1,3 @@
-// What the browser specs share: signing in, an HTTPS fixture host that answers some routes itself, and the check that a
-// settings page fits its width.
 import { once } from 'node:events';
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http';
 import type { Server } from 'node:https';
@@ -12,8 +10,8 @@ import { settingsDialog } from './settings-nav.ts';
 import { createFixture, fixtureAssets } from './fixture.mjs';
 
 /**
- * Signs this browser in with one request, without the sign-in form, and opens the page. `origin`: another host than the
- * slot's fixture server. `ready: false` for a page that opens on a restored session instead of 「选择会话」.
+ * Signs this browser in with one request, without the sign-in form. `origin`: another host than the slot's fixture server.
+ * `ready: false` for a page that opens on a restored session instead of 「选择会话」.
  */
 export async function signIn(page: Page, { origin = '', password = 'fixture-secret', ready = true } = {}) {
   expect((await page.request.post(`${origin}/api/web-auth`, { data: { password } })).ok()).toBe(true);
@@ -29,16 +27,15 @@ export function json(response: ServerResponse, body: unknown, status = 200, head
 export type FixtureRequest = {
   url: URL;
   origin: string;
-  /** The browser is signed in. */
   authenticated: boolean;
-  /** Throws the 401 of a browser that is not. */
+  /** Throws the 401 of a browser that is not signed in. */
   verify: () => void;
 };
 
 /**
- * The fixture host over HTTPS for a spec file's tests, on a port the system picks; its `origin` is set before they run.
- * `serve` answers the spec's own routes and returns false for a request that is not one of them, which the fixture then
- * answers. What it throws is answered as the host does: an HttpError with its status and extra fields, else a 500.
+ * The fixture host over HTTPS on a port the system picks; its `origin` is set before the tests run. `serve` answers the
+ * spec's own routes and returns false for a request that is not one of them. What it throws is answered as the host does:
+ * an HttpError with its status and extra fields, else a 500.
  */
 export function tlsFixture(serve: (request: IncomingMessage, response: ServerResponse, at: FixtureRequest) => unknown) {
   const fixture = { origin: '' };
@@ -74,10 +71,7 @@ export function tlsFixture(serve: (request: IncomingMessage, response: ServerRes
   return fixture;
 }
 
-/**
- * Nothing on the open settings page sticks out sideways or scrolls sideways, the page or anything in it: at the window's
- * size, or at `at`, the window then put back.
- */
+/** Neither the page nor anything in it sticks out or scrolls sideways, at the window's size or at `at`, the window then put back. */
 export async function expectFits(page: Page, name?: string, at?: { width: number; height: number }) {
   const before = page.viewportSize()!;
   if (at) await page.setViewportSize(at);

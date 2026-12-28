@@ -1,7 +1,5 @@
 // carries: packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/RunCards.tsx, packages/ui/src/execution/QueueTab.tsx, packages/ui/src/execution/TicketConversation.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/useSessionPane.tsx, apps/desktop/test/run-world.ts, packages/ui/src/execution/RunFlyout.tsx, packages/ui/src/execution/run-client.ts, packages/ui/src/execution/**, packages/ui/src/workspace/StepSettings.tsx, packages/ui/src/execution/butler-client.ts, packages/ui/src/execution/run-pane.css, packages/ui/src/kit/model-controls.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/test/butler-fixture.mjs, packages/ui/src/workitem/WorkItemParts.tsx
-// 运行态 on a desktop: the top bar's count of what waits for the owner, the cards of the running tickets, which one's
-// conversation stands under them, a filter per project, and 「队列」 with the tickets that have not run. The fake host answers
-// the butler and run routes (test/butler-fixture.mjs); run-world.ts builds tickets in any state.
+// The fake host answers the butler and run routes (test/butler-fixture.mjs); run-world.ts builds tickets in any state.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
@@ -95,7 +93,6 @@ test('the running cards and a filter per project; the conversation under them st
   expect((await tabs.boundingBox())!.y).toBeLessThan((await cards.locator('.run-strip').first().boundingBox())!.y);
   await expect(tabs.getByRole('button')).toHaveText(['全部 4', 'polyforge 3', 'sandbox 1']);
 
-  // A project tab only filters the cards.
   const all = tabs.getByRole('button', { name: /^全部/ });
   await expect(all).toHaveAttribute('aria-pressed', 'true');
   await tabs.getByRole('button', { name: /^sandbox/ }).click();
@@ -193,7 +190,7 @@ test('队列页签：六种状态分四段，照主机的顺序，各有自己�
   const buttons = (ref: string) => queueCard(page, ref).locator('.desktop-button');
   await expect(queueCard(page, 'polyforge#610')).toHaveText(/没跑起来.*主机已暂停/);
   await expect(buttons('polyforge#610')).toHaveText(['重试']);
-  // The reason names one of the two it waits for.
+  // This ticket waits for two others; the reason names one.
   await expect(queueCard(page, 'polyforge#611').locator('p')).toHaveText(['前置票还没完成：polyforge#610', '等 polyforge#612 完成']);
   await expect(queueCard(page, 'sandbox#90').locator('p')).toHaveText(['正在开跑']);
   await expect(buttons('polyforge#611')).toHaveCount(0);
@@ -222,7 +219,6 @@ test('队列页签：六种状态分四段，照主机的顺序，各有自己�
   await expect(filter.getByRole('button', { name: /^sandbox/ })).toHaveAttribute('aria-pressed', 'true');
 });
 
-/** Drags the right panel's edge until the panel is `width` wide. */
 async function panelWidth(page: Page, width: number) {
   const handle = page.getByRole('separator', { name: '调整右栏宽度', exact: true }), box = (await handle.boundingBox())!;
   const x = box.x + box.width / 2, y = box.y + box.height / 2, now = Number(await handle.getAttribute('aria-valuenow'));
@@ -243,7 +239,6 @@ test('the confirm buttons sit beside the ticket number', async ({ page }) => {
       const { card, title, number, tags, acts } = await headOf(queueCard(page, ref));
       const at = `${ref} at ${width}`;
       expect(acts, at).toHaveLength(buttons);
-      // On one line, at the card's right edge, above the title: no row of their own under it.
       expect(new Set(acts.map(act => act.top)).size, at).toBe(1);
       expect(Math.abs(card.right - acts.at(-1)!.right - 13), at).toBeLessThanOrEqual(1);
       for (const act of acts) {
@@ -320,7 +315,6 @@ test('草稿灰底虚线、排队淡黄、没跑起来红、运行淡绿：三�
       const hovered = await painted(card);
       expect(hovered.background, `${theme} ${kind} hover`).not.toBe(kinds[kind]!.background);
       expect(hovered.contrast, `${theme} ${kind} hover text`).toBeGreaterThanOrEqual(4.5);
-      // One ground for the whole card: its button lays none over it.
       await expect(card.locator('.queue-card-open')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     }
     for (const [kind, { contrast }] of Object.entries(kinds)) expect(contrast, `${theme} ${kind} text`).toBeGreaterThanOrEqual(4.5);
@@ -365,7 +359,7 @@ test('「确认并开跑」连按只提交一次，成功后在排队中；被�
 
 test('做完的票在「等你核对」：写明已经做完，没有「开跑」；红数算上它', async ({ page }) => {
   await openWorld(page, { ...queueWorld(), cards: queueCards().filter(card => card.wi === 'wi_check') });
-  // It alone is reason enough for the panel to open at the queue.
+  // A ticket waiting for the owner's check is alone reason enough for the panel to open at the queue.
   await expect(tabOf(page, /^队列/)).toHaveAttribute('aria-selected', 'true');
   await expect(tool(page).locator('.shell-tool-attention-count')).toHaveText('1');
   await expect(tabOf(page, /^队列/).getByLabel('1 张等你核对、等你确认或没跑起来')).toHaveText('1');
@@ -532,7 +526,7 @@ test('被拒的原因随票走：票后来变了，或者关掉面板，就不�
     await read;
   };
   await refuse();
-  // Nothing changed, another project is looked at: it stays.
+  // Nothing changed, so looking at another project does not move it.
   const filter = region(page).getByRole('group', { name: '按项目筛选卡片' });
   await filter.getByRole('button', { name: /^sandbox/ }).click();
   await filter.getByRole('button', { name: /^全部/ }).click();
@@ -622,14 +616,14 @@ test('打开停在哪个页签：有卡住的在运行态，否则有等你的�
   await open(/#500/);
   await on(/^运行态/);
   await expect(cardOf(page, 'polyforge#500')).toHaveAttribute('aria-pressed', 'true');
-  // Its project was filtered out.
+  // The ticket's project was filtered out.
   await page.getByRole('button', { name: '工单入口', exact: true }).click();
   await open(/#611/);
   await on(/^队列/);
   await expect(region(page).getByRole('button', { name: /^polyforge#611/ })).toBeInViewport();
   const flyout = page.getByRole('dialog', { name: '运行详情 polyforge#611' });
   await expect(flyout).toBeVisible();
-  // It started meanwhile: its number opens its own conversation, and its detail does not come back by itself.
+  // The ticket started meanwhile: its number opens its own conversation, and its detail does not come back by itself.
   cards = [...running, { ...queueCards()[1], status: 'running', group: 'running', reason: undefined }];
   await broadcast(page);
   await expect(flyout).toHaveCount(0);
@@ -733,7 +727,7 @@ test('面板关着时也订阅三类事件，其余变化每 60 秒定时重读�
   });
   expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
   await signIn(page);
-  // At this width the panel opens on its own; close it, the top bar keeps counting.
+  // At this width the panel opens on its own; closed, the top bar keeps counting.
   if (await tool(page).getAttribute('aria-expanded') === 'true') await tool(page).click();
   await expect(page.getByRole('complementary', { name: '运行态', exact: true })).toBeHidden();
   await expect(tool(page).locator('.shell-tool-attention-count')).toHaveText('1');
@@ -940,7 +934,6 @@ test('设置读不了的项目：两个页签都有它的标签和原因，没�
     await expect(cards.getByRole('status').filter({ hasText: down }).getByRole('button')).toHaveCount(0);
     await expect(cards.getByRole('status').filter({ hasText: unknown })).toBeVisible();
     await shot(page, info, `unread-${name === '运行卡片' ? 'run' : 'queue'}-1280`);
-    // A tab shows its own project's line only.
     await tabs.filter({ hasText: 'sandbox' }).click();
     await expect(cards.locator('.run-unread')).toHaveCount(0);
     await tabs.filter({ hasText: '全部' }).click();
@@ -1064,7 +1057,6 @@ test('票管家在没看着时换代：再点开那张票，没发出的字搬�
   await butlerIs(page, state, { generation: 2, sessionId: 'butler-wi_b' });
   await cardOf(page, 'polyforge#500').click();
   await expect(composer(page)).toHaveValue('打了一半');
-  // And with the panel closed.
   await tool(page).click();
   await expect(pane(page)).toBeHidden();
   await butlerIs(page, state, { generation: 3, sessionId: 'butler-wi_c' });

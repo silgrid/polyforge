@@ -1,7 +1,5 @@
 #!/usr/bin/env node
-// A Node stand-in for Pi that records the launch facts this suite checks (argv, selected environment, cwd and
-// readable marker files) and speaks the small RPC protocol the host expects. It never contacts a provider or
-// reads credentials.
+// A stand-in for Pi that records the launch facts the suite checks. It never contacts a provider or reads credentials.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';

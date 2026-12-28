@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# The forced command vm/files/pf-channel-ssh: every allowed command reaches pf-channel (or rrsync) with exactly the
-# expected argv; everything else is refused with exit 2 and reaches nothing. Runs a copy whose two program paths point
-# at recorders, under dash (Ubuntu's /bin/sh). Exit 0 = every case passes.
+# The forced command vm/files/pf-channel-ssh: every allowed command reaches pf-channel (or rrsync) with exactly the expected argv,
+# everything else exits 2 and reaches nothing. A copy with recorders as its two programs, under dash (Ubuntu's /bin/sh).
 # Single quotes are meant: the recorders and the refused commands must reach the forced command unexpanded.
 # shellcheck disable=SC2016
 set -uo pipefail

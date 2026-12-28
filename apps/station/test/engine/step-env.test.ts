@@ -1,10 +1,6 @@
-// A step process on a native host reaches the host's own engine and configuration, never the
-// account's: the station is assembled from the state directories named by the environment
-// (POLYFORGE_DATA_DIR=<state>/engine, POLYFORGE_CONFIG_DIR=<state>/config, no launch flag pointing
-// anywhere), and the dispatch hands the step PF_DAEMON_SOCKET (<state>/engine/daemon.sock) and
-// POLYFORGE_CONFIG_DIR (<state>/config) — stepEnv strips every inherited POLYFORGE_*, so the
-// dispatch must carry them. A stand-in Pi (the session-script fixture) writes what it was handed
-// into the capsule; the assertion reads it back.
+// A step on a native host reaches the host's own engine and configuration, never the account's. stepEnv strips every
+// inherited POLYFORGE_*, so the dispatch itself must carry PF_DAEMON_SOCKET and POLYFORGE_CONFIG_DIR. A stand-in Pi
+// writes what it was handed into the capsule.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -80,7 +76,7 @@ project.demo.hub = "default"
     return doc;
   }
   const queued = await call(`/jobs/${encodeURIComponent(item.slug)}/claim`, {});
-  // a step session's working directory is its capsule, where the stand-in writes its launch record
+  // A step session's working directory is its capsule.
   const launches = join(queued.capsule_path, 'launches');
   await call('/run/start', { wi: item.slug });
   const ended = Promise.withResolvers<void>();

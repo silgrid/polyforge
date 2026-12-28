@@ -1,21 +1,15 @@
-// The workspace index read and its retry : one read per connection, reread after an
-// operation changed the workspaces or a Cell, and again once the page's connection is back after one read got no
-// answer. The shell and the data views (kit/ScopePicker.tsx useScope) share it; the views read their own data again on `revision`.
+// The shell and the data views (kit/ScopePicker.tsx useScope) share this read; the views read their own data again on `revision`.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Transport, WorkspaceIndex } from '@polyforge/contract';
 import { errorText } from '@polyforge/contract';
 import { call, connectionLost, useAfterOutage } from '@polyforge/ui/kit/browser';
 
-/**
- * The workspace index of one connection; `index` stays while a reread runs or fails. `lost`: the last read got no answer
- * (the connection bar says so); it goes again once the connection is back.
- */
+/** `index` stays while a reread runs or fails. `lost`: the last read got no answer; it goes again once the connection is back. */
 export type WorkspaceRead = { key: string; index?: WorkspaceIndex; error?: string; lost?: true; loading: boolean };
 
 /**
- * Reads the workspace index of the connection `connectionKey`; `changed` after an operation that changed the
- * workspaces or a Cell. A later read that supersedes this one still carries the change. A read that got no answer
- * reads again once the page's connection is back (useAfterOutage), with the recovery count it began with.
+ * `changed` after an operation that changed the workspaces or a Cell; a later read that supersedes this one still carries
+ * the change.
  */
 export function useWorkspaceRead(transport: Transport, connectionKey: string | undefined) {
   const [read, setRead] = useState<WorkspaceRead>();
@@ -61,7 +55,6 @@ export function useWorkspaceRead(transport: Transport, connectionKey: string | u
     if (connectionKey) void load(connectionKey);
   }, [connectionKey, load]);
 
-  // A read that got no answer reads again once the connection is back.
   const lostKey = read?.lost ? read.key : undefined;
   useEffect(() => {
     if (lostKey && lostKey === connectionKey) void load(lostKey);
@@ -74,16 +67,13 @@ export function useWorkspaceRead(transport: Transport, connectionKey: string | u
     take(key, index, true);
   }, [take]);
 
-  /** Drops the read (a disconnect): the connection's next read starts clean. */
   const reset = useCallback(() => {
     ++request.current;
     setRead(undefined);
   }, []);
 
   return {
-    /** The connection's own read, `undefined` while it is not the connection's. */
     state: read?.key === connectionKey && connectionKey !== undefined ? read : undefined,
-    /** What the data views read again on: the index or a Cell's projects changed. */
     revision,
     load,
     take,

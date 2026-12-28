@@ -7,12 +7,12 @@ import type { Drafts } from './drafts.ts';
 
 type Data = Record<string, unknown>;
 
-const textMaxBytes = 16 * 1024; // internal/common/api/messaging.go
-const groupNameBytes = 128; // AIHub: a group name of at most 128 bytes
-const groupMaxMembers = 64; // AIHub: at most 64 members, the creator included
+const textMaxBytes = 16 * 1024; // AIHub's bound
+const groupNameBytes = 128; // AIHub's bound
+const groupMaxMembers = 64; // AIHub's bound, the creator included
 const historyLimit = 50;
-// One listing refreshes at most this many stale previews; the rest keep their
-// cached preview (or none) until a later listing.
+// One listing refreshes at most this many stale previews; the rest keep their cached one (or none) until a later
+// listing.
 const previewFetchLimit = 12;
 const previewConcurrency = 4;
 const previewChars = 80;
@@ -122,7 +122,7 @@ function gone(result: unknown): boolean {
   return declined(result) && (result.code === 'CORE-404' || result.code === 'AUTH-403');
 }
 
-/** A group write pf declined (it wrote nothing), as the route answers it with pf's own text; any other outcome is none. */
+/** pf wrote nothing, so the route answers with its own text; undefined for any other outcome. */
 function groupRefusal(result: unknown): PfError | undefined {
   if (!declined(result) || !result.reason()) return;
   return new PfError(`HTTP-${pfStatus(result)}`, result.reason(), new GoRawJSON(JSON.stringify({
@@ -130,7 +130,7 @@ function groupRefusal(result: unknown): PfError | undefined {
   })));
 }
 
-/** pf's answer as a JSON object; undefined for anything else (a refusal, an answer of another shape). */
+/** Undefined for a refusal or an answer of another shape. */
 function answer(result: unknown): Data | undefined {
   return result instanceof Error ? undefined : record(result);
 }
@@ -170,7 +170,6 @@ function withoutSeq({ seq: _seq, from: _from, ...message }: Sequenced): Message 
   return message;
 }
 
-/** The head of a message, on one line. */
 export function headOf(text: string): string {
   const chars = Array.from(text.replace(/\s+/g, ' ').trim());
   return chars.length > previewChars ? `${chars.slice(0, previewChars).join('')}…` : chars.join('');
@@ -187,7 +186,7 @@ async function eachLimited<T>(items: T[], limit: number, work: (item: T) => Prom
   }));
 }
 
-/** A group row of `pf msg list` / `msg group create` the owner is a member of. */
+/** Only one the owner is a member of. */
 function groupRow(row: Data, owner: string): Group | undefined {
   const { members } = row;
   const name = label(row.name);
@@ -205,7 +204,6 @@ function groupRow(row: Data, owner: string): Group | undefined {
   return { id: row.id, kind: 'group', name, members: members as string[], memberNames, createdBy: row.created_by, unread };
 }
 
-/** A direct row the owner is one of the two members of. */
 function directRow(row: Data, owner: string): Direct | undefined {
   // The upstream listing may include non-member conversations when the operator is a Hub admin.
   if (row.kind !== 'direct' || !token(row.id, conversationId)
@@ -218,7 +216,7 @@ function directRow(row: Data, owner: string): Direct | undefined {
   return { id: row.id, kind: 'direct', peer, name: names && Object.hasOwn(names, peer) ? label(names[peer]) : '', unread };
 }
 
-/** AIHub's own checks of a message's images, before it is asked: how many, how large, and that the bytes are of the type named. */
+/** AIHub's own checks, made before it is asked. */
 function validImages(images: unknown): SentImage[] {
   const oversized = () => new PfError('HTTP-413', imagesOversized), invalid = () => new PfError('HTTP-400', imagesInvalid);
   if (!Array.isArray(images)) throw invalid();
@@ -256,7 +254,7 @@ function validRead(input: Data): number {
   return seq;
 }
 
-/** The people a group write names: distinct, and fewer than a group holds, for its creator is in it. */
+/** Distinct, and fewer than a group holds: its creator is in it. */
 function validMembers(members: unknown): members is string[] {
   return Array.isArray(members) && members.length >= 1 && members.length < groupMaxMembers &&
     members.every(member => token(member, userId)) && new Set(members).size === members.length;
@@ -271,16 +269,15 @@ function validGroup(input: Data): { name: string; members: string[] } {
   return { name: name.trim(), members };
 }
 
-/** One Cell's team messages: its own identity, previews and in-flight sends. */
+/** Each Cell has its own identity, previews and in-flight sends. */
 function createTeamCell(hub: TeamHub) {
   const sends = new Set<string>();
 
   const { history } = hub;
 
   /**
-   * The owner: the user the Cell's AIHub key answers for (`pf whoami`, as the projects page reads it). Not the local
-   * user_id — a Cell added in Settings has none, and where one is set and names someone else, the key's user is who
-   * AIHub sends and lists as.
+   * The user the Cell's AIHub key answers for (`pf whoami`), as whom AIHub sends and lists. Not the local user_id: a
+   * Cell added in Settings has none, and one that is set may name someone else.
    */
   const readOwner = hub.who;
 
@@ -322,9 +319,8 @@ function createTeamCell(hub: TeamHub) {
     return { owner, conversations, conversation: conversations.find(c => c.id === id) };
   }
 
-  // Messages are append-only, so a conversation's newest message changes only
-  // when its last_seq moves past the cached one. Entries for conversations that
-  // leave the listing are dropped, which bounds the cache by the listing.
+  // Messages are append-only: a conversation's newest message changes only when its last_seq moves past the cached one.
+  // Entries that leave the listing are dropped, which bounds the cache.
   const previews = new Map<string, Preview & { seq: number }>();
 
   async function attachPreviews(target: Target, owner: string, conversations: Listed[]): Promise<Conversation[]> {
@@ -350,8 +346,7 @@ function createTeamCell(hub: TeamHub) {
     });
   }
 
-  // The project face lists the members of the Cell's projects in the request's
-  // scope (`pf projects get`); `pf projects list` is admin-only upstream.
+  // Read per project of the request's scope (`pf projects get`): `pf projects list` is admin-only upstream.
   let projectCache: { key: string; at: number; projects: Project[] } | undefined;
 
   async function readProjects(target: Target, owner: string): Promise<Project[] | undefined> {
@@ -399,8 +394,7 @@ function createTeamCell(hub: TeamHub) {
       const conversations = rows && await attachPreviews(target, owner, rows);
       verify();
       const unavailable = [!contacts && contactsUnavailable, !conversations && conversationsUnavailable].filter(Boolean).join('');
-      // Members are listed only as known human contacts: the project face also
-      // carries machine users, which are not message addresses.
+      // Only known human contacts: a project's members include machine users, which are not message addresses.
       const known = new Set((contacts ?? []).map(contact => contact.id));
       return {
         owner, contacts: contacts ?? [], conversations: conversations ?? [],
@@ -410,9 +404,10 @@ function createTeamCell(hub: TeamHub) {
       };
     },
 
-    /** Reads the newest page without side effects. `newestSeq` is the newest
-     * sequence shown, which the client acknowledges through `markRead` when
-     * the owner actually opens the conversation. */
+    /**
+     * Without side effects: the client acknowledges `newestSeq`, the newest sequence shown, through `markRead` when the
+     * owner actually opens the conversation.
+     */
     async show(target: Target, id: string, verify: Verify) {
       const { owner, conversation } = await listed(target, id, verify);
       if (!conversation) throw new PfError('HTTP-404', conversationMissing);
@@ -447,8 +442,7 @@ function createTeamCell(hub: TeamHub) {
       return { messages: messages.map(withoutSeq), unread: conversation.unread, ...(newest ? { newestSeq: newest.seq } : {}) };
     },
 
-    /** The owner opened the conversation: acknowledge exactly the sequence it
-     * showed (`pf msg ack --seq`), never a later unseen one. */
+    /** Acknowledges exactly the sequence the owner was shown, never a later unseen one. */
     async markRead(target: Target, id: string, seq: number, verify: Verify) {
       const { conversation } = await listed(target, id, verify);
       if (!conversation) throw new PfError('HTTP-404', conversationMissing);
@@ -510,8 +504,8 @@ function createTeamCell(hub: TeamHub) {
         if ('conversation' in input && gone(result)) dropGroup(input.conversation);
         const raw = answer(result);
         const id = raw?.conversation_id;
-        // The send receipt has no recipient field, so pin it to the known conversation:
-        // the group, or the direct one with the recipient (a new one when none is listed).
+        // The send receipt has no recipient field, so pin it to the known conversation: the group, or the direct one
+        // with the recipient (a new one when none is listed).
         const pinned = 'to' in input
           ? (!existing || existing.id === id) && !conversations?.some(c => c.id === id && !(c.kind === 'direct' && c.peer === input.to))
           : existing?.id === id;
@@ -549,7 +543,7 @@ function createTeamCell(hub: TeamHub) {
       throw gone(result) ? new PfError('HTTP-404', imageGone) : new PfError('HTTP-502', imageDeleteUnknown, unknownOutcome);
     },
 
-    /** `pf msg group create`: the owner creates the group and is its first member. */
+    /** The owner creates it and is its first member. */
     async createGroup(target: Target, input: { name: string; members: string[] }, verify: Verify) {
       const { owner } = await readOwner(target);
       verify();
@@ -563,7 +557,7 @@ function createTeamCell(hub: TeamHub) {
       throw groupRefusal(result) ?? new PfError('HTTP-502', createUnknown, unknownOutcome);
     },
 
-    /** `pf msg group delete`: only the group's creator deletes it, its messages included. */
+    /** Only its creator deletes it, its messages included. */
     async deleteGroup(target: Target, id: string, verify: Verify) {
       await ownGroup(target, id, verify, '删除群聊');
       const result = await hub.remove(target, id);

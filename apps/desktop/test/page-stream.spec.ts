@@ -4,8 +4,8 @@ import type { Locator, Page, Request } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 import { goToSettings } from './settings-nav.ts';
 
-// The fixture is plain HTTP/1.1: the browser opens at most six connections to it, so four watched panes and two
-// terminals must not take six long-lived requests and stall every other request; each window holds one event stream.
+// Over plain HTTP/1.1 the browser opens at most six connections to one host: four watched panes and two terminals must
+// not take six long-lived requests, or every other request stalls. Each window holds one event stream.
 
 const panes = (page: Page) => page.locator('.conversation-pane');
 const selected = (page: Page) => page.locator('.conversation-pane[data-selected="true"]');
@@ -50,9 +50,8 @@ const describe = (rows: Record<string, Channel>[]) => rows.map(channels => Objec
   .sort((a, b) => a.length - b.length);
 
 /**
- * The page as a browser shows it over plain HTTP on another address than loopback (no secure context): no
- * crypto.randomUUID, no navigator.clipboard, isSecureContext false. What document.execCommand('copy') copies is kept
- * in window.__copied.
+ * Plain HTTP on another address than loopback is no secure context: no crypto.randomUUID, no navigator.clipboard,
+ * isSecureContext false. window.__copied holds what document.execCommand('copy') copies.
  */
 async function insecureContext(page: Page) {
   await page.addInitScript(() => {
@@ -87,7 +86,7 @@ test('outside a secure context (plain HTTP on another address) the page signs in
   await reply.getByRole('group', { name: '消息操作' }).getByRole('button', { name: '复制', exact: true }).click();
   await expect(reply.getByRole('group', { name: '消息操作' }).getByRole('button', { name: '已复制', exact: true })).toBeVisible();
   expect(await copiedTexts(page)).toEqual(['Pi 历史回答']);
-  // Sending watches the session over the page's stream (its channel id from randomUuid); the reply streams in.
+  // Sending watches the session over the page's stream (its channel id from randomUuid).
   const watched = page.waitForRequest(r => r.method() === 'POST' && /^\/api\/stream\/[\w-]+\/watch$/.test(new URL(r.url()).pathname));
   await run(selected(page), '非安全上下文里发送');
   await watched;
@@ -139,7 +138,7 @@ test('four watched panes and two terminals in two windows hold one event stream 
   await expect.poll(async () => describe(await streams(page))).toEqual([['topic drafts', 'topic host', 'topic mailbox/owner']]);
   expect(opened).toHaveLength(1);
 
-  // Four panes, each running a turn, so each watches its session.
+  // Only a session that runs a turn is watched.
   const names = ['Pi 历史', 'Claude 历史', '额外一', '额外二'];
   for (const [index, name] of names.entries()) {
     if (index) await split(selected(page));
@@ -149,10 +148,10 @@ test('four watched panes and two terminals in two windows hold one event stream 
   await expect(panes(page)).toHaveCount(4);
   const shell = await startTerminal(page);
 
-  // A second window of the same browser (an idle, read-only session): its own stream, carrying only its own terminal.
+  // A second window of the same browser: its own stream, carrying only its own terminal.
   const second = await context.newPage();
-  // The host keeps one layout for every window (client-state): once the first window's panes are saved (300 ms after
-  // a change, or when it is hidden), a new window opens them too. This one starts from an empty layout, as a window
+  // The host keeps one layout for every window (client-state): once the first window's panes are saved (300 ms after a
+  // change, or when it is hidden), a new window opens them too. This one starts from an empty layout, as a window
   // opened before that save would: whether the save landed first is timing, not what this test is about.
   await second.route(url => url.pathname === '/api/client-state', route =>
     route.request().method() === 'GET' ? route.fulfill({ json: { state: {} } }) : route.continue());
@@ -168,11 +167,11 @@ test('four watched panes and two terminals in two windows hold one event stream 
     ['terminal home', 'topic drafts', 'topic host', 'topic mailbox/owner', 'watch extra-one', 'watch extra-two', 'watch seed-claude', 'watch seed-pi'],
   ]);
   expect(opened).toHaveLength(1);
-  // Once the windows are quiet, each holds exactly one long-lived request: its event stream.
+  // Once quiet, each window holds exactly one long-lived request.
   await expect.poll(quiet).toEqual(['GET /api/stream']);
   await expect.poll(secondQuiet).toEqual(['GET /api/stream']);
 
-  // Six long-lived requests would have filled the browser's six connections; these requests now answer at once.
+  // Six long-lived requests would have filled the browser's six connections.
   await page.bringToFront();
   const reads = await page.evaluate(async () => {
     const started = performance.now();
@@ -185,7 +184,7 @@ test('four watched panes and two terminals in two windows hold one event stream 
   await expect(page.getByRole('dialog', { name: '设置', exact: true })).toBeVisible({ timeout: 3_000 });
   await page.keyboard.press('Escape');
 
-  // The stream drops: the panes watch again on one new stream; the terminal ended with the old one.
+  // The panes watch again on one new stream; the terminal ended with the old one.
   expect((await request.post('/__fixture/drop', { data: { id: 'seed-pi' } })).ok()).toBe(true);
   await expect(shell.getByRole('status')).toHaveText('终端连接已断开。');
   await expect.poll(async () => describe(await streams(page))).toEqual([

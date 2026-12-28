@@ -1,7 +1,3 @@
-// guard (plan-arch §3, G6): the token guard in front of every route. A1's spike
-// tokens.test.ts, its 7 cases rewritten for identify/guardRefusal over K0's TokenRegistry, plus the Host routes a
-// step or task agent never reaches and the Go wording (routes.go:1021-1093, profiles.go:24-38) with the caller
-// named by its dispatch instead of its pid.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TokenRegistry, type Claims } from '@polyforge/identity';
@@ -15,7 +11,6 @@ const disp: Claims = { cell: 'default', wi: 'wi_a', step: 's1', round: 1, spawnN
 const task: Claims = { cell: 'default', wi: 'wi_t', step: 'task_7', round: 0, spawnN: 1, kind: 'task' };
 const T = { timeout: 5_000 };
 
-/** The station's rows as its Router serves them (userOnly included). */
 const ROWS: readonly StationRoute[] = (() => {
   const r = new Router({ hubs: { resolve: (profile) => ({ profile }) } });
   for (const row of STATION_ROUTES) r.registerRoute(row.method, row.path, row.scope, async () => answerJSON(200, '{}'));
@@ -28,7 +23,7 @@ function hostRow(method: string, path: string): StationRoute {
   return r;
 }
 
-/** identify, then the guard; the refusal text or "" (a thrown identify is its detail). */
+/** The refusal text or ""; a thrown identify is its detail. */
 function decide(tokens: TokenRegistry, method: string, path: string, auth: string | undefined, host: StationRoute | null = null): string {
   let id: Identity;
   try {
@@ -161,7 +156,7 @@ test('the wording functions answer "" for a caller they do not concern', T, () =
   assert.equal(taskOriginRefusal('POST', '/jobs/wi_a/claim', step), '');
   assert.match(taskOriginRefusal('POST', '/ticket/review', tk), /never drives the daemon; only a human session may$/);
   assert.equal(agentRefusal('GET', '/profiles', user), '');
-  // transcript/artifact keep Go's step wording on a GET (the route calls stepOriginRefusal itself)
+  // transcript and artifact keep the step wording on a GET: the route calls stepOriginRefusal itself.
   assert.equal(
     stepOriginRefusal('GET', '/jobs/wi_a/transcript', step),
     'GET /jobs/wi_a/transcript refused: the caller (step s1, spawn 1) belongs to the step process tree of work item wi_a — a step agent must never drive the daemon; only a human session may',

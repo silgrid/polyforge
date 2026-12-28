@@ -5,13 +5,9 @@ import { appleMobile, browserDeviceName } from './pwa.ts';
 import { Button, useDocumentTheme } from '@polyforge/ui/kit/components';
 import './pair-landing.css';
 
-/*
- * The installed web app opened without a login (PWA lane, dev.27). An iPhone's Home Screen web app keeps its cookies
- * apart from Safari's (WWDC23 "What's new in web apps"), so a browser signed in by the pairing page may open its Home
- * Screen app signed out; a login that lapsed (30 days unused, the device removed) ends here too. Two ways in, once:
- * paste a pairing link (a fresh code from 「添加手机」, or the one PairLanding copied), or the host key (the page's own
- * sign-in, `onHostKey`).
- */
+// The installed web app opened without a login: an iPhone's Home Screen web app keeps its cookies apart from Safari's, and a
+// login lapses (30 days unused, the device removed). Two ways in: a pairing link, fresh from 「添加手机」 or the one
+// PairLanding copied, or the host key (`onHostKey`, the page's own sign-in).
 export function PwaSignIn({ onHostKey }: { onHostKey: () => void }) {
   useDocumentTheme('system');
   const [link, setLink] = useState('');

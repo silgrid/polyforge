@@ -1,9 +1,7 @@
 // carries: apps/desktop/src/renderer/SettingsView.tsx, packages/ui/src/kit/settings/ui.tsx, apps/desktop/src/renderer/settings/nav.tsx, packages/ui/src/kit/settings/types.ts, apps/desktop/src/renderer/settings-view.css, packages/ui/src/kit/settings/inline.tsx, packages/ui/src/kit/settings/inline.css, packages/ui/src/settings/SettingsInterface.tsx, packages/ui/src/kit/mobile-shell.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/test/settings-place-fixture.tsx, packages/ui/src/kit/settings/terms.ts, apps/desktop/src/renderer/settings/SettingsRemote.tsx, apps/desktop/src/renderer/settings/SettingsDevices.tsx, apps/desktop/src/renderer/settings/SettingsWorkstations.tsx, packages/ui/src/settings/settings/SettingsModels.tsx, packages/ui/src/kit/ui/Dialog.tsx
-// 设置 on a phone: geometry tests run at each width, state-only assertions at 390 (playwright.config.ts); two levels on the whole
-// screen, from the desktop's one navigation table (settings/nav.tsx) — its groups listed, then one page under ← with its
-// title and path. ←, Esc and the phone app's back go up one level and close 设置 from the list; opened at a page, it
-// shows that page. A row keeps a narrow control on its label's line and puts a wide one under the label. An action that
-// cuts this phone off says so first (owner Q1), in a sheet at the screen's foot; the app's pages have no 「退出此浏览器」.
+// The phone's two levels come from the desktop's one navigation table (settings/nav.tsx): its groups listed, then one
+// page under ←. A row keeps a narrow control on its label's line and puts a wide one under the label. An action that
+// cuts this phone off says so first; the app's pages have no 「退出此浏览器」.
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -22,7 +20,7 @@ const nav = (page: Page) => settings(page).getByRole('navigation', { name: '设�
 const go = (page: Page, name: string) => nav(page).getByRole('button', { name, exact: true }).click();
 const head = (page: Page) => settings(page).locator('.pf-settings-head');
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
-/** The navigation's groups as listed: each its title ('' for none), then its pages (a phone's row also says its value). */
+/** Each group's title ('' for none), then its pages; a phone's row also says its value. */
 const listed = (page: Page) => nav(page).getByRole('group').evaluateAll(groups => groups.map(group =>
   [group.querySelector('.pf-settings-nav-title')?.textContent ?? '', ...[...group.querySelectorAll('button')].map(row => row.ariaLabel ?? row.textContent)]));
 
@@ -32,7 +30,6 @@ async function box(locator: Locator) {
   return found!;
 }
 
-/** Nothing reaches past the window's right edge. */
 async function fitsWidth(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
 }
@@ -48,7 +45,7 @@ async function level(page: Page, title: string, path: string | undefined, backNa
 }
 
 test.describe('in the page, a phone browser', () => {
-  /** Signs in to the fixture host, its state reset to `data` (test/fixture.mjs reset). */
+  /** `data` resets the fixture host's state (test/fixture.mjs reset). */
   async function signInWith(page: Page, data: Record<string, unknown> = {}) {
     expect((await page.request.post('/__fixture/reset', { data })).ok()).toBe(true);
     await signIn(page);
@@ -67,14 +64,12 @@ test.describe('in the page, a phone browser', () => {
     const { width, height } = page.viewportSize()!;
     expect(await box(settings(page))).toEqual({ x: 0, y: 0, width, height });
     await level(page, '设置', undefined, '关闭设置');
-    // 界面, 主机 and AIHub under their titles, Harness untitled; no desktop page (工作空间 is a computer's).
+    // Harness's group has no title; 工作空间 is a computer's page.
     await expect(nav(page).locator('.pf-settings-nav-title')).toHaveText(['界面', '主机', 'AIHub']);
     const phoneList = await listed(page);
     expect(phoneList.map(([title, first]) => [title, first])).toEqual([['界面', '外观'], ['主机', '此主机'], ['', 'Harness'], ['AIHub', '连接']]);
-    // The desktop's table: wider than a phone the same window shows the desktop's navigation, its first level made of
-    // the same groups (dev.31 SETLAYOUT, dev.29's layout): 界面 and 主机 a row each, the pages standing alone, AIHub one row
-    // (连接, 项目 and 用户 its tabs); 主机 › 调试 is a phone's entry to the 调试 panel (a desktop's is the top bar's icon).
-    // Back at a phone's width the list again.
+    // Wider than a phone, the same window shows the desktop's navigation, made of the same groups. 主机 › 调试 is only a
+    // phone's way to the 调试 panel; a desktop has the top bar's icon.
     expect(phoneList.find(([title]) => title === '主机')?.at(-1)).toBe('调试');
     await page.setViewportSize({ width: 1000, height });
     await expect(settings(page)).not.toHaveAttribute('data-phone');
@@ -92,7 +87,6 @@ test.describe('in the page, a phone browser', () => {
 
     await go(page, '终端');
     await level(page, '终端', '设置 › 界面', '返回设置列表');
-    // The page's own title is the head's: said once.
     await expect(settings(page).getByRole('heading', { name: '终端', level: 2 })).toHaveCount(1);
     await expect(settings(page).getByRole('heading', { name: '终端面板', level: 3 })).toBeVisible();
     expect(await box(settings(page))).toEqual({ x: 0, y: 0, width, height });
@@ -100,7 +94,6 @@ test.describe('in the page, a phone browser', () => {
     await level(page, '设置', undefined, '关闭设置');
     await expect(nav(page).getByRole('button', { name: '终端', exact: true })).toBeFocused();
 
-    // A page of an untitled group: its path is 设置 alone. Esc goes up one level, then closes 设置.
     await go(page, 'Harness');
     await level(page, 'Harness', '设置', '返回设置列表');
     await page.keyboard.press('Escape');
@@ -108,7 +101,6 @@ test.describe('in the page, a phone browser', () => {
     await page.keyboard.press('Escape');
     await expect(settings(page)).toHaveCount(0);
 
-    // A phone opens on the list again, not on the page shown last; ← there closes 设置.
     await open(page);
     await level(page, '设置', undefined, '关闭设置');
     await head(page).getByRole('button', { name: '关闭设置', exact: true }).click();
@@ -143,34 +135,30 @@ test.describe('in the page, a phone browser', () => {
     const content = settings(page).locator('.pf-settings-content');
     const row = (label: string) => content.locator('.pf-set-row', { hasText: label });
 
-    // 光标闪烁: the switch on the label's line, at the row's right.
     const blink = row('光标闪烁');
     const [blinkRow, blinkLabel, blinkSwitch] = await Promise.all([box(blink), box(blink.locator('.pf-set-row-label')), box(blink.getByRole('switch'))]);
     expect(blinkSwitch.y).toBeLessThan(blinkLabel.y + blinkLabel.height);
     expect(blinkSwitch.y + blinkSwitch.height).toBeGreaterThan(blinkLabel.y);
     expect(blinkRow.x + blinkRow.width - (blinkSwitch.x + blinkSwitch.width)).toBeLessThanOrEqual(30);
 
-    // 历史行数: label on the left, the field at the right of the card row.
     const lines = row('历史行数');
     const [linesLabel, linesField] = await Promise.all([box(lines.locator('.pf-set-row-label')), box(lines.getByRole('textbox'))]);
     expect(linesField.x).toBeGreaterThanOrEqual(linesLabel.x + linesLabel.width);
     await expect(lines.getByRole('button', { name: /^说明：/ }).first()).toBeVisible();
 
-    // 光标样式: the segments inside the row's control.
     const cursor = row('光标样式');
     await expect(cursor.locator('.pf-inline-segments')).toBeVisible();
     await expect(cursor.getByRole('radio')).toHaveCount(3);
 
-    // 字体 (a drop-down) and 字号 (a slider): their controls in the row.
     for (const [label, control] of [['字体', 'select'], ['字号', 'input[type="range"]']] as const) {
       await expect(row(label).locator(control)).toBeVisible();
     }
 
-    // A finger's targets: every field, drop-down, button and segment on the page, and the head's ←.
+    // A finger's targets: every control on the page, and the head's ←.
     expect(await missed(content)).toEqual([]);
     await expectFinger(cursor.locator('.pf-inline-segments label').first(), button);
     await expectFinger(head(page).getByRole('button'), iconButton);
-    // A field's text is 16px: an iPhone does not zoom into it.
+    // Below 16 px an iPhone zooms into the field.
     expect(await lines.getByRole('textbox').evaluate(field => getComputedStyle(field).fontSize)).toBe('16px');
     await fitsWidth(page);
     expect(await content.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
@@ -198,8 +186,7 @@ test.describe('in the page, a phone browser', () => {
 
   test('every page fits the phone\'s width, and a finger hits every button and fold on it over 44px', async ({ page }) => {
     test.setTimeout(120_000);
-    // Pi and Claude Code installed, an AIHub whose admin this host is (a computer lists 用户, a phone not), the fixture's
-    // projects otherwise.
+    // This host is an admin of the AIHub: a computer then lists 用户, a phone does not.
     await page.route('**/api/settings/accounts/claude', route => route.fulfill({ json: { accounts: [{ id: 'default', state: 'signed-out' }] } }));
     await signInWith(page, { harnesses: { pi: { state: 'ready', version: '1.0.0' }, claude: { state: 'ready', version: '2.0.0' } },
       projects: { cells: [{ profile: 'team', state: 'serving', server: 'https://hub.example.test', me: 'usr_root', projects: [] }] } });
@@ -229,7 +216,7 @@ test.describe('in the page, a phone browser', () => {
 
   test('Harness › Pi on a phone: its 子代理 (启用、数量、模型) and the types it can use, read only; custom types are edited on a computer', async ({ page }) => {
     test.setTimeout(90_000);
-    // The host's subagent settings with one custom type (shapes of settings-subagent-types.spec.ts).
+    // One custom type, in the shapes of settings-subagent-types.spec.ts.
     await page.route('**/api/settings/subagents', route => route.fulfill({ json: {
       harnesses: { pi: { enabled: true, limit: { value: 8, min: 1, max: 32, default: 8 },
         model: { value: 'parent', options: [{ value: 'parent', label: '跟随父会话' }], effective: { kind: 'parent' } } } },
@@ -253,7 +240,6 @@ test.describe('in the page, a phone browser', () => {
     await expect(types).toContainText('在电脑上编辑自定义类型。');
     await expect(types.getByRole('button', { name: '新建类型' })).toHaveCount(0);
     await expect(types.getByRole('button', { name: '编辑', exact: true })).toHaveCount(0);
-    // No page of its own: 子代理 is in each Harness.
     await head(page).getByRole('button', { name: '返回 Harness', exact: true }).click();
     await head(page).getByRole('button', { name: '返回设置列表', exact: true }).click();
     await expect(nav(page).getByRole('button', { name: '子代理', exact: true })).toHaveCount(0);
@@ -306,7 +292,7 @@ test.describe('in the page, a phone browser', () => {
 
   test('Git 与 GitHub on a phone: the default identity and the GitHub account; per-remote rules and hand-written includes are a desktop\'s', async ({ page }) => {
     test.setTimeout(90_000);
-    // A host with a rule and a hand-written include (shapes of git-identity.spec.ts, the real route's).
+    // A rule and a hand-written include, in the shapes of git-identity.spec.ts.
     await page.route('**/api/settings/git-identity', route => route.fulfill({ json: {
       git: { state: 'ready', version: '2.43.0', hasconfig: true }, file: '~/.gitconfig', managedDir: '~/.config/polyforge/git-identity',
       default: { name: 'Owner Name', email: 'owner@example.com' },
@@ -347,7 +333,7 @@ test.describe('in the page, a phone browser', () => {
   });
 });
 
-// 设置 at a place in the phone app (settings-place-fixture.tsx): a fake Android bridge with its back button.
+// settings-place-fixture.tsx opens 设置 at a place, over a fake Android bridge with its back button.
 test.describe('opened at a place, the phone app', () => {
   // The viewport of the page's own index.html: a phone lays it out at its width.
   const html = '<!doctype html><html lang="zh-CN"><meta charset="utf-8">' +
@@ -361,8 +347,8 @@ test.describe('opened at a place, the phone app', () => {
   test.beforeAll(async ({}, info) => {
     const fixture = createFixture({});
     const handle = fixture.listeners('request')[0] as (request: IncomingMessage, response: ServerResponse) => void;
-    // As settings-place.spec.ts: the page served as is, so JSX through esbuild rather than the React plugin's preamble.
-    // A cache per worker slot: the three phone projects run this file at the same time (playwright.config.ts).
+    // The page is served as is, so JSX goes through esbuild rather than the React plugin's preamble. A cache per worker
+    // slot: the three phone projects run this file at the same time (playwright.config.ts).
     const vite = await createVite({ configFile: false, cacheDir: join(info.project.outputDir, `mobile-settings-vite-${info.parallelIndex}`),
       optimizeDeps: { entries: ['test/settings-place-fixture.tsx'] }, esbuild: { jsx: 'automatic' },
       server: { middlewareMode: true, ws: false, watch: null }, logLevel: 'warn' });
@@ -428,10 +414,8 @@ test.describe('opened at a place, the phone app', () => {
     await expect(settings(page).getByRole('button', { name: '退出此浏览器', exact: true })).toHaveCount(0);
   });
 
-  // The places the app's entries open (App.tsx openSettings, M-NAV batch 3; a workspace's 「⋯」 below, the drawer's 设置
-  // above): 「设置 Polyforge」 and the work items' AIHub link, 「管理连接」, 「+」 with no Harness. Each
-  // shows its page with its place in view, fits the width with 44px targets, and goes back up. A place naming a Harness
-  // shows that Harness a level deeper (dev.31 PHONESET): back goes to Harness's list first; with none named, the list.
+  // The places the app's entries open (App.tsx openSettings). A place that names a Harness shows it a level deeper, so
+  // back goes to Harness's list first; with none named, the list shows.
   for (const [entry, place, title, path, shown] of [
     ['「设置 Polyforge」、工单栏 AIHub', { page: 'cells' }, '连接', '设置 › AIHub', undefined],
     ['「管理连接」', { page: 'models', harness: 'claude', section: 'auth' }, 'Claude Code', '设置 › Harness', '[data-settings-section="auth"]'],
@@ -460,12 +444,11 @@ test.describe('opened at a place, the phone app', () => {
 
   test('opened at a desktop page it says where to do that, and back returns to the list; opened at no page it shows the list @phone-390-only', async ({ page }) => {
     test.setTimeout(90_000);
-    // A page a phone does not list, opened from elsewhere: its name, one line, ← to the list.
+    // A page a phone does not list can still be opened from elsewhere.
     await openAt(page, { page: 'preferences' });
     await level(page, '使用偏好', '设置 › 界面', '返回设置列表');
     await expect(settings(page).getByText('请在电脑或平板上操作。', { exact: true })).toBeVisible();
     await expect(settings(page).getByRole('button', { name: '管理连接', exact: true })).toHaveCount(0);
-    // The line alone: no notice of the page a phone lists in its place (连接's, as the engine's sentence).
     await openAt(page, { page: 'projects' }, { settings: { cells: [], canAddCells: true, canWriteCells: true,
       issues: { engine: '主机的 pf 引擎没有运行。' } } });
     await level(page, '项目', '设置 › AIHub', '返回设置列表');
@@ -480,7 +463,7 @@ test.describe('opened at a place, the phone app', () => {
     await expect(settings(page)).toHaveCount(0);
     await openAt(page, {});
     await level(page, '设置', undefined, '关闭设置');
-    // The phone app is a phone at any width, turned sideways too: still two levels.
+    // The phone app is a phone at any width: still two levels.
     await page.setViewportSize({ width: 820, height: 380 });
     await expect(settings(page)).toHaveAttribute('data-phone', 'true');
     await level(page, '设置', undefined, '关闭设置');

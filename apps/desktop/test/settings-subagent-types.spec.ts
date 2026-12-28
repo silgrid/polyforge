@@ -4,9 +4,8 @@ import type { Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 import { pickSettings, settingsPage } from './settings-nav.ts';
 
-// 设置 › Harness › Pi / Claude Code › 子代理 › 可用类型 (SA3; a section of each Harness's 子代理 tab,
-// listing the types that harness can use) against a scripted /api/settings/subagents(/types) in the shapes of the
-// host's subagent-types.ts (its own test, apps/station/test/settings/subagent-types.test.ts, runs them against real files).
+// A scripted /api/settings/subagents(/types) in the shapes of the host's subagent-types.ts, whose own test
+// (apps/station/test/settings/subagent-types.test.ts) runs them against real files.
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const detail = settingsPage;
@@ -15,7 +14,6 @@ const typesSection = (page: Page) => detail(page).getByRole('region', { name: '�
 const types = (page: Page) => typesSection(page).getByTestId('subagent-types');
 const editor = (page: Page) => types(page).getByRole('form', { name: /新建类型|编辑类型/ });
 const typeRow = (page: Page, name: string) => types(page).getByRole('group', { name, exact: true });
-/** The types' names, top to bottom. */
 const listed = (page: Page) => types(page).locator('.pf-fold-name').evaluateAll(names => names.map(name => name.firstChild?.textContent));
 
 const dir = '/home/station/.pi/agent/polyforge/agents';
@@ -45,7 +43,6 @@ function itemOf(type: Record<string, any>): Item {
   return { file: `${dir}/${type.name}.md`, name: type.name, valid: true, errors: [], fields: type, harnesses };
 }
 
-/** Harness › `harness` › 子代理. */
 async function openHarness(page: Page, harness: 'Pi' | 'Claude Code' = 'Pi') {
   await signIn(page);
   await page.getByRole('button', { name: '设置', exact: true }).click();
@@ -83,25 +80,22 @@ test('custom types: list with where the files live, invalid files with their err
   });
   await openHarness(page);
   await expect(types(page)).toBeVisible();
-  // The types Pi can use are a section of its 子代理 tab, after its settings; a custom type is one file both share.
+  // A custom type is one file both Harnesses share.
   await expect(detail(page).getByRole('heading', { level: 3 })).toHaveText(['子代理', '可用类型']);
   // That both Harnesses share them, and where they are, sits behind 「?」.
   await typesSection(page).getByRole('button', { name: /^说明：两个 Harness 共用/ }).click();
   await expect(typesSection(page).getByRole('tooltip')).toHaveText(`两个 Harness 共用，文件在 ${dir}`);
   await page.keyboard.press('Escape');
   await expect(types(page).getByText('内置', { exact: true })).toHaveCount(2);
-  // Beside a long description the badge keeps its one line.
   for (const badge of await types(page).getByText('内置', { exact: true }).all()) expect((await badge.boundingBox())!.height).toBeLessThan(24);
   const broken = typeRow(page, 'broken');
   await expect(broken.getByText('无效', { exact: true })).toBeVisible();
   await expect(broken).toContainText('子代理不能再派子代理');
 
-  // 「新建类型」 at the list's end, under the last type.
   const create = types(page).getByRole('button', { name: '新建类型', exact: true });
   const list = (await types(page).locator('.pf-set-scroll').boundingBox())!;
   expect((await create.boundingBox())!.y).toBeGreaterThanOrEqual(list.y + list.height);
 
-  // Create: the host's per-field errors show next to the fields; the form stays open with what was typed.
   await create.click();
   await expect(editor(page)).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(1);
@@ -115,7 +109,6 @@ test('custom types: list with where the files live, invalid files with their err
 
   await editor(page).getByLabel('名称').fill('reviewer');
   await editor(page).getByLabel('系统提示词').fill('You review code.');
-  // A field's error goes once the field changes.
   await expect(editor(page).getByText('系统提示词（frontmatter 之后的正文）不能为空。')).toHaveCount(0);
   await editor(page).getByRole('combobox', { name: /^模型/ }).selectOption('default');
   await editor(page).getByRole('group', { name: 'Pi 工具' }).getByLabel('find').uncheck();
@@ -131,7 +124,7 @@ test('custom types: list with where the files live, invalid files with their err
   const reviewer = typeRow(page, 'reviewer');
   await expect(reviewer).toContainText('Reviews changes');
 
-  // Edit, under its row: the fields come back; turning Claude off and renaming sends `previous`.
+  // Edited under its row; turning Claude off and renaming sends `previous`.
   await reviewer.getByRole('button', { name: /^reviewer/ }).click();
   await expect(reviewer.getByRole('form', { name: '编辑类型 reviewer', exact: true })).toBeVisible();
   await expect(editor(page).getByLabel('名称')).toHaveValue('reviewer');
@@ -145,7 +138,6 @@ test('custom types: list with where the files live, invalid files with their err
   await expect(typeRow(page, 'critic')).toBeVisible();
   await expect(reviewer).toHaveCount(0);
 
-  // Delete asks first.
   await broken.getByRole('button', { name: '删除类型 broken', exact: true }).click();
   const confirm = page.getByRole('dialog', { name: '删除类型 broken？' });
   await expect(confirm).toContainText('删除 broken.md，两个 Harness 都不能再用它。');
@@ -228,7 +220,6 @@ test('a type being edited stays open as another is opened; one not changed gives
   await toggle('scribe');
   await expect(prompt('scribe')).toBeVisible();
   await expect(prompt('reviewer')).toHaveValue('Half a prompt');
-  // Its own name does not drop it either; 取消 does.
   await toggle('reviewer');
   await expect(prompt('reviewer')).toHaveValue('Half a prompt');
   await typeRow(page, 'reviewer').getByRole('button', { name: '取消', exact: true }).click();

@@ -4,10 +4,6 @@ import { SettingsMobileAccess } from '@polyforge/ui/host';
 import { SettingsDevices } from './SettingsDevices.tsx';
 import './settings-remote.css';
 
-/*
- * 设置 › 主机 › 对外访问: the phones paired with the shown host (SettingsDevices.tsx). This Mac's own host also shows its built-in Tailscale node (SettingsMobileAccess), the phones'
- * way in; the host's Tailscale state is 健康检查's row.
- */
 export function SettingsRemoteAccess({ connected }: { connected: boolean }) {
   const phone = usePhone();
   return <ObjectPage title="对外访问">

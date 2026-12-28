@@ -24,28 +24,23 @@ type Navigate = (page: SettingsPage, target?: SettingsTarget) => void;
 
 /** The page's cross-domain parts, injected by the composition that renders it (nav.tsx). */
 export type PolyforgeExtras = {
-  /** The 工作空间 page this mount hosts while it shows (ui/workspace's, cross-domain here). */
+  /** ui/workspace's 工作空间 page. */
   workspacesTab?: (input: { props: SettingsViewProps; target: SettingsTarget; navigate: Navigate }) => ReactNode;
-  /** 「版本与升级」 under an AIHub's details (the desktop's SSH bridge, AihubUpgrade.tsx). */
+  /** 「版本与升级」 (the desktop's SSH bridge, AihubUpgrade.tsx). */
   versionSection?: (input: { server: string | undefined; admin: boolean }) => ReactNode;
-  /** 「自动运行」 under a phone's AIHub details (the desktop's butler-client). */
   butler?: () => ReactNode;
-  /** The AIHub's config editor section under its details (the composition's ConfigSections). */
   hubSection?: (input: { profile: string; writable: boolean }) => ReactNode;
 };
 
 type HubPageProps = {
   props: SettingsViewProps;
-  /** The object shown: an AIHub (`cell`), one of its projects, a workspace. */
   target: SettingsTarget;
   navigate: Navigate;
-  /** The project list read once by the settings shell. */
   projects: ProjectList;
-  /** Shows another object in place (nav.tsx). */
   select: Navigate;
 };
 
-/** The AIHub, project and 工作空间 pages: one mounted part while any of them shows (nav.tsx `mount`). */
+/** One mounted part while any of these pages shows (nav.tsx `mount`). */
 export function SettingsPolyforge({ page, workspacesTab, ...rest }: { page: SettingsPage } & HubPageProps & PolyforgeExtras) {
   const { props, target, navigate, projects, select } = rest;
   // Counts the pages' 「刷新」: the project shown is read again with the rest.
@@ -66,10 +61,7 @@ export function SettingsPolyforge({ page, workspacesTab, ...rest }: { page: Sett
 
 const profileOf = (cell?: string) => cell === builtinRowId ? 'default' : cell ?? '';
 
-/**
- * 连接's notices atop the page: the pf engine down (F2), and the Cell list pf could not read (the page's sentence, then
- * pf's cause with 「复制详情」). The Harness sessions' skill link is Harness's notice (nav.tsx, inventory b10).
- */
+/** The pf engine down, and the Cell list pf could not read. */
 export function cellsNotices(props: SettingsViewProps): (PageNotice | undefined)[] {
   const { issues, failures } = props;
   return [
@@ -81,23 +73,22 @@ export function cellsNotices(props: SettingsViewProps): (PageNotice | undefined)
   ];
 }
 
-/** 连接's read atop the page: the settings read, a refusal of this account in the page's own words. */
+/** A refusal of this account reads in the page's own words. */
 export function cellsRead(props: SettingsViewProps) {
   const read = props.polyforgeSettingsRead;
   return read?.status === 403 && read.error ? { ...read, error: '当前账号无权读取或添加 AIHub。' } : read;
 }
 
-/** 连接's value in 设置's list on a phone (nav.tsx summary): the AIHubs listed (pf's unset placeholder is none). */
+/** pf's unset placeholder does not count. */
 export function cellsSummary(props: SettingsViewProps) {
   const listed = props.cells?.filter(cell => cell.identity !== 'placeholder').length;
   return listed ? `${listed} 个` : undefined;
 }
 
 const states: Record<string, string> = { serving: '运行中', degraded: '降级', invalid: '配置无效', removed: '已移除', pending: '待应用' };
-// The design's status pills: running is blue, a Cell that needs the owner is amber, a broken one red.
 const stateTones: Record<string, BadgeTone> = { serving: 'blue', degraded: 'amber', pending: 'amber', invalid: 'red' };
 
-/** Each Cell's projects per mapped directory, from the workspace index; undefined while that Cell's pf mappings are unknown. */
+/** Each Cell's projects per mapped directory; undefined while that Cell's pf mappings are unknown. */
 function cellMappings(index: WorkspaceIndex | undefined, profile: string) {
   const ref = index?.cells.find(cell => cell.profile === profile);
   if (!index || index.unavailable || !ref || ref.unreadable) return;
@@ -106,7 +97,7 @@ function cellMappings(index: WorkspaceIndex | undefined, profile: string) {
 }
 const projectCount = (mappings: ReturnType<typeof cellMappings>) => mappings && new Set([...mappings.values()].flat()).size;
 
-/** The AIHub shown: the one named, else the built-in one, else the first. pf's unset placeholder is never shown. */
+/** The one named, else the built-in one, else the first. pf's unset placeholder is never shown. */
 function useHub({ props, id }: { props: SettingsViewProps; id?: string }) {
   const { cells, workstation } = props;
   const connected = Boolean(workstation?.connected);
@@ -119,20 +110,18 @@ function useHub({ props, id }: { props: SettingsViewProps; id?: string }) {
   const cell = builtin ? builtinCell : listed.find(item => item.id === id) ?? listed[0];
   const profile = cell?.id;
   const serving = cell?.state === 'serving' || cell?.state === 'degraded';
-  // Why 「添加 AIHub」 is off. The read's own state shows atop the page; the host's reasons show on the page.
+  // The read's own state shows atop the page; the host's reasons show on the page.
   const reason = !connected || read?.loading || read?.error ? undefined
     : props.canAddCells === false ? props.issues?.cellAdd ?? '主机未开放添加 AIHub。'
     : props.canAddCells !== true || !props.onAddCell ? '当前连接不支持添加 AIHub。' : undefined;
   return { connected, read, builtinCell, listed, builtin, cell, profile, writable: connected && serving, reason,
     admin: adminCells(props).some(item => item.profile === profile),
-    // No AIHub at all: no other one and no built-in one.
     empty: Boolean(connected && cells && !read?.loading && !read?.error && !listed.length && !builtinCell) };
 }
 
 const hubState = (cell: SettingsCell) => ({ label: <>{cell.state ? states[cell.state] ?? cell.state : '状态未知'}{cell.draining && ' · 等待排空'}</>,
   tone: cell.state ? stateTones[cell.state] : undefined });
 
-/** An AIHub's page: its projects, its connection, its users (an admin's key only), and the rest. */
 function HubPage({ props, target, navigate, projects, select, revision, onRefresh, versionSection, hubSection }: HubPageProps
   & Omit<PolyforgeExtras, 'workspacesTab' | 'butler'> & { revision: number; onRefresh: () => void }) {
   const hub = useHub({ props, id: target.cell });
@@ -180,12 +169,9 @@ function HubPage({ props, target, navigate, projects, select, revision, onRefres
   </ObjectPage>;
 }
 
-/** 连接: the address, the key, whose key it is, and how many work items the AIHub runs here at once. */
 function HubConnection({ props, cell, builtin, readOnly, connected, opened, onReached }: {
   props: SettingsViewProps; cell: SettingsCell; builtin: boolean; readOnly?: string; connected: boolean;
-  /** 设置 was opened at the key. */
   opened: boolean;
-  /** Its key or its address changed. */
   onReached: () => void;
 }) {
   const access = props.usersAccess;
@@ -203,7 +189,7 @@ function HubConnection({ props, cell, builtin, readOnly, connected, opened, onRe
   </SettingsCard>;
 }
 
-/** The AIHub's own limit; empty (the host's 0) follows the host's. */
+/** Empty (the host's 0) follows the host's limit. */
 function HubLimit({ cell, onSave }: { cell: SettingsCell; onSave: SettingsViewProps['onSetCellLimit'] }) {
   const { limit } = cell;
   return <SettingRow label="同时跑的工单">
@@ -215,7 +201,7 @@ function HubLimit({ cell, onSave }: { cell: SettingsCell; onSave: SettingsViewPr
   </SettingRow>;
 }
 
-/** 「添加 AIHub」: its form, kept while the list is read again; cancelled, back on the AIHub shown before. */
+/** Kept while the list is read again; cancelled, back on the AIHub shown before. */
 function AddHub({ props, target, select, projects }: Pick<HubPageProps, 'props' | 'target' | 'select' | 'projects'>) {
   const closed = useClosed();
   return <ObjectPage title="添加 AIHub">
@@ -230,7 +216,7 @@ function AddHub({ props, target, select, projects }: Pick<HubPageProps, 'props' 
   </ObjectPage>;
 }
 
-/** A phone's AIHub › 连接: the AIHubs, the one picked a level deeper (ui.tsx useDetailLevel). It lists, checks and re-keys them only. */
+/** It lists, checks and re-keys AIHubs only. */
 function PhoneCells({ props, target, versionSection, butler, hubSection }: Omit<HubPageProps, 'projects' | 'select' | 'navigate'> & Omit<PolyforgeExtras, 'workspacesTab'>) {
   const [id, select] = useState(target.cell);
   const { connected, read, builtinCell, listed, builtin, cell, profile, admin, writable, empty } = useHub({ props, id });
@@ -291,10 +277,8 @@ function PhoneCells({ props, target, versionSection, butler, hubSection }: Omit<
   </PageBody>;
 }
 
-/** An AIHub's title on a phone, in its head too. */
 const cellTitle = (cell: SettingsCell) => `AIHub ${cell.id}`;
 
-/** Why a Cell's settings are read only here (C9): said where they show. */
 function readOnlyReason(connected: boolean, cell: SettingsCell) {
   if (!connected) return '未连接主机，暂不能修改。';
   return `此 AIHub ${cell.state ? states[cell.state] ?? cell.state : '状态未知'}，暂不能修改。`;
@@ -363,14 +347,12 @@ const executionReasons: Record<NonNullable<SettingsCell['executionDisabledReason
   'engine-down': '执行引擎未运行',
 };
 
-/** 「工单执行」: whether pf lets the Cell run work items, and why not when the host knows (settings-service.ts). */
 function executionText(cell: SettingsCell) {
   if (cell.executionDisabled === undefined) return '未知';
   if (!cell.executionDisabled) return '正常';
   return cell.executionDisabledReason ? `已禁用：${executionReasons[cell.executionDisabledReason]}` : '已禁用';
 }
 
-/** On a phone, how the AIHub is reached and whether it answers. */
 function CellConnection({ cell, projects, rotate }: {
   cell: SettingsCell; projects?: number;
   /** Present for a connected workstation's valid Cell; run is missing while settings reload. */
@@ -390,7 +372,6 @@ function CellConnection({ cell, projects, rotate }: {
 
 function CellMappings({ cell, index }: { cell: SettingsCell; index?: WorkspaceIndex }) {
   const mappings = cellMappings(index, cell.id);
-  // pf's directories for this Cell and the ones the workspace index maps to it, once each.
   const paths = cell.workspaces || mappings ? [...new Set([...cell.workspaces ?? [], ...mappings?.keys() ?? []])] : undefined;
   return <SettingsSection title="工作空间映射">
     {paths?.length ? paths.map(path => {
@@ -403,7 +384,7 @@ function CellMappings({ cell, index }: { cell: SettingsCell; index?: WorkspaceIn
   </SettingsSection>;
 }
 
-/** A phone's 运行参数; the two timeouts are the host's, which a desktop keeps under 主机. */
+/** The two timeouts are the host's, which a desktop keeps under 主机. */
 function CellConfig({ cell, readOnly, onSave, host }: {
   cell: SettingsCell; readOnly?: string;
   onSave: SettingsViewProps['onSetCellLimit']; host: SettingsViewProps;
@@ -479,7 +460,6 @@ const rotateText: Record<SettingsRotateStatus, string> = {
   overridden: '已写入，但被服务启动参数覆盖，不会生效。',
 };
 
-/** 「更换」 opens the new key's form in the row's place. */
 function ChangeKey({ cell, run, opened, onRotated }: { cell: SettingsCell; run: SettingsViewProps['onRotateCellKey']; opened: boolean; onRotated: () => void }) {
   // False once closed under the focus: its button takes that back.
   const [open, setOpen] = useState<boolean | undefined>(opened || undefined);
@@ -508,11 +488,10 @@ function ChangeKey({ cell, run, opened, onRotated }: { cell: SettingsCell; run: 
   </>;
 }
 
-/** A phone's key field. Clear the draft as soon as the host takes the new key. */
+/** Clear the draft as soon as the host takes the new key. */
 function RotateKey({ cell, run }: { cell: SettingsCell; run: SettingsViewProps['onRotateCellKey'] }) {
   const [rotated, setRotated] = useState<SettingsRotateResult>();
-  // pf's own words for a refusal, under 「详情」. InlineSecret shows only the sentence and clears it on a change, Esc, × or
-  // focus leaving; the fold follows it the same way.
+  // InlineSecret shows only the sentence and clears it on a change, Esc, × or focus leaving; pf's words under 「详情」 follow it.
   const [detail, setDetail] = useState('');
   const clear = () => setDetail('');
   function leave(event: FocusEvent<HTMLDivElement>) {

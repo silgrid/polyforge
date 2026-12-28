@@ -3,17 +3,15 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { download, fail, megabytes, type DownloadOptions } from './tool-install.ts';
 
-/** A host package as its channel's signed envelope names it. */
 export type HostRelease = { version: string; platform: 'linux/amd64' | 'linux/arm64' | 'darwin/arm64'; sha256: string; url: string };
 
 /**
- * Makes `<releases>/<version>` from the package: downloaded, checked against the envelope's digest, unpacked beside it,
- * stamped with its source as hostop records it, then published by rename; returns its path.
+ * Published by rename, so `<releases>/<version>` is whole or absent. The stamped source has the shape hostop records.
  */
 export async function prepareHostRelease(releases: string, { version, platform, sha256, url }: HostRelease,
   { signal, progress, request = fetch }: Pick<DownloadOptions, 'signal' | 'progress'> & { request?: typeof fetch }): Promise<string> {
   const final = join(releases, version);
-  // Not the names the client's preparation over SSH uses (hostop-artifact.ts): both may run at once.
+  // Not the names hostop-artifact.ts uses over SSH: both may run at once.
   const staging = `${final}.page.partial`, archive = join(releases, '.dl', `${version}.page.tar.partial`);
   const existing = await readFile(join(final, '.release.json'), 'utf8').then(JSON.parse, () => undefined);
   if (existing?.source?.sha256 === sha256) return final;

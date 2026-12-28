@@ -1,12 +1,7 @@
-// Every in-process pf run of these tests stays off the machine's own config and host:
-//
-//   1. a test file that imports the kernel's run() is one of RUNNERS (or this one), and each runner calls
-//      assertIsolated (../isolation.ts) on the run's env, after swapping process.env and before run();
-//   2. that check refuses a run env at the machine's home, a socket under it, an unswapped process.env and a
-//      missing HOME;
-//   3. run() derives every path from the env it is handed, and each runner hands it a clean one: with the process
-//      environment at a sentinel home (a config.toml that does not parse, a listening socket at every default
-//      path), a run touches no file and no socket of it.
+// Every in-process pf run of these tests stays off the machine's own config and host. A test file that imports the
+// kernel's run() must be one of RUNNERS, each of which calls assertIsolated (../isolation.ts) after swapping process.env.
+// And run() derives every path from the env it is handed: with the process environment at a sentinel home (a config that
+// does not parse, a listening socket at every default path) a run touches nothing of it.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -26,20 +21,18 @@ const testDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 type Ran = { code: number; stdout: string; stderr: string };
 interface Runner {
-  /** the module (relative to apps/pf/test) */
+  /** relative to apps/pf/test */
   file: string;
   call(argv: string[]): Promise<Ran>;
 }
 
 const tmp = (p: string) => fs.mkdtempSync(join(tmpdir(), p));
 
-/** The in-process runners: every test that runs pf in process goes through one of these. */
 const RUNNERS: Runner[] = [
   { file: 'helpers.ts', call: (argv) => runPf(argv, {}) },
   { file: '../../../conformance/doctor-runner.mts', call: (argv) => doctorRun(argv, {}) },
 ];
 
-/** The files under dir (recursively) that are TypeScript. */
 function tsFiles(dir: string): string[] {
   const out: string[] = [];
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -92,7 +85,7 @@ test('the check: the machine\'s home, a socket under it, an unswapped process.en
       const d = isolationDefects(env, name);
       assert.ok(d.some((l) => want.test(l)), `${name}: ${d.join('; ')}`);
     }
-    // the run's env is temp, but process.env still carries another HOME: os.homedir() would answer it
+    // process.env still carries another HOME, which os.homedir() would answer
     swap({ ...good, HOME: join(t, 'other') });
     const d = isolationDefects(good, 'unswapped');
     assert.ok(d.some((l) => /process\.env\.HOME=.* differs from the run's/.test(l)), d.join('; '));
@@ -106,10 +99,9 @@ test('the check: the machine\'s home, a socket under it, an unswapped process.en
 const WATCHED_SYNC = ['readFileSync', 'openSync', 'statSync', 'lstatSync', 'readdirSync', 'existsSync', 'accessSync', 'realpathSync', 'mkdirSync', 'writeFileSync', 'rmSync'] as const;
 const WATCHED_ASYNC = ['readFile', 'open', 'stat', 'lstat', 'readdir', 'access', 'realpath', 'mkdir', 'writeFile', 'rm'] as const;
 
-/** A config path: a polyforge config or data dir, a Host/Cell file, a socket. */
 const configPath = (p: string) => /\/\.config(\/|$)|\/\.local\/share(\/|$)|\/polyforge\/config\.toml$|\.sock$/.test(p);
 
-/** Records every fs path (sync and promises API) under one of roots (configOnly: only config paths); seen: every config path at all. */
+/** hits: the fs paths under one of roots (configOnly: only config paths); seen: every config path at all. */
 function watchFs(roots: { root: string; configOnly: boolean }[]): { hits: string[]; seen: string[]; restore(): void } {
   const hits: string[] = [];
   const seen: string[] = [];
@@ -143,7 +135,7 @@ function watchFs(roots: { root: string; configOnly: boolean }[]): { hits: string
   };
 }
 
-/** A unix socket at path counting its dials (each closed at once). */
+/** Counts the dials; each is closed at once. */
 async function listener(path: string): Promise<{ server: Server; dials: () => number }> {
   let n = 0;
   const server = createServer((c) => {
@@ -154,7 +146,7 @@ async function listener(path: string): Promise<{ server: Server; dials: () => nu
   return { server, dials: () => n };
 }
 
-/** Runs each argv while the process environment points at the sentinel home, then checks that nothing of it was touched. */
+/** The process environment points at the sentinel home for the runs; nothing of it may be touched. */
 async function underSentinel(argvs: string[][], call: (argv: string[]) => Promise<Ran>): Promise<{ runs: Ran[]; seen: string[] }> {
   const machineHome = resolve(userInfo().homedir);
   const s = fs.realpathSync(tmp('t0fix-iso-sentinel-'));

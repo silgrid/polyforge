@@ -1,6 +1,3 @@
-// What a session's transcript shows of its tool calls, sub-agents, background work and context use: the host service
-// projects them from the runtimes (its tool-projection.ts bounds each field) and the page reads them (its wire.ts).
-
 /** Bounded call arguments: long strings and lists are clipped, credential-like keys removed. */
 export type ToolArgs = { readonly [key: string]: unknown };
 /**
@@ -10,9 +7,9 @@ export type ToolArgs = { readonly [key: string]: unknown };
 export type ToolDiff = { patch: string; added: number; removed?: number };
 export type SubagentTool = { name: string; args?: ToolArgs; status: 'running' | 'success' | 'error' };
 /**
- * A sub-agent started by a tool call: its latest tools and its result or latest text; `startedAt` when its call started
- * (epoch ms), `background` when it runs on after the call ended; `agentId` the runtime's id for it (Claude's task id,
- * which names its transcript: the `…/background/<agentId>/transcript` route reads it).
+ * A sub-agent started by a tool call: its latest tools and its result or latest text. `startedAt`: when its call
+ * started (epoch ms); `background`: it runs on after the call ended; `agentId`: the runtime's id for it, which names
+ * its transcript on the `…/background/<agentId>/transcript` route.
  */
 export type SubagentRun = {
   status: 'running' | 'completed' | 'failed' | 'stopped'; toolCount: number; tools: SubagentTool[]; result?: string;
@@ -22,9 +19,9 @@ export type SubagentRun = {
 export const backgroundId = (value: unknown): value is string =>
   typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value);
 /**
- * The git worktree of a Pi sub-agent started with `isolation: "worktree"` (the host's pi-extensions/PROTOCOL.md §11): its
- * path and branch, `state` as the extension last reported it (`active` while it runs in it, `kept` with changes,
- * `removed`; the worktree route reads the live one). `agentId` names the agent on a tool row.
+ * The git worktree of a Pi sub-agent started with `isolation: "worktree"` (pi-extensions/PROTOCOL.md §11). `state` is
+ * as the extension last reported it (`active` while it runs in it, `kept` with changes, `removed`); the worktree route
+ * reads the live one. `agentId` names the agent on a tool row.
  */
 export type SubagentWorktree = { agentId?: string; path: string; branch: string; state: 'active' | 'kept' | 'removed' };
 /**
@@ -69,16 +66,14 @@ export type UsageStats = {
   categories?: UsageCategory[];
   totals?: { input: number; output: number; cacheRead: number; cacheWrite: number; cost?: number };
 };
-/** Context window use after the latest model reply, with the statistics of that report; any part can be unknown. */
+/** After the latest model reply; any part can be unknown. */
 export type ContextUsage = { usedTokens?: number; contextWindow?: number; stats?: UsageStats };
 
 const object = (value: unknown): Record<string, unknown> | undefined =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
-/** A non-negative safe integer: a count or a size. */
 const count = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 const worktreeStates = new Set(['active', 'kept', 'removed']);
 
-/** An isolated Pi sub-agent's worktree as the extension reports it and the host sends it (a tool row, a background task). */
 export function subagentWorktree(input: unknown): SubagentWorktree | undefined {
   const value = object(input);
   if (!value || typeof value.path !== 'string' || !value.path.startsWith('/') || value.path.length > 4096 || /[\u0000-\u001f]/.test(value.path) ||
@@ -129,10 +124,8 @@ export function contextUsage(input: unknown): ContextUsage | undefined {
   return Object.keys(usage).length ? usage : undefined;
 }
 
-/** Where a session command comes from: a Pi extension, a skill, or one of Claude Code's own and custom commands. */
 export type SessionCommandSource = 'extension' | 'skill' | 'command';
 
-/** A command the session's Harness takes as a message that starts with `/name` (the composer's 「/」 palette lists them). */
 export interface SessionCommand {
   name: string;
   description?: string;
@@ -173,8 +166,8 @@ export function sessionCommands(input: unknown, fallback: SessionCommandSource =
 }
 
 /**
- * The Claude Code commands the 「/」 palette never offers, each with its reason (pi-web's CLAUDE_COMMAND_EXCLUSIONS).
- * The host leaves them out of what it lists (claudeCommands); one typed out still goes to Claude as the text it is.
+ * The Claude Code commands the 「/」 palette never offers, each with its reason. One typed out still goes to Claude as
+ * the text it is.
  */
 export const claudeCommandExclusions: ReadonlyMap<string, string> = new Map([
   // Claude answers these with `<local-command-stdout>`, which the adapter hides: a listed command would visibly do nothing.

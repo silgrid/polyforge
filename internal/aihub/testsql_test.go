@@ -2,21 +2,9 @@
 
 package aihub
 
-// testsql_test.go — the built-in AIHub's data-safety round trip with the
-// aihub_testsql tag (run it with
-// `GOWORK=off go test -tags aihub_testsql ./internal/aihub/...`). Hub A is
-// cmd/aihub built without the tag, hub B the same tree built with it
-// (testsql.go: one version more). On a store A created, with data:
-//
-//   - A's store records no test version (the default build carries none);
-//   - A has nothing pending; B has testSQLVersion pending;
-//   - snapshot, then B migrates: the version is applied and recorded, the
-//     existing rows untouched;
-//   - rolled back to A: migrate, --check, init and the server all refuse
-//     the store aihub-schema-newer, and it stays as B left it;
-//   - the snapshot restored (by A): A finds the store up to date, its
-//     schema and rows those of before the upgrade (a logical dump), and B
-//     finds the version pending again.
+// The built-in AIHub's data-safety round trip with two real binaries: hub A is the
+// default build, hub B the same tree with one version more. Run it with
+// `GOWORK=off go test -tags aihub_testsql ./internal/aihub/...`.
 
 import (
 	"bytes"
@@ -35,8 +23,8 @@ import (
 	"github.com/silgrid/polyforge/internal/aihub/core"
 )
 
-// buildHub builds cmd/aihub into dir/name with exactly tags ("" = the
-// default build; on the command line it overrides any -tags in GOFLAGS).
+// buildHub builds cmd/aihub with exactly tags: on the command line "" overrides any
+// -tags in GOFLAGS.
 func buildHub(t *testing.T, dir, name, tags string) string {
 	t.Helper()
 	bin := filepath.Join(dir, name)
@@ -49,9 +37,8 @@ func buildHub(t *testing.T, dir, name, tags string) string {
 	return bin
 }
 
-// hubRun runs a hub binary with a bare environment (a temporary HOME, no
-// step or task marker) and answers (exit, stdout, stderr); a run past the
-// deadline is killed and fails the test.
+// hubRun runs a hub binary with a bare environment: a temporary HOME, no step or task
+// marker.
 func hubRun(t *testing.T, bin string, args ...string) (int, string, string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -75,9 +62,8 @@ func hubRun(t *testing.T, bin string, args ...string) (int, string, string) {
 	return code, out.String(), errb.String()
 }
 
-// storeDump answers the sha256 of a logical dump of the store's database:
-// every schema object, then every table's rows, sorted — equal for equal
-// schema and data whatever the file's page layout.
+// storeDump is the sha256 of a sorted logical dump, equal for equal schema and data
+// whatever the file's page layout.
 func storeDump(t *testing.T, dir string) string {
 	t.Helper()
 	db, err := core.OpenMigration(dir)
@@ -135,7 +121,6 @@ func storeDump(t *testing.T, dir string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// hasTestSQLMarker answers whether the store carries testSQLVersion's table.
 func hasTestSQLMarker(t *testing.T, dir string) bool {
 	t.Helper()
 	db, err := core.OpenMigration(dir)
@@ -180,7 +165,6 @@ func TestAihubTestSQLRollback(t *testing.T) {
 		}
 	}
 
-	// A has nothing to apply; B has exactly its one version more.
 	if code, out, errb := hubRun(t, hubA, "migrate", "--data-dir", data, "--check"); code != 0 || !strings.Contains(out, "up to date") {
 		t.Fatalf("A migrate --check on its own store: %d %q %q, want 0 up to date", code, out, errb)
 	}
@@ -188,7 +172,6 @@ func TestAihubTestSQLRollback(t *testing.T) {
 		t.Fatalf("B migrate --check on A's store: %d %q %q, want %d and pending %s alone", code, out, errb, migrateExitPending, testSQLVersion)
 	}
 
-	// The upgrade: snapshot first, then B migrates.
 	if code, out, errb := hubRun(t, hubB, "snapshot", "--data-dir", data, "--out", snap); code != 0 {
 		t.Fatalf("B snapshot: %d\n%s%s", code, out, errb)
 	}
@@ -224,7 +207,6 @@ func TestAihubTestSQLRollback(t *testing.T) {
 		}
 	}
 
-	// The rollback: A restores the snapshot taken before the upgrade.
 	if code, out, errb := hubRun(t, hubA, "restore", "--data-dir", data, "--from", snap, "--aside", aside); code != 0 {
 		t.Fatalf("A restore: %d\n%s%s", code, out, errb)
 	}

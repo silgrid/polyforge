@@ -2,10 +2,8 @@
 
 package test
 
-// ticket_review_e2e_test.go: a ticket's way to its first claim on processes
-// only — the real AIHub, a station and the pf CLI: `pf file review` hands in
-// the plan review, the owner's `pf submit` starts the lane, and the change
-// scope the review checked holds a second ticket on the same component.
+// A ticket's way to its first claim: the plan review handed in with `pf file review`, the owner's `pf submit`, and the change scope
+// from the review holding a second ticket on the same component.
 
 import (
 	"encoding/json"
@@ -28,7 +26,6 @@ func reviewableContent(components string) string {
 		"组件：" + components + "\n底层：否\n涉及路径：demo:src/a.ts\n"
 }
 
-// reviewTicket is what the review leaves on a work item.
 type reviewTicket struct {
 	Status     string         `json:"status"`
 	Content    string         `json:"content"`
@@ -48,7 +45,6 @@ func readReviewTicket(t *testing.T, inst *v1Install, wi string) reviewTicket {
 	return v
 }
 
-// fileUnbound files a ticket on no lane through pf and scripts its run.
 func fileUnbound(t *testing.T, d *v1Daemon, goal, content string, actions []map[string]any) string {
 	t.Helper()
 	out := dPf(t, d, 0, "--json", "file", "create", "--project", v1Project, "--goal", goal, "--content", content)
@@ -116,7 +112,6 @@ func TestTicketReviewToClaim(t *testing.T) {
 		t.Fatalf("the ticket must say what it does and that it waits on its owner, comments %+v", got.Comments)
 	}
 
-	// The owner's go is one submit: ready, claimed and run on the bound lane.
 	assertQueuedTarget(t, d, wi, dPf(t, d, 0, "submit", wi, "--approve"))
 	assertSubmitClaim(t, d, wi, time.Now().Add(120*time.Second))
 	inst.waitWIStatus(t, wi, "done", 180*time.Second)

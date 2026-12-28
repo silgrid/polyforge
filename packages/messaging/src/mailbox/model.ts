@@ -3,7 +3,7 @@ import { letterText, OwnerLocalAddress, parseAddress, type AgentHubAddress, type
 
 export type Project = { hub: string; project: string };
 export type LocalAddress = 'owner' | 'user:owner@localhost' | `butler:${string}/${string}` | `session:${string}`;
-/** Someone reached through AIHub: a letter names them, no mailbox here is theirs. */
+/** A letter names them, but no mailbox here is theirs. */
 export type HubAddress = AgentHubAddress | ButlerHubAddress | UserHubAddress;
 export type Address = LocalAddress | HubAddress;
 export type MailPrincipal = { kind: 'user' } | { kind: 'butler'; wi?: string } | { kind: 'step'; session: string };
@@ -40,15 +40,15 @@ export type Message = Content & {
   step?: string;
   generation?: number;
   notice?: boolean;
-  /** How the ticket of a letter to the owner is called, where this host knows it. */
+  /** The ticket's, in a letter to the owner, where this host knows it. */
   slug?: string;
   /** Of a reminder that a ticket has not started: why it waits. */
   reason?: string;
   /** Who stands behind the session or the other host's ticket butler that wrote it. */
   sender?: LetterSender;
-  /** How the ordinary session it was written to is called, '' for one without a name; absent for any other reader. */
+  /** The name of the ordinary session it was written to, '' for one without a name; absent for any other reader. */
   toName?: string;
-  /** Of a letter in the owner's box: the session it was written to, which is gone. */
+  /** In the owner's box: the session it was written to, which is gone. */
   was?: { address: LocalAddress; name?: string };
   /** Written to a step: it belongs to the step's ticket, not to a round between agents. */
   toStep?: true;
@@ -58,7 +58,7 @@ export type Message = Content & {
 };
 export type Query = { since?: string; unread?: boolean };
 
-/** The prompt/history text of a delivered local message: formal owner words stay verbatim; ordinary mail names its id and sender. */
+/** Formal owner words stay verbatim; ordinary mail names its id and sender. */
 export function deliveryText(message: Message): string {
   if (formalOwner(message)) return message.text;
   return letterText({ id: message.id, from: String(message.from), source: message.source, sender: message.sender }, message.text);
@@ -106,19 +106,19 @@ export interface LocalMailbox {
   inbox(query?: Query): Promise<Message[]>;
   read(id: string): Promise<void>;
   status(id: string): Promise<LocalMessageStatus>;
-  /** Marks the round of a letter done, or takes that back: the owner, or the agent acting for the side that started it. */
+  /** By the owner, or by the agent acting for the side that started it; done false takes the mark back. */
   done(id: string, done?: boolean): Promise<void>;
 }
 
 /**
- * How a round stands, by the first that holds: marked done with no letter since; the last letter waits for the owner to
- * pick a session (an answer that reached the session that asked, gone since, does not); it was not delivered; the side
- * that did not start it wrote last; the starter did.
+ * The first that holds: marked done with no letter since; the last letter waits for the owner to pick a session (an
+ * answer that reached the session that asked, gone since, does not); it was not delivered; the side that did not start
+ * it wrote last; the starter did.
  */
 export type RoundState = 'done' | 'pending' | 'undelivered' | 'answered' | 'waiting';
-/** One side of a round: the session or ticket butler acting for it, or `user:owner@localhost` while no session does. */
+/** The session or ticket butler acting for the side, or `user:owner@localhost` while no session does. */
 export type RoundParty = { address: LocalAddress; name?: string; wi?: string; gone?: true };
-/** One matter this host's agents wrote each other, or their owner, about: `id` is its first letter's, `from` started it, `writer` wrote last. */
+/** `id` is its first letter's; `from` started it, `writer` wrote last. */
 export type LocalRound = {
   id: string; title: string; from: RoundParty; to: RoundParty; state: RoundState; at: string; lastId: string; lastAt: string; writer: 'from' | 'to';
 };
@@ -135,7 +135,7 @@ export function localAddress(value: string): value is LocalAddress {
   return /^(?:owner|user:owner@localhost|session:[^\s/@]+|butler:[^\s/@]+\/[^\s/@]+)$/u.test(value);
 }
 
-/** Convert an external or short local address to its concrete mailbox key; undefined refuses it. */
+/** Undefined refuses the address. */
 export function mailStorageAddress(value: string): LocalAddress | undefined {
   if (value === 'owner') return 'owner';
   if (value === OwnerLocalAddress) return OwnerLocalAddress;
@@ -146,7 +146,7 @@ export function mailStorageAddress(value: string): LocalAddress | undefined {
   return undefined;
 }
 
-/** Whether an address refers to a session mailbox (external local agent or session key). */
+/** Undefined when the address is no session's. */
 export function sessionIDOf(address: string): string | undefined {
   const storage = mailStorageAddress(address);
   return storage?.startsWith('session:') ? storage.slice('session:'.length) : undefined;
@@ -155,7 +155,6 @@ export function sessionIDOf(address: string): string | undefined {
 export type MemberRole = 'session' | 'step' | 'butler';
 export type MemberScope = { cell?: string; project?: string; wi?: string };
 export type MemberDispatch = { step: string; round: number; session: string };
-/** One addressable local agent instance in the directory. */
 export type Member = {
   address: AgentLocalAddress;
   role: MemberRole;

@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test';
 import { signIn as enter } from './page-fixture.ts';
 import { goToSettings, settingsDialog as settings, settingsPage, settingsTab } from './settings-nav.ts';
 
-// The S6 settings pages at 390 wide (narrow desktop): new card rows, opened forms and lists stay inside the content column.
+// 390 wide as a narrow desktop window: rows, opened forms and lists stay inside the content column.
 const content = (page: Page) => settings(page).locator('.pf-settings-content');
 
 async function signIn(page: Page, data: Record<string, unknown> = {}) {

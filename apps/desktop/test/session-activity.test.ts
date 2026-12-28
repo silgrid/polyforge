@@ -1,7 +1,6 @@
 // carries: packages/ui/src/session/session-activity.ts packages/ui/src/kit/background-store.ts
-// A session's status mark (pi-web's order: waiting for an answer, running, messages not seen yet), one reading for the
-// sidebar's row and the session's tab: by session id from the host's list, so a tab's own older copy of the row never
-// decides; and the sessions in view, whose messages are seen as they arrive (no green dot).
+// One reading for the sidebar's row and the session's tab: by session id from the host's list, so that a tab's own older
+// copy of the row never decides.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Session } from '@polyforge/contract';

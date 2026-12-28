@@ -1,24 +1,5 @@
 package server
 
-// w286_project_selfservice_test.go — project management
-// phase one, the HTTP face, over six identities: a global admin, a
-// project maintainer, a writer, a viewer, a non-member and a machine
-// user's key (a writer member).
-//
-//   - GET /api/v1/me answers every key its own identity (and the key's
-//     project scope);
-//   - GET /api/v1/users/search answers an admin or a human maintainer of
-//     an active project only (a machine maintainer, a maintainer of
-//     deactivated projects only: AUTH-403), human users only, id +
-//     display name + type only;
-//   - POST /api/v1/projects admits an admin and any human user's
-//     unscoped key, and the creator becomes the project's maintainer; a
-//     machine key or a scoped key is AUTH-403 and creates nothing;
-//   - the project read (members with display names) answers every
-//     member, the membership writes (add, set role, remove) a maintainer
-//     or an admin only; the last maintainer is neither removed nor
-//     demoted (CORE-409 LAST_MAINTAINER).
-
 import (
 	"net/http"
 	"net/url"
@@ -30,16 +11,12 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// w286Who is one test identity: its user id and key.
 type w286Who struct {
 	name, id, key string
 }
 
-// w286Identities seeds the six identities on project alpha (newSrvEnv's
-// project, created by the admin): the admin (root), a maintainer, a
-// writer, a viewer, a non-member and a machine user (writer member). The
-// admin then leaves alpha, so the maintainer is its one maintainer and
-// the admin acts by its global role alone.
+// w286Identities seeds the six identities on alpha. The admin then leaves it, so the
+// maintainer is its one maintainer and the admin acts by its global role alone.
 func w286Identities(t *testing.T, e *srvEnv) map[string]w286Who {
 	t.Helper()
 	alpha := e.adminProjectID(t, "alpha")
@@ -76,7 +53,6 @@ func w286Identities(t *testing.T, e *srvEnv) map[string]w286Who {
 	return out
 }
 
-// w286Order is the identity order every matrix row walks.
 var w286Order = []string{"admin", "maintainer", "writer", "viewer", "outsider", "machine"}
 
 func TestMeAnswersEveryKey(t *testing.T) {
@@ -100,7 +76,6 @@ func TestMeAnswersEveryKey(t *testing.T) {
 			t.Fatalf("%s: me = %v, want %v (no email, no scope for an unscoped key)", who, me, want)
 		}
 	}
-	// A scoped key names its project; no key is AUTH-401.
 	alpha := e.adminProjectID(t, "alpha")
 	scoped, err := e.admin.CreateAPIKey(ids["viewer"].id, "scoped", alpha)
 	if err != nil {
@@ -135,8 +110,6 @@ func TestUserSearchGate(t *testing.T) {
 		if code != http.StatusOK {
 			t.Fatalf("%s: %d %s", who, code, raw)
 		}
-		// human users only (the machine user is left out), and each row
-		// carries exactly id, display_name and user_type.
 		var names []string
 		for _, row := range l.Items {
 			if len(row) != 3 || row["id"] == "" || row["user_type"] != "human" {
@@ -152,12 +125,9 @@ func TestUserSearchGate(t *testing.T) {
 			t.Fatalf("%s: the search leaks an email: %s", who, raw)
 		}
 	}
-	// A blank text is CORE-400.
 	if code, raw := e.do(t, "GET", "/api/v1/users/search?q=+", e.key, nil, nil); code != http.StatusBadRequest {
 		t.Fatalf("blank search: %d %s, want 400", code, raw)
 	}
-	// A maintainer's key scoped to a project it does not maintain is
-	// refused; scoped to the one it maintains, admitted.
 	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "other"}, e.adminID); err != nil {
 		t.Fatal(err)
 	}
@@ -175,8 +145,6 @@ func TestUserSearchGate(t *testing.T) {
 	if code, raw := e.do(t, "GET", path, here.Plain, nil, nil); code != http.StatusOK {
 		t.Fatalf("maintainer key scoped to its project: %d %s, want 200", code, raw)
 	}
-	// The maintainer must be a human user: a machine user made maintainer
-	// of the active project alpha is still refused.
 	if err := e.admin.AddMember(e.adminProjectID(t, "alpha"), ids["machine"].id, "maintainer"); err != nil {
 		t.Fatal(err)
 	}
@@ -184,9 +152,6 @@ func TestUserSearchGate(t *testing.T) {
 		!strings.Contains(string(raw), api.ErrAuthForbidden) {
 		t.Fatalf("machine maintainer: %d %s, want 403 %s", code, raw, api.ErrAuthForbidden)
 	}
-	// The maintained project must be active: the viewer, maintainer of
-	// parked alone, searches while parked is active, is refused once it
-	// is deactivated, and searches again once it is restored.
 	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "parked"}, ids["viewer"].id); err != nil {
 		t.Fatal(err)
 	}
@@ -234,8 +199,6 @@ func TestCreateProjectGate(t *testing.T) {
 			t.Fatalf("%s create: %+v, want the creator as the one maintainer", who, p)
 		}
 	}
-	// A human user's project-scoped key cannot create (the scope narrows,
-	// it never grants a new project).
 	scoped, err := e.admin.CreateAPIKey(ids["writer"].id, "scoped", e.adminProjectID(t, "alpha"))
 	if err != nil {
 		t.Fatal(err)
@@ -243,8 +206,6 @@ func TestCreateProjectGate(t *testing.T) {
 	if code, raw := e.do(t, "POST", "/api/v1/projects", scoped.Plain, map[string]string{"name": "w286-scoped"}, nil); code != http.StatusForbidden {
 		t.Fatalf("scoped create: %d %s, want 403", code, raw)
 	}
-	// The creator manages its own project from the start: the outsider
-	// (a member of nothing before) adds the writer, and may now search.
 	if code, raw := e.do(t, "PATCH", "/api/v1/projects/w286-outsider", ids["outsider"].key,
 		map[string]any{"members": []map[string]string{{"user_id": ids["writer"].id, "role": "writer"}}}, nil); code != http.StatusOK {
 		t.Fatalf("creator adds a member: %d %s", code, raw)
@@ -252,7 +213,6 @@ func TestCreateProjectGate(t *testing.T) {
 	if code, raw := e.do(t, "GET", "/api/v1/users/search?q=w286", ids["outsider"].key, nil, nil); code != http.StatusOK {
 		t.Fatalf("creator searches users: %d %s", code, raw)
 	}
-	// A taken name is CORE-409 for anyone.
 	if code, _ := e.do(t, "POST", "/api/v1/projects", ids["viewer"].key, map[string]string{"name": "alpha"}, nil); code != http.StatusConflict {
 		t.Fatalf("taken name: %d, want 409", code)
 	}
@@ -273,8 +233,6 @@ func TestMemberManagementMatrix(t *testing.T) {
 	remove := map[string]any{"remove_members": []string{target.ID}}
 	for _, who := range w286Order {
 		manager := who == "admin" || who == "maintainer"
-		// the read: every member (display names and types included); the
-		// non-member gets the concealed 404.
 		var p api.Project
 		code, raw := e.do(t, "GET", "/api/v1/projects/alpha", ids[who].key, nil, &p)
 		switch {
@@ -295,7 +253,6 @@ func TestMemberManagementMatrix(t *testing.T) {
 				t.Fatalf("%s read members %v, want %v", who, got, want)
 			}
 		}
-		// the writes: add, set role, remove.
 		for _, step := range []struct {
 			label string
 			body  map[string]any
@@ -309,18 +266,11 @@ func TestMemberManagementMatrix(t *testing.T) {
 			}
 		}
 	}
-	// Nothing a refused caller sent stuck: the target is not a member.
 	if role, err := e.srv.memberRole(e.adminProjectID(t, "alpha"), target.ID); err != nil || role != "" {
 		t.Fatalf("target role after the matrix = %q (%v), want none", role, err)
 	}
 }
 
-// TestAdminOnboardsAHumanUser: the onboarding the CLI drives — the
-// admin creates a human user with its email (`pf users create --email`),
-// mints its api key (`pf api-keys create --user`), and the key works at
-// once: GET /api/v1/me answers the new user, and it may create its own
-// project. A human without an email is CORE-400; neither door is open to
-// a non-admin.
 func TestAdminOnboardsAHumanUser(t *testing.T) {
 	e := newSrvEnv(t)
 	var u api.User
@@ -344,8 +294,6 @@ func TestAdminOnboardsAHumanUser(t *testing.T) {
 	if code, raw := e.do(t, "POST", "/api/v1/projects", issued.Plain, map[string]string{"name": "lisi-own"}, nil); code != http.StatusCreated {
 		t.Fatalf("the new user creates its project: %d %s", code, raw)
 	}
-	// Only an admin onboards: the new user can neither create users nor
-	// mint keys (its own included).
 	if code, _ := e.do(t, "POST", "/api/v1/users", issued.Plain, map[string]string{"display_name": "x", "email": "x@example.com"}, nil); code != http.StatusForbidden {
 		t.Fatalf("a non-admin creates a user: %d, want 403", code)
 	}

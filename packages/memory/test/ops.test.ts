@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { checkWriterKindConsistency, readMemory, recall } from '../src/index.ts';
 
-/** One op's context as the tests build it: the identity and the station's task memory face. */
 type Ctx = Parameters<typeof readMemory>[0];
 
 test('a task reads memory metadata without rounding or reordering its raw JSON', async () => {

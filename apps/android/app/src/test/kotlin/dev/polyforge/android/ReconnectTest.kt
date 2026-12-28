@@ -9,7 +9,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** AND4: the reconnect state machine and the background settings. */
 class ReconnectTest {
     private var t = 1_000_000L
     private val w = ConnectionWatch({ t })
@@ -21,7 +20,7 @@ class ReconnectTest {
 
     private fun watching() { w.setActive(true, wifi) }
 
-    /** Watching, and the host stopped answering: the error state, with the probe that goes on behind it. */
+    /** The error state, with the probe that goes on behind it. */
     private fun failed(): Action.Probe {
         watching()
         w.network("link", wifi); t += 1_500
@@ -31,7 +30,7 @@ class ReconnectTest {
         return probes(a).single()
     }
 
-    /** Watching, and the page failed again after its automatic reload: the error state of a broken page. */
+    /** The page failed again after its automatic reload: the error state of a broken page. */
     private fun failedPage(): Action.Probe {
         watching()
         assertTrue(w.probed(probes(w.pageFailed("x")).single().gen, true, "").any { it is Action.Reload })
@@ -98,10 +97,10 @@ class ReconnectTest {
         watching()
         var a = w.network("link", wifi); t += 1_500
         a = w.settled(wifi)
-        a = w.probed(probes(a).single().gen, false, "x")           // recovery start
-        a = w.probed(probes(a).single().gen, false, "x")           // 1/3
-        a = w.probed(probes(a).single().gen, false, "x")           // 2/3
-        a = w.probed(probes(a).single().gen, false, "x")           // 3/3
+        a = w.probed(probes(a).single().gen, false, "x")
+        a = w.probed(probes(a).single().gen, false, "x")
+        a = w.probed(probes(a).single().gen, false, "x")
+        a = w.probed(probes(a).single().gen, false, "x")
         assertTrue(a.contains(Action.Bar(false)))
         assertEquals(ConnectionWatch.UNREACHABLE, a.filterIsInstance<Action.Error>().single().message)
         assertTrue(w.state is State.Failed)
@@ -173,7 +172,6 @@ class ReconnectTest {
         assertTrue(w.probed(probes(a).single().gen, true, "").any { it is Action.Reload })
     }
 
-    /** The Tailscale login screen takes over: the watch stops, and a probe still under way answers for nobody. */
     @Test fun aProbeOfTheErrorStateIsStaleOnceTheWatchStopped() {
         val p = failed()
         w.setActive(false, wifi)
@@ -183,7 +181,6 @@ class ReconnectTest {
         assertEquals(State.Idle, w.state)
     }
 
-    /** CONN-BAR: 「立即重试」 on the page's bar probes at once during a recovery, retries the error state, and is a no-op otherwise. */
     @Test fun retryNowFromThePageProbesAtOnce() {
         watching()
         assertTrue("nothing to retry while all is well", w.retryNow().isEmpty())
@@ -195,7 +192,6 @@ class ReconnectTest {
         assertTrue("the earlier probe is stale now", w.probed(first.gen, false, "late").isEmpty())
         assertTrue(w.state is State.Recovering && (w.state as State.Recovering).failures == 0)
         assertTrue(w.probed(now.gen, true, "").contains(Action.Bar(false)))
-        // No network at all: nothing to probe through until one is back.
         w.network("lost", null); t += 1_500
         assertTrue(w.settled(null).contains(Action.Bar(true)))
         assertTrue(w.retryNow().isEmpty())
@@ -260,7 +256,7 @@ class ReconnectTest {
         assertEquals(State.Idle, w.state)
     }
 
-    /** Redroid bg2: Android blocks a background app's network; probing there failed 4× and showed the error state. */
+    /** Android blocks a background app's network: probing there would only show the error state. */
     @Test fun inTheBackgroundEventsWaitForTheForeground() {
         watching()
         w.network("link", wifi); t += 1_500
@@ -300,8 +296,6 @@ class ReconnectTest {
         assertTrue(w.log.last().endsWith("n499"))
     }
 
-    // ---------------------------------------------------------------- background settings
-
     @Test fun backgroundCloseDelay() {
         assertEquals(10, BackgroundPolicy.DEFAULT_MINUTES)
         assertEquals(1, BackgroundPolicy.clampMinutes(0))
@@ -313,7 +307,6 @@ class ReconnectTest {
         assertEquals("1 小时", BackgroundPolicy.minutesText(60))
     }
 
-    /** Back in the foreground (`actions`): one probe, and once it answers the broken page is reloaded. */
     private fun assertReloadsOnReturn(actions: List<Action>) {
         val a = if (actions.any { it is Action.Settle }) w.settled(wifi) else actions
         assertTrue("$a", w.probed(probes(a).single().gen, true, "").any { it is Action.Reload })
@@ -343,7 +336,6 @@ class ReconnectTest {
         assertReloadsOnReturn(w.nodeRestarted())
     }
 
-    /** The machine is back and its proxy answers for a host that is not up yet: 502 until it is. */
     @Test fun aGatewayErrorAfterTheAutomaticReloadGoesOnTrying() {
         watching()
         assertFalse("a first open that meets one shows it", w.recovers(502, tls = false))

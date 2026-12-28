@@ -10,10 +10,7 @@ const fields: Record<SettingsCapacityKey, { label: string; row: string; hint: st
   heavy_slots: { label: '重任务', row: '同时跑的重任务', hint: '整台主机合计；如全量测试、浏览器测试、镜像构建。' },
 };
 
-/**
- * 设置 › 此主机 ›「同时运行的上限」: the Host's ticket, task and heavy-run caps, edited in place and written
- * to the Host file; a blank field unsets its key, so the default computed from the host's CPUs and memory applies. A desktop's rows are named by `row`.
- */
+/** A blank field unsets its key, so the default computed from the host's CPUs and memory applies. */
 export function HostCapacity({ props }: { props: SettingsViewProps }) {
   const { capacity, onSetHostCapacity } = props;
   const phone = usePhone();
@@ -39,7 +36,6 @@ export function HostCapacity({ props }: { props: SettingsViewProps }) {
   </SettingsSection>;
 }
 
-/** Blank is valid (the default); otherwise an integer >= 1. */
 function capacityProblem(value: string) {
   if (!value) return;
   return /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 100_000 ? undefined : '须为正整数。';

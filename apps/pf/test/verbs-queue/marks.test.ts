@@ -1,6 +1,4 @@
-// marks.test.ts — the STATUS-cell marks pf queue derives from a row: 前置被搁置 when a dependency blocker is parked
-// for a person (a parent's child is not a dependency), in the table and the summary row; 未分析 never on a main
-// session's ticket.
+// A parent's child is not a dependency, so it never makes 前置被搁置; a main session's ticket is never 未分析.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

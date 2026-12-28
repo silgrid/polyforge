@@ -1,6 +1,5 @@
-// The page's side of the boot marker (README「页面启动标记」; boot-guard.js keeps it): <BootStatus> around everything
-// main.tsx renders reports the first screen rendered (ready), and catches a render error that would empty the page
-// (fatal 'render', at any time: React unmounts the whole tree on an error no boundary below caught).
+// The page's side of the boot marker (README「页面启动标记」). React unmounts the whole tree on an error no boundary below
+// caught, so a render error is fatal at any time.
 import { Component, useEffect } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
 

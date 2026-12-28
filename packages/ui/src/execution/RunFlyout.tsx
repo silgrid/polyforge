@@ -56,16 +56,12 @@ function TaskDetail({ row, catalogs, onOpenTask, labels }: {
   </>;
 }
 
-/**
- * The detail of a queued ticket or a background task, beside the 运行态 panel on its left (a desktop) or over the whole
- * screen (a phone). Not modal: the panel stays usable; Esc or 关闭 closes it.
- */
+/** Not modal: the 运行态 panel beside it stays usable. */
 export function RunFlyout({ row, anchor, phone, catalogs, onClose, onOpenWorkItem, onOpenTask, labels, asks, onAnswered, renderStep }: {
   row: CardRow; anchor: React.RefObject<HTMLElement | null>; phone: boolean; catalogs?: SettingsHarnessCatalogs; onClose: () => void;
   onOpenWorkItem?: (wi: string) => void; onOpenTask?: (task: TaskRow) => void;
-  /** The work-item display vocabulary, injected by the shell; see WorkLabels. */
   labels: WorkLabels;
-  /** The owner's unanswered questions of this ticket, and what is read again after an answer: see RunView. */
+  /** The owner's unanswered questions of this ticket. */
   asks?: readonly ButlerPending[];
   onAnswered: () => unknown;
   renderStep: RenderStep;

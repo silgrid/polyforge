@@ -1,10 +1,9 @@
 package core
 
-// knownred.go — a maintainer's waiver of the known red a fix ticket
-// carries (attrs known_red, written by the batch lane's steps): the waiver
-// lets a release past the red until its end, for its reason; the red stays
-// known. The server lets a project maintainer or an admin through only. A
-// step agent cannot reach it: it holds no AIHub key.
+// A maintainer's waiver of the known red a fix ticket carries (attrs
+// known_red): it lets a release past the red until its end; the red stays
+// known. The server lets a project maintainer or an admin through only; a step
+// agent cannot reach it, as it holds no AIHub key.
 
 import (
 	"encoding/json"
@@ -17,15 +16,14 @@ import (
 
 const knownRedKey = "known_red"
 
-// knownRedWaiverKey is the part of a known red only WaiveKnownRed writes:
-// a waiver lets a release past the red, so no other write may plant or
-// change it — a step's attrs, a machine's, a create or a session end.
+// knownRedWaiverKey is written by WaiveKnownRed only: a waiver lets a release
+// past the red, so every other write that plants or changes one is refused.
 const knownRedWaiverKey = "waived"
 
-// checkKnownRedWaiver refuses attrs whose known_red carries a waiver other
-// than the stored one (stored: the work item's attrs now; nil at create). A
-// lane rewriting its record may carry the stored waiver as it read it, or
-// leave it out (keepKnownRedWaiver puts it back).
+// checkKnownRedWaiver refuses attrs whose known_red carries a waiver other than
+// the stored one (stored is nil at create). A lane rewriting its record may
+// carry the stored waiver as it read it, or leave it out: keepKnownRedWaiver
+// puts it back.
 func checkKnownRedWaiver(attrs, stored map[string]any) error {
 	kr, ok := attrs[knownRedKey].(map[string]any)
 	if !ok {
@@ -42,8 +40,8 @@ func checkKnownRedWaiver(attrs, stored map[string]any) error {
 		"attrs %s.%s is written by a maintainer's waiver only (POST /work-items/{id}/known-red/waive)", knownRedKey, knownRedWaiverKey)
 }
 
-// keepKnownRedWaiver carries the stored waiver into a rewrite of the known
-// red (its state moving on), so a lane's own record update never drops it.
+// keepKnownRedWaiver: a lane's own rewrite of the known red never drops the
+// stored waiver.
 func keepKnownRedWaiver(stored map[string]any, value any) any {
 	next, ok := value.(map[string]any)
 	if !ok {
@@ -57,10 +55,8 @@ func keepKnownRedWaiver(stored map[string]any, value any) any {
 	return next
 }
 
-// WaiveKnownRed moves the work item's known red to waived with
-// known_red.waived = {reason, until, by, at}: an open one, or a waived one
-// whose waiver this one replaces. A settled red (fixed, or not fixed with a
-// new fix ticket carrying the test on) takes none.
+// WaiveKnownRed waives an open known red, or replaces the waiver of a waived
+// one. A settled red takes none.
 func (m *WIManager) WaiveKnownRed(idOrSlug, actor string, req api.KnownRedWaive) (*WIView, error) {
 	reason := strings.TrimSpace(req.Reason)
 	if reason == "" {

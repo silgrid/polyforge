@@ -1,6 +1,6 @@
 import { AnswerLost, CommandOutcomeUnknown, HostRefused, HostUnavailable, TurnRefused, WriteRefused } from '@polyforge/contract';
 import type { Action, Input, Transport } from '@polyforge/contract';
-/** `signal`: a read that stops when it aborts (Transport.call). */
+/** `signal` stops a read. */
 export async function call<A extends Action>(transport: Transport, action: A, input: Input<A>, signal?: AbortSignal) {
   let result;
   try {

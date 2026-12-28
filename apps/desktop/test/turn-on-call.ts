@@ -1,7 +1,6 @@
 // carries: packages/ui/src/session/session-turns.ts, packages/ui/src/session/SessionTools.tsx
-// For session-turn-fold.spec.ts: a turn that stopped on a
-// call, as pi-web lays it out (findFinalAssistantIndex) — its last reply with text is the answer, the process before it
-// folds, the calls after it show under the answer — read back and again after a reload.
+// A turn that stopped on a call: its last reply with text is the answer, the process before it folds, the calls after it
+// show under the answer.
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { fold, open, routeHistory, thread } from './session-quiet.ts';
@@ -36,12 +35,10 @@ export async function turnOnCall(page: Page, shot?: string) {
     }
     const answer = message(page, '清单读完了，再跑一遍测试。');
     await expect(answer, pass).toBeVisible();
-    // The earlier reply and its call fold under one line, folded; the reply before the last call is the answer.
     await expect(fold(page), pass).toHaveCount(1);
     await expect(fold(page), pass).toHaveAttribute('aria-expanded', 'false');
     await expect(fold(page), pass).toHaveAccessibleName(/^过程详情：\s*1 条消息 · 1 次工具调用 · 耗时 14 秒$/);
     await expect(message(page, '先读一下清单。'), pass).toHaveCount(0);
-    // The call it stopped on shows under the answer, before the next turn.
     const calls = thread(page).locator('details.session-tool');
     await expect(calls, pass).toHaveCount(1);
     await expect(calls.locator('summary'), pass).toContainText('npm test');
@@ -53,7 +50,6 @@ export async function turnOnCall(page: Page, shot?: string) {
     const width = page.viewportSize()!.width;
     expect(Math.max(reply.x + reply.width, call.x + call.width), pass).toBeLessThanOrEqual(width);
     if (pass === 'read' && shot) await page.screenshot({ path: shot });
-    // Opened, the process holds the earlier reply and its call.
     await fold(page).click();
     await expect(fold(page), pass).toHaveAttribute('aria-expanded', 'true');
     const body = page.locator(`[id="${await fold(page).getAttribute('aria-controls')}"]`);

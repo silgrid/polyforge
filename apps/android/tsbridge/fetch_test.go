@@ -1,7 +1,7 @@
 package tsbridge
 
-// Loopback-only tests of Fetch's dialing (run under `unshare -n` with lo up): the tailnet dialer is replaced by one that
-// fails a few times first, as the path to a peer does right after the node (re)started (ANDSTATUS: ≈5 s).
+// Loopback only (run under `unshare -n` with lo up): the dialer fails a few times first, as the path to a peer does right
+// after the node (re)started.
 
 import (
 	"context"
@@ -16,7 +16,6 @@ import (
 	"time"
 )
 
-// withFetchDial makes `up` the only allowed target and `dial` Fetch's dialer for one test.
 func withFetchDial(t *testing.T, up string, dial dialFunc) {
 	t.Helper()
 	var d net.Dialer
@@ -40,7 +39,6 @@ func withFetchDial(t *testing.T, up string, dial dialFunc) {
 	})
 }
 
-// failingFirst fails the first `n` dials (like a path that is not up yet), then dials for real; it counts every dial.
 func failingFirst(n int32, dials *atomic.Int32) dialFunc {
 	var d net.Dialer
 	return func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -84,8 +82,7 @@ func TestFetchGivesUpWithinItsTimeout(t *testing.T) {
 	if dials.Load() < 3 {
 		t.Fatalf("only %d dials within 1.2 s", dials.Load())
 	}
-	// net/http hands DialContext a context without the request's deadline (WithoutCancel): the retrying must end with
-	// fetch's own timeout, not leave a dialer behind for every request that timed out.
+	// The retrying must end with fetch's own timeout, not leave a dialer behind for every request that timed out.
 	time.Sleep(300 * time.Millisecond)
 	settled := dials.Load()
 	time.Sleep(2500 * time.Millisecond) // longer than the longest pause between dials
@@ -94,8 +91,8 @@ func TestFetchGivesUpWithinItsTimeout(t *testing.T) {
 	}
 }
 
-// net/http dials with a context detached from the request's (context.WithoutCancel, transport.go getConn): the retrying
-// itself must stop when fetch's own timeout (`stop`) ends, whatever the dial's context says.
+// net/http dials with a context detached from the request's (context.WithoutCancel, its getConn), so the retrying itself
+// must stop when fetch's own timeout (`stop`) ends.
 func TestDialRetryingStopsWithFetchsTimeoutNotTheDialContext(t *testing.T) {
 	var dials atomic.Int32
 	oldDial := fetchDial

@@ -15,7 +15,7 @@ const awaiting = { running: true, awaitingInput: true };
 const watched = { ok: true, value: undefined };
 const nativeRequest = { type: 'extension_ui_request', id: 'shared', method: 'confirm', title: 'Confirm', message: 'Proceed?' };
 
-/** One `GET /api/stream`: the page's event stream, written by the test. */
+/** The page's event stream, written by the test. */
 function fixtureStream(id: string, signal: AbortSignal) {
   let controller!: ReadableStreamDefaultController<Uint8Array>;
   const body = new ReadableStream<Uint8Array>({ start: value => { controller = value; } });
@@ -27,7 +27,6 @@ function fixtureStream(id: string, signal: AbortSignal) {
   return {
     id, signal,
     response: new Response(body, { headers: { 'content-type': 'text/event-stream' } }),
-    /** Events of one channel. */
     emit(channel: string, ...events: unknown[]) { write(...events.map(event => ({ channel, event }))); },
     write,
     fail() { controller.error(new Error('fixture stream failed')); },
@@ -49,7 +48,7 @@ function fixture() {
     status: (id: string): typeof idle | Promise<typeof idle> => leases.get(id) ?? idle,
     /** A lease request's own answer, before `status`: e.g. the 409 not-running of a Step session. */
     statusResponse: (_id: string): Response | Promise<Response> | undefined => undefined,
-    /** The page stream's answer: a status other than 200 refuses it. */
+    /** A status other than 200 refuses the page stream. */
     open: 200,
     /** A short request's answer; undefined is `{ok: true}`. */
     reply: (_post: Post): Response | Promise<Response> | undefined => undefined,
@@ -331,7 +330,7 @@ test('a terminal is a channel of the same stream: open, output, input, exit and 
   ]);
   rejected(await ws.call('terminalInput', { key, terminal: 'term-1', type: 'input', data: 'x' }), /终端已关闭/);
 
-  // Without a session the terminal starts in HOME: the open names none. A terminal the page stops is closed on the host.
+  // Without a session the terminal starts in HOME. A terminal the page stops is closed on the host.
   rejected(await ws.call('openTerminal', { key, id: 'missing', terminal: 'term-2', cols: 80, rows: 24 }), /会话不在/);
   assert.deepEqual(await ws.call('openTerminal', { key, terminal: 'term-2', cols: 80, rows: 24 }), watched);
   assert.deepEqual(posts.filter(post => post.action === 'shell').at(-1)?.body, { channel: 'term-2', type: 'open', cols: 80, rows: 24 });
@@ -375,7 +374,7 @@ test('a terminal whose stream dropped is attached on a new stream; a close names
     { ok: true, value: 'gone' });
   mock.reply = post => post.action === 'shell' ? Response.json({ error: 'Event stream not found.' }, { status: 404 }) : undefined;
   rejected(await ws.call('openTerminal', { key, terminal: 'term-3', cols: 80, rows: 24, attach: { terminal: host, since: 0 } }), /HTTP 404/);
-  // A host before 0.3.0-dev.26 names no terminal: its ready carries nothing to attach.
+  // An older host names no terminal: its ready carries nothing to attach.
   mock.reply = () => undefined;
   assert.deepEqual(await ws.call('openTerminal', { key, terminal: 'term-5', cols: 80, rows: 24 }), watched);
   streams[1].emit('term-5', { type: 'ready' });

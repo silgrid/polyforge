@@ -1,5 +1,5 @@
-// carries: apps/station/src/engine/connect.ts, apps/station/src/engine/status.ts, packages/execution/src/guard/*
-// carries: packages/hub/src/engine/cell.ts, apps/station/src/engine/watch.ts
+// carries: packages/execution/src/station/connect.ts, apps/station/src/engine/status.ts, packages/execution/src/guard/*
+// carries: packages/hub/src/engine/cell.ts, packages/execution/src/station/watch.ts
 
 package test
 
@@ -17,8 +17,8 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// goneRig is one Host whose Cell alpha (one slot) holds one job parked on the owner, and a copy of alpha's AIHub
-// store from before that job's work item was filed (the key the Cell uses is already in it).
+// goneRig is one Host whose Cell alpha, with one slot, holds one parked job, and a copy of alpha's store from before that job's
+// work item was filed. The Cell's key is already in the copy.
 type goneRig struct {
 	*rotdrainRig
 	snapshot string
@@ -28,7 +28,6 @@ func newGoneRig(t *testing.T) *goneRig {
 	t.Helper()
 	alpha := newV1Install(t)
 	_, k1 := rotdrainKey(t, alpha, "pf305-k1")
-	// the snapshot: alpha's whole data dir with the key minted and no work item yet
 	alpha.stopAihub()
 	snapshot := filepath.Join(t.TempDir(), "aihub-snapshot")
 	if out, err := exec.Command("cp", "-a", alpha.dataDir, snapshot).CombinedOutput(); err != nil {
@@ -40,15 +39,14 @@ func newGoneRig(t *testing.T) *goneRig {
 	return &goneRig{rotdrainRig: r, snapshot: snapshot}
 }
 
-// dropIdleHubConns closes the oracle client's idle keep-alive connections (it shares http.DefaultTransport): one
-// still open to the stopped AIHub process would answer the restarted one's first POST with a connection reset.
+// dropIdleHubConns: a keep-alive connection to the stopped AIHub (the client shares http.DefaultTransport) would answer the
+// restarted one's first POST with a connection reset.
 func dropIdleHubConns() {
 	if tr, ok := http.DefaultTransport.(*http.Transport); ok {
 		tr.CloseIdleConnections()
 	}
 }
 
-// restore restarts alpha's AIHub on its port over the snapshot: the work item is gone, the Cell's key still good.
 func (r *goneRig) restore(t *testing.T) {
 	t.Helper()
 	r.alpha.stopAihub()
@@ -61,8 +59,7 @@ func (r *goneRig) restore(t *testing.T) {
 	}
 }
 
-// watchShowsGone checks `pf watch <wi> --once --json` answers the release's work_item_gone event within 10 s (the
-// release writes the event before it drops the job; the poll only absorbs the watch face's own latency).
+// watchShowsGone polls only for the watch face's own latency: the release writes its event before it drops the job.
 func (r *goneRig) watchShowsGone(t *testing.T) {
 	t.Helper()
 	var out string
@@ -92,7 +89,6 @@ func (r *goneRig) watchShowsGone(t *testing.T) {
 	t.Fatalf("pf watch shows no work_item_gone event within 10 s: %q", out)
 }
 
-// slotFrees files a second work item on the restored store and checks the Cell's one slot takes it to its end.
 func (r *goneRig) slotFrees(t *testing.T) {
 	t.Helper()
 	wi2 := w348SessionWI(t, r.alpha, "next job", envelopeVehicle())
@@ -102,15 +98,13 @@ func (r *goneRig) slotFrees(t *testing.T) {
 	r.waitDone(t, wi2, 90*time.Second)
 }
 
-// relaunch starts the Host again, keeping the log of the start before it: a start truncates the log file, and the
-// release may land in any of the starts (a kill -9 can come after it finished).
+// relaunch keeps the log of the start before it, as a start truncates the file and the release may land in any of them.
 func (r *rotdrainRig) relaunch(t *testing.T) {
 	t.Helper()
 	r.earlierLogs = r.stationLog()
 	w348LaunchWithPlans(t, r.h, r.plans, r.alpha.workflowsPath(), 30*time.Second)
 }
 
-// noPark checks no start's station log parked the record on the refusal.
 func (r *goneRig) noPark(t *testing.T) {
 	t.Helper()
 	log := r.stationLog()
@@ -136,7 +130,7 @@ func TestKill9WhileReleasingConverges(t *testing.T) { // suite: kill9
 	r.restore(t)
 	r.h.crash()
 	r.relaunch(t)
-	r.h.crash() // wherever the reconciliation was: verifying, releasing, or done
+	r.h.crash() // wherever the reconciliation was: verifying, releasing or done
 	r.relaunch(t)
 	r.waitReleased(t, 30*time.Second)
 	r.noPark(t)

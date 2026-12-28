@@ -1,7 +1,5 @@
 // carries: packages/contract/src/wire/client/wire.ts packages/ui/src/session/history-images.ts
-// The history's pictures (owner 2026-12-04): a user message's and a tool result's images come as the host keeps them
-// (packages/session/src/history-images.ts) — a reference the page shows, or the reason one was left out; a row written
-// before them keeps its 「[图片]」 marker.
+// The host keeps a picture as a reference, or as the reason it was left out; an older row keeps its 「[图片]」 marker.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { historyImageLabel, historyImageName, historyImageUrl } from '@polyforge/ui/session/model';
@@ -14,12 +12,11 @@ const toolKey = 'c0ffee00-0000-4000-8000-000000000001';
 
 test('a message keeps its kept images apart from its text; a marker or a reference it cannot read stays 「[图片]」', { timeout: 5_000 }, () => {
   assert.deepEqual(message({ role: 'user', content: [{ type: 'text', text: '看图' }, block] }), { role: 'user', text: '看图', images: [stored] });
-  // An image alone is a message of its own.
   assert.deepEqual(message({ role: 'user', content: [block, { ...block, width: undefined, height: undefined }] }),
     { role: 'user', text: '', images: [stored, { sha256, mimeType: 'image/png', size: 70 }] });
   assert.deepEqual(message({ role: 'user', content: [{ type: 'image', omitted: 'too-large' }, { type: 'image', omitted: 'session-limit' }] }),
     { role: 'user', text: '', images: [{ omitted: 'too-large' }, { omitted: 'session-limit' }] });
-  // A row of an older host, or one this page cannot read, keeps the marker in its text.
+  // An older host's row, or one this page cannot read, keeps the marker in its text.
   for (const image of [{ type: 'image' }, { ...block, sha256: 'AB'.repeat(32) }, { ...block, mimeType: 'image/svg+xml' }, { ...block, size: 0 },
     { type: 'image', omitted: 'other' }]) {
     assert.deepEqual(message({ role: 'user', content: [{ type: 'text', text: '看图' }, image] }), { role: 'user', text: '看图\n[图片]' }, JSON.stringify(image));

@@ -3,13 +3,10 @@ import { CommandOutcomeUnknown, errorText, WriteRefused } from '@polyforge/contr
 import type { Answer, Dialog } from '@polyforge/contract';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
 
-/** An input request the workstation sent on the stream `watch`; `attempted` when it was answered before. */
+/** `watch`: the stream it came on; `attempted` when it was answered before. */
 export type OpenDialog = { dialog: Dialog; watch: string; attempted?: true };
 
-/**
- * One input request of session `session` (its title). The line over it names who asks — the session, and the sub-agent
- * when one of its sub-agents does — since panes and a phone show several sessions' requests alike.
- */
+/** The line over it names who asks: panes and a phone show several sessions' requests alike. */
 export function DialogCard({ request: { dialog, attempted }, session, onAnswer }: {
   request: OpenDialog; session: string; onAnswer: (value: Answer) => Promise<void>;
 }) {

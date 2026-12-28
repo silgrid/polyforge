@@ -1,4 +1,3 @@
-// The AIHub 大盘's small shared parts: 「去设置 ›」, a later-release placeholder, a read's gap, a row's tags.
 import { createContext, useContext } from 'react';
 import type { ReactNode } from 'react';
 import type { DashboardGap, Row } from '@polyforge/contract';
@@ -9,10 +8,8 @@ import type { SettingsPage, SettingsTarget } from '@polyforge/ui/kit/state';
 import { Button, ErrorDetail } from '@polyforge/ui/kit/components';
 import { itemNumber, itemTitle } from './model.ts';
 
-/** Where a 「去设置 ›」 goes (v1 §8, v2 §10): the selected AIHub's connection or key, a project, 工作空间, 用户. */
 export type Jump = { to: 'aihub' } | { to: 'key' } | { to: 'project'; project?: string } | { to: 'workspaces' } | { to: 'users' };
 
-/** What 「去设置 ›」 needs from the page: the AIHub it names and how to open 设置 (on a phone too). */
 export type SettingsJumps = {
   profile?: string;
   open: (page: SettingsPage, target?: SettingsTarget) => void;
@@ -30,7 +27,6 @@ function place(jump: Jump, profile: string | undefined): { label: string; page: 
   }
 }
 
-/** 「去设置 › 项目」: opens 设置 at that place — its page and, there, the AIHub, project or field the jump names. */
 export function SettingsJump({ jump, label }: { jump: Jump; label?: string }) {
   const { profile, open } = useContext(SettingsJumpContext);
   const phone = usePhone();
@@ -40,7 +36,6 @@ export function SettingsJump({ jump, label }: { jump: Jump; label?: string }) {
   return <button type="button" className="dash-link" onClick={() => open(where.page, where.target)}>{label ?? `去设置 › ${where.label}`}</button>;
 }
 
-/** A part of an answer the host could not read: its sentence, pf's one-line cause and 「复制详情」, and 「重试」. */
 export function GapNote({ gap, retry }: { gap: DashboardGap; retry?: () => void }) {
   if (!gap.unavailable && !gap.reason) return null;
   return <div className="dash-note" data-tone="error">
@@ -50,7 +45,6 @@ export function GapNote({ gap, retry }: { gap: DashboardGap; retry?: () => void 
   </div>;
 }
 
-/** A read that failed outright: the host's sentence (its longer words under 「详情」) and 「重试」. */
 export function ReadError({ error, retry, what }: { error: HostError; retry?: () => void; what?: string }) {
   return <div className="dash-note" data-tone="error">
     <ErrorDetail detail={error.detail}>{what ? `${what}：${error.message}` : error.message}</ErrorDetail>
@@ -66,7 +60,6 @@ export function Tag({ tone = 'neutral', children }: { tone?: 'neutral' | 'amber'
   return <span className="dash-tag" data-tone={tone}>{children}</span>;
 }
 
-/** A work item's reference and title, as every list writes it. */
 export function ItemName({ row }: { row: Pick<Row, 'slug' | 'project' | 'goal'> }) {
   return <><span className="dash-ref">{itemNumber(row)}</span><span className="dash-title">{itemTitle(row)}</span></>;
 }

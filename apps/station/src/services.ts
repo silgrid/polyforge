@@ -36,7 +36,6 @@ export interface Connected {
   parkOf?(run: Run): 'parked' | 'paused' | undefined;
   answerWaiting?(wi: string, text: string): Promise<{ id: string } | undefined>;
   projectOf(session: string): string | undefined;
-  /** The projects a session's workspace is bound to on this connection. */
   projectsAt?(cwd: string): string[];
   directory(): DirectoryContribution;
   memberMailbox?: MemberMailboxPort;
@@ -82,14 +81,13 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       if (found) return found;
     }
   }
-  /** The ticket member that wrote a letter: a step id, or `butler` for the ticket butler. */
+  /** A step id, or `butler` for the ticket butler. */
   function senderLabel(connection: Connected, run: Run, from: string): string | undefined {
     const step = Object.entries(connection.guard.members(run.wi).agents).find(([, id]) => from === `session:${id}`)?.[0];
     const butler = service.store.sessions.get(from.slice('session:'.length))?.butler;
     const current = connection.projects.rowFor(run.lane.project, run.wi)?.view().sessionId;
     return step ?? (from === `session:${current}` || (butler?.wi === run.wi && butler.project === run.lane.project) ? 'butler' : undefined);
   }
-  /** Undelivered letters from ticket members, to one member or to any member of the ticket. */
   function memberMail(connection: Connected, run: Run, step?: string) {
     const { agents } = connection.guard.members(run.wi);
     return mailbox.pending(step ? [`session:${agents[step]}` as LocalAddress] : undefined).filter(({ message }) =>
@@ -137,12 +135,11 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     if (options.workspaces?.disabledAt(cwd)) return 'disabled';
     return 'active';
   };
-  /** What a session goes by to others: the owner's name for it, else the head of its first message. */
+  /** The owner's name for it, else the head of its first message. */
   function calledBy({ title, firstMessage }: Session): { name?: string; auto?: string } {
     const words = (readLetter(firstMessage ?? '')?.text ?? firstMessage ?? '').replace(/\s+/gu, ' ').trim();
     return { ...(title && { name: title }), ...(words && { auto: Array.from(words).slice(0, 40).join('') }) };
   }
-  /** A session, and whether it takes no more letters. */
   function sessionNamed(id: string): { name?: string; gone?: true } | undefined {
     const session = service.store.sessions.get(id);
     if (!session) return undefined;
@@ -230,7 +227,6 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       recheckTicket(profile, connection, wi);
     });
   }
-  /** Wakes sleeping members with undelivered letters and asks waiting sessions again whether anyone can wake them. */
   function recheckTicket(profile: string, connection: Connected, wi: string) {
     const run = runOf(connection, wi);
     if (!run || run.status !== 'active' || run.tool) return;

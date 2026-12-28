@@ -1,9 +1,7 @@
 // The page's one way back from a lost login (a 401 while it works: the session cookie expired, or the host key was
-// rotated and the host dropped every login). Every request that meets one waits for the same renewal (pi-web.ts
-// Relogin), then goes again once. The Mac app holds the host's key and signs in again by itself; a phone app's
-// shell (Android) logs the device in again with its credential (bridge `reauth`); a browser holds neither, so the page asks for
-// the key once (LoginRenewal.tsx). The pages that fetch on their own go through fetchWithLogin, by the same rules, and
-// read their host's JSON through hostJson, whose failures are one HostError in the page's words.
+// rotated and the host dropped every login). Every request that meets one waits for the same renewal, then goes again
+// once. The Mac app holds the host's key and signs in again by itself; a phone app's shell logs the device in again
+// with its credential (bridge `reauth`); a browser holds neither, so the page asks for the key once (LoginRenewal.tsx).
 import { probeTimeoutMs, requestAnswered, requestReporter } from './request-links.ts';
 import type { RequestReporter } from './request-links.ts';
 import type { ConnectionLink } from './connection-status.ts';
@@ -16,61 +14,59 @@ import { isRecord, randomUuid, record, type CallRequest } from '@polyforge/contr
 
 export const renewalText = {
   title: '登录已过期，请重新输入主机密钥',
-  /** Why the requests that waited for a cancelled prompt failed, and every one after it until a sign-in. */
+  /** For the requests that waited for a cancelled prompt, and every one after it until a sign-in. */
   declined: '登录已过期，请重新输入主机密钥。',
   wrongKey: '主机密钥不正确，请重新输入。',
-  /** A phone browser or Home Screen app signed in with a pairing code (PWA) has no key to type: the other way back. */
+  /** A phone browser or Home Screen app signed in with a pairing code has no key to type: the other way back. */
   pairAgain: '或在主机「对外访问 → 手机」里点「添加手机」重新生成配对码，用它重新登录。',
   macFailed: (reason: string) => `登录已过期，自动重新登录未成功：${reason}`,
-  /** The phone app said why itself (device removed, host key rotated: scan again; offline); the page only fails. */
+  /** The phone app said why itself; the page only fails. */
   shellFailed: '登录已过期，App 未能重新登录主机。',
 };
 
 /**
- * After a refused sign-in through the Mac app or a phone app's shell, lost logins fail at once with its reason for this
- * long: each refused device login counts towards the host's login limit (8 a minute per origin).
+ * After a refused sign-in through an app, lost logins fail at once with its reason for this long: each refused device
+ * login counts towards the host's login limit (8 a minute per origin).
  */
 const appRetryMs = 60_000;
 /** A lost login right after a renewal is a request sent before it: it just goes again. */
 const freshMs = 5_000;
 
 type RenewalView = {
-  /** The browser's prompt for the key, while one is open. */
   prompt?: { busy: boolean; error?: string };
-  /** The prompt was cancelled: lost logins fail at once until the user signs in. */
+  /** Lost logins fail at once until the user signs in. */
   declined: boolean;
 };
 
 export type LoginRenewal = {
-  /** pi-web.ts Relogin: resolves once the page's host has a login again; rejects with why it has none. */
+  /** Resolves once the page's host has a login again; rejects with why it has none. */
   renew(): Promise<void>;
   subscribe(listener: () => void): () => void;
   snapshot(): RenewalView;
-  /** The browser's prompt: signs in with `key`; a wrong one keeps the prompt open with the reason. */
+  /** A wrong key keeps the prompt open with the reason. */
   submit(key: string): Promise<void>;
-  /** The prompt's 「稍后」, ×, Esc, also while it signs in: the sign-in only reads, so it is aborted. */
+  /** Also while it signs in: the sign-in only reads, so it is aborted. */
   cancel(): void;
-  /** 「重新登录」 after a cancelled prompt. */
   reopen(): void;
   /** The page signed in by itself (its own login dialog): every waiting request goes on. */
   reset(): void;
   /**
-   * The page shows its own sign-in (the connection expired, or the user signed out): the prompt and the notice give
-   * way to it, and lost logins fail at once without asking until the page signs in (reset).
+   * The page shows its own sign-in: the prompt and the notice give way to it, and lost logins fail at once without
+   * asking until the page signs in (reset).
    */
   standDown(): void;
 };
 
 type Deps = {
-  /** The app's bridge on this page (window.polyforgeClient), any version of the Mac app or a phone app; a browser has none. */
+  /** window.polyforgeClient, of any version of the Mac app or a phone app; a browser has none. */
   app(): { platform?: unknown; reauth?: unknown; workstations?: { signInAgain?: unknown } } | undefined;
-  /** A browser's sign-in with the host key (POST /api/web-auth); `signal` aborts it. */
+  /** POST /api/web-auth. */
   signIn(key: string, signal: AbortSignal): Promise<void>;
   now(): number;
 };
 
 const renewals = new Set<() => void>();
-/** `listener` runs each time the page has a login again: what a lost one refused can be read now. */
+/** What a lost login refused can be read now. */
 export function onLoginRenewed(listener: () => void) {
   renewals.add(listener);
   return () => { renewals.delete(listener); };
@@ -84,7 +80,6 @@ export function loginRenewal({ app, signIn, now }: Deps): LoginRenewal {
   let view: RenewalView = { declined: false };
   let waiting: PromiseWithResolvers<void>[] = [];
   let pending: Promise<void> | undefined;
-  /** The prompt's sign-in under way. */
   let signing: AbortController | undefined;
   let appFailure: { at: number; message: string } | undefined;
   let renewedAt = -Infinity;
@@ -113,7 +108,7 @@ export function loginRenewal({ app, signIn, now }: Deps): LoginRenewal {
     signedIn();
   };
 
-  /** The Mac app (signInAgain without reloading) or a phone app's shell (reauth); a failure is kept for appRetryMs. */
+  /** A failure is kept for appRetryMs. */
   async function viaApp(signInAgain: () => Promise<unknown>, failed: (result: unknown) => string) {
     let result: unknown;
     try { result = await signInAgain(); } catch (error) { result = { ok: false, message: errorText(error) }; }
@@ -192,12 +187,12 @@ export function loginRenewal({ app, signIn, now }: Deps): LoginRenewal {
 
 type Relogin = () => Promise<void>;
 let pageRelogin: Relogin | undefined;
-/** browser-transport.ts: the page's renewal, for fetchWithLogin. */
+/** Set by the page's transport, for fetchWithLogin. */
 export function setPageRelogin(relogin: Relogin | undefined) {
   pageRelogin = relogin;
 }
 
-/** Rejects with the abort reason once `signal` aborts. */
+/** It rejects with the abort's reason. */
 function unlessAborted(promise: Promise<void>, signal: AbortSignal | null | undefined) {
   if (!signal) return promise;
   return new Promise<void>((resolve, reject) => {
@@ -209,12 +204,10 @@ function unlessAborted(promise: Promise<void>, signal: AbortSignal | null | unde
 }
 
 /**
- * `fetch` for a page that requests its host on its own, with the transport's rules for a lost login (pi-web.ts
- * request): a 401 that says the host did nothing (`untouched`: a GET, or a write's with `accepted: false`) waits for
- * `relogin`, then the same request goes again once. Any other 401, one for /api/web-auth (a wrong key), and a second
- * one are the answer as it came. A renewal that fails answers 401 with its reason as `error`, the host's other fields
- * kept, so the page's own 401 handling still applies. `timeoutMs` times each attempt by itself: the wait for a sign-in
- * (a browser asks for the key) does not count; `signal` aborts the wait too.
+ * A 401 that says the host did nothing (`untouched`) waits for `relogin`, then the same request goes again once. Any
+ * other 401, one for /api/web-auth (a wrong key), and a second one are the answer as it came. A renewal that fails
+ * answers 401 with its reason as `error`, the host's other fields kept, so the page's own 401 handling still applies.
+ * `timeoutMs` times each attempt by itself: the wait for a sign-in does not count; `signal` aborts the wait too.
  */
 export function loginFetch(send: typeof fetch, relogin: () => Relogin | undefined) {
   return async (path: string, { timeoutMs, ...init }: RequestInit & { timeoutMs?: number } = {}): Promise<Response> => {
@@ -237,34 +230,29 @@ export function loginFetch(send: typeof fetch, relogin: () => Relogin | undefine
   };
 }
 
-/**
- * The page's fetch for its own requests to its host (loginFetch with the page's renewal); each attempt is in the 调试
- * panel's count of the page's requests (page-debug.ts), the wait for a sign-in not.
- */
+/** Each attempt is in the 调试 panel's count of the page's requests (page-debug.ts), the wait for a sign-in not. */
 const authenticated = loginFetch(trackedFetch((input, init) => fetch(input, init)), () => pageRelogin);
 export const fetchWithLogin = (path: string, init?: RequestInit & { timeoutMs?: number }) => pageFetch(path, init, authenticated);
 
-/** The page's words for a request to its host that got no answer it could use: one sentence each, on every page. */
+/** One sentence each, on every page. */
 export const hostText = {
-  /** A read without an answer: the connection failed, or its time ran out. */
   offline: '无法连接主机，请稍后重试。',
-  /** A write without an answer (or with one the page cannot read): it may have taken effect. */
+  /** Also for an answer the page cannot read: the write may have taken effect. */
   unknown: '没有收到主机的回执，结果未知，请刷新核对后再操作。',
-  /** A lost login the host answered without words of its own (the station's are the same). */
+  /** For a 401 without words of its own (the station's are the same). */
   expired: '主机登录已失效，请重新登录。',
   invalid: '主机返回了无效的响应。',
   failed: (status: number) => `主机请求失败（HTTP ${status}）。`,
 };
 
 /**
- * What became of a write: 'refused' — the host wrote nothing (its `outcome: 'refused'`); 'unknown' — it may have taken
- * effect (no answer, its time ran out, a proxy's 502/503/504, a 5xx or 408 without the host's reason, `outcome: 'unknown'`).
+ * 'refused': the host wrote nothing (its `outcome: 'refused'`). 'unknown': the write may have taken effect (no answer,
+ * its time ran out, a proxy's 502/503/504, a 5xx or 408 without the host's reason, `outcome: 'unknown'`).
  */
 export type HostOutcome = 'refused' | 'unknown';
 
 /**
- * A request to the page's host (hostJson) without the answer it asked for; `message` is the page's sentence. `status`:
- * the HTTP status, none without an answer. `code`, `detail`: the host's fixed code and its longer words (the 「详情」
+ * `message` is the page's sentence. `status`: none without an answer. `detail`: the host's longer words (the 「详情」
  * fold). `outcome`: a write's only. `body`: the host's JSON as it came ({} without one). `unreachable`: a read that got
  * no answer from the host service (connectionLost).
  */
@@ -289,62 +277,58 @@ export class HostError extends Error {
     this.unreachable = unreachable;
   }
 
-  /** The same failure in the page's own sentence (for a refusal's code), with `detail` under it. */
   reworded(message: string, detail = this.detail): HostError {
     return new HostError(message, { status: this.status, code: this.code, detail, outcome: this.outcome, body: this.body, cause: this,
       unreachable: this.unreachable });
   }
 }
 
-/** A write that wrote nothing: hostJson's refusal, or the transport's (pi-web.ts WriteRefused). */
+/** hostJson's refusal, or the transport's. */
 export const writeRefused = (error: unknown): error is Error =>
   error instanceof WriteRefused || (error instanceof HostError && error.outcome === 'refused');
-/** A write that may have taken effect: hostJson's unknown outcome, or the transport's (CommandOutcomeUnknown). */
+/** hostJson's unknown outcome, or the transport's. */
 export const outcomeUnknown = (error: unknown): error is Error =>
   error instanceof CommandOutcomeUnknown || (error instanceof HostError && error.outcome === 'unknown');
 
 /**
  * A read that got no answer from the host service: no connection, its own time ran out, or a proxy in front of the host
  * that could not reach it. The page's one connection bar says that (connection-status.ts), so the place that read shows
- * nothing of it and reads again once the connection is back (connectionRecoveries). A refusal the host answered, a lost
- * login and a write whose outcome is unknown are not this: they stay where they happened.
+ * nothing of it and reads again once the connection is back (connectionRecoveries). A refusal, a lost login and a write
+ * whose outcome is unknown are not this.
  */
 export const connectionLost = (error: unknown): boolean =>
   error instanceof HostUnavailable || error instanceof TimedOut || (error instanceof HostError && error.unreachable);
 
 /**
- * A page's own request outside hostJson that got no answer from the host service (no connection, a proxy's bare
- * 502/503/504): the connection bar hears it, and the read fails as connectionLost.
+ * For a request outside hostJson that got no answer from the host service: the connection bar hears it, and the read
+ * fails as connectionLost.
  */
 export function unanswered(cause: unknown, detail = errorText(cause)): HostError {
   pageRequests.down(detail);
   return new HostError(hostText.offline, { cause, unreachable: true });
 }
-/** The host service answered such a request. */
 export const answered = () => pageRequests.up();
 
-/** A failure's sentence for the place that met it: none when it is the connection bar's (connectionLost). */
+/** '' when the failure is the connection bar's (connectionLost). */
 export const placeError = (error: unknown): string => connectionLost(error) ? '' : errorText(error);
 
 export type HostJsonInit = {
   method?: Method;
-  /** Sent as JSON. */
   body?: unknown;
-  /** Aborts the request and its wait for a sign-in: it rejects with the abort's reason, as fetch does. */
+  /** The wait for a sign-in is aborted too. */
   signal?: AbortSignal;
   /** Each attempt's own time (loginFetch); none unless given. */
   timeoutMs?: number;
-  /** A write's request ID (`idempotency-key`, README「Request IDs」). */
+  /** The `idempotency-key` header (apps/station/service.md「Request IDs」). */
   requestId?: string;
 };
 
 const nonempty = (value: unknown) => typeof value === 'string' && value.trim() ? value.trim() : undefined;
 
 /**
- * The pages' JSON request to their host through `send` (fetchWithLogin: a lost login renews once): the page's own
- * login, no redirect, no cache. Answers the host's JSON object; anything else is a HostError. A 401 says the host's
- * words — after a renewal that failed, the renewal's reason; the caller's abort rejects with its reason. `link` hears
- * whether the host service answered (the page's connection bar).
+ * Anything but a JSON object is a HostError. A 401 says the host's words — after a renewal that failed, the renewal's
+ * reason; the caller's abort rejects with its reason. `link` hears whether the host service answered (the page's
+ * connection bar).
  */
 export function hostJsonFrom(send: (path: string, init: RequestInit & { timeoutMs?: number }) => Promise<Response>,
   link?: Pick<ConnectionLink, 'down' | 'up'>) {
@@ -384,7 +368,7 @@ export function hostJsonFrom(send: (path: string, init: RequestInit & { timeoutM
   };
 }
 
-/** The pages' own requests' `request` link (request-links.ts), made at their first failure. */
+/** Made at the pages' first failed request (request-links.ts). */
 let pageLink: RequestReporter | undefined;
 const pageRequests: Pick<ConnectionLink, 'down' | 'up'> = {
   down(detail) {
@@ -400,7 +384,7 @@ const pageRequests: Pick<ConnectionLink, 'down' | 'up'> = {
   up: () => requestAnswered(),
 };
 
-/** The page's JSON request to its own host (hostJsonFrom with fetchWithLogin); the connection bar hears whether it answered. */
+/** The connection bar hears whether the host answered. */
 export const hostJson = hostJsonFrom(fetchWithLogin, pageRequests);
 
 /** Scene operations have already been expanded by the contract client and are not in production OPS. */

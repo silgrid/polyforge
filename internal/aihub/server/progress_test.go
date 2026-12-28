@@ -1,9 +1,5 @@
 package server
 
-// progress_test.go: the signed caller -> aihub query doors. Project read
-// is authorized BEFORE anything is enqueued, every holder-resolution
-// branch answers its typed code, and nothing is persisted.
-
 import (
 	"bytes"
 	"crypto/ed25519"
@@ -95,14 +91,12 @@ func TestProgressQueryTypedHolderBranches(t *testing.T) {
 	e.srv.StaleAfter = 2 * time.Second
 	priv, _ := signedMachineFor(t, e, "m-holder", e.adminID)
 
-	// CORE-404: unknown work item.
 	code, body := signedPost(t, e, e.key, "m-holder", priv,
 		"/api/v1/work-items/wi_missing/progress-query", api.ProgressQuery{WorkItem: "wi_missing"})
 	if code != http.StatusNotFound || errCodeOf(body) != api.ErrCoreNotFound {
 		t.Fatalf("unknown WI: %d %s", code, body)
 	}
 
-	// CORE-504: stale holder names the machine and its age.
 	stale := newRunningWI(t, e, "m-holder")
 	if _, err := e.db.Exec(`UPDATE machines SET last_heartbeat_at=? WHERE id='m-holder'`,
 		time.Now().UTC().Add(-time.Hour).Format(time.RFC3339Nano)); err != nil {
@@ -119,7 +113,6 @@ func TestProgressQueryTypedHolderBranches(t *testing.T) {
 		t.Fatalf("stale detail must name the machine and its age: %s", staleErr.Detail)
 	}
 
-	// A fresh heartbeat un-stales it; CORE-410: the holder row is gone.
 	if _, err := e.admin.HeartbeatAuthorized(core.MachineHeartbeat{MachineID: "m-holder"},
 		core.HeartbeatProof{CallerID: e.adminID, Signed: true}, nil); err != nil {
 		t.Fatal(err)
@@ -131,7 +124,6 @@ func TestProgressQueryTypedHolderBranches(t *testing.T) {
 		t.Fatalf("deregistered holder: %d %s", code, body)
 	}
 
-	// CORE-501: a fresh holder without the progress-query capability.
 	nocapKey := base64.StdEncoding.EncodeToString(make([]byte, ed25519.PublicKeySize))
 	if _, err := e.admin.HeartbeatAuthorized(core.MachineHeartbeat{
 		MachineID: "m-nocap", PublicKey: nocapKey,
@@ -145,7 +137,6 @@ func TestProgressQueryTypedHolderBranches(t *testing.T) {
 		t.Fatalf("uncapable holder: %d %s", code, body)
 	}
 
-	// Artifact queries walk the same gate.
 	code, body = signedPost(t, e, e.key, "m-holder", priv,
 		"/api/v1/work-items/wi_missing/artifact-query", api.ProgressQuery{WorkItem: "wi_missing", ArtifactPath: "spec.md"})
 	if code != http.StatusNotFound || errCodeOf(body) != api.ErrCoreNotFound {
@@ -160,10 +151,9 @@ func TestProgressQueryTypedHolderBranches(t *testing.T) {
 	}
 }
 
-// relayHolder registers machineID as a fresh holder that advertises the
-// relay capabilities, and answers every query addressed to it straight
-// from the registry (no signed answer, so the holder's own lanes stay
-// out of the admission test). It answers the count of queries it served.
+// relayHolder answers every query to machineID straight from the registry, so the
+// holder's own signed lanes stay out of the admission test. It answers a count of the
+// queries it served.
 func relayHolder(t *testing.T, e *srvEnv, machineID string) func() int {
 	t.Helper()
 	pub, _, err := ed25519.GenerateKey(rand.Reader)
@@ -208,12 +198,6 @@ func relayHolder(t *testing.T, e *srvEnv, machineID string) func() int {
 	return stop
 }
 
-// TestRelayQueriesAreBoundedAtEnqueue pins A2 over HTTP with
-// the shipped quotas: one member's flood of relayed queries is refused at
-// enqueue with CORE-429 naming the per-member bound once it reaches
-// relayMemberQuota, the refused query never reaches the holder, another
-// member is still served, and the holder as a whole stops at
-// relayHolderQuota whoever asks.
 func TestRelayQueriesAreBoundedAtEnqueue(t *testing.T) {
 	e := newSrvEnv(t)
 	stop := relayHolder(t, e, "m-relay-holder")
@@ -228,8 +212,8 @@ func TestRelayQueriesAreBoundedAtEnqueue(t *testing.T) {
 		priv, _ := signedMachineFor(t, e, "m-"+name, userID)
 		return requester{key: key, machine: "m-" + name, priv: priv}
 	}
-	// A distinct (ignored) nonce per query keeps signatures sent within
-	// one second distinct, as a daemon's 2 s cadence does.
+	// A distinct nonce keeps signatures sent within one second distinct, as a
+	// daemon's 2 s cadence does.
 	nonce := 0
 	ask := func(r requester) (int, []byte) {
 		nonce++
@@ -276,10 +260,6 @@ func TestRelayQueriesAreBoundedAtEnqueue(t *testing.T) {
 	}
 }
 
-// TestRelayBudgetWindowAndMemory pins the budget's clock (
-// A2): a refused admission records nothing, every admission leaves after
-// the window so both bounds recover by themselves, and a key whose
-// admissions all expired is dropped by any later admit.
 func TestRelayBudgetWindowAndMemory(t *testing.T) {
 	b := newRelayBudget(3, 2, time.Minute)
 	now := time.Unix(1_700_000_000, 0)
@@ -322,11 +302,6 @@ func TestRelayBudgetWindowAndMemory(t *testing.T) {
 	}
 }
 
-// TestRelayBudgetFitsTheHolderLanes pins the derivation of the shipped
-// constants (A2): relay-driven entries can fill neither the
-// holder's answer lane nor, with the one loop's idle polls and the polls
-// answered for letters, its inbox lane, and no single member holds the
-// whole holder budget.
 func TestRelayBudgetFitsTheHolderLanes(t *testing.T) {
 	if relayWindow < machinesign.ReplayTTL+progressQueryDeadline {
 		t.Fatalf("relayWindow %s is shorter than the replay TTL plus the answer deadline", relayWindow)

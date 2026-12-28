@@ -1,6 +1,4 @@
-// 设置 → Polyforge → 项目: the host service's /api/settings/projects routes (its projects.ts) and the page that reads and
-// changes them (settings/projects-client.ts), with the input rules for a repo both check: the page before sending, the
-// host before pf runs.
+// The input rules for a repo are checked by the page before sending and by the host before pf runs.
 
 /** A Cell (pf profile) name as the host's data routes take it; the page checks rows it gets with the same rule. */
 export const hubNamePattern = /^[a-z0-9][a-z0-9-]{0,31}$/;

@@ -13,9 +13,8 @@ export function lifecycleRequestOffer(op: HostOpRequest | NativeAdoptedOp, inspe
   return { id: state.id, attempt: state.attempt };
 }
 
-/** The operation's own script writes the request into host-op.json; it answers whether the attempt still waits.
- * The entry may be the active operation another client started: its recorded command line names the versioned bundle
- * that must run the request. */
+/** Answers whether the attempt still waits. For an operation another client started, its recorded command line names the
+ * versioned bundle that must run the request. */
 export async function sendLifecycleRequest(transport: HostOpTransport, op: HostOpRequest | NativeAdoptedOp | HostOpState,
   shown: NativeRequestTarget, action: NativeRequestAction): Promise<boolean> {
   if (shown.id !== op.id || (action !== 'force' && action !== 'cancel')) return false;

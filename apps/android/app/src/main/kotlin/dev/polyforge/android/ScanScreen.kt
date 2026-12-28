@@ -59,11 +59,7 @@ import com.journeyapps.barcodescanner.DefaultDecoderFactory
 
 private enum class CameraState { ASK, GRANTED, DENIED, DENIED_FOREVER, NO_CAMERA, FAILED }
 
-/**
- * 「扫码添加」(plan §2.2, A10): asks for the camera only here; a denied permission leaves 「从图片识别」 and
- * 「手动填写」; a phone without a camera (or a camera that fails to open) says so. ZXing's bare BarcodeView (QR only)
- * under the shell's own viewfinder frame.
- */
+/** The camera is asked for only here; without it 「从图片识别」 and 「手动填写」 remain. */
 @Composable
 fun ScanScreen(m: UiModel, a: Actions) {
     val ctx = LocalContext.current
@@ -129,7 +125,6 @@ private fun NoCamera(title: String, body: String, actions: @Composable () -> Uni
     }
 }
 
-/** A square window (68 % of the shorter side) with rounded corner brackets, the rest dimmed, guidance under it. */
 @Composable
 private fun Viewfinder() {
     val accent = LocalPf.current.let { if (it.dark) it.blue else Color(0xFF8DB0F0) }

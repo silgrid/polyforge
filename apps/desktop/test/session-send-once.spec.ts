@@ -3,11 +3,9 @@ import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 
-// A message the user sent shows once, after the answer before it, whichever way it went: a plain send, a steer into a
-// running turn, or one refused by Claude's own turn and sent when it ended. The page's stream may run behind the history
-// (a proxy buffering it): a read that already holds the message must not leave a second, live copy — the host names
-// the history row of each live message and the send a user message echoes, and the page merges by those, not by text
-// or time. A picture sent with it changes nothing.
+// The page's stream may run behind the history (a proxy buffering it): a read that already holds the message must not
+// leave a second, live copy. The host names the history row of each live message and the send a user message echoes;
+// the page merges by those, not by text or time.
 const thread = (page: Page) => page.getByRole('region', { name: '会话历史' });
 const composer = (page: Page) => page.getByRole('textbox', { name: '消息', exact: true });
 const state = (page: Page) => page.locator('.session-state');
@@ -18,8 +16,8 @@ const post = async (request: APIRequestContext, path: string, data: object) =>
   expect((await request.post(path, { data })).ok()).toBe(true);
 const release = (request: APIRequestContext) => post(request, '/__fixture/release', { id: 'seed-claude' });
 /**
- * The held live echo goes out, then a reply delta: once the page shows the delta it has handled the echo (one stream,
- * in order), so a count taken then is not one from before the echo arrived.
+ * The held echo goes out, then a reply delta: one stream, in order, so once the page shows the delta it has handled the
+ * echo, and a count taken then is not one from before it.
  */
 async function flush(page: Page, request: APIRequestContext, mark: string) {
   await post(request, '/__fixture/lag-flush', { id: 'seed-claude' });
@@ -40,7 +38,7 @@ async function position(page: Page, text: string) {
   return texts.findIndex(item => item.includes(text));
 }
 
-/** The message shows once, after `answer`; the turn it started ends; it still shows once, and once after a reload. */
+/** Once after `answer`, still once when the turn it started ends, and once after a reload. */
 async function expectOnce(page: Page, request: APIRequestContext, text: string, answer: string) {
   expect(await copies(page, text).count()).toBe(1);
   expect(await position(page, text)).toBeGreaterThan(await position(page, answer));
@@ -55,7 +53,7 @@ async function expectOnce(page: Page, request: APIRequestContext, text: string, 
   expect(await position(page, text)).toBeGreaterThan(await position(page, answer));
 }
 
-// Each case's own budget: a shared, loaded machine (BRIEF: every case states its timeout).
+// Room for a shared, loaded machine.
 test.describe.configure({ timeout: 60_000 });
 
 test.beforeEach(async ({ request }) => {
@@ -119,7 +117,7 @@ test('a message refused by Claude\'s own turn and sent when it ended shows once,
   await expect(waiting.getByRole('status')).toHaveCount(0);
   const own = { role: 'assistant', content: [{ type: 'text', text: '自行发起这一轮的回答' }], timestamp: Date.now() };
   await post(request, '/__fixture/release', { id: 'seed-claude', reply: own });
-  // The turn ended: the message goes as the next prompt; the history holds it before the stream does.
+  // The turn ended, so the message goes as the next prompt; the history holds it before the stream does.
   await expect(state(page)).toHaveText('运行中');
   await expect(copies(page, '等这一轮结束再发')).toHaveCount(1);
   // 运行中 and the row hold before the message leaves the page; only the host's answer to it writes 流式.

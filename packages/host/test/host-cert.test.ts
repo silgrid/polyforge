@@ -1,7 +1,4 @@
 // carries: packages/host/src/host-cert.ts
-// The station's own certificate is a single self-signed pair under <state>/host/tls: ensureHostCert signs it with
-// the system's openssl the first time and leaves it alone afterwards; parseHostCert is the one reader every
-// consumer's pin and fingerprint come from.
 import assert from 'node:assert/strict';
 import { X509Certificate, createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -67,10 +64,9 @@ test('ensureHostCert signs the pair the first time: both files 0600, SAN by IP a
   const view = new X509Certificate(first.pem);
   assert.equal(view.subjectAltName, 'IP Address:192.0.2.10, DNS:localhost, IP Address:127.0.0.1');
   assert.equal(view.subject, 'CN=192.0.2.10');
-  // Safari only trusts the profile Apple allows: ≤825-day validity plus serverAuth, CA and key usages.
+  // Safari only trusts a certificate valid for at most 825 days with serverAuth, CA and these key usages.
   assert.equal((Date.parse(view.validTo) - Date.parse(view.validFrom)) / 86_400_000, 800);
-  // Node 24 has no x509.extensions accessor: its keyUsage getter names the EKU OIDs, and the signer's own
-  // tool reads the two bit-level extensions back.
+  // Node 24 has no x509.extensions: its keyUsage getter names the EKU OIDs, so openssl reads the other two extensions.
   assert.ok(view.ca);
   assert.deepEqual(view.keyUsage, ['1.3.6.1.5.5.7.3.1']); // id-kp-serverAuth
   const ext = (name: string) => execFileSync('openssl', ['x509', '-in', cert, '-noout', '-ext', name], { encoding: 'utf8' });
@@ -121,7 +117,6 @@ test('ensureHostCert replaces a broken pair whole', unix, async t => {
   assert.notEqual(second.pin, first.pin);
   assert.equal(mode(cert), 0o600);
   assert.equal(mode(key), 0o600);
-  // The other half-missing shape: only the key survives, the pair is signed anew.
   await rm(cert, { force: true });
   const third = await ensureHostCert(root, { address: '192.0.2.10' });
   assert.notEqual(third.pin, second.pin);

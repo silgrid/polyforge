@@ -1,20 +1,5 @@
-// verbs_watch.ts — `pf watch` (Go:
-// internal/polyforge/cli/verbs_watch.go and the watch routes of
-// cli/daemon.go):
-//
-//	pf watch <wi> --once [--json]          one snapshot of a work item, then its run notes (not under --json)
-//	pf watch <wi> --transcript [--json]    a step agent's conversation
-//
-// The decision feed (`watch decisions` / `watch dismiss`, --all) and the
-// summarize lane's --demand are deleted (cut-list D1, D4); with them goes
-// the refusal of the retired chat-watcher words (TS-SPLIT §9.1 C-2): a
-// word there is read as a work item id like any other. `--once` and
-// `--transcript --json` are the contract V and the watch skill share: the
-// snapshot is Go's re-encoding of the decoded protocol.WatchSnapshot, the
-// transcript page the station's answer verbatim.
-//
-// The ops (watchOnce, watchTranscript, watchArtifact) are what the station
-// side calls directly (F1); the verb parses argv, calls them and renders.
+// `pf watch`. The watch skill reads both --json forms: under --once the snapshot is re-encoded from the decoded
+// protocol.WatchSnapshot (without the run notes); under --transcript the page is the station's answer verbatim.
 
 import { watchArtifact, watchOnce, watchTranscript } from '@polyforge/execution';
 import { renderTranscript } from '@polyforge/execution';
@@ -31,17 +16,14 @@ import { renderStatus } from '../exec/render.ts';
 import { fileNoteList } from '@polyforge/workitem';
 import { formatNotes, formatOnce } from './render.ts';
 
-/** protocol.TranscriptDefaultLimit … TranscriptMaxMaxChars (internal/common/protocol/transcript.go). */
 export const TranscriptDefaultLimit = 200;
 export const TranscriptMaxLimit = 1000;
 export const TranscriptDefaultMaxChars = 4000;
 export const TranscriptMaxMaxChars = 65536;
 
-// ---- the verb --------------------------------------------------------------
-
 const boolFlag = (fs: FlagSet, name: string): boolean => fs.lookup(name)?.value.string() === 'true';
 const stringFlag = (fs: FlagSet, name: string): string => fs.lookup(name)?.value.string() ?? '';
-/** an int/int64 flag's exact value (the kernel's int flags hold Go's int64) */
+/** Exact: the kernel's int flags hold 64 bits. */
 const intFlag = (fs: FlagSet, name: string): bigint => BigInt(fs.lookup(name)?.value.string() ?? '0');
 
 export const watch: Verb = {
@@ -97,7 +79,6 @@ export const watch: Verb = {
   },
 };
 
-/** `pf watch <wi> --once` (and its --transcript and --artifact reads). */
 async function watchOnceVerb(cli: CliContext, fs: FlagSet, wi: string): Promise<void> {
   if (boolFlag(fs, 'transcript')) return watchTranscriptVerb(cli, fs, wi);
   const rel = stringFlag(fs, 'artifact');
@@ -135,16 +116,9 @@ async function watchOnceVerb(cli: CliContext, fs: FlagSet, wi: string): Promise<
   cli.stdout.write(formatNotes(notes, failure));
 }
 
-/** The flags that select or page a transcript. */
 const transcriptOnlyFlags = ['step', 'round', 'spawn', 'limit', 'max-chars'];
 
-/**
- * transcriptFlagsValid refuses a transcript flag without --transcript,
- * --transcript beside a snapshot read (--artifact, --events), the two
- * selections together, and an out-of-range value — never silently dropped
- * or clamped. Local (nothing is sent) and typed DAEMON-400, the code the
- * station gives the same invocation.
- */
+/** A misplaced or out-of-range flag is refused, never dropped or clamped; DAEMON-400 is the code the station gives the same invocation. */
 function transcriptFlagsValid(fs: FlagSet): void {
   const bad = (detail: string): PfError => new PfError(ERROR_CODES.ErrDaemonBadInput, detail);
   if (!boolFlag(fs, 'transcript')) {
@@ -171,7 +145,6 @@ function transcriptFlagsValid(fs: FlagSet): void {
   }
 }
 
-/** `pf watch <wi> --transcript`: the station's answer verbatim under --json, else one line per entry. */
 async function watchTranscriptVerb(cli: CliContext, fs: FlagSet, wi: string): Promise<void> {
   const raw = await watchTranscript(await cli.opContext(), {
     wi,

@@ -1,13 +1,5 @@
 package core
 
-// w286_list_paging_test.go: the work-item list pages
-// behind an opaque cursor — a keyset walk on (created_at, id), both fixed
-// at create. The edges (an empty list, a page exactly full, the last page),
-// a walk while rows are created, cancelled and edited (every row that
-// existed at the start listed exactly once, none twice), the filters on
-// every page, a created_at tie split across pages, and the cursors List
-// did not issue (refused CORE-400).
-
 import (
 	"encoding/base64"
 	"encoding/json"
@@ -18,8 +10,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// w286Walk pages through f with the given page size and answers every
-// row's id in walk order and the page sizes.
 func w286Walk(t *testing.T, env *testEnv, f ListFilters, size int, between func(page int)) ([]string, []int) {
 	t.Helper()
 	var ids []string
@@ -69,7 +59,7 @@ func TestListPagingEdges(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		mustCreateWI(t, env, "row", nil, "")
 	}
-	// A page exactly full is the last one: no probe row, no cursor.
+	// A page exactly full is the last one: no cursor.
 	if items, next, err = env.WIs.List(ListFilters{Project: "alpha", Limit: 3}); err != nil || len(items) != 3 || next != "" {
 		t.Fatalf("exactly full: %d rows, next %q, %v", len(items), next, err)
 	}
@@ -85,20 +75,15 @@ func TestListPagingEdges(t *testing.T) {
 	if last[0].ID != full[3] || items[0].ID != full[0] {
 		t.Fatalf("the pages are not the list's order: %v / %s,%s", full, items[0].ID, last[0].ID)
 	}
-	// A cursor past the last row answers the empty last page.
 	tail := encodeListCursor(last[0].CreatedAt, last[0].ID)
 	if rows, n, err := env.WIs.List(ListFilters{Project: "alpha", After: tail}); err != nil || len(rows) != 0 || n != "" {
 		t.Fatalf("after the last row: %d rows, next %q, %v", len(rows), n, err)
 	}
-	// Without a cursor and a limit the list is the one it always was.
 	if ids := w286IDs(t, env, ListFilters{Project: "alpha"}); strings.Join(ids, ",") != strings.Join(full, ",") || len(ids) != 4 {
 		t.Fatalf("the plain list changed: %v", ids)
 	}
 }
 
-// TestListPagingConcurrentChanges: rows created, cancelled and edited
-// between pages neither repeat nor drop any row of the walk's start; the
-// created ones sort before the cursor and lead the next walk.
 func TestListPagingConcurrentChanges(t *testing.T) {
 	env := newEnv(t)
 	for i := 0; i < 7; i++ {
@@ -108,8 +93,7 @@ func TestListPagingConcurrentChanges(t *testing.T) {
 	var created []string
 	got, sizes := w286Walk(t, env, ListFilters{Project: "alpha"}, 2, func(page int) {
 		created = append(created, mustCreateWI(t, env, "created mid-walk", nil, ""))
-		// one row not yet listed and one already listed change status
-		// and content (updated_at moves; created_at does not).
+		// updated_at moves; created_at does not.
 		if _, err := env.WIs.Cancel(start[len(start)-1-page], env.UserID, api.CancelRequest{}); err != nil {
 			t.Fatalf("cancel: %v", err)
 		}
@@ -128,9 +112,6 @@ func TestListPagingConcurrentChanges(t *testing.T) {
 	}
 }
 
-// TestListPagingFilters: the status, bundle and attr filters hold on
-// every page; a walk equals the filtered list; a created_at tie splits
-// across pages by id.
 func TestListPagingFilters(t *testing.T) {
 	env := newEnv(t)
 	develop := "develop"
@@ -166,8 +147,8 @@ func TestListPagingFilters(t *testing.T) {
 		}
 	}
 
-	// A tie: three rows sharing one created_at list by id, and a page
-	// boundary inside the tie loses and repeats nothing.
+	// A tie: three rows sharing one created_at list by id, and a page boundary
+	// falls inside it.
 	all := w286IDs(t, env, ListFilters{Project: "alpha"})
 	if _, err := env.DB.Exec(`UPDATE work_items SET created_at='2030-01-01T00:00:00Z' WHERE id IN (?,?,?)`, all[2], all[3], all[4]); err != nil {
 		t.Fatal(err)

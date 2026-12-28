@@ -27,8 +27,8 @@ func submitAcceptedSession(t *testing.T, d *v1Daemon, wi string, fix map[string]
 	return filepath.Join(d.dataDir, "cells", "default", "capsules", wi)
 }
 
-// Decisions consume rounds too. Match both handoffs to the dispatched
-// sessions and the guard's ordered start/finish events, not just the last one.
+// Decisions consume rounds too. Match both hand-offs to the dispatched sessions and the guard's ordered events, not just the last
+// one.
 func checkSealedSession(t *testing.T, d *v1Daemon, wi, dir string, bound time.Duration) []string {
 	t.Helper()
 	type sessionRun struct {

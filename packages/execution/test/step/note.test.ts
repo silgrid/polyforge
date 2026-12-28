@@ -1,8 +1,3 @@
-// `pf step note` through the step call: the note goes to the calling dispatch's own work item on the Cell's
-// machine key, stamped with the call line's time; a call naming a work item or a time is refused before AIHub;
-// the kind and mark take their Chinese names; the same note re-sent carries the same dedup; an AIHub without the
-// routes, or one that does not answer, is said as such. Every call stays on the call ledger.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';

@@ -101,12 +101,11 @@ test('a sub-agent that outlives its call saves its final state once', async t =>
   emit({ type: 'tool_execution_end', ...agent, isError: false, result: 'Async agent launched' });
   emit({ type: 'subagent_update', ...agent, agent: snapshot('completed', 'Tests passed.') });
   emit({ type: 'subagent_update', ...agent, agent: snapshot('completed', 'Repeated.') });
-  // Snapshots of one sub-agent within coalesceMs of the last one sent go out as the latest of them (host.ts publish).
+  // Within coalesceMs of the last one sent only the latest goes out (host.ts publish).
   assert.equal(updates().length, 1);
   await delay(coalesceMs + 50);
   assert.equal(updates().length, 2);
   assert.equal((updates()[1].agent as { result?: string }).result, 'Repeated.');
-  // The sub-agent started with its call.
   const startedAt = events.find(event => event.type === 'tool_execution_start')!.startedAt;
   assert.equal(typeof startedAt, 'number');
   assert.deepEqual(agentEvent(updates()[1], 'session'), {
@@ -114,7 +113,6 @@ test('a sub-agent that outlives its call saves its final state once', async t =>
     agent: { status: 'completed', toolCount: 1, tools: [{ name: 'Bash', args: { command: 'npm test' }, status: 'running' }], result: 'Repeated.', startedAt },
   });
 
-  // The call's start, end and final rows all resolve to its final state.
   const rows = history().slice(1);
   assert.equal(rows.length, 3);
   for (const row of rows) {
@@ -170,7 +168,7 @@ test('usage statistics replace the last report whole and keep their own meta.jso
   emit({ type: 'context_usage', usedTokens: 5150, contextWindow: 200000, stats });
   assert.deepEqual(events.at(-1), { type: 'context_usage', usedTokens: 5150, contextWindow: 200000, stats: kept });
   assert.deepEqual(agentEvent(events.at(-1), id), { type: 'usage', usage: { usedTokens: 5150, contextWindow: 200000, stats: kept } });
-  // contextUsage keeps the shape an older service checks field by field.
+  // An older service checks contextUsage field by field.
   const saved = await meta();
   assert.deepEqual([saved.contextUsage, saved.usageStats], [{ usedTokens: 5150, contextWindow: 200000 }, kept]);
   emit({ type: 'agent_settled' });
@@ -181,7 +179,6 @@ test('usage statistics replace the last report whole and keep their own meta.jso
   assert.deepEqual(replayed, [{ type: 'context_usage', usedTokens: 5150, contextWindow: 200000, stats: kept }]);
   assert.deepEqual(new SessionStore(state).sessions.get(id)?.usageStats, kept);
 
-  // Statistics alone are a report too; a report without them clears the last ones.
   emit({ type: 'context_usage', stats: { totals: kept.totals } });
   assert.deepEqual(events.at(-1), { type: 'context_usage', stats: { totals: kept.totals } });
   assert.deepEqual(host.status().usageStats, { totals: kept.totals });
@@ -260,7 +257,6 @@ test('a watch that joins later gets the running sub-agents and background work, 
     args: { description: '后台复核' }, startedAt: events.find(event => event.toolCallId === 'agent')!.startedAt });
   assert.deepEqual(agentEvent(replay[1], 'session'), { type: 'tool', toolCallId: 'agent', toolName: 'Agent', toolKey: keys.agent, phase: 'agent',
     agent: { status: 'running', toolCount: 0, tools: [], startedAt: replay[0].startedAt, background: true } });
-  // The unfinished bash call is replayed as its start too, with its original start time.
   assert.deepEqual(replay[2], { type: 'tool_execution_start', toolCallId: 'bash', toolName: 'Bash', toolKey: keys.bash,
     args: { command: 'npm run build', run_in_background: true }, startedAt: events.find(event => event.toolCallId === 'bash')!.startedAt });
 
@@ -269,7 +265,6 @@ test('a watch that joins later gets the running sub-agents and background work, 
     startedAt: 5 });
   assert.deepEqual(watch().map(event => event.type), ['tool_execution_start', 'subagent_update', 'tool_execution_start']);
 
-  // Background work does not outlive its runtime.
   emit({ type: 'background_task', taskId: 'watch', kind: 'monitor', label: '盯日志', status: 'running' });
   exit();
   assert.deepEqual(events.filter(event => event.taskId === 'watch').map(event => event.status), ['running', 'stopped']);
@@ -288,11 +283,9 @@ test('a timer is listed and replayed, and is no running work', async t => {
   assert.deepEqual(replayed(), [timer]);
   assert.equal(host.status().background, undefined);
   assert.equal(host.backgroundRunning, false);
-  // Work that runs beside it counts alone.
   emit({ type: 'background_task', taskId: 'build', kind: 'bash', label: 'npm run build', status: 'running' });
   assert.equal(host.status().background, 1);
   assert.equal(host.backgroundRunning, true);
-  // It does not outlive its runtime.
   exit();
   assert.deepEqual(events.filter(event => event.taskId === 'cron-1').map(event => [event.status, event.nextAt]),
     [['running', 1_798_383_361_177], ['stopped', 1_798_383_361_177]]);
@@ -318,7 +311,6 @@ test('a background task that ends after its turn keeps the card it belongs to an
   emit({ type: 'tool_execution_start', toolCallId: 'bash', toolName: 'Bash', args: { command: 'npm run build', run_in_background: true } });
   emit({ type: 'background_task', taskId: 'build', kind: 'bash', label: 'npm run build', status: 'running', toolCallId: 'bash', startedAt: 5 });
   const toolKey = events.find(event => event.type === 'tool_execution_start')!.toolKey;
-  // The turn ends; the task's call has left it.
   emit({ type: 'agent_settled' });
   emit({ type: 'background_task', taskId: 'build', kind: 'bash', label: 'npm run build', status: 'completed', toolCallId: 'bash' });
   assert.deepEqual(events.at(-1), { type: 'background_task', taskId: 'build', kind: 'bash', label: 'npm run build', status: 'completed',
@@ -352,7 +344,6 @@ test('a start that fails while its own record cannot be written either ends the 
   host.prompt('not sent');
   const deadline = Date.now() + 10_000;
   while (!events.some(event => event.type === 'prompt_done') && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
-  // Let a rejection reach the process before checking.
   await new Promise(resolve => setTimeout(resolve, 20));
   assert.deepEqual(rejections, []);
   assert.deepEqual(events.map(event => event.type), ['prompt_error', 'prompt_done']);
@@ -368,14 +359,13 @@ test('a runtime the system kills says the turn may have run out of memory and ha
   assert.equal(reads, 1);
   assert.deepEqual(notice(killed.events), [{ type: 'notice', text: '会话运行时被系统强制结束（SIGKILL），本轮未完成。可能因为内存不足。' }]);
   assert.equal(killed.events.at(-1)?.type, 'prompt_done');
-  // A wrapper (a restricted profile's) reports its killed child as exit code 137.
+  // A wrapper reports its killed child as exit code 137.
   const wrapped = await session(t, onKilled);
   wrapped.exit(new Error('Claude exited (137)'));
   assert.equal(reads, 2);
   const [wrappedNotice] = notice(wrapped.events);
   assert.ok(wrappedNotice?.type === 'notice');
   assert.match(wrappedNotice.text, /可能因为内存不足。$/);
-  // Any other exit keeps its words and reads nothing.
   for (const error of [new Error('Pi RPC exited (1): Error: boom'), new Error('Claude exited (SIGTERM)'), undefined]) {
     const other = await session(t, onKilled);
     other.exit(error);

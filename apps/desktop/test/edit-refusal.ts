@@ -1,6 +1,5 @@
 // carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionMessage.tsx, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts
-// 「从此处编辑」 where it cannot run (session-edit-refusal.spec.ts):
-// background work still running locks it, saying why; a refusal of the host's reads as its own words, not an HTTP status.
+// 「从此处编辑」 where it cannot run: background work still running locks it, and a refusal of the host's reads as its own words.
 import { expect } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';

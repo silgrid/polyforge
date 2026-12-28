@@ -63,7 +63,6 @@ test('「开跑」 is offered on a ready ticket alone that nothing blocks where 
     [ready({ auto: true }), 'queued', '就绪队列里还没有它，主机每分钟看一次，轮到时自动开跑'],
     [ready({ auto: true, ran: true }), 'queued', '它在这台主机上停过，不会自动开跑：在会话里提交一次就接着跑'],
     [ready({ ran: true }), 'ready', undefined],
-    // Nothing is known of the ticket before the queue is read, nor is any started where the host cannot take the project's.
     [ready({ read: false }), 'ready', '正在读就绪队列'], [ready({ read: false, auto: true }), 'queued', '正在读就绪队列'],
     [ready({ read: false, unread: 'offline' }), 'ready', 'offline'], [ready({ read: false, blockers: behind }), 'ready', '等 p#9 完成'],
     [ready({ read: false, closed: '项目设置不合法' }), 'ready', '项目设置不合法'], [ready({ auto: true, closed: '项目设置不合法', listed: {} }), 'ready', '项目设置不合法'],
@@ -71,7 +70,6 @@ test('「开跑」 is offered on a ready ticket alone that nothing blocks where 
     [ready({ auto: true, workflow: false }), 'ready', '没有工作流，不能开跑：要先在会话里审查一次'],
   ];
   for (const [facts, status, reason] of cases) {
-    // A version ticket makes no card; its page follows the same rule.
     for (const state of [deriveCardStatus(facts)!, deriveWorkItemState(facts), deriveWorkItemState({ ...facts, versionTicket: true })]) {
       assert.deepEqual([state.status, state.reason], [status, reason], JSON.stringify(facts));
       assert.equal(startable(state.status, state.reason), status === 'ready' && reason === undefined);
@@ -83,7 +81,6 @@ test('「开跑」 is offered on a ready ticket alone that nothing blocks where 
 });
 test('a ready main session\'s ticket cannot be started', () => {
   const reason = '由主会话做，在会话里说一声就开始';
-  // Neither auto_run nor anything the queue says of it changes that.
   for (const over of [{}, { auto: true, listed: {} }, { auto: true, listed: { reason: '等空位' } }, { closed: '项目设置不合法' }, { read: false }]) {
     const facts: CardStatusFacts = { ...ready(over), bySession: true };
     assert.deepEqual(deriveCardStatus(facts), { status: 'ready', group: 'queue', reason });
@@ -105,7 +102,6 @@ test('「等你核对」 is a ready ticket without a workflow that waits on its 
       if (checked) assert.equal(startable(state.status, state.reason), false);
     }
   }
-  // Nothing about its queue comes before it, and one with a workflow keeps its own rule.
   for (const over of [{ auto: true }, { closed: '项目设置不合法' }, { read: false }, { blockers: [{ slug: 'p#9', status: 'failed' }] }]) {
     assert.deepEqual(deriveCardStatus(ready({ workflow: false, waitsOnOwner: true, ...over })), { status: 'awaiting_check', group: 'queue', reason: words });
     assert.deepEqual(deriveCardStatus(ready({ waitsOnOwner: true, ...over })), deriveCardStatus(ready(over)));

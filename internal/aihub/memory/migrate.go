@@ -1,12 +1,9 @@
 package memory
 
-// migrate.go: the one-time move of memory content from the files under
-// <data-dir>/memory/ into the memories.content column. A database written
-// before the column existed carries each memory's document only as
-// memory/<project>/<id>/memory.md (memory/<project>/_redacted/<id>/memory.md
-// once redacted); the migration copies those bytes into the row. The
-// files are left in place. The same pass gives blank-titled active rows
-// the title their document derives (rowTitle).
+// The one-time move of memory content from the files under <data-dir>/memory/
+// into memories.content, for a database from before that column. A document is at
+// memory/<project>/<id>/memory.md, or memory/<project>/_redacted/<id>/memory.md
+// once redacted. The files are left in place.
 
 import (
 	"os"
@@ -19,38 +16,29 @@ import (
 	"github.com/silgrid/polyforge/internal/aihub/core"
 )
 
-// MigrateReport is one migration pass's outcome.
 type MigrateReport struct {
-	// Copied counts rows filled from a file whose digest equals the row's
-	// content_sha.
+	// Copied counts rows whose file's digest equals the row's content_sha.
 	Copied int
-	// Adopted lists rows filled from a file whose digest differs from
-	// content_sha: the file was the authority, so its bytes are taken and
-	// the row's content_sha/content_len (and an active row's FTS body) are
-	// recomputed from them.
+	// Adopted lists rows whose file's digest differs: the file was the
+	// authority, so its bytes are taken and the row's columns recomputed.
 	Adopted []string
-	// Redacted lists active rows whose file was found only under
-	// _redacted/ (a redact interrupted between its file move and its row
-	// update): the redact is completed.
+	// Redacted lists active rows whose file was found only under _redacted/ (a
+	// redact interrupted before its row update): the redact is completed.
 	Redacted []string
-	// Missing lists rows left without content (no readable file); they
-	// are not served and the next pass retries them.
+	// Missing lists rows with no readable file; they are not served and the
+	// next pass retries them.
 	Missing []string
 	// Titled counts active rows given a derived title.
 	Titled  int
 	Elapsed time.Duration
 }
 
-// migrateBatchBytes bounds the document bytes one migration transaction
-// writes.
+// migrateBatchBytes bounds the document bytes of one migration transaction.
 const migrateBatchBytes = 16 << 20
 
-// MigrateContent adds the content column when the database predates it,
-// fills every row whose content is NULL from its memory file, then fills
-// blank titles. It is idempotent: a filled row
-// is never selected again, so a pass over a migrated database reads no
-// memory file and writes nothing. Run it before serving (no create is in
-// flight, and a row without content answers MEM-404).
+// MigrateContent fills every row whose content is NULL from its memory file, then
+// fills blank titles. It is idempotent. Run it before serving: it expects no
+// create in flight, and a row without content is not served.
 func (s *Store) MigrateContent() (MigrateReport, error) {
 	start := time.Now()
 	var rep MigrateReport
@@ -157,11 +145,8 @@ func (s *Store) MigrateContent() (MigrateReport, error) {
 	return rep, nil
 }
 
-// fillBlankTitles gives every active row with content and a blank title
-// the title its document derives: the frontmatter title when it has
-// content, else the body's first usable line (rowTitle, as Create does).
-// A row whose document derives none stays blank and is reconsidered on
-// the next pass; the guarded UPDATE writes nothing twice.
+// fillBlankTitles gives every active row with a blank title the one its document
+// derives; a row whose document derives none stays blank.
 func (s *Store) fillBlankTitles() (int, error) {
 	rows, err := s.db.Query(`SELECT id FROM memories WHERE status='active'
 		AND content IS NOT NULL AND (title IS NULL OR trim(title) = '')`)
@@ -216,10 +201,8 @@ func (s *Store) fillBlankTitles() (int, error) {
 	return n, nil
 }
 
-// readMemoryFile reads a row's memory file and reports whether it was
-// found under _redacted/: memory/<project>/<id> holds an active entry,
-// memory/<project>/_redacted/<id> a redacted one. The place matching the
-// row's status is tried first, the other second.
+// readMemoryFile reads a row's memory file and reports whether it was under
+// _redacted/. The place matching the row's status is tried first.
 func (s *Store) readMemoryFile(apath, status string) (raw []byte, redacted, ok bool) {
 	apath = filepath.ToSlash(apath)
 	i := strings.LastIndexByte(apath, '/')

@@ -1,7 +1,6 @@
 package test
 
-// The verification bar reaches the checks a merge could skip: the page's
-// affected Playwright specs and the desktop smoke for every file it runs.
+// The verification bar reaches the checks a merge could skip.
 
 import (
 	"os"
@@ -67,9 +66,8 @@ func TestVerifyScopeDeclaresThePostMergeChecks(t *testing.T) {
 	}
 }
 
-// TestVerifyImageShipsThePageSpecsBrowser: the verification image installs
-// the chromium of the Playwright the page's specs run (the root lock's
-// playwright-core), or the affected-specs scoped command is red there.
+// The image must hold the chromium of the lock's playwright-core, or the affected-specs
+// command is red there.
 func TestVerifyImageShipsThePageSpecsBrowser(t *testing.T) {
 	root := v1Root(t)
 	lock, err := os.ReadFile(filepath.Join(root, "package-lock.json"))

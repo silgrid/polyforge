@@ -1,12 +1,11 @@
-// The bridges an app puts on the window, faked for the browser specs: the launcher's (window.polyforgeLauncher), and on a
-// host page the Mac app's and the Android app's (window.polyforgeClient). A spec gives only the calls it is about, as `part`:
-// like addInitScript's own function it runs in the page and sees nothing of the spec but `arg`; what it returns replaces the
-// default answers. An answer a test changes later is reached through what `part` puts on the window.
+// The bridges an app puts on the window, faked. A spec gives only the calls it is about, as `part`: like addInitScript's own
+// function it runs in the page and sees nothing of the spec but `arg`; what it returns replaces the default answers. An
+// answer a test changes later is reached through what `part` puts on the window.
 import type { Page } from '@playwright/test';
 import type { ClientAppBridge, ClientWorkstations } from '../src/shared/client-app-bridge.ts';
 import type { Launcher } from '../src/launcher/bridge.ts';
 
-/** A bridge's calls, their answers loose: a test may answer with less than the app does. */
+/** Loose answers: a test may answer with less than the app does. */
 type Loose<T> = { [K in keyof T]?: T[K] extends (...args: infer A) => unknown ? (...args: A) => unknown : unknown };
 type Part<Tools, Bridge, A> = (tools: Tools, arg: A) => Bridge | void;
 
@@ -15,7 +14,7 @@ const inject = (page: Page, install: (part: never, arg: never) => void, part: un
   page.addInitScript({ content: `(${install})(${part ?? '() => {}'}, ${JSON.stringify(arg)});` });
 
 export type LauncherTools = {
-  /** What the page asked for, read back with `launcherCalls`. */
+  /** Read back with `launcherCalls`. */
   calls: unknown[];
   /** Sends a nativeSetup.onCheckProgress event. */
   emit: (event: unknown) => void;
@@ -23,13 +22,12 @@ export type LauncherTools = {
 };
 type LauncherPart = Omit<Loose<Launcher>, 'nativeSetup'> & { nativeSetup?: {
   identity?: () => unknown; connect?: (input: { host: string; trust?: string; replace?: boolean; attempt?: string }) => unknown;
-  // The fields of every action, as the page sends them.
   action?: (session: string, input: { action: string; run?: string; name?: string; savedId?: string; start?: { kind: string } }) => unknown;
   check?: (hostId: string, input: { action: string }) => unknown; close?: (session: string) => unknown;
 } };
 
 /**
- * The launcher's bridge: no saved host, every operation succeeds, and an SSH login asks to trust the server's key once.
+ * No saved host, every operation succeeds, and an SSH login asks to trust the server's key once.
  * Recorded: ['open', id], ['remove', id], ['edit', id, change], ['local', action]; of the SSH setup the login's input, the
  * closed session's id and [session, action].
  */
@@ -72,7 +70,7 @@ export const launcherCalls = (page: Page) => page.evaluate(() => Reflect.get(win
 
 type ClientPart = Omit<Loose<ClientAppBridge>, 'workstations'> & { workstations?: Loose<ClientWorkstations> } & Record<string, unknown>;
 
-/** The Mac app on a host page: its host list is `rows` (one host, the page's, when none are given), every operation succeeds. */
+/** `rows` is its host list: one host, the page's, when none are given. */
 export async function fakeMacApp<A = undefined>(page: Page, rows?: object[], part?: Part<{ rows: object[] }, ClientPart, A>, arg?: A) {
   await inject(page, (part: Part<{ rows: object[] }, ClientPart, A>, { given, arg }: { given?: object[]; arg: A }) => {
     const rows = given ?? [{ id: 'r-0123456789abcdef', local: false, name: '办公室 Linux', origin: location.origin, current: true, status: 'online' }];
@@ -85,7 +83,7 @@ export async function fakeMacApp<A = undefined>(page: Page, rows?: object[], par
   }, part, { given: rows, arg });
 }
 
-/** The Android app on a host page: `pressBack` is its back button. For the app's real shim, see phone-fixture.ts. */
+/** For the app's real shim, see phone-fixture.ts. */
 export async function fakeAndroidApp<A = undefined>(page: Page, part?: Part<object, ClientPart, A>, arg?: A) {
   await inject(page, (part: Part<object, ClientPart, A>, arg: A) => {
     const win = window as { __pfBack?: () => boolean };
@@ -97,5 +95,5 @@ export async function fakeAndroidApp<A = undefined>(page: Page, part?: Part<obje
       ...part({}, arg) } });
   }, part, arg);
 }
-/** The Android app's back button: whether the page took the press. */
+/** Whether the page took the press. */
 export const pressBack = (page: Page) => page.evaluate(() => (window as { __pfBack?: () => boolean }).__pfBack?.() ?? false);

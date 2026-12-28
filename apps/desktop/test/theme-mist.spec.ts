@@ -1,6 +1,6 @@
 // carries: apps/desktop/src/renderer/style.css, packages/ui/src/kit/ui/theme.ts, packages/ui/src/kit/ui/window-chrome.ts, apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/settings-view.css, apps/desktop/src/renderer/pwa.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/session-markdown.css, packages/ui/src/kit/MarkdownDiagram.tsx, packages/ui/src/kit/client-state.ts, packages/ui/src/kit/ThemeMenu.tsx
-// 设置 → 主题 → 雾青: pi-web's mist (pi-web app/globals.css [data-theme="mist"]) in this page's tokens. It is a light
-// palette, so whatever branches on light or dark (color-scheme, diagrams, code colours, the client apps) takes it as light.
+// 雾青 is a light palette, so whatever branches on light or dark (color-scheme, diagrams, code colours, the client apps)
+// takes it as light.
 import { expect, test } from '@playwright/test';
 import { appBridge, checkThemeMenu, chooseTheme, colour, line, mist, mistLine, mistTokens, pickTheme, rail, savedTheme, settingsDialog, signIn, themeButton, themeColours, themeSources, tokens } from './theme-mist-fixture.ts';
 
@@ -28,7 +28,6 @@ test('设置 → 主题 offers 雾青 after 浅色; it repaints the page in pi-w
   expect(await html.evaluate(root => [root.style.colorScheme, getComputedStyle(root).colorScheme])).toEqual(['light', 'light']);
   expect(await tokens(page)).toEqual(mistTokens);
   expect(await line(page)).toBe(mistLine.desktop);
-  // 设置 itself: its pane, its category list, the current category (its blue over the list's), the picked segment.
   expect(await colour(settings)).toBe(mist('--surface'));
   expect(await colour(settings.locator('.pf-settings-categories'))).toBe(mist('--sub'));
   const current = settings.locator('.pf-settings-categories [aria-current]');
@@ -36,18 +35,16 @@ test('设置 → 主题 offers 雾青 after 浅色; it repaints the page in pi-w
   expect(await colour(theme.locator('label[data-checked]'))).toBe(mist('--surface'));
   await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
 
-  // The shell: canvas, the sidebar, the toolbar, the main area, the text, a divider.
   expect(await colour(page.locator('.app-shell'))).toBe(mist('--canvas'));
   expect(await colour(rail(page))).toBe(mist('--sub'));
   expect(await colour(page.locator('.shell-topbar'))).toBe(mist('--sub'));
   expect(await colour(page.locator('.shell-main'))).toBe(mist('--surface'));
   expect(await colour(page.locator('.app-shell'), 'color')).toBe(mist('--text'));
   expect(await colour(page.locator('.shell-topbar'), 'border-bottom-color')).toBe('rgba(24, 70, 54, 0.14)');
-  // The toolbar's theme button names the choice; the browser's bars take mist's surface.
+  // The theme button names the choice; the browser's bars take mist's surface.
   await expect(themeButton(page)).toHaveAccessibleName('主题：雾青');
   expect(await themeColours(page)).toEqual(['#f4f8f7', '#f4f8f7']);
-  // Saved on the workstation; the app hears light, the one it knows of 雾青's scheme, with 雾青's canvas for its window,
-  // and nothing threw.
+  // The app hears light, the one it knows of 雾青's scheme, with 雾青's canvas for its window.
   await expect.poll(() => savedTheme(page)).toBe('mist');
   expect(await themeSources(page)).toEqual(['system', 'light #ecf3f0']);
   expect(errors).toEqual([]);
@@ -59,7 +56,6 @@ test('设置 → 主题 offers 雾青 after 浅色; it repaints the page in pi-w
   await rail(page).getByRole('button', { name: '设置', exact: true }).click();
   await expect(settings.getByRole('radio', { name: '雾青' })).toBeChecked();
 
-  // Back to 浅色 and 深色: their own tokens again.
   await settings.getByRole('radio', { name: '浅色', exact: true }).check();
   await expect(html).toHaveAttribute('data-theme', 'light');
   expect(await tokens(page)).toMatchObject({ '--canvas': '#f7f7f8', '--surface': '#fff', '--blue': '#245bce', '--line-solid': '#dddddf' });
@@ -92,7 +88,6 @@ test('under 雾青 on a dark system, code, SVG and mermaid in a reply draw as li
   await rail(page).getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
   const markdown = page.getByRole('region', { name: '会话历史' }).locator('.session-markdown');
 
-  // Code colours are the tokens: mist's accent for a keyword, the light green for a string.
   const code = markdown.locator('.code-highlight');
   await expect(code.locator('.token.keyword').first()).toHaveText('const');
   expect(await colour(code.locator('.token.keyword'), 'color')).toBe(mist('--blue'));
@@ -106,7 +101,6 @@ test('under 雾青 on a dark system, code, SVG and mermaid in a reply draw as li
   await expect(diagram.locator('svg')).toBeVisible({ timeout: 15_000 });
   const node = () => diagram.locator('.node rect, .node path, .node polygon').first().evaluate(element => getComputedStyle(element).fill);
   expect(await node()).toBe('rgb(236, 236, 255)');
-  // The toolbar's menu goes to dark from 雾青, and mermaid redraws in its dark colours.
   await chooseTheme(page, '深色');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await expect.poll(node).not.toBe('rgb(236, 236, 255)');

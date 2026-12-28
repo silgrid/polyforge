@@ -6,13 +6,11 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { readConfig, type HostTlsProbe } from '../src/config.ts';
 
-// A native release answers https when <state>/host/tls holds the station's own certificate pair; the entry probes
-// the files (settings imports no host package) and passes the answer as readConfig's third argument.
+// The station's entry probes <state>/host/tls (settings imports no host package) and passes the answer to readConfig.
 
 const key = 'fixture-only-host-key';
 const version = '0.3.0-tls';
 
-/** A release tree readConfig accepts, with a state directory holding a host key. */
 async function native(env: Record<string, string> = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pf-settings-tls-'));
   const release = join(root, 'install/releases', version);
@@ -25,7 +23,6 @@ async function native(env: Record<string, string> = {}) {
       PF_STATION_PORT: '30143', ...env } };
 }
 
-/** The pair's two paths under the state, with `found` of them present. */
 const probe = (found: 0 | 1 | 2): HostTlsProbe => state => ({ cert: join(state, 'host/tls/server.crt'),
   key: join(state, 'host/tls/server.key'), found });
 

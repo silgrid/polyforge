@@ -4,31 +4,24 @@ import type { Session } from '@polyforge/contract';
 import { pickerRows, readableTitle } from './pane-picker.ts';
 import type { MenuWorkspace } from './PanePicker.tsx';
 
-/** So many sessions are found by looking; more get a search. */
+/** Fewer are found by looking. */
 const searchedFrom = 9;
 const edge = 8, gap = 6;
 /** On a screen where seven tenths are less than this the popover takes all there is, and scrolls as a whole. */
 const lowScreen = 320;
 
-/**
- * Picks a session for some messages, or a new one, at the button pressed: a top-layer popover as SessionPopover's, which
- * the message's own button opens. It closes with Esc, a press outside or `onClose`, and the focus goes back to `anchor`.
- */
+/** A top-layer popover, opened by the message's own button. The focus goes back to `anchor`. */
 export function SessionPickPopover({ anchor, title, count, more, rows, empty, describe, workspaces, disabled, notes, onOpen, onCreate, onAddWorkspace, onClose }: {
   anchor: HTMLElement; title: string;
-  /** How many messages go along; `more`: goes back to pick more of them. */
+  /** `more`: goes back to pick more messages. */
   count: number; more?: () => void;
   rows: Session[];
-  /** Why `rows` is empty. */
   empty: string;
   describe: (row: Session) => string;
   /** Where a new session may start; undefined while they are not read. */
   workspaces: MenuWorkspace[] | undefined;
-  /** No session starts now. */
   disabled: boolean;
-  /** Under the choices: what is under way, what went wrong. */
   notes?: ReactNode;
-  /** `wish`: what the owner wants done with the messages. */
   onOpen: (row: Session, wish: string) => void; onCreate: (path: string, wish: string) => void;
   onAddWorkspace: () => void; onClose: () => void;
 }) {
@@ -56,7 +49,7 @@ export function SessionPickPopover({ anchor, title, count, more, rows, empty, de
     };
     box.showPopover();
     place();
-    // A finger's keyboard comes only when a field is touched.
+    // A focused field would bring up a touch screen's keyboard.
     if (matchMedia('(pointer: coarse)').matches) box.focus({ preventScroll: true });
     else box.querySelector('input')?.focus({ preventScroll: true });
     const resize = new ResizeObserver(place);

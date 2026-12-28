@@ -1,46 +1,21 @@
 #!/usr/bin/env bash
-# stage: the release's channel upload, in one step: sign the envelopes → build the home page from them → the upload.
-#  1. W/channel-input/items.json from this run's artifacts (vm/lib/stage.mjs header has the format), by release type
-#     (common.sh stage_kinds: host → native-host + aihub; client → mac + linux-client + android; full → all):
-#       native-host ×3  W/bundle/<platform>/polyforge-host-<v>-<platform>.tar with the envelope package.sh signed
-#                  (manifest-<v>.json, uploaded as is), platform and minClient
-#       aihub ×2   W/aihub/polyforge-aihub-<v>-<arch>.tar.zst (aihub.sh) with the deploy package
-#                  W/aihub/polyforge-aihub-deploy-<v>.tar.gz, payload imageId, manifestDigest, aihub.sha256
-#                  (tools/release/lib/aihub-build.sh aihub_items)
-#       mac-app    W/delivery/Polyforge-<v>-arm64.zip (arch arm64, minMacOS the app's own, signing adhoc, security) and its DMG
-#                  W/delivery/Polyforge-<v>-arm64.dmg (stage.mjs: payload dmg {file, size, sha256})
-#       linux-client  W/delivery/Polyforge-<v>-linux-amd64.tar.gz (platform linux/amd64, security)
-#     android-apk  client/full only, when ARTIFACTS/android/<v>/android.json exists (android_item, lib/common.sh): that APK
-#                  under the record's file name, channel version = the release's, payload versionCode, versionName
-#                  (the APK's own), minSdk, abi, signing, certSha256
-#  2. stage.mjs build --site-builder W/source/apps/site/build.mjs: one process signs every new envelope with DIST_KEY on its
-#     stdin, verifies each (and package.sh's) with DIST_PUBKEY, builds the page and install-mac.sh from this upload's
-#     client envelopes (each card from this upload's envelope, else the channel's live one) and adds them as site/
-#     files: no second stage. published = PUBLISHED (the run's), as package.sh's.
-# Output W/channel/: upload/{PROMOTE.json,files/…}, payloads/, plan.json, run. It refuses a name the mirror already
-# serves with other bytes and a series whose live version is not older than VERSION.
-# Outside a release run (no W/bundle: vm/channel-e2e.sh, test/channel/pipeline-test.sh) the caller writes items.json
-# and no page is built.
-# A finished stage (W/channel/run exists) is kept on --resume; an unfinished one is rebuilt.
+# stage: sign the envelopes, build the home page from them, lay out the upload in W/channel/ (upload/, payloads/, plan.json, run).
+# long-ok: two modes with their own inputs, and outputs that later steps read by name.
+#  1. W/channel-input/items.json from this run's artifacts, by release type (common.sh stage_kinds; the format: vm/lib/stage.mjs);
+#     an APK only when ARTIFACTS/android/<v>/android.json exists.
+#  2. stage.mjs build: one process signs every new envelope with DIST_KEY on its stdin, verifies each, and builds the page from this
+#     upload's client envelopes, or the channel's live one for a client it does not ship. It refuses a name the mirror already
+#     serves with other bytes and a series whose live version is not older than VERSION.
+# Outside a release run (no W/bundle: vm/channel-e2e.sh, test/channel/pipeline-test.sh) the caller writes items.json and no page is
+# built. A finished stage (W/channel/run exists) is kept on --resume.
 #
-# stage.sh --site-only (dev-release.sh site; replaces PUBREL's site-only.sh): only the home page, nothing signed, the
-# private key never read. VERSION is the mirror's live index version (dev-release.sh reads it).
-#  1. W/source/{apps/site/, tools/release/lib/envelope.mjs, packages/contract/src, packages/contract/package.json} ← the
-#     commit (HEAD of this checkout, clean, detached, = --commit, with the local gate's valid signed result, common.sh
-#     gate_result_check; git archive of those paths, W/source-commit.txt; the pipeline test gives a checkout-shaped tree
-#     in SITE_V instead), plus node_modules/@polyforge/contract pointing at packages/contract like the checkout's own
-#     workspace link (build.mjs imports @polyforge/contract by name), and its fingerprint
-#     (W/source-files.sha256); rehearse/publish-vm verify with that envelope.mjs.
-#  2. The VM's site files (`status --json`) must equal the mirror's (an out-of-band page change stops the run).
-#  3. stage.mjs site: build.mjs builds the page from the mirror's live client envelopes (it verifies them with
-#     DIST_PUBKEY); only built files whose bytes differ from the mirror's site/ go up (W/channel/upload); plan.json
-#     says changed/added/unchanged/remove/liveOnly: remove = live files pf-channel published that the build does
-#     not write (deleted by this run), liveOnly = the others (never deleted). site_only_guard (lib/common.sh) then
-#     refuses anything but site/ files.
-#  4. W/channel/site.diff (diff -u live → built) is printed. Nothing changed: W/channel/noop, no upload, no run;
-#     dev-release.sh stops there.
-# --dry-run: builds into a temp dir from the commit (or SITE_V) and prints the same diff against the mirror; writes
-# nothing, no VM.
+# --site-only (dev-release.sh site): only the home page; nothing is signed and the private key is never read.
+#  1. The builder comes from the commit (HEAD, clean, detached, with the local gate's signed result) by git archive, plus
+#     node_modules/@polyforge/contract, the workspace link build.mjs imports through. The pipeline test gives a tree in SITE_V.
+#  2. The VM's site files must equal the mirror's: an out-of-band page change stops the run.
+#  3. Only files whose bytes differ go up. plan.json's remove: live files pf-channel published that the build does not write;
+#     liveOnly: the others, never deleted. site_only_guard then refuses anything but site/ files.
+#  4. Nothing changed: W/channel/noop, no upload, and dev-release.sh stops there.
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
@@ -64,9 +39,7 @@ if [[ ${1:-} == --site-only ]]; then
       --site-builder "$2/site/build.mjs" --public-key "$DIST_PUBKEY" < /dev/null || die '只发主页：stage.mjs site 失败'
     [[ $(jq -r .version "$1/plan.json") == "$VERSION" ]] || die "只发主页：线上 index 已不是 $VERSION"
   }
-  # site_snapshot DIR: DIR/{the SITE_FILES} from the commit (git archive of HEAD, those paths only) or, set by the
-  # pipeline test, from the checkout-shaped tree SITE_V; prints the commit (or SITE_V=…). Either way DIR also gets
-  # node_modules/@polyforge/contract, the checkout's workspace-style link the builder's import resolves through.
+  # DIR gets the SITE_FILES of the commit (or of SITE_V, set by the pipeline test) and the contract link; prints the commit.
   SITE_FILES=(apps/site tools/release/lib/envelope.mjs packages/contract/src packages/contract/package.json)
   site_snapshot() {
     local dir=$1 f commit
@@ -120,7 +93,7 @@ if [[ ${1:-} == --site-only ]]; then
   from=$(site_snapshot "$W/source") || die '只发主页：取不到主页源码'
   [[ $from == SITE_V=* ]] || printf '%s\n' "$from" > "$W/source-commit.txt"
   say "快照 W/source（$from 的 site + envelope.mjs + shared/src）：指纹 $(fingerprint_snapshot "$W/source" "$W")"
-  # The VM's page must be the mirror's: the diff below is against the mirror, publish-vm compares channels only.
+  # The diff below is against the mirror, and publish-vm compares channels only.
   pub_ssh status --json > "$L/site-vm-status.json" || die '只发主页：取不到 VM 状态'
   pfc_at "$MIRROR_ROOT" status --json > "$L/site-mirror-status.json"
   if [[ $(jq -S '.site // {}' "$L/site-vm-status.json") != "$(jq -S '.site // {}' "$L/site-mirror-status.json")" ]]; then
@@ -144,7 +117,6 @@ if [[ ${1:-} == --site-only ]]; then
   exit 0
 fi
 if [[ ${MODE:-} == dev-publish ]]; then
-  # Only the series whose content digest differs from the live dev channel: common.sh dev_selected_series.
   need_context
   ENVELOPE_MJS=${ENVELOPE_MJS:-$LIB/envelope.mjs}
   SITE_TEMPLATE=$APPS/site/install-mac-dev.sh
@@ -366,5 +338,4 @@ printf '%s\n' "$run_name" > "$CW/run"
 tail -n 1 "$L/stage.log"
 jq -r '.pointers | keys[] | "pointer \(.)"' "$CW/plan.json"
 jq -r '.files | to_entries[] | "file    \(.key) \(.value.sha256) \(.value.size)"' "$CW/plan.json"
-# The page build's removals: site files pf-channel published that this build does not write; rehearse lists them again.
 jq -r '.site.remove // [] | .[] | "remove  site/\(.)（发布过、这次主页不再生成）"' "$CW/plan.json"

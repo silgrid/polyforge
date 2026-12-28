@@ -1,9 +1,5 @@
-// The manage window of a native remote Linux host (design 「管理主机」): the left nav's five sections — 概览, 版本,
-// 对外访问, AIHub 数据, 卸载 — each holding one kind of operation that lives here rather than in the add-host
-// wizard: upgrade, rollback, readdress with its certificate rotation, the AIHub snapshot actions and uninstall. Every
-// sentence comes from packages/ui/src/kit/workstation-copy.ts's manage section; the step list, the busy and the
-// interruption cards come from RemoteInstallSteps.tsx (whose own styles this window imports too: the launcher shows
-// it without the wizard dialog that would otherwise bring them).
+// The manage window of a native remote Linux host. It imports RemoteInstallSteps.tsx's styles too: the launcher shows it
+// without the wizard dialog that would otherwise bring them.
 import { useEffect, useRef, useState } from 'react';
 import type { HostStatus } from '@polyforge/host';
 import type { NativeManage, NativePreflight, NativeProgress, NativeRequestAction } from '../../shared/native-remote.ts';
@@ -23,36 +19,32 @@ const busyCopy = WORKSTATION_COPY.busy;
 const statusText = WORKSTATION_COPY.install.status;
 const terminal = (progress: NativeProgress | null) => progress &&
   (['committed', 'failed', 'rolled-back', 'stuck'].includes(progress.status) || progress.status === 'blocked' && !progress.busy);
-/** The address shape a readdress accepts: a DNS name or an IPv4 literal, with an optional port. */
+/** As a readdress accepts it: a DNS name or an IPv4 literal, with an optional port. */
 const hostWithPort = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?::\d{1,5})?$/i;
-/** The host:port of a recorded origin: what the access section prefills as the host's current address. */
 const addressOfOrigin = (origin: string): string => {
   try {
     const url = new URL(origin);
     return url.port ? `${url.hostname}:${url.port}` : url.hostname;
   } catch { return ''; }
 };
-/** A certificate's remaining days from its year-month expiry (its month's last day): the health check's sixty-day
- * threshold colors the access section's expiry line. */
+/** Counted to the last day of the expiry month; the health check's sixty-day threshold colors the expiry line. */
 const certDaysLeft = (validTo: string): number | undefined => {
   const match = /^(\d{4})-(\d{2})$/.exec(validTo);
   if (!match) return undefined;
   return Math.ceil((Date.UTC(+match[1], +match[2], 0) - Date.now()) / 86_400_000);
 };
 
-/** The host whose row opened the window: its name for the title. */
 export type NativeManageEntry = { name: string };
 
 export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, attached, onClose }: {
   bridge: Pick<NativeRemoteBridge, 'action'>;
   ssh?: NativeSetupSsh;
   entry?: NativeManageEntry;
-  /** The saved SSH target to start from (an offline row's or a host list row's 「管理」); without one the fields start empty. */
+  /** The saved SSH target to start from; without one the fields start empty. */
   initial?: { host: string; port: number; user: string };
   /** The launcher offers the install wizard when the machine has no current native install; a page only says so. */
   onInstall?(): void;
-  /** The wizard's own connected SSH session, handed over from its completion or failure page: the window starts
-   * inside it and owns it, closing the session when this window closes. */
+  /** The wizard's own connected SSH session: the window starts inside it and owns it, closing the session when it closes. */
   attached?: { session: string };
   onClose(): void;
 }) {
@@ -78,8 +70,7 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
   const [progress, setProgress] = useState<NativeProgress | null>(null);
   const [auto, setAuto] = useState(false);
   const active = useRef<string>(attached?.session);
-  // The busy and interrupted cards' commands name this file: the root layout's literal path, or the ordinary
-  // account's own — double-quoted so the shell expands $HOME (a quoted ~ would not expand).
+  // For the busy and interrupted cards' commands. Double-quoted so the shell expands $HOME (a quoted ~ would not expand).
   const hostJson = ordinary ? '"$HOME/.local/state/polyforge/station/host/host-op.json"' : '/var/lib/polyforge/station/host/host-op.json';
   // A handed-over session belongs to this window now: closing it ends the session once.
   useEffect(() => {
@@ -112,8 +103,8 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
       setSnapshot(result.manage.snapshots[0] ?? '');
       setTypedAihub('');
       setTypedUninstall('');
-      // The access section starts at the host's current origin (host:port), not the bare SSH name: a port-less default
-      // would move the origin to port 443 while the station still serves its own port.
+      // Starts at the host's current host:port, not the bare SSH name: a port-less default would move the origin to port 443
+      // while the station still serves its own port.
       const current = result.manage.origin !== undefined ? addressOfOrigin(result.manage.origin) : '';
       setManageAddress(typed => typed.trim() ? typed : current);
     }
@@ -131,8 +122,7 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
     }
   }
 
-  // Connected: what waits (poll), whether the host runs, the version candidates and the uninstall data, read-only;
-  // a failed read of the status, versions or data does not stop the rest, the sections show what they got.
+  // Read-only; a failed read does not stop the rest, the sections show what they got.
   async function initialReads(id: string) {
     await request(id, { action: 'poll' });
     await readStatus(id);
@@ -146,20 +136,19 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
   useEffect(() => {
     if (!attached) return;
     void run(() => initialReads(attached.session));
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- The one handover this window opens with.
+  }, []); // The one handover this window opens with.
 
   useEffect(() => {
-    // The loop keys on each poll's own reply: an instant one can start and end inside one task, where the pending
-    // flag's true-then-false never shows as a change.
+    // Keyed on each poll's own reply (`progress`): an instant one can start and end inside one task, where the pending flag's
+    // true-then-false never shows as a change.
     if (!auto || !session || pending) return;
     const timer = setTimeout(() => void run(async () => {
       try { await request(session, { action: 'poll' }); }
       catch (error) { setAuto(false); throw error; }
     }), 2000);
     return () => clearTimeout(timer);
-  }, [auto, session, pending, progress]); // eslint-disable-line react-hooks/exhaustive-deps -- Each turn schedules only the next poll.
-  // An operation's end leaves the sections' data stale (the version, the snapshots, the address); each terminal state
-  // re-reads the candidates and the uninstall data once, and 刷新 below does the same on demand.
+  }, [auto, session, pending, progress]); // Each turn schedules only the next poll.
+  // An operation's end leaves the sections' data stale (the version, the snapshots, the address).
   const reread = useRef<NativeProgress | null>(null);
   useEffect(() => {
     if (!session || pending || !progress) return;
@@ -168,16 +157,16 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
     reread.current = progress;
     void run(async () => { for (const input of [{ action: 'check' }, { action: 'check-uninstall' }] as const) {
       try { await request(session, input); } catch { /* the sections keep what they have */ } } });
-  }, [session, pending, progress]); // eslint-disable-line react-hooks/exhaustive-deps -- One re-read per terminal state.
-  // The interruption card's 「续跑」 keys on the release this session knows: a preflight lists the versions and the
-  // one installed. One preflight per card — a failed fetch is not retried until another record appears.
+  }, [session, pending, progress]); // One re-read per terminal state.
+  // 「续跑」 keys on the release this session knows, so the card needs a preflight; a failed one is not retried until another
+  // record appears.
   const checkedFor = useRef<string>(undefined);
   useEffect(() => {
     const busy = progress?.busy;
     if (!session || pending || check || !progress?.interrupted || !busy || checkedFor.current === busy.id) return;
     checkedFor.current = busy.id;
     void run(async () => { await request(session, { action: 'check' }); });
-  }, [session, pending, check, progress?.interrupted, progress?.busy]); // eslint-disable-line react-hooks/exhaustive-deps -- One check per interruption card.
+  }, [session, pending, check, progress?.interrupted, progress?.busy]); // One check per interruption card.
 
   const action = (input: NativeRemoteAction) => {
     if (session) void run(async () => { await request(session, input); }, manageCopy.checking, 'poll');
@@ -205,7 +194,7 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
       }
     }, manageCopy.requesting, 'request');
   }
-  // The busy card's 「结束这个操作」: the operation being ended is another client's.
+  // The operation being ended is another client's.
   function endBusyOperation() {
     const busy = progress?.busy;
     if (!session || !busy) return;
@@ -238,7 +227,7 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
     event.step.startsWith('uninstall-') || event.step.startsWith('readdress-')));
   const barDone = progress && ['committed', 'rolled-back', 'failed'].includes(progress.status)
     ? progress.status as 'committed' | 'rolled-back' | 'failed' : undefined;
-  // The version section's offer: the highest candidate above the installed release, and the recorded previous one.
+  // The highest candidate above the installed release.
   const upgradeTo = check && installed !== undefined
     ? check.versions.find(candidate => compareHostVersions(candidate.version, installed) > 0) : undefined;
   const originAddress = addressOfOrigin(manage?.origin ?? '');

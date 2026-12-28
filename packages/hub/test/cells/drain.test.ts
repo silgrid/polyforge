@@ -1,9 +1,5 @@
-// drain: Go daemon/drain_test.go reproduced against
-// src/cells/drain.ts (+ identity.ts, heartbeat.ts, profiles.ts, proxy.ts where the Go test reaches them). The keys are
-// verified through the real pf-core client against a key-to-user hub on 127.0.0.1; the Cell's runtime (queue, jobs,
-// tasks) is the harness's fake ports. A key rotation carries no drain of its own (the safe-idle wait
-// protects nothing — the Cell's one client stamps the key per request): a reload's identity check that passes applies
-// the key at once, whatever the Cell holds, so these tests assert the applied switch where Go waited for the drain.
+// Keys are verified through the real AIHub client against a key-to-user hub on 127.0.0.1; the Cell's runtime is fake
+// ports.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
@@ -38,7 +34,6 @@ import { connectedHub, proxyGet, realHub, setBusy } from './helpers-a.ts';
 
 const T = { timeout: 20_000 };
 
-/** The PfError code and detail of a rejection (Go's *api.Error). */
 async function refusal(p: Promise<unknown>): Promise<{ code: string; detail: string; status: number }> {
   try {
     await p;
@@ -50,7 +45,6 @@ async function refusal(p: Promise<unknown>): Promise<{ code: string; detail: str
   assert.fail('expected a refusal');
 }
 
-// Go drain_test.go:41 TestConnectionChangeIdentityRulesAndDrain
 test('TestConnectionChangeIdentityRulesAndDrain: server change / other user / unverifiable refused; a same-identity rotation is applied at once', T, async (t) => {
   const c = await connectedHub(t);
   const { core } = c;
@@ -71,7 +65,6 @@ test('TestConnectionChangeIdentityRulesAndDrain: server change / other user / un
   assert.equal(drainRefusal(core), null, 'submits are not refused after the switch');
 });
 
-// Go drain_test.go:106 TestCellConfigRestoresEffectiveAndPendingKey
 test('TestCellConfigRestoresEffectiveAndPendingKey: the effective record round-trips; an absent one reads as none', T, async (t) => {
   const dir = tempDir(t);
   await writeEffective(dir, { apiKey: 'k-eff', pendingAPIKey: 'k-pend' });
@@ -79,7 +72,6 @@ test('TestCellConfigRestoresEffectiveAndPendingKey: the effective record round-t
   assert.equal(await readEffective(tempDir(t)), null, 'an absent record must read as none');
 });
 
-// Go drain_test.go:126 TestAssemblyHoldsTheRecordedIdentity (cellConfig → assembleCellIdentity)
 test('TestAssemblyHoldsTheRecordedIdentity: every assembly checks the recorded server; a differing file key is carried, never started on', T, async (t) => {
   const root = tempDir(t);
   const dataDir = join(root, 'cells', 'alpha');
@@ -92,14 +84,12 @@ test('TestAssemblyHoldsTheRecordedIdentity: every assembly checks the recorded s
   await writeIdentity(dataDir, { server: 'http://hub-a:1', user: 'usr_1' });
   await assert.rejects(assembleHubIdentity(input('http://hub-b:1', 'k-old')), /new profile/);
   await assembleHubIdentity(input('http://HUB-A:1/', 'k-old')); // the same server spelled differently
-  // another key in the file: the Cell starts on its effective credential
   const again = await assembleHubIdentity(input('http://hub-a:1', 'k-other'));
   assert.equal(again.apiKey, 'k-old');
   assert.equal(again.fileAPIKey, 'k-other');
   assert.equal((await readEffective(dataDir))?.apiKey, 'k-old', 'a differing file key must not overwrite the effective record');
 });
 
-// Go drain_test.go:162 TestAdoptFileKeyChecksTheUser
 test('TestAdoptFileKeyChecksTheUser: another user\'s file key is not adopted (notice on GET /profiles); the same user\'s is taken at once', T, async (t) => {
   const c = await connectedHub(t, { fileAPIKey: 'k-other' });
   const { core } = c;
@@ -108,7 +98,7 @@ test('TestAdoptFileKeyChecksTheUser: another user\'s file key is not adopted (no
   assert.match(connectionNotice(core), /another Hub user/);
   assert.match(profileInfo(core, 'alpha', '').reason ?? '', /another Hub user/, 'GET /profiles must show the notice');
   assert.match(c.rt.logs.join('\n'), /keeps its effective api_key/);
-  (core as { fileAPIKey: string }).fileAPIKey = 'k-new'; // Go: td.cfg.FileAPIKey = "k-new"
+  (core as { fileAPIKey: string }).fileAPIKey = 'k-new';
   await adoptFileKey(core);
   assert.equal(core.effectiveKey, 'k-new', "the same user's file key is taken at once");
   assert.equal(c.hub.key, 'k-new');
@@ -116,12 +106,11 @@ test('TestAdoptFileKeyChecksTheUser: another user\'s file key is not adopted (no
   assert.deepEqual(await readEffective(core.dataDir), { apiKey: 'k-new', pendingAPIKey: '' }, 'the taken key was persisted');
 });
 
-// Go drain_test.go:196 TestHeartbeatForAnotherUserIsolatesTheCell
 test('TestHeartbeatForAnotherUserIsolatesTheCell: a beat answered for another user never overwrites the identity; degraded is sticky; the proxy refuses business', T, async (t) => {
   const url = await keyUserHub(t, { 'k-other': 'usr_2' });
   const dataDir = tempDir(t);
   const { core } = testHubContext({ dataDir, server: url, apiKey: 'k-other' });
-  core.ports.hub = realHub(url, 'k-other'); // Go: c.Hub = aihubclient.New(hub.URL, "k-other")
+  core.ports.hub = realHub(url, 'k-other');
   setMachineKey(core, await loadOrCreateMachineKey(dataDir));
   await writeIdentity(dataDir, { server: url, user: 'usr_1' });
 
@@ -136,9 +125,7 @@ test('TestHeartbeatForAnotherUserIsolatesTheCell: a beat answered for another us
   assert.match(r.detail, /refuses AIHub business/);
 });
 
-// Go drain_test.go:233 TestRemovedAPIKeyIsNeverShadowed
 test('TestRemovedAPIKeyIsNeverShadowed: a removed api_key is decided (pending restart), the next assembly drops the record, a keyless Cell is degraded and takes a same-user key at once', T, async (t) => {
-  // reload: the running Cell keeps its effective key and reports the removal
   const c = await connectedHub(t);
   await checkConnectionChange(c.core, c.url, 'k-new');
   assert.equal(c.core.effectiveKey, 'k-new', 'the rotation applied at once');
@@ -146,7 +133,6 @@ test('TestRemovedAPIKeyIsNeverShadowed: a removed api_key is decided (pending re
   assert.deepEqual(await readEffective(c.core.dataDir), { apiKey: 'k-new', pendingAPIKey: '' });
   assert.match(profileInfo(c.core, 'default', '').reason ?? '', /the file has no api_key/, 'GET /profiles must report the removed key');
 
-  // restart: the record is deleted, the Cell holds no credential
   const root = tempDir(t);
   const dataDir = join(root, 'cells', 'default');
   const input = (apiKey: string) => ({ profile: 'default', dataDir, server: c.url, apiKey, flagAPIKey: '', seed: 'm-host', explicit: false });
@@ -173,19 +159,16 @@ test('TestRemovedAPIKeyIsNeverShadowed: a removed api_key is decided (pending re
   assert.equal(bare.hub.key, 'k-new');
 });
 
-// Go drain_test.go:328 TestPlainUnsetAndRevertedRotationAreDecided
 test('TestPlainUnsetIsReportedEveryReload: a plain unset is reported every reload; the restored key clears the notice', T, async (t) => {
   const c = await connectedHub(t, { users: { 'k-old': 'usr_1', 'k-new': 'usr_1' } });
   for (let i = 0; i < 2; i++) {
     assert.equal(await checkConnectionChange(c.core, c.url, ''), KeyRemovedOutcome, `reload ${i}`);
     assert.match(profileInfo(c.core, 'default', '').reason ?? '', /the file has no api_key/, `reload ${i}`);
   }
-  // the key back in the file clears the notice
   assert.equal(await checkConnectionChange(c.core, c.url, 'k-old'), '');
   assert.equal(connectionNotice(c.core), '');
 });
 
-// Go drain_test.go:416 TestVerifyCandidateKeyChangesNothing
 test('TestVerifyCandidateKeyChangesNothing: verify answers the same-identity user and refuses other/unknown/empty keys; nothing is recorded or echoed', T, async (t) => {
   const c = await connectedHub(t);
   const before = await readEffective(c.core.dataDir);
@@ -205,9 +188,8 @@ test('TestVerifyCandidateKeyChangesNothing: verify answers the same-identity use
   assert.deepEqual(await readEffective(c.core.dataDir), before, 'a verification rewrote the effective record');
 });
 
-// Go drain_test.go:455 TestReloadReusesTheRotateKeyCheck
 test('TestReloadReusesTheRotateKeyCheck: the reload after a verification reuses its check (no second signed beat); a failed check is never reused', T, async (t) => {
-  let beats = 0; // the candidate-key heartbeats the Hub saw
+  let beats = 0;
   const c = await connectedHub(t, {
     users: { 'k-old': 'usr_1', 'k-new': 'usr_1' },
     onBeat: (key) => {

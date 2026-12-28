@@ -1,8 +1,4 @@
-// routes.ts — the Cell's environment routes behind `pf ops envs`: GET /ops/envs (the declared environments and which
-// of their values this host holds), GET /ops/envs/show, POST /ops/envs/set (a variable), POST /ops/envs/credential (a
-// credential) and POST /ops/envs/deploy (one deploy, answered when it ended).
-//
-// These rows are user-only. Answers report presence, never a credential's value.
+// These rows are user-only. Answers report which values this host holds, never a credential's value.
 
 import { socket } from '@polyforge/contract';
 import { bindSocket } from '@polyforge/contract/host';
@@ -12,7 +8,6 @@ import { answerError, answerErrorOf, answerJSON, type Route, type RouteHandler, 
 import { deployEnv, listEnvs, projectOf, showEnv, type EnvsContext } from './deploy.ts';
 import { setHostValue } from './hostconfig.ts';
 
-/** What the routes reach of the routed Cell. */
 export interface EnvsRoutesDeps {
   context(cell: unknown): EnvsContext;
 }

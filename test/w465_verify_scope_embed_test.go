@@ -2,16 +2,9 @@
 
 package test
 
-// w465_verify_scope_embed_test.go: the scope engine's Go
-// package graph does not depend on a front-end build having run. A package
-// that embeds a build output (`//go:embed all:dist`) makes `go list` fail
-// while that directory is absent — on a fresh clone, before the console
-// build — and the light tier fell back to full for that alone. The engine now
-// lists the graph with `go list -e`: an embed pattern matching no file is
-// tolerated (it changes no package's dependencies), and every other package
-// error still fails closed to the full tier.
-//
-// Run (targeted): GOWORK=off go test ./test/ -run '^TestW465Engine' -count=1 -v
+// A package that embeds a build output makes `go list` fail while that directory is absent, as on a fresh clone.
+// That changes no package's dependencies, so the engine tolerates it (`go list -e`); any other package error still
+// means the full tier.
 
 import (
 	"os"
@@ -22,8 +15,6 @@ import (
 	"testing"
 )
 
-// w465EmbedFiles is a Go module whose package web embeds a dist tree that is
-// not there, and whose package app imports both web and leaf.
 func w465EmbedFiles() map[string]string {
 	return map[string]string{
 		"go.mod":          "module fixture.test/w465\n\ngo 1.21\n",
@@ -50,8 +41,6 @@ func w465AssertAbsent(t *testing.T, dir, rel string) {
 	}
 }
 
-// TestScopeEngineLightToleratesAMissingEmbedDir: a change to leaf, with web's
-// embed dir missing, answers a scoped plan on the light and the default tier.
 func TestScopeEngineLightToleratesAMissingEmbedDir(t *testing.T) {
 	w465NeedGo(t)
 	dir, base := w25e2eFixture(t, w465EmbedFiles())
@@ -75,9 +64,6 @@ func TestScopeEngineLightToleratesAMissingEmbedDir(t *testing.T) {
 	}
 }
 
-// TestScopeEngineOtherPackageErrorsStillFallBack: an unresolvable import is a
-// package error the engine still refuses: the light tier answers full and
-// names the go list failure.
 func TestScopeEngineOtherPackageErrorsStillFallBack(t *testing.T) {
 	w465NeedGo(t)
 	files := w465EmbedFiles()
@@ -95,9 +81,6 @@ func TestScopeEngineOtherPackageErrorsStillFallBack(t *testing.T) {
 	}
 }
 
-// TestScopeEngineLightThisRepoFreshClone: a fresh clone of this repository
-// (no console build, so no webui/dist) answers a scoped light plan for a
-// change to one package.
 func TestScopeEngineLightThisRepoFreshClone(t *testing.T) {
 	w465NeedGo(t)
 	src := w25e2eRoot(t)

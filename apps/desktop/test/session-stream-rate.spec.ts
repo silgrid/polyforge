@@ -1,7 +1,5 @@
 // carries: packages/ui/src/session/stream-token-rate.ts, packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionTools.tsx, packages/ui/src/kit/SessionIcon.tsx, packages/ui/src/session/session-view.css, packages/contract/src/wire/client/wire.ts
-// While a reply streams, its turn's head shows the reply's estimated output tokens and, after half a second, its tokens
-// per second, in one of four colours; both go when the reply ends (pi-web MessageView.tsx:740-825). The page's clock is
-// held, so each 300 ms tick runs when the test says and the rate is exact.
+// The page's clock is held, so each 300 ms tick runs when the test says and the rate is exact.
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
@@ -20,7 +18,7 @@ const delta = (request: APIRequestContext, id: string, text: string) =>
 const release = async (request: APIRequestContext, id: string) =>
   expect((await request.post('/__fixture/release', { data: { id } })).ok()).toBe(true);
 
-/** Signs in with the page's clock installed, opens `session` and holds the clock: from here only `runFor` moves it. */
+/** From here on only `runFor` moves the clock. */
 async function open(page: Page, session: string) {
   await page.clock.install();
   await signIn(page);
@@ -36,7 +34,7 @@ async function send(page: Page, text: string) {
   await expect(streamingRow(page)).toContainText('流式');
 }
 
-/** pi-web's rate as the badge shows it. */
+/** The rate as the badge shows it. */
 const shown = (tokens: number, seconds: number) => `${(tokens / seconds).toFixed(1)} t/s`;
 
 test.beforeEach(async ({ request }) => {
@@ -62,7 +60,7 @@ test('a streaming reply shows its tokens and rate beside the model, keeps its ra
   await expect(tps(page)).toHaveText(shown(100, 0.9));
   await expect(tps(page)).toHaveAttribute('data-tier', 'fast');
   await expect(tps(page)).toHaveAttribute('title', '估算速率：快（≥50 Token/秒）');
-  // Nothing more streams: the rate falls through pi-web's four colours.
+  // Nothing more streams: the rate falls through the four colours.
   await page.clock.runFor(1_200);
   await expect(tps(page)).toHaveText(shown(100, 2.1));
   await expect(tps(page)).toHaveAttribute('data-tier', 'good');
@@ -80,8 +78,8 @@ test('a streaming reply shows its tokens and rate beside the model, keeps its ra
   await expect(tps(page)).toHaveAttribute('data-tier', 'slow');
   await expect(tps(page)).toHaveAttribute('title', '估算速率：慢（<15 Token/秒）');
 
-  // To another session and back: the view is new, the reply is not. The host's live snapshot brings its text so far, and
-  // the rate goes on from the reply's first tick rather than starting over.
+  // The view is new, the reply is not: the host's live snapshot brings its text so far, and the rate goes on from the
+  // reply's first tick rather than starting over.
   await page.getByRole('button', { name: 'Claude 历史 Claude Code', exact: true }).click();
   await expect(rate(page)).toHaveCount(0);
   await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
@@ -91,7 +89,6 @@ test('a streaming reply shows its tokens and rate beside the model, keeps its ra
   await page.clock.runFor(300);
   await expect(tps(page)).toHaveText(shown(101, (back + 300 - (at + 300)) / 1000));
 
-  // The reply ends: its answer takes the streaming row's place, and the head keeps only the harness.
   await release(page.request, 'seed-pi');
   await expect(streamingRow(page)).toHaveCount(0);
   await expect(thread(page).getByText('流式回答完成', { exact: true })).toBeVisible();
@@ -105,7 +102,7 @@ test('a reply joined without its stamp times only what streams after; the next r
   await page.clock.runFor(300);
   await delta(page.request, 'seed-pi', 'x'.repeat(400));
   await expect(rate(page)).toContainText('102');
-  // The reply ends and the next one starts with no time of its own: a new measurement, from its own first tokens.
+  // The next reply starts with no time of its own: a new measurement, from its own first tokens.
   await emit(request, 'seed-pi', { type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: '流式' + 'x'.repeat(400) }] } });
   await emit(request, 'seed-pi', { type: 'message_start', message: { role: 'assistant', content: [{ type: 'text', text: '第二段' }] } });
   await expect(rate(page)).toHaveText('估算输出 Token 3');
@@ -117,8 +114,8 @@ test('a reply joined without its stamp times only what streams after; the next r
   await expect(rate(page)).toContainText('23');
   await page.clock.runFor(600);
   await expect(tps(page)).toHaveText(shown(20, 0.6));
-  // Back from another session: without the reply's stamp there is nothing to go on from; the text already there took an
-  // unknown time, so only what streams after it counts.
+  // Without the reply's stamp there is nothing to go on from; the text already there took an unknown time, so only what
+  // streams after it counts.
   await page.getByRole('button', { name: 'Claude 历史 Claude Code', exact: true }).click();
   await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
   await expect(rate(page)).toContainText('23');
@@ -132,7 +129,7 @@ test('a reply joined without its stamp times only what streams after; the next r
   await expect(thread(page).locator('.session-stream-rate')).toHaveCount(0);
 });
 
-/** Opens Pi's session in a turn, with a reply that has written nothing yet; returns the clock's time. */
+/** The reply has written nothing yet. Returns the clock's time. */
 async function startReply(page: Page, request: APIRequestContext) {
   const id = 'seed-pi';
   await emit(request, id, { type: 'agent_start' });
@@ -145,12 +142,11 @@ async function startReply(page: Page, request: APIRequestContext) {
 const update = (request: APIRequestContext, id: string, assistantMessageEvent: object) =>
   emit(request, id, { type: 'message_update', assistantMessageEvent });
 
-// pi-web getTokenEstimateText: the reply's text, its thinking and the arguments of the calls it writes all count, and the
-// measurement goes on across them, one reply, one start.
+// The reply's text, its thinking and the arguments of the calls it writes all count: one reply, one start.
 test('thinking, then text, then a call\'s arguments: each counts, the rate shows from the thinking on and never starts over', async ({ page, request }) => {
   test.setTimeout(60_000);
   await startReply(page, request);
-  // Thinking alone: 400 characters, a hundred tokens, on the head with no text written.
+  // 400 characters, a hundred tokens, on the head with no text written.
   await update(request, 'seed-pi', { type: 'thinking_start', contentIndex: 0 });
   await update(request, 'seed-pi', { type: 'thinking_delta', contentIndex: 0, delta: 'x'.repeat(400) });
   await expect(rate(page)).toHaveText('估算输出 Token 100');
@@ -159,13 +155,12 @@ test('thinking, then text, then a call\'s arguments: each counts, the rate shows
   await expect(rate(page)).toContainText('200');
   await page.clock.runFor(600);
   await expect(tps(page)).toHaveText(shown(100, 0.6));
-  // Then text: added to the thinking, the same start.
   await update(request, 'seed-pi', { type: 'thinking_end', contentIndex: 0 });
   await update(request, 'seed-pi', { type: 'text_delta', contentIndex: 1, delta: '流式' });
   await expect(rate(page)).toContainText('202');
   await page.clock.runFor(300);
   await expect(tps(page)).toHaveText(shown(102, 0.9));
-  // Then a call's arguments as they are written, 800 bytes: about 200 tokens more; still counted once written.
+  // 800 bytes of arguments, about 200 tokens more; they still count once the call is written.
   await update(request, 'seed-pi', { type: 'toolcall_start', contentIndex: 2, id: 'call-write', toolName: 'Write' });
   await update(request, 'seed-pi', { type: 'toolcall_delta', contentIndex: 2, id: 'call-write', toolName: 'Write', bytes: 800 });
   await expect(rate(page)).toContainText('402');
@@ -206,7 +201,7 @@ test('with 显示思考过程 off the thinking shows not, yet counts: the head h
   await release(page.request, 'seed-pi');
 });
 
-/** Each rate colour of the page's theme, as the badge draws it: its text and its fill, `[r, g, b]`. */
+/** The page's theme colours as the badge draws them: text and fill, `[r, g, b]`. */
 const tierColours = (page: Page) => page.evaluate(() => {
   const box = document.createElement('div');
   document.body.append(box);
@@ -250,7 +245,7 @@ test('the four rate colours tell apart at a glance and read clearly in each them
     for (const tier of tiers) {
       expect(contrast(colours[tier].text, colours[tier].fill), `${theme} ${tier} contrast`).toBeGreaterThanOrEqual(4.5);
     }
-    // Two tiers differ clearly in their text or their fill (RGB distance; 雾青's accent is a teal close to its green).
+    // RGB distance; 雾青's accent is a teal close to its green.
     for (const [index, a] of tiers.entries()) {
       for (const b of tiers.slice(index + 1)) {
         const apart = Math.max(distance(colours[a].text, colours[b].text), distance(colours[a].fill, colours[b].fill));

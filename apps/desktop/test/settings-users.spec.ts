@@ -1,13 +1,11 @@
 // carries: packages/ui/src/hub/SettingsUsers.tsx, packages/ui/src/hub/users-client.ts, packages/ui/src/kit/settings/unsaved.ts, apps/desktop/src/renderer/settings/nav.tsx
-// 设置 › AIHub › 用户 (owner W:859): listed only while the host's key is an AIHub admin's; the admin lists the AIHub's users,
-// adds one and issues a user an AIHub key, shown this once. The fixture answers /api/settings/users as the host does
-// (test/fixture.mjs usersRoute) from the same users and Cells as 项目.
+// Listed only while the host's key is an AIHub admin's; a key issued to a user is shown this once. The fixture answers
+// /api/settings/users as the host does (test/fixture.mjs usersRoute), from the same users and Cells as 项目.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { signIn as enter } from './page-fixture.ts';
 import { aihubRows, goToSettings, pickSettings, projectEntry, settingsDialog as settings, settingsNav as nav, settingsPage, settingsTab, settingsTabs } from './settings-nav.ts';
 
-// On a desktop (dev.31 SETLAYOUT) 用户 is the third tab of the AIHub page, on an AIHub the host's key administers.
 const aihubRow = (page: Page, profile: string) => aihubRows(page).filter({ hasText: new RegExp(`^${profile}`) });
 const usersList = (page: Page) => settings(page).getByRole('list', { name: '用户列表', exact: true });
 const userRow = (page: Page, name: string) => usersList(page).getByRole('listitem', { name, exact: true });
@@ -16,7 +14,7 @@ type Trace = { method: string; pathname: string; action?: string }[];
 const admin = { profile: 'team', state: 'serving', server: 'https://hub.example.test', me: 'usr_root', projects: [] };
 const writer = { profile: 'default', state: 'serving', server: 'https://other.example.test', me: 'usr_me', projects: [] };
 
-/** The AIHub list's Cells (GET /api/settings) as the host reads the same profiles. */
+/** GET /api/settings names the same profiles as the users read. */
 const settingsCells = (cells: { profile: string; server: string }[]) => ({ cells: cells.map(({ profile, server }) => ({ id: profile,
   name: profile, state: 'serving', server, limit: 0, effectiveLimit: 8, workspaces: [] })) });
 
@@ -61,7 +59,6 @@ test('a user\'s name opens the user\'s keys: one issued shows there, one revoked
   await wang.getByRole('button', { name: '发密钥', exact: true }).click();
   await wang.getByRole('button', { name: '我已保存', exact: true }).click();
   await expect(wang).toContainText('key_1全部项目');
-  // Another user's name closes it.
   await userRow(page, '赵六').getByRole('button', { name: /^赵六/ }).click();
   await expect(name).toHaveAttribute('aria-expanded', 'false');
   await expect(userRow(page, '赵六')).toContainText('还没有密钥');
@@ -104,7 +101,6 @@ test('an admin lists the AIHub\'s users, adds one in place and issues a key show
   const section = settingsPage(page);
   await expect(userRow(page, '管理员')).toContainText('管理员（我）管理员 · 0 个密钥');
   await expect(userRow(page, 'build-bot')).toContainText('机器 · 可写');
-  // Two people of one name: their rows say the ids.
   await expect(userRow(page, '李四')).toContainText(['usr_li · 可写', 'usr_li2 · 可写']);
   await settings(page).screenshot({ path: testInfo.outputPath('users-list.png') });
 
@@ -120,7 +116,6 @@ test('an admin lists the AIHub\'s users, adds one in place and issues a key show
   await expect(form).toHaveCount(0);
   await expect(userRow(page, '钱七')).toContainText('可写 · 0 个密钥');
 
-  // The key: shown once, copied or not; 「我已保存」 drops it from the page for good.
   await userRow(page, '钱七').getByRole('button', { name: '发密钥', exact: true }).click();
   const key = userRow(page, '钱七').getByRole('group', { name: '钱七 的新密钥' });
   await expect(key).toContainText('新密钥，只显示这一次');

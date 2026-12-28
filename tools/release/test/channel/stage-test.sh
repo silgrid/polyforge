@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# stage.mjs (vm/lib/stage.mjs): the client items (mac-app with its DMG, linux-client), --site-builder building the home
-# page from this upload's envelopes (V/site/build.mjs) in the same process (its files as site/, no SHA256SUMS), the
-# reading rule of the page (a section shows the newest of its channel and the more stable ones), the aihub series and
-# the site-only stage. A throwaway key on the test channel only.
+# stage.mjs (vm/lib/stage.mjs) with a throwaway key: the client and aihub items, the page built in the same process, the reading rule of
+# the page and the site-only stage.
 # shellcheck disable=SC2016  # bash -c and node -e bodies expand their own $1…
 set -uo pipefail
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
@@ -13,7 +11,7 @@ trap 'rm -rf "$T"' EXIT
 pass=0 fail=0
 ok() { local name=$1; shift; if ("$@") > "$T/out" 2>&1; then pass=$((pass + 1)); printf 'ok   %s\n' "$name"; else fail=$((fail + 1)); printf 'FAIL %s\n' "$name"; sed 's/^/     /' "$T/out" | tail -n 8; fi; }
 no() { local name=$1; shift; if ("$@") > "$T/out" 2>&1; then fail=$((fail + 1)); printf 'FAIL %s（应失败）\n' "$name"; else pass=$((pass + 1)); printf 'ok   %s\n' "$name"; fi; }
-refuses() {   # refuses NAME TEXT CMD...: CMD fails and says TEXT (the refusal is the one meant, not any failure)
+refuses() {   # refuses NAME TEXT CMD...: CMD fails and says TEXT (this refusal, not any failure)
   local name=$1 text=$2; shift 2
   if ("$@") > "$T/out" 2>&1; then fail=$((fail + 1)); printf 'FAIL %s（应失败）\n' "$name"
   elif grep -qF -- "$text" "$T/out"; then pass=$((pass + 1)); printf 'ok   %s\n' "$name"
@@ -55,8 +53,7 @@ for kind in bundle-envelope base installer deps key; do
   refuses "不再有的条目 $kind：拒绝" "unknown item kind $kind" build "$T/o-$kind" "$T/items-$kind.json"
 done
 
-# Mac DMG: a mac-app item's "dmg" goes up beside the zip in mac/ and stage names it in the payload as dmg {file, size,
-# sha256}; the page built from that envelope offers it at mac/latest.dmg, install-mac.sh keeps the zip.
+# The page offers the DMG at mac/latest.dmg; install-mac.sh keeps the zip.
 dmg=$T/Polyforge-0.3.0-dev.26-arm64.dmg
 head -c 3000 /dev/urandom > "$dmg"
 jq --arg d "$dmg" '(.items[] | select(.kind == "mac-app")) += {dmg: $d}' "$T/items.json" > "$T/items-dmg.json"
@@ -68,8 +65,7 @@ ok 'DMG 与 zip 同在 mac/，payload 的 dmg 是它的 file、size、sha256；�
   grep -q "/channels/test/mac/latest.dmg\" download>" "$1/upload/files/site/index.html" &&
   grep -q "^PF_FILE=.Polyforge-0.3.0-dev.26-arm64.zip.$" "$1/upload/files/site/install-mac.sh"' _ "$T/o6" "$dmg"
 
-# The reading rule on the public channels (one key named dev): an rc release whose mirror already has a newer release
-# mac app shows that one in the rc section; the release section its own; install-mac.sh is rc's.
+# The reading rule on the public channels: the rc section shows a newer release-channel mac app, and install-mac.sh is rc's.
 mkdir -p "$T/mirror-pub/dl/channels/release/mac"
 jq -cn '{schema:2,kind:"mac-app",channel:"release",version:"0.3.1",published:"2026-12-02T00:00:00Z",arch:"arm64",
   file:"Polyforge-0.3.1-arm64.zip",size:1,sha256:("c"*64),minMacOS:"14.0",signing:"adhoc"}' > "$T/rel-payload.json"
@@ -106,8 +102,6 @@ no 'linux-client 不写 arch：拒绝' build "$T/o10" "$T/items-linux-noarch.jso
 jq '(.items[] | select(.kind == "mac-app")) += {arch: "arm64"}' "$T/items.json" > "$T/items-mac-arch.json"
 no 'mac 条目写 arch：拒绝（mac 的 arch 在 payload 里）' build "$T/o12" "$T/items-mac-arch.json"
 
-# aihub/amd64, aihub/arm64: a shared AIHub's image archive and its deploy package, one envelope per arch
-# naming both; imageId, manifestDigest and the aihub executable's sha256 come from the run, the deploy entry from stage.
 head -c 4000 /dev/urandom > "$T/aihub-amd64.tar.zst"
 head -c 4100 /dev/urandom > "$T/aihub-arm64.tar.zst"
 mkdir -p "$T/kit"; head -c 500 /dev/urandom > "$T/kit/polyforge-aihub-deploy-0.3.0-dev.26.tar.gz"
@@ -155,8 +149,7 @@ cp "$T/kit/polyforge-aihub-deploy-0.3.0-dev.26.tar.gz" "$T/other-deploy.tar.gz"
 aihub_items "$T/items-aihub-kitname.json" '(.items[] | select(.kind == "aihub" and .arch == "amd64")).deploy = "'"$T/other-deploy.tar.gz"'"'
 refuses 'aihub 部署包名不是 polyforge-aihub-deploy-<版本>.tar.gz：拒绝' 'deploy package other-deploy.tar.gz' build "$T/o26" "$T/items-aihub-kitname.json"
 
-# stage.mjs site (home page only, SITEONLY): a live channel = o1's upload promoted by pf-channel into a mirror; the page
-# is rebuilt from its live envelopes by a copy of V/site (SV) that the cases edit. No key on stdin, nothing signed.
+# stage.mjs site: the live channel M is o1's upload promoted by pf-channel; SV is a copy of the page's sources that the cases edit.
 M=$T/live
 mkdir -p "$M/incoming"
 cp -a "$T/o1/upload" "$M/incoming/20261202T000000Z-test-0-3-0-dev-26"
@@ -242,10 +235,8 @@ pfc_at "$M" promote 20261202T000001Z-test-site-0-3-0-dev-26 --dry-run > "$T/s2-d
 ok 'site：pf-channel 接受这个 run（dry-run 只有 replace site/style.css）' bash -c '
   [[ $(jq -c "[.actions[] | [.action, .path]]" "$1") == "[[\"replace\",\"site/style.css\"]]" ]]' _ "$T/s2-dry.json"
 no 'site：输出目录已存在 → 拒绝' site_only "$T/s2"
-# A site file pf-channel published that the build does not write is removed (PROMOTE.json remove, the
-# plan's site.remove); one it never published (old/gone.html, put there by hand) stays live only, and so does an export
-# skill an older page build published (export-v02/<sha256>.tar: older hosts still name it). legacy.html and that kit — provenance-ok: legacy.html is the fixture's own file name
-# are published through pf-channel first, as an older page build would have.
+# Removed: a file pf-channel published that the build does not write. Kept: old/gone.html, put there by hand, and an export skill an
+# older page build published (older hosts still name it).
 OLD_KIT=export-v02/$(printf 'old kit\n' | sha256sum | cut -c1-64).tar
 mkdir -p "$M/incoming/20261202T000002Z-test-legacy/files/site/export-v02"
 printf 'legacy\n' > "$M/incoming/20261202T000002Z-test-legacy/files/site/legacy.html"
@@ -269,7 +260,7 @@ ok 'site：删完再跑 → 没有可删的，noop' bash -c '
   node "$1" site --mirror "$2" --channel test --out "$3" --run 20261202T000004Z-test-site-0-3-0-dev-26 --site-builder "$4" \
     --public-key "$5" < /dev/null && jq -e ".noop == true and .site.remove == []" "$3/plan.json" && test ! -e "$3/upload"' \
   _ "$STAGE_MJS" "$M" "$T/s6" "$SV/site/build.mjs" "$T/pub.pem"
-# ... and the same in a release run's stage (stage.mjs build --site-builder): a mac-only 0.3.0-dev.27 upload over M.
+# The same in a release run's stage (stage.mjs build --site-builder).
 mkdir -p "$M/incoming/20261202T000005Z-test-legacy/files/site/old"
 printf 'legacy2\n' > "$M/incoming/20261202T000005Z-test-legacy/files/site/old/legacy2.html"
 jq -n --arg s "$(printf 'legacy2\n' | sha256sum | cut -c1-64)" '{schema: 1, run: "20261202T000005Z-test-legacy", channel: "test",
@@ -288,7 +279,6 @@ ok 'build 不带 --site-builder：不删任何主页文件（没有 remove）' b
     --public-key "$6" --published 2026-12-02T00:00:07Z < "$7" &&
   jq -e "has(\"remove\") | not" "$4/upload/PROMOTE.json" && jq -e "(.site.remove // []) == []" "$4/plan.json"' \
   _ "$STAGE_MJS" "$T/items-27.json" "$M" "$T/o14" "$ENV" "$T/pub.pem" "$T/key.pem"
-# The dev Mac installer is written by dev-publish, not by the home page build: a page build on release/rc keeps it.
 mkdir -p "$M/incoming/20261202T000009Z-dev-installer/files/site"
 printf 'dev installer\n' > "$M/incoming/20261202T000009Z-dev-installer/files/site/install-mac-dev.sh"
 jq -n --arg s "$(printf 'dev installer\n' | sha256sum | cut -c1-64)" \
@@ -305,8 +295,7 @@ mkdir -p "$T/empty"
 no 'site：镜像目录没有 index.json（频道未上线）→ 拒绝' site_only "$T/s3" "$T/empty"
 no 'site：信封验签失败（换了公钥）→ 拒绝' node "$STAGE_MJS" site --mirror "$M" --channel test --out "$T/s4" \
   --run 20261202T000001Z-test-site-0-3-0-dev-26 --site-builder "$SV/site/build.mjs" --public-key "$PUBKEY"
-# Dev channel: mac-app carries only its DMG (payload file = the DMG, no dmg field); native-host is accepted on dev;
-# site rejects dev.
+# Dev channel: mac-app carries only its DMG (payload file = the DMG, no dmg field).
 DEV_V=0.3.0-dev.20261217.1
 DEV_DMG=$T/Polyforge-$DEV_V-arm64.dmg
 head -c 3000 /dev/urandom > "$DEV_DMG"

@@ -1,7 +1,7 @@
-// Command golicenses lists the Go modules linked into the tsbridge AAR with their license texts (plan-android §2.7.5,
-// S8: the app's 开源许可 page). It asks `go list -deps` for the packages built for the target (GOOS/GOARCH, build tags)
-// and adds the Go standard library and golang.org/x/mobile (gomobile's bind runtime is linked in but not imported).
-// A module without a license file, or with a license it cannot name, fails the run: the list must be complete.
+// Command golicenses lists the Go modules linked into the tsbridge AAR with their license texts. `go list -deps` names the
+// packages built for the target; the Go standard library and golang.org/x/mobile are added (gomobile's bind runtime is
+// linked in but not imported). A module without a license file, or with a license it cannot name, fails the run: the list
+// must be complete.
 //
 //	go run ./tools/golicenses -goos android -goarch arm64 -tags ts_omit_logtail . > licenses-go.json
 package main
@@ -35,7 +35,6 @@ type pkg struct {
 	Module     *module
 }
 
-// Entry is one line of the license page.
 type Entry struct {
 	Name    string `json:"name"`
 	Version string `json:"version"`
@@ -44,7 +43,6 @@ type Entry struct {
 	Files   []File `json:"files"`
 }
 
-// File is one license-related file of a module, verbatim.
 type File struct {
 	Name string `json:"name"`
 	Text string `json:"text"`
@@ -88,7 +86,6 @@ func main() {
 		}
 		mods[m.Path] = m
 	}
-	// gomobile's runtime (golang.org/x/mobile/bind/seq) is in every AAR.
 	if m := listModule(env, "golang.org/x/mobile"); m != nil {
 		mods[m.Path] = m
 	}
@@ -160,7 +157,7 @@ func entry(name, version, dir, url string) Entry {
 	return e
 }
 
-// spdx names the license of a text by its well-known wording ("" = not a license this tool knows).
+// spdx goes by a text's well-known wording ("" = not a license this tool knows).
 func spdx(t string) string {
 	n := strings.Join(strings.Fields(t), " ")
 	switch {

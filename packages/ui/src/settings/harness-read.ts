@@ -7,9 +7,8 @@ import { useReadAgain } from '../kit/after-outage.ts';
 export type HarnessRead<T> = { snapshot?: T; error?: string; unsupported?: boolean };
 
 /**
- * Reads one Harness settings document while its tab is active on a desktop: a 404 marks the host as older than that
- * setting, and a read with no answer runs again once the connection is back. `skip` leaves the host unasked; a changed
- * `basis` reads again (a tab switches Harness).
+ * Reads only while the tab is active on a desktop. A 404 marks the host as older than that setting. `skip` leaves the host
+ * unasked; a changed `basis` reads again (a tab switches Harness).
  */
 export function useHarnessRead<T>(path: string, read: (value: unknown) => T, active: boolean,
   { skip = false, basis }: { skip?: boolean; basis?: unknown } = {}) {

@@ -1,21 +1,6 @@
-// Gate G4 for capsule git: the TS capsule chain
-// matches the frozen Go cross-validation snapshot on the same input.
-//
-// One scenario — clone an empty hub (aihub's own Manager: the production
-// pre-receive hook), lay the capsule (.gitignore, execution.json, a file over
-// the chain's blob limit, a task repo with agent work under repos/), publish
-// v1, edit both, publish v2, publish a clean tree, read the head and restore
-// the task carrier into a fresh clone — ran with every step on the Go side
-// (GGG, conformance/go/d3bgitxval), its snapshot
-// frozen in conformance/tables/d3b-chain-vectors.json. The TS side runs it
-// now (TTT).
-//
-// Commit dates and identity are pinned, so TTT must leave a hub with
-// byte-identical refs (chain and carrier), the same object set, the same
-// shallow roots, the same capsule tree and the same per-step answers. Every
-// remote is a file:// URL; nothing leaves the temp dir. (The mixed variants
-// GTG and TGT — Go continuing a TS-written chain and back — needed the live
-// Go side; they went with it.)
+// The capsule chain against a frozen snapshot of the same scenario (conformance/tables/d3b-chain-vectors.json). Commit dates
+// and identity are pinned, so the hub must end with byte-identical refs, the same objects, shallow roots, capsule tree and
+// per-step answers.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -34,7 +19,6 @@ const pinned = {
   GIT_COMMITTER_DATE: '2026-12-04T00:00:00Z',
 };
 
-/** One step's answer. */
 interface Answer {
   sha: string;
   pushed: boolean;
@@ -57,7 +41,7 @@ async function stepClone(o: Opts): Promise<string> {
   }
 }
 
-/** git with the pinned identity and dates (the fixture's own commits). */
+/** With the pinned identity and dates. */
 function gitPinned(...args: string[]): string {
   return mustRun('env', ...Object.entries(pinned).map(([k, v]) => `${k}=${v}`), 'git', ...args);
 }
@@ -73,7 +57,6 @@ interface Snapshot {
   manifest: string;
 }
 
-/** scenario runs the publish sequence on the TS side. */
 async function scenario(root: string, variant: string): Promise<Snapshot> {
   const base = path.join(root, variant);
   fs.mkdirSync(base, { recursive: true });
@@ -92,7 +75,6 @@ async function scenario(root: string, variant: string): Promise<Snapshot> {
   };
   const answers: unknown[] = [];
 
-  // clone the empty hub; materialize the capsule
   answers.push({ clone: await stepClone(o) });
   fs.writeFileSync(path.join(o.capsuleDir, '.gitignore'), GitignoreContent);
   fs.mkdirSync(path.join(o.capsuleDir, 'runtime-state'), { recursive: true });
@@ -101,7 +83,6 @@ async function scenario(root: string, variant: string): Promise<Snapshot> {
   const big = path.join(o.capsuleDir, 'artifacts', 'trace.bin');
   fs.writeFileSync(big, Buffer.alloc(MaxBlobBytes + 1, 7));
   fs.utimesSync(big, 1764806400, 1764806400);
-  // a task repo: an origin with one commit, cloned under repos/, one agent commit on top
   const origin = path.join(base, 'origin', 'demo');
   gitPinned('init', '-q', '-b', 'main', origin);
   fs.writeFileSync(path.join(origin, 'hello.txt'), 'hello\n');
@@ -115,17 +96,16 @@ async function scenario(root: string, variant: string): Promise<Snapshot> {
 
   answers.push({ v1: await stepCommitPush(o, 'observe: execution v1') });
 
-  // the next session's edits: the chain and the task repo move on
   fs.writeFileSync(path.join(o.capsuleDir, 'runtime-state', 'execution.json'), '{"v":2}\n');
   fs.writeFileSync(path.join(o.capsuleDir, 'artifacts', 'handoff.md'), '# handoff\n');
   fs.writeFileSync(path.join(repo, 'work.txt'), 'agent work, round 2\n');
   gitPinned('-C', repo, 'commit', '-q', '-a', '-m', 'repo work 2');
 
   answers.push({ v2: await stepCommitPush(o, 'observe: execution v2') });
-  // a clean tree: no commit, the standing HEAD is pushed again
+  // no commit, the standing HEAD is pushed again
   answers.push({ clean: await stepCommitPush(o, 'observe: execution v3') });
   answers.push({ head: mustRun('git', '--git-dir', o.gitDir, 'rev-parse', 'HEAD').trim() });
-  // the claim side: restore the task carrier into a fresh clone of the origin
+  // the claim side
   const restored = path.join(base, 'restored', 'demo');
   gitPinned('clone', '-q', origin, restored);
   answers.push({ carrier: await fetchTaskRef(null, o, restored, 'demo') });
@@ -155,7 +135,7 @@ test('the capsule chain matches Go answers, refs, objects and file bytes on iden
   const root = tempDir(t);
   const ref = (JSON.parse(fs.readFileSync(path.join(repoRoot, 'conformance', 'tables', 'd3b-chain-vectors.json'), 'utf8')) as { ggg: Snapshot }).ggg;
 
-  // the reference itself is the shape the gate is about
+  // the reference itself has the shape this is about
   const v1 = (ref.answers[1] as { v1: Answer }).v1;
   const v2 = (ref.answers[2] as { v2: Answer }).v2;
   const clean = (ref.answers[3] as { clean: Answer }).clean;

@@ -1,25 +1,9 @@
-// gitdirs.ts — the "capsule retention" row of `pf doctor` (Go: internal/polyforge/cli/doctor_gitdirs.go). Run once per
-// Cell: it scans that Cell's external git dirs (<data-dir>/cells/<profile>/
-// git/<wi>.git and their .git.quarantined.<ts> scenes), the staged adopt
-// chains (<cell-dir>/adopt/<wi>.git) and the capsules, live and set aside,
-// of that Cell's workspaces. The runtime never deletes them; this row
-// reports them and `--prune-capsules` slims (a wrapped work item's capsule,
-// to artifacts/ + capsule.json) or deletes (the rest) exactly the ones it
-// calls reclaimable or retired. `--prune-repos` takes only repos/, from the
-// capsules of every terminal work item, a live failed or canceled one's too,
-// by the same rules.
-//
-// An entry is prunable only when ALL hold: its work item's aihub state is
-// terminal (a live capsule: wrapped only); its newest change is older than
-// 14 days; the station answers GET /status and names no job for it; and,
-// for a capsule, no task-repo clone under repos/ carries an uncommitted
-// change or a commit neither its own nor the workspace's .repo/<name>
-// remote-tracking refs carry (unpushedWork) — such a capsule is kept whole, with the work
-// item's git dirs. aihub unreachable, an unknown work item or an unreadable
-// entry is "unknown": counted, never deleted. The station down prunes
-// nothing. Local facts come first, so the run reads only what a verdict
-// needs: one list per mapped project for many owners, per id otherwise; only
-// a terminal work item's entry is walked.
+// The "capsule retention" row, once per Cell: the git dirs, scenes and capsules the runtime never deletes. It reports
+// them; `--prune-capsules` slims a done work item's capsule and deletes the rest, `--prune-repos` takes only repos/.
+// An entry is pruned only when its work item is terminal (a live capsule: done), its newest change is over 14 days old,
+// the station answers and has no job for it, and no clone in it holds work that exists nowhere else. Anything unknown
+// is counted, never deleted.
+// Local facts are judged first, so only a terminal work item's entry is walked.
 
 import { existsSync, lstatSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { basename, join } from 'node:path';
@@ -32,12 +16,11 @@ import { ownsCapsule, proxyClient, type DoctorRun } from './ladder.ts';
 import { probeGit } from './proc.ts';
 import { capRows, fmtSize, startStation, type Row } from './report.ts';
 
-/** the age past which a terminal work item's git dir, scene or wrapped capsule is prunable */
+/** after its newest change */
 export const gitDirRetentionMs = 14 * 24 * 3600 * 1000;
-/** the page a project list asks for (aihub's list cap) */
+/** AIHub's own cap for a list */
 export const gitDirListLimit = 1000;
 
-/** One scanned entry. */
 export interface RetainedDir {
   path: string;
   /** "" when the owning work item could not be read */
@@ -45,13 +28,13 @@ export interface RetainedDir {
   quarantined: boolean;
   /** a capsule dir (live or set aside), not an external git dir */
   capsule: boolean;
-  /** a capsule holding nothing but artifacts/ and capsule.json */
+  /** it holds nothing but artifacts/ and capsule.json */
   slimmed: boolean;
   /** the prune slims it instead of deleting it */
   slim: boolean;
-  /** measureDir's sum; 0 for an entry never walked */
+  /** 0 for an entry never walked */
   size: number;
-  /** the entry's own mtime (ms); measureDir raises it to the newest under it */
+  /** ms; measureDir raises it to the newest change under it */
   newest: number;
   /** non-empty: the entry could not be read */
   err: string;
@@ -66,21 +49,21 @@ const newDir = (path: string, over: Partial<RetainedDir> = {}): RetainedDir => (
   path, wi: '', quarantined: false, capsule: false, slimmed: false, slim: false, size: 0, newest: 0, err: '', ...over,
 });
 
-/** Go capsuleNameProject: the project a capsule directory's name carries (<project>-<seq>, a scene's suffix dropped), or "". */
+/** From <project>-<seq>, a scene's suffix dropped; "" when it names none. */
 export function capsuleNameProject(name: string): string {
   const i = name.indexOf('.quarantined.');
   if (i >= 0) name = name.slice(0, i);
   return projectOfRef(name);
 }
 
-/** Go capsuleProject: the project of a capsule directory — its capsule.json's, else its name's ("" when neither says). */
+/** From its capsule.json, else its name; "" when neither says. */
 export function capsuleProject(dir: string): string {
   const id = readIdentity(dir);
   if (id !== null && id.project !== '') return id.project;
   return capsuleNameProject(basename(dir));
 }
 
-/** capsule.json's work item and project (null when it does not read or decode: Go's json.Unmarshal into capsule.Identity failing). */
+/** Null when capsule.json does not read or decode. */
 function readIdentity(dir: string): { wi: string; project: string } | null {
   let raw: string;
   try {
@@ -96,10 +79,9 @@ function readIdentity(dir: string): { wi: string; project: string } | null {
   }
 }
 
-/** the only top-level entries a slimmed capsule keeps */
+/** all a slimmed capsule keeps */
 const slimKeeps = new Set([DirArtifacts, CapsuleJSON]);
 
-/** Go slimmedCapsule: a capsule that already holds nothing but artifacts/ and capsule.json. */
 function slimmedCapsule(dir: string): boolean {
   try {
     return readDir(dir).every((e) => slimKeeps.has(e.name));
@@ -108,7 +90,6 @@ function slimmedCapsule(dir: string): boolean {
   }
 }
 
-/** Go slimCapsule: removes every top-level entry of a capsule but artifacts/ and capsule.json. */
 function slimCapsule(dir: string): Error | null {
   let entries;
   try {
@@ -124,7 +105,7 @@ function slimCapsule(dir: string): Error | null {
   return null;
 }
 
-/** os.RemoveAll (a missing path is no error). */
+/** A missing path is no error. */
 function removeAll(p: string): Error | null {
   try {
     rmSync(p, { recursive: true, force: true });
@@ -134,7 +115,7 @@ function removeAll(p: string): Error | null {
   }
 }
 
-/** Removes the Cell's links (`<cell-dir>/capsules/<wi>`) to capsules that are gone, but for a daemon job's; a capsule that lives there is no link. */
+/** Removes the links to capsules that are gone, except a running job's. A capsule that lives there itself is no link. */
 function pruneCapsuleLinks(dataDir: string, live: Set<string>): string[] {
   const root = join(dataDir, 'capsules');
   if (!existsSync(root)) return [];
@@ -144,7 +125,7 @@ function pruneCapsuleLinks(dataDir: string, live: Set<string>): string[] {
   return gone;
 }
 
-/** Go statDir: an entry's own mtime, the floor of its newest change. */
+/** The entry's own mtime, the floor of its newest change. */
 function statDir(d: RetainedDir): RetainedDir {
   try {
     d.newest = lstatSync(d.path).mtimeMs;
@@ -154,7 +135,7 @@ function statDir(d: RetainedDir): RetainedDir {
   return d;
 }
 
-/** Go measureDir: walks an entry for its size and newest change (no symlink followed); an entry to be slimmed sizes only what the slim removes. */
+/** Follows no symlink; an entry to be slimmed counts only what the slim removes. */
 export function measureDir(d: RetainedDir): RetainedDir {
   const err = walkDir(d.path, (p, _e, werr) => {
     if (werr !== null) return werr;
@@ -175,15 +156,10 @@ export function measureDir(d: RetainedDir): RetainedDir {
   return d;
 }
 
-/** The row's one walk (a test seam: the tests pin which entries take it). */
+/** A seam: the tests pin which entries are walked. */
 export const gitdirsSeams = { measureEntry: measureDir as (d: RetainedDir) => RetainedDir };
 
-/**
- * Go scanRetainedDirs: the external git dirs and scenes under the Cell
- * dir's git/, the staged adopt chains under its adopt/, and the capsules of
- * every workspace (of a shared workspace, the ones owns attributes to this
- * Cell; owns null = every capsule).
- */
+/** owns picks this Cell's capsules in a shared workspace; null = every capsule. */
 export function scanRetainedDirs(dataDir: string, wss: readonly string[], owns: ((ws: string, project: string) => boolean) | null): { dirs: RetainedDir[]; errs: string[] } {
   const out: RetainedDir[] = [];
   const errs: string[] = [];
@@ -209,7 +185,7 @@ export function scanRetainedDirs(dataDir: string, wss: readonly string[], owns: 
     }
     out.push(statDir(d));
   }
-  // the staged adopt chains (<data-dir>/adopt/<wi>.git); a dot entry is a staging cut short
+  // staged adopt chains, <data-dir>/adopt/<wi>.git; a dot entry is a staging cut short
   const adoptRoot = join(dataDir, 'adopt');
   let adopted: ReturnType<typeof readDir> = [];
   try {
@@ -249,36 +225,31 @@ export function scanRetainedDirs(dataDir: string, wss: readonly string[], owns: 
   return { dirs: out, errs };
 }
 
-/** Go terminalState: an aihub status no work item leaves. */
 export function terminalState(state: string): boolean {
   return wistatus.isTerminal(state);
 }
 
-/** Go keepLocally: judges an entry from local facts alone (ok=false: the owner's state decides). */
+/** From local facts alone; null: the owner's state decides. */
 function keepLocally(d: RetainedDir, live: Set<string>, nowMs: number): string | null {
   if (d.err !== '' || d.wi === '') return retUnknown;
   if (d.slimmed || live.has(d.wi) || nowMs - d.newest <= gitDirRetentionMs) return retRetained;
   return null;
 }
 
-/** Go prunableOwner: any terminal state, except that a live capsule is pruned (slimmed) only for a done work item. */
+/** Any terminal state, but a live capsule is slimmed only for a done work item. */
 export function prunableOwner(d: RetainedDir, state: string): boolean {
   if (d.capsule && !d.quarantined) return state === wistatus.StatusDone;
   return terminalState(state);
 }
 
-/** Go classifyRetained: judges one entry (state "" = not read). */
+/** state "" = not read. */
 function classifyRetained(d: RetainedDir, state: string, live: Set<string>, nowMs: number): string {
   if (d.err !== '' || d.wi === '' || state === '') return retUnknown;
   if (!prunableOwner(d, state) || live.has(d.wi) || nowMs - d.newest <= gitDirRetentionMs) return retRetained;
   return d.quarantined ? retRetired : retReclaimable;
 }
 
-/**
- * Go workItemStates: each owner's aihub status ("" = not read). More owners
- * than mapped projects are read with one list per project (stopping once
- * every owner is named), then per id for the rest; otherwise per id.
- */
+/** "" = not read. More owners than projects are read with one list per project, then per id for the rest. */
 export async function workItemStates(client: AihubClient, projects: readonly string[], owners: readonly string[]): Promise<Map<string, string>> {
   const states = new Map<string, string>();
   if (owners.length > projects.length) {
@@ -313,22 +284,15 @@ export async function workItemStates(client: AihubClient, projects: readonly str
     try {
       states.set(id, (await client.getWorkItem(id)).status ?? '');
     } catch {
-      // unread: unknown
     }
   }
   return states;
 }
 
-/** The live job set of a run's status. */
 export function liveJobs(r: DoctorRun): Set<string> {
   return new Set(r.status.jobs.map((j) => j.work_item_id));
 }
 
-/**
- * Go capsuleRetentionCheck: every class's count, the size of the
- * reclaimable and retired ones and, with --prune-capsules, slims or removes
- * those; with --prune-repos, removes the old terminal ones' repos/.
- */
 export async function capsuleRetentionCheck(r: DoctorRun, dataDir: string, now: Date): Promise<Row> {
   const nowMs = now.getTime();
   const git = (dir: string, ...args: string[]) => probeGit(r.env, dir, ...args);
@@ -362,8 +326,7 @@ export async function capsuleRetentionCheck(r: DoctorRun, dataDir: string, now: 
     classes[i] = classifyRetained(d, state, live, nowMs);
     if (reposGo && keepLocally(d, live, nowMs) === null) oldRepos.push(d);
   }
-  // a prune must not delete work no remote carries: such a capsule is kept,
-  // and so are the work item's git dirs
+  // a prune must not delete work no remote has: such a capsule is kept, and so are the work item's git dirs
   const kept: string[] = [];
   const keptScene = new Map<string, string>();
   for (let i = 0; i < dirs.length; i++) {

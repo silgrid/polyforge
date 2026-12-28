@@ -9,16 +9,13 @@ import type { EngineResponse } from '@polyforge/contract/host';
 import { answerError, answerErrorOf, answerJSON } from '@polyforge/contract/host';
 import type { StepHubContext, StepHub, StepJob } from './types.ts';
 
-/** A query's reading (url.Values.Get: "" when absent); a Map or a URLSearchParams. */
 export interface QueryGet {
   get(k: string): string | null | undefined;
 }
 
 /**
- * Go forwardMemorySearchQuery: one search scoped to project; who names the caller in the refusal of a
- * foreign-project ask. The search is the client's keyword retrieval — the job's project and q, plus type/tags/
- * limit/match when present — so nothing browse-shaped rides: an empty q is refused — a step agent never reaches
- * AIHub's browse mode. (E7's task memory search forwards through it too.)
+ * who names the caller in the refusal of a foreign project. An empty q is refused: a step or task agent never reaches
+ * AIHub's browse mode.
  */
 export async function forwardMemorySearchQuery(cell: StepHubContext, q: QueryGet, project: string, who: string): Promise<EngineResponse> {
   const get = (k: string) => q.get(k) ?? '';
@@ -40,13 +37,12 @@ export async function forwardMemorySearchQuery(cell: StepHubContext, q: QueryGet
   return answerRawJSON(raw);
 }
 
-/** A raw JSON answer, Content-Type set (Go: the json.RawMessage written as it is). */
 function answerRawJSON(raw: Uint8Array | null): EngineResponse {
   return { status: 200, headers: { 'content-type': 'application/json' }, body: raw ?? new Uint8Array(0) };
 }
 
 
-/** Go forwardMemoryRead: one memory of project (MEM-404 for any other). */
+/** MEM-404 for a memory of any other project. */
 export async function forwardMemoryRead(cell: StepHubContext, id: string, project: string): Promise<EngineResponse> {
   const fail = (err: unknown): EngineResponse => {
     const ae = asPfError(err);
@@ -73,7 +69,7 @@ export async function forwardMemoryRead(cell: StepHubContext, id: string, projec
   return answerJSON(200, encodeDocument(out));
 }
 
-/** The {id, project_id} of a JSON answer ({} when it is none); strict: an unreadable answer throws (Go's Do decode). */
+/** {} when raw is no JSON object; strict throws instead. */
 function parseIDs(raw: Uint8Array | null, strict = false): { id?: string; project_id?: string } {
   if (raw === null) return {};
   try {
@@ -84,7 +80,6 @@ function parseIDs(raw: Uint8Array | null, strict = false): { id?: string; projec
   }
 }
 
-/** A step's memory write (Go stepRememberRequest: Type, Title, Content, Project, Tags untagged; work_item). */
 export interface StepRememberRequest {
   Type?: string;
   Title?: string;
@@ -95,11 +90,7 @@ export interface StepRememberRequest {
 }
 
 
-/**
- * Go stepRememberAs: stores req as the step j's summary, stamped with the calling dispatch's writer identity: kind
- * "step" and the work item / step / attempt / model of the dispatch the token names (stepWriterModel) — the caller
- * cannot self-report a writer (its args are decoded strictly and carry none of the fields).
- */
+/** The writer is the dispatch the token names; the caller cannot report one itself. */
 export async function stepRememberAs(cell: StepHubContext, j: StepJob, req: StepRememberRequest): Promise<EngineResponse> {
   const project = req.Project ?? '';
   const workItem = req.work_item ?? '';

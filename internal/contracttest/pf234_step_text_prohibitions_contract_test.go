@@ -6,31 +6,23 @@ import (
 	"testing"
 )
 
-// pf234ProhibitionRe is the ticket's counting rule (owner ruling Q3): the
-// never / do-not forms, case-insensitively, plus the Chinese forms.
 var pf234ProhibitionRe = regexp.MustCompile(`(?i)\b(?:never|do not|don't)\b|不要|不得`)
 
-// pf234Guard is one allowed prohibition: the sentence that carries it
-// (whitespace-flattened) and the positive goal that must sit in the same
-// paragraph beside it.
+// pf234Guard is one allowed prohibition: its sentence and the positive goal that must
+// stand in the same paragraph.
 type pf234Guard struct {
 	sentence string
 	goal     string
 }
 
-// pf234Allow is the allowlist. Every prohibition in both
-// files is phrased as a positive sentence, so it is empty; a future hard guard
-// that genuinely cannot be stated positively is added here with its goal.
+// pf234Allow takes a hard guard that cannot be stated positively, with its goal.
 var pf234Allow = []pf234Guard{}
 
-// pf234StepHeaderWords is the step header's baseline `wc -w` count;
-// the file stays strictly below it (AC2's decrease).
+// pf234StepHeaderWords is a `wc -w` count the file stays strictly below.
 const pf234StepHeaderWords = 1752
 
-// pf234Sentences splits a whitespace-flattened paragraph at sentence ends;
-// a trailing fragment without one stays its own sentence. The Chinese
-// full stop is multi-byte, so the scan compares bytes to its full form
-// rather than to a rune literal in a byte switch.
+// pf234Sentences keeps a trailing fragment as its own sentence. The Chinese full stop is
+// multi-byte, so it compares bytes.
 func pf234Sentences(flat string) []string {
 	var out []string
 	start := 0
@@ -59,9 +51,6 @@ func pf234Sentences(flat string) []string {
 	return out
 }
 
-// pf234Violations answers, per paragraph, each sentence that carries a
-// prohibition with no allowlist entry whose goal is present in that same
-// paragraph.
 func pf234Violations(paragraphs []string, allow []pf234Guard) []string {
 	var out []string
 	for _, para := range paragraphs {
@@ -95,11 +84,6 @@ func TestStepTextProhibitionsAllowlisted(t *testing.T) {
 	}
 }
 
-// TestStepTextProhibitionsCounterexample pins the scanner's coverage
-// with fixtures, so a silently loosened rule fails here: a bare English
-// and a bare Chinese prohibition are caught, an allowlisted one with its
-// goal in the same paragraph passes, and the same guard without its goal
-// is caught again.
 func TestStepTextProhibitionsCounterexample(t *testing.T) {
 	if got := pf234Violations([]string{"Never push to the default branch."}, nil); len(got) != 1 {
 		t.Fatalf("the scanner misses a bare English prohibition: %v", got)

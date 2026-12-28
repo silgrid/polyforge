@@ -11,7 +11,7 @@ import type { PageBindings, PageCall } from './page.ts';
 export function executionPages(services: StationServices, { lanes, custom, settled }: {
   lanes: ReturnType<typeof workflow>['lanes']; custom: string; settled?: Promise<unknown>;
 }): PageBindings {
-  // The one run the read names, or the guard's own not-open refusal as the page's 404.
+  // The guard's own not-open refusal is the page's 404.
   function runOf(hub: ReturnType<StationServices['hub']>, wi: string) {
     try { return hub.guard.get(wi); } catch { throw new HttpError(404, `Run not open: ${wi}`); }
   }
@@ -24,9 +24,8 @@ export function executionPages(services: StationServices, { lanes, custom, settl
   const pages: PageBindings = {
     'GET /api/polyforge/runs/{wi}': call => {
       const { hub, project } = scope(call);
-      // A work item this host holds no run of answers with the guard's own sentence: the page's
-      // merged step view words that absence itself, so it must reach the page instead of the
-      // host's generic failure.
+      // Without a run here the answer is the guard's own sentence: the page words that absence itself, so it must not
+      // become the host's generic failure.
       const run = runOf(hub, call.params.wi);
       if (run.lane.project !== project) throw new HttpError(404, 'Unknown run');
       const members: RunMembers = { ...hub.guard.members(run.wi), quota: hub.quotaOf?.(run) };

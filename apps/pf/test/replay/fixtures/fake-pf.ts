@@ -1,6 +1,5 @@
-// A stand-in pf for the replay's own tests: `fail` prints an envelope on stderr and exits 1; `tree` prints the
-// working directory, lanes/a/LANE.md and the symlink cur under it, whether out.txt is there (then writes it),
-// PF_PROFILE, and GET /profiles on PF_DAEMON_SOCKET.
+// A stand-in pf for the replay's own tests: `fail` prints an envelope on stderr and exits 1; `tree` prints what it finds in
+// the run's tree, environment and engine, then writes out.txt.
 
 import { request } from 'node:http';
 import { existsSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs';

@@ -1,6 +1,5 @@
-// The wire types and their Go type descriptors mirror the Go AIHub. The API is generated from its schema
-// export (gen/, `node packages/contract/scripts/gen-contract.ts`), as are the error codes; cli and protocol, the crash
-// points are hand-maintained — and the Go-style JSON encoder.
+// The API and the error codes are generated from the Go AIHub's schema export (gen/, scripts/gen-contract.ts); cli,
+// protocol and the crash points are kept by hand.
 
 export * as api from './api.ts';
 export * as cli from './cli.ts';

@@ -1,7 +1,3 @@
-// heartbeat: the Go liveness-loop tests reproduced against src/cells/heartbeat.ts. Go:
-// internal/polyforge/daemon/heartbeat_test.go. Go drove the loop through a real daemon Run (newTestDaemon); the TS
-// Cell face owns heartbeatLoop itself (E6's Run starts it), so the loop runs here on a test Cell over a scripted hub
-// with a short cadence, and an AbortSignal stands in for Shutdown.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cappedBackoff, heartbeatLoop, heartbeatSnapshot, liveWIIDs, nextHeartbeatDelay, noteHeartbeat, requestReRegister } from '../../src/cells/index.ts';
@@ -92,8 +88,8 @@ test('Go TestHeartbeatLoopTicksPayloadAndStops: the loop beats at once and per c
   assert.equal(heartbeatSnapshot(c.core).operator, 'usr_1');
 
   c.ac.abort();
-  await c.loop; // the loop returns once stopped
-  await sleep(80); // Go: grace for an in-flight tick, then the count must be frozen
+  await c.loop;
+  await sleep(80); // an in-flight tick may still land; after it the count must be frozen
   const frozen = c.attempts();
   await sleep(60);
   assert.equal(c.attempts(), frozen, 'heartbeat attempts after the stop');
@@ -107,7 +103,7 @@ test('Go TestHeartbeatDisabled: a cadence ≤ 0 never arms the loop — zero POS
     const loop = heartbeatLoop(tc.core, ac.signal);
     await sleep(150);
     assert.equal(tc.hub.beats.length, 0, `cadence ${every}: the disabled heartbeat attempted POSTs`);
-    await loop; // returned at once, the signal never aborted
+    await loop;
     ac.abort();
   }
 });
@@ -117,7 +113,7 @@ test('Go TestHeartbeatFailureBackoffAndRecovery: a failing hub never kills the l
   await waitFor('the immediate first heartbeat', 3_000, () => c.successes() >= 1);
   c.setFail(new Error('aihub down'));
   const base = c.successes();
-  // the loop's own log line closes each beat (the hub's counters move before the beat's bookkeeping is done)
+  // the loop's own log line closes each beat: the hub's counters move before the beat's bookkeeping is done
   const failed = () => c.rt.logs.filter((l) => l.startsWith('daemon: heartbeat failed'));
   await waitFor('failed heartbeat attempts accumulate', 3_000, () => failed().length >= 3);
   assert.equal(c.successes(), base, 'failures do not land in the success ledger');
@@ -136,7 +132,6 @@ test('Go TestHeartbeatFailureBackoffAndRecovery: a failing hub never kills the l
   assert.match(recovered(), /^daemon: heartbeat recovered after \d+ failures$/);
   assert.equal(heartbeatSnapshot(c.core).last, 'ok');
   assert.equal(c.core.hb.degraded, '');
-  // the cadence is back to base: two more successes come within a few cadences
   const after = c.successes();
   await waitFor('the base cadence again', 1_000, () => c.successes() >= after + 2);
 });
@@ -185,7 +180,7 @@ test('a missing-machine refusal brings one heartbeat forward without waiting out
   assert.equal(tc.hub.beats.length, attempts + 1, 'only one immediate beat while it is in flight');
   hold.resolve();
   hold = undefined;
-  // The loop records the outcome after the hub's answer, so the record is what is waited for.
+  // the loop records the outcome after the hub's answer, so wait for the record
   await waitFor('the immediate beat succeeds', 1_000, () => heartbeatSnapshot(tc.core).last === 'ok');
   assert.equal(ok, 2);
   const after = tc.hub.beats.length;

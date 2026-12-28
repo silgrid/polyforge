@@ -1,8 +1,5 @@
-// The 调试 panel's 主机资源 card (client README「调试面板」), a desktop's only: what this host's container
-// may use and uses — CPU against its limit, memory used and cached, the network, each disk and the container's reads
-// and writes — from GET /api/workstation/resources every 5 s while it shows and the page is visible. The
-// curves cover the chosen window: one read with `?window=` brings the host's history, the reads after it append. The
-// window is this host's choice (its origin's localStorage).
+// A desktop's 主机资源 card (client README「调试面板」): GET /api/workstation/resources every 5 s while it shows. A read with
+// `?window=` brings the host's history for the chosen window, the reads after it append.
 import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { hostResourceWindowMs, hostResourceWindows } from '@polyforge/contract';
@@ -17,7 +14,6 @@ import {
 import type { ResourcePoint, ResourceSeries } from './resources-state.ts';
 
 export type HostResourcesProps = {
-  /** Whether it shows: reads only then. */
   active: boolean;
 };
 
@@ -123,7 +119,7 @@ function Memory({ read }: { read: Resources }) {
   const limitText = limitBytes === null ? copy.noMemoryLimit : `上限 ${formatBytes(limitBytes)}${note ? `（${note}）` : ''}`;
   const used = anonBytes !== null || kernelBytes !== null ? (anonBytes ?? 0) + (kernelBytes ?? 0) : null;
   const sub = [limitText, oomKills ? `累计因内存不足结束 ${oomKills} 次进程` : ''].filter(Boolean).join(' · ');
-  // The head value is the ring's 「已用」 (cache left out); with that unknown, the total, saying it counts the cache.
+  // The ring's 「已用」 leaves the cache out; with that unknown, the total, saying it counts the cache.
   const value = used !== null ? `${copy.used} ${formatBytes(used)}` : currentBytes === null ? '—' : `${formatBytes(currentBytes)}${copy.withCache}`;
   if (limitBytes === null || used === null) return <Tile title={copy.memory} value={value} sub={sub} tone={oomKills ? 'warning' : undefined} />;
   const cache = Math.min(fileBytes ?? 0, Math.max(0, limitBytes - used));
@@ -138,7 +134,6 @@ function Memory({ read }: { read: Resources }) {
   </Tile>;
 }
 
-/** A ring of `parts` around `total`, a 2px gap between the parts. */
 function Ring({ parts, total, label }: { parts: { kind: string; bytes: number }[]; total: number; label: string }) {
   const radius = 15;
   const length = 2 * Math.PI * radius;
@@ -158,13 +153,10 @@ function Ring({ parts, total, label }: { parts: { kind: string; bytes: number }[
 }
 
 type LineKey = keyof Omit<ResourcePoint, 'at' | 'seconds'>;
-/** The time axis: the window ending at the last read (the host's clock). */
+/** `to` is the last read, on the host's clock. */
 type Range = { from: number; to: number; window: HostResourceWindow };
 
-/**
- * The window's points as lines on one axis from 0 to `max` (or the highest point), placed by time with the start and end
- * under it; empty where nothing is known (before the host started, a gap). Two lines: a legend (solid and dashed).
- */
+/** Empty where nothing is known (before the host started, a gap). */
 function Lines({ label, points, range, lines, max, format = formatRate }: { label: string; points: ResourcePoint[]; range: Range;
   lines: { key: LineKey; name: string }[]; max?: number; format?: (value: number) => string }) {
   const width = 240;

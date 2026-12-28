@@ -1,10 +1,8 @@
 package core
 
-// runsummaries.go: the run summaries. AIHub keeps what the holding host
-// summed up and judges only its envelope: the schema tag, the size, that
-// it is this work item's, and the fields the queries read. Writes come
-// from the machine holding the session, before its session end clears
-// the session; the same end written again replaces its row.
+// The run summaries. AIHub judges only a summary's envelope: the schema tag,
+// the size, that it is this work item's, and the fields the queries read. The
+// holding host writes one before its session end clears the session.
 
 import (
 	"bytes"
@@ -19,18 +17,14 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// runSummaryWritable are the statuses a holder writes a summary in: a
-// session end leaves each of them.
+// runSummaryWritable are the statuses a session end leaves.
 var runSummaryWritable = map[string]bool{api.StatusRunning: true, api.StatusPaused: true, api.StatusWrapping: true}
 
-// RunSummaryManager owns the run_summaries table.
 type RunSummaryManager struct{ db *DB }
 
-// NewRunSummaryManager answers the manager over db.
 func NewRunSummaryManager(db *DB) *RunSummaryManager { return &RunSummaryManager{db: db} }
 
-// runSummaryEnvelope is the part of a pf-run-summary/1 document AIHub
-// reads; the rest is stored as sent.
+// runSummaryEnvelope is the part of a pf-run-summary/1 document AIHub reads.
 type runSummaryEnvelope struct {
 	Schema    string `json:"schema"`
 	WrittenAt string `json:"written_at"`
@@ -92,9 +86,8 @@ func checkRunSummary(raw json.RawMessage, wiID, machineID string) (*runSummaryEn
 	return &env, nil
 }
 
-// Write stores the summary of work item wiID that machineID, the holder
-// of its session, sends: the row of the same session and outcome is
-// replaced, any other end keeps its own row.
+// Write replaces the row of the same session and outcome, so an end sent again
+// adds none.
 func (m *RunSummaryManager) Write(wiID, machineID string, raw json.RawMessage) (*api.RunSummaryRecord, error) {
 	env, err := checkRunSummary(raw, wiID, machineID)
 	if err != nil {
@@ -156,10 +149,8 @@ func (m *RunSummaryManager) Write(wiID, machineID string, raw json.RawMessage) (
 	return rec, tx.Commit()
 }
 
-// RunSummaryFilter selects one lane's summaries. Projects nil reads every
-// project; an empty non-nil list reads none. Since and Until bound the
-// session end (inclusive, RFC 3339 text). After is a previous page's
-// cursor.
+// RunSummaryFilter: Projects nil reads every project, an empty non-nil list
+// none. Since and Until bound the session end (inclusive, RFC 3339 text).
 type RunSummaryFilter struct {
 	Lane         string
 	Projects     []string
@@ -168,8 +159,6 @@ type RunSummaryFilter struct {
 	Limit        int
 }
 
-// RunSummaryRow is one stored summary with its work item's slug and
-// project name; Summary is the document as the host sent it.
 type RunSummaryRow struct {
 	ID         string          `json:"id"`
 	WorkItemID string          `json:"work_item_id"`
@@ -180,11 +169,10 @@ type RunSummaryRow struct {
 	Summary    json.RawMessage `json:"summary"`
 }
 
-// RunSummaryPageMax bounds one page.
 const RunSummaryPageMax = 200
 
-// List answers one page of the lane's summaries, newest session end first
-// (ties by id), and the next page's cursor ("" on the last page).
+// List answers the lane's summaries, newest session end first; the cursor is ""
+// on the last page.
 func (m *RunSummaryManager) List(f RunSummaryFilter) ([]RunSummaryRow, string, error) {
 	out := []RunSummaryRow{}
 	if f.Projects != nil && len(f.Projects) == 0 {
@@ -246,7 +234,6 @@ func (m *RunSummaryManager) List(f RunSummaryFilter) ([]RunSummaryRow, string, e
 	return out, base64.RawURLEncoding.EncodeToString([]byte(ended[last] + "\n" + out[last].ID)), nil
 }
 
-// runSummaryCursor reads a cursor List made; anything else is CORE-400.
 func runSummaryCursor(c string) (string, string, error) {
 	raw, err := base64.RawURLEncoding.DecodeString(c)
 	ended, id, ok := strings.Cut(string(raw), "\n")

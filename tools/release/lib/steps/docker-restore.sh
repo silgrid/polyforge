@@ -1,12 +1,7 @@
 #!/usr/bin/env bash
-# docker-restore: this run's containers, volumes and networks (names PFX*) removed, then Docker compared with the
-# baseline: every baseline container name, volume and network must still exist and none of this run's (PFX*) may be
-# left (names other concurrent work added are reported only); every container running at the
-# baseline must still run with the same start time (not restarted); buildx builder containers
-# (buildx_buildkit_*) are checked only for still existing, not whether they stopped or restarted. This run's test
-# images (repository PFX*) and its buildx builder go first; the other images are only reported (W/images-added.txt).
-# A rehearsal also removes its host images (host_tag): a release keeps them as the next run's smoke start, a rehearsal's
-# are test images nobody starts from.
+# docker-restore: removes this run's containers, volumes, networks and test images (names PFX*), then compares Docker with the
+# baseline. buildx_buildkit_* containers are checked only for still existing: they stop and start on their own use. A rehearsal also
+# removes its host images; a release keeps them as the next run's smoke start.
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
@@ -22,8 +17,7 @@ while read -r ref; do
 done < <(docker image ls --format '{{.Repository}}:{{.Tag}}')
 docker_inventory "$W/final"
 bad=0
-# Fatal: anything of the baseline gone, or anything of this run (PFX) left. Names added by other work running at the
-# same time (other lanes' tests) are not this run's: reported in W/docker-other-<kind>.txt, not fatal.
+# Fatal: anything of the baseline gone, or anything of this run (PFX) left. Names other work added meanwhile are only reported.
 for kind in containers volumes networks; do
   comm -23 "$W/baseline-$kind.txt" "$W/final-$kind.txt" > "$W/docker-gone-$kind.txt"
   comm -13 "$W/baseline-$kind.txt" "$W/final-$kind.txt" > "$W/docker-added-$kind.txt"

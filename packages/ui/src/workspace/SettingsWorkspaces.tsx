@@ -1,5 +1,3 @@
-// 设置 › 工作空间, edited in place: each registered workspace's projects, its name, whether it is enabled, maintenance and
-// deregistration; the folders to add one from; and the mappings whose directory the workstation has not registered.
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { BindingResult, BuiltinState, CellRef, InitResult, ProjectCandidates, Workspace, WorkspaceBinding, WorkspaceDeregistered, WorkspaceIndex } from '@polyforge/contract';
@@ -15,9 +13,8 @@ import { placeOf, placeProblem, useMoveProject } from '../kit/project-place.ts';
 import type { MoveProject } from '../kit/project-place.ts';
 
 type Target = { workspace?: string; section?: string; focus?: 'key' | 'pair' | 'name' | 'enabled' };
-/** Where this page goes: the AIHubs, and 添加工作空间 at a folder. */
 type Navigate = (page: 'cells' | 'workspaces', target?: Target) => void;
-/** What the page reads and writes of the settings view's props (settings' types.ts SettingsViewProps, in step by hand). */
+/** Kept in step by hand with settings' types.ts SettingsViewProps. */
 type WorkspacesPageProps = {
   workspaces?: WorkspaceIndex;
   workspacesRead?: { loading: boolean; error?: string };
@@ -32,19 +29,18 @@ type WorkspacesPageProps = {
   onDeregisterWorkspace?: (path: string) => Promise<WorkspaceDeregistered>;
 };
 const writable = (cell: CellRef) => cell.state === 'serving' || cell.state === 'degraded';
-/** The Cells a workspace binds projects of: pf's unset placeholder never; the host's built-in AIHub first. */
+/** pf's unset placeholder never; the host's built-in AIHub first. */
 const bindable = (cells: readonly CellRef[]) => cells.filter(cell => writable(cell) && !cell.placeholder)
   .sort((a, b) => Number(Boolean(b.builtin)) - Number(Boolean(a.builtin)));
-/** Why the built-in AIHub's projects cannot be chosen now, by its state. */
 const builtinDownText: Partial<Record<BuiltinState, string>> = {
   stopped: '内置 AIHub 已停止，启动后可选它的项目。', disabled: '内置 AIHub 未启用，启动后可选它的项目。',
   starting: '内置 AIHub 正在启动，就绪后可选它的项目。', failed: '内置 AIHub 出现故障，暂不能选它的项目。',
 };
-/** A workspace's display name: 1–64 characters, no control character (workspaces.ts validName). */
+/** Must agree with the host's rule (workspaces.ts validName). */
 const nameProblem = (value: string) => !value ? '请填写名称。' : value.length > 64 ? '名称最多 64 个字符。'
   : /\p{Cc}/u.test(value) ? '名称不能包含控制字符。' : undefined;
 
-/** 工作空间: `target.workspace` is a workspace's path or 'unregistered' (the settings shell names one while there is any). */
+/** `target.workspace` is a workspace's path or 'unregistered' (the settings shell names one while there is any). */
 export function WorkspacesTab({ props, target, navigate }: { props: WorkspacesPageProps; target: Target; navigate: Navigate }) {
   const { workspaces: index, workspacesRead: read } = props;
   const refresh = props.onRefreshWorkspaces &&
@@ -68,7 +64,6 @@ const workspaceTabs = [
   { id: 'upkeep', label: '维护', sections: ['maintenance'] },
 ] as const;
 
-/** One workspace, edited in place. */
 function WorkspaceDetail({ props, index, workspace, target, refresh, navigate }: {
   props: WorkspacesPageProps; index: WorkspaceIndex; workspace: Workspace; target: Target; refresh: ReactNode; navigate: Navigate;
 }) {
@@ -108,7 +103,7 @@ function WorkspaceDetail({ props, index, workspace, target, refresh, navigate }:
   </ObjectPage>;
 }
 
-/** Each AIHub's projects a workspace could take: read again when the bindings change, and once the connection is back. */
+/** Read again when the bindings change, and once the connection is back. */
 function useCandidates(cells: readonly CellRef[], onLoadProjects: WorkspacesPageProps['onLoadProjects'], index: WorkspaceIndex) {
   const [read, setRead] = useState<Record<string, ProjectCandidates | { error: string }>>({});
   const profiles = cells.map(cell => cell.profile).join(' ');
@@ -121,11 +116,10 @@ function useCandidates(cells: readonly CellRef[], onLoadProjects: WorkspacesPage
     for (const profile of profiles.split(' ').filter(Boolean)) onLoadProjects(profile).then(value => settle(profile, value),
       failure => connectionLost(failure) ? current && lost() : settle(profile, { error: errorText(failure) }));
     return () => { current = false; };
-  }, [profiles, index, again]); // eslint-disable-line react-hooks/exhaustive-deps -- the reader is a new function each render
+  }, [profiles, index, again]); // the reader is a new function each render
   return read;
 }
 
-/** 项目: the workspace's own, each with its AIHub and 「×」, and a choice of the ones no workspace has. */
 function WorkspaceProjects({ props, index, workspace, navigate }: {
   props: WorkspacesPageProps; index: WorkspaceIndex; workspace: Workspace; navigate: Navigate;
 }) {
@@ -172,11 +166,7 @@ function BoundProject({ hub, profile, project, onMove }: { hub: string; profile:
   </SettingRow></li>;
 }
 
-/**
- * Maintenance runs once per AIHub the workspace maps (none: once without
- * one), rebuilding the workspace's notes. The button stays off until every
- * run answered; each failed run offers its own retry.
- */
+/** Runs once per AIHub the workspace maps (none: once without one); the button stays off until every run answered. */
 function Maintenance({ props, workspace }: { props: WorkspacesPageProps; workspace: Workspace }) {
   const { onInitWorkspace } = props;
   const [results, setResults] = useState<InitResult[]>();
@@ -232,7 +222,7 @@ function DeregisterWorkspace({ workspace, deregister, onClose, onRemoved }: {
   </Dialog>;
 }
 
-/** pf maps these directories, but the workstation has not registered them; 「登记此目录」 opens 添加工作空间 at one. */
+/** pf maps these directories, but the workstation has not registered them. */
 function UnregisteredMappings({ props, refresh, navigate }: { props: WorkspacesPageProps; refresh: ReactNode; navigate: Navigate }) {
   const pending = new Map<string, Mapping[]>();
   for (const { path, ...binding } of props.workspaces?.unregistered ?? []) pending.set(path, [...pending.get(path) ?? [], binding]);

@@ -1,23 +1,18 @@
-// tty.ts — the terminal facts a verb asks (Go:
-// internal/polyforge/cli/isatty_linux.go termiosOK, secret_linux.go
-// readSecretLine, config_write.go readOneLine) and the whole-stdin read.
-
 import { isatty } from 'node:tty';
 import { readSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import type { Writer } from './flag.ts';
 
-/** Go termiosOK: fd is an interactive terminal (a pipe, a file and /dev/null are not). */
+/** A pipe, a file and /dev/null are not terminals. */
 export function termiosOK(fd: number): boolean {
   return isatty(fd);
 }
 
-/** Sleeps the thread briefly (a non-blocking fd with no data yet). */
 function pause(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
-/** One read of fd, retried while a non-blocking fd has nothing yet; 0 = end of input. */
+/** Retried while a non-blocking fd has nothing yet; 0 = end of input. */
 function readSome(fd: number, buf: Buffer): number {
   for (;;) {
     try {
@@ -34,7 +29,6 @@ function readSome(fd: number, buf: Buffer): number {
   }
 }
 
-/** Go io.ReadAll(fd). */
 export function readAllFd(fd: number): Buffer {
   const chunks: Buffer[] = [];
   const buf = Buffer.alloc(64 * 1024);
@@ -45,7 +39,7 @@ export function readAllFd(fd: number): Buffer {
   }
 }
 
-/** Go readOneLine: one line (up to "\n" or the end of input), "\r\n" trimmed from its end. */
+/** One line up to "\n" or the end of input, without its line ending. */
 export function readOneLine(fd: number): string {
   const bytes: number[] = [];
   const one = Buffer.alloc(1);
@@ -57,11 +51,7 @@ export function readOneLine(fd: number): string {
   return Buffer.from(bytes).toString('utf8').replace(/[\r\n]+$/, '');
 }
 
-/**
- * Go readSecretLine: one line from a terminal with echo off (the api_key
- * input), the prompt and the closing newline on stderr; the terminal's
- * settings are restored on every return (stty -g / stty <saved>).
- */
+/** One line with echo off; the terminal's settings are restored on every return. */
 export function readSecretLine(fd: number, stderr: Writer): string {
   const saved = spawnSync('stty', ['-g'], { stdio: [fd, 'pipe', 'ignore'], encoding: 'utf8' });
   if (saved.status !== 0) throw new Error(`stty -g: ${saved.error?.message ?? `exit ${saved.status}`}`);

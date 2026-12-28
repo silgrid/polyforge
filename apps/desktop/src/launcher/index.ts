@@ -28,7 +28,6 @@ const feedback = $<HTMLElement>('#action-feedback');
 const quitView = window.location.search === QUIT_LAUNCHER_SEARCH;
 let rows: LauncherWorkstation[] = [];
 let busy = false;
-// The local row's operation (LOCAL_OP): the step line while it runs, its end states under the row's button.
 let localOp: LocalOpView | null = null;
 // The end of the local host's log, shown under its row after an open found nothing answering there.
 let openLog: string | undefined;
@@ -50,12 +49,11 @@ const showTheme = (dark: boolean) => { document.documentElement.dataset.theme = 
 showTheme(window.polyforgeLauncher.dark);
 window.polyforgeLauncher.onTheme(showTheme);
 
-/** Whether a local host operation owns the row's button (an interrupted record waits for resume/clean instead). */
+/** Whether a local operation owns the row's button; an interrupted record waits for resume/clean instead. */
 function localOpBusy() {
   return localOp !== null && localOp.done === undefined && !localOp.interrupted;
 }
 
-/** Applies the action store's busy state and slow sentence to every action button and the feedback line. */
 function updateButtons() {
   const snapshot = actions.getSnapshot();
   for (const button of document.querySelectorAll<HTMLButtonElement>('button[data-action-key]')) {
@@ -87,7 +85,6 @@ function showStatus(message: string, connecting = false) {
   setBusy(connecting);
 }
 
-/** A saved remote row's badge: an offline reason distinguishes the certificate, key and version failures. */
 function badge(row: LauncherWorkstation) {
   if (row.local) return row.localPhase === 'unfinished' && !localOpBusy() ? copy.localHost.phase.unfinished : '';
   if (row.status === 'offline') {
@@ -96,7 +93,6 @@ function badge(row: LauncherWorkstation) {
   return row.status === 'host-mismatch' ? copy.offline.badge['host-mismatch'] : '';
 }
 
-/** An offline/blocked remote row's reason sentence, from why the probes and sign-ins already classified it. */
 function offlineText(row: LauncherWorkstation) {
   if (row.local || row.legacy) return '';
   if (row.status === 'host-mismatch') return copy.offline['host-mismatch'];
@@ -113,7 +109,7 @@ function offlineText(row: LauncherWorkstation) {
 
 type Repair = { id: string; label: string; run(trigger: HTMLButtonElement): Promise<void> };
 
-/** The repair buttons an offline row offers for its reason (or a plain offline row's reconnect/manage); 检查 leads. */
+/** 检查 leads. */
 function repairsFor(row: LauncherWorkstation): Repair[] {
   const reason = row.offlineReason;
   const check: Repair = { id: 'check', label: copy.offline.check, run: async trigger => { await checkHost(row, trigger); } };
@@ -133,11 +129,10 @@ function repairsFor(row: LauncherWorkstation): Repair[] {
   return [check, reconnect, manage];
 }
 
-/** A saved tailnet host this app cannot reach: the row names it and offers only its removal. */
+// A saved tailnet host this app cannot reach.
 const legacyMark = '旧版主机，需要迁移';
 const legacyRemove = '删除此条目';
 
-/** The local row's progress line: the download or step in Chinese while the operation runs, one sentence for each end state. */
 function localOpText(): string {
   const view = localOp!;
   const text = copy.launcher.localOp;
@@ -156,13 +151,11 @@ function localOpText(): string {
   return text.failed(failReason(view.code));
 }
 
-/** Why a local operation failed, from its hostop code. */
 function failReason(code: string | undefined): string {
   const text = copy.launcher.localOp;
   return code ? text.fail[code as keyof typeof text.fail] ?? code : text.unknownFail;
 }
 
-/** A log's end under the local row: the engine's own verdict and the tail, like the remote dialog. */
 function logBlock(log: string) {
   const block = document.createElement('div');
   block.className = 'local-op-log';
@@ -171,7 +164,6 @@ function logBlock(log: string) {
   return block;
 }
 
-/** The local row's own progress area: the step line while the operation runs, its reason and 重试 when it failed. */
 function renderLocalOp(row: LauncherWorkstation, described: string[]) {
   const op = document.createElement('div');
   op.className = 'local-op';
@@ -187,7 +179,6 @@ function renderLocalOp(row: LauncherWorkstation, described: string[]) {
   return op;
 }
 
-/** The dead-owner host-op record: resume or clean it; an install that did not finish says why, and the row's own button installs again. */
 function renderInterrupted(interrupted: NonNullable<LocalOpView['interrupted']>, described: string[]) {
   const box = document.createElement('div');
   box.className = 'local-interrupted';
@@ -217,7 +208,6 @@ function renderInterrupted(interrupted: NonNullable<LocalOpView['interrupted']>,
   return box;
 }
 
-/** This Mac's host is not there or its install did not finish: the row's button installs. */
 const installs = (row: LauncherWorkstation) => row.localPhase === 'absent' || row.localPhase === 'unfinished';
 
 function renderHosts() {
@@ -272,8 +262,7 @@ function renderHosts() {
     const log = row.local ? localOp?.log ?? openLog : undefined;
     if (log) item.append(logBlock(log));
     if (row.legacy) {
-      // A tailnet host: the row cannot be opened, so the name is inert and the badge column holds the mark with
-      // the only thing this Mac can still do with the entry — remove it.
+      // A tailnet host cannot be opened: the name is inert, and the badge column offers only its removal.
       button.dataset.inert = 'true';
       const tools = Object.assign(document.createElement('span'), { className: 'legacy-tools' });
       const mark = Object.assign(document.createElement('span'), { className: 'badge', id: `host-status-${row.id}`, textContent: legacyMark });
@@ -284,7 +273,6 @@ function renderHosts() {
       described.push(mark.id);
       item.append(tools);
     } else {
-      // Every saved remote row gets the 「⋯」 menu; the local row has none.
       if (!row.local) {
         const more = Object.assign(document.createElement('button'), { type: 'button', className: 'host-more', textContent: '⋯' });
         more.setAttribute('aria-label', copy.rowMenu.more(row.name));
@@ -383,7 +371,6 @@ importSkip.addEventListener('click', async () => {
   catch (error) { importStatus.textContent = copy.importHosts.failed(error instanceof Error ? error.message : ''); }
 });
 
-// The main process sends the list whenever it changes and each time it shows this page again.
 window.polyforgeLauncher.onWorkstations(next => {
   rows = next;
   renderHosts();
@@ -391,7 +378,6 @@ window.polyforgeLauncher.onWorkstations(next => {
 window.polyforgeLauncher.onStatus((message, waiting) => showStatus(message, waiting));
 window.polyforgeLauncher.onLocalOp(view => {
   localOp = view;
-  // The elapsed time walks once a second while the operation runs; nothing of it ticks after it ends.
   if (view && !view.done && !view.interrupted) {
     if (opTicker === undefined) opTicker = window.setInterval(() => {
       const line = document.getElementById('local-op-line');
@@ -401,9 +387,8 @@ window.polyforgeLauncher.onLocalOp(view => {
   renderHosts();
 });
 
-/** Runs one row action through the shared action store: immediate busy, slow text after 300ms, one at a time. */
 async function runAction(key: string, slow: string | undefined, work: () => Promise<void> | void) {
-  // Another action owns the page: leave its status/error alone and do not start a second one.
+  // Another action owns the page: leave its status and error alone.
   if (actions.getSnapshot().busy) return;
   showStatus('');
   if (openLog !== undefined) { openLog = undefined; renderHosts(); }
@@ -427,7 +412,7 @@ async function open(row: LauncherWorkstation) {
   });
 }
 
-/** The local row's 安装/重新安装/启动/续跑/清理: the menu bar item's own operations, so both places behave the same. */
+/** The menu bar item's own operations, so both places behave the same. */
 async function localAction(row: LauncherWorkstation, action: 'install' | 'start' | 'resume' | 'clean' = installs(row) ? 'install' : 'start') {
   const slow = action === 'install' ? copy.launcher.installing : action === 'start' ? copy.launcher.starting
     : action === 'resume' ? copy.localHost.pendingResume : copy.localHost.pendingClean;
@@ -441,7 +426,7 @@ async function localAction(row: LauncherWorkstation, action: 'install' | 'start'
   });
 }
 
-/** A saved row's 「检查」: the status/start window over its saved SSH target; 启动 就绪后重新探测所有行. */
+/** 启动 就绪后重新探测所有行。 */
 async function checkHost(row: LauncherWorkstation, trigger: HTMLButtonElement) {
   await runAction(`check:${row.id}`, copy.hostCheck.checking, async () => {
     try {
@@ -453,7 +438,7 @@ async function checkHost(row: LauncherWorkstation, trigger: HTMLButtonElement) {
   });
 }
 
-/** A saved row's 「移除」: the main process asks first, then removes the record, key and target. */
+/** The main process asks first. */
 async function removeRow(row: LauncherWorkstation) {
   await runAction(`remove:${row.id}`, row.legacy ? undefined : copy.launcher.removing(row.name), async () => {
     try {
@@ -465,7 +450,6 @@ async function removeRow(row: LauncherWorkstation) {
   });
 }
 
-/** A saved row's 「管理（SSH）」: the manage window over the host's saved SSH target, unfilled without one. */
 async function manageHost(row: LauncherWorkstation, trigger: HTMLButtonElement) {
   await runAction(`manage:${row.id}`, copy.launcher.managing, async () => {
     try {
@@ -478,7 +462,6 @@ async function manageHost(row: LauncherWorkstation, trigger: HTMLButtonElement) 
   });
 }
 
-/** A saved row's 「重新钉证书并更新主机密钥（SSH）」: open the wizard with its saved target and saved id. */
 async function repinRow(row: LauncherWorkstation, trigger: HTMLButtonElement) {
   await runAction(`repin:${row.id}`, copy.rowMenu.pendingRepin, async () => {
     try {
@@ -491,7 +474,6 @@ async function repinRow(row: LauncherWorkstation, trigger: HTMLButtonElement) {
   });
 }
 
-/** A read-only command block with its own copy control (the launcher DOM twin of CommandBlock). */
 function commandBlock(label: string, text: string): HTMLElement {
   const wrap = document.createElement('div');
   wrap.className = 'row-edit-fix';
@@ -511,8 +493,7 @@ function commandBlock(label: string, text: string): HTMLElement {
   return wrap;
 }
 
-/** The row's name/address editor: both fields validate in the main process and a refusal stays beside them.
- * A self-signed certificate the address fails on is shown with its fingerprint and verify commands before retrying. */
+/** Both fields validate in the main process and a refusal stays beside them. */
 function openEditDialog(row: LauncherWorkstation) {
   const backdrop = Object.assign(document.createElement('div'), { className: 'row-edit-backdrop' });
   const dialog = Object.assign(document.createElement('form'), { className: 'row-edit-dialog' });
@@ -615,10 +596,6 @@ function showConnection() {
   void refreshImportOffer();
 }
 
-/**
- * The quit's state: this Mac's host stopping, with the seconds waited (and 「强制退出」 past the patience), or the
- * reason it did not stop with 「强制退出」. A remote host only disconnected: the box says so.
- */
 function showQuit(view: QuitView) {
   const text = copy.quit;
   const failed = view.phase === 'failed';
@@ -643,7 +620,7 @@ if (quitView) {
   $('#quitting-after').textContent = copy.quit.after;
   const force = $<HTMLButtonElement>('#force-quit');
   force.textContent = copy.quit.force;
-  // The status line (a slow stop's words, a failed one's reason) right under the title's step line, above the rest.
+  // Right under the title's step line, above the rest.
   $('#quitting-step').after(status);
   force.addEventListener('click', () => {
     force.disabled = true;

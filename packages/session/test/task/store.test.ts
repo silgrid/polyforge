@@ -1,4 +1,3 @@
-// store.ts: the atomic round trip, caller/reporter keys, list order and retention.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
@@ -40,7 +39,6 @@ test('TestStoreSaveLoadRoundTrip', opts, async (t) => {
   assert.equal(got.report, tk.report);
   assert.equal(got.truncated, true);
   assert.equal(got.spec.project, 'demo');
-  // no temp files left behind; the file is 0600
   assert.deepEqual(await readdir(s.dir()), [tk.id + '.json']);
   assert.equal((await stat(join(s.dir(), tk.id + '.json'))).mode & 0o777, 0o600);
   assert.equal(await s.load('task_ffffffffffffffff'), null);
@@ -63,12 +61,11 @@ test('TestStoreListOrderAndEmpty', opts, async (t) => {
   const s = new Store(await tempDir(t));
   assert.deepEqual(await s.list(), []);
   const base = Date.now();
-  // written newest-first so the order is the store's, not the write order's
+  // Newest first, so the order is the store's, not the write order's.
   for (const [i, id] of ['task_0000000000000003', 'task_0000000000000002', 'task_0000000000000001'].entries()) {
     await s.save(rec(id, base + (2 - i) * 60_000));
   }
   assert.deepEqual((await s.list()).map((x) => x.id), ['task_0000000000000001', 'task_0000000000000002', 'task_0000000000000003']);
-  // a temp file, a dot file, a directory and a non-JSON entry are skipped
   const { mkdir, writeFile } = await import('node:fs/promises');
   await writeFile(join(s.dir(), '.task_0000000000000009.json.123.tmp'), 'x');
   await writeFile(join(s.dir(), '.hidden.json'), 'x');

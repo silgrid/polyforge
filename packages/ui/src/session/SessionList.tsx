@@ -50,7 +50,6 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
           if (moved) trackTurn.current?.();
         });
       }} onKeyDown={event => {
-        // Esc from a focused turn target returns to its marker in the rail.
         const target = event.target;
         if (event.key !== 'Escape' || !(target instanceof HTMLElement) || !target.id || !target.matches('.session-message')) return;
         const marker = rail.current?.querySelector<HTMLButtonElement>(`button[aria-controls="${CSS.escape(target.id)}"]`);
@@ -71,7 +70,6 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
           {readFailure !== undefined ? <HistoryFailure reason={readFailure} onRetry={retryHistory} />
             : loading && !cached ? <HistorySkeleton />
             : loading ? null
-            // Without a message a wake is one line, which says what is there.
             : !messages.length && !streamed && !history.wake && !history.notices?.some(notice => notice.source !== 'compaction' && notice.source !== 'error')
               && (history.tools.length || history.hasMore
                 ? <p className="history-note">暂无文本消息</p>
@@ -84,7 +82,7 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
           <SessionTools runs={tools} history={history} live={live} arrivals={arrivals.current} renderMessage={renderMessage} renderHead={renderHead}
             replying={replying} speaking={speaking}
             streamed={streamedRow}
-            // A prompt the Harness has not echoed yet stands after the transcript: the at-work line goes under it.
+            // A prompt the harness has not echoed yet stands after the transcript: the at-work line goes under it.
             runtimeModel={runtimeModel} working={working && !pending} activity={pending ? undefined : activity} waitingSince={waitingSince}
             running={status.running || Boolean(streamed) || replying} interrupted={paused || turnFailed} foldKey={positionKey} reveal={reveal?.key}
             background={backgroundAgents} onLocate={locateCard} />

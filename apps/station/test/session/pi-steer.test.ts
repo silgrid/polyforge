@@ -64,7 +64,6 @@ test('POST /api/sessions/:id/background/:agentId/steer: auth, method, body, a ru
   t.after(() => sleeper.kill('SIGKILL'));
   await once(sleeper, 'spawn');
   const agentId = randomUUID();
-  // A Pi whose extension reports one running sub-agent from session_start, as the subagents extension does.
   const wrapper = join(dir, 'pi.mjs');
   await copyFile(new URL('../../../../packages/session/src/adapters/fixtures/pi.mjs', import.meta.url), join(dir, 'fixture-pi.mjs'));
   await writeFile(wrapper, `#!/usr/bin/env node
@@ -91,7 +90,6 @@ await import(${JSON.stringify(join(dir, 'fixture-pi.mjs'))});
     ...(body === undefined ? {} : { body: typeof body === 'string' ? body : JSON.stringify(body) }) });
   const route = (id: string, task: string) => `/api/sessions/${id}/background/${task}/steer`;
 
-  // Before login: 401, nothing read.
   const anonymous = await send(route('x', agentId), { message: 'hi' });
   const login = await send('/api/web-auth', { password });
   cookie = login.headers.getSetCookie()[0]!.split(';', 1)[0]!;
@@ -104,7 +102,6 @@ await import(${JSON.stringify(join(dir, 'fixture-pi.mjs'))});
   await unauthenticated.body?.cancel();
   await anonymous.body?.cancel();
 
-  // No runtime yet, so nothing runs: refused before anything is written.
   const early = await send(route(sessionId, agentId), { message: 'hi' });
   assert.deepEqual([early.status, await early.json()], [409, { error: '子 Agent 已经结束或不接受插话。', ok: false, outcome: 'refused' }]);
 
@@ -124,7 +121,6 @@ await import(${JSON.stringify(join(dir, 'fixture-pi.mjs'))});
   } finally {
     await frames.return(undefined);
   }
-  // The extension's directory, with the live process its record names, and an answering inbox.
   const agentDir = join(home, '.pi', 'agent', 'polyforge', 'subagents', sessionId, agentId);
   await mkdir(join(agentDir, 'inbox'), { recursive: true });
   await writeFile(join(agentDir, 'agent.json'), JSON.stringify({ agentId, sessionId, status: 'running', childPid: sleeper.pid, childStart: startTime(sleeper.pid!) }));

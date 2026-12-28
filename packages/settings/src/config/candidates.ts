@@ -1,10 +1,10 @@
 import { diagnosticString } from '@polyforge/kernel';
 import { normalizeCandidate, parseCandidate, trimSpace } from '@polyforge/contract/host';
 
-/** PlaceholderPrefix opens a placeholder model name (`<harness>:example-…`). */
+/** Opens a placeholder model's name (`<harness>:example-…`). */
 export const PlaceholderPrefix = 'example-';
 
-/** IsPlaceholder: whether a candidate names a placeholder model (an unparseable one does not). */
+/** An unparseable candidate names no placeholder. */
 export function isPlaceholder(candidate: string): boolean {
   let model: string;
   try {

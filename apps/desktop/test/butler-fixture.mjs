@@ -42,7 +42,7 @@ export function butlerDefaults() {
         { id: 'merge', status: 'pending', skippable: false, canOverrideModels: true, effective: ['pi:deepseek/deepseek-flash:off'], source: 'project' },
       ] },
     },
-    // Work items waiting for their confirmation (needs_owner), listed through the workspace that maps them.
+    // Listed through the workspace that maps their project.
     analyses: [
       { id: 'wi_ana480', slug: 'polyforge#480', project: 'polyforge', profile: 'default', status: 'needs_owner', bundle_name: 'develop',
         goal: '删掉旧的任务页', source: 'human',
@@ -76,7 +76,7 @@ export function butlerDefaults() {
 const user = text => ({ role: 'user', content: [{ type: 'text', text }] });
 const assistant = text => ({ role: 'assistant', content: [{ type: 'text', text }] });
 
-/** `publish(topic, kind)`: tells the pages that watch the topic, as the station's event bus does. */
+/** `publish(topic, kind)` tells the pages that watch the topic, as the station's event bus does. */
 export function createButler(options, sessions, publish) {
   const state = { ...butlerDefaults(), ...structuredClone(options ?? {}) };
   const usage = state.usage ?? {};
@@ -105,7 +105,7 @@ export function createButler(options, sessions, publish) {
     const run = state.runs?.[card?.wi ?? ref]?.run;
     if (run?.awaiting === 'owner') Object.assign(run, { status: 'active', awaiting: 'butler' });
   }
-  /** A ticket to confirm; one refused after it turned ready is ready. */
+  /** One refused after it turned ready is ready. */
   const analysisCard = row => ({ key: `wi:${row.profile}:${row.id}`, wi: row.id, profile: row.profile, workspace: '/fixture/work', project: row.project,
     slug: row.slug, goal: row.goal, status: row.status === 'ready' ? 'ready' : 'awaiting_analysis', group: 'queue',
     ...(row.status === 'ready' ? {} : { brief: row.brief, verdict: row.review?.verdict }) });

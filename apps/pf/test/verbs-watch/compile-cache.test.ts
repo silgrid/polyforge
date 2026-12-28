@@ -1,6 +1,4 @@
-// compile-cache.test.ts — G7 for the step verb: a bin/pf built from this tree answers `pf step handoff` the same
-// with and without NODE_COMPILE_CACHE (the station sets it, C0 §5). The recorded pf watch / pf step runs are replayed
-// with the whole recording (test/kernel/golden.test.ts).
+// The station sets NODE_COMPILE_CACHE, which must not change what pf answers.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

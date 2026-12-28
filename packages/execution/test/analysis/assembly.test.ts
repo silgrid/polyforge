@@ -1,5 +1,4 @@
-// assembly.test.ts — the analysis face over E8's task manager as the station assembles it (newTaskManager: the
-// face's hooks, the Host Slots, the real task-reports Store).
+// Over the production assembly: newTaskManager with the face's hooks, the Host Slots and the real task-reports Store.
 
 import assert from 'node:assert/strict';
 import { existsSync, writeFileSync } from 'node:fs';

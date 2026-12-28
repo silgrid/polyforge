@@ -2,34 +2,18 @@ import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /**
- * Custom subagent types: one Markdown file per type in `<data root>/agents/` (`~/.pi/agent/polyforge/agents/*.md`),
- * shared by Pi (this extension) and Claude Code (the host compiles the Claude part into `--agents`). The directory is
- * Polyforge's own: never `~/.pi/agent/agents/` (pi-web and Pi's example extension) nor `~/.claude/agents/`. The format
- * is PROTOCOL.md §10; this module is the one parser and validator, imported by the extension and by the host
- * (subagent-types.ts), so the page and the runtime cannot disagree on what a file means.
- *
- * ```md
- * ---
- * name: reviewer
- * description: Reviews a change for bugs and missing tests
- * model: default
- * pi-tools: read, grep, find, ls
- * claude-tools: Read, Grep, Glob
- * ---
- * The system prompt.
- * ```
- *
- * The frontmatter is a small YAML subset: `key: value` lines with plain, 'single' or "double" quoted scalars, `[a, b]`
- * flow lists, `- item` block lists and `|` / `>` block scalars; `#` comment lines. Keys this version does not know are
- * kept as they are written when the page saves the file (so a file can carry keys of a newer version or other tools).
+ * Custom subagent types: one Markdown file each in `<data root>/agents/`, shared by Pi and Claude Code; the format is
+ * PROTOCOL.md §10. The one parser and validator, imported by the extension and by the host (subagent-types.ts), so the
+ * page and the runtime cannot disagree on what a file means. A save keeps the keys this version does not know as written:
+ * a file can carry keys of a newer version or of other tools.
  */
 
 export const AGENTS_DIR = 'agents';
-/** Pi's built-in tools a type may list; extension tools (Agent, steer_subagent, …) never: no nested agents. */
+/** Extension tools (Agent, steer_subagent, …) never: no nested agents. */
 export const PI_AGENT_TOOLS = ['read', 'bash', 'edit', 'write', 'grep', 'find', 'ls'] as const;
-/** Claude tools that start or drive subagents: refused in `claude-tools` (a subagent never starts agents). */
+/** Refused in `claude-tools`: a subagent never starts agents. */
 const CLAUDE_AGENT_TOOLS = new Set(['agent', 'task', 'workflow', 'sendmessage']);
-/** Built-in type names of both harnesses (Pi: general-purpose, explore; Claude: also Plan, claude, statusline-setup). */
+/** The built-in types of both harnesses. */
 export const RESERVED_TYPE_NAMES = ['general-purpose', 'explore', 'plan', 'claude', 'statusline-setup'] as const;
 export const PI_THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
 
@@ -49,38 +33,32 @@ export type ModelChoice = 'inherit' | 'parent' | 'default';
 export interface AgentType {
   name: string;
   description: string;
-  /** The body: the subagent's system prompt. */
   prompt: string;
-  /** Both harnesses: `inherit` (the 子代理模型 setting), `parent` (the parent session's model) or `default` (the host default chain). */
+  /** `inherit`: the 子代理模型 setting; `parent`: the parent session's model; `default`: the host default chain. */
   model: ModelChoice;
-  /** Pi's allowlist; null: the type is not offered to Pi. */
+  /** null: the type is not offered to Pi. */
   piTools: string[] | null;
-  /** Claude Code's allowlist; null: the type is not offered to Claude Code. */
+  /** null: the type is not offered to Claude Code. */
   claudeTools: string[] | null;
   /** Pi only, wins over `model`: `provider/id` (or a bare id). */
   piModel?: string;
   piThinking?: string;
   /** Claude only, wins over `model`: an alias or model id. */
   claudeModel?: string;
-  /**
-   * `worktree`: the subagent runs in a git worktree — Claude Code natively; Pi by default for this type (SA4: an
-   * explicit `Agent{isolation}` wins, `"none"` opts out; PROTOCOL.md §11.1).
-   */
+  /** Pi only: an explicit `Agent{isolation}` wins over it, and `"none"` opts out. Claude Code does it natively. */
   isolation?: 'worktree';
 }
 
 export interface AgentFile {
-  /** The file name (`<name>.md`). */
   file: string;
-  /** The type name: the frontmatter's, else the file name without `.md`. */
   name: string;
-  /** The valid type; absent when `errors` is not empty. */
+  /** Absent when `errors` is not empty. */
   type?: AgentType;
-  /** Why the file is not a usable type, one sentence each (Chinese, shown in the page and to the model). */
+  /** One Chinese sentence each, shown in the page and to the model. */
   errors: string[];
   /** What could be read, for editing an invalid file in the page. */
   fields: Partial<AgentType>;
-  /** The unknown keys' lines as written, kept by a save. */
+  /** The unknown keys' lines as written. */
   extra: string;
 }
 
@@ -133,7 +111,6 @@ function blockScalar(raw: Raw): string {
   return lines.join('\n').replace(/([^\n])\n(?=[^\n])/g, '$1 ');
 }
 
-/** A value: a string, or a list of strings. */
 function value(raw: Raw): string | string[] {
   const inline = raw.inline.trim();
   if (/^[|>][-+]?$/.test(inline)) return blockScalar(raw);
@@ -153,7 +130,6 @@ function value(raw: Raw): string | string[] {
   return unquote(inline, raw.line);
 }
 
-/** Splits `text` into the frontmatter's raw keys and the body. */
 function split(text: string): { raws: Raw[]; body: string } {
   const lines = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n');
   if (lines[0]?.trim() !== '---') throw new FrontmatterError('文件须以 --- 开头的 frontmatter 起始。');
@@ -182,7 +158,7 @@ function rawText(raw: Raw): string {
   return [`${raw.key}:${raw.inline}`, ...raw.block].join('\n');
 }
 
-/** The values a type is made of, as read from a file or sent by the page; each check adds one error. */
+/** As read from a file or sent by the page. */
 export interface AgentInput {
   name?: unknown;
   description?: unknown;
@@ -196,7 +172,7 @@ export interface AgentInput {
   isolation?: unknown;
 }
 
-/** Field → error, for the page; `type` when there is none. */
+/** The page shows each error at its field; `type` is there when there is none. */
 export function validateAgent(input: AgentInput): { type?: AgentType; errors: Partial<Record<keyof AgentInput, string>>; fields: Partial<AgentType> } {
   const errors: Partial<Record<keyof AgentInput, string>> = {};
   const fields: Partial<AgentType> = {};
@@ -295,7 +271,7 @@ const keyOf: Record<string, keyof AgentInput> = {
   'claude-tools': 'claudeTools', 'claude-model': 'claudeModel', isolation: 'isolation',
 };
 
-/** Parses one file; never throws. */
+/** Never throws. */
 export function parseAgentFile(file: string, text: string): AgentFile {
   const stem = file.replace(/\.md$/, '');
   let parsed: { raws: Raw[]; body: string };
@@ -332,7 +308,7 @@ export function parseAgentFile(file: string, text: string): AgentFile {
   };
 }
 
-/** Every `*.md` in `<root>/agents/`, by file name; an unreadable or oversized file is an entry with its error. */
+/** By file name; an unreadable or oversized file is an entry with its error. */
 export function listAgentFiles(root: string): { dir: string; files: AgentFile[]; truncated: boolean } {
   const dir = join(root, AGENTS_DIR);
   let names: string[];
@@ -362,7 +338,7 @@ function scalar(text: string): string {
   return plainSafe.test(text) && !/[:,[\]]\s|\s$|^(?:true|false|null|yes|no|on|off|~)$/i.test(text) && !text.includes(': ') ? text : JSON.stringify(text);
 }
 
-/** The file for `type`; `extra` (the unknown keys of the file it replaces) goes after the known keys. */
+/** `extra`: the unknown keys of the file it replaces. */
 export function serializeAgent(type: AgentType, extra = ''): string {
   const lines = ['---', `name: ${type.name}`, `description: ${scalar(type.description)}`];
   if (type.model !== 'inherit') lines.push(`model: ${type.model}`);

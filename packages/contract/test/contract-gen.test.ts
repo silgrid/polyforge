@@ -1,10 +1,5 @@
-// The generated contract (src/contract/gen/: the Go AIHub's wire types and the
-// error codes) is exactly what scripts/gen-contract.ts makes of conformance/
-// today, and agrees with its sources: a schema, layout or error code changed in
-// conformance/ without regenerating is red here (conformance/schema and the
-// tables are frozen from the Go export: their Go writers,
-// conformance/go/{schemagen,contracttables}, went with the Go pf). The hand-maintained rest (cli, protocol, crash
-// points) is checked for its own consistency.
+// conformance/schema and the tables are frozen from the Go export, whose writers are gone. A schema, layout or error
+// code changed there without regenerating is red here.
 
 import { GoRawJSON, PfError } from '@polyforge/kernel';
 import { envelopeLine } from '../index.ts';
@@ -34,7 +29,6 @@ test('a chat message takes the images AIHub does', () => {
   assert.ok(go.includes(`MessageImageTypes = []string{${messageImageTypes.map(type => `"${type}"`).join(', ')}}`));
 });
 
-/** "WorkItem.schema.json" → "WorkItem" (the generator's tsName). */
 const typeName = (f: string) => f.replace(/\.schema\.json$/, '').split('.').map((p) => p[0]!.toUpperCase() + p.slice(1)).join('');
 
 test('one api interface and descriptor per schema file, fields in go-layout.json order with its tag options', () => {
@@ -60,7 +54,7 @@ test('the hand-maintained cli and protocol: every exported interface has its str
     for (const [name, v] of Object.entries(ns)) {
       const t = v as GoType;
       if (typeof t !== 'object' || t === null || t.kind !== 'struct') continue;
-      // the Go name, its package dropped when it is the module's own ("modelhealth.Cell" is cli.ModelhealthCell)
+      // The Go name, its package dropped when it is the module's own ("modelhealth.Cell" is cli.ModelhealthCell).
       assert.equal(t.name!.replace(`${mod}.`, '').replace('.', '').toLowerCase(), name.toLowerCase(), `${mod}.${name} is ${t.name}`);
       const names = (t.fields!() as readonly GoField[]).map((f) => f.name);
       assert.equal(new Set(names).size, names.length, `${mod}.${name}: a field twice`);
@@ -70,8 +64,7 @@ test('the hand-maintained cli and protocol: every exported interface has its str
   }
 });
 
-// a validator for the schema subset R7 writes (type, required, properties,
-// items, additionalProperties, anyOf, $ref, min/maxItems)
+// Only the schema subset conformance/schema uses.
 function validate(schema: any, v: unknown, base: string, path: string, errs: string[]): void {
   if (schema.$ref) {
     const target = new URL(schema.$ref, base);
@@ -132,11 +125,6 @@ test('error codes: exactly those of error-codes.json', () => {
 
 test('crash points: each named once, and the TS-only ones', () => {
   assert.equal(new Set(CRASHPOINTS.map((p) => p.point)).size, CRASHPOINTS.length, 'no point twice');
-  // the TS-only points: seal.wrapping (the done close's two session ends), the run
-  // notes' seal.notes-marked, the run summary's seal.summary-written,
-  // supersede.between (a release between its event and its dropped record), installed.lane-swapping (installed.ts),
-  // lane.briefs-published (a lane publish between its briefs and its header), lane.version-appended (a workspace lane
-  // save between its version and its directory), lane.rename-published (a rename between its new and old directories)
   assert.deepEqual(CRASHPOINTS.filter((p) => p.package.startsWith('packages/')).map((p) => p.point),
     ['seal.wrapping', 'seal.notes-marked', 'seal.summary-written', 'supersede.between', 'installed.lane-swapping', 'lane.briefs-published', 'lane.version-appended', 'lane.rename-published']);
 });

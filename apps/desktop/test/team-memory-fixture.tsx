@@ -1,7 +1,6 @@
-// Mounts TeamMessages and MemoryView with the props App.tsx wires (work item links, the session's workspace scope,
-// memory reference toggling on a session composer) so their contracts are tested without the shell.
-// `scope=<path>|none` is the session's workspace (none: a general conversation), `sessionWorkspace=<path>|none`
-// overrides the referencing session's workspace, `hub=1` mounts the global (AIHub) memory view.
+// TeamMessages and MemoryView with the props App.tsx wires. `scope=<path>|none` is the session's workspace (none: a general
+// conversation), `sessionWorkspace=<path>|none` overrides the referencing session's workspace, `hub=1` mounts the global
+// (AIHub) memory view.
 import { useState } from 'react';
 import type { CSSProperties } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -35,7 +34,7 @@ function Fixture() {
   const [opened, setOpened] = useState<string[]>([]);
   const [unread, setUnread] = useState(0);
   const [contactsWidth, setContactsWidth] = useState<number>();
-  // The shell's workspaces; 「重读工作空间」 says one changed.
+  // 「重读工作空间」 says one changed.
   const workspaces = useFixtureWorkspaces();
   // `draft=<length>` starts the session's composer with a draft of that many characters.
   const [composer, setComposer] = useState<ComposerState>(() => ({ ...emptyComposer, draft: '草'.repeat(Number(query.get('draft') ?? 0)) }));

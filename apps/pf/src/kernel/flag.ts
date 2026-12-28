@@ -1,22 +1,12 @@
-// flag.ts — Go's flag package as the pf CLI uses it
-// (Go: the standard library's flag, go1.26, ContinueOnError): `-x` and
-// `--x`, `-x=v`, `-x v` (a bool takes no separate value), `--` ends the
-// flags, parsing stops at the first positional; the same error lines
-// ("flag provided but not defined: -x", "flag needs an argument: -x",
-// "invalid value %q for flag -%s: %v", "bad flag syntax: %s") written to
-// the set's output followed by its usage, -h/-help answering ErrHelp; and
-// PrintDefaults' exact layout. parseCommandArgs is cli.go's interleaving
-// of flags and positionals.
+// Go's flag package (ContinueOnError) as pf uses it: the same parsing, error lines and PrintDefaults layout.
 
 import { diagnosticString } from '@polyforge/kernel';
 import { durationNs, durationText } from './duration.ts';
 
-/** The set's output sink (Go: io.Writer). */
 export interface Writer {
   write(chunk: string | Uint8Array): unknown;
 }
 
-/** flag.ErrHelp: -h or -help was given and the set defines neither. */
 export class FlagHelpError extends Error {
   constructor() {
     super('flag: help requested');
@@ -24,30 +14,27 @@ export class FlagHelpError extends Error {
   }
 }
 
-/** A flag's value (Go: flag.Value + flag.Getter). set throws an Error whose message is the reason Go's Set returns. */
+/** set throws an Error whose message is the reason printed. */
 export interface Value {
   string(): string;
   set(s: string): void;
-  /** Go's boolFlag: true = the flag takes no separate argument */
+  /** true = the flag takes no separate argument */
   isBoolFlag?(): boolean;
 }
 
-/** The Go type behind a flag, for PrintDefaults' type name and zero-value test. */
 export type FlagKind = 'bool' | 'string' | 'int' | 'int64' | 'duration' | 'value';
 
-/** One defined flag (Go: flag.Flag). */
 export interface Flag {
   name: string;
   usage: string;
   value: Value;
-  /** the default as text (Go: DefValue = Value.String() at definition) */
+  /** the default as text */
   defValue: string;
   kind: FlagKind;
-  /** for kind 'value': the String() of the type's zero value (Go's isZeroValue); default "" */
+  /** for kind 'value': the text of the type's zero value, whose default is not printed; default "" */
   zeroString?: string;
 }
 
-/** A defined flag's live value (Go: the pointer a Bool/String/... definition answers). */
 export interface Ref<T> {
   readonly value: T;
 }
@@ -85,13 +72,13 @@ class StringValue implements Value, Ref<string> {
   }
 }
 
-/** Go's int / int64 flag value (strconv.ParseInt(s, 0, 64): both are 64-bit), held exactly as a bigint. */
+/** 64-bit, held exactly as a bigint. */
 abstract class IntValue implements Value {
   protected v: bigint;
   constructor(v: number | bigint) {
     this.v = typeof v === 'bigint' ? v : BigInt(Math.trunc(v));
   }
-  /** the exact value — what a flag forwarded to the wire as typed reads */
+  /** the exact value: what a flag forwarded to the wire as typed reads */
   get big(): bigint {
     return this.v;
   }
@@ -114,7 +101,7 @@ abstract class IntValue implements Value {
   }
 }
 
-/** An int flag's live value: value is a number (exact within ±2^53 — the bounded counts and sizes); big is exact. */
+/** value is exact within ±2^53 (the bounded counts and sizes); big always is. */
 export interface IntRef extends Ref<number> {
   readonly big: bigint;
 }
@@ -149,10 +136,9 @@ class DurationValue implements Value, Ref<number> {
   }
 }
 
-/** the zero value's String() per kind (Go's isZeroValue) */
 const ZERO: Record<Exclude<FlagKind, 'value'>, string> = { bool: 'false', string: '', int: '0', int64: '0', duration: '0s' };
 
-/** A parse failure: the message Go's Parse returns (already written to the set's output with the usage). */
+/** The message is already written to the set's output, with the usage. */
 export class FlagError extends Error {
   constructor(message: string) {
     super(message);
@@ -160,11 +146,10 @@ export class FlagError extends Error {
   }
 }
 
-/** flag.FlagSet with ContinueOnError. */
 export class FlagSet {
   readonly name: string;
   output: Writer;
-  /** Go: FlagSet.Usage; null = the default ("Usage of <name>:" + PrintDefaults) */
+  /** null = the default, "Usage of <name>:" + printDefaults */
   usage: (() => void) | null = null;
   readonly #formal = new Map<string, Flag>();
   readonly #actual = new Map<string, Flag>();
@@ -192,37 +177,35 @@ export class FlagSet {
     this.#define(v, name, usage, 'string');
     return v;
   }
-  /** Go's Int: strconv.ParseInt(s, 0, 64) (0x/0o/0b prefixes, underscores); .value a number, .big exact */
   int(name: string, value: number, usage: string): IntRef {
     const v = new IntNumberValue(value);
     this.#define(v, name, usage, 'int');
     return v;
   }
-  /** Go's Int64: the value is an exact bigint (a cursor or seq is forwarded as typed, never through a JS number) */
+  /** An exact bigint: a cursor or seq is forwarded as typed, never through a JS number. */
   int64(name: string, value: number | bigint, usage: string): Ref<bigint> {
     const v = new Int64Value(value);
     this.#define(v, name, usage, 'int64');
     return v;
   }
-  /** Go's Duration (time.ParseDuration); the value in milliseconds, the default given in milliseconds */
+  /** The value and the default are in milliseconds. */
   duration(name: string, valueMs: number, usage: string): Ref<number> {
     const v = new DurationValue(valueMs);
     this.#define(v, name, usage, 'duration');
     return v;
   }
-  /** Go's Var: a custom Value; zeroString = String() of the type's zero value (PrintDefaults' "(default …)" test) */
+  /** zeroString is the text of the type's zero value: a default equal to it is not printed. */
   var(value: Value, name: string, usage: string, zeroString?: string): void {
     this.#define(value, name, usage, 'value', zeroString);
   }
 
-  /** writes the message and the usage, answers the error (Go's failf) */
   #fail(msg: string): FlagError {
     this.output.write(msg + '\n');
     this.printUsage();
     return new FlagError(msg);
   }
 
-  /** Go's parseOne: true when a flag was consumed. */
+  /** true when a flag was consumed */
   #parseOne(): boolean {
     if (this.#args.length === 0) return false;
     const s = this.#args[0]!;
@@ -285,29 +268,25 @@ export class FlagSet {
     return true;
   }
 
-  /** Go's Parse: consumes flags up to the first positional (or "--"); throws FlagError/FlagHelpError after writing the error and the usage. */
+  /** Consumes flags up to the first positional (or "--"); throws after writing the error and the usage. */
   parse(args: readonly string[]): void {
     this.#args = [...args];
     while (this.#parseOne()) {
       // each round consumed one flag
     }
   }
-  /** the arguments left after parse */
   args(): string[] {
     return [...this.#args];
   }
   lookup(name: string): Flag | undefined {
     return this.#formal.get(name);
   }
-  /** every defined flag, sorted by name */
   visitAll(fn: (f: Flag) => void): void {
     for (const k of [...this.#formal.keys()].sort(cmp)) fn(this.#formal.get(k)!);
   }
-  /** every flag set on the command line, sorted by name */
   visit(fn: (f: Flag) => void): void {
     for (const k of [...this.#actual.keys()].sort(cmp)) fn(this.#actual.get(k)!);
   }
-  /** cli.go flagChanged: the flag was set on the command line */
   changed(name: string): boolean {
     return this.#actual.has(name);
   }
@@ -329,7 +308,6 @@ export class FlagSet {
       this.output.write(b + '\n');
     });
   }
-  /** the usage: this.usage, else "Usage of <name>:\n" + printDefaults */
   printUsage(): void {
     if (this.usage) {
       this.usage();
@@ -340,10 +318,9 @@ export class FlagSet {
   }
 }
 
-/** Go's sort.Strings order (byte-wise; flag names are ASCII). */
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-/** Go's flag.UnquoteUsage: the back-quoted name (or the type name) and the usage without the quotes. */
+/** The back-quoted name (or the type name) and the usage without the quotes. */
 export function unquoteUsage(f: Flag): { name: string; usage: string } {
   const usage = f.usage;
   const i = usage.indexOf('`');
@@ -376,16 +353,13 @@ export function unquoteUsage(f: Flag): { name: string; usage: string } {
   return { name, usage };
 }
 
-/** cli.go subFlags: the flag set "pf <name>" of one sub-action, its errors and usage on the invocation's stderr. */
 export function subFlags(cli: { readonly stderr: Writer }, name: string): FlagSet {
   return new FlagSet('pf ' + name, cli.stderr);
 }
 
 /**
- * cli.go parseCommandArgs: a verb whose set defines flags takes them
- * anywhere among the positionals; a flag-less set stops at the first
- * positional and hands the rest over verbatim. Throws (the set already
- * printed the error and usage) — the caller exits 2.
+ * Flags may stand anywhere among the positionals; a set without flags stops at the first positional and hands the rest
+ * over verbatim. Throws once the set printed the error and usage: the caller exits 2.
  */
 export function parseCommandArgs(fs: FlagSet, args: readonly string[]): string[] {
   if (!fs.hasFlags()) {
@@ -408,7 +382,7 @@ export function parseCommandArgs(fs: FlagSet, args: readonly string[]): string[]
   }
 }
 
-/** cli.go optString: a string flag that records whether it was given (PATCH semantics). */
+/** Records whether it was given (PATCH semantics). */
 export class OptString implements Value {
   val = '';
   isSet = false;
@@ -419,13 +393,11 @@ export class OptString implements Value {
     this.val = s;
     this.isSet = true;
   }
-  /** the value when given, else undefined (Go's Ptr()) */
   ptr(): string | undefined {
     return this.isSet ? this.val : undefined;
   }
 }
 
-/** cli.go stringList: a repeatable string flag. */
 export class StringList implements Value {
   readonly items: string[] = [];
   string(): string {
@@ -436,7 +408,6 @@ export class StringList implements Value {
   }
 }
 
-/** cli.go kvList: repeatable key=value flags in declaration order. */
 export class KVList implements Value {
   readonly items: { key: string; value: string }[] = [];
   string(): string {

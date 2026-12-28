@@ -1,17 +1,7 @@
 #!/usr/bin/env bash
-# package: one native host tar per platform (PLATFORMS) from the snapshot's station/bundle/native-package.mjs, out of
-# W/web (the page), the snapshot's service (the packer builds the station from it), W/pf-artifact/<platform> (pf, the
-# AIHub, darwin's pf-pty, skills, workflows), the runtime (common.sh runtime_dir: the Node the snapshot's
-# bundle/runtime.json pins, checked against its sha256), the embedded Tailscale node (common.sh tailscale_dir on Linux:
-# the pkgs.tailscale.com release the snapshot's bundle/tailscale.json pins; common.sh tailscale_source_dir on darwin:
-# that version's own source, cross-built) and the snapshot's hostop
-# (hostop/build.mjs), with
-# .release.json {version, platform, commit, minClient = MIN_CLIENT}; then each tar's envelope, signed by
-# native-envelope.mjs (the signing key on its stdin only, sign_native):
-#   W/bundle/<platform>/polyforge-host-<v>-<platform>.tar (+ .sha256)   the channel's bundle/<platform>/<v>/ file
-#   W/bundle/<platform>/manifest-<v>.json                               its signed envelope, uploaded as is
-# One --published for the whole run (PUBLISHED): a rerun signs the same bytes. The snapshot must still have its freeze
-# fingerprint (no test or build changed it).
+# package: one native host tar per platform from the snapshot's station/bundle/native-package.mjs, then its envelope, signed with the
+# key on stdin only (sign_native): W/bundle/<platform>/polyforge-host-<v>-<platform>.tar and manifest-<v>.json, uploaded as they are.
+# One --published for the whole run, so a rerun signs the same bytes. The snapshot must still have its freeze fingerprint.
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"

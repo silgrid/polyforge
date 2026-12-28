@@ -3,16 +3,11 @@ package dev.polyforge.android
 import org.json.JSONArray
 import org.json.JSONObject
 
-/**
- * The page's host switcher (「乙」, the bridge's listHosts / switchHost; M-NAV draws it), pure for the JVM
- * tests: the app's saved hosts as the page sees them (nothing new is stored: HostStore and the host list's probe
- * results), what a switch does before anything is loaded, and a failed switch's reason. MainActivity runs it.
- */
+/** The page's host switcher (the bridge's listHosts / switchHost), pure for the JVM tests; MainActivity runs it. */
 object HostSwitch {
     /**
-     * listHosts' answer: every saved host in the host list's order, `current` for the page's own; `status` from the host
-     * list's last probe ('unchecked' when none since the app started; the page's own host is 'online' then: its page
-     * loaded), `detail` the probe's sentence for 'offline' and 'refused', 'revoked' for a host that removed this phone.
+     * `status` is the host list's last probe, 'unchecked' when there was none since the app started; the page's own host is
+     * 'online' then: its page loaded.
      */
     fun list(hosts: List<Host>, status: Map<String, HostStatus>, current: String?): JSONArray {
         val out = JSONArray()
@@ -30,10 +25,7 @@ object HostSwitch {
         return out
     }
 
-    /**
-     * What switchHost does before any request: nothing for the page's own host, a refusal, showing `host` at once when its
-     * own login is still in the WebView (`holds`, DeviceAuth.holds), or a login to `host` first.
-     */
+    /** `holds`: the host's own login is still in the WebView (DeviceAuth.holds), so it shows without a request. */
     sealed class Plan {
         object Current : Plan()
         data class Refuse(val code: String, val message: String) : Plan() {
@@ -50,7 +42,6 @@ object HostSwitch {
         return if (holds(host)) Plan.Show(host) else Plan.Login(host)
     }
 
-    /** A device login that failed (the credential kept): the reason code; `message` is the sentence the app shows. */
     fun code(f: HostApi.Failure): String = when (f) {
         is HostApi.Failure.Unreachable -> "unreachable"
         is HostApi.Failure.Refused -> "refused"

@@ -1,6 +1,3 @@
-// The station's stamps of the work-item states: the source of a create through the /aihub proxy (ai, or butler when
-// it says so; signed), of a step's filing (ai, save a step whose hub.attrs lists claim_for on the butler's work item,
-// which keeps butler), and the reserved attrs keys a step never writes — claim_for only where the step's hub.attrs lists it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
@@ -34,7 +31,6 @@ test("a step's filing: ai, a step declaring claim_for on the butler's work item 
   hub.handler = () => ({ status: 503, body: '{"code":"CORE-503","detail":"down"}' });
   assert.equal(await stepFileSource(hub.client, 'wi_batch', true), 'ai', 'an unreadable work item is ai');
 
-  // the sink files signed, carrying the stamp
   const posted: string[] = [];
   hub.handler = (c) => {
     if (c.method === 'GET') return '{"items":[]}';

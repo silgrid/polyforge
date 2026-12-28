@@ -16,22 +16,17 @@ import { projectsHub } from './accounts-projects-hub.ts';
 import { fakeStation, ok } from '../station-fake.ts';
 
 const linux = { skip: process.platform !== 'linux', timeout: 30_000 };
-/** The default Cell's file (config.toml): a key set or not, its server. */
 type DefaultFile = { key: boolean; server: string };
 const config = (key: boolean, server = 'http://localhost:8420'): DefaultFile => ({ key, server });
-/** config.toml as a DefaultFile says. */
 const defaultToml = (file: DefaultFile) => `[hub.default]\nserver = ${JSON.stringify(file.server)}\n${file.key ? 'api_key = "fixture-key"\n' : ''}`;
-/** The users of a fake AIHub whose key is the admin's. */
 const owner = [{ id: 'usr_owner', display_name: '张三', user_type: 'human', role: 'admin' }];
 const projectRows = (names: string[]) => names.map(name => ({ id: `prj_${name}`, name, status: 'active', members: [] }));
 
-/** The default Cell's file and the in-process station that serves it. */
 async function stationHost(t: TestContext, defaultConfig: DefaultFile) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'pf-host-aihub-')));
   const workspace = join(root, 'work');
   await mkdir(workspace, { recursive: true });
   const station = fakeStation({ root: join(root, 'station'), cells: {} });
-  /** Rewrites the default Cell's file. */
   const writeDefault = (file: DefaultFile) => writeFile(join(station.configDir, 'config.toml'), defaultToml(file), { mode: 0o600 });
   await writeDefault(defaultConfig);
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -44,7 +39,6 @@ test('the default Cell\'s identity: the built-in address with a key is builtin, 
   assert.equal(defaultHubIdentity({ apiKey: true }), 'builtin');
   assert.equal(defaultHubIdentity({ apiKey: false, server: 'http://localhost:8420' }), 'placeholder');
   assert.equal(defaultHubIdentity({ apiKey: false }), 'placeholder');
-  // Another address is someone else's AIHub whatever the key says.
   assert.equal(defaultHubIdentity({ apiKey: true, server: 'https://hub.example.test' }), 'foreign');
   assert.equal(defaultHubIdentity({ apiKey: false, server: 'https://hub.example.test/' }), 'foreign');
   assert.equal(defaultHubIdentity({ apiKey: false, server: 'http://localhost:8421' }), 'foreign');
@@ -96,13 +90,11 @@ test('projects: the placeholder default is left out, the built-in AIHub comes fi
   });
   let defaultHub: DefaultHub = { identity: 'placeholder' };
   const served = await serveRoute(t, signedIn(hubPages(hub.pf, base, async () => defaultHub)));
-  /** Whether the default Cell's AIHub was asked anything. */
   const askedDefault = () => hub.calls().some(call => call.profile === 'default');
 
   assert.deepEqual((await served.raw('/api/settings/projects')).body.cells.map((row: { profile: string }) => row.profile), ['public']);
   assert.ok(!askedDefault());
 
-  // Its projects as any Cell's, an admin may create (「还没有项目」 offers 「新建项目」).
   defaultHub = { identity: 'builtin' };
   const cells = (await served.raw('/api/settings/projects')).body.cells;
   assert.equal(cells[1].profile, 'public');
@@ -112,7 +104,6 @@ test('projects: the placeholder default is left out, the built-in AIHub comes fi
   assert.equal(up.canCreate, true);
   assert.deepEqual(up.projects, []);
   assert.equal(up.me.admin, true);
-  // A foreign default Cell reads as before.
   defaultHub = { identity: 'foreign' };
   const foreign = (await served.raw('/api/settings/projects')).body.cells.find((row: { profile: string }) => row.profile === 'default');
   assert.equal(foreign.builtin, undefined);
@@ -136,7 +127,6 @@ test('workspaces: the index marks the built-in AIHub and the placeholder, which 
     [['default', 'unknown', undefined], ['public', undefined, undefined]]);
   assert.equal((await served.raw('/api/workspaces/register', { method: 'POST', body: { path: join(root, 'alpha') } })).status, 200);
   const { configHash } = (await index()).cells[0];
-  // It binds like any Cell.
   const bound = await served.raw('/api/workspaces/binding', { method: 'PUT', body: { path: join(root, 'alpha'), profile: 'default',
     projects: ['alpha'], expectHash: configHash } });
   assert.equal(bound.status, 200, JSON.stringify(bound.body));
@@ -166,7 +156,6 @@ test('settings: the default Cell names its identity, and the built-in AIHub\'s k
   await assert.rejects(service.write({ kind: 'cell-rotate-key', id: 'default', apiKey: 'fixture-rotated-key' }, verify),
     (error: HttpError) => error.status === 400 && error.message === '内置 AIHub 的密钥由主机管理，不能更换。');
   assert.ok(!host.station.seen.some(line => line.includes('verify-key')));
-  // The owner pointed the default Cell elsewhere: foreign, shown and rotated as before.
   await host.writeDefault(config(true, 'https://hub.example.test'));
   assert.deepEqual(await identities(), [['default', undefined], ['public', undefined]]);
   const rotated = await service.write({ kind: 'cell-rotate-key', id: 'default', apiKey: 'fixture-rotated-key' }, verify);

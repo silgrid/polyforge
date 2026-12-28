@@ -1,10 +1,6 @@
-// rules.ts — the supervisor's judging rules (v2-converge 2.3). Pure: a snapshot, a clock
-// reading and the bounds in, at most one verdict out. When several rules fire
-// at once the lowest-numbered one wins.
-//
-// Durations are milliseconds; the evidence texts print them exactly as Go's
-// fmt prints a time.Duration (Round, then String), so a failure record reads
-// the same whichever pf judged it.
+// Pure: a snapshot, a clock reading and the bounds in, at most one verdict out. When several rules fire at once the
+// lowest-numbered one wins. Durations are milliseconds; the evidence texts print them in Go's time.Duration form (1m30s),
+// so every failure record reads the same.
 
 import { diagnosticString } from '@polyforge/kernel';
 import { elapsed } from '../record-time.ts';
@@ -31,14 +27,14 @@ const SECOND = 1_000_000_000n;
 const MAX_NS = (1n << 63n) - 1n;
 const MIN_NS = -(1n << 63n);
 
-/** A ms duration as Go's int64 nanoseconds (saturating, as time.Sub does). */
+/** In int64 nanoseconds, saturating. */
 function nsOf(ms: number): bigint {
   if (!Number.isFinite(ms)) return ms > 0 ? MAX_NS : MIN_NS;
   const ns = BigInt(Math.round(ms * 1e6));
   return ns > MAX_NS ? MAX_NS : ns < MIN_NS ? MIN_NS : ns;
 }
 
-/** Go: Duration.Round(m) — halfway values round away from zero; overflow saturates. */
+/** Halfway values round away from zero; overflow saturates. */
 function roundNs(d: bigint, m: bigint): bigint {
   if (m <= 0n) return d;
   let r = d % m;
@@ -53,12 +49,11 @@ function roundNs(d: bigint, m: bigint): bigint {
   return d1 > d && d1 <= MAX_NS ? d1 : MAX_NS;
 }
 
-/** fmt's %s of d.Round(m) for a ms duration. */
 function dur(ms: number, round: bigint = 1n): string {
   return elapsed(roundNs(nsOf(ms), round));
 }
 
-/** Go: a.Sub(b) in ms with b undefined = the zero time (the result saturates far past every bound). */
+/** Infinity with `t` undefined, so it is past every bound. */
 function since(now: Date, t: Date | undefined): number {
   return t === undefined ? Number.POSITIVE_INFINITY : now.getTime() - t.getTime();
 }
@@ -74,10 +69,8 @@ function deadFor(s: Snapshot): Dead {
 }
 
 /**
- * Go: Judge — applies the rules in priority order (0, 1, 1b, 2, 3, 4) and
- * answers the verdict of the first that fires; null = healthy (or not
- * judgeable: not begun, or its process already exited — the driver owns
- * exits). graceMs <= 0 takes DefaultModelErrorGrace.
+ * null: healthy, or not judgeable (not begun, or the process already exited: the driver owns exits). graceMs <= 0 takes
+ * DefaultModelErrorGrace.
  */
 export function judge(s: Snapshot, now: Date, graceMs: number): StepDead | null {
   if (!s.begun || s.exit !== null) return null;
@@ -125,10 +118,7 @@ export function judge(s: Snapshot, now: Date, graceMs: number): StepDead | null 
   return null;
 }
 
-/**
- * The task lane's subset of the rules: 0 (harness_silent), 2 (model_hung), 3 (tool_hung) only. Rules
- * 1/1b and 4 are step-only.
- */
+/** The task lane's rules: 0, 2 and 3 only. Rules 1, 1b and 4 are for a step. */
 export function judgeTask(s: Snapshot, now: Date): StepDead | null {
   if (!s.begun || s.exit !== null) return null;
   const dead = deadFor(s);
@@ -137,8 +127,6 @@ export function judgeTask(s: Snapshot, now: Date): StepDead | null {
   return judgeRules23(s, now, dead);
 }
 
-// judgeRule0 and judgeRules23 are the rule bodies a task and a step share,
-// one definition each.
 function judgeRule0(s: Snapshot, dead: Dead, age: number): StepDead | null {
   const silence = th0(s.thresholds.silenceMs);
   // 0: harness_silent — nothing but silence (or UI noise) since dispatch.
@@ -186,12 +174,9 @@ function judgeRules23(s: Snapshot, now: Date, dead: Dead): StepDead | null {
 }
 
 /**
- * Rule 4's attribution: the
- * dispatch running when the cumulative T runs out is the slow-model cause only
- * when it ran at least half of T itself AND its COMPLETED model calls were
- * individually slow (at least MinSlowModelCalls of them, the median over the
- * median bound or the p90 over the p90 bound). Every other expiry is
- * step_timeout_long_task.
+ * The dispatch running when the cumulative T runs out is the slow-model cause only when it ran at least half of T itself
+ * and its completed model calls were individually slow: at least MinSlowModelCalls of them, with the median or the p90
+ * over its bound. Every other expiry is step_timeout_long_task.
  */
 export function slowModelOwnsTimeout(ageMs: number, latenciesMs: readonly number[], th: Thresholds): boolean {
   if (ageMs <= 0 || 2 * ageMs < th0(th.stepTimeoutMs)) return false;
@@ -200,7 +185,6 @@ export function slowModelOwnsTimeout(ageMs: number, latenciesMs: readonly number
   return medianDuration(latenciesMs) > median || p90Duration(latenciesMs) > p90;
 }
 
-/** Go: slowLatencyThresholds — the slow-model bounds in force, zero taking the documented default. */
 export function slowLatencyThresholds(th: Thresholds): { median: number; p90: number } {
   let median = th0(th.slowModelMedianLatencyMs);
   let p90 = th0(th.slowModelP90LatencyMs);
@@ -209,11 +193,7 @@ export function slowLatencyThresholds(th: Thresholds): { median: number; p90: nu
   return { median, p90 };
 }
 
-/**
- * Go: medianDuration — the median of the completed calls' latencies (the mean
- * of the two middle values for an even count; 0 for none). Whole-ms inputs
- * give a mean that is exact in Go's nanoseconds too.
- */
+/** 0 for none. */
 export function medianDuration(l: readonly number[]): number {
   if (l.length === 0) return 0;
   const s = [...l].sort((a, b) => a - b);
@@ -222,7 +202,7 @@ export function medianDuration(l: readonly number[]): number {
   return (s[n / 2 - 1]! + s[n / 2]!) / 2;
 }
 
-/** Go: p90Duration — the smallest value at or above the 90th percentile (nearest rank; 0 for none). */
+/** Nearest rank; 0 for none. */
 export function p90Duration(l: readonly number[]): number {
   if (l.length === 0) return 0;
   const s = [...l].sort((a, b) => a - b);
@@ -230,7 +210,6 @@ export function p90Duration(l: readonly number[]): number {
   return s[idx]!;
 }
 
-/** Go: percentOf — part as an integer percentage of whole (0 when whole is not positive). */
 export function percentOf(partMs: number, wholeMs: number): number {
   if (wholeMs <= 0) return 0;
   return Math.trunc((partMs / wholeMs) * 100);

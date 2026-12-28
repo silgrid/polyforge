@@ -64,7 +64,6 @@ test('writes the new-session point as {harness, access} and returns the snapshot
     return response;
   });
   assert.deepEqual(await saveWorkstationSessionDefault(input), saved);
-  // Whatever snapshot comes back is what the page shows; the host's `saved` echo is not re-checked.
   response = Response.json({ harnessDefaults: defaults, saved: { harness: 'claude', access: points.ask } });
   assert.deepEqual(await saveWorkstationSessionDefault(input), defaults);
 });

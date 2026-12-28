@@ -2,10 +2,9 @@ import { createRoot } from 'react-dom/client';
 import { SettingsView, useWorkstationSettings } from '../src/renderer/SettingsView.tsx';
 import { useWorkstationConnections } from '@polyforge/ui/settings/read';
 import { ToastHost } from '@polyforge/ui/kit/components';
-// The client's color tokens, so the page looks as in the app (light, or dark under <html data-theme=dark>).
 import '../src/renderer/style.css';
 
-// The settings dialog wired as App.tsx wires it: every connection callback, and 入门 with its first step done.
+// Wired as App.tsx wires it: every connection callback, and 入门 with its first step done.
 function Fixture() {
   const connections = useWorkstationConnections(location.origin, true);
   const settings = useWorkstationSettings(location.origin, true);

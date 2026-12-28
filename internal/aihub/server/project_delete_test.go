@@ -1,16 +1,5 @@
 package server
 
-// project_delete_test.go — the project hard delete route
-// (DELETE /api/v1/projects/{id}) over real HTTP: the
-// auth matrix (writer key 403, admin key scoped elsewhere 403, admin key
-// scoped to the target 409 — the flagged reading: such a caller must
-// revoke its own key first), the typed refusals (404 unknown, 409
-// non-terminal listing the slug), the dry run (nothing written, no repo
-// removed), the real delete (200 body identifying the project, the
-// per-WI bare repo gone from disk, the audit row present, the sibling
-// project untouched), and the crash replay (a delete whose repo removal
-// never ran is converged by ReplayDeletedRepos, idempotently).
-
 import (
 	"encoding/json"
 	"net/http"
@@ -23,8 +12,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// deleteFixture answers a srvEnv carrying a second project "doomed"
-// (the delete target; alpha is the keeper sibling).
 func deleteFixture(t *testing.T) *srvEnv {
 	t.Helper()
 	e := newSrvEnv(t)
@@ -34,10 +21,8 @@ func deleteFixture(t *testing.T) *srvEnv {
 	return e
 }
 
-// deleteTerminalWI files a bundled execution ticket of the given
-// project, drives it terminal through the real doors (claim — which
-// creates the bare repo at <data>/git/<wi>.git — then session-end), and
-// answers its id.
+// deleteTerminalWI drives an execution ticket terminal through the real doors, so its
+// bare repo exists.
 func deleteTerminalWI(t *testing.T, e *srvEnv, project, goal string) string {
 	t.Helper()
 	var created map[string]any
@@ -61,7 +46,6 @@ func deleteTerminalWI(t *testing.T, e *srvEnv, project, goal string) string {
 	return id
 }
 
-// deleteWI answers a queued bundled work item's id + slug.
 func deleteQueuedWI(t *testing.T, e *srvEnv, project, goal string) (string, string) {
 	t.Helper()
 	var created struct {
@@ -76,7 +60,6 @@ func deleteQueuedWI(t *testing.T, e *srvEnv, project, goal string) (string, stri
 	return created.ID, created.Slug
 }
 
-// envelope answers the typed error envelope of a raw body.
 func deleteEnvelope(t *testing.T, raw []byte) (code, detail string) {
 	t.Helper()
 	var e struct {
@@ -89,14 +72,8 @@ func deleteEnvelope(t *testing.T, raw []byte) (code, detail string) {
 	return e.Code, e.Detail
 }
 
-// TestDeleteProjectAuthMatrix: a writer key and an admin key scoped to
-// another project are refused with 403 AUTH-403 (nothing deleted); an
-// admin key scoped to the TARGET project is refused by the unrevoked
-// scoped-key check — 409 CORE-409 listing its own key id (the flagged
-// reading: use an unscoped admin key or revoke the scoped key first).
 func TestDeleteProjectAuthMatrix(t *testing.T) {
 	e := deleteFixture(t)
-	// A writer key.
 	writer, err := e.admin.CreateUser("writer", "writer@example.com", "writer", "human")
 	if err != nil {
 		t.Fatalf("writer user: %v", err)
@@ -112,7 +89,6 @@ func TestDeleteProjectAuthMatrix(t *testing.T) {
 	if c, _ := deleteEnvelope(t, body); c != api.ErrAuthForbidden {
 		t.Fatalf("writer delete envelope: %s", body)
 	}
-	// An admin key scoped to ANOTHER project.
 	admin2, err := e.admin.CreateUser("scoped admin", "scoped@example.com", "admin", "human")
 	if err != nil {
 		t.Fatalf("scoped admin user: %v", err)
@@ -132,12 +108,11 @@ func TestDeleteProjectAuthMatrix(t *testing.T) {
 	if c, _ := deleteEnvelope(t, body); c != api.ErrAuthForbidden {
 		t.Fatalf("scoped-admin delete envelope: %s", body)
 	}
-	// Neither refusal deleted the project.
 	if code, _ := e.do(t, "GET", "/api/v1/projects/doomed", e.key, nil, nil); code != http.StatusOK {
 		t.Fatalf("a 403 deleted the project: GET %d", code)
 	}
-	// An admin key scoped to the TARGET project: the scope check passes,
-	// the unrevoked scoped-key check refuses (the caller's own key).
+	// Scoped to the target itself: the scope check passes, and the caller's own
+	// unrevoked key refuses the delete.
 	targetKey, err := e.admin.CreateAPIKey(admin2.ID, "scoped to target", "doomed")
 	if err != nil {
 		t.Fatalf("target-scoped key: %v", err)
@@ -158,9 +133,6 @@ func TestDeleteProjectAuthMatrix(t *testing.T) {
 	}
 }
 
-// TestDeleteProjectTypedRefusals: an unknown project answers the typed
-// 404 CORE-404 envelope; a non-terminal work item answers 409 CORE-409
-// listing the offending slug, with nothing deleted.
 func TestDeleteProjectTypedRefusals(t *testing.T) {
 	e := deleteFixture(t)
 	code, body := e.do(t, "DELETE", "/api/v1/projects/never-existed", e.key, nil, nil)
@@ -190,11 +162,6 @@ func TestDeleteProjectTypedRefusals(t *testing.T) {
 	}
 }
 
-// TestDeleteProjectDryRunAndCascade: a dry run answers the same body
-// with dry_run set and writes nothing (rows and the bare repo stay); the
-// real delete answers 200 identifying the project, removes the bare
-// repo from disk, writes exactly one audit row, and touches nothing of
-// the sibling project.
 func TestDeleteProjectDryRunAndCascade(t *testing.T) {
 	e := deleteFixture(t)
 	wi := deleteTerminalWI(t, e, "doomed", "cascade terminal ticket")
@@ -237,15 +204,11 @@ func TestDeleteProjectDryRunAndCascade(t *testing.T) {
 	if n := deleteCount(t, e, `SELECT COUNT(*) FROM admin_audit`); n != 1 {
 		t.Fatalf("admin_audit rows after one delete: %d, want 1", n)
 	}
-	// No over-deletion: the sibling project survives.
 	if code, _ := e.do(t, "GET", "/api/v1/projects/alpha", e.key, nil, nil); code != http.StatusOK {
 		t.Fatalf("the delete touched the sibling project: GET %d", code)
 	}
 }
 
-// TestDeleteProjectCrashReplay: a delete whose repo removal never ran
-// (the crash between commit and removal) is converged by
-// ReplayDeletedRepos; a second replay is a no-op.
 func TestDeleteProjectCrashReplay(t *testing.T) {
 	e := deleteFixture(t)
 	wi := deleteTerminalWI(t, e, "doomed", "replay terminal ticket")
@@ -253,8 +216,7 @@ func TestDeleteProjectCrashReplay(t *testing.T) {
 	if _, err := os.Stat(repo); err != nil {
 		t.Fatalf("the claim did not create the bare repo: %v", err)
 	}
-	// The crash: the core delete commits, the process dies before the
-	// repo removal.
+	// The core delete commits and the process dies before the repo removal.
 	if _, _, err := e.admin.DeleteProject("doomed", "usr_root", false); err != nil {
 		t.Fatalf("core delete: %v", err)
 	}
@@ -265,11 +227,9 @@ func TestDeleteProjectCrashReplay(t *testing.T) {
 	if _, err := os.Stat(repo); !os.IsNotExist(err) {
 		t.Fatalf("the replay left the bare repo %s (stat err %v)", repo, err)
 	}
-	// Idempotent: a second replay is a no-op.
 	e.srv.ReplayDeletedRepos()
 }
 
-// deleteCount answers one scalar COUNT query against the server's DB.
 func deleteCount(t *testing.T, e *srvEnv, q string) int {
 	t.Helper()
 	var n int

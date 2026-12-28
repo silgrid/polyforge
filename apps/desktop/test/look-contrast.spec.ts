@@ -1,6 +1,6 @@
 // carries: apps/desktop/src/renderer/style.css, apps/desktop/src/renderer/app-shell.css, packages/ui/src/kit/model-controls.css, packages/ui/src/kit/list-filters.css, packages/ui/src/session/composer-menu.css
-// The see-through menus (style.css --glass) and a hovered sidebar row keep every text at WCAG's 4.5 in the three themes,
-// whatever lies behind a menu: measured over black and over white.
+// Every text keeps WCAG's 4.5 in the three themes. The see-through menus (style.css --glass) are measured over black
+// and over white, the extremes of what can lie behind them.
 import { expect, test } from '@playwright/test';
 import type { Locator } from '@playwright/test';
 import { openComposerSession } from './composer-layout.ts';

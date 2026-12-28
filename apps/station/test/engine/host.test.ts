@@ -1,7 +1,5 @@
-// host: a real station process — the dev entry under `node --conditions=source`, a
-// hermetic environment (HOME, XDG_* and the data dir in a fresh temp dir; no process.env inherited), an AIHub
-// address nothing listens on — answers GET /status on its socket, refuses a second station on the same data dir,
-// and ends 0 on SIGTERM. Run it in a network namespace (tools/netns-run.sh).
+// A real station process in a hermetic environment, with an AIHub address nothing listens on. Run it in a network
+// namespace (tools/netns-run.sh).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -108,7 +106,6 @@ test('a station answers GET /status on its socket, and SIGTERM ends it 0', T, as
     assert.equal(doc.shutting_down, false);
     assert.deepEqual(doc.workspaces, [w.workspace]);
     assert.deepEqual(doc.jobs, []);
-    // The fixture and station see the same host resources.
     assert.equal(doc.queue.max_concurrent, defaultMaxConcurrentJobs());
     assert.equal(doc.queue.max_configured, defaultMaxConcurrentJobs());
     assert.equal(doc.workflows_dir, WORKFLOWS);
@@ -186,7 +183,6 @@ test('an unreadable guard ledger refuses the start for an operator (exit 78), th
   }
 });
 
-/** Whether another process could take the data-dir lock now (flock(1), non-blocking). */
 function lockFree(path: string): Promise<boolean> {
   return new Promise((resolve) => {
     const c = spawn('flock', ['-n', '-E', '75', path, 'true'], { stdio: 'ignore' });
@@ -264,12 +260,10 @@ test('the engine assembles from the host state directories while the account\'s 
     };
     const r = station(w, ['--workflows-dir', WORKFLOWS, '--pi-bin', '/nonexistent/pi', '--claude-bin', '/nonexistent/claude', '--heartbeat-every', '0']);
     try {
-      // The engine read the host's own config (the workspace mapping) and served on the host's own socket.
       const res = await waitStatus(r, w.sock);
       assert.equal(res.status, 200, res.body);
       assert.deepEqual(JSON.parse(res.body).workspaces, [workspace]);
       assert.equal((await stat(join(state, 'engine/cells/default/identity.json'))).isFile(), true);
-      // The account's own pf directories are byte for byte what they were.
       assert.deepEqual(await readFile(accountIdentity), before[0]);
       assert.deepEqual(await readFile(accountConfig), before[1]);
     } finally {

@@ -1,17 +1,16 @@
 package core
 
-// wistatus.go — the one judge of work-item status transitions. Every
-// door that changes a status asks legalTransition first and then writes
-// with a guarded UPDATE (the status it read in the WHERE), so a pair the
-// table does not hold is never written, whatever the door. The table is
-// conformance/tables/wi-status.json; wistatus_test.go holds the two equal.
+// The one judge of work item status transitions: every door that changes a
+// status asks legalTransition, then writes with a guarded UPDATE (the status it
+// read in the WHERE). The table must equal
+// conformance/tables/wi-status.json; wistatus_test.go checks it.
 
 import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// The doors that move a status. A pair belongs to exactly one door: a
-// door cannot borrow another's transition.
+// A pair belongs to exactly one door: a door cannot borrow another's
+// transition.
 const (
 	doorCreate       = "create"
 	doorTransition   = "transition"
@@ -73,8 +72,6 @@ var transitions = map[statusPair]string{
 	{api.StatusParked, api.StatusDone}:     doorWrap,
 }
 
-// legalTransition refuses a pair the table does not give door:
-// CORE-409 ILLEGAL_TRANSITION, naming both statuses and the door.
 func legalTransition(door, from, to string) error {
 	if transitions[statusPair{from, to}] == door {
 		return nil
@@ -85,8 +82,7 @@ func legalTransition(door, from, to string) error {
 	return Fail(api.ErrCoreConflict, "ILLEGAL_TRANSITION", "%s cannot move a work item from %s to %s", door, from, to)
 }
 
-// fromStatuses answers the statuses door may move to `to`, in api.Statuses
-// order — the guarded UPDATE's WHERE set.
+// fromStatuses is the guarded UPDATE's WHERE set.
 func fromStatuses(door, to string) []any {
 	var out []any
 	for _, s := range api.Statuses {
@@ -97,8 +93,6 @@ func fromStatuses(door, to string) []any {
 	return out
 }
 
-// isTerminal answers whether status is a terminal one (done, canceled,
-// failed): the row is read-only (CORE-410).
 func isTerminal(status string) bool {
 	switch status {
 	case api.StatusDone, api.StatusFailed, api.StatusCanceled:
@@ -107,7 +101,6 @@ func isTerminal(status string) bool {
 	return false
 }
 
-// isHeldStatus answers whether status is one a live session holds.
 func isHeldStatus(status string) bool {
 	switch status {
 	case api.StatusRunning, api.StatusPaused, api.StatusWrapping:
@@ -116,6 +109,4 @@ func isHeldStatus(status string) bool {
 	return false
 }
 
-// terminalSQL is the terminal set as an SQL list, for queries that keep
-// it inline.
 const terminalSQL = `('done','failed','canceled')`

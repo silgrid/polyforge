@@ -1,5 +1,4 @@
-// carries: packages/session/src/pi-extensions/bg-tasks/{index,ask-question}.ts packages/session/src/pi-extensions/common.ts
-// The question tool with a fake `pi` and a user whose answers are given ahead. No Pi needed.
+// carries: packages/session/src/pi-extensions/bg-tasks/index.ts packages/session/src/pi-extensions/bg-tasks/ask-question.ts packages/session/src/pi-extensions/common.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import bgTasks from '../bg-tasks/index.ts';
@@ -10,7 +9,7 @@ const questions = [
   { question: 'Pick several?', multiSelect: true, options: [{ label: 'X' }, { label: 'Y' }] },
   { question: 'Custom choice?', options: [{ label: 'Z' }] },
 ];
-// The cards Claude Code's AskUserQuestion shows for the same questions (adapters/claude.test.ts).
+// As for Claude Code's AskUserQuestion with the same questions (adapters/claude.test.ts).
 const cards = [
   { method: 'select', title: 'Choice: Pick one?', options: ['A — Alpha', '其他…'] },
   { method: 'input', title: 'Pick several?\nX\nY', placeholder: '可选多项，用逗号分隔' },
@@ -18,7 +17,7 @@ const cards = [
   { method: 'input', title: 'Custom choice?', placeholder: '输入你的回答' },
 ];
 
-/** Asks the three questions in a session whose user gives `answers`; undefined dismisses a card. */
+/** `undefined` dismisses a card. */
 async function ask(...answers: (string | undefined)[]) {
   const fake = fakePi();
   fake.answers = answers;

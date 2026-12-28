@@ -1,5 +1,4 @@
 // carries: packages/session/src/claude-account.ts packages/contract/src/contract/claude-env.ts
-// What the account in use adds to a Claude Code the host starts: a session, a step or a task.
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -18,7 +17,7 @@ const settingsOf = (args: string[]) => {
   assert.equal(args.filter(arg => arg === '--settings').length, 1);
   return JSON.parse(args[args.indexOf('--settings') + 1]!);
 };
-/** A session's inline arguments, with subagents on and off, and a step's. */
+/** With subagents on and off, and a step's. */
 const launches = () => {
   const rules = { deny: ['Bash(rm:*)'] };
   const off = { ...NATIVE_CLAUDE_SUBAGENTS, enabled: false };

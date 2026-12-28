@@ -1,7 +1,4 @@
 // carries: apps/station/src/faces/files.ts packages/files/src/files.ts apps/station/src/station.ts
-// GET/HEAD /api/sessions/<id>/file-download?path=<relative>: the files panel's 「下载」 (files.ts sendSessionFile). One
-// regular file under the session's working directory, streamed with its UTF-8 name, length, validators and single
-// byte ranges; behind the host login, never a directory, a symlink, a special file or a path outside the directory.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -17,14 +14,12 @@ import { fileSession, origin, password } from './files-session.ts';
 const fileTest = { timeout: 30_000 };
 const sha = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
-/** Header sets a test sends one at a time: each set may name different headers. */
 const headerSets = (...sets: Record<string, string>[]) => sets;
 
 async function setup(t: TestContext) {
   const root = await mkdtemp(join(await realpath(tmpdir()), 'pf-file-download-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const { workspace, cwd, port, id, cookie, fetchAll } = await fileSession(t, root);
-  /** One request on its own connection or `agent`'s; the reply's head once it comes. */
   const send = (path: string, { headers = {}, agent = false }: { headers?: Record<string, string>; agent?: Agent | false } = {}) =>
     new Promise<IncomingMessage>((resolve, reject) => {
       request({ host: '127.0.0.1', port, path, agent, headers: { host: 'station.test', ...headers } }, resolve).on('error', reject).end();
@@ -55,7 +50,6 @@ test('a download streams the file with its UTF-8 name, length and validators; HE
     `attachment; filename="___ v0.2 (1) #1 _2e.tar.gz"; filename*=UTF-8''${encodeURIComponent(name).replace(/[()]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`);
   assert.match(String(full.headers.etag), /^"[0-9a-f]{32}"$/);
   assert.ok(full.headers['last-modified'] && !Number.isNaN(Date.parse(full.headers['last-modified'])));
-  // A browser's navigation to the link (no Origin, Sec-Fetch-Site same-origin) is a read like any other.
   assert.equal((await download(`${folder}/${name}`, { 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'navigate' })).status, 200);
 
   const head = await download(`${folder}/${name}`, {}, 'HEAD');
@@ -89,7 +83,6 @@ test('a download answers one byte range with 206, resumes to the same bytes, and
   await part('bytes=999990-2000000', 999_990, size - 1);
   await part('bytes=-10', size - 10, size - 1);
   await part('bytes=-2000000', 0, size - 1);
-  // An interrupted download resumes from where it stopped and ends with the same file.
   const first = (await download('big.bin')).body.subarray(0, 400_000);
   const rest = await part('bytes=400000-', 400_000, size - 1);
   assert.equal(sha(Buffer.concat([first, rest.body])), sha(bytes));
@@ -102,7 +95,6 @@ test('a download answers one byte range with 206, resumes to the same bytes, and
     assert.equal(reply.status, 416, range);
     assert.equal(reply.headers['content-range'], `bytes */${size}`, range);
   }
-  // Several ranges, a malformed one, another unit or a stale If-Range: the whole file, as without Range.
   for (const headers of headerSets({ range: 'bytes=0-1,5-6' }, { range: 'bytes=9-5' }, { range: 'bytes=x-' }, { range: 'items=0-1' },
     { range: 'bytes=0-1', 'if-range': '"stale"' }, { range: 'bytes=0-1', 'if-range': 'Tue, 01 Dec 2026 00:00:00 GMT' })) {
     const reply = await download('big.bin', headers);
@@ -110,7 +102,6 @@ test('a download answers one byte range with 206, resumes to the same bytes, and
     assert.equal(reply.headers['content-range'], undefined);
     assert.equal(sha(reply.body), sha(bytes), JSON.stringify(headers));
   }
-  // An empty file has no byte to range over: the (empty) whole file.
   const empty = await download('empty.bin', { range: 'bytes=0-0' });
   assert.equal(empty.status, 200);
   assert.equal(empty.body.length, 0);
@@ -146,7 +137,6 @@ test('a download refuses traversal, directories, symlinks and special files, and
   }
   assert.equal((await download('file.txt')).body.toString(), 'fixture');
   assert.equal((await fetchAll(url('file.txt', 'missing'), { headers: { cookie } })).status, 404);
-  // The session's directory replaced by a symlink to elsewhere: the request is refused.
   await rename(cwd, join(workspace, 'moved'));
   await symlink(outside, cwd);
   await writeFile(join(outside, 'file.txt'), 'outside the session');
@@ -174,7 +164,7 @@ test('a download needs the host login and a same-origin request, and takes only 
   for (const method of ['POST', 'PUT', 'DELETE']) {
     assert.equal((await fetchAll(url('file.txt'), { method, headers: { cookie, origin, 'sec-fetch-site': 'same-origin' } })).status, 405, method);
   }
-  // A read, like the panel's other file routes: the maintenance lease (a host update) holds writes, not downloads.
+  // The maintenance lease (a host update) holds writes, not downloads.
   const lease = await fetchAll('/api/workstation/maintenance', { method: 'POST', body: JSON.stringify({ action: 'enter' }),
     headers: { cookie, origin, 'content-type': 'application/json' } });
   assert.equal(lease.status, 200, lease.body.toString());

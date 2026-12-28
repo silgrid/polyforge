@@ -1,5 +1,4 @@
 // carries: packages/session/index.ts packages/session/src/adapters/pi.ts packages/session/src/pi-extensions/*
-// A letter to a busy step with a real Pi (real-pi.ts).
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';

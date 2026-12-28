@@ -2,19 +2,8 @@
 
 package test
 
-// w405_release_gate_test.go: the release procedure runs NO
-// test gate — the green integrate batch's own full-gate run is the test
-// evidence, and the release's object is that batch's pinned commits
-// (workflows/_shared/scripts/release.py resolves them, .polyforge/release.sh
-// receives them with --pins). What is gone: the green-tag reuse, the tree's
-// gate.py in its container, RELEASE_TEST_CMD. What stays: the xrefs
-// doc-consistency gate, the dependency audit (its boundary) and
-// the machine preflight — python3 included, for the pins file is parsed
-// with it. The fake world still carries the gate's definition and tools
-// (the real tree does, other tests read them): that a release never
-// touches them is the pin.
-//
-// Run (targeted): GOWORK=off go test -count=1 -run '^Test(W405|ReleasePolicy)' ./test/
+// The release runs no test gate: the green integrate batch's full gate is the evidence, and --pins names its
+// commits. The fake world still carries the gate's definition and tools, so a release that touched them would show.
 
 import (
 	"os/exec"
@@ -23,10 +12,6 @@ import (
 	"testing"
 )
 
-// TestReleasePolicyReleaseRunsNoTestGate: one plain release of the world's pinned
-// head: no container is built, started or exec'd (no gate ran), the xrefs
-// gate and the dependency audit still run, and the published release passes
-// the script's own --verify.
 func TestReleasePolicyReleaseRunsNoTestGate(t *testing.T) {
 	w := newRelWorld(t, []string{"v1.2.0"}, nil)
 	out, err := w.runPinned(nil)
@@ -52,19 +37,15 @@ func TestReleasePolicyReleaseRunsNoTestGate(t *testing.T) {
 	}
 }
 
-// TestReleasePolicyReleasePreflightStillNeedsPython: the pins file is parsed with
-// python3, so even a run whose xrefs and audit commands are both overridden
-// needs it on the host — an old interpreter is a preflight problem naming
-// the pins, before anything runs. With python3 3.8 the preflight refuses;
-// nothing is built, published or claimed.
+// The pins file is parsed with python3, so an old interpreter is a preflight problem even when the xrefs and audit
+// commands are both overridden.
 func TestReleasePolicyReleasePreflightStillNeedsPython(t *testing.T) {
 	w := newRelWorld(t, []string{"v1.2.0"}, nil)
 	realPy, err := exec.LookPath("python3")
 	if err != nil {
 		t.Skip("python3 not installed")
 	}
-	// a python3 that answers like 3.8 to the version questions and runs
-	// everything else as the real one
+	// Answers like 3.8 to the version questions and runs everything else as the real one.
 	relWrite(t, filepath.Join(w.bin, "python3"), `#!/bin/sh
 case "$*" in
   *"version_info < (3, 12)"*) exit 1 ;;

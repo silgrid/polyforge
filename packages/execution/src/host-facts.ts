@@ -1,6 +1,3 @@
-// host-facts.ts — the daemon's lane facts over the engine face: whether a station answers GET /status and the two workflow directories it
-// reports. The lane reads are the workflow package's.
-
 import { socket as routes } from '@polyforge/contract';
 import { jsonOf } from '@polyforge/contract/host';
 import type { EngineTransport } from '@polyforge/contract/host';

@@ -148,7 +148,7 @@ test('a tab opened after another goes right beside it; one already open stays wh
   assert.deepEqual(listPanes(layout.tree)[0].tabs.map(tab => tab.id), ['a', 'p', 'c', 'b', 'd']);
 });
 
-/** Two panes side by side: `first`'s tabs in pane 0, `second`'s in pane 1, the last tab of each active. */
+/** The last tab of each pane is the active one. */
 function twoPanes(first: string[], second: string[]) {
   let layout = initialPaneLayout;
   for (const id of first) layout = reducePanes(layout, { type: 'open', row: row(id) });
@@ -177,7 +177,6 @@ test('a tab moves within its pane and to another', () => {
   assert.equal(shown(reducePanes(on, { type: 'close-tab', pane: 0, id: 'b' }))[0][1], 'c');
   assert.equal(crossed.selected, 1);
   assert.deepEqual(shown(back(crossed)), shown(crossed));
-  // A tab in the background leaves its pane's shown one alone.
   assert.deepEqual(shown(reducePanes(layout, { type: 'move', id: 'a', pane: 1, index: 2 })), [['b c', 'c'], ['d e a', 'a']]);
 });
 
@@ -223,8 +222,7 @@ test('preferences keep known values only', () => {
   assert.deepEqual(mergePreferences(defaultPreferences, { chatShowThinking: 'no' }), defaultPreferences);
 });
 
-// Owner 12-05: 600–1980 px (it was 280–640). A value saved before reads as the default 640 when it is under 600 (no
-// carrying over: plan Q-D); one an older client cannot read (over 640) reads there as its default the same way.
+// A value an older client saved under 600 reads as the default 640, and so does one over 640 there.
 test('the pane minimum width keeps whole 10 px steps from 600 to 1980; an older value under 600 reads as the default', () => {
   assert.deepEqual(rangePreferences.paneMinWidth, { min: 600, max: 1980, step: 10 });
   for (const value of ['600', '640', '1250', '1980']) {
@@ -246,7 +244,7 @@ test('the chat font size keeps whole px from 12 to 24, as pi-web\'s slider; a sa
   assert.equal(mergePreferences({ ...defaultPreferences, chatFontSize: '17' }, { chatFontSize: '25' }).chatFontSize, '17');
 });
 
-// A 高清屏 keeps the design's 12; a 普通屏 starts one px larger (small text blurs on a 1x screen).
+// A 普通屏 starts one px larger: small text blurs on a 1x screen.
 test('界面字号 keeps whole px from 11 to 18 for each kind of screen, 13 on a 普通屏 and 12 on a 高清屏 by default', () => {
   for (const [key, fallback] of [['uiFontSizeStandard', '13'], ['uiFontSizeHighDpi', '12']] as const) {
     assert.equal(defaultPreferences[key], fallback);
@@ -259,7 +257,7 @@ test('界面字号 keeps whole px from 11 to 18 for each kind of screen, 13 on a
     [1.25, 11 / 12, 13 / 12, 1]);
 });
 
-// 界面字号 reaches every interface text through --pf-ui-scale; the conversation's text has 对话字号 instead.
+// The conversation's text has 对话字号 instead.
 test('every px font size in the renderer styles follows --pf-ui-scale, except the conversation text\'s', () => {
   const root = new URL('../src/renderer/', import.meta.url);
   const conversation = new Set(['session-markdown.css', 'markdown-diagram.css']);
@@ -270,11 +268,10 @@ test('every px font size in the renderer styles follows --pf-ui-scale, except th
   assert.deepEqual(fixed, []);
 });
 
-// Fonts as pi-web's: the system's UI font first, and code in one stack led by the bundled Noto Sans Mono.
+// The system's UI font first, and code in one stack led by the bundled Noto Sans Mono.
 test('only the two style.css name a font stack', () => {
   const root = new URL('../src/', import.meta.url);
   const text = (name: string) => readFileSync(new URL(name, root), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-  // Anywhere else a font stack of its own is a stray: Inter, Geist, IBM Plex Mono or a monospace list.
   const strays = styles(root).filter(name => !name.endsWith('style.css')).flatMap(name => text(name).split('\n')
     .flatMap((line, index) => /\b(Inter|Geist|IBM Plex|SFMono|Menlo|Consolas|monospace)\b/.test(line) ? [`${name}:${index + 1}`] : []));
   assert.deepEqual(strays, []);
@@ -295,7 +292,7 @@ test('terminal preferences: 10 000 lines, a blinking block and 13 px by default;
     { terminalFontCustom: 'x; } body { display: none' }, { terminalFontCustom: 7 }]) {
     assert.deepEqual(mergePreferences(defaultPreferences, patch), defaultPreferences, JSON.stringify(patch));
   }
-  // Saved on the host, they come back with the rest of the page's state; a value out of range reads as the default.
+  // A value out of range reads as the default.
   assert.deepEqual(decodeClientState({ terminalScrollback: 2000, terminalFontSize: 30, terminalCursorStyle: 'bar' }),
     { terminalScrollback: 2000, terminalFontSize: 13, terminalCursorStyle: 'bar' });
 });
@@ -309,7 +306,7 @@ test('terminal colours: 默认 unless chosen; a known palette or 跟随界面 is
     assert.deepEqual(mergePreferences(defaultPreferences, patch), defaultPreferences, JSON.stringify(patch));
   }
   assert.deepEqual(mergePreferences({ ...defaultPreferences, terminalTheme: 'nord' }, { terminalTheme: 'monokai' }).terminalTheme, 'nord');
-  // Saved on the host it comes back with the page's state; an unknown one is left out (the default shows).
+  // An unknown one is left out: the default shows.
   assert.deepEqual(decodeClientState({ terminalTheme: 'tokyo-night' }), { terminalTheme: 'tokyo-night' });
   assert.deepEqual(decodeClientState({ terminalTheme: 'monokai' }), { terminalTheme: 'default' });
 });

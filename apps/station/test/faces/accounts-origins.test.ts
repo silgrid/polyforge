@@ -17,7 +17,6 @@ const tailnet = 'polyforge.tail1234.ts.net';
 const primary = `https://${tailnet}`;
 const loopback = 'http://127.0.0.1:30143';
 
-/** Only the headers the origin checks read. */
 const incoming = (headers: Record<string, string | string[]>) => ({
   headersDistinct: Object.fromEntries(Object.entries(headers).map(([name, value]) => [name, [value].flat()])),
 }) as unknown as IncomingMessage;
@@ -41,7 +40,6 @@ async function station(t: TestContext, registered: string[] = []) {
   t.after(() => rm(root, { recursive: true, force: true }));
   const workspace = join(root, 'work');
   await mkdir(workspace);
-  // A native station's two host origins: the ts.net name and its own loopback address.
   const config = { ...readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: primary, PF_STATION_STATE: join(root, 'state'),
     PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(root, 'absent-pf') }),
   ...(registered.length ? { pfCalls: await registeredFolders(root, registered) } : {}),
@@ -98,7 +96,6 @@ test('every explicit Origin check compares with the origin the Host matched; cro
     ['/api/settings/config', { kind: 'cell-remove', id: 'second' }],
   ];
   for (const [path, body] of writes) {
-    // A ts.net page writing to 127.0.0.1, and a local page writing to the ts.net name.
     for (const headers of [{ ...local, origin: primary, cookie: localCookie }, { ...phone, origin: loopback, cookie }]) {
       const crossed = await send('POST', path, headers, body);
       assert.equal(crossed.status, 403, path);
@@ -110,7 +107,6 @@ test('every explicit Origin check compares with the origin the Host matched; cro
     const own = await send('POST', path, { ...phone, cookie }, body);
     assert.notEqual(own.status, 403, `${path}: ${JSON.stringify(own.body)}`);
   }
-  // Reads: a cross-site fetch from either origin stays refused.
   assert.equal((await send('GET', '/api/sessions', { ...phone, cookie, 'sec-fetch-site': 'cross-site' })).status, 403);
   assert.equal((await send('GET', '/api/sessions', { ...phone, cookie, 'sec-fetch-site': 'same-origin' })).status, 200);
 });

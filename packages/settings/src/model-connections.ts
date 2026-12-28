@@ -15,12 +15,12 @@ export const maxModelConnectionsRequestBytes = 64 * 1024;
 export const maxModelProbeRequestBytes = 8 * 1024;
 type Data = Record<string, unknown>;
 type ModelConnectionHarness = 'pi' | 'claude';
-/** Pi models.json `api` of a managed provider; Claude Code's gateway only speaks anthropic-messages. */
+/** `api` of a managed provider in Pi's models.json; Claude Code's gateway only speaks anthropic-messages. */
 type ModelConnectionProtocol = 'openai-completions' | 'openai-responses' | 'anthropic-messages';
 type ModelConnectionRef = { id: string; version: string };
-/** One entry of a gateway's model list; absent fields were not reported. */
+/** An absent field was not reported. */
 export type GatewayModel = { id: string; name?: string; contextTokens?: number; imageInput?: boolean };
-/** Values configured in Pi's models.json entry (absent = Pi's default). */
+/** Absent = Pi's default. */
 type ConnectionModel = {
   id: string; name: string; enabled: boolean; reasoning?: boolean; efforts?: string[];
   contextTokens?: number; imageInput?: boolean; inputPrice?: number; outputPrice?: number;
@@ -44,11 +44,11 @@ type SavedConnection = { harness: ModelConnectionHarness; protocol: ModelConnect
   hasApiKey: boolean; key?: string; models: ModelConnection['models']; disabled: Data[]; file: NativeFile };
 type Config = {
   minimumHarnessVersions: Readonly<Record<ModelConnectionHarness, string>>;
-  /** `ready`: whether the Pi or Claude Code a write is for answers a supported release (harnesses.ts). */
+  /** Whether that harness answers a supported release. */
   state: string; cwd: string; localFixtureOrigin?: string; ready: (harness: ModelConnectionHarness) => Promise<boolean>;
   /**
-   * The capability tiers and lane steps naming each of one provider's Pi models, by model ID, from one pf read
-   * (settings-service modelReferences); undefined when unreadable.
+   * The capability tiers and lane steps naming each of one provider's Pi models, by model ID; undefined when
+   * unreadable.
    */
   modelReferences: (provider: string, modelIds: readonly string[]) => Promise<ReadonlyMap<string, readonly string[]> | undefined>;
 };
@@ -65,7 +65,7 @@ const modelIdPattern = /^[a-zA-Z0-9][a-zA-Z0-9._:/@-]{0,159}$/;
 // Pi's auth.json key for a built-in provider. The managed namespace stays in models.json.
 const authProviderPattern = /^(?!polyforge-)[a-z][a-z0-9-]{0,63}$/;
 const metadataFields = ['contextTokens', 'imageInput', 'efforts', 'inputPrice', 'outputPrice'] as const;
-// The fields each connection action accepts besides `action` (set-provider-key checks its own).
+// Besides `action`; set-provider-key checks its own.
 const actionFields = new Map<string, readonly string[]>([
   ['add', ['harness', 'name', 'protocol', 'address', 'apiKey', 'keyRef', 'models']],
   ['edit', ['id', 'version', 'name', 'protocol', 'address', 'apiKey']],
@@ -110,7 +110,6 @@ function isProtocol(value: unknown): value is ModelConnectionProtocol {
   return protocols.includes(value as ModelConnectionProtocol);
 }
 
-// Pi and Claude keep their configuration in their default directories under HOME.
 const piFile = (file: string) => join(homedir(), '.pi', 'agent', file);
 const claudeFile = (file: string) => join(homedir(), '.claude', file);
 
@@ -135,7 +134,7 @@ export function readNative(path: string, jsonc = false): NativeFile {
       if (missing(error)) return { path, target, version: 'missing', value: {} };
       throw error;
     }
-    // Match pi-web's write-through behavior for operator-managed dotfile symlinks.
+    // Operators keep dotfiles behind symlinks: write through to the target.
     target = realpathSync(path);
     const file = readSmallFile(target, maxNativeBytes);
     if (file.kind === 'not-file' || file.kind === 'too-large') throw conflict('原生配置文件类型或大小不受支持。');
@@ -152,7 +151,7 @@ export function readNative(path: string, jsonc = false): NativeFile {
   }
 }
 
-/** Replaces `path` with `value` as JSON (0600, renamed into place); `verify` runs just before the rename. */
+/** `verify` runs just before the rename. */
 export function writePrivate(path: string, value: Data, verify: () => void): void {
   writeFileAtomic(path, `${JSON.stringify(value, null, 2)}\n`, { beforeRename: verify });
 }
@@ -170,8 +169,8 @@ function text(value: unknown, length: number): string | undefined {
 }
 
 function literalKey(value: unknown): string | undefined {
-  // pi-web's model-discovery guard rejects !commands and $ENV expressions.
-  // Reject Pi's escape syntax too, so the native resolver sends the literal entered by the user.
+  // Pi runs a value of !command and expands $ENV. Its escape syntax is refused too, so Pi sends the literal the user
+  // entered.
   return typeof value === 'string' && /^[!-~]{1,4096}$/.test(value) && !value.startsWith('!') &&
     !/\$[A-Za-z_{!$]/.test(value) ? value : undefined;
 }
@@ -217,9 +216,8 @@ function validModelId(value: unknown): value is string {
 
 function piModelIds(value: unknown): string[] | undefined {
   const data = record(value);
-  // Transition: dev.22 and earlier write and read the single `modelId`; reading it keeps their connections across a
-  // rollback. Delete with a one-time marker migration before the v0.3.0 release, once rolling back to ≤0.3.0-dev.22 is
-  // past the supported rollback horizon.
+  // dev.22 and earlier write and read a single `modelId`; reading it keeps their connections across a rollback. Delete
+  // with a one-time marker migration once rolling back to them is past the supported horizon.
   const ids = data && Object.hasOwn(data, 'modelIds') ? data.modelIds : [data?.modelId];
   if (Array.isArray(ids) && ids.every(validModelId) && new Set(ids).size === ids.length) return ids;
 }
@@ -342,7 +340,7 @@ function batch(value: unknown): unknown[] {
   return value;
 }
 
-/** Picked models as new models.json entries, the metadata the list reported prefilled; a repeated ID counts once. */
+/** The metadata the list reported is prefilled; a repeated ID counts once. */
 function modelPicks(value: unknown): Data[] {
   const picks = new Map<string, Data>();
   for (const entry of batch(value)) {
@@ -462,7 +460,7 @@ async function listGatewayModels(harness: ModelConnectionHarness, protocol: Mode
   return [...found.values()].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 
-/** The gateway in Claude Code's settings and whether its key is saved; undefined without one, or when the file cannot be read. */
+/** Undefined without one, or when the file cannot be read. */
 export function claudeGateway(): { name: string; ready: boolean } | undefined {
   try {
     const { value } = readNative(claudeFile('settings.json'));
@@ -471,7 +469,7 @@ export function claudeGateway(): { name: string; ready: boolean } | undefined {
   } catch { return undefined; }
 }
 
-/** The key saved for `saved`; undefined once the file's own pair is another. */
+/** Undefined once the file's own pair is another. */
 function gatewayKey(settings: Data, saved: Marker): string | undefined {
   const env = configObject(settings, 'env');
   return env[baseUrlName] === saved.address ? literalKey(env[tokenName]) : undefined;
@@ -486,7 +484,7 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, ready, 
   const safeAddress = (raw: string) => {
     try { return normalizeAddress(raw, localFixtureOrigin) === raw; } catch { return false; }
   };
-  // Every write but a removal needs the harness to answer a supported release (harnesses.ts minimumHarnessVersions).
+  // Every write but a removal needs this.
   async function requireSupported(harness: ModelConnectionHarness) {
     if (await ready(harness)) return;
     throw conflict(harness === 'pi' ? `保存连接需要 Pi 1.x（不低于 ${minimumHarnessVersions.pi}）。`
@@ -658,10 +656,9 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, ready, 
   }
 
   /**
-   * Takes a saved connection out of its native file: a Pi provider entry with its marker, or the Claude gateway's env
-   * pair and marker (an env left empty goes too). A Pi connection stays while one of the models Pi lists under it is the
-   * new-session default or named by a capability tier or lane step, as a removed model does; the Claude gateway's
-   * models are Claude's own catalog and stay usable through its login.
+   * The Claude gateway's env pair and marker, or a Pi provider entry. A Pi connection stays while one of the models Pi
+   * lists under it is the new-session default or named by a capability tier or lane step; the Claude gateway's models
+   * are Claude's own catalog and stay usable through its login.
    */
   async function removeConnection(selected: SavedConnection, file: NativeFile, verify: () => void): Promise<ReturnType<typeof read>> {
     if (selected.harness === 'pi') {
@@ -817,7 +814,7 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, ready, 
       const display = [auth.name, auth.address, ...modelIds, ...disabled.map(model => model.id as string)];
       if (exposesKey(display, current?.apiKey) || exposesKey(display, apiKey)) throw invalid('显示字段不能包含 API Key。');
       const authFields = authWrite ? { name, baseUrl: address, api: protocol, apiKey: apiKey ?? current?.apiKey } : {};
-      // Keep unrelated marker fields. The single-model field is replaced by modelIds.
+      // The single-model field is replaced by modelIds; unrelated marker fields stay.
       const { modelId: _legacy, disabledModels: _parked, ...extra } = record(current?.[markerKey]) ?? {};
       providers[key] = { ...current, ...authFields, models, [markerKey]: { ...extra, name: auth.name, address: auth.address, modelIds,
         ...(disabled.length ? { disabledModels: disabled } : {}) } };
@@ -842,9 +839,8 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, ready, 
   }
 
   /**
-   * Reads a gateway's model list for a Pi connection. A new one sends {protocol, address, apiKey} and gets a `keyRef` its
-   * add sends instead of the key; a saved one sends {id, version, protocol?, address?} and the saved key is used, never
-   * for another address.
+   * For a Pi connection. A new one sends {protocol, address, apiKey} and gets a `keyRef` its add sends instead of the
+   * key. A saved one sends {id, version, protocol?, address?}; its saved key is never used for another address.
    */
   async function probe(input: Data, verify: () => void = () => {}): Promise<{ models: GatewayModel[]; keyRef?: string }> {
     verify();

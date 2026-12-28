@@ -39,7 +39,6 @@ async function freePorts() {
   }
 }
 
-/** The host package of `installed`, built from this tree. */
 async function build(tree) {
   for (const part of ['bin', 'runtime/bin', 'station', 'web', 'hostop', 'tailscale']) mkdirSync(join(tree, part), { recursive: true });
   copyFileSync(process.execPath, join(tree, 'runtime/bin/node'));
@@ -64,7 +63,6 @@ exec "$bin/../runtime/bin/node" "$bin/pf.mjs" "$@"
   for (const file of ['tailscale', 'tailscaled', 'LICENSE']) writeFileSync(join(tree, 'tailscale', file), '');
 }
 
-/** The tree of `installed` as `version`'s; the runtime is the same file. */
 function stamp(from, tree, version, release = {}) {
   const runtime = 'runtime/bin/node';
   cpSync(from, tree, { recursive: true, filter: path => path !== join(from, runtime) });
@@ -75,7 +73,6 @@ function stamp(from, tree, version, release = {}) {
   writeFileSync(join(tree, '.release.json'), JSON.stringify({ version, platform: `linux/${arch}`, minClient: '0.3.0-rc.5', ...release }));
 }
 
-/** Puts `version` on the dev channel. */
 function publish(version, change = () => {}) {
   const tree = join(dir, version), tar = `${tree}.tar`, series = `/channels/dev/bundle/linux-${arch}`;
   stamp(join(dir, 'built'), tree, version);
@@ -89,7 +86,6 @@ function publish(version, change = () => {}) {
 const call = (path, method = 'GET') => fetch(base + path, { method, headers: { cookie, origin: base } });
 const answer = async path => (await call(path)).json();
 
-/** Follows the update over HTTP as the page does, the station's restart included, to its end. */
 async function follow(signal) {
   const seen = [];
   for (;;) {

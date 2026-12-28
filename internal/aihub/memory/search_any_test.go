@@ -1,12 +1,5 @@
 package memory
 
-// search_any_test.go: the ranked any-term mode (match=any) — a long task
-// description finds the memories that share its terms (where the
-// default AND mode finds none), bm25 ranks the stronger overlap first,
-// the type/tag/allowed filters and the limit still hold, FTS5 operator
-// characters stay inert, and a query with no usable term answers no
-// hits without an error.
-
 import (
 	"fmt"
 	"strings"
@@ -15,8 +8,6 @@ import (
 	"github.com/silgrid/polyforge/internal/aihub/core"
 )
 
-// claimQuery is a realistic claim-time query: a work item's goal plus
-// the opening of its markdown content.
 const claimQuery = `Fix the flaky provider retry ladder in the daemon
 
 ## Context
@@ -31,7 +22,6 @@ func TestSearchAnyLongQueryFindsRelevantMemory(t *testing.T) {
 	weak := e.create(t, "Unrelated note that merely mentions a daemon restart.")
 	e.create(t, "Totally different subject: CSS grid layout quirks.")
 
-	// The default AND mode answers nothing for a whole task description.
 	if hits, err := e.store.Search(claimQuery, "", nil, 10, nil); err != nil || len(hits) != 0 {
 		t.Fatalf("AND mode on the long query: %v, %d hits (want 0 — the bug's shape)", err, len(hits))
 	}
@@ -61,23 +51,18 @@ func TestSearchAnyFiltersAndLimit(t *testing.T) {
 		t.Fatalf("create fact: %v", err)
 	}
 
-	// Limit honoured.
 	if hits, err := e.store.SearchAny("retry ladder", "", nil, 2, nil); err != nil || len(hits) != 2 {
 		t.Fatalf("limit 2: %v, %d hits", err, len(hits))
 	}
-	// Type filter.
 	hits, err := e.store.SearchAny("retry ladder", "fact.*", nil, 10, nil)
 	if err != nil || len(hits) != 1 || hits[0].ID != other.ID {
 		t.Fatalf("type filter: %v %+v", err, hits)
 	}
-	// Tag filter.
 	hits, err = e.store.SearchAny("retry ladder", "", []string{"ops"}, 10, nil)
 	if err != nil || len(hits) != 1 || hits[0].ID != other.ID {
 		t.Fatalf("tag filter: %v %+v", err, hits)
 	}
-	// The allowed predicate (membership / visibility / project — the
-	// server layer's filters) is still applied to every candidate, and
-	// paging fills the limit past refused candidates.
+	// Paging fills the limit past refused candidates.
 	allowed := func(en *Entry) bool { return en.ID == ids[4] }
 	hits, err = e.store.SearchAny("retry ladder", "", nil, 1, allowed)
 	if err != nil || len(hits) != 1 || hits[0].ID != ids[4] {
@@ -107,8 +92,6 @@ func TestSearchAnyOperatorCharactersInert(t *testing.T) {
 			t.Fatalf("SearchAny(%q) = %d hits, want only the xyzzyplugh memory", q, len(hits))
 		}
 	}
-	// Pure operator noise yields no term at all: no hits, no error, and
-	// certainly not every memory.
 	for _, q := range []string{`*** "(" ) : ^ -`, `"(*)"`} {
 		hits, err := e.store.SearchAny(q, "", nil, 10, nil)
 		if err != nil || len(hits) != 0 {
@@ -136,7 +119,6 @@ func TestAnyTerms(t *testing.T) {
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Fatalf("anyTerms = %v, want %v", got, want)
 	}
-	// The cap keeps the longest maxAnyTerms terms.
 	var words []string
 	for i := 0; i < 50; i++ {
 		words = append(words, fmt.Sprintf("w%03d", i)) // 4 runes
@@ -148,10 +130,6 @@ func TestAnyTerms(t *testing.T) {
 	}
 }
 
-// CJK clauses have no word boundaries: anyTerms shingles them into the
-// trigram index's own 3-rune pieces, so a Chinese task description
-// finds a memory sharing a stretch of it (where AND, and a whole-clause
-// phrase, find nothing).
 func TestSearchAnyChineseQuery(t *testing.T) {
 	e := newEnv(t)
 	hit := e.create(t, "教训：重试阶梯必须指数退避，否则遇到限流会直接放弃。")
@@ -166,8 +144,6 @@ func TestSearchAnyChineseQuery(t *testing.T) {
 	}
 }
 
-// A mixed Chinese + English query finds both the Chinese and the English
-// memory.
 func TestSearchAnyMixedScripts(t *testing.T) {
 	e := newEnv(t)
 	zh := e.create(t, "重试阶梯必须指数退避。")
@@ -186,8 +162,6 @@ func TestSearchAnyMixedScripts(t *testing.T) {
 	}
 }
 
-// Devanagari vowel signs and viramas are combining marks: they stay in
-// the word instead of cutting it into sub-3-rune pieces.
 func TestSearchAnyDevanagariWordKept(t *testing.T) {
 	terms := anyTerms("हिन्दी परीक्षण")
 	if strings.Join(terms, " ") != "परीक्षण हिन्दी" {
@@ -204,8 +178,7 @@ func TestSearchAnyDevanagariWordKept(t *testing.T) {
 
 func TestAnyTermsCJKShingles(t *testing.T) {
 	got := anyTerms("修复重试阶梯 retry 重试阶梯 中文")
-	// One clause → its shingles once (the repeated clause adds nothing);
-	// a 2-rune run yields nothing; script switches split runs.
+	// The repeated clause adds nothing, and a 2-rune run yields nothing.
 	want := []string{"retry", "修复重", "复重试", "重试阶", "试阶梯"}
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Fatalf("anyTerms = %v, want %v", got, want)
@@ -213,9 +186,7 @@ func TestAnyTermsCJKShingles(t *testing.T) {
 	if got := anyTerms("修复retry阶梯问题"); strings.Join(got, " ") != "retry 阶梯问 梯问题" {
 		t.Fatalf("script switch: %v", got)
 	}
-	// Neither script starves the other under the cap: a long English
-	// text and a long Chinese clause share the 32 slots, and two CJK
-	// clauses share the shingle slots.
+	// A long English text, a long Chinese clause and a short one share the cap.
 	var words []string
 	for i := 0; i < 40; i++ {
 		words = append(words, fmt.Sprintf("word%03d", i))
@@ -241,7 +212,6 @@ func TestAnyTermsCJKShingles(t *testing.T) {
 	if len(got) != maxAnyTerms || nWords != maxAnyTerms/2 || nShingles != maxAnyTerms/2 || !hasSecondClause {
 		t.Fatalf("cap split: %d terms, %d words, %d shingles, second clause kept=%v", len(got), nWords, nShingles, hasSecondClause)
 	}
-	// Operator characters never survive into a CJK shingle either.
 	for _, term := range anyTerms(`重试"阶梯*（OR）:NEAR`) {
 		if strings.ContainsAny(term, `"*():^-{}`) {
 			t.Fatalf("operator character in term %q", term)
@@ -249,10 +219,6 @@ func TestAnyTermsCJKShingles(t *testing.T) {
 	}
 }
 
-// Particle-heavy shingles do not take term slots; content shingles that
-// touch one particle stay, content characters that also serve as
-// function words (中 上 下 对 将 一 等) are not particles, a run the
-// filter would empty keeps its shingles, and Latin words are unaffected.
 func TestAnyTermsCJKParticles(t *testing.T) {
 	join := func(ts []string) string { return strings.Join(ts, " ") }
 	got := anyTerms("修复的是在重试时的问题")
@@ -282,21 +248,14 @@ func TestAnyTermsCJKParticles(t *testing.T) {
 			}
 		}
 	}
-	// A clause made only of particles keeps its shingles rather than
-	// yielding nothing.
 	if got := anyTerms("就是这个"); join(got) != "就是这 是这个" {
 		t.Fatalf("all-particle run: %v, want its unfiltered shingles", got)
 	}
-	// Latin is untouched by the CJK filter (the particle runes never
-	// occur in a non-CJK run).
 	if got := anyTerms("retry ladder 的了是"); join(got) != "ladder 的了是 retry" {
 		t.Fatalf("latin: %v", got)
 	}
 }
 
-// The project scope narrows the FTS candidates inside the SQL: many
-// better-ranked matches of another project neither crowd the scoped
-// answer out of the any-term candidate window nor cost a load each.
 func TestSearchModeProjectNarrowsCandidates(t *testing.T) {
 	e := newEnv(t)
 	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}, e.user); err != nil {
@@ -317,9 +276,8 @@ func TestSearchModeProjectNarrowsCandidates(t *testing.T) {
 			t.Fatalf("%s scoped search: %v %+v, want the alpha memory", mode, err, hits)
 		}
 	}
-	// Unscoped with the same predicate: the AND mode pages to it; the
-	// any-term mode examines only its bounded best-ranked window, which
-	// the beta entries fill — the bound holds.
+	// Unscoped, the AND mode pages to it; the any-term mode examines only its
+	// best-ranked window, which the beta entries fill.
 	if hits, err := e.store.SearchMode(MatchAll, nil, "needle", "", "", nil, 1, scoped); err != nil || len(hits) != 1 {
 		t.Fatalf("AND unscoped: %v %+v", err, hits)
 	}

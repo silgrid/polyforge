@@ -6,8 +6,8 @@ import { Button, useClosed } from './ui/index.ts';
 import './session-opening.css';
 
 /**
- * 「在会话里建」, 「在会话里聊」 and 「开聊」: `start` opens the session, `notes` says why none opened or offers the workspaces.
- * `draft`: the session's first words as they stand when it opens, a workspace picked later included.
+ * `start` opens the session, `notes` says why none opened or offers the workspaces. `draft`: the session's first words
+ * as they stand when it opens, a workspace picked later included.
  */
 export function useSessionOpening(open: ((workspace: string, draft: string) => void) | undefined, label: string, draft: string) {
   const closed = useClosed();
@@ -18,8 +18,8 @@ export function useSessionOpening(open: ((workspace: string, draft: string) => v
   const [state, setState] = useState<{ reading?: true; choices?: Workspace[]; project?: string; note?: string }>({});
   const openAt = (path: string) => { setState({}); open?.(path, words.current); };
   /**
-   * The workspaces of this host that map the AIHub·项目, read now (a binding may have changed since the page read them):
-   * none says so and opens nothing, one opens at once, several are offered.
+   * Read now, as a binding may have changed since the page read them: no workspace mapping the project says so and
+   * opens nothing, one opens at once, several are offered.
    */
   async function start(profile: string, project: string) {
     const ask = ++asked.current;

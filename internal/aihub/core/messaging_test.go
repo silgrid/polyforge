@@ -59,9 +59,6 @@ func TestMessagingDirectHistorySecretAndFlood(t *testing.T) {
 	}
 }
 
-// TestMessagingFloodIsARollingWindow: exactly 60 sends per sender per
-// rolling 60 s pass, the excess is CORE-429 with no row, and a refusal
-// does NOT reset the bucket (the next request is still refused).
 func TestMessagingFloodIsARollingWindow(t *testing.T) {
 	env := newEnv(t)
 	u2, err := env.Admin.CreateUser("flood-u2", "flood2@example.com", "writer", "human")
@@ -84,10 +81,6 @@ func TestMessagingFloodIsARollingWindow(t *testing.T) {
 	}
 }
 
-// TestMessagingBackwardPagingReturnsThePageJustBelowTheCursor: with more
-// than 2x the limit stored, before=<seq> must answer the `limit` messages
-// immediately below the cursor (ascending), not the conversation's oldest
-// page.
 func TestMessagingBackwardPagingReturnsThePageJustBelowTheCursor(t *testing.T) {
 	env := newEnv(t)
 	u2, err := env.Admin.CreateUser("back-u2", "back2@example.com", "writer", "human")
@@ -104,7 +97,6 @@ func TestMessagingBackwardPagingReturnsThePageJustBelowTheCursor(t *testing.T) {
 		seqs = append(seqs, msg.Seq)
 		conv = msg.ConversationID
 	}
-	// Cursor = the 21st message: the page must be the five just below it.
 	cursor := seqs[20]
 	page, err := env.Admin.Page(env.UserID, conv, false, 0, cursor, 5)
 	if err != nil {
@@ -123,9 +115,6 @@ func TestMessagingBackwardPagingReturnsThePageJustBelowTheCursor(t *testing.T) {
 	}
 }
 
-// TestMessagingUnreadFollowsTheReadCursor: own messages are never unread, a
-// peer's stays unread until the reader acknowledges it, and the read cursor
-// only moves forward.
 func TestMessagingUnreadFollowsTheReadCursor(t *testing.T) {
 	env := newEnv(t)
 	u2, err := env.Admin.CreateUser("split-u2", "split2@example.com", "writer", "human")
@@ -164,8 +153,6 @@ func TestMessagingUnreadFollowsTheReadCursor(t *testing.T) {
 	if got := unreadOf(u2.ID); got != 1 {
 		t.Fatalf("peer unread = %d, want 1 (only the caller's own message)", got)
 	}
-	// Acknowledging an older sequence leaves the newer one unread; a
-	// repeated/backward ack is a successful no-op.
 	if err := env.Admin.Acknowledge(env.UserID, api.AckMessage{ConversationID: conv, Seq: peerA.Seq}); err != nil {
 		t.Fatal(err)
 	}
@@ -183,9 +170,6 @@ func TestMessagingUnreadFollowsTheReadCursor(t *testing.T) {
 	}
 }
 
-// TestMessagingAckBoundsAndAccess: a non-positive or past-the-newest sequence
-// is CORE-400 with nothing written, an unknown conversation is CORE-404, and
-// an admin non-member cannot acknowledge another member's row.
 func TestMessagingAckBoundsAndAccess(t *testing.T) {
 	env := newEnv(t)
 	u2, err := env.Admin.CreateUser("bound-u2", "bound2@example.com", "writer", "human")
@@ -200,11 +184,9 @@ func TestMessagingAckBoundsAndAccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// env.UserID is an admin but not a member: AUTH-403, no row written.
 	if err := env.Admin.Acknowledge(env.UserID, api.AckMessage{ConversationID: msg.ConversationID, Seq: msg.Seq}); !IsCode(err, api.ErrAuthForbidden) {
 		t.Fatalf("admin non-member ack = %v, want AUTH-403", err)
 	}
-	// Unknown conversation: CORE-404.
 	if err := env.Admin.Acknowledge(u2.ID, api.AckMessage{ConversationID: "conv_nope", Seq: 1}); !IsCode(err, api.ErrCoreNotFound) {
 		t.Fatalf("unknown conversation ack = %v, want CORE-404", err)
 	}
@@ -226,10 +208,6 @@ func TestMessagingAckBoundsAndAccess(t *testing.T) {
 	}
 }
 
-// TestMessagingListKeepsTheAdminWideListing: an admin still sees every
-// conversation (existing /api/v1/conversations behaviour), a member sees only
-// its own, and the wire carries the member ids rather than caller annotations
-// (pi-web derives peer/mine server-side from pf config).
 func TestMessagingListKeepsTheAdminWideListing(t *testing.T) {
 	env := newEnv(t)
 	u2, err := env.Admin.CreateUser("member-u2", "member2@example.com", "writer", "human")
@@ -240,7 +218,6 @@ func TestMessagingListKeepsTheAdminWideListing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A conversation the admin is not a member of.
 	if _, err := env.Admin.Send(u2.ID, api.SendMessage{To: u3.ID, Text: "not the admin's"}); err != nil {
 		t.Fatal(err)
 	}
@@ -251,8 +228,7 @@ func TestMessagingListKeepsTheAdminWideListing(t *testing.T) {
 	if len(adminList[0].Members) != 2 {
 		t.Fatalf("admin row lost its member ids: %+v", adminList[0])
 	}
-	// The admin's wide row carries names for exactly those members too,
-	// with no admin-specific branch in the enrichment.
+	// No admin-specific branch in the enrichment.
 	if len(adminList[0].MemberNames) != 2 ||
 		adminList[0].MemberNames[u2.ID] != "member-u2" ||
 		adminList[0].MemberNames[u3.ID] != "member-u3" {
@@ -281,11 +257,6 @@ func TestMessagingListKeepsTheAdminWideListing(t *testing.T) {
 	}
 }
 
-// TestMessagingMemberNamesMatchMembersExactly: member_names' scope is
-// membership and nothing else — the key set equals members
-// for an admin's non-member row and for a member's own, a non-member's
-// display name never appears, the wire shape carries "member_names", and
-// an empty display name keeps its key with an empty value.
 func TestMessagingMemberNamesMatchMembersExactly(t *testing.T) {
 	env := newEnv(t)
 	u2, err := env.Admin.CreateUser("names-u2", "names2@example.com", "writer", "human")
@@ -300,8 +271,7 @@ func TestMessagingMemberNamesMatchMembersExactly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// u2 sets an empty display name straight in the store: display_name is
-	// NOT NULL but an empty string is legitimate data.
+	// display_name is NOT NULL, but an empty string is legitimate data.
 	if _, err := env.DB.Exec(`UPDATE users SET display_name='' WHERE id=?1`, u2.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -310,8 +280,6 @@ func TestMessagingMemberNamesMatchMembersExactly(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The key sets equal members exactly, for the admin's non-member row
-	// and for a member's own, with no admin branch anywhere.
 	checkKeysEqualMembers := func(label string, row api.Conversation) {
 		t.Helper()
 		if row.ID != conv.ConversationID {
@@ -349,8 +317,6 @@ func TestMessagingMemberNamesMatchMembersExactly(t *testing.T) {
 	}
 	checkKeysEqualMembers("member row", memberList[0])
 
-	// The empty display name keeps its key with an empty value, and the
-	// other member's name is joined verbatim.
 	if got := memberList[0].MemberNames[u2.ID]; got != "" {
 		t.Fatalf("empty display name reads as %q", got)
 	}
@@ -358,7 +324,6 @@ func TestMessagingMemberNamesMatchMembersExactly(t *testing.T) {
 		t.Fatalf("u3 name = %q", got)
 	}
 
-	// The wire shape carries member_names (and never a wider scope).
 	wire, err := json.Marshal(memberList)
 	if err != nil {
 		t.Fatal(err)
@@ -370,8 +335,6 @@ func TestMessagingMemberNamesMatchMembersExactly(t *testing.T) {
 		t.Fatalf("non-member leaks into the wire: %s", wire)
 	}
 
-	// A non-admin non-member gets neither the conversation nor any name
-	// from it.
 	other, err := env.Admin.ListConversations(outsider.ID, false)
 	if err != nil || len(other) != 0 {
 		t.Fatalf("outsider list: %+v %v", other, err)

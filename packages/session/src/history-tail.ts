@@ -5,8 +5,8 @@ import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
 const block = 64 * 1024;
 
 /**
- * Runs `use` with the file open for reading (one open file, so a rewrite through a rename between two of its reads
- * cannot mix two files); `use` gets undefined when there is no such file.
+ * One open file, so a rewrite through a rename between two of `use`'s reads cannot mix two files; `use` gets undefined
+ * when there is no such file.
  */
 export function withFile<T>(path: string, use: (fd: number | undefined) => T): T {
   let fd: number;
@@ -30,7 +30,7 @@ function readAt(fd: number, length: number, position: number): Buffer {
   return buffer;
 }
 
-/** The file's size and the length of its complete lines (up to and including its last newline). */
+/** `complete`: the length up to and including the last newline. */
 export function completeLength(fd: number): { size: number; complete: number } {
   const { size } = fstatSync(fd);
   for (let end = size; end > 0;) {
@@ -73,8 +73,7 @@ export function linesBackward(fd: number, visit: (line: Buffer, start: number) =
 }
 
 /**
- * The offset of the last line before byte `end` (a line's end) that starts with `prefix`, found by searching the bytes,
- * not by splitting them into lines; undefined when none does.
+ * `end` is a line's end. The bytes are searched, not split into lines; undefined when no line starts with `prefix`.
  */
 export function lastLineStarting(fd: number, prefix: Buffer, end: number): number | undefined {
   const needle = Buffer.concat([Buffer.from('\n'), prefix]);
@@ -91,8 +90,8 @@ export function lastLineStarting(fd: number, prefix: Buffer, end: number): numbe
 }
 
 /**
- * Visits, in order, the complete lines between byte `from` (a line's start) and byte `to` that contain
- * `marker`, found by searching the bytes for it, not by splitting them into lines. Answers where those complete lines end.
+ * Visits, in order, the complete lines containing `marker` between byte `from` (a line's start) and `to`: the bytes are
+ * searched, not split into lines. Answers where those complete lines end.
  */
 export function linesWith(fd: number, from: number, to: number, marker: Buffer, visit: (line: Buffer) => void): number {
   let carry = Buffer.alloc(0);

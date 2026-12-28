@@ -16,7 +16,6 @@ const listTimeoutMs = 30_000;
 const readTimeoutMs = 15_000;
 const writeTimeoutMs = 30_000;
 const roles = new Set(['viewer', 'writer', 'maintainer'] as const);
-/** An AIHub user id as the pages pass it on (users.ts too). */
 export const userIdPattern = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 const controls = /[\x00-\x1f\x7f-\x9f]/;
 const searchChars = 64;
@@ -51,18 +50,16 @@ function serverAddress(value: unknown): string | undefined {
   } catch { /* not an address */ }
 }
 
-/** `pf whoami` in process: the answer's JSON, or pf's refusal. */
 export function readWhoami(pf: Accounts['pf'], at: { profile: string; cwd: string }, timeoutMs: number): Promise<unknown> {
   return settled(pf.hub('whoami', at, async ctx => jsonOf(await whoamiOp(ctx)), { timeoutMs }));
 }
 
-/** `pf whoami`'s answer, as every page reads it: the key's user, or unreadable. */
 export function whoamiOf(result: unknown): { me: ProjectsMe } | { unreadable: true } {
   const me = result instanceof PfRefusal ? undefined : meOf(result);
   return me ? { me } : { unreadable: true };
 }
 
-/** Who a Cell's AIHub key answers for (`pf whoami`): the user, or undefined for an answer of another shape. */
+/** Undefined for an answer of another shape. */
 export function meOf(value: unknown): ProjectsMe | undefined {
   const doc = record(value);
   const id = doc?.id;
@@ -87,28 +84,28 @@ function membersOf(value: unknown, me: ProjectsMe | undefined): ProjectMemberRow
   return rows;
 }
 
-/** What the page may offer on one project: an admin (a scoped key only on its project) or the project's maintainer. */
+/** An admin (a scoped key only on its project) or the project's maintainer. */
 function canManage(me: ProjectsMe | undefined, projectId: string, myRole: ProjectRole | null): boolean {
   if (!me) return false;
   return (me.admin && (!me.projectScope || me.projectScope === projectId)) || myRole === 'maintainer';
 }
 
-/** A repo as AIHub holds it, its description as written: what a write sends back for every entry it does not change. */
+/** The description as written: a write sends it back for every entry it does not change. */
 type HeldRepo = { name: string; url: string; description?: string };
 
-/** pf's `--repos-json` trims a name and an address and refuses a blank one (repos.ts parseReposJSON); a description it keeps. */
+/** pf trims a name and an address and refuses a blank one, so such a repo cannot be written back unchanged. */
 function writable(repo: HeldRepo): boolean {
   return Boolean(repo.name.trim() && repo.url.trim()) && repo.name === repo.name.trim() && repo.url === repo.url.trim();
 }
 
-/** A description as the page shows it: on one line, at most shownChars characters. */
+/** On one line, at most shownChars characters. */
 function shown(description: string | undefined): string {
   return description ? description.replace(/[\x00-\x1f\x7f-\x9f]+/g, ' ').trim().slice(0, shownChars) : '';
 }
 
 /**
- * A project's repos as AIHub holds them (`held`), as the page shows them (`repos`, entry for entry), and why pf would
- * not write them back unchanged (undefined: it would).
+ * `held`: as AIHub holds them; `repos`: as the page shows them, entry for entry; `block`: why pf would not write them
+ * back unchanged (undefined: it would).
  */
 function reposOf(value: unknown): { held: HeldRepo[]; repos: ProjectRepoRow[]; block?: string } {
   if (!Array.isArray(value)) return { held: [], repos: [], block: projectsText.repoUnreadable };
@@ -122,7 +119,7 @@ function reposOf(value: unknown): { held: HeldRepo[]; repos: ProjectRepoRow[]; b
       unreadable = true;
       continue;
     }
-    // AIHub drops an empty description ("" and none are one); any other is kept as written, blanks and line breaks included.
+    // AIHub drops an empty description; any other is kept as written, blanks and line breaks included.
     held.push({ name, url, ...(description ? { description } : {}) });
     const note = shown(description);
     repos.push({ name, url, ...(note ? { description: note } : {}) });
@@ -157,7 +154,7 @@ function createBlock(me: ProjectsMe | undefined): string | undefined {
   if (me.projectScope) return '此 AIHub 连接的密钥只限一个项目，不能新建项目。';
 }
 
-/** The sentence a refusal shows, by what was asked; undefined for the generic one. */
+/** Undefined for the generic sentence. */
 function refusalText(action: Action, result: PfRefusal): string | undefined {
   const { code } = result;
   if (code === 'CORE-409' && result.extra?.reason === 'LAST_MAINTAINER') return projectsText.lastMaintainer;
@@ -201,9 +198,8 @@ function refusalText(action: Action, result: PfRefusal): string | undefined {
 }
 
 /**
- * A pf failure as the route answers it. A write's error names its outcome: `refused` when nothing was written (AIHub
- * or pf declined with exit 1), `unknown` when pf may have written (a server-class exit 2, a time limit, unreadable
- * output).
+ * A write's error names its outcome: `refused` when nothing was written (AIHub or pf declined with exit 1), `unknown`
+ * when pf may have written (a server-class exit 2, a time limit, unreadable output).
  */
 function failure(action: Action, result: PfRefusal) {
   const write = action === 'create' || action === 'max-running' || action.startsWith('member-') || action.startsWith('repo-');
@@ -225,8 +221,8 @@ function byStatusThenName(a: ProjectRow, b: ProjectRow): number {
 }
 
 /**
- * `was`: the address the page showed for the repo an edit or a removal names. An edit changes the address (`url`) or the
- * description (`description`: the new text, '' for none, and `was` the one the page showed).
+ * `was`: the address the page showed for the repo being edited or removed. An edit changes either the address or the
+ * description ('' for none), never both.
  */
 type RepoWrite =
   | { action: 'repo-add'; profile: string; project: string; name: string; url: string; description?: string }
@@ -242,27 +238,26 @@ type WriteInput =
 
 const isRepoWrite = (input: WriteInput): input is RepoWrite => input.action.startsWith('repo-');
 
-/** `field`: the request field the refusal is about, so the page shows it under that field. */
+/** `field`: the request field the refusal is about; the page shows it under that field. */
 function refusedInput(message: string, field?: 'name' | 'url' | 'description' | 'maxRunning') {
   return problem(400, message, { ok: false, outcome: 'refused', ...(field ? { field } : {}) });
 }
 
-/** A repo address the claiming host can clone, on one line; credentials stay out of AIHub. */
+/** On one line and cloneable by the claiming host; credentials stay out of AIHub. */
 function repoUrl(value: unknown): string {
   const problem = repoUrlProblem(value);
   if (problem) throw refusedInput(problem, 'url');
   return (value as string).trim();
 }
 
-/** A repo description as entered: one line of at most descriptionChars characters, trimmed ('' for none). */
+/** Trimmed; '' for none. */
 function repoDescription(value: unknown): string {
   const problem = repoDescriptionProblem(value);
   if (problem) throw refusedInput(problem, 'description');
   return (value as string).trim();
 }
 
-// The request shapes, by their sorted keys: an add with or without a description; an edit of the address or of the
-// description; a removal.
+// The accepted request shapes, by their sorted keys.
 const repoShapes: Record<RepoWrite['action'], string[]> = {
   'repo-add': ['action,name,profile,project,url', 'action,description,name,profile,project,url'],
   'repo-edit': ['action,name,profile,project,url,was', 'action,description,name,profile,project,was,wasDescription'],
@@ -280,8 +275,8 @@ function repoInput(input: Data, action: RepoWrite['action'], profile: string, ke
     const description = input.description === undefined ? '' : repoDescription(input.description);
     return { action, profile, project, name, url, ...(description ? { description } : {}) };
   }
-  // An existing repo is named, with the address the page showed, as AIHub holds it; the fresh read decides whether it is
-  // there and unchanged.
+  // A repo that exists is taken by the name and address the page showed; the fresh read decides whether it is still
+  // there.
   const held = (value: unknown): value is string => typeof value === 'string' && value.length <= 4096 && !controls.test(value);
   if (!held(name) || !name) throw refusedInput('仓库名称无效。', 'name');
   if (!held(input.was)) throw refusedInput('仓库操作的请求无效。');
@@ -293,7 +288,6 @@ function repoInput(input: Data, action: RepoWrite['action'], profile: string, ke
   return { action, profile, project, name, was, description: { text, was: input.wasDescription } };
 }
 
-/** AIHub or pf declined: the write changed nothing. */
 function wroteNothing(result: unknown): boolean {
   return result instanceof PfRefusal && result.declined;
 }
@@ -335,8 +329,6 @@ function writeInput(input: Data): WriteInput {
   return { action, profile, project, user, role };
 }
 
-/** The pf call of a write. */
-/** One project write as its pf op: its name and the op over the Cell's OpContext (the AIHub's answer). */
 type ProjectWrite = { op: string; run: (ctx: OpContext) => Promise<Buffer | null> };
 
 function writeCall(input: Exclude<WriteInput, RepoWrite>): ProjectWrite {
@@ -354,7 +346,7 @@ function writeCall(input: Exclude<WriteInput, RepoWrite>): ProjectWrite {
   }
 }
 
-/** The search text pf takes as its one argument: trimmed, without the leading dashes pf would read as a flag. */
+/** pf would read leading dashes as a flag. */
 function searchText(value: string | null): string {
   const text = (value ?? '').trim().replace(/^-+/, '').trim();
   if (!text || text.length > searchChars || controls.test(text)) throw problem(400, `请输入 1–${searchChars} 个字符的显示名。`);
@@ -363,7 +355,7 @@ function searchText(value: string | null): string {
 
 export function createProjects({ pf, cwd, registry: registryRead, builtin }: Accounts) {
   const writing = new Set<string>();
-  /** One read of a Cell's AIHub: the answer's JSON, or pf's refusal. */
+  /** The answer's JSON, or pf's refusal. */
   const read = (op: string, profile: string, body: (ctx: OpContext) => Promise<Buffer | null>, timeoutMs = readTimeoutMs) =>
     settled(pf.hub(op, { profile, cwd }, async ctx => jsonOf(await body(ctx)), { timeoutMs }));
 
@@ -398,10 +390,9 @@ export function createProjects({ pf, cwd, registry: registryRead, builtin }: Acc
     }
     const registry = hubRows(listed);
     if (!registry) return { cells: [], unavailable: `${projectsText.registry}（返回结果无法识别）` };
-    // pf's unset default Cell (no AIHub listens there) has no projects to show.
+    // pf's unset default Cell: no AIHub listens there.
     const rows = registry.filter(({ profile }) => profile !== 'default' || defaultHub?.identity !== 'placeholder')
       .map(({ profile, state, row }) => ({ profile, state, server: serverAddress(row.server) }));
-    // The built-in AIHub comes first.
     const isBuiltin = (profile: string) => profile === 'default' && defaultHub?.identity === 'builtin';
     rows.sort((a, b) => Number(isBuiltin(b.profile)) - Number(isBuiltin(a.profile)));
     const hubs = await Promise.all(rows.map(async ({ profile, state, server }): Promise<ProjectsHub> =>
@@ -435,7 +426,7 @@ export function createProjects({ pf, cwd, registry: registryRead, builtin }: Acc
     const users = doc.items.flatMap(raw => {
       const row = record(raw);
       const id = row?.id;
-      // Only people are added through the page; AIHub's search lists humans only, and so does the host.
+      // Only people are added through the page.
       if (typeof id !== 'string' || !userIdPattern.test(id) || row?.user_type !== 'human') return [];
       return [{ id, displayName: line(row?.display_name) ?? id }];
     });
@@ -444,9 +435,8 @@ export function createProjects({ pf, cwd, registry: registryRead, builtin }: Acc
   }
 
   /**
-   * The `projects patch` that makes one repo change: the list as AIHub holds it now (another client's change since the
-   * page read it stays, every description as written), with the one entry added, changed or removed. An existing entry is
-   * the one of its name at the address the page showed. Every refusal here precedes the write.
+   * Reads the list again, so another client's change since the page read it stays. An existing entry is matched by its
+   * name and the address the page showed. Every refusal here precedes the write.
    */
   async function repoPatch(input: RepoWrite, verify: Verify): Promise<ProjectWrite> {
     const got = await read('projects get', input.profile, ctx => projectsGet(ctx, { project: input.project }));
@@ -477,7 +467,6 @@ export function createProjects({ pf, cwd, registry: registryRead, builtin }: Acc
         next = held.map(repo => repo === target ? { name: repo.name, url: url ?? repo.url, ...(text ? { description: text } : {}) } : repo);
       }
     }
-    // names and addresses trimmed, as pf's repo list reads them
     const repos = next.map(repo => ({ ...repo, name: repo.name.trim(), url: repo.url.trim() }));
     return { op: 'projects patch', run: ctx => projectsPatch(ctx, { project: input.project, repos }) };
   }
@@ -488,7 +477,7 @@ export function createProjects({ pf, cwd, registry: registryRead, builtin }: Acc
     try {
       verify();
       const call = isRepoWrite(input) ? await repoPatch(input, verify) : writeCall(input);
-      // whoami runs beside the write: it changes nothing, and the answer derives the page's rights from it.
+      // whoami can run beside the write: the write does not change it
       const [result, who] = await Promise.all([read(call.op, input.profile, call.run, writeTimeoutMs), whoami(input.profile)]);
       try { verify(); } catch (error) {
         if (!(error instanceof PfError)) throw error;
@@ -498,7 +487,7 @@ export function createProjects({ pf, cwd, registry: registryRead, builtin }: Acc
       }
       if (result instanceof PfRefusal) throw failure(input.action, result);
       const answer = detailOf(input.profile, result, who);
-      // pf wrote; a detail that cannot be derived only makes the page read again.
+      // pf wrote; without a detail the page just reads again
       return { ok: true, ...(answer ? { detail: answer } : {}) };
     } finally { writing.delete(input.profile); }
   }

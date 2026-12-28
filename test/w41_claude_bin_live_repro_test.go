@@ -8,8 +8,6 @@ import (
 	"testing"
 )
 
-// w41FakeClaude writes an executable that answers `--version` the way
-// the daemon's harness probe expects.
 func w41FakeClaude(t *testing.T, dir, name string) string {
 	t.Helper()
 	p := filepath.Join(dir, name)
@@ -20,9 +18,7 @@ func w41FakeClaude(t *testing.T, dir, name string) string {
 	return p
 }
 
-// w41StatusClaudeBin answers the daemon's reported claude binary —
-// exactly the fact `pf doctor`'s harness claude row reads (read through
-// `pf --json doctor`, GET /status?harnesses=1 underneath).
+// The fact `pf doctor`'s harness claude row reads.
 func w41StatusClaudeBin(t *testing.T, sock string) string {
 	t.Helper()
 	hs, err := engineHarnesses(sock)
@@ -54,9 +50,6 @@ func w41StartDaemon(t *testing.T, cfg, ws string) *w113Daemon {
 	return d
 }
 
-// TestReloadedClaudeBinIsWhatTheDaemonReports is F2: after a reload
-// reports claude_bin applied, the daemon's harness status must name the
-// reloaded binary, not the startup one.
 func TestReloadedClaudeBinIsWhatTheDaemonReports(t *testing.T) {
 	dir := t.TempDir()
 	binA := w41FakeClaude(t, dir, "claude-a")
@@ -65,8 +58,7 @@ func TestReloadedClaudeBinIsWhatTheDaemonReports(t *testing.T) {
 	cfg := fixtureConfig(t, "", map[string]any{"claude_bin": binA}, map[string]map[string]any{"default": fixtureHub("http://127.0.0.1:1", "w41key")}, map[string]map[string]any{ws: fixtureWorkspace("default", "e2e")})
 	d := w41StartDaemon(t, cfg, ws)
 
-	// Premise: the harness report follows the daemon's claude binary at
-	// startup, so a change in it is observable through the same route.
+	// Premise: the report follows the binary at startup, so a change shows through the same route.
 	if got := w41StatusClaudeBin(t, d.sock); got != binA {
 		t.Fatalf("premise broken: startup harness report names %q, want the configured %q", got, binA)
 	}

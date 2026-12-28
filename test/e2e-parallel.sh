@@ -1,42 +1,19 @@
 #!/bin/sh
-# e2e-parallel.sh — run the ./test acceptance package with one process per
-# top-level test, E2E_JOBS processes at a time.
+# long-ok: the switches a caller can set.
+# Runs ./test with one process per top-level test, so that the package's serial assumptions (process-wide env, the process
+# sweep) hold inside each. Tests start slowest first by the durations in $XDG_CACHE_HOME/polyforge/e2e-durations, the unknown
+# ones before all others; every run, narrowed or not, merges what it measured into that file.
 #
-# Every test gets a fresh run of the compiled test binary: its own TestMain
-# HOME, its own bin dir and its own process sweep (test/proc_hygiene_test.go),
-# so the package's serial assumptions (no t.Parallel, process-wide env and
-# goroutine counts) hold inside each process. The binaries — the TS pf
-# bundled from apps/pf (it needs the root `npm ci`), aihub from
-# ./cmd/aihub, fakepi from ./test/fakepi — are built once and handed in
-# through PFV1_PREBUILT_BINS (test/v1_harness_test.go); the station under
-# test is this tree's TS station unless ENGINE_UNDER_TEST names another
-# (test/engine_host_test.go). Tests start
-# slowest-first by the durations kept in
-# $XDG_CACHE_HOME/polyforge/e2e-durations (tests it does not know go first);
-# every run, narrowed or not, merges the durations it measured into it and
-# drops the names the package does not have.
-#
-#   E2E_JOBS   concurrent test processes (default: three quarters of the CPU
-#              count, at least 1, at most 24)
-#   E2E_RUN    a Go regexp (RE2, matched by the test binary's -test.list)
-#              over top-level test names (default: all)
+#   E2E_JOBS   concurrent test processes (default: three quarters of the CPU count, at least 1, at most 24)
+#   E2E_RUN    a Go regexp, RE2 syntax, over top-level test names (default: all)
 #   E2E_TAGS   go build tags of the test binary (default: none)
-#   E2E_LOGS   a directory that keeps every test's -v log and the verdict
-#              table (times: name, seconds, PASS|FAIL|SKIP) after the run
-#              (default: none — the work dir and its logs are removed);
-#              a red test's log is there before its FAIL line, for a caller
-#              that stops the run
-#   E2E_SKIP   an EXTENDED regexp (grep -E, not RE2) over top-level test
-#              names not to run (default: none), e.g. '^(TestA|TestB)$' — how
-#              a verification run excludes the failures it proved
-#              pre-existing; the trailer counts them as excluded and a
-#              complete run still reports every listed test (ran + excluded
-#              = listed); an invalid one is refused before anything builds
+#   E2E_LOGS   a directory that keeps every test's -v log and the verdict table (times: name, seconds, PASS|FAIL|SKIP);
+#              a red test's log is there before its FAIL line, for a caller that stops the run
+#   E2E_SKIP   an EXTENDED regexp (grep -E, not RE2) over top-level test names not to run (default: none); the trailer
+#              counts them as excluded, and an invalid one is refused before anything builds
 #
-# A test fails when its process exits non-zero or prints no top-level
-# PASS/SKIP verdict (-test.paniconexit0 keeps go test's guard against a
-# stray os.Exit(0)); its full -v output is printed and the exit status is 1.
-# `go test ./test/ -timeout 20m` still runs the package serially.
+# A test fails when its process exits non-zero or prints no top-level PASS/SKIP verdict (-test.paniconexit0 guards against a
+# stray os.Exit(0)).
 set -eu
 
 if [ -n "${E2E_SKIP:-}" ]; then
@@ -64,8 +41,7 @@ cache=${XDG_CACHE_HOME:-${HOME:-$work}/.cache}/polyforge/e2e-durations
 export GOWORK=off
 tags=${E2E_TAGS-}
 go test -c ${tags:+-tags "$tags"} -o "$work/e2e.test" ./test
-# the binaries a switch names (PF_UNDER_TEST, FAKEPI_BIN) are not built;
-# the harness links the given ones over these (test/engine_host_test.go)
+# A binary that PF_UNDER_TEST or FAKEPI_BIN names is not built: the harness links the given one over it.
 pkgs="./cmd/aihub"
 [ -n "${FAKEPI_BIN:-}" ] || pkgs="$pkgs ./test/fakepi"
 mkdir -p "$work/bin"
@@ -113,7 +89,7 @@ E2E_WORK=$work PFV1_PREBUILT_BINS=$work/bin xargs -P "$jobs" -n 1 sh -c '
 ' _ <"$work/queue"
 wall=$(($(date +%s) - start))
 
-# top-level verdict lines only ("--- PASS: TestX (1.23s)"; subtests are indented)
+# Top-level verdicts only: those of subtests are indented.
 cat "$work"/logs/*.log 2>/dev/null |
 	sed -En 's/^--- (PASS|FAIL|SKIP): (Test[^ ]*) \(([0-9.]*)s\)$/\2 \3 \1/p' >"$work/times"
 # failed: a non-zero exit, or exit 0 without a PASS/SKIP verdict line
@@ -146,7 +122,7 @@ if [ -n "$failed" ] || [ "$ran" -ne "$total" ]; then
 		echo "=== output of $name"
 		cat "$work/logs/$name.log"
 	done
-	# ran/listed: a complete run has ran + excluded = listed
+	# A complete run has ran + excluded = listed.
 	echo "FAIL	e2e	$ran/$listed tests ran$excl_note, failed: $(echo "$failed" | tr '\n' ' ')	${wall}s (E2E_JOBS=$jobs)"
 	exit 1
 fi

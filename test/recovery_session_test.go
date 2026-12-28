@@ -1,4 +1,4 @@
-// carries: packages/execution/src/guard/*, packages/execution/src/tools/*, apps/station/src/engine/connect.ts
+// carries: packages/execution/src/guard/*, packages/execution/src/tools/*, packages/execution/src/station/connect.ts
 
 package test
 
@@ -21,8 +21,7 @@ type recoveryEvent struct {
 	}
 }
 
-// Replay from sequence zero in this station's epoch so the first push
-// is observable even when it precedes the first test poll.
+// Replay from sequence zero in this station's epoch, so the first push is seen even when it precedes the first test poll.
 func recoveryEvents(t *testing.T, d *v1Daemon, topic string) []recoveryEvent {
 	t.Helper()
 	read := func(path string) []recoveryEvent {
@@ -106,8 +105,7 @@ func waitRecoveryStep(t *testing.T, dir, step string, bound time.Duration) {
 	})
 }
 
-// The Git carrier and dirty checkout must originate in the running step,
-// not a test-side copy of the worktree.
+// The Git carrier and the dirty checkout must originate in the running step, not in a test-side copy of the worktree.
 func recoveryFix(authored string) map[string]any {
 	cmd := `cd repos/demo-src && echo "$PF_WI_ID" > work.txt && git add work.txt && git -c user.name=fixture -c user.email=fixture@invalid commit -m fix`
 	if authored != "" {

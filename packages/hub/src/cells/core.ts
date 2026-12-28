@@ -1,13 +1,5 @@
-// core.ts — one Cell's own state as the Cell face keeps it. Go: the *Daemon fields the
-// Cell-face files read and write — drain.go (effectiveKey, connNotice, keyCheck), heartbeat.go
-// (hb), machineface.go (face), reload.go (lastAppliedFile, reloadStatus, execDisabled, maxConfigured,
-// CellMaxConcurrentJobs, commandPath) — and the runtime pieces they reach (d.rt, d.q, d.tasks, d.live, d.hub, …),
-// which the engine assembly (E6) owns and hands in as CellPorts.
-//
-// TS shape (F1 coding rules): the state is a plain class; Go's methods are functions over it in the file named after
-// the Go file (drain.ts, heartbeat.ts, machineface.ts, reload.ts, identity.ts, profiles.ts). Go's reloadMu/hb.mu/
-// mfaceMu/drainGate guard memory a goroutine shares; on one event loop a synchronous read-modify-write needs none.
-// reloadApplyMu (it is held across the reload's awaits) is the one lock kept: CellCore.applyLock.
+// One Cell's own state; the functions over it live in the files beside this one. A synchronous read-modify-write needs
+// no lock; a reload awaits, so it takes applyLock.
 
 import type { KeyObject } from 'node:crypto';
 import type { CallOptions, Forwarded } from '../aihub/index.ts';
@@ -18,179 +10,145 @@ import type { MachineKey } from './files.ts';
 import type { MachineFaceState } from './machineface.ts';
 import { AsyncLock } from './lock.ts';
 
-/** Go runtime.JobInfo's fields the Cell face reads (d.rt.List()). */
 export interface HubJob {
   workItem: string;
   project: string;
-  /** Go runtime.State: claiming, running, recovering, sealing, paused, … */
+  /** claiming, running, recovering, sealing, paused, … */
   state: string;
 }
 
-/** The Cell's AIHub client as the Cell face uses it (AihubClient satisfies it). The key never leaves it. */
+/** The key never leaves it. */
 export interface HubClient {
   heartbeat(req: api.MachineHeartbeat): Promise<api.MachineHeartbeatResult>;
-  /** GET /api/v1/me with this client's key (a candidate AIHub address's verification) */
+  /** verifies a candidate AIHub address with this client's key */
   me(): Promise<unknown>;
   forward(method: string, pathQuery: string, body: Uint8Array | null, contentType: string, opts?: CallOptions): Promise<Forwarded>;
   setAPIKey(key: string): void;
   setMachineIdentity(machineID: string, key: KeyObject): void;
 }
 
-/** The Cell's submit queue facts (Go d.q). */
 export interface HubQueue {
-  /** Go LenQueued: queued submits, a claim under way included */
+  /** a claim under way included */
   lenQueued(): number;
-  /** Go LenPending */
   lenPending(): number;
-  /** Go Idle: no queued or in-flight submit (one snapshot) */
+  /** no queued or in-flight submit */
   idle(): boolean;
-  /** Go MaxConcurrent */
   maxConcurrent(): number;
-  /** Go SetMaxConcurrent (throws its refusal) */
+  /** throws its refusal */
   setMaxConcurrent(n: number): void;
 }
 
-/** The Host's shared bounds a Cell's reload moves (Go cfg.HostSlots, cfg.HostSlots.tasks). */
 export interface HubHostSlots {
   max(): number;
   setMax(n: number): void;
   setTaskMax(n: number): void;
 }
 
-/** What the engine assembly (E6) hands one Cell's face: the runtime pieces Go's *Daemon held. */
 export interface HubPorts {
   publish?(topic: string, kind: 'hub.heartbeat', data: { last: string; operator: string }): void;
-  /** Go d.hub: the Cell's own client (its effective key, its machine identity) */
   hub: HubClient;
-  /**
-   * Go aihubclient.New(server, key): a one-off client for a candidate key's heartbeat (verifyKeyUser) or a candidate
-   * address's /me check (timeoutMs bounds it, else the client's default)
-   */
+  /** A one-off client to check a candidate key or address; timeoutMs unset = the client's default. */
   newHub(server: string, apiKey: string, timeoutMs?: number): HubClient;
-  /** Go d.live */
   live: LiveState;
-  /** Go d.rt.List() */
   jobs(): readonly HubJob[];
-  /** Go d.q */
   queue: HubQueue;
-  /** Go len(d.occupiedSlots()) */
   runningSlots(): number;
-  /** Go d.tasks.Summarize().Running */
   runningTasks(): number;
-  /** Go d.tasksHeld.Load(): admitted one-off tasks */
+  /** admitted one-off tasks */
   tasksHeld(): number;
-  /** Go d.modes.HeartbeatMode() */
   heartbeatMode(): string;
-  /** Go cfg.HostSlots (the TS station always hosts its Cells) */
   hostSlots: HubHostSlots;
-  /** Go d.verifyQ.SetLimits (the heavy-run admission) */
+  /** the heavy-run admission */
   setVerifyLimits(maxBars: number): void;
-  /** the Host pause's refusal, null when the Host is not paused */
+  /** null when the Host is not paused */
   hostPauseRefusal(): Error | null;
-  /** Go cfg.LoadFile: this Cell's file config (the Host file over a named Cell's) — throws its refusal */
+  /** the Host file over a named Cell's; throws its refusal */
   loadFile(): RuntimeConfig;
-  /** Go cfg.CrossCellConflict: why proposed conflicts with another serving Cell's live mapping ("" = none) */
+  /** why proposed conflicts with another serving Cell's live mapping ("" = none) */
   crossHubConflict(proposed: Plan): string;
   reconcileMapping(): Promise<void>;
   /**
-   * Whether the lane project's work item is bound to declares `exclusive: true` in this host's lane set (false when
-   * it does not resolve). A bind writes no pin: the first claim pins the lane on the host that runs it.
+   * Whether the lane is `exclusive: true` in this host's lane set (false when it does not resolve). A bind writes no
+   * pin: the first claim pins the lane on the host that runs it.
    */
   laneExclusive(project: string, lane: string): Promise<boolean>;
-  /** the heartbeat's live jobs: this Cell's GET /status rows projected */
   liveJobs(): Promise<api.MachineLiveJob[]>;
-  /** the heartbeat's live slots: this Cell's job ceiling, held and pending slots, its task limit and running tasks */
   liveSlots(): Promise<api.MachineLiveSlots>;
-  /** the capability ids this host's checks found (the live summary's) */
+  /** the capability ids this host's checks found */
   liveCapabilities(): string[];
-  /** Go applyHeartbeat's `go d.queryLoop(d.runCtx)`: the machine face became available (the connection starts its inboxLoop) */
+  /** the machine face became available: the connection starts its inbox loop */
   startQueries(): void;
-  /** the daemon log (Go fmt.Fprintf(os.Stderr, …)); one line, no newline */
+  /** one line, no newline */
   log(line: string): void;
-  /** the profile of another serving Cell of this Host whose AIHub address normalizes to server ("" = none) */
+  /** the profile of another serving Cell on this AIHub address, normalized ("" = none) */
   serverHolder(server: string): string;
   /**
-   * has the Host stop this Cell and start it again from its file (an AIHub address change, once idle): the server is
-   * captured at assembly by the hub client, the heartbeat and the git remote, so a fresh runtime takes the new one.
-   * Returns at once; the Host runs it after the caller's turn
+   * Restarts this Cell from its file for an AIHub address change: the hub client, the heartbeat and the git remote
+   * captured the server at assembly. Returns at once; the Host runs it after the caller's turn.
    */
   reinstall(cause: string): void;
 }
 
-/** Go keyCheckMemo: one successful identity check (the digest of server and key, never the key). */
+/** digest covers server and key, never the key itself. */
 export interface KeyCheckMemo {
   digest: string;
   user: string;
   atMs: number;
 }
 
-/** Go heartbeatState. */
 export interface HeartbeatState {
   /** "ok", "error: …", "" before the first beat */
   last: string;
-  /** the Hub user the hub answered for this Cell's credential */
+  /** the user AIHub answered for this Cell's credential */
   operator: string;
-  /** the last Hub failure, "" after the next success */
+  /** "" after the next success */
   degraded: string;
-  /** a Hub-user mismatch a heartbeat revealed (sticky) */
+  /** a Hub-user mismatch; sticky */
   identity: string;
-  /** the last receipt's telemetry_version (0 = none: an AIHub that takes no live summary, or no receipt yet) */
+  /** the last receipt's telemetry_version (0 = AIHub takes no live summary, or no receipt yet) */
   telemetry: number;
-  /** the (state, step, question) key of the live summary the last beat carried; null = none carried yet */
+  /** of the live summary the last beat carried; null = none carried yet */
   liveKey: string | null;
 }
 
-/** The live summary's early-beat timing (heartbeat.ts; tests shorten it). */
 export interface LiveTiming {
-  /** a change is sent this long after it was seen, and never sooner than this long after the previous beat */
+  /** sent this long after a change was seen, and never sooner than this after the previous beat */
   debounceMs: number;
-  /** how often the loop reads the live key between beats */
   watchEveryMs: number;
 }
 
-/** CellCore's construction: the assembled Cell's config (Go Config fields) and its ports. */
 export interface HubCoreOptions {
-  /** Go cfg.Profile */
   profile: string;
-  /** Go cfg.ConfigPath: the Cell's file */
   configPath: string;
-  /** Go cfg.DataDir: cells/<profile> */
+  /** cells/<profile> */
   dataDir: string;
-  /** Go cfg.Server as configured */
   server: string;
-  /** Go cfg.MachineID */
   machineID: string;
-  /** Go cfg.Launcher */
   launcher: string;
-  /** Go cfg.HeartbeatEvery (≤ 0 = disabled) */
+  /** ≤ 0 = disabled */
   heartbeatEveryMs: number;
   defaultHeartbeatMs?: number;
-  /** Go cfg.WorkflowsDir: the built-in lanes ("" = none) */
+  /** the built-in lanes ("" = none) */
   workflowsDir: string;
-  /** Go cfg.FlagPinned: keys an explicit launch flag pins */
+  /** keys an explicit launch flag pins */
   flagPinned?: ReadonlySet<string>;
-  /** Go cfg.StartupFile: the file-only baseline the Cell started from */
+  /** the file-only baseline the Cell started from */
   startupFile: RuntimeConfig;
-  /** Go cfg.APIKey after assembly: the effective credential */
+  /** the effective credential */
   apiKey: string;
-  /** a verified AIHub address change waiting for the Cell to go idle ("" = none; assembleCellIdentity) */
+  /** a verified AIHub address change waiting for the Cell to go idle ("" = none) */
   pendingServer?: string;
-  /** Go cfg.FileAPIKey: a file credential differing from the effective one ("" = none) */
+  /** a file credential that differs from the effective one ("" = none) */
   fileAPIKey: string;
-  /** Go cfg.ExecutionDisabled at assembly ("" = open) */
+  /** "" = open */
   execDisabled: string;
-  /** Go cfg.CellMaxConcurrentJobs */
   hubMaxConcurrentJobs: number;
-  /** Go d.maxConfigured at start */
   maxConfigured: number;
-  /** Go cfg.Daemon.CommandPath at start */
   commandPath: string;
-  /** the face state at start (initialFace) */
   face: MachineFaceState;
   ports: HubPorts;
 }
 
-/** One Cell's face state (see the file header). */
 export class HubCore {
   readonly profile: string;
   readonly configPath: string;
@@ -206,39 +164,28 @@ export class HubCore {
   readonly fileAPIKey: string;
   readonly ports: HubPorts;
 
-  /** Go d.machineKey / d.publicKeyB64 (set once the Cell's Run loaded it: setMachineKey) */
+  /** null until the Cell's run loaded it (setMachineKey) */
   machineKey: MachineKey | null = null;
-  /** Go d.effectiveKey */
   effectiveKey: string;
-  /** the AIHub address (normalized) the Cell moves to once idle ("" = none) */
+  /** normalized; taken once the Cell is idle ("" = none) */
   pendingServer: string;
-  /** the address change was written and the Host is restarting this Cell: admissions stay refused until it stops */
+  /** the Host is restarting this Cell on the new address: admissions stay refused until it stops */
   serverSwitching = false;
-  /** Go d.connNotice */
   connNotice = '';
-  /** Go d.keyCheck */
   keyCheck: KeyCheckMemo | null = null;
-  /** Go d.hb */
   readonly hb: HeartbeatState = { last: '', operator: '', degraded: '', identity: '', telemetry: 0, liveKey: null };
-  /** Asks the running heartbeat loop for one immediate beat outside the failure backoff (unset when it stops). */
+  /** One immediate beat outside the failure backoff; unset while the loop is stopped. */
   rebeat?: () => void;
-  /** the live summary's early-beat timing (ARCH-TELEMETRY §2.2: 5 s; the key read every 2 s) */
   liveTiming: LiveTiming = { debounceMs: 5_000, watchEveryMs: 2_000 };
-  /** Go d.face */
   face: MachineFaceState;
-  /** Go d.execDisabled */
   execDisabled: string;
-  /** Go d.cfg.CellMaxConcurrentJobs (as last applied) */
+  /** as last applied */
   hubMaxConcurrentJobs: number;
-  /** Go d.maxConfigured */
   maxConfigured: number;
-  /** Go d.commandPath */
   commandPath: string;
-  /** Go d.lastAppliedFile */
   lastAppliedFile: RuntimeConfig;
-  /** Go d.reloadStatus (GET /status's reload block) */
   reloadStatus: cli.ReloadStatus;
-  /** Go d.reloadApplyMu: serializes a reload, adoptFileKey and the connection switch */
+  /** serializes a reload, adoptFileKey and the connection switch */
   readonly applyLock = new AsyncLock();
 
   constructor(opts: HubCoreOptions) {
@@ -255,7 +202,6 @@ export class HubCore {
     this.startupFile = opts.startupFile;
     this.fileAPIKey = opts.fileAPIKey;
     this.ports = opts.ports;
-    // Go daemon.go New :877-889
     this.effectiveKey = opts.apiKey;
     this.pendingServer = opts.pendingServer ?? '';
     this.face = opts.face;
@@ -268,7 +214,6 @@ export class HubCore {
   }
 }
 
-/** Go daemon.go:1059-1068: the Cell's machine key is loaded; its hub client signs with it. */
 export function setMachineKey(core: HubCore, mk: MachineKey): void {
   core.machineKey = mk;
   core.ports.hub.setMachineIdentity(core.machineID, mk.key);

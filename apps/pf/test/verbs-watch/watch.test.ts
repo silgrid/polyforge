@@ -1,8 +1,6 @@
 import { contextWork } from '@polyforge/execution';
 import { checkVersionTicket, milestoneAfterCutoff } from '@polyforge/host';
 const workCalls = contextWork({ versionCheck: checkVersionTicket, cutoff: milestoneAfterCutoff });
-// watch.test.ts — `pf watch`'s ops over a fake EngineTransport and its human
-// faces the goldens do not reach (artifact, transcript paging).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,7 +14,6 @@ import { fakeStation, runPf } from '../helpers.ts';
 
 const T = { timeout: 15_000 };
 
-/** An OpContext whose engine records the requests and answers body. */
 function opCtx(body: string, status = 200): { ctx: OpContext; seen: EngineRequest[] } {
   const seen: EngineRequest[] = [];
   const ctx: OpContext = {

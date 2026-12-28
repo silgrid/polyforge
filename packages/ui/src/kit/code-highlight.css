@@ -1,5 +1,4 @@
-/* Token colours for code-highlight.ts (refractor/Prism class names). Theme variables only, so light and dark both read.
-   Wrap highlighted nodes in an element with class code-highlight. */
+/* The class names are refractor's (Prism). Theme variables only, so light and dark both read. */
 .code-highlight .token.comment,
 .code-highlight .token.prolog,
 .code-highlight .token.doctype,

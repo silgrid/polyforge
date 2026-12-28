@@ -1,18 +1,9 @@
 #!/bin/bash
-# Rebuild a new distribution VM's channel from the mirror (B6; plan v1 §9.2 `--restore-from-mirror`). The
-# mirror (the release config's PF_RELEASE_MIRROR/root, the same pf-channel root the VM serves) equals the VM after
-# every publish, so a lost VM comes back from it: a new machine, vm/provision.sh, this script, vm/vm-check.sh, then
-# the DNS records (PROVISION.md: Rebuild from the mirror).
-#  1. root's ssh with the pinned host key (vm/lib/root-ssh.sh); the VM's pf-channel, pf-channel-ssh and
-#     pf-vm-selfcheck are the kit's (else run vm/provision.sh first);
-#  2. the mirror is clean (`pf-channel status --json --verify` there: lock free, no file differs from its ledger or
-#     is missing from it, no unknown file): a broken mirror is not copied;
-#  3. the VM is fresh (files/remote-restore.sh check: empty ledger, no channel file): a rebuild never overwrites a
-#     channel, there is no --force;
-#  4. a tar of the mirror's dl/channels, dl/keys, site, pointers, latest and ledger.tsv over that ssh into
-#     remote-restore.sh restore (owner the publishing account, files 0444, the ledger append-only again);
-#  5. the VM's `pf-channel status --json --verify` equals the mirror's: each channel's pointers, files (sha256, size)
-#     and unknown files, the site and key files, the latest aliases, the ledger's sha256. Exit 0 only then.
+# Rebuilds a new distribution VM's channel from the mirror, which equals the VM after every publish: a new machine, vm/provision.sh,
+# this script, vm/vm-check.sh, then the DNS records (PROVISION.md: Rebuild from the mirror). It copies only
+#  - from a clean mirror (`pf-channel status --json --verify`: a broken one is not copied),
+#  - onto a fresh VM (empty ledger, no channel file): a rebuild never overwrites a channel and there is no --force,
+# and exits 0 only when the VM's verified status then equals the mirror's.
 # Usage: vm/restore-from-mirror.sh [--dry-run]   (--dry-run: steps 1–3 and what would be copied; nothing written)
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -52,7 +43,7 @@ parts=()
 for p in dl/channels dl/keys site pointers latest ledger.tsv; do [ -e "$MIRROR_ROOT/$p" ] && parts+=("$p"); done
 echo "mirror $MIRROR_ROOT: clean; $(cd "$MIRROR_ROOT" && find "${parts[@]}" -type f | wc -l) files, $(cd "$MIRROR_ROOT" && du -sb "${parts[@]}" | awk '{ s += $1 } END { print s }') bytes in ${parts[*]}"
 
-# 3. the VM is fresh; remote-restore.sh is uploaded each time (root's home on the VM: the VM's path, not this machine's)
+# 3. the VM is fresh; root's home below is the VM's path, not this machine's
 vm_root_home=/root
 remote=$vm_root_home/pf-restore
 "${ssh_root[@]}" "install -d -m 0700 $remote && cat > $remote/remote-restore.sh" < "$here/files/remote-restore.sh"

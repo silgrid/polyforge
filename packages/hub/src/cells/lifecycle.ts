@@ -10,7 +10,6 @@ import { hubStarted } from './identity.ts';
 import type { HubEntry, HubRegistry } from './registry.ts';
 import { hubPlan, heldWork, reloadConfig } from './reload.ts';
 
-/** Go machineIDConflict: why a Cell sharing its machine id is invalid. */
 export function machineIDConflict(profile: string, id: string, holders: readonly string[]): string {
   return `machine id ${diagnosticString(id)} is shared by the Cells ${holders.join(', ')} — every Cell needs its own (its step and task processes are told apart by it): set a distinct machine_id in [hub.${profile}] and delete that Cell's daemon-id file (${['cells', profile, 'daemon-id'].join('/')}; it already holds the shared id), then repair the Cell`;
 }
@@ -45,7 +44,7 @@ async function applyLocked(reg: HubRegistry, profile: string): Promise<cli.Confi
       `unknown profile ${q}: no [hub.${profile}] in ${reg.hostPath} — add the Cell in the host page's 设置 › AIHub first`,
     );
   }
-  // a serving Cell's reload judges a changed server itself (drain.ts checkServerChange)
+  // a serving Cell's reload judges a changed server itself (checkServerChange)
   if (e === undefined || e.hub === null) {
     const why = await identityMismatch(profile, reg.hubDataDir(profile), c.server);
     if (why !== '' && !(await registeredServer(reg.hubDataDir(profile), c.server))) throw conflict(why);
@@ -97,7 +96,7 @@ async function applyLocked(reg: HubRegistry, profile: string): Promise<cli.Confi
   return { outcomes: [{ key: 'cell ' + profile, status: 'applied', detail: 'the Cell serves (no Host restart)' }] };
 }
 
-/** server (normalized) is the address change registered in dir: the assembly resumes it (identity.ts). */
+/** The normalized server is the address change registered in dir: the assembly resumes it. */
 async function registeredServer(dir: string, server: string): Promise<boolean> {
   let norm: string;
   try {
@@ -108,7 +107,7 @@ async function registeredServer(dir: string, server: string): Promise<boolean> {
   return ((await readEffective(dir))?.pendingServer ?? '') === norm;
 }
 
-/** Go removeLocked: stops a Cell that holds no work and keeps its state dir (the caller holds reg.lifeLock). */
+/** Keeps the state dir. The caller holds reg.lifeLock. */
 export async function removeLocked(reg: HubRegistry, profile: string): Promise<void> {
   if (profile === DefaultProfile) {
     throw new PfError(ERROR_CODES.ErrDaemonBadInput, "the default Cell cannot be removed (it is the Host file's own Cell)");

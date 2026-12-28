@@ -5,7 +5,7 @@ import { HttpError, json, readJson } from '../http.ts';
 import type { Connected, StationServices } from '../services.ts';
 import type { PageBindings } from './page.ts';
 
-/** This host's settings of a project for the project page: any of the station's logged-in users reads and writes them. */
+/** Any of the station's logged-in users reads and writes them. */
 export function projectSettingsPages(services: StationServices, configPath: string): PageBindings {
   function connection(hub: string): Connected {
     const found = services.hubs.get(hub);

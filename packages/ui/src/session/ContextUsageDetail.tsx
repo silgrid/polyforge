@@ -9,7 +9,7 @@ const share = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFraction
 const usagePercent = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFractionDigits: 2 });
 const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 4 });
 
-/** Claude's `/context` categories by id; an id not listed keeps the name Claude gave it. */
+/** An id not listed keeps the name Claude gave it. */
 const categoryNames: Record<string, string> = {
   system_prompt: '系统提示', system_tools: '系统工具', mcp_tools: 'MCP 工具', mcp_instructions: 'MCP 说明',
   custom_agents: '自定义 Agent', memory_files: '记忆文件', skills: '技能', messages: '消息',
@@ -35,11 +35,7 @@ function Categories({ rows, contextWindow, titleId }: { rows: UsageCategory[]; c
   </section>;
 }
 
-/**
- * The usage popover's content : used / window with the auto-compaction mark,
- * the room left before auto-compaction, Claude's estimated breakdown and the session's running totals. A part the
- * workstation did not report is left out, never shown as unknown.
- */
+/** A part the workstation did not report is left out, never shown as unknown. */
 export function ContextUsageDetail({ usage, harness, titleId }: { usage?: ContextUsage; harness: Session['harness']; titleId: string }) {
   const label = harnessLabel(harness);
   const { usedTokens, contextWindow, stats } = usage ?? {};

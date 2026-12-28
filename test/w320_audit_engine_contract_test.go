@@ -22,8 +22,6 @@ func w320aeAudits(r stepPlan) []planCommand {
 	return out
 }
 
-// w320aeRequireAudit asserts the report ends in exactly one audit command of
-// the documented shape.
 func w320aeRequireAudit(t *testing.T, label string, r stepPlan, wantCmd string) {
 	t.Helper()
 	audits := w320aeAudits(r)
@@ -44,9 +42,6 @@ func w320aeRequireNoAudit(t *testing.T, label string, r stepPlan) {
 	}
 }
 
-// TestAuditEngineGoWithNpmTree: a Go repository with npm lockfiles under
-// subdirectories gets `--go --npm <dir>...` (sorted, node_modules/ skipped),
-// in the JSON report and the line report alike, on the full tier only.
 func TestAuditEngineGoWithNpmTree(t *testing.T) {
 	files := w25e2eGoModule("fixture.test/w320")
 	files["tools/audit-deps"] = ""
@@ -58,9 +53,7 @@ func TestAuditEngineGoWithNpmTree(t *testing.T) {
 	want := w320AuditCmd(" --go --npm 'tools/site' --npm 'webui'")
 	w320aeRequireAudit(t, "Go + npm trees, --full", projectPlan(t, dir, "origin/main", "full"), want)
 
-	// The scoped tier (empty diff here) carries no audit.
 	w320aeRequireNoAudit(t, "scoped", projectPlan(t, dir, "origin/main", "light"))
-	// A change that forces full carries it.
 	w25e2eWrite(t, dir, "go.mod", "module fixture.test/w320\n\ngo 1.22\n")
 	w25e2eCommit(t, dir, "change go.mod")
 	r := projectPlan(t, dir, "origin/main", "light")
@@ -74,9 +67,7 @@ func TestAuditEngineGoWithNpmTree(t *testing.T) {
 	w320aeRequireAudit(t, "exclude= present", projectPlan(t, dir, "origin/main", "full"), want)
 }
 
-// TestAuditEngineNpmTrees: an npm repository with a root and a nested
-// lockfile gets `--npm '.' --npm 'demo'`; an npm repository with no lockfile
-// gets no audit (the lockfile is the audited tree).
+// The lockfile is the audited tree: without one there is no audit.
 func TestAuditEngineNpmTrees(t *testing.T) {
 	files := map[string]string{
 		"package.json":           "{\n  \"name\": \"w320-npm\",\n  \"scripts\": {\"lint\": \"eslint .\"}\n}\n",
@@ -95,9 +86,6 @@ func TestAuditEngineNpmTrees(t *testing.T) {
 	w320aeRequireNoAudit(t, "npm without a lockfile", projectPlan(t, bare, "origin/main", "full"))
 }
 
-// TestAuditEngineNoAnalyzer: stack=none, an unsupported tree and an
-// ambiguous one report no audit even with a lockfile present; a docs-only
-// fast plan never carries it either.
 func TestAuditEngineNoAnalyzer(t *testing.T) {
 	lock := "{\"lockfileVersion\":3}\n"
 	none, _ := w25e2eFixture(t, map[string]string{
@@ -125,14 +113,8 @@ func TestAuditEngineNoAnalyzer(t *testing.T) {
 	w320aeRequireNoAudit(t, "a docs-only fast plan", projectPlan(t, ddir, "origin/main", "fast"))
 }
 
-// TestAuditEngineDeclaredLevel: the one conf key that reaches the audit
-// gate is audit_prod_level, and it only tightens. A declared moderate or low
-// appends --npm-prod-level <level> to the engine's audit command, after the
-// surfaces and before the ledger; without the key — and for every value that
-// does not tighten (empty, high, critical, garbage) — the command stays
-// byte-identical, so a repository that declares nothing is unaffected; a
-// second declaration is diagnosed and ignored, the first valid one wins
-// (AC1: the integrate lane's full gate runs exactly this command).
+// audit_prod_level only tightens: moderate or low is passed on; any other value is diagnosed and leaves the
+// command unchanged. The first valid declaration wins.
 func TestAuditEngineDeclaredLevel(t *testing.T) {
 	files := w25e2eGoModule("fixture.test/w320lvl")
 	files["tools/audit-deps"] = ""
@@ -147,7 +129,6 @@ func TestAuditEngineDeclaredLevel(t *testing.T) {
 			w320AuditCmd(base)+" --npm-prod-level "+level)
 	}
 
-	// Undeclared and every non-tightening value: byte-identical, diagnosed.
 	wantPlain := w320AuditCmd(base)
 	cases := []struct {
 		name, conf string
@@ -166,7 +147,6 @@ func TestAuditEngineDeclaredLevel(t *testing.T) {
 		r := projectPlan(t, dir, "origin/main", "full")
 		want := wantPlain
 		if c.name == "a second one" {
-			// the first declaration wins, exactly as every other single key
 			want = w320AuditCmd(base) + " --npm-prod-level moderate"
 		}
 		w320aeRequireAudit(t, c.name, r, want)
@@ -176,9 +156,7 @@ func TestAuditEngineDeclaredLevel(t *testing.T) {
 	}
 }
 
-// TestAuditEngineConfCannotReach: a conf full_command= replacement keeps
-// the audit as the last command; a check named audit or audit-* is diagnosed
-// and ignored; a check_* line naming audit binds nothing to it.
+// No conf line may remove, replace or bind to the audit, which stays the last command.
 func TestAuditEngineConfCannotReach(t *testing.T) {
 	files := w25e2eGoModule("fixture.test/w320conf")
 	files["tools/audit-deps"] = ""
@@ -214,9 +192,8 @@ func TestAuditEngineConfCannotReach(t *testing.T) {
 	}
 }
 
-// TestAuditEngineSelection: an opted-in repository's carries selection
-// replaces the full e2e tail, never the audit; full_commands (the bar a
-// delivery re-runs) ends in it too.
+// A carries selection replaces the full e2e tail, never the audit; full_commands, which a delivery re-runs,
+// ends in it too.
 func TestAuditEngineSelection(t *testing.T) {
 	files := w260SelNpmFiles()
 	files["tools/audit-deps"] = ""
@@ -261,9 +238,7 @@ func w320aeRunPlanned(t *testing.T, top, nestedRel, planned string) (string, int
 	return errb.String(), code
 }
 
-// w320LevelOf answers the audit_prod_level an engine root's conf declares,
-// as the audit-command suffix it produces ("" when undeclared or unreadable)
-// — a report of a tree built from a conf that declares a level carries it.
+// The declared level as the suffix it puts on the audit command, "" when undeclared.
 func w320LevelOf(t *testing.T, engineRoot string) string {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(engineRoot, ".polyforge", "verify-scope.conf"))
@@ -278,27 +253,15 @@ func w320LevelOf(t *testing.T, engineRoot string) string {
 	return ""
 }
 
-// w320aeShippedLevel answers the shipped conf's declared audit_prod_level
-// as the audit-command suffix it produces ("" when undeclared): a fixture
-// built from the repository's own conf expects exactly what that conf
-// declares (the repository declares moderate).
+// A fixture built from the repository's own conf expects the level that conf declares.
 func w320aeShippedLevel(t *testing.T) string {
 	t.Helper()
 	return w320LevelOf(t, w25e2eRoot(t))
 }
 
-// TestAuditEngineNestedRootReadsTopLedger: at a nested engine root (a
-// subdirectory with its own conf, whose commands run behind `cd <root> &&`)
-// the audit reads the repository's one exemption ledger, at the top of the
-// git work tree: the engine passes it as --ledger relative to the nested
-// root (one ../ per segment, so the same command reads a baseline work
-// tree's ledger too), while the top's own audit stays byte-identical (its
-// default path already is the top's ledger). The real trigger is a change to
-// the nested package manifest: the nested root's light report falls back to
-// full and its full plan, the audit included, runs. Run as planned, the
-// command honours a row of the top's ledger; with the top's ledger absent
-// nothing is exempt, and a ledger under the nested root is not the
-// repository's.
+// A nested root's audit reads the one ledger at the top of the work tree, given relative to the nested root so
+// the same command also reads a baseline work tree's ledger. The top's own audit needs no --ledger: its default
+// path is that file.
 func TestAuditEngineNestedRootReadsTopLedger(t *testing.T) {
 	lock := "{\"lockfileVersion\":3}\n"
 	files := w366Files(t)
@@ -319,7 +282,6 @@ func TestAuditEngineNestedRootReadsTopLedger(t *testing.T) {
 
 	nested := filepath.Join(dir, "pi-web")
 
-	// The trigger: a nested manifest change makes the nested light report full.
 	w25e2eWrite(t, dir, "pi-web/package.json",
 		"{\n  \"name\": \"w366-nested\",\n  \"scripts\": {\"lint\": \"eslint .\", \"test:e2e:all\": \"node e2e/all.mjs\", \"x\": \"true\"}\n}\n")
 	w25e2eWrite(t, dir, "tools/site/package.json", `{"name":"updated"}`)
@@ -330,7 +292,6 @@ func TestAuditEngineNestedRootReadsTopLedger(t *testing.T) {
 	}
 	planned := r.Commands[len(r.Commands)-1].script()
 
-	// Run as planned: the top's row exempts the finding in both nested trees.
 	errb, code := w320aeRunPlanned(t, dir, "pi-web", planned)
 	if code != 0 || strings.Contains(errb, "finding:") || strings.Contains(errb, "ledger-") || strings.Contains(errb, "stale:") {
 		t.Fatalf("the nested audit %q must honour the top's ledger row (exit 0, no finding:): exit %d\n%s", planned, code, errb)
@@ -341,12 +302,10 @@ func TestAuditEngineNestedRootReadsTopLedger(t *testing.T) {
 	w320aeRequireAudit(t, "tools/site/, --full", projectPlan(t, filepath.Join(dir, "tools", "site"), "origin/main", "full"),
 		"sh ../../tools/audit-deps --npm '.' --ledger '../../.polyforge/audit-exemptions.conf'")
 
-	// The top: unchanged, no --ledger.
 	w320aeRequireAudit(t, "the top, --full", projectPlan(t, dir, "origin/main", "full"),
 		w320AuditCmd(" --go --npm 'pi-web' --npm 'pi-web/demo' --npm 'tools/site'")+w320aeShippedLevel(t))
 
-	// The top's ledger absent: nothing is exempt, and a ledger under the
-	// nested root is not the repository's.
+	// A ledger under the nested root is not the repository's, so nothing is exempt.
 	if err := os.Remove(filepath.Join(dir, ".polyforge", "audit-exemptions.conf")); err != nil {
 		t.Fatal(err)
 	}

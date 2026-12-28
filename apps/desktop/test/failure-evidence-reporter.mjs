@@ -1,16 +1,14 @@
-// Playwright reporter: the evidence of a failed test in one place (README「失败证据」). Next to Playwright's own trace.zip,
-// test-failed-*.png, video.webm and error-context.md in the test's output directory it writes
+// Playwright reporter: next to Playwright's own evidence of a failed test (README「失败证据」) it writes
 //   console.log          every browser console message and page error of the test, from trace.zip (all its contexts)
 //   fixture-server.log   the requests its fixture server got while the test ran (test/serve-fixture.mjs, CLIENT_FIXTURE_LOG)
 // and, at the end of the run, <outputDir>/failure-index.json: one row per failed test with its directory and files.
-// Each parallel slot has a fixture server of its own (playwright.config.ts): CLIENT_FIXTURE_LOGS lists their logs, slot i at
-// entry i, path.delimiter between (a reporter option { fixtureLogs } wins). A test's slice is its slot's log
-// (result.parallelIndex) from the test's start to its end: exact, one test at a time runs on a slot.
+// Each parallel slot has a fixture server of its own: CLIENT_FIXTURE_LOGS lists their logs, slot i at entry i,
+// path.delimiter between. One test at a time runs on a slot, so its log from the test's start to its end is that test's.
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join, relative } from 'node:path';
 import { inflateRawSync } from 'node:zlib';
 
-/** The files of a zip whose names pass `keep`, inflated (stored and deflate only, as Playwright writes them). */
+/** The entries whose names pass `keep`, inflated: stored and deflate only, as Playwright writes them. */
 export function readZip(buffer, keep = () => true) {
   let end = buffer.length - 22;
   while (end >= 0 && buffer.readUInt32LE(end) !== 0x06054b50) end--;
@@ -40,7 +38,7 @@ export function readZip(buffer, keep = () => true) {
 
 const where = location => location?.url ? ` (${location.url}:${(location.lineNumber ?? location.line ?? 0) + 1})` : '';
 
-/** The console messages and page errors of a Playwright trace.zip as text lines, in time order per context. */
+/** In time order per context. */
 export function traceConsole(zip) {
   const traces = readZip(zip, name => /^(\d+-)?trace\.trace$/.test(name));
   const rows = [];
@@ -75,7 +73,7 @@ export default class FailureEvidence {
     this.outputDir = config.projects[0]?.outputDir ?? join(config.rootDir, 'test-results');
   }
 
-  /** The fixture log of the slot a test runs on (a result without parallelIndex: slot 0). */
+  /** A result without parallelIndex ran on slot 0. */
   fixtureLog(result) {
     return this.fixtureLogs[result?.parallelIndex ?? 0];
   }

@@ -1,9 +1,3 @@
-// run.test.ts — the kernel's own red/green slices (TS-SPLIT §4 C0): with
-// the station socket missing a business call answers the DAEMON-410
-// envelope (station wording, interface.md §2); inside a step every
-// non-step verb is refused before any wire call; a task's verbs, --profile
-// in a step, the version face.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { envelopeLine } from '@polyforge/contract/host';

@@ -12,8 +12,8 @@ import { OpenWebTabContext } from './web-tab-context.ts';
 import type { OpenWebTab } from './web-tab-context.ts';
 
 /**
- * Opens a reply's file in the files panel; none outside a session's messages (a file's own Markdown preview, say).
- * `apart`: a www/ page goes to a page of its own rather than a 网页 tab.
+ * None outside a session's messages (a file's own Markdown preview, say). `apart`: a www/ page goes to a page of its
+ * own rather than a 网页 tab.
  */
 type OpenFileLink = (target: FileLinkTarget, apart?: boolean) => void;
 const FileLinkContext = createContext<OpenFileLink | undefined>(undefined);
@@ -22,24 +22,20 @@ export const useFileLinkOpen = () => useContext(FileLinkContext);
 
 const apart = (event: MouseEvent) => event.metaKey || event.ctrlKey || event.shiftKey;
 
-/** A reply's file path (SafeSessionMarkdown.tsx): link-coloured, a button that opens it in the files panel. */
 export function FileLinkButton({ target, open, children }: { target: FileLinkTarget; open: OpenFileLink; children: ReactNode }) {
   const name = fileLinkName(target);
   return <button type="button" className="session-file-link" aria-label={name} title={name} onClick={event => open(target, apart(event))}>
     {children}</button>;
 }
 
-/**
- * After a web link to a repository's file (file-link.ts fileLinkFromWebUrl): a small icon that opens the workspace's copy
- * in the files panel; the link itself still opens the page.
- */
+/** Beside a web link to a repository's file (file-link.ts fileLinkFromWebUrl): the link itself still opens the page. */
 export function FileLinkIcon({ target, open }: { target: FileLinkTarget; open: OpenFileLink }) {
   const name = fileLinkName(target);
   return <button type="button" className="session-file-link-icon" aria-label={name} title={name} onClick={event => open(target, apart(event))}>
     <SessionIcon name="file" /></button>;
 }
 
-/** The host's file-search route (packages/files/src/files.ts searchSessionFiles). */
+/** packages/files/src/files.ts searchSessionFiles. */
 async function searchFiles(sessionId: string, path: string, signal: AbortSignal): Promise<FileSearchResult> {
   const { ok, status, body } = await readSessionRoute(sessionId, 'file-search', path, signal);
   if (status === 404) return { error: '主机上已没有这个会话。' };
@@ -48,8 +44,8 @@ async function searchFiles(sessionId: string, path: string, signal: AbortSignal)
 }
 
 /**
- * The host's workspace-search (files.ts searchWorkspaces, FILELINK2): an absolute path's registered workspace, or a
- * relative path in the host's other workspaces.
+ * files.ts searchWorkspaces: an absolute path's registered workspace, or a relative path in the host's other
+ * workspaces.
  */
 async function searchWorkspaces(sessionId: string, path: string, signal: AbortSignal): Promise<WorkspaceSearchResult> {
   const { ok, status, body } = await readSessionRoute(sessionId, 'workspace-search', path, signal);
@@ -65,17 +61,16 @@ type Notice =
   | { kind: 'message'; text: string }
   | { kind: 'choose'; target: FileLinkTarget; matches: FileMatch[]; truncated: boolean };
 
-/** A superseded click's further opens: nothing happens, and its outcome is not shown. */
+/** For a superseded click's further opens: its outcome is not shown. */
 const superseded: OpenInFilesResult = { ok: false, reason: 'no-session', message: '' };
 
 /**
- * A session's file links: `open` for its replies, and the notice its click may leave above the composer — the search under
- * way, the files to choose from, or why nothing opened. A newer click replaces an older one still being resolved. No
- * `open` (paths stay text, as before) outside the App, which has no files panel.
+ * A newer click replaces an older one still being resolved. No `open` (paths stay text) outside the App, which has no
+ * files panel.
  */
 export function useFileLinks(session: { id: string; cwd: string; workspace: string | null }) {
   const openInFiles = useOpenInFiles();
-  // Read at the click: the page's function is another one with every render, and `open` stays the same for the replies.
+  // Read at the click: the page's function changes with every render, and `open` stays the same for the replies.
   const webTab = useRef<OpenWebTab>(undefined);
   webTab.current = useContext(OpenWebTabContext);
   const [notice, setNotice] = useState<Notice>();
@@ -90,15 +85,15 @@ export function useFileLinks(session: { id: string; cwd: string; workspace: stri
     search.current?.abort();
     const controller = search.current = new AbortController();
     /**
-     * A workspace's static page (www/): in a 网页 tab where the page has them, else in a page of its own through the
-     * page's own host, which sends the browser on to its preview origin (packages/files/src/www.ts).
+     * A page of its own goes through the page's own host, which sends the browser on to its preview origin
+     * (packages/files/src/www.ts).
      */
     const openPage = (href: string) => {
       if (webTab.current && !apart && previewTarget(href)) webTab.current(href);
       else window.open(href, '_blank', 'noopener,noreferrer');
     };
     setNotice(undefined);
-    // Opened within the click itself where it can be, so no popup blocker takes it for a script's window.
+    // Within the click itself where it can be, so no popup blocker takes it for a script's window.
     const own = ownWwwAddress({ sessionId: id, cwd, root }, target.path);
     if (own) return openPage(own);
     void resolveFileLink({ sessionId: id, cwd, root }, target, {
@@ -138,10 +133,6 @@ export function useFileLinks(session: { id: string; cwd: string; workspace: stri
   return { open, notice: view };
 }
 
-/**
- * Several files match a link's path: each one — with its workspace's name when it lies in another registered workspace
- * — to open, and 取消; the first takes the focus, Esc cancels.
- */
 function FileChoices({ notice, onChoose, onCancel }: {
   notice: Extract<Notice, { kind: 'choose' }>; onChoose: (match: FileMatch) => void; onCancel: () => void;
 }) {

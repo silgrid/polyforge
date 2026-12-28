@@ -1,11 +1,5 @@
 package server
 
-// messaging_images_test.go: the images of a chat message. They come with
-// the send (POST /api/v1/messages, the one messaging route that takes a
-// large body), are read one by one by whoever reads their message (GET
-// .../messages/{id}/images/{image}) and are deleted by their sender alone; a
-// refused send leaves no conversation, no message and no file.
-
 import (
 	"bytes"
 	"crypto/rand"
@@ -39,7 +33,6 @@ func testImage(t *testing.T, mime, head string, size int) api.SendMessageImage {
 	return api.SendMessageImage{Mime: mime, Data: data}
 }
 
-// imageFiles answers the names under the data directory's chat-images.
 func imageFiles(t *testing.T, e *srvEnv) []string {
 	t.Helper()
 	entries, err := os.ReadDir(filepath.Join(e.dataDir, "chat-images"))
@@ -67,7 +60,6 @@ func imagePath(msg api.Message, i int) string {
 	return "/api/v1/messages/" + msg.ID + "/images/" + msg.Images[i].ID
 }
 
-// refusal answers a request's status and its refusal's code and reason.
 func refusal(t *testing.T, e *srvEnv, method, path, key string, body any) (int, string, string) {
 	t.Helper()
 	var got struct {
@@ -124,7 +116,6 @@ func TestMessageImageSendsAndReadsBackByteForByte(t *testing.T) {
 		t.Fatalf("files after two sends: %v", got)
 	}
 
-	// Every read of the messages names their images, in order.
 	plain := sendImages(t, e, bob, api.SendMessage{To: alice.id, Text: "看到了"})
 	var page api.MessagePage
 	code, raw := e.do(t, "GET", "/api/v1/conversations/"+sent.ConversationID+"/messages?before=99", bob.key, nil, &page)

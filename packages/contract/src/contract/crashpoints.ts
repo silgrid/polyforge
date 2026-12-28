@@ -1,6 +1,4 @@
-// crashpoints.ts — the crash points of the kill -9 tests (kernel's at() arms one by name): every
-// point the Go pf named, with the package and file it lived in, and whether the TS rewrite keeps it under the same
-// name.
+// The crash points of the kill -9 tests: PF_CRASH_AT arms one by name (kernel's at()).
 
 export type CrashpointFamily =
   | "adopt.carriers"
@@ -44,12 +42,12 @@ export type CrashpointFamily =
   | "supersede.between";
 
 export interface CrashpointInfo {
-  /** the armed name; <x> marks a computed suffix */
+  /** <x> marks a computed suffix. */
   point: string;
   family: CrashpointFamily;
   package: string;
   file: string;
-  /** the TS rewrite keeps it under the same name (plan-test §1.3: not the AIHub's, not the deleted components package's) */
+  /** False for the AIHub's, which Go arms, and for those of a deleted package. */
   ts: boolean;
 }
 
@@ -84,20 +82,22 @@ export const CRASHPOINTS: readonly CrashpointInfo[] = [
   { point: "seal.pushed", family: "seal.pushed", package: "internal/polyforge/runtime", file: "internal/polyforge/runtime/runtime.go", ts: true },
   { point: "pause.persisted", family: "pause.persisted", package: "internal/polyforge/runtime", file: "internal/polyforge/runtime/runtime.go", ts: true },
   { point: "quarantine.between", family: "quarantine.between", package: "internal/polyforge/runtime", file: "internal/polyforge/runtime/scene.go", ts: true },
-  // TS only: a done close between its wrapping and its done session-end
+  // A done close between its wrapping and its done session-end.
   { point: "seal.wrapping", family: "seal.wrapping", package: "packages/pf-engine/src/runtime", file: "packages/pf-engine/src/runtime/core/runtime.ts", ts: true },
-  // TS only: the seal of a wrapped run gave the run notes left open their default mark, before the session ends
+  // The seal of a wrapped run gave the run notes left open their default mark, before the session ends.
   { point: "seal.notes-marked", family: "seal.notes-marked", package: "packages/pf-engine/src/runtime/core", file: "packages/pf-engine/src/runtime/core/runtime.ts", ts: true },
-  // TS only: the run summary of the end being sent was written, before that end
+  // The run summary of the end being sent was written, before that end.
   { point: "seal.summary-written", family: "seal.summary-written", package: "packages/pf-engine/src/runtime/core", file: "packages/pf-engine/src/runtime/core/runtime.ts", ts: true },
-  // a release (supersede) between its two durable writes, the event and the dropped record: the next start must still show the event
+  // A release (supersede) between its two durable writes, the event and the dropped record: the next start must still
+  // show the event.
   { point: "supersede.between", family: "supersede.between", package: "packages/pf-engine/src/runtime/core", file: "packages/pf-engine/src/runtime/core/runtime.ts", ts: true },
-  // TS only: an installed lane being swapped for the release's, its old directory set aside and the new one not yet in place
+  // An installed lane being swapped for the release's: its old directory is set aside and the new one is not yet in
+  // place.
   { point: "installed.lane-swapping", family: "installed.lane-swapping", package: "packages/pf-core/src/workflow", file: "packages/pf-core/src/workflow/installed.ts", ts: true },
-  // TS only: a lane publish froze after its briefs, before the header and the pin — a kill -9 test of an interrupted factory sync
+  // A lane publish froze after its briefs, before the header and the pin.
   { point: "lane.briefs-published", family: "lane.briefs-published", package: "packages/workflow", file: "packages/workflow/src/service/index.ts", ts: true },
-  // TS only: a workspace lane save appended its version, before its published directory is swapped in
+  // A workspace lane save appended its version, before its published directory is swapped in.
   { point: "lane.version-appended", family: "lane.version-appended", package: "packages/workflow", file: "packages/workflow/src/service/index.ts", ts: true },
-  // TS only: a workspace lane rename published the new directory, before the old directory is removed
+  // A workspace lane rename published the new directory, before the old directory is removed.
   { point: "lane.rename-published", family: "lane.rename-published", package: "packages/workflow", file: "packages/workflow/src/service/index.ts", ts: true },
 ];

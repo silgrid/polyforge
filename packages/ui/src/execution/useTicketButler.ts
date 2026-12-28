@@ -6,7 +6,7 @@ import { useTopic } from '../kit/index.ts';
 import { readTicketButler, restartButler, type ButlerTicketRead } from './butler-client.ts';
 import type { RunTicketButler } from './RunView.tsx';
 
-/** One ticket's butler, running or ended, with its session opened; read again when the ticket's run or butler changes. */
+/** Read again when the ticket's run or butler changes. */
 export function useTicketButler(cell: string, project: string, wi: string, ticketButler?: RunTicketButler) {
   const [read, setRead] = useState<{ value?: ButlerTicketRead; error?: string }>();
   const [session, setSession] = useState<Session>();

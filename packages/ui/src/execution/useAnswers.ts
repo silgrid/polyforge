@@ -6,7 +6,7 @@ import type { RunSnapshot } from './RunView.tsx';
 type Answered = { item: ButlerPending; label: string; seq?: number };
 export type Answers = ReturnType<typeof useAnswers>;
 
-/** The one way a ticket's owner answers it, from a question's buttons or the composer: one answer at a time. */
+/** One answer at a time, from a question's buttons or the composer. */
 export function useAnswers({ wi, asks = [], snapshot, onAnswered }: {
   wi: string; asks?: readonly ButlerPending[]; snapshot?: RunSnapshot; onAnswered?: () => void;
 }) {

@@ -3,7 +3,7 @@ import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, renameSync, s
 import { dirname, join } from 'node:path';
 const POLL_MS = 200;
 const CRASH_WINDOW_MS = 5 * 60_000;
-// One kept generation past the live file; the live file stays within 10 MiB.
+// One older file is kept beside the live one, which stays within 10 MiB.
 export const LOG_LIMIT = 10 * 1024 * 1024;
 type Child = {
   pid?: number; once(event: 'exit', listener: () => void): void; on(event: 'error', listener: () => void): void;
@@ -23,9 +23,9 @@ export type ServiceSpec = {
 };
 export type SupervisorOptions = {
   holdPath: string;
-  logDir?: string; // each service's stdout/stderr goes to <logDir>/<name>.log and rotates every poll
+  logDir?: string; // each service's output goes to <logDir>/<name>.log and rotates on every poll
   onCrashLoop?(service: string): void;
-  onServices?(services: Record<string, ServiceRecord>): void; // services running after each start and exit
+  onServices?(services: Record<string, ServiceRecord>): void; // called after each start and exit with the services running
 };
 export type SupervisorDeps = {
   spawn?: (command: ServiceCommand, service: string) => Child;

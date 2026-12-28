@@ -25,14 +25,8 @@ const statusTones = { online: 'green', offline: 'red', 'host-mismatch': 'amber',
   Record<WorkstationStatus, 'green' | 'red' | 'amber' | undefined>;
 type Navigate = (page: SettingsPage, target?: SettingsTarget) => void;
 
-/**
- * 设置 › 主机 › 此主机: the host this window shows, top to bottom — this Mac's record of it (a remote host in the Mac
- * app: its name, address and key in place), its version with a pointer to Harness, its capacity, its network on this
- * Mac, and a browser's 「退出此浏览器」. `target` `{ host, focus: 'key' }` (the shown host refused its saved key) puts the
- * caret in its key field.
- * `target.host` naming another of this Mac's hosts (the host menu's 「管理…」, a refused key on opening it) shows that
- * host's own page here (HostDetail): what a host that does not open needs (its key, its certificate, its removal).
- */
+/** 设置 › 主机 › 此主机: the host this window shows. `target` `{ host, focus: 'key' }`, after the host refused its saved key, puts
+ * the caret in its key field. `target.host` naming another of this Mac's hosts shows that host's own page (HostDetail). */
 const hostTabs = [
   { id: 'overview', label: '概况', sections: ['versions', 'key'] }, { id: 'run', label: '运行', sections: ['capacity'] },
   { id: 'models', label: '默认模型', sections: ['default-chain'] }, { id: 'advanced', label: '高级', sections: ['advanced'] },
@@ -45,7 +39,6 @@ export function SettingsWorkstations({ props, target = {}, navigate }: { props: 
   return <ShownHost props={props} target={target} navigate={navigate} hosts={hosts} />;
 }
 
-/** 此主机 itself: the host this window shows. */
 function ShownHost({ props, target, navigate, hosts }: {
   props: SettingsViewProps; target: SettingsTarget; navigate?: Navigate; hosts: ClientHosts | undefined;
 }) {
@@ -57,7 +50,7 @@ function ShownHost({ props, target, navigate, hosts }: {
   const refreshing = useAction();
   useEffect(() => {
     if (editable && target.focus === 'key' && target.host === editable.id) focusKey(currentEdit.current);
-  }, [editable?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [editable?.id]);
   const phone = usePhone();
   const [tab, setTab] = usePageTab('host', hostTabs, target);
   const refresh = connected && <Button size="small" icon={<Icon name="refresh" />} busy={refreshing.isBusy('refresh')}
@@ -102,19 +95,15 @@ function ShownHost({ props, target, navigate, hosts }: {
   </ObjectPage>;
 }
 
-/** Puts the caret in a host's key field (HostConnection inside `box`), after the host refused its saved key. */
 function focusKey(box: HTMLElement | null) {
   box?.querySelector<HTMLInputElement>('input[data-inline-name="key"]')?.focus();
 }
 
-/** Named as the Mac app's failures name the fields (WorkstationFailure.field), so a refusal shows under its field. */
+/** Named as WorkstationFailure.field names the fields, so a refusal shows under its field. */
 type Link = { origin: string; key: string };
 
-/**
- * A remote host's name, and its address and key saved together (design workstation.js:208-290). The Mac app saves a new
- * address or key only once the host accepts it and keeps the key; saving opens nothing. The shown host signs in again
- * after a new key at the same address; at a new address the app reopens it by itself.
- */
+/** The Mac app saves a new address or key only once the host accepts it; saving opens nothing. After a new key at the same
+ * address the shown host signs in again; at a new address the app reopens it by itself. */
 function HostConnection({ ref, row, hosts, onSaved }: {
   ref?: Ref<HTMLDivElement>; row: ClientWorkstation; hosts: ClientHosts; onSaved?: () => void;
 }) {
@@ -122,7 +111,7 @@ function HostConnection({ ref, row, hosts, onSaved }: {
 
   async function save(change: WorkstationChange, signIn: boolean) {
     const updated = await settle(() => hosts.bridge.update(row.id, change));
-    // The page's one sign-in (client-workstations.ts): the host menu waits for it; undefined while a switch or sign-in runs.
+    // The host menu waits for the page's one sign-in (client-workstations.ts); undefined while a switch or sign-in runs.
     const result = updated.ok && signIn ? await hosts.signInAgain() : updated;
     if (!result) throw new InlineRefusal('正在切换或登录主机，请稍后再试。');
     if (!result.ok) throw new InlineRefusal(result.message, result.field);
@@ -158,17 +147,13 @@ function HostConnection({ ref, row, hosts, onSaved }: {
   </div>;
 }
 
-/** Plain HTTP sends the key in clear text: said under the address while it starts with http://. */
+/** Plain HTTP sends the key in clear text. */
 function HttpWarning() {
   const { draft } = useInlineGroup<Link>();
   return /^\s*http:\/\//i.test(draft.origin) ? dialogCopy.httpHint : null;
 }
 
-/**
- * Another saved host (the host menu's 「管理…」): its name, address and key in place, its network, 「打开主机」 at its title,
- * and 「从这台 Mac 移除」, asked first; after its removal 此主机 shows again. This Mac's own host not installed, half
- * installed or not started has 「安装」, 「重新安装」 or 「启动」 there instead, which goes on in the launcher.
- */
+/** Another saved host: what a host that does not open needs. This Mac's own 「安装」, 「重新安装」 or 「启动」 goes on in the launcher. */
 function HostDetail({ row, hosts, askKey }: { row: ClientWorkstation; hosts: ClientHosts; askKey: boolean }) {
   const [error, setError] = useState('');
   const [repinOpen, setRepinOpen] = useState(false);
@@ -182,7 +167,7 @@ function HostDetail({ row, hosts, askKey }: { row: ClientWorkstation; hosts: Cli
   const edit = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (askKey) focusKey(edit.current);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);
 
   async function open() {
     setError('');
@@ -242,7 +227,7 @@ function HostDetail({ row, hosts, askKey }: { row: ClientWorkstation; hosts: Cli
   </ObjectPage>;
 }
 
-/** A browser's 「退出此浏览器」: it drops this browser's login to the host after a confirmation. App gives onSignOut to a browser only. */
+/** App gives onSignOut to a browser only. */
 function SignOut({ onSignOut, help }: { onSignOut: () => void | Promise<void>; help: string | false }) {
   const asking = useConfirmAction();
   return <>
@@ -254,10 +239,8 @@ function SignOut({ onSignOut, help }: { onSignOut: () => void | Promise<void>; h
   </>;
 }
 
-/**
- * A remote host's network in the Mac app: 「直连」, which reaches this host without the Mac's system proxy (off: through
- * it, the default), applied at once (the page reconnects). Hidden where the Mac app does not report the proxy mode.
- */
+/** 「直连」 reaches the host without the Mac's system proxy, applied at once (the page reconnects). An older Mac app does not
+ * report the proxy mode. */
 function HostNetwork({ row, hosts }: { row: ClientWorkstation; hosts: ClientHosts }) {
   if (row.local || row.proxy === undefined) return null;
 

@@ -1,5 +1,3 @@
-// The terminal specs' station (workspace-shell.spec.ts, mobile-terminal.spec.ts): a real host service with two sessions
-// and its own HOME, serving the page that mounts the Shell panel (workspace-shell-fixture.tsx).
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { existsSync, readFileSync } from 'node:fs';
@@ -10,9 +8,8 @@ import { createServer } from 'vite';
 import { fixturePassword, serveWorkspaceShellFixture } from '../../station/test/fixtures/workspace-shell.ts';
 
 export const supported = process.platform === 'linux' && existsSync('/usr/bin/python3') && existsSync('/bin/bash');
-// The page runs under the host page's own CSP (index.html), so the terminal draws as it does there; Vite's dev styles
-// carry a nonce that the policy allows, xterm's own <style> elements do not. Its viewport too: a phone lays it out at
-// its own width (a desktop ignores it).
+// The host page's own CSP (index.html), so the terminal draws as it does there: Vite's dev styles carry a nonce that the
+// policy allows, xterm's own <style> elements do not. Its viewport too: a phone lays it out at its own width.
 const indexHtml = readFileSync('src/renderer/index.html', 'utf8');
 const policy = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(indexHtml)![1]
   .replace("style-src 'self'", "style-src 'self' 'nonce-shell-fixture'");
@@ -31,7 +28,7 @@ export async function station(page: Page) {
   const previousHome = process.env.HOME;
   process.env.HOME = home;
   // Its own dependency cache, scanned at startup: another spec's Vite cannot make this page reload halfway. One per worker
-  // slot: workspace-shell.spec.ts and the phone projects' mobile-terminal.spec.ts run at the same time (playwright.config.ts).
+  // slot, as the desktop's and the phone projects' terminal specs run at the same time.
   const vite = await createServer({ configFile: false, cacheDir: `.cache/vite-workspace-shell-${process.env.CLIENT_FIXTURE_PORT}`, logLevel: 'warn',
     optimizeDeps: { entries: ['test/workspace-shell-fixture.tsx'] }, server: { middlewareMode: true, ws: false, watch: null } });
   const server = await serveWorkspaceShellFixture(root, root, new Map([['one', first], ['two', second]]), (req, res) => {
@@ -71,11 +68,10 @@ export async function station(page: Page) {
     tab: (n: number) => shell.getByRole('tab', { name: new RegExp(`^终端 ${n}\\b`) }),
     /** The shown terminal's screen-reader text. */
     screen: shell.locator('.workspace-shell-run:not([hidden]) .xterm-accessibility'),
-    /** The shown terminal's drawn rows, its cursor and its selection. */
     rows: shell.locator('.workspace-shell-run:not([hidden]) .xterm-rows'),
     cursor: shell.locator('.workspace-shell-run:not([hidden]) .xterm-rows .xterm-cursor'),
     selection: shell.locator('.workspace-shell-run:not([hidden]) .xterm-selection > div'),
-    /** The shown terminal's screen, where the pointer goes (its rows take no pointer events). */
+    /** Where the pointer goes: the rows take no pointer events. */
     area: shell.locator('.workspace-shell-run:not([hidden]) .xterm-screen'),
     status: shell.locator('.workspace-shell-run:not([hidden])').getByRole('status'),
     async command(text: string) {

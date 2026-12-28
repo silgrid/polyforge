@@ -1,6 +1,4 @@
-// layout-taskscratch-async.test.ts — taskScratch runs on the engine side, where sync fs is not allowed (K0 F1
-// coding rule 1): it answers a Promise and makes no sync fs call. Its
-// semantics and errors are pinned by layout-workspace.test.ts.
+// taskScratch runs on the engine side, where sync fs is not allowed: it must answer a Promise and make no sync fs call.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

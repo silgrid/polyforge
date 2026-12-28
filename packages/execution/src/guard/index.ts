@@ -19,7 +19,6 @@ export * from './members.ts';
 export { capsuleDir, placeCapsule, quarantineCapsule } from './store.ts';
 export { Landing, type LandingOptions } from './landing.ts';
 
-/** The single wording for a step that has not been dispatched formally yet. */
 export function notTurnMessage(step: string, current: string): string {
   return `还没轮到 ${step}，当前是 ${current}；先用 pf msg send 说`;
 }
@@ -158,7 +157,7 @@ export class Guard {
     return heldMs > 0 ? { heldMs } : {};
   }
 
-  /** The budget of a step, whether or not it is the current one. */
+  /** Of any step, not only the current one. */
   budgetOf(wi: string, step: string): number {
     return budget({ ...this.get(wi), step }, this.#options.stepTimeoutMs);
   }

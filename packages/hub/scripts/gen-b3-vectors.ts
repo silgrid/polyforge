@@ -1,12 +1,7 @@
-// gen-b3-vectors.ts — the TS side of the machine signature's cross-language
-// vectors: the TS port signs a fixed, generated
-// set of requests and writes conformance/tables/machinesign-ts-vectors.json;
-// conformance/go/machinesignvec verifies every entry with Go's machinesign
-// (TestTSSignedVectorsVerifyInGo), and packages/hub/test/machinesign.test.ts pins the
-// file to what this generator answers.
-//
-//   node packages/hub/scripts/gen-b3-vectors.ts          write the file
-//   node packages/hub/scripts/gen-b3-vectors.ts --check  exit 1 when stale
+// The TS side of the machine signature's cross-language vectors: it signs a fixed set of requests, and
+// conformance/go/machinesignvec verifies every entry with Go's machinesign.
+// node packages/hub/scripts/gen-b3-vectors.ts          write conformance/tables/machinesign-ts-vectors.json
+// node packages/hub/scripts/gen-b3-vectors.ts --check  exit 1 when it is stale
 
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';

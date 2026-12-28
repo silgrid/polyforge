@@ -1,6 +1,4 @@
-// Crash-orphan reaping
-// — the sweep needs no recorded pid, so no journal is written or read. Every process is this test's own, every
-// marker unique to the run.
+// The sweep needs no recorded pid. Every process is this test's own, every marker unique to the run.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
@@ -11,8 +9,7 @@ import { alive, groupMembers, marked, owning, readPid, runMarker, until } from '
 
 const quiet = { log: () => {} };
 
-// Two daemons on one host can both hold a step process for the SAME WI id (the WI moved from one to the other).
-// A sweep by daemon A must leave daemon B's process alone: the scan needs BOTH markers.
+// Two daemons on one host can both hold a step process for the same work item, which moved from one to the other.
 test('TestEnvMarkerSweepRequiresBothMarkers', { timeout: 30_000 }, () => owning(async (o) => {
   const wi = runMarker('wi_two_daemons');
   const daemonA = runMarker('daemon-a'), daemonB = runMarker('daemon-b');
@@ -28,9 +25,8 @@ test('TestEnvMarkerSweepRequiresBothMarkers', { timeout: 30_000 }, () => owning(
   assert.deepEqual(await scanEnvMarker(wi, daemonB), [b]);
 }));
 
-// G3: a fake station spawns a step in its own session (setsid, as the TS station does), the step starts an
-// escapee in yet another session (it leaves the step's group), the station is kill -9'd. Both orphans are quiet
-// (stdio ignored: no SIGPIPE ends them, A1 S5). Only the marker scan can find the escapee — and the step.
+// The step starts an escapee in a session of its own, then the station is kill -9'd. Both orphans are quiet (stdio
+// ignored: no SIGPIPE ends them), so only the marker scan finds them.
 const stationJS = `
 const { spawn } = require('node:child_process');
 const { writeFileSync } = require('node:fs');

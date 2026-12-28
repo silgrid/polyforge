@@ -10,7 +10,7 @@ const wi = 'wi_a', scope = { hub: 'local', project: 'toy' };
 const lane = { project: 'toy', repos: [], header: { lane: 'tiny', steps: [{ id: 'build', run: 'session' }, { id: 'sync', run: 'tool:sync' },
   { id: 'merge', run: 'tool:merge' }] } };
 
-/** A running ticket with its butler driver on the real guard and the real decide tool. */
+/** On the real guard and the real decide tool. */
 async function setup(t: TestContext, beforeStart?: (x: { guard: Guard; apply: (...changes: Change[]) => Promise<void> }) => Promise<void>) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const root = mkdtempSync(join(tmpdir(), 'stuck-'));

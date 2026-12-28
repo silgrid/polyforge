@@ -148,7 +148,7 @@ if [[ $mode == client ]]; then
   repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
   cd "$repo"
   unset NODE_ENV TAR_OPTIONS
-  # The app's release name (menu 检查更新… compares it): the dev version.
+  # What the app's 检查更新… menu item compares.
   client_version=$(node -p 'require("./apps/desktop/package.json").version')
   out=$HOME/.polyforge/dev-builds/client
   if [[ -n $app_release ]]; then
@@ -320,11 +320,8 @@ if [[ $os == darwin ]]; then
 fi
 tar --extract "$compression" --file "$runtime_tarball" -C "$runtime" --strip-components=1 -- "$node_dir/bin/node" "$node_dir/LICENSE"
 
-# The host tar's embedded Tailscale node: Linux downloads the release apps/station/bundle/tailscale.json pins (the
-# same pkgs.tailscale.com archive and LICENSE at that tag common.sh's tailscale_dir verifies against); darwin
-# cross-builds tailscale and tailscaled from that version's own module source (tailscale_build, the same build
-# common.sh's tailscale_source_dir runs; ts_omit_logtail drops the logtail dependency), the LICENSE coming from
-# the same module. Both unpack into the three files the packer takes.
+# The host tar's embedded Tailscale: Linux takes the pinned release archive, darwin cross-builds that version's module source
+# with the same function as the release kit.
 tailscale=$work/tailscale
 mkdir -p -- "$tailscale"
 if [[ $os == linux ]]; then
@@ -344,7 +341,6 @@ if [[ $os == linux ]]; then
   tar --extract --gzip --file "$work/$ts_name.tgz" -C "$tailscale" --strip-components=1 -- "$ts_name/tailscale" "$ts_name/tailscaled"
 else
   ts_version=$(node -p 'require("./apps/station/bundle/tailscale.json").version')
-  # The same build the kit's tailscale_source_dir runs (tools/release/lib/tailscale-build.sh, one function).
   # shellcheck source=tools/release/lib/tailscale-build.sh
   . "$repo/tools/release/lib/tailscale-build.sh"
   tailscale_build "$ts_version" "$tailscale"

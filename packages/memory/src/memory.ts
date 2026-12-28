@@ -4,8 +4,6 @@ import {
 import { object as record, type Service } from '@polyforge/contract';
 import { PfError } from '@polyforge/kernel';
 
-// Keep the source fields and body cap aligned with pi-web/lib/polyforge-memory*.ts.
-// The workstation image packages this service independently of pi-web.
 const browseLimit = 20;
 const searchLimit = 200;
 const queryMaxBytes = 1024;
@@ -109,8 +107,8 @@ export function createMemoryReader(source: MemorySource) {
 
     async show(scope: MemoryScope, id: unknown, signal?: AbortSignal): Promise<MemoryResult<MemoryDetail>> {
       if (!token(id, 128, memoryId)) return { ok: false, reason: 'invalid' };
-      // `memory show` takes only an ID. Resolve the authorized project name to
-      // its ID before allowing the detail's metadata or body to leave the reader.
+      // `memory show` takes only an ID: resolve the authorized project name to its ID before the detail's metadata or
+      // body leaves the reader.
       const pinned = { profile: scope.profile, project: scope.project, cwd: scope.cwd };
       const project = await read(source.project(pinned, signal), signal);
       if (!project || project.name !== pinned.project || !token(project.id, 128, projectId)) {

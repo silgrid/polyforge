@@ -1,11 +1,7 @@
-// 「版本与升级」 on a shared AIHub's details page: only in the Mac app (its SSH bridge), and only for an
-// AIHub whose key is an admin's. 「设置 SSH 登录…」 logs in to the AIHub's server as root (the app key, or a one-time
-// password that puts the app key there) and saves that login by AIHub address in the Mac app; a host's SSH login saved
-// for the same server fills the form in. 「检查」 reads the AIHub's version on the server and the channel's newest;
-// 「升级…」 opens one dialog: a drill runs first by itself (read only on the server), its plan shows, the new version is
-// typed to confirm, then the upgrade runs (deploy.sh rolls back by itself when the new version fails; there is no
-// rollback button). Drill and upgrade are jobs of the Mac main process (main/aihub-upgrade.ts) and their run is detached
-// on the server: closing the dialog or Settings, or quitting the app, leaves it going; 「检查」 finds it again.
+// 「版本与升级」 on a shared AIHub's details page. A login is saved by AIHub address in the Mac app. 「升级…」 always drills first
+// (read only on the server); deploy.sh rolls back by itself when the new version fails, so there is no rollback button.
+// Both runs are detached on the server (main/aihub-upgrade.ts): closing the dialog, Settings or the app leaves them going,
+// and 「检查」 finds them again.
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { compareReleaseVersions, parseReleasePayloadVersion } from '@polyforge/contract';
 import { aihubAddress, planPrune } from '../../shared/aihub-upgrade.ts';
@@ -32,7 +28,7 @@ type AihubBridge = RemoteInstall & Required<Pick<RemoteInstall, AihubMembers>>;
 const members: readonly AihubMembers[] = ['aihubTargets', 'saveAihubTarget', 'forgetAihubTarget', 'checkAihubUpgrade', 'startAihubUpgrade',
   'aihubUpgradeJob', 'dismissAihubUpgrade', 'onAihubUpgrade'];
 
-/** The Mac app's SSH bridge with the shared AIHub members (rc.1 and later); undefined elsewhere (a browser, a phone). */
+/** Undefined outside the Mac app, and in one without the shared AIHub members. */
 export function aihubUpgradeBridge(): AihubBridge | undefined {
   const remote = remoteInstallBridge();
   return remote && members.every(name => typeof remote[name] === 'function') ? remote as AihubBridge : undefined;
@@ -45,7 +41,7 @@ const bare = (version: string) => version.replace(/^v/, '');
 const atLeast = (version: string, latest: string) => version === latest ||
   Boolean(parseReleasePayloadVersion(version) && parseReleasePayloadVersion(latest)) && compareReleaseVersions(version, latest) >= 0;
 
-/** The AIHub's job in the main process: read when the page opens, followed through onAihubUpgrade. */
+/** Read when the page opens, then followed through onAihubUpgrade. */
 function useAihubJob(bridge: AihubBridge, aihub: string) {
   const [job, setJob] = useState<AihubUpgradeJob | null>(null);
   const [refusal, setRefusal] = useState<SshFailure>();
@@ -71,10 +67,7 @@ function useAihubJob(bridge: AihubBridge, aihub: string) {
 }
 type AihubJob = ReturnType<typeof useAihubJob>;
 
-/**
- * The section, for the AIHub at `server` when this is the Mac app and `admin` (the AIHub's key is an admin's); nothing
- * otherwise.
- */
+/** Only in the Mac app and when the AIHub's key is an admin's (`admin`). */
 export function AihubVersionSection({ server, admin }: { server?: string; admin: boolean }) {
   const bridge = useMemo(aihubUpgradeBridge, []);
   const aihub = aihubAddress(server);
@@ -88,7 +81,7 @@ function AihubVersion({ bridge, aihub }: { bridge: AihubBridge; aihub: string })
   const [checking, setChecking] = useState(false);
   const [check, setCheck] = useState<AihubCheck>();
   const [checkError, setCheckError] = useState<SshFailure>();
-  // The dialog: opened by 「升级…」 (its drill starts by itself) or to follow a job (「查看进度」).
+  // 'follow': opened to show a job (「查看进度」); 'new' starts a drill by itself.
   const [upgrading, setUpgrading] = useState<'new' | 'follow'>();
   const job = useAihubJob(bridge, aihub);
 
@@ -152,7 +145,7 @@ function AihubVersion({ bridge, aihub }: { bridge: AihubBridge; aihub: string })
   </SettingsSection>;
 }
 
-/** The form's first values: the AIHub's saved login, else a host's saved login for the same server, else root@<its host>:22. */
+/** The AIHub's saved login, else a host's saved login for the same server, else root@<its host>:22. */
 function useSshDefaults(bridge: AihubBridge, aihub: string, saved?: SshTarget) {
   const [values, setValues] = useState<{ form: SshFormValues; prefilled: boolean }>();
   useEffect(() => {
@@ -168,7 +161,6 @@ function useSshDefaults(bridge: AihubBridge, aihub: string, saved?: SshTarget) {
   return values;
 }
 
-/** 「设置 SSH 登录…」: the SSH login form, the server's key to trust on a first login, then the login saved for the AIHub. */
 function SshTargetDialog({ bridge, aihub, saved, onSaved, onClose }: {
   bridge: AihubBridge; aihub: string; saved?: SshTarget; onSaved(target: SshTarget): void; onClose(): void;
 }) {
@@ -239,10 +231,7 @@ function SshTargetDialog({ bridge, aihub, saved, onSaved, onClose }: {
   </Dialog>;
 }
 
-/**
- * 「升级…」: picks the container when the server has several, runs the drill by itself, shows its plan, takes the typed
- * version, then the upgrade; its progress and outcome. Closing leaves the job going; closing an outcome dismisses it.
- */
+/** Closing leaves the job going; closing an outcome dismisses it. */
 function UpgradeDialog({ version, containers, job, drill, onClose }: {
   version: string; containers: readonly AihubContainer[]; job: AihubJob;
   /** Opened by 「升级…」: the drill starts by itself unless a container is to be picked first. */
@@ -256,7 +245,6 @@ function UpgradeDialog({ version, containers, job, drill, onClose }: {
   const pick = several ? { container } : {};
   useEffect(() => {
     if (drill && !current && !several) void job.start({ kind: 'drill', version });
-  // Once, when the dialog opens.
   }, []);
   const close = () => {
     if (current?.result) void job.dismiss();
@@ -304,7 +292,6 @@ function UpgradeDialog({ version, containers, job, drill, onClose }: {
   </Dialog>;
 }
 
-/** A running drill or upgrade: its phase among the six, what deploy.sh printed last, and that it outlives this dialog. */
 function JobProgress({ job }: { job: AihubUpgradeJob }) {
   const at = phases.indexOf(job.phase);
   return <div className="workstation-dialog-run">

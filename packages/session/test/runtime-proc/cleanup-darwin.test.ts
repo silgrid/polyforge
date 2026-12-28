@@ -1,5 +1,5 @@
 // carries: packages/session/src/runtime/proc/procinfo_darwin.ts packages/session/src/runtime/proc/cleanup.ts
-// The sweep on a Mac, against real processes: ps is a stand-in that prints them as macOS does (helpers.ts onMac).
+// Against real processes: the ps stand-in prints them as macOS does (helpers.ts onMac).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -11,7 +11,7 @@ import { alive, groupMembers, marked, onMac, owning, readPid, runMarker, until }
 
 const linux = { skip: process.platform !== 'linux', timeout: 30_000 };
 
-/** A harness that starts one command in its own group, one in a new group, and one whose shell exits at once. */
+/** One command in the harness's own group, one in a new group, and one whose shell exits at once. */
 const harnessJS = `
 const { spawn } = require('node:child_process');
 const { writeFileSync } = require('node:fs');

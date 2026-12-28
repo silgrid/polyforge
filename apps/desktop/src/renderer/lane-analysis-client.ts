@@ -1,12 +1,12 @@
 import { record } from '@polyforge/contract';
 import { hostJson } from '@polyforge/ui/kit/browser';
 
-// The host's /api/workflow-analyses (apps/station/src/faces/lane-analysis.ts): the station's analysis record of one lane, as the page
-// reads it. Every count is the station's; the page only shows them.
+// The host's /api/workflow-analyses (apps/station/src/faces/lane-analysis.ts). Every count is the station's; the page only
+// shows them.
 
 export type Usage = { input: number; cache_read: number; cache_write: number; output: number };
 export type Counted = { count: number; tickets: string[] } & Record<string, unknown>;
-/** One statistics block (execution laneanalysis LaneStatsBlock), the fields the page shows. */
+/** The fields the page shows of execution's LaneStatsBlock. */
 export type StatsBlock = {
   tickets: number;
   final: { done: number; parked: number; failed: number };
@@ -29,7 +29,7 @@ export type LaneAnalysis = {
 };
 export type AnalysisRow = { id: string; version: string | null; created_at: string; state: LaneAnalysis['state']; verdict: LaneAnalysis['verdict'];
   rows: number; suggestions: number };
-/** Where an analysis runs: the AIHub (Cell profile) and the project the station's task runs for. */
+/** The AIHub (Cell profile) and the project the station's task runs for. */
 export type AnalysisPlace = { profile: string; project: string };
 
 const states = new Set(['running', 'done', 'failed']);
@@ -62,7 +62,7 @@ export async function listAnalyses(place: AnalysisPlace, lane: string, signal?: 
   return row.analyses.map(record).filter(item => typeof item.id === 'string') as AnalysisRow[];
 }
 
-/** The message prefilled into the workflow edit session: the chosen suggestions and their counted evidence, never sent on its own. */
+/** Prefilled into the workflow edit session, never sent on its own. */
 export function improvementPrompt(suggestions: readonly Suggestion[]): string {
   const lines = suggestions.map((s, i) => [
     `${i + 1}. 问题：${s.problem}`,

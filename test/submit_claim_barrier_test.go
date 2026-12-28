@@ -1,4 +1,4 @@
-// carries: apps/station/src/engine/connect.ts, packages/workitem/src/jobs/laneclaim.ts
+// carries: packages/execution/src/station/connect.ts, packages/execution/src/station/laneclaim.ts
 
 package test
 
@@ -17,8 +17,7 @@ func submitCapsule(d *v1Daemon, wi string) string {
 	return d.capsuleDir(wi)
 }
 
-// Hold the first claim before forwarding it, not its response. This keeps
-// both submit prechecks ahead of either host's real AIHub CAS.
+// Hold the first claim before forwarding it, not its response: both submit prechecks then come before either host's claim.
 type submitClaimBarrier struct {
 	url     string
 	arm     func()

@@ -1,7 +1,4 @@
 // carries: packages/session/src/pi-extensions/subagents/* packages/session/src/pi-extensions/common.ts
-// With a real Pi (real-pi.ts): get_subagent_result while running and after the end (and no second announcement), the
-// subagent limit from <data root>/settings.json (enforced, and a change applies to the next spawn), and Agent{resume}
-// continuing the child's history with the parent's current model.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readdirSync } from 'node:fs';
@@ -12,8 +9,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { piHome, pis, real, textOf, toolsOf, type Reply, type Wire } from './real-pi.ts';
 
 /**
- * The scripted model. A parent request offers the Agent tool and follows a script keyed by its prompt and its last
- * tool result; a child request offers only its profile's tools. `state.agent` is the id of the first background agent.
+ * A parent request offers the Agent tool, a child only its profile's tools. `state.agent` is the id of the first
+ * background agent.
  */
 async function answer(state: { agent?: string; second?: string }, request: Wire, { say, call }: Reply) {
   const messages = request.messages as Wire[];
@@ -38,7 +35,6 @@ async function answer(state: { agent?: string; second?: string }, request: Wire,
   if (prompt.startsWith('Background agent')) return say('noted');
   if (last?.role === 'tool') {
     const result = textOf(last);
-    // The `sa2 start` script: start, hit the limit, read it running, stay busy until it ended, read it again.
     const started = /Started background agent ([0-9a-f-]{36})/.exec(result);
     if (prompt === 'sa2 start' && started) {
       state.agent = started[1];
@@ -67,14 +63,12 @@ for (const { bin, version } of pis) {
     const script: { agent?: string; second?: string } = {};
     const { data, requests, start } = await piHome(t, (request, reply) => answer(script, request, reply),
       { models: ['station-fixture', 'station-fixture-2'].map(id => ({ id, input: ['text'] })) });
-    // What the host publishes from the Harness setting (session-defaults.ts): one subagent at a time.
     await writeFile(join(data, 'settings.json'), JSON.stringify({ subagents: { limit: 1 } }));
 
     const rpc = start(bin);
     await rpc.idle();
 
-    // 1. Start a background agent; a second spawn is over the limit (1); get_subagent_result reads it running, then
-    //    ended, within the same turn. Its result came through the tool: no notification follows.
+    // The result came through the tool, so no notification follows.
     let from = await rpc.prompt('sa2 start');
     const agentId = script.agent!;
     assert.ok(agentId, 'the first agent started');
@@ -93,7 +87,6 @@ for (const { bin, version } of pis) {
     await delay(1_000);
     assert.deepEqual(rpc.notifications(from).map(event => textOf(event.message)), []);
 
-    // 2. A raised limit applies to the next spawn of this running session: two background agents at once.
     await writeFile(join(data, 'settings.json'), JSON.stringify({ subagents: { limit: 2 } }));
     from = await rpc.prompt('sa2 pair');
     const pair = rpc.toolEnds('Agent', from);
@@ -101,7 +94,6 @@ for (const { bin, version } of pis) {
     await rpc.until(() => rpc.notifications(from).length === 2 || undefined, 'both pair notifications');
     await rpc.idle();
 
-    // 3. Resume the first agent with the parent's current model, switched since: the child continues its own history.
     assert.equal((await rpc.request({ type: 'set_model', provider: 'fixture', modelId: 'station-fixture-2' })).success, true);
     const firstFile = readdirSync(join(data, 'subagents', rpc.id, agentId)).filter(name => name.endsWith(`_${agentId}.jsonl`));
     assert.equal(firstFile.length, 1);
@@ -118,11 +110,10 @@ for (const { bin, version } of pis) {
     const childTexts = (childRequest.messages as Wire[]).map(message => [message.role, textOf(message)]);
     assert.deepEqual(childTexts.filter(([role]) => role !== 'system'),
       [['user', 'child slow ALPHA'], ['assistant', 'ALPHA noted'], ['user', 'child recall']]);
-    // The child still has its profile's tools only.
     assert.deepEqual((childRequest.tools as Wire[]).map(tool => tool.function.name).sort(), ['bash', 'edit', 'find', 'grep', 'ls', 'read', 'write']);
 
-    // 4. A subagent model on the host default chain (resolved and published by the host) replaces the parent's: the parent is back
-    //    on station-fixture, the resumed child runs on station-fixture-2.
+    // The host default chain's model goes before the parent's: the parent is back on station-fixture, the resumed child
+    // runs on station-fixture-2.
     assert.equal((await rpc.request({ type: 'set_model', provider: 'fixture', modelId: 'station-fixture' })).success, true);
     await writeFile(join(data, 'settings.json'), JSON.stringify({ subagents: { limit: 2, model: { model: 'fixture/station-fixture-2' } } }));
     const before = requests.length;
@@ -132,14 +123,13 @@ for (const { bin, version } of pis) {
     assert.deepEqual([...new Set(tiered.map(request => request.model))], ['station-fixture-2']);
     assert.ok(requests.slice(before).some(request => request.model === 'station-fixture' && toolsOf(request).includes('Agent')));
 
-    // 5. Turned off (a session that loaded the extension before): Agent calls are refused.
+    // A session that loaded the extension before it was turned off.
     await writeFile(join(data, 'settings.json'), JSON.stringify({ subagents: { enabled: false } }));
     from = await rpc.prompt('sa2 resume');
     const [off] = rpc.toolEnds('Agent', from);
     assert.equal(off.isError, true);
     assert.match(textOf(off.result), /Subagents are turned off in Polyforge's Harness settings/);
 
-    // 6. An id this session never started is refused.
     await writeFile(join(data, 'settings.json'), JSON.stringify({ subagents: {} }));
     from = await rpc.prompt('sa2 resume unknown');
     const [refused] = rpc.toolEnds('Agent', from);

@@ -7,10 +7,7 @@ import { issueLink, readDraft } from './feedback-client.ts';
 import type { FeedbackDraft, FeedbackIssue, FeedbackItem } from './feedback-client.ts';
 import './feedback.css';
 
-/**
- * The signed-in user's own issues on GitHub, where a report's state lives. Keep in step with @polyforge/host feedback
- * MY_ISSUES_URL (the page bundle does not import it).
- */
+/** Where a report's state lives. Keep in step with @polyforge/host feedback MY_ISSUES_URL (the page bundle does not import it). */
 const feedbackMyIssuesUrl = 'https://github.com/silgrid/polyforge/issues?q=is%3Aissue+author%3A%40me';
 
 const versionsId = 'versions';
@@ -33,11 +30,9 @@ function refusalText(error: unknown): string {
 }
 
 /**
- * 反馈问题: the draft pf feedback gathers for where it was pressed, each item shown, ticked and removable; the
- * conversation and the code changes only when ticked. What happened is required, what was expected optional. 「到 GitHub
- * 提交」 opens the prefilled new-issue page; the user submits it there, publicly. A body too long for the link leaves a
- * rest, put on the clipboard, else shown to copy by hand. The link stays in the done view: a window opened after the
- * host's answer may be blocked.
+ * The conversation and the code changes go in only when ticked. The user submits the prefilled issue on GitHub, publicly. A
+ * body too long for the link leaves a rest, put on the clipboard, else shown to copy by hand. The link stays in the done
+ * view: a window opened after the host's answer may be blocked.
  */
 export function FeedbackDialog({ seed, clientVersion, onClose }: { seed: FeedbackSeed; clientVersion?: string; onClose: () => void }) {
   const [include, setInclude] = useState<('chat' | 'code')[]>([]);
@@ -186,7 +181,7 @@ function FeedbackItemRow({ item, kept, disabled, onKeep, onRemove }: {
   </li>;
 }
 
-/** Mounts the dialog for the page: every 「反馈」 entry below calls the context's function with what it knows; none without a host. */
+/** Every 「反馈」 entry below calls the context's function; none without a host. */
 export function FeedbackProvider({ enabled, clientVersion, children }: { enabled: boolean; clientVersion?: string; children: ReactNode }) {
   const [seed, setSeed] = useState<FeedbackSeed>();
   const open = useCallback((next: FeedbackSeed) => setSeed(next), []);

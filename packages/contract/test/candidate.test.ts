@@ -1,5 +1,4 @@
 // carries: packages/contract/src/candidate.ts
-// Every reading of a model candidate against the cases pf's Go parse shares (conformance/tables/candidate-vectors.json).
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';

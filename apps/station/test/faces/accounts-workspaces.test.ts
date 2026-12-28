@@ -21,8 +21,8 @@ type Reply = { status: number; body: Record<string, any> };
 /** A Cell of the fixture: as its file says, or degraded (the registry says so), or invalid (its file does not parse). */
 type CellSpec = { state?: 'degraded' | 'invalid'; executionDisabled?: string };
 /**
- * The station's answers a test steers: the AIHub's projects (`projects`), its project list refused (`projectsList`),
- * and a hook run on each project read (`onProjectRead`: a mapping written after the service read the Cell).
+ * `projectsList`: AIHub refuses its project list. `onProjectRead` runs on each project read: a mapping written after
+ * the service read the Cell.
  */
 type World = { projects: string[]; projectsList?: 'forbidden'; onProjectRead?: () => void };
 
@@ -112,14 +112,12 @@ async function fixture(t: TestContext, cells: Record<string, CellSpec> = { defau
     /** The station requests since the last reset: `<Cell>|<METHOD> <path>[ <body>]`. */
     seen: () => [...station.seen],
     reset: () => station.reset(),
-    /** The Cell registry reads since the last reset. */
     registryReads: () => station.seen.filter(line => line === '|GET /profiles').length,
     /** The Cell of each configuration write: the reload asked after it. */
     writes: () => station.seen.filter(line => line.includes('|POST /config/reload')).map(line => line.split('|')[0]),
     /** Each mapping write as pf proposed it to the station before writing: [Cell, `<path>=<projects>`…]. */
     proposals: () => station.seen.filter(line => line.includes('|POST /config/check ')).map(line => [line.split('|')[0],
       ...(JSON.parse(line.slice(line.indexOf('{'))).mapping ?? []).map((row: { workspace: string; projects: string[] }) => `${row.workspace}=${row.projects.join(',')}`)]),
-    /** The registry read refuses from now on (no engine answers it). */
     registryDown: () => station.route('GET', '/profiles', refuse('DAEMON-410', 'no daemon answers on /fixture/daemon.sock'), 'host'),
     station,
   };
@@ -127,12 +125,10 @@ async function fixture(t: TestContext, cells: Record<string, CellSpec> = { defau
 
 const q = encodeURIComponent;
 type Call_ = (method: string, path: string, body?: unknown) => Promise<Reply>;
-/** Registers a folder, made first when it is missing. */
 const enroll = async (call: Call_, path: string) => {
   await mkdir(path, { recursive: true });
   return call('POST', '/api/workspaces/register', { path });
 };
-/** The Cell's config hash as the index reads it. */
 const hashOf = async (call: Call_, profile = 'default') =>
   (await call('GET', '/api/workspaces')).body.cells.find((cell: { profile: string }) => cell.profile === profile).configHash as string;
 const sorted = (lines: string[]) => [...lines].sort();
@@ -159,7 +155,6 @@ test('register and deregister persist canonical paths and leave the workspace an
   assert.ok(entries.includes('AGENTS.md'));
   assert.equal((await registerPath(call, path)).status, 409);
   assert.equal((await deregisterPath(call, alias)).status, 404);
-  // Folder rename and delete are the picker's POST routes, not the old PATCH/DELETE shapes.
   assert.equal((await call('PATCH', '/api/workspaces/folder', { path, name: 'old-route' })).status, 405);
   assert.equal((await call('DELETE', '/api/workspaces/folder', { path })).status, 405);
   assert.equal((await call('POST', '/api/workspaces/folder/rename', {})).status, 400);
@@ -212,7 +207,6 @@ test('deregistration is held only by running sessions or terminals; refusals lea
   assert.equal(blocked.status, 409);
   assert.ok(blocked.body.blockers.includes('fixture terminal open'));
   assert.deepEqual(await f.registry(), saved);
-  // A live capsule in the folder does not hold it: deregistering touches none.
   busy = false;
   await mkdir(join(path, 'capsules/live/repos'), { recursive: true });
   assert.deepEqual(await deregisterPath(call, path), { status: 200, body: { deregistered: true, sessions: 0 } });
@@ -264,7 +258,7 @@ test('a folder the workstation cannot write is refused', { skip: process.getuid?
   const locked = join(f.root, 'locked');
   await mkdir(locked, { mode: 0o500 });
   // The mode is restored in the test body: after-hooks run in the order they were added, and the fixture's removal of
-  // the whole tree was added first (a chmod after it found nothing, ENOENT, as a non-root run showed).
+  // the whole tree was added first.
   try {
     const { call } = await f.start();
     const reply = await registerPath(call, locked);
@@ -290,7 +284,6 @@ test('a failed init keeps the registration and returns pf\'s own text', async t 
   const f = await fixture(t);
   const { call } = await f.start();
   const path = join(f.root, 'proj');
-  // An existing directory blocks the notes file.
   await mkdir(join(path, 'AGENTS.md'), { recursive: true });
   const enrolled = await enroll(call, path);
   assert.equal(enrolled.status, 200);
@@ -308,7 +301,6 @@ test('a failed init keeps the registration and returns pf\'s own text', async t 
 
 test('binding checks every project, writes with the expected hash, then initializes; 422 and CORE-409 write nothing', async t => {
   const f = await fixture(t, { default: {}, gamma: { state: 'invalid' } });
-  // The Cell maps another directory too, with a project of its own.
   const elsewhere = join(f.root, 'elsewhere');
   f.map('default', { [elsewhere]: ['gamma'] });
   const path = join(f.root, 'proj');
@@ -346,7 +338,6 @@ test('binding checks every project, writes with the expected hash, then initiali
   const index = (await call('GET', '/api/workspaces')).body;
   const next = index.cells[0].configHash as string;
   assert.notEqual(next, hash);
-  // The answer carried the hash after the write and the init: the next write's expectHash.
   assert.equal(bound.body.configHash, next);
   f.reset();
   const cleared = await call('PUT', '/api/workspaces/binding', { path, profile: 'default', projects: [], expectHash: next });
@@ -382,7 +373,6 @@ test('disabling and enabling change the registry only: pf keeps the mapping, the
   assert.equal(service.workspaceOf(join(path, 'src')), path);
   assert.equal(service.disabledAt(join(path, 'src')), true);
   assert.deepEqual(await service.scope.pairs(), [{ workspace: path, profile: 'default', project: 'alpha' }]);
-  // A disabled folder cannot be registered again: it still is.
   assert.deepEqual(await registerPath(call, path), { status: 409, body: { error: '目录已登记或与已登记的工作空间互相嵌套。' } });
   const restarted = await f.start();
   assert.equal((await restarted.call('GET', '/api/workspaces')).body.workspaces[0].disabled, true);
@@ -394,7 +384,6 @@ test('disabling and enabling change the registry only: pf keeps the mapping, the
     assert.equal((await call('PATCH', '/api/workspaces', body)).status, 400, JSON.stringify(body));
   }
   assert.equal((await call('PATCH', '/api/workspaces', { path: join(f.root, 'x'), disabled: true })).status, 404);
-  // Deregistering is a route of its own (POST /api/workspaces/deregister), never a DELETE.
   assert.equal((await call('DELETE', `/api/workspaces?path=${q(path)}`)).status, 405);
 });
 
@@ -438,10 +427,8 @@ test('project candidates come from projects list; a refused or failed list is un
   const listed = await call('GET', '/api/workspaces/projects?profile=default');
   assert.deepEqual(listed.body, { candidates: [{ name: 'alpha', description: 'the alpha line' }, { name: 'beta' }] });
   assert.equal(f.seen().at(-1), 'default|GET /aihub/api/v1/projects');
-  // AUTH-403: a key AIHub has stopped accepting for the list.
   f.world.projectsList = 'forbidden';
   assert.deepEqual((await call('GET', '/api/workspaces/projects?profile=default')).body, { candidates: null, reason: 'unavailable' });
-  // No engine runs: the list refuses DAEMON-410.
   f.world.projectsList = undefined;
   f.station.down();
   assert.deepEqual((await call('GET', '/api/workspaces/projects?profile=default')).body, { candidates: null, reason: 'unavailable' });
@@ -512,7 +499,6 @@ test('the index is shared for 10 s, re-read after own pf writes, and degrades wh
   const path = join(f.root, 'proj');
   await enroll(call, path);
   f.reset();
-  // The registration's fresh read is shared too.
   await call('GET', '/api/workspaces');
   await call('GET', '/api/workspaces');
   assert.equal(f.registryReads(), 0);
@@ -536,7 +522,6 @@ test('the index is shared for 10 s, re-read after own pf writes, and degrades wh
   assert.deepEqual(degraded.cells, []);
   assert.deepEqual(await service.scope.pairs(), [
     { workspace: path, profile: 'default', project: 'alpha' }, { workspace: path, profile: 'default', project: 'beta' }]);
-  // Unknown mappings hold a registration.
   assert.deepEqual(await enroll(call, join(f.root, 'next')), { status: 503, body: { error: '无法确认 AIHub 已映射的目录。' } });
 });
 
@@ -549,14 +534,12 @@ test('a project the Cell maps to another directory is refused up front, in the o
   const { call } = await f.start();
   const b = join(f.root, 'b');
   assert.equal((await enroll(call, b)).status, 200);
-  // Binding: 409 naming the workspace, with the conflict for the client's one-step offer; nothing written.
   f.reset();
   const refused = await call('PUT', '/api/workspaces/binding', { path: b, profile: 'default', projects: ['alpha', 'gamma'], expectHash: await hashOf(call) });
   assert.equal(refused.status, 409);
   assert.deepEqual(refused.body, { error: '项目 alpha 已绑定到工作空间 a（AIHub default）。',
     conflicts: [{ profile: 'default', project: 'alpha', path: a, name: 'a' }] });
   assert.deepEqual(f.writes(), []);
-  // A second connection can use the same project name.
   const loose = join(f.root, 'loose');
   f.map('alpha', { [loose]: ['beta'] });
   const unregistered = await call('PUT', '/api/workspaces/binding', { path: b, profile: 'alpha', projects: ['beta'], expectHash: await hashOf(call, 'alpha') });
@@ -579,12 +562,10 @@ test('「从 A 解绑后绑到这里」 releases the project from A first (A kee
   assert.deepEqual(moved.body.workspace.bindings, [{ profile: 'default', projects: ['alpha'] }]);
   assert.deepEqual(f.writes(), ['default']);
   assert.deepEqual(f.mappings('default'), { [a]: ['beta'], [b]: ['alpha'] });
-  // A directory left with no project loses its mapping and its tables: the Cell may end up mapping only here.
   f.reset();
   const all = await call('PUT', '/api/workspaces/binding', { path: b, profile: 'default', projects: ['alpha', 'beta'], expectHash: await hashOf(call), release: [a] });
   assert.equal(all.status, 200, JSON.stringify(all.body));
   assert.deepEqual(f.mappings('default'), { [b]: ['alpha', 'beta'] });
-  // A release naming a directory clear of conflicts is a no-op: a retry after a lost answer is safe.
   const again = await call('PUT', '/api/workspaces/binding', { path: b, profile: 'default', projects: ['alpha', 'beta'], expectHash: await hashOf(call), release: [a] });
   assert.equal(again.status, 200, JSON.stringify(again.body));
   for (const release of [[], ['relative'], 'x']) {

@@ -1,5 +1,4 @@
 // carries: packages/session/index.ts packages/session/src/host.ts packages/session/src/service/watch.ts packages/session/src/adapters/claude.ts
-// A step's or a ticket butler's turn whose Claude Code account has used up its allowance: it stays open and goes on in its session.
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -36,7 +35,7 @@ function host(t: TestContext) {
           butler: { cell: 'c', project: 'p', wi: 'w', generation: 1 } }) });
       return id;
     },
-    /** Sends `text` and tells what became of its turn. */
+    /** `over` tells what became of it. */
     turn(id: string, text: string) {
       const turn: { over?: string; done: Promise<void> } = { done: service.turn(user, { id, text })
         .then(() => { turn.over = 'done'; }, error => { turn.over = String((error as { detail?: string }).detail); }) };
@@ -83,7 +82,6 @@ test("a held butler's turn does not fail", T, async t => {
   await turn.done;
   assert.equal(turn.over, 'done');
   assert.deepEqual(h.prompts(), [['wake', asDefault], [goOn, asDefault]]);
-  // Ended by the host, it is over without a word to the account.
   const next = h.reset + 86_400_000;
   h.limit(asDefault, next);
   const parked = h.turn(id, 'again');
@@ -306,7 +304,7 @@ test('a plain 429 ends the step as before', T, async t => {
   assert.match(turn.over!, /429/);
   await h.until('the end', () => h.ended().length === 1);
   assert.deepEqual(h.ended(), ['rate_limited']);
-  // A conversation of the owner's own says so and is theirs to go on with.
+  // A conversation of the owner's own is theirs to go on with.
   h.limit(asDefault, h.reset);
   const chat = await h.open('chat');
   const said = h.turn(chat, 'hello');

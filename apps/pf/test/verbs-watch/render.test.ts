@@ -1,9 +1,3 @@
-// render.test.ts — `pf watch --once`'s human snapshot, the Go watcher
-// package's tests ported one for one (internal/polyforge/watcher:
-// render_test.go 5, waitcall_test.go, landing_lock_test.go,
-// uncounted_rewinds_render_test.go, w420_rewinds_render_test.go), plus the
-// age and control-character edges of render.go.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { GoRawJSON } from '@polyforge/kernel';
@@ -36,7 +30,7 @@ test('watch shows the age of the active session but not a parked or finished ste
   assert.match(formatOnce(s, now, 8), /^step: {7}build \(done\)$/m);
   ex.workflow_status = 'completed';
   assert.match(formatOnce(s, now, 8), /^step: {7}build \(done\)$/m);
-  // a blocked workflow parks its in_progress step: waiting on the owner, not running
+  // a blocked workflow waits for the owner: its in_progress step is not running
   ex.workflow_status = 'blocked';
   ex.steps!.build!.status = 'in_progress';
   assert.match(formatOnce(s, now, 8), /^step: {7}build \(in_progress\)$/m);
@@ -48,7 +42,6 @@ test('TestOnceNamesTheWIBySlug', T, () => {
   assert.ok(formatOnce(snap, now, 8).startsWith('work item:  polyforge#140 (wi_LRLfXwxPqtEw)\n'));
   snap.slug = '';
   assert.ok(formatOnce(snap, now, 8).startsWith('work item:  wi_LRLfXwxPqtEw\n'));
-  // and the step's age: 4m12s after its start
   assert.match(formatOnce(snap, now, 8), /^step: {7}grill \(in_progress, running 4m12s\)$/m);
 });
 
@@ -75,7 +68,7 @@ test('the status line speaks the work item state words the queue shows: done and
     snap.execution!.workflow_status = ws;
     assert.equal(stateLabel(snap), want, ws);
     assert.match(formatOnce(snap, now, 0), new RegExp(`^status: {5}${want}$`, 'm'));
-    // the workflow line is execution.json's own word
+    // the workflow line keeps execution.json's own word
     assert.match(formatOnce(snap, now, 0), new RegExp(`^workflow: {3}${ws}$`, 'm'));
   }
   snap.execution!.workflow_status = 'running';
@@ -135,7 +128,7 @@ test('render.go edges: ages, the 60-rune cut, safeID, the overlay event suffix, 
   const out = formatOnce(s, now, 2);
   assert.match(out, /^holder: {5}m_1_$/m);
   assert.match(out, /^last signal: 2h02m ago$/m); // 7325 s
-  // the workflow is not running (its status is the 70-x edge): the step line carries no running age
+  // the workflow is not running, so the step line carries no running age
   assert.match(out, /^step: {7}build \(in_progress\)$/m);
   s.execution!.workflow_status = 'running';
   assert.match(formatOnce(s, now, 2), /^step: {7}build \(in_progress, running 0s\)$/m); // a start after now: 0s

@@ -2,7 +2,7 @@ import { errorText, type LaneHeader } from '@polyforge/contract';
 import { HostError, hostJson } from '@polyforge/ui/kit/browser';
 import type { RunSnapshot } from './RunView.tsx';
 
-/** One read of a work item's run on this host: its run, its ledger and its lane header; undefined where it has none. */
+/** undefined where this host has no run of it. */
 export async function readRun(project: string, hub: string, wi: string, signal: AbortSignal): Promise<RunSnapshot | undefined> {
   try {
     const { run, ledger, members } = await hostJson(`/api/polyforge/runs/${encodeURIComponent(wi)}?${new URLSearchParams({ hub, project })}`, { signal }) as

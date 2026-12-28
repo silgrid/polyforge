@@ -5,7 +5,7 @@ import { hostUnavailableText } from './http-outcome.ts';
 const attachmentReference = /(^|\s)@(\.polyforge-attachments\/[\p{L}\p{M}\p{N}._-]{1,260})(?=\s|$)/gu;
 const uploadPrefix = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}-/;
 
-/** Store a file in the session's working directory and return its relative path (checkAttachmentLimits checks its size). */
+/** Returns its path relative to the session's working directory; checkAttachmentLimits checks its size. */
 export async function uploadSessionFile(sessionId: string, file: File): Promise<string> {
   const query = new URLSearchParams({ name: file.name });
   const response = await fetchWithLogin(`/api/sessions/${encodeURIComponent(sessionId)}/uploads?${query}`, {
@@ -24,7 +24,6 @@ export async function uploadSessionFile(sessionId: string, file: File): Promise<
 
 export type SentAttachment = { path: string; name: string };
 
-/** Split the upload references out of a sent user message. */
 export function sentAttachments(text: string): { text: string; attachments: SentAttachment[] } {
   const attachments: SentAttachment[] = [];
   const rest = text.replace(attachmentReference, (_, space: string, path: string) => {
@@ -67,7 +66,7 @@ export async function readSessionRoute(sessionId: string, route: 'files' | 'file
   return { status: response.status, ok: response.ok, body };
 }
 
-/** Why a file route refused, in the page's language (the host's own words are English). */
+/** The host's own words are English. */
 export function sessionRouteFailure(status: number, what: '文件' | '目录'): string {
   if (status === 401) return '主机登录已失效，请重新登录。';
   if (status === 403) return `无权读取此${what}。`;
@@ -78,7 +77,6 @@ export function sessionRouteFailure(status: number, what: '文件' | '目录'): 
 
 export type FilePreview = { text: string; truncated: boolean };
 
-/** Read the workstation's UTF-8 preview of a file under the session's working directory. */
 export async function previewSessionFile(sessionId: string, path: string, signal: AbortSignal): Promise<FilePreview> {
   const { status, ok, body } = await readSessionRoute(sessionId, 'file-preview', path, signal);
   if (status === 415) throw new Error('此附件不是 UTF-8 文本，无法预览。');
@@ -87,10 +85,7 @@ export async function previewSessionFile(sessionId: string, path: string, signal
   return { text: body.text as string, truncated: body.truncated as boolean };
 }
 
-/**
- * The files below the session's working directory, relative to it, for the composer's 「@」 menu (the host's file-index
- * route, files.ts indexSessionFiles); `truncated`: the host's cap cut the list short.
- */
+/** For the composer's 「@」 menu (files.ts indexSessionFiles). `truncated`: the host's cap cut the list short. */
 export async function readSessionFileIndex(sessionId: string, signal: AbortSignal): Promise<{ files: string[]; truncated: boolean }> {
   const response = await fetchWithLogin(`/api/sessions/${encodeURIComponent(sessionId)}/file-index`, {
     credentials: 'same-origin', redirect: 'error', signal,

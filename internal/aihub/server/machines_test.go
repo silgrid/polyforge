@@ -1,11 +1,5 @@
 package server
 
-// machines_test.go: the machines faces over real HTTP — the M3 liveness read
-// face (admin-only auth, the stale projection against the configured
-// threshold, the cannot-judge case) and the
-// machine-heartbeat permission model: who may register, the operator-plus-
-// signature refresh, replay/staleness, and the machine_id collision.
-
 import (
 	"crypto/ed25519"
 	"encoding/json"
@@ -37,7 +31,6 @@ type machinesResp struct {
 	Count             int   `json:"count"`
 }
 
-// registerSigned posts one signed first registration and fails on a refusal.
 func (e *srvEnv) registerSigned(t *testing.T, key, machineID, pub string, priv ed25519.PrivateKey) {
 	t.Helper()
 	code, body := e.doSigned(t, "POST", hbPath, key, machineID, priv, 0, map[string]any{
@@ -49,8 +42,7 @@ func (e *srvEnv) registerSigned(t *testing.T, key, machineID, pub string, priv e
 	}
 }
 
-// memberUser mints one human user with an api key, optionally granting a
-// membership row in project alpha ("" = no project_members row at all).
+// memberUser: memberRole "" = no project_members row at all.
 func memberUser(t *testing.T, e *srvEnv, name, memberRole string) (userID, key string) {
 	t.Helper()
 	u, err := e.admin.CreateUser(name, name+"@example.com", "writer", "human")
@@ -71,7 +63,7 @@ func memberUser(t *testing.T, e *srvEnv, name, memberRole string) (userID, key s
 	return u.ID, k.Plain
 }
 
-// machineRow answers one machines column as a string (” for NULL).
+// machineRow answers "" for NULL.
 func (e *srvEnv) machineRow(t *testing.T, id, column string) string {
 	t.Helper()
 	var v string
@@ -83,10 +75,8 @@ func (e *srvEnv) machineRow(t *testing.T, id, column string) string {
 
 func TestMachinesFaceOverHTTP(t *testing.T) {
 	e := newSrvEnv(t)
-	e.srv.StaleAfter = 2 * time.Second // test-sized window (production default 5m)
+	e.srv.StaleAfter = 2 * time.Second // production default 5m
 
-	// Two machines (both signed first registrations under the admin): one
-	// stale (backdated stamp), one fresh.
 	pubStale, privStale := machineKey(t)
 	if code, body := e.doSigned(t, "POST", hbPath, e.key, "m-stale", privStale, 0, map[string]any{
 		"machine_id": "m-stale", "public_key": pubStale, "mode": "manual",
@@ -151,11 +141,9 @@ func TestMachinesFaceOverHTTP(t *testing.T) {
 
 func TestMachinesFaceAuth(t *testing.T) {
 	e := newSrvEnv(t)
-	// No key → 401.
 	if code, _ := e.do(t, "GET", "/api/v1/machines", "", nil, nil); code != 401 {
 		t.Fatalf("no key: %d", code)
 	}
-	// Writer (non-admin) → 403: the face exposes every machine's fleet view.
 	u2, err := e.admin.CreateUser("wr", "wr@example.com", "writer", "human")
 	if err != nil {
 		t.Fatalf("user: %v", err)
@@ -167,7 +155,6 @@ func TestMachinesFaceAuth(t *testing.T) {
 	if code, _ := e.do(t, "GET", "/api/v1/machines", k2.Plain, nil, nil); code != 403 {
 		t.Fatalf("writer key: %d", code)
 	}
-	// Admin → 200 with an empty (non-null) listing.
 	if code, body := e.do(t, "GET", "/api/v1/machines", e.key, nil, nil); code != 200 {
 		t.Fatalf("admin: %d %s", code, body)
 	} else {
@@ -179,15 +166,9 @@ func TestMachinesFaceAuth(t *testing.T) {
 	}
 }
 
-// TestHeartbeatRegistrationGate pins R1: any project membership
-// (viewer, writer or maintainer) and a global admin outside every project
-// may register; a key that belongs to no project is AUTH-403 and writes
-// nothing.
 func TestHeartbeatRegistrationGate(t *testing.T) {
 	e := newSrvEnv(t)
 
-	// A non-admin key with no project_members row: forbidden, nothing
-	// written (no machines row, no users row minted).
 	_, outsiderKey := memberUser(t, e, "w57-outsider", "")
 	var usersBefore int
 	if err := e.db.QueryRow(`SELECT COUNT(*) FROM users`).Scan(&usersBefore); err != nil {
@@ -209,8 +190,6 @@ func TestHeartbeatRegistrationGate(t *testing.T) {
 		t.Fatalf("refused registration minted %d users row(s)", usersAfter-usersBefore)
 	}
 
-	// Every project role registers its own machine; the answer carries
-	// operator_id, never user_id, and no machine user is minted.
 	for _, role := range []string{"viewer", "writer", "maintainer"} {
 		opID, opKey := memberUser(t, e, "w57-role-"+role, role)
 		pub, priv := machineKey(t)
@@ -239,8 +218,6 @@ func TestHeartbeatRegistrationGate(t *testing.T) {
 		t.Fatalf("a registration minted a machine user: n=%d err=%v", n, err)
 	}
 
-	// A global admin outside every project qualifies too, and a signed
-	// refresh of its own row works without a presented public key.
 	pubAdmin, privAdmin := machineKey(t)
 	e.registerSigned(t, e.key, "m-admin-out", pubAdmin, privAdmin)
 	if code, body := e.doSigned(t, "POST", hbPath, e.key, "m-admin-out", privAdmin, 0, map[string]any{
@@ -250,17 +227,12 @@ func TestHeartbeatRegistrationGate(t *testing.T) {
 	}
 }
 
-// TestHeartbeatRefreshMatrix pins R3/R7/R9 over HTTP: the operator's signed
-// beat is accepted, a valid signature under another Bearer is AUTH-403, the
-// operator's Bearer with a foreign signature is AUTH-401, a replay and a
-// stale timestamp are AUTH-401, and no refusal writes.
 func TestHeartbeatRefreshMatrix(t *testing.T) {
 	e := newSrvEnv(t)
 	pub, priv := machineKey(t)
 	e.registerSigned(t, e.key, "m-sig", pub, priv)
 	otherID, otherKey := memberUser(t, e, "w57-other", "writer")
 
-	// (a) the operator's signed beat refreshes.
 	if code, body := e.doSigned(t, "POST", hbPath, e.key, "m-sig", priv, 0, map[string]any{
 		"machine_id": "m-sig", "live_wi_ids": []string{"wi-a"}, "mode": "run",
 	}); code != http.StatusOK {
@@ -271,9 +243,6 @@ func TestHeartbeatRefreshMatrix(t *testing.T) {
 		t.Fatalf("signed beat did not refresh live_wi_ids: %q", live)
 	}
 
-	// (b) the same valid signature under another user's Bearer: AUTH-403,
-	// unchanged (and the collision message is actionable but names no
-	// one).
 	code, body := e.doSigned(t, "POST", hbPath, otherKey, "m-sig", priv, 0, map[string]any{
 		"machine_id": "m-sig", "live_wi_ids": []string{"wi-b"},
 	})
@@ -291,7 +260,6 @@ func TestHeartbeatRefreshMatrix(t *testing.T) {
 		t.Fatalf("a refused beat changed live_wi_ids: %q", got)
 	}
 
-	// (c) the operator's Bearer with a foreign signature: AUTH-401.
 	_, wrongPriv := machineKey(t)
 	code, body = e.doSigned(t, "POST", hbPath, e.key, "m-sig", wrongPriv, 0, map[string]any{
 		"machine_id": "m-sig", "live_wi_ids": []string{"wi-c"},
@@ -303,7 +271,6 @@ func TestHeartbeatRefreshMatrix(t *testing.T) {
 		t.Fatalf("a bad signature changed live_wi_ids: %q", got)
 	}
 
-	// (d) a byte-identical replay of an accepted beat: AUTH-401, unchanged.
 	ts := time.Now().Unix()
 	replayBody := map[string]any{"machine_id": "m-sig", "live_wi_ids": []string{"wi-d"}}
 	if code, body := e.doSigned(t, "POST", hbPath, e.key, "m-sig", priv, ts, replayBody); code != http.StatusOK {
@@ -317,7 +284,6 @@ func TestHeartbeatRefreshMatrix(t *testing.T) {
 		t.Fatalf("a replayed beat changed live_wi_ids: %q", got)
 	}
 
-	// (e) a correctly signed beat an hour old: AUTH-401 (outside ±300 s).
 	code, body = e.doSigned(t, "POST", hbPath, e.key, "m-sig", priv, time.Now().Unix()-3600,
 		map[string]any{"machine_id": "m-sig", "live_wi_ids": []string{"wi-e"}})
 	if code != http.StatusUnauthorized || errCodeOf(body) != api.ErrAuthUnauthorized {
@@ -327,7 +293,6 @@ func TestHeartbeatRefreshMatrix(t *testing.T) {
 		t.Fatalf("a stale beat changed live_wi_ids: %q", got)
 	}
 
-	// (f) a third party's unsigned beat: AUTH-403, no field changed.
 	code, body = e.doSigned(t, "POST", hbPath, otherKey, "m-sig", nil, 0,
 		map[string]any{"machine_id": "m-sig", "mode": "x", "live_wi_ids": []string{"wi-f"}})
 	if code != http.StatusForbidden || errCodeOf(body) != api.ErrAuthForbidden {
@@ -341,10 +306,7 @@ func TestHeartbeatRefreshMatrix(t *testing.T) {
 	}
 }
 
-// TestHeartbeatUnsignedRefusedOverHTTP pins the rule over
-// HTTP: the operator's own unsigned beat is 401 AUTH-401 and writes
-// nothing, whatever version it claims or the row stores — there is no
-// version-gated unsigned transition. A signed beat is unchanged.
+// There is no version-gated unsigned transition.
 func TestHeartbeatUnsignedRefusedOverHTTP(t *testing.T) {
 	e := newSrvEnv(t)
 	pub, priv := machineKey(t)
@@ -386,9 +348,6 @@ func TestHeartbeatUnsignedRefusedOverHTTP(t *testing.T) {
 	}
 }
 
-// TestHeartbeatRegistrationNeedsProof pins R2: a first registration without
-// a public key, unsigned, or signed by a key other than the one it presents
-// is AUTH-401 and creates nothing.
 func TestHeartbeatRegistrationNeedsProof(t *testing.T) {
 	e := newSrvEnv(t)
 	pubA, _ := machineKey(t)
@@ -414,9 +373,6 @@ func TestHeartbeatRegistrationNeedsProof(t *testing.T) {
 	}
 }
 
-// TestRekeyIsAdminOnlyAndRetiresTheOldKey: only an admin rebinds a machine's
-// key. The operator stays; the old key's signature stops counting at once
-// and the new key's counts.
 func TestRekeyIsAdminOnlyAndRetiresTheOldKey(t *testing.T) {
 	e := newSrvEnv(t)
 	opID, opKey := memberUser(t, e, "rekey-operator", "maintainer")
@@ -466,33 +422,23 @@ func TestMachinesFaceUnparseableStamp(t *testing.T) {
 		t.Fatalf("listing: %+v", out)
 	}
 	m := out.Machines[0]
-	// Cannot-judge is not dead: no stale claim, no invented age.
 	if m.Stale || m.HeartbeatAgeSeconds != nil {
 		t.Fatalf("unparseable stamp must report stale=false, age omitted: %+v", m)
 	}
 }
 
-// TestReplayQuotaIsPerMachinePerLane pins the quota over HTTP
-// as it is keyed — per machine and per lane (the
-// lane split itself is TestRelayAnswersCannotStarveHeartbeat's): a machine
-// at its heartbeat lane's quota (512 live signatures) is CORE-429 while
-// another machine is accepted in the same period, and a verbatim replay stays
-// AUTH-401. The cache is pre-filled directly through e.srv.replay.Check
-// (cheap: no 512 HTTP round-trips), exactly the entries the heartbeat
-// commit path would have recorded in that machine's heartbeat lane
-// (A2).
+// The cache is filled directly, saving 512 HTTP round trips, with exactly the entries
+// the heartbeat's commit would have recorded.
 func TestReplayQuotaIsPerMachinePerLane(t *testing.T) {
 	e := newSrvEnv(t)
 	pub, priv := machineKey(t)
 	e.registerSigned(t, e.key, "m-quota", pub, priv)
-	// m-quota's registration recorded one entry; fill the rest of its bucket.
+	// Its registration recorded one entry already.
 	for i := 1; i < machinesign.ReplayQuota; i++ {
 		if got := e.srv.replay.Check(time.Now(), replayBucket("m-quota", laneHeartbeat), fmt.Sprintf("filler-%d", i)); got != machinesign.ReplayFresh {
 			t.Fatalf("filler %d = %d, want ReplayFresh", i, got)
 		}
 	}
-	// The machine's next FRESH signed beat: over quota, refused 429, and
-	// the refusal writes nothing.
 	live := e.machineRow(t, "m-quota", "live_wi_ids")
 	code, body := e.doSigned(t, "POST", hbPath, e.key, "m-quota", priv, 0, map[string]any{
 		"machine_id": "m-quota", "live_wi_ids": []string{"wi-over"},
@@ -503,7 +449,6 @@ func TestReplayQuotaIsPerMachinePerLane(t *testing.T) {
 	if got := e.machineRow(t, "m-quota", "live_wi_ids"); got != live {
 		t.Fatalf("a refused over-quota beat wrote: %q", got)
 	}
-	// A different machine in the same period: accepted.
 	pub2, priv2 := machineKey(t)
 	e.registerSigned(t, e.key, "m-other", pub2, priv2)
 	if code, body := e.doSigned(t, "POST", hbPath, e.key, "m-other", priv2, 0, map[string]any{
@@ -511,7 +456,6 @@ func TestReplayQuotaIsPerMachinePerLane(t *testing.T) {
 	}); code != http.StatusOK {
 		t.Fatalf("another machine's beat = %d %s, want 200", code, body)
 	}
-	// A verbatim replay is still the replay refusal, not the quota one.
 	ts := time.Now().Unix()
 	replayBody := map[string]any{"machine_id": "m-other", "live_wi_ids": []string{"wi-replay"}}
 	if code, body := e.doSigned(t, "POST", hbPath, e.key, "m-other", priv2, ts, replayBody); code != http.StatusOK {
@@ -522,12 +466,9 @@ func TestReplayQuotaIsPerMachinePerLane(t *testing.T) {
 	}
 }
 
-// TestRelayAnswersCannotStarveHeartbeat pins A2 over HTTP:
-// a holder's relay answers are driven by OTHER members' queries, so a
-// holder made to answer until its answer quota is full must still beat
-// (and write) and still poll its inbox — a third party cannot push it
-// stale. The duplicate check is kept on every route: a verbatim replay of
-// an answer (in the full lane) and of a beat is still AUTH-401.
+// A holder's relay answers are driven by other members' queries: made to answer until
+// that quota is full, it must still beat and poll its inbox, else a third party could
+// push it stale.
 func TestRelayAnswersCannotStarveHeartbeat(t *testing.T) {
 	e := newSrvEnv(t)
 	pub, priv := machineKey(t)
@@ -536,8 +477,8 @@ func TestRelayAnswersCannotStarveHeartbeat(t *testing.T) {
 		return e.doSigned(t, "POST", fmt.Sprintf("/api/v1/queries/q_flood_%d/answer", i), e.key, "m-answers", priv, ts,
 			map[string]any{"holder_machine": "m-answers"})
 	}
-	// Every signed answer is recorded at verification whatever its query
-	// id (an unknown one is CORE-404), exactly what answered relays cost.
+	// An answer is recorded at verification whatever its query id, so unknown ids
+	// cost what answered relays cost.
 	firstTS := time.Now().Unix()
 	full := false
 	for i := 0; i < 2*machinesign.ReplayQuota && !full; i++ {
@@ -576,13 +517,6 @@ func TestRelayAnswersCannotStarveHeartbeat(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// the heartbeat race over real HTTP — barrier + repetition,
-// fresh machine id per round. The fix is structural (one transaction per
-// beat on the store's single connection), so the assertions cannot flake.
-
-// beatContender is one signed-beat racer: its Bearer, the public key it
-// presents and the key that signs.
 type beatContender struct {
 	bearer string
 	pub    string
@@ -594,9 +528,7 @@ type beatAnswer struct {
 	body []byte
 }
 
-// raceHeartbeats releases one signed registration-shaped beat per contender
-// at a barrier (distinct live_wi_ids keep the signatures distinct) and
-// collects the answers.
+// raceHeartbeats: distinct live_wi_ids keep the signatures distinct.
 func (e *srvEnv) raceHeartbeats(t *testing.T, id string, cs []beatContender) []beatAnswer {
 	t.Helper()
 	start := make(chan struct{})
@@ -618,9 +550,6 @@ func (e *srvEnv) raceHeartbeats(t *testing.T, id string, cs []beatContender) []b
 	return out
 }
 
-// checkOneRaceWinner asserts the different-operator race outcome: exactly
-// one 200, every loser the unnamed collision 403, one row bound to the
-// winner's operator and key.
 func (e *srvEnv) checkOneRaceWinner(t *testing.T, id string, answers []beatAnswer, cs []beatContender, operators []string) {
 	t.Helper()
 	winner := -1
@@ -671,7 +600,6 @@ func TestHeartbeatRaceOverHTTP(t *testing.T) {
 	pubB, privB := machineKey(t)
 	contenders := []beatContender{{keyA, pubA, privA}, {keyB, pubB, privB}}
 
-	// Same operator, four contenders: all 200, exactly one registration.
 	for round := 0; round < 5; round++ {
 		id := fmt.Sprintf("w82-sameop-%d", round)
 		pub, priv := machineKey(t)
@@ -704,14 +632,11 @@ func TestHeartbeatRaceOverHTTP(t *testing.T) {
 		}
 	}
 
-	// Different operators: exactly one winner, the loser the unnamed 403.
 	for round := 0; round < 8; round++ {
 		id := fmt.Sprintf("w82-diffop-%d", round)
 		e.checkOneRaceWinner(t, id, e.raceHeartbeats(t, id, contenders), contenders, operators)
 	}
 
-	// Concurrent claims of a NULL-operator row: one owner, losers
-	// 403, no rebind of operator_id/public_key.
 	for round := 0; round < 5; round++ {
 		id := fmt.Sprintf("w82-claim-%d", round)
 		if _, err := e.db.Exec(`INSERT INTO machines(id, last_heartbeat_at, role)

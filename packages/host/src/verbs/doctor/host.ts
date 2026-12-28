@@ -3,25 +3,19 @@ import { commit, version } from '../../version.ts';
 import { type DoctorCheck } from './report.ts';
 import { goModeString, pathError } from './gofs.ts';
 
-// ---- pf build ----------------------------------------------------------------
-
-/** Go buildCheck: the running build's version and, when set, its source commit. */
 export function buildCheck(v = version, c = commit): DoctorCheck {
   return { name: 'pf build', status: 'pass', detail: c !== '' ? `${v} from ${c} (development build)` : v };
 }
 
 export type LookPath = (name: string) => string | null;
 
-// ---- null device -------------------------------------------------------------------
-
 const devNull = '/dev/null';
 
-/** The platform's null device major and minor number (Linux 1,3; macOS 3,2). */
+/** Major and minor. */
 function nullDeviceNumbers(): [number, number] {
   return process.platform === 'darwin' ? [3, 2] : [1, 3];
 }
 
-/** unix.Major / unix.Minor of a device number. */
 function majorMinor(rdev: bigint): [number, number] {
   if (process.platform === 'darwin') return [Number((rdev >> 24n) & 0xffn), Number(rdev & 0xffffffn)];
   const major = ((rdev & 0x00000000000fff00n) >> 8n) | ((rdev & 0xfffff00000000000n) >> 32n);
@@ -29,7 +23,6 @@ function majorMinor(rdev: bigint): [number, number] {
   return [Number(major), Number(minor)];
 }
 
-/** Go describeNonDevice: what a path that is no character device is. */
 function describeNonDevice(st: { mode: number; size: number; isFile(): boolean; isSymbolicLink(): boolean; isDirectory(): boolean; isBlockDevice(): boolean }): string {
   if (st.isFile()) return `a regular file of ${st.size} bytes (mode ${goModeString(st.mode, true)})`;
   if (st.isSymbolicLink()) return 'a symlink';
@@ -38,7 +31,6 @@ function describeNonDevice(st: { mode: number; size: number; isFile(): boolean; 
   return `a special file (mode ${goModeString(st.mode)})`;
 }
 
-/** Go devNullCheck: whether path is the platform's null device. */
 export function devNullCheck(path: string): DoctorCheck {
   const c: DoctorCheck = { name: 'null device', status: '', detail: '' };
   const [wantMaj, wantMin] = nullDeviceNumbers();
@@ -68,17 +60,14 @@ export function devNullCheck(path: string): DoctorCheck {
   return c;
 }
 
-// ---- audit tools ---------------------------------------------------------------------
-
-/** auditToolOrder keeps the report's tool list stable. */
 const auditToolOrder = ['npm', 'govulncheck'];
-/** How a missing audit tool is installed (the govulncheck pin matches docs/install.md); ~/.local/bin is on a host's PATH. */
+/** The govulncheck pin matches docs/install.md; ~/.local/bin is on a host's PATH. */
 const auditToolHints: Record<string, string> = {
   npm: 'install Node.js with npm (macOS: brew install node  |  Linux: apt install nodejs npm)',
   govulncheck: 'GOBIN=$HOME/.local/bin go install golang.org/x/vuln/cmd/govulncheck@v1.10.0 (needs Go; ~/.local/bin on PATH)',
 };
 
-/** Go auditToolsCheck: the audit tools' presence on PATH, warn at most. */
+/** Warns at most. */
 export function auditToolsCheck(lookPath: LookPath): DoctorCheck {
   const missing: string[] = [];
   for (const tool of auditToolOrder) {

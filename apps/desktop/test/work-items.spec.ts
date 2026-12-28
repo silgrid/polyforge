@@ -96,7 +96,9 @@ const inView = (view: string, row: ListRow) => {
   const status = displayOf(row);
   return view === 'all' || (view === 'active' ? !terminalDisplay.includes(status) : view.split(',').includes(status));
 };
-/** A project with a long name and a work item with a long title (option `long`): the toolbar and the row's two lines. */
+/**
+ * A project with a long name and a work item with a long title (option `long`): the toolbar and the row's two lines.
+ */
 const longProject = 'polyforge-client-desktop-and-workstation-shell';
 const longGoal = '把工作站客户端的工单页、记忆页与右侧运行工单栏统一到同一套筛选条与列表布局，并核对窄屏、深色主题和读屏的表现，' +
   '确认长标题在列表行里最多显示两行，其余以省略号收尾，完整标题仍可在悬停提示中读到';
@@ -112,7 +114,9 @@ const extraRows = (count: number): ListRow[] => Array.from({ length: count }, (_
 
 async function mock(page: Page, options: {
   failList?: boolean; tasksUnavailable?: boolean; partialList?: boolean;
-  /** More ready rows to page through, `pageSize` (default 50) a page; `failPage`: the page at this offset fails once. */
+  /**
+   * More ready rows to page through, `pageSize` (default 50) a page; `failPage`: the page at this offset fails once.
+   */
   more?: number; pageSize?: number; failPage?: number;
   /** wi_286 runs a job on this host: the 运行态 pane lists it. */
   job?: boolean; unbound?: boolean; longDetail?: boolean;
@@ -132,7 +136,8 @@ async function mock(page: Page, options: {
   team?: { aboutWi: string; text: string }; transcript?: 'ready' | 'running' | 'not-found' | 'unrounded' | 'starting';
   /**
    * A reviewed work item wi_291 waiting for its confirmation (needs_owner), started by a person or an AI.
-   * `butler-claim`: a butler's fix ticket filed for an operator (attrs.claim_for), which the AIHub releases without approval.
+   * `butler-claim`: a butler's fix ticket filed for an operator (attrs.claim_for), which the AIHub releases without
+   * approval.
    */
   prep?: 'human' | 'ai' | 'butler-claim';
   /** wi_291's status, plan review and lane, when not needs_owner, a passed one and develop; null: none. */
@@ -148,7 +153,10 @@ async function mock(page: Page, options: {
   queuedReason?: string;
   /** A ready work item wi_292 whose dependency blocker is parked for a person (前置被搁置). */
   parkedBlocker?: boolean;
-  /** A version ticket wi_293 of milestone v2 the release gate handed over (needs_owner); 'refused': the host refuses its confirmation. */
+  /**
+   * A version ticket wi_293 of milestone v2 the release gate handed over (needs_owner); 'refused': the host refuses its
+   * confirmation.
+   */
   version?: 'ok' | 'refused';
   /** The body the host returns for a work item, by its wi_ ID. */
   bodies?: Record<string, string>;
@@ -175,7 +183,8 @@ async function mock(page: Page, options: {
       updatedAt: at, ...(options.prepStatus ? { status: options.prepStatus } : {}),
       ...(options.noBrief ? {} : { brief: { what: options.longBrief ? `${'先把涉及的每个仓库拉到最新再读代码，'.repeat(4)}https://example.com/${'a'.repeat(80)}` : '关闭遥测上报', why: '现在默认打开', after: '不再上报使用数据' } }),
       ...(options.review === null ? {} : { review: options.review ?? passed }),
-      // The host's row says whether a confirm needs a maintainer's approval (pf-core's rule on source and attrs.claim_for).
+      // The host's row says whether a confirm needs a maintainer's approval (pf-core's rule on source and
+      // attrs.claim_for).
       ...(options.noLane ? {} : { bundle_name: 'develop' }), source: options.prep === 'butler-claim' ? 'butler' : options.prep,
       ...(options.prep === 'ai' ? { approval: true } : {}) }] : []),
     ...(options.version ? [{ id: 'wi_293', slug: 'polyforge#293', project: 'polyforge', profile: 'public', status: 'needs_owner', goal: '发版 v2',
@@ -221,7 +230,7 @@ async function mock(page: Page, options: {
   } as Record<string, unknown>]));
   let failList = options.failList;
   let overrideGate: Promise<void> | undefined;
-  // In scope: the Pairs of the requested workspace (all registered ones without it), narrowed by profile and project.
+  // The Pairs of the requested workspace (all registered ones without it), narrowed by profile and project.
   const inScope = (params: URLSearchParams, row: { profile?: string; project: string }) => {
     const workspace = params.get('workspace');
     const bindings = workspaces.workspaces.filter(item => !workspace || item.path === workspace).flatMap(item => item.bindings);
@@ -251,7 +260,8 @@ async function mock(page: Page, options: {
       dispatch.set(input.step, row);
       return send({ ok: true, result: { changed: true, posture: 'running', published: true, step: row } });
     }
-    // packages/workitem/src/work-items.ts POST /api/polyforge/prep: submit makes the ticket ready and has it taken, or queued.
+    // packages/workitem/src/work-items.ts POST /api/polyforge/prep: submit makes the ticket ready and has it taken, or
+    // queued.
     if (pathname === '/api/polyforge/prep' && request.method() === 'POST') {
       const input = request.postDataJSON();
       preps.push(input);
@@ -329,14 +339,14 @@ async function mock(page: Page, options: {
     }
     if (pathname === '/api/polyforge/transcript') {
       if (searchParams.get('profile') !== 'public' || (searchParams.has('workspace') && searchParams.get('workspace') !== home)) return send({}, 403);
-      // The workstation's wording (B): no capsule of the work item here.
+      // The workstation's wording: no capsule of the work item here.
       if (transcriptMode === 'not-found') return send({ transcript: null, unavailable: '本机无此工单的步骤记录' });
       const spawn = searchParams.get('spawn');
       // The workstation takes a spawn alone, or a step with an optional round of at least 1.
       if ((spawn && (searchParams.has('step') || searchParams.has('round'))) || searchParams.get('round') === '0') return send({ error: 'bad selection' }, 400);
       const step = searchParams.get('step') ?? 'review';
       const after = Number(searchParams.get('after') ?? 0);
-      // `unrounded`: review also has an older dispatch (spawn 2) journaled before pf recorded rounds; round 1 is spawn 4.
+      // `unrounded`: review also has an older dispatch (spawn 2) whose journal has no round; round 1 is spawn 4.
       const unrounded = transcriptMode === 'unrounded';
       const entries = spawn === '2' ? [{ seq: 1, spawn: 2, role: 'assistant', kind: 'text', text: '旧派发的记录。' }]
         : step === 'review' ? timeline : step === 'build' ? [{ seq: 1, spawn: 1, role: 'assistant', kind: 'text', text: '构建完成。' }]
@@ -508,18 +518,17 @@ test('任务报告、项目搜索和紧凑布局按设计切换列表详情', as
   await expect(detail(page, '任务').getByText('用时', { exact: true })).toHaveCount(0);
   const [toolbarRect, listRect, detailRect] = await Promise.all([box(page, '.work-toolbar'), box(page, '.work-list'), box(page, '.work-detail')]);
   expect(listRect.x).toBe(249);
-  // The list column is 15% narrower than the design's (owner 2026-12-02): 440.75 × .85.
+  // 440.75 × .85: the design's list column, 15% narrower.
   expect(listRect.width).toBeCloseTo(374.64, 1);
   expect(detailRect.x).toBeCloseTo(637.64, 1);
-  // The filter row heads the list column right under the page's title row (design work-tasks: 203 under its 44px toolbar,
-  // 106 with 「工单｜任务」 as the title and the title row keeping 建工单's 34px on 任务 too: the page does not move when 建工单
-  // comes or goes, and 任务's filter row lines up with 工单's); the detail column starts level with it, the list under it.
+  // The filter row heads the list column right under the page's title row. The title row keeps 建工单's 34 px on 任务 too,
+  // so nothing moves when 建工单 comes or goes; the detail column starts level with the filter row, the list under it.
   expect(toolbarRect.y).toBeCloseTo(106, 0);
   expect(toolbarRect.x).toBe(listRect.x);
   expect(detailRect.y).toBe(toolbarRect.y);
   expect(listRect.y - toolbarRect.y).toBe(46);
   await page.screenshot({ path: testInfo.outputPath('client-task-detail-1440x980.png') });
-  // Two columns while the page is at least 500px wide, whatever the window; below it one.
+  // Two columns while the page is at least 500 px wide, whatever the window; below it one.
   await page.setViewportSize({ width: 900, height: 844 });
   await expect(list(page, '任务')).toBeVisible();
   await page.setViewportSize({ width: 520, height: 844 });
@@ -528,7 +537,6 @@ test('任务报告、项目搜索和紧凑布局按设计切换列表详情', as
   await expect(list(page, '任务')).toBeHidden();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(list(page, '任务')).toBeHidden();
-  // The filter row belongs to the list: a phone showing the detail hides it too.
   await expect(page.locator('.work-toolbar')).toBeHidden();
   await page.screenshot({ path: testInfo.outputPath('client-phone-task-detail-390x844.png') });
   await detail(page, '任务').getByRole('button', { name: '返回列表' }).click();
@@ -644,7 +652,6 @@ test('工作空间未配置 AIHub·项目时只显示提示与设置入口，不
   await expect(detail(page)).toHaveCount(0);
   await expect(page.getByRole('searchbox')).toHaveCount(0);
   await expect(subpage(page, '任务')).toBeVisible();
-  // One workspace without a Cell·项目: nothing to pick.
   await expect(projectButton(page)).toHaveText('未配置 AIHub · 项目');
   await expect(projectButton(page)).toBeDisabled();
   await page.getByRole('button', { name: '设置 Polyforge', exact: true }).click();
@@ -668,7 +675,6 @@ test('部分 AIHub·项目读取失败时列出其余工单并点名失败者', 
   await page.goto(url);
   await expect(list(page).getByRole('button')).toHaveCount(2);
   await expect(page.locator('.work-notice').getByRole('alert')).toHaveText('无法读取 lab · sandbox 的工单。');
-  // UI-COPY R2: 「工单｜任务」 is the title row, 建工单 at its end; no line under it.
   await expect(page.locator('.work-navigation').getByRole('button', { name: '建工单' })).toBeVisible();
   await expect(page.getByRole('heading', { level: 1, name: '工单', exact: true })).toBeAttached();
   await expect(page.getByText('工单的进度与交付。')).toHaveCount(0);
@@ -686,15 +692,13 @@ test('记忆在 1440 与 2200 维持列宽（与工单页同一比例），并�
   await expect(detail(page, '记忆').getByRole('heading', { name: memories[1].title })).toBeFocused();
   await expect(detail(page, '记忆')).toContainText(memories[1].text);
   await expect(detail(page, '记忆').getByRole('button', { name: '引用到当前会话' })).toBeEnabled();
-  // The list pages' one ratio (list-filters.css --list-columns, .68fr/1.42fr; was .8fr/1.3fr here before 2026-12-02).
+  // The list pages' one ratio: list-filters.css --list-columns, .68fr/1.42fr.
   for (const [width, x, leftWidth, rightWidth] of [[1440, 249, 374.64, 782.36], [2200, 514.5, 448.8, 937.2]]) {
     await page.setViewportSize({ width, height: 980 });
     const [left, right] = await Promise.all([box(page, '.memory-list'), box(page, '.memory-detail')]);
     expect(left.x).toBeCloseTo(x, 1);
     expect(left.width).toBeCloseTo(leftWidth, 1);
     expect(right.width).toBeCloseTo(rightWidth, 1);
-    // The scope dropdown ends the search row: the detail starts under the heading (design memory: 134 under its 44px
-    // toolbar, 132 under the 42px one since dev.23, 96 without 「返回会话」 since dev.25).
     expect(right.y).toBeCloseTo(96, 0);
     expect(left.y - right.y).toBe(46);
     expect(right.x - left.x - left.width).toBe(14);
@@ -720,7 +724,7 @@ test('记忆在 1440 与 2200 维持列宽（与工单页同一比例），并�
   expect(requests).toContain(`GET /api/memory?${new URLSearchParams({ ...memoryPair, q: '稳定标识' })}`);
 });
 
-/** Shows the page in the dark theme (the shell's tokens apply under any [data-theme='dark'] node). */
+/** The shell's tokens apply under any [data-theme='dark'] node. */
 const theme = (page: Page, value: 'light' | 'dark') => page.locator('.app-shell').evaluate((node, next) => node.setAttribute('data-theme', next), value);
 
 
@@ -729,7 +733,6 @@ test('工单行标题前显示类型（普通不标），类型下拉在状态�
   await page.goto(url);
   const rows = list(page).getByRole('button', { name: /#\d+/ });
   await expect(rows.first()).toBeVisible();
-  // Epic (children), 登记 (no lane), none for 普通 (develop).
   await expect(list(page).getByRole('button', { name: /#280/ }).locator('.work-type')).toHaveText('Epic');
   await expect(list(page).getByRole('button', { name: /#284/ }).locator('.work-type')).toHaveText('登记');
   await expect(list(page).getByRole('button', { name: /#286/ }).locator('.work-type')).toHaveCount(0);
@@ -738,7 +741,6 @@ test('工单行标题前显示类型（普通不标），类型下拉在状态�
   await select.click();
   await expect(page.getByRole('group', { name: '工单类型' }).locator('label')).toHaveText(['全部类型', '普通', 'Epic', '集成', '发布', '登记']);
   await page.keyboard.press('Escape');
-  // On the filter row between the scope and the status dropdown (owner 2026-12-02).
   const [toolbarBox, selectBox, statusBox] = await Promise.all([box(page, '.work-toolbar'), select.boundingBox(), statusButton(page).boundingBox()]);
   expect(Math.abs(centerY(selectBox!) - centerY(statusBox!))).toBeLessThan(2);
   expect(right(selectBox!)).toBeLessThanOrEqual(statusBox!.x + 0.5);
@@ -763,7 +765,7 @@ test('工单行标题前显示类型（普通不标），类型下拉在状态�
   await pickChoice(select, '工单类型', '登记');
   await expect(rows).toHaveCount(1);
   await expect(list(page)).toContainText('核对附件交付');
-  // With the status filter: 已完成 is its own list; its one release row is 发布, no 登记 among them.
+  // 已完成 is its own list; its one release row is 发布, no 登记 among them.
   await pickStatuses(page, ['已完成']);
   await expect(list(page)).toContainText('没有匹配的工单');
   await pickChoice(select, '工单类型', '发布');
@@ -772,7 +774,6 @@ test('工单行标题前显示类型（普通不标），类型下拉在状态�
   await pickChoice(select, '工单类型', '全部类型');
   await expect(rows).toHaveCount(1);
 
-  // Phone: the dropdown stays inside the column, nothing overflows.
   await pickPreset(page, '进行中');
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(select).toBeVisible();
@@ -889,7 +890,7 @@ test('建工单：标题与目标必填，默认选中 develop，没选工作流
   const dialog = await openCreate(page);
   await expect(dialog.getByRole('combobox', { name: 'AIHub · 项目' })).toHaveValue(pairKey('public', 'polyforge'));
   await expect(dialog.getByRole('combobox', { name: 'AIHub · 项目' }).locator('option')).toHaveText(['public.polyforge', 'lab.sandbox']);
-  // 「工作流」, one list: this host's built-in lanes, then its custom ones.
+  // One list: this host's built-in lanes, then its custom ones.
   const lane = dialog.getByRole('combobox', { name: '工作流' });
   await expect(lane).toHaveValue('develop');
   await expect(lane.locator('option')).toHaveText(['先不选，存为草稿', 'develop · 内置', 'epic · 内置', 'integrate · 内置',
@@ -1529,7 +1530,6 @@ test('建工单进行中点 × 立即关闭：创建在后台完成，提示结�
   gate.resolve();
   await expect(page.locator('.desktop-toast')).toHaveText('已创建 #287');
   await page.screenshot({ path: testInfo.outputPath('client-work-create-closed.png') });
-  // The list reads it; the detail stays on what was open.
   await expect(list(page).getByRole('button', { name: /#287/ })).toBeVisible();
   await expect(detail(page).getByRole('heading', { name: '#286 新 App 首期架构与最小闭环' })).toBeVisible();
   expect(created).toHaveLength(1);
@@ -1552,7 +1552,6 @@ test('建工单进行中按 Esc 或「取消」关闭：被拒绝时用错误提
   await expect(refusal).toHaveText('主机拒绝创建工单：CORE-400: bundle "nope" is not a lane of project polyforge');
   await expect(dialog).toHaveCount(0);
 
-  // Registering (no lane) goes through; 取消 closes it meanwhile all the same.
   await openCreate(page);
   await dialog.getByRole('combobox', { name: '工作流' }).selectOption('');
   await dialog.getByRole('textbox', { name: '标题' }).fill('登记一个设计问题');
@@ -1733,7 +1732,7 @@ test('运行态打开时读一次；面板打开时每 15 秒重读，面板关�
   await expect(jobs.getByRole('button', { name: /polyforge#286/ })).toBeVisible();
   await expect.poll(seen).toEqual({ cards: 1 });
 
-  // Something changes while the pane is shown: read every 15 s.
+  // The shown pane reads every 15 s.
   running = false;
   await page.clock.fastForward(15_000);
   await expect.poll(seen).toEqual({ cards: 2 });
@@ -1790,7 +1789,6 @@ test('选中的工单行悬停时保持选中样式', async ({ page }) => {
   await expect(current).toHaveAttribute('aria-pressed', 'true');
   await other.hover();
   const selected = await background(current);
-  // An unselected row still takes the hover tint; the selected one keeps its look under the pointer.
   await expect.poll(() => background(other)).not.toBe('rgba(0, 0, 0, 0)');
   expect(await background(other)).not.toBe(selected);
   await current.hover();
@@ -1801,7 +1799,10 @@ type Rect = { x: number; y: number; width: number; height: number };
 const centerY = (rect: Rect) => rect.y + rect.height / 2;
 const right = (rect: Rect) => rect.x + rect.width;
 
-/** The filter row's parts on screen, in order: the scope selects, the type and status dropdowns (工单 only), the search box. */
+/**
+ * The filter row's parts on screen, in order: the scope selects, the type and status dropdowns (工单 only), the search
+ * box.
+ */
 async function filterRow(page: Page, task: boolean) {
   const [toolbar, search, scope, detailPane] = await Promise.all([box(page, '.work-toolbar'), box(page, '.work-search'),
     scopeGroup(page).boundingBox(), page.locator('.work-detail').boundingBox()]);
@@ -1812,7 +1813,7 @@ async function filterRow(page: Page, task: boolean) {
 const statusButton = (page: Page) => page.getByRole('button', { name: /^工单状态：/ });
 const statusGroup = (page: Page) => page.getByRole('group', { name: '工单状态' });
 const typeSelect = (page: Page) => page.getByRole('button', { name: /^工单类型：/ });
-/** Opens the status dropdown, checks exactly `labels`, and closes it with Esc. */
+/** Checks exactly `labels`, and closes the dropdown with Esc. */
 async function pickStatuses(page: Page, labels: string[]) {
   if (await statusButton(page).getAttribute('aria-expanded') !== 'true') await statusButton(page).click();
   for (const label of labels) await statusGroup(page).getByRole('checkbox', { name: label, exact: true }).check();
@@ -1823,7 +1824,7 @@ async function pickStatuses(page: Page, labels: string[]) {
 }
 const statusNames = ['等你回答', '停票等你', '票管家没起来', '等你核对', '等你确认', '出错搁置', '运行中', '票管家启动中', '收尾中', '已暂停', '没跑起来',
   '排队中', '就绪', '等确认发布', '草稿', '已完成', '已取消', '失败'];
-/** Picks a preset of the status dropdown (全部, 进行中) and closes it with Esc. */
+/** The presets are 全部 and 进行中; closes the dropdown with Esc. */
 async function pickPreset(page: Page, name: '全部' | '进行中') {
   if (await statusButton(page).getAttribute('aria-expanded') !== 'true') await statusButton(page).click();
   const box = statusGroup(page).getByRole('checkbox', { name, exact: true });
@@ -1835,7 +1836,7 @@ test('状态下拉多选：默认全部状态，可组合，主机按所选状�
   const { requests } = await mock(page);
   await page.goto(url);
   const button = statusButton(page);
-  // Closed, all selected reads 状态 (D26-E2); the accessible name says all of them.
+  // Closed, all selected reads 状态; the accessible name says all of them.
   await expect(button).toHaveText('状态');
   await expect(button).toHaveAccessibleName('工单状态：全部状态');
   await expect(button).toHaveAttribute('aria-expanded', 'false');
@@ -1873,12 +1874,10 @@ test('状态下拉多选：默认全部状态，可组合，主机按所选状�
   await group.getByRole('checkbox', { name: '全部', exact: true }).check();
   await expect(button).toHaveText('状态');
   await expect(list(page).getByRole('button')).toHaveCount(4);
-  // Esc closes it, focus back on the button.
   await page.keyboard.press('Escape');
   await expect(group).toHaveCount(0);
   await expect(button).toBeFocused();
   await expect(button).toHaveAttribute('aria-expanded', 'false');
-  // The keyboard: Enter opens it on the first box that can change, ↓ moves, Space toggles, Esc closes.
   await page.keyboard.press('Enter');
   await expect(group.getByRole('checkbox', { name: '进行中', exact: true })).toBeFocused();
   await page.keyboard.press('ArrowDown');
@@ -1888,7 +1887,6 @@ test('状态下拉多选：默认全部状态，可组合，主机按所选状�
   await expect(button).toHaveText('17 项');
   await page.keyboard.press('Escape');
   await expect(button).toBeFocused();
-  // A press outside closes it too.
   await button.click();
   await expect(group).toBeVisible();
   await page.locator('.work-content').click({ position: { x: 4, y: 4 } });
@@ -2024,7 +2022,6 @@ test('工单行标题最多两行，超出以省略号收尾，完整标题在�
   expect(height).toBeLessThanOrEqual(2 * lineHeight + 1);
   expect(height).toBeGreaterThan(1.5 * lineHeight);
   expect(clipped).toBe(true);
-  // A short title stays one line.
   const short = list(page).getByRole('button', { name: /#284/ }).locator('.work-row-title');
   expect(await short.evaluate(element => element.getBoundingClientRect().height)).toBeLessThanOrEqual(
     await short.evaluate(element => parseFloat(getComputedStyle(element).lineHeight)) + 1);
@@ -2075,7 +2072,6 @@ test('记忆筛选条：项目、记忆类型下拉在前，搜索框在后；�
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(url + '?view=memory');
   const rows = list(page, '记忆').locator('.memory-row');
-  // The list fills the column; the rest waits below its end.
   await expect(rows).toHaveCount(20);
   await expect(list(page, '记忆').getByRole('button', { name: '加载更多记忆' })).toBeAttached();
   const select = memoryTypeButton(page);
@@ -2091,11 +2087,10 @@ test('记忆筛选条：项目、记忆类型下拉在前，搜索框在后；�
   for (let at = 1; at < parts.length; at++) expect(parts[at].x).toBeGreaterThanOrEqual(right(parts[at - 1]) - 0.5);
   expect(Math.abs(right(parts[2]) - right(listBox))).toBeLessThan(1);
   expect(Math.abs(filters.x - listBox.x)).toBeLessThan(1);
-  // A long project name shrinks the dropdown, not the row.
   await pickProject(page, `public.${longProject}`, 'polyforge');
   await noOverflow(page, '.memory-filters');
   await noOverflow(page, '.memory-workspace');
-  // At 1280 the search is a magnifier (D26-E2).
+  // At 1280 the search is a magnifier.
   expect((await box(page, '.memory-search')).width).toBeLessThan(collapsedWidth);
   await page.mouse.move(1, 1);
   await page.screenshot({ path: testInfo.outputPath('client-memory-toolbar-long-project-1280x800.png') });
@@ -2126,7 +2121,7 @@ test('筛选条只在列表栏上方：一行，下拉在前、搜索框占满�
   await mock(page);
   await page.goto(url);
   await expect(list(page).getByRole('button')).toHaveCount(4);
-  // One 项目 dropdown (D26-E2): the choices in the short dotted form under their workspace, each workspace's 全部项目 first.
+  // The choices in the short dotted form under their workspace, each workspace's 全部项目 first.
   expect(await projectChoices(page)).toEqual({ polyforge: ['全部项目', 'public.polyforge', 'lab.sandbox'], web: ['全部项目', 'public.web'] });
   await expect(projectButton(page)).toHaveText('polyforge · 全部项目');
   const inRow = (row: Awaited<ReturnType<typeof filterRow>>) => {
@@ -2145,7 +2140,7 @@ test('筛选条只在列表栏上方：一行，下拉在前、搜索框占满�
       await subpage(page, '任务').click();
       await expect(list(page, '任务').getByRole('button')).toHaveCount(3);
     }
-    // Desktop: the filter row heads the list column only (design work.js:141) and the detail column's top is level with it.
+    // The filter row heads the list column only; the detail column's top is level with it.
     const row = await filterRow(page, task);
     const listBox = await box(page, '.work-list');
     inRow(row);
@@ -2167,8 +2162,7 @@ test('筛选条只在列表栏上方：一行，下拉在前、搜索框占满�
   }
 });
 
-// D26-E2 (owner 2026-12-02): one 项目 dropdown grouped by workspace, short closed labels, a search that collapses to a
-// magnifier where the list column is narrow.
+// The search collapses to a magnifier where the list column is narrow.
 const projectButton = (page: Page) => scopeButton(page);
 const projectMenu = (page: Page) => scopeMenu(page);
 const pickProject = (page: Page, label: string, workspace?: string) => pickScope(page, label, { workspace });
@@ -2204,7 +2198,6 @@ test('项目下拉：工作空间与 AIHub·项目合为一个，按工作空间
     await page.setViewportSize({ width, height: 800 });
     await page.goto(url);
     await expect(list(page).getByRole('button', { name: /#\d+/ }).first()).toBeVisible();
-    // One dropdown: no workspace select beside it.
     await expect(scopeGroup(page).getByRole('combobox')).toHaveCount(0);
     // Unfiltered, two workspaces: the workspace says which projects are listed.
     await expect(projectButton(page)).toHaveText('polyforge · 全部项目');
@@ -2216,7 +2209,7 @@ test('项目下拉：工作空间与 AIHub·项目合为一个，按工作空间
     await pickProject(page, `public.${longProject}`, 'polyforge');
     await expect(list(page).getByRole('button', { name: /#77/ })).toBeVisible();
     const button = projectButton(page);
-    // Closed: the project's name; the workspace and AIHub in the tooltip and the accessible name.
+    // The button has only the project's name; the workspace and AIHub are in the tooltip and the accessible name.
     await expect(button).toHaveText(longProject);
     await expect(button).toHaveAttribute('title', `polyforge · public.${longProject}`);
     await expect(button).toHaveAccessibleName(`项目：polyforge · public.${longProject}`);
@@ -2235,8 +2228,8 @@ test('项目下拉：工作空间与 AIHub·项目合为一个，按工作空间
     await page.mouse.move(1, 1);
     await page.screenshot({ path: testInfo.outputPath(`e2-work-long-project-${width}x800.png`) });
   }
-  // The keyboard: Enter opens it on the selected choice, ↓ moves on into the next workspace's group, Enter picks and
-  // returns focus to the button, Esc closes without a change.
+  // Enter opens it on the selected choice, ↓ moves on into the next workspace's group, Enter picks and returns focus to
+  // the button, Esc closes without a change.
   await projectButton(page).focus();
   await page.keyboard.press('Enter');
   await expect(projectMenu(page).getByRole('radio', { name: `public.${longProject}` })).toBeFocused();
@@ -2255,7 +2248,6 @@ test('项目下拉：工作空间与 AIHub·项目合为一个，按工作空间
   await page.keyboard.press('Escape');
   await expect(projectMenu(page)).toHaveCount(0);
   await expect(projectButton(page)).toBeFocused();
-  // Another workspace's 全部项目 reads that workspace whole.
   await pickProject(page, '全部项目', 'polyforge');
   await expect(projectButton(page)).toHaveText('polyforge · 全部项目');
   await expect(list(page).getByRole('button', { name: /#\d+/ }).first()).toBeVisible();
@@ -2302,7 +2294,6 @@ test('窄列表栏的搜索收成放大镜：点击、Tab 聚焦或按 / 展开�
     await noOverflow(page, '.work-toolbar');
     await noOverflow(page, '.work-workspace');
   };
-  // Collapsed: a magnifier at the row's end, still the search box for the keyboard and screen readers.
   expect(await width()).toBeLessThan(collapsedWidth);
   await expect(search).toHaveAttribute('aria-keyshortcuts', '/');
   await oneRow();
@@ -2321,17 +2312,14 @@ test('窄列表栏的搜索收成放大镜：点击、Tab 聚焦或按 / 展开�
   await page.keyboard.type('286');
   expect(await width()).toBeGreaterThanOrEqual(149);
   await expect(list(page).getByRole('button')).toHaveText([/#286/]);
-  // With text it stays open when focus leaves.
   await page.locator('.work-content').click({ position: { x: 4, y: 4 } });
   await expect(search).not.toBeFocused();
   expect(await width()).toBeGreaterThanOrEqual(149);
-  // Esc with text clears it first.
   await search.focus();
   await page.keyboard.press('Escape');
   await expect(search).toHaveValue('');
   await expect(list(page).getByRole('button')).toHaveCount(4);
   expect(await width()).toBeGreaterThanOrEqual(149);
-  // Empty, it collapses when focus leaves.
   await page.locator('.work-content').click({ position: { x: 4, y: 4 } });
   expect(await width()).toBeLessThan(collapsedWidth);
   // Tab from the status dropdown reaches it and opens it.
@@ -2342,7 +2330,6 @@ test('窄列表栏的搜索收成放大镜：点击、Tab 聚焦或按 / 展开�
   await page.keyboard.press('Shift+Tab');
   await expect(statusButton(page)).toBeFocused();
   expect(await width()).toBeLessThan(collapsedWidth);
-  // 「/」 from the page opens it, the slash not typed.
   await page.locator('.work-content').click({ position: { x: 4, y: 4 } });
   await page.keyboard.press('/');
   await expect(search).toBeFocused();
@@ -2381,7 +2368,7 @@ test('工作空间与 AIHub·项目筛选决定工单与任务的读取范围', 
   await expect(list(page).getByRole('button')).toHaveCount(4);
   await expect(projectButton(page)).toHaveText('polyforge · 全部项目');
   await pickProject(page, '全部项目', 'web');
-  // The page's description lives in an empty list's note (UI-COPY A9).
+  // The page's description lives in an empty list's note.
   await expect(list(page).locator('.work-note')).toHaveText('暂无工单这里显示工单的进度与交付。');
   await expect(projectButton(page)).toHaveText('web · 全部项目');
   await subpage(page, '任务').click();
@@ -2423,7 +2410,6 @@ test('工单链接不在当前 AIHub·项目筛选内时，先恢复全部；已
   const { requests } = await mock(page, { team: { aboutWi: 'sandbox#285', text: '请看 sandbox#285。' } });
   await page.goto(url + '?app=1');
   await page.getByRole('button', { name: '工单入口' }).click();
-  // 进行中: the list holds no ended work item.
   await pickPreset(page, '进行中');
   await pickProject(page, 'public.polyforge', 'polyforge');
   await expect(list(page).getByRole('button')).toHaveCount(2);
@@ -2440,7 +2426,7 @@ test('工单链接不在当前 AIHub·项目筛选内时，先恢复全部；已
   await expect(page.locator('.work-notice')).toHaveCount(0);
 });
 
-/** What 「复制详情」 copies: navigator.clipboard.writeText is recorded on the page. */
+/** navigator.clipboard.writeText is recorded on the page. */
 async function recordCopies(page: Page) {
   await page.evaluate(() => {
     const copies: string[] = [];
@@ -2503,14 +2489,13 @@ test('部分失败时列表上方带原因，「复制详情」复制原因与�
 const workRows = (page: Page) => list(page).locator('.work-row');
 const listEnd = (page: Page, name = '工单') => list(page, name).locator('.list-end');
 const pageReads = (requests: string[]) => requests.filter(request => request.startsWith('GET /api/polyforge/work-items?'));
-/** Scrolls a scrolling column (the list or the detail) to its end, the way a wheel would. */
+/** The list or the detail, the way a wheel would. */
 const scrollToEnd = (locator: Locator) => locator.evaluate(element => { element.scrollTop = element.scrollHeight; });
 
 test('工单列表滚到底自动加载下一页：加载中转圈，读完显示「已全部加载」', async ({ page }, testInfo) => {
   const { requests, holdPages } = await mock(page, { more: 120 });
   await page.goto(url);
   await expect(workRows(page)).toHaveCount(50);
-  // The arrow sits centered under the last row, out of view until the list scrolls to its end.
   const arrow = listEnd(page).getByRole('button', { name: '加载更多工单' });
   await expect(arrow).toBeAttached();
   await expect(arrow).not.toBeInViewport();
@@ -2614,7 +2599,6 @@ test('工单分页与状态筛选组合：每种选择各自翻页，换选择�
   await expect(listEnd(page)).toHaveText('已全部加载');
   // Every row of this list is ready: the host filtered each page.
   await expect(workRows(page).locator('.work-status')).toHaveText(Array(70).fill('就绪'));
-  // 就绪 with 运行中: one list of both statuses, newest first, paged on.
   await pickStatuses(page, ['运行中', '就绪']);
   await expect(workRows(page)).toHaveCount(30);
   await scrollToEnd(list(page));
@@ -2701,7 +2685,6 @@ test('桌面工单详情在右边详情栏：列表留在左边，切换只换�
   expect(scrolled).toBeGreaterThan(200);
   await first.click();
   await expect(detail(page).getByRole('heading', { name: /批量工单 970/ })).toBeVisible();
-  // Both columns show: the list where it was, the detail to its right.
   await expect(list(page)).toBeVisible();
   const [listRect, detailRect] = await Promise.all([box(page, '.work-list'), box(page, '.work-detail')]);
   expect(detailRect.x).toBeGreaterThanOrEqual(listRect.x + listRect.width);
@@ -2710,7 +2693,6 @@ test('桌面工单详情在右边详情栏：列表留在左边，切换只换�
   await expect(detail(page).getByRole('button', { name: '关闭详情' })).toBeVisible();
   expect(await list(page).evaluate(element => element.scrollTop)).toBe(scrolled);
   await page.screenshot({ path: testInfo.outputPath('client-work-detail-pane-1280x840-panel.png') });
-  // Another row changes only the detail.
   await second.click();
   await expect(detail(page).getByRole('heading', { name: /批量工单 969/ })).toBeVisible();
   await expect(first).toHaveAttribute('aria-pressed', 'false');
@@ -2718,14 +2700,13 @@ test('桌面工单详情在右边详情栏：列表留在左边，切换只换�
   expect(await list(page).evaluate(element => element.scrollTop)).toBe(scrolled);
   await expect(workRows(page)).toHaveCount(60);
   await expect(statusButton(page)).toHaveText('就绪');
-  // Closing the detail pane leaves the list as it was, the row focused.
   await detail(page).getByRole('button', { name: '关闭详情' }).click();
   await expect(detail(page)).toContainText('从左侧选择一张工单。');
   await expect(second).toBeFocused();
   await expect(second).toHaveAttribute('aria-pressed', 'false');
   expect(await list(page).evaluate(element => element.scrollTop)).toBe(scrolled);
   await expect(workRows(page)).toHaveCount(60);
-  // A link (the run detail's 「打开工单」) selects its row in the list, scrolled into view, and shows it on the right.
+  // A link (the run detail's 「打开工单」) selects its row in the list, scrolled into view.
   await pickPreset(page, '全部');
   await expect(workRows(page)).toHaveCount(50);
   await scrollToEnd(list(page));
@@ -2738,7 +2719,6 @@ test('桌面工单详情在右边详情栏：列表留在左边，切换只换�
   await expect(linked).toBeInViewport();
   await expect(list(page)).toBeVisible();
   await expect(workRows(page)).toHaveCount(64);
-  // Too narrow for two columns, the detail takes the list's place until 返回列表 (no 关闭详情 there).
   await jobs.getByRole('button', { name: '关闭运行态' }).click();
   await page.setViewportSize({ width: 480, height: 840 });
   await expect(list(page)).toBeHidden();
@@ -2850,7 +2830,6 @@ test('记忆正文按 Markdown 显示：标题、列表、表格、代码、链�
   await expect(body.getByRole('link', { name: '本地' })).toHaveCount(0);
   await expect(body.locator('img, b')).toHaveCount(0);
   await expect(body).toContainText('粗体');
-  // A ```svg fence is a picture (SafeSessionMarkdown's diagrams), its source one click away.
   const diagram = body.locator('.session-diagram');
   await expect(diagram.locator('.svg-picture-host svg text')).toHaveText('流程图');
   await expect(diagram.getByRole('button', { name: '源代码', exact: true })).toBeVisible();
@@ -2872,9 +2851,9 @@ test('工单正文按 Markdown 显示：真实工单的标题、表格、SVG 图
   await expect(body.getByRole('heading', { name: '背景', level: 2 })).toBeVisible();
   await expect(body.getByRole('table').first()).toContainText('首轮打回率');
   await expect(body.locator('strong').first()).toBeVisible();
-  // The ```svg fence is a picture, sanitised as a session's.
+  // Sanitised as a session's picture is.
   await expect(body.locator('.session-diagram .svg-picture-host svg text').first()).toContainText('review 打回 build');
-  // The start shows, about a screen's worth; the rest after 展开全文.
+  // About a screen's worth shows; the rest after 展开全文.
   const clamped = await box(page, '.work-body .folded-markdown-text');
   expect(clamped.height).toBeLessThanOrEqual(520);
   await expect(body.getByText('正文最后一段。')).not.toBeInViewport();
@@ -2887,12 +2866,10 @@ test('工单正文按 Markdown 显示：真实工单的标题、表格、SVG 图
   await detail(page).screenshot({ path: testInfo.outputPath('client-work-body-294-expanded.png') });
   await body.getByRole('button', { name: '收起正文' }).click();
   await expect(body.getByRole('button', { name: '展开全文' })).toBeVisible();
-  // Another real body: its tables.
   await list(page).getByRole('button', { name: /#280/ }).click();
   await expect(body.getByRole('heading', { name: '验收', level: 2 })).toBeVisible();
   await expect(body.getByRole('table').first()).toContainText('草稿');
   await page.screenshot({ path: testInfo.outputPath('client-work-body-346-1440x980.png') });
-  // A short body is no different: no 展开全文.
   await list(page).getByRole('button', { name: /#285/ }).click();
   await expect(body).toContainText('工单正文由主机返回。');
   await expect(body.getByRole('button', { name: /展开全文|收起正文/ })).toHaveCount(0);
@@ -2915,7 +2892,6 @@ test('工单正文里的票号可点：裸票号指本项目、带项目前缀�
   await body.getByRole('button', { name: 'sandbox#285', exact: true }).click();
   await expect(detail(page).getByRole('heading', { name: '#285 干净环境部署验证' })).toBeVisible();
   await list(page).getByRole('button', { name: /#280/ }).click();
-  // A bare number names the project of the work item it stands in.
   await body.getByRole('button', { name: '#343', exact: true }).click();
   await expect(page.locator('.work-notice').getByRole('alert')).toHaveText('工作空间「polyforge」中没有工单 polyforge#343。');
   expect(requests.some(request => request.startsWith(`GET /api/polyforge/work-items/${encodeURIComponent('polyforge#343')}?`))).toBe(true);
@@ -2936,14 +2912,12 @@ test('工单评论按时间排、按 Markdown 显示，回复先引出所回的�
   await expect(comments.locator('.work-comment-head strong')).toHaveText(['owner', '周遥', 'owner']);
   await expect(comments.nth(0).getByRole('heading', { name: '验收补充' })).toBeVisible();
   await expect(comments.nth(0).getByRole('table')).toContainText('1440 与 390');
-  // A reply first names the comment it answers, then its own text.
   await expect(comments.nth(1).locator('.work-comment-reply')).toHaveText(/^回复 owner（.+）：验收补充$/);
   await expect(comments.nth(1).locator('.session-markdown strong')).toHaveText('今天');
   await expect(comments.nth(2).locator('.work-comment-reply')).toHaveText('回复一条较早的评论');
   await page.screenshot({ path: testInfo.outputPath('client-work-comments-1440x980.png') });
   await comments.nth(0).getByRole('button', { name: '#286', exact: true }).click();
   await expect(detail(page).getByRole('heading', { name: '#286 新 App 首期架构与最小闭环' })).toBeVisible();
-  // A work item without comments has no 评论 section.
   await expect(detail(page).getByRole('region', { name: '评论' })).toHaveCount(0);
 });
 
@@ -2973,14 +2947,12 @@ test('工单详情列出运行记录：类型、状态、步骤与时间、正�
   await expect(rows.nth(1).locator('.work-run-note-outcome')).toHaveCount(0);
   await expect(rows.nth(2)).toHaveAccessibleName('风险：并发写可能丢一条');
   await expect(rows.nth(2).locator('.work-run-note-state')).toHaveText('不处理');
-  // Read-only: nobody concludes a note.
   await expect(notes.getByRole('button')).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath('client-work-run-notes-1440x980.png') });
   // A work item whose notes could not be read says why; the rest of its detail is there.
   await list(page).getByRole('button', { name: /#286/ }).click();
   await expect(detail(page).getByRole('region', { name: '运行记录' })).toContainText('无法读取此工单的运行记录：AIHub 的版本还没有运行记录。');
   await expect(detail(page).getByText('工单正文由主机返回。')).toBeVisible();
-  // None: no 运行记录 section.
   await list(page).getByRole('button', { name: /#285/ }).click();
   await expect(detail(page).getByRole('heading', { name: /#285/ })).toBeVisible();
   await expect(detail(page).getByRole('region', { name: '运行记录' })).toHaveCount(0);
@@ -3027,12 +2999,10 @@ test('工单状态徽标只有一套配色：工单页 done 绿色，运行态�
     return color;
   }, name);
   const color = (badge: ReturnType<typeof page.locator>) => badge.evaluate(element => getComputedStyle(element).color);
-  // The work page's done row has the green badge.
   await page.getByRole('button', { name: '工单入口' }).click();
   const done = list(page).getByRole('button', { name: /#285/ }).locator('[data-status="done"]');
   await expect(done).toHaveText('已完成');
   expect(await color(done)).toBe(await tone('--green'));
-  // The panel's running card and its detail share the blue badge.
   const jobsTool = page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行态', exact: true });
   if (await jobsTool.getAttribute('aria-expanded') !== 'true') await jobsTool.click();
   const card = jobs.getByRole('button', { name: /polyforge#286/ });
@@ -3042,7 +3012,6 @@ test('工单状态徽标只有一套配色：工单页 done 绿色，运行态�
   const running = conversation(page).locator('.run-conv-head [data-status="running"]');
   await expect(running).toHaveText('运行中');
   expect(await color(running)).toBe(await tone('--blue'));
-  // One class paints them all: the cards and the detail.
   await expect(jobs.locator('.work-status')).not.toHaveCount(0);
 });
 
@@ -3088,7 +3057,6 @@ test('运行态的工单链接只用一次：目标不在卡片里时什么都�
   await expect(jobs).toBeVisible();
   await expect(shown).toHaveCount(0);
 
-  // Listed: the link opens it once; a new connection does not open it again.
   cards = true;
   await jobs.getByRole('button', { name: '刷新运行态', exact: true }).click();
   await expect(jobs.getByRole('button', { name: /polyforge#286/ })).toBeVisible();
@@ -3107,8 +3075,8 @@ test('运行态的工单链接只用一次：目标不在卡片里时什么都�
   await expect(shown).toHaveText('polyforge#999');
 });
 
-// CU6: the 运行态 pane's list notes, as the work page's and the memory page's: a read under way is a polite status, a failed
-// read an alert, 刷新 reads again, and nothing to list a plain note (no alert, no status).
+// As on the work and memory pages: a read under way is a polite status, a failed read an alert, and nothing to list a
+// plain note.
 test('运行态卡片的提示：读取中是状态，失败是警示，刷新后重读，空列表是普通提示', async ({ page }) => {
   await mock(page, { pane: true });
   let answer: 'held' | 'empty' = 'held';

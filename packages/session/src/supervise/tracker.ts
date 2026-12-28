@@ -1,16 +1,6 @@
-// tracker.ts — the per-dispatch harness state. The translator folds the native record
-// stream into it (merge, never queue: only the latest state is kept), and the
-// supervisor reads a snapshot each tick to apply the rules of rules.ts. One
-// Tracker exists per dispatch; it is created by whichever of step_started /
-// first harness record arrives first and dropped on step_ended
-// (Link.release), which is what roots out the "turn state survives into
-// the next step" kill.
-//
-// Production code obtains a tracker through Link.tracker(n); the constructor
-// is Go's unexported newTracker. Instants are kept as epoch milliseconds
-// (undefined = Go's zero time) and handed out as fresh Date objects, so a caller
-// can never mutate the tracker's state through a snapshot. JS runs one
-// handler at a time, so Go's mutex has no counterpart.
+// One Tracker exists per dispatch, so no turn state survives into the next one. Only the latest state is kept, never a
+// queue. Instants are epoch milliseconds, handed out as fresh Date objects, so a caller cannot change the tracker through
+// a snapshot.
 
 import { PiSubagentTool } from '../parse/index.ts';
 import { byteText } from '@polyforge/kernel';
@@ -18,10 +8,8 @@ import { goTrimSpace } from '../parse/gojson.ts';
 import type { StepStarted, Thresholds } from './contract.ts';
 import type { ExitInfo, OutputKind, Sink } from '../parse/index.ts';
 
-// pi's subagent extension tool name (Go: pi.go piSubagentTool): spelled in harness, whose pi translator emits it.
 export { PiSubagentTool };
 
-/** One tool execution in flight. */
 export interface ToolRun {
   id: string;
   name: string;
@@ -34,11 +22,7 @@ export interface ToolRun {
   lastActive?: Date;
 }
 
-/**
- * A point-in-time reading of one dispatch. Go's Snapshot gives nil for an
- * empty tools / recentFiles / modelCallLatenciesMs; here they are [] (a
- * serializer that must match Go writes an empty one as Go's nil).
- */
+/** An empty list is [], never absent. */
 export interface Snapshot {
   spawnN: number;
   step: string;
@@ -73,11 +57,11 @@ export interface Snapshot {
   lastError: string;
   exit: ExitInfo | null;
 
-  /** The context windows the harness reported per model (the latest each); null = none (Go nil map). */
+  /** The latest report per model; null = none. */
   contextWindows: Map<string, number> | null;
 }
 
-/** The tracker's own record of a running tool: epoch ms, plus the wait-form candidate. */
+/** Instants in epoch ms. */
 interface Run {
   id: string;
   name: string;
@@ -95,17 +79,15 @@ interface Run {
 interface ClosedPhase {
   start: number;
   end: number;
-  /** The call's index in callLatencies. */
   latIdx: number;
 }
 
 /** Bounds the pending list for a tracker whose monitor never ticks (unit tests). */
 const maxClosedSinceTick = 256;
 
-/** The evidence cut of a tool's arguments, in UTF-8 bytes. */
 const maxArgsEvidenceBytes = 240;
 
-/** Go: time.Time.After with undefined = the zero time (earlier than any instant). */
+/** undefined is earlier than any instant. */
 function after(a: number | undefined, b: number | undefined): boolean {
   if (a === undefined) return false;
   if (b === undefined) return true;
@@ -123,7 +105,6 @@ function toDate(ms: number | undefined): Date | undefined {
  */
 const subagentTools = new Set([PiSubagentTool, 'Task']);
 
-/** Implements Sink for one dispatch. */
 export class Tracker implements Sink {
   readonly #now: () => Date;
   readonly #spawn: number;
@@ -143,7 +124,6 @@ export class Tracker implements Sink {
   #waiting = false;
   #waitingSince: number | undefined;
   #lastOutput: number | undefined;
-  // the COMPLETED model calls' durations (ms), in close order
   #callLatencies: number[] = [];
 
   #tools = new Map<string, Run>();
@@ -156,13 +136,11 @@ export class Tracker implements Sink {
   #turnErrText = '';
   #turnErrAt: number | undefined;
 
-  // the phases closed since the previous observeTick
   #closedSinceTick: ClosedPhase[] = [];
 
   #lastError = '';
   #exit: ExitInfo | null = null;
 
-  /** Go: newTracker(spawn, now); now null/absent = the real clock. */
   constructor(spawn: number, now?: (() => Date) | null) {
     this.#now = now ?? (() => new Date());
     this.#spawn = spawn;
@@ -174,15 +152,12 @@ export class Tracker implements Sink {
     return this.#now().getTime();
   }
 
-  /** Go: Begin — attaches the dispatch metadata of step_started. */
   begin(f: StepStarted): void {
     this.#begun = true;
     this.#meta = { ...f, thresholds: { ...f.thresholds } };
     this.#thresh = { ...f.thresholds };
     this.#startedAt = f.startedAt === undefined ? this.#born : f.startedAt.getTime();
   }
-
-  // --- Sink ---
 
   #workLocked(): void {
     this.#work++;
@@ -205,10 +180,6 @@ export class Tracker implements Sink {
     }
   }
 
-  /**
-   * Records one completed model call's latency and keeps it pending for this
-   * tick's observation-gap correction.
-   */
   #recordCallLocked(start: number, end: number): void {
     let d = end - start;
     if (d < 0) d = 0;
@@ -307,7 +278,6 @@ export class Tracker implements Sink {
     this.#lastError = text;
   }
 
-  /** The latest report per model is kept; an empty model or a non-positive window is ignored. */
   contextWindow(model: string, window: number): void {
     if (model === '' || window <= 0) return;
     if (this.#contextWindows === null) this.#contextWindows = new Map();
@@ -318,20 +288,16 @@ export class Tracker implements Sink {
     this.#exit = { ...info };
   }
 
-  // --- supervisor ---
-
   /**
-   * Go: ObserveTick — records one supervisor observation. shiftMs > 0 declares
-   * an observation gap: every instant stamped at or before cutoff moves forward
-   * by shiftMs (the span the supervisor did not watch), and the recorded
-   * latency of each model call that straddles cutoff loses the same span. A
-   * zero shift just closes the window. cutoff undefined = Go's zero time.
+   * One supervisor observation. shiftMs > 0 declares a gap the supervisor did not watch: every instant at or before `cutoff`
+   * moves forward by it, and the recorded latency of each model call that straddles `cutoff` loses the same span. A zero
+   * shift just closes the window. Without a `cutoff` nothing moves.
    */
   observeTick(cutoff: Date | undefined, shiftMs: number): void {
     if (shiftMs > 0) {
       const c = cutoff?.getTime();
       const at = (ts: number | undefined): number | undefined => (ts !== undefined && !after(ts, c) ? ts + shiftMs : ts);
-      // Go shifts meta.StartedAt, which is zero (never shifted) until begin
+      // until begin there is no dispatch start to shift
       if (this.#begun) this.#startedAt = at(this.#startedAt)!;
       this.#waitingSince = at(this.#waitingSince);
       this.#lastOutput = at(this.#lastOutput);
@@ -351,7 +317,7 @@ export class Tracker implements Sink {
     this.#closedSinceTick = [];
   }
 
-  /** Go: Snapshot — reads the tracker (now is unused, kept for the Go signature). */
+  /** `now` is unused. */
   snapshot(now: Date): Snapshot {
     void now;
     const m = this.#meta;
@@ -394,13 +360,13 @@ export class Tracker implements Sink {
   }
 }
 
-/** Go: ToolRun.ClockStart — where rule 3's clock of this call starts: its start, or its sub-agent's newest inner record when later. */
+/** Where rule 3's clock of this call starts: its start, or its sub-agent's newest inner record when later. */
 export function clockStart(r: ToolRun): Date {
   if (r.lastActive !== undefined && r.lastActive.getTime() > r.since.getTime()) return r.lastActive;
   return r.since;
 }
 
-/** Go: Snapshot.StalestTool — the running tool whose rule-3 clock started first; null when none runs. */
+/** The running tool whose rule-3 clock started first. */
 export function stalestTool(s: Snapshot): ToolRun | null {
   if (s.tools.length === 0) return null;
   let best = s.tools[0]!;
@@ -410,7 +376,7 @@ export function stalestTool(s: Snapshot): ToolRun | null {
   return best;
 }
 
-/** Go's json.Unmarshal into map[string]any: a JSON object, or null for anything else. */
+/** null for anything but a JSON object. */
 function parseObject(args: string): Record<string, unknown> | null {
   if (args === '') return null;
   try {
@@ -421,7 +387,7 @@ function parseObject(args: string): Record<string, unknown> | null {
   }
 }
 
-/** Go: summarizeTool — the live-progress rendering of a tool call: the command it runs, or the tool name plus its key argument. */
+/** The command it runs, or the tool name plus its key argument. */
 export function summarizeTool(name: string, args: string): string {
   const m = parseObject(args);
   const get = (k: string): unknown => (m !== null && Object.hasOwn(m, k) ? m[k] : undefined);

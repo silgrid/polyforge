@@ -25,7 +25,6 @@ export function createHarnessAccounts(providers: Readonly<Record<string, Account
     list: async (harness: string): Promise<HarnessAccounts> => of(harness).accounts(),
     signIn: (harness: string, owner: string, id: unknown): SignInStatus => of(harness).get(owner, id),
     act: async (harness: string, owner: string, body: Data): Promise<SignInStatus | HarnessAccounts> => of(harness).action(owner, body),
-    /** Calls `listener` with a harness and what changed of its accounts (AccountsChanged). */
     onChanged(listener: (harness: string, ...change: Parameters<AccountsChanged>) => void) { listeners.add(listener); },
     /** Whether a sign-in is under way: it holds off maintenance. */
     get busy() { return [...services.values()].some(service => service.busy); },

@@ -1,9 +1,3 @@
-// `pf step followup` through the step call: only the lane's wrap step reports, on the Cell's machine key, for the
-// dispatch's own work item (args naming a work item, a step or a project refused before AIHub); an item seen a second
-// time files one work item to encode it as a check — source ai, following up the reporting work item, claiming the
-// item in the same create — and a repeated report whose item another work item already claimed files none; an AIHub
-// without the routes is said as such.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';

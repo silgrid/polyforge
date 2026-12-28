@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { HubAddress, LocalAddress } from './model.ts';
 import { appendRow, readRows } from './store.ts';
 
-/** A letter of this host for AIHub to carry: `from` is the address AIHub knows the writer by, `box` the writer's mailbox here. */
+/** `from` is the address AIHub knows the writer by, `box` the writer's mailbox here. */
 export type Outgoing = {
   id: string; at: string; from: string; box: LocalAddress; to: HubAddress; text: string; replyTo?: string;
 };
@@ -12,7 +12,7 @@ export type OutgoingState = { state: 'pending' } | { state: 'sent'; conversation
 type Row = Outgoing | { sent: string; conversation: string } | { failed: string; reason: string };
 type Kept = { letter: Outgoing; state: OutgoingState };
 
-/** What one AIHub connection was given to send, on disk before the first try and in the order it was written. */
+/** On disk before the first try, in the order it was written. */
 export function outbox(state: string, profile: string) {
   const dir = join(state, 'post-office'), file = join(dir, `${encodeURIComponent(profile)}.jsonl`);
   let read: Map<string, Kept> | undefined;
@@ -21,7 +21,8 @@ export function outbox(state: string, profile: string) {
     else if ('failed' in row) kept.get(row.failed)!.state = { state: 'failed', reason: row.reason };
     else kept.set(row.id, { letter: row, state: { state: 'pending' } });
   };
-  // Read at first use, never at the start of the host, and again after a write that failed: reading drops its half line.
+  // Read at first use, never at the start of the host, and again after a write that failed: reading drops its half
+  // line.
   function rows(): Map<string, Kept> {
     if (read) return read;
     const kept = new Map<string, Kept>();

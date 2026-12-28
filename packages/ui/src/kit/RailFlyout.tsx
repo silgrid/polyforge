@@ -1,10 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
-/**
- * One of the folded rail's three card buttons and its flyout beside the strip: the pointer over the button, its focus or a
- * press opens it; it closes a moment after the pointer leaves both, so the pointer can cross the gap into it; Esc closes.
- */
+/** It closes a moment after the pointer leaves, so the pointer can cross the gap into the flyout. */
 export function RailFlyout({ label, icon, children }: { label: string; icon: ReactNode; children: (close: () => void) => ReactNode }) {
   const [top, setTop] = useState<number>();
   const button = useRef<HTMLButtonElement>(null);

@@ -10,8 +10,7 @@ import (
 func TestRecallBrowseMatchesAPIFirstPage(t *testing.T) {
 	inst := newV1Install(t)
 	ids := w123Seed(t, inst, 25)
-	// Move a few memories so updated order differs from insertion order:
-	// two old rows become the newest, one new row the oldest.
+	// Updated order must differ from insertion order: two old rows become the newest, one new row the oldest.
 	db := w103DB(t, inst)
 	for i, id := range []string{ids[0], ids[3]} {
 		w103Exec(t, db, `UPDATE memories SET updated_at=?1 WHERE id=?2`, fmt.Sprintf("2099-01-0%dT00:00:00Z", i+1), id)

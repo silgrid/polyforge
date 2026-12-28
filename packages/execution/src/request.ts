@@ -28,7 +28,7 @@ export function* rawMembers(text: string): Generator<[string, string]> {
   }
 }
 
-/** The last member's text of the key (case folded), keeping its bytes; "" when there is none. */
+/** The key's last member (case folded), its bytes kept; "" when there is none. */
 function rawMember(text: string, key: string): string {
   let out = '';
   for (const [name, member] of rawMembers(text)) {
@@ -37,7 +37,7 @@ function rawMember(text: string, key: string): string {
   return out;
 }
 
-/** The text of each object element of a JSON array's text, in order; any other element is of no shape here. */
+/** The object elements of a JSON array's text, in order; any other element is skipped. */
 function* rawElements(text: string): Generator<string> {
   let depth = 0, start = 0;
   for (const token of text.matchAll(/"(?:[^"\\]|\\.)*"|[{}[\]]/g)) {
@@ -79,11 +79,11 @@ export function requestText<K extends string>(body: Uint8Array, keys: readonly K
   return out;
 }
 
-/** One call-arg field's required shape: a flat JSON value, or a list of objects each carrying these fields. */
+/** A flat JSON value, or a list of objects each carrying these fields. */
 export type ArgShape = 'string' | 'int' | 'bool' | 'strings' | 'any' | 'raw' | { list: Record<string, ArgShape> };
 export type ArgSpec = Record<string, ArgShape>;
 
-/** Every decoded string with its invalid UTF-8 (a lone surrogate of the lossless Go string) as U+FFFD; raw bytes kept. */
+/** Every lone surrogate of a decoded string becomes U+FFFD; raw bytes are kept. */
 function wellFormed(v: unknown): unknown {
   if (typeof v === 'string') return v.toWellFormed();
   if (v === null || typeof v !== 'object') return v;
@@ -93,7 +93,7 @@ function wellFormed(v: unknown): unknown {
   return out;
 }
 
-/** One arg's value checked for its shape (null leaves a flat field as it was); a raw field keeps its member's bytes. */
+/** null leaves a flat field as it was; a raw field keeps its member's bytes. */
 function argValue(key: string, shape: ArgShape, value: unknown, text: string, prefix: string): unknown {
   const refuse = (word: string): never => {
     throw new PfError(ERROR_CODES.ErrDaemonBadInput, prefix + `"${key}" must be ${word}`);
@@ -123,7 +123,7 @@ function argValue(key: string, shape: ArgShape, value: unknown, text: string, pr
   }
 }
 
-/** One object's fields decoded against the spec: a key it does not carry refused, each value checked for its shape. */
+/** A key the spec does not carry is refused. */
 function argFields(value: unknown, spec: ArgSpec, text: string, prefix: string): Record<string, unknown> {
   if (value === null) return {};
   if (!(value instanceof OrderedObject)) throw new PfError(ERROR_CODES.ErrDaemonBadInput, prefix + 'the args are a JSON object');

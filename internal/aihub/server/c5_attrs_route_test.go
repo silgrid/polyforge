@@ -1,14 +1,5 @@
 package server
 
-// c5_attrs_route_test.go (workflow contract 1, design §3.4):
-// PATCH /work-items/{id}/attrs is a signed machine route for a project
-// writer — an unsigned request, or one signed for a viewer, is refused
-// before anything is written; a write whose `if` does not hold answers
-// CORE-409 with its stable reason; the write's event carries the signing
-// machine and the owner message. The daemon's own client reaches it by a
-// work item's slug (the signature covers the unescaped path). The list
-// filters on attrs paths (?attr=<path>:<value>, repeatable).
-
 import (
 	"encoding/json"
 	"net/url"
@@ -60,10 +51,8 @@ func TestAttrsRouteIsASignedWritersRoute(t *testing.T) {
 	}
 }
 
-// TestAttrsRouteThroughTheDaemonsClient: the daemon's client writes by a
-// work item's slug — its '#' escaped on the wire — and the signature
-// covers the path the server verifies; a fence refusal is the typed
-// CORE-409.
+// The slug's '#' is escaped on the wire, and the signature covers the path the server
+// verifies.
 func TestAttrsRouteThroughTheDaemonsClient(t *testing.T) {
 	e := newSrvEnv(t)
 	id := createExecWIOverHTTP(t, e, "c5 client route")

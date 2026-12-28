@@ -23,7 +23,6 @@ test('the address a remote install names is its origin from now on; only a host 
   assert.equal(installAddressIssue('install', false, { origin: 'https://box.example.com' }, undefined), undefined);
   assert.equal(installAddressIssue('install', false, {}, '192.0.2.10:8443'), undefined);
   assert.equal(installAddressIssue('install', false, {}, 'bad host'), 'hostop-address-invalid');
-  // A changed address rewrites the origin a previous install left, tailnet names included.
   assert.equal(installAddressIssue('install', false, { origin: 'https://box.example.com' }, 'other.example.com'), undefined);
   assert.equal(installAddressIssue('install', false, { origin: 'https://host.tailnet.ts.net' }, '192.0.2.7:8443'), undefined);
   assert.equal(installAddressIssue('install', false, { origin: 'https://box.example.com' }, 'box.example.com'), undefined);
@@ -42,10 +41,8 @@ test('an install keeps a pair that names its host and re-signs one cut for anoth
   assert.equal(new X509Certificate(readFileSync(cert, 'utf8')).subjectAltName,
     'IP Address:192.0.2.10, DNS:localhost, IP Address:127.0.0.1');
   const first = pin();
-  // A repair that names the same host keeps the pair, with or without the port.
   await installHostCert(state, '192.0.2.10', run);
   assert.equal(pin(), first);
-  // An install that changed the address re-signs, so a pair cut for the old host stops answering for the new one.
   await installHostCert(state, 'box.example.com:9443', run);
   assert.notEqual(pin(), first);
   assert.equal(new X509Certificate(readFileSync(cert, 'utf8')).subjectAltName,
@@ -80,7 +77,7 @@ test('the preflight of an install that will sign refuses a host without openssl'
   assert.equal(calls[0][1], '-c');
 });
 
-// The Mac host's release check: the tree of the release an upgrade goes to, without the one it comes from.
+// The tree of the release an upgrade goes to, without the one it comes from.
 function macHome(t, from = A) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'hostop-address-')));
   t.after(() => rmSync(home, { recursive: true, force: true }));
@@ -100,7 +97,6 @@ test('a preflight inspects only the release an operation goes to, not the one it
   const app = { lang: 'C.UTF-8', start: async () => {}, stop: async () => {}, isActive: async () => false, restartIdentity: async () => null };
   const p = linuxPlatform({ name: 'fixture', uid: 1000, home }, { id: 'op_to', kind: 'upgrade' }, none, app);
   await p.preflight(A, B);
-  // The tree the operation goes to is still inspected in full.
   rmSync(join(install, 'releases', B, 'station/station.mjs'));
   await assert.rejects(p.preflight(A, B), /hostop-release-invalid/);
 });

@@ -10,7 +10,7 @@ export const maxUploadBytes = 10 * 1024 * 1024;
 const attachmentsName = '.polyforge-attachments';
 const directoryFlags = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
 const fileFlags = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW;
-const maxNameBytes = 255 - 37; // Leave room for the UUID and hyphen.
+const maxNameBytes = 255 - 37; // room for the UUID and hyphen
 
 function changed(): PfError {
   return failure(409, 'Upload path changed or is not a regular attachment path.');
@@ -20,9 +20,8 @@ function code(error: unknown): string | undefined {
   return (error as NodeJS.ErrnoException | undefined)?.code;
 }
 
-// The working directory is resolved once up front (authorizedCwd: one realpath + contains, the file routes' own
-// guard), and every entry below it is opened without following a link and without replacing what is there — the
-// files routes' trust model, on any platform that has open(2) with O_NOFOLLOW and O_EXCL.
+// The working directory is resolved once up front; every entry below it is opened without following a link and without
+// replacing what is there.
 export async function storeUpload(workspace: string, cwd: string, name: string, body: Buffer, authorize?: () => void): Promise<string> {
   if (body.length > maxUploadBytes) throw failure(413, 'Attachment exceeds 10 MiB.');
   if (typeof name !== 'string' || !name.trim() || name === '.' || name === '..' ||

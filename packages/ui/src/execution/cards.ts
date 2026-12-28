@@ -6,7 +6,7 @@ import { TopicContext } from '@polyforge/ui/kit';
 import { call, connectionLost, useAfterOutage } from '@polyforge/ui/kit/browser';
 import type { ButlerPending, ButlerRow } from './butler-client.ts';
 
-/** The shared `GET /api/polyforge/cards` read: the top bar's counts and the panel's cards use this one copy. */
+/** The top bar's counts and the panel's cards share this one read. */
 export type CardsRead = {
   rows?: CardRow[];
   loading: boolean;
@@ -25,15 +25,13 @@ export const unreadIn = (failures: readonly CardFailure[], { profile, project }:
 
 export type CardProject = { profile: string; project: string };
 
-/** The ticket 「开聊」 and 「再聊聊」 are about, as its card has it. */
 export type TicketChatTarget = Pick<CardRow, 'profile' | 'project' | 'workspace'> & { wi: string; slug: string };
-/** Opens the session choice for a ticket's talk; the shell owns everything after the click, its failures included. */
+/** The shell owns everything after the click, its failures included. */
 export type OpenTicketChat = (ticket: TicketChatTarget) => void;
 
 /**
- * Reads the host's cards while connected and subscribes to every change that may rewrite them: the host, each
- * project's work items and ticket butlers, and the owner's mailbox. Other changes (another machine's, an analysis finishing) are read on the
- * timer: every 15 s while the panel is open, every 60 s while it is closed.
+ * Topics cover this host, each project's work items and ticket butlers, and the owner's mailbox. Other changes (another
+ * machine's, an analysis finishing) are read on the timer: every 15 s while the panel is open, every 60 s while closed.
  */
 export function useCards(transport: Transport, connectionKey: string | undefined, open: boolean,
   projects: readonly CardProject[], revision = 0): CardsRead {
@@ -97,7 +95,7 @@ export function useCards(transport: Transport, connectionKey: string | undefined
   const pairKey = projects.map(pair => `${pair.profile}\n${pair.project}`).join('|');
   const topicList = useMemo(() => [topics.host, topics.mailbox('owner'),
     ...projects.flatMap(pair => [topics.wi(pair.profile, pair.project), topics.butler(pair.profile, pair.project)])],
-    [pairKey, projects.length]); // eslint-disable-line react-hooks/exhaustive-deps
+    [pairKey, projects.length]);
   useEffect(() => {
     if (!connectionKey || !subscribe) return;
     const stops = topicList.map(topic => subscribe(topic, () => void refresh()));
@@ -130,18 +128,18 @@ export type WaitingLine =
   | { kind: 'ask'; key: string; row: ButlerRow; item: ButlerPending };
 export type CardGroups = {
   waiting: WaitingLine[]; running: CardRow[]; queue: CardRow[];
-  /** How many of `queue` wait for the owner: to be checked, to be confirmed, or not started. With `waiting` it is the top bar's red count. */
+  /** How many of `queue` wait for the owner; with `waiting` it is the top bar's red count. */
   queueAsks: number;
 };
 
-/** A ticket's question belongs to a card in the 卡住了，等你 group when its ref names that card's work item. */
+/** A question's ref is a wi_ ID or a slug. */
 const relatedToWaiting = (row: ButlerRow, item: ButlerPending, waiting: readonly CardRow[]) =>
   waiting.some(card => card.profile === row.cell && card.project === row.project
     && (card.wi === item.slug || card.slug === item.slug));
 
 /**
- * The groups the panel shows. A question with no waiting card of its own (its ticket went back to a draft, or waits to
- * be confirmed) adds a line to 卡住了，等你.
+ * A question with no waiting card of its own (its ticket went back to a draft, or waits to be confirmed) adds a line to
+ * 卡住了，等你.
  */
 export function groupRunCards(rows: readonly CardRow[] | undefined, butlers: readonly ButlerRow[] | undefined): CardGroups {
   const waitingCards = (rows ?? []).filter(row => row.group === 'waiting');

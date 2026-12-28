@@ -1,7 +1,5 @@
-// bench.ts — the bench of the `pf workflows` child-process tests: a fake station on a unix socket (GET /status names
-// the two lane directories and the station's version, GET /profiles an empty index, every /aihub/<path> a 404 the test
-// can read back), and pf run as a child process (node --conditions=source over src/main.ts) whose environment is a temp
-// HOME/XDG/data dir and the station's socket only — never the test process's own.
+// pf runs as a child process whose environment is temp directories and the fake station's socket only, never the test
+// process's own.
 
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -13,18 +11,17 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const CHILD = join(here, 'pf-child.ts');
 
-/** A fake station: its built-in and custom lane directories, socket, the AIHub paths pf asked for, a scratch dir, and its close. */
 export interface Bench {
   root: string;
   custom: string;
   socket: string;
   hub: string[];
-  /** a scratch directory of the test (removed by close) */
+  /** removed by close */
   dir: string;
   close(): Promise<void>;
 }
 
-/** startBench: a fake station whose built-in lanes are <dir>/workflows (only its _shared/ exists) and custom ones <dir>/custom-workflows (absent). */
+/** The built-in lanes are <dir>/workflows (only its _shared/ exists), the custom ones <dir>/custom-workflows (absent). */
 export async function startBench(): Promise<Bench> {
   const dir = mkdtempSync(join(tmpdir(), 'pf-wfcli-'));
   const root = join(dir, 'workflows');
@@ -61,17 +58,13 @@ export async function startBench(): Promise<Bench> {
   return b;
 }
 
-/** One pf run: exit code, stdout, stderr. */
 export interface Ran {
   code: number;
   stdout: string;
   stderr: string;
 }
 
-/**
- * pf: one child pf over the bench. Its whole environment: PATH, a temp HOME, XDG_CONFIG_HOME (a config.toml naming no
- * real AIHub), XDG_DATA_HOME, POLYFORGE_DATA_DIR, TMPDIR and PF_DAEMON_SOCKET = the bench's socket, plus env.
- */
+/** The config.toml it writes names no real AIHub. */
 export function pf(b: Bench, argv: string[], opts: { env?: Record<string, string>; cwd?: string } = {}): Promise<Ran> {
   const home = join(b.dir, 'home');
   const xdg = join(b.dir, 'xdg');

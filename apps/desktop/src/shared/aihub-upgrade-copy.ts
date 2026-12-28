@@ -1,5 +1,4 @@
-// The words of 「版本与升级」 on an AIHub's details page and of its 「升级…」 dialog, the main process's
-// refusals included. The page never says 工作站, 客户端, 宿主机 or Cell (aihub-upgrade-copy.test.ts).
+// The page never says 工作站, 客户端, 宿主机 or Cell (aihub-upgrade-copy.test.ts).
 import type { AihubRunKind, AihubUpgradePhase } from './aihub-upgrade.ts';
 
 const kindText: Record<AihubRunKind, string> = { drill: '演习', upgrade: '升级' };

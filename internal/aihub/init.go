@@ -1,32 +1,12 @@
 package aihub
 
-// init.go: the local initialization entry, `pf aihub init`. It opens the
-// core database IN PROCESS (no network listener, no HTTP route), so a
-// boot process can establish the daily identity before the server
-// starts — the server's own fresh-install bootstrap (bootstrapAdmin,
-// usr_root) never runs on an init-initialized store, because the users
-// table is not empty when it starts.
+// `pf aihub init` opens the store in process, so a host's boot can establish the
+// daily identity before the server starts; the server's own bootstrap then never
+// runs, because the users table is not empty.
 //
-// The identity is the caller's — --email, --display-name, --role,
-// --project and --key-name, whose defaults are the retired dist
-// workstation's constants below — and every init records the store's
-// schema set (schema.json, migrate.go). The in-process caller `pf
-// first-boot` is retired; the subcommand is the only entry.
-//
-// --user-id keeps the user's id across a new empty store — absent by
-// its email, the user is created with exactly that id; found (or the
-// id held) under another identity, the init is refused
-// aihub-identity-mismatch and nothing is written (a Cell never changes
-// its user in place).
-//
-// Reach: a boot process only (the host's built-in hub's boot). The
-// entry refuses to run inside a step or task environment (PF_WI_ID /
-// PF_TASK_ID are the daemon's spawn markers — the same read `pf daemon
-// ensure` uses), it shares the server's single-active lock
-// (service.lock), so it never runs beside a live server, it opens no
-// network listener, and the issued key's plaintext never reaches
-// stdout, the log or argv — only the 0600 file --key-out names. A step
-// agent cannot reach it.
+// Reach: a boot process only. It refuses a step or task environment, shares the
+// server's single-active lock and opens no network listener; the issued key's
+// plaintext reaches only the 0600 --key-out file, never stdout, the log or argv.
 
 import (
 	"flag"
@@ -39,60 +19,37 @@ import (
 	"github.com/silgrid/polyforge/internal/aihub/core"
 )
 
-// The retired dist workstation's fixed identity constants (Q3/Q2): the
-// daily user, its role, the local project, and the key's fixed name a
-// retry revokes and reissues. They are the subcommand's flag defaults.
+// The flag defaults.
 const (
-	// InitUserEmail is the daily user's fixed identity.
-	InitUserEmail = "workstation@polyforge.local"
-	// InitUserDisplayName is the daily user's display name.
+	InitUserEmail       = "workstation@polyforge.local"
 	InitUserDisplayName = "workstation"
-	// InitUserRole is the daily user's role.
-	InitUserRole = "writer"
-	// InitProjectName is the local project's name.
-	InitProjectName = "workstation"
-	// InitKeyName is the daily key's fixed name.
-	InitKeyName = "workstation-first-boot"
+	InitUserRole        = "writer"
+	InitProjectName     = "workstation"
+	InitKeyName         = "workstation-first-boot"
 )
 
-// InitOptions is the local init entry's input.
 type InitOptions struct {
-	// DataDir is the aihub data directory (the AIHub volume in the
-	// workstation).
 	DataDir string
-	// Email finds or creates the user: the identity a re-run finds again.
-	Email string
-	// DisplayName is a created user's display name.
+	// Email is the identity a re-run finds again.
+	Email       string
 	DisplayName string
-	// Role is a created user's role: admin or writer.
+	// Role is admin or writer.
 	Role string
-	// Project is the project created (or found) with the user as its
-	// maintainer; empty means no project.
+	// Project is created (or found) with the user as its maintainer; empty
+	// means no project.
 	Project string
-	// KeyName is the issued key's name: a re-run revokes the user's
-	// unrevoked keys of that name and issues a fresh one.
+	// KeyName: a re-run revokes the user's unrevoked keys of that name and
+	// issues a fresh one.
 	KeyName string
-	// UserID, when set, is the id the user must have: a created user
-	// gets it, a found one with another id is refused.
+	// UserID, when set, is the id the user must have: a created user gets it,
+	// a found one with another id is refused.
 	UserID string
 }
 
-// InitLocal runs the local initialization: it takes the
-// single-active lock (the server's own service.lock), opens the core
-// in process and runs the combined identity transaction
-// (core.WorkstationInit), recording the store's schema.json when it
-// has none (a new store before its database exists, an existing one
-// after the transaction). The result's PlainKey exists exactly once,
-// in the returned value — initMain lands it in the --key-out file.
-//
-// The entry refuses inside a step or task environment (the daemon's
-// spawn markers — a step agent or task process never reaches the hub's
-// identity tables through this door), beside a running server (the
-// lock is held), and on a store whose schema.json does not match the
-// embedded migrations (the server's own start gate, migrate.go). On a
-// store the identity already exists in, the transaction only verifies
-// it: the user is found by its email and never duplicated, and the key
-// is reissued under its name (the retry discipline, Q2).
+// InitLocal finds the user by its email, never duplicates it, and reissues the key
+// under its name. A new store's schema.json is recorded before its database exists,
+// an existing store's after the transaction. The result's PlainKey exists only in
+// the returned value.
 func InitLocal(opts InitOptions) (*core.WorkstationInitResult, error) {
 	if err := refuseStepEnv("aihub init"); err != nil {
 		return nil, err
@@ -130,10 +87,8 @@ func InitLocal(opts InitOptions) (*core.WorkstationInitResult, error) {
 	return res, nil
 }
 
-// ensureAdminLocal applies the role-only form: it opens an existing store
-// only when the database file is present, applies the schema gate, and sets
-// the role of the user found by email. A missing database or user changes
-// nothing and writes no store.
+// ensureAdminLocal sets the role of the user found by email; a missing database or
+// user changes nothing and writes no store.
 func ensureAdminLocal(opts InitOptions) (bool, error) {
 	if err := refuseStepEnv("aihub init"); err != nil {
 		return false, err
@@ -164,19 +119,15 @@ func ensureAdminLocal(opts InitOptions) (bool, error) {
 	return found, nil
 }
 
-// initFlags carries `pf aihub init`'s flags.
 type initFlags struct {
 	dataDir, keyOut                                    *string
 	email, displayName, role, project, keyName, userID *string
 }
 
-// initUserIDRe is a user id --user-id accepts: core.NewID's usr_ ids.
+// initUserIDRe matches core.NewID's usr_ ids.
 var initUserIDRe = regexp.MustCompile(`^usr_[A-Za-z0-9]{1,64}$`)
 
-// defineInitFlags registers `pf aihub init`'s own flags on fset. The
-// subcommand's flag set is deliberately NOT part of DefineFlags (the
-// server's flag set is pinned by test); the defaults are the retired
-// dist workstation's constants.
+// defineInitFlags is deliberately not part of DefineFlags: that set is the server's knobs, pinned by test.
 func defineInitFlags(fset *flag.FlagSet) *initFlags {
 	return &initFlags{
 		dataDir:     fset.String("data-dir", "/var/lib/polyforge/aihub", "AIHub data directory"),
@@ -190,12 +141,8 @@ func defineInitFlags(fset *flag.FlagSet) *initFlags {
 	}
 }
 
-// initMain executes `pf aihub init <flags>` and answers the exit code.
-// The key file is written AFTER the transaction commits, through the
-// same writeKeyFile the bootstrap uses (0600, a leftover file from an
-// earlier run is replaced, never reused); a crash in between loses the
-// plaintext — the retry revokes the same-named key and reissues (Q2),
-// so nothing is stranded.
+// initMain writes the key file after the transaction commits: a crash in between
+// loses the plaintext, and the retry revokes the same-named key and reissues it.
 func initMain(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fset := flag.NewFlagSet("pf aihub init", flag.ContinueOnError)
 	fset.SetOutput(stderr)
@@ -224,9 +171,8 @@ func initMain(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		return 0
 	}
-	// the key's directory exists before anything commits: a key issued
-	// into a missing directory would be lost (the re-run reissues, but
-	// the identity and schema.json would already be written)
+	// checked before anything commits: a key issued into a missing directory
+	// would be lost
 	if fi, err := os.Stat(filepath.Dir(*fl.keyOut)); err != nil || !fi.IsDir() {
 		fmt.Fprintf(stderr, "pf aihub init: --key-out %s: its directory does not exist — create it (0700) first; nothing was written\n", *fl.keyOut)
 		return 2

@@ -1,7 +1,5 @@
-// 「更新频道」 of the Mac app (polyforgeClient.updateChannel): which distribution channels the app follows for its own
-// update, new hosts' installer, host images and shared AIHubs. Saved in the app on this Mac, whichever host shows;
-// absent outside the Mac app. The host's own channel is the host's setting, not this one. 开发版 is listed only in a
-// 开发版 app.
+// The Mac app's own setting, whichever host shows: the channel of its update, host images and shared AIHubs. The host's
+// channel is the host's setting. 开发版 is listed only in a 开发版 app.
 import { useEffect, useState } from 'react';
 import { UPDATE_CHANNEL_LABELS } from '../../shared/client-app-bridge.ts';
 import type { ChannelName } from '../../shared/client-app-bridge.ts';

@@ -1,4 +1,4 @@
-// carries: packages/execution/src/guard/*, apps/station/src/engine/connect.ts, test/session_dispatch_test.go
+// carries: packages/execution/src/guard/*, packages/execution/src/station/connect.ts, test/session_dispatch_test.go
 
 package test
 

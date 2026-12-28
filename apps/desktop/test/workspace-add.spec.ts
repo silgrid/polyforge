@@ -31,7 +31,7 @@ async function openAdd(page: Page, workspaces?: Record<string, unknown>, extra?:
 async function start(page: Page, workspaces?: Record<string, unknown>, extra?: Record<string, unknown>) {
   await reset(page, workspaces, extra); await signIn(page);
 }
-/** Holds the page's next `method` request to `pathname` until `release`; with `refusal` it answers 409 with that text. */
+/** Held until `release`; with `refusal` the request is answered 409 with that text. */
 async function holdNext(page: Page, method: string, pathname: string, refusal?: string) {
   const gate = Promise.withResolvers<void>(), seen = Promise.withResolvers<void>(); let used = false;
   await page.route(url => url.pathname === pathname, async route => {
@@ -238,7 +238,6 @@ test('设置\'s 添加工作空间 browses in the page: a folder says why it can
   await name.fill('notes');
   await form.getByRole('button', { name: '添加', exact: true }).click();
   await expect(folders.getByRole('listitem')).toHaveText(['inner添加', 'notes添加']);
-  // A refused registration says why and leaves the folders to choose from.
   await page.route('**/api/workspaces/register', route => route.fulfill({ status: 409, json: { error: '另一个工作空间操作正在进行，请稍后重试。' } }), { times: 1 });
   const add = folders.getByRole('button', { name: '添加 notes', exact: true });
   await add.click();

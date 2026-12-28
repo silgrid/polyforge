@@ -1,26 +1,13 @@
 #!/usr/bin/env bash
-# android-smoke: the release APK's cold-start smoke on a fresh Redroid (lane TESTA, Lody item 1), before anything is
-# published. Only when this release ships an APK (ARTIFACTS/android/<v>/android.json, android_item); else nothing.
-# The released APK is arm64-v8a, Redroid is x86_64: natively the released file cannot run there. The pinned Redroid image
-# has an arm64 native bridge (libnb.so: abilist x86_64,arm64-v8a), so it does run, translated, which is not an arm64
-# phone. So the smoke runs the same source's x86_64 build natively AND the released bytes through the bridge:
-#  1. the source: ARTIFACTS/android/<v>/android-src.tar.gz (android-pin.sh's 4th argument), else ANDROID_SMOKE_SRC, else
-#     V/android as it is now → W/android-src (android_snapshot: no build outputs, with the tsbridge AAR).
-#  2. build it offline (tools/android-env.sh): :app:assembleDebug (arm64, the released build type) and
-#     :app:assembleRedroid (x86_64, debug + x86_64; no test CA: the station is plain http).
-#  3. same-source (lib/smoke/android-smoke.py): the rebuilt arm64 debug APK IS the released APK (bytes, or entries when
-#     only the signature block differs) and the x86_64 build has the released versionName, versionCode and
-#     certificate. Debug builds reproduce byte for byte (TESTA: two checkouts, same sha256).
-#  4. run (android-smoke.py run): a new Redroid pf286-smoke-redroid-<tag> (own network and /data volume, removed at the
-#     end), this release's own station and page (station/ and web/ of W/bundle/linux-amd64's native tar) on the
-#     network gateway;
-#     two passes, each a fresh install and a fresh station: the x86_64 build, then the released APK itself (skipped
-#     with a WARN on a device without arm64-v8a): install, cold start, host list, manual entry, the host page through
-#     the shell (signed in, data-shell=android, no fatal-start marker), the host revokes the device → the shell clears
-#     the credential, no crash in logcat.
-# Budget: 10 minutes from the build to the cleanup (timeout(1); the driver cleans up on its SIGTERM). Evidence kept on
-# success and failure: W/android-smoke/out/{result.json,shots/<pass>/,logcat-<pass>.txt,logcat-crash-<pass>.txt,
-# station-<pass>.log,ui-*.xml}.
+# android-smoke: the release APK's cold-start smoke on a fresh Redroid; nothing to do when this release ships no APK.
+# long-ok: why two builds run, and what makes the second stand for the first.
+#  - The released APK is arm64-v8a and Redroid is x86_64: the image's arm64 native bridge runs the released bytes, but translated,
+#    which is no arm64 phone. So the same source's x86_64 build runs natively too, each pass a fresh install and a fresh station.
+#  - Same source: the APK is rebuilt offline from its archived source, and the rebuilt arm64 build must be the released APK
+#    (bytes, or entries when only the signature block differs), with the released version and certificate on the x86_64 build.
+#  - The station and page are this release's own, on the smoke network's gateway.
+#  - Budget: 10 minutes from the build to the cleanup (the driver cleans up on timeout(1)'s SIGTERM). Evidence stays in
+#    W/android-smoke/out on success and failure.
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
@@ -62,8 +49,7 @@ fi
 smoke_apk=$src/app/build/outputs/apk/redroid/app-redroid.apk
 android_rebuild_same_source "$src" "$VERSION" "$release_apk" "$L/android-smoke-build.log" "$L/android-smoke-same-source.log" full ||
   die '冒烟构建不是发布 APK 的同一源码'
-# This release's own station and page: the linux-amd64 native tar's. A client run packages no Bundle: the channel's
-# live one (the mirror's verified pointer and tar; common.sh live_native).
+# A client run packages no Bundle: the channel's live one stands in.
 host=$W/bundle/linux-amd64/polyforge-host-$VERSION-linux-amd64.tar
 if [[ ! -f $host ]] && ! dry; then
   host=$(live_native "$MIRROR_ROOT" "$DIST_CHANNEL" linux-amd64) && [[ -n $host ]] || die "频道 $DIST_CHANNEL 没有可用的 linux-amd64 主机 Bundle"

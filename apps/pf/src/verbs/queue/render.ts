@@ -1,8 +1,3 @@
-// render.ts — the human and --json faces of queue, recall and memory
-// (Go: internal/polyforge/cli/render.go WIView
-// marks, wiRow, renderWITable, queueSummaryRow, memoryPage). The memory
-// show face, the landing-lock and waiting-for cells are src/shared.
-
 import { type api, type cli, wistatus } from '@polyforge/contract/host';
 import { requiresAcceptance } from '@polyforge/workflow';
 import { workedBySession, type LaneHeader as Lane } from '@polyforge/contract';
@@ -13,15 +8,14 @@ import { trimSpace } from '@polyforge/contract/host';
 import { type MemorySearchHit, nullable, orDash, printTable, renderMemories, truncate } from '../../render/index.ts';
 import { leaseProjectionLine, waitingText } from '../../shared/wi.ts';
 
-/** cli.WIView: one rendered work-item row (the wire work item, the session fields and pf queue's own marks). */
+/** The wire work item, the session fields and pf queue's own marks. */
 export type WIView = Partial<cli.WIView>;
 
-/** WIView.contentFacts: a summary row's own content_facts, else its content's. */
+/** A summary row's own content_facts, else its content's. */
 export function contentFacts(it: WIView): api.ContentFacts {
   return it.content_facts ?? contentFactsOf(it.content ?? '');
 }
 
-/** the STATUS-cell marks (render.go acceptanceMissingLabel …) */
 const acceptanceMissingLabel = '需要交互：缺验收';
 const analysisMissingLabel = '需要交互：未分析';
 const childFailedLabel = '需要交互：子票失败';
@@ -29,11 +23,7 @@ const blockerParkedLabel = '前置被搁置';
 
 const waitingViaChild = 'child';
 
-/**
- * markNeedsInteraction: on each execution ticket in preparation whose lane requires
- * acceptance (a lane that cannot be read does), the acceptance and
- * analysis marks; child_failed and blocker_parked off the waiting_for list.
- */
+/** The acceptance and analysis marks go on an execution ticket in preparation whose lane requires acceptance; a lane that cannot be read does. */
 export async function markNeedsInteraction(items: WIView[], laneOf: (bundle: string) => Promise<Lane | null> | null): Promise<void> {
   for (const it of items) {
     const facts = contentFacts(it);
@@ -50,7 +40,6 @@ export async function markNeedsInteraction(items: WIView[], laneOf: (bundle: str
   }
 }
 
-/** wiRow: SLUG PROJECT STATUS SESSION PRIORITY BUNDLE GOAL. */
 function wiRow(it: WIView): string[] {
   const slug = it.slug || (it.id ?? '');
   const sess = it.session_fingerprint || '-';
@@ -62,7 +51,7 @@ function wiRow(it: WIView): string[] {
   return [slug, orDash(it.project ?? ''), status, sess, it.priority ?? '', nullable(it.bundle_name), truncate(it.goal ?? '', 60)];
 }
 
-/** renderWITable: the WI table; LANDING and WAITING-FOR go before GOAL when a row has one, CELL first when a row names one. */
+/** LANDING and WAITING-FOR go before GOAL when a row has one, CELL first when a row names one. */
 export function renderWITable(w: Writer, items: readonly WIView[]): void {
   const waiting = items.some((it) => (it.waiting_for ?? []).length > 0);
   const landing = items.some((it) => leaseProjectionLine(it.landing_lock) !== '');
@@ -83,7 +72,7 @@ export function renderWITable(w: Writer, items: readonly WIView[]): void {
   printTable(w, headers, rows);
 }
 
-/** queueSummaryRow: one item of `pf queue --summary`'s merged --json document (the summary row plus pf queue's marks and Cell). */
+/** The summary row plus pf queue's marks and Cell. */
 export type QueueSummaryRow = api.WorkItemSummary & {
   acceptance_missing?: boolean;
   analysis_missing?: boolean;
@@ -92,7 +81,6 @@ export type QueueSummaryRow = api.WorkItemSummary & {
   cell?: string;
 };
 
-/** summaryRow: the summary row of a marked WIView read off the summary list. */
 export function summaryRow(it: WIView): QueueSummaryRow {
   return {
     id: it.id ?? '', slug: it.slug ?? '', seq: it.seq ?? 0, project: it.project ?? '', goal: it.goal ?? '', status: it.status ?? '',
@@ -105,14 +93,12 @@ export function summaryRow(it: WIView): QueueSummaryRow {
   };
 }
 
-/** memoryPage: the browse-mode answer (the page, aihub's total, the next page's cursor). */
 export interface MemoryPage {
   items?: MemorySearchHit[] | null;
   total?: number;
   next_cursor?: string;
 }
 
-/** renderMemoryPage: the memory table, "N of TOTAL", and the next page's cursor when one remains. */
 export function renderMemoryPage(w: Writer, p: MemoryPage): void {
   const items = p.items ?? [];
   renderMemories(w, items);

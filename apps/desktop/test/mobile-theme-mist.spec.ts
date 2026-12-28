@@ -1,6 +1,5 @@
 // carries: apps/desktop/src/renderer/style.css, packages/ui/src/kit/ui/theme.ts, packages/ui/src/kit/ui/window-chrome.ts, apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/settings-view.css, apps/desktop/src/renderer/pwa.ts, apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt, packages/ui/src/kit/ThemeMenu.tsx
-// 设置 → 主题 → 雾青 on a phone: the four swatches share one row, and the page takes pi-web mist's colours; the Android
-// app hears it as light with its canvas, for the colour behind its system bars.
+// The Android app hears 雾青 as light, with its canvas for the colour behind the system bars.
 import { expect, test } from '@playwright/test';
 import { androidShim } from './android-shim.ts';
 import { colour, expectOneCheck, line, mist, mistLine, mistTokens, pickTheme, savedTheme, settingsDialog, signIn, themeButton, themeColours, themeMenu, tokens } from './theme-mist-fixture.ts';
@@ -20,7 +19,6 @@ test('on a phone 雾青 sits beside the other swatches and repaints the page; a 
   expect(await tokens(page)).toEqual(mistTokens);
   expect(await line(page)).toBe(mistLine.phone);
   expect(await colour(settings)).toBe(mist('--surface'));
-  // One row of four swatches, each inside its label and the row inside 设置's content.
   const layout = await theme.evaluate(group => ({
     row: group.getBoundingClientRect().toJSON(),
     content: group.closest('.pf-settings-content')!.getBoundingClientRect().toJSON(),
@@ -38,7 +36,6 @@ test('on a phone 雾青 sits beside the other swatches and repaints the page; a 
   }
   expect(layout.row.right).toBeLessThanOrEqual(layout.content.right);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
-  // A phone's page goes back to the list of pages, which closes 设置.
   await settings.getByRole('button', { name: '返回设置列表', exact: true }).click();
   await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
 

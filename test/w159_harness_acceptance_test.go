@@ -1,5 +1,4 @@
-// carries: internal/common/capsule/spawnjournal*.go
-// carries: packages/session/src/driver.ts, packages/session/src/runtime/spawn/claudespawn.ts, apps/station/src/engine/connect.ts, packages/session/src/adapters/claude.ts
+// carries: packages/session/src/driver.ts, packages/session/src/runtime/spawn/claudespawn.ts, packages/execution/src/station/connect.ts, packages/session/src/adapters/claude.ts
 package test
 
 import (
@@ -22,7 +21,7 @@ func w159HarnessRoot(t *testing.T, inst *v1Install, ws, claudeBin string, daemon
 	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "config.toml"), inst.url, inst.adminKey, sock,
 		[]w113WS{{key: ws, projects: []string{"e2e"}}})
 	fixtureProjectSettings(t, cfg, "e2e", w159Project)
-	root := t.TempDir() // an explicit --harness-root: it holds no claude dir any more
+	root := t.TempDir() // an explicit --harness-root: it holds no claude dir
 	home := t.TempDir()
 	ccDir := claudeFixture(t, home)
 	if claudeBin == "" {
@@ -48,8 +47,7 @@ func claudeFixture(t *testing.T, home string) string {
 	return ccDir
 }
 
-// w159VersionShim answers a claude binary whose `--version` line is
-// version and which is fakepi's claude persona for everything else.
+// Answers version to --version; for everything else it is fakepi's claude persona.
 func w159VersionShim(t *testing.T, version string) string {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "claude")
@@ -60,7 +58,6 @@ func w159VersionShim(t *testing.T, version string) string {
 	return bin
 }
 
-// w159Journal reads one capsule-side JSONL ledger (logs/<name>).
 func w159Journal(t *testing.T, capDir, name string) []map[string]any {
 	t.Helper()
 	f, err := os.Open(filepath.Join(capDir, "logs", name))
@@ -132,8 +129,8 @@ func TestMixedHarnessWorkItem(t *testing.T) {
 			t.Fatalf("claude argv %q misses %q", argv, want)
 		}
 	}
-	// token mode too runs --safe-mode, never --bare (under
-	// --bare Claude Code offers Bash, Edit and Read whatever --tools names)
+	// Token mode runs --safe-mode, never --bare: under --bare Claude Code offers Bash, Edit and Read whatever
+	// --tools names.
 	for _, banned := range []string{w159Token, "--bare", "--fallback-model", "claude:claude-opus-5-5"} {
 		if strings.Contains(argv, banned) {
 			t.Fatalf("claude argv carries %q: %s", banned, argv)
@@ -163,15 +160,13 @@ func TestMixedHarnessWorkItem(t *testing.T) {
 	if cl[0]["pi_agent_dir"] != "" {
 		t.Fatalf("a claude step got the pi agent dir: %v", cl[0]["pi_agent_dir"])
 	}
-	// the Bash tool timeouts (the settings.json above carries neither
-	// key): default 10m, max = the daemon's --tool-window 20m minus 1m
+	// settings.json carries neither key: the default is 10m, the max is --tool-window's 20m minus 1m.
 	if got := cl[0]["bash_default_timeout_ms"]; got != "600000" {
 		t.Fatalf("claude step BASH_DEFAULT_TIMEOUT_MS %v, want 600000", got)
 	}
 	if got := cl[0]["bash_max_timeout_ms"]; got != "1140000" {
 		t.Errorf("claude step BASH_MAX_TIMEOUT_MS %v, want 1140000 (--tool-window 20m - 1m)", got)
 	}
-	// the pi steps ran on the fake pi (never the claude persona)
 	pi := w159Spawns(t, capDir, "fakepi.jsonl")
 	if len(pi) != 1 {
 		t.Fatalf("pi spawns %d, want 1 (review)", len(pi))
@@ -228,9 +223,7 @@ func TestMixedHarnessWorkItem(t *testing.T) {
 	if len(accepted) != 2 || accepted[0] != cs.ID || accepted[1] != ps.ID {
 		t.Fatalf("accepted sessions: %v", accepted)
 	}
-	// the token value never lands anywhere the daemon writes: the capsule
-	// tree (journals, transcripts, git objects), the data dir (state.json,
-	// the event log) and the daemon's own output
+	// Everywhere the station writes: the capsule tree, the data dir and its own output.
 	w159NoToken(t, capDir)
 	w159NoToken(t, d.dataDir)
 	w159NoToken(t, d.logPath)
@@ -241,10 +234,7 @@ func TestMixedHarnessWorkItem(t *testing.T) {
 	})
 }
 
-// w159DashedName mirrors Claude Code's per-cwd project dir naming rule:
-// every character outside [A-Za-z0-9] becomes '-' (the harness package's
-// ClaudeProjectDirName, mirrored here inline so the test binary holds no
-// internal import).
+// Claude Code's name for a directory's project: every character outside [A-Za-z0-9] becomes '-'.
 func w159DashedName(t *testing.T, capDir string) string {
 	t.Helper()
 	capDir, err := filepath.EvalSymlinks(capDir)
@@ -259,7 +249,6 @@ func w159DashedName(t *testing.T, capDir string) string {
 	}, capDir)
 }
 
-// w159NoToken fails when any file under root carries the test token.
 func w159NoToken(t *testing.T, root string) {
 	t.Helper()
 	n := 0
@@ -282,11 +271,7 @@ func w159NoToken(t *testing.T, root string) {
 	}
 }
 
-// The retired `harness` key in this host's project settings refuses the claim
-// (DAEMON-414, the WI stays queued) and fails doctor's workspace yaml row;
-// a prefixed chain passes doctor's claude check (the check runs because a
-// resolved candidate is claude:…) without ever showing the token, and a
-// missing claude binary fails it.
+// doctor's claude check runs only because a resolved candidate is claude:….
 func TestRetiredHarnessKeyRefusedAndDoctor(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
@@ -338,8 +323,6 @@ func TestRetiredHarnessKeyRefusedAndDoctor(t *testing.T) {
 			t.Fatalf("doctor workspace yaml row does not report the unprefixed candidate: %+v", row)
 		}
 
-		// fixed: doctor's claude check passes on the fake (verified version,
-		// token set) and never prints the token
 		fixtureProjectSettings(t, cfg, "e2e", w159Project)
 		doc := w079PfWant(t, inst, -1, env, "--json", "doctor")
 		if strings.Contains(doc, w159Token) {

@@ -1,6 +1,5 @@
-// window.polyforgeLauncher as the launcher's page sees it; preload/index.ts exposes it (test/launcher-preload.test.ts
-// pins the wiring). The sandboxed preload bundles this module: keep it free of Electron runtime imports, and of
-// anything the host page's preload also loads (a module both use becomes a shared chunk).
+// window.polyforgeLauncher. The sandboxed preload bundles this module: no Electron runtime imports, and nothing the host
+// page's preload also loads (a module both use becomes a shared chunk).
 import type { IpcRenderer } from 'electron';
 import {
   ABORT_WORKSTATION, ADD_WORKSTATION, EDIT_WORKSTATION, FORCE_QUIT, IMPORT_OFFER, LOCAL_HOST, LOCAL_OP, MANAGE_WORKSTATION, NATIVE_SETUP, OPEN_WORKSTATION,

@@ -1,7 +1,6 @@
 // carries: apps/station/src/faces/files.ts packages/files/src/preview.ts apps/station/src/station.ts packages/session/src/adapters/session-rules.ts
-// The preview forwarding: `/preview/<port>/…` of the station to a dev server inside the
-// host, behind the host login. The station runs in this process; the dev server is a process of its own
-// (preview-upstream.mjs), since the station never forwards to a port its own process listens on.
+// The dev server is a process of its own (preview-upstream.mjs), since the station never forwards to a port its own
+// process listens on.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
@@ -212,7 +211,6 @@ test('forwarding keeps method, path, query and body; the dev server sees a local
   // The station's request IDs never answer for the dev server: the same Idempotency-Key reaches it again.
   const second = JSON.parse((await post()).text);
   assert.equal(second.count, echo.count + 1);
-  // Only the host's cookie: no Cookie header is left when it was the only one.
   const alone = JSON.parse((await send(port, 'GET', `/preview/${dev}/echo`, { host, cookie })).text);
   assert.equal(new Map(pairs(alone.headers)).has('cookie'), false);
 });
@@ -241,11 +239,9 @@ test('answers pass through: status text, every Set-Cookie but the host\'s, a loc
   assert.equal(headers.headers['service-worker-allowed'], undefined);
   assert.equal(headers.headers['clear-site-data'], undefined);
   assert.equal(headers.headers['x-kept'], 'yes');
-  // The station's own no-store and nosniff stay off a dev server's answer that does not set them.
   const plain = await get(`/preview/${dev}/`);
   assert.equal(plain.headers['cache-control'], undefined);
   assert.equal(plain.headers['x-content-type-options'], undefined);
-  // The host's own refusal pages keep them.
   const refusal = await get('/preview/80/');
   assert.equal(refusal.headers['cache-control'], 'no-store');
   assert.equal(refusal.headers['x-content-type-options'], 'nosniff');
@@ -280,14 +276,12 @@ test('a streamed answer arrives as it is written; a dev server that hangs up is 
   const gone = await get(`/preview/${dev}/hangup`);
   assert.equal(gone.status, 502);
   assert.match(gone.text, new RegExp(`连不上端口 ${dev} 上的服务`));
-  // The host's page (PORTS): marked for the page's 网页 tab, retried every 5 s, a retry and a way back, the usual causes.
   assert.match(gone.text, /<meta name="pf-preview-error" content="502">/);
   assert.match(gone.text, /<meta http-equiv="refresh" content="5">/);
   assert.match(gone.text, new RegExp(`<a[^>]* href="/preview/${dev}/hangup">重试</a>`));
   assert.match(gone.text, /<a[^>]* href="\/app\/">返回主机<\/a>/);
   assert.match(gone.text, /服务没有启动或已经退出/);
   assert.match(gone.text, /prefers-color-scheme: dark/);
-  // With a body on its way too (a 32 MB one: the next test but one).
   const posted = await send(port, 'POST', `/preview/${dev}/hangup`, { host, cookie, origin: primary, 'content-type': 'application/octet-stream' },
     Buffer.alloc(64 * 1024, 1));
   assert.equal(posted.status, 502);
@@ -305,7 +299,6 @@ test('a dev server listening on ::1 only is reached there', T, async t => {
 });
 
 test('a listener on `::` that ::1 does not reach is reached at 127.0.0.1', T, async t => {
-  // A dev server bound to 127.0.0.1 only, which the table (a stand-in /proc) reports on `::`: ::1 refuses, 127.0.0.1 answers.
   const dev = createServer((req, res) => res.end(`dev ${req.headers.host} ${req.url}`));
   dev.listen(0, '127.0.0.1');
   await once(dev, 'listening');
@@ -369,7 +362,6 @@ test('WebSocket: the upgrade is forwarded under the same checks, a refusal passe
   const refused = await openWebSocket(port, `/preview/${dev}/refuse`, { host, cookie, origin: primary });
   assert.equal(refused.status, 400);
   assert.equal(refused.upgraded === false && refused.body, 'refused');
-  // Anything else asking for an upgrade is answered as the plain request it also is.
   const plain = await openWebSocket(port, '/api/web-auth', { host, cookie });
   assert.equal(plain.upgraded, false);
   assert.equal(plain.status, 200);

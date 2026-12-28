@@ -1,6 +1,3 @@
-// A temp "server" for the shared AIHub upgrade's tests (polyforge#302): a work directory, fake bins (curl copies served
-// files, docker fails unless a case writes its own), a deploy package and an image archive to serve, and a sh runner
-// with only PATH, HOME and LC_ALL. No network, no real Docker.
 import { createHash } from 'node:crypto';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,18 +7,18 @@ import type { AihubSource } from '../../src/shared/aihub-upgrade.ts';
 
 const sha = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
-/** A temp server: work dir, fake bins, served files (by URL base name), and a sh runner with only PATH and HOME. */
+/** A temp server: work dir, fake bins, served files (by URL base name), and a sh runner with only PATH, HOME and LC_ALL. */
 export function server(t: { after(fn: () => void): void }) {
   const root = mkdtempSync(join(tmpdir(), 'pf-b1-hubupg-scripts-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const bin = join(root, 'bin'), served = join(root, 'served'), work = join(root, 'work');
   mkdirSync(bin); mkdirSync(served);
   const write = (name: string, text: string) => { writeFileSync(join(bin, name), text); chmodSync(join(bin, name), 0o755); };
-  // curl --proto =https -fsSL --retry 3 -o OUT URL: copies served/<base name of URL>, fails for a missing one
+  // As aihub-upgrade.ts calls it, copying served/<base name of URL> and failing for a missing one.
   write('curl', '#!/bin/sh\nout=; url=\nwhile [ $# -gt 0 ]; do case $1 in -o) out=$2; shift ;; https://*) url=$1 ;; esac; shift; done\n' +
     `echo "$url" >> ${join(root, 'curl.log')}\n` +
     `cp "${served}/\${url##*/}" "$out"\n`);
-  // No case reaches a real Docker: the default docker answers nothing and fails; a case writes its own.
+  // No case reaches a real Docker; a case writes its own.
   write('docker', '#!/bin/sh\nexit 1\n');
   const env = { PATH: `${bin}:/usr/bin:/bin`, HOME: root, LC_ALL: 'C' };
   const sh = (script: string) => {
@@ -31,10 +28,7 @@ export function server(t: { after(fn: () => void): void }) {
   return { root, bin, served, work, write, sh, env };
 }
 
-/**
- * A deploy package and an image archive to serve. Its deploy.sh prints its args, the container, two steps, a plan and
- * the deployed line, sleeping `sleep` seconds between; `deploy` replaces that script.
- */
+/** Its deploy.sh prints its args, the container, two steps, a plan and the deployed line, sleeping `sleep` seconds between; `deploy` replaces that script. */
 export function publish(s: ReturnType<typeof server>, version = '0.3.0-rc.1', sleep = 0, deploy?: string): AihubSource {
   const kit = join(s.root, 'kit');
   rmSync(kit, { recursive: true, force: true });

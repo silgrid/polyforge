@@ -12,9 +12,8 @@ const parts: readonly Part[] = ['ticketMemory', 'common', 'ticket'];
 const isProjectBook = (part: Part): part is 'ticketMemory' => part === 'ticketMemory';
 
 /**
- * 「手册」 of one project's ticket butlers, opened under its row: the project's own book (kept in AIHub, shared by its members) and this
- * host's copy of the two shipped parts, shared by every project on it, each of which can go back to its shipped one. A ticket butler reads them when
- * its process starts.
+ * The project's own book is kept in AIHub and shared by its members; the two shipped parts are this host's copy, shared by
+ * every project on it. A ticket butler reads them when its process starts.
  */
 export function ButlerHandbook({ cell, project }: { cell: string; project: string }) {
   const [part, setPart] = useState<Part>('ticketMemory');

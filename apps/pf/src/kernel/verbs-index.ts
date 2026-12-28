@@ -1,9 +1,4 @@
-// verbs-index.ts — the verb modules a bin/pf build carries
-// From source this is null and the kernel imports
-// src/verbs/<dir>/index.ts by computed path; scripts/build.mjs replaces this
-// module with one lazy import per src/verbs/<dir>/index.ts present at build
-// time (esbuild cannot bundle a computed import, and a glob import fails
-// while no verb lane has landed).
+// From source this is null and the kernel imports src/verbs/<dir>/index.ts by computed path. esbuild cannot bundle a
+// computed import, so scripts/build.mjs replaces this module with one lazy import per verb module.
 
-/** dir → its module's loader; null = load by computed path (source mode). */
 export const verbModules: Readonly<Record<string, () => Promise<unknown>>> | null = null;

@@ -1,15 +1,9 @@
-// The AIHub 大盘's reads of its host's /api/dashboard routes (apps/station/service.md「AIHub 大盘」): GET only,
-// through the page's one host request (hostJson). A read polls while the page is visible and pauses while it is hidden,
-// reading at once when it shows again (v2 §12).
+// The AIHub 大盘's reads of its host's /api/dashboard routes (apps/station/service.md「AIHub 大盘」).
 import { useCallback, useState } from 'react';
 import type { DashboardLens, DashboardStatus } from '@polyforge/contract';
 import { HostError, hostJson, usePoll } from '@polyforge/ui/kit/browser';
 
-/**
- * Every page of the dashboard reads refreshes this often (v2 §12): what comes from the live view — 运行态势's
- * 需要关注 and live numbers, 执行 at running, 模型与 harness — every 10 s (the host keeps one read 10 s); the other lists
- * 30 s, 执行池 30 s, a project 2 minutes.
- */
+/** What comes from the live view refreshes every 10 s, as long as the host keeps one live read. */
 export const refreshMs = { overview: 10_000, running: 10_000, live: 10_000, active: 30_000, machines: 30_000, project: 120_000, progress: 30_000 } as const;
 
 const query = (values: Record<string, string | undefined>) =>
@@ -26,7 +20,6 @@ export const dashboardPaths = {
   live: (profile: string, lens: DashboardLens, project?: string) => `/api/dashboard/live?${query({ profile, project, lens })}`,
 };
 
-/** One GET of a dashboard route: its JSON object, or a HostError in the host's (or the page's) words. */
 export async function readDashboard(path: string, signal: AbortSignal): Promise<Record<string, unknown>> {
   return hostJson(path, { signal });
 }
@@ -34,9 +27,8 @@ export async function readDashboard(path: string, signal: AbortSignal): Promise<
 type ReadState<T> = { key: string; value?: T; error?: HostError; reading: boolean };
 
 /**
- * Reads `key` (a dashboard path) with `read`, again every `everyMs` while the page is visible (usePoll); none while it
- * is hidden, one at once when it shows. The last value stays while a new read runs or fails (its error beside it).
- * `refresh`, or a new `token` (the page's 「刷新」), reads again now. `read` must be stable (a module function).
+ * Reads again every `everyMs` only while the page is visible (usePoll). The last value stays while a new read runs or
+ * fails (its error beside it). `refresh`, or a new `token`, reads again now. `read` must be stable (a module function).
  */
 export function usePolledRead<T>(key: string | undefined, read: (key: string, signal: AbortSignal) => Promise<T>, everyMs?: number,
   token = 0) {

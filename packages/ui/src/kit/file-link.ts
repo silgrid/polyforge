@@ -1,9 +1,6 @@
-// A reply's file paths : which of its Markdown links and inline code
-// name a file, and how a click finds that file — in any registered workspace of the host — before the files panel
-// opens it (open-in-files.ts). As pi-web's MarkdownBody, a link whose href is a local path opens in the app rather than
-// a new tab; unlike it, inline code that reads as a path is a link too (owner 2026-12-04: the paths a reply names should
-// open), and the line a path carries (`:12`, `:12:3`, `#L12`) is kept. Plain text is never scanned for paths. Nothing
-// here asks the host while a reply renders: a path is found on its click.
+// Which of a reply's links and inline code name a file, and how a click finds it in any registered workspace of the
+// host. Plain text is never scanned for paths, and nothing here asks the host while a reply renders: a path is found on
+// its click.
 import { sessionRelativePath } from './open-in-files.ts';
 import type { FilesWorkspace, OpenInFilesRequest, OpenInFilesResult } from './open-in-files.ts';
 
@@ -14,29 +11,28 @@ const maxPathBytes = 4_096;
 const maxNameBytes = 255;
 const bytes = (text: string) => new TextEncoder().encode(text).byteLength;
 
-/** Files without an extension a reply names by name alone. */
+/** Files without an extension that a reply names by name alone. */
 const namedFiles = new Set(['Makefile', 'GNUmakefile', 'Dockerfile', 'Containerfile', 'Caddyfile', 'Justfile', 'Procfile',
   'Gemfile', 'Rakefile', 'Vagrantfile', 'Jenkinsfile', 'LICENSE', 'NOTICE', 'README', 'CHANGELOG', 'AUTHORS', 'CODEOWNERS']);
-/** Dot files a reply names by name alone. */
 const dotFiles = new Set(['.gitignore', '.gitattributes', '.gitmodules', '.dockerignore', '.editorconfig', '.env', '.npmrc',
   '.nvmrc', '.prettierrc', '.eslintrc', '.bashrc', '.zshrc', '.profile', '.tool-versions']);
 /**
- * Extensions that make a lone name in inline code a file (`routing_host.rs`); a lone `name.word` is too often code
- * (`JSON.parse`, `process.env`). A name under a folder (`lib/foo.bar`) needs only some extension.
+ * These make a lone name in inline code a file (`routing_host.rs`); a lone `name.word` is too often code (`JSON.parse`,
+ * `process.env`). A name under a folder (`lib/foo.bar`) needs only some extension.
  */
 const fileExtensions = new Set(`rs go ts tsx js jsx mjs cjs mts cts py pyi rb java kt kts swift c h cc cpp cxx hpp hh cs
   scala sh bash zsh fish ps1 sql md mdx markdown txt rst adoc json jsonc json5 yaml yml toml ini cfg conf xml html htm css
   scss sass less vue svelte astro proto graphql gql tf hcl lua php dart ex exs erl hrl hs zig nim jl vim el clj cljs lock
   mod sum gradle properties csv tsv log svg png jpg jpeg gif webp pdf ipynb mk cmake bzl nix patch diff tmpl tpl`.split(/\s+/));
 
-/** A name with an extension that has a letter (`a.ts`, not `v1.2` or `e.g.`). */
+/** With a letter in it: `a.ts`, not `v1.2` or `e.g.`. */
 const extension = (name: string) => /^.+\.([A-Za-z0-9_+-]*[A-Za-z][A-Za-z0-9_+-]*)$/.exec(name)?.[1];
 const positive = (value: string | undefined) => {
   const number = value === undefined ? undefined : Number(value);
   return number !== undefined && Number.isSafeInteger(number) && number > 0 ? number : undefined;
 };
 
-/** Splits a trailing `:line`, `:line:col`, `:line-end`, `#Lline`, `#LlineCcol` or `#Lline-Lend` off `text`. */
+/** Suffixes: `:line`, `:line:col`, `:line-end`, `#Lline`, `#LlineCcol` or `#Lline-Lend`. */
 function splitLine(text: string): FileLinkTarget {
   const match = /^(.+?)(?::([1-9]\d*)(?::([1-9]\d*)|-\d+)?|#L([1-9]\d*)(?:C([1-9]\d*))?(?:-L?\d+(?:C\d+)?)?)$/.exec(text);
   if (!match) return { path: text };
@@ -46,8 +42,8 @@ function splitLine(text: string): FileLinkTarget {
 }
 
 /**
- * Whether `path` (no line) is shaped as a file path at all: `/`-separated names, a leading `/` or leading `./` and `../`,
- * no empty, `.` or `..` name after them, no backslash, colon or control character, within the host's lengths.
+ * Leading `./` and `../` are allowed, an empty, `.` or `..` name after them is not; no backslash, colon or control
+ * character, within the host's lengths. `path` has no line suffix.
  */
 function pathShaped(path: string, folder = false): boolean {
   if (!path || bytes(path) > maxPathBytes || /[\\:\p{Cc}]/u.test(path)) return false;
@@ -61,14 +57,13 @@ function pathShaped(path: string, folder = false): boolean {
   }) && !['.', '..'].includes(names.at(-1)!);
 }
 
-/** A file's name, as a link or code shows one: an extension, or a known name or dot file. */
+/** `lone`: named without a folder. */
 const fileName = (name: string, lone: boolean) => namedFiles.has(name) || dotFiles.has(name) ||
   (lone ? fileExtensions.has(extension(name)?.toLowerCase() ?? '') : extension(name) !== undefined || /^\.[A-Za-z0-9][\w.-]*$/.test(name));
 
 /**
- * The file a Markdown link's href names: a relative path (with a `/`, a `./` or `../`, or a file's name), an absolute one,
- * or a `file:` URL of this machine; the line from a `#L12` fragment or a `:12` suffix. Web links, other schemes, in-page
- * anchors and bare words are not files. react-markdown hands the href percent-encoded.
+ * A `file:` URL counts only for this machine. Web links, other schemes, in-page anchors and bare words are not files.
+ * react-markdown hands the href percent-encoded.
  */
 export function fileLinkFromHref(href: string): FileLinkTarget | undefined {
   let text = href.trim();
@@ -81,12 +76,12 @@ export function fileLinkFromHref(href: string): FileLinkTarget | undefined {
   } else if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(splitLine(text).path)) {
     return; // http:, mailto:, javascript:, a drive letter…
   }
-  // The fragment and query are cut before decoding: an encoded `%23` stays part of a file's name.
+  // Cut before decoding: an encoded `%23` stays part of a file's name.
   const [location, fragment = ''] = text.split(/#(.*)/s, 2);
   let decoded: string;
   try { decoded = decodeURIComponent(location.split('?', 1)[0]); } catch { return; }
   let target = splitLine(decoded);
-  // A `#L12` fragment is the line; any other fragment is dropped.
+  // Any other fragment is dropped.
   if (/^L[1-9]/.test(fragment)) target = { ...splitLine(`x#${fragment}`), path: target.path };
   const folder = target.path.endsWith('/');
   if (!pathShaped(target.path, true)) return;
@@ -96,11 +91,7 @@ export function fileLinkFromHref(href: string): FileLinkTarget | undefined {
   return target;
 }
 
-/**
- * The file a span of inline code names: a path whose last name is a file's (an extension, or a known name such as
- * Makefile or .gitignore; a lone name needs a known source or document extension), with an optional line. Code that
- * holds spaces, a scheme, `~`, `@`, globs or shell characters is code, not a path.
- */
+/** Code that holds spaces, a scheme, `~`, `@`, globs or shell characters is code, not a path. */
 export function fileLinkFromCode(text: string): FileLinkTarget | undefined {
   if (!text || /[\s*?<>|"'`(){}[\]$;&!%^=,~@#]/u.test(text.replace(/#L\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?$/, ''))) return;
   const target = splitLine(text);
@@ -117,11 +108,10 @@ const pageExtensions = new Set(['html', 'htm', 'xhtml', 'php', 'asp', 'aspx', 'j
 const fileViews = new Set(['blob', 'raw', 'blame', 'src']);
 
 /**
- * The file a web link names when it points into a repository (owner 2026-12-04: a reply that links a source file on a
- * code host): its path after a code host's `blob/<ref>/` (GitHub, GitLab's `-/blob/`, Gitea, `src/<ref>/` on Bitbucket,
- * raw.githubusercontent.com's `<owner>/<repo>/<ref>/`), else the URL's whole path, and its `#L12` line. Only a file with a
- * source or document extension (or a known name such as Makefile) counts: pages, folders and archives do not. The
- * workspace is not asked here; a click looks the path up as a relative one (resolveFileLink).
+ * The path after a code host's `blob/<ref>/` (GitHub, GitLab's `-/blob/`, Gitea, `src/<ref>/` on Bitbucket,
+ * raw.githubusercontent.com's `<owner>/<repo>/<ref>/`), else the URL's whole path. Only a file with a source or
+ * document extension (or a known name) counts: pages, folders and archives do not. A click looks the path up as a
+ * relative one (resolveFileLink).
  */
 export function fileLinkFromWebUrl(href: string): FileLinkTarget | undefined {
   let url: URL;
@@ -140,12 +130,11 @@ export function fileLinkFromWebUrl(href: string): FileLinkTarget | undefined {
   return { path, ...line && { line: Number(line) } };
 }
 
-/** The link's accessible name and tooltip. */
 export function fileLinkName({ path, line }: FileLinkTarget): string {
   return `在文件浏览器中打开 ${path}${line ? ` 第 ${line} 行` : ''}`;
 }
 
-/** What the host's search looks for: the path's names after its leading `./` and `../`; none for a folder. */
+/** The path's names after its leading `./` and `../`; none for a folder. */
 export function searchSuffix(path: string): string | undefined {
   if (path.endsWith('/')) return;
   const names: string[] = [];
@@ -157,32 +146,31 @@ export function searchSuffix(path: string): string | undefined {
   return names.length ? names.join('/') : undefined;
 }
 
-/** The session a reply belongs to: its directory (the files panel's root) and its workspace's root. */
+/** `cwd`: the files panel's root; `root`: its workspace's. */
 export type FileLinkPlace = { sessionId: string; cwd: string; root: string };
-/** A file a link may name: below the session directory, or below another registered workspace's folder. */
+/** Below the session directory, or below `workspace`'s folder. */
 export type FileMatch = { path: string; workspace?: FilesWorkspace };
 export type FileSearchResult = { matches: string[]; truncated: boolean } | { error: string };
-/** The host's workspace-search: files found in the registered workspaces, each with its workspace. */
 export type WorkspaceSearchResult = { matches: Required<FileMatch>[]; truncated: boolean } | { error: string };
 export type FileLinkOutcome =
   | { kind: 'opened'; path: string; workspace?: FilesWorkspace }
-  /** A file of a workspace's www/: its static page address (wwwAddress), which opens as a web page. */
+  /** `href`: a www/ file's static page address (wwwAddress). */
   | { kind: 'web'; href: string }
   | { kind: 'choose'; matches: FileMatch[]; truncated: boolean }
   | { kind: 'message'; text: string };
 export type FileLinkDeps = {
   open: (request: OpenInFilesRequest) => Promise<OpenInFilesResult>;
-  /** The host's file-search route below the session directory. */
+  /** Below the session directory. */
   search: (sessionId: string, path: string) => Promise<FileSearchResult>;
-  /** The host's workspace-search route: an absolute path's workspace, or a relative path in the other workspaces. */
+  /** An absolute path's workspace, or a relative path in the other workspaces. */
   searchWorkspaces: (sessionId: string, path: string) => Promise<WorkspaceSearchResult>;
-  /** The search starts (it may take a moment). */
+  /** It may take a moment. */
   searching?: () => void;
 };
 
 /**
- * The static page address of `absolute` when it lies in the www/ folder of the workspace whose folder is `root`:
- * /files/<root's name>/<the path below www/> (packages/files/src/www.ts), each name escaped; undefined elsewhere.
+ * /files/<root's name>/<the path below www/> (packages/files/src/www.ts), for a path in the www/ folder of the
+ * workspace at `root`; undefined elsewhere.
  */
 export function wwwAddress(root: string, absolute: string): string | undefined {
   const below = sessionRelativePath(root, absolute);
@@ -193,21 +181,18 @@ export function wwwAddress(root: string, absolute: string): string | undefined {
   return `/files/${[name, ...rest ? rest.split('/') : []].map(encodeURIComponent).join('/')}${rest ? '' : '/'}`;
 }
 
-/** A link's path in the session's own workspace's www/ (a relative path read from its root): its static page address. */
+/** A relative path is read from the workspace's root. */
 export const ownWwwAddress = (place: FileLinkPlace, path: string) =>
   wwwAddress(place.root, path.startsWith('/') ? path : `${place.root.replace(/\/$/, '')}/${path}`);
 
 const cutShort = (truncated: boolean) => truncated ? '（文件太多，只查找了一部分）' : '';
 
 /**
- * What a click on a file link does (FILELINK2: every registered workspace of the host, not only the session's). An
- * absolute path opens in the session directory when it lies there, else in the registered workspace holding it; outside
- * them it is refused. A relative one is tried from the session directory, then from the workspace root (in that
- * workspace when the root's reading leaves the session directory), then looked up by its suffix in the session
- * directory and at last in the host's other workspaces: one match opens, several are offered with their workspaces,
- * none is said. A path in a workspace's www/ — a relative one read from the session's workspace root, an absolute one
- * in whichever registered workspace holds it — is not looked up: it opens as that workspace's static page. A failure that is not about the path (the host, the session) is said in the files panel's words and
- * ends the attempt.
+ * An absolute path opens in the session directory when it lies there, else in the registered workspace holding it. A
+ * relative one is tried from the session directory, then from the workspace root, then looked up by its suffix in the
+ * session directory and at last in the host's other workspaces.
+ * A path in a workspace's www/ is not looked up: it opens as that workspace's static page.
+ * A failure that is not about the path (the host, the session) ends the attempt.
  */
 export async function resolveFileLink(place: FileLinkPlace, target: FileLinkTarget, deps: FileLinkDeps): Promise<FileLinkOutcome> {
   const { path, line, column } = target;
@@ -221,7 +206,7 @@ export async function resolveFileLink(place: FileLinkPlace, target: FileLinkTarg
   };
   const nowhere = (truncated = false): FileLinkOutcome => ({ kind: 'message', text: `本主机的工作空间里都找不到 ${path}${cutShort(truncated)}。` });
   const failed = (error: string): FileLinkOutcome => ({ kind: 'message', text: `无法在本主机的工作空间里查找 ${path}：${error}` });
-  /** The registered workspace an absolute path lies in, as the host's workspace-search names it; an error said. */
+  /** As the host's workspace-search names it; an error becomes the outcome's message. */
   const holder = async (absolute: string): Promise<Required<FileMatch> | FileLinkOutcome | undefined> => {
     const found = await deps.searchWorkspaces(place.sessionId, absolute);
     return 'error' in found ? failed(found.error) : found.matches[0];

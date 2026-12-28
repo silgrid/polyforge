@@ -1,5 +1,4 @@
-// epipe.test.ts — a reader that closes early (`pf … | head`): pf ends at once, with no error text and exit code 0. Any
-// other write error is still reported.
+// A reader that closes early (`pf … | head`) ends pf at once, with no error text and exit code 0.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -8,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const main = JSON.stringify(new URL('../../src/main.ts', import.meta.url).href);
-/** main() on `version`, then far more output than a pipe holds; one more second of life if nothing ends it. */
+/** Far more output than a pipe holds, then one more second of life if nothing ends it. */
 const program = `const { main } = await import(${main}); await main(['version']);
   for (let i = 0; i < 100; i++) process.stdout.write('x'.repeat(10_000) + '\\n');
   await new Promise(resolve => setTimeout(resolve, 1_000));`;

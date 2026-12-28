@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/launcher/**, apps/desktop/src/main/{index,remote-install,remote-install-native}.ts, apps/desktop/src/preload/**, apps/desktop/src/renderer/settings/NativeRemoteDialog.tsx
+// carries: apps/desktop/src/launcher/**, apps/desktop/src/main/index.ts, apps/desktop/src/main/remote-install.ts, apps/desktop/src/main/remote-install-native.ts, apps/desktop/src/preload/**, apps/desktop/src/renderer/settings/NativeRemoteDialog.tsx
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
@@ -42,8 +42,7 @@ const fakeHost = createServer((req, res) => {
     return res.end('{"ok":true}');
   }
   if (req.url === '/api/web-auth') return res.end(JSON.stringify({ enabled: true, authenticated: !!req.headers.cookie }));
-  // The host's version declaration, as the native host's /api/version answers it: openRemote reads it before a saved
-  // host's page loads.
+  // openRemote reads the host's version before a saved host's page loads.
   if (req.url === '/api/version') return res.end(JSON.stringify({ version: '0.3.0-rc.5', minClient: '0.3.0-rc.5' }));
   res.statusCode = 404;
   res.end('{}');

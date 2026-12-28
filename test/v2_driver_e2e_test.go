@@ -1,4 +1,4 @@
-// carries: packages/execution/src/guard/*, packages/execution/src/tools/start.ts, packages/execution/src/tools/records.ts, apps/station/src/engine/connect.ts
+// carries: packages/execution/src/guard/*, packages/execution/src/tools/start.ts, packages/execution/src/tools/records.ts, packages/execution/src/station/connect.ts
 package test
 
 import (
@@ -11,8 +11,6 @@ import (
 	"time"
 )
 
-// The ticket script starts each step from run.opened; the project accepts and
-// settles the run within the smoke bound.
 func TestDriverEndToEnd(t *testing.T) {
 	inst, _ := newV1InstallTaskRepo(t)
 	wi := inst.newWI(t, "Two successful handoffs", []map[string]any{w222Env("fix"), gatePass()}, nil)
@@ -78,8 +76,8 @@ func gateRun(t *testing.T, dir string) gateState {
 	return r
 }
 
-// A process exit alone is not a hand-off. Correlate the archived record,
-// the stamped document and the guard's completion with that exact session.
+// A process exit alone is not a hand-off: the archived record, the stamped document and the guard's completion must all name that
+// exact session.
 func checkGateRun(t *testing.T, dir, status string, rework int, want ...string) []gateHandoff {
 	t.Helper()
 	r := gateRun(t, dir)

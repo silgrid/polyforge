@@ -1,9 +1,3 @@
-// render.test.ts — the shared render helpers against Go's output: the
-// memory table of two cli-unit goldens (TestStepRecallAndShowGoThroughTheDaemon
-// run 1, TestStepModeNeedsBothMarkersAndRefusesDoctor run 2 — the table under
-// the "N hit(s)" line), printTable's byte widths, truncate's rune cut,
-// printJSON (json.Indent, raw on non-JSON), --json passthrough.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { go } from '@polyforge/contract/host';
@@ -23,7 +17,7 @@ test('render: renderMemories reproduces the Go memory table (two goldens)', { ti
 test('render: printTable pads by bytes (Go len), truncate cuts runes', { timeout: 10_000 }, () => {
   const w = new Sink();
   printTable(w, ['A', 'B'], [['é', 'x'], ['ab', '']]);
-  assert.equal(w.text(), 'A   B\n--  -\né  x\nab\n'); // "é" is 2 bytes: Go pads it to width 2 with nothing
+  assert.equal(w.text(), 'A   B\n--  -\né  x\nab\n'); // widths count bytes: "é" is 2, so it gets no padding
   assert.equal(truncate('héllo wörld', 5), 'héll…');
   assert.equal(truncate('abc', 3), 'abc');
   assert.equal(truncate('abc', 1), 'a');

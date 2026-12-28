@@ -1,6 +1,3 @@
-// run.test.mjs: tools/gate/run.sh runs gate.sh directly when the host can create
-// namespaces, otherwise in a temporary container copied from the current
-// container's image and mounts; arguments and the exit code pass through.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';

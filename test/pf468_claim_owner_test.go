@@ -15,7 +15,6 @@ var pf468Plan = []map[string]any{
 	{"do": "envelope", "id": "review", "outcome": "completed"},
 }
 
-// pf468Claimer answers the machine of wi's first claim ("" before one).
 func pf468Claimer(t *testing.T, inst *v1Install, wi string) string {
 	t.Helper()
 	db := w11DB(t, inst)
@@ -69,8 +68,7 @@ func TestWorkItemsRunOnTheirExecutorsPrimaryHost(t *testing.T) {
 	pf468Registered(t, inst, "m-b")
 	pf468Registered(t, inst, "m-c")
 
-	// Once ready, a ticket may be claimed immediately. Finish the plan and
-	// any reassignment while it is still a draft.
+	// A ready ticket may be claimed immediately, so the plan and any reassignment come while it is still a draft.
 	file := func(client *aihubclient.Client, goal, assignee string) string {
 		t.Helper()
 		raw, err := client.CreateWorkItem(aihubclient.CreateWorkItemRequest{Project: v1Project, Goal: goal,

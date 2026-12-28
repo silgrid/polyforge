@@ -1,6 +1,5 @@
-// A step's commits: the author is the git identity the station HOME's config gives for the task repo's remote (the
-// rules 设置 › 主机 › Git 与 GitHub writes), never an identity the station's own environment carries, and the step is
-// told the signature line naming the model it runs on (PF_COMMIT_TRAILER), which the shared facts check requires.
+// The author is the git identity the station HOME's config gives for the task repo's remote, never one the station's own
+// environment carries. The shared facts check requires the signature line (PF_COMMIT_TRAILER).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -31,7 +30,7 @@ test('a step commit takes the identity the HOME config gives for the remote, not
   git(setupEnv, 'init', '-q', '-b', 'main');
   git(setupEnv, 'remote', 'add', 'origin', 'https://git.example.invalid/team/demo.git');
 
-  // the station's own environment may carry an identity (the WIP lane's, a test harness's): it never reaches a step
+  // An identity in the station's own environment never reaches a step.
   const base = {
     PATH: process.env['PATH'] ?? '', HOME: home, GIT_CONFIG_NOSYSTEM: '1',
     GIT_AUTHOR_NAME: 'polyforge-daemon', GIT_AUTHOR_EMAIL: 'polyforge-daemon@localhost',

@@ -1,4 +1,4 @@
-// carries: apps/pf/src/verbs/exec/verbs_daemon.ts, apps/station/src/engine/connect.ts, apps/station/src/engine/status.ts, packages/execution/src/tools/start.ts
+// carries: apps/pf/src/verbs/exec/verbs_daemon.ts, packages/execution/src/station/connect.ts, apps/station/src/engine/status.ts, packages/execution/src/tools/start.ts
 
 package test
 
@@ -14,7 +14,6 @@ import (
 	"github.com/silgrid/polyforge/conformance/go/oracle/protocol"
 )
 
-// w503SubmitAnswer is the `pf --json submit` answer shape this suite reads.
 type w503SubmitAnswer struct {
 	Accepted     bool     `json:"accepted"`
 	WorkItemID   string   `json:"work_item_id"`
@@ -94,8 +93,6 @@ func TestSubmitClaimLineOnlyAfterTheClaim(t *testing.T) {
 	assertSubmitClaim(t, d, wiH, time.Now().Add(90*time.Second))
 }
 
-// submitBlocked submits a work item whose blocker is not done and checks the
-// answer: accepted, exit 0, the `queued:` line naming the blocker.
 func submitBlocked(t *testing.T, d *v1Daemon) (blocker, wi string) {
 	t.Helper()
 	inst := d.inst
@@ -138,18 +135,12 @@ func TestSubmitBehindAnUnfinishedBlockerIsQueuedUnclaimed(t *testing.T) {
 	}
 }
 
-// TestSubmitQueuedWhenSlotsFullAndLaterRefusalRecorded (AC3): with
-// every execution slot held, a submit says it is queued waiting for a
-// slot — never that a machine claimed it — and points at `pf watch`;
-// once a slot frees and aihub refuses the claim, the refusal is still the
-// work item's submit_rejected event.
 func TestSubmitQueuedWhenSlotsFullAndLaterRefusalRecorded(t *testing.T) {
 	inst := newV1Install(t)
 	gate := holdFirstClaim(t, inst)
 	d := newSessionDaemon(t, inst, optServerURL(gate.url), optHostConfig(map[string]any{"max_jobs": 1}))
 	d.start()
 
-	// the one slot is held by a work item parked in its first step
 	holder := inst.newWI(t, "w503 slot holder", []map[string]any{{"do": "envelope", "id": "fix", "park": true}}, nil)
 	t.Cleanup(func() { killOrphans(holder) })
 	prepareSessionPlan(t, inst, holder)

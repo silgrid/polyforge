@@ -50,10 +50,6 @@ func cli(t *testing.T, args ...string) (int, string) {
 	return rc, out.String()
 }
 
-// TestAdoptCheckAssembleOnACheckout: the commands work on the checkout -C
-// names (another branch's worktree): adopt moves a direct append into a
-// fragment, check refuses a direct append beside a waiting fragment, and
-// assemble gives back the appended file.
 func TestAdoptCheckAssembleOnACheckout(t *testing.T) {
 	dir := t.TempDir()
 	git(t, dir, "init", "-q", "-b", "main")
@@ -105,11 +101,7 @@ func TestAdoptCheckAssembleOnACheckout(t *testing.T) {
 	}
 }
 
-// TestComposedRunsTheCommandOnTheAssembledTree: composed clones HEAD into a
-// throwaway tree, assembles the fragments there and runs the command in it,
-// so a red only the assembled file shows (a reader of a fragment's path, an
-// order the fragments break) is caught before a release; the checkout
-// itself is left as it was and the tree is removed.
+// The checkout itself is left as it was and the tree is removed.
 func TestComposedRunsTheCommandOnTheAssembledTree(t *testing.T) {
 	dir := t.TempDir()
 	tmp := t.TempDir()
@@ -131,11 +123,9 @@ func TestComposedRunsTheCommandOnTheAssembledTree(t *testing.T) {
 	if rc, out := cli(t, "-C", dir, "composed", readsFragment); rc != 1 || !strings.Contains(out, "exit status 1") {
 		t.Fatalf("a reader of a fragment's path must be red in the composed tree: rc %d\n%s", rc, out)
 	}
-	// The assembled file holds the section, committed, the tag still known.
 	if rc, out := cli(t, "-C", dir, "composed", "grep -q 'second (p#12' docs/notes.md && test -z \"$(git status --porcelain)\" && git describe --tags --abbrev=0 | grep -qx v1.0.0"); rc != 0 {
 		t.Fatalf("the composed tree must hold the assembled, committed file: rc %d\n%s", rc, out)
 	}
-	// -with carries an untracked path over; a missing one is refused.
 	if rc, out := cli(t, "-C", dir, "composed", "-with", "build/out.txt", "grep -qx built build/out.txt"); rc != 0 {
 		t.Fatalf("-with: rc %d\n%s", rc, out)
 	}

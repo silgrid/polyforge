@@ -1,8 +1,6 @@
-// normalize.ts — reading a point from stored or posted JSON, the canonical form and presetOf (auth-model §1.1–§1.2).
-// Strict: an unknown key, a value outside its set or a malformed action is an
-// AccessError, never a silent default. Canonical lists: no duplicate, the built-in classes first in their fixed
-// order (push, destructive, install), then the `cmd:` actions sorted, each glob trimmed with its blank runs folded
-// to one space (the matcher compares a command's words joined by one space).
+// Strict: an unknown key, a value outside its set or a malformed action is an AccessError, never a silent default.
+// In the canonical form the built-in classes come first in their fixed order, then the sorted `cmd:` actions; a glob's
+// blank runs fold to one space, because the matcher compares a command's words joined by one space.
 
 import { posix } from 'node:path';
 import { presetIds, presets } from './presets.ts';
@@ -13,12 +11,11 @@ export const fileScopes: readonly Files[] = Object.freeze(['any', 'workspace', '
 export const networks: readonly Network[] = Object.freeze(['open', 'off']);
 export const actionClasses: readonly ActionClass[] = Object.freeze(['push', 'destructive', 'install']);
 
-/** The keys of a whole point, in their canonical order. */
 export const accessKeys: readonly (keyof Access)[] = Object.freeze(['autonomy', 'files', 'network', 'confirm', 'deny']);
 
 export type AccessErrorCode = 'not-object' | 'unknown-key' | 'bad-value';
 
-/** A point that does not read: code says what, key names the offending key (or list element `deny[2]`). */
+/** `key` names the offending key or list element (`deny[2]`). */
 export class AccessError extends Error {
   readonly code: AccessErrorCode;
   readonly key: string;
@@ -42,7 +39,6 @@ function oneOf<T extends string>(key: string, value: unknown, set: readonly T[])
   throw new AccessError('bad-value', key, `access.${key} must be one of ${set.join(', ')}`);
 }
 
-/** One action, canonical: a class as is, `cmd:<glob>` with the glob trimmed and its blank runs folded. */
 export function normalizeAction(value: unknown, key = 'action'): Action {
   if (typeof value === 'string' && (actionClasses as readonly string[]).includes(value)) return value as ActionClass;
   if (typeof value === 'string' && value.startsWith(cmdPrefix)) {
@@ -58,7 +54,6 @@ export function normalizeAction(value: unknown, key = 'action'): Action {
   throw new AccessError('bad-value', key, `access.${key} must be ${actionClasses.join(', ')} or cmd:<glob>`);
 }
 
-/** A list of actions, canonical (deduplicated, classes in their order, then the cmd: actions sorted). */
 export function canonicalActions(list: readonly Action[]): Action[] {
   const classes = actionClasses.filter(c => list.includes(c));
   const cmds = [...new Set(list.filter(a => a.startsWith(cmdPrefix)))].sort();
@@ -70,10 +65,6 @@ function actionList(key: string, value: unknown): readonly Action[] {
   return Object.freeze(canonicalActions(value.map((v, i) => normalizeAction(v, `${key}[${i}]`))));
 }
 
-/**
- * A whole point from JSON (a stored session, a posted body): an object whose keys are Access's; an absent key takes
- * its default (the allow-all value). Throws AccessError.
- */
 export function normalize(value: unknown): Access {
   if (!isRecord(value)) throw new AccessError('not-object', '', 'access must be an object');
   for (const key of Object.keys(value)) {
@@ -88,28 +79,22 @@ export function normalize(value: unknown): Access {
   });
 }
 
-/** Whether two lists hold the same actions (order and duplicates aside). */
 export function sameActions(a: readonly Action[], b: readonly Action[]): boolean {
   const x = canonicalActions(a);
   const y = canonicalActions(b);
   return x.length === y.length && x.every((v, i) => v === y[i]);
 }
 
-/** Whether two points are the same point. */
 export function sameAccess(a: Access, b: Access): boolean {
   return a.autonomy === b.autonomy && a.files === b.files && a.network === b.network && sameActions(a.confirm, b.confirm) &&
     sameActions(a.deny, b.deny);
 }
 
-/** The preset a point equals, else 'custom'. */
 export function presetOf(access: Access): PresetId | 'custom' {
   return presetIds.find(id => sameAccess(presets[id], access)) ?? 'custom';
 }
 
-/**
- * A directory compared as a path only (the Pi session policy's write root: the extension compares real paths, never a
- * glob): absolute, normalized, no trailing slash. Any character a path can hold passes but NUL.
- */
+/** For a directory the Pi policy compares as a real path, never as a glob: any character but NUL passes. */
 export function absolutePath(key: string, dir: string): string {
   if (typeof dir !== 'string' || !posix.isAbsolute(dir) || dir.includes('\u0000')) {
     throw new AccessError('bad-value', key, `${key} must be an absolute path`);
@@ -119,9 +104,8 @@ export function absolutePath(key: string, dir: string): string {
 }
 
 /**
- * A directory a compiled rule names (a step's capsule): absolute, normalized, no trailing slash. Glob and rule
- * metacharacters (* ? [ ] { } ( ) \) are refused rather than escaped: a Claude path rule would read them as pattern
- * syntax.
+ * For a directory a compiled rule names: glob and rule metacharacters are refused rather than escaped, because a
+ * Claude path rule would read them as pattern syntax.
  */
 export function absoluteDir(key: string, dir: string): string {
   if (typeof dir !== 'string' || !posix.isAbsolute(dir)) throw new AccessError('bad-value', key, `${key} must be an absolute path`);

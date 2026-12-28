@@ -1,11 +1,7 @@
 package test
 
-// pf348_replan_e2e_test.go: a running work item whose acceptance changed
-// goes back to draft at the next step boundary — no further step runs,
-// the session closes to draft, the capsule is rewound to the lane's first
-// step and the branch kept — and a claim after that runs the lane from its
-// first step. The kill -9 case: the station dies after the replan close is
-// recorded and before the hub hears it; the restart still closes to draft.
+// A running work item whose acceptance changed goes back to draft at the next step boundary, with its capsule rewound to the first
+// step and the branch kept. A station killed after recording that close, before the hub hears it, still closes to draft.
 
 import (
 	"encoding/json"
@@ -21,8 +17,7 @@ import (
 	"time"
 )
 
-// pf348RunningWI files a work item whose fix step waits for go before it
-// hands off, so the test can edit the ticket while the step runs.
+// pf348RunningWI's fix step waits for go before it hands off, so the test can edit the ticket meanwhile.
 func pf348RunningWI(t *testing.T, inst *v1Install, goal, dir string) string {
 	t.Helper()
 	started, release := filepath.Join(dir, "started"), filepath.Join(dir, "go")
@@ -35,8 +30,6 @@ func pf348RunningWI(t *testing.T, inst *v1Install, goal, dir string) string {
 	}, nil)
 }
 
-// pf348EditAcceptance waits for the fix step to start, changes the work
-// item's acceptance at the hub and lets the step hand off.
 func pf348EditAcceptance(t *testing.T, inst *v1Install, wi, dir string) {
 	t.Helper()
 	waitUntil(t, 60*time.Second, "the fix step to start", func() bool {
@@ -128,7 +121,6 @@ func TestKill9ReplanCloseConvergesToDraft(t *testing.T) { // suite: kill9
 		t.Fatalf("%d dispatches after the restart, want 1: nothing runs between the replan and the close", n)
 	}
 
-	// the next claim runs the lane from its first step
 	awaitOwner(t, inst, wi)
 	d2.pf(t, "submit", wi)
 	inst.waitWIStatus(t, wi, "done", 120*time.Second)

@@ -105,8 +105,8 @@ test('request controls appear only while the pause step waits, and send one requ
 
 test('a request for an adopted operation runs the recorded command\'s own entry', async () => {
   const { f, transport } = fixture();
-  // A rollback adopted from a dead owner's record has no snapshot to rebuild a launch argv from; its recorded
-  // command line is the entry its requests must run.
+  // A rollback adopted from a dead owner's record has no snapshot to rebuild a launch argv from; its recorded command line is
+  // the entry its requests must run.
   const adopted = { id: op.id, kind: 'rollback' as const, client: op.client, releaseDir,
     cmd: [...argv.slice(0, 2), 'rollback', '--op', op.id, '--to', from, '--client', op.client],
     releaseSource: source, to: from };
@@ -204,8 +204,8 @@ test('polling a committed readdress carries the marker, whichever session polls 
   const f = managed();
   await f.flow.readdress('box.example', true);
   f.host.progress = { status: 'committed', events: [] };
-  // Another session — one that never started the operation — still learns what committed, so the saved record can
-  // move even after the dialog that began the readdress closed.
+  // A session that never started the operation still learns what committed, so the saved record can move even after the
+  // dialog that began the readdress closed.
   const other = new NativeRemote(f.deps);
   assert.deepEqual(await other.poll(), { status: 'committed', readdress: true, op: { id: op.id, kind: 'readdress' }, events: [] });
   // An operation of another kind never claims the marker.

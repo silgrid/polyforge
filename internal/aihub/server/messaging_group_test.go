@@ -1,15 +1,5 @@
 package server
 
-// messaging_group_test.go: the group conversation HTTP face.
-// POST /api/v1/conversations creates a group, GET
-// /api/v1/conversations/{id} reads one row, POST .../members adds (the
-// creator only), DELETE .../members/{user} removes (the creator only),
-// POST .../leave leaves, DELETE /api/v1/conversations/{id}
-// deletes a group (its creator only), and POST /api/v1/messages takes a
-// conversation_id address. Every route needs a key; a non-member — an
-// admin included, for a group — is AUTH-403 and an unknown conversation
-// CORE-404; a direct row's wire shape gains no key.
-
 import (
 	"encoding/json"
 	"net/http"
@@ -43,7 +33,6 @@ func TestGroupRoutes(t *testing.T) {
 	p := groupPeers(t, e, "rg-alice", "rg-bob", "rg-carol", "rg-dave")
 	alice, bob, carol, dave := p[0], p[1], p[2], p[3]
 
-	// Create: no key is 401, an unknown body field 400, then the row.
 	body := api.CreateGroup{Name: "route team", Members: []string{bob.id, carol.id}}
 	if code, _ := e.do(t, "POST", "/api/v1/conversations", "", body, nil); code != http.StatusUnauthorized {
 		t.Fatalf("create without a key: %d", code)
@@ -64,7 +53,6 @@ func TestGroupRoutes(t *testing.T) {
 		t.Fatalf("create with an unknown member: %d %s", code, raw)
 	}
 
-	// Send by conversation_id: a member 200, a non-member 403.
 	var sent api.Message
 	if code, raw := e.do(t, "POST", "/api/v1/messages", bob.key,
 		api.SendMessage{ConversationID: g.ID, Text: "hi all"}, &sent); code != http.StatusOK || sent.ConversationID != g.ID {
@@ -79,7 +67,6 @@ func TestGroupRoutes(t *testing.T) {
 		t.Fatalf("both addresses: %d %s", code, raw)
 	}
 
-	// Read faces: member 200, non-member 403, unknown 404.
 	for _, path := range []string{"/api/v1/conversations/" + g.ID, "/api/v1/conversations/" + g.ID + "/messages", "/api/v1/messages/" + sent.ID} {
 		if code, raw := e.do(t, "GET", path, carol.key, nil, nil); code != http.StatusOK {
 			t.Fatalf("member GET %s: %d %s", path, code, raw)
@@ -96,8 +83,6 @@ func TestGroupRoutes(t *testing.T) {
 		t.Fatalf("carol's row: %d %s", code, raw)
 	}
 
-	// An admin who is no member reads none of the group's faces and its
-	// list leaves the group out.
 	for _, path := range []string{"/api/v1/conversations/" + g.ID, "/api/v1/conversations/" + g.ID + "/messages", "/api/v1/messages/" + sent.ID} {
 		if code, raw := e.do(t, "GET", path, e.key, nil, nil); code != http.StatusForbidden || !strings.Contains(string(raw), api.ErrAuthForbidden) {
 			t.Fatalf("admin non-member GET %s: %d %s", path, code, raw)
@@ -107,8 +92,6 @@ func TestGroupRoutes(t *testing.T) {
 		t.Fatalf("admin list carries a group it is not in: %d %s", code, raw)
 	}
 
-	// Add: the creator only — no key 401, an unknown body field 400,
-	// another member, a non-member admin 403, an unknown conversation 404.
 	add := api.AddMembers{Members: []string{dave.id}}
 	members := "/api/v1/conversations/" + g.ID + "/members"
 	if code, _ := e.do(t, "POST", members, "", add, nil); code != http.StatusUnauthorized {
@@ -129,15 +112,12 @@ func TestGroupRoutes(t *testing.T) {
 	if code, raw := e.do(t, "POST", members, alice.key, add, &row); code != http.StatusOK || len(row.Members) != 4 || row.MemberNames[dave.id] != "rg-dave" {
 		t.Fatalf("creator add: %d %s", code, raw)
 	}
-	// The newcomer starts after the newest message: nothing unread, no
-	// history.
+	// The newcomer starts after the newest message: nothing unread, no history.
 	row = api.Conversation{} // unread is omitempty: decode into a fresh row
 	if code, raw := e.do(t, "GET", "/api/v1/conversations/"+g.ID, dave.key, nil, &row); code != http.StatusOK || row.Unread != 0 || row.LastSeq != 0 {
 		t.Fatalf("newcomer row: %d %s", code, raw)
 	}
 
-	// Leave: no key 401, a non-member admin 403; then the leaver reads and
-	// writes no more and the others keep the group.
 	leave := "/api/v1/conversations/" + g.ID + "/leave"
 	if code, _ := e.do(t, "POST", leave, "", nil, nil); code != http.StatusUnauthorized {
 		t.Fatalf("leave without a key: %d", code)
@@ -159,8 +139,6 @@ func TestGroupRoutes(t *testing.T) {
 		t.Fatalf("after carol left: %d %s", code, raw)
 	}
 
-	// Delete: the creator only; no key 401, another member, a non-member
-	// and a non-member admin 403, an unknown conversation 404.
 	if code, _ := e.do(t, "DELETE", "/api/v1/conversations/"+g.ID, "", nil, nil); code != http.StatusUnauthorized {
 		t.Fatalf("delete without a key: %d", code)
 	}
@@ -193,8 +171,6 @@ func TestGroupRoutes(t *testing.T) {
 		t.Fatalf("send to the second group: %d %s", code, raw)
 	}
 
-	// The list: the deleted group is gone, the live group row carries its
-	// name and creator; a direct row's wire shape gains no key.
 	if code, raw := e.do(t, "POST", "/api/v1/messages", alice.key, api.SendMessage{To: bob.id, Text: "direct"}, nil); code != http.StatusOK {
 		t.Fatalf("direct send: %d %s", code, raw)
 	}
@@ -227,8 +203,6 @@ func TestGroupRoutes(t *testing.T) {
 	}
 }
 
-// TestChatRemoveMember: the creator alone takes a member out of a group;
-// what the member wrote stays, and added back it is a newcomer.
 func TestChatRemoveMember(t *testing.T) {
 	e := newSrvEnv(t)
 	p := groupPeers(t, e, "rm-alice", "rm-bob", "rm-carol", "rm-dave")
@@ -261,7 +235,7 @@ func TestChatRemoveMember(t *testing.T) {
 	written := send(carol, api.SendMessage{ConversationID: g.ID, Text: "from carol"}, http.StatusOK)
 	direct := send(alice, api.SendMessage{To: carol.id, Text: "direct"}, http.StatusOK)
 
-	// A step holds no key: its ticket's session credential is refused.
+	// A step's nearest thing to a key, its ticket's session credential, is refused.
 	const stepCredential = "abababababababababababababababab"
 	pub, priv := machineKey(t)
 	e.registerSigned(t, e.key, "m-step", pub, priv)

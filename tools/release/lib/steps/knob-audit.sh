@@ -1,19 +1,11 @@
 #!/usr/bin/env bash
-# knob-audit: every test-only switch of the product is listed in lib/knobs.tsv and inert in this release's artefacts
-# (lane TESTA, Lody item 6; lib/knob-audit.py does the checks, one PASS/WARN/FAIL line each):
-#  1. inventory: the frozen commit's sources (W/source/apps: desktop, pf, station, hostop, site; W/source/packages: the TS pf,
-#     its engine and station packages) and the Android source the APK was checked against (W/android-src from
-#     android-smoke, else apps/android): every knob the product reads is registered
-#     (name, class bypass/trust/test/debug/build, reach, files). A new knob stops the release until it is audited.
-#  2. images: Config.Env, Entrypoint and Cmd of the shared AIHub's image tars (W/aihub, aihub/<arch>) set no knob.
-#  3. shipped JS: each native host tar as bundle-check unpacked it (W/bundle-check/<platform>: bin/pf.mjs, web/,
-#     station/, hostop/) and the Mac app's out/ (W/mac-verify-asar) hold no test file, no harness hook name and no
-#     unregistered knob name.
-#  4. the release APK (ARTIFACTS/android/<v>, when this release has one): prints its debug status (today a debug build:
-#     debuggable, debug-signed, BuildConfig.DEBUG hooks present) and fails only when a knob that bypasses a signature,
-#     sha256 or TLS-trust check is reachable by another app (class bypass, reach intent), or the APK trusts extra CAs
-#     or is not the arm64 build. Debug hooks other apps can trigger are WARN lines (AND4's list).
-# full needs every artefact; host and client check what they produced. Report: W/knob-audit/report.txt.
+# knob-audit: every test-only switch of the product is listed in lib/knobs.tsv and inert in this release's artefacts:
+#  1. inventory: every knob the frozen sources read is registered; a new one stops the release until it is audited;
+#  2. images: the shared AIHub's image config sets no knob;
+#  3. shipped JS: the host tars and the Mac app hold no test file, no harness hook name and no unregistered knob;
+#  4. the APK (a debug build): fails only when another app can reach a knob that bypasses a signature, sha256 or TLS-trust check, or
+#     when it trusts extra CAs or is not the arm64 build. Debug hooks other apps can trigger are WARN lines.
+# full needs every artefact; host and client check what they produced.
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"

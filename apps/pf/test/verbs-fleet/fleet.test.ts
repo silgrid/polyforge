@@ -1,8 +1,3 @@
-// fleet.test.ts — `pf fleet live` in-process against a fake station (ARCH-TELEMETRY §4.3,
-// §6 acceptance 6): one GET /api/v1/fleet/live through the station's /aihub proxy with the filters passed, the
-// answer as is under --json, the admin and member tables; --mine refused locally when it is not one of the four values;
-// and the verb is refused inside a workflow step and a task agent, nothing sent.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { noIndex, runPf, scratch, fakeStation, type Seen } from '../helpers.ts';

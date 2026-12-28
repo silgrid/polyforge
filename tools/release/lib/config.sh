@@ -1,27 +1,21 @@
 # shellcheck shell=bash
-# lib/config.sh: this machine's release settings, read from one file outside every repository (credentials and
-# environment-specific values never live in its code, and the private key never enters any repository). Sourced by lib/common.sh and by vm/provision.sh, vm/vm-check.sh.
-#
-# File: $PF_RELEASE_CONFIG, default ${XDG_CONFIG_HOME:-~/.config}/polyforge-release/release.env (per user, outside
-# the workspace and every checkout, XDG's place for a tool's settings). Template with placeholders only:
-# config/release.env.example. Format: KEY=value lines, # comments and blank lines; a value is literal (one pair of
-# surrounding quotes is dropped; no $, `, <, >, newline); a leading ~/ is $HOME/. Unknown or repeated keys, a missing
-# required key, an invalid value or a group/world-writable file stop with every problem listed at once.
-# The values land in variables of the same names (PF_RELEASE_*); lib/common.sh maps them to the kit's names.
+# lib/config.sh: this machine's release settings, from one file outside every repository, so that no credential, key path or host
+# name enters the code. File: $PF_RELEASE_CONFIG, default ${XDG_CONFIG_HOME:-~/.config}/polyforge-release/release.env; template:
+# config/release.env.example. KEY=value lines, # comments and blank lines; a value is literal (one pair of surrounding quotes is
+# dropped; no $, `, <, >, newline), a leading ~/ is $HOME/. Unknown or repeated keys, a missing required key, an invalid value or a
+# group/world-writable file stop with every problem listed. The values land in variables of the same names.
 
 RELEASE_CONFIG_REQUIRED=(PF_RELEASE_SIGNING_KEY PF_RELEASE_PUBLIC_KEY
   PF_RELEASE_DATA_DIR PF_RELEASE_MIRROR PF_RELEASE_STATE_DIR PF_RELEASE_SCRATCH
   PF_RELEASE_DL_ORIGIN PF_RELEASE_SITE_ORIGIN PF_RELEASE_VM_HOST PF_RELEASE_VM_PUB_USER PF_RELEASE_VM_PUB_KEY)
 # Only vm/provision.sh needs these; it checks them itself.
 RELEASE_CONFIG_OPTIONAL=(PF_RELEASE_VM_ROOT_KEY PF_RELEASE_VM_HOSTKEY PF_RELEASE_VM_SSH_ALLOW_FROM)
-# Accepted and skipped: no variable, no check. PF_RELEASE_LEGACY_ORIGIN named the retired old /bundle/dev* server;
-# the kit still requires it in the same file. Transition: drop it once the old-server rollback window closes.
-# PF_RELEASE_ANDROID_ENV named the shell file tools/android-env.sh replaces. Transition: drop it once v0.3.0 is released.
+# Accepted and skipped, so that a config file still naming them loads. Transition: drop PF_RELEASE_LEGACY_ORIGIN once the old
+# download server's rollback window closes, PF_RELEASE_ANDROID_ENV (tools/android-env.sh replaces it) once v0.3.0 is released.
 RELEASE_CONFIG_IGNORED=(PF_RELEASE_LEGACY_ORIGIN PF_RELEASE_ANDROID_ENV)
 
 release_config_file() { printf '%s\n' "${PF_RELEASE_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/polyforge-release/release.env}"; }
 
-# release_config_check KEY VALUE: the problem with VALUE for KEY, nothing when it is fine.
 release_config_check() {
   local key=$1 value=$2
   case $key in
@@ -34,8 +28,7 @@ release_config_check() {
   esac
 }
 
-# release_config_load: reads the file into PF_RELEASE_* (already set variables of those names are overwritten: the file
-# is the one source). Prints every problem and returns 1 when the file is missing or wrong.
+# The file is the one source: PF_RELEASE_* already set in the environment are overwritten.
 release_config_load() {
   local file line key value n=0 problem known=" ${RELEASE_CONFIG_REQUIRED[*]} ${RELEASE_CONFIG_OPTIONAL[*]} ${RELEASE_CONFIG_IGNORED[*]} "
   local -a problems=()

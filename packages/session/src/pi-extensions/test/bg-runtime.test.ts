@@ -1,6 +1,4 @@
 // carries: packages/session/src/pi-extensions/bg-tasks/* packages/session/src/pi-extensions/common.ts
-// The background-task state machine with a fake `pi`: entries, the idle-gated wake, stop, recovery, shutdown,
-// the limits and the output budget. No Pi needed.
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -16,7 +14,7 @@ import { fakePi, groupAlive, pollUntil } from './helpers.ts';
 
 type Context = { after(fn: () => unknown): void };
 
-/** A supervisor double: the test ends each task when it wants. */
+/** The test ends each task when it wants. */
 function fakeSupervisor() {
   const spawned: { options: BgSupervisorSpawnOptions; end(result: BgSupervisorResult): void; stops: number }[] = [];
   const spawnTask = (options: BgSupervisorSpawnOptions): BgSupervisorTask => {
@@ -85,7 +83,6 @@ test('bg_run persists the record, writes a running entry with the wrapper identi
   assert.equal(message.customType, BG_TASK_NOTIFICATION_TYPE);
   assert.equal(message.display, true);
   assert.match(message.content, /^Background task `[0-9a-f-]{36}` succeeded\ncommand: make build · exit code 0 · duration/);
-  // The notice names the task by the whole id bg_output, bg_status and bg_stop take.
   assert.equal(/`([^`]+)`/.exec(message.content)![1], task.id);
   assert.deepEqual(options, { deliverAs: 'followUp', triggerTurn: true });
   const record = JSON.parse(readFileSync(join(root, 'bg-tasks', 'session-1', task.id, 'task.json'), 'utf8'));
@@ -136,7 +133,7 @@ test('bg_stop stops the group and records stopped at once without waking the mod
   const stopped = await call('bg_stop', { task_id: task.id });
   assert.equal((stopped.details as any).task.status, 'stopped');
   assert.equal(supervisor.spawned[0].stops, 1);
-  // The wrapper's own report afterwards changes nothing.
+  // The wrapper's own report afterwards.
   supervisor.spawned[0].end({ exitCode: null, signal: 'SIGTERM', bytesWritten: 0, reason: 'stopped' });
   await flush();
   await tasks.settled();
@@ -185,7 +182,7 @@ test('bg_output returns the log tail within the 8 KiB budget, range and path inc
   assert.match(text, /TAIL-é\n--- log: .*\/log \(bytes \d+-20007 of 20007, tail excerpt\)$/);
   const small = await call('bg_output', { task_id: task.id, max_bytes: 10 });
   assert.match(small.content[0].text, /^Output of background task [0-9a-f-]+:\naaaTAIL-é\n/);
-  // The formatter cuts an oversized excerpt from its front, never the newest bytes.
+  // An oversized excerpt is cut from its front, never losing the newest bytes.
   const formatted = formatOutput('x', { text: 'b'.repeat(9000) + 'END', startByte: 0, endByte: 9003, totalBytes: 9003, logPath: '/l', truncated: false });
   assert.ok(Buffer.byteLength(formatted.content[0].text) <= BG_OUTPUT_MAX_BYTES);
   assert.match(formatted.content[0].text, /END\n--- log: \/l \(bytes \d+-9003 of 9003, tail excerpt\)$/);

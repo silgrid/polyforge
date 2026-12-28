@@ -29,16 +29,15 @@ type Listing = { path: string; entries: Entry[]; truncated: boolean };
 type Resource<T> = { value: T } | { error: string };
 type Icon = ComponentType<{ name: 'chevron' | 'close' | 'refresh' }>;
 /**
- * What the panel reads: a session's directory, or (FILELINK2) another registered workspace's folder where the session's
- * file link was found — `id` its place id, `workspace` its name, the panel marked 「来自工作空间 <名>」.
+ * `workspace`: the name of another registered workspace, whose folder is shown because a file link of the session was
+ * found there; `id` is then its place id.
  */
 type Session = { id: string; cwd: string; label: string; workspace?: string };
 
-/** The tree's tab id in FileTabs.active. */
 const tree = '';
 const noTabs: FileTabs = { paths: [], active: tree };
 
-// Local monochrome line icons (pi-web masks Catppuccin icons from /icons/, which the CSP's img-src data: refuses).
+// Inline line icons: the CSP's img-src data: refuses an icon set served by URL.
 const fileIconPaths: Record<FileIconName | 'folder', string> = {
   folder: 'M1.8 4h4.4l1.3 1.5h6.7v6.9H1.8z',
   file: 'M3.8 1.8h5.4l3 3v9.4H3.8zM9 1.8v3.2h3.2',
@@ -54,7 +53,6 @@ function FileTypeIcon({ name }: { name: FileIconName | 'folder' }) {
     strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={fileIconPaths[name]} /></svg>;
 }
 
-/** 「隐藏文件树」/「显示文件树」: a panel with its left column, as an IDE's side bar button. */
 function TreeToggleIcon() {
   return <svg className="shell-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinejoin="round"
     aria-hidden="true"><path d="M2 3h12v10H2zM6 3v10" /></svg>;
@@ -79,7 +77,7 @@ function decodeListing(body: unknown): Listing | undefined {
   }
 }
 
-/** A directory's listing, read again on each new `revision` (the panel's 「刷新文件」); the last one stays meanwhile. */
+/** The last listing stays while a new `revision` is read. */
 function useListing(sessionId: string, path: string, revision: number) {
   const [resource, setResource] = useState<Resource<Listing>>();
   // No answer is the connection bar's to say: the read stays under way and goes again once the connection is back.
@@ -103,10 +101,9 @@ function useListing(sessionId: string, path: string, revision: number) {
   return resource;
 }
 
-/** What a row menu acts on: an entry of the tree, or the session directory itself (the tree's empty space). */
+/** 'root': the session directory itself (the tree's empty space). */
 type MenuTarget = Entry | { name: string; path: ''; kind: 'root' };
 type MenuAt = { target: MenuTarget; x: number; y: number; origin: HTMLElement | null };
-/** A name being typed in place: a new entry in folder `parent`, or an entry's new name. */
 type Editing = { mode: 'create'; parent: string; kind: EntryKind } | { mode: 'rename'; path: string };
 
 type TreeProps = {
@@ -117,15 +114,12 @@ type TreeProps = {
   onOpen: (path: string) => void;
   expanded: ReadonlySet<string>;
   onToggle: (path: string, open: boolean) => void;
-  /** The files being prepared for download (their buttons are busy) and a row's 「下载」. */
   downloading: ReadonlySet<string>;
   onDownload: (path: string) => void;
-  /** A row the entry (open-in-files.ts) asked to show: scrolled to once it is laid out, then cleared. */
+  /** A row the entry (open-in-files.ts) asked to show, cleared once scrolled to. */
   reveal: RefObject<string | undefined>;
-  /** The row menu: opened at a point (a right click) or under the row's 「⋯」; `menuPath` the row it is open for. */
   onMenu: (at: MenuAt) => void;
   menuPath?: string;
-  /** The row to take the focus once it shows (after a create, a rename, a cancelled edit). */
   focus: RefObject<string | undefined>;
   editing?: Editing;
   onCreate: (parent: string, kind: EntryKind, name: string) => Promise<void>;
@@ -133,7 +127,6 @@ type TreeProps = {
   onEditDone: (focus?: string) => void;
 };
 
-/** The row's own menu events: a right click (a two-finger press on a trackpad) opens it where it is, ⋯ under itself. */
 function menuEvents(entry: MenuTarget, onMenu: TreeProps['onMenu']) {
   return {
     onContextMenu(event: ReactMouseEvent<HTMLElement>) {
@@ -162,7 +155,6 @@ function MoreIcon() {
     aria-hidden="true"><path d="M3.6 8h.01M8 8h.01M12.4 8h.01" /></svg>;
 }
 
-/** A name typed in place: Enter saves, Esc or leaving it cancels; a refusal (a name already taken) shows under it. */
 function NameField({ label, value, onSave, onDone }: { label: string; value: string; onSave: (name: string) => Promise<void>;
   onDone: (saved: boolean) => void }) {
   return <div className="file-explorer-name pf-inline-scope">
@@ -175,8 +167,8 @@ function NameField({ label, value, onSave, onDone }: { label: string; value: str
 }
 
 /**
- * Scrolls the tree to the row the entry asked for once that row is laid out (its folder read, the tree tab shown), and
- * gives the focus to the row a menu action left behind (`focus`) the same way.
+ * Waits until the row asked for is laid out (its folder read, the tree tab shown); the focus a menu action left goes
+ * the same way.
  */
 function useRevealRow(path: string, reveal: RefObject<string | undefined>, focus: RefObject<string | undefined>) {
   const row = useRef<HTMLButtonElement>(null);
@@ -214,7 +206,7 @@ function FileRow({ entry, depth, ...props }: TreeProps & { entry: Entry; depth: 
   </li>;
 }
 
-/** Each level indents by 14px with a margin (the row's tint moves with it) and draws one 1px guide line. */
+/** A margin, not padding: the row's tint moves with it. */
 const indent = (depth: number) => ({ marginInlineStart: depth * 14 });
 
 function Directory({ path, depth = 0, ...props }: TreeProps & { path: string; depth?: number }) {
@@ -261,13 +253,9 @@ function Folder({ entry, depth, ...props }: TreeProps & { entry: Entry; depth: n
   </li>;
 }
 
-/** `focusBack`: the item leaves nothing to type, so the focus goes back to where the menu was opened. */
+/** `focusBack`: the item opens nothing that takes the focus, so it goes back to where the menu was opened. */
 type FileMenuItem = { label: string; run: () => void; disabled?: boolean; danger?: boolean; title?: string; focusBack?: boolean };
 
-/**
- * The row menu, at the point it was opened (inside the window): ↑/↓, Home and End move, Esc and Tab close it and give
- * the focus back to where it was, as does an item that leaves nothing to type; focus leaving it closes it.
- */
 function FileMenu({ at, items, label, onClose }: { at: MenuAt; items: FileMenuItem[]; label: string; onClose: (focus: boolean) => void }) {
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -302,7 +290,6 @@ function FileMenu({ at, items, label, onClose }: { at: MenuAt; items: FileMenuIt
   </div>;
 }
 
-/** The tab label: a file's name, with its parent folder when another open tab has the same name. */
 function tabLabel(path: string, paths: readonly string[]) {
   const parts = path.split('/');
   const name = parts.at(-1) ?? path;
@@ -310,61 +297,50 @@ function tabLabel(path: string, paths: readonly string[]) {
   return twin && parts.length > 1 ? `${name} · ${parts.at(-2)}` : name;
 }
 
-/** The folders above `path` ('a/b/c.ts' → 'a', 'a/b'), and `path` itself when it is a folder. */
+/** 'a/b/c.ts' → 'a', 'a/b'; a folder's own path is in it too. */
 function foldersTo(path: string, kind: FileReveal['kind']) {
   const parts = path ? path.split('/') : [];
   return parts.slice(0, kind === 'directory' ? parts.length : -1).map((_, index) => parts.slice(0, index + 1).join('/'));
 }
 
-// The App keys this panel by connection, selected pane, session and directory, and keeps it mounted while the panel
-// is collapsed, so the open tab survives a reopen.
-//
-// Two layouts (file-ide-layout.ts), picked by the panel's measured width: wide, the tree on the left (its own header, a
-// draggable divider, hidable) and the file tabs with the open file on the right, as an IDE; narrow, one column where the
-// tree is the pinned first tab. Both share the open tabs, the expanded folders and the marked row. A phone (usePhone:
-// the phone app, a phone's browser) has no tabs: a whole-screen page of one level at a time — the tree under its folder's
-// header, then a file under its own (FileView.tsx), read only — that 返回 and the back gesture step out of.
+// The App keys this panel by connection, selected pane, session and directory, and keeps it mounted while collapsed, so
+// the open tab survives a reopen. The layout goes by the panel's measured width (file-ide-layout.ts): the tree beside
+// the file, or the tree as the pinned first tab. A phone has no tabs: one level at a time, read only, that 返回 and the
+// back gesture step out of.
 export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, expanded: paths = [], onExpandedChange,
   tabs = noTabs, onTabsChange, viewport, width: expectedWidth, treeWidth, onTreeWidthChange, treeHidden = false, onTreeHiddenChange, reveal,
   onRevealDone, onLeaveWorkspace, onOpenTerminal }: {
   session?: Session; hidden: boolean; icon: Icon; onClose: () => void; onInsert: (reference: string) => void;
-  /** 「在终端打开」: a terminal in this folder of the session's directory ('' the directory); none for another workspace's. */
+  /** `folder` '' is the session's directory; absent for another workspace's folder. */
   onOpenTerminal?: (folder: string) => void;
-  /** 「回到会话目录」 from another workspace's folder. */
   onLeaveWorkspace?: () => void;
   expanded?: readonly string[]; onExpandedChange: (paths: string[]) => void;
-  /** The session's open file tabs (client state); undefined is none. */
   tabs?: FileTabs; onTabsChange: (tabs: FileTabs) => void;
-  /** The page's width: a phone-width page keeps one column. */
   viewport: number;
   /**
-   * The panel's width as the App sets it (beside the conversations), before it is measured: the first render already has
-   * its layout, so nothing (the App's focus on 「关闭文件栏」) lands in a header the measured layout then replaces.
+   * The panel's width before it is measured: the first render already has its layout, so the App's focus on 「关闭文件栏」
+   * does not land in a header the measured layout then replaces.
    */
   width?: number;
-  /** The tree's dragged width beside the file, and whether it is hidden there (client state). */
   treeWidth?: number; onTreeWidthChange: (width: number) => void;
   treeHidden?: boolean; onTreeHiddenChange: (hidden: boolean) => void;
-  /** The entry's request for this session (open-in-files.ts); done once applied. */
   reveal?: FileReveal; onRevealDone: (serial: number) => void;
 }) {
   const panelId = useId();
   const aside = useRef<HTMLElement>(null);
   const [evicted, setEvicted] = useState<{ name: string; serial: number }>();
-  // 「下载」: the files whose download is being prepared, and the last outcome (a refusal shows; a start is announced).
   const [downloading, setDownloading] = useState<ReadonlySet<string>>(new Set());
   const [downloadNote, setDownloadNote] = useState<{ text: string; failed: boolean; serial: number }>();
-  // When each tab was last shown, for closing the least recently viewed one past the limit.
+  // For closing the least recently viewed tab past the limit.
   const viewed = useRef(new Map<string, number>());
   const viewSerial = useRef(0);
   const focusTab = useRef(false);
-  // 「刷新文件」: the tree's open folders and the shown file are read again (a file the agent wrote meanwhile).
   const [revision, setRevision] = useState(0);
   const open = session ? tabs : noTabs;
   const opened = open.paths.includes(open.active) ? open.active : tree;
 
   // The panel's own width decides the layout: the App's width setting does not apply to the overlay below 1000px. A
-  // collapsed (hidden) panel keeps its last width, so it reopens in the layout it had.
+  // hidden panel keeps its last width, so it reopens in the layout it had.
   const [panelWidth, setPanelWidth] = useState(expectedWidth ?? 0);
   useLayoutEffect(() => {
     const node = aside.current;
@@ -384,7 +360,7 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
   // The tree marks the file shown last, also while the tree itself is shown.
   const [lastFile, setLastFile] = useState<string>();
   const lastOpen = lastFile && open.paths.includes(lastFile) ? lastFile : undefined;
-  // Beside the tree a file always shows when one is open: the tree's tab (one column) has no place there.
+  // The split layout has no place for the tree's tab: a file always shows when one is open.
   const active = !layout.split || opened !== tree ? opened : lastOpen ?? open.paths.at(-1) ?? tree;
   useEffect(() => {
     if (active === tree) return;
@@ -403,8 +379,8 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
   const expanded = new Set(paths);
   const toggle = (path: string, isOpen: boolean) => onExpandedChange([...paths.filter(item => item !== path), ...isOpen ? [path] : []]);
 
-  // The session's files with unsaved edits (file-edit.ts keeps them in the page): marked on their tabs, never closed
-  // without asking, and still there when the panel comes back to the session.
+  // file-edit.ts keeps the unsaved edits in the page: never closed without asking, and still there when the panel comes
+  // back to the session.
   const dirty = useDirtyPaths(session?.id);
   const [closing, setClosing] = useState<{ path: string; saving: boolean }>();
   const asking = useRef<string>(undefined);
@@ -443,14 +419,13 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
     onTabsChange({ paths: next, active: path });
   }
 
-  // 「在文件浏览器里打开」 (open-in-files.ts): unfold the tree to the path, open a file's tab, hand its line to the view,
-  // and scroll the tree to the row once it is laid out. Each request applies once, also when it mounted this panel.
+  // Each request applies once, also when it mounted this panel.
   const [target, setTarget] = useState<{ path: string; line: number; serial: number }>();
   const revealRow = useRef<string>(undefined);
   const [, setRevealed] = useState(0);
   const applied = useRef<number>(undefined);
-  // A phone's file a link opened: back returns to where the link was (the panel closes), not to the tree, until the panel
-  // closes or the owner moves within it (返回文件列表, a file from the tree).
+  // A phone's file a link opened: back returns to where the link was (the panel closes), not to the tree, until the
+  // panel closes or the owner moves within it.
   const [linked, setLinked] = useState<string>();
   useEffect(() => { if (hidden) setLinked(undefined); }, [hidden]);
   useEffect(() => {
@@ -499,7 +474,6 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
     onTabsChange({ paths: next, active: active === path ? next[index] ?? next[index - 1] ?? tree : active });
   }
 
-  // A tab with unsaved edits asks first: 保存 (then closes once saved), 不保存, 取消.
   function closeFile(path: string) {
     if (dirty.includes(path)) setClosing({ path, saving: false });
     else removeTab(path);
@@ -520,8 +494,6 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
     } else toast(`已保存 ${tabLabel(path, open.paths)}。`);
   }
 
-  // The row menu (right click, or a row's 「⋯」): what it acts on, a name typed in place, and a delete waiting for its
-  // confirmation. A row the action leaves behind takes the focus back once the tree shows it again.
   const [menu, setMenu] = useState<MenuAt>();
   const [editing, setEditing] = useState<Editing>();
   const [deleting, setDeleting] = useState<{ entry: Entry; busy: boolean }>();
@@ -669,7 +641,6 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
           <p>{treeHidden ? '未打开文件。' : '在左侧文件树中选择文件。'}</p></div>)}
       </div>
     </div> : phone ? <>
-      {/* The tree's header: its folder over the folder's path, 刷新文件, 关闭文件栏. A file has its own (FileView). */}
       {active === tree && <header className="file-phone-head">
         <div className="file-phone-title"><h2>{session?.label ?? '文件'}</h2>{session?.cwd && <span title={session.cwd}>{session.cwd}</span>}</div>
         {refresh}

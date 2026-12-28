@@ -10,12 +10,9 @@ import { pfHttpError } from '../../station/src/http.ts';
 import { PfRefusal } from '@polyforge/contract/host';
 import { stubScope } from '../../station/test/data-routes.ts';
 
-// 反馈 against the real route (packages/host/src/feedback.ts) over a scripted pf feedback: the dialog shows every item
-// the draft carries, each untickable and removable, chat and code unticked, and says the issue is public; what goes into
-// the GitHub link is what the user kept, and 「到 GitHub 提交」 opens it (github.com answered by the spec, nothing leaves).
-// A rest too long for the link goes to the clipboard. 「我的反馈」 in the dialog links to the user's GitHub issues. The
-// entries: 反馈问题 at the rail's foot, an error card's 「反馈这个问题」, the session page's 「反馈」 (which asks first and
-// can have the session summarize its Polyforge problem into the dialog), a ticket page's 反馈, and a phone.
+// The real route (packages/host/src/feedback.ts) over a scripted `pf feedback`; the spec answers for github.com, so
+// nothing leaves. The issue is public: what the draft carries can be left out item by item, and chat and code start
+// unticked.
 type Previewed = { wi: string; step: string; include: string[]; errorCode: string };
 const issueNew = 'https://github.com/silgrid/polyforge/issues/new';
 const world = {
@@ -61,7 +58,7 @@ const sessionFeedback = (page: Page) => page.locator('.session-meta').getByRole(
 const sessionPopover = (page: Page) => page.locator('.session-popover:popover-open');
 const sessionDialog = (page: Page) => feedback(page);
 
-/** The fixed question 「总结」 sends into the session; it is the report's prompt, word for word. */
+/** The fixed question 「总结」 sends into the session, word for word. */
 const reportPrompt = `请只根据这次对话里已有的内容，总结遇到的 Polyforge 本身的问题。Polyforge 是我正在用的这个工具：它的网页、手机和 Mac 应用、主机、会话界面、工作流、工单、pf 命令和自带技能。我会把你的回答填进反馈表，公开发布。
 
 - 第一行用一句话写清是什么问题，不超过 40 个字。从第二行起写当时在做什么、看到了什么、报错原文。有几个问题就分开写，全文不超过 800 字。
@@ -94,7 +91,6 @@ async function askSummary(page: Page) {
   return dialog;
 }
 
-/** The prompts the fixture workstation received. */
 async function promptsSent(page: Page) {
   const trace = await (await page.request.get(`${host.origin}/__fixture/trace`)).json() as { type?: string }[];
   return trace.filter(entry => entry.type === 'prompt');
@@ -117,7 +113,6 @@ test.beforeEach(async ({ page }) => {
   expect((await page.request.post(`${host.origin}/__fixture/reset`, { data: {} })).ok()).toBe(true);
 });
 
-/** Presses 「到 GitHub 提交」 and answers the GitHub page it opened. */
 async function submitToGitHub(page: Page) {
   const popup = page.waitForEvent('popup');
   await feedback(page).getByRole('button', { name: '到 GitHub 提交', exact: true }).click();
@@ -142,7 +137,7 @@ test('反馈问题 at the rail\'s foot: every item shows and can be unticked or 
   await expect(dialog.locator('.feedback-item')).toHaveCount(2);
   await expect(item(page, '版本')).toContainText('pf: v0.3.0-rc.3');
   await expect(item(page, '系统与容器引擎')).toContainText('container engine: docker');
-  // The rail's foot knows no session or work item: there is no conversation to offer; the code changes are unticked.
+  // The rail's foot knows no session or work item, so there is no conversation to offer.
   await expect(dialog.getByRole('checkbox', { name: '附上聊天内容' })).toHaveCount(0);
   await expect(dialog.getByRole('checkbox', { name: '附上代码改动' })).not.toBeChecked();
   expect(world.previews.at(-1)?.include).toEqual([]);
@@ -202,7 +197,6 @@ test('a secret-shaped item is refused with its place named; an error card offers
   await dialog.getByLabel('发生了什么').fill('读不到');
   await dialog.getByRole('button', { name: '到 GitHub 提交', exact: true }).click();
   await expect(dialog.getByRole('alert')).toContainText('有一项内容像是密钥或令牌，没有生成链接：items.error');
-  // the dialog stays as it was: the item can be removed and the link made again
   world.issueRefusal = undefined;
   await dialog.getByRole('button', { name: '删除 报错信息', exact: true }).click();
   await submitToGitHub(page);
@@ -219,23 +213,19 @@ test('the session page\'s 「反馈」 asks first, and sends nothing until 总�
   await expect(popover).toContainText('让会话总结 Polyforge 问题？');
   await expect(popover.getByRole('button')).toHaveText(['总结', '自己写']);
   await expect(sessionDialog(page)).toHaveCount(0);
-  // A press elsewhere closes it.
   await page.mouse.click(5, 5);
   await expect(sessionPopover(page)).toHaveCount(0);
-  // Tabbing out of it closes it too.
   await button.click();
   popover = sessionPopover(page);
   await expect(popover).toBeVisible();
   for (let press = 0; press < 4 && await sessionPopover(page).count() > 0; press++) await page.keyboard.press('Tab');
   await expect(sessionPopover(page)).toHaveCount(0);
-  // Esc closes it as well.
   await button.click();
   popover = sessionPopover(page);
   await expect(popover).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(sessionPopover(page)).toHaveCount(0);
   expect(await promptsSent(page)).toEqual([]);
-  // 「自己写」 opens the empty dialog and still sends nothing.
   await button.click();
   await sessionPopover(page).getByRole('button', { name: '自己写', exact: true }).click();
   const dialog = sessionDialog(page);
@@ -263,13 +253,11 @@ test('总结 sends the fixed question beside the draft and fills the dialog with
   await expect(dialog.getByRole('checkbox', { name: '附上聊天内容' })).toHaveCount(0);
   await expect(composer).toHaveValue('没写完的草稿');
   await expect(pending).toContainText('note.txt');
-  // The prompt sent is exactly the fixed text, with no draft or attachment.
   await expect.poll(async () => {
     const messages = await sessionMessages(page);
     const sent = messages.findLast(message => message.role === 'user');
     return sent ? rawText(sent) : '';
   }).toBe(reportPrompt);
-  // An earlier reply of the turn is replaced by its last one.
   expect((await page.request.post(`${host.origin}/__fixture/emit`, { data: { id: 'seed-pi', event: { type: 'message_end',
     message: { role: 'assistant', content: [{ type: 'text', text: '先回一句' }] } } } })).ok()).toBe(true);
   expect((await page.request.post(`${host.origin}/__fixture/release`, { data: { id: 'seed-pi',
@@ -278,7 +266,6 @@ test('总结 sends the fixed question beside the draft and fills the dialog with
   await expect(dialog.getByLabel('发生了什么')).toHaveValue('总结正文');
   await expect(composer).toHaveValue('没写完的草稿');
   await expect(pending).toContainText('note.txt');
-  // Submitting reports the words that were filled in.
   await submitToGitHub(page);
   await expect(dialog.getByRole('status')).toContainText('已打开 GitHub');
   expect((world.sent.at(-1) as { summary: string }).summary).toBe('总结正文');
@@ -287,7 +274,6 @@ test('总结 sends the fixed question beside the draft and fills the dialog with
 test('a summary overwrites no words, and none found leaves the box empty', async ({ page }) => {
   test.setTimeout(90_000);
   await openSession(page);
-  // Words typed while waiting stay; the wait line goes once the answer comes.
   let dialog = await askSummary(page);
   await expect(dialog.getByText('正在总结…', { exact: true })).toBeVisible();
   await dialog.getByLabel('发生了什么').fill('我先写的问题');
@@ -299,7 +285,7 @@ test('a summary overwrites no words, and none found leaves the box empty', async
   await expect(page.locator('.session-state')).toHaveText('空闲');
   await dialog.getByRole('button', { name: '取消', exact: true }).click();
   await expect(sessionDialog(page)).toHaveCount(0);
-  // 「没有发现 Polyforge 的问题」 with a full stop or without spaces means there is nothing to fill.
+  // A full stop or missing spaces still mean there is nothing to fill in.
   for (const wording of ['没有发现 Polyforge 的问题。', '没有发现Polyforge的问题']) {
     dialog = await askSummary(page);
     await expect(dialog.getByText('正在总结…', { exact: true })).toBeVisible();
@@ -332,7 +318,6 @@ test('a summary that does not come leaves the box to the user', async ({ page })
   const emit = (event: unknown) => page.request.post(`${host.origin}/__fixture/emit`, { data: { id: 'seed-pi', event } });
   const reply = (text: string) => ({ role: 'assistant', content: [{ type: 'text', text }] });
 
-  // 1. The host refuses the prompt; the failed box can still be written in and submitted.
   await freshSession(page, { reject: true });
   let dialog = await askSummary(page);
   await failed(dialog);
@@ -341,7 +326,7 @@ test('a summary that does not come leaves the box to the user', async ({ page })
   await expect(dialog.getByRole('status')).toContainText('已打开 GitHub');
   expect((world.sent.at(-1) as { summary: string }).summary).toBe('自己写的问题');
 
-  // 2. The turn is stopped after a partial reply.
+  // Stopped after a partial reply.
   await freshSession(page);
   dialog = await askSummary(page);
   await running();
@@ -350,7 +335,7 @@ test('a summary that does not come leaves the box to the user', async ({ page })
   await failed(dialog);
   await close(dialog);
 
-  // 3. A reply, then a run error, then the turn ends.
+  // A reply, then a run error, then the turn ends.
   await freshSession(page);
   dialog = await askSummary(page);
   await running();
@@ -360,7 +345,7 @@ test('a summary that does not come leaves the box to the user', async ({ page })
   await failed(dialog);
   await close(dialog);
 
-  // 4. Nothing was said: only a thinking block, and the turn ends.
+  // Only a thinking block, no words.
   await freshSession(page);
   dialog = await askSummary(page);
   await running();
@@ -369,7 +354,7 @@ test('a summary that does not come leaves the box to the user', async ({ page })
   await failed(dialog);
   await close(dialog);
 
-  // 5. The connection drops midway and the host cannot catch up what was missed.
+  // The connection drops midway and the host cannot catch up what was missed.
   await freshSession(page);
   dialog = await askSummary(page);
   await running();
@@ -381,7 +366,6 @@ test('a summary that does not come leaves the box to the user', async ({ page })
 
 test('总结 says why it cannot be pressed; 自己写 still can, on a phone too', async ({ page, context }) => {
   test.setTimeout(120_000);
-  // A running session cannot be asked to summarize.
   await freshSession(page);
   await page.getByRole('textbox', { name: '消息', exact: true }).fill('先做点事');
   await page.getByRole('button', { name: '发送', exact: true }).click();
@@ -395,14 +379,12 @@ test('总结 says why it cannot be pressed; 自己写 still can, on a phone too'
   await expect(sessionDialog(page)).toBeVisible();
   await sessionDialog(page).getByRole('button', { name: '取消', exact: true }).click();
 
-  // An archived session cannot send messages.
   await freshSession(page, { archived: ['seed-pi'] });
   await sessionFeedback(page).click();
   popover = sessionPopover(page);
   await expect(popover.getByText('此会话不能发消息', { exact: true })).toBeVisible();
   await expect(popover.getByRole('button', { name: '总结', exact: true })).toBeDisabled();
   await expect(popover.getByRole('button', { name: '自己写', exact: true })).toBeEnabled();
-  // At 360 px the popover stays on screen and both buttons are at least 44 px tall.
   await page.setViewportSize({ width: 360, height: 800 });
   await expect(popover).toBeVisible();
   const box = (await popover.boundingBox())!;
@@ -417,7 +399,7 @@ test('总结 says why it cannot be pressed; 自己写 still can, on a phone too'
   await sessionDialog(page).getByRole('button', { name: '取消', exact: true }).click();
   await page.setViewportSize({ width: 1280, height: 860 });
 
-  // Disconnected: a failed page request marks the host down, and the confirm popover has its reason.
+  // A failed page request is what marks the host down.
   await freshSession(page);
   await context.setOffline(true);
   await footButton(page).click();

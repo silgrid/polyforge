@@ -1,6 +1,5 @@
-// ```mermaid fences as SVG markup (MarkdownDiagram.tsx). mermaid (MIT) is loaded on first use: this module and its
-// diagram grammars are chunks of their own, so a page without a diagram never downloads them. The markup goes on
-// through sanitizeSvg like any other picture.
+// mermaid (MIT) is loaded on first use: this module and its diagram grammars are chunks of their own, so a page without
+// a diagram never downloads them. The markup goes on through sanitizeSvg like any other picture.
 import mermaid from 'mermaid';
 
 /** mermaid's own default; a longer source stays source instead of becoming mermaid's "too long" picture. */
@@ -42,8 +41,8 @@ async function render(code: string, dark: boolean, width: number) {
 }
 
 /**
- * One fence as mermaid's (sanitised, strict) SVG markup; `width`: the room it has, which diagrams that fill their width
- * (gantt, timeline …) take. Fences render one at a time, as mermaid's configuration is global.
+ * Sanitised, strict SVG markup; `width`: the room it has, which diagrams that fill their width (gantt, timeline …)
+ * take. Fences render one at a time, as mermaid's configuration is global.
  */
 export function renderMermaid(code: string, dark: boolean, width = 800): Promise<string> {
   const result = queue.then(() => render(code, dark, Math.max(320, Math.round(width))));

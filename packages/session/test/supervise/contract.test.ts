@@ -1,6 +1,3 @@
-// The supervisor's bounds and wake-up vocabulary, plus the WakeUp semantics that stand in for Go's
-// `chan struct{}` select.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fillDefaults, silenceFor } from '../../src/supervise/index.ts';

@@ -13,9 +13,7 @@ import { readConfig } from '@polyforge/settings/service';
 import { createStation, hostTlsProbe } from '../src/station.ts';
 import { jsonApi } from './faces/http-station.ts';
 
-// A native release with a certificate pair under <state>/host/tls serves https on both listeners and binds all
-// interfaces, so the loopback origins are https too and the login cookie carries Secure; one file of the pair
-// fails the boot instead of guessing a mode; none keeps the http loopback listener exactly as before.
+// One file of the pair fails the boot instead of guessing a mode; none keeps the http loopback listener.
 
 const key = 'fixture-only-host-key';
 const version = '0.3.0-tls';
@@ -40,7 +38,6 @@ async function consecutivePorts(): Promise<number> {
   throw new Error('no consecutive free loopback ports available');
 }
 
-/** A release tree readConfig accepts, whose state holds a host key and the given certificate pair. */
 async function native(t: TestContext, withPair: boolean) {
   const root = await mkdtemp(join(tmpdir(), 'pf-station-tls-'));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -67,16 +64,13 @@ test('a release with a pair serves https on both listeners, all interfaces, with
   served.previewServer!.listen(port + 1, '0.0.0.0');
   await once(served.previewServer!, 'listening');
   t.after(() => served.close());
-  // The loopback origins are https: the login cookie carries Secure, byte for byte as the https login of a tailnet host.
   const login = await jsonApi(port, undefined, true)('POST', '/api/web-auth', {}, { password: key });
   assert.equal(login.status, 200);
   assert.equal(login.cookies.length, 1);
   assert.match(login.cookies[0], /^pi_web_session=[A-Za-z0-9_-]{43}; HttpOnly; SameSite=Strict; Path=\/; Max-Age=43200; Secure$/);
-  // The published origin opens: its Host header names the address PF_STATION_ORIGIN holds.
   const page = await jsonApi(port, `${address}:${port}`, true)('GET', '/api/version');
   assert.equal(page.status, 200);
   assert.deepEqual(page.body, { version, minClient: version });
-  // The preview port is an https listener too, answering the frame page's login refusal.
   const frame = await jsonApi(port + 1, undefined, true)('GET', '/frame/');
   assert.equal(frame.status, 401);
 });

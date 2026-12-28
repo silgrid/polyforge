@@ -2,14 +2,6 @@ package core
 
 // carries: deploy/sql/<sqlVer0313>/upgrade.sql, deploy/sql/<sqlVer0313>/probe.sql, deploy/sql/<sqlVer0313>/rollback.sql, internal/aihub/core/store.go, internal/aihub/core/upgrade_v0313_test.go
 
-// upgrade_v0313_test.go — the
-// project's max_running window SQL (deploy/sql, sqlVer0313) on a
-// POPULATED database at the schema before it:
-// the probe's run-once answers, every existing project taking the default,
-// the column's shape being the Core DDL's, the rollback→upgrade round
-// trip. Open adds no column to an older store: the start gate holds it
-// until the window ran (internal/aihub's schema test for it).
-
 import (
 	"database/sql"
 	"strings"
@@ -38,7 +30,6 @@ func v0313Fixture(t *testing.T) (string, *sql.DB) {
 	return dataDir, raw
 }
 
-// v0313Column is the max_running column as pragma_table_info answers it.
 func v0313Column(t *testing.T, db *sql.DB) string {
 	t.Helper()
 	var typ, dflt string

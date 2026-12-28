@@ -1,8 +1,6 @@
-// AF_UNIX, HTTP/1.1, origin-form request targets; every answer but a held one is framed by Content-Length (the clients — pf's
-// udsExchange and the launcher's node:http — read it). One station per socket: a live listener refuses the start, a
-// dead one (ECONNREFUSED: the predecessor was killed -9) is unlinked. The socket is born 0600 — umask(0o177) on the main thread around the
-// bind — so only the station's uid reaches the user face. A client that half-closes after its request still gets a
-// slow answer (S1). Each request: the token guard (guard.identify), then Router.dispatch.
+// Every answer but a held one is framed by Content-Length, which pf's udsExchange and the launcher read. One station
+// per socket: a live listener refuses the start, a dead one's socket (its station was killed) is unlinked. The socket
+// is born 0600, so only the station's uid reaches the user face.
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { connect } from 'node:net';
@@ -12,38 +10,34 @@ import { isMainThread } from 'node:worker_threads';
 import { answerErrorOf, type EngineResponse } from '@polyforge/contract/host';
 import { identify, parseTarget, MAX_BODY_BYTES, type Router, type TokenResolver } from '@polyforge/identity';
 
-/** listenStation's options. */
 export interface StationOptions {
   /** --socket > PF_DAEMON_SOCKET > host.socket > $POLYFORGE_DATA_DIR/daemon.sock */
   socket: string;
   router: Router;
-  /** the station's TokenRegistry */
   tokens: TokenResolver;
 }
 
-/** A listening station face. */
 export interface StationServer {
   readonly socket: string;
-  /** stops accepting, ends the open exchanges and removes the socket file */
   close(): Promise<void>;
 }
 
-/** Binds the socket (single instance, 0600) and serves it; rejects when another station answers there. Main thread only. */
+/** Rejects when another station answers on the socket. Main thread only. */
 export async function listenStation(opts: StationOptions): Promise<StationServer> {
   if (!isMainThread) throw new Error('listenStation: the socket is bound on the main thread (process.umask, which makes it 0600, is not available in a worker)');
   const { socket, router, tokens } = opts;
   await claimSocket(socket);
-  // made before the umask narrows (Go: MkdirAll 0755)
+  // Made before the umask narrows.
   await mkdir(dirname(socket), { recursive: true, mode: 0o755 });
   const server = createServer((req, res) => {
     void serve(router, tokens, req, res).catch(() => res.destroy());
   });
-  // A1 S1: Node's server ends its side when the client half-closes, before a slow answer is written; with this the
-  // answer goes out first (the connection still closes after it). Not in @types/node.
+  // Node's server ends its side when the client half-closes, before a slow answer is written; with this the answer goes
+  // out first (the connection still closes after it). Not in @types/node.
   (server as Server & { httpAllowHalfOpen: boolean }).httpAllowHalfOpen = true;
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
-    // the bind happens inside listen(), synchronously: the umask is narrowed for exactly that and nothing else
+    // The bind happens inside listen(), synchronously: the umask is narrowed for exactly that.
     const old = process.umask(0o177);
     try {
       server.listen(socket, () => {
@@ -64,7 +58,6 @@ export async function listenStation(opts: StationOptions): Promise<StationServer
   };
 }
 
-/** Go listenHostUDS's first half: a live listener is another station; a dead station's socket is removed. */
 async function claimSocket(path: string): Promise<void> {
   try {
     const st = await lstat(path);
@@ -96,7 +89,6 @@ async function claimSocket(path: string): Promise<void> {
   });
 }
 
-/** One exchange: the body (bounded), the token guard, the router, the answer. */
 async function serve(router: Router, tokens: TokenResolver, req: IncomingMessage, res: ServerResponse): Promise<void> {
   const ac = new AbortController();
   res.once('close', () => {
@@ -136,14 +128,13 @@ function endWithCaller(req: IncomingMessage, res: ServerResponse): void {
   res.once('close', () => req.socket.off('end', finished));
 }
 
-/** The request's headers, one value each (Go r.Header.Get: the first). */
 function firstValues(req: IncomingMessage): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(req.headersDistinct)) if (v !== undefined && v.length > 0) out[k] = v[0]!;
   return out;
 }
 
-/** The body, at most MAX_BODY_BYTES kept; the rest is read and dropped. */
+/** Reads the whole body and keeps at most MAX_BODY_BYTES. */
 async function readBody(req: IncomingMessage): Promise<Uint8Array> {
   const chunks: Buffer[] = [];
   let n = 0;
@@ -154,10 +145,9 @@ async function readBody(req: IncomingMessage): Promise<Uint8Array> {
   return Buffer.concat(chunks);
 }
 
-/** Framing is the server's: a handler's hop-by-hop headers are not passed on. */
+/** Framing is the server's, so a handler's hop-by-hop headers are not passed on. */
 const HOP_BY_HOP = new Set(['connection', 'keep-alive', 'transfer-encoding', 'content-length', 'te', 'trailer', 'upgrade', 'proxy-connection']);
 
-/** Writes an answer, its body (the router's, whole) framed by Content-Length; HEAD, 1xx, 204 and 304 carry none. */
 function writeAnswer(req: IncomingMessage, res: ServerResponse, a: EngineResponse): void {
   res.statusCode = a.status;
   for (const [k, v] of Object.entries(a.headers)) if (!HOP_BY_HOP.has(k.toLowerCase())) res.setHeader(k, v);

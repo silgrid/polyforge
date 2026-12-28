@@ -1,6 +1,6 @@
 // carries: apps/desktop/src/renderer/style.css, packages/ui/src/kit/desktop-surfaces.css
-// A phone's controls are painted smaller than a finger's target (style.css --phone-button, --phone-field) and take a
-// tap over --phone-tap: how tall and wide one is painted, and how far from its centre the page still answers for it.
+// A phone's controls are painted smaller than a finger's target (style.css --phone-button, --phone-field) and take a tap
+// over --phone-tap.
 import { expect } from '@playwright/test';
 import type { Locator } from '@playwright/test';
 
@@ -50,7 +50,7 @@ export async function missed(root: Locator, name = '') {
   return found;
 }
 
-/** A finger at the far end over and under each target, `reach` tall in all, clicks that target and no neighbour; the page itself sees no click. */
+/** A finger at the far end over and under each target, `reach` tall in all, clicks that target and no neighbour. */
 export async function expectTaps(targets: Locator[], reach: number) {
   const page = targets[0]!.page();
   await page.evaluate(() => {

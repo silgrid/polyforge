@@ -50,7 +50,6 @@ export type Session = {
   butler?: ButlerSessionKey;
   workflow?: WorkflowSessionKey;
 };
-/** A ticket butler session: its Cell, project and ticket, its generation, and its handbook hash when bound. */
 export type ButlerSessionKey = { cell: string; project: string; generation: number; wi: string; book?: string };
 export type { WorkflowSessionKey };
 export type SessionKind =
@@ -58,7 +57,7 @@ export type SessionKind =
   | { kind: 'workflow'; workflow: WorkflowSessionKey };
 const workItemId = /^wi_[A-Za-z0-9]{1,64}$/;
 const handbookHash = /^[0-9a-f]{64}$/;
-/** A butler session's key as meta.json keeps it: exactly its known fields, with wi and book checked by shape. */
+/** As meta.json keeps it: exactly the known fields, with wi and book checked by shape. */
 export const validButlerKey = (value: unknown): value is ButlerSessionKey => {
   const key = record(value);
   if (key === undefined) return false;
@@ -69,7 +68,7 @@ export const validButlerKey = (value: unknown): value is ButlerSessionKey => {
     typeof key.wi === 'string' && workItemId.test(key.wi) &&
     (key.book === undefined || (typeof key.book === 'string' && handbookHash.test(key.book)));
 };
-/** A workflow session's binding as meta.json keeps it: exactly its copy id. */
+/** As meta.json keeps it: exactly the copy id. */
 export const validWorkflowKey = (value: unknown): value is WorkflowSessionKey => {
   const key = record(value);
   return key !== undefined && Object.keys(key).length === 1 && typeof key.id === 'string' && workflowIdPattern.test(key.id);
@@ -78,9 +77,7 @@ export const validWorkflowKey = (value: unknown): value is WorkflowSessionKey =>
 /** A point as a session keeps it: 全部放行 is no point. */
 const keptAccess = (access: Access | undefined) => access === undefined || sameAccess(access, allowAll) ? undefined : access;
 
-/** The longest session name the sidebar keeps. */
 export const maxSessionTitle = 200;
-/** A session name the store keeps: trimmed, one line, at most `maxSessionTitle` characters. */
 export const validTitle = (value: unknown): value is string =>
   typeof value === 'string' && value.length > 0 && value === value.trim() && Array.from(value).length <= maxSessionTitle &&
   !/[\u0000-\u001f\u007f]/.test(value);
@@ -140,7 +137,7 @@ export function projectMessage(input: unknown): MessageProjection | undefined {
     if (block?.type === 'text' && typeof block.text === 'string' && block.text) content.push({ type: 'text', text: block.text });
     const thought = message.role === 'assistant' && block?.type === 'thinking' ? projectThinking(block) : undefined;
     if (thought) content.push(thought);
-    // A kept image's reference or the reason it was left out (history-images.ts); a native block's bytes never.
+    // A native block's bytes are never kept (history-images.ts).
     if (block?.type === 'image') content.push(historyImage(block));
   }
   if (!content.length) return;
@@ -201,7 +198,6 @@ const noticeMark = Buffer.from('"message":{"role":"notice"');
 /** The message of a row where the page may start a round: the user's, or a notice of anything but a compaction or a failure. */
 const roundOpener = (row: Entry) => 'message' in row && (row.message.role === 'user' ||
   (row.message.role === 'notice' && row.message.source !== 'compaction' && row.message.source !== 'error')) ? row.message : undefined;
-/** What a turn in the list holds of its message's text. */
 const turnTextLimit = 300;
 const toolKeyMark = Buffer.from('"tool":{"type":"tool","toolKey":"');
 /** A tool row's key read from its bytes (host.ts writes `type` and `toolKey` first); undefined when it does not read so. */
@@ -213,18 +209,16 @@ function toolKeyOf(line: Buffer): string | undefined {
   const key = end < 0 ? undefined : line.toString('utf8', start, end);
   return key === undefined || key.includes('\\') ? undefined : key;
 }
-/** The names of the kept images that history rows refer to. */
 const referencedImages = (rows: readonly Entry[]) => new Set(rows
   .flatMap((row): readonly ({ type: string } | StoredImage)[] => 'message' in row ? row.message.content : row.tool.ended ? row.tool.images ?? [] : [])
   .flatMap(block => 'sha256' in block ? [imageFile(block)] : []));
 
 export class SessionStore {
   readonly sessions = new Map<string, Session>();
-  /** Called after a session was added, changed or removed. */
   onChange?: () => void;
   private readonly root: string;
   private readonly prepared = new Set<string>();
-  /** The bytes each session's kept images take, read from its directory at its first image (imagesUsed). */
+  /** Read from a session's directory at its first image (imagesUsed). */
   private readonly imageUse = new Map<string, number>();
   /** What the user and the AI said: a reply of thinking alone is part of the turn's work, as a tool call is. */
   private readonly messageCounts = new MessageCounts('"message":{"role":"', line => {
@@ -361,7 +355,6 @@ export class SessionStore {
     this.onChange?.();
   }
 
-  /** A session nobody used: no message was sent to it and its history projection holds no row. */
   unused(session: Session): boolean {
     return session.firstMessage === undefined && !session.inFlight && session.contextUsage === undefined &&
       session.usageStats === undefined && withFile(this.historyFile(session.id), fd => fd === undefined || completeLength(fd).size === 0);
@@ -383,7 +376,7 @@ export class SessionStore {
     catch { /* The next start removes the hidden leftover; the session is already gone. */ }
   }
 
-  /** The session's last activity in epoch ms: the later mtime of its history and metadata, else its creation time. */
+  /** The last activity in epoch ms. */
   modified(session: Session): number {
     const times = ['history.jsonl', 'meta.json'].flatMap(name => {
       try { return [Math.floor(statSync(join(this.root, session.id, name)).mtimeMs)]; }
@@ -408,7 +401,7 @@ export class SessionStore {
 
   private historyFile(id: string): string { return join(this.root, id, 'history.jsonl'); }
 
-  /** Appends a message or notice row under `entryId`; answers whether the history keeps anything of it. */
+  /** Answers whether the history keeps anything of it. */
   append(id: string, input: unknown, entryId: string = randomUUID(), requestId?: string): boolean {
     const message = projectMessage(input) ?? projectNotice(input);
     const at = messageTime(input);
@@ -434,11 +427,9 @@ export class SessionStore {
   }
 
   /**
-   * Keeps image `input` (a runtime's base64 `data` and `mimeType`, history-images.ts RawImage) with session `id`'s history
-   * as `images/<sha256>.<ext>`, written once (a repeat is the same file) through a rename. Answers its reference; an image
-   * over maxHistoryImageBytes, or a new one past the session's maxSessionImageBytes, is left out with its reason. One that
-   * is not PNG, JPEG, GIF or WebP of those bytes, or that cannot be written (the session gone meanwhile, a full disk),
-   * stays the bare marker: a history row never fails over its picture.
+   * Keeps an image with session `id`'s history as `images/<sha256>.<ext>`, so a repeat is the same file. One over a limit is
+   * left out with its reason. One that is not PNG, JPEG, GIF or WebP of those bytes, or that cannot be written (the session
+   * gone meanwhile, a full disk), stays the bare marker: a history row never fails over its picture.
    */
   saveImage(id: string, input: unknown): HistoryImage {
     const { mimeType, data } = record(input) ?? {};
@@ -469,13 +460,13 @@ export class SessionStore {
     } catch { return { type: 'image' }; }
   }
 
-  /** The path of session `id`'s kept image `name` (imageFile's form), whether or not it is there; undefined for no such session. */
+  /** Whether or not the file is there; undefined for no such session or a name imageFile does not give. */
   imagePath(id: string, name: string): string | undefined {
     if (!this.sessions.has(id) || !imageFileName.test(name)) return;
     return join(this.root, id, 'images', name);
   }
 
-  /** The bytes session `id`'s kept images take: counted once from its directory, then kept up to date by saveImage. */
+  /** Counted once from the directory, then kept up to date by saveImage. */
   private imagesUsed(id: string): number {
     let used = this.imageUse.get(id);
     if (used !== undefined) return used;
@@ -489,7 +480,7 @@ export class SessionStore {
     return used;
   }
 
-  /** Copies the kept images `rows` name from session `from` into the staging directory `staging`; one already gone is skipped. */
+  /** An image already gone is skipped. */
   private copyImages(from: string, staging: string, rows: readonly Entry[]): void {
     const names = referencedImages(rows);
     if (!names.size) return;

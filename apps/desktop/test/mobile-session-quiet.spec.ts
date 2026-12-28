@@ -2,9 +2,7 @@
 import { expect, test } from '@playwright/test';
 import { endedLabel, endedOrder, endTurn, fold, joinLastRound, order, replay, runningLabel, runningOrder, thread } from './session-quiet.ts';
 
-// The turn woken 27 times runs at each phone width (playwright.config.ts). The turn reads as on a desktop —
-// running, its last wake open with the at-work line at the end; ended, folded as one with each round's last reply
-// shown — live and read back, and no wider than the screen (session-quiet.spec.ts).
+// The turn reads as on a desktop (session-quiet.spec.ts), live and read back, and no wider than the screen.
 
 test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);

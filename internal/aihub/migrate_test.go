@@ -1,38 +1,5 @@
 package aihub
 
-// migrate_test.go: `pf aihub migrate`, the store's schema.json and the
-// start gate.
-//
-//   - a store `pf aihub init` created records exactly the embedded
-//     versions at or above builtinSchemaFloor; migrate --check answers it up to date
-//     and the gate lets the server start;
-//   - a pending version: --check lists it (exit 3) and changes nothing,
-//     the gate refuses aihub-schema-pending, migrate applies and records
-//     it, a re-run applies nothing (idempotent);
-//   - a failing version commits nothing and records nothing;
-//   - the write-ahead record (AHREV L1): a version is in schema.json,
-//     marked applying, before its upgrade.sql runs, and the mark goes
-//     with its commit — a migrated store carries no applying; killed at
-//     the record (aihub.migrate.intent), a binary that does not embed the
-//     version reads the store as newer, one that does lists it pending
-//     (--check, the gate) and applies it exactly once; killed after the
-//     commit (aihub.migrate.committed), the re-run's probe finds it
-//     applied and only drops the mark, the script never runs twice; a
-//     pre-applying pf's reader (schema.json's versions only) sees the
-//     version in flight;
-//   - a failure changes the record only by what the run proved (REVIEW-G):
-//     a version its probe found absent, or one the record did not carry
-//     and no commit reached, is taken out; a committed version a kill left
-//     marked stays marked when the re-run fails before its probe (another
-//     process's EXCLUSIVE lock) and the next run records it; a commit that
-//     errs keeps the mark;
-//   - a store recording a version the binary does not embed is refused
-//     aihub-schema-newer by migrate and by the gate, nothing changed;
-//   - no schema.json: the gate is off (a deploy.sh-served AIHub starts as
-//     before) and migrate refuses; no store: nothing to migrate, nothing
-//     created;
-//   - a step or task environment is refused.
-
 import (
 	"bufio"
 	"bytes"
@@ -60,8 +27,8 @@ import (
 const testColumnProbe = `SELECT CASE WHEN (SELECT COUNT(*) FROM pragma_table_info('users') WHERE name='t_note') = 1 THEN 0 ELSE 1 END;
 `
 
-// withExtraVersions swaps the embedded tree for the real one plus extra
-// version directories (name → file → content) for the test's duration.
+// withExtraVersions swaps the embedded tree for the real one plus extra version
+// directories (name → file → content) for the test's duration.
 func withExtraVersions(t *testing.T, extra map[string]map[string]string) {
 	t.Helper()
 	m := fstest.MapFS{}
@@ -88,7 +55,6 @@ func withExtraVersions(t *testing.T, extra map[string]map[string]string) {
 	t.Cleanup(func() { embeddedSQL = prev })
 }
 
-// migrateRun runs `pf aihub migrate <args>` and answers (exit, stdout, stderr).
 func migrateRun(t *testing.T, args ...string) (int, string, string) {
 	t.Helper()
 	var out, errb bytes.Buffer
@@ -96,8 +62,7 @@ func migrateRun(t *testing.T, args ...string) (int, string, string) {
 	return code, out.String(), errb.String()
 }
 
-// initStore runs `pf aihub init` with the built-in hub's flags into a
-// fresh data dir and answers it.
+// initStore runs `pf aihub init` with the built-in hub's flags into a fresh data dir.
 func initStore(t *testing.T) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "data")
@@ -110,7 +75,6 @@ func initStore(t *testing.T) string {
 	return dir
 }
 
-// recordedSchema reads the store's schema.json set.
 func recordedSchema(t *testing.T, dir string) []string {
 	t.Helper()
 	vs, ok, err := readSchema(dir)
@@ -120,7 +84,6 @@ func recordedSchema(t *testing.T, dir string) []string {
 	return vs
 }
 
-// hasTestColumn answers whether users carries t_note.
 func hasTestColumn(t *testing.T, dir string) bool {
 	t.Helper()
 	db, err := core.OpenMigration(dir)
@@ -135,7 +98,6 @@ func hasTestColumn(t *testing.T, dir string) bool {
 	return n == 1
 }
 
-// readFile answers a file's bytes, nil when it does not exist.
 func readFile(t *testing.T, path string) []byte {
 	t.Helper()
 	raw, err := os.ReadFile(path)
@@ -230,8 +192,7 @@ func TestAihubMigrate(t *testing.T) {
 	t.Run("a crash between the commit and schema.json heals on the re-run", func(t *testing.T) {
 		dir := initStore(t)
 		sqlDir := t.TempDir()
-		// ADD COLUMN twice fails: a re-run that executed the script
-		// again would refuse
+		// ADD COLUMN twice fails, so a re-run of the script would show
 		files := map[string]string{"probe.sql": testColumnProbe, "upgrade.sql": "ALTER TABLE users ADD COLUMN t_note TEXT;\n", "rollback.sql": "SELECT 1;\n"}
 		if err := os.MkdirAll(filepath.Join(sqlDir, "v0.9.1"), 0o755); err != nil {
 			t.Fatal(err)
@@ -262,10 +223,8 @@ func TestAihubMigrate(t *testing.T) {
 	})
 
 	t.Run("killed after the commit, a re-run that fails before its probe keeps the mark", func(t *testing.T) {
-		// REVIEW-G: the failure branch may take a version out of schema.json
-		// only by what the run proved — here an EXCLUSIVE lock another process
-		// holds fails the re-run's BEGIN before its probe, and the committed
-		// version must stay in the record ({"versions": [...]} with it)
+		// another process's EXCLUSIVE lock fails the re-run's BEGIN before its
+		// probe: that proves nothing, so the version must stay in the record
 		dir := initStore(t)
 		files := map[string]string{"probe.sql": testColumnProbe, "upgrade.sql": "ALTER TABLE users ADD COLUMN t_note TEXT;\n", "rollback.sql": "SELECT 1;\n"}
 		crashChild(t, crashMigrateCommitted, "migrate", dir, extraSQLDir(t, "v0.9.1", files))
@@ -297,9 +256,8 @@ func TestAihubMigrate(t *testing.T) {
 	})
 
 	t.Run("a commit that errs keeps the mark: the version may have committed", func(t *testing.T) {
-		// a script that commits itself makes the executor's own commit
-		// err although the change is durable — what an fsync failure on
-		// the commit frame can do too
+		// a script that commits itself makes the executor's own commit err although
+		// the change is durable, as an fsync failure on the commit frame can too
 		dir := initStore(t)
 		files := map[string]string{"probe.sql": testColumnProbe, "upgrade.sql": "ALTER TABLE users ADD COLUMN t_note TEXT;\nCOMMIT;\n", "rollback.sql": "SELECT 1;\n"}
 		withExtraVersions(t, map[string]map[string]string{"v0.9.1": files})
@@ -378,7 +336,6 @@ func TestAihubMigrate(t *testing.T) {
 		if err := schemaGate(dir); err == nil || !strings.Contains(err.Error(), "aihub-schema-newer") {
 			t.Fatalf("the gate of a binary without v0.9.1 must refuse a newer store: %v", err)
 		}
-		// the binary that embeds it: pending until migrate applies it once
 		withExtraVersions(t, map[string]map[string]string{"v0.9.1": files})
 		if code, out, _ := migrateRun(t, "--data-dir", dir, "--check"); code != migrateExitPending || strings.TrimSpace(out) != "pending v0.9.1" {
 			t.Fatalf("--check with v0.9.1 marked applying: exit %d %q, want exit 3 `pending v0.9.1`", code, out)
@@ -409,10 +366,8 @@ func TestAihubMigrate(t *testing.T) {
 	})
 
 	t.Run("a pre-applying pf's reader sees the version in flight", func(t *testing.T) {
-		// a pre-applying pf parses schema.json into a struct with
-		// versions only (json.Unmarshal ignores applying): the version in
-		// flight must be among them, so such a pf answers
-		// aihub-schema-newer for a version it does not embed
+		// a pre-applying pf reads the versions only: the one in flight must be among
+		// them, so such a pf answers aihub-schema-newer
 		dir := initStore(t)
 		withExtraVersions(t, map[string]map[string]string{"v0.9.1": {
 			"probe.sql": testColumnProbe, "upgrade.sql": "ALTER TABLE users ADD COLUMN t_note TEXT;\n", "rollback.sql": "SELECT 1;\n"}})
@@ -451,7 +406,6 @@ func TestAihubMigrate(t *testing.T) {
 		if err := schemaGate(dir); err == nil || !strings.Contains(err.Error(), "aihub-schema-newer") {
 			t.Fatalf("the gate must refuse a newer store: %v", err)
 		}
-		// init too: it opens the store with this binary's code
 		var out, errb bytes.Buffer
 		if code := initMain([]string{"--data-dir", dir, "--key-out", filepath.Join(t.TempDir(), "k")}, nil, &out, &errb); code == 0 || !strings.Contains(errb.String(), "aihub-schema-newer") {
 			t.Fatalf("init on a newer store must refuse: %d %q", code, errb.String())
@@ -501,12 +455,7 @@ func TestAihubMigrate(t *testing.T) {
 	})
 }
 
-// TestAihubUnknownVersionDirectoryFailsClosed: a deploy/sql directory
-// name the executor does not classify — neither a v0.x.y it owns
-// (builtinSchemaFloor and up, deploy.sh's below) nor the retired v2.x
-// line — is an error at every reader of the embedded set, never
-// silently skipped: a skipped directory would be neither applied nor
-// held at the start gate.
+// A skipped directory would be neither applied nor held at the start gate.
 func TestAihubUnknownVersionDirectoryFailsClosed(t *testing.T) {
 	if _, err := embeddedVersions(); err != nil {
 		t.Fatalf("the repo's own deploy/sql must classify: %v", err)
@@ -528,8 +477,6 @@ func TestAihubUnknownVersionDirectoryFailsClosed(t *testing.T) {
 	}
 }
 
-// TestAihubLocalEntriesRefuseStepEnv: every local store entry refuses a
-// step or task environment before it touches anything.
 func TestAihubLocalEntriesRefuseStepEnv(t *testing.T) {
 	dir := initStore(t)
 	snap := filepath.Join(t.TempDir(), "snap")
@@ -569,8 +516,8 @@ func TestAihubLocalEntriesRefuseStepEnv(t *testing.T) {
 	}
 }
 
-// extraSQLDir writes one extra version directory (name → its files) into
-// a fresh directory a crash child reads its tree from, and answers it.
+// extraSQLDir writes one extra version directory into a fresh directory a crash child
+// reads its tree from.
 func extraSQLDir(t *testing.T, name string, files map[string]string) string {
 	t.Helper()
 	sqlDir := t.TempDir()
@@ -585,10 +532,8 @@ func extraSQLDir(t *testing.T, name string, files map[string]string) string {
 	return sqlDir
 }
 
-// lockStore holds an EXCLUSIVE lock on the store's database from another
-// process (the test binary's TestAihubCrashChild, op "lock") until release
-// runs: a migrate meanwhile fails at its BEGIN IMMEDIATE (SQLITE_BUSY once
-// the executor's busy_timeout ran out), before any probe.
+// lockStore holds an EXCLUSIVE lock on the store's database from another process until
+// release runs: a migrate meanwhile fails at its BEGIN IMMEDIATE, before any probe.
 func lockStore(t *testing.T, dir string) (release func()) {
 	t.Helper()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestAihubCrashChild$", "-test.count=1")
@@ -623,10 +568,9 @@ func lockStore(t *testing.T, dir string) (release func()) {
 	return release
 }
 
-// crashChild runs one store entry in a child process that SIGKILLs
-// itself at point (PF_CRASH_AT) and asserts it died there. op is
-// "migrate" (dir, the extra SQL tree), "snapshot" (dir, out) or
-// "restore" (dir, from, aside).
+// crashChild runs one store entry in a child process that SIGKILLs itself at point and
+// asserts it died there. op is "migrate" (dir, the extra SQL tree), "snapshot" (dir,
+// out) or "restore" (dir, from, aside).
 func crashChild(t *testing.T, point, op string, args ...string) {
 	t.Helper()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestAihubCrashChild$", "-test.count=1")
@@ -648,10 +592,8 @@ func crashChild(t *testing.T, point, op string, args ...string) {
 	}
 }
 
-// TestAihubCrashChild is the child half of the crash tests: it runs the
-// entry the crash point kills and never returns normally — except op
-// "lock" (lockStore), which holds an EXCLUSIVE lock on the store's
-// database until its stdin closes.
+// TestAihubCrashChild is the child half of the crash tests; op "lock" (lockStore) holds
+// its lock until stdin closes.
 func TestAihubCrashChild(t *testing.T) {
 	dir := os.Getenv("PF_AIHUB_CRASH_DIR")
 	if dir == "" {

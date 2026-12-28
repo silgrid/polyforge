@@ -1,8 +1,6 @@
 // carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/pending-send.ts, packages/ui/src/session/session-view.css, packages/ui/src/session/send-queue.ts
-// On a phone, once per phone width (playwright.config.ts phone-*): 发送 empties the
-// composer at once and the message stands at the end of the conversation with 正在发送… under it, inside the screen,
-// until the host takes it. A message sent into a turn Claude started by itself waits in the send queue, its 编辑 and
-// 撤销 in view, and goes once when that turn ends. A message the history holds before the page's stream does shows once.
+// The message stands under the conversation with 正在发送… until the host takes it, and shows once even where the history
+// holds it before the page's stream does.
 import { expect, test } from '@playwright/test';
 import { openComposerSession } from './composer-layout.ts';
 import { signIn } from './page-fixture.ts';
@@ -63,7 +61,7 @@ test('on a phone a message refused by Claude\'s own turn waits in view and goes 
   await composer.fill('手机上插的话');
   await page.getByRole('button', { name: '引导', exact: true }).click();
   const sent = page.getByRole('region', { name: '待发送', exact: true }).getByRole('listitem').filter({ hasText: '手机上插的话' });
-  // Waiting for the turn's end as it should: no words, its 编辑 and 撤销 in view.
+  // Waiting for the turn's end is no failure: no words, its 编辑 and 撤销 in view.
   await expect(sent).toHaveAttribute('data-state', 'held');
   await expect(sent.getByRole('status')).toHaveCount(0);
   const width = page.viewportSize()!.width;
@@ -145,7 +143,6 @@ test('on a phone the send queue stays in view above the composer, rows inside th
   const box = (await queue.boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(width);
-  // Only the rows scroll: the composer and its buttons stay on the screen.
   expect(box.height).toBeLessThanOrEqual(page.viewportSize()!.height * 0.25 + 60);
   await expect(composer).toBeInViewport();
   await expect(page.getByRole('button', { name: '排队', exact: true })).toBeInViewport();

@@ -1,4 +1,4 @@
-// carries: packages/session/src/service/watch.ts, packages/execution/src/butler/index.ts, packages/execution/src/guard/*, apps/station/src/engine/connect.ts, test/fakepi/project.go
+// carries: packages/session/src/service/watch.ts, packages/execution/src/butler/index.ts, packages/execution/src/guard/*, packages/execution/src/station/connect.ts, test/fakepi/project.go
 
 package test
 
@@ -12,8 +12,8 @@ import (
 	"time"
 )
 
-// Two provider exits exhaust the chain and require an owner decision. The
-// hour-long quota reminder belongs to a still-live session, not these exits.
+// Two provider exits exhaust the chain and need an owner's decision. The hour-long quota reminder belongs to a live session, not
+// to these exits.
 func TestModelWaitSurvivesKill9(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	d := newSessionDaemon(t, inst, optSupervision(supBounds{modelErrorGrace: 2 * time.Second}))

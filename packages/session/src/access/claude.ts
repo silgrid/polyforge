@@ -1,12 +1,8 @@
-// claude.ts — the Claude Code compilers (auth-model §2.1, §2.3).
-//
-// A session: the permission mode, the host prompt flags passed on every mode (an explicit ask rule prompts
-// even under bypassPermissions, so 防误操作 needs them on full too), and one inline `--settings` JSON carrying the
-// rules — only when there is a rule, so allow-all's argv carries no rule at all. The rules join the user's own
-// ~/.claude rules at the CLI layer: polyforge only adds (a deny anywhere beats an allow anywhere).
-//
-// A step: rules merged into the step's own `--settings` (claudespawn.ts claudeIsolationSettings) and tools appended
-// to its pre-approved surface; an undeclared step changes nothing. Paths are `//` absolute.
+// A session's rules go in one inline `--settings` JSON and join the user's own ~/.claude rules at the CLI layer:
+// polyforge only adds (a deny anywhere beats an allow anywhere). The host prompt flags go with every mode, full too:
+// an explicit ask rule prompts even under bypassPermissions, which 防误操作 relies on.
+// A step's rules merge into the step's own `--settings` (claudespawn.ts claudeIsolationSettings). Rule paths are
+// absolute, written with `//`.
 
 import { posix } from 'node:path';
 import { expandActions } from './actions.ts';
@@ -18,11 +14,10 @@ import type {
 
 const modes: Readonly<Record<Access['autonomy'], ClaudePermissionMode>> = { full: 'bypassPermissions', edits: 'acceptEdits', ask: 'default' };
 const promptArgs: readonly string[] = Object.freeze(['--permission-prompts', 'host', '--permission-prompt-tool', 'stdio']);
-/** The tools a read-only point removes: an Edit rule covers every file-changing built-in; the bare names drop the tools. */
+/** An Edit rule covers every file-changing built-in; the bare names drop the tools themselves. */
 const fileWriteTools: readonly string[] = Object.freeze(['Edit', 'Write', 'NotebookEdit']);
-/** The tools network off removes (OD-AM9: every MCP tool too). */
 const networkTools: readonly string[] = Object.freeze(['WebFetch', 'WebSearch', 'mcp__*']);
-/** The web tools a step with network open gets on top of claudespawn.ts ClaudeStepTools. */
+/** On top of claudespawn.ts ClaudeStepTools. */
 const stepWebTools: readonly string[] = Object.freeze(['WebFetch', 'WebSearch']);
 
 const bashRules = (actions: readonly Action[]) => expandActions(actions).flatMap(e => e.globs.map(g => `Bash(${g})`));
@@ -36,7 +31,6 @@ function rules(block: boolean, deny: readonly string[], ask: readonly string[]):
   };
 }
 
-/** A session point → the Claude argv's permission part, its rules and what the init frame must echo. */
 export function compileClaudeSession(access: Access): ClaudeSessionCompiled {
   const permissionMode = modes[access.autonomy];
   const removed = [...(access.files === 'read-only' ? fileWriteTools : []), ...(access.network === 'off' ? networkTools : [])];
@@ -49,7 +43,6 @@ export function compileClaudeSession(access: Access): ClaudeSessionCompiled {
   };
 }
 
-/** A step's access → the rules for its `--settings` and the tools for its surface. undefined or all-default: nothing. */
 export function compileClaudeStep(access: StepAccess | undefined, ctx: StepContext): ClaudeStepCompiled {
   if (access === undefined) return { harness: 'claude', addTools: [] };
   const deny = [
@@ -65,11 +58,7 @@ export function compileClaudeStep(access: StepAccess | undefined, ctx: StepConte
   };
 }
 
-/**
- * The step's `--settings` JSON and tool list with a compiled step applied: the very strings given back when it
- * changes nothing; else the rules merged into the settings' `permissions` (lists joined, no repeats) and the tools
- * appended (each once).
- */
+/** When the step changes nothing, the very strings of `base` come back. */
 export function applyClaudeStep(base: { readonly settings: string; readonly tools: string }, step: ClaudeStepCompiled):
   { settings: string; tools: string } {
   const have = base.tools.split(',');

@@ -4,8 +4,8 @@ import type { Op, WorkContext } from '../context.ts';
 type VersionCheck = Awaited<ReturnType<WorkContext['versionCheck']>>;
 
 /**
- * fileReleaseConfirm: a maintainer's release confirmation — the gate judged again, then the release lane bound and
- * needs_owner → ready in one PATCH. Refused, with the report, while an item fails or the ticket is not waiting on it.
+ * A maintainer's release confirmation: the gate is judged again, then the release lane bound and needs_owner → ready in
+ * one PATCH. While an item fails, or the ticket does not wait on it, only the report is answered.
  */
 export const fileReleaseConfirm: Op<{ ref: string; now: number }, { check: VersionCheck; raw: Buffer | null }> = async (ctx, { ref, now }) => {
   const check = await ctx.versionCheck(ctx.hub, ref, now);

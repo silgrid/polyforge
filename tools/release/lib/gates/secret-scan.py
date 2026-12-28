@@ -509,7 +509,7 @@ def scan(argv):
     return 1 if blocked else 0
 
 
-# ---------------------------------------------------------------- self-test and fuzz (R/test runs both)
+# self-test and fuzz
 def self_test():
     ok = True
 
@@ -603,8 +603,7 @@ def self_test():
 
 
 def fuzz(budget):
-    # The budget is this process's CPU time per category (time.process_time): what a backtracking regex would blow up;
-    # wall time also counts what other processes take on a loaded machine (a release beside other gates).
+    # CPU time (time.process_time), which a backtracking regex would blow up; wall time also counts other processes on a loaded machine.
     n = 8 << 20
     r = random.Random(286)
     inputs = {

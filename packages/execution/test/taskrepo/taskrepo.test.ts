@@ -10,8 +10,6 @@ import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { cloneRepo, git, names } from '../../src/taskrepo/index.ts';
 
-// TestNamesAreTheRepoDirectories: every directory under repos/ not starting
-// with a dot, sorted; a file or a missing directory is none.
 test('TestNamesAreTheRepoDirectories', { timeout: 10_000 }, async (t) => {
   const dir = tempDir(t);
   for (const d of ['b', 'a', '.hidden']) {
@@ -19,7 +17,6 @@ test('TestNamesAreTheRepoDirectories', { timeout: 10_000 }, async (t) => {
   }
   fs.writeFileSync(path.join(dir, 'file'), '', { mode: 0o644 });
   assert.deepEqual(await names(dir), ['a', 'b'], 'Names');
-  // Go answers nil; the TS surface answers [] (interface.md §2)
   assert.deepEqual(await names(path.join(dir, 'none')), [], 'a missing directory');
 });
 
@@ -41,10 +38,6 @@ test('a clone that fails late removes its own path, not the clone made since', a
 
 const gitMissing = spawnSync('git', ['--version']).status !== 0;
 
-// TestGitIsHardened: an inherited GIT_DIR, the programs a repository's own
-// config can name (a hook, an fsmonitor, an external diff, an ssh command)
-// and a failing read's stderr — the read runs in dir's own repository, runs
-// none of those programs, and names git's refusal.
 test('TestGitIsHardened', { timeout: 60_000, skip: gitMissing && 'git not installed' }, async (t) => {
   const dir = tempDir(t);
   const run = (...args: string[]): void => {
@@ -84,7 +77,7 @@ test('TestGitIsHardened', { timeout: 60_000, skip: gitMissing && 'git not instal
   run('config', 'diff.external', extDiff.script);
   const sshCmd = planted('ssh');
   run('config', 'core.sshCommand', sshCmd.script);
-  // The ssh git's own default names: on PATH, failing at once, no network.
+  // the ssh git's own default names: on PATH, failing at once, no network
   const fakeBin = tempDir(t);
   fs.writeFileSync(path.join(fakeBin, 'ssh'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
   setEnv(t, 'PATH', fakeBin + path.delimiter + (process.env.PATH ?? ''));
@@ -107,7 +100,7 @@ test('TestGitIsHardened', { timeout: 60_000, skip: gitMissing && 'git not instal
   if (fs.existsSync(extDiff.marker)) errs.push('a repo-local external diff ran');
   await git(dir, 'ls-remote', 'ssh://example.invalid/x').catch(() => '');
   if (fs.existsSync(sshCmd.marker)) errs.push('a repo-local ssh command ran');
-  // Go reports these with t.Error (the test goes on); all of them at once here
+  // all of them at once
   assert.deepEqual(errs, []);
   let failing: unknown = null;
   try {
@@ -157,14 +150,13 @@ test('TestEveryGitCallGoesThroughCommand', { timeout: 60_000 }, () => {
   for (const r of roots) walk(path.join(repoRoot, r));
   assert.ok(files.length > 0, 'no TS source under the engine packages');
   const isGit = (v: string): boolean => v === 'git' || v.endsWith('/git');
-  // process starts of node:child_process, by exported name
   const starters = new Set(['spawn', 'spawnSync', 'execFile', 'execFileSync', 'exec', 'execSync', 'fork']);
   const hits = new Map<string, number>();
   const bypasses: string[] = [];
   for (const file of files) {
     const rel = path.relative(repoRoot, file).split(path.sep).join('/');
     const src = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
-    // the local names a child_process start goes by: named imports and namespace imports
+    // the local names a child_process start goes by
     const named = new Map<string, string>();
     const namespaces = new Set<string>();
     const gitConsts = new Set<string>();

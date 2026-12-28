@@ -1,17 +1,8 @@
 package core
 
-// upgrade_test.go — the in-window-SQL upgrade pins.
-// The fixture is a REAL preW149DDL-shape database: the literal old DDL (preW149DDL,
-// copied verbatim from `git show 85cf926:internal/aihub/core/store.go`),
-// populated through raw SQL because the current code cannot write to it.
-// The upgrade/rollback/probe SQL is read DIRECTLY out of
-// deploy/sql/<sqlVer>/ (the files deploy.sh executes inside the switch
-// window — the single source of truth); docs/upgrade.md is pinned to quote
-// verbatim the upgrade files a database of the earlier public line needs.
-// After the SQL runs, the current server's write paths must succeed on the
-// upgraded database, and without it they must not.
-// The rollback round-trip (upgrade -> new code -> rollback -> old-code
-// write shape) and the probe's run-once semantics are pinned here too.
+// Upgrade tests start from a database of the literal old DDL, filled through raw
+// SQL because the current code cannot write to it, and run the files of
+// deploy/sql/<version>/ that deploy.sh runs.
 
 import (
 	"database/sql"
@@ -26,8 +17,8 @@ import (
 	"github.com/silgrid/polyforge/internal/docfrag"
 )
 
-// preW149DDL is the Core schema exactly as shipped before the
-// in-window-SQL model (commit 85cf926). Do not edit: it is the shape real old databases have.
+// preW149DDL is the oldest Core schema real databases started from. Do not edit
+// it.
 const preW149DDL = `
 CREATE TABLE IF NOT EXISTS core_meta (
   key   TEXT PRIMARY KEY,
@@ -229,7 +220,6 @@ CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
 );
 `
 
-// repoRoot walks up from the working directory to the module root.
 func repoRoot(t *testing.T) string {
 	t.Helper()
 	dir, err := os.Getwd()
@@ -248,7 +238,6 @@ func repoRoot(t *testing.T) string {
 	}
 }
 
-// upgradeSQLBlocks extracts the fenced ```sql blocks of a markdown body.
 func upgradeSQLBlocks(body string) []string {
 	var out []string
 	rest := body
@@ -267,8 +256,6 @@ func upgradeSQLBlocks(body string) []string {
 	}
 }
 
-// upgradeStatements splits one SQL block into executable statements,
-// dropping `--` comments and blank statements.
 func upgradeStatements(block string) []string {
 	var clean []string
 	for _, line := range strings.Split(block, "\n") {
@@ -286,38 +273,6 @@ func upgradeStatements(block string) []string {
 	return out
 }
 
-// sqlVer is the first in-window instance directory: the first release
-// tag that ships its schema delta as window SQL.
-// sqlVer250 ships the repo inventory column;
-// sqlVer2140 drops the memories freshness columns and claim_idempotency;
-// sqlVer2170 adds the project-delete audit table;
-// sqlVer2206 adds the machine identity columns and messaging tables;
-// sqlVer2207 splits the messaging read cursor into delivery and read cursors.
-// sqlVer2208 drops machines.user_id and deletes the unreferenced
-// heartbeat-minted machine users.
-// sqlVer021 adds the project deactivation status column
-// (the first public-tagged window: a first-public-release database
-// picks it up in that deploy).
-// sqlVer023 adds the memory writer columns and backfills the step
-// dispatch rows (its rollback is a no-op — the columns
-// are durable provenance and never dropped).
-// sqlVer024 moves the flat split attrs keys and adds the lease tables.
-// sqlVer030 rebuilds conversations for the group kind.
-// sqlVer031 adds the workflow registry's tables and work_items.lane_pin
-// (the host's built-in hub's registry).
-// sqlVer032 rebuilds work_items and wi_dependencies for the work-item
-// main states, the source column and the fixes / follows_up kinds.
-// sqlVer033 adds the alert records and settings.
-// sqlVer034 adds the run notes.
-// sqlVer035 adds schedules' kind rows and the idempotent create's keys.
-// sqlVer036 adds the follow-up ledger.
-// sqlVer0311 adds the AIHub-wide lane installs and the market's switch.
-// sqlVer0313 adds the project's max_running.
-// sqlVer0314 adds each user's primary machine.
-// sqlVer0315 rebuilds work_items for the butler source.
-// sqlVer0316 drops the run notes' conclusions.
-// sqlVer0317 adds the project settings object and its revision.
-// sqlVer0318 adds agent mail to the chat's tables and the agent directory.
 const (
 	sqlVer     = "v2.4.0"
 	sqlVer250  = "v2.5.0"
@@ -346,17 +301,12 @@ const (
 	sqlVer0319 = "v0.3.19"
 )
 
-// sqlVers lists every deploy/sql version in ascending order: a
-// preW149DDL-shape
-// database needs all of them before the current code runs on it.
+// sqlVers lists every deploy/sql version in the order an old database needs
+// them.
 var sqlVers = []string{sqlVer, sqlVer250, sqlVer2140, sqlVer2170, sqlVer2206, sqlVer2207, sqlVer2208, sqlVer021, sqlVer023, sqlVer024, sqlVer030, sqlVer031, sqlVer032, sqlVer033, sqlVer034, sqlVer035, sqlVer036, sqlVer0311, sqlVer0313, sqlVer0314, sqlVer0315, sqlVer0316, sqlVer0317, sqlVer0318, sqlVer0319}
 
-// loadSQLFile reads one file of deploy/sql/<sqlVer>/.
 func loadSQLFile(t *testing.T, name string) string { return loadSQLFileOf(t, sqlVer, name) }
 
-// loadSQLFileOf reads one file of deploy/sql/<ver>/ — the SQL deploy.sh
-// executes inside the switch window (upgrade.sql / rollback.sql /
-// probe.sql).
 func loadSQLFileOf(t *testing.T, ver, name string) string {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "deploy", "sql", ver, name))
@@ -369,8 +319,6 @@ func loadSQLFileOf(t *testing.T, ver, name string) string {
 	return string(raw)
 }
 
-// applyLaterUpgrades applies every deploy/sql version after sqlVer in
-// ascending order: the shape the current code needs.
 func applyLaterUpgrades(t *testing.T, db *sql.DB) {
 	t.Helper()
 	for _, v := range sqlVers[1:] {
@@ -378,12 +326,9 @@ func applyLaterUpgrades(t *testing.T, db *sql.DB) {
 	}
 }
 
-// applyUpgradesAfter applies every deploy/sql version strictly AFTER
-// afterVer, in ascending order — the per-version round-trips run the
-// CURRENT code, and the current code needs the whole chain, so a fixture
-// that stops at its own release applies the rest before that leg. A
-// version whose probe answers 0 is skipped, as the window skips it: a
-// fixture the current code opened already carries the Core DDL's shape.
+// applyUpgradesAfter applies every version strictly AFTER afterVer, as the
+// current code needs the whole chain. One whose probe answers 0 is skipped, as
+// deploy.sh skips it: a fixture the current code opened already has its shape.
 func applyUpgradesAfter(t *testing.T, db *sql.DB, afterVer string) {
 	t.Helper()
 	seen := false
@@ -401,7 +346,6 @@ func applyUpgradesAfter(t *testing.T, db *sql.DB, afterVer string) {
 	}
 }
 
-// sqlProbe answers version v's probe on db (0: applied).
 func sqlProbe(t *testing.T, db *sql.DB, v string) int64 {
 	t.Helper()
 	stmts := upgradeStatements(loadSQLFileOf(t, v, "probe.sql"))
@@ -412,12 +356,9 @@ func sqlProbe(t *testing.T, db *sql.DB, v string) int64 {
 	return n
 }
 
-// rollbackThrough rolls back every deploy/sql version from the newest
-// down to AND INCLUDING throughVer, descending — deploy.sh's
-// auto-rollback order — so a fixture that applied the chain above
-// throughVer returns to that version's pre-upgrade shape. A version
-// whose probe says it never ran is skipped, as deploy.sh rolls back only
-// what its run applied (a dropped column has no IF EXISTS).
+// rollbackThrough rolls back from the newest version down to AND INCLUDING
+// throughVer, deploy.sh's order. A version whose probe says it never ran is
+// skipped, as a dropped column has no IF EXISTS.
 func rollbackThrough(t *testing.T, db *sql.DB, throughVer string) {
 	t.Helper()
 	for i := len(sqlVers) - 1; i >= 0; i-- {
@@ -432,8 +373,6 @@ func rollbackThrough(t *testing.T, db *sql.DB, throughVer string) {
 	t.Fatalf("rollbackThrough: %q is not a deploy/sql version", throughVer)
 }
 
-// loadUpgradeDoc answers the fenced sql blocks of docs/upgrade.md as a
-// release assembles it (its waiting fragments appended).
 func loadUpgradeDoc(t *testing.T) []string {
 	t.Helper()
 	raw, err := docfrag.Compose(repoRoot(t), "docs/upgrade.md")
@@ -447,7 +386,6 @@ func loadUpgradeDoc(t *testing.T) []string {
 	return blocks
 }
 
-// rawTableExists and rawColumnExists probe the schema on a raw handle.
 func rawTableExists(t *testing.T, db *sql.DB, table string) bool {
 	t.Helper()
 	var n int
@@ -482,10 +420,6 @@ func rawColumnExists(t *testing.T, db *sql.DB, table, column string) bool {
 	return false
 }
 
-// oldSchemaDB builds a data dir holding a preW149DDL-shape database (the literal
-// old DDL) and answers it with an open raw handle. populate fills every
-// affected table/column through raw SQL, including the four waiting_on
-// value classes (two dead, two live).
 func oldSchemaDB(t *testing.T, populate bool) (string, *sql.DB) {
 	t.Helper()
 	dataDir := t.TempDir()
@@ -533,10 +467,8 @@ func oldSchemaDB(t *testing.T, populate bool) (string, *sql.DB) {
 	return dataDir, db
 }
 
-// oldWIID is the id of the i-th seeded old work item.
 func oldWIID(i int) string { return "wi_old" + string(rune('a'+i)) }
 
-// assertDeadGone asserts every dead table/column is absent.
 func assertDeadGone(t *testing.T, db *sql.DB) {
 	t.Helper()
 	for _, table := range []string{"core_meta", "wi_ship_ledger"} {
@@ -557,9 +489,8 @@ func assertDeadGone(t *testing.T, db *sql.DB) {
 	}
 }
 
-// applySQLText executes the statements of one SQL text in order (the
-// deploy.sh runner executes the same statements inside one transaction;
-// statement-level equivalence is what matters here).
+// applySQLText executes a script statement by statement, where deploy.sh runs
+// the same statements in one transaction.
 func applySQLText(t *testing.T, db *sql.DB, sqlText string) {
 	t.Helper()
 	applied := 0
@@ -574,28 +505,21 @@ func applySQLText(t *testing.T, db *sql.DB, sqlText string) {
 	}
 }
 
-// isMandatoryBlock answers whether one doc sql block is a window
-// upgrade: a DROP (the subtraction releases), a CREATE TABLE (the
-// admin_audit release — its upgrade carries no DROP) or an ALTER TABLE
-// (the additive releases; the project-status column's window is
-// ALTER-only).
+// isMandatoryBlock answers whether one sql block of the doc is an upgrade, not a
+// query for the reader.
 func isMandatoryBlock(upper string) bool {
 	return strings.Contains(upper, "DROP") || strings.Contains(upper, "CREATE TABLE") ||
 		strings.Contains(upper, "ALTER TABLE")
 }
 
-// publicBaseSQL is the newest deploy/sql version a database written by the
-// earlier public v0.1.x line already carries (that line shipped the same
-// statements under another directory name), and publicMissingSQL the older
-// ones it lacks: docs/upgrade.md starts at the first public release,
-// and quotes only what a v0.1.x database needs on that move.
+// publicBaseSQL is the newest version a database of the public v0.1.x line
+// already carries, under another directory name; publicMissingSQL are the older
+// ones it lacks.
 const publicBaseSQL = sqlVer2208
 
 var publicMissingSQL = []string{sqlVer2207}
 
-// docSQLVers answers the versions docs/upgrade.md quotes, in order: the
-// ones a v0.1.x database lacks, then every version after publicBaseSQL
-// (each later one appended with its own section).
+// docSQLVers answers the versions docs/upgrade.md quotes, in order.
 func docSQLVers() []string {
 	out := append([]string{}, publicMissingSQL...)
 	for i, v := range sqlVers {
@@ -606,17 +530,12 @@ func docSQLVers() []string {
 	return out
 }
 
-// docSQLOrderedUpTo is the last version docs/upgrade.md quotes in version
-// order. The later ones arrive as fragments that assemble by work item, and
-// one release may carry several, so their blocks keep no version order.
+// docSQLOrderedUpTo is the last version docs/upgrade.md quotes in version order.
+// The later ones arrive as fragments that assemble by work item.
 const docSQLOrderedUpTo = sqlVer031
 
-// TestDocsQuoteTheWindowSQL: for every version docSQLVers names, one
-// upgrade block of docs/upgrade.md (as a release assembles it) is equal to
-// deploy/sql/<ver>/upgrade.sql modulo comments/whitespace — the file is the
-// source of truth, the doc must not drift from it. The blocks up to
-// docSQLOrderedUpTo stand in version order; a later version's block is
-// matched by its content, before and after the fragments are assembled.
+// deploy/sql/<version>/upgrade.sql is the source of truth; the doc must not
+// drift from it.
 func TestDocsQuoteTheWindowSQL(t *testing.T) {
 	norm := func(s string) string { return strings.Join(upgradeStatements(s), "\n") }
 	var mandatory []string
@@ -647,9 +566,6 @@ func TestDocsQuoteTheWindowSQL(t *testing.T) {
 	}
 }
 
-// upgradeRun builds a real old database, applies the window upgrade SQL
-// (deploy/sql/<ver>/upgrade.sql), reopens it with the current Open and
-// drives the live write paths.
 func upgradeRun(t *testing.T, populate bool) {
 	upSQL := loadSQLFile(t, "upgrade.sql")
 	dataDir, raw := oldSchemaDB(t, populate)
@@ -662,9 +578,6 @@ func upgradeRun(t *testing.T, populate bool) {
 		t.Fatal(err)
 	}
 
-	// The current server on the upgraded file: user, project (the write
-	// the old identifier_hash NOT NULL column broke), work item, claim,
-	// patch, ready queue.
 	env := newEnvAt(t, dataDir)
 	id := mustCreateExecWI(t, env, "post-upgrade smoke ticket", nil, "")
 	m := NewSessionManager(env.DB)
@@ -682,7 +595,6 @@ func upgradeRun(t *testing.T, populate bool) {
 	}
 
 	if populate {
-		// The old rows read and write through the live columns.
 		old := oldWIID(2)
 		if _, err := env.WIs.Patch(old, map[string]json.RawMessage{"priority": json.RawMessage(`"high"`)}, env.UserID); err != nil {
 			t.Fatalf("post-upgrade patch of an old row: %v", err)
@@ -702,10 +614,6 @@ func upgradeRun(t *testing.T, populate bool) {
 func TestUpgradeOldEmptyDB(t *testing.T)     { upgradeRun(t, false) }
 func TestUpgradeOldPopulatedDB(t *testing.T) { upgradeRun(t, true) }
 
-// TestOpenRunsNoAutoMigration: `Open` on a real old-schema database
-// leaves the dead shapes exactly as they are, and the current write
-// path fails on it — the documented SQL is mandatory before the new
-// server starts.
 func TestOpenRunsNoAutoMigration(t *testing.T) {
 	dataDir, raw := oldSchemaDB(t, true)
 	if err := raw.Close(); err != nil {
@@ -729,13 +637,8 @@ func TestOpenRunsNoAutoMigration(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// The owner-confirmed acceptance of the deploy.sh window (wi_xKcIlUlXhPSX):
-// round-trip through the real SQL files and the probe's run-once semantics.
-// ---------------------------------------------------------------------------
-
-// probeValue executes probe.sql's FINAL statement and answers its scalar:
-// 0 = already applied (skip), nonzero = apply — the deploy.sh contract.
+// probeValue follows deploy.sh's contract: 0 = already applied, nonzero =
+// apply.
 func probeValue(t *testing.T, db *sql.DB) int {
 	t.Helper()
 	stmts := upgradeStatements(loadSQLFile(t, "probe.sql"))
@@ -749,8 +652,6 @@ func probeValue(t *testing.T, db *sql.DB) int {
 	return v
 }
 
-// assertDeadShapesRestored asserts the rollback SQL put every dead table
-// and column back (old-version code needs the full old shape).
 func assertDeadShapesRestored(t *testing.T, db *sql.DB) {
 	t.Helper()
 	for _, table := range []string{"core_meta", "wi_ship_ledger"} {
@@ -771,11 +672,6 @@ func assertDeadShapesRestored(t *testing.T, db *sql.DB) {
 	}
 }
 
-// TestProbeRunOnceSemantics — the run-once guarantee of the window SQL:
-// the structural probe answers "apply" on the old schema, "skip" after the
-// upgrade; the upgrade SQL itself is NOT re-runnable (the second DROP
-// COLUMN fails), so the probe is the guard; after the rollback SQL the
-// probe answers "apply" again, and a retry upgrade works.
 func TestProbeRunOnceSemantics(t *testing.T) {
 	_, raw := oldSchemaDB(t, true)
 	if v := probeValue(t, raw); v == 0 {
@@ -785,9 +681,8 @@ func TestProbeRunOnceSemantics(t *testing.T) {
 	if v := probeValue(t, raw); v != 0 {
 		t.Fatalf("probe answers %d (apply) after the upgrade - a re-deploy would run the SQL twice", v)
 	}
-	// The upgrade SQL is deliberately not idempotent: re-running it must
-	// FAIL (a DROP COLUMN of a missing column), proving the probe - not
-	// the SQL - carries the run-once guarantee.
+	// The upgrade SQL is deliberately not idempotent: only the probe guards
+	// against a second run.
 	failed := false
 	for _, stmt := range upgradeStatements(loadSQLFile(t, "upgrade.sql")) {
 		if _, err := raw.Exec(stmt); err != nil {
@@ -806,12 +701,6 @@ func TestProbeRunOnceSemantics(t *testing.T) {
 	assertDeadGone(t, raw)
 }
 
-// TestUpgradeRollbackRoundTrip: a real
-// preW149DDL-shape database with data -> upgrade SQL -> the CURRENT (new-version)
-// code reads and writes, project creation included -> rollback SQL -> the
-// OLD-version code's write shape works again (INSERTs naming every dead
-// column, the rebuilt tables), with defaults on the rows the new version
-// created meanwhile.
 func TestUpgradeRollbackRoundTrip(t *testing.T) {
 	dataDir, raw := oldSchemaDB(t, true)
 	applySQLText(t, raw, loadSQLFile(t, "upgrade.sql"))
@@ -821,7 +710,6 @@ func TestUpgradeRollbackRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// ---- new-version code on the upgraded database -------------------
 	env := newEnvAt(t, dataDir) // creates the user, a writer and project alpha
 	id := mustCreateExecWI(t, env, "round-trip smoke ticket", nil, "")
 	m := NewSessionManager(env.DB)
@@ -840,7 +728,6 @@ func TestUpgradeRollbackRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// ---- rollback SQL: the old shape back ----------------------------
 	db, err := sql.Open("sqlite", "file:"+filepath.Join(dataDir, "aihub.db"))
 	if err != nil {
 		t.Fatalf("reopen for rollback: %v", err)
@@ -853,9 +740,8 @@ func TestUpgradeRollbackRoundTrip(t *testing.T) {
 	}
 	assertDeadShapesRestored(t, db)
 
-	// the dropped-column data is gone by the upgrade (that is what a
-	// drop is); after the rollback SQL EVERY row — old ones included —
-	// carries the re-added defaults.
+	// The upgrade dropped the columns' data: after the rollback every row
+	// carries the defaults.
 	var ih string
 	var scen sql.NullString
 	if err := db.QueryRow(`SELECT identifier_hash, scenario FROM projects WHERE id='p-old'`).Scan(&ih, &scen); err != nil {
@@ -872,7 +758,7 @@ func TestUpgradeRollbackRoundTrip(t *testing.T) {
 		t.Fatal("no new-version project row carries the re-added identifier_hash default ''")
 	}
 
-	// ---- old-version code writes (the preW149DDL INSERT shapes) --------
+	// The old version's INSERT shapes.
 	now := "2026-10-14T00:00:00Z"
 	oldStmts := []string{
 		// old code always wrote identifier_hash (NOT NULL, no default)
@@ -882,7 +768,6 @@ func TestUpgradeRollbackRoundTrip(t *testing.T) {
 			bundle_digest,workflow_budget_baseline,session_owner,created_at,updated_at)
 			VALUES('wi_rt',1,'p-rt','old code writes the full old column set','u-old','owner','b',
 			'` + strings.Repeat("d", 64) + `','{}','m-rt','` + now + `','` + now + `')`,
-		// the ship bridge of the old version recorded into the rebuilt table
 		`INSERT INTO wi_ship_ledger(work_item_id,repo,branch,branch_top_sha,pushed_at)
 			VALUES('wi_rt','demo-src','polyforge/rt','` + strings.Repeat("e", 40) + `','` + now + `')`,
 		`INSERT INTO core_meta(key,value) VALUES('rt','1')`,
@@ -892,7 +777,6 @@ func TestUpgradeRollbackRoundTrip(t *testing.T) {
 			t.Fatalf("old-version write failed after the rollback SQL: %v\n%s", err, s)
 		}
 	}
-	// and the old-version reads (every re-added column scans):
 	var bdl, wbb, so sql.NullString
 	if err := db.QueryRow(`SELECT bundle_digest, workflow_budget_baseline, session_owner
 		FROM work_items WHERE id='wi_rt'`).Scan(&bdl, &wbb, &so); err != nil {

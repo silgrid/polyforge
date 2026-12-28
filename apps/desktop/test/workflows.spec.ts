@@ -380,7 +380,6 @@ test('search, in-place detail without a model chain, built-in without delete, if
   const box = graph.locator('.wf-graph-box').first();
   await expect(graph.getByText('build', { exact: true })).toBeVisible();
   await expect.poll(() => box.evaluate(el => getComputedStyle(el).fill)).toBe('rgb(255, 255, 255)');
-  // In the dark theme too the lines and the texts stand out from what is behind them.
   for (const theme of ['light', 'dark', 'mist']) {
     const least = await graph.evaluate((svg, theme) => {
       document.documentElement.dataset.theme = theme;
@@ -408,7 +407,6 @@ test('search, in-place detail without a model chain, built-in without delete, if
   await expect(steps).not.toContainText('主机默认：');
   await expect(steps).not.toContainText('项目覆盖：');
   await expect(steps).toContainText('file:report.md');
-  // The five short columns stay on one line.
   for (const cell of await steps.locator('tbody tr').first().locator('td.wf-step-short').all()) {
     expect(await cell.evaluate(element => getComputedStyle(element).whiteSpace)).toBe('nowrap');
   }
@@ -524,7 +522,6 @@ test('分析 opens with the latest analysis\'s own choices — all projects, its
   };
   // Every workspace's projects, each once, in the workspaces' order.
   await expect(dialog.getByRole('combobox', { name: '项目' }).locator('option')).toHaveText(['polyforge', 'sandbox', 'web']);
-  // Run over all readable projects, the last 30 days, v2: the choices say so, as the result line does.
   await expect(dialog.locator('[data-analysis]')).toContainText('版本 v2 · 2026-11-07 至 2026-12-07 · 所有可读项目');
   await choices(true, '30', 'v2');
   await page.screenshot({ path: info.outputPath('analysis-choices-1440.png') });
@@ -624,13 +621,11 @@ test('a step card shows its run type and budget without a model chain, and keeps
     expect(at.y).toBeGreaterThan(above); expect(at.y + at.height).toBeLessThanOrEqual(box.y + box.height);
     above = at.y;
   }
-  // Every card is as tall as the tallest one, and the rework lines run below them.
   expect(new Set(await graph.locator('.wf-graph-box').evaluateAll(all => all.map(rect => rect.getAttribute('height')))).size).toBe(1);
   // getBBox is the line alone, without its arrowhead; cards sit 18 below the top of the graph.
   const bottom = 18 + Number(await card.locator('.wf-graph-box').getAttribute('height'));
   const tops = await graph.locator('.wf-graph-back').evaluateAll(all => all.map(link => (link as SVGPathElement).getBBox().y));
   expect(tops.length).toBeGreaterThan(0); for (const top of tops) expect(top).toBeGreaterThanOrEqual(bottom);
-  // The rework line ends going up into the card it returns to.
   const end = await graph.locator('.wf-graph-back').first().evaluate(link => {
     const path = link as SVGPathElement, length = path.getTotalLength(), tip = path.getPointAtLength(length), before = path.getPointAtLength(length - 5);
     return { x: tip.x - before.x, y: tip.y - before.y };
@@ -877,7 +872,6 @@ test('a window too narrow for two columns stacks the conversation above the edit
   expect(at.session.height).toBe(400);
   expect(Math.abs(at.session.width - at.main.width)).toBeLessThanOrEqual(1);
   expect(at.pageOverflowX).toBe(0);
-  // The editor scrolls with the page, not in a box of its own.
   expect(at.pageOverflowY).toBeGreaterThan(0);
   expect(await editor(page).locator('.wf-editor-main').evaluate(el => el.scrollHeight - el.clientHeight)).toBe(0);
   await page.setViewportSize({ width: 901, height: 500 });
@@ -1186,7 +1180,6 @@ test('未保存的工作流 list: continue editing, pending resave, discard conf
   await dialog.getByRole('button', { name: '重存' }).click();
   await expect(dialog).toHaveCount(0);
   await expect.poll(() => bodies.filter(item => item.path === `/api/lanes/copies/${copy.id}/save`).length).toBe(2);
-  // A new copy is discarded after confirmation.
   await drafts.locator(`[data-copy="${fresh.id}"]`).getByRole('button', { name: '丢弃' }).click();
   dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('副本和它的会话会一起移除');

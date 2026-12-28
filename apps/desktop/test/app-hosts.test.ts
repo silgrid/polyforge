@@ -10,7 +10,7 @@ const rows: AppHost[] = [
 
 test('a browser, a Mac app and an older phone app offer no phone host switcher', () => {
   assert.equal(phoneHosts({}), undefined);
-  // The Mac app's bridge has workstations, not these members.
+  // The Mac app's bridge has workstations instead.
   assert.equal(phoneHosts({ workstations: {} } as never), undefined);
   // All three or none: an app with only part of them is treated as older.
   assert.equal(phoneHosts({ listHosts: async () => rows }), undefined);

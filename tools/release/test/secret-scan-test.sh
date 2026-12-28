@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# secret-scan of a rehearsal's run directory: the throwaway signing key in its own directory is not a leak, the same
-# key in a log is.
-# Standalone: needs no release config, no real key, no Docker. Exit 0 when both cases match.
+# secret-scan of a rehearsal's run directory: the throwaway signing key in its own directory is no leak, the same key in a log is.
+# Needs no release config, no real key, no Docker.
 set -uo pipefail
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 KIT=$(cd -- "$HERE/.." && pwd -P)

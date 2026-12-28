@@ -1,17 +1,14 @@
 import { failure } from '@polyforge/kernel';
 
-// The 网页 tab's frame page: /frame/?to=<address> on a preview origin (origins.ts), the iframe the host page shows
-// (renderer WebTab.tsx); the address is a dev server's /preview/<port><path> or a static page's /files/<workspace>/….
-// It holds the shown page in a frame of its own origin, so it can read what the host page, of another origin, cannot —
-// the shown page's address, its title, the host's own error page (its pf-preview-error marker) — and tells the host page
-// by postMessage; it moves the shown page back, forward, to a reload or to another path of the same port, or of the
-// same static folder or file, when the host page asks. A click on a static page's picture sends the host page that
-// picture to zoom. The shown page shares its origin and may write the same messages: the host page takes them as what to show, never as a command (WebTab.tsx checks the path).
-//
-// Only the host origin it belongs to may frame it (frame-ancestors) or command it (the message's origin and source).
-// Step agents: no, as every path of a preview origin: it answers only behind the host login (station.ts).
+// The 网页 tab's frame page: /frame/?to=<address> on a preview origin, where the address is a dev server's
+// /preview/<port><path> or a static page's /files/<workspace>/…. It holds the shown page in a frame of its own origin,
+// so it can read what the host page, of another origin, cannot (address, title, the pf-preview-error marker), and tells
+// the host page by postMessage.
+// The shown page shares this origin and may write the same messages: the host page takes them as what to show, never as
+// a command. Only the host origin it belongs to may frame it (frame-ancestors) or command it (the message's origin and
+// source).
 
-/** What /frame/ and /frame/frame.js answer; anything else under /frame/ is 404. */
+/** Anything else under /frame/ is 404. */
 export function frame(pathname: string, home: URL) {
   let type: string;
   let body: string;
@@ -30,16 +27,14 @@ export function frame(pathname: string, home: URL) {
   return { type, body, headers };
 }
 
-// Runs before <body> exists: everything waits for DOMContentLoaded. The messages it posts:
-//   {pf:'web-tab', kind:'ready'}                          the frame page runs (the host page's sign the port is reachable)
-//   {pf:'web-tab', kind:'page', path, title}              the shown page's address on this origin and its title
-//   {pf:'web-tab', kind:'closed', status, title, detail}  the host's own error page instead of the page
-//   {pf:'web-tab', kind:'away'}                           the shown page left for another origin
-//   {pf:'web-tab', kind:'invalid'}                        `to` names no page this frame shows
-//   {pf:'web-tab', kind:'image', src, name}               a clicked picture of a static page, as a data URL, and its name
-// and the commands it takes: {pf:'web-tab', command:'back'|'forward'|'reload'}, {pf:'web-tab', command:'go', path} and
-// {pf:'web-tab', command:'follow'}, the host page's answer to a picture it does not show.
-// `baseOf` keeps in step with the tab's own reading of an address (packages/ui/src/kit/preview-link.ts previewTarget).
+// Runs before <body> exists: everything waits for DOMContentLoaded. It posts {pf:'web-tab', kind, …}:
+// ready: the frame page runs, the host page's sign that the port is reachable
+// page {path, title}: the shown page's address on this origin and its title
+// closed {status, title, detail}: the host's own error page instead of the page
+// away: the shown page left for another origin; invalid: `to` names no page this frame shows
+// image {src, name}: a clicked picture of a static page, as a data URL, and its name
+// It takes {pf:'web-tab', command}: back, forward, reload, go {path}, follow (the answer to a picture not shown there).
+// `baseOf` must agree with previewTarget (packages/ui/src/kit/preview-link.ts).
 const frameScript = `'use strict';
 addEventListener('DOMContentLoaded', () => {
   const home = document.querySelector('meta[name="pf-frame-home"]').content;

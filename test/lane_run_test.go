@@ -64,7 +64,6 @@ func mapLaneHash(files map[string]string) string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
-// customWorkflows is where the host keeps its custom workflows, edit copies and versions.
 func customWorkflows(d *v1Daemon) string { return filepath.Join(d.dataDir, "custom-workflows") }
 
 func laneCapsule(d *v1Daemon, wi string) string {
@@ -145,7 +144,6 @@ type shownLane struct {
 	Files map[string]string
 }
 
-// dPf runs pf with the daemon's mapped config.
 func dPf(t *testing.T, d *v1Daemon, wantExit int, args ...string) string {
 	t.Helper()
 	cmd := exec.Command(d.inst.pfPath, append([]string{"--config", d.configPath()}, args...)...)
@@ -161,7 +159,6 @@ func dPf(t *testing.T, d *v1Daemon, wantExit int, args ...string) string {
 	return stdout
 }
 
-// showInstalled reads a built-in workflow of the host package.
 func showInstalled(t *testing.T, d *v1Daemon, lane string) shownLane {
 	t.Helper()
 	var shown shownLane

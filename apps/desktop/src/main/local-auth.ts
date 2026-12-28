@@ -10,7 +10,6 @@ export function setLocalCookie(session: LocalCookieSession, value: string) {
   return session.cookies.set({ url: LOCAL_ORIGIN, name: 'pi_web_session', value, path: '/', httpOnly: true, sameSite: 'strict' });
 }
 
-/** Signs in to the local host with its current host key and rewrites the page's session cookie. */
 export async function signInLocalHost(hooks: {
   running(): boolean;
   hostKey(): Promise<string>;
@@ -31,7 +30,7 @@ export async function signInLocalHost(hooks: {
   }
 }
 
-// Direct loopback request from the main process. Redirects are never followed.
+// A redirect is never followed: the request carries the host key.
 export function localSessionToken(password: string): Promise<string> {
   const body = JSON.stringify({ password });
   return new Promise((resolve, reject) => {

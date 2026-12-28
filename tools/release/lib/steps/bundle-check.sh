@@ -1,15 +1,6 @@
 #!/usr/bin/env bash
-# bundle-check: each platform's native tar against its inputs:
-#  envelope    verifies with the public key (native-envelope.mjs verify: key id, channel, version, platform, minClient,
-#              the tar's sha256 and its .release.json); published = PUBLISHED;
-#  tar         unpacked into W/bundle-check/<platform>; .release.json = {version, platform, commit = the frozen commit,
-#              minClient}; bin/pf.mjs = W/pf-artifact/<platform>/pf, station/aihub/aihub its aihub (executable),
-#              darwin's bin/pf-pty its pf-pty; runtime/ = runtime_dir's bin/node and LICENSE; tailscale/ = tailscale_dir's
-#              tailscale, tailscaled and LICENSE on Linux (tailscale.json pins), tailscale_source_dir's on darwin (that
-#              version's source build); hostop/hostop.mjs = the
-#              one package built; workflows/ = the artifact's file for file;
-#              station/skills/{polyforge,output-format,lane-authoring,ticket-talk,polyforge-feedback,project-onboarding} = the artifact's; web/ = W/web, none of PAGE_FORBIDDEN in its JS
-#              (common.sh page_text_scan; precheck.sh scans a fresh build:web the same way before the freeze).
+# bundle-check: each platform's native tar against its inputs: the envelope verifies, and every component in the unpacked tar is the
+# one this run built or pinned, file for file. The page carries none of PAGE_FORBIDDEN.
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"

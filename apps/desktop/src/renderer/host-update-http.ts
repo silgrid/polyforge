@@ -9,7 +9,6 @@ const call = client(sceneRequest);
 const timeoutMs = 30_000;
 const timed = () => ({ signal: AbortSignal.timeout(timeoutMs) });
 
-/** The update card's three actions against the page's own host. */
 export const hostUpdateHttp: Pick<NativeRemoteBridge, 'update'> = {
   async update(action) {
     if (action === 'poll') return { ok: true, progress: await call(pageHostUpdate.progress, timed()) as HostUpdateProgress | null };

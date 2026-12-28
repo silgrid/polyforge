@@ -1,4 +1,3 @@
-// What a page asks its host while it shows and while it is hidden, for the specs of what reads by itself.
 import type { Page, Request } from '@playwright/test';
 
 export type PageRequest = { method: string; path: string };

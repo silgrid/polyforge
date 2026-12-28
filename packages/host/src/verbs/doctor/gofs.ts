@@ -25,7 +25,7 @@ export function pathError(action: string, path: string, cause: unknown): Error {
   return Object.assign(new Error(`${action} ${path}: ${failureDetail(cause)}`, { cause }), { code: (cause as NodeJS.ErrnoException).code });
 }
 
-/** A directory entry as os.ReadDir answers it (the entry's own type; a symlink is a symlink). */
+/** A symlink is reported as a symlink. */
 export interface DirEntry {
   name: string;
   isDir: boolean;
@@ -33,7 +33,7 @@ export interface DirEntry {
   isSymlink: boolean;
 }
 
-/** os.ReadDir: the entries sorted by name; a failure is Go's *PathError ("open <dir>: …"). */
+/** Sorted by name; a failure reads "open <dir>: …". */
 export function readDir(dir: string): DirEntry[] {
   try {
     return readdirSync(dir, { encoding: 'buffer', withFileTypes: true })
@@ -44,7 +44,7 @@ export function readDir(dir: string): DirEntry[] {
   }
 }
 
-/** os.Lstat (Go's *PathError "lstat <path>: …" on failure). */
+/** A failure reads "lstat <path>: …". */
 export function lstat(path: string): Stats {
   try {
     return lstatSync(path);
@@ -53,15 +53,13 @@ export function lstat(path: string): Stats {
   }
 }
 
-/** What a WalkDir callback answers: nothing, or stop with an error. */
+/** An Error stops the walk. */
 export type WalkAnswer = void | Error;
 
 /**
- * filepath.WalkDir: root first, then each directory's entries in lexical
- * order; symlinks are reported, never followed. fn sees (path, entry,
- * err): err non-null when root's lstat or a directory's read failed (for a
- * directory read failure fn is called a second time with the entry and
- * the error, as Go does). An Error answer stops the walk and is returned.
+ * The root first, then each directory's entries in lexical order; symlinks are reported, never followed. When a
+ * directory cannot be read, fn is called a second time with the entry and the error. An Error answer stops the walk and
+ * is returned.
  */
 export function walkDir(root: string, fn: (path: string, e: DirEntry | null, err: Error | null) => WalkAnswer): Error | null {
   let st: Stats;
@@ -92,7 +90,7 @@ function walk(path: string, d: DirEntry, fn: (path: string, e: DirEntry | null, 
   return undefined;
 }
 
-/** FileMode.String() of a Node mode: the type letters Go prints, then rwxrwxrwx. */
+/** As Go prints a mode: the type letters, then rwxrwxrwx. */
 export function goModeString(mode: number, perm = false): string {
   let s = '';
   if (!perm) {

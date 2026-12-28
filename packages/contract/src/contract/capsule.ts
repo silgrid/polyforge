@@ -4,7 +4,6 @@ export const DirArtifacts = 'artifacts';
 export const DirRepos = 'repos';
 export const CapsuleJSON = 'capsule.json';
 
-/** capsule.json. */
 export interface Identity {
   work_item_id?: string;
   capsule_id?: string;
@@ -30,7 +29,7 @@ export function projectOfRef(ref: string): string {
     const i = ref.lastIndexOf(sep);
     if (i <= 0 || i === ref.length - 1) continue;
     const tail = ref.slice(i + 1);
-    // strconv.ParseUint(tail, 10, 63)
+    // As Go's strconv.ParseUint(tail, 10, 63) takes it.
     if (/^[0-9]+$/.test(tail) && BigInt(tail) < 1n << 63n) return ref.slice(0, i);
   }
   return '';

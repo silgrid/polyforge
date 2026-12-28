@@ -1,10 +1,5 @@
 package test
 
-// w161 acceptance: WI dependencies are usable end to end with
-// the real pf binary against the real aihub — `pf file create --after`,
-// `pf file dep add|rm|list`, the waiting_for rendering, and the owner
-// ruling "only a wrapped blocker releases".
-
 import (
 	"encoding/json"
 	"path/filepath"
@@ -47,9 +42,7 @@ func TestDependenciesEndToEnd(t *testing.T) {
 	a := w140Create(t, inst, project, "w161 blocker", strPtr("w161-b"), nil)
 	aSlug := w161Slug(t, inst, a)
 
-	// pf file create --after <slug>: B waits for A.
-	// Notices may ride the combined output after the record, so only the
-	// first JSON value is read.
+	// Notices may follow the record in the combined output, so only the first JSON value is read.
 	out := w113PfWant(t, inst, -1, jsonEnv, "file", "create", "--project", project,
 		"--goal", "w161 after the blocker", "--bundle", "w161-b", "--after", aSlug,
 		"--content", "## 分析\n\n- fixture\n")
@@ -63,7 +56,6 @@ func TestDependenciesEndToEnd(t *testing.T) {
 	if err := json.NewDecoder(strings.NewReader(w113JSONDocOf(out))).Decode(&b); err != nil || b.ID == "" {
 		t.Fatalf("create --after output: %v\n%s", err, out)
 	}
-	// the owner confirmed it: the ticket is ready
 	var filed json.RawMessage
 	if err := inst.client.Do("GET", "/api/v1/work-items/"+b.ID, nil, &filed); err != nil {
 		t.Fatalf("read %s: %v", b.ID, err)
@@ -90,7 +82,6 @@ func TestDependenciesEndToEnd(t *testing.T) {
 		t.Fatalf("pf file show lacks the dependency block:\n%s", out)
 	}
 
-	// Cycle and cross-project refusals surface the server code.
 	out = w113PfWant(t, inst, 1, env, "file", "dep", "add", b.Slug, aSlug)
 	if !strings.Contains(out, "CORE-409: DEPENDENCY_CYCLE") {
 		t.Fatalf("cycle refusal:\n%s", out)
@@ -104,8 +95,7 @@ func TestDependenciesEndToEnd(t *testing.T) {
 		t.Fatalf("cross-project refusal:\n%s", out)
 	}
 
-	// --after is atomic: a blocker that runs nothing (registration
-	// ticket) refuses the create and nothing is filed.
+	// --after is atomic: one blocker that runs nothing refuses the create, and nothing is filed.
 	reg := w140Create(t, inst, project, "w161 registration ticket", nil, nil)
 	before := len(w140SegIDs(w161List(t, inst, project), "items"))
 	out = w113PfWant(t, inst, 1, env, "file", "create", "--project", project,
@@ -117,7 +107,6 @@ func TestDependenciesEndToEnd(t *testing.T) {
 		t.Fatalf("a refused --after create filed a work item (%d -> %d)", before, after)
 	}
 
-	// A fails → AIHub moves B to needs_owner; dep rm and a confirm release it.
 	w140ClaimEnd(t, inst, a, "failed")
 	if w161InItems(t, inst, project, b.ID) {
 		t.Fatalf("a failed blocker released its dependent")
@@ -137,7 +126,6 @@ func TestDependenciesEndToEnd(t *testing.T) {
 		t.Fatalf("removing the edge did not release the dependent")
 	}
 
-	// A wrapped blocker releases on its own.
 	c := w140Create(t, inst, project, "w161 second blocker", strPtr("w161-b"), nil)
 	d := w140Create(t, inst, project, "w161 after the second", strPtr("w161-b"), nil)
 	w113PfWant(t, inst, -1, env, "file", "dep", "add", w161Slug(t, inst, c), w161Slug(t, inst, d))

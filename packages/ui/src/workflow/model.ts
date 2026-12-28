@@ -5,7 +5,7 @@ export function versionText(value: string | undefined) {
 export type VersionRecord = { label: string; hash: string };
 const hashHex = (value: string) => value.replace(/^sha256:/i, '').toLowerCase();
 export const shortHash = (value: string) => hashHex(value).slice(0, 12);
-/** The latest version record carrying a content hash, matching a full hash or its 12-hex prefix. */
+/** Matches a full hash or its 12-hex prefix. */
 export function latestVersionForHash<T extends VersionRecord>(versions: readonly T[], hash: string): T | undefined {
   const target = hashHex(hash);
   for (let i = versions.length - 1; i >= 0; i--) {
@@ -55,7 +55,7 @@ export function pendingSave(error: unknown): boolean {
   }
   return /待完成保存|冲突|变化|changed|conflict|409/i.test(errorText(error));
 }
-/** Built-in when flagged built-in or read-only, or, without the built-in flag, installed from the factory. */
+/** Without the `builtin` flag, `source` 'factory' tells. */
 export const isBuiltin = (entry: Pick<LaneEntry, 'builtin' | 'readonly' | 'source'>) =>
   entry.builtin === true || entry.readonly === true || (entry.builtin === undefined && entry.source === 'factory');
 export const runText: Record<LaneStep['run'], string> = { session: '会话', 'tool:sync': '工具 · 同步', 'tool:publish': '工具 · 发布', 'tool:merge': '工具 · 合入' };

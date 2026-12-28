@@ -1,21 +1,10 @@
-// 网页 tab: a dev server's page or a workspace's static page inside the host page, when the host names a preview
-// origin (web-tab-context.ts) — on a phone a static page only: the iframe loads the frame page there
-// (/frame/?to=<the address>, packages/files/src/preview-frame.ts), which holds the shown page in a frame of its
-// own. The preview origin is another origin than this page, so the shown page reaches neither this page's window (the
-// Mac app's bridges are on it) nor the host's API with the owner's login. The frame page tells this page by
-// postMessage what it cannot read across origins — the shown page's path and title, the host's own error page — and
-// moves it back, forward, to a reload or to another path of the tab's base (preview-link.ts previewTarget) when this
-// page asks; its messages are shown, never obeyed, and a path is taken only under the tab's own base. A click on a
-// static page's picture sends that picture as a data URL, and it opens in the zoom of a session's images. A toolbar goes
-// back, forward, reloads, shows and takes an address under the same base and opens the page in a window of its own (not
-// in the Android app, which would hand it to a browser without the login).
-// A static page loads at once, and the host's error page for it says the host's words and waits for 重试. For a port the
-// tab first asks the host's port list; a port not on it is asked of the host itself, whose own page becomes this page's
-// state in the chosen theme: nobody listening (404) or no answer (502) list the usual causes and check again every 5 s,
-// coming back to the page the user was on; a refused port (403) or an expired login (401) waits for 重试. A frame
-// page that never reports means the preview port does not reach the host (a tunnel, a proxy or a firewall that passes
-// only the host's port). The tab stays mounted while another tab of its pane is shown, so switching back does not
-// reload the page.
+// The iframe loads the frame page at the preview origin (/frame/?to=<the address>,
+// packages/files/src/preview-frame.ts), which holds the shown page in a frame of its own. That origin is another than
+// this page's, so the shown page reaches neither this page's window (the Mac app's bridges are on it) nor the host's
+// API with the owner's login. The frame page reports by postMessage what this page cannot read across origins; a path
+// in it is taken only under the tab's own base (preview-link.ts previewTarget).
+// A frame page that never reports means the preview port does not reach the host (a tunnel, a proxy or a firewall that
+// passes only the host's port).
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { Dispatch, FormEvent } from 'react';
 import { hostJson } from '../kit/host-login.ts';
@@ -37,15 +26,12 @@ const causes = ['服务没有启动或已经退出', '端口不对', '开发服�
 // server's (a frame-busting script, a target=_top link); the rest as a page.
 const sandbox = 'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads';
 
-/**
- * Closed: the host's answer instead of the page — its status, its title and its first line. Unreachable: the frame page
- * never reported.
- */
+/** `closed`: the host's answer instead of the page. `unreachable`: the frame page never reported. */
 type State = { kind: 'checking' } | { kind: 'live' } | { kind: 'unreachable' } | { kind: 'closed'; status: number; title: string; detail: string };
-/** A port nobody listens on or that does not answer: a server that may come up, so the usual causes and a check every 5 s. */
+/** A server that may come up: checked again every 5 s. */
 const passing = (status: number) => status === 404 || status === 502;
 
-/** The host's own preview page in `doc` (its pf-preview-error marker) as the tab's state; undefined for a dev server's. */
+/** The pf-preview-error marker is on the host's own pages only; undefined for a dev server's. */
 function hostPage(doc: Document, port: number): State | undefined {
   const marker = doc.querySelector('meta[name="pf-preview-error"]');
   if (!marker) return;
@@ -56,8 +42,8 @@ function hostPage(doc: Document, port: number): State | undefined {
 const text = (value: unknown, fallback: string) => typeof value === 'string' && value.trim() ? value.trim().slice(0, 300) : fallback;
 
 export function WebTabView({ tab, active, dispatch }: { tab: WebTab; active: boolean; dispatch: Dispatch<PaneAction> }) {
-  // A phone opens no tab for a port, and nothing opens one without a preview origin; one the pane got from another
-  // window's layout (the host keeps one) loads no page and offers a page of its own instead.
+  // A phone opens no tab for a port, and nothing opens one without a preview origin; one that came with another
+  // window's layout (the host keeps one) loads no page here and offers a page of its own.
   const phone = usePhone();
   const origin = useContext(PreviewOriginContext);
   const apart = phone && basePort(tab.base) !== undefined;
@@ -96,7 +82,7 @@ function LoadedWebTab({ tab, active, dispatch, origin }: { tab: WebTab; active: 
   // The path this tab last saw its own page at: another (a reply's link to this base) moves the page there.
   const reported = useRef(tab.path);
   const loads = useRef(tab.loads);
-  // The page the user is on, for a check after the server came back (the frame is gone while closed).
+  // For a check after the server came back: the frame is gone while closed.
   const latest = useRef(tab.path);
   latest.current = tab.path;
   const reload = (path: string) => {
@@ -113,7 +99,7 @@ function LoadedWebTab({ tab, active, dispatch, origin }: { tab: WebTab; active: 
     reported.current = tab.path;
     loads.current = tab.loads;
     restart(tab.path);
-  }, [tab.path, tab.loads]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tab.path, tab.loads]);
 
   const check = useCallback(async (signal?: AbortSignal) => {
     if (!port) return;
@@ -128,7 +114,6 @@ function LoadedWebTab({ tab, active, dispatch, origin }: { tab: WebTab; active: 
         state = hostPage(new DOMParser().parseFromString(await answer.text(), 'text/html'), port) ?? state;
       }
     } catch {
-      // Unreadable: the frame tries.
     }
     if (!signal?.aborted) setState(state);
   }, [base, port]);
@@ -179,7 +164,8 @@ function LoadedWebTab({ tab, active, dispatch, origin }: { tab: WebTab; active: 
     return () => window.removeEventListener('message', hear);
   }, [state.kind, origin, base, port, name, active, dispatch, tab.id]);
 
-  // The frame page reports at once; without a word the preview port does not reach the host.
+  // The frame page reports at once: without a word the preview port does not reach the host (a tunnel, a proxy or a
+  // firewall that passes only the host's port).
   useEffect(() => {
     if (state.kind !== 'live' || ready) return;
     const timer = setTimeout(() => setState({ kind: 'unreachable' }), readyMs);

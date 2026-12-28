@@ -1,6 +1,3 @@
-// translators.test.ts — the translator half of the supervise cases: the signals the translator emits
-// (the Tracker half lives with the tracker's own tests).
-
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { claudeCanonicalError, ClaudeTranslator, decodeClaude, decodePi, PiTranslator } from '../../src/parse/index.ts';
@@ -9,7 +6,7 @@ import { RecSink } from './helpers.ts';
 
 const opts = { timeout: 10_000 };
 
-// --- fixtures: the pinned pi record shapes (Go supervise_test.go:13-28) ---
+// The pinned pi record shapes.
 const fxResponse = '{"id":"pf-1","type":"response","command":"prompt","success":true}';
 const fxSettled = '{"type":"agent_settled"}';
 const fxAgentStart = '{"type":"agent_start"}';
@@ -128,7 +125,7 @@ test('canonical errors match every phrase class and the 400-byte message bound b
     [['invalid_request', 400, 'prompt_too_long', 'p'], 'claude-code invalid_request (HTTP 400, terminal_reason=prompt_too_long): p'],
   ];
   for (const [args, want] of cases) assert.equal(claudeCanonicalError(...args), want, JSON.stringify(args));
-  // The message is cut at 400 UTF-8 bytes; a split character leaves one U+FFFD per byte (Go's string, JSON-encoded).
+  // Cut at 400 UTF-8 bytes; a split character leaves one U+FFFD per byte.
   assert.equal(claudeCanonicalError('x', 0, '', 'a'.repeat(500)), `claude-code x: ${'a'.repeat(400)}`);
   assert.equal(claudeCanonicalError('x', 0, '', `${'a'.repeat(398)}你好`), `claude-code x: ${'a'.repeat(398)}\ufffd\ufffd`);
   assert.equal(claudeCanonicalError('x', 0, '', `${'a'.repeat(399)}😀`), `claude-code x: ${'a'.repeat(399)}\ufffd`);
@@ -150,8 +147,8 @@ test('translator: blank lines are no record; Go-rejected field types are noise; 
   for (const line of ['', '   ', '\r', ' \u0085 ']) tl.feed(line);
   assert.deepEqual(rs.log, []);
   const cases: [string, string[]][] = [
-    ['\ufeff{"type":"system","subtype":"init"}', ['noise']], // Go TrimSpace keeps a BOM: not JSON
-    [' {"type":"system","subtype":"init"} ', ['alive', 'waiting']], // Go TrimSpace drops these
+    ['\ufeff{"type":"system","subtype":"init"}', ['noise']], // a BOM is not trimmed: not JSON
+    [' {"type":"system","subtype":"init"} ', ['alive', 'waiting']], // trimmed
     ['null', ['noise']],
     ['[1]', ['noise']],
     ['{"type":7}', ['noise']],
@@ -167,7 +164,7 @@ test('translator: blank lines are no record; Go-rejected field types are noise; 
     ['{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t","name":"Bash"},{"type":"tool_use","id":"u","name":"Read","input":null}]}}',
       ['alive', 'tool_start:Bash:', 'tool_start:Read:null']],
     ['{"type":"result","subtype":"error_max_turns","errors":["a",null,"b"]}', ['turn_end:false:claude-code error_max_turns: a  b']],
-    // duplicate keys: the last one's raw text, as Go's json.RawMessage keeps it
+    // Duplicate keys: the last one's raw text.
     ['{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t","name":"N","input":{"a":1},"input": {"b" : 2}}]}}',
       ['alive', 'tool_start:N:{"b" : 2}']],
   ];

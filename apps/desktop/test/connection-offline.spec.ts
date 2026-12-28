@@ -4,10 +4,9 @@ import type { ChildProcess } from 'node:child_process';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-// The page against a real host service behind a proxy that takes the network away (test/conn-host-server.mjs): messages
-// sent offline wait in the send queue above the composer, survive a reload, can be recalled into the composer, and go
-// once each, in the order sent, when the host is back; a send whose answer was lost goes again with its request ID and runs once; a stream cut mid-reply
-// catches up with what it missed without reading the history again.
+// A real host service behind a proxy that takes the network away (test/conn-host-server.mjs). A send whose answer was
+// lost goes again with its request ID and runs once; a stream cut mid-reply catches up from the journal, without
+// reading the history again.
 
 const port = Number(process.env.CLIENT_FIXTURE_PORT || 31866) + 7;
 const base = `http://127.0.0.1:${port}`;
@@ -43,7 +42,7 @@ async function signIn(page: Page) {
 }
 
 async function open(page: Page, name: string) {
-  // A row reads its name, then when and with which Harness (「刚刚 · pi」).
+  // A row's name goes on with when and which Harness (「刚刚 · pi」).
   await page.getByRole('button', { name: new RegExp(`^${name}`) }).first().click();
   const pane = page.locator('.conversation-pane[data-selected="true"]');
   await expect(pane.getByRole('textbox', { name: '消息', exact: true })).toBeVisible();
@@ -63,18 +62,16 @@ test('offline, messages wait in the send queue, survive a reload, can be recalle
     await pane.getByRole('button', { name: '发送', exact: true }).click();
     await expect(rows().filter({ hasText: text }).getByRole('status')).toHaveText('离线 · 恢复后发送');
   }
-  // The composer is free for the next one; the conversation does not show them yet.
   await expect(composer()).toHaveValue('');
   await expect(composer()).toHaveJSProperty('readOnly', false);
   await expect(pane.locator('article[data-role="user"]').filter({ hasText: '断网时' })).toHaveCount(0);
-  // The connection bar counts them; its count brings the list into view.
   const count = page.locator('.connection-bar').getByRole('button', { name: '2 条消息待发送', exact: true });
   await expect(count).toBeVisible({ timeout: 10_000 });
   await count.click();
   await expect(pane.getByRole('region', { name: '待发送', exact: true })).toBeFocused();
   expect(await sent(page, id)).toEqual([]);
 
-  // A reload keeps them: the queue is in the page's storage.
+  // The queue is in the page's storage.
   await page.reload();
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('polyforge.sendQueue.v2') ?? '[]').map((item: { text: string }) => item.text)))
     .toEqual(['断网时写的消息', '断网时第二条']);
@@ -82,14 +79,12 @@ test('offline, messages wait in the send queue, survive a reload, can be recalle
   await page.reload();
   pane = page.locator('.conversation-pane[data-selected="true"]');
   if (!await composer().isVisible().catch(() => false)) pane = await open(page, '离线发送');
-  // Back online, they go by themselves, once each, in the order sent, and show once.
   await expect(pane.getByText('回复：断网时第二条', { exact: true })).toBeVisible({ timeout: 15_000 });
   await expect(pane.getByRole('region', { name: '待发送', exact: true })).toHaveCount(0);
   await expect(pane.locator('article[data-role="user"]').filter({ hasText: '断网时写的消息' })).toHaveCount(1);
   await expect(composer()).toHaveValue('');
   expect(await sent(page, id)).toEqual(['断网时写的消息', '断网时第二条']);
 
-  // Recalled, it goes back into the composer and never goes.
   await control(page, 'network', { offline: true });
   await composer().fill('撤回的消息');
   await pane.getByRole('button', { name: '发送', exact: true }).click();
@@ -112,7 +107,8 @@ test('a send whose answer was lost goes again with the same request ID once the 
   await pane.getByRole('button', { name: '发送', exact: true }).click();
   await expect(pane.getByText('回复：只执行一次', { exact: true })).toBeVisible({ timeout: 15_000 });
   await expect(composer).toHaveValue('');
-  // The send went again with its request ID: the host answered it from the first run (the page's option reads share the route).
+  // The send went again with its request ID and the host answered it from the first run; the page's option reads share
+  // the route.
   const posts = (await hostLog(page)).filter(row => row.method === 'POST' && row.url === `/api/agent/${id}`);
   expect(posts.filter(row => row.replayed)).toHaveLength(1);
   expect(await sent(page, id)).toEqual(['只执行一次']);
@@ -129,7 +125,6 @@ test('a stream cut mid-reply catches up with what it missed, without reading the
   await expect(pane.locator('[data-streaming]')).toContainText('甲');
   const before = (await hostLog(page)).length;
   await control(page, 'cut');
-  // The reply goes on while the page is away.
   await control(page, 'emit', { id, text: '乙' });
   await expect.poll(async () => (await hostLog(page)).slice(before).filter(row => row.url.endsWith('/watch') && row.session).map(row => row.session), { timeout: 10_000 }).toEqual([id]);
   await control(page, 'emit', { id, text: '丙' });
@@ -151,7 +146,7 @@ test('a reply streaming through a 20 s outage keeps what it showed, catches up f
   await expect(pane.getByText('hold 断网续传', { exact: true })).toBeVisible();
   await control(page, 'emit', { id, text: '甲' });
   await expect(pane.locator('[data-streaming]')).toContainText('甲');
-  // The longest reply text shown so far, and every moment it showed less: a blank or shrunk reply is the glitch.
+  // The longest reply shown so far, and every moment it showed less: a blank or shrunk reply is the glitch.
   await page.evaluate(() => {
     const seen = window as Window & { __pfShrunk?: string[]; __pfMost?: number };
     seen.__pfShrunk = [];
@@ -165,7 +160,7 @@ test('a reply streaming through a 20 s outage keeps what it showed, catches up f
     }, 100);
   });
   const before = (await hostLog(page)).length;
-  // The network goes silent for 20 s (no error, no close: a phone's radio gone), then comes back.
+  // Silent for 20 s, with no error and no close, as when a phone's radio is gone.
   await control(page, 'blackhole', { on: true });
   for (const text of ['乙', '丙', '丁']) {
     await control(page, 'emit', { id, text });
@@ -175,7 +170,7 @@ test('a reply streaming through a 20 s outage keeps what it showed, catches up f
   await control(page, 'emit', { id, text: '戊' });
   await expect(pane.locator('[data-streaming]')).toContainText('甲乙丙丁戊', { timeout: 40_000 });
   expect(await page.evaluate(() => (window as Window & { __pfShrunk?: string[] }).__pfShrunk), 'the reply never showed less than before').toEqual([]);
-  // It caught up from the journal: no read of the history.
+  // Caught up from the journal: no read of the history.
   const history = (await hostLog(page)).slice(before).filter(row => row.method === 'GET' && row.url.startsWith(`/api/sessions/${id}`));
   expect(history).toEqual([]);
   await control(page, 'settle', { id });
@@ -219,8 +214,8 @@ test('a reply that ends during a 20 s outage stays on screen, then shows whole a
   expect(await page.evaluate(() => [...new Set((window as Window & { __pfWrong?: string[] }).__pfWrong)]), 'what showed wrong meanwhile').toEqual([]);
 });
 
-// A lost connection is said once, by the connection bar at the top of the page: never again above the composer or in the
-// sidebar, whatever request met it (no answer, its time running out). A refusal the host answered stays where it happened.
+// Whatever request met the lost connection, only the connection bar says so. A refusal the host answered stays where it
+// happened.
 const networkWords = /主机请求超时或已取消|主机无响应|无法连接主机|主机服务暂时连不上|主机已断开/;
 const networkNotices = (page: Page) => page.getByRole('alert').filter({ hasText: networkWords });
 
@@ -228,7 +223,7 @@ test('offline, only the connection bar says so: no notice above the composer or 
   await page.clock.install();
   const { id } = await control(page, 'session', { name: '断网一处提示' }) as { id: string };
   await signIn(page);
-  // Signed in: the sidebar lists the session (its heading shows before the sign-in ends).
+  // Signed in once the sidebar lists the session: its heading shows before the sign-in ends.
   await expect(page.getByRole('button', { name: /^断网一处提示/ }).first()).toBeVisible();
   await control(page, 'network', { offline: true });
   const pane = await open(page, '断网一处提示');
@@ -239,7 +234,7 @@ test('offline, only the connection bar says so: no notice above the composer or 
   await pane.getByRole('textbox', { name: '消息', exact: true }).fill('断网时只提示一次');
   await pane.getByRole('button', { name: '发送', exact: true }).click();
   await expect(page.locator('.connection-bar')).toContainText('1 条消息待发送', { timeout: 10_000 });
-  // The sidebar's next read and the pane's retries meet the same outage meanwhile.
+  // The sidebar's next read and the pane's retries meet the same outage.
   await page.clock.runFor(4_000);
   await expect(networkNotices(page)).toHaveCount(0);
   await expect(pane.locator('.session-notice')).toHaveCount(0);
@@ -279,14 +274,13 @@ test('a refusal the host answered is still shown in place, and the connection ba
   await signIn(page);
   await control(page, 'refuse', { path: `/api/sessions/${id}`, status: 403, error: '主机不允许读取这个会话。' });
   const pane = await open(page, '主机拒绝');
-  // A first read that fails takes the thread's place, with the host's reason and its retry.
   await expect(pane.getByText(/主机不允许读取这个会话。/)).toBeVisible();
   await page.clock.runFor(3_500);
   await expect(page.locator('.connection-bar')).toHaveCount(0);
 });
 
-// A mobile link stalls for a few seconds and comes back: the short requests that waited go on late, the event stream
-// carries on, and the bar stays away while only short requests were down for less than 5 s.
+// The stalled short requests go on late and the event stream carries on; the bar stays away while only short requests
+// are down for less than 5 s.
 test('a 10 s stall that only short requests meet shows no connection bar, and the pane opened meanwhile loads once it passes', async ({ page }) => {
   test.setTimeout(90_000);
   // The host's page heartbeat and the short requests must use the same clock.

@@ -1,6 +1,3 @@
-// 运行态势: the numbers it can count — with the live view, the slots in use (an admin's) and the rate-limited jobs —,
-// one small line under a block naming those it cannot yet (no dashed cell each), 异常汇总, 需要关注 (one row per work item, the host's order) and 项目分布 — or, 只看我的,
-// my numbers and 我的执行.
 import type { ReactNode } from 'react';
 import type { AttentionRow, DashboardOverview, DashboardStatus, Row } from '@polyforge/contract';
 import { statusLabel, stepLabel } from '../labels.tsx';
@@ -11,21 +8,15 @@ import { ItemName, SettingsJump, Tag } from './parts.tsx';
 import { NoProjects } from './ProjectsPage.tsx';
 
 type Props = {
-  /**
-   * A phone: 只看我的's numbers and 需要关注's first ten — no line of numbers to come, no 我的执行
-   * (我的工单 lists them).
-   */
+  /** A phone: 只看我的's numbers and 需要关注's first ten; 我的工单 lists the rest. */
   phone?: boolean;
   overview: DashboardOverview;
-  /** The AIHub's name, as the page writes it. */
   aihub: string;
   now: number;
-  /** Shows 执行 at a status, narrowed by a 「仅看」 tag. */
   onActive: (status: DashboardStatus, tag?: ActiveTag) => void;
   onItem: (row: Row) => void;
 };
 
-/** One number of the grid: what was counted, a button to 执行 when `to` is given. */
 function Metric({ label, value, caption, to, tone }: {
   label: string; value: string; caption?: ReactNode; to?: () => void; tone?: 'amber' | 'red';
 }) {
@@ -37,18 +28,15 @@ function Metric({ label, value, caption, to, tone }: {
   </section>;
 }
 
-/** The numbers of a block that come with a later release: one small line under it, their reasons its title. */
 function LaterLine({ entries }: { entries: readonly (readonly [string, Later])[] }) {
   const line = laterLine(entries);
   return <p className="dash-later-line" title={line.reasons}>{line.text}</p>;
 }
 
-/** How many of 需要关注's rows a phone shows. */
 const phoneAttention = 10;
 
 const reasonTone = { stale: 'red', parked: 'red', throttled: 'red', paused: 'neutral' } as const;
 
-/** 需要关注: one row per work item with all its reasons. */
 function Attention({ overview, onItem, onMore, phone }: Pick<Props, 'overview' | 'onItem' | 'phone'> & { onMore: () => void }) {
   const { attentionTotal } = overview;
   const attention = phone ? overview.attention.slice(0, phoneAttention) : overview.attention;
@@ -66,7 +54,6 @@ function Attention({ overview, onItem, onMore, phone }: Pick<Props, 'overview' |
   </section>;
 }
 
-/** 项目分布: each readable project's running, queued and blocked work items, and whether this host maps it. */
 function Projects({ overview, aihub }: { overview: DashboardOverview; aihub: string }) {
   const names = overview.projects?.map(project => project.name) ?? Object.keys(overview.byProject);
   const project = (name: string) => overview.projects?.find(row => row.name === name);
@@ -91,7 +78,6 @@ function Projects({ overview, aihub }: { overview: DashboardOverview; aihub: str
   </section>;
 }
 
-/** 我的执行: my latest running, paused or blocked work items. */
 function Recent({ rows, now, onItem }: { rows: Row[]; now: number; onItem: (row: Row) => void }) {
   return <section className="dash-card" aria-labelledby="dash-recent">
     <h3 className="dash-card-head" id="dash-recent">我的执行（最近 {rows.length} 张）</h3>
@@ -118,7 +104,6 @@ export function OverviewPage({ phone = false, overview, aihub, now, onActive, on
         <Metric label="我的运行中" value={countText(counts.running, capped('running'))} caption="我提的、指派给我的、我的机器跑的"
           to={() => onActive('running')} />
         <Metric label="我的就绪" value={countText(counts.ready, capped('ready'))} caption="可执行、等待认领" to={() => onActive('ready')} />
-        {/* A phone's four: running, queued, lost and throttled; 搁置 · 暂停 is in 我的工单. */}
         {phone ? <>
           <Metric label="失联" value={countText(stale?.items.length)} tone={stale?.items.length ? 'red' : undefined}
             caption={stale ? '机器心跳超时的工单' : '仅 AIHub 管理员可见'}

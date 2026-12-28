@@ -5,7 +5,6 @@ import { formalOwner, type LocalAddress, type LocalRound, type Message, type Mes
 const titleChars = 80;
 export const notStarter = (cause?: unknown) => new PfError('AUTH-403', '只有发起这件事的会话能标「办完了」。', undefined, { cause });
 
-/** What the rounds read of the mailbox around the stored letters. */
 export type RoundPorts = {
   letters(): { address: LocalAddress; message: Message }[];
   state(address: LocalAddress, id: string): MessageState | undefined;
@@ -19,16 +18,16 @@ export type RoundPorts = {
   ended(message: Message, wi: string): boolean;
 };
 type Kept = { address: LocalAddress; message: Message };
-/** A letter in its round: `start` when the side that opened it wrote it, `depth` how many it answers down to the first. */
+/** `start`: the side that opened the round wrote it; `depth`: how many letters it answers down to the first. */
 type Placed = Kept & { root: string; start: boolean; depth: number };
 
-/** The matters between this host's sessions, ticket butlers and owner, joined by `replyTo`; no letter is stored for them. */
+/** Joined by `replyTo`; no letter is stored for them. */
 export function localRounds(ports: RoundPorts) {
   /** One writer or reader through its butler's generations. */
   const who = (address: string, message: Message) =>
     address.startsWith('butler:') ? message.workItem ?? message.ref?.wi ?? address : ports.ticket(address as LocalAddress) ?? address;
 
-  /** Every round's letters, by its first letter's id. */
+  /** By its first letter's id. */
   function collect(): Map<string, Placed[]> {
     const letters = new Map<string, Kept>();
     // A letter handed on stands in two boxes: the one it was handed to speaks for it.
@@ -53,7 +52,8 @@ export function localRounds(ports: RoundPorts) {
     for (const row of [...letters.values()].map(place).sort((a, b) =>
       a.message.at < b.message.at ? -1 : a.message.at > b.message.at ? 1 : a.depth - b.depth)) {
       const { message, root } = row, round = rounds.get(root) ?? [], writer = who(message.from, message);
-      // A writer goes on for the side it wrote for last; a new one speaks for the side opposite the letter it answers. AIHub's rule too.
+      // A writer goes on for the side it wrote for last; a new one speaks for the side opposite the letter it answers.
+      // AIHub's rule too.
       const last = round.findLast(earlier => who(earlier.message.from, earlier.message) === writer);
       const start = last ? last.start : !round.find(earlier => earlier.message.id === message.replyTo)?.start;
       rounds.set(root, [...round, { ...row, start }]);
@@ -79,7 +79,8 @@ export function localRounds(ports: RoundPorts) {
     }
     const reader = last.start ? sides.to! : sides.from!;
     const mark = ports.done(address, opening.id), arrived = ports.state(last.address, last.message.id);
-    // An answer the asking session got before it was gone waits for nobody; a question does until it is answered. AIHub's rule too.
+    // An answer the asking session got before it was gone waits for nobody; a question does until it is answered.
+    // AIHub's rule too.
     const taken = !last.start && last.address !== OwnerLocalAddress && arrived === 'delivered';
     const state: RoundState = mark === last.message.id || (mark === undefined && last.message.at < ports.since) ? 'done'
       : (reader.address === OwnerLocalAddress || reader.gone) && !taken ? 'pending'
@@ -91,7 +92,6 @@ export function localRounds(ports: RoundPorts) {
       writer: last.start ? 'from' : 'to' };
   }
 
-  /** The letters of the round a letter is in. */
   const lettersOf = (id: string) => [...collect().values()].find(rows => rows.some(row => row.message.id === id));
   return {
     list: () => [...collect().values()].map(view).sort((a, b) => a.lastAt < b.lastAt ? 1 : a.lastAt > b.lastAt ? -1 : 0),
@@ -100,7 +100,7 @@ export function localRounds(ports: RoundPorts) {
       return rows && { box: rows[0]!.address, round: view(rows), messages: rows.map(({ address, message }) =>
         ({ ...structuredClone(message), status: ports.state(address, message.id) ?? message.status })) };
     },
-    /** Who acts now for the side that a letter's writer wrote to. */
+    /** Who acts now for the side a letter's writer wrote to. */
     peer(id: string): RoundParty | undefined {
       const rows = lettersOf(id), letter = rows?.find(row => row.message.id === id);
       if (!rows || !letter) return;

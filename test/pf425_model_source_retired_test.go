@@ -1,4 +1,4 @@
-// carries: apps/station/src/engine/projects.ts, packages/hub/src/config/*, packages/settings/src/config/*, packages/workspace/src/config/*, packages/host/src/verbs/doctor/ladder.ts
+// carries: packages/execution/src/station/projects.ts, packages/hub/src/config/*, packages/settings/src/config/*, packages/workspace/src/service/workspace-settings.ts, packages/host/src/verbs/doctor/ladder.ts
 package test
 
 // Named hubs use the host harness both at startup and when added live.
@@ -43,8 +43,7 @@ func modelSourceHost(t *testing.T) (*w348Host, *v1Install, string, string) {
 
 func finishModelProbe(t *testing.T, h *w348Host, alpha *v1Install, wi string) {
 	t.Helper()
-	// Run the first session through the operator surface; the ticket
-	// butler must observe the hand-off and complete the remaining work.
+	// The operator starts the first session; the ticket's butler must notice the hand-off and complete the remaining work.
 	deadline := time.Now().Add(60 * time.Second)
 	for _, args := range [][]string{{"run", "start", wi}, {"agent", "start", "--role", "step", wi, "fix"}} {
 		if out, code := h.pf("", append([]string{"--profile", "alpha"}, args...)...); code != 0 {

@@ -17,7 +17,8 @@ const groupsEndpoint = '/api/team-groups';
 const imagesEndpoint = '/api/team-message-images';
 const zhouId = 'team/zhou #1';
 const owner = 'target-me';
-// The App's sessions run in /fixture/work: that workspace maps two Cells. A test may add `other`, which maps public too.
+// The App's sessions run in /fixture/work: that workspace maps two Cells. A test may add `other`, which maps public
+// too.
 const home = '/fixture/work';
 const other = '/fixture/other';
 const workspaceIndex = { root: '/workspace', hostRoot: null, unregistered: [], cells: [], workspaces: [
@@ -109,7 +110,7 @@ function round(id: string, from: AgentParty, to: AgentParty, state: AgentRound['
   const rows = letters.map(([writer, text, time], n) => ({ id: `${id}-${n + 1}`, from: writer, text, at: time }));
   return { id, title: rows[0]!.text.split('\n')[0]!, from, to, state, lastId: rows.at(-1)!.id, lastAt: rows.at(-1)!.at, letters: rows, ...extra };
 }
-/** The four groups of the design's sample page, Pi 历史 and Claude 历史 being sessions of this host. */
+/** The four groups of agents' rounds, Pi 历史 and Claude 历史 being sessions of this host. */
 function sampleRounds(): Round[] {
   const main = named('Pi 历史', 'seed-pi'), docs = named('Claude 历史', 'seed-claude'), zhang = theirs('张三', '登录改造'), li = theirs('李四', '环境');
   const day = (n: number, time = '10:00') => new Date(Date.parse(at(time)) - n * 86_400_000).toISOString();
@@ -388,7 +389,6 @@ test('same-origin cookie inbox, unread counts, direct replies, and group convers
   expect(index.find(item => item.id === zhouId)!.unread).toBe(0);
   expect(reads()).toEqual([['POST', `${endpoint}/${encodeURIComponent(zhouId)}/read`, { seq: threads.get(zhouId)!.length }]]);
   await expect(row(page, '周遥')).toHaveAttribute('aria-pressed', 'true');
-  // The selected contact keeps its selected look under the pointer.
   const background = () => row(page, '周遥').evaluate(element => getComputedStyle(element).backgroundColor);
   const selected = await background();
   await row(page, '周遥').hover();
@@ -410,14 +410,13 @@ test('same-origin cookie inbox, unread counts, direct replies, and group convers
   await expect(thread(page).locator('.team-messages-thread-head')).toContainText('3 人');
   await expect(thread(page).getByRole('listitem').locator('.team-messages-meta strong')).toHaveText(['周遥']);
   await expect(reply(page, '首期评审组')).toBeVisible();
-  // Only its creator deletes a group.
   await expect(thread(page).getByRole('button', { name: '删群', exact: true })).toHaveCount(0);
   await expect(toggle(page).getByTitle('1 条未读', { exact: true })).toHaveCount(0);
 
   await openRow(page, '何澄');
   // New unread messages arrive upstream: the count shown is the workstation's, not a local estimate.
   index.find(item => item.id === zhouId)!.unread = 3;
-  // An icon: its tooltip says 「刷新」, the whole its accessible name (UI-COPY R2).
+  // The tooltip says 「刷新」, the accessible name the whole.
   await expect(panel(page).getByRole('button', { name: '刷新团队消息', exact: true })).toHaveAttribute('title', '刷新');
   await panel(page).getByRole('button', { name: '刷新团队消息', exact: true }).click();
   await expect(toggle(page)).toHaveAccessibleDescription('3 条未读');
@@ -555,7 +554,7 @@ test('late history and send results stay with their conversation and connection'
   await reply(page, '陈嘉').fill('旧连接在途消息');
   await thread(page).getByRole('button', { name: '发送', exact: true }).click();
   await expect.poll(posts).toHaveLength(2);
-  // Signing out is on Settings → 主机 (the station menu lists workstations only).
+  // Signing out is on Settings → 主机; the station menu lists workstations only.
   await page.getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   await goToSettings(page, '此主机');
@@ -612,7 +611,7 @@ test('unavailable and empty responses show distinct states', async ({ page }) =>
 
 const groupList = (page: Page) => panel(page).getByRole('region', { name: '群聊', exact: true });
 
-// On a 普通屏, the design's values through ./screens.ts (it shows them at 13/12).
+// The design's values go through ./screens.ts: a 普通屏 shows them at 13/12.
 test.describe(`on a ${screens[0].name}`, () => {
   const [screen] = screens;
   test.use({ deviceScaleFactor: screen.deviceScaleFactor });
@@ -622,8 +621,8 @@ test.describe(`on a ${screens[0].name}`, () => {
     await groupList(page).getByRole('button', { name: '建群', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: '建群' });
     const create = dialog.getByRole('button', { name: '建群', exact: true });
-    // Mounted inside the 13px side panel, the dialog keeps ui/Dialog's look: 14px base, a 14px title and the 12px band
-    // padding, not the panel's 13px text or its --shell-tabs-height head.
+    // Mounted inside the 13 px side panel, the dialog keeps ui/Dialog's look: 14 px base, a 14 px title and the 12 px
+    // band padding, not the panel's 13 px text or its --shell-tabs-height head.
     await expect(dialog).toHaveCSS('font-size', fontSize(screen, 14));
     const head = dialog.locator('.desktop-dialog-head');
     await expect(head.getByRole('heading', { name: '建群', exact: true })).toHaveCSS('font-size', fontSize(screen, 14));
@@ -651,7 +650,6 @@ test.describe(`on a ${screens[0].name}`, () => {
     await thread(page).getByRole('button', { name: '删群', exact: true }).click();
     const confirm = page.getByRole('dialog', { name: '删除群「发布小组」？' });
     await expect(confirm).toHaveAccessibleDescription('群内全部消息将一并删除，所有成员都看不到。');
-    // A delete confirms in red, as every delete or remove confirmation does.
     await expect(confirm.getByRole('button', { name: '确认删群', exact: true })).toHaveAttribute('data-kind', 'danger');
     await confirm.getByRole('button', { name: '确认删群', exact: true }).click();
     await expect(confirm).toBeHidden();
@@ -709,7 +707,6 @@ test('建群 and 删群 close on ×, Esc or 取消 while they run: the write fin
   await expect(thread(page).getByRole('heading', { name: '周遥', exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('client-team-group-create-closed.png') });
 
-  // 取消 while another create runs: the same.
   await groupList(page).getByRole('button', { name: '建群', exact: true }).click();
   await dialog.getByRole('textbox', { name: '群名' }).fill('评审二组');
   await dialog.getByRole('checkbox', { name: '陈嘉' }).check();
@@ -766,7 +763,7 @@ test('two workspaces on one AIHub list it once, without a workspace name; one ap
   await reply(page, '周遥').fill('多一个工作空间前的草稿');
   // A workspace added elsewhere: the shell reads the index again and the panel follows it in place.
   workspaceIndex.workspaces.push({ path: other, name: 'other', bindings: [{ profile: 'public', projects: ['web'] }, { profile: 'third', projects: ['x'] }] });
-  // The list rereads by a wheel pulled past its top (the station menu has no refresh item).
+  // The list rereads by a wheel pulled past its top.
   const list = page.getByLabel('会话列表', { exact: true });
   await list.evaluate(el => { el.scrollTop = 0; });
   await list.hover();
@@ -906,8 +903,8 @@ test('the reply box continues a Markdown list on Enter and an empty item ends it
   expect(posts()).toEqual([]);
 });
 
-// One row at the top (the tabs, 团队's AIHub, 刷新, ×), and nothing in it moves when the tab changes; on a
-// phone (390, 360 px) and in the narrowest and the widest panel too, nothing running past the panel.
+// One row at the top (the tabs, 团队's AIHub, 刷新, ×), and nothing in it moves when the tab changes; nothing runs past the
+// panel at a phone's width or in the narrowest and the widest panel.
 for (const [name, width, panelWidth] of [['desktop', 1440], ['narrowest', 1440, 'Home'], ['widest', 1440, 'End'],
   ['390', 390], ['360', 360]] as const) {
   test(`the head is one row and stays put when the tab changes (${name})`, async ({ page }, testInfo) => {
@@ -1055,7 +1052,7 @@ test.describe('on a phone', () => {
   });
 });
 
-/** Plays the page going to the background (`hidden`) or coming back (`visible`), as the browser reports it. */
+/** As the browser reports it. */
 async function setVisibility(page: Page, state: 'hidden' | 'visible') {
   await page.evaluate(value => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => value });
@@ -1064,7 +1061,7 @@ async function setVisibility(page: Page, state: 'hidden' | 'visible') {
   }, state);
 }
 
-// CU10: a hidden page polls nothing; shown again, it reads at once instead of waiting for the next 15 s.
+// A hidden page polls nothing; shown again, it reads at once instead of waiting for the next 15 s.
 test('a hidden page does not read the inbox; shown again, it reads at once', async ({ page }) => {
   await page.clock.install();
   await page.reload();
@@ -1239,15 +1236,14 @@ test('group members: an AIHub too old to take one out says so, and the list stay
   await expect(members(page).getByRole('region', { name: '群成员' }).getByRole('listitem')).toHaveCount(3);
 });
 
-// ---- 「@AI」 --------------------------------------------------------------------
+// 「@AI」
 
-/** The host tells the page that a draft changed. */
 async function changed(page: Page, change: () => void) {
   change();
   replies.sort((a, b) => b.changedAt.localeCompare(a.changedAt));
   expect((await page.request.post(`${origin}/__fixture/publish`, { data: { topic: 'drafts', kind: 'draft.changed' } })).ok()).toBe(true);
 }
-/** A session hands its text in (`pf msg draft`). */
+/** A session hands its text in with `pf msg draft`. */
 const writes = (page: Page, text: string, draft = replies[0]!) =>
   changed(page, () => { Object.assign(draft, { state: 'written', text, changedAt: new Date().toISOString() }); });
 async function openChat(page: Page, name = '周遥') {
@@ -1328,7 +1324,6 @@ test('ask AI: several messages are picked in the chat and go along in its order;
   await expect(reply(page, '周遥')).toBeVisible();
   await expect(thread(page).getByRole('checkbox')).toHaveCount(0);
   expect(handovers().at(-1)).toMatchObject({ session: 'seed-claude', messages: [{ id: 'zhou-1', from: '周遥' }, { id: 'zhou-3', from: '我' }] });
-  // 取消 goes back to writing.
   await bubble(page, original).getByRole('button', { name: '@AI', exact: true }).click();
   await picker(page).getByRole('button', { name: '再选几条', exact: true }).click();
   await thread(page).getByRole('button', { name: '取消', exact: true }).click();
@@ -1686,7 +1681,6 @@ test('ask AI: the sessions open at the button, not over a dimmed page; Esc and a
   await standsAt(page, picker(page), first);
   await expect(page.locator('dialog[open]')).toHaveCount(0);
   await expect(picker(page).getByRole('searchbox')).toHaveCount(0);
-  // One line of name, one of workspace and time.
   await expect(picker(page).getByRole('button', { name: /^Pi 历史/ })).toHaveText(/^Pi 历史fixture · [^·]+$/);
   await picker(page).press('Escape');
   await expect(picker(page)).toHaveCount(0);
@@ -1696,14 +1690,12 @@ test('ask AI: the sessions open at the button, not over a dimmed page; Esc and a
   await thread(page).getByRole('heading', { name: '周遥', exact: true }).click();
   await expect(picker(page)).toHaveCount(0);
   await expect(first).toBeFocused();
-  // Its own button closes it too, another message's opens it there.
   await first.click();
   await first.click();
   await expect(picker(page)).toHaveCount(0);
   await last.click();
   await first.click();
   await standsAt(page, picker(page), first);
-  // Up and down go through the choices, Enter takes one.
   await expect(picker(page).getByRole('textbox', { name: '想怎么处理', exact: true })).toBeFocused();
   await page.keyboard.press('ArrowUp');
   await expect(picker(page).getByRole('button', { name: '新建会话', exact: true })).toBeFocused();
@@ -1826,7 +1818,6 @@ for (const [width, height] of [[667, 220], [360, 380]] as const) test.describe(`
     expect(box.y).toBeGreaterThanOrEqual(8);
     expect(box.y + box.height).toBeLessThanOrEqual(height - 8 + .5);
     expect((await list.boundingBox())!.height).toBeGreaterThanOrEqual(80);
-    // A finger scrolls the popover, then its list.
     const last = list.getByRole('button').last(), start = picker(page).getByRole('button', { name: '新建会话', exact: true });
     for (const target of [last, start]) {
       await target.scrollIntoViewIfNeeded();
@@ -1851,7 +1842,6 @@ for (const width of [390, 360]) test.describe(`contacts at ${width}`, () => {
       .filter(item => item.checkVisibility() && item.scrollWidth > item.clientWidth + 1).map(item => item.textContent))).toEqual([]);
     await expect(contacts.getByRole('button', { name: '建群', exact: true })).toBeInViewport({ ratio: 1 });
     expect(await fitsScreen(page)).toEqual([]);
-    // Dragged as narrow as it goes, its words still stand on one line each.
     await panel(page).getByRole('separator', { name: '调整联系人列表宽度', exact: true }).press('Home');
     await expect.poll(async () => (await contacts.boundingBox())!.width).toBeLessThan(96);
     expect(await contacts.evaluate(node => [...node.querySelectorAll('h3, .team-messages-list-head button')].map(item => {
@@ -1859,7 +1849,6 @@ for (const width of [390, 360]) test.describe(`contacts at ${width}`, () => {
       range.selectNodeContents(item);
       return [item.textContent, new Set([...range.getClientRects()].map(line => Math.round(line.top))).size];
     }))).toEqual([['联系人', 1], ['单聊', 1], ['项目', 1], ['群聊', 1], ['建群', 1]]);
-    // The panel's two pages under Agent stay as they are.
     await agentTab(page).click();
     expect((await agentList(page).boundingBox())!.width).toBeGreaterThan(width - 4);
   });
@@ -1881,7 +1870,7 @@ test('drafts in the agent index: 本机 has those that are not sent, 写好了�
     .toEqual(['和张三的聊天 → Pi 历史', '处理中', '和李四的聊天 → Pi 历史', '写好了，没发']);
   await expect(roundRow(page, '测试环境周四').locator('.agent-round-state')).toHaveAttribute('data-asks');
   await expect(roundRow(page, '旧字段可以保留').locator('.agent-round-state')).not.toHaveAttribute('data-asks');
-  // They wait in 本机 and count as nothing unread.
+  // The drafts wait in 本机 and count as nothing unread.
   await expect(agentTab(page)).toHaveAccessibleDescription('4 条未读');
   await groupHead(page, '已归档').click();
   await expect(roundRow(page, '联调定周四')).toContainText('已发送');
@@ -1922,7 +1911,7 @@ async function openAgent(page: Page, sample = sampleRounds()) {
   await expect(agentList(page).getByRole('heading').first()).toBeVisible();
 }
 const texts = (target: ReturnType<Page['locator']>) => target.evaluateAll(nodes => nodes.map(node => node.textContent));
-/** A session's message box; the pane it opens in is the page's only one. */
+/** The pane the session opens in is the page's only one. */
 const messageBox = (page: Page) => selectedPane(page).getByRole('textbox', { name: '消息', exact: true });
 
 test('agent index: the four groups in order with their counts, who wrote whom and how each stands, the latest first', async ({ page }) => {
@@ -1969,7 +1958,6 @@ test('agent index: every group folds with its count left, only 已归档 at firs
   await agentTab(page).click();
   await expect(roundRows(page, '已归档')).toHaveCount(1);
   expect(await open()).toEqual({ 待处理: 'false', 其他主机: 'true', 本机: 'false', 已归档: 'true' });
-  // The head of the group on screen stays at the top while its rows scroll by.
   await page.setViewportSize({ width: 1440, height: 480 });
   await groupHead(page, '本机').click();
   await expect(roundRows(page, '本机')).toHaveCount(10);
@@ -2049,7 +2037,7 @@ test('agent index: a deleted session is named, its letters go along to a new ses
   await expect(messageBox(page)).toBeFocused();
 });
 
-/** Gives the open round to a session of this host. */
+/** To a session of this host. */
 async function giveTo(page: Page, name: RegExp, button = '选会话处理') {
   const pressed = openRound(page).getByRole('button', { name: button, exact: true }), chooser = page.getByRole('dialog', { name: '用哪个会话处理？', exact: true });
   await pressed.click();
@@ -2068,10 +2056,10 @@ test('agent index: a round given to a session says so and counts as unread no mo
   const state = roundRow(page, '联调脚本报 401').locator('.agent-round-state');
   await expect(state).toHaveText('已交给「Pi 历史」');
   await expect(state).not.toHaveAttribute('data-asks');
-  // However long that is, the title above keeps its room.
+  // However long the state is, the title above keeps its room.
   const titleWidth = async (title: string) => (await roundRow(page, title).locator('strong').boundingBox())!.width;
   expect(Math.abs(await titleWidth('联调脚本报 401') - await titleWidth('第 2 块要改数据库字段'))).toBeLessThanOrEqual(1);
-  // It stands in its group, the others still ask.
+  // The round stays in its group; the others still ask.
   await expect(groupHead(page, '待处理')).toHaveText('待处理3');
   await expect(roundRow(page, '第 2 块要改数据库字段').locator('.agent-round-state')).toHaveText('待处理');
   await expect(agentTab(page)).toHaveAccessibleDescription('3 条未读');
@@ -2210,7 +2198,6 @@ test('agent index: the open round follows what happens to it while its groups ar
   await refresh();
   await expect(parties).toHaveText('张三的「登录改造」 → Pi 历史办完了');
   await expect(openRound(page).getByRole('button', { name: '还没完', exact: true })).toBeVisible();
-  // Marked here it says so too.
   await roundRow(page, '先做第 1、3 块').click();
   await openRound(page).getByRole('button', { name: '办完了', exact: true }).click();
   await expect(parties).toHaveText('Pi 历史 → #640 的票管家办完了');
@@ -2465,7 +2452,7 @@ for (const kind of ['chat', 'letter'] as const) {
   });
 }
 
-/** Opens a chat, or a round of letters, of these texts; its bubbles. */
+/** Opens a chat, or a round of letters, of these texts; returns its bubbles. */
 async function openTexts(page: Page, kind: 'chat' | 'letter', texts: string[]) {
   threads.set(zhouId, texts.map((text, n) => message(`text-${n}`, text, `09:${10 + n}`)));
   rounds = [round('msg-texts', named('Pi 历史', 'seed-pi'), butler640, 'answered', texts.map((text, n) => [butler640, text, at(`09:${10 + n}`)]))];
@@ -2489,7 +2476,6 @@ test('Markdown: a message loses no word its writer meant as plain text', async (
   expect(await lines(items.nth(1))).toEqual(['[设计稿]: https://example.com/a']);
   expect(await lines(items.nth(2))).toEqual(['[注意]: 明天上线', '[负责人]: 陈嘉']);
   expect(await lines(items.nth(3))).toEqual(['[^2]: 没有人引用的注']);
-  // What is referred to still works.
   await expect(items.nth(4).getByRole('link', { name: '文档', exact: true })).toHaveAttribute('href', 'https://example.com/d');
   await expect(items.nth(4).getByText('说明在这里')).toHaveCount(1);
   expect(await items.nth(5).locator('li').evaluateAll(nodes => nodes.map(node => (node as HTMLLIElement).value))).toEqual([1, 3, 1, 5, 4]);
@@ -2657,7 +2643,10 @@ const waitingNames = (page: Page) => waiting(page).locator('.attachment-list-nam
 /** What the picker says: why no image can be added, that one is read, or what went wrong. */
 const pickerNote = (page: Page) => thread(page).locator('.team-messages-picker-note');
 type File = { name: string; bytes: Buffer; type?: string };
-/** Ctrl+V with files on the clipboard, and words beside them if `text` says so; whether the box is left to paste the words. */
+/**
+ * Ctrl+V with files on the clipboard, and words beside them if `text` says so. Returns whether the box is left to paste
+ * the words.
+ */
 const paste = (box: Locator, file: File, text?: string) => box.evaluate((element, { name, type, base64, text }) => {
   const clipboardData = new DataTransfer();
   clipboardData.items.add(new File([Uint8Array.from(atob(base64), char => char.charCodeAt(0))], name, { type }));
@@ -2725,7 +2714,6 @@ test('images: a message may be images alone: no words stand in the chat, 「[图
   await expect(row(page, '周遥')).toContainText('你：[图片]');
   await sent.getByRole('button', { name: '引用', exact: true }).click();
   await expect(thread(page).getByText('引用 你：[图片]', { exact: true })).toBeVisible();
-  // A click shows it large; Esc closes it.
   await imagesOf(sent).getByRole('button', { name: /图片 1$/ }).first().click();
   const zoom = page.getByRole('dialog', { name: '图片预览：图片 1', exact: true });
   await expect(zoom).toBeVisible();
@@ -2921,7 +2909,6 @@ test('images: 删除 stays off a picture until the pointer or the keyboard is on
   await shown('0', '0');
   await zoom.hover();
   await shown('1', '0');
-  // Zoomed by the pointer, and closed: nothing stays over the picture.
   await zoom.click();
   await page.getByRole('dialog', { name: '图片预览：图片 1', exact: true }).getByRole('button', { name: /^关闭/ }).click();
   await reply(page, '周遥').hover();

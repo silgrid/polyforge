@@ -1,7 +1,5 @@
-// The 调试 panel's pure part (client README「调试面板」): the host's answer read field by field,
-// the poll's state, the issues and the verdict, the connection table and the copy. No DOM, no clock of its own: the
-// panel (DebugPanel.tsx) passes what it read and when. The page's own times are on the browser's clock; the host's are
-// read on the host's clock (its `now` plus the time since the answer came), never compared with the browser's.
+// The 调试 panel's pure part: no DOM, no clock of its own. The page's times are on the browser's clock; the host's are read
+// on the host's clock (its `now` plus the time since the answer came), never compared with the browser's.
 import { candidateHarnesses, debugSnapshotVersion, hostHolds } from '@polyforge/contract';
 import type { DebugHolds, DebugSessionRow, DebugSnapshot, DebugStream } from '@polyforge/contract';
 import type { ConnectionSource } from '@polyforge/ui/kit/browser';
@@ -12,7 +10,7 @@ import { formatBytes, formatDuration } from '@polyforge/ui/kit/browser';
 export const debugTickMs = 1_000;
 export const debugPollMs = 2_000;
 export const debugPollTimeoutMs = 5_000;
-/** One page stream's channels of each kind (station/src/event-stream.ts maxStreamWatches, maxStreamTerminals). */
+/** Must agree with station/src/event-stream.ts maxStreamWatches and maxStreamTerminals. */
 export const streamChannels = { watches: 16, terminals: 4 };
 const occupiedMs = 1_000;
 const stuckMs = 25_000;
@@ -24,8 +22,6 @@ const slowStartMs = 30_000;
 const waitingMs = 30_000;
 const killedWindowMs = 10 * 60_000;
 const sampleCount = 30;
-
-// ---- The host's answer ----
 
 const time = epochMs;
 const timeOrNull = (value: unknown): value is number | null => value === null || epochMs(value);
@@ -63,7 +59,6 @@ function sessionRow(value: unknown): DebugSessionRow | undefined {
 
 const writeRoute = /^\/api(?:\/(?:[a-z][a-z0-9-]{0,31}|:id)){0,2}$|^other$/;
 
-/** The host-wide holds: the write requests in flight and each job's flag. */
 function holds(value: unknown): DebugHolds | undefined {
   if (!isRecord(value) || !isRecord(value.writes) || !isCount(value.writes.count)) return;
   const { oldest } = value.writes;
@@ -75,10 +70,7 @@ function holds(value: unknown): DebugHolds | undefined {
     ...Object.fromEntries(flags.map(name => [name, value[name] as boolean])) } as DebugHolds;
 }
 
-/**
- * The host's answer as the snapshot it should be, rebuilt field by field (a field the host adds later is dropped, so it
- * never reaches the copy); null for anything else.
- */
+/** Rebuilt field by field: a field the host adds later is dropped, so it never reaches the copy; null for anything else. */
 export function parseDebugSnapshot(value: unknown): DebugSnapshot | null {
   if (!isRecord(value) || value.version !== debugSnapshotVersion || !time(value.now)) return null;
   const { service, streams, terminals, sessions } = value;
@@ -104,16 +96,13 @@ export function parseDebugSnapshot(value: unknown): DebugSnapshot | null {
   };
 }
 
-// ---- The poll ----
-
 export type PollFailure = { kind: 'timeout' | 'login' | 'http' | 'network' | 'invalid'; status: number | null; at: number };
-/** One poll's round trip; a failed one is drawn at full height (the 5 s timeout). */
+/** A failed one is drawn at full height (the 5 s timeout). */
 export type PollSample = { ms: number; failed: boolean };
 
-/** What the panel's polls learnt: the last good answer, the newest failure (until an answer), the one under way. */
 export type ServerReading = {
   snapshot: DebugSnapshot | null;
-  /** When the last good answer came, its round trip, and the stream its request named. */
+  /** `sentStream`: the stream its request named. */
   receivedAt: number | null; roundTripMs: number | null; sentStream: string | null;
   failure: PollFailure | null;
   inFlightSince: number | null;
@@ -149,36 +138,28 @@ export function pollFailed(reading: ServerReading, failure: PollFailure, roundTr
   };
 }
 
-// ---- The page's surroundings ----
-
 export type PageShell = 'browser' | 'mac-app' | 'android';
 export type PageEnv = { shell: PageShell; protocol: string | null; scheme: 'https' | 'http'; loopback: boolean };
 
 export const loopbackHost = (hostname: string) => ['127.0.0.1', 'localhost', '::1', '[::1]'].includes(hostname);
 
-/**
- * The page's wiring this panel reads against: HTTP/1.1's connections per origin, when the connection bar shows a drop,
- * the event stream's heartbeat and idle timeout, and how the page's protocol is read — the desktop shell's own settings
- * (connection-bar-state.ts, the page stream), injected by the composition that mounts the panel.
- */
+/** The desktop shell's own settings (connection-bar-state.ts, the page stream), injected by the composition. */
 export type DebugWiring = {
   http1Connections: number;
   /** The connection bar shows a drop after this long down. */
   linkDownAfterMs: number;
   hostHeartbeatMs: number;
   idleTimeoutMs: number;
-  /** The protocol the page loaded over (connection-bar-state.ts). */
   protocolOf: (navigation: string | undefined, locationProtocol: string) => string | null;
 };
 
-/** The connection bar's state, its start on the browser's epoch clock; its first cause's words are never read. */
+/** `since` is on the browser's epoch clock; the first cause's words are never read. */
 export type ConnectionView = { down: boolean; since: number; sources: ConnectionSource[]; pending: number };
 
 export type DebugInput = { page: PageDebug; env: PageEnv; connection: ConnectionView; server: ServerReading; wiring: DebugWiring };
 
 export type StreamState = 'none' | 'connecting' | 'connected' | 'retrying';
 
-/** The page's event stream: not opened (nothing needs it), connecting, connected, or lost and waiting to reopen. */
 export function streamState(page: PageDebug): StreamState {
   const live = page.stream && !page.stream.ended ? page.stream : undefined;
   if (page.workstation?.streamDown && !page.workstation.hasStream) return 'retrying';
@@ -188,25 +169,24 @@ export function streamState(page: PageDebug): StreamState {
 
 const connectedStream = (page: PageDebug) => page.stream && !page.stream.ended && page.stream.id !== null ? page.stream : undefined;
 
-/** The host's time now: its `now` plus what passed on the browser's clock since the answer came. */
 export function hostNow(server: ServerReading, localNow: number): number | null {
   return server.snapshot && server.receivedAt !== null ? server.snapshot.now + Math.max(0, localNow - server.receivedAt) : null;
 }
 
-/** When the last good answer's request left (received − round trip): the cross-checks judge only facts older than it. */
+/** When the last good answer's request left: the cross-checks judge only facts older than it. */
 const sentAt = (server: ServerReading) => server.receivedAt !== null && server.roundTripMs !== null ? server.receivedAt - server.roundTripMs : null;
 
 export type PoolCount = {
   /** This login's streams on the host (or, without an answer lately, this page's own connected one). */
   streams: number;
-  /** This page's requests waiting 1 s or more. */
+  /** Waiting 1 s or more. */
   requests: number;
   /** The panel's poll waiting 1 s or more. */
   poll: number;
   total: number;
 };
 
-/** What this browser holds of HTTP/1.1's six connections to this host, at least; null on another protocol. */
+/** At least what this browser holds of HTTP/1.1's six connections to this host; null on another protocol. */
 export function poolCount({ page, env, server }: DebugInput): PoolCount | null {
   if (env.protocol !== 'http/1.1') return null;
   const streams = server.snapshot && !server.failure ? server.snapshot.streams.mine.length : connectedStream(page) ? 1 : 0;
@@ -214,8 +194,6 @@ export function poolCount({ page, env, server }: DebugInput): PoolCount | null {
   const poll = server.inFlightSince !== null && page.at - server.inFlightSince >= occupiedMs ? 1 : 0;
   return { streams, requests, poll, total: streams + requests + poll };
 }
-
-// ---- Issues and the verdict ----
 
 export type IssueId =
   | 'poll-timeout' | 'poll-slow' | 'poll-login' | 'poll-http' | 'poll-network' | 'poll-invalid' | 'pool' | 'requests-stuck' | 'link-down'
@@ -227,19 +205,14 @@ export const sourceLabels: Record<ConnectionSource, string> = {
   stream: '事件流', request: '短请求', session: '会话', terminal: '终端', shell: '应用外壳', browser: '网络',
 };
 export const routeLabel = (route: string) => route === 'other' ? '其他路径' : route;
-/** A span of time before now, as the panel writes it: `formatDuration(ms)` + 前. */
 export const ago = (ms: number) => `${formatDuration(ms)}前`;
 
-/** Names joined: at most three, then how many more. */
 function joined(items: string[]): string {
   const shown = items.slice(0, 3).map(item => `「${item}」`).join('、');
   return items.length > 3 ? `${shown} 等 ${items.length} 个` : shown;
 }
 
-/**
- * The issues now, errors first, then warnings, each in this order. `name` gives a session's name: the sidebar's title on
- * the screen, its id in the copy.
- */
+/** `name` gives a session's name: the sidebar's title on the screen, its id in the copy. */
 export function debugIssues(input: DebugInput, name: (id: string) => string): DebugIssue[] {
   const { page, connection, server, wiring } = input;
   const http1Connections = wiring.http1Connections;
@@ -336,7 +309,6 @@ export function debugIssues(input: DebugInput, name: (id: string) => string): De
 
 export type DebugVerdict = { kind: 'reading' | 'hidden' | 'issues' | 'waiting' | 'ok'; tone: 'dim' | 'ok' | 'warning' | 'error'; count: number; text: string };
 
-/** The header's one word: reading, paused, the number of issues, waiting for the host, or 正常. */
 export function debugVerdict(input: DebugInput | null, issues: readonly DebugIssue[]): DebugVerdict {
   if (!input) return { kind: 'reading', tone: 'dim', count: 0, text: '正在读取…' };
   if (input.page.visibility.hidden) return { kind: 'hidden', tone: 'dim', count: 0, text: '已暂停（页面隐藏）' };
@@ -347,9 +319,6 @@ export function debugVerdict(input: DebugInput | null, issues: readonly DebugIss
   return { kind: 'ok', tone: 'ok', count: 0, text: '正常' };
 }
 
-// ---- The copy ----
-
-/** The median and the longest of the round trips; null without one. */
 export function roundTrips(samples: readonly number[]): { p50Ms: number; maxMs: number } | null {
   if (!samples.length) return null;
   const sorted = [...samples].sort((a, b) => a - b);
@@ -357,9 +326,8 @@ export function roundTrips(samples: readonly number[]): { p50Ms: number; maxMs: 
 }
 
 /**
- * 「复制 JSON」: what the panel shows, as data, safe by construction — the host's answer as parseDebugSnapshot rebuilt it,
- * the page's routes to their first /api/ segment, sessions by id (the issues' words too), no title, no stream id, no
- * address, no error's own words. `versions`: only those the page already read.
+ * Safe to paste in public: sessions by id (the issues' words too), no title, no stream id, no address, no error's own words;
+ * the page's routes to their first /api/ segment. `versions`: only those the page already read.
  */
 export function copyJson(input: DebugInput, versions: { client?: string; host?: string }, copiedAt: number) {
   const { page, env, connection, server } = input;

@@ -1,12 +1,5 @@
 package server
 
-// w286_summary_gzip_test.go: a work-item list over a slow
-// link. GET /api/v1/work-items/summary answers the list's own rows — the
-// same filters, gate, order and limit — cut to api.WorkItemSummary, with
-// content_facts in place of the content; every /api/v1/ answer is gzip
-// compressed for a client that accepts it once the body reaches 1 KiB,
-// while the inbox long-poll, flushed streams and non-text answers never are.
-
 import (
 	"bytes"
 	"compress/gzip"
@@ -22,7 +15,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// w286CreateWI creates one work item in alpha over HTTP and answers its id.
 func w286CreateWI(t *testing.T, e *srvEnv, body map[string]any) string {
 	t.Helper()
 	body["project"] = "alpha"
@@ -35,8 +27,7 @@ func w286CreateWI(t *testing.T, e *srvEnv, body map[string]any) string {
 	return wi.ID
 }
 
-// w286Raw performs one GET with the given Accept-Encoding through a
-// transport that never decompresses, so the wire answer is what is read.
+// w286Raw's transport never decompresses, so the wire answer is what is read.
 func w286Raw(t *testing.T, e *srvEnv, path, key, acceptEncoding string) (*http.Response, []byte) {
 	t.Helper()
 	req, err := http.NewRequest("GET", e.ts.URL+path, nil)
@@ -75,10 +66,6 @@ func w286Gunzip(t *testing.T, raw []byte) []byte {
 	return out
 }
 
-// TestSummaryListRows: the summary list answers the full list's rows
-// (same ids, same order, the filters and the read gate applied alike),
-// each carrying exactly the summary keys — never content, attrs, labels
-// or comments — and content_facts matching the content.
 func TestSummaryListRows(t *testing.T) {
 	e := newSrvEnv(t)
 	const marked = "## 验收\n\n- AC1 the list answers\n\n## 分析\n\nthe draft\n"
@@ -161,7 +148,6 @@ func TestSummaryListRows(t *testing.T) {
 		t.Fatalf("blocker row: %+v", byID[blocker])
 	}
 
-	// The list's filters and read gate hold alike.
 	var filtered struct {
 		Items []api.WorkItemSummary `json:"items"`
 	}
@@ -182,9 +168,6 @@ func TestSummaryListRows(t *testing.T) {
 	}
 }
 
-// TestSummaryChildCount: each summary row carries how many work items
-// name it their parent — of any status, a detached child uncounted
-// — and a row without children carries 0, on every page.
 func TestSummaryChildCount(t *testing.T) {
 	e := newSrvEnv(t)
 	epic := w286CreateWI(t, e, map[string]any{"goal": "registration parent"})
@@ -222,15 +205,12 @@ func TestSummaryChildCount(t *testing.T) {
 			break
 		}
 	}
-	// the canceled child still counts; the detached one does not
+	// a canceled child counts; a detached one does not
 	if counts[epic] != 2 || counts[bound] != 1 || counts[plain] != 0 || counts[children[2]] != 0 || len(counts) != 7 {
 		t.Fatalf("child counts = %v (epic %s, bound %s, plain %s)", counts, epic, bound, plain)
 	}
 }
 
-// TestSummaryCarriesWaitingOn: a row names what its work item waits on,
-// as the work item itself does, and has no waiting_on key when it waits
-// on nothing — never set or cleared, by null or by an empty value.
 func TestSummaryCarriesWaitingOn(t *testing.T) {
 	e := newSrvEnv(t)
 	patch := func(id string, value any) {
@@ -286,10 +266,6 @@ func TestSummaryCarriesWaitingOn(t *testing.T) {
 	}
 }
 
-// TestGzipBusinessFace: a large /api/v1/ answer is gzip compressed for
-// a client that accepts gzip and plain otherwise, decompressing to the
-// same body; small answers and q=0 stay plain. Vary names Accept-Encoding;
-// the production client reads a compressed answer transparently.
 func TestGzipBusinessFace(t *testing.T) {
 	e := newSrvEnv(t)
 	for i := 0; i < 4; i++ {
@@ -337,13 +313,12 @@ func TestGzipBusinessFace(t *testing.T) {
 		resp.Header.Get("Content-Encoding") != "" || len(body) >= gzipMinBytes {
 		t.Fatalf("a small answer stays plain: %d %v (%d bytes)", resp.StatusCode, resp.Header, len(body))
 	}
-	// An error answer keeps its status through the wrapper.
 	if resp, body := w286Raw(t, e, "/api/v1/work-items/wi_nope", e.key, "gzip"); resp.StatusCode != http.StatusNotFound ||
 		!strings.Contains(string(body), api.ErrCoreNotFound) {
 		t.Fatalf("a 404 through the wrapper: %d %s", resp.StatusCode, body)
 	}
 
-	// The production client asks for gzip and reads the list transparently.
+	// The production client asks for gzip and decompresses by itself.
 	raw, err := aihubclient.New(e.ts.URL, e.key).ListWorkItemsFilteredRaw(aihubclient.WorkItemFilter{Project: "alpha"})
 	if err != nil {
 		t.Fatal(err)
@@ -360,11 +335,6 @@ func TestGzipBusinessFace(t *testing.T) {
 	}
 }
 
-// TestGzipWriterRules pins the wrapper's decisions on handlers of
-// every shape: the inbox long-poll, a flushed stream, a non-text body and
-// an answer with its own encoding pass through plain; a large JSON answer
-// keeps its status compressed; a handler that writes nothing leaves
-// net/http's own answer.
 func TestGzipWriterRules(t *testing.T) {
 	big := []byte(`{"x":"` + strings.Repeat("a", 4096) + `"}`)
 	run := func(path string, h http.HandlerFunc) *httptest.ResponseRecorder {
@@ -429,10 +399,6 @@ func TestGzipWriterRules(t *testing.T) {
 	}
 }
 
-// TestListPagingOverHTTP: both list routes answer next_cursor on every
-// page ("" on the last — its presence is how a client tells this AIHub
-// pages), ?after= continues the walk with the filters and the summary
-// rows alike, and a cursor the server did not issue is CORE-400.
 func TestListPagingOverHTTP(t *testing.T) {
 	e := newSrvEnv(t)
 	type page struct {

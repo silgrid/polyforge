@@ -7,7 +7,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.ServerSocket
 
-/** HostApi against FakeHost (AH §3): request shapes, Set-Cookie, and every code the shell branches on. */
 class HostApiTest {
     private fun <T> ok(r: HostApi.Result<T>): T = (r as? HostApi.Result.Ok)?.value ?: throw AssertionError("expected Ok, got $r: ${(r as HostApi.Result.Err).failure.message}")
     private fun err(r: HostApi.Result<*>): HostApi.Failure = (r as? HostApi.Result.Err)?.failure ?: throw AssertionError("expected Err, got $r")
@@ -19,7 +18,6 @@ class HostApiTest {
     }
 
     @Test fun theManualScreenSaysWhereTheHostKeyShows() {
-        // The host's settings: no 常规 group, the key is on 主机 › 此主机 (UI-COPY).
         assertEquals("主机密钥在电脑上主机页「设置 › 主机 › 此主机」里。也可以改用扫码，更省事。", HOST_KEY_WHERE)
     }
 

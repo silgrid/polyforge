@@ -1,10 +1,8 @@
-// The image zoom specs' pictures and moves (image-zoom.spec.ts, mobile-image-zoom.spec.ts, diagram-zoom.spec.ts):
-// a real PNG of any size, tiled so a zoom or a pan shows, the session with a reply that shows images, the zoomed image's box, and how sharp an edge in it is on the screen.
 import { crc32, deflateSync } from 'node:zlib';
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 
-/** A width × height RGB PNG of 200 px tiles in four shades, a dark line on each tile's edge. */
+/** Tiled, 200 px in four shades with a dark line on each edge, so that a zoom or a pan shows. */
 export function tiledPng(width: number, height: number): Buffer {
   const shades = [[214, 222, 236], [190, 205, 228], [232, 220, 200], [205, 228, 214]];
   const rows = Buffer.alloc((width * 3 + 1) * height);
@@ -32,7 +30,7 @@ export function tiledPng(width: number, height: number): Buffer {
     chunk('IEND', Buffer.alloc(0))]);
 }
 
-/** The Pi session's history: one prompt and `reply`; its directory's files from `files` (path → bytes). */
+/** `reply` answers one prompt; `files` maps the session directory's paths to their bytes. */
 export async function routeReply(page: Page, reply: string, files: Record<string, Buffer> = {}) {
   await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
     messages: [{ role: 'user', content: '画一张图' }, { role: 'assistant', content: reply }], entryIds: ['u', 'a'], hasMore: false,
@@ -48,7 +46,7 @@ export async function routeReply(page: Page, reply: string, files: Record<string
   });
 }
 
-/** The zoom's image box once it has loaded. */
+/** Once the image has loaded. */
 export async function imageBox(dialog: Locator) {
   const image = dialog.locator('.image-zoom-image');
   await expect(image).not.toHaveAttribute('data-loading');
@@ -57,14 +55,13 @@ export async function imageBox(dialog: Locator) {
   return box!;
 }
 
-/** Where `point` falls in `box`, as fractions of its width and height. */
 export const fraction = (box: { x: number; y: number; width: number; height: number }, point: { x: number; y: number }) =>
   ({ x: (point.x - box.x) / box.width, y: (point.y - box.y) / box.height });
 
 /**
  * The edge across the screen row at `at` (24 px either side): the contrast between its two sides (0–255) and how many
- * screen pixels it takes to change from one to the other. A vector picture drawn again at the zoom changes within one
- * or two; a bitmap blown up blurs it over about as many as it is enlarged.
+ * screen pixels the change takes. A vector picture drawn again at the zoom changes within one or two; a bitmap blown up
+ * takes about as many as it is enlarged.
  */
 export async function edgeRamp(page: Page, at: { x: number; y: number }) {
   const shot = await page.screenshot({ clip: { x: Math.round(at.x) - 24, y: Math.round(at.y), width: 48, height: 1 } });

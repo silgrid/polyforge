@@ -1,8 +1,5 @@
 package main
 
-// harness.go: what the scripted agent reads of its capsule and the
-// environment its scripted commands run with.
-
 import (
 	"fmt"
 	"os"
@@ -10,7 +7,6 @@ import (
 	"path/filepath"
 )
 
-// harnessBinDir answers this binary's dir (the harness's bin dir).
 func harnessBinDir() (string, error) {
 	exe, err := os.Executable()
 	if err != nil {
@@ -19,8 +15,6 @@ func harnessBinDir() (string, error) {
 	return filepath.Dir(exe), nil
 }
 
-// harnessPf answers the harness's pf (the binary under test beside this
-// one), else a bare "pf" when this binary cannot locate itself.
 func harnessPf() string {
 	dir, err := harnessBinDir()
 	if err != nil {
@@ -29,9 +23,8 @@ func harnessPf() string {
 	return filepath.Join(dir, "pf")
 }
 
-// harnessEnv is the environment a scripted command runs with: the
-// harness's bin dir first on PATH, so a bare `pf` in a script is always the
-// binary under test, never the machine's installed CLI.
+// harnessEnv puts the harness's bin dir first on PATH, so a bare `pf` in a script is always the binary under test, never the
+// machine's installed CLI.
 func harnessEnv() []string {
 	dir, err := harnessBinDir()
 	if err != nil {

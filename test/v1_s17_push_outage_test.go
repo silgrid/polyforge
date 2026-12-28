@@ -9,8 +9,7 @@ import (
 	"time"
 )
 
-// A failed review is sent back through run decide, and the next held fix
-// starts for every round while the hub is unavailable.
+// A failed review goes back through run decide, and the next held fix starts for every round while the hub is unavailable.
 func TestPushOutageKeepsDriverAndCatchesUp(t *testing.T) {
 	inst := newV1Install(t)
 	const outageRounds = 4
@@ -58,7 +57,6 @@ func TestPushOutageKeepsDriverAndCatchesUp(t *testing.T) {
 		if err != nil || len(rows) != 2*(round+1) || json.Unmarshal([]byte(rows[len(rows)-1]), &h) != nil || h.Step != "review" || h.Status != "fail" || h.Round != 4*round+3 {
 			t.Fatalf("missing failed review for round %d: %+v (%v)", round, h, err)
 		}
-		// The ticket butler sends the failed review back and starts fix.
 		round++
 		if round < len(holds) {
 			waitHeld(t, holds[round], time.Until(deadline))

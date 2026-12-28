@@ -1,35 +1,11 @@
-// Command affected-specs answers which of the desktop page's Playwright
-// specs (apps/desktop/test/**/*.spec.ts) a change reaches, so a check after a
-// merge, or a light verification, runs those specs instead of none or all.
+// Command affected-specs answers which of the desktop page's Playwright specs a change reaches; -run runs them. The changed paths
+// are the arguments, else git diff <rev> HEAD with -base, else the diff from the merge base with origin's default branch.
 //
-//	go run ./tools/affected-specs [-C dir] [-why] [-run] [path ...]
-//	go run ./tools/affected-specs [-C dir] [-why] [-run] -base <rev>
+// A path reaches a spec by being it or a runner file, by its carries: declaration, by its import closure, or by name.
 //
-// The changed paths are the arguments, else git diff <rev> HEAD with -base,
-// else the diff from the merge base with origin's default branch.
-// A spec is selected when a changed
-// path
-//
-//   - is the spec itself, or a runner file every spec runs under
-//     (apps/desktop/playwright.config.ts, apps/desktop/test/serve-fixture.mjs);
-//   - matches a glob of the spec's opening carries: declaration;
-//   - lies in the spec's import closure: relative and @polyforge/* imports
-//     (static, dynamic, re-exports, require) followed transitively, and a
-//     fixture page a file names by string (<name>.html beside it) followed
-//     through its script and style tags. The closure stops at the page's own
-//     entry, so a spec that opens the whole app reaches a shared file by its
+//   - The closure stops at the page's own entry, so a spec that opens the whole app reaches a shared file by its
 //     carries: or its name, never by the app's entry importing everything;
-//   - is a source file under apps/desktop/src whose name is distinctive (a
-//     PascalCase component, or a stem with a hyphen) and that name stands as
-//     a word in the spec or a test file of its closure.
-//
-// The output is one repository-relative spec path per line, sorted; -why
-// adds each spec's first reason after a tab. -run runs the selected specs
-// with the page's Playwright (npx playwright test <specs> in apps/desktop),
-// installing the workspace's dependencies first when node_modules is absent;
-// with none selected it says so and runs nothing. It reads the checkout and
-// never writes to it. Exit 0 on success, 1 when the paths cannot be read or
-// the run fails, 2 on a usage error.
+//   - a name counts only when it is distinctive: a common word would match prose.
 package main
 
 import (
@@ -48,8 +24,6 @@ import (
 	"strings"
 )
 
-// The suite: the app whose Playwright runs the specs, where they live, and
-// the files every spec runs under.
 const (
 	appDir  = "apps/desktop"
 	testDir = "apps/desktop/test"
@@ -140,8 +114,7 @@ func runSpecs(root string, specs []string, stdout, stderr io.Writer) int {
 	if _, err := os.Stat(filepath.Join(root, "node_modules")); err != nil {
 		install := exec.Command("npm", "ci", "--prefer-offline")
 		install.Dir, install.Stdout, install.Stderr = root, stdout, stderr
-		// The specs drive the page in a browser; the desktop shell's own
-		// binary is not needed for them.
+		// The specs drive the page in a browser, not in the desktop shell.
 		install.Env = append(os.Environ(), "ELECTRON_SKIP_BINARY_DOWNLOAD=1")
 		if err := install.Run(); err != nil {
 			fmt.Fprintln(stderr, "affected-specs: npm ci:", err)
@@ -161,8 +134,6 @@ func runSpecs(root string, specs []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// Select answers the specs the changed paths reach, each with its first
-// reason.
 func Select(root string, changed []string) (map[string]string, error) {
 	specs, err := listSpecs(root)
 	if err != nil {
@@ -258,8 +229,8 @@ func listSpecs(root string) ([]string, error) {
 	return specs, nil
 }
 
-// distinctiveStem answers a file name that can stand for its file in prose:
-// a PascalCase component or a hyphenated stem; "" for a common word.
+// distinctiveStem answers a name that can stand for its file in prose: a PascalCase component or a hyphenated stem; "" for a
+// common word.
 func distinctiveStem(p string) string {
 	base := path.Base(p)
 	stem := strings.TrimSuffix(base, path.Ext(base))
@@ -277,8 +248,7 @@ func distinctiveStem(p string) string {
 
 var carriesLine = regexp.MustCompile(`^\s*(?://|#|\*)\s*carries:(.*)$`)
 
-// carries answers the globs of the opening comment block's carries: lines,
-// the scope engine's declaration form.
+// carries reads the declarations as the scope engine does (packages/execution/src/tools/scope.ts).
 func carries(text string) []string {
 	var globs []string
 	inBlock := false
@@ -302,8 +272,7 @@ func carries(text string) []string {
 	return globs
 }
 
-// globRegexp is the scope engine's shell-case glob: * crosses /, ? is one
-// character, [...] a class.
+// globRegexp is the scope engine's shell-case glob: * crosses /.
 func globRegexp(glob string) *regexp.Regexp {
 	var b strings.Builder
 	b.WriteString("^")
@@ -345,8 +314,6 @@ func sortedKeys[V any](m map[string]V) []string {
 	return keys
 }
 
-// graph follows a file's imports through the checkout, each file's edges
-// computed once.
 type graph struct {
 	root string
 	pkgs map[string]pkg
@@ -469,8 +436,6 @@ func (g *graph) file(p string) string {
 	return ""
 }
 
-// workspacePackages maps each @polyforge/* workspace package to its
-// directory and its source-condition exports.
 func workspacePackages(root string) map[string]pkg {
 	out := map[string]pkg{}
 	var manifest struct {
@@ -500,8 +465,7 @@ func workspacePackages(root string) map[string]pkg {
 	return out
 }
 
-// exportTargets reads an exports field: a string, or subpath keys whose
-// value is a string or a conditions object, the "source" condition first.
+// exportTargets prefers a conditions object's "source".
 func exportTargets(raw json.RawMessage) map[string]string {
 	out := map[string]string{}
 	var s string

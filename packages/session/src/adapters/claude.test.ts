@@ -1,4 +1,4 @@
-// carries: claude.ts fixtures/claude.mjs
+// carries: packages/session/src/adapters/claude.ts packages/session/src/adapters/fixtures/claude.mjs
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -99,8 +99,7 @@ function turns(records: Frame[]) {
 
 const testOptions = { timeout: 10_000 };
 
-// Claude messages, and the stamp a reply starts with, carry the time the adapter observed them; the rest of the event is
-// compared exactly.
+/** Without the times the adapter observed. */
 function untimed(event: ReturnType<typeof agentEvent>) {
   if (event?.type === 'snapshot' && event.reply) {
     const { timestamp, ...reply } = event.reply;
@@ -133,9 +132,8 @@ test('a Node script in Claude\'s place runs on the node PATH finds (the owner\'s
   const [launch] = (await h.records()).filter(row => row.kind === 'launch');
   assert.equal(launch.owner, '1');
   assert.equal(launch.path, [userBin, ...process.env.PATH!.split(delimiter).filter(entry => entry && entry !== userBin)].join(delimiter));
-  // `pf` in the session starts from Node's compile cache: the default Cell's, which the station's step agents use too.
+  // `pf` in the session shares the default Cell's compile cache with the station's step agents.
   assert.equal(launch.compileCache, join(h.root, 'pf data', 'cells', 'default', 'node-compile-cache'));
-  // 端口 (PORTS): what the session's tools start carries the session's id (preview.ts sessionMarker).
   assert.equal(launch.session, h.id);
   await native.close();
 });
@@ -148,7 +146,6 @@ test('native default launches with bypassPermissions; confirm uses the native de
   await native.event('agent_settled');
   await native.close();
 
-  // A profile takes effect at launch: the next start of the session asks for it.
   const live = await h.launch(presets.ask);
   assert.equal(live.runtime.access!(), presets.ask);
   await live.runtime.prompt('approve');
@@ -159,7 +156,7 @@ test('native default launches with bypassPermissions; confirm uses the native de
   await live.event('agent_settled');
   await live.runtime.prompt('permission-drift');
   await live.event('agent_settled', live.events.findIndex(event => event.type === 'agent_settled') + 1);
-  // The launch's receipt stands: a mode Claude reports for itself meanwhile does not unconfirm the point.
+  // A mode Claude reports for itself meanwhile does not unconfirm the point.
   assert.equal(live.runtime.access!(), presets.ask);
   await live.close();
 
@@ -250,7 +247,6 @@ test('a soft point launches in its mode with the host prompt flags, its rules in
     const launched = (await h.records()).filter(row => row.pid === launch.pid && row.kind === 'stdin').map(row => row.frame);
     assert.deepEqual(launched[0].request, { subtype: 'set_permission_mode', mode });
   }
-  // 防误操作's rules: writes inside the working directories, push and destructive commands asked even under bypass
   const guard = compileClaudeSession(presets.guard).permissions!;
   assert.equal(guard.blockWritesOutsideWorkingDirectories, true);
   assert.ok(guard.ask?.includes('Bash(git push *)') && guard.ask.includes('Bash(rm -rf *)'));
@@ -268,11 +264,10 @@ test('one stream-json process per live session, with native history loaded by --
   assert.deepEqual(fresh.events.map(event => untimed(agentEvent(event, h.id))).filter(Boolean), [
     { type: 'started' },
     { type: 'message', message: { role: 'user', text: '密语\nblue' } },
-    // The reply's stamp: when it started and who writes it (its tokens-per-second measurement, client stream-token-rate.ts).
+    // For the page's tokens-per-second measurement (stream-token-rate.ts).
     { type: 'snapshot', blocks: {}, reply: { provider: 'claude', model: 'fixture-model' } },
     { type: 'delta', index: 2, text: '你好，' },
     { type: 'delta', index: 2, text: 'echo 密语\nblue' },
-    // A reply carries the model that wrote it.
     { type: 'message', message: { role: 'assistant', text: '你好，echo 密语\nblue', model: 'fixture-model', provider: 'claude' } },
     { type: 'settled', aborted: false },
   ]);
@@ -321,7 +316,6 @@ test('a prompt\'s images and a tool result\'s go to the host to keep; the events
   });
   await s.runtime.prompt('看图', [tinyGif]);
   await s.event('agent_settled');
-  // The native frame keeps the bytes; the history's message the reference.
   assert.deepEqual(turns(await h.records()).at(-1)?.message.content, [{ type: 'text', text: '看图' },
     { type: 'image', source: { type: 'base64', media_type: 'image/gif', data: tinyGif.data } }]);
   assert.deepEqual((await s.event('message_end')).message.content, [{ type: 'text', text: '看图' }, reference(1)]);
@@ -559,12 +553,10 @@ test('projects call arguments, applied edits, sub-agents and context usage from 
   ]);
 
   const updates = (id: string) => s.events.filter(event => event.type === 'subagent_update' && event.toolCallId === id).map(event => event.agent);
-  // A foreground agent ends with its call; its frames never reach the parent's tool events.
   assert.deepEqual(updates('toolu_agent').at(-1), {
     status: 'completed', toolCount: 1, tools: [{ name: 'Read', args: { file_path: 'copy.md' }, status: 'success' }], result: 'Copy is consistent.',
   });
   assert.deepEqual(updates('toolu_agent').map(agent => agent.status), ['running', 'running', 'running', 'completed']);
-  // A background agent outlives its call's launch receipt and reports its own end.
   assert.deepEqual(updates('toolu_bg').map(agent => agent.status), ['running', 'running', 'running', 'failed']);
   assert.deepEqual(updates('toolu_bg').at(-1), {
     status: 'failed', toolCount: 1, tools: [{ name: 'Bash', args: { command: 'npm test' }, status: 'error' }], result: 'Tests failed.', background: true,
@@ -576,8 +568,7 @@ test('projects call arguments, applied edits, sub-agents and context usage from 
   assert.ok(order.lastIndexOf('subagent_update:toolu_agent') < order.indexOf('tool_execution_end:toolu_agent'));
   assert.ok(order.indexOf('tool_execution_end:toolu_bg') < order.lastIndexOf('subagent_update:toolu_bg'));
 
-  // The context holds the latest top-level request; a sub-agent's own requests do not count.
-  // This result reports no token totals, and a CLI without a reported version is not asked for its breakdown.
+  // A sub-agent's own requests do not count, and a CLI without a reported version is not asked for its breakdown.
   assert.deepEqual(s.events.filter(event => event.type === 'context_usage'), [
     { type: 'context_usage', usedTokens: 1550, contextWindow: 200000, stats: { model: 'fixture-model' } },
   ]);
@@ -596,7 +587,7 @@ test('a thinking block and a call whose arguments are still being written reach 
     .map(event => event.assistantMessageEvent);
   await s.event('message_update');
   assert.deepEqual(update('thinking_start'), [{ type: 'thinking_start', contentIndex: 0 }]);
-  // The call shows as it starts being written, long before its arguments are whole (about 1.6 s later).
+  // Long before its arguments are whole (about 1.6 s later).
   const deadline = Date.now() + 1_000;
   while (!update('toolcall_start').length && Date.now() < deadline) await pause(5);
   assert.deepEqual(update('toolcall_start'), [{ type: 'toolcall_start', contentIndex: 1, id: 'toolu_stream', toolName: 'Write' }]);
@@ -604,7 +595,7 @@ test('a thinking block and a call whose arguments are still being written reach 
   assert.deepEqual(update('thinking_end'), [{ type: 'thinking_end', contentIndex: 0 }]);
   await s.event('agent_settled');
   const progress = update('toolcall_delta');
-  // 32 native deltas over about 1.6 s become a few frames: at most one each 250 ms, each its size so far, not its text.
+  // At most one frame each 250 ms, over about 1.6 s.
   assert.ok(progress.length >= 2 && progress.length <= 8, `${progress.length} progress frames`);
   for (const [index, frame] of progress.entries()) {
     assert.deepEqual(Object.keys(frame).sort(), ['bytes', 'contentIndex', 'id', 'toolName', 'type']);
@@ -614,7 +605,6 @@ test('a thinking block and a call whose arguments are still being written reach 
   assert.deepEqual(update('toolcall_end'), [{ type: 'toolcall_end', contentIndex: 1, id: 'toolu_stream', toolName: 'Write' }]);
   const order = s.events.map(event => event.assistantMessageEvent?.type ?? event.type);
   assert.ok(order.indexOf('toolcall_start') < order.indexOf('tool_execution_start'));
-  // The page reads them as the turn's activity.
   assert.deepEqual(agentEvent(s.events.find(event => event.assistantMessageEvent?.type === 'toolcall_start'), 'session'),
     { type: 'activity', index: 1, kind: 'toolcall', id: 'toolu_stream', toolName: 'Write', bytes: 0 });
   assert.deepEqual(agentEvent(s.events.find(event => event.assistantMessageEvent?.type === 'thinking_end'), 'session'),
@@ -627,12 +617,11 @@ test('a session asks Claude for thinking summaries before its first prompt; each
   const s = await h.launch();
   await s.runtime.prompt('thinking summary');
   await s.event('agent_settled');
-  // The request goes once, before the first prompt, on every point (this one is 全部放行's default launch).
+  // Once, before the first prompt.
   const records = await h.records();
   const asked = records.filter(row => row.kind === 'thinking');
   assert.deepEqual(asked.map(row => row.frame.request), [{ subtype: 'set_max_thinking_tokens', thinking_display: 'summarized' }]);
   assert.ok(records.indexOf(asked[0]) < records.findIndex(row => row.kind === 'stdin' && row.frame.type === 'user'));
-  // Live: the summary's deltas, as Pi streams its thinking, after the reply's start.
   const deltas = s.events.filter(event => event.assistantMessageEvent?.type === 'thinking_delta').map(event => event.assistantMessageEvent);
   assert.deepEqual(deltas, [
     { type: 'thinking_delta', contentIndex: 0, delta: '先看清单，' }, { type: 'thinking_delta', contentIndex: 0, delta: '再核对第三项。' },
@@ -640,8 +629,7 @@ test('a session asks Claude for thinking summaries before its first prompt; each
   ]);
   const order = s.events.map(event => event.assistantMessageEvent?.type ?? event.type);
   assert.ok(order.indexOf('message_start') < order.indexOf('thinking_delta'));
-  // Kept: the reply with its thinking before its text; thinking before a call with no text is a reply of its own, before
-  // the call.
+  // Thinking before a call with no text is a reply of its own, before the call.
   const replies = s.events.filter(event => event.type === 'message_end' && event.message.role === 'assistant').map(event => event.message.content);
   assert.deepEqual(replies, [
     [{ type: 'thinking', thinking: '先看清单，再核对第三项。', durationMs: 2400 }, { type: 'text', text: '先读清单。' }],
@@ -649,7 +637,6 @@ test('a session asks Claude for thinking summaries before its first prompt; each
   ]);
   const thought = s.events.findIndex(event => event.type === 'message_end' && event.message.content?.[0]?.thinking === '要读 checklist.md。');
   assert.ok(thought < s.events.findIndex(event => event.type === 'tool_execution_start'));
-  // The page reads them so.
   assert.deepEqual(agentEvent(s.events.find(event => event.assistantMessageEvent?.type === 'thinking_delta'), 'session'),
     { type: 'thinking-delta', index: 0, text: '先看清单，' });
   const first = agentEvent(s.events.find(event => event.type === 'message_end' && event.message.role === 'assistant'), 'session');
@@ -676,12 +663,10 @@ test('the session\'s timers follow the list Claude gives as it starts and as eac
     .map(({ taskId, kind, label, status, nextAt }) => ({ taskId, kind, label, status, nextAt }));
   const week = { taskId: 'cron-week', kind: 'cron', label: '看一下\n发布结果', nextAt: 1_798_450_200_000 };
   const five = { taskId: 'cron-often', kind: 'cron', label: '看时间', nextAt: 1_798_383_361_177 };
-  // Before any prompt: a resumed session's timers.
   assert.deepEqual(reports(), [{ ...week, status: 'running' }, { ...five, status: 'running' }]);
   const asked = (await h.records()).filter(row => row.kind === 'initialize');
   assert.deepEqual(asked.map(row => row.frame.request), [{ subtype: 'initialize', hooks: { Stop: [{ hookCallbackIds: ['crons'] }] } }]);
 
-  // A turn that ends with one timer fewer and the other's next time moved.
   let from = s.events.length;
   await s.runtime.prompt(`timers ${JSON.stringify([{ ...often, next_fire_at: 1_798_383_661_176.7095 }])}`);
   await s.event('agent_settled', from);
@@ -691,10 +676,9 @@ test('the session\'s timers follow the list Claude gives as it starts and as eac
   await s.runtime.prompt('timers []');
   await s.event('agent_settled', from);
   assert.deepEqual(reports(from), [{ ...five, nextAt: 1_798_383_661_177, status: 'completed' }]);
-  // Every call of the hook is answered with an empty success, which lets the turn end as it would without it.
+  // An empty success lets the turn end as it would without the hook.
   const answers = turns(await h.records()).filter(frame => frame.type === 'control_response').map(frame => frame.response);
   assert.deepEqual(answers, [1, 2].map(turn => ({ subtype: 'success', request_id: `stop-${turn}`, response: {} })));
-  // The page reads the next time too.
   const event = agentEvent(s.events.find(item => item.type === 'background_task'), 'session');
   assert.equal(event?.type === 'background' && event.task.nextAt, 1_798_450_200_000);
   await s.close();
@@ -726,7 +710,6 @@ test('a background Bash or Monitor is reported as background work while it runs;
     { taskId: 'shell-monitor', kind: 'monitor', label: '盯构建日志', status: 'running', toolCallId: 'toolu_monitor', started: true },
     { taskId: 'shell-build', kind: 'bash', label: 'npm run build', status: 'completed', toolCallId: 'toolu_bg_bash', started: true },
   ]);
-  // The Monitor outlives the turn; its end comes with a later one.
   const from = s.events.length;
   await s.runtime.prompt('background shell done');
   await s.event('agent_settled', from);
@@ -740,7 +723,7 @@ test('a background Agent outlives its turn: background work with a transcript wh
   await s.runtime.prompt('background agent late');
   await s.event('agent_settled');
   const from = s.events.length;
-  // Claude's own follow-up turn comes after the agent ended.
+  // Claude's own follow-up turn.
   await s.event('agent_settled', from);
   const agentTasks = s.events.filter(event => event.type === 'background_task' && event.kind === 'agent')
     .map(({ taskId, label, status, toolCallId, detail, startedAt }) => ({ taskId, label, status, toolCallId, detail, started: typeof startedAt === 'number' }));
@@ -748,7 +731,6 @@ test('a background Agent outlives its turn: background work with a transcript wh
     { taskId: 'a0f1e2d3c4b5a6978', label: '夜间复核', status: 'running', toolCallId: 'toolu_late', detail: 'transcript', started: true },
     { taskId: 'a0f1e2d3c4b5a6978', label: '夜间复核', status: 'completed', toolCallId: 'toolu_late', detail: 'transcript', started: true },
   ]);
-  // The agent's frames and its end after its turn still reach its card: the last report is how it ended.
   const updates = s.events.filter(event => event.type === 'subagent_update' && event.toolCallId === 'toolu_late').map(event => event.agent);
   assert.deepEqual(updates.at(-1), {
     status: 'completed', toolCount: 3, tools: [{ name: 'Read', args: { file_path: 'build.log' }, status: 'success' }],
@@ -763,7 +745,7 @@ test('a background Agent SendMessage wakes after it ended runs again as itself: 
   const s = await (await environment(t)).launch();
   await s.runtime.prompt('background agent resumed');
   await s.event('agent_settled');
-  // Claude's follow-up turn after the agent's first end.
+  // Claude's follow-up turn.
   await s.event('agent_settled', s.events.length);
   const sent = s.events.length;
   await s.runtime.prompt('send message resume');
@@ -776,13 +758,13 @@ test('a background Agent SendMessage wakes after it ended runs again as itself: 
   assert.deepEqual(agentTasks, [
     { ...task, status: 'running' }, { ...task, status: 'completed' }, { ...task, status: 'running' }, { ...task, status: 'completed' },
   ]);
-  // No card of the SendMessage call: the woken run reports on the Agent call's card, back to running, then its end.
+  // The woken run reports on the Agent call's card.
   assert.deepEqual(s.events.filter(event => event.type === 'subagent_update' && event.toolCallId !== 'toolu_orig'), []);
   const updates = s.events.slice(sent).filter(event => event.type === 'subagent_update').map(event => event.agent);
   assert.equal(updates[0].status, 'running');
-  // Woken, it shows nothing of its earlier run.
+  // Nothing of its earlier run.
   assert.equal(updates[0].result, undefined);
-  // A frame of its turn naming the SendMessage call (with no agent id) is its own too.
+  // From a frame naming the SendMessage call, with no agent id.
   assert.ok(updates.some(update => update.status === 'running' && update.result === '再搜一下 TODO'));
   assert.deepEqual(updates.at(-1), {
     status: 'completed', toolCount: 3,
@@ -790,7 +772,6 @@ test('a background Agent SendMessage wakes after it ended runs again as itself: 
       { name: 'Grep', args: { pattern: 'TODO' }, status: 'success' }],
     result: '计划没有变化', background: true, agentId: 'ab1c2d3e4f5a6b7c8',
   });
-  // The SendMessage call is an ordinary tool call of its turn.
   assert.ok(s.events.some(event => event.type === 'tool_execution_end' && event.toolCallId === 'toolu_send' && event.toolName === 'SendMessage'));
   await s.close();
 });
@@ -803,7 +784,7 @@ test('an agent SendMessage wakes that this runtime never saw start reports as th
   await s.event('agent_settled', s.events.findLastIndex(event => event.type === 'agent_settled') + 1);
   const updates = s.events.filter(event => event.type === 'subagent_update');
   assert.ok(updates.length > 0);
-  // The host finds the agent's card by its id (host.ts subagentEvent); the call the event names is the one that woke it.
+  // The host finds the agent's card by its id (host.ts subagentEvent); the call is the one that woke it.
   assert.deepEqual([...new Set(updates.map(event => `${event.toolCallId} ${event.toolName} ${event.agent.agentId}`))],
     ['toolu_send_unknown Agent ac9d8e7f6a5b4c3d2']);
   assert.deepEqual(updates.at(-1)!.agent, {
@@ -821,10 +802,8 @@ test('SendMessage to an agent still running reports on that agent; to no agent i
   await s.event('agent_settled');
   await s.event('agent_settled', s.events.findLastIndex(event => event.type === 'agent_settled') + 1);
   const sends = ['toolu_send_running', 'toolu_send_nobody'];
-  // The transcript's card: no sub-agent card of a SendMessage call, both calls end as tool calls.
   assert.deepEqual(s.events.filter(event => event.type === 'subagent_update' && (event.toolName !== 'Agent' || sends.includes(event.toolCallId))), []);
   for (const id of sends) assert.ok(s.events.some(event => event.type === 'tool_execution_end' && event.toolCallId === id && event.toolName === 'SendMessage'), id);
-  // The running list's items: the agent's own task only, on its Agent call.
   assert.deepEqual([...new Set(s.events.filter(event => event.type === 'background_task').map(event => `${event.taskId} ${event.label} ${event.toolCallId}`))],
     ['ad1e2f3a4b5c6d7e8 长任务 toolu_run']);
   // The frame naming the call that messaged the running agent is that agent's.
@@ -866,7 +845,6 @@ test('a foreground Claude sub-agent moves to the background through its control 
   const card = () => s.events.findLast(event => event.type === 'subagent_update' && event.toolCallId === 'toolu_fg')?.agent;
   while (card()?.agentId !== 'af0e1d2c3b4a59687' && Date.now() < deadline) await pause(5);
   assert.deepEqual([card()?.status, card()?.background], ['running', undefined]);
-  // A call Claude does not know is answered, not moved.
   assert.equal(await s.runtime.backgroundAgent!('toolu_none'), false);
   assert.equal(await s.runtime.backgroundAgent!('toolu_fg'), true);
   await s.event('agent_settled');
@@ -883,7 +861,6 @@ test('a turn Claude starts by itself after background work ended runs as a works
   await s.runtime.prompt('background wake');
   await s.event('agent_settled');
   const from = s.events.length;
-  // No prompt of ours: Claude's own `init` opens the turn, and each piece of work it follows up is a notice row.
   const start = await s.event('agent_start', from);
   const at = s.events.indexOf(start);
   await s.event('agent_settled', at);
@@ -897,19 +874,17 @@ test('a turn Claude starts by itself after background work ended runs as a works
   ]);
   assert.match(notices[0].content[0].text, /^Background task `wake-bash` completed\ncommand: sleep 30 && echo done · duration \d+\.\ds$/);
   assert.ok(notices.every(notice => typeof notice.timestamp === 'number'));
-  // The history keeps them as notice rows, as it does Pi's wake-up messages.
   assert.deepEqual(notices.map(notice => projectNotice(notice)?.source), ['background_task', 'subagent']);
-  // The notices come first, then the reply, as Pi's wake-up message does; the stopped task wakes nothing.
+  // The stopped task wakes nothing.
   const order = turn.map(event => event.type === 'message_end' ? `message_end:${event.message.role}` : event.type)
     .filter(type => ['agent_start', 'message_end:custom', 'message_end:assistant', 'agent_settled'].includes(type));
   assert.deepEqual(order, ['agent_start', 'message_end:custom', 'message_end:custom', 'message_end:assistant', 'agent_settled']);
   const reply = turn.find(event => event.type === 'message_end' && event.message.role === 'assistant');
   assert.deepEqual(reply?.message.content, [{ type: 'text', text: '后台任务跑完了，输出是：done' }]);
   assert.equal(turn.find(event => event.type === 'agent_settled')?.aborted, false);
-  // The page reads the turn as one it did not start; the notices reach it from the history, not the live stream.
+  // The notices reach the page from the history, not the live stream.
   assert.equal(agentEvent(start, 'session')?.type, 'started');
   assert.equal(agentEvent(turn.find(event => event.message?.role === 'custom'), 'session'), undefined);
-  // The next prompt runs as before, with no notice left over.
   const next = s.events.length;
   await s.runtime.prompt('hello');
   await s.event('agent_settled', next);
@@ -922,8 +897,8 @@ test('only the main session\'s background work is reported; an agent waiting on 
   await s.runtime.prompt('background noise');
   await s.event('agent_settled');
   const from = s.events.length;
-  // Claude wakes the main agent for the wait: that turn notes no end, only where its round starts (a row the page does
-  // not show), so the round before keeps its last reply in view.
+  // Claude wakes the main agent for the wait: that turn's row the page does not show, so the round before keeps its last
+  // reply in view.
   const waited = await s.event('agent_start', from);
   const waitedEnd = await s.event('agent_settled', s.events.indexOf(waited));
   const marks = s.events.slice(s.events.indexOf(waited), s.events.indexOf(waitedEnd)).filter(event => event.type === 'message_end'
@@ -931,9 +906,7 @@ test('only the main session\'s background work is reported; an agent waiting on 
   assert.deepEqual(marks, [{ role: 'notice', source: 'wake', content: [{ type: 'text', text: '自行开始的一轮' }] }]);
   const start = await s.event('agent_start', s.events.indexOf(waitedEnd));
   await s.event('agent_settled', s.events.indexOf(start));
-  // The sub-agent's own command is its business: no background task, no notice.
   assert.deepEqual(s.events.filter(event => event.type === 'background_task' && event.taskId === 'sub-bash'), []);
-  // The agent that stopped to wait on its command did not end then: it ends once, when it finishes.
   const agentEnds = s.events.filter(event => event.type === 'background_task' && event.taskId === 'noise-agent' && event.status !== 'running');
   assert.deepEqual(agentEnds.map(event => event.status), ['completed']);
   const cards = s.events.filter(event => event.type === 'subagent_update' && event.toolCallId === 'toolu_noise_agent').map(event => event.agent.status);
@@ -952,8 +925,7 @@ test('a background agent waiting on its own background commands says so, with ea
   const reports = () => s.events.filter(event => event.type === 'background_task' && event.taskId === 'wait-agent');
   while (!reports().some(event => event.status === 'completed') && Date.now() < deadline) await pause(10);
   const waiting = reports().map(event => event.waiting && { tasks: event.waiting.tasks.map((task: Frame) => [task.taskId, task.label, task.status]) });
-  // Running, then waiting on both commands (a command's description, else its command), one ended, the other failed; then
-  // running again with nothing waited for, and its end.
+  // Running, waiting on both commands, one ended, the other failed; then running again with nothing waited for, and its end.
   assert.deepEqual(waiting.filter(Boolean), [
     { tasks: [['wait-g2', '跑 G2', 'running'], ['wait-g3', 'run-g.sh G3', 'running']] },
     { tasks: [['wait-g2', '跑 G2', 'completed'], ['wait-g3', 'run-g.sh G3', 'running']] },
@@ -962,7 +934,6 @@ test('a background agent waiting on its own background commands says so, with ea
   const states = reports().map(event => `${event.status}${event.waiting ? ':waiting' : ''}`);
   assert.deepEqual(states, ['running', 'running:waiting', 'running:waiting', 'running:waiting', 'running', 'completed']);
   for (const event of reports().filter(item => item.waiting)) assert.ok(Number.isSafeInteger(event.waiting.since));
-  // Its commands stay its own: no background task and no notice of theirs in the main session.
   assert.deepEqual(s.events.filter(event => event.type === 'background_task' && String(event.taskId).startsWith('wait-g')), []);
   const notices = s.events.filter(event => event.type === 'message_end' && event.message.role === 'custom').map(event => event.message.content[0].text);
   assert.ok(notices.every(text => !text.includes('wait-g')), notices.join('\n'));
@@ -1004,7 +975,6 @@ test('a turn Claude starts by itself refuses a steer with a typed reason, writin
     (error: unknown) => error instanceof DeliveryRefused && error.reason === 'claude-self-started');
   assert.equal(await sent(), written);
   assert.equal(s.events.some(event => event.type === 'agent_settled' && s.events.indexOf(event) > s.events.indexOf(start)), false);
-  // The turn runs on and ends as before.
   await s.event('agent_settled', s.events.indexOf(start));
   await s.close();
 });
@@ -1044,7 +1014,7 @@ test('a delayed Claude start notifies only when steerable and keeps formal, brie
 test('a steer before Claude has taken the prompt in is a typed refusal that writes nothing', testOptions, async t => {
   const env = await environment(t);
   const s = await env.launch();
-  // This turn never reports its command started, so Claude cannot take a steer in it.
+  // This turn never reports its command started.
   await s.runtime.prompt('approve');
   const dialog = await s.event('extension_ui_request');
   const sent = async () => turns(await env.records()).filter(frame => frame.type === 'user').length;
@@ -1071,7 +1041,7 @@ test('a process group the station may not signal falls back to the child and nev
   };
   t.after(restore);
   process.on('uncaughtException', onUncaught);
-  // The group holds a process of another user, say: the kernel refuses the group signal.
+  // As when the group holds a process of another user.
   process.kill = ((pid: number, signal?: string | number) => {
     if (pid < 0) throw Object.assign(new Error('kill EPERM'), { code: 'EPERM' });
     return kill.call(process, pid, signal);
@@ -1094,7 +1064,7 @@ async function usageSession(t: TestContext, mode = '') {
   const h = await environment(t);
   const s = await h.launch();
   const usage = () => s.events.filter(event => event.type === 'context_usage');
-  // Waits for the report count to reach `count` (the breakdown arrives after the result's own report).
+  // The breakdown arrives after the result's own report.
   const reports = async (count: number, wait = 3000) => {
     const deadline = Date.now() + wait;
     while (usage().length < count && Date.now() < deadline) await pause(5);
@@ -1115,17 +1085,16 @@ const fixtureTotals = (turns: number) => ({ input: 100 * turns, output: 50 * tur
 
 test('each result reports session totals, then the summary breakdown and auto-compaction threshold', testOptions, async t => {
   const { h, s, reports } = await usageSession(t);
-  // An init without claude_code_version (an unverified CLI) is never asked for its breakdown.
+  // The first init has no claude_code_version.
   await s.runtime.prompt('hello');
   await s.event('agent_settled');
   let from = s.events.length;
   await s.runtime.prompt('usage stats');
   await s.event('agent_settled', from);
   const [settled, breakdown] = await reports(2);
-  // The result's own report comes before the turn settles; the breakdown follows it.
   const order = s.events.slice(from).map(event => event.type);
   assert.ok(order.indexOf('context_usage') < order.indexOf('agent_settled'));
-  // The real output count (message_delta) replaces the assistant frame's placeholder: 100 + 2000 + 3000 + 50.
+  // The real output count replaces the assistant frame's placeholder: 100 + 2000 + 3000 + 50.
   assert.deepEqual(settled, { type: 'context_usage', usedTokens: 5150, contextWindow: 200000,
     stats: { model: 'fixture-model', totals: fixtureTotals(1) } });
   assert.deepEqual(breakdown, { type: 'context_usage', usedTokens: 5150, contextWindow: 200000,
@@ -1134,8 +1103,7 @@ test('each result reports session totals, then the summary breakdown and auto-co
   const asked = turns(await h.records()).filter(frame => frame.type === 'control_request');
   assert.deepEqual(asked.map(frame => frame.request), [{ subtype: 'get_context_usage', detail: 'summary' }]);
 
-  // Totals are the CLI's running totals: the latest report replaces the last, never adds to it. Until the new
-  // breakdown arrives the last one stands.
+  // The CLI's running totals replace the last report. Until the new breakdown arrives the last one stands.
   from = s.events.length;
   await s.runtime.prompt('usage stats');
   await s.event('agent_settled', from);
@@ -1143,7 +1111,6 @@ test('each result reports session totals, then the summary breakdown and auto-co
   for (const report of second.slice(2)) {
     assert.deepEqual(report.stats, { model: 'fixture-model', autoCompact: 167000, categories: fixtureCategories, totals: fixtureTotals(2) });
   }
-  // An errored result without totals keeps the last ones.
   from = s.events.length;
   await s.runtime.prompt('error');
   await s.event('agent_settled', from);
@@ -1176,7 +1143,6 @@ for (const mode of ['error', 'silent']) {
     await s.runtime.prompt('usage stats');
     assert.deepEqual(await s.event('agent_settled'), { type: 'agent_settled', aborted: false });
     assert.equal(s.events.some(event => event.type === 'prompt_error'), false);
-    // The request times out after five seconds.
     const [first, second] = await reports(2, 7000);
     assert.deepEqual(first, second);
     assert.deepEqual(second.stats, { model: 'fixture-model', totals: fixtureTotals(1) });
@@ -1345,12 +1311,9 @@ test('a used-up allowance says when it resets until then; another 429, or one af
   assert.deepEqual(await ask(), [undefined]);
 });
 
-// The composer's 「/」 palette.
 test('Claude\'s commands come from initialize before a session runs, and from the names each init frame lists once it does', testOptions, async t => {
   const h = await environment(t);
-  // No session yet: a standalone initialize, as the model catalog's (descriptions cut to one line, no session started).
-  // The exclusion table and the page's /compact leave out compact and clear; which ones only a terminal runs is not known
-  // before an init frame says so (SLASHFIX B3).
+  // compact and clear are left out; which commands only a terminal runs is not known before an init frame says so.
   const described = await claude.commands!(h.cwd);
   assert.deepEqual(described, [
     { name: 'review', description: 'Review a pull request', source: 'command' },
@@ -1359,11 +1322,9 @@ test('Claude\'s commands come from initialize before a session runs, and from th
     { name: 'doctor', description: 'Health-check the Claude Code setup', source: 'command' },
   ]);
   const session = await h.launch();
-  // Before its first turn the runtime has seen no init frame.
   assert.equal(await session.runtime.commands!(), undefined);
   await session.runtime.prompt('hello');
   await session.event('agent_settled');
-  // The init frame's terminal_slash_commands go too.
   assert.deepEqual(await session.runtime.commands!(), [
     { name: 'review', source: 'command' }, { name: 'deep-research', source: 'skill' }, { name: 'release-notes', source: 'command' },
   ]);

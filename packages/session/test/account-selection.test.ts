@@ -1,5 +1,4 @@
 // carries: packages/session/src/harness/account/*.ts packages/session/src/claude-account.ts packages/settings/src/model-connections.ts
-// Several Claude Code accounts beside a gateway or a sign-in written by hand: which one is in use, and what each can do.
 import assert from 'node:assert/strict';
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -51,7 +50,7 @@ function host(t: TestContext) {
     return accounts;
   };
   let accounts = open();
-  /** Every answer has one account in use, whatever happened. */
+  /** Whatever happened, one account is in use. */
   const one = (rows: HarnessAccounts) => {
     assert.equal([...rows.accounts, rows.gateway].filter(row => row?.inUse).length, 1, JSON.stringify(rows));
     return rows;

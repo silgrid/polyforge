@@ -1,6 +1,5 @@
 // carries: packages/host/src/git-identity.ts
-// Every git here is a real git child process whose HOME is a temporary directory (no system config): nothing reads or
-// writes the machine's own ~/.gitconfig.
+// Every git here runs with a temporary HOME and no system config: nothing touches the machine's own ~/.gitconfig.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { existsSync, lstatSync, readdirSync } from 'node:fs';
@@ -26,7 +25,7 @@ const T = { timeout: 60_000 };
 const verify = () => {};
 const noreply = '1234+owner@users.noreply.github.com';
 const company = 'owner@gmicloud.example';
-/** The owner's hand-written configuration, as described for the acceptance (comments, odd spacing and all). */
+/** Hand-written, with comments and odd spacing: these must survive a write. */
 const ownerSample = [
   '# my git config',
   '[user]',
@@ -59,7 +58,7 @@ function git(homeDir: string, cwd: string, ...args: string[]): Promise<{ code: n
   });
 }
 
-/** The committer email git resolves in a fresh repository whose origin is url (null when git finds no identity). */
+/** Null when git finds no identity. */
 async function resolvedEmail(root: string, homeDir: string, url: string): Promise<string | null> {
   const repo = await mkdtemp(join(root, 'repo-'));
   assert.equal((await git(homeDir, repo, 'init', '-q')).code, 0);
@@ -107,7 +106,7 @@ test('the owner sample built on this page resolves the company email for GMISWE 
   for (const url of ['https://github.com/other/x', 'https://github.com/GMISWEX/y', 'git@github.com:other/x.git', 'https://gitlab.example.com/GMISWE/x']) {
     assert.equal(await resolvedEmail(h.root, h.home, url), noreply, url);
   }
-  // the include file holds the rule's [user] and nothing names it but its own sections
+  // the include file holds the rule's [user]; only its own sections name it
   const [name] = managed(h.home);
   assert.match(name, /^[0-9a-f]{8}\.gitconfig$/);
   const include = await readFile(join(h.home, '.config/polyforge/git-identity', name), 'utf8');
@@ -129,7 +128,6 @@ test('manual includes stay byte for byte while rules come and go', T, async t =>
   assert.deepEqual(before.rules, []);
   assert.deepEqual(before.manual, [{ path: '~/.gitconfig-gmicloud', conditions: ['hasconfig:remote.*.url:https://github.com/GMISWE/**',
     'hasconfig:remote.*.url:git@github.com:GMISWE/**'], email: company }]);
-  // a rule on a pattern the owner wrote by hand is refused, and nothing is written
   await assert.rejects(identity.act({ action: 'add', remote: 'github.com/GMISWE', email: 'x@example.com' }, verify),
     (error: PfError) => error.httpStatus === 409 && error.detail.includes('~/.gitconfig-gmicloud'));
   assert.equal(await readFile(h.file, 'utf8'), ownerSample);
@@ -151,7 +149,6 @@ test('manual includes stay byte for byte while rules come and go', T, async t =>
   assert.ok((await readFile(h.file, 'utf8')).startsWith(ownerSample));
   assert.equal(await resolvedEmail(h.root, h.home, 'https://gitlab.example.com/other/x'), 'a2@example.com');
   assert.equal(await resolvedEmail(h.root, h.home, 'https://gitlab.example.com/team/x'), noreply);
-  // a name or email change alone rewrites only the include file
   const configBefore = await readFile(h.file, 'utf8');
   await identity.act({ action: 'update', id: idTwo, remote: 'git.example.org', name: 'Org 2', email: 'b2@example.com' }, verify);
   assert.equal(await readFile(h.file, 'utf8'), configBefore);
@@ -200,7 +197,6 @@ test('a held ~/.gitconfig.lock refuses the write and leaves both files alone', T
   assert.equal(await readFile(h.file, 'utf8'), ownerSample);
   assert.equal(await readFile(`${h.file}.lock`, 'utf8'), 'someone else\n');
   assert.deepEqual(managed(h.home), []);
-  // a refused verification also leaves the file as it was and drops the lock
   await rm(`${h.file}.lock`);
   await assert.rejects(identity.act({ action: 'add', remote: 'gitlab.example.com', email: 'a@example.com' }, () => { throw new PfError('HTTP-401', 'gone'); }),
     (error: PfError) => error.httpStatus === 401);
@@ -241,7 +237,6 @@ test('a config directory of the host\'s own keeps the managed files out of the a
   assert.equal(status.managedDir, join(configDir, 'git-identity') + '/');
   const [name] = readdirSync(join(configDir, 'git-identity'));
   assert.match(name, /^[0-9a-f]{8}\.gitconfig$/);
-  // the include names the managed file by its absolute path, which `~/` cannot reach
   const text = await readFile(h.file, 'utf8');
   assert.ok(text.includes(`path = ${join(configDir, 'git-identity', name)}`), text);
   assert.equal(await resolvedEmail(h.root, h.home, 'https://github.com/GMISWE/x'), company);

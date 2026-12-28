@@ -31,8 +31,6 @@ const ownEvents = new Set(['connected', 'agent_start', 'queue_update', 'prompt_e
 // `saved` is the call's last stored row. A sub-agent that outlives its call appends one final row. `startedAt` is when
 // the call's first frame arrived (epoch ms).
 type ToolCall = { toolKey: string; toolName: string; ended: boolean; saved: ToolProjection; agentSaved?: boolean; startedAt: number };
-// `reply`: the assistant reply streaming now, which a watch that joins gets whole (subscribe). `since`: when it was
-// asked for, then when it started (the 调试 panel's, debug()).
 export type DispatchBoundary = {
   /** Returns at most the next input for a continuable Step's normal response boundary; undefined settles. */
   beforeSettle(id: string, turn: { token: string; dispatch?: string }): Promise<NextDispatchInput | undefined>;
@@ -41,6 +39,8 @@ export type DispatchBoundary = {
   /** Restores the tracker's model wait for the continued request without resetting step start or budget. */
   requestStarted?(id: string): void;
 };
+/** `reply`: the assistant reply streaming now, which a watch that joins gets whole (subscribe). `since`: when it was
+ * asked for, then when it started. */
 type Turn = {
   token: string;
   started: boolean;
@@ -76,9 +76,9 @@ type Listener = (event: Data, seq?: number) => void;
 export const journalEvents = 2000;
 export const journalBytes = 2 * 1024 * 1024;
 /**
- * Progress a later frame of the same call replaces whole (pi-web lib/agent-event-stream.ts): a call's partial result and
- * a sub-agent's snapshot. The first one in a quiet stretch goes out at once; those that follow within coalesceMs wait,
- * the latest per call, until the stretch ends or any other event goes out, which they precede.
+ * Progress a later frame of the same call replaces whole: a call's partial result and a sub-agent's snapshot. The first
+ * one in a quiet stretch goes out at once; those that follow within coalesceMs wait, the latest per call, until the
+ * stretch ends or any other event goes out, which they precede.
  */
 const coalescedTypes = new Set(['tool_execution_update', 'subagent_update']);
 export const coalesceMs = 150;
@@ -96,7 +96,6 @@ const killedMessage = '会话运行时被系统强制结束（SIGKILL），本�
 const noHarnessCommands = '工作流编辑会话和管家会话不提供扩展命令与技能。';
 const startFailure = () => failure(502, 'Could not start the session runtime.', { accepted: false });
 
-/** A session's model or Effort change: exactly one of the two, valid for the harness (readPicks). */
 function selection(value: unknown, harness: Harness): HarnessPicks {
   const picks = readPicks(value, harness);
   if (!picks || Boolean(picks.model) === Boolean(picks.effort)) {
@@ -203,10 +202,9 @@ export class SessionHost {
       ...(usageStats ? { usageStats } : {}), ...(this.working ? { background: this.working } : {}) };
   }
 
-  /** A turn, an input request, a starting or retiring runtime, a fork or an options change holds the session. */
   get held(): boolean { return this.holds().length > 0; }
 
-  /** Whether a synchronous opening reservation could succeed right now (no workspace authorization check). */
+  /** Whether a reservation could succeed right now; the workspace authorization is not checked. */
   openingAvailable(): boolean {
     const slot = this.slot;
     return !this.exiting && !this.forkLock && !this.turn && !this.dispatching && !this.delivering && !this.controlling &&
@@ -233,10 +231,8 @@ export class SessionHost {
     catch { return false; }
   }
 
-  /** Background work `taskId` while the live runtime still runs it; undefined once it ended or the runtime is gone. */
   runningBackground(taskId: string): BackgroundTask | undefined { return this.background.get(taskId); }
 
-  /** The background work running now, as its last report published it. */
   backgroundTasks(): BackgroundTask[] { return [...this.background.values()]; }
 
   /** Whether the next prompt leaves the runtime's account for the one in use now (onAccountInUse). */
@@ -245,17 +241,15 @@ export class SessionHost {
     return Boolean(runtime && runtime.account !== this.adapter.account?.().key && !runtime.permissionsBusy?.());
   }
 
-  /** Whether the live runtime still runs background work (it ends with the runtime). */
   get backgroundRunning(): boolean { return this.working > 0; }
 
   /** How much background work runs now: a timer waiting for its time (`kind: 'cron'`) runs nothing. */
   private get working(): number { return [...this.background.values()].filter(task => task.kind !== 'cron').length; }
 
   /**
-   * The 调试 panel's row (debug-snapshot.ts): states, counts and times from this host's own fields and the runtime's
-   * options() (in memory), changing nothing — not expireDialogs (it publishes); the queue's
-   * two counts, never its previews. `watchers` counts the listeners: event-stream.ts's watches are the only subscribers,
-   * so another subscriber needs a count of its own here.
+   * The 调试 panel's row (debug-snapshot.ts), read in memory and changing nothing: not expireDialogs (it publishes), and
+   * the queue's two counts, never its previews. `watchers` counts the listeners: event-stream.ts's watches are the only
+   * subscribers, so another subscriber needs a count of its own here.
    */
   debug(): DebugSessionRow {
     const { slot, turn } = this;
@@ -280,9 +274,8 @@ export class SessionHost {
   }
 
   /**
-   * Stops the session before it is deleted (as pi-web's delete does) or archived: its runtime — the turn, an input
-   * request, background work, timers — is closed and awaited (at most 10 s). A fork or another command in progress
-   * refuses it; nothing is stopped then. Refusals carry the write contract's `outcome: 'refused'`.
+   * Closes the runtime — the turn, an input request, background work, timers — and waits for it, at most 10 s. A fork or
+   * another command in progress refuses it; nothing is stopped then.
    */
   async stopFor(action: '删除' | '归档'): Promise<void> {
     if (this.forkLock) throw refused(409, `会话正在创建分支，请稍后再${action}。`);
@@ -307,18 +300,16 @@ export class SessionHost {
     return next;
   }
 
-  /** Settings that shape the catalog (connections, models, defaults, Harness installs, logins) changed: read it again. */
+  /** What shapes the catalog changed (connections, models, defaults, Harness installs, logins). */
   forgetCatalog(): void {
     this.catalogRead = this.commandRead = undefined;
   }
 
   /**
-   * What the composer's 「/」 palette lists besides the page's own commands (POST /api/agent/<id> {type: 'get_commands'}).
-   * An adapter that reads them without a session (Claude) describes them (keptRead),
-   * and a live runtime's own list then says which of them the session has; neither read is 502. Otherwise the session's
-   * runtime is asked (Pi's get_commands), started as 恢复 starts it, and a message or model change sent during that
-   * start waits for it (prompt, configureHarness). Butler sessions run none of the Harness's
-   * commands: nothing is started or read, and `unavailable` says why.
+   * The 「/」 palette's Harness commands (`get_commands`). An adapter that reads them without a session (Claude) describes
+   * them, and a live runtime's own list then says which of them the session has. Otherwise the session's runtime is asked
+   * (Pi), started as 恢复 starts it; a message or model change sent during that start waits for it (prompt,
+   * configureHarness). A butler or workflow session runs none of them.
    */
   async commands(verify: () => void): Promise<SessionCommands> {
     this.authorizeCommand();
@@ -361,7 +352,7 @@ export class SessionHost {
     return this.permissionsSnapshot(capability);
   }
 
-  /** What the adapter can start for this session with `requested`; undefined when it reports nothing (only 全部放行). */
+  /** undefined when the adapter reports nothing: only 全部放行 can start. */
   private async permissionCapability(requested = this.session.requested): Promise<AccessCapability | undefined> {
     try {
       return await this.adapter.accessCapability?.(this.session.cwd, requested, this.store.runtimeDir(this.session.id));
@@ -370,10 +361,7 @@ export class SessionHost {
     }
   }
 
-  /**
-   * GET/POST /api/sessions/<id>/permissions: the requested point and the one the runtime confirmed, worded for this
-   * harness, the presets and whether each can start here, and what to say about the pair.
-   */
+  /** GET/POST /api/sessions/<id>/permissions; `active`: the point the runtime confirmed. */
   private permissionsSnapshot(capability: AccessCapability | undefined) {
     const harness = this.session.harness;
     const requested = this.session.access ?? allowAll;
@@ -484,7 +472,7 @@ export class SessionHost {
     return this.optionsSnapshot();
   }
 
-  /** The seq of the newest event published; 0 before the first. */
+  /** 0 before the first event. */
   get head(): number { return this.seq; }
 
   /** The events after `since` of journal `epoch`, when every one of them is still kept; undefined when not. */
@@ -496,9 +484,8 @@ export class SessionHost {
   }
 
   /**
-   * `snapshot`: the listener first gets the session's state (usage, queue, open input requests, this turn's unfinished
-   * calls and still-running sub-agents, background work, and last the reply streaming now, as its `message_start` with
-   * the text so far and its thinking and calls still being written); a watch that caught up from the journal has it.
+   * `snapshot`: the listener first gets the session's state, last the reply streaming now; a watch that caught up from the
+   * journal has it.
    */
   subscribe(listener: Listener, snapshot = true): () => void {
     this.listeners.add(listener);
@@ -522,8 +509,7 @@ export class SessionHost {
     // The reply's next deltas go on from its text so far; one that ended is in the history, not here.
     const reply = this.turn?.reply;
     if (reply) listener(reply.start());
-    // Then what it writes that shows no text, a reply streaming or not: the page names it in the at-work line (client
-    // TurnActivity.tsx).
+    // Then what it writes that shows no text, a reply streaming or not: the page names it in the at-work line.
     for (const frame of this.turn?.writing?.current() ?? []) listener(frame);
     return () => this.listeners.delete(listener);
   }
@@ -575,16 +561,14 @@ export class SessionHost {
     return reservation.start().catch(() => undefined);
   }
 
-  /** The refusal of a reservation that could not open, in the page's command shape. */
   reservationFailure(reservation: Exclude<HostReservation, { outcome: 'accepted' }>): PfError {
     return failure(409, reservation.detail, { accepted: false, reason: reservation.reason });
   }
 
   /**
-   * 「从此处编辑」: the prompt continues the session from before the user message of history row `rowId`. The runtime is
-   * stopped first, so the native transcript holds still while `rewind` moves its branch; a Claude rewind returns the
-   * entry its truncating resume keeps up to. Refused, changing nothing and saying why, while the session is held or
-   * background work runs (editRefusal).
+   * 「从此处编辑」: the runtime is stopped first, so the native transcript holds still while `rewind` moves its branch; a
+   * Claude rewind returns the entry its truncating resume keeps up to. Refused, changing nothing, while the session is
+   * held or background work runs (editRefusal).
    */
   async edit(text: string, images: readonly ImageAttachment[], rowId: string, rewind: () => Promise<{ resumeAt?: string }>,
     verify: () => void, sendId?: string): Promise<void> {
@@ -625,7 +609,7 @@ export class SessionHost {
     await exited;
   }
 
-  /** Resolves once the runtime of `slot`, the session's and not exited yet, has exited; rejects `failure` after 10 s. */
+  /** Rejects `stopFailure` after 10 s. */
   private async exitOf(slot: RuntimeSlot, stopFailure = failure(502, 'The runtime did not stop.', { accepted: false })): Promise<void> {
     const { promise, resolve } = Promise.withResolvers<void>();
     const told = slot.exited;
@@ -650,7 +634,7 @@ export class SessionHost {
     const turn = this.turn;
     const slot = this.slot;
     const runtime = slot?.runtime;
-    // Each `reason` holds only until the turn ends: the page sends the message then as the next prompt (pi-web.ts).
+    // Each `reason` holds only until the turn ends: the page sends the message then as the next prompt.
     const notNow = !turn ? 'turn-ended' : !turn.started ? 'turn-starting'
       : turn.abortRequested || slot?.retiring ? 'turn-stopping'
       : this.delivering || this.controlling || this.status().awaitingInput ? 'turn-busy' : undefined;
@@ -859,7 +843,7 @@ export class SessionHost {
     return this.slot ?? {};
   }
 
-  /** Replays the events held while the prompt write was in flight, in arrival order. */
+  /** In arrival order. */
   private flushBuffered(slot: RuntimeSlot, turn: Turn): void {
     const pending = turn.buffered ?? [];
     turn.buffered = [];
@@ -1281,8 +1265,8 @@ export class SessionHost {
   }
 
   /**
-   * The tail of a Claude background command's output (at most its last 8 KiB), read from the live runtime with no turn:
-   * pi-web's `BgTaskOutput` shape, the bytes before the tail not served. Refused without a runtime that reads it.
+   * At most the last 8 KiB of a Claude background command's output, read from the live runtime with no turn; the bytes
+   * before the tail are not served.
    */
   async backgroundOutput(taskId: string): Promise<{ text: string; startByte: number; endByte: number; totalBytes: number }> {
     const runtime = this.slot?.retiring ? undefined : this.slot?.runtime;
@@ -1386,7 +1370,6 @@ export class SessionHost {
     this.holding.unref?.();
   }
 
-  /** The waiting progress frames, before whatever goes out next. */
   private release(): void {
     if (!this.progress.size) return;
     const waiting = [...this.progress.values()];

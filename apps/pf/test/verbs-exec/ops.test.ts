@@ -1,12 +1,6 @@
 import { contextWork } from '@polyforge/execution';
 import { checkVersionTicket, milestoneAfterCutoff } from '@polyforge/host';
 const workCalls = contextWork({ versionCheck: checkVersionTicket, cutoff: milestoneAfterCutoff });
-// ops.test.ts — the C5 ops and station routes over a fake EngineTransport and
-// a fake AIHub transport: the request shapes the Go
-// DaemonClient tests pin (daemon_test.go TestDaemonClientSubmitFamilyRoundtrip,
-// TestDaemonClientAnswerRoundtrip, TestDaemonClientStatusRoundtrip — run-0
-// recordings the replay cannot drive), the answer op's park door and wake,
-// override's local checks, and the read ops the station calls directly (F1).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -37,7 +31,7 @@ interface Seen {
 }
 type Reply = { status: number; body: string };
 
-/** An engine that answers by "METHOD path" from a queue per key and records every request. */
+/** Answers from a queue per "METHOD path". */
 function fakeEngine(replies: Record<string, Reply[]>): EngineTransport & { seen: Seen[] } {
   const seen: Seen[] = [];
   return {
@@ -51,7 +45,7 @@ function fakeEngine(replies: Record<string, Reply[]>): EngineTransport & { seen:
   };
 }
 
-/** An AIHub client whose exchanges a table answers (by "METHOD /api/v1/…"), recording them. */
+/** Answers from a queue per "METHOD /api/v1/…". */
 function fakeHub(replies: Record<string, Reply[]>): { hub: AihubClient; seen: Seen[] } {
   const seen: Seen[] = [];
   const hub = new AihubClient('http://pf-daemon/aihub', '', {

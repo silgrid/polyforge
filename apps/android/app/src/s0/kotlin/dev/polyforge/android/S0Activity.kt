@@ -48,7 +48,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-/** S0 spike screen (debug builds only, src/s0; not the launcher since S5): status line, action buttons, the WebView, and the self-check result overlay. */
+/** The self-check screen (debug builds only, src/s0). */
 class S0Activity : androidx.activity.ComponentActivity() {
     private val scope = MainScope()
     private lateinit var cfg: S0Config
@@ -57,21 +57,20 @@ class S0Activity : androidx.activity.ComponentActivity() {
     private lateinit var result: TextView
     private lateinit var resultBox: ScrollView
 
-    // observations for the self-check
     @Volatile var proxyReady = false
     var proxyApplyMs = -1L
     var proxyMode = "none"
     val authRequests = mutableListOf<String>()
     var lastJson: String = ""
-    /** The load in flight (AND-DIAG: finished only by its own committed navigation, see NavGate). */
+    /** Finished only by its own committed navigation, see NavGate. */
     private var gate: NavGate? = null
     private var gateWaiter: CompletableDeferred<NavGate.Result>? = null
-    /** Every navigation event with the URL (configured origins keep their path), newest last; in the self-check JSON. */
+    /** Configured origins keep their path; newest last. */
     val navEvents = ArrayDeque<String>()
-    /** The effective ProxyController rules and proxy allowlist of the last applyProxy (no credential). */
+    /** What the last applyProxy set (no credential). */
     var proxyRules = ""
     @Volatile var reconnecting = false
-    /** S0 keeps AND-DIAG's rule: another default Network or interface = a real change (tunnels closed, page reloaded). */
+    /** Unlike the shell, a real network change here closes the tunnels and reloads the page. */
     private var s0Net: ConnectionWatch.Net? = TsNode.current
     private val onNetwork: (String, ConnectionWatch.Net?) -> Unit = { why, net ->
         val real = net != null && s0Net != null && ConnectionWatch.isReal(s0Net, net)
@@ -119,8 +118,6 @@ class S0Activity : androidx.activity.ComponentActivity() {
         scope.cancel()
         super.onDestroy()
     }
-
-    // ---------------------------------------------------------------- UI
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun buildUi() {
@@ -192,7 +189,7 @@ class S0Activity : androidx.activity.ComponentActivity() {
         AlertDialog.Builder(this).setTitle("S0 settings").setView(ScrollView(this).apply { addView(box) })
             .setPositiveButton("Save") { _, _ ->
                 val controlChanged = control.text.toString().trim() != cfg.control
-                // AND-DIAG: phone run 1 used the bare origin → the host's 404 JSON; pages live under /app/.
+                // A bare origin is the host's 404 JSON; pages live under /app/.
                 val t = S0Judge.normalizeAppUrl(tailnet.text.toString()); val h = S0Judge.normalizeAppUrl(https.text.toString())
                 val d = S0Judge.normalizeAppUrl(direct.text.toString())
                 val fixed = t != tailnet.text.toString().trim() || h != https.text.toString().trim() || d != direct.text.toString().trim()
@@ -226,8 +223,6 @@ class S0Activity : androidx.activity.ComponentActivity() {
         }
     }
 
-    // ---------------------------------------------------------------- intents (adb automation)
-
     private fun applyExtras(i: Intent?) {
         val e = i?.extras ?: return
         e.getString("control")?.let { cfg.control = it }
@@ -251,8 +246,6 @@ class S0Activity : androidx.activity.ComponentActivity() {
         }
     }
 
-    // ---------------------------------------------------------------- node + proxy
-
     private fun startNode() {
         TsLifecycle.closeAfterSec = cfg.bgCloseSec
         TsLifecycle.restart = { TsNode.start(cfg.control, cfg.hostname) { err -> if (err != null) TsNode.log("restart failed: $err") } }
@@ -261,7 +254,7 @@ class S0Activity : androidx.activity.ComponentActivity() {
         }
     }
 
-    /** plan §2.7.2 step 5: only the tailnet hosts go through the local proxy (reverse bypass). */
+    /** Only the tailnet hosts go through the local proxy (reverse bypass). */
     fun applyProxy(done: () -> Unit = {}) {
         val targets = cfg.tailnetTargets()
         TsNode.setTargets(Targets.allowlist(targets))
@@ -277,10 +270,10 @@ class S0Activity : androidx.activity.ComponentActivity() {
             b.setReverseBypassEnabled(true)
             proxyMode = "reverse-bypass"
         } else {
-            proxyMode = "all-traffic" // fallback named in §2.7.2
+            proxyMode = "all-traffic" // no reverse bypass on this WebView
         }
         val cfgBuilt = b.build()
-        // AND-DIAG: log the rules WebView actually got (read back from ProxyConfig) and the proxy allowlist.
+        // The rules WebView actually got (read back from ProxyConfig).
         val rules = "mode=$proxyMode proxy=${cfgBuilt.proxyRules.joinToString { it.url }} bypass=${cfgBuilt.bypassRules} " +
             "reverse=${cfgBuilt.isReverseBypassEnabled} allowlist=[${Targets.allowlist(targets)}]"
         val t0 = SystemClock.elapsedRealtime()
@@ -294,9 +287,7 @@ class S0Activity : androidx.activity.ComponentActivity() {
         }
     }
 
-    // ---------------------------------------------------------------- WebView
-
-    /** URL for diagnostics: configured origins keep their path (no query); anything else only scheme://host. */
+    /** Configured origins keep their path (no query); anything else only scheme://host. */
     fun diagUrl(u: String?): String {
         if (u.isNullOrEmpty()) return ""
         val t = Targets.parse(u) ?: return u.take(40)
@@ -318,8 +309,8 @@ class S0Activity : androidx.activity.ComponentActivity() {
     }
 
     /**
-     * AND-DIAG: one load, finished only by its own committed navigation (NavGate). A load still in flight is
-     * superseded explicitly (stopLoading, then a short drain so its synthetic ERR_ABORTED onPageFinished passes).
+     * Finished only by its own committed navigation (NavGate). A load still in flight is superseded explicitly (stopLoading,
+     * then a short drain so its synthetic ERR_ABORTED onPageFinished passes).
      */
     suspend fun load(url: String, timeoutMs: Long = 60_000): NavGate.Result {
         if (url.isBlank()) return NavGate.Result(url, "", 0, "not configured", 0, null, false, null)
@@ -339,7 +330,7 @@ class S0Activity : androidx.activity.ComponentActivity() {
         return r
     }
 
-    /** 「重连中」: wait for Running, then probe the target through the node (≤ 10 s) before (re)loading. */
+    /** Waits for Running, then probes the target through the node (≤ 10 s) before (re)loading. */
     suspend fun reconnect(url: String): JSONObject {
         val t = Targets.parse(url) ?: return JSONObject().put("ok", false).put("err", "no target")
         reconnecting = true; refreshStatus()
@@ -355,7 +346,7 @@ class S0Activity : androidx.activity.ComponentActivity() {
         }
     }
 
-    /** AND-DIAG (phone: Wi-Fi→cellular, an in-flight load hung 70 s): end the load, reconnect, reload. */
+    /** A load in flight over the old network would hang (over a minute from Wi-Fi to cellular): end it, reconnect, reload. */
     private fun onNetworkChange(why: String, real: Boolean) {
         if (!real) return
         val inflight = gate
@@ -413,7 +404,7 @@ class S0Activity : androidx.activity.ComponentActivity() {
             finishGate(gate?.onSslError(error.url, error.primaryError, view.title ?: ""))
         }
 
-        /** plan §2.7.2 step 4: the 407 from our proxy; answer only for the proxy's realm, at most 3 times per load. */
+        /** Only for the local proxy's realm, at most 3 times per load. */
         override fun onReceivedHttpAuthRequest(view: WebView, handler: HttpAuthHandler, host: String, realm: String) {
             navLog("auth", "", "host=$host realm=$realm")
             synchronized(authRequests) { authRequests.add("$host|$realm") }
@@ -437,8 +428,6 @@ class S0Activity : androidx.activity.ComponentActivity() {
         }
     }
 
-    // ---------------------------------------------------------------- lifecycle measurement
-
     private suspend fun measureForegroundReload() {
         val fg = TsLifecycle.foregroundAt
         while (TsNode.runningAt == 0L || TsNode.runningAt < TsNode.startAt) {
@@ -447,8 +436,8 @@ class S0Activity : androidx.activity.ComponentActivity() {
         }
         val runMs = if (TsNode.runningAt >= TsNode.startAt && TsNode.runningAt > 0) TsNode.runningAt - fg else -1
         val url = web.url?.takeIf { it.startsWith("http") } ?: cfg.tailnet.ifEmpty { cfg.tailnetHttps }
-        // AND-DIAG (phone run 2: Running after 163 ms, first load ERR_TUNNEL_CONNECTION_FAILED, path not ready yet):
-        // probe the target through the node first (「重连中」), the proxy also retries the CONNECT dial for ≤ 10 s.
+        // Right after Running the path to the host may not be ready yet, and a first load then fails with
+        // ERR_TUNNEL_CONNECTION_FAILED: probe the target through the node first.
         val probe = if (cfg.tailnetTargets().any { it.origin == Targets.parse(url)?.origin }) reconnect(url) else null
         val r = load(url)
         val pageMs = SystemClock.elapsedRealtime() - fg
@@ -457,8 +446,6 @@ class S0Activity : androidx.activity.ComponentActivity() {
             "probeOk" to probe?.optBoolean("ok"), "probeMs" to probe?.optLong("ms"), "probeAttempts" to probe?.optInt("attempts"))
         TsNode.log("foreground cycle: running after $runMs ms, page after $pageMs ms (${r.title})")
     }
-
-    // ---------------------------------------------------------------- self-check
 
     private suspend fun runSelfCheck() {
         resultBox.visibility = View.VISIBLE

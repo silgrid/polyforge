@@ -54,10 +54,10 @@ import { useDesktop, deskTools, phoneTools, panelLabels, panelIcons, workspaceTa
 import { useChatAsking, useRoundTaking } from './session-chooser.tsx';
 import { useTicketChat } from './ticket-chat.tsx';
 import { Icon } from './pages/ShellIcon.tsx';
-// (lazy-view.tsx), its stand-in in its place meanwhile. The conversations, the composer and the session list stay in the
-// main script; so do the panels mounted with it (工单, 团队消息, the 终端's frame: its xterm is WorkspaceShell's own chunk).
+// Views fetched when first shown (lazy-view.tsx). The conversations, the composer and the session list stay in the main
+// script, as do the panels mounted with it (工单, 团队消息, the 终端's frame).
 const pageState = (what: string) => (_props: unknown, failed: boolean) => <LoadState className="lazy-load-state" what={what} failed={failed} />;
-/** The work-item display vocabulary the panels receive (WorkLabels): ui/execution cannot import ui/workitem's. */
+/** ui/execution cannot import ui/workitem's vocabulary, so the panels receive it. */
 const workLabels = { stepLabel, workStatus: WorkStatus, candidateLabel };
 const workflowSessionTitle = '工作流编辑会话';
 function WorkflowSessionSlot({ onBusy, onRefresh, onList, statusTick, ...props }: Omit<ComponentProps<typeof SessionPanel>, 'sessionId' | 'onSettled' | 'onActivity'> & { session: Session; statusTick?: number; onBusy: (busy: boolean) => void; onRefresh: () => void; onList: () => void }) {
@@ -73,11 +73,7 @@ function WorkflowSessionSlot({ onBusy, onRefresh, onList, statusTick, ...props }
   return <SessionPanel {...props} sessionId={props.session.id} session={{ ...props.session, title: workflowSessionTitle }} label={workflowSessionTitle} showLocation={false}
     onSettled={() => { read(); onRefresh(); }} onActivity={() => { read(); onList(); }} />;
 }
-/**
- * What a work item asks of a person before it runs: a version ticket's release confirmation, else the talk, the
- * confirmation or the start of any other ticket. ui/execution's parts, injected into the work page (ui/workitem) by
- * this composition.
- */
+/** ui/execution's parts, injected into the work page (ui/workitem), which cannot import them. */
 const workDecision: ComponentProps<typeof WorkItemsView>['decide'] = (item, workspace, onDecided, chat) => !item.version
   ? <PrepDecision item={item} workspace={workspace} chat={chat} onDecided={onDecided} />
   : item.status === 'needs_owner'
@@ -92,10 +88,9 @@ const FileExplorer = lazyView(() => import('@polyforge/ui/files').then(module =>
     <div className="lazy-panel-head"><Button kind="icon" size="small" aria-label="关闭文件栏" icon={<Icon name="close" />} onClick={onClose} /></div>
     <LoadState className="lazy-load-state" what="文件" failed={failed} />
   </aside>);
-/** The Shell panel's lazy view and its copy, passed to the panel (packages/ui/src/files): its xterm is a chunk of its own. */
+/** The panel (packages/ui/src/files) keeps its xterm in a chunk of its own. */
 const shellLazy = { view: lazyView, copy: loadCopy };
-// The 调试 panel (desktop: the side panel's fifth; a phone: 设置 › 主机 › 调试), one mounted at a time. Its stand-in takes
-// the panel's place, so loading it moves nothing.
+// One mounted at a time. Its stand-in takes the panel's place, so loading it moves nothing.
 const DebugPanel = lazyView(() => import('@polyforge/ui/host/debug').then(module => module.DebugPanel),
   ({ variant, onClose }, failed) => variant === 'side'
     ? <aside className="shell-sidepanel lazy-panel" aria-label={loadCopy.name('调试', failed)}>
@@ -113,10 +108,9 @@ const NativeManageWindow = lazyView(() => import('./settings/NativeManageWindow.
 const HostCheckWindow = lazyView(() => import('./settings/HostCheckWindow.tsx').then(module => module.HostCheckWindow),
   ({ onClose }, failed) => <LoadDialog view="检查主机" failed={failed} onClose={onClose} />);
 
-/** The page's own wiring the 调试 panel reads (connection-bar-state.ts, kit/browser page-stream.ts), one object for the page's life. */
+/** One object for the page's life. */
 const debugWiring = { http1Connections, linkDownAfterMs: showAfterMs, hostHeartbeatMs, idleTimeoutMs, protocolOf };
 
-/** The page's own host without the Mac app's list: 本机 for this Mac's own host only, else its host and port. */
 export function App({ transport }: { transport: BrowserTransport }) {
   const state = useDesktop({ transport });
   const composerRef = useRef(state.composers);
@@ -151,9 +145,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
       registerRefreshParticipant({ id: kind, dirty: () => [...unsentDrafts.current.values()].includes(kind) }));
     return () => { offFiles(); offComposer(); offSteering(); for (const off of offDrafts) off(); };
   }, []);
-  // The 工单 page reads its own workstation, so its step settings offer that workstation's connected models.
+  // The models connected on the workstation the page itself reads.
   const workModels = useDispatchModels(state.dataBlocked ? undefined : 'page');
-  // The 运行态 panel offers the shell's own workstation's models (its settings scope).
+  // The 运行态 panel's: the shell's own workstation (its settings scope).
   const panelModels = useDispatchModelsOf(state.workstationSettings, state.settingsScope);
   const { origin, hosts, appHosts, appHostList, readAppHosts, restoring, password, setPassword, layout, dispatchPanes, composers, teamUnread,
     creating, dialog, setDialog, nativeRemote, nativeSsh, nativeAvailable, scopeWorkspaces, erasure, archiving, setArchived,
@@ -184,7 +178,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   // One whose last message needs the user sends nothing until they come back to it.
   const senders = connection ? all.filter(row => queuedBehind.includes(row.id) &&
     !['failed', 'unknown'].includes(composers?.sessions.get(row.id)?.pending?.phase ?? '')) : [];
-  /** What a conversation tab's view and its sender (SessionSender) are both given. */
+  /** For a conversation tab's view and its sender (SessionSender) alike. */
   const paneProps = (connection: Connection, row: Session) => ({
     transport, connection,
     // A deleted workspace's session is read-only history, shown as an archived one.
@@ -197,15 +191,14 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const ticketChat = useTicketChat(state);
   const roundTaking = useRoundTaking(state);
   const chatAsking = useChatAsking(state);
-  // Step sessions are left out of the session list: the run views open them by id in the panel's record mode.
+  // Step sessions are not in the session list: the run views open them by id in the panel's record mode.
   const renderStep: RenderStep = (session, goTo) => connection
     ? <SessionPanel transport={transport} connection={connection} sessionId={session} record label="步骤记录" showLocation={false} ticketInputs goTo={goTo} />
     : null;
-  // 「管理主机」窗口：主机列表行的 ⋯，或向导完成/失败页移交的会话。有保存 SSH target 的原生远程行用它；
-  // 本机行、Docker 行和没有 target 的行仍去设置里各自的主机页（target 只在原生 SSH 安装/连接流程里保存）。
+  // 「管理主机」窗口只给保存了 SSH target 的原生远程行，或向导移交的会话；本机行和没有 target 的行去设置里各自的主机页。
   const [nativeManage, setNativeManage] = useState<{ row: ClientWorkstation; target: { host: string; port: number; user: string } } |
     { name: string; session: string }>();
-  // 「检查」窗口：主机菜单的行条目，或断连条的按钮。当前宿主行按 origin 匹配。
+  // 当前宿主行按 origin 匹配。
   const [hostCheck, setHostCheck] = useState<{ row: ClientWorkstation; target?: { host: string; port: number; user: string } }>();
   const link = useSyncExternalStore(subscribeConnection, connectionSnapshot);
   const checkableRow = (() => {
@@ -228,8 +221,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     if (target) setNativeManage({ row, target });
     else openSettings('workstation', { host: row.id });
   };
-  // 反馈: every entry below (session, work item, 设置, an error's or a failed step's card) opens one dialog, through the host.
-  // The 工单 page and the 运行态 flyout share the ticket butler region inside RunView, with the shell's session component.
+  // Shared by the 工单 page and the 运行态 flyout, inside RunView.
   const ticketButler: RunTicketButler | undefined = connection ? {
     transport, connectionKey: connection.key,
     onOpened: (ticket, to) => {
@@ -269,13 +261,13 @@ export function App({ transport }: { transport: BrowserTransport }) {
       <button ref={mobileNavButton} className="shell-button shell-icon-button shell-mobile-nav" aria-label={updateMark ? `会话导航，${updateMark}` : '会话导航'} aria-expanded={mobileNav}
         aria-controls="session-navigation" onClick={() => { navFromBack.current = false; setMobileNav(!mobileNav); }}><Icon name="menu" />
         {updateMark && !mobileNav && <HostUpdateDot mark={updateMark} />}</button>
-      {/* The hosts only; signing out is on 设置 › 主机 › 此主机. A phone app lists its own saved hosts here (appHosts). */}
+      {/* The hosts only; signing out is on 设置 › 主机 › 此主机. */}
       {(!phoneShell() || appHosts) && <WorkstationMenu ref={stationMenu} hosts={hosts} phone={appHosts} phoneList={appHostList} onPhoneRead={readAppHosts}
         own={{ name: station, origin, local: localStation }} disabled={restoring} icon={Icon} onAdd={openHostDialog}
         onKeyRejected={row => openSettings('workstation', { host: row.id, focus: 'key' })}
         onManage={row => void openNativeManage(row)}
         onCheck={nativeAvailable && nativeRemote ? row => openHostCheck(row) : undefined} />}
-      {/* No breadcrumb (UI-COPY R4): every page is top-level, its own title (and the rail's current entry) names it. */}
+      {/* No breadcrumb: every page is top-level, and its own title and the rail's current entry name it. */}
       <div className="shell-top-tools" role="group" aria-label="工作区工具">
         {(phone ? phoneTools : deskTools).map(which =>
           <button key={which} ref={node => { toolButtons.current[which] = node ?? undefined; }} data-tool={which}
@@ -290,15 +282,13 @@ export function App({ transport }: { transport: BrowserTransport }) {
             {which === 'jobs' && attention ? <span className="shell-tool-attention-count" title={`${attention} 件待你处理`} aria-hidden="true">
               {attention > 99 ? '99+' : attention}</span> : null}
           </button>)}
-        {/* The theme menu (ThemeMenu.tsx): the four choices of 设置 › 界面 › 外观, picked and saved at once. */}
         <ThemeMenu value={theme} onChange={setTheme} icon={Icon} />
       </div>
     </header>
     <OpenInFilesContext.Provider value={openInFiles}><div className="shell-main">
       <div className="shell-center" inert={mobileNav || (viewport <= 1000 && panelOpen)}>
         <div ref={conversations} className="shell-conversations" data-page-open={!onConversationPage} inert={!onConversationPage}>
-          {/* A reply's /preview/<port>/ or /files/ link opens a 网页 tab when the host names a preview origin; on a phone the
-              first keeps a page of its own. */}
+          {/* A reply's /preview/<port>/ or /files/ link opens a 网页 tab when the host names a preview origin. */}
           <PreviewOriginContext.Provider value={previewOrigin}>
           <OpenWebTabContext.Provider value={webTabs ? openWebTab : undefined}><WorkRefs.Provider value={sessionRefs}>
           <SessionPanes layout={layout} dispatch={dispatchPanes} connected={Boolean(connection)} narrow={narrow || phone} phone={phone}
@@ -312,7 +302,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
               location={{ project: placed(row).general ? undefined : groupLabel(placed(row)), workstation: station }}
               harnessChoice={row.harness !== 'unknown' && (placed(row).workspace || placed(row).general) ? {
                 current: row.harness, options: harnessOptions, busy: creating,
-                // 「打开 Harness 设置」 under a Harness that cannot run: that one's install (S7).
+                // Under a Harness that cannot run: that one's install.
                 choose: harness => switchHarness(row, pane.id, harness),
                 onManage: () => openSettings('models', { harness: harnessOptions.find(option => option.blocked)?.id, section: 'install' }),
               } : undefined}
@@ -328,7 +318,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
                     onClick={() => !connection ? signIn() : panes.length > 1 ? open('choose', pane.id) : newSession(pane.id)}>
                     {connection ? (panes.length > 1 ? '选择会话' : '新建会话') : hosts ? WORKSTATION_COPY.expiredAction : '设置主机'}
                   </Button>
-                  {/* A split pane's own 「新建会话」: in a workspace of this host, with its default Harness, in this pane. */}
+                  {/* A split pane's own: in a workspace of this host, with its default Harness, in this pane. */}
                   {connection && panes.length > 1 && <NewSessionMenu icon={Icon} disabled={!canCreate}
                     workspaces={workspaceIndex && registered.filter(item => !item.disabled).map(item => ({
                       path: item.path, name: item.name, projects: workspaceTags(item, workspaceIndex) }))}
@@ -435,7 +425,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
             if (viewport <= 1000) setPanel('closed', 'conversation');
             void openSession(row);
           }} />
-        {/* 调试 (@polyforge/ui/host/debug) reads only while it shows: another panel or a closed one unmounts it, its reads dropped. */}
+        {/* 调试 reads only while it shows: another panel or a closed one unmounts it, its reads dropped. */}
         {panelOpen && panel === 'debug' && <DebugPanel variant="side" active titleOf={sessionTitle} versions={debugVersions} wiring={debugWiring}
           onClose={closePanel} resources />}
         {/* Keyed by the connection only: another panel, a collapsed panel or another session leaves its terminal running. */}

@@ -1,17 +1,11 @@
 package aihub
 
-// The database opens read-write so SQLite can recover a WAL a killed
-// server left; the check itself changes no row.
+// The database opens read-write so SQLite can recover a WAL a killed server left;
+// the check itself changes no row.
 //
 // Exit codes: 0 the store answered ok; 4 damaged (stderr names
-// aihub-integrity-failed and SQLite's first lines); 1 anything else (no
-// store, the lock held, a step or task environment); 2 usage.
-//
-// Reach: a host-boot process only, like init, migrate, snapshot and restore:
-// it refuses a step or task environment (PF_WI_ID / PF_TASK_ID), holds the
-// server's single-active lock (service.lock) for its whole run — so it never
-// runs beside a live server — opens no network listener and reads no
-// credential.
+// aihub-integrity-failed); 1 anything else (no store, the lock held, a step or task
+// environment); 2 usage.
 
 import (
 	"context"
@@ -28,18 +22,14 @@ import (
 	"modernc.org/sqlite"
 )
 
-// checkExitCorrupt is `pf aihub check`'s answer for a damaged store.
 const checkExitCorrupt = 4
 
-// checkReportLines bounds how many of quick_check's lines stderr carries.
 const checkReportLines = 5
 
-// defineCheckFlags registers `pf aihub check`'s flags.
 func defineCheckFlags(fset *flag.FlagSet) (dataDir *string) {
 	return fset.String("data-dir", "/var/lib/polyforge/aihub", "AIHub data directory")
 }
 
-// checkMain executes `pf aihub check --data-dir D`.
 func checkMain(argv []string, stdout, stderr io.Writer) int {
 	fset := flag.NewFlagSet("pf aihub check", flag.ContinueOnError)
 	fset.SetOutput(stderr)
@@ -136,8 +126,6 @@ func quickCheck(ctx context.Context, path string) (_ []string, err error) {
 	return lines, nil
 }
 
-// damaged answers whether err is SQLite's own verdict on the file: corrupt
-// (SQLITE_CORRUPT) or not a database (SQLITE_NOTADB).
 func damaged(err error) bool {
 	var se *sqlite.Error
 	if !errors.As(err, &se) {

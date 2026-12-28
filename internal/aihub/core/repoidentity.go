@@ -1,17 +1,8 @@
 package core
 
-// repoidentity.go: repository identity normalization for the lease base.
-// The lease key is the normalized repository
-// identity — forge host plus the stable repository path — so ssh, https,
-// a trailing `.git`, a port or a differently cased spelling of the same
-// repository all name one lock. The `repo_aliases` table carries the
-// explicit aliases an operator maintains by hand; an alias that names
-// more than one key is ambiguous and pauses the lock (fail-closed)
-// instead of being taken as a new repository.
-//
-// Reachability: the core layer and the lease caller. This unit ships no
-// write route for the alias table (decided Q4 C); an operator fills it
-// directly.
+// Repository identity for the landing lock's lease key: ssh, https, a trailing
+// `.git`, a port or another case of the same repository all name one lock. The
+// `repo_aliases` table has no write route: an operator fills it by hand.
 
 import (
 	"net/url"
@@ -20,22 +11,18 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// RepoIdentity is one normalized repository identity.
 type RepoIdentity struct {
 	Host  string
 	Owner string
 	Name  string
 }
 
-// Key answers the lease key: "host/owner/name", all lowercase.
 func (r RepoIdentity) Key() string {
 	return r.Host + "/" + r.Owner + "/" + r.Name
 }
 
-// NormalizeRepoURL normalizes one repository URL or SCP-style remote to
-// its identity. Schemes (ssh, git, http, https, file), user info, ports, a
-// trailing `/` and a trailing `.git` are dropped; host and path are
-// lowercased. A value that names no repository is CORE-400.
+// NormalizeRepoURL drops the scheme, user info, port and a trailing `/` or
+// `.git`, and lowercases host and path.
 func NormalizeRepoURL(raw string) (RepoIdentity, error) {
 	host, path, err := parseRepoURL(raw)
 	if err != nil {
@@ -66,20 +53,17 @@ func NormalizeRepoURL(raw string) (RepoIdentity, error) {
 	}, nil
 }
 
-// RepoIdentities resolves repository URLs to lease keys over one store,
-// applying the explicit alias table.
 type RepoIdentities struct {
 	db *DB
 }
 
-// NewRepoIdentities assembles the resolver.
 func NewRepoIdentities(db *DB) *RepoIdentities {
 	return &RepoIdentities{db: db}
 }
 
-// Key answers the lease key of one repository URL after the alias table.
-// An alias that names more than one key is CORE-403 LEASE_REPO_AMBIGUOUS
-// and pauses the lock; it is never silently resolved to one of them.
+// Key answers the lease key of one repository URL after the alias table. An
+// alias that names more than one key pauses the lock; it is never silently
+// resolved to one of them.
 func (r *RepoIdentities) Key(rawURL string) (string, error) {
 	id, err := NormalizeRepoURL(rawURL)
 	if err != nil {
@@ -114,9 +98,8 @@ func (r *RepoIdentities) Key(rawURL string) (string, error) {
 	}
 }
 
-// parseRepoURL splits one remote into its forge host and repository path.
-// It accepts the URL forms (ssh/git/http/https/file) and the SCP-style
-// `[user@]host:path` remote git writes.
+// parseRepoURL accepts the URL forms (ssh/git/http/https/file) and the
+// SCP-style `[user@]host:path` git writes.
 func parseRepoURL(raw string) (host, path string, err error) {
 	s := strings.TrimSpace(raw)
 	if s == "" {
@@ -125,9 +108,8 @@ func parseRepoURL(raw string) (host, path string, err error) {
 	if strings.Contains(s, "://") {
 		u, err := url.Parse(s)
 		if err == nil && strings.EqualFold(u.Scheme, "file") {
-			// A repository on this machine's disk has no forge host: "file"
-			// stands in, so two machines' same path share one lock, which only
-			// serializes more. A file URL naming another host is refused.
+			// A repository on a machine's disk has no forge host: "file" stands in,
+			// so two machines' same path share one lock, which only serializes more.
 			if h := u.Hostname(); h != "" && !strings.EqualFold(h, "localhost") {
 				return "", "", Fail(api.ErrCoreBadInput, "LEASE_REPO_INVALID",
 					"repository %q is a file URL naming host %q", raw, h)

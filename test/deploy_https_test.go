@@ -1,13 +1,8 @@
 package test
 
-// deploy_https_test.go — the shared AIHub's optional domain (AIHUB_DOMAIN):
-// deploy.sh puts a Caddy front (Let's Encrypt certificates, renewed by
-// Caddy, kept in a persistent dir beside the compose file) before the
-// AIHub, proxying to its service. Step 0 checks from the deploying machine
-// that the domain resolves to this server and that 80 and 443 reach it —
-// through a throwaway listener the first time, through the running front
-// afterwards — and refuses otherwise, the dry-run included. Unset, nothing
-// of it runs: the output and the compose file are as before.
+// AIHUB_DOMAIN puts a Caddy front before the shared AIHub. Step 0 checks from the deploying machine that the domain reaches this
+// server on 80 and 443, through a throwaway listener the first time and through the running front afterwards. Unset, the output
+// and the compose file must not change.
 
 import (
 	"os"
@@ -18,12 +13,10 @@ import (
 
 const httpsDomain = "aihub.example.com"
 
-// httpsCaddyRef is the Caddy image deploy.sh pins (the host installer's).
+// httpsCaddyRef is the image deploy.sh pins, the same as the host installer's.
 const httpsCaddyRef = "docker.io/library/caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d"
 
-// httpsWorld: v2.2.1 runs, v2.3.0 is released; the deployer's registry
-// holds the pinned Caddy image; AIHUB_DOMAIN is set; the probes answer as
-// probe says (FAKE_PROBE, see fakeCurl).
+// httpsWorld: v2.2.1 runs and v2.3.0 is released; probe is what the domain's probes answer (fakeCurl).
 func httpsWorld(t *testing.T, probe string, extra ...string) *deployWorld {
 	t.Helper()
 	d := newDeployWorld(t, "v2.2.1")
@@ -149,7 +142,7 @@ func TestDeployHTTPSPreflightRefuses(t *testing.T) {
 }
 
 func TestDeployHTTPSRunningFrontAndThePlainPort(t *testing.T) {
-	// a front already serving the domain: the probe goes through it over HTTPS
+	// A front already serves the domain: the probe goes through it over HTTPS.
 	front := func(t *testing.T, probe string, extra ...string) *deployWorld {
 		d := httpsWorld(t, probe, extra...)
 		wf(t, filepath.Join(d.w, "dk-server", "https-running"), "", 0o644)
@@ -169,7 +162,6 @@ func TestDeployHTTPSRunningFrontAndThePlainPort(t *testing.T) {
 		if !strings.Contains(cf, `    ports: ["127.0.0.1:8080:8080"]`) || strings.Contains(cf, "\"8080:8080\"") {
 			t.Fatalf("the plain port is not local-only:\n%s", cf)
 		}
-		// back to open restores the published port
 		d2env := append([]string{}, d.env...)
 		d.env = append(d2env, "AIHUB_PLAIN_PORT=open")
 		d.release("v2.3.1", true, digNew, digNew)

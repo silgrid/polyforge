@@ -1,4 +1,3 @@
-// registry.ts — resolves one harness for one purpose against its adapter map and static facts.
 // Static facts live in @polyforge/contract; this module holds only the runtime lookup and refusal.
 
 import {
@@ -13,14 +12,13 @@ export type HarnessResolution =
   | { readonly ok: true; readonly harness: string; readonly use: HarnessUse; readonly facts: HarnessFacts; readonly adapter: Adapter }
   | { readonly ok: false; readonly refusal: string; readonly harness?: string; readonly use: HarnessUse };
 
-/** Why a harness id cannot serve a use; unknown ids and unsupported uses are refused from the closed facts table. */
 export function useRefusal(id: unknown, use: HarnessUse, factsTable: HarnessFactsTable = harnessFacts): string | undefined {
   if (typeof id !== 'string' || !Object.hasOwn(factsTable, id)) return `Unsupported harness: ${String(id)}`;
   const facts = factsTable[id]!;
   return facts.uses[use] ? undefined : `${facts.displayName} does not support ${use}`;
 }
 
-/** Resolves one harness id for a use; unknown ids, unsupported uses and missing adapters are refused, never guessed. */
+/** Unknown ids, unsupported uses and missing adapters are refused, never guessed. */
 export function resolveHarness(
   id: unknown,
   use: HarnessUse,
@@ -38,7 +36,6 @@ export function resolveHarness(
   return { ok: true, harness: id, use, facts, adapter };
 }
 
-/** A registry over the closed harness set; `resolve` is the one lookup callers use. */
 export function createHarnessRegistry(adapters: Record<string, Adapter>,
   stepAdapters?: Partial<Record<string, Adapter>>, facts?: HarnessFactsTable) {
   const map: Record<string, Adapter | undefined> = { ...adapters };

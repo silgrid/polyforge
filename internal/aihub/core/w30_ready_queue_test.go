@@ -1,32 +1,18 @@
 package core
 
-// w30_ready_queue_test.go — AC8: the ready queue's
-// executable segment is the daemon auto-claim's source, and a
-// deactivated project contributes NOTHING to it — the server-side
-// refusal comes first (the claim door answers PROJECT_DEACTIVATED in any
-// case, but the wave never even proposes the item). The running/paused
-// visibility segments and every other read are untouched, and restoring
-// the project puts the very same queued item back into the executable
-// segment at once.
-
 import (
 	"testing"
 
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// TestReadyQueueExcludesDeactivated: a queued, unblocked, bundled
-// work item of a deactivated project is not executable (absent from
-// items), and the same item is executable again the moment the project
-// is restored.
 func TestReadyQueueExcludesDeactivated(t *testing.T) {
 	env := w30StatusEnv(t)
 	w30Terminal(t, env, "w30 wrapped history", api.StatusDone)
 	if _, err := env.Admin.DeactivateProject("w30"); err != nil {
 		t.Fatalf("deactivate w30: %v", err)
 	}
-	// The queued target the API refuses to create (AC3's 409 keeps it
-	// out); seeded directly so the executable segment has a candidate.
+	// Seeded directly: the API refuses to create it in a deactivated project.
 	projID := projectIDOfTest(t, env, "w30")
 	queued := "wi_w30_rqueue"
 	if _, err := env.DB.Exec(`INSERT INTO work_items(id,seq,project_id,goal,reporter,bundle_name,status,created_at,updated_at)
@@ -48,7 +34,6 @@ func TestReadyQueueExcludesDeactivated(t *testing.T) {
 		t.Fatalf("the visibility segments moved: running %v, paused %v", q.Running, q.Paused)
 	}
 
-	// Restore: the very same item is executable again at once.
 	if _, err := env.Admin.RestoreProject("w30"); err != nil {
 		t.Fatalf("restore w30: %v", err)
 	}

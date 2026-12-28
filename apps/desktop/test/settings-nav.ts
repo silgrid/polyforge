@@ -1,17 +1,15 @@
-// Going to a 设置 page by its name, as a person does on a desktop: the menu on the left has five groups, one open at a
-// time, and lists the open one's objects (settings/DesktopMenu.tsx); an object's page has tabs. A phone lists every page
-// at its first level (mobile-settings.spec.ts).
+// By a page's name, as a person goes there on a desktop: one group of the menu is open at a time, and an object's page has
+// tabs. A phone lists every page at its first level.
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 
 export type SettingsGroup = '界面' | '主机' | 'Harness' | 'AIHub' | '工作空间';
 
 export const settingsDialog = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
-/** The menu on the left of 设置 (on a phone, the first level's list). */
+/** On a phone, the first level's list. */
 export const settingsNav = (page: Page) => settingsDialog(page).getByRole('navigation', { name: '设置分类', exact: true });
-/** A group of the menu: its head, and its objects while it is open. */
+/** Its head, and its objects while it is open. */
 export const settingsGroup = (page: Page, group: SettingsGroup) => settingsNav(page).getByRole('group', { name: group, exact: true });
-/** A group's own button. */
 export const settingsHead = (page: Page, group: SettingsGroup) => settingsGroup(page, group).getByRole('button', { name: group, exact: true });
 
 /** The pages 界面 and 主机 list. */
@@ -27,11 +25,10 @@ const pageIds: Readonly<Record<string, string>> = {
 const groupOf = (name: string) => (name in { 连接: 1, 项目: 1, 用户: 1 } ? 'AIHub'
   : (['界面', '主机'] as const).find(group => settingsLists[group].includes(name)) ?? name) as SettingsGroup;
 
-/** The tabs of the object shown. */
 export const settingsTabs = (page: Page) => settingsDialog(page).getByRole('tablist').getByRole('tab');
 export const settingsTab = (page: Page, name: string) => settingsDialog(page).getByRole('tab', { name, exact: true });
 
-/** Opens a group of the menu (in a narrow window, unfolding the menu first). */
+/** In a narrow window it unfolds the menu first. */
 export async function openSettingsGroup(page: Page, group: SettingsGroup) {
   const toggle = settingsNav(page).locator('.pf-menu-toggle');
   if (await toggle.isVisible() && await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
@@ -40,15 +37,13 @@ export async function openSettingsGroup(page: Page, group: SettingsGroup) {
   return settingsGroup(page, group);
 }
 
-/** Shows an object of a group: Pi of Harness, an AIHub, a workspace. */
+/** An object of a group: Pi of Harness, an AIHub, a workspace. */
 export async function pickSettings(page: Page, group: SettingsGroup, name: string | RegExp) {
   await (await openSettingsGroup(page, group)).getByRole('button', { name, ...typeof name === 'string' && { exact: true } }).click();
 }
 
-/**
- * Goes to a page by its name (设置 open): 连接 and 用户 are tabs of the first AIHub (that has it), 项目 that AIHub's own
- * list, Harness and 工作空间 the first object of theirs.
- */
+/** With 设置 open: 连接 and 用户 are tabs of the first AIHub (that has it), 项目 that AIHub's own list, Harness and 工作空间 the first
+ * object of theirs. */
 export async function goToSettings(page: Page, name: string) {
   if (await settingsDialog(page).getAttribute('data-phone')) return settingsNav(page).getByRole('button', { name, exact: true }).click();
   const group = await openSettingsGroup(page, groupOf(name));
@@ -66,19 +61,19 @@ export async function goToSettings(page: Page, name: string) {
   }
 }
 
-/** The page shown is `name`: its menu row current. */
+/** The menu row of the page shown is the current one. */
 export async function expectSettingsPage(page: Page, name: string) {
   const current = settingsNav(page).locator('[aria-current="page"]');
   await expect(current).toHaveCount(1);
   await expect(current).toHaveAttribute('data-settings-page', pageIds[name]);
 }
 
-/** The AIHubs in the menu, while its group is open (not their project rows). */
+/** While its group is open; not their project rows. */
 export const aihubRows = (page: Page): Locator => settingsNav(page).locator('[data-settings-page="cells"][data-cell]');
 
-/** The page shown, its title line included. */
+/** Its title line included. */
 export const settingsPage = (page: Page) => settingsDialog(page).locator('.pf-settings-page:not([hidden])');
-/** A project's row under its AIHub in the menu: the first AIHub's unless one is named, its projects no workspace uses listed too. */
+/** The first AIHub's unless one is named; its projects no workspace uses are listed too. */
 export async function projectEntry(page: Page, name: string, hub?: string) {
   const group = await openSettingsGroup(page, 'AIHub');
   const row = hub ? aihubRows(page).filter({ hasText: new RegExp(`^${hub}`) }) : aihubRows(page).first();

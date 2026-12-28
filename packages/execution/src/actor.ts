@@ -1,5 +1,4 @@
-// actor.ts — who a pf process acts as, from its environment: the step/task/butler markers, the step's and task's work
-// item, and the station token a dispatched process presents. The CLI's refusal guards built on these stay in the app.
+// Who a pf process acts as, from its environment. The CLI's refusal guards built on these stay in the app.
 
 import { trimSpace } from '@polyforge/contract/host';
 
@@ -10,25 +9,24 @@ const trim = (v: string | undefined): string => trimSpace(v ?? '');
 export const stepMarkerEnv = 'PF_WI_ID';
 export const stepDaemonIDEnv = 'PF_DAEMON_ID';
 
-/** The variable the butler's session runs pf under; its value names the actor. */
+/** Set in the butler's session; its value names the actor. */
 export const ActorEnv = 'PF_ACTOR';
 export const ActorButler = 'butler';
 
-/** Go stepWorkItem: PF_WI_ID when both markers are set, else "". */
+/** "" unless both markers are set. */
 export function stepWorkItem(env: Env): string {
   const wi = trim(env[stepMarkerEnv]);
   if (wi === '' || trim(env[stepDaemonIDEnv]) === '') return '';
   return wi;
 }
 
-/** Go taskProcessID: PF_TASK_ID when PF_DAEMON_ID is set too, else "". */
+/** "" unless PF_DAEMON_ID is set too. */
 export function taskProcessID(env: Env): string {
   const id = trim(env.PF_TASK_ID);
   if (id === '' || trim(env[stepDaemonIDEnv]) === '') return '';
   return id;
 }
 
-/** Whether this pf runs as the butler. */
 export function isButler(env: Env): boolean {
   return env[ActorEnv] === ActorButler;
 }

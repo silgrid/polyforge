@@ -8,7 +8,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
 
-/** Tailnet (S9): which hosts the embedded node carries, the ProxyController plan, gates, key expiry, D2, node name. */
 class TailnetTest {
     private val E = AppSettings.TsMode.EMBEDDED
     private val P = AppSettings.TsMode.PHONE_APP

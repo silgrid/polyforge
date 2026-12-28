@@ -45,7 +45,7 @@ test('tool calls alone before the answer fold with no message count', () => {
 });
 
 test('a turn that ends on a tool call takes its last reply as the answer, folds what came before and shows the calls after it', () => {
-  // pi-web findFinalAssistantIndex: the last reply with text, whatever follows it.
+  // The answer is the last reply with text, whatever follows it.
   assert.deepEqual(shape([user('u'), reply('a1'), tool('t1'), reply('a2'), tool('t2')]), [
     { anchor: 'u', process: ['a1', 't1'], final: 'a2', messages: 1, tools: 1, durationMs: undefined, answered: true, after: ['t2'] },
   ]);
@@ -79,8 +79,7 @@ test('a reply of thinking alone folds with the process and counts as no message;
   assert.deepEqual(shape([user('u'), silent('s1'), tool('t'), reply('a1'), silent('s2'), tool('t2'), reply('a2')]), [
     { anchor: 'u', process: ['s1', 't', 'a1', 's2', 't2'], final: 'a2', messages: 1, tools: 2, durationMs: undefined, answered: true },
   ]);
-  // Thinking after the last text does not undo the answer (pi-web findFinalAssistantIndex): it folds with the process,
-  // nothing shows under the answer.
+  // Thinking after the last text does not undo the answer: it folds with the process.
   assert.deepEqual(shape([user('u'), silent('s1'), tool('t'), reply('a1'), silent('s2')]), [
     { anchor: 'u', process: ['s1', 't', 's2'], final: 'a1', messages: 0, tools: 1, durationMs: undefined, answered: true },
   ]);
@@ -104,7 +103,6 @@ test('every call before the answer folds and counts, a sub-agent still running a
   assert.deepEqual(shape([user('u'), tool('agent'), tool('t'), reply('a1'), tool('done-agent'), reply('a2')]), [
     { anchor: 'u', process: ['agent', 't', 'a1', 'done-agent'], final: 'a2', messages: 1, tools: 3, durationMs: undefined, answered: true },
   ]);
-  // Even with nothing else before the answer: the turn folds over it.
   assert.deepEqual(shape([user('u'), tool('a1'), tool('a2'), tool('a3'), reply('a')]), [
     { anchor: 'u', process: ['a1', 'a2', 'a3'], final: 'a', messages: 0, tools: 3, durationMs: undefined, answered: true },
   ]);
@@ -147,8 +145,8 @@ test('the fold line names its parts and leaves out what is zero or unknown', () 
   assert.equal(formatDuration(-5), '0 秒');
 });
 
-// D24: a round the agent runs without a user message — woken by background work that ended (its notice row), or any
-// other round the runtime starts by itself — continues the turn before it instead of starting one.
+// A round the agent runs without a user message — woken by background work that ended (its notice row), or any other round
+// the runtime starts by itself — continues the turn before it instead of starting one.
 const notice = (id: string, timestamp?: number): Row => ({ id, role: 'notice', timestamp });
 
 test('a wake-up continues the turn before it: its notice in place, its reply the answer, the earlier answer folded', () => {
@@ -173,8 +171,8 @@ test('a wake-up stays open while it runs and folds under a line after the stop o
   const at = Date.UTC(2026, 11, 1, 1);
   const rows = [user('u', at), tool('bg_run'), reply('a1', at + 4_000), notice('n'), tool('bg_output')];
   const live = { running: true, interrupted: false }, stopped = { running: false, interrupted: true };
-  // The turn before the wake stays as it had ended — its answer, its fold and time — while the wake runs, stopped, or
-  // ended without a word, live and read back.
+  // The turn before the wake stays as it had ended — its answer, its fold and time — while the wake runs, stopped, or ended
+  // without a word, live and read back.
   const before = shape(rows.slice(0, 3));
   assert.deepEqual(before, [{ anchor: 'u', process: ['bg_run'], final: 'a1', messages: 0, tools: 1, durationMs: 4_000, answered: true }]);
   for (const options of [live, stopped, settled]) {
@@ -207,7 +205,7 @@ test('a page that starts at a wake-up\'s notice folds it into the rows it has, u
   assert.deepEqual(turn.kind === 'turn' && { anchor: turn.anchor, process: ids(turn.process), final: turn.final?.id }, { anchor: undefined, process: ['n', 't'], final: 'b1' });
 });
 
-// D23-L1: a turn reads as one reply under one head; a reply by another model than the one shown before it names it.
+// A turn reads as one reply under one head; a reply by another model than the one shown before it names it.
 const glm = { id: 'glm-5.3', provider: 'zai' };
 const kimi = { id: 'kimi-k2', provider: 'moonshot' };
 const by = (row: Row, model: { id: string; provider?: string }): Row => ({ ...row, model });
@@ -260,8 +258,8 @@ test('a turn that ended names its answer, flat or folded, ending on a call too; 
     ['a', undefined]);
 });
 
-// A turn the agent was woken in many times shows, while it runs, only the round since the last wake; the rounds
-// before fold under one line 「已唤醒 N 次 · …」, each still showing its last reply. A compaction starts a round too.
+// A turn the agent was woken in many times shows, while it runs, only the round since the last wake; the rounds before fold
+// under one line 「已唤醒 N 次 · …」, each still showing its last reply. A compaction starts a round too.
 const compaction = (id: string): Row => ({ id, role: 'notice', compaction: true });
 
 test('woken twice while it runs: the answered round folds, its reply shown, and the current wake stays open', () => {
@@ -290,8 +288,8 @@ test('ended, a turn woken twice folds as one: the last reply of each round shown
   assert.equal(turn.kind === 'turn' && processLabel(turn), '已唤醒 2 次 · 1 条消息 · 3 次工具调用 · 耗时 1 分 0 秒');
   // Stopped during its last round, it reads the same, folded: the page that saw the stop keeps its fold as it was.
   assert.deepEqual(rounds(rows, { running: false, interrupted: true }), [{ shown: ['a1'], current: [], woken: 2, compacted: 0, open: false }]);
-  // Ended on a call: nothing answers what the last wakes did, so the turn before them stays and they fold after it, what
-  // they said beside their line.
+  // Ended on a call: nothing answers what the last wakes did, so the turn before them stays and they fold after it, what they
+  // said beside their line.
   for (const [list, line] of [[rows.slice(0, -1), { rows: ['n1', 't2', 'n2', 'b0', 't3'], shown: ['b0'] }],
     [rows.slice(0, 5), { rows: ['n1', 't2'], shown: [] }]] as const) {
     assert.deepEqual(shape(list), [{ anchor: 'u', process: ['t1'], final: 'a1', messages: 0, tools: 1, durationMs: undefined, answered: true }]);
@@ -344,7 +342,6 @@ test('the answer keeps its place and the calls after it when the turn ended on s
     const bare = shape([user('u'), reply('a'), tool('agent'), notice('n'), tool('t1')], options);
     assert.deepEqual(bare.map(turn => [turn.process, turn.final, turn.after]), [[[], 'a', ['agent']]]);
   }
-  // A turn with no reply before the wake folds.
   assert.deepEqual(shape([user('u'), tool('t0'), notice('n'), tool('t1')]).map(turn => [turn.process, turn.final]), [[['t0'], undefined]]);
 });
 
@@ -389,7 +386,6 @@ test('a page that starts inside a wake folds it under the line; its answer, or a
   const inWake = { ...settled, inWake: true };
   assert.deepEqual(wakes([tool('t1'), tool('t2')], inWake).map(line => [line.rows, line.open]), [[['t1', 't2'], false]]);
   assert.deepEqual(wakes([tool('t1'), tool('t2')], { ...inWake, running: true }).map(line => line.open), [true]);
-  // A compaction inside it is part of it.
   assert.deepEqual(wakes([tool('t1'), compaction('c'), tool('t2')], inWake).map(line => line.rows), [['t1', 'c', 't2']]);
   assert.deepEqual(wakes([tool('t1'), reply('a')], inWake), []);
   assert.deepEqual(wakes([user('u'), tool('t1')], inWake), []);
@@ -428,7 +424,6 @@ const folded = (rows: Row[], options = settled) => layoutTurns(rows, options).fl
 
 test('a turn that failed ends in its error row, live and read back: it starts no round, counts as none and stays outside the fold', () => {
   for (const options of [settled, { running: false, interrupted: true }]) {
-    // Nothing but the error; the error after a call; the error after some words, alone and with a process before them.
     assert.deepEqual(shape([user('u'), failure('e')], options), [{ flat: ['u', 'e'] }]);
     assert.deepEqual(shape([user('u'), tool('t'), failure('e')], options), [{ flat: ['u', 't', 'e'] }]);
     assert.deepEqual(shape([user('u'), reply('a'), failure('e')], options), [{ flat: ['u', 'a', 'e'] }]);

@@ -1,6 +1,5 @@
 // CLI and station must agree on the single experience.wrap summary a step can write.
-// The regular expressions are RE2's: ASCII classes and an ASCII \b, which JavaScript's non-unicode mode matches
-// the same way; the title is trimmed and quoted the Go way (strings.TrimSpace, %q).
+// Titles are trimmed by Unicode White_Space (U+0085 is space, U+FEFF is not), unlike String.trim.
 
 import { diagnosticString } from '@polyforge/kernel';
 
@@ -13,7 +12,7 @@ export const MaxTags = 8;
 
 const tagRe = /^[A-Za-z0-9._-]{1,64}$/;
 
-/** Check answers why a step memory is refused ("" = fine). */
+/** Why a step memory is refused ("" = fine). */
 export function check(memType: string, title: string, tags: readonly string[] | null, body: string): string {
   title = title.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '');
   const tagList = tags ?? [];
@@ -31,13 +30,12 @@ export function check(memType: string, title: string, tags: readonly string[] | 
   return secretValueDefect(title + '\n' + body);
 }
 
-/** IdempotencyKey keys a step dispatch's memory at aihub: a retry after a lost answer returns the stored memory. */
+/** At aihub a retry after a lost answer returns the stored memory. */
 export function idempotencyKey(wi: string, step: string, attempt: number): string {
   return `pf-step-memory:${wi}:${step}:${attempt}`;
 }
 
-// secretValueRes match credential VALUES, never key names (`the key lives in config.toml`, `api_key=${PF_API_KEY}`
-// pass).
+// Credential VALUES, never key names (`the key lives in config.toml`, `api_key=${PF_API_KEY}` pass).
 const secretValueRes: readonly RegExp[] = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
   /\b(sk|rk)-[A-Za-z0-9_-]{20,}/,
@@ -54,8 +52,8 @@ const longToken = /[A-Za-z0-9+=_-]{40,}/g;
 const identifier = /^[A-Za-z][a-z0-9]*([A-Z_][a-z0-9]+)+$/;
 
 /**
- * SecretValueDefect answers why text looks like a credential value ("" = it does not): a known key shape, a JWT,
- * a PEM key, or a 40+ character run of high entropy that is no CamelCase/snake identifier.
+ * Why text looks like a credential value ("" = it does not): a known key shape, or a 40+ character run of high entropy
+ * that is no CamelCase/snake identifier.
  */
 export function secretValueDefect(text: string): string {
   for (const re of secretValueRes) {
@@ -71,7 +69,7 @@ export function secretValueDefect(text: string): string {
   return '';
 }
 
-/** entropy is the Shannon entropy of s in bits per character (s is ASCII: a longToken match). */
+/** Shannon entropy in bits per character; s is ASCII (a longToken match). */
 function entropy(s: string): number {
   const n = new Map<string, number>();
   for (const r of s) n.set(r, (n.get(r) ?? 0) + 1);
@@ -81,7 +79,7 @@ function entropy(s: string): number {
   return h;
 }
 
-/** utf8.RuneCountInString over the decoded text: one per code point. */
+/** Code points, not UTF-16 units. */
 function runeCount(s: string): number {
   let n = 0;
   for (const _ of s) n++;

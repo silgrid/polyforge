@@ -1,4 +1,4 @@
-// The client's shared desktop components (dialog, confirm, button, empty state, field, toast, theme); styles in ../desktop-surfaces.css.
+// Styles in ../desktop-surfaces.css.
 export { Button } from './Button.tsx';
 export type { ButtonKind, ButtonProps, ButtonSize } from './Button.tsx';
 export { ConfirmActionDialog, useConfirmAction } from './ConfirmAction.tsx';

@@ -1,4 +1,3 @@
-/* One ticket under the cards: its title, its steps, its butler's conversation and the composer. */
 .run-conv { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; border-top: var(--hair) solid var(--line); background: var(--surface); }
 .run-conv-head { display: grid; flex: none; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 8px; padding: 8px 10px 6px 14px; }
 .run-conv-who { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -42,7 +41,6 @@
 .run-conv-bones > i:nth-child(2) { width: 82%; }
 .run-conv-bones > i:nth-child(3) { width: 56%; }
 @media (prefers-reduced-motion: reduce) { .run-conv-wait > i { animation: none; } }
-/* Stands where the session's composer will: it takes nothing. */
 .run-conv-composer { display: flex; flex: none; align-items: center; gap: 6px; margin: 0 12px 12px; padding: 5px 6px 5px 12px; border: var(--hair) solid var(--line-box);
   border-radius: var(--r12); background: var(--sub); }
 .run-conv-composer > textarea { flex: 1; min-width: 0; height: 32px; padding: 6px 0; border: 0; background: none; color: inherit; font: inherit; resize: none; }

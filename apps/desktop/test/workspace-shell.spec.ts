@@ -13,8 +13,7 @@ test('the terminal panel starts a terminal in the workspace root when shown; tab
     await expect(f.shell.getByText('连接主机后可使用终端。')).toBeVisible();
     expect(f.requests).toEqual([]);
     await page.getByRole('button', { name: '连接' }).click();
-    // Shown and connected: 「终端 1」 starts by itself, in the workspace root (the open names no session); HOME is the
-    // host's own.
+    // 「终端 1」 starts by itself in the workspace root, as the open names no session; HOME is the host's own.
     await expect(f.tab(1)).toHaveAttribute('aria-selected', 'true');
     await expect(f.status).toHaveText('已连接');
     expect(f.opened().map(body => Object.keys(body).sort())).toEqual([['channel', 'cols', 'rows', 'type']]);
@@ -23,7 +22,7 @@ test('the terminal panel starts a terminal in the workspace root when shown; tab
     await f.command('printf \'PWD=%s| HOME=%s|\\n\' "$PWD" "$HOME"');
     await expect(f.screen).toContainText(where);
 
-    // 「+」 starts another in the workspace root; each tab has its own terminal.
+    // Each tab has its own terminal, started in the workspace root.
     await expect(f.shell.getByRole('button', { name: '新建终端', exact: true })).toHaveAttribute('title', '新建终端（工作空间根目录）');
     await f.shell.getByRole('button', { name: '新建终端', exact: true }).click();
     await expect(f.tab(2)).toHaveAttribute('aria-selected', 'true');
@@ -98,7 +97,7 @@ test('a dropped stream: the terminal shows it is reconnecting, comes back with i
     // Output the terminal writes while the page is offline waits on the host.
     await f.command("printf 'SLEEP_%s\\n' STARTED; sleep 2; printf 'DURING_%s\\n' DROP");
     await expect(f.screen).toContainText('SLEEP_STARTED');
-    // The network goes: the page's stream is cut and nothing reaches the host until it is back.
+    // The page's stream is cut and nothing reaches the host until the network is back.
     await context.setOffline(true);
     expect(f.dropStreams()).toBe(1);
     // The page's one connection bar says so (ConnectionBar.tsx, after 3 s); the panel only marks its tab.
@@ -135,7 +134,7 @@ test('a dropped stream: the terminal shows it is reconnecting, comes back with i
     await expect.poll(() => f.requests.filter(([action]) => action === 'close').at(-1)?.[1]).toMatchObject({ terminal: host });
     await expect.poll(() => page.evaluate(async () => (await (await fetch('/api/workstation/terminals')).json()).running)).toBe(0);
 
-    // A terminal the host does not run (a restarted host, or one detached more than 30 minutes) says so after a reload.
+    // The host runs no such terminal: it restarted, or the terminal was detached more than 30 minutes.
     await page.evaluate(() => sessionStorage.setItem(`polyforge.workspace-shell.${location.origin}`,
       JSON.stringify([{ n: 3, host: '00000000-0000-4000-8000-000000000000' }])));
     await page.reload();
@@ -179,12 +178,12 @@ test('the cursor shows and blinks under the page\'s CSP, and comes back when the
   try {
     await page.getByRole('button', { name: '连接' }).click();
     await expect(f.status).toHaveText('已连接');
-    // xterm's rules reach the page although the CSP refuses its <style> elements: the cursor is a cell wide and blinks in
-    // its colour, the rows keep their spaces and their monospace font.
+    // xterm's rules reach the page although the CSP refuses its <style> elements: the cursor is a cell wide and blinks
+    // in its colour, the rows keep their spaces and their monospace font.
     await expect(f.cursor).toHaveClass(/xterm-cursor-blink/);
     await expect(f.cursor).toHaveClass(/xterm-cursor-block/);
-    // Polled like the colour below: the classes come with xterm's first render, the cell metrics (its dimension style and
-    // letter spacing) may settle a frame later; without the styles bridged past the CSP the width stays 0 and this fails.
+    // Polled: the classes come with xterm's first render, but the cell metrics (its dimension style and letter spacing)
+    // may settle a frame later. Without the styles bridged past the CSP the width stays 0.
     await expect.poll(() => f.cursor.evaluate(cell => cell.getBoundingClientRect().width)).toBeGreaterThan(4);
     await expect.poll(() => f.cursor.evaluate(cell => getComputedStyle(cell).backgroundColor)).toBe('rgb(139, 186, 255)');
     expect(await f.rows.evaluate(rows => [getComputedStyle(rows).whiteSpace, getComputedStyle(rows).fontFamily]))
@@ -245,7 +244,7 @@ test('⌘C / Ctrl+C copy a selection, Ctrl+C without one interrupts, ⌘V / Ctrl
     await expect(f.rows.locator(':scope > div').filter({ hasText: /^PASTED_BY_KEY\s*$/ })).toHaveCount(1);
     expect(f.inputs().slice(before).join('')).not.toContain('\u0016');
 
-    // The right-click menu: 复制 waits for a selection, 全选 makes one of the whole history, 复制 copies it.
+    // 复制 waits for a selection; 全选 makes one of the whole history.
     const menu = f.shell.getByRole('menu', { name: '终端菜单' });
     await f.area.click({ button: 'right', position: { x: 60, y: 120 } });
     await expect(menu).toBeVisible();
@@ -259,13 +258,11 @@ test('⌘C / Ctrl+C copy a selection, Ctrl+C without one interrupts, ⌘V / Ctrl
     await menu.getByRole('menuitem', { name: '复制' }).click();
     await expect.poll(() => clipboard(page)).toContain('COPY_ME');
     expect(await clipboard(page)).toContain('AFTER_INTERRUPT');
-    // Esc closes it back to the terminal.
     await f.area.click({ button: 'right', position: { x: 60, y: 120 } });
     await page.keyboard.press('Escape');
     await expect(menu).toBeHidden();
     await expect(f.shell.locator('.workspace-shell-run:not([hidden]) .xterm-helper-textarea')).toBeFocused();
 
-    // 粘贴 reads the clipboard into the terminal.
     await page.evaluate(() => navigator.clipboard.writeText('PASTED_BY_MENU'));
     await f.area.click({ position: { x: 40, y: 200 } });
     await page.keyboard.type('echo ');
@@ -275,7 +272,6 @@ test('⌘C / Ctrl+C copy a selection, Ctrl+C without one interrupts, ⌘V / Ctrl
     await page.keyboard.press('Enter');
     await expect(f.rows.locator(':scope > div').filter({ hasText: /^PASTED_BY_MENU\s*$/ })).toHaveCount(1);
 
-    // 清屏 clears the screen and the history; the prompt stays.
     await f.area.click({ button: 'right', position: { x: 60, y: 120 } });
     await menu.getByRole('menuitem', { name: '清屏' }).click();
     await expect(f.rows).not.toContainText('COPY_ME');
@@ -329,8 +325,7 @@ test('outside a secure context ⌘C / Ctrl+C copy through the fallback, Ctrl+V s
 
 test('the menu\'s 粘贴 reads the clipboard first and names the keys only when the read is refused', async ({ page }) => {
   test.skip(!supported, 'Requires the Linux PTY runtime.');
-  // As in a Mac app whose host sessions refuse every permission (0.3.0-dev.22 and before): navigator.clipboard is
-  // there, readText rejects.
+  // As in a Mac app whose host sessions refuse every permission: navigator.clipboard is there, readText rejects.
   await page.addInitScript(() => {
     const reads: string[] = [];
     (window as unknown as { __reads: string[] }).__reads = reads;
@@ -363,7 +358,7 @@ test('the menu\'s 粘贴 reads the clipboard first and names the keys only when 
   }
 });
 
-/** Pastes `text` into the shown terminal the way the browser's paste event delivers it. */
+/** As the browser's paste event delivers it. */
 async function pasteText(f: Station, text: string) {
   await f.shell.locator('.workspace-shell-run:not([hidden]) .xterm-helper-textarea').evaluate((element, value) => {
     const data = new DataTransfer();
@@ -433,7 +428,7 @@ test('「终端输入队列已满」 goes away once the queue has drained', asyn
 test('设置 → 界面 → 终端: history, cursor and font apply to the running terminal at once, refit it, and are kept for the next page', async ({ page }, info) => {
   test.skip(!supported, 'Requires the Linux PTY runtime.');
   const f = await station(page);
-  // The first line of the terminal's history: Shift+PageUp, a page at a time, until the screen stops moving.
+  // Shift+PageUp, a page at a time, until the screen stops moving.
   const top = async () => {
     await f.shell.locator('.workspace-shell-run:not([hidden]) .xterm-helper-textarea').focus();
     let shown: string | undefined;
@@ -485,7 +480,7 @@ test('设置 → 界面 → 终端: history, cursor and font apply to the runnin
     await expect.poll(() => f.rows.evaluate(rows => getComputedStyle(rows).fontSize)).toBe('18px');
     await settings.getByRole('combobox', { name: '字体', exact: true }).selectOption('menlo');
     await expect.poll(() => f.rows.evaluate(rows => getComputedStyle(rows).fontFamily)).toBe('Menlo, monospace');
-    // A custom stack: one that could leave the style rule is refused; a font list is taken, ending in the monospace face.
+    // A stack that could leave the style rule is refused; a font list is taken, ending in the monospace face.
     await settings.getByRole('combobox', { name: '字体', exact: true }).selectOption('custom');
     const custom = settings.getByRole('textbox', { name: '自定义字体' });
     await custom.fill('Iosevka; } body { display: none');
@@ -547,7 +542,7 @@ test('设置 → 界面 → 终端 → 主题: a palette repaints the running te
     await expect(f.status).toHaveText('已连接');
     await f.command("printf '\\033[31m%s\\033[0m\\n' RED_WORD");
     await expect(f.screen).toContainText('RED_WORD');
-    // 默认: the colours the terminal always had, xterm's own red.
+    // 默认 keeps xterm's own red.
     await expect.poll(colors).toEqual({ screen: 'rgb(23, 28, 36)', text: 'rgb(220, 224, 230)', panel: 'rgb(23, 28, 36)', red: 'rgb(204, 0, 0)' });
 
     await page.getByRole('button', { name: '设置', exact: true }).click();
@@ -571,7 +566,7 @@ test('设置 → 界面 → 终端 → 主题: a palette repaints the running te
     await expect(f.screen).toContainText('RED_WORD');
     await expect.poll(colors).toEqual({ screen: 'rgb(40, 42, 54)', text: 'rgb(248, 248, 242)', panel: 'rgb(40, 42, 54)', red: 'rgb(255, 85, 85)' });
 
-    // 跟随界面: GitHub Light while the page is light (跟随系统 on a light system), 默认 once 外观 turns it dark.
+    // 跟随界面: GitHub Light while the page is light, 默认 once it is dark.
     await page.getByRole('button', { name: '设置', exact: true }).click();
     await go('终端');
     await expect(themes).toHaveValue('dracula');
@@ -579,7 +574,7 @@ test('设置 → 界面 → 终端 → 主题: a palette repaints the running te
     await expect.poll(colors).toEqual({ screen: 'rgb(255, 255, 255)', text: 'rgb(31, 35, 40)', panel: 'rgb(255, 255, 255)', red: 'rgb(207, 34, 46)' });
     await page.keyboard.press('Escape');
     await page.screenshot({ path: info.outputPath('terminal-follow-light.png') });
-    // The panel's own colours follow: an ended terminal's note and 重新启动 are drawn from the palette.
+    // An ended terminal's note and 重新启动 are drawn from the palette too.
     await f.command('exit');
     const restart = f.shell.getByRole('button', { name: '重新启动' });
     await expect(restart).toBeVisible();

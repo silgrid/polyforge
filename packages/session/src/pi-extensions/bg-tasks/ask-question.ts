@@ -1,6 +1,6 @@
 /**
- * ask_question: the user's answers to the model's questions, one card after the other. It takes the parameters of
- * Claude Code's AskUserQuestion, and its cards and answers must read as the host's for that tool (adapters/claude.ts).
+ * ask_question takes the parameters of Claude Code's AskUserQuestion, and its cards and answers must read as the host's
+ * for that tool (adapters/claude.ts).
  */
 
 import type { PiApi, PiContext } from '../common.ts';
@@ -14,7 +14,7 @@ interface Question {
 
 const other = '其他…';
 
-/** The user's answer, or undefined when the card was dismissed. */
+/** Undefined when the card was dismissed. */
 async function ask(question: Question, ui: PiContext['ui'], signal: AbortSignal | undefined): Promise<string | undefined> {
   const title = question.header ? `${question.header}: ${question.question}` : question.question;
   const options = new Map(question.options.map(({ label, description }) => [description ? `${label} — ${description}` : label, label]));

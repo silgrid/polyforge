@@ -2,10 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { SafeSessionMarkdown } from './SafeSessionMarkdown.tsx';
 import './folded-markdown.css';
 
-/**
- * Text as Markdown, under the sessions' rules (SafeSessionMarkdown). A long one shows its start, as high as the page
- * around it says (`--folded-height`), and 展开全文 shows the rest.
- */
+/** A long text shows its start, as high as the page around it says (`--folded-height`). */
 export function FoldedMarkdown({ text, className = '', asWritten }: { text: string; className?: string; asWritten?: boolean }) {
   const [open, setOpen] = useState(false);
   const [long, setLong] = useState(false);

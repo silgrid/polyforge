@@ -1,5 +1,3 @@
-/* The 调试 panel (DebugPanel.tsx). Desktop: the right side panel's fifth panel, one column under its header, its own
-   scroll, 主机资源 (HostResources.tsx) on top. A phone: the settings page, one column. Theme variables only. */
 .debug-panel {
   display: flex;
   flex-direction: column;
@@ -62,8 +60,6 @@
 .debug-tag[data-tone='warning'] { border-color: var(--amber); color: var(--amber); }
 .debug-failed { margin: 0; color: var(--red); }
 
-/* 主机资源 (HostResources.tsx): tiles of a title and the value now, a line under it, then a curve, the memory ring or the
-   disks' bars. Lines 2px in --blue (the first) and dashed --muted (the second), each named in a legend. */
 .debug-resources { display: grid; gap: 8px; min-width: 0; padding-bottom: 12px; border-bottom: var(--hair) solid var(--line); }
 .debug-resources-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .debug-resources h3 { margin: 0; font-size: 1em; font-weight: var(--pf-ui-bold); color: var(--muted); }

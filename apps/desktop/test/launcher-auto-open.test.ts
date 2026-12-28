@@ -1,8 +1,6 @@
 // carries: apps/desktop/src/main/index.ts
-// The launcher's local row (LOCAL_OP): a committed install opens the host by itself exactly once, and only while
-// the launcher's page is the one the user is looking at — a host page on top of it, the hidden window or another
-// app in front all mean they are not. The committed view is consumed with its push, so a reopened page repeats
-// neither the end state nor the open, while a failed view stays (its row offers 重试).
+// A committed install opens the host by itself exactly once, and only while the launcher's page is the one the user is
+// looking at. The committed view is consumed with its push; a failed view stays, as its row offers 重试.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mainFactory } from './main-source.ts';
@@ -12,7 +10,6 @@ const announceFactory = mainFactory('announce', 'allHosts', 'CLIENT_WORKSTATIONS
   'localHostInterrupted');
 const foregroundFactory = mainFactory('launcherForeground', 'stage', 'launcher', 'currentId');
 
-/** announce over stubs that record the local-op pushes and whether the local host was opened. */
 function fixture(view: Record<string, unknown> | undefined, foreground: boolean) {
   const sent: unknown[][] = [];
   const cleared: number[] = [];
@@ -36,7 +33,6 @@ test('a committed install reaches the launcher once, opens the host while the us
   assert.deepEqual(f.localOps(), [['launcher:local-op', view('committed')]]);
   assert.deepEqual(f.opened, ['local']);
   assert.equal(f.cleared.length, 1);
-  // The consumed view cannot repeat: the next push says there is no operation, and nothing opens again.
   f.announce();
   assert.deepEqual(f.localOps().at(-1), ['launcher:local-op', null]);
   assert.deepEqual(f.opened, ['local']);
@@ -79,7 +75,6 @@ test('the launcher counts as watched only while its page is the window\'s front 
   // A host page on top of the launcher's: the user is elsewhere.
   assert.equal(foreground({ window: window({}) }, front, 'r-0123456789abcdef'), false);
   assert.equal(foreground({ window: window({}) }, behind, undefined), false);
-  // The window hidden, or another app's in front of it.
   assert.equal(foreground({ window: window({ visible: false }) }, front, undefined), false);
   assert.equal(foreground({ window: window({ focused: false }) }, front, undefined), false);
   assert.equal(foreground(undefined, front, undefined), false);

@@ -66,7 +66,7 @@ beta 失败退回 alpha，超过两次停票。
 	}
 }
 
-// Shell helpers of the scripted steps: write to a member's fixed address, wait for a letter in one's own box.
+// Helpers of the scripted steps: write to a member's fixed address, wait for a letter in one's own box.
 const wokenShell = `mail() { to=$(sed -n 's/.*"'$1'":"\([^"]*\)".*/\1/p' "$MEMBERS"); pf msg send --to "agent:$to@localhost" --text "$2" --about-wi "$PF_WI_ID"; }
 got() { for i in $(seq 1 600); do pf --json msg inbox --agent | grep -q "$1" && return; sleep 0.1; done; return 1; }
 hang() { touch "artifacts/$1"; while true; do sleep 1; done; }
@@ -121,7 +121,6 @@ func wokenArtifact(dir, name string) bool {
 	return err == nil
 }
 
-// wokenReads counts how often a session received a letter, from its station history.
 func wokenReads(t *testing.T, d *v1Daemon, session, text string) (n int) {
 	t.Helper()
 	for _, row := range relayHistoryEchoes(t, filepath.Join(d.dataDir, "station", "sessions", session, "history.jsonl")) {
@@ -132,9 +131,7 @@ func wokenReads(t *testing.T, d *v1Daemon, session, text string) (n int) {
 	return n
 }
 
-// TestStepsExchangeMailWhileOneRuns: two session steps run at the same time and
-// exchange ordinary mail; the later dispatch promotes the woken step's session
-// instead of opening a second one, and its completion record carries the final repository head.
+// The later dispatch must go on in the woken step's session instead of opening a second one.
 func TestStepsExchangeMailWhileOneRuns(t *testing.T) {
 	inst, _ := newV1InstallTaskRepo(t)
 	wokenLane(t, inst)
@@ -184,10 +181,8 @@ func TestStepsExchangeMailWhileOneRuns(t *testing.T) {
 	}
 }
 
-// TestWokenStepsSurviveKill9: SIGKILL interrupts two tickets whose beta was woken by
-// mail; only the first has a letter its beta has not received. Each ticket butler hears
-// of its own interrupted member once, that letter alone wakes a step, in the session it
-// had, and the current step waits for --resume.
+// Only the first ticket has a letter its beta has not received: that letter alone may wake a step, in the session it had. Each
+// butler hears of its own interrupted member once, and the current step waits for --resume.
 func TestWokenStepsSurviveKill9(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	wokenLane(t, inst)

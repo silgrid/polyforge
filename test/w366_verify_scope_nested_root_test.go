@@ -18,10 +18,8 @@ full_command=npm run test:e2e:all
 smoke_suite=e2e/smoke.mjs
 `
 
-// w366Files is a work tree whose top is a Go module driven by this
-// repository's shipped root conf, with an npm package under pi-web/ that
-// carries its own conf: two suites declare one lib file each, the runner
-// target is never a suite, and the smoke suite declares nothing it covers.
+// The top is a Go module with this repository's shipped conf; the npm package below it has its own conf, whose
+// runner target is no suite and whose smoke suite carries nothing that exists.
 func w366Files(t *testing.T) map[string]string {
 	t.Helper()
 	return map[string]string{
@@ -45,7 +43,6 @@ func w366Files(t *testing.T) map[string]string {
 	}
 }
 
-// w366Report is the subset of the --json report these scenarios judge.
 func TestNestedRootUsesItsOwnChecksAndRelativePaths(t *testing.T) {
 	for _, tc := range []struct{ path, scoped, full, missing string }{
 		{"lib/panel.ts", "e2e/panel.mjs", " -- e2e/panel.mjs e2e/smoke.mjs", ""}, {"docs/guide.md", "", " -- e2e/smoke.mjs", ""}, {"proxy.ts", "", " -- e2e/smoke.mjs", "proxy.ts"}, {"next.config.ts", "", "", "next.config.ts"}, {".polyforge/verify-scope.conf", "", "", ".polyforge/verify-scope.conf"},

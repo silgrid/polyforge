@@ -26,7 +26,7 @@ async function scratch(t: TestContext): Promise<string> {
   return dir;
 }
 
-/** A fetch answering `chunks` (then hanging when `hang`), honouring the request's signal like undici does. */
+/** Honours the request's signal like undici does; `hang` never ends the body. */
 function fake(chunks: Uint8Array[], { status = 200, length, hang = false, url }: { status?: number; length?: number; hang?: boolean; url?: string } = {}) {
   const seen: { cancelled: boolean } = { cancelled: false };
   const request = (async (_input: string | URL | Request, init?: RequestInit) => {
@@ -60,7 +60,7 @@ test('redactedTail: ANSI, paths, masks in order, the last 40 lines and 8000 char
   const masks = [[/\bsecret-[a-z0-9]{4,}/g, 'secret-***'], urlCredentials] as const;
   assert.equal(redactedTail('\x1b[31msecret-abcd1234\x1b[0m at https://u:p@h.example/x in /home/me/work  \n\n', masks, [['/home/me', '~']]),
     'secret-*** at https://***@h.example/x in ~/work');
-  // ansi: false leaves escapes as they are; an empty or one-character path is not replaced.
+  // an empty or one-character path is not replaced
   assert.equal(redactedTail('\x1b[1mok\x1b[0m /', [], [['/', 'root'], [undefined, 'x']], { ansi: false }), '\x1b[1mok\x1b[0m /');
   const lines = Array.from({ length: 50 }, (_, index) => `line ${index}`);
   assert.deepEqual(redactedTail(lines.join('\n'), []).split('\n'), lines.slice(10));
@@ -80,11 +80,9 @@ test('download: sha256, blake2s256 and sha512 of what arrived, the progress, a 0
   assert.equal(size, whole.length);
   assert.deepEqual(readFileSync(file), whole);
   for (const hash of ['sha256', 'blake2s256', 'sha512']) assert.deepEqual(digests[hash], createHash(hash).update(whole).digest(), hash);
-  // A single changed byte is a different sha256: the caller's comparison refuses it.
   assert.notDeepEqual(digests.sha256, createHash('sha256').update(Buffer.from('hello tool instal1')).digest());
   assert.deepEqual(progress, [[0, whole.length], [6, undefined], [11, undefined], [18, undefined]]);
   assert.equal(statSync(file).mode & 0o777, 0o600);
-  // The file must be new: a second download to it fails rather than overwrite.
   await assert.rejects(download(fake(parts).request, 'https://example.test/out.tgz', file, { origin, name: 'X', limit: 1024,
     downloadMs: 5000, stallMs: 5000, signal: new AbortController().signal, hashes: ['sha256'], progress: () => {} }), /EEXIST/);
 });
@@ -111,7 +109,6 @@ test('download: refuses an announced or streamed size over the limit, an HTTP er
   error = await failure(download(fake([Buffer.alloc(1)], { hang: true }).request, 'https://example.test/f', join(dir, 'f'),
     { ...base, origin: { ...origin, stallHint: false }, stallMs: 200 }));
   assert.equal(error.message, '下载 X 已有 0 秒没有收到数据，已中止（已下载 0.0 MB）。');
-  // The caller's own cancel is passed on as it is, not turned into a failure.
   const abort = new AbortController();
   const pending = download(fake([Buffer.alloc(1)], { hang: true }).request, 'https://example.test/g', join(dir, 'g'), { ...base, signal: abort.signal });
   setTimeout(() => abort.abort(), 50);
@@ -169,13 +166,13 @@ test('runFile: exit codes, the time limit, a missing file', async () => {
   assert.match(missing.error ?? '', /ENOENT/);
 });
 
-/** Whether `pid` still runs (a zombie counts as gone). */
+/** A zombie counts as gone. */
 function running(pid: number): boolean {
   const stat = procStat(pid);
   return !!stat && stat.state !== 'Z' && stat.state !== 'X';
 }
 
-/** The live processes of process group `pgid` (field 5 of /proc/<pid>/stat). */
+/** pgid is field 5 of /proc/<pid>/stat. */
 function groupMembers(pgid: number): number[] {
   const members: number[] = [];
   for (const name of readdirSync('/proc')) {
@@ -197,17 +194,14 @@ async function until(check: () => boolean, ms = 5000): Promise<void> {
   }
 }
 
-/**
- * `promise`, or a failure naming `phase` after `ms`: each runLong below ends within its own limit (timeoutMs, then
- * SIGKILL two seconds on), so one that does not names the phase that hung instead of running into the test's timeout.
- */
+/** A runLong that hangs names its phase here instead of running into the test's timeout. */
 async function within<T>(phase: string, promise: Promise<T>, ms = 15_000): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`${phase}: not done within ${ms} ms`)), ms); });
   try { return await Promise.race([promise, late]); } finally { clearTimeout(timer); }
 }
 
-/** A detached shell whose own child (a grandchild of the test) prints its pid and sleeps. */
+/** The grandchild prints its pid and sleeps. */
 function family() {
   const child = spawn('sh', ['-c', 'sleep 30 >/dev/null 2>&1 & echo $!; wait'], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
   const grandchild = new Promise<number>(resolve => child.stdout!.setEncoding('utf8').once('data', (text: string) => resolve(Number(text.trim()))));
@@ -225,7 +219,7 @@ test('procStat and signalGroup: the whole process group goes, not only the child
   signalGroup(child, 'SIGTERM');
   await closed;
   await until(() => !running(pid));
-  // An ended child is not signalled again (its pid may be reused).
+  // an ended child is not signalled again: its pid may be reused
   signalGroup(child, 'SIGKILL');
 });
 
@@ -263,7 +257,6 @@ test('runLong: output, the pid record while it runs, and its group stopped on ca
   assert.ok(seen.length >= 1);
   assert.equal(existsSync(pidFile), false);
 
-  // Cancel: the recorded pid is the shell, its sleeping child goes with it.
   const abort = new AbortController();
   let grandchild = 0;
   t.after(() => { try { if (grandchild) process.kill(grandchild, 'SIGKILL'); } catch { /* gone */ } });
@@ -282,12 +275,10 @@ test('runLong: output, the pid record while it runs, and its group stopped on ca
 
   const late = await within('timeout', runLong('sleep', ['30'], { ...base, timeoutMs: 100, signal: new AbortController().signal, onOutput: () => {} }));
   assert.equal(late.timedOut, true);
-  // Overflow stops it at once: not base's timeoutMs a few seconds on.
   const noisy = await within('overflow', runLong('sh', ['-c', 'yes | head -c 4096; sleep 30'], { ...base, signal: new AbortController().signal, onOutput: () => {} }));
   assert.equal(noisy.overflow, true);
   assert.equal(noisy.timedOut, false);
   assert.ok(noisy.output.length <= 1024);
-  // Already cancelled: nothing starts.
   const gone = new AbortController();
   gone.abort();
   await assert.rejects(runLong('sh', ['-c', 'exit 0'], { ...base, signal: gone.signal, onOutput: () => {} }), { name: 'AbortError' });
@@ -300,7 +291,7 @@ test('runLong: cancel and timeout reach the group after its leader exited, SIGKI
   const dir = await scratch(t);
   const pidFile = join(dir, 'long.json');
   const base = { env: { PATH: '/usr/bin:/bin' }, maxOutput: 1024, pidFile, pidFileError: '[test] 无法记录', onOutput: () => {} };
-  // The leader exits at once; the member it leaves behind ignores SIGTERM and keeps the output pipes open.
+  // the leader exits at once; the member it leaves behind ignores SIGTERM and keeps the output pipes open
   const script = '(trap "" TERM; sleep 30) & echo started';
   const leaders: number[] = [];
   t.after(() => { for (const pid of leaders) try { process.kill(-pid, 'SIGKILL'); } catch { /* gone */ } });
@@ -311,7 +302,7 @@ test('runLong: cancel and timeout reach the group after its leader exited, SIGKI
     await until(() => procStat(leader) === null && groupMembers(leader).length > 0);
     return leader;
   };
-  // Within SIGKILL's two seconds plus room for a loaded machine, far short of the member's 30 s.
+  // SIGKILL's two seconds plus room for a loaded machine, far short of the member's 30 s
   const limit = 8000;
 
   const abort = new AbortController();
@@ -341,7 +332,7 @@ test('runLong: a cancel returns even while a process that left the group holds t
   let escaped = 0;
   t.after(() => { try { if (escaped) process.kill(escaped, 'SIGKILL'); } catch { /* gone */ } });
   const abort = new AbortController();
-  // setsid puts the sleep in a session of its own: no signal to the group reaches it, and it holds stdout and stderr.
+  // setsid puts the sleep in a session of its own: no signal to the group reaches it, and it holds stdout and stderr
   const held = runLong('sh', ['-c', 'setsid sleep 30 & echo $!'], { env: { PATH: '/usr/bin:/bin' }, maxOutput: 1024, pidFile,
     pidFileError: '[test] 无法记录', timeoutMs: 60_000, signal: abort.signal, onOutput: stdout => { escaped ||= Number(stdout.trim()); } });
   await until(() => escaped > 0);

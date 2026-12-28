@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
-# The channel steps (stage, rehearse, publish-vm, prune-vm) end to end against a fake VM: a temp pf-channel root
-# reached only through a copy of vm/files/pf-channel-ssh (fake ssh sets SSH_ORIGINAL_COMMAND exactly like sshd), a
-# fake rsync into its incoming/, a fake curl serving its dl/ (DL_ORIGIN) and a fake lsattr (append-only flag).
-# Channel test, throwaway Ed25519 key, temp mirror: no VM, no network, no real key. Exit 0 = every case passes.
-# The bash -c snippets read their own $1.. at run time: single quotes are meant.
+# The channel steps (stage, rehearse, publish-vm, prune-vm) end to end against a fake VM: a temp pf-channel root reached only through a
+# copy of vm/files/pf-channel-ssh, with fake ssh (sets SSH_ORIGINAL_COMMAND as sshd does), rsync, curl and lsattr. Throwaway key and
+# mirror: no VM, no network. The bash -c snippets read their own $1.. at run time: single quotes are meant.
 # shellcheck disable=SC2016
 set -uo pipefail
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
@@ -76,8 +74,7 @@ release() {   # release N [STEP...]: run the steps for version base-dev.N in W=$
   mkdir -p "$L"
   if [[ ! -f $W/channel-input/items.json ]]; then
     bash "$VM_KIT/lib/dummy-items.sh" "$W/channel-input" test "$VERSION" "$seed" || return 1
-    # Home page files (replaced every release): only here, against the fake VM; dummy-items.sh also feeds channel-e2e.sh
-    # on the real VM, which must not touch them.
+    # Home page files only here: dummy-items.sh also feeds channel-e2e.sh on the real VM, which must not touch them.
     mkdir -p "$W/site/verify"
     printf 'echo %s\n' "$VERSION" > "$W/site/install-mac.sh"
     printf '<p>%s</p>\n' "$VERSION" > "$W/site/verify/index.html"
@@ -93,15 +90,13 @@ in_w() {   # in_w N CMD...: CMD with the context of version base-dev.N
   shift
   VERSION=$base-dev.$n W=$T/w$n L=$T/w$n/logs "$@"
 }
-# Stable "latest" alias (latest/<ch>/<series> = the file name the live pointer names) on the fake VM and in the mirror.
 alias_is() { [[ $(cat "$VMROOT/latest/test/$1" 2> /dev/null) == "$2" && $(cat "$MIRROR_ROOT/latest/test/$1" 2> /dev/null) == "$2" ]] ||
   { echo "alias $1: VM '$(cat "$VMROOT/latest/test/$1" 2> /dev/null)' mirror '$(cat "$MIRROR_ROOT/latest/test/$1" 2> /dev/null)' want '$2'"; return 1; }; }
 vm_pointer_version() { python3 -I -c 'import base64,json,sys; print(json.loads(base64.b64decode(json.load(open(sys.argv[1]))["payload"]))["version"])' "$VMROOT/dl/channels/test/$1/manifest.json"; }
 
 ok 'v1：stage → rehearse → publish-vm' release 1 stage rehearse publish-vm
 ok 'v1：mac 指针在 fake VM 上是 v1' test "$(vm_pointer_version mac)" = "$base-dev.1"
-# Signed payloads are compact JSON (JSON.stringify, no whitespace, no newline): the contract of V/site/README.md
-# (site/build.mjs, install-mac.sh) and of every envelope reader.
+# Compact JSON (JSON.stringify): install-mac.sh and every other envelope reader parse exactly these bytes.
 ok 'v1：每个签名 payload 是紧凑 JSON' bash -c 'for f in "$1"/payloads/*; do
   node -e "const b=require(\"fs\").readFileSync(process.argv[1],\"utf8\"); process.exit(b===JSON.stringify(JSON.parse(b))?0:1)" "$f" || { echo "不紧凑：$f"; exit 1; }; done; ls "$1"/payloads/* > /dev/null' _ "$T/w1/channel"
 ok 'v1：主页文件已上线（fake VM）' bash -c 'grep -qx "echo $2" "$1/site/install-mac.sh"' _ "$VMROOT" "$base-dev.1"
@@ -126,7 +121,7 @@ ok 'v1 的清单、zip、tar.gz 已删；v2 仍在；每个系列留 5 版' bash
   [[ $(ls $d/mac/manifest-*.json | wc -l) == 5 && $(ls $d/linux-client/linux-amd64/*.tar.gz | wc -l) == 5 ]]' _ "$VMROOT" "$base"
 ok 'prune-vm 再跑：没有要删的' release 6 prune-vm
 
-# The forced command refuses an overwrite of a published file (bypassing stage, straight to the VM).
+# Straight to the VM, bypassing stage.
 evil=20261202T000000Z-test-evil
 mkdir -p "$VMROOT/incoming/$evil/files/dl/channels/test/mac"
 printf 'other bytes' > "$VMROOT/incoming/$evil/files/dl/channels/test/mac/Polyforge-$base-dev.6-arm64.zip"
@@ -139,10 +134,8 @@ rc_is '覆盖已上线文件：VM 拒绝（exit 1）' 1 pub_ssh promote "$evil" 
 ok '被拒后 VM 一字未改' test "$before" = "$(cd "$VMROOT" && find dl -type f -exec sha256sum {} + | sort; cat ledger.tsv)"
 ok 'drop-incoming 清掉恶意上传' pub_ssh drop-incoming "$evil"
 
-# A failed HTTPS post-check reverts the VM (exit 10); resuming the same run then publishes it.
-# v7's rehearse with the run directory on its own mount of the mirror's filesystem (a bind mount: one st_dev, two mounts,
-# like a host container's home and its workspace): link() across mounts is EXDEV, so rehearse must copy the mirror
-# The case first proves the setup really is cross-mount and same st_dev.
+# v7's rehearse has the run directory on its own mount of the mirror's filesystem (one st_dev, two mounts, like a container's home and
+# its workspace): link() across mounts is EXDEV, so rehearse must copy the mirror. The case first proves that setup.
 ok 'v7：stage' release 7 stage
 ok 'v7：rehearse 跨挂载点（同 st_dev、硬链接被拒）→ 完整复制镜像目录，通过' in_w 7 unshare -m bash -c '
   mount --bind "$1" "$1" || exit 1
@@ -163,7 +156,6 @@ ok 'v7：主页文件是 v7' grep -qx "echo $base-dev.7" "$VMROOT/site/install-m
 ok 'v7 上线' test "$(vm_pointer_version mac)" = "$base-dev.7"
 ok 'v7：latest 别名是 v7（VM 与镜像目录）' alias_is mac "Polyforge-$base-dev.7-arm64.zip"
 
-# Snapshot revert (as an operator would after a bad release): back to the state before v7.
 snap=$MIRROR/snapshots/$(cat "$T/w7/channel/run").json
 revert_to() { pub_ssh revert test --snapshot - --confirm "$(sha256sum < "$1" | cut -d ' ' -f1)" < "$1"; }
 ok 'revert --snapshot 回到 v6（mac、bundle、index）' revert_to "$snap"
@@ -176,10 +168,8 @@ ok 'refresh-aliases 后 VM 的 latest 别名是 v6' test "$(cat "$VMROOT/latest/
 ok 'ledger 只追加：早先的内容是现在的前缀，且更长' bash -c 'head -c "$(wc -c < "$2")" "$1/ledger.tsv" | cmp - "$2" && (( $(wc -c < "$1/ledger.tsv") > $(wc -c < "$2") ))' _ "$VMROOT" "$T/ledger-before.tsv"
 ok '镜像目录同样 revert（与 VM 一致）' bash -c 'PF_CHANNEL_ROOT=$1/root python3 -I "$2" revert test --snapshot - --confirm "$(sha256sum < "$3" | cut -d " " -f1)" < "$3"' _ "$MIRROR" "$PF_CHANNEL" "$snap"
 
-# ---------------------------------------------------------------- dev-release.sh site (SITEONLY): only the home page
-# The page is rebuilt by a copy of the checkout's apps/site and signer (SV, which the cases edit; dev-release.sh's site
-# stage takes them from SITE_V, the copy's root, instead of the commit) from the fake channel's live mac envelope (v6).
-# DIST_KEY names a file that does not exist: a site run that tried to read the private key would fail.
+# dev-release.sh site: the page is rebuilt by a copy of the checkout's apps/site and signer (SV, which the cases edit; SITE_V names its
+# root). DIST_KEY names a file that does not exist: a site run that tried to read the private key would fail.
 SV=$T/sv/apps
 mkdir -p "$SV" "$T/sv/tools/release/lib" "$T/sv/packages/contract"
 cp -a "$APPS/site" "$SV/site"
@@ -247,14 +237,12 @@ ok 'site：只上传并替换了 site/style.css' bash -c '
   [[ $(jq -r ".actions[] | \"\(.action) \(.path)\"" "$1/channel/vm-promote.json") == "replace site/style.css" ]] &&
   grep -q "SITEONLY change" "$2/site/style.css" && grep -q "^+/\* SITEONLY change \*/" "$1/channel/site.diff"' _ "$S3" "$VMROOT"
 
-# Rollback via the run's snapshot (mirror/snapshots/<run>.json = the VM before this publish), VM and mirror.
 snap3=$MIRROR/snapshots/$(cat "$S3/channel/run").json
 ok 'site：revert --snapshot（VM）' revert_to "$snap3"
 ok 'site：revert --snapshot（镜像目录）' bash -c 'PF_CHANNEL_ROOT=$1/root python3 -I "$2" revert test --snapshot - --confirm "$(sha256sum < "$3" | cut -d " " -f1)" < "$3"' _ "$MIRROR" "$PF_CHANNEL" "$snap3"
 ok 'site：回退后 style.css 回到发布前，其余主页文件与 dl/ 不变，VM = 镜像目录' bash -c '
   [[ $(sha256sum < "$1/site/style.css" | cut -c1-64) == "$2" && $3 == "$4" && $5 == "$6" ]]' _ "$VMROOT" "$old_css" "$tree_before" "$(vm_tree)" "$(vm_tree)" "$(mirror_tree)"
 
-# Anything but site/ files is refused before rehearse and before the VM (site_only_guard in dev-release.sh).
 ok 'site：--until stage（style.css 又与线上不同）' site_rel --until stage
 S4=$(newest_run)
 evil_rel=dl/channels/test/mac/Polyforge-evil-arm64.zip
@@ -274,8 +262,7 @@ jq --arg p "$evil_rel" 'del(.files[$p]) | .pointers["dl/channels/test/index.json
 rc_is 'site：plan.json 有非 site/ 指针 → 拒绝（rc 1）' 1 site_rel_in "$S4" --resume rehearse
 ok 'site：三次拒绝后 VM 仍未动' test "$tree_before" = "$(vm_tree)"
 
-# The page stops writing favicon.svg (published by the first site run) → that run removes it from the VM
-# and the mirror (promote's last action), the post-check sees 404, the handoff (provenance-ok: W/handoff.md is the kit's own artifact) says so; the run's snapshot brings it back.
+# The page stops writing favicon.svg, which the first site run published.
 sed -i "/'favicon.svg': src('favicon.svg'),/d" "$SV/site/build.mjs"
 fav=$(sha256sum < "$VMROOT/site/favicon.svg" | cut -c1-64)
 ok 'site：主页不再生成 favicon.svg → 发布' site_rel

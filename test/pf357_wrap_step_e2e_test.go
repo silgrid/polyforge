@@ -1,13 +1,7 @@
 package test
 
-// pf357_wrap_step_e2e_test.go: the lane's wrap step end to end on a real
-// station and AIHub — the work item is marked wrapping before the step
-// dispatches, the step's script marks the run notes, reports the follow-up
-// to the ledger, stores the summary and registers wrap_report, and the work
-// item closes done carrying it; a station killed after the wrap step handed
-// off, before the close, finishes it on restart with nothing written twice,
-// and one killed for good there is returned to ready by an admin's pf ops
-// end-session and finished the same way by another host.
+// The wrap step end to end. A station killed after the step's hand-off and before the close finishes it on restart with nothing
+// written twice; when that host stays dead, an admin ends the session and another host finishes it the same way.
 
 import (
 	"encoding/json"
@@ -126,13 +120,7 @@ func TestWrapStepKill9AfterItsHandOff(t *testing.T) { // suite: kill9
 	wrapStepChecks(t, inst, wi)
 }
 
-// TestWrapStepFinishedOnAnotherHost: host A is killed -9 in the wrap
-// step, after it wrote the ledger, the run note marks and the summary and
-// before the close; an admin's pf ops end-session returns the work item,
-// wrapping on a silent host, to ready, the operator names B its primary
-// host, B claims it, runs
-// the wrap step again from the chain and closes it done — one ledger item,
-// one summary, the notes marked once.
+// Host A dies after it wrote the ledger, the marks and the summary; B runs the step again from the chain, and nothing may double.
 func TestWrapStepFinishedOnAnotherHost(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	wi := wrapStepWI(t, inst, "a host dies in the wrap step")

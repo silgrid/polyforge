@@ -4,7 +4,6 @@ import { HostError, outcomeUnknown } from '../kit/host-login.ts';
 import { Button, ConfirmDialog, Dialog, ErrorDetail, toast, useClosed } from '../kit/ui/index.ts';
 import { groupAt, groupMemberLimit, request, type Contact, type Conversation, type Params } from './team-request.ts';
 
-/** Checkboxes over contacts, in 建群 and when a group gets more members. */
 export function ContactChoice({ contacts, chosen, onChange, disabled, legend, empty }: {
   contacts: Contact[]; chosen: string[]; onChange: (chosen: string[]) => void; disabled: boolean; legend: string; empty: string;
 }) {
@@ -19,12 +18,12 @@ export function ContactChoice({ contacts, chosen, onChange, disabled, legend, em
 
 type Parting = { user?: string; name: string };
 
-/** 「成员」 of a group: its creator adds people and takes them out, anyone else may leave. */
+/** Its creator adds people and takes them out, anyone else may leave. */
 export function GroupMembers({ params, group, owner, contacts, bounded, onChanged, onReload, onGone, onClose }: {
   params: Params; group: Conversation; owner?: string; contacts: Contact[];
   /** The AIHub shows newcomers only what is written after they join. */
   bounded: boolean;
-  /** The group's new members; `onReload`: the host is to be asked who they are. */
+  /** `onReload`: the host is to be asked who the members are. */
   onChanged: (members: Pick<Conversation, 'members' | 'memberNames'>) => void; onReload: () => void;
   /** The owner is in it no more: it left, or the group is gone (`text` undefined). */
   onGone: (text?: string) => void; onClose: () => void;

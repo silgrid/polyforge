@@ -26,7 +26,7 @@ type SettingsSnapshot = Pick<SettingsViewProps, 'cells' | 'canAddCells' | 'tiers
 const request = (path: string, signal?: AbortSignal, method: Method = 'GET', body?: unknown) => hostJson(path, { signal, method, body });
 
 
-/** The host's release (`/api/version`): the Bundle version the brand and 此主机 show; undefined when the host names none. */
+/** undefined when the host names no version. */
 async function bundleVersion(signal: AbortSignal): Promise<string | undefined> {
   const release = await request('/api/version', signal).catch(() => undefined);
   return parseHostVersion(release?.version) ? release!.version as string : undefined;
@@ -64,7 +64,7 @@ async function addCell({ id, server, apiKey }: SettingsCellInput): Promise<Setti
   }
 }
 
-/** No answer, or a lost login: its own sentence. pf never echoes the key; a reply that does is not shown. */
+/** A lost login or no answer has its own sentence. pf never echoes the key; a reply that does is not shown. */
 function rotateFailure(error: unknown, apiKey: string) {
   if (!(error instanceof HostError) || error.status === undefined || error.outcome === 'unknown' || error.status === 401) {
     return new Error(error instanceof HostError ? error.message : hostText.unknown, { cause: error });
@@ -126,14 +126,13 @@ const sessionDefaultsFailure = (error: unknown) => error instanceof Error ? erro
 const settingsFailure = (error: unknown) => ({ message: error instanceof Error ? error.message : '当前无法读取主机设置。',
   status: error instanceof HostError ? error.status : undefined });
 
-/** Pass a changed scope on reconnect. Load only while the browser is authenticated. */
+/** Pass a changed scope on reconnect. */
 export function useWorkstationSessionDefaults(scope: string | undefined, active: boolean) {
   const { current, loading, refresh, wrote } = useScopedRead(scope, active, readWorkstationSessionDefaults, sessionDefaultsFailure);
   // The scope's last save; the next one starts after it (the host applies them one at a time too).
   const queue = useMemo(() => scope ? { saving: Promise.resolve() } : undefined, [scope]);
   const onChangeHarnessDefault: SettingsViewProps['onChangeHarnessDefault'] = queue && current?.data && !current.failure && active && !loading ? async input => {
-    // Each default applies on change (settings/inline.tsx): one changed while another saves waits its turn instead of
-    // being refused, so a quick model-then-Effort change keeps both.
+    // One changed while another saves waits its turn instead of being refused, so a quick model-then-Effort change keeps both.
     const save = queue.saving.then(async () => {
       const rows = await saveWorkstationSessionDefault(input);
       wrote(() => rows);
@@ -150,7 +149,7 @@ export function useWorkstationSessionDefaults(scope: string | undefined, active:
   };
 }
 
-/** Pass a changed scope on reconnect. Load only while the browser is authenticated. */
+/** Pass a changed scope on reconnect. */
 export function useWorkstationSettings(scope: string | undefined, active: boolean) {
   const { current: load, loading, refresh, wrote } = useScopedRead(scope, active, readSettings, settingsFailure);
   const current = load && { snapshot: load.data, error: load.failure?.message, status: load.failure?.status };

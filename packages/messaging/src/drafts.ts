@@ -6,9 +6,9 @@ import { errorText, PfError } from '@polyforge/kernel';
 import { appendRow, readRows } from './mailbox/store.ts';
 import { conversationId, headOf, label, messageId, messageText, token } from './team-messages.ts';
 
-/** A session takes a prompt of at most so many characters, as from the page's composer. */
+/** As from the page's composer. */
 const promptChars = 100_000;
-/** The messages a chat page shows at once. */
+/** What a chat page shows at once. */
 const maxMessages = 50;
 const imageId = /^img_[A-Za-z0-9]{12}$/;
 const imageTimeoutMs = 20_000;
@@ -17,22 +17,22 @@ type Question = { text: string; images: ImageAttachment[] };
 export type DraftPorts = {
   state: string;
   log(line: string): void;
-  /** What a session is called, while its owner could write into it. */
+  /** Undefined when its owner could not write into it. */
   session(id: string): string | undefined;
-  /** Reads one image of a chat's message from the chat's AIHub. */
+  /** From the chat's AIHub. */
   image(profile: string, message: string, image: string, signal: AbortSignal): Promise<{ mime: string; data: Buffer }>;
   /**
-   * Writes into a session as its owner does on the page, `sendId` being the request id, once the session is free, and calls
-   * `entered` when it is in; writes nothing once `wanted` answers false. `question` fetches the images: it is called once, and
-   * only when the session could take them. `ended` settles when that reply ended, however it did, a deleted session's too.
-   * `stop` ends that reply while it runs, and no other.
+   * Writes into a session as its owner does on the page, once the session is free, with `sendId` as the request id.
+   * Writes nothing once `wanted` answers false. `question` fetches the images: it is called once, and only when the
+   * session could take them. `ended` settles when that reply ended, however it did, a deleted session's too. `stop`
+   * ends that reply while it runs, and no other.
    */
   ask(session: string, input: { sendId: string; question(): Promise<Question>; wanted(): boolean; entered(): void }): { ended: Promise<void>; stop(): Promise<void> };
   changed(draft: MessageDraft): void;
 };
 export type Drafts = ReturnType<typeof createDrafts>;
 type Asked = Pick<MessageDraft, 'profile' | 'conversation' | 'group' | 'name' | 'session'> & {
-  /** The messages handed over, oldest first, each under the name its writer goes by; the owner's own are 我. `images`: their ids. */
+  /** Oldest first, each under the name its writer goes by; the owner's own are 我. `images`: their ids. */
   messages: { id: string; from: string; text: string; images?: string[] }[];
   /** What the owner asked for beside the messages. */
   note?: string;
@@ -61,8 +61,8 @@ function validAsked(input: Record<string, unknown>): Asked {
 }
 
 /**
- * What the session is asked, in its owner's words. The chat's messages stand quoted: others wrote them. `pictures` says
- * of each message, by id, what became of its images, `summary` of all of them.
+ * In its owner's words; the chat's messages stand quoted, because others wrote them. `pictures` says of each message,
+ * by id, what became of its images, `summary` of all of them.
  */
 function wording({ id, group, name, messages, note }: Kept, pictures = new Map<string, string>(), summary = ''): string {
   const quoted = messages.flatMap(({ id, from, text }) =>
@@ -74,15 +74,15 @@ function wording({ id, group, name, messages, note }: Kept, pictures = new Map<s
 const imageDeleted = (error: unknown) => error instanceof PfError && error.extra !== undefined &&
   (JSON.parse(error.extra.text) as { reason?: string } | null)?.reason === 'IMAGE_DELETED';
 
-/** The replies sessions of this host draft for the owner's chats; the owner sends them. */
 export function createDrafts({ state, log, session: nameOf, image: readImage, ask, changed }: DraftPorts) {
   const file = join(state, 'message-drafts.jsonl');
-  /** The questions a session has not answered yet, by draft; a host that restarted waits for none. */
+  /** By draft; a host that restarted waits for none. */
   const asked = new Map<string, { stop(): Promise<void> }>();
-  /** The drafts being stopped: the end of such a reply is no failure to write. */
+  /** The end of such a reply is no failure to write. */
   const stopping = new Map<string, Promise<void>>();
   let read: Map<string, Kept> | undefined;
-  // Read at first use, never at the start of the host, and again after a write that failed: reading drops its half line.
+  // Read at first use, never at the start of the host, and again after a write that failed: reading drops its half
+  // line.
   function rows(): Map<string, Kept> {
     if (read) return read;
     const kept = new Map<string, Kept>();
@@ -116,7 +116,7 @@ export function createDrafts({ state, log, session: nameOf, image: readImage, as
     if (!draft) throw new PfError('CORE-404', '找不到这条草稿。');
     return draft;
   }
-  /** The question with its latest images, as many as a session takes at once; one that cannot be read is said in the words. */
+  /** With as many of its latest images as a session takes at once; one that cannot be read is named in the words. */
   async function question(draft: Kept): Promise<Question> {
     const all = draft.messages.flatMap(({ id, images = [] }) => images.map(image => ({ message: id, image })));
     if (!all.length) return { text: wording(draft), images: [] };
@@ -155,10 +155,10 @@ export function createDrafts({ state, log, session: nameOf, image: readImage, as
   }
 
   return {
-    /** Every draft, the latest changed first. */
+    /** The latest changed first. */
     list: (): MessageDraft[] => [...rows().values()].map(view)
       .sort((a, b) => a.changedAt < b.changedAt ? 1 : a.changedAt > b.changedAt ? -1 : 0),
-    /** Hands a chat's messages to a session; the draft the same chat waited for ends, its session goes on with what it does. */
+    /** The draft the same chat waited for ends; its session goes on with what it does. */
     start(input: Record<string, unknown>): MessageDraft {
       const given = validAsked(input), sessionName = nameOf(given.session), at = new Date().toISOString();
       if (sessionName === undefined) throw new PfError('HTTP-409', '这个会话现在不能用，请换一个。');
@@ -174,7 +174,7 @@ export function createDrafts({ state, log, session: nameOf, image: readImage, as
       void follow(id, ended);
       return view(draft);
     },
-    /** `pf msg draft`: the text the session wrote, in place of the one before. */
+    /** `pf msg draft`: replaces the text the session wrote before. */
     write(session: string | undefined, { id, text }: { id?: unknown; text?: unknown }): MessageDraft {
       const draft = get(id);
       if (draft.session !== session) throw new PfError('AUTH-403', '只有被选中的会话能写这条草稿。');
@@ -182,7 +182,7 @@ export function createDrafts({ state, log, session: nameOf, image: readImage, as
       if (!messageText(text)) throw new PfError('CORE-400', '草稿是空的，或者超过一条聊天消息的长度。');
       return change(draft.id, { state: 'written', text });
     },
-    /** The owner needs it no more; the reply that still works on it stops first, and one that does not stop leaves the draft as it is. */
+    /** The reply that still works on it stops first; one that does not stop leaves the draft as it is. */
     async done(id: string): Promise<MessageDraft> {
       if (get(id).state === 'working') {
         const stop = stopping.get(id) ?? asked.get(id)!.stop();
@@ -194,13 +194,10 @@ export function createDrafts({ state, log, session: nameOf, image: readImage, as
       const draft = get(id);
       return waits(draft) ? change(id, { state: 'done' }) : view(draft);
     },
-    /** The chat a draft is for, its text and how it stands. */
     find: (id: string): Pick<MessageDraft, 'profile' | 'conversation' | 'state' | 'text'> | undefined => rows().get(id),
-    /** What was handed over for a draft. */
     messages: (id: string): Asked['messages'] | undefined => rows().get(id)?.messages,
-    /** The draft went out. */
     sent(id: string): void {
-      // The message is out: a disk that is full must not report it as not sent.
+      // The message is out: a full disk must not report it as not sent.
       try { change(id, { state: 'sent' }); }
       catch (error) { log(`draft ${id}: ${errorText(error)}`); }
     },

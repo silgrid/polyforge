@@ -1,11 +1,5 @@
 package server
 
-// The dependency endpoints accept a slug on BOTH sides
-// (path and blocking_wi_id), report the other side's slug and status on
-// every edge, surface CORE-409 DEPENDENCY_CYCLE / CORE-400 cross-project
-// refusals as typed envelopes, and the WI view carries the derived
-// waiting_for list.
-
 import (
 	"encoding/json"
 	"errors"
@@ -60,7 +54,6 @@ func TestDependencyEndpointsBySlug(t *testing.T) {
 		t.Fatalf("blocking = %+v", deps.Blocking)
 	}
 
-	// The WI view (detail and list) carries waiting_for.
 	var view core.WIView
 	if code, raw := e.do(t, "GET", "/api/v1/work-items/"+url.PathEscape(b), e.key, nil, &view); code != 200 ||
 		len(view.WaitingFor) != 1 || view.WaitingFor[0].Slug != a || view.WaitingFor[0].Status != api.StatusReady {
@@ -83,21 +76,17 @@ func TestDependencyEndpointsBySlug(t *testing.T) {
 		t.Fatalf("list view lacks waiting_for for %s: %+v", b, list.Items)
 	}
 
-	// The detail has no include=deps: the dependencies endpoint is the
-	// one dependency read path.
+	// The dependencies endpoint is the one dependency read path.
 	if code, raw := e.do(t, "GET", "/api/v1/work-items/"+url.PathEscape(b)+"?include=deps", e.key, nil, nil); code != 400 {
 		t.Fatalf("include=deps: %d %s, want 400", code, raw)
 	}
 
-	// Cycle: CORE-409 DEPENDENCY_CYCLE.
 	if _, err := c.AddDependency(b, a, "blocks"); !isWire(err, "CORE-409", "DEPENDENCY_CYCLE") {
 		t.Fatalf("cycle: %v", err)
 	}
-	// Unknown blocker slug: CORE-404.
 	if _, err := c.AddDependency("alpha#999", b, "blocks"); !isWire(err, "CORE-404", "") {
 		t.Fatalf("unknown blocker: %v", err)
 	}
-	// Cross-project: CORE-400.
 	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}, e.adminID); err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +98,6 @@ func TestDependencyEndpointsBySlug(t *testing.T) {
 		t.Fatalf("cross-project: %v", err)
 	}
 
-	// Remove by slug on both sides.
 	if _, err := c.RemoveDependency(a, b, "blocks"); err != nil {
 		t.Fatalf("rm by slug: %v", err)
 	}
@@ -137,8 +125,7 @@ func isWire(err error, code, reason string) bool {
 	return extra.Reason == reason
 }
 
-// Re-adding an existing edge is idempotent (201 + current view), never a
-// CORE-500 carrying raw SQLite text.
+// Never a CORE-500 carrying raw SQLite text.
 func TestDependencyDuplicateEdgeIdempotent(t *testing.T) {
 	e := newSrvEnv(t)
 	c := aihubclient.New(e.ts.URL, e.key)
@@ -156,9 +143,7 @@ func TestDependencyDuplicateEdgeIdempotent(t *testing.T) {
 	}
 }
 
-// A `blocks` blocker must be an execution ticket: a registration ticket
-// or an epic runs nothing that would release the edge (POST and create
-// body alike).
+// A registration ticket or an epic runs nothing that would release the edge.
 func TestDependencyBlockerMustBeExecutionTicket(t *testing.T) {
 	e := newSrvEnv(t)
 	c := aihubclient.New(e.ts.URL, e.key)
@@ -178,13 +163,11 @@ func TestDependencyBlockerMustBeExecutionTicket(t *testing.T) {
 			t.Fatalf("blocker %s: %v", blocker, err)
 		}
 	}
-	// The child waiting on its own epic is the same refusal.
 	if _, err := c.AddDependency(epic.Slug, child.Slug, "blocks"); !isWire(err, "CORE-400", "BLOCKER_NOT_EXECUTABLE") {
 		t.Fatalf("child after epic: %v", err)
 	}
-	// A bundle-bound parent is an execution ticket, but it
-	// waits for its children — ordering it before its own child is a
-	// cycle (CORE-409 DEPENDENCY_CYCLE).
+	// A bundle-bound parent waits for its children, so ordering it before its own
+	// child is a cycle.
 	var bound, boundChild struct {
 		ID   string `json:"id"`
 		Slug string `json:"slug"`
@@ -200,8 +183,6 @@ func TestDependencyBlockerMustBeExecutionTicket(t *testing.T) {
 	}
 }
 
-// --after in the create body is atomic: the edges land with the work
-// item, and any bad entry creates nothing.
 func TestCreateWithAfterAtomic(t *testing.T) {
 	e := newSrvEnv(t)
 	c := aihubclient.New(e.ts.URL, e.key)
@@ -224,7 +205,6 @@ func TestCreateWithAfterAtomic(t *testing.T) {
 	if err := json.Unmarshal(raw, &filed); err != nil {
 		t.Fatal(err)
 	}
-	// waiting_for rides a ready work item: filed on the lane
 	if raw, err = c.TransitionWorkItem(filed.ID, api.TransitionRequest{From: api.StatusDraft, To: api.StatusReady}); err != nil {
 		t.Fatalf("ready: %v", err)
 	}
@@ -261,8 +241,6 @@ func TestCreateWithAfterAtomic(t *testing.T) {
 	}
 }
 
-// Dependency writes are no existence oracle: a work item in a project the
-// caller cannot read answers exactly like an unknown one.
 func TestDependencyNoCrossProjectOracle(t *testing.T) {
 	e := newSrvEnv(t)
 	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}, e.adminID); err != nil {

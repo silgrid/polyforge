@@ -1,7 +1,5 @@
 // carries: packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/TicketConversation.tsx, packages/ui/src/execution/StepFlyout.tsx, apps/desktop/test/run-world.ts, packages/ui/src/execution/RunFlyout.tsx, packages/ui/src/execution/QueueTab.tsx, packages/ui/src/workspace/StepSettings.tsx, packages/ui/src/execution/run-pane.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css, apps/desktop/test/butler-fixture.mjs, packages/ui/src/workitem/WorkItemParts.tsx, packages/ui/src/execution/**
-// 运行态 on a phone, once per phone width: the cards fill the screen in a grid, a tap opens a ticket's conversation as a page
-// with its steps at the top, a step's flyout covers the screen and its next model can be changed there. 「队列」: a ticket is
-// talked through and confirmed from its card.
+// Every phone width: the cards in a grid, a ticket's conversation as a page of its own with its steps at the top.
 import { expect, test } from '@playwright/test';
 import { button, expectFinger, missed } from './finger-target.ts';
 import { signIn } from './page-fixture.ts';
@@ -32,7 +30,6 @@ test('手机卡片排成网格：一样宽、不超过 180，不超出容器', a
   await expect(all).toHaveCount(3);
   const widths = await all.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().width));
   for (const width of widths) { expect(width).toBeGreaterThanOrEqual(160); expect(width).toBeLessThanOrEqual(180.1); }
-  // Two of a group stand side by side.
   const [left, right] = await Promise.all([running.getByRole('button').nth(0).boundingBox(), running.getByRole('button').nth(1).boundingBox()]);
   expect(right!.y).toBe(left!.y);
   expect(new Set(widths.map(width => Math.round(width))).size).toBe(1);
@@ -179,7 +176,6 @@ test('手机上审单元时审查也亮着，点开是它的会话', async ({ pa
   const review = stepCell(page, '审查'), word = review.locator('small');
   for (const cell of [stepCell(page, '构建'), review]) await expect(cell).toHaveAttribute('data-state', 'running');
   await expect(word).toHaveText('在审单元');
-  // On one line, whole within its cell.
   const [cell, text] = [(await review.boundingBox())!, (await word.boundingBox())!];
   expect(text.x).toBeGreaterThanOrEqual(cell.x);
   expect(text.x + text.width).toBeLessThanOrEqual(cell.x + cell.width);
@@ -210,13 +206,11 @@ test('正在看的票结束了：回到卡片页，写它已结束 @phone-390-on
   await cardOf(page, 'sandbox#600').tap();
   await conversation(page).getByRole('button', { name: '返回卡片列表' }).tap();
   await expect(pane(page).getByText('已结束，可在工单页看记录')).toHaveCount(0);
-  // Sent back to a draft is no end.
   await cardOf(page, 'sandbox#600').tap();
   cards = [{ ...cards[0]!, status: 'draft', group: 'queue' }];
   await broadcast(page);
   const moved = pane(page).getByRole('status').filter({ hasText: 'sandbox#600 不在跑了，在「队列」里' });
   await expect(moved).toBeVisible();
-  // Read, it goes with the tab, and with the panel.
   await toQueue(page);
   await toRunning(page);
   await expect(moved).toHaveCount(0);
@@ -244,14 +238,12 @@ test('队列：开聊把话填进会话，确认只提交一次；按钮高 32�
     expect(box.x + box.width).toBeLessThanOrEqual(width);
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
-  // What waits offers no 「开跑」; the ready ticket nothing holds does.
   await expect(queueCard(page, 'polyforge#611').locator('.desktop-button')).toHaveCount(0);
   await expect(queueCard(page, 'polyforge#612').locator('.desktop-button')).toHaveText(['开跑']);
   if (width === 360) await shot(page, 'phone-1-states');
   await page.route('**/api/polyforge/prep', route => route.fulfill({ status: 409,
     json: { ok: false, outcome: 'refused', stage: 'before_ready', error: 'polyforge#633 的验收缺 AC2 的命令' } }), { times: 1 });
   const card = queueCard(page, 'polyforge#633'), confirm = card.getByRole('button', { name: '确认并开跑' });
-  // The two buttons keep together, above the title and off the number and the tags.
   const { title, number, tags, acts } = await headOf(card);
   expect(acts).toHaveLength(2);
   expect(acts[1]!.top).toBe(acts[0]!.top);

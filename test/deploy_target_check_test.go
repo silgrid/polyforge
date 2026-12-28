@@ -1,15 +1,8 @@
 // carries: .polyforge/deploy.sh
 package test
 
-// deploy_target_check_test.go: a deploy a step process
-// started reaches the AIHub of the work item's Cell — the deploy target
-// (the merged AIHUB_HOST, its user part dropped, any ssh alias resolved
-// LOCALLY through ssh -G) must be that Cell's server (PF_CELL_SERVER), or
-// the deploy REFUSES before any network work: the same incident that put a public release on the
-// internal hub must not repeat. The refusal names both sides. A run
-// without the Cell facts (a human running the script by hand) skips the
-// check and says so in one line; --preflight reports a mismatch as one of
-// its problems, so a release lane fails before a version is claimed.
+// A deploy that a step process started must go to the AIHub of the work item's own Cell, or a public release could land on an
+// internal hub. AIHUB_HOST, an ssh alias resolved locally with ssh -G, has to match PF_CELL_SERVER before any network work.
 
 import (
 	"path/filepath"
@@ -17,9 +10,7 @@ import (
 	"testing"
 )
 
-// cellWorld answers a ready deploy world whose step env states the Cell:
-// PF_CELL and PF_CELL_SERVER (the Cell facts the daemon injects; the
-// world's own env never leaks them in, deploy_image_test.go).
+// cellWorld states the Cell facts the daemon injects.
 func cellWorld(t *testing.T, cellServer string, extra ...string) *deployWorld {
 	t.Helper()
 	d := newReadyWorld(t)
@@ -39,8 +30,6 @@ func TestDeployCellTargetCheckRefusesMismatch(t *testing.T) {
 			if exitCode(err) != 1 || !strings.Contains(out, "REFUSED") {
 				t.Fatalf("want exit 1 + REFUSED, got %v\n%s", err, out)
 			}
-			// the refusal names both sides: the deploy target (fakehost,
-			// the world's AIHUB_HOST) and the Cell's server host
 			for _, want := range []string{"fakehost", "other.example"} {
 				if !strings.Contains(out, want) {
 					t.Errorf("the refusal must name both sides, missing %q:\n%s", want, out)
@@ -54,9 +43,6 @@ func TestDeployCellTargetCheckRefusesMismatch(t *testing.T) {
 	}
 }
 
-// TestDeployCellTargetCheckResolvesAlias: the comparison is against the
-// ssh alias RESOLVED LOCALLY (ssh -G), so an operator's ssh alias for the
-// Cell's server passes the check, and a plain hostname match passes too.
 func TestDeployCellTargetCheckResolvesAlias(t *testing.T) {
 	for name, host := range map[string]string{
 		"plain hostname": "fakehost",
@@ -74,9 +60,6 @@ func TestDeployCellTargetCheckResolvesAlias(t *testing.T) {
 	}
 }
 
-// TestDeployCellTargetCheckPreflight: --preflight runs the same check as
-// one reported problem (exit 1 with both sides named, nothing touched); a
-// matching target keeps the preflight OK.
 func TestDeployCellTargetCheckPreflight(t *testing.T) {
 	bad := cellWorld(t, "http://other.example:8080")
 	out, err := bad.run("", "--preflight")
@@ -84,8 +67,7 @@ func TestDeployCellTargetCheckPreflight(t *testing.T) {
 		!strings.Contains(out, "fakehost") || !strings.Contains(out, "other.example") {
 		t.Fatalf("a mismatched target must fail the preflight naming both sides, got %v\n%s", err, out)
 	}
-	// preflight is read-only and reports EVERY problem in one message, so its
-	// probes may run; the refusal changes nothing
+	// Preflight reports every problem in one message, so its read-only probes may run.
 	bad.assertNothingMutated("v2.2.1")
 
 	good := cellWorld(t, "http://fakehost:8080")
@@ -95,17 +77,10 @@ func TestDeployCellTargetCheckPreflight(t *testing.T) {
 	}
 }
 
-// TestDeployCellTargetCheckFileSourcedTarget: the target a
-// step-driven deploy of a named Cell reaches comes from that Cell's own
-// deploy configuration - the PF_DEPLOY_ENV file's AIHUB_HOST - while the
-// daemon states the server (PF_CELL_SERVER): the check compares THAT
-// value (a configuration file may carry the wrong host),
-// and the environment still wins over the file, so the comparison is on
-// the merged value.
+// The merged value is judged: a named Cell's AIHUB_HOST comes from its PF_DEPLOY_ENV file, which may carry the wrong host, and the
+// environment wins over the file.
 func TestDeployCellTargetCheckFileSourcedTarget(t *testing.T) {
-	// worldDeployFile answers a ready world whose AIHUB_HOST comes from a
-	// PF_DEPLOY_ENV file only (removed from the environment), the rest of
-	// the topology staying in the environment.
+	// worldDeployFile sets AIHUB_HOST in a PF_DEPLOY_ENV file only.
 	worldDeployFile := func(host string) *deployWorld {
 		d := newReadyWorld(t)
 		d.env = withoutEnv(d.env, "AIHUB_HOST")
@@ -159,9 +134,7 @@ func TestDeployCellTargetCheckFileSourcedTarget(t *testing.T) {
 	})
 }
 
-// TestDeployCellTargetCheckSkippedWithoutCell: without the Cell facts (a
-// human running the script by hand) the check is skipped and the log says
-// so in one line - the manual behavior is unchanged.
+// A person who runs the script by hand has no Cell facts.
 func TestDeployCellTargetCheckSkippedWithoutCell(t *testing.T) {
 	for name, args := range map[string][]string{
 		"dry-run":   {"v2.3.0", "--dry-run"},

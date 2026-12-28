@@ -1,7 +1,5 @@
 // carries: packages/ui/src/session/PanePicker.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/session/session-panes.css
-// A split pane's empty state: 「新建会话」 beside 「选择会话」. With several workspaces, hovering it (or a click, or the
-// keyboard) lists the host's workspaces with their projects, and a pick starts a session there, with the default Harness,
-// in this pane; with one it starts there at once; with none it leads to 设置 › 工作空间.
+// With several workspaces 「新建会话」 lists them; with one it starts there at once; with none it leads to 设置 › 工作空间.
 import { expect, test } from '@playwright/test';
 import type { Page, Request } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
@@ -13,7 +11,6 @@ const two = { list: [
   { path: '/fixture/paused', name: 'paused', bindings: [], disabled: true },
 ] };
 
-/** Pi 历史 on the left, an empty pane on the right, selected. */
 async function splitEmpty(page: Page) {
   const left = page.locator('.conversation-pane').first();
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: 'Pi 历史' }).click();
@@ -41,13 +38,11 @@ test('hovering lists the workspaces with their projects; a pick starts a session
   await button.hover();
   await expect(menu).toBeVisible();
   await expect(button).toHaveAttribute('aria-expanded', 'true');
-  // A disabled workspace is not offered; each row names its projects.
   await expect(menu.getByRole('menuitem')).toHaveText(['work未配置项目', 'shopdefault·polyforge default·docs']);
   const box = (await button.boundingBox())!;
   const shown = (await menu.boundingBox())!;
   expect(shown.y).toBeGreaterThanOrEqual(box.y + box.height);
   await page.screenshot({ path: testInfo.outputPath('pane-new-session-menu.png') });
-  // The pointer leaving closes it; coming back opens it again.
   await page.mouse.move(5, 970);
   await expect(menu).toBeHidden();
   await button.hover();
@@ -78,7 +73,6 @@ test('the keyboard opens the menu, moves through it, closes it and picks from it
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
   await expect(button).toBeFocused();
-  // Esc closed only the menu: the pane and the page are as they were.
   await expect(right).toHaveAttribute('data-session', '');
   await page.keyboard.press('ArrowDown');
   await expect(items.first()).toBeFocused();
@@ -97,7 +91,6 @@ test('a click pins the menu and a second click closes it; a press outside closes
   const menu = page.getByRole('menu', { name: '选择工作空间新建会话' });
   await button.click();
   await expect(menu).toBeVisible();
-  // Pinned: the pointer leaving keeps it.
   await page.mouse.move(700, 970);
   await page.waitForTimeout(400);
   await expect(menu).toBeVisible();

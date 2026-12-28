@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# S0 spike end to end on the local Redroid (s0/redroid.sh up first): build the x86_64 AAR + the redroid APK, install
-# with fresh app data, interactive login through the app's login link registered at Headscale (the link never printed),
-# self-check #1, background > BG_SEC then foreground (node restart timing), self-check #2, a TLS name-mismatch load that
-# must be refused, screenshots. Exit 0 only if both self-checks have no "fail" and the mismatch is refused.
+# The self-check end to end on the local Redroid (s0/redroid.sh up first): x86_64 AAR and redroid APK, fresh app data, login
+# registered at Headscale (the link never printed), self-check, background then foreground, self-check, a TLS name mismatch.
+# Exit 0 only if both self-checks have no "fail" and the mismatch is refused.
 #
 #   OUT=<dir> s0/run-s0.sh        (default OUT=./build/s0-redroid)
 # Env: WORK (as redroid.sh), ADB_PORT (15555), REDROID_PREFIX and REDROID_NET (as redroid.sh), BG_SEC (60; the app's
-# close delay, plan A17), SKIP_BUILD=1.
+# close delay), SKIP_BUILD=1.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)

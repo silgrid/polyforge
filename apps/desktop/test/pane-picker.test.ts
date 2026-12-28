@@ -1,6 +1,4 @@
 // carries: packages/ui/src/session/pane-picker.ts
-// 「在当前窗格打开会话」's rows: a title read from a session name or a first message (Markdown, links and paths reduced,
-// its first sentence), the search, the latest used first and a deleted workspace's history last.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Session } from '@polyforge/contract';

@@ -1,13 +1,10 @@
-// acp.ts — the bidirectional JSON-RPC 2.0 framing of an ACP agent over stdio.
-//
-// Every stdout line decodes to at most one request, notification or response. A request id from the protocol
-// only matches a response to a local pending call; the adapter's message and turn identities stay separate.
+// ACP: JSON-RPC 2.0 over stdio. A request id only matches a response to a local pending call; the adapter keeps its
+// message and turn identities apart from it.
 
 import { attachRecords, stderrLog, type HarnessProcess, type Stdio, type StdioOptions } from './process.ts';
 
 export type AcpId = string | number;
 
-/** One JSON-RPC error object. */
 export interface AcpError {
   code: number;
   message: string;
@@ -47,7 +44,7 @@ function validError(value: unknown): value is AcpError {
     typeof value.message === 'string';
 }
 
-/** Decodes one stdout line; invalid JSON or a frame outside the three JSON-RPC shapes yields null. */
+/** null: invalid JSON, or a frame outside the three JSON-RPC shapes. */
 export function decodeAcp(line: string): AcpMessage | null {
   let raw: unknown;
   try { raw = JSON.parse(line); } catch { return null; }
@@ -75,30 +72,22 @@ export function decodeAcp(line: string): AcpMessage | null {
   return { kind: 'response', id: raw.id, result: raw.result };
 }
 
-/** A request sent by this process: its write's settlement and its response are tracked separately. */
 export interface AcpCall {
   written: Promise<void>;
   response: Promise<AcpResponse>;
 }
 
 export interface AcpRequestOptions {
-  /** Ends the pending call while the process runs (the response still reaches the sink). */
+  /** Ends the pending call while the process runs; the response still reaches the sink. */
   signal?: AbortSignal;
-  /** Rejects the pending call when no response arrives in time. */
   timeoutMs?: number;
 }
 
-/** The frames of a resident ACP process. */
 export interface AcpFrames extends Stdio {
-  /** Writes one request with a frame-owned id; the id only correlates the local response. */
   request(method: string, params: unknown, options?: AcpRequestOptions): AcpCall;
-  /** Writes one notification (session/cancel, session/update, ...). */
   notify(method: string, params: unknown): Promise<void>;
-  /** Answers an agent request. */
   respond(id: AcpId, result: unknown): Promise<void>;
-  /** Refuses an agent request with a JSON-RPC error. */
   fail(id: AcpId, error: AcpError): Promise<void>;
-  /** Responses still awaited by this process. */
   pendingCount(): number;
 }
 
@@ -109,7 +98,7 @@ interface Pending {
   finish: (run: () => void) => void;
 }
 
-/** Attaches ACP JSON-RPC frames to proc; sink sees every valid message in stream order. */
+/** sink sees every valid message in stream order, before it settles a call. */
 export function attachAcp(proc: HarnessProcess, sink: (message: AcpMessage, line: string) => void, o: StdioOptions = {}): AcpFrames {
   const log = o.log ?? stderrLog;
   const pending = new Map<string, Pending>();

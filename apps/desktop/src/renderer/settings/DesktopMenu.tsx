@@ -10,17 +10,13 @@ import type { SettingsPage, SettingsTarget, SettingsViewProps } from '@polyforge
 import type { ClientHosts } from '../client-workstations.ts';
 import type { SettingsNavGroup } from './nav.tsx';
 
-/*
- * 设置's menu on a desktop: groups of which one is open, each listing its objects; picking one shows its page. It is
- * derived from settingsNav's pages and the settings the shell already read (desktopMenu); desktopPlace says which object
- * a page shows when none, or one that is gone, is named.
- */
+// 设置's menu on a desktop, derived from settingsNav's pages and the settings the shell already read.
 
 type Hub = {
   /** The Cell id, or builtinRowId for the built-in AIHub. */
   cell: string;
   label: string;
-  /** Its state is not a healthy one: the row carries a dot. */
+  /** Its state is not a healthy one. */
   dot: boolean;
   admin: boolean;
   /** `used`: bound to a workspace of this host. Undefined until the project list is read. */
@@ -34,12 +30,11 @@ export type DesktopMenuData = {
   projectsRead: boolean;
   canAddHub: boolean;
   canAddWorkspace: boolean;
-  /** The groups in order; AIHub's items are `hubs`. */
+  /** In order; AIHub's items are `hubs`. */
   groups: readonly { id: string; label: string; items: readonly Item[] }[];
 };
 
 const unregistered = 'unregistered';
-/** Each group's icon, before its name. */
 const groupIcons: Record<string, ComponentProps<typeof Icon>['name']> = { interface: 'moon', host: 'computer', agents: 'spark', aihub: 'grid', workspaces: 'folder' };
 
 export function desktopMenu(props: SettingsViewProps, nav: readonly SettingsNavGroup[], projects: ProjectList, target: SettingsTarget,
@@ -79,7 +74,7 @@ export function desktopMenu(props: SettingsViewProps, nav: readonly SettingsNavG
     ] };
 }
 
-/** Where 设置 shows `page` at `target`: a page that lists objects at the object named, or at its first one. */
+/** A page that lists objects shows the one named, or its first when none is named or it is gone. */
 export function desktopPlace(page: SettingsPage, target: SettingsTarget, menu: DesktopMenuData): { page: SettingsPage; target: SettingsTarget } {
   const { hubs, workspaces } = menu;
   switch (page) {
@@ -106,7 +101,6 @@ export function desktopPlace(page: SettingsPage, target: SettingsTarget, menu: D
   }
 }
 
-/** A place as its menu row's key. */
 function rowOf(page: SettingsPage, target: SettingsTarget = {}, items: readonly Item[] = []) {
   if (page === 'cells') return target.section === 'add' ? 'cells/+' : `cells/${target.cell ?? ''}`;
   if (page === 'projects') return `projects/${target.cell}/${target.project}`;
@@ -125,7 +119,7 @@ export function DesktopMenu({ menu, page, target, pick }: {
   const baseId = useId();
   const items = menu.groups.flatMap(group => group.items);
   const current = rowOf(page, target, items);
-  // The group open: the shown page's, again on every page shown, until another one is opened or it is closed.
+  // The shown page's group, again on every page shown, until another one is opened or it is closed.
   const [open, setOpen] = useState({ at: current, group: groupOf(menu, page) });
   if (open.at !== current) setOpen({ at: current, group: groupOf(menu, page) });
   // The AIHub whose projects outside every workspace are listed too.
@@ -141,7 +135,7 @@ export function DesktopMenu({ menu, page, target, pick }: {
   };
   const add = (label: string, onClick: () => void, key?: string, disabled?: boolean) => <button type="button" className="pf-menu-add" aria-label={label}
     title={label} disabled={disabled} aria-current={key === current ? 'page' : undefined} onClick={() => { onClick(); setUnfolded(false); }}><Icon name="plus" /></button>;
-  /** The projects under the AIHub shown: the ones a workspace here uses and the one shown, then 「其余 N 个」. */
+  /** The ones a workspace here uses and the one shown, then 「其余 N 个」. */
   const projectsOf = ({ cell, projects = [] }: Hub) => {
     const all = allOf === cell;
     const rest = projects.filter(project => !project.used).length;

@@ -18,18 +18,17 @@ type Props = {
   connected: boolean;
   narrow: boolean;
   /**
-   * A phone (mobile-shell.ts usePhone): the tab bar without the panes' controls — one pane, the selected one, and no
-   * switcher, split or close; a split the host saved stays as it is for the desktop.
+   * A phone shows the selected pane alone, without the panes' controls; a split the host saved stays as it is for the
+   * desktop.
    */
   phone?: boolean;
   /** Desktop splits that cannot keep every pane this wide scroll sideways. */
   minPaneWidth: number;
   icon: PaneIcon;
-  /** A session's status mark by id, the sidebar row's own (App.tsx, session-activity.ts). */
   activity: (id: string) => SessionActivity | undefined;
   renderContent: (pane: Pane, session?: Session) => ReactNode;
   onOpen: (session: Session, pane: number) => void;
-  /** Absent while no session can be opened (「+」 is disabled). */
+  /** Absent while no session can be opened. */
   onAdd?: (pane: number) => void;
 };
 
@@ -64,14 +63,14 @@ function ConversationPane({ pane, panes, layout, dispatch, connected, narrow, ph
   const content = `session-content-${pane.id}`;
   const tabId = (index: number) => `session-tab-${pane.id}-${index}`;
   const select = () => dispatch({ type: 'select', pane: pane.id });
-  // A 网页 tab (WebTab.tsx) or a page tab is shown by the pane itself; a session's by the page (onOpen).
+  // A 网页 tab or a page tab is shown by the pane itself; a session's by the page (onOpen).
   const show = (row: Tab) => isSessionTab(row) ? onOpen(row, pane.id) : dispatch({ type: 'open', row, pane: pane.id });
 
   useLayoutEffect(() => {
     const bar = strip.current;
     const tab = bar?.querySelector<HTMLElement>('[data-active="true"]');
     if (!bar || !tab || !bar.clientWidth) return;
-    // Scroll only the tab strip, never the workspace or the transcript.
+    // The strip alone: scrollIntoView would move the workspace and the transcript too.
     const rect = tab.getBoundingClientRect();
     const viewport = bar.getBoundingClientRect();
     if (rect.left < viewport.left) bar.scrollLeft += rect.left - viewport.left;
@@ -120,7 +119,6 @@ function ConversationPane({ pane, panes, layout, dispatch, connected, narrow, ph
       </PaneMenu>}
       <div ref={strip} className="pane-tabs" role="tablist" aria-label="会话标签">
         {pane.tabs.map((row, index): ReactNode => {
-          // The sidebar row's mark before the title (owner 2026-12-05), its words the tab's description and in its tooltip.
           const mark = isSessionTab(row) ? activity(row.id) : undefined;
           const status = `${tabId(index)}-status`;
           return <div className="pane-tab" data-active={row.id === pane.active} data-kind={isWebTab(row) ? 'web' : undefined}
@@ -181,8 +179,8 @@ function ConversationPane({ pane, panes, layout, dispatch, connected, narrow, ph
 
 function PaneDivider({ node, length, origin, dispatch }: { node: Split; length: number; origin: number; dispatch: Dispatch<PaneAction> }) {
   const drag = useRef<{ pointer: number; offset: number }>(undefined);
-  // The workspace a drag marks (session-panes.css): unmarked when the drag ends, or when the divider goes mid-drag (the
-  // window narrowed to one pane), whose lost capture this element does not hear.
+  // It must be unmarked too when the divider goes mid-drag (the window narrowed to one pane): this element does not
+  // hear the lost capture then.
   const marked = useRef<HTMLElement | null>(null);
   const unmark = () => {
     marked.current?.removeAttribute('data-resizing');
@@ -274,8 +272,7 @@ export function SessionPanes(props: Props) {
   };
 
   useLayoutEffect(() => {
-    // Pointer and keyboard focus may land on a partially visible pane. Keep its
-    // controls under the pointer until the click finishes.
+    // Keep its controls under the pointer until the click finishes.
     if (revealed.current.revision !== layout.reveal || revealed.current.narrow !== narrow) {
       revealed.current = { revision: layout.reveal, narrow };
       revealPane(layout.selected);

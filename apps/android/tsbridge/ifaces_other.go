@@ -2,5 +2,5 @@
 
 package tsbridge
 
-// registerInterfacesFromHost does nothing off mobile: netmon reads the interface list from the OS itself there.
+// Off mobile netmon reads the interface list from the OS itself.
 func registerInterfacesFromHost() {}

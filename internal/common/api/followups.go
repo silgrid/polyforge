@@ -1,23 +1,21 @@
 package api
 
-// followups.go: the follow-up ledger's wire contract. A follow-up is an
-// item a delivered work item leaves for later. One row stands for one item
-// per project — items with the same fingerprint are the same item — and
-// every work item that reported it is one of its sources, so a recurrence
-// is a second source, never a second row.
+// A follow-up is an item a delivered work item leaves for later. One row stands
+// for one item per project: items with the same fingerprint are the same item, so
+// a recurrence is a second source, never a second row.
 
-// Follow-up states. A claimed item whose claiming work item was canceled
-// or failed reads as unclaimed again: the claim never became work.
+// A claimed item whose claiming work item was canceled or failed reads as
+// unclaimed again: the claim never became work.
 const (
 	FollowupUnclaimed = "unclaimed"
 	FollowupClaimed   = "claimed"
 	FollowupDismissed = "dismissed"
 )
 
-// FollowupSeverityUnrated is the severity of an item its source rated not.
+// FollowupSeverityUnrated: its source gave no severity.
 const FollowupSeverityUnrated = "unrated"
 
-// Follow-up bounds (bytes, UTF-8): over them is CORE-400.
+// Bounds in UTF-8 bytes: over them is CORE-400.
 const (
 	FollowupTitleMaxBytes    = 200
 	FollowupBodyMaxBytes     = 8 << 10
@@ -25,16 +23,13 @@ const (
 	FollowupSeverityMaxBytes = 32
 	FollowupReasonMaxBytes   = 1024
 	FollowupRefMaxBytes      = 64
-	// FollowupSourcesPerWI bounds the items one work item may report.
-	FollowupSourcesPerWI = 200
-	// FollowupClaimsMax bounds the items one work item creation claims.
+	FollowupSourcesPerWI     = 200
+	// FollowupClaimsMax bounds the items one work item's creation claims.
 	FollowupClaimsMax = 500
-	// FollowupListMax bounds one list page.
-	FollowupListMax = 200
+	FollowupListMax   = 200
 )
 
-// Followup is one ledger item. State is the effective state (see the
-// constants); ClaimWI and ClaimSlug are set only while it is claimed.
+// Followup's State is the effective one; ClaimWI and ClaimSlug are set only while it is claimed.
 type Followup struct {
 	ID          string           `json:"id"`
 	Project     string           `json:"project"`
@@ -56,8 +51,7 @@ type Followup struct {
 	ResolvedAt  string           `json:"resolved_at,omitempty"`
 }
 
-// FollowupSource is one work item that reported the item: the run note it
-// came from and, for a workflow step's report, the step and the machine.
+// FollowupSource: Step and Machine are set only on a workflow step's report.
 type FollowupSource struct {
 	WorkItemID string `json:"work_item_id"`
 	Slug       string `json:"slug"`
@@ -67,12 +61,9 @@ type FollowupSource struct {
 	CreatedAt  string `json:"created_at"`
 }
 
-// FollowupAdd reports one item. On POST /api/v1/followups WorkItem names
-// the reporting work item; on the machine face's POST
-// /api/v1/work-items/{id}/followups the path names it and WorkItem stays
-// empty. Step is stamped by the station on the machine face only. Recurs
-// names an existing item of the project this report is judged the same
-// as; without it the title's fingerprint decides.
+// FollowupAdd reports one item. WorkItem is empty on the machine face, whose
+// path names it; Step is stamped by the station there. Recurs names the existing
+// item this one is judged the same as; without it the title's fingerprint decides.
 type FollowupAdd struct {
 	WorkItem string `json:"work_item,omitempty"`
 	Title    string `json:"title"`
@@ -82,35 +73,29 @@ type FollowupAdd struct {
 	NoteID   string `json:"note_id,omitempty"`
 	Step     string `json:"step,omitempty"`
 	Recurs   string `json:"recurs,omitempty"`
-	// Nonce makes a repeated machine-face report's signed bytes distinct,
-	// so a retry is not refused as a replay; it is not stored.
+	// Nonce makes a retry's signed bytes distinct, so it is not refused as a
+	// replay; it is not stored.
 	Nonce string `json:"nonce,omitempty"`
 }
 
-// FollowupAddResult answers a report: the item as it now stands, whether
-// this report created it and whether it added the reporting work item as
-// a new source (both false: the same report was made before).
+// FollowupAddResult: both false = the same report was made before.
 type FollowupAddResult struct {
 	Followup Followup `json:"followup"`
 	Created  bool     `json:"created"`
 	Linked   bool     `json:"linked"`
 }
 
-// FollowupsList is the GET /api/v1/followups answer: one page, oldest
-// first, Total counting every item the filters match and Next the cursor
-// of the next page ("" = the last page).
+// FollowupsList is one page, oldest first: Total counts every match, Next is the next page's cursor ("" = the last page).
 type FollowupsList struct {
 	Followups []Followup `json:"followups"`
 	Total     int        `json:"total"`
 	Next      string     `json:"next,omitempty"`
 }
 
-// FollowupClaim is the POST /api/v1/followups/{id}/claim body.
 type FollowupClaim struct {
 	WorkItem string `json:"work_item"`
 }
 
-// FollowupDismiss is the POST /api/v1/followups/{id}/dismiss body.
 type FollowupDismiss struct {
 	Reason string `json:"reason"`
 }

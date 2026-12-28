@@ -1,6 +1,4 @@
 // carries: packages/hub/src/users.ts apps/station/test/faces/accounts-projects-hub.ts apps/station/src/faces/accounts.ts
-// 设置 › AIHub › 用户 (owner W:859): who each Cell's key is, an admin's list of the AIHub's users, a new user and a key
-// issued to one, through the station's in-process pf against the fake AIHubs of projects-hub.ts.
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
@@ -111,7 +109,6 @@ test('an admin lists the users with their key counts; anyone else is refused in 
 
 test('a new user is checked first, then made by AIHub; a key comes back once with its plaintext and is counted', { timeout: 30_000 }, async t => {
   const f = await fixture(t, { cells: registryRows(['team', 'serving']), hubs: { team: hub('usr_admin') } });
-  // Checked before pf runs: a human needs an email; the kind and role are AIHub's.
   for (const [input, error] of [
     [{ displayName: '钱七', kind: 'human', role: 'writer' }, '人类用户须填写邮箱。'],
     [{ displayName: '', kind: 'machine', role: 'writer' }, '显示名须为 1–64 个字符，不含控制字符。'],
@@ -122,7 +119,6 @@ test('a new user is checked first, then made by AIHub; a key comes back once wit
     assert.deepEqual([answer.status, answer.body.error, answer.body.outcome], [400, error, 'refused']);
   }
   assert.equal(f.hubs.calls().filter(call => call.request === 'POST /api/v1/users').length, 0);
-  // A write names the page's origin.
   assert.equal((await f.post({ action: 'create', profile: 'team', displayName: '钱七', kind: 'machine', role: 'writer' }, {})).status, 403);
 
   const made = await f.post({ action: 'create', profile: 'team', displayName: ' 钱七 ', email: 'qian@example.test', kind: 'human', role: 'writer' });
@@ -137,7 +133,6 @@ test('a new user is checked first, then made by AIHub; a key comes back once wit
   assert.deepEqual(f.hubs.calls().find(call => call.request === 'POST /api/v1/api-keys')?.body, { user_id: 'usr_new3' });
   const listed = await f.get(`${api}/list?profile=team`);
   assert.equal(listed.body.users.find((row: any) => row.id === 'usr_new3').keys, 1);
-  // A user AIHub does not know: refused, nothing written.
   const missing = await f.post({ action: 'key', profile: 'team', user: 'usr_gone' });
   assert.deepEqual([missing.status, missing.body.error, missing.body.outcome], [404, '用户不存在，请刷新后重试。', 'refused']);
 });

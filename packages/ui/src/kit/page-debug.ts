@@ -1,16 +1,14 @@
-// What this page knows about its own connections to its host, for the 调试 panel (renderer/debug/;
-// client README「调试面板」): the requests it has under way and how the last ones went, its event stream and the
-// Workstation's watches. Bookkeeping only: the transport assigns here on paths it already runs (pi-web.ts fetchImpl,
-// renderer/host-login.ts fetchWithLogin, page-stream.ts, workstation.ts); nothing here starts a timer, sends a request
-// or changes how a request or a stream goes, and every function catches its own failure. The panel reads it once a
-// second (readPageDebug); nothing reads it while the panel is closed. Plain TS: shared/ and renderer/ both use it.
+// What this page knows about its own connections to its host, for the 调试 panel (host/debug/;
+// apps/desktop/README.md「调试面板」). Bookkeeping only: it is assigned on paths the transport already runs; nothing here
+// starts a timer, sends a request or changes how a request or a stream goes, and every function catches its own
+// failure. The panel reads it once a second (readPageDebug), only while it is open.
 
-/** How a request's attempt ended: an answer (any status), none (the network), its own time ran out, or its caller let go. */
+/** 'failed': no answer (the network). 'aborted': its caller let go. */
 export type RequestOutcome = 'done' | 'failed' | 'timeout' | 'aborted';
-/** Why the page's event stream ended: its time ran out, the host ended it, it failed (network, refusal, bad frame), the page closed it. */
+/** 'timeout': its time ran out. 'error': network, refusal, bad frame. 'page': the page closed it. */
 export type StreamEnd = 'timeout' | 'host' | 'error' | 'page';
 
-/** The round trips kept for the median and the longest. */
+/** For the median and the longest. */
 export const requestSampleCount = 30;
 
 type Ticket = { method: string; route: string; startedAt: number };
@@ -38,7 +36,7 @@ export function fetchEnd(signal: AbortSignal | null | undefined): RequestOutcome
   return (signal.reason as Error | undefined)?.name === 'TimeoutError' ? 'timeout' : 'aborted';
 }
 
-/** One attempt begins; the ticket ends it (noteRequestEnd). */
+/** The ticket ends it (noteRequestEnd). */
 export function noteRequestStart(method: string, path: string): Ticket | undefined {
   try {
     const ticket = { method: method.toUpperCase().slice(0, 8), route: routeOf(path), startedAt: Date.now() };
@@ -47,7 +45,7 @@ export function noteRequestStart(method: string, path: string): Ticket | undefin
   } catch { return undefined; }
 }
 
-/** The attempt ended (its answer's headers came, or it failed); a ticket ends once. */
+/** A ticket ends once. */
 export function noteRequestEnd(ticket: Ticket | undefined, outcome: RequestOutcome) {
   try {
     if (!ticket || !inFlight.delete(ticket)) return;
@@ -77,12 +75,12 @@ export function trackedFetch(send: typeof fetch): typeof fetch {
   };
 }
 
-/** The page's event stream as page-stream.ts counts it. `id` is only for the panel's `?stream=`: never shown or copied. */
+/** As page-stream.ts counts it. `id` is only for the panel's `?stream=`: never shown or copied. */
 export type PageStreamDebug = {
   createdAt: number; openedAt: number | null; lastFrameAt: number | null; frames: number; heartbeats: number;
   watches: number; terminals: number; id: string | null; ended: boolean;
 };
-/** The Workstation's state of its stream and its watches (workstation.ts). Watch ids are for matching the host's rows only. */
+/** As session/connection/index.ts keeps it. Watch ids are for matching the host's rows only. */
 export type WorkstationDebug = {
   streamDown: boolean; reopenAttempt: number; reopenDueAt: number | null; hasStream: boolean;
   watches: { id: string; ready: boolean; readyAt: number | null }[]; terminals: number;
@@ -93,12 +91,12 @@ let stream: WeakRef<{ debug(): PageStreamDebug }> | undefined;
 let workstation: WeakRef<{ debug(): WorkstationDebug | undefined }> | undefined;
 let lastEnd: { reason: StreamEnd; at: number } | undefined;
 const streamEnds: Record<StreamEnd, number> = { timeout: 0, host: 0, error: 0, page: 0 };
-/** The page's latest outages (connection-status.ts), oldest first; `ms` null while one goes on. No cause's own words. */
+/** Oldest first; `ms` null while one goes on. The causes' own words are not kept. */
 export type Outage = { at: number; ms: number | null; sources: string[] };
 const outages: Outage[] = [];
 const maxOutages = 20;
 
-/** The page's connection went down (`sources`, the links down) or came back up. */
+/** `sources`: the links down. */
 export function noteConnection(down: boolean, sources: readonly string[], at = Date.now()) {
   try {
     const open = outages.at(-1)?.ms === null ? outages.at(-1) : undefined;
@@ -111,12 +109,10 @@ export function noteConnection(down: boolean, sources: readonly string[], at = D
   } catch { /* unrecorded */ }
 }
 
-/** The page's newest event stream (page-stream.ts, when it is made). */
 export function notePageStream(current: { debug(): PageStreamDebug }) {
   try { stream = new WeakRef(current); } catch { /* unrecorded */ }
 }
 
-/** A stream ended, and why. */
 export function noteStreamEnd(reason: StreamEnd) {
   try {
     lastEnd = { reason, at: Date.now() };
@@ -124,12 +120,11 @@ export function noteStreamEnd(reason: StreamEnd) {
   } catch { /* unrecorded */ }
 }
 
-/** The page's Workstation (workstation.ts, when it is made). */
 export function noteWorkstation(current: { debug(): WorkstationDebug | undefined }) {
   try { workstation = new WeakRef(current); } catch { /* unrecorded */ }
 }
 
-// The page's document, when there is one (this module also runs under Node: the host service's tests import the transport).
+// Undefined under Node: the host service's tests import the transport.
 type VisibilityDocument = { visibilityState: string; addEventListener(type: 'visibilitychange', listener: () => void): void };
 const pageDocument = () => (globalThis as { document?: VisibilityDocument }).document;
 
@@ -141,7 +136,7 @@ function recordVisibility() {
   visibility.hiddenCount++;
 }
 
-/** Starts counting the page's hidden spells, once per page (the panel's first opening): a passive listener. */
+/** Once per page (the panel's first opening). */
 export function startVisibilityTracking() {
   const page = pageDocument();
   if (visibility.trackingSince !== null || !page) return;
@@ -150,17 +145,16 @@ export function startVisibilityTracking() {
 }
 
 export type PageDebug = {
-  /** When it was read (the browser's clock, as every time here). */
+  /** The browser's clock, as every time here. */
   at: number;
   requests: {
     inFlight: { method: string; route: string; startedAt: number }[];
     done: number; failed: number; timedOut: number;
-    /** The last round trips (ms), oldest first. */
+    /** In ms, oldest first. */
     samples: number[];
   };
   stream: PageStreamDebug | null;
   lastEnd: { reason: StreamEnd; at: number } | null;
-  /** How many streams ended, by reason. */
   streamEnds: Record<StreamEnd, number>;
   outages: Outage[];
   workstation: WorkstationDebug | null;
@@ -171,7 +165,7 @@ function attempt<T>(read: () => T, fallback: T): T {
   try { return read(); } catch { return fallback; }
 }
 
-/** What the page knows now; each part that cannot be read is empty. */
+/** A part that cannot be read is empty. */
 export function readPageDebug(): PageDebug {
   return {
     at: Date.now(),

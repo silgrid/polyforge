@@ -1,7 +1,3 @@
-// manager.ts: the manager's cases — the slots, the task lane's limit, the analysis prompt and stuck handling,
-// the prohibited actions, the concise rule and the scratch sections. Not applicable:
-// TestManagerWaitAnswersTheTerminalRecord, TestManagerWaitContextAndUnknownID (Wait's callers, the message analyzer
-// and prompter, are cut — D2), TestW121TaskScratchReadOnlyNone (the read-only profile, E-4).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdir, rm, stat, writeFile } from 'node:fs/promises';
@@ -53,7 +49,7 @@ test('TestManagerDropsFinishedTasksFromMemory', opts, async (t) => {
   await eventually(() => terms.length === 4, 'four terminal records');
   for (const id of ids) assert.equal((await m.show(id)).state, StateCompleted);
   assert.equal((await m.list()).length, ids.length);
-  // the store is the only home of a finished task: with its file gone, show cannot find it
+  // The store is the only home of a finished task.
   await rm(join(m.cfg.store.dir(), ids[0] + '.json'));
   await assert.rejects(m.show(ids[0]!), ErrNotFound);
 });
@@ -92,7 +88,6 @@ test('a running task answers its wall time so far in show and list', opts, async
   assert.equal(shown.state, StateRunning);
   assert.equal(shown.wall_consumed_ns, 95_250_000_000);
   assert.equal((await m.list()).find((x) => x.id === tk.id)?.wall_consumed_ns, 95_250_000_000);
-  // the stored record of a running task is not rewritten by a read
   const stored = JSON.parse(await import('node:fs/promises').then((f) => f.readFile(join(m.cfg.store.dir(), tk.id + '.json'), 'utf8'))) as Task;
   assert.equal(stored.wall_consumed_ns, 0);
   clock += 4_750;
@@ -208,7 +203,6 @@ test('TestTaskContextLifecycle', opts, async (t) => {
   await m.cancel(tk.id);
   const done = await waitState(m, tk.id, StateInterrupted);
   assert.equal(done.context ?? null, null);
-  // the stored record never carries it
   assert.ok(!(await import('node:fs/promises').then((f) => f.readFile(join(m.cfg.store.dir(), tk.id + '.json'), 'utf8'))).includes('"context"'));
 
   const { m: m2 } = await newTestManager(t, fakeRunner(() => ({ report: 'done', tokens: 1 })), ['pi:a/one']);
@@ -333,7 +327,7 @@ test('TestW72ManagerRotatesCandidateOnStuck', opts, async (t) => {
   assert.deepEqual(done.attempts, [{ candidate: 'pi:a/one', cause: 'harness_silent', evidence: 'no work-class signal within 300ms of dispatch' }]);
   assert.equal(specs.length, 2);
   assert.equal(candidateString(specs[1]!.candidate), 'pi:b/two');
-  // the token claims: the attempt ordinal is the spawn number, the served work item is "" for an ordinary task
+  // The attempt ordinal is the spawn number; an ordinary task serves no work item.
   assert.deepEqual(specs.map((s) => [s.attempt, s.workItem, s.taskID]), [[1, '', done.id], [2, '', done.id]]);
   assert.equal(done.tokens_consumed, 8);
   await eventually(() => terms.length === 1, 'one terminal record');
@@ -538,7 +532,6 @@ test('close() racing spawn 100 times — no task after close, no write after it 
     const started = settled.slice(0, 3).filter((r) => r.status === 'fulfilled').map((r) => (r as PromiseFulfilledResult<Task>).value);
     startedTotal += started.length;
     refusedEarly += 3 - started.length;
-    // every started task is terminal on disk and was written before close() resolved; every admission came back
     assert.equal(terminals, started.length, `run ${i}`);
     assert.equal(doneCalls, admits, `run ${i}`);
     for (const tk of started) assert.ok((await store.load(tk.id))!.state !== StateRunning, `run ${i}: ${tk.id}`);
@@ -548,13 +541,12 @@ test('close() racing spawn 100 times — no task after close, no write after it 
     assert.equal((await store.list()).length, before, `run ${i}: a record appeared after close`);
     assert.equal(writesAfterClose, 0, `run ${i}: a write after close() resolved`);
   }
-  // the race is real: some spawns issued before close() started (and were interrupted), some were refused
+  // The race is real.
   assert.ok(startedTotal > 0 && refusedEarly > 0, `started ${startedTotal}, refused before commit ${refusedEarly}`);
 });
 
-// A task walks its candidates by the step's rule — a
-// transient failure retries the same candidate after the backoff and the third in a row moves on; a model-class
-// failure (and every other one) moves on at once; the last candidate keeps backing off until the wall budget ends.
+// A transient failure retries the same candidate after the backoff and the third in a row moves on; any other moves on at
+// once; the last candidate keeps backing off until the wall budget ends.
 const transient = (cause = 'upstream_transient') => new RunFailure('pi failed: exit status 1: 503 Service Temporarily Unavailable', cause);
 
 test('a transient failure retries the same candidate twice, the third in a row moves on', opts, async (t) => {
@@ -611,7 +603,7 @@ test('the last candidate keeps backing off on transient failures until the wall 
 });
 
 test('a wall cap with any non-transient outcome, or one reached while a model answered, is a plain cap', opts, async (t) => {
-  // the switched candidate answers (tokens flow) when the budget ends: real work, not a transient outage
+  // Tokens flow when the budget ends: real work, not a transient outage.
   const { m } = await newTestManager(t, fakeRunner(async (signal, spec, progress) => {
     if (spec.candidate.model === 'p/glm') return { err: transient() };
     progress?.(5);
@@ -620,7 +612,6 @@ test('a wall cap with any non-transient outcome, or one reached while a model an
   }), ['pi:p/glm', 'pi:p/gpt'], { sleep: async () => {} });
   const done = await waitState(m, (await m.spawn({ project: 'p', prompt: 'hi', max_duration_ns: 300e6 })).id, StateCapped);
   assert.equal(done.error ?? '', '');
-  // a stuck verdict among the attempts makes the cap no transient one either
   let n = 0;
   const { m: m2 } = await newTestManager(t, fakeRunner(async (signal) => {
     n++;

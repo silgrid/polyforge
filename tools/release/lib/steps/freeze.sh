@@ -1,12 +1,7 @@
 #!/usr/bin/env bash
-# freeze: the release's scope is one commit, the HEAD of the checkout this kit lives in (plan-repo §4). The checkout
-# must be clean, detached and, given --commit, at that commit, and carry no fragment waiting to be assembled
-# (common.sh fragments_assembled; preflight checked it; a resumed freeze checks again).
-# git archive of the whole commit → W/source.tar → W/source (every later step reads W/source only: P = W/source/apps;
-# pf builds from the same tar), W/source-commit.txt. Fingerprint: sha256 of W/source-files.sha256 (common.sh
-# fingerprint_snapshot; package checks the snapshot did not drift). Against the last release's commit (LAST_COMMIT):
-# git diff --name-status → W/source-changes-vs-last.txt. A resumed freeze starts over (W/source is replaced, so every
-# later step runs again).
+# freeze: the release's one commit, this checkout's HEAD, archived into W/source.tar and W/source, which every later step reads
+# instead of the checkout. The checkout must be clean, detached, at --commit when given, with no fragment waiting. A resumed freeze
+# starts over: W/source is replaced, so every later step runs again.
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"

@@ -1,12 +1,11 @@
-// Who gave a step's or a ticket butler's session each of its inputs, and what it says in a line. The host writes them all
-// into the session as user messages in a few fixed shapes; one it changes reads as its first line, never as nothing.
+// The host writes these inputs into the session as user messages in a few fixed shapes; one it changes reads as its
+// first line, never as nothing.
 import { parseAgentAddress, readLetter } from '@polyforge/contract';
 import type { Harness, Message } from '@polyforge/contract';
 
 export type TicketInput = {
-  /** 系统; another AI or person; the owner. */
+  /** 'other': another AI or person; 'you': the owner. */
   from: 'system' | 'other' | 'you';
-  /** The sender, and what a system's input is about: 「系统 · 步骤交接」. */
   who: string;
   line: string;
   /** The text as the session got it, where `line` says it in other words. */
@@ -14,26 +13,23 @@ export type TicketInput = {
   more?: '看原文' | '看全文';
 };
 
-/** What the ticket's page knows of the steps the inputs name. */
 export type TicketWords = {
   stepLabel: (id: string) => string;
   title?: string;
-  /** The round the page shows for the run's turn a step was given: the run counts its decisions too. */
+  /** The run counts its decisions among a step's turns; the page's rounds do not. */
   roundOf?: (step: string, turn: number) => number | undefined;
-  /** The ticket's members as the host lists them. */
   members?: TicketMembers;
-  /** The Harness a step's session runs on. */
   harnessOf?: (session: string) => Harness | undefined;
 };
 
-/** The ticket's members by the id their letters go to: a step, or `butler`. */
+/** By the id their letters go to: a step, or `butler`. */
 export type TicketMembers = ReadonlyMap<string, string>;
 
 const book = '## 地址簿\n\n| 成员 | 地址 | 职责 |\n| --- | --- | --- |\n';
 const updated = '手册已更新：以下面这份为准，前文里的旧手册作废。\n\n', handbook = '---\nname: butler-';
 const handover = '上一代管家交接：';
 
-/** The members the address books in these texts list; a later book replaces an earlier one's rows. */
+/** A later book replaces an earlier one's rows. */
 export function membersIn(texts: readonly string[]): TicketMembers {
   const members = new Map<string, string>();
   for (const text of texts) {
@@ -47,7 +43,7 @@ export function membersIn(texts: readonly string[]): TicketMembers {
   return members;
 }
 
-/** Where the address book the host wrote ends, whose last row is the butler's; undefined for a text without one. */
+/** Its last row is the butler's. Undefined for a text without one. */
 function bookEnd(text: string): number | undefined {
   const at = text.indexOf(book);
   const table = at < 0 ? undefined : /^(?:\|.*\n)*\| butler \| agent:\S+@localhost \| 票管家 \|(?=\n|$)/.exec(text.slice(at + book.length));
@@ -55,8 +51,8 @@ function bookEnd(text: string): number | undefined {
 }
 
 /**
- * The handbooks and the handover ahead of a butler's first input, and where that input starts. Under what somebody
- * `sent` they are told by the whole of their shape, so that words opening like them stay the sender's.
+ * `rest`: where the butler's first input starts. In what somebody `sent` the handbooks are told by the whole of their
+ * shape, so that words opening like them stay the sender's.
  */
 function preface(text: string, sent: boolean): { parts: TicketInput[]; rest: string } {
   const parts: TicketInput[] = [];
@@ -82,7 +78,7 @@ function parsed<T>(json: string): T | undefined {
   try { return JSON.parse(json) as T; } catch { return undefined; }
 }
 
-/** Why the host ended a step, as it writes it; a reason not listed is the failure's own words. */
+/** A reason not listed is the failure's own words. */
 const causes: Record<string, string> = {
   station_restart: '主机重启', stopped: '被停下了', aborted: '被中断了', 'delivery failed': '说明没送到',
   exit: '进程退出了', exit_other: '进程退出了', exit_host: '主机的磁盘、权限或内存出了问题', ended_without_result: '没写交接',
@@ -94,7 +90,6 @@ const causes: Record<string, string> = {
 const causeWords = (cause: string) => causes[cause] ?? (/^exit_\d+$/.test(cause) ? causes.exit! : cause);
 type EventData = { step?: string; round?: number; cause?: string; reason?: string };
 type Place = { step: string; at: string; why?: string };
-/** What each event that wakes a ticket butler is about, and its sentence. */
 const eventWords: Record<string, [string, (place: Place) => string]> = {
   'run.opened': ['开票', () => '票开跑了，从第一步开始。'],
   'run.recovered': ['接着跑', ({ step }) => `主机重启后接着跑${step && `，停在${step}`}。`],
@@ -113,7 +108,7 @@ const eventWords: Record<string, [string, (place: Place) => string]> = {
 
 const dispatched = /^(?:还没正式轮到你，是 (\S+) 的消息叫醒了你。\n\n)?(?:Language: .*\n\n)?\S+ · (\S+)@(\d+)(?:\n|$)/;
 
-/** The run's turn an input gives its step, which opens one of the step's rounds. The start of its text is enough. */
+/** The start of its text is enough. */
 export function turnGiven(text: string): number | undefined {
   const turn = /^正式轮次 (\d+)，当前步骤 /.exec(text)?.[1] ?? dispatched.exec(text)?.[3];
   return turn === undefined ? undefined : Number(turn);
@@ -134,7 +129,7 @@ function sentInput(text: string, requestId: string, words: TicketWords, members:
   const { from, source, sender } = letter;
   if (source !== 'system' && (from === 'owner' || from === 'user:owner@localhost')) return { from: 'you', who: '你', line: letter.text };
   const id = from.slice(from.indexOf(':') + 1).replace(/@(?:localhost|aihub)$/, ''), known = words.members?.get(id) ?? members.get(id);
-  // A teammate's letter says whose it is; the owner's own sessions go by their names alone.
+  // The owner's own sessions go by their names alone.
   const whose = sender && !sender.own && sender.owner ? `${sender.owner}的` : '';
   const who = source === 'system' ? '系统 · 通知'
     : from.startsWith('butler:') || source === 'butler' ? `${whose}票管家`
@@ -179,7 +174,7 @@ function systemInput(text: string, words: TicketWords): TicketInput {
   return said('输入', text.trim().split('\n', 1)[0]!, '看原文');
 }
 
-/** The events a ticket butler was woken with, which open its input on a line of their own. */
+/** On a line of their own at the input's start. */
 function wakes(text: string): { kind: string; data?: EventData }[] | undefined {
   if (!text.startsWith('{"hub":')) return undefined;
   const events = parsed<{ events?: { kind: string; data?: EventData }[] }>(text.split('\n', 1)[0]!)?.events;

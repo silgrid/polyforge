@@ -1,14 +1,8 @@
 #!/usr/bin/env node
-// repeat.mjs BASE: runs the tests the change BASE..HEAD adds or edits (select.mjs), and only those, over and over on a
-// busy machine, so a test that passes most of the time is red in the work item that wrote it. Every test runs once
-// first, in a round capped at 10 minutes (installing, compiling and building the page aside); that time counts towards
-// the 120 seconds of running tests, and the time left tops every test up to 10 runs and takes it on towards 50. A
-// first round that uses the 120 seconds leaves no repeat rounds. It then says how often each one ran. One red run
-// stops it, exit 1, that run's whole output printed. A test that finishes no run, in one of its Playwright projects even,
-// is red too, listed by name after the counts table.
-//
-// Playwright specs run by --repeat-each, Node test files by name with their workspace's own test:unit flags, ./test's
-// acceptance tests by test/e2e-parallel.sh (E2E_RUN), the root module's other Go tests by go test -count.
+// repeat.mjs BASE: runs only the tests BASE..HEAD adds or edits (select.mjs), over and over on a busy machine, so a test that
+// passes most of the time is red in the change that writes it. Every test runs once first, in a round capped at 10 minutes
+// (building aside) that counts towards the 120 seconds; the time left tops every test up to 10 runs, then towards 50. One red
+// run stops it. A test that finishes no run, in one of its Playwright projects even, is red too.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { availableParallelism, loadavg, tmpdir } from 'node:os';
@@ -23,9 +17,8 @@ const reporter = fileURLToPath(new URL('playwright-reporter.mjs', import.meta.ur
 const running = new Set();
 const stop = (child, signal) => { try { process.kill(-child.pid, signal); } catch { /* it has ended */ } };
 
-// run: one command in a process group of its own, its output kept; ends the group after `seconds`, counted from the
-// moment `started` answers. { code, output, before, killed, used }: used is in seconds, from the same moment; a stopped
-// run has the time of the stop in killed and what it had printed by then in before, as a test may fail of the stop.
+// Ends the group after `seconds`, counted from the moment `started` answers. { code, output, before, killed, used }: a stopped
+// run has the time of the stop in killed and its output until then in before, as a test may fail of the stop.
 async function run(command, args, { cwd, env = {}, seconds = Infinity, started = () => Date.now(), signal = 'SIGTERM' }) {
   const child = spawn(command, args, {
     cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
@@ -62,12 +55,11 @@ async function run(command, args, { cwd, env = {}, seconds = Infinity, started =
   return { code, output, before, killed, used };
 }
 
-// Every test is counted as "<path>:<line> <name>".
 const key = (path, { line, name }) => `${path}:${line} ${name}`;
 const count = (counts, name) => counts.set(name, (counts.get(name) ?? 0) + 1);
 
-// Each kind of test: more(times, seconds) runs its tests up to `times` more, for at most `seconds`, and answers the
-// seconds it used and the output of a red run.
+// Each kind's more(times, seconds) runs its tests up to `times` more, for at most `seconds`, and answers the seconds it used and
+// the output of a red run.
 
 function browser(root, files, counts, scratch) {
   let dir = dirname(files[0].path);
@@ -91,7 +83,7 @@ function browser(root, files, counts, scratch) {
   };
 }
 
-// rounds: `once(seconds)` runs every test once; another round starts only while one as long as the last still fits.
+// Another round starts only while one as long as the last still fits.
 const rounds = once => async (times, seconds) => {
   let used = 0;
   for (let i = 0, last = 0; i < times && used < seconds && used + last <= seconds; i++) {
@@ -181,7 +173,7 @@ function go(root, files, counts) {
   };
 }
 
-// ignored: the Go files of a directory a build constraint keeps out here.
+// The Go files a build constraint keeps out here.
 async function ignored(root, dir) {
   const list = await run('go', ['list', '-e', '-f', '{{join .IgnoredGoFiles "\\n"}}', `./${dir}`], { cwd: root });
   return list.output.split('\n').map(name => join(dir, name));
@@ -189,8 +181,7 @@ async function ignored(root, dir) {
 
 const kinds = { browser, node, acceptance, go };
 
-// repeat: the whole run in the checkout `root`; `spin` is how many threads keep the processors busy beside it.
-// { code, counts, used }.
+// `spin`: how many threads keep the processors busy beside it.
 export async function repeat({ root, base, seconds = 120, once = 600, least = 10, most = 50, spin, log = console.log }) {
   const install = async () => {
     if (existsSync(join(root, 'node_modules'))) return;

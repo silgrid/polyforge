@@ -1,6 +1,5 @@
-// The page's side of /api/feedback/* (packages/host/src/feedback.ts, which runs pf feedback in process). The Bundle
-// ships only the service directory, so these shapes are kept in step with pf feedback's JSON by hand and by
-// desktop/test/feedback.spec.ts, which runs the dialog against the real route.
+// The page's side of /api/feedback/* (packages/host/src/feedback.ts). The shapes are kept in step with pf feedback's JSON by
+// hand and by desktop/test/feedback.spec.ts, which runs the dialog against the real route.
 import { hostJson } from '@polyforge/ui/kit/browser';
 import type { FeedbackSeed } from '@polyforge/ui/kit/browser';
 
@@ -13,7 +12,7 @@ export type FeedbackDraft = {
   kind?: string; summary: string; expected?: string; error_code?: string;
   versions?: Record<string, string>; items?: FeedbackItem[];
 };
-/** The prefilled GitHub issue: `rest` is the body's part the link could not carry, "" when none. */
+/** `rest` is the body's part the link could not carry, "" when none. */
 export type FeedbackIssue = { title: string; url: string; rest: string };
 
 const route = '/api/feedback';

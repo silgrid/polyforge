@@ -1,12 +1,7 @@
-// types.ts — the AIHub client's own wire and journal types (Go:
-// internal/polyforge/aihubclient): the ones common/api does
-// not carry, with Go type descriptors (field order and omitempty as Go
-// declares them). The request bodies the client shares with AIHub are
-// @polyforge/contract/host's api types.
+// The client's own wire types: field order and omitempty as the Go server declares them.
 
 import { api, go, type GoType } from '../../../contract/index.ts';
 
-/** The work-item create body. */
 export interface CreateWorkItemRequest {
   project?: string;
   goal?: string;
@@ -17,29 +12,32 @@ export interface CreateWorkItemRequest {
   labels?: string[] | null;
   attrs?: Record<string, unknown> | null;
   bundle_name?: string | null;
-  /** passed through as given (a GoRawJSON or any JSON value); AIHub refuses what it does not accept */
+  /** passed through as given; AIHub refuses what it does not accept */
   repo_inventory?: unknown;
-  /** the work items (id or slug) this one runs after: one `blocks` edge each, or the create is refused */
+  /** ids or slugs this one runs after: one `blocks` edge each, or the create is refused */
   after?: string[] | null;
   /** needs bundle_name: refuse the create while another of the project's work items on the bundle is unfinished */
   exclusive?: boolean;
-  /** the pinned lane: its name is bundle_name; a public pin must be the project's current install */
+  /** its name is bundle_name; a public pin must be the project's current install */
   lane_pin?: api.LanePin | null;
-  /** the status filed: absent (draft) or ready, which AIHub takes only from the butler's create */
+  /** absent (draft) or ready, which AIHub takes only from the butler's create */
   status?: string;
-  /** the station's stamp (human, ai, butler); AIHub reads it only off a create the station's machine key signed */
+  /** human, ai or butler; AIHub reads it only off a create the station's machine key signed */
   source?: string;
-  /** the create-time edges {kind, from}: the new work item is the second side */
+  /** the new work item is each edge's second side */
   relations?: Relation[] | null;
-  /** follow-ups of the project the new work item claims in the same transaction; one not unclaimed refuses the create */
+  /** claimed in the same transaction; one that is not unclaimed refuses the create */
   claims_followups?: string[] | null;
   /** files the work item once per (project, key): a later create with the key answers the earlier work item */
   idempotency_key?: string;
-  /** the butler's create only: refused OPEN_LIMIT, after the key's replay check, while this many of its source's work items are open */
+  /**
+   * the butler's create only: refused OPEN_LIMIT while this many of its source's work items are open; checked after the
+   * key's replay
+   */
   open_max?: number;
 }
 
-/** One create-time edge: kind and the work item (id or slug) it points at. */
+/** `from` is an id or slug. */
 export interface Relation {
   kind: string;
   from: string;
@@ -70,7 +68,6 @@ export const CreateWorkItemRequest: GoType<CreateWorkItemRequest> = go.struct('a
   go.field('open_max', go.int, 'omitempty'),
 ]);
 
-/** One entry of a work item's event history (`?include=events`). */
 export interface WorkItemEvent {
   id?: number | bigint;
   created_at?: string;
@@ -80,9 +77,8 @@ export interface WorkItemEvent {
 }
 
 /**
- * A work-item list query (Go's WorkItemFilter): empty fields are left off,
- * attrs (`<path>:<value>`, repeatable) keep their order, limit ≤ 0 is the
- * server's default cap, after is a previous page's next_cursor.
+ * Empty fields are left off. attrs are `<path>:<value>`, their order kept; limit ≤ 0 is the server's default cap; after
+ * is a previous page's next_cursor.
  */
 export interface WorkItemFilter {
   project?: string;
@@ -93,21 +89,16 @@ export interface WorkItemFilter {
   limit?: number | bigint;
   after?: string;
   /**
-   * the caller's own work items: reported, assigned,
-   * ran or any. The answer echoes it in its "mine" field; an AIHub before
-   * it ignores the parameter and echoes nothing — the caller refuses then.
+   * The caller's own: reported, assigned, ran or any. The answer echoes it; an AIHub that ignores the parameter echoes
+   * nothing, and the caller then refuses.
    */
   mine?: string;
-  /** who filed them: human, ai, butler, schedule or schedule:<name> (older rows; an AIHub before sources ignores it) */
+  /** human, ai, butler, schedule or schedule:<name> (older rows) */
   source?: string;
-  /** one milestone's work items */
   milestone?: string;
 }
 
-/**
- * A GET /api/v1/notes query: empty fields are left off. state is '' (every
- * note) or one note state; after is a previous page's next_cursor.
- */
+/** state is '' (every note) or one note state; after is a previous page's next_cursor. */
 export interface NoteFilter {
   project?: string;
   milestone?: string;
@@ -115,13 +106,7 @@ export interface NoteFilter {
   after?: string;
 }
 
-/**
- * A GET /api/v1/fleet/live query: empty fields are
- * left off. project narrows the jobs to one project (name or id), mine to
- * the caller's own (as WorkItemFilter.mine, echoed alike), machine to one
- * machine id.
- */
-/** The follow-up ledger list's filters ("" = any; state "" or "all" = every state). */
+/** state "" or "all" = every state. */
 export interface FollowupFilter {
   state?: string;
   area?: string;
@@ -138,20 +123,19 @@ export interface FleetLiveQuery {
   machine?: string;
 }
 
-/** One lease acquisition cycle the station owns; the grant token is deliberately absent. */
+/** The grant token is deliberately absent. */
 export interface LeaseJournalEntry {
   request_id?: string;
   kind?: string;
   key?: string;
   work_item?: string;
-  /** the caller's non-secret cycle identifier */
   cycle?: string;
 }
 
-/** A memory search (Go's SearchMemories parameters; empty ones are left off). */
+/** Empty parameters are left off. */
 export interface MemorySearch {
   project: string;
-  /** a keyword search when non-empty, browse mode when empty */
+  /** browse mode when empty */
   q?: string;
   type?: string;
   tags?: string[];

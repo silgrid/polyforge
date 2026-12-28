@@ -1,10 +1,7 @@
 // carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/session-turns.ts, packages/ui/src/session/tool-runs.ts
-// For session-long-turn.spec.ts: turn after turn longer
-// than the history read's tail (50 rows), each with a text reply near its start, a background command's card and a
-// background sub-agent that runs on. Each turn's end reads the history again; a reply of an earlier turn the tail left
-// out must never show again at the end of the conversation, after a later answer, nor twice — nor be taken for the
-// answer, folding the real one (pi-web: a read is the truth for what came before it; a turn's answer is among its own
-// replies).
+// Turn after turn longer than the history read's tail (50 rows), each with a text reply near its start. Each turn's end
+// reads the history again: a reply the tail left out must never show again at the end of the conversation, nor twice, nor
+// be taken for the answer (a read is the truth for what came before it; a turn's answer is among its own replies).
 import { expect } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { emit, open, routeHistory, thread } from './session-quiet.ts';
@@ -65,9 +62,8 @@ export async function earlierRepliesStayPut(page: Page, request: APIRequestConte
     expect((await request.post('/__fixture/release', { data: { id, reply: { ...answer, entryId: `a${turn}` } } })).ok()).toBe(true);
     await expect(page.locator('.session-meta').getByRole('status')).toHaveText('空闲');
     await expect(thread(page).getByText(`第 ${turn} 轮答案`, { exact: true })).toBeVisible();
-    // The answer ends the conversation, over the one fold of its turn: the calls the tail holds of it, no reply (its own
-    // lies before the tail, as on a refreshed page; none of another turn); no earlier turn's reply comes after it, none
-    // shows twice.
+    // The answer ends the conversation, over the one fold of its turn: the calls the tail holds of it and no reply, as its own
+    // lies before the tail.
     await expect.poll(async () => (await shown(page)).at(-1), `turn ${turn}`).toBe(`第 ${turn} 轮答案`);
     await expect(thread(page).locator('.session-process-toggle').last(), `turn ${turn}`).toHaveAccessibleName(/^过程详情：\s*\d+ 次工具调用$/);
     const texts = await shown(page);

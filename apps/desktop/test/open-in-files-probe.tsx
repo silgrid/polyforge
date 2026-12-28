@@ -1,5 +1,4 @@
-// file-ide.spec.ts: the App's open-in-files.ts with its provider also handing the page's entry to the test
-// (window.__openInFiles), so the spec can call the entry as a caller in the page (a session's file link) would.
+// The App's open-in-files.ts with its provider also handing the page's entry to file-ide.spec.ts (window.__openInFiles).
 import { useEffect } from 'react';
 import type { ProviderProps } from 'react';
 import { OpenInFilesContext as RealContext } from '@polyforge/ui/kit/browser';

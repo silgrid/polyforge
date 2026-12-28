@@ -8,21 +8,21 @@ import { clockMinute } from '../kit/format.ts';
 import { readQuota, updateQuota } from './account-client.ts';
 import './harness-quota.css';
 
-/** The host asks the harness by itself: the page reads what it found this often. */
+/** The host asks the harness by itself: this only reads what it found. */
 const readMs = 15_000;
-/** This often while the first query of an account just signed in to is under way. */
+/** While the first query of an account just signed in to is under way. */
 const queryingReadMs = 2_000;
 const warnPercent = 80;
 const intervals: Readonly<Record<QuotaInterval, string>> = { 0: '关闭', 30: '30 分钟', 60: '1 小时' };
 
-/** Whether the host is at the first query of this signed-in account: it has no result yet and the next query is due. */
+/** No result yet and the next query is due: the host is at its first query of this account. */
 const querying = ({ accounts, nextAt }: HarnessQuota, id: string) => !accounts[id] && nextAt !== undefined && Date.parse(nextAt) <= Date.now();
 
-/** A harness's quota as its host keeps it, read while `shown` and again at each new `revision`. `signedIn`: its signed-in accounts. */
+/** `signedIn`: its signed-in accounts. */
 export function useHarnessQuota(harness: Harness, shown: boolean, revision: string, signedIn: string[]) {
   const [quota, setQuota] = useState<HarnessQuota>();
   const [readError, setReadError] = useState('');
-  // Why the user's own refresh was refused: a read of what is kept does not answer it.
+  // Kept apart from readError: a read of what is kept does not answer the user's own refresh.
   const [refusal, setRefusal] = useState('');
   const [pending, setPending] = useState(false);
   // A read that began before a write or a new login answers with what was there before it.
@@ -47,7 +47,6 @@ export function useHarnessQuota(harness: Harness, shown: boolean, revision: stri
   }
   return {
     quota, pending, error: refusal || readError,
-    /** Another login: nothing of the last one's shows. */
     forget() {
       setRefusal('');
       accept();
@@ -61,7 +60,6 @@ export function useHarnessQuota(harness: Harness, shown: boolean, revision: stri
   };
 }
 
-/** What the account's line says of its quota: how old the figures are, or why there are none. */
 export function QuotaAge({ quota, id }: { quota?: HarnessQuota; id: string }) {
   if (!quota) return null;
   if (!quota.supported) return <small>不支持查询额度</small>;
@@ -91,7 +89,6 @@ function MeterRow({ meter }: { meter: QuotaMeter }) {
   </div>;
 }
 
-/** An account's meters, a line each. */
 export function QuotaMeters({ account }: { account?: AccountQuota }) {
   if (account?.meters.length) return <div className="pf-quota-meters">
     {account.meters.map((meter, index) => <MeterRow key={meter.type === 'limit' ? meter.id : index} meter={meter} />)}
@@ -99,7 +96,7 @@ export function QuotaMeters({ account }: { account?: AccountQuota }) {
   return account?.status === 'ok' ? <p className="pf-settings-muted">没有额度限制的窗口</p> : null;
 }
 
-/** How often the host asks by itself, for all the harness's accounts; `action`: what stands beside the row's name. */
+/** `action`: what stands beside the row's name. */
 export function QuotaIntervalRow({ quota, onInterval, action }: {
   quota: HarnessQuota; onInterval: (interval: QuotaInterval) => Promise<void>; action?: ReactNode;
 }) {

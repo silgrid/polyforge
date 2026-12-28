@@ -1,12 +1,5 @@
 package core
 
-// backup_retention_test.go — the database snapshot retention
-// (AIHUBMAINT): after Backup's VACUUM INTO has
-// written a new backups/aihub-<time>.db, the snapshots it names that way
-// beyond the newest BackupKeep (default 3) are removed — the one just
-// written always stays; every other file under backups/ is left alone,
-// and a failed write removes nothing.
-
 import (
 	"os"
 	"path/filepath"
@@ -15,7 +8,6 @@ import (
 	"testing"
 )
 
-// backupNames lists backups/ (files and directories), sorted.
 func backupNames(t *testing.T, dataDir string) []string {
 	t.Helper()
 	entries, err := os.ReadDir(filepath.Join(dataDir, "backups"))
@@ -30,8 +22,7 @@ func backupNames(t *testing.T, dataDir string) []string {
 	return names
 }
 
-// plantBackups creates the given entries under backups/: a name ending
-// in "/" is a directory, any other an (empty) file.
+// plantBackups: a name ending in "/" is a directory, any other an empty file.
 func plantBackups(t *testing.T, dataDir string, names ...string) {
 	t.Helper()
 	dir := filepath.Join(dataDir, "backups")
@@ -58,11 +49,6 @@ func sortedCopy(in ...string) []string {
 	return out
 }
 
-// TestBackupKeepsTheNewestThreeAndNothingElseMoves: five snapshots in a
-// row leave exactly the newest three of the aihub-<time>.db snapshots —
-// the two older planted ones (a 10-22 pair, as on a long-running server)
-// go once three newer exist — while every file the rule does not name
-// (another name, another suffix, a directory) stays.
 func TestBackupKeepsTheNewestThreeAndNothingElseMoves(t *testing.T) {
 	dir := t.TempDir()
 	db, err := Open(dir)
@@ -96,7 +82,7 @@ func TestBackupKeepsTheNewestThreeAndNothingElseMoves(t *testing.T) {
 		}
 		made = append(made, name)
 		if i == 0 {
-			// one new + the two old: three, nothing over the bound yet
+			// one new + the two old: nothing over the bound yet
 			if got, want := backupNames(t, dir), sortedCopy(append(append([]string{name}, old...), foreignNames...)...); strings.Join(got, ",") != strings.Join(want, ",") {
 				t.Fatalf("after the first snapshot backups/ = %v, want %v (three snapshots are within the bound)", got, want)
 			}
@@ -108,8 +94,6 @@ func TestBackupKeepsTheNewestThreeAndNothingElseMoves(t *testing.T) {
 	}
 }
 
-// TestBackupFailedWriteRemovesNothing: a snapshot whose write fails
-// leaves backups/ exactly as it was, however many snapshots it holds.
 func TestBackupFailedWriteRemovesNothing(t *testing.T) {
 	dir := t.TempDir()
 	db, err := Open(dir)
@@ -132,10 +116,7 @@ func TestBackupFailedWriteRemovesNothing(t *testing.T) {
 	}
 }
 
-// TestBackupKeepIsTheConfiguredCountAndTheNewSnapshotStays: BackupKeep
-// sets the count; the snapshot just written always stays, even when a
-// planted name carries a later time (a clock set back) — with a count of
-// one it is the only snapshot left.
+// A planted name carries a later time, as after a clock set back.
 func TestBackupKeepIsTheConfiguredCountAndTheNewSnapshotStays(t *testing.T) {
 	dir := t.TempDir()
 	db, err := Open(dir)

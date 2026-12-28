@@ -64,7 +64,7 @@ import type { scenario } from './faces/scenario.ts';
 import { respond, type PageCall, type PageBindings } from './faces/page.ts';
 
 const maintenanceLeaseMs = 60_000;
-// Refusals a client shows as is (a work item answer, the dispatch settings).
+// Shown by clients as they are.
 const loginRequired = '主机登录已失效，请重新登录。';
 const shuttingDown = '主机正在关闭，请稍后再试。';
 /** Fetch Metadata destinations that embed the answer in another page. */
@@ -73,36 +73,32 @@ const embedded = new Set(['iframe', 'frame', 'object', 'embed', 'fencedframe']);
 /** A maintenance hold in the refusal's own words: `containers`, `session <id> (turn+runtimeBusy)`. */
 const holdName = (hold: MaintenanceHold) => hold.item === 'session' ? `session ${hold.sessionId} (${hold.holds.join('+')})` : hold.item;
 
-/** A write's route for the 调试 panel: its first two segments after /api/, any other than a plain word read as `:id`. */
+/** A route for the 调试 panel: its first two segments after /api/, any other than a plain word read as `:id`. */
 function writeRoute(path: string): string {
   const [, api, ...rest] = path.split('/');
   if (api !== 'api') return 'other';
   return ['/api', ...rest.slice(0, 2).map(part => /^[a-z][a-z0-9-]{0,31}$/.test(part) ? part : ':id')].join('/');
 }
 
-/**
- * The station's own TLS pair under <state>/host/tls, probed for readConfig's third argument: settings imports no host
- * package, so the entry passes this, and readConfig turns a complete pair into https listeners on both servers.
- */
+/** Passed to readConfig, as settings imports no host package. */
 export function hostTlsProbe(state: string): { cert: string; key: string; found: 0 | 1 | 2 } {
   const { cert, key } = hostTlsPaths(state);
   return { cert, key, found: ((existsSync(cert) ? 1 : 0) + (existsSync(key) ? 1 : 0)) as 0 | 1 | 2 };
 }
 
-/** Reads the pair readConfig saw; one that went missing since is a boot failure that names the directory to fix. */
+/** A pair that went missing since readConfig saw it is a boot failure that names the directory to fix. */
 function readTlsPair(tls: { cert: string; key: string }): { key: Buffer; cert: Buffer } {
   try { return { key: readFileSync(tls.key), cert: readFileSync(tls.cert) }; }
   catch { throw new Error(`Cannot read the station TLS pair under ${dirname(tls.cert)}.`); }
 }
 
-/** The certificate's remaining whole days for the health check: a host without a pair, or one that stopped reading, reports nothing. */
+/** undefined for a host without a pair, or one that stopped reading. */
 function certExpiryDays(tls: { cert: string } | undefined): number | undefined {
   if (!tls) return undefined;
   try { return Math.ceil((new X509Certificate(readFileSync(tls.cert, 'utf8')).validToDate.getTime() - Date.now()) / 86_400_000); }
   catch { return undefined; }
 }
 
-/** The registered workspaces config.toml lists, read through the settings config file interface. */
 export function workspaceRootsOf(file: ReturnType<typeof configFile>): () => readonly string[] {
   return () => registeredWorkspacePaths(file);
 }
@@ -115,7 +111,6 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
   const { state, workspace, web } = config;
   const factory = config.factoryWorkflows ?? 'workflows';
   const custom = config.customWorkflows ?? customWorkflowsDir(state);
-  // The station's pf (assemble.ts): every pf call below runs in this process.
   const pf = config.pfCalls ?? withRegistry(offlinePf());
   const file = configFile(pf.configPath);
   const roots = workspaceRootsOf(file);
@@ -123,16 +118,13 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
   const { executable } = harnesses;
   const allAdapters: Record<Harness, Adapter> = { pi: nativeAdapters.pi, claude: nativeAdapters.claude,
     antigravity: nativeAdapters.antigravity ?? createAntigravityAdapter(() => executable('antigravity'), state, () => harnesses.ready('antigravity')) };
-  // Each request is answered on the origin its Host names (origins.ts).
   const origins = createOrigins(config.origin, { preview: config.previewOrigin, native: config.native });
   const auth = new Auth(config.password, state);
-  // A workspace's deregistration is held by a running session or an open terminal in its folder, and keeps its sessions.
+  // A running session or an open terminal in a workspace's folder holds back its deregistration; its sessions are kept.
   const inside = (cwd: string, path: string) => matchWorkspace([{ path }], cwd) !== undefined;
-  // The default Cell's identity the project and workspace routes share (host-aihub.ts).
   const aihub = createHostAihub({ file });
   const workspaces = createWorkspaces({ pf, root: workspace, state, installRoot: config.native?.installRoot,
     builtin: aihub.defaultHub, activity: {
-    // The running-session holds live in the session service (P17); the open terminals it counts from the shell.
     busy: path => services.sessions.busyHolds(path),
     sessions: path => [...store.sessions.values()].filter(session => inside(session.cwd, path)).length,
   } });
@@ -158,11 +150,11 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
   const accountsOf = accountProviders(executable, state, darwinPty);
   const harnessAccounts = createHarnessAccounts(accountsOf, token => auth.active(token));
   const harnessQuota = createHarnessQuota(accountsOf, harnessAccounts, join(state, 'harness-quota.json'));
-  // Paired phones (devices.ts): claim and device login run before the session check; the rest are session routes. A
-  // removed device's streams, terminals and harness sign-ins end at once.
+  // Claim and device login run before the session check. A removed device's streams, terminals and harness sign-ins end
+  // at once.
   const devices = createDevices({ state, password: config.password, auth, primary: config.origin,
     ...(config.native?.tls && { ownCertPem: () => readFileSync(config.native!.tls!.cert, 'utf8') }), revoked: () => { revokeInactive(); } });
-  // 设置 → 主机 → Git 与 GitHub, GitHub 账号 and gh (github.ts): this host's gh and its github.com login, shared with the terminal and the steps.
+  // This host's gh and its github.com login, shared with the terminal and the steps.
   const github = createGitHub({ state, workspace, registeredWorkspaces: roots });
   const workspaceShell = new WorkspaceShell(workspace, token => auth.active(token), {
     ...darwinPty ? { darwinPty } : {},
@@ -185,19 +177,17 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     certExpiry: () => certExpiryDays(config.native?.tls) });
   const hostUpdate = config.native ?
     createHostUpdate({ installRoot: config.native.installRoot, state, version: config.native.release.version }) : undefined;
-  // 预览 (preview.ts): /preview/<port>/ to a dev server inside the host behind the host login, never to the host's own
-  // services; GET /api/preview/ports is the page's list and names the preview origin the 网页 tab loads a port from
-  // (origins.ts). Step agents hold no host login: none of them answers them, the preview origins included.
+  // Behind the host login, and never to the host's own services. Step agents hold no host login, so none reaches these,
+  // the preview origins included.
   const preview = createPreview({ denied: [...hostPorts, config.port, ...(config.native ? [config.port + 1] : [])], workspace, previewOf: home => origins.previewOf(home) });
-  // 静态文件 (www.ts): /files/<workspace>/<path> from the workspace's www/, on the preview origins only; step agents hold
-  // no host login, so none of them reaches it.
+  // On the preview origins only. Step agents hold no host login, so none reaches it.
   const www = createWww({ workspaces: () => workspaces.registered() });
   const modelConnections = createModelConnections({ state, cwd: workspace, ready: harnesses.ready, minimumHarnessVersions,
     modelReferences: (provider, modelIds) => settings.modelReferences(provider, modelIds) });
   const clientState = createClientState(state);
   const harnessEnv = createHarnessEnv({ state });
   const harnessInstructions = createHarnessInstructions();
-  // Each managed Pi connection's name by its provider key; empty when the connections cannot be read.
+  // Empty when the connections cannot be read.
   const piConnectionNames = (): ReadonlyMap<string, string> => {
     try {
       return new Map(modelConnections.read().connections.filter(connection => connection.harness === 'pi').map(({ id, name }) => [id, name]));
@@ -210,13 +200,12 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
   const { adapters, ...sessionDefaults } = createSessionDefaults({ state, cwd: workspace, adapters: namedAdapters,
     readPiGatewayNames: piConnectionNames,
   });
-  // 设置 → Harness → 子代理 (subagent-settings.ts): published where the Pi extensions read it.
+  // Published where the Pi extensions read it.
   const subagentSettings = createSubagentSettings({ state, file, dataRoot: polyforgeDataRoot(homedir()),
     catalog: async () => await adapters.pi.catalog?.(workspace) ?? null,
     claudeCatalog: async () => await adapters.claude.catalog?.(workspace) ?? null });
   void subagentSettings.refresh();
-  // Every start links the Bundle's polyforge skill for the harness sessions; after a Bundle switch the new release's
-  // station moves the links to its own copy.
+  // Every start links the Bundle's polyforge skill, so after a Bundle switch the links move to the new release's copy.
   const home = homedir();
   const sessionSkills = config.skill ? linkSessionSkills({ skill: config.skill, home }) : Promise.resolve([]);
   const settings = createSettingsService({ pf, cwd: workspace,
@@ -269,8 +258,8 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     if (eventsToo) events.revokeInactive();
   }
   /**
-   * The harness an account route names, settled before the request's body is read, a command runs or a sign-in is looked
-   * up: an account only the owner may touch gives a paired phone nothing, not even whether there is such a sign-in.
+   * Settled before the request's body is read, a command runs or a sign-in is looked up: an account only the owner may
+   * touch gives a paired phone nothing, not even whether there is such a sign-in.
    */
   function accountHarness({ params: { harness }, principal }: PageCall): Harness {
     const account = isCandidateHarness(harness) && harnessFacts[harness].account;
@@ -317,20 +306,19 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     butlerAlign.unref?.();
   };
   harnesses.onSettled(alignButlers);
-  // The registered workspaces by their place ids (FILELINK2): besides a session's directory, the files panel reads
-  // another workspace's folder, where a reply's file link was found (files.ts searchWorkspaces).
+  // Besides a session's directory, the files panel reads another workspace's folder, where a reply's file link was
+  // found.
   const workspacePlaces = (): WorkspacePlace[] =>
     (workspaces.registered() ?? []).map(({ path, name }) => ({ id: workspacePlaceId(path), name, path }));
-  /** What the file routes' id names: a session's directory, or a registered workspace's folder. */
+  /** A session's directory, or a registered workspace's folder. */
   const filePlace = (id: string): { cwd: string } | undefined => {
     const session = store.sessions.get(id);
     if (session || !id.startsWith('workspace-')) return session;
     const place = workspacePlaces().find(item => item.id === id);
     return place && { cwd: place.path };
   };
-  // An OOM kill in the host's cgroup tells every open page (host-memory.ts).
+  // An OOM kill in the host's cgroup tells every open page.
   const hostMemory = watchHostMemory(frame => events.broadcast(frame), resourceRoots);
-  // The 主机资源 curves' history, from this start on (host-resource-history.ts).
   const resourceSampler = startResourceSampler(resourceRoots);
   const dailyCleaning = startDailyCleaning({ pf: config.pf, env: pfEnv(), log: line => console.log(line) });
   // Without a config of its own (a test's station) `roots` answers the account's: their files are not this station's to write.
@@ -338,11 +326,11 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     try { refreshNotes(root); } catch (error) { console.warn(`[workspace] ${root} 的说明没有刷新：${errorText(error)}`); }
   }
   const forks = new Set<Promise<Session>>();
-  // A write sent again with its request ID after its answer was lost runs once (request-ids.ts).
+  // A write sent again with its request ID after its answer was lost runs once.
   const requestIds = createRequestIds();
-  /** A write's request ID, scoped to its login and route; none for a read, a request without one or before a login. */
+  /** Scoped to the login and route; none for a read, a request without one or before a login. */
   function requestKey(req: IncomingMessage): string | undefined {
-    // A preview's Idempotency-Key is the dev server's own (preview.ts); a preview origin keeps no write of the host's.
+    // A preview's Idempotency-Key is the dev server's own; a preview origin keeps no write of the host's.
     const matched = origins.match(req);
     if (isPreviewTarget(req.url) || matched?.previewOf) return;
     const id = req.headers['idempotency-key'];
@@ -352,11 +340,11 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     return token && `${token}\0${req.method} ${req.url}\0${id}`;
   }
   let closing = false;
-  // The write requests admitted and not answered yet, each with its route (writeRoute) and start: they hold off maintenance.
+  // Admitted and not answered yet: they hold off maintenance.
   const writes = new Set<{ route: string; since: number }>();
   let maintenance: { owner: string; expiresAt: number } | undefined;
 
-  /** Each host-wide hold's current value, read synchronously (the 调试 panel's and maintenance's). */
+  /** Read synchronously by the 调试 panel and maintenance. */
   function hostHolds(): DebugHolds {
     let oldest: { route: string; since: number } | null = null;
     for (const write of writes) if (!oldest || write.since < oldest.since) oldest = write;
@@ -366,7 +354,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     };
   }
 
-  /** What holds off maintenance now: the host's holds, then each session host's (only the hosts already made). */
+  /** Only the session hosts already made. */
   function maintenanceHolds(): MaintenanceHold[] {
     const { writes: inFlight, ...flags } = hostHolds();
     const held: MaintenanceHold[] = inFlight.count ? [{ item: 'writes' }] : [];
@@ -380,8 +368,8 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     return held;
   }
 
-  // The 调试 panel's readers (debug-snapshot.ts): each reads, none changes what it reads — the lease is compared, never
-  // dropped (currentMaintenance would), and only the hosts already made are listed (hostFor would make one).
+  // For the 调试 panel: reading changes nothing. The lease is compared, never dropped (currentMaintenance would), and
+  // only the hosts already made are listed (hostFor would make one).
   const debugSources: DebugSources = {
     startedAt,
     maintenance: () => maintenance !== undefined && performance.now() < maintenance.expiresAt,
@@ -424,7 +412,6 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     if (closing) throw new HttpError(503, shuttingDown, { accepted: false });
   }
 
-  // The session routes' rules live in the session package (P17); these are the routes: input, login and the mapping.
   function removeSession(call: PageCall): void {
     if (call.url.search) throw refused(400, '删除会话不接受查询参数。');
     json(call.res, 200, services.sessions.removeUnused(call.principal, { id: call.params.id }));
@@ -444,16 +431,13 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
 
   async function deleteWithHistory(call: PageCall): Promise<void> {
     const { url } = call;
-    // `?worktrees=remove`: the owner chose to remove the session's kept sub-agent worktrees with it (pi-worktree.ts).
+    // The owner chose to remove the session's kept sub-agent worktrees with it.
     const removeWorktrees = url.search === '?worktrees=remove';
     if (url.search && !removeWorktrees) throw refused(400, '删除会话不接受查询参数。');
     json(call.res, 200, await services.sessions.erase(call.principal, { id: call.params.id, removeWorktrees }));
   }
 
-  /**
-   * What every request, and every preview upgrade, passes before any route: the station is not closing, the one Host
-   * names an origin of this station, a plain path.
-   */
+  /** What every request, and every preview upgrade, passes before any route. */
   function admit(req: IncomingMessage, refused: (status: number, message: string, extra?: Data) => HttpError):
     { origin: URL; url: URL; previewOf?: URL } {
     if (closing) throw refused(503, shuttingDown);
@@ -465,9 +449,8 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
   }
 
   /**
-   * Why a host origin's preview request is refused before its port is looked at: another origin, or a frame of any page
-   * (a dev page in a frame of the host origin would be the host page's own origin: the 网页 tab frames a preview origin),
-   * 403; no host login, 401.
+   * 403 for another origin, or a frame of any page: a dev page in a frame of the host origin would be the host page's
+   * own origin. 401 without a host login.
    */
   function previewRefusal(req: IncomingMessage, origin: URL): 401 | 403 | undefined {
     if (!sameOrigin(req, origin) || embedded.has(String(req.headers['sec-fetch-dest']))) return 403;
@@ -475,10 +458,10 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
   }
 
   /**
-   * Why a preview origin's request is refused (`home`: the host origin it belongs to; `frame`: the frame page). Its own
-   * origin passes as on the host origin; another page of the same site (the host page, above all) passes only when it
-   * navigates to a dev page as a page, or frames the frame page — never by a fetch, a subresource or a frame of a dev
-   * page itself. The login is the host origin's cookie.
+   * `home`: the host origin it belongs to; `frame`: the request is for the frame page. Its own origin passes as on the
+   * host origin; another page of the same site (the host page, above all) passes only when it navigates to a dev page
+   * as a page, or frames the frame page, never by a fetch, a subresource or a frame of a dev page itself. The login is
+   * the host origin's cookie.
    */
   function previewOriginRefusal(req: IncomingMessage, origin: URL, home: URL, frame: boolean): 401 | 403 | undefined {
     const dest = req.headers['sec-fetch-dest'];
@@ -612,7 +595,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     let requested: Harness | undefined;
     const input = method === 'POST' ? await readJson(req, 1024) : undefined;
     if (input && Object.hasOwn(input, 'registry')) {
-      // `{registry}` alone chooses the npm registry later installs and updates use (harnesses.ts registryUrl).
+      // `{registry}` alone chooses the npm registry later installs and updates use.
       if (Object.keys(input).length !== 1) throw new HttpError(400, 'Expected only the registry.');
       const refused = await harnesses.setRegistry(input.registry, () => authorizeRequest(token));
       if (refused) throw new HttpError(400, refused);
@@ -634,8 +617,8 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     const snapshot = await harnesses.snapshot();
     authorizeRequest(token);
     const installing = requested && snapshot.harnesses.some(row => row.id === requested && row.state === 'installing');
-    // The Pi extensions' state rides along: the Harness page reads this again on entering it and on focus, so its line
-    // follows the first native Pi session without a page reload.
+    // The Harness page reads this again on entering it and on focus, so the extensions' line follows the first native
+    // Pi session without a page reload.
     const piExtensions = await allAdapters.pi.extensionStatus?.();
     return json(res, installing ? 202 : 200, { ...snapshot, ...(piExtensions && { piExtensions }) });
   }
@@ -775,8 +758,8 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     if (method === 'GET') {
       const token = auth.authenticated(req);
       const device = devices.sessionDevice(token);
-      // A phone browser's 30-day session slides each time its page opens (devices.ts refresh); a browser's login
-      // still under pi_web_session alone gets its port's name too (auth.ts adopt).
+      // A phone browser's 30-day session slides each time its page opens; a browser's login still under pi_web_session
+      // alone gets its port's name too.
       devices.refresh(req, token, res, origin);
       auth.adopt(req, res, origin);
       return json(res, 200, { enabled: true, authenticated: !!token, ...(device && { device }) });
@@ -847,7 +830,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     const part = operation.path.split('/').at(-1)!;
     const session = store.sessions.get(id);
     if (!session) throw new HttpError(404, 'Session not found.');
-    // Each branch's own query and method rules, then its body read after the checks that precede it.
+    // Each branch has its own query and method rules, and reads its body only after the checks that precede it.
     if (session.harness === 'claude' && (part === 'output' || part === 'transcript' || part === 'stop' || part === 'detach')) {
       if ((part === 'detach' || part === 'stop') && url.search) {
         throw new HttpError(400, part === 'detach' ? 'Moving a sub-agent to the background does not accept query parameters.'
@@ -871,12 +854,12 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
   async function browse(call: PageCall) {
     const { res, url, token, params, operation } = call;
     const route = operation.path.split('/').at(-1) as 'files' | 'file-preview' | 'file-image' | 'file-search' | 'file-index' | 'workspace-search';
-    // workspace-search asks for a session: its link, its directory searched already, its own workspace first.
+    // Its link, its directory searched already, its own workspace first.
     const session = route === 'workspace-search' ? store.sessions.get(params.id) : filePlace(params.id);
     if (!session) throw new HttpError(404, 'Session not found.');
     const own = (place: WorkspacePlace) => Number(place.path === workspaces.workspaceOf(session.cwd));
-    // file-search: a reply's file link not found where it says (files.ts searchSessionFiles); workspace-search: nor
-    // anywhere in the session's directory (searchWorkspaces); file-index: the files the composer's 「@」 menu filters.
+    // file-search: a reply's file link not found where it says; workspace-search: nor anywhere in the session's
+    // directory; file-index: the files the composer's 「@」 menu filters.
     const root = readRoot(session.cwd);
     const result = route === 'file-search' ? await searchSessionFiles(root, session.cwd, url.search)
       : route === 'file-index' ? await indexSessionFiles(root, session.cwd, url.search)
@@ -949,7 +932,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
       throw error;
     });
     authorizeRequest(token);
-    // The composer's attachments and the page's request ID are the route's own inputs (files.ts readImages).
+    // The composer's attachments and the page's request ID are the route's own inputs.
     const images = readImages(input.images);
     const header = req.headers['idempotency-key'];
     const sendId = typeof header === 'string' && validId(header) ? header : undefined;
@@ -986,8 +969,8 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const method = req.method;
-    // A refusal before any route ran wrote nothing. On a write request it says so in the data routes' write
-    // error contract (work-items.ts writeError), so a client never mistakes it for an unknown outcome.
+    // A refusal before any route ran wrote nothing. On a write it says so in the data routes' error contract (http.ts
+    // writeError), so a client never mistakes it for an unknown outcome.
     const write = method !== 'GET' && method !== 'HEAD';
     const refused = (status: number, message: string, extra: Data = {}) =>
       new HttpError(status, message, write ? { ...extra, ok: false, outcome: 'refused' } : extra);
@@ -1048,8 +1031,8 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
 
   const failure = pageFailure;
   // Only a preview's upgrade (a dev server's WebSocket) is one; any other request that asks for one is served as plain.
-  // Node 24's shouldUpgradeCallback, which the @types/node 22 the check borrows does not declare: passed as a variable.
-  // A release with a TLS pair reads it now: readConfig saw both files, and one gone since fails the boot naming the dir.
+  // shouldUpgradeCallback is Node 24's, which @types/node 22 does not declare: passed as a variable.
+  // The TLS pair is read now: readConfig saw both files, and one gone since fails the boot naming the directory.
   const tls = config.native?.tls;
   const serverOptions = { headersTimeout: 15_000, shouldUpgradeCallback: (req: IncomingMessage) => isPreviewTarget(req.url),
     ...(tls ? readTlsPair(tls) : {}) };

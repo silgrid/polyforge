@@ -5,8 +5,6 @@ import { agyUsed, expectApart, expectInUse, main, openAccounts, serveAccounts, w
 import { missed } from './finger-target.ts';
 import { expectFits, meter } from './harness-quota-fixture.ts';
 
-// Several Antigravity accounts on a phone, whose width the project sets.
-
 const sideways = (page: Page) => page.evaluate(() => {
   const content = document.querySelector('.pf-settings-content')!;
   return Math.max(document.documentElement.scrollWidth - innerWidth, content.scrollWidth - content.clientWidth);

@@ -1,16 +1,12 @@
 #!/usr/bin/env node
-// result.mjs: the local gate's signed result. A result is plain text: the payload, then one line
-// "signature <base64 of a 64-byte Ed25519 signature over the payload's bytes>". The payload's first line is the type
-// marker MARKER, so a result can never pass as a release envelope (envelope.mjs reads only a JSON object payload) nor
-// an envelope's payload as a result (verify requires the marker). The payload carries no path of the gate host:
-// the toolchain and environment lines are bound by their sha256 only.
-//
-//   node result.mjs sign RECORD OUT < PRIVATE_KEY    the result of a gate record (tools/gate/lib/record.sh); the key on
-//                                                    stdin only, never argv or a file path; OUT must not exist
-//   node result.mjs payload RECORD                   the payload a record signs to
+// The local gate's signed result: the payload, then one line "signature <base64 Ed25519 signature over the payload's bytes>".
+// The payload's first line is MARKER, so a result never passes as a release envelope nor an envelope as a result. It carries no
+// path of the gate host: the toolchain and environment lines are bound by their sha256 only.
+//   node result.mjs sign RECORD OUT < PRIVATE_KEY    the key on stdin only, never argv or a file path; OUT must not exist
+//   node result.mjs payload RECORD
 //   node result.mjs verify --public-key PEM --commit SHA [--groups TSV] [--release [--allow-flaky]] RESULT
 //   node result.mjs comment RESULT                   the commit comment that carries RESULT (tools/gate/post.sh)
-// Exit 0: done, or verified and every item 0 (--release without --allow-flaky: and none flaky); 1: refused (the reason on stderr); 2: usage.
+// Exit 0: done, or verified and every item 0; 1: refused; 2: usage.
 import { createHash, createPrivateKey, createPublicKey, sign, verify as edVerify } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -21,7 +17,6 @@ const TOOL_LINE = /^(lock|node|npm|go|playwright|env\.[^\t]*)\t/;
 export class ResultError extends Error {}
 const fail = (m) => { throw new ResultError(m); };
 
-/** The payload text of a gate record's text. */
 export function payloadOf(recordText) {
   const lines = recordText.split('\n').filter((l) => l !== '');
   const one = (k) => {
@@ -47,29 +42,22 @@ export function payloadOf(recordText) {
   return out.join('\n') + '\n';
 }
 
-/** Every item 0, at least one item, every group with at least one item. */
 function judge(groups, items) {
   return items.length > 0 && items.every((i) => i.rc === '0') && groups.every((g) => items.some((i) => i.name.startsWith(`${g}.`)));
 }
 
-/** The signed result of a payload. */
 export function signPayload(payload, privateKeyPem) {
   const key = createPrivateKey(privateKeyPem);
   if (key.asymmetricKeyType !== 'ed25519') fail('the signing key is not an Ed25519 private key');
   return `${payload}signature ${sign(null, Buffer.from(payload), key).toString('base64')}\n`;
 }
 
-/** The groups a result must hold: groups.tsv's group rows, the release ones only for a release. */
 export function requiredGroups(groupsTsv, release) {
   return groupsTsv.split('\n').map((l) => l.split('\t'))
     .filter((f) => f[0] === 'group' && f[1] !== 'prep' && (f[3] === 'always' || (release && f[3] === 'release'))).map((f) => f[1]);
 }
 
-/**
- * Verifies a result's text: the signature with the public key, the marker, the commit, the required groups, every
- * item 0 and, for a release that does not allow it, none flaky. Returns { pass, commit, groups, items, reason }; throws ResultError when the
- * text is no valid result of that commit at all (unsigned, tampered, another commit's, malformed).
- */
+/** Returns { pass, commit, groups, items, reason }; throws ResultError when the text is no valid result of that commit at all. */
 export function verifyResult(text, { publicKey, commit, required = [], release = false, allowFlaky = false }) {
   const at = text.lastIndexOf('\nsignature ');
   if (at < 0) fail('no signature line');
@@ -99,7 +87,6 @@ export function verifyResult(text, { publicKey, commit, required = [], release =
   return { pass: reasons.length === 0, commit: got, groups, items, reason: reasons.join('; ') };
 }
 
-/** The commit comment carrying a result, and the results such comments carry (newest last as given). */
 export function commentOf(resultText, verdict) {
   return `pf-gate: the local gate's signed result (${verdict})\n\n\`\`\`text\n${resultText}\`\`\`\n`;
 }

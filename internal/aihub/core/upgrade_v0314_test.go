@@ -2,12 +2,6 @@ package core
 
 // carries: deploy/sql/<sqlVer0314>/upgrade.sql, deploy/sql/<sqlVer0314>/probe.sql, deploy/sql/<sqlVer0314>/rollback.sql, internal/aihub/core/store.go, internal/aihub/core/upgrade_v0314_test.go
 
-// upgrade_v0314_test.go — the each user's
-// primary machine window SQL (deploy/sql, sqlVer0314) on a POPULATED
-// database at the schema before it: the
-// probe's run-once answers, the backfill's choice, the column's shape being
-// the Core DDL's, the rollback→upgrade round trip.
-
 import (
 	"database/sql"
 	"strings"

@@ -1,4 +1,4 @@
-// Copy and state rules for 添加工作空间's directory tree: the host judges every directory and registers its real path.
+// The host judges every directory and registers its real path.
 import type { WorkspaceDirectoryVerdict, WorkspaceProtectedReason } from '@polyforge/contract';
 import { validNativeWorkspacePath } from '@polyforge/contract';
 

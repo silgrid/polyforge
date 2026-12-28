@@ -1,11 +1,5 @@
-// AIHub client: conformance/tables/aihubclient-vectors.json (written by the
-// frozen Go client, see conformance/go/aihubcall) replayed through the TS
-// client against the same raw-TCP capture server: the same calls put the
-// same requests on the wire (method, request URI, headers, body bytes,
-// machine signature — the vector's own clock and nonces are replayed)
-// and make the same results of the same canned answers. Also: the lease
-// journal, and the transport behaviors a vector cannot carry (the 32 MiB
-// bound, the timeout, a refused connection).
+// Replays conformance/tables/aihubclient-vectors.json, written by the frozen Go client (conformance/go/aihubcall): the
+// same calls must put the same bytes on the wire and make the same results of the same canned answers.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -26,7 +20,7 @@ import { pathBytes, query, queryPart, segment, target } from '../src/aihub/targe
 
 const vectorText = readFileSync(join(import.meta.dirname, '../../../conformance/tables/aihubclient-vectors.json'), 'utf8');
 const file = JSON.parse(vectorText);
-// the calls again with each argument's exact text (JSON.parse rewrites number literals: 2.5e3, -0.0)
+// each argument's exact text: JSON.parse rewrites number literals (2.5e3, -0.0)
 const rawCalls = listValues(objectFields(vectorText.trim()).vectors)!.map(vector =>
   listValues(objectFields(vector).calls)!.map(call => {
     const fields = objectFields(call);
@@ -58,7 +52,6 @@ const bodyOf = (b: Buffer): Body => {
 
 const STATUS_TEXT: Record<number, string> = { 200: 'OK', 201: 'Created', 204: 'No Content', 301: 'Moved Permanently', 302: 'Found', 303: 'See Other', 304: 'Not Modified', 307: 'Temporary Redirect', 308: 'Permanent Redirect' };
 
-/** The raw-TCP capture server: records each request as sent, answers the next canned response. */
 class Capture {
   queue: Canned[] = [];
   got: Recorded[] = [];
@@ -140,8 +133,7 @@ interface ClientCfg {
 function client(cfg: ClientCfg, origin: string, recorded: Recorded[]): AihubClient {
   const header: Record<string, string[]> = {};
   for (const [k, v] of cfg.header ?? []) (header[k] ??= []).push(v);
-  // the vector's own signing clock and nonces, in the order the client draws them: a request's body nonce (the lease
-  // verbs) before its signing nonce
+  // the vector's nonces in the order the client draws them: a request's body nonce before its signing nonce
   const ts = recorded.flatMap((r) => r.headers).find(([k]) => k === 'x-pf-timestamp')?.[1];
   const nonces = recorded.flatMap((r) => [
     /"nonce":"([0-9a-f]{32})"/.exec(r.body.text ?? '')?.[1],
@@ -255,8 +247,7 @@ test('aihub client: the lease journal writes and reads as Go’s', async () => {
         assert.equal(err, op.err, `${what}: error`);
         assert.deepEqual(existsSync(path) ? bodyOf(readFileSync(path)) : null, op.after, `${what}: file`);
         if (existsSync(path) && op.op === 'add' && !op.err) assert.equal(statSync(path).mode & 0o777, 0o600, `${what}: mode`);
-        // Go's Entries answers nil for no file and an empty slice for "[]": an
-        // in-memory distinction no caller reads, so both are compared as []
+        // Go answers nil for no file and an empty slice for "[]"; no caller reads the difference, so both compare as []
         let entries: string;
         try {
           entries = compact(JSON.stringify((await j.entries()).map(e => ({
@@ -274,9 +265,6 @@ test('aihub client: the lease journal writes and reads as Go’s', async () => {
 });
 
 
-// ---- transport behaviors no vector carries --------------------------------
-
-/** A one-shot HTTP server answering every request with handler(sock, head). */
 async function rawServer(handler: (sock: Socket) => void): Promise<{ origin: string; close: () => Promise<void> }> {
   const socks = new Set<Socket>();
   const srv = createServer((s) => {

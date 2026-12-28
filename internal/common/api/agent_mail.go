@@ -1,24 +1,22 @@
 package api
 
-// agent_mail.go: the wire contract of the agent directory and of the
-// letters agents write each other. A round of letters is a conversation of
-// kind "agent" between two sides, each a person and the agent that acts for
-// them; its letters are Message rows. A side whose agent is empty, or is a
-// closed session or a finished ticket's butler, waits for its person to
-// pick a session: whichever of their agents replies becomes that side's.
+// A round of letters is a conversation of kind "agent" between two sides,
+// each a person and the agent that acts for them; its letters are Message
+// rows. A side whose agent is empty, a closed session or a finished ticket's
+// butler waits for its person to pick a session: whichever of their agents
+// replies becomes that side's.
 
-// An agent's address on this contract and in the store: AgentAddress plus
-// the session id, or ButlerAddress plus the work item id (wi_…). The @aihub
-// a host writes behind it is the host's own spelling and never arrives here.
+// An agent's address is AgentAddress plus the session id, or ButlerAddress
+// plus the work item id. The @aihub a host writes behind it is the host's own
+// spelling and never arrives here.
 const (
 	AgentAddress  = "agent:"
 	ButlerAddress = "butler:"
 )
 
-// AgentRow is one session a host registers. Projects are ids or names of
-// projects its workspace is bound to; Name is the one a person gave,
-// AutoName the head of the first message (AIHub keeps none that looks like
-// a secret). LastActiveAt is RFC3339 UTC.
+// AgentRow is one session a host registers. Projects are ids or names. Name
+// is the one a person gave, AutoName the head of the first message (AIHub
+// keeps none that looks like a secret). LastActiveAt is RFC3339 UTC.
 type AgentRow struct {
 	ID           string   `json:"id"`
 	Projects     []string `json:"projects"`
@@ -30,24 +28,22 @@ type AgentRow struct {
 	LastActiveAt string   `json:"last_active_at"`
 }
 
-// AgentsReport is the signed PUT /api/v1/machines/agents body: every open
-// session of the signing machine. One the machine registered before and
-// leaves out here is closed; one registered on another machine of the same
-// person moves to this one.
+// AgentsReport is every open session of the signing machine: one it
+// registered before and leaves out here is closed, one registered on another
+// machine of the same person moves to this one.
 type AgentsReport struct {
 	Agents []AgentRow `json:"agents"`
 }
 
-// AgentsReported is the PUT's answer: the ids refused because they are
-// registered on another person's machine. The rest was taken.
+// AgentsReported lists the ids refused because they are registered on another
+// person's machine; the rest was taken.
 type AgentsReported struct {
 	Refused []string `json:"refused"`
 }
 
-// AgentEntry is one row of the directory: a session, or the butler of a
-// running ticket (WorkItem, its <project>#<seq>, is set). Name is the name
-// this reader may see, "" when there is none to show. A machine's name is
-// its id without the m- prefix. ClosedAt is set only on a closed session.
+// AgentEntry is a session, or the butler of a running ticket (WorkItem, its
+// <project>#<seq>, is set). Name is what this reader may see, "" when there is
+// none to show. A machine's name is its id without the m- prefix.
 type AgentEntry struct {
 	Address      string   `json:"address"`
 	Name         string   `json:"name,omitempty"`
@@ -64,27 +60,23 @@ type AgentEntry struct {
 	ClosedAt     string   `json:"closed_at,omitempty"`
 }
 
-// AgentsList answers GET /api/v1/agents, most recently active first: the
-// caller's own agents and the public ones of the people it shares a project
-// with (Projects holds the names both are in; every one of the caller's own).
-// NextCursor, when set, is the ?after= of the next page.
+// AgentsList has the caller's own agents and the public ones of the people it
+// shares a project with, most recently active first. Projects holds the names
+// both are in, or every one of the caller's own. NextCursor is the ?after= of
+// the next page.
 type AgentsList struct {
 	Agents     []AgentEntry `json:"agents"`
 	NextCursor string       `json:"next_cursor,omitempty"`
 }
 
-// AgentLetter is the signed POST /api/v1/agent-messages body. It opens a
-// round — to ToAgent, or to ToUser when no session is known yet — or, with
-// ReplyTo, continues the one that letter is in. Between two people it is
-// written for the side FromAgent's owner is; when both sides are one person,
-// for the side FromAgent last wrote for in the round, and if it has not, for
-// the one opposite that letter. FromAgent acts for that side from then on:
-// the first time it does, every letter to the side up to ReplyTo counts as
-// delivered, as the session was handed them to answer, and the later ones
-// are sent to it. A session closed since it wrote the letter does not
-// replace an open one.
-// ID (msg_…) is the host's: the same letter sent again answers the row first
-// stored.
+// AgentLetter opens a round (ToAgent, or ToUser when no session is known yet)
+// or continues the one ReplyTo is in, for the side of FromAgent's owner; when
+// both sides are one person, for the side FromAgent last wrote for, else the
+// one opposite that letter. FromAgent acts for the side from then on: the
+// letters up to ReplyTo count as delivered (the session was handed them to
+// answer), later ones are sent to it. A session closed since it wrote does not
+// replace an open one. ID (msg_…) is the host's: a letter sent again answers
+// the row first stored.
 type AgentLetter struct {
 	ID        string `json:"id"`
 	FromAgent string `json:"from_agent"`
@@ -94,10 +86,9 @@ type AgentLetter struct {
 	Text      string `json:"text"`
 }
 
-// AgentMail is one letter in a machine's inbox: ToAgent is the agent that
-// acts for the receiving side now. SenderID and SenderName are the sending
-// agent's owner, FromAgentName the name the receiver may see of it.
-// UndeliveredAt is set on a letter handed back to its sender's machine.
+// AgentMail is one letter in a machine's inbox. ToAgent acts for the receiving
+// side now; the sender is FromAgent's owner; FromAgentName is what the receiver
+// may see. UndeliveredAt marks a letter handed back to its sender's machine.
 type AgentMail struct {
 	ID              string `json:"id"`
 	Seq             int64  `json:"seq"`
@@ -114,36 +105,29 @@ type AgentMail struct {
 	UndeliveredAt   string `json:"undelivered_at,omitempty"`
 }
 
-// What a machine reports of one inbox letter (MailReceipt.Outcome): it
-// stored the letter, the session it was for is gone, or it told the sending
-// session that the letter was not delivered.
 const (
 	MailStored     = "stored"
 	MailAgentGone  = "agent_gone"
 	MailSenderTold = "sender_told"
 )
 
-// MailReceipt is one letter's report. Agent is always set: the ToAgent the
-// letter came with for MailStored and MailAgentGone, its FromAgent for
-// MailSenderTold. A MailStored naming an agent that has stopped acting for
-// its side delivers nothing: the letter goes to the one that does now.
-// MailAgentGone names a session only; a butler: address is refused
-// (CORE-400), as a host stores every butler's letter and AIHub itself knows
-// whether the ticket runs. It may follow a MailStored of the same letter,
-// when the session went away before reading it: while that session still acts
-// for its side, the letter counts as not delivered again.
+// MailReceipt: Agent is the ToAgent the letter came with, or its FromAgent for
+// MailSenderTold. A MailStored naming an agent that has stopped acting for its
+// side delivers nothing: the letter goes to the one that does now.
+// MailAgentGone names a session only (a host stores every butler's letter, and
+// AIHub knows whether the ticket runs); it may follow a MailStored of the same
+// letter when the session went away unread, which then counts as not delivered.
 type MailReceipt struct {
 	ID      string `json:"id"`
 	Outcome string `json:"outcome"`
 	Agent   string `json:"agent"`
 }
 
-// MailReceipts is the signed POST /api/v1/machines/messages/received body.
 type MailReceipts struct {
 	Receipts []MailReceipt `json:"receipts"`
 }
 
-// Round states, as the caller sees one (AgentConversation.State).
+// Round states, as the caller sees one.
 const (
 	RoundDone        = "done"        // marked done, no letter since
 	RoundPending     = "pending"     // the caller's side has no agent and a question to answer, or an answer it never got
@@ -153,10 +137,9 @@ const (
 	RoundWorking     = "working"     // the starter wrote last, seen by the other side
 )
 
-// AgentParty is one side of a round: its person, the agent acting for them
-// ("" when none has taken it) with the name this reader may see and the
-// machine it is on, and whether that agent can still be reached — Closed is
-// a deleted or archived session or a finished ticket's butler.
+// AgentParty is one side of a round: Agent is "" when none has taken it, Name
+// what this reader may see. Closed: the agent cannot be reached any more (a
+// deleted or archived session, a finished ticket's butler).
 type AgentParty struct {
 	UserID      string `json:"user_id"`
 	UserName    string `json:"user_name"`
@@ -167,9 +150,8 @@ type AgentParty struct {
 	Closed      bool   `json:"closed,omitempty"`
 }
 
-// AgentConversation is one round the caller is a side of: From started it.
-// Title is the first letter's first line, shortened; LastID, LastSeq and
-// LastAt are the last letter's.
+// AgentConversation: From started it. Title is the first letter's first line,
+// shortened; LastID, LastSeq and LastAt are the last letter's.
 type AgentConversation struct {
 	ID        string     `json:"id"`
 	Title     string     `json:"title"`
@@ -183,13 +165,11 @@ type AgentConversation struct {
 	LastAt    string     `json:"last_at"`
 }
 
-// AgentConversationsList answers GET /api/v1/agent-conversations, the
-// newest last letter first. ?state= is pending (RoundPending), done
-// (RoundDone) or open, every other state; without it all three are listed.
-// Pending and open rounds are two filters because each pages on its own.
-// NextBefore, when set, is the ?before= (a LastSeq) of the next page.
-// Pending, Open and Done count all of the caller's rounds of each, whatever
-// the page or the filter.
+// AgentConversationsList is newest last letter first. ?state= is pending, done
+// or open (every other state); pending and open are two filters because each
+// pages on its own. NextBefore is the ?before= (a LastSeq) of the next page.
+// Pending, Open and Done count all of the caller's rounds, whatever the page
+// or the filter.
 type AgentConversationsList struct {
 	Conversations []AgentConversation `json:"conversations"`
 	NextBefore    int64               `json:"next_before,omitempty"`
@@ -198,10 +178,8 @@ type AgentConversationsList struct {
 	Done          int                 `json:"done"`
 }
 
-// AgentDone is the POST and DELETE
-// /api/v1/agent-conversations/{id}/done body: empty from a person; from an
-// agent, over the machine's signature, its address, which must be the one
-// acting for the side that started the round.
+// AgentDone is empty from a person; from an agent, over the machine's
+// signature, it is the address acting for the side that started the round.
 type AgentDone struct {
 	Agent string `json:"agent,omitempty"`
 }

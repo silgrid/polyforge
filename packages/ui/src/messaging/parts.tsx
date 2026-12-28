@@ -1,4 +1,3 @@
-// What both tabs of the messages panel show alike: a list row, an unread count, a ticket's link, a time.
 import type { ComponentType, Ref } from 'react';
 import { dateMinute } from '../kit/format.ts';
 
@@ -23,7 +22,6 @@ export function WorkItemLink({ id, label = id, open, inline = false }: { id: str
     title={label === id ? `打开工单 ${id}` : '打开工单'} onClick={() => open(id)}>{label}</button>;
 }
 
-/** One row of either tab's list: a name and a time, under them one line of text and the unread count. */
 export function ListRow({ name, title, at, sub, unread = 0, pressed, onSelect, ref }: {
   name: string; title?: string; at?: string; sub?: string; unread?: number; pressed: boolean; onSelect: () => void; ref?: Ref<HTMLButtonElement>;
 }) {

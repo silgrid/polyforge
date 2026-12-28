@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# Docker baseline checks of docker-restore against a fake docker: a buildx builder restarting is not a failure, while an
-# ordinary container restarting or stopping, a lookalike name restarting, or a missing baseline builder still fail; a
-# container of this run left behind is removed.
-# Standalone: needs no release config, key, network namespace or real Docker. Exit 0 when all seven cases match.
+# docker-restore's comparison with the Docker baseline, against a fake docker. Needs no release config, key or real Docker.
 set -uo pipefail
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 KIT=$(cd -- "$HERE/.." && pwd -P)

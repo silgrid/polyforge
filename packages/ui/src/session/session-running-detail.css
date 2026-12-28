@@ -1,6 +1,3 @@
-/* The running list's colours by kind and the detail panel of background work and sub-agents (SessionRunningDetail.tsx).
-   Colours come from the document tokens plus two of this file, set per theme: sub-agents violet, tasks teal (pi-web's
-   running list). */
 .session-view {
   --session-agent: #6d28d9;
   --session-task: #0f766e;
@@ -32,7 +29,6 @@
   animation: none;
 }
 
-/* A sub-agent waiting on its own background commands: the same item, a shade lighter. */
 .session-view .session-running > li[data-waiting] button {
   background: color-mix(in srgb, var(--session-kind) 3%, var(--sub));
 }
@@ -46,9 +42,7 @@
   color: var(--session-kind);
 }
 
-/* The panel: floats over the foot of the transcript, right above the running list and the composer, in the message
-   column (pi-web's subagent panel); its height its content's up to min(60vh, 560px), or what its top edge was dragged to,
-   never more than the transcript's room. It does not block the rest. In the top layer; --frame-*: its room (placeDetail). */
+/* In the top layer; --frame-*: its room (placeDetail in SessionRunningDetail.tsx). */
 .session-transcript-frame {
   position: relative;
 }
@@ -82,12 +76,10 @@
   right: calc(var(--frame-right) + var(--session-rail-width));
 }
 
-/* A phone: no drag, the full width. */
 .session-running-detail[data-phone] {
   width: calc(var(--frame-width) - 12px);
 }
 
-/* The top edge: a drag or ↑/↓ sets the height. */
 .session-running-detail-resize {
   position: absolute;
   z-index: 1;
@@ -116,9 +108,6 @@
   outline-offset: -2px;
 }
 
-/* pi-web's panel head: kind or profile, name, the status line (state, time, a task's 停止 and 定位), 关闭. A sub-agent's is
-   one line, wrapping after the name in a narrow pane; a task's status line takes the line under its command, its actions
-   at the right, wrapping under it right-aligned when the line is too narrow. */
 .session-running-detail-head {
   display: flex;
   flex-wrap: wrap;
@@ -163,7 +152,6 @@ code.session-running-detail-kind {
   white-space: nowrap;
 }
 
-/* A task's command keeps its whole text, up to three lines that scroll (pi-web's task panel). */
 .session-running-detail-head h2.session-running-detail-command {
   max-height: 4.5em;
   overflow: auto;
@@ -241,7 +229,7 @@ code.session-running-detail-kind {
   white-space: nowrap;
 }
 
-/* Over `.session-view :is(button)`'s frame: a bare icon button (a task's stop, 关闭). */
+/* Over `.session-view :is(button)`'s frame. */
 .session-running-detail .session-running-detail-icon {
   display: inline-grid;
   flex: none;
@@ -259,7 +247,6 @@ code.session-running-detail-kind {
   height: 14px;
 }
 
-/* A failed run's edge is red. */
 .session-running-detail[data-status='failed'] {
   border-color: var(--red);
 }
@@ -269,9 +256,8 @@ code.session-running-detail-kind {
   height: 12px;
 }
 
-/* A phone's head is two lines: the name and 关闭; the kind, the state, the time and the buttons, 定位 under 关闭. A button
-   is painted --phone-button tall and hit over --phone-tap; the lines' gap and the head's padding hold what it reaches
-   over its box, so that no two reaches meet and the panel's edge cuts none. */
+/* A button is painted --phone-button tall and hit over --phone-tap; the lines' gap and the head's padding hold what
+   it reaches over its box, so that no two reaches meet and the panel's edge cuts none. */
 .session-running-detail[data-phone] .session-running-detail-head {
   display: grid;
   grid-template-columns: fit-content(40%) minmax(0, 1fr) auto;
@@ -437,7 +423,6 @@ code.session-running-detail-kind {
   font-weight: var(--pf-ui-medium);
 }
 
-/* The task: the prompt it was given, scrolling past 200px (pi-web's prompt block). */
 .session-running-detail-task {
   max-height: 200px;
   margin: 0;
@@ -453,7 +438,6 @@ code.session-running-detail-kind {
   user-select: text;
 }
 
-/* The process: the session's own tool cards and replies on a line in the run's colour (pi-web's timeline). */
 .session-running-detail-steps {
   display: flex;
   flex-direction: column;
@@ -492,7 +476,6 @@ code.session-running-detail-kind {
   overflow: auto;
 }
 
-/* 「插话」 at the foot of a sub-agent's panel (SteerBox): the main composer's box, its reason over it. */
 .session-running-steer {
   display: grid;
   flex: none;
@@ -538,13 +521,11 @@ code.session-running-detail-kind {
 
 .session-running-steer-sent li[data-state='delivered'] .session-tool-pill { color: var(--green); }
 
-/* A steer listed before the host answers : a refused one wraps its reason and 重试 / 改后重发 under it. */
 .session-running-steer-sent li { flex-wrap: wrap; }
 .session-running-steer-sent li:is([data-state='failed'], [data-state='unknown']) .session-tool-pill { color: var(--red); }
 .session-running-steer-sent li > [role='alert'] { flex: 1 0 100%; margin: 0; }
 .session-running-steer-actions { display: flex; flex: 1 0 100%; gap: 12px; }
 
-/* The commands a waiting sub-agent waits on (SessionRunningDetail WaitingTasks): one line each, its state and time. */
 .session-running-detail-waiting {
   display: grid;
   gap: 2px;
@@ -580,7 +561,6 @@ code.session-running-detail-kind {
 .session-running-detail-waiting li[data-status='completed'] .session-running-detail-waiting-state { color: var(--green); }
 .session-running-detail-waiting li[data-status='failed'] .session-running-detail-waiting-state { color: var(--red); }
 
-/* The state's popover above the composer: the running list, or a line that none runs. */
 .session-popover,
 .session-running-popover {
   position: fixed;

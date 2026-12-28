@@ -1,6 +1,5 @@
 // carries: apps/desktop/src/shared/aihub-upgrade.ts
-// The shared AIHub upgrade's remote scripts run for real in sh against a temp work directory, with a fake docker and a
-// fake curl on PATH and a fake deploy.sh in the package; no network, no real Docker, no inherited env.
+// The remote scripts run for real in sh, with a fake docker, curl and deploy.sh; no network, no inherited env.
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -12,7 +11,7 @@ import {
 } from '../src/shared/aihub-upgrade.ts';
 import { publish, server } from './fixtures/aihub-server.ts';
 
-/** Follows `log` until its @exit line (≤ 15 s): every line and the final report. */
+/** Every line of `log` until its @exit line, and the final report. */
 async function follow(s: ReturnType<typeof server>, log: string) {
   const lines: string[] = [];
   for (let n = 0; n < 150; n++) {
@@ -88,10 +87,9 @@ test('a drill downloads and checks both files, unpacks the package beside the ar
   assert.deepEqual(JSON.parse(readFileSync(`${dir}/package.json`, 'utf8')), {
     version: '0.3.0-rc.1', arch: 'amd64', imageId: source.imageId, manifestDigest: source.manifestDigest, archive: 'image.tar.zst',
   });
-  // The check script sees the run as ended with its exit code.
   const check = parseAihubCheck(s.sh(aihubCheckScript(s.work)).stdout, s.work);
   assert.deepEqual(check.run, { kind: 'drill', version: '0.3.0-rc.1', log, state: 'ended', exit: 0 });
-  // A second drill reuses the downloads (sha256 still right): curl is not asked again.
+  // A second drill reuses the downloads: curl is not asked again.
   const curls = readFileSync(join(s.root, 'curl.log'), 'utf8').trim().split('\n').length;
   assert.equal(curls, 2);
   const again = s.sh(aihubStartScript(source, { kind: 'drill', version: source.version }, '20261206T120100Z', s.work));
@@ -103,7 +101,7 @@ test('an upgrade passes --confirm, the backups to prune and the container; the r
   if (process.getuid?.() !== 0) return t.skip('the scripts refuse a non-root login');
   const s = server(t);
   const source = publish(s, '0.3.0-rc.1', 2);
-  // The starting shell is killed (kill -9) right after it printed the log: as an SSH session that drops.
+  // Killed right after it printed the log, as when an SSH session drops.
   const child = spawn('sh', ['-c', aihubStartScript(source, {
     kind: 'upgrade', version: source.version, container: 'team-hub', confirmPrune: ['aihub-backup-v0.3.0-dev.30-20261201T000000Z'],
   }, '20261206T120000Z', s.work)], { env: s.env });
@@ -129,7 +127,7 @@ test('the log a start names is there at once, before the detached run gets to op
   if (process.getuid?.() !== 0) return t.skip('the scripts refuse a non-root login');
   const s = server(t);
   const source = publish(s, '0.3.0-rc.1');
-  // A loaded server: the detached run is scheduled a second after the starting shell has printed the log and exited.
+  // A loaded server: the detached run is scheduled a second after the starting shell has exited.
   s.write('setsid', '#!/bin/sh\nsleep 1\nfor d in /usr/bin /bin; do [ -x "$d/setsid" ] && exec "$d/setsid" "$@"; done\nexit 127\n');
   const log = started(s.sh(aihubStartScript(source, { kind: 'drill', version: source.version }, '20261206T120000Z', s.work)).stdout)!;
   assert.ok(log);
@@ -148,7 +146,7 @@ test('a second run while one is going is refused; a wrong download is removed an
   assert.ok(busy.stdout.includes('@pf\terror\tbusy'), busy.stdout.join('\n'));
   assert.equal(parseAihubCheck(s.sh(aihubCheckScript(s.work)).stdout, s.work).run?.state, 'running');
   await follow(s, first);
-  // The served archive is not the one the envelope names: removed, no run.
+  // The served archive is not the one the envelope names.
   writeFileSync(join(s.served, source.archive.file), 'other bytes');
   rmSync(join(s.work, 'downloads'), { recursive: true });
   const bad = s.sh(aihubStartScript(source, { kind: 'drill', version: source.version }, '20261206T120002Z', s.work));

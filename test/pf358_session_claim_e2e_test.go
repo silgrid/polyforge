@@ -1,15 +1,9 @@
 package test
 
-// carries: packages/workitem/src/jobs/sessionclaim.ts, packages/pf-station/src/jobs/routes.ts, apps/pf/src/verbs/exec/verbs_daemon.ts, apps/pf/src/verbs/step/verbs_step.ts
+// carries: packages/workitem/src/jobs/sessionclaim.ts, packages/execution/src/station/routes.ts, apps/pf/src/verbs/exec/verbs_daemon.ts, apps/pf/src/verbs/step/verbs_step.ts
 
-// pf358_session_claim_e2e_test.go — a session claim end to end: a real
-// aihub and a real station. `pf submit --session` moves a draft to ready
-// and claims it for the session (running, the current step "session", no
-// capsule, no lane run); `pf step note --wi` records a run note through
-// the session's claim; pause and resume keep the session; `pf wrap` goes
-// through wrapping to done and marks the note. A kill -9 between wrapping
-// and done converges on done at the next start. A draft with no workflow is
-// claimed the same way, its workflow field then reading "session".
+// `pf submit --session` claims a draft for the session without a capsule or a lane run. A kill -9 between wrapping and done
+// converges on done at the next start.
 
 import (
 	"encoding/json"
@@ -39,7 +33,6 @@ func sessionClaimWI(t *testing.T, inst *v1Install, goal string, bundle *string) 
 	return item.ID
 }
 
-// currentStepOf reads the work item's current_step attrs key at the hub.
 func currentStepOf(t *testing.T, inst *v1Install, wi string) map[string]any {
 	t.Helper()
 	var item struct {
@@ -75,7 +68,7 @@ func TestSessionClaimToWrap(t *testing.T) {
 	if out := d.pf(t, "step", "note", "--wi", wi, "--kind", "decision", "--title", "kept the old flag", "the new one breaks the CLI"); !strings.Contains(out, "noted ") {
 		t.Fatalf("step note --wi answer: %q", out)
 	}
-	// an answer that is no JSON, or carries the v1 question id, is refused in the standard shape
+	// An answer that is no JSON, or carries the v1 question id, is refused in the standard shape.
 	for _, body := range []string{"{not json", `{"question_id":"q_1","answer_text":"x","answered_by":"usr_root"}`} {
 		if code, got := w53Do(d.sock, "POST", "/jobs/"+wi+"/answer", body, ""); code != 400 || !strings.Contains(got, `"code":"DAEMON-400","detail":"`) {
 			t.Fatalf("answer %s: HTTP %d %s, want 400 with a code and a detail", body, code, got)
@@ -100,7 +93,6 @@ func TestSessionClaimToWrap(t *testing.T) {
 		t.Fatalf("the session's note = %+v, want one, step session, marked handled by the wrap", notes)
 	}
 
-	// a draft with no workflow is claimed the same way, its workflow then reading "session"
 	wi = sessionClaimWI(t, inst, "the main session works it", nil)
 	var item struct {
 		Status string  `json:"status"`

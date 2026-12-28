@@ -14,20 +14,17 @@ export interface TokenResolver {
   resolve(bearer: string | null | undefined): Claims | null;
 }
 
-/** The step process's token variable. */
 export const EnvStepToken = 'PF_STEP_TOKEN';
-/** The task agent's token variable. */
 export const EnvTaskToken = 'PF_TASK_TOKEN';
 
 const PREFIX: Readonly<Record<TokenKind, string>> = { step: 'pfst_', task: 'pftk_', butler: 'pfbt_' };
-/** `Bearer ` + prefix + 43 base64url characters (32 bytes): exactly what mint answers, nothing looser. */
+/** Exactly what mint answers (43 base64url characters, 32 bytes), nothing looser. */
 const BEARER = /^Bearer ((?:pfst|pftk|pfbt)_[A-Za-z0-9_-]{43})$/;
 
 function digest(dispatchSecret: string): string {
   return createHash('sha256').update(dispatchSecret).digest('hex');
 }
 
-/** The station's one token registry. */
 export class TokenRegistry implements TokenIssuer, TokenResolver {
   readonly #byDigest = new Map<string, Readonly<Claims>>();
 
@@ -60,12 +57,11 @@ export class TokenRegistry implements TokenIssuer, TokenResolver {
     return this.#revokeWhere((c) => c.wi === wi && c.step === step && c.spawnN === spawnN);
   }
 
-  /** The number of live tokens. */
   size(): number {
     return this.#byDigest.size;
   }
 
-  /** Test seam: the stored keys — sha256 hex digests, never a token. */
+  /** Test seam: sha256 hex digests, never a token. */
   digests(): string[] {
     return [...this.#byDigest.keys()];
   }

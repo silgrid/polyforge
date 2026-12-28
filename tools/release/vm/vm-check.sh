@@ -3,7 +3,7 @@
 # Exit 0 = all PASS (WARN allowed), 1 = at least one FAIL.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-# The VM, its hosts, the publishing account and key come from the release config (lib/config.sh); env overrides win.
+# The VM, hosts, account and keys come from the release config (lib/config.sh); env overrides win.
 # shellcheck source=../lib/config.sh
 . "$here/../lib/config.sh"
 release_config_load || exit 1
@@ -14,7 +14,7 @@ PUB_USER=${PUB_USER:-$PF_RELEASE_VM_PUB_USER}
 PUB_KEY_FILE=${PUB_KEY_FILE:-$PF_RELEASE_VM_PUB_KEY}
 MIN_CERT_DAYS=${MIN_CERT_DAYS:-14}
 MAX_DISK_PCT=${MAX_DISK_PCT:-70}
-# Live pointers of release and rc are verified with the bundle public key (never the private key) and envelope.mjs.
+# Public key only, never the private one.
 CHANNEL_PUBKEY=${CHANNEL_PUBKEY:-$PF_RELEASE_PUBLIC_KEY}
 ENVELOPE_MJS=${ENVELOPE_MJS:-$here/../lib/envelope.mjs}   # this checkout's signer
 fails=0
@@ -33,8 +33,7 @@ cert_days() {
   echo $(( ($(date -d "$end" +%s) - $(date +%s)) / 86400 ))
 }
 
-# selfcheck_verdict SUMMARY NOW: one line on the VM's daily self-check (SUMMARY: status --json's selfcheck), exit 1 when it
-# is missing, failed, unreadable or older than 26 hours.
+# selfcheck_verdict SUMMARY NOW: one line on the VM's daily self-check; exit 1 when it is missing, failed, unreadable or older than 26 hours.
 selfcheck_verdict() {
   local s=$1 t age
   [ -n "$s" ] || { echo "daily self-check: no result on the VM (pf-vm-check.timer not installed: run vm/provision.sh)"; return 1; }
@@ -89,7 +88,7 @@ status=$("${pub[@]}" status 2>/dev/null)
 disk=$(sed -n 's/^disk_used_pct=\([0-9]*\)%$/\1/p' <<<"$status")
 if [ -n "$disk" ] && [ "$disk" -le "$MAX_DISK_PCT" ]; then pass "disk used ${disk}%"; else fail "disk used: ${disk:-unknown}%"; fi
 check "caddy active" grep -qx 'caddy=active' <<<"$status"
-# Channel tooling (S1): the installed helpers are the kit's, the ledger is append-only, nothing is locked or left over.
+# Channel tooling
 check "pf-channel installed = kit" grep -qx "pf_channel_sha256=$(sha256sum "$here/files/pf-channel" | cut -d ' ' -f1)" <<<"$status"
 check "pf-channel-ssh installed = kit" grep -qx "pf_channel_ssh_sha256=$(sha256sum "$here/files/pf-channel-ssh" | cut -d ' ' -f1)" <<<"$status"
 check "pf-vm-selfcheck installed = kit" grep -qx "pf_vm_selfcheck_sha256=$(sha256sum "$here/files/pf-vm-selfcheck" | cut -d ' ' -f1)" <<<"$status"
@@ -101,8 +100,7 @@ sjson=$("${pub[@]}" status --json --verify 2>/dev/null)
 json_ok() { jq -e '.schema == 1' <<<"$sjson" >/dev/null 2>&1; }
 check "$PUB_USER status --json parses" json_ok
 if [ "$(jq '.incoming | length' <<<"$sjson" 2>/dev/null)" = 0 ]; then pass "incoming empty"; else warn "incoming holds runs: $(jq -c .incoming <<<"$sjson" 2>/dev/null)"; fi
-# The VM's daily self-check (B7: pf-vm-check.timer runs pf-vm-selfcheck; vm/provision.sh installs it and runs it
-# once): its last result as status --json reports it, ok and at most 26 hours old.
+# The VM's daily self-check (pf-vm-check.timer runs pf-vm-selfcheck).
 if msg=$(selfcheck_verdict "$(jq -c '.selfcheck // empty' <<<"$sjson" 2>/dev/null)" "$(date +%s)"); then pass "$msg"; else fail "$msg"; fi
 unk=$(jq -r '[.channels[]?.unknown[]?] | length' <<<"$sjson" 2>/dev/null)
 if [ "$unk" = 0 ]; then pass "no unknown files under dl/channels"; else warn "unknown files under dl/channels: $unk"; fi
@@ -128,10 +126,9 @@ for ch in release rc; do
   done
 done
 [ "$npointers" -gt 0 ] || pass "no live release/rc pointers yet (nothing to verify)"
-# Stable "latest" URLs: /channels/<ch>/<series>/latest answers 302 (no-cache) to exactly the file
-# the signed live pointer names; that file's bytes on the VM (status --verify) have the pointer's sha256 and its size
-# over https is the pointer's; the VM's alias file says the same. No live pointer: 404. The Mac DMG:
-# /channels/<ch>/mac/latest.dmg likewise for the pointer's `dmg` (VM alias latest/<ch>/mac.dmg); no `dmg`: 404, no alias.
+# /channels/<ch>/<series>/latest answers 302 (no-cache) to exactly the file the signed live pointer names; its bytes on the VM and its
+# size over https are the pointer's, and the VM's alias file agrees. No live pointer: 404. mac/latest.dmg likewise for the pointer's
+# `dmg` (VM alias latest/<ch>/mac.dmg).
 alias_ok() {   # alias_ok CH SERIES [dmg]: the live pointer exists
   local ch=$1 series=$2 tmp pay file sha size url got name=latest alias=$2 sel=
   [ "${3:-}" = dmg ] && name=latest.dmg alias=mac.dmg sel=.dmg

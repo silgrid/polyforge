@@ -1,15 +1,9 @@
 package core
 
-// settle.go — what a status change owes the work items around it. It runs
-// inside the transaction that made the change, so every caller sees one
-// outcome and two hosts closing at once move a neighbour once (the single
-// writer serializes them; each move is guarded on the status it read).
-//   - A ready work item whose `blocks` blocker failed or was canceled can
-//     never start: it moves to needs_owner with a comment naming the ways on.
-//   - A ready parent with no lane whose children all finished, none failed,
-//     is closed done, its note one line per child. A failed child leaves it
-//     to a person; a lane-bound parent is closed by the daemon running it.
-// The moves are written with no actor: no person made them.
+// What a status change owes the work items around it, inside the transaction
+// that made the change: every caller sees one outcome, and two hosts closing at
+// once move a neighbour once (each move is guarded on the status it read). The
+// moves are written with no actor: no person made them.
 
 import (
 	"database/sql"
@@ -22,8 +16,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// triggerPredecessor is the note of a cascade move; it equals pf-core
-// workflow TriggerPredecessor, the words the analysis prep asks with.
 const triggerPredecessor = "前置票取消或失败"
 
 // parentCloseNoteMax bounds the parent's close note: rows past it are counted.
@@ -32,7 +24,6 @@ const parentCloseNoteMax = 8 * 1024
 // conclusionMax cuts a child's conclusion line (in runes).
 const conclusionMax = 200
 
-// settleClosedTx is owed after id became terminal at status; actor closed it.
 func settleClosedTx(tx *sql.Tx, id, status, actor, now string) error {
 	if status == api.StatusFailed || status == api.StatusCanceled {
 		rows, err := tx.Query(`SELECT d.blocked_wi_id FROM wi_dependencies d
@@ -71,7 +62,6 @@ func settleClosedTx(tx *sql.Tx, id, status, actor, now string) error {
 	return closeFinishedParentTx(tx, parent.String, now)
 }
 
-// settleReadyTx is owed after id entered ready; actor moved it.
 func settleReadyTx(tx *sql.Tx, id, actor, now string) error {
 	moved, err := cascadeTx(tx, id, actor, now)
 	if err != nil || moved {
@@ -82,8 +72,8 @@ func settleReadyTx(tx *sql.Tx, id, actor, now string) error {
 
 type deadBlocker struct{ slug, status string }
 
-// cascadeTx moves id to needs_owner when it is ready and a `blocks`
-// blocker of it failed or was canceled. The comment is the closer's: a
+// cascadeTx moves id to needs_owner when it is ready and a `blocks` blocker of
+// it failed or was canceled: it can never start. The comment is the closer's: a
 // comment needs a user as its author, and none is written without one.
 func cascadeTx(tx *sql.Tx, id, actor, now string) (bool, error) {
 	var status, slug string
@@ -136,8 +126,6 @@ func cascadeTx(tx *sql.Tx, id, actor, now string) (bool, error) {
 	return true, nil
 }
 
-// cascadeComment is the comment a cascade move leaves: what happened and
-// the three ways on.
 func cascadeComment(slug string, dead []deadBlocker) string {
 	what := make([]string, len(dead))
 	for i, b := range dead {
@@ -157,8 +145,9 @@ type finishedChild struct {
 	conclusion         string
 }
 
-// closeFinishedParentTx closes pid done when it is a ready, unbound,
-// unheld parent whose children all finished with none failed.
+// closeFinishedParentTx closes pid done when it is a ready parent with no lane
+// whose children all finished. A failed child leaves it to a person; a
+// lane-bound parent is closed by the daemon running it.
 func closeFinishedParentTx(tx *sql.Tx, pid, now string) error {
 	var status string
 	var bundle, session sql.NullString
@@ -217,7 +206,6 @@ func closeFinishedParentTx(tx *sql.Tx, pid, now string) error {
 		map[string]any{"status": api.StatusDone, "note": parentCloseNote(children)})
 }
 
-// conclusionOf is the first line of a child's wrap_report conclusion.
 func conclusionOf(attrs string) string {
 	var a struct {
 		WrapReport struct {
@@ -234,8 +222,6 @@ func conclusionOf(attrs string) string {
 	return line
 }
 
-// parentCloseNote: counts by status, then one row per child, within
-// parentCloseNoteMax.
 func parentCloseNote(children []finishedChild) string {
 	counts := map[string]int{}
 	for _, c := range children {

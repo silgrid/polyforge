@@ -1,23 +1,10 @@
 #!/usr/bin/env bash
-# test-station.sh (npm run test:station): the station-side suites of the release kit's core verification
-# (tools/release/lib/steps/verify.sh: bundle, segfetch, site), the same commands from apps/, the local-HTTP ones in
-# a loopback-only network namespace (tools/netns-run.sh). They import node: built-ins only, but for bundle:
-# bundle/package.mjs builds the station with esbuild from the workspaces, so it needs the root's npm ci.
-# test-station.sh [SUITE...]: the suites named (bundle segfetch site), or all three; an unknown name exits 2 before
-# any runs. Two lanes: segfetch (the longest) in one, the other two in order in the second; each suite's output goes to
-# its own log as it runs (the directory is printed first) and is printed whole when the suite ends, headed by its name.
-# TEST_STATION_SERIAL=1, a machine with fewer than 8 CPUs, or only one lane with anything to run, runs them one after
-# another in the order above with their output as it comes.
-# Segfetch runs segfetch.sh's cases under dash and bash at once (site/test/segfetch.test.sh), the same command as the
-# release verify's (lib/verify-items.sh). Every suite asked for runs; the summary names each one's exit code and
-# seconds in the order above, and the script exits 1 when any failed.
-# An interrupt or a timeout (INT, TERM) ends every lane, every process they started, and prints the output so far of
-# the suites that had not ended, marked (interrupted); then exits 130 (INT) or 143 (TERM). The lanes stay in this
-# script's process group, so a group-wide SIGKILL (timeout -s KILL) ends them too; it runs no trap, so the logs of that
-# run stay in the directory printed first.
-# Running at once is safe because the suites share nothing: a case that serves HTTP does so in a namespace of its own
-# (segfetch's TLS case, netns-run.sh for the others) or on a port the system picks (listen 0: segfetch); every
-# temporary directory is a mkdtemp. A test that fixes a port or a path outside its own temporary directory breaks this.
+# test-station.sh [SUITE...] (npm run test:station): bundle, segfetch and site, the same commands as the release kit's verify
+# (tools/release/lib/verify-items.sh). An output is printed whole when its suite ends. TEST_STATION_SERIAL=1 or fewer than 8 CPUs
+# runs them one after another. bundle needs the root's npm ci: package.mjs builds the station with esbuild from the workspaces.
+# The lanes stay in this script's process group, so a group-wide SIGKILL (timeout -s KILL) ends them too.
+# Running at once is safe because the suites share nothing: HTTP is served in a namespace of its own or on a port the system
+# picks, and every temporary directory is a mkdtemp. A test that fixes a port or a path elsewhere breaks this.
 set -uo pipefail
 tools=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 cd "$tools/../apps" || exit

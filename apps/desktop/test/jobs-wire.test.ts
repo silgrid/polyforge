@@ -82,7 +82,6 @@ test('cards project explicit Cells and distinguish empty, partial failure and un
   assert.ok(partial.ok && partial.value && typeof partial.value === 'object' && 'cards' in partial.value);
   assert.deepEqual(partial.value.cards?.map(row => [row.profile, row.project]), [['default', 'polyforge']]);
   assert.deepEqual(partial.value.failures, [{ profile: 'lab', project: 'sandbox', reason: 'pf 读不到 lab' }]);
-  // All unreadable: cards null with the host's error and reasons.
   mock.cards = () => Response.json({ cards: null, error: '无法读取运行工单。', failures: [{ profile: 'lab', reason: 'pf 没答' }] });
   const failed = await ws.call('jobs', { key });
   assert.ok(failed.ok && failed.value && typeof failed.value === 'object' && 'cards' in failed.value);
@@ -123,7 +122,7 @@ test('detail pins the Cell and projects the real watch shape', async t => {
 });
 
 test('cards and watch carry the running step, in-flight model and context usage', () => {
-  // A step's context use in the session's shape (@polyforge/contract ContextUsage).
+  // In the session's shape (@polyforge/contract ContextUsage).
   const context = { usedTokens: 68_600, contextWindow: 272_000, stats: { model: 'gpt-6.1-sol' } };
   assert.deepEqual(jobList({ cards: [{ ...card('lab'), model: 'pi:gpt-6.1-sol:high',
     context: { ...context, asOf: 'ignored' } }], failures: [] }).cards, [
@@ -221,7 +220,7 @@ test('dispatch settings travel through the connected workstation with the select
     ['GET', `/api/polyforge/override?wi=${wi}&profile=lab`, undefined],
     ['POST', '/api/polyforge/override', JSON.stringify({ wi, profile: 'lab', step: 'merge', action: 'skip' })],
   ]);
-  // An unknown field in the change is the contract's own refusal, before anything is sent.
+  // The contract's own refusal, before anything is sent.
   assert.equal((await ws.call('jobOverride', { key, wi, profile: 'lab', step: 'merge',
     change: { action: 'skip', by: 'x' } as unknown as JobDispatchChange })).ok, false);
   mock.override = () => Response.json({ ok: false, outcome: 'refused', error: 'DAEMON-409: skip: step merge already started' }, { status: 409 });
@@ -238,7 +237,6 @@ test('no AIHub · 项目 linked is an empty list, not a failure; an unreadable s
   assert.deepEqual(jobList({ cards: null, unconfigured: true, failures: [] }), { cards: null, unconfigured: true, failures: [] });
   assert.deepEqual(jobList({ cards: null, error: '无法读取工作空间的 AIHub 配置。', failures: [] }),
     { cards: null, error: '无法读取工作空间的 AIHub 配置。', failures: [] });
-  // A lookalike flag is not the host's flag.
   assert.deepEqual(jobList({ cards: null, unconfigured: 'yes', failures: [] }), { cards: null, error: '无法读取工单列表。', failures: [] });
 });
 
@@ -271,7 +269,7 @@ test('a work item\'s detail carries its run notes as the host sent them, or why 
   const note = { id: 'win_a', kind: 'decision', state: 'handled', title: '选了保守做法', body: '理由', evidence: 'go test 0', step: 'build', round: 2,
     notedAt: '2026-12-04T19:15:00Z', markReason: '交接里写明了' };
   const bare = { id: 'win_b', kind: 'risk', state: 'open', title: '注意并发', notedAt: '2026-12-04T19:16:00Z' };
-  // conclusion fields an older host still sends are not carried
+  // Conclusion fields an older host still sends are not carried.
   const read = workRow({ ...item, notes: [{ ...note, resolutionReason: '同意', followupWi: 'wi_F1' }, bare, { ...note, id: 'x' }, { ...note, kind: 'gossip' }, { ...note, notedAt: 'soon' }, { ...note, title: '' },
     { ...note, round: -1, id: 'win_c' }, 'x'] }, false);
   const { round: _round, ...unrounded } = note;
@@ -293,7 +291,7 @@ test('a page of the 工单 list: its rows, the next cursor and what could not be
   assert.throws(() => workListing({ tasks: [] }, false), /主机返回了无效的列表。/);
   assert.throws(() => workListing({ items: [], nextCursor: 'c1' }, false, 'c1'), /主机返回了无效的列表。/);
   assert.throws(() => workListing({ items: [row('wi_1'), row('wi_1')] }, false), /主机返回了重复的记录标识。/);
-  // A later page nothing could read is no page: it fails with the host's reason.
+  // A later page nothing could read fails with the host's reason.
   assert.throws(() => workListing({ items: [], unavailable: 'lab', reason: 'pf 读不到 lab' }, false, 'c1'), /pf 读不到 lab/);
   assert.throws(() => workListing({ items: [], unavailable: '' }, false, 'c1'), /无法读取更多工单。/);
 });

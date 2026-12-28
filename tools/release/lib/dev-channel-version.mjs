@@ -1,8 +1,6 @@
 #!/usr/bin/env node
-// Prints the next development version X.Y.Z-dev.YYYYMMDD.N for BASE DATE: one above the largest N the public dev
-// channel already names for that base and date. A channel that cannot be read (offline, absent) starts at N = 1.
-//   node tools/release/lib/dev-channel-version.mjs BASE YYYYMMDD
-// PF_DEV_CHANNEL_ORIGIN overrides the origin (tests); default https://dl.polyforge.silgrid.ai.
+// dev-channel-version.mjs BASE YYYYMMDD: prints X.Y.Z-dev.YYYYMMDD.N, N one above the largest the public dev channel names for that
+// base and date, or 1 when the channel cannot be read. PF_DEV_CHANNEL_ORIGIN overrides the origin (tests).
 import { parseReleasePayloadVersion } from '../../../packages/contract/src/release-order.mjs';
 
 const ORIGIN = process.env.PF_DEV_CHANNEL_ORIGIN || 'https://dl.polyforge.silgrid.ai';

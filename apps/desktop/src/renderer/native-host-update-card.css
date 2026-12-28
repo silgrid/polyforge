@@ -1,5 +1,5 @@
-/* The last child of the sidebar's list (app-shell.css .shell-session-list): it stays at the list's foot as the list scrolls
-   under it, and its own room at the end lets the last row scroll clear of it. */
+/* The last child of the sidebar's list: it stays at the list's foot as the list scrolls under it, and its own room at the end
+   lets the last row scroll clear of it. */
 .native-host-update-card {
   position: sticky;
   z-index: 1;

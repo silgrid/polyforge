@@ -13,7 +13,6 @@ const noop = () => {};
 const configHome = await mkdtemp(join(tmpdir(), 'station-claude-subagents-config-'));
 process.env.XDG_CONFIG_HOME ??= configHome;
 after(() => rm(configHome, { recursive: true, force: true }));
-// Claude's catalog as probeClaudeCatalog reads it: aliases, each with the model it resolves to.
 const claudeCatalog: Catalog = { models: [
   { id: 'opus', name: 'Claude Opus Fixture', resolvedModel: 'fixture-opus' },
   { id: 'sonnet', name: 'Claude Sonnet Fixture', resolvedModel: 'fixture-sonnet' },
@@ -51,7 +50,7 @@ test('Claude defaults: on, Claude\'s own limit and model; nothing is written und
       { value: 'native', label: '沿用 Claude 默认' }, { value: 'parent', label: '跟随父会话' },
       { value: 'default', label: '主机默认回退链' }] },
   });
-  // Neither catalog is read for a choice that is not the host default chain (a read starts a probe of the harness).
+  // A catalog read starts a probe of the harness, so only the host default chain may cause one.
   assert.deepEqual(reads, { pi: 0, claude: 0 });
   await assert.rejects(readdir(dataRoot), { code: 'ENOENT' });
 });
@@ -71,11 +70,9 @@ test('each Claude save is kept under the claude key and published before it is r
   const parent = await service.write({ harness: 'claude', field: 'model', value: 'parent' }, noop);
   assert.deepEqual(parent.harnesses.claude.model.effective, { kind: 'parent' });
   assert.deepEqual(await published(), { enabled: true, limit: 4, model: 'inherit' });
-  // An empty limit is Claude's own again.
   await service.write({ harness: 'claude', field: 'limit', value: '' }, noop);
   assert.deepEqual(await published(), { enabled: true, limit: null, model: 'inherit' });
   assert.deepEqual(await saved(), { claude: { enabled: true, limit: null, model: 'parent' } });
-  // Pi's settings are untouched by a Claude save, and the other way round.
   await service.write({ harness: 'pi', field: 'limit', value: '3' }, noop);
   assert.deepEqual(await saved(), { claude: { enabled: true, limit: null, model: 'parent' }, pi: { limit: 3 } });
   assert.deepEqual(await published(), { enabled: true, limit: null, model: 'inherit' });
@@ -98,10 +95,8 @@ test('the host default chain resolves to its first Claude model the catalog list
   assert.deepEqual((await published()).model, { model: 'opus', effort: 'xhigh' });
   assert.ok(reads.claude > 0);
   assert.equal(reads.pi, 0);
-  // A resolved model ID counts as listed too.
   await tiers({ default: ['claude:fixture-sonnet'] });
   assert.deepEqual((await service.read(noop)).harnesses.claude.model.effective, { kind: 'chain', model: 'fixture-sonnet', label: 'Claude Sonnet Fixture' });
-  // The chain changes (设置 → Harness → 默认值) to no usable Claude model: a refresh republishes the fallback.
   await tiers({ default: ['claude:gone'] });
   await service.refresh();
   assert.equal((await published()).model, 'inherit');
@@ -109,7 +104,7 @@ test('the host default chain resolves to its first Claude model the catalog list
   await tiers({ default: ['pi:fixture/swift'], strong: ['claude:opus'] });
   assert.deepEqual((await service.read(noop)).harnesses.claude.model.effective,
     { kind: 'fallback', reason: '主机默认回退链里没有 Claude Code 模型，子代理沿用父会话的模型。' });
-  // An older release's tier choice is not converted: it reads as the default, Claude's own.
+  // An older release's tier choice is not converted: it reads as the default.
   await writeFile(join(state, 'subagent-settings.json'), JSON.stringify({ claude: { model: 'tier:strong' } }));
   assert.deepEqual((await service.read(noop)).harnesses.claude.model.effective, { kind: 'native' });
   await assert.rejects(service.write({ harness: 'claude', field: 'model', value: 'tier:strong' }, noop), { httpStatus: 400 });
@@ -119,7 +114,6 @@ test('the host default chain resolves to its first Claude model the catalog list
   await tiers({ default: ['claude:custom-model-id:low'] });
   assert.deepEqual((await noCatalog.read(noop)).harnesses.claude.model.effective,
     { kind: 'chain', model: 'custom-model-id', label: 'custom-model-id', effort: 'low' });
-  // Back to Claude's own choice.
   await service.write({ harness: 'claude', field: 'model', value: 'native' }, noop);
   assert.deepEqual(await published(), { enabled: true, limit: null, model: null });
 });

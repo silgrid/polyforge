@@ -1,4 +1,4 @@
-// carries: packages/execution/src/butler/*, apps/station/src/engine/projects.ts, apps/station/src/engine/routes.ts
+// carries: packages/execution/src/butler/*, packages/execution/src/station/projects.ts, apps/station/src/engine/routes.ts
 
 package test
 
@@ -97,7 +97,6 @@ func readyWakes(t *testing.T, d *v1Daemon) map[string]int {
 	return ready
 }
 
-// An automatic claim starts from one discovery, never an explicit submission.
 func checkReadyWake(t *testing.T, d *v1Daemon, members []string) {
 	t.Helper()
 	ready := readyWakes(t, d)

@@ -3,9 +3,8 @@ import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 
-// A turn reads as one reply: its harness and model head it once, its texts and tool calls follow in the order they
-// happened — live, after it ends and folds, and read back from the history — and a model switched mid-turn shows where
-// it changed.
+// A turn reads as one reply under one head, in the order things happened: live, once folded, and read back from the
+// history. A model switched mid-turn shows where it changed.
 type Row = [string, Record<string, unknown>];
 const key = (n: number) => `00000000-0000-4000-8000-${String(500 + n).padStart(12, '0')}`;
 const user = (text: string) => ({ role: 'user', content: text });
@@ -17,7 +16,7 @@ const thread = (page: Page) => page.getByRole('region', { name: '会话历史' }
 const fold = (page: Page) => thread(page).locator('.session-process-toggle');
 const heads = (page: Page) => thread(page).locator('.session-turn-head');
 
-/** Answers the session's history from `rows()`, read on every request. */
+/** `rows()` is read on every request. */
 async function routeHistory(page: Page, id: string, rows: () => Row[]) {
   await page.route(new RegExp(`/api/sessions/${id}(?:/context)?\\?`), route => route.fulfill({ json: { sessionId: id, context: {
     messages: rows().map(([, row]) => row), entryIds: rows().map(([entry]) => entry), oldestEntryId: rows()[0]?.[0], hasMore: false,
@@ -31,14 +30,14 @@ async function open(page: Page, name: RegExp) {
 
 const emit = async (request: APIRequestContext, id: string, event: object) =>
   expect((await request.post('/__fixture/emit', { data: { id, event } })).ok()).toBe(true);
-/** A message as the host reports it live: naming the row the routed history holds it under. */
+/** The live message names the row the routed history holds it under, as the host's do. */
 const said = async (request: APIRequestContext, id: string, message: object, entryId: string) =>
   emit(request, id, { type: 'message_end', message: { ...message, entryId } });
 /** The rows the next prompts' echoes take in the routed history. */
 const promptRows = async (request: APIRequestContext, id: string, rows: string[]) =>
   expect((await request.post('/__fixture/prompt-rows', { data: { id, rows } })).ok()).toBe(true);
 
-/** Runs a call the way the host reports it: its start, then its end. */
+/** The host reports a call's start, then its end. */
 async function runCall(request: APIRequestContext, id: string, n: number, toolName: string, args: Record<string, unknown>, isError = false) {
   const identity = { toolCallId: `call-${n}`, toolName, toolKey: key(n) };
   await emit(request, id, { type: 'tool_execution_start', ...identity, args });
@@ -87,10 +86,9 @@ test('Pi: one head per turn and texts interleaved with tool cards live, after th
   await runCall(request, 'seed-pi', 3, 'bash', { command: 'pf doctor' });
   const live = ['user:查看工单队列', 'head:pi/glm-5.3', 'say:我先读一下技能说明。', 'tool:读取 skills/polyforge/SKILL.md', 'tool:运行 pf queue',
     'say:连不上（DAEMON-503）', 'tool:运行 pf doctor'];
-  // Running: the turn stays open, in the order it happened, under one head; the at-work line continues it.
+  // While it runs the turn stays open; the at-work line continues it.
   await expect.poll(() => order(page, '查看工单队列', piTexts)).toEqual([...live, 'working']);
   await expect(fold(page)).toHaveCount(0);
-  // The turn before keeps its own head.
   await expect(heads(page)).toHaveText(['pi', 'pi/glm-5.3']);
 
   rows = [...rows, ['u1', user('查看工单队列')], ['a1', reply('我先读一下技能说明。', 'glm-5.3', 'zai')],
@@ -99,7 +97,6 @@ test('Pi: one head per turn and texts interleaved with tool cards live, after th
     ['a3', reply('流式回答完成', 'glm-5.3', 'zai')]];
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi', entryId: 'a3' } })).ok()).toBe(true);
   await expect(page.locator('.session-state')).toHaveText('空闲');
-  // Ended: the process folds under one line between the head and the answer.
   const ended = ['user:查看工单队列', 'fold', 'head:pi/glm-5.3', 'say:流式回答完成'];
   await expect.poll(() => order(page, '查看工单队列', piTexts)).toEqual(ended);
   await expect(fold(page)).toHaveAccessibleName(/^过程详情：\s*2 条消息 · 3 次工具调用$/);
@@ -109,7 +106,6 @@ test('Pi: one head per turn and texts interleaved with tool cards live, after th
   await expect.poll(() => order(page, '查看工单队列', piTexts)).toEqual(opened);
   await expect(heads(page)).toHaveCount(2);
 
-  // Read back from the history after a reload: the same order and the same single head.
   await page.reload();
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Pi 历史/ }).click();
   await expect.poll(() => order(page, '查看工单队列', piTexts)).toEqual(ended);
@@ -129,7 +125,7 @@ test('a model switched mid-turn shows its name where it changed, folded or open,
   await open(page, /^Pi 历史/);
   const say = (text: string) => thread(page).getByRole('article').filter({ hasText: text });
   const marker = (text: string) => say(text).locator('.session-model-switch');
-  // Folded, the answer follows the head directly: it names the model that took over.
+  // Folded, the answer follows the head directly, so the head names the model that took over.
   await expect.poll(() => order(page, '换模型核对', texts)).toEqual(['user:换模型核对', 'fold', 'head:pi/glm-5.3', 'say:kimi 的结论']);
   await expect(marker('kimi 的结论')).toHaveText('改用 kimi-k2');
   await expect(marker('kimi 的结论')).toHaveAttribute('title', 'moonshot / kimi-k2');
@@ -140,7 +136,7 @@ test('a model switched mid-turn shows its name where it changed, folded or open,
   await expect(marker('kimi 的结论')).toHaveCount(0);
   await expect(heads(page)).toHaveText(['pi/glm-5.3']);
 
-  // Live: a reply from another model than the turn's head shows the switch as it arrives.
+  // Live, the switch shows as the reply arrives.
   await page.getByLabel('消息', { exact: true }).fill('再看一次');
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(page.locator('.session-state')).toHaveText('运行中');
@@ -200,12 +196,10 @@ test('every reply keeps 复制 in the row under its text, shown on hover or focu
   });
   await page.mouse.move(1, 1);
 
-  // Folded, the answer keeps its row under it: 复制 and the time.
   await expect(article('两份都核对完了。')).toBeVisible();
   expect(await look('两份都核对完了。')).toMatchObject({ position: 'static' });
   expect((await look('两份都核对完了。')).extra).toBeGreaterThanOrEqual(24);
   await expect(group('两份都核对完了。').locator('time')).toHaveCount(1);
-  // Its 复制 shows on hover or focus, its time always (pi-web, owner 2026-12-03).
   const copyShown = () => group('两份都核对完了。').getByRole('button', { name: '复制', exact: true }).evaluate(node => getComputedStyle(node).opacity);
   await expect.poll(copyShown).toBe('0');
   expect(await group('两份都核对完了。').locator('time').evaluate(node => getComputedStyle(node).opacity)).toBe('1');
@@ -213,7 +207,7 @@ test('every reply keeps 复制 in the row under its text, shown on hover or focu
   await expect.poll(copyShown).toBe('1');
   await page.mouse.move(1, 1);
 
-  // Open, a reply before the answer keeps 复制 in its row under the text, never over it; hidden until hover.
+  // A reply before the answer keeps 复制 in its row under the text, never over it.
   await fold(page).click();
   await page.mouse.move(1, 1);
   await expect.poll(() => look('先读第一份。')).toMatchObject({ position: 'static', opacity: '0', under: true });
@@ -224,7 +218,6 @@ test('every reply keeps 复制 in the row under its text, shown on hover or focu
   await expect.poll(async () => (await look('先读第一份。')).opacity).toBe('1');
   await page.mouse.move(1, 1);
   await expect.poll(async () => (await look('先读第一份。')).opacity).toBe('0');
-  // The keyboard reaches it from the fold line, and it shows while focused.
   await fold(page).focus();
   await page.keyboard.press('Tab');
   const copy = group('先读第一份。').getByRole('button', { name: '复制', exact: true });
@@ -238,7 +231,7 @@ test('every reply keeps 复制 in the row under its text, shown on hover or focu
   await page.mouse.click(1, 1);
   expect((await look('先读第一份。')).opacity).toBe('1');
 
-  // A running turn's replies keep 复制 under their text and no time until it ends; then its answer has the time too.
+  // A running turn's replies show no time until it ends; then only its answer has one.
   await promptRows(request, 'seed-pi', ['u2']);
   await page.getByLabel('消息', { exact: true }).fill('再核对一次');
   await page.getByRole('button', { name: '发送', exact: true }).click();
@@ -257,7 +250,6 @@ test('every reply keeps 复制 in the row under its text, shown on hover or focu
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi', entryId: 'b3' } })).ok()).toBe(true);
   await expect(page.locator('.session-state')).toHaveText('空闲');
   expect(await look('流式回答完成')).toMatchObject({ position: 'static', under: true });
-  // Its 复制 on hover, as every message's (pi-web); the time shows.
   await page.mouse.move(1, 1);
   await expect.poll(() => group('流式回答完成').getByRole('button', { name: '复制', exact: true }).evaluate(node => getComputedStyle(node).opacity)).toBe('0');
   await expect(group('流式回答完成').locator('time')).toHaveCount(1);

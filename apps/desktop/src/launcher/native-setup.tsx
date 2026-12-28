@@ -2,10 +2,10 @@ import '../renderer/workstations.css';
 import type { AddHostDialogProps } from '../renderer/settings/AddHostDialog.tsx';
 import { mountDialog } from './dialog-mount.ts';
 
-/** The SSH target to prefill the dialog with (an offline row's 「管理（SSH）」); without one the dialog starts empty. */
+/** Without a saved target the dialog starts empty. */
 export type NativeSetupInitial = { host?: string; port?: number; user?: string; savedId?: string; repin?: boolean };
 
-/** 「添加远程主机」 passes `add`, which gives the dialog its 「连接已有主机」 tab; a saved host's wizard has none. */
+/** `add` gives the dialog its 「连接已有主机」 tab; a saved host's wizard has none. */
 export async function openNativeSetup(trigger: HTMLButtonElement, initial?: NativeSetupInitial, add?: Pick<AddHostDialogProps, 'hosts' | 'onAdded'>) {
   const { AddHostDialog } = await import('../renderer/settings/AddHostDialog.tsx');
   const dialog = mountDialog(trigger, 'native-setup-dialog');

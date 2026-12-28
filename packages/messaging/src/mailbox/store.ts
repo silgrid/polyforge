@@ -16,7 +16,7 @@ type StatusRecord = { state: MessageState; at?: string; reason?: string };
 type Cached = { messages: Map<string, Message>; states: Map<string, StatusRecord>; notices: Set<string>; retracted: Set<string>;
   givenBack: Set<string>; done: Map<string, string | null> };
 
-/** The committed rows of an append-only JSONL file, none when there is no file. */
+/** None when there is no file. */
 export function readRows<T>(file: string): T[] {
   let data: Buffer;
   try { data = readFileSync(file); }
@@ -179,7 +179,7 @@ export function mailboxStore(state: string) {
     },
     /** Whether an address was once an ordinary session here, as the letters it got say. */
     hadSession(address: LocalAddress) { return [...box(address).messages.values()].some(message => message.toName !== undefined); },
-    /** Every stored message with its box, oldest first in each box. */
+    /** Oldest first in each box. */
     all() {
       return readdirSync(dir).filter(file => file.endsWith('.jsonl')).flatMap(file => {
         const address = decodeURIComponent(file.slice(0, -6));
@@ -187,7 +187,7 @@ export function mailboxStore(state: string) {
       });
     },
     since,
-    /** Closes a letter its session never read once AIHub has it again: only there is it still undelivered. */
+    /** Closed here once AIHub has it again: only there is it still undelivered. */
     giveBack(address: LocalAddress, id: string) {
       const current = box(address);
       append(address, { givenBack: id });
@@ -200,7 +200,7 @@ export function mailboxStore(state: string) {
       append(address, { done: id, last });
       box(address).done.set(id, last);
     },
-    /** Takes a message back: the box lists it no more, and a cursor that names it still finds its place. */
+    /** The box lists it no more, and a cursor that names it still finds its place. */
     retract(address: LocalAddress, id: string) {
       const current = box(address);
       if (!current.messages.has(id) || current.retracted.has(id)) return;

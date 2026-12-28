@@ -60,7 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.util.Locale
 
-/** What the shell shows; the WebView lives under every screen and is visible on Web only. */
+/** The WebView lives under every screen and is visible on Web only. */
 sealed class Screen {
     object Hosts : Screen()
     object Scan : Screen()
@@ -72,7 +72,7 @@ sealed class Screen {
     data class Gate(val message: String) : Screen()
 }
 
-/** The embedded node as the screens show it (no secret; the login link stays in TsNode). */
+/** No secret: the login link stays in TsNode. */
 data class TsView(
     val mode: AppSettings.TsMode = AppSettings.TsMode.EMBEDDED,
     val started: Boolean = false,
@@ -83,7 +83,7 @@ data class TsView(
     val expiry: Tailnet.Expiry = Tailnet.Expiry.None,
     val nodeName: String = "",
     val control: String = "",
-    /** A node identity is stored (logged in once): the node name cannot be changed here. */
+    /** Logged in once: the node name cannot be changed here any more. */
     val hasNode: Boolean = false,
 )
 
@@ -97,60 +97,47 @@ sealed class HostStatus(val label: String) {
 sealed class Dialog {
     data class Revoked(val host: Host, val message: String) : Dialog()
     data class Cleartext(val origin: String, val key: String) : Dialog()
-    /** 「⋯ › 改名…」: the user's own name for the host. */
     data class Rename(val host: Host) : Dialog()
     data class Remove(val host: Host) : Dialog()
-    /** 设置 → 主机证书 → 「移除信任」: the host's pinned certificate (PinnedCa) goes, the host stays. */
     data class ForgetTrust(val host: Host) : Dialog()
     object TsLogout : Dialog()
 }
 
-/** Compose state of the shell (MainActivity owns it; configChanges keep the activity, so no ViewModel). */
+/** MainActivity owns it; configChanges keep the activity, so no ViewModel. */
 class UiModel {
     var screen by mutableStateOf<Screen>(Screen.Hosts)
     var hosts by mutableStateOf<List<Host>>(emptyList())
     var status by mutableStateOf<Map<String, HostStatus>>(emptyMap())
     var notice by mutableStateOf<String?>(null)
     var dialog by mutableStateOf<Dialog?>(null)
-    /** Web screen: the host being opened or shown, and what covers the page. */
     var webHost by mutableStateOf<Host?>(null)
-    /** ANDLOAD: the native loading screen from the tap to the page's first screen (PageLoad's view), null when none. */
     var loading by mutableStateOf<PageLoad.View?>(null)
     var webError by mutableStateOf<String?>(null)
     var webErrorTitle by mutableStateOf("主机页面打不开")
     var webBanner by mutableStateOf<String?>(null)
-    /**
-     * AND4: a recovery runs (ConnectionWatch). The loading screen says so; a loaded page shows it in its own
-     * connection bar (CONN-BAR: MainActivity reports it through the bridge), the shell draws no bar over it.
-     */
+    /** The loading screen says a recovery runs; a loaded page shows it in its own connection bar, the shell draws none. */
     var reconnecting by mutableStateOf(false)
-    /** Confirm / Manual screens: a pairing in flight, or why it failed. */
     var pairBusy by mutableStateOf(false)
     var pairError by mutableStateOf<String?>(null)
     var scanError by mutableStateOf<String?>(null)
-    /** The scanned code was the host's own address (owner 2026-12-03): a hint, not an error. */
+    /** The scanned code was the host's own address: a hint, not an error. */
     var scanHostUrl by mutableStateOf<String?>(null)
     var themeSource by mutableStateOf("system")
-    /** The page's canvas with it (setThemeSource, opaque ARGB): behind the system bars while the page shows; null when none. */
+    /** The page's canvas (opaque ARGB) behind the system bars while the page shows; null when none. */
     var pageCanvas by mutableStateOf<Int?>(null)
-    /** What pads the WebView's bottom: less for a page that makes room itself (onBottomInset and onKeyboard, PageEdge). */
+    /** Less than ALL for a page that makes room itself (PageEdge). */
     var webBottom by mutableStateOf(WebBottom.ALL)
-    /** One host, the page had nothing to close: 「再按一次返回键回到桌面」 with a way to the host list. */
     var exitHint by mutableStateOf(false)
-    /** M-BRIDGE: a file saved into 「下载」 (with 「打开」), or why a save the page did not start failed; about 8 s. */
     var savedHint by mutableStateOf<SavedHint?>(null)
-    /** The embedded node; what the Web screen / the pairing waits for (login, approval), a logout in flight. */
     var ts by mutableStateOf(TsView())
     var webGate by mutableStateOf<Tailnet.Gate?>(null)
     var pairGate by mutableStateOf<Tailnet.Gate?>(null)
     var tsBusy by mutableStateOf(false)
     var licenses by mutableStateOf<List<Licenses.Item>?>(null)
     var licenseOpen by mutableStateOf<Licenses.Item?>(null)
-    /** 设置 → 后台 (AND4). */
     var bgMinutes by mutableStateOf(BackgroundPolicy.DEFAULT_MINUTES)
     var keepAlive by mutableStateOf(false)
     var notificationsDenied by mutableStateOf(false)
-    /** 设置 → 告警通知. */
     var alertsOn by mutableStateOf(true)
     var alertsMuteUntil by mutableStateOf(0L)
     /** Debug previews (screenshots): the scanner's frame over an empty camera area. */
@@ -166,10 +153,8 @@ interface Actions {
     fun settings()
     fun hosts()
     fun askRename(host: Host)
-    /** Gives the host the name the user typed; an empty one goes back to its address. */
     fun rename(host: Host, name: String)
     fun askRemove(host: Host)
-    /** 「⋯ › 刷新状态」: look at that host again now (ANDSTATUS). */
     fun refreshStatus(host: Host)
     fun remove(host: Host)
     fun askForgetTrust(host: Host)
@@ -192,44 +177,36 @@ interface Actions {
     fun setControl(url: String)
     fun setKeepAlive(on: Boolean)
     fun setBgMinutes(minutes: Int)
-    /** 设置 → 告警通知: on or off. */
     fun setAlerts(on: Boolean)
-    /** 静音 `minutes` from now; 0 ends the mute. */
+    /** From now; 0 ends the mute. */
     fun muteAlerts(minutes: Int)
-    /** The notification permission (Android 13+), asked from the alerts row. */
     fun allowNotifications()
     fun copyDiagnostics()
     fun licenses()
-    /** M-BRIDGE: 「打开」 on the saved hint (ACTION_VIEW of the file). */
     fun openSaved()
 }
 
-/** The saved hint's line; `uri` (with `mime`) when 「打开」 opens a file, `serial` restarts its 8 s. */
+/** `serial` restarts the hint's 8 s. */
 data class SavedHint(val text: String, val uri: android.net.Uri? = null, val mime: String = "", val serial: Long = System.nanoTime())
 
-/** Under the manual pairing's key field: where the key shows on the host's page (its 设置 › 主机 › 此主机). */
 const val HOST_KEY_WHERE = "主机密钥在电脑上主机页「设置 › 主机 › 此主机」里。也可以改用扫码，更省事。"
 const val CLEARTEXT_WARNING = "明文连接：主机密钥、设备凭据和登录 Cookie 在网络上可被看到，只在可信网络使用。"
 const val PINNED_CA_NOTE = "这些主机用它们自己签发的 HTTPS 证书（直连地址）。配对时已按二维码里的指纹核对，只对各自的主机信任，其他地址不受影响。"
 
-/** The pairing screen's line for a QR code with a certificate pin (PinnedCa). */
 fun pinnedNotice(pin: String) = "这台主机用它自己签发的 HTTPS 证书。添加时会核对二维码里的证书指纹（" +
     (PinnedCa.displayPin(pin)?.let(::shortFingerprint) ?: "?") + "），只对这台主机信任。"
 
-/** The first 8 bytes of a fingerprint and an ellipsis: enough to compare with the host's settings page at a glance. */
+/** Enough to compare with the host's settings page at a glance. */
 fun shortFingerprint(display: String) = display.split(':').take(8).joinToString(":") + "…"
 
 const val HOST_URL_HINT = "这是主机网址。请在主机页「对外访问 → 手机」里点「添加手机」生成配对码"
 
-/** How a host is reached, as its card says it. */
 fun connectionMode(origin: String, mode: AppSettings.TsMode): String = when {
     Origins.isTailnet(origin) && mode == AppSettings.TsMode.EMBEDDED -> "内置 Tailscale"
     Origins.isTailnet(origin) -> "Tailscale App"
     origin.startsWith("https://") -> "直连 · HTTPS"
     else -> "直连"
 }
-
-// ================================================================ host list
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -310,7 +287,6 @@ private fun HostCard(h: Host, m: UiModel, a: Actions) {
     }
 }
 
-/** 「内置 Tailscale」 (plan §2.7.5: the product name is never the app's): state with the one action it needs. */
 @Composable
 fun TsCard(m: UiModel, a: Actions) {
     val p = LocalPf.current
@@ -343,8 +319,6 @@ fun TsCard(m: UiModel, a: Actions) {
     }
 }
 
-// ================================================================ Tailscale gates
-
 private data class GateLook(val icon: ImageVector, val tone: Tone, val title: String)
 
 private fun gateLook(g: Tailnet.Gate): GateLook = when (g) {
@@ -354,7 +328,6 @@ private fun gateLook(g: Tailnet.Gate): GateLook = when (g) {
     else -> GateLook(Symbols.Hub, Tone.Neutral, "正在连接 Tailscale")
 }
 
-/** What the embedded node waits for, full screen (Web) with its action. */
 @Composable
 fun TsGateScreen(g: Tailnet.Gate, host: Host?, a: Actions, retry: () -> Unit) {
     val look = gateLook(g)
@@ -375,7 +348,7 @@ fun TsGateScreen(g: Tailnet.Gate, host: Host?, a: Actions, retry: () -> Unit) {
     }
 }
 
-/** The same, compact, inside the confirm page (pairing a tailnet host). */
+/** The same, compact, inside the confirm page. */
 @Composable
 fun TsGateCard(g: Tailnet.Gate, a: Actions, retry: () -> Unit) {
     val p = LocalPf.current
@@ -398,8 +371,6 @@ fun TsGateCard(g: Tailnet.Gate, a: Actions, retry: () -> Unit) {
         }
     }
 }
-
-// ================================================================ adding a host
 
 @Composable
 fun ConfirmScreen(m: UiModel, a: Actions, link: Origins.PairingLink) {
@@ -489,8 +460,6 @@ fun ManualScreen(m: UiModel, a: Actions) {
         }
     }
 }
-
-// ================================================================ settings
 
 @Composable
 fun SettingsScreen(m: UiModel, a: Actions, settings: AppSettings, webViewVersion: String) {
@@ -615,10 +584,6 @@ fun SettingsScreen(m: UiModel, a: Actions, settings: AppSettings, webViewVersion
     }
 }
 
-/**
- * 设置 → 告警通知: the paired hosts' alerts (主机失联, 模型限流) as notifications on this phone, muted for a while or off.
- * The app reads them while it runs; in the background only with 「后台保持连接」.
- */
 @Composable
 fun AlertsCard(m: UiModel, a: Actions) {
     val p = LocalPf.current
@@ -648,7 +613,6 @@ fun AlertsCard(m: UiModel, a: Actions) {
     }
 }
 
-/** 「HH:mm」 today, 「明天 HH:mm」 otherwise (the phone's time zone). */
 fun muteUntilText(until: Long): String {
     val c = java.util.Calendar.getInstance().apply { timeInMillis = until }
     val today = java.util.Calendar.getInstance()
@@ -656,7 +620,6 @@ fun muteUntilText(until: Long): String {
     return if (c.get(java.util.Calendar.DAY_OF_YEAR) == today.get(java.util.Calendar.DAY_OF_YEAR) && c.get(java.util.Calendar.YEAR) == today.get(java.util.Calendar.YEAR)) hm else "明天 $hm"
 }
 
-/** 设置 → 后台 (AND4): 「后台保持连接」 and, for the embedded node, the close delay. */
 @Composable
 fun BackgroundCard(m: UiModel, a: Actions) {
     val p = LocalPf.current
@@ -702,7 +665,6 @@ private fun Stepper(label: String, enabled: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** 设置 → 开源许可: every Go module in tsbridge.aar and every Maven module in the APK, with the license text. */
 @Composable
 fun LicensesScreen(m: UiModel, a: Actions) {
     val p = LocalPf.current
@@ -747,9 +709,6 @@ fun GateScreen(message: String, a: Actions) {
     }
 }
 
-// ================================================================ over the page
-
-/** What covers the WebView while a host is being opened, waits for Tailscale, or failed for good. */
 @Composable
 fun WebOverlay(m: UiModel, a: Actions) {
     val p = LocalPf.current
@@ -772,11 +731,7 @@ fun WebOverlay(m: UiModel, a: Actions) {
     }
 }
 
-/**
- * ANDLOAD: the native loading screen from the tap to the page's first screen — the steps (done with their time, the
- * active one with what it waits for: bytes received and speed while the page downloads), the seconds waited, why a slow
- * first open takes long, and the way back to the host list at any time. Never a blank WebView meanwhile.
- */
+/** Shown from the tap to the page's first screen, never a blank WebView meanwhile. */
 @Composable
 fun PageLoadingScreen(m: UiModel, v: PageLoad.View, a: Actions) {
     val p = LocalPf.current
@@ -849,7 +804,6 @@ fun ExitHint(m: UiModel, a: Actions) {
     }
 }
 
-/** M-BRIDGE (design: client-phone-file-download-android): 「已存到「下载」 · <name>」 and 「打开」 at the foot, about 8 s. */
 @Composable
 fun SavedHint(m: UiModel, a: Actions) {
     val hint = m.savedHint ?: return
@@ -881,8 +835,6 @@ fun WebBanner(m: UiModel) {
         Notice(text, Tone.Amber, Symbols.Warning, desc = "web-banner", modifier = Modifier.padding(8.dp)) { PfLink("知道了", { m.webBanner = null }, color = LocalPf.current.amber) }
     }
 }
-
-// ================================================================ dialogs
 
 @Composable
 private fun PfDialog(icon: ImageVector, tone: Tone, title: String, onDismiss: () -> Unit, confirm: @Composable () -> Unit,

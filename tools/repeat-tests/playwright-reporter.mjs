@@ -1,6 +1,5 @@
-// playwright-reporter.mjs: writes the tests to run, each finished one, and the moment the first one starts, to
-// REPEAT_TESTS_EVENTS as it happens: repeat.mjs counts the runs of a Playwright it stops at the deadline, names those that
-// finished none, and leaves the page's build out of the time.
+// Written to REPEAT_TESTS_EVENTS as it happens: repeat.mjs stops a Playwright at the deadline and still counts its runs, names
+// the tests that finished none, and leaves the page's build out of the time (the first test's start).
 import { appendFileSync } from 'node:fs';
 import { relative } from 'node:path';
 

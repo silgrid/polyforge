@@ -1,4 +1,3 @@
-/* 添加工作空间: the directory tree, its row actions, inline editor/confirm and Settings' init results. */
 .desktop-dialog.workspace-add { --workspace-add-tap: 0px; --wa-button-height: 0px; --wa-dir-height: 32px; --wa-list-height: 260px; --wa-list-pad: 4px 6px; --wa-dir-radius: var(--r8); --wa-dir-pad: 6px 10px;
   --wa-dialog-width: min(620px, calc(100% - 24px)); --wa-hint-basis: 190px; --wa-actions-width: auto; --wa-footer-pb: 8px; width: var(--wa-dialog-width); }
 .workspace-add code, .workspace-init-results code { overflow-wrap: anywhere; }

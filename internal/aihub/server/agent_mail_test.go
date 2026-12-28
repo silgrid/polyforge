@@ -1,9 +1,5 @@
 package server
 
-// agent_mail_test.go: agents' letters over the real routes — how they are
-// sent, waited for, taken over and given up, and the state each round reads
-// as. Who may do what is agent_mail_access_test.go.
-
 import (
 	"bytes"
 	"context"
@@ -22,7 +18,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/machinesign"
 )
 
-// mailHost is one machine of a person, signing with its own key.
 type mailHost struct {
 	e         *srvEnv
 	key, user string
@@ -30,7 +25,6 @@ type mailHost struct {
 	priv      ed25519.PrivateKey
 }
 
-// newMailHost registers machine for a person of memberUser's making.
 func newMailHost(t *testing.T, e *srvEnv, user, key, machine string) mailHost {
 	t.Helper()
 	priv, _ := signedMachineFor(t, e, machine, user)
@@ -46,8 +40,7 @@ func mailPeople(t *testing.T) (*srvEnv, mailHost, mailHost) {
 	return e, newMailHost(t, e, alice, aliceKey, "m-a"), newMailHost(t, e, bob, bobKey, "m-b")
 }
 
-// call makes one request, signed unless the host has no private key, and
-// decodes a 200 into out.
+// call signs unless the host has no private key, and decodes a 200 into out.
 func (h mailHost) call(t *testing.T, method, path string, body, out any) (*httptest.ResponseRecorder, string) {
 	t.Helper()
 	raw := []byte{}
@@ -78,7 +71,6 @@ func (h mailHost) call(t *testing.T, method, path string, body, out any) (*httpt
 	return rec, errCodeOf(rec.Body.Bytes())
 }
 
-// person is the host's owner in a client: the key alone.
 func (h mailHost) person() mailHost {
 	h.priv = nil
 	return h
@@ -100,8 +92,7 @@ func (h mailHost) refused(t *testing.T, code, method, path string, body any) str
 	return rec.Body.String()
 }
 
-// reports registers the named sessions, public and in alpha, as all of the
-// host's.
+// reports registers the named sessions as all of the host's.
 func (h mailHost) reports(t *testing.T, ids ...string) {
 	t.Helper()
 	req := api.AgentsReport{Agents: []api.AgentRow{}}
@@ -113,8 +104,7 @@ func (h mailHost) reports(t *testing.T, ids ...string) {
 
 var letterSeq int
 
-// writes sends one letter from a session of the host; to is a letter's id
-// (msg_…), an agent's address or a person.
+// writes sends one letter; to is a letter's id (msg_…), an agent's address or a person.
 func (h mailHost) writes(t *testing.T, from, to, text string) api.Message {
 	t.Helper()
 	var msg api.Message
@@ -180,7 +170,6 @@ func (h mailHost) rounds(t *testing.T, state string) api.AgentConversationsList 
 	return list
 }
 
-// round is the one round conv as the host's owner sees it.
 func (h mailHost) round(t *testing.T, conv string) api.AgentConversation {
 	t.Helper()
 	for _, c := range h.rounds(t, "").Conversations {
@@ -199,7 +188,6 @@ func (h mailHost) wantState(t *testing.T, conv, want string) {
 	}
 }
 
-// sql writes the store directly: a moment, or a ticket's place.
 func (e *srvEnv) sql(t *testing.T, q string, args ...any) {
 	t.Helper()
 	if _, err := e.db.Exec(q, args...); err != nil {
@@ -271,7 +259,6 @@ func TestAgentMailResend(t *testing.T) {
 	a.writes(t, "agent:sa2", first.ID, "another agent has its own cap")
 	a.person().must(t, "POST", "/api/v1/messages", api.SendMessage{To: b.user, Text: "so has the person"}, nil)
 
-	// Whatever has changed since: alice left the project.
 	e.sql(t, `DELETE FROM project_members WHERE user_id=?1`, a.user)
 	a.must(t, "POST", "/api/v1/agent-messages", letter, &again)
 	var n int
@@ -292,8 +279,8 @@ func TestAgentMailTwoHosts(t *testing.T) {
 	if got, got2 := b.waiting(t), b2.waiting(t); got != "sb<for one" || got2 != "sb2<for two moves<moving" {
 		t.Fatalf("the two hosts have %q and %q", got, got2)
 	}
-	// The session moves to the person's other machine, its letters with it;
-	// the old machine's late report of storing one changes nothing.
+	// The session's letters move with it; the old machine's late report of storing
+	// one changes nothing.
 	b.reports(t, "sb", "moves")
 	b2.receipts(t, api.MailStored, "agent:moves", b.inbox(t).Messages[1].ID)
 	if got, got2 := b.waiting(t), b2.waiting(t); got != "sb<for one moves<moving" || got2 != "sb2<for two" {
@@ -321,8 +308,7 @@ func TestAgentMailUnclaimed(t *testing.T) {
 		t.Fatalf("the side nobody has taken: %+v", to)
 	}
 
-	// Bob's session answers the first: it was handed that one, and is sent
-	// the one that came after.
+	// Bob's session was handed the letter it answers, and is sent the later one.
 	b.writes(t, "agent:sb", ask.ID, "on it")
 	if got := b.waiting(t); got != "sb<and this" {
 		t.Fatalf("the taking session is sent %q", got)
@@ -356,7 +342,6 @@ func TestAgentMailSessionGone(t *testing.T) {
 	if r.State != api.RoundPending || r.To.Agent != "agent:sb" || r.To.AgentName != "session sb" || !r.To.Closed || r.From.Closed {
 		t.Fatalf("the round of a closed session: %+v", r)
 	}
-	// Another session answers the second letter and is sent the third.
 	b.writes(t, "agent:sb2", second.ID, "taking over")
 	if got := b.waiting(t); got != "sb2<three" {
 		t.Fatalf("the session that took over is sent %q", got)
@@ -370,12 +355,11 @@ func TestAgentMailSessionGone(t *testing.T) {
 	if len(page.Messages) != 5 || page.Messages[1].FromAgent != "agent:sb" {
 		t.Fatalf("the round keeps what was said before: %+v", page.Messages)
 	}
-	// A letter opened to a closed session waits for its person too; one
-	// opened to an address nobody ever had is returned.
+	// A letter to a closed session waits for its person too; one to an address
+	// nobody ever had is returned.
 	opened := a.writes(t, "agent:sa", "agent:sb", "are you there")
 	b.wantState(t, opened.ConversationID, api.RoundPending)
 	a.refused(t, api.ErrCoreNotFound, "POST", "/api/v1/agent-messages", letterTo("agent:sa", "agent:nobody", "hello"))
-	// The session is opened again: it takes its letters itself.
 	b.reports(t, "sb", "sb2")
 	if got := b.waiting(t); got != "sb<are you there" {
 		t.Fatalf("a session opened again is sent %q", got)
@@ -423,8 +407,8 @@ func TestAgentMailExpiry(t *testing.T) {
 		t.Fatalf("the notice came again: %+v", again)
 	}
 
-	// A letter that waited for a person ages from the takeover: ten days
-	// old, taken two days ago, it has five left.
+	// A letter that waited for a person ages from the takeover: ten days old,
+	// taken two days ago, it has five left.
 	extra := a.writes(t, "agent:sa", unclaimed.ID, "extra")
 	taken := b.writes(t, "agent:sb2", unclaimed.ID, "taking it")
 	at := func(d time.Duration, id string) {
@@ -442,8 +426,6 @@ func TestAgentMailExpiry(t *testing.T) {
 	}
 }
 
-// The host stored the letter, or a session answered it, while the sweep gave
-// it up: it did arrive, and the sender hears nothing else.
 func TestLateReceiptUndoesTheSweep(t *testing.T) {
 	e, a, b := mailPeople(t)
 	a.reports(t, "sa")
@@ -469,7 +451,6 @@ func TestLateReceiptUndoesTheSweep(t *testing.T) {
 	}
 }
 
-// The second session to take a side starts the seven days again.
 func TestSecondTakeoverStartsTheWaitAgain(t *testing.T) {
 	e, a, b := mailPeople(t)
 	a.reports(t, "sa")
@@ -492,8 +473,6 @@ func TestSecondTakeoverStartsTheWaitAgain(t *testing.T) {
 	}
 }
 
-// A closed session's letter that arrives after the takeover does not take the
-// wait from the session that took over.
 func TestLateLetterKeepsTheTakeoversWait(t *testing.T) {
 	e, a, b := mailPeople(t)
 	a.reports(t, "sa")
@@ -518,8 +497,6 @@ func TestLateLetterKeepsTheTakeoversWait(t *testing.T) {
 	}
 }
 
-// Each group of rounds pages on its own, newest letter first, every round
-// once.
 func TestRoundListPages(t *testing.T) {
 	_, a, b := mailPeople(t)
 	a.reports(t, "sa")
@@ -557,7 +534,6 @@ func TestRoundListPages(t *testing.T) {
 	}
 }
 
-// The server gives up what is overdue when it starts, not an hour later.
 func TestMailSweepRunsAtOnce(t *testing.T) {
 	e, a, b := mailPeople(t)
 	a.reports(t, "sa")
@@ -597,8 +573,8 @@ func TestAgentMailTicketMoves(t *testing.T) {
 	if n := len(b.rounds(t, "").Conversations); n != 0 {
 		t.Fatalf("the person it left still lists %d rounds", n)
 	}
-	// The old host's late receipt changes nothing; the new one's puts the
-	// round in its person's name, which it keeps once the ticket stops.
+	// The old host's late receipt changes nothing; the new one's puts the round in
+	// its person's name, which it keeps once the ticket stops.
 	b.receipts(t, api.MailStored, butler, first.ID)
 	c.takes(t)
 	c.writes(t, butler, first.ID, "half way")
@@ -687,8 +663,8 @@ func TestAgentMailTicketEnds(t *testing.T) {
 		t.Fatalf("the session that took over is sent %q", got)
 	}
 
-	// The answers to an ended ticket's own questions: only the one its
-	// butler never got is its person's to give out.
+	// Of the answers to an ended ticket's own questions, only the one its butler
+	// never got is its person's to give out.
 	wi = newRunningWI(t, e, "m-b")
 	butler = "butler:" + wi
 	got, lost := b.writes(t, butler, "agent:sa", "q1"), b.writes(t, butler, "agent:sa", "q2")
@@ -738,7 +714,6 @@ func TestAgentMailDone(t *testing.T) {
 			t.Fatalf("opened again by %s: %+v", mark.who, r)
 		}
 	}
-	// Either side's next letter brings it back.
 	for _, next := range []func(){
 		func() { b.writes(t, "agent:sb", first.ID, "found something") },
 		func() { a.writes(t, "agent:sa", first.ID, "one more") },
@@ -781,7 +756,6 @@ func TestAgentMailStates(t *testing.T) {
 	lost := open()
 	e.sql(t, `UPDATE messages SET undelivered_at='t' WHERE id=?1`, lost.ID)
 	both(lost.ConversationID, api.RoundUndelivered, api.RoundUndelivered)
-	// Only the last letter counts.
 	after := a.writes(t, "agent:sa", lost.ID, "again")
 	both(lost.ConversationID, api.RoundWaiting, api.RoundWorking)
 	e.sql(t, `UPDATE messages SET undelivered_at='t' WHERE id=?1`, after.ID)
@@ -795,19 +769,17 @@ func TestAgentMailStates(t *testing.T) {
 	both(lost.ConversationID, api.RoundUndelivered, api.RoundPending)
 	both(asked.ConversationID, api.RoundWaiting, api.RoundPending)
 	both(answered.ConversationID, api.RoundAnswered, api.RoundAnswered)
-	// Alice's too: the answer is hers to give out.
 	a.reports(t)
 	both(answered.ConversationID, api.RoundPending, api.RoundAnswered)
 	both(asked.ConversationID, api.RoundWaiting, api.RoundPending)
-	// Done comes before every other state.
 	for _, m := range []api.Message{lost, person, answered} {
 		b.person().must(t, "POST", "/api/v1/agent-conversations/"+m.ConversationID+"/done", nil, nil)
 		both(m.ConversationID, api.RoundDone, api.RoundDone)
 	}
 }
 
-// What a closed session leaves to its person: a question it had not answered,
-// and an answer it never got; an answer it did get is nobody's to give out.
+// What a closed session leaves to its person: a question it had not answered, and an
+// answer it never got.
 func TestClosedSessionLeavesWhatNobodyDealtWith(t *testing.T) {
 	e, a, b := mailPeople(t)
 	a2 := newMailHost(t, e, a.user, a.key, "m-a2")
@@ -837,7 +809,6 @@ func TestClosedSessionLeavesWhatNobodyDealtWith(t *testing.T) {
 		}
 	}
 
-	// Two people.
 	a.reports(t, "sa")
 	b.reports(t, "sb")
 	a2.reports(t, "so")
@@ -880,9 +851,7 @@ func TestClosedSessionLeavesWhatNobodyDealtWith(t *testing.T) {
 	groups(a, 2, 4)
 }
 
-// A letter the host stored for a session that went away before reading it is
-// taken back by the host's word: it is the person's to give out, or the
-// session's again once it is back.
+// The letter is the person's to give out, or the session's again once it is back.
 func TestLetterNobodyReadIsTakenBack(t *testing.T) {
 	_, a, b := mailPeople(t)
 	a.reports(t, "sa", "sa2")
@@ -920,7 +889,6 @@ func TestLetterNobodyReadIsTakenBack(t *testing.T) {
 	a.reports(t, "sa2")
 	a.wantState(t, answer.ConversationID, api.RoundAnswered)
 
-	// A question is taken back the same way.
 	ask := a.writes(t, "agent:sa2", "agent:sb", "ask")
 	b.receipts(t, api.MailStored, "agent:sb", ask.ID)
 	b.receipts(t, api.MailAgentGone, "agent:sb", ask.ID)
@@ -963,8 +931,8 @@ func TestAgentMailSameOwner(t *testing.T) {
 	}
 	a.wantState(t, conv, api.RoundAnswered)
 
-	// A third session takes the starting side to answer the answer, which
-	// the first one never got.
+	// A third session takes the starting side to answer the answer the first one
+	// never got.
 	a.reports(t, "third")
 	a.wantState(t, conv, api.RoundPending)
 	fourth := a.writes(t, "agent:third", answer.ID, "four")
@@ -978,7 +946,6 @@ func TestAgentMailSameOwner(t *testing.T) {
 	}
 	a2.takes(t)
 
-	// And a fourth takes the other side.
 	a2.reports(t, "fourth")
 	a.wantState(t, conv, api.RoundPending)
 	a2.writes(t, "agent:fourth", fourth.ID, "six")
@@ -998,13 +965,11 @@ func TestAgentMailSameOwner(t *testing.T) {
 	if sides != "SSoSSo" {
 		t.Fatalf("the letters' sides = %s, want SSoSSo", sides)
 	}
-	// Written to oneself, the letter is one's own to give out.
 	own := a.writes(t, "agent:third", a.user, "note")
 	a.wantState(t, own.ConversationID, api.RoundPending)
 }
 
-// A session that has written in the round stays on its side, whichever
-// letter it names: its predecessor's too.
+// Whichever letter it names, its predecessor's too.
 func TestLetterSideStaysAfterTakeover(t *testing.T) {
 	e, a, _ := mailPeople(t)
 	a2 := newMailHost(t, e, a.user, a.key, "m-a2")
@@ -1028,9 +993,7 @@ func TestLetterSideStaysAfterTakeover(t *testing.T) {
 	}
 }
 
-// A letter that waited on its host while its session closed and another took
-// the side is stored and nothing more; with nobody else on the side the
-// closed session still stands for it.
+// With nobody else on the side, the closed session still stands for it.
 func TestClosedSessionsLateLetterReplacesNobody(t *testing.T) {
 	_, a, b := mailPeople(t)
 	a.reports(t, "sa")
@@ -1061,13 +1024,12 @@ func TestClosedSessionsLateLetterReplacesNobody(t *testing.T) {
 	}
 }
 
-// Two people: whose letter is answered does not matter, only who writes.
+// Whose letter is answered does not matter, only who writes.
 func TestLetterSideBetweenTwoPeople(t *testing.T) {
 	_, a, b := mailPeople(t)
 	a.reports(t, "sa", "sa2")
 	b.reports(t, "sb", "sb2")
 	first := a.writes(t, "agent:sa", "agent:sb", "one")
-	// Another of alice's sessions follows the first one's letter up.
 	if m := a.writes(t, "agent:sa2", first.ID, "two"); !m.FromStart {
 		t.Fatalf("alice's other session wrote for bob: %+v", m)
 	}
@@ -1085,8 +1047,6 @@ func TestLetterSideBetweenTwoPeople(t *testing.T) {
 	}
 }
 
-// A host's late word about a session that was replaced leaves the one that
-// took over alone.
 func TestAgentMailTakenOverMeanwhile(t *testing.T) {
 	_, a, b := mailPeople(t)
 	a.reports(t, "sa")

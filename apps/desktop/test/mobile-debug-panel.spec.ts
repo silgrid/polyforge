@@ -1,7 +1,6 @@
-// carries: packages/ui/src/host/debug/*, apps/desktop/src/renderer/App.tsx (its wiring), apps/desktop/src/shared/page-debug*, apps/desktop/src/renderer/settings/nav.tsx
-// The 调试 panel on a phone: its column geometry runs at each width, the state-only saved-panel case at 390. No icon in the top bar; 设置 › 主机 › 调试 shows the same panel in one
-// column, without 主机资源 (a desktop's only), and going there writes no client state (it is not remembered as the page
-// to open on); a desktop's saved 调试 side panel is no panel at a phone's width.
+// carries: packages/ui/src/host/debug/*, apps/desktop/src/renderer/App.tsx, packages/ui/src/kit/page-debug.ts, apps/desktop/src/renderer/settings/nav.tsx
+// On a phone the panel is only in 设置 › 主机 › 调试, without 主机资源. Going there writes no client state: it is not remembered
+// as the page to open on. A desktop's saved 调试 side panel is no panel at a phone's width.
 import { expect, test } from '@playwright/test';
 import type { Page, Request } from '@playwright/test';
 import { signIn } from './page-fixture.ts';

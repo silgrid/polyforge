@@ -7,16 +7,15 @@ import { parseProcStat } from './proc/index.ts';
 
 export const ConfigLockSuffix = '.wlock';
 
-/** The holder record inside a lock directory: one line `<pid> <starttime> <boot id>`. */
+/** In a lock directory, one line: `<pid> <starttime> <boot id>`. */
 export const LockOwnerFile = 'owner';
 
-/** A takeover's marker inside a stale lock: only the breaker whose mkdir made it may remove the lock. */
+/** Inside a stale lock: only the breaker whose mkdir made it may remove the lock. */
 const BreakMarker = 'break';
 
 /**
- * How long a lock directory without a readable holder record (or a break
- * marker) may stand before it counts as left by a crash: the holder writes
- * its record right after its mkdir, so only a dead process stays there.
+ * How long a lock directory without a readable holder record (or a break marker) may stand before it counts as left by
+ * a crash: the holder writes its record right after its mkdir, so only a dead process stays there.
  */
 export const OwnerlessGraceMs = 10_000;
 
@@ -28,10 +27,8 @@ export function writeLockDir(path: string): string {
 }
 
 /**
- * Who holds a lock: the holder's pid, its start time as the kernel records
- * it (/proc/<pid>/stat field 22, clock ticks since boot, decimal text) and
- * the boot id (/proc/sys/kernel/random/boot_id). "" = unreadable on this
- * system (no /proc): liveness then rests on the pid alone.
+ * `starttime` is /proc/<pid>/stat field 22 (clock ticks since boot, decimal text), `boot`
+ * /proc/sys/kernel/random/boot_id. "" = unreadable on this system (no /proc): liveness then rests on the pid alone.
  */
 export interface LockHolder {
   pid: number;
@@ -39,7 +36,7 @@ export interface LockHolder {
   boot: string;
 }
 
-/** One /proc/<pid>/stat read: its state (field 3) and starttime (field 22); null = no such process (or no /proc). */
+/** null = no such process (or no /proc). */
 function procStat(pid: number): { state: string; start: string } | null {
   let s: string;
   try {
@@ -54,7 +51,7 @@ function procStat(pid: number): { state: string; start: string } | null {
 
 let bootCache: string | undefined;
 
-/** This boot's id ("" without /proc). */
+/** "" without /proc. */
 function bootId(): string {
   if (bootCache === undefined) {
     try {
@@ -66,12 +63,10 @@ function bootId(): string {
   return bootCache;
 }
 
-/** Whether this system has a /proc to judge pids by. */
 function hasProc(): boolean {
   return procStat(process.pid) !== null;
 }
 
-/** selfHolder answers this process as a lock holder. */
 export function selfHolder(): LockHolder {
   return { pid: process.pid, starttime: procStat(process.pid)?.start ?? '', boot: bootId() };
 }
@@ -84,11 +79,7 @@ function sameHolder(a: LockHolder, b: LockHolder): boolean {
   return a.pid === b.pid && a.starttime === b.starttime && a.boot === b.boot;
 }
 
-/**
- * readLockHolder answers the holder a lock directory records; null when
- * there is no readable record (the holder is between its mkdir and its
- * record, or died there).
- */
+/** null without a readable record: the holder is between its mkdir and its record, or died there. */
 export function readLockHolder(lockDir: string): LockHolder | null {
   let text: string;
   try {
@@ -103,11 +94,7 @@ export function readLockHolder(lockDir: string): LockHolder | null {
   return { pid: Number(f[0]), starttime: f[1]!, boot: f[2]! };
 }
 
-/**
- * holderAlive reports whether a recorded holder still runs: the same boot,
- * a live pid that is not a zombie, and the same starttime. False is proof
- * the lock is stale.
- */
+/** The same boot, a live pid that is not a zombie, and the same starttime. False is proof the lock is stale. */
 export function holderAlive(h: LockHolder): boolean {
   const boot = bootId();
   if (h.boot !== '' && boot !== '' && h.boot !== boot) return false;
@@ -125,7 +112,7 @@ export function holderAlive(h: LockHolder): boolean {
   }
 }
 
-/** The age of a path's last change in ms (null = it is gone). */
+/** By its last change; null = it is gone. */
 function ageMs(path: string): number | null {
   try {
     return Date.now() - fs.statSync(pathBytes(path)).mtimeMs;
@@ -142,10 +129,7 @@ function removeQuiet(path: string): void {
   }
 }
 
-/**
- * takeOver removes the lock directory when it is stale; true = gone (by
- * this call or already), so the caller retries its mkdir at once.
- */
+/** Removes a stale lock directory; true = gone (by this call or already), so the caller retries its mkdir at once. */
 function takeOver(lockDir: string): boolean {
   const judged = readLockHolder(lockDir);
   if (judged !== null) {
@@ -162,7 +146,7 @@ function takeOver(lockDir: string): boolean {
     const code = codeOf(err);
     if (code === 'ENOENT') return true; // the lock went away meanwhile
     if (code === 'EEXIST') {
-      // another takeover is under way — or its breaker died: a marker past the grace is removed
+      // another takeover is under way, or its breaker died: a marker past the grace is removed
       const age = ageMs(marker);
       if (age !== null && age > OwnerlessGraceMs) {
         try {
@@ -174,8 +158,7 @@ function takeOver(lockDir: string): boolean {
     }
     return false;
   }
-  // under the marker: the lock is still the one judged stale (a fresh lock
-  // has a live holder, or is younger than the grace), so it is removed
+  // under the marker, remove only the lock judged stale: a fresh one has a live holder or is younger than the grace
   const again = readLockHolder(lockDir);
   const same = judged === null ? again === null : again !== null && sameHolder(again, judged);
   if (!same) {
@@ -190,7 +173,7 @@ function takeOver(lockDir: string): boolean {
   return true;
 }
 
-/** Takes the lock directory of path; answers the record written. */
+/** Answers the record written. */
 async function acquire(path: string, lockDir: string, signal: AbortSignal | undefined): Promise<LockHolder> {
   ensureParent(dirname(path));
   const me = selfHolder();
@@ -226,7 +209,7 @@ async function acquire(path: string, lockDir: string, signal: AbortSignal | unde
   }
 }
 
-/** Removes the lock directory if it is still this holder's. */
+/** Only if it is still this holder's. */
 function release(lockDir: string, me: LockHolder): void {
   const h = readLockHolder(lockDir);
   if (h === null || !sameHolder(h, me)) return;
@@ -234,7 +217,7 @@ function release(lockDir: string, me: LockHolder): void {
 }
 
 export interface WriteLockOptions {
-  /** gives up waiting for a live holder (the lock is not taken; fn does not run) */
+  /** gives up waiting for a live holder: the lock is not taken and fn does not run */
   signal?: AbortSignal;
 }
 

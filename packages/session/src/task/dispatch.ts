@@ -21,7 +21,6 @@ import { contextUsage, ContextReader } from '../sessionjsonl/index.ts';
 import { Tracker, fillDefaults, judgeTask, silenceFor, type Cause, type Defaults, type StepDead } from '../supervise/index.ts';
 import { EnvTaskToken, type TokenIssuer } from '@polyforge/identity';
 
-/** Go's harness names (common/harness). */
 const harnessClaude = 'claude';
 const harnessPi = 'pi';
 const harnessAntigravity = 'antigravity';
@@ -42,10 +41,9 @@ function taskHarness(name: string): TaskHarness {
   return id;
 }
 
-/** Go's cmd.WaitDelay and the teardown bound of a killed run: the group gets SIGTERM, then SIGKILL after this. */
+/** The teardown bound of a killed run: the group gets SIGTERM, then SIGKILL after this. */
 const terminateBoundMs = 5_000;
 
-/** Go RunSpec: one runner call — one candidate, one prompt, the task's remaining token budget, the harness's directory. */
 export interface RunSpec {
   candidate: Candidate;
   /** the harness's whole stdin (the manager's dispatched prompt) */
@@ -67,7 +65,7 @@ export interface RunSpec {
   onContext?: ((u: protocol.ContextUsage | null) => void) | null;
 }
 
-/** The exit facts of one failed run the classifier reads — the ones a step's death carries (G9FIX). */
+/** The facts a step's death is classified by too. */
 export interface RunExitFacts {
   exitCode: number;
   signal: string;
@@ -79,10 +77,9 @@ export interface RunExitFacts {
 }
 
 /**
- * RunFailure (G9FIX): a run that ended without a usable result, with the failure class the step's own classifier
- * gave its exit facts (the station's ExecRunnerOptions.classify: the driver loop's classifyExitFacts, the Host's added
- * patterns included; "" with none bound). The manager walks the candidates by it (supervise/failover.ts): a
- * transient class retries the same candidate, anything else moves on.
+ * A run that ended without a usable result. `failureCause` comes from the step's own classifier
+ * (ExecRunnerOptions.classify), "" with none: a transient class retries the same candidate, anything else moves on
+ * (supervise/failover.ts).
  */
 export class RunFailure extends PfError {
   readonly failureCause: string;
@@ -95,9 +92,8 @@ export class RunFailure extends PfError {
 }
 
 /**
- * Go StuckError: the runner's stuck verdict — rule 0 harness_silent, 2 model_hung or 3 tool_hung fired, the
- * candidate's process group was killed, and the manager switches to the next candidate inside the remaining budget.
- * (`stuckCause`, not Go's `Cause`: Error#cause is the standard cause chain asPfError walks.)
+ * Rule 0, 2 or 3 fired and the candidate's process group was killed. `stuckCause`, not `cause`: Error#cause is the
+ * standard cause chain asPfError walks.
  */
 export class StuckError extends PfError {
   readonly stuckCause: Cause;
@@ -111,33 +107,32 @@ export class StuckError extends PfError {
   }
 }
 
-/** Go RunResult: what one run observed; tokenCapped when the runner itself killed the process for crossing maxTokens. */
+/** `tokenCapped`: the runner itself killed the process for crossing maxTokens. */
 export interface RunResult {
   report: string;
   tokens: number;
   tokenCapped: boolean;
 }
 
-/** Go's (RunResult, error) pair: a stuck verdict and a failure still carry the run's report and tokens. */
+/** A stuck verdict and a failure still carry the run's report and tokens. */
 export interface RunOutcome {
   rows?: Row[];
   result: RunResult;
   err: Error | null;
 }
 
-/** Go Runner: the dispatch seam (ExecRunner in the station, a fake in tests). progress gets the running token total. */
+/** ExecRunner in the station, a fake in tests; `progress` gets the running token total. */
 export interface Runner {
   run(signal: AbortSignal, spec: RunSpec, progress?: ((tokens: number) => void) | null): Promise<RunOutcome>;
 }
 
-/** The task agent's whole claude tool surface (the lane's scope, not a security boundary). */
+/** The lane's scope, not a security boundary. */
 export const TaskClaudeTools = 'Read,Glob,Grep,Bash,WebSearch,WebFetch';
-/** The pi equivalent (pi's built-in read/search tools plus bash). */
 export const TaskPiTools = 'read,grep,find,ls,bash';
 
 /**
- * Go resolveBin: the configured name looked up on PATH (a bare `claude` is the station's), then its symlink target
- * (a native installer links a stable name to a versioned binary); unresolvable → the configured value unchanged.
+ * Looked up on PATH, then its symlink target: a native installer links a stable name to a versioned binary. An
+ * unresolvable name comes back unchanged.
  */
 export async function resolveBin(bin: string, path: string = process.env.PATH ?? ''): Promise<string> {
   if (bin === '') return bin;
@@ -146,7 +141,6 @@ export async function resolveBin(bin: string, path: string = process.env.PATH ??
   return realpath(bin).catch(() => bin);
 }
 
-/** Go ExecRunner's fields: what the station wires (E6) — the binaries, the step agent dir, its identity and the token issuer. */
 export interface ExecRunnerOptions {
   /** --pi-bin; "" = `pi` on the station's PATH */
   piBin: string;
@@ -156,11 +150,11 @@ export interface ExecRunnerOptions {
   claudeBin?: (() => string) | null;
   /** Internal agy command; null or "" = `agy` on the station's PATH */
   agyBin?: (() => string) | null;
-  /** the claude config dir whose settings.json a claude run pre-checks (D1c claudeConfigDir()) */
+  /** the claude config dir whose settings.json a claude run pre-checks */
   claudeConfigDir: string;
   /** the host's state directory: which Claude Code account is in use */
   state: string;
-  /** pi's station-owned step agent dir (D1c stepAgentDir(cfg)): PI_CODING_AGENT_DIR */
+  /** PI_CODING_AGENT_DIR: pi's station-owned step agent dir */
   piAgentDir: string;
   /** PF_DAEMON_ID */
   daemonID: string;
@@ -170,28 +164,25 @@ export interface ExecRunnerOptions {
   hub: string;
   /** mints the per-attempt task token (PF_TASK_TOKEN) and revokes it when the process is gone */
   tokens: TokenIssuer;
-  /** configured secret values stepEnv drops from the inherited environment (runtime Config.envSecrets) */
+  /** configured secret values stepEnv drops from the inherited environment */
   envSecrets?: (() => readonly string[]) | null;
-  /** NODE_COMPILE_CACHE for the task agent (G7 a; D1c nodeCompileCacheDir(dataDir)); "" = not set */
+  /** NODE_COMPILE_CACHE for the task agent; "" = not set */
   nodeCompileCacheDir?: string;
   /** the station's environment stepEnv filters (default process.env) */
   baseEnv?: (() => Readonly<Record<string, string | undefined>>) | null;
-  /** the owner's Pi variables a pi task carries under the names below (runtime Config.piEnv); unset, none */
+  /** the owner's Pi variables a pi task carries; the station's own names win */
   piEnv?: (() => Readonly<Record<string, string>>) | null;
   /** the registered workspace paths for sub-agent worktree isolation (PF_STATION_WORKSPACES); unset, absent */
   workspaceRoots?: (() => readonly string[]) | null;
-  /**
-   * classifies a failed run's exit facts into the step's failure cause (G9FIX: the station binds the driver's one
-   * classifier, the driver loop's classifyExitFacts, over the Host's live added patterns); null = unclassified ("")
-   */
+  /** the driver's one classifier over the Host's live added patterns; null = unclassified ("") */
   classify?: ((f: RunExitFacts) => string) | null;
 }
 
 const noResult = (): RunResult => ({ report: '', tokens: 0, tokenCapped: false });
 
 /**
- * Go's `start <bin>: <err>` of a harness that could not be started, its cause in os/exec's words: a missing path is
- * fork/exec's ENOENT, a bare name off PATH exec's not-found (resolveBin left it unresolved), a denied one EACCES.
+ * The cause in os/exec's words: a missing path is fork/exec's ENOENT, a bare name off PATH exec's not-found (resolveBin
+ * left it unresolved), a denied one EACCES.
  */
 function startError(bin: string, err: unknown): PfError {
   let cause: unknown = err;
@@ -199,13 +190,12 @@ function startError(bin: string, err: unknown): PfError {
   return new PfError('', `start ${bin}: ${startErrorText(bin, cause)}`, undefined, { cause: err });
 }
 
-/** Go's cmd.Wait error text of an exit (exit status / signal), "" for a clean exit. */
+/** "" for a clean exit. */
 function waitError(info: { code: number; signal: string }): string {
   if (info.signal !== '') return `signal: ${info.signal}`;
   return info.code === 0 ? '' : `exit status ${info.code}`;
 }
 
-/** Go ExecRunner: runs the real harness binaries. */
 export class ExecRunner implements Runner {
   readonly options: ExecRunnerOptions;
 
@@ -217,7 +207,6 @@ export class ExecRunner implements Runner {
     return this.options.baseEnv?.() ?? process.env;
   }
 
-  /** Go bin: the resolved executable of harness h (looked up on the station's PATH). */
   bin(h: string): Promise<string> {
     const path = this.#base().PATH ?? '';
     const id = taskHarness(h);
@@ -239,11 +228,7 @@ export class ExecRunner implements Runner {
     }
   }
 
-  /**
-   * Go innerArgv: the harness argv (binary first). claude: `-p`, D1c's isolation args, stream-json with
-   * --include-partial-messages, the model, the effort, the TaskClaudeTools flags — an unusable settings.json in
-   * claudeConfigDir rejects; pi: `-p --mode json --no-session --tools <TaskPiTools> --model <m>` and the effort.
-   */
+  /** An unusable settings.json in claudeConfigDir rejects before the run. */
   async innerArgv(c: Candidate): Promise<string[]> {
     const h = taskHarness(c.harness);
     const bin = await this.bin(h);
@@ -251,11 +236,7 @@ export class ExecRunner implements Runner {
     return [bin, ...taskArgs(c)];
   }
 
-  /**
-   * Go command: one run's harness process, built but not started — argv, working directory and the environment
-   * (stepEnv over the station's: a pi task's owner variables under PF_TASK_ID, PF_DAEMON_ID, PF_DAEMON_SOCKET, PI_CODING_AGENT_DIR, the scratch pair,
-   * PF_TASK_TOKEN = dispatchSecret, NODE_COMPILE_CACHE; claude adds D1c's isolation env). The prompt is the stdin.
-   */
+  /** Built but not started; the prompt is its stdin. */
   async command(spec: RunSpec, dispatchSecret: string): Promise<HarnessCmd> {
     const [bin, ...args] = await this.innerArgv(spec.candidate);
     const o = this.options;
@@ -273,11 +254,7 @@ export class ExecRunner implements Runner {
     return onAccountInUse(spec.candidate.harness, o.state, { bin: bin!, args, cwd: spec.workDir, env });
   }
 
-  /**
-   * Go Run: one candidate to completion, a token cap, a stuck verdict (StuckError) or the signal's end. The stdout
-   * records feed the usage parser (the cap), the supervision translator + tracker (rules 0/2/3, judged on a ticker
-   * beside the run) and the context tracker; a cap or a verdict kills the process group.
-   */
+  /** A token cap or a stuck verdict kills the process group. */
   async run(signal: AbortSignal, spec: RunSpec, progress?: ((tokens: number) => void) | null): Promise<RunOutcome> {
     const c = spec.candidate;
     const raw = c.harness === '' ? harnessPi : c.harness;
@@ -294,7 +271,7 @@ export class ExecRunner implements Runner {
     }
     if (signal.aborted) return { result: noResult(), err: new PfError('', 'context canceled') };
     const o = this.options;
-    // the task token: claims.step = the task id, claims.wi = the work item it serves (E0 F14), one per attempt
+    // one token per attempt: claims.step = the task id, claims.wi = the work item it serves
     const dispatchSecret = o.tokens.mint({ cell: o.hub, wi: spec.workItem, step: spec.taskID, round: 0, spawnN: spec.attempt, kind: 'task' });
     try {
       const cmd = await this.command(spec, dispatchSecret);
@@ -318,7 +295,7 @@ export function taskArgs(c: Candidate): string[] {
     case harnessPi:
       return ['-p', '--mode', 'json', '--no-session', '--tools', TaskPiTools, ...model, ...effort];
     case harnessAntigravity:
-      // 0c task tool restriction remains unverified, so antigravity facts keep task off; this argv is the internal path.
+      // The tool restriction of an agy task is unverified, so the antigravity facts keep task off; this argv is the internal path.
       return ['--input-format', 'stream-json', '--output-format', 'stream-json', ...model, '--no-server', '--disable-slash-commands'];
     default: {
       const unhandled: never = id;
@@ -346,7 +323,6 @@ export function taskEnvironment(c: Candidate, base: NodeJS.ProcessEnv, env: Read
   }
 }
 
-/** A task of `harness` on the account in use; any other harness's as it is. */
 export function onAccountInUse(harness: string, state: string, cmd: HarnessCmd): HarnessCmd {
   if (harness !== harnessClaude) return cmd;
   const { env, settings } = claudeAccount(state);
@@ -448,7 +424,7 @@ export async function runTask(signal: AbortSignal, spec: Attempt, cmd: HarnessCm
       failed = `${candidateString(c)} reported no token usage, so the task cannot be measured`;
     }
     if (failed === '') return { result: res, rows, err: null };
-    // the step's classification of the same exit facts (G9FIX): which class this failure is
+    // the step's classification of the same exit facts
     const snap = tracker.snapshot(new Date());
     const cause = classify
       ? classify({

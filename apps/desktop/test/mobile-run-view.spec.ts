@@ -1,6 +1,5 @@
 // carries: packages/ui/src/execution/**, packages/ui/src/session/SessionPopover.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/test/butler-fixture.mjs
-// The work page's run view at 390 wide: its step settings are read only, the running-step row is touch-size,
-// and the step popover stays inside the screen without horizontal overflow.
+// At 390 the run view's step settings are read only, and nothing overflows sideways.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { expectFinger, iconButton } from './finger-target.ts';
@@ -34,7 +33,6 @@ test('390 宽的运行视图没有横向溢出，运行行 44 像素、步骤设
   await expect(detail.getByRole('tablist', { name: '步骤', exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 
-  // The step's 「下一轮」 button and its panel stay inside the card's width; on a phone they only say what is set.
   const review = detail.locator('[data-step="review"]');
   const next = review.getByRole('button', { name: /^下一轮/ });
   await expect(next).toHaveText('下一轮 Opus 5.5 · 思考 高 备用 1');
@@ -130,7 +128,6 @@ test('on a phone this round and the next one line up', async ({ page }) => {
   const opus = 'claude:claude-opus-5-5:high', long = 'pi:zai/a-model-with-a-name-far-too-long-for-the-screen-of-any-phone:high';
   await open([opus, 'pi:zai/glm-5.3:medium', 'pi:zai/glm-5.3:low'], [started('step-review', opus)]);
   await linedUp();
-  // The only round is named at the end of its line.
   const round = box.getByText('第 1 轮', { exact: true });
   const [roundText, usedText] = [await textOf(round), await textOf(used.locator('b'))];
   expect(Math.abs(roundText.top - usedText.top)).toBeLessThanOrEqual(1);

@@ -48,17 +48,15 @@ import zipfile
 
 REDROID_IMAGE = "redroid/redroid:15.0.0_64only-latest@sha256:b51bde9cef80f7bd7581148192f2b2f4d41f23c6344cfe88eceeb8ddd67490ee"
 HERE = os.path.dirname(os.path.abspath(__file__))
-# The shell's own words and content descriptions (V/android Screens.kt; AND4 owns them). One place to follow a rename.
+# The shell's own words and content descriptions (apps/android's Screens.kt): one place to follow a rename.
 UI = {
     "empty": ["还没有主机"], "scan": "扫码添加", "manual": "手动填写", "add": "添加", "continue": "继续",
     "cleartext": "明文连接", "revoked": "已被主机移除", "back_to_list": "返回主机列表",
     "manual_address": "manual-address", "manual_key": "manual-key", "badge_revoked": "badge-已被移除",
 }
-# The page's boot marker (lane TESTB, V/client README「页面启动标记」, src/renderer/boot-guard.js, test/boot-marker.mjs):
-# <html data-pf-boot="ready"> once the first screen rendered, or data-pf-fatal="<code>" with window.__pfFatal = {code,
-# message, at} and the 「Polyforge 页面无法启动」 screen. A page with the guard (window.__pfBoot) must reach ready with
-# no fatal; a page built before TESTB has no guard: then the app-shell elements must be there and the older fatal
-# surface (main.standalone[role=alert]) must not. Same reading as test/boot-marker.mjs readBoot(), over CDP.
+# The page's boot marker, read over CDP as apps/desktop/test/boot-marker.mjs readBoot() does: a page with the guard
+# (src/renderer/boot-guard.js, window.__pfBoot) must reach data-pf-boot="ready" with no data-pf-fatal; one without it must show the
+# app shell and no main.standalone[role=alert].
 BOOT_PROBE = """(() => {
   const d = document.documentElement.dataset;
   const f = window.__pfFatal;
@@ -88,7 +86,7 @@ def boot_verdict(marker):
     return True, "页面没有启动标记（TESTB 之前构建的页面）：只核对应用外壳与旧的致命画面"
 
 
-# ---------------------------------------------------------------- pure helpers (self-tested)
+# pure helpers (self-tested)
 
 def parse_badging(text):
     m = re.search(r"^package: name='([^']*)' versionCode='([^']*)' versionName='([^']*)'", text, re.M)
@@ -171,7 +169,7 @@ def center(n):
     return (a + c) // 2, (b + d) // 2
 
 
-# ---------------------------------------------------------------- same-source
+# same source
 
 def tool(name):
     bt = os.environ.get("ANDROID_BUILD_TOOLS")
@@ -246,7 +244,7 @@ def same_source(release, rebuilt, smoke):
     return 0 if ok else 1
 
 
-# ---------------------------------------------------------------- the run
+# the run
 
 class Smoke:
     def __init__(self, a):
@@ -267,7 +265,6 @@ class Smoke:
         self.gw = None
         self.created = []
 
-    # -- plumbing
     def log(self, msg):
         print(f"[android-smoke {time.strftime('%H:%M:%S')}] {msg}", file=sys.stderr, flush=True)
 
@@ -365,7 +362,6 @@ class Smoke:
             raise RuntimeError(f"主机密钥登录失败 {st}")
         return cookies[0].split(";")[0]
 
-    # -- the device and the station
     def up(self):
         p = self.a.prefix
         if not re.fullmatch(r"pf286-smoke-redroid-[a-z0-9-]{1,40}", p):
@@ -458,7 +454,6 @@ class Smoke:
         if left:
             self.results.append({"step": "cleanup", "ok": False, "detail": " ".join(left)})
 
-    # -- the steps
     def page_state(self, timeout=45):
         end = min(time.time() + timeout, self.deadline)
         st = None
@@ -605,7 +600,7 @@ class Smoke:
         return 1 if failed or not self.results else 0
 
 
-# ---------------------------------------------------------------- self-test
+# self-test
 
 def self_test():
     ok = True

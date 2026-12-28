@@ -3,8 +3,8 @@ import { test } from '@playwright/test';
 import { expect, expectErrorRow, failTurn, working } from './session-turn-error.ts';
 import { open } from './session-quiet.ts';
 
-// At each phone width (playwright.config.ts) the retries and the error row read whole, and nothing is wider than the
-// screen, live and read back (session-turn-error.spec.ts).
+// The retries and the error row read whole and no wider than the screen, live and read back
+// (session-turn-error.spec.ts).
 
 test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);

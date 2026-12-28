@@ -1,4 +1,4 @@
-// Markdown where there is room for one line and no marks: a list's row, a title.
+// For where there is room for one line and no marks: a list's row, a title.
 
 /** A line that only draws something: a rule, or the row under a table's head. */
 const drawn = /^(?:([-*_])(?:\s*\1){2,}|\|?\s*:?-+:?\s*(?:\|\s*(?::?-+:?\s*)?)+)$/;
@@ -21,7 +21,7 @@ function unmarked(line: string) {
     .replace(/\0(\d+)\0/g, (_, n) => code[Number(n)]!);
 }
 
-/** The lines of `text` that have something to read, without Markdown's marks; those of a code block as they are. */
+/** The lines that have something to read, without Markdown's marks; those of a code block as they are. */
 export function plainLines(text: string): string[] {
   let inCode = false;
   return text.split('\n').map(raw => {
@@ -36,5 +36,4 @@ export function plainLines(text: string): string[] {
   }).filter(Boolean);
 }
 
-/** What a text is called where only one line of it shows. */
 export const plainTitle = (text: string) => plainLines(text)[0] ?? text;

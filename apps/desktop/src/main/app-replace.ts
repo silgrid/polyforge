@@ -1,6 +1,5 @@
-// The Mac app's update of itself (app-update.ts): the new app is made ready beside the running one, which changes nothing
-// for it, and takes its place as the app quits. The app renames and deletes itself in its own process: macOS lets an app
-// change its own bundle, not another program's.
+// The Mac app's update of itself: the new app is made ready beside the running one and takes its place as the app quits.
+// The app does it in its own process, as macOS lets an app change its own bundle, not another program's.
 import { download, megabytes } from '@polyforge/host';
 import { messageOf, runFile, StepFailure } from '@polyforge/kernel';
 import { spawn } from 'node:child_process';
@@ -9,9 +8,7 @@ import { mkdir, mkdtemp, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-/** What the update shows while the app works on: its download, then the unpacking. */
 export type AppUpdateView = { received: number; total?: number } | 'preparing';
-/** The app's DMG as the channel's signed manifest names it. */
 export type AppDownload = { url: string; sha256: string };
 
 const system = { hdiutil: '/usr/bin/hdiutil', ditto: '/usr/bin/ditto', open: '/usr/bin/open' };
@@ -20,7 +17,7 @@ const beside = (app: string) => ({ fresh: `${app}.new`, old: `${app}.old` });
 // rm of fs/promises takes an app's app.asar for a folder in Electron and fails; rmSync does not.
 const remove = async (path: string) => rmSync(path, { recursive: true, force: true });
 
-/** Downloads the DMG and copies its app to `<app>.new`; a failure or an abort leaves neither. */
+/** A failure or an abort leaves neither `<app>.new` nor the download. */
 export async function prepareApp(app: string, { url, sha256 }: AppDownload, { request, signal, show, tools = system }:
   { request: typeof fetch; signal: AbortSignal; show(view: AppUpdateView): void; tools?: typeof system }): Promise<void> {
   const { fresh, old } = beside(app);
@@ -56,10 +53,7 @@ export async function prepareApp(app: string, { url, sha256 }: AppDownload, { re
 
 export const discardApp = (app: string) => remove(beside(app).fresh);
 
-/**
- * Puts `<app>.new` in the app's place, or leaves the app as it was, and opens the app there once this process has ended.
- * For the app's way out: with it running, a page process started later would mix both versions' files. Returns why it failed.
- */
+/** On the app's way out: with it running, a page process started later would mix both versions' files. Returns why it failed. */
 export function replaceApp(app: string, tools = system): string | undefined {
   const { fresh, old } = beside(app);
   let failure: string | undefined;

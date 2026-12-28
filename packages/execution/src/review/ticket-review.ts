@@ -1,7 +1,6 @@
-// ticket-review.ts — a ticket's plan review, handed in by the session that talked the ticket through: the machine
-// checks, then the two facts AIHub schedules by, then one last write of the `## 方案审查` section with the status it
-// leads to. A check or a write that fails leaves the ticket's body and status as they were; running the same command
-// again starts over.
+// The order matters: the machine checks, then the two facts AIHub schedules by, then one last write of the `## 方案审查`
+// section with the status it leads to. A check or a write that fails leaves the ticket's body and status as they were, so
+// running the same command again starts over.
 
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
@@ -49,7 +48,6 @@ interface Ticket {
 const badInput = (detail: string) => new PfError(ERROR_CODES.ErrDaemonBadInput, detail);
 const { StatusDraft, StatusNeedsOwner, StatusReady } = wistatus;
 
-/** The verdict and the section text a request hands in. */
 function readReview(content: string, skip: string, by: string, now: Date): { verdict: ReviewVerdict; text: string } {
   if ((trimSpace(content) === '') === (trimSpace(skip) === '')) throw badInput('要么给审查结论（content），要么给免审查的原话（skip），只能给一种');
   if (trimSpace(skip) !== '') {
@@ -71,7 +69,7 @@ async function readTicket(hub: ReviewHub, ref: string): Promise<Ticket> {
     updated_at: v.updated_at ?? '', bundle_name: trimSpace(v.bundle_name ?? ''), attrs: v.attrs ?? null };
 }
 
-/** The lane the ticket is checked against: its own, else the project's default workflow. */
+/** The ticket's own lane, else the project's default workflow. */
 function laneName(ports: ReviewPorts, t: Ticket): string {
   if (t.bundle_name !== '') return t.bundle_name;
   try {
@@ -83,7 +81,7 @@ function laneName(ports: ReviewPorts, t: Ticket): string {
   }
 }
 
-/** The paths a repository of project declares under a verify-scope key; null when its clone is not here to read. */
+/** null when the repository's clone is not here to read. */
 function confPaths(ports: ReviewPorts, project: string, repo: string, key: string): string[] | null {
   let dir: string;
   try {
@@ -96,7 +94,6 @@ function confPaths(ports: ReviewPorts, project: string, repo: string, key: strin
   return existsSync(conf) ? confDeclared(readFileSync(conf, 'utf8'), key) : [];
 }
 
-/** Every machine check the ticket fails ([] = none). */
 async function checkProblems(ports: ReviewPorts, t: Ticket, lane: string, scope: ChangeScope): Promise<string[]> {
   const out: string[] = [];
   if (briefOf(t.content) === null) out.push('正文开头缺三句说明（**做什么：**、**为什么：**、**做完后：** 各一行）');
@@ -108,7 +105,7 @@ async function checkProblems(ports: ReviewPorts, t: Ticket, lane: string, scope:
   return out;
 }
 
-/** Writes the two facts. AIHub takes them only from the machine holding the ticket's analysis lease. */
+/** AIHub takes the two facts only from the machine holding the ticket's analysis lease. */
 async function writeFacts(ports: ReviewPorts, wi: string, scope: ChangeScope): Promise<void> {
   const { hub, log } = ports;
   const lease = { request_id: 'rev_' + randomBytes(8).toString('hex'), work_item: wi };
@@ -128,7 +125,6 @@ async function writeFacts(ports: ReviewPorts, wi: string, scope: ChangeScope): P
   }
 }
 
-/** POST /ticket/review: see the file header. */
 export async function ticketReviewRoute(ports: ReviewPorts, req: RouteRequest): Promise<EngineResponse> {
   const body = requestText(req.body, ['work_item_id', 'content', 'skip', 'by']);
   const ref = trimSpace(body.work_item_id ?? '');

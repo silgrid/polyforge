@@ -1,11 +1,7 @@
-// The page's service worker, served at /app/sw.js (static.ts), so a phone browser can install the host's page as a web
-// app (Android Chrome's install prompt; iPhone's Home Screen web app, PWA lane). It exists for installability and
-// a faster start only: it caches the app shell — index.html and its content-hashed /app/assets/ files — and nothing
-// else. It never answers outside /app/: the API, the event stream, logins and uploads always go to the host, and a
-// navigation goes to the host first (the cached shell only when the host cannot be reached, which then says so).
-//
-// `version` is the served index.html's hash: a new Bundle with a new page is a new script, which the browser installs
-// at the next visit; it takes over at once and drops the caches of the old one.
+// The page's service worker (/app/sw.js), for installability (Android Chrome, the iPhone Home Screen) and a faster
+// start only. It never answers outside /app/, and a navigation goes to the host first, so the API, the event stream,
+// logins and uploads never come from its cache.
+// `version` is index.html's hash: a new page is a new script, which takes over at once and drops the old caches.
 
 export function appWorker(version: string): string {
   if (!/^[a-f0-9]{16}$/.test(version)) throw new TypeError('Invalid app worker version.');

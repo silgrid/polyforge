@@ -7,16 +7,7 @@ import type { SessionActivity } from './session-activity.ts';
 import { InlineField } from '../kit/settings/inline.tsx';
 import { absoluteTime, relativeTime, useNow } from '../kit/session-time.ts';
 
-// The sidebar's session rows, after pi-web's session list (components/SessionSidebar.tsx SessionItem): the title over
-// the time of its latest message, its message count and its Harness, a status before the title — a spinner while it runs
-// (muted while only background work runs), amber while it waits for an answer, a green dot for messages the owner has not
-// seen (ActivityMark, the session's tab shows the same) — and, on hover, a 「⋯」 menu to rename it in place, make it public to
-// teammates, archive it or delete it. An archived row (the 已归档 list) offers 恢复 instead.
-
-/**
- * A session's status mark (session-activity.ts): a spinner while it runs, amber while it waits for an answer, a green
- * dot for messages not seen yet. Hidden from a screen reader: the row or tab it sits in describes it (activityText).
- */
+/** Hidden from a screen reader: the row or tab it sits in describes it (activityText). */
 export function ActivityMark({ activity }: { activity: SessionActivity }) {
   if (activity === 'running' || activity === 'background') {
     return <svg className="shell-session-status shell-session-spinner" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -30,7 +21,6 @@ export function ActivityMark({ activity }: { activity: SessionActivity }) {
   return <span className="shell-session-status shell-session-unread" data-activity="unread" aria-hidden="true" />;
 }
 
-/** The row's status slot before the title: its mark, or for a plain session its icon. */
 function SessionStatus({ activity, icon: Icon }: { activity?: SessionActivity; icon: RailIcon }) {
   return activity ? <ActivityMark activity={activity} /> : <span className="shell-session-status"><Icon name="session" /></span>;
 }
@@ -56,7 +46,7 @@ export function SessionRow({ row, icon, current, activity, onOpen, actions }: {
   const facts = [ago, row.messageCount !== undefined && `${row.messageCount} 条消息`, harness].filter(Boolean).join(' · ');
 
   useEffect(() => {
-    // The name starts selected, as pi-web's rename does (the field took the focus as it opened).
+    // The field took the focus as it opened.
     if (renaming) field.current?.querySelector('input')?.select();
     else if (refocus.current) {
       refocus.current = false;
@@ -74,7 +64,7 @@ export function SessionRow({ row, icon, current, activity, onOpen, actions }: {
   return <div className="shell-session-item" data-current={current || undefined} data-renaming={renaming || undefined}>
     {renaming && listed ? <div ref={field} className="shell-session-rename pf-inline-scope">
       {status}
-      {/* In place, as 设置's fields: Enter saves, Esc or focus leaving cancels; an empty name goes back to the first message. */}
+      {/* An empty name goes back to the first message. */}
       <InlineField adding autoFocus layout="bare" label="会话名称" value={row.title} maxLength={200}
         placeholder="留空则用首条消息命名" onCancel={left => stopRenaming(!left)}
         onSave={async name => {

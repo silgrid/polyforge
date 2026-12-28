@@ -3,17 +3,10 @@ import type { ComponentType, KeyboardEvent } from 'react';
 import { themeChoices } from './ui/theme.ts';
 import type { ThemeChoice } from './ui/theme.ts';
 
-/** A choice's icon: 跟随系统 its own half-filled 「自动」 mark, so the button tells it from a fixed palette. */
+/** 跟随系统 has its own half-filled mark, so the button tells it from a fixed palette. */
 const choiceIcons = { system: 'auto', light: 'sun', mist: 'mist', dark: 'moon' } as const;
 type ThemeIcon = ComponentType<{ name: (typeof choiceIcons)[ThemeChoice] | 'check' }>;
 
-/**
- * The top bar's theme menu (a drop-down that shows an icon), on a desktop and a phone alike: the button
- * shows the current choice's icon; it opens below the button, its right edge at the button's, the four choices of
- * 设置 › 界面 › 外观 (ui/theme.ts themeChoices) with their icons and names, the current one checked. A pick applies and
- * is saved at once (App's setTheme); Esc, a click outside or the focus leaving close it. ↑ ↓ Home End move between the
- * choices, as in the session's permission menu (SessionPermissions.tsx).
- */
 export function ThemeMenu({ value, onChange, icon: Icon }: { value: ThemeChoice; onChange: (choice: ThemeChoice) => void; icon: ThemeIcon }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);

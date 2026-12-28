@@ -1,4 +1,4 @@
-/** One line of a completion check: `key` as the lane names it, `label` as the page does, `text` why it is missing or a note. */
+/** `key` as the lane names it, `label` as the page does; `text`: why it is missing, or a note. */
 export type CheckItem = { key: string; label: string; text?: string };
 /** `other`: the output holds more than the check, so the command keeps its own card too. */
 export type CheckResult = { missing: CheckItem[]; present: CheckItem[]; other: boolean };
@@ -19,8 +19,8 @@ function label(key: string, missing: boolean): string {
 }
 
 /**
- * The refused completion in a command's output (`pf run decide --done`, checkDone in packages/execution): its fixed
- * lines, missing items first. Undefined for anything else, a list cut short included: that stays plain output.
+ * checkDone in packages/execution writes it, missing items first. Undefined for anything else, a list cut short
+ * included: that stays plain output.
  */
 export function parseCheck(output: string | undefined): CheckResult | undefined {
   if (!output?.includes('完成检查没过')) return;

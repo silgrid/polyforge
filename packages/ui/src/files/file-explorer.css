@@ -1,8 +1,5 @@
-/* The files panel: a tab header (side-panel-tabs.css), then the tree or one file (file-view.css).
-   Tree rows follow pi-web's FileExplorer: 24px, no gap, 14px per level with a 1px guide line per level. */
 .shell-sidepanel.shell-files-panel { display: flex; flex-direction: column; overflow: hidden; }
-/* Wide (file-ide-layout.ts): the tree's column with its own header and a drag handle on its edge, then the file tabs over
-   the open file, as an IDE. The tree's header has the tab header's height, so the two read as one bar. */
+/* The tree's header has the tab header's height, so the two read as one bar. */
 .file-ide { display: flex; flex: 1; min-width: 0; min-height: 0; }
 .file-ide-tree { position: relative; display: flex; flex: none; flex-direction: column; min-width: 0; min-height: 0;
   border-inline-end: var(--hair) solid var(--line); }
@@ -51,9 +48,7 @@
 .file-explorer-row[aria-expanded='false'] .file-explorer-twisty .shell-icon { transform: rotate(-90deg); }
 .file-explorer-row .file-type-icon { width: 14px; height: 14px; color: var(--muted); }
 .file-explorer-row > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* A row is one strip, as a sidebar row (app-shell.css): under the pointer, with focus in it or its menu open the whole
-   row takes --nav-hover, its name button drawing none of its own; 「下载」 and 「⋯」 add --nav-hover-layer over it. The
-   file shown keeps --nav-active and its blue edge. */
+/* A row is one strip: under the pointer the whole row takes --nav-hover, its name button drawing none of its own. */
 .file-explorer-item:is(:hover, :has(:focus-visible), [data-menu]) { background: var(--nav-hover); }
 .file-explorer-item:has(> .file-explorer-row[aria-current='true']) { background: var(--nav-active); box-shadow: inset 2px 0 0 var(--blue); }
 .file-explorer-item > .shell-button.file-explorer-row:hover:not(:disabled) { background: transparent; }
@@ -67,8 +62,7 @@
   overflow-wrap: anywhere;
 }
 .file-explorer-note[role='alert'] { color: var(--red); }
-/* A row's 「下载」 (a file's) and 「⋯」 at its end: under the pointer, with focus in the row or its menu open, always on a
-   touch screen and a phone, where there is no right click. */
+/* Always shown on a touch screen and a phone, where there is no right click. */
 .file-explorer-item { display: flex; align-items: center; min-width: 0; border-radius: var(--r6); }
 .file-explorer-item > .file-explorer-row { flex: 1 1 auto; min-width: 0; }
 .shell-button:is(.file-explorer-download, .file-explorer-more) { flex: none; width: 24px; height: 24px; min-height: 0; border-radius: var(--r6); opacity: 0; }
@@ -81,9 +75,7 @@
 .file-explorer-name { flex: 1; min-width: 0; padding: 1px 2px; }
 .file-explorer-name .pf-inline-input { min-height: 22px; padding: 1px 6px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .file-explorer-name .pf-inline-error { font-size: calc(11px * var(--pf-ui-scale, 1)); }
-/* The row menu at the point it was opened, over the panel. */
 .shell-group-popover.file-explorer-menu { position: fixed; inset: auto; z-index: 30; min-width: 132px; }
-/* Another workspace's folder shown for the session's file link (FILELINK2): which one, and the way back. */
 .file-explorer-origin {
   display: flex;
   flex-wrap: wrap;
@@ -107,7 +99,6 @@
   text-decoration: underline;
   cursor: pointer;
 }
-/* A refused download: why, at the panel's foot, until closed or the next download. */
 .file-explorer-download-failure {
   display: flex;
   align-items: flex-start;
@@ -125,7 +116,6 @@
   .shell-button.file-explorer-row, .app-shell[data-compact] .shell-button.file-explorer-row { height: 36px; line-height: 36px; }
   .shell-button.file-explorer-download { width: 36px; height: 36px; opacity: 1; }
 }
-/* A phone's tree (FileExplorer.tsx data-phone; design client-phone-files): 40px rows at 14px, each file's 下载 a finger wide. */
 .shell-files-panel[data-phone] .shell-button.file-explorer-row { height: 40px; line-height: 40px; font-size: calc(14px * var(--pf-ui-scale, 1)); }
 .shell-files-panel[data-phone] .shell-button.file-explorer-download { width: 44px; height: 40px; opacity: 1; }
 .shell-files-panel[data-phone] .file-explorer-download-failure > .shell-icon-button { width: 44px; min-height: 44px; margin-block: -10px; }

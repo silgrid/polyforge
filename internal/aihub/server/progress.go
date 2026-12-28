@@ -1,12 +1,8 @@
 package server
 
-// progress.go: the signed caller -> aihub query doors. The work-item
-// read gate runs BEFORE anything is enqueued (a caller without access
-// gets the same missing-work-item answer an unknown reference gets, so
-// the relay is no existence oracle); the holder resolution answers the
-// typed CORE-404/410/504/501; the relay budget answers CORE-429 before
-// the holder is reached (A2); the holder's answer is relayed
-// byte-for-byte and nothing is written to the database.
+// The work-item read gate runs before anything is enqueued, so the relay is no
+// existence oracle. The holder's answer is relayed byte for byte and nothing is
+// written to the database.
 
 import (
 	"net/http"
@@ -66,9 +62,8 @@ func (s *Server) relayQuery(w http.ResponseWriter, r *http.Request, idn *identit
 	if kind == "artifact" && req.ArtifactPath == "" {
 		return core.Fail(api.ErrCoreBadInput, "", "artifact_path is required")
 	}
-	// The last gate before the holder is reached (A2): every
-	// relayed query costs the holder a signed inbox wake and a signed
-	// answer, so the budget bounds what any member can make it send.
+	// Every relayed query costs the holder a signed inbox wake and a signed answer:
+	// the budget bounds what any member can make it send.
 	if err := s.relay.admit(time.Now(), idn.UserID, holder.MachineID); err != nil {
 		return err
 	}

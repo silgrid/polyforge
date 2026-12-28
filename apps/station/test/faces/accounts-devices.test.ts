@@ -12,9 +12,6 @@ import { readConfig } from '@polyforge/settings/service';
 import { hostTlsProbe } from '../../src/station.ts';
 import { cookieOf, jsonApi, serve } from './http-station.ts';
 
-// Phone pairing (plan-android §3, S1): a one-time ticket from a host-key session, a device credential the host keeps as
-// sha256 only, a 12 h cookie per device login, per-device revocation, and the transition to session file v2.
-
 const password = 'devices-fixture';
 const primary = 'http://127.0.0.1:30180';
 const tailnet = 'polyforge.tail1234.ts.net';
@@ -50,7 +47,6 @@ async function station(t: TestContext, root: string, { origin = primary, key = p
   return { send: jsonApi(port, host), stream, close, port };
 }
 
-/** A browser page of `origin`, as the settings page sends its writes. */
 const page = (origin: string, cookie?: string): Headers => ({ origin, 'sec-fetch-site': 'same-origin', ...(cookie && { cookie }) });
 const ticketOf = (url: string) => {
   const match = /#v1\.([A-Za-z0-9_-]{43})(?:\.[A-Za-z0-9_-]{43})?$/.exec(url);
@@ -97,7 +93,6 @@ test('a host-key session pairs a phone: one-time ticket in a QR link, claim give
   assert.match(claimed.body.credential, /^[A-Za-z0-9_-]{43}$/);
   assert.equal(claimed.body.name, 'Pixel 7');
   assert.ok(claimed.body.expiresAt > Date.now() + 11 * 3600_000);
-  // A plain HTTP origin: no Secure, host-only (no Domain), the whole site.
   assert.match(String(claimed.headers['set-cookie']), /^pi_web_session=[A-Za-z0-9_-]{43}; HttpOnly; SameSite=Strict; Path=\/; Max-Age=43200$/);
   const phone = cookieOf(claimed);
   assert.deepEqual((await send('GET', '/api/web-auth', { cookie: phone })).body,
@@ -105,12 +100,10 @@ test('a host-key session pairs a phone: one-time ticket in a QR link, claim give
   assert.deepEqual((await send('GET', '/api/web-auth', { cookie: host })).body, { enabled: true, authenticated: true });
   assert.equal((await send('GET', '/api/sessions', { cookie: phone })).status, 200);
 
-  // Single use: a second claim of the same ticket is refused.
   const again = await claim(send, secret);
   assert.equal(again.status, 401);
   assert.equal(again.body.code, 'pairing-invalid');
 
-  // The device list, with the asking session's own device marked.
   const listed = await send('GET', '/api/devices', { cookie: phone });
   assert.equal(listed.status, 200);
   assert.equal(listed.body.max, 32);
@@ -124,7 +117,6 @@ test('a host-key session pairs a phone: one-time ticket in a QR link, claim give
   assert.equal(fromHost.body.canPair, true);
   assert.equal(fromHost.body.devices[0].current, false);
 
-  // The device logs in again with its credential: a new cookie, and its previous session ends (one per device).
   const renewed = await deviceLogin(send, claimed.body.deviceId, claimed.body.credential);
   assert.equal(renewed.status, 200, JSON.stringify(renewed.body));
   assert.deepEqual({ ...renewed.body, expiresAt: 0 }, { ok: true, device: { id: claimed.body.deviceId, name: 'Pixel 7' }, expiresAt: 0 });
@@ -132,7 +124,6 @@ test('a host-key session pairs a phone: one-time ticket in a QR link, claim give
   assert.notEqual(second, phone);
   assert.equal((await send('GET', '/api/sessions', { cookie: second })).status, 200);
   assert.equal((await send('GET', '/api/sessions', { cookie: phone })).status, 401);
-  // A wrong credential, an unknown device and a malformed body.
   assert.equal((await deviceLogin(send, claimed.body.deviceId, randomBytes(32).toString('base64url'))).body.code, 'device-invalid');
   assert.equal((await deviceLogin(send, '0123456789abcdef', claimed.body.credential)).status, 401);
   assert.equal((await send('POST', '/api/devices/login', {}, { deviceId: 7 })).status, 400);
@@ -140,10 +131,8 @@ test('a host-key session pairs a phone: one-time ticket in a QR link, claim give
   for (const platform of ['windows', 'iOS', 'Android', '', 7, null]) {
     assert.equal((await send('POST', '/api/devices/claim', {}, { ticket: secret, name: 'x', platform })).body.code, 'invalid-request', String(platform));
   }
-  // The refusal names every platform a client may send (the apps', and the pairing page's "web").
   assert.match((await send('POST', '/api/devices/claim', {}, { ticket: secret, name: 'x', platform: 'windows' })).body.error, /"android"、"ios" 或 "web"/);
 
-  // devices.json: 0600, the credential as sha256 only, never the ticket.
   const file = join(root, 'state', 'devices.json');
   assert.equal((await stat(file)).mode & 0o777, 0o600);
   const saved = await readFile(file, 'utf8');
@@ -153,7 +142,6 @@ test('a host-key session pairs a phone: one-time ticket in a QR link, claim give
   const doc = JSON.parse(saved);
   assert.equal(doc.version, 1);
   assert.equal(doc.devices[0].credential, createHash('sha256').update(claimed.body.credential).digest('hex'));
-  // The session file is version 2 and names the device of a device session.
   const sessions = JSON.parse(await readFile(join(root, 'state', 'auth-sessions.json'), 'utf8'));
   assert.equal(sessions.version, 2);
   assert.deepEqual(sessions.sessions.map((row: Record<string, unknown>) => row.device ?? null).sort(), [claimed.body.deviceId, null]);
@@ -189,18 +177,14 @@ test('only a host-key session creates a ticket; a new ticket replaces the sessio
   assert.equal(refused.body.code, 'pairing-needs-host-key');
   assert.equal(refused.body.outcome, 'refused');
   assert.equal((await send('POST', '/api/devices/pairing', page(primary), {})).status, 401);
-  // A cross-site page cannot ask for one.
   assert.equal((await send('POST', '/api/devices/pairing', { origin: 'http://evil.test', 'sec-fetch-site': 'cross-site', cookie: host }, {})).status, 403);
 
-  // 重新生成: the same session's previous ticket stops working.
   const old = ticketOf((await pair(send, host)).body.url);
   const fresh = ticketOf((await pair(send, host)).body.url);
   assert.equal((await claim(send, old)).body.code, 'pairing-invalid');
-  // 取消.
   assert.deepEqual((await send('DELETE', '/api/devices/pairing', page(primary, host))).body, { ok: true });
   assert.equal((await claim(send, fresh)).body.code, 'pairing-invalid');
 
-  // Five host sessions each with a ticket: the oldest is dropped.
   const tickets: string[] = [];
   for (let i = 0; i < 5; i++) tickets.push(ticketOf((await pair(send, await hostLogin(send))).body.url));
   assert.equal((await claim(send, tickets[0])).body.code, 'pairing-invalid');
@@ -271,12 +255,10 @@ test('removing a device ends its sessions and streams at once, its credential st
   assert.equal((await send('DELETE', `/api/devices/${a.body.deviceId}`, page(primary, host))).body.code, 'device-unknown');
   assert.equal((await send('DELETE', '/api/devices/not-an-id', page(primary, host))).status, 404);
 
-  // A phone removes itself (「移除此主机」): its cookie is cleared in the same answer.
   const self = await send('DELETE', `/api/devices/${b.body.deviceId}`, page(primary, cookieOf(b)));
   assert.equal(self.status, 200);
   assert.equal(self.headers['set-cookie']?.[0], 'pi_web_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
   assert.deepEqual((await send('GET', '/api/devices', { cookie: host })).body.devices, []);
-  // A host-key session is unaffected.
   assert.equal((await send('GET', '/api/sessions', { cookie: host })).status, 200);
 });
 
@@ -287,7 +269,6 @@ test('rotating the host key revokes every device, also if the old key returns', 
   const phone = await claim(first.send, ticketOf((await pair(first.send, host)).body.url));
   await first.close();
 
-  // A restart with the same key keeps the device.
   const second = await station(t, root);
   assert.equal((await second.send('GET', '/api/sessions', { cookie: cookieOf(phone) })).status, 200);
   assert.equal((await deviceLogin(second.send, phone.body.deviceId, phone.body.credential)).status, 200);
@@ -313,12 +294,10 @@ test('claims and device logins share the per-origin failure limit with the host-
   assert.match(String(limited.headers['retry-after']), /^\d+$/);
   assert.equal((await deviceLogin(send, '0123456789abcdef', 'x'.repeat(43))).status, 429);
   assert.equal((await send('POST', '/api/web-auth', page(primary), { password })).status, 429);
-  // Another origin may still try; the limited ticket was not used up.
   const tailnetHost = await hostLogin(send, remote, { host: tailnet });
   assert.ok(tailnetHost);
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   t.mock.timers.tick(60_001);
-  // The ticket names the primary (ts.net) address, so the phone claims it there.
   assert.equal((await claim(send, ticket, { host: tailnet })).status, 200);
 });
 
@@ -330,9 +309,7 @@ test('cookies are per host: a device of one station on the same IP but another p
   const ticket = await pair(a.send, hostA, 'http://127.0.0.1:30180');
   assert.match(ticket.body.url, /^http:\/\/127\.0\.0\.1:30180\/app\/pair#/);
   const secret = ticketOf(ticket.body.url);
-  // The ticket is A's alone.
   assert.equal((await claim(b.send, secret)).body.code, 'pairing-invalid');
-  // A request naming A's host (port) on B's listener is refused before anything else.
   assert.equal((await claim(b.send, secret, { host: '127.0.0.1:30180' })).status, 403);
   const phone = await claim(a.send, secret);
   assert.equal(phone.status, 200);
@@ -413,7 +390,6 @@ test('a self-signed https host pins its certificate in the QR code and serves it
   assert.match(String(file.headers['content-disposition']), /^attachment; filename=".*\.crt"$/);
   assert.equal(file.text, ca.body.ca);
 
-  // The QR code carries the certificate's pin; the answer names the route's fingerprint.
   const login = await send('POST', '/api/web-auth', {}, { password: key });
   assert.equal(login.status, 200);
   const host = cookieOf(login);
@@ -427,7 +403,6 @@ test('a self-signed https host pins its certificate in the QR code and serves it
   const pin = /\.([A-Za-z0-9_-]{43})$/.exec(paired.body.url)![1];
   assert.equal(pin, createHash('sha256').update(cert.raw).digest('base64url'));
 
-  // The phone claims the ticket on the primary address, over the pinned certificate.
   const claimed = await send('POST', '/api/devices/claim', {}, { ticket: ticketOf(paired.body.url), name: 'Pixel 7', platform: 'android' });
   assert.equal(claimed.status, 200, JSON.stringify(claimed.body));
   assert.match(String(claimed.headers['set-cookie']), /; Path=\/; Max-Age=43200; Secure$/);

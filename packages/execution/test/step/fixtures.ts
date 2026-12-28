@@ -9,19 +9,17 @@ import { productionSteps, calls } from '../../src/step/stepcall.ts';
 import { HubVerbs } from '../../src/step/ops.ts';
 
 export const T = { timeout: 60_000 };
-/** One exchange the fake AIHub saw. */
 export interface HubCall {
   signed: boolean;
   method: string;
-  /** the request target (path and query) */
+  /** path and query */
   path: string;
   body: string;
 }
 
-/** The fake AIHub's answer to one exchange: a JSON text (200), {status, body}, or a throw (a transport failure). */
+/** A JSON text (200), {status, body}, or a throw (a transport failure). */
 export type HubHandler = (c: HubCall) => string | { status: number; body: string };
 
-/** An AihubClient whose exchanges the test answers (a recorded list of calls; handler swappable). */
 export class FakeHub {
   calls: HubCall[] = [];
   handler: HubHandler = () => '{}';
@@ -41,7 +39,6 @@ export class FakeHub {
   }
 }
 
-/** The answer of one call, its body decoded. */
 export interface Answer {
   code: number;
   body: string;

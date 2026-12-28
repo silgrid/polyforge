@@ -1,35 +1,26 @@
-// The host page as an installable web app (PWA lane, dev.27): an iPhone or any phone browser
-// reaches the host's https ts.net address through the official Tailscale app, signs in by scanning the pairing QR code
-// (PairLanding.tsx, a "web" device of devices.ts) and adds the page to its Home Screen (InstallGuide.tsx). This module:
-// display-mode detection, the service worker's registration (the host serves /app/sw.js, station/src/
-// app-worker.ts), Android Chrome's install prompt, the browser's name for the device list, and the status bar colour.
+// The host page as an installable web app: a phone browser signs in through PairLanding.tsx and adds the page to its Home
+// Screen (InstallGuide.tsx). The host serves the service worker (station/src/app-worker.ts).
 import type { ClientAppBridge } from '../shared/client-app-bridge.ts';
 import { phoneShell } from '@polyforge/ui/kit/browser';
 import type { Theme } from '@polyforge/ui/kit/theme';
 
 const bridge = () => (window as Window & { polyforgeClient?: Partial<ClientAppBridge> }).polyforgeClient;
 
-/** The page runs as an installed web app: iOS's Home Screen web app (navigator.standalone) or display-mode standalone. */
+/** iOS's Home Screen web app (navigator.standalone) or display-mode standalone. */
 export function standalone(win: Window = window): boolean {
   return (win.navigator as Navigator & { standalone?: boolean }).standalone === true ||
     win.matchMedia('(display-mode: standalone)').matches || win.matchMedia('(display-mode: fullscreen)').matches;
 }
 
-/** iPhone, iPod or iPad — iPadOS reports a Mac, told apart by its touch screen. */
+/** iPadOS reports a Mac, told apart by its touch screen. */
 export function appleMobile(userAgent: string, touchPoints = 0): boolean {
   return /\b(iPhone|iPad|iPod)\b/.test(userAgent) || (/\bMacintosh\b/.test(userAgent) && touchPoints > 1);
 }
 
-/**
- * A Polyforge app around the page (the Mac app's bridge; the phone app's bridge or user agent token, after
- * installMobileShell): never an installed web app, and it registers no worker.
- */
+/** Never an installed web app, and it registers no worker. Read after installMobileShell. */
 export const inAppShell = () => bridge() !== undefined || phoneShell() !== undefined;
 
-/**
- * The device list's name for this browser, from its user agent: 「iPhone · Safari」, 「Android · Chrome」; a Home Screen
- * web app adds 「主屏幕」. At most 64 characters (devices.ts).
- */
+/** The device list's name for this browser: 「iPhone · Safari」, 「Android · Chrome」. At most 64 characters (devices.ts). */
 export function browserDeviceName(userAgent: string, touchPoints = 0, installed = false): string {
   const device = /\biPad\b/.test(userAgent) || (/\bMacintosh\b/.test(userAgent) && touchPoints > 1) ? 'iPad'
     : /\biPhone\b/.test(userAgent) ? 'iPhone' : /\biPod\b/.test(userAgent) ? 'iPod'
@@ -42,7 +33,7 @@ export function browserDeviceName(userAgent: string, touchPoints = 0, installed 
   return [device, installed ? '主屏幕' : browser].join(' · ').slice(0, 64);
 }
 
-/** Registers /app/sw.js on the host's own page (https, or http on loopback), in a browser only; a failure changes nothing. */
+/** In a browser only (https, or http on loopback); a failure changes nothing. */
 export function registerAppWorker(win: Window = window): void {
   if (inAppShell() || !win.isSecureContext || !('serviceWorker' in win.navigator)) return;
   const scope = win.location.pathname.match(/^\/app\//)?.[0];
@@ -50,13 +41,13 @@ export function registerAppWorker(win: Window = window): void {
   void win.navigator.serviceWorker.register(`${scope}sw.js`, { scope }).catch(() => undefined);
 }
 
-// ---- Android Chrome's install prompt (beforeinstallprompt, Chromium only; iOS has none) ----
+// Android Chrome's install prompt (beforeinstallprompt): Chromium only, iOS has none.
 
 type InstallPrompt = Event & { prompt(): Promise<void>; userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }> };
 let deferred: InstallPrompt | undefined;
 const waiting = new Set<() => void>();
 
-/** Keeps Chrome's install prompt for the guide's 「安装」 button; call once at start, before the event can fire. */
+/** Call once at start, before the event can fire. */
 export function captureInstallPrompt(win: Window = window): void {
   win.addEventListener('beforeinstallprompt', event => {
     event.preventDefault();
@@ -73,7 +64,7 @@ export function onInstallPrompt(listener: () => void) {
   waiting.add(listener);
   return () => { waiting.delete(listener); };
 }
-/** Shows Chrome's own install dialog; true once the user accepted. The prompt can be used once. */
+/** True once the user accepted. The prompt can be used once. */
 export async function promptInstall(): Promise<boolean> {
   const prompt = deferred;
   if (!prompt) return false;
@@ -84,7 +75,7 @@ export async function promptInstall(): Promise<boolean> {
   return outcome === 'accepted';
 }
 
-// ---- After pairing: the guide shows once on the page the pairing page opens ----
+// The guide shows once, on the page the pairing page opens.
 
 const guideKey = 'polyforge-install-guide';
 export function requestInstallGuide(): void {
@@ -98,15 +89,11 @@ export function takeInstallGuide(): boolean {
   } catch { return false; }
 }
 
-// ---- The status bar and Android's task colour follow the page's theme (index.html's theme-color metas) ----
-
 // Each theme's --surface (style.css).
 const themeColors: Readonly<Record<Theme, string>> = { light: '#ffffff', mist: '#f4f8f7', dark: '#1a1a1c' };
 
-/**
- * index.html names the system's light and dark colours; once the page picks a theme of its own (<html data-theme>,
- * 设置 › 界面 › 外观) both follow it.
- */
+/** The status bar and Android's task colour: index.html names the system's light and dark colours; once the page picks a theme
+ * of its own both follow it. */
 export function followThemeColor(doc: Document = document): void {
   const metas = [...doc.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')];
   if (!metas.length) return;

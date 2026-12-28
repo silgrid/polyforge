@@ -5,9 +5,8 @@ const args = ['--json', 'doctor', '--prune-scratch', '--prune-repos'];
 const cleaned = ['workspace scratch', 'capsule retention'];
 
 /**
- * Cleans once a day while the host runs, the first time ten minutes after its start: the stale scratch batches and the
- * old tickets' repositories, both rows to `log`. A child process, since doctor's walks and removals are synchronous and
- * in the host's own would hold every page.
+ * Starts ten minutes after the host. In a child process: doctor's walks and removals are synchronous and would hold
+ * every page.
  */
 export function startDailyCleaning({ pf, env, log, firstMs = 10 * 60_000, everyMs = 24 * 3600_000 }:
   { pf: string; env: NodeJS.ProcessEnv; log: (line: string) => void; firstMs?: number; everyMs?: number }) {

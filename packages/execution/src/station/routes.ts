@@ -7,7 +7,7 @@ import type { Sessions } from '@polyforge/session/service';
 import type { Guard, runTools, ToolInputs, ToolPrincipal } from '../index.ts';
 import { ownerPaused, type Connection } from './connect.ts';
 
-/** What the engine's socket rows read off the station's services (apps/station's StationServices satisfies this shape). */
+/** apps/station's StationServices satisfies this. */
 export interface EngineServices {
   mailbox: ReturnType<typeof createMailbox>;
   bus: Bus;
@@ -16,7 +16,6 @@ export interface EngineServices {
   replyOwnerAnswer?(input: { scope: { hub: string; project: string }; mail: Message; text: string }): Promise<{ id: string }> | { id: string };
 }
 
-/** What one engine route's handler reads: the Cell's connection, the decoded body and the request. */
 export interface EngineCall {
   c: Connection;
   services: EngineServices;
@@ -25,10 +24,10 @@ export interface EngineCall {
   req: RouteRequest;
 }
 
-/** The thin HTTP face's row binder (apps/station/src/engine/routes.ts's route()); its call satisfies EngineCall. */
+/** Bound by apps/station/src/engine/routes.ts's route(). */
 export type EngineBind<R> = (op: Operation, handle: (call: EngineCall) => Promise<unknown> | unknown) => R;
 
-/** The job routes' shared admission: which run the addressed ticket is, the caller's reach into it, and the refusals. */
+/** Admission every job route shares: the addressed ticket's run, the caller's reach into it, and the refusals. */
 export function jobTicket<R>(op: Operation, route: EngineBind<R>, handle: (call: EngineCall, wi: string) => Promise<unknown> | unknown) {
   return route(op, async call => {
     const { c, req } = call;
@@ -58,7 +57,6 @@ export function jobTicket<R>(op: Operation, route: EngineBind<R>, handle: (call:
   });
 }
 
-/** The tool ops' admission: the caller's principal, the run ticket's project and the host's pause and drain refusals. */
 export async function toolCall({ req, c, body }: EngineCall): Promise<unknown> {
   const { identity } = req;
   const path = req.path as keyof ToolInputs;
@@ -84,7 +82,6 @@ export async function toolCall({ req, c, body }: EngineCall): Promise<unknown> {
   return c.tools.call(principal, path, body as ToolInputs[keyof ToolInputs], req.signal);
 }
 
-/** The owner's mail ack: deliver the reply and wake the run that is still waiting on its owner. */
 const invalidAckText = (text: unknown) => typeof text !== 'string' || !text.trim() || text.includes('\0');
 
 export async function ownerReply(services: EngineServices, scope: { hub: string; project: string }, id: string, text?: string) {

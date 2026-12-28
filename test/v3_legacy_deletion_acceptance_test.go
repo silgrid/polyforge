@@ -1,18 +1,5 @@
 package test
 
-// v3_legacy_deletion_acceptance_test.go: the deletion acceptance
-// suite — authored against the SPEC (the capsule's artifacts/e2e-scenarios.md,
-// which mirrors spec.md's Acceptance criteria and Scenario blocks), BEFORE
-// the deletion lands. It pins the post-deletion contract through the
-// project's real e2e surfaces only: the pf/aihub/fakepi binaries, the
-// `pf` CLI, the daemon's UDS face, the capsule's runtime-state files and
-// real git — never engine internals.
-//
-// Suite posture (see artifacts/e2e-scenarios.md for the full mapping):
-//   - Kept-face guards (driver lifecycle on a production-shaped argv,
-//     answer fail-fast with no live bridge, pilot/v0 invariants) are
-//     green BOTH before and after the deletion.
-
 import (
 	"os"
 	"path/filepath"
@@ -21,13 +8,7 @@ import (
 	"time"
 )
 
-// ---------------------------------------------------------------------------
-// The daemon as a real process, booted the way PRODUCTION boots it.
-// ---------------------------------------------------------------------------
-
-// v3StartDaemon launches the daemon with its connection on the command line,
-// as production does, and waits until its UDS face answers. The directories
-// may be those of a previous (crashed) one: the crash-restart shape.
+// v3StartDaemon passes the connection on the command line, as production does. The directories may be a crashed daemon's.
 func v3StartDaemon(t *testing.T, inst *v1Install, sock, dataDir, workspace, machineID string) *hostProc {
 	t.Helper()
 	d := &hostProc{t: t, sock: sock, dataDir: dataDir, logPath: filepath.Join(t.TempDir(), "v3daemon.log")}
@@ -57,9 +38,8 @@ func v3CapsuleDir(d *hostProc, wi string) string {
 // No engine-selection or executor prompt flag may be needed for recovery.
 func TestDriverLifecycleProductionArgv(t *testing.T) { // suite: kill9
 	inst, _ := newV1InstallTaskRepo(t)
-	// Ordinals: 1 fix holds until released, taking an owner message
-	// meanwhile; 2 review (delayed envelope — the kill window); 3 review
-	// again (the post-restart re-dispatch).
+	// fix holds until released and takes an owner message meanwhile; the first review is delayed, which is the kill window; the
+	// second is the dispatch after the restart.
 	hold := t.TempDir()
 	wi := inst.newWI(t, "v3: driver-only lifecycle on a production argv",
 		[]map[string]any{
@@ -77,7 +57,6 @@ func TestDriverLifecycleProductionArgv(t *testing.T) { // suite: kill9
 	d := v3StartDaemon(t, inst, sock, dataDir, workspace, "m-v3life")
 	defer d.stop()
 
-	// Submit through the real CLI.
 	out, code := runPfMixed(t, pfCommand(t, inst, inst.adminKey, d.sock, "submit", wi))
 	if code != 0 || !strings.Contains(out, "accepted") {
 		t.Fatalf("submit: exit %d, output %q", code, out)
@@ -85,15 +64,12 @@ func TestDriverLifecycleProductionArgv(t *testing.T) { // suite: kill9
 
 	capDir := v3CapsuleDir(d, wi)
 
-	// Claim→clone: the task repo lands in the capsule before the agent
-	// spawns (the claim lane is a kept face).
+	// The task repo lands in the capsule before the agent starts.
 	waitUntil(t, 30*time.Second, "task repo never cloned into the capsule", func() bool {
 		_, err := os.Stat(filepath.Join(capDir, "repos", "demo-src", "hello.txt"))
 		return err == nil
 	})
 
-	// The driver drives: fix holds, the owner's message reaches it through
-	// the real CLI, and the released step goes on.
 	waitHeld(t, hold, 60*time.Second)
 	aout, acode := runPfMixed(t, pfCommand(t, inst, inst.adminKey, d.sock, "answer", wi,
 		"--text", "Take the driver-only variant.", "--by", "usr_root"))
@@ -102,11 +78,8 @@ func TestDriverLifecycleProductionArgv(t *testing.T) { // suite: kill9
 	}
 	releaseHold(t, hold)
 
-	// The kill window: crash the daemon hard while review is mid-step —
-	// its derivation born and journaled. in_progress alone is not that:
-	// the step_start lands before the spawn and its journal line, and a
-	// crash between the two (no process, no line) is the recovery window
-	// the driver's rewind re-entry covers, not this scenario's.
+	// Crash only once review's process is born and journaled. The step starts earlier than that, and a crash in between is another
+	// recovery window.
 	waitUntil(t, 60*time.Second, "review never started", func() bool {
 		run := lifecycleState(t, capDir)
 		if run.Step != "review" || run.Awaiting != "session" || run.Session == "" {
@@ -121,8 +94,6 @@ func TestDriverLifecycleProductionArgv(t *testing.T) { // suite: kill9
 	})
 	d.crash()
 
-	// Restart on the same socket/data/workspace/machine: recovery must
-	// re-drive the workflow with the driver only and close it.
 	d2 := v3StartDaemon(t, inst, sock, dataDir, workspace, "m-v3life")
 	defer d2.stop()
 	waitUntil(t, 120*time.Second, "restarted daemon never completed the workflow", func() bool {
@@ -135,17 +106,7 @@ func TestDriverLifecycleProductionArgv(t *testing.T) { // suite: kill9
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Scenario S4 — pf answer without a live bridge handle.
-// ---------------------------------------------------------------------------
-
-// TestAnswerWithoutLiveBridgeFailsFast pins the answer criterion's
-// posture: `pf answer` against a daemon that holds NO live bridge handle
-// for the WI fails fast — non-zero exit, a surfaced error, no success
-// marker — and nothing is recorded in the capsule of the daemon that holds
-// the job. The construction is deterministic instead of racing the
-// recovery window: daemon-1 owns the held WI (live bridge), and the
-// answer is pointed at a second, idle daemon that has no job for it.
+// The answer goes to a second, idle daemon that has no job for the held item, so nothing races a recovery window.
 func TestAnswerWithoutLiveBridgeFailsFast(t *testing.T) {
 	inst := newV1Install(t)
 	hold := t.TempDir()
@@ -164,9 +125,7 @@ func TestAnswerWithoutLiveBridgeFailsFast(t *testing.T) {
 	capDir := v3CapsuleDir(d1, wi)
 	waitHeld(t, hold, 60*time.Second)
 
-	// A second daemon on its own socket/data/workspace: it holds no job
-	// and no bridge handle for the WI (daemon-1's live claim keeps the
-	// WI out of the ready queue, so this daemon stays idle).
+	// The first daemon's claim keeps the item out of the ready queue, so this one stays idle.
 	sock2 := filepath.Join(t.TempDir(), "s2", "d.sock")
 	data2 := t.TempDir()
 	d2 := v3StartDaemon(t, inst, sock2, data2, data2, "m-v3a2")
@@ -183,7 +142,6 @@ func TestAnswerWithoutLiveBridgeFailsFast(t *testing.T) {
 	if strings.Contains(aout, "recorded for step") {
 		t.Fatalf("pf answer reported a relay with no live bridge handle: %q", aout)
 	}
-	// Nothing was recorded for the held step.
 	session := lifecycleState(t, capDir).Session
 	if session == "" {
 		t.Fatal("holder lost the live step")

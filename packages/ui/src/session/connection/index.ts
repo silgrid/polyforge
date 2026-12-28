@@ -1,7 +1,5 @@
-// The workstation connection : the page's one connection to one host, the
-// sessions it lists, the watches and terminals on the page's event stream, and the topic subscriptions — the Transport
-// the shell and its panels call. The transport adapter that binds it to the page's own host is the desktop's
-// (renderer/workstation-transport.ts).
+// The page's one connection to one host: its session list, the watches and terminals on the page's event stream, and
+// the topic subscriptions.
 import { hostBackgroundFrame, hostBackgroundLost } from '@polyforge/ui/kit/requests';
 import { connectionLink, type ConnectionLink } from '@polyforge/ui/kit/browser';
 import { noteWorkstation, type WorkstationDebug } from '@polyforge/ui/kit/requests';
@@ -16,18 +14,18 @@ import type { PageConnection } from '@polyforge/contract';
 
 /** As many as the host lets one stream watch (apps/station/src/event-stream.ts maxStreamWatches). */
 const maxWatches = 16;
-/** The longest steer for a Pi sub-agent, in UTF-8 bytes (the host's limit, pi-steer.ts). */
+/** In UTF-8 bytes; must agree with the host's limit (pi-steer.ts). */
 const steerMaxBytes = 8 * 1024;
 
-/** `epoch` and `seq`: the session's journal and the last event of it this watch received (README「Event stream」). */
-/** `readyAt`: when it became ready (the 调试 panel's cross-check with the host, page-debug.ts). */
+/** `epoch` and `seq`: the session's journal and the last event of it this watch received. */
+/** `readyAt` is for the 调试 panel (page-debug.ts). */
 type Watch = {
   token: string; id: string; stream: PageStream; ready: boolean; readyAt?: number; dialogs: Map<string, Dialog>; epoch?: string; seq?: number;
 };
-/** Where a watch that ended stood, for the same token watching again with `resume` (its open input requests included). */
+/** Where a watch that ended stood, for the same token watching again with `resume`. */
 type Cursor = { id: string; epoch: string; seq: number; dialogs: Map<string, Dialog> };
 const maxCursors = 8;
-// A stream lost under its channels is opened again after these delays (the last repeats) until one opens.
+// The last delay repeats until a stream opens.
 const reopenDelays = [1_000, 2_000, 4_000, 8_000, 10_000];
 const epochPattern = /^[a-f0-9-]{36}$/;
 type TopicWatch = {
@@ -39,24 +37,24 @@ type TopicWatch = {
 type Active = {
   key: string;
   api: PageConnection;
-  /** The host's last harness snapshot (on connecting, then each harness request's); Claude Code runs only by it. */
+  /** From connecting, then each harness request; Claude Code runs only by it. */
   harnesses?: readonly HarnessInstallation[];
   sessions: Map<string, Session>;
-  /** Workflow edit sessions this page opened through ensure; the session list leaves them out. */
+  /** Workflow edit sessions this page opened; the session list leaves them out. */
   workflowSessions: Map<string, Session>;
   /** By token: one session may be shown in two places, each with a watch of its own. */
   watches: Map<string, Watch>;
-  /** The page's event stream, opened by the first watch or terminal (page-stream.ts). */
+  /** Opened by the first watch or terminal (page-stream.ts). */
   stream?: PageStream;
   terminals: Map<string, PageStream>;
   sending: Set<string>;
   cursors: Map<string, Cursor>;
-  /** The connection bar's `stream` link: down from a stream lost under its channels until a stream opens again. */
+  /** Down from a stream lost under its channels until a stream opens again. */
   link: ConnectionLink;
   streamDown: boolean;
   reopenAttempt: number;
   reopenTimer?: ReturnType<typeof setTimeout>;
-  /** When reopenTimer fires (the 调试 panel's countdown). */
+  /** For the 调试 panel's countdown. */
   reopenDueAt?: number;
 };
 
@@ -67,22 +65,20 @@ function required(value: unknown, max: number, label: string): string {
   return value;
 }
 
-/** The composer's attachments: at most 4 images with a message. */
 function promptImages(value: ImageAttachment[] | undefined): ImageAttachment[] {
   if (value === undefined) return [];
   if (value.length > 4) throw new Error('图片附件无效。');
   return value;
 }
 
-/** The host answered with a 4xx. */
 const denied = (error: unknown) => error instanceof HttpError && error.status >= 400 && error.status < 500;
 
-/** A Step session whose host is not live yet: the host answers 409 not-running (not the 404 of an unknown id). */
+/** A Step session whose host is not live yet; an unknown id is a 404. */
 function notRunning(error: unknown): boolean {
   return error instanceof HttpError && error.status === 409 && error.payload.code === 'not-running';
 }
 
-/** A terminal channel's command: its keystrokes (at most 16 KiB a write) or its new size. */
+/** Keystrokes, at most 16 KiB a write, or the new size. */
 function terminalCommand(input: { key: string; terminal: string } & TerminalCommand): TerminalCommand {
   if (input.type === 'input') {
     if (!input.data || input.data.length > 16 * 1024) throw new Error('终端命令无效。');
@@ -91,7 +87,7 @@ function terminalCommand(input: { key: string; terminal: string } & TerminalComm
   return { type: 'resize', cols: input.cols, rows: input.rows };
 }
 
-/** The answer a dialog's view gives, as the host takes it back: an editor's reply bounded to one message's length. */
+/** An editor's reply is bounded to one message's length. */
 function dialogAnswer(dialog: Dialog, answer: Answer): Answer {
   if ((dialog.method === 'input' || dialog.method === 'editor') && (answer as { value: string }).value.length > 100_000) {
     throw new Error('答复与主机的原生请求不匹配。');
@@ -162,7 +158,7 @@ export class Workstation {
     return watch;
   }
 
-  /** The error every request that outlived its connection answers (another host connected, or the page disconnected). */
+  /** For a request that outlived its connection. */
   private switched(): Error {
     return new Error('主机连接已切换。');
   }
@@ -176,7 +172,7 @@ export class Workstation {
     noteWorkstation(this);
   }
 
-  /** What the 调试 panel reads (page-debug.ts): the stream's state and the watches, their ids only to match the host's rows. */
+  /** For the 调试 panel (page-debug.ts). */
   debug(): WorkstationDebug | undefined {
     const state = this.active;
     if (!state) return undefined;
@@ -213,7 +209,7 @@ export class Workstation {
     return this.harnessRead(key, signal, api => api.setHarnessRegistry(signal, registry));
   }
 
-  /** A harness request on the connection `key`; its snapshot becomes the connection's. */
+  /** Its snapshot becomes the connection's. */
   private async harnessRead(key: string, signal: AbortSignal, send: (api: PageConnection) => Promise<HarnessInstallations>) {
     const state = this.active;
     if (!state || state.key !== key) throw this.switched();
@@ -226,7 +222,7 @@ export class Workstation {
     return result;
   }
 
-  /** `signal` stops the workspace reads that take one (the index, its folders, a Cell's projects). */
+  /** `signal` stops the workspace reads that take one. */
   async call<A extends Action>(action: A, input: Input<A>, signal?: AbortSignal) {
     try {
       return { ok: true as const, value: await this.perform(action, record(input), signal) };
@@ -289,7 +285,8 @@ export class Workstation {
           state.terminals.delete(terminal);
           stream.close(terminal, host);
         } else if (host) {
-          // Its stream dropped: a stream of this page names it, so the host stops it at once instead of after the grace.
+          // Its stream dropped: a stream of this page names it, so the host stops it at once instead of after the
+          // grace.
           this.stream(state).close(terminal, host);
         }
         return;
@@ -298,7 +295,7 @@ export class Workstation {
       return stream.command(terminal, terminalCommand(input as { key: string; terminal: string } & TerminalCommand));
     }
     if (action === 'openTerminal') {
-      // Without `id` the terminal starts in the workspace root; with one, in that session's directory, or its folder `path`.
+      // Without `id` it starts in the workspace root; with one, in that session's directory or its folder `path`.
       const session = input.id === undefined ? undefined : state.sessions.get(input.id as string);
       if (input.id !== undefined && !session) throw new Error('会话不在当前主机的列表中。');
       return this.openTerminal(state, session, input);
@@ -334,7 +331,7 @@ export class Workstation {
     const listed = state.sessions.get(id);
     const workflow = listed ? undefined : state.workflowSessions.get(id);
     const session = listed ?? workflow;
-    // Step sessions are left out of the session list: history, background work's log and transcript, status and watch
+    // Step sessions are not in the session list: history, background work's log and transcript, status and watch
     // address them directly, while interactive actions need a listed session or a workflow session this page ensured.
     if (action === 'history') {
       return state.api.history(id, input.before as string | undefined, input.tail as number | undefined,
@@ -541,7 +538,7 @@ export class Workstation {
     }
   }
 
-  /** A workspace action's request; undefined for any other action. */
+  /** Undefined for any other action. */
   private workspaceAction(api: PageConnection, action: unknown, input: Record<string, unknown>, signal?: AbortSignal) {
     switch (action) {
       case 'workspaces': return api.workspaces(signal);
@@ -593,11 +590,7 @@ export class Workstation {
     }
   }
 
-  /**
-   * The page's event stream, opened on first use and again after it ended. One lost under its channels takes the
-   * `stream` link down, and the page opens one again (at once on the link's retry, else after reopenDelays) until one
-   * opens, so the connection bar also clears when no view is left to watch again.
-   */
+  /** One lost under its channels is opened again even when no view is left to watch, so the connection bar clears. */
   private stream(state: Active): PageStream {
     if (!state.stream) {
       const stream: PageStream = new PageStream(state.api, {
@@ -629,13 +622,12 @@ export class Workstation {
     return state.stream;
   }
 
-  /** The `stream` link's retry: a stream again now, while it is down. */
   private reopen(state: Active) {
     clearTimeout(state.reopenTimer);
     if (this.active === state && state.streamDown) this.stream(state);
   }
 
-  /** Where a watch stood when it ended, for its token watching again with `resume`; nothing before its journal is known. */
+  /** Without a journal there is nothing to resume from. */
   private keepCursor(state: Active, watch: Watch) {
     if (watch.epoch === undefined || watch.seq === undefined) return;
     state.cursors.delete(watch.token);
@@ -646,7 +638,7 @@ export class Workstation {
     }
   }
 
-  /** The watch ended without the page asking: its view gets `lost` and may watch again. */
+  /** Its view may watch again. */
   private lose(state: Active, watch: Watch, text: string, refused = false) {
     if (!this.isCurrent(state, watch)) return;
     watch.ready = false;
@@ -655,7 +647,7 @@ export class Workstation {
     this.emit({ watch: watch.token, event: { type: 'lost', text, ...(refused && { refused: true as const }) } });
   }
 
-  /** An open input request to its view, marked when an answer to it was sent already (its outcome unknown). */
+  /** `attempted`: an answer to it was sent already, its outcome unknown. */
   private publishDialog(state: Active, watch: Watch, dialog: Dialog, publish: (event: Event) => void) {
     const attempted = this.attemptedAnswers.has(this.answerKey(state, watch, dialog.id));
     publish({ type: 'dialog', dialog, ...(attempted && { attempted: true as const }) });
@@ -679,7 +671,8 @@ export class Workstation {
             watch.epoch = epoch;
             if (!projected.resumed) watch.seq = head as number;
           } else watch.epoch = watch.seq = undefined;
-          // The host keeps this session's journal: if this watch is lost, the view may catch up instead of starting over.
+          // The host keeps this session's journal: if this watch is lost, the view may catch up instead of starting
+          // over.
           publish(watch.epoch === undefined ? projected : { ...projected, resumable: true });
           // The view cleared its open input requests when the watch was lost; the ones it caught up with come again.
           if (projected.resumed) for (const dialog of watch.dialogs.values()) this.publishDialog(state, watch, dialog, publish);
@@ -701,8 +694,8 @@ export class Workstation {
   }
 
   /**
-   * A terminal is a channel too: the call ends once the host started it, or attached it (`attach`: its host id and the
-   * bytes the page has); `ready`, output and exit follow as packets. `'gone'`: the host has stopped the terminal.
+   * The call ends once the host started or attached it; `ready`, output and exit follow as packets. `'gone'`: the host
+   * has stopped the terminal.
    */
   private async openTerminal(state: Active, session: Session | undefined, input: Record<string, unknown>): Promise<void | 'gone'> {
     const { terminal, cols, rows, attach } = input as { terminal: string; cols: number; rows: number; path?: string;

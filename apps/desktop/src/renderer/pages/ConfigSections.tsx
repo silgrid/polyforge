@@ -6,7 +6,6 @@ import { hostAdvancedChanged } from '@polyforge/ui/settings';
 
 export const ConfigSections = createContext<{
   host?: ComponentProps<typeof HostEditor>;
-  /** The host's settings are being read. */
   loading?: boolean;
   hubs?: Record<string, ComponentProps<typeof HubEditor>>;
 }>({});
@@ -36,7 +35,7 @@ export function ConfigProvider({ settings, children }: {
   return <ConfigSections.Provider value={value}>{children}</ConfigSections.Provider>;
 }
 
-/** 此主机's rarely changed host settings; section 'advanced'. A phone folds them unless `defaultOpen`. */
+/** `folded`: a phone's, open from the start with `defaultOpen`. */
 export function HostAdvanced({ folded, defaultOpen }: { folded: boolean; defaultOpen?: boolean }) {
   const { host, loading } = useContext(ConfigSections);
   if (!host) return folded || loading ? null : <Empty>主机没有报告高级设置。</Empty>;

@@ -1,15 +1,10 @@
-// version.ts — the build version (Go:
-// internal/version Version/Commit set by -ldflags -X, and
-// internal/polyforge/cli/verbs_version.go cmdVersion/versionJSON). bin/pf's
-// build (scripts/build.mjs) defines __PF_VERSION__/__PF_COMMIT__; from
-// source they are "dev" and "".
+// scripts/build.mjs defines __PF_VERSION__/__PF_COMMIT__; from source they are "dev" and "".
 
 import { capabilities, version, versionJSON } from '@polyforge/host';
 import type { Verb } from './command.ts';
 
 export { capabilities, commit, contractRange, version, versionJSON } from '@polyforge/host';
 
-/** `pf version` (verbs_version.go): NoConfigLoad, no flags, no face touched. */
 export const versionVerb: Verb = {
   usage: 'pf [--json] version',
   setup() {},

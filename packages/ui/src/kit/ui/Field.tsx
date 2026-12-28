@@ -5,7 +5,6 @@ import '../desktop-surfaces.css';
 export type FieldProps = {
   label: ReactNode;
   hint?: ReactNode;
-  /** Shown under the control; the control is marked aria-invalid. */
   error?: ReactNode;
   /** One control (input, select, textarea); the label wraps it. */
   children: ReactNode;
@@ -14,7 +13,7 @@ export type FieldProps = {
 
 type Described = { 'aria-describedby'?: string; 'aria-invalid'?: boolean | 'true' | 'false' };
 
-/** A labelled form control with an optional hint and error. A single element child gets aria-describedby for both. */
+/** A single element child gets aria-describedby for the hint and the error. */
 export function Field({ label, hint, error, children, className }: FieldProps) {
   const id = useId();
   const hintId = hint ? `${id}-hint` : undefined;

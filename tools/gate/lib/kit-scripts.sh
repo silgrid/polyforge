@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# kit-scripts.sh: the release kit's scripts on this tree: every lib/smoke and lib/gates *.py compiles, every *.mjs
-# passes node --check, the secret scanner's self-test (throwaway keys) passes.
+# The release kit's scripts on this tree: they compile, and the secret scanner's self-test passes.
 set -uo pipefail
 lib=tools/release/lib bad=0
 for f in "$lib"/smoke/*.py "$lib"/gates/*.py; do

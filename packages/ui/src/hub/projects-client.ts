@@ -1,11 +1,10 @@
-// 设置 → Polyforge → 项目: the host's /api/settings/projects routes (packages/hub/src/projects.ts); the shapes and the
-// repo input rules are @polyforge/contract's (packages/contract/src/projects.ts).
+// The host's /api/settings/projects routes (packages/hub/src/projects.ts).
 import { client, pageProjectSettings, settingsProblems } from '@polyforge/contract';
 import type { ProjectDetail, ProjectUser, ProjectsList, ProjectSettings, ProjectWrite } from '@polyforge/contract';
 import { hostJson, sceneRequest } from '../kit/host-login.ts';
 
-// A refusal is a HostError in the host's words; pf's own text rides along as its `detail` for the 「详情」 fold (ui.tsx
-// useSettingsAction), and the host's `field` names the request field it is about (a repo's `name`, `url` or `description`).
+// A refusal is a HostError in the host's words: pf's own text is its `detail`, and the host's `field` names the request
+// field it is about (a repo's `name`, `url` or `description`).
 const projectsApi = '/api/settings/projects';
 
 export async function readProjects(signal?: AbortSignal): Promise<ProjectsList> {
@@ -22,13 +21,13 @@ export async function searchUsers(profile: string, q: string, signal?: AbortSign
   return body as { users: ProjectUser[]; total: number };
 }
 
-/** A project write; the answer's detail is the project after it (absent when the host could not derive it: read again). */
+/** The detail is the project after the write, absent when the host could not derive it: read again. */
 export async function writeProject(input: ProjectWrite): Promise<{ detail?: ProjectDetail }> {
   const body = await hostJson(projectsApi, { method: 'POST', body: input });
   return body.detail === undefined ? {} : { detail: body.detail as ProjectDetail };
 }
 
-/** One project's settings on this host, the revision a write replaces and the file they are in; no `settings` while they hold `problems`. */
+/** `settings_rev`: the revision a write replaces; no `settings` while they hold `problems`. */
 export type ProjectSettingsRecord = { settings?: ProjectSettings; settings_rev: string; file: string; problems?: ReturnType<typeof settingsProblems> };
 
 const settingsCall = client(sceneRequest);
@@ -42,12 +41,11 @@ function settingsRecord(value: unknown): ProjectSettingsRecord {
   return problems.unknown.length || problems.invalid !== undefined ? { problems, settings_rev, file } : { settings: problems.rest, settings_rev, file };
 }
 
-/** Reads a project's settings on this host. */
 export async function readProjectSettings(profile: string, project: string, signal?: AbortSignal): Promise<ProjectSettingsRecord> {
   return settingsRecord(await settingsCall(pageProjectSettings.read, { params: { hub: profile, project }, signal }));
 }
 
-/** Writes a project's settings on this host under their revision; a stale revision is refused with 409. */
+/** A stale revision is refused with 409. */
 export async function writeProjectSettings(profile: string, project: string,
   input: { settings: ProjectSettings; expected_rev: string }, signal?: AbortSignal): Promise<ProjectSettingsRecord> {
   return settingsRecord(await settingsCall(pageProjectSettings.write, { params: { hub: profile, project }, body: input, signal }));

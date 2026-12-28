@@ -2,9 +2,7 @@ package server
 
 // carries: internal/aihub/core/claimhold.go, internal/aihub/core/session.go, internal/aihub/core/queue.go
 
-// claimhold_test.go: two hosts (two signed machines) claim at once over
-// HTTP. Of two work items sharing a component only one starts, the other
-// refused CLAIM_HELD; two disjoint ones both start.
+// Two hosts claim at once over HTTP.
 
 import (
 	"crypto/ed25519"
@@ -39,16 +37,15 @@ func newHoldRig(t *testing.T) *holdRig {
 		h.machine = map[*holdHost]string{&r.a: "host-a", &r.b: "host-b"}[h]
 		e.registerSigned(t, e.key, h.machine, pub, priv)
 	}
-	// both hosts are one user's: with no primary machine either may claim,
-	// leaving the holds below as the only refusals
+	// both hosts are one user's: with no primary machine either may claim, leaving
+	// the holds below as the only refusals
 	if _, err := e.db.Exec(`UPDATE users SET primary_machine_id=NULL`); err != nil {
 		t.Fatal(err)
 	}
 	return r
 }
 
-// wi files an executable work item whose analysis round (host A's) wrote
-// the facts.
+// wi files an executable work item whose analysis round (host A's) wrote the facts.
 func (r *holdRig) wi(t *testing.T, foundational bool, components ...string) string {
 	t.Helper()
 	r.n++
@@ -64,7 +61,6 @@ func (r *holdRig) wi(t *testing.T, foundational bool, components ...string) stri
 	return id
 }
 
-// claim claims id on host h: the HTTP status and, on a refusal, its reason.
 func (r *holdRig) claim(t *testing.T, h holdHost, id string) (int, string) {
 	r.mu.Lock()
 	r.secret++
@@ -79,7 +75,6 @@ func (r *holdRig) claim(t *testing.T, h holdHost, id string) (int, string) {
 	return code, extra["reason"] + ": " + string(raw)
 }
 
-// race claims x on host A and y on host B at the same moment.
 func (r *holdRig) race(t *testing.T, x, y string) [2]int {
 	var codes [2]int
 	var wg sync.WaitGroup
@@ -155,7 +150,6 @@ func TestClaimHoldTwoHostsClaimingAtOnce(t *testing.T) {
 			t.Fatalf("round %d: the loser claimed again: %d %s", round, code, why)
 		}
 	}
-	// disjoint work items both start
 	x, y := r.wi(t, false, "app:left"), r.wi(t, false, "app:right")
 	if codes := r.race(t, x, y); codes != [2]int{http.StatusOK, http.StatusOK} {
 		t.Fatalf("disjoint claims: %v, want both 200", codes)

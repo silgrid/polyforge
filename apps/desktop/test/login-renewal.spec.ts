@@ -1,12 +1,11 @@
-// carries: packages/ui/src/kit/host-login.ts, apps/desktop/src/renderer/LoginRenewal.tsx, apps/desktop/src/renderer/browser-transport.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/session/connection/index.ts, apps/desktop/src/renderer/JobsPane.tsx
+// carries: packages/ui/src/kit/host-login.ts, apps/desktop/src/renderer/LoginRenewal.tsx, apps/desktop/src/renderer/browser-transport.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/session/connection/index.ts
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { fakeAndroidApp, fakeMacApp } from './fake-bridges.ts';
 import { signIn } from './page-fixture.ts';
 
-// A lost login while the page works (the session cookie expired, or the host key was rotated and every login dropped):
-// the page signs in again — by itself in the Mac app, which holds the key; in a browser by asking for the key once —
-// and the request that met the 401 goes on. A write is sent again only when the host refused it at its login check.
+// After a lost login the page signs in again: by itself in the Mac app, which holds the key; in a browser by asking for
+// the key once. The request that met the 401 goes on, a write only when the host refused it at its login check.
 
 const prompt = (page: Page) => page.getByRole('dialog', { name: '登录已过期，请重新输入主机密钥' });
 const jobsPane = (page: Page) => page.getByRole('complementary', { name: '运行态', exact: true });
@@ -17,7 +16,7 @@ async function trace(request: APIRequestContext) {
   return await (await request.get('/__fixture/trace')).json() as { method: string; pathname: string; answer?: unknown }[];
 }
 
-/** Signs in through the page's own form, as the tests of a browser's login do. */
+/** Through the page's own form, as a person in a browser does. */
 async function signInByForm(page: Page) {
   await page.goto('/');
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
@@ -31,7 +30,10 @@ async function openJobs(page: Page) {
   await expect(row(page)).toBeVisible();
 }
 
-/** The Mac app's host bridge, faked: signInAgain signs the page's host in with the saved key, reloading unless asked not to. */
+/**
+ * The Mac app's host bridge, faked: signInAgain signs the page's host in with the saved key and reloads unless asked
+ * not to.
+ */
 async function macApp(page: Page, refusal?: Record<string, unknown>) {
   await fakeMacApp(page, undefined, (_app, refused) => {
     const calls: unknown[] = [];
@@ -44,7 +46,6 @@ async function macApp(page: Page, refusal?: Record<string, unknown>) {
       return { ok: true };
     } } };
   }, refusal ?? null);
-  // The app shows a host it has signed in.
   await signIn(page);
   // A reload would drop this mark.
   await page.evaluate(() => { (window as unknown as { __loaded: boolean }).__loaded = true; });
@@ -60,15 +61,14 @@ test('a browser asks once for the key when the work items read meets an expired 
   await signInByForm(page);
   await openJobs(page);
   await page.context().clearCookies();
-  // The panel's timer may meet the lost login first: the prompt it opens then lies over the button.
+  // The panel's timer may meet the lost login first; the prompt it opens then lies over the button.
   await refreshJobs(page).dispatchEvent('click');
   await expect(prompt(page)).toBeVisible();
   await expect(prompt(page)).toContainText('登录已过期（会话到期，或主机密钥已更换）');
-  // A phone browser or Home Screen app signed in with a pairing code has no key: the prompt names the other way back.
+  // A phone paired by code has no key, so the prompt names the other way back.
   await expect(prompt(page)).toContainText('或在主机「对外访问 → 手机」里点「添加手机」重新生成配对码');
   await expect(prompt(page).getByLabel('主机密钥')).toBeFocused();
   await page.screenshot({ path: info.outputPath('login-renewal-prompt.png') });
-  // A wrong key says so and asks again; the request still waits.
   await prompt(page).getByLabel('主机密钥').fill('wrong-key');
   await prompt(page).getByRole('button', { name: '登录', exact: true }).click();
   await expect(prompt(page).getByRole('alert')).toHaveText('主机密钥不正确，请重新输入。');
@@ -124,7 +124,6 @@ test('the prompt closes on ×, Esc or 稍后 while it signs in: the sign-in is a
     await expect(notice, way).toBeVisible();
   }
   await page.screenshot({ path: info.outputPath('login-renewal-closed.png') });
-  // The read that waited failed as cancelled, and signing in from the notice still works.
   await expect(jobsPane(page).getByRole('alert').filter({ hasText: '登录已过期，请重新输入主机密钥。' })).toBeVisible();
   await notice.getByRole('button', { name: '重新登录' }).click();
   await prompt(page).getByLabel('主机密钥').fill('fixture-secret');
@@ -138,7 +137,7 @@ test('the prompt closes on ×, Esc or 稍后 while it signs in: the sign-in is a
 test('the event stream that drops with the login opens again after the key, without a second prompt', async ({ page, request }) => {
   await signInByForm(page);
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: 'Pi 历史' }).click();
-  // A running turn keeps the session watched on the page's event stream.
+  // Only a running turn keeps the session watched on the page's event stream.
   const session = page.getByRole('main');
   await session.getByRole('textbox', { name: '消息', exact: true }).fill('继续');
   await session.getByRole('button', { name: '发送', exact: true }).click();
@@ -169,7 +168,9 @@ test('the Mac app signs in again with its saved key by itself: no prompt, no rel
   expect(await page.evaluate(() => (window as unknown as { __loaded?: boolean }).__loaded)).toBe(true);
 });
 
-/** The Android app's shell bridge, faked: reauth logs the device in again (here: the host key) without reloading. */
+/**
+ * The Android app's shell bridge, faked: reauth logs the device in again (here with the host key) without reloading.
+ */
 async function androidApp(page: Page, refuse = false) {
   await fakeAndroidApp(page, (_app, refused) => {
     const calls: unknown[] = [];

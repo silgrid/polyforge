@@ -1,9 +1,7 @@
 package server
 
-// machineinbox.go: the in-memory relay registry and the machine inbox
-// long-poll, which hands a machine the queries relayed to it and its
-// agents' mail. Progress/artifact queries are NEVER stored:
-// a pending entry exists only between enqueue and answer/deadline.
+// The query relay and the machine inbox. A relayed query is never stored: it exists
+// only between its enqueue and its answer or deadline.
 
 import (
 	"net/http"
@@ -21,27 +19,13 @@ const (
 	inboxLongPoll         = 25 * time.Second
 )
 
-// The relay admission budget (A2). A relayed query costs
-// its holder one signed inbox wake (laneInbox) and one signed answer
-// (laneAnswer), each recorded for machinesign.ReplayTTL; the answer comes
-// at most progressQueryDeadline after the admission. Counting admissions
-// over relayWindow = TTL + deadline therefore bounds the relay-driven
-// entries of both lanes at any instant by relayHolderQuota. The answer lane
-// holds nothing else. The inbox lane, polled by the host's one loop, holds
-// one entry per answered poll, and a poll is answered for one of three
-// reasons, each bounded over the window:
-//
-//	416 queries (relayHolderQuota) + 25 idle polls (one per 25 s)
-//	    + 71 letters (inboxMailQuota) = 512 = machinesign.ReplayQuota
-//
-// So neither a stream of queries, from any number of members, nor one of
-// letters can fill a machine's lane: a query over the bound is refused here,
-// before it reaches the holder, and a letter over it waits for the next
-// answer a query or the idle deadline brings. relayMemberQuota
-// keeps one member (per holder) under three quarters of that budget: it
-// is above the ≈303 queries one resident `pf watch` (2 s poll) sends per
-// window for one remote work item, and it leaves 96 for every other
-// member.
+// A relayed query costs its holder one signed inbox wake and one signed answer, at
+// most progressQueryDeadline after its admission, so counting admissions over
+// TTL + deadline bounds both lanes' entries by relayHolderQuota. The inbox lane has
+// one entry per answered poll: 416 queries (relayHolderQuota), 25 idle polls (one per
+// 25 s) and 71 letters (inboxMailQuota) make 512, machinesign.ReplayQuota.
+// relayMemberQuota is above the ≈303 queries one resident `pf watch` (2 s poll)
+// sends per window for one remote work item, and leaves 96 for every other member.
 const (
 	relayHolderQuota = 416
 	relayMemberQuota = 320
@@ -49,8 +33,8 @@ const (
 	inboxMailQuota   = 71
 )
 
-// mailWakes counts, per machine over a sliding window, the inbox polls
-// answered for letters alone.
+// mailWakes counts, per machine over a sliding window, the inbox polls answered for
+// letters alone.
 type mailWakes struct {
 	mu     sync.Mutex
 	quota  int
@@ -62,9 +46,8 @@ func newMailWakes(quota int, window time.Duration) *mailWakes {
 	return &mailWakes{quota: quota, window: window, at: map[string][]time.Time{}}
 }
 
-// admit records one more such answer to machineID, or answers false when the
-// machine has had its quota. It drops the machines whose answers all left
-// the window.
+// admit records one more such answer, or answers false over the quota. It also drops
+// the machines whose answers all left the window.
 func (b *mailWakes) admit(now time.Time, machineID string) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -82,10 +65,9 @@ func (b *mailWakes) admit(now time.Time, machineID string) bool {
 	return true
 }
 
-// relayBudget admits relayed queries per holder machine and per (member,
-// holder) over a sliding window. A refused query records nothing; every
-// admit sweeps every key, so memory follows live admissions (at most
-// 2 × relayHolderQuota timestamps per holder with live admissions).
+// relayBudget admits relayed queries per holder and per (member, holder) over a
+// sliding window. A refused query records nothing, and every admit sweeps every key,
+// so memory follows live admissions.
 type relayBudget struct {
 	mu          sync.Mutex
 	holderQuota int
@@ -102,7 +84,6 @@ func newRelayBudget(holderQuota, memberQuota int, window time.Duration) *relayBu
 		byHolder: map[string][]time.Time{}, byMember: map[relayMember][]time.Time{}}
 }
 
-// liveSince keeps the admissions at or after cutoff.
 func liveSince(ts []time.Time, cutoff time.Time) []time.Time {
 	kept := ts[:0]
 	for _, at := range ts {
@@ -113,8 +94,8 @@ func liveSince(ts []time.Time, cutoff time.Time) []time.Time {
 	return kept
 }
 
-// retryWithin answers the whole seconds until the oldest admission in ts
-// leaves the window (at least 1).
+// retryWithin answers the whole seconds (at least 1) until the oldest admission in ts
+// leaves the window.
 func (b *relayBudget) retryWithin(now time.Time, ts []time.Time) int {
 	oldest := ts[0]
 	for _, at := range ts[1:] {
@@ -129,8 +110,6 @@ func (b *relayBudget) retryWithin(now time.Time, ts []time.Time) int {
 	return secs
 }
 
-// admit records one relayed query from userID to holder, or answers the
-// typed CORE-429 naming the bound that refused it.
 func (b *relayBudget) admit(now time.Time, userID, holder string) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -176,19 +155,14 @@ type pendingQuery struct {
 	Delivered    bool
 	Waiter       chan *queryResult
 
-	// resMu/resSent are the first-wins result gate: at most
-	// one result is ever handed to Waiter — the expiry notice or the
-	// holder's answer, whichever arrives first; the other is dropped.
+	// resMu and resSent let only the first result reach Waiter, the expiry
+	// notice or the holder's answer; the other is dropped.
 	resMu   sync.Mutex
 	resSent bool
 }
 
-// deliver hands res to the waiter at most once and never blocks: the
-// gate guarantees at most one send per query, and the select's default
-// arm (the waiter already holds a result — first wins) keeps a full
-// buffer from blocking the sender, so delivery is safe to call from any
-// path, including with q.mu NOT held (the callers collect under the lock,
-// unlock, then deliver).
+// deliver never blocks: the gate allows one send per query, and the select's default
+// arm covers a full buffer. Call it without holding the registry's lock.
 func (p *pendingQuery) deliver(res *queryResult) {
 	if p == nil || p.Waiter == nil {
 		return
@@ -220,9 +194,8 @@ func newQueryRegistry() *queryRegistry {
 	return &queryRegistry{items: map[string]*pendingQuery{}, wake: make(chan struct{})}
 }
 
-// signal wakes EVERY current long-poll waiter (close-and-replace): a
-// single 1-slot channel would hand a query/message to one arbitrary
-// machine's poll and leave the addressed holder asleep.
+// signal wakes every current long-poll waiter: a one-slot channel would hand the
+// item to one arbitrary machine's poll and leave the addressed holder asleep.
 func (q *queryRegistry) signal() {
 	q.mu.Lock()
 	ch := q.wake
@@ -231,9 +204,8 @@ func (q *queryRegistry) signal() {
 	close(ch)
 }
 
-// waitCh snapshots the current broadcast channel. Call it BEFORE taking
-// items: anything added after the snapshot closes this channel, so no
-// wakeup is lost between the check and the wait.
+// waitCh must be called before taking items: anything added after it closes this
+// channel, so no wakeup is lost between the check and the wait.
 func (q *queryRegistry) waitCh() <-chan struct{} {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -267,9 +239,7 @@ func (q *queryRegistry) take(machineID string) []api.MachineQuery {
 		out = append(out, api.MachineQuery{ID: p.ID, Kind: p.Kind, WorkItem: p.WorkItem, ArtifactPath: p.ArtifactPath})
 	}
 	q.mu.Unlock()
-	// Delivery happens only after q.mu is released: the
-	// send can never block (deliver), so holding the lock across it was
-	// pure deadlock surface.
+	// Only after q.mu is released.
 	for _, p := range expired {
 		p.deliver(&queryResult{Err: &api.Error{Code: api.ErrCoreUpstream, Detail: "holder did not answer within the deadline"}})
 	}
@@ -295,11 +265,8 @@ func (q *queryRegistry) remove(id string) {
 	q.mu.Unlock()
 }
 
-// hMachineInbox is the signed machine long-poll: faces=queries is always on
-// for every registered daemon (runners included), faces=messages adds its
-// agents' mail. It returns at once on a new item and otherwise holds up to
-// `wait` (cap 25 s); letters past the machine's quota ride the next answer
-// a query or the deadline brings.
+// hMachineInbox returns at once on a new item and otherwise holds up to `wait` (cap
+// 25 s); letters past the machine's quota ride the next answer.
 func (s *Server) hMachineInbox(w http.ResponseWriter, r *http.Request, idn *identity, m machineAuth) error {
 	faces := r.URL.Query().Get("faces")
 	if faces == "" {
@@ -350,8 +317,7 @@ func (s *Server) hMachineInbox(w http.ResponseWriter, r *http.Request, idn *iden
 	}
 }
 
-// hQueryAnswer is the signed POST /api/v1/queries/{qid}/answer: only the
-// addressed machine may answer, and an unknown query is CORE-404.
+// hQueryAnswer lets only the addressed machine answer.
 func (s *Server) hQueryAnswer(w http.ResponseWriter, r *http.Request, idn *identity, m machineAuth) error {
 	var body api.QueryAnswerBody
 	if err := decodeBody(r, &body); err != nil {
@@ -366,9 +332,8 @@ func (s *Server) hQueryAnswer(w http.ResponseWriter, r *http.Request, idn *ident
 		return core.Fail(api.ErrAuthForbidden, "", "query %s is addressed to machine %s", qid, p.Holder)
 	}
 	s.pending.remove(qid)
-	// First-wins delivery: if the expiry notice already
-	// reached the waiter, this answer is dropped instead of blocking the
-	// holder's HTTP answer forever — the holder still gets its 200.
+	// If the expiry notice already reached the waiter this answer is dropped, and
+	// the holder still gets its 200.
 	if body.Error != nil {
 		p.deliver(&queryResult{Err: body.Error})
 	} else {
@@ -377,7 +342,6 @@ func (s *Server) hQueryAnswer(w http.ResponseWriter, r *http.Request, idn *ident
 	return reply(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-// waitQueryResult waits for the holder's answer or the deadline.
 func waitQueryResult(p *pendingQuery) (*api.QueryAnswerBody, error) {
 	timer := time.NewTimer(progressQueryDeadline)
 	defer timer.Stop()
@@ -392,7 +356,6 @@ func waitQueryResult(p *pendingQuery) (*api.QueryAnswerBody, error) {
 	}
 }
 
-// enqueueProgress builds, registers and waits on one pending query.
 func (s *Server) enqueueQuery(holder, kind, wi, artifactPath string) (*api.QueryAnswerBody, error) {
 	qid, err := core.NewID("q_")
 	if err != nil {

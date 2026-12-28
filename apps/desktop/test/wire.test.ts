@@ -12,7 +12,7 @@ test('capability defaults', () => {
   assert.equal(runtimeCapability('claude', 'available'), null);
   assert.ok(runtimeCapability('claude', 'unknown'));
   assert.ok(runtimeCapability('unknown', 'available'));
-  // Claude Code runs by the host's harness snapshot: installed, also while an update runs beside it.
+  // By the host's harness snapshot: installed, also while an update runs beside it.
   assert.equal(effectiveClaude('unknown', [{ id: 'claude', state: 'installing', updateStatus: 'updating' }]), 'available');
   assert.equal(effectiveClaude('unknown', [{ id: 'claude', state: 'installing' }]), 'unavailable');
   assert.equal(effectiveClaude('unknown', [{ id: 'pi', state: 'ready' }]), 'unknown');
@@ -99,7 +99,7 @@ test('tool, sub-agent, queue and usage events project their documented fields', 
   assert.deepEqual(agentEvent({ type: 'context_usage', usedTokens: 1550 }, 's'), { type: 'usage', usage: { usedTokens: 1550 } });
   assert.deepEqual(agentEvent({ type: 'context_usage', contextWindow: 200_000 }, 's'), { type: 'usage', usage: { contextWindow: 200_000 } });
   assert.equal(agentEvent({ type: 'context_usage', usedTokens: -1, contextWindow: 0 }, 's'), undefined);
-  // Statistics: a part outside the workstation's bounds is left out; statistics alone are a report too.
+  // A part outside the workstation's bounds is left out; statistics alone are a report too.
   const category = { id: 'system_prompt', name: 'System prompt', tokens: 7105, kind: 'used' };
   assert.deepEqual(agentEvent({ type: 'context_usage', usedTokens: 5150, stats: {
     model: 'claude-sonnet-4-5', autoCompact: 167_000, path: '/private',

@@ -1,16 +1,11 @@
-// defaults.ts — the global supervision bounds (daemon config / flags, v2-converge 2.4). The
-// only per-step override is workflow.yaml budget.wall_minutes (an estimate:
-// T = max(3 x wall_minutes, StepTimeout)); X and Y are global. Durations are milliseconds; every
-// Duration constant below keeps its Go name and holds milliseconds.
+// The global supervision bounds, in milliseconds. The only per-step override is workflow.yaml budget.wall_minutes:
+// T = max(3 x wall_minutes, StepTimeout).
 
 import { DefaultModelErrorGrace } from './rules.ts';
 import type { Granularity } from '../parse/index.ts';
 import { defaultSilence } from './translator.ts';
 
-/**
- * The global supervision bounds. An absent or non-positive field takes the
- * documented default in fillDefaults (Go: Defaults.Fill).
- */
+/** An absent or non-positive field takes the documented default (fillDefaults). */
 export interface Defaults {
   /** X. 0 = by the harness's declared output granularity (defaultSilence); non-zero applies to every harness. */
   silenceMs?: number;
@@ -30,20 +25,14 @@ export interface Defaults {
 /** Defaults after fillDefaults: every key present; silenceMs may stay 0. */
 export type FilledDefaults = Required<Defaults>;
 
-/** Rule 4's single-call latency bounds, the [daemon] keys' documented defaults. ms. */
+/** Rule 4's single-call latency bounds. */
 export const DefaultSlowModelMedianLatency = 60_000;
 export const DefaultSlowModelP90Latency = 180_000;
 
-/**
- * The least number of COMPLETED model calls the median/p90 of rule 4 is
- * judged on: below it the expiry is step_timeout_long_task.
- */
+/** Completed model calls: below this many the expiry is step_timeout_long_task. */
 export const MinSlowModelCalls = 5;
 
-/**
- * Go: Defaults.Fill — the defaults with every zero field replaced (silenceMs
- * stays 0: it is resolved per harness by silenceFor).
- */
+/** silenceMs stays 0: silenceFor resolves it per harness. */
 export function fillDefaults(d: Defaults): FilledDefaults {
   const pos = (v: number | undefined, def: number): number => (v !== undefined && v > 0 ? v : def);
   return {
@@ -57,7 +46,6 @@ export function fillDefaults(d: Defaults): FilledDefaults {
   };
 }
 
-/** Go: Defaults.SilenceFor — X for a harness granularity, in ms. */
 export function silenceFor(d: Defaults, g: Granularity): number {
   if (d.silenceMs !== undefined && d.silenceMs > 0) return d.silenceMs;
   return defaultSilence(g);

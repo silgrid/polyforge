@@ -1,6 +1,4 @@
 // carries: packages/contract/src/wire/client/wire.ts, packages/ui/src/session/subagent-worktree.ts
-// SA4: an isolated Pi sub-agent's worktree as the page reads it — on a background task, on a tool row (event and
-// history), the host's live state — and the words the panel uses.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { subagentWorktree } from '@polyforge/contract';
@@ -17,7 +15,7 @@ test('a worktree is a path, a polyforge branch and a known state; anything else 
   for (const bad of [{ ...worktree, path: 'rel/x' }, { ...worktree, branch: 'main' }, { ...worktree, state: 'lost' }, null, 'x']) {
     assert.equal(subagentWorktree(bad), undefined);
   }
-  // On a background task without the agent id (the task id is the agent's), only for an agent.
+  // Without the agent id (the task id is the agent's), and only for an agent.
   assert.deepEqual(backgroundTask({ taskId: 'a1', kind: 'agent', label: 'x', status: 'completed', worktree })?.worktree, { path, branch, state: 'kept' });
   assert.equal(backgroundTask({ taskId: 'b', kind: 'bash', label: 'x', status: 'running', worktree })?.worktree, undefined);
 });

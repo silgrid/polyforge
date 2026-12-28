@@ -1,4 +1,3 @@
-/* A project's page and an AIHub's 项目 tab (SettingsProjects.tsx, ProjectSettings.tsx). */
 .pf-settings :is(.pf-projects, .pf-project-page) .pf-set-row-control .pf-inline-select { width: 170px; }
 .pf-settings .pf-projects-head { min-height: 36px; justify-content: space-between; color: var(--muted); }
 .pf-settings .pf-projects-head > :last-child { width: 170px; }
@@ -27,7 +26,6 @@
   font-size: calc(12px * var(--pf-ui-scale, 1)); min-width: 0; overflow-wrap: anywhere; }
 .pf-projects-issue { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: calc(12px * var(--pf-ui-scale, 1)); color: var(--muted); }
 .pf-projects-issue > .desktop-error { flex: 0 1 auto; }
-/* 添加成员: the people found run under the form's line. */
 .pf-projects-picker { order: 1; flex: 1 0 100%; }
 .pf-projects-picker:empty { display: none; }
 .pf-projects-results { display: grid; gap: 2px; max-height: 220px; overflow-y: auto; margin: 0; padding: 0; border: 0; min-width: 0; }

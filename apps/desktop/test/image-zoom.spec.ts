@@ -1,8 +1,5 @@
 // carries: packages/ui/src/kit/ImageZoom.tsx, packages/ui/src/kit/image-zoom.ts, packages/ui/src/kit/image-zoom.css, packages/ui/src/session/SessionAttachments.tsx, packages/ui/src/kit/AttachmentList.tsx, packages/ui/src/kit/image-attachments.ts, packages/ui/src/kit/attachment-list.css, packages/ui/src/kit/SafeSessionMarkdown.tsx, packages/ui/src/kit/session-markdown.css, packages/ui/src/session/SessionMessage.tsx
-// A session image zooms (owner 2026-12-04), on a desktop at 1280: a pasted image and a reply's pictures open
-// whole in the window; the wheel zooms around the pointer, a double click switches fit and the image's own pixels, a
-// drag pans without losing it; Esc, × and a click beside it close, focus back on the image; 「下载」 saves it under its
-// name and 「打开原图」 opens it in a new window. Screenshots go to PF_IMGZOOM_SHOTS when it is set.
+// PF_IMGZOOM_SHOTS names a directory for review pictures.
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -13,7 +10,7 @@ import { signIn } from './page-fixture.ts';
 const shots = process.env.PF_IMGZOOM_SHOTS;
 const photo = tiledPng(1600, 1000);
 const small = tiledPng(400, 300);
-/** The stage's padding (image-zoom.css): the frame the image fits into. */
+/** The stage's padding in image-zoom.css. */
 const inset = { top: 64, side: 16, bottom: 16 };
 
 async function shoot(page: Page, name: string) {
@@ -27,7 +24,7 @@ async function openSession(page: Page) {
   await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
 }
 
-/** The fit: whole in the frame, proportions kept, one side on the frame's, centred. */
+/** Whole in the frame, proportions kept, one side on the frame's, centred. */
 async function expectFit(page: Page, dialog: Locator, natural: { width: number; height: number }) {
   const { width, height } = page.viewportSize()!;
   const frame = { width: width - 2 * inset.side, height: height - inset.top - inset.bottom };
@@ -40,7 +37,6 @@ async function expectFit(page: Page, dialog: Locator, natural: { width: number; 
   return box;
 }
 
-/** Saves through 「下载」: the suggested name and the bytes. */
 async function download(page: Page, dialog: Locator) {
   const started = page.waitForEvent('download');
   await dialog.getByRole('button', { name: '下载', exact: true }).click();
@@ -48,7 +44,6 @@ async function download(page: Page, dialog: Locator) {
   return { name: file.suggestedFilename(), bytes: readFileSync((await file.path())!) };
 }
 
-/** Opens through 「打开原图」: the new window's address and its image's own width. */
 async function openOriginal(page: Page, dialog: Locator) {
   const opened = page.context().waitForEvent('page');
   await dialog.getByRole('button', { name: '打开原图', exact: true }).click();
@@ -70,7 +65,6 @@ test.describe(`${width} wide`, () => {
       await openSession(page);
       await page.locator('.session-attachments input[type=file]').setInputFiles({ name: 'diagram.png', mimeType: 'image/png', buffer: photo });
       const trigger = page.getByRole('list', { name: '待发送附件' }).getByRole('button', { name: '放大查看：diagram.png', exact: true });
-      // Keyboard: the image is a button in the tab order; Enter opens it, the close button takes focus.
       expect(await trigger.evaluate(element => (element as HTMLElement).tabIndex)).toBe(0);
       await trigger.focus();
       await page.keyboard.press('Enter');
@@ -80,7 +74,6 @@ test.describe(`${width} wide`, () => {
       const fit = await expectFit(page, dialog, { width: 1600, height: 1000 });
       await shoot(page, 'desktop-open');
 
-      // The wheel away zooms in; the image point under the pointer stays under it.
       const pointer = { x: fit.x + fit.width * 0.3, y: fit.y + fit.height * 0.4 };
       await page.mouse.move(pointer.x, pointer.y);
       for (let turn = 0; turn < 3; turn++) await page.mouse.wheel(0, -200);
@@ -90,8 +83,6 @@ test.describe(`${width} wide`, () => {
       expect(fraction(wheeled, pointer).y).toBeCloseTo(0.4, 2);
       await shoot(page, 'desktop-zoomed');
 
-      // A double click goes back to the fit, the next one to twice the fit (or the image's own pixels, when larger)
-      // around the pointer.
       await page.mouse.dblclick(pointer.x, pointer.y);
       await expect.poll(async () => (await imageBox(dialog)).width).toBeCloseTo(fit.width, 0);
       const centre = { x: fit.x + fit.width / 2, y: fit.y + fit.height / 2 };
@@ -102,7 +93,6 @@ test.describe(`${width} wide`, () => {
       expect(own.height).toBeCloseTo(1000 * closer, 0);
       expect(fraction(own, centre).x).toBeCloseTo(0.5, 2);
 
-      // A drag pans by its distance; dragged far, the image stops with its edge on the frame's and still covers it.
       await page.mouse.move(centre.x, centre.y);
       await page.mouse.down();
       await page.mouse.move(centre.x + 100, centre.y + 50, { steps: 5 });
@@ -123,10 +113,8 @@ test.describe(`${width} wide`, () => {
       const farLeft = await drag(-3000, -3000);
       expect(farLeft.x + farLeft.width).toBeCloseTo(width - inset.side, 0);
       expect(farLeft.y + farLeft.height).toBeCloseTo(height - inset.bottom, 0);
-      // A drag is no click: the zoom stays open.
       await expect(dialog).toBeVisible();
 
-      // 「下载」 saves the pasted image's bytes under its name; 「打开原图」 opens it in a new window.
       const saved = await download(page, dialog);
       expect(saved.name).toBe('diagram.png');
       expect(saved.bytes.equals(photo)).toBe(true);
@@ -134,17 +122,14 @@ test.describe(`${width} wide`, () => {
       expect(original.url).toMatch(/^blob:http:\/\/127\.0\.0\.1:\d+\//);
       expect(original.width).toBe(1600);
 
-      // Esc closes, focus back on the image.
       await page.keyboard.press('Escape');
       await expect(dialog).toBeHidden();
       await expect(trigger).toBeFocused();
-      // ×, after a click.
       await trigger.click();
       await expect(dialog).toBeVisible();
       await dialog.getByRole('button', { name: '关闭', exact: true }).click();
       await expect(dialog).toBeHidden();
       await expect(trigger).toBeFocused();
-      // A click beside the image; a click on the image itself keeps the zoom open.
       await trigger.click();
       const opened = await expectFit(page, dialog, { width: 1600, height: 1000 });
       await page.mouse.click(opened.x + opened.width / 2, opened.y + opened.height / 2);
@@ -153,7 +138,6 @@ test.describe(`${width} wide`, () => {
       await page.mouse.click(inset.side / 2 + 4, height / 2);
       await expect(dialog).toBeHidden();
       await expect(trigger).toBeFocused();
-      // The pending attachment is untouched.
       await expect(page.getByRole('list', { name: '待发送附件' })).toContainText('diagram.png');
     });
 
@@ -170,14 +154,13 @@ test.describe(`${width} wide`, () => {
       const sketch = history.getByRole('button', { name: '放大查看：架构图', exact: true });
       const chart = history.getByRole('button', { name: '放大查看：图表', exact: true });
       await expect(chart.locator('img')).toHaveJSProperty('naturalWidth', 1600);
-      // An image inside a link is the link's: shown, no zoom button within it.
+      // An image inside a link is the link's: no zoom button within it.
       await expect(history.getByRole('link').getByRole('img', { name: '徽标' })).toBeVisible();
       await expect(history.getByRole('link').getByRole('button')).toHaveCount(0);
       await shoot(page, 'desktop-reply');
 
       await sketch.click();
       const sketchDialog = page.getByRole('dialog', { name: '图片预览：架构图' });
-      // A small image is not blown up: its own size, centred.
       await expectFit(page, sketchDialog, { width: 400, height: 300 });
       const sketchSaved = await download(page, sketchDialog);
       expect(sketchSaved.name).toBe('架构图.png');

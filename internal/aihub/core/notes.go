@@ -1,9 +1,7 @@
 package core
 
-// notes.go: a work item's run notes (api/notes.go). AIHub judges nothing
-// about a note's content: the host holding the work item's session writes
-// and marks notes. Every write is one transaction that reads the note's
-// work item and the note it changes.
+// A work item's run notes (api/notes.go). AIHub judges nothing about a note's
+// content: the host holding the work item's session writes and marks notes.
 
 import (
 	"database/sql"
@@ -18,12 +16,10 @@ import (
 	"github.com/silgrid/polyforge/internal/common/secretpat"
 )
 
-// noteSessionStatuses are the statuses in which the work item's session
-// holder may write and mark notes: wrapping keeps the session, and the
-// wrap's marking runs in it.
+// noteSessionStatuses are the statuses in which the session holder may write and
+// mark notes: wrapping too, as the wrap marks them.
 var noteSessionStatuses = []string{api.StatusRunning, api.StatusPaused, api.StatusWrapping}
 
-// noteListMax bounds one list answer (a page; next_cursor names the next).
 var noteListMax = 500
 
 const noteColumns = `n.id, n.work_item_id, p.name || '#' || w.seq, n.kind, n.title, n.body, n.evidence,
@@ -48,8 +44,6 @@ func noteByID(q queryRower, id string) (api.RunNote, error) {
 	return n, err
 }
 
-// noteText refuses a field that is not valid UTF-8, over its bound or
-// secret-shaped.
 func noteText(field, v string, max int) error {
 	if !utf8.ValidString(v) {
 		return Fail(api.ErrCoreBadInput, "", "%s is not valid UTF-8", field)
@@ -64,8 +58,7 @@ func noteText(field, v string, max int) error {
 }
 
 // noteHolder refuses a machine that does not hold the work item's current
-// session, or a work item whose session cannot write notes now; it answers
-// the work item's project.
+// session, and answers the work item's project.
 func noteHolder(tx *sql.Tx, wiID, machine string) (string, error) {
 	var status, holder, project string
 	err := tx.QueryRow(`SELECT status, COALESCE(session_machine,''), project_id FROM work_items WHERE id=?1`, wiID).
@@ -85,8 +78,7 @@ func noteHolder(tx *sql.Tx, wiID, machine string) (string, error) {
 	return project, nil
 }
 
-// AddNote stores one note the work item's session holder forwards; an
-// earlier note of the same dedup is answered instead (created false).
+// AddNote answers an earlier note of the same dedup instead of adding a second.
 func (m *WIManager) AddNote(wiID, machine string, req api.RunNoteAdd) (*api.RunNote, bool, error) {
 	if !slices.Contains(api.NoteKinds, req.Kind) {
 		return nil, false, Fail(api.ErrCoreBadInput, "", "kind %q is not one of %s", req.Kind, strings.Join(api.NoteKinds, ", "))
@@ -161,8 +153,7 @@ func (m *WIManager) AddNote(wiID, machine string, req api.RunNoteAdd) (*api.RunN
 	return &n, true, nil
 }
 
-// MarkNote sets the wrap's mark on a note of the work item; with OnlyOpen
-// a note that already carries a mark is answered as it is.
+// MarkNote with OnlyOpen answers a note that already carries a mark as it is.
 func (m *WIManager) MarkNote(wiID, noteID, machine string, req api.RunNoteMark) (*api.RunNote, error) {
 	if !slices.Contains(api.NoteMarks, req.State) {
 		return nil, Fail(api.ErrCoreBadInput, "", "state %q is not one of %s", req.State, strings.Join(api.NoteMarks, ", "))
@@ -201,13 +192,10 @@ func (m *WIManager) MarkNote(wiID, noteID, machine string, req api.RunNoteMark) 
 	return &n, nil
 }
 
-// NoteWorkItem answers the work item a note belongs to (CORE-404 for no
-// such note): the server authorizes a read against it.
 func (m *WIManager) NoteWorkItem(noteID string) (string, error) {
 	return noteWorkItemTx(m.db, noteID)
 }
 
-// Note reads one note.
 func (m *WIManager) Note(noteID string) (*api.RunNote, error) {
 	n, err := noteByID(m.db, noteID)
 	if err != nil {
@@ -225,26 +213,21 @@ func noteWorkItemTx(q queryRower, noteID string) (string, error) {
 	return wi, err
 }
 
-// WorkItemNotes reads one work item's notes, oldest first.
 func (m *WIManager) WorkItemNotes(wiID string) (*api.RunNotesList, error) {
 	return m.listNotes(` WHERE n.work_item_id=?1`, []any{wiID})
 }
 
-// NoteFilter narrows GET /api/v1/notes.
 type NoteFilter struct {
-	// ReadableProjects: nil = every project (an unscoped admin), else the
-	// project ids the caller reads.
+	// ReadableProjects: nil = every project (an unscoped admin).
 	ReadableProjects []string
 	Project          string // project id
 	Milestone        string
-	// State: "" = every note, or one state.
+	// State: "" = every note.
 	State string
-	// After is the previous page's next_cursor: the id of its last note.
+	// After is the id of the previous page's last note.
 	After string
 }
 
-// ListNotes reads the notes a filter selects, oldest first, at most
-// noteListMax.
 func (m *WIManager) ListNotes(f NoteFilter) (*api.RunNotesList, error) {
 	var where []string
 	var args []any

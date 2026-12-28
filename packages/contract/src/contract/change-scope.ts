@@ -1,6 +1,5 @@
-// change-scope.ts — item 1 (改动范围) of a ticket's `## 分析`: the expected paths and the two facts AIHub
-// schedules by (the components touched, whether the change is foundational). A scope with problems is never
-// acted on: scheduling trusts the facts, so a guess is worse than none.
+// Item 1 (改动范围) of a ticket's `## 分析`: the expected paths and the facts AIHub schedules by. A scope with problems is
+// never acted on: scheduling trusts the facts, so a guess is worse than none.
 
 import { trimSpace } from '../whitespace.ts';
 import { reportItemLines } from './prep-report.ts';
@@ -24,7 +23,6 @@ const componentRe = /^[^\s:\p{C}]{1,128}:[^\s:\p{C}]{1,128}$/u;
 
 const names = (list: string): string[] => list.split(/[,，、]/).map(v => trimSpace(v).replace(/^`|`$/g, '')).filter(v => v !== '');
 
-/** ChangeScopeOf: content's change scope, with everything wrong with it. */
 export function changeScopeOf(content: string): ChangeScope {
   const scope: ChangeScope = { paths: [], components: [], foundational: false, problems: [] };
   const { problems } = scope;
@@ -43,7 +41,7 @@ export function changeScopeOf(content: string): ChangeScope {
     }
     const component = componentsRe.exec(line);
     if (component !== null) {
-      // 「0 个（无）」 names no component: one called 无 would hold two such tickets against each other
+      // 「0 个（无）」 names no component: one called 无 would hold two such tickets against each other.
       const named = Number(component[1]) === 0 ? [] : names(component[2] ?? '').filter(v => v !== '无');
       if (named.length === 0 && Number(component[1]) > 0) problems.push(`改动范围的「组件：」写了 ${component[1]} 个，没有写名字`);
       listed = [...(listed ?? []), ...named];

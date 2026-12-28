@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from 'react';
 
 /**
- * A 高清屏: devicePixelRatio 1.5 or more (a Retina screen); anything less is a 普通屏, where style.css's
- * (max-resolution: 1.49dppx) rules apply. The window moving to another screen can flip it, and the hook follows.
+ * A 高清屏; anything less is a 普通屏, where style.css's (max-resolution: 1.49dppx) rules apply. The window moving to another
+ * screen can flip it.
  */
 const highDpiQuery = '(min-resolution: 1.5dppx)';
 

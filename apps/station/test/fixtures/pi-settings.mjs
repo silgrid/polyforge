@@ -1,8 +1,6 @@
 #!/usr/bin/env node
-// A fake Pi for the settings tests: `--mode rpc --no-session --no-extensions --offline` answers get_state and
-// get_available_models (a file `managed-model` beside the working directory adds a managed connection's model;
-// `no-models` lists none). The station's pf is no program any more: the settings tests run it in process against
-// test/settings/settings-station.ts.
+// A fake Pi for the settings tests. A file `managed-model` beside the working directory adds a managed connection's
+// model; `no-models` lists none.
 import { existsSync, readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
@@ -17,7 +15,6 @@ if (args[0] === '--mode') {
     { id: 'looks-like-reasoning', name: 'Unreported Model', provider: 'gateway-fixture', reasoning: 'true', cost: { input: 'unknown', output: -1 } }];
   // A connection added in 设置 → Harness: Pi lists it under its internal provider key.
   if (existsSync('managed-model')) models.push({ id: 'team-chat', name: 'Team Chat', provider: readFileSync('managed-model', 'utf8').trim() });
-  // No model connection yet: Pi lists no model.
   if (existsSync('no-models')) models.length = 0;
   for await (const line of createInterface({ input: process.stdin })) {
     const { id, type } = JSON.parse(line);

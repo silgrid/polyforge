@@ -1,8 +1,5 @@
 // carries: packages/session/src/pi-extensions/subagents/* packages/session/src/pi-extensions/common.ts
-// The Agent and steer_subagent tools with a fake `pi` and a fake Pi RPC peer (fixtures/fake-pi-rpc.mjs) behind the
-// real guard: child arguments and start sequence, progress details the host projection accepts, foreground stop
-// (abort first), crashes, background entries and wake, the host's stop, the host's death, recovery and shutdown,
-// steering (tool, inbox, queue semantics, errors) and the no-nesting guard. No Pi needed.
+// The fake Pi RPC peer runs behind the real guard.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -42,10 +39,9 @@ async function setup(t: Context, graceMs = 2_000, extra: { abortWaitMs?: number;
   later(t, () => fake.emit('session_shutdown', ctx));
   await fake.emit('session_start', ctx);
   const updates: ToolResult[] = [];
-  /** The Agent tool as the model calls it. */
   const agent = (params: Record<string, unknown>, signal?: AbortSignal) =>
     fake.tools.get('Agent')!.execute('tool-1', params, signal, update => updates.push(update), ctx);
-  /** In the foreground unless the test asks for the background: most tests here read the call's own result. */
+  /** In the foreground, though the tool's default is the background: most tests read the call's own result. */
   const call = (params: Record<string, unknown>, signal?: AbortSignal) => agent({ run_in_background: false, ...params }, signal);
   const steer = (agentId: string, message: unknown) =>
     fake.tools.get('steer_subagent')!.execute('tool-s', { agent_id: agentId, message }, undefined, undefined, ctx);
@@ -71,7 +67,7 @@ test('the child runs in RPC mode with a clean context: no extensions, skills, pr
   assert.equal(value('--model'), 'p/m');
   assert.equal(value('--thinking'), 'off');
   assert.match(value('--append-system-prompt'), /exploration subagent/);
-  // The prompt goes as an RPC command, never on the command line.
+  // The prompt goes as an RPC command.
   assert.equal(args.includes('--'), false);
   assert.equal(args.includes('-p'), false);
   assert.equal(args.includes('--no-session'), false);
@@ -85,7 +81,6 @@ test('a child (and everything it starts) carries POLYFORGE_SUBAGENT=1; there the
   assert.equal(fake.handlers.size, 0);
   await fake.emit('session_start', fake.ctx());
   assert.deepEqual(fake.notes, [], 'no handshake: the host sees no subagents extension there');
-  // Any other value is not a subagent.
   const host = fakePi();
   assert.ok(registerSubagents(host.pi, { hostEnv: { POLYFORGE_SUBAGENT: '0' } }));
   assert.equal(host.tools.size, 3);
@@ -100,7 +95,7 @@ test('Agent parameters are checked', () => {
   assert.deepEqual(parseAgentParams({ description: ' d ', prompt: ' p ' }), { description: 'd', prompt: 'p' });
   assert.throws(() => parseAgentParams({ description: '', prompt: 'p' }), /description/);
   assert.throws(() => parseAgentParams({ description: 'd', prompt: '' }), /prompt/);
-  // A well-formed name is checked against the built-ins and the custom types by execute (subagents-types.test.ts).
+  // execute checks a well-formed name against the known types.
   assert.equal(parseAgentParams({ description: 'd', prompt: 'p', subagent_type: 'planner' }).subagent_type, 'planner');
   assert.throws(() => parseAgentParams({ description: 'd', prompt: 'p', subagent_type: 'no such/type' }), /unknown subagent_type "no such\/type"; available: general-purpose, explore/);
   assert.throws(() => parseAgentParams({ description: 'd', prompt: 'p', run_in_background: 'yes' }), /boolean/);
@@ -118,7 +113,7 @@ test('the extension registers Agent, steer_subagent and get_subagent_result and 
   assert.deepEqual([...fake.tools.keys()].sort(), ['Agent', 'get_subagent_result', 'steer_subagent']);
   const schema = fake.tools.get('Agent')!.parameters as any;
   assert.deepEqual(schema.required, ['description', 'prompt']);
-  // No enum: custom types (and types added after the session started) are accepted, checked on each call.
+  // No enum: a type added after the session started is accepted too.
   assert.equal(schema.properties.subagent_type.enum, undefined);
   assert.match(fake.tools.get('Agent')!.description, /- general-purpose: [\s\S]*- explore: /);
   const steer = fake.tools.get('steer_subagent')!;
@@ -152,8 +147,6 @@ test('a foreground Agent streams details the host projection accepts and returns
   assert.deepEqual({ status, toolCount, tools, result: projected }, {
     status: 'completed', toolCount: 1, tools: [{ name: 'read', status: 'success', args: { path: 'a.txt' } }], result: 'child result for ok',
   });
-  // The child received the parent's model and thinking level, and the prompt as a command
-  // after steering mode `all` and get_state (its session file).
   const argv = argvOf(details.sessionFile);
   assert.equal(argv[argv.indexOf('--model') + 1], 'fixture/station-fixture');
   assert.equal(argv[argv.indexOf('--thinking') + 1], 'off');
@@ -162,8 +155,7 @@ test('a foreground Agent streams details the host projection accepts and returns
     [['set_steering_mode', 'all'], ['get_state', null], ['prompt', 'ok']]);
   assert.equal(commandsOf(agentDir).at(-1)!.type, 'clear_queue', 'nothing left queued when it settled: it finished');
   assert.deepEqual(JSON.parse(readFileSync(join(agentDir, 'env.json'), 'utf8')), { POLYFORGE_SUBAGENT: '1' });
-  // A foreground agent writes running and completed entries (so it is in the running list and can be steered from
-  // the page) and wakes nobody.
+  // Its entries put a foreground agent in the running list, where the page can steer it; it wakes nobody.
   assert.deepEqual(fake.entriesOf(SUBAGENT_ENTRY_TYPE).map(entry => [entry.status, entry.background, entry.agentId]),
     [['running', false, details.agentId], ['completed', false, details.agentId]]);
   assert.equal(JSON.parse(readFileSync(join(agentDir, 'agent.json'), 'utf8')).background, false);
@@ -196,7 +188,6 @@ test('a child that crashes mid-tool or exits before it settled fails only its ow
   await agents.settled();
   assert.equal(fake.entriesOf(SUBAGENT_ENTRY_TYPE).filter(entry => entry.agentId === (bg.details as any).agentId).at(-1).status, 'failed');
   assert.match(fake.messages.at(-1)!.message.content, /failed: bg crash[\s\S]*exited with code 1/);
-  // The extension (and the Pi it runs in) is unaffected.
   assert.equal((await call({ description: 'after', prompt: 'ok' })).content[0].text, 'child result for ok');
 });
 
@@ -211,7 +202,7 @@ test('Stop (the tool signal) aborts a foreground child (queue taken back first) 
   const started = Date.now();
   controller.abort();
   await assert.rejects(running, /Agent stopped/);
-  // Well inside the 10 s grace: the abort ended it, not the guard's SIGTERM/SIGKILL.
+  // Well inside the 10 s grace: the abort ended it, not the guard.
   assert.ok(Date.now() - started < 3_000, `${Date.now() - started} ms`);
   const types = commandsOf(agentDir).map(command => command.type);
   assert.deepEqual(types.slice(types.indexOf('prompt') + 1), ['clear_queue', 'abort']);
@@ -223,7 +214,7 @@ test('Stop (the tool signal) aborts a foreground child (queue taken back first) 
 });
 
 test('a child that ignores SIGTERM is killed with its group after the grace period', async t => {
-  // It ignores the abort and its stdin's end too: abort wait (300 ms), exit wait (2 s), then SIGTERM and the grace.
+  // Abort wait (300 ms), exit wait (2 s), then SIGTERM and the grace.
   const { call, updates } = await setup(t, 300, { abortWaitMs: 300 });
   const controller = new AbortController();
   const running = call({ description: 'stubborn', prompt: 'stubborn' }, controller.signal);
@@ -243,7 +234,7 @@ test('the guard report survives a busy reader and a child that exits mid-line (n
       command: process.execPath, args: [fakeChild, '--script', prompt],
       cwd: dir, env: process.env, onLine: line => lines.push(line),
     });
-    // The reader stays busy while the child writes and exits, as a loaded test run (or a busy Pi) does.
+    // The reader stays busy while the child writes and exits, as under load.
     const until = Date.now() + 300;
     while (Date.now() < until) { /* busy */ }
     return { exit: await child.done, lines };
@@ -252,7 +243,7 @@ test('the guard report survives a busy reader and a child that exits mid-line (n
   assert.deepEqual(many.exit, { code: 0, signal: null, reason: null });
   const events = many.lines.map(line => JSON.parse(line));
   assert.equal(events.at(-1).message.content[0].text.length, 50 * 1024, 'the last, largest line arrives whole');
-  // A child that dies with output still queued, or mid-line: its exit status still arrives.
+  // It dies with output still queued, or mid-line.
   assert.deepEqual((await run('abrupt')).exit, { code: 0, signal: null, reason: null });
   const partial = await run('partial');
   assert.deepEqual(partial.exit, { code: 0, signal: null, reason: null });
@@ -263,7 +254,6 @@ test('a child stdout line past the 32 MiB limit is never read whole: the guard s
   const dir = await mkdtemp(join(tmpdir(), 'pf-subagents-limit-'));
   later(t, () => rm(dir, { recursive: true, force: true }));
   const lines: string[] = [];
-  // One line, then a longer one that never ends; the child itself would run on.
   const script = `process.stdout.write('{"type":"agent_start"}\\n' + 'x'.repeat(${32 * 1024 * 1024 + 1})); setInterval(() => {}, 1000)`;
   const child = spawnGuarded({ command: process.execPath, args: ['-e', script], cwd: dir, env: process.env, graceMs: 300,
     onLine: line => lines.push(line) });
@@ -362,7 +352,7 @@ test('a workflow step\'s Agent calls default to the background too, and its tool
   const session = (await setup(t)).fake;
   const words = (from: typeof fake) => ['Agent', 'get_subagent_result'].map(name => {
     const tool = from.tools.get(name)!;
-    // The list of types differs: a step has no custom ones to manage.
+    // A step has no custom types to manage.
     return JSON.stringify([tool.description.split('Available subagent_type')[0], tool.promptGuidelines, tool.parameters]);
   });
   assert.deepEqual(words(fake), words(session));
@@ -440,9 +430,7 @@ setInterval(() => {}, 1000);
   await pollUntil(() => !groupAlive(pgid), 'the group to die with its host');
 });
 
-// ---- Steering ------------------------------------------------------------------------------------------------------
-
-/** A fake RPC peer for rpc-child.ts alone: the commands it was sent, and a way to answer and emit. */
+/** For rpc-child.ts alone. */
 function rpcPeer(prompt = 'task') {
   const stdin = new PassThrough();
   const sent: Record<string, any>[] = [];
@@ -481,7 +469,6 @@ test('rpc-child: start sequence; a steer before the prompt is accepted waits for
   assert.deepEqual(steers.map(command => command.message), ['one', 'two']);
   for (const command of steers) peer.answer(command, { data: { disposition: 'queued' } });
   assert.deepEqual(await Promise.all([first, second]), ['queued', 'queued']);
-  // Events that are not responses to its own commands go to onEvent.
   peer.child.line(JSON.stringify({ type: 'tool_execution_start', toolCallId: 'x', toolName: 'bash' }));
   assert.equal(peer.events.at(-1)!.type, 'tool_execution_start');
 });
@@ -505,7 +492,6 @@ test('rpc-child: at agent_settled what is still queued (and what arrived meanwhi
   peer.answer(peer.last('prompt'), { data: { disposition: 'started' } });
   assert.equal(await meanwhile, 'queued');
   assert.equal(peer.child.phase, 'running');
-  // Settled with nothing queued: stdin closes (Pi's orderly exit) and later steers are refused as ended.
   peer.child.line(JSON.stringify({ type: 'agent_settled' }));
   await peer.flush();
   peer.answer(peer.last('clear_queue'), { data: { steering: [], followUp: [] } });
@@ -562,11 +548,11 @@ test('steer_subagent: two steers during one step arrive together at the next ste
   await agents.settled();
   const notice = fake.messages.at(-1)!.message.content;
   assert.match(notice, /completed: steps/);
-  // Both after the task, together (steering mode all), and the first tool ran to its end.
+  // Both together (steering mode all), once the first tool ran to its end.
   assert.match(notice, /final; users seen=\["steps 600","STEER-A","STEER-B"\]/);
   const transcript = readFileSync(readdirSessionFile(agentDir), 'utf8');
   assert.ok(transcript.indexOf('STEER-A') > 0);
-  // Model steers are recorded, not repeated to the model in the notification.
+  // The model's own steers are not repeated to it in the notification.
   assert.deepEqual(fake.entriesOf(STEER_ENTRY_TYPE).map(entry => [entry.agentId, entry.by, entry.text, entry.disposition]),
     [[agentId, 'model', 'STEER-A', 'queued'], [agentId, 'model', 'STEER-B', 'queued']]);
   assert.doesNotMatch(notice, /The user steered/);
@@ -582,7 +568,7 @@ test('a steer that lands in the final step (Pi would leave it queued) is replaye
   const started = await call({ description: 'late', prompt: 'steps 50 600', run_in_background: true });
   const agentId = (started.details as any).agentId as string;
   const agentDir = join(root, 'subagents', 'session-1', agentId);
-  // After both step boundaries (2 × 50 ms), during the 600 ms final step.
+  // During the 600 ms final step.
   await delay(350);
   await steer(agentId, 'STEER-LATE');
   await agents.settled();
@@ -600,7 +586,6 @@ test('steer_subagent errors: invalid message, unknown id, another session, alrea
   await assert.rejects(steer('00000000-0000-4000-8000-000000000000', 'hi'), /no agent 00000000-0000-4000-8000-000000000000 was started in this session/);
   await assert.rejects(steer('../escape', 'hi'), /unknown agent_id/);
   await assert.rejects(steer(doneId, 'hi'), new RegExp(`Agent ${doneId} has already finished \\(completed\\)`));
-  // A running agent of another session is unknown here.
   const fake2 = fakePi();
   const other = registerSubagents(fake2.pi, { root, invocation: { command: process.execPath, args: [fakeChild] }, graceMs: 2_000, hostEnv: {} })!;
   const ctx2 = fake2.ctx('session-2', root);
@@ -610,7 +595,7 @@ test('steer_subagent errors: invalid message, unknown id, another session, alrea
   const hangId = (hang.details as any).agentId as string;
   await assert.rejects(steer(hangId, 'hi'), /no agent .* was started in this session/);
   await other.steer({ sessionId: 'session-2', agentId: hangId, message: 'fine', by: 'model' });
-  // A record on disk that another live process runs.
+  // Another live process runs it.
   const dir = join(root, 'subagents', 'session-1', 'foreign');
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'agent.json'), JSON.stringify({ agentId: 'foreign', sessionId: 'session-1', status: 'running',
@@ -618,7 +603,7 @@ test('steer_subagent errors: invalid message, unknown id, another session, alrea
   await assert.rejects(steer('foreign', 'hi'), /run by another Pi process/);
 });
 
-/** Writes a steer request into an agent's inbox as the host does; resolves with its answer. */
+/** As the host does. */
 async function inboxRequest(agentDir: string, message: unknown): Promise<any> {
   const id = crypto.randomUUID();
   const inbox = join(agentDir, 'inbox');
@@ -643,7 +628,7 @@ test('a steer from the host inbox reaches the agent, is recorded as the user\'s 
   const notice = fake.messages.at(-1)!.message.content;
   assert.match(notice, /users seen=\["steps 500","USER-STEER from the page"\]/);
   assert.match(notice, /The user steered this agent once while it ran \(it followed these instructions too\):\n- USER-STEER from the page$/);
-  // After the end nobody watches the inbox: the host sees agent.json is no longer running and refuses before writing.
+  // Nobody watches the inbox any more: the host reads agent.json and refuses before writing.
   assert.equal(JSON.parse(readFileSync(join(agentDir, 'agent.json'), 'utf8')).status, 'completed');
 });
 
@@ -656,7 +641,7 @@ test('stale inbox requests (from an earlier run) are answered ended at start; a 
   const result = await running;
   assert.match(result.content[0].text, /users seen=\["steps 500","FG-USER-STEER"\]/);
   assert.match(result.content[0].text, /The user steered this agent once while it ran[^\n]*\n- FG-USER-STEER$/);
-  // A request left in an inbox before a run starts there belongs to no run.
+  // A request left before a run starts there belongs to no run.
   const { openInbox } = await import('../subagents/steer.ts');
   const dir = join(root, 'stale-agent');
   mkdirSync(join(dir, 'inbox'), { recursive: true });
@@ -664,7 +649,7 @@ test('stale inbox requests (from an earlier run) are answered ended at start; a 
   writeFileSync(join(dir, 'inbox', `${id}.req.json`), JSON.stringify({ message: 'old' }));
   const inbox = openInbox(dir, async () => ({ disposition: 'queued' }), 60_000);
   assert.equal(JSON.parse(readFileSync(join(dir, 'inbox', `${id}.ack.json`), 'utf8')).error, 'ended');
-  // One that arrives as the run ends (before any scan saw it) is answered by close().
+  // One that arrives as the run ends, before any scan saw it.
   const late = crypto.randomUUID();
   writeFileSync(join(dir, 'inbox', `${late}.req.json`), JSON.stringify({ message: 'late' }));
   inbox.close();
@@ -701,7 +686,6 @@ test('a guard killed outright: the extension closes the child\'s stdin and takes
   await child.ready;
   await pollUntil(() => existsSync(join(sessionDir, 'pid')), 'the child to start');
   const childPid = Number(readFileSync(join(sessionDir, 'pid'), 'utf8'));
-  // The child reads commands from the extension through the guard's stdin.
   child.stdin.write(`${JSON.stringify({ type: 'get_state', id: 'x' })}\n`);
   await pollUntil(() => existsSync(join(sessionDir, 'commands.jsonl')), 'the child to read a command');
   process.kill(child.pid, 'SIGKILL');

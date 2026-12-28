@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# The Electron smoke (npm run test:desktop) on Linux (xvfb) with the GTK and runtime libraries and the certutil the
-# earlier runs used.
+# The Electron smoke (npm run test:desktop) on Linux (xvfb) with the kit's own GTK libraries and certutil.
 # Usage: run-desktop-smoke.sh source CLIENT OUT    build a private copy of <root>/apps/desktop from the installed
 #                                                  snapshot (snapshot_deps), then smoke its out/
 #        run-desktop-smoke.sh packaged CLIENT OUT  the smoke in CLIENT itself, on the out/ package:mac built

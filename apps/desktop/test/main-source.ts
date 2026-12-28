@@ -1,5 +1,5 @@
-// Functions of main/index.ts for the unit tests. Importing that module starts Electron, so a test takes the text of the
-// functions it is about and runs it over stubs of the names they close over.
+// Importing main/index.ts starts Electron, so a test takes the text of the functions it is about and runs it over stubs of
+// the names they close over.
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import ts from 'typescript';
@@ -15,5 +15,5 @@ export function mainStatement(what: string, found: (node: ts.Statement) => boole
 }
 export const mainFunction = (name: string) => mainStatement(name, node => ts.isFunctionDeclaration(node) && node.name?.text === name);
 
-/** A maker of the function `name`, called with the stubs of the names it closes over, in the order given. */
+/** Called with the stubs of the names the function closes over, in the order given. */
 export const mainFactory = (name: string, ...scope: string[]) => new Function(...scope, `${mainFunction(name)}\nreturn ${name};`);

@@ -3,7 +3,6 @@ import { takenProjects } from '@polyforge/contract';
 import type { BindingResult, WorkspaceBinding, WorkspaceIndex } from '@polyforge/contract';
 import { toast } from './ui/toast.tsx';
 
-/** The host's refusal of a binding, in one line. */
 function refusal(result: Exclude<BindingResult, { kind: 'saved' }>): string {
   if (result.kind === 'invalid') {
     return `以下项目无法通过该 AIHub 读取，未做更改：${result.projects.filter(item => !item.ok).map(item => item.name).join('、') || '未知'}`;
@@ -12,7 +11,7 @@ function refusal(result: Exclude<BindingResult, { kind: 'saved' }>): string {
   return result.error || '保存被拒绝。';
 }
 
-/** The directory of the workspace holding a project of AIHub `profile`: one at most. */
+/** At most one workspace holds a project of an AIHub. */
 export const placeOf = (index: WorkspaceIndex | undefined, profile: string, project: string) =>
   index && takenProjects(index, profile).get(project)?.path;
 
@@ -23,7 +22,7 @@ export function placeProblem(index: WorkspaceIndex | undefined, profile: string)
   return index.cells.find(cell => cell.profile === profile)?.unreadable && '无法读取此 AIHub 的配置，暂不能改工作空间。';
 }
 
-/** Moves a project to the workspace at `to`, or out of its workspace (''). */
+/** `to` '': out of its workspace. */
 export type MoveProject = (profile: string, project: string, to: string) => Promise<void>;
 
 /**

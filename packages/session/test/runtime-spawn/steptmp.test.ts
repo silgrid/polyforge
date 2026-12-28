@@ -1,5 +1,4 @@
-// steptmp.test.ts — a step's TMPDIR takes a unix socket however long the capsule's path is: the step is given a short
-// link to <capsule>/artifacts/downloads/tmp, its files landing in the capsule; a root it cannot trust gets no link.
+// A unix socket's path has a length limit, so the step's TMPDIR is a short link to <capsule>/artifacts/downloads/tmp.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,7 +12,7 @@ import { cleanup, tempDir } from './helpers.ts';
 const T = { timeout: 30_000 };
 const run = promisify(execFile);
 
-/** A capsule path as long as a deep workspace gives one: past 100 bytes. */
+/** Past 100 bytes, as a deep workspace gives one. */
 async function longCapsule(t: Parameters<typeof tempDir>[0]): Promise<string> {
   const capsule = join(await tempDir(t, 'pf-steptmp-'), 'a-workspace-with-a-rather-long-name', 'capsules', 'project-with-a-long-name-12345-abcdef');
   assert.ok(capsule.length > 100, capsule);
@@ -21,7 +20,7 @@ async function longCapsule(t: Parameters<typeof tempDir>[0]): Promise<string> {
   return capsule;
 }
 
-// what a service test does: a directory from mkdtemp under $TMPDIR, a socket in it
+// As a service test does.
 const listenUnder = `
 const { mkdtempSync } = require('node:fs');
 const { join } = require('node:path');

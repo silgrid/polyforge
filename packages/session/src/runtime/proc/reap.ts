@@ -1,23 +1,15 @@
-// reap.ts — orphan reaping after a station crash.
-//
-// A kill -9'd station leaves the step processes it spawned (each its own session and group leader) and their
-// children running; the old dispatch tokens die with the station, but a quiet orphan keeps
-// writing the capsule next to the re-dispatched step (a double writer). The env-marker sweep — the one
-// direction that needs no recorded pid — collects every process whose environ still carries this WI's and
-// this daemon's markers; a descendant that scrubbed its environment (env -i and the like) is the
-// session-close group kill's to collect.
-//
-// The daemon id is the machine id persisted per Cell (cells/<p>/daemon-id, daemon/identity.go:29), so it survives
-// the restart the markers are read after.
+// A kill -9'd station leaves its step processes and their children running, and a quiet orphan keeps writing the capsule
+// next to the re-dispatched step. The env-marker sweep needs no recorded pid; a descendant that scrubbed its environment
+// (env -i and the like) is the session-close group kill's to collect. The daemon id is the machine id persisted per
+// Cell, so it survives the restart the markers are read after.
 
 import { cleanup, cleanupBoundMs } from './cleanup.ts';
 
-/** What reapOrphans works on (Go: the Runtime's MachineID bound by the caller). */
 export interface ReapOptions {
   wi: string;
-  /** Kept for the station's call shape: the marker sweep needs no capsule path. */
+  /** Unused: the marker sweep needs no capsule path. */
   capsuleDir: string;
-  /** This station's daemon id (PF_DAEMON_ID; Go's cfg.MachineID). */
+  /** PF_DAEMON_ID. */
   daemonID: string;
   /** Default cleanupBoundMs. */
   boundMs?: number;
@@ -25,11 +17,7 @@ export interface ReapOptions {
   log?: (line: string) => void;
 }
 
-/**
- * Kills every leftover marked process of one WI: the env-marker sweep, nothing else. Safe when nothing is
- * left (a no-op) and when the WI has no capsule yet. Failures are logged, never thrown: the caller's
- * re-dispatch proceeds either way.
- */
+/** Failures are logged, never thrown: the caller's re-dispatch proceeds either way. */
 export async function reapOrphans(o: ReapOptions): Promise<void> {
   const log = o.log ?? ((line: string) => { process.stderr.write(line + '\n'); });
   const { err } = await cleanup({ wiID: o.wi, daemonID: o.daemonID }, o.boundMs ?? cleanupBoundMs);

@@ -1,20 +1,15 @@
-// The harness stdout is one record per line. The reader keeps at most maxBytes bytes of one line's content (the
-// station must not balloon on a hostile harness): a longer line is counted and skipped through its newline, and the
-// reading goes on (Go). Bytes are counted, not UTF-16 units; a complete line is decoded as UTF-8 with its trailing
-// carriage returns removed.
+// At most maxBytes bytes of one line are kept, so no harness output can balloon the station: a longer line is counted
+// and skipped through its newline, and the reading goes on. Bytes are counted, not UTF-16 units.
 //
-// Go's bound, exactly: a line ending in a newline is overlong when its content — without the newline and one
-// carriage return before it — exceeds maxBytes; the unfinished last line at EOF when all its bytes do.
+// A line ending in a newline is overlong when its content, without the newline and one carriage return before it,
+// exceeds maxBytes; the unfinished last line at EOF when all its bytes do.
 
-/** Go maxRecordLineBytes: the longest stdout line the engine keeps (4 MiB). */
 export const MaxLineBytes = 4 << 20;
 
 const LF = 0x0a;
 const CR = 0x0d;
 
-/** Splits a byte stream into bounded lines. */
 export class LineReader {
-  /** Lines dropped so far for exceeding the bound. */
   overlong = 0;
   readonly #max: number;
   #parts: Buffer[] = [];
@@ -26,7 +21,7 @@ export class LineReader {
     this.#max = maxBytes;
   }
 
-  /** The complete lines chunk finishes, in order (an overlong one is counted in overlong instead). */
+  /** The lines chunk finishes; an overlong one is counted in `overlong` instead. */
   push(chunk: Uint8Array): string[] {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength);
     const lines: string[] = [];
@@ -43,7 +38,7 @@ export class LineReader {
     return lines;
   }
 
-  /** The end of the stream: the unfinished last line, or null when there is none (or it was overlong). */
+  /** The unfinished last line; null when there is none, or it was overlong. */
   end(): string | null {
     if (this.#size === 0 && !this.#dropping) return null;
     return this.#finish(false);

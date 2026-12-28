@@ -124,7 +124,6 @@ export function Composer({ state: pane }: { state: ReturnType<typeof useSessionP
     </div></div>;
 }
 
-/** 「反馈」 on the session row: a first confirmation asking whether the session should summarize the problem. */
 function FeedbackAction({ feedback, workspace, refusal, summarize }: {
   feedback: NonNullable<ReturnType<typeof useSessionPane>['feedback']>;
   workspace?: string; refusal?: string; summarize: () => Promise<string | undefined>;

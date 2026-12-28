@@ -5,11 +5,10 @@ import { signIn } from './page-fixture.ts';
 import { installRenderHook, longHistory } from './render-counts.ts';
 import type { Row } from './render-counts.ts';
 
-// A reply streaming into a long session re-renders only the streaming row: the finished messages above it keep their
-// render (review R1-15). The page's React reports each commit to a stand-in for the DevTools hook, which counts the
-// session messages whose component ran in that commit.
+// The finished messages above a streaming row keep their render. The page's React reports each commit to a stand-in for
+// the DevTools hook, which counts the session messages whose component ran in that commit.
 
-/** The rows the turn added, as the host records them: a read after the turn holds them, as it holds the rows before. */
+/** As the host records them: a read after the turn holds the rows the turn added, as it holds the rows before. */
 let added: Row[] = [];
 async function routeHistory(page: Page, history: Row[]) {
   added = [];
@@ -30,7 +29,7 @@ async function release(request: APIRequestContext) {
 const thread = (page: Page) => page.getByRole('region', { name: '会话历史' });
 const streamingRow = (page: Page) => thread(page).locator('article[data-streaming]');
 
-/** Opens seed-pi with the long history and starts a turn, whose reply has streamed its first chunk. */
+/** The turn's reply has streamed its first chunk. */
 async function startStreaming(page: Page) {
   await page.addInitScript(installRenderHook);
   await routeHistory(page, longHistory());
@@ -49,7 +48,7 @@ async function startStreaming(page: Page) {
 
 const chunk = (n: number) => n % 12 === 11 ? `\n\n- 第 ${n} 段要点\n` : ` 片段${n}`;
 
-/** Streams `count` chunks, each one waiting for the page to show it, so each reaches its own commit. */
+/** Each chunk waits for the page to show the one before, so each reaches its own commit. */
 async function stream(page: Page, request: APIRequestContext, count: number, from = 0) {
   for (let n = from; n < from + count; n++) {
     const response = await request.post('/__fixture/emit', { data: { id: 'seed-pi', event: {
@@ -61,7 +60,7 @@ async function stream(page: Page, request: APIRequestContext, count: number, fro
   }
 }
 
-/** Scrolls the thread by `by` and waits for its scroll event, as a reader's scroll reaches it before the next chunk. */
+/** Waits for the scroll event, as a reader's scroll reaches the thread before the next chunk. */
 const scrollThread = (page: Page, by: number) => thread(page).evaluate(async (el, distance) => {
   const event = new Promise<void>(resolve => el.addEventListener('scroll', () => resolve(), { once: true }));
   el.scrollTop = distance === null ? el.scrollHeight : el.scrollTop + distance;
@@ -76,10 +75,9 @@ const resetCounts = (page: Page, walk = true) => page.evaluate(walking => {
 const readCounts = (page: Page) => page.evaluate(() => ({ ...window.__renderCounts, keys: [...window.__renderCounts.keys] }));
 
 /**
- * The page's layouts while it runs, from a Chrome trace: how many, their CPU time (which a loaded machine does not stretch
- * as it does wall time), and how many the page's own scripts forced — a read of a layout value such as the thread's
- * scrollHeight after a change, which lays the transcript out once more. Playwright's own reads (its trace snapshots) are
- * not the page's.
+ * The page's layouts from a Chrome trace: how many, their CPU time (which a loaded machine does not stretch as it does
+ * wall time), and how many the page's own scripts forced: a read of a layout value such as the thread's scrollHeight
+ * after a change lays the transcript out once more. Playwright's own reads (its trace snapshots) are not the page's.
  */
 async function traceLayouts(page: Page) {
   const cdp = await page.context().newCDPSession(page);
@@ -105,8 +103,8 @@ async function traceLayouts(page: Page) {
   };
 }
 
-// A streaming reply follows its tail without laying the transcript out from script for each chunk (the thread's size
-// observer scrolls after the frame's own layout); a reader scrolled up still hears of new text.
+// A streaming reply follows its tail without laying the transcript out from script for each chunk: the thread's size
+// observer scrolls after the frame's own layout.
 test.describe('on a desktop', () => {
   test('streamed chunks force no layout of the transcript from the page\'s scripts, and the tail stays in view', async ({ page, request }) => {
     test.setTimeout(90_000);
@@ -133,10 +131,8 @@ test('completed messages do not re-render while a reply streams into a long sess
   await resetCounts(page);
   await stream(page, request, 40);
   const counts = await readCounts(page);
-  // Each chunk renders the streaming row; no finished message renders again.
   expect(counts.streaming).toBeGreaterThanOrEqual(40);
   expect(counts.completed).toBe(0);
-  // The thread follows the growing reply at its bottom; scrolled up, it stays where the reader is.
   const gap = () => thread(page).evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight);
   expect(await gap()).toBeLessThan(2);
   const top = await scrollThread(page, -600);
@@ -155,7 +151,6 @@ test('completed messages do not re-render while a reply streams into a long sess
   }
   await expect(thread(page).locator('details.session-tool').last()).toContainText('第三行');
   expect((await readCounts(page)).completed).toBe(0);
-  // The streamed Markdown still renders, and the turn ends with its answer in place of the streaming row.
   await expect(streamingRow(page).locator('li')).toHaveCount(5);
   await release(request);
   await expect(streamingRow(page)).toHaveCount(0);
@@ -191,7 +186,7 @@ test('a turn\'s end re-renders none of the messages the history held before it: 
     .evaluateAll(nodes => nodes.map(node => (node as HTMLElement).dataset.messageKey!)));
   expect(before.size).toBeGreaterThan(400);
   await resetCounts(page);
-  // The turn ends: the page reads the history again (its tail, the new rows with it) and its status.
+  // The page reads the history again (its tail, the new rows with it) and its status.
   await release(request);
   await expect(thread(page).getByText('流式回答完成', { exact: true })).toBeVisible();
   await page.waitForTimeout(1_000);
@@ -207,7 +202,7 @@ test('under 4x CPU throttling a reply streamed at 20 chunks a second, with a cal
   expect((await request.post('/__fixture/emit', { data: { id: 'seed-pi', event: {
     type: 'tool_execution_start', ...call, args: { command: 'npm test' } } } })).ok()).toBe(true);
   await expect(thread(page).locator('details.session-tool').filter({ hasText: 'npm test' })).toBeVisible();
-  // Timed without the counting walk (it visits every element of the page at each commit).
+  // Timed without the counting walk, which visits every element of the page at each commit.
   await resetCounts(page, false);
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
@@ -244,10 +239,10 @@ test('under 4x CPU throttling a reply streamed at 20 chunks a second, with a cal
   const { changes, arrivals, busy } = await page.evaluate(() =>
     (window as unknown as { __stream: { changes: number[]; arrivals: number[]; busy: [number, number][] } }).__stream);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
-  // How long the page held each chunk it had read before showing it, less the time its main thread was busy meanwhile.
-  // The wall clock between changes is not the page's to keep on a shared machine: there the 4x throttle comes on top of
-  // the other processes' load and stretches every task (the main thread busy 80–90% of the stream, against 10% alone),
-  // and a stretch of busy tasks is no chunk held back. What stays the page's: rendering a chunk as soon as it is free.
+  // How long the page held each chunk before showing it, less the time its main thread was busy meanwhile. Wall time is
+  // not the page's to keep on a shared machine: the 4x throttle comes on top of the other processes' load (the main
+  // thread busy 80–90% of the stream, against 10% alone). What stays the page's is rendering a chunk as soon as it is
+  // free.
   const held = arrivals.map(arrived => {
     const shown = changes.find(at => at >= arrived) ?? arrived;
     const working = busy.reduce((sum, [start, length]) => sum + Math.max(0, Math.min(start + length, shown) - Math.max(start, arrived)), 0);
@@ -256,8 +251,9 @@ test('under 4x CPU throttling a reply streamed at 20 chunks a second, with a cal
   const gaps = changes.slice(1).map((at, index) => at - changes[index]);
   console.log(JSON.stringify({ changes: changes.length, arrivals: arrivals.length, span: Math.round(changes.at(-1)! - changes[0]),
     maxGap: Math.round(Math.max(...gaps)), maxHeld: Math.round(Math.max(...held)), busy: Math.round(busy.reduce((sum, [, length]) => sum + length, 0)) }));
-  // The 160 chunks came over about 11 s (213 events, one each 50 ms): the row changed throughout (a frame shows what came
-  // since the last), and no chunk waited 250 ms on an idle main thread (a frame is 16 ms; reads come about each 50 ms).
+  // The 160 chunks came over about 11 s (213 events, one each 50 ms): the row changed throughout (a frame shows what
+  // came since the last), and no chunk waited 250 ms on an idle main thread (a frame is 16 ms; reads come about each 50
+  // ms).
   expect(changes.at(-1)! - changes[0]).toBeGreaterThan(8_000);
   expect(arrivals.length).toBeGreaterThan(30);
   expect(Math.max(...held)).toBeLessThan(250);

@@ -10,7 +10,7 @@ import { asPfError, errorText, GoRawJSON, PfError, write } from '@polyforge/kern
 import type { Sessions } from '@polyforge/session/service';
 import type { FrozenSettings } from '@polyforge/workspace';
 
-// The owner the engine turns and reads history as (the app's services keep their own).
+// the engine turns and the history are read as this owner
 const owner = { kind: 'user' } as const;
 
 // Keep the last event outside the capsule: watch must still answer after quarantine.
@@ -162,7 +162,6 @@ export async function readArtifact(root: string, guard: Guard, wi: string, path:
   return { work_item: run.wi, slug: '', status: run.status, path, content: await readFile(target) };
 }
 
-/** The letters' half of the machine inbox: what to ask for in this round, what came, and what follows an answer. */
 export type InboxMail = {
   faces(): string;
   /** Whether it is still coming up: until then a round is short, for the next one may ask for letters too. */

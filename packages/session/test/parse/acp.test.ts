@@ -1,4 +1,3 @@
-// The ACP parser and supervision translator: pure record helpers, Sink signals, usage and context folds.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {

@@ -2,9 +2,7 @@
 
 package test
 
-// post_office_test.go: agents on different hosts write to each other over a
-// real AIHub. Each host is a station from the release entry with sessions of
-// its own, and every letter is written by pf in the shell of the session it is
+// Agents on different hosts write to each other over a real AIHub. Every letter is written by pf in the shell of the session it is
 // from; only the model behind a session is scripted (post_office.mjs).
 
 import (
@@ -26,7 +24,6 @@ import (
 
 const postWait = 60 * time.Second
 
-// postSeat is one person at one AIHub, as a host's connection to it needs them.
 type postSeat struct {
 	inst       *v1Install
 	project    string
@@ -44,7 +41,7 @@ func newPostSeat(t *testing.T, inst *v1Install, project, profile, name string) p
 	return postSeat{inst: inst, project: project, profile: profile, id: id, apiKey: key}
 }
 
-// postHost is one person's host; its one workspace has a project on each of the AIHubs it is connected to.
+// postHost is one person's host; its one workspace has a project on each AIHub it is connected to.
 type postHost struct {
 	*butlerHost
 	seats []postSeat
@@ -78,7 +75,6 @@ func newPostHost(t *testing.T, name string, seats ...postSeat) *postHost {
 	return h
 }
 
-// newPostPair is one AIHub with two people on one project, and a host for each.
 func newPostPair(t *testing.T) (one, two *postHost) {
 	t.Helper()
 	inst := newV1Install(t)
@@ -95,7 +91,7 @@ func (h *postHost) must(t *testing.T, method, path string, body any) map[string]
 	return answer
 }
 
-// session starts an ordinary session by that name and waits until every AIHub of the host knows it.
+// session waits until every AIHub of the host knows the new session.
 func (h *postHost) session(t *testing.T, name string) string {
 	t.Helper()
 	var id string
@@ -149,7 +145,6 @@ func (h *postHost) ran(t *testing.T, session string) []postRun {
 	return slices.DeleteFunc(postRows[postRun](t, h, "ran.jsonl"), func(row postRun) bool { return row.Session != session })
 }
 
-// say is the owner's message to a session.
 func (h *postHost) say(t *testing.T, session, text string) {
 	t.Helper()
 	waitUntil(t, postWait, "the session to take its owner's message", func() bool {
@@ -196,7 +191,6 @@ func letterID(t *testing.T, letter string) string {
 	return head[1]
 }
 
-// sent is the id of the letter a pf that must have worked wrote.
 func (r postRun) sent(t *testing.T) string {
 	t.Helper()
 	if id := postSent.FindStringSubmatch(r.Out); r.Code == 0 && id != nil {
@@ -277,7 +271,6 @@ func (h *postHost) round(t *testing.T, group, title string) postRound {
 	return found
 }
 
-// writers are the names of the sessions that wrote a round's letters, in order.
 func (h *postHost) writers(t *testing.T, round postRound) []string {
 	t.Helper()
 	raw, _ := json.Marshal(h.must(t, "GET", "/api/agent-rounds/"+round.ID+"?profile="+url.QueryEscape(round.Profile), nil)["letters"])
@@ -292,7 +285,7 @@ func (h *postHost) writers(t *testing.T, round postRound) []string {
 	return out
 }
 
-// ticket starts the host's one ticket and waits until it runs; its butler is a session on the scripted model.
+// ticket starts the host's one ticket; its butler is a session on the scripted model.
 func (h *postHost) ticket(t *testing.T, goal string) string {
 	t.Helper()
 	inst := h.seats[0].inst
@@ -500,8 +493,8 @@ func TestPostOfficeProfileNamesOneOfTwoAIHubs(t *testing.T) {
 	}
 }
 
-// mention is the message the composer sends for `@name words`: the menu's row and the block after it are the page's
-// own code, over what the page reads from this host.
+// mention is the message the composer sends for `@name words`: the menu's row and the block after it come from the page's own
+// code, over what the page reads from this host.
 func (h *postHost) mention(t *testing.T, session, name, words string) string {
 	t.Helper()
 	local, _ := h.must(t, "GET", "/api/local-agents", nil)["agents"].([]any)
@@ -545,7 +538,6 @@ func TestPostOfficeSessionWritesToWhomItsOwnerMentions(t *testing.T) {
 	slug := wiSlug(t, one.seats[0].inst, wi)
 	butler := "#" + slug[strings.LastIndex(slug, "#")+1:] + " 的票管家"
 
-	// A teammate's session on another host, by the command the block names.
 	text := one.mention(t, a, "deploy", "ask whether the interface changed")
 	id := one.run(t, a, func() { one.say(t, a, text) }).sent(t)
 	if letter := two.got(t, b, "ask whether the interface changed"); !strings.Contains(letter, "id="+id+" from=agent:"+a+"@aihub") {

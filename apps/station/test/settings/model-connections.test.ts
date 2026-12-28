@@ -1,4 +1,4 @@
-// carries: packages/settings/src/model-connections.ts, apps/station/src/settings/settings-service.ts, apps/station/src/station.ts, packages/session/src/harnesses.ts, packages/session/src/adapters/{pi,claude}.ts
+// carries: packages/settings/src/model-connections.ts, apps/station/src/settings/settings-service.ts, apps/station/src/station.ts, packages/session/src/harnesses.ts, packages/session/src/adapters/pi.ts, packages/session/src/adapters/claude.ts
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -37,7 +37,6 @@ async function isolated(t: TestContext, runtime?: 'pi' | 'claude') {
   const root = await mkdtemp(join(tmpdir(), 'pf-model-connections-'));
   const cwd = join(root, 'workspace');
   const state = join(root, 'state');
-  // Pi and Claude keep their configuration in the default ~/.pi/agent and ~/.claude of the station's HOME.
   const home = join(root, 'home');
   const piDir = join(home, '.pi', 'agent');
   const claudeDir = join(home, '.claude');
@@ -73,10 +72,8 @@ async function isolated(t: TestContext, runtime?: 'pi' | 'claude') {
     await writeFile(path, `#!/usr/bin/env node\nif(process.argv.at(-1)!=='--version') process.exit(7);\n` +
       `import('node:fs').then(fs=>console.log(fs.readFileSync(${JSON.stringify(versionFile)},'utf8')));\n`, { mode: 0o700 });
   }
-  // Neither the host default chain nor a lane step names a model unless a test says so.
   const modelReferences = async (_provider: string, modelIds: readonly string[]): Promise<ReadonlyMap<string, readonly string[]> | undefined> =>
     new Map(modelIds.map(id => [id, []] as const));
-  // The Pi and Claude Code the station runs: PF_STATION_PI / PF_STATION_CLAUDE name them here (harnesses.ts).
   const { executable, ready } = createHarnesses({ workspace: cwd, state });
   return { root, state, cwd, piDir, claudeDir, piVersion, versions, models: join(piDir, 'models.json'), settings: join(claudeDir, 'settings.json'),
     modelReferences, executable, ready, minimumHarnessVersions };
@@ -85,7 +82,6 @@ async function isolated(t: TestContext, runtime?: 'pi' | 'claude') {
 type GatewayAnswer = { status?: number; body?: unknown; raw?: string; location?: string; hang?: boolean; drop?: boolean };
 type GatewayRequest = { path: string; authorization?: string; apiKey?: string; version?: string };
 
-/** A loopback gateway that records each request's path and auth headers and answers as the test says. */
 async function fakeGateway(t: TestContext) {
   const requests: GatewayRequest[] = [];
   let answer: (path: string) => GatewayAnswer = () => ({ body: { data: [{ id: 'fixture/listed' }] } });
@@ -212,7 +208,6 @@ test('Pi connections save each protocol as provider.api with picked models; Clau
   const providers = JSON.parse(await readFile(fx.models, 'utf8')).providers;
   for (const row of connections) {
     assert.equal(providers[row.id].api, row.protocol);
-    // A repeated pick counts once; the list's metadata becomes Pi's contextWindow and input.
     assert.deepEqual(providers[row.id].models, [{ id: 'fixture/vision', contextWindow: 200_000, input: ['text', 'image'] },
       { id: 'fixture/text', input: ['text'] }, { id: 'fixture/plain' }]);
     assert.deepEqual(row.models, [{ ...modelRow('fixture/vision'), contextTokens: 200_000, imageInput: true },
@@ -231,7 +226,6 @@ test('Pi connections save each protocol as provider.api with picked models; Clau
   assert.equal(rewritten.api, 'anthropic-messages');
   assert.equal(rewritten.apiKey, draft.apiKey);
 
-  // An api set in Pi's own config is not one of ours: the row shows the default protocol, amber.
   const native = JSON.parse(await readFile(fx.models, 'utf8'));
   native.providers[completions.id].api = 'google-generative-ai';
   await writeFile(fx.models, JSON.stringify(native));
@@ -294,10 +288,9 @@ test('Pi set-models adds and removes in one write, reads a legacy marker and rej
   const bytes = await readFile(fx.models, 'utf8');
   const savedProvider = JSON.parse(bytes).providers[legacy.id];
   assert.deepEqual(savedProvider.models, [legacyModel, { id: addedId }]);
-  // The single-model marker field of older files is replaced by modelIds.
+  // Older files hold a single-model marker field; modelIds replaces it.
   assert.deepEqual(savedProvider.polyforgeConnection, { name: original.name, address: original.address, modelIds: [chatModel, addedId] });
   assert.equal(savedProvider.apiKey, draft.apiKey);
-  // Adding a model already there, or removing one already gone, writes nothing.
   assert.deepEqual((await service.write({ ...set, ...ref(appended), add: [{ id: addedId }], remove: ['fixture/absent'] })).connections, [appended]);
   assert.equal(await readFile(fx.models, 'utf8'), bytes);
   await assert.rejects(service.write({ ...set, add: [{ id: addedId }] }), status(409));
@@ -343,7 +336,6 @@ test('Pi set-models refuses removing the default or a referenced model by name a
   asked.length = 0;
   const [changed] = (await service.write({ ...set, remove: ['fixture/peer', 'fixture/parked'],
     add: [{ id: 'fixture/new', contextTokens: 8_000, imageInput: true }] })).connections;
-  // Only an enabled model can be in use; a disabled one is dropped without asking pf.
   assert.deepEqual(asked, [[saved.id, 'fixture/peer']]);
   assert.deepEqual(changed.models, [modelRow(chatModel), { ...modelRow('fixture/new'), contextTokens: 8_000, imageInput: true }]);
   const stored = JSON.parse(await readFile(fx.models, 'utf8')).providers[saved.id];
@@ -354,7 +346,6 @@ test('Pi set-models refuses removing the default or a referenced model by name a
 
 test('one set-models write reads pf once however many models it removes, and a referenced one still refuses the whole write', async t => {
   const fx = await isolated(t);
-  // The settings station: its Cell files under a config home of the sandbox.
   const station = settingsStation(fx.cwd, join(fx.root, 'config'));
   const configHome = process.env.XDG_CONFIG_HOME;
   process.env.XDG_CONFIG_HOME = join(fx.root, 'config');
@@ -364,13 +355,12 @@ test('one set-models write reads pf once however many models it removes, and a r
   });
   const settings = createSettingsService({ pf: station.pf, cwd: fx.cwd, selectPi: () => undefined });
   const service = createModelConnections({ ...fx, modelReferences: (provider, modelIds) => settings.modelReferences(provider, modelIds) });
-  // Only the lane directory needs station facts; mappings and defaults come from the local file.
   const pfCalls = async () => [...station.seen].sort();
   const removed = Array.from({ length: 20 }, (_, index) => `fixture/m${index}`);
   const [saved] = (await service.write({ ...draft, models: [{ id: chatModel }, ...removed.map(id => ({ id }))] })).connections;
   const set = { action: 'set-models', ...ref(saved), remove: removed };
 
-  // The host default chain names the 13th model: the twelve before it pass, it refuses by name, and nothing is written.
+  // The 13th model is the one in use: the twelve before it pass, and still nothing is written.
   station.state({ limit: 2, tiers: { default: [`pi:${saved.id}/fixture/m12:high`] } });
   const before = await readFile(fx.models, 'utf8');
   await assert.rejects(service.write(set), failure(409, '模型「fixture/m12」仍被引用：主机默认回退链。请先改用其他模型。'));
@@ -509,7 +499,6 @@ test('Pi models named by the host default chain or a lane step cannot be disable
   references = [];
   const [disabled] = (await service.write(off)).connections;
   assert.deepEqual(disabled.models.map(model => [model.id, model.enabled]), [[chatModel, false]]);
-  // Enabling again and repeating a disable that is already in place do not ask pf.
   asked.length = 0;
   references = ['主机默认回退链'];
   assert.deepEqual((await service.write({ ...off, ...ref(disabled) })).connections, [disabled]);
@@ -545,7 +534,6 @@ test('a check reads the model list with the saved key as each protocol sends it 
   await refused({ body: { models: [] } }, '网关返回的模型列表无法识别。');
   await refused({ status: 302, location: `${gateway.origin}/elsewhere` }, '无法连接网关：网关要求重定向，请填写最终的接口地址。');
   await refused({ drop: true }, /^无法连接网关：.+。$/);
-  // An echoed key in a gateway's answer never reaches the error.
   await refused({ status: 401, raw: JSON.stringify({ error: `bad key ${key}` }) }, '网关拒绝了 API Key（HTTP 401）。');
   assert.equal(service.read().connections[0].lastCheck, undefined);
 
@@ -603,10 +591,8 @@ test('a probe lists a new gateway once and its key handle stands in for the key 
   assert.deepEqual(saved.models, [modelRow('fixture/a'), modelRow('fixture/b')]);
   assert.equal(JSON.parse(await readFile(fx.models, 'utf8')).providers[saved.id].apiKey, draft.apiKey);
   secretBlind(saved);
-  // A handle goes with its add.
   await assert.rejects(service.write({ ...add, name: '再次添加' }), failure(400, renewKey));
 
-  // A failed list hands out no handle.
   gateway.reply({ status: 401 });
   await assert.rejects(service.probe(probe), failure(502, '网关拒绝了 API Key（HTTP 401）。'));
   gateway.reply({ body: { data: [] } });
@@ -630,7 +616,6 @@ test('a probe of a saved Pi connection uses its saved key and never sends it to 
   const listed = await service.probe(probe);
   assert.deepEqual(listed, { models: [{ id: 'fixture/listed' }] });
   assert.deepEqual(await service.probe({ ...probe, address: `${gateway.origin}/v1/` }), listed);
-  // Another protocol for the same address, before the edit that saves it.
   await service.probe({ ...probe, protocol: 'anthropic-messages' });
   assert.deepEqual(gateway.requests, [
     { path: '/v1/models', authorization: `Bearer ${draft.apiKey}`, apiKey: undefined, version: undefined },
@@ -675,7 +660,6 @@ test('gateway lists prefill OpenRouter and Anthropic metadata, drop unusable IDs
   assert.deepEqual((await service.probe(anthropic)).models, [{ id: 'claude-a' }, { id: 'claude-b', name: 'B' }]);
   assert.deepEqual(gateway.requests.map(request => [request.path, request.apiKey, request.version]), [
     ['/v1/models', draft.apiKey, '2023-06-01'], ['/v1/models?after_id=claude-a&limit=1000', draft.apiKey, '2023-06-01']]);
-  // A gateway that always has more stops at ten pages.
   let page = 0;
   gateway.requests.length = 0;
   gateway.reply(() => ({ body: { data: [{ id: `page-${++page}` }], has_more: true, last_id: `page-${page}` } }));
@@ -723,21 +707,19 @@ test('a connection write needs the oldest supported Pi or Claude Code release; a
   const auth = join(fx.piDir, 'auth.json');
   const oldPi = failure(409, '保存连接需要 Pi 1.x（不低于 1.4.0）。');
   const oldClaude = failure(409, '保存网关需要 Claude Code 2.x（不低于 2.1.326）。');
-  // One patch below each minimum (harnesses.ts minimumHarnessVersions): refused before any native file is written.
+  // One patch below each minimum (harnesses.ts minimumHarnessVersions).
   await writeFile(fx.piVersion, '1.3.9');
   await writeFile(fx.versions, '2.1.325 (Claude Code)');
   await assert.rejects(service.write(piGateway), oldPi);
   await assert.rejects(service.write(providerKey), oldPi);
   await assert.rejects(service.write(claudeGateway), oldClaude);
   for (const path of [fx.models, auth, fx.settings]) await assert.rejects(readFile(path), { code: 'ENOENT' });
-  // At the minimum both save.
   await writeFile(fx.piVersion, '1.4.0');
   await writeFile(fx.versions, '2.1.326 (Claude Code)');
   const [pi] = (await service.write(piGateway)).connections;
   const [, claude] = (await service.write(claudeGateway)).connections;
   assert.deepEqual([pi.harness, claude.harness], ['pi', 'claude']);
-  // An older release refuses every other action on a saved connection too, but not its removal: that writes nothing of the
-  // harness's own.
+  // A removal writes nothing of the harness's own, so an older release still allows it.
   await writeFile(fx.piVersion, '1.3.9');
   await writeFile(fx.versions, '2.1.325 (Claude Code)');
   await assert.rejects(service.write({ action: 'test', ...ref(pi) }), oldPi);
@@ -819,7 +801,7 @@ test('editing a connection whose native config changed: Pi asks for the fix in P
   const gateway = await fakeGateway(t);
   const service = createModelConnections({ ...fx, localFixtureOrigin: gateway.origin });
   const [saved] = (await service.write({ ...authDraft, address: `${gateway.origin}/v1` })).connections;
-  // A header set in Pi's own config: the row turns amber, and a key typed in the app cannot undo that.
+  // The key typed in the app cannot undo a header set in Pi's own config.
   const native = JSON.parse(await readFile(fx.models, 'utf8'));
   native.providers[saved.id].headers = { 'x-team': 'set in Pi' };
   await writeFile(fx.models, JSON.stringify(native));
@@ -829,7 +811,6 @@ test('editing a connection whose native config changed: Pi asks for the fix in P
   const fixInPi = '此连接已在 Pi 配置中被改动，请先修复。';
   await assert.rejects(service.write(edit), failure(409, fixInPi));
   await assert.rejects(service.write({ ...edit, apiKey: 'synthetic-replacement-key' }), failure(409, fixInPi));
-  // A Claude gateway whose address changed in settings.json is repaired by entering its key again.
   await service.write({ action: 'add', harness: 'claude', protocol: 'anthropic-messages', name: 'Claude 网关', address: gateway.origin,
     apiKey: draft.apiKey });
   const settings = JSON.parse(await readFile(fx.settings, 'utf8'));
@@ -881,7 +862,6 @@ test('an amber Pi connection, which only Pi could repair, can be removed, and so
   assert.equal(amber.status.tone, 'amber');
   assert.deepEqual((await service.write({ action: 'remove', ...ref(amber) })).connections, []);
   assert.deepEqual(JSON.parse(await readFile(fx.models, 'utf8')), { providers: {} });
-  // Claude: the gateway's env pair and marker go; the rest of settings.json stays. Its models are Claude's own catalog.
   const bypass = { env: { UNRELATED: 'keep-me' }, permissions: { defaultMode: 'default' } };
   await writeFile(fx.settings, JSON.stringify(bypass));
   const [claudeRow] = (await service.write({ action: 'add', harness: 'claude', protocol: 'anthropic-messages', name: 'Claude 网关',
@@ -1004,7 +984,7 @@ test('station requires login for model writes and probes and serves the updated 
   assert.deepEqual(await (await fetch(url, { headers: { cookie: session } })).json(), updatedProjection);
   secretBlind(updatedProjection);
 
-  // The model-list probe: the same login, POST only, no query; a station has no loopback gateway to reach.
+  // A station has no loopback gateway to reach.
   const models = new URL('/api/settings/connections/models', config.origin);
   const probe = { protocol: 'openai-completions', address: 'http://127.0.0.1:9/v1', apiKey: draft.apiKey };
   assert.equal((await post(probe, undefined, models)).status, 401);
@@ -1022,7 +1002,6 @@ test('a real Pi CLI accepts empty auth and Pi RPC uses the appended model agains
   const fx = await isolated(t, 'pi');
   const requests: { url?: string; authorization?: string; model: string }[] = [];
   const server = createServer(async (req, res) => {
-    // The connection check lists the models; only chat requests are recorded.
     if (req.method === 'GET') {
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ object: 'list', data: [{ id: chatModel }] }));
@@ -1092,7 +1071,6 @@ test('a real Claude conversation uses the saved Bearer gateway on a loopback cus
   const requests: { path?: string; authenticated: boolean; model: string }[] = [];
   const server = createServer(async (req, res) => {
     const path = new URL(req.url ?? '/', 'http://127.0.0.1').pathname;
-    // The connection check lists the models; only conversation requests are recorded.
     if (req.method === 'GET' && path === '/gateway/v1/models') {
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ data: [{ id: model, type: 'model' }], has_more: false, first_id: model, last_id: model }));

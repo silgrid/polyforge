@@ -1,14 +1,5 @@
 package core
 
-// c5_attrs_write_test.go (workflow contract 1, design §3.4):
-// aihub keeps no lane's business rules — the generic attrs write replaces
-// one top-level key whole on a work item of any status (a terminal one
-// included), fenced by its `if` conditions (compare and swap: a mismatch
-// is CORE-409 ATTRS_IF_MISMATCH and writes nothing, and of racing writers
-// fenced on the same value exactly one wins), refuses the keys Core
-// writes itself, and records one attrs_written event per write with the
-// key, the machine and the owner message; the list filters on attrs paths.
-
 import (
 	"encoding/json"
 	"fmt"
@@ -40,7 +31,6 @@ func TestWriteAttrReplacesOneKeyOnAnyStatus(t *testing.T) {
 	if got, _ := json.Marshal(wi.Attrs["integration"]); string(got) != `{"state":"merged"}` || wi.Attrs["keep"] != "me" {
 		t.Fatalf("the key is replaced whole and every other key kept: %v", wi.Attrs)
 	}
-	// a terminal work item is written too: a later lane moves its record on
 	mustSessionClaim(t, m, env, id, "7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a")
 	if err := endDone(m, id, api.SessionEndRequest{SessionID: "7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a", Status: api.StatusDone}, env.UserID); err != nil {
 		t.Fatal(err)
@@ -52,7 +42,6 @@ func TestWriteAttrReplacesOneKeyOnAnyStatus(t *testing.T) {
 	if got, _ := json.Marshal(wi.Attrs["note"]); string(got) != `[1,"two",{"three":3}]` {
 		t.Fatalf("any JSON value: %s", got)
 	}
-	// null deletes the key
 	wi, err = env.WIs.WriteAttr(id, attrsReq("note", `null`, nil), env.UserID, "m1")
 	if _, has := wi.Attrs["note"]; err != nil || has {
 		t.Fatalf("null deletes the key: %v %v", err, wi.Attrs)
@@ -95,20 +84,15 @@ func TestWriteAttrIfIsACompareAndSwap(t *testing.T) {
 			t.Fatalf("a refused write records no event: %+v", e)
 		}
 	}
-	// every condition holding: the write is made
 	ok := map[string]string{"integration.state": `"landed"`, "integration.red_rounds": `1`, "integration.batch": `{"n":"p#9"}`, "integration.green_tag": `null`, "absent": `null`}
 	if _, err := env.WIs.WriteAttr(id, attrsReq("integration", `{"state":"merged"}`, ok), env.UserID, "m1"); err != nil {
 		t.Fatalf("every condition holds: %v", err)
 	}
-	// the record left landed: the same fenced write is refused now
 	if _, err := env.WIs.WriteAttr(id, attrsReq("integration", `{"state":"reverted"}`, map[string]string{"integration.state": `"landed"`}), env.UserID, "m1"); !IsCode(err, api.ErrCoreConflict) {
 		t.Fatalf("a write from the state the record left: %v", err)
 	}
 }
 
-// TestWriteAttrConcurrentCASOneWins: writers racing on the same fence —
-// each moving the record from landed — never both win: exactly one write
-// is made, every other is CORE-409, and the record is the winner's.
 func TestWriteAttrConcurrentCASOneWins(t *testing.T) {
 	env := newEnv(t)
 	id := mustCreateExecWI(t, env, "race goal", map[string]any{"integration": map[string]any{"state": "landed"}}, "")
@@ -230,9 +214,6 @@ func TestWriteAttrRefusals(t *testing.T) {
 	}
 }
 
-// TestListFiltersOnAttrsPaths: each filter narrows to the work items
-// whose attr at the path is the string; several filters all hold; a
-// number is no string; a path's segment may start with a digit.
 func TestListFiltersOnAttrsPaths(t *testing.T) {
 	env := newEnv(t)
 	a := mustCreateExecWI(t, env, "a", map[string]any{"integration": map[string]any{"state": "landed", "batch": "p#9"}}, "")

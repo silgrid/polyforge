@@ -5,14 +5,13 @@ import { fakeMacApp } from './fake-bridges.ts';
 import { signIn } from './page-fixture.ts';
 import { goToSettings } from './settings-nav.ts';
 
-// The pages that fetch on their own (work items, memory and the scope picker, settings) meet a lost login the way the
-// transport does (login-renewal.spec.ts): the page signs in again — in a browser by asking for the key once — and the
-// read goes on; a write goes again only when the host refused it at its login check, so it is applied once.
+// The pages that fetch on their own meet a lost login the way the transport does (login-renewal.spec.ts). A write goes
+// again only when the host refused it at its login check, so it is applied once.
 
 const prompt = (page: Page) => page.getByRole('dialog', { name: '登录已过期，请重新输入主机密钥' });
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const notice = (page: Page) => page.getByRole('alert').filter({ hasText: '登录已过期' }).filter({ has: page.getByRole('button', { name: '重新登录' }) });
-/** The station's 401 from its login check, for a write (station.ts; fixture.mjs answers the same). */
+/** The station's 401 from its login check, for a write (station.ts); fixture.mjs must answer the same. */
 const refusedAtLogin = { error: '主机登录已失效，请重新登录。', accepted: false, ok: false, outcome: 'refused' };
 
 type Trace = { method: string; pathname: string; type?: string; action?: string; answer?: unknown }[];
@@ -27,8 +26,8 @@ async function enterKey(page: Page) {
 }
 
 /**
- * The login expires at the first GET of any of `urls` (the page's own read): the cookie goes, and that read gets the
- * station's 401. Whatever else the page reads meanwhile meets the lost login too and waits for the same prompt.
+ * The cookie goes at the first GET of any of `urls`, and that read gets the station's 401. Whatever else the page reads
+ * meanwhile meets the lost login too and waits for the same prompt.
  */
 async function expireAt(page: Page, ...urls: (string | ((url: URL) => boolean))[]) {
   let expired = false;
@@ -44,7 +43,7 @@ async function expireAt(page: Page, ...urls: (string | ((url: URL) => boolean))[
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.beforeEach(async ({ request }) => {
-  // The fixture's workspace maps one Cell·项目 pair, so the data views have something to read.
+  // The workspace maps one Cell·项目 pair, so the data views have something to read.
   expect((await request.post('/__fixture/reset', { data: {
     workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['polyforge'] }] }] },
   } })).ok()).toBe(true);
@@ -58,14 +57,14 @@ test('memory: the workspaces and memory reads that meet an expired login wait fo
   const memory = page.getByRole('main', { name: '记忆' });
   await expect(memory.getByRole('region', { name: '记忆列表' })).toContainText('polyforge 的发布约定');
   await expect(memory.getByText(/登录|认证/)).toHaveCount(0);
-  // One prompt for both reads: the sign-in and the key.
+  // Two sign-ins: the first one and the key, asked for once for both reads.
   expect(await logins(request)).toHaveLength(2);
 });
 
 test('work items: the list read that meets an expired login waits for the key, then lists', async ({ page, request }) => {
   await signIn(page);
   // The 运行态 panel beside the conversation reads the analyses waiting for the owner (status=needs_owner) as it opens:
-  // the login expires at the work page's own list read.
+  // the login must expire at the work page's own list read instead.
   await expireAt(page, url => url.pathname === '/api/polyforge/work-items' && url.searchParams.get('status') !== 'needs_owner');
   await rail(page).getByRole('button', { name: '工单入口', exact: true }).click();
   await enterKey(page);
@@ -126,7 +125,6 @@ test('a session dialog answer refused at the login check: 「稍后」 refuses i
   await expect(page.getByText(/命令结果未知|此请求已答复过/)).toHaveCount(0);
   await expect(input).toHaveValue('只答一次');
   await expect(page.getByRole('button', { name: '提交答复' })).toBeEnabled();
-  // Signed in again from the notice, the same answer goes once.
   await notice(page).getByRole('button', { name: '重新登录' }).click();
   await enterKey(page);
   await page.getByRole('button', { name: '提交答复' }).click();
@@ -139,7 +137,7 @@ test('a session dialog answer refused at the login check: 「稍后」 refuses i
 test('after 「稍后」, a connection that expires too shows the page\'s own login page alone, not the notice as well', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: { harnesses: { pi: 'installing' } } })).ok()).toBe(true);
   await signIn(page);
-  // An installation that runs keeps the page reading the harnesses: the read that expires the connection.
+  // While an installation runs the page keeps reading the harnesses: that read meets the expired login.
   await page.locator('.conversation-pane[data-selected="true"]').getByRole('button', { name: '新建标签', exact: true }).click();
   await expect(page.getByText('没有可用的 Harness，请先在设置中安装', { exact: true })).toBeVisible();
   await page.context().clearCookies();
@@ -147,7 +145,7 @@ test('after 「稍后」, a connection that expires too shows the page\'s own lo
   await expect(page.getByRole('heading', { name: '连接主机' })).toBeVisible();
   await expect(notice(page)).toHaveCount(0);
   await expect(prompt(page)).toHaveCount(0);
-  // The login page signs in; no prompt or notice comes back.
+  // No prompt or notice comes back after the login page signs in.
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
   await page.getByLabel('主机密钥').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
@@ -171,7 +169,6 @@ test('a sign-in after the connection expired keeps the draft; 「退出此浏览
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await page.context().clearCookies();
   await prompt(page).getByRole('button', { name: '稍后', exact: true }).click();
-  // Closing 设置 reads the harnesses, which meets the lost login too.
   await page.getByRole('button', { name: '关闭设置', exact: true }).click();
   await reconnect();
   await expect(box).toHaveValue('登录过期前写的草稿');
@@ -184,7 +181,7 @@ test('a sign-in after the connection expired keeps the draft; 「退出此浏览
   await expect(box).toHaveValue('');
 });
 
-/** The Mac app's host bridge, faked: it signs the page's host in by itself, and here refuses with `message` (login-renewal.spec.ts). */
+/** The Mac app's host bridge, faked: it signs the page's host in by itself, and here refuses with `message`. */
 async function macAppRefusing(page: Page, message: string) {
   await fakeMacApp(page, undefined, (_app, message) => ({ workstations: { signInAgain: async () => ({ ok: false, message }) } }), message);
   await signIn(page);

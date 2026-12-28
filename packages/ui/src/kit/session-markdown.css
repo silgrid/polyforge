@@ -1,8 +1,6 @@
-/* Markdown in a reply (SafeSessionMarkdown), drawn as pi-web's .markdown-body (owner 2026-12-03: the session reads as
-   pi-web; pi-web app/globals.css:1145-1330, 1473-1532), in this client's tokens so light and dark both read; also where
-   other pages show Markdown (memories, files). Token colours of highlighted code: code-highlight.css. */
+/* Also where other pages show Markdown (memories, files). Token colours of highlighted code: code-highlight.css. */
 
-/* pi-web's --bg-subtle: the quiet fill of inline code, quotes, even table rows and what is behind a failed turn. */
+/* The quiet fill of inline code, quotes, even table rows and what is behind a failed turn. */
 :root {
   --session-subtle: rgb(0 0 0 / .03);
 }
@@ -37,7 +35,6 @@
   margin: 0;
 }
 
-/* pi-web: a paragraph 8px over the next block, a list 5px under the text before it. */
 .session-markdown > * + *,
 .session-markdown li > p + p {
   margin-block-start: 8px;
@@ -51,7 +48,6 @@
   white-space: pre-line;
 }
 
-/* Headings: pi-web's, 600 weight, 10px above (none for the first) and 5px under. */
 .session-markdown :is(h1, h2, h3, h4, h5, h6) {
   color: var(--text);
   font-weight: 600;
@@ -133,7 +129,6 @@
   font-size: .92em;
 }
 
-/* A code block is pi-web's card: a --sub head with the language and 复制, then the code, long lines wrapped. */
 .session-code {
   max-inline-size: 100%;
   overflow: hidden;
@@ -159,7 +154,6 @@
   font: var(--pf-ui-bold) 11px var(--pf-font-mono);
 }
 
-/* The head's buttons on its right: 复制, and a diagram's 「SVG」 and 源代码 / 预览 before it (markdown-diagram.css). */
 .session-code-actions {
   display: flex;
   align-items: center;
@@ -205,8 +199,8 @@
   font: inherit;
 }
 
-/* Tables: pi-web's frame across the column, rows ruled by lines only, the even ones on the quiet fill; a cell up to
-   240px before it wraps, a wider table scrolls inside its frame (no cell squeezed to a character per line). */
+/* A cell grows to 240px before it wraps; a wider table scrolls inside its frame (no cell squeezed to a character
+   per line). */
 .session-markdown-table {
   inline-size: 100%;
   overflow: auto;
@@ -251,7 +245,6 @@
   border-block-end: 0;
 }
 
-/* A reply's image (SafeSessionMarkdown MarkdownImage) at pi-web MessageView's size; a click zooms it (image-zoom.css). */
 .session-markdown-image { display: inline-block; margin-block: 4px; }
 .session-markdown-image img {
   display: block;
@@ -262,8 +255,8 @@
   border-radius: var(--r8);
 }
 
-/* A reply's file path (FileLinks.tsx): a button drawn as the reply's links, inline in the text, that opens the file in
-   the files panel; a work-item reference on the work page (WorkRefs) the same, opening the work item. Its text stays selectable with the reply's (buttons are not, style.css). */
+/* A reply's file path (FileLinks.tsx) and a work-item reference (WorkRefs) are buttons drawn as the reply's links.
+   Their text stays selectable with the reply's (buttons are not, style.css). */
 .session-markdown button.session-file-link, .session-markdown button.session-work-ref {
   display: inline;
   padding: 0;
@@ -290,8 +283,7 @@
   color: inherit;
 }
 
-/* After a web link to a repository's source file (FileLinks.tsx FileLinkIcon): a small icon, on the link's line, that
-   opens the workspace's copy in the files panel. */
+/* After a web link to a repository's source file (FileLinks.tsx FileLinkIcon). */
 .session-markdown button.session-file-link-icon {
   display: inline-flex;
   align-items: center;

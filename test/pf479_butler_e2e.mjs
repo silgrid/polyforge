@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
 
-// Pi asks for the effort catalog when the project selects a model. The plan driver
-// speaks the step protocol; forward every step frame and answer that catalog query.
+// Pi asks for the effort catalog when the project selects a model. The plan driver speaks the step protocol: forward every step
+// frame and answer that catalog query.
 if (process.env.PF_STEP) {
   const step = spawn(process.argv[2], process.argv.slice(3), { stdio: ['pipe', 'inherit', 'inherit'] });
   for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => step.kill(signal));

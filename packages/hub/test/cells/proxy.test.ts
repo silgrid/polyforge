@@ -1,8 +1,3 @@
-// proxy: the Go data-plane proxy tests reproduced against src/cells/proxy.ts through E0's
-// Router (and, where Go drove the real Host socket, through listenStation). Go: internal/polyforge/daemon/
-// proxy_test.go, w286_proxy_gzip_test.go, w359_proxy_escaped_test.go, w359_proxy_slug_repro_test.go,
-// c5_exclusive_create_test.go. Where Go hit an httptest hub through the real aihubclient, the Cell holds the real
-// pf-core AihubClient (realHub) against a node:http hub on 127.0.0.1 (run in a network namespace: tools/netns-run.sh).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { gzipSync } from 'node:zlib';
@@ -24,8 +19,7 @@ test('Go TestProxyForwardsThroughTheRoutedCell: the named Cell\'s Hub and creden
   const dead = await deadHubURL();
   h.hub('alpha').core.ports.hub = realHub(alphaHub.url, 'alpha-key');
   h.hub('default').core.ports.hub = realHub(dead, 'def-key');
-  // the caller's own Authorization never reaches the Hub (TS: a user-face request carries none — a bearer is an
-  // agent's token, refused by E0's guard — so the header is dropped by the Router before the handler)
+  // a bearer is an agent's token, so the Router drops the header before the handler
   const leak = { Authorization: 'Bearer client-must-not-leak' };
 
   let r = await h.call('alpha', 'POST', '/aihub/api/v1/projects?x=1', '{"name":"p"}', leak);
@@ -88,7 +82,7 @@ test('Go TestW286ProxyRelaysCompressedListPlain: the Cell\'s client asks for gzi
   assert.ok(!text.includes('"content":') && !text.includes('a ticket body line') && text.includes('"content_facts"') && text.includes('"total":5'), text.slice(0, 400));
   assert.ok(find('/api/v1/work-items/summary').includes('ae=gzip'), find('/api/v1/work-items/summary'));
 
-  // the socket side: a client asking the station for gzip itself gets the plain body
+  // the station answers a client that asks for gzip with the plain body
   const raw = await udsCall(sock, 'GET', '/aihub/api/v1/work-items?project=workbench', { 'Accept-Encoding': 'gzip' });
   assert.equal(raw.status, 200);
   assert.equal(raw.headers['content-encoding'], undefined, JSON.stringify(raw.headers));
@@ -100,7 +94,7 @@ test('Go TestW359ProxySlugKeepsTheHash: a "<project>#<seq>" slug reaches the sam
   const goal = 'w359 repro: address the work item by its slug';
   const wi = { id: 'wi_w359', slug: 'workbench#1', project: 'workbench', goal, status: 'queued' };
   const comments: { on: string; body: string }[] = [];
-  // a Hub that decodes one path segment (the one place that does) and resolves an id or a slug
+  // only the Hub decodes a path segment and resolves an id or a slug
   const hub = await recordingHub(t, (r) => {
     const json = { 'content-type': 'application/json' };
     const path = r.uri.split('?')[0]!;
@@ -136,7 +130,7 @@ test('Go TestW359ProxySlugKeepsTheHash: a "<project>#<seq>" slug reaches the sam
   ]);
 });
 
-/** Go c5LaneSet: built-in gate (exclusive) and build (not), and the host's custom lane mine, exclusive for every project. */
+/** gate and build are built in, mine is the host's own; gate and mine are exclusive. */
 function c5LaneSet(t: Parameters<typeof tempDir>[0]) {
   const builtin = tempDir(t, 'e5b-lanes-');
   writeLane(builtin, 'gate', true);
@@ -182,14 +176,14 @@ test('a create on a declared exclusive lane gains exclusive; everything else is 
   ]) {
     assert.equal(await out(c.method, c.path, c.body), c.body, `${c.method} ${c.path} ${c.body} is forwarded as sent`);
   }
-  const bare = testHubContext({ dataDir: tempDir(t) }).core; // Go (&Daemon{}): no workflows dir, no lane set
+  const bare = testHubContext({ dataDir: tempDir(t) }).core;
   const body = '{"project":"proj","bundle_name":"gate"}';
   assert.equal(Buffer.from(await laneBind(bare, 'POST', '/api/v1/work-items', Buffer.from(body))).toString('utf8'), body);
 });
 
 test('none of the five development lanes declares exclusive: true', T, async (t) => {
-  // integrate batches run one at a time per target branch, which the batch's collect step enforces; a per-project
-  // exclusive would forbid two branches' batches side by side
+  // collect already keeps integrate to one batch per target branch; a per-project exclusive would forbid two branches'
+  // batches side by side
   const shipped = fileURLToPath(new URL('../../../../workflows', import.meta.url));
   const { core } = testHubContext({ dataDir: tempDir(t), workflowsDir: shipped });
   for (const name of ['develop', 'epic', 'integrate', 'release']) {

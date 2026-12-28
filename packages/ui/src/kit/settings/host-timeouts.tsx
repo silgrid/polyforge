@@ -4,10 +4,7 @@ import { SettingBlock, SettingRow } from './layout.tsx';
 import { usePhone } from '../mobile-shell.ts';
 import type { SettingsViewProps } from './types.ts';
 
-/*
- * The host's step_timeout and stall_window: one value each for every AIHub of the host. Durations are read as the
- * workstation compares them (settings-service.ts durationNs).
- */
+/* One value each for every AIHub of the host. */
 
 const goDuration = /^-?(?:(?:\d+(?:\.\d*)?|\.\d+)(?:ns|us|µs|ms|s|m|h))+$/;
 const durationUnits: Record<string, number> = { ns: 1, us: 1e3, 'µs': 1e3, ms: 1e6, s: 1e9, m: 6e10, h: 3.6e12 };
@@ -25,7 +22,7 @@ function shortDuration(value: string) {
   return value.replace(/(\d[hm])0s$/, '$1').replace(/(\dh)0m$/, '$1');
 }
 
-/** 单步超时 and 无响应超时, a row each; undefined values are a host that does not report them (`noted`: a phone says so under the row). */
+/** Undefined values are a host that does not report them (`noted`: a phone says so under the row). */
 export function HostTimeoutRows({ host, readOnly, noted }: { host: SettingsViewProps; readOnly?: boolean; noted?: boolean }) {
   const phone = usePhone();
   const save = readOnly ? undefined : host.onSetHostTimeout;

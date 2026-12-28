@@ -1,5 +1,4 @@
-/* In-place editing (inline.tsx). Colors are the client's tokens, so light and dark follow the root's data-theme. An
-   editable value always shows a light border; a read-only one reads as text. */
+/* An editable value always shows a light border; a read-only one reads as text. */
 .pf-inline { min-width: 0; }
 .pf-inline:focus { outline: none; }
 .pf-inline-group { display: grid; gap: 8px; padding: 8px 0; }
@@ -48,7 +47,7 @@
 :is(.pf-settings, .pf-inline-scope) .pf-inline-input[aria-invalid='true'] { border-color: var(--red); }
 :is(.pf-settings, .pf-inline-scope) .pf-inline[aria-busy='true'] .pf-inline-input { color: var(--muted); }
 :is(.pf-settings, .pf-inline-scope) .pf-inline-select { min-width: 0; max-width: 100%; }
-/* InlineRange: the slider (blue up to its value, --at), its value in px (one width, so the slider does not move as it changes) and ↺. */
+/* The value has one width, so the slider does not move as it changes; `--at`: blue up to it. */
 :is(.pf-settings, .pf-inline-scope) .pf-inline-range {
   width: clamp(120px, 30vw, 200px);
   min-height: 24px;
@@ -130,9 +129,8 @@
 .pf-inline-segments:is(.pf-settings:not([data-phone]) *, [data-raised]) > :is([data-checked], [aria-selected='true']) { background: var(--surface); color: var(--text); box-shadow: 0 0 0 var(--hair) var(--line), 0 1px 2px rgb(0 0 0 / .07); }
 [data-theme='dark'] .pf-inline-segments:is(.pf-settings:not([data-phone]) *, [data-raised]) { background: rgb(255 255 255 / .07); }
 [data-theme='dark'] .pf-inline-segments:is(.pf-settings:not([data-phone]) *, [data-raised]) > :is([data-checked], [aria-selected='true']) { background: #4b4b51; }
-/* An InlineRadio given the class pf-settings-row reads as the rows around it: its label on the left, the segments at the
-   right, a description under the label, a refusal under both. A floated legend is a grid item rather than the
-   fieldset's caption. */
+/* An InlineRadio given the class pf-settings-row reads as the rows around it. A floated legend is a grid item
+   rather than the fieldset's caption. */
 .pf-inline-choice.pf-settings-row > legend { float: left; margin: 0; color: inherit; font-size: inherit; }
 .pf-inline-choice.pf-settings-row > .pf-inline-segments { justify-self: end; }
 .pf-inline-check-options { display: flex; flex-wrap: wrap; gap: 6px 14px; }

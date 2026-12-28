@@ -1,6 +1,3 @@
-// The session access policy's judgement: the PF_PI_POLICY
-// reader against harness's compiler, each tool class's verdict, the write-root check on real paths, and the shared
-// command fixture matched through the extension's own copies of the segmenter and the matcher.
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
@@ -21,8 +18,7 @@ import { SUBAGENT_TOOLS } from '../subagents/index.ts';
 
 const T = { timeout: 10_000 };
 
-// The extension restates harness's PiPolicyConfig (it cannot import it at run time): every compiled config fits the
-// restatement, and the two name the same keys.
+// The extension restates PiPolicyConfig, as it cannot import it at run time: the two must name the same keys.
 const fromHarness = (config: PiPolicyConfig): PolicyConfig => config;
 type SameKeys = [keyof PolicyConfig] extends [keyof PiPolicyConfig] ? [keyof PiPolicyConfig] extends [keyof PolicyConfig] ? true : false : false;
 const sameKeys: SameKeys = true;
@@ -52,7 +48,6 @@ test('parsePolicy reads every soft point harness compiles, presets and the singl
     assert.ok(compiled.policy, JSON.stringify(point));
     assert.deepEqual(parsePolicy(JSON.stringify(compiled.policy)), compiled.policy, JSON.stringify(point));
   }
-  // allow-all loads no policy at all
   assert.equal(compilePiSession(presets['allow-all'], { cwd }).policy, undefined);
 });
 
@@ -86,7 +81,7 @@ test('a tool the policy does not know is blocked; read-only tools pass; a writin
     assert.equal(blocked(judge(policy, tool, {}, where)), reasons.unknown(tool));
   }
   for (const tool of [...piReadOnlyTools, ...bundleReadOnlyTools]) assert.deepEqual(judge(policy, tool, {}, where), { kind: 'allow' }, tool);
-  // the config's read-only list never lifts the check on a command or a file tool
+  // The read-only list never lifts the check on a command or a file tool.
   const lax = { ...policy, readOnlyTools: [...policy.readOnlyTools, 'bash', 'write'], confirm: [], deny: expandActions(['push']) };
   assert.match(blocked(judge(lax, 'bash', { command: 'git push' }, where)), /denied action push/);
   assert.match(blocked(judge(lax, 'write', { path: '/etc/x', content: '' }, where)), /outside/);
@@ -105,7 +100,6 @@ test('deny blocks a command with the fixed reason; confirm asks first and names 
     assert.equal(reason, reasons.denied('destructive', 'rm -rf build'));
     assert.ok(reason.startsWith(`${BLOCKED}: `));
     assert.equal(blocked(judge(policy, tool, { command: 'make deploy' }, where)), reasons.denied('cmd:make deploy', 'make deploy'));
-    // deny wins over confirm in one command
     assert.match(blocked(judge(policy, tool, { command: 'git push; git clean -fdx' }, where)), /denied action destructive/);
     assert.deepEqual(judge(policy, tool, { command: 'git push origin main' }, where), {
       kind: 'confirm', title: `pi 请求使用 ${tool}`, message: 'git push origin main\n需确认的动作：push（git push origin main）',
@@ -156,10 +150,10 @@ test('files workspace: a write whose real target is outside the cwd is blocked, 
     assert.equal(blocked(judge(policy, 'write', { path, content: '' }, here)), reasons.outside(path), path);
     assert.equal(blocked(judge(policy, 'edit', { path, edits: [] }, here)), reasons.outside(path), path);
   }
-  // a dangling symlink would create its target wherever it points
+  // Writing through a dangling symlink would create its target wherever it points.
   assert.equal(blocked(judge(policy, 'write', { path: 'dangling.txt', content: '' }, here)), reasons.unresolved('dangling.txt'));
   assert.equal(blocked(judge(policy, 'write', { content: '' }, here)), reasons.input('write', 'path'));
-  // a root reached through a symlink is compared by its real path
+  // A root reached through a symlink is compared by its real path.
   await symlink(repo, join(root, 'repo-link'));
   const viaLink = policyOf({ files: 'workspace' }, join(root, 'repo-link'));
   assert.equal(judge(viaLink, 'write', { path: 'src/e.ts', content: '' }, { cwd: join(root, 'repo-link'), home }).kind, 'allow');
@@ -196,8 +190,7 @@ test('realTarget: an existing path\'s real path, else the nearest existing ances
   assert.equal(realTarget(join(root, 'loop')), undefined);
 });
 
-// The fixture AUTH-CORE shares (packages/session/test/fixtures/access-commands.json), matched the way this extension
-// matches: its own copies of the guard's segmenter and harness's matcher, then judge()'s deny verdict.
+// As this extension matches, on the fixture packages/session/test/access shares.
 test('the shared command fixture: the extension\'s copies hit exactly the fixture\'s classes, and deny blocks exactly those', T, () => {
   const fixture = JSON.parse(readFileSync(new URL('../../../test/fixtures/access-commands.json', import.meta.url), 'utf8')) as {
     actionsVersion: number; cases: { command: string; hits: string[] }[];

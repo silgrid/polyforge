@@ -1,10 +1,8 @@
 package server
 
-// runsummaries.go: the run summaries' write (core/runsummaries.go). The
-// machine holding a work item's session writes one at each session end
-// that leaves the capsule. Reachability: a step agent cannot reach it — a
-// step process holds no aihub key and no machine key, and the station
-// writes it from its own engine, never on a step's call.
+// The machine holding a work item's session writes a run summary at each session end
+// that leaves the capsule. Reachability: the station writes it from its own engine,
+// never on a step's call.
 
 import (
 	"net/http"
@@ -37,12 +35,8 @@ func (s *Server) hWriteRunSummary(w http.ResponseWriter, r *http.Request, idn *i
 	return reply(w, http.StatusOK, out)
 }
 
-// hListRunSummaries serves GET /api/v1/run-summaries?lane=<name>
-// [&project=][&since=&until=][&after=][&limit=]: one lane's summaries
-// across the projects the caller reads (or the one named), newest session
-// end first. A lane's analysis reads it through the station's own key;
-// a step agent cannot reach it (no aihub key, and the station's /aihub
-// proxy refuses step and task tokens).
+// hListRunSummaries answers one lane's summaries across the projects the caller
+// reads, newest session end first.
 func (s *Server) hListRunSummaries(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	q := r.URL.Query()
 	f := core.RunSummaryFilter{Lane: q.Get("lane"), Since: q.Get("since"), Until: q.Get("until"), After: q.Get("after")}

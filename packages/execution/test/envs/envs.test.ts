@@ -1,11 +1,3 @@
-// envs: a declared personal environment deployed by the station over a fake AIHub and a real repository — the
-// credential reaches the deploy's process (its sha256 lands outside the checkout) and nowhere else: not the answer,
-// the log file, the record or the work item's evidence; the deploy's environment is the allowlist plus the declared
-// values, never a token or an AIHub key the station holds. A missing value is refused by name, a shared or production
-// environment is refused, a failing health check fails the run, a second deploy of one environment waits for the
-// first, a host file others can read is refused, and a record a killed station left running is marked interrupted
-// with its process group killed. The routes refuse an agent.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -98,7 +90,7 @@ async function configured(w: ReturnType<typeof world>) {
   await setHostValue(w.c.configDir, 'p', 'dev', 'credentials', 'DEPLOY_TOKEN', TOKEN);
 }
 
-/** Every file under dir, read whole (what a leak search covers). */
+/** What a leak search covers. */
 function allText(dir: string): string {
   let s = '';
   if (!existsSync(dir)) return s;
@@ -118,14 +110,13 @@ test('deploy: the credential reaches the deploy process only; the answer, log, r
     const ans = await deployEnv(w.c, { project: '', env: 'dev', commit: '', wi: 'p#1' });
     assert.equal(ans.record.result, 'ok', JSON.stringify(ans));
     assert.equal(ans.record.commit, w.head);
-    // ① the process had the credential: its hash, written outside the checkout
+    // the process had the credential: its hash, written outside the checkout
     assert.equal(readFileSync(join(w.out, 'token.sha'), 'utf8').trim(), createHash('sha256').update(TOKEN).digest('hex'));
     assert.equal(readFileSync(join(w.out, 'marker.txt'), 'utf8'), 'tree of the commit\n', 'it ran in a checkout of the commit');
     const env = readFileSync(join(w.out, 'env.txt'), 'utf8');
     for (const leak of ['PF_STEP_TOKEN', 'PF_API_KEY', 'POLYFORGE_DATA_DIR']) assert.ok(!env.includes(leak), `${leak} must not reach the deploy`);
     assert.match(env, /^PF_ENV=dev$/m);
     assert.match(env, new RegExp(`^PF_ENV_COMMIT=${w.head}$`, 'm'));
-    // ② nowhere else
     const answer = JSON.stringify(ans);
     assert.ok(!answer.includes(TOKEN), answer);
     assert.match(ans.log_tail, /deploying with \[masked credential\] to /);
@@ -133,7 +124,7 @@ test('deploy: the credential reaches the deploy process only; the answer, log, r
     assert.ok(!w.logs.join('\n').includes(TOKEN));
     assert.equal(readFileSync(ans.record.log, 'utf8').includes('[masked credential]'), true);
     assert.equal(statSync(ans.record.log).mode & 0o777, 0o600);
-    // the evidence: env, kind, commit, result, at, machine — no address, value or log path
+    // no address, value or log path
     const ev = w.hub.attrs[EnvDeployAttr] as Record<string, string>[];
     assert.equal(ev.length, 1);
     assert.deepEqual(Object.keys(ev[0]!).sort(), ['at', 'commit', 'env', 'kind', 'machine', 'result']);
@@ -142,7 +133,6 @@ test('deploy: the credential reaches the deploy process only; the answer, log, r
     for (const leak of [TOKEN, w.out, ans.record.log]) assert.ok(!sent.includes(leak), `the AIHub write carries ${leak}`);
     assert.ok(!existsSync(join(w.c.dataDir, 'envs', 'run', ans.record.run)), 'the checkout is gone');
     assert.equal(ans.evidence, `recorded on p#1 (attrs ${EnvDeployAttr})`);
-    // the evidence keeps the newest 20
     for (let i = 0; i < 21; i++) await deployEnv(w.c, { project: '', env: 'dev', commit: '', wi: 'p#1' });
     assert.equal((w.hub.attrs[EnvDeployAttr] as unknown[]).length, 20);
   } finally {

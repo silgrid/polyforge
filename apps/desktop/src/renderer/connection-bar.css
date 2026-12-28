@@ -1,6 +1,4 @@
-/* The page's one connection bar (ConnectionBar.tsx): a small surface centred under the toolbar, as the login notice
-   (login-renewal.css), the same on every platform — the sentence, the messages waiting to go and 「立即重试」 (none on a
-   phone) on one line; 「已重新连接」 alone. Under the status bar where an installed web app leaves the safe area to the page. */
+/* Under the status bar where an installed web app leaves the safe area to the page. */
 .connection-bar {
   position: fixed;
   z-index: 21;
@@ -32,10 +30,10 @@
   text-decoration: underline;
   cursor: pointer;
 }
-/* The HTTP/1.1 hint (ConnectionBar.tsx poolHint): the sentence, wrapping on a narrow screen, and its ✕. */
+/* The HTTP/1.1 hint wraps on a narrow screen. */
 .connection-bar[data-phase='pool'] { padding: 2px 2px 2px 12px; }
 .connection-bar[data-phase='pool'] .desktop-button { flex: none; }
-/* A finger's target for 「立即重试」 and the hint's ✕. */
+/* A finger's target. */
 @media (pointer: coarse) {
   .connection-bar .desktop-button { min-height: 36px; }
   .connection-bar .desktop-button[data-kind='icon'][data-size] { width: 36px; }

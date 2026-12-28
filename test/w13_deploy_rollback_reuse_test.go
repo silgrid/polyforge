@@ -1,15 +1,7 @@
 package test
 
-// w13_deploy_rollback_reuse_test.go: deploy.sh's rollback image for a
-// running version without a GHCR image.
-//
-// The running container's image is the rollback image that is wanted: it
-// is reused (docker tag <image ID> polyforge/aihub:<old>) when its probed
-// version equals the running version. An image whose probed version
-// differs from the running version is never tagged; with no GHCR image and
-// no verifying running image there is no rollback image, and the deploy
-// stops before it changes anything (no fallback build from a saved old
-// binary: the deploy script ships none).
+// Without a GHCR image, the running container's own image becomes the rollback image once its probed version
+// matches. Nothing is rebuilt from a saved binary: with no such image the deploy stops before any change.
 //
 // carries: .polyforge/deploy.sh
 
@@ -20,9 +12,6 @@ import (
 	"testing"
 )
 
-// TestReuseRunningImageWhenNoGHCR: a server running
-// v0.3.0-candidate.40c886f0 (no GHCR image for that release) deploys v0.3.0
-// successfully, reusing the running image.
 func TestReuseRunningImageWhenNoGHCR(t *testing.T) {
 	const old = "v0.3.0-candidate.40c886f0"
 	d := newDeployWorld(t, old)
@@ -42,8 +31,7 @@ func TestReuseRunningImageWhenNoGHCR(t *testing.T) {
 	}
 	dl := d.logOf("log-docker")
 	rid := "sha256:old" + old
-	// the reuse key is the running container's image ID ({{.Image}}), never
-	// a tag name, and the found image is tagged only after verifying
+	// The image is found by ID, never by a tag name, and tagged only once its version is verified.
 	if !strings.Contains(dl, "server docker inspect -f {{.Image}} aihub") {
 		t.Errorf("the running container's image ID was never read with {{.Image}}\n%s", dl)
 	}
@@ -56,15 +44,12 @@ func TestReuseRunningImageWhenNoGHCR(t *testing.T) {
 	if !strings.Contains(out, "reused the running container's image "+rid) {
 		t.Errorf("output lacks the reuse note naming the image ID\n%s", out)
 	}
-	// the rollback image IS the running image: same ID, same version
 	rb, rerr := os.ReadFile(filepath.Join(d.w, "dk-server", "img", "polyforge_aihub_"+old))
 	if rerr != nil || !strings.HasPrefix(string(rb), rid+"\n") {
 		t.Errorf("rollback image polyforge/aihub:%s is not the reused running image %s: %q %v", old, rid, rb, rerr)
 	}
 }
 
-// TestReuseNeedsNoLocalOldTag: when the running image verifies, the
-// deployer needs no local tag of the running version.
 func TestReuseNeedsNoLocalOldTag(t *testing.T) {
 	const old = "v2.2.0"
 	d := newDeployWorld(t, old)
@@ -92,29 +77,22 @@ func TestReuseNeedsNoLocalOldTag(t *testing.T) {
 	}
 }
 
-// TestExistingRollbackImagePrintsBothIDs: a rollback image that already
-// exists on the server while its image ID differs from the running
-// container's is kept - both IDs are printed, the existing tag's version is
-// still verified per the existing rules - and nothing is built or re-tagged.
+// The existing image is kept and its version still verified; nothing is built or re-tagged.
 func TestExistingRollbackImagePrintsBothIDs(t *testing.T) {
 	const old = "v2.2.1"
 	const exid = "sha256:alreadyexistingrollbackimageid000000000000000000000"
 	d := newDeployWorld(t, old)
 	d.release(old, false, "", "") // no GHCR image for the running version
 	d.release("v2.3.0", true, digNew, digNew)
-	// the server already holds polyforge/aihub:<old>: a DIFFERENT image than
-	// the running container's
 	wf(t, filepath.Join(d.w, "dk-server", "img", "polyforge_aihub_"+old), exid+"\n"+old+"\n\naihub\n", 0o644)
 	out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0")
 	if err != nil {
 		t.Fatalf("deploy failed:\n%s\n%s", err, out)
 	}
-	// pin the whole step-2 note: both IDs in one line (r1#4 - the loose
-	// per-ID checks would stay green with the note's $runid half dropped)
+	// Both IDs in one line: per-ID checks would stay green with half of the note gone.
 	if !strings.Contains(out, "its image ID "+exid+" differs from the running container's image ID sha256:old"+old) {
 		t.Errorf("the step-2 note must print both image IDs in one line (%s vs sha256:old%s):\n%s", exid, old, out)
 	}
-	// the existing tag still wins and is verified per the existing rules
 	dl := d.logOf("log-docker")
 	if !strings.Contains(dl, "server docker run --rm --entrypoint /aihub polyforge/aihub:"+old+" -version") {
 		t.Errorf("the existing rollback image's version must still be verified:\n%s", dl)
@@ -129,10 +107,7 @@ func TestExistingRollbackImagePrintsBothIDs(t *testing.T) {
 	}
 }
 
-// TestMismatchedRunningImageIsNeverTagged: an image whose probed version
-// is not the running version is never tagged as the rollback image - with
-// no GHCR image either, there is no rollback image: step 0 refuses and
-// nothing on the server changes.
+// With no GHCR image either, step 0 refuses and nothing on the server changes.
 func TestMismatchedRunningImageIsNeverTagged(t *testing.T) {
 	const old = "v0.3.0-candidate.40c886f0"
 	d := newDeployWorld(t, old)

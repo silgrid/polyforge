@@ -23,16 +23,10 @@ const installSteps = new Set(['resolve', 'download', 'verify', 'extract', 'check
 const installText = (job: GitHubJob) => installStepText('gh', job, '校验和');
 
 type Failure = { message: string; detail?: string; localOnly: boolean };
-/** 「退出 GitHub」 asked about: `localOnly` after GitHub could not revoke the token (sign out on this host only). */
+/** `localOnly`: GitHub could not revoke the token, so sign out on this host only. */
 type Confirming = { localOnly: boolean; failure?: Failure };
 
-/**
- * 设置 › 主机 › Git 与 GitHub › GitHub 账号 and gh 命令行: the shown host's github.com login (an outside account) and its
- * gh (packages/host/src/github.ts).
- * Every button acts at once and says so in place; 「退出 GitHub」 asks first, and a failure stays in its dialog, which
- * then offers 「仅在此主机退出」 when GitHub could not revoke the token (CU8). A login runs on the host: closing the page
- * leaves it running, and the page that opens next shows its code again.
- */
+/** A login runs on the host: closing the page leaves it running, and the page that opens next shows its code again. */
 export function SettingsGitHub({ connected, revision }: {
   connected: boolean;
   /** Each new one (the page's 「刷新」) asks GitHub again. */
@@ -47,7 +41,7 @@ export function SettingsGitHub({ connected, revision }: {
   const [pollError, setPollError] = useState(false);
   const [failure, setFailure] = useState<Failure>();
   const [pending, setPending] = useState<GitHubAction['action']>();
-  // The spinner and check of 「配置 git 推送」, the one action whose result shows in a row of its own.
+  // 「配置 git 推送」 is the one action whose result shows in a row of its own.
   const [gitPhase, setGitPhase] = useState<InlinePhase>('idle');
   const [confirming, setConfirming] = useState<Confirming>();
   const asked = useRef<Confirming>(undefined);
@@ -93,7 +87,6 @@ export function SettingsGitHub({ connected, revision }: {
   const job = status?.job;
   const runningId = job?.state === 'running' ? job.id : undefined;
   const following = connected && Boolean(runningId);
-  // The job's elapsed time moves on each second while it runs.
   useNow(1_000, following);
   usePoll(async signal => {
     try {
@@ -105,7 +98,6 @@ export function SettingsGitHub({ connected, revision }: {
       if (!signal.aborted) setPollError(true);
     }
   }, following ? 1000 : undefined, [connected, runningId], false);
-  // No poll retries once this ends: its failure stops showing.
   useEffect(() => () => setPollError(false), [connected, runningId]);
 
   async function run(action: GitHubAction, after?: () => void) {
@@ -140,7 +132,7 @@ export function SettingsGitHub({ connected, revision }: {
     }
   }
 
-  /** 「退出 GitHub」 confirmed: the dialog stays until it is done; a failure shows in it, or in a toast once it is closed. */
+  /** The dialog stays until it is done; a failure shows in it, or in a toast once it is closed. */
   async function logout(localOnly: boolean) {
     if (busy.current) return;
     busy.current = true;

@@ -1,60 +1,12 @@
 #!/bin/sh
-# audit-deps — release-shipped inbound dependency-vulnerability audit gate.
-#
-# Usage:
-#   tools/audit-deps [--go] [--npm <dir>]... [--ledger <path>]
-#                    [--npm-prod-level <moderate|low>]
-#
-# `pf step plan` includes this command in full-tier plans with auditable
-# dependencies. Paths are relative to the working directory.
-#
-#   --go          GOWORK=off govulncheck -json ./...  (symbol mode: only a
-#                 vulnerability reached through a called symbol is a finding;
-#                 an imported-but-unreached package is not)
-#   --npm <dir>   npm audit --json --audit-level=high --package-lock-only
-#                 --include=dev, run in <dir> (repository-relative): the
-#                 whole lockfile tree, dev dependencies included; a high or
-#                 critical advisory is a finding, moderate and low are not
-#   --npm-prod-level <moderate|low>
-#                 tightens the npm production threshold below the default
-#                 high: every npm surface runs
-#                 a second, production-only audit — npm audit --json
-#                 --audit-level=<level> --package-lock-only --omit=dev — and
-#                 its findings at <level> or above are findings; dev
-#                 dependencies stay at the high threshold. The value may
-#                 only tighten: moderate or low, never high, critical or
-#                 anything else
-#   --ledger <p>  the exemption ledger (default .polyforge/audit-exemptions.conf
-#                 in the current directory; an absent file exempts nothing)
-#
-# Ledger rows (docs/reference/config.md "Dependency-audit exemptions"):
-#
-#   exempt=<advisory>|<package>|<reason>|<owner-ruling>|<from>|<expires>
-#
-# A finding is exempt only when a valid row names its advisory id and package
-# and today (UTC) is no later than the row's expiry. Diagnostics go to stderr,
-# one per line, each starting with its cause:
-#
-#   tool-missing:    an audit tool (npm, go, govulncheck, python3) is absent
-#   db-unreachable:  the advisory source could not be reached
-#   finding:         an unexempted finding (advisory, package, surface)
-#   ledger-invalid:  a malformed row (never honoured)
-#   ledger-expired:  a row past its expiry (never honoured)
-#   stale:           a valid row that matches no current finding
-#   surface <name>:  the per-surface summary, preceded by its
-#                   advisories-fetched line (one per audited directory:
-#                   when the advisory data was fetched, UTC, and its source -
-#                   the npm registry the surface's npm is configured against
-#                   for an npm surface, https://vuln.go.dev for the Go one)
-#   audit-deps:      any other failure (a tool's unexpected error)
-#
-# Exit 0 only when every surface was audited, no unexempted finding remains
-# and every ledger row is valid; otherwise exit 1 (2 on a usage error). A
-# missing tool, an unreachable advisory source or a tool error is red, never
-# a skip. stale: and ledger-expired: alone never turn the gate red.
-#
-# The gate has no switch that disables, narrows or relaxes it; the declared
-# production level only tightens it.
+# The dependency audit of what a release ships. A missing tool, an unreachable advisory source or a tool error is red, never a
+# skip, and no switch disables or relaxes it.
+#   --go                govulncheck in symbol mode: a vulnerable package that is imported but not reached is no finding
+#   --npm <dir>         the whole lockfile tree, dev dependencies included, from high up
+#   --npm-prod-level    adds a production-only audit from that level up; it may only tighten
+#   --ledger <path>     the exemptions: docs/reference/config.md, ".polyforge/audit-exemptions.conf"; an absent file exempts nothing
+# Each stderr line starts with its cause: tool-missing, db-unreachable, finding, ledger-invalid, ledger-expired, stale,
+# surface <name> or audit-deps. stale and ledger-expired alone are not red.
 
 set -u
 export LC_ALL=C
@@ -121,11 +73,8 @@ command -v python3 >/dev/null 2>&1 || {
 	exit 1
 }
 
-# Run each surface's tool; its stdout, stderr and exit status are kept for the
-# evaluation below. A missing tool or directory is recorded, never skipped.
-# The UTC moment a run starts bounds its advisory fetch; the npm source is the
-# registry the surface's npm is configured against, the Go source the
-# govulncheck database.
+# A missing tool or directory is recorded for the evaluation below, never skipped. The moment a run starts bounds its advisory
+# fetch.
 : >"$tmp/runs"
 while IFS="$(printf '\t')" read -r i kind dir; do
 	state="ran"
@@ -152,9 +101,6 @@ while IFS="$(printf '\t')" read -r i kind dir; do
 			(cd "$dir" && npm audit --json --audit-level=high --package-lock-only --include=dev) \
 				>"$tmp/$i.out" 2>"$tmp/$i.err" </dev/null
 			state="ran:$?"
-			# a declared production level runs a second, production-only audit
-			# of the same surface; its findings at the level or above are
-			# findings (dev dependencies stay at the high threshold above)
 			if [ -n "$prod_level" ]; then
 				(cd "$dir" && npm audit --json --audit-level="$prod_level" --package-lock-only --omit=dev) \
 				>"$tmp/$i.prod.out" 2>"$tmp/$i.prod.err" </dev/null

@@ -1,4 +1,3 @@
-// 「开聊」 of a ticket's card: the project's sessions to talk in, or a new one, its opening words waiting in the message box.
 import { useState, type ReactNode } from 'react';
 import type { OpenTicketChat, TicketChatTarget } from '@polyforge/ui/execution';
 import { Button, useSessionOpening } from '@polyforge/ui/kit/components';
@@ -7,7 +6,7 @@ import { SessionChooser, unreadWorkspaces, useChosenSession, type Desktop } from
 
 const openingWords = (slug: string) => `用聊票技能和我聊 ${slug}：先用三句话说清这张票要做什么，再一起把没定的地方定下来。`;
 
-/** The shell's side of the panel's `onChat`; `dialog` is what it shows meanwhile. */
+/** `dialog` is what the shell shows meanwhile. */
 export function useTicketChat(state: Desktop): { open: OpenTicketChat | undefined; dialog: ReactNode } {
   const [asked, setAsked] = useState<{ key: string; ticket: TicketChatTarget }>();
   const key = state.connection?.key;

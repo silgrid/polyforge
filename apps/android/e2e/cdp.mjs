@@ -1,5 +1,5 @@
-// Evaluates one expression in the app's WebView page over the DevTools protocol (debuggable builds only), prints the
-// JSON value. The caller forwards the WebView's devtools socket to a local port first (adb forward).
+// Evaluates one expression in the app's WebView page over the DevTools protocol (debuggable builds only). The caller
+// forwards the WebView's devtools socket to a local port first (adb forward).
 //   node e2e/cdp.mjs <port> '<expression>' [--gesture]
 const [port, expression, flag] = process.argv.slice(2);
 const pages = await (await fetch(`http://127.0.0.1:${port}/json`)).json();

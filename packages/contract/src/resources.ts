@@ -1,10 +1,7 @@
-// The host's resources as the 调试 panel's 主机资源 card reads them: what the host service's
-// host-resources.ts answers to GET /api/workstation/resources and the page's renderer/debug/ reads. What the host
-// container may use (its cgroup v2 limits) and what it uses now, as limits and running counters: the page turns two
-// reads into rates. Both sides build it field by field (the host from its readers, the page in parseHostResources), so a
-// field an object gains later never rides along. Never a configuration value, an address or a login token; the paths
-// are the container's own mount points. With `?window=` the answer also carries the curves' history from the host's own
-// sampler (memory only, from the host service's start).
+// What GET /api/workstation/resources answers: limits and running counters, which the page turns into rates from two
+// reads. Both sides build it field by field, so a field an object gains later never rides along. Never a configuration
+// value, an address or a login token; the paths are the container's own mount points. The history comes from the host's
+// own sampler, in memory only.
 
 export const hostResourcesVersion = 1;
 /** The disks a read lists at most, one per device (the others are left out). */

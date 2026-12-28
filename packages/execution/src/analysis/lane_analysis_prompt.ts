@@ -1,6 +1,5 @@
-// lane_analysis_prompt.ts — the lane analysis task's template. The station appends the data (statistics, numbered
-// findings, sampled cases) after it. Lane-neutral: it names no lane, project or product. The answer format must
-// stay what checkSuggestions reads.
+// The station appends the data (statistics, numbered findings, sampled cases) after this template. It names no lane,
+// project or product; its answer format must stay what checkSuggestions reads.
 
 export const LaneAnalysisPrompt: string = `# 车道改进分析
 

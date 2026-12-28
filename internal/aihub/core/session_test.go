@@ -1,10 +1,5 @@
 package core
 
-// session_test.go — the v1.5 session model's core-level red lines: CAS
-// race, replay by the session secret and the stale-session refusal,
-// attach gates, force-end + audit event, session-end fence + full field clear, claim gates, the
-// pause/clean_pause distinction, and the git credential's session path.
-
 import (
 	"database/sql"
 	"encoding/json"
@@ -22,8 +17,6 @@ func sessionEnv(t *testing.T) (*testEnv, *SessionManager) {
 	return env, NewSessionManager(env.DB)
 }
 
-// mustSessionClaim claims wiID with a fresh secret. The shared "m1"
-// machine fixture carries a machines row owned by the caller.
 func mustSessionClaim(t *testing.T, m *SessionManager, env *testEnv, wiID, secret string) *api.SessionClaim {
 	t.Helper()
 	if _, err := env.DB.Exec(`INSERT OR IGNORE INTO machines(id, last_heartbeat_at, role, operator_id)
@@ -39,8 +32,7 @@ func mustSessionClaim(t *testing.T, m *SessionManager, env *testEnv, wiID, secre
 	return claim
 }
 
-// rowSession reads the raw session columns for direct assertions
-// (nil pointers = NULL columns).
+// rowSession reads the raw session columns; a nil pointer is NULL.
 func rowSession(t *testing.T, env *testEnv, wiID string) (status string, hash, fp, machine, started *string, cleanPause bool) {
 	t.Helper()
 	var h, f, m, st sql.NullString
@@ -65,9 +57,6 @@ func rowSession(t *testing.T, env *testEnv, wiID string) (status string, hash, f
 	return
 }
 
-// TestSessionClaimCASRace: two concurrent claims of one queued WI —
-// exactly one wins the CAS; the loser answers CORE-409 ALREADY_HELD and
-// the stored session is the winner's.
 func TestSessionClaimCASRace(t *testing.T) {
 	env, m := sessionEnv(t)
 	id := mustCreateExecWI(t, env, "race goal", nil, "")
@@ -105,18 +94,13 @@ func TestSessionClaimCASRace(t *testing.T) {
 	if wins != 1 || winner == nil {
 		t.Fatalf("CAS race: %d winners, want exactly 1 (errs: %v)", wins, errs)
 	}
-	// The winner's write landed: running, hash = sha256 of the winner's
-	// secret (the claim itself never exposes the secret, so recompute via
-	// the known racer-secret scheme is impossible here — assert shape).
+	// The claim never exposes the winner's secret, so only the shape is checked.
 	status, hash, fp, _, _, _ := rowSession(t, env, id)
 	if status != api.StatusRunning || hash == nil || *hash == "" || fp == nil || *fp != winner.SessionFingerprint {
 		t.Fatalf("winner's write did not land: status=%s hash=%v fp=%v", status, *hash, *fp)
 	}
 }
 
-// TestSessionClaimReplayBySecret (D4): the holding session's repeated
-// claim answers the same claim and writes nothing; another secret is refused ALREADY_HELD
-// (exclusivity).
 func TestSessionClaimReplayBySecret(t *testing.T) {
 	env, m := sessionEnv(t)
 	id := mustCreateExecWI(t, env, "idem goal", nil, "")
@@ -139,9 +123,6 @@ func TestSessionClaimReplayBySecret(t *testing.T) {
 	}
 }
 
-// TestSessionReplayAfterForceEndIsRefused: a session that was force-ended,
-// superseded or ended never claims the work item again, and the refusal
-// writes nothing.
 func TestSessionReplayAfterForceEndIsRefused(t *testing.T) {
 	env, m := sessionEnv(t)
 	id := mustCreateExecWI(t, env, "stale goal", nil, "")
@@ -161,11 +142,9 @@ func TestSessionReplayAfterForceEndIsRefused(t *testing.T) {
 	if status, hash, _, _, _, _ := rowSession(t, env, id); status != api.StatusReady || hash != nil {
 		t.Fatalf("a refused stale claim wrote the row: status=%s hash=%v", status, hash)
 	}
-	// Another daemon claims the freed work item; the old session stays out.
 	next := "fedcba9876543210fedcba9876543210"
 	mustSessionClaim(t, m, env, id, next)
 	refused("after supersession")
-	// The new holder ends the work item: neither session claims it again.
 	if err := m.End(id, api.SessionEndRequest{SessionID: next, Status: api.StatusParked, Note: "stop"}, env.UserID); err != nil {
 		t.Fatalf("end: %v", err)
 	}
@@ -175,7 +154,6 @@ func TestSessionReplayAfterForceEndIsRefused(t *testing.T) {
 	}
 }
 
-// countEvents counts the work item's events of one type.
 func countEvents(t *testing.T, env *testEnv, wiID, eventType string) int {
 	t.Helper()
 	events, err := env.WIs.Events(wiID)
@@ -191,26 +169,21 @@ func countEvents(t *testing.T, env *testEnv, wiID, eventType string) int {
 	return n
 }
 
-// TestSessionAttachGates: attach requires hash match AND status==paused
-// AND clean_pause==0; each violation gets its typed refusal.
 func TestSessionAttachGates(t *testing.T) {
 	env, m := sessionEnv(t)
 	secret := "12341234123412341234123412341234"
 	id := mustCreateExecWI(t, env, "attach goal", nil, "")
 	mustSessionClaim(t, m, env, id, secret)
 
-	// Running (not paused): NOT_ATTACHABLE.
 	if _, err := m.Attach(id, api.SessionAttachRequest{SessionID: secret}, env.UserID); !IsCode(err, api.ErrCoreConflict) || ErrorReason(err) != "NOT_ATTACHABLE" {
 		t.Fatalf("attach of running WI allowed: %v", err)
 	}
-	// Wrong secret on a paused WI: STALE_SESSION.
 	if err := m.Pause(id, secret, false, "", env.UserID); err != nil {
 		t.Fatalf("pause: %v", err)
 	}
 	if _, err := m.Attach(id, api.SessionAttachRequest{SessionID: "wrong"}, env.UserID); !IsCode(err, api.ErrCoreForbidden) || ErrorReason(err) != "STALE_SESSION" {
 		t.Fatalf("attach with wrong secret allowed: %v", err)
 	}
-	// Happy path: same session resumes.
 	claim, err := m.Attach(id, api.SessionAttachRequest{SessionID: secret, MachineID: "m1"}, env.UserID)
 	if err != nil {
 		t.Fatalf("attach: %v", err)
@@ -218,7 +191,6 @@ func TestSessionAttachGates(t *testing.T) {
 	if claim.SessionFingerprint != api.SessionFingerprint(secret) {
 		t.Fatalf("attach answered a foreign fingerprint: %+v", claim)
 	}
-	// The session_attached event is on the timeline.
 	found := false
 	events, _ := env.WIs.Events(id)
 	for _, e := range events {
@@ -229,8 +201,6 @@ func TestSessionAttachGates(t *testing.T) {
 	if !found {
 		t.Fatalf("session_attached event missing")
 	}
-	// Operator pause (clean_pause): attach refuses, only a force-end (or a
-	// CLI unpause) may resume.
 	if err := m.Pause(id, secret, true, "operator pause", env.UserID); err != nil {
 		t.Fatalf("clean pause: %v", err)
 	}
@@ -243,10 +213,6 @@ func TestSessionAttachGates(t *testing.T) {
 	}
 }
 
-// TestSessionForceEnd: a running WI holding a session is force-ended back to
-// queued, EVERY session field is cleared, the old secret dies everywhere
-// (git face, End, Pause, Verify), the OLD fingerprint/machine ride the
-// session_superseded event, and a paused holder is ended the same way.
 func TestSessionForceEnd(t *testing.T) {
 	env, m := sessionEnv(t)
 	id := mustCreateExecWI(t, env, "force-end goal", nil, "")
@@ -272,7 +238,6 @@ func TestSessionForceEnd(t *testing.T) {
 	if v, err := m.Verify(id, oldSecret); err != nil || v.Matches {
 		t.Fatalf("old secret still verifies: %+v %v", v, err)
 	}
-	// The audit event carries the OLD fingerprint and the transition.
 	found := false
 	events, _ := env.WIs.Events(id)
 	for _, e := range events {
@@ -292,10 +257,8 @@ func TestSessionForceEnd(t *testing.T) {
 	if !found {
 		t.Fatalf("session_superseded event missing")
 	}
-	// The WI is claimable again by a fresh session.
 	mustSessionClaim(t, m, env, id, "02020202020202020202020202020202")
 
-	// A paused holder is force-ended too.
 	pid := mustCreateExecWI(t, env, "force-end paused", nil, "")
 	pSecret := "05050505050505050505050505050505"
 	mustSessionClaim(t, m, env, pid, pSecret)
@@ -314,8 +277,6 @@ func TestSessionForceEnd(t *testing.T) {
 	}
 }
 
-// TestSessionForceEndRefusals: reason required, a queued (unheld) WI is
-// NOT_HELD, a terminal WI is Gone.
 func TestSessionForceEndRefusals(t *testing.T) {
 	env, m := sessionEnv(t)
 	qid := mustCreateExecWI(t, env, "queued force-end", nil, "")
@@ -338,25 +299,18 @@ func TestSessionForceEndRefusals(t *testing.T) {
 	}
 }
 
-// TestSessionEndFenceAndClear: the end is fenced on the live session
-// (a foreign secret answers CORE-403 STALE_SESSION), a successful end
-// clears EVERY session field and the session_ended event is recorded.
 func TestSessionEndFenceAndClear(t *testing.T) {
 	env, m := sessionEnv(t)
 	secret := "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
 	id := mustCreateExecWI(t, env, "end goal", nil, "")
 	mustSessionClaim(t, m, env, id, secret)
 
-	// Fence: a foreign secret cannot end the WI.
 	if err := endDone(m, id, api.SessionEndRequest{SessionID: "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b", Status: api.StatusDone}, env.UserID); !IsCode(err, api.ErrCoreForbidden) || ErrorReason(err) != "STALE_SESSION" {
 		t.Fatalf("session-end fence broken: %v", err)
 	}
-	// Bad status: 400 (paused is LEGAL now — merge amend: it routes to the
-	// M3 pause transition; use a genuinely illegal status).
 	if err := m.End(id, api.SessionEndRequest{SessionID: secret, Status: "queued"}, env.UserID); !IsCode(err, api.ErrCoreBadInput) {
 		t.Fatalf("bad status accepted: %v", err)
 	}
-	// Blocked (M2): session cleared + status blocked.
 	if err := m.End(id, api.SessionEndRequest{SessionID: secret, Status: api.StatusParked, Note: "bounded fail"}, env.UserID); err != nil {
 		t.Fatalf("session-end blocked: %v", err)
 	}
@@ -365,7 +319,6 @@ func TestSessionEndFenceAndClear(t *testing.T) {
 		t.Fatalf("blocked did not clear the session row: status=%s hash=%v fp=%v machine=%v started=%v clean=%v",
 			status, hash, fp, machine, started, clean)
 	}
-	// The session_ended event carries the ended fingerprint + status.
 	found := false
 	events, _ := env.WIs.Events(id)
 	for _, e := range events {
@@ -383,46 +336,31 @@ func TestSessionEndFenceAndClear(t *testing.T) {
 	}
 }
 
-// TestOwnerDoorsOnBlockedWI: the §6.4 owner exits on a
-// workflow parked blocked on an honest incomplete result. Continue
-// (resume: blocked → queued for the owner's re-claim — the claim gate
-// itself stays queued-only, so a plain claim still refuses) and abandon
-// (cancel: blocked → canceled). The resume door refuses a non-blocked
-// work item and records its event.
 func TestOwnerDoorsOnBlockedWI(t *testing.T) {
 	env, m := sessionEnv(t)
 	id := mustCreateExecWI(t, env, "owner doors on blocked", nil, "")
 
-	// The resume door refuses a non-blocked work item (the parked shape only).
 	if _, err := env.WIs.ResumeParked(id, env.UserID, api.ResumeParkedRequest{To: api.StatusReady}); !IsCode(err, api.ErrCoreConflict) || ErrorReason(err) != "NOT_PARKED" {
 		t.Fatalf("the resume door accepted a queued WI: %v", err)
 	}
 
-	// Park blocked the way the runtime's bounded close does: session
-	// cleared, waiting_on=owner.
 	secret := "1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a"
 	mustSessionClaim(t, m, env, id, secret)
 	if err := m.End(id, api.SessionEndRequest{SessionID: secret, Status: api.StatusParked, Note: "incomplete"}, env.UserID); err != nil {
 		t.Fatalf("session-end blocked: %v", err)
 	}
 
-	// The claim gate stays queued-only (M2): a plain claim of the parked
-	// WI still refuses — the owner moves go through their own doors.
 	if _, err := m.Claim(id, api.SessionClaimRequest{SessionID: "1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b"}, env.UserID); !IsCode(err, api.ErrCoreConflict) || ErrorReason(err) != "NOT_CLAIMABLE" {
 		t.Fatalf("a plain claim of a parked WI must still refuse: %v", err)
 	}
 
-	// The resume door: blocked → queued (TestResumeParkedTwoExits reads the row).
+	// TestResumeParkedTwoExits reads the row.
 	if _, err := env.WIs.ResumeParked(id, env.UserID, api.ResumeParkedRequest{To: api.StatusReady}); err != nil {
 		t.Fatalf("resume-blocked: %v", err)
 	}
-	// The owner's re-claim now goes through the unchanged claim gate.
 	reclaim := "1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c"
 	mustSessionClaim(t, m, env, id, reclaim)
 
-	// Park blocked again; the abandon exit (cancel) lands canceled with
-	// closed_at and the session row cleared (M2 holds on every terminal
-	// transition).
 	if err := m.End(id, api.SessionEndRequest{SessionID: reclaim, Status: api.StatusParked, Note: "incomplete again"}, env.UserID); err != nil {
 		t.Fatalf("second session-end blocked: %v", err)
 	}
@@ -443,7 +381,6 @@ func TestOwnerDoorsOnBlockedWI(t *testing.T) {
 	if status != api.StatusCanceled || hash != nil {
 		t.Fatalf("the abandon exit must leave the session cleared: status=%s hash=%v", status, hash)
 	}
-	// The exits record their events.
 	found := map[string]bool{}
 	events, _ := env.WIs.Events(id)
 	for _, e := range events {
@@ -454,12 +391,8 @@ func TestOwnerDoorsOnBlockedWI(t *testing.T) {
 	}
 }
 
-// TestSessionClaimGates: the M1 joint gate's typed refusals — terminal
-// (CORE-410), no bundle / not queued (CORE-409 NOT_CLAIMABLE),
-// dependency-blocked (CORE-409 DEPENDENCY_BLOCKED).
 func TestSessionClaimGates(t *testing.T) {
 	env, m := sessionEnv(t)
-	// Terminal: a wrapped WI answers CORE-410 whatever else is true.
 	tid := mustCreateExecWI(t, env, "terminal gate", nil, "")
 	mustSessionClaim(t, m, env, tid, "12121212121212121212121212121212")
 	if err := endDone(m, tid, api.SessionEndRequest{SessionID: "12121212121212121212121212121212", Status: api.StatusDone}, env.UserID); err != nil {
@@ -468,13 +401,12 @@ func TestSessionClaimGates(t *testing.T) {
 	if _, err := m.Claim(tid, api.SessionClaimRequest{SessionID: "13131313131313131313131313131313"}, env.UserID); !IsCode(err, api.ErrCoreGone) || ErrorReason(err) != "TERMINAL_STATE" {
 		t.Fatalf("terminal claim not refused: %v", err)
 	}
-	// No bundle: NOT_CLAIMABLE.
 	rid := mustCreateWI(t, env, "registry gate", nil, "")
 	if _, err := m.Claim(rid, api.SessionClaimRequest{SessionID: "14141414141414141414141414141414"}, env.UserID); !IsCode(err, api.ErrCoreConflict) || ErrorReason(err) != "NOT_CLAIMABLE" {
 		t.Fatalf("registration claim allowed: %v", err)
 	}
-	// Dependency-blocked: DEPENDENCY_BLOCKED wins over NOT_CLAIMABLE for
-	// a WI with both problems (blockers first, then bundle).
+	// DEPENDENCY_BLOCKED wins over NOT_CLAIMABLE for a work item with both
+	// problems.
 	blocker := mustCreateExecWI(t, env, "blocker exec", nil, "")
 	blockedReg := mustCreateWI(t, env, "blocked registry", nil, "")
 	mustReady(t, env, blockedReg)
@@ -484,7 +416,6 @@ func TestSessionClaimGates(t *testing.T) {
 	if _, err := m.Claim(blockedReg, api.SessionClaimRequest{SessionID: "15151515151515151515151515151515"}, env.UserID); !IsCode(err, api.ErrCoreConflict) || ErrorReason(err) != "DEPENDENCY_BLOCKED" {
 		t.Fatalf("dependency diagnosis lost: %v", err)
 	}
-	// A blocked dependency on an execution ticket: DEPENDENCY_BLOCKED.
 	blockedExec := mustCreateExecWI(t, env, "blocked exec", nil, "")
 	if err := env.WIs.AddDependency(blocker, blockedExec, "blocks"); err != nil {
 		t.Fatal(err)
@@ -494,9 +425,6 @@ func TestSessionClaimGates(t *testing.T) {
 	}
 }
 
-// TestCheckSessionCredentialSessionPath: the git credential check validates
-// hex(sha256(password)) == session_hash AND status==running (M3); the
-// mismatch names the current holder fingerprint.
 func TestCheckSessionCredentialSessionPath(t *testing.T) {
 	env, m := sessionEnv(t)
 	secret := "1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a"
@@ -506,7 +434,6 @@ func TestCheckSessionCredentialSessionPath(t *testing.T) {
 	if err := env.Owners.CheckSessionCredential(id, id, secret); err != nil {
 		t.Fatalf("valid session secret rejected: %v", err)
 	}
-	// Mismatch: GIT-401, detail names the current holder.
 	err := env.Owners.CheckSessionCredential(id, id, "1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b")
 	if !IsCode(err, api.ErrGitUnauthorized) || ErrorReason(err) != "BAD_CREDENTIAL" {
 		t.Fatalf("wrong secret accepted: %v", err)
@@ -514,7 +441,6 @@ func TestCheckSessionCredentialSessionPath(t *testing.T) {
 	if !strings.Contains(err.Error(), api.SessionFingerprint(secret)) {
 		t.Fatalf("mismatch does not name the holder: %v", err)
 	}
-	// Paused (M3): GIT-403, no push while paused.
 	if err := m.Pause(id, secret, false, "", env.UserID); err != nil {
 		t.Fatalf("pause: %v", err)
 	}
@@ -522,7 +448,6 @@ func TestCheckSessionCredentialSessionPath(t *testing.T) {
 	if !IsCode(err, api.ErrGitForbidden) || ErrorReason(err) != "PAUSED" {
 		t.Fatalf("paused push not refused: %v", err)
 	}
-	// After a force-end the old secret is dead.
 	if _, err := m.Attach(id, api.SessionAttachRequest{SessionID: secret}, env.UserID); err != nil {
 		t.Fatalf("attach: %v", err)
 	}
@@ -532,22 +457,17 @@ func TestCheckSessionCredentialSessionPath(t *testing.T) {
 	if err := env.Owners.CheckSessionCredential(id, id, secret); !IsCode(err, api.ErrGitUnauthorized) {
 		t.Fatalf("superseded secret still valid: %v", err)
 	}
-	// Wrong username never authenticates.
 	if err := env.Owners.CheckSessionCredential(id, "otheruser", "1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c"); !IsCode(err, api.ErrGitUnauthorized) {
 		t.Fatalf("wrong username accepted: %v", err)
 	}
 }
 
-// TestSessionPauseCleanFlagDistinction (M3): operator pause sets
-// clean_pause=1 (restart must not auto-resume), daemon shutdown keeps 0;
-// the session survives the pause either way.
 func TestSessionPauseCleanFlagDistinction(t *testing.T) {
 	env, m := sessionEnv(t)
 	secret := "1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d"
 	id := mustCreateExecWI(t, env, "pause flags", nil, "")
 	mustSessionClaim(t, m, env, id, secret)
 
-	// Daemon shutdown pause: clean_pause stays 0, session kept.
 	if err := m.Pause(id, secret, false, "", env.UserID); err != nil {
 		t.Fatalf("shutdown pause: %v", err)
 	}
@@ -555,8 +475,7 @@ func TestSessionPauseCleanFlagDistinction(t *testing.T) {
 	if st != api.StatusPaused || cp || hash == nil || *hash != api.SessionHashHex(secret) {
 		t.Fatalf("shutdown pause wrong: status=%s clean=%v hash=%v", st, cp, hash)
 	}
-	// Operator pause: attach back first (a paused WI pauses no further),
-	// then clean_pause=1, session kept.
+	// Attach back first: a paused work item cannot be paused again.
 	if _, err := m.Attach(id, api.SessionAttachRequest{SessionID: secret}, env.UserID); err != nil {
 		t.Fatalf("attach: %v", err)
 	}
@@ -567,7 +486,6 @@ func TestSessionPauseCleanFlagDistinction(t *testing.T) {
 	if st != api.StatusPaused || !cp || hash == nil {
 		t.Fatalf("operator pause wrong: status=%s clean=%v", st, cp)
 	}
-	// Both pauses write their session_paused event with the flag.
 	n := 0
 	events, _ := env.WIs.Events(id)
 	for _, e := range events {
@@ -578,15 +496,11 @@ func TestSessionPauseCleanFlagDistinction(t *testing.T) {
 	if n != 2 {
 		t.Fatalf("session_paused events = %d, want 2", n)
 	}
-	// A foreign session cannot pause (fenced).
 	if err := m.Pause(id, "1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e", true, "", env.UserID); !IsCode(err, api.ErrCoreForbidden) || ErrorReason(err) != "STALE_SESSION" {
 		t.Fatalf("foreign pause allowed: %v", err)
 	}
 }
 
-// TestWorkItemCarriesPublicSessionBlockNeverHash: the m4 read surface —
-// the work item view carries the public audit fields, and no view
-// anywhere contains session_hash.
 func TestWorkItemCarriesPublicSessionBlockNeverHash(t *testing.T) {
 	env, m := sessionEnv(t)
 	secret := "1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f"
@@ -613,7 +527,6 @@ func TestWorkItemCarriesPublicSessionBlockNeverHash(t *testing.T) {
 	if strings.Contains(string(blob), "session_hash") || strings.Contains(string(blob), secret) {
 		t.Fatalf("view leaks the hash or the secret: %s", blob)
 	}
-	// A second WI keeps a zero block.
 	id2 := mustCreateExecWI(t, env, "unheld view", nil, "")
 	wi2, _ := env.WIs.Get(id2, GetOptions{})
 	view2, err := env.WIs.Get(wi2.ID, GetOptions{})
@@ -625,13 +538,9 @@ func TestWorkItemCarriesPublicSessionBlockNeverHash(t *testing.T) {
 	}
 }
 
-// TestRacePatchBundleVsClaim: PATCH bundle vs session Claim on one
-// queued, never-claimed, childless ticket (the w140 race pair 1). The
-// single-writer connection serializes the two transactions and no extra
-// arbitration exists: the Claim always succeeds; the PATCH succeeds iff
-// it was serialized first (the claim then froze the renamed bundle) and
-// is otherwise a typed refusal that wrote nothing. Either way the end
-// state is consistent and the bundle is frozen afterwards.
+// The single connection serializes the PATCH and the claim: the claim always
+// succeeds, and the PATCH succeeds only if it came first (the claim then froze
+// the renamed bundle).
 func TestRacePatchBundleVsClaim(t *testing.T) {
 	env, m := sessionEnv(t)
 	const original, renamed = "w140-race1-original", "w140-race1-renamed"
@@ -688,7 +597,6 @@ func TestRacePatchBundleVsClaim(t *testing.T) {
 		if got.BundleName == nil || *got.BundleName != want {
 			t.Fatalf("round %d: bundle = %v, want %s (patchErr=%v)", i, got.BundleName, want, patchErr)
 		}
-		// frozen at the claim: any later bundle PATCH is refused.
 		if _, err := env.WIs.Patch(wi.ID, map[string]json.RawMessage{"bundle_name": json.RawMessage(`"w140-race1-late"`)}, env.UserID); err == nil {
 			t.Fatalf("round %d: bundle PATCH after the claim succeeded; the bundle must be frozen", i)
 		}
@@ -696,9 +604,7 @@ func TestRacePatchBundleVsClaim(t *testing.T) {
 	t.Logf("w140 race1: PATCH serialized first %d, claim first %d of 10 rounds", patchWins, claimFirst)
 }
 
-// A dependent waits, named blocker and all, until its blocker is wrapped;
-// then it is queued and claimable. Failed and canceled blockers and removed
-// edges are cascade_tx_test.go's.
+// Failed and canceled blockers and removed edges are cascade_tx_test.go's.
 func TestDependencyOnlyWrappedBlockerReleases(t *testing.T) {
 	env, m := sessionEnv(t)
 	blocker := mustCreateExecWI(t, env, "blocker that wraps", nil, "")
@@ -737,15 +643,11 @@ func TestDependencyOnlyWrappedBlockerReleases(t *testing.T) {
 		t.Fatalf("a wrapped blocker did not release its dependent")
 	}
 	mustSessionClaim(t, m, env, dep, "24242424242424242424242424242424")
-	// A claimed (non-queued) WI carries no waiting_for.
 	if w := waitingFor(); len(w) != 0 {
 		t.Fatalf("running WI carries waiting_for %+v", w)
 	}
 }
 
-// A work item that still blocks another cannot unbind its
-// bundle (it would run nothing to release them); rebinding stays allowed, and unbinding
-// works once the edge is gone.
 func TestUnbindRefusedWhileBlocking(t *testing.T) {
 	env := newEnv(t)
 	a := mustCreateExecWI(t, env, "blocker", nil, "")
