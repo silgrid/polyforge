@@ -1,6 +1,6 @@
 // carries: apps/desktop/src/renderer/settings/NativeManageWindow.tsx, apps/desktop/src/main/remote-install.ts, apps/desktop/src/main/remote-install-native.ts, apps/desktop/src/main/hostop-transport.ts, apps/desktop/src/shared/native-remote.ts, apps/hostop/**
-// 对外访问 › 保存地址 of the manage window, for real: the page's action reaches the app's SSH code, a fake SSH server
-// runs the host's own hostop in a temporary home, and the saved record ends with the new address and certificate.
+// For real: the page's action reaches the app's SSH code, and a fake SSH server runs the host's own hostop in a
+// temporary home.
 import { X509Certificate } from 'node:crypto';
 import { constants, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -35,7 +35,7 @@ async function appSide(root: string): Promise<AppSide> {
   return import(outfile);
 }
 
-/** An installed host in a temporary home: the real hostop, with a station and an AIHub that only answer. */
+/** The real hostop, with a station and an AIHub that only answer. */
 async function makeHost() {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'pf-readdress-'))), home = join(root, 'home');
   const install = join(home, '.local/lib/polyforge'), state = join(home, '.local/state/polyforge/station');

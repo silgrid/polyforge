@@ -24,11 +24,11 @@ const html = '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name
   '<script type="module" src="/test/model-connections-fixture.tsx"></script></html>';
 
 /**
- * The fake gateway under `${origin}/gateway`: any `GET …/models` beneath it answers `{ data: models }` with `status`; a
- * request with anthropic-version gets an Anthropic page (has_more: false, last_id).
+ * The gateway under `${origin}/gateway`: any `GET …/models` answers `{ data: models }` with `status`; a request with
+ * anthropic-version gets an Anthropic page (has_more: false, last_id).
  */
 type FixtureGateway = { status?: number; models?: readonly Record<string, unknown>[] };
-/** One request the fake gateway received, with the headers a check or a probe sends. */
+/** One request the gateway received, with the headers a check or a probe sends. */
 type GatewayRequest = { path: string; authorization?: string; apiKey?: string; anthropicVersion?: string };
 // An OpenRouter-style list: context_length and architecture.input_modalities prefill the picked models.
 const gatewayModels: readonly Record<string, unknown>[] = [
@@ -38,13 +38,13 @@ const gatewayModels: readonly Record<string, unknown>[] = [
 ];
 type Fixture = {
   origin: string; root: string; piDir: string; claudeDir: string;
-  /** `${origin}/gateway`: the Anthropic address as is; the OpenAI protocols' address usually adds /v1. */
+  /** The Anthropic address as is; the OpenAI protocols' address usually adds /v1. */
   gateway: string;
   setGateway: (next: FixtureGateway) => void;
   gatewayRequests: GatewayRequest[];
 };
 
-/** One connection of the settings page's, as it lies in Pi's models.json. */
+/** As the settings page's connection lies in Pi's models.json. */
 async function savedConnection(piDir: string, name: string, models: { id: string; [field: string]: unknown }[]) {
   const provider = 'polyforge-11111111-1111-4111-8111-111111111111';
   const address = 'https://gateway.example.invalid/v1';
@@ -55,10 +55,10 @@ async function savedConnection(piDir: string, name: string, models: { id: string
   return { provider, modelsPath };
 }
 
-/** Serves the fixture page against the real connection writer, the real Pi auth.json projection and a fake gateway. */
+/** The real connection writer and the real Pi auth.json projection, with a fake gateway. */
 async function withFixture(run: (fx: Fixture) => Promise<void>) {
   const root = await mkdtemp(join(tmpdir(), 'pf-browser-connections-'));
-  // Pi and Claude keep their configuration in the default places under HOME (~/.pi/agent, ~/.claude).
+  // The default places under HOME: ~/.pi/agent and ~/.claude.
   const piDir = join(root, '.pi', 'agent');
   const claudeDir = join(root, '.claude');
   const piBin = join(root, 'pi-version');
@@ -79,9 +79,9 @@ async function withFixture(run: (fx: Fixture) => Promise<void>) {
     for (const [bin, version] of [[piBin, minimumHarnessVersions.pi], [claudeBin, minimumHarnessVersions.claude]]) {
       await writeFile(bin, `#!/usr/bin/env node\nif (process.argv.at(-1) === "--version") console.log("${version}"); else process.exit(7);\n`, { mode: 0o700 });
     }
-    // Created once the server listens: the gateway is on the fixture's own loopback origin.
+    // Only once the server listens is the gateway's address known: it is on the fixture's own loopback origin.
     let connections: ReturnType<typeof createModelConnections> | undefined;
-    // No engine and no Pi probe: the settings read only projects auth.json, like a workstation without a running engine.
+    // Without an engine and a Pi probe the settings only project auth.json, as on a workstation whose engine is down.
     const settings = createSettingsService({ pf: withRegistry(offlinePf()), cwd: root, selectPi: () => undefined });
     const frontend = vite = await createVite({ configFile: false, esbuild: { jsx: 'automatic' }, server: { middlewareMode: true, ws: false, watch: null } });
     server = createServer(async (req, res) => {
@@ -119,10 +119,11 @@ async function withFixture(run: (fx: Fixture) => Promise<void>) {
     const address = server.address();
     if (!address || typeof address === 'string') throw new Error('Missing fixture address');
     const origin = `http://127.0.0.1:${address.port}`;
-    // No pf here: neither the host default chain nor a lane step names a model. The fixture origin is the one loopback gateway allowed.
+    // No pf here: neither the host default chain nor a lane step names a model. The fixture's origin is the one
+    // loopback gateway allowed.
     const workspace = join(root, 'workspace');
     await mkdir(workspace);
-    // A host's folder is the user's home: Claude Code's own file is among the project layers it looks at.
+    // A host's folder is the user's home, so Claude Code's own file is among the project layers it looks at.
     connections = createModelConnections({ state: root, cwd: root, localFixtureOrigin: origin, minimumHarnessVersions,
       ready: createHarnesses({ workspace, state: root }).ready, modelReferences: async (_provider, modelIds) => new Map(modelIds.map(id => [id, []] as const)) });
     await run({ origin, root, piDir, claudeDir, gateway: `${origin}/gateway`, gatewayRequests,
@@ -142,7 +143,7 @@ async function withFixture(run: (fx: Fixture) => Promise<void>) {
 const posted = (page: Page, path = route) => page.waitForResponse(response => response.url().endsWith(path) && response.request().method() === 'POST');
 const settingsDialog = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 
-/** A Harness's tab (dev.31 SETLAYOUT): 安装与登录 (授权状态 with the connections), 模型 (模型列表管理), 默认值. */
+/** A Harness's tabs: 安装与登录 (授权状态 with the connections), 模型 (模型列表管理), 默认值. */
 const modelRow = (group: Locator, name: string) => group.getByRole('group', { name, exact: true });
 const harnessTab = (page: Page, name: '安装与登录' | '模型' | '默认值') => page.getByRole('tab', { name, exact: true }).click();
 
@@ -162,25 +163,25 @@ test('third-party connections: Pi speaks three protocols, Claude Code one gatewa
     const auth = page.getByRole('region', { name: '授权状态（登录）', exact: true });
     const models = page.getByRole('region', { name: '模型列表管理', exact: true });
     const add = auth.getByRole('button', { name: '添加连接', exact: true });
-    // Adding is a blank form opened in place under the list: no dialog over the settings.
+    // A blank form in place under the list, no dialog over the settings.
     const form = auth.getByRole('group', { name: '添加连接', exact: true });
     const protocol = form.getByRole('combobox', { name: '接口协议', exact: true });
     await expect(pi).toHaveAttribute('aria-current', 'page');
     await add.click();
     await expect(page.getByRole('dialog')).toHaveCount(1);
-    // A third-party gateway only: a preset provider's key is 「＋ 添加 API Key」 (S9).
+    // Only a third-party gateway is a connection: a preset provider's key is 「添加 API Key」.
     await expect(form.getByRole('tab')).toHaveCount(0);
     await expect(protocol).toHaveValue('openai-completions');
     await expect(protocol.getByRole('option')).toHaveText(['OpenAI 兼容（Chat Completions）', 'OpenAI Responses', 'Anthropic Messages']);
     await form.getByLabel('显示名称').fill(piName);
-    // Every protocol serves every permission: the form adds no note when another one is picked.
+    // Every protocol serves every permission, so picking another one adds no note.
     await protocol.selectOption('openai-responses');
     await expect(protocol).toHaveValue('openai-responses');
     await expect(form.getByRole('note')).toHaveCount(0);
     await form.getByLabel('接口地址').fill(`${gateway}/v1`);
     await expect(form.getByText('HTTP 会以明文传输 API Key 和会话内容。', { exact: false })).toBeVisible();
     await form.getByLabel('API Key', { exact: true }).fill(piKey);
-    // The form names the gateway only; its models are picked once it is saved.
+    // The models are picked once the connection is saved.
     await expect(form.getByRole('group', { name: '选择模型', exact: true })).toHaveCount(0);
     const saved = posted(page);
     const probed = posted(page, probeRoute);
@@ -208,7 +209,6 @@ test('third-party connections: Pi speaks three protocols, Claude Code one gatewa
       expect((await picked).status()).toBe(200);
       await expect(modelRow(group, id)).toBeVisible();
     }
-    // A row says what is known of the model.
     await expect(modelRow(group, 'fixture-chat').locator('small')).toHaveText('128K · 图片');
     const piProvider = () => readFile(piConfigPath, 'utf8').then(text => Object.values(JSON.parse(text).providers)[0] as Record<string, unknown>);
     expect(await piProvider()).toMatchObject({ api: 'openai-responses', baseUrl: `${gateway}/v1`, apiKey: piKey,
@@ -218,22 +218,21 @@ test('third-party connections: Pi speaks three protocols, Claude Code one gatewa
     await harnessTab(page, '安装与登录');
     const card = auth.getByRole('region', { name: `连接 ${piName}` });
     const editor = card.getByRole('group', { name: `编辑连接 ${piName}` });
-    // Claude Code's gateway alone is said to be one, and marked while in use.
+    // Only Claude Code's gateway is called one.
     await expect(card).not.toContainText('API 网关');
     await expect(card.locator('.pf-account-name')).toHaveCount(0);
     await expect(card).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-    // A row; its name opens its fields under it.
     await expect(editor).toHaveCount(0);
     await card.getByRole('button', { name: piName }).first().click();
     await expect(editor.getByRole('combobox', { name: '接口协议' })).toHaveValue('openai-responses');
     await expect(editor.getByRole('note')).toHaveCount(0);
     await expect(editor.getByLabel('API Key', { exact: true })).toHaveAttribute('placeholder', '已配置');
-    // 测试连接 asks the gateway in the connection's protocol with the saved key.
+    // The check speaks the connection's protocol with the saved key.
     await card.getByRole('button', { name: '测试连接' }).click();
     await expect(card.getByText('最近测试：', { exact: false })).toBeVisible();
     expect(gatewayRequests.at(-1)).toMatchObject({ path: '/gateway/v1/models', authorization: `Bearer ${piKey}` });
 
-    // The connection's address, protocol and key save as one group; a new address needs the key again.
+    // Address, protocol and key save as one group; a new address needs the key again.
     await editor.getByRole('combobox', { name: '接口协议' }).selectOption('anthropic-messages');
     await editor.getByLabel('接口地址').fill(gateway);
     await editor.getByLabel('接口地址').press('Enter');
@@ -250,12 +249,10 @@ test('third-party connections: Pi speaks three protocols, Claude Code one gatewa
     await expect(card.getByText('最近测试：', { exact: false })).toBeVisible();
     expect(gatewayRequests.at(-1)).toMatchObject({ apiKey: newPiKey, anthropicVersion: '2023-06-01' });
     expect(gatewayRequests.at(-1)!.path).toMatch(/^\/gateway\/v1\/models/);
-    // A refusal says why, under the connection.
     setGateway({ status: 401 });
     await card.getByRole('button', { name: '测试连接' }).click();
     await expect(card.getByRole('alert')).toContainText('HTTP 401');
     setGateway({});
-    // × asks before it deletes.
     await card.getByRole('button', { name: `删除连接 ${piName}`, exact: true }).click();
     await page.getByRole('dialog', { name: `删除连接 ${piName}？` }).getByRole('button', { name: '取消', exact: true }).click();
 
@@ -325,7 +322,7 @@ test('Pi add forms, discard by Esc or leaving, preset key, picking a saved conne
     await expect(form.getByLabel('接口地址')).toHaveValue('https://draft.example.invalid/v1');
     await form.getByRole('button', { name: '取消', exact: true }).click();
     await expect(form).toHaveCount(0);
-    // 「添加 API Key」 sits beside 「添加连接」 under the list.
+    // Both buttons are on one line under the list.
     expect(Math.abs((await addKey.boundingBox())!.y - (await add.boundingBox())!.y)).toBeLessThan(1);
     await addKey.click();
     await expect(keyForm.getByLabel('显示名称')).toHaveCount(0);
@@ -335,7 +332,7 @@ test('Pi add forms, discard by Esc or leaving, preset key, picking a saved conne
     await expect(keyForm).toHaveCount(0);
     expect(existsSync(authPath)).toBe(false);
 
-    // A preset provider key goes to Pi's auth.json and never comes back; a new value and Enter replace it in place.
+    // A preset provider's key goes to Pi's auth.json and never comes back to the page.
     const providerKey = 'fixture-provider-browser-secret';
     await addKey.click();
     await keyForm.getByLabel('API Key', { exact: true }).press('Enter');
@@ -374,7 +371,7 @@ test('Pi add forms, discard by Esc or leaving, preset key, picking a saved conne
     const [id] = Object.keys(JSON.parse(await readFile(modelsPath, 'utf8')).providers);
     await group.getByRole('button', { name: '完成', exact: true }).click();
 
-    // 「选择模型」 on the saved connection: the gateway's list with the saved key; a check adds, an uncheck removes, at once.
+    // The list is read with the saved key; a check adds and an uncheck removes at once.
     setGateway({});
     await group.getByRole('button', { name: '选择模型', exact: true }).click();
     await expect(picker.getByRole('checkbox')).toHaveCount(3);
@@ -390,7 +387,7 @@ test('Pi add forms, discard by Esc or leaving, preset key, picking a saved conne
     expect((await dropped).request().postDataJSON()).toEqual({ action: 'set-models', id, version: expect.any(String), remove: ['fixture-chat'] });
     expect(JSON.parse(await readFile(modelsPath, 'utf8')).providers[id].models).toEqual([{ id: 'fixture-coder', contextWindow: 64000, input: ['text'] }]);
 
-    // A model's name opens its values under it, prefilled from the list; each saves by itself.
+    // The values are prefilled from the list; each saves by itself.
     const row = modelRow(group, 'fixture-coder');
     await expect(row.getByLabel('上下文长度', { exact: true })).toHaveCount(0);
     await row.getByRole('button', { name: 'fixture-coder' }).click();
@@ -423,24 +420,24 @@ test('Pi add forms, discard by Esc or leaving, preset key, picking a saved conne
     expect(JSON.parse(await readFile(modelsPath, 'utf8')).providers[id].models).toEqual([expect.objectContaining({ id: 'fixture-coder', contextWindow: 200000,
       input: ['text', 'image'], reasoning: true, thinkingLevelMap: { off: null, minimal: null, medium: null, xhigh: 'xhigh' } })]);
 
-    // The enable switch applies at once; disabling parks the model's parameters for re-enabling.
+    // Disabling parks the model's parameters for re-enabling.
     const enabled = group.getByRole('switch', { name: '启用 fixture-coder' });
     const toggled = posted(page);
     await enabled.uncheck();
     expect((await toggled).request().postDataJSON()).toMatchObject({ action: 'set-model-enabled', modelId: 'fixture-coder', enabled: false });
-    // Disabled, its values only read.
+    // Disabled, its values are only shown.
     await expect(enabled).not.toBeChecked();
     await expect(row.getByRole('textbox')).toHaveCount(0);
     expect(JSON.parse(await readFile(modelsPath, 'utf8')).providers[id].polyforgeConnection.disabledModels)
       .toEqual([expect.objectContaining({ id: 'fixture-coder', contextWindow: 200000 })]);
     await enabled.check();
     await expect(context).toHaveValue('200000');
-    // The new-session default cannot be disabled or removed: the switch and the checkbox go back with the reason.
+    // The new-session default can be neither disabled nor removed: the switch and the checkbox go back with the reason.
     await writeFile(join(root, 'session-defaults.json'), JSON.stringify({ pi: { requested: { model: { provider: id, id: 'fixture-coder' } } } }));
     await enabled.click();
     await expect(row.getByRole('alert')).toHaveText('此模型是新会话默认值，请先在「默认值」中改用其他模型。');
     await expect(enabled).toBeChecked();
-    // S10: the refusal says where the model is used, with a way there; another refusal has none.
+    // This refusal says where the model is used, so it has a way there; another refusal has none.
     const toDefaults = group.getByRole('button', { name: '去默认值 ›', exact: true }).first();
     await expect(toDefaults).toBeVisible();
     await expect(group.getByRole('button', { name: '去主机默认回退链 ›' })).toHaveCount(0);
@@ -452,7 +449,7 @@ test('Pi add forms, discard by Esc or leaving, preset key, picking a saved conne
     await toDefaults.click();
     await expect(page.getByRole('region', { name: '默认值', exact: true })).toBeInViewport();
 
-    // 入门's steps left are drawn on 使用偏好 itself: no guide dialog, and its steps go to the settings pages.
+    // 入门's steps left are drawn on 使用偏好 itself, with no guide dialog.
     const nav = dialog.getByRole('navigation', { name: '设置分类' });
     await goToSettings(page, '使用偏好');
     const steps = dialog.getByRole('region', { name: '入门', exact: true });
@@ -494,7 +491,7 @@ test('a managed model restores Pi\'s default thinking levels', async ({ page }) 
   });
 });
 
-// A saved connection can be deleted, after a confirmation: the host takes it out of Pi's models.json.
+// The host takes it out of Pi's models.json.
 test('a saved connection is deleted after a confirmation, and leaves Pi\'s models.json', async ({ page }) => {
   await withFixture(async ({ origin, piDir }) => {
     const { provider, modelsPath } = await savedConnection(piDir, '旧网关', [{ id: 'team-chat' }]);
@@ -517,7 +514,7 @@ test('a saved connection is deleted after a confirmation, and leaves Pi\'s model
 test('a connection delete closed while it runs and refused after its card left says why in a toast (owner 12-03)', async ({ page }) => {
   await withFixture(async ({ origin, piDir }) => {
     await savedConnection(piDir, '在用网关', [{ id: 'team-chat' }]);
-    // The host refuses the delete (a model in use), after the test lets it answer.
+    // The host refuses the delete (a model in use) once the test lets it answer.
     const gate = Promise.withResolvers<void>();
     await page.route(url => url.pathname === route, async request => {
       if (request.request().method() !== 'POST' || request.request().postDataJSON()?.action !== 'remove') return request.fallback();
@@ -532,7 +529,7 @@ test('a connection delete closed while it runs and refused after its card left s
     await expect(confirm.getByRole('button', { name: '删除', exact: true })).toBeDisabled();
     await confirm.getByRole('button', { name: '关闭', exact: true }).click();
     await expect(confirm).toHaveCount(0);
-    // The owner moves to Claude Code: Pi's card leaves the page before the refusal comes.
+    // Pi's card leaves the page before the refusal comes.
     await pickSettings(page, 'Harness', 'Claude Code');
     await expect(card).toHaveCount(0);
     gate.resolve();
@@ -544,7 +541,7 @@ test('a connection delete closed while it runs and refused after its card left s
 test('a delete the host refuses while its confirmation is open: the reason stays in it, with the way to where the model is used', async ({ page }) => {
   await withFixture(async ({ origin, piDir }) => {
     await savedConnection(piDir, '在用网关', [{ id: 'team-chat' }]);
-    // The host's sentence for a model the host default chain still names (model-connections.ts refuseReferencedModel).
+    // What the host says of a model the host default chain still names (model-connections.ts refuseReferencedModel).
     const refusal = '模型「team-chat」仍被引用：主机默认回退链、Workflow develop · 步骤 review。请先改用其他模型。';
     await page.route(url => url.pathname === route, async request => {
       if (request.request().method() !== 'POST' || request.request().postDataJSON()?.action !== 'remove') return request.fallback();
@@ -623,7 +620,7 @@ test.describe('on a phone', () => {
       await form.getByLabel('接口地址').fill(`${gateway}/v1`);
       await expect(picker.getByRole('button', { name: '读取模型列表' })).toBeDisabled();
       await form.getByLabel('API Key', { exact: true }).fill(piKey);
-      // The host reads the gateway's list with the typed key; its metadata prefills the picked models.
+      // The host reads the list with the typed key.
       const probed = posted(page, probeRoute);
       await picker.getByRole('button', { name: '读取模型列表' }).click();
       const probeReceipt = await probed;
@@ -636,7 +633,7 @@ test.describe('on a phone', () => {
       await expect(picker.getByRole('checkbox', { checked: true })).toHaveCount(0);
       await picker.getByLabel('搜索模型').fill('CODER');
       await expect(picker.getByRole('checkbox')).toHaveCount(1);
-      // Enter in the search stays there: nothing is saved.
+      // Enter in the search must not save the connection.
       await picker.getByLabel('搜索模型').press('Enter');
       await picker.getByRole('checkbox', { name: 'fixture-coder' }).check();
       await picker.getByLabel('搜索模型').fill('');
@@ -656,7 +653,7 @@ test.describe('on a phone', () => {
       expect(await receipt.text()).not.toContain(piKey);
       await expect(form).toHaveCount(0);
       await expect(add).toBeFocused();
-      // Model parameters: prefilled from the list, saved as one group with Enter.
+      // Prefilled from the list, saved as one group with Enter.
       const group = page.getByRole('region', { name: '已配置连接 · 团队网关', exact: true });
       const [id] = Object.keys(JSON.parse(await readFile(piConfigPath, 'utf8')).providers);
       await group.locator('summary').filter({ hasText: 'fixture-coder' }).click();

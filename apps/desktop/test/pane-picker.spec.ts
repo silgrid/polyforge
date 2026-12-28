@@ -1,8 +1,6 @@
 // carries: packages/ui/src/session/PanePicker.tsx, packages/ui/src/session/pane-picker.ts, packages/ui/src/session/session-panes.css
-// 「在当前窗格打开会话」 (a split pane's 「选择会话」): with real long titles — an owner's long name and unnamed sessions
-// listed by their first message, Markdown and paths included — every row is a title of at most two lines over one line of
-// workspace · Harness · status, and no row covers another, in a wide window and a narrow one. A search box filters the
-// rows; the latest used come first, a deleted workspace's history after the rest.
+// Real long titles: an owner's long name, and unnamed sessions listed by their first message, Markdown and paths
+// included.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
@@ -21,7 +19,7 @@ async function openPicker(page: Page) {
   return page.getByRole('dialog', { name: '在当前窗格打开会话' });
 }
 
-/** Each row's box and its parts: no row overlaps the next, the title takes at most two lines, the line under it one. */
+/** No row overlaps the next; the title takes at most two lines, the line under it one. */
 async function checkRows(dialog: Locator, step: string) {
   const rows = await dialog.locator('.pane-session-rows .shell-button').evaluateAll(buttons => buttons.map(button => {
     const box = button.getBoundingClientRect();
@@ -65,7 +63,7 @@ test('long titles: two lines at most, no row over another, wide and narrow; sear
   await expect(search).toBeFocused();
   expect((await dialog.boundingBox())!.width).toBeCloseTo(640, 0);
   const rows = await checkRows(dialog, '1440×980');
-  // The first message reads as its first sentence, without Markdown or the path's directories; the tooltip keeps it all.
+  // The first sentence, without Markdown or the path's directories; the tooltip keeps it all.
   const unnamed = dialog.getByRole('button', { name: /请帮我把 App\.tsx 里的窗格空状态改一下。/ });
   await expect(unnamed).toHaveAttribute('title', firstMessage);
   await expect(unnamed.locator('small')).toHaveText('work · Claude Code');
