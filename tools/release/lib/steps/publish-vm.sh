@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# publish-vm: W/channel/upload onto the VM. Resuming is safe: pf-channel skips identical bytes.
+# publish-vm: W/channel/upload onto the VM. Resuming is safe: a side that already serves the run is left alone.
 # long-ok: the order is the safety of a public publish, and the exit codes tell whether the VM went back.
 #  1. The VM's verified status is W/channel/vm-now.json. Its helpers must be the kit's, the ledger append-only, the disk roomy, and
 #     its channel the mirror's (no out-of-band change), or this run's while the mirror still is as before. Only then is it kept as
@@ -43,6 +43,16 @@ if [[ -f $CW/published && $(cat "$CW/published") == "$published" ]]; then
   exit 0
 fi
 
+run_live() {   # run_live STATUS_JSON: that side serves all of this run, its removals done; pf-channel refuses to remove twice
+  jq -e --arg c "$ch" --slurpfile p "$CW/plan.json" '((.channels[$c].pointers // {} | map_values(.sha256)) + .site) as $live |
+    (.channels[$c].files // {}) as $files | $p[0] | all(.pointers | to_entries[]; $live[.key] == .value) and
+    all(.files | to_entries[]; $files[.key].sha256 == .value.sha256) and all(.site.remove // [] | .[]; $live["site/" + .] == null)' "$1" > /dev/null
+}
+mirror_promote() {
+  if run_live "$CW/mirror-before.json"; then return 0; fi
+  mkdir -p "$MIRROR_ROOT/incoming" && rm -rf "$MIRROR_ROOT/incoming/$run_name" && cp -a "$CW/upload" "$MIRROR_ROOT/incoming/$run_name" &&
+    pfc_at "$MIRROR_ROOT" promote "$run_name" --confirm "$VERSION" > "$CW/mirror-promote.json"
+}
 revert_vm() {   # back to vm-before.json; exit 10 when the pointers are back, 1 when not
   local why=$1 snap_sha
   say "!! $why → 回退到 vm-before.json"
@@ -52,10 +62,7 @@ revert_vm() {   # back to vm-before.json; exit 10 when the pointers are back, 1 
   [[ $(channel_view "$CW/vm-reverted.json" "$ch" | jq -S .pointers) == "$(channel_view "$CW/vm-before.json" "$ch" | jq -S .pointers)" ]] ||
     die '回退后指针仍与发布前不同：需要人工处理（vm-revert.json、vm-reverted.json）'
   # The mirror records the same history as the VM: the run's immutable files stay, the pointers go back.
-  mkdir -p "$MIRROR_ROOT/incoming"
-  rm -rf "$MIRROR_ROOT/incoming/$run_name"
-  cp -a "$CW/upload" "$MIRROR_ROOT/incoming/$run_name"
-  if pfc_at "$MIRROR_ROOT" promote "$run_name" --confirm "$VERSION" > "$CW/mirror-promote.json" &&
+  if mirror_promote &&
      pfc_at "$MIRROR_ROOT" revert "$ch" --snapshot - --confirm "$snap_sha" < "$CW/vm-before.json" > "$CW/mirror-revert.json"; then
     pfc_at "$MIRROR_ROOT" status --json --verify > "$CW/mirror-reverted.json"
     [[ $(channel_view "$CW/vm-reverted.json" "$ch") == "$(channel_view "$CW/mirror-reverted.json" "$ch")" ]] ||
@@ -91,25 +98,27 @@ else
 fi
 [[ -f $CW/vm-before.json ]] || cp "$CW/vm-now.json" "$CW/vm-before.json"
 
-# 2. upload
-pub_rsync "$CW/upload" "$run_name" || die 'rsync 上传失败（可续跑）'
-
-# 3. promote
-pub_ssh promote "$run_name" --dry-run > "$CW/vm-promote-dry.json" || die 'VM promote --dry-run 被拒（什么都没改）'
-if [[ -f $CW/rehearse/promote-dry.json ]]; then
-  [[ $(jq -S '[.actions[] | [.path, .sha256]]' "$CW/vm-promote-dry.json") == "$(jq -S '[.actions[] | [.path, .sha256]]' "$CW/rehearse/promote-dry.json")" ]] ||
-    die 'VM 的 promote 计划与 rehearse 不同'
+# 2. upload, 3. promote
+if run_live "$CW/vm-now.json"; then
+  say '续跑：VM 已是本次的状态，不再上传和 promote'
+else
+  pub_rsync "$CW/upload" "$run_name" || die 'rsync 上传失败（可续跑）'
+  pub_ssh promote "$run_name" --dry-run > "$CW/vm-promote-dry.json" || die 'VM promote --dry-run 被拒（什么都没改）'
+  if [[ -f $CW/rehearse/promote-dry.json ]]; then
+    [[ $(jq -S '[.actions[] | [.path, .sha256]]' "$CW/vm-promote-dry.json") == "$(jq -S '[.actions[] | [.path, .sha256]]' "$CW/rehearse/promote-dry.json")" ]] ||
+      die 'VM 的 promote 计划与 rehearse 不同'
+  fi
+  set +e
+  pub_ssh promote "$run_name" --confirm "$VERSION" > "$CW/vm-promote.json" 2> "$CW/vm-promote.err"
+  rc=$?
+  set -e
+  cat "$CW/vm-promote.err" >&2
+  case $rc in
+    0) jq -r '.actions[] | "\(.action)\t\(.path)"' "$CW/vm-promote.json" ;;
+    1) die 'VM promote 被拒（什么都没改）' ;;
+    *) revert_vm "VM promote 失败 rc=$rc" ;;
+  esac
 fi
-set +e
-pub_ssh promote "$run_name" --confirm "$VERSION" > "$CW/vm-promote.json" 2> "$CW/vm-promote.err"
-rc=$?
-set -e
-cat "$CW/vm-promote.err" >&2
-case $rc in
-  0) jq -r '.actions[] | "\(.action)\t\(.path)"' "$CW/vm-promote.json" ;;
-  1) die 'VM promote 被拒（什么都没改）' ;;
-  *) revert_vm "VM promote 失败 rc=$rc" ;;
-esac
 
 # 4. public HTTPS post-check
 post=$CW/post
@@ -158,11 +167,8 @@ post_check > "$CW/post-check.txt" 2>&1 || { cat "$CW/post-check.txt"; revert_vm 
 cat "$CW/post-check.txt"
 
 # 5. mirror
-rm -rf "$MIRROR_ROOT/incoming/$run_name"
-mkdir -p "$MIRROR_ROOT/incoming" "$MIRROR/snapshots"
-cp -a "$CW/upload" "$MIRROR_ROOT/incoming/$run_name"
-pfc_at "$MIRROR_ROOT" promote "$run_name" --confirm "$VERSION" > "$CW/mirror-promote.json" ||
-  die '镜像目录 promote 失败：VM 已发布；修好后从 publish-vm 续跑（VM 侧字节相同会跳过）'
+mirror_promote || die '镜像目录 promote 失败：VM 已发布；修好后从 publish-vm 续跑（VM 侧字节相同会跳过）'
+mkdir -p "$MIRROR/snapshots"
 cp "$CW/vm-before.json" "$MIRROR/snapshots/$run_name.json"
 pub_ssh status --json --verify > "$CW/vm-after.json"
 pfc_at "$MIRROR_ROOT" status --json --verify > "$CW/mirror-after.json"
