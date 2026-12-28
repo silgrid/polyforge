@@ -8,17 +8,15 @@ import {
 } from '@polyforge/settings';
 import { checkLayout, initLayout } from '@polyforge/workspace';
 import { HUBS_ROUTES, HubRegistry, hubStarted, machineIDConflict, reinstallHub, WorkItemsCreatePath } from '@polyforge/hub/host';
-import { errorText, PfError } from '@polyforge/kernel';
-import { CreateWorkItemRequest } from '@polyforge/hub';
 import { ANALYSIS_ROUTES, registerAnalysis, REVIEW_ROUTES, registerReview, ENVS_ROUTES, deployForStep, recoverDeploys, registerEnvs, type EnvsContext } from '@polyforge/execution';
 import { TaskSlots } from '@polyforge/session/service';
-import { connect, activity, type Connection } from '@polyforge/execution';
+import { activity, checkCreate, connect, readyWrite, type Connection } from '@polyforge/execution';
 import { executionRoutes } from './routes.ts';
 import type { StationServices } from '../services.ts';
 import { Router } from '@polyforge/identity';
 import { stampSessionWriter } from '@polyforge/execution';
 import { httpTransport } from './hub-transport.ts';
-import { decode, wistatus, type Hub, type RoutePattern, type RouteRequest } from '@polyforge/contract/host';
+import type { Hub, RoutePattern } from '@polyforge/contract/host';
 import { listenStation, type StationServer } from '../faces/socket.ts';
 import { TokenRegistry } from '@polyforge/identity';
 import { HubEngine, NeedsOperatorError, type HostServices } from '@polyforge/hub/host';
@@ -94,13 +92,14 @@ class Station implements EngineHost {
 
   #register(): void {
     const r = this.router;
+    const filing = { connection: (profile: string) => this.#connection(this.#registry.resolve(profile)), log: (line: string) => this.#opts.log(line) };
     for (const row of HUBS_ROUTES) {
       const serve = row.handler({ registry: this.#registry, stampSessionWriter });
       const proxy = row.path === '/aihub/{path...}';
       r.registerRoute(row.method, row.path, row.scope, async req => {
-        if (req.method === 'POST' && '/' + req.params.path === WorkItemsCreatePath) await this.#checkCreate(req);
+        if (req.method === 'POST' && '/' + req.params.path === WorkItemsCreatePath) checkCreate(req, filing);
         const res = await serve(req);
-        if (proxy) this.#readyWrite(req, res);
+        if (proxy) readyWrite(req, res, filing);
         return res;
       });
     }
@@ -112,45 +111,6 @@ class Station implements EngineHost {
     registerEnvs(r, { context: (c) => this.#envsContext(c) });
     const view = this.#view();
     for (const row of ENGINE_ROUTES) r.registerRoute(row.method, row.path, row.scope, row.handler(view));
-  }
-
-  // The proxy keeps its own signing and forwarding path. Only the station knows which machine holds the project token.
-  async #checkCreate(req: RouteRequest) {
-    const actor = req.identity;
-    let input;
-    try { input = decode(CreateWorkItemRequest, Buffer.from(req.body).toString()); }
-    catch { throw new PfError('DAEMON-400', 'Invalid work item create body'); }
-    if (actor.kind !== 'butler') {
-      if (input?.source === wistatus.SourceButler || input?.status === wistatus.StatusReady) throw new PfError('DAEMON-403', 'A ticket is filed as a draft and gets ready by its review and submit');
-      return;
-    }
-    const { cell, project } = actor.claims;
-    if (!project || input?.project !== project || input.source !== wistatus.SourceButler) throw new PfError('DAEMON-403', 'Expected the butler’s own project and source');
-    const connection = this.#connection(this.#registry.resolve(cell));
-    if (!connection.projects.rows.has(project)) throw new PfError('DAEMON-403', 'Expected a mapped project');
-    if (input.status === wistatus.StatusReady) throw new PfError('DAEMON-403', 'A butler files drafts only');
-  }
-
-  /** A successful proxied write that made a ticket ready rechecks its project (or all mapped projects without one). */
-  #readyWrite(req: RouteRequest, res: { status: number; body?: Uint8Array }): void {
-    if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return;
-    if (res.status < 200 || res.status >= 300) return;
-    let body: unknown;
-    try { body = JSON.parse(Buffer.from(res.body ?? []).toString('utf8')); } catch { return; }
-    const answer = body && typeof body === 'object' ? body as { status?: unknown; project?: unknown } : undefined;
-    if (answer?.status !== 'ready') return;
-    const profile = req.identity.kind === 'user' ? req.identity.profile : req.identity.claims.cell;
-    let connection: Connection;
-    try { connection = this.#connection(this.#registry.resolve(profile === '' ? DefaultProfile : profile)); }
-    catch (error) { this.#opts.log(`daemon: ready check after proxy write: ${(error as Error).message}`); return; }
-    const rows = typeof answer.project === 'string' && answer.project !== ''
-      ? [connection.projects.rowFor(answer.project)] : [...connection.projects.rows.values()];
-    for (const row of rows) {
-      if (!row) continue;
-      try {
-        void Promise.resolve(row.driver.refresh()).catch(error => this.#opts.log(`daemon: ready check after proxy write: ${(error as Error).message}`));
-      } catch (error) { this.#opts.log(`daemon: ready check after proxy write: ${(error as Error).message}`); }
-    }
   }
 
   #envsContext(c: unknown): EnvsContext {
