@@ -1,10 +1,5 @@
 package core
 
-// cancel_note_test.go: an owner's cancel answer reaches the hub's
-// existing blocked→canceled door with its verbatim words: the reason and
-// the answered question ride the work_item_canceled event, the actor is
-// the authenticated caller, and a plain cancel keeps its empty body.
-
 import (
 	"encoding/json"
 	"testing"

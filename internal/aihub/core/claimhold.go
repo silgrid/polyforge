@@ -1,25 +1,13 @@
 package core
 
-// claimhold.go — the project-wide holds a claim meets besides its own
-// work item's state. They are judged inside the claim's transaction
-// (claimGate), so two hosts claiming at once see one snapshot and only one
-// of two conflicting work items starts; the ready queue's items view
-// answers the same judgement as held_by, so a host skips a held row
-// instead of meeting the refusal.
+// The project-wide holds a claim meets besides its own work item's state.
+// They are judged inside the claim's transaction, so of two hosts claiming
+// conflicting work items only one starts one; the ready queue answers the same
+// judgement as held_by, so a host skips a held row.
 //
-// Within one project, a ready work item is held when
-//   - a component of it is taken by a running, wrapping or paused one;
-//   - it is not foundational and a foundational one that is ready or in
-//     flight shares a component with it — unless that foundational one
-//     waits on it (blocks edges or a bound parent's children, through
-//     others too), which would hold both forever;
-//   - the project's running and wrapping work items reach its max_running.
-// A work item whose analysis wrote no components is held by the cap only.
-//
-// Before those, a ready work item runs on its executor's primary machine
-// only (executorHold): every other machine is held. A user with no primary
-// machine (none registered) holds nothing, so their work items go to any
-// host rather than never running.
+// Before them, only the executor's primary machine may claim (executorHold). A
+// user with no primary machine holds nothing: their work items go to any host
+// rather than never running.
 
 import (
 	"database/sql"
@@ -32,16 +20,13 @@ import (
 )
 
 const (
-	// ReasonClaimHeld refuses a claim one of the holds above stops
-	// (CORE-409); the detail is the row's held_by.
+	// ReasonClaimHeld's detail is the row's held_by.
 	ReasonClaimHeld = "CLAIM_HELD"
-	// DefaultProjectRunning and MaxProjectRunning bound projects.max_running
-	// (the column's default and CHECK agree).
+	// The max_running column's default and CHECK must agree with these.
 	DefaultProjectRunning = 8
 	MaxProjectRunning     = 1000
 )
 
-// holdQuerier is the read surface of *DB and *sql.Tx the holds need.
 type holdQuerier interface {
 	QueryRow(query string, args ...any) *sql.Row
 	Query(query string, args ...any) (*sql.Rows, error)
@@ -54,8 +39,6 @@ type holdRow struct {
 	bundled          bool
 }
 
-// holdView is one project's snapshot the holds read: its cap and every
-// work item that is ready or in flight.
 type holdView struct {
 	project    string
 	maxRunning int
@@ -107,7 +90,10 @@ func sharedComponent(a, b []string) string {
 }
 
 // heldBy answers why the ready work item id may not be claimed now ("" when
-// nothing holds it).
+// nothing does): max_running is reached, a component of it is taken, or a
+// foundational work item shares one and goes first — unless that one waits on
+// this one, which would hold both forever. One whose analysis wrote no
+// components is held by max_running only.
 func (v *holdView) heldBy(q holdQuerier, id string) (string, error) {
 	var self *holdRow
 	running := 0
@@ -156,9 +142,8 @@ func (v *holdView) heldBy(q holdQuerier, id string) (string, error) {
 	return "", nil
 }
 
-// waitsOn reports whether waiter waits on blocker through unfinished wait
-// edges, directly or through others (the relation and release predicate
-// of unfinishedBlockers).
+// waitsOn reports whether waiter waits on blocker, directly or through others;
+// the relation and release predicate must be unfinishedBlockers'.
 func waitsOn(q holdQuerier, waiter, blocker string) (bool, error) {
 	var hit bool
 	err := q.QueryRow(`WITH RECURSIVE up(id) AS (
@@ -171,8 +156,6 @@ func waitsOn(q holdQuerier, waiter, blocker string) (bool, error) {
 	return hit, err
 }
 
-// executorOf answers who executes a work item: its assignee, else the
-// user its claim_for names, else its reporter.
 func executorOf(reporter string, assignee *string, attrs map[string]any) string {
 	if assignee != nil && *assignee != "" {
 		return *assignee
@@ -183,10 +166,9 @@ func executorOf(reporter string, assignee *string, attrs map[string]any) string 
 	return reporter
 }
 
-// executorHold answers why machine may not claim a work item executor
-// executes ("" when it may): only the executor's primary machine claims.
-// The claim checks the machine's operator afterwards (resolveSessionMachine),
-// so naming another user's primary machine gains nothing.
+// executorHold answers why machine may not claim a work item executor executes
+// ("" when it may). The claim checks the machine's operator afterwards
+// (resolveSessionMachine), so naming another user's machine gains nothing.
 func executorHold(q holdQuerier, executor, machine string) (string, error) {
 	var name, primary string
 	err := q.QueryRow(`SELECT display_name, COALESCE(primary_machine_id,'') FROM users WHERE id=?1`, executor).Scan(&name, &primary)
@@ -199,8 +181,6 @@ func executorHold(q holdQuerier, executor, machine string) (string, error) {
 	return fmt.Sprintf("waits for the primary host %s of its executor %s (%s)", primary, name, executor), nil
 }
 
-// claimHold is the claim's hold check on its own snapshot: nil, or the
-// CLAIM_HELD refusal. machine is the machine_id the claim names.
 func claimHold(q holdQuerier, projectID, wiID, machine string) error {
 	var reporter, attrsText string
 	var assignee sql.NullString

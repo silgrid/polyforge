@@ -1,9 +1,7 @@
 package core
 
-// followups.go: the follow-up ledger. AIHub judges nothing here: a host
-// (a workflow's wrap step through its station, or a member) reports an
-// item, a person or a host's schedule claims it into a work item, a
-// person dismisses it. The (project, fingerprint) key makes a report of
+// The follow-up ledger. AIHub judges nothing here: a host or a member reports,
+// claims and dismisses items. The (project, fingerprint) key makes a report of
 // an item already in the ledger a new source of that row, so concurrent
 // reports of one item never make two rows.
 
@@ -19,21 +17,16 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// followupStepStatuses are the statuses in which a workflow step may
-// report an item: its work item is wrapping up.
 var followupStepStatuses = map[string]bool{api.StatusWrapping: true}
 
-// FollowupManager owns the followups and followup_sources tables.
 type FollowupManager struct{ db *DB }
 
-// NewFollowupManager answers the manager over db.
 func NewFollowupManager(db *DB) *FollowupManager { return &FollowupManager{db: db} }
 
-// FollowupFingerprint answers an item's identity within its project, by
-// the ledger's ordered rule: drop a leading list marker, lowercase, drop
-// leading f<N> labels and <project>#<seq> references, drop every character
-// that is not a letter, a digit or white space, and join the first eight
-// words with "-"; "" when no word remains. The order is part of the rule.
+// FollowupFingerprint answers an item's identity within its project ("" when no
+// word remains): the first eight words, without list marker, f<N> labels and
+// <project>#<seq> references. The order of the steps is part of the rule:
+// another order gives stored items another key.
 func FollowupFingerprint(text string) string {
 	s := fpListMarker.ReplaceAllString(text, "")
 	s = strings.ToLower(s)
@@ -60,8 +53,6 @@ var (
 	fpReference  = regexp.MustCompile(`^[a-z0-9._-]+#[0-9]+\pP*$`)
 )
 
-// followupText checks one field: its byte bound, one line unless
-// multiline (a newline and a tab are then allowed), no other control.
 func followupText(field, v string, maxBytes int, multiline bool) error {
 	if len(v) > maxBytes {
 		return Fail(api.ErrCoreBadInput, "", "%s is %d bytes; the bound is %d", field, len(v), maxBytes)
@@ -111,19 +102,17 @@ func checkFollowupAdd(req *api.FollowupAdd) (string, error) {
 	return fp, nil
 }
 
-// FollowupReporter names who reports: the user, and for a workflow step's
-// report through the machine face the signing machine, which must hold
-// the work item's session while it wraps up.
+// FollowupReporter names who reports. MachineID is the signing machine of a
+// workflow step's report; it must hold the work item's session as it wraps up.
 type FollowupReporter struct {
 	UserID    string
 	MachineID string
 	ViaStep   bool
 }
 
-// Add reports one item for work item wiID. A report of an item the
-// project's ledger has (by fingerprint, or the item Recurs names) adds
-// wiID as its source; a recurrence of an item whose claiming work item
-// finished puts it back to unclaimed.
+// Add reports one item for work item wiID. A report of an item the ledger has
+// (by fingerprint, or the one Recurs names) adds wiID as its source; a
+// recurrence of an item whose claiming work item finished unclaims it again.
 func (m *FollowupManager) Add(wiID string, who FollowupReporter, req api.FollowupAdd) (*api.FollowupAddResult, error) {
 	fp, err := checkFollowupAdd(&req)
 	if err != nil {
@@ -221,8 +210,8 @@ func (m *FollowupManager) Add(wiID string, who FollowupReporter, req api.Followu
 	return &api.FollowupAddResult{Followup: *f, Created: created, Linked: linked}, nil
 }
 
-// followupEffective is the effective state: a claim whose work item was
-// canceled or failed never became work.
+// followupEffective: a claim whose work item was canceled or failed never
+// became work, so the item reads unclaimed.
 const followupEffective = `CASE WHEN f.state='claimed' AND cw.status IN ('` + api.StatusCanceled + `','` + api.StatusFailed + `')
 	THEN 'unclaimed' ELSE f.state END`
 
@@ -263,7 +252,6 @@ func loadFollowup(q rowsQuerier, id string) (*api.Followup, error) {
 	return &list[0], nil
 }
 
-// attachSources fills each item's sources (oldest first) and occurrences.
 func attachSources(q rowsQuerier, list []api.Followup) error {
 	for i := range list {
 		rows, err := q.Query(`SELECT s.work_item_id, p.name||'#'||w.seq, s.note_id, s.step, s.machine_id, s.created_at
@@ -289,15 +277,13 @@ func attachSources(q rowsQuerier, list []api.Followup) error {
 	return nil
 }
 
-// FollowupFilter narrows a list: State "" or "all" for every state, Area
-// and Source ("" = any; Source is a work item id), a page of Limit after
-// the item After.
+// FollowupFilter: State "" and "all" are every state; Source is a work item id;
+// After is the id of the last item of the previous page.
 type FollowupFilter struct {
 	State, Area, Source, After string
 	Limit                      int
 }
 
-// List answers one page of the project's items, oldest first.
 func (m *FollowupManager) List(projectID string, f FollowupFilter) (*api.FollowupsList, error) {
 	where := []string{"f.project_id=?1"}
 	args := []any{projectID}
@@ -357,8 +343,8 @@ func (m *FollowupManager) List(projectID string, f FollowupFilter) (*api.Followu
 	return out, nil
 }
 
-// FollowupScope answers an item's project and the reporters of the work
-// items that reported it (the authorization inputs of a decision on it).
+// FollowupScope answers an item's project and the reporters of the work items
+// that reported it: the inputs of authorizing a decision on it.
 func (m *FollowupManager) FollowupScope(id string) (projectID string, reporters []string, err error) {
 	err = m.db.QueryRow(`SELECT project_id FROM followups WHERE id=?1`, id).Scan(&projectID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -382,8 +368,7 @@ func (m *FollowupManager) FollowupScope(id string) (projectID string, reporters 
 	return projectID, reporters, rows.Err()
 }
 
-// Claim marks the item claimed by work item wiRef of its project. A claim
-// by the same work item again changes nothing.
+// Claim by the same work item again changes nothing.
 func (m *FollowupManager) Claim(id, callerID, wiRef string) (*api.Followup, error) {
 	tx, err := m.db.Begin()
 	if err != nil {
@@ -411,9 +396,8 @@ func (m *FollowupManager) Claim(id, callerID, wiRef string) (*api.Followup, erro
 	return f, tx.Commit()
 }
 
-// claimFollowupsTx claims ids for wiID inside tx: each must be an item of
-// projectID that is unclaimed, or already claimed by wiID; one that is not
-// refuses them all.
+// claimFollowupsTx claims ids for wiID; one that is not claimable refuses them
+// all.
 func claimFollowupsTx(tx *sql.Tx, ids []string, projectID, wiID, callerID, now string) error {
 	if len(ids) > api.FollowupClaimsMax {
 		return Fail(api.ErrCoreBadInput, "", "%d follow-ups claimed at once; the bound is %d", len(ids), api.FollowupClaimsMax)
@@ -457,8 +441,7 @@ func claimFollowupsTx(tx *sql.Tx, ids []string, projectID, wiID, callerID, now s
 	return nil
 }
 
-// Dismiss marks an unclaimed item dismissed with the caller's reason; a
-// dismissed one answers as it stands.
+// Dismiss answers an already dismissed item as it stands.
 func (m *FollowupManager) Dismiss(id, callerID string, req api.FollowupDismiss) (*api.Followup, error) {
 	req.Reason = strings.TrimSpace(req.Reason)
 	if req.Reason == "" {

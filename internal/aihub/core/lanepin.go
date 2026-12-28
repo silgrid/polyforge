@@ -35,7 +35,6 @@ func checkLanePinTx(_ queryRower, bundle any, pin *api.LanePin) error {
 	return nil
 }
 
-// writeLanePinTx stores pin (nil clears it) on the work item.
 func writeLanePinTx(tx *sql.Tx, wiID string, pin *api.LanePin, now string) error {
 	var v any
 	if pin != nil {
@@ -46,7 +45,6 @@ func writeLanePinTx(tx *sql.Tx, wiID string, pin *api.LanePin, now string) error
 	return err
 }
 
-// parseLanePin decodes a stored lane_pin column (nil for NULL).
 func parseLanePin(raw sql.NullString) *api.LanePin {
 	if !raw.Valid || strings.TrimSpace(raw.String) == "" {
 		return nil
@@ -58,9 +56,8 @@ func parseLanePin(raw sql.NullString) *api.LanePin {
 	return &pin
 }
 
-// backfillLanePinTx writes pin on a work item's FIRST claim when it has
-// none (filed without one — not through a station); otherwise it writes
-// nothing. The pin is checked as a create's.
+// backfillLanePinTx writes pin on a work item's FIRST claim when it was filed
+// without one; otherwise it writes nothing.
 func backfillLanePinTx(tx *sql.Tx, wiID string, pin *api.LanePin, now string) error {
 	var bundle, current sql.NullString
 	var claims int

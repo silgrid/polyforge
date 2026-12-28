@@ -1,11 +1,5 @@
 package core
 
-// claimhold_test.go: the project-wide holds a claim meets — a component
-// taken by an in-flight work item, a foundational one going first, the
-// project's max_running — refuse the claim CLAIM_HELD inside its
-// transaction, and the ready queue's items view answers the same reason as
-// held_by.
-
 import (
 	"fmt"
 	"strings"
@@ -27,7 +21,6 @@ func newHoldEnv(t *testing.T) *holdEnv {
 	return &holdEnv{t: t, env: env, sm: sm, lm: lm}
 }
 
-// wi files an executable work item; with components, its analysis facts.
 func (h *holdEnv) wi(goal string, foundational bool, components ...string) string {
 	h.t.Helper()
 	id := mustCreateExecWI(h.t, h.env, goal, nil, "")
@@ -112,7 +105,6 @@ func TestClaimHoldComponentTakenByAnInFlightWorkItem(t *testing.T) {
 		t.Fatalf("a work item without components: %v", err)
 	}
 
-	// paused still holds its components; done releases them
 	if _, err := h.env.DB.Exec(`UPDATE work_items SET status='paused' WHERE id=?1`, a); err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +147,6 @@ func TestClaimHoldFoundationalGoesFirst(t *testing.T) {
 	if err := h.claim(blocker); err != nil {
 		t.Fatalf("the foundational one's blocker: %v", err)
 	}
-	// running, the foundational one keeps holding through its components
 	if _, err := h.env.DB.Exec(`DELETE FROM wi_dependencies WHERE blocked_wi_id=?1`, f); err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +183,6 @@ func TestClaimHoldMaxRunning(t *testing.T) {
 		t.Fatalf("held_by at the cap: %q", held[ids[2]])
 	}
 	wantHeld(t, h.claim(ids[2]), "max_running")
-	// wrapping still counts, paused does not
 	if _, err := h.env.DB.Exec(`UPDATE work_items SET status='wrapping' WHERE id=?1`, ids[0]); err != nil {
 		t.Fatal(err)
 	}

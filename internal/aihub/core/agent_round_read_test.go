@@ -1,9 +1,6 @@
 package core
 
-// agent_round_read_test.go: who reads a round of agent letters through the
-// conversation faces, what a letter's row shows its reader, and that the
-// chat's own faces neither list, mark nor take one. The rounds are written
-// raw: this is the read side alone.
+// The rounds are written raw: this is the read side alone.
 
 import (
 	"encoding/json"
@@ -14,8 +11,8 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// roundWorld is alice's session (machine m-a) writing bob, whose session
-// (m-b) answered, a third person, and the admin env.UserID.
+// roundWorld is alice's session (machine m-a) writing bob, whose session (m-b)
+// answered, and carol, a third person.
 type roundWorld struct {
 	*testEnv
 	alice, bob, carol string
@@ -82,8 +79,6 @@ func TestAgentRoundIsReadByItsTwoPeopleOnly(t *testing.T) {
 	}
 }
 
-// A butler's side is the person whose machine runs the ticket now; while it
-// does not run, the person the round names.
 func TestAgentRoundOfAButlerIsItsMachinesPersons(t *testing.T) {
 	w := newRoundWorld(t)
 	wi := mustCreateExecWI(t, w.testEnv, "a ticket with a butler", nil, "")
@@ -122,8 +117,6 @@ func TestAgentRoundOfAButlerIsItsMachinesPersons(t *testing.T) {
 	}
 }
 
-// A letter's row carries its agent's name as its reader may see it: a
-// private session's first words are its owner's alone.
 func TestAgentLetterShowsAPrivateSessionsFirstWordsToItsOwnerOnly(t *testing.T) {
 	w := newRoundWorld(t)
 	if got, want := w.names(t, w.alice), "alice/what alice typed first | bob/what bob typed first"; got != want {
@@ -149,15 +142,12 @@ func TestAgentLetterShowsAPrivateSessionsFirstWordsToItsOwnerOnly(t *testing.T) 
 	if got, want := w.names(t, w.bob), "alice/release | bob/what bob typed first"; got != want {
 		t.Fatalf("bob sees %q after alice named it, want %q", got, want)
 	}
-	// The session is gone from the directory: the letter stays readable.
 	w.exec(t, `DELETE FROM agents WHERE id='sa'`)
 	if got, want := w.names(t, w.bob), "alice/ | bob/what bob typed first"; got != want {
 		t.Fatalf("bob sees %q of an unknown session, want %q", got, want)
 	}
 }
 
-// The chat's faces leave a round out: no list, no unread count, no read
-// cursor, no send, and a person's message carries none of a letter's fields.
 func TestAgentRoundStaysOutOfTheChat(t *testing.T) {
 	w := newRoundWorld(t)
 	for _, c := range []struct {
@@ -202,8 +192,6 @@ func TestAgentRoundStaysOutOfTheChat(t *testing.T) {
 	}
 }
 
-// A person whose agents write letters finds only its chats in the list,
-// neither their number nor their unread count moved by the letters.
 func TestChatListLeavesOutAgents(t *testing.T) {
 	w := newRoundWorld(t)
 	direct, err := w.Admin.Send(w.alice, api.SendMessage{To: w.bob, Text: "hi"})
@@ -239,8 +227,6 @@ func TestChatListLeavesOutAgents(t *testing.T) {
 	}
 }
 
-// A person's message is bounded at 16 KiB, an alert's team message stays at
-// 4 KiB.
 func TestMessageBounds(t *testing.T) {
 	env := newEnv(t)
 	bob := groupUsers(t, env, "bob")[0]

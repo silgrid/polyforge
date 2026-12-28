@@ -2,12 +2,6 @@
 
 package core
 
-// cascade_tx_test.go — a ready work item whose `blocks` blocker failed or
-// was canceled can never start: the hub moves it to needs_owner, with a
-// comment naming the ways on, in the transaction that closed the blocker
-// (or that moved the dependent into ready). Only ready dependents move; a
-// done blocker releases; racing closes move a dependent once.
-
 import (
 	"encoding/json"
 	"strings"
@@ -26,7 +20,6 @@ func ctStatus(t *testing.T, env *testEnv, id string) string {
 	return wi.Status
 }
 
-// ctMoves answers the status_changed ready→needs_owner events of id.
 func ctMoves(t *testing.T, env *testEnv, id string) []Event {
 	t.Helper()
 	evs, err := env.WIs.Events(id)
@@ -98,7 +91,6 @@ func TestCascadeMovesReadyDependentsInTheClosingTransaction(t *testing.T) {
 		t.Fatalf("the comment must send a changed plan to pf file review, got %q", cs[0].Body)
 	}
 
-	// A failed session end cascades the same way.
 	b2 := mustCreateExecWI(t, env, "blocker two", nil, "")
 	d2 := mustCreateExecWI(t, env, "dependent two", nil, "")
 	ctDep(t, env, b2, d2)
@@ -111,7 +103,6 @@ func TestCascadeMovesReadyDependentsInTheClosingTransaction(t *testing.T) {
 		t.Fatalf("the comment names the failed blocker, got %+v", cs)
 	}
 
-	// A done blocker releases: nothing moves.
 	b3 := mustCreateExecWI(t, env, "blocker three", nil, "")
 	d3 := mustCreateExecWI(t, env, "dependent three", nil, "")
 	ctDep(t, env, b3, d3)
@@ -121,8 +112,6 @@ func TestCascadeMovesReadyDependentsInTheClosingTransaction(t *testing.T) {
 	}
 }
 
-// A work item moved into ready while a blocker cannot finish goes
-// straight back to needs_owner; removing the edge first lets it stay.
 func TestCascadeOnEnteringReady(t *testing.T) {
 	env := newEnv(t)
 	blocker := mustCreateExecWI(t, env, "blocker", nil, "")
@@ -150,8 +139,6 @@ func TestCascadeOnEnteringReady(t *testing.T) {
 	}
 }
 
-// Two hosts closing two blockers of one dependent at once move it once,
-// with one comment.
 func TestCascadeRacingClosesMoveOnce(t *testing.T) {
 	env, m := sessionEnv(t)
 	b1 := mustCreateExecWI(t, env, "blocker one", nil, "")

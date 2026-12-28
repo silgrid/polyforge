@@ -1,14 +1,5 @@
 package core
 
-// admin_delete_test.go — the project hard delete:
-// AdminManager.DeleteProject refuses every non-terminal status (409,
-// bundled AND bundle-less), and its full cascade over every project-owned
-// table (zero orphan references, PRAGMA foreign_key_check empty, the audit
-// row present, a sibling project untouched). The other refusals, the dry
-// run, the replay and the bare-repo removal are the server face's
-// (server/project_delete_test.go); DeletedWorkItemIDs is pinned here
-// because the startup replay consumes it.
-
 import (
 	"database/sql"
 	"errors"
@@ -19,7 +10,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// deleteEnv is one admin-delete fixture: two projects (alpha the
 // keeper, doomed the delete target) plus the admin-delete manager.
 func deleteEnv(t *testing.T) *testEnv {
 	t.Helper()
@@ -30,7 +20,6 @@ func deleteEnv(t *testing.T) *testEnv {
 	return env
 }
 
-// execWI files one bundled execution ticket in the given project.
 func execWI(t *testing.T, env *testEnv, project, goal string) string {
 	t.Helper()
 	wi, err := fileWI(env, CreateRequest{
@@ -42,9 +31,7 @@ func execWI(t *testing.T, env *testEnv, project, goal string) string {
 	return wi.ID
 }
 
-// driveTo drives a bundled execution ticket of the given project into a
-// non-terminal status through the real state machine: running is a
-// plain claim; paused/blocked add the session-end verdict.
+// driveTo drives a ticket through the real state machine, not raw SQL.
 func driveTo(t *testing.T, env *testEnv, project, goal, status string) string {
 	t.Helper()
 	id := execWI(t, env, project, goal)
@@ -65,18 +52,12 @@ func driveTo(t *testing.T, env *testEnv, project, goal, status string) string {
 	return id
 }
 
-// TestDeleteProjectNonTerminalBlocked: every non-terminal status —
-// queued, running, paused, blocked, each a bundled execution ticket,
-// plus a queued bundle-less registry ticket — blocks the delete with
-// CORE-409 listing EVERY offending slug, and nothing is deleted (no
-// work item, no project row, no audit row).
 func TestDeleteProjectNonTerminalBlocked(t *testing.T) {
 	env := deleteEnv(t)
 	queued := execWI(t, env, "doomed", "queued bundled ticket")
 	running := driveTo(t, env, "doomed", "running bundled ticket", api.StatusRunning)
 	paused := driveTo(t, env, "doomed", "paused bundled ticket", api.StatusPaused)
 	blocked := driveTo(t, env, "doomed", "blocked bundled ticket", api.StatusParked)
-	// The bundle-less door: a registry ticket without a bundle.
 	less, err := fileWI(env, CreateRequest{Project: "doomed", Goal: "queued registry ticket", Reporter: env.UserID})
 	if err != nil {
 		t.Fatalf("bundle-less create: %v", err)
@@ -89,7 +70,6 @@ func TestDeleteProjectNonTerminalBlocked(t *testing.T) {
 	if !errors.As(err, &ae) || ae.Detail == "" {
 		t.Fatalf("delete doomed: no detail")
 	}
-	// Every offending slug is listed, by seq.
 	for _, seq := range []int{1, 2, 3, 4, 5} {
 		if want := "doomed#" + strconv.Itoa(seq); !strings.Contains(ae.Detail, want) {
 			t.Fatalf("CORE-409 detail %q does not list %s", ae.Detail, want)
@@ -112,25 +92,15 @@ func TestDeleteProjectNonTerminalBlocked(t *testing.T) {
 	}
 }
 
-// TestDeleteProjectFullCascade: a delete that passes the checks removes
-// every project-owned row — the project (incl. its repos JSON), work
-// items (parent and child in one statement), events, dependency edges,
-// memories with their FTS rows, memberships, the revoked scoped key —
-// leaves zero orphan references (PRAGMA foreign_key_check empty),
-// writes exactly one audit row, and touches nothing of the sibling
-// project. Every check is asserted non-vacuously: the pre-delete
-// counts prove the rows existed.
 func TestDeleteProjectFullCascade(t *testing.T) {
 	env := deleteEnv(t)
 	doomedID := projectIDOfTest(t, env, "doomed")
-	// An unscoped key of the keeper project's admin: the cascade must
-	// not touch it (only project-scoped rows go).
+	// Only project-scoped rows go: this unscoped key must survive.
 	unscoped, err := env.Admin.CreateAPIKey(env.UserID, "unscoped keeper key", "")
 	if err != nil {
 		t.Fatalf("mint unscoped key: %v", err)
 	}
 	parent := driveTo(t, env, "doomed", "cascade terminal bundled ticket", api.StatusDone)
-	// A bundle-less terminal ticket.
 	less, err := fileWI(env, CreateRequest{Project: "doomed", Goal: "cascade terminal registry ticket", Reporter: env.UserID})
 	if err != nil {
 		t.Fatalf("bundle-less create: %v", err)
@@ -138,10 +108,8 @@ func TestDeleteProjectFullCascade(t *testing.T) {
 	if _, err := env.WIs.Wrap(less.ID, env.UserID, api.WrapRequest{}); err != nil {
 		t.Fatalf("wrap bundle-less: %v", err)
 	}
-	// A child of the terminal registry ticket (a parent must be a
-	// registry ticket): the one-statement work_items delete must take
-	// parent and child together (the parent_id self-reference inside
-	// the deleted set).
+	// A parent must be a registry ticket. Parent and child exercise the
+	// parent_id self-reference inside the deleted set.
 	child, err := fileWI(env, CreateRequest{Project: "doomed", Goal: "cascade child", Reporter: env.UserID,
 		ParentID: strPtrTest(less.ID), BundleName: strPtrTest("demo-bundle")})
 	if err != nil {
@@ -150,9 +118,8 @@ func TestDeleteProjectFullCascade(t *testing.T) {
 	if _, err := env.WIs.Cancel(child.ID, env.UserID, api.CancelRequest{}); err != nil {
 		t.Fatalf("child cancel: %v", err)
 	}
-	// A memory row + its FTS row (raw SQL: the memory store imports core,
-	// so its Create cannot run from a core test; the row shape is the
-	// store's own INSERT).
+	// Raw SQL: the memory store imports core, so its Create cannot run from a
+	// core test; the row shape is the store's own INSERT.
 	memID := "mem_cascade"
 	now := Now()
 	if _, err := env.DB.Exec(`INSERT INTO memories(id, project_id, owner_user_id, work_item_id, type, title, visibility,
@@ -164,7 +131,6 @@ func TestDeleteProjectFullCascade(t *testing.T) {
 	if _, err := env.DB.Exec(`INSERT INTO memory_fts(mem_id, body) VALUES (?1,'cascade memory body')`, memID); err != nil {
 		t.Fatalf("memory fts row: %v", err)
 	}
-	// A dependency edge, a membership, and a revoked scoped key.
 	if err := env.WIs.AddDependency(parent, child.ID, "blocks"); err != nil {
 		t.Fatalf("dependency edge: %v", err)
 	}
@@ -178,13 +144,10 @@ func TestDeleteProjectFullCascade(t *testing.T) {
 	if err := env.Admin.RevokeAPIKey(revoked.Token.ID); err != nil {
 		t.Fatalf("revoke scoped key: %v", err)
 	}
-	// The doomed project's repos JSON (the registration the cascade
-	// must take with the row).
 	if _, err := env.DB.Exec(`UPDATE projects SET repos='[{"name":"doomed-src","url":"https://example.invalid/doomed.git"}]' WHERE id=?`, doomedID); err != nil {
 		t.Fatalf("repos json: %v", err)
 	}
-	// Non-vacuous preconditions: every table the cascade must empty
-	// carries rows.
+	// Every table the cascade must empty carries rows beforehand.
 	for _, check := range []struct {
 		name, q string
 		args    []any
@@ -229,12 +192,9 @@ func TestDeleteProjectFullCascade(t *testing.T) {
 			t.Fatalf("the cascade left %s: %d remain", check.name, n)
 		}
 	}
-	// Zero orphan references anywhere: foreign_key_check answers no rows.
 	if err := env.DB.QueryRow(`PRAGMA foreign_key_check`).Scan(new(int)); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("foreign_key_check is not clean: %v", err)
 	}
-	// Exactly one audit row, recording actor, project id and name, and
-	// every deleted work-item id.
 	if n := countOf(t, env, `SELECT COUNT(*) FROM admin_audit`); n != 1 {
 		t.Fatalf("admin_audit rows after one delete: %d, want 1", n)
 	}
@@ -250,7 +210,6 @@ func TestDeleteProjectFullCascade(t *testing.T) {
 			t.Fatalf("audit wi_ids %q does not carry the deleted id %q", blob, id)
 		}
 	}
-	// DeletedWorkItemIDs answers the union of the recorded ids.
 	ids, err := env.Admin.DeletedWorkItemIDs()
 	if err != nil {
 		t.Fatalf("DeletedWorkItemIDs: %v", err)
@@ -258,8 +217,6 @@ func TestDeleteProjectFullCascade(t *testing.T) {
 	if len(ids) != 3 {
 		t.Fatalf("DeletedWorkItemIDs: %v, want the 3 deleted ids", ids)
 	}
-	// The sibling project is untouched (no over-deletion): its rows and
-	// the unscoped admin key survive.
 	if n := countOf(t, env, `SELECT COUNT(*) FROM projects WHERE name='alpha'`); n != 1 {
 		t.Fatalf("the cascade deleted the sibling project: %d remain", n)
 	}
@@ -268,13 +225,8 @@ func TestDeleteProjectFullCascade(t *testing.T) {
 	}
 }
 
-// TestDeleteProjectCascadesComments: a work
-// item's comment thread belongs to the work item (wi_comments references
-// work_items), so a delete that passes the checks takes it along — a
-// comment and a reply to it on a terminal ticket — instead of failing the
-// transaction on the foreign key (the CORE-500 "FOREIGN KEY constraint
-// failed" a live comparison once met after an AddComment). The
-// sibling project's thread stays.
+// A comment and a reply to it: without the cascade the delete dies on the
+// foreign key.
 func TestDeleteProjectCascadesComments(t *testing.T) {
 	env := deleteEnv(t)
 	wi := driveTo(t, env, "doomed", "commented terminal ticket", api.StatusDone)
@@ -306,9 +258,6 @@ func TestDeleteProjectCascadesComments(t *testing.T) {
 	}
 }
 
-// TestDeleteProjectWithButlerFiledTickets: a butler's create records its
-// idempotency key against the project and the work item; the delete the dry
-// run promises takes those records along and leaves another project's.
 func TestDeleteProjectWithButlerFiledTickets(t *testing.T) {
 	env := deleteEnv(t)
 	doomedID := projectIDOfTest(t, env, "doomed")
@@ -335,8 +284,6 @@ func TestDeleteProjectWithButlerFiledTickets(t *testing.T) {
 	}
 }
 
-// projectIDOfTest answers a project's id by name (the testEnv's own
-// Project is alpha's).
 func projectIDOfTest(t *testing.T, env *testEnv, name string) string {
 	t.Helper()
 	var id string
@@ -346,7 +293,6 @@ func projectIDOfTest(t *testing.T, env *testEnv, name string) string {
 	return id
 }
 
-// countOf answers one scalar query.
 func countOf(t *testing.T, env *testEnv, q string, args ...any) int {
 	t.Helper()
 	var n int

@@ -1,9 +1,5 @@
 package core
 
-// holder_operator_test.go — the holder of a work item is
-// the machine on its latest session_claimed/session_attached event and
-// that machine row's CURRENT operator, with no liveness test.
-
 import (
 	"encoding/json"
 	"strings"
@@ -12,8 +8,8 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// holderEvent appends a claim/attach event recording machine (a nil
-// machine records JSON null, as a claim naming no owned machine does).
+// holderEvent: a nil machine records JSON null, as a claim naming no owned
+// machine does.
 func holderEvent(t *testing.T, env *testEnv, wiID, typ string, machine any) {
 	t.Helper()
 	if _, err := env.DB.Exec(`INSERT INTO wi_events(work_item_id, created_at, actor, event_type, payload)
@@ -40,30 +36,23 @@ func TestHolderMachineResolution(t *testing.T) {
 	seedMachineRow(t, env, "m-b", env.UserIDB, "")
 	seedMachineRow(t, env, "m-none", "", "")
 
-	// No claim/attach event: no holder.
 	none := mustCreateExecWI(t, env, "holder none", nil, "")
 	wantHolder(t, env, none, "", "")
 
-	// The latest claim names the machine and its operator; a later attach
-	// moves the holder.
 	moved := mustCreateExecWI(t, env, "holder moved", nil, "")
 	holderEvent(t, env, moved, "session_claimed", "m-a")
 	wantHolder(t, env, moved, "m-a", env.UserID)
 	holderEvent(t, env, moved, "session_attached", "m-b")
 	wantHolder(t, env, moved, "m-b", env.UserIDB)
 
-	// A machine row with no operator: no holder.
 	noOp := mustCreateExecWI(t, env, "holder no operator", nil, "")
 	holderEvent(t, env, noOp, "session_claimed", "m-none")
 	wantHolder(t, env, noOp, "", "")
 
-	// A machine with no row at all: no holder.
 	noRow := mustCreateExecWI(t, env, "holder no row", nil, "")
 	holderEvent(t, env, noRow, "session_claimed", "m-gone")
 	wantHolder(t, env, noRow, "", "")
 
-	// The latest event recorded no machine (NULL or empty): no holder,
-	// even though an earlier claim named one.
 	for _, empty := range []any{nil, ""} {
 		cleared := mustCreateExecWI(t, env, "holder cleared", nil, "")
 		holderEvent(t, env, cleared, "session_claimed", "m-a")
@@ -71,7 +60,6 @@ func TestHolderMachineResolution(t *testing.T) {
 		wantHolder(t, env, cleared, "", "")
 	}
 
-	// An operator handover on the same machine row moves the right.
 	if _, err := env.DB.Exec(`UPDATE machines SET operator_id=?2 WHERE id=?1`, "m-a", env.UserIDB); err != nil {
 		t.Fatal(err)
 	}
@@ -79,15 +67,16 @@ func TestHolderMachineResolution(t *testing.T) {
 	holderEvent(t, env, handed, "session_claimed", "m-a")
 	wantHolder(t, env, handed, "m-a", env.UserIDB)
 
-	// A long-silent machine keeps its operator's right (no liveness test).
+	// There is no liveness test: a long-silent machine keeps its operator's
+	// right.
 	if _, err := env.DB.Exec(`UPDATE machines SET last_heartbeat_at='2000-01-01T00:00:00Z' WHERE id='m-a'`); err != nil {
 		t.Fatal(err)
 	}
 	wantHolder(t, env, handed, "m-a", env.UserIDB)
 }
 
-// blockedHeld claims a fresh work item on m1 and closes it blocked, with
-// head as the blocked seal when it is not empty.
+// blockedHeld claims a fresh work item on m1 and closes it blocked, with head
+// as the seal when it is not empty.
 func blockedHeld(t *testing.T, env *testEnv, m *SessionManager, goal, head string) string {
 	t.Helper()
 	id := mustCreateExecWI(t, env, goal, nil, "")
@@ -113,8 +102,6 @@ func TestHolderBasisRidesOnlyTheSoleBasisEvents(t *testing.T) {
 	env, m := sessionEnv(t)
 	holder := api.ResumeParkedRequest{To: api.StatusReady, Basis: api.BasisHolderOperator, MachineID: "m1"}
 
-	// Sole-basis resume: basis + machine_id beside from/to; the seal's
-	// abandoned event keeps exactly its head and machine.
 	sealed := blockedHeld(t, env, m, "sole basis resume", "abc123")
 	opts := holder
 	opts.AcceptLostWork = true
@@ -132,7 +119,7 @@ func TestHolderBasisRidesOnlyTheSoleBasisEvents(t *testing.T) {
 		t.Fatalf("parked_seal_abandoned must keep its shape: %v", ab)
 	}
 
-	// An unset basis (an existing basis admitted the caller): today's shape.
+	// An unset basis: an existing one admitted the caller.
 	plain := blockedHeld(t, env, m, "existing basis resume", "")
 	if _, err := env.WIs.ResumeParked(plain, env.UserID, api.ResumeParkedRequest{To: api.StatusReady}); err != nil {
 		t.Fatalf("plain resume: %v", err)
@@ -141,7 +128,6 @@ func TestHolderBasisRidesOnlyTheSoleBasisEvents(t *testing.T) {
 		t.Fatalf("an existing basis keeps from/to only: %v", p)
 	}
 
-	// Sole-basis cancel: basis + machine_id beside the owner's words.
 	canceled := blockedHeld(t, env, m, "sole basis cancel", "")
 	if _, err := env.WIs.Cancel(canceled, env.UserIDB, api.CancelRequest{Reason: "stop",
 		QuestionID: "q1", Basis: api.BasisHolderOperator, MachineID: "m1"}); err != nil {
@@ -162,9 +148,8 @@ func TestHolderBasisRidesOnlyTheSoleBasisEvents(t *testing.T) {
 	}
 }
 
-// A holder-basis cancel is blocked-only inside the transaction: the server
-// gate read the status outside it, so a WI a concurrent resume already moved
-// to queued is refused with CORE-409, keeps its status and gets no event.
+// The server gate reads the status outside the transaction, so a concurrent
+// resume can move the work item between the two.
 func TestHolderBasisCancelRefusesAnUnblockedWorkItem(t *testing.T) {
 	env, m := sessionEnv(t)
 	id := blockedHeld(t, env, m, "resumed under the holder's cancel", "")

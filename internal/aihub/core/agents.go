@@ -1,7 +1,7 @@
 package core
 
-// agents.go: the agent directory — the sessions each host reports, and
-// the butlers of the running tickets, which the work items themselves name.
+// The agent directory: the sessions each host reports, and the butlers of the
+// running tickets, which come from the work items themselves.
 
 import (
 	"database/sql"
@@ -14,10 +14,8 @@ import (
 	"github.com/silgrid/polyforge/internal/common/secretpat"
 )
 
-// agentNameSQL is the name the user ?1 may see of the agent whose address
-// is the column addr: a session's given name, or the head of its first
-// message when the session is public or the user's own; a butler's ticket.
-// Empty when there is none to show.
+// agentNameSQL is the name the user ?1 may see of the agent addr. The head of a
+// session's first message shows only when it is public or the user's own.
 func agentNameSQL(addr string) string {
 	return `COALESCE(
 		(SELECT CASE WHEN a.name<>'' THEN a.name WHEN a.public=1 OR am.operator_id=?1 THEN a.auto_name ELSE '' END
@@ -44,31 +42,26 @@ func agentHostSQL(addr string) string {
 			AND hw.status IN ('running','wrapping')))`
 }
 
-// agentGoneSQL is 1 when addr can take no more letters: nobody (NULL), a
-// closed or unknown session, a finished or deleted ticket's butler. A ticket
-// that only stands still keeps its butler.
+// agentGoneSQL is 1 when addr can take no more letters; a NULL addr counts. A
+// ticket that only stands still keeps its butler.
 func agentGoneSQL(addr string) string {
 	return `(CASE WHEN ` + addr + ` LIKE 'agent:%' THEN NOT EXISTS (SELECT 1 FROM agents ga WHERE ga.id=substr(` + addr + `,7) AND ga.closed_at IS NULL)
 		WHEN ` + addr + ` LIKE 'butler:%' THEN NOT EXISTS (SELECT 1 FROM work_items gw WHERE gw.id=substr(` + addr + `,8) AND gw.status NOT IN ` + terminalSQL + `)
 		ELSE 1 END)`
 }
 
-// machineName is a machine's name, its id without the m- prefix. ListAgents
-// says the same in SQL, to search by it.
+// machineName must agree with ListAgents' SQL, which searches by it.
 func machineName(id string) string { return strings.TrimPrefix(id, "m-") }
 
-// sharedProjectsSQL selects the ids in the JSON array projects that both
-// the users a and b are members of.
 func sharedProjectsSQL(projects, a, b string) string {
 	return `SELECT sj.value FROM json_each(` + projects + `) sj
 		JOIN project_members sa ON sa.project_id=sj.value AND sa.user_id=` + a + `
 		JOIN project_members sb ON sb.project_id=sj.value AND sb.user_id=` + b
 }
 
-// ReportAgents replaces what the directory holds of machineID's sessions
-// with the report: a session missing from it is closed, one registered on
-// another machine of the same operator moves here, and one on another
-// person's machine is refused by itself. operatorID is the machine's.
+// ReportAgents replaces what the directory holds of machineID's sessions: one
+// missing from the report is closed, one registered on another machine of the
+// same operator moves here, one on another person's machine is refused alone.
 func (m *AdminManager) ReportAgents(machineID, operatorID string, req api.AgentsReport) (*api.AgentsReported, error) {
 	active := make([]string, len(req.Agents))
 	for i, a := range req.Agents {
@@ -79,7 +72,6 @@ func (m *AdminManager) ReportAgents(machineID, operatorID string, req api.Agents
 		if err != nil {
 			return nil, Fail(api.ErrCoreBadInput, "", "agent %s: last_active_at %q is not RFC3339", a.ID, a.LastActiveAt)
 		}
-		// UTC, as the column sorts and pages as text.
 		active[i] = at.UTC().Format(time.RFC3339Nano)
 	}
 	tx, err := m.db.Begin()
@@ -129,12 +121,11 @@ func (m *AdminManager) ReportAgents(machineID, operatorID string, req api.Agents
 	return out, tx.Commit()
 }
 
-// AgentFilter narrows ListAgents; the zero value is everything open.
 type AgentFilter struct {
-	Project    string // name or id
-	Machine    string // on this machine
+	Project    string
+	Machine    string
 	NotMachine string // on any other machine
-	WorkItem   string // id or <project>#<seq>: this ticket's butler alone
+	WorkItem   string
 	Q          string // one word in the agent's, machine's, owner's or a project's name
 	Closed     bool   // closed sessions too
 	Scope      string // the project id the caller's key is scoped to: nothing outside it
@@ -142,8 +133,6 @@ type AgentFilter struct {
 	After      string // the previous page's NextCursor
 }
 
-// ListAgents answers one page of the directory as userID may see it (the
-// rule is api.AgentsList's), the most recently active first.
 func (m *AdminManager) ListAgents(userID string, f AgentFilter) (*api.AgentsList, error) {
 	limit := pageSize(f.Limit)
 	at, address, ok := strings.Cut(f.After, ",")
@@ -202,7 +191,6 @@ func (m *AdminManager) ListAgents(userID string, f AgentFilter) (*api.AgentsList
 	return out, rows.Err()
 }
 
-// pageSize bounds a caller's ?limit= as Page does.
 func pageSize(limit int) int {
 	if limit <= 0 {
 		return defaultPageSize

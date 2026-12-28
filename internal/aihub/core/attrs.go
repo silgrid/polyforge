@@ -1,33 +1,12 @@
 package core
 
-// attrs.go: the generic attrs write and filter (workflow contract 1,
-// design §3.4). aihub keeps no lane's business rules: a lane
-// keeps its own record in one top-level attrs key and its own scripts
-// judge what goes in it; aihub only
+// The generic attrs write and filter. aihub keeps no lane's business rules: a
+// lane keeps its record in one top-level attrs key, and its own scripts judge
+// what goes in it.
 //
-//   - writes one top-level key whole (WriteAttr: PATCH
-//     /work-items/{id}/attrs), on a work item of any status — a terminal one
-//     included, whose record a later lane moves on — fenced by the caller's
-//     optional `if` conditions (compare-and-swap: every named attrs path
-//     must hold the named JSON value, an absent path reading as null, or
-//     the write is CORE-409 ATTRS_IF_MISMATCH and nothing is written), and
-//     records one attrs_written event per write carrying the key, the
-//     machine that signed the request (for current_step the value too)
-//     and, when the write carries out the owner's word, that owner
-//     message (copied, never read);
-//   - filters a list on attrs paths (ParseAttrFilters: GET
-//     /work-items?attr=<path>:<value>, repeatable; the attr at the path is
-//     that string).
-//
-// The reserved keys (checkAttrs) are refused here as at create, save
-// current_step from the machine holding the work item's session
-// (checkCurrentStep): the daemon's own progress mark, never a step's.
-//
-// Reachability: server.go serves WriteAttr as a signed machine route only.
-// A step agent cannot reach it directly — a step process holds no aihub
-// key and no machine key; it reaches it only through the daemon proxy
-// (`pf step hub attrs`, a write recorded pending that the daemon makes
-// when the step round hands off done, the key on the step's whitelist).
+// A step agent cannot reach WriteAttr directly: it holds no aihub key and no
+// machine key. It goes through the station (`pf step hub attrs`), for the keys
+// on its step's whitelist.
 
 import (
 	"database/sql"
@@ -43,20 +22,18 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// AttrKeyPattern is the shape of a top-level attrs key WriteAttr writes,
-// and AttrPathPattern the shape of an attrs path (`if` and the list
-// filter): dot-separated segments of lower-case letters, digits and _.
 var (
 	AttrKeyPattern  = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 	AttrPathPattern = regexp.MustCompile(`^[a-z0-9_]+(\.[a-z0-9_]+)*$`)
 )
 
-// ReasonAttrsIfMismatch is the stable reason of a write whose `if`
-// conditions do not hold (CORE-409).
 const ReasonAttrsIfMismatch = "ATTRS_IF_MISMATCH"
 
-// WriteAttr writes one top-level attrs key of the work item (see the file
-// comment) and answers the work item. A null value deletes the key.
+// WriteAttr writes one top-level attrs key whole, on a work item of any status:
+// a later lane moves a finished one's record on. It is a compare-and-swap on
+// the caller's `if` paths, an absent path reading as null. A null value deletes
+// the key. The reserved keys are refused here as at create, save the ones
+// checkCurrentStep and checkClaimFor admit.
 func (m *WIManager) WriteAttr(idOrSlug string, req api.AttrsWriteRequest, actor, machine string) (*WIView, error) {
 	if !AttrKeyPattern.MatchString(req.Key) {
 		return nil, Fail(api.ErrCoreBadInput, "", "key %q is not an attrs key (%s)", req.Key, AttrKeyPattern)
@@ -146,8 +123,8 @@ func (m *WIManager) WriteAttr(idOrSlug string, req api.AttrsWriteRequest, actor,
 		return nil, err
 	}
 	now := Now()
-	// The step mark is progress, not an edit: updated_at (a content
-	// write's compare-and-set) stays.
+	// The step mark is progress, not an edit: updated_at (a content write's
+	// compare-and-set) stays.
 	if stepMark {
 		if _, err := tx.Exec(`UPDATE work_items SET attrs=?1 WHERE id=?2`, string(blob), id); err != nil {
 			return nil, err
@@ -173,11 +150,9 @@ func (m *WIManager) WriteAttr(idOrSlug string, req api.AttrsWriteRequest, actor,
 	return m.load(id)
 }
 
-// checkCurrentStep admits a current_step write: the work item is held
-// (running, paused or wrapping) by a session on the signing machine, and
-// the value is null or {"step","since","machine","last"?} naming that
-// machine, last {"step","outcome","ended_at"} with outcome one of
-// api.StepOutcomes.
+// checkCurrentStep admits a current_step write only from the machine whose
+// session holds the work item: null, or {"step","since","machine","last"?}
+// naming that machine, last being {"step","outcome","ended_at"}.
 func checkCurrentStep(tx *sql.Tx, id, status, machine string, value any) error {
 	var held sql.NullString
 	if err := tx.QueryRow(`SELECT session_machine FROM work_items WHERE id=?1 AND session_hash IS NOT NULL`, id).Scan(&held); err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -221,11 +196,9 @@ func checkCurrentStep(tx *sql.Tx, id, status, machine string, value any) error {
 	return nil
 }
 
-// checkClaimFor admits a claim_for write: the work item is in
-// preparation (draft, needs_owner or ready), and the value is null or
-// {"user","reason"} naming an existing user and a "fixes:<culprit>"
-// reason. Which step may write it is the station's to judge (one whose
-// lane lists the key in that step's hub.attrs).
+// checkClaimFor admits a claim_for write on a work item in preparation: null,
+// or {"user","reason"} with a "fixes:<culprit>" reason. Which step may write it
+// is the station's to judge.
 func checkClaimFor(tx *sql.Tx, status string, value any) error {
 	if !isPrepStatus(status) {
 		return Fail(api.ErrCoreConflict, "EXECUTION_STATE_REJECTED",
@@ -251,8 +224,6 @@ func checkClaimFor(tx *sql.Tx, status string, value any) error {
 	return nil
 }
 
-// attrAt answers the value at a dot path of attrs (nil when any segment is
-// absent or its parent is no object).
 func attrAt(attrs map[string]any, path string) any {
 	var cur any = attrs
 	for _, seg := range strings.Split(path, ".") {
@@ -265,15 +236,12 @@ func attrAt(attrs map[string]any, path string) any {
 	return cur
 }
 
-// AttrMatch is one list filter on attrs: the attr at Path is the string
-// Value.
 type AttrMatch struct {
 	Path, Value string
 }
 
-// ParseAttrFilters reads the list's `attr` parameters, each
-// `<path>:<value>` (the path's shape is AttrPathPattern; the value is the
-// rest, the empty string included).
+// ParseAttrFilters reads `<path>:<value>` parameters; the value is the rest,
+// the empty string included.
 func ParseAttrFilters(raw []string) ([]AttrMatch, error) {
 	var out []AttrMatch
 	for _, r := range raw {
@@ -286,8 +254,7 @@ func ParseAttrFilters(raw []string) ([]AttrMatch, error) {
 	return out, nil
 }
 
-// jsonPath renders an attrs path as SQLite's JSON path, each segment
-// quoted (a segment may start with a digit).
+// jsonPath quotes each segment, as one may start with a digit.
 func jsonPath(path string) string {
 	return `$."` + strings.ReplaceAll(path, ".", `"."`) + `"`
 }

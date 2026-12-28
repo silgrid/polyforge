@@ -1,12 +1,5 @@
 package core
 
-// claimowner_test.go: a work item runs on its executor's primary host —
-// the executor is its assignee, else the user its claim_for names, else its
-// reporter; the primary host is the first machine that user registered,
-// until they name another. Every other machine's claim is refused
-// CLAIM_HELD, and the ready queue's items view asked for that machine says
-// why as held_by. A user with no registered machine holds nothing.
-
 import (
 	"encoding/json"
 	"fmt"
@@ -16,7 +9,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// ownerRegister registers machine for user through the heartbeat path.
 func ownerRegister(t *testing.T, env *testEnv, user, machine string) {
 	t.Helper()
 	if _, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{MachineID: machine, PublicKey: "pk-" + machine, Role: api.MachineRoleRunner},
@@ -78,7 +70,6 @@ func TestClaimOwnerEachUsersWorkItemsRunOnTheirOwnHost(t *testing.T) {
 	wantHeld(t, ownerClaim(h, mine, env.UserIDB, "m-second"), "m-root")
 	wantHeld(t, ownerClaim(h, mine, env.UserID, ""), "m-root")
 
-	// a new executor moves it to their host
 	reassign := func(id string, user any) error {
 		raw, _ := json.Marshal(user)
 		_, err := env.WIs.Patch(id, map[string]json.RawMessage{"assignee": raw}, env.UserID)
@@ -120,7 +111,6 @@ func TestClaimOwnerOneUserTwoHostsFirstRegisteredClaims(t *testing.T) {
 		t.Fatalf("the first host: %v", err)
 	}
 
-	// naming another primary host moves the rest there
 	if err := env.Admin.SetPrimaryMachine(env.UserIDB, "m-later"); err == nil {
 		t.Fatal("another operator named the machine primary")
 	}
@@ -165,7 +155,6 @@ func TestClaimOwnerOfflinePrimaryWaitsAndClaimForPicksTheExecutor(t *testing.T) 
 		t.Fatalf("claim_for's host: %v", err)
 	}
 
-	// a user who registered no machine holds nothing
 	if _, err := env.DB.Exec(`UPDATE users SET primary_machine_id=NULL WHERE id=?1`, env.UserID); err != nil {
 		t.Fatal(err)
 	}
