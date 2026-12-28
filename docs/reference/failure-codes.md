@@ -60,9 +60,9 @@ are not re-run, and work published after the last push is lost.
 
 A parked work item has these exits: `pf answer <id> --text "<words>"`
 (another round, the step reading your words) or `pf cancel <id>`
-(abandon). `pf wrap` does not apply to a parked work
-item with a bundle — there is no completed run to wrap, and the daemon
-refuses with DAEMON-409.
+(abandon). When its work is done all the same, `pf wrap <id>` closes it as
+`done` at AIHub, unless this host holds its run: the daemon refuses that one
+with DAEMON-409 until it is answered.
 
 ## The other human moves
 

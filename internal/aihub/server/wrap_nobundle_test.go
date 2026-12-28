@@ -148,6 +148,40 @@ func TestHubWrapRefusesExecutionAndHeldWorkItems(t *testing.T) {
 	}
 }
 
+func TestHubWrapClosesAParkedExecutionTicket(t *testing.T) {
+	e := newSrvEnv(t)
+	var rootID string
+	if err := e.db.QueryRow(`SELECT id FROM users WHERE email='root@example.com'`).Scan(&rootID); err != nil {
+		t.Fatal(err)
+	}
+	id := createExecWIOverHTTP(t, e, "work landed, host gone")
+	next := createExecWIOverHTTP(t, e, "waits for it")
+	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+next+"/dependencies", e.key,
+		map[string]any{"blocking_wi_id": id, "kind": "blocks"}, nil); code != 201 && code != 200 {
+		t.Fatalf("dependency: %d %s", code, raw)
+	}
+	secret := strings.Repeat("p", 32)
+	if code, raw, _ := sessClaim(t, e, id, secret, "k-parked"); code != 200 {
+		t.Fatalf("claim: %d %s", code, raw)
+	}
+	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/session-end", e.key,
+		map[string]any{"session_id": secret, "status": api.StatusParked, "note": "parked:env: disk full"}, nil); code != 200 {
+		t.Fatalf("park: %d %s", code, raw)
+	}
+	var got wrappedWI
+	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/wrap", e.key,
+		map[string]any{"note": "merged by hand"}, &got); code != 200 || got.Status != api.StatusDone || got.ClosedAt == nil || *got.ClosedAt == "" {
+		t.Fatalf("wrap of a parked execution ticket: %d %s", code, raw)
+	}
+	if ev := closedEvents(t, e, id); len(ev) != 1 || ev[0]["note"] != "merged by hand" || ev[0]["_actor"] != rootID {
+		t.Fatalf("work_item_closed events = %v", ev)
+	}
+	var st string
+	if err := e.db.QueryRow(`SELECT status FROM work_items WHERE id=?1`, next).Scan(&st); err != nil || st != api.StatusReady {
+		t.Fatalf("the ticket waiting for it: %s %v, want ready", st, err)
+	}
+}
+
 func TestHubWrapEpicWaitsForChildren(t *testing.T) {
 	e := newSrvEnv(t)
 	epic := createPlainWI(t, e, e.key, "epic")

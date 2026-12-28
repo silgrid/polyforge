@@ -13,6 +13,7 @@ import { cardRef, cardTitle, moveInRow } from './RunCards.tsx';
 import { runEnded, useRunSteps, useTicketWords, type RenderStep, type RunSettingsHook, type RunSnapshot, type RunTicketButler } from './RunView.tsx';
 import { TicketWordsContext } from '@polyforge/ui/session/pane';
 import { StepFlyout } from './StepFlyout.tsx';
+import { StoppedElsewhere } from './StoppedElsewhere.tsx';
 import { useAnswers, type Answers } from './useAnswers.ts';
 import { useTicketButler } from './useTicketButler.ts';
 import './run-view.css';
@@ -153,7 +154,7 @@ export function TicketConversation({ row, asks, onAnswered, onBack, onOpenWorkIt
               <div className="run-conv-bones" aria-hidden="true"><i /><i /><i /></div></>
             : sessionError ? <p className="run-error" role="alert">无法打开票管家会话：{sessionError}</p>
             : row.waiting ? <p role="status">{row.waiting === 'waiting' ? '排队中，等空位' : '正在开跑'}</p>
-            : known && !snapshot ? <p role="status">本机没有此工单的运行记录，没有可读的执行步骤。</p>
+            : known && !snapshot ? row.status === 'parked' ? <StoppedElsewhere profile={profile} wi={wi} /> : <p role="status">本机没有此工单的运行记录，没有可读的执行步骤。</p>
             : <p className="run-muted">票管家会话还没开始</p>}
           {!starting && !opening && end}
         </div>

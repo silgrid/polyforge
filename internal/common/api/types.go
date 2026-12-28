@@ -514,7 +514,7 @@ const (
 	BasisHolderOffline = "holder_offline"
 )
 
-// WrapRequest is for a work item with no bundle; Note lands in the work_item_closed event.
+// WrapRequest is for a work item with no bundle or a parked one; Note lands in the work_item_closed event.
 type WrapRequest struct {
 	Note string `json:"note,omitempty"`
 }

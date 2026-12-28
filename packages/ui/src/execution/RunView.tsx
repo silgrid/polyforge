@@ -8,6 +8,7 @@ import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
 import { SessionPopover, TicketWordsContext, type GoTo, type TicketWords } from '@polyforge/ui/session/pane';
 import { ButlerAsk, type WorkLabels } from './ButlerAsk.tsx';
 import { RetryButton } from './RetryButton.tsx';
+import { StoppedElsewhere } from './StoppedElsewhere.tsx';
 import { butlerStateLabels, readRunSummary, restartButler, type ButlerPending, type RunSummary } from './butler-client.ts';
 import { runSteps, stepWord, turnRounds, type RunDecisionView, type RunStepView, type RunSteps } from './run-steps.ts';
 import { useAnswers, type Answers } from './useAnswers.ts';
@@ -53,6 +54,8 @@ export type RunViewProps = {
   useSettings?: RunSettingsHook;
   ticketButler?: RunTicketButler;
   takingOver?: 'taking' | 'waiting';
+  /** The ticket is parked: without a run here, where and why it stopped is said instead. */
+  parked?: boolean;
 };
 
 const stateText: Record<RunStepView['state'], string> = {
@@ -85,6 +88,7 @@ export function RunView(props: RunViewProps) {
     <TicketAsks answers={answers} labels={props.labels} alone />
     {props.takingOver
       ? <p className="run-taking-over" role="status">{props.takingOver === 'waiting' ? '排队中，等空位' : '正在开跑'}</p>
+      : props.parked ? <StoppedElsewhere profile={props.hub} wi={props.wi} />
       : <p role="status">本机没有此工单的运行记录，没有可读的执行步骤。</p>}
   </div>;
   return <RunBody {...props} answers={answers} snapshot={props.snapshot} />;

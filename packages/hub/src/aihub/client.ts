@@ -669,7 +669,7 @@ export class AihubClient {
     return this.#raw('POST', '/api/v1/work-items/' + wi(id) + '/cancel', {});
   }
 
-  /** The terminal verdict on a work item with no bundle. */
+  /** Closes a work item with no bundle, or a parked one, as done. */
   wrapWorkItem(id: string, req: api.WrapRequest): Promise<Buffer | null> {
     return this.#raw('POST', '/api/v1/work-items/' + wi(id) + '/wrap', new GoTypedBody(api.WrapRequest, req));
   }

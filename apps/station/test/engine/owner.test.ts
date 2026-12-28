@@ -75,6 +75,10 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   await writeFile(join(factory, 'sample', 'LANE.md'), formatLane({ format: 1, lane: 'sample', summary: 'fixture', acceptance: 'none',
     steps: [{ id: 'work', run: 'session', brief: 'work.md' }] }, 'body'));
   await writeFile(join(factory, 'sample', 'work.md'), 'step');
+  await mkdir(join(factory, 'checked'));
+  await writeFile(join(factory, 'checked', 'LANE.md'), formatLane({ format: 1, lane: 'checked', summary: 'fixture', acceptance: 'required',
+    steps: [{ id: 'work', run: 'session', brief: 'work.md' }] }, 'body'));
+  await writeFile(join(factory, 'checked', 'work.md'), 'step');
   await writeFile(config, `[hub.default]\nserver = "${hub.url}"\napi_key = "fixture"\n[workspace."${root}"]\nname = "ws"\nproject.demo.hub = "default"\n`, { mode: 0o600 });
   const launch = parseEngineArgs(['--config', config, '--workflows-dir', factory, '--data-dir', join(root, 'data'), '--socket', join(root, 'station.sock'),
     '--machine-id', 'fixture', '--git-remote-base', remote, '--heartbeat-every', '0']);
@@ -94,6 +98,16 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
     return doc;
   }
   await mkdir(join(root, '.repo/present/.git'), { recursive: true });
+  // Parked on another host: what a claim here would refuse is refused before the hub's door, so the ticket stays parked.
+  const elsewhere = async (change: object, status: number) => {
+    const before = { ...item };
+    Object.assign(item, { status: 'parked' }, change);
+    try { return await call('/jobs/wi_local/answer', { answer_text: 'go on', answered_by: 'usr_root' }, status); }
+    finally { for (const key of Object.keys(change)) delete (item as Record<string, unknown>)[key]; Object.assign(item, before); }
+  };
+  assert.equal((await elsewhere({ lane_pin: { name: 'sample', source: 'factory', version: 9, hash: 'gone' } }, 414)).code, 'DAEMON-414');
+  assert.match((await elsewhere({ bundle_name: 'checked', content: 'no acceptance' }, 400)).detail, /missing acceptance/);
+  assert.equal((await elsewhere({}, 409)).extra.reason, 'WAKE_BY_CLAIM');
   const queued = await call('/jobs/demo%231/claim', {});
   assert.equal(queued.work_item_id, item.id);
   assert.equal(queued.machine_id, 'fixture');

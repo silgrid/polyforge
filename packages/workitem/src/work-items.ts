@@ -176,6 +176,17 @@ export function workComments(value: unknown) {
   return rows.length ? rows.slice(-commentLimit) : undefined;
 }
 
+/** When, where and why a parked ticket's last session ended. A stop from before the rename says `blocked`: its status is not read. */
+function lastStop(events: unknown) {
+  const history = Array.isArray(events) ? events as { type: string; created_at: string; payload: Data }[] : [];
+  const end = history.findLastIndex(({ type }) => type === 'session_ended');
+  if (end < 0) return;
+  const { created_at: at, payload } = history[end];
+  const holder = history.slice(0, end).findLast(({ type }) => type === 'session_claimed' || type === 'session_attached');
+  const machine = line(holder?.payload.machine_id), note = cappedText(payload.note, commentCap);
+  return { at, ...(machine ? { machine } : {}), ...(note ? { note } : {}) };
+}
+
 /**
  * Oldest first. A note without an id, a time or a title, or of an unknown kind or state, is left out; none at all is
  * undefined.
@@ -554,8 +565,8 @@ export async function prepareWork(ctx: OpContext, cli: CliContext, { wi, action,
 
 /**
  * Closes a ticket that waits for its owner's check. One without a workflow that is done already answers as closed: the
- * first close's answer may have been lost. The AIHub refuses a ticket with a workflow, a session or open children, but
- * does not look at `waiting_on`: a mark cleared between the read and the close does not stop it. Answers the ticket's
+ * first close's answer may have been lost. The AIHub refuses a ticket with a workflow that is not parked, a session or
+ * open children, but does not look at `waiting_on`: a mark cleared between the read and the close does not stop it. Answers the ticket's
  * project.
  */
 async function closeChecked({ hub }: OpContext, wi: string) {
@@ -775,8 +786,8 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
   }
 
   /** By its wi_ ID or its slug. */
-  async function findWork(cell: Cell, ref: string, verify: Verify): Promise<Found> {
-    const result = await source.show(at(cell), ref);
+  async function findWork(cell: Cell, ref: string, verify: Verify, events?: boolean): Promise<Found> {
+    const result = await source.show(at(cell), ref, events);
     verify();
     if (declined(result) && result.code === 'CORE-404') return {};
     const value = decoded(result);
@@ -1352,7 +1363,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
         const content = cappedText(value.report, bodyCap);
         return { task: { ...task, ...(content ? { content } : {}) } };
       } else {
-        const { item, value, unavailable, foreign } = await findWork(cell, ref as string, verify);
+        const { item, value, unavailable, foreign } = await findWork(cell, ref as string, verify, true);
         if (foreign) throw failure(403, workOutOfScope);
         if (!item) throw failure(unavailable ? 503 : 404, unavailable ? workUnavailable : workMissing);
         const content = cappedText(value?.content, bodyCap);
@@ -1368,9 +1379,11 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
         const reason = listed ? undefined : predates ? 'AIHub 的版本还没有运行记录' : pfMessage(read);
         const noteFields = listed ? (notes ? { notes } : {}) : { notesError: reason ? `${notesUnavailable}：${reason}。` : `${notesUnavailable}。` };
         const { blockers: _blockers, waitsOnOwner: _waits, ...shown } = item;
+        const stopped = item.status === wistatus.StatusParked ? lastStop((value?.attrs as Data | undefined)?.events) : undefined;
         const { facts } = await localFacts(cell);
         const { status: displayStatus, reason: displayReason } = deriveWorkItemState(cardFactsFor(item, facts));
         return { item: { ...shown, ...heldStep(item.id, item.project, facts), ...(content !== undefined ? { content } : {}), ...(comments ? { comments } : {}), ...noteFields,
+          ...(stopped ? { stopped } : {}),
           displayStatus, ...(displayReason ? { displayReason } : {}) } };
       }
     }

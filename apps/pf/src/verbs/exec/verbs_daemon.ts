@@ -6,7 +6,7 @@ import { GoRawJSON } from '@polyforge/kernel';
 import { sessionLane } from '@polyforge/contract';
 import { api, cli as cliT, decode, encodeDocument, ERROR_CODES, OrderedObject, rawMembers, replyString, wistatus } from '@polyforge/contract/host';
 import { asPfError, PfError, WrappedError } from '@polyforge/kernel';
-import { answer, hubWrapNoBundle, ownerMessageLine, ParkError, stationToken, type AnswerInput, type AnswerResult } from '@polyforge/execution';
+import { answer, hubWrap, ownerMessageLine, ParkError, stationToken, type AnswerInput, type AnswerResult } from '@polyforge/execution';
 import { claimTicket, submitAcceptanceCheck, submitPrecheck, submitReady, submitRefusal, submitTicket, wiDisplayName, type LaneRequires } from '@polyforge/workitem';
 import { ExitStatus, type Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
@@ -255,7 +255,7 @@ async function changeHostPause(cli: CliContext, paused: boolean): Promise<void> 
 export const wrapVerb: Verb = {
   usage: 'pf wrap <id> [--note TEXT]',
   setup(fs) {
-    fs.string('note', '', 'why it is done; recorded by aihub when it wraps a work item with no bundle');
+    fs.string('note', '', 'why it is done; recorded when aihub closes the work item: one with no bundle, or one parked on another host');
   },
   async run(cli, fs, args) {
     if (args.length !== 1) throw new Error('wrap: expected exactly one work item id');
@@ -268,13 +268,13 @@ export const wrapVerb: Verb = {
       raw = await d.wrap(await cli.engine(), id, reason);
     } catch (err) {
       const ae = asPfError(err);
-      // no station here, or no local job: the work item may be a ticket with no bundle
+      // no station here, or no local job: the work item may be a ticket with no bundle, or one parked on another host
       if (ae === null || ae.code === ERROR_CODES.ErrDaemonNotFound) {
-        const r = await hubWrapNoBundle(await cli.aihub(), cli.step, id, note);
+        const r = await hubWrap(await cli.aihub(), cli.step, id, note);
         if (r.done) {
           if (r.err !== undefined) throw r.err;
           if (r.raw !== null) {
-            finishRead(cli, r.raw, source => decode(api.WorkItem, source), (w) => cli.stdout.write(`${displayName(w.slug, id)} closed at aihub (no bundle): status ${w.status ?? ''}\n`));
+            finishRead(cli, r.raw, source => decode(api.WorkItem, source), (w) => cli.stdout.write(`${displayName(w.slug, id)} closed at aihub: status ${w.status ?? ''}\n`));
           }
           return;
         }
@@ -286,7 +286,7 @@ export const wrapVerb: Verb = {
     } else {
       finishLine(cli, raw, `${reason} requested for ${closeName(raw, id)}\n`);
     }
-    if (note !== '') cli.stderr.write('note not recorded: --note is kept only when aihub wraps a work item with no bundle; this wrap went through the daemon\n');
+    if (note !== '') cli.stderr.write('note not recorded: --note is kept only when aihub closes the work item; this wrap went through the daemon\n');
   },
 };
 

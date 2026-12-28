@@ -345,7 +345,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
             connectionAction={dataConnectionAction} onAddWorkspace={addWorkspaceAction} focusRequest={workItemFocus}
             onFocusDone={() => setWorkItemFocus(undefined)} onFileInSession={canCreate ? (cwd, draft) => newSession(layout.selected, cwd, draft) : undefined}
             catalogs={workModels?.catalogs} runView={(item, workspace) => connection && <WorkExecution
-              item={{ id: item.id, profile: item.profile, project: item.project, goal: item.goal, currentStep: item.currentStep, workspace }} models={workModels} phone={phone}
+              item={{ id: item.id, profile: item.profile, project: item.project, status: item.status, goal: item.goal, currentStep: item.currentStep, workspace }} models={workModels} phone={phone}
               asks={runAsks(butlers.view?.rows, item.profile, item.project, [item.id, item.slug])}
               onAnswered={() => { butlers.reload(); cards.reload(); }}
               renderStep={renderStep} ticketButler={ticketButler} />}

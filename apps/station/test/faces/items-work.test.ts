@@ -687,6 +687,30 @@ test('a detail carries its comments as the AIHub stores them, in time order, a r
   assert.equal(shown.at(-1).body, 'x'.repeat(65_535));
 });
 
+test('a parked detail says when, on which host and why the ticket last stopped, in the reads it already makes', { timeout: 30_000 }, async t => {
+  const f = await fixture(t);
+  const event = (type: string, minute: number, payload: Record<string, unknown>) => ({ id: minute, created_at: `2026-12-05T14:${minute}:00Z`, type, payload });
+  const claimed = event('session_claimed', 10, { session_fingerprint: 'a', machine_id: 'host-a' });
+  const ended = event('session_ended', 11, { status: 'parked', note: 'parked:env: first' });
+  const attached = event('session_attached', 19, { session_fingerprint: 'b', machine_id: 'host-b' });
+  const last = event('session_ended', 20, { status: 'parked', note: 'parked:engine: second\nline two' });
+  const history = [claimed, ended, event('session_claimed', 12, { machine_id: 'host-x' }), attached, last, event('comment_added', 21, {})];
+  const shown = async (status: string, events: unknown[]) => {
+    await f.replies({ 'file show': { json: { ...row, status, attrs: { events } } } });
+    return (await f.raw(`${prefix}/work-items/${wi}?profile=fixture-cell`)).body.item;
+  };
+  assert.deepEqual((await shown('parked', history)).stopped, { at: last.created_at, machine: 'host-b', note: 'parked:engine: second\nline two' });
+  assert.deepEqual(await f.calls(), [['file', 'show', wi], ['file', 'note', 'list', wi]]);
+  assert.ok(f.station.seen.some(line => line.includes(`/work-items/${wi}?include=events`)));
+  const blocked = event('session_ended', 11, { status: 'blocked', note: 'workflow blocked: x; blocked reason: y' });
+  assert.deepEqual((await shown('parked', [claimed, blocked])).stopped,
+    { at: blocked.created_at, machine: 'host-a', note: 'workflow blocked: x; blocked reason: y' });
+  const silent = event('session_ended', 11, { status: 'parked' });
+  assert.deepEqual((await shown('parked', [claimed, silent])).stopped, { at: silent.created_at, machine: 'host-a' });
+  assert.deepEqual((await shown('parked', [silent])).stopped, { at: silent.created_at });
+  assert.equal('stopped' in await shown('running', [...history, claimed]), false);
+});
+
 test('a detail carries the run notes its steps recorded, after its scope is checked; none: no notes key; unreadable: why', { timeout: 30_000 }, async t => {
   const f = await fixture(t);
   const detail = `${prefix}/work-items/${wi}?profile=fixture-cell`;

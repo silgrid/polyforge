@@ -3213,6 +3213,26 @@ test('工单详情显示票管家状态并能重启运行中的票管家', async
   await expect.poll(() => restarts).toEqual([{ wi: 'wi_286' }]);
 });
 
+test('别的主机停下的票在工单页写明主机、时间和原因；没有运行记录的草稿仍是原来那句，不多读详情', async ({ page }) => {
+  const { requests, setRow } = await mock(page, { displayStatuses: true });
+  const stopped = { at: new Date(new Date().getFullYear(), 11, 5, 14, 20).toISOString(), machine: 'build-host-2', note: 'parked:env: disk is full' };
+  setRow('wi_310', { stopped } as Partial<ListRow>);
+  await page.route('**/api/polyforge/runs/wi_31*', route => route.fulfill({ status: 404, json: { error: 'Run not open: wi_31' } }));
+  await page.goto(url + '?app=1');
+  await page.getByRole('button', { name: '工单入口' }).click();
+  await list(page).getByRole('button', { name: /#310/ }).click();
+  const execution = detail(page).getByRole('region', { name: '执行步骤', exact: true });
+  await expect(execution.getByText('这张票 12-05 14:20 在主机 build-host-2 上停下，本机没有它的执行步骤。', { exact: true })).toBeVisible();
+  await expect(execution.locator('.run-stopped-note')).toHaveText('parked:env: disk is full');
+  await expect(execution.getByText(/「接着跑 polyforge#310」.*「取消 polyforge#310」/)).toBeVisible();
+  const own = (wi: string) => requests.filter(request => request === `GET /api/polyforge/work-items/${wi}?profile=public`).length;
+  expect(own('wi_310')).toBeGreaterThan(0);
+  if (process.env.CLIENT_SHOTS === '1') await page.screenshot({ path: test.info().outputPath('stopped-elsewhere-page.png'), animations: 'disabled' });
+  await list(page).getByRole('button', { name: /#311/ }).click();
+  await expect(execution.getByText('本机没有此工单的运行记录，没有可读的执行步骤。', { exact: true })).toBeVisible();
+  expect(own('wi_311')).toBe(0);
+});
+
 test('a ticket\'s 反馈 still offers its conversation', async ({ page }) => {
   const previews: Record<string, unknown>[] = [];
   await mock(page);

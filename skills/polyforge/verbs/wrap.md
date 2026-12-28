@@ -32,13 +32,13 @@ resume <id>` (`DAEMON-409`), and it takes no `--fail`.
 
 **A work item with no bundle** (a design, decision or tracking ticket
 that never runs a workflow) has no daemon job. When the daemon is not
-running or has no local job for it, the CLI reads it at AIHub; if it has no bundle and is
-`draft`, `needs_owner`, `ready` or `parked`, AIHub records the verdict:
+running or has no local job for it, the CLI reads it at AIHub; if it is `parked`, or has no bundle and is
+`draft`, `needs_owner` or `ready`, AIHub records the verdict:
 `done`, `closed_at` set, and a `work_item_closed` event with the actor and
 `--note`. The same people as `pf cancel` may do this
 (the reporter, a project maintainer or an admin). Use `wrap` for "it is
 done"; `pf cancel` records *canceled* (abandoned). A work item with a
-bundle is never closed this way, and an unbound parent only once all its
+bundle is closed this way only when it is parked (below), and an unbound parent only once all its
 children are terminal; a bundle-bound parent is an execution ticket like
 any other: it waits for its children to merge, runs its own workflow
 and is closed by its daemon (`verbs/file.md`, Parents and children).
@@ -46,6 +46,12 @@ An unbound parent that is `ready` and whose children all finished with
 none failed is closed by AIHub as its last child closes (or its last open
 or failed child is detached, or as it moves into ready), its note one line
 per child; wrap it yourself when a failed child leaves it to a person.
+
+**A ticket parked on another host whose work is done** closes the same way,
+workflow or not: this host has no run of it, so AIHub records `done`. Nobody
+checks that the work is done — the owner's words say so, and the ticket cannot
+be opened again. The tickets that wait for it go on; `pf cancel` would send
+them back to 「等你确认」. One parked on this host is answered or canceled.
 
 **Done, only the owner's check is left** (a check on a real device, say): do
 not leave the ticket in the queue as if nobody had started it, and do not wrap
@@ -83,14 +89,14 @@ commit+push and ends the session exactly once.
 
 ```
 pf wrap <id>                              # close with reason=wrap → done
-pf wrap <id> --note "shipped in v2.16"    # a work item with no bundle: the note is recorded
+pf wrap <id> --note "shipped in v2.16"    # closed at AIHub (no bundle, or parked on another host): the note is recorded
 ```
 
-`--note` is kept only when AIHub wraps a work item with no bundle; on a
+`--note` is kept only when AIHub closes the work item; on a
 daemon wrap the CLI says on stderr that it was not recorded.
 
 No other outcome exists on this verb: there is no failed verdict for a
-person to give (`failed` is a run's own verdict). A parked work item is
+person to give (`failed` is a run's own verdict). A work item parked on this host is
 continued with `pf answer <id> --text "<words>"` or abandoned with
 `pf cancel <id>`; a daemon wrap of one is refused (`DAEMON-409`).
 
@@ -104,8 +110,7 @@ only until the chain's bound (`retry_exhausted`).
 
 ## Success
 
-A work item with no bundle: `<slug> closed at aihub (no bundle): status
-done`; `--json` prints AIHub's work item record.
+Closed at AIHub: `<slug> closed at aihub: status done`; `--json` prints AIHub's work item record.
 
 Human mode: `wrap requested for <slug>`;
 `--json` prints the daemon's raw answer instead — `sealed`, or
@@ -124,7 +129,7 @@ list is empty).
 
 | Code | When | What to tell the user |
 |---|---|---|
-| `DAEMON-404` | No local job and the work item is not parked or terminal on the server | It is not running here — check `pf watch <id> --once`; if it runs elsewhere, wrap it there. |
+| `DAEMON-404` | No local job, and AIHub does not close it either: it has a bundle and is not parked | It is not running here — check `pf watch <id> --once`; if it runs elsewhere, wrap it there. |
 | `DAEMON-409` `票停着等你，先答复它再关` | The run waits for its owner (a question, a pause, a park); nothing was registered | `pf answer <id> --text "<words>"` first, then wrap; or `pf cancel <id>` to abandon it. |
 | `DAEMON-409` `票已退回草稿，不能关成完成；不做了就取消它` | The run went back to draft for a new plan; nothing was registered | Settle the new plan and submit it again, or `pf cancel <id>`; an answer is refused too. |
 | `DAEMON-409` `票已失败，不能关成完成` | The run failed; nothing was registered | It is already ended as failed; new work needs a new ticket. |
@@ -134,10 +139,9 @@ list is empty).
 | `CORE-*` passthrough (e.g. `CORE-403`, `CORE-409`) | The server-side session end was refused | The typed Core verdict arrives verbatim — typically the session is no longer this daemon's to end; act per its detail. |
 | `DAEMON-500` | The close failed on the daemon side | The job is left mid-seal, recorded as such; the next daemon start finishes the close. Check the daemon log before retrying. |
 | `dial unix …` | The station is not answering | Nothing is executing here — tell the owner to start the station (open the Polyforge app and connect to this host) (or check `--socket`). A work item with no bundle needs no daemon. |
-| `AUTH-403` | A work item with no bundle, and you are not its reporter, a project maintainer or an admin | Ask one of them to wrap it. |
-| `CORE-409` `OPEN_CHILDREN` | A work item with no bundle that has child tickets not yet terminal (an unbound parent) | Wrap or cancel the children first, then wrap the parent. |
-| `CORE-409` / `CORE-410` | A work item with no bundle changed between the read and the wrap: a bundle was bound to it, or it became terminal | Check `pf file show <id>`: with a bundle it is an execution ticket (its daemon wraps it); if terminal, there is nothing to do. |
-| `HTTP-404` `… upgrade aihub first` | A work item with no bundle, and the AIHub is older than this `pf` (no wrap route for it) | AIHub must be upgraded first (it ships before the CLI); until then the ticket cannot be wrapped. |
+| `AUTH-403` | A close at AIHub, and you are not the work item's reporter, a project maintainer or an admin | Ask one of them to wrap it. |
+| `CORE-409` `OPEN_CHILDREN` | A close at AIHub of a parent with child tickets not yet terminal | Wrap or cancel the children first, then wrap the parent. |
+| `CORE-409` / `CORE-410` | A work item changed between the read and the close at AIHub: a bundle was bound to it, a parked one was claimed, or it became terminal | Check `pf file show <id>`: an execution ticket that is not parked is wrapped by its daemon; if terminal, there is nothing to do. |
 | `DAEMON-400` `the working directory … is a workspace of N Cells …` | In a shared directory (one directory several Cells map, each with its own projects), the argument is a `wi_…` id (it names no project) or a slug whose project picks none of those Cells — local refusal, exit 1, nothing sent | Nothing was wrapped. Name the work item as `<project>#<seq>`; `--profile` only when the owner names the Cell — if the owner did not say which project or Cell, ask, never pick one yourself. |
 
 A wrap is permanent for this work item: the CLI refuses any later submit
