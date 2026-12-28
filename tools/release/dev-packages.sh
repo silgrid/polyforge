@@ -48,7 +48,7 @@ step client-linux android_env tools/dev-build.sh client --os linux --app-release
 step client-darwin android_env tools/dev-build.sh client --os darwin --app-release "$version" --rcodesign "$RCODESIGN" --dmg-tools "$DMG_TOOLS"
 step android android_env tools/dev-build.sh android --version "$version"
 
-find "$HOME/.polyforge/dev-builds" -type f -name "*$version*" -exec cp -p {} "$run/out/" \; || exit 1
+find "$HOME/.polyforge/dev-builds" -type f -name "*$version*" -exec cp -p -t "$run/out" {} + || die "产物没有复制全：$run/out"
 why=$(checkout_clean) || die "打包改动了仓库：$why"
 say "提交 $commit"
 say "OUT-READY $version $run/out"

@@ -38,7 +38,7 @@ outside() {
 }
 docker build -q -t "$image-base" - < "$REPO/.polyforge/Dockerfile.verify"
 docker build -q -t "$image" --build-arg "BASE=$image-base" - < "$rig/Dockerfile"
-clean() { docker ps -aq --filter "name=^$tag" | xargs -r docker rm -f > /dev/null; docker volume rm -f "$tag" > /dev/null; }
+clean() { docker ps -aq --filter "name=^$tag-" | xargs -r docker rm -f > /dev/null; docker volume rm -f "$tag" > /dev/null; }
 trap clean EXIT
 docker volume create "$tag" > /dev/null
 box=(--network none --cpus "${DRILL_CPUS:-4}" --init -v "$(outside "$rig"):/rig:ro" --entrypoint bash)
