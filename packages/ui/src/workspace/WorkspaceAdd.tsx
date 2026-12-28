@@ -5,6 +5,7 @@ import { CommandOutcomeUnknown, errorText, validBrowseWorkspacePath } from '@pol
 import { aihubName, call } from '@polyforge/ui/kit/browser';
 import { Button, Dialog, ErrorDetail, GroupField, ReadState, ScrollList, SettingBlock, SettingsCard, toast, useClosed } from '@polyforge/ui/kit/components';
 import { AddRow } from '../kit/settings/rows.tsx';
+import { Icon } from '../kit/settings/ui.tsx';
 import {
   WORKSPACE_ADD_COPY, breadcrumbs, canCreateInside, canFixFolder, canModifyFolder, editSubmitLabel, editTitle, fixLabel,
   folderBaseName, folderDeleteFailed, folderDeleteStarted, folderDeleteSucceeded, folderEditFailed, folderEditStarted,
@@ -284,23 +285,23 @@ export function WorkspaceAdd({ onClose, ...input }: FoldersInput & { onClose: ()
             aria-selected={active} className={`workspace-add-dir workspace-add-parent${active ? ' is-active' : ''}`} data-kind="parent"
             data-disabled={row.parent === null ? true : undefined} title={WORKSPACE_ADD_COPY.upHint}
             onClick={() => openRow(row)}>
-            <span className="workspace-add-dir-icon" aria-hidden="true">↩</span><span className="workspace-add-dir-name">{row.name}</span>
+            <span className="workspace-add-dir-icon" aria-hidden="true"><Icon name="back" /></span><span className="workspace-add-dir-name">{row.name}</span>
           </li>;
           const canModify = canModifyFolder(row.verdict), canCreate = canCreateInside(row.verdict), canFix = canFixFolder(row.verdict);
-          const fixed = row.verdict.state === 'registered', link = row.kind === 'entry' && row.link === true, open = menu === row.key;
+          const link = row.kind === 'entry' && row.link === true, open = menu === row.key;
           return <li key={row.key} ref={element => { itemRefs.current[index] = element; }} role="option" aria-selected={active}
             className={`workspace-add-dir${active ? ' is-active' : ''}${row.tag ? ' has-tag' : ''}${open ? ' is-menu-open' : ''}`} data-kind={row.kind}
             data-state={row.verdict.state} data-link={link ? true : undefined} data-enterable={row.kind === 'entry' && !row.enterable ? false : undefined}
-            onClick={() => openRow(row)}>
-            <span className="workspace-add-dir-icon" aria-hidden="true">📁</span><span className="workspace-add-dir-name">{row.name}</span>
-            {row.tag && <span className="workspace-add-dir-tag">{row.tag}</span>}
+            title={row.verdict.state === 'ok' ? undefined : verdictNote(row.verdict).replace(/^. /, '')} onClick={() => openRow(row)}>
+            <span className="workspace-add-dir-icon" aria-hidden="true"><Icon name="folder" /></span><span className="workspace-add-dir-name">{row.name}</span>
+            {row.tag && <span className="pf-tag workspace-add-dir-tag">{row.tag}</span>}
             <span className="workspace-add-row-actions">
               <Button size="small" className="workspace-add-row-action workspace-add-row-more" data-tap="side" aria-label={WORKSPACE_ADD_COPY.more} aria-expanded={open} onClick={event => { event.stopPropagation(); setMenu(open ? undefined : row.key); }}>⋯</Button>
               <span className="workspace-add-row-menu">
-                {!link && <Button size="small" className="workspace-add-row-action" disabled={actionsDisabled || !canModify} title={!canModify ? verdictNote(row.verdict) : undefined} onClick={event => { event.stopPropagation(); startRename(row); }}>{WORKSPACE_ADD_COPY.rename}</Button>}
-                <Button size="small" className="workspace-add-row-action" disabled={actionsDisabled || !canCreate} title={!canCreate ? verdictNote(row.verdict) : undefined} onClick={event => { event.stopPropagation(); startCreate(row); }}>{WORKSPACE_ADD_COPY.create}</Button>
-                {!link && <Button size="small" className="workspace-add-row-action" disabled={actionsDisabled || !canModify} title={!canModify ? verdictNote(row.verdict) : undefined} onClick={event => { event.stopPropagation(); startRemove(row); }}>{WORKSPACE_ADD_COPY.remove}</Button>}
-                <Button size="small" className="workspace-add-row-action" kind={canFix ? 'primary' : undefined} disabled={actionsDisabled || !canFix} title={!canFix && !fixed ? verdictNote(row.verdict) : undefined} aria-busy={busy && fixing === row.path || undefined} onClick={event => { event.stopPropagation(); void fix(row); }}>{busy && fixing === row.path ? <><span className="workspace-add-spinner" aria-hidden="true" />{WORKSPACE_ADD_COPY.registering}</> : fixLabel(row.verdict)}</Button>
+                {!link && <Button size="small" kind="plain" className="workspace-add-row-action" disabled={actionsDisabled || !canModify} data-refused={!canModify || undefined} onClick={event => { event.stopPropagation(); startRename(row); }}>{WORKSPACE_ADD_COPY.rename}</Button>}
+                <Button size="small" kind="plain" className="workspace-add-row-action" disabled={actionsDisabled || !canCreate} data-refused={!canCreate || undefined} onClick={event => { event.stopPropagation(); startCreate(row); }}>{WORKSPACE_ADD_COPY.create}</Button>
+                {!link && <Button size="small" kind="plain" className="workspace-add-row-action" disabled={actionsDisabled || !canModify} data-refused={!canModify || undefined} onClick={event => { event.stopPropagation(); startRemove(row); }}>{WORKSPACE_ADD_COPY.remove}</Button>}
+                <Button size="small" kind="plain" className="workspace-add-row-action workspace-add-row-fix" disabled={actionsDisabled || !canFix} data-refused={!canFix || undefined} aria-busy={busy && fixing === row.path || undefined} onClick={event => { event.stopPropagation(); void fix(row); }}>{busy && fixing === row.path ? <><span className="workspace-add-spinner" aria-hidden="true" />{WORKSPACE_ADD_COPY.registering}</> : fixLabel(row.verdict)}</Button>
               </span>
             </span>
           </li>;

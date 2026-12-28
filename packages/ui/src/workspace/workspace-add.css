@@ -1,4 +1,4 @@
-.desktop-dialog.workspace-add { --workspace-add-tap: 0px; --wa-button-height: 0px; --wa-dir-height: 32px; --wa-list-height: 260px; --wa-list-pad: 4px 10px; --wa-dir-radius: var(--r8); --wa-dir-pad: 6px 10px;
+.desktop-dialog.workspace-add { --workspace-add-tap: 0px; --wa-button-height: 0px; --wa-dir-height: 36px; --wa-list-height: 260px; --wa-list-pad: 2px 12px; --wa-dir-radius: var(--r8); --wa-dir-pad: 3px 6px 3px 8px;
   --wa-dialog-width: min(620px, calc(100% - 24px)); --wa-hint-basis: 190px; --wa-actions-width: auto; --wa-inline: 20px; --wa-footer-pb: 16px; width: var(--wa-dialog-width); }
 .workspace-add code, .workspace-init-results code { overflow-wrap: anywhere; }
 .workspace-add .desktop-dialog-body { gap: 0; padding: 0; overscroll-behavior: contain; }
@@ -7,14 +7,16 @@
 .workspace-add .desktop-dialog-footer .desktop-button, .workspace-add .workspace-add-confirm .desktop-button { min-height: max(calc(30px * var(--pf-ui-scale, 1)), var(--wa-button-height)); }
 .workspace-add .workspace-add-pathbar .desktop-button, .workspace-add .workspace-add-tools .desktop-button, .workspace-add .workspace-add-create .desktop-button { min-height: max(calc(30px * var(--pf-ui-scale, 1)), var(--workspace-add-tap)); }
 .workspace-add .workspace-add-row-action.desktop-button { min-width: 32px; min-height: max(calc(30px * var(--pf-ui-scale, 1)), var(--wa-button-height)); padding: 0 8px; }
+.workspace-add .workspace-add-row-menu .workspace-add-row-action:not(:disabled):not(:hover) { color: var(--dim); }
+.workspace-add .workspace-add-row-menu .workspace-add-row-fix.desktop-button:not(:disabled) { color: var(--blue); }
 .workspace-add-picker { display: grid; min-height: 0; }
-.workspace-add-pathbar { display: flex; align-items: center; gap: 8px; padding: 4px var(--wa-inline) 12px; border-bottom: var(--hair) solid var(--line); }
+.workspace-add-pathbar { display: flex; align-items: center; gap: 8px; padding: 4px var(--wa-inline) 6px; }
 .workspace-add-pathbar input { flex: 1; min-width: 0; min-height: max(32px, var(--workspace-add-tap)); padding: 0 10px; border: var(--hair) solid var(--line); border-radius: var(--r8);
   background: var(--surface); color: var(--text); font: calc(13px * var(--pf-ui-scale, 1))/1.4 var(--pf-font-mono); }
-.workspace-add-crumbs { display: flex; align-items: center; gap: 2px 6px; min-width: 0; padding: 4px var(--wa-inline); overflow-x: auto; border-bottom: var(--hair) solid var(--line);
+.workspace-add-crumbs { display: flex; align-items: center; gap: 2px 6px; min-width: 0; padding: 2px var(--wa-inline) 4px; overflow-x: auto;
   font-size: calc(12px * var(--pf-ui-scale, 1)); white-space: nowrap; }
 .workspace-add-crumb { display: inline-flex; align-items: center; min-height: max(24px, var(--workspace-add-tap)); padding: 0 2px; border: 0; border-radius: var(--r6);
-  background: none; color: var(--blue); font: inherit; cursor: pointer; }
+  background: none; color: var(--muted); font: inherit; cursor: pointer; }
 .workspace-add-crumb.is-current { color: var(--text); font-weight: var(--pf-ui-medium); }
 .workspace-add-crumb:hover:not(:disabled) { text-decoration: underline; }
 .workspace-add-crumb-sep { color: var(--muted); }
@@ -29,18 +31,22 @@
 .workspace-add-dir { --phone-tap: var(--wa-dir-height); display: flex; align-items: center; gap: 6px; width: 100%; min-height: var(--wa-dir-height); padding: var(--wa-dir-pad);
   border-radius: var(--wa-dir-radius); color: var(--text); font-size: calc(13px * var(--pf-ui-scale, 1)); cursor: pointer; user-select: none; }
 .workspace-add-dir:hover { background: var(--hover); }
-.workspace-add-dir.is-active { background: var(--blue-bg); outline: 1px solid color-mix(in srgb, var(--blue) 35%, transparent); }
+.workspace-add-dir.is-active { background: var(--nav-active); }
 .workspace-add-dir[data-state='protected'], .workspace-add-dir[data-state='registered'], .workspace-add-dir[data-state='inside-registered'] { color: var(--muted); }
 .workspace-add-dir[data-kind='parent'] { color: var(--muted); }
 .workspace-add-dir[data-disabled='true'] { cursor: default; }
-.workspace-add-dir-icon { flex: none; font-style: normal; }
+.workspace-add-dir-icon { display: grid; flex: none; color: var(--muted); }
+.workspace-add-dir-icon .pf-settings-icon { width: 15px; height: 15px; }
 .workspace-add-dir-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.workspace-add-dir-tag { flex: none; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .workspace-add-row-actions { display: flex; flex: none; align-items: center; gap: 4px; margin-left: 4px; }
 .workspace-add-row-menu { display: flex; align-items: center; gap: 4px; }
 .workspace-add-row-more { display: none; }
+@media (min-width: 600px) { .workspace-add-row-action[data-refused] { display: none; } }
+@media (min-width: 701px) and (hover: hover) and (pointer: fine) {
+  .workspace-add-dir:not(.is-active, :hover, :focus-within) .workspace-add-row-menu { opacity: 0; }
+}
 .workspace-add-loading, .workspace-add-empty, .workspace-add-truncated { margin: 0; padding: 10px var(--wa-inline); color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.workspace-add-tools { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: var(--workspace-add-tap); padding: 6px var(--wa-inline); border-top: var(--hair) solid var(--line); }
+.workspace-add-tools { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: var(--workspace-add-tap); padding: 6px var(--wa-inline); }
 .workspace-add-check { display: inline-flex; align-items: center; gap: 6px; min-height: max(30px, var(--workspace-add-tap)); color: var(--text); font-size: calc(12px * var(--pf-ui-scale, 1)); cursor: pointer; }
 .workspace-add-check input { width: 16px; height: 16px; margin: 0; }
 .workspace-add-hint { flex: 1 1 var(--wa-hint-basis); min-width: 0; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); line-height: 1.45; }
@@ -57,11 +63,11 @@
 .workspace-init-results li button { justify-self: start; }
 .workspace-init-error pre { max-height: 160px; padding: 6px; overflow: auto; border-radius: var(--r6); background: var(--sub); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 @media (max-width: 700px) and (pointer: coarse) { .desktop-dialog.workspace-add { --wa-dialog-width: calc(100% - 16px); } }
-html[data-handheld] .desktop-dialog.workspace-add { --workspace-add-tap: var(--phone-field); --wa-button-height: var(--phone-button); --wa-dir-height: 40px; --wa-list-height: min(300px, 40dvh); --wa-list-pad: 4px 0; --wa-dir-radius: 0;
+html[data-handheld] .desktop-dialog.workspace-add { --workspace-add-tap: var(--phone-field); --wa-button-height: var(--phone-button); --wa-dir-height: 44px; --wa-list-height: min(300px, 40dvh); --wa-list-pad: 4px 0; --wa-dir-radius: 0;
   --wa-dir-pad: 2px 16px; --wa-hint-basis: 100%; --wa-actions-width: 100%; --wa-inline: 16px; --wa-footer-pb: max(16px, var(--pf-safe-bottom)); }
 html[data-handheld] .workspace-add .workspace-add-actions .desktop-button { flex: 1; }
 @media (max-width: 599px) {
-  .desktop-dialog.workspace-add { --workspace-add-tap: var(--phone-field); --wa-button-height: var(--phone-button); --wa-dir-height: 40px; }
+  .desktop-dialog.workspace-add { --workspace-add-tap: var(--phone-field); --wa-button-height: var(--phone-button); --wa-dir-height: 44px; }
   .workspace-add-dir { padding-block: 2px; }
   .workspace-add-row-more { display: inline-flex; } .workspace-add-row-menu { display: none; }
   .workspace-add-dir:not(.is-menu-open) { flex-wrap: nowrap; } .workspace-add-dir:not(.is-menu-open) .workspace-add-row-actions { width: auto; }
