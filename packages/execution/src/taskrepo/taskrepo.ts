@@ -7,8 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import * as fsp from 'node:fs/promises';
 import * as path from 'node:path';
-import { environ, envObject, lookPath, startErrorText } from '@polyforge/kernel';
-import { getSystemErrorMessage } from 'node:util';
+import { environ, envObject, fileError, lookPath, startErrorText } from '@polyforge/kernel';
 import { compareNames } from '../repo-files.ts';
 
 const readTimeoutMs = 10_000;
@@ -187,10 +186,7 @@ async function startFailure(file: string, dir: string, err: unknown): Promise<Er
     try {
       await fsp.stat(dir);
     } catch (serr) {
-      const { errno, message, code } = serr as NodeJS.ErrnoException;
-      const detail = code === 'ELOOP' ? 'too many levels of symbolic links' : code === 'ENAMETOOLONG' ? 'file name too long'
-        : errno && errno < 0 ? getSystemErrorMessage(errno) : message;
-      return new Error(`chdir ${dir}: ${detail}`, { cause: err });
+      return new Error(fileError('chdir', dir, serr).message, { cause: err });
     }
   }
   return startError(file, err);
@@ -228,7 +224,7 @@ async function resolveGit(envList: readonly string[]): Promise<string | Error> {
     if (kv.startsWith('PATH=')) p = kv.slice(5);
   }
   const found = (await lookPath('git', p)) ?? (await lookPath('git', process.env.PATH ?? ''));
-  return found ?? new Error('exec: "git": executable file not found in $PATH');
+  return found ?? new Error(startErrorText('git', { code: 'ENOENT' }));
 }
 
 /** flags go between the hardening flags and the caller's arguments; trim trims stdout. */

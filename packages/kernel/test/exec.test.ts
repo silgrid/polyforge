@@ -64,11 +64,11 @@ test('envObject and environ: the KEY=VALUE list both ways, a later duplicate win
   assert.ok(environ().includes(`PATH=${process.env.PATH}`));
 });
 
-test('startErrorText: Go os/exec words for a start that failed', T, () => {
+test('startErrorText: which program did not start, and why', T, () => {
   const err = (code: string) => Object.assign(new Error('spawn x ' + code), { code });
-  assert.equal(startErrorText('/bin/nope', err('ENOENT')), 'fork/exec /bin/nope: no such file or directory');
-  assert.equal(startErrorText('nope', err('ENOENT')), 'exec: "nope": executable file not found in $PATH');
-  assert.equal(startErrorText('/bin/x', err('EACCES')), 'fork/exec /bin/x: permission denied');
-  assert.equal(startErrorText('/bin/x', err('EIO')), 'spawn x EIO');
-  assert.equal(startErrorText('/bin/x', 'odd'), 'odd');
+  assert.equal(startErrorText('/bin/nope', err('ENOENT')), 'cannot start /bin/nope: no such file or directory');
+  assert.equal(startErrorText('nope', err('ENOENT')), 'cannot start nope: not found on PATH');
+  assert.equal(startErrorText('/bin/x', err('EACCES')), 'cannot start /bin/x: permission denied');
+  assert.equal(startErrorText('/bin/x', err('EIO')), 'cannot start /bin/x: spawn x EIO');
+  assert.equal(startErrorText('/bin/x', 'odd'), 'cannot start /bin/x: odd');
 });

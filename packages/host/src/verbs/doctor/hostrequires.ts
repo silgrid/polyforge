@@ -1,7 +1,7 @@
 // Run repository probes under the step PATH, never the install hints.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { environ, errorText } from '@polyforge/kernel';
+import { errorText } from '@polyforge/kernel';
 import { GeneratedDir, isRepoClone, repoCloneDir, ReposDir } from '@polyforge/workspace';
 import { readDir } from './gofs.ts';
 import type { DoctorRun } from './ladder.ts';
@@ -102,7 +102,7 @@ function hostRequiresOf(conf: string): HostRequire[] {
 
 /** The first non-empty output line and the verdict ("" = met). */
 export async function probeHostRequire(clone: string, stepPath: string, probe: string, timeoutMs: number, env: Readonly<Record<string, string | undefined>>): Promise<[string, string]> {
-  const r = await runBounded(['bash', '-c', probe], { dir: clone, env: [...environ(env), 'PATH=' + stepPath], timeoutMs, selfPath: env.PATH ?? '', merged: true });
+  const r = await runBounded(['bash', '-c', probe], { dir: clone, env: { ...env, PATH: stepPath }, timeoutMs, selfPath: env.PATH ?? '', merged: true });
   let line = firstNonEmptyLine(r.out);
   if (r.err === '') {
     if (line === '') line = '(no output)';
