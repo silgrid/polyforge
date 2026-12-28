@@ -1221,8 +1221,9 @@ func placeholders(n int) string {
 	return strings.TrimSuffix(strings.Repeat("?,", n), ",")
 }
 
-// Wrap closes a work item with no bundle: no daemon ever holds one, so no
-// session end can close it. An execution ticket is wrapped by its daemon.
+// Wrap closes a work item no session end can close: one with no bundle, which
+// no daemon ever holds, or a parked one, whose session is over. Any other
+// execution ticket is wrapped by its daemon.
 func (m *WIManager) Wrap(idOrSlug, actor string, opts api.WrapRequest) (*WIView, error) {
 	id, err := m.Resolve(idOrSlug)
 	if err != nil {
@@ -1248,7 +1249,7 @@ func (m *WIManager) Wrap(idOrSlug, actor string, opts api.WrapRequest) (*WIView,
 	if isHeldStatus(status) || session.Valid {
 		return nil, Fail(api.ErrCoreConflict, "", "a session holds this work item (%s): its daemon wraps it", status)
 	}
-	if bundle.Valid && bundle.String != "" {
+	if bundle.Valid && bundle.String != "" && status != api.StatusParked {
 		return nil, Fail(api.ErrCoreConflict, "",
 			"work item has bundle %q: an execution ticket is wrapped by the daemon running it, not by the hub", bundle.String)
 	}
@@ -1271,8 +1272,8 @@ func (m *WIManager) Wrap(idOrSlug, actor string, opts api.WrapRequest) (*WIView,
 	res, err := tx.Exec(`UPDATE work_items SET status=?, closed_at=?, updated_at=?,
 		waiting_on=NULL, clean_pause=0
 		WHERE id=? AND status IN (`+placeholders(len(wrappable))+`) AND session_hash IS NULL
-		AND (bundle_name IS NULL OR bundle_name='')`,
-		append([]any{to, now, now, id}, wrappable...)...)
+		AND (bundle_name IS NULL OR bundle_name='' OR status=?)`,
+		append(append([]any{to, now, now, id}, wrappable...), api.StatusParked)...)
 	if err != nil {
 		return nil, err
 	}

@@ -565,8 +565,8 @@ export async function prepareWork(ctx: OpContext, cli: CliContext, { wi, action,
 
 /**
  * Closes a ticket that waits for its owner's check. One without a workflow that is done already answers as closed: the
- * first close's answer may have been lost. The AIHub refuses a ticket with a workflow, a session or open children, but
- * does not look at `waiting_on`: a mark cleared between the read and the close does not stop it. Answers the ticket's
+ * first close's answer may have been lost. The AIHub refuses a ticket with a workflow that is not parked, a session or
+ * open children, but does not look at `waiting_on`: a mark cleared between the read and the close does not stop it. Answers the ticket's
  * project.
  */
 async function closeChecked({ hub }: OpContext, wi: string) {

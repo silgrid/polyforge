@@ -784,7 +784,7 @@ test('别的主机停下的票写明主机、时间、原因原文和接下来�
   const reason = detail.locator('.run-stopped-note');
   expect(await reason.innerText()).toBe(note);
   expect(await reason.evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0);
-  await expect(detail.getByText('要接着做，在会话里说「接着跑 polyforge#491」，由这台主机领过来；不做了，就说「取消 polyforge#491」。', { exact: true })).toBeVisible();
+  await expect(detail.getByText('要接着做，在会话里说「接着跑 polyforge#491」，由这台主机领过来；活已经做完，就说「把 polyforge#491 关成完成」，等它的票会接着跑；不做了，就说「取消 polyforge#491」。', { exact: true })).toBeVisible();
   await expect(detail.getByRole('button', { name: '打开工单' })).toBeVisible();
   await themes(page, 'stopped-elsewhere');
   await cardOf(page, 'polyforge#492').click();

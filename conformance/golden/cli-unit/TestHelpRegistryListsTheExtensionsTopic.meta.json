@@ -1,7 +1,7 @@
 {
-  "commit": "e9ff016da0ac0c37bc9b5116f3219062ee38cc4b",
-  "describe": "v0.3.0-dev.20261226.1-463-ge9ff016da",
+  "commit": "9ead7e411c8ddc71661f159386d2af45bd8415c0",
+  "describe": "v0.3.0-dev.20261228.1-188-g9ead7e411",
   "pf_under_test": "this tree's pf",
-  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestUsageErrors,TestHelpRegistryListsTheExtensionsTopic",
-  "recorded_at": "2026-12-27T22:03:09.659Z"
+  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestWrapNoBundleClosesAtHub,TestWrapRunningStaysOnTheDaemon,TestWrapFailOnBlockedPrintsResumeOrCancelHint,TestDaemonClientPauseWrapResumeEndToEnd,TestDaemonFaceVerbExitCodeGoldens,TestUsageErrors,TestHelpRegistryListsTheExtensionsTopic",
+  "recorded_at": "2026-12-28T03:57:25.388Z"
 }

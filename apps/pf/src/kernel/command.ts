@@ -96,7 +96,7 @@ export const commands: readonly Command[] = [
   row('pause', GroupExec, 'exec', 'Pause a running work item, or pause host admissions with --host'),
   row('resume', GroupExec, 'exec', 'Resume a work item, or reopen host admissions with --host'),
   row('run', GroupExec, 'run', 'Inspect a run and dispatch execution tools'),
-  row('wrap', GroupExec, 'exec', "Wrap a running WI, or a WI with no bundle, as done (to abandon a parked WI use pf cancel)"),
+  row('wrap', GroupExec, 'exec', "Wrap a running WI, one with no bundle or one parked on another host, as done (to abandon a parked WI use pf cancel)"),
   row('override', GroupExec, 'exec', "View a work item's per-step overlay and each parameter's final value and source, or change one step's models, skip switch or parameter. Models take effect on the step's next dispatch, even if it is running or has run."),
   row('ops', GroupExec, 'exec', 'Manage project environments or force-end a stuck session'),
   row('watch', GroupExec, 'watch', "Watch host status, events, a work item snapshot or a step agent's conversation"),

@@ -8,7 +8,7 @@ import { AihubClient, type HubExchange } from '@polyforge/hub';
 import { cli as cliT, decode } from '@polyforge/contract/host';
 import { asPfError, PfError } from '@polyforge/kernel';
 import type { EngineRequest, EngineResponse, EngineTransport } from '@polyforge/contract/host';
-import type { OpContext } from '@polyforge/execution';
+import { hubWrap, type OpContext } from '@polyforge/execution';
 import { answer, opsStatus, override, overrideRequest, ParkError, taskList, taskShow } from '../../src/verbs/exec/index.ts';
 import * as d from '../../src/transport/daemon.ts';
 
@@ -213,6 +213,20 @@ test('taskList / taskShow: the routed Cell\'s list and one task, raw; a refusal 
   assert.equal((await taskShow(ctxOf(e, hub), { id: 'task_1' })).toString(), '{"id":"task_1"}');
   const err = await taskShow(ctxOf(e, hub), { id: 'a/b' }).then(() => null, (x: unknown) => x);
   assert.ok(err instanceof PfError && err.code === 'DAEMON-404');
+});
+
+test('hubWrap: a parked work item with a bundle is closed at the hub with its note; a ready one is left to its daemon', { timeout: 10_000 }, async () => {
+  const wi = (status: string) => ({ id: 'wi_a', slug: 'demo#1', bundle_name: 'develop', status });
+  const parked = fakeHub({ 'GET /api/v1/work-items/wi_a': [ok(wi('parked'))], 'POST /api/v1/work-items/wi_a/wrap': [ok(wi('done'))] });
+  const closed = await hubWrap(parked.hub, '', 'wi_a', 'merged by hand');
+  assert.equal(closed.done, true);
+  assert.equal(closed.err, undefined);
+  assert.equal(JSON.parse(String(closed.raw)).status, 'done');
+  assert.deepEqual(parked.seen.map(({ method, path, body }) => [method, path, body]), [['GET', '/api/v1/work-items/wi_a', ''],
+    ['POST', '/api/v1/work-items/wi_a/wrap', '{"note":"merged by hand"}']]);
+  const ready = fakeHub({ 'GET /api/v1/work-items/wi_a': [ok(wi('ready'))] });
+  assert.deepEqual(await hubWrap(ready.hub, '', 'wi_a', ''), { done: false, raw: null });
+  assert.deepEqual(ready.seen.map(({ method }) => method), ['GET']);
 });
 
 test('wrap / pause / resume-paused bodies', { timeout: 10_000 }, async () => {

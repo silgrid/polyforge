@@ -23,6 +23,6 @@ export function StoppedElsewhere({ profile, wi }: { profile: string; wi: string 
   return <div className="run-stopped" role="status">
     <p>这张票 {dateMinute(at)} {machine && <>在主机 <code>{machine}</code> 上</>}停下，本机没有它的执行步骤。</p>
     {note ? <><p>停下的原因（原文）：</p><p className="run-stopped-note">{note}</p></> : <p>没有记下原因。</p>}
-    <p>要接着做，在会话里说「接着跑 {slug}」，由这台主机领过来；不做了，就说「取消 {slug}」。</p>
+    <p>要接着做，在会话里说「接着跑 {slug}」，由这台主机领过来；活已经做完，就说「把 {slug} 关成完成」，等它的票会接着跑；不做了，就说「取消 {slug}」。</p>
   </div>;
 }

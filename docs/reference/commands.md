@@ -718,8 +718,8 @@ a status is named (`pf queue --status`, the list filter).
   goal changes, record it on the ticket and ask the butler to revisit
   the plan. Do not assume an edit replaces the frozen lane or settings.
 - `pf cancel` takes `draft`, `needs_owner`, `ready`, `paused` and `parked`;
-  `pf wrap` closes a work item with no bundle that is in preparation or
-  parked as `done`; it takes no failed verdict (`failed` is a run's own).
+  `pf wrap` closes as `done` a work item with no bundle that is in
+  preparation, and a parked one this host holds no run of; it takes no failed verdict (`failed` is a run's own).
 
 Every `/api/v1/` answer of at least 1 KiB is gzip-compressed for a client
 whose `Accept-Encoding` takes gzip (`Vary: Accept-Encoding` on each); pf's
@@ -1735,7 +1735,8 @@ A step that is only awake to talk to another is stopped by the wrap. Without a
 wrap summary it registers 「所有者直接关票，没有写收尾摘要。」; `pf run wrap`
 still needs one. A run that waits for its owner (answer it first), went back to draft or has failed
 is refused `DAEMON-409` before anything is registered. `pf wrap <wi> --note
-TEXT` closes a tracking ticket without a bundle. Inspect progress with `pf watch <wi> --once`.
+TEXT` closes a tracking ticket without a bundle, or a ticket parked on another
+host whose work is done; the tickets that wait for it go on. Inspect progress with `pf watch <wi> --once`.
 
 ## The commands a step runs
 
