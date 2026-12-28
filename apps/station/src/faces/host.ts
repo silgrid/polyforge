@@ -1,13 +1,13 @@
 import { api, jsonOf, PfRefusal, settled, wire, type Pf } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
-import { alertsList, projectsGet, whoami } from '@polyforge/hub';
+import { projectsGet, whoami } from '@polyforge/hub';
 import { msgAck, msgContacts, msgConversations, msgGroupAdd, msgGroupCreate, msgGroupDelete, msgGroupLeave, msgGroupRemove, msgMessages, msgSend } from '@polyforge/messaging';
-import { hubRows, readRegistry, whoamiOf } from '@polyforge/hub/host';
+import { whoamiOf } from '@polyforge/hub/host';
 import { issue, preview } from '@polyforge/host';
 import { resolveHost } from '@polyforge/settings';
 import { createFeedback, createGitIdentity, debug, resources, type createGitHub, type createHostHealth,
   type DebugSources, type FeedbackOps, type HostUpdate, type startResourceSampler } from '@polyforge/host/host';
-import { createAlerts, createTeam, type TeamHub, type TeamPorts } from '@polyforge/messaging/host';
+import { createTeam, type TeamHub, type TeamPorts } from '@polyforge/messaging/host';
 import { cellOutOfScope, cellsOf, isProfile, scopePairs, scopeUnavailable, workspaceParam, type WorkspaceScope } from '@polyforge/workspace';
 import { join } from 'node:path';
 import { maxWorkspaceShells } from '@polyforge/files';
@@ -93,16 +93,6 @@ export function teamPages(pf: Pf, scope: WorkspaceScope, ports: TeamPorts): Page
     'DELETE /api/team-groups/{id}/members/{user}': page(team.removeMember, call => ({ ...conversation(call), user: call.params.user })),
     'POST /api/team-groups/{id}/leave': page(team.leaveGroup, conversation),
   };
-}
-
-export function alertPages(pf: Pf, cwd: string): PageBindings {
-  const alerts = createAlerts(async () => hubRows(await readRegistry(pf, cwd)) ?? [], async profile => {
-    const result = await settled(pf.hub('alerts', { profile, cwd }, async ctx => (await alertsList(ctx, { all: false })).list,
-      { timeoutMs: 5000 }));
-    if (result instanceof PfRefusal) throw new PfError(result.code, result.detail);
-    return result.alerts ?? [];
-  });
-  return { 'GET /api/alerts': page(alerts.list, call => noQuery(call, '查询参数无效。')) };
 }
 
 function noQuery({ url, verify }: PageCall, message: string) {
@@ -193,7 +183,7 @@ export function host(pf: Pf, cwd: string, scope: WorkspaceScope, state: string, 
   const check = (call: PageCall) => noQuery(call, 'The health check route does not accept query parameters.');
   const limits = { max: maxStreams, heartbeatMs, maxQueuedBytes: maxBufferedBytes, maxTerminals: maxWorkspaceShells };
   return {
-    ...teamPages(pf, scope, team), ...alertPages(pf, cwd), ...feedbackPages(cwd, scope, feedbackOps(pf, cwd)),
+    ...teamPages(pf, scope, team), ...feedbackPages(cwd, scope, feedbackOps(pf, cwd)),
     ...identityPages(createGitIdentity({ configDir: join(state, 'config') })), ...githubPages(github), ...updatePages(update),
     'GET /api/workstation/debug': page(debug, ({ url, token }) => ({ query: url.searchParams, sources, token, limits })),
     'GET /api/workstation/resources': page(resources, ({ url }) => ({ query: url.searchParams, history: sampler.history, roots })),

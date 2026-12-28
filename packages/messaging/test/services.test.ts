@@ -5,7 +5,6 @@ import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { PfError } from '@polyforge/kernel';
 import { createTeam } from '../src/team-messages.ts';
-import { createAlerts } from '../src/alerts.ts';
 
 const user = { kind: 'user' } as const;
 const signal = new AbortController().signal;
@@ -80,12 +79,4 @@ test('the receipt kept for a request\'s retries holds none of its images', async
   }
   assert.equal(sent!.deref(), undefined);
   assert.equal(await send(), receipt);
-});
-
-test('open alerts say which hub failed and omit inactive hubs', async () => {
-  const alerts = createAlerts(async () => ['serving', 'degraded', 'stopped'].map((state, i) => ({ profile: `${i}`, state })),
-    async profile => { if (profile === '1') throw new PfError('HTTP-500', 'fixture'); return []; });
-  assert.deepEqual(await alerts.list(user, { verify }, signal), { cells: [
-    { profile: '0', alerts: [] }, { profile: '1', error: '无法读取告警。' },
-  ] });
 });

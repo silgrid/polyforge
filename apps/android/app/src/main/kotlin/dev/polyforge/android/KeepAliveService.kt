@@ -85,7 +85,7 @@ class KeepAliveService : Service() {
             return NotificationCompat.Builder(ctx, CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat_polyforge)
                 .setContentTitle("Polyforge 正在后台保持连接")
-                .setContentText("后台保持连接，也会收告警。回到 App 时页面不用重新连接。")
+                .setContentText("回到 App 时页面不用重新连接。")
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setCategory(NotificationCompat.CATEGORY_SERVICE)

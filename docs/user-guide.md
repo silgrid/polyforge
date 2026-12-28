@@ -279,10 +279,6 @@ The human moves, when a run is not simply going:
   recovered by an admin or a project maintainer: end the stuck session, then
   submit it again on a healthy machine ([pf ops](../skills/polyforge/verbs/ops.md)
   owns the move).
-- **Alerts**: no host looks for a silent machine or a rate-limiting model
-  at present. The Android app notifies the open records an earlier host left
-  while it runs (in the background with 「后台保持连接」), and its
-  设置 → 告警通知 mutes them on that phone.
 - **A suspicious machine**: `pf doctor` is the diagnostic first stop: config,
   mapping, connectivity. It reports; it writes only on
   an explicit flag (`--prune-scratch`, `--prune-repos`, `--prune-capsules`,
