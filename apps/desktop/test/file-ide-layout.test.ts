@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { fileIdeLayout, fileSplitMin, fileTreeMin, fileViewMin } from '@polyforge/ui/files/model';
 import { rightSidebarMax, shownRightSidebarWidth } from '../src/renderer/sidebar-width.ts';
 
-test('the right panel reaches 60% of the viewport while the center keeps 340px beside the rail and its handle', () => {
+test('the right panel reaches 60% of the viewport while the center keeps 340px beside the rail', () => {
   assert.equal(rightSidebarMax(1440, 224), 864);
   assert.equal(rightSidebarMax(2560, 224), 1536);
   assert.equal(rightSidebarMax(1280, 205), 735);

@@ -1,5 +1,7 @@
 import { useRef, type ComponentType } from 'react';
 import { menuClosing } from './details-menu.ts';
+import { CheckIcon } from './ui/icons.tsx';
+
 export type RailIcon = ComponentType<{ name: 'session' | 'more' }>;
 
 export type RailMenuItem = { label: string; run: () => void; checked?: boolean; disabled?: boolean; danger?: boolean };
@@ -19,7 +21,7 @@ export function RailMenu({ label, items, icon: Icon, button, onOpen }: { label: 
         data-danger={item.danger || undefined} onClick={() => {
           if (ref.current) ref.current.open = false;
           item.run();
-        }}>{item.label}</button>)}
+        }}>{item.label}{item.checked && <CheckIcon />}</button>)}
     </div>
   </details>;
 }
