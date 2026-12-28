@@ -665,8 +665,8 @@ export function WorkItemsView({ onOpenRunning, blocked, connectionAction, onAddW
       <h1 className="shell-visually-hidden">{section === 'tasks' ? '任务' : '工单'}</h1>
       <div className="work-navigation">
         <nav className="work-segments work-section-tabs" aria-label="工作分类">
-          <button type="button" aria-pressed={section === 'work-items'} onClick={() => setSection('work-items')}>工单</button>
-          <button type="button" aria-pressed={section === 'tasks'} onClick={() => setSection('tasks')}>任务</button>
+          <button type="button" data-tap aria-pressed={section === 'work-items'} onClick={() => setSection('work-items')}>工单</button>
+          <button type="button" data-tap aria-pressed={section === 'tasks'} onClick={() => setSection('tasks')}>任务</button>
         </nav>
         {/* Without a list (no Cell·项目 yet, a read error) the picker stays here, so another workspace can still be picked. */}
         {!blocked && status.kind !== 'ready' && <ScopePicker scope={range} />}

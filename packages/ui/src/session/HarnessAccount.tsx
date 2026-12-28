@@ -259,7 +259,7 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
           </>}
           {many && can.includes('enable') && enableButton(id)}
           {!(many && signedIn) && <Button icon={<Icon name="key" />} kind={signedIn || running || (many && !inUse) ? undefined : 'primary'}
-            disabled={!usable || locked} {...(compact && { 'aria-label': '重新登录', title: '重新登录', className: 'pf-quota-login' })}
+            disabled={!usable || locked} {...(compact && { 'aria-label': '重新登录', title: '重新登录', className: 'pf-quota-login', 'data-tap': 'side' })}
             onClick={() => void signInTo(id)}>{compact ? <span>重新登录</span> : signedIn && !keyed ? '重新登录' : '开始登录'}</Button>}
           {many && <RailMenu button icon={MoreIcon} label={`${title} 更多操作`} items={items} />}
         </div>

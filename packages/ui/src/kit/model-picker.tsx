@@ -5,6 +5,7 @@ import { ErrorDetail } from './ui/index.ts';
 import { Button, Icon } from './settings/ui.tsx';
 import { InlineStatus } from './settings/inline.tsx';
 import type { InlinePhase } from './settings/inline.tsx';
+import './model-picker.css';
 
 const modelIdPattern = /^[a-zA-Z0-9][a-zA-Z0-9._:/@-]{0,159}$/;
 

@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import type { Connection } from '@polyforge/contract';
 import { browserTransport } from '../src/renderer/browser-transport.ts';
 import { call } from '@polyforge/ui/kit/browser';
-import { FeedbackContext } from '@polyforge/ui/kit/browser';
+import { FeedbackContext, installMobileShell } from '@polyforge/ui/kit/browser';
 import { SessionPanel } from '@polyforge/ui/session/pane';
 import { StepFlyoutFixture } from './step-flyout-fixture.tsx';
 import { WorkflowEditor } from '../src/renderer/workflow-editor.tsx';
@@ -64,4 +64,5 @@ function Fixture() {
   </main>;
 }
 
+installMobileShell();
 createRoot(document.getElementById('root')!).render(<Fixture />);

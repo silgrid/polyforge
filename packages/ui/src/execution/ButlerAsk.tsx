@@ -49,16 +49,16 @@ export function ButlerAsk({ item, answered, onAnswer, onSpeak, alone = false, in
       <h4>{item.title}</h4>
       {item.body && <p className="butler-ask-body">{item.body}</p>}
       <div className="butler-ask-options">
-        {options.map(option => <button type="button" key={option.id} className="shell-button" data-recommended={option.recommended || undefined}
+        {options.map(option => <button type="button" key={option.id} className="shell-button" data-tap data-recommended={option.recommended || undefined}
           disabled={state.busy} onClick={() => void submit(option)}>{option.recommended ? `按建议：${option.label}` : option.label}</button>)}
         {(alone || (!inline && !item.options.length)) && <>
           <textarea aria-label="答复" value={text} onChange={e => draft(e.target.value)} />
-          <button type="button" className="shell-button" disabled={!text.trim() || state.busy}
+          <button type="button" className="shell-button" data-tap disabled={!text.trim() || state.busy}
             onClick={() => void submit({ id: text.trim(), label: text.trim() })}>答复</button>
         </>}
-        {!item.options.length && !inline?.stopped && <button type="button" className="shell-button" disabled={state.busy}
+        {!item.options.length && !inline?.stopped && <button type="button" className="shell-button" data-tap disabled={state.busy}
           onClick={() => void submit({ id: '', label: '已读' })}>已读</button>}
-        {onSpeak && (!inline || item.options.length > 0) && <button type="button" className="shell-button" onClick={onSpeak}>我来说</button>}
+        {onSpeak && (!inline || item.options.length > 0) && <button type="button" className="shell-button" data-tap onClick={onSpeak}>我来说</button>}
       </div>
       {state.error && <p className="run-error" role="alert">{state.error}</p>}
     </>}

@@ -10,6 +10,7 @@ import { readSessionRoute, sessionRouteFailure } from './session-upload.ts';
 import { SessionIcon } from './SessionIcon.tsx';
 import { OpenWebTabContext } from './web-tab-context.ts';
 import type { OpenWebTab } from './web-tab-context.ts';
+import './file-links.css';
 
 /**
  * None outside a session's messages (a file's own Markdown preview, say). `apart`: a www/ page goes to a page of its

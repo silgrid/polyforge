@@ -51,7 +51,7 @@
 .checkbox-select-option:has(input:disabled) { color: var(--text); }
 .checkbox-select-option input { margin: 0; }
 .checkbox-select-rule { margin: 3px 4px; border: 0; border-top: var(--hair) solid var(--line); }
-.choice-select-popup { max-width: min(360px, calc(100vw - 24px)); max-height: min(60vh, 420px); overflow: auto; }
+.choice-select-popup { max-width: min(360px, calc(100vw - 24px)); max-height: min(60dvh, 420px); overflow: auto; }
 .choice-select-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .choice-select-group + .choice-select-group { margin-top: 3px; padding-top: 3px; border-top: var(--hair) solid var(--line); }
 .choice-select-heading { padding: 4px 8px 2px; overflow: hidden; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium);

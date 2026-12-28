@@ -22,8 +22,8 @@ const phoneLayout = '(max-width: 700px) and (pointer: coarse)';
  */
 export const onPhone = (win: Window = window) => platform !== undefined || win.matchMedia(phoneLayout).matches;
 
-function watchPhone(change: () => void) {
-  const media = window.matchMedia(phoneLayout);
+function watchPhone(change: () => void, win: Window = window) {
+  const media = win.matchMedia(phoneLayout);
   media.addEventListener('change', change);
   return () => media.removeEventListener('change', change);
 }
@@ -333,14 +333,18 @@ function slideKeyboard(app: Bridge, win: Window, root: HTMLElement) {
 
 /**
  * Once at start: marks <html data-shell="android"> in the phone app (app-shell.css hides there what phones do not
- * offer), hands its back gesture to handleBack, and watches the soft keyboard. Without an app nothing changes but the
- * keyboard inset, which stays 0 on a desktop.
+ * offer) and <html data-handheld> while onPhone (`data-phone` marks the shells inside the page), hands the app's back
+ * gesture to handleBack, and watches the soft keyboard. Without an app nothing else changes but the keyboard inset,
+ * which stays 0 on a desktop.
  */
 export function installMobileShell(win: Window = window) {
   const root = win.document.documentElement;
   const app = bridge();
   platform = app?.platform;
   if (platform) root.dataset.shell = platform;
+  const markPhone = () => root.toggleAttribute('data-handheld', onPhone(win));
+  markPhone();
+  watchPhone(markPhone, win);
   if (typeof app?.onBack === 'function') app.onBack(() => handleBack(win.document, win));
   if (app?.onKeyboard) {
     slideKeyboard(app, win, root);

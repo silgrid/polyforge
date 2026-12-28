@@ -131,7 +131,7 @@ export function Composer({ state: pane }: { state: Pane }) {
 
 /** Not a component: 发送 turns into it in place, and a focused button keeps the focus. */
 function stopButton({ stopping, stopDisabled, needsConfirmation, stop }: Pane) {
-  return <button type="button" className="session-command session-stop" aria-label={stopping ? '停止中…' : '停止'}
+  return <button type="button" className="session-command session-stop" data-tap aria-label={stopping ? '停止中…' : '停止'}
     title={needsConfirmation ? '停止' : '停止（Esc）'} disabled={stopDisabled} onClick={() => void stop()}><SessionIcon name="stop" /></button>;
 }
 
@@ -147,21 +147,21 @@ function SendActions({ pane }: { pane: Pane }) {
     <div className="session-actions">
       {/* Only while a turn runs: a steer goes into the turn, a follow-up after it. */}
       {!session.archived && status.running && !status.awaiting && !onAnswer && <>
-        <button type="button" className="session-turn session-steer" title={keyed('在当前回复及其工具调用完成后送达', sendShortcut)}
+        <button type="button" className="session-turn session-steer" data-tap title={keyed('在当前回复及其工具调用完成后送达', sendShortcut)}
           aria-keyshortcuts={sendKeys} disabled={!canDeliver || !hasDraft} onClick={() => void submit('steer')}>引导</button>
-        <button type="button" className="session-turn session-followup" aria-keyshortcuts={followUpKeys}
+        <button type="button" className="session-turn session-followup" data-tap aria-keyshortcuts={followUpKeys}
           title={keyed('这一轮结束后发送', followUpKeys)}
           disabled={!canDeliver || !hasDraft} onClick={() => void submit('followUp')}>排队</button>
       </>}
       {onAnswer && showStop && stopButton(pane)}
       {needsConfirmation && !session.archived && !onAnswer
-        ? <button type="button" className="primary session-command session-send" aria-label="发送" disabled><SessionIcon name="send" /></button>
+        ? <button type="button" className="primary session-command session-send" data-tap aria-label="发送" disabled><SessionIcon name="send" /></button>
         : showStop && !onAnswer ? stopButton(pane)
-        : !session.archived && <button type="submit" className="primary session-command session-send" aria-label="发送"
+        : !session.archived && <button type="submit" className="primary session-command session-send" data-tap aria-label="发送"
           title={keyed(onAnswer ? '发送正式答复' : '发送', sendShortcut)} aria-keyshortcuts={sendKeys}
           disabled={onAnswer ? answering || !draft.trim() : !canSend || !hasDraft || noModels || switching}><SessionIcon name="send" /></button>}
       {!session.archived && !showStop && !needsConfirmation && (paused || resumeFailed) && <button type="button"
-        className="session-plain session-resume" title="重新连接运行时并回到空闲"
+        className="session-plain session-resume" data-tap title="重新连接运行时并回到空闲"
         disabled={loading || retrying || resuming || sending || status.awaiting || sessionOptions.saving}
         onClick={() => void resume()}><SessionIcon name="refresh" />{resuming ? '恢复中…' : '恢复'}</button>}
     </div>

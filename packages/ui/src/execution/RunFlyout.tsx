@@ -78,7 +78,7 @@ export function RunFlyout({ row, anchor, phone, catalogs, onClose, onOpenWorkIte
   // Focus moves in when a card opens, not when a refresh brings the same card again.
   useEffect(() => { box.current?.focus({ preventScroll: true }); }, [key]);
   const ref = cardRef(row), title = cardTitle(row) || ref;
-  const openTicket = wi && onOpenWorkItem ? <button type="button" className="shell-button run-flyout-open" onClick={() => onOpenWorkItem(wi)}>打开工单</button> : undefined;
+  const openTicket = wi && onOpenWorkItem ? <button type="button" className="shell-button run-flyout-open" data-tap onClick={() => onOpenWorkItem(wi)}>打开工单</button> : undefined;
   return <div ref={box} className="run-flyout" role="dialog" aria-label={`运行详情 ${ref}`} tabIndex={-1}
     data-phone={phone || undefined} style={place}
     onKeyDown={event => {
@@ -95,7 +95,7 @@ export function RunFlyout({ row, anchor, phone, catalogs, onClose, onOpenWorkIte
         <h3 title={title}>{title}</h3>
       </div>
       {!phone && openTicket}
-      <button type="button" className="shell-button run-flyout-close" onClick={onClose} aria-label="关闭运行详情">✕</button>
+      <button type="button" className="shell-button run-flyout-close" data-tap="wide" onClick={onClose} aria-label="关闭运行详情">✕</button>
     </header>
     {row.reason && <p className="run-muted run-flyout-reason">{row.reason}</p>}
     {!wi ? <TaskDetail row={row} catalogs={catalogs} onOpenTask={onOpenTask} labels={labels} />

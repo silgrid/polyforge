@@ -77,7 +77,7 @@
   background-image: conic-gradient(var(--hover) 25%, transparent 0 50%, var(--hover) 0 75%, transparent 0);
   background-size: 16px 16px;
 }
-.file-image img { display: block; max-width: 100%; max-height: 70vh; object-fit: contain; }
+.file-image img { display: block; max-width: 100%; max-height: 70dvh; object-fit: contain; }
 .file-image figcaption { color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); text-align: center; font-variant-numeric: tabular-nums; }
 
 .shell-files-panel .file-phone-head {
