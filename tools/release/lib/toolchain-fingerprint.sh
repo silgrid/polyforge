@@ -1,14 +1,7 @@
 #!/usr/bin/env bash
-# toolchain-fingerprint.sh ROOT: the toolchain a test result holds for, one "key<TAB>value" line each (defined
-# here only): lock (sha256 of ROOT/package-lock.json, the workspaces' one lockfile), node, npm, go (the versions
-# on PATH), playwright (ROOT/node_modules/playwright-core's version and the entries of PLAYWRIGHT_BROWSERS_PATH, default
-# ~/.cache/ms-playwright; the release kit points it at its deps/playwright). A missing part prints "-".
-# Then the environment: the env.* lines of tools/release/lib/env-fingerprint.sh (beside this kit) for ROOT's
-# declaration — umask, user, HOME, container engine, the declared tools' paths — so a result recorded under
-# another environment is never reused; a script that cannot answer prints "env.error" (never equal to a good record).
-# Readers: lib/common.sh gate_fingerprint (the local gate's records, tools/gate/gate.sh, and the verify step's per-check
-# reuse of them, lib/verify-items.sh).
-# No release config is read: it runs anywhere a checkout is.
+# toolchain-fingerprint.sh ROOT: the toolchain and environment a test result holds for, one "key<TAB>value" line each, defined here
+# only; "-" for a missing part. PLAYWRIGHT_BROWSERS_PATH as Playwright reads it. The env.* lines are env-fingerprint.sh's; when it
+# fails, env.error carries a timestamp, so that such a record never equals another. Reads no release config: it runs in any checkout.
 set -uo pipefail
 root=${1:?usage: toolchain-fingerprint.sh ROOT}
 lock=$(sha256sum "$root/package-lock.json" 2> /dev/null | cut -d ' ' -f1)

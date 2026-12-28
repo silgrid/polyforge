@@ -1,16 +1,9 @@
-// inputs-reach.mjs REPO INPUTS.TSV: the guard of the per-check inputs (lib/verify-items.sh; README「按项复用」). For each
-// check that runs tests, every file of the checkout its test files name by a relative path ('../x', './x', in an import,
-// a URL, a resolve() or a template's fixed head) or builds from its own directory out of literal pieces
-// (join(here, '..', 'x'), resolve(import.meta.dirname, 'x'), new URL('x', import.meta.url); `here` being the file's
-// directory, as every test file here defines it) must be one of its inputs; the modules under apps/ they reach are
-// followed the same way. A relative path is tried against the file's directory and against the directory the check's
-// command runs in (resolve() and readFileSync go by the latter), a built one against the file's directory only; only
-// paths that exist count. Not seen: pieces that are not all literals (join(dir, name)), a base other than the file's
-// own directory (join(launcherDir, 'x')), a directory the file or the command's directory lies in (the root or a
-// parent one, a base for such pieces), node_modules/ (the toolchain fingerprint's). The
-// type checks are not here (tsc reads imports only, which the client's and service's src/ globs hold).
-// INPUTS.TSV: "<check>\t<glob>" lines, "!<glob>" for one taken out (verify_inputs); every check it names but the two
-// type checks must be one of `checks`. Exit 1 with one line per miss.
+// inputs-reach.mjs REPO INPUTS.TSV: guards the per-check inputs (lib/verify-items.sh; README「按项复用」). Every existing file a
+// check's tests name by a relative path, or build from their own directory out of literal pieces (join(here, '..', 'x'),
+// resolve(import.meta.dirname, 'x')), must be one of its inputs; the modules under apps/ they reach are followed the same way.
+// Not seen: pieces that are not all literals, a base other than the file's own directory, parents of that directory, node_modules/
+// (the toolchain fingerprint's). The type checks are not here: tsc reads imports only, which their src/ globs hold.
+// INPUTS.TSV: "<check>\t<glob>" lines, "!<glob>" for one taken out (verify_inputs). Exit 1 with one line per miss.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, normalize, relative } from 'node:path';
 
@@ -50,15 +43,14 @@ const literal = /['"`]((?:\.\.?\/)+[\w@.\-/]*)/g;
 // join(here, 'a', 'b') / resolve(import.meta.dirname, …): the file's directory, then literal pieces only
 const joined = /\b(?:join|resolve)\(\s*(?:here|__dirname|import\.meta\.dirname)((?:\s*,\s*'[^'$\\]*'|\s*,\s*"[^"$\\]*")+)\s*\)/g;
 const urlOf = /\bnew URL\(\s*(['"])([^'"$\\]+)\1\s*,\s*import\.meta\.url\s*\)/g;
-// [relative path, the directories it is tried against]
+// [relative path, the directories it is tried against]: resolve() and readFileSync go by the command's directory, not the file's
 const named = (text, file, cwd) => [
   ...[...text.matchAll(literal)].map(([, rel]) => [rel, [dirname(file), cwd]]),
   ...[...text.matchAll(joined)].map(([, pieces]) => [`./${[...pieces.matchAll(/'([^']*)'|"([^"]*)"/g)].map(([, a, b]) => a ?? b).join('/')}`, [dirname(file)]]),
   ...[...text.matchAll(urlOf)].map(([, , rel]) => [rel.startsWith('.') ? rel : `./${rel}`, [dirname(file)]]),
 ];
 const misses = [];
-// The checks above and the table's (every check of VERIFY_ITEMS) are one set, the type checks aside: a check
-// added to verify-items.sh and not here would go unguarded.
+// The checks above and the table's are one set, the type checks aside: one added to verify-items.sh only would go unguarded.
 const typeChecks = new Set(['typecheck', 'service-typecheck']);
 for (const check of inputs.keys()) {
   if (!typeChecks.has(check) && !(check in checks)) misses.push(`${check}: a check of ${table} this guard does not know (add its directory and test files to checks)`);

@@ -13,9 +13,8 @@ SSH_ALLOW_FROM=${SSH_ALLOW_FROM:-${PF_RELEASE_VM_SSH_ALLOW_FROM:-}}
 PUB_USER=${PUB_USER:-$PF_RELEASE_VM_PUB_USER}
 PUB_KEY_FILE=${PUB_KEY_FILE:-$PF_RELEASE_VM_PUB_KEY}
 [ -n "$SSH_ALLOW_FROM" ] || { echo "provision needs SSH_ALLOW_FROM (release config PF_RELEASE_VM_SSH_ALLOW_FROM)" >&2; exit 1; }
-# dl is only configured once its DNS record points at this VM (avoids failing ACME retries). Only an answer that is not
-# VM_IP turns it off: no dig, a failed query or no answer stops here, before anything reaches the VM (else dl would
-# silently drop out of the Caddyfile and every download would break).
+# dl is configured only once its DNS record points at this VM, else ACME keeps failing. A failed or empty query stops here, before
+# anything reaches the VM: taken as "not this VM" it would drop dl from the Caddyfile and break every download.
 command -v dig > /dev/null ||
   { echo "provision needs dig to check $DL_HOST's DNS record (install dnsutils / bind-utils); stopped, the VM is untouched" >&2; exit 1; }
 dl_answer=$(dig +short "$DL_HOST" @1.1.1.1) ||

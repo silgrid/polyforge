@@ -1,12 +1,10 @@
-// host-smoke's driver: the client's own headless start and query code (nativeUIFlow over the client's SSH login) runs one
-// account's lifecycle against host-smoke.sh's throwaway Ubuntu container. Test only: the account's key is this run's,
-// the container is deleted after it. Before anything installs, the account's home gets a foreign pf (an identity and a
-// config of another AIHub): the host must come up on its own state directories and never touch them.
+// host-smoke's driver: the client's own headless code (nativeUIFlow over its SSH login) runs one account's lifecycle against
+// host-smoke.sh's throwaway container. A pf of another AIHub is planted in the account's home first: the host must come up on its own
+// state directories and never touch it.
 //   node --conditions=source host-smoke.ts CONFIG.json
-// CONFIG: {host, port, user, hostKey (the server's raw public key, base64), privateKey (path), container, clientVersion,
-// minClient, urlBase, versions: {a, b, c}, hashes: {version: sha256}, work}. The three tars are served by the host's
-// local dev channel at urlBase. a < b are good builds of the release commit, c is b's commit with a station that never
-// becomes ready. Exit 0 when every phase passed; each phase prints one line.
+// CONFIG: {host, port, user, hostKey (raw public key, base64), privateKey (path), container, clientVersion, minClient, urlBase,
+// versions: {a, b, c}, hashes: {version: sha256}, work}; the tars come from the host's local dev channel at urlBase.
+// a < b are good builds of one commit; c is b's with a station that never becomes ready.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
@@ -74,7 +72,7 @@ async function settle(session: Session, limit = 600_000): Promise<NativeProgress
   while (Date.now() < deadline) {
     const progress = await session.remote.poll();
     if (progress && terminal.has(progress.status)) return progress;
-    // A blocked card that names the foreign operation holding the host passes by itself once it ends.
+    // A card blocked by the operation holding the host passes by itself once that ends.
     if (progress?.status === 'blocked' && !progress.busy) fail(`operation blocked: ${progress.reason ?? '?'}`);
     await sleep(2_000);
   }
@@ -86,7 +84,7 @@ function expect(progress: NativeProgress, status: string, what: string) {
 const say = (line: string) => console.log(`${user}: ${line}`);
 const lastId = () => JSON.parse(inContainer('cat', `${state}/host/host-op.last.json`)).id as string;
 const eventsOf = (id: string) => inContainer('cat', `${state}/host/ops/${id}.jsonl`).split('\n').map(line => JSON.parse(line));
-// Lifecycle operations run the same hostop bundle as the supervisor: kill only an operation process.
+// The supervisor runs the same hostop bundle: kill only an operation's process.
 const kill9 = () => execFileSync('docker', ['exec', container, 'pkill', '-9', '-f',
   'hostop/hostop.mjs (install|upgrade|rollback|uninstall|readdress|aihub-)'], { stdio: 'ignore' });
 
@@ -211,9 +209,7 @@ async function restartContainer(session: Session, userData: string): Promise<Ses
   return reopened;
 }
 
-// The account's own pf: a foreign AIHub identity and configuration in the account's home directories,
-// planted before anything installs, with a digest that must never change. Planted as the account itself:
-// the directories belong to it, the way a pf it runs would leave them.
+// Planted as the account itself: the directories belong to it, the way a pf it runs would leave them.
 const accountHome = root ? '/root' : `/home/${user}`;
 const accountDirs = [`${accountHome}/.local/share/polyforge`, `${accountHome}/.config/polyforge`];
 const inContainerAs = (as: string, ...argv: string[]) =>
@@ -228,7 +224,6 @@ function plantAccountPf() {
     `printf '%s' '${config}' > '${accountDirs[1]}/config.toml'`);
 }
 
-// The engine's socket in the host's own state directory: it appears once the station's engine assembled.
 async function engineSocket(tries = 180): Promise<boolean> {
   for (let i = 0; i < tries; i++) {
     try { inContainer('test', '-S', `${state}/engine/daemon.sock`); return true; } catch { /* not yet */ }
@@ -237,7 +232,7 @@ async function engineSocket(tries = 180): Promise<boolean> {
   return false;
 }
 
-// Waits until the operation has recorded a step, so a kill lands inside it.
+// Until the operation has recorded a step, so that a kill lands inside it.
 async function underway(session: Session) {
   for (let i = 0; i < 60; i++) {
     const progress = await session.remote.poll();
@@ -257,7 +252,6 @@ async function main() {
   const blocking = (await session.remote.preflight()).checks.filter(check => check.status === 'fail');
   if (blocking.length) fail(`preflight: ${JSON.stringify(blocking)}`);
 
-  // 0. the account already runs its own pf: its directories survive the whole lifecycle byte for byte
   plantAccountPf();
   const foreignBefore = accountDigests();
 
@@ -265,7 +259,6 @@ async function main() {
   await start(session, { kind: 'install', version: versions.a, address: 'pf-smoke' });
   expect(await settle(session), 'committed', 'install N-1');
   if (current() !== versions.a) fail(`after install current is ${current()}`);
-  // The engine came up on the host's own directories while the account's pf stayed untouched.
   if (!await engineSocket()) fail('install N-1: the engine socket never appeared in the state directory');
   if (JSON.stringify(accountDigests()) !== JSON.stringify(foreignBefore)) fail('install N-1: the account pf directories changed');
   say('installed beside the account\'s own pf: engine socket in the state directory, account directories unchanged');

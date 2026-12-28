@@ -1,4 +1,4 @@
-# knobs.tsv: every test-only switch of the product (lane TESTA, Lody item 6), read by lib/knob-audit.py.
+# knobs.tsv: every test-only switch of the product, read by lib/knob-audit.py.
 # Columns (tab-separated): name  kind  class  reach  where  note
 #   kind   env (process environment) | build-env (build scripts only) | android-extra (intent extra) | android-file
 #          (a file in the app's private dir) | android-component (a component: the APK check reports it exported, in

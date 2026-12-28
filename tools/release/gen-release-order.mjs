@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-// Product rules. VM admission is intentionally outside this generator.
+// The product's rules only; what the distribution VM admits is not generated here.
 const decimal = '(?:0|[1-9][0-9]*)';
 const core = `${decimal}\\.${decimal}\\.${decimal}`;
 const positive = '[1-9][0-9]*';

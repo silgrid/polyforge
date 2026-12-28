@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Sourced by dev-release.sh before its arguments are parsed and by lib/common.sh: what both need before release settings.
+# Sourced by dev-release.sh and lib/common.sh: what both need before the release settings are read.
 
 # shellcheck disable=SC2034 # Used by the sourcing entry points.
 LINE=0.3.0

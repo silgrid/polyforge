@@ -1,24 +1,18 @@
 #!/usr/bin/env bash
-# host-smoke.sh: the native host's lifecycle on throwaway Ubuntu hosts with sshd, driven by the client's own headless
-# code (host-smoke.ts). Test only: the containers run unprivileged (sshd as PID 1, no sudo), listen on loopback only,
-# and are deleted at the end with their image, whatever the outcome.
+# host-smoke.sh: the native host's lifecycle on throwaway Ubuntu hosts (sshd as PID 1, unprivileged, no sudo, loopback only), driven by
+# the client's own headless code (host-smoke.ts). Containers and image are deleted at the end, whatever the outcome.
+# long-ok: from Usage on, the text is what the script prints as its help.
 # Usage: host-smoke.sh --source DIR --commit SHA --pf-artifact DIR --runtime DIR --tailscale DIR --web DIR --hostop FILE --version V
 #                      --min-client V --work DIR --prefix NAME
 #   --source       a product tree with its dependencies installed (the snapshot): its packer, pf build and client code
 #   --pf-artifact  the linux-amd64 pf artifact (aihub, workflows, skills); pf itself is rebuilt per test version
-#   --tailscale    the linux-amd64 Tailscale dir (tailscale, tailscaled, LICENSE) of the pinned download; every test
-#                  tar carries the three files unchanged — the preflight verifies them, nothing runs the node, and no
-#                  test ever logs in
-#   --version V    the release version: the three test builds are dev versions of its core a < b < c,
-#                  from the same inputs; c's station never becomes ready (the bad candidate)
-# The client can install developer builds only, so the release's own tars are not the ones installed here: a and b
-# stand for N-1 and N, from the same commit.
-# Per account (root, then an ordinary account without sudo, each on a fresh host): install a → upgrade b → c rolls back
-# by itself → manual rollback with SSH dropped and the operation killed -9 at each step → two clients rerun one
-# interrupted operation at once, one attempt runs it → uninstall keeping data → install again → the built-in AIHub's
-# data survived every step; then the supervisor restarts a killed station, start-host replaces a killed supervisor
-# (also when two clients ask at once), and a container restart leaves everything stopped until start-host restores it.
-# Exit 0 only when both accounts pass.
+#   --tailscale    the linux-amd64 Tailscale dir (tailscale, tailscaled, LICENSE); its files are verified, never run
+#   --version V    the release version: the three test builds are dev versions of its core, a < b < c; c's station never becomes ready
+# The client can install developer builds only, so a and b stand for N-1 and N, built from the same commit.
+# Per account (root, then an ordinary one without sudo, each on a fresh host): install a; upgrade to b; c rolls back by itself; manual
+# rollback with SSH dropped and the operation killed -9 at each step; two clients rerun one interrupted operation at once and one
+# attempt runs it; uninstall keeping data and install again. The built-in AIHub's data must survive every step. Then the supervisor
+# restarts a killed station, start-host replaces a killed supervisor, and after a container restart nothing runs until start-host.
 set -euo pipefail
 usage() { sed -n '/^# Usage:/,/^set -euo pipefail$/p' "$0" | sed '$d' >&2; exit 2; }
 src='' commit='' artifact='' runtime='' tailscale='' web='' hostop='' version='' min_client='' work='' prefix=''
@@ -46,7 +40,6 @@ cleanup() {
 trap cleanup EXIT
 rm -rf "$work"
 mkdir -p "$work/builds" "$work/node"
-# The tar carries the release's Tailscale files unchanged: the preflight verifies them, nothing runs the node.
 cp "$tailscale/tailscale" "$tailscale/tailscaled" "$tailscale/LICENSE" "$work/node/"
 
 # 1. the three test builds

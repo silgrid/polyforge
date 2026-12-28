@@ -61,7 +61,6 @@ test('envelope has exactly key, payload (base64 of the raw bytes) and a 64-byte 
   assert.deepEqual(Buffer.from(envelope.payload, 'base64'), payloadBytes);
   const signature = Buffer.from(envelope.signature, 'base64');
   assert.equal(signature.length, 64);
-  // Independent check with node:crypto (what the launcher and openssl do).
   assert.ok(verify(null, payloadBytes, publicKey, signature));
   const result = verifyEnvelope(bytes, publicPem, { keyId: `dev-${fingerprint}`, kind: 'mac-app', channel: 'test', version: '0.3.0-dev.27' });
   assert.deepEqual(result.payloadBytes, payloadBytes);
