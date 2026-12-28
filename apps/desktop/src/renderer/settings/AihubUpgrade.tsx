@@ -55,7 +55,7 @@ function useAihubJob(bridge: AihubBridge, aihub: string) {
     setRefusal(undefined);
     const started = await settleRemote(() => bridge.startAihubUpgrade(aihub, input));
     if (!started.ok) return setRefusal(started);
-        // A notice may have brought a newer snapshot already.
+    // A notice may have brought a newer snapshot already.
     setJob(current => current && current.started === started.job.started && (current.result || current.lines.length >= started.job.lines.length)
       ? current : started.job);
   }, [bridge, aihub]);
@@ -81,7 +81,7 @@ function AihubVersion({ bridge, aihub }: { bridge: AihubBridge; aihub: string })
   const [checking, setChecking] = useState(false);
   const [check, setCheck] = useState<AihubCheck>();
   const [checkError, setCheckError] = useState<SshFailure>();
-    // 'follow': opened to show a job (「查看进度」); 'new' starts a drill by itself.
+  // 'follow': opened to show a job (「查看进度」); 'new' starts a drill by itself.
   const [upgrading, setUpgrading] = useState<'new' | 'follow'>();
   const job = useAihubJob(bridge, aihub);
 
@@ -114,7 +114,7 @@ function AihubVersion({ bridge, aihub }: { bridge: AihubBridge; aihub: string })
   const containers = check?.containers ?? [];
   const latest = check?.latest?.version;
   const now = containers.length === 1 ? containers[0].version : undefined;
-    // Forward only: a container already at or past the channel's newest (another channel's) is not offered a downgrade.
+  // Forward only: a container already at or past the channel's newest (another channel's) is not offered a downgrade.
   const newer = latest && containers.length > 0 && containers.some(item => !atLeast(bare(item.version), latest));
   const found = !current && check?.run?.state === 'running' ? check.run : undefined;
   return <SettingsSection title={copy.row.title} className="pf-settings-aihub-upgrade">
@@ -234,7 +234,7 @@ function SshTargetDialog({ bridge, aihub, saved, onSaved, onClose }: {
 /** Closing leaves the job going; closing an outcome dismisses it. */
 function UpgradeDialog({ version, containers, job, drill, onClose }: {
   version: string; containers: readonly AihubContainer[]; job: AihubJob;
-    /** Opened by 「升级…」: the drill starts by itself unless a container is to be picked first. */
+  /** Opened by 「升级…」: the drill starts by itself unless a container is to be picked first. */
   drill: boolean; onClose(): void;
 }) {
   const ids = useId();

@@ -17,6 +17,7 @@ import type { SshConnection } from './ssh-session.ts';
 
 const copy = AIHUB_UPGRADE_COPY.fail;
 const maxLines = 200;
+/** A hung dockerd ends as a timeout. */
 const queryWait = 60_000;
 /** The start script downloads the image archive (about 60 MB) before it starts deploy.sh. */
 const startWait = 20 * 60_000;
@@ -27,20 +28,20 @@ export type AihubLogin = (target: SshTarget) => Promise<{ ok: true; connection: 
 
 export type AihubUpgraderDeps = {
   target(aihub: string): Promise<SshTarget | undefined>;
-    /** The app key only; the server's key must be the remembered one. */
+  /** The app key only; the server's key must be the remembered one. */
   login: AihubLogin;
-    /** null for none on the channel; throws when unreadable. */
+  /** null for none on the channel; throws when unreadable. */
   source(arch: AihubArch): Promise<AihubSource | null>;
-    /** null: dismissed. */
+  /** null: dismissed. */
   notify(aihub: string, job: AihubUpgradeJob | null): void;
   now?: () => number;
-    /** YYYYMMDDTHHMMSSZ, UTC. */
+  /** YYYYMMDDTHHMMSSZ, UTC. */
   stamp?: () => string;
   pollEvery?: number;
   reconnectFor?: number;
-    /** Every query's wait, the start script's included (tests). */
+  /** Every query's wait, the start script's included (tests). */
   queryWait?: number;
-    /** The server's work directory (tests). */
+  /** The server's work directory (tests). */
   work?: string;
 };
 
@@ -57,7 +58,7 @@ type StartInput = AihubUpgradeInput & { follow?: boolean };
 
 export class AihubUpgrader {
   private readonly jobs = new Map<string, AihubUpgradeJob>();
-    /** The last successful drill per AIHub; `prune` names the old backups its plan deletes. */
+  /** The last successful drill per AIHub; `prune` names the old backups its plan deletes. */
   private readonly drilled = new Map<string, { version: string; container?: string; prune: string[] }>();
   private readonly deps: AihubUpgraderDeps;
 
@@ -132,7 +133,7 @@ export class AihubUpgrader {
     }
   }
 
-    /** An upgrade needs this app's own drill of that version, container and backups to delete. `follow` starts nothing new. */
+  /** An upgrade needs this app's own drill of that version, container and backups to delete. `follow` starts nothing new. */
   async start(aihub: unknown, input: unknown): Promise<SshResult<{ job: AihubUpgradeJob; attached: boolean }>> {
     const key = aihubAddress(aihub);
     if (!key) return failure('invalid');
@@ -147,7 +148,7 @@ export class AihubUpgrader {
       if (!drill || drill.version !== wanted.version || drill.container !== wanted.container) return failure('invalid', copy.drillFirst);
       if ([...(wanted.confirmPrune ?? [])].sort().join() !== drill.prune.join()) return failure('invalid', copy.pruneMismatch);
     }
-        // Checked again after the await: a second start meanwhile attaches to the first one's job.
+    // Checked again after the await: a second start meanwhile attaches to the first one's job.
     const other = this.jobs.get(key);
     if (other && !other.result) return { ok: true, job: snapshot(other), attached: true };
     const job: AihubUpgradeJob = { aihub: key, kind: wanted.kind, version: wanted.version, phase: 'connect', lines: [], plan: [], started: this.now() };
@@ -210,7 +211,7 @@ export class AihubUpgrader {
     return this.follow(key, job, started.following, changed);
   }
 
-    /** A process gone without its `@exit` line (killed, the server rebooted) is lost only once a second read finds nothing more. */
+  /** A process gone without its `@exit` line (killed, the server rebooted) is lost only once a second read finds nothing more. */
   private async follow(key: string, job: AihubUpgradeJob, run: Following, changed: () => void): Promise<SshResult<AihubOutcome>> {
     const all: string[] = [];
     let exit: number | undefined;

@@ -14,9 +14,9 @@ import { NATIVE_REMOTE_IPC } from '../shared/native-remote-bridge.ts';
 import type { NativeRemoteProgress } from '../shared/native-remote.ts';
 
 export function hostPageBridge(platform: string, ipc: IpcRenderer): ClientAppBridge {
-    // The same rule the main process used for the window's title bar; absent (no key) off macOS.
+  // The same rule the main process used for the window's title bar; absent (no key) off macOS.
   const chrome = exposedWindowChrome(platform, ipc);
-    // The main process checks each call's page and arguments again; a failure comes back as a value.
+  // The main process checks each call's page and arguments again; a failure comes back as a value.
   const channel = CLIENT_WORKSTATIONS;
   const workstations: ClientWorkstations = {
     list: () => ipc.invoke(channel.list),
@@ -37,7 +37,7 @@ export function hostPageBridge(platform: string, ipc: IpcRenderer): ClientAppBri
     signInAgain: options => ipc.invoke(channel.signInAgain, options),
     abort: attempt => ipc.invoke(channel.abort, attempt),
   };
-    // Structured values only: the main process builds every remote command.
+  // Structured values only: the main process builds every remote command.
   const ssh = CLIENT_REMOTE_INSTALL;
   const remoteInstall: RemoteInstall = {
     identity: () => ipc.invoke(ssh.identity),
@@ -62,7 +62,7 @@ export function hostPageBridge(platform: string, ipc: IpcRenderer): ClientAppBri
     },
     close: session => ipc.invoke(ssh.close, session),
   };
-    // The menu's 「设置…」 comes here only while the page has a listener; otherwise the launcher's list shows.
+  // The menu's 「设置…」 comes here only while the page has a listener; otherwise the launcher's list shows.
   const settingsListeners = new Set<() => void>();
   ipc.on(CLIENT_SETTINGS.request, () => { for (const listener of [...settingsListeners]) listener(); });
   const onSettingsRequest: ClientAppBridge['onSettingsRequest'] = listener => {
@@ -74,7 +74,7 @@ export function hostPageBridge(platform: string, ipc: IpcRenderer): ClientAppBri
       if (!settingsListeners.size) ipc.send(CLIENT_SETTINGS.ready, false);
     };
   };
-    // The main process's one watch; installing is the menu's own check.
+  // The main process's one watch; installing is the menu's own check.
   const appUpdate: ClientAppUpdate = {
     state: () => ipc.invoke(CLIENT_APP_UPDATE.state),
     onChange: listener => {

@@ -27,7 +27,7 @@ export async function readNativeHostCatalogue<P extends Platform>(fetch: Paramet
   const names = devClient ? ['dev' as const] : channel === 'dev' ? [] : channelsFrom(channel);
   const clientMin = clientMinVersion(clientVersion);
   const found = await newestOnChannels(webFetch(fetch), names.map(pinnedChannel), `${series}/manifest.json`, 'native-host',
-        // The signature vouches for the payload; the minimum decides whether this client can manage it.
+    // The signature vouches for the payload; the minimum decides whether this client can manage it.
     ({ minClient }) => compareReleaseVersions(clientMin, clientMinVersion(minClient as string)) >= 0);
   if (!found) return null;
   const { payload: { version, minClient, sha256 }, channel: pinned } = found;

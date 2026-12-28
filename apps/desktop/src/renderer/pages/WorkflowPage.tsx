@@ -17,7 +17,7 @@ function useNarrow(limit = 900) {
     update(); media.addEventListener('change', update); return () => media.removeEventListener('change', update);
   }, [limit]); return narrow;
 }
-/** 工作流: the host's one set, whatever workspace is open. The projects are only needed by 分析 and the project settings link. */
+/** The host's one set, whatever workspace is open; the projects are only for 分析 and the project settings link. */
 export function WorkflowPage({ workspaces, blocked, ensureSession, renderSession, updateComposer, sessionShare, onSessionShare, onOpenProjectSettings, configure }: Pick<ScopeActions, 'configure'> & {
   workspaces: ScopeWorkspaces; blocked?: string;
   ensureSession?: EnsureWorkflowSession; renderSession?: RenderWorkflowSession;

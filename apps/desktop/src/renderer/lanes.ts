@@ -2,7 +2,6 @@ import { laneClient } from '@polyforge/contract';
 import { readProjectSettings } from '@polyforge/ui/hub';
 import { sceneRequest } from '@polyforge/ui/kit/browser';
 
-/** The host's one workflow set. */
 export const pageLanes = laneClient(sceneRequest);
 
 export async function availableLanes(signal: AbortSignal) {

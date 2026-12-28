@@ -20,20 +20,20 @@ const TICK_MS = 1_000;
 type Cancelable = { preventDefault(): void };
 
 export type QuitFlowDeps = {
-    /** 'background' while this Mac's host runs. */
+  /** 'background' while this Mac's host runs. */
   mode(): HostMode;
-    /**
-     * The app stops taking requests. `keep`: the host may stay running. `stop` is undefined when nothing is to stop;
-     * `remote`: a remote host's page was open (it only disconnects).
-     */
+  /**
+   * The app stops taking requests. `keep`: the host may stay running. `stop` is undefined when nothing is to stop;
+   * `remote`: a remote host's page was open (it only disconnects).
+   */
   begin(keep: boolean): { stop: Promise<void> | undefined; remote: boolean };
-    /** The window's 'close' is not prevented. */
+  /** The window's 'close' is not prevented. */
   hide(): void;
-    /** The first call puts the box in the window in place of the host pages, which close. */
+  /** The first call puts the box in the window in place of the host pages, which close. */
   show(view: QuitView): void;
-    /** Once the host has stopped, or a failed stop is closed again. */
+  /** Once the host has stopped, or a failed stop is closed again. */
   quit(): void;
-    /** 「强制退出」, without waiting for the stop. */
+  /** 「强制退出」, without waiting for the stop. */
   exit(): void;
   clock?: { now(): number; every(ms: number, tick: () => void): () => void };
 };
@@ -51,7 +51,7 @@ export function quitFlow(deps: QuitFlowDeps) {
   const clock = deps.clock ?? systemClock;
   let phase: 'idle' | 'stopping' | 'slow' | 'failed' | 'done' = 'idle';
   let stopTicking = () => {};
-    /** stopAndQuit asked for this quit: the host stops whatever the mode. */
+  /** stopAndQuit asked for this quit: the host stops whatever the mode. */
   let stopping = false;
   const waiting = () => phase === 'stopping' || phase === 'slow';
 
@@ -86,7 +86,7 @@ export function quitFlow(deps: QuitFlowDeps) {
 
   return {
     get quitting() { return phase !== 'idle'; },
-        /** Every way out ends here: ⌘Q, the menus' 退出, the Dock's, a system logout, and closeWindow's quit. */
+    /** Every way out ends here: ⌘Q, the menus' 退出, the Dock's, a system logout, and closeWindow's quit. */
     beforeQuit(event: Cancelable) {
       if (phase === 'idle') start(event);
       else if (waiting()) event.preventDefault();
@@ -103,7 +103,7 @@ export function quitFlow(deps: QuitFlowDeps) {
       if (waiting()) return;
       deps.quit();
     },
-        /** The quit that stops this Mac's host in either mode. */
+    /** The quit that stops this Mac's host in either mode. */
     stopAndQuit() {
       if (waiting()) return;
       stopping = true;

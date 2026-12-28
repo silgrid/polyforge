@@ -41,7 +41,7 @@ export function buildHostOpArgv(op: HostOpRequest): string[] {
   const argv = [posix.join(dir, 'runtime/bin/node'), posix.join(dir, 'hostop/hostop.mjs'),
     op.kind, '--op', op.id, ...(op.kind === 'uninstall' ? ['--from', op.from] : 'to' in op ? ['--to', op.to] : []), '--client', op.client];
   if (op.kind === 'install' || op.kind === 'readdress') {
-        // The Mac app's own install names no address, a readdress always names one; a remote install's may carry a port.
+    // The Mac app's own install names no address, a readdress always names one; a remote install's may carry a port.
     if (op.address !== undefined) {
       if (!hostAddress.test(op.address)) throw new Error('invalid host address');
       argv.push('--address', op.address);
@@ -54,7 +54,7 @@ export function buildHostOpArgv(op: HostOpRequest): string[] {
       if (!Number.isInteger(op.port) || op.port < 1024 || op.port > 65534) throw new Error('invalid host port');
       argv.push('--port', String(op.port));
     }
-        // The page, preview and AIHub listeners must differ; 8419/8420 are not reserved on their own.
+    // The page, preview and AIHub listeners must differ; 8419/8420 are not reserved on their own.
     if (op.aihubPort !== undefined) {
       if (!Number.isInteger(op.aihubPort) || op.aihubPort < 1024 || op.aihubPort > 65534 ||
           op.port !== undefined && (op.aihubPort === op.port || op.aihubPort === op.port + 1)) throw new Error('invalid AIHub port');
@@ -174,7 +174,7 @@ function inspectSnapshot(op: Pick<HostOpRequest, 'id'>, files: HostOpFiles):
   try {
     state = files.stateJson === null ? null : parseHostOpState(files.stateJson);
   } catch (error) {
-        // Commit and rollback can be visible before the active record is archived.
+    // Commit and rollback can be visible before the active record is archived.
     if (completed) return { status: 'terminal', event: outcome, events };
     throw error;
   }
@@ -193,12 +193,12 @@ export async function inspectHostOp(transport: HostOpTransport, hostDir: string,
   recovery?: HostOpRecovery): Promise<HostOpInspection> {
   const view = inspectSnapshot(op, files);
   if (view.status === 'stuck') {
-        // A stuck record whose owner is gone is an interruption, not a live operation.
+    // A stuck record whose owner is gone is an interruption, not a live operation.
     const owner = await probeHostOpOwner(transport, view.state);
     return owner === 'dead' ? { status: 'interrupted', state: view.state, events: view.events } : view;
   }
   if (view.status !== 'active') {
-        // Another client's operation: a dead owner makes it an interruption to show, not busy.
+    // Another client's operation: a dead owner makes it an interruption to show, not busy.
     if (view.status !== 'foreign') return view;
     const own = await readHostOpFiles(transport, hostDir, view.state.id);
     const events = parseHostOpEvents(own.eventJsonl);

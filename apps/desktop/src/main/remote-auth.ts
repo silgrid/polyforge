@@ -17,12 +17,12 @@ const defaultMaxBody = 64 * 1024;
 export type AuthRequest = ((request: {
   method: 'GET' | 'POST' | 'DELETE';
   body?: string;
-    /** 'omit' neither sends nor stores the partition's cookies. */
+  /** 'omit' neither sends nor stores the partition's cookies. */
   credentials: 'include' | 'omit';
   timeout: number;
 }) => Promise<{ status: number; body: string; retryAfter?: string }>) & {
   origin?: string;
-    /** Only for an http:// origin; netRequest writes it. */
+  /** Only for an http:// origin; netRequest writes it. */
   probeTls?: () => Promise<boolean>;
 };
 
@@ -189,7 +189,7 @@ async function ask(request: AuthRequest, name: string, credentials: 'include' | 
     response = await request({ method: 'GET', credentials, timeout: PROBE_TIMEOUT });
   } catch (error) { return networkFailure(request, error, name); }
   if (response.status === 400 && httpsFront.test(response.body)) return authFailure('https-required', name);
-    // A GET without an Origin header passes the host's origin check, so its only 403 is the Host check.
+  // A GET without an Origin header passes the host's origin check, so its only 403 is the Host check.
   if (response.status === 403) return authFailure('host-mismatch', name);
   if (response.status >= 500) return authFailure('unreachable', name);
   const answer = json(response.body) as { enabled?: unknown; authenticated?: unknown } | undefined;
@@ -212,12 +212,12 @@ export async function probe(request: AuthRequest): Promise<ProbeAnswer> {
 
 type SignIn = {
   request: AuthRequest;
-    /** For the failure sentences. */
+  /** For the failure sentences. */
   name: string;
   key: string;
-    /** Checked after a successful POST. */
+  /** Checked after a successful POST. */
   hasCookie: () => Promise<boolean>;
-    /** Keep a login the partition already has (open), or always check the key (test, a changed key, signInAgain). */
+  /** Keep a login the partition already has (open), or always check the key (test, a changed key, signInAgain). */
   reuse: boolean;
 };
 
@@ -239,7 +239,7 @@ export async function signIn({ request, name, key, hasCookie, reuse }: SignIn): 
   if (response.status >= 500) return authFailure('unreachable', name);
   const result = json(response.body) as { ok?: unknown } | undefined;
   if (response.status !== 200 || result?.ok !== true) return authFailure('not-workstation', name);
-    // A 200 that left no cookie (a proxy dropping Set-Cookie) is no login.
+  // A 200 that left no cookie (a proxy dropping Set-Cookie) is no login.
   if (!await hasCookie()) return authFailure('not-workstation', name);
   return { ok: true };
 }

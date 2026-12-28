@@ -47,7 +47,7 @@ export function nativeProgress(inspection: HostOpInspection, resume: (decision: 
     case 'running': case 'waiting': case 'stuck': return { status, events };
     case 'resume': return { status: 'running', events, interrupted: true, resume: { run: () => resume(inspection), recovery: inspection.recovery } };
     case 'busy': case 'interrupted': {
-            // Another client's operation: busy while its owner lives, an interruption once it does not.
+      // Another client's operation: busy while its owner lives, an interruption once it does not.
       const shown = trimHostOpEvents(events);
       return { status: 'blocked', events: shown, busy: nativeBusyOf(inspection.state, shown),
         ...(status === 'interrupted' && { interrupted: true as const }) };
@@ -131,7 +131,7 @@ export async function nativeUIFlow(input: DesktopLogin) {
       const inspection = await pollHostOp(transport, hostDir, op, recovery);
       const progress = { ...nativeProgress(inspection, decision => resumeHostOp(transport, mode, decision, hostDir), op),
         requestTarget: lifecycleRequestOffer(op, inspection) };
-            // A refused claim ends as failed+busy in this client's own log; the card shows the operation that holds the host.
+      // A refused claim ends as failed+busy in this client's own log; the card shows the operation that holds the host.
       if (progress.status === 'failed' && progress.events.at(-1)?.code === 'busy') {
         const active = await readActiveHostOp(transport, hostDir);
         if (active && active.state.id !== op.id) {

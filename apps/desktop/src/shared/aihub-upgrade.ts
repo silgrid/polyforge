@@ -52,7 +52,7 @@ export type AihubCheck = {
   arch?: AihubArch;
   containers: AihubContainer[];
   run?: AihubRun;
-    /** Absent when the channel has none for the server's arch. */
+  /** Absent when the channel has none for the server's arch. */
   latest?: { version: string };
 };
 
@@ -72,12 +72,12 @@ export type AihubUpgradeJob = {
   kind: AihubRunKind;
   version: string;
   phase: AihubUpgradePhase;
-    /** The last 200 log lines. */
+  /** The last 200 log lines. */
   lines: string[];
   plan: AihubPlan;
   started: number;
   finished?: number;
-    /** Present once it ended; 'rolled-back' (exit 10): the new version failed after the switch and the previous one runs again. */
+  /** Present once it ended; 'rolled-back' (exit 10): the new version failed after the switch and the previous one runs again. */
   result?: SshResult<AihubOutcome>;
 };
 
@@ -195,7 +195,7 @@ export function aihubStartScript(source: AihubSource, input: AihubUpgradeInput, 
     `printf '%s\\n' ${shellQuote(pkg)} > "$K/package.json"`,
     `log=${shellQuote(log)}`,
     'cd "$K"',
-        // Before the log is named: the job's first read may come before the detached run is scheduled to open it.
+    // Before the log is named: the job's first read may come before the detached run is scheduled to open it.
     ': > "$log" || { say error package; exit 0; }',
     `${input.container ? `AIHUB_CONTAINER=${shellQuote(input.container)} ` : ''}setsid sh -c 'sh ./deploy.sh "$@" > "$0" 2>&1; echo "@exit $?" >> "$0"' "$log" ${args.map(shellQuote).join(' ')} < /dev/null > /dev/null 2>&1 &`,
     'pid=$!',

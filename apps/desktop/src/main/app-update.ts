@@ -15,16 +15,16 @@ export type AppUpdateHost = {
   fetch: ChannelFetch;
   ask(offer: AppUpdateOffer): Promise<boolean>;
   notice(message: string): void;
-    /** undefined once the update is ready or over. */
+  /** undefined once the update is ready or over. */
   show(view: AppUpdateView | undefined): void;
   prepare(download: AppDownload, signal: AbortSignal, show: AppUpdateHost['show']): Promise<void>;
-    /** The host stops taking work; false when the user would not have its steps cut off. */
+  /** The host stops taking work; false when the user would not have its steps cut off. */
   pause(): Promise<boolean>;
   discard(): Promise<void>;
   quit(): void;
-    /** The version this Mac's own host could be updated to: the host updates apart from the app. */
+  /** The version this Mac's own host could be updated to: the host updates apart from the app. */
   hostOffer(): Promise<string | undefined>;
-    /** The check or the update started or ended. */
+  /** The check or the update started or ended. */
   changed(): void;
 };
 
@@ -47,7 +47,7 @@ export function createAppUpdate(release: string | undefined, host: AppUpdateHost
       : available.filter(channel => channel.name !== 'dev');
   };
   async function update({ payload, channel }: { payload: ChannelPayload; channel: Channel }) {
-        // A development build's one file is its DMG; elsewhere `file` is a zip.
+    // A development build's one file is its DMG; elsewhere `file` is a zip.
     const { file, sha256 } = (payload.dmg ?? payload) as { file: string; sha256: string };
     const { signal } = preparing = new AbortController();
     host.changed();
@@ -65,7 +65,7 @@ export function createAppUpdate(release: string | undefined, host: AppUpdateHost
     get busy() { return busy; },
     get updating() { return preparing !== undefined; },
     cancel() { preparing?.abort(); },
-        /** The background watch's silent check: null when nothing is newer, undefined when it cannot tell. */
+    /** The background watch's silent check: null when nothing is newer, undefined when it cannot tell. */
     async peek(): Promise<string | null | undefined> {
       if (release === undefined) return undefined;
       try {

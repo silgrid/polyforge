@@ -30,7 +30,7 @@ export function pwaManifest() {
         const source = readFileSync(join(config.root, 'pwa', file));
         return { name: hashed(file, source), source, size, purpose };
       });
-            // A relative base (the Playwright fixture's ./) resolves against <base>assets/manifest-<hash>.json: ../ is the page.
+      // A relative base (the Playwright fixture's ./) resolves against <base>assets/manifest-<hash>.json: ../ is the page.
       const page = base.startsWith('/') ? base : '../';
       manifest = `${JSON.stringify({
         name: 'Polyforge', short_name: 'Polyforge', description: 'Polyforge 主机', lang: 'zh-CN', dir: 'ltr',

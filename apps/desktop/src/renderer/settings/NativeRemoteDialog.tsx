@@ -47,13 +47,13 @@ export type WizardStage = 'login' | 'connecting' | 'connected';
 export type NativeRemoteDialogProps = {
   bridge: Pick<NativeRemoteBridge, 'action'> & { onCheckProgress?: NativeRemoteBridge['onCheckProgress'] };
   ssh?: NativeSetupSsh; onClose(): void;
-    /** The saved SSH target to start from; absent, the fields start empty. */
+  /** The saved SSH target to start from; absent, the fields start empty. */
   initial?: { host: string; port: number; user: string };
-    /** A saved row's repin flow: SSH success binds its target and open updates that row. */
+  /** A saved row's repin flow: SSH success binds its target and open updates that row. */
   initialSavedId?: string;
-    /** Opened from the launcher: close once open succeeded (main already presented the host page). */
+  /** Opened from the launcher: close once open succeeded (main already presented the host page). */
   autoCloseOnOpen?: boolean;
-    /** Hands this dialog's SSH session to the manage window. Absent, 「管理主机」 does not show. */
+  /** Hands this dialog's SSH session to the manage window. Absent, 「管理主机」 does not show. */
   onManage?(name: string, session: string): void;
   onStage?(stage: WizardStage): void;
 };
@@ -95,7 +95,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
   const pending = action.busy;
   const checkRef = useRef<NativePreflight | undefined>(undefined);
   const progressRef = useRef<NativeProgress | null>(null);
-    // The install/upgrade this visit owns, by op id: one it started, or an in-flight record it adopted on connecting.
+  // The install/upgrade this visit owns, by op id: one it started, or an in-flight record it adopted on connecting.
   const ownOp = useRef<{ started: boolean; id?: string }>({ started: false });
   const mounted = useRef(true);
   const prepareActive = useRef(false);
@@ -109,7 +109,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
   const target = parseSshTarget({ host, port: parsePort(port), user: user || 'root' });
   const hostJson = hostJsonOf(ordinary);
 
-    /** Pending bar state and busy are set synchronously in the click handler. */
+  /** Pending bar state and busy are set synchronously in the click handler. */
   function act(key: string, label: string, kind: WizardPending | undefined, work: () => Promise<void>) {
     if (running.current) return;
     running.current = true;
@@ -122,7 +122,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
     }, { key, slow: label });
   }
 
-    /** A background call's failure goes to `error`; it never moves the step bar. */
+  /** A background call's failure goes to `error`; it never moves the step bar. */
   function background(key: string, work: () => Promise<void>) {
     if (running.current) return;
     running.current = true;
@@ -167,7 +167,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
     return () => { stop?.(); };
   }, [bridge]);
 
-    /** Adopts an in-flight install/upgrade record only when it is this visit's own or names a version this session knows. */
+  /** Adopts an in-flight install/upgrade record only when it is this visit's own or names a version this session knows. */
   function adopt(next: NativeProgress | null, known: NativePreflight | undefined) {
     const op = next?.op;
     if (!next || next.busy !== undefined || !op || (op.kind !== 'install' && op.kind !== 'upgrade') ||
@@ -181,7 +181,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
     }
   }
 
-    /** Only live work is polled by itself: any busy card, dead-owner or old-version interruption waits for the user's action. */
+  /** Only live work is polled by itself: any busy card, dead-owner or old-version interruption waits for the user's action. */
   function liveProgress(next: NativeProgress | null, known: NativePreflight | undefined): boolean {
     if (next === null || next.busy !== undefined ||
         ['committed', 'failed', 'rolled-back', 'stuck', 'expired', 'blocked'].includes(next.status)) return false;
@@ -332,10 +332,10 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
       catch (failed) { setAuto(false); throw failed; }
     }), 2000);
     return () => clearTimeout(timer);
-        // `progress` re-arms the loop even when a fast reply batches the pending flip into one commit.
+    // `progress` re-arms the loop even when a fast reply batches the pending flip into one commit.
   }, [auto, session, pending, progress]);
 
-    // Once per outcome.
+  // Once per outcome.
   const logPulled = useRef(false);
   useEffect(() => {
     if (!session || pending) return;
@@ -349,7 +349,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
     background('log', async () => { setStationLog((await request(session, { action: 'station-log' })).stationLog ?? ''); });
   }, [session, pending, progress]);
 
-    // Waiting over a minute offers 「放弃这条记录」, counted from when this waiting state is first seen.
+  // Waiting over a minute offers 「放弃这条记录」, counted from when this waiting state is first seen.
   const waiting = progress?.status === 'waiting' && progress.busy === undefined;
   useEffect(() => {
     if (!waiting) { waitingSince.current = undefined; return; }
@@ -470,7 +470,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
     });
   }
 
-    /** Drops the host's stale record and this client's saved intent, then checks again. */
+  /** Drops the host's stale record and this client's saved intent, then checks again. */
   function cleanRecheck() {
     if (!session) return;
     progressRef.current = null;
@@ -485,7 +485,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
     });
   }
 
-    /** The outcome arrives with the next poll. */
+  /** The outcome arrives with the next poll. */
   function cancelInstall() {
     const targetted = progress?.requestTarget;
     if (!session || !targetted) return;
@@ -499,7 +499,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
     });
   }
 
-    /** The outcome arrives with the next poll. */
+  /** The outcome arrives with the next poll. */
   function forceContinue() {
     const targetted = progress?.requestTarget;
     if (!session || !targetted) return;
@@ -512,13 +512,13 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
     });
   }
 
-    /** One manual poll once the auto one stopped. */
+  /** One manual poll once the auto one stopped. */
   function refreshProgress() {
     if (!session) return;
     act('refresh', wizardCopy.requesting, undefined, async () => { await request(session, { action: 'poll' }); });
   }
 
-    // The operation being ended is another client's.
+  // The operation being ended is another client's.
   function endBusyOperation() {
     const busy = progress?.busy;
     if (!session || !busy) return;
@@ -542,7 +542,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
     });
   }
 
-    // A port typed or changed re-runs the preflight with it: a taken pair fails the check instead of being swapped.
+  // A port typed or changed re-runs the preflight with it: a taken pair fails the check instead of being swapped.
   const namedPort = pagePort.trim() === '' ? undefined : Number(pagePort);
   const portOk = namedPort === undefined || (Number.isInteger(namedPort) && namedPort >= 1024 && namedPort <= 65534);
   useEffect(() => {

@@ -40,11 +40,11 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
   bridge: Pick<NativeRemoteBridge, 'action'>;
   ssh?: NativeSetupSsh;
   entry?: NativeManageEntry;
-    /** The saved SSH target to start from; without one the fields start empty. */
+  /** The saved SSH target to start from; without one the fields start empty. */
   initial?: { host: string; port: number; user: string };
-    /** The launcher offers the install wizard when the machine has no current native install; a page only says so. */
+  /** The launcher offers the install wizard when the machine has no current native install; a page only says so. */
   onInstall?(): void;
-    /** The wizard's own connected SSH session: the window starts inside it and owns it, closing the session when it closes. */
+  /** The wizard's own connected SSH session: the window starts inside it and owns it, closing the session when it closes. */
   attached?: { session: string };
   onClose(): void;
 }) {
@@ -70,9 +70,9 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
   const [progress, setProgress] = useState<NativeProgress | null>(null);
   const [auto, setAuto] = useState(false);
   const active = useRef<string>(attached?.session);
-    // For the busy and interrupted cards' commands. Double-quoted so the shell expands $HOME (a quoted ~ would not expand).
+  // For the busy and interrupted cards' commands. Double-quoted so the shell expands $HOME (a quoted ~ would not expand).
   const hostJson = ordinary ? '"$HOME/.local/state/polyforge/station/host/host-op.json"' : '/var/lib/polyforge/station/host/host-op.json';
-    // A handed-over session belongs to this window now: closing it ends the session once.
+  // A handed-over session belongs to this window now: closing it ends the session once.
   useEffect(() => {
     if (attached?.session !== undefined) active.current = attached.session;
     return () => {
@@ -103,8 +103,8 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
       setSnapshot(result.manage.snapshots[0] ?? '');
       setTypedAihub('');
       setTypedUninstall('');
-            // Starts at the host's current host:port, not the bare SSH name: a port-less default would move the origin to port 443
-            // while the station still serves its own port.
+      // Starts at the host's current host:port, not the bare SSH name: a port-less default would move the origin to port 443
+      // while the station still serves its own port.
       const current = result.manage.origin !== undefined ? addressOfOrigin(result.manage.origin) : '';
       setManageAddress(typed => typed.trim() ? typed : current);
     }
@@ -122,7 +122,7 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
     }
   }
 
-    // Read-only; a failed read does not stop the rest, the sections show what they got.
+  // Read-only; a failed read does not stop the rest, the sections show what they got.
   async function initialReads(id: string) {
     await request(id, { action: 'poll' });
     await readStatus(id);
@@ -132,15 +132,15 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
     }
   }
 
-    // A handed-over session starts inside the window without the login half.
+  // A handed-over session starts inside the window without the login half.
   useEffect(() => {
     if (!attached) return;
     void run(() => initialReads(attached.session));
   }, []); // The one handover this window opens with.
 
   useEffect(() => {
-        // Keyed on each poll's own reply (`progress`): an instant one can start and end inside one task, where the pending flag's
-        // true-then-false never shows as a change.
+    // Keyed on each poll's own reply (`progress`): an instant one can start and end inside one task, where the pending flag's
+    // true-then-false never shows as a change.
     if (!auto || !session || pending) return;
     const timer = setTimeout(() => void run(async () => {
       try { await request(session, { action: 'poll' }); }
@@ -148,7 +148,7 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
     }), 2000);
     return () => clearTimeout(timer);
   }, [auto, session, pending, progress]); // Each turn schedules only the next poll.
-    // An operation's end leaves the sections' data stale (the version, the snapshots, the address).
+  // An operation's end leaves the sections' data stale (the version, the snapshots, the address).
   const reread = useRef<NativeProgress | null>(null);
   useEffect(() => {
     if (!session || pending || !progress) return;
@@ -158,8 +158,8 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
     void run(async () => { for (const input of [{ action: 'check' }, { action: 'check-uninstall' }] as const) {
       try { await request(session, input); } catch { /* the sections keep what they have */ } } });
   }, [session, pending, progress]); // One re-read per terminal state.
-    // 「续跑」 keys on the release this session knows, so the card needs a preflight; a failed one is not retried until another
-    // record appears.
+  // 「续跑」 keys on the release this session knows, so the card needs a preflight; a failed one is not retried until another
+  // record appears.
   const checkedFor = useRef<string>(undefined);
   useEffect(() => {
     const busy = progress?.busy;
@@ -194,7 +194,7 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
       }
     }, manageCopy.requesting, 'request');
   }
-    // The operation being ended is another client's.
+  // The operation being ended is another client's.
   function endBusyOperation() {
     const busy = progress?.busy;
     if (!session || !busy) return;
@@ -220,14 +220,14 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
   const installed = manage?.version ?? undefined;
   const running = hostStatus !== undefined && hostStatus.installed && hostStatus.supervisor.running &&
     hostStatus.services.station.running && hostStatus.services.aihub.running;
-    // Every operation needs an installed host and an idle one.
+  // Every operation needs an installed host and an idle one.
   const idle = !pending && !auto && installed !== undefined;
   const busy = progress?.busy;
   const barHidden = progress !== null && (busy !== undefined || progress.events.some(event => event.step.startsWith('aihub-') ||
     event.step.startsWith('uninstall-') || event.step.startsWith('readdress-')));
   const barDone = progress && ['committed', 'rolled-back', 'failed'].includes(progress.status)
     ? progress.status as 'committed' | 'rolled-back' | 'failed' : undefined;
-    // The highest candidate above the installed release.
+  // The highest candidate above the installed release.
   const upgradeTo = check && installed !== undefined
     ? check.versions.find(candidate => compareHostVersions(candidate.version, installed) > 0) : undefined;
   const originAddress = addressOfOrigin(manage?.origin ?? '');

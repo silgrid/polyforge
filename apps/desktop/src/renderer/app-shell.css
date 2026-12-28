@@ -1,13 +1,12 @@
 .app-shell {
-  /* Colours come from the document tokens (style.css :root / [data-theme='dark'], design client-chrome.css). */
   --shell-toolbar-height: 42px;
   /* The session tab bar and every side panel's header: 35 × .9 rounded to whole pixels, 42 on touch (below). */
   --shell-tabs-height: 32px;
-  /* The sidebar's brand block: the toolbar and the session tab bar together, so its bottom line continues the tab bar's
-     (as pi-web); it follows both where they change on touch, and a phone's drawer has its own (below). */
+  /* The sidebar's brand block: the toolbar and the session tab bar together, so its bottom line continues the tab bar's. It
+     follows both where they change on touch; a phone's drawer has its own (below). */
   --shell-brand-height: calc(var(--shell-toolbar-height) + var(--shell-tabs-height));
-  /* The Mac traffic lights' row at the window's top (main/window-chrome.ts TRAFFIC_LIGHT_ROW_HEIGHT): with the inset title
-     bar the brand's mark and name centre in it, not in the whole block. */
+  /* TRAFFIC_LIGHT_ROW_HEIGHT (main/window-chrome.ts): with the inset title bar the brand's mark and name centre in the lights'
+     row, not in the whole block. */
   --shell-lights-height: 48px;
   display: grid;
   grid-template-columns: var(--shell-rail-width) 5px minmax(0, 1fr);
@@ -20,23 +19,21 @@
 /* Here, after the default: session-panes.css loads before this sheet, so a rule there would lose to it. */
 @media (pointer: coarse) { .app-shell { --shell-tabs-height: 42px; } }
 .app-shell [hidden] { display: none; }
-/* The sidebar and the toolbar are chrome: out of a selection (style.css). */
+/* Chrome, out of a selection (style.css). */
 .shell-rail, .shell-topbar { user-select: none; }
-/* The Mac app's inset title bar (ui/window-chrome.ts): the toolbar row and the brand row move the window, the
-   toolbar's controls and popovers stay clickable, and the traffic lights keep --titlebar-inset at the window's top
-   left (the brand's top 48px, --shell-lights-height; or the toolbar when the sidebar is folded away, 3px below its 42px centre). */
+/* The Mac app's inset title bar: the toolbar row and the brand row move the window, the toolbar's controls and popovers stay
+   clickable, and the traffic lights keep --titlebar-inset at the window's top left. */
 :root[data-titlebar='inset'] :is(.shell-topbar, .shell-brand) { -webkit-app-region: drag; }
 :root[data-titlebar='inset'] .shell-topbar :is(button, a, input, select, textarea, summary, label,
   [tabindex], [role='menu'], [role='listbox'], [popover], .shell-station-popover) { -webkit-app-region: no-drag; }
 /* A press on a drag region never reaches the page: while the version popover is open the two rows do not move the
    window, so a click there closes it (SettingsVersionPopover.tsx). */
 :root[data-titlebar='inset']:has(.pf-version:popover-open) :is(.shell-topbar, .shell-brand) { -webkit-app-region: no-drag; }
-/* Windowed, the mark and name centre in the whole block, beside the traffic lights rather than in their row. */
+/* The mark and name sit beside the traffic lights. */
 :root[data-titlebar='inset'] .shell-brand { padding-inline-start: max(12px, var(--titlebar-inset)); }
-/* Full screen hides the traffic lights: the mark and name centre in the whole block; the
-   window keeps the lights' row (only full screen turns it off). */
+/* Full screen hides the traffic lights: the mark and name centre in the whole block. */
 :root[data-titlebar='inset'][data-fullscreen] .shell-brand { padding-bottom: 0; }
-/* Until the workstation returns the saved theme, show nothing rather than the default theme. */
+/* Until the host returns the saved theme, show nothing rather than the default theme. */
 .app-shell[data-state-pending] { visibility: hidden; }
 .shell-icon { width: 14px; height: 14px; flex: none; }
 .shell-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -68,7 +65,6 @@
   padding: 0 8px 8px;
   border-inline-end: var(--hair) solid var(--line);
   background: var(--sub);
-  /* The design's body line height (index.html body 14px/1.55); the rest of the window keeps its own. */
   line-height: 1.55;
 }
 .shell-brand {
@@ -86,16 +82,15 @@
   letter-spacing: -.02em;
   cursor: default;
 }
-/* The app icon (App.tsx): it draws its own rounded square, 30 px, centred on the name
-   and version lines together by the row's align-items. */
+/* The app icon draws its own rounded square. */
 .shell-brand-mark { display: block; flex: none; width: 30px; height: 30px; }
-/* A desktop's is 15% larger; a phone's drawer keeps its own. */
+/* A phone's drawer keeps the smaller one. */
 .app-shell:not([data-phone]) .shell-brand-mark { width: 34.5px; height: 34.5px; }
 .shell-brand small { display: block; margin-top: 1px; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); font-weight: 400; letter-spacing: 0;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The name and the version line take what the brand row leaves and no more; the line is cut, never the row. */
 .shell-brand-text { min-width: 0; }
-/* Connected, the mark and name open the host's version popover; the bar around it stays a title-bar drag region. */
+/* The bar around the button stays a title-bar drag region. */
 .shell-brand-button {
   display: flex;
   align-items: center;
@@ -118,14 +113,12 @@
 .app-shell[data-phone] .shell-brand-refresh { width: 44px; min-height: 40px; }
 .shell-rail-links { display: grid; gap: 2px; padding-bottom: 8px; margin-bottom: 6px; border-bottom: var(--hair) solid var(--line); }
 .shell-rail-links .shell-button, .shell-rail-footer { color: var(--muted); }
-/* The medium weight: the links and the footer. A session row is in the regular
-   weight (told apart from its workspace's name). */
+/* The medium weight tells the links and the footer from the session rows. */
 .shell-rail-links .shell-button, .shell-rail-footer .shell-button { font-weight: var(--pf-ui-medium); }
 .shell-rail-links .shell-button[aria-current='page'] { color: var(--text); background: var(--nav-active); }
 .shell-projects-heading { display: flex; align-items: center; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold); min-height: 20px; }
 .shell-projects-heading .shell-icon-button { min-height: 20px; }
-/* polyforge, 工作空间 and 对话 are one level of section title: 12px, 500, muted, each folds its groups with a
-   chevron, and all start at the rail's edge so their chevrons and names line up. */
+/* polyforge, 工作空间 and 对话 are one level of section title, all starting at the rail's edge so their chevrons and names line up. */
 .shell-section-toggle { flex: 1; min-width: 0; justify-content: start; gap: 6px; }
 .shell-section-toggle .shell-icon { width: 13px; height: 13px; }
 .shell-section-toggle, .shell-general-group > .shell-directory-head > .shell-directory-toggle { font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold); color: var(--muted); }
@@ -148,18 +141,17 @@
 .shell-session-list { flex: 1; display: flex; flex-direction: column; overflow: auto; padding-block-start: 2px; overscroll-behavior: contain; }
 /* The list clips what lies outside it: a focus ring there is drawn inside its control. */
 .shell-session-list :focus-visible { outline-offset: -2px; }
-/* The rows in one block as before; 已注销的工作空间 and the filter note after them sit on the list's last line while the
-   list is shorter than the rail, and simply follow the rows once it scrolls. */
+/* The foot (已注销的工作空间 and the filter note) sits on the list's last line while the list is shorter than the rail, and
+   follows the rows once it scrolls. */
 .shell-list-main { flex: none; min-width: 0; }
 .shell-list-foot { flex: none; min-width: 0; margin-top: auto; }
 .shell-directory { min-width: 0; margin-block: 1px; }
-/* A group header: its chevron (a workspace adds a folder), a name in the medium weight (a workspace's own name 500 and in
-   the text colour, below), and its count and 「+」 on the right; the 「+」 is the rightmost control of every group. */
+/* A group header: the 「+」 is the rightmost control of every group. */
 .shell-directory-head { position: relative; display: flex; align-items: center; gap: 1px; }
 .shell-directory-toggle { flex: 1; min-width: 0; justify-content: start; gap: 6px; color: var(--muted); font-weight: var(--pf-ui-medium); }
 .shell-directory-toggle:is([data-current='true'], [aria-expanded='true']) { color: var(--text); }
 .shell-directory-toggle .shell-icon { width: 13px; height: 13px; }
-/* A plain number in the header's weight and colour (design sidebar.css); 16px keeps the ⋯ swap below at 28px. */
+/* 16px keeps the ⋯ swap below at 28px. */
 .shell-group-count { flex: none; margin-inline-start: auto; min-width: 16px;
   font-size: max(var(--pf-ui-min-font, 0px), calc(10px * var(--pf-ui-scale, 1))); font-weight: inherit; color: inherit; line-height: 16px; text-align: end; font-variant-numeric: tabular-nums; }
 .shell-directory-toggle span, .shell-session-title, .shell-station-menu summary span {
@@ -168,23 +160,19 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* Every group's sessions — a workspace's, 对话's, a directory's — hang off its header by one indent and guide line. */
+/* Every group's sessions hang off its header by one indent and guide line. */
 .shell-directory-rows { display: grid; gap: 1px; margin: 2px 0 4px 10px; padding-inline-start: 4px; border-inline-start: var(--hair) solid var(--line); }
 .shell-general-group { border-top: var(--hair) solid var(--line); margin-top: 7px; padding-top: 3px; }
-/* 对话 reads as a section title, as 工作空间 does (its type is with .shell-section-toggle); its rows keep the group indent. */
-/* A session row (SessionRows.tsx, after pi-web's session list): a status before the title, the latest message's time under
-   it, and the 「⋯」 at its end. The item carries the row's background, so the menu shares it. */
+/* The item carries the row's background, so its 「⋯」 menu shares it. */
 .shell-session-item { position: relative; display: flex; align-items: center; min-width: 0; border-radius: var(--r8); }
 .shell-session-item[data-current] { background: var(--nav-active); }
 .shell-session-row { flex: 1 1 auto; width: 100%; min-width: 0; align-items: flex-start; gap: 6px; color: var(--muted); font-weight: 400; }
 .shell-session-row[aria-current] { color: var(--text); }
-/* The title in the text colour, the current one of medium weight; its time line stays muted. */
 .shell-session-title { color: var(--text); }
 .shell-session-row[aria-current] .shell-session-title { font-weight: var(--pf-ui-medium); }
 .shell-session-text { display: grid; flex: 1; min-width: 0; gap: 1px; line-height: 1.3; }
-/* The time line: 11px in the row's regular weight (after pi-web). */
 .shell-session-meta { overflow: hidden; color: var(--muted); font-size: max(var(--pf-ui-min-font, 0px), calc(11px * var(--pf-ui-scale, 1))); text-overflow: ellipsis; white-space: nowrap; }
-/* The status slot (pi-web's RunningSessionIndicator / UnreadSessionIndicator): the icon, a spinner, amber, a green dot. */
+/* The status slot: the icon, a spinner, amber, a green dot. */
 .shell-session-status { display: grid; place-items: center; flex: none; width: 12px; height: 12px; margin-top: 2px; }
 .shell-session-status .shell-icon { width: 12px; height: 12px; }
 .shell-session-spinner { color: var(--blue); animation: pf-spin .9s linear infinite; }
@@ -200,12 +188,12 @@
   .shell-session-spinner { animation-duration: 2.4s; }
   .shell-session-unread::after { animation: none; opacity: 0; }
 }
-/* With a pointer the 「⋯」 shows while the row is hovered, holds keyboard focus or has its menu open (as a group header's). */
+/* With a pointer the 「⋯」 shows while the row is hovered, holds keyboard focus or has its menu open. */
 @media (hover: hover) {
   .shell-session-item:not(:hover, :has(:focus-visible)) > .shell-group-menu:not([open]) { width: 0; overflow: hidden; }
   .shell-session-item:not(:hover, :has(:focus-visible)) > .shell-group-menu:not([open]) summary { opacity: 0; }
 }
-/* 重命名 in place: the title's input (settings/inline.tsx) fills the row, its status slot kept. */
+/* 重命名 in place: the title's input fills the row, its status slot kept. */
 .shell-session-rename { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; padding: 2px 2px 2px 6px; }
 .shell-session-rename > .shell-session-status { margin-top: 0; }
 .shell-session-rename > .pf-inline { flex: 1; min-width: 0; }
@@ -215,11 +203,9 @@
 .shell-list-note { padding: 8px 6px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
 .shell-list-note[role='alert'] { color: var(--red); }
 .shell-group-empty { padding-block: 4px; font-size: calc(11px * var(--pf-ui-scale, 1)); }
-/* Workspace groups: name over its Cell·project labels, a menu, and the uninitialized directories below the general group. */
 .shell-workspace .shell-directory-toggle { padding-block: 3px; }
 .shell-workspace-label { display: grid; flex: 1; min-width: 0; line-height: 1.2; text-align: start; }
-/* The workspace's name: 500, 13px and always in the text colour, a level above its sessions' titles;
-   its folder 14px. */
+/* The workspace's name stands a level above its sessions' titles. */
 .shell-workspace-name { color: var(--text); font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold); }
 .shell-workspace .shell-directory-toggle .shell-icon { width: 14px; height: 14px; }
 .shell-directory-toggle .shell-workspace-tags { margin: 0; color: var(--muted); font-size: max(var(--pf-ui-min-font, 0px), calc(10px * var(--pf-ui-scale, 1))); font-weight: 400;
@@ -228,10 +214,9 @@
 .shell-group-menu summary { list-style: none; }
 .shell-group-menu summary::-webkit-details-marker { display: none; }
 .shell-group-menu[open] summary { background: var(--nav-hover-layer); }
-/* A sidebar row — a section heading, a group header, a session, a deleted workspace's session — lights up as one while
-   the pointer is anywhere on it, focus is visible in it or its menu is open, so its count, 「⋯」 and 「+」 are inside the
-   highlight. Its main button draws no hover of its own (it would show as a patch in the row); the 「⋯」, 「+」 and other
-   small buttons add a layer over the row. The current session keeps its --nav-active. */
+/* A sidebar row lights up as one while the pointer is anywhere on it, focus is visible in it or its menu is open. Its main
+   button draws no hover of its own (it would show as a patch in the row); the small buttons add a layer over the row. The
+   current session keeps its --nav-active. */
 .shell-rail :is(.shell-projects-heading, .shell-directory-head, .shell-deleted-row) { border-radius: var(--r8); }
 .shell-rail :is(.shell-projects-heading, .shell-directory-head, .shell-session-item) :is(.shell-icon-button, summary) { border-radius: var(--r6); }
 .shell-rail :is(.shell-projects-heading, .shell-directory-head, .shell-deleted-row, .shell-session-item:not([data-current])):is(
@@ -239,9 +224,8 @@
 .shell-rail :is(.shell-section-toggle, .shell-directory-toggle, .shell-session-row):hover:not(:disabled) { background: transparent; }
 .shell-rail :is(.shell-projects-heading, .shell-directory-head, .shell-deleted-row, .shell-session-item)
   :is(.shell-icon-button, .shell-session-restore):hover:not(:disabled) { background: var(--nav-hover-layer); }
-/* With a pointer the ⋯ replaces the count in the row while the header is hovered, holds keyboard focus or has its menu
-   open: the count leaves the row and the ⋯ takes that slot beside the toggle, never drawn over it. At rest the ⋯ is
-   zero-width yet still in the tab order, and Tab onto it brings it back. The count, its gap and the toggle's end
+/* With a pointer the ⋯ replaces the count while the header is hovered, holds keyboard focus or has its menu open. At rest the
+   ⋯ is zero-width yet still in the tab order, and Tab onto it brings it back. The count, its gap and the toggle's end
    padding make 28px, the ⋯'s width, so the toggle drops its end padding then and the name does not reflow. */
 @media (hover: hover) {
   .shell-directory-head:not(:hover, :has(:focus-visible)) > .shell-group-menu:not([open]) { width: 0; overflow: hidden; }
@@ -276,26 +260,25 @@
 .shell-filter-note label { display: flex; align-items: center; gap: 5px; }
 .shell-filter-note input { margin: 0; }
 .shell-inline-action { display: inline-flex; min-height: 0; margin-inline-start: 4px; padding: 0 4px; color: var(--blue); text-decoration: underline; }
-/* 紧凑列表 preference, a desktop's: shorter rows in the navigation lists. Without it a session row is 44 px, 2 px apart,
-   and a workspace row 36 px (after pi-web). A phone's drawer has one set of sizes (the phone block at the end). */
+/* 紧凑列表 is a desktop's preference; a phone's drawer has one set of sizes (the phone block at the end). */
 @media (min-width: 701px) {
   .shell-directory-rows { gap: 2px; }
   .shell-session-row { min-height: 44px; padding-block: 5px; }
   .shell-workspace .shell-directory-toggle { min-height: 36px; }
   .app-shell[data-compact] :is(.shell-directory-toggle, .shell-section-toggle) { min-height: 22px; padding-block: 1px; }
   .app-shell[data-compact] .shell-directory-rows { gap: 0; }
-  /* A session's two lines stay apart: 36 px, no gap between rows. */
+  /* A session's two lines stay apart. */
   .app-shell[data-compact] .shell-session-row { min-height: 36px; padding-block: 2px; }
   .app-shell[data-compact] .shell-session-text { gap: 2px; line-height: 1.25; }
 }
-/* 已归档 (pi-web's archive footer and view): a count under the list opens it in the list's place, 返回 closes it. */
+/* 已归档: a count under the list opens it in the list's place. */
 .shell-archive-toggle { flex: none; min-height: 26px; margin-top: 4px; border-top: var(--hair) solid var(--line-soft); border-radius: 0; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .shell-archive-toggle .shell-icon { width: 12px; height: 12px; }
 .shell-archive-head { display: flex; align-items: center; gap: 4px; padding-bottom: 3px; border-bottom: var(--hair) solid var(--line); }
 .shell-archive-head .shell-section-heading { margin-inline-start: auto; }
 .shell-archive-group { margin-top: 6px; }
-/* The rail's foot, icons that never wrap: 设置, 端口 and 反馈问题 at the right end, a desktop's 收起侧栏 alone at the left; the
-   ports' count sits on the icon's top right corner, ringed in the rail's colour so it stays apart from the icon's lines. */
+/* The rail's foot, icons that never wrap. The ports' count sits on the icon's top right corner, ringed in the rail's colour so
+   it stays apart from the icon's lines. */
 .shell-rail-footer { display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: 2px;
   padding-top: 6px; border-top: var(--hair) solid var(--line); }
 .shell-rail-fold { margin-inline-end: auto; }
@@ -306,8 +289,7 @@
 /* A phone's foot icons, whatever its pointer. */
 .app-shell[data-phone] .shell-rail-footer .shell-icon-button { width: 44px; min-height: 40px; }
 @media (max-width: 760px) { .shell-rail-fold { display: none; } }
-/* The folded rail (App.tsx railFolded, a desktop's only): a strip of the brand's icon, the four pages' icons and the foot's,
-   the workspaces and sessions out of it. A page's name stays its button's accessible name, out of sight. */
+/* The folded rail, a desktop's only. A page's name stays its button's accessible name, out of sight. */
 .app-shell[data-rail-folded] { grid-template-columns: var(--shell-rail-width) 0 minmax(0, 1fr); }
 .app-shell[data-rail-folded] :is(.shell-brand-text, .shell-projects-heading, .shell-filter, .shell-session-list, .shell-archive-toggle) {
   display: none; }
@@ -325,13 +307,12 @@
 :root[data-titlebar='inset'] .app-shell[data-rail-folded] .shell-topbar {
   padding-inline-start: max(10px, calc(var(--titlebar-inset) - var(--shell-rail-width))); }
 
-/* Two cards side by side in rank, polyforge (the four pages) then 工作空间, then 对话: a card's chevron folds it; its
-   items carry no arrow and start one indent in, under the card's name. */
+/* A card's items carry no arrow and start one indent in, under the card's name. */
 .shell-polyforge-card { flex: none; margin-bottom: 6px; padding-bottom: 6px; border-bottom: var(--hair) solid var(--line); }
 .shell-polyforge-card .shell-rail-links { padding-bottom: 0; margin-bottom: 0; border-bottom: 0; }
 .shell-rail-links .shell-button { padding-inline-start: 25px; }
-/* A phone's four pages side by side with no title over them; two by two, never three and one, once a quarter is narrower
-   than 工作流 (its three characters, the icon, the gap and 1 px at each side). */
+/* A phone's four pages side by side; two by two, never three and one, once a quarter is narrower than 工作流 (its three
+   characters, the icon, the gap and 1 px at each side). */
 .app-shell[data-phone] .shell-polyforge-card { margin-bottom: 0; padding-block: 2px; }
 .app-shell[data-phone] .shell-rail-links { display: flex; flex-wrap: wrap; gap: 0; }
 .app-shell[data-phone] .shell-rail-links .shell-button { flex: 1 0 clamp(25%, (3em + 20px - 25%) * 999, 50%); justify-content: center;
@@ -340,7 +321,7 @@
   padding-inline-start: 25px; }
 .shell-workspace > .shell-directory-rows { margin-inline-start: 31px; }
 .shell-general-rows { margin-inline-start: 12px; }
-/* The folded strip: polyforge, 工作空间 and 对话 as icons; each opens its flyout beside the strip. */
+/* The folded strip: each icon opens its flyout beside the strip. */
 .app-shell[data-rail-folded] .shell-polyforge-card { display: none; }
 .shell-fold-strip { display: grid; gap: 2px; justify-items: center; }
 .shell-fold-card > .shell-icon-button { width: 36px; min-height: 32px; }
@@ -410,7 +391,6 @@
 .shell-top-tools { display: flex; align-items: center; flex: none; gap: 4px; margin-inline-start: auto; }
 .shell-top-tools .shell-icon { width: 16px; height: 16px; }
 .shell-top-tools .shell-side-tool { width: 34px; height: 34px; border: var(--hair) solid transparent; }
-/* The theme menu (ThemeMenu.tsx): below its button, right-aligned; each choice its icon, its name and the current one's ✓. */
 .shell-theme-menu { position: relative; display: flex; }
 .shell-theme-popover { inset-block-start: calc(100% + 5px); min-width: 136px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .shell-theme-popover .shell-button { justify-content: flex-start; gap: 7px; min-height: 30px; }
@@ -437,16 +417,16 @@
 
 .shell-panel-slot { position: relative; flex: 0 0 var(--shell-panel-width); min-width: 0; }
 .shell-sidepanel { width: 100%; height: 100%; background: var(--surface); border-inline-start: var(--hair) solid var(--line); overflow: auto; }
-/* The panel's own head only (a direct child): headers and dialogs inside a panel keep their own styles. */
-/* The files panel's split (file-ide.css in file-explorer.css) puts its tab header beside the tree. */
+/* The panel's own head only (a direct child): headers and dialogs inside a panel keep their own styles. The files panel's
+   split (file-explorer.css) puts its tab header beside the tree. */
 :is(.shell-sidepanel, .file-ide-main) > header { display: flex; flex: none; justify-content: space-between; align-items: center; height: var(--shell-tabs-height); min-height: 0; padding-inline: 8px 4px; border-bottom: var(--hair) solid var(--line); background: var(--sub); }
 .shell-sidepanel > header > .shell-icon-button { width: 24px; min-height: 24px; border-radius: var(--r6); }
 .shell-sidepanel > header h2 { font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
 .shell-panel-empty { display: flex; gap: 9px; align-items: center; padding: 10px; color: var(--muted); font-size: calc(13px * var(--pf-ui-scale, 1)); }
-/* A page or panel still fetching its code (lazy-view.tsx): its stand-in's head (the panel's ×) and its load state. */
+/* The stand-in of a page or panel still fetching its code (lazy-view.tsx). */
 .lazy-panel-head { display: flex; justify-content: flex-end; align-items: center; height: var(--shell-tabs-height); padding-inline: 8px max(4px, (var(--phone-tap) - var(--phone-button)) / 2); border-bottom: var(--hair) solid var(--line); background: var(--sub); }
 .lazy-load-state { margin: 16px; }
-/* The terminal panel takes its terminals' palette (WorkspaceShell.tsx sets the --pf-term-* colours, terminal-themes.ts). */
+/* WorkspaceShell.tsx sets the --pf-term-* colours. */
 .shell-shell-panel { background: var(--pf-term-bg); color: var(--pf-term-fg); }
 .shell-shell-panel > header { color: var(--text); }
 
@@ -492,8 +472,8 @@
 @media (max-width: 350px) {
   .shell-station-menu summary .shell-icon:first-child { display: none; }
 }
-/* A phone: the host's icon, its state's dot, and its short name; the name gives way first (cut with an
-   ellipsis), then at the narrowest width the icon, never the tools beside it. */
+/* A phone: the host's name gives way first (cut with an ellipsis), then at the narrowest width the icon, never the tools
+   beside it. */
 .app-shell[data-phone] .shell-station-menu { flex: 0 1 auto; min-width: 0; max-width: none; }
 .app-shell[data-phone] .shell-station-menu summary { justify-content: start; min-width: 40px; gap: 4px; padding-inline: 6px 4px; }
 .app-shell[data-phone] .shell-station-menu summary .shell-icon:first-child { display: block; flex: none; width: 18px; height: 18px; }
@@ -507,23 +487,21 @@
 .app-shell[data-phone] .shell-station-dot[data-state='down'] { background: var(--amber); }
 .app-shell[data-phone] .shell-station-dot[data-state='off'] { background: var(--red); }
 
-/* 删除会话's confirmation: the worktrees its sub-agents kept (branch, path below it) and whether they go too. */
+/* 删除会话's confirmation: the worktrees its sub-agents kept, and whether they go too. */
 .session-delete-worktrees { display: grid; gap: 6px; margin: 0; padding-inline-start: 1.2em; }
 .session-delete-worktrees li { display: grid; gap: 2px; min-width: 0; }
 .session-delete-worktrees code, .session-delete-worktrees small { overflow-wrap: anywhere; }
 .session-delete-worktrees small { color: var(--muted); }
 .session-delete-worktrees-choice { display: flex; align-items: center; gap: 6px; }
-/* ---- Phones and the phone app (plan-android §2.4; mobile-shell.ts marks <html data-shell="android">) ---- */
-/* Safe areas (index.html viewport-fit=cover): zero on a desktop. An installed web app lies under the status bar and the
-   home indicator, the Android app under the navigation bar (--pf-safe-bottom, style.css), and leave them to
-   these. The bottom also keeps the composer above a soft keyboard that covers the page (--pf-keyboard-inset,
-   mobile-shell.ts): zero where the browser shrinks the page for it instead. */
+/* Safe areas (index.html viewport-fit=cover): zero on a desktop. An installed web app lies under the status bar and the home
+   indicator, the Android app under the navigation bar (--pf-safe-bottom, style.css). The bottom also keeps the composer above a
+   soft keyboard that covers the page (--pf-keyboard-inset, mobile-shell.ts): zero where the browser shrinks the page instead. */
 .app-shell {
   padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
     max(var(--pf-safe-bottom), var(--pf-keyboard-inset, 0px)) env(safe-area-inset-left, 0px);
 }
-/* That bottom strip in the colour of what ends above it, so the page reaches the screen's edge: the composer's or a
-   side panel's surface (data-foot), else the canvas the data pages stand on. */
+/* The bottom strip in the colour of what ends above it, so the page reaches the screen's edge: the composer's or a side
+   panel's surface (data-foot), else the canvas the data pages stand on. */
 .app-shell::after {
   position: fixed;
   inset: auto 0 0;
@@ -540,16 +518,12 @@
 }
 /* Without hover the sidebar's search toggle shows at rest, as its other buttons do. */
 @media (hover: none) { .shell-filter-toggle:not(:focus-visible):not([aria-expanded='true']) { opacity: 1; } }
-/* A phone's touch screen. The top bar and the tab headers are 85% of
-   their old height there: the bar 48 → 41 px, its buttons 44 → 37, the session tab bar and every
-   side panel's header 42 → 36 (session-panes.css shrinks the tab bar's buttons); the safe areas stay outside them.
-   The drawer shows as many sessions as it can, its rows below the 44 px touch floor as the owner accepted: the brand
-   42 px, a section title and its buttons 32, every other row and the buttons in it 36, the foot's icons 40; a workspace's
-   name 14 px, a session's title 13 px. A row stays a target across its whole width and an icon button in it is
-   44 px wide. */
+/* A phone's touch screen: shorter bars (session-panes.css shrinks the tab bar's buttons to match), the safe areas outside them.
+   The drawer shows as many sessions as it can, its rows below the 44 px touch floor on purpose: a row stays a target across
+   its whole width, and an icon button in it is 44 px wide. */
 @media (max-width: 700px) and (pointer: coarse) {
   .shell-top-tools .shell-icon-button, .shell-mobile-nav { width: 44px; height: 37px; }
-  /* The four tools 36 px wide, room for the host and the menu button beside them. */
+  /* Room for the host and the menu button beside the four tools. */
   .shell-top-tools .shell-icon-button { width: 36px; }
   .shell-station-menu summary { min-height: 37px; }
   .shell-station-popover .shell-button { min-height: 44px; }
@@ -572,8 +546,8 @@
   .shell-rail-footer { padding-top: 1px; }
   .app-shell { --shell-toolbar-height: 41px; --shell-tabs-height: 36px; --shell-brand-height: 42px; }
 }
-/* What waits for the owner on the 运行态 button: 卡住了，等你, and in the queue what is to be confirmed or did not start; a red count
-   at the top right (the running one is at the bottom right), only 1 px over the edge: a phone's window cuts what is higher. */
+/* What waits for the owner, on the 运行态 button at the top right (the running count is at the bottom right). Only 1 px over the
+   edge: a phone's window cuts what is higher. */
 .shell-tool-attention-count { position: absolute; inset: -1px -5px auto auto; min-width: 14px; height: 14px; padding-inline: 3px; border-radius: 999px; corner-shape: round;
   background: var(--red); color: var(--surface); font-size: max(var(--pf-ui-min-font, 0px), calc(9px * var(--pf-ui-scale, 1))); font-weight: var(--pf-ui-medium);
   line-height: 14px; text-align: center; box-shadow: 0 0 0 2px var(--surface); }

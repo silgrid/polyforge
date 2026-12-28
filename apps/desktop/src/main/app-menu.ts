@@ -23,18 +23,18 @@ export function nameApp(app: Naming): string {
 }
 
 export type MenuActions = {
-    /** Absent in a package without a release: the menu has no such item then. */
+  /** Absent in a package without a release: the menu has no such item then. */
   checkClientUpdate?(): void;
-    /** The shown page's 设置; without a page that can open it, the launcher's host list. */
+  /** The shown page's 设置; without a page that can open it, the launcher's host list. */
   openSettings(): void;
-    /** 「切换主机」: the launcher's host list; the host pages stay. */
+  /** 「切换主机」: the launcher's host list; the host pages stay. */
   connectionSettings(): void;
   reloadWorkstation(): void;
 };
 
 export function applicationMenu(platform: string, actions: MenuActions, name: string = APP_NAME): MenuItemConstructorOptions[] {
   const mac = platform === 'darwin';
-    // Only macOS has an app menu; elsewhere the item leads 主机.
+  // Only macOS has an app menu; elsewhere the item leads 主机.
   const settings: MenuItemConstructorOptions = { id: 'open-settings', label: '设置…', accelerator: 'CmdOrCtrl+,', click: actions.openSettings };
   return [
     ...(mac ? [{ label: name, submenu: [
@@ -63,7 +63,7 @@ export function applicationMenu(platform: string, actions: MenuActions, name: st
       { id: 'connection-settings', label: '切换主机', click: actions.connectionSettings },
       { id: 'reload-workstation', label: '刷新主机界面', accelerator: 'CmdOrCtrl+R', click: actions.reloadWorkstation },
       { type: 'separator' },
-            // Closing the window quits the app or, in the background mode, keeps it in the menu bar (app-quit.ts).
+      // Closing the window quits the app or, in the background mode, keeps it in the menu bar (app-quit.ts).
       { role: 'close', label: '关闭窗口' },
       { role: 'quit', label: `退出 ${name}` },
     ] },

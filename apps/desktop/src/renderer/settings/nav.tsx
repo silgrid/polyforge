@@ -29,16 +29,16 @@ import type { IconName, PageNotice } from '@polyforge/ui/kit/components';
 
 export type SettingsPageContext = {
   props: SettingsViewProps;
-    /** The page shown: a row sharing its `mount` renders for each of them. */
+  /** The page shown: a row sharing its `mount` renders for each of them. */
   page: SettingsPage;
-    /** A `keep` page renders while another one shows. */
+  /** A `keep` page renders while another one shows. */
   active: boolean;
-    /** Where on it 设置 opened, when it opened on this page (or one sharing its mount); else empty. */
+  /** Where on it 设置 opened, when it opened on this page (or one sharing its mount); else empty. */
   target: SettingsTarget;
   navigate: (page: SettingsPage, target?: SettingsTarget) => void;
-    /** Read once by the settings shell, shared by the menu and the pages. */
+  /** Read once by the settings shell, shared by the menu and the pages. */
   projects: ProjectList;
-    /** Another object of the page's kind in place, with no remount; section 'add' is the form adding an AIHub. */
+  /** Another object of the page's kind in place, with no remount; section 'add' is the form adding an AIHub. */
   select: (page: SettingsPage, target?: SettingsTarget) => void;
 };
 
@@ -57,26 +57,26 @@ export type SettingsNavPage = {
   label: string;
   icon: IconName;
   render: (context: SettingsPageContext) => ReactNode;
-    /** Rows of one mount keep one mounted page while either shows: its selections outlive a switch between them. */
+  /** Rows of one mount keep one mounted page while either shows: its selections outlive a switch between them. */
   mount?: string;
-    /** Kept mounted while hidden (Harness: Claude Code's login runs on). */
+  /** Kept mounted while hidden (Harness: Claude Code's login runs on). */
   keep?: boolean;
   shown?: (props: SettingsViewProps) => boolean;
-    /** A phone does not list it, and 设置 opened at it there says to use a computer or a tablet instead. */
+  /** A phone does not list it, and 设置 opened at it there says to use a computer or a tablet instead. */
   desktopOnly?: true;
-    /** The data the page reads from App; its state shows atop the page with 「重试」. */
+  /** The data the page reads from App; its state shows atop the page with 「重试」. */
   read?: (props: SettingsViewProps) => { loading?: boolean; error?: string } | undefined;
-    /** Atop the page. */
+  /** Atop the page. */
   notices?: (props: SettingsViewProps) => readonly (PageNotice | undefined)[];
-    /** Its value in a word or two, at its row's right in a phone's list, from what 设置 has read already: undefined while unknown
-     * or when there is nothing to say. */
+  /** Its value in a word or two, at its row's right in a phone's list, from what 设置 has read already: undefined while unknown
+   * or when there is nothing to say. */
   summary?: (props: SettingsViewProps) => string | undefined;
-    /** Whether `target` names one of the page's objects, or a place on one: a phone then shows that object a level deeper. */
+  /** Whether `target` names one of the page's objects, or a place on one: a phone then shows that object a level deeper. */
   detail?: (target: SettingsTarget) => boolean;
-    /** false: never the page 设置 opens on next time (调试: going there writes nothing). */
+  /** false: never the page 设置 opens on next time (调试: going there writes nothing). */
   remember?: false;
-    /** Where the page writes, said once beside its title; a section says its own only where it differs. None on a page that writes
-     * nothing, or whose sections each write to an AIHub of their own. */
+  /** Where the page writes, said once beside its title; a section says its own only where it differs. None on a page that writes
+   * nothing, or whose sections each write to an AIHub of their own. */
   scope?: SettingsScope;
 };
 
@@ -94,11 +94,11 @@ export const settingsNav: readonly SettingsNavGroup[] = [
     { id: 'terminal', label: '终端', icon: 'terminal', scope: 'host', summary: terminalSummary, render: ({ props }) => <TerminalPage props={props} /> },
   ] },
   { id: 'host', title: '主机', pages: [
-        // `target.host` naming another of the Mac app's hosts shows that host's page here (the host menu's 「管理…」).
+    // `target.host` naming another of the Mac app's hosts shows that host's page here (the host menu's 「管理…」).
     { id: 'workstation', label: '此主机', icon: 'computer', scope: 'host', read: props => props.polyforgeSettingsRead, summary: props => props.workstation?.name,
       render: ({ props, target, navigate }) => <SettingsWorkstations props={props} target={target} navigate={navigate} /> },
-        // The Linux app's sandbox and which pages a phone leaves out come from here: the ui package reads neither the app bridge
-        // nor this navigation.
+    // The Linux app's sandbox and which pages a phone leaves out come from here: the ui package reads neither the app bridge
+    // nor this navigation.
     { id: 'health', label: '健康检查', icon: 'check',
       render: ({ props, navigate }) => <SettingsHealth connected={connected(props)} cells={props.cells} navigate={navigate}
         desktopOnly={page => Boolean(navPage(page)?.desktopOnly)}
@@ -107,16 +107,16 @@ export const settingsNav: readonly SettingsNavGroup[] = [
           const state = await app?.linuxSandbox?.();
           return state && { restricted: state.restricted, profile: state.profile, command: linuxSandboxCommand(state.template) };
         }} /> },
-        // Sections: 'identity', 'account', 'gh'.
+    // Sections: 'identity', 'account', 'gh'.
     { id: 'github', label: 'Git 与 GitHub', icon: 'link', scope: 'host', render: ({ props, target }) => <SettingsGitPage connected={connected(props)} target={target} /> },
-        // Section 'devices' (手机), focus 'pair' (its 添加手机).
+    // Section 'devices' (手机), focus 'pair' (its 添加手机).
     { id: 'remote', label: '对外访问', icon: 'globe', scope: 'host', render: ({ props }) => <SettingsRemoteAccess connected={connected(props)} /> },
     { id: 'debug', label: '调试', icon: 'bug', shown: () => onPhone(), remember: false, render: ({ props, active }) => props.debugPanel?.(active) },
   ] },
   { id: 'agents', pages: [
-        // Sections: 'install', 'auth', 'models', 'defaults', and its 子代理 tab's 'subagents' and 'types'.
+    // Sections: 'install', 'auth', 'models', 'defaults', and its 子代理 tab's 'subagents' and 'types'.
     { id: 'models', label: 'Harness', icon: 'spark', scope: 'host', keep: true, summary: harnessSummary,
-            // A section alone opens the list, and the row picked shows it there.
+      // A section alone opens the list, and the row picked shows it there.
       detail: target => Boolean(target.harness),
       read: props => ({ loading: props.settingsLoading, error: props.settingsError }),
       render: ({ props, active, target, navigate }) => <SettingsModels key={`${props.workstation?.id ?? ''}-${connected(props)}-${Boolean(props.device)}`}
@@ -131,7 +131,7 @@ export const settingsNav: readonly SettingsNavGroup[] = [
       render: context => <SettingsPolyforge {...polyforgeExtras} {...context} /> },
     { id: 'projects', label: '项目', icon: 'person', mount: 'aihub', desktopOnly: true, notices: engine,
       render: context => <SettingsPolyforge {...polyforgeExtras} {...context} /> },
-        // The 用户 tab of an AIHub whose key is an admin's (desktopPlace).
+    // The 用户 tab of an AIHub whose key is an admin's (desktopPlace).
     { id: 'users', label: '用户', icon: 'key', mount: 'aihub', desktopOnly: true, notices: engine,
       render: context => <SettingsPolyforge {...polyforgeExtras} {...context} /> },
   ] },

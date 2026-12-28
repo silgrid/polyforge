@@ -58,7 +58,7 @@ function ShownHost({ props, target, navigate, hosts }: {
   const bundle = <SettingRow label={phone ? copy.bundleVersion : copy.versions}>
     <span className="pf-settings-version"><code>{props.bundleVersion ?? '未知'}</code></span>
   </SettingRow>;
-    // A phone app signs in itself: its page has no 「退出此浏览器」.
+  // A phone app signs in itself: its page has no 「退出此浏览器」.
   const signOut = connected && props.onSignOut && !phoneShell() && <SignOut onSignOut={props.onSignOut} help={phone && copy.signOutHelp} />;
   const refreshed = (refreshing.slow || refreshing.error) && <SettingBlock><ActionFeedback action={refreshing} at="refresh" />
     {refreshing.error && <ErrorDetail className="pf-settings-error">{refreshing.error}</ErrorDetail>}</SettingBlock>;
@@ -111,7 +111,7 @@ function HostConnection({ ref, row, hosts, onSaved }: {
 
   async function save(change: WorkstationChange, signIn: boolean) {
     const updated = await settle(() => hosts.bridge.update(row.id, change));
-        // The host menu waits for the page's one sign-in (client-workstations.ts); undefined while a switch or sign-in runs.
+    // The host menu waits for the page's one sign-in (client-workstations.ts); undefined while a switch or sign-in runs.
     const result = updated.ok && signIn ? await hosts.signInAgain() : updated;
     if (!result) throw new InlineRefusal('正在切换或登录主机，请稍后再试。');
     if (!result.ok) throw new InlineRefusal(result.message, result.field);
@@ -179,7 +179,7 @@ function HostDetail({ row, hosts, askKey }: { row: ClientWorkstation; hosts: Cli
     }, { key: 'open', slow: copy.opening, handled: true });
   }
 
-    /** The window switches to the launcher, whose row for this Mac's host shows the rest. */
+  /** The window switches to the launcher, whose row for this Mac's host shows the rest. */
   async function runLocal(action: 'install' | 'start') {
     setError('');
     await opening.run(async () => {

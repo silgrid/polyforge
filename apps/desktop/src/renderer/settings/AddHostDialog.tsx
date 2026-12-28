@@ -10,9 +10,9 @@ const { dialog: copy, wizard: wizardCopy } = WORKSTATION_COPY;
 const tabs = [{ id: 'ssh', label: copy.tabs.ssh }, { id: 'existing', label: copy.tabs.existing }] as const;
 
 export type AddHostDialogProps = {
-    /** For 「连接已有主机」; without them it is a saved host's wizard. */
+  /** For 「连接已有主机」; without them it is a saved host's wizard. */
   hosts?: ClientHosts;
-    /** An app without native install has none. */
+  /** An app without native install has none. */
   wizard?: Omit<NativeRemoteDialogProps, 'onClose' | 'onStage'>;
   onAdded?(): void;
   onClose(): void;

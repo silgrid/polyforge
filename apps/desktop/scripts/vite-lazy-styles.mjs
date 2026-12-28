@@ -12,7 +12,7 @@ export function lazyStyles() {
   return {
     name: 'polyforge-lazy-styles',
     apply: 'build',
-        // Before Vite's own resolver, which would resolve the mark to lazy-styles.ts itself.
+    // Before Vite's own resolver, which would resolve the mark to lazy-styles.ts itself.
     enforce: 'pre',
     async resolveId(source, importer) {
       const of = marker.exec(source)?.[1];

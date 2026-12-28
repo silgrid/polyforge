@@ -32,7 +32,7 @@ const RuleName = () => <GroupField name="name" label="名字" layout="bare" maxL
 export function SettingsGitPage({ connected, target }: { connected: boolean; target: SettingsTarget }) {
   const [tab, setTab] = usePageTab('git', gitTabs, target);
   const phone = usePhone();
-    // Counts a desktop's 「刷新」: both tabs read again.
+  // Counts a desktop's 「刷新」: both tabs read again.
   const [revision, setRevision] = useState(0);
   return <ObjectPage title="Git 与 GitHub" description="此主机上的工单和终端共用这些设置。" tabs={gitTabs} tab={tab} onTab={setTab}
     actions={!phone && connected && <Button size="small" icon={<Icon name="refresh" />} onClick={() => setRevision(value => value + 1)}>刷新</Button>}>
@@ -53,7 +53,7 @@ export function GitIdentitySection({ connected, revision }: { connected: boolean
   const [removeError, setRemoveError] = useState('');
   const [busy, setBusy] = useState(false);
   const alive = useRef(true);
-    // No answer is the connection bar's to say: the page keeps reading, and reads again once the connection is back.
+  // No answer is the connection bar's to say: the page keeps reading, and reads again once the connection is back.
   const lost = useReadAgain(() => void read());
 
   async function read(signal?: AbortSignal) {
@@ -78,7 +78,7 @@ export function GitIdentitySection({ connected, revision }: { connected: boolean
     return () => { alive.current = false; abort.abort(); };
   }, [connected, revision]);
 
-    /** A refusal is the group's own: InlineGroup shows it in place. */
+  /** A refusal is the group's own: InlineGroup shows it in place. */
   async function change(action: GitIdentityAction) {
     const next = await changeGitIdentity(action);
     if (alive.current) setStatus(next);

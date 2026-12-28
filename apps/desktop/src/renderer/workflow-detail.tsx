@@ -24,7 +24,7 @@ function Props({ header }: { header: LaneHeader }) {
     ...(keys.length ? [`可调参数：${keys.join('、')}`] : []),
   ]; return <p className="wf-rules">{parts.join(' · ')}</p>;
 }
-/** One workflow's read-only detail; actions are handed to the page (none on a phone/narrow page). `analyzeNote`: why it cannot be analyzed. */
+/** Read-only; actions are handed to the page (none on a phone/narrow page). `analyzeNote`: why it cannot be analyzed. */
 export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNote, showBack, client, copies, copiesLoading, copiesUnknown, onEditCopy,
   onBack, onRetry, onReloadList, onAnalyze, onEdit, onClone, onDelete, onProjectOverride }: {
   entry: LaneEntry; detail: DetailState; readOnly: boolean; canAnalyze: boolean; analyzeNote?: string; showBack: boolean;

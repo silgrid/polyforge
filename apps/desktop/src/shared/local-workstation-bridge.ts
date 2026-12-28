@@ -5,5 +5,5 @@ export type AppUpdateCheck =
   | { status: 'latest'; current: string }
   | { status: 'offered'; current: string; version: string }
   | { status: 'failed' }
-    /** 'busy': another check runs (the menu's). 'unavailable': the package has no release. */
+  /** 'busy': another check runs (the menu's). 'unavailable': the package has no release. */
   | { status: 'busy' } | { status: 'unavailable' };

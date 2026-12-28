@@ -1,4 +1,4 @@
-/* 「添加到主屏幕」 (InstallGuide.tsx): a card over the bottom of the page, above the home indicator, light and dark. */
+/* Over the bottom of the page, above the home indicator. */
 .pf-install-guide { position: fixed; z-index: 60; inset-inline: max(12px, env(safe-area-inset-left, 0px));
   bottom: max(12px, calc(var(--pf-safe-bottom) + 8px)); display: grid; gap: 8px; max-width: 480px; margin-inline: auto;
   padding: 16px; border: var(--hair) solid var(--line); border-radius: var(--r16); background: var(--surface); color: var(--text);

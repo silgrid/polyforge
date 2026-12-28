@@ -33,7 +33,7 @@ export class HostPartitions {
     this.proxy = proxy;
   }
 
-    /** The first use fixes the partition's pin; resolves once the proxy mode is applied too. */
+  /** The first use fixes the partition's pin; resolves once the proxy mode is applied too. */
   prepare(profile: PartitionSession, origin: string, cert?: string): Promise<void> {
     let state = this.prepared.get(profile);
     if (!state) {
@@ -49,7 +49,7 @@ export class HostPartitions {
     return state.applied;
   }
 
-    /** Closes the partition's open connections, so its page reconnects under the new proxy mode at once. */
+  /** Closes the partition's open connections, so its page reconnects under the new proxy mode at once. */
   async changed(profile: PartitionSession, origin: string, cert?: string): Promise<void> {
     await this.prepare(profile, origin, cert);
     await profile.closeAllConnections();

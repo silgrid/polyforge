@@ -62,11 +62,11 @@ import { createPreviewWindows, oncePerSecond } from './preview-windows.ts';
 import { allowsAppNavigation, allowsPermission, isExternalWebPage, isPageBlob, isPreviewPage, isTailscaleLoginPage, isWebTabFrame, previewExit, workstationOrigin } from './workstation-url.ts';
 
 if (process.platform === 'darwin') {
-    // Chromium keeps its on-disk stores' key in the keychain ("polyforge-client Safe Storage"), and an ad-hoc signed build
-    // has a new code identity each time, so every new package asks for that item again. Nothing here needs it: the pages
-    // use memory-only partitions and the keys are 0600 files in userData. Set before ready.
+  // Chromium keeps its on-disk stores' key in the keychain ("polyforge-client Safe Storage"), and an ad-hoc signed build
+  // has a new code identity each time, so every new package asks for that item again. Nothing here needs it: the pages
+  // use memory-only partitions and the keys are 0600 files in userData. Set before ready.
   app.commandLine.appendSwitch('use-mock-keychain');
-    // userData was derived from package.json's name before this script ran; nameApp pins it, so the new name never moves it.
+  // userData was derived from package.json's name before this script ran; nameApp pins it, so the new name never moves it.
   nameApp(app);
 }
 
@@ -123,7 +123,7 @@ function openPreview(origin: string, profile: Electron.Session, url: string, sho
   });
   contents.on('will-redirect', event => { if (event.isMainFrame && !isPreviewPage(origin, event.url)) event.preventDefault(); });
   contents.on('will-attach-webview', event => event.preventDefault());
-    // The page already shown keeps its title: Electron reports no title that stays the same.
+  // The page already shown keeps its title: Electron reports no title that stays the same.
   let shown = '';
   contents.on('did-navigate-in-page', (_event, address, isMainFrame) => { if (isMainFrame) shown = address; });
   contents.on('did-navigate', (_event, address) => {
@@ -184,17 +184,17 @@ type HostView = {
   origin: string;
   view: WebContentsView;
   contents: WebContents;
-    /** The page's last choice, applied when the page is shown. */
+  /** The page's last choice, applied when the page is shown. */
   theme?: ThemeSource;
-    /** The palette the page gave with it: the window's background while it shows. */
+  /** The palette the page gave with it: the window's background while it shows. */
   canvas?: string;
-    /** Set while the page loads; a call ends the load with a failure. */
+  /** Set while the page loads; a call ends the load with a failure. */
   loading?: (message: string) => void;
-    /** The main process closes it: its page's end is not a failure. */
+  /** The main process closes it: its page's end is not a failure. */
   dropping?: boolean;
-    /** The page has an onSettingsRequest listener: the menu's 「设置…」 opens its own 设置. */
+  /** The page has an onSettingsRequest listener: the menu's 「设置…」 opens its own 设置. */
   settings?: boolean;
-    /** Its partitionName: a remote host whose certificate changed has another one now. */
+  /** Its partitionName: a remote host whose certificate changed has another one now. */
   partition: string;
 };
 const hosts = new Map<WorkstationId, HostView>();
@@ -295,7 +295,7 @@ function certView(cert: string | undefined): { fingerprint256: string; validTo?:
 }
 
 function workstationRows(viewer?: WorkstationId): ClientWorkstation[] {
-    // This Mac's own row is always there, installed or not: the launcher offers 安装/重新安装/启动/打开 by `localPhase`.
+  // This Mac's own row is always there, installed or not: the launcher offers 安装/重新安装/启动/打开 by `localPhase`.
   const rows: ClientWorkstation[] = supportsLocal ? [{
     id: LOCAL_ID, local: true, name: TERM.local, origin: LOCAL_ORIGIN, current: viewer === LOCAL_ID,
     status: darwinLocal?.running ? 'online' : 'offline',
@@ -310,7 +310,7 @@ function workstationRows(viewer?: WorkstationId): ClientWorkstation[] {
       ...(saved?.reason && { offlineReason: saved.reason }),
       ...(cert && { certificate: cert }),
       proxy: row.proxy ?? 'system',
-            // A host on a tailnet: this app has no node that reaches it, so the row only offers its removal.
+      // A host on a tailnet: this app has no node that reaches it, so the row only offers its removal.
       ...(isTailnetOrigin(row.origin) && { legacy: true as const }),
     });
   }
@@ -353,11 +353,11 @@ function announce() {
   }
   if (onLauncherPage()) {
     launcher!.webContents.send(WORKSTATIONS_CHANGED, launcherRows());
-        // The operation's 2 s poll drives each announce, so its progress follows here.
+    // The operation's 2 s poll drives each announce, so its progress follows here.
     const view = darwinLocal?.op() ?? localHostInterrupted();
     launcher!.webContents.send(LOCAL_OP, view ?? null);
-        // Opens the host only while the user sees the launcher. The committed view is consumed either way, so a reopened
-        // launcher neither repeats the end state nor opens the host a second time.
+    // Opens the host only while the user sees the launcher. The committed view is consumed either way, so a reopened
+    // launcher neither repeats the end state nor opens the host a second time.
     if (view?.done === 'committed' && view.kind === 'install' && launcherForeground()) void openHost(LOCAL_ID);
     if (view?.done === 'committed') darwinLocal?.clearOp();
   }
@@ -385,13 +385,13 @@ function partitionName(origin: string, owned: boolean, cert?: string) {
 }
 
 function workstationSession(origin: string, owned: boolean, cert?: string) {
-    // Memory-only and by origin, port included: cookies ignore the port, so two hosts on one machine would share a login.
+  // Memory-only and by origin, port included: cookies ignore the port, so two hosts on one machine would share a login.
   const profile = session.fromPartition(partitionName(origin, owned, cert));
   profile.setPermissionRequestHandler((_contents, permission, reply, details) =>
     reply(allowsPermission(origin, permission, details.requestingUrl)));
   profile.setPermissionCheckHandler((_contents, permission, requesting, details) =>
     allowsPermission(origin, permission, requesting, details.embeddingOrigin));
-    // remoteSession waits for these.
+  // remoteSession waits for these.
   if (!owned) void partitions.prepare(profile, origin, cert);
   return profile;
 }
@@ -499,20 +499,20 @@ function closeHosts() {
 /** Made hidden, with the launcher's page not loaded yet, when there is none. */
 function mainStage(): Stage {
   if (stage) return stage;
-    // A window again after the background mode's close left only the menu bar.
+  // A window again after the background mode's close left only the menu bar.
   keptInMenuBar = false;
   void app.dock?.show();
   const window = new BaseWindow({
     width: 1280, height: 840, minWidth: 600, minHeight: 460, show: false,
-        // macOS: an inset title bar, its traffic lights in the pages' top rows.
+    // macOS: an inset title bar, its traffic lights in the pages' top rows.
     ...windowOptions(process.platform, nativeTheme.shouldUseDarkColors, appName),
   });
-    // A new window starts with the launcher's page, which has no canvas of its own.
+  // A new window starts with the launcher's page, which has no canvas of its own.
   windowCanvas = undefined;
   const current = createStage(window, windowBackground(nativeTheme.shouldUseDarkColors), process.platform);
   const view = new WebContentsView({ webPreferences: { ...isolatedPreferences, preload: join(__dirname, '../preload/index.js') } });
   const contents = view.webContents;
-    // The launcher's dialogs link out to Tailscale's login site; nothing else opens.
+  // The launcher's dialogs link out to Tailscale's login site; nothing else opens.
   contents.setWindowOpenHandler(({ url }) => {
     if (isTailscaleLoginPage(url)) void shell.openExternal(url);
     return { action: 'deny' };
@@ -523,7 +523,7 @@ function mainStage(): Stage {
   stage = current;
   launcher = view;
   if (windowChrome(process.platform)) {
-        // The detached pages too: each drops its traffic-light inset while macOS hides the buttons.
+    // The detached pages too: each drops its traffic-light inset while macOS hides the buttons.
     const notify = (fullScreen: boolean) => {
       for (const host of allHosts()) if (!host.contents.isDestroyed()) host.contents.send(WINDOW_FULL_SCREEN_CHANGED, fullScreen);
     };
@@ -595,7 +595,7 @@ function createHostView(id: WorkstationId, origin: string, cert?: string): HostV
     if (host.loading) host.loading(message);
     else hostFailed(host, message);
   };
-    /** A preview window's 「打开主机页面」. */
+  /** A preview window's 「打开主机页面」. */
   const showHost = () => {
     if (currentId !== id) return void openHost(id, { recover: false });
     const stage = mainStage();
@@ -605,14 +605,14 @@ function createHostView(id: WorkstationId, origin: string, cert?: string): HostV
 
   contents.setWindowOpenHandler(({ url }) => {
     if (isPageBlob(origin, url)) return { action: 'allow', overrideBrowserWindowOptions: imageWindow };
-        // A preview or static page of this host opens in the app, as the browser has no login there.
+    // A preview or static page of this host opens in the app, as the browser has no login there.
     if (isPreviewPage(origin, url)) previewWindows.open(origin, url, () => openPreview(origin, contents.session, url, showHost));
     else if (isExternalWebPage(origin, url)) openInBrowser(url);
     return { action: 'deny' };
   });
   contents.on('did-create-window', (window, { url }) => lockImageWindow(window, url));
-    // A subframe may show only the 网页 tab's pages on the host's preview origin: on the page's own origin a dev page would
-    // reach the app's bridges on the page's window through `parent`.
+  // A subframe may show only the 网页 tab's pages on the host's preview origin: on the page's own origin a dev page would
+  // reach the app's bridges on the page's window through `parent`.
   contents.on('will-frame-navigate', event => {
     if (!(event.isMainFrame ? allowsAppNavigation(origin, event.url) : isWebTabFrame(origin, event.url))) event.preventDefault();
   });
@@ -627,7 +627,7 @@ function createHostView(id: WorkstationId, origin: string, cert?: string): HostV
       Menu.buildFromTemplate([{ role: 'copy', label: '复制' }]).popup({ window: current.window, ...(params.frame && { frame: params.frame }) });
     }
   });
-    // Electron shows no question of its own when the page asks to be kept (renderer/refresh-check.ts).
+  // Electron shows no question of its own when the page asks to be kept (renderer/refresh-check.ts).
   contents.on('will-prevent-unload', event => {
     const options = { type: 'warning' as const, buttons: ['离开', '留下'], defaultId: 1, cancelId: 1,
       message: '离开或刷新此页？', detail: '还没发出或没保存的内容会丢，正在回复的工作流会话会断开。' };
@@ -645,7 +645,7 @@ function createHostView(id: WorkstationId, origin: string, cert?: string): HostV
     if (isMainFrame && code !== -3) fail(`主机界面加载失败（${description}）。`);
   });
   contents.on('render-process-gone', () => fail('主机页面已退出，请重新打开。'));
-    // Its page ended without dropHost: the same bookkeeping.
+  // Its page ended without dropHost: the same bookkeeping.
   contents.once('destroyed', () => {
     if (host.dropping) return;
     untrack(host);
@@ -710,7 +710,7 @@ async function hostVersionAnswer(row: RemoteRecord): Promise<{ info: unknown } |
 /** A failure leaves the shown page. */
 async function openRemote(row: RemoteRecord, options: { recover?: boolean } = {}): Promise<WorkstationResult> {
   const cached = hosts.get(row.id);
-    // A page from before the host's certificate changed lives in another partition: a new page replaces it.
+  // A page from before the host's certificate changed lives in another partition: a new page replaces it.
   if (cached && cached.origin === row.origin && !cached.contents.isDestroyed() && cached.partition === partitionName(row.origin, false, row.cert)) {
     present(cached);
     return { ok: true };
@@ -734,11 +734,11 @@ async function openRemote(row: RemoteRecord, options: { recover?: boolean } = {}
     }
   }
   if (!signedIn.ok) {
-        // The row says why the host cannot be opened without a new key.
+    // The row says why the host cannot be opened without a new key.
     if (signedIn.code === 'key-rejected') setStatus(row.id, 'offline', 'auth-expired');
     return signedIn;
   }
-    // Before its page loads: a version this build cannot work with stays offline, in its words.
+  // Before its page loads: a version this build cannot work with stays offline, in its words.
   const answered = await hostVersionAnswer(row);
   const issue = answered && hostVersionIssue(answered.info, clientVersion, NATIVE_MIN_HOST);
   if (issue) {
@@ -836,7 +836,7 @@ async function startUp() {
   await page.ready.catch(() => {});
   if (invalid) tell(WORKSTATION_COPY.launcher.invalidList(basename(invalid)));
   if (!target) {
-        // The local row's operation view reaches the page only through announce.
+    // The local row's operation view reaches the page only through announce.
     announce();
     return;
   }
@@ -883,7 +883,7 @@ function showQuit(view: QuitView) {
   quitState = view;
   if (quitPage) return sendQuitState();
   const page = quitPage = loadLauncherPage(quitLauncherUrl);
-    // First the box on top, then the host pages close: no frame without a page.
+  // First the box on top, then the host pages close: no frame without a page.
   showLauncherPage();
   closeHosts();
   void page.ready.then(() => {
@@ -915,7 +915,7 @@ const appQuit = quitFlow({
     appNews?.stop();
     appUpdate.cancel();
     const remote = allHosts().some(host => host.id !== LOCAL_ID);
-        // A host operation in progress refuses the stop.
+    // A host operation in progress refuses the stop.
     const stop = darwinLocal?.quit().then(stopped => { if (!stopped) throw new Error('主机操作进行中，请等它完成后再退出。'); });
     return { stop, remote };
   },
@@ -1099,9 +1099,9 @@ const networkFailure = (): WorkstationFailure => ({ ok: false, code: 'invalid', 
 function addHost(input: { name: unknown; origin: unknown; key: unknown; cert?: unknown }, signal?: AbortSignal) {
   return withSwitch<{ id: WorkstationId }>(async () => {
     await remotesLoaded;
-        // The page may be another version: check everything again with the page's own rules.
+    // The page may be another version: check everything again with the page's own rules.
     const draft: WorkstationDraft = { name: text(input.name) ?? '', origin: text(input.origin) ?? '', key: text(input.key) ?? '' };
-        // Read on the host over SSH, or from the manual form after the user verified its fingerprint.
+    // Read on the host over SSH, or from the manual form after the user verified its fingerprint.
     const cert = text(input.cert);
     if (cert !== undefined && !parseHostCert(cert)) return networkFailure();
     const saved = remotes.list();
@@ -1109,9 +1109,9 @@ function addHost(input: { name: unknown; origin: unknown; key: unknown; cert?: u
     if (issue) return issueFailure(issue);
     const origin = workstationOrigin(draft.origin);
     const name = draft.name.trim();
-        // Always checks the key: a test before may have signed in with another one.
+    // Always checks the key: a test before may have signed in with another one.
     const signedIn = await signInRemote(origin, name, draft.key, false, signal, cert);
-        // Abandoned by the page (abortAttempt): nothing is saved; once saving, it goes on.
+    // Abandoned by the page (abortAttempt): nothing is saved; once saving, it goes on.
     if (signal?.aborted) return cancelled();
     if (!signedIn.ok) return signedIn;
     const added = await remotes.add({ name, origin, key: draft.key, ...(cert !== undefined && { cert }) });
@@ -1198,7 +1198,7 @@ function updateHost(id: unknown, change: unknown, options: unknown): Promise<Wor
       if (issue) return issueFailure(issue);
     }
     if (moved || wanted.key) {
-            // A new address or key counts only once the host accepts it; a verified certificate pins it in that attempt.
+      // A new address or key counts only once the host accepts it; a verified certificate pins it in that attempt.
       const key = wanted.key ?? await remotes.readKey(row.id).catch(() => undefined);
       if (!key) return authFailure('key-rejected', row.name);
       const checked = await signInRemote(origin, wanted.name?.trim() || row.name, key, false, undefined, cert ?? row.cert);
@@ -1206,11 +1206,11 @@ function updateHost(id: unknown, change: unknown, options: unknown): Promise<Wor
     }
     const updated = await remotes.update(row.id, { ...wanted, ...(moved && { origin }), ...(cert !== undefined && { cert }) });
     if (!updated.ok) return issueFailure(updated);
-        // The host's page reconnects under the new proxy mode at once.
+    // The host's page reconnects under the new proxy mode at once.
     if (!moved && wanted.proxy !== undefined && wanted.proxy !== (row.proxy ?? 'system')) await applyProxy(origin, row.cert);
     if (moved) {
       const old = hosts.get(row.id);
-            // The shown host moved: open it at its new address first, then the old page goes.
+      // The shown host moved: open it at its new address first, then the old page goes.
       if (old && currentId === row.id) {
         const opened = await openRemote(updated.record);
         if (!opened.ok) return opened;
@@ -1242,9 +1242,9 @@ async function signInAgain(host: HostView, options: unknown): Promise<Workstatio
   const result = await signInRemote(row.origin, row.name, key, true, undefined, row.cert);
   noteResult(row.id, result, row.cert !== undefined);
   if (!result.ok) return result;
-    // `reload: false`: the page sends its request again with the new login itself.
+  // `reload: false`: the page sends its request again with the new login itself.
   if ((options as { reload?: unknown } | undefined)?.reload === false) return { ok: true };
-    // Delayed so the answer reaches the page before it reloads with the new login.
+  // Delayed so the answer reaches the page before it reloads with the new login.
   setTimeout(() => { if (allHosts().includes(host) && !contents.isDestroyed()) contents.reloadIgnoringCache(); }, 100);
   return { ok: true };
 }
@@ -1252,7 +1252,7 @@ async function signInAgain(host: HostView, options: unknown): Promise<Workstatio
 /** After a committed readdress. A duplicate origin warns and returns, so the saved intent clears; other failures throw,
  * so the next poll retries. */
 async function applyReaddressed(id: WorkstationId, record: { origin: string; cert?: string }): Promise<void> {
-    // The page moves to the partition the new origin and certificate name; the old one's verdicts stay pinned.
+  // The page moves to the partition the new origin and certificate name; the old one's verdicts stay pinned.
   const row = remotes.get(id);
   if (!row) return;
   const updated = await remotes.update(id, { origin: record.origin, ...(record.cert !== undefined && { cert: record.cert }) });
@@ -1283,7 +1283,7 @@ const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready
   catalogue: platform => readNativeHostCatalogue((url, init) => net.fetch(url, init), {
     channel: currentChannelName(), platform, clientVersion }),
   async version(origin, cert) {
-        // In the host's own partition: its pinned certificate and its proxy rules.
+    // In the host's own partition: its pinned certificate and its proxy rules.
     const answer = await versionProbe(origin, cert);
     if (answer.kind === 'unauthorized') throw new NativeClientError('主机版本接口要求认证，无法确认这是原生主机。');
     if (answer.kind === 'missing-endpoint') throw new NativeClientError('此 HTTPS 地址没有原生主机版本接口。');
@@ -1317,7 +1317,7 @@ const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready
     return response === 1;
   },
   async confirmRequest(target, request, operation, other) {
-        // Ending another client's operation (the busy card) says whose operation it is.
+    // Ending another client's operation (the busy card) says whose operation it is.
     if (request === 'cancel' && other) {
       const copy = WORKSTATION_COPY.busy;
       const kind = copy.kind[other.kind as keyof typeof copy.kind] ?? other.kind;
@@ -1418,7 +1418,7 @@ ipcMain.on(CLIENT_WORKSTATIONS.reportConnection, (event, down: unknown) => {
 ipcMain.on(WINDOW_THEME_SOURCE, (event, theme: unknown, canvas: unknown) => {
   const host = senderHost(event);
   if (!host || !isThemeSource(theme)) return;
-    // Only the shown page changes the app's theme: a hidden page that loads reports its theme too.
+  // Only the shown page changes the app's theme: a hidden page that loads reports its theme too.
   host.theme = theme;
   host.canvas = isWindowCanvas(canvas) ? canvas : undefined;
   if (currentHost() === host) applyTheme(theme, host.canvas);
@@ -1471,7 +1471,7 @@ void app.whenReady().then(() => {
       for (const host of allHosts()) if (!host.contents.isDestroyed()) host.contents.send(CLIENT_APP_UPDATE.changed, version);
     });
   }
-    // Before any window exists, so this start's first frames already have the last chosen theme's background.
+  // Before any window exists, so this start's first frames already have the last chosen theme's background.
   nativeTheme.themeSource = themeCache.initial;
   nativeTheme.on('updated', applyWindowBackground);
   app.on('session-created', profile => {
@@ -1481,11 +1481,11 @@ void app.whenReady().then(() => {
       else event.preventDefault();
     });
   });
-    // Info.plist keeps the numeric CFBundleShortVersionString macOS requires; the About panel shows the full release.
+  // Info.plist keeps the numeric CFBundleShortVersionString macOS requires; the About panel shows the full release.
   if (process.platform === 'darwin') app.setAboutPanelOptions({ applicationName: appName, applicationVersion: clientVersion, version: '' });
   Menu.setApplicationMenu(Menu.buildFromTemplate(applicationMenu(process.platform, {
     ...(appUpdate.available && { checkClientUpdate: () => { if (!quitting) void checkApp(); } }),
-        // The launcher's host list where no page shows or the page has no 设置 listener.
+    // The launcher's host list where no page shows or the page has no 设置 listener.
     openSettings: () => {
       const shown = currentHost();
       if (quitting) return;
@@ -1537,9 +1537,9 @@ void app.whenReady().then(() => {
     });
     void darwinLocal.boot().then(announce, error => console.error('Cannot start the local host:', error));
   }
-    // Opened at login with the native host: it runs from the menu bar, no window.
+  // Opened at login with the native host: it runs from the menu bar, no window.
   if (!(supportsLocal && readLoginItem(app)?.wasOpenedAtLogin)) void startUp();
-    // The Dock with the window closed: a start again. A start's own window may still be hidden (quietOpen): left alone.
+  // The Dock with the window closed: a start again. A start's own window may still be hidden (quietOpen): left alone.
   app.on('activate', () => { if (!stage) void startUp(); });
 });
 app.on('before-quit', event => appQuit.beforeQuit(event));

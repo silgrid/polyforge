@@ -2,7 +2,7 @@
 .pf-version {
   position: fixed;
   inset: auto;
-    /* The one source of the width: the left-aligned placement below clamps with it. Every text keeps its one line at 245px. */
+  /* The one source of the width: the left-aligned placement below clamps with it. Every text keeps its one line at 245px. */
   --pf-version-width: min(245px, calc(100vw - 16px));
   width: var(--pf-version-width);
   margin: 0;

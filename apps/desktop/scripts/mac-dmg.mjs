@@ -61,7 +61,7 @@ export function sameTree(got, want, what) {
 
 function run(command, args) {
   try {
-        // hfsplus prints a line or three per file: show stdout only when the tool fails.
+    // hfsplus prints a line or three per file: show stdout only when the tool fails.
     execFileSync(command, args, { stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 1 << 28 });
   } catch (error) {
     const tail = String(error.stdout ?? '').trim().split('\n').slice(-5).join('\n');

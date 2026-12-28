@@ -35,7 +35,7 @@ export function SshLoginFields({ values, identity, identityError, problem, busy,
   identityError?: string;
   problem(field: RemoteInstallField): string | undefined;
   busy: boolean;
-    /** Where the server field's default comes from. */
+  /** Where the server field's default comes from. */
   hostHint?: string;
   onChange(next: Partial<SshFormValues>): void;
   onTouch(field: RemoteInstallField): void;
@@ -90,7 +90,6 @@ export function SshLoginFields({ values, identity, identityError, problem, busy,
       </div>}
   </section>;
 }
-
 
 export function LoginPending({ target }: { target: SshTarget }) {
   return <p className="workstation-dialog-note" role="status">{sshCopy.connecting} {wizard.target(target.user, target.host, target.port)}</p>;

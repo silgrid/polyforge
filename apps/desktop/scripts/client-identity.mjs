@@ -5,7 +5,7 @@ export const DEV_PRODUCT_NAME = 'Polyforge Dev';
 /** Set by `tools/dev-build.sh client`. */
 export const isDevClient = env => env.PF_CLIENT_DEV === '1';
 
-/** Also takes the published bridge release rc.3.1. */
+/** Also takes the bridge release rc.3.1. */
 export const APP_RELEASE_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:rc|dev|gmi)\.(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*))?)?$/;
 /** X.Y.Z-dev.YYYYMMDD.N */
 export const DEV_APP_RELEASE_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-dev\.\d{8}\.[1-9]\d*$/;

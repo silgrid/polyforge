@@ -55,11 +55,11 @@ export function remoteCommand(script: string): string {
 
 export type LoginAuth = { privateKey: string } | { password: string };
 type HostKeyPolicy = {
-    /** The remembered key. */
+  /** The remembered key. */
   known?: Buffer;
-    /** A fingerprint the user confirmed: an unknown key with it is accepted. */
+  /** A fingerprint the user confirmed: an unknown key with it is accepted. */
   trust?: string;
-    /** With `trust`: a key other than the remembered one is accepted too. */
+  /** With `trust`: a key other than the remembered one is accepted too. */
   replace?: boolean;
 };
 type LoginFailureCode =
@@ -123,7 +123,7 @@ export function login(target: SshTarget, auth: LoginAuth, policy: HostKeyPolicy,
         return fail(password && methods && !methods.includes('password') && !methods.includes('keyboard-interactive')
           ? 'password-not-allowed' : 'auth-rejected');
       }
-            // Refused, no route, no such name, reset, or a key exchange that found nothing in common.
+      // Refused, no route, no such name, reset, or a key exchange that found nothing in common.
       fail(error.level === 'client-timeout' || error.code === 'ETIMEDOUT' ? 'timeout' : 'unreachable');
     });
     client.on('close', () => fail(refused ?? 'unreachable'));
@@ -164,7 +164,7 @@ export function login(target: SshTarget, auth: LoginAuth, policy: HostKeyPolicy,
           tried.add('keyboard-interactive');
           return {
             type: 'keyboard-interactive', username: user,
-                        // The one prompt is the password; a server asking more (a one-time code too) is not supported.
+            // The one prompt is the password; a server asking more (a one-time code too) is not supported.
             prompt: (_name: string, _instructions: string, _lang: string, prompts: unknown[], finish: (answers: string[]) => void) =>
               finish(prompts.length === 1 ? [auth.password] : prompts.map(() => '')),
           };
@@ -222,13 +222,13 @@ export class SshConnection {
       client.on('close', done);
       client.on('end', done);
     });
-        // After 'ready' an error (keepalive timeout, socket reset) ends the connection; 'close' follows.
+    // After 'ready' an error (keepalive timeout, socket reset) ends the connection; 'close' follows.
     client.on('error', () => {});
   }
 
   get alive() { return this.open && !this.closing; }
 
-    /** Without a pty: stdin is not echoed; stdout and stderr stay apart. */
+  /** Without a pty: stdin is not echoed; stdout and stderr stay apart. */
   exec(script: string, handlers: ExecHandlers = {}): Promise<Execution> {
     const out = lines(line => handlers.stdout?.(line));
     const err = lines(line => handlers.stderr?.(line));
@@ -267,14 +267,14 @@ export class SshConnection {
       };
       try { this.client.exec(remoteCommand(script), {}, started); }
       catch (error) {
-                // ssh2 throws only when its socket refuses writes: the connection is over, its 'close' still to come.
+        // ssh2 throws only when its socket refuses writes: the connection is over, its 'close' still to come.
         this.closing = true;
         reject(error);
       }
     });
   }
 
-    /** stdin is closed; `deadline` (ms) stops the waiting, not the command. */
+  /** stdin is closed; `deadline` (ms) stops the waiting, not the command. */
   async run(script: string, deadline?: number): Promise<ExecEnd & { stdout: string[]; stderr: string[] }> {
     const stdout: string[] = [];
     const stderr: string[] = [];
@@ -288,7 +288,7 @@ export class SshConnection {
     finally { clearTimeout(timer); }
   }
 
-    /** A lost reply is not evidence the command did not run. */
+  /** A lost reply is not evidence the command did not run. */
   async execArgv(argv: readonly string[], stdin: string | null, deadline = 30_000):
     Promise<{ code: number; stdout: string; stderr: string }> {
     if (!argv[0] || argv[0].startsWith('-') || argv.some(arg => typeof arg !== 'string' || arg.includes('\0'))) {
@@ -328,7 +328,7 @@ export class SshConnection {
     }
   }
 
-    /** Without the SSH goodbye. */
+  /** Without the SSH goodbye. */
   destroy() {
     this.closing = true;
     this.client.destroy();

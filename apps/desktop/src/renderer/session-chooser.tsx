@@ -1,6 +1,5 @@
-// Picking a session of this host for something, or a new one: a window for 「开聊」 of a ticket's card, a popover at the
-// button for 「选会话处理」 of a round nobody took and 「@AI」 of the team chat. The words wait in the session's message box;
-// 「@AI」 alone hands its messages over at once.
+// Picking a session of this host for something, or a new one. The words wait in the session's message box; 「@AI」 alone
+// hands its messages over at once.
 import { useRef, useState, type ReactNode } from 'react';
 import { errorText, harnessLabel, type Session, type Workspace } from '@polyforge/contract';
 import { askForDraft, takingWords, type ChatAsk, type TakenRound } from '@polyforge/ui/messaging';
@@ -13,20 +12,19 @@ import { Icon } from './pages/ShellIcon.tsx';
 
 export type Desktop = ReturnType<typeof useDesktop>;
 
-/** Why no workspace is listed yet; undefined once they are read. */
+/** Undefined once they are read. */
 export function unreadWorkspaces({ workspaceIndex, workspaceState }: Desktop): string | undefined {
   const unread = workspaceIndex?.unavailable ?? (workspaceIndex ? undefined : workspaceState?.error);
   return unread ? `读不到这台主机的工作空间，列不出会话：${unread}` : workspaceIndex ? undefined : '正在读取工作空间…';
 }
 
-/** The Harness and model a new session starts with: the host's default. */
 function defaultModel({ workstationSettings: settings, harnessOptions }: Desktop) {
   const chain = settings.tiers?.find(tier => tier.id === 'default')?.candidates ?? [];
   return firstUsable(chain, id => Boolean(harnessOptions.find(option => option.id === id)?.blocked), settings.harnessCatalogs);
 }
 const canStart = ({ canCreate, workstationSettings: settings }: Desktop) => canCreate && !(settings.settingsLoading && !settings.tiers);
 
-/** Opens the session chosen, or a new one with the host's default model; `words` wait in its message box for the owner to send. */
+/** `words` wait in the session's message box for the owner to send. */
 export function useChosenSession(state: Desktop, onClose: () => void) {
   const { layout } = state;
   /** A phone's panel covers the conversation. */
@@ -44,7 +42,7 @@ export function useChosenSession(state: Desktop, onClose: () => void) {
   };
 }
 
-/** `rows`: the sessions to pick from, listed latest first; `create`: how a new one starts; `before` and `after` the list. */
+/** `rows`: listed latest first; `create`: how a new one starts; `before` and `after` the list. */
 export function SessionChooser({ state, title, rows, empty, create, before, after, onOpen, onClose }: {
   state: Desktop; title: string; rows: Session[]; empty: string; create: ReactNode;
   before?: ReactNode; after?: ReactNode; onOpen: (row: Session) => void; onClose: () => void;
@@ -62,7 +60,7 @@ export function SessionChooser({ state, title, rows, empty, create, before, afte
   </Dialog>;
 }
 
-/** What a panel of the shell's connection asked for at a button; another connection's is over. The button pressed again closes it. */
+/** Another connection's ask is over. The button pressed again closes it. */
 function useAsked<T>(state: Desktop) {
   const [asked, setAsked] = useState<{ key?: string; anchor: HTMLElement; value: T }>();
   const key = state.connection?.key;
@@ -74,20 +72,18 @@ function useAsked<T>(state: Desktop) {
   };
 }
 
-/** The shell's side of 「选会话处理」; `popover` is what it shows meanwhile. */
+/** `popover` is what the shell shows meanwhile. */
 export function useRoundTaking(state: Desktop): { take: (taken: TakenRound, anchor: HTMLElement) => void; popover: ReactNode } {
   const { asked, open, close } = useAsked<TakenRound>(state);
   return { take: open, popover: asked && <RoundTaking key={asked.value.round.lastId} state={state} anchor={asked.anchor} taken={asked.value} onClose={() => close(asked.anchor)} /> };
 }
 
-/** The shell's side of 「@AI」 in the team chat. */
 export function useChatAsking(state: Desktop): { ask: (ask: ChatAsk) => void; popover: ReactNode } {
   const { asked, open, close } = useAsked<ChatAsk>(state);
   return { ask: ask => open(ask, ask.anchor),
     popover: asked && <ChatAsking key={asked.value.asked.messages.map(row => row.id).join(' ')} state={state} ask={asked.value} onClose={() => close(asked.anchor)} /> };
 }
 
-/** What both popovers list alike: the sessions one may write into, and the workspaces a new one may start in. */
 function useChoices(state: Desktop, onClose: () => void, usable: (workspace: Workspace) => boolean = () => true) {
   const now = useNow();
   const workspaces = state.registered.filter(row => !row.disabled && usable(row));
@@ -98,7 +94,7 @@ function useChoices(state: Desktop, onClose: () => void, usable: (workspace: Wor
   } };
 }
 
-/** The session chosen gets the messages at once, as if its owner had typed them there; the owner stays in the chat. */
+/** The session gets the messages at once, as if its owner had typed them there; the owner stays in the chat. */
 function ChatAsking({ state, ask: { anchor, asked, onMore, onStarted }, onClose }: { state: Desktop; ask: ChatAsk; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();

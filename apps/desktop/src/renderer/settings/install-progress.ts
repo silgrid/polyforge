@@ -10,7 +10,7 @@ export function installStageOf(input: {
   if (!input.connected) return 0;
   if (input.done === 'committed') return 3;
   const last = input.events.at(-1);
-    // claim 及之后（含 undo-*/cancel）才算进入安装。
+  // claim 及之后（含 undo-*/cancel）才算进入安装。
   return !last || last.step === 'preflight' ? 1 : 2;
 }
 
@@ -50,13 +50,13 @@ export function wizardScreenOf(input: {
     op?: { id: string; kind: string; to?: string };
     events?: readonly unknown[];
   } | null;
-    /** Undefined before the start event and the answered preflight. */
+  /** Undefined before the start event and the answered preflight. */
   checkMode?: 'install' | 'connect';
-    /** An upgrade of the installed host was started from the connection screen. */
+  /** An upgrade of the installed host was started from the connection screen. */
   upgrading?: boolean;
-    /** The operation this visit started or adopted. */
+  /** The operation this visit started or adopted. */
   adopted?: string;
-    /** The install/upgrade was clicked and its preparation is still before the first hostop poll. */
+  /** The install/upgrade was clicked and its preparation is still before the first hostop poll. */
   preparing?: boolean;
 }): WizardScreen {
   if (!input.connected) return 'connect';
@@ -182,7 +182,7 @@ export function installStepRows(events: readonly { step: string; ev: string; cod
   for (const event of latest) {
     if (event.ev === 'committed' || event.ev === 'rolled-back') continue;
     const row = rows.get(event.step) ?? { step: event.step, state: 'current' as const, ...(event.t !== undefined && { at: event.t }) };
-        // A terminal 'failed' ends without a 'fail' line before it (an uninstall's finish does); it marks its own row.
+    // A terminal 'failed' ends without a 'fail' line before it (an uninstall's finish does); it marks its own row.
     if (event.ev === 'fail' || event.ev === 'failed') { row.state = 'fail'; row.code = event.code; }
     else if (row.state !== 'fail' && event.ev === 'skip') row.state = 'done';
     rows.set(event.step, row);

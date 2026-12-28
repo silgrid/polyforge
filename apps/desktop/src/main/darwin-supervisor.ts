@@ -17,11 +17,11 @@ type Child = {
 
 export type Options = {
   holdPath: string;
-    /** 8420 until an installation chose another. */
+  /** 8420 until an installation chose another. */
   aihubPort?: number;
-    /** Each service's output lands in `<logDir>/<service>.log`; nothing when unset. */
+  /** Each service's output lands in `<logDir>/<service>.log`; nothing when unset. */
   logDir?: string;
-    /** Undefined (the node's while host.json turns it off, every one's once the release is gone): never started. */
+  /** Undefined (the node's while host.json turns it off, every one's once the release is gone): never started. */
   command(service: Service): Command | undefined;
   hostOpActive?(): boolean;
   onCrashLoop?(service: Service): void;

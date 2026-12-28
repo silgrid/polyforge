@@ -95,15 +95,15 @@ function CheckRow({ name, up, pending, since, children }: { name: string; up: bo
 export type HostCheckWindowProps = {
   bridge: Pick<NativeRemoteBridge, 'action' | 'check'>;
   ssh?: NativeSetupSsh;
-    /** Prefills the login panel when the app-key check cannot run without a login. */
+  /** Prefills the login panel when the app-key check cannot run without a login. */
   initial?: { host: string; port: number; user: string };
-    /** The saved host row: its app-key target is tried first without a login panel. */
+  /** The saved host row: its app-key target is tried first without a login panel. */
   savedHostId?: string;
   name: string;
-    /** The entry that opened this window still cannot reach the host: when all services run, that points at firewall or address. */
+  /** The entry that opened this window still cannot reach the host: when all services run, that points at firewall or address. */
   entryDown?: boolean;
   onManage?(): void;
-    /** Runs once the host is ready; a returned sentence is shown in the window. */
+  /** Runs once the host is ready; a returned sentence is shown in the window. */
   onStarted?(): void | Promise<string | void>;
   onClose(): void;
 };
@@ -172,7 +172,7 @@ export function HostCheckWindow({ bridge, ssh, initial, savedHostId, name, entry
     } catch (failed) {
       if (!active.current) return;
       setError(failedOf(failed));
-            // An older answer says nothing about the host now; a missed poll of a start keeps it.
+      // An older answer says nothing about the host now; a missed poll of a start keeps it.
       if (announceLoading) setStatus(undefined);
     } finally {
       if (active.current && announceLoading) setLoading(undefined);

@@ -30,7 +30,7 @@ export const runFile: Run = (file, args) => new Promise(resolve => {
 export const darwinHostLogDir = (paths: DarwinHostPaths) => join(paths.hostDir, 'logs');
 
 export const spawnDetached = (argv: readonly string[], logFile?: string) => {
-    // hostop's output is the only place its startup failures show up.
+  // hostop's output is the only place its startup failures show up.
   let log: number | undefined;
   try { log = logFile === undefined ? undefined : openHostLog(logFile); }
   catch { /* the launch is best-effort on its log */ }
@@ -40,7 +40,7 @@ export const spawnDetached = (argv: readonly string[], logFile?: string) => {
   } finally {
     if (log !== undefined) closeSync(log);
   }
-    // A failed spawn (a missing release, a non-executable file) never emits an exit: its error in the log is the only trace.
+  // A failed spawn (a missing release, a non-executable file) never emits an exit: its error in the log is the only trace.
   child.on('error', error => {
     if (logFile === undefined) return;
     try { appendFileSync(logFile, `${error instanceof Error ? error.message : String(error)}\n`); } catch { /* best-effort */ }
@@ -59,7 +59,7 @@ export async function clearStaleChildren(paths: DarwinHostPaths, port: number, r
       if (exe.startsWith(`${paths.install}/`)) kill(Number(pid));
     }
   }
-    // pgrep matches the full command line; only the node's own --statedir and --socket arguments name this path.
+  // pgrep matches the full command line; only the node's own --statedir and --socket arguments name this path.
   const pattern = join(paths.state, 'tailscale').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const stale = await run('/usr/bin/pgrep', ['-f', pattern]);
   for (const pid of stale.stdout.split('\n').filter(line => /^\d+$/.test(line))) kill(Number(pid));
@@ -160,7 +160,7 @@ export async function startDarwinHost(paths: DarwinHostPaths, onCrashLoop: () =>
   await deps.clear(paths, port);
   deps.resume(paths);
   const env = { HOME: paths.home, PATH: systemPath, LANG: 'en_US.UTF-8' };
-    // The supervisor asks every tick: at most one file read a second.
+  // The supervisor asks every tick: at most one file read a second.
   let switchRead = 0;
   let nodeOn = hostTailscaleEnabled(paths);
   const nodeSwitch = () => {
@@ -173,7 +173,7 @@ export async function startDarwinHost(paths: DarwinHostPaths, onCrashLoop: () =>
     logDir: darwinHostLogDir(paths),
     hostOpActive: () => hostOpActive(paths),
     onCrashLoop,
-        // An uninstall takes the release away before the hold file: nothing may start (and write its log) after that.
+    // An uninstall takes the release away before the hold file: nothing may start (and write its log) after that.
     command: service => !existsSync(paths.current) ? undefined : service === 'aihub' ? {
       file: join(paths.current, 'bin/pf'),
       args: ['aihub', '--data-dir', join(paths.state, 'aihub/data'), '--listen', `127.0.0.1:${aihubPort}`],
@@ -207,11 +207,11 @@ export function powerGuard(busy: () => Promise<boolean>, blocker: { start(type: 
 export type DarwinMenuState = {
   phase: 'absent' | 'unfinished' | 'running' | 'crashing' | 'operating';
   paused: boolean; openAtLogin: boolean; step?: string; offer?: string; previous?: string;
-    /** A development client with a non-development host installed. */
+  /** A development client with a non-development host installed. */
   reinstall?: boolean;
-    /** The host package's download, before the operation's own steps. */
+  /** The host package's download, before the operation's own steps. */
   downloading?: { received?: number; total?: number };
-    /** The app's own update; the host works on. */
+  /** The app's own update; the host works on. */
   appUpdate?: AppUpdateView;
 };
 export type DarwinMenuActions = {

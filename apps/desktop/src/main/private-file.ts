@@ -48,7 +48,7 @@ export async function writePrivateAtomic(fs: PrivateFs, path: string, bytes: Uin
 /** A missing file rejects with ENOENT as is, anything that is not a private file with a PrivateFileError. */
 export async function readPrivateFile(fs: PrivateFs, path: string, maxBytes: number, message = 'Invalid private file.'): Promise<Buffer> {
   const file = await fs.open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch((error: NodeJS.ErrnoException) => {
-        // O_NOFOLLOW on a link: ELOOP (Linux) or EMLINK / EFTYPE (BSD).
+    // O_NOFOLLOW on a link: ELOOP (Linux) or EMLINK / EFTYPE (BSD).
     throw error.code === 'ENOENT' ? error : new PrivateFileError(message);
   });
   try {

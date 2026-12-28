@@ -44,7 +44,7 @@ export function SettingsDevices({ connected }: { connected: boolean }) {
   const known = useRef<Set<string>>(undefined);
   const abort = useRef<AbortController>(undefined);
 
-    // No answer is the connection bar's to say: the read stays under way and goes again once the connection is back.
+  // No answer is the connection bar's to say: the read stays under way and goes again once the connection is back.
   const lost = useReadAgain(() => void read());
   const read = useCallback(async (quiet = false) => {
     abort.current?.abort();
@@ -77,7 +77,7 @@ export function SettingsDevices({ connected }: { connected: boolean }) {
     return () => abort.current?.abort();
   }, [connected, read]);
 
-    // The list is read again until the phone that scanned the code shows up.
+  // The list is read again until the phone that scanned the code shows up.
   const open = Boolean(shown);
   const now = useNow(1_000, open);
   usePoll(async () => {
@@ -87,7 +87,7 @@ export function SettingsDevices({ connected }: { connected: boolean }) {
     setAdded(`已添加「${fresh.name}」。`);
   }, open ? pollMs : undefined, [open, read], false);
 
-    // A code left open when the page goes elsewhere stops working at once.
+  // A code left open when the page goes elsewhere stops working at once.
   const showing = useRef(false);
   showing.current = open;
   useEffect(() => () => { if (showing.current) void cancelPairing(); }, []);
@@ -109,7 +109,7 @@ export function SettingsDevices({ connected }: { connected: boolean }) {
     }
   }
 
-    /** For a phone's Home Screen app to paste (PwaSignIn.tsx). */
+  /** For a phone's Home Screen app to paste (PwaSignIn.tsx). */
   async function copyLink() {
     if (!shown) return;
     try {
@@ -125,7 +125,7 @@ export function SettingsDevices({ connected }: { connected: boolean }) {
     void cancelPairing();
   }
 
-    /** The dialog stays until the host answers; a refusal stays in it. */
+  /** The dialog stays until the host answers; a refusal stays in it. */
   async function remove(device: PairedDevice) {
     setPending('remove');
     setFailure(undefined);
@@ -145,9 +145,9 @@ export function SettingsDevices({ connected }: { connected: boolean }) {
   const expired = Boolean(shown) && remaining <= 0;
   const canPair = Boolean(list?.canPair && !shown);
   const full = Boolean(list && list.devices.length >= list.max);
-    // 对外访问's pointer (openSettings focus 'pair') lands on 添加手机; on a host that cannot pair, on the page itself, which says why.
+  // 对外访问's pointer (openSettings focus 'pair') lands on 添加手机; on a host that cannot pair, on the page itself, which says why.
   const refresh = connected && <Button size="small" icon={<Icon name="refresh" />} disabled={loading} onClick={() => void read()}>刷新</Button>;
-    // Its place is the code's, at the list's end.
+  // Its place is the code's, at the list's end.
   const add = !phone && canPair && list && <SettingBlock><button type="button" className="pf-set-link" data-settings-target="pair"
     disabled={pending === 'pair' || full} onClick={() => void pair()}>{pending === 'pair' ? '正在生成…' : '添加手机'}</button></SettingBlock>;
   return <div id="settings-devices" className="pf-settings-devices" tabIndex={-1}

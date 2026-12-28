@@ -184,7 +184,7 @@ function renderInterrupted(interrupted: NonNullable<LocalOpView['interrupted']>,
   box.className = 'local-interrupted';
   const target = interrupted.to ?? interrupted.from;
   const steps = WORKSTATION_COPY.install.step;
-    // A stuck record's step is where a retry would go on, not where it failed: the reason says that.
+  // A stuck record's step is where a retry would go on, not where it failed: the reason says that.
   const where = interrupted.resumable ? ` · ${steps[interrupted.step as keyof typeof steps] ?? interrupted.step}` : '';
   const meta = Object.assign(document.createElement('span'), { className: 'local-interrupted-meta',
     textContent: `${copy.busy.kind[interrupted.kind]}${target ? ` ${target}` : ''}${where} · ${dateMinute(interrupted.startedAt)}` });
@@ -227,7 +227,7 @@ function renderHosts() {
     });
     const described = [hint.id];
     if (row.localPhase === 'unfinished') {
-            // The one row whose button is not its name: 重新安装 has to read as something to press.
+      // The one row whose button is not its name: 重新安装 has to read as something to press.
       button.classList.add('host-button');
       item.append(Object.assign(document.createElement('span'), { className: 'host-name', textContent: row.name }));
     }
@@ -262,7 +262,7 @@ function renderHosts() {
     const log = row.local ? localOp?.log ?? openLog : undefined;
     if (log) item.append(logBlock(log));
     if (row.legacy) {
-            // A tailnet host cannot be opened: the name is inert, and the badge column offers only its removal.
+      // A tailnet host cannot be opened: the name is inert, and the badge column offers only its removal.
       button.dataset.inert = 'true';
       const tools = Object.assign(document.createElement('span'), { className: 'legacy-tools' });
       const mark = Object.assign(document.createElement('span'), { className: 'badge', id: `host-status-${row.id}`, textContent: legacyMark });
@@ -388,7 +388,7 @@ window.polyforgeLauncher.onLocalOp(view => {
 });
 
 async function runAction(key: string, slow: string | undefined, work: () => Promise<void> | void) {
-    // Another action owns the page: leave its status and error alone.
+  // Another action owns the page: leave its status and error alone.
   if (actions.getSnapshot().busy) return;
   showStatus('');
   if (openLog !== undefined) { openLog = undefined; renderHosts(); }
@@ -505,7 +505,7 @@ function openEditDialog(row: LauncherWorkstation) {
   const originLabel = Object.assign(document.createElement('label'), { textContent: copy.dialog.address, htmlFor: 'row-edit-origin' });
   const originField = Object.assign(document.createElement('input'), { id: 'row-edit-origin', value: row.origin });
   const error = Object.assign(document.createElement('p'), { className: 'row-edit-error', role: 'alert' });
-    // The same certificate check as WorkstationDialog, with the manual copy and the two openssl verify commands.
+  // The same certificate check as WorkstationDialog, with the manual copy and the two openssl verify commands.
   const certBox = Object.assign(document.createElement('section'), { className: 'row-edit-cert' });
   certBox.hidden = true;
   const certTitle = document.createElement('h3');
@@ -605,7 +605,7 @@ function showQuit(view: QuitView) {
   step.textContent = failed ? '' : text.waited(view.seconds);
   step.hidden = failed;
   $<HTMLElement>('#quitting-progress').hidden = failed;
-    // A host whose stop failed may still run: 「只停止、不删除」 then does not describe it.
+  // A host whose stop failed may still run: 「只停止、不删除」 then does not describe it.
   $<HTMLElement>('#quitting-kept').hidden = failed;
   $<HTMLElement>('#quitting-remote').hidden = !view.remote;
   $<HTMLElement>('#quitting-after').hidden = !offered;
@@ -620,7 +620,7 @@ if (quitView) {
   $('#quitting-after').textContent = copy.quit.after;
   const force = $<HTMLButtonElement>('#force-quit');
   force.textContent = copy.quit.force;
-    // Right under the title's step line, above the rest.
+  // Right under the title's step line, above the rest.
   $('#quitting-step').after(status);
   force.addEventListener('click', () => {
     force.disabled = true;

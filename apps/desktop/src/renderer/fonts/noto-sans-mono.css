@@ -1,8 +1,6 @@
-/* Noto Sans Mono 2.014, the code font (style.css --pf-font-mono), as pi-web ships it (next/font, the same seven
-   subsets and ranges): bundled, so the app, a browser and the installed web app load it from the page's own assets
-   and never from the network; a page fetches only the subsets its text needs. A variable font: one file per subset
-   carries every weight. Copyright 2022 The Noto Project Authors, SIL Open Font License 1.1 (noto-sans-mono/OFL.txt,
-   NOTICE). */
+/* Noto Sans Mono 2.014, the code font, bundled so it never loads from the network; a page fetches only the subsets its text
+   needs. A variable font: one file per subset carries every weight. Copyright 2022 The Noto Project Authors, SIL Open Font
+   License 1.1 (noto-sans-mono/OFL.txt, NOTICE). */
 @font-face {
   font-family: 'Noto Sans Mono';
   font-style: normal;

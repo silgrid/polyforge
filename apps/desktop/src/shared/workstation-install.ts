@@ -44,7 +44,7 @@ export function parseOrigin(value: unknown): ({ ok: true } & WorkstationAddress)
   const match = /^(https?):\/\/(.*)$/is.exec(value.trim());
   if (!match || !match[2] || /[\s\p{Cc}]/u.test(match[2])) return issue('address', err.address);
   const scheme = match[1].toLowerCase() as WorkstationScheme;
-    // Check the text first: URL parsing drops an empty credential, a dot segment or a bare '?'.
+  // Check the text first: URL parsing drops an empty credential, a dot segment or a bare '?'.
   if (!/^[^/?#@\\]+\/?$/.test(match[2])) return issue('address', err.root);
   const url = URL.parse(`${scheme}://${match[2]}`);
   if (!url || url.href !== `${url.origin}/`) return issue('address', err.address);
@@ -76,7 +76,7 @@ export function nameIssue(name: unknown, taken: readonly string[]): WorkstationI
 
 /** What the key file and the host accept; never trimmed. */
 export function keyIssue(key: unknown): WorkstationIssue | undefined {
-    // [[:space:]] under LC_ALL=C.
+  // [[:space:]] under LC_ALL=C.
   if (typeof key !== 'string' || !/[^ \t\n\v\f\r]/.test(key)) return issue('key', err.key);
   if (/\p{Cc}/u.test(key) || new TextEncoder().encode(key).length > MAX_KEY_BYTES) return issue('key', err.keyChars);
 }

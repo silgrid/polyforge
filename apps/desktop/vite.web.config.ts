@@ -9,7 +9,7 @@ export default defineConfig({
   root: fileURLToPath(new URL('./src/renderer/', import.meta.url)),
   base: '/app/',
   plugins: [react(), bootGuard(), pwaManifest(), lazyStyles()],
-    // elkjs is not shipped (src/renderer/elk-unsupported.ts); test/serve-fixture.mjs builds with the same alias.
+  // elkjs is not shipped (src/renderer/elk-unsupported.ts); test/serve-fixture.mjs builds with the same alias.
   resolve: {
     alias: [{ find: /^elkjs(?:\/.*)?$/, replacement: fileURLToPath(new URL('./src/renderer/elk-unsupported.ts', import.meta.url)) }],
   },

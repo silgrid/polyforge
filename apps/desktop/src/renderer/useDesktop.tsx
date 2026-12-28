@@ -48,12 +48,10 @@ import { sendQueue } from '@polyforge/ui/session/model';
 const autoSignInKey = 'polyforge.signInAgain';
 
 type ShellDialog = 'connect' | 'choose' | 'workstation' | 'workspace-add' | 'preview';
-/** A sidebar group: `w:<path>` a workspace, `d:<cwd>` an uninitialized directory. */
+/** The keys of the sidebar's groups: a workspace, a deleted workspace by its name, an uninitialized directory. */
 const workspaceKey = (path: string) => `w:${path}`;
-/** A group of 已注销的工作空间: the sessions of one deleted workspace, by its name. */
 const deletedKey = (name: string) => `x:${name}`;
 const directoryKey = (cwd: string) => `d:${cwd}`;
-// The workstation keeps each page's side panel choice under its own key.
 const panelKeys = { conversation: 'conversationPanel', memory: 'memoryPanel', 'work-items': 'workItemsPanel', workflows: 'workflowsPanel',
   aihub: 'dashboardPanel' } as const satisfies
   Record<CenterPage, keyof ClientState>;
@@ -62,7 +60,7 @@ type Drawer = SidePanelChoice;
 type SidePanel = Exclude<Drawer, 'closed'>;
 const panelLabels = { jobs: '运行态', messages: '团队消息', files: '文件', shell: '终端', debug: '调试' } as const;
 const panelIcons = { jobs: 'jobs', messages: 'message', files: 'folder', shell: 'terminal', debug: 'bug' } as const;
-/** The side panels' top bar icons: 调试 is a desktop's only (a phone's is 设置 › 主机 › 调试). */
+/** 调试 is a desktop's only: a phone's is 设置 › 主机 › 调试. */
 const deskTools: readonly SidePanel[] = ['jobs', 'messages', 'files', 'shell', 'debug'];
 const phoneTools: readonly SidePanel[] = ['jobs', 'messages', 'files', 'shell'];
 
@@ -86,10 +84,9 @@ function directoryLabel(path: string) {
 
 const clamp = (min: number, value: number, max: number) => Math.round(Math.max(min, Math.min(value, max)));
 
-// The rail folded to its strip of icons is this device's choice, as a window's layout is, so it stays out of the host's
-// client state that every device shares.
+// This device's choice, as a window's layout is, so it stays out of the host's client state that every device shares.
 const railFoldKey = 'polyforge.rail-collapsed';
-/** The folded rail's width: the brand's icon and a 28 px button with the rail's 8 px padding either side. */
+/** The brand's icon and a 28 px button with the rail's 8 px padding either side. */
 const railFoldedWidth = 52;
 
 function storedRailFold(): boolean {
@@ -103,13 +100,11 @@ function storeRailFold(folded: boolean): void {
   } catch { /* storage denied: this page only */ }
 }
 
-/** A workspace's Cell·project labels, as pf maps them. */
 function workspaceTags(workspace: Workspace | undefined, index: WorkspaceIndex | undefined) {
   if (!workspace || index?.unavailable) return '项目暂不可读';
   const tags = workspace.bindings.flatMap(binding => binding.projects.map(project => `${binding.profile}·${project}`));
   return tags.length ? tags.join(' ') : '未配置项目';
 }
-
 
 export { workspaceKey, directoryKey, deletedKey, deskTools, phoneTools, panelLabels, panelIcons, directoryLabel, workspaceTags };
 
@@ -117,8 +112,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const { origin } = transport;
   // The Mac app's hosts; a browser and an older app have none and sign in with the host password.
   const hosts = useClientWorkstations();
-  // A phone app's saved hosts for the top bar's host menu; none in a browser, a Mac app
-  // or an older phone app, which switches hosts in its own host list only (AND2).
+  // None in a browser, a Mac app or an older phone app, which switches hosts in its own host list only.
   const [appHosts] = useState(() => phoneShell() ? phoneHosts() : undefined);
   // The one list the page reads names from: this host's in the top bar, over the composer and in 设置.
   const [appHostList, setAppHostList] = useState<AppHost[]>();
@@ -146,17 +140,14 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     void nativeRemote?.available().then(available => { if (active) setNativeAvailable(available); }, () => {});
     return () => { active = false; };
   }, [nativeRemote]);
-  // The workspace index read of the connection, and the data views' workspace signal (useScope): bumped when an
-  // operation changed the workspaces, their Cell projects or a Cell's access, and when that read changed. The views
-  // read again on it; none remounts. (ui/workspace)
+  // The data views' workspace signal too (useScope): bumped when an operation changed the workspaces, their Cell projects or a
+  // Cell's access, and when this read changed. The views read again on it; none remounts.
   const workspaces = useWorkspaceRead(transport, connected?.key);
   const loadWorkspaces = workspaces.load;
   const adoptWorkspaces = workspaces.adopt;
-  // The workspace a sidebar dialog acts on, and the directory the add dialog starts from.
   const [showArchived, setShowArchived] = useState(false);
   const [addPath, setAddPath] = useState<string>();
   const dialogPane = useRef(0);
-  /** Where 设置 is open; closed while undefined. */
   const [settings, setSettings] = useState<SettingsPlace | undefined>(reloadPlace?.settings);
   const [settingsShown, setSettingsShown] = useState(settings?.page);
   const phone = usePhone();
@@ -168,26 +159,25 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     chatFontSize, uiFontSizeStandard, uiFontSizeHighDpi, chatContentWidth, chatSendKey, paneMinWidth, compact, chatShowThinking,
     ...terminalPreferences(clientState),
   };
-  // A workstation page stays hidden until its saved state is known, instead of showing the default theme first.
+  // The page stays hidden until its saved state is known, instead of showing the default theme first.
   const [stateSettled, setStateSettled] = useState(false);
   // The client app colours its window (and its next start) by the saved choice, once that is known.
   useEffect(() => { if (stateSettled) setAppThemeSource(theme); }, [stateSettled, theme]);
   // undefined follows the current session's group (else the first); null keeps every group collapsed.
   const [expandedGroup, setExpandedGroup] = useState<string | null>();
   const [generalExpanded, setGeneralExpanded] = useState(true);
-  // 工作空间 folds every workspace group at once, kept the way 对话's fold is (per connection, opened by a session in it).
+  // Folds every workspace group at once, per connection; a session opened in one unfolds it.
   const [workspacesExpanded, setWorkspacesExpanded] = useState(true);
   const [railFoldChosen, setRailFoldChosen] = useState(storedRailFold);
   const restoredView = useRef<string>(undefined);
   const [jobsRevision, setJobsRevision] = useState(0);
   const [jobsOpened, setJobsOpened] = useState(0);
   const [keptFiles, setKeptFiles] = useState<string>();
-  // 「在文件浏览器里打开」's last request for the files panel (open-in-files.ts), until the panel applied it.
+  // The files panel's last request (open-in-files.ts), until the panel applied it.
   const [fileReveal, setFileReveal] = useState<FileReveal>();
-  // 「在终端打开」 from the file tree: the terminal panel opens a new terminal there.
   const [terminalRequest, setTerminalRequest] = useState<{ at: { id: string; cwd: string; path?: string }; serial: number }>();
-  // The files panel shows another registered workspace's folder while this session is selected (FILELINK2): where the
-  // session's file link was found. A session directory's open or 「回到会话目录」 ends it; another session shows its own.
+  // Another registered workspace's folder, where this session's file link was found. A session directory's open or 「回到会话目录」
+  // ends it; another session shows its own.
   const [fileWorkspace, setFileWorkspace] = useState<FilesWorkspace & { sessionId: string }>();
   const revealSerial = useRef(0);
   const toolButtons = useRef<Partial<Record<SidePanel, HTMLButtonElement>>>({});
@@ -202,7 +192,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const [workItemFocus, setWorkItemFocus] = useState<WorkItemFocus>();
   // The work item card the jobs panel shows next; until it did.
   const [runningJobFocus, setRunningJobFocus] = useState<RunPaneFocus>();
-  // A phone app's side panel, for this visit only: the desktop's saved choices stay as they are (plan-android §4).
+  // A phone app's side panel, for this visit only: the desktop's saved choices stay as they are.
   const [phonePanel, setPhonePanel] = useState<Drawer>('closed');
   // The drawer a back press opened from a conversation: the next back press leaves the app instead of closing it.
   const navFromBack = useRef(false);
@@ -219,7 +209,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const focusNewSession = useRef<string>(undefined);
   const stationMenu = useRef<HTMLDetailsElement>(null);
   const autoSignIn = useRef<() => void>(undefined);
-  // The Mac app menu's 「设置…」 (⌘,, S5) opens 设置 on its last page; the ref follows each render's openSettings.
+  // The Mac app menu's 「设置…」; the ref follows each render's openSettings.
   const menuSettings = useRef<() => void>(undefined);
   useEffect(() => {
     const subscribe = clientApp()?.onSettingsRequest;
@@ -227,12 +217,11 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     return subscribe(() => menuSettings.current?.());
   }, []);
   const filterInput = useRef<HTMLInputElement>(null);
-  // The password sign-in under way (connectWorkstation); 主机设置's ×/Esc drops it (closeConnect).
+  // The password sign-in under way (connectWorkstation); closeConnect drops it.
   const connectInFlight = useRef<symbol>(undefined);
 
-  // The session list's own state (ui/session): the 5 s poll, a new session, the deletes with their confirmation,
-  // archiving and the fork attempts. The list itself is the connection's; every change writes back through
-  // `patchConnection`, and a fork or a new session ends in the shell's own refresh.
+  // The list itself is the connection's: every change of ui/session's writes back through `patchConnection`, and a fork or a
+  // new session ends in the shell's own refresh.
   const patchConnection = useCallback((key: string, update: (current: Connection) => Connection) => {
     setConnection(current => current?.key === key ? update(current) : current);
   }, []);
@@ -240,7 +229,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const onConversationPage = centerPage === 'conversation';
   const narrow = viewport <= 700;
   const inView = sessionsInView(panes, { page: onConversationPage, narrow: narrow || phone, selected: layout.selected });
-  // The workstation root: general conversations run there (GET /api/sessions defaultCwd).
+  // General conversations run in the workstation root.
   const root = connected?.list.defaultCwd || workspaces.state?.index?.root || '/workspace';
   const sessions = useSessionList({
     transport, connection: connected, panes, inView, root, dispatchPanes, patchConnection, refresh,
@@ -273,7 +262,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     workspaces.reset();
     restoredView.current = undefined;
     setShowArchived(false);
-  }, [clientStore]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [clientStore]);
 
   const expireConnection = useCallback((key: string) => {
     if (currentConnectionKey.current !== key) return;
@@ -298,7 +287,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
       harnessSetup.refresh?.();
     }
     wasSettingsOpen.current = settingsOpen;
-  }, [settingsOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [settingsOpen]);
   const claude = connected && effectiveClaude(connected.claude, harnessSetup.rows);
   const antigravity = connected && effectiveHarness('antigravity', 'unknown', harnessSetup.rows ?? connected.harnesses);
   const harnesses = harnessSetup.rows;
@@ -318,7 +307,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   };
   const claudeDisabled = Boolean(harnessBlocks.claude || connection?.claude !== 'available');
   const agyDisabled = Boolean(harnessBlocks.antigravity || antigravity !== 'available');
-  /** The Harness a new session starts with: pi, else Claude Code, else Antigravity when only it can run. */
   const startHarness: Harness | undefined = !harnessBlocks.pi ? 'pi' : !claudeDisabled ? 'claude' : !agyDisabled ? 'antigravity' : undefined;
   const harnessOptions = candidateHarnesses.map(id => ({
     id, label: harnessFacts[id].pickerName,
@@ -331,7 +319,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     // This page's one host again: what was typed before the login was lost is still there.
     setComposers(current => ({ key: result.key, sessions: current?.sessions ?? new Map() }));
     setTeamUnread(0);
-    // Reopen the last panes and tabs of this workstation; sessions that are gone are skipped.
+    // Sessions that are gone are skipped.
     const restored = restorePaneLayout(clientStore.snapshot().paneLayout, new Map(result.list.sessions.map(row => [row.id, row])));
     if (restored) dispatchPanes({ type: 'restore', layout: restored });
     restoredView.current = result.key;
@@ -343,8 +331,8 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
 
   useEffect(() => {
     let current = true;
-    // The saved state loads next to the login check: an existing login brings it back before
-    // the shell shows, and without one the page shows its defaults until the user signs in.
+    // The saved state loads next to the login check: an existing login brings it back before the shell shows, and without one
+    // the page shows its defaults until the user signs in.
     const loaded = clientStore.load().finally(() => { if (current) setStateSettled(true); });
     void Promise.all([transport.resume(), loaded]).then(([result]) => {
       if (!current) return;
@@ -380,14 +368,14 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
 
   useLayoutEffect(() => {
     applyDocumentPreferences(preferences, highDpi);
-  }, [chatFontSize, uiFontSizeStandard, uiFontSizeHighDpi, highDpi, chatContentWidth]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [chatFontSize, uiFontSizeStandard, uiFontSizeHighDpi, highDpi, chatContentWidth]);
 
   useEffect(() => {
     // The untouched first pane has nothing to remember, so opening the page writes nothing.
     if (connection && restoredView.current === connection.key && layout !== initialPaneLayout) {
       clientStore.update({ paneLayout: savePaneLayout(layout) });
     }
-  }, [layout, connection?.key]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [layout, connection?.key]);
 
   useEffect(() => {
     if (viewport > 760) setMobileNav(false);
@@ -424,15 +412,15 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     setRailFoldChosen(folded);
     storeRailFold(folded);
   };
-  /** A rail link's tooltip: only folded, where its name is not shown. */
+  /** A tooltip only when folded, where the name is not shown. */
   const railTitle = (name: string) => railFolded ? name : undefined;
   const workspaceState = workspaces.state;
   const workspaceIndex = workspaceState?.index;
-  /** What the data views pick their workspace and project from: the shell's own read. */
+  /** The data views pick their workspace and project from the shell's own read. */
   const scopeWorkspaces: ScopeWorkspaces = { index: workspaceIndex, error: workspaceState?.error, revision: workspaces.revision,
     reload: () => { if (connection) void loadWorkspaces(connection.key); } };
   // Opening a data page reads the workspaces again: a binding may have changed elsewhere.
-  useEffect(() => { if (memoryOpen || workItemsOpen || workflowsOpen) scopeWorkspaces.reload(); }, [centerPage]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (memoryOpen || workItemsOpen || workflowsOpen) scopeWorkspaces.reload(); }, [centerPage]);
   const removedWorkspaceLabel = '已注销';
   const removedWorkspaceTitle = `${removedWorkspaceLabel}的工作空间`;
   const registered = workspaceIndex?.workspaces ?? [];
@@ -444,7 +432,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     }
     return [...seen.values()];
   }, [registered]);
-  // One read feeds the 运行态 button and the panel; it is shared by both and refreshed by events and a timer.
+  // One read for the 运行态 button and the panel, refreshed by events and a timer.
   const cards = useCards(transport, connection?.key, panelOpen && panel === 'jobs', cardProjects, jobsRevision);
   const grouped = useMemo(() => groupRunCards(cards.rows, butlers.view?.rows), [cards.rows, butlers.view]);
   const runningJobs = grouped.running.length;
@@ -452,14 +440,14 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
 
   const listed = connection?.list.sessions ?? [];
   const sessionsById = new Map(listed.map(row => [row.id, row]));
-  // The connection bar's 「N 条待发送」 opens the session whose message waits longest (send-queue.ts reveal).
+  // The connection bar's 「N 条消息待发送」 opens the session whose message waits longest.
   const openListed = useRef<(id: string) => void>(() => undefined);
   openListed.current = id => {
     const row = sessionsById.get(id);
     if (row) openSession(row);
   };
   useEffect(() => sendQueue().onReveal(id => openListed.current(id)), []);
-  /** The list places a session; a row it has not listed yet is placed by the same rule (wave2 plan §1). */
+  /** A row the list has not placed yet is placed by the host's own rule. */
   const placed = (row: Session): Session => {
     const known = sessionsById.get(row.id);
     return known ? { ...row, workspace: known.workspace, general: known.general, deletedWorkspace: known.deletedWorkspace }
@@ -470,7 +458,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const hidden = (row: Session) => Boolean(row.workspace && disabledPaths.has(row.workspace));
   const all = [...created.filter(row => !sessionsById.has(row.id)).map(placed), ...listed];
   const selected = panes.find(pane => pane.id === layout.selected);
-  // The selected pane's session; a 网页 tab (WebTab.tsx) or a page tab shows none, so the session panels show nothing for it.
+  // A 网页 tab or a page tab shows no session, so the session panels show nothing for it.
   const shownTab = selected?.tabs.find(row => row.id === selected.active);
   const session = isSessionTab(shownTab) ? shownTab : undefined;
   const sessionPlace = session && placed(session);
@@ -484,19 +472,18 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   // Sessions in use stay listed whatever the filter says.
   const inUse = new Set([...panes.flatMap(pane => pane.tabs.map(tab => tab.id)), ...running, ...awaiting]);
   const sessionFilter = { rules: clientState.sessionHideRules, showFiltered: clientState.showFilteredSessions, days: clientState.sessionRecentDays };
-  // An archived session leaves every group for the 已归档 list, before any filter (pi-web's archive).
+  // An archived session leaves every group for the 已归档 list, before any filter.
   const { visible, filtered: filteredCount, aged: agedCount } = filterSessions(all.filter(row => !row.archived), sessionFilter, inUse);
   const term = filter.trim().toLowerCase();
   const matches = (row: Session) => !term || `${row.title} ${row.cwd} ${groupLabel(row)} ${harnessLabel(row.harness)}`.toLowerCase().includes(term);
-  // A session shown in a pane on the conversation page is in view: its messages are seen as they arrive (the list
-  // state's selected session is never marked unread). The sidebar's rows and the panes' tabs read one mark per session id.
+  // A session shown in a pane on the conversation page is in view: its messages are seen as they arrive. The sidebar's rows
+  // and the panes' tabs read one mark per session id.
   const activity = sessionActivity(all, connection?.list, inView, backgroundSessions(connection?.list, hostWork));
-  // Every group lists the latest message first (pi-web's order): `lastMessageAt`, which is the creation time for a session
-  // without messages; a session this page created and the host has not listed yet is the newest. Ties keep the host's order.
+  // `lastMessageAt` is the creation time for a session without messages; a session this page created and the host has not
+  // listed yet is the newest. Ties keep the host's order.
   const latest = (row: Session) => row.lastMessageAt ?? Number.MAX_SAFE_INTEGER;
   const byLatest = (rows: Session[]) => rows.sort((a, b) => latest(b) - latest(a));
-  // 已归档: one group per place (workspace, 对话, directory) — two places may share a name —, sorted the same way,
-  // groups by their latest.
+  // One group per place (workspace, 对话, directory), as two places may share a name.
   const archivedGroups = [...Map.groupBy(all.filter(row => row.archived && !hidden(placed(row)) && matches(row)), row => groupKey(row))]
     .map(([key, rows]) => ({ key, label: groupLabel(rows[0]), rows: byLatest(rows) }))
     .sort((a, b) => latest(b.rows[0]) - latest(a.rows[0]));
@@ -506,7 +493,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   useEffect(() => { if (!archivedCount) setShowArchived(false); }, [archivedCount]);
   const workspaceRows = new Map<string, Session[]>(registered.filter(item => !item.disabled).map(item => [item.path, []]));
   const directoryRows = new Map<string, Session[]>();
-  // 已注销的工作空间: read-only history, one group per deleted workspace name.
+  // 已注销的工作空间: one group per deleted workspace name.
   const deletedRows = new Map<string, Session[]>();
   const generalRows: Session[] = [];
   for (const row of byLatest([...visible])) {
@@ -528,7 +515,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const generalOpen = generalExpanded || Boolean(term);
   const workspacesOpen = workspacesExpanded || Boolean(term);
   const polyforgeOpen = !clientState.polyforgeFolded;
-  // 已注销的工作空间 folds like 工作空间, its fold kept in the host's page state so a reload keeps it.
+  // The fold is kept in the host's page state, so a reload keeps it.
   const deletedOpen = !clientState.deletedWorkspacesFolded || Boolean(term);
   const shownCount = generalRows.length + [...directoryRows.values(), ...deletedRows.values(), ...workspaceGroups.map(group => group.rows)]
     .reduce((count, rows) => count + rows.length, 0);
@@ -537,15 +524,15 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const localStation = hosts?.current ? hosts.current.local : origin === LOCAL_ORIGIN;
   const currentDirectory = session?.cwd ? directoryLabel(session.cwd) : undefined;
   const sessionWorkspace = sessionPlace?.workspace ?? undefined;
-  // The data views start from the current session's workspace; without one their ScopePicker falls back to the
-  // workspace it keeps in the client state (`dataWorkspace`, read and written only there), then the first.
+  // The data views start from the current session's workspace; without one their ScopePicker falls back to the workspace it
+  // keeps in the client state (`dataWorkspace`, read and written only there), then the first.
   const dataScope = useMemo(() => ({ workspace: sessionWorkspace }), [sessionWorkspace]);
   const settingsScope = connection?.key;
-  // One settings snapshot per connection, read on connecting: the brand's host version and the settings dialog share it
-  // (the dialog reads it again only when opened after a write); writes, a version check and the dialog's refresh buttons renew it.
+  // One settings snapshot per connection, shared by the brand's host version and the settings dialog, which reads it again only
+  // when opened after a write.
   const workstationSettings = useWorkstationSettings(settingsScope, Boolean(connection));
-  // The 调试 panel's: a session's sidebar title (on the screen only), and the versions the page already read — the host's
-  // Bundle (this settings read) and a phone app's own (its bridge); none is requested for it.
+  // For the 调试 panel: a session's sidebar title (on the screen only), and the versions the page already read; none is
+  // requested for it.
   const sessionTitle = (id: string) => all.find(row => row.id === id)?.title;
   const debugVersions = { host: workstationSettings.bundleVersion, client: clientApp()?.version };
   const sessionDefaults = useWorkstationSessionDefaults(settingsScope, Boolean(settings));
@@ -553,27 +540,24 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   // AIHub › 用户 shows for an AIHub admin: who the host's key is on each AIHub, read while the dialog is open.
   const usersAccess = useUsersAccess(settingsScope, Boolean(connection) && Boolean(settings));
   const connections = managedConnections.rows;
-  // Signing in: the Mac app signs in again with the saved key; a browser asks for the host password.
+  // The Mac app signs in again with the saved key; a browser asks for the host password.
   const signInLabel = hosts ? WORKSTATION_COPY.expiredAction : '登录主机';
-  // The data pages' 「设置 Polyforge」 (AIHub › 连接), or signing in.
   const dataConnectionAction = !restoring ? connection
     ? { label: '设置 Polyforge', run: () => openSettings('cells') }
     : { label: signInLabel, run: signIn } : undefined;
-  // The data pages' 「暂无工作空间」 empty state opens the same dialog as the sidebar's 「+」.
   const addWorkspaceAction = connection ? () => openWorkspaceAdd() : undefined;
   const connectPolyforgeHint = restoring ? '正在检查主机登录状态…' : '请先登录主机。';
-  // The data pages and panels (工单, 记忆, 团队消息) need a signed-in host.
+  // The data pages and panels need a signed-in host.
   const dataBlocked = !connection ? connectPolyforgeHint : undefined;
   const teamUnreadLabel = !dataBlocked && teamUnread ? `${teamUnread} 条未读` : undefined;
   const runningJobsLabel = [runningJobs > 0 ? `${runningJobs} 个工单进行中` : '', attention > 0 ? `${attention} 件待你处理` : '']
     .filter(Boolean).join('，') || undefined;
   const filesVisible = panelOpen && panel === 'files';
   const filesWorkspace = session && fileWorkspace?.sessionId === session.id ? fileWorkspace : undefined;
-  // What the files panel reads: the session's directory, or that workspace's folder by its place id.
+  // The session's directory, or that workspace's folder by its place id.
   const filesPlace = filesWorkspace?.id ?? session?.id;
   const filesKey = JSON.stringify([connection?.key, layout.selected, session?.id, session?.cwd, filesWorkspace?.id]);
-  // 「在文件浏览器里打开」 (open-in-files.ts): the page's one entry, the same function for
-  // the App's life (a link renderer may keep it); it reads the panes of the latest render.
+  // The same function for the App's life (a link renderer may keep it); it reads the panes of the latest render.
   const openInFilesPlace = useRef<{ connected: boolean; selected: number; panes: typeof panes; showFiles: () => void }>(undefined);
   openInFilesPlace.current = {
     connected: Boolean(connection), selected: layout.selected, panes, showFiles: () => { setMobileNav(false); setPanel('files'); },
@@ -606,13 +590,12 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const readOnlySession = !session || session.archived || Boolean(sessionPlace?.deletedWorkspace);
   const referenceTarget = connection && session && !readOnlySession ? session : undefined;
   const openWorkItem = dataBlocked ? undefined : (wi: string) => { setWorkItemFocus({ wi }); showWorkItems(); };
-  // A reply's `project#N` opens that work item on the work page, as a team message's link does.
+  // The same object for the App's life, for the links in a reply.
   const openRef = useRef(openWorkItem);
   openRef.current = openWorkItem;
   const sessionRefs = useMemo(() => dataBlocked ? undefined : { open: (wi: string) => openRef.current?.(wi) }, [dataBlocked]);
   const openTask = dataBlocked ? undefined : (task: TaskRow) => { setWorkItemFocus({ task: task.id, profile: task.profile }); showWorkItems(); };
   const canCreate = Boolean(connection) && !creating && !harnessSetup.loading;
-  /** The sessions 「在当前窗格打开会话」 offers. */
   const pickable = all.filter(row => !row.archived && !hidden(placed(row)));
 
   useLayoutEffect(() => {
@@ -642,7 +625,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
       return Boolean(close);
     };
     if (reach() || !slot) return;
-    // A panel still fetching its code (文件, lazy-view.tsx) takes the focus once it shows, unless the focus moved meanwhile.
+    // A panel still fetching its code takes the focus once it shows, unless the focus moved meanwhile.
     const watch = new MutationObserver(() => { if (document.activeElement !== opener || reach()) watch.disconnect(); });
     watch.observe(slot, { childList: true, subtree: true });
     return () => watch.disconnect();
@@ -669,9 +652,8 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     return () => document.removeEventListener('keydown', onKeyDown);
   });
 
-  // A phone app's back gesture (mobile-shell.ts handleBack), after the dialogs, popovers and menus: the drawer (its
-  // 已归档 list first), an overlaid side panel, a detail's 「返回列表」, a data page, a 网页 tab a link opened, then a
-  // conversation opens the session list, from which the next press leaves the app.
+  // A phone app's back gesture (mobile-shell.ts handleBack), after the dialogs, popovers and menus: from a conversation it
+  // opens the session list, from which the next press leaves the app.
   useBackLayer('drawer', mobileNav, () => {
     if (archiveOpen) setShowArchived(false);
     else if (navFromBack.current) return false;
@@ -715,14 +697,13 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     setDialog(which);
   }
 
-  /** 「添加远程主机」. */
   function openHostDialog() {
     setSettings(undefined);
     setMobileNav(false);
     setDialog('workstation');
   }
 
-  /** The Mac app signs this page's host in again with its saved key (the page reloads); a browser asks for the password. */
+  /** The Mac app signs in again with its saved key and reloads the page; a browser asks for the password. */
   function signIn() {
     if (hosts) void signInAgain();
     else open('connect');
@@ -741,7 +722,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   // A lost login (an expiry, or a page that loads without one) signs in again by itself, at most once a minute.
   autoSignIn.current = hosts ? () => { if (autoSignInAllowed()) void signInAgain(); } : undefined;
 
-  /** 添加工作空间; `path` a directory it opens on. */
+  /** `path`: a directory the dialog opens on. */
   function openWorkspaceAdd(path?: string) {
     setSettings(undefined);
     setMobileNav(false);
@@ -750,7 +731,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     setDialog('workspace-add');
   }
 
-  // Its projects: the workspace's 项目绑定.
   function configureWorkspace(path: string) {
     openSettings('workspaces', { workspace: path, section: 'bindings' });
   }
@@ -765,12 +745,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     await refresh(connection.key, true);
   }
 
-  /**
-   * Opens 设置 at `page` and where on it (settings/types.ts SettingsTarget: a host that refused its saved key is
-   * `{ host, focus: 'key' }`, the rail's 「需要先更新镜像」 is 此主机 at `{ section: 'image' }`). Without a page, on the
-   * page shown last (S17, kept in the client state), else the first; a phone (the phone app too) on
-   * 设置's list.
-   */
+  /** Without a page: a phone on 设置's list, a desktop on the page shown last (kept in the client state), else the first. */
   menuSettings.current = () => openSettings();
   function openSettings(page?: SettingsPage, target: SettingsTarget = {}) {
     setDialog(undefined);
@@ -841,19 +816,13 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     setDialog('preview');
   }
 
-  /**
-   * The host's preview origin, as the rail's 端口 reads it with the port list (PreviewDialog.tsx): 网页 tabs load their
-   * page there, another origin than this page, whose window has the apps' bridges, so they open when the host names one
-   * (web-tab-context.ts). On a phone a tab opens before the origin is read too, and waits for it: a page of its own would
-   * be a browser's, without the login.
-   */
+  /** 网页 tabs load their page on the host's preview origin, another one than this page, whose window has the apps' bridges, so
+   * they open when the host names one. On a phone a tab opens before the origin is read too, and waits for it: a page of its
+   * own would be a browser's, without the login. */
   const [previewOrigin, setPreviewOrigin] = useState<string | null>();
   const webTabs = phone ? previewOrigin !== null : !!previewOrigin;
 
-  /**
-   * A dev server's page or a static one in a 网页 tab (web-tab-context.ts OpenWebTab). `stay`: an open tab keeps the
-   * page it is on (a row of 端口, which names the port alone).
-   */
+  /** `stay`: an open tab keeps the page it is on (a row of 端口, which names the port alone). */
   function openWebTab(address: string, stay = false) {
     const row = webTab(address);
     if (!webTabs || !row) return;
@@ -893,10 +862,8 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     setMobileNav(false);
   }
 
-  /**
-   * A browser's sign-in with the host password; the host that serves this page also keeps its UI state. False when
-   * 主机设置 was closed meanwhile: closeConnect dropped the sign-in, and nothing of it is kept.
-   */
+  /** A browser's sign-in with the host password. False when 主机设置 was closed meanwhile: closeConnect dropped the sign-in, and
+   * nothing of it is kept. */
   async function connectWorkstation(secret: string) {
     if (connectInFlight.current || restoring) throw new Error('主机正在连接，请稍候。');
     const attempt = Symbol('connect');
@@ -936,10 +903,8 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     finally { if (kept) setPassword(''); }
   }
 
-  /**
-   * 主机设置's ×, Esc: it closes at any time. A sign-in under way only reads, so it stops with it: its
-   * requests abort, and a connection it made meanwhile closes.
-   */
+  /** 主机设置 closes at any time. A sign-in under way only reads, so it stops with it: its requests abort, and a connection it
+   * made meanwhile closes. */
   function closeConnect() {
     setPassword('');
     setDialog(undefined);
@@ -950,7 +915,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     void call(transport, 'disconnect', null).catch(() => undefined);
   }
 
-  /** Settings → 主机's 「退出登录」: a refused sign-out throws, so Settings says why and the connection stays. */
+  /** A refused sign-out throws, so Settings says why and the connection stays. */
   async function signOut() {
     await transport.signOut();
     clearConnection();
@@ -958,14 +923,13 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     setSettings(undefined);
   }
 
-  /** Reads the session list and the workspaces again; `workspacesChanged` after an operation that changed the workspaces. */
+  /** `workspacesChanged`: after an operation that changed the workspaces. */
   async function refresh(key: string, workspacesChanged = false) {
     setJobsRevision(value => value + 1);
     void loadWorkspaces(key, workspacesChanged);
     await sessions.refreshList(key);
   }
 
-  // The session list refreshes by pulling past its top (wheel, trackpad or touch).
   // Only a pulled refresh shows the running line: the refreshes after a reply or a workspace change stay quiet.
   const [pulledRefresh, setPulledRefresh] = useState(false);
   const listPull = usePullRefresh(Boolean(connection) && !refreshing, () => {
@@ -974,7 +938,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     void refresh(connection.key).finally(() => setPulledRefresh(false));
   });
 
-  /** A new session's directory: the workspace of the pane's session, else the workstation root (design panes.js 'new-session'). */
+  /** The workspace of the pane's session, else the workstation root. */
   function contextCwd(pane: number) {
     const owner = panes.find(item => item.id === pane);
     const active = owner?.tabs.find(tab => tab.id === owner.active);
@@ -984,7 +948,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     return (place && !disabledPaths.has(place) && place) || root;
   }
 
-  /** 「另起新会话继续」 of a read-only session: a general conversation in the same pane, its draft carrying the gist. */
+  /** 「另起新会话继续」 of a read-only session: its draft carries the gist. */
   function continueSession(pane: number, draft: string) {
     if (!connection || !startHarness) return;
     setCenterPage('conversation');
@@ -996,10 +960,8 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     });
   }
 
-  /**
-   * Design: 「+」 opens a new session tab at once; its Harness can change in the composer until the first message.
-   * `first`: the Harness and model it starts with, else this host's usual Harness. `opened` hears of the session.
-   */
+  /** The new session's Harness can change in the composer until the first message. `first`: what it starts with, else this
+   * host's usual Harness. */
   function newSession(pane = layout.selected, cwd = contextCwd(pane), draft?: string, first?: { harness: Harness; requested: HarnessPicks },
     opened?: (row: Session) => void) {
     if (!connection || harnessSetup.loading) return;
@@ -1024,7 +986,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     }, first?.requested);
   }
 
-  /** A new session called `name` for something handed to it: no pane opens it. A failure to start one is told in a toast. */
+  /** For something handed to it: no pane opens it. A failure to start one is told in a toast. */
   async function sessionFor(cwd: string, name: string, first?: { harness: Harness; requested: HarnessPicks }): Promise<Session | undefined> {
     const harness = first?.harness ?? startHarness;
     if (!harness) return void toast('没有可用的 Harness，请先在设置中安装');
@@ -1035,10 +997,8 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     return made;
   }
 
-  /**
-   * Moves an unstarted session's tab and draft to a new session of `harness`, then deletes the left one, which nobody
-   * used. A failed delete leaves the new session as it is; the left one stays listed as 「新会话」 and a toast says so.
-   */
+  /** Moves an unstarted session's tab and draft to a new session of `harness`, then deletes the left one, which nobody used. A
+   * failed delete leaves the new session as it is; the left one stays listed as 「新会话」 and a toast says so. */
   function switchHarness(previous: Session, pane: number, harness: Harness) {
     void startSession(previous.cwd, harness, (row, key) => {
       dispatchPanes({ type: 'replace', id: previous.id, row, pane });
@@ -1055,11 +1015,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
       return deleteUnused(key, previous);
     });
   }
-
-  /**
-   * The sidebar's rows (SessionRows.tsx): `readOnly` rows (a deleted workspace's history) have no 「⋯」 menu, archived
-   * ones (the 已归档 list) offer 恢复. Archiving and deleting a running session stop it first.
-   */
 
   return { restoring, layout, filter, setFilter, dialog, erasure, archiving, setShowArchived, settings, phone, clientState, clientStore,
     generalExpanded, setGeneralExpanded, workspacesExpanded, setWorkspacesExpanded, showFilter, setShowFilter, listError,

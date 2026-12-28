@@ -54,13 +54,13 @@ export type RemoteInstallDeps = {
   userData: string;
   saved(): readonly SavedHost[];
   addHost(input: { name: string; origin: string; key: string; cert?: string }): Promise<WorkstationResult<{ id: WorkstationId }>>;
-    /** Same origin or a named saved host: update that row's key and pinned certificate, then open it. */
+  /** Same origin or a named saved host: update that row's key and pinned certificate, then open it. */
   replaceHost(input: { id: WorkstationId; origin: string; key: string; cert?: string }): Promise<WorkstationResult<{ id: WorkstationId }>>;
-    /** After a readdress committed on the saved host `id`: updates its record and page. */
+  /** After a readdress committed on the saved host `id`: updates its record and page. */
   readdressed?(id: WorkstationId, record: { origin: string; cert?: string }): Promise<void>;
-    /** null for none on the channel; throws when unreadable. */
+  /** null for none on the channel; throws when unreadable. */
   aihubSource?(arch: AihubArch): Promise<AihubSource | null>;
-    /** For every host page; null: dismissed. */
+  /** For every host page; null: dismissed. */
   notifyAihubUpgrade?(aihub: string, job: AihubUpgradeJob | null): void;
   login?: LoginOptions;
   native?: NativeDesktop;
@@ -99,10 +99,10 @@ export async function bindOpenedHost(input: {
 }
 
 type LoginSlot = {
-    /** Reused while alive across this window's requests; close() ends it. */
+  /** Reused while alive across this window's requests; close() ends it. */
   connection?: SshConnection;
   hostKey?: SshHostKey;
-    /** In flight, shared by concurrent requests. */
+  /** In flight, shared by concurrent requests. */
   login?: Promise<{ ok: true; connection: SshConnection; hostKey: SshHostKey } | SshFailure>;
 };
 type Session = LoginSlot & {
@@ -111,7 +111,7 @@ type Session = LoginSlot & {
   target: SshTarget;
   hostKey: SshHostKey;
   busy: boolean;
-    /** The request in flight: close() aborts it, which drops its login or connection at once. */
+  /** The request in flight: close() aborts it, which drops its login or connection at once. */
   abort?: AbortController;
 };
 type SavedCheck = LoginSlot & { owner: number; hostId: WorkstationId };
@@ -141,7 +141,6 @@ function dropOnAbort(signal: AbortSignal, connection: SshConnection) {
   signal.addEventListener('abort', drop, { once: true });
   void connection.closed.then(() => signal.removeEventListener('abort', drop));
 }
-
 
 export class RemoteInstaller {
   private readonly sessions = new Map<string, Session>();
@@ -197,8 +196,8 @@ export class RemoteInstaller {
     return failure(code, { ...(hostKey && { hostKey }), ...(knownHostKey && { knownHostKey }) });
   }
 
-    /** A key the user confirmed is remembered once the key exchange has passed. `signal` abandons the login ('cancelled'), and
-     * drops the connection if it aborts after it. */
+  /** A key the user confirmed is remembered once the key exchange has passed. `signal` abandons the login ('cancelled'), and
+   * drops the connection if it aborts after it. */
   private async login(target: SshTarget, auth: LoginAuth, trust?: string, replace?: boolean, signal?: AbortSignal): Promise<LoginResult> {
     const store = await this.sshStore();
     const { login } = await this.ssh();
@@ -215,14 +214,14 @@ export class RemoteInstaller {
     return result;
   }
 
-    /** The server key must be the remembered one. */
+  /** The server key must be the remembered one. */
   private async appKeyLogin(target: SshTarget): Promise<{ ok: true; connection: SshConnection; hostKey: SshHostKey } | SshFailure> {
     const key = await (await this.sshStore()).appKey();
     const result = await this.login(target, { privateKey: key.privateKey });
     return result.ok ? { ok: true, connection: result.connection, hostKey: result.hostKey } : this.loginFailure(result, 'key');
   }
 
-    /** closeOwner and close may drop the session while a request awaits. */
+  /** closeOwner and close may drop the session while a request awaits. */
   private live(session: Session): boolean {
     return this.sessions.get(session.id) === session;
   }
@@ -240,7 +239,7 @@ export class RemoteInstaller {
     return pending;
   }
 
-    /** After a dropped connection only a read-only action logs in again. */
+  /** After a dropped connection only a read-only action logs in again. */
   private async reuse<T extends object>(slot: LoginSlot, target: SshTarget,
     task: (connection: SshConnection, hostKey: SshHostKey) => Promise<T | SshFailure>,
     options: { readOnly: boolean; signal?: AbortSignal; valid?: () => boolean }): Promise<T | SshFailure> {
@@ -276,8 +275,8 @@ export class RemoteInstaller {
     }, { readOnly, signal, valid: () => this.live(session) });
   }
 
-    /** One at a time per session. Closing the session meanwhile aborts it ('cancelled'): whatever it ran on the server loses
-     * its channel. */
+  /** One at a time per session. Closing the session meanwhile aborts it ('cancelled'): whatever it ran on the server loses
+   * its channel. */
   private async request<T extends object>(owner: number, id: unknown, task: (session: Session) => Promise<T | SshFailure>): Promise<T | SshFailure> {
     const session = typeof id === 'string' ? this.sessions.get(id) : undefined;
     if (!session || session.owner !== owner) return failure('not-found');
@@ -298,7 +297,7 @@ export class RemoteInstaller {
     }
   }
 
-    /** With the page's `attempt` id, close(owner, attempt) abandons the login while it runs. */
+  /** With the page's `attempt` id, close(owner, attempt) abandons the login while it runs. */
   async connect(owner: number, input: unknown): Promise<SshResult<{ session: string; hostKey: SshHostKey; keyAdded: boolean }>> {
     const attempt = isRecord(input) && typeof input.attempt === 'string' && attemptId.test(input.attempt) && !this.attempts.has(input.attempt)
       ? input.attempt : undefined;
@@ -338,7 +337,7 @@ export class RemoteInstaller {
       check.connection.end();
       keyAdded = true;
     } else first.connection.end();
-        // A page may keep a few sessions (the add dialog, the settings' resource row); the oldest idle ones end beyond that.
+    // A page may keep a few sessions (the add dialog, the settings' resource row); the oldest idle ones end beyond that.
     const idle = [...this.sessions.values()].filter(other => other.owner === owner && !other.busy);
     for (const other of idle.slice(0, Math.max(0, idle.length - maxSessions + 1))) {
       this.sessions.delete(other.id);
@@ -360,7 +359,7 @@ export class RemoteInstaller {
     return this.deps.native !== undefined;
   }
 
-    /** A failure frees the slot, so the next click retries. */
+  /** A failure frees the slot, so the next click retries. */
   private startHostOnce(key: string, start: () => Promise<HostStartResult>): Promise<HostStartResult> {
     const running = this.hostStarts.get(key);
     if (running) return running;
@@ -379,7 +378,7 @@ export class RemoteInstaller {
     }
   }
 
-    /** Over the host's saved SSH target; without one it answers not-found. */
+  /** Over the host's saved SSH target; without one it answers not-found. */
   async savedHostCheck(owner: number, hostId: unknown, action: unknown): Promise<SshResult<{ status?: HostStatus; start?: HostStartResult }>> {
     const desktop = this.deps.native;
     const input = isRecord(action) ? action : {};
@@ -403,7 +402,7 @@ export class RemoteInstaller {
       }), { readOnly: input.action === 'status', valid: () => this.savedChecks.get(key) === slot });
   }
 
-    /** 临时槽位：不进 savedChecks，不依赖页面 owner，结束即断连接。 */
+  /** 临时槽位：不进 savedChecks，不依赖页面 owner，结束即断连接。 */
   async recoverSaved(hostId: unknown): Promise<SshResult<{ outcome: NativeRecoverOutcome }>> {
     const desktop = this.deps.native;
     const target = typeof hostId === 'string' ? (await this.targets())[hostId as WorkstationId] : undefined;
@@ -419,7 +418,7 @@ export class RemoteInstaller {
     }
   }
 
-    // Lifecycle mutations also need the app's own confirmation.
+  // Lifecycle mutations also need the app's own confirmation.
   async nativeAction(owner: number, id: unknown, action: unknown, notify?: (event: NativeRemoteProgress) => void): Promise<SshResult<{
     check?: NativePreflight; progress?: NativeProgress | null;
     opened?: { origin: string; version: string; cert?: { fingerprint256: string; validTo?: string } }; requested?: boolean;
@@ -503,7 +502,7 @@ export class RemoteInstaller {
             return failure('remote-failed');
           }
           const operation = { id, attempt };
-                    // The busy card ends an operation another client started: its confirmation says so.
+          // The busy card ends an operation another client started: its confirmation says so.
           const other = isRecord(input.other) && typeof input.other.kind === 'string' && typeof input.other.client === 'string' && input.other.client.length <= 100 ?
             { kind: input.other.kind, client: input.other.client } : undefined;
           if (!await desktop.confirmRequest(session.target, request, operation, other) || !this.live(session)) return failure('cancelled');
@@ -520,8 +519,8 @@ export class RemoteInstaller {
     }, readOnly));
   }
 
-    /** The saved intent is cleared last: a failed record update keeps it, so the session's next poll returns the committed
-     * readdress again and retries. */
+  /** The saved intent is cleared last: a failed record update keeps it, so the session's next poll returns the committed
+   * readdress again and retries. */
   private async readdressApplied(target: SshTarget, remote: NativeRemote, progress: NativeProgress | null): Promise<void> {
     if (!progress?.readdress || progress.status !== 'committed') return;
     if (this.deps.readdressed) {
@@ -539,7 +538,7 @@ export class RemoteInstaller {
     return (await this.sshStore()).aihubTargets();
   }
 
-    /** The session logged in with the app key (or put it on the server with the password), so the target works without one. */
+  /** The session logged in with the app key (or put it on the server with the password), so the target works without one. */
   async saveAihubTarget(owner: number, id: unknown, aihub: unknown): Promise<SshResult<{ target: SshTarget }>> {
     const address = aihubAddress(aihub);
     if (!address) return failure('invalid');
@@ -570,7 +569,7 @@ export class RemoteInstaller {
     return this.aihub.dismiss(aihub);
   }
 
-    /** An `id` that is a login attempt still running abandons that login. */
+  /** An `id` that is a login attempt still running abandons that login. */
   async close(owner: number, id: unknown): Promise<void> {
     const attempt = typeof id === 'string' ? this.attempts.get(id) : undefined;
     if (attempt && attempt.owner === owner) {
@@ -586,7 +585,7 @@ export class RemoteInstaller {
     session.connection = undefined;
   }
 
-    /** The page went away. */
+  /** The page went away. */
   closeOwner(owner: number): void {
     for (const [id, attempt] of [...this.attempts]) if (attempt.owner === owner) void this.close(owner, id);
     for (const session of [...this.sessions.values()]) if (session.owner === owner) void this.close(owner, session.id);
@@ -603,9 +602,9 @@ type RemoteInstallHost = RemoteInstallDeps & {
   app: Pick<App, 'on' | 'quit'>;
   ready: Promise<unknown>;
   quitting(): boolean;
-    /** Undefined for any sender but a host page's main frame; `shown`: it is the page on screen. */
+  /** Undefined for any sender but a host page's main frame; `shown`: it is the page on screen. */
   sender(event: IpcMainInvokeEvent): { shown: boolean; id?: string } | undefined;
-    /** The app's own launcher main frame, independently of any host page. */
+  /** The app's own launcher main frame, independently of any host page. */
   launcherSender(event: IpcMainInvokeEvent): { shown: boolean } | undefined;
 };
 
@@ -621,7 +620,7 @@ export function registerRemoteInstall(host: RemoteInstallHost): {
   const owners = new Set<number>();
   const core = new RemoteInstaller({
     ...host,
-        // Every host page that used the bridge.
+    // Every host page that used the bridge.
     notifyAihubUpgrade(aihub, job) {
       for (const contents of pages.values()) if (!contents.isDestroyed()) contents.send(CLIENT_REMOTE_INSTALL.aihubUpgradeEvent, aihub, job);
     },
@@ -641,7 +640,7 @@ export function registerRemoteInstall(host: RemoteInstallHost): {
         if (!owners.has(id)) {
           owners.add(id);
           if (hostPages) pages.set(id, contents);
-                    // A closed or reloaded page loses its dialog: its sessions end.
+          // A closed or reloaded page loses its dialog: its sessions end.
           const gone = () => core.closeOwner(id);
           contents.on('did-navigate', gone);
           contents.once('destroyed', () => {
@@ -654,7 +653,7 @@ export function registerRemoteInstall(host: RemoteInstallHost): {
       });
     };
   const handle = bind(host.sender, true);
-    // A separate IPC surface for first install; neither host pages nor step agents can invoke it.
+  // A separate IPC surface for first install; neither host pages nor step agents can invoke it.
   const notify = (sender: WebContents, channel: string) => (event: NativeRemoteProgress) => {
     if (!sender.isDestroyed()) sender.send(channel, event);
   };
@@ -663,14 +662,14 @@ export function registerRemoteInstall(host: RemoteInstallHost): {
   setup(NATIVE_SETUP.connect, true, (owner, input) => {
     const { host, port, attempt, trust, replace, user, auth } = record(input);
     if (typeof attempt !== 'string' || !attemptId.test(attempt)) return failure('remote-failed');
-        // The wizard sends the app key or a one-off password; an absent auth is the app key.
+    // The wizard sends the app key or a one-off password; an absent auth is the app key.
     const authIssue = auth === undefined ? undefined : sshAuthIssue(auth);
     if (authIssue) return remoteIssueFailure(authIssue);
     return core.connect(owner, { host, port, attempt, trust, user: user ?? 'root', auth: (auth as SshAuth | undefined) ?? { method: 'key' },
       ...(replace === true && { replace: true }) });
   });
   setup(NATIVE_SETUP.action, true, function (owner, id, input) {
-        // The launcher's surfaces may send every action the host pages can; the mutations still pass nativeAction's confirmations.
+    // The launcher's surfaces may send every action the host pages can; the mutations still pass nativeAction's confirmations.
     const { action } = record(input);
     if (typeof action !== 'string' || !(NATIVE_ACTIONS as readonly string[]).includes(action)) return failure('not-found');
     return core.nativeAction(owner, id, input, notify(this.sender, NATIVE_SETUP.checkProgress));
@@ -684,12 +683,12 @@ export function registerRemoteInstall(host: RemoteInstallHost): {
   handle(NATIVE_REMOTE_IPC.action, true, function (owner, id, action) {
     return core.nativeAction(owner, id, action, notify(this.sender, NATIVE_REMOTE_IPC.checkProgress));
   });
-    // Any host page acts on its own saved host only; the main process maps the page to the host.
+  // Any host page acts on its own saved host only; the main process maps the page to the host.
   handle(NATIVE_REMOTE_IPC.check, true, function (owner, hostId, input) {
     return typeof hostId === 'string' && host.sender(this)?.id === hostId ? core.savedHostCheck(owner, hostId, input) : failure('not-found');
   });
-    // The jobs are the app's, not a page's, and their run is detached on the server: neither a closed page nor quitting
-    // stops it. Only the Mac app's pages reach these; a step agent has no way to this process.
+  // The jobs are the app's, not a page's, and their run is detached on the server: neither a closed page nor quitting
+  // stops it. Only the Mac app's pages reach these; a step agent has no way to this process.
   handle(channel.aihubTargets, false, () => core.aihubTargets());
   handle(channel.saveAihubTarget, true, (owner, id, aihub) => core.saveAihubTarget(owner, id, aihub));
   handle(channel.forgetAihubTarget, true, (_owner, aihub) => core.forgetAihubTarget(aihub));
@@ -697,7 +696,7 @@ export function registerRemoteInstall(host: RemoteInstallHost): {
   handle(channel.startAihubUpgrade, true, (_owner, aihub, input) => core.startAihubUpgrade(aihub, input));
   handle(channel.aihubUpgradeJob, false, (_owner, aihub) => core.aihubUpgradeJob(aihub));
   handle(channel.dismissAihubUpgrade, false, (_owner, aihub) => { core.dismissAihubUpgrade(aihub); });
-    // The page that opened a session may be detached by then (the new host opened): it may still close it.
+  // The page that opened a session may be detached by then (the new host opened): it may still close it.
   handle(channel.close, false, (owner, id) => core.close(owner, id));
   return {
     targets: () => core.targets(),

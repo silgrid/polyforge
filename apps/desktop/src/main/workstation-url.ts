@@ -16,7 +16,7 @@ export function allowsAppNavigation(origin: string, address: string): boolean {
   const url = URL.parse(address);
   if (!url || url.origin !== origin || url.username || url.password) return false;
   if (url.protocol !== 'https:' && url.protocol !== 'http:') return false;
-    // Keep encoded separators from changing the path boundary when a server decodes the URL.
+  // Keep encoded separators from changing the path boundary when a server decodes the URL.
   return url.pathname.startsWith('/app/') && !/%(?:2f|5c)/i.test(url.pathname);
 }
 
