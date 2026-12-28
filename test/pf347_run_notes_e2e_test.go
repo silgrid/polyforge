@@ -1,6 +1,6 @@
 package test
 
-// carries: packages/execution/src/step/stepnote.ts, apps/pf/src/verbs/step/verbs_step.ts, apps/pf/src/verbs/file/note.ts, packages/workitem/src/verbs/file/note.ts, apps/station/src/engine/connect.ts, packages/execution/src/guard/*, internal/aihub/core/notes.go, internal/aihub/server/notes.go
+// carries: packages/execution/src/step/stepnote.ts, apps/pf/src/verbs/step/verbs_step.ts, apps/pf/src/verbs/file/note.ts, packages/workitem/src/verbs/file/note.ts, packages/execution/src/station/connect.ts, packages/execution/src/guard/*, internal/aihub/core/notes.go, internal/aihub/server/notes.go
 
 // Run notes end to end: a step's notes land on its own work item, stamped by the station; the seal marks the open ones by kind;
 // nothing concludes a note. A kill -9 between the marks and the session end leaves the same marks, made once.

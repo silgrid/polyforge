@@ -1,4 +1,4 @@
-// carries: packages/ui/src/host/debug/*, apps/desktop/src/renderer/App.tsx (its wiring), apps/desktop/src/shared/page-debug*, packages/host/src/debug-snapshot*
+// carries: packages/ui/src/host/debug/*, apps/desktop/src/renderer/App.tsx, packages/ui/src/kit/page-debug.ts, packages/host/src/debug-snapshot*
 // The panel only reads: one GET /api/workstation/debug every 2 s while it shows and the page is visible, and no write
 // but the side panel's choice (client README「调试面板」). 主机资源's own read is host-resources.spec.ts's.
 import { expect, test } from '@playwright/test';

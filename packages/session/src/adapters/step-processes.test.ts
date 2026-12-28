@@ -1,4 +1,4 @@
-// carries: claude.ts pi.ts acp.ts packages/session/src/runtime/proc/procinfo_darwin.ts fixtures/claude.mjs fixtures/pi.mjs fixtures/acp.mjs
+// carries: packages/session/src/adapters/claude.ts packages/session/src/adapters/pi.ts packages/session/src/adapters/acp.ts packages/session/src/runtime/proc/procinfo_darwin.ts packages/session/src/adapters/fixtures/claude.mjs packages/session/src/adapters/fixtures/pi.mjs packages/session/src/adapters/fixtures/acp.mjs
 // macOS hides the environment the sweep finds a command by, so there each adapter writes its step's processes down first.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';

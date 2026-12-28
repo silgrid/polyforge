@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/launcher/{index.ts,index.html,manual-host.ts}, apps/desktop/src/renderer/settings/{AddHostDialog,WorkstationDialog}.tsx
+// carries: apps/desktop/src/launcher/index.ts, apps/desktop/src/launcher/index.html, apps/desktop/src/launcher/manual-host.ts, apps/desktop/src/renderer/settings/AddHostDialog.tsx, apps/desktop/src/renderer/settings/WorkstationDialog.tsx
 // A self-signed certificate is refused with the certificate attached: the retry carries it as `cert`, once its
 // fingerprint is ticked, and pins it. http on a TLS port is https-required.
 import { execFileSync } from 'node:child_process';

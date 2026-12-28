@@ -171,6 +171,6 @@ install -d -m 0700 "$STATE_DIR"
 LAST_VERSION=$VERSION LAST_MODE=$MODE LAST_RUN=$W LAST_COMMIT=$commit LAST_CHANNEL=$DIST_CHANNEL
 env_write "$STATE_DIR/.last-release.env.tmp" LAST_VERSION LAST_MODE LAST_RUN LAST_COMMIT LAST_CHANNEL
 mv -T "$STATE_DIR/.last-release.env.tmp" "$STATE_DIR/last-release.env"
-# version, mode, time, W, fingerprint, commit; column 6 is empty for a release that shipped no commit
+# version, mode, time, W, fingerprint, commit; the oldest rows have no column 6
 printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$VERSION" "$MODE" "$(utc)" "$W" "$fingerprint" "$commit" >> "$STATE_DIR/releases.tsv"
 say "发布状态已更新：$STATE_DIR（下一次从 $VERSION 起）"

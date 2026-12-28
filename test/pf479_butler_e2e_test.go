@@ -1,6 +1,6 @@
 package test
 
-// carries: packages/execution/src/butler.ts, packages/execution/src/butler/*, apps/station/src/station.ts, apps/station/src/engine/projects.ts, apps/station/src/faces/butler.ts, packages/messaging/src/mailbox/*, packages/session/src/adapters/pi.ts, packages/session/src/adapters/claude.ts, workflows/_butler/*, apps/pf/src/verbs/file/butler.ts, apps/pf/src/verbs/file/create.ts, packages/workitem/src/verbs/file/ops.ts, test/fixtures/butler/*, test/pf479_butler_e2e.mjs
+// carries: packages/execution/src/butler.ts, packages/execution/src/butler/*, apps/station/src/station.ts, packages/execution/src/station/projects.ts, apps/station/src/faces/butler.ts, packages/messaging/src/mailbox/*, packages/session/src/adapters/pi.ts, packages/session/src/adapters/claude.ts, workflows/_butler/*, apps/pf/src/verbs/file/create.ts, packages/workitem/src/verbs/file/ops.ts, test/fixtures/butler/*, test/pf479_butler_e2e.mjs
 
 // The page, bus, mailbox and session must share the release entry. Only model turns are scripted: both fixtures run real pf
 // commands as station children.

@@ -1,4 +1,4 @@
-// carries: apps/station/src/engine/projects.ts, packages/hub/src/config/*, packages/settings/src/config/*, packages/workspace/src/config/*, packages/host/src/verbs/doctor/ladder.ts
+// carries: packages/execution/src/station/projects.ts, packages/hub/src/config/*, packages/settings/src/config/*, packages/workspace/src/service/workspace-settings.ts, packages/host/src/verbs/doctor/ladder.ts
 package test
 
 // Named hubs use the host harness both at startup and when added live.

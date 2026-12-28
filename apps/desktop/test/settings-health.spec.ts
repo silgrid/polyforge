@@ -1,4 +1,4 @@
-// carries: packages/ui/src/host/settings/SettingsHealth.tsx, packages/ui/src/host/settings/health-view.ts, packages/ui/src/host/settings/health-client.ts, apps/desktop/src/renderer/settings/nav.tsx (its injections), packages/ui/src/host/settings/settings-health.css
+// carries: packages/ui/src/host/settings/SettingsHealth.tsx, packages/ui/src/host/settings/health-view.ts, packages/ui/src/host/settings/health-client.ts, apps/desktop/src/renderer/settings/nav.tsx, packages/ui/src/host/settings/settings-health.css
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { signIn } from './page-fixture.ts';

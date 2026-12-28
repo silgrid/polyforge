@@ -1,4 +1,4 @@
-// carries: packages/ui/src/host/debug/*, apps/desktop/src/renderer/App.tsx (its wiring), packages/host/src/host-resources*
+// carries: packages/ui/src/host/debug/*, apps/desktop/src/renderer/App.tsx, packages/host/src/host-resources*
 // One GET /api/workstation/resources every 5 s while the card shows and the page is visible (client README「调试面板」).
 import { expect, test } from '@playwright/test';
 import type { Page, Request } from '@playwright/test';

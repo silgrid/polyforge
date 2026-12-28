@@ -32,7 +32,7 @@
 #     post-upgrade schema. Restoring data stays manual, as it needs a stop;
 #   - both modes hold one lock, <compose dir>/.deploy.lock, from step 2 to the exit; it is checked before every long step;
 #   - a failed deploy is run again with the same version, never by releasing the commit a second time;
-#   - a version with a pre-release suffix and no tag here is another fork's line and is handled by hand.
+#   - a running version with a pre-release suffix and no tag here is another fork's line: refused, handled by hand.
 #
 # Several targets: PF_CELL_TARGETS carries one "<profile>\t<server>\t<deploy configuration file>" line per serving Cell. Each
 # target prints

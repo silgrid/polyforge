@@ -1,4 +1,4 @@
-// carries: claude-fork.ts fixtures/claude-fork.jsonl
+// carries: packages/session/src/adapters/claude-fork.ts packages/session/src/adapters/fixtures/claude-fork.jsonl
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';

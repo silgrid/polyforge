@@ -1,4 +1,4 @@
-// carries: packages/session/src/pi-extensions/subagents/{agent-files,profiles,model-choice,runtime,index,resume,settings}.ts packages/session/src/pi-extensions/test/fixtures/fake-pi-rpc.mjs
+// carries: packages/session/src/pi-extensions/subagents/agent-files.ts packages/session/src/pi-extensions/subagents/profiles.ts packages/session/src/pi-extensions/subagents/model-choice.ts packages/session/src/pi-extensions/subagents/runtime.ts packages/session/src/pi-extensions/subagents/index.ts packages/session/src/pi-extensions/subagents/resume.ts packages/session/src/pi-extensions/subagents/settings.ts packages/session/src/pi-extensions/test/fixtures/fake-pi-rpc.mjs
 // The fake Pi RPC peer runs behind the real guard.
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';

@@ -1,4 +1,4 @@
-// carries: packages/settings/src/{session-defaults,settings-service,model-connections}.ts, apps/station/src/station.ts, packages/session/src/{store,host,fork}.ts, packages/session/src/adapters/session-rules.ts
+// carries: packages/settings/src/session-defaults.ts, apps/station/src/settings/settings-service.ts, packages/settings/src/model-connections.ts, apps/station/src/station.ts, packages/session/src/store.ts, packages/session/src/host.ts, packages/session/src/fork.ts, packages/session/src/adapters/session-rules.ts
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';

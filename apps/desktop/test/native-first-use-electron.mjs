@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/launcher/**, apps/desktop/src/main/{index,remote-install,remote-install-native}.ts, apps/desktop/src/preload/**, apps/desktop/src/renderer/settings/NativeRemoteDialog.tsx
+// carries: apps/desktop/src/launcher/**, apps/desktop/src/main/index.ts, apps/desktop/src/main/remote-install.ts, apps/desktop/src/main/remote-install-native.ts, apps/desktop/src/preload/**, apps/desktop/src/renderer/settings/NativeRemoteDialog.tsx
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';

@@ -1,6 +1,6 @@
 package test
 
-// carries: packages/workitem/src/jobs/sessionclaim.ts, packages/pf-station/src/jobs/routes.ts, apps/pf/src/verbs/exec/verbs_daemon.ts, apps/pf/src/verbs/step/verbs_step.ts
+// carries: packages/workitem/src/jobs/sessionclaim.ts, packages/execution/src/station/routes.ts, apps/pf/src/verbs/exec/verbs_daemon.ts, apps/pf/src/verbs/step/verbs_step.ts
 
 // `pf submit --session` claims a draft for the session without a capsule or a lane run. A kill -9 between wrapping and done
 // converges on done at the next start.

@@ -1,4 +1,4 @@
-// carries: packages/session/src/pi-extensions/subagents/{runtime,index,limit,records,resume,result}.ts packages/session/src/pi-extensions/test/fixtures/fake-pi-rpc.mjs
+// carries: packages/session/src/pi-extensions/subagents/runtime.ts packages/session/src/pi-extensions/subagents/index.ts packages/session/src/pi-extensions/subagents/records.ts packages/session/src/pi-extensions/subagents/resume.ts packages/session/src/pi-extensions/subagents/result.ts packages/session/src/pi-extensions/test/fixtures/fake-pi-rpc.mjs
 // The fake Pi RPC peer (its `sa2:` scripts) runs behind the real guard.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';

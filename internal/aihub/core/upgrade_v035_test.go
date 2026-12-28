@@ -1,6 +1,6 @@
 package core
 
-// carries: deploy/sql/<sqlVer035>/upgrade.sql, deploy/sql/<sqlVer035>/probe.sql, deploy/sql/<sqlVer035>/rollback.sql, internal/aihub/core/store.go, internal/aihub/core/workflows.go, internal/aihub/core/upgrade_v035_test.go
+// carries: deploy/sql/<sqlVer035>/upgrade.sql, deploy/sql/<sqlVer035>/probe.sql, deploy/sql/<sqlVer035>/rollback.sql, internal/aihub/core/store.go, internal/aihub/core/upgrade_v035_test.go
 
 import (
 	"database/sql"

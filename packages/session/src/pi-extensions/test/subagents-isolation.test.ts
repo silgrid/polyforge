@@ -1,4 +1,4 @@
-// carries: packages/session/src/pi-extensions/subagents/{runtime,index,resume,worktree,input}.ts packages/session/src/pi-extensions/test/fixtures/fake-pi-rpc.mjs
+// carries: packages/session/src/pi-extensions/subagents/runtime.ts packages/session/src/pi-extensions/subagents/index.ts packages/session/src/pi-extensions/subagents/resume.ts packages/session/src/pi-extensions/subagents/worktree.ts packages/session/src/pi-extensions/subagents/input.ts packages/session/src/pi-extensions/test/fixtures/fake-pi-rpc.mjs
 // The fake Pi RPC peer (its `sa4:` scripts) runs behind the real guard, in temporary git repositories.
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';

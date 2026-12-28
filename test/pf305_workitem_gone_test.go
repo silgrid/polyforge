@@ -1,5 +1,5 @@
-// carries: apps/station/src/engine/connect.ts, apps/station/src/engine/status.ts, packages/execution/src/guard/*
-// carries: packages/hub/src/engine/cell.ts, apps/station/src/engine/watch.ts
+// carries: packages/execution/src/station/connect.ts, apps/station/src/engine/status.ts, packages/execution/src/guard/*
+// carries: packages/hub/src/engine/cell.ts, packages/execution/src/station/watch.ts
 
 package test
 

@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/launcher/**, apps/desktop/src/renderer/{App.tsx,settings/NativeRemoteDialog.tsx}
+// carries: apps/desktop/src/launcher/**, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/settings/NativeRemoteDialog.tsx
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { fakeLauncher, launcherCalls } from './fake-bridges.ts';
 import { launcherHarness } from './vite-harness.ts';

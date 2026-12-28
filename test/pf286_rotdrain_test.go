@@ -1,5 +1,5 @@
 // carries: packages/hub/src/cells/drain.ts, packages/hub/src/cells/files.ts, packages/hub/src/engine/cell.ts
-// carries: apps/station/src/engine/connect.ts, packages/execution/src/guard/*
+// carries: packages/execution/src/station/connect.ts, packages/execution/src/guard/*
 
 package test
 

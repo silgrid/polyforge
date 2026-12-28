@@ -1,4 +1,4 @@
-// carries: packages/session/src/pi-extensions/bg-tasks/{index,ask-question}.ts packages/session/src/pi-extensions/common.ts
+// carries: packages/session/src/pi-extensions/bg-tasks/index.ts packages/session/src/pi-extensions/bg-tasks/ask-question.ts packages/session/src/pi-extensions/common.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import bgTasks from '../bg-tasks/index.ts';
