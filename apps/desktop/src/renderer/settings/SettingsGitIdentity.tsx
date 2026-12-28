@@ -28,16 +28,11 @@ const who = (user: { name?: string; email?: string }) => user.email ? `${user.na
 const RemoteField = () => <GroupField name="remote" label="仓库地址" layout="bare" maxLength={200} validate={remoteProblem} placeholder="github.com/组织" />;
 const RuleName = () => <GroupField name="name" label="名字" layout="bare" maxLength={100} validate={nameProblem(false)} placeholder="名字（可空）" />;
 
-/**
- * 设置 › 主机 › Git 与 GitHub: one page of three sections — 提交身份 (identity, the host's
- * git identity, this file), GitHub 账号 (account) and gh 命令行 (gh, @polyforge/ui/host SettingsGitHub), the ids
- * openSettings('github', { section }) opens at. The identity section stays with the desktop while its read and change
- * live in ui/settings (P28 moves that client into ui/host); until then the desktop assembles the page.
- */
+/** The tabs' ids are the sections openSettings('github', { section }) opens at. */
 export function SettingsGitPage({ connected, target }: { connected: boolean; target: SettingsTarget }) {
   const [tab, setTab] = usePageTab('git', gitTabs, target);
   const phone = usePhone();
-  // Counts a desktop's 「刷新」: both tabs read again.
+    // Counts a desktop's 「刷新」: both tabs read again.
   const [revision, setRevision] = useState(0);
   return <ObjectPage title="Git 与 GitHub" description="此主机上的工单和终端共用这些设置。" tabs={gitTabs} tab={tab} onTab={setTab}
     actions={!phone && connected && <Button size="small" icon={<Icon name="refresh" />} onClick={() => setRevision(value => value + 1)}>刷新</Button>}>
@@ -47,13 +42,7 @@ export function SettingsGitPage({ connected, target }: { connected: boolean; tar
 }
 const gitTabs = [{ id: 'identity', label: '提交身份', sections: ['identity'] }, { id: 'github', label: 'GitHub', sections: ['account', 'gh'] }] as const;
 
-/**
- * 设置 › 主机 › Git 与 GitHub › 提交身份 (a section of its own on Git 与 GitHub, before the
- * GitHub account and gh): who the commits on the shown host are by (packages/host/src/git-identity.ts) — the default
- * identity, the per-remote rules this section manages, and the includes written by hand in ~/.gitconfig, shown
- * read-only. Each group saves in place (its ✓); removing a rule asks first. A phone shows the default identity only:
- * the rules and the hand-written includes are a desktop's.
- */
+/** The includes written by hand in ~/.gitconfig show read-only. A phone shows the default identity only. */
 export function GitIdentitySection({ connected, revision }: { connected: boolean; revision: number }) {
   const phone = usePhone();
   const fold = useFold();
@@ -64,7 +53,7 @@ export function GitIdentitySection({ connected, revision }: { connected: boolean
   const [removeError, setRemoveError] = useState('');
   const [busy, setBusy] = useState(false);
   const alive = useRef(true);
-  // No answer is the connection bar's to say: the page keeps reading, and reads again once the connection is back.
+    // No answer is the connection bar's to say: the page keeps reading, and reads again once the connection is back.
   const lost = useReadAgain(() => void read());
 
   async function read(signal?: AbortSignal) {
@@ -89,7 +78,7 @@ export function GitIdentitySection({ connected, revision }: { connected: boolean
     return () => { alive.current = false; abort.abort(); };
   }, [connected, revision]);
 
-  /** One change; a refusal is the group's own (InlineGroup shows it in place). */
+    /** A refusal is the group's own: InlineGroup shows it in place. */
   async function change(action: GitIdentityAction) {
     const next = await changeGitIdentity(action);
     if (alive.current) setStatus(next);

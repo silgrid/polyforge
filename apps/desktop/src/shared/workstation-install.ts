@@ -1,7 +1,6 @@
-// The add-host dialog's rules and the SSH login's, as pure functions. The page checks the form with them as the user
-// types; the main process checks every request again with the same functions, since the page may be a different
-// version. The authorized_keys line the SSH login adds is built here too, so the page's copy and what the main process
-// runs are one text.
+// The add-host dialog's rules and the SSH login's, as pure functions. The main process checks every request again with
+// them, since the page may be a different version. The authorized_keys line is built here too, so what the page shows to
+// copy and what the main process runs are one text.
 import type { RemoteInstallField, SshFailure, SshTarget, WorkstationDraft, WorkstationFailure } from './client-app-bridge.ts';
 import { LOCAL_ORIGIN } from './local-workstation-bridge.ts';
 import { TERM, WORKSTATION_COPY } from '@polyforge/ui/kit/state';
@@ -10,17 +9,16 @@ const { err } = WORKSTATION_COPY;
 
 export type WorkstationScheme = 'https' | 'http';
 
-/** The key file holds at most this many UTF-8 bytes; the host accepts at most 4096 characters. */
+/** UTF-8 bytes; the host accepts at most 4096 characters. */
 export const MAX_KEY_BYTES = 4096;
 export const MAX_NAME_LENGTH = 60;
 const maxOriginLength = 2048;
 
-/** One rule the input breaks, with the sentence to show under `field`; 'duplicate' is a name or address in use. */
+/** The sentence to show under `field`; 'duplicate' is a name or address in use. */
 export type FieldIssue<F extends string> = { ok: false; code: 'invalid' | 'duplicate'; field: F; message: string };
-/** The add dialog's host fields. */
 export type WorkstationField = 'name' | 'address' | 'port' | 'key';
 export type WorkstationIssue = FieldIssue<WorkstationField>;
-/** A root origin and its parts. `port` is explicit or the scheme's default. */
+/** `port` is explicit or the scheme's default. */
 export type WorkstationAddress = { origin: string; scheme: WorkstationScheme; host: string; port: number };
 
 function issue<F extends string>(field: F, message: string, code: FieldIssue<F>['code'] = 'invalid'): FieldIssue<F> {
@@ -31,27 +29,22 @@ const failureFields = {
   name: 'name', address: 'origin', port: 'install', key: 'key',
 } as const satisfies Record<WorkstationField, WorkstationFailure['field']>;
 
-/** The bridge failure the main process returns for an issue it finds in a request. */
 export function issueFailure({ code, field, message }: WorkstationIssue): WorkstationFailure {
   return { ok: false, code, message, field: failureFields[field] };
 }
 
-/** A pasted 'https://…' or 'http://…' in the address field: the scheme for the protocol select and the rest. */
 export function splitPastedAddress(value: string): { scheme: WorkstationScheme; address: string } | undefined {
   const match = /^\s*(https?):\/\//i.exec(value);
   return match ? { scheme: match[1].toLowerCase() as WorkstationScheme, address: value.slice(match[0].length) } : undefined;
 }
 
-/**
- * A root HTTP or HTTPS origin, any host name: no path, query, fragment or credentials. The host is lowercase without
- * a trailing dot, as install-workstation.sh writes it.
- */
+/** Any host name, but no path, query, fragment or credentials. The host is lowercase without a trailing dot. */
 export function parseOrigin(value: unknown): ({ ok: true } & WorkstationAddress) | WorkstationIssue {
   if (typeof value !== 'string' || value.length > maxOriginLength) return issue('address', err.address);
   const match = /^(https?):\/\/(.*)$/is.exec(value.trim());
   if (!match || !match[2] || /[\s\p{Cc}]/u.test(match[2])) return issue('address', err.address);
   const scheme = match[1].toLowerCase() as WorkstationScheme;
-  // Check the text first: URL parsing drops an empty credential, a dot segment or a bare '?'.
+    // Check the text first: URL parsing drops an empty credential, a dot segment or a bare '?'.
   if (!/^[^/?#@\\]+\/?$/.test(match[2])) return issue('address', err.root);
   const url = URL.parse(`${scheme}://${match[2]}`);
   if (!url || url.href !== `${url.origin}/`) return issue('address', err.address);
@@ -61,7 +54,6 @@ export function parseOrigin(value: unknown): ({ ok: true } & WorkstationAddress)
   return { ok: true, origin: `${scheme}://${host}${url.port ? `:${url.port}` : ''}`, scheme, host, port };
 }
 
-/** The form's address (without a scheme) under the protocol select's `scheme`. */
 export function parseAddress(scheme: WorkstationScheme, address: string): ({ ok: true } & WorkstationAddress) | WorkstationIssue {
   return address.includes('://') ? issue('address', err.address) : parseOrigin(`${scheme}://${address.trim()}`);
 }
@@ -70,7 +62,7 @@ function defaultPort(scheme: WorkstationScheme) {
   return scheme === 'https' ? 443 : 80;
 }
 
-/** A form's port text as a number; NaN unless it is 1–5 digits. */
+/** NaN unless it is 1–5 digits. */
 export function parsePort(text: string): number {
   return /^\s*\d{1,5}\s*$/.test(text) ? Number(text) : Number.NaN;
 }
@@ -82,9 +74,9 @@ export function nameIssue(name: unknown, taken: readonly string[]): WorkstationI
   if (text === TERM.local || taken.includes(text)) return issue('name', err.nameTaken, 'duplicate');
 }
 
-/** What the installer and the key file accept: not blank, no control character, at most MAX_KEY_BYTES; never trimmed. */
+/** What the key file and the host accept; never trimmed. */
 export function keyIssue(key: unknown): WorkstationIssue | undefined {
-  // install-workstation.sh's [[:space:]] under LC_ALL=C.
+    // [[:space:]] under LC_ALL=C.
   if (typeof key !== 'string' || !/[^ \t\n\v\f\r]/.test(key)) return issue('key', err.key);
   if (/\p{Cc}/u.test(key) || new TextEncoder().encode(key).length > MAX_KEY_BYTES) return issue('key', err.keyChars);
 }
@@ -92,10 +84,8 @@ export function keyIssue(key: unknown): WorkstationIssue | undefined {
 const hostName = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/;
 const ipv4 = /^((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/;
 
-/**
- * install-workstation.sh's --host: a lowercase DNS name, an IPv4 literal, or an IPv6 literal as a URL writes its host
- * (parseOrigin): in brackets, compressed, hex groups only (the installer takes no zone and no embedded IPv4).
- */
+/** A lowercase DNS name, an IPv4 literal, or an IPv6 literal as a URL writes its host (parseOrigin): in brackets, compressed,
+ * hex groups only. */
 function installHost(host: string) {
   if (host.startsWith('[')) return /^\[[0-9a-f:]+\]$/.test(host) && URL.parse(`http://${host}/`)?.hostname === host && host !== '[::]';
   return host.length <= 253 && hostName.test(host) && (!/^[0-9.]+$/.test(host) || ipv4.test(host));
@@ -105,10 +95,7 @@ function validPort(port: unknown): port is number {
   return Number.isInteger(port) && (port as number) >= 1 && (port as number) <= 65535;
 }
 
-/**
- * Everything the add dialog sends, in form order: the name, the address (not this Mac's, not one in use), then the key.
- * `taken` lists the other hosts' names and origins.
- */
+/** In form order. `taken`: the other hosts' names and origins. */
 export function draftIssue(draft: WorkstationDraft, taken: { names: readonly string[]; origins: readonly string[] }): WorkstationIssue | undefined {
   const named = nameIssue(draft.name, taken.names);
   if (named) return named;
@@ -119,17 +106,13 @@ export function draftIssue(draft: WorkstationDraft, taken: { names: readonly str
   return keyIssue(draft.key);
 }
 
-/** One shell word: single quotes, each ' written as '\''. */
 export function shellQuote(value: string): string {
   return `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
-/** An issue for the SSH install bridge: 'invalid', pointing at the same form field. */
 export function remoteIssueFailure({ field, message }: FieldIssue<RemoteInstallField>): SshFailure {
   return { ok: false, code: 'invalid', message, field };
 }
-
-// ---- SSH login (phase one: root only) ----
 
 export const ROOT_AUTHORIZED_KEYS = '/root/.ssh/authorized_keys';
 export type SshField = 'sshHost' | 'sshPort' | 'sshUser' | 'password';
@@ -137,7 +120,7 @@ export type SshIssue = FieldIssue<SshField>;
 
 const sshUser = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}$/;
 
-/** A DNS name or IPv4 as installHost takes it, or an IPv6 literal (brackets optional, no zone), compressed. */
+/** An IPv6 literal's brackets are optional; the answer has none, compressed and without a zone. */
 function sshHost(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
   let text = value.trim().toLowerCase();
@@ -150,7 +133,7 @@ function sshHost(value: unknown): string | undefined {
   return installHost(text) ? text : undefined;
 }
 
-/** The SSH target as the main process uses and saves it: host normalized (lowercase, no trailing dot or brackets), user trimmed. */
+/** Normalized as the main process uses and saves it. */
 export function parseSshTarget(input: { host: unknown; port: unknown; user: unknown }): ({ ok: true } & SshTarget) | SshIssue {
   const host = sshHost(input.host);
   if (!host) return issue('sshHost', WORKSTATION_COPY.ssh.err.host);
@@ -160,7 +143,7 @@ export function parseSshTarget(input: { host: unknown; port: unknown; user: unkn
   return { ok: true, host, port: input.port, user };
 }
 
-/** An SshAuth from the page: the app key, or a nonblank password of at most 4096 characters (never trimmed). */
+/** The password is never trimmed. */
 export function sshAuthIssue(auth: unknown): SshIssue | undefined {
   const value = auth as { method?: unknown; password?: unknown } | null;
   if (value?.method === 'key') return undefined;
@@ -174,7 +157,7 @@ const hostKeyTypes: Record<string, string> = {
   'rsa-sha2-512': 'rsa', 'rsa-sha2-256': 'rsa', 'ssh-rsa': 'rsa',
 };
 
-/** What the user runs on the server to compare a host key's fingerprint; undefined for an algorithm ssh-keyscan does not know. */
+/** Undefined for an algorithm ssh-keyscan does not know. */
 export function hostKeyCheckCommand(algorithm: string, port: number): string | undefined {
   const type = Object.hasOwn(hostKeyTypes, algorithm) ? hostKeyTypes[algorithm] : undefined;
   return type && `ssh-keyscan -p ${port} -t ${type} localhost 2>/dev/null | ssh-keygen -lf -`;
@@ -183,11 +166,9 @@ export function hostKeyCheckCommand(algorithm: string, port: number): string | u
 const publicKeyLine = /^(?:ssh-ed25519|ecdsa-sha2-nistp(?:256|384|521)|ssh-rsa) ([A-Za-z0-9+/]+={0,2})(?: [A-Za-z0-9._@-]{1,64})?$/;
 
 /**
- * One line, run as root, that adds `publicKey` to /root/.ssh/authorized_keys once: the directory 0700, the file
- * 0600 (chmod, not umask, so the pasting shell keeps its umask), a key whose blob is already there is skipped, and a
- * leading newline keeps a last line without one intact. Only '&&' and '||', so sh, bash, zsh and fish 3 all take
- * it; the main process runs the same line after a password login. Throws a TypeError for anything but an OpenSSH
- * public key line (the app makes it, not the user).
+ * One line, run as root, that adds `publicKey` once: chmod, not umask, so the pasting shell keeps its umask; a key whose
+ * blob is already there is skipped; a leading newline keeps a last line without one intact. Only '&&' and '||', so sh, bash,
+ * zsh and fish 3 all take it. The main process runs the same line after a password login.
  */
 export function authorizedKeyCommand(publicKey: string): string {
   const match = publicKeyLine.exec(publicKey);
@@ -198,13 +179,11 @@ export function authorizedKeyCommand(publicKey: string): string {
     `grep -qF '${match[1]}' ${file} || printf '\\n%s\\n' '${publicKey}' >> ${file}`;
 }
 
-// ---- Remote scripts: markers the main process reads from stdout ----
-
-/** A stdout line that starts with this is for the main process, never shown: '@pf<TAB>kind<TAB>value'. */
+/** For the main process, never shown: '@pf<TAB>kind<TAB>value'. */
 export const REMOTE_MARKER = '@pf\t';
 export type RemoteMarker = { type: 'error'; code: 'not-root' };
 
-/** A marker line a remote script printed; undefined for any other line. */
+/** Undefined for any other line. */
 export function parseRemoteMarker(line: string): RemoteMarker | undefined {
   if (!line.startsWith(REMOTE_MARKER)) return undefined;
   const [kind, value, ...rest] = line.slice(REMOTE_MARKER.length).replace(/\r$/, '').split('\t');

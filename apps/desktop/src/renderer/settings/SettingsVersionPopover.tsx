@@ -6,46 +6,36 @@ import { Button } from '@polyforge/ui/kit/components';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import './settings-version.css';
 
-// The host updates through the update card (NativeHostUpdateCard.tsx); the Mac app checks and installs itself from its
-// menu. The popover under the brand shows only the two versions.
 type Props = {
-  /**
-   * The rail's brand: its class, accessible name, tooltip (the folded rail shows no name) and content. The popover
-   * opens left-aligned under it.
-   */
+    /** `title`: the folded rail shows no name. */
   trigger: { className: string; label: string; title?: string; children: ReactNode };
-  /** The client app's own version; absent in a browser, where the popover shows only the host's version. */
+    /** Absent in a browser: the popover then shows only the host's version. */
   clientVersion?: string;
-  /** The connected host's Bundle version. */
+    /** The connected host's Bundle version. */
   hostVersion?: string;
 };
 
 /** What a click outside may have focused instead: then focus stays there. */
 const controls = 'a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])';
 
-/**
- * The rail's brand: opens the version popover under it. Esc, the button, a click outside, focus moving elsewhere or the
- * window losing focus closes it; focus goes back to the button unless another control took it.
- */
+/** Closing returns focus to the button unless another control took it. */
 export function SettingsVersionPopover({ trigger: custom, clientVersion, hostVersion }: Props) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
 
-  /** Left-aligned under the trigger, inside the window. */
   function place() {
     const button = trigger.current?.getBoundingClientRect();
     const element = popup.current;
     if (!button || !element) return;
     element.style.top = `${button.bottom + 6}px`;
-    // Only the trigger's left edge: settings-version.css keeps it 8px inside the window by its own width, the one source
-    // of that width (it is not laid out yet here, before it shows).
+        // settings-version.css keeps it 8px inside the window by its own width: it is not laid out yet here, before it shows.
     element.style.setProperty('--pf-version-left', `${button.left}px`);
     element.style.maxHeight = `${Math.max(160, window.innerHeight - button.bottom - 14)}px`;
   }
 
-  // It follows the button: on scroll and resize, and after a render that moved it (a status line shown above it).
+    // It follows the button: on scroll and resize, and after a render that moved it (a status line shown above it).
   useLayoutEffect(() => { if (open) place(); });
   useEffect(() => {
     if (!open) return;
@@ -57,9 +47,9 @@ export function SettingsVersionPopover({ trigger: custom, clientVersion, hostVer
     };
   }, [open]);
 
-  // popover="auto" closes only on Esc and on a click this page sees outside it. It also closes when focus goes anywhere
-  // else (Tab, the terminal), when the window loses focus (another app, an iframe), and on any pointer press outside,
-  // seen in the capture phase so no handler can stop it. The button toggles it itself.
+    // popover="auto" closes only on Esc and on a click this page sees outside it. It also closes when focus goes anywhere
+    // else (Tab, the terminal), when the window loses focus (another app, an iframe), and on any pointer press outside,
+    // seen in the capture phase so no handler can stop it. The button toggles it itself.
   useEffect(() => {
     if (!open) return;
     const element = popup.current;
@@ -67,7 +57,7 @@ export function SettingsVersionPopover({ trigger: custom, clientVersion, hostVer
       !(target instanceof Node && (element?.contains(target) || trigger.current?.contains(target)));
     const close = () => { if (element?.matches(':popover-open')) element.hidePopover(); };
     const pointer = (event: PointerEvent) => { if (elsewhere(event.target)) close(); };
-    // The clipboard fallback focuses a hidden textarea outside the popover; 复制 keeps it open.
+        // The clipboard fallback focuses a hidden textarea outside the popover; 复制 keeps it open.
     const focus = (event: FocusEvent) => {
       const hidden = event.target instanceof Element && event.target.closest('[aria-hidden="true"]');
       if (!hidden && elsewhere(event.target)) close();
@@ -92,7 +82,7 @@ export function SettingsVersionPopover({ trigger: custom, clientVersion, hostVer
       onBeforeToggle={event => {
         if (event.newState !== 'open') return;
         place();
-        // The panel mounts before the popover shows.
+                // The panel mounts before the popover shows.
         flushSync(() => setOpen(true));
       }}
       onToggle={event => {

@@ -1,7 +1,7 @@
-// The native host install's stage and step-list rows: pure functions, so the settings' unit tests drive them.
+// Pure functions, so the settings' unit tests drive them.
 import { NATIVE_CHECK_ORDER } from '../../shared/native-remote-bridge.ts';
 import type { NativeBusyOp, NativeCheck, NativeCheckMode, NativeCheckStatus, NativePrepareProgress, NativePrepareStep } from '../../shared/native-remote.ts';
-/** install/upgrade/rollback 的当前阶段：0 连接 1 检查 2 安装 3 完成。 */
+/** 0 连接 1 检查 2 安装 3 完成。 */
 export function installStageOf(input: {
   connected: boolean;
   events: readonly { step: string; ev: string }[];
@@ -10,7 +10,7 @@ export function installStageOf(input: {
   if (!input.connected) return 0;
   if (input.done === 'committed') return 3;
   const last = input.events.at(-1);
-  // 已登录且操作未开始（或仍在 preflight 步）停在 ②；claim 及之后（含 undo-*/cancel）进入 ③。
+    // claim 及之后（含 undo-*/cancel）才算进入安装。
   return !last || last.step === 'preflight' ? 1 : 2;
 }
 
@@ -39,9 +39,8 @@ export function checkRowsUnfinished(rows: readonly CheckRow[]): CheckRow[] {
     : { id: row.id, state: row.state, ...(row.message !== undefined && { message: row.message }) });
 }
 
-/** The wizard's screens: ① until a session holds, ③ while an operation shows — this visit's own install or
- * another client's busy/interruption card; ④ once our own install committed or the host was opened; else ②.
- * An installed host without a full check shows the connection screen; an expired record is treated as no operation. */
+/** An operation shows whether it is this visit's own or another client's busy or interruption card. An expired record is treated
+ * as no operation. */
 export function wizardScreenOf(input: {
   connected: boolean;
   opened: boolean;
@@ -51,13 +50,13 @@ export function wizardScreenOf(input: {
     op?: { id: string; kind: string; to?: string };
     events?: readonly unknown[];
   } | null;
-  /** The check mode from the start event or the answered preflight; undefined before either. */
+    /** Undefined before the start event and the answered preflight. */
   checkMode?: 'install' | 'connect';
-  /** An upgrade of the installed host was started from the connection screen. */
+    /** An upgrade of the installed host was started from the connection screen. */
   upgrading?: boolean;
-  /** The operation this visit started or adopted. */
+    /** The operation this visit started or adopted. */
   adopted?: string;
-  /** The install/upgrade was clicked and its preparation is still before the first hostop poll. */
+    /** The install/upgrade was clicked and its preparation is still before the first hostop poll. */
   preparing?: boolean;
 }): WizardScreen {
   if (!input.connected) return 'connect';
@@ -74,7 +73,7 @@ export function wizardScreenOf(input: {
   return 'checks';
 }
 
-/** 4 stages for an install/upgrade, 3 for connecting an existing host; pending moves the bar before any reply. */
+/** `pending` moves the bar before any reply. */
 export function wizardStepBar(input: { screen: WizardScreen; flow: WizardFlow; error?: boolean; pending?: WizardPending }):
   { at: 0 | 1 | 2 | 3; variant: WizardFlow; error?: boolean } {
   const { screen, flow, pending } = input;
@@ -92,8 +91,7 @@ export function wizardStepBar(input: { screen: WizardScreen; flow: WizardFlow; e
   return { at, variant, ...(error !== undefined && { error }) };
 }
 
-/** Whether an install record's version is one this session knows: `checking` until the preflight arrives,
- * `known` when its target is the installed or a candidate version, else `old` (confirmed foreign version). */
+/** `checking` until the preflight arrives; `old` is a confirmed foreign version. */
 export function interruptedVersion(progress: { op?: { kind: string; to?: string } },
   check: { installed?: string; versions?: readonly { version: string }[] } | undefined): 'known' | 'old' | 'checking' {
   if (!check) return 'checking';
@@ -101,8 +99,7 @@ export function interruptedVersion(progress: { op?: { kind: string; to?: string 
   return to !== undefined && (to === check.installed || (check.versions ?? []).some(item => item.version === to)) ? 'known' : 'old';
 }
 
-/** An install record on the host whose target version is unknown or confirmed not this session's:
- * it is shown as the interruption card (checking while the preflight has not arrived, old once it has). */
+/** An install record to show as the interruption card: its target version is unknown, or confirmed not this session's. */
 export function legacyInterrupted(progress: {
   status: string;
   busy?: unknown;
@@ -120,7 +117,7 @@ export function legacyInterrupted(progress: {
     ...(to !== undefined && { release: to }), events: events.map(event => ({ ...event })) };
 }
 
-/** Seconds elapsed for this visit's own operation; the later of its attempt start and the click time is the floor. */
+/** Counted from the later of the attempt's start and the click. */
 export function installElapsedSeconds(input: {
   progress: { status: string; op?: { id: string; kind: string; to?: string };
     events: readonly { step: string; ev: string; t?: string; attempt?: number }[] };
@@ -145,8 +142,7 @@ export function prepareRowsStart(): PrepareRow[] {
   return PREPARE_STEPS.map((step, index) => ({ step, state: index === 0 ? 'current' as const : 'pending' as const }));
 }
 
-/** Applies one preparation progress event: steps before the current one become done, the current one carries the
- * state, and a done step hands the marker to the next pending step. */
+/** A done step hands the marker to the next pending one. */
 export function applyPrepareEvent(rows: readonly PrepareRow[], event: NativePrepareProgress): PrepareRow[] {
   const base = rows.length ? [...rows] : prepareRowsStart();
   const at = PREPARE_STEPS.indexOf(event.step);
@@ -163,7 +159,7 @@ export function applyPrepareEvent(rows: readonly PrepareRow[], event: NativePrep
     : index === at + 1 && row.state === 'pending' ? { step: row.step, state: 'current' as const } : row);
 }
 
-/** Marks the current preparation step failed when a request ends without a fail event of its own. */
+/** For a request that ends without a fail event of its own. */
 export function failPrepareRow(rows: readonly PrepareRow[], code?: string): PrepareRow[] {
   const base = rows.length ? [...rows] : prepareRowsStart();
   if (base.some(row => row.state === 'fail')) return base;
@@ -176,9 +172,8 @@ export function failPrepareRow(rows: readonly PrepareRow[], code?: string): Prep
 
 export type InstallStepRow = { step: string; state: 'done' | 'current' | 'fail'; code?: string; at?: string };
 
-/** The step list's rows, finalized by the last attempt only: an earlier attempt's failure must not outlive a resume.
- * Each step appears once in the order it first reached; the last event's step is the running one unless it already
- * failed, a failed one keeps its code for the reason line, and a terminal outcome leaves no row running. */
+/** The last attempt only: an earlier attempt's failure must not outlive a resume. Each step appears once, in the order first
+ * reached; a terminal outcome leaves no row running. */
 export function installStepRows(events: readonly { step: string; ev: string; code?: string; t?: string; attempt?: number }[],
   done?: 'committed' | 'rolled-back' | 'failed'): InstallStepRow[] {
   const attempt = events.at(-1)?.attempt;
@@ -187,7 +182,7 @@ export function installStepRows(events: readonly { step: string; ev: string; cod
   for (const event of latest) {
     if (event.ev === 'committed' || event.ev === 'rolled-back') continue;
     const row = rows.get(event.step) ?? { step: event.step, state: 'current' as const, ...(event.t !== undefined && { at: event.t }) };
-    // A terminal 'failed' ends without a 'fail' line before it (an uninstall's finish does); it marks its own row.
+        // A terminal 'failed' ends without a 'fail' line before it (an uninstall's finish does); it marks its own row.
     if (event.ev === 'fail' || event.ev === 'failed') { row.state = 'fail'; row.code = event.code; }
     else if (row.state !== 'fail' && event.ev === 'skip') row.state = 'done';
     rows.set(event.step, row);
@@ -202,16 +197,14 @@ export function installStepRows(events: readonly { step: string; ev: string; cod
   return list;
 }
 
-/** The install screen's bar: the share of the steps that have appeared and already finished; a committed
- * operation fills it whatever rows remain. */
+/** The finished share of the steps that have appeared; a committed operation fills it whatever rows remain. */
 export function installBarOf(rows: readonly InstallStepRow[], done?: 'committed' | 'rolled-back' | 'failed'): number {
   if (!rows.length) return 0;
   if (done === 'committed') return 1;
   return Math.max(0, Math.min(1, rows.filter(row => row.state === 'done').length / rows.length));
 }
 
-/** The install failure card's engine line: the host log's last `pf daemon:` line — the engine's own refusal to
- * start, quoted above the log tail it came from. The quote starts at the verdict itself if the line carries a prefix. */
+/** The last `pf daemon:` line: the engine's own refusal to start, without any prefix. */
 export function engineRefusalLine(log: string | undefined): string | undefined {
   if (!log) return undefined;
   for (const line of log.split('\n').reverse()) {

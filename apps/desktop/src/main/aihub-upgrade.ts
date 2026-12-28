@@ -38,9 +38,9 @@ export type AihubUpgraderDeps = {
   stamp?: () => string;
   pollEvery?: number;
   reconnectFor?: number;
-    /** Tests only: every query's wait, the start script's included. */
+    /** Every query's wait, the start script's included (tests). */
   queryWait?: number;
-    /** Tests only: the server's work directory. */
+    /** The server's work directory (tests). */
   work?: string;
 };
 

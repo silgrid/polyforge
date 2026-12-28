@@ -15,16 +15,9 @@ import { Button, Empty, FoldRow, HelpTip, Icon, ReadState, reveal, RemoveButton,
 import './settings-devices.css';
 import { useReadAgain } from '@polyforge/ui/kit/browser';
 
-/*
- * 设置 › 主机 › 对外访问 › 手机 (plan-android §3, S2; a section of 对外访问, its id
- * 'devices'): the pairing QR code and the host's paired phones, from the device
- * routes (devices-client.ts). The same code signs in the Android app and any phone browser — an iPhone with the
- * Tailscale app scans it with its camera (PairLanding.tsx) and adds the page to its Home Screen; 对外访问's address QR
- * code only opens the page (the host key then): each QR code says so in one sentence (S15). 添加手机 asks for a
- * one-time ticket (5 minutes, one use) and shows it as `<origin>/app/pair#v1.<ticket>`; the page polls the list until the
- * phone shows up, then closes the code. Only a page logged in with the host key may add one (A4). Each phone can be
- * removed alone, asked first. A phone lists the paired phones only: adding one is a desktop's.
- */
+// 设置 › 主机 › 对外访问 › 手机. The pairing code signs in the Android app and any phone browser; 对外访问's address QR code
+// only opens the page, so each QR code says which it is. It holds a one-time ticket (5 minutes, one use); the page polls
+// the list until the phone shows up. Only a page logged in with the host key may add one, and only on a desktop.
 
 const pollMs = 2000;
 const cleartextWarning = '明文连接只在可信网络用；手机浏览器要用主机的 ts.net 地址。';
@@ -34,7 +27,7 @@ const cleartextMore = '二维码里的一次性票据、手机的设备凭据和
 const dateTime = (ms: number) => ms ? dateMinute(ms) : '未知';
 
 type Failure = { message: string };
-/** The open QR code: when this page received it, so the countdown never depends on the host's clock. */
+/** `receivedAt`: when this page got it, so the countdown never depends on the host's clock. */
 type Shown = Pairing & { receivedAt: number };
 
 export function SettingsDevices({ connected }: { connected: boolean }) {
@@ -51,7 +44,7 @@ export function SettingsDevices({ connected }: { connected: boolean }) {
   const known = useRef<Set<string>>(undefined);
   const abort = useRef<AbortController>(undefined);
 
-  // No answer is the connection bar's to say: the read stays under way and goes again once the connection is back.
+    // No answer is the connection bar's to say: the read stays under way and goes again once the connection is back.
   const lost = useReadAgain(() => void read());
   const read = useCallback(async (quiet = false) => {
     abort.current?.abort();
@@ -84,7 +77,7 @@ export function SettingsDevices({ connected }: { connected: boolean }) {
     return () => abort.current?.abort();
   }, [connected, read]);
 
-  // The code's countdown, and the list read again until the phone that scanned it shows up.
+    // The list is read again until the phone that scanned the code shows up.
   const open = Boolean(shown);
   const now = useNow(1_000, open);
   usePoll(async () => {
@@ -94,7 +87,7 @@ export function SettingsDevices({ connected }: { connected: boolean }) {
     setAdded(`已添加「${fresh.name}」。`);
   }, open ? pollMs : undefined, [open, read], false);
 
-  // A code left open when the page goes elsewhere stops working at once.
+    // A code left open when the page goes elsewhere stops working at once.
   const showing = useRef(false);
   showing.current = open;
   useEffect(() => () => { if (showing.current) void cancelPairing(); }, []);
@@ -116,7 +109,7 @@ export function SettingsDevices({ connected }: { connected: boolean }) {
     }
   }
 
-  /** The link alone, for a phone's Home Screen app to paste (PwaSignIn.tsx): Universal Clipboard, AirDrop, a message to oneself. */
+    /** For a phone's Home Screen app to paste (PwaSignIn.tsx). */
   async function copyLink() {
     if (!shown) return;
     try {
@@ -132,7 +125,7 @@ export function SettingsDevices({ connected }: { connected: boolean }) {
     void cancelPairing();
   }
 
-  /** 移除 confirmed: the dialog stays until the host answers; a refusal stays in it (CU8). */
+    /** The dialog stays until the host answers; a refusal stays in it. */
   async function remove(device: PairedDevice) {
     setPending('remove');
     setFailure(undefined);
@@ -152,10 +145,9 @@ export function SettingsDevices({ connected }: { connected: boolean }) {
   const expired = Boolean(shown) && remaining <= 0;
   const canPair = Boolean(list?.canPair && !shown);
   const full = Boolean(list && list.devices.length >= list.max);
-  // An opening at 添加手机 (openSettings focus 'pair', 对外访问's pointer) lands on it; read, a host that cannot pair on
-  // the page itself, which says why.
+    // 对外访问's pointer (openSettings focus 'pair') lands on 添加手机; on a host that cannot pair, on the page itself, which says why.
   const refresh = connected && <Button size="small" icon={<Icon name="refresh" />} disabled={loading} onClick={() => void read()}>刷新</Button>;
-  // Its place is the code's, at the list's end.
+    // Its place is the code's, at the list's end.
   const add = !phone && canPair && list && <SettingBlock><button type="button" className="pf-set-link" data-settings-target="pair"
     disabled={pending === 'pair' || full} onClick={() => void pair()}>{pending === 'pair' ? '正在生成…' : '添加手机'}</button></SettingBlock>;
   return <div id="settings-devices" className="pf-settings-devices" tabIndex={-1}
@@ -211,7 +203,6 @@ export function SettingsDevices({ connected }: { connected: boolean }) {
   </div>;
 }
 
-/** 安卓 App: its download; its name opens the certificate it is signed with. */
 function AndroidApp() {
   const row = useFold()('cert');
   const fingerprint = androidApp.certificateSha256;
@@ -221,7 +212,7 @@ function AndroidApp() {
   </FoldRow>;
 }
 
-/** The phone app a device paired from, or a phone browser (devices.ts platforms); an unknown one as the host names it. */
+/** By devices.ts platforms; an unknown one as the host names it. */
 const platformLabel = (platform: string) => platform === 'android' ? 'Android' : platform === 'ios' ? 'iPhone'
   : platform === 'web' ? '浏览器' : platform;
 

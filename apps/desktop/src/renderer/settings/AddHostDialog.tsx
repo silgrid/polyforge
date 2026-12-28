@@ -1,4 +1,3 @@
-// 「添加远程主机」, the page's and the launcher's: one dialog with the SSH wizard and the form for a running host as tabs.
 import { useState } from 'react';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { Dialog, PageTabs } from '@polyforge/ui/kit/components';
@@ -11,15 +10,15 @@ const { dialog: copy, wizard: wizardCopy } = WORKSTATION_COPY;
 const tabs = [{ id: 'ssh', label: copy.tabs.ssh }, { id: 'existing', label: copy.tabs.existing }] as const;
 
 export type AddHostDialogProps = {
-  /** The saved hosts, for 「连接已有主机」; without them it is a saved host's wizard. */
+    /** For 「连接已有主机」; without them it is a saved host's wizard. */
   hosts?: ClientHosts;
-  /** 「通过 SSH」; an app without native install has none. */
+    /** An app without native install has none. */
   wizard?: Omit<NativeRemoteDialogProps, 'onClose' | 'onStage'>;
   onAdded?(): void;
   onClose(): void;
 };
 
-/** With both parts, tabs choose one until the wizard is logged in; the other stays mounted, so what was typed stays. */
+/** The tab not shown stays mounted, so what was typed stays. */
 export function AddHostDialog({ hosts, wizard, onAdded, onClose }: AddHostDialogProps) {
   const [tab, setTab] = useState<'ssh' | 'existing'>('ssh');
   const [stage, setStage] = useState<WizardStage>('login');

@@ -1,4 +1,3 @@
-/* 设置 › 主机 › Git 与 GitHub › 提交身份 (SettingsGitIdentity.tsx). */
 .pf-git-identity-condition { display: block; overflow-x: auto; white-space: nowrap; }
 .pf-identity-head { display: flex; align-items: center; gap: 6px; }
 .pf-identity-head .pf-settings-subhead { margin-block: 16px 4px; }

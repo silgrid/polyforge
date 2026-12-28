@@ -1,6 +1,4 @@
-// The SSH login of the native host setup and a shared AIHub's 「设置 SSH 登录…」: the login fields, the host key card and why a
-// login was refused. The dialogs own the state and the bridge calls; these components only show it. Every sentence
-// comes from packages/ui/src/kit/workstation-copy.ts.
+// The dialogs own the state and the bridge calls; these components only show it.
 import { useEffect, useId, useState } from 'react';
 import { useNow } from '@polyforge/ui/kit/browser';
 import type { RemoteInstallField, SshFailure, SshHostKey, SshIdentity, SshTarget } from '../../shared/client-app-bridge.ts';
@@ -14,7 +12,6 @@ import type { PrepareRow } from './install-progress.ts';
 
 const { dialog: dialogCopy, ssh: sshCopy, wizard, check: checkCopy, install: installCopy, busy: busyCopy } = WORKSTATION_COPY;
 
-/** A command to run on the server (or paste), read-only and copyable, with its own 「已复制」. */
 export function CommandBlock({ label, text, copyLabel = checkCopy.copyFix, copied = wizard.copied }: {
   label: string; text: string; copyLabel?: string; copied?: string;
 }) {
@@ -31,17 +28,14 @@ export function CommandBlock({ label, text, copyLabel = checkCopy.copyFix, copie
 
 export type SshFormValues = { host: string; port: string; user: string; method: 'key' | 'password'; password: string };
 
-/**
- * 「SSH 登录」: server, port, user (root only), and the login method: the app key's append command (it carries the
- * key, so the key is not shown apart) or a one-time password.
- */
+/** The append command carries the app key, so the key is not shown apart. */
 export function SshLoginFields({ values, identity, identityError, problem, busy, hostHint = sshCopy.hostHint, onChange, onTouch }: {
   values: SshFormValues;
   identity?: SshIdentity;
   identityError?: string;
   problem(field: RemoteInstallField): string | undefined;
   busy: boolean;
-  /** Where the server's default comes from (a host's address by default; a shared AIHub's address for its SSH login). */
+    /** Where the server field's default comes from. */
   hostHint?: string;
   onChange(next: Partial<SshFormValues>): void;
   onTouch(field: RemoteInstallField): void;
@@ -98,7 +92,6 @@ export function SshLoginFields({ values, identity, identityError, problem, busy,
 }
 
 
-/** ② 登录 while the login runs. */
 export function LoginPending({ target }: { target: SshTarget }) {
   return <p className="workstation-dialog-note" role="status">{sshCopy.connecting} {wizard.target(target.user, target.host, target.port)}</p>;
 }
@@ -108,8 +101,6 @@ export type { InstallStepRow } from './install-progress.ts';
 
 const stageMarks = ['①', '②', '③', '④'] as const;
 
-/** ① 连接 ② 检查 ③ 安装 ④ 完成 (the StepBar of an install/upgrade/rollback; other operations draw the list only).
- * A stage that finished shows its ✓, the stage an error marks shows !, the rest their number — ④ shows ✓ once reached. */
 export function InstallStepBar({ at, error, variant = 'install' }: {
   at: 0 | 1 | 2 | 3; error?: boolean; variant?: 'install' | 'connect';
 }) {
@@ -125,7 +116,7 @@ export function InstallStepBar({ at, error, variant = 'install' }: {
 
 const stepLabel = (step: string) => installCopy.step[step as keyof typeof installCopy.step] ?? step;
 
-/** The install page's preparation rows: 复核预检、下载主机包、校验、解包, ahead of hostop's own steps. */
+/** The preparation, ahead of hostop's own steps. */
 export function PrepareStepList({ rows }: { rows: readonly PrepareRow[] }) {
   return <ol className="workstation-dialog-install-steps native-wizard-prepare-steps" aria-label={installCopy.stepsTitle}>
     {rows.map(row => <li key={row.step} data-prepare={row.step} data-state={row.state}>
@@ -137,8 +128,7 @@ export function PrepareStepList({ rows }: { rows: readonly PrepareRow[] }) {
   </ol>;
 }
 
-/** The Chinese step list of an operation: done steps ticked, the running one timed, a failed one red with its reason.
- * `stalled` freezes it where an interruption left the operation: no timer, no 「进行中」. */
+/** `stalled` freezes the list where an interruption left the operation: no timer, no 「进行中」. */
 export function InstallStepList({ events, done, stalled }: {
   events: readonly { step: string; ev: string; code?: string; t?: string; detail?: string }[];
   done?: 'committed' | 'rolled-back' | 'failed';
@@ -161,8 +151,7 @@ export function InstallStepList({ events, done, stalled }: {
   </ol>;
 }
 
-/** The busy card: another client's live operation — what it is, who started it and where it stands, the
- * 「结束这个操作」 request, and the commands to run on the server when that fails. */
+/** Another client's live operation; its commands are for the server when 「结束这个操作」 fails. */
 export function BusyCard({ busy, hostJson, onCancel, disabled = false }: { busy: NativeBusyOp; hostJson: string; onCancel(): void; disabled?: boolean }) {
   const ids = useId();
   const [shown, setShown] = useState(false);
@@ -188,9 +177,8 @@ export function BusyCard({ busy, hostJson, onCancel, disabled = false }: { busy:
   </section>;
 }
 
-/** The interruption card: a dead owner's unfinished operation — resume it when its release is one this session
- * knows, otherwise the commands that move the stale record aside so a fresh install can start, and the recheck
- * once the user has run them. Until the preflight confirms the version it stays neutral and shows no cleanup command. */
+/** A dead owner's unfinished operation. `resumable`: its release is one this session knows; otherwise the commands move the
+ * stale record aside so a fresh install can start. Until the preflight confirms the version it shows no cleanup command. */
 export function InterruptedCard({ busy, hostJson, resumable, checking = false, disabled = false, onResume, onRecheck, onAbandon, abandonBusy }: {
   busy: NativeBusyOp; hostJson: string; resumable: boolean; checking?: boolean; disabled?: boolean;
   onResume(): void; onRecheck?(): void; onAbandon?(): void; abandonBusy?: boolean;
@@ -222,10 +210,7 @@ function keyText(key: SshHostKey) {
   return `${key.algorithm} ${key.fingerprint}`;
 }
 
-/**
- * ② 登录's host key card: a first login shows the server's fingerprint to compare; a changed one warns, shows both
- * and needs 「我已在服务器上核对」 ticked before the dialog's 「我已核对，信任新指纹」 works.
- */
+/** A changed key needs 「我已在服务器上核对」 ticked before the dialog's 「我已核对，信任新指纹」 works. */
 export function HostKeyCard({ failure, target, verified, onVerified }: {
   failure: SshFailure & { hostKey: SshHostKey }; target: SshTarget; verified: boolean; onVerified(value: boolean): void;
 }) {
@@ -247,7 +232,6 @@ export function HostKeyCard({ failure, target, verified, onVerified }: {
   </section>;
 }
 
-/** ② 登录 refused: why, and when the app key is the way in, the line that adds it on the server. */
 export function LoginProblem({ failure, identity, keyLogin }: { failure: SshFailure; identity?: SshIdentity; keyLogin: boolean }) {
   return <div className="workstation-dialog-outcome">
     <p className="desktop-form-error" role="alert">{failure.message}</p>

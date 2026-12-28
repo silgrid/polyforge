@@ -1,5 +1,3 @@
-// The host check window: connects over SSH (saved app-key target or the shared SSH login panel), reads hostop status and
-// says it in one verdict with its action (启动, 管理主机), four rows (supervisor, services, ports) and the log tails.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { HostStatus } from '@polyforge/host';
@@ -61,16 +59,14 @@ function diagnosticText(name: string, status: HostStatus): string {
     `[${copy.logAihub}]`, status.logs.aihub || copy.logEmpty,
   ].join('\n');
 }
-/** What the window says at its top: a read's verdict, or that it is checking, waiting for a start, or needs a login. */
 type View = HostVerdict | 'root-install' | 'checking' | 'starting' | 'login';
-/** A mark's look (native-wizard.css): 'checking' spins. */
 type Mark = 'pass' | 'warn' | 'fail' | 'checking' | 'unfinished';
 const viewMark: Record<View, Mark> = { ok: 'pass', unreachable: 'warn', busy: 'warn', interrupted: 'warn', held: 'warn', stopped: 'fail',
   failed: 'fail', checking: 'checking', starting: 'checking', login: 'unfinished', 'not-installed': 'unfinished', 'root-install': 'unfinished' };
 const markText: Record<Mark, string> = { pass: doneMark, warn: '!', fail: failMark, checking: '', unfinished: '–' };
 const uptime = (startedAt: string | undefined, now: number) =>
   startedAt === undefined ? undefined : formatDuration(now - Date.parse(startedAt), true);
-/** The verdict's title and the line under it; `at` is the account and address, empty when unknown. */
+/** `at`: the account and address, empty when unknown. */
 function viewText(view: View, status: HostStatus | undefined, now: number, at: string, error: string): [string, string] {
   const words = copy.verdict;
   if (view === 'checking') return [copy.checking, at ? words.connecting(at) : copy.connecting];
@@ -88,7 +84,7 @@ function viewText(view: View, status: HostStatus | undefined, now: number, at: s
   if (view === 'unreachable') return [words.unreachable, words.unreachableBody(status.ports.page.port)];
   return [words.ok, words.okBody(status.supervisor.version ?? status.current ?? '', uptime(status.supervisor.startedAt, now))];
 }
-/** One row: its mark, name, what it is doing and for how long; `pending` (checking, starting) spins instead of failing. */
+/** `pending` (checking, starting) spins instead of failing. */
 function CheckRow({ name, up, pending, since, children }: { name: string; up: boolean; pending?: string; since?: string; children: ReactNode }) {
   const mark = pending !== undefined ? 'checking' : up ? 'pass' : 'fail';
   return <li data-status={mark}>
@@ -99,15 +95,15 @@ function CheckRow({ name, up, pending, since, children }: { name: string; up: bo
 export type HostCheckWindowProps = {
   bridge: Pick<NativeRemoteBridge, 'action' | 'check'>;
   ssh?: NativeSetupSsh;
-  /** The saved SSH target to prefill the login panel when the app-key check cannot run without a login. */
+    /** Prefills the login panel when the app-key check cannot run without a login. */
   initial?: { host: string; port: number; user: string };
-  /** The saved host row: its app-key target is tried first without a login panel. */
+    /** The saved host row: its app-key target is tried first without a login panel. */
   savedHostId?: string;
   name: string;
-  /** The entry that opened this window is still abnormal or disconnected: all running points at firewall or address. */
+    /** The entry that opened this window still cannot reach the host: when all services run, that points at firewall or address. */
   entryDown?: boolean;
   onManage?(): void;
-  /** Runs once the host is ready; a returned sentence is shown in the window. */
+    /** Runs once the host is ready; a returned sentence is shown in the window. */
   onStarted?(): void | Promise<string | void>;
   onClose(): void;
 };
@@ -176,7 +172,7 @@ export function HostCheckWindow({ bridge, ssh, initial, savedHostId, name, entry
     } catch (failed) {
       if (!active.current) return;
       setError(failedOf(failed));
-      // An older answer says nothing about the host now; a missed poll of a start keeps it.
+            // An older answer says nothing about the host now; a missed poll of a start keeps it.
       if (announceLoading) setStatus(undefined);
     } finally {
       if (active.current && announceLoading) setLoading(undefined);
@@ -244,7 +240,7 @@ export function HostCheckWindow({ bridge, ssh, initial, savedHostId, name, entry
     };
     timer = setTimeout(() => { void tick(); }, HOST_READY_POLL_MS);
     return () => { cancelled = true; if (timer !== undefined) clearTimeout(timer); };
-  }, [starting, session, savedHostId, bridge]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [starting, session, savedHostId, bridge]);
   useEffect(() => {
     if (!starting || status === undefined || !hostReady(status)) return;
     startingRef.current = false;

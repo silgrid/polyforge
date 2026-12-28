@@ -1,10 +1,8 @@
-/* The version popover of Settings → 主机 (SettingsVersionPopover.tsx): a top-layer popover JS places under its
-   button, in the menus' radius and shadow (--desktop-menu-radius, --desktop-menu-shadow in style.css); tokens only, so both themes follow. */
+/* A top-layer popover JS places under its button. */
 .pf-version {
   position: fixed;
   inset: auto;
-  /* 10% narrower than the former 272px (owner 2026-12-03); every text still keeps its one line. The one source of the
-     width: the left-aligned placement below clamps with it. */
+    /* The one source of the width: the left-aligned placement below clamps with it. Every text keeps its one line at 245px. */
   --pf-version-width: min(245px, calc(100vw - 16px));
   width: var(--pf-version-width);
   margin: 0;
@@ -22,7 +20,7 @@
   line-height: 1.5;
   overscroll-behavior: contain;
 }
-/* Under the rail's brand: at its left edge (--pf-version-left, set as it opens), kept 8px inside the window. */
+/* --pf-version-left is set as it opens; kept 8px inside the window. */
 .pf-version[data-align='start'] { left: clamp(8px, var(--pf-version-left, 8px), calc(100vw - 8px - var(--pf-version-width))); }
 .pf-version-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 4px 4px 12px; border-bottom: var(--hair) solid var(--line); }
 .pf-version-head h2 { font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
