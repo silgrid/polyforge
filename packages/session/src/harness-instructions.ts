@@ -7,8 +7,9 @@ import type { Data } from './errors.ts';
 import { readSmallFile, writeFileAtomic } from '@polyforge/settings';
 import { isCandidateHarness, type CandidateHarness } from '@polyforge/contract';
 
-// 设置 › Harness › AGENTS.md: the file a harness's native sessions read at start. Work-item steps and tasks do not read
-// it (Claude runs under --safe-mode, Pi on its own PI_CODING_AGENT_DIR), and neither do hosted sessions.
+// 设置 › Harness › AGENTS.md: the file a harness's native sessions read at start. Claude and Pi work-item
+// steps and tasks do not read it (--safe-mode; a PI_CODING_AGENT_DIR of their own), nor do hosted sessions; Antigravity's
+// do, through the shared HOME.
 // - Claude Code itself reads only ~/.claude/CLAUDE.md, so a save makes that file import AGENTS.md; its own rules stay.
 // - Pi reads the first of its candidates that is a file in ~/.pi/agent and no other: editing another would be hidden by
 //   it, and creating AGENTS.md beside a CLAUDE.md would hide the one Pi reads now.
