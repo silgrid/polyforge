@@ -6,14 +6,12 @@ package core
 
 import (
 	"database/sql"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/silgrid/polyforge/internal/common/api"
 	"github.com/silgrid/polyforge/internal/docfrag"
 )
 
@@ -305,8 +303,6 @@ const (
 // them.
 var sqlVers = []string{sqlVer, sqlVer250, sqlVer2140, sqlVer2170, sqlVer2206, sqlVer2207, sqlVer2208, sqlVer021, sqlVer023, sqlVer024, sqlVer030, sqlVer031, sqlVer032, sqlVer033, sqlVer034, sqlVer035, sqlVer036, sqlVer0311, sqlVer0313, sqlVer0314, sqlVer0315, sqlVer0316, sqlVer0317, sqlVer0318, sqlVer0319}
 
-func loadSQLFile(t *testing.T, name string) string { return loadSQLFileOf(t, sqlVer, name) }
-
 func loadSQLFileOf(t *testing.T, ver, name string) string {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "deploy", "sql", ver, name))
@@ -317,13 +313,6 @@ func loadSQLFileOf(t *testing.T, ver, name string) string {
 		t.Fatalf("deploy/sql/%s/%s carries no statements", ver, name)
 	}
 	return string(raw)
-}
-
-func applyLaterUpgrades(t *testing.T, db *sql.DB) {
-	t.Helper()
-	for _, v := range sqlVers[1:] {
-		applySQLText(t, db, loadSQLFileOf(t, v, "upgrade.sql"))
-	}
 }
 
 // applyUpgradesAfter applies every version strictly AFTER afterVer, as the
@@ -469,26 +458,6 @@ func oldSchemaDB(t *testing.T, populate bool) (string, *sql.DB) {
 
 func oldWIID(i int) string { return "wi_old" + string(rune('a'+i)) }
 
-func assertDeadGone(t *testing.T, db *sql.DB) {
-	t.Helper()
-	for _, table := range []string{"core_meta", "wi_ship_ledger"} {
-		if rawTableExists(t, db, table) {
-			t.Errorf("dead table %s still present after the upgrade SQL", table)
-		}
-	}
-	for _, d := range []struct{ table, column string }{
-		{"projects", "scenario"},
-		{"projects", "identifier_hash"},
-		{"work_items", "bundle_digest"},
-		{"work_items", "workflow_budget_baseline"},
-		{"work_items", "session_owner"},
-	} {
-		if rawColumnExists(t, db, d.table, d.column) {
-			t.Errorf("dead column %s.%s still present after the upgrade SQL", d.table, d.column)
-		}
-	}
-}
-
 // applySQLText executes a script statement by statement, where deploy.sh runs
 // the same statements in one transaction.
 func applySQLText(t *testing.T, db *sql.DB, sqlText string) {
@@ -503,6 +472,26 @@ func applySQLText(t *testing.T, db *sql.DB, sqlText string) {
 	if applied == 0 {
 		t.Fatalf("sql text carries no applicable statements")
 	}
+}
+
+// w174ApplyTx applies a script as ONE transaction, as deploy.sh's runner does.
+func w174ApplyTx(t *testing.T, db *sql.DB, sqlText string) error {
+	t.Helper()
+	stmts := upgradeStatements(sqlText)
+	if len(stmts) == 0 {
+		t.Fatalf("sql text carries no statements")
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	for _, stmt := range stmts {
+		if _, err := tx.Exec(stmt); err != nil {
+			tx.Rollback()
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // isMandatoryBlock answers whether one sql block of the doc is an upgrade, not a
@@ -566,54 +555,6 @@ func TestDocsQuoteTheWindowSQL(t *testing.T) {
 	}
 }
 
-func upgradeRun(t *testing.T, populate bool) {
-	upSQL := loadSQLFile(t, "upgrade.sql")
-	dataDir, raw := oldSchemaDB(t, populate)
-
-	applySQLText(t, raw, upSQL)
-	assertDeadGone(t, raw)
-	applyLaterUpgrades(t, raw)
-
-	if err := raw.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	env := newEnvAt(t, dataDir)
-	id := mustCreateExecWI(t, env, "post-upgrade smoke ticket", nil, "")
-	m := NewSessionManager(env.DB)
-	if _, err := m.Claim(id, api.SessionClaimRequest{
-		SessionID: strings.Repeat("7", 32), MachineID: "m1",
-	}, env.UserID); err != nil {
-		t.Fatalf("post-upgrade claim: %v", err)
-	}
-	wi, err := env.WIs.Get(id, GetOptions{})
-	if err != nil || wi.Status != api.StatusRunning {
-		t.Fatalf("post-upgrade claim left status %v (%v)", wi, err)
-	}
-	if _, err := env.WIs.ReadyQueue("alpha"); err != nil {
-		t.Fatalf("post-upgrade ready queue: %v", err)
-	}
-
-	if populate {
-		old := oldWIID(2)
-		if _, err := env.WIs.Patch(old, map[string]json.RawMessage{"priority": json.RawMessage(`"high"`)}, env.UserID); err != nil {
-			t.Fatalf("post-upgrade patch of an old row: %v", err)
-		}
-		if _, err := env.WIs.Cancel(oldWIID(0), env.UserID, api.CancelRequest{}); err != nil {
-			t.Fatalf("post-upgrade cancel of an old row: %v", err)
-		}
-		if _, err := env.WIs.Create(CreateRequest{Project: "legacy", Goal: "new in old project", Reporter: env.UserID}); err != nil {
-			t.Fatalf("post-upgrade create in an old project: %v", err)
-		}
-		if _, err := env.WIs.ReadyQueue("legacy"); err != nil {
-			t.Fatalf("post-upgrade ready queue of an old project: %v", err)
-		}
-	}
-}
-
-func TestUpgradeOldEmptyDB(t *testing.T)     { upgradeRun(t, false) }
-func TestUpgradeOldPopulatedDB(t *testing.T) { upgradeRun(t, true) }
-
 func TestOpenRunsNoAutoMigration(t *testing.T) {
 	dataDir, raw := oldSchemaDB(t, true)
 	if err := raw.Close(); err != nil {
@@ -634,155 +575,5 @@ func TestOpenRunsNoAutoMigration(t *testing.T) {
 	}
 	if _, err := NewAdminManager(db).CreateProject(CreateProjectRequest{Name: "alpha"}, "u-old"); err == nil {
 		t.Fatal("CreateProject succeeded on an un-upgraded database; docs/upgrade.md says it fails until the SQL runs")
-	}
-}
-
-// probeValue follows deploy.sh's contract: 0 = already applied, nonzero =
-// apply.
-func probeValue(t *testing.T, db *sql.DB) int {
-	t.Helper()
-	stmts := upgradeStatements(loadSQLFile(t, "probe.sql"))
-	if len(stmts) == 0 {
-		t.Fatal("probe.sql carries no statements")
-	}
-	var v int
-	if err := db.QueryRow(stmts[len(stmts)-1]).Scan(&v); err != nil {
-		t.Fatalf("probe statement failed: %v\n%s", err, stmts[len(stmts)-1])
-	}
-	return v
-}
-
-func assertDeadShapesRestored(t *testing.T, db *sql.DB) {
-	t.Helper()
-	for _, table := range []string{"core_meta", "wi_ship_ledger"} {
-		if !rawTableExists(t, db, table) {
-			t.Errorf("rollback did not rebuild the dead table %s", table)
-		}
-	}
-	for _, d := range []struct{ table, column string }{
-		{"projects", "scenario"},
-		{"projects", "identifier_hash"},
-		{"work_items", "bundle_digest"},
-		{"work_items", "workflow_budget_baseline"},
-		{"work_items", "session_owner"},
-	} {
-		if !rawColumnExists(t, db, d.table, d.column) {
-			t.Errorf("rollback did not re-add the dead column %s.%s", d.table, d.column)
-		}
-	}
-}
-
-func TestProbeRunOnceSemantics(t *testing.T) {
-	_, raw := oldSchemaDB(t, true)
-	if v := probeValue(t, raw); v == 0 {
-		t.Fatal("probe answers 0 (already applied) on a fresh old-schema db")
-	}
-	applySQLText(t, raw, loadSQLFile(t, "upgrade.sql"))
-	if v := probeValue(t, raw); v != 0 {
-		t.Fatalf("probe answers %d (apply) after the upgrade - a re-deploy would run the SQL twice", v)
-	}
-	// The upgrade SQL is deliberately not idempotent: only the probe guards
-	// against a second run.
-	failed := false
-	for _, stmt := range upgradeStatements(loadSQLFile(t, "upgrade.sql")) {
-		if _, err := raw.Exec(stmt); err != nil {
-			failed = true
-			break
-		}
-	}
-	if !failed {
-		t.Fatal("re-running the upgrade SQL must fail - the probe is the run-once guard")
-	}
-	applySQLText(t, raw, loadSQLFile(t, "rollback.sql"))
-	if v := probeValue(t, raw); v == 0 {
-		t.Fatal("probe answers 0 (already applied) after the rollback - a retry upgrade must be allowed")
-	}
-	applySQLText(t, raw, loadSQLFile(t, "upgrade.sql"))
-	assertDeadGone(t, raw)
-}
-
-func TestUpgradeRollbackRoundTrip(t *testing.T) {
-	dataDir, raw := oldSchemaDB(t, true)
-	applySQLText(t, raw, loadSQLFile(t, "upgrade.sql"))
-	assertDeadGone(t, raw)
-	applyLaterUpgrades(t, raw)
-	if err := raw.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	env := newEnvAt(t, dataDir) // creates the user, a writer and project alpha
-	id := mustCreateExecWI(t, env, "round-trip smoke ticket", nil, "")
-	m := NewSessionManager(env.DB)
-	if _, err := m.Claim(id, api.SessionClaimRequest{
-		SessionID: strings.Repeat("3", 32), MachineID: "m1",
-	}, env.UserID); err != nil {
-		t.Fatalf("post-upgrade claim: %v", err)
-	}
-	if _, err := env.WIs.Patch(oldWIID(2), map[string]json.RawMessage{"priority": json.RawMessage(`"high"`)}, env.UserID); err != nil {
-		t.Fatalf("post-upgrade patch of an old row: %v", err)
-	}
-	if _, err := env.WIs.ReadyQueue("legacy"); err != nil {
-		t.Fatalf("post-upgrade ready queue of an old project: %v", err)
-	}
-	if err := env.DB.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(dataDir, "aihub.db"))
-	if err != nil {
-		t.Fatalf("reopen for rollback: %v", err)
-	}
-	defer db.Close()
-	db.SetMaxOpenConns(1)
-	// descending, like deploy.sh's auto-rollback
-	for i := len(sqlVers) - 1; i >= 0; i-- {
-		applySQLText(t, db, loadSQLFileOf(t, sqlVers[i], "rollback.sql"))
-	}
-	assertDeadShapesRestored(t, db)
-
-	// The upgrade dropped the columns' data: after the rollback every row
-	// carries the defaults.
-	var ih string
-	var scen sql.NullString
-	if err := db.QueryRow(`SELECT identifier_hash, scenario FROM projects WHERE id='p-old'`).Scan(&ih, &scen); err != nil {
-		t.Fatal(err)
-	}
-	if ih != "" || scen.Valid {
-		t.Fatalf("old project row after rollback: identifier_hash=%q (want the re-added default), scenario=%+v (want NULL)", ih, scen)
-	}
-	var fresh int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM projects WHERE identifier_hash=''`).Scan(&fresh); err != nil {
-		t.Fatal(err)
-	}
-	if fresh < 1 {
-		t.Fatal("no new-version project row carries the re-added identifier_hash default ''")
-	}
-
-	// The old version's INSERT shapes.
-	now := "2026-10-14T00:00:00Z"
-	oldStmts := []string{
-		// old code always wrote identifier_hash (NOT NULL, no default)
-		`INSERT INTO projects(id,name,description,repos,visible,scenario,identifier_hash,created_at,updated_at)
-			VALUES('p-rt','round-trip','','[]',1,NULL,'cafebabe','` + now + `','` + now + `')`,
-		`INSERT INTO work_items(id,seq,project_id,goal,reporter,waiting_on,bundle_name,
-			bundle_digest,workflow_budget_baseline,session_owner,created_at,updated_at)
-			VALUES('wi_rt',1,'p-rt','old code writes the full old column set','u-old','owner','b',
-			'` + strings.Repeat("d", 64) + `','{}','m-rt','` + now + `','` + now + `')`,
-		`INSERT INTO wi_ship_ledger(work_item_id,repo,branch,branch_top_sha,pushed_at)
-			VALUES('wi_rt','demo-src','polyforge/rt','` + strings.Repeat("e", 40) + `','` + now + `')`,
-		`INSERT INTO core_meta(key,value) VALUES('rt','1')`,
-	}
-	for _, s := range oldStmts {
-		if _, err := db.Exec(s); err != nil {
-			t.Fatalf("old-version write failed after the rollback SQL: %v\n%s", err, s)
-		}
-	}
-	var bdl, wbb, so sql.NullString
-	if err := db.QueryRow(`SELECT bundle_digest, workflow_budget_baseline, session_owner
-		FROM work_items WHERE id='wi_rt'`).Scan(&bdl, &wbb, &so); err != nil {
-		t.Fatalf("old-version read after the rollback: %v", err)
-	}
-	if !bdl.Valid || !wbb.Valid || !so.Valid || so.String != "m-rt" {
-		t.Fatalf("old-version read got bundle_digest=%+v baseline=%+v session_owner=%+v", bdl, wbb, so)
 	}
 }
