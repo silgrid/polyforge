@@ -1,6 +1,6 @@
 // A host built from this tree carries the AIHub of the live release, updates from the page to one with the AIHub about to ship,
-// and puts the snapshot of that update back: restore.mjs OLD_HOST.tar NEW_HOST.tar (linux-amd64). The checks of every change do the
-// same with a stand-in AIHub (apps/hostop/test/page-update.test.mjs).
+// and puts the snapshot of that update back: restore.mjs OLD_HOST.tar NEW_HOST.tar (linux-amd64). The checks of every change
+// restore with a stand-in for the platform (apps/hostop/test/aihub-operations.test.mjs).
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
@@ -138,11 +138,15 @@ test('the snapshot of an update goes back into the AIHub', { timeout: 500_000 },
   assert.equal((await call('/api/host/update', 'POST')).status, 200);
   const end = (await follow(t.signal)).at(-1);
   assert.equal(end.status, 'committed', JSON.stringify(end));
+  // written after the snapshot, so the snapshot's data does not have it
+  const later = join(host, '../aihub/data/later');
+  writeFileSync(later, '');
   const release = join(install, 'releases', next);
   const run = spawnSync(join(release, 'runtime/bin/node'), [join(release, 'hostop/hostop.mjs'), 'aihub-restore', '--op', 'op_restore',
     '--client', 'test', '--snapshot', json('previous.json').snapshot], { env: { HOME: home, PATH: '/usr/bin:/bin' }, encoding: 'utf8' });
   const events = readFileSync(join(host, 'ops/op_restore.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
   assert.deepEqual([run.status, events.at(-1).ev], [0, 'committed'], `${run.stderr}${JSON.stringify(events.at(-1))}`);
+  assert.equal(existsSync(later), false, 'the data is still what it was before the restore');
   assert.equal(existsSync(join(host, 'host-op.json')), false, 'an operation is still open');
   assert.equal((await answer('/api/version')).version, next);
   assert.equal((await answer('/api/web-auth')).authenticated, true);
