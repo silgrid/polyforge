@@ -119,14 +119,10 @@ class ShellPolicyTest {
     @Test fun transferMessages() {
         assertEquals(Bridge.Message.Begin(4, Bridge.Kind.SAVE, "a.svg", "image/svg+xml"),
             Bridge.parse("""{"t":"save","name":"a.svg","mime":"image/svg+xml","id":4}"""))
-        assertEquals(Bridge.Message.Begin(5, Bridge.Kind.SAVE, "", "", fallback = true),
-            Bridge.parse("""{"t":"save","name":"","mime":"","fallback":true,"id":5}"""))
         assertEquals(Bridge.Message.Begin(6, Bridge.Kind.SHARE_FILE, "a.png", "image/png"),
             Bridge.parse("""{"t":"share","name":"a.png","mime":"image/png","id":6}"""))
         assertEquals(Bridge.Message.Begin(7, Bridge.Kind.SHARE_TEXT, "", "text/plain"),
             Bridge.parse("""{"t":"share","text":true,"name":"","mime":"text/plain","id":7}"""))
-        assertEquals("a share is never a fallback save", Bridge.Message.Begin(8, Bridge.Kind.SHARE_FILE, "", ""),
-            Bridge.parse("""{"t":"share","name":"","mime":"","fallback":true,"id":8}"""))
         assertNull("a name is required", Bridge.parse("""{"t":"save","mime":"","id":4}"""))
         assertNull("a string name", Bridge.parse("""{"t":"save","name":3,"mime":"","id":4}"""))
         assertNull("an id is required", Bridge.parse("""{"t":"save","name":"","mime":""}"""))
@@ -135,8 +131,6 @@ class ShellPolicyTest {
         assertNull(Bridge.parse("""{"t":"end","id":4}"""))
         assertEquals("""{"t":"reply","id":4,"value":{"ok":true}}""", Bridge.reply(4, org.json.JSONObject().put("ok", true)))
         assertEquals("""{"t":"reply","id":8,"value":null}""", Bridge.reply(8, null as org.json.JSONObject?))
-        assertEquals("""window.__polyforgeAndroidSave && window.__polyforgeAndroidSave("blob:http://h/1", "a\"b", "")""",
-            Bridge.saveCall("blob:http://h/1", "a\"b", ""))
     }
 
     @Test fun theShellReportsItsConnectionToThePage() {
@@ -168,7 +162,7 @@ class ShellPolicyTest {
         assertTrue("version is a JSON string", js.contains("\"0.3.0-dev.26\\\"<\\/script>\""))
         for (member in listOf("onBack(listener)", "reauth()", "setThemeSource(theme, canvas)", "onConnection(listener)", "retryConnection()",
             "m.t === 'connection'", "t: 'retry'", "window.top !== window", "saveFile(source, name, mime)", "share(input)",
-            "readClipboard()", "listHosts()", "switchHost(host)", "openHostList()", "onBottomInset(listener)", "m.t === 'inset'", "t: 'edge'", "onKeyboard(listener)", "m.t === 'keyboard'", "t: 'keyboard'", "const binary = true", "'__polyforgeAndroidSave'", "u.pathname.startsWith('/api/')")) assertTrue(member, js.contains(member))
+            "readClipboard()", "listHosts()", "switchHost(host)", "openHostList()", "onBottomInset(listener)", "m.t === 'inset'", "t: 'edge'", "onKeyboard(listener)", "m.t === 'keyboard'", "t: 'keyboard'", "const binary = true", "u.pathname.startsWith('/api/')")) assertTrue(member, js.contains(member))
         assertTrue("the shim's JavaScript has no Kotlin template left", !Regex("""\$[A-Za-z{]""").containsMatchIn(js))
         assertTrue("without ArrayBuffer messages no saveFile or share", Bridge.shim("1", binary = false).contains("const binary = false"))
         assertTrue("no credential crosses the bridge", !js.contains("credential") && !js.contains("cookie"))

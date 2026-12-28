@@ -69,11 +69,6 @@ class AppSettings(ctx: Context) {
 
     enum class TsMode(val key: String) { PHONE_APP("phone-app"), EMBEDDED("embedded") }
 
-    init {
-        // Written by builds that offered no choice: not a user's decision, so it is dropped and the default applies.
-        if (p.contains("tsMode")) p.edit().remove("tsMode").apply()
-    }
-
     /** A build without the embedded node always uses the phone's app. */
     var tsMode: TsMode
         get() = if (!BuildConfig.EMBEDDED_TS_ENABLED) TsMode.PHONE_APP

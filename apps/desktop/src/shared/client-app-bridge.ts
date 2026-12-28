@@ -27,8 +27,6 @@ export type ClientWorkstation = {
   /** This Mac's own host only. 'unfinished': an operation stopped halfway, and only installing again goes on. 'stopped': the
    * supervisor is not running. */
   localPhase?: 'absent' | 'unfinished' | 'stopped' | 'running';
-  /** On a tailnet (*.ts.net): this app has no node that reaches it, so the row only offers its removal. */
-  legacy?: true;
 };
 
 export type WorkstationFailureCode =

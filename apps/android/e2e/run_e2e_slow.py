@@ -5,7 +5,7 @@ behind an https tsnet forwarder (tsbridge/cmd/e2e-forward -tls-cert, like `tails
 WebView goes through the app's CONNECT tunnels as on the phone) whose response bodies share one slow link (-rate-file).
 
     python3 -I e2e/run_e2e_slow.py --work <dir> --s0-work <AND S0 work dir> [--apk <redroid apk>] [--skip-web-build]
-        [--scenarios first,bg,stall,cache,fatal,old] [--rate 16384] [--old-web <a dev.26 web dir>] [--expect new|baseline]
+        [--scenarios first,bg,stall,cache,fatal] [--rate 16384] [--expect new|baseline]
 
 Scenarios (each from a cold app start with the WebView's HTTP cache emptied, except `cache`; without `first` the pairing
 loads at full speed and is not judged):
@@ -19,7 +19,6 @@ loads at full speed and is not judged):
          through the tunnel, seconds to the first screen) — the evidence for not registering a service worker in the app.
   fatal  a direct host whose page script is missing: the boot guard's fatal `asset-load` becomes the native error with
          its code, 「重试」 and 「返回主机列表」.
-  old    a direct host serving a dev.26 page (no boot marker): the loading screen ends at the page's load event; no banner.
 `--expect baseline` records what an older build does (white screen seconds, reloads, banner) without judging it.
 Containers: pf286-dev28-andload-fwd only (removed at the end). Stations listen on 172.31.226.1 only. Exit 0 only if every
 check passed (with --expect new). Writes <work>/out/{e2e-slow-result.json,shots-slow/*.png,samples-*.json,logcat-slow.txt}.
@@ -41,10 +40,9 @@ ap.add_argument("--work", required=True)
 ap.add_argument("--s0-work", required=True)
 ap.add_argument("--apk", default=os.path.join(ROOT, "app/build/outputs/apk/redroid/app-redroid.apk"))
 ap.add_argument("--skip-web-build", action="store_true")
-ap.add_argument("--scenarios", default="first,bg,stall,cache,fatal,old")
+ap.add_argument("--scenarios", default="first,bg,stall,cache,fatal")
 ap.add_argument("--rate", type=int, default=16384, help="bytes per second of the slow link")
 ap.add_argument("--compress", action="store_true", help="let the station compress (dev.28); default: uncompressed, as the owner's dev.27 host")
-ap.add_argument("--old-web", default="", help="a dev.26 Bundle's web/ directory (no boot marker) for `old`")
 ap.add_argument("--expect", default="new", choices=["new", "baseline"])
 args = ap.parse_args()
 
@@ -67,8 +65,8 @@ STALL_S = 60  # PageLoad.Config.stallMs
 summary = {}
 
 BOOT = """(() => { const d = document.documentElement.dataset; const r = document.getElementById('root');
-  return { boot: d.pfBoot ?? null, fatal: d.pfFatal ?? null, guard: typeof window.__pfBoot === 'object',
-    rendered: (r?.childElementCount ?? 0) > 0, url: location.origin + location.pathname, rs: document.readyState }; })()"""
+  return { boot: d.pfBoot ?? null, fatal: d.pfFatal ?? null, rendered: (r?.childElementCount ?? 0) > 0,
+    url: location.origin + location.pathname, rs: document.readyState }; })()"""
 
 
 def rate(n):
@@ -126,7 +124,7 @@ def start_forwarder(port):
 
 
 class WebStation(E.Station):
-    """A direct V station serving a given web directory (a broken page, a dev.26 page)."""
+    """A direct V station serving a given web directory (a broken page)."""
 
     def __init__(self, name, port, key, web):
         super().__init__(name, port, key)
@@ -416,17 +414,6 @@ def fatal(b):
               err is not None and "asset-load" in err[0] and err[1] and err[2] and p.get("fatal") == "asset-load", json.dumps(err, ensure_ascii=False))
 
 
-def old(c):
-    t0 = pair_direct(c, "old")
-    samples, ready = watch_load("old", t0, 90, c.origin)
-    p = page()
-    banner = any(s["banner"] for s in samples)
-    summary["old"] = {"readyAfterS": ready, "guard": p.get("guard"), "banner": banner, "blankS": blank_seconds(samples)}
-    if NEW:
-        check("L50 a dev.26 page (no boot marker): the loading screen ends at its load event, page shown, no banner",
-              ready is not None and p.get("guard") is False and not banner and blank_seconds(samples) == 0, json.dumps(summary["old"]))
-
-
 def main():
     if not args.skip_web_build or not os.path.isdir(os.path.join(E.WORK, "web")):
         log("build the host page (client vite web build) into the work dir")
@@ -446,13 +433,12 @@ def main():
             os.remove(os.path.join(broken, "assets", f))
     scen = args.scenarios.split(",")
     before_nodes = {n["id"] for n in T.hs_nodes()}
-    for name in ("station-slow", "station-broken", "station-old"):
+    for name in ("station-slow", "station-broken"):
         shutil.rmtree(os.path.join(E.WORK, name), ignore_errors=True)
     a = T.TailnetStation("slow", 30194, "e2e-key-slow-" + os.urandom(6).hex(), SLOW_ORIGIN)
     b = WebStation("broken", 30195, "e2e-key-broken-" + os.urandom(6).hex(), broken)
-    c = WebStation("old", 30196, "e2e-key-old-" + os.urandom(6).hex(), args.old_web) if args.old_web else None
     rate(None)
-    stations = [x for x in (a, b, c) if x is not None]
+    stations = [a, b]
     for s in stations:
         s.start()
     try:
@@ -466,8 +452,6 @@ def main():
             cache(a)
         if "fatal" in scen:
             fatal(b)
-        if "old" in scen and c is not None:
-            old(c)
     except Exception as e:
         check("unexpected", False, f"{type(e).__name__}: {e}")
         shot("zz-failure")

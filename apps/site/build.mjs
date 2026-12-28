@@ -68,12 +68,11 @@ export function readMacEnvelope(text, keys, channel) {
   want(typeof p.sha256 === 'string' && /^[0-9a-f]{64}$/.test(p.sha256), 'sha256');
   want(typeof p.minMacOS === 'string' && /^\d+(\.\d+){0,2}$/.test(p.minMacOS), 'minMacOS');
   want(p.signing === 'adhoc' || p.signing === 'developer-id', 'signing');
-  // Optional: the DMG of the same app beside the zip. A mac envelope without one can still be live, and the page then
-  // offers the zip only; require dmg once no channel can go live on such an envelope.
+  // The DMG of the same app beside the zip.
   const dmg = p.dmg;
-  want(dmg === undefined || (dmg !== null && typeof dmg === 'object' && !Array.isArray(dmg) && Object.keys(dmg).sort().join() === 'file,sha256,size' &&
+  want(dmg !== null && typeof dmg === 'object' && !Array.isArray(dmg) && Object.keys(dmg).sort().join() === 'file,sha256,size' &&
     typeof dmg.file === 'string' && /^[A-Za-z0-9][A-Za-z0-9._+-]*\.dmg$/.test(dmg.file) && Number.isSafeInteger(dmg.size) && dmg.size > 0 &&
-    dmg.size <= GiB && typeof dmg.sha256 === 'string' && /^[0-9a-f]{64}$/.test(dmg.sha256)), 'dmg');
+    dmg.size <= GiB && typeof dmg.sha256 === 'string' && /^[0-9a-f]{64}$/.test(dmg.sha256), 'dmg');
   return p;
 }
 
@@ -239,13 +238,13 @@ function channelPanel(ch, entry, { dl, site, primary }) {
   const macBase = `${dl}/channels/${mac.channel}/mac`;
   const cmdId = `install-cmd-${ch}`;
   const macCard = `          <article id="${ch}-mac" class="platform platform-mac">
-            ${macHead(`版本 <strong>${esc(mac.version)}</strong> · Apple 芯片 · macOS ${esc(mac.minMacOS)} 或更新 · ${mb(mac.dmg ? mac.dmg.size : mac.size)} MB`)}
+            ${macHead(`版本 <strong>${esc(mac.version)}</strong> · Apple 芯片 · macOS ${esc(mac.minMacOS)} 或更新 · ${mb(mac.dmg.size)} MB`)}
             <div class="cmd">
               <code id="${cmdId}">${esc(`curl -fsSL ${site}/install-mac-${ch}.sh | sh`)}</code>
               <button type="button" class="copy" data-copy="${cmdId}" aria-live="polite">复制</button>
             </div>
-            <p><a class="button primary" href="${esc(mac.dmg ? `${macBase}/latest.dmg` : `${macBase}/latest`)}" download>下载 ${esc(mac.dmg ? mac.dmg.file : mac.file)}</a></p>${mac.dmg ? `
-            <p class="note">或下载 <a href="${esc(`${macBase}/latest`)}" download>zip 包</a></p>` : ''}
+            <p><a class="button primary" href="${esc(`${macBase}/latest.dmg`)}" download>下载 ${esc(mac.dmg.file)}</a></p>
+            <p class="note">或下载 <a href="${esc(`${macBase}/latest`)}" download>zip 包</a></p>
           </article>`;
   const androidCard = android ? `
           <article id="${ch}-android" class="platform">
@@ -288,7 +287,7 @@ export function build({ channels, primary = PRIMARY, publicKeyPem, out, dl = 'ht
   const installerSha = installerShas[primary];
   const macBase = `${dl}/channels/${mac.channel}/mac`;
   const adhoc = mac.signing === 'adhoc';
-  // With a DMG the browser gets the DMG; the zip that install-mac.sh and the in-app update use stays one link away.
+  // The browser gets the DMG; the zip that install-mac.sh and the in-app update use stays one link away.
   const dmg = mac.dmg;
   const copySha = (id, sha) => `<code id="${id}">${sha}</code> <button type="button" class="copy" data-copy="${id}" aria-live="polite">复制</button>`;
   const latestFact = url => `<dt>固定地址</dt><dd><code>${esc(url)}</code> <span class="note">总指向本频道当前版本</span></dd>`;
@@ -307,22 +306,20 @@ export function build({ channels, primary = PRIMARY, publicKeyPem, out, dl = 'ht
       .map(ch => `\n  <tr><th>${esc(channelLabel(ch))}</th><td><a href="/install-mac-${ch}.sh">${esc(`${site}/install-mac-${ch}.sh`)}</a><br><code class="fp">${installerShas[ch]}</code></td></tr>`).join(''),
     published: esc(mac.published.slice(0, 10)),
     macUrl: esc(`${macBase}/${mac.file}`),
-    macPrimaryUrl: esc(dmg ? `${macBase}/latest.dmg` : `${macBase}/latest`),
-    macPrimaryFile: esc(dmg ? dmg.file : mac.file),
-    macZipLink: dmg ? `<p class="note">或下载 <a href="${esc(`${macBase}/latest`)}" download>zip 包</a></p>\n            ` : '',
-    macLinkFacts: dmg ? `                ${latestFact(`${macBase}/latest.dmg`)}
+    macPrimaryUrl: esc(`${macBase}/latest.dmg`),
+    macPrimaryFile: esc(dmg.file),
+    macZipLink: `<p class="note">或下载 <a href="${esc(`${macBase}/latest`)}" download>zip 包</a></p>\n            `,
+    macLinkFacts: `                ${latestFact(`${macBase}/latest.dmg`)}
                 <dt>sha256</dt><dd>${copySha('sha-mac-dmg', dmg.sha256)}</dd>
                 <dt>zip 地址</dt><dd><code>${esc(`${macBase}/latest`)}</code></dd>
-                <dt>zip sha256</dt><dd>${copySha('sha-mac', mac.sha256)}</dd>` : `                ${latestFact(`${macBase}/latest`)}
-                <dt>sha256</dt><dd>${copySha('sha-mac', mac.sha256)}</dd>`,
-    macDmgRows: dmg ? `
+                <dt>zip sha256</dt><dd>${copySha('sha-mac', mac.sha256)}</dd>`,
+    macDmgRows: `
   <tr><th>DMG</th><td><a href="${esc(`${macBase}/${dmg.file}`)}">${esc(dmg.file)}</a></td></tr>
   <tr><th>DMG 大小</th><td>${dmg.size} 字节</td></tr>
-  <tr><th>DMG sha256</th><td><code class="fp">${dmg.sha256}</code></td></tr>` : '',
-    macDmgCheck: dmg ? `\nshasum -a 256 ${esc(dmg.file)}\n# 应当输出 ${dmg.sha256}` : '',
-    macDmgFields: dmg ? '；DMG 对 dmg 里的同名三项' : '',
+  <tr><th>DMG sha256</th><td><code class="fp">${dmg.sha256}</code></td></tr>`,
+    macDmgCheck: `\nshasum -a 256 ${esc(dmg.file)}\n# 应当输出 ${dmg.sha256}`,
     macFile: esc(mac.file),
-    macSizeMb: mb(dmg ? dmg.size : mac.size),
+    macSizeMb: mb(dmg.size),
     macSize: String(mac.size),
     macSha: mac.sha256,
     minMacOS: esc(mac.minMacOS),
@@ -343,8 +340,7 @@ export function build({ channels, primary = PRIMARY, publicKeyPem, out, dl = 'ht
     linuxBlock: linuxBlock(read[primary].linux, dl),
     androidVerifyBlock: blocks.verify,
     // Browser downloads carry the quarantine flag: an ad-hoc signed app is blocked on first open, so say how right here.
-    browserHint: dmg ? `<p class="note">打开后拖进「应用程序」${adhoc ? '；首次被拦：按住 Control 点按 → 「打开」' : ''}</p>`
-      : adhoc ? '<p class="note">首次打开被拦：按住 Control 点按 → 「打开」</p>' : '',
+    browserHint: `<p class="note">打开后拖进「应用程序」${adhoc ? '；首次被拦：按住 Control 点按 → 「打开」' : ''}</p>`,
     gatekeeperSteps: adhoc ? `                <div>
                   <p class="d-head">首次打开（浏览器下载）</p>
                   <ol class="steps">

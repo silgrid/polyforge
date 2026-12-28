@@ -11,7 +11,7 @@ plugins {
 // Oldest host Bundle this app pairs with (its device API; HostApi.TooOld is the only version gate). The release kit reads
 // this one line (tools/release/lib/android-pin.sh) and the home page shows 「主机需 <minHost> 或更新」: keep it a single
 // top-level literal and raise it when the app needs a newer host.
-val minHost = "0.3.0-dev.26"
+val minHost = "0.3.0-dev.30"
 val testCa = providers.gradleProperty("pf.testCa").orNull
 
 // -Ppf.devVersion=<X.Y.Z-dev.YYYYMMDD.N> makes the dev-channel APK, installed beside the release one. versionCode =

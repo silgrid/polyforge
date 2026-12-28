@@ -74,17 +74,13 @@ test('Agent{resume} continues an ended agent: same id, same session file, the ne
   assert.deepEqual(entries.map(entry => [entry.status, entry.description]), [['running', 'third'], ['completed', 'third']]);
 });
 
-test('Agent{resume} refuses unknown, malformed, foreign, unrecorded and running ids, and a changed subagent_type', async t => {
+test('Agent{resume} refuses unknown, malformed, foreign and running ids, and a changed subagent_type', async t => {
   const { root, fake, call, agents } = await setup(t);
   await assert.rejects(call({ description: 'd', prompt: 'p', resume: randomUUID() }), /no agent [0-9a-f-]+ was started in this session/);
   await assert.rejects(call({ description: 'd', prompt: 'p', resume: '../x' }), /resume must be the id of an agent this session started/);
   await assert.rejects(call({ description: 'd', prompt: 'p', resume: 7 }), /resume must be the id/);
   const other = await call({ description: 'other', prompt: 'ok' }, fake.ctx('session-2', root));
   await assert.rejects(call({ description: 'd', prompt: 'p', resume: detailsOf(other).agentId }), /belongs to another session/);
-  // A v1 foreground agent has a session file and no record.
-  const v1 = randomUUID();
-  mkdirSync(join(root, 'subagents', 'session-1', v1), { recursive: true });
-  await assert.rejects(call({ description: 'd', prompt: 'p', resume: v1 }), /has no record/);
   const running = await call({ description: 'long', prompt: 'sa2:wait 1500', run_in_background: true });
   const id = detailsOf(running).agentId;
   await assert.rejects(call({ description: 'd', prompt: 'p', resume: id }), /is still running; steer it with steer_subagent/);

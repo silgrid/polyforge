@@ -29,11 +29,11 @@ test('builds every page with values from the envelope', () => {
   const mac = macPayload();
   const index = readFileSync(join(out, 'index.html'), 'utf8');
   // The buttons use the stable "latest" URL; the page still shows the version, size and sha256 it was built from.
-  assert.ok(index.includes('<a class="button primary" href="https://dl.polyforge.silgrid.ai/channels/rc/mac/latest" download>'), 'Mac button → latest');
+  assert.ok(index.includes('<a class="button primary" href="https://dl.polyforge.silgrid.ai/channels/rc/mac/latest.dmg" download>'), 'Mac button → latest');
   assert.ok(!index.includes(`href="https://dl.polyforge.silgrid.ai/channels/rc/mac/${mac.file}"`), 'no versioned link on the home page');
-  assert.ok(index.includes(mac.file), 'the file name is still shown');
+  assert.ok(index.includes(mac.dmg.file), 'the file name is still shown');
   assert.ok(index.includes('id="ch-rc" value="rc" checked'), 'rc selected');
-  assert.ok(index.includes(mac.sha256) && index.includes('344.1 MB') && index.includes('0.3.0-dev.25'));
+  assert.ok(index.includes(mac.sha256) && index.includes('345.7 MB') && index.includes('0.3.0-dev.25'));
   assert.ok(index.includes('curl -fsSL https://polyforge.silgrid.ai/install-mac.sh | sh'));
   assert.ok(!/\{\{|https?:\/\/(?!dl\.polyforge|polyforge\.silgrid|github\.com\/silgrid\/polyforge(?:"|\/blob\/))/.test(index.replace(/xmlns="http:\/\/www\.w3\.org\/2000\/svg"/g, '')), 'no unfilled placeholder, no foreign URL');
   const verify = readFileSync(join(out, 'verify/index.html'), 'utf8');
@@ -163,7 +163,7 @@ test('one section per channel: rc is the primary one by default; every channel w
   const index = readFileSync(join(out, 'index.html'), 'utf8');
   assert.deepEqual([...index.matchAll(/<input type="radio" name="channel" id="ch-(\w+)" value="\w+"( checked)?>/g)].map(m => m[1] + (m[2] ? '*' : '')), ['release', 'rc*']);
   assert.ok(!index.includes('data-dev-channel') && !index.includes('dev-channel') && !index.includes('#key='));
-  assert.match(index, /<a class="button primary big" href="https:\/\/dl\.polyforge\.silgrid\.ai\/channels\/rc\/mac\/latest" download>/);
+  assert.match(index, /<a class="button primary big" href="https:\/\/dl\.polyforge\.silgrid\.ai\/channels\/rc\/mac\/latest\.dmg" download>/);
   assert.ok(index.includes('预览版（rc 频道） 0.3.0-rc.4'), 'eyebrow names the primary channel and its version');
   const panel = ch => index.split(`<section id="${ch}"`)[1].split('</section>')[0];
   assert.ok(panel('rc').includes('id="platforms"') && panel('rc').includes(rc.sha256));
@@ -193,7 +193,7 @@ test('the reading rule: a section may show a more stable channel\'s newer client
   // The release kit hands the rc section release's envelope when that is the newer one (stage.mjs siteBuilderArgv).
   build({ channels: { rc: { envelopeText: envelope(key, release) }, release: { envelopeText: envelope(key, release) } }, publicKeyPem: key.publicPem, out });
   const index = readFileSync(join(out, 'index.html'), 'utf8');
-  assert.match(index, /<a class="button primary big" href="https:\/\/dl\.polyforge\.silgrid\.ai\/channels\/release\/mac\/latest" download>/);
+  assert.match(index, /<a class="button primary big" href="https:\/\/dl\.polyforge\.silgrid\.ai\/channels\/release\/mac\/latest\.dmg" download>/);
   assert.ok(readFileSync(join(out, 'install-mac-rc.sh'), 'utf8').includes("PF_CHANNEL='release'"), 'the script downloads from the channel the envelope names');
   rmSync(dir, { recursive: true });
 });
@@ -236,8 +236,8 @@ test('home page: structure, concise copy (owner 12-03), secondary download detai
   assert.ok(!/https?:\/\/(?!dl\.polyforge|polyforge\.silgrid|github\.com\/silgrid\/polyforge(?:"|\/blob\/))/.test(index.replace(/xmlns="http:\/\/www\.w3\.org\/2000\/svg"/g, '')), 'no foreign URL');
   assert.ok(!/<script(?![^>]*src="\/copy\.js")/.test(index) && !/\son[a-z]+=/.test(index), 'no inline script or handler (CSP)');
   assert.ok(readFileSync(join(out, 'favicon.svg'), 'utf8').startsWith('<svg xmlns="http://www.w3.org/2000/svg"'));
-  assert.match(index, /<a class="button primary big" href="https:\/\/dl\.polyforge\.silgrid\.ai\/channels\/rc\/mac\/latest" download>/);
-  assert.equal(index.indexOf(' download>'), index.indexOf('mac/latest" download>') + 'mac/latest"'.length);
+  assert.match(index, /<a class="button primary big" href="https:\/\/dl\.polyforge\.silgrid\.ai\/channels\/rc\/mac\/latest\.dmg" download>/);
+  assert.equal(index.indexOf(' download>'), index.indexOf('mac/latest.dmg" download>') + 'mac/latest.dmg"'.length);
   for (const id of ['install-cmd', 'install-cmd-mac']) {
     assert.ok(index.includes(`<code id="${id}">curl -fsSL https://polyforge.silgrid.ai/install-mac.sh | sh</code>`) && index.includes(`data-copy="${id}"`), id);
   }
@@ -297,7 +297,7 @@ test('home page: structure, concise copy (owner 12-03), secondary download detai
   assert.ok(!dev.includes('<details open'), 'details start closed');
   assert.ok(details.mac.includes(mac.sha256) && !platformCards.mac.includes(mac.sha256), 'Mac sha256 inside details');
   assert.ok(details.android.includes(apk.sha256) && !platformCards.android.includes(apk.sha256), 'APK sha256 inside details');
-  assert.ok(platformCards.mac.includes(mac.version) && platformCards.mac.includes('344.1 MB') && platformCards.mac.includes('data-copy="install-cmd-mac"') && platformCards.mac.includes('mac/latest" download>'));
+  assert.ok(platformCards.mac.includes(mac.version) && platformCards.mac.includes('345.7 MB') && platformCards.mac.includes('data-copy="install-cmd-mac"') && platformCards.mac.includes('mac/latest.dmg" download>'));
   assert.ok(platformCards.android.includes('11.5 MB') && platformCards.android.includes('android/latest" download>'));
   rmSync(dir, { recursive: true });
   assert.ok(index.includes('href="/verify/"') && ['release', 'rc'].every(ch => index.includes(`id="ch-${ch}"`)) && !index.includes('stable'), 'verify link and channel switch kept');
@@ -343,7 +343,7 @@ test('「三种用法」 (owner 12-05): three mode cards, each with 「怎么开
 });
 
 test('no page says 工作站, 客户端, 宿主机 or Cell (the app pages\' banned words)', () => {
-  const { dir } = run({ dmg: { file: 'Polyforge-0.3.0-dev.25-arm64.dmg', size: 345678901, sha256: 'd3'.repeat(32) } }, { android: { minHost: '0.3.0-dev.26' } });
+  const { dir } = run({}, { android: { minHost: '0.3.0-dev.26' } });
   for (const name of ['index.html', 'verify/index.html', '404.html']) {
     const html = readFileSync(join(dir, 'out', name), 'utf8');
     for (const word of ['工作站', '客户端', '宿主机', 'Cell']) assert.ok(!html.includes(word), `${name} says ${word}`);
@@ -405,14 +405,14 @@ test('procedures are numbered steps, notes are one short line, facts are a key/v
   assert.ok(cards.iphone.includes('<p class="p-sub">用 Safari，不用装 Polyforge App</p>'), 'Tailscale is an app to install, Polyforge is not');
 
   const facts = Object.fromEntries(['mac', 'android'].map(id => [id, factList(cards[id].match(/<dl class="facts">([\s\S]*?)<\/dl>/)[1])]));
-  assert.deepEqual(Object.keys(facts.mac), ['签名', '发布', '固定地址', 'sha256']);
+  assert.deepEqual(Object.keys(facts.mac), ['签名', '发布', '固定地址', 'sha256', 'zip 地址', 'zip sha256']);
   assert.deepEqual(Object.keys(facts.android), ['文件', '版本', '发布', '固定地址', 'sha256'], 'no minHost in the envelope: no host line');
   assert.ok(!cards.android.includes('0.3.0-dev.26') && !cards.android.includes('主机需'), 'host requirement is not hardcoded');
-  assert.ok(facts.mac.签名.includes('ad-hoc') && facts.mac.发布 === '2026-12-02' && facts.mac.固定地址.startsWith('<code>https://dl.polyforge.silgrid.ai/channels/rc/mac/latest</code>'));
+  assert.ok(facts.mac.签名.includes('ad-hoc') && facts.mac.发布 === '2026-12-02' && facts.mac.固定地址.startsWith('<code>https://dl.polyforge.silgrid.ai/channels/rc/mac/latest.dmg</code>'));
   assert.ok(facts.android.文件 === `<code>${apk.file}</code>` && facts.android.版本.includes(`versionCode ${apk.versionCode}`) && facts.android.版本.includes(apk.version));
   assert.ok(facts.android.固定地址.startsWith('<code>https://dl.polyforge.silgrid.ai/channels/rc/android/latest</code>'));
-  for (const [id, sha] of [['mac', mac.sha256], ['android', apk.sha256]]) {
-    assert.equal(facts[id].sha256, `<code id="sha-${id}">${sha}</code> <button type="button" class="copy" data-copy="sha-${id}" aria-live="polite">复制</button>`);
+  for (const [card, id, sha] of [['mac', 'mac-dmg', mac.dmg.sha256], ['android', 'android', apk.sha256]]) {
+    assert.equal(facts[card].sha256, `<code id="sha-${id}">${sha}</code> <button type="button" class="copy" data-copy="sha-${id}" aria-live="polite">复制</button>`);
   }
   rmSync(dir, { recursive: true });
 
@@ -507,11 +507,11 @@ test('Android 「主机需 … 或更新」 comes from the optional minHost of t
   for (const minHost of ['', 'dev.26', '0.3.0-dev.26<b>', 26, null]) rejects(/android payload: bad minHost/, {}, { android: { minHost } });
 });
 
-test('Mac DMG (owner 12-03): with the envelope\'s optional dmg the DMG is the main download, the zip one link away', () => {
-  const dmg = { file: 'Polyforge-0.3.0-dev.25-arm64.dmg', size: 345678901, sha256: 'd3'.repeat(32) };
+test('Mac DMG (owner 12-03): the DMG is the main download, the zip one link away', () => {
   const mac = macPayload();
+  const { dmg } = mac;
   const dl = 'https://dl.polyforge.silgrid.ai/channels/rc/mac';
-  const { dir } = run({ dmg });
+  const { dir } = run();
   const index = readFileSync(join(dir, 'out', 'index.html'), 'utf8');
   assert.match(index, /<a class="button primary big" href="https:\/\/dl\.polyforge\.silgrid\.ai\/channels\/rc\/mac\/latest\.dmg" download>/);
   assert.equal(index.indexOf(' download>'), index.indexOf('mac/latest.dmg" download>') + 'mac/latest.dmg"'.length);
@@ -536,12 +536,12 @@ test('Mac DMG (owner 12-03): with the envelope\'s optional dmg the DMG is the ma
   assert.ok(verify.includes(`shasum -a 256 ${dmg.file}\n# 应当输出 ${dmg.sha256}`));
   rmSync(dir, { recursive: true });
 
-  const signed = run({ dmg, signing: 'developer-id' });
+  const signed = run({ signing: 'developer-id' });
   const signedCard = readFileSync(join(signed.dir, 'out', 'index.html'), 'utf8').split('id="mac"')[1].split('<details')[0];
   assert.deepEqual([...signedCard.matchAll(/<p class="note">([\s\S]*?)<\/p>/g)].map(m => m[1]).filter(n => !n.includes('zip')), ['打开后拖进「应用程序」']);
   rmSync(signed.dir, { recursive: true });
 
-  for (const bad of [null, 'x.dmg', {}, { ...dmg, file: 'Polyforge.zip' }, { ...dmg, file: '../x.dmg' }, { ...dmg, size: 0 }, { ...dmg, size: 2 ** 31 },
+  for (const bad of [undefined, null, 'x.dmg', {}, { ...dmg, file: 'Polyforge.zip' }, { ...dmg, file: '../x.dmg' }, { ...dmg, size: 0 }, { ...dmg, size: 2 ** 31 },
     { ...dmg, sha256: 'D3'.repeat(32) }, { ...dmg, extra: 1 }]) rejects(/payload: bad dmg/, { dmg: bad });
 });
 

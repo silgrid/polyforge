@@ -9,7 +9,6 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import test from 'node:test';
 import { currentOwner, isHostOpOwnerAlive } from '@polyforge/host';
 import { buildHostop } from '../build.mjs';
-import { linuxPlatform } from '../linux.ts';
 import {
   createSupervisedServices, hostStatus, liveSupervisor, logTail, parseEnvFile, probePort, readCurrentVersion,
   readSupervisor, serviceSpecs, startHost, stationIssueFromLog, systemPath,
@@ -383,22 +382,4 @@ test('hostStatus reports installation, service liveness, ports, logs and host op
   assert.deepEqual(empty, { v: 1, account: 'root', installed: false, current: null, hold: false, hostOp: null, supervisor: { running: false },
     services: { aihub: { running: false }, station: { running: false } }, logs: { supervisor: '', station: '', aihub: '' },
     ports: { page: { port: 30141, listening: false }, preview: { port: 30142, listening: false }, aihub: { port: 8420, listening: false } } });
-});
-test('lifecycle preflight and readdress refuse hosts with old service units', async t => {
-  const home = mkdtempSync(join(tmpdir(), 'hostop-legacy-units-'));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
-  const account = { name: 'fixture', uid: 1000, home };
-  const calls = [];
-  const cmd = async (file, args) => {
-    calls.push([file, ...args]);
-    return file === '/bin/sh' ? { code: 0, stdout: '', stderr: '' } : { code: 1, stdout: '', stderr: 'missing' };
-  };
-  const p = linuxPlatform(account, { id: 'op_old', kind: 'install' }, cmd);
-  await assert.rejects(p.preflight('', version), /hostop-legacy-units-present/);
-  assert.equal(calls[0][0], '/bin/sh');
-  assert.deepEqual(calls[0].slice(-2),
-    ['/etc/systemd/system/polyforge-station.service', '/etc/systemd/system/polyforge-aihub.service']);
-  assert.equal(calls[0].join(' ').includes('tailscale'), false);
-  const readdress = linuxPlatform(account, { id: 'op_old', kind: 'readdress' }, cmd);
-  await assert.rejects(readdress.readdressApply('box.example.com', false), /hostop-legacy-units-present/);
 });

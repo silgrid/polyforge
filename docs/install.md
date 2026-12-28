@@ -79,9 +79,8 @@ follow the [manual cutover](#moving-from-a-linux-container-host).
 
 1. Use a Linux machine with glibc 2.28 or newer and an SSH account (root or
    an ordinary account). No systemd and no sudo are needed. The desktop
-   preflight checks architecture, account, legacy systemd units, ports,
-   tools and free space. Provide `curl`, `tar`, `sha256sum`, `setsid`,
-   `nohup` and `openssl` (it signs the host's certificate), and install Git,
+   preflight checks architecture, account, ports, tools and free space.
+   Provide `curl`, `tar`, `sha256sum`, `setsid`, `nohup` and `openssl` (it signs the host's certificate), and install Git,
    system Python 3 and your harness prerequisites yourself. Bundled Node
    runs Polyforge; it is not an installer for your project or harness
    toolchain.
@@ -248,17 +247,7 @@ the registration does not stop pf from taking work for an existing mapping.
   a rolled-back, failed or cancelled operation deletes nothing. Every stop
   stops the supervisor and its services and every
   start launches them from the `current` symlink; there is no compatibility
-  path. The preflight refuses with `hostop-legacy-units-present` while
-  `/etc/systemd/system/polyforge-station.service` or
-  `/etc/systemd/system/polyforge-aihub.service` exists — remove the old
-  units first as described in the [upgrade notes](upgrade.md) (they
-  also cover `/etc/sudoers.d/polyforge` and
-  `polyforge-tailscale.service`). A host installed by an older release that
-  wrote systemd units (rc.5, or a development build of the Tailscale-based
-  install) therefore cannot upgrade in place: clean those files up and run
-  the install flow (**安装或修复**) on it once more; the host's
-  configuration, workspaces and built-in AIHub store are kept. See the
-  [upgrade notes](upgrade.md) for what changed.
+  path. See the [upgrade notes](upgrade.md) for what changed.
 - **Verification is part of the operation.** The supervisor's built-in
   AIHub and station services must stay up with no restart; the page, web
   login endpoint, local `pf` status and built-in AIHub must all be ready for

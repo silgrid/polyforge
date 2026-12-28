@@ -23,9 +23,11 @@ openssl pkey -in "$T/key.pem" -pubout -out "$T/pub.pem"
 mkdir -p "$T/mirror"
 head -c 2000 /dev/urandom > "$T/mac.zip"
 head -c 3000 /dev/urandom > "$T/linux.tar.gz"
+dmg=$T/Polyforge-0.3.0-dev.26-arm64.dmg
+head -c 3000 /dev/urandom > "$dmg"
 items() {   # items FILE: a mac-app and a linux-client item of 0.3.0-dev.26 on the test channel
-  jq -n --arg m "$T/mac.zip" --arg l "$T/linux.tar.gz" '{channel: "test", version: "0.3.0-dev.26", items: [
-    {kind: "mac-app", file: $m, name: "Polyforge-0.3.0-dev.26-arm64.zip", payload: {arch: "arm64", minMacOS: "14.0", signing: "adhoc"}},
+  jq -n --arg m "$T/mac.zip" --arg d "$dmg" --arg l "$T/linux.tar.gz" '{channel: "test", version: "0.3.0-dev.26", items: [
+    {kind: "mac-app", file: $m, dmg: $d, name: "Polyforge-0.3.0-dev.26-arm64.zip", payload: {arch: "arm64", minMacOS: "14.0", signing: "adhoc"}},
     {kind: "linux-client", arch: "amd64", file: $l, name: "Polyforge-0.3.0-dev.26-linux-amd64.tar.gz", payload: {security: false}}]}' > "$1"
 }
 build() {   # build OUT ITEMS [extra]
@@ -54,21 +56,17 @@ for kind in bundle-envelope base installer deps key; do
 done
 
 # The page offers the DMG at mac/latest.dmg; install-mac.sh keeps the zip.
-dmg=$T/Polyforge-0.3.0-dev.26-arm64.dmg
-head -c 3000 /dev/urandom > "$dmg"
-jq --arg d "$dmg" '(.items[] | select(.kind == "mac-app")) += {dmg: $d}' "$T/items.json" > "$T/items-dmg.json"
-ok 'mac-app 带 dmg：stage 成功' build "$T/o6" "$T/items-dmg.json" --site-builder "$APPS/site/build.mjs"
 ok 'DMG 与 zip 同在 mac/，payload 的 dmg 是它的 file、size、sha256；主页按钮指 latest.dmg，install-mac.sh 仍钉 zip' bash -c '
   d=$1/upload/files/dl/channels/test/mac; cmp "$2" "$d/Polyforge-0.3.0-dev.26-arm64.dmg" &&
   jq -e --arg s "$(sha256sum < "$2" | cut -c1-64)" --argjson n "$(stat -c %s "$2")" \
     ".dmg == {file: \"Polyforge-0.3.0-dev.26-arm64.dmg\", size: \$n, sha256: \$s} and .file == \"Polyforge-0.3.0-dev.26-arm64.zip\"" "$1/payloads/mac-manifest-0.3.0-dev.26.json" &&
   grep -q "/channels/test/mac/latest.dmg\" download>" "$1/upload/files/site/index.html" &&
-  grep -q "^PF_FILE=.Polyforge-0.3.0-dev.26-arm64.zip.$" "$1/upload/files/site/install-mac.sh"' _ "$T/o6" "$dmg"
+  grep -q "^PF_FILE=.Polyforge-0.3.0-dev.26-arm64.zip.$" "$1/upload/files/site/install-mac.sh"' _ "$T/o1" "$dmg"
 
 # The reading rule on the public channels: the rc section shows a newer release-channel mac app, and install-mac.sh is rc's.
 mkdir -p "$T/mirror-pub/dl/channels/release/mac"
 jq -cn '{schema:2,kind:"mac-app",channel:"release",version:"0.3.1",published:"2026-12-02T00:00:00Z",arch:"arm64",
-  file:"Polyforge-0.3.1-arm64.zip",size:1,sha256:("c"*64),minMacOS:"14.0",signing:"adhoc"}' > "$T/rel-payload.json"
+  file:"Polyforge-0.3.1-arm64.zip",size:1,sha256:("c"*64),dmg:{file:"Polyforge-0.3.1-arm64.dmg",size:1,sha256:("d"*64)},minMacOS:"14.0",signing:"adhoc"}' > "$T/rel-payload.json"
 node "$ENV" sign --name dev "$T/rel-payload.json" "$T/mirror-pub/dl/channels/release/mac/manifest.json" < "$T/key.pem" > /dev/null
 jq '.channel = "rc" | .version = "0.3.1-rc.1" | .items |= map(.name |= sub("0.3.0-dev.26"; "0.3.1-rc.1"))' "$T/items.json" > "$T/items-pub.json"
 ok '读取规则：rc 一栏取 rc 与更稳定的 release 里最新的 Mac 应用（这里是 release 的 0.3.1），Linux 客户端取本次 rc 的' bash -c '
@@ -77,7 +75,7 @@ ok '读取规则：rc 一栏取 rc 与更稳定的 release 里最新的 Mac 应�
   s=$4/upload/files/site
   jq -e ".key | startswith(\"dev-\")" "$4/upload/files/dl/channels/rc/mac/manifest.json" > /dev/null &&
   cmp "$s/install-mac.sh" "$s/install-mac-rc.sh" && grep -q "^PF_VERSION=.0.3.1.$" "$s/install-mac-rc.sh" && grep -q "^PF_CHANNEL=.release.$" "$s/install-mac-rc.sh" &&
-  grep -q "/channels/release/mac/latest\" download>" "$s/index.html" && grep -q "/channels/rc/linux-client/linux-amd64/latest\" download>" "$s/index.html"' \
+  grep -q "/channels/release/mac/latest.dmg\" download>" "$s/index.html" && grep -q "/channels/rc/linux-client/linux-amd64/latest\" download>" "$s/index.html"' \
   _ "$STAGE_MJS" "$T/items-pub.json" "$T/mirror-pub" "$T/o-pub" "$ENV" "$T/pub.pem" "$APPS/site/build.mjs" "$T/key.pem"
 mkdir -p "$T/mirror-empty"
 ok '读取规则：镜像目录是空的（404 跳过）→ rc 一栏用本次的，没有 release 的脚本' bash -c '
@@ -266,8 +264,8 @@ printf 'legacy2\n' > "$M/incoming/20261202T000005Z-test-legacy/files/site/old/le
 jq -n --arg s "$(printf 'legacy2\n' | sha256sum | cut -c1-64)" '{schema: 1, run: "20261202T000005Z-test-legacy", channel: "test",
   version: "0.3.0-dev.26", items: [{path: "site/old/legacy2.html", sha256: $s, size: 8}]}' > "$M/incoming/20261202T000005Z-test-legacy/PROMOTE.json"
 pfc_at "$M" promote 20261202T000005Z-test-legacy --confirm 0.3.0-dev.26 > /dev/null
-jq -n --arg m "$T/mac.zip" '{channel: "test", version: "0.3.0-dev.27", items: [
-  {kind: "mac-app", file: $m, name: "Polyforge-0.3.0-dev.27-arm64.zip", payload: {arch: "arm64", minMacOS: "14.0", signing: "adhoc"}}]}' > "$T/items-27.json"
+jq -n --arg m "$T/mac.zip" --arg d "$dmg" '{channel: "test", version: "0.3.0-dev.27", items: [
+  {kind: "mac-app", file: $m, dmg: $d, name: "Polyforge-0.3.0-dev.27-arm64.zip", payload: {arch: "arm64", minMacOS: "14.0", signing: "adhoc"}}]}' > "$T/items-27.json"
 ok 'build --site-builder：镜像目录里发布过、这次主页不再生成的 old/legacy2.html → remove（plan 的 site.remove 与 PROMOTE.json）' bash -c '
   node "$1" build --input "$2" --mirror "$3" --out "$4" --run 20261202T000006Z-test-0-3-0-dev-27 --envelope "$5" --key-name test \
     --public-key "$6" --published 2026-12-02T00:00:06Z --site-builder "$7" < "$8" &&

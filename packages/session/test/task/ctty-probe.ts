@@ -22,7 +22,7 @@ echo '{"type":"message_end","message":{"role":"assistant","content":[{"type":"te
   });
   const { result, err } = await r.run(new AbortController().signal, {
     candidate: parseCandidate('pi:m'), prompt: 'hi', maxTokens: 1000, workDir: dir, taskID: 'task_0123456789abcdef',
-    workItem: '', attempt: 1, scratchTaskDir: '', scratchRawDir: '', limits: {},
+    attempt: 1, scratchTaskDir: '', scratchRawDir: '', limits: {},
   });
   if (err) throw err;
   const stat = await readFile('/proc/self/stat', 'utf8');

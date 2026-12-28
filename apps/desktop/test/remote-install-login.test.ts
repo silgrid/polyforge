@@ -187,7 +187,6 @@ test('a connected session stays usable for poll and check on the same session', 
     if (script.includes("'ss' '-H' '-ltnp'")) return { stdout: '' };
     if (script.includes("'df' '-Pk'")) return { stdout: 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/a 9000000 1 8000000 0% /\n/dev/a 9000000 1 8000000 0% /\n' };
     if (script.includes('native-owner')) return { stdout: '0\n' };
-    if (script.includes('systemd')) return { code: 1 };
     return { code: 1 };
   } });
   const { core } = installer({ native: desktop });

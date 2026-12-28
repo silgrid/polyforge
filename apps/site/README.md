@@ -19,8 +19,8 @@ node site/build.mjs --mac-envelope <频道>=manifest-<版本>.json ... [--androi
 - 安装脚本地址：`<主页>/install-mac.sh` 是主频道的脚本，与 `<主页>/install-mac-<主频道>.sh` 字节相同；主频道按 rc、release 的顺序取第一个有 Mac 版的频道（发布工具的 `vm/lib/stage.mjs` 选定，`--primary` 传入）；`<主页>/install-mac-<频道>.sh`（`release`、`rc`）各钉该频道一栏的 mac 信封的版本、文件、大小、sha256、它所在的频道和同一把公钥。频道还没有 Mac 版时没有它的脚本（404）。Mac 应用按用户选的频道用 `curl -fsSL <主页>/install-mac-<频道>.sh | sh`。
 - 发布顺序：主页最后上线（plan v2 §4.4），所以脚本里钉的版本永远已经在 dl 上。
 
-- 下载按钮用固定地址 `<dl>/channels/<频道>/mac/latest`、`…/android/latest`；Mac 信封带 `dmg` 时（dev.28 起，owner 12-03），首屏「下载 Mac 版」和 Mac 卡主按钮改指 DMG 的固定地址 `…/mac/latest.dmg`，显示的大小是 DMG 的，zip 降为卡里一行「或下载 zip 包」（仍是 `…/mac/latest`），提示一行「打开后拖进「应用程序」」（ad-hoc 时接「首次被拦：按住 Control 点按 → 「打开」」），「详细信息」里先列 DMG 的固定地址和 sha256、再列 zip 的，`/verify/` 多列 DMG 的带版本链接、大小、sha256 和 `shasum` 核对命令；`install-mac.sh` 仍钉 zip。固定地址由下载站 302 到频道上线签名清单当前指向的带版本文件（`latest.dmg` 指向清单 `dmg.file`，见 R/vm/PROVISION.md「Stable "latest" URLs」）；按钮文字、版本、大小、sha256 仍取自信封，固定地址和 sha256 在「详细信息」里。`/verify/` 页仍链接带版本的文件（它校验的就是那一个文件）。
-- 下载区按频道切换：正式版 `release`、预览版 `rc`（纯 CSS 单选框，默认选中主频道）。主频道一栏是完整的平台网格（Mac 应用 + `install-mac.sh` 命令；Linux 卡；给了它的 android 信封时再列 Android APK，否则显示「Android 版尚未发布」）；其他频道有 mac 信封时是一张精简的 Mac 卡（版本、大小、`install-mac-<频道>.sh` 命令、`…/mac/latest.dmg`（或 `latest`）按钮）、Linux 卡和可选的 Android 卡（`…/android/latest`），没有时显示「<频道>尚未发布，可先使用预览版」。
+- 下载按钮用固定地址：首屏「下载 Mac 版」和 Mac 卡主按钮是 DMG 的 `<dl>/channels/<频道>/mac/latest.dmg`，显示的大小是 DMG 的，Android 是 `…/android/latest`；zip 是卡里一行「或下载 zip 包」（仍是 `…/mac/latest`），提示一行「打开后拖进「应用程序」」（ad-hoc 时接「首次被拦：按住 Control 点按 → 「打开」」），「详细信息」里先列 DMG 的固定地址和 sha256、再列 zip 的，`/verify/` 多列 DMG 的带版本链接、大小、sha256 和 `shasum` 核对命令；`install-mac.sh` 仍钉 zip。固定地址由下载站 302 到频道上线签名清单当前指向的带版本文件（`latest.dmg` 指向清单 `dmg.file`，见 R/vm/PROVISION.md「Stable "latest" URLs」）；按钮文字、版本、大小、sha256 仍取自信封，固定地址和 sha256 在「详细信息」里。`/verify/` 页仍链接带版本的文件（它校验的就是那一个文件）。
+- 下载区按频道切换：正式版 `release`、预览版 `rc`（纯 CSS 单选框，默认选中主频道）。主频道一栏是完整的平台网格（Mac 应用 + `install-mac.sh` 命令；Linux 卡；给了它的 android 信封时再列 Android APK，否则显示「Android 版尚未发布」）；其他频道有 mac 信封时是一张精简的 Mac 卡（版本、大小、`install-mac-<频道>.sh` 命令、`…/mac/latest.dmg` 按钮）、Linux 卡和可选的 Android 卡（`…/android/latest`），没有时显示「<频道>尚未发布，可先使用预览版」。
 
 ### 依赖的信封字段（`mac/manifest-<版本>.json`）
 
@@ -38,7 +38,7 @@ node site/build.mjs --mac-envelope <频道>=manifest-<版本>.json ... [--androi
 | `sha256` | 64 位小写十六进制 |
 | `minMacOS` | 如 `"14.0"` |
 | `signing` | `"adhoc"` 或 `"developer-id"`（决定页面上的首次打开说明） |
-| `dmg` | 可选：同一个 app 的 DMG，恰好 `file`（`[A-Za-z0-9][A-Za-z0-9._+-]*.dmg`，与 zip 同在 `<dl>/channels/<频道>/mac/`）、`size`（正整数，≤ 1 GiB）、`sha256` 三项。dev.27 及以前的信封没有它，页面只给 zip |
+| `dmg` | 同一个 app 的 DMG，恰好 `file`（`[A-Za-z0-9][A-Za-z0-9._+-]*.dmg`，与 zip 同在 `<dl>/channels/<频道>/mac/`）、`size`（正整数，≤ 1 GiB）、`sha256` 三项 |
 
 ### Android 信封字段（`android/manifest-<版本>.json`，可选）
 

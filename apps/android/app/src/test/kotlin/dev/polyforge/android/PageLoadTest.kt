@@ -12,11 +12,9 @@ class PageLoadTest {
     private val load = PageLoad({ t })
     private fun pass(ms: Long) { t += ms }
 
-    private val ready = PageLoad.Marker(boot = "ready", fatal = null, message = null, guard = true, root = true, complete = true)
-    private val loading = PageLoad.Marker(boot = null, fatal = null, message = null, guard = true, root = true, complete = false)
-    private val loaded = PageLoad.Marker(boot = null, fatal = null, message = null, guard = true, root = true, complete = true)
-    private val dev26 = PageLoad.Marker(boot = null, fatal = null, message = null, guard = false, root = true, complete = true)
-    private val errorPage = PageLoad.Marker(boot = null, fatal = null, message = null, guard = false, root = false, complete = true)
+    private val ready = PageLoad.Marker(boot = "ready", fatal = null, message = null, complete = true)
+    private val loading = PageLoad.Marker(boot = null, fatal = null, message = null, complete = false)
+    private val loaded = PageLoad.Marker(boot = null, fatal = null, message = null, complete = true)
 
     private fun openTailnet(gen: Int = 1) {
         load.begin(listOf(PageLoad.Step.TAILNET, PageLoad.Step.LOGIN, PageLoad.Step.DOWNLOAD, PageLoad.Step.START))
@@ -99,17 +97,6 @@ class PageLoadTest {
         assertNull(load.view())
     }
 
-    @Test fun aPageWithoutTheBootGuardIsReadyAtItsLoadEvent() {
-        openTailnet()
-        assertEquals(PageLoad.Outcome.Loading, load.marker(1, dev26.copy(complete = false)))
-        assertEquals(PageLoad.Outcome.Ready, load.marker(1, dev26))
-    }
-
-    @Test fun anErrorPageIsNotAnOldPage() {
-        openTailnet()
-        assertEquals(PageLoad.Outcome.Loading, load.marker(1, errorPage))
-    }
-
     @Test fun theFatalMarkerFailsWithItsCodeAndKeepsThePage() {
         openTailnet()
         val f = load.marker(1, loaded.copy(fatal = "asset-load", message = "无法加载 https://h.ts.net/app/assets/index-x.js")) as PageLoad.Outcome.Failed
@@ -122,7 +109,7 @@ class PageLoadTest {
         openTailnet()
         pass(95_000); load.bytes(6_500_000)
         load.navigation(2) // a reload: the old document is still there until the new one exists
-        assertEquals(PageLoad.Outcome.Loading, load.marker(2, dev26))
+        assertEquals(PageLoad.Outcome.Loading, load.marker(2, ready))
         assertEquals(PageLoad.Outcome.Loading, load.marker(1, ready))
         pass(56); load.document(2)
         assertEquals(PageLoad.Outcome.Loading, load.marker(1, ready))
@@ -212,9 +199,9 @@ class PageLoadTest {
     }
 
     @Test fun theProbeResultParses() {
-        val m = PageLoad.Marker.parse("""{"boot":null,"fatal":"asset-load","message":"无法加载 x.js","guard":true,"root":true,"complete":false}""")
-        assertEquals(PageLoad.Marker(null, "asset-load", "无法加载 x.js", guard = true, root = true, complete = false), m)
-        assertEquals("ready", PageLoad.Marker.parse("""{"boot":"ready","fatal":null,"message":null,"guard":true,"root":true,"complete":true}""")!!.boot)
+        val m = PageLoad.Marker.parse("""{"boot":null,"fatal":"asset-load","message":"无法加载 x.js","complete":false}""")
+        assertEquals(PageLoad.Marker(null, "asset-load", "无法加载 x.js", complete = false), m)
+        assertEquals("ready", PageLoad.Marker.parse("""{"boot":"ready","fatal":null,"message":null,"complete":true}""")!!.boot)
         assertNull(PageLoad.Marker.parse("null"))
         assertNull(PageLoad.Marker.parse(null))
     }

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { isPathSegment, pathUnder, sameProcess } from '../common.ts';
 import type { SubagentRecord } from './runtime.ts';
 
-/** What an ended subagent left on disk (PROTOCOL.md §3, §9). A v1 foreground run has a session file and no `agent.json`. */
+/** What an ended subagent left on disk (PROTOCOL.md §3, §9). */
 
 /** The message is for the model. */
 export class AgentLookupError extends Error {
@@ -29,16 +29,11 @@ export function effectiveStatus(value: SubagentRecord): SubagentRecord['status']
   return value.status === 'running' && !sameProcess(value.childPid, value.childStart) ? 'interrupted' : value.status;
 }
 
-/** Throws an AgentLookupError; `unrecorded` is a v1 foreground run, `foreign` another session's agent. */
+/** Throws an AgentLookupError; `foreign` is another session's agent. */
 export function lookupAgent(agentsDir: string, sessionId: string, agentId: unknown, tool: string): SubagentRecord {
   if (!isPathSegment(agentId)) throw new AgentLookupError('invalid', `${tool}: ${JSON.stringify(agentId)} is not an agent id.`);
   const value = readAgentRecord(agentsDir, sessionId, agentId);
   if (value) return value;
-  let own = false;
-  try { own = existsSync(pathUnder(agentsDir, sessionId, agentId)); } catch { own = false; }
-  if (own) {
-    throw new AgentLookupError('unrecorded', `${tool}: agent ${agentId} has no record (it ran before this version kept one for every agent) and cannot be used here.`);
-  }
   if (ownedElsewhere(agentsDir, sessionId, agentId)) {
     throw new AgentLookupError('foreign', `${tool}: agent ${agentId} belongs to another session; only the session that started an agent can use it.`);
   }

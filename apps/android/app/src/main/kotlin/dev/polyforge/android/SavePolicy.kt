@@ -52,45 +52,6 @@ object SaveNames {
     }
 }
 
-/**
- * An older host page's <a download> of a data: URL is decoded here: the page cannot fetch one (its Content-Security-Policy
- * allows connect-src 'self' only, which is also why a blob: one cannot be saved).
- */
-object DataUrls {
-    /** The type is '' when the URL names none; null for anything that is not a well-formed data: URL. */
-    fun decode(url: String): Pair<String, ByteArray>? {
-        if (!url.regionMatches(0, "data:", 0, 5, ignoreCase = true)) return null
-        val comma = url.indexOf(',')
-        if (comma < 0) return null
-        val meta = url.substring(5, comma)
-        val body = url.substring(comma + 1)
-        val base64 = meta.endsWith(";base64", ignoreCase = true)
-        val mime = meta.substringBefore(';').trim().lowercase()
-        val bytes = try {
-            if (base64) java.util.Base64.getDecoder().decode(String(percentDecode(body), Charsets.ISO_8859_1).filterNot { it == ' ' || it == '\n' || it == '\r' || it == '\t' }) else percentDecode(body)
-        } catch (_: IllegalArgumentException) { return null }
-        return mime to bytes
-    }
-
-    /** A '+' stays a '+', unlike a form's encoding. */
-    private fun percentDecode(s: String): ByteArray {
-        val out = java.io.ByteArrayOutputStream()
-        var i = 0
-        while (i < s.length) {
-            val c = s[i]
-            if (c == '%') {
-                if (i + 3 > s.length) throw IllegalArgumentException("bad escape")
-                val hex = s.substring(i + 1, i + 3).toIntOrNull(16) ?: throw IllegalArgumentException("bad escape")
-                out.write(hex); i += 3
-            } else {
-                val end = if (Character.isHighSurrogate(c) && i + 1 < s.length) i + 2 else i + 1
-                out.write(s.substring(i, end).toByteArray(Charsets.UTF_8)); i = end
-            }
-        }
-        return out.toByteArray()
-    }
-}
-
 /** The clipboard is read only within WINDOW_MS of the user's last touch on the page (the tap on 「粘贴」 that made it ask). */
 object ClipboardGate {
     const val WINDOW_MS = 1_500L

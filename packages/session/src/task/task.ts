@@ -65,8 +65,6 @@ export interface Spec {
   caller_id?: string;
   /** the spawn-time display-name snapshot of caller_id ("" reads as ReporterMachine) */
   reporter?: string;
-  /** the work item an earlier release's analysis task analyzed; its stored record still names it ("" = an ordinary task) */
-  analysis_of?: string;
   /** Display metadata, independent of the prompt given to the task. */
   title?: string;
 }
@@ -78,7 +76,6 @@ export const Spec: GoType<Spec> = go.struct('task.Spec', () => [
   go.field('max_tokens', go.int),
   go.field('caller_id', go.string, 'omitempty'),
   go.field('reporter', go.string, 'omitempty'),
-  go.field('analysis_of', go.string, 'omitempty'),
   go.field('title', go.string, 'omitempty'),
 ]);
 

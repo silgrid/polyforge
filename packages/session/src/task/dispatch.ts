@@ -52,8 +52,6 @@ export interface RunSpec {
   maxTokens: number;
   workDir: string;
   taskID: string;
-  /** the work item the task serves (Spec.analysis_of), "" for none: the token's claims.wi */
-  workItem: string;
   /** the attempt's ordinal within the task (1 = the first candidate): the token's claims.spawnN */
   attempt: number;
   /** the task's scratch directories (PF_SCRATCH_DIR / PF_SCRATCH_RAW_DIR); "" = none wired */
@@ -271,15 +269,15 @@ export class ExecRunner implements Runner {
     }
     if (signal.aborted) return { result: noResult(), err: new PfError('', 'context canceled') };
     const o = this.options;
-    // one token per attempt: claims.step = the task id, claims.wi = the work item it serves
-    const dispatchSecret = o.tokens.mint({ cell: o.hub, wi: spec.workItem, step: spec.taskID, round: 0, spawnN: spec.attempt, kind: 'task' });
+    // one token per attempt: claims.step = the task id, no work item
+    const dispatchSecret = o.tokens.mint({ cell: o.hub, wi: '', step: spec.taskID, round: 0, spawnN: spec.attempt, kind: 'task' });
     try {
       const cmd = await this.command(spec, dispatchSecret);
       return await runTask(signal, spec, cmd, progress, o.classify);
     } catch (err) {
       return { result: noResult(), err: err instanceof Error ? err : new Error(String(err)) };
     } finally {
-      o.tokens.revokeDispatch(spec.workItem, spec.taskID, spec.attempt);
+      o.tokens.revokeDispatch('', spec.taskID, spec.attempt);
     }
   }
 }

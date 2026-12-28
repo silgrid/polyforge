@@ -57,7 +57,6 @@ declare global {
     __saves: { url?: string; type?: string; size?: number; text?: string; sha?: string; name: string; mime: string }[];
     __saveAnswer: unknown;
     __native: unknown[];
-    __polyforgeAndroidSave?: (url: string, name: string, mime: string) => void;
   }
 }
 /** The phone apps' file members as the shims install them. */
@@ -181,22 +180,12 @@ test('the Android app\'s shim streams a file as a header, ArrayBuffer chunks and
     expect(refused[2]).toMatchObject({ status: 404, message: '主机拒绝了下载（HTTP 404）。' });
     expect(await transfers(page)).toEqual([]);
 
-    // The DownloadListener's way back in is hidden from the page's own keys.
     expect(await page.evaluate(() => (window as unknown as AppWindow).polyforgeClient.share({ text: '你好，世界' }))).toEqual({ ok: true });
     const shared = await transfers(page);
     expect(shared[0]).toMatchObject({ t: 'share', text: true, mime: 'text/plain' });
     expect(joined(shared).toString('utf8')).toBe('你好，世界');
     expect(await page.evaluate(() => (window as unknown as AppWindow).polyforgeClient.readClipboard())).toEqual({ text: '剪贴板里的字', truncated: false });
     expect((await native(page)).at(-1)).toMatchObject({ t: 'call', method: 'clipboard' });
-    await page.evaluate(() => { window.__native.length = 0; });
-    expect(await page.evaluate(() => Object.keys(window).includes('__polyforgeAndroidSave'))).toBe(false);
-    // An <a download> of a host route reaches the page through the DownloadListener and is read the same way.
-    await page.evaluate(() => window.__polyforgeAndroidSave!(`${location.origin}/api/sessions/seed-pi/file-download?path=big.bin`, '', ''));
-    await expect.poll(async () => (await transfers(page)).at(-1)?.t).toBe('end');
-    const fallback = await transfers(page);
-    expect(fallback[0]).toMatchObject({ t: 'save', name: 'big.bin', mime: 'application/octet-stream', fallback: true });
-    expect(sha(joined(fallback))).toBe(sha(big));
-
     await page.evaluate(() => { window.__native.length = 0; });
     const hosts = await page.evaluate(async () => {
       const app = (window as unknown as AppWindow).polyforgeClient;

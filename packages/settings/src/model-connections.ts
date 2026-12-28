@@ -37,7 +37,7 @@ export type ModelConnection = ModelConnectionRef & {
   models: ConnectionModel[];
 };
 
-type Marker = { name: string; address: string; modelId?: string };
+type Marker = { name: string; address: string };
 export type NativeFile = { path: string; target: string; version: string; value: Data };
 /** `key`: the saved literal key, for the host's own requests to the gateway; never returned. */
 type SavedConnection = { harness: ModelConnectionHarness; protocol: ModelConnectionProtocol; id: string; marker: Marker; ready: boolean;
@@ -205,9 +205,8 @@ function marker(value: unknown): Marker | undefined {
   const data = record(value);
   const name = text(data?.name, 60);
   const address = text(data?.address, 1024);
-  const model = text(data?.modelId, 160);
   if (!name || !address) return;
-  return { name, address, ...(model ? { modelId: model } : {}) };
+  return { name, address };
 }
 
 function validModelId(value: unknown): value is string {
@@ -215,10 +214,7 @@ function validModelId(value: unknown): value is string {
 }
 
 function piModelIds(value: unknown): string[] | undefined {
-  const data = record(value);
-  // dev.22 and earlier write and read a single `modelId`; reading it keeps their connections across a rollback. Delete
-  // with a one-time marker migration once rolling back to them is past the supported horizon.
-  const ids = data && Object.hasOwn(data, 'modelIds') ? data.modelIds : [data?.modelId];
+  const ids = record(value)?.modelIds;
   if (Array.isArray(ids) && ids.every(validModelId) && new Set(ids).size === ids.length) return ids;
 }
 
@@ -538,12 +534,11 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, ready, 
   function claudeRows(file: NativeFile): SavedConnection[] {
     const env = configObject(file.value, 'env');
     const saved = marker(file.value[markerKey]);
-    if (!saved || !safeAddress(saved.address) || exposesKey([saved.name, saved.address, saved.modelId], env[tokenName])) return [];
+    if (!saved || !safeAddress(saved.address) || exposesKey([saved.name, saved.address], env[tokenName])) return [];
     const hasApiKey = typeof env[tokenName] === 'string' && !!env[tokenName];
     const key = literalKey(env[tokenName]);
     const ready = gatewayKey(file.value, saved) !== undefined;
-    const models = saved.modelId ? [{ id: saved.modelId, name: saved.modelId, enabled: true }] : [];
-    return [{ harness: 'claude', protocol: anthropic, id: claudeId, marker: saved, hasApiKey, ...(key ? { key } : {}), ready, models,
+    return [{ harness: 'claude', protocol: anthropic, id: claudeId, marker: saved, hasApiKey, ...(key ? { key } : {}), ready, models: [],
       disabled: [], file }];
   }
 
@@ -814,8 +809,8 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, ready, 
       const display = [auth.name, auth.address, ...modelIds, ...disabled.map(model => model.id as string)];
       if (exposesKey(display, current?.apiKey) || exposesKey(display, apiKey)) throw invalid('显示字段不能包含 API Key。');
       const authFields = authWrite ? { name, baseUrl: address, api: protocol, apiKey: apiKey ?? current?.apiKey } : {};
-      // The single-model field is replaced by modelIds; unrelated marker fields stay.
-      const { modelId: _legacy, disabledModels: _parked, ...extra } = record(current?.[markerKey]) ?? {};
+      // Unrelated marker fields stay.
+      const { disabledModels: _parked, ...extra } = record(current?.[markerKey]) ?? {};
       providers[key] = { ...current, ...authFields, models, [markerKey]: { ...extra, name: auth.name, address: auth.address, modelIds,
         ...(disabled.length ? { disabledModels: disabled } : {}) } };
       file.value.providers = providers;

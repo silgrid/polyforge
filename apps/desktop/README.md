@@ -1,6 +1,6 @@
 # Polyforge Client v0.3.0
 
-Electron 安装包提供窗口和启动页：启动页列出本机（Mac 原生本机主机运行时）和已保存的远程主机，也可「连接已有主机」，详见下文「远程主机」。本机主机行始终在（未安装、已装未跑、正在运行分别给「安装」「启动」「打开」）；旧 tailnet 地址的远程主机条目标「旧版主机，需要迁移」，只能删除此条目，不能打开。主机在 `/app/` 提供 React 界面，界面和 Pi Web 的 API 共用同一个源（HTTPS 或普通 HTTP）。主机更新界面后，在 Electron 内按 `⌘R`（Linux 按 `Ctrl+R`）刷新即可。
+Electron 安装包提供窗口和启动页：启动页列出本机（Mac 原生本机主机运行时）和已保存的远程主机，也可「连接已有主机」，详见下文「远程主机」。本机主机行始终在（未安装、已装未跑、正在运行分别给「安装」「启动」「打开」）。主机在 `/app/` 提供 React 界面，界面和 Pi Web 的 API 共用同一个源（HTTPS 或普通 HTTP）。主机更新界面后，在 Electron 内按 `⌘R`（Linux 按 `Ctrl+R`）刷新即可。
 
 界面状态（主题、使用偏好、窗格与标签、侧栏宽度与开合、侧栏会话过滤、文件树展开、文件标签、数据视图的工作空间，AIHub 页所选的 AIHub、子页和视角）保存在主机的 `/api/client-state`，登录后载入，改动后自动保存；浏览器存储不保存这些状态，所以 Mac 版的内存会话在应用重启后也能恢复。登录前界面使用默认值。
 
@@ -73,7 +73,7 @@ sudo install -m 644 "$app_root/$version/polyforge-client.apparmor" /etc/apparmor
 
 两个入口共用原生对话框和主进程安装流程。首装桥只接受当前显示的本地启动器的顶层 frame；主机页不能借用这个桥，仍走其现有的来源及可见性门禁。浏览器和步骤 agent 无此入口。启动器限于公钥登录、预检、安装、进度和 HTTPS 打开，不发起升级、回滚、卸载或强制操作。SSH 私钥和读取的主机密钥都留在主进程；进度使用同一脱敏投影，不返回远端原始输出。
 
-普通账户（非 root）安装和卸载都不需要 sudo：界面没有 sudo 密码输入框，也不写 sudoers、systemd unit 或 root-setup 程序。首装以安装账户取包：主机包下载/校验/解包由服务器脱离 SSH 运行（`setsid -f nohup`，脚本持 `releases/.dl/<版本>.lock` 的 `flock -n`，进度与退出码写 `.dl/<版本>.status`，下载 `curl --max-time 600`），包落在安装目录的 `releases/.dl/<版本>.tar` 并 `sha256sum -c`（普通账户在 `~/.local/lib/polyforge`，root 在 `/opt/polyforge`），解包到 `releases/<版本>/`；客户端用短命令轮询状态，锁被占或已有终态结果时只读取不重下，失败后下次点击清状态重起。随后以该账户脱离 SSH 会话启动 `hostop install`，由 `<安装>/current` 指向的版本拉起看管进程（`hostop supervise`）。预检发现旧的 `/etc/systemd/system/polyforge-station.service` 或 `polyforge-aihub.service` 时失败并提示先按升级说明清理。安装失败时不启动操作；再点「安装或修复」会复用已准备的包。
+普通账户（非 root）安装和卸载都不需要 sudo：界面没有 sudo 密码输入框，也不写 sudoers、systemd unit 或 root-setup 程序。首装以安装账户取包：主机包下载/校验/解包由服务器脱离 SSH 运行（`setsid -f nohup`，脚本持 `releases/.dl/<版本>.lock` 的 `flock -n`，进度与退出码写 `.dl/<版本>.status`，下载 `curl --max-time 600`），包落在安装目录的 `releases/.dl/<版本>.tar` 并 `sha256sum -c`（普通账户在 `~/.local/lib/polyforge`，root 在 `/opt/polyforge`），解包到 `releases/<版本>/`；客户端用短命令轮询状态，锁被占或已有终态结果时只读取不重下，失败后下次点击清状态重起。随后以该账户脱离 SSH 会话启动 `hostop install`，由 `<安装>/current` 指向的版本拉起看管进程（`hostop supervise`）。安装失败时不启动操作；再点「安装或修复」会复用已准备的包。
 
 普通账户升级、回滚和 root 一样：预检列出比当前版本新的开发包和频道版本，有上一版快照时可选择回滚，确认后以本账户启动，不需要 sudo；每次停服务结束看管进程，启动从 `current` 拉起看管进程。中途断线后，重新连接时客户端发现主机操作进程已不在，就原样重跑记录的命令（加 `--resume`），由主机端决定是否继续；同一步连续中断 3 次后停下。
 
