@@ -1,42 +1,5 @@
 package test
 
-// w236 (root-cause lane, step "repro"): the doctor
-// `aihub projects` + `auth` rows fail with the README flow's own machine
-// key.
-//
-// The reported operator sequence (the README's single-machine flow,
-// reproduced against the REAL binaries — aihub as a process on a free
-// loopback port, the pf CLI as the real binary; no daemon needed, the
-// reported rows do not touch it):
-//
-//   - the flow creates a machine identity — `pf users create
-//     --display-name smoke-machine --user-type machine`, no --role —
-//     whose global role is the CLI default writer, mints its API key
-//     (the daemon's and the single-machine install's credential:
-//     the machine key is the default hub's key) and
-//     grants it the maintainer role on the project (the README's own
-//     grant: the heartbeat's first-registration gate admits an admin or
-//     a project maintainer);
-//   - everything the flow itself does with that credential succeeds:
-//     the machine registers (heartbeat) and the queue's project read —
-//     the daemon's ready-queue fetch — answers 200 for it;
-//   - and the flow's own health judgement — `pf doctor`, which the
-//     README names for every step of the flow ("pf doctor at any
-//     point") and install.sh runs at its end — fails exactly the two
-//     rows that judge the aihub credential: `aihub projects`
-//     ("project ... : AUTH-403: admin role required") and `auth`
-//     ("aihub rejected the credential with a 401/403 answer — fix the
-//     api key"). Observed on Linux (the report notes the failure is not
-//     darwin-specific).
-//
-// The scenario asserts the contract the goal names: with the flow's own
-// machine credential (global role writer, maintainer of the mapped
-// project), doctor's `aihub projects` and `auth` rows must PASS. It
-// fails today at exactly the reported point — both rows answer the
-// AUTH-403 the report describes — and passes once the check's project
-// read does not require the global admin role (a non-admin project
-// read, or project-scoped auth on the endpoint).
-
 import (
 	"encoding/json"
 	"os"
@@ -48,16 +11,12 @@ import (
 	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 )
 
-// TestDoctorProjectsWithTheMachineKey is the mechanical repro: the
-// README flow's credential shape against the real pf doctor's --json
-// face. The two reported rows are the assertion; unrelated rows (the
-// daemon socket row — no daemon in this scenario) are not.
+// The README's flow leaves a machine key: global role writer, maintainer of the project. Doctor must pass with
+// it, so its project read must not require the global admin role.
 func TestDoctorProjectsWithTheMachineKey(t *testing.T) {
 	inst := newV1Install(t)
 
-	// The flow's machine identity: `pf users create --display-name
-	// smoke-machine --user-type machine` (no --role) mints a machine
-	// user whose global role is the CLI default writer.
+	// The user `pf users create --user-type machine` makes: without --role its global role is writer.
 	raw, err := inst.client.CreateUser(aihubclient.UserCreateRequest{
 		DisplayName: "smoke-machine",
 		UserType:    "machine",
@@ -76,8 +35,6 @@ func TestDoctorProjectsWithTheMachineKey(t *testing.T) {
 		t.Fatalf("w236 premise: the flow's machine user must carry the CLI default writer role (no --role in the flow); got %q", user.Role)
 	}
 
-	// The machine key — the daemon's / the single-machine install's
-	// credential (`api-keys create --user <id>`; plaintext shown once).
 	raw, err = inst.client.CreateApiKey(aihubclient.ApiKeyCreateRequest{UserID: user.ID})
 	if err != nil {
 		t.Fatalf("mint the machine key: %v", err)
@@ -89,37 +46,24 @@ func TestDoctorProjectsWithTheMachineKey(t *testing.T) {
 		t.Fatalf("machine key answer: %v (%s)", err, raw)
 	}
 
-	// The flow's own grant: the machine user becomes maintainer of the
-	// project (`projects members add <project> --user <id> --role
-	// maintainer`) — without it the daemon's heartbeat could never
-	// register this machine.
+	// Only an admin or a project maintainer may register a machine, so the README's flow makes this grant.
 	members := []aihubclient.ProjectMember{{UserID: user.ID, Role: "maintainer"}}
 	if _, err := inst.client.PatchProject(v1Project, aihubclient.ProjectPatchRequest{Members: &members}); err != nil {
 		t.Fatalf("grant the machine user the maintainer role on %s: %v", v1Project, err)
 	}
 
-	// The credential is the flow's own working one: the queue's project
-	// read (the daemon's ready-queue fetch) answers with the machine
-	// key. If this ever fails, the setup — not the doctor row — is
-	// broken, and the two rows below would fail for the wrong reason.
+	// If this read fails, the setup is broken and the two rows below would fail for the wrong reason.
 	machine := aihubclient.New(inst.url, key.Plain)
 	if _, err := machine.ReadyQueueRaw(v1Project); err != nil {
 		t.Fatalf("the machine key must read %s's ready queue (the daemon's own fetch): %v", v1Project, err)
 	}
 
-	// The single-machine install's config: the MACHINE key carries the
-	// connection (install.sh writes api_key = "<machine key>"), the
-	// [workspace] mapping names the project, and the socket points at a
-	// scratch path — no daemon runs in this scenario, so that row
-	// reports and is not asserted.
 	home := t.TempDir()
 	ws := filepath.Join(home, "polyforge-workspace")
 	if err := os.MkdirAll(ws, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// Every Hub read of the doctor goes through the daemon's data-plane
-	// proxy over the Cell's connection — here the machine key — so a
-	// daemon runs over this config.
+	// Doctor reads the hub through the station's proxy on the Cell's connection, here the machine key.
 	cfg := fixtureConfigPath(home)
 	d := w113NewDaemon(t, inst, w113DOptConfig(cfg), w113DOptHome(home))
 	hub := fixtureHub(inst.url, key.Plain)
@@ -129,11 +73,7 @@ func TestDoctorProjectsWithTheMachineKey(t *testing.T) {
 	d.start()
 	defer d.stop()
 
-	// The flow's own health judgement: the real pf doctor, --json face,
-	// on a clean machine env (no PF_* overrides — the config file's
-	// machine key rules). The exit code is not the assertion (the
-	// daemon socket row fails with no daemon); the two reported rows
-	// are.
+	// The exit code is not judged: other rows may fail on this scratch machine.
 	var out, errb strings.Builder
 	c := exec.Command(inst.pfPath, "--json", "--config", cfg, "doctor")
 	c.Env = w236DoctorEnv(home, os.Getenv("PATH"))
@@ -161,13 +101,11 @@ func TestDoctorProjectsWithTheMachineKey(t *testing.T) {
 		return "", ""
 	}
 
-	// Control: the aihub answered — a 401/403 in the reported rows is an
-	// auth answer, never an outage.
+	// A pass here means a 401/403 in the two rows is an auth answer, not an outage.
 	if st, detail := row("server reach"); st != "pass" {
 		t.Fatalf("w236 control: aihub must answer (server reach pass); got status %q, detail %q", st, detail)
 	}
 
-	// THE reported rows.
 	st, detail := row("aihub projects")
 	if st != "pass" {
 		t.Fatalf("w236: the aihub projects row must pass with the flow's own machine key (writer role, maintainer of %s) — the project read must not require the global admin role; got status %q, detail %q", v1Project, st, detail)
@@ -178,11 +116,8 @@ func TestDoctorProjectsWithTheMachineKey(t *testing.T) {
 	}
 }
 
-// w236DoctorEnv answers a clean machine environment for the doctor run:
-// the test process's env minus the step-agent markers (PF_* / POLYFORGE_* —
-// `pf` refuses most verbs inside a workflow step, and this suite runs
-// inside one) and the real install's dirs, with HOME/XDG/PATH pointed at
-// the scratch machine.
+// Without the PF_* and POLYFORGE_* of a step agent: `pf` refuses most verbs inside a workflow step, where this
+// suite may run.
 func w236DoctorEnv(home, pathDir string) []string {
 	var out []string
 	for _, kv := range os.Environ() {

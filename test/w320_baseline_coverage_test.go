@@ -1,25 +1,10 @@
 package test
 
-// w320_baseline_coverage_test.go: every high/critical finding of this
-// repository's recorded baseline readings has a valid row in the committed
-// exemption ledger (.polyforge/audit-exemptions.conf). It is a subset check:
-// a later owner-ruled row for a new advisory, or a row removed after its fix
-// (with the recording carrying no finding then), never turns it
-// red, so the ledger's recovery path needs no edit of the recordings. The
-// readings are the tools' own output, recorded under
-// test/testdata/audit/baseline/:
+// Every high or critical finding of the readings in test/testdata/audit/baseline/ has a valid row in the committed
+// ledger. Rows the readings do not need are fine, so adding or removing one needs no new recording. The readings:
 //
-//	npm-root.json  — npm audit --json --audit-level=high --package-lock-only --include=dev
-//	go-module.json — GOWORK=off govulncheck -json ./... (config and reachable findings only)
-//
-// The judge is the gate helper itself (tools/audit-deps), replaying the
-// recordings through the stub tools, so the rows are judged by exactly the
-// rules the bar applies. The test is date-independent: it replays a copy of
-// the ledger whose every row keeps its own window length (from..expires, so
-// the 90-day cap is still judged) re-anchored at today. Expiry is the live
-// gate's business on the real tree, never this test's.
-//
-// Run (targeted): GOWORK=off go test ./test/ -run '^TestAuditExemptionsCoverBaseline' -count=1
+//	npm-root.json: npm audit --json --audit-level=high --package-lock-only --include=dev
+//	go-module.json: GOWORK=off govulncheck -json ./... (config and reachable findings only)
 
 import (
 	"os"
@@ -31,9 +16,8 @@ import (
 	"time"
 )
 
-// w320bAnchored answers the ledger text with every well-formed row's window
-// re-anchored at today (UTC), its length kept; any other line is copied as is,
-// so a malformed row still reaches the helper as written.
+// Every well-formed row's window is moved to start today, its length kept: the 90-day cap is still judged, while
+// expiry stays the live gate's business. Any other line is copied as it is.
 func w320bAnchored(raw string) string {
 	lines := strings.Split(raw, "\n")
 	today := time.Now().UTC().Truncate(24 * time.Hour)
@@ -74,9 +58,6 @@ func TestAuditExemptionsCoverBaseline(t *testing.T) {
 		govulnOut: w320aFixture(t, filepath.Join("baseline", "go-module.json")),
 		args:      []string{"--go", "--npm", ".", "--ledger", ledger},
 	})
-	// Every recorded finding is covered by a valid row (no finding:), and
-	// every row is well formed (no ledger-invalid:); a row the recordings do
-	// not need (stale:) is allowed.
 	w320aWant(t, "baseline", errb, code, 0,
 		[]string{"surface go:.: audited", "surface npm:.: audited"},
 		[]string{"finding:", "ledger-invalid:", "ledger-expired:"})

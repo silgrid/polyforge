@@ -13,14 +13,12 @@ func w227Repo(t *testing.T, files map[string]string) (string, string) {
 	return w25e2eFixture(t, files)
 }
 
-// w227Change writes one file and commits it against the fixture base.
 func w227Change(t *testing.T, dir, rel, body string) string {
 	t.Helper()
 	w25e2eWrite(t, dir, rel, body)
 	return w25e2eCommit(t, dir, "w227 change "+rel)
 }
 
-// w227Run parses the line report and answers stderr too.
 func w227Run(t *testing.T, dir string) (stepPlan, string) {
 	t.Helper()
 	r := projectPlan(t, dir, "origin/main", "light")
@@ -37,7 +35,6 @@ func w227HasCmd(r stepPlan, cmd string) bool {
 	return false
 }
 
-// w227RequireCmd fails unless the report carries exactly the command.
 func w227RequireCmd(t *testing.T, r stepPlan, want string) {
 	t.Helper()
 	if !w227HasCmd(r, want) {
@@ -45,7 +42,6 @@ func w227RequireCmd(t *testing.T, r stepPlan, want string) {
 	}
 }
 
-// w227RequireNoCmd fails when any command contains the fragment.
 func w227RequireNoCmd(t *testing.T, r stepPlan, fragment string) {
 	t.Helper()
 	if strings.Contains(r.joined(), fragment) {
@@ -53,8 +49,6 @@ func w227RequireNoCmd(t *testing.T, r stepPlan, fragment string) {
 	}
 }
 
-// w227NpmFiles is a small npm tree whose three suites all declare their
-// covered paths in the opening comment block.
 func w227NpmFiles() map[string]string {
 	return map[string]string{
 		"package.json":                  "{\n  \"name\": \"w227-npm\",\n  \"scripts\": {\"lint\": \"eslint .\"}\n}\n",
@@ -67,7 +61,6 @@ func w227NpmFiles() map[string]string {
 	}
 }
 
-// w227RunnerFiles is a minimal npm tree for the runner-key scenarios.
 func w227RunnerFiles() map[string]string {
 	return map[string]string{
 		"package.json":                  "{\n  \"name\": \"w227-runner\",\n  \"scripts\": {\"lint\": \"eslint .\", \"test:e2e:all\": \"node e2e/all.mjs\"}\n}\n",
@@ -79,8 +72,6 @@ func w227RunnerFiles() map[string]string {
 	}
 }
 
-// w227PyFiles is a python stub: one unit test that imports the changed
-// module, one declared e2e suite, and pytest's collection files beside it.
 func w227PyFiles() map[string]string {
 	return map[string]string{
 		"pyproject.toml":         "[project]\nname = \"w227-py\"\nversion = \"0.0.0\"\n",
@@ -93,8 +84,6 @@ func w227PyFiles() map[string]string {
 	}
 }
 
-// w227RsFiles is a rust stub: one declared acceptance suite using the changed
-// module, and a tests/common/mod.rs helper beside it.
 func w227RsFiles() map[string]string {
 	return map[string]string{
 		"Cargo.toml":          "[package]\nname = \"w227\"\nversion = \"0.1.0\"\n",
@@ -105,13 +94,6 @@ func w227RsFiles() map[string]string {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// scenarios
-// ---------------------------------------------------------------------------
-
-// TestCarriesHeaderDeclarations: a suite declares its covered paths in
-// the opening comment block; several lines union; `*` crosses `/`; a python
-// suite's `# carries:` header is parsed the same way.
 func TestCarriesHeaderDeclarations(t *testing.T) {
 	npmDir, _ := w227Repo(t, map[string]string{
 		"package.json":        "{\n  \"name\": \"w227-union\",\n  \"scripts\": {\"lint\": \"eslint .\"}\n}\n",
@@ -140,8 +122,6 @@ func TestCarriesHeaderDeclarations(t *testing.T) {
 	fmt.Println("PASS S01")
 }
 
-// TestCarriesOutsideOpeningBlock: a carries: line after code is not a
-// declaration; the suite stays undeclared and the report is full.
 func TestCarriesOutsideOpeningBlock(t *testing.T) {
 	files := w227NpmFiles()
 	files["e2e/trailing.mjs"] = "console.log('trailing');\n// carries: components/*\n"
@@ -157,8 +137,6 @@ func TestCarriesOutsideOpeningBlock(t *testing.T) {
 	fmt.Println("PASS S02")
 }
 
-// TestCarriesSelection: a changed path selects every declaring suite
-// and no other; a declaration that hits nothing selects nothing.
 func TestCarriesSelection(t *testing.T) {
 	dir, _ := w227Repo(t, w227NpmFiles())
 	w227Change(t, dir, "components/PolyforgePanel.tsx", "export const Panel = 2;\n")
@@ -175,9 +153,7 @@ func TestCarriesSelection(t *testing.T) {
 	fmt.Println("PASS S03")
 }
 
-// TestCarriesUndeclaredSuite: any undeclared suite in the repository
-// forces full and is named on stderr and in the JSON diagnostics; naming the
-// changed path in its text declares nothing.
+// Naming the changed path in its text declares nothing.
 func TestCarriesUndeclaredSuite(t *testing.T) {
 	files := w227NpmFiles()
 	files["e2e/undeclared.mjs"] = "console.log('components/PolyforgePanel.tsx');\n"
@@ -197,8 +173,6 @@ func TestCarriesUndeclaredSuite(t *testing.T) {
 	fmt.Println("PASS S04")
 }
 
-// TestCarriesUncoveredPath: a changed path no declaration accounts for
-// forces full and is named.
 func TestCarriesUncoveredPath(t *testing.T) {
 	dir, _ := w227Repo(t, w227NpmFiles())
 	w227Change(t, dir, "scripts/deploy.sh", "#!/bin/sh\necho deploy\n")
@@ -212,8 +186,6 @@ func TestCarriesUncoveredPath(t *testing.T) {
 	fmt.Println("PASS S05")
 }
 
-// TestCarriesMalformedDeclaration: an empty or unparseable carries:
-// line forces full with a diagnostic; the engine never guesses coverage.
 func TestCarriesMalformedDeclaration(t *testing.T) {
 	files := w227NpmFiles()
 	files["e2e/empty.mjs"] = "// carries:\nconsole.log('empty');\n"
@@ -241,8 +213,6 @@ func TestCarriesMalformedDeclaration(t *testing.T) {
 	fmt.Println("PASS S06")
 }
 
-// TestCarriesExemptions: a changed suite selects itself and keeps the
-// tier scoped; documentation paths and exclude= matches never force full.
 func TestCarriesExemptions(t *testing.T) {
 	dir, _ := w227Repo(t, w227NpmFiles())
 	w227Change(t, dir, "e2e/panel-a.mjs", "// carries: components/Polyforge*\nconsole.log('a2');\n")
@@ -266,8 +236,6 @@ func TestCarriesExemptions(t *testing.T) {
 	fmt.Println("PASS S07")
 }
 
-// TestCarriesHelpers: a changed helper selects every importer
-// transitively; an unresolvable import graph forces full.
 func TestCarriesHelpers(t *testing.T) {
 	files := map[string]string{
 		"package.json":     "{\n  \"name\": \"w227-helper\",\n  \"scripts\": {\"lint\": \"eslint .\"}\n}\n",
@@ -301,9 +269,7 @@ func TestCarriesHelpers(t *testing.T) {
 	fmt.Println("PASS S08")
 }
 
-// TestCarriesRunner: e2e_runner= joins the selected suites into exactly
-// one command in a stable order; without it, one command per suite. The
-// runner's own target is no suite: neither tier selects it.
+// The runner's own target is no suite: neither tier selects it.
 func TestCarriesRunner(t *testing.T) {
 	files := w227RunnerFiles()
 	files[".polyforge/verify-scope.conf"] = "stack=npm\ne2e_runner=npm run test:e2e:all --\n"
@@ -348,9 +314,6 @@ func TestCarriesRunner(t *testing.T) {
 	fmt.Println("PASS S10")
 }
 
-// TestCarriesMap: e2e_map= replaces a suite's declaration outright (a
-// path only the replaced header declares forces full: never merged); a
-// mapping to a suite that does not exist forces full.
 func TestCarriesMap(t *testing.T) {
 	dir, _ := w227Repo(t, map[string]string{
 		"package.json":                 "{\n  \"name\": \"w227-map\",\n  \"scripts\": {\"lint\": \"eslint .\"}\n}\n",
@@ -366,8 +329,7 @@ func TestCarriesMap(t *testing.T) {
 	}
 	w227RequireCmd(t, r, "node e2e/that.mjs")
 
-	// replaced, not merged: the map replaces the suite's
-	// header, so a path only the replaced header declares is uncovered
+	// Replaced, not merged: a path only the replaced header declares is uncovered.
 	dirR, _ := w227Repo(t, map[string]string{
 		"package.json":                 "{\n  \"name\": \"w227-map-replaced\",\n  \"scripts\": {\"lint\": \"eslint .\"}\n}\n",
 		"components/a/one.ts":          "export const one = 1;\n",
@@ -401,8 +363,6 @@ func TestCarriesMap(t *testing.T) {
 	fmt.Println("PASS S12")
 }
 
-// TestCarriesSuiteGlob: suite_glob= overrides discovery for the
-// repository, and the undeclared/selection rules apply to that set.
 func TestCarriesSuiteGlob(t *testing.T) {
 	dir, _ := w227Repo(t, map[string]string{
 		"package.json":                  "{\n  \"name\": \"w227-glob\",\n  \"scripts\": {\"lint\": \"eslint .\"}\n}\n",
@@ -431,8 +391,7 @@ func TestCarriesSuiteGlob(t *testing.T) {
 	fmt.Println("PASS S13")
 }
 
-// TestCarriesConfFailClosed: every new key's empty or malformed form
-// falls back to full with a diagnostic; an unknown key stays ignorable.
+// A known key that is empty or malformed fails closed; an unknown key is ignored.
 func TestCarriesConfFailClosed(t *testing.T) {
 	cases := []struct{ name, conf, want string }{
 		{"empty runner", "stack=npm\ne2e_runner=\n", "e2e_runner"},
@@ -468,9 +427,6 @@ func TestCarriesConfFailClosed(t *testing.T) {
 	fmt.Println("PASS S14")
 }
 
-// TestCarriesPythonAnalyzer: the python analyzer keeps the Go
-// analyzer's three-tier shape, fails closed on low confidence, and follows
-// pytest collection for suite discovery.
 func TestCarriesPythonAnalyzer(t *testing.T) {
 	dir, _ := w227Repo(t, w227PyFiles())
 	w227Change(t, dir, "app/mod.py", "def value():\n    return 2\n")
@@ -506,9 +462,7 @@ func TestCarriesPythonAnalyzer(t *testing.T) {
 	fmt.Println("PASS S15")
 }
 
-// TestCarriesRustAnalyzer: the rust analyzer keeps the three-tier
-// shape, fails closed on low confidence, and counts only top-level
-// tests/*.rs as suites.
+// Only top-level tests/*.rs are suites: tests/common/mod.rs is a helper.
 func TestCarriesRustAnalyzer(t *testing.T) {
 	dir, _ := w227Repo(t, w227RsFiles())
 	w227Change(t, dir, "src/app.rs", "pub fn value() -> u32 {\n    2\n}\n")
@@ -540,9 +494,7 @@ func TestCarriesRustAnalyzer(t *testing.T) {
 	fmt.Println("PASS S16")
 }
 
-// TestCarriesStackDetection: the new manifests select their analyzers;
-// an unpinned multi-manifest repository stays ambiguous -> full with the
-// conf's commands only; a stack= pin still resolves it.
+// Several manifests without a stack= pin are ambiguous, so the plan is full with the conf's commands only.
 func TestCarriesStackDetection(t *testing.T) {
 	pyDir, _ := w227Repo(t, w227PyFiles())
 	w227Change(t, pyDir, "app/mod.py", "def value():\n    return 2\n")

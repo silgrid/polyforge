@@ -2,31 +2,12 @@
 
 package test
 
-// w530_doctor_names_no_host_tool_test.go: the doctor names no host
-// prerequisite of its own. Every tool a repository needs on the host comes
-// from that repository's `host_requires=` declaration in its
-// .polyforge/verify-scope.conf; the doctor's code only probes what the
-// scope engine lists. Neither the CLI verb nor the host checks mention any
-// prerequisite this repository declares — in any case mix, in an
-// identifier, a string literal or a comment alike (a comment naming the
-// tool is the first step back to special-casing it). Test files are out
-// of scope: a test may probe the repository's own declaration.
+// Every host tool a repository needs comes from its own host_requires= declaration; the doctor only probes what the
+// scope engine lists. Comments count too: one that names a tool is the first step back to special-casing it.
 //
-// The word list is data: the names in `host_requires` of this tree's
-// engine's `--json --base HEAD` report run at the repository root, so a
-// prerequisite this repository declares later is covered without editing
-// this file. An empty list is red — a conf that lost its declarations must
-// not let the check pass by scanning for nothing.
-//
-// A declared name is matched as a plain substring. A name that is also a
-// common word in Go code would collide with ordinary identifiers; such a
-// name is answered by naming the prerequisite differently in the conf, not
-// by an exemption here — the check has no exemption list.
-//
-// Falsifiable: the scan must read at least one file, and the doctor's
-// verb file and its host prerequisites row among them; and the matcher
-// must report a mixed-case mention in a synthetic source, or the check is
-// red.
+// The words come from this tree's conf, so a later declaration is covered without editing this file. A name that is
+// also a common word would hit ordinary identifiers: name that prerequisite differently in the conf, there is no
+// exemption list here.
 
 import (
 	"io/fs"
@@ -38,8 +19,6 @@ import (
 	"testing"
 )
 
-// w530Hits answers "<name>:<line>" for every line of src that mentions
-// one of words, case-insensitively (substring match, comments included).
 func w530Hits(name, src string, words []string) []string {
 	var hits []string
 	for n, line := range strings.Split(src, "\n") {
@@ -54,8 +33,6 @@ func w530Hits(name, src string, words []string) []string {
 	return hits
 }
 
-// w530DeclaredNames answers the host prerequisite names this repository's
-// conf declares, as this tree's engine reports them.
 func w530DeclaredNames(t *testing.T) []string {
 	t.Helper()
 	var names []string

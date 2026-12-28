@@ -2,8 +2,7 @@
 
 package test
 
-// w272_selection_fixture_test.go: what the light tier selects for a change
-// to the files the claim-owner suite carries, judged against the
+// What the light tier selects for a change to the files the claim-owner suite carries, judged against the
 // repository's real carries declarations and conf.
 
 import (
@@ -17,15 +16,13 @@ import (
 	"testing"
 )
 
-// The repository files the fixtures copy their declarations from, spelled as
-// repository-relative paths so the engine's literal-reference rule selects
-// this file's test when one of them changes.
+// Spelled as repository-relative paths so the engine's literal-reference rule selects this file's test when one
+// of them changes.
 const (
 	w111ConfFile = ".polyforge/verify-scope.conf"
 	w111Harness  = "test/e2e-parallel.sh"
 )
 
-// w111RealSource reads one repository file by its repository-relative path.
 func w111RealSource(t *testing.T, rel string) string {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(w25e2eRoot(t), filepath.FromSlash(rel)))
@@ -35,8 +32,7 @@ func w111RealSource(t *testing.T, rel string) string {
 	return string(b)
 }
 
-// w111RealHead answers a real harness file's opening comment block: every
-// line before its first line of code (blank and `//` lines), verbatim.
+// Every line before the first line of code, verbatim.
 func w111RealHead(t *testing.T, rel string) string {
 	t.Helper()
 	var head strings.Builder
@@ -50,9 +46,7 @@ func w111RealHead(t *testing.T, rel string) string {
 	return head.String()
 }
 
-// w111RealTestNames answers the top-level `func TestX(t *testing.T)` names
-// of a real harness file in declaration order, read with go/parser — an
-// implementation of its own, not the engine's regular expression.
+// Read with go/parser, not with the engine's regular expression.
 func w111RealTestNames(t *testing.T, rel string) []string {
 	t.Helper()
 	f, err := parser.ParseFile(token.NewFileSet(), rel, w111RealSource(t, rel), parser.SkipObjectResolution)
@@ -70,8 +64,6 @@ func w111RealTestNames(t *testing.T, rel string) []string {
 	return names
 }
 
-// w111FixtureSuite is a harness test file for a fixture: the real file's
-// opening block, then empty tests under the real names.
 func w111FixtureSuite(head string, names []string) string {
 	var b strings.Builder
 	b.WriteString(head)
@@ -82,9 +74,7 @@ func w111FixtureSuite(head string, names []string) string {
 	return b.String()
 }
 
-// w111RealConf answers the real conf's go_harness= and forced_full= lines
-// (read, never copied by hand) plus the harness full command the fixture runs
-// in its full tier.
+// The real conf's go_harness= and forced_full= lines, plus the harness command as the fixture's full command.
 func w111RealConf(t *testing.T) string {
 	t.Helper()
 	var keep []string
@@ -105,13 +95,10 @@ func w111RealConf(t *testing.T) string {
 	return strings.Join(keep, "\n") + "\n"
 }
 
-// w111Placeholder is a one-line Go file of the package its directory names.
 func w111Placeholder(rel string) string {
 	return "package " + path.Base(path.Dir(rel)) + "\n"
 }
 
-// w111HarnessSelection answers the test names the report's harness command
-// selects (nil when it selects none).
 func w111HarnessSelection(t *testing.T, r stepPlan) map[string]bool {
 	t.Helper()
 	prefix, suffix := "E2E_RUN='^(", ")$' sh "+w111Harness
@@ -131,8 +118,6 @@ func w111HarnessSelection(t *testing.T, r stepPlan) map[string]bool {
 	return sel
 }
 
-// w111ChangeOne commits a fixture, then one change to rel (a new file when
-// the fixture lacks it), and answers the engine's report.
 func w111ChangeOne(t *testing.T, files map[string]string, rel string, light bool) stepPlan {
 	t.Helper()
 	dir, base := w25e2eFixture(t, files)

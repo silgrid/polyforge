@@ -6,9 +6,7 @@ import (
 	"testing"
 )
 
-// w198Clone makes <ws>/.repo/<name> a real git clone of a fresh bare
-// remote, on branch, with that branch pushed (remote-tracking ref set):
-// clean, and with no unpushed commit, until the caller dirties it.
+// A clone of a fresh bare remote with its branch pushed: clean, with nothing unpushed, until the caller dirties it.
 func w198Clone(t *testing.T, ws, name, branch string) string {
 	t.Helper()
 	bare := t.TempDir()

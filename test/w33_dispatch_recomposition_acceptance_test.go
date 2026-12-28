@@ -161,11 +161,8 @@ func TestInvalidYamlBlocksAndResumeContinues(t *testing.T) {
 	wi := inst.newWI(t, "Keep the accepted fix across a configuration repair", []map[string]any{
 		{"do": "envelope", "id": "fix", "outcome": "completed", "ms": 12000}, w222Env("review"),
 	}, nil)
-	// The scripted butler must not jump from the fix hand-off to review
-	// while the configuration is broken. Its step list starts with an
-	// unknown id, so the run-open wake does nothing and the fix hand-off
-	// is not advanced; the answer starts review directly and review's
-	// hand-off closes the run.
+	// The butler must not start review while the configuration is broken: the unknown first id leaves the fix
+	// hand-off unadvanced, and the answer then starts review directly.
 	prepareSessionPlan(t, inst, wi)
 	rawPlan, err := os.ReadFile(filepath.Join(inst.planDir, wi+".json"))
 	if err != nil {
@@ -207,9 +204,8 @@ func TestInvalidYamlBlocksAndResumeContinues(t *testing.T) {
 		r := gateRun(t, dir)
 		return r.Step == "fix" && r.Awaiting == "butler" && r.Session == ""
 	})
-	// Let the fix hand-off wake finish before the operator checkpoint, so
-	// the two operator decisions do not race a butler decision; a paused
-	// host's minute check wakes nobody in between either.
+	// Let the fix hand-off's wake finish first, so the two operator decisions do not race a butler decision; a
+	// paused host's minute check wakes nobody in between.
 	d.pf(t, "pause", "--host")
 	waitUntil(t, 30*time.Second, "the fix hand-off wake settled", func() bool {
 		for _, row := range butlerJournal(t, d) {

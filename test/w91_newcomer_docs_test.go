@@ -2,9 +2,6 @@
 
 package test
 
-// The newcomer mainline, docs/getting-started.md: its Chinese version keeps
-// step with it, and every other entry points at it.
-
 import (
 	"os"
 	"path/filepath"
@@ -14,7 +11,6 @@ import (
 	"testing"
 )
 
-// w91Root answers the repo root (this package's cwd is the repo's test/ dir).
 func w91Root(t *testing.T) string {
 	t.Helper()
 	root, err := filepath.Abs("..")
@@ -24,7 +20,6 @@ func w91Root(t *testing.T) string {
 	return root
 }
 
-// w91Read answers a repo-relative file's body, failing on the named path.
 func w91Read(t *testing.T, rel string) string {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(w91Root(t), rel))
@@ -34,13 +29,11 @@ func w91Read(t *testing.T, rel string) string {
 	return string(raw)
 }
 
-// w91Norm answers the whitespace-normalized body (a wrapped sentence still
-// pairs; the w218/w241 convention).
+// A wrapped sentence must still match.
 func w91Norm(body string) string {
 	return regexp.MustCompile(`\s+`).ReplaceAllString(body, " ")
 }
 
-// w91Headings answers the page's '## ' headings in document order.
 func w91Headings(body string) []string {
 	var out []string
 	for _, line := range strings.Split(body, "\n") {
@@ -51,10 +44,7 @@ func w91Headings(body string) []string {
 	return out
 }
 
-// w91Section answers the body of the first '## ' section whose heading
-// carries kw (case-insensitive), from that heading line to the next '## '
-// heading line. A missing section fails loudly: the assertion's subject must
-// exist.
+// kw matches a heading in any case; a missing section fails the test.
 func w91Section(t *testing.T, body, kw string) string {
 	t.Helper()
 	var sec []string
@@ -77,15 +67,11 @@ func w91Section(t *testing.T, body, kw string) string {
 	return strings.Join(sec, "\n")
 }
 
-// w91InstallLine is the Mac app's install line, as the release notes and
-// the home page publish it.
+// As the release notes and the home page publish it.
 const w91InstallLine = "curl -fsSL https://polyforge.silgrid.ai/install-mac.sh | sh"
 
-// w91CodeSpanRe matches one inline code span.
 var w91CodeSpanRe = regexp.MustCompile("`([^`\n]+)`")
 
-// w91PfSpans answers the sorted distinct inline code spans that are pf
-// commands.
 func w91PfSpans(body string) []string {
 	seen := map[string]bool{}
 	for _, m := range w91CodeSpanRe.FindAllStringSubmatch(body, -1) {
@@ -101,11 +87,6 @@ func w91PfSpans(body string) []string {
 	return out
 }
 
-// TestGettingStartedChineseCounterpart: docs/zh/getting-started.md is the mainline's
-// Chinese version: it links back to the
-// English page, has the same '## ' sections, carries the same install line
-// and exactly the same pf commands, uses the product names, and every
-// relative link it carries resolves.
 func TestGettingStartedChineseCounterpart(t *testing.T) {
 	en := w91Read(t, "docs/getting-started.md")
 	zh := w91Read(t, "docs/zh/getting-started.md")
@@ -141,8 +122,7 @@ func TestGettingStartedChineseCounterpart(t *testing.T) {
 	}
 }
 
-// w91BeforeFirstH2 answers the page's body up to its first '## ' heading:
-// the H1 and the opening paragraphs, where a reader starts.
+// The H1 and the opening paragraphs, where a reader starts.
 func w91BeforeFirstH2(body string) string {
 	var out []string
 	for _, line := range strings.Split(body, "\n") {
@@ -154,11 +134,6 @@ func w91BeforeFirstH2(body string) string {
 	return strings.Join(out, "\n")
 }
 
-// TestGettingStartedEntryPointersAndModes: every entry points at the mainline — the
-// README's Try it and Documentation list, docs/zh.md's routing table, the
-// two host pages labelled as the host installation, the developer page
-// labelled as the from-source path, and the user guide's opening — and every
-// relative link resolves to the real page.
 func TestGettingStartedEntryPointersAndModes(t *testing.T) {
 	readme := w91Read(t, "README.md")
 	try := w91Section(t, readme, "try")
@@ -166,8 +141,6 @@ func TestGettingStartedEntryPointersAndModes(t *testing.T) {
 	if !strings.Contains(norm, "docs/getting-started.md") {
 		t.Fatalf("README's Try it section must point at the mainline page (docs/getting-started.md):\n%s", norm)
 	}
-	// The from-zero tutorial lives on the mainline page; the README does not
-	// restate it.
 	if regexp.MustCompile(`pf\s+file\s+create`).MatchString(norm) {
 		t.Fatalf("README's Try it section must not restate the from-zero tutorial (pf file create belongs on the mainline page):\n%s", norm)
 	}
@@ -195,7 +168,6 @@ func TestGettingStartedEntryPointersAndModes(t *testing.T) {
 		}
 	}
 
-	// Every pointer resolves to the real page under its own directory.
 	for _, c := range []struct{ rel, target string }{
 		{"README.md", "docs/getting-started.md"},
 		{"docs/zh.md", "getting-started.md"},

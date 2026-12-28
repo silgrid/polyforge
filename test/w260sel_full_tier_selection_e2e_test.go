@@ -16,9 +16,7 @@ smoke_suite=e2e/smoke-core.mjs
 smoke_suite=e2e/smoke-jobs.mjs
 `
 
-// w260SelNpmFiles is an npm tree whose four suites declare their covered
-// paths, one helper is imported by one suite, the runner target is excluded,
-// and the smoke suites carry nothing.
+// e2e/all.mjs is the runner's target, no suite; what the smoke suites carry matches nothing.
 func w260SelNpmFiles() map[string]string {
 	return map[string]string{
 		"package.json": "" +

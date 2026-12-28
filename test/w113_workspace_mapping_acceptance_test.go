@@ -1,33 +1,5 @@
 package test
 
-// w113_workspace_mapping_acceptance_test.go: the
-// acceptance suite — authored against the SPEC (the capsule's
-// artifacts/e2e-scenarios.md, which mirrors spec.md's Acceptance
-// criteria and Scenario blocks), BEFORE the implementation lands. It
-// pins the workspace→projects mapping contract through the project's
-// real e2e surfaces only: the pf/aihub/fakepi binaries, the `pf` CLI,
-// the daemon's UDS face, the config file, tools/install.sh, real git
-// and the real filesystem — never implementation internals.
-//
-// Suite posture (see artifacts/e2e-scenarios.md for the full mapping):
-//   - New-behavior bars are RED on the pre-implementation tree
-//     (e2e-author's baseline run) — assertion-level reds, never build reds: this
-//     file compiles and vets against the tree as it stands today;
-//     every failure is an exit-code/output/filesystem/process
-//     assertion, not a compile error. They must go green when the
-//     change lands the spec.
-//   - Kept-face guards (read-only `--project` pass-through on
-//     `pf queue`, usage errors exiting 2) are green BOTH before and
-//     after the change where the surrounding config surface allows.
-//
-// Daemon argv discipline: every `pf daemon` this suite launches is
-// driven through the surviving flag surface only (--socket,
-// --machine-id, --data-dir, --workflows-dir, --pi-bin,
-// --config) — never through the mapping-retired workspace/project
-// flags. The only `--project` bytes in this file are LIVE CLI surface
-// (queue / file create / remember / recall), which the
-// change keeps.
-
 import (
 	"encoding/json"
 	"fmt"
@@ -42,10 +14,6 @@ import (
 
 	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 )
-
-// ---------------------------------------------------------------------------
-// Workspace fixtures.
-// ---------------------------------------------------------------------------
 
 // Each project here belongs to the default hub.
 type w113WS struct {
@@ -83,15 +51,7 @@ func w113InvalidMapping(t *testing.T, workspaces ...w113WS) string {
 	return fixtureRawConfig(t, "", b.String())
 }
 
-// ---------------------------------------------------------------------------
-// The pf CLI as a real process, on a controlled hermetic environment.
-// ---------------------------------------------------------------------------
-
-// w113Env describes the environment one w113 CLI run gets: a scratch
-// HOME and XDG_CONFIG_HOME (so no ambient config leaks in), optional
-// connection env (PF_SERVER/PF_API_KEY/PF_USER_ID — the surviving env
-// face), an optional --config global flag, an optional daemon socket
-// env, and extra vars (the retired ones under test).
+// Every run gets a scratch HOME and XDG_CONFIG_HOME, so no ambient config leaks in.
 type w113Env struct {
 	home   string
 	config string // --config global flag; "" = none
@@ -102,12 +62,8 @@ type w113Env struct {
 	stdin  string
 }
 
-// w113IdentityHome answers a scratch HOME whose ~/.gitconfig names a
-// default git identity, as a set-up station HOME does (dev.30 GITID: pf
-// doctor's "git identity" row warns on a HOME without one, and names
-// every clone that resolves no committer identity). The doctor runs that
-// stand for a healthy machine, or that judge another row by the clones
-// it names, take this HOME; the bare w113Env HOME stays identity-less.
+// pf doctor's "git identity" row warns on a HOME without an identity and names every clone that resolves none.
+// Runs that stand for a healthy machine, or judge another row by the clones it names, take this HOME.
 func w113IdentityHome(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
@@ -117,8 +73,6 @@ func w113IdentityHome(t *testing.T) string {
 	return home
 }
 
-// w113Pf runs the real pf binary once and returns (combined output,
-// exit code) with NO assertion on the code.
 func w113Pf(t *testing.T, inst *v1Install, e w113Env, args ...string) (string, int) {
 	t.Helper()
 	pfPath := filepath.Join(v1Bins(t), "pf")
@@ -162,8 +116,7 @@ func w113Pf(t *testing.T, inst *v1Install, e w113Env, args ...string) (string, i
 	return runPfMixed(t, cmd)
 }
 
-// w113PfWant asserts one w113 CLI run's exit code and returns the
-// combined output (wantExit < 0 = must succeed).
+// wantExit < 0 means the run must succeed.
 func w113PfWant(t *testing.T, inst *v1Install, wantExit int, e w113Env, args ...string) string {
 	t.Helper()
 	out, code := w113Pf(t, inst, e, args...)
@@ -176,14 +129,6 @@ func w113PfWant(t *testing.T, inst *v1Install, wantExit int, e w113Env, args ...
 	return out
 }
 
-// ---------------------------------------------------------------------------
-// The daemon as a real process on the post-change flag surface.
-// ---------------------------------------------------------------------------
-
-// w113Daemon is one `pf daemon` process driven only through surviving
-// flags: --socket, --machine-id, --data-dir,
-// --workflows-dir, --pi-bin and (optionally) --config. The aihub
-// server comes from the config file the spec makes the shared source.
 type w113Daemon struct {
 	hostProc
 	cwd       string
@@ -210,9 +155,7 @@ func w113DOptArgs(a ...string) w113DOpt {
 	return func(d *w113Daemon) { d.extraArgs = append(d.extraArgs, a...) }
 }
 
-// w113NewDaemon prepares (without starting) a daemon on the surviving
-// flag surface. inst may be nil for refusal paths that never reach the
-// wire (the binary cache is shared either way).
+// inst may be nil for refusal paths that never reach the hub.
 func w113NewDaemon(t *testing.T, inst *v1Install, opts ...w113DOpt) *w113Daemon {
 	t.Helper()
 	v1Bins(t) // its process sweep is registered before stop, so stop runs first
@@ -238,11 +181,6 @@ func w113NewDaemon(t *testing.T, inst *v1Install, opts ...w113DOpt) *w113Daemon 
 	return d
 }
 
-// start launches the daemon and requires its UDS face to answer: the
-// expect-serve shape (the new-behavior bars). A daemon that exits
-// during startup fails HERE — an assertion-level red on the
-// pre-implementation tree (it exits on the retired workspace
-// requirement or the config parse long before anything serves).
 func (d *w113Daemon) start() {
 	d.t.Helper()
 	served, output, code := d.boot(30 * time.Second)
@@ -251,15 +189,10 @@ func (d *w113Daemon) start() {
 	}
 }
 
-// processEnv is the daemon process's whole environment: hostEnv, the run's
-// hermetic git config, the fakepi plans and the test's extra entries.
 func (d *w113Daemon) processEnv() []string {
 	env := hostEnv(d.home, d.xdg,
-		// the run's hermetic git config (testenv): it carries the
-		// insteadOf lines that rewrite the harness's forge-shaped project
-		// repo URLs (leaseableProjectRepos) back to their local bare
-		// repositories — without it the daemon's claim clone dials
-		// https://forge.invalid
+		// Its insteadOf lines map the harness's forge URLs (leaseableProjectRepos) to local bare repositories;
+		// without it a claim's clone dials https://forge.invalid.
 		"GIT_CONFIG_GLOBAL="+os.Getenv("GIT_CONFIG_GLOBAL"),
 		"GIT_CONFIG_NOSYSTEM=1")
 	if d.planDir != "" {
@@ -268,8 +201,6 @@ func (d *w113Daemon) processEnv() []string {
 	return append(env, d.extraEnv...)
 }
 
-// boot launches the daemon and waits up to bound for it to serve or to fail
-// its start (awaitStarted).
 func (d *w113Daemon) boot(bound time.Duration) (served bool, output string, code int) {
 	d.t.Helper()
 	args := d.flags(filepath.Join(v1Bins(d.t), "fakepi"), strippedWorkflowsDir(d.t, filepath.Join(v1Root(d.t), "workflows")), "--machine-id", d.machineID)
@@ -291,30 +222,20 @@ func (d *w113Daemon) boot(bound time.Duration) (served bool, output string, code
 	return d.awaitStarted(bound)
 }
 
-// socketExists reports whether the UDS socket file is on disk.
 func (d *w113Daemon) socketExists() bool {
 	_, err := os.Stat(d.sock)
 	return err == nil
 }
 
-// pf runs the real pf CLI against THIS daemon's socket with no exit
-// assertion, returning (combined output, exit code).
 func (d *w113Daemon) pf(inst *v1Install, args ...string) (string, int) {
 	d.t.Helper()
 	return w113Pf(d.t, inst, w113Env{socket: d.sock}, args...)
 }
 
-// pfWant runs the CLI against this daemon's socket asserting the exit
-// code and returning the combined output.
 func (d *w113Daemon) pfWant(inst *v1Install, wantExit int, args ...string) string {
 	d.t.Helper()
 	return w113PfWant(d.t, inst, wantExit, w113Env{socket: d.sock}, args...)
 }
-
-// ---------------------------------------------------------------------------
-// Work items in arbitrary projects (the harness's newWI is pinned to
-// the e2e project; the mapping scenarios need more).
-// ---------------------------------------------------------------------------
 
 func w113SessionDaemon(t *testing.T, inst *v1Install, opts ...w113DOpt) *w113Daemon {
 	t.Helper()
@@ -351,7 +272,6 @@ func w113MappedPair(t *testing.T, d *w113Daemon, wiA, wiB, wsA, wsB string) {
 	w113Claimed(t, d, wiB, "acme-ops", wsB)
 }
 
-// w113Claimed waits until the ticket's run is open, then checks where it went.
 func w113Claimed(t *testing.T, d *w113Daemon, wi, project, ws string) {
 	t.Helper()
 	dir := w113RunDir(d, wi)
@@ -379,7 +299,7 @@ func w113CheckRoute(t *testing.T, d *w113Daemon, wi, project, ws string) {
 	})
 }
 
-// w113Woken reports whether the ticket's butler was woken; one of another project, connection or directory fails.
+// A butler woken with another project, connection or directory fails the test.
 func w113Woken(t *testing.T, d *w113Daemon, wi, project, ws string) bool {
 	t.Helper()
 	root := filepath.Join(d.dataDir, "station", "sessions")
@@ -416,8 +336,6 @@ func w113Woken(t *testing.T, d *w113Daemon, wi, project, ws string) bool {
 	return found
 }
 
-// w113NewWI files one vehicle-lane execution ticket in the given project
-// and scripts its agent with the given plan actions.
 func w113NewWI(t *testing.T, inst *v1Install, project, goal string, actions []map[string]any) string {
 	t.Helper()
 	raw, err := inst.client.CreateWorkItem(aihubclient.CreateWorkItemRequest{
@@ -442,7 +360,6 @@ func w113NewWI(t *testing.T, inst *v1Install, project, goal string, actions []ma
 	return wi.ID
 }
 
-// w113EnsureProject creates the project if it is not there yet.
 func w113EnsureProject(t *testing.T, inst *v1Install, name string) {
 	t.Helper()
 	if _, err := inst.client.CreateProject(aihubclient.ProjectCreateRequest{
@@ -452,7 +369,6 @@ func w113EnsureProject(t *testing.T, inst *v1Install, name string) {
 	}
 }
 
-// w113TopLevel lists the entry names of dir.
 func w113TopLevel(t *testing.T, dir string) []string {
 	t.Helper()
 	ents, err := os.ReadDir(dir)
@@ -466,7 +382,6 @@ func w113TopLevel(t *testing.T, dir string) []string {
 	return names
 }
 
-// w113WaitCapsule polls until the capsule dir exists.
 func w113WaitCapsule(t *testing.T, capDir string, bound time.Duration) {
 	t.Helper()
 	waitUntil(t, bound, fmt.Sprintf("capsule never materialized at %s", capDir), func() bool {
@@ -475,26 +390,17 @@ func w113WaitCapsule(t *testing.T, capDir string, bound time.Duration) {
 	})
 }
 
-// ---------------------------------------------------------------------------
-// Doctor --json decoding (the minimum shape the spec pins).
-// ---------------------------------------------------------------------------
-
-// w113DoctorCheck is one check record of `pf --json doctor`.
 type w113DoctorCheck struct {
 	Name   string `json:"name"`
 	Status string `json:"status"`
 	Detail string `json:"detail"`
 }
 
-// w113DoctorDoc is the minimum --json document shape.
 type w113DoctorDoc struct {
 	OK     bool              `json:"ok"`
 	Checks []w113DoctorCheck `json:"checks"`
 }
 
-// w113DoctorJSON extracts and decodes the doctor JSON document from the
-// CLI's combined output (tolerating surrounding text), failing the test
-// when no document decodes.
 func w113DoctorJSON(t *testing.T, out string) *w113DoctorDoc {
 	t.Helper()
 	s := w113JSONDocOf(out)
@@ -505,8 +411,6 @@ func w113DoctorJSON(t *testing.T, out string) *w113DoctorDoc {
 	return &doc
 }
 
-// w113FailingCheck returns the first failing check whose name+detail
-// contains any of the needles (case-insensitive); nil when none does.
 func w113FailingCheck(doc *w113DoctorDoc, needles ...string) *w113DoctorCheck {
 	for i := range doc.Checks {
 		c := &doc.Checks[i]
@@ -523,7 +427,6 @@ func w113FailingCheck(doc *w113DoctorDoc, needles ...string) *w113DoctorCheck {
 	return nil
 }
 
-// w113JSONDocOf trims surrounding text off a CLI --json output.
 func w113JSONDocOf(s string) string {
 	s = strings.TrimSpace(s)
 	if i := strings.Index(s, "{"); i > 0 {
@@ -534,10 +437,6 @@ func w113JSONDocOf(s string) string {
 	}
 	return s
 }
-
-// ---------------------------------------------------------------------------
-// S01 — Mapping loads for CLI and daemon: ~ expanded, absolute keys.
-// ---------------------------------------------------------------------------
 
 func TestMappingTildeExpansionAndRouting(t *testing.T) {
 	inst := newV1Install(t)
@@ -571,7 +470,6 @@ hub = "default"
 
 	w113MappedPair(t, d, wiA, wiB, tildeWS, absWS)
 
-	// The host projection names both workspaces; a ticket's own verbs need no project.
 	host := w113PfWant(t, inst, -1, env, "watch", "--host")
 	for _, ws := range []string{tildeWS, absWS} {
 		if !strings.Contains(host, ws) {
@@ -581,16 +479,7 @@ hub = "default"
 	w113PfWant(t, inst, -1, env, "watch", wiA, "--once")
 }
 
-// ---------------------------------------------------------------------------
-// S02 — Relative and trailing-separator workspace keys are load errors.
-// ---------------------------------------------------------------------------
-
-// TestMappingInvalidKeysRejected pins the key-normalization half of
-// criterion #1 (relative keys and trailing path separators are load
-// errors, not silently normalized) for BOTH readers: the CLI and the
-// daemon. Each fixture carries one VALID section first so a pre-change
-// flat-parse error names the first section line, never the offending
-// key — the red is genuinely about the new key validation.
+// The first section is valid, so an error can only come from the key under test.
 func TestMappingInvalidKeysRejected(t *testing.T) {
 	inst := &v1Install{pfPath: filepath.Join(v1Bins(t), "pf")}
 	goodWS := t.TempDir()
@@ -607,7 +496,6 @@ func TestMappingInvalidKeysRejected(t *testing.T) {
 			cfg := w113InvalidMapping(t,
 				w113WS{key: goodWS, projects: []string{"e2e"}},
 				w113WS{key: c.key, projects: []string{"acme-ops"}})
-			// CLI reader.
 			out, code := w113Pf(t, inst, w113Env{config: cfg, noConn: true}, "queue")
 			if code != 1 {
 				t.Fatalf("pf queue on invalid key %q: exit %d, want 1 (output %q)", c.key, code, out)
@@ -615,7 +503,6 @@ func TestMappingInvalidKeysRejected(t *testing.T) {
 			if !strings.Contains(out, c.want) {
 				t.Fatalf("pf queue on invalid key %q: error does not name the offending key %q (output %q)", c.key, c.want, out)
 			}
-			// Daemon reader.
 			d := w113NewDaemon(t, nil, w113DOptConfig(cfg))
 			served, doutput, dcode := d.boot(30 * time.Second)
 			if served {
@@ -635,18 +522,11 @@ func TestMappingInvalidKeysRejected(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// S03 — Old-shape config (flat project key) refused everywhere.
-// ---------------------------------------------------------------------------
-
 func w113FlatProject(t *testing.T, inst *v1Install) string {
 	t.Helper()
 	return fixtureRawConfig(t, "", "project = \"e2e\"\n[hub.default]\nserver = "+strconv.Quote(inst.url)+"\napi_key = \"w113key\"\nuser_id = \"usr_root\"\n")
 }
 
-// TestOldShapeConfigRefusedEverywhere pins criterion #2: a config
-// carrying the flat `project` key is refused by every pf command and
-// the daemon as an unknown top-level key (naming the key and the file).
 func TestOldShapeConfigRefusedEverywhere(t *testing.T) {
 	inst := newV1Install(t)
 	cfgPath := w113FlatProject(t, inst)
@@ -661,7 +541,6 @@ func TestOldShapeConfigRefusedEverywhere(t *testing.T) {
 			}
 		}
 	}
-	// The CLI readers.
 	out, code := w113Pf(t, inst, w113Env{config: cfgPath}, "queue")
 	assertRefused("pf queue", out, code, 1)
 	out, code = w113Pf(t, inst, w113Env{config: cfgPath},
@@ -669,7 +548,6 @@ func TestOldShapeConfigRefusedEverywhere(t *testing.T) {
 	assertRefused("pf remember", out, code, 1)
 	out, code = w113Pf(t, inst, w113Env{config: cfgPath}, "recall", "w113 query")
 	assertRefused("pf recall", out, code, 1)
-	// The daemon reader.
 	d := w113NewDaemon(t, nil, w113DOptConfig(cfgPath))
 	served, doutput, dcode := d.boot(30 * time.Second)
 	if served {
@@ -682,15 +560,6 @@ func TestOldShapeConfigRefusedEverywhere(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// S09 — daemon --config default = standard config.toml location; explicit
-// --config overrides.
-// ---------------------------------------------------------------------------
-
-// TestDaemonDefaultConfigLocation pins criterion #6: the daemon
-// with no --config loads the mapping from the standard XDG config.toml
-// location (and routes claims by it), and an explicit --config naming a
-// different mapping overrides the default.
 func TestDaemonDefaultConfigLocation(t *testing.T) {
 	inst := newV1Install(t)
 	home := t.TempDir()
@@ -709,8 +578,6 @@ func TestDaemonDefaultConfigLocation(t *testing.T) {
 	w113Claimed(t, d, wiA, "e2e", defaultWS)
 	d.stop()
 
-	// The override: an explicit --config with a different mapping wins
-	// over the standard location.
 	otherWS := t.TempDir()
 	cfg2 := w113ConfigFile(t, filepath.Join(t.TempDir(), "config.toml"),
 		inst.url, inst.adminKey, "",
@@ -724,17 +591,7 @@ func TestDaemonDefaultConfigLocation(t *testing.T) {
 	w113Claimed(t, d2, wiB, "e2e", otherWS)
 }
 
-// ---------------------------------------------------------------------------
-// S10 — zero [workspace] sections: daemon refuses startup with
-// guidance, before listening.
-// ---------------------------------------------------------------------------
-
-// TestDaemonNoMappingRefusesStartup (renamed in meaning by the
-// single-host multi-AIHub work, spec requirement "A Cell with no workspace
-// MUST load"): a config with a complete connection and zero [workspace]
-// sections does not refuse startup — the Host serves, the default Cell's
-// data plane works, and its execution plane is closed with the reason on
-// GET /status (submits are refused naming it).
+// The host itself serves; only execution is closed, with the reason in its status.
 func TestDaemonNoMappingRefusesStartup(t *testing.T) {
 	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "config.toml"),
 		"http://127.0.0.1:1", "w113key", "", nil)
@@ -747,14 +604,6 @@ func TestDaemonNoMappingRefusesStartup(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// S11 — every mapped workspace validated at launch.
-// ---------------------------------------------------------------------------
-
-// TestDaemonValidatesAllMappedWorkspaces pins the first half of
-// criterion #8: startup fails naming a mapped workspace whose directory
-// is missing on disk. (The "daemon writes only capsules/ inside each"
-// half is asserted live in S01/S12 after real claims.)
 func TestDaemonValidatesAllMappedWorkspaces(t *testing.T) {
 	existing := t.TempDir()
 	missing := filepath.Join(t.TempDir(), "w113gone")
@@ -781,14 +630,6 @@ func TestDaemonValidatesAllMappedWorkspaces(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// S13 — unmapped project claim refused loudly, before any side effect.
-// ---------------------------------------------------------------------------
-
-// TestUnmappedProjectClaimRefused : a claim for a work item whose project exists on aihub but is NOT in
-// the machine's mapping is rejected with an error naming the project
-// and pointing at the mapping / `pf doctor`, BEFORE any capsule is
-// created and before the aihub-side claim state changes.
 func TestUnmappedProjectClaimRefused(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "ghostproj") // exists on aihub, deliberately unmapped
@@ -819,20 +660,14 @@ func TestUnmappedProjectClaimRefused(t *testing.T) {
 			t.Fatalf("pf %v: rejection does not point at the mapping (output %q)", argv, out)
 		}
 	}
-	// No capsule was created for the unmapped project anywhere.
 	if _, err := os.Stat(w113RunDir(d, wi)); !os.IsNotExist(err) {
 		t.Fatalf("expected no capsule for unmapped project ghostproj: %v", err)
 	}
 	w113EmptyWorkspace(t, wsA)
-	// The server-side claim state is unchanged.
 	if after := inst.wiStatus(t, wi); after != before {
 		t.Fatalf("aihub-side status of %s changed under the refused claim: %q -> %q", wi, before, after)
 	}
 }
-
-// ---------------------------------------------------------------------------
-// S14 — in-flight capsules keep their homes across a crash-restart.
-// ---------------------------------------------------------------------------
 
 func w113EmptyWorkspace(t *testing.T, ws string) {
 	t.Helper()
@@ -926,8 +761,7 @@ func TestInflightCapsulesKeepHomesAcrossRestart(t *testing.T) { // suite: kill9
 	wi, pid := w113CrashFix(t, inst, d, "e2e", "w113 in-flight capsule keeps its home")
 	capDir := w113RunDir(d, wi)
 
-	// Restart on the SAME socket/data/mapping/machine: recovery must
-	// find the capsule in place and finish the workflow.
+	// Same socket, data, mapping and machine: recovery must find the capsule in place.
 	d2 := w113SessionDaemon(t, inst,
 		w113DOptConfig(cfg), w113DOptSock(sock), w113DOptDataDir(dataDir))
 	d2.workspace = wsA
@@ -939,11 +773,6 @@ func TestInflightCapsulesKeepHomesAcrossRestart(t *testing.T) { // suite: kill9
 	lifecycleHandoffs(t, capDir)
 	w113CheckRoute(t, d2, wi, "e2e", wsA)
 }
-
-// ---------------------------------------------------------------------------
-// S15 — unmapped mid-flight WI fails loudly; the capsule is not
-// relocated.
-// ---------------------------------------------------------------------------
 
 func TestUnmappedMidflightWIBlocksThenResumes(t *testing.T) {
 	inst := newV1Install(t)
@@ -969,8 +798,7 @@ func TestUnmappedMidflightWIBlocksThenResumes(t *testing.T) {
 	wi, pid := w113CrashFix(t, inst, d, "acme-ops", "w113 unmapped mid-flight work item")
 	capX := w113RunDir(d, wi)
 
-	// The operator rewrote the config WITHOUT wsX's mapping (the failed
-	// re-add): the daemon still starts and blocks that work item alone.
+	// Without wsX's mapping the station must still start and block that work item alone.
 	section := map[string]string{"workspace": wsX}
 	original, cas := fixtureSection(t, fullCfgPath, section)
 	if err := fixtureUpdate(t, fullCfgPath, section, nil, cas); err != nil {
@@ -1010,8 +838,6 @@ func TestUnmappedMidflightWIBlocksThenResumes(t *testing.T) {
 	w113EmptyWorkspace(t, wsA)
 	w113WorkspaceHolds(t, wsX, filepath.Base(parked))
 
-	// The operator restores the mapping and the human resumes: the work
-	// item is re-claimed under its project's workspace and finishes.
 	d2.stop()
 	absent, cas := fixtureSection(t, fullCfgPath, section)
 	if absent != nil {
@@ -1041,15 +867,7 @@ func TestUnmappedMidflightWIBlocksThenResumes(t *testing.T) {
 	w113CheckRoute(t, d3, wi, "acme-ops", wsX)
 }
 
-// ---------------------------------------------------------------------------
-// S17 — placement verbs without --project fail with mapping guidance.
-// ---------------------------------------------------------------------------
-
-// TestPlacementVerbsRequireProject : every
-// placement verb without --project fails stating --project is required.
-// `pf file create` also points at the mapping (`[workspace]` sections /
-// `pf doctor`); the remember / recall required-error carries no mapping
-// mention (the mapping check runs on a given --project, S18).
+// remember and recall name only --project: the mapping is checked once a project is given.
 func TestPlacementVerbsRequireProject(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
@@ -1080,15 +898,6 @@ func TestPlacementVerbsRequireProject(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// S18 — placement verbs validate --project against the mapping;
-// WI-anchored verbs unchanged.
-// ---------------------------------------------------------------------------
-
-// TestPlacementVerbsValidateProject : placement
-// verbs with an unmapped --project fail with a naming error; with a
-// mapped --project they succeed. (The WI-anchored-verbs half lives in
-// S12's observe check.)
 func TestPlacementVerbsValidateProject(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
@@ -1096,10 +905,7 @@ func TestPlacementVerbsValidateProject(t *testing.T) {
 		inst.url, inst.adminKey, "",
 		[]w113WS{{key: ws, projects: []string{"e2e"}}})
 
-	// Unmapped: every placement verb (file create, remember, recall —
-	// repo review 2026-10-16 D-5; the owner superseded the 2026-10-13
-	// C15 "not mapping-restricted" ruling on 2026-10-16) fails naming the
-	// project and the mapping requirement, even for an aihub-known project.
+	// Even a project AIHub knows is refused when it is not mapped.
 	w113EnsureProject(t, inst, "w113offmap")
 	for _, argv := range [][]string{
 		{"file", "create", "--project", "w113offmap", "--goal", "w113 unmapped placement"},
@@ -1118,7 +924,6 @@ func TestPlacementVerbsValidateProject(t *testing.T) {
 		}
 	}
 
-	// Mapped: each verb succeeds.
 	out := w113PfWant(t, inst, -1, w113Env{config: cfg},
 		"file", "create", "--project", "e2e", "--goal", "w113 mapped placement goal")
 	if !strings.Contains(out, "w113 mapped placement goal") {
@@ -1130,16 +935,6 @@ func TestPlacementVerbsValidateProject(t *testing.T) {
 		"recall", "--project", "e2e", "w113 mapped query")
 }
 
-// ---------------------------------------------------------------------------
-// S19 — queue without --project: one merged presentation, per-row
-// project identity.
-// ---------------------------------------------------------------------------
-
-// TestQueueMergedAllMapped :
-// `pf queue` without --project lists work items from ALL mapped
-// projects in one merged presentation with each row's project
-// identifiable, and `pf --json queue` emits one merged items array in
-// which every record carries its project.
 func TestQueueMergedAllMapped(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "acme-ops")
@@ -1190,28 +985,18 @@ func TestQueueMergedAllMapped(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// S20 — queue --project passes through unvalidated.
-// ---------------------------------------------------------------------------
-
-// TestQueueProjectPassThrough pins the second half of the criterion:
-// `pf queue --project X` passes X to aihub unvalidated (mapped or
-// not) — the mapping governs placement, not knowledge. The flag-only
-// half (no config in play) is the kept face, green before AND after;
-// the config-bearing half is the new bar.
+// The mapping governs where work is placed, not what can be asked about: queue passes any project through.
 func TestQueueProjectPassThrough(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "extraproj")
 	goal := "w113 pass-through extraproj item"
 	w113NewWI(t, inst, "extraproj", goal, nil)
 
-	// Kept face: no config, pure flag+env — works before and after.
 	out := w113PfWant(t, inst, -1, w113Env{}, "queue", "--project", "extraproj")
 	if !strings.Contains(out, goal) {
 		t.Fatalf("pf queue --project extraproj (no config): the project's items are not shown (output %q)", out)
 	}
-	// A project aihub itself does not know: aihub's own answer is
-	// surfaced — never a local mapping rejection.
+	// Unknown to AIHub too: the answer is AIHub's own, never a local mapping refusal.
 	out2, code2 := w113Pf(t, inst, w113Env{}, "queue", "--project", "w113nothere")
 	if code2 != 0 && code2 != 1 {
 		t.Fatalf("pf queue --project w113nothere: exit %d, want aihub's own answer (0 or 1; output %q)", code2, out2)
@@ -1222,8 +1007,6 @@ func TestQueueProjectPassThrough(t *testing.T) {
 		}
 	}
 
-	// New bar: with a mapping-bearing config, an unmapped --project
-	// still passes through unvalidated.
 	ws := t.TempDir()
 	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "config.toml"),
 		inst.url, inst.adminKey, "",
@@ -1234,13 +1017,6 @@ func TestQueueProjectPassThrough(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// S21 — queue without --project and without mapping fails loudly.
-// ---------------------------------------------------------------------------
-
-// TestQueueNoMappingFailsLoudly : `pf queue`
-// without --project and without any mapping fails with guidance to add
-// a mapping or pass --project — it does not silently list nothing.
 func TestQueueNoMappingFailsLoudly(t *testing.T) {
 	inst := &v1Install{pfPath: filepath.Join(v1Bins(t), "pf")}
 	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "config.toml"),
@@ -1254,9 +1030,7 @@ func TestQueueNoMappingFailsLoudly(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // Auto-run must drain every mapped ready queue without individual submits.
-// ---------------------------------------------------------------------------
 func TestDrainIteratesAllMappedProjects(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "acme-ops")
@@ -1286,20 +1060,10 @@ func TestDrainIteratesAllMappedProjects(t *testing.T) {
 	w113MappedPair(t, d, wiA, wiB, wsA, wsB)
 }
 
-// ---------------------------------------------------------------------------
-// S24 — doctor: healthy machine.
-// ---------------------------------------------------------------------------
-
-// TestDoctorHealthyMachine: healthy face:
-// with a valid invertible mapping, a reachable aihub, a responding
-// daemon socket and working auth, every check passes and the exit code
-// is 0 (human and --json; the JSON emits ok=true with no failing
-// check).
 func TestDoctorHealthyMachine(t *testing.T) {
 	inst := newV1Install(t)
-	// pf is on the PATH the daemon and pf inherit (tools/install.sh's
-	// layout): a step's `pf step …` resolves under the step PATH, which the
-	// `daemon command path` row checks
+	// pf on the PATH the station inherits: a step's `pf step …` resolves there, which the
+	// `daemon command path` row checks.
 	t.Setenv("PATH", filepath.Dir(inst.pfPath)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	ws := t.TempDir()
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
@@ -1313,8 +1077,6 @@ func TestDoctorHealthyMachine(t *testing.T) {
 	d.start()
 	defer d.stop()
 
-	// a healthy machine's HOME names a default git identity (the
-	// "git identity" row)
 	home := w113IdentityHome(t)
 	out := w113PfWant(t, inst, -1, w113Env{home: home, config: cfgPath}, "doctor")
 	if out == "" {
@@ -1325,7 +1087,6 @@ func TestDoctorHealthyMachine(t *testing.T) {
 	if !doc.OK {
 		t.Fatalf("pf doctor --json (healthy): ok is false (checks %+v, output %q)", doc.Checks, jout)
 	}
-	// the step tiers catalog row is retired (it went with the capability tier)
 	for _, c := range doc.Checks {
 		if c.Name == "step tiers catalog" {
 			t.Fatalf("pf doctor --json (healthy): the retired %q row is back (output %q)", c.Name, jout)
@@ -1339,15 +1100,13 @@ func TestDoctorHealthyMachine(t *testing.T) {
 		case "harness diagram guidance", "harness concise guidance":
 			continue // skip when no harness is installed, as here
 		case "daemon supervision":
-			// this test runs its daemon directly, not under
-			// the tmux restart loop — a warn, never a fail
+			// This test runs the station without a supervisor: a warn, never a fail.
 			if c.Status == "fail" {
 				t.Fatalf("daemon supervision failed: %s", c.Detail)
 			}
 			continue
 		case "disk watermark":
-			// the row reads the real host's filesystem, so a
-			// fuller host warns; only that watermark warn is tolerated
+			// The row reads the real host's filesystem, which may be above the watermark.
 			if c.Status == "warn" && strings.Contains(c.Detail, "above the 70% watermark") {
 				continue
 			}
@@ -1358,12 +1117,6 @@ func TestDoctorHealthyMachine(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// S36 — greppable floor: daemon sources carry no retired env tokens.
-// ---------------------------------------------------------------------------
-
-// w113ExitNeedsOperator mirrors daemon.ExitNeedsOperator (78): a daemon that
-// refuses to start for an operator-fixable reason (config, workspace,
-// mapping) exits 78 so its supervision loop stops instead of restarting it
-// every 5s (repo review 2026-10-16 B-14). The pf CLI verbs still exit 1.
+// The exit code of a start only an operator can fix (config, workspace, mapping); must agree with
+// NEEDS_OPERATOR in apps/station/src/engine/host.ts.
 const w113ExitNeedsOperator = 78

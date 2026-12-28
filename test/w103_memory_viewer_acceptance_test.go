@@ -16,10 +16,6 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// ---------------------------------------------------------------------------
-// Surfaces: loopback HTTP with explicit auth, the admin client, the DB.
-// ---------------------------------------------------------------------------
-
 type w103MemoryItem struct {
 	ID         string   `json:"id"`
 	ProjectID  string   `json:"project_id"`
@@ -47,8 +43,7 @@ func w103Basic(user, password string) string {
 	return "Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+password))
 }
 
-// w103Req answers status, headers and body for one request with the given
-// Authorization header (empty = none).
+// authz is the whole Authorization header; empty sends none.
 func w103Req(t *testing.T, inst *v1Install, method, path, authz, body string) (int, http.Header, string) {
 	t.Helper()
 	var rdr io.Reader
@@ -106,7 +101,6 @@ func w103Memory(t *testing.T, inst *v1Install, project, typ, title, content stri
 	return out.ID
 }
 
-// w103UserKey mints a user and one api key, optionally project-scoped.
 func w103UserKey(t *testing.T, inst *v1Install, name, userType, role string, scope *string) (string, string) {
 	t.Helper()
 	email := ""
@@ -142,8 +136,7 @@ func w103Browse(t *testing.T, inst *v1Install, key, query string) (int, w103Brow
 		if err := json.Unmarshal([]byte(raw), &page); err != nil {
 			t.Fatalf("browse %q answer: %v (%s)", query, err, raw)
 		}
-		// total is the whole
-		// walk the caller can see, not the page length.
+		// total counts every entry the caller can see, not the page.
 		if page.Total < len(page.Items) {
 			t.Fatalf("browse %q: total %d < len(items) %d: %s", query, page.Total, len(page.Items), raw)
 		}
@@ -151,8 +144,7 @@ func w103Browse(t *testing.T, inst *v1Install, key, query string) (int, w103Brow
 	return code, page, raw
 }
 
-// w103DB opens the RUNNING aihub on-disk DB (the s24 precedent) for the
-// two scenarios that need an entry to move between pages.
+// The RUNNING aihub's file: two scenarios need an entry to move between pages.
 func w103DB(t *testing.T, inst *v1Install) *sql.DB {
 	t.Helper()
 	db, err := sql.Open("sqlite", "file:"+filepath.Join(inst.dataDir, "aihub.db")+"?_pragma=busy_timeout(5000)")
@@ -169,10 +161,6 @@ func w103Exec(t *testing.T, db *sql.DB, stmt string, args ...any) {
 		t.Fatalf("db exec %q: %v", stmt, err)
 	}
 }
-
-// ---------------------------------------------------------------------------
-// S7 — keyword and browse parameters cannot be mixed.
-// ---------------------------------------------------------------------------
 
 func TestMemoryAPIRejectsBasicAuth(t *testing.T) {
 	inst := newV1Install(t)

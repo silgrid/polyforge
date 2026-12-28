@@ -1,19 +1,12 @@
 package test
 
-// deploy.sh's version probe takes a version only when the word it reads has
-// the release-tag shape, and, when the probe yields none, quotes its raw
-// stdout in the error. The repro is a running container whose /aihub prints
-// a usage error ending in "directory" to stdout (layout "junk" of the fake
-// docker in deploy_image_test.go).
-
 import (
 	"strings"
 	"testing"
 )
 
-// TestProbeReadFailureCarriesRawOutput: when the probe prints no
-// release tag, step 0 refuses before any server change and the error names
-// the attempt with its raw stdout.
+// Layout "junk" is a container whose /aihub prints a usage error ending in "directory": the probe takes only a
+// word shaped like a release tag.
 func TestProbeReadFailureCarriesRawOutput(t *testing.T) {
 	d := newDeployWorld(t, "v2.2.1")
 	d.setRunningLayout("junk")
@@ -40,8 +33,6 @@ func TestProbeReadFailureCarriesRawOutput(t *testing.T) {
 	d.assertNothingMutated("v2.2.1")
 }
 
-// TestOldAihubLayoutPreflight: a running container with /aihub is read
-// through `/aihub -version` and preflight completes.
 func TestOldAihubLayoutPreflight(t *testing.T) {
 	d := newDeployWorld(t, "v2.2.1")
 	d.setRunningLayout("aihub")

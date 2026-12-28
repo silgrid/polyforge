@@ -18,19 +18,12 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// ---------------------------------------------------------------------------
-// w11 helpers.
-
-// w11Key derives a deterministic Ed25519 identity and its base64 public
-// half (the wire spelling).
 func w11Key(t *testing.T, seed byte) (string, ed25519.PrivateKey) {
 	t.Helper()
 	priv := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{seed}, ed25519.SeedSize))
 	return base64.StdEncoding.EncodeToString(priv.Public().(ed25519.PublicKey)), priv
 }
 
-// w11ErrCode extracts a typed api error code ("" when err is nil,
-// "ERR:<msg>" when it is not a typed error).
 func w11ErrCode(err error) string {
 	if err == nil {
 		return ""
@@ -42,10 +35,7 @@ func w11ErrCode(err error) string {
 	return "ERR:" + err.Error()
 }
 
-// w11Heartbeat posts one SIGNED heartbeat (the heartbeat is a
-// machine-face request) and returns the decoded answer. priv is the key the
-// body's public_key presents — or the row's bound key when the body presents
-// none (the superseded refresh case).
+// priv is the key of the body's public_key, or the machine's bound key when the body presents none.
 func w11Heartbeat(t *testing.T, c *aihubclient.Client, body map[string]any, priv ed25519.PrivateKey) map[string]any {
 	t.Helper()
 	machine, _ := body["machine_id"].(string)
@@ -60,9 +50,6 @@ func w11Heartbeat(t *testing.T, c *aihubclient.Client, body map[string]any, priv
 	return out
 }
 
-// w11MachineRows reads the machines liveness face as raw rows (the new
-// role/launcher/public_key fields are not part of the frozen
-// aihubclient.MachineStatus type).
 func w11MachineRows(t *testing.T, c *aihubclient.Client) map[string]map[string]any {
 	t.Helper()
 	raw, err := c.ListMachinesRaw()
@@ -84,7 +71,6 @@ func w11MachineRows(t *testing.T, c *aihubclient.Client) map[string]map[string]a
 	return out
 }
 
-// w11MintKey creates one human user plus an API key.
 func w11MintKey(t *testing.T, inst *v1Install, name string) (string, string) {
 	t.Helper()
 	raw, err := inst.client.CreateUser(aihubclient.UserCreateRequest{
@@ -112,15 +98,11 @@ func w11MintKey(t *testing.T, inst *v1Install, name string) (string, string) {
 	return user.ID, key.Plain
 }
 
-// w11PfAs runs the real pf CLI against the install as the given key and
-// returns combined output plus exit code (never fatal on non-zero: the
-// scenarios assert both the success and the refusal arm).
 func w11PfAs(t *testing.T, inst *v1Install, apiKey string, args ...string) (string, int) {
 	t.Helper()
 	return runPfMixed(t, pfCommand(t, inst, apiKey, "", args...))
 }
 
-// w11DB opens the running aihub's on-disk database read-only.
 func w11DB(t *testing.T, inst *v1Install) *sql.DB {
 	t.Helper()
 	db, err := sql.Open("sqlite", "file:"+filepath.Join(inst.dataDir, "aihub.db")+"?_pragma=busy_timeout(5000)")
@@ -130,8 +112,7 @@ func w11DB(t *testing.T, inst *v1Install) *sql.DB {
 	return db
 }
 
-// w11Count counts rows in a table; a missing table counts as zero (the
-// pre-code tree has no messaging tables).
+// A missing table counts as zero.
 func w11Count(t *testing.T, inst *v1Install, table string) int {
 	t.Helper()
 	db := w11DB(t, inst)
@@ -143,9 +124,7 @@ func w11Count(t *testing.T, inst *v1Install, table string) int {
 	return n
 }
 
-// w11HasTableLike reports whether aihub persists a table whose name
-// contains one of subs — the relay-only probe (a persisted progress or
-// artifact snapshot/inbox would surface here).
+// A relay stores nothing: a persisted progress or artifact snapshot would show up as a table named like it.
 func w11HasTableLike(t *testing.T, inst *v1Install, subs ...string) bool {
 	t.Helper()
 	db := w11DB(t, inst)
@@ -169,9 +148,6 @@ func w11HasTableLike(t *testing.T, inst *v1Install, subs ...string) bool {
 	}
 	return false
 }
-
-// ---------------------------------------------------------------------------
-// W11-S1: identity binding, launcher/operator and supersession.
 
 func TestMachineRegistrationBindsIdentityAndSupersedes(t *testing.T) {
 	inst := newV1Install(t)
@@ -233,9 +209,6 @@ func TestMachineRegistrationBindsIdentityAndSupersedes(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// W11-S4: remote progress query through the real relay.
-
 func TestRemoteProgressQueryRelaysSnapshot(t *testing.T) {
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "w11 remote progress", []map[string]any{
@@ -253,12 +226,9 @@ func TestRemoteProgressQueryRelaysSnapshot(t *testing.T) {
 	waitUntil(t, 60*time.Second, "holder capsule snapshot known", func() bool {
 		return watchSoft(holder, wi) != nil
 	})
-	// The GIVEN is the parked fix step. Hub running/blocked plus a Known
-	// snapshot are already true in the holder's claim window, so sampling
-	// there compares two different moments of a progressing WI (claiming /
-	// no step now vs running / fix a few ms later). Park is a silent live
-	// wedge: wait for the fake agent's park record and for the event
-	// sequence to stop moving, then both samples see the same stable step.
+	// Sample only once the step is parked. In the holder's claim window the hub already says running while the
+	// step still moves, so two samples would see different moments. Parking is silent: wait for the fake
+	// agent's park record and for the event sequence to stop.
 	dir := lifecycleDir(holder, wi)
 	waitUntil(t, 90*time.Second, "holder running fix", func() bool {
 		run := lifecycleState(t, dir)
@@ -303,9 +273,7 @@ func TestRemoteProgressQueryRelaysSnapshot(t *testing.T) {
 		t.Fatalf("local --json snapshot undecodable: %v (%s)", err, localOut)
 	}
 	delete(remote, "holder_machine")
-	// The witness is the shape plus the identity/state fields, not value
-	// equality over time-relative presentation fields (oracle (i)): two
-	// live samples taken at different instants cannot be value-equal.
+	// Not value equality: two live samples differ in their time-relative fields.
 	if err := w11ShapeMatches("snapshot", remote, local); err != nil {
 		t.Fatalf("remote snapshot shape differs from local: %v\n remote=%v\n local=%v", err, remote, local)
 	}
@@ -333,8 +301,6 @@ func TestRemoteProgressQueryRelaysSnapshot(t *testing.T) {
 	}
 }
 
-// w11Nested walks a decoded JSON object by keys; nil when a step is not a
-// map or the key is absent.
 func w11Nested(m map[string]any, keys ...string) any {
 	var cur any = m
 	for _, k := range keys {
@@ -347,11 +313,8 @@ func w11Nested(m map[string]any, keys ...string) any {
 	return cur
 }
 
-// w11ShapeMatches compares the JSON key-set shape of two decoded
-// snapshots at every level. Scalar values are not compared (event
-// seq/timestamps are time-relative), and last_progress_ago_sec is
-// excluded because its presence depends on when the sample ran; the test
-// still checks its type when present.
+// Scalars are not compared: sequence numbers and timestamps move between samples. last_progress_ago_sec is
+// left out because its presence depends on when the sample ran; the test still checks its type.
 func w11ShapeMatches(path string, remote, local any) error {
 	switch rv := remote.(type) {
 	case map[string]any:

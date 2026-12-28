@@ -1,13 +1,7 @@
 package test
 
-// w186_waitup_readiness_test.go: harness readiness is an ANSWERED face
-// request, not a bare UDS dial. The daemon binds its
-// socket before startup recovery runs, so a test that returns from
-// start() and then seeds a running task into the data dir can race
-// Recover: the seed is rewritten interrupted and its report tail appears.
-// This fake face pins waitUp's contract without a real daemon: it takes
-// the dial but answers only when the test releases it (waitUp reads
-// through the pf CLI, `pf --json ops status`, which dials the same face).
+// The station binds its socket before startup recovery runs, so a bare dial does not mean ready: a running task
+// seeded right after it can be rewritten as interrupted. This fake takes the dial but answers only when released.
 
 import (
 	"net"

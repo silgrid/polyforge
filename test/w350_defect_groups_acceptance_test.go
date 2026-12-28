@@ -1,16 +1,6 @@
 // carries: packages/hub/src/cells/*, packages/hub/src/engine/*, packages/settings/src/store/config-*.ts, apps/pf/src/verbs/exec/*, apps/station/src/engine/*, packages/execution/src/guard/*
 package test
 
-// w350_defect_groups_acceptance_test.go: red-first end-to-end acceptance for,
-// authored against artifacts/spec.md before code lands. Every
-// scenario drives the project's real faces (the pf binary, real aihub
-// processes, the Host's UDS face, real config files and processes) and uses
-// an oracle outside the executor: file bytes, Hub-side project reads, real
-// admission counters and CLI exit/output.
-//
-// The file compiles and vets against baseline 3d3c4ef9: it names no symbol
-// the pre-implementation tree lacks.
-
 import (
 	"fmt"
 	"net"
@@ -26,8 +16,7 @@ import (
 	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 )
 
-// w350RunSplit runs the real pf binary with stdout and stderr separated, so
-// the whitelisted-verb notice can be asserted exactly.
+// stdout and stderr stay apart, so the notice of a whitelisted verb can be asserted exactly.
 func w350RunSplit(t *testing.T, e w348Env, dir string, args ...string) (stdout, stderr string, code int) {
 	t.Helper()
 	if e.home == "" {
@@ -98,11 +87,6 @@ func w350QueuePending(t *testing.T, h *w348Host, profile string) int {
 	return int(n)
 }
 
-// ---------------------------------------------------------------------------
-// D2 — routing reads the Host's effective index, never a file on disk, and
-// fails closed when that index is unreadable.
-// ---------------------------------------------------------------------------
-
 func TestEffectiveIndexSurvivesRemovedFile(t *testing.T) {
 	def := newV1Install(t)
 	alpha := newV1Install(t)
@@ -129,10 +113,6 @@ func TestEffectiveIndexSurvivesRemovedFile(t *testing.T) {
 	}
 	fmt.Println("PASS S04")
 }
-
-// ---------------------------------------------------------------------------
-// D3 — a reloaded Cell ceiling governs real admission.
-// ---------------------------------------------------------------------------
 
 func TestReloadedCellLimitGovernsAdmission(t *testing.T) {
 	def := newV1Install(t)
@@ -197,14 +177,11 @@ func TestReloadedCellLimitGovernsAdmission(t *testing.T) {
 	if got := w350QueuePending(t, h, "alpha"); got != 2 {
 		t.Fatalf("the lowered limit admitted queued work: pending %d, want 2", got)
 	}
-	// Removing the Cell limit falls back to the Host hard cap.
 	h.patch(section, map[string]any{"max_jobs": nil})
 	engineReloadOK(t, h.sock, "alpha")
 	waitUntil(t, 10*time.Second, "the removed Cell limit never fell back to the Host cap 8", func() bool {
 		return w348Num(t, profileAlpha(), "max_concurrent") == 8
 	})
-	// A second Cell's own limit and admitted count are unchanged by any of
-	// alpha's raises, lowers or removals.
 	statusB, bodyB := w348UDS(t, h.sock, "GET", "/profiles", nil, "")
 	if statusB != 200 {
 		t.Fatalf("GET /profiles: %d (%s)", statusB, bodyB)
@@ -217,10 +194,6 @@ func TestReloadedCellLimitGovernsAdmission(t *testing.T) {
 	}
 	fmt.Println("PASS S06")
 }
-
-// ---------------------------------------------------------------------------
-// D5 — an execution-disabled Cell starts nothing, from a spawn or a resume.
-// ---------------------------------------------------------------------------
 
 func taskModelHost(t *testing.T, def, alpha *v1Install, wsAlpha string) *w348Host {
 	t.Helper()
@@ -253,8 +226,7 @@ func TestDisabledCellRefusesResume(t *testing.T) {
 	}
 	w348WaitJobStatus(t, h, "alpha", wi, "paused", 30*time.Second)
 	h.stop()
-	// Drop the Cell's workspace, which closes its execution plane, across a
-	// Host restart.
+	// Dropping the Cell's workspace closes its execution plane.
 	h.patch(map[string]string{"workspace": wsAlpha}, nil)
 	h.start(30 * time.Second)
 	status, body := w348UDS(t, h.sock, "GET", "/profiles", nil, "")
@@ -271,9 +243,6 @@ func TestDisabledCellRefusesResume(t *testing.T) {
 	if low := strings.ToLower(out); !strings.Contains(low, "no workspace configured") && !strings.Contains(low, "execution is disabled") {
 		t.Fatalf("the resume refusal must name the execution-disabled reason: %q", out)
 	}
-	// The refused resume changed nothing: the Hub still holds clean_pause
-	// and the paused status, the Cell still holds the job paused, and a
-	// later Host start of the still-disabled Cell does not resume it.
 	w350AssertStillPaused(t, h, alpha, wi, "after the refused resume")
 	h.stop()
 	h.start(30 * time.Second)
@@ -281,9 +250,7 @@ func TestDisabledCellRefusesResume(t *testing.T) {
 	fmt.Println("PASS S10")
 }
 
-// w350AssertStillPaused asserts the held work item was not resumed: the Hub
-// keeps clean_pause and the paused status, and the Cell's job row stays
-// paused for a settle window (no run started).
+// Watched for a settle window, so a late start would show.
 func w350AssertStillPaused(t *testing.T, h *w348Host, inst *v1Install, wi, when string) {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
@@ -341,8 +308,6 @@ func TestDisabledCellRefusesAnswer(t *testing.T) {
 	if reason, _ := w348ProfileRow(t, body, "alpha")["execution_disabled"].(string); !strings.Contains(reason, "no workspace configured") {
 		t.Fatalf("the restarted Cell is not disabled for the missing workspace: %v", reason)
 	}
-	// With its project unmapped the restart blocks the held job: the Hub
-	// work item lands parked.
 	hubBefore := ""
 	for until := time.Now().Add(30 * time.Second); time.Now().Before(until); time.Sleep(100 * time.Millisecond) {
 		if hubBefore = alpha.wiStatus(t, wi); hubBefore == "parked" {
@@ -366,10 +331,6 @@ func TestDisabledCellRefusesAnswer(t *testing.T) {
 	}
 	fmt.Println("PASS S14")
 }
-
-// ---------------------------------------------------------------------------
-// D6 — local repair verbs under an inherited connection environment.
-// ---------------------------------------------------------------------------
 
 func TestConfigListSurvivesInheritedEnv(t *testing.T) {
 	home, xdg := t.TempDir(), t.TempDir()
@@ -424,7 +385,6 @@ func TestWhitelistAndExplicitFlagBoundary(t *testing.T) {
 			t.Fatalf("pf %v printed the inherited value: %q / %q", args, stdout, stderr)
 		}
 	}
-	// Explicit flags stay refused on the whitelisted verbs (version included).
 	for _, args := range [][]string{
 		{"doctor", "--server", "http://elsewhere.invalid"},
 		{"version", "--server", "http://elsewhere.invalid"},
@@ -437,8 +397,6 @@ func TestWhitelistAndExplicitFlagBoundary(t *testing.T) {
 			t.Fatalf("the refusal of pf %v must name --server: %q / %q", args, stdout, stderr)
 		}
 	}
-	// A non-whitelisted verb keeps refusing the inherited environment (a
-	// business read; dev.29 has no `pf cell`, cut-list O1).
 	stdout, stderr, code := w350RunSplit(t, env, home, "queue", "--readable")
 	if code == 0 || !strings.Contains(stdout+stderr, "PF_SERVER") {
 		t.Fatalf("pf queue --readable still must refuse the inherited PF_SERVER: exit %d (%q / %q)", code, stdout, stderr)

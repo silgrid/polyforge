@@ -8,9 +8,6 @@ import (
 	"testing"
 )
 
-// TestUserHelpExtensionsNamesGuide: a freshly-installed user exploring
-// help meets the extensions topic, and it names the guide as the
-// daily-use guide — the discovery chain chat → skill → help → guide.
 func TestUserHelpExtensionsNamesGuide(t *testing.T) {
 	bins := v1Bins(t)
 	out, err := exec.Command(filepath.Join(bins, "pf"), "help", "extensions").Output()

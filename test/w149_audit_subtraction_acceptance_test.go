@@ -14,17 +14,9 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// ---------------------------------------------------------------------------
-// Helpers (all w149-prefixed; the shared v1 harness — newV1Install,
-// sessionClaimReq, strPtr, hermeticConfigPath, v1Root, stopAihub/
-// restartAihub — is reused as-is).
-// ---------------------------------------------------------------------------
-
-// w149Bundle is an arbitrary bundle name: the aihub side stores the
-// name as a scalar, so any name binds.
+// Any name binds: AIHub stores the bundle name as a scalar.
 const w149Bundle = "autopilot"
 
-// w149Setup boots the real aihub and one fresh scratch project.
 func w149Setup(t *testing.T, project string) *v1Install {
 	t.Helper()
 	inst := newV1Install(t)
@@ -36,8 +28,6 @@ func w149Setup(t *testing.T, project string) *v1Install {
 	return inst
 }
 
-// w149Create files one work item through the install's admin face and
-// returns its id.
 func w149Create(t *testing.T, inst *v1Install, project, goal string, bundle *string) string {
 	t.Helper()
 	raw, err := inst.client.CreateWorkItem(aihubclient.CreateWorkItemRequest{
@@ -56,9 +46,6 @@ func w149Create(t *testing.T, inst *v1Install, project, goal string, bundle *str
 	return wi.ID
 }
 
-// w149Block parks a work item blocked through the REAL session lane:
-// claim with a fresh session, then the server-side blocked verdict
-// (session-end status=blocked — the frozen-ticket transition).
 func w149Block(t *testing.T, inst *v1Install, id string) {
 	t.Helper()
 	req := sessionClaimReq(id)
@@ -75,9 +62,7 @@ func w149Block(t *testing.T, inst *v1Install, id string) {
 	}
 }
 
-// w149Pf runs the REAL pf CLI against this install and returns
-// (combined output, exit code) with NO assertion on the code: the
-// scenarios assert the HUB-side effect, not the CLI's wording.
+// No assertion on the code: the scenarios judge the effect at the hub, not the CLI's wording.
 func w149Pf(t *testing.T, d *v1Daemon, args ...string) (string, int) {
 	t.Helper()
 	cmd := exec.Command(d.inst.pfPath, append([]string{"--config", hermeticConfigPath(t)}, args...)...)
@@ -88,9 +73,6 @@ func w149Pf(t *testing.T, d *v1Daemon, args ...string) (string, int) {
 	return runPfMixed(t, cmd)
 }
 
-// TestBlockedCLIWrapFailKeepsWorkItem covers "CLI blocked branch
-// gone": `pf wrap --fail` must not terminate a parked WI at the
-// hub; the WI survives blocked and is recovered via cancel/resume only.
 func TestBlockedCLIWrapFailKeepsWorkItem(t *testing.T) {
 	const project = "w149-c9-cli"
 	inst := w149Setup(t, project)
@@ -108,7 +90,6 @@ func TestBlockedCLIWrapFailKeepsWorkItem(t *testing.T) {
 		t.Errorf("`pf wrap --fail` on a blocked work item exited 0 (output %q): a parked WI has no door for a failed verdict", out)
 	}
 
-	// Kept face: abandon still works from the CLI.
 	out, code = w149Pf(t, d, "cancel", id)
 	if code != 0 {
 		t.Fatalf("`pf cancel` of the parked work item: exit %d (output %q)", code, out)
