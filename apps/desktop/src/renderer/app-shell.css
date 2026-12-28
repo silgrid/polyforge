@@ -487,7 +487,8 @@
 .app-shell[data-phone] .shell-station-dot[data-state='down'] { background: var(--amber); }
 .app-shell[data-phone] .shell-station-dot[data-state='off'] { background: var(--red); }
 
-/* 删除会话's confirmation: the worktrees its sub-agents kept, and whether they go too. */
+/* 删除会话's confirmation: which session, the worktrees its sub-agents kept, and whether they go too. */
+.session-delete-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-weight: 500; }
 .session-delete-worktrees { display: grid; gap: 6px; margin: 0; padding-inline-start: 1.2em; }
 .session-delete-worktrees li { display: grid; gap: 2px; min-width: 0; }
 .session-delete-worktrees code, .session-delete-worktrees small { overflow-wrap: anywhere; }

@@ -224,8 +224,8 @@ test('deregistering a workspace keeps its sessions read-only under 已注销的�
   await row.hover();
   await row.getByRole('button', { name: '删除会话 Claude 历史', exact: true }).click();
   const confirm = page.getByRole('dialog', { name: '删除会话' });
-  await expect(confirm).toContainText('删除会话「Claude 历史」？');
-  await expect(confirm).toContainText('Claude Code 自己的会话文件（~/.claude/projects 下的会话 JSONL，之后不能再用 claude --resume 打开）');
+  await expect(confirm).toContainText('Claude 历史');
+  await expect(confirm).toContainText('包括 Claude Code 自己保存的那份');
   await expect(confirm).not.toContainText('归档');
   const removed = page.waitForRequest(request => request.method() === 'POST' && new URL(request.url()).pathname === '/api/sessions/seed-claude/delete');
   await confirm.getByRole('button', { name: '删除', exact: true }).click();
