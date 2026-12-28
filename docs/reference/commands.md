@@ -258,6 +258,10 @@ refuses while a step or a tool is running (or a woken step is still live).
 It marks the work item `wrapping` before writing follow-ups and the ledger
 accepts them only in that status; with no closing session the conclusion
 comes from `artifacts/wrap.md`, and a retry writes no duplicate follow-up.
+For a green integration batch it first pushes one lightweight tag
+`green/<UTC day>-<n>` per repository to the origin, on the commit the batch
+verified, unless that commit already has one; a failed push registers nothing,
+and the same command can run again.
 The whole close-out belongs to the ticket butler; `--done` checks that
 `wrap_report` is there.
 

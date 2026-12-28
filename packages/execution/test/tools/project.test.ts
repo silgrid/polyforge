@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { commit, save, world } from './world.ts';
+import { chmodSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { pullRequests } from '@polyforge/execution';
+import { commit, git, save, world } from './world.ts';
 import type { GateWorkItem } from '@polyforge/contract/host';
 
 const header: import('@polyforge/contract').LaneHeader = { format: 1, summary: 'Project', lane: 'project', steps: [{ id: 'finish', run: 'session', brief: 'step.md' }] };
@@ -173,4 +176,41 @@ test('wrap reports follow-ups and claims a repeated one for an encoded check', a
   const result = await w.tools.call(w.owner, '/run/wrap', { wi: w.wi });
   assert.deepEqual(result.encode_checks, ['p#3']);
   assert.equal(reports.length, 1);
+});
+
+test('wrap marks every commit of a green batch on its origin before it registers the batch', async t => {
+  const reports: Record<string, unknown>[] = [];
+  const w = world(t, header, { attrs: async (_, patch) => { reports.push(patch); } });
+  const { root, remote, base, options, tools, owner, wi } = w;
+  const origins = ['r', 's'].map(name => join(root, `${name}.git`));
+  for (const origin of origins) git(root, 'clone', '-q', '--bare', remote, origin);
+  options.claim = async () => ({ project: 'p', lane: header.lane, settings: {},
+    repos: ['r', 's'].map((name, i) => ({ name, source: origins[i], target: 'main', branch: 'task' })) });
+  await w.start();
+  const markers = () => origins.map(origin => git(origin, 'for-each-ref', '--format=%(refname:short) %(objectname)', 'refs/tags').split('\n').filter(Boolean));
+  const wrap = (result: string, main: Record<string, string> = { r: base, s: base }) => {
+    save(w.dir, 'artifacts/wrap/wrap.json', JSON.stringify({ integration_batch: { branch: 'main', result, main, closed_at: '2026-12-28T00:00:00Z' } }));
+    return tools.call(owner, '/run/wrap', { wi });
+  };
+  save(w.dir, 'artifacts/wrap.md', 'batch summary');
+
+  await assert.rejects(wrap('green'), /Forge unavailable/);
+  options.forge = pullRequests({ async run(repo, _, args) { return git(repo.dir, ...args); }, async record() {}, now: () => Date.UTC(2026, 11, 28) });
+  await assert.rejects(wrap('green', { r: base.slice(0, 12) }), /Invalid green batch commit: r/);
+  assert.equal(reports.length, 0);
+
+  for (const result of ['red', 'empty']) await wrap(result);
+  assert.deepEqual(markers(), [[], []]);
+  reports.length = 0;
+
+  const refuse = join(origins[1], 'hooks/pre-receive');
+  save(origins[1], 'hooks/pre-receive', '#!/bin/sh\nexit 1\n');
+  chmodSync(refuse, 0o755);
+  await assert.rejects(wrap('green'), /pre-receive hook declined/);
+  assert.equal(reports.length, 0, 'a failed push registers nothing');
+  rmSync(refuse);
+  await wrap('green');
+  await wrap('green');
+  assert.deepEqual(markers(), [[`green/20261228-1 ${base}`], [`green/20261228-1 ${base}`]]);
+  assert.equal((reports[0].integration_batch as { result: string }).result, 'green');
 });
