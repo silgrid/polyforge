@@ -5,13 +5,13 @@ import { expectSettingsPage, goToSettings, settingsGroup, settingsPage, settings
 
 // The Mac app's host bridge (window.polyforgeClient.workstations), faked in the page: each call is recorded, and a test
 // sets the next results through window.__fakeResults.
-type Row = { id: string; local: boolean; name: string; origin: string; current: boolean; status: string; localPhase?: 'absent' | 'unfinished' | 'stopped' | 'running'; offlineReason?: 'unreachable' | 'cert-mismatch' | 'incompatible' | 'auth-expired' };
+type Row = { id: string; local: boolean; name: string; origin: string; current: boolean; status: string; proxy?: 'system' | 'direct'; localPhase?: 'absent' | 'unfinished' | 'stopped' | 'running'; offlineReason?: 'unreachable' | 'cert-mismatch' | 'incompatible' | 'auth-expired' };
 type Fake = { rows: Row[] };
 type Call = [string, ...unknown[]];
 
 const localRow = (current = true): Row => ({ id: 'local', local: true, name: '本机', origin: 'http://127.0.0.1:30143', current, status: 'online' });
-const office: Row = { id: 'r-0123456789abcdef', local: false, name: '办公室 Linux', origin: 'https://office.example.com:8443', current: false, status: 'online' };
-const lab: Row = { id: 'r-fedcba9876543210', local: false, name: '实验室', origin: 'http://lab.example.com:30141', current: false, status: 'offline' };
+const office: Row = { id: 'r-0123456789abcdef', local: false, name: '办公室 Linux', origin: 'https://office.example.com:8443', current: false, status: 'online', proxy: 'system' };
+const lab: Row = { id: 'r-fedcba9876543210', local: false, name: '实验室', origin: 'http://lab.example.com:30141', current: false, status: 'offline', proxy: 'system' };
 const generatedKey = 'Qm9ndXMta2V5LWZvci10aGUtc3BlYy0wMTIzNDU2Nzg5';
 
 const menu = (page: Page) => page.locator('.shell-station-menu');
@@ -305,7 +305,7 @@ test('此主机 edits the shown host in place; the host menu\'s 「管理…」 
   await expect(current.getByLabel('地址', { exact: true })).toHaveValue(office.origin);
   await expect(current.getByLabel('主机密钥', { exact: true })).toHaveAttribute('placeholder', '已配置');
   await expect(settingsTabs(page)).toHaveText(['概况', '运行', '默认模型', '高级']);
-  await expect(current.locator('.pf-set-row-label')).toHaveText(['名称', '地址', '主机密钥', '版本']);
+  await expect(current.locator('.pf-set-row-label')).toHaveText(['名称', '地址', '主机密钥', /^直连/, '版本']);
   await expect(dialog.getByRole('button', { name: /修改|编辑/ })).toHaveCount(0);
   // 此主机 lists no other host: each is reached from its row of the host menu (「管理…」).
   await expect(dialog.getByText('实验室')).toHaveCount(0);

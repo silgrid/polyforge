@@ -101,8 +101,8 @@ test('保存地址 runs on the host, goes on after being cut off midway, and the
       Object.assign(window, { polyforgeClient: {
         workstations: { list: async () => rows, refresh: async () => rows, onChange() {}, generateKey() {}, test() {}, add() {}, open() {}, update() {}, remove() {}, signInAgain() {} },
         remoteInstall: { identity: async () => ({ publicKey: 'ssh-ed25519 fixture' }), targets: async () => ({ [id]: target }),
-          connect: async () => ({ ok: true, session: login, keyAdded: false }), close: async () => {} },
-        nativeRemote: { available: async () => true, action, check: async () => ({ ok: false, code: 'not-found', message: '找不到。' }) },
+          connect: async () => ({ ok: true, session: login, keyAdded: false }), close: async () => {}, onCheckProgress: () => () => {} },
+        nativeRemote: { available: async () => true, onCheckProgress: () => () => {}, action, check: async () => ({ ok: false, code: 'not-found', message: '找不到。' }) },
       } });
     }, { id, target, login });
     expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { healthChecks, type HealthCheck } from '@polyforge/contract';
 import { test } from 'node:test';
-import { healthRunOf } from '../src/host/settings/health-client.ts';
+import type { HealthRun } from '../src/host/settings/health-client.ts';
 import { healthCounts, healthRows, needsCare, phoneRows, worstFirst } from '../src/host/settings/health-view.ts';
 import type { HealthRow } from '../src/host/settings/health-view.ts';
 
@@ -40,10 +40,7 @@ test('health takes the route\'s fixed states and shows read-only host rows', () 
     station: { active: 'failed', enabled: null }, hold: true, unfinished: true };
   const base = { id: 'native', state: 'done', startedAt: '2026-12-05T10:00:00.000Z', elapsedMs: 1 };
   const sizes = { totalBytes: 100, usedBytes: 30, availableBytes: 70 };
-  const run = healthRunOf({ run: { ...base, services, tailscale: 'serve-not-ready', disks: [{ holds: ['state', 'install'], ...sizes }] } })!;
-  assert.deepEqual(run.services, services);
-  assert.equal(run.tailscale, 'serve-not-ready');
-  assert.deepEqual(run.disks, [{ holds: ['state', 'install'], ...sizes }]);
+  const run = { ...base, services, tailscale: 'serve-not-ready', disks: [{ holds: ['state', 'install'], ...sizes }] } as HealthRun;
   const rows = healthRows({ ...run, doctor: { checks: [{ name: 'workspace scratch', status: 'warn', detail: 'stale' }] } });
   assert.deepEqual(rows.filter(row => !row.id.startsWith('doctor:')).map(row => [row.id, row.group, row.status]),
     [['native-services', 'host', 'fail'], ['native-tailscale', 'host', 'warn'], ['disk:0', 'host', 'pass']]);
@@ -364,12 +361,6 @@ test('every title, summary and label says no banned word', () => {
     for (const part of row.parts ?? []) texts.push(part.title, part.summary, part.action?.label ?? '');
   }
   for (const text of texts) for (const word of banned) assert.ok(!text.includes(word), `${word} in ${text}`);
-});
-
-test('the reader answers the route\'s answer: the last check, or undefined when there is none', () => {
-  assert.equal(healthRunOf({ run: { id: 'r', state: 'done', startedAt: '2026-12-05T10:00:00.000Z', elapsedMs: 1200, umask: '0022' } })?.umask, '0022');
-  assert.equal(healthRunOf({}), undefined);
-  assert.throws(() => healthRunOf(undefined), /无效/);
 });
 
 test('lanes available: a project with no lane warns and says where a lane is added', () => {

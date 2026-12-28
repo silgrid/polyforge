@@ -22,7 +22,7 @@ export type ClientWorkstation = {
   offlineReason?: WorkstationOfflineReason;
   /** The remote host's pinned certificate; absent when it uses system trust. */
   certificate?: { fingerprint256: string; validTo?: string };
-  /** How this Mac reaches a remote host; absent for its own (always direct) and in an older app. */
+  /** How this Mac reaches a remote host; absent for its own (always direct). */
   proxy?: 'system' | 'direct';
   /** This Mac's own host only. 'unfinished': an operation stopped halfway, and only installing again goes on. 'stopped': the
    * supervisor is not running. */
@@ -56,14 +56,14 @@ export type WorkstationDraft = { name: string; origin: string; key: string; cert
 /** An empty or missing key keeps the saved one: a generated key is shown only once. A new `proxy` needs no sign-in. */
 export type WorkstationChange = { name?: string; origin?: string; key?: string; proxy?: 'system' | 'direct' };
 
-/** Absent in older apps and browsers. */
+/** Absent in a browser and a phone app. */
 export type ClientWorkstations = {
   /** In the order added; stale ones are probed in the background and the result arrives through onChange. */
   list(): Promise<ClientWorkstation[]>;
   /** Probes every remote host now, 5 s each. */
   refresh(): Promise<ClientWorkstation[]>;
   /** The page's connection bar went down or recovered; main probes once before marking the row disconnected. */
-  reportConnection?(down: boolean): void;
+  reportConnection(down: boolean): void;
   onChange(listener: (rows: ClientWorkstation[]) => void): () => void;
   /** base64url of 32 random bytes. */
   generateKey(): Promise<string>;
@@ -72,18 +72,17 @@ export type ClientWorkstations = {
   /** Any failure, or an abort before saving, saves nothing. */
   add(draft: WorkstationDraft & { attempt?: string }): Promise<WorkstationResult<{ id: WorkstationId }>>;
   /** Stops a test's or add's requests to the host at once ('cancelled'); an add already saving goes on. */
-  abort?(attempt: string): Promise<void>;
+  abort(attempt: string): Promise<void>;
   /** Signs in with the saved key first; the calling page is detached and kept. */
   open(id: WorkstationId): Promise<WorkstationResult>;
   /** This Mac's own host only: the launcher shows in place of the calling page, with the progress and any failure in its row.
    * 'install' reinstalls too. */
-  localAction?(action: 'install' | 'start'): Promise<WorkstationResult>;
+  localAction(action: 'install' | 'start'): Promise<WorkstationResult>;
   /** A new address of the shown host reopens it; `options.open` opens the host after saving. */
   update(id: WorkstationId, change: WorkstationChange, options?: { open?: boolean }): Promise<WorkstationResult>;
   /** Never 'local', never the one shown. */
   remove(id: WorkstationId): Promise<WorkstationResult>;
-  /** After a 401, with the saved key; reloads the page unless `reload: false` (the page then sends its request again). An older
-   * app always reloads. */
+  /** After a 401, with the saved key; reloads the page unless `reload: false` (the page then sends its request again). */
   signInAgain(options?: { reload: false }): Promise<WorkstationResult>;
 };
 
@@ -141,41 +140,41 @@ export type RemoteInstall = {
   connect(input: SshTarget & { auth: SshAuth; trust?: string; replace?: boolean; attempt?: string }):
     Promise<SshResult<{ session: string; hostKey: SshHostKey; keyAdded: boolean }>>;
   /** By AIHub address (aihubAddress). */
-  aihubTargets?(): Promise<Record<string, SshTarget>>;
+  aihubTargets(): Promise<Record<string, SshTarget>>;
   /** Saves the target of `session`, a root login on the AIHub's server. */
-  saveAihubTarget?(session: string, aihub: string): Promise<SshResult<{ target: SshTarget }>>;
-  forgetAihubTarget?(aihub: string): Promise<void>;
+  saveAihubTarget(session: string, aihub: string): Promise<SshResult<{ target: SshTarget }>>;
+  forgetAihubTarget(aihub: string): Promise<void>;
   /** Over the AIHub's saved target. */
-  checkAihubUpgrade?(aihub: string): Promise<SshResult<AihubCheck>>;
+  checkAihubUpgrade(aihub: string): Promise<SshResult<AihubCheck>>;
   /** An upgrade needs a drill of the same version and container by this app first, and deletes the old backups that drill named.
    * `follow`: takes up the run 「检查」 found on the server. A start while the AIHub's job runs attaches to it. */
-  startAihubUpgrade?(aihub: string, input: AihubUpgradeInput & { follow?: boolean }): Promise<SshResult<{ job: AihubUpgradeJob; attached: boolean }>>;
+  startAihubUpgrade(aihub: string, input: AihubUpgradeInput & { follow?: boolean }): Promise<SshResult<{ job: AihubUpgradeJob; attached: boolean }>>;
   /** Running, or ended and not dismissed; null when there is none. */
-  aihubUpgradeJob?(aihub: string): Promise<AihubUpgradeJob | null>;
+  aihubUpgradeJob(aihub: string): Promise<AihubUpgradeJob | null>;
   /** A running job stays. */
-  dismissAihubUpgrade?(aihub: string): Promise<void>;
+  dismissAihubUpgrade(aihub: string): Promise<void>;
   /** `job` null: dismissed. */
-  onAihubUpgrade?(listener: (aihub: string, job: AihubUpgradeJob | null) => void): () => void;
-  onCheckProgress?(listener: (event: import('./native-remote.ts').NativeRemoteProgress) => void): () => void;
+  onAihubUpgrade(listener: (aihub: string, job: AihubUpgradeJob | null) => void): () => void;
+  onCheckProgress(listener: (event: import('./native-remote.ts').NativeRemoteProgress) => void): () => void;
   /** Also when the page goes away: the request or login `attempt` still running is dropped at once ('cancelled'). */
   close(session: string): Promise<void>;
 };
 
-/** A page reads it as Partial<ClientAppBridge> and checks each member it uses: an older Mac app lacks some, a browser has none. */
-export type ClientAppBridge = PageBridge & {
+/** A page reads it as Partial<ClientAppBridge>: the desktop app and the phone app each have their own members, a browser has none. */
+export type ClientAppBridge = PageBridge & Partial<PhoneHostBridge> & {
   /** The Linux app only. */
   linuxSandbox?(): Promise<import('./linux-sandbox.ts').LinuxSandbox>;
   workstations: ClientWorkstations;
   /** The Mac app's built-in Tailscale node: the phones' way to this Mac's host. */
   mobileAccess?: MobileAccessBridge;
   remoteInstall: RemoteInstall;
-  nativeRemote?: import('./native-remote-bridge.ts').NativeRemoteBridge;
+  nativeRemote: import('./native-remote-bridge.ts').NativeRemoteBridge;
   /** The menu's 「设置…」, while this page is the one shown. Subscribing tells the app the page can open its 设置; without a listener
    * the menu shows the launcher's host list. */
   onSettingsRequest(listener: () => void): () => void;
-  /** Also on a remote host's page, as it is this Mac's app. Absent in an older Mac app, a phone app and a browser. */
+  /** Also on a remote host's page, as it is this Mac's app. Absent in a phone app and a browser. */
   appUpdate?: ClientAppUpdate;
-  /** Absent in an older Mac app, a phone app and a browser. */
+  /** Absent in a phone app and a browser. */
   updateChannel?: ClientUpdateChannel;
   // The phone app (Android) only, from here on. It has no workstations or remoteInstall: it keeps its own host list.
   /** Android versionName. */
@@ -191,14 +190,18 @@ export type ClientAppBridge = PageBridge & {
   retryConnection?(): void;
   /** The system share sheet with `text`, or with a file read as saveFile reads one. */
   share?(input: { text: string } | { source: AppFileSource; name: string; mime: string }): Promise<AppFileResult>;
+};
+
+/** The phone app's saved hosts, for the toolbar's host switcher. */
+export type PhoneHostBridge = {
   /** The hosts the app has saved, in its own order. Asking also starts a fresh look at each, at most every 30 s, for the next
    * call. */
-  listHosts?(): Promise<AppHost[]>;
+  listHosts(): Promise<AppHost[]>;
   /** The app logs the device in first; this page is replaced only once the host let it in (the answer may not arrive before).
    * On any failure this page stays and the answer says why. The page's own host: nothing happens, ok. */
-  switchHost?(id: string): Promise<AppHostSwitchResult>;
+  switchHost(id: string): Promise<AppHostSwitchResult>;
   /** The app's own list, where hosts are added (scan or manual entry) and removed. */
-  openHostList?(): void;
+  openHostList(): void;
 };
 
 /** `status` is the app's last look. 'unchecked': not looked at since the app started; 'revoked': the host removed this phone,

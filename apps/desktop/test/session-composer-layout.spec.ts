@@ -31,7 +31,8 @@ test('at 1280px the state sits above the composer box, the box holds only the te
 // A phone app is a phone even wider than the phone layout. The browser case is session-composer.spec.ts's.
 test('in the Android app turned sideways Enter breaks the line and continues the list; only 发送 sends', async ({ page, request }) => {
   await page.addInitScript(() => Object.defineProperty(window, 'polyforgeClient', {
-    value: Object.freeze({ platform: 'android', version: '0.1.0-test', onBack() { return () => {}; } }) }));
+    value: Object.freeze({ platform: 'android', version: '0.1.0-test',
+      listHosts: async () => [], switchHost: async () => ({ ok: true }), openHostList() {}, onBack() { return () => {}; } }) }));
   await page.setViewportSize({ width: 844, height: 390 });
   const prompts: string[] = [];
   page.on('request', item => {

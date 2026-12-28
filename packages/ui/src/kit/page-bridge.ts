@@ -1,6 +1,6 @@
 /**
  * An inset title bar keeps the traffic lights over the page's top left, `width` px wide, and lets the page's toolbar
- * move the window. Older apps and browsers have none.
+ * move the window. Only the Mac app has it.
  */
 export type WindowChrome = {
   titleBar: 'inset';
@@ -9,8 +9,8 @@ export type WindowChrome = {
   fullScreen: boolean;
   /** Returns the unsubscribe. */
   onFullScreenChange(listener: (fullScreen: boolean) => void): () => void;
-  /** The page draws a glass sidebar: the app lets the system's material show under this page. Older apps have none. */
-  glassRail?(): void;
+  /** The page draws a glass sidebar: the app lets the system's material show under this page. */
+  glassRail(): void;
 };
 export type WorkstationStatus = 'online' | 'offline' | 'host-mismatch' | 'unchecked';
 /** An unreachable host needs the row's port and the one after it (the preview port) let through the firewall. */

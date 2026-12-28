@@ -4,11 +4,7 @@ import { HostError } from '@polyforge/ui/kit/browser';
 import { GapNote, Loading, ReadError } from './parts.tsx';
 import { dashboardPaths, readDashboard, refreshMs, usePolledRead } from './reads.ts';
 
-async function readLive(path: string, signal: AbortSignal): Promise<DashboardLive> {
-  const data = await readDashboard(path, signal) as Partial<DashboardLive>;
-  if (!Array.isArray(data.jobs) || !Array.isArray(data.machines)) throw new HostError('主机返回了无效的实时数据。');
-  return data as DashboardLive;
-}
+const readLive = async (path: string, signal: AbortSignal) => await readDashboard(path, signal) as DashboardLive;
 
 export function ModelsPage({ profile, lens, project, onModel, token }: {
   profile: string; lens: DashboardLens; project: string; onModel: (model: string) => void; token: number;

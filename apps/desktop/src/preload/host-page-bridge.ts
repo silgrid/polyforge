@@ -37,6 +37,11 @@ export function hostPageBridge(platform: string, ipc: IpcRenderer): ClientAppBri
     signInAgain: options => ipc.invoke(channel.signInAgain, options),
     abort: attempt => ipc.invoke(channel.abort, attempt),
   };
+  const onCheckProgress: RemoteInstall['onCheckProgress'] = listener => {
+    const forward = (_event: unknown, event: NativeRemoteProgress) => listener(event);
+    ipc.on(NATIVE_REMOTE_IPC.checkProgress, forward);
+    return () => { ipc.removeListener(NATIVE_REMOTE_IPC.checkProgress, forward); };
+  };
   // Structured values only: the main process builds every remote command.
   const ssh = CLIENT_REMOTE_INSTALL;
   const remoteInstall: RemoteInstall = {
@@ -55,11 +60,7 @@ export function hostPageBridge(platform: string, ipc: IpcRenderer): ClientAppBri
       ipc.on(ssh.aihubUpgradeEvent, forward);
       return () => { ipc.removeListener(ssh.aihubUpgradeEvent, forward); };
     },
-    onCheckProgress: listener => {
-      const forward = (_event: unknown, event: NativeRemoteProgress) => listener(event);
-      ipc.on(NATIVE_REMOTE_IPC.checkProgress, forward);
-      return () => { ipc.removeListener(NATIVE_REMOTE_IPC.checkProgress, forward); };
-    },
+    onCheckProgress,
     close: session => ipc.invoke(ssh.close, session),
   };
   // The menu's 「设置…」 comes here only while the page has a listener; otherwise the launcher's list shows.
@@ -106,11 +107,7 @@ export function hostPageBridge(platform: string, ipc: IpcRenderer): ClientAppBri
       action: (session, action) => ipc.invoke(NATIVE_REMOTE_IPC.action, session, action),
       check: (hostId, input) => ipc.invoke(NATIVE_REMOTE_IPC.check, hostId, input),
       update: async () => ({ ok: true, prepared: null, progress: null }),
-      onCheckProgress: listener => {
-        const forward = (_event: unknown, event: NativeRemoteProgress) => listener(event);
-        ipc.on(NATIVE_REMOTE_IPC.checkProgress, forward);
-        return () => { ipc.removeListener(NATIVE_REMOTE_IPC.checkProgress, forward); };
-      },
+      onCheckProgress,
     },
     onSettingsRequest,
     appUpdate,

@@ -1,6 +1,5 @@
 // GET/POST /api/host/health's shapes (packages/host/src/host-health.ts), kept in step by the tests on each side.
 import { hostJson } from '@polyforge/ui/kit/browser';
-import { object } from '@polyforge/contract';
 
 export type DoctorStatus = 'pass' | 'fail' | 'warn' | 'skip';
 /** A tool doctor probed or resolved. */
@@ -42,14 +41,7 @@ export type HealthRequest = { action: 'run' | 'cancel' };
 
 export const healthPath = '/api/host/health';
 
-/** undefined when there is no last check; throws when it is no answer. */
-export function healthRunOf(value: unknown): HealthRun | undefined {
-  const doc = object(value);
-  if (!doc) throw new Error('主机返回了无效的健康检查结果。');
-  if (doc.run === undefined) return;
-  return doc.run as HealthRun;
-}
-
+/** undefined when there is no last check. */
 export async function healthCall(body?: HealthRequest, signal?: AbortSignal): Promise<HealthRun | undefined> {
-  return healthRunOf(await hostJson(healthPath, body ? { method: 'POST', body, signal } : { signal }));
+  return (await hostJson(healthPath, body ? { method: 'POST', body, signal } : { signal })).run as HealthRun | undefined;
 }
