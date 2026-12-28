@@ -1,8 +1,3 @@
-// machine: the Go machine-identity tests reproduced against src/cells/{machineface,files,
-// identity,heartbeat,profiles}.ts. Go: internal/polyforge/daemon/machineface_test.go, machinekey_test.go,
-// identity_test.go. The message face (messaging.go: messageLoop, messageFaceWanted) is not ported (machineface.ts
-// header), so its assertions have no TS counterpart; the query face's start is CellPorts.startQueries (E6 runs E3's
-// queryLoop there).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
@@ -33,7 +28,6 @@ import { hubConfig, type HubBase } from '../../src/engine/cellconfig.ts';
 
 const T = { timeout: 20_000 };
 
-/** Go newFaceTestDaemon: machine m-face, desired role interactive. */
 function faceHub(t: Parameters<typeof tempDir>[0]) {
   const tc = testHubContext({ dataDir: tempDir(t), machineID: 'm-face' });
   tc.core.face = { ...initialFace('', ''), desiredRole: MachineRoleInteractive };
@@ -71,7 +65,6 @@ test('Go TestApplyHeartbeatOldHubDisablesOnlyTheFace: no machine_face_version di
   assert.equal(core.face.multiMachine, true);
   assert.equal(core.face.queryStarted, true);
   assert.equal(rt.queriesStarted, 1, 'the query face started (Go: go d.queryLoop)');
-  // Go also asserts messageStarted: the message face is not ported (messaging.go)
 });
 
 test('Go TestSingleMachineUserStaysIdle: the query face runs for every registered Cell, single-machine or not', T, (t) => {
@@ -83,7 +76,6 @@ test('Go TestSingleMachineUserStaysIdle: the query face runs for every registere
   applyHeartbeat(core, beat({ machine_face_version: MachineFaceVersion, role: MachineRoleRunner, multi_machine: true }));
   assert.equal(rt.queriesStarted, 1, 'started once');
   assert.equal(core.face.role, MachineRoleRunner);
-  // Go's messageFaceWanted (single-machine idle, a runner never holds it) is the message face's: not ported
 });
 
 test('Go TestSupersededDaemonDropsToRunnerAndKeepsExecution: superseded → runner, the query face continues, /status projects it', T, (t) => {
@@ -103,13 +95,12 @@ test('Go TestSupersededDaemonDropsToRunnerAndKeepsExecution: superseded → runn
   const st = faceStatus(core);
   assert.equal(st['role'], MachineRoleRunner);
   assert.equal(st['superseded'], true);
-  // a superseded answer that still names interactive drops to runner all the same (Go :136)
+  // a superseded answer that still names interactive drops to runner all the same
   applyHeartbeat(core, beat({ machine_face_version: MachineFaceVersion, role: MachineRoleInteractive, multi_machine: true, superseded: true, superseded_by: 'm-new' }));
   assert.equal(core.face.role, MachineRoleRunner);
   assert.equal(rt.logs.length, 1, 'the superseded line is logged on the transition only');
 });
 
-/** The private key's bytes (Go: string(key) compares the ed25519.PrivateKey). */
 const keyBytes = (k: { key: import('node:crypto').KeyObject }) => k.key.export({ format: 'der', type: 'pkcs8' }).toString('hex');
 
 test('Go TestMachineKeySurvivesRestartAndIsStable: the key is a 0600 file and a restart reads the same identity', T, async (t) => {
@@ -184,7 +175,6 @@ test('Go TestHostCellsHoldSeparateMachineKeys: each Cell holds its own machine k
   ]);
   const def = h.hub('default').core;
   const alpha = h.hub('alpha').core;
-  // Go: each Cell's Run loads its key (daemon.go:1059-1068); the TS Run is E6's and calls the same two
   for (const core of [def, alpha]) setMachineKey(core, await loadOrCreateMachineKey(core.dataDir));
   const kd = readFileSync(join(def.dataDir, MachineKeyFile), 'utf8');
   const ka = readFileSync(join(alpha.dataDir, MachineKeyFile), 'utf8');

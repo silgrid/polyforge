@@ -1,13 +1,6 @@
-// ops.ts — the business of the management verbs
-// (Go: internal/polyforge/cli/verbs_admin.go).
-// Each op is `(ctx: OpContext, input) => Promise<result>`
-// (C0 interface.md §1.1): the CLI parses argv into the input and renders the
-// result, the station (F1) calls the same op with its own OpContext. A
-// server body is answered raw (RawJSON; --json hands it through byte for
-// byte); a check the Go CLI makes beyond argv shape (set-role's membership
-// read, the repo list's non-blank name and url) lives here, so a direct
-// call cannot skip it. The msg ops moved to the messaging package
-// (placement P32).
+// The CLI and the station call the same ops, so a check beyond argv's shape (set-role's membership read, a repo's
+// non-blank name and url) lives here and neither can skip it. A server body is answered raw: --json hands it through
+// byte for byte.
 
 import { api, decode, trimSpace, type GoType } from '@polyforge/contract/host';
 import type { AihubClient } from '../../aihub/index.ts';
@@ -15,46 +8,35 @@ type RawJSON = Buffer;
 type OpContext = { hub: AihubClient; signal?: AbortSignal };
 type Op<I, R> = (ctx: OpContext, input: I) => Promise<R>;
 
-/** A server body as answered (null: an empty body). */
+/** null: an empty body. */
 export type Raw = RawJSON | null;
 
-/** Go json.Unmarshal into a struct: a "null" body is the zero value; a body that does not decode throws. */
+/** A "null" body is the zero value; a body that does not decode throws. */
 export function decodeStruct<T>(t: GoType<T>, raw: Raw): T {
   const v = decode(t, raw ? raw.toString('utf8') : '');
   return (v ?? {}) as T;
 }
 
-// ---- whoami, users (M1) ------------------------------------------------------
-
-/** GET /api/v1/me: the calling key's user. */
 export const whoami: Op<void, Raw> = (ctx) => ctx.hub.me();
 
 export const usersCreate: Op<api.UserCreateRequest, Raw> = (ctx, req) => ctx.hub.createUser(req);
 export const usersList: Op<void, Raw> = (ctx) => ctx.hub.listUsers();
-/** The member picker's search (an admin, or a human maintainer of an active project). */
+/** For an admin or a human maintainer of an active project. */
 export const usersSearch: Op<{ text: string }, Raw> = (ctx, i) => ctx.hub.searchUsers(i.text);
 
-// ---- api-keys (M2) -----------------------------------------------------------
-
-/** Mints a key for user (admin); projectScope "" = unscoped. The answer carries the plaintext once. */
+/** Admin only; projectScope "" = unscoped. The answer carries the plaintext once. */
 export const apiKeysCreate: Op<{ user: string; name?: string; projectScope?: string }, Raw> = (ctx, i) =>
   ctx.hub.createApiKey({ user_id: i.user, name: i.name ?? '', ...(i.projectScope ? { project_id: i.projectScope } : {}) });
 export const apiKeysList: Op<void, Raw> = (ctx) => ctx.hub.listApiKeys();
 export const apiKeysRevoke: Op<{ id: string }, Raw> = (ctx, i) => ctx.hub.revokeApiKey(i.id);
 
-// ---- projects (M3) -----------------------------------------------------------
-
 export const projectsCreate: Op<{ name: string; description?: string }, Raw> = (ctx, i) => ctx.hub.createProject({ name: i.name, description: i.description ?? '' });
-/** The caller's readable projects; showDeactivated adds the deactivated ones. */
 export const projectsList: Op<{ showDeactivated?: boolean }, Raw> = (ctx, i) => ctx.hub.listProjects(i.showDeactivated ?? false);
 export const projectsGet: Op<{ project: string }, Raw> = (ctx, i) => ctx.hub.getProject(i.project);
 
 /**
- * The project PATCH for its task-repo inventory (Go `projects patch`):
- * repos undefined leaves it unchanged (an empty PATCH), a list — [] clears —
- * replaces it as a whole, each repo's description included (
- * the station's project page writes descriptions through this op). A repo
- * needs a non-blank name and url; nothing is sent otherwise.
+ * repos undefined leaves the inventory unchanged; a list ([] clears) replaces it as a whole, descriptions included.
+ * Nothing is sent when a repo has a blank name or url.
  */
 export const projectsPatch: Op<{ project: string; repos?: readonly api.ProjectRepo[]; maxRunning?: number }, Raw> = async (ctx, i) => {
   const req: api.ProjectPatchRequest = {};
@@ -72,11 +54,11 @@ export const projectsPatch: Op<{ project: string; repos?: readonly api.ProjectRe
 };
 
 
-/** Upserts one member (viewer|writer|maintainer). */
+/** An upsert; role is viewer, writer or maintainer. */
 export const projectsMembersAdd: Op<{ project: string; user: string; role: string }, Raw> = (ctx, i) =>
   ctx.hub.patchProject(i.project, { members: [{ user_id: i.user, role: i.role }] });
 
-/** Changes an existing member's role only: the PATCH upsert would add a non-member, so the current rows are read first. */
+/** The PATCH upserts and would add a non-member, so the current rows are read first. */
 export const projectsMembersSetRole: Op<{ project: string; user: string; role: string }, Raw> = async (ctx, i) => {
   const p = decodeStruct(api.Project, await ctx.hub.getProject(i.project));
   if (!(p.members ?? []).some((m) => m.user_id === i.user)) {
@@ -87,11 +69,8 @@ export const projectsMembersSetRole: Op<{ project: string; user: string; role: s
 
 export const projectsMembersRemove: Op<{ project: string; users: readonly string[] }, Raw> = (ctx, i) => ctx.hub.patchProject(i.project, { remove_members: [...i.users] });
 
-// ---- machines (M3) ----------------------------------------------
-
 export const machinesList: Op<void, Raw> = (ctx) => ctx.hub.listMachinesRaw();
-/** Names the caller's primary host: the machine that claims the work items they execute. */
+/** The machine that claims the work items they execute. */
 export const machinesPrimary: Op<{ machine: string }, Raw> = (ctx, i) => ctx.hub.setPrimaryMachine(i.machine);
 
-/** The OpContext type, for the station's direct callers. */
 export type { OpContext };

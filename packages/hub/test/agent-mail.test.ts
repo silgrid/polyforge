@@ -1,4 +1,3 @@
-// The AIHub calls of agents' letters: what goes on the wire, which of them are signed, and how long a refusal asks to wait.
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import { test } from 'node:test';

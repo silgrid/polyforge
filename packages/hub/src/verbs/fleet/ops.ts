@@ -1,11 +1,6 @@
-// ops.ts — the business of `pf fleet live` (ARCH-TELEMETRY §4.3): one read of AIHub's
-// GET /api/v1/fleet/live through the routed Cell's connection, the answer raw for --json and decoded for the table;
-// and of `pf fleet alerts`: the alert records and the alert settings (api/alerts.go).
-// The workstation service calls fleetLive in process (its dashboard's running view), the CLI through the station's
-// /aihub proxy; both get the same checks.
-//
-// Reach: a data-plane read — refused inside a workflow step or a task agent (stepctx, before any request), and the
-// station's /aihub proxy refuses a step or task token; a step agent holds no AIHub key.
+// The reads behind `pf fleet live` and `pf fleet alerts`; the workstation service calls fleetLive in process. Never for
+// a step: stepctx refuses them inside a workflow step or a task agent before any request, and the station's /aihub
+// proxy refuses a step or task token.
 
 import { api, decode } from '../../../../contract/index.ts';
 import { asPfError, diagnosticString, PfError } from '@polyforge/kernel';
@@ -14,26 +9,28 @@ import type { AihubClient } from '../../aihub/index.ts';
 type RawJSON = Buffer;
 type Op<I, R> = (ctx: { hub: AihubClient }, input: I) => Promise<R>;
 
-/** `--mine`'s values (AIHub's api.Mine*): reported = I filed it, assigned = it is assigned to me, ran = it runs on a machine I operate, any = one of them. */
+/**
+ * Must agree with AIHub's api.Mine*: reported = I filed it, assigned = it is assigned to me, ran = it runs on a machine
+ * I operate, any = one of them.
+ */
 export const MineValues: readonly string[] = ['any', 'reported', 'assigned', 'ran'];
 
-/** fleetLive's input: the AIHub filters ("" = none). */
+/** "" = no filter. */
 export interface FleetLiveInput {
   /** a project name or id */
   project?: string;
   /** any | reported | assigned | ran */
   mine?: string;
-  /** a machine id */
   machine?: string;
 }
 
-/** fleetLive's answer: the server's body byte for byte (--json) and decoded. */
+/** raw: the server's body byte for byte, for --json. */
 export interface FleetLiveResult {
   raw: RawJSON;
   live: api.FleetLive;
 }
 
-/** fleetLiveCheck: the local check before any request (nothing is sent on a refusal). */
+/** Before any request: nothing is sent on a refusal. */
 export function fleetLiveCheck(input: FleetLiveInput): void {
   const mine = input.mine ?? '';
   if (mine !== '' && !MineValues.includes(mine)) throw new Error(`fleet live: --mine ${diagnosticString(mine)} is not one of ${MineValues.join('|')}`);
@@ -41,7 +38,7 @@ export function fleetLiveCheck(input: FleetLiveInput): void {
 
 const text = (raw: Uint8Array | null): string => (raw ? Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength).toString('utf8') : '');
 
-/** fleetLive: AIHub's live view of the fleet the key may see; a failed read falls back to no other. */
+/** Only the machines and jobs the key may see. */
 export const fleetLive: Op<FleetLiveInput, FleetLiveResult> = async (ctx, input) => {
   fleetLiveCheck(input);
   const body = await ctx.hub.fleetLiveRaw({ project: input.project ?? '', mine: input.mine ?? '', machine: input.machine ?? '' }) ?? Buffer.alloc(0);
@@ -54,7 +51,7 @@ export const fleetLive: Op<FleetLiveInput, FleetLiveResult> = async (ctx, input)
   return { raw: body, live };
 };
 
-/** The AIHub's own text for an alert route it lacks (the router's plain-text 404). */
+/** An alert route this AIHub lacks answers the router's plain-text 404. */
 function alertsAbsent(what: string, e: unknown): unknown {
   const ae = asPfError(e);
   if (ae !== null && ae.code === 'HTTP-404') {
@@ -63,13 +60,13 @@ function alertsAbsent(what: string, e: unknown): unknown {
   return e;
 }
 
-/** alertsList's answer: the server's body byte for byte (--json) and decoded. */
+/** raw: the server's body byte for byte, for --json. */
 export interface AlertsListResult {
   raw: RawJSON;
   list: api.AlertsList;
 }
 
-/** alertsList: the alert records the key may see — the open ones, or with all the cleared ones kept too. */
+/** all: the cleared ones too. */
 export const alertsList: Op<{ all: boolean }, AlertsListResult> = async (ctx, input) => {
   let raw: RawJSON | null;
   try {
@@ -82,15 +79,15 @@ export const alertsList: Op<{ all: boolean }, AlertsListResult> = async (ctx, in
   return { raw: body, list };
 };
 
-/** alertsConfig's input: each field set is written, an unset one keeps its value; none set only reads. */
+/** A field set is written, an unset one keeps its value; none set only reads. */
 export interface AlertsConfigInput {
-  /** a group conversation's id (conv_…) or the name of a group the caller is in; "" = no team messages */
+  /** a conversation id (conv_…) or the name of a group the caller is in; "" = no team messages */
   group?: string;
   machineLostMinutes?: number;
   rateLimitMinutes?: number;
 }
 
-/** alertsConfig: the alert settings, after writing the fields set (an admin's key). */
+/** Writing needs an admin's key. */
 export const alertsConfig: Op<AlertsConfigInput, api.AlertSettings> = async (ctx, input) => {
   try {
     const cur = await ctx.hub.alertSettings();
@@ -106,7 +103,7 @@ export const alertsConfig: Op<AlertsConfigInput, api.AlertSettings> = async (ctx
   }
 };
 
-/** A --group value as a conversation id: an id as is, a name resolved among the caller's groups (exactly one). */
+/** An id as is; a name must match exactly one of the caller's groups. */
 async function groupID(hub: { listConversations(): Promise<Buffer | null> }, group: string): Promise<string> {
   if (group === '' || group.startsWith('conv_')) return group;
   const answer = decode(api.ConversationsAnswer, text(await hub.listConversations())) ?? { conversations: [] };

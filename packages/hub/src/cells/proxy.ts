@@ -9,20 +9,17 @@ import type { HubCore } from './core.ts';
 import { missingCredential } from './drain.ts';
 import { identityConflict, noteHubFailure, noteHubOK } from './heartbeat.ts';
 
-/** Go proxyPrefix. */
 export const ProxyPrefix = '/api/v1/';
-/** Go workItemsCreatePath. */
 export const WorkItemsCreatePath = ProxyPrefix + 'work-items';
 
 /** The decoded path decides attribution; null leaves an unrelated request untouched. */
 export type SessionWriterStamp = (machineID: string, method: string, path: string, profile: string, body: Uint8Array) => Uint8Array | null;
 
-/** One proxied request (the route's view of it). */
 export interface ProxyRequest {
   method: string;
-  /** the escaped path below /aihub (Go strings.TrimPrefix(r.URL.EscapedPath(), "/aihub")) */
+  /** below /aihub */
   escapedPath: string;
-  /** the decoded path below /aihub (Go strings.TrimPrefix(r.URL.Path, "/aihub")) */
+  /** decoded, below /aihub */
   path: string;
   rawQuery: string;
   contentType: string;
@@ -30,7 +27,6 @@ export interface ProxyRequest {
   signal: AbortSignal;
 }
 
-/** Go serveProxy: forwards one business request through core's connection. */
 export async function serveProxy(core: HubCore, req: ProxyRequest, profile: string, stamp: SessionWriterStamp): Promise<EngineResponse> {
   const q = diagnosticString(profile);
   // the ESCAPED path, byte for byte: the Hub is the one place that decodes a path segment
@@ -79,11 +75,10 @@ function createFields(body: Uint8Array): Record<string, GoRawJSON> | null {
 }
 
 /**
- * stampCreateSource: for a work-item create through the proxy — a pf CLI process, a session agent's or a script's —
- * the body with source "ai", or "butler" when it says so (pf running as the butler), forwarded signed so AIHub takes
- * the stamp; null for any other request. The butler stamp only spares its batch and fix tickets a
- * person's approval and lets them file ready. The page files human in-process; a body that is not one JSON
- * object is forwarded as it is, for AIHub's own refusal.
+ * A work-item create through the proxy comes from a pf CLI process, so its source is set to "ai", or to "butler" when
+ * it says so; the request is then signed, so AIHub takes the stamp. The butler stamp only spares its batch and fix
+ * tickets a person's approval and lets them file ready. Null for any other request; a body that is not one JSON object
+ * is forwarded as it is, for AIHub's own refusal.
  */
 export function stampCreateSource(method: string, pathQuery: string, body: Uint8Array): Uint8Array | null {
   if (method !== 'POST' || pathQuery !== WorkItemsCreatePath) return null;
@@ -99,7 +94,7 @@ export function stampCreateSource(method: string, pathQuery: string, body: Uint8
   return Buffer.from(encodeDocument(fields));
 }
 
-/** Go json.Unmarshal(raw, &s) of one field: the string, or null when it does not decode (absent included). */
+/** Null when the field is absent or not a string. */
 function rawString(v: unknown): string | null {
   if (!(v instanceof GoRawJSON)) return null;
   try {
@@ -111,9 +106,8 @@ function rawString(v: unknown): string | null {
 }
 
 /**
- * laneBind: body, or for a work-item create (POST /api/v1/work-items) on a lane this host's lane set says is
- * `exclusive: true` (CellPorts.laneExclusive), the body with "exclusive": true. No pin is added: the first claim pins
- * the lane on the host that runs it. A body that names no lane, or one that does not decode, is forwarded as sent.
+ * A create on a lane this host declares `exclusive: true` gets "exclusive": true. No pin is added: the first claim pins
+ * the lane on the host that runs it. A body that names no lane, or does not decode, is forwarded as sent.
  */
 export async function laneBind(core: HubCore, method: string, pathQuery: string, body: Uint8Array): Promise<Uint8Array> {
   if (method !== 'POST' || pathQuery !== WorkItemsCreatePath) return body;
@@ -143,7 +137,7 @@ export async function laneBind(core: HubCore, method: string, pathQuery: string,
   }
 }
 
-/** rawBool: a field's boolean, or null when it does not decode as one (absent included). */
+/** Null when the field is absent or not a boolean. */
 function rawBool(v: unknown): boolean | null {
   if (!(v instanceof GoRawJSON)) return null;
   try {

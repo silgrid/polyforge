@@ -10,7 +10,6 @@ import { configOf, tempDir, testHubContext, testHost, type TestHubContext } from
 
 export { recordingHub, deadHubURL, udsCall, type HubSeen, type HubReply } from '../../../../test/ts/hub.mts';
 
-/** One Cell of a test Host (Go hostCell). */
 export interface HostHubSpec {
   profile: string;
   machineID: string;
@@ -18,7 +17,7 @@ export interface HostHubSpec {
   workflowsDir?: string;
 }
 
-/** Go newTestHost(hostCell…): a Host whose Cells (default first) serve behind E0's Router with the cells routes. */
+/** default comes first. */
 export function cellsHost(t: TestContext, specs: HostHubSpec[]) {
   const h = testHost(t);
   const hubs = new Map<string, TestHubContext>();
@@ -28,7 +27,6 @@ export function cellsHost(t: TestContext, specs: HostHubSpec[]) {
     const server = s.server ?? `http://${s.profile}.test:8420`;
     const toml = `server = "${server}"\napi_key = "k-${s.profile}"\n`;
     const file = isDefault ? configOf(`[hub.default]\n${toml}`, configPath) : h.writeHub(s.profile, toml);
-    // Go cellConfig: MkdirAll(cells/<profile>, 0755) before the Cell runs (E6's assembly: assembleCellIdentity)
     mkdirSync(join(h.data, 'cells', s.profile), { recursive: true, mode: 0o755 });
     const tc = testHubContext({
       profile: s.profile,
@@ -50,7 +48,7 @@ export function cellsHost(t: TestContext, specs: HostHubSpec[]) {
     if (c === undefined) throw new Error(`no test Cell ${profile}`);
     return c;
   };
-  /** One request through the Router as the user face naming profile ("" = none). */
+  /** profile "" = none. */
   const call = async (profile: string, method: string, path: string, body = '', headers: Record<string, string> = {}) => {
     const id: Identity = { kind: 'user', profile };
     const res = await router.dispatch({ method, path, headers, body: Buffer.from(body) }, id);
@@ -59,19 +57,17 @@ export function cellsHost(t: TestContext, specs: HostHubSpec[]) {
   return { ...h, router, hub, call };
 }
 
-/** The station's socket face over router (listenStation, a fresh temp dir); closed when t ends. */
 export async function stationSocket(t: TestContext, router: Router): Promise<string> {
   const sock = join(tempDir(t, 'e5b-'), 'pf.sock');
   const srv = await fixtureSocket(t, { socket: sock, router, tokens: new TokenRegistry() });
   return sock;
 }
 
-/** Go Config.HeartbeatEvery for a test Cell (the harness builds every Cell with 0 = disabled). */
+/** The harness builds every Cell with the heartbeat disabled. */
 export function setHeartbeatEvery(core: HubCore, ms: number): void {
   (core as { heartbeatEveryMs: number }).heartbeatEveryMs = ms;
 }
 
-/** Go waitFor: polls cond every 5 ms until it holds or ms passed. */
 export async function waitFor(what: string, ms: number, cond: () => boolean): Promise<void> {
   const deadline = Date.now() + ms;
   while (!cond()) {

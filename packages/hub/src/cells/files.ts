@@ -1,8 +1,3 @@
-// files.ts — a Cell's state-dir files. Go: internal/polyforge/daemon/lifecycle.go
-// (identity.json: readIdentity/writeIdentity/identityMismatch), drain.go (effective-connection.json),
-// identity.go (daemon-id: ResolveDaemonID), machinekey.go (machine-key) and machineface.go (machine-role.json,
-// read only: its one writer, POST /machine/role, is cut-list D3). The bytes are Go's.
-
 import { randomBytes, type KeyObject } from 'node:crypto';
 import { constants as fsc } from 'node:fs';
 import { link, open, readFile, rm } from 'node:fs/promises';
@@ -13,45 +8,37 @@ import { byteText, diagnosticString } from '@polyforge/kernel';
 import { compact, indent, OrderedObject, parseOrdered } from '@polyforge/contract/host';
 import { privateKeyFromSeed, publicKeyRaw } from '../machinesign/index.ts';
 
-/** Go identityFile: a Cell's AIHub identity domain, recorded in its state dir. */
+/** A Cell's AIHub identity domain. */
 export const IdentityFile = 'identity.json';
-/** Go effectiveFile: the Cell's effective credential (0600). */
 export const EffectiveFile = 'effective-connection.json';
-/** Go daemonIDFile: THE machine id once written. */
+/** THE machine id once written. */
 export const DaemonIDFile = 'daemon-id';
-/** Go machineKeyFile: the hex Ed25519 seed. */
+/** The hex Ed25519 seed. */
 export const MachineKeyFile = 'machine-key';
-/** Go chosenRoleFile: the operator's explicit machine role (read at start). */
+/** The operator's explicit machine role. */
 export const ChosenRoleFile = 'machine-role.json';
 
-/** Go cellIdentity. */
 export interface HubIdentity {
-  /** the normalized AIHub server */
+  /** normalized */
   server: string;
-  /** the Hub user the Cell's credential answers for ("" until the first heartbeat answered it; omitempty) */
+  /** "" until the first heartbeat answered it */
   user: string;
 }
 
-/** Go effectiveConnection. */
 export interface EffectiveConnection {
-  /** the credential the Cell's runtime uses */
   apiKey: string;
-  /**
-   * the retired rotation's pending key: the conformance-frozen reader still reads the field, and a record an older
-   * station left is simply dropped (never written now — a rotation applies at once)
-   */
+  /** never written now, and dropped when read; the conformance-frozen reader still knows the field */
   pendingAPIKey?: string;
   /**
-   * a verified change of the Cell's AIHub address (normalized) waiting for the Cell to go idle; registered before the
-   * Cell's file names it, so a start finding the file on it resumes the drain instead of refusing the file (omitempty:
-   * an older station's decoder ignores it and refuses the file's other server as another identity domain)
+   * A verified address change (normalized) waiting for the Cell to go idle, registered before the Cell's file names it.
+   * An older station ignores the field and refuses the file's other server.
    */
   pendingServer?: string;
 }
 
 const storedText = (raw: Uint8Array) => byteText(raw).replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '');
 
-/** Go os.ReadFile: the bytes, or null when the file does not exist; other errors throw. */
+/** Null when the file does not exist; other errors throw. */
 async function readIfExists(path: string): Promise<Buffer | null> {
   try {
     return await readFile(path);
@@ -78,7 +65,7 @@ function readFields(raw: Uint8Array, keys: string[]) {
   }
 }
 
-/** Go readIdentity: the identity recorded in dir (null: none, unreadable, or no server). */
+/** null: none, unreadable, or no server */
 export async function readIdentity(dir: string): Promise<HubIdentity | null> {
   let raw: Buffer;
   try {
@@ -91,13 +78,12 @@ export async function readIdentity(dir: string): Promise<HubIdentity | null> {
   return { server: id.server, user: id.user ?? '' };
 }
 
-/** Go writeIdentity: MarshalIndent("", "  ") + "\n", 0600, atomically (dir created 0755). */
 export async function writeIdentity(dir: string, id: HubIdentity): Promise<void> {
   const text = indent(compact(JSON.stringify({ server: id.server, user: id.user || undefined })), '', '  ') + '\n';
   await writeAsync(join(dir, IdentityFile), Buffer.from(text), 0o600);
 }
 
-/** Go identityMismatch: why a Cell file's server cannot take over a profile recording another identity ("" = it can). */
+/** "" = the server may take over the profile */
 export async function identityMismatch(profile: string, dir: string, server: string): Promise<string> {
   const rec = await readIdentity(dir);
   if (rec === null) return '';
@@ -112,7 +98,7 @@ export async function identityMismatch(profile: string, dir: string, server: str
   return `profile ${q} belongs to the AIHub identity ${rec.server} (recorded in ${join(dir, IdentityFile)}); a different AIHub (${norm}) is another identity domain — create a new profile with another name instead of reusing ${q} (its state and history stay with the old identity)`;
 }
 
-/** Go readEffective: the persisted record (null: none, unreadable, or no api_key). */
+/** null: none, unreadable, or no api_key */
 export async function readEffective(dir: string): Promise<EffectiveConnection | null> {
   let raw: Buffer;
   try {
@@ -130,7 +116,6 @@ export async function readEffective(dir: string): Promise<EffectiveConnection | 
   };
 }
 
-/** Go writeEffective: json.Marshal + "\n", 0600, atomically (dir created 0755). */
 export async function writeEffective(dir: string, e: EffectiveConnection): Promise<void> {
   const text = compact(JSON.stringify({
     api_key: e.apiKey, pending_api_key: e.pendingAPIKey || undefined, pending_server: e.pendingServer || undefined,
@@ -138,14 +123,12 @@ export async function writeEffective(dir: string, e: EffectiveConnection): Promi
   await writeAsync(join(dir, EffectiveFile), Buffer.from(text), 0o600);
 }
 
-/** Go removal of the record (main.go cellConfig: a Cell file without api_key); absent is no error. */
 export async function removeEffective(dir: string): Promise<void> {
   await rm(join(dir, EffectiveFile), { force: true });
 }
 
 const machineIDAlphabet = 'abcdefghijklmnopqrstuvwxyz0123456789';
 
-/** A fresh default Machine ID: m- followed by 12 lowercase letters or digits. */
 export function defaultMachineID(): string {
   const bytes = randomBytes(12);
   let suffix = '';
@@ -153,10 +136,7 @@ export function defaultMachineID(): string {
   return `m-${suffix}`;
 }
 
-/**
- * Go ResolveDaemonID: <dataDir>/daemon-id holds THE id once written; requested is the flag/config/default value,
- * explicit whether the operator supplied it. Throws Go's texts (mismatch, empty, record failure).
- */
+/** daemon-id holds THE id once written: an explicit request for another one is refused. */
 export async function resolveDaemonID(dataDir: string, requested: string, explicit: boolean, generate?: () => string): Promise<string> {
   const path = join(dataDir, DaemonIDFile);
   const raw = await readIfExists(path);
@@ -181,16 +161,13 @@ export async function resolveDaemonID(dataDir: string, requested: string, explic
   return requested;
 }
 
-/** A Cell's machine identity: the Ed25519 key and its base64 public half. */
+/** publicKeyB64 is the raw public half. */
 export interface MachineKey {
   key: KeyObject;
   publicKeyB64: string;
 }
 
-/**
- * Go loadOrCreateMachineKey: <dataDir>/machine-key (hex seed + "\n", 0600) created once atomically (temp + fsync +
- * link + dir fsync) and reused forever; corrupt refuses the start, empty is recreated.
- */
+/** Created once and reused forever; a corrupt file refuses the start, an empty one is recreated. */
 export async function loadOrCreateMachineKey(dataDir: string): Promise<MachineKey> {
   const path = join(dataDir, MachineKeyFile);
   let raw: Buffer | null;
@@ -204,10 +181,9 @@ export async function loadOrCreateMachineKey(dataDir: string): Promise<MachineKe
   return parseMachineKey(path, raw);
 }
 
-/** Go createMachineKey: a temp file written, fsynced and linked into place (never over a key), then the dir fsynced. */
+/** Written, fsynced and linked into place, so it never replaces a key; then the directory is fsynced. */
 async function createMachineKey(dataDir: string, path: string, replaceEmpty: boolean): Promise<MachineKey> {
   const seed = randomBytes(32);
-  // Go os.CreateTemp(dataDir, ".machine-key.tmp-*"): a fresh name, O_EXCL, 0600 from the start
   const tmp = join(dataDir, `.${MachineKeyFile}.tmp-${randomBytes(6).readUIntBE(0, 6)}`);
   try {
     const fh = await open(tmp, fsc.O_RDWR | fsc.O_CREAT | fsc.O_EXCL, 0o600);
@@ -240,7 +216,6 @@ async function createMachineKey(dataDir: string, path: string, replaceEmpty: boo
   }
 }
 
-/** Go parseMachineKey. */
 function parseMachineKey(path: string, raw: Uint8Array): MachineKey {
   const text = storedText(raw);
   if (!/^(?:[0-9a-fA-F]{2})*$/.test(text) || text.length !== 64) {
@@ -249,13 +224,12 @@ function parseMachineKey(path: string, raw: Uint8Array): MachineKey {
   return fromSeed(Buffer.from(text, 'hex'));
 }
 
-/** Go privateFromSeed. */
 function fromSeed(seed: Uint8Array): MachineKey {
   const key = privateKeyFromSeed(seed);
   return { key, publicKeyB64: publicKeyRaw(key).toString('base64') };
 }
 
-/** Go readChosenRole: the persisted explicit role ("" = none or unreadable). */
+/** "" = none or unreadable */
 export async function readChosenRole(dataDir: string): Promise<string> {
   let raw: Buffer;
   try {

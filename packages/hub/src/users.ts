@@ -25,7 +25,7 @@ const usersText = {
 
 type Verify = () => void;
 
-/** One `api.User` as the page reads it; undefined for a row of another shape. */
+/** Undefined for a row of another shape. */
 function userOf(value: unknown): AihubUser | undefined {
   const row = record(value);
   const id = row?.id;
@@ -38,7 +38,7 @@ function userOf(value: unknown): AihubUser | undefined {
   };
 }
 
-/** A pf refusal in the page's words; a write's error names its outcome (refused: nothing written; unknown: maybe). */
+/** A write's error names its outcome: refused = nothing written, unknown = maybe. */
 function failure(result: PfRefusal, write: boolean, denied: string = usersText.notAdmin) {
   const extra: Data = { detail: result.reason() };
   if (result.declined) {

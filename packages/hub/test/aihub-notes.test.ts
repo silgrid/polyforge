@@ -1,7 +1,3 @@
-// AIHub client, run notes: the request each call puts on the wire — the add
-// and the mark signed by the machine identity, the reads on the key alone —
-// and the answer it makes of AIHub's.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';

@@ -127,23 +127,19 @@ export async function removeLocked(reg: HubRegistry, profile: string): Promise<v
   e.removed = true;
 }
 
-/** Go verifyKeyRoute's half: the identity check of a candidate api_key against one serving Cell; nothing changes. */
+/** Changes nothing. */
 export async function verifyHubKey(reg: HubRegistry, profile: string, apiKey: string): Promise<cli.KeyVerifyResponse> {
   const hub = reg.resolve(profile);
   const user = await verifyCandidateKey(reg.coreOf(hub), apiKey);
   return { profile, user };
 }
 
-/** POST /profiles/{profile}/prepare-server's half: the address check and registration on one serving Cell. */
 export async function prepareHubServer(reg: HubRegistry, profile: string, server: string): Promise<{ profile: string; server: string; user: string }> {
   const hub = reg.resolve(profile);
   return { profile, ...(await prepareServerChange(reg.coreOf(hub), server)) };
 }
 
-/**
- * Stops a serving named Cell and starts it again from its file (its AIHub address changed once it was idle). A start
- * that fails leaves the Cell invalid with the reason, as a repair would; the caller logs a rejection.
- */
+/** A start that fails leaves the Cell invalid with the reason, as a repair would; the caller logs a rejection. */
 export async function reinstallHub(reg: HubRegistry, profile: string, cause: string): Promise<void> {
   if (profile === DefaultProfile) throw new Error('the default Cell is not restarted in place');
   await reg.lifeLock.run(async () => {

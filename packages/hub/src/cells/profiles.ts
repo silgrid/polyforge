@@ -1,7 +1,3 @@
-// profiles.ts — GET /profiles: the Host's Cell registry and its effective workspace index.
-// Go: internal/polyforge/daemon/profiles.go (profileInfo, cellMaxConcurrentJobs) and cells.go profilesRoute. The Cell
-// layer's own GET /profiles is not ported (TS-SPLIT §9.1 R-2: every Cell is Hosted, the Host answers it).
-
 import { indexOf, normalizeServer } from '@polyforge/settings';
 import type { cli } from '../../../contract/index.ts';
 import type { HubCore } from './core.ts';
@@ -10,7 +6,6 @@ import { degradedReason, heartbeatSnapshot, identityConflict } from './heartbeat
 import type { HubRegistry } from './registry.ts';
 import { hubPlan, executionDisabled } from './reload.ts';
 
-/** Go profileInfo: a serving Cell's registry row. */
 export function profileInfo(core: HubCore, profile: string, file: string): cli.ProfileInfo {
   let server = '';
   try {
@@ -55,7 +50,7 @@ export function profileInfo(core: HubCore, profile: string, file: string): cli.P
   };
 }
 
-/** Go profilesRoute's answer: every Cell, valid or not, and the index of the serving ones. */
+/** Every Cell, valid or not, and the workspace index of the serving ones. */
 export function profilesResponse(reg: HubRegistry): cli.ProfilesResponse {
   const resp: cli.ProfilesResponse = { dir: reg.configDir, profiles: [], index: [] };
   for (const e of reg.sorted()) {

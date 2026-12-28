@@ -22,14 +22,11 @@ export * from './profiles.ts';
 export * from './proxy.ts';
 export * from './routes.ts';
 
-/** registerHubs' dependencies. */
 export interface HubsDeps {
-  /** the Host's Cell registry (also the Router's HubResolver) */
   registry: HubRegistry;
   stampSessionWriter: SessionWriterStamp;
 }
 
-/** The Cell face's rows: six Host rows and one Cell row. */
 export const HUBS_ROUTES: readonly Route<HubsDeps>[] = Object.freeze([
   bindSocket<HubsDeps>(socket.getProfiles, 'host', profilesRoute),
   bindSocket<HubsDeps>(socket.postProfiles, 'host', addProfileRoute),
@@ -40,7 +37,6 @@ export const HUBS_ROUTES: readonly Route<HubsDeps>[] = Object.freeze([
   bindSocket<HubsDeps>(socket.postConfigCheck, 'cell', configCheckRoute),
 ]);
 
-/** Attaches the Cell face's rows (HUBS_ROUTES). */
 export function registerHubs(router: SocketRegistrar, deps: HubsDeps): void {
   for (const r of HUBS_ROUTES) router.registerRoute(r.method, r.path, r.scope, r.handler(deps));
 }

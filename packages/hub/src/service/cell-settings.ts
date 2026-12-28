@@ -1,8 +1,5 @@
-// cell-settings.ts — the Cell lifecycle the settings page drives (placement P7, from the station's settings
-// service): add, rotate-key, set-server and remove, each a locked config write followed by the engine's own
-// confirmation — the registry's readback, a verified key, a drained switch or a removed record. The station injects
-// its in-process pf calls (`post`, `reload`, `registry`, `engineDown`, `retry`); refusals are PfError (`HTTP-<status>`),
-// the station's route maps them by code.
+// The Cell lifecycle the settings page drives: each write is a locked config write followed by the engine's own
+// confirmation. Refusals are PfError (`HTTP-<status>`); the station's route maps them by code.
 
 import { constants } from 'node:fs';
 import { access, realpath } from 'node:fs/promises';
@@ -22,12 +19,10 @@ function record(value: unknown): Data | undefined {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Data : undefined;
 }
 
-/** The registry read the page shows as its AIHub list. */
 export const registryUnavailable = '无法连接 Polyforge 服务，AIHub 列表不可用。';
-/** The station and the host must share one writable AIHub configuration directory. */
 export const configUnavailable = 'Polyforge 服务与主机须共享可写的 AIHub 配置目录。';
 
-/** A public server address: an http(s) URL, no user, password, query or fragment. */
+/** An http(s) URL without user, password, query or fragment. */
 export function publicAddress(value: unknown): string | undefined {
   if (!text(value, 4096)) return;
   try {
@@ -36,7 +31,7 @@ export function publicAddress(value: unknown): string | undefined {
   } catch { /* Invalid address. */ }
 }
 
-/** An origin exactly as the page may save it: http or https, a plain host or [IPv6], an optional in-range port. */
+/** http or https, a plain host or [IPv6], an optional in-range port. */
 export function hubOrigin(value: unknown): string | undefined {
   if (!text(value, 512) || /\s/.test(value)) return;
   const match = /^https?:\/\/(\[[0-9a-f:.]+\]|[a-z0-9.-]+)(?::([1-9]\d{0,4}))?\/?$/i.exec(value);
@@ -60,10 +55,7 @@ export type CellRow = {
   heartbeat: 'ok' | 'error' | undefined;
 };
 
-/**
- * The registry's rows as the settings page's cells. Every row must be one this version reads; anything else reads as
- * no list. `disabledReason` classifies `execution_disabled`'s text — the station passes its engine-side reading.
- */
+/** Undefined when any row is one this version cannot read. `disabledReason` classifies `execution_disabled`'s text. */
 export function cellsFrom(doc: Data | undefined, disabledReason?: (value: unknown) => 'engine-down' | 'no-workspace' | undefined) {
   const rows = hubRows(doc);
   if (!rows || rows.length !== (doc!.profiles as unknown[]).length) return;
@@ -81,12 +73,11 @@ export function cellsFrom(doc: Data | undefined, disabledReason?: (value: unknow
   return cells;
 }
 
-/** The outcome of one reload or apply answer, by its key. */
 function outcome(doc: Data | undefined, key: string) {
   if (Array.isArray(doc?.outcomes)) return doc.outcomes.map(record).find(row => row?.key === key);
 }
 
-/** Why a new Cell cannot be added right now: the registry unreadable, or the configuration directory not shared. */
+/** The registry unreadable, or the configuration directory not shared; undefined when a Cell can be added. */
 export async function cellsAddIssue(doc: Data | undefined, configPath: string): Promise<string | undefined> {
   if (!cellsFrom(doc)) return registryUnavailable;
   if (typeof doc?.dir !== 'string') return configUnavailable;
@@ -101,9 +92,8 @@ export async function cellsAddIssue(doc: Data | undefined, configPath: string): 
 }
 
 /**
- * The Cell writes. `registry`: the registry's current rows (a fresh read; a failed one undefined). `post`: the
- * station's in-process pf POST (`secret` rides its refusals' redaction). `reload`: the profile's configuration
- * reload. `engineDown`/`retry`: the engine's state and its kick.
+ * `registry` is a fresh read, undefined when it failed. `secret` is redacted from `post`'s refusals. `retry` kicks the
+ * engine.
  */
 export function cellSettings({ file, connections, registry, post, reload, engineDown, retry, configPath, disabledReason }: {
   file: ConfigFile;
@@ -114,11 +104,10 @@ export function cellSettings({ file, connections, registry, post, reload, engine
   engineDown: () => string | undefined;
   retry?: () => void;
   configPath: string;
-  /** How the page classifies `execution_disabled`'s text (the station passes its engine-side reading). */
   disabledReason?: (value: unknown) => 'engine-down' | 'no-workspace' | undefined;
 }) {
   const cellsOf = (doc: Data | undefined) => cellsFrom(doc, disabledReason);
-  /** One connection with its CAS; a read that fails refuses 503. */
+  /** A read that fails refuses 503. */
   const readConnection = (id: string) => {
     try { return connections.read(id); }
     catch { throw new PfError('HTTP-503', '无法读取主机配置。'); }
@@ -126,7 +115,7 @@ export function cellSettings({ file, connections, registry, post, reload, engine
   const listCells = () => registry();
   const apply = (profile: string) => post('/profiles', { profile });
 
-  /** `{kind: cell-limit, id, limit, expected}` — a Cell's concurrent-job cap. */
+  /** {kind: cell-limit, id, limit, expected}: a Cell's concurrent-job cap. */
   async function writeLimit(input: Data, verify: () => void) {
     const { id, limit, expected } = input;
     if (Object.keys(input).length !== 4 || !text(id) || !hubNamePattern.test(id) || typeof limit !== 'number' ||
@@ -143,7 +132,7 @@ export function cellSettings({ file, connections, registry, post, reload, engine
     return { kind: 'cell-limit', cell: confirmed } as const;
   }
 
-  /** `pf profiles`' add: the config write, then the engine's registration read back within its heartbeat. */
+  /** The config write, then the engine's registration read back within its heartbeat. */
   async function addCell(id: string, server: string, api_key: string, verify: () => void) {
     const doc = await listCells();
     const issue = await cellsAddIssue(doc, configPath);
@@ -173,7 +162,7 @@ export function cellSettings({ file, connections, registry, post, reload, engine
     conflict('无法确认 AIHub 配置已写入，请刷新核对。');
   }
 
-  /** `pf profiles`' rotate-key, set-server and remove, as the settings page writes them. */
+  /** Rotates the key, sets the server or removes the Cell. */
   async function changeConnection(input: Data, verify: () => void, signal?: AbortSignal) {
     const { kind, id, apiKey } = input;
     if (!text(id) || !hubNamePattern.test(id)) invalid('AIHub 名称无效。');

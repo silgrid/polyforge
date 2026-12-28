@@ -1,15 +1,8 @@
-// heartbeat.ts — the Cell's liveness face. Go: internal/polyforge/daemon/heartbeat.go.
-// Every heartbeatEveryMs the Cell POSTs /api/v1/machines/heartbeat on its own signed client (the AIHub key stays in
-// the station process); failures are log-only with a bounded backoff; the first beat goes at once.
-//
-// The live summary (ARCH-TELEMETRY §2.2): once a receipt carries telemetry_version ≥ 1 every beat
-// carries `live` — this Cell's GET /status jobs projected, its slots and its drain; a receipt without
-// it (an AIHub that takes no live summary) stops it at the next beat. Between beats the loop reads the summary's key
-// every liveTiming.watchEveryMs; a change sends the next beat early,
-// debounceMs after the change was seen and never sooner than debounceMs after the previous beat, so a Cell beats at
-// most 600/5 + 10 = 130 times per 600 s (the AIHub's machine replay lane allows 512). A beat that fails backs off
-// as before, and no early beat cuts a backoff short; an AIHub refusal that the machine is not registered is the one
-// exception: it asks for one immediate beat (requestReRegister), not waiting for the backoff.
+// The first beat goes at once; failures are only logged, with a bounded backoff. Once a receipt carries
+// telemetry_version ≥ 1 every beat carries the live summary, and a change of its key brings the next beat forward,
+// never sooner than debounceMs after the previous one: at most 600/5 + 10 = 130 beats per 600 s, where AIHub's machine
+// replay lane allows 512. No early beat cuts a failure backoff short, except when AIHub no longer knows the machine
+// (requestReRegister).
 
 import { setTimeout as sleep } from 'node:timers/promises';
 declare const __PF_VERSION__: string | undefined;
@@ -22,13 +15,10 @@ import { missingCredential, pendingChange } from './drain.ts';
 import { recordIdentity } from './identity.ts';
 import { applyHeartbeat, faceHeartbeat } from './machineface.ts';
 
-/** Go heartbeatBackoffCap: the failure backoff stops at 16× the base cadence. */
+/** In multiples of the base cadence. */
 export const HeartbeatBackoffCap = 16;
 
-/**
- * Go heartbeatLoop: one beat at once, then per cadence until signal aborts (≤ 0 cadence: returns at once); a change
- * of the live summary's key brings a beat forward (the file header).
- */
+/** Runs until signal aborts; a cadence ≤ 0 returns at once. */
 export async function heartbeatLoop(core: HubCore, signal: AbortSignal): Promise<void> {
   if (core.heartbeatEveryMs <= 0) return;
   let delay = 0; // the first heartbeat goes at once: registration must not wait one cadence
@@ -73,16 +63,12 @@ export async function heartbeatLoop(core: HubCore, signal: AbortSignal): Promise
   }
 }
 
-/** Asks the running heartbeat loop for one immediate beat (coalesced while one is in flight); nothing when it is stopped. */
+/** Coalesced while a beat is in flight; does nothing when the loop is stopped. */
 export function requestReRegister(core: HubCore): void {
   core.rebeat?.();
 }
 
-/**
- * Waits for the next beat: delayMs from now, or earlier when the live summary's key changed (the file header),
- * or when the loop is asked to re-register. lastBeat null = no early beat (a failure backoff runs); rejects when
- * signal aborts.
- */
+/** lastBeat null = no early beat (a failure backoff runs). Rejects when signal aborts. */
 async function waitBeat(core: HubCore, delayMs: number, lastBeat: number | null, signal: AbortSignal,
   rebeat: () => boolean, setWake: (wake: (() => void) | undefined) => void): Promise<void> {
   const due = Date.now() + delayMs;
@@ -113,7 +99,6 @@ async function waitBeat(core: HubCore, delayMs: number, lastBeat: number | null,
   }
 }
 
-/** The live summary's key differs from the one the last beat carried (or none was carried yet). */
 async function liveChanged(core: HubCore): Promise<boolean> {
   if (core.hb.liveKey === null) return true;
   try {
@@ -131,14 +116,13 @@ export function liveKey(jobs: readonly api.MachineLiveJob[]): string {
     .join('\n');
 }
 
-/** The Cell's drain as the live summary names it: "connection" (a connection change drains), "upgrade" (the Host is paused, as an upgrade pauses it), "". */
+/** "upgrade": the Host is paused, as an upgrade pauses it. "" = no drain. */
 export function liveDrain(core: HubCore): string {
   if (pendingChange(core) !== '') return 'connection';
   if (core.ports.hostPauseRefusal() !== null) return 'upgrade';
   return '';
 }
 
-/** The live summary one beat carries (ARCH-TELEMETRY §2.2): this Cell's jobs, slots and drain, stamped now. */
 export async function liveSummary(core: HubCore): Promise<api.MachineLive> {
   const jobs = await core.ports.liveJobs();
   const slots = await core.ports.liveSlots();
@@ -146,7 +130,7 @@ export async function liveSummary(core: HubCore): Promise<api.MachineLive> {
   return { as_of: new Date().toISOString(), slots, drain: liveDrain(core), jobs, ...(capabilities.length > 0 ? { capabilities } : {}) };
 }
 
-/** Go sendHeartbeat: one beat; rejects with its error (the loop logs it). */
+/** Rejects with its error; the loop logs it. */
 export async function sendHeartbeat(core: HubCore): Promise<void> {
   const req = heartbeatRequest(core, true);
   let sent: string | null = null;
@@ -172,8 +156,7 @@ export async function sendHeartbeat(core: HubCore): Promise<void> {
 }
 
 /**
- * The receipt's telemetry_version (ARCH-TELEMETRY §2.2 negotiation): ≥ 1 = the next beats carry live; none = they do
- * not (an AIHub that predates it ignores the field, so nothing is sent it cannot read). sent is the key of the
+ * No telemetry_version: this AIHub cannot read the live summary, so the next beats send none. sent is the key of the
  * summary this beat carried (null = none).
  */
 export function noteTelemetry(core: HubCore, res: api.MachineHeartbeatResult, sent: string | null): void {
@@ -181,10 +164,7 @@ export function noteTelemetry(core: HubCore, res: api.MachineHeartbeatResult, se
   core.hb.liveKey = core.hb.telemetry >= 1 ? sent : null;
 }
 
-/**
- * The Cell's liveness projection (Go sendHeartbeat's request; withFace false = verifyKeyUser's, which carries no
- * role, force or capability). withFace consumes the one-shot force.
- */
+/** withFace consumes the one-shot force; false = verifyKeyUser's request, without role, force or capability. */
 export function heartbeatRequest(core: HubCore, withFace: boolean): api.MachineHeartbeat {
   const req: api.MachineHeartbeat = {
     machine_id: core.machineID,
@@ -203,17 +183,16 @@ export function heartbeatRequest(core: HubCore, withFace: boolean): api.MachineH
   return req;
 }
 
-/** Go noteIdentityConflict: the Cell is isolated for a Hub-user mismatch (sticky). */
+/** Sticky. */
 export function noteIdentityConflict(core: HubCore, why: string): void {
   core.hb.identity = why;
 }
 
-/** Go identityConflict ("" = none). */
 export function identityConflict(core: HubCore): string {
   return core.hb.identity;
 }
 
-/** Go noteHeartbeat: one outcome (err null = success). */
+/** err null = success */
 export function noteHeartbeat(core: HubCore, operator: string, err: unknown): void {
   if (err !== null && err !== undefined) {
     core.hb.last = 'error: ' + errorText(err);
@@ -226,17 +205,15 @@ export function noteHeartbeat(core: HubCore, operator: string, err: unknown): vo
   core.ports.publish?.(`hub/${core.profile}`, 'hub.heartbeat', heartbeatSnapshot(core));
 }
 
-/** Go heartbeatSnapshot: the last outcome and the hub-answered operator. */
 export function heartbeatSnapshot(core: HubCore): { last: string; operator: string } {
   return { last: core.hb.last, operator: core.hb.operator };
 }
 
-/** Go nextHeartbeatDelay. */
 export function nextHeartbeatDelay(baseMs: number, failStreak: number): number {
   return cappedBackoff(baseMs, failStreak, HeartbeatBackoffCap);
 }
 
-/** Go cappedBackoff: base doubled once per failure, never past capMult × base. */
+/** Doubles once per failure, never past capMult × base. */
 export function cappedBackoff(baseMs: number, failStreak: number, capMult: number): number {
   const limit = baseMs * capMult;
   let d = baseMs;
@@ -244,7 +221,7 @@ export function cappedBackoff(baseMs: number, failStreak: number, capMult: numbe
   return d > limit ? limit : d;
 }
 
-/** Go liveWIIDs: the WI ids held live (claiming, running, recovering, sealing), sorted; never null. */
+/** Sorted; never null. */
 export function liveWIIDs(jobs: readonly HubJob[]): string[] {
   const out: string[] = [];
   for (const j of jobs) {
@@ -253,17 +230,15 @@ export function liveWIIDs(jobs: readonly HubJob[]): string[] {
   return out.sort(compareNames);
 }
 
-/** Go noteHubFailure: a failed Hub round trip (the proxy's transport error). */
 export function noteHubFailure(core: HubCore, err: unknown): void {
   core.hb.degraded = errorText(err);
 }
 
-/** Go noteHubOK. */
 export function noteHubOK(core: HubCore): void {
   core.hb.degraded = '';
 }
 
-/** Go degradedReason ("" = healthy). */
+/** "" = healthy */
 export function degradedReason(core: HubCore): string {
   const why = missingCredential(core);
   if (why !== '') return why;
@@ -271,7 +246,7 @@ export function degradedReason(core: HubCore): string {
   return core.hb.degraded;
 }
 
-/** Go hubFailure: the error degrades the Cell (transport, 5xx, 401) — a typed refusal of one request does not. */
+/** A typed refusal of one request does not degrade the Cell. */
 export function hubFailure(err: unknown): boolean {
   const pe = asPfError(err);
   if (pe === null) return true;
