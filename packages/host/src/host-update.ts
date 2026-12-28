@@ -52,11 +52,13 @@ export function createHostUpdate({ installRoot, state, version: current, platfor
   }
 
   function progress(): HostUpdateProgress | null {
+    // Read before the records: once hostop wrote an event of the click, they name the click's operation.
     const begun = click && eventsOf(click.op.id).length > 0;
     const active = record('host-op.json');
     if (!active && click && !begun) return { status: click.reason ? 'failed' : 'running', ...click, events: [] };
     const op = active ?? record('host-op.last.json');
     if (op?.kind !== 'upgrade') return null;
+    // Asked before the events are read: a process that is gone has written its last one.
     const running = active && isHostOpOwnerAlive(active);
     const events = eventsOf(op.id), end = events.at(-1)?.ev;
     const view = { op: { id: op.id, kind: op.kind, to: op.to! }, events: events.slice(-40) };

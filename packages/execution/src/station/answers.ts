@@ -16,6 +16,7 @@ export function ticketAnswers({ c, station, root, guard, claims, manual, tools, 
     await guard.discard(wi, () => {
       const dir = capsuleDir(root, wi), aside = `${dir}.quarantined.${Date.now()}`;
       mkdirSync(aside);
+      // The ledger goes last: until then a restart finds the run and moves the rest.
       for (const name of [...readdirSync(dir).filter(name => name !== 'lane' && name !== 'ledger.jsonl'), 'ledger.jsonl']) renameSync(join(dir, name), join(aside, name));
     });
     finishFailures.delete(wi);

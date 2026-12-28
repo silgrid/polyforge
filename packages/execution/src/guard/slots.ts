@@ -66,6 +66,7 @@ export class Slots {
   readonly #hubLimits = new Map<string, number>();
   readonly #limits: Record<SlotKind, number>;
   readonly #bus?: GuardBus;
+  // Taken before a heavy slot and given back after it: a holder of a heavy slot never waits here.
   readonly gate = new Gate();
   readonly #pools = { job: new Pool(), task: new Pool(), heavy: new Pool() };
 

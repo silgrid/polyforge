@@ -627,6 +627,7 @@ func Open(dataDir string) (*DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("core: open: %w", err)
 	}
+	// One connection serializes every write: the transactions rely on it.
 	sqlDB.SetMaxOpenConns(1)
 	if _, err := sqlDB.Exec(DDL); err != nil {
 		sqlDB.Close()

@@ -82,6 +82,7 @@ export function createEventStreams({ bus, active, device, session, host, shells,
     opened++;
     res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'x-accel-buffering': 'no' });
     write(stream, { type: 'stream', id, mine: owned(token), backgrounds: backgrounds() });
+    // A data frame, not an SSE comment: the client resets its idle timer on data frames only.
     const heartbeat = setInterval(() => write(stream, { type: 'heartbeat' }), heartbeatMs);
     heartbeat.unref();
     res.once('close', () => {

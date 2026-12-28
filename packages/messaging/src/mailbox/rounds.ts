@@ -70,6 +70,7 @@ export function localRounds(ports: RoundPorts) {
     }
     const reader = last.start ? sides.to! : sides.from!;
     const mark = ports.done(address, opening.id), arrived = ports.state(last.address, last.message.id);
+    // Must agree with AIHub's roundsSQL (internal/aihub/core/agent_mail.go).
     const taken = !last.start && last.address !== OwnerLocalAddress && arrived === 'delivered';
     const state: RoundState = mark === last.message.id || (mark === undefined && last.message.at < ports.since) ? 'done'
       : (reader.address === OwnerLocalAddress || reader.gone) && !taken ? 'pending'

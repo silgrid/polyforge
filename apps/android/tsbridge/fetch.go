@@ -117,6 +117,7 @@ func dialRetrying(stop context.Context, last *atomic.Value) dialFunc {
 	return func(dialCtx context.Context, network, addr string) (net.Conn, error) {
 		ctx, cancel := context.WithCancel(dialCtx)
 		defer cancel()
+		// net/http hands DialContext a context without the request's deadline: stop is what bounds the retrying.
 		defer context.AfterFunc(stop, cancel)()
 		pause := fetchRetryBase
 		for {

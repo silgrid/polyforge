@@ -628,6 +628,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     if (!turn || typeof raw.command_uuid !== 'string') return;
     const command = turn.commands.get(raw.command_uuid);
     if (!command) return;
+    // An absorbed command can complete before its result, a standalone one after it.
     if (raw.state === 'queued') {
       if (command.state === 'sent') command.state = 'queued';
       if (command.receipt) {
@@ -694,6 +695,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
       current.error ??= message.slice(0, 2000);
       if (raw.api_error_status === 429 && limitReset > Date.now()) current.resetsAt = limitReset;
     }
+    // modelUsage and total_cost_usd are the session's running totals: never add them up.
     usage.reportContextWindow(raw.modelUsage, model);
     usage.reportTotals(raw);
     emitUsage();
@@ -771,6 +773,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     } else if (raw.type === 'assistant') {
       const message = record(raw.message);
       reportModel(message.model);
+      // The frames of one request share its message id; an assistant frame carries a placeholder output count.
       usage.reportUsage(message.usage, message);
       held.push(...thinkingContent(message.content, raw.thinking_duration_ms));
       const content = textContent(message.content);
@@ -918,6 +921,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     async abort() {
       if (!turn || interrupt || closing || exited) return;
       if (!turn.nativeActive) {
+        // A plain interrupt in this gap can stop background work.
         if ([...turn.commands.values()].some(command => !command.inResult)) {
           fail(new Error('Claude cannot confirm cancellation of a queued steer'));
         }

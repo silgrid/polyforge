@@ -111,6 +111,7 @@ function waitsForTurn(target: string, body: Uint8Array): boolean {
 }
 
 function endWithCaller(req: IncomingMessage, res: ServerResponse): void {
+  // A killed caller reads like one that finished sending; an empty write puts nothing on the wire and fails only when nobody is there.
   const finished = () => { req.socket.write(''); };
   if (req.socket.readableEnded) return finished();
   req.socket.once('end', finished);

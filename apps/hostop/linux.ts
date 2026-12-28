@@ -192,6 +192,7 @@ export function hostPlatform(account: Account, options: { kind: string; id: stri
     const aside = asidePath(purpose);
     const args = ['--from', snapshotPath(name), '--aside', aside];
     check(await hub(version, 'restore', args), 'aihub-restore-failed');
+    // The restore command can finish a pending rename before it consults --aside.
     if (!node(aside)) check(await hub(version, 'restore', args), 'aihub-restore-failed');
     if (!node(aside) || !regular(join(data, 'aihub.db'))) denied('aihub-restore-incomplete');
   };

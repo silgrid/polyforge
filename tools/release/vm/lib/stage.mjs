@@ -1,4 +1,10 @@
 #!/usr/bin/env node
+// long-ok: the usage.
+//   node stage.mjs build --input ITEMS.json --mirror ROOT --out DIR --run RUN --envelope ENVELOPE_MJS
+//                        --key-name NAME --public-key PEM [--published UTC] [--site-builder BUILD_MJS] < PRIVATE_KEY_PEM
+//   node stage.mjs site --mirror ROOT --channel CH --out DIR --run RUN --site-builder BUILD_MJS --public-key PEM
+//   node stage.mjs retain --root ROOT --channel CH
+//   node stage.mjs verify-tree --root ROOT --channel CH --envelope ENVELOPE_MJS --public-key PEM
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, lstatSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';

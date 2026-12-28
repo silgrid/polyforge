@@ -33,6 +33,7 @@ export async function cleanup(target: CleanupTarget, boundMs: number): Promise<C
   rep.layers.push('l4-env-marker');
   const scan = () => scanEnvMarker(target.wiID ?? '', target.daemonID ?? '', target.stepToken);
   await sweepMarked(await scan(), boundMs);
+  // A TERM handler can leave a marked child born after the first scan.
   for (let round = 0; round < 2; round++) {
     const rest = await scan();
     if (rest.length === 0) break;

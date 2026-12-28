@@ -68,6 +68,7 @@ export function createMaintenance({ harnesses, workspaceShell, harnessAccounts, 
       maintenance = undefined;
       return json(res, 200, { maintenance: false });
     }
+    // Nothing may await between reading the holds and taking the lease.
     if (!lease) {
       const busy = maintenanceHolds();
       if (busy.length) throw new HttpError(409, `Workstation is busy: ${busy.map(holdName).join(', ')}.`, { busy });

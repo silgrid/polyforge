@@ -91,6 +91,7 @@ function boundedToolResult(result: unknown): unknown {
   return boundToolResult(result, () => toolTexts(result), '[tool output omitted: exceeds 8 KiB]');
 }
 
+// agent_end still goes out, empty: the mobile app resyncs on it.
 const unread = (event: RecordValue) => event.type === 'turn_end' || event.type === 'entry_appended' ||
   ((event.type === 'message_start' || event.type === 'message_end') && record(event.message)?.role === 'toolResult');
 
@@ -325,7 +326,9 @@ class PiRuntime implements Runtime {
       }
       await Promise.all([clear, abort]);
       await preflight?.admission?.catch(() => undefined);
+      // A preflight prompt can start after an abort that found no active run.
       if (preflight && this.turn === preflight && preflight.accepted && this.running) await this.request('abort');
+      // An RPC input handler may enqueue after the first clear_queue.
       if (deliveries.length) {
         await Promise.allSettled(deliveries);
         await this.request('clear_queue');
@@ -425,6 +428,7 @@ class PiRuntime implements Runtime {
           ...(images.length ? { images } : {}) };
       }
       const update = agent && { type: 'subagent_update', toolCallId, toolName, agent };
+      // The host saves a call's sub-agent with its end row, so the final state goes before it.
       if (update && event.type === 'tool_execution_end') this.input.onEvent(update);
       this.input.onEvent(event);
       if (update && event.type !== 'tool_execution_end') this.input.onEvent(update);
@@ -472,6 +476,7 @@ class PiRuntime implements Runtime {
     }
     if (event.type === 'message_start' && record(event.message)?.role === 'assistant') for (const frame of this.calls.clear()) this.input.onEvent(frame);
     if (event.type === 'agent_settled') this.calls.clear();
+    // Cleared before session is told: its end callback may open the next request at once.
     const completed = event.type === 'agent_settled' && turn?.accepted ? turn : undefined;
     if (completed) this.turn = undefined;
     const usage = event.type === 'agent_settled' ? this.refreshUsage(completed?.token ?? turn?.token) : undefined;

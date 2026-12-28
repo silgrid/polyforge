@@ -55,6 +55,7 @@ function parseStatus(stdout: string): Status {
     if (typeof answer?.loggedIn !== 'boolean') return unknown;
     const method = answer.authMethod;
     const known = typeof method === 'string' && Object.hasOwn(credentials, method) ? method : undefined;
+    // Any ANTHROPIC_AUTH_TOKEN, a gateway's too, reads as oauth_token; only a sign-in names whose it is.
     const credential = known === 'oauth_token' && (answer.email || answer.subscriptionType) ? 'login' : known && credentials[known];
     return { state: answer.loggedIn ? 'signed-in' : 'signed-out',
       ...(credential && { credential }), ...(known && { detail: known }),
@@ -112,6 +113,7 @@ export function claudeProvider(select: () => string | undefined, state: string, 
     const killTerminal = () => {
       if (!child.pid || !login) return;
       try {
+        // Kill the direct PTY child, so that script reaps it; an older script leaves a zombie when signalled itself.
         const children = readFileSync(`/proc/${child.pid}/task/${child.pid}/children`, 'utf8');
         if (children.trim().split(/\s+/).includes(String(login))) process.kill(login, 'SIGKILL');
       } catch {}

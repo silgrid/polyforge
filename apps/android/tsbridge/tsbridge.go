@@ -279,6 +279,7 @@ func Logout() (err error) {
 	if err := Close(); err != nil {
 		logf("logout: close: %v", err)
 	}
+	// The fresh profile lacks the control URL and hostname: without this it turns to Tailscale's default server.
 	if err := Start(a.dir, a.hostname, a.controlURL, "", a.host); err != nil {
 		return err
 	}

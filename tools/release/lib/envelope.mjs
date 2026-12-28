@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Usage: envelope.mjs key-id|sign|verify; each one prints its own arguments.
 import { createHash, createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

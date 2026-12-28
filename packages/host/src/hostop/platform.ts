@@ -24,6 +24,7 @@ function livePidStart(pid: number): string | undefined {
     stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+    // A hidden /proc entry is not evidence that the process is dead.
     try {
       process.kill(pid, 0);
     } catch (probe) {
@@ -71,6 +72,7 @@ export function lockCommand(mac = darwin, wait = true): [file: string, args: str
   if (!mac) return ['/usr/bin/flock', [...wait ? [] : ['-n', '-E', String(lockHeldExit)], '-x', '3']];
   const take = wait ? 'flock($h, LOCK_EX) or die "$!\\n"' :
     `flock($h, LOCK_EX | LOCK_NB) or do { exit ${lockHeldExit} if $!{EWOULDBLOCK}; die "$!\\n" }`;
+  // Two statements: perl's my variable is not visible until the statement that declares it has ended.
   return ['/usr/bin/perl', ['-Mstrict', '-MErrno', '-MFcntl=:flock', '-e', `open(my $h, ">>&=", 3) or die "$!\\n"; ${take}`]];
 }
 

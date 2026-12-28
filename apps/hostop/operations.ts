@@ -192,6 +192,7 @@ export async function runLifecycle(run: HostOpRun, p: HostPlatform, opts: { roll
         if (!p.hasData()) throw new OpError('aihub-init-incomplete');
         return;
       }
+      // Replay a half-finished manual restore before inspecting the store it was swapping.
       if (kind === 'rollback' && rollbackSnapshot && run.read().touched) await hub(() => p.finishInterruptedRestore(to, rollbackSnapshot));
       const schema = await hub(() => p.schema(to));
       if (schema !== 'current') {

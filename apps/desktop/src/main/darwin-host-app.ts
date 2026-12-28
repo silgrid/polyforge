@@ -231,6 +231,7 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
     for (;;) {
       await wait(2_000);
       await supervise();
+      // Read before the record: a hostop that ends while it is read has left its result by the next poll.
       const gone = exited;
       const view = kind === 'uninstall' && !existsSync(paths.state) ? { done: 'committed' as const } : await readDarwinOp(paths, id);
       if (gone && !view.done && view.step === undefined) {

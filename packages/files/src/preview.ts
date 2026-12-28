@@ -55,6 +55,7 @@ export function parseLsof(text: string): Listener[] {
 
 const unescaped = (text: string) => text.replace(/(?:\\x[0-9a-f]{2})+/g, bytes => Buffer.from(bytes.replaceAll('\\x', ''), 'hex').toString('utf8'));
 
+// lsof exits 1 when it left something out; what it did list still counts.
 const runLsof = async (args: string[]) =>
   (await runFile('/usr/sbin/lsof', args, { timeoutMs: 10_000, env: { LC_ALL: 'C' }, maxBuffer: 4 * 1024 * 1024 })).stdout;
 

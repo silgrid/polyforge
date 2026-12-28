@@ -13,6 +13,7 @@ export const darwinPs = {
   },
 };
 
+// One -o per column: BSD ps takes everything after a column's = as its header.
 const listArgs = ['-Ax', '-o', 'pid=', '-o', 'ppid=', '-o', 'pgid=', '-o', 'stat='];
 
 function parseList(text: string): DarwinProcess[] {

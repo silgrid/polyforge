@@ -8,6 +8,7 @@ export type HostRelease = { version: string; platform: 'linux/amd64' | 'linux/ar
 export async function prepareHostRelease(releases: string, { version, platform, sha256, url }: HostRelease,
   { signal, progress, request = fetch }: Pick<DownloadOptions, 'signal' | 'progress'> & { request?: typeof fetch }): Promise<string> {
   const final = join(releases, version);
+  // Not the names hostop-artifact.ts uses over SSH: both may run at once.
   const staging = `${final}.page.partial`, archive = join(releases, '.dl', `${version}.page.tar.partial`);
   const existing = await readFile(join(final, '.release.json'), 'utf8').then(JSON.parse, () => undefined);
   if (existing?.source?.sha256 === sha256) return final;
