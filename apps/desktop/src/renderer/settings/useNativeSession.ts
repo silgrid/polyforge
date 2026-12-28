@@ -100,7 +100,7 @@ export function useNativeSession({ bridge, ssh, initial, pending, act, backgroun
     if (!auto || !session || pending) return;
     const timer = setTimeout(() => background(() => poll(session)), 2000);
     return () => clearTimeout(timer);
-    // `progress`: a fast reply can flip pending inside one commit, and only its own object tells it came.
+    // `progress` re-arms the loop even when a fast reply batches the pending flip into one commit.
   }, [auto, session, pending, progress]);
 
   function ask(key: string, input: Omit<Extract<NativeRemoteAction, { action: 'request' }>, 'action'>) {

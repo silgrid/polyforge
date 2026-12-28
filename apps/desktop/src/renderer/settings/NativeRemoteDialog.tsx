@@ -2,22 +2,22 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { NativeCheckMode, NativePreflight, NativeProgress, NativeStart } from '../../shared/native-remote.ts';
 import type { NativeRemoteAction, NativeRemoteBridge, NativeSetupSsh } from '../../shared/native-remote-bridge.ts';
-import { nameIssue, parsePort, parseSshTarget } from '../../shared/workstation-install.ts';
+import { nameIssue } from '../../shared/workstation-install.ts';
 import { newAttemptId } from '../../shared/attempt-id.ts';
-import { settleRemote } from '../client-workstations.ts';
 import { ActionFeedback, Button, Field, useAction } from '@polyforge/ui/kit/components';
 import { copyText, useNow } from '@polyforge/ui/kit/browser';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { BusyCard, CommandBlock, InstallStepBar, InstallStepList, InterruptedCard, PrepareStepList } from './RemoteInstallSteps.tsx';
 import { SshLoginPanel } from './SshLoginPanel.tsx';
 import type { SshConnected } from './SshLoginPanel.tsx';
-import { applyPrepareEvent, checkRowsAlign, checkRowsItem, checkRowsStart, checkRowsUnfinished, engineRefusalLine, failPrepareRow, installBarOf, installElapsedSeconds, installStepRows, legacyInterrupted, wizardScreenOf, wizardStepBar } from './install-progress.ts';
+import { applyPrepareEvent, checkRowsAlign, checkRowsItem, checkRowsStart, checkRowsUnfinished, engineRefusalLine, failPrepareRow, installBarOf, installElapsedSeconds, installStepRows, interruptedVersion, legacyInterrupted, outcomeOf, wizardScreenOf, wizardStepBar } from './install-progress.ts';
 import type { CheckRow, PrepareRow, WizardFlow as InstallFlow, WizardPending } from './install-progress.ts';
+import { useNativeSession } from './useNativeSession.ts';
 import './settings-remote.css';
 import './native-wizard.css';
 
 const wizardCopy = WORKSTATION_COPY.wizard;
-const { dialog: dialogCopy, ssh: sshCopy, check: checkCopy, install: installCopy, busy: busyCopy, manage: manageCopy } = WORKSTATION_COPY;
+const { dialog: dialogCopy, ssh: sshCopy, check: checkCopy, install: installCopy, manage: manageCopy } = WORKSTATION_COPY;
 
 /** The copyable fix of a failed check, for the Debian family. */
 const checkFixes: Partial<Record<string, string>> = {
@@ -28,11 +28,8 @@ const checkFixes: Partial<Record<string, string>> = {
 // A DNS name or an IPv4 literal; the install's port rides separately.
 const hostOnly = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 
-// For the busy and interrupted cards' commands. Double-quoted so the shell expands $HOME (a quoted ~ would not expand).
-const hostJsonOf = (ordinary: boolean) => ordinary ? '"$HOME/.local/state/polyforge/station/host/host-op.json"'
-  : '/var/lib/polyforge/station/host/host-op.json';
-
 type OpenedHost = { origin: string; version: string; cert?: { fingerprint256: string; validTo?: string } };
+const endedBadly = (progress: NativeProgress | null) => ['rolled-back', 'failed'].includes(outcomeOf(progress) ?? '');
 const stale = (error: unknown) => error instanceof Error && (error as Error & { stale?: boolean }).stale === true;
 
 export type WizardStage = 'login' | 'connecting' | 'connected';
@@ -52,11 +49,7 @@ export type NativeRemoteDialogProps = {
 };
 
 export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoCloseOnOpen, onManage, onStage, onClose }: NativeRemoteDialogProps) {
-  const [host, setHost] = useState(initial?.host ?? '');
-  const [port, setPort] = useState(initial ? String(initial.port) : '22');
-  const [user, setUser] = useState(initial?.user ?? 'root');
   const [savedId] = useState(initialSavedId);
-  const [session, setSession] = useState<string>();
   const [check, setCheck] = useState<NativePreflight>();
   const [checkRows, setCheckRows] = useState<CheckRow[]>([]);
   const [streamMode, setStreamMode] = useState<NativeCheckMode>();
@@ -67,27 +60,22 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
   const [checkedPort, setCheckedPort] = useState<number | undefined>();
   const [candidate, setCandidate] = useState('');
   const [name, setName] = useState('');
-  const [progress, setProgress] = useState<NativeProgress | null>(null);
   const [preparing, setPreparing] = useState(false);
   const [prepareRows, setPrepareRows] = useState<PrepareRow[]>([]);
   const [stationLog, setStationLog] = useState<string>();
   const [logOpen, setLogOpen] = useState(false);
   const [startingHost, setStartingHost] = useState(false);
   const [restarting, setRestarting] = useState(false);
-  const [auto, setAuto] = useState(false);
   const [opened, setOpened] = useState<OpenedHost>();
   const [upgrading, setUpgrading] = useState(false);
   const [pendingAction, setPendingAction] = useState<{ kind: WizardPending; key: string; label: string }>();
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
-  const active = useRef<string>(undefined);
   const runRef = useRef<string>(undefined);
   const modeRef = useRef<NativeCheckMode>(undefined);
   const running = useRef(false);
   const action = useAction();
   const pending = action.busy;
   const checkRef = useRef<NativePreflight | undefined>(undefined);
-  const progressRef = useRef<NativeProgress | null>(null);
   // The install/upgrade this visit owns, by op id: one it started, or an in-flight record it adopted on connecting.
   const ownOp = useRef<{ started: boolean; id?: string }>({ started: false });
   const mounted = useRef(true);
@@ -98,9 +86,13 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
   const ownSince = useRef(0);
   const waitingSince = useRef<number>(undefined);
   const chooseAccount = !!ssh;
-  const ordinary = chooseAccount && user.trim() !== 'root';
-  const target = parseSshTarget({ host, port: parsePort(port), user: user || 'root' });
-  const hostJson = hostJsonOf(ordinary);
+  const { session, login, ordinary, hostJson, progress, auto, setAuto, notice, setNotice, active, connect, release, disconnect,
+    request, follow, clear, change, endOther, resume } = useNativeSession({
+    bridge, ssh, initial, pending, onBusy: 'wait', onReply,
+    act: (key, label, work) => act(key, label, undefined, work),
+    background: work => background('auto', work),
+    adopt: { resumed: () => { ownOp.current.started = true; }, seen: adopt },
+  });
 
   /** Pending bar state and busy are set synchronously in the click handler. */
   function act(key: string, label: string, kind: WizardPending | undefined, work: () => Promise<void>) {
@@ -132,11 +124,8 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
       mounted.current = false;
       prepareActive.current = false;
       opening.current = false;
-      const id = active.current;
-      active.current = undefined;
-      if (id) void ssh?.close(id).catch(() => {});
     };
-  }, [ssh]);
+  }, []);
 
   useEffect(() => {
     const stop = bridge.onCheckProgress(event => {
@@ -160,36 +149,22 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
     return stop;
   }, [bridge]);
 
-  /** Adopts an in-flight install/upgrade record only when it is this visit's own or names a version this session knows. */
-  function adopt(next: NativeProgress | null, known: NativePreflight | undefined) {
-    const op = next?.op;
-    if (!next || next.busy !== undefined || !op || (op.kind !== 'install' && op.kind !== 'upgrade') ||
-        !['waiting', 'running', 'stuck'].includes(next.status)) return;
-    if (ownOp.current.started) { ownOp.current = { started: false, id: op.id }; return; }
-    if (ownOp.current.id !== undefined) return;
-    if (op.kind === 'install' && known && op.to !== undefined &&
-        (op.to === known.installed || (known.versions ?? []).some(item => item.version === op.to))) {
-      ownOp.current = { started: false, id: op.id };
-      ownSince.current = Date.now();
+  /** Takes an install or upgrade in flight for this visit's own only when it started it, or knows the version it names. */
+  function adopt(next: NativeProgress): boolean {
+    const known = checkRef.current, op = next.op;
+    if (next.busy === undefined && op && (op.kind === 'install' || op.kind === 'upgrade') && ['waiting', 'running', 'stuck'].includes(next.status)) {
+      if (ownOp.current.started) ownOp.current = { started: false, id: op.id };
+      else if (ownOp.current.id === undefined && op.kind === 'install' && interruptedVersion(next, known) === 'known') {
+        ownOp.current = { started: false, id: op.id };
+        ownSince.current = Date.now();
+      }
     }
-  }
-
-  /** Only live work is polled by itself: any busy card, dead-owner or old-version interruption waits for the user's action. */
-  function liveProgress(next: NativeProgress | null, known: NativePreflight | undefined): boolean {
-    if (next === null || next.busy !== undefined ||
-        ['committed', 'failed', 'rolled-back', 'stuck', 'expired', 'blocked'].includes(next.status)) return false;
     return known === undefined || legacyInterrupted(next, known) === undefined;
   }
 
-  async function request(id: string, input: NativeRemoteAction) {
-    const result = await settleRemote(() => bridge.action(id, input));
-    if (!result.ok) {
-      if (!mounted.current || active.current !== id) throw Object.assign(new Error(result.message), { stale: true });
-      throw new Error(result.message);
-    }
-    if (!mounted.current || active.current !== id) throw Object.assign(new Error(manageCopy.failed), { stale: true });
-    if (result.check) {
-      const next = result.check;
+  function onReply(reply: { check?: NativePreflight; progress?: NativeProgress | null; opened?: OpenedHost }) {
+    if (reply.check) {
+      const next = reply.check;
       checkRef.current = next;
       setCheck(next);
       modeRef.current = next.mode;
@@ -200,34 +175,18 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
       if (next.port !== undefined) { setPagePort(String(next.port)); setCheckedPort(next.port); }
       if (next.mode === 'connect' && next.connect) {
         const hostname = next.connect.hostname;
-        setName(current => current.trim() !== '' && current !== (target.ok ? target.host : host) ? current : hostname);
+        setName(current => current.trim() !== '' && current !== login.host ? current : hostname);
       }
-      adopt(progressRef.current, next);
-      if (progressRef.current !== null) setAuto(liveProgress(progressRef.current, next));
+      follow();
     }
-    if (result.progress !== undefined) {
-      const next = result.progress;
-      setPreparing(false);
-      if (next?.status === 'expired') {
-        progressRef.current = null;
-        setProgress(null);
-        ownOp.current = { started: false };
-        setAuto(false);
-        setNotice(installCopy.expired);
-      } else {
-        progressRef.current = next;
-        setProgress(next);
-        setAuto(liveProgress(next, checkRef.current));
-        adopt(next, checkRef.current);
-      }
-    }
-    if (result.opened) {
-      setOpened(result.opened);
+    if (reply.progress !== undefined) setPreparing(false);
+    if (reply.progress?.status === 'expired') ownOp.current = { started: false };
+    if (reply.opened) {
+      setOpened(reply.opened);
       setPreparing(false);
       setAuto(false);
       if (autoCloseOnOpen) setTimeout(onClose, 0);
     }
-    return result;
   }
 
   function beginStreamCheck(id: string, options: { withPoll?: boolean; reset: boolean; keepMode?: boolean; port?: number;
@@ -274,37 +233,27 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
   }
 
   function connected(result: SshConnected) {
-    active.current = result.session;
-    setSession(result.session);
-    setHost(result.target.host);
-    setPort(String(result.target.port));
-    setUser(result.target.user);
+    connect(result.session, result.target);
     setAddress(current => current.trim() ? current : result.target.host);
     beginStreamCheck(result.session, { withPoll: true, reset: true, defaultName: result.target.host });
   }
 
   function handOff() {
     if (!session || !onManage) return;
-    const rowName = name.trim() !== '' ? name.trim() : host.trim();
-    const handed = session;
-    active.current = undefined;
+    const rowName = name.trim() !== '' ? name.trim() : login.host;
+    const handed = release()!;
     runRef.current = undefined;
     prepareActive.current = false; prepareStarted.current = false; opening.current = false; retryAction.current = undefined;
-    setAuto(false); setPreparing(false); setStartingHost(false); setRestarting(false);
-    setSession(undefined);
+    setPreparing(false); setStartingHost(false); setRestarting(false);
     onManage(rowName, handed);
   }
 
   function backToConnect() {
-    const id = active.current;
-    if (id) void ssh?.close(id).catch(() => {});
-    active.current = undefined; runRef.current = undefined; setSession(undefined);
+    disconnect();
+    runRef.current = undefined;
     prepareActive.current = false; prepareStarted.current = false; opening.current = false; retryAction.current = undefined;
     checkRef.current = undefined; setCheck(undefined); modeRef.current = undefined; setStreamMode(undefined);
     setCheckRows([]); setCheckStreaming(false); setCheckFailed(false);
-    progressRef.current = null;
-    setProgress(null);
-    setAuto(false);
     setUpgrading(false);
     setPreparing(false);
     setPrepareRows([]);
@@ -314,25 +263,14 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
     setCandidate('');
     setCheckedPort(undefined);
     setPagePort('');
-    setNotice('');
     action.clearError();
   }
-
-  useEffect(() => {
-    if (!auto || !session || pending) return;
-    const timer = setTimeout(() => background('auto', async () => {
-      try { await request(session, { action: 'poll' }); }
-      catch (failed) { setAuto(false); throw failed; }
-    }), 2000);
-    return () => clearTimeout(timer);
-    // `progress` re-arms the loop even when a fast reply batches the pending flip into one commit.
-  }, [auto, session, pending, progress]);
 
   // Once per outcome.
   const logPulled = useRef(false);
   useEffect(() => {
     if (!session || pending) return;
-    if (!progress || !['failed', 'rolled-back'].includes(progress.status)) {
+    if (!endedBadly(progress)) {
       if (logPulled.current) { logPulled.current = false; setStationLog(undefined); setLogOpen(false); }
       return;
     }
@@ -437,7 +375,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
       setRestarting(false);
       setStationLog(undefined);
       try {
-        await request(session, { action: 'open', name: name.trim() || checkRef.current?.connect?.hostname || host.trim(),
+        await request(session, { action: 'open', name: name.trim() || checkRef.current?.connect?.hostname || login.host,
           ...(bindSaved && { savedId }), ...(recover && { recover: true as const }) });
       } catch (failed) {
         if (stale(failed) || !mounted.current || active.current !== session) return;
@@ -454,10 +392,8 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
     if (!session) return;
     act('abandon', wizardCopy.pendingAbandon, undefined, async () => {
       await request(session, { action: 'abandon' });
-      progressRef.current = null;
-      setProgress(null);
+      clear();
       ownOp.current = { started: false };
-      setAuto(false);
       setNotice('');
       await request(session, { action: 'check' });
     });
@@ -466,11 +402,9 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
   /** Drops the host's stale record and this client's saved intent, then checks again. */
   function cleanRecheck() {
     if (!session) return;
-    progressRef.current = null;
-    setProgress(null);
+    clear();
     setPreparing(false); setPrepareRows([]);
     ownOp.current = { started: false };
-    setAuto(false);
     act('recheck', wizardCopy.checking, 'checking', async () => {
       setNotice('');
       await request(session, { action: 'abandon' });
@@ -478,61 +412,10 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
     });
   }
 
-  /** The outcome arrives with the next poll. */
-  function cancelInstall() {
-    const targetted = progress?.requestTarget;
-    if (!session || !targetted) return;
-    act('cancel', wizardCopy.requesting, undefined, async () => {
-      setNotice('');
-      setProgress(status => status && { ...status, requestTarget: undefined });
-      const reply = await request(session, { action: 'request', request: 'cancel', target: targetted });
-      setNotice(reply.requested === true ? busyCopy.requested : busyCopy.requestRefused);
-      try { await request(session, { action: 'poll' }); }
-      catch { setAuto(false); }
-    });
-  }
-
-  /** The outcome arrives with the next poll. */
-  function forceContinue() {
-    const targetted = progress?.requestTarget;
-    if (!session || !targetted) return;
-    act('force', wizardCopy.requesting, undefined, async () => {
-      setNotice('');
-      const reply = await request(session, { action: 'request', request: 'force', target: targetted });
-      setNotice(reply.requested === true ? busyCopy.requested : busyCopy.requestRefused);
-      try { await request(session, { action: 'poll' }); }
-      catch { setAuto(false); }
-    });
-  }
-
   /** One manual poll once the auto one stopped. */
   function refreshProgress() {
     if (!session) return;
     act('refresh', wizardCopy.requesting, undefined, async () => { await request(session, { action: 'poll' }); });
-  }
-
-  // The operation being ended is another client's.
-  function endBusyOperation() {
-    const busy = progress?.busy;
-    if (!session || !busy) return;
-    act('end', wizardCopy.requesting, undefined, async () => {
-      setNotice('');
-      const reply = await request(session, { action: 'request', request: 'cancel', target: { id: busy.id, attempt: busy.attempt },
-        other: { kind: busy.kind, client: busy.client } });
-      setNotice(reply.requested === true ? busyCopy.requested : busyCopy.requestRefused);
-      try { await request(session, { action: 'poll' }); }
-      catch { setAuto(false); }
-    });
-  }
-
-  function resumeInterrupted() {
-    if (!session) return;
-    act('resume', wizardCopy.requesting, undefined, async () => {
-      try {
-        await request(session, { action: 'resume-interrupted' });
-        ownOp.current.started = true;
-      } finally { setAuto(true); }
-    });
   }
 
   // A port typed or changed re-runs the preflight with it: a taken pair fails the check instead of being swapped.
@@ -561,7 +444,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
   const stage = screen !== 'connect' ? 'connected' : pendingAction ? 'connecting' : 'login';
   useLayoutEffect(() => onStage?.(stage), [stage]);
   const barError = (screen === 'checks' || screen === 'connect-existing' ? failedChecks || checkFailed
-    : screen === 'install' && progress !== null && ['failed', 'rolled-back'].includes(progress.status)) === true;
+    : screen === 'install' && endedBadly(progress)) === true;
   const bar = wizardStepBar({ screen, flow, ...(barError && { error: true }),
     ...(pendingAction !== undefined && { pending: pendingAction.kind }) });
   const installable = !failedChecks && candidate !== '' && address.trim() !== '' && hostOnly.test(address.trim()) && portOk;
@@ -579,11 +462,10 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
 
   function recheck() {
     if (!session) return;
-    progressRef.current = null;
-    setProgress(null);
+    clear();
     beginStreamCheck(session, { reset: true, keepMode: true,
       ...(namedPort !== undefined && portOk && { port: namedPort }),
-      defaultName: target.ok ? target.host : host,
+      defaultName: login.host,
       pending: { kind: 'checking', key: 'recheck', label: wizardCopy.checking } });
   }
 
@@ -604,7 +486,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
     <InstallStepBar at={bar.at} error={bar.error} variant={bar.variant} />
     {pendingAction && screen !== 'connect' && <p className="native-wizard-pending" role="status">{pendingAction.label}</p>}
     {screen === 'connect' && <SshLoginPanel ssh={ssh}
-      initial={target.ok ? { host: target.host, port: target.port, user: target.user } : initial} chooseAccount={chooseAccount}
+      initial={login.host ? login : undefined} chooseAccount={chooseAccount}
       allowPassword={chooseAccount} submitLabel={wizardCopy.connect} trustLabel={wizardCopy.trust}
       cancelLabel={wizardCopy.cancel} onCancel={onClose} backLabel={wizardCopy.back} onBack={() => {}}
       pendingLabel={wizardCopy.connecting} onConnected={connected}
@@ -720,13 +602,13 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
       resumable={legacy === undefined && progress !== null && progress.busy !== undefined && progress.busy.phase !== 'stuck' &&
         progress.interrupted === true && progress.busy.release !== undefined &&
         ((check?.versions ?? []).some(item => item.version === progress.busy!.release) || check?.installed === progress.busy.release)}
-      onEndBusy={endBusyOperation} onResume={resumeInterrupted}
+      onEndBusy={endOther} onResume={resume}
       checking={interruptedChecking || checkStreaming} onCleanRecheck={cleanRecheck}
-      onRecheck={recheck} onRefresh={refreshProgress} onForce={forceContinue}
+      onRecheck={recheck} onRefresh={refreshProgress} onForce={() => change('force')}
       onManage={onManage !== undefined && session !== undefined ? handOff : undefined}
       onRetry={() => retryAction.current ? retryAction.current() : start({ action: 'start', start: { kind: 'install', version: installing, address: address.trim(),
         ...(externalPort !== undefined && { port: externalPort }) } satisfies NativeStart })}
-      onCancel={cancelInstall} onBackground={onClose} />}
+      onCancel={() => change('cancel')} onBackground={onClose} />}
     {screen === 'done' && <section aria-labelledby={`${ids}-done`} className="native-wizard-body native-wizard-center">
       <div className="native-wizard-big-ok" aria-hidden="true">✓</div>
       <h3>{flow === 'connect' ? wizardCopy.connectedTitle : wizardCopy.doneTitle}</h3>
@@ -774,9 +656,8 @@ function InstallScreen({ action, progress, prepareRows, version, stationLog, log
   onBackground(): void;
 }) {
   const busy = progress?.busy;
-  const failed = progress !== null && ['failed', 'rolled-back'].includes(progress.status);
-  const done = progress !== null && ['committed', 'rolled-back', 'failed'].includes(progress.status)
-    ? progress.status as 'committed' | 'rolled-back' | 'failed' : undefined;
+  const failed = endedBadly(progress);
+  const done = outcomeOf(progress);
   const rows = progress !== null ? installStepRows(progress.events) : [];
   const now = useNow(1_000, !failed && busy === undefined);
   const elapsed = progress !== null

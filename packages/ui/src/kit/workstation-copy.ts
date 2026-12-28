@@ -391,8 +391,7 @@ export const WORKSTATION_COPY = {
     stepsTitle: '安装步骤',
     /** What a polled operation's own line says of its status, when it has no more specific reason. */
     status: { waiting: '正在等待主机写入操作记录', running: '主机操作进行中', committed: '操作已完成',
-      'rolled-back': '操作已回退', failed: '操作失败', stuck: '操作停住，需检查日志', blocked: '暂不能继续查询操作',
-      expired: '操作记录已失效' } as Record<string, string>,
+      'rolled-back': '操作已回退', failed: '操作失败', stuck: '操作停住，需检查日志', blocked: '暂不能继续查询操作' } as Record<string, string>,
     running: '进行中',
     doneMark: '✓',
     failMark: '✗',
