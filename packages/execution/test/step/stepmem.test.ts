@@ -1,8 +1,3 @@
-// stepmem: the step's
-// memory face — recall scoped to its job's project with nothing browse-shaped forwarded, memory show of its own
-// project only, remember stored with the station-stamped step writer (the calling dispatch's model from the
-// execution record, never the request's), idempotent by its key and refusing a second summary; and the claim-time
-// recall snapshot scoped to the work item's project. Every call's identity is its step token's claims.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -16,7 +11,7 @@ function stepFixture(wi: string): Fixture {
   return f;
 }
 
-/** Go memHub: the memory write's AIHub — idempotent by key, or failing while fail is set. */
+/** Idempotent by key, or failing while fail is set. */
 class MemHub {
   fail = false;
   posts: Record<string, unknown>[] = [];
@@ -179,7 +174,6 @@ test("remember carries the calling dispatch's writer; a record that cannot prove
     assert.equal(mh.posts.length, before, `${name}: forwarded`);
   }
   writeFileSync(path, saved);
-  // a trusted dispatch whose candidate is empty stores a null model
   const f2 = stepFixture('wi_ws2');
   t.after(() => f2.cleanup());
   f2.model = '';
@@ -188,7 +182,7 @@ test("remember carries the calling dispatch's writer; a record that cannot prove
   a = await f2.call('remember', wrapBody());
   assert.equal(a.code, 200, a.body);
   assert.equal((mh2.posts[0]!.writer_details as Record<string, unknown>).model, null);
-  // the search face takes no writer filter: refused at the strict decode
+  // the search takes no writer filter
   const before = f.hub.calls.length;
   a = await f.call('recall', { q: 'x', writer_kind: 'step' });
   assert.equal(a.code, 400, a.body);

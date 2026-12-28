@@ -1,8 +1,4 @@
-// feedback.test.ts — `pf feedback` in-process against a fake station. The default preview carries no chat and no
-// code; issue prints a prefilled GitHub issue link without a removed item, cuts a long body and prints the rest below
-// it, refuses a secret-shaped item, and writes nothing; issue --submit files the whole report through gh (always a fake
-// one here) and falls back to the link; inside a step, in a task agent and for the butler the verb is refused; send and
-// list are gone.
+// The gh here is always a fake one.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

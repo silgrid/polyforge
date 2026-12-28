@@ -1,6 +1,5 @@
-// selftest.ts — the replay's own tests: normalization both ways, the output comparison, the fake engine, the recorder,
-// and a whole replay against fixtures/fake-pf.ts. `npm run test:replay -w apps/pf` runs them after a change under
-// test/replay/; the unit run keeps red.test.ts.
+// The replay's own tests, run by `npm run test:replay -w apps/pf` after a change under test/replay/; the unit run keeps
+// red.test.ts.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -201,9 +200,7 @@ test('the recording shows which runs cannot replay', T, () => {
   assert.equal(run(['--json', 'queue']), undefined);
 });
 
-/**
- * A two-run recording that `fake-pf tree` can satisfy: run 2 changes the lane file and drops the symlink; neither run had out.txt.
- */
+/** `fake-pf tree` satisfies it. Run 2 changes the lane file and drops the symlink; neither run had out.txt. */
 const laneText = (id: string) => `---\nformat: 1\nlane: a\nsummary: test\nsteps: [{id: ${id}, run: tool:sync}]\n---\n# Sync\n`;
 
 function treeGolden(mut: (lines: Record<string, unknown>[]) => void = () => {}): string {

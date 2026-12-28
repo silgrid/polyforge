@@ -1,5 +1,4 @@
-// What the unit run keeps of the replay's own tests (selftest.ts): a broken expectation is red, and the committed
-// recordings' provenance names no path of the machine that recorded them.
+// The replay's own tests are in selftest.ts; the unit run keeps only these.
 
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';

@@ -11,7 +11,7 @@ const text = (value: unknown, max = 500) => typeof value === 'string' && value &
 const whole = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 const time = (value: unknown) => typeof value === 'string' && !Number.isNaN(Date.parse(value)) ? value : undefined;
 
-/** The lane's steps: the show document's when it read, else the capsule's declared steps (a gate is a step with on_fail). */
+/** The show document's when it was read, else the capsule's declared steps. */
 function laneSteps(show: Data | undefined, declared: unknown): LaneStep[] {
   const shown = Array.isArray(show?.steps) ? show.steps : [];
   const steps = shown.flatMap(value => {

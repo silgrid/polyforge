@@ -1,6 +1,4 @@
-// socket.test.ts — the analysis face over the station's real socket:
-// E0's listenStation, raw HTTP/1.1 requests over node:net (C0 F6's wire), the Authorization header carrying a
-// task or step token from the station's TokenRegistry.
+// Over the station's real socket, with raw HTTP/1.1 requests as the CLI writes them.
 
 import assert from 'node:assert/strict';
 import { connect } from 'node:net';
@@ -11,7 +9,7 @@ import { DEFAULT_PROFILE } from '@polyforge/contract/host';
 import { fixtureSocket } from '../../../../test/ts/station.mts';
 import { T, World } from './fixtures.ts';
 
-/** One raw HTTP/1.1 exchange over the unix socket: write, no end; Connection: close (chunked answers decoded). */
+/** Written whole and never half-closed, as the CLI does; chunked answers are decoded. */
 function rawExchange(sock: string, method: string, path: string, body: string, bearer: string | null): Promise<{ status: number; body: string }> {
   const payload = Buffer.from(body);
   const head =

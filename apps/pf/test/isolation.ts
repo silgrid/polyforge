@@ -1,40 +1,27 @@
-// isolation.ts — the one isolation check every in-process pf run of this package's tests passes
-// (the E3 incident: a test calling the kernel's run() in process reached the
-// machine's real config.toml and station). Each in-process runner (the helpers kernel/test/helpers-isolation
-// lists) swaps process.env for the run's env and calls assertIsolated(env) just before run(): a run whose
-// home, config, data or socket could reach the machine fails instead of running.
-//
-// The rule, per variable, on its EFFECTIVE value (unset = the default the CLI or the XDG spec derives
-// from $HOME):
-//   HOME             set, inside the temp root;
-//   XDG_CONFIG_HOME  inside the temp root (unset: $HOME/.config);
-//   XDG_DATA_HOME    inside the temp root (unset: $HOME/.local/share);
-//   POLYFORGE_DATA_DIR (when set) inside the temp root;
-//   PF_DAEMON_SOCKET inside the temp root (unset: <data dir>/daemon.sock), or a dead path — one whose
-//                    parent directory does not exist, so nothing can listen there (`deadSocketPath()`);
-// none of them under the machine's home (os.userInfo().homedir: getpwuid, whatever $HOME says) or equal to
-// the value the test process inherited; and process.env carries the same four values for the run (so
-// os.homedir() inside the run answers the run's HOME, never the machine's).
+// Every in-process pf run of these tests passes this check, or a run could read the machine's real config and reach its
+// host. It judges the effective value of each variable (unset = the default derived from $HOME): HOME, the config and
+// data dirs must lie in the temp root, and the socket too unless its parent directory does not exist. None may lie under
+// the machine's home by the password database, whatever $HOME says, or equal what the test process inherited, and
+// process.env must carry the same values for the run, since os.homedir() reads it.
 
 import { randomBytes } from 'node:crypto';
 import { existsSync, realpathSync } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 
-/** The four variables (and the data-dir override) the rule covers. */
 export const ISOLATED = ['HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'PF_DAEMON_SOCKET'] as const;
 
-/** What the test process inherited (read once, before any runner swapped process.env). */
+/** Read before any runner swapped process.env. */
 const inherited: Record<string, string | undefined> = Object.fromEntries(
   [...ISOLATED, 'POLYFORGE_DATA_DIR'].map((k) => [k, process.env[k]]),
 );
 
-/** A short socket path whose unique parent directory does not exist and is never created. */
+/** Its parent directory does not exist, so nothing can listen there. */
 export function deadSocketPath(): string {
   return join(tmpdir(), `pfd-${randomBytes(4).toString('hex')}`, 's.sock');
 }
 
-/** The temp root (realpath: /tmp may be a link). */
+/** With its real path: /tmp may be a link. */
 function tempRoot(): string[] {
   const t = resolve(tmpdir());
   const roots = [t];
@@ -46,7 +33,7 @@ function tempRoot(): string[] {
   return roots;
 }
 
-/** The machine's home by the password database (not $HOME); "" when unknown or "/". */
+/** By the password database, not $HOME; "" when unknown or "/". */
 function machineHome(): string {
   try {
     const h = resolve(userInfo().homedir);
@@ -58,7 +45,7 @@ function machineHome(): string {
 
 const under = (p: string, root: string) => p === root || p.startsWith(root + '/');
 
-/** The isolation defects of env (empty: isolated). `where` names the runner in each line. */
+/** Empty: isolated. `where` names the runner in each line. */
 export function isolationDefects(env: Readonly<Record<string, string | undefined>>, where: string): string[] {
   const out: string[] = [];
   const roots = tempRoot();
@@ -97,7 +84,7 @@ export function isolationDefects(env: Readonly<Record<string, string | undefined
   return out;
 }
 
-/** Throws when env (and process.env, for the run) can reach the machine; called by every in-process runner just before run(). */
+/** Every in-process runner calls this just before run(). */
 export function assertIsolated(env: Readonly<Record<string, string | undefined>>, where: string): void {
   const d = isolationDefects(env, where);
   if (d.length > 0) throw new Error('in-process pf run is not isolated:\n  ' + d.join('\n  '));

@@ -1,8 +1,7 @@
-// state.ts — one deployment's record on this host, <data-dir>/envs/state/<project>.<env>.json: written `running`
-// before the deploy's first process starts and rewritten with the outcome when it ends. A running record is the
-// environment's lock on this host: a second deploy of the same environment is refused while it stands. A station
-// killed mid-deploy leaves it running; the next start marks it `interrupted`, which frees the lock, and kills what is
-// left of the deploy's process group. It never runs the deploy again: a deploy is not known to be idempotent.
+// One environment's last deploy on this host, <data-dir>/envs/state/<project>.<env>.json, written `running` before the
+// first process starts. A running record is the environment's lock on this host. A station killed mid-deploy leaves it
+// running; the next start marks it `interrupted`, which frees the lock, and kills what is left of its process group. It
+// never runs the deploy again: a deploy is not known to be idempotent.
 
 import { mkdirSync, readFileSync } from 'node:fs';
 import { readdir, readFile, rm } from 'node:fs/promises';
@@ -43,7 +42,7 @@ export function envsRoot(dataDir: string): string {
   return join(dataDir, 'envs');
 }
 
-/** A run's checkout of the deployed commit, gone when the run ends. */
+/** A run's checkout of the deployed commit; gone when the run ends. */
 export function runDir(dataDir: string, run: string): string {
   return join(envsRoot(dataDir), 'run', run);
 }
@@ -85,10 +84,7 @@ function groupOfRun(pgid: number, run: string): boolean {
   }
 }
 
-/**
- * recoverDeploys: every record a killed station left running becomes interrupted, its process group killed when it
- * is provably the run's. Answers the records it changed.
- */
+/** A process group is killed only when it is provably the run's. Answers the records it changed. */
 export async function recoverDeploys(dataDir: string, now: Date, log: (line: string) => void): Promise<DeployRecord[]> {
   let names: string[];
   try {

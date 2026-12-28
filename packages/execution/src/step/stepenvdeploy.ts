@@ -1,12 +1,7 @@
-// stepenvdeploy.ts — `pf step env deploy <env>`'s station side, the env.deploy verb of POST /step/call: the station
-// deploys a declared environment at the calling work item's commits (each capsule clone's HEAD; a repository the
-// capsule does not hold deploys its default branch's head) and records the outcome on that work item (attrs
-// env_deploy). The work item is the one the caller's step token names, never anything the request says.
-//
-// Reach: step agents only (a step token; the route refuses the user face). The step names an environment and gets
-// the outcome and the redacted tail of its output — never a variable's or a credential's value, an address or a host
-// path: the values stay in this host's files and reach only the deploy's own processes. A production environment is
-// refused; a shared one runs under the project's AIHub lease of kind env.
+// `pf step env deploy <env>`, for step agents only. The work item is the one the caller's step token names, and it deploys
+// at each capsule clone's HEAD (a repository the capsule does not hold: its default branch). The step gets the outcome and
+// the redacted tail, never a variable's or a credential's value, an address or a host path. A production environment is
+// refused; a shared one runs under the project's AIHub lease.
 
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -18,7 +13,7 @@ import { answerError, answerJSON } from '@polyforge/contract/host';
 import { stepArgs } from '../request.ts';
 import type { StepCall } from './stepcall.ts';
 
-/** The HEAD of every clone under the capsule's repos/, by repository name. */
+/** By repository name. */
 export async function capsuleCommits(capsuleDir: string): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
   const root = join(capsuleDir, 'repos');
@@ -32,7 +27,6 @@ export async function capsuleCommits(capsuleDir: string): Promise<Record<string,
   return out;
 }
 
-/** envVerb serves the env verb (env.deploy). */
 export async function envVerb(sc: StepCall, raw: GoRawJSON | undefined): Promise<EngineResponse> {
   const deploy = sc.cell.envDeploy ?? null;
   if (deploy === null) return answerError(ERROR_CODES.ErrDaemonInternal, 'env deploy: this station has no environment deploys bound');

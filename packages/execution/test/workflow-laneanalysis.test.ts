@@ -1,5 +1,4 @@
-// A lane's run summaries in, its statistics, numbered findings, sampled cases and checked suggestions out. Every
-// expected value below is counted by hand from the summaries the test builds, not read back from the module.
+// Every expected value below is counted by hand from the summaries the test builds, not read back from the module.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -21,7 +20,7 @@ const round = (n: number, verdict: Round['verdict'], classes: Round['classes'] =
   round: n, verdict, blocking: Object.values(classes).reduce((a, b) => a + (b ?? 0), 0), non_blocking: 0, classes, acceptance: {},
 });
 
-/** One summary; `n` names the ticket demo#n, `ended` is the hour of 2026-12-20 its session ended. */
+/** `n` names the ticket demo#n; `ended` is the hour of 2026-12-20 its session ended. */
 function summary(n: number, o: {
   version?: number | null; source?: RunSummary['lane']['source']; hash?: string; capsule?: string; ended?: number;
   status?: RunSummary['outcome']['status']; reason?: string; kind?: RunSummary['outcome']['reason_kind'];
@@ -221,7 +220,6 @@ test('the shipped example reads as one ticket counted by hand', { timeout: 10_00
   assert.deepEqual(all.infra, [{ cause: 'rate_limited', count: 1, tickets: ['demo#12'] }]);
   assert.deepEqual(all.tokens.total, { input: 251, cache_read: 5790000, cache_write: 370000, output: 65300 });
   assert.deepEqual(all.durations.find(d => d.step === 'build'), { step: 'build', n: 2, median_s: 960, p90_s: 2790 });
-  // one ticket: too few to say anything about the lane
   assert.deepEqual(laneVerdict(all, laneFindings(all)), { kind: 'insufficient', tickets: 1 });
 });
 

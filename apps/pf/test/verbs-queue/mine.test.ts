@@ -1,7 +1,3 @@
-// mine.test.ts — `pf queue --mine` in-process against a fake station: the human table over the merged mapping, and a
-// --mine without its value. The op itself (values, echo, refusals) is ops.test.ts's; its command line is the recording
-// TestD31QueueMine.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { noIndex, runPf, scratch, fakeStation, type Seen } from '../helpers.ts';

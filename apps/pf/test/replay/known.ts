@@ -1,23 +1,17 @@
-// known.ts — what the replay knows ahead about runs it cannot replay (CR, CREC).
-// Each entry names why: the recording (record_test.go) keeps argv, the environment the run saw, its working
-// directory, the trees the test built (t.TempDirs, registered /tmp dirs, the process home) and the exchanges
-// with every fake socket — a run that also depended on anything else cannot be reproduced from it. Rules cover
-// what the recording itself shows; the table names the rest, found by replaying the Go pf the recording came
-// from. A run lands here for the recording's gap, never
-// for the pf under test.
+// Runs the replay cannot reproduce. The recording keeps argv, the environment, the working directory, the test's trees and
+// the exchanges with every fake socket: a run that depended on anything else is listed here. An entry is a gap of the
+// recording, never of the pf under test.
 
 import type { RunRec } from './golden.ts';
 import type { Skip, TestFacts } from './replay.ts';
 
-/** Why a run cannot be replayed, by kind. */
 export const WHY = {
   dispatch: 'cmd/pf/main.go intercepts argv[0] daemon/aihub/supervise before cli.Run; the recording drove cli.Run in-process',
   utf8: 'argv is not valid UTF-8; the recording keeps U+FFFD in its place',
   clock: 'the output is relative to the wall clock (an age or duration)',
 } as const;
 
-/** Reasons the recording itself shows (no table entry needed). A skipped run still runs for the state it
- * leaves, except a server verb that would not return. */
+/** What the recording itself shows. A skipped run still runs for the state it leaves, except a server verb that would not return. */
 export function ruleFor(run: RunRec): Skip | undefined {
   const verb = run.argv[0];
   if (verb === 'daemon' || verb === 'aihub' || verb === 'supervise') return { why: WHY.dispatch, exec: false };
@@ -26,9 +20,9 @@ export function ruleFor(run: RunRec): Skip | undefined {
 }
 
 interface Known {
-  /** The whole test cannot be replayed. */
+  /** the whole test cannot be replayed */
   test?: string;
-  /** Only these runs cannot (run number → reason); the rest still count. */
+  /** run number → reason; the others still count */
   runs?: Record<number, string>;
 }
 
@@ -36,13 +30,12 @@ function runs(why: string, ...n: number[]): Known {
   return { runs: Object.fromEntries(n.map((i) => [i, why])) };
 }
 
-/** Tests and runs the rules do not cover, with why (grouped by their Go test file, cli/<group>_test.go). */
+/** By the group of the test (groups.json). */
 export const KNOWN: Record<string, Known> = {
   // verbs_task
   TestTaskListAndShowRender: runs(WHY.clock, 1),
 };
 
-/** The facts for one test. */
 export function factsFor(name: string): TestFacts {
   const facts: TestFacts = { skipRule: ruleFor };
   const k = KNOWN[name];

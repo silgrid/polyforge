@@ -1,12 +1,3 @@
-// verbs_task.ts — `pf task` (Go:
-// internal/polyforge/cli/verbs_task.go): the one-shot task agents on the
-// station — list, show, cancel.
-//
-// Not ported: `task spawn` and its six flags (cut-list D10, TS-SPLIT §9.1
-// C-3): the session's own sub-agents run read-only errands; task.ParseDuration
-// /ParseTokens served spawn only. The ops taskList and taskShow are shared
-// with the station (F1 calls them directly).
-
 import { cli as cliT, decode, encodeDocument, marshal, quote } from '@polyforge/contract/host';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
@@ -18,7 +9,6 @@ import { finish, finishRead, printTable } from '../../render/index.ts';
 import { taskCancel, taskListRoute } from '../../transport/daemon.ts';
 import { formatRFC3339, isZeroTime, replyFields, text, timeMs } from '../../shared/response.ts';
 
-/** The GET /task/list answer. */
 interface TaskListDoc {
   tasks?: cliT.TaskTask[] | null;
 }
@@ -55,14 +45,14 @@ export const taskVerb: Verb = {
   },
 };
 
-/** task.Task.Age, truncated to the second (time.Duration.Truncate(time.Second).String()). */
+/** Truncated to the second. */
 function ageText(createdAt: string | Date | undefined, now: Date): string {
   const created = timeMs(createdAt);
   if (isZeroTime(createdAt) || now.getTime() < created) return '0s';
   return formatDuration(BigInt(Math.floor((now.getTime() - created) / 1000)) * 1_000_000_000n);
 }
 
-/** Go taskList: the routed Cell's tasks; in a directory several Cells map, every candidate Cell's. */
+/** The routed Cell's tasks; in a directory several Cells map, every candidate Cell's. */
 async function taskListVerb(cli: CliContext): Promise<void> {
   const cells = await cli.candidateCells();
   if (cells !== null && cells.length > 1) return taskListAcrossCells(cli, cells);
@@ -74,7 +64,7 @@ async function taskListVerb(cli: CliContext): Promise<void> {
   });
 }
 
-/** Go taskListAcrossCells: every candidate Cell's tasks in Cell order, each naming its Cell (a CELL column; `cell` on every --json task). */
+/** In Cell order, each task naming its Cell (a CELL column; `cell` on every --json task). */
 async function taskListAcrossCells(cli: CliContext, cells: string[]): Promise<void> {
   const all: { cell: string; task: cliT.TaskTask }[] = [];
   for (const profile of cells) {
@@ -92,7 +82,6 @@ async function taskListAcrossCells(cli: CliContext, cells: string[]): Promise<vo
     }
     for (const t of one.tasks ?? []) all.push({ cell: profile, task: t });
   }
-  // struct{ task.Task; Cell string `json:"cell"` }: the task's fields, then cell
   const items = all.map(({ cell, task }) => marshal(cliT.TaskTask, task).slice(0, -1) + ',"cell":' + quote(cell) + '}');
   const raw = Buffer.from(`{"tasks":[${items.join(',')}]}`, 'utf8');
   finish(cli, raw, () => {
@@ -102,17 +91,16 @@ async function taskListAcrossCells(cli: CliContext, cells: string[]): Promise<vo
   });
 }
 
-/** A time.Duration in nanoseconds from the wire, truncated to whole seconds when asked. */
+/** Nanoseconds from the wire, truncated to whole seconds when asked. */
 function durationText(ns: number | bigint | undefined, truncate: boolean): string {
   let v = BigInt(ns ?? 0);
   if (truncate) v -= v % 1_000_000_000n;
   return formatDuration(v);
 }
 
-/** The stuck-detection causes a task attempt records (rules 0, 2, 3); any other cause is a failed run. */
+/** The stuck-detection causes a task attempt records; any other cause is a failed run. */
 const stuckCauses = new Set(['harness_silent', 'model_hung', 'tool_hung']);
 
-/** Go taskShow: one task's record and its report. */
 async function taskShowVerb(cli: CliContext, id: string): Promise<void> {
   const raw = await taskShow(await cli.opContext(), { id });
   finishRead(cli, raw, source => decode(cliT.TaskTask, source), (t) => {
@@ -123,7 +111,7 @@ async function taskShowVerb(cli: CliContext, id: string): Promise<void> {
     b += `tokens: ${String(t.tokens_consumed ?? 0)} of ${String(t.spec?.max_tokens ?? 0)}\n`;
     if (t.candidate) b += `candidate: ${t.candidate}\n`;
     if (t.error) b += `error: ${t.error}\n`;
-    // the candidates the stuck detection ended and the runs a transient failure ended (G9FIX)
+    // the candidates the stuck detection ended and the runs a transient failure ended
     for (const a of t.attempts ?? []) {
       const label = stuckCauses.has(a.cause ?? '') ? 'stuck' : 'failed';
       b += `${label}: ${a.candidate ?? ''} (${a.cause ?? ''}): ${a.evidence ?? ''}\n`;

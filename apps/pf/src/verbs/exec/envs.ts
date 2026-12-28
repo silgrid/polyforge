@@ -1,8 +1,7 @@
 import { socket as routes } from '@polyforge/contract';
-// envs.ts — `pf ops envs`: the routed Cell's declared environments (the station's /ops/envs routes). set and
-// credential set write this host's values for one environment; deploy runs its deploy and health on this host.
-// A credential's value is read from stdin only (a no-echo prompt on a terminal), never from argv, so it stays out of
-// the shell history and the process list. Reach: the operator's pf; a step or task agent is refused by the station.
+// `pf ops envs`. set and credential set write this host's values for one environment. A credential's value is read from
+// stdin only (a no-echo prompt on a terminal), never from argv, so it stays out of the shell history and the process list.
+// The station refuses a step or task agent.
 
 import type { CliContext } from '../../kernel/context.ts';
 import { ExitStatus } from '../../kernel/command.ts';
@@ -71,7 +70,7 @@ function rowText(r: Row, detail: boolean): string {
   return b;
 }
 
-/** A credential's value: a no-echo line on a terminal, else all of stdin less one trailing newline. */
+/** A no-echo line on a terminal, else all of stdin less one trailing newline. */
 function readCredential(cli: CliContext): string {
   const fd = cli.stdin.fd;
   if (fd !== undefined && termiosOK(fd)) return readSecretLine(fd, cli.stderr);
@@ -79,7 +78,7 @@ function readCredential(cli: CliContext): string {
   return readStdin(cli).toString('utf8').replace(/\r?\n$/, '');
 }
 
-/** opsEnvs: the subcommand (args: what follows `envs`). */
+/** args: what follows `envs`. */
 export async function opsEnvs(cli: CliContext, args: string[]): Promise<void> {
   const flags: Record<string, string> = { project: '', commit: '', wi: '' };
   const pos: string[] = [];

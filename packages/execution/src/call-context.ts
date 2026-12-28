@@ -1,7 +1,6 @@
-// call-context.ts — one pf invocation's context: the configuration, the Cell a call routes to
-// (the explicit profile, the workspace index over the engine face, the disk index without one), and the links
-// through which its AIHub and engine calls go. The CLI's own subclass in apps/pf adds the stdio writers, the socket
-// link and the butler preview; the station constructs this base with its in-process link (assemble.ts).
+// One pf invocation's context: the configuration, the Cell a call routes to and the links its AIHub and engine calls go
+// through. The CLI's subclass in apps/pf adds the stdio writers and the socket link; the station constructs this base
+// with its in-process link.
 
 import { basename, dirname } from 'node:path';
 import { socket as routes } from '@polyforge/contract';
@@ -20,7 +19,6 @@ import { isButler, stationToken } from './actor.ts';
 import type { OpContext, OpIdentity } from './op.ts';
 import { renderTranscript } from './transcript.ts';
 
-/** What a call context is built from. The CLI adds its stdio writers around this; the station passes its own link. */
 export interface CallInit {
   config?: ConfigDocument;
   configPath: string;
@@ -34,9 +32,9 @@ export interface CallInit {
   now?: () => Date;
   /** the station's in-process link; the CLI's subclass supplies its socket link when none is given */
   link: StationLink;
-  /** the build's version string, as `pf version` reports it (the host package owns it; execution cannot see it) */
+  /** the build's version string; the host package owns it and execution cannot import that */
   version: string;
-  /** the WorkContext's version gate and cutoff read (the host package's, injected for the same reason) */
+  /** the version gate and cutoff read, injected for the same reason */
   work: Pick<WorkContext<AihubClient>, 'versionCheck' | 'cutoff'>;
 }
 
@@ -44,12 +42,7 @@ export function indexUnreadable(cause: Error): PfError {
   return new PfError(ERROR_CODES.ErrDaemonGone, `the Host's effective workspace index could not be read (GET /profiles: ${cause.message}), so this command's Cell is unknown and nothing was sent — start or repair the station (open the Polyforge app and connect to this host) and retry, or name the Cell with --profile; pf doctor works without it`);
 }
 
-/**
- * The butler preview's source over the step's context (null = none): the
- * snapshot, and a step's chat rendered as the transcript page. The watch
- * ops are this package's own, loaded only when the preview asks for them —
- * the context stays light on the step's hot path.
- */
+/** The watch ops are loaded only when the preview asks for them, so the context stays light on the step's hot path. */
 export function previewSource(ctx: OpContext | null) {
   if (!ctx) return null;
   return {
@@ -66,15 +59,13 @@ export function previewSource(ctx: OpContext | null) {
   };
 }
 
-/** The station carrier of the op contexts below: every engine operation over the routed Cell's own link. */
 const stationCarrier = {
   station(this: { engine: EngineTransport }, ...args: Parameters<WorkContext<AihubClient>['station']>) {
     return stationClient(this.engine)(...args);
   },
 } satisfies Pick<WorkContext<AihubClient>, 'station'>;
 
-/** An op context's work members: the station carrier plus the caller's version gate and cutoff read (the host
- * package's pair, which execution cannot import — the apps and the tests wire them in). */
+/** work is the host package's pair, which execution cannot import: the apps and the tests wire it in. */
 export function contextWork(work: Pick<WorkContext<AihubClient>, 'versionCheck' | 'cutoff'>) {
   return { ...stationCarrier, ...work };
 }
@@ -196,7 +187,7 @@ export class CallContext<Init extends CallInit = CallInit> {
     return (await readHostFacts(this)).laneRoots;
   }
 
-  /** The lane rule the submit checks ask with: a ticket's lane requires acceptance unless it says none; one this host cannot read does. */
+  /** A lane requires acceptance unless it says none; one this host cannot read does. */
   async requiresAcceptance(_project: string, bundle: string, pin: api.LanePin | null): Promise<boolean> {
     const { laneOf, requiresAcceptance } = await import('@polyforge/workflow');
     const { lanePin } = await import('./station/laneclaim.ts');
@@ -230,7 +221,6 @@ export class CallContext<Init extends CallInit = CallInit> {
     return this.#ambiguity?.candidates.map(c => c.profile) ?? null;
   }
 
-  /** The same context bound to one Cell: its resolution kept, its hint and index carried. */
   forCell(profile: string): this {
     const copy = new (this.constructor as new (init: Init) => this)({ ...this.#init, config: this.config, flagProfile: profile });
     copy.step = this.step;

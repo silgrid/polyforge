@@ -8,7 +8,7 @@ export const maxHandbookBytes = 256 * 1024;
 
 export const ticketHandbookType = 'rule.butler-ticket';
 const pfTimeoutMs = 20_000;
-/** The project's newest ticket handbook. It reads the Cell's AIHub itself: the station's pf refuses until the engine started. */
+/** Reads the Cell's AIHub itself: the station's pf refuses until the engine started. */
 export async function readTicketHandbook(hub: Pick<AihubClient, 'searchMemories' | 'getMemoryContent'>, project: string) {
   const page = record(jsonOf(await hub.searchMemories({ project, q: '', type: ticketHandbookType, limit: 1, sort: 'updated' })));
   const first = record(Array.isArray(page?.items) ? page.items[0] : undefined);

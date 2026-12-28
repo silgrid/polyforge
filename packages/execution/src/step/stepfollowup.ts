@@ -1,18 +1,9 @@
-// stepfollowup.ts — `pf step followup`: the lane's wrap step reports its work item's follow-ups to the ledger.
+// `pf step followup`: only the lane's wrap step reports (the hub checks it too), and only for the work item its token
+// names: a key naming one is refused. A report is made at once, and the same report again is the same row.
 //
-//	followup.add  {title, body?, area?, severity?, note?, recurs?}   one item the delivery leaves for later
-//	followup.list {state?, area?, mine?}                              the project's items (mine: those this work item reported)
-//
-// Only the lane's wrap step reports (the ledger is written while the work item wraps up, the hub checks it too):
-// another step is refused. The work item is the one the step token names — the args are decoded strictly, so a key
-// naming one is refused — and the report reaches AIHub's signed route on the Cell's machine key, where AIHub checks
-// this machine holds the session. A report is made at once, not pending: the same report again is the same row.
-//
-// An item reported a second time (a second work item, or the step judging it the same as an existing one with
-// recurs) is not a note but a check to write: the report files one work item for it, claiming the item in the
-// same AIHub transaction, so a third report files none. Its source is ai, so it waits for a maintainer's approval.
-//
-// Reach: step agents only (stepcall.ts), and only their own work item.
+// An item reported a second time (by a second work item, or judged the same with recurs) is a check to write, not a note:
+// one work item is filed for it in the AIHub transaction that claims the item, so a third report files none. Its source
+// is ai, so it waits for a maintainer's approval.
 
 import { diagnosticString as quoted } from '@polyforge/kernel';
 import { stepArgs, trimSpace } from '../request.ts';
@@ -37,7 +28,7 @@ interface AddArgs {
 /** The occurrences at which an unclaimed item becomes a check to write. */
 export const EncodeCheckAt = 2;
 
-/** The answer of followup.add: AIHub's, and the work item filed for a recurring item ("" = none). */
+/** encode_check: the work item filed for a recurring item ("" = none). */
 export interface StepFollowupAnswer {
   followup: api.Followup;
   created: boolean;
@@ -45,7 +36,6 @@ export interface StepFollowupAnswer {
   encode_check?: string;
 }
 
-/** The refusal of an AIHub without the ledger routes, or one that does not answer (stepHubRefusal with the ledger's words). */
 function hubRefusal(err: unknown): never {
   stepHubRefusal(
     'followup: the AIHub predates the follow-up ledger (it has no ledger routes); nothing was reported',
@@ -56,11 +46,7 @@ function hubRefusal(err: unknown): never {
 
 type FollowupHub = Pick<StepHub, 'stepAddFollowup' | 'followups' | 'createWorkItemStamped'>;
 
-/**
- * The work item filed for an item seen twice: a draft of the item's project, source ai, following up the reporting
- * work item and claiming the item in the same transaction. A claim another work item holds means it was filed
- * already (a repeated report after a lost answer): that work item is answered, nothing new is filed.
- */
+/** A claim another work item holds means it was filed already (a report repeated after a lost answer): that one is answered. */
 export async function fileEncodeCheck(hub: FollowupHub, project: string, wi: string, f: api.Followup): Promise<string> {
   const sources = (f.sources ?? []).map((s) => s.slug).join(', ');
   const content =

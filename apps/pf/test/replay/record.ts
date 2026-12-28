@@ -1,26 +1,10 @@
-// record.ts — re-records the cli-unit recording from a pf under test (the Go
-// recorder, internal/polyforge/cli/record_test.go, was its origin).
-//
-//   node apps/pf/test/replay/record.ts --pf '<command>' [--golden DIR] [--only T[,T...]] [--match RE]
-//        [--drop FILE] [--label TEXT] [--jobs N] [--timeout MS] [--dry-run]
-//
-// Every recorded test is replayed exactly as run.ts replays it (the same layout, trees, environ and fake
-// engines) and its file is rewritten where the pf under test differs from it: a run's exit, stdout, stderr and
-// own writes (tree_after / tree_after_gone, and the config files it could read) become what the pf did; its
-// requests become the ones it made — a recorded request it never made goes, one nothing matched stays with the
-// engine's answer (599 REPLAY-UNRECORDED), a request whose headers differ takes the headers sent. What the replay
-// already judges alike stays byte for byte, so a re-record's diff is the behaviour change and nothing else. A run
-// the replay does not judge (known.ts) keeps its recording. The trees a run leaves feed the next run of its test,
-// as they did on the recording machine.
-//
-// --drop FILE names runs to delete, one <Test>#<run> per line (a # at the line's start or after a space starts a
-// comment): what the test changed in the trees before and during a deleted run folds into the next kept run of the
-// test; a test left with no run and no run-0 request loses its file and its groups.json entry (a group left empty
-// goes too). Each rewritten recording gets <Test>.meta.json beside it, what it was recorded from (--label: how the
-// pf under test was built; default "this tree's pf"; no absolute path, a path under the tree stays relative, any
-// other becomes <path>); a deleted one loses it. MANIFEST.json is never rewritten:
-// per-test provenance keeps lanes that re-record different tests out of each other's way.
-// Exit 0 = recorded; 1 = some run could not be recorded (timed out, killed, not started); 2 = bad usage.
+// Re-records the cli-unit recording from a pf under test. What the replay judges alike stays byte for byte, so a
+// re-record's diff is the behaviour change and nothing else; a run the replay does not judge (known.ts) keeps its
+// recording. A request nothing matched is recorded with the engine's answer (599 REPLAY-UNRECORDED). The trees a run
+// leaves feed the next run of its test.
+// Each rewritten recording gets a <Test>.meta.json beside it; the shared MANIFEST.json is never rewritten, so branches
+// that re-record different tests do not collide.
+// Exit 0 = recorded; 1 = some run could not be recorded; 2 = bad usage.
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -97,7 +81,7 @@ function parse(argv: string[]): Options | string {
   return o;
 }
 
-/** A recording line as Go's recorder wrote it: object keys sorted at every level. */
+/** Object keys sorted at every level. */
 export function recordLine(v: unknown): string {
   return JSON.stringify(v, (_k, x: unknown) =>
     x !== null && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x,
@@ -106,14 +90,13 @@ export function recordLine(v: unknown): string {
 
 type Rec = (RunRec | ReqRec) & Record<string, unknown>;
 
-/** One line of a recording file: its text as it stands, the event it holds, and its replacement (if any). */
+/** text: the line as it stands; next: its replacement, if any. */
 interface Line {
   text: string;
   ev: Rec;
   next?: Rec;
 }
 
-/** A tree delta (what changed: entries set, paths removed), composable. */
 interface Delta {
   set: Map<string, TreeEntry>;
   gone: Set<string>;
@@ -130,10 +113,7 @@ function compose(acc: Delta, set: Record<string, TreeEntry> | undefined, gone: r
   }
 }
 
-/**
- * The runs of a recording with the named ones deleted: a deleted run's tree changes (the test's before it, the
- * run's own) fold into the next kept run's tree / tree_gone, and its requests go with it.
- */
+/** A deleted run's tree changes (the test's before it and its own) fold into the next kept run's; its requests go with it. */
 export function dropRuns(lines: Line[], drop: ReadonlySet<number>): Line[] {
   if (drop.size === 0) return lines;
   const runs = lines.filter((l) => l.ev.kind === 'run').sort((a, b) => (a.ev.run as number) - (b.ev.run as number));
@@ -159,15 +139,14 @@ export function dropRuns(lines: Line[], drop: ReadonlySet<number>): Line[] {
   return lines.filter((l) => !drop.has(l.ev.run as number));
 }
 
-/** The text of the lines, each kept as it stands unless replaced. */
+/** Each line is kept as it stands unless replaced. */
 function render(lines: readonly Line[]): string {
   return lines.map((l) => (l.next !== undefined ? recordLine(l.next) : l.text)).join('\n') + '\n';
 }
 
 /**
- * The config files a run could read (record_test.go recorded them after the run) as the trees hold them after
- * it: a changed text is taken, a file gone from the trees is dropped (paths outside the trees stay). Answers the
- * same object when nothing changed.
+ * The config files a run could read were recorded after it, so they follow the trees: a changed text is taken, a file gone
+ * is dropped, a path outside the trees stays. Answers the same object when nothing changed.
  */
 function filesAfter(files: Record<string, string>, tree: ReadonlyMap<string, TreeEntry>): Record<string, string> {
   let out = files;
@@ -184,10 +163,9 @@ function filesAfter(files: Record<string, string>, tree: ReadonlyMap<string, Tre
   return out;
 }
 
-/** What re-recording one test did. */
 interface TestOutcome {
   name: string;
-  /** The new file text, or null when the test has nothing left to record (the file goes). */
+  /** null when nothing is left to record (the file goes) */
   text: string | null;
   changed: number[];
   dropped: number[];
@@ -196,10 +174,9 @@ interface TestOutcome {
   errors: string[];
 }
 
-/** The fields of a run's recording that hold what the pf did. */
+/** What the pf did, as against what it was given. */
 const OUTCOME_FIELDS = ['exit', 'stdout', 'stderr', 'tree_after', 'tree_after_gone', 'files'] as const;
 
-/** Re-records one test (its recording file's text) against the pf under test. */
 export async function recordTest(name: string, text: string, drop: ReadonlySet<number>, opt: ReplayOptions): Promise<TestOutcome> {
   const parsed: Line[] = text
     .split('\n')
@@ -244,7 +221,7 @@ export async function recordTest(name: string, text: string, drop: ReadonlySet<n
   };
   const facts = factsFor(name);
   if (facts.unreplayable === undefined && g.runs.length > 0) await replayTest(g, opt, facts, onRun);
-  // every run's config files as the trees hold them after it: a run before it may have been re-recorded
+  // the config files after every run: a run before it may have been re-recorded
   const tree = new Map<string, TreeEntry>();
   for (const n of [...runLines.keys()].sort((a, b) => a - b)) {
     const line = runLines.get(n) as Line;
@@ -306,7 +283,7 @@ export async function recordTest(name: string, text: string, drop: ReadonlySet<n
   return out;
 }
 
-/** The runs --drop names, by test. */
+/** One <Test>#<run> per line; a # at the line's start or after a space starts a comment. */
 function readDrops(file: string): Map<string, Set<number>> {
   const m = new Map<string, Set<number>>();
   for (const raw of readFileSync(file, 'utf8').split('\n')) {

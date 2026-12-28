@@ -1,13 +1,7 @@
 import { contextWork } from '@polyforge/execution';
 import { checkVersionTicket, milestoneAfterCutoff } from '@polyforge/host';
 const workCalls = contextWork({ versionCheck: checkVersionTicket, cutoff: milestoneAfterCutoff });
-// file.test.ts — `pf file` paths the cli-unit replay cannot drive
-// The replay feeds every run an empty stdin, so
-// --stdin, `-` and `@file` operands, and the ops called without a
-// CliContext (the station's direct call) are judged here against a fake
-// station. Go: file_create_acceptance_carrier_test.go
-// TestFileCreateAcceptanceCarrierStdin (run-0 only, not replayable) and
-// verbs_aihub.go's stdin/readValueOrStdin behaviour.
+// The replay feeds every run an empty stdin, so --stdin, `-` and `@file` operands are judged here.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -41,7 +35,6 @@ test('file create --stdin: the advisory and the analysis notice on stderr, the s
     const create = st.seen[2]!;
     assert.equal(create.body, '{"project":"polyforge","goal":"ship it","content":"acceptance: a new e2e scenario","bundle_name":"develop"}');
     assert.equal(create.headers['x-pf-profile'], 'default');
-    // the --json face: stdout is the server's body as is
     st.seen.length = 0;
     const j = await runPf(['--json', 'file', 'create', '--stdin'], { ...sc.env, PF_DAEMON_SOCKET: st.socket }, { stdin });
     assert.equal(j.code, 0, j.stderr);
@@ -138,7 +131,6 @@ test('file edit --stdin: the stdin object less its id is the PATCH body; its id 
     r = await runPf(['file', 'edit', 'wi_1', '--stdin', '--priority', 'high'], env, { stdin });
     assert.equal(r.code, 0, r.stderr);
     assert.deepEqual(st.seen.slice(1).map((s) => [route(s), s.body]), [['PATCH /aihub/api/v1/work-items/wi_1', '{"goal":"g2","labels":["x"],"priority":"high","waiting_on":null}']]);
-    // no id anywhere: refused before the wire
     st.seen.length = 0;
     r = await runPf(['file', 'edit', '--stdin'], env, { stdin: '{"goal":"g"}' });
     assert.deepEqual(r, { code: 1, stdout: '', stderr: 'pf: file edit: work item id required\n' });

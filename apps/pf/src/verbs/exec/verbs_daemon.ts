@@ -27,10 +27,6 @@ const str = (fs: FlagSet, name: string): string => fs.lookup(name)!.value.string
 const flagOn = (fs: FlagSet, name: string): boolean => fs.lookup(name)!.value.string() === 'true';
 const laneRule = (cli: CliContext): LaneRequires => (...lane) => cli.requiresAcceptance(...lane);
 
-// ---------------------------------------------------------------------------
-// submit — interactive submit of one WI (a plain claim).
-// ---------------------------------------------------------------------------
-
 export const submitVerb: Verb = {
   usage: 'pf submit <id> [--priority low|normal|high|urgent] [--models <harness>:<model>[:<effort>],...] [--allow-no-acceptance] [--approve] [--adopt-capsule <chain.bundle>] [--session]',
   setup(fs) {
@@ -70,14 +66,14 @@ export const submitVerb: Verb = {
   },
 };
 
-/** The session claim routes' answer. */
 function sessionClaim(source: string) {
   const { slug, machine_id, work_item_id, state } = replyFields(source);
   return { slug: replyString(slug), machine_id: replyString(machine_id), work_item_id: replyString(work_item_id), state: replyString(state) };
 }
 
 /**
- * `pf submit <id> --session`: the owner's session works the work item by hand. The acceptance check, then the station names a ticket with no workflow the main session's, moves it to ready when it is still in preparation and claims it; nothing runs a lane for it.
+ * The owner's session works the work item by hand. After the acceptance check the station names a ticket with no workflow
+ * the main session's, moves it to ready when it is still in preparation and claims it; nothing runs a lane for it.
  */
 async function submitSession(cli: CliContext, id: string, noAcceptance: boolean, approve: boolean): Promise<void> {
   if (cli.step !== '') {
@@ -101,11 +97,7 @@ async function submitSession(cli: CliContext, id: string, noAcceptance: boolean,
   });
 }
 
-/**
- * Go printSubmitted: the acceptance line, the placement when the station
- * resolved it, why a queued claim waits, the repos the claim clones fresh.
- * false: not an accepted answer (the caller prints it raw).
- */
+/** false: not an accepted answer (the caller prints it raw). */
 function printSubmitted(cli: CliContext, name: string, sr: cliT.SubmitResponse): boolean {
   if (!sr.accepted) return false;
   let b = `submitted ${name} (accepted by the local daemon)\n`;
@@ -120,7 +112,7 @@ function printSubmitted(cli: CliContext, name: string, sr: cliT.SubmitResponse):
   return true;
 }
 
-/** Go adoptOutput: the `adopt` object of `pf submit --adopt-capsule --json`. */
+/** The `adopt` object of `pf submit --adopt-capsule --json`. */
 interface AdoptOutput {
   work_item_id: string;
   source_work_item: string;
@@ -134,12 +126,7 @@ interface AdoptOutput {
   lane_bound: boolean;
 }
 
-/**
- * Go submitAdopt: `pf submit <id> --adopt-capsule <bundle>` — refused in a
- * step; the caller-key precheck; the station stages the bundle; the ticket
- * is bound to the chain's lane when it has none; the plain claim. The
- * acceptance check and the plan review do not apply.
- */
+/** The acceptance check and the plan review do not apply to an adopted chain. */
 async function submitAdopt(cli: CliContext, id: string, bundle: string, priority: string, models: string[] | null): Promise<void> {
   if (cli.step !== '') {
     throw new PfError(ERROR_CODES.ErrDaemonForbidden, `pf submit --adopt-capsule refused inside a workflow step: adopting a capsule chain is the owner's move (${stepModeNote(cli.env)})`);
@@ -169,7 +156,7 @@ async function submitAdopt(cli: CliContext, id: string, bundle: string, priority
   const { wi } = await submitPrecheck(ctx.hub, id);
   if (wi !== null) await submitReady(ctx.hub, wi, name);
   const sraw = await claimTicket(ctx, id, name, { priority, models });
-  // map[string]json.RawMessage: the claim answer's members, plus "adopt"; marshalled with sorted keys
+  // the claim answer's members plus "adopt", with sorted keys
   let doc: Record<string, GoRawJSON>;
   try {
     doc = rawMembers(text(sraw));
@@ -185,7 +172,6 @@ async function submitAdopt(cli: CliContext, id: string, bundle: string, priority
   }, true);
 }
 
-/** Go adoptLine: the chain head, its source, the lane and where it resumes, the finished steps and carried task repos. */
 function adoptLine(name: string, ad: Partial<cliT.AdoptResponse>): string {
   let head = ad.head ?? '';
   if (Buffer.byteLength(head, 'utf8') > 12) head = Buffer.from(head, 'utf8').subarray(0, 12).toString('utf8');
@@ -196,12 +182,6 @@ function adoptLine(name: string, ad: Partial<cliT.AdoptResponse>): string {
   }
   return line;
 }
-
-// ---------------------------------------------------------------------------
-// answer — speak to the current step's agent (workflow contract v2 §5.2); a
-// parked work item is woken by the message (workflow contract 4). The op is
-// @polyforge/execution's; this is the argv parsing and the rendering.
-// ---------------------------------------------------------------------------
 
 export const answerVerb: Verb = {
   usage: 'pf answer <id> --text "..." [--by user] [--accept-lost-work]',
@@ -232,11 +212,6 @@ export const answerVerb: Verb = {
     finishLine(cli, res.raw, ownerMessageLine(res.ack) + '\n');
   },
 };
-
-// ---------------------------------------------------------------------------
-// pause — operator pause of a running WI (the station's close carries
-// clean_pause=true on the same SessionEnd).
-// ---------------------------------------------------------------------------
 
 export const pauseVerb: Verb = {
   usage: 'pf pause <id> | pf pause --host',
@@ -276,11 +251,6 @@ async function changeHostPause(cli: CliContext, paused: boolean): Promise<void> 
     'Host paused and idle.' : 'Host paused; already-admitted work is still draining.';
   finishLine(cli, raw, line + '\n');
 }
-
-// ---------------------------------------------------------------------------
-// wrap — wrap a running WI via the station; a WI with no bundle is closed
-// at aihub instead (the business is @polyforge/execution's).
-// ---------------------------------------------------------------------------
 
 export const wrapVerb: Verb = {
   usage: 'pf wrap <id> [--note TEXT]',
@@ -364,10 +334,8 @@ async function opsExclusive(cli: CliContext, args: string[]): Promise<void> {
 }
 
 /**
- * Go opsEndSession: `pf ops end-session <wi> --reason <text>` — the
- * recovery door for a dead or stuck holder, at aihub with the caller's key
- * (admin, project maintainer, or a project writer operating the holder
- * machine); the WI is ready again.
+ * The recovery door for a dead or stuck holder, at AIHub with the caller's own key (admin, project maintainer, or a
+ * project writer operating the holder machine); the work item is ready again.
  */
 async function opsEndSession(cli: CliContext, args: string[]): Promise<void> {
   const f = new FlagSet('pf ops end-session', cli.stderr);

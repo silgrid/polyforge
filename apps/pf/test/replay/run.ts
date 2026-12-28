@@ -1,13 +1,5 @@
-// run.ts — the cli-unit replay's command line (plan-test R2 → G1).
-//
-//   node apps/pf/test/replay/run.ts --pf '<command>' [--only T[,T...]] [--group G[,G...]] [--match RE] [--report FILE]
-//        [--golden DIR] [--jobs N] [--timeout MS] [--all] [--keep] [--verbose]
-//
-// Every run is held to the recording strictly (the recording is the TS pf's own: record.ts); a run
-// the replay cannot reproduce (known.ts) is skipped with its reason, --all replays those too.
-//
-// <command> is a shell command the recorded argv is appended to (`sh -c '<command> "$@"'`), e.g. a pf bundle
-// (`node <dir>/pf`) or `node --conditions=source apps/pf/bin/pf.ts`; a bare first word is resolved on PATH.
+// The replay's command line. <command> is a shell command the recorded argv is appended to; a bare first word is resolved
+// on PATH. A run the replay cannot reproduce (known.ts) is skipped with its reason; --all replays those too.
 // Exit 0 = every replayed test passed; 1 = some failed; 2 = bad usage.
 
 import { writeFileSync } from 'node:fs';

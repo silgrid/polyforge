@@ -1,12 +1,6 @@
-// replay.ts — replays one recorded Go test's pf runs against a pf under test.
-//
-// Per test: a base dir from mkdtemp holds everything — T (the private TMPDIR, <tmp>; a run's t.TempDir
-// <tmp>/<NNN> is T/s<k>/<NNN>, k numbering the Go (sub)test names), H (testenv.Main's process home), cwd (the
-// recorder's working directory <repo>/internal/polyforge/cli) and the /tmp/<prefix>-<n> dirs a test made.
-// Per run, in order: sync the test-built dirs to exactly its recorded tree (tree.ts), whatever an earlier run
-// left; set its recorded environ and working directory; serve its recorded requests, each socket (every one the
-// tree holds, too) by its own engine; run `<pf> <argv>` with an empty stdin; compare exit, stdout and stderr, and
-// check the trees read back against the recorded tree after the run (the run's own writes).
+// Replays one recorded test's pf runs. A base dir from mkdtemp holds everything the recording's placeholders stand for
+// (normalize.ts). Before each run the test-built dirs are synced to exactly its recorded tree, whatever an earlier run
+// left; each recorded socket gets its own engine; the trees read back afterwards are the run's own writes.
 
 import { spawn } from 'node:child_process';
 import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -18,35 +12,30 @@ import type { GoldenTest, ReqRec, RunRec, TreeEntry } from './golden.ts';
 import { applyAfterDelta, applyTreeDelta, checkWrites, readBack, syncTree, treeSockets } from './tree.ts';
 import { fill, norm, stampsIn, type Layout } from './normalize.ts';
 
-/** How the replay runs. */
 export interface ReplayOptions {
-  /** The pf under test: a shell command the run's argv is appended to (`sh -c '<pf> "$@"'`). */
+  /** a shell command the run's argv is appended to (`sh -c '<pf> "$@"'`) */
   pf: string;
-  /** The module root (<repo>). */
   repo: string;
-  /** The host PATH (<PATH>). */
   hostPath: string;
-  /** One pf run's time limit. */
   runTimeoutMs: number;
-  /** Keep the base dir (debugging). */
+  /** keep the base dir, for debugging */
   keep?: boolean;
-  /** Where the base dir goes (default /tmp when present: unix socket paths stay short). */
+  /** default /tmp when present, so that unix socket paths stay short */
   tmpBase?: string;
 }
 
-/** Why a run is not judged; exec = still run it, so the state it leaves reaches the runs after it. */
+/** exec = still run it, so the state it leaves reaches the runs after it. */
 export interface Skip {
   why: string;
   exec: boolean;
 }
 
-/** What is known about a test ahead of the replay (known.ts). */
 export interface TestFacts {
-  /** The test cannot be replayed at all (the reason is reported). */
+  /** the whole test cannot be replayed, and why */
   unreplayable?: string;
-  /** Runs that cannot be replayed, by run number; the others still count. */
+  /** by run number; the others still count */
   skipRuns?: ReadonlyMap<number, Skip>;
-  /** A rule naming why a run cannot be replayed (undefined = it can). */
+  /** undefined = the run can be replayed */
   skipRule?: (run: RunRec) => Skip | undefined;
 }
 
@@ -64,27 +53,21 @@ export interface RunResult {
 
 export type TestStatus = 'pass' | 'fail' | 'unreplayable';
 
-/** What one executed run did, in the recording's spelling (record.ts re-records from it). */
+/** In the recording's spelling (record.ts re-records from it). */
 export interface Observed {
   exit: number;
-  /** stdout and stderr normalized as the recording spells them. */
   stdout: string;
   stderr: string;
-  /** The trees read back after the run. */
   after: Map<string, TreeEntry>;
-  /** Dirs the replay itself made for the run (not its writes). */
+  /** dirs the replay itself made for the run: not its writes */
   made: string[];
-  /** Every request the run made of the fake engines, matched or not. */
+  /** matched or not */
   requests: SeenRequest[];
-  /** The recorded requests the run never made. */
+  /** the recorded requests the run never made */
   unmade: ReqRec[];
 }
 
-/**
- * Called after each executed run that is judged (record.ts): before = the tree the run started from. The record
- * it answers stands for the run from then on — the tree after it folds that record's writes; undefined keeps the
- * recorded run.
- */
+/** before = the tree the run started from. The answered record stands for the run from then on; undefined keeps the recorded one. */
 export type OnRun = (run: RunRec, result: RunResult, observed: Observed, before: ReadonlyMap<string, TreeEntry>) => RunRec | undefined;
 
 export interface TestResult {
@@ -92,15 +75,13 @@ export interface TestResult {
   status: TestStatus;
   reason?: string;
   runs: RunResult[];
-  /** Facts the report carries (run-0 requests ignored, runs skipped). */
   notes: string[];
   ms: number;
 }
 
-/** The recorder's working directory (go test runs a package in its source dir). */
 const RECORDED_CWD = '<repo>/internal/polyforge/cli';
 
-/** Resolves a bare command word of the pf command against the host PATH (a run may set PATH itself). */
+/** A bare command word is looked up on the host PATH, since a run may set PATH itself. */
 export function resolvePf(pf: string, hostPath: string): string {
   const m = /^(\s*)([^\s'"]+)(.*)$/s.exec(pf);
   if (!m || (m[2] as string).includes('/')) return pf;
@@ -117,7 +98,6 @@ export function resolvePf(pf: string, hostPath: string): string {
   return pf;
 }
 
-/** Replays one test. */
 export async function replayTest(g: GoldenTest, opt: ReplayOptions, facts: TestFacts = {}, onRun?: OnRun): Promise<TestResult> {
   const started = Date.now();
   const notes: string[] = [];
@@ -198,7 +178,6 @@ export async function replayTest(g: GoldenTest, opt: ReplayOptions, facts: TestF
   return { name: g.name, status: failed ? 'fail' : 'pass', runs, notes, ms: Date.now() - started };
 }
 
-/** testenv.Main's process environment, as the replay lays it out (H is its process home). */
 function processEnv(L: Layout, opt: ReplayOptions): Record<string, string> {
   const env: Record<string, string> = {
     PATH: opt.hostPath,
@@ -245,7 +224,7 @@ async function replayRun(
   syncTree(tree, L);
   if (run.cwd !== RECORDED_CWD) {
     runCwd = fill(run.cwd, L);
-    // a dir only the CLI's cwd seam named (the recording has none): the replay makes it to run in
+    // the recording has only the name of a dir the CLI was told to be in: made here to run in
     if (!existsSync(runCwd)) made.push(run.cwd);
     mkdirSync(runCwd, { recursive: true, mode: 0o700 });
   }
@@ -255,8 +234,7 @@ async function replayRun(
   const fillCwd = (s: string) => fill(s, L).split(fill(RECORDED_CWD, L)).join(cwd);
   const io = { fill: fillCwd, norm: normalize };
   const engines: FakeEngine[] = [];
-  // one engine per recorded socket: the run's requests to it, and every socket of the tree (a fake that was
-  // listening; the run must not call it unrecorded)
+  // One engine per recorded socket, and one for every other socket of the tree: the run must not call it unrecorded.
   const bySock = new Map<string, ReqRec[]>(treeSockets(tree).map((s) => [s, []]));
   for (const r of reqs) bySock.set(r.socket, [...(bySock.get(r.socket) ?? []), r]);
   for (const [socket, list] of bySock) {
@@ -308,7 +286,7 @@ interface Exec {
   error?: string;
 }
 
-/** Runs `<pf> <argv>` under sh in its own process group, stdin empty; kills the group on timeout. */
+/** In its own process group, killed whole on timeout; stdin is empty. */
 function execPf(pf: string, argv: string[], env: Record<string, string>, cwd: string, timeoutMs: number): Promise<Exec> {
   return new Promise((resolve) => {
     const child = spawn('/bin/sh', ['-c', `${pf} "$@"`, 'pf', ...argv], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], detached: true });

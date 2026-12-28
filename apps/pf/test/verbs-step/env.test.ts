@@ -1,7 +1,3 @@
-// `pf step env deploy <env>`: one env.deploy call naming the environment only; ok and skipped exit 0, a failed run
-// exits 1, every outcome printed with the redacted tail; a shared environment another run holds is asked again until
-// half the call bound, then exit 75; --json prints the answer as is.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fakeStation, runPf, type Seen } from '../helpers.ts';

@@ -1,9 +1,4 @@
-// cli.ts — the `pf file` verb (Go:
-// internal/polyforge/cli/verbs_aihub.go cmdFile, fileAnalysis*, fileDep,
-// fileEdit, fileComment, fileShow). argv → local checks → op (ops.ts) →
-// render (render.ts); create lives in create.ts. Each sub-action binds the
-// project its reference names before the first Cell-scoped request and asks
-// for the OpContext where Go first asks for a client.
+// Each sub-action binds the project its reference names before the first Cell-scoped request.
 
 import { socket as routes } from '@polyforge/contract';
 import { api, cli as clic, decode, parseOrdered, wistatus, type TicketReviewReply, type TicketReviewRequest } from '@polyforge/contract/host';
@@ -27,7 +22,6 @@ import { displayName } from '../../shared/wi.ts';
 import { type DepsView, readDeps, renderComment, renderDeps, renderEvents, renderWIDetail } from './render.ts';
 import { decodeLoose } from '../../shared/response.ts';
 
-/** `pf help file` (Go cmdFile.Usage, byte for byte). */
 export const fileUsage =
   'pf file create --project P --goal G [--repo NAME]... [--after ID]... [--relation KIND:ID]... [flags] | --stdin\n' +
   'pf file edit <id> [flags] | --stdin\n' +
@@ -91,7 +85,6 @@ export const fileUsage =
   'past the known red a fix ticket carries, for a reason, until an end\n' +
   '(a maintainer or an admin); the red stays known.';
 
-/** The human face of a work-item answer: a blank line, then the detail record. */
 function renderDetail(cli: CliContext, raw: RawJSON): void {
   finishRead(cli, raw, source => decode(clic.WIView, source), (wi) => {
     cli.stdout.write('\n');
@@ -99,7 +92,7 @@ function renderDetail(cli: CliContext, raw: RawJSON): void {
   });
 }
 
-/** `pf file review <id> --content C | --skip WORDS`: the plan review handed to the host, which checks and writes it. */
+/** The host checks and writes the plan review. */
 async function runReview(cli: CliContext, args: string[]): Promise<void> {
   const f = subFlags(cli, 'file review');
   const content = new OptString();
@@ -123,7 +116,6 @@ async function runReview(cli: CliContext, args: string[]): Promise<void> {
   });
 }
 
-/** `pf file analysis confirm <id>`. */
 async function runAnalysis(cli: CliContext, args: string[]): Promise<void> {
   const f = subFlags(cli, 'file analysis confirm');
   const approve = f.bool('approve', false, "a maintainer's approval of an AI-started ticket (only when the owner has said so)");
@@ -137,7 +129,7 @@ async function runAnalysis(cli: CliContext, args: string[]): Promise<void> {
   });
 }
 
-/** `pf file dep add|rm <blocking> <blocked> [--kind K]`, `pf file dep list <id>`: "A blocks B" = `dep add A B`. */
+/** "A blocks B" = `dep add A B`. */
 async function runDep(cli: CliContext, args: string[]): Promise<void> {
   if (args.length === 0) throw new Error('file dep: expected add|rm|list (see `pf help file`)');
   const sub = args[0]!;
@@ -178,7 +170,7 @@ async function runDep(cli: CliContext, args: string[]): Promise<void> {
   });
 }
 
-/** `pf file edit <id> [flags] | --stdin`: a PATCH carrying only the flags given. */
+/** A PATCH carrying only the flags given. */
 async function runEdit(cli: CliContext, args: string[]): Promise<void> {
   const f = subFlags(cli, 'file edit');
   const goal = new OptString();
@@ -267,7 +259,6 @@ async function runEdit(cli: CliContext, args: string[]): Promise<void> {
   }
 }
 
-/** `pf file comment <id> --body TEXT [--reply-to COMMENT]`: the only comment write. */
 async function runComment(cli: CliContext, args: string[]): Promise<void> {
   const f = subFlags(cli, 'file comment');
   const body = new OptString();
@@ -288,10 +279,7 @@ async function runComment(cli: CliContext, args: string[]): Promise<void> {
   });
 }
 
-/**
- * `pf file show <id> [--events]`: the detail record; the human face appends the dependency block (and the event list),
- * --json stays the verbatim body. A step agent cannot run it: `pf file` is a data verb the step token is refused.
- */
+/** The human face appends the dependency block (and the event list); --json stays the verbatim body. */
 async function runShow(cli: CliContext, args: string[]): Promise<void> {
   const f = subFlags(cli, 'file show');
   const events = f.bool('events', false, "also read AIHub's event history of the work item (attrs.events)");
@@ -318,7 +306,7 @@ async function runShow(cli: CliContext, args: string[]): Promise<void> {
 
 const actions = 'create|edit|comment|show|dep|review|analysis|followup|note|release';
 
-/** The `pf file` verb: create, edit, comment, show, dep, review, analysis (the verb's own set has no flags: the tail goes to the action). */
+/** The verb's own set has no flags: the tail goes to the action. */
 export const fileVerb: Verb = {
   usage: fileUsage,
   setup() {},

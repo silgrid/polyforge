@@ -11,13 +11,10 @@ export type StartTicket = { wi: string; project: string; slug?: string };
 /** A ticket this host is to run and has not opened: why it still waits, or why its start failed. */
 export type PendingStart = StartTicket & { at?: string; waiting: boolean; reason?: string; failed?: string };
 
-/** The refusal's structured reason, as AIHub or the submit check states it. */
 export function refusalReason(error: unknown): string | undefined {
   try { return JSON.parse(asPfError(error)?.extra?.text ?? '{}')?.reason; } catch { return undefined; }
 }
-/** AIHub's hold on a ready ticket, as the refusal of its claim states it. */
 export const claimHeld = (heldBy: string) => new PfError('CORE-409', heldBy, new GoRawJSON(JSON.stringify({ reason: 'CLAIM_HELD' })));
-/** A refusal as a card shows it. */
 const shown = (error: unknown) => refusalWords(error) ?? errorText(error);
 /** AIHub gave no answer, or failed to give one (5xx): no refusal. */
 export function unreachable(error: unknown): boolean {
@@ -45,7 +42,7 @@ export interface StartOptions {
   log(line: string): void;
 }
 
-/** What is submitted (on disk, so a crash before the claim forgets nothing), being started, waiting and failed. */
+/** What is submitted is on disk, so a crash before the claim forgets nothing. */
 export function ticketStarts(options: StartOptions) {
   const { claims } = options;
   const dir = join(options.root, '.submitted');
@@ -76,7 +73,6 @@ export function ticketStarts(options: StartOptions) {
   /** Takes an unclaimed ticket nobody asks for any more out of the line. */
   const leave = (wi: string) => { if (claims.sessionID(wi) === undefined) starting.get(wi)?.stop.abort(); };
   const wait = (wi: string, reason: string) => { waits.set(wi, reason); };
-  /** Why this host takes no ticket of the project now, as a card shows it. */
   function refusal(project: string) {
     try { options.admission(project); } catch (error) { return shown(error); }
   }

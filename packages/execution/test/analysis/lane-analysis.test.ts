@@ -1,7 +1,3 @@
-// lane-analysis.test.ts — POST /lane-analysis and its two reads over the fake AIHub's run summaries and the task
-// manager: no task without a finding, the model's answer checked against the counted findings, an AIHub without the
-// route refused, and the routes closed to step and task tokens.
-
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -12,7 +8,7 @@ const at = (h: number) => `2026-12-20T${String(h).padStart(2, '0')}:00:00Z`;
 const until = '2026-12-21T00:00:00Z';
 const since = '2026-12-01T00:00:00Z';
 
-/** One summary of ticket proj#n; `bad` makes its first review fail with a bug and one charged rewind. */
+/** Of ticket proj#n; `bad` makes its first review fail with a bug and one charged rewind. */
 function summary(n: number, o: { bad?: boolean; version?: number; parked?: boolean; lane?: string } = {}): Record<string, any> {
   const rounds = o.bad ? [{ round: 1, verdict: 'redo', blocking: 1, non_blocking: 0, classes: { bug: 1 }, acceptance: {} },
     { round: 2, verdict: 'merge', blocking: 0, non_blocking: 0, classes: {}, acceptance: {} }]

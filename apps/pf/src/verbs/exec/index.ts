@@ -1,8 +1,3 @@
-//
-// `verbs` is the kernel's table entry for this directory (C0 interface.md
-// §1.2). The ops answer, override, opsStatus, taskList and taskShow are
-// the station's to call directly (F1): the same checks, the same requests.
-
 import type { Verb } from '../../kernel/command.ts';
 import { answerVerb, opsVerb, pauseVerb, resumeHostVerb, submitVerb, wrapVerb } from './verbs_daemon.ts';
 import { overrideVerb } from './verbs_override.ts';

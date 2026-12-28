@@ -1,14 +1,5 @@
-// aihub.ts — `pf aihub` (Go:
-// internal/polyforge/cli/verbs_aihub_server.go and cmd/pf/main.go's
-// intercept). bin/pf hands `pf aihub <args>` to the built-in AIHub binary,
-// <bundle>/station/aihub/aihub, by process.execve before any CLI dispatch
-// (same pid; the binary reads its arguments from argv[1:], as Go's
-// aihub.Main(os.Args[1:]) did) — CONTRACT appendix D2. What reaches the
-// verb table is the help-only face Go kept: `pf help aihub` and an
-// in-process run of the verb print the launch surface, rendered from the
-// server's flag definitions (internal/aihub/main.go DefineFlags and
-// SubcommandFlagSets, kept the same as the binary's: --backup-keep and
-// init --user-id and check included.
+// `pf aihub`: bin/pf hands it to the built-in AIHub binary before any CLI dispatch. What reaches the verb table is only
+// help, so the flags below must stay the same as the binary's own (internal/aihub/main.go DefineFlags and SubcommandFlagSets).
 
 import { accessSync, constants, realpathSync } from 'node:fs';
 import { errnoText } from '../transport/uds.ts';
@@ -19,7 +10,6 @@ import type { Verb } from './command.ts';
 const DATA_DIR = '/var/lib/polyforge/aihub';
 const DATA_DIR_USAGE = 'AIHub data directory';
 
-/** internal/aihub/main.go DefineFlags (the server's knobs). */
 export function defineAihubFlags(fs: FlagSet): void {
   fs.string('data-dir', DATA_DIR, DATA_DIR_USAGE);
   fs.string('listen', ':8420', 'HTTP listen address');
@@ -29,7 +19,6 @@ export function defineAihubFlags(fs: FlagSet): void {
   fs.bool('version', false, 'print version and exit');
 }
 
-/** internal/aihub SubcommandFlagSets: init, migrate, snapshot, restore, check. */
 function subcommandFlagSets(out: Writer): FlagSet[] {
   const init = new FlagSet('pf aihub init', out);
   init.string('data-dir', DATA_DIR, DATA_DIR_USAGE);
@@ -55,7 +44,6 @@ function subcommandFlagSets(out: Writer): FlagSet[] {
   return [init, migrate, snapshot, restore, check];
 }
 
-/** aihubServerFlagsHelp: the server's flags and each local store subcommand's. */
 function aihubServerFlagsHelp(): string {
   let b = '';
   const out = { write: (c: string | Uint8Array) => (b += typeof c === 'string' ? c : Buffer.from(c).toString('utf8')) };
@@ -155,12 +143,11 @@ server did not stop cleanly.
 Flags:
 `;
 
-/** `pf help aihub`'s usage (Go: aihubServerUsage). */
 export function aihubServerUsage(): string {
   return aihubServerUsageText + aihubServerFlagsHelp();
 }
 
-/** The help-only verb (Go cmdAihubServer): reached only in-process; bin/pf forwards first. */
+/** Help only: bin/pf forwards `pf aihub` before the verb table is reached. */
 export const aihubVerb: Verb = {
   get usage() {
     return aihubServerUsage();
@@ -173,17 +160,12 @@ export const aihubVerb: Verb = {
   },
 };
 
-/** The built-in AIHub binary next to this bin/pf: <bundle>/station/aihub/aihub (bin/pf is <bundle>/bin/pf). */
+/** bin/pf is <bundle>/bin/pf. */
 export function aihubBinary(pfPath: string): string {
   return join(dirname(dirname(realpathSync(pfPath))), 'station', 'aihub', 'aihub');
 }
 
-/**
- * Hands `pf aihub <args>` to the AIHub binary (CONTRACT D2): process.execve
- * keeps the pid; argv[0] is the binary, the rest the arguments after
- * `aihub`; the environment passes unchanged. Returns only on failure
- * (the error to report).
- */
+/** Replaces this process (same pid) with the AIHub binary; returns only on failure, with the error to report. */
 export function forwardAihub(pfPath: string, args: readonly string[], env: NodeJS.ProcessEnv): Error {
   let bin: string;
   try {

@@ -10,7 +10,7 @@ export type LocatedView = { wi: string; step: string; round: number; session: st
 export type InterruptedMember = { step: string; session: string; seq: number; at: string; model?: string };
 export type MemberCrashpoint = 'beforeMemberWrite' | 'afterMemberWrite';
 
-/** Steps that run as a session, including briefed sync steps. */
+/** A sync step with a brief runs as a session too. */
 export function memberSteps(header: LaneSnapshot['header']): string[] {
   return header.steps.filter(step => step.run === 'session' || (step.run === 'tool:sync' && !!step.brief)).map(step => step.id);
 }
@@ -74,7 +74,7 @@ function hasMessages(messages: (session: string) => readonly unknown[], session:
   return messages(session).length > 0;
 }
 
-/** The previous session of a step, if it can be resumed. */
+/** Undefined when it cannot be resumed. */
 export function previousSession(
   ledger: readonly LedgerEntry[], members: Members, step: string,
   messages: (session: string) => readonly unknown[],

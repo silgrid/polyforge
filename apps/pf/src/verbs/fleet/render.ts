@@ -1,11 +1,10 @@
-// render.ts — `pf fleet live`'s human face: a header naming the AIHub's stamp and
-// view, the machine table (admin view only: slots, drain, age), then one row per job the key may see.
+// The machine table shows in the admin view only; then one row per job the key may see.
 
 import type { api } from '@polyforge/contract/host';
 import type { Writer } from '../../kernel/flag.ts';
 import { orDash, printTable, truncate } from '../../render/index.ts';
 
-/** A duration in seconds as the table shows it: 45s, 12m, 3h05m. */
+/** 45s, 12m, 3h05m. */
 export function shortAge(seconds: number): string {
   const s = Math.max(Math.floor(seconds), 0);
   if (s < 60) return `${s}s`;
@@ -19,20 +18,17 @@ function modelCell(j: api.FleetLiveJob): string {
   return [j.harness ?? '', j.model ?? '', j.effort ?? ''].filter((p) => p !== '').join(':');
 }
 
-/** The step and its round. */
 function stepHub(j: api.FleetLiveJob): string {
   const step = j.step ?? '';
   if (step === '') return '-';
   return (j.round ?? 0) > 1 ? `${step} (round ${j.round})` : step;
 }
 
-/** How long the step's dispatch has run (from its start stamp to now). */
 function stepAge(j: api.FleetLiveJob, now: Date): string {
   const at = Date.parse(j.step_started_at ?? '');
   return Number.isNaN(at) ? '-' : shortAge((now.getTime() - at) / 1000);
 }
 
-/** The note cell: throttled, a stale machine. */
 function noteCell(j: api.FleetLiveJob, m: api.FleetLiveMachine): string {
   const notes: string[] = [];
   if (m.stale) notes.push(`stale (${shortAge(m.age_seconds)} since its last summary)`);
@@ -40,7 +36,6 @@ function noteCell(j: api.FleetLiveJob, m: api.FleetLiveMachine): string {
   return notes.join('; ');
 }
 
-/** renderFleetLive: the human face of one fleet live answer. */
 export function renderFleetLive(w: Writer, live: api.FleetLive, now: Date): void {
   const machines = live.machines ?? [];
   const jobs = machines.flatMap((m) => (m.jobs ?? []).map((j) => ({ m, j })));
@@ -80,7 +75,6 @@ export function renderFleetLive(w: Writer, live: api.FleetLive, now: Date): void
 
 const kindNames: Record<string, string> = { machine_lost: '主机失联', rate_limit: '模型限流' };
 
-/** renderAlerts: the alert records, newest first, or a line saying there is none. */
 export function renderAlerts(w: Writer, list: api.AlertsList, all: boolean): void {
   const alerts = list.alerts ?? [];
   if (alerts.length === 0) {
@@ -94,7 +88,6 @@ export function renderAlerts(w: Writer, list: api.AlertsList, all: boolean): voi
   );
 }
 
-/** renderAlertSettings: the alert settings, one per line. */
 export function renderAlertSettings(w: Writer, s: api.AlertSettings): void {
   const minutes = (n: number): string => (n > 0 ? `${n} minutes` : 'off');
   const group = s.group_id === '' ? 'none (no team messages)' : s.group_name ? `${s.group_name} (${s.group_id})` : `${s.group_id} (not readable: deleted, or you are not in it)`;

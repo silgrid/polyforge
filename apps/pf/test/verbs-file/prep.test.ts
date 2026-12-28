@@ -1,6 +1,3 @@
-// prep.test.ts — the person's side of the preparation: `pf file analysis confirm` (ready, not submitted), the approval
-// an AI-started ticket needs, and what a create or an edit that binds a lane leaves to the review.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runPf, scratch, fakeStation, writeDevelopLane, type Seen } from '../helpers.ts';

@@ -1,5 +1,5 @@
-// envdecl: conformance/tables/env-decl-vectors.json through checkEnvDecl; the hand-off gate's Python judge
-// (workflows/_shared/scripts/tests/test_envdecl.py) replays the same table and must answer the same.
+// The hand-off gate's Python judge (workflows/_shared/scripts/tests/test_envdecl.py) replays the same table and must answer
+// the same.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

@@ -1,14 +1,5 @@
-// tasks.ts — the one-shot task agent's station face: the task manager's assembly (newTaskManager, taskWorkDir,
-// admitTask/taskDone, taskTerminal), the wire answers of the manager's errors (taskErr) and the routes GET /task/list,
-// GET /task/show/{id}, POST /task/cancel/{id}, GET /task/memories/search, GET /task/memories/{id}.
-//
-// Reach (project rule: every new entry states whether a step agent reaches it):
-//   - POST /task/cancel/{id}: the user face only — the guard (E0) refuses a step token and a task token DAEMON-403;
-//   - GET /task/list, GET /task/show/{id}: any caller, a step or task agent included (reads, as Go's): the list rows
-//     carry only the bounded first-line prompt summary and last report line;
-//   - GET /task/memories/search, GET /task/memories/{id}: a task token only, scoped to its own running task's project
-//     (the step face has its own memory reads); the user face and a step token are refused DAEMON-403.
-// A task agent holds no AIHub credential: the memory reads run on the Cell's own client.
+// The task agent's station face. Who reaches each route is stated in index.ts. GET /task/list answers step and task agents
+// too, so its rows carry only a bounded summary of the prompt and the report's last line.
 
 import { diagnosticString as quoted } from '@polyforge/kernel';
 import { ERROR_CODES, encodeDocument, formatTime, marshal, quote } from '@polyforge/contract/host';
@@ -30,20 +21,13 @@ import { forwardMemoryRead, forwardMemorySearchQuery, type StepHubContext } from
 import type { TaskManagerBase } from './deps.ts';
 import type { AnalysisFace } from './face.ts';
 
-/**
- * Go newTaskManager: the Cell's task manager over base (E6: store, runner, resolve, limits, now) with the face's
- * hooks (taskWorkDir, admitTask, taskDone) and the ports' Slots; the face is bound to it.
- */
 export function newTaskManager(face: AnalysisFace, base: TaskManagerBase): Manager {
   const m = new Manager({ ...base, ...face.taskHooks(), slots: face.ports.slots });
   face.bindTasks(m);
   return m;
 }
 
-/**
- * Go taskWorkDir: the directory one task's harness runs in — the project's own workspace. An unmapped project is
- * refused with the typed unmapped-project error (the claim path's refusal); nothing is widened to another workspace.
- */
+/** The project's own workspace: an unmapped project is refused, never widened to another workspace. */
 export function taskWorkDir(face: AnalysisFace, project: string): string {
   try {
     return face.ports.workspaceFor(project);
@@ -55,7 +39,7 @@ export function taskWorkDir(face: AnalysisFace, project: string): string {
   }
 }
 
-/** Go taskErr: a manager error's typed wire answer (the manager's own errors carry no code). */
+/** The manager's own errors carry no code: each gets its typed answer. */
 export function taskErr(err: unknown): EngineResponse {
   const msg = errorText(err);
   if (err instanceof ErrLimit) return answerError(ERROR_CODES.ErrDaemonConflict, msg);
@@ -66,7 +50,6 @@ export function taskErr(err: unknown): EngineResponse {
   return answerError(ERROR_CODES.ErrDaemonBadInput, msg);
 }
 
-/** Go withoutReporterFacts: the record without its internal caller id and reporter snapshot. */
 function withoutReporterFacts(t: Task): Task {
   const spec = { ...t.spec };
   delete spec.caller_id;
@@ -74,10 +57,7 @@ function withoutReporterFacts(t: Task): Task {
   return { ...t, spec };
 }
 
-/**
- * Go taskListRow: one GET /task/list row — the task record (report and prompt cleared) plus the prompt's bounded
- * summary, the reporter (a human member's display name or ReporterMachine) and the report's bounded last line.
- */
+/** The report and the prompt are cleared; reporter is a member's display name or ReporterMachine. */
 export type TaskListRow = Task & { prompt_summary: string; reporter: string; report_tail: string };
 
 function taskRow(row: TaskListRow): string {
@@ -85,7 +65,6 @@ function taskRow(row: TaskListRow): string {
   return `${task.slice(0, -1)},"prompt_summary":${quote(row.prompt_summary)},"reporter":${quote(row.reporter)},"report_tail":${quote(row.report_tail)}}`;
 }
 
-/** Go taskListRoute: every known task, newest first, as bounded rows (no report bodies, no full prompts). */
 export async function taskListRoute(face: AnalysisFace): Promise<EngineResponse> {
   let ts: Task[];
   try {
@@ -107,7 +86,6 @@ export async function taskListRoute(face: AnalysisFace): Promise<EngineResponse>
   return answerJSON(200, `{"now":${quote(formatTime(face.now()))},"tasks":[${rows.map(taskRow).join(',')}]}`);
 }
 
-/** Go taskShowRoute. */
 export async function taskShowRoute(face: AnalysisFace, req: RouteRequest): Promise<EngineResponse> {
   try {
     return answerJSON(200, marshal(Task, withoutReporterFacts(await face.boundTasks().show(req.params.id ?? ''))));
@@ -116,7 +94,6 @@ export async function taskShowRoute(face: AnalysisFace, req: RouteRequest): Prom
   }
 }
 
-/** Go taskCancelRoute. */
 export async function taskCancelRoute(face: AnalysisFace, req: RouteRequest): Promise<EngineResponse> {
   const id = req.params.id ?? '';
   try {
@@ -127,10 +104,7 @@ export async function taskCancelRoute(face: AnalysisFace, req: RouteRequest): Pr
   return answerJSON(200, encodeDocument({ id, cancelling: true }));
 }
 
-/**
- * Go taskProject: a /task/memories caller's running task's project, or the refusal. The caller is the task its token
- * names (Go taskPeer's process-tree read is gone with the token); path is the request's unescaped path.
- */
+/** The project of the running task the caller's token names, or the refusal; path is the request's unescaped path. */
 async function taskProject(face: AnalysisFace, req: RouteRequest, path: string): Promise<{ project: string } | { answer: EngineResponse }> {
   const id = req.identity;
   if (id.kind !== 'task') {
@@ -152,21 +126,18 @@ async function taskProject(face: AnalysisFace, req: RouteRequest, path: string):
   return { project };
 }
 
-/** The step face's memory forwarders read the Cell's hub only: a StepCell around it. */
 function memCell(face: AnalysisFace): StepHubContext {
   return {
     hub: face.ports.hub,
   };
 }
 
-/** Go taskSearchRoute: GET /task/memories/search, scoped to the task's project (forwardMemorySearch). */
 export async function taskSearchRoute(face: AnalysisFace, req: RouteRequest): Promise<EngineResponse> {
   const p = await taskProject(face, req, '/task/memories/search');
   if ('answer' in p) return p.answer;
   return forwardMemorySearchQuery(memCell(face), new URLSearchParams(req.rawQuery), p.project, 'a task of ' + p.project);
 }
 
-/** Go taskMemoryRoute: GET /task/memories/{id}, one memory of the task's project (forwardMemoryRead). */
 export async function taskMemoryRoute(face: AnalysisFace, req: RouteRequest): Promise<EngineResponse> {
   const id = req.params.id ?? '';
   const p = await taskProject(face, req, '/task/memories/' + id);

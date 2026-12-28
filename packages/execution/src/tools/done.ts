@@ -21,7 +21,6 @@ function red({ run }: Facts, e: Evidence): string {
   return `${command(e.argv)} 没通过（${repo ? `仓 ${repo}，` : ''}退出码 ${e.exit}，证据 ${e.id}）`;
 }
 
-/** The session, tool or woken steps still at work on the ticket. */
 export function running(guard: Guard, wi: string): string[] {
   const { session, tool, step } = guard.get(wi);
   return [
@@ -110,10 +109,7 @@ async function wrapReport({ workItem }: ToolOptions, wi: string): Promise<Item> 
   return { key: 'wrap_report', ...(!item.attrs?.wrap_report && { why: '还没登记收尾，先执行 pf run wrap' }) };
 }
 
-/**
- * Checks a run before `--done` is written and changes nothing. Returns the reason to record and the item lines;
- * refuses with the fixed lines the conversation page reads.
- */
+/** Changes nothing. Returns the reason to record and the item lines; refuses with the fixed lines the conversation page reads. */
 export async function checkDone(options: ToolOptions, { wi, why, perOwner }: { wi: string; why: string; perOwner?: string }) {
   const { guard, root } = options;
   const run = guard.get(wi);

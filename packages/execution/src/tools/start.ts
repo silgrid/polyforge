@@ -57,7 +57,7 @@ export type StartOptions = {
 type WorkspaceRules = { readonly path: string; readonly content: string };
 const maxWorkspaceRulesBytes = 256 * 1024;
 
-/** Reads the mapped workspace AGENTS.md: absent or blank rules are skipped; read failures and oversize files are visible errors. */
+/** Absent or blank rules are skipped; read failures and oversize files are visible errors. */
 function workspaceRules(options: StartOptions, project: string): WorkspaceRules | undefined {
   const workspace = options.workspaceOf?.(project);
   if (!workspace) return undefined;

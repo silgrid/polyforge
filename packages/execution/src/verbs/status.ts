@@ -1,6 +1,5 @@
-// status.ts — the routed Cell's status, task and overlay business: `pf ops`/`pf task`
-// call them with the CLI's WorkContext, the station's pages with their own — a check the op makes cannot be bypassed
-// by calling the station directly. The reads go over the WorkContext's `station` carrier, the overlay write too.
+// The CLI and the station's pages both call these ops, each with its own context: a check an op makes cannot be bypassed by
+// calling the station directly.
 
 import { socket } from '@polyforge/contract';
 import { GoRawJSON, WrappedError, diagnosticString } from '@polyforge/kernel';
@@ -11,17 +10,14 @@ import type { AihubClient } from '@polyforge/hub';
 
 type RawJSON = Buffer;
 
-/** The ops status: the routed Cell's own status (GET /status), raw. */
 export const opsStatus: Op<void, RawJSON, AihubClient> = async ctx => ctx.station(socket.getStatus);
 
-/** The task list op: the routed Cell's tasks (GET /task/list), raw. */
 export const taskList: Op<void, RawJSON, AihubClient> = async ctx => ctx.station(socket.getTaskList);
 
-/** The task show op: one task (GET /task/show/{id}), raw. */
 export const taskShow: Op<{ id: string }, RawJSON, AihubClient> = async (ctx, input) =>
   ctx.station(socket.getTaskShow, { params: { id: input.id } });
 
-/** One `pf override` call: the view (no action) or exactly one action on one step. */
+/** The view (no action), or exactly one action on one step. */
 export interface OverrideInput {
   /** the work item (an id or <project>#<seq>) */
   wi: string;
@@ -40,13 +36,9 @@ export interface OverrideInput {
   by?: string;
 }
 
-/** The override's answer: the view, or one change's result and the change sent. */
 export type OverrideResult = { kind: 'view'; raw: RawJSON } | { kind: 'write'; raw: RawJSON; req: protocol.OverrideWriteRequest };
 
-/**
- * The local checks (Go: before ctx.daemon(), so a refusal sends nothing):
- * null for the view, else the one change to send.
- */
+/** Runs before any request, so a refusal sends nothing; null for the view. */
 export function overrideRequest(input: OverrideInput, user: string): protocol.OverrideWriteRequest | null {
   const step = input.step ?? '';
   const setModels = (input.models ?? '') !== '';
@@ -74,7 +66,6 @@ export function overrideRequest(input: OverrideInput, user: string): protocol.Ov
   return req;
 }
 
-/** The override op: the view, or the one change (overrideRequest's checks first). */
 export const override: Op<OverrideInput, OverrideResult, AihubClient> = async (ctx, input) => {
   const req = overrideRequest(input, ctx.identity.user);
   if (req === null) return { kind: 'view', raw: await ctx.station(socket.getJobsOverrides, { params: { wi: input.wi } }) };

@@ -7,7 +7,7 @@ import { fakeStation, type Seen } from '../helpers.ts';
 
 const T = { timeout: 20_000 };
 
-/** A stateful AIHub with one project: GET answers it, PATCH replaces its repos as the server does (store.go: the list as sent). */
+/** PATCH replaces its repos with the list as sent, as the server does. */
 function oneProject() {
   const project: Record<string, unknown> = { id: 'prj_1', name: 'alpha', description: '', status: 'active', repos: [], members: [], created_at: 't', updated_at: 't' };
   return {

@@ -1,12 +1,6 @@
-// Shared fixtures of the gitops tests. Every test file imports this first, which isolates the
-// process the way testenv.Main does (a scratch HOME whose global git config
-// holds only the test identity, no system config, the XDG dirs and TMPDIR
-// moved, the ambient PF_* daemon facts dropped). Nothing here reads the
-// machine's git configuration or credentials; every remote is a local bare
-// repo (a path or file://).
-//
-// Test code may run git synchronously (spawnSync); the code under test never
-// does.
+// Every gitops test file imports this first: it isolates the process (a scratch HOME whose global git config holds only the
+// test identity, no system config, the XDG dirs and TMPDIR moved, the ambient PF_* variables dropped). Every remote is a
+// local bare repo. Tests may run git synchronously; the code under test never does.
 
 import type { TestContext } from 'node:test';
 import * as fs from 'node:fs';
@@ -19,8 +13,6 @@ import { lock, type Opts } from '../../src/gitops/gitops.ts';
 import assert from 'node:assert/strict';
 
 export const repoRoot = fileURLToPath(new URL('../../../../', import.meta.url));
-
-// --- testenv.Main ---
 
 const realHome = process.env.HOME ?? os.homedir();
 const isolatedHome = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-test-home-'));
@@ -54,9 +46,8 @@ const isolatedTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pf'));
 }
 
 /**
- * cleanup is t.Cleanup: fn runs after the test, the last registered first
- * (node:test runs t.after hooks in registration order; Go's Cleanup is LIFO,
- * which a variable set twice in one test needs to end at its original value).
+ * Runs fn after the test, the last registered first: node:test runs its after hooks in registration order, and a variable
+ * set twice in one test must end at its original value.
  */
 const cleanups = new WeakMap<TestContext, (() => void)[]>();
 export function cleanup(t: TestContext, fn: () => void): void {
@@ -72,7 +63,6 @@ export function cleanup(t: TestContext, fn: () => void): void {
   stack.push(fn);
 }
 
-/** setEnv is t.Setenv: sets k for the test and restores it after. */
 export function setEnv(t: TestContext, k: string, v: string): void {
   const had = Object.hasOwn(process.env, k);
   const old = process.env[k];
@@ -83,7 +73,6 @@ export function setEnv(t: TestContext, k: string, v: string): void {
   });
 }
 
-/** unsetEnv drops k for the test and restores it after. */
 export function unsetEnv(t: TestContext, k: string): void {
   const had = Object.hasOwn(process.env, k);
   const old = process.env[k];
@@ -93,14 +82,12 @@ export function unsetEnv(t: TestContext, k: string): void {
   });
 }
 
-/** tempDir is t.TempDir: a fresh directory removed after the test. */
 export function tempDir(t: TestContext): string {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'gitops-test-'));
   cleanup(t, () => fs.rmSync(d, { recursive: true, force: true }));
   return d;
 }
 
-/** setIdentity: the commit identity, no system config, a scratch HOME. */
 export function setIdentity(t: TestContext): void {
   for (const [k, v] of [
     ['GIT_AUTHOR_NAME', 'pf-test'],
@@ -110,42 +97,36 @@ export function setIdentity(t: TestContext): void {
   ] as const) {
     setEnv(t, k, v);
   }
-  // keep the machine's credential helpers out of the http tests
+  // keeps the machine's credential helpers out of the http tests
   setEnv(t, 'GIT_CONFIG_NOSYSTEM', '1');
   setEnv(t, 'HOME', tempDir(t));
 }
 
-// --- running commands ---
-
-/** run is exec.Command(args...).CombinedOutput(): the combined output and whether it exited 0. */
+/** stdout and stderr together. */
 export function run(...args: string[]): { out: string; ok: boolean } {
   const r = spawnSync(args[0]!, args.slice(1), { encoding: 'utf8', maxBuffer: 1 << 30 });
   return { out: (r.stdout ?? '') + (r.stderr ?? ''), ok: r.status === 0 };
 }
 
-/** runIn is run with a working directory and extra environment. */
 export function runIn(cwd: string, env: Record<string, string>, ...args: string[]): { out: string; ok: boolean } {
   const r = spawnSync(args[0]!, args.slice(1), { cwd, env: { ...process.env, ...env }, encoding: 'utf8', maxBuffer: 1 << 30 });
   return { out: (r.stdout ?? '') + (r.stderr ?? ''), ok: r.status === 0 };
 }
 
-/** mustRun fails the test when the command fails; answers its combined output. */
+/** Throws when the command fails. */
 export function mustRun(...args: string[]): string {
   const r = run(...args);
   if (!r.ok) throw new Error(`${JSON.stringify(args)}: ${r.out}`);
   return r.out;
 }
 
-/** git answers a git command's stdout (stderr apart), failing the test on a non-zero exit. */
+/** stdout only; throws on a non-zero exit. */
 export function gitOut(...args: string[]): string {
   const r = spawnSync('git', args, { encoding: 'utf8', maxBuffer: 1 << 30 });
   if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
   return r.stdout;
 }
 
-// --- fixtures ---
-
-/** testOpts: a capsule, an external git-dir and a hub bare path under a fresh base; answers the bare path. */
 export function testOpts(t: TestContext, wi: string): { o: Opts; bare: string; base: string } {
   const base = tempDir(t);
   const o: Opts = {
@@ -160,13 +141,12 @@ export function testOpts(t: TestContext, wi: string): { o: Opts; bare: string; b
   return { o, bare: o.remoteURL, base };
 }
 
-/** taskOpts is testOpts answering the base dir (a task-repo origin goes next to the capsule and the hub bare). */
 export function taskOpts(t: TestContext, wi: string): { o: Opts; base: string } {
   const { o, base } = testOpts(t, wi);
   return { o, base };
 }
 
-/** testBare is the aihub-side bare repo of a test, with what its pre-receive hook recorded. */
+/** The hub-side bare repo, with what its pre-receive hook recorded. */
 export class TestBare {
   readonly dir: string;
   readonly optsFile: string;
@@ -183,7 +163,6 @@ export class TestBare {
     }
     return raw.trim().split('\n').filter((l) => l !== '');
   }
-  /** commits counts the bare repo's main commits. */
   commits(): number {
     return Number(gitOut('--git-dir', this.dir, 'rev-list', '--count', 'main').trim());
   }
@@ -193,18 +172,17 @@ export class TestBare {
   }
 }
 
-/** mkBare creates the hub bare repo (push options advertised, shallow updates taken) and optionally the recording hook. */
 export function mkBare(dir: string, hook: boolean): TestBare {
   mustRun('git', 'init', '--bare', dir);
   mustRun('git', '--git-dir', dir, 'config', 'receive.advertisePushOptions', 'true');
-  // Production hubs take the shallow carrier push (EnsureBare)
+  // production hubs take the shallow carrier push
   mustRun('git', '--git-dir', dir, 'config', 'receive.shallowUpdate', 'true');
   const b = new TestBare(dir);
   if (hook) writeTestHook(b);
   return b;
 }
 
-/** writeTestHook installs a pre-receive hook that records every push's options. */
+/** Records every push's options. */
 export function writeTestHook(b: TestBare): void {
   const script = `#!/bin/sh\necho "$GIT_PUSH_OPTION_COUNT|$GIT_PUSH_OPTION_0" >> ${JSON.stringify(b.optsFile)}\nexit 0\n`;
   const p = path.join(b.dir, 'hooks', 'pre-receive');
@@ -212,11 +190,7 @@ export function writeTestHook(b: TestBare): void {
   fs.writeFileSync(p, script, { mode: 0o755 });
 }
 
-/**
- * initLocal initializes a capsule worktree without a remote (a test fixture
- * only): an external git-dir behind a one-line .git pointer, working branch
- * main. Takes the per-WI lock like the production verbs.
- */
+/** Test fixture only: a capsule worktree without a remote. */
 export async function initLocal(o: Opts): Promise<void> {
   const release = await lock(o.workItemID);
   try {
@@ -237,13 +211,12 @@ export function isPointerFile(capsuleDir: string): boolean {
   }
 }
 
-/** mkCapsule builds an initialized, externalized capsule worktree. */
 export async function mkCapsule(o: Opts): Promise<void> {
   await initLocal(o);
   if (!isPointerFile(o.capsuleDir)) throw new Error('capsule .git must be a pointer file after externalization');
 }
 
-/** mkTaskCapsule is mkCapsule plus the capsule's own .gitignore (what materialize writes). */
+/** With the .gitignore that materialize writes. */
 export async function mkTaskCapsule(o: Opts): Promise<void> {
   await mkCapsule(o);
   fs.writeFileSync(path.join(o.capsuleDir, '.gitignore'), GitignoreContent, { mode: 0o644 });
@@ -253,11 +226,7 @@ export function writeDirty(o: Opts, name: string, body: string): void {
   fs.writeFileSync(path.join(o.capsuleDir, name), body, { mode: 0o644 });
 }
 
-/**
- * mkTaskRepoWithWork lays a task-repo origin (one init commit), clones it
- * under the capsule's repos/<name> and makes one local unpushed commit on
- * top. Answers the work head SHA.
- */
+/** A clone under repos/<name> with one unpushed commit on top; answers its SHA. */
 export function mkTaskRepoWithWork(capsuleDir: string, name: string, originDir: string): string {
   const origin = path.join(originDir, name);
   mustRun('git', 'init', '-q', '-b', 'main', origin);
@@ -272,14 +241,12 @@ export function mkTaskRepoWithWork(capsuleDir: string, name: string, originDir: 
   return mustRun('git', '-C', repoDir, 'rev-parse', 'HEAD').trim();
 }
 
-/** bareRefSHA answers ref's SHA in the bare repo and whether it exists. */
 export function bareRefSHA(bare: string, ref: string): { sha: string; ok: boolean } {
   const r = run('git', '--git-dir', bare, 'rev-parse', '--verify', '--quiet', ref);
   if (!r.ok) return { sha: '', ok: false };
   return { sha: r.out.trim(), ok: true };
 }
 
-/** captureEvents binds an event sink to o and answers the recorded events. */
 export function captureEvents(o: Opts): () => { kind: string; body: Record<string, unknown> }[] {
   const evs: { kind: string; body: Record<string, unknown> }[] = [];
   o.eventSink = (kind, body) => evs.push({ kind, body });
@@ -297,11 +264,8 @@ const { calls }: { calls: HubVector[] } = JSON.parse(fs.readFileSync(
 ));
 
 /**
- * mkHub lays the WI's hub bare repo as aihub's own git Manager lays it (the
- * production pre-receive hook): the repo EnsureBare left for this work item
- * and these limits, frozen in conformance/tables/d3b-hub-vectors.json; answers
- * its dir. limits overrides the Manager's MaxBlobBytes / MaxTaskBlobBytes (the
- * Go tests' mgr.Max…).
+ * The bare repo AIHub's own git Manager makes, with the production pre-receive hook, frozen for this work item and these
+ * limits in conformance/tables/d3b-hub-vectors.json. limits overrides the Manager's defaults.
  */
 export function mkHub(data: string, wi: string, limits: { maxBlob?: number; maxTaskBlob?: number } = {}): string {
   const fresh = fs.mkdtempSync(path.join(os.tmpdir(), 'd3b-hub-'));

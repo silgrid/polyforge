@@ -16,7 +16,7 @@ const steps: LaneHeader['steps'] = [
 ];
 type Row = Partial<Evidence> & { sha?: string };
 
-/** A claimed run on a lane with these `done` entries; its wrap report is registered unless a test takes it away. */
+/** Its wrap report is registered unless a test takes it away. */
 async function claimed(t: TestContext, done?: LaneHeader['done'], settings = {}) {
   const item: { attrs: Record<string, unknown> } = { attrs: { wrap_report: { summary: 'ok' } } };
   const w = world(t, { format: 1, lane: 'demo', summary: 'example', ...(done && { done }), steps }, { workItem: async () => item });

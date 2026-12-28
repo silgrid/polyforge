@@ -1,7 +1,3 @@
-// tasks.test.ts — the task routes: list / show
-// / cancel, the bounded list rows, the task token's read face (memories scoped to its project) and its refusals. POST
-// /task/spawn is cut (D10): tasks are spawned on the manager directly.
-
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PfError } from '@polyforge/kernel';
@@ -104,7 +100,7 @@ test('TaskPeerIsRefusedEverythingButItsReadFace: a task token reads; every write
       const r = await w.req('GET', path, '', as);
       assert.equal(r.code, 200, `${path}: ${r.body}`);
     }
-    // a step token reads the list too (Go: any local UDS peer), and is refused the write
+    // a step token may read the list, not write
     assert.equal((await w.req('GET', '/task/list', '', w.stepIdentity('wi_x'))).code, 200);
     assert.equal((await w.req('POST', '/task/cancel/' + tk.id, '', w.stepIdentity('wi_x'))).code, 403);
   } finally {

@@ -1,6 +1,3 @@
-// The plan-review route: every machine check with its own missing piece, where each verdict lands, and what a refusal
-// leaves behind (nothing: the body and the status stay).
-
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

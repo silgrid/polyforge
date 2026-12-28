@@ -1,10 +1,5 @@
-// keyedfile.ts — the station's keyed filing, through the Cell's own credentials: fileKeyed files a work item on a lane, not submitted, idempotent by the
-// ticket's key (a line of its body), looked up before filing — a step's pending `pf step hub file` (stepHubSink,
-// stephub.ts). Nothing here submits what it files.
-//
-// Reachability: station code only. No route serves the writes directly; a step reaches them only as the pending
-// writes of its `pf step hub` calls, made by the station when its round hands off done (a step process holds no
-// AIHub key and no machine key).
+// Files a work item without submitting it. Station code only: a step reaches it through the pending writes of its
+// `pf step hub` calls, made when its round hands off done (a step process holds no AIHub or machine key).
 
 import { hubFields } from './hub-data.ts';
 import type { api } from '@polyforge/contract/host';
@@ -12,21 +7,15 @@ import { WrappedError } from '@polyforge/kernel';
 import type { AihubClient, Relation } from '@polyforge/hub';
 import { displayName } from '@polyforge/workitem';
 
-/**
- * Go ticketKeyLine: the line a filed ticket's body carries its key in. A stored marker, not a lane concept: a data
- * format already written into the content of existing tickets, by which fileKeyed finds a filed ticket again. Its
- * literal stays as it is — renamed, the next batch would re-file duplicate fix tickets.
- */
+/** Already written into existing tickets, by which fileKeyed finds them again: renamed, the next batch would file duplicates. */
 export function ticketKeyLine(key: string): string {
   return 'integration-ticket-key: ' + key;
 }
 
 
 /**
- * Go fileKeyed: files a work item of project on lane (not submitted), idempotent by key — a work item of the
- * project on that lane whose body carries the key's line (ticketKeyLine) is answered instead of filing another;
- * the filed body carries the line. An empty key files unconditionally. Its relations ride the create (AIHub writes
- * them in the create transaction).
+ * A work item of the project and lane whose body carries the key's line is answered instead of filing another; an empty
+ * key files unconditionally. The relations ride the create, so AIHub writes them in the same transaction.
  */
 export async function fileKeyed(
   c: Pick<AihubClient, 'listWorkItems' | 'createWorkItem'> & Partial<Pick<AihubClient, 'createWorkItemStamped'>>,

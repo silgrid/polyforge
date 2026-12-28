@@ -18,7 +18,7 @@ import type { StationWiring } from './connect.ts';
 import type { TicketStarts } from './starts.ts';
 import { ticketPreface } from '../addressbook.ts';
 
-// The owner the butler's session turns run as (the app's services keep their own).
+// the session turns run as this owner
 const owner = { kind: 'user' } as const;
 const handbookWaitMs = 20_000;
 async function within<T>(ms: number, task: Promise<T>): Promise<T> {

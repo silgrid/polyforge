@@ -6,7 +6,7 @@ import { bindSocket, type Hub, type Route, type SocketRegistrar } from '@polyfor
 import type { AnalysisFace } from '../analysis/index.ts';
 import { ticketReviewRoute } from './ticket-review.ts';
 
-/** The analysis face of a routed Cell: its ports, and the gate that lets a review in flight finish at shutdown. */
+/** The face's gate lets a review in flight finish at shutdown. */
 export interface ReviewDeps {
   face(c: Hub): AnalysisFace;
 }

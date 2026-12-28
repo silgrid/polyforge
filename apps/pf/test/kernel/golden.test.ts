@@ -1,9 +1,6 @@
-// golden.test.ts — the whole CLI through CR's cli-unit replay (test/replay): every recorded test of
-// conformance/golden/cli-unit, replayed against a bin/pf built from this tree. The recording is the TS pf's own
-// (test/replay/record.ts re-records it), so every run must pass as recorded, whatever verb it runs; a test
-// or run the replay cannot reproduce (known.ts) is skipped. One replay of the whole recording, built once, judges
-// what the seven per-lane replays (kernel, admin, config, exec, queue, watch, workflows) judged in subsets.
-// PF_G1_GOLDEN_REPORT=<file> writes the counts.
+// The whole CLI through the replay (test/replay) against a bin/pf built from this tree. The recording is this pf's own
+// (test/replay/record.ts re-records it), so every run must pass as recorded; what the replay cannot reproduce is listed in
+// known.ts. PF_G1_GOLDEN_REPORT=<file> writes the counts.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,7 +13,7 @@ import { loadGoldenDir } from '../replay/golden.ts';
 import { GOLDEN_DIR, loadGroups, replaySuite } from '../replay/suite.ts';
 
 const pkg = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-/** The share of the recorded runs that must pass: a known.ts entry or rule that silences more than a few fails here. */
+/** A known.ts entry or rule that silences more than a few runs fails here. */
 const PASS_SHARE = 0.99;
 
 const dir = mkdtempSync(join(tmpdir(), 'pf-g1-'));

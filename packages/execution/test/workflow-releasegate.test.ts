@@ -1,5 +1,4 @@
-// The release gate's rules: the shared vectors (conformance/tables/release-gate.json,
-// replayed by the release lane's resolver too) and the gate's items over hub records.
+// The release lane's resolver replays the same vectors (conformance/tables/release-gate.json).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -53,7 +52,6 @@ test('release gate: the version ticket plan is checked field by field', { timeou
   const content = '## 范围\n\nx\n\n## 版本计划\n\n- 主线分支：trunk\n- 加票截止: 2026-12-10T00:00:00Z\n- 下一版：v3\n\n## 已定\n\n- 下一版：不是计划\n';
   const ok = releasePlanOf({ release: { milestone: 'v2', frozen_at: '2026-12-09T00:00:00+08:00' } }, content);
   assert.deepEqual(ok, { plan: { milestone: 'v2', branch: 'trunk', cutoff_at: '2026-12-10T00:00:00Z', next: 'v3', frozen_at: '2026-12-09T00:00:00+08:00' }, problems: [] });
-  // empty values leave the defaults
   assert.deepEqual(releasePlanOf({ release: { milestone: 'v2' } }, '## 版本计划\n- 主线分支：\n- 加票截止：\n- 下一版：\n').plan, { milestone: 'v2', branch: 'main' });
   const bad = releasePlanOf({ release: { frozen_at: 'no' } }, '## 版本计划\n- 加票截止：12-10\n- 下一班：v3\n- 主线分支：a\n- 主线分支：b\n');
   assert.deepEqual(bad.problems, [

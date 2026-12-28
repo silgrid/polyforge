@@ -1,10 +1,3 @@
-// envs: a step's deploy (`pf step env deploy`) over a fake AIHub and a real repository — it deploys the work item's
-// own commits and records the outcome on it; the answer carries the outcome and the redacted tail, never a value or a
-// host path. A production environment is refused, a host lacking the values skips (naming them, running nothing), a
-// shared environment runs deploy, health and e2e under the project's lease of kind env and is torn down whatever came
-// of it, and a lease another run holds answers busy without running anything. The step verb takes the work item from
-// the caller's token and the commits from the capsule's clones.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

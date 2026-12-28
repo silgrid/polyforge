@@ -1,5 +1,4 @@
-// butler.test.ts — `pf file create` run by a ticket butler (PF_ACTOR=butler): its source and drafts only; the verbs
-// the butler leaves to a person.
+// The ticket butler's pf is the one with PF_ACTOR=butler.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -74,7 +73,6 @@ test('the butler is refused what a person runs: the hub\'s administration, the r
       assert.notEqual(r.code, 0, argv.join(' '));
       assert.match(r.stderr, /refused to the butler \(PF_ACTOR=butler\)/, `${argv.join(' ')}: ${r.stderr}`);
     }
-    // not the butler: the same verb goes on
     const r = await runPf(['file', 'release', 'check'], { ...sc.env, PF_DAEMON_SOCKET: join(sc.dir, 'none.sock') });
     assert.doesNotMatch(r.stderr, /refused to the butler/);
   } finally {

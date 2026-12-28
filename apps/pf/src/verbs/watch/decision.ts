@@ -1,16 +1,4 @@
-// decision.ts — what `pf watch --once` keeps of the watcher's decision
-// table (Go: internal/polyforge/watcher/
-// decision.go). The table itself (eventRules, Classify, StatusDecision,
-// ReleaseDecision, TaskDecision, Kinds) served only the daemon's decision
-// feed (cut-list D1; TS-SPLIT §9.1 C-1): kept are the
-// status classes the snapshot's state label reads and safeID.
-
-/**
- * The status line's word per status, in the work item state words `pf queue`
- * shows: the driver's execution.json workflow_status (completed, failed_gate,
- * blocked — the capsule's own words) and the aihub status a manual close
- * reports (done, failed, canceled, paused, parked).
- */
+/** Keys: the driver's workflow_status words (completed, failed_gate, blocked) and the AIHub statuses a manual close reports. */
 export const statusClass: ReadonlyMap<string, string> = new Map([
   ['completed', 'done'],
   ['failed_gate', 'failed'],
@@ -22,7 +10,7 @@ export const statusClass: ReadonlyMap<string, string> = new Map([
   ['paused', 'paused'],
 ]);
 
-/** safeID keeps only [A-Za-z0-9._:#-] (any other character is "_"), at most 80, so an id or slug can never smuggle text. */
+/** Any character outside the safe set becomes "_" and the result stops at 80, so an id or slug can never smuggle text. */
 export function safeID(s: string): string {
   let b = '';
   for (const ch of s) {

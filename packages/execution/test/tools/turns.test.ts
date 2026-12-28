@@ -1,5 +1,3 @@
-// Whose turn it is: every `pf step run` command passes the host's gate, a heavy one takes its slot after it, and
-// each way a command can end or be given up leaves nothing held.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

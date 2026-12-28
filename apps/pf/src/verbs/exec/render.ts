@@ -4,18 +4,13 @@ import { orDash, printTable } from '../../render/index.ts';
 import { displayName } from '../../shared/wi.ts';
 import { sortStrings } from '../../shared/response.ts';
 
-/** verbs_daemon.go onOff. */
 export function onOff(b: boolean | undefined): string {
   return b ? 'on' : 'off';
 }
 
-/** Wire integers outside the safe number range keep their full precision. */
 const n = (v: number | bigint | null | undefined): number => Number(v ?? 0);
 
-/**
- * render.go renderStatus: the daemon line, the reload and task summaries, the workspace set (sorted), then one row per job — the
- * CANDIDATE, RETRY, VERIFY and ORIGIN columns only while some job has one.
- */
+/** The CANDIDATE, RETRY, VERIFY and ORIGIN columns show only while some job has one. */
 export function renderStatus(w: Writer, s: Partial<cli.StatusResponse>): void {
   let head = `daemon: ${s.machine_id ?? ''}`;
   if (s.display_name) head += ` (${s.display_name})`;
@@ -53,7 +48,7 @@ export function renderStatus(w: Writer, s: Partial<cli.StatusResponse>): void {
   printTable(w, cols, rows);
 }
 
-/** render.go renderReloadStatus: keys pending a restart and keys a daemon flag overrides; nothing when neither. */
+/** Keys pending a restart and keys a daemon flag overrides; nothing when neither. */
 function renderReloadStatus(w: Writer, r: cli.ReloadStatus | null): void {
   if (r === null) return;
   const parts: string[] = [];
@@ -63,7 +58,7 @@ function renderReloadStatus(w: Writer, r: cli.ReloadStatus | null): void {
   w.write(`reload: ${parts.join('; ')}\n`);
 }
 
-/** The test commands on this host, those that run first; nothing when there are none. */
+/** The test commands on this host, running then waiting; nothing when there are none. */
 function renderTestGate(w: Writer, gate: cli.TestGate | null): void {
   if (gate === null) return;
   const row = (state: string) => (r: cli.TestGateRow) =>
@@ -73,12 +68,12 @@ function renderTestGate(w: Writer, gate: cli.TestGate | null): void {
   w.write('\n');
 }
 
-/** render.go verifyQueueFace: "queued #2: <reason>"; "-" when none waits. */
+/** "queued #2: <reason>"; "-" when none waits. */
 function verifyQueueFace(q: protocol.WatchVerifyQueue | null): string {
   return q === null ? '-' : `queued #${n(q.position)}: ${q.reason ?? ''}`;
 }
 
-/** render.go retryFace: "retry in 3m: <cause>" (whole minutes rounded up from a minute on, seconds below). */
+/** "retry in 3m: <cause>": whole minutes rounded up from a minute on, seconds below. */
 function retryFace(sec: number | bigint | null | undefined, cause: string): string {
   if (sec === null || sec === undefined) return '-';
   const s = n(sec);
@@ -86,14 +81,13 @@ function retryFace(sec: number | bigint | null | undefined, cause: string): stri
   return cause === '' ? 'retry in ' + inText : `retry in ${inText}: ${cause}`;
 }
 
-/** render.go mmssAgo: whole seconds as mm:ss (minutes unbounded). */
+/** mm:ss, minutes unbounded. */
 function mmssAgo(sec: number): string {
   const s = Math.max(sec, 0);
   const two = (x: number): string => String(x).padStart(2, '0');
   return `${two(Math.trunc(s / 60))}:${two(s % 60)}`;
 }
 
-/** render.go renderTasksSummary: the one-line task summary; nothing when the status carries none. */
 function renderTasksSummary(w: Writer, t: cli.TaskSummary | null): void {
   if (t === null) return;
   w.write(`tasks: ${n(t.running)}/${n(t.limit)} running (completed ${n(t.completed)}, capped ${n(t.capped)}, failed ${n(t.failed)}, interrupted ${n(t.interrupted)})\n`);

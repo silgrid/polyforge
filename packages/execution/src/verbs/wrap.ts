@@ -1,6 +1,3 @@
-// wrap.ts — the wrap business for a work item with no bundle: a ticket with no bundle never has a station job, so aihub records the verdict.
-// `pf wrap` calls it when the station answers nothing; the rendering stays with the CLI.
-
 import { type AihubClient } from '@polyforge/hub';
 import { api, wistatus } from '@polyforge/contract/host';
 import { asPfError, PfError } from '@polyforge/kernel';
@@ -8,19 +5,14 @@ import { displayName } from '@polyforge/workitem';
 
 type RawJSON = Buffer;
 
-/** The no-bundle wrap's outcome: done=false leaves the station's error standing; raw is aihub's answer for the CLI to render. */
+/** done=false leaves the station's error standing. */
 export interface WrapNoBundleResult {
   done: boolean;
   err?: unknown;
   raw: RawJSON | null;
 }
 
-/**
- * Go hubWrapNoBundle: an open work item with no bundle never has a station
- * job, so aihub records the verdict. done=false leaves the station's error
- * standing (an execution ticket, a failed read, a step — step agents hold no
- * aihub access).
- */
+/** A ticket with no bundle never has a station job, so aihub records the verdict. Step agents hold no aihub access. */
 export async function hubWrapNoBundle(hub: AihubClient, step: string, id: string, note: string): Promise<WrapNoBundleResult> {
   if (step !== '') return { done: false, raw: null };
   let wi: api.WorkItem;

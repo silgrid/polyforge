@@ -1,9 +1,3 @@
-// The task-repo WIP lane against real git — pushTaskWIP
-// snapshots uncommitted work to refs/pf-wip/<name> from a daemon-owned temp
-// repo without touching the agent's repo, deletes a stale WIP when the tree
-// is clean (or the close is wrapped), and never runs anything the
-// agent-controlled repo config names.
-
 import {
   bareRefSHA,
   captureEvents,
@@ -29,12 +23,10 @@ import { seams } from '../../src/gitops/seams.ts';
 type Events = ReturnType<typeof captureEvents>;
 type Event = ReturnType<Events>[number];
 
-// wipEnv: a hub bare (no hook) and a capsule with repos/demo-src at one
-// work commit. Answers the opts, the repo dir and the work head.
+// A capsule whose repos/demo-src has one work commit; head is that commit.
 async function wipEnv(t: TestContext, wi: string): Promise<{ o: Opts; repo: string; head: string }> {
   setIdentity(t);
-  // never the operator's real global config: an empty throwaway one for
-  // the whole test
+  // never the operator's real global config
   const gc = path.join(tempDir(t), 'gitconfig');
   writeT(gc, '');
   setEnv(t, 'GIT_CONFIG_GLOBAL', gc);
@@ -50,13 +42,11 @@ function writeT(p: string, content: string): void {
   fs.writeFileSync(p, content, { mode: 0o644 });
 }
 
-/** strings.Fields */
 function fieldsOf(s: string): string[] {
   return s.split(/\s+/).filter((f) => f !== '');
 }
 
-// looseObjects counts the repo's loose objects (the WIP lane must write
-// none of its blobs, trees or commit into the agent's store).
+// The snapshot must write none of its objects into the agent's store.
 function looseObjects(gitDir: string): number {
   let n = 0;
   for (const e of fs.readdirSync(path.join(gitDir, 'objects'))) {
@@ -65,15 +55,14 @@ function looseObjects(gitDir: string): number {
     try {
       sub = fs.readdirSync(path.join(gitDir, 'objects', e));
     } catch {
-      // Go ignores the error
+      // counted as none
     }
     n += sub.length;
   }
   return n;
 }
 
-// gitArgsProbe: observes every git argv the package builds (Go's test seam
-// wrapping the package vars git and gitTimedCtx).
+// Observes every git argv the module builds.
 function gitArgsProbe(t: TestContext, probe: (args: string[]) => void): void {
   const g = seams.git;
   const gt = seams.gitTimedCtx;
@@ -91,7 +80,7 @@ function gitArgsProbe(t: TestContext, probe: (args: string[]) => void): void {
   });
 }
 
-// wipTree answers the WIP ref's file list (and fails when there is none).
+// Fails when there is no WIP ref.
 function wipTree(o: Opts): { wip: string; files: string[] } {
   const r = bareRefSHA(o.remoteURL, taskWIPRefName('demo-src'));
   if (!r.ok) assert.fail('no refs/pf-wip/demo-src');
@@ -141,7 +130,7 @@ test('TestPushTaskWIPSnapshotsUncommittedWork', { timeout: 60_000 }, async (t) =
   try {
     indexAfter = fs.readFileSync(path.join(repo, '.git', 'index'));
   } catch {
-    // Go ignores the error
+    // compared as empty
   }
   assert.ok(indexAfter.equals(indexBefore), "the agent's index was rewritten");
   const status = mustRun('git', '-C', repo, 'status', '--porcelain');
@@ -150,8 +139,6 @@ test('TestPushTaskWIPSnapshotsUncommittedWork', { timeout: 60_000 }, async (t) =
   assert.equal(objs, objsBefore, `the agent's object store grew ${objsBefore} -> ${objs}`);
 });
 
-// No uncommitted changes → no WIP ref; a later clean close (or a wrapped
-// close over a dirty tree) deletes a stale one.
 test('TestPushTaskWIPCleanTreeAndStaleRef', { timeout: 60_000 }, async (t) => {
   const { o, repo } = await wipEnv(t, 'wi_wip2');
   await pushTaskWIP(o, true, true);
@@ -171,10 +158,7 @@ test('TestPushTaskWIPCleanTreeAndStaleRef', { timeout: 60_000 }, async (t) => {
   if (w.ok) assert.fail(`a wrapped close left the WIP ref ${w.sha}`);
 });
 
-// The WIP is built and pushed from a pf-carrier-* temp repo outside the
-// capsule with the carrier-lane flags (argv asserted like the carrier's
-// own TestCarrierPushRunsFromATempRepo), and a clean filter / fsmonitor
-// planted in the agent's repo config never runs.
+// Nothing the agent-controlled repo config names may run: here a clean filter and an fsmonitor.
 test('TestPushTaskWIPRunsFromATempRepo', { timeout: 60_000 }, async (t) => {
   const { o, repo } = await wipEnv(t, 'wi_wip3');
   const marker = path.join(tempDir(t), 'ran');
@@ -211,9 +195,7 @@ test('TestPushTaskWIPRunsFromATempRepo', { timeout: 60_000 }, async (t) => {
   assert.equal(add.join(' '), wantAdd.join(' '), `WIP add argv = ${JSON.stringify(add)}\nwant ${JSON.stringify(wantAdd)}`);
 });
 
-// S1: an embedded repository — even one without a commit, which makes a
-// plain `add -A` fail outright — is left out and reported; the rest of
-// the uncommitted work is still saved.
+// An embedded repository without a commit makes a plain `add -A` fail outright; the rest must still be saved.
 test('TestPushTaskWIPSkipsEmbeddedRepos', { timeout: 60_000 }, async (t) => {
   const { o, repo } = await wipEnv(t, 'wi_wip4');
   const events = captureEvents(o);
@@ -233,9 +215,8 @@ test('TestPushTaskWIPSkipsEmbeddedRepos', { timeout: 60_000 }, async (t) => {
   }
 });
 
-// S2: a blob over the carrier limit is left out (a tracked one keeps its
-// HEAD content — never turned into a deletion); above the total cap the
-// largest changed files go first.
+// A tracked file over the limit keeps its HEAD content, never turned into a deletion; over the total cap the largest changed
+// files go first.
 test('TestPushTaskWIPBoundsBlobsAndTotal', { timeout: 60_000 }, async (t) => {
   const { o, repo } = await wipEnv(t, 'wi_wip5');
   const events = captureEvents(o);
@@ -265,8 +246,7 @@ test('TestPushTaskWIPBoundsBlobsAndTotal', { timeout: 60_000 }, async (t) => {
   assert.ok(msg.includes('huge.bin'), `the WIP commit message does not record the left-out paths: ${JSON.stringify(msg)}`);
 });
 
-// N1: files whose attributes name the lfs or git-crypt filter are left
-// out (the snapshot applies no filter: raw content is the smudged form).
+// The snapshot applies no filter: the raw content of such a file is its smudged form.
 test('TestPushTaskWIPSkipsFilteredFiles', { timeout: 60_000 }, async (t) => {
   const { o, repo } = await wipEnv(t, 'wi_wip6');
   const events = captureEvents(o);
@@ -283,9 +263,7 @@ test('TestPushTaskWIPSkipsFilteredFiles', { timeout: 60_000 }, async (t) => {
   }
 });
 
-// S4: the ignore rules the carrier env would drop still apply — the
-// operator's global ignore file (XDG default and core.excludesFile) and
-// the repo's own core.excludesFile.
+// The snapshot's environment drops the operator's and the repo's ignore files, but their rules must still apply.
 test('TestPushTaskWIPHonoursGlobalAndRepoExcludes', { timeout: 60_000 }, async (t) => {
   const { o, repo } = await wipEnv(t, 'wi_wip7');
   const xdg = tempDir(t);
@@ -297,8 +275,7 @@ test('TestPushTaskWIPHonoursGlobalAndRepoExcludes', { timeout: 60_000 }, async (
   await pushTaskWIP(o, true, true);
   let files = wipTree(o).files;
   assert.equal(files.join(' '), 'hello.txt new.txt work.txt', `WIP tree = ${JSON.stringify(files)}, want the XDG-ignored file left out`);
-  // the operator's global core.excludesFile (a throwaway global config:
-  // never the real one)
+  // the operator's global core.excludesFile
   const gc = path.join(tempDir(t), 'gitconfig');
   setEnv(t, 'GIT_CONFIG_GLOBAL', gc);
   const global = path.join(tempDir(t), 'global-ignore');
@@ -318,10 +295,7 @@ test('TestPushTaskWIPHonoursGlobalAndRepoExcludes', { timeout: 60_000 }, async (
   assert.equal(files.join(' '), 'hello.txt new.txt work.txt', `WIP tree = ${JSON.stringify(files)}, want the repo-excludesFile ignored file left out`);
 });
 
-// S-C: when the keep snapshot cannot be pushed, the hub's older WIP ref
-// is left alone (it is only applied on its own parent — the state it was
-// taken on — so it beats nothing) and carrier_push_failed names the WIP
-// ref and says the hub's WIP predates this close.
+// The older WIP ref is only applied on the state it was taken on, so keeping it beats nothing.
 test('TestPushTaskWIPFailureKeepsOlderRef', { timeout: 60_000 }, async (t) => {
   const { o, repo } = await wipEnv(t, 'wi_wip8');
   const events = captureEvents(o);
@@ -347,11 +321,8 @@ test('TestPushTaskWIPFailureKeepsOlderRef', { timeout: 60_000 }, async (t) => {
   assert.ok(failed, `no carrier_push_failed for the WIP ref: ${JSON.stringify(events())}`);
 });
 
-// A task repo with a merge in progress (the sync step's resolver at work,
-// an agent's own merge) takes no WIP snapshot: a re-claim would restore the
-// merge as plain edits with no MERGE_HEAD. HEAD is unmoved, so the hub's
-// older WIP ref stands and the carrier still mirrors HEAD; once the merge
-// is committed the next close snapshots again.
+// A re-claim would restore a merge in progress as plain edits with no MERGE_HEAD, so no snapshot is taken; HEAD is unmoved
+// and the older WIP ref stands.
 test('TestPushTaskWIPSkipsAMergeInProgress', { timeout: 60_000 }, async (t) => {
   const { o, repo, head } = await wipEnv(t, 'wi_wip_merge');
   const events = captureEvents(o);
@@ -385,9 +356,7 @@ test('TestPushTaskWIPSkipsAMergeInProgress', { timeout: 60_000 }, async (t) => {
   }
 });
 
-// S-A: a file git cannot read (root-owned build output, mode 000) is left
-// out and reported; the rest of the work is still saved. Root reads any
-// file regardless of mode, so the test needs a non-root euid.
+// Root reads any file whatever its mode, so this needs a non-root user.
 test('TestPushTaskWIPSkipsUnreadableFiles', { timeout: 60_000 }, async (t) => {
   if (process.geteuid?.() === 0) {
     t.skip('root reads mode-000 files: run as a non-root user');
@@ -412,9 +381,6 @@ test('TestPushTaskWIPSkipsUnreadableFiles', { timeout: 60_000 }, async (t) => {
   assert.ok(sk.includes('locked.out (unreadable'), `task_wip_skipped = ${JSON.stringify(sk)}, want locked.out named`);
 });
 
-// N: the repo's .git/info/attributes counts for the lfs/git-crypt rule,
-// and an embedded repository inside an ignored directory is neither
-// walked nor reported.
 test('TestPushTaskWIPInfoAttributesAndIgnoredEmbedded', { timeout: 60_000 }, async (t) => {
   const { o, repo } = await wipEnv(t, 'wi_wip11');
   const events = captureEvents(o);
@@ -431,11 +397,7 @@ test('TestPushTaskWIPInfoAttributesAndIgnoredEmbedded', { timeout: 60_000 }, asy
   assert.ok(!sk.includes('build'), `an embedded repo under an ignored dir was reported: ${JSON.stringify(sk)}`);
 });
 
-// B4: the task repo's config is read without includes — an include.path
-// naming another file that sets core.excludesFile is not followed, while
-// a key set in the repo config itself still wins. A pin, not a repro:
-// `git config --file` already defaults to --no-includes, so this holds
-// on the code the audit read too.
+// `git config --file` already defaults to --no-includes; this pins it.
 test('TestEffectiveInfoFileIgnoresRepoIncludes', { timeout: 60_000 }, async (t) => {
   const { repo } = await wipEnv(t, 'wi_wip_inc');
   const xdg = tempDir(t);

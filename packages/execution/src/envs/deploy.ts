@@ -1,17 +1,11 @@
-// deploy.ts — a declared environment deployed by this station: the declaration read at the commit from this host's
-// bare copy of the project's repositories (<data-dir>/envs/cache/<project>/<repo>.git), the commit checked out in a
-// throw-away worktree, then deploy and, when declared, health run in order under /bin/sh, each in its own process
+// Deploys a declared environment: the declaration is read at the commit from this host's bare copy of the repositories,
+// the commit checked out in a throw-away worktree, then deploy and health run under /bin/sh, each in its own process
 // group and killed whole past its timeout.
 //
-// The secrecy boundary: a credential's value is read from the host's file and put into the environment of those
-// processes only — never into an argv, the station's log, the run's log file, an answer or the AIHub. The processes
-// inherit the capability checks' allowlist plus the declared variables and credentials, never a step or task token or an
-// AIHub key. Their output is kept redacted: every credential value, then every secret shape, masked before it is
-// written or answered. The work item's evidence (attrs env_deploy) carries no address, value or log path.
-//
-// By hand (deployEnv) only a personal environment deploys. A step's deploy (deployForStep) deploys its own work item's
-// commits: a personal environment as by hand, a shared one under the project's AIHub lease of kind env — one run at a
-// time across every host — with its e2e and then its teardown. A production one deploys only through the release.
+// The secrecy boundary: a credential's value goes from the host's file into the environment of those processes only, never
+// into an argv, a log, an answer or the AIHub. They inherit the capability checks' allowlist, never a step or task token
+// or an AIHub key. Their output is masked before it is written or answered; the work item's evidence carries no address,
+// value or log path.
 
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -30,13 +24,12 @@ import {
   type DeployRecord,
 } from './state.ts';
 
-/** One text field of an AIHub refusal's extra ("" when absent). */
 function extraField(err: unknown, name: string): string {
   const value = JSON.parse(asPfError(err)?.extra?.text ?? '{}')?.[name];
   return typeof value === 'string' ? value : '';
 }
 
-/** The attrs key of a work item's deploy evidence, and how many entries it keeps (the newest last). */
+/** The attrs key of a work item's deploy evidence, and how many entries it keeps. */
 export const EnvDeployAttr = 'env_deploy';
 export const EnvDeployKeep = 20;
 export const EnvGitTimeoutMs = 300_000;
@@ -46,7 +39,6 @@ export const LogTailChars = 4000;
 /** A teardown declares no timeout of its own. */
 export const TeardownTimeoutMs = 10 * 60_000;
 
-/** The AIHub calls a deploy makes (the Cell's machine-signed client). */
 export interface EnvsHub {
   getProject(idOrName: string): Promise<Buffer | null>;
   getWorkItem(idOrSlug: string): Promise<api.WorkItem>;
@@ -57,11 +49,10 @@ export interface EnvsHub {
   releaseLease?(kind: string, req: api.LeaseAcquire): Promise<api.LeaseGrant>;
 }
 
-/** The AIHub lease kind a shared environment's run holds, and how often it is renewed (its TTL is 300 s). */
+/** A shared environment's run holds this lease (TTL 300 s) and renews it. */
 export const EnvLeaseKind = 'env';
 export const EnvLeaseRenewMs = 60_000;
 
-/** What the environments read from their Cell and Host. */
 export interface EnvsContext {
   dataDir: string;
   configDir: string;
@@ -88,7 +79,7 @@ async function git(dir: string, ...args: string[]): Promise<string> {
 
 const safeRepo = (name: string): boolean => /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(name) && !name.endsWith('.git');
 
-/** The project an operator names, else the Cell's only one. */
+/** The one named, else the Cell's only one. */
 export function projectOf(c: EnvsContext, named: string): string {
   if (named !== '') return named;
   const ps = c.projects();
@@ -96,7 +87,7 @@ export function projectOf(c: EnvsContext, named: string): string {
   throw new PfError(ERROR_CODES.ErrDaemonBadInput, ps.length === 0 ? 'this host maps no project: name one with --project' : `this host maps several projects (${ps.join(', ')}): name one with --project`);
 }
 
-/** The project's repositories, each fetched into this host's bare copy (every branch). */
+/** Every branch of each repository, fetched into this host's bare copy. */
 async function syncRepos(c: EnvsContext, project: string): Promise<RepoCopy[]> {
   const raw = await c.hub.getProject(project);
   if (raw === null) throw new PfError(ERROR_CODES.ErrDaemonNotFound, `no project ${JSON.stringify(project)} at the AIHub`);
@@ -130,7 +121,6 @@ async function resolveCommit(r: RepoCopy, commit: string): Promise<string> {
   return '';
 }
 
-/** One declaration as a repository carries it at a commit. */
 export interface FoundDecl {
   repo: RepoCopy;
   commit: string;
@@ -139,10 +129,7 @@ export interface FoundDecl {
   warnings: string[];
 }
 
-/**
- * The declaration of env at commit ('' = each repository's default branch), or per repository at commits[name] where
- * that names one; exactly one repository may declare it.
- */
+/** At commit ('' = each repository's default branch), or at commits[name] for a repository it names; exactly one repository may declare env. */
 export async function findDecl(c: EnvsContext, project: string, env: string, commit: string, commits?: Readonly<Record<string, string>>): Promise<FoundDecl> {
   const found: FoundDecl[] = [];
   for (const r of await syncRepos(c, project)) {
@@ -159,7 +146,6 @@ export async function findDecl(c: EnvsContext, project: string, env: string, com
   return found[0]!;
 }
 
-/** One environment of the list. */
 export interface EnvRow {
   name: string;
   repo: string;
@@ -187,7 +173,7 @@ async function rowOf(c: EnvsContext, project: string, name: string, f: FoundDecl
   return row;
 }
 
-/** Every environment the project's repositories declare on their default branches. */
+/** On the repositories' default branches. */
 export async function listEnvs(c: EnvsContext, project: string): Promise<EnvRow[]> {
   const rows: EnvRow[] = [];
   for (const r of await syncRepos(c, project)) {
@@ -204,13 +190,12 @@ export async function listEnvs(c: EnvsContext, project: string): Promise<EnvRow[
   return rows.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }
 
-/** One environment in detail. */
 export async function showEnv(c: EnvsContext, project: string, env: string): Promise<EnvRow & { deploy: string; health: string }> {
   const f = await findDecl(c, project, env, '');
   return { ...(await rowOf(c, project, env, f)), deploy: f.decl?.deploy.run ?? '', health: f.decl?.health?.run ?? '' };
 }
 
-/** text with every credential value (and each line of a multi-line one) masked, then every secret shape. */
+/** Every credential value (and each line of a multi-line one) masked, then every secret shape. */
 export function redact(text: string, secrets: readonly string[]): string {
   const parts = new Set<string>();
   for (const s of secrets) {
@@ -222,13 +207,12 @@ export function redact(text: string, secrets: readonly string[]): string {
   return mask(text);
 }
 
-/** One step's outcome. */
 interface StepRun {
   code: number | null;
   timedOut: boolean;
 }
 
-/** Output kept across a run's steps: its tail, at most MaxRunOutputBytes. */
+/** Keeps the tail of a run's output, at most MaxRunOutputBytes. */
 class Output {
   #chunks: Buffer[] = [];
   #bytes = 0;
@@ -273,7 +257,6 @@ function runStep(cmd: string, cwd: string, env: Record<string, string>, timeoutM
   });
 }
 
-/** What one deploy is asked. */
 export interface DeployRequest {
   project: string;
   env: string;
@@ -281,14 +264,13 @@ export interface DeployRequest {
   wi: string;
 }
 
-/** A deploy's answer: its record, the redacted tail of its output and the evidence line. */
 export interface DeployAnswer {
   record: DeployRecord;
   log_tail: string;
   evidence: string;
 }
 
-/** The names a deploy lacks on this host, as one refusal ('' when none). */
+/** '' when none is missing. */
 export function missingText(env: string, decl: EnvDecl, vars: Record<string, string>, creds: Record<string, string>): string {
   const mc = decl.credentials.map((v) => v.name).filter((n) => !Object.hasOwn(creds, n));
   const mv = decl.vars.map((v) => v.name).filter((n) => !Object.hasOwn(vars, n));
@@ -298,10 +280,10 @@ export function missingText(env: string, decl: EnvDecl, vars: Record<string, str
   return parts.length === 0 ? '' : `env ${env}: ${parts.join('; ')}`;
 }
 
-/** The deploys running on this host, by project/env: the in-process half of an environment's lock. */
+/** By project/env: the in-process half of an environment's lock. */
 const inflight = new Set<string>();
 
-/** deployEnv: one deploy, answered when it ended (a refusal throws a PfError before anything ran). */
+/** By hand only a personal environment deploys. Answered when it ended; a refusal throws a PfError before anything ran. */
 export async function deployEnv(c: EnvsContext, req: DeployRequest): Promise<DeployAnswer> {
   let project = req.project;
   let wi = '';
@@ -332,7 +314,6 @@ export async function deployEnv(c: EnvsContext, req: DeployRequest): Promise<Dep
   }
 }
 
-/** What a step's deploy is asked: its own work item and that work item's commit per repository. */
 export interface StepDeployRequest {
   wi: string;
   env: string;
@@ -341,9 +322,8 @@ export interface StepDeployRequest {
 }
 
 /**
- * A step's deploy answer: the outcome and the redacted tail, never a value, an address or a host path. result is a
- * run's (ok, failed, timeout), or skipped (this host lacks the environment's values) or busy (another run holds the
- * shared environment's lease; detail names the holder).
+ * Never a value, an address or a host path. result is a run's (ok, failed, timeout), skipped (this host lacks the
+ * environment's values) or busy (another run holds the shared environment's lease; detail names the holder).
  */
 export interface StepDeployAnswer {
   env: string;
@@ -361,7 +341,11 @@ export interface StepDeployAnswer {
 export const ResultSkipped = 'skipped';
 export const ResultBusy = 'busy';
 
-/** deployForStep: one deploy a step asked for its own work item (a refusal throws a PfError before anything ran). */
+/**
+ * A personal environment as by hand; a shared one under the project's AIHub lease, one run at a time across every host,
+ * with its e2e and then its teardown. A production one deploys only through the release. A refusal throws a PfError
+ * before anything ran.
+ */
 export async function deployForStep(c: EnvsContext, req: StepDeployRequest): Promise<StepDeployAnswer> {
   const it = await c.hub.getWorkItem(req.wi);
   const project = it.project;
@@ -397,7 +381,7 @@ export async function deployForStep(c: EnvsContext, req: StepDeployRequest): Pro
   }
 }
 
-/** The shared environment's lease for one run, renewed until released; busy names the holder. */
+/** Renewed until released; busy names the holder. */
 async function takeEnvLease(c: EnvsContext, project: string, env: string): Promise<{ release(): Promise<void> } | { busy: string }> {
   const hub = c.hub;
   if (hub.acquireLease === undefined || hub.renewLease === undefined || hub.releaseLease === undefined) {
@@ -502,7 +486,7 @@ async function run(c: EnvsContext, project: string, env: string, f: FoundDecl, d
   return { record: rec, log_tail: text.length > LogTailChars ? text.slice(-LogTailChars) : text, evidence };
 }
 
-/** Appends the run to the work item's env_deploy (compare-and-swap, a few tries); answers what happened, for the operator. */
+/** Compare-and-swap, a few tries; answers what happened, for the operator. */
 async function recordEvidence(c: EnvsContext, wi: string, rec: DeployRecord): Promise<string> {
   const entry = { env: rec.env, kind: rec.kind, commit: rec.commit, result: rec.result, at: rec.ended_at, machine: c.machineID() };
   for (let tries = 0; tries < 3; tries++) {

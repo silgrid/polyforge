@@ -1,16 +1,11 @@
-// uds.ts — one HTTP/1.1 exchange over the station's unix socket, by hand
-// over node:net (A1 spike/pf/pf.ts:42-92).
-// node:net is in Node's startup snapshot, node:http is not (+20 ms per cold
-// start, A1 H2). The request is written whole with `Connection: close` and
-// the socket is never half-closed (a FIN makes Node's server abort a
-// pending answer, A1 S1); the answer is framed by Content-Length, chunked
-// transfer coding or the server's close, and the socket is destroyed as
-// soon as the framed body is complete.
+// One HTTP/1.1 exchange over the station's unix socket, by hand over node:net: that is in Node's startup snapshot, while
+// node:http adds 20 ms to every cold start. The request is written whole with `Connection: close` and the socket is never
+// half-closed: a FIN makes Node's server abort a pending answer.
 
 import { connect, type Socket } from 'node:net';
 import { getSystemErrorMap } from 'node:util';
 
-/** One exchange: the request head's parts (binary strings: UTF-8 bytes as latin1) and the body. */
+/** The strings are binary: UTF-8 bytes as latin1. */
 export interface UdsExchange {
   socket: string;
   method: string;
@@ -24,7 +19,7 @@ export interface UdsExchange {
   hold?: boolean;
 }
 
-/** The answer: status, headers (lower-cased names → values in order), the transfer-decoded body. */
+/** Header names are lower-cased, their values in order; the body is transfer-decoded. */
 export interface UdsAnswer {
   status: number;
   headers: Record<string, string[]>;
@@ -46,10 +41,9 @@ export function errnoText(code: string | undefined): string {
   return code === undefined ? 'unknown error' : errors.get(code) ?? code.toLowerCase();
 }
 
-/** The socket could not be dialled (Go: *net.OpError Op "dial"): "dial unix <sock>: connect: <strerror>". */
 export class DialError extends Error {
   readonly socket: string;
-  /** Go's syscall error text, e.g. "connect: no such file or directory" */
+  /** e.g. "connect: no such file or directory" */
   readonly reason: string;
   constructor(socket: string, reason: string, options?: ErrorOptions) {
     super(`dial unix ${socket}: ${reason}`, options);
@@ -59,9 +53,8 @@ export class DialError extends Error {
   }
 }
 
-/** The exchange was cut by its signal (Go: the request context's end). */
 export class ExchangeAbortedError extends Error {
-  /** true = a timeout signal (Go's Client.Timeout); false = the caller's cancel */
+  /** true = a timeout signal; false = the caller's cancel */
   readonly timeout: boolean;
   /** the status line was already read when it was cut */
   readonly headersRead: boolean;
@@ -80,7 +73,6 @@ export class ExchangeAbortedError extends Error {
 const CRLF = Buffer.from('\r\n');
 const HEAD_END = Buffer.from('\r\n\r\n');
 
-/** The incremental HTTP/1.1 answer reader. */
 class Reader {
   buf: Buffer = Buffer.alloc(0);
   status = 0;
@@ -98,7 +90,7 @@ class Reader {
     this.method = method;
   }
 
-  /** Feeds bytes; true once the answer is complete. Throws on a malformed answer. */
+  /** True once the answer is complete. Throws on a malformed answer. */
   feed(d: Buffer): boolean {
     this.buf = this.buf.length === 0 ? d : Buffer.concat([this.buf, d]);
     if (this.mode === 'head') {
@@ -115,7 +107,7 @@ class Reader {
       }
       this.bodyStart = end + 4;
       if (this.status >= 100 && this.status < 200) {
-        // an interim answer (never asked for: no Expect is sent) — skip it
+        // an interim answer (never asked for: no Expect is sent): skip it
         this.buf = this.buf.subarray(this.bodyStart);
         this.headers = {};
         return this.feed(Buffer.alloc(0));
@@ -168,7 +160,7 @@ class Reader {
   }
 }
 
-/** One exchange over the socket. Rejects with DialError, ExchangeAbortedError, or an Error carrying Go's text ("EOF", "unexpected EOF", …). */
+/** Rejects with DialError, ExchangeAbortedError, or an Error for a malformed or cut answer ("EOF", "unexpected EOF", …). */
 export function udsExchange(x: UdsExchange): Promise<UdsAnswer> {
   return new Promise<UdsAnswer>((resolve, reject) => {
     const sig = x.signal;

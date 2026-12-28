@@ -1,4 +1,3 @@
-// pending (no AIHub write), outside the whitelist refused.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, renameSync, existsSync } from 'node:fs';
@@ -38,7 +37,6 @@ test('TestStepCallRecordedBeforeItRuns: a failed call is on the ledger; an unrec
   assert.equal(r.call, lines[0]!.seq);
   assert.equal(r.outcome, 'failed');
   assert.ok(r.error);
-  // a refused call is recorded too (refused)
   a = await f.call('no-such-verb', {});
   assert.equal(a.code, 400);
   lines = await f.ledger();
@@ -46,7 +44,7 @@ test('TestStepCallRecordedBeforeItRuns: a failed call is on the ledger; an unrec
   assert.equal(lines[2]!.verb, 'no-such-verb');
   assert.equal(lines[3]!.outcome, 'refused');
   assert.equal(lines[3]!.code, 'DAEMON-400');
-  // the ledger cannot be written: nothing runs (the hub is not called)
+  // the ledger cannot be written: nothing runs
   renameSync(join(f.capDir, 'step-calls.jsonl'), join(f.capDir, 'step-calls.jsonl') + '.bak');
   mkdirSync(join(f.capDir, 'step-calls.jsonl'));
   const before = f.hub.calls.length;
@@ -114,7 +112,6 @@ test('TestStepHubReadsProxyWritesStayPending: reads proxied and scoped, writes o
   assert.equal(ops[2]!.owner_message?.words, 'owner cleared');
   assert.equal(ops[1]!.owner_message ?? null, null);
   assert.match(ops[0]!.id ?? '', /\.1$/);
-  // refusals record nothing pending
   const n = ops.length;
   const refused: Array<[string, unknown, number]> = [
     ['hub.attrs', { target: 'key:K9', name: 'integration', value: { state: 'merged' } }, 400],
@@ -137,7 +134,6 @@ test('TestStepHubReadsProxyWritesStayPending: reads proxied and scoped, writes o
   assert.equal(a.code, 403, a.body);
   assert.match(a.body, /attrs refused/);
   assert.equal(f.pending().length, n);
-  // after the dispatch handed off, nothing more is recorded
   a = await f.call('handoff', { status: 'fail', body: 'complete' });
   assert.equal(a.code, 200, a.body);
   assert.equal((await f.call('hub.file', { key: 'K4', lane: 'develop', goal: 'late', content })).code, 403);

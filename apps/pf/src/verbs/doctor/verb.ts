@@ -1,21 +1,7 @@
-// verb.ts — `pf doctor`, the station's single health face
-// (Go: internal/polyforge/cli/verbs_doctor.go cmdDoctor,
-// countFails).
-//
-// Exit codes: 0 every check passes, 1 any check fails, 2 usage errors.
-// --json emits doctorReport (report.ts). --page is the health page's: the
-// checks it shows, a JSON line each as it ends, then a line with the
-// cells. The human output is the default
-// Cell's full report, then one section per named Cell under a header
-// naming the Cell and its file. `--profile` narrows nothing: the doctor
-// always examines every Cell. The verb loads the config
-// itself (NoConfigLoad): an unloadable config is the subject of the
-// report, not an early exit. Credential values are never shown.
-//
-// Removed flags: --harness (§9.1 K-1: no row of that projection is left),
-// --prune-chat-state (D7), --fix-harness-prompts (Y3) and
-// --fix-install-layout (plan-arch: doctor_layout goes with the bare-metal
-// install); their rows are gone with them.
+// `pf doctor`. Exit codes: 0 every check passes, 1 any check fails, 2 usage errors. --page serves the health page: the
+// checks it shows, a JSON line each as it ends, then a line with the cells. `--profile` narrows nothing: every Cell is
+// always examined. The verb loads the config itself, because an unloadable config is the subject of the report, not an
+// early exit. Credential values are never shown.
 
 import { cli as wire, encodeDocument, marshal, OrderedObject } from '@polyforge/contract/host';
 import { GoRawJSON } from '@polyforge/kernel';
@@ -50,19 +36,18 @@ function cellsObject(report: DoctorReport['cells']) {
   return cells.length ? Object.fromEntries(cells) : undefined;
 }
 
-/** Check and item order follows the report; profile and harness maps use sorted keys. */
+/** Checks and items keep the report's order; profile and harness maps are sorted by key. */
 export function reportJSON(report: DoctorReport): string {
   return encodeDocument(new OrderedObject([
     ['ok', report.ok], ['checks', report.checks?.map(checkObject) ?? null], ['cells', cellsObject(report.cells)],
   ]));
 }
 
-/** Go countFails. */
 export function countFails(checks: readonly DoctorCheck[]): number {
   return checks.filter((c) => c.status === 'fail').length;
 }
 
-/** The human report: a named Cell's rows under a header naming the Cell and its file; the default Cell's carry none. */
+/** A named Cell's rows go under a header naming the Cell and its file; the default Cell's carry none. */
 export function renderHuman(checks: readonly DoctorCheck[], sections: readonly DoctorSection[], ok: boolean): string {
   const files = new Map<string, string>();
   for (const s of sections) files.set(s.profile, s.path);
@@ -142,7 +127,7 @@ export const doctorVerb: Verb = {
     } else {
       cli.stdout.write(renderHuman(all, sections, ok));
     }
-    // the report's exit-code semantics: 0 all-pass, 1 any-fail (the kernel prints the one-line verdict)
+    // any failed check exits 1; the kernel prints the one-line verdict
     if (fails > 0) throw new Error(`doctor: ${fails} check(s) failed — see the report above`);
   },
 };

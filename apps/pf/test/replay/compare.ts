@@ -1,17 +1,14 @@
-// compare.ts — how a replayed run's output is judged against the recording
-// (plan-test §2.1): exit exactly; stdout and stderr cut into JSON documents and text lines — a JSON document
-// compares semantically (key order, spacing and Go's < escapes do not matter; values, types, null and
-// array order do), a text line verbatim after normalization. A stderr envelope ({code, detail, extra}) is a
-// JSON document: code and extra exactly, detail verbatim (it is normalized before the comparison).
+// How a replayed run's output is judged against the recording: JSON documents semantically (key order, spacing and
+// escapes do not matter; values, types, null and array order do), text lines verbatim after normalization.
 
-/** A piece of a run's output: a JSON document (one or more whole lines) or one text line. */
+/** A JSON document may span several whole lines. */
 export type Segment = { kind: 'json'; value: unknown; line: number } | { kind: 'text'; text: string; line: number };
 
-/** Cuts output into segments. A line opening with { or [ starts a JSON document when it and the lines after it parse as one. */
+/** A line opening with { or [ starts a JSON document when it and the lines after it parse as one. */
 export function segment(s: string): Segment[] {
   const out: Segment[] = [];
   const lines = s.split('\n');
-  // fast path: the whole output is one document (the common --json shape, possibly pretty-printed)
+  // the common --json shape: the whole output is one document, possibly pretty-printed
   const lead = s.trimStart()[0];
   if (lead === '{' || lead === '[') {
     const whole = tryParse(s);
@@ -67,7 +64,7 @@ function show(v: unknown): string {
   return s.length > 160 ? s.slice(0, 157) + '...' : s;
 }
 
-/** Two differing strings, shown around their first difference. */
+/** Both shown around their first difference. */
 export function showStringDiff(want: string, got: string): string {
   let i = 0;
   while (i < want.length && i < got.length && want[i] === got[i]) i++;
@@ -76,7 +73,7 @@ export function showStringDiff(want: string, got: string): string {
   return `first difference at offset ${i}: want "${cut(want)}", got "${cut(got)}"`;
 }
 
-/** The first difference between two JSON values (null = equal). */
+/** null = equal. */
 export function jsonDiff(want: unknown, got: unknown, at = '$'): string | null {
   const kw = kindOf(want);
   const kg = kindOf(got);
@@ -115,7 +112,7 @@ function isEnvelope(v: unknown): v is { code: unknown; detail?: unknown; extra?:
   return v !== null && typeof v === 'object' && !Array.isArray(v) && 'code' in v;
 }
 
-/** Compares a stream (stdout or stderr) of a run; null = equal, else the first difference. */
+/** null = equal. */
 export function compareStream(name: string, want: string, got: string): string | null {
   if (want === got) return null;
   const ws = segment(want);
@@ -149,7 +146,7 @@ export function compareStream(name: string, want: string, got: string): string |
   return null;
 }
 
-/** Compares a request body: JSON semantically when both sides are JSON, else verbatim. */
+/** JSON semantically when both sides are JSON, else verbatim. */
 export function sameBody(want: string, got: string): boolean {
   if (want === got) return true;
   const w = tryParse(want);
@@ -157,7 +154,7 @@ export function sameBody(want: string, got: string): boolean {
   return w.ok && g.ok && jsonDiff(w.value, g.value) === null;
 }
 
-/** Compares a request target: the path verbatim, the query as a multiset of decoded key=value pairs. */
+/** The path verbatim, the query as a multiset of decoded key=value pairs. */
 export function samePath(want: string, got: string): boolean {
   if (want === got) return true;
   const [wp, wq = ''] = splitOnce(want, '?');

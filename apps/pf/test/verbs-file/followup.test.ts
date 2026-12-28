@@ -1,7 +1,3 @@
-// followup.test.ts — `pf file followup` in-process against a fake station: the list (unclaimed by default, the filters
-// on the query, AIHub's answer as is under --json, the next cursor named), add/claim/dismiss send what the flags say;
-// an AIHub without the routes is named; refused inside a workflow step.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { noIndex, runPf, scratch, fakeStation, type Seen } from '../helpers.ts';

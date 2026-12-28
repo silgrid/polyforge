@@ -1,22 +1,13 @@
-// transcript.ts — the `--transcript` page's human rendering: one line per entry — seq, time, role/kind, the tool,
-// the first line of its text or input — and the cursor of the next page. What the watch verb
-// and the butler preview share.
-
 import { protocol, trimSpace } from '@polyforge/contract/host';
 
-/** protocol.TranscriptKindToolCall */
 const TranscriptKindToolCall = 'tool_call';
 
-/** One rendered entry's text bound (code points). */
+/** In characters, per rendered entry. */
 const transcriptLineMax = 160;
 
 const same = (a: number | bigint | undefined, b: number | bigint | undefined): boolean => BigInt(a ?? 0) === BigInt(b ?? 0);
 
-/**
- * renderTranscript: the selection, then one line per entry — seq, time,
- * role/kind, the tool, the first line of its text or input — and the
- * cursor of the next page.
- */
+/** The selection, then one line per entry (seq, time, role/kind, tool, first line of text or input) and the next page's cursor. */
 export function renderTranscript(wi: string, ans: protocol.TranscriptAnswer): string {
   const name = (ans.slug ?? '') !== '' ? ans.slug! : (ans.work_item ?? '');
   const dispatches = ans.dispatches ?? [];

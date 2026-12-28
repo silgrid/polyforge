@@ -1,6 +1,5 @@
-// answer.ts — the answer business: `pf answer` calls it with the CLI's OpContext, the station with its own
-// (a check the op makes cannot be bypassed by calling the station directly). The station's pf face is reached over
-// the WorkContext's `station` carrier, the AIHub client over `hub`, so the op sees no engine or CLI context.
+// The CLI and the station both call this op, each with its own context: a check it makes cannot be bypassed by calling the
+// station directly.
 
 import { socket } from '@polyforge/contract';
 import { api, cli as cliT, decode, ERROR_CODES, OrderedObject, protocol, wistatus, type Op, type WorkContext } from '@polyforge/contract/host';
@@ -10,20 +9,13 @@ import { displayName, submitPrecheck } from '@polyforge/workitem';
 
 type RawJSON = Buffer;
 
-/** What the answer's ops and helpers run against: the routed Cell's AIHub client and the station's pf face. */
 type AnswerCtx = WorkContext<AihubClient>;
-/** One of the answer ops: it runs with the caller's WorkContext. */
 type AnswerOp<I, R> = Op<I, R, AihubClient>;
 
-/** The text of a raw body (empty for none). */
 const text = (raw: Uint8Array | null | undefined): string =>
   raw ? Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength).toString('utf8') : '';
 
-/**
- * `_ = json.Unmarshal(raw, &v)` for a struct: the decoded value, or the
- * zero struct ({}) when the body does not decode (Go's partial fill on a
- * type mismatch is not reproduced: a mismatched body reads as empty).
- */
+/** {} when the body does not decode (a mismatched body reads as empty). */
 function decodeLoose<T>(read: (source: string) => T, raw: Uint8Array | null | undefined): Partial<T> {
   try {
     const v = read(text(raw));
@@ -33,7 +25,7 @@ function decodeLoose<T>(read: (source: string) => T, raw: Uint8Array | null | un
   }
 }
 
-/** A top-level JSON object of raw (null when raw is not one): the `_ = json.Unmarshal(raw, &struct{...})` reads of single fields. */
+/** null when raw is not a JSON object. */
 function objectOf(raw: Uint8Array | null | undefined): Record<string, unknown> | null {
   try {
     const v: unknown = JSON.parse(text(raw));
@@ -43,13 +35,11 @@ function objectOf(raw: Uint8Array | null | undefined): Record<string, unknown> |
   }
 }
 
-/** Go withOrigin: the origin rides a submit-family body when the caller has a user id. */
 function withOrigin(body: Record<string, unknown>, user: string): Record<string, unknown> {
   if (user !== '') body.origin = { owner: user };
   return body;
 }
 
-/** Go AnswerPayload: the POST /jobs/{id}/answer body. */
 export interface AnswerPayload {
   answer_text: string;
   answered_by: string;
@@ -57,7 +47,6 @@ export interface AnswerPayload {
   wake?: string;
 }
 
-/** Go Answer: the owner's words to the current step agent; the answerer rides the body; a wake carries the origin. */
 function answerRoute(ctx: AnswerCtx, wi: string, payload: AnswerPayload, user: string): Promise<RawJSON> {
   const { answer_text, answered_by, wake } = payload;
   return ctx.station(socket.postJobsAnswer, { params: { wi }, body: new OrderedObject([
@@ -66,15 +55,9 @@ function answerRoute(ctx: AnswerCtx, wi: string, payload: AnswerPayload, user: s
   ]) });
 }
 
-// ---------------------------------------------------------------------------
-// answer — speak to the current step's agent (workflow contract v2 §5.2); a
-// parked work item is woken by the message (workflow contract 4).
-// ---------------------------------------------------------------------------
-
 /** The answer's status for a parked work item: nothing recorded; the caller opens the park's door and asks again naming it. */
 const ackParked = 'parked';
 
-/** What `pf answer` sends. */
 export interface AnswerInput {
   /** the work item (an id or <project>#<seq>) */
   wi: string;
@@ -87,9 +70,8 @@ export interface AnswerInput {
 }
 
 /**
- * The answer: the station's final acknowledgement, raw and decoded (null when the words were not recorded).
- * continued says how a work item with no scene to wake here was continued first; unrecorded why the words then
- * were not.
+ * raw is null when the words were not recorded. continued says how a work item with no scene to wake here was continued
+ * first; unrecorded why the words then were not.
  */
 export interface AnswerResult {
   raw: RawJSON | null;
@@ -98,7 +80,7 @@ export interface AnswerResult {
   unrecorded?: string;
 }
 
-/** A parked work item whose door (stage "door") or wake (stage "wake") failed; cause is the failure. */
+/** The door to a parked work item (stage "door") or its wake (stage "wake") failed; cause is the failure. */
 export class ParkError extends Error {
   readonly wi: string;
   readonly park: string;
@@ -114,7 +96,7 @@ export class ParkError extends Error {
   }
 }
 
-/** The answer's local checks (Go: before ctx.daemon(), so a refusal sends nothing): the answerer it settles on. */
+/** Runs before any request, so a refusal sends nothing; answers the answerer it settles on. */
 export function answerCheck(input: AnswerInput, user: string): string {
   if (input.text === '') throw new Error('answer: --text is required');
   const who = input.by || user;
@@ -123,12 +105,9 @@ export function answerCheck(input: AnswerInput, user: string): string {
 }
 
 /**
- * The answer op: the words go to the station; a parked work item's door is
- * opened with the caller's own key (the station never reopens a park at
- * aihub on its own) and the station asked again naming the park. A failed
- * door or wake throws ParkError (its cause the refusal). A work item the
- * station holds no scene of to wake, or whose agent could not start, is
- * continued by a claim first, then the words go to its running step.
+ * A parked work item's door is opened with the caller's own key (the station never reopens a park at aihub on its own)
+ * and the station asked again naming the park. A work item the station holds no scene of, or whose agent could not start,
+ * is continued by a claim first; then the words go to its running step.
  */
 export const answer: AnswerOp<AnswerInput, AnswerResult> = async (ctx, input) => {
   const who = answerCheck(input, ctx.identity.user);
@@ -165,13 +144,11 @@ export const answer: AnswerOp<AnswerInput, AnswerResult> = async (ctx, input) =>
 };
 
 /**
- * The station's typed refusals a claim answers (answer.ts): no scene here to wake, or a park whose agent could not
- * start when it parked — the claim composes the step again after the owner's fix, and parks again when it still
- * cannot run.
+ * The station's typed refusals a claim answers: no scene here to wake, or a park whose agent could not start. The claim
+ * composes the step again after the owner's fix, and parks again when it still cannot run.
  */
 const ByClaim = new Set(['WAKE_BY_CLAIM', 'WAKE_CANNOT_START', 'WAKE_CANNOT_START_CONTRACT']);
 
-/** The extra reason of a typed refusal; "" for any other error. */
 function typedReason(e: unknown): string {
   const extra = asPfError(e)?.extra;
   if (!extra) return '';
@@ -184,9 +161,8 @@ function typedReason(e: unknown): string {
 }
 
 /**
- * continueByClaim: a parked work item through the hub's resume-parked door and this Cell's claim; a paused one by
- * clean_pause cleared and its holder's in-place resume. Then the words go to the running step; a step not yet
- * running after a short wait leaves them unrecorded, and the result says why.
+ * A parked work item goes through the hub's resume-parked door and this Cell's claim, a paused one through its holder's
+ * in-place resume. A step not yet running after a short wait leaves the words unrecorded, and the result says why.
  */
 async function continueByClaim(ctx: AnswerCtx, input: AnswerInput, who: string): Promise<AnswerResult> {
   await submitPrecheck(ctx.hub, input.wi);
@@ -226,7 +202,7 @@ async function continueByClaim(ctx: AnswerCtx, input: AnswerInput, who: string):
   return { raw: null, ack: {}, continued, unrecorded: errorText(last) };
 }
 
-/** A paused work item's in-place resume on this machine's holder: the line saying how it went; stop when it does not run here. */
+/** stop: it does not run here. */
 async function resumePausedHere(ctx: AnswerCtx, id: string, name: string): Promise<{ line: string; stop: boolean; why?: string }> {
   let res: cliT.ResumePausedResponse;
   try {
@@ -254,7 +230,7 @@ async function resumePausedHere(ctx: AnswerCtx, id: string, name: string): Promi
   return { line: `${name} continues: the holder daemon re-attached the paused session and continues the current step in place`, stop: false };
 }
 
-/** Go openParkDoor: a park's door with the caller's key — resume-parked to ready at aihub (the lost work given up when asked), or clean_pause cleared. */
+/** With the caller's key: resume-parked to ready at aihub, or clean_pause cleared. */
 export async function openParkDoor(ctx: Pick<AnswerCtx, 'hub'>, wi: string, park: string, acceptLostWork: boolean): Promise<void> {
   if (park === wistatus.StatusParked) {
     await parkedDoor(ctx, wi, wi, acceptLostWork);
@@ -267,7 +243,6 @@ export async function openParkDoor(ctx: Pick<AnswerCtx, 'hub'>, wi: string, park
   throw new Error(`answer: the daemon named an unknown park ${diagnosticString(park)} of ${wi}`);
 }
 
-/** Go ownerMessageLine: what was recorded, for which step and dispatch, and how far the delivery got. */
 export function ownerMessageLine(a: Partial<protocol.OwnerMessageAck>): string {
   const head = `message recorded for step ${a.step ?? ''} (dispatch ${String(a.spawn_n ?? 0)}, at ${a.at ?? ''}): `;
   if (a.disposition === 'wake') return head + 'the parked work item is woken — ' + wakeLine(a.wake ?? '');
@@ -279,7 +254,6 @@ export function ownerMessageLine(a: Partial<protocol.OwnerMessageAck>): string {
   return head + 'accepted by the step process; delivery confirmation pending for this dispatch';
 }
 
-/** Go wakeLine: how a woken park continues. */
 function wakeLine(wake: string): string {
   switch (wake) {
     case 'step_blocked':
@@ -295,17 +269,14 @@ function wakeLine(wake: string): string {
   }
 }
 
-/** Go patchCleanPause: PATCH the work item's clean_pause (the operator resume face). */
 async function patchCleanPause(hub: AihubClient, wi: string, value: boolean): Promise<void> {
   await hub.patchWorkItem(wi, { clean_pause: value });
 }
 
-/** Go resumeWorkItem: the §6.4 owner move on a paused work item (POST /jobs/{id}/resume-paused). */
 function resumeWorkItem(ctx: AnswerCtx, wi: string, user: string): Promise<RawJSON> {
   return ctx.station(socket.postJobsResumePaused, { params: { wi }, body: withOrigin({}, user) });
 }
 
-/** Go resumePaused: the resume-paused answer decoded (a failed decode a WrappedError). */
 async function resumePaused(ctx: AnswerCtx, wi: string, user: string): Promise<cliT.ResumePausedResponse> {
   const raw = await resumeWorkItem(ctx, wi, user);
   try {
@@ -315,7 +286,7 @@ async function resumePaused(ctx: AnswerCtx, wi: string, user: string): Promise<c
   }
 }
 
-/** Go daemonExecutionDisabled: the routed Cell's execution_disabled reason ("" = open, or the status is unreadable). */
+/** "" = open, or the status is unreadable. */
 async function daemonExecutionDisabled(ctx: AnswerCtx): Promise<string> {
   try {
     return decode(cliT.StatusResponse, text(await ctx.station(socket.getStatus)))?.execution_disabled ?? '';
@@ -324,24 +295,20 @@ async function daemonExecutionDisabled(ctx: AnswerCtx): Promise<string> {
   }
 }
 
-/** The station's answer to a parked work item's resume: its raw document, and whether the claim waits for the hub. */
+/** deferred: the claim waits for the hub. */
 interface ResumeParkedResult {
   name: string;
   raw: RawJSON;
   deferred: boolean;
 }
 
-/** resumeParkedWorkItem: the parked door (parkedDoor), then the station's claim. */
 async function resumeParkedWorkItem(ctx: AnswerCtx, id: string, name: string, acceptLostWork: boolean): Promise<ResumeParkedResult> {
   await parkedDoor(ctx, id, name, acceptLostWork);
   const raw = await ctx.station(socket.postJobsClaim, { params: { wi: id }, body: withOrigin({ resume: true }, ctx.identity.user) });
   return { name, raw, deferred: objectOf(raw)?.deferred === true };
 }
 
-/**
- * parkedDoor: the hub's resume-parked door (to ready) with the human's own key (reporter / maintainer / admin is
- * checked against the caller). With acceptLostWork a parked seal the hub's answer still carries is an error.
- */
+/** The human's own key: the hub checks for reporter, maintainer or admin. With acceptLostWork a parked seal still in the answer is an error. */
 async function parkedDoor(ctx: Pick<AnswerCtx, 'hub'>, id: string, name: string, acceptLostWork: boolean): Promise<void> {
   const door = await ctx.hub.resumeParkedWorkItem(id, acceptLostWork ? { to: wistatus.StatusReady, accept_lost_work: true } : { to: wistatus.StatusReady });
   if (!acceptLostWork) return;

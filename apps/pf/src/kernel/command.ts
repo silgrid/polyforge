@@ -1,20 +1,12 @@
-// command.ts — the `pf <verb>` table (Go:
-// internal/polyforge/cli/cli.go Command, commands, help groups, printUsage,
-// printCommandUsage, printExtensions).
-//
-// The kernel owns each verb's row: name, help group, summary and whether
-// it loads the config itself (NoConfigLoad) — what `pf help`, the step and
-// task refusals and the config pre-load need before the verb runs. The
-// verb's own module supplies the rest (its Verb: usage, flags, run) and is
-// loaded only when that verb runs: src/verbs/<dir>/index.ts exports
-// `verbs: Record<string, Verb>` keyed by verb name.
+// The `pf <verb>` table. A row holds what `pf help`, the step and task refusals and the config pre-load need before the
+// verb runs; the rest is in src/verbs/<dir>/index.ts (`verbs`, keyed by verb name), loaded only when that verb runs.
 
 import type { CliContext } from './context.ts';
 import { type FlagSet, type Writer } from './flag.ts';
 import { diagnosticString } from '@polyforge/kernel';
 import { verbModules } from './verbs-index.ts';
 
-/** Help groups (Go: Command.Group), in print order; '' = dispatchable but not listed. */
+/** Help groups, in print order; '' = dispatchable but not listed. */
 export type Group = 'data' | 'exec' | 'mgmt' | 'diag' | 'process' | '';
 export const GroupData: Group = 'data';
 export const GroupExec: Group = 'exec';
@@ -22,37 +14,27 @@ export const GroupMgmt: Group = 'mgmt';
 export const GroupDiag: Group = 'diag';
 export const GroupProcess: Group = 'process';
 
-/** What a verb module supplies for one verb (Go: Command.Usage, Setup, Run). */
 export interface Verb {
-  /** `pf help <verb>`'s usage text (Go: Command.Usage) */
   usage: string;
-  /** defines the verb's own flags on its set "pf <verb>" (Go: Setup); a set left without flags hands the tail over verbatim */
+  /** A set left without flags hands the tail over verbatim. */
   setup(fs: FlagSet): void;
   /**
-   * The verb (Go: Run): pos are the positionals parseCommandArgs left.
-   * Parse → op (OpContext from cli.opContext()) → render. A throw is
-   * rendered by the kernel: a PfError as "pf: CODE: detail" (the envelope
-   * under --json), exit 2 for a 5xx code, else 1; any other Error as
-   * "pf: <message>", exit 1.
+   * pos are the positionals parseCommandArgs left. The kernel renders a throw: a PfError as "pf: CODE: detail" (the
+   * envelope under --json), exit 2 for a 5xx code, else 1; any other Error as "pf: <message>", exit 1.
    */
   run(cli: CliContext, fs: FlagSet, pos: string[]): Promise<void>;
 }
 
-/** One row of the verb table. */
 export interface Command {
   name: string;
   group: Group;
   summary: string;
-  /** the verb loads its config itself (Go: NoConfigLoad): Run skips the shared pre-load */
+  /** the verb loads its config itself: run skips the shared pre-load */
   noConfigLoad: boolean;
-  /** loads the verb's module and answers its Verb */
   load(): Promise<Verb>;
 }
 
-/**
- * ExitStatus: a verb that ran a command of its own ends with that command's exit status (what it had to say is
- * already written): run answers the code and renders nothing.
- */
+/** A verb that ran a command of its own ends with that command's exit status: the kernel answers the code and renders nothing. */
 export class ExitStatus extends Error {
   readonly code: number;
   constructor(code: number) {
@@ -61,7 +43,6 @@ export class ExitStatus extends Error {
   }
 }
 
-/** Thrown by Command.load when the verb's module is not in this build (a lane not landed yet). */
 export class VerbMissingError extends Error {
   constructor(name: string, options?: ErrorOptions) {
     super(`${name}: not in this build of the TS pf yet`, options);
@@ -69,7 +50,7 @@ export class VerbMissingError extends Error {
   }
 }
 
-/** True when an import failed because the module is not there (not when the module itself threw). */
+/** False when the module itself threw. */
 function moduleMissing(e: unknown, dir: string): boolean {
   const err = e as { code?: string; message?: string };
   if (err?.code === 'ERR_MODULE_NOT_FOUND') return String(err.message ?? '').includes(`/verbs/${dir}/`);
@@ -77,7 +58,6 @@ function moduleMissing(e: unknown, dir: string): boolean {
   return /not found in bundle/i.test(String(err?.message ?? '')) && String(err.message).includes(`/verbs/${dir}/`);
 }
 
-/** Loads a verb from its lane's module, src/verbs/<dir>/index.ts (`verbs[name]`). */
 async function loadVerb(dir: string, name: string): Promise<Verb> {
   let m: { verbs?: Record<string, Verb> };
   try {
@@ -94,12 +74,10 @@ async function loadVerb(dir: string, name: string): Promise<Verb> {
   return v;
 }
 
-/** A row whose Verb lives in src/verbs/<dir>. */
 function row(name: string, group: Group, dir: string, summary: string, noConfigLoad = false): Command {
   return { name, group, summary, noConfigLoad, load: () => loadVerb(dir, name) };
 }
 
-/** A row whose Verb is the kernel's own. */
 function own(name: string, group: Group, summary: string, noConfigLoad: boolean, verb: () => Promise<Verb>): Command {
   return { name, group, summary, noConfigLoad, load: verb };
 }
@@ -132,12 +110,11 @@ export const commands: readonly Command[] = [
   own('aihub', GroupProcess, 'Run the aihub server on the service host (main.go intercepts `pf aihub` before CLI dispatch; this verb serves `pf help aihub` only)', false, async () => (await import('./aihub.ts')).aihubVerb),
 ];
 
-/** cli.go lookupCommand. */
 export function lookupCommand(name: string, table: readonly Command[] = commands): Command | undefined {
   return table.find((c) => c.name === name);
 }
 
-/** Help groups, in print order (cli.go helpGroups). */
+/** In print order. */
 const helpGroups: readonly { id: Group; title: string }[] = [
   { id: GroupData, title: "Data-plane verbs (via the daemon to the Cell's aihub):" },
   { id: GroupExec, title: 'Execution-plane verbs (local daemon UDS face):' },
@@ -146,10 +123,8 @@ const helpGroups: readonly { id: Group; title: string }[] = [
   { id: GroupProcess, title: 'Process:' },
 ];
 
-/** Go's fmt "%-14s": pad to 14 runes. */
 const pad14 = (s: string): string => s + ' '.repeat(Math.max(0, 14 - [...s].length));
 
-/** cli.go printUsage: the grouped verb list, the topics and the global flags. */
 export function printUsage(w: Writer, table: readonly Command[] = commands): void {
   let b = 'pf — polyforge client CLI\n\n';
   for (const g of helpGroups) {
@@ -169,7 +144,6 @@ export function printUsage(w: Writer, table: readonly Command[] = commands): voi
   w.write(b);
 }
 
-/** cli.go printCommandUsage: "usage: <Usage>\n\n<Summary>\n"; an unknown verb is "pf: unknown command %q", 2. */
 export async function printCommandUsage(w: Writer, name: string, table: readonly Command[] = commands): Promise<number> {
   const cmd = lookupCommand(name, table);
   if (!cmd) {
@@ -181,13 +155,12 @@ export async function printCommandUsage(w: Writer, name: string, table: readonly
   return 0;
 }
 
-/** The one help topic: `pf help extensions`. */
 export const helpTopicExtensions = 'extensions';
 
-/** The hint naming where the extension points' shapes are documented (doctor's config failure details carry it). */
+/** Doctor's config failure details carry it. */
 export const extensionsPointer = 'shapes: docs/extending.md (pf help extensions)';
 
-/** cli.go extensionPoints: one line per user extension point, naming its docs/extending.md subsection. */
+/** Each names its subsection of docs/extending.md. */
 const extensionPoints: readonly [string, string][] = [
   ['repos/<repo>/AGENTS.md (else CLAUDE.md)', 'Per-repo rules'],
   ['docs/agents/ area notes', 'Area notes'],
@@ -201,7 +174,6 @@ const extensionPoints: readonly [string, string][] = [
   ['custom-workflows/<lane>/LANE.md, steps/<id>.md', 'Custom workflow bundles'],
 ];
 
-/** cli.go printExtensions. */
 export function printExtensions(w: Writer): void {
   let b = 'Extension points — each documented in one docs/extending.md subsection:\n';
   for (const [what, section] of extensionPoints) b += `  ${what + ' '.repeat(Math.max(0, 54 - [...what].length))} docs/extending.md › ${section}\n`;

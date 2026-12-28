@@ -5,7 +5,6 @@ import { diagnosticString } from '@polyforge/kernel';
 import { parseCommandArgs, subFlags } from '../../kernel/flag.ts';
 import { printJSON } from '../../render/index.ts';
 
-/** The human list: each work item, then its notes (id, kind, state, title). */
 function renderList(cli: CliContext, l: api.RunNotesList): void {
   const notes = l.notes ?? [];
   if (notes.length === 0) {
@@ -39,7 +38,6 @@ async function runList(cli: CliContext, args: string[]): Promise<void> {
   renderList(cli, l);
 }
 
-/** `pf file note list`. */
 export async function runNote(cli: CliContext, args: string[]): Promise<void> {
   const [sub, ...rest] = args;
   if (sub === 'list') return runList(cli, rest);
