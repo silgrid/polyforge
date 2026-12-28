@@ -7,12 +7,6 @@ import type { ChainCertificate } from './host-trust.ts';
 
 export type ProxyMode = 'system' | 'direct';
 
-export function isTailnetOrigin(origin: string): boolean {
-  if (!origin.startsWith('https://')) return false;
-  try { return new URL(origin).hostname.endsWith('.ts.net'); }
-  catch { return false; }
-}
-
 export type PartitionSession = {
   setProxy(config: { mode: ProxyMode }): Promise<void>;
   setCertificateVerifyProc(proc: ((request: { hostname: string; certificate: ChainCertificate },

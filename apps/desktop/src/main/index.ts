@@ -36,7 +36,7 @@ import { darwinLocalHost } from './darwin-host-app.ts';
 import { readNativeHostCatalogue } from './native-host-catalogue.ts';
 import { signInLocalHost } from './local-auth.ts';
 import { createStage } from './host-stage.ts';
-import { HostPartitions, isTailnetOrigin } from './host-proxy.ts';
+import { HostPartitions } from './host-proxy.ts';
 import type { ProxyMode } from './host-proxy.ts';
 import { certSha256 } from './host-trust.ts';
 import { probeServerCertificate } from './certificate-probe.ts';
@@ -310,8 +310,6 @@ function workstationRows(viewer?: WorkstationId): ClientWorkstation[] {
       ...(saved?.reason && { offlineReason: saved.reason }),
       ...(cert && { certificate: cert }),
       proxy: row.proxy ?? 'system',
-      // A host on a tailnet: this app has no node that reaches it, so the row only offers its removal.
-      ...(isTailnetOrigin(row.origin) && { legacy: true as const }),
     });
   }
   return rows;

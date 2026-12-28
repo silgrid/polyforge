@@ -58,7 +58,7 @@ function updateButtons() {
   const snapshot = actions.getSnapshot();
   for (const button of document.querySelectorAll<HTMLButtonElement>('button[data-action-key]')) {
     const mine = snapshot.busy && snapshot.active === button.dataset.actionKey;
-    button.disabled = busy || button.dataset.baseDisabled === 'true' || button.dataset.inert === 'true' ||
+    button.disabled = busy || button.dataset.baseDisabled === 'true' ||
       (button.dataset.local === 'true' && localOpBusy()) || snapshot.busy;
     if (mine) { button.dataset.busy = 'true'; button.setAttribute('aria-busy', 'true'); }
     else { delete button.dataset.busy; button.removeAttribute('aria-busy'); }
@@ -94,7 +94,7 @@ function badge(row: LauncherWorkstation) {
 }
 
 function offlineText(row: LauncherWorkstation) {
-  if (row.local || row.legacy) return '';
+  if (row.local) return '';
   if (row.status === 'host-mismatch') return copy.offline['host-mismatch'];
   if (row.status !== 'offline' && row.offlineReason !== 'https-required') return '';
   const reason = row.offlineReason;
@@ -128,10 +128,6 @@ function repairsFor(row: LauncherWorkstation): Repair[] {
   if (reason === 'https-required') return [check, edit];
   return [check, reconnect, manage];
 }
-
-// A saved tailnet host this app cannot reach.
-const legacyMark = '旧版主机，需要迁移';
-const legacyRemove = '删除此条目';
 
 function localOpText(): string {
   const view = localOp!;
@@ -238,7 +234,7 @@ function renderHosts() {
       const state = Object.assign(document.createElement('span'), { className: `badge ${row.localPhase === 'unfinished' ? 'unfinished' : row.status}`, id: `host-status-${row.id}`, textContent: text });
       described.push(state.id);
       if (reasonText) {
-        const tools = Object.assign(document.createElement('span'), { className: 'legacy-tools host-tools' });
+        const tools = Object.assign(document.createElement('span'), { className: 'host-tools' });
         if (text) tools.append(state);
         for (const repair of repairsFor(row)) {
           const actionButton = Object.assign(document.createElement('button'), { type: 'button', className: 'host-remove', textContent: repair.label });
@@ -261,60 +257,47 @@ function renderHosts() {
     }
     const log = row.local ? localOp?.log ?? openLog : undefined;
     if (log) item.append(logBlock(log));
-    if (row.legacy) {
-      // A tailnet host cannot be opened: the name is inert, and the badge column offers only its removal.
-      button.dataset.inert = 'true';
-      const tools = Object.assign(document.createElement('span'), { className: 'legacy-tools' });
-      const mark = Object.assign(document.createElement('span'), { className: 'badge', id: `host-status-${row.id}`, textContent: legacyMark });
-      const remove = Object.assign(document.createElement('button'), { type: 'button', className: 'host-remove', textContent: legacyRemove });
-      remove.dataset.actionKey = `remove:${row.id}`;
-      remove.addEventListener('click', () => { void removeRow(row); });
-      tools.append(mark, remove);
-      described.push(mark.id);
-      item.append(tools);
-    } else {
-      if (!row.local) {
-        const more = Object.assign(document.createElement('button'), { type: 'button', className: 'host-more', textContent: '⋯' });
-        more.setAttribute('aria-label', copy.rowMenu.more(row.name));
-        more.setAttribute('aria-haspopup', 'menu');
-        more.setAttribute('aria-expanded', openMenu === row.id ? 'true' : 'false');
-        more.addEventListener('click', event => {
-          event.stopPropagation();
-          openMenu = openMenu === row.id ? undefined : row.id;
-          renderHosts();
-        });
-        item.append(more);
-        if (openMenu === row.id) {
-          const menu = Object.assign(document.createElement('div'), { className: 'host-menu' });
-          menu.setAttribute('role', 'menu');
-          menu.setAttribute('aria-label', copy.rowMenu.more(row.name));
-          const entries: { id: string; label: string; run(trigger: HTMLButtonElement): Promise<void> | void }[] = [
-            { id: 'check', label: copy.offline.check, run: trigger => checkHost(row, trigger) },
-            { id: 'edit', label: copy.rowMenu.edit, run: () => { openEditDialog(row); } },
-            { id: 'repin', label: copy.rowMenu.repin, run: trigger => repinRow(row, trigger) },
-            { id: 'manage', label: copy.rowMenu.manage, run: trigger => manageHost(row, trigger) },
-            { id: 'remove', label: copy.rowMenu.remove, run: () => removeRow(row) },
-          ];
-          for (const entry of entries) {
-            const choice = Object.assign(document.createElement('button'), { type: 'button', className: 'host-menu-item', textContent: entry.label });
-            choice.setAttribute('role', 'menuitem');
-            choice.dataset.actionKey = `${entry.id}:${row.id}`;
-            choice.addEventListener('click', event => {
-              event.stopPropagation();
-              openMenu = undefined;
-              renderHosts();
-              void entry.run(more);
-            });
-            menu.append(choice);
-          }
-          item.append(menu);
+    if (!row.local) {
+      const more = Object.assign(document.createElement('button'), { type: 'button', className: 'host-more', textContent: '⋯' });
+      more.setAttribute('aria-label', copy.rowMenu.more(row.name));
+      more.setAttribute('aria-haspopup', 'menu');
+      more.setAttribute('aria-expanded', openMenu === row.id ? 'true' : 'false');
+      more.addEventListener('click', event => {
+        event.stopPropagation();
+        openMenu = openMenu === row.id ? undefined : row.id;
+        renderHosts();
+      });
+      item.append(more);
+      if (openMenu === row.id) {
+        const menu = Object.assign(document.createElement('div'), { className: 'host-menu' });
+        menu.setAttribute('role', 'menu');
+        menu.setAttribute('aria-label', copy.rowMenu.more(row.name));
+        const entries: { id: string; label: string; run(trigger: HTMLButtonElement): Promise<void> | void }[] = [
+          { id: 'check', label: copy.offline.check, run: trigger => checkHost(row, trigger) },
+          { id: 'edit', label: copy.rowMenu.edit, run: () => { openEditDialog(row); } },
+          { id: 'repin', label: copy.rowMenu.repin, run: trigger => repinRow(row, trigger) },
+          { id: 'manage', label: copy.rowMenu.manage, run: trigger => manageHost(row, trigger) },
+          { id: 'remove', label: copy.rowMenu.remove, run: () => removeRow(row) },
+        ];
+        for (const entry of entries) {
+          const choice = Object.assign(document.createElement('button'), { type: 'button', className: 'host-menu-item', textContent: entry.label });
+          choice.setAttribute('role', 'menuitem');
+          choice.dataset.actionKey = `${entry.id}:${row.id}`;
+          choice.addEventListener('click', event => {
+            event.stopPropagation();
+            openMenu = undefined;
+            renderHosts();
+            void entry.run(more);
+          });
+          menu.append(choice);
         }
+        item.append(menu);
       }
-      if (row.local && row.localPhase !== 'running') {
-        button.addEventListener('click', () => { void localAction(row); });
-      } else {
-        button.addEventListener('click', () => { void open(row); });
-      }
+    }
+    if (row.local && row.localPhase !== 'running') {
+      button.addEventListener('click', () => { void localAction(row); });
+    } else {
+      button.addEventListener('click', () => { void open(row); });
     }
     button.setAttribute('aria-describedby', described.filter(Boolean).join(' '));
     return item;
@@ -440,7 +423,7 @@ async function checkHost(row: LauncherWorkstation, trigger: HTMLButtonElement) {
 
 /** The main process asks first. */
 async function removeRow(row: LauncherWorkstation) {
-  await runAction(`remove:${row.id}`, row.legacy ? undefined : copy.launcher.removing(row.name), async () => {
+  await runAction(`remove:${row.id}`, copy.launcher.removing(row.name), async () => {
     try {
       const result = await window.polyforgeLauncher.removeWorkstation(row.id);
       showStatus(result.ok ? '' : result.message);

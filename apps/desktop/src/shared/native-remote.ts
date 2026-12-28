@@ -311,7 +311,6 @@ function releaseSource(meta: unknown): ReleaseSource | undefined {
 
 const ownerStat = `[ -e "$1" ] || exit 44
 stat -c %u -- "$1"`;
-const legacyUnits = ['test', '-e', '/etc/systemd/system/polyforge-station.service', '-o', '-e', '/etc/systemd/system/polyforge-aihub.service'];
 const toolsScript = 'for tool in curl tar sha256sum setsid nohup flock openssl; do command -v "$tool" >/dev/null || exit 1; done';
 const ownerCopy = { pass: '主机文件归属正确。', fail: '主机由其他账户安装，无法确认归属。' };
 type Probe = Awaited<ReturnType<NativeDeps['exec']>>;
@@ -457,15 +456,8 @@ export class NativeRemote {
           ordinary ? '请在账户主目录和 /var/lib 所在磁盘各预留至少 1 GiB。' : '请在 /opt 和 /var/lib 所在磁盘各预留至少 1 GiB。');
       }),
     ]);
-    let owner: boolean | undefined;
-    await Promise.all([
-      on(this.deps.exec(legacyUnits, null), legacy =>
-        check('legacy-units', legacy.code === 1, '没有旧的 systemd 单元。', '发现旧的 systemd 单元，请先移除后重试。')),
-      on(this.ownsHost(this.hostDir, ordinary?.uid ?? '0'), value => {
-        owner = value;
-        check('owner', value, ownerCopy.pass, ownerCopy.fail);
-      }),
-    ]);
+    const owner = await this.ownsHost(this.hostDir, ordinary?.uid ?? '0');
+    check('owner', owner, ownerCopy.pass, ownerCopy.fail);
     const current = (ordinary ? owner : root) ? await this.currentVersion() : undefined;
     const usable = platform !== undefined && (root || ordinary !== undefined);
     const channel = usable ? await this.deps.catalogue(platform!).catch(() => undefined) : null;

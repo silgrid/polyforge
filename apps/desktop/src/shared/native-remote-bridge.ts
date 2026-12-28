@@ -10,8 +10,8 @@ export const NATIVE_REMOTE_IPC = {
 } as const;
 /** 固定顺序，含条件项；account/root 二者只出现其一，位置相同。 */
 export const NATIVE_CHECK_ORDER: Readonly<Record<NativeCheckMode, readonly string[]>> = {
-  install: ['linux', 'account', 'root', 'glibc', 'tools', 'git', 'owner', 'legacy-units',
-    'other-pf-daemon', 'ports', 'disk', 'channel', 'root-install'],
+  install: ['linux', 'account', 'root', 'glibc', 'tools', 'git', 'owner', 'other-pf-daemon',
+    'ports', 'disk', 'channel', 'root-install'],
   connect: ['linux', 'account', 'root', 'owner', 'host-files', 'root-install'],
 };
 

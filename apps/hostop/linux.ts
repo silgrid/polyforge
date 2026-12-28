@@ -14,8 +14,6 @@ import { configFile } from '@polyforge/settings';
 import { createSupervisedServices, stationIssueFromLog, systemPath, versionName, type SupervisedServices } from './supervisor.ts';
 
 export { versionName };
-export const legacyUnitDir = '/etc/systemd/system';
-export const legacyUnits = ['polyforge-station.service', 'polyforge-aihub.service'] as const;
 // An external address: a lowercase DNS name or an IPv4 literal, an optional port, never IPv6.
 export const addressShape = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?::\d{1,5})?$/i;
 
@@ -172,8 +170,6 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
   const stationSecure = () => regular(tls.cert) && regular(tls.key);
   const call = (file: string, args: string[], timeout?: number) => cmd(file, args, account.home, timeout);
   const services: SupervisedServices = app ?? createSupervisedServices(account, { install, state, entry });
-  const legacyUnitsPresent = async () => (await call('/bin/sh', ['-c', 'test -e "$1" || test -e "$2"', 'hostop-legacy-units',
-    join(legacyUnitDir, legacyUnits[0]), join(legacyUnitDir, legacyUnits[1])])).code === 0;
   const release = (v: string) => versionName(v) ? join(install, 'releases', v) : denied('hostop-version-invalid');
   // The calls run without the host's env, so the flags name the state directory's config and socket.
   // `pf aihub …` is handed to the AIHub binary by execve before any CLI dispatch, so no CLI flag may precede it.
@@ -250,7 +246,6 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
     now: () => performance.now(), sleep, current,
     async preflight(from, to, rollbackSnapshot) {
       if (current() !== from || (options.kind !== 'install' && (!from || from === to))) denied('hostop-current-mismatch');
-      if (!app && await legacyUnitsPresent()) denied('hostop-legacy-units-present');
       // The certificate the host-files step may sign needs the system's openssl; a missing one fails before anything changes.
       if (options.kind === 'install' && options.address !== undefined && !app &&
         (await call('openssl', ['version'])).code) denied('hostop-openssl-missing');
@@ -365,7 +360,6 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
     async hubReady() { const r = await localProbe(hostConfig().aihubPort, '/api/v1/me'); return r?.status === 401 && obj(r.body).code === 'AUTH-401'; },
     async readdressApply(given: string, rotateCert: boolean) {
       if (!addressShape.test(given)) denied('hostop-address-invalid');
-      if (!app && await legacyUnitsPresent()) denied('hostop-legacy-units-present');
       const config = hostConfig();
       // The Mac host answers on its tailnet name through Serve, without a port; a remote host's station serves
       // exactly the configured port, so a bare address takes it and a different one is not this host's.

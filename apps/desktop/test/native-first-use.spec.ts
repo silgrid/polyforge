@@ -157,7 +157,6 @@ test('a failed check lists each fix, keeps 安装 gray with its reason, and gray
       ? { checks: [
         { id: 'linux', status: 'pass', message: 'Linux amd64 已支持。' },
         { id: 'tools', status: 'fail', message: '请安装 curl、tar、sha256sum、setsid、nohup、flock 和 openssl。' },
-        { id: 'legacy-units', status: 'fail', message: '发现旧的 systemd 单元，请先移除后重试。' },
         { id: 'ports', status: 'fail', message: '端口 8443 被 caddy 占用。' }], versions: [], port: 8443 }
       : { ...passed, versions: [
         { ...passed.versions[0], incompatible: '低于本应用需要的最低主机版本 0.3.0-rc.5，暂不能安装' },
@@ -167,12 +166,6 @@ test('a failed check lists each fix, keeps 安装 gray with its reason, and gray
   const dialog = await openWizard(page);
   await expect(dialog.getByText('端口 8443 被 caddy 占用。')).toBeVisible();
   await expect(dialog.getByText('apt-get install -y curl tar coreutils util-linux openssl')).toBeVisible();
-  const legacyFix = dialog.locator('pre[aria-label="发现旧的 systemd 单元，请先移除后重试。"]');
-  expect(await legacyFix.textContent()).toBe([
-    'systemctl disable --now polyforge-station.service polyforge-aihub.service polyforge-tailscale.service',
-    'rm -f /etc/systemd/system/polyforge-station.service /etc/systemd/system/polyforge-aihub.service /etc/systemd/system/polyforge-tailscale.service /etc/sudoers.d/polyforge',
-    'systemctl daemon-reload',
-  ].join('\n'));
   await expect(dialog.locator('.workstation-dialog-steps li[data-error="true"]')).toHaveText(/检查/);
   await expect(dialog.locator('.workstation-dialog-steps li[data-state="done"]')).toHaveText('✓连接');
   await expect(dialog.locator('.workstation-dialog-steps li[data-error="true"] > span')).toHaveText('!');
@@ -319,20 +312,15 @@ test('an interrupted card can abandon its saved record and return to the checks 
   await expect(dialog.getByText('上次操作中断，正在确认版本…')).toHaveCount(0);
 });
 
-test('an ordinary account sees no sudo password field and runs legacy unit cleanup with sudo', async ({ page }) => {
+test('an ordinary account sees no sudo password field', async ({ page }) => {
   await fakeLauncher(page, (_tools, passed) => {
     let checks = 0;
     return { nativeSetup: { action: (_id, input) => ({ ok: true, ...(input.action === 'check' && { check: checks++ === 0
-      ? { checks: [{ id: 'legacy-units', status: 'fail', message: '发现旧的 systemd 单元，请先移除后重试。' }], versions: [], port: 8443 }
+      ? { checks: [{ id: 'ports', status: 'fail', message: '端口 8443 被 caddy 占用。' }], versions: [], port: 8443 }
       : passed }) }) } };
   }, passed);
   const dialog = await openWizard(page, 'installer');
-  await expect(dialog.getByText('发现旧的 systemd 单元，请先移除后重试。')).toBeVisible();
-  const legacyFix = dialog.locator('pre[aria-label="发现旧的 systemd 单元，请先移除后重试。"]');
-  await expect(legacyFix).toContainText(
-    'sudo systemctl disable --now polyforge-station.service polyforge-aihub.service polyforge-tailscale.service');
-  await expect(legacyFix).toContainText(
-    'sudo rm -f /etc/systemd/system/polyforge-station.service /etc/systemd/system/polyforge-aihub.service /etc/systemd/system/polyforge-tailscale.service /etc/sudoers.d/polyforge');
+  await expect(dialog.getByText('端口 8443 被 caddy 占用。')).toBeVisible();
   await expect(dialog.getByLabel(/sudo 密码/)).toHaveCount(0);
   await dialog.getByRole('button', { name: '重新检查' }).click();
   await expect(dialog.getByText('安装工具齐全。')).toBeVisible();
@@ -464,23 +452,6 @@ test('the local row shows the download and the install progress, offers 重试 a
   await page.getByRole('button', { name: '重试' }).click();
   await expect.poll(calls).toContainEqual(['local', 'install']);
   expect(await calls()).toEqual([['local', 'install']]);
-});
-
-test('a saved tailnet row says it needs migrating and offers only its removal', async ({ page }) => {
-  await fakeLauncher(page, () => {
-    const local = { id: 'local', local: true, name: '本机', origin: 'http://127.0.0.1:30143', status: 'online', localPhase: 'running' };
-    const legacy = { id: 'r-0123456789abcdef', local: false, name: '旧容器主机', origin: 'https://box.tail1234.ts.net', status: 'unchecked', legacy: true };
-    let rows: object[] = [local, legacy], push: ((rows: object[]) => void) | undefined;
-    return { onWorkstations: (listener: unknown) => { push = listener as typeof push; }, workstations: () => Promise.resolve(rows),
-      removeWorkstation: () => { rows = [local]; push?.(rows); return { ok: true }; } };
-  });
-  await page.goto(`${launcher.origin}/src/launcher/index.html`);
-  await expect(page.getByText('旧版主机，需要迁移')).toBeVisible();
-  // The name cannot open the host; only the entry itself can be removed.
-  await expect(page.getByRole('button', { name: '旧容器主机', exact: true })).toBeDisabled();
-  await page.getByRole('button', { name: '删除此条目' }).click();
-  await expect(page.getByText('旧版主机，需要迁移')).toHaveCount(0);
-  expect(await launcherCalls(page)).toEqual([['remove', 'r-0123456789abcdef']]);
 });
 
 /** Holds the finished dialog's own closing (a zero timeout) until `closeNow`. */
@@ -656,12 +627,11 @@ test('the wizard moves its bar on click, clears an expired record, and offers ab
 type StreamCheck = { id: string; status: string; message: string };
 type StreamSetup = { mode: 'install' | 'connect'; ids: string[]; checks: StreamCheck[]; failFirst?: string; startFailure?: string;
   incompatible?: boolean; full?: { checks: StreamCheck[] } };
-const streamInstallIds = ['linux', 'root', 'glibc', 'tools', 'git', 'owner', 'legacy-units', 'ports', 'disk'];
+const streamInstallIds = ['linux', 'root', 'glibc', 'tools', 'git', 'owner', 'ports', 'disk'];
 const streamInstallChecks: StreamCheck[] = [
   { id: 'linux', status: 'pass', message: 'Linux amd64 已支持。' }, { id: 'root', status: 'pass', message: 'SSH 已以 root 登录。' },
   { id: 'glibc', status: 'pass', message: 'glibc 满足要求。' }, { id: 'tools', status: 'pass', message: '安装工具齐全。' },
   { id: 'git', status: 'warn', message: '建议安装 Git。' }, { id: 'owner', status: 'pass', message: '主机文件归属正确。' },
-  { id: 'legacy-units', status: 'pass', message: '没有旧的 systemd 单元。' },
   { id: 'other-pf-daemon', status: 'warn', message: '这个账户里另有一个 pf 在运行；新主机使用自己的目录，互不影响。' },
   { id: 'ports', status: 'pass', message: '将使用 8443、8444（AIHub 8420）。' }, { id: 'disk', status: 'pass', message: '安装与状态磁盘各有至少 1 GiB 空间。' }];
 const streamConnectChecks: StreamCheck[] = [
@@ -724,7 +694,7 @@ test('the connect screen shows one connecting line while SSH login is pending', 
 test('login enters the checks screen at once and streams each item as it arrives', async ({ page }) => {
   const dialog = await openStreamWizard(page, { mode: 'install', ids: streamInstallIds, checks: streamInstallChecks });
   const rows = dialog.locator('.native-wizard-checks > li');
-  await expect(rows).toHaveCount(9); await expect(rows).toHaveText(Array.from({ length: 9 }, () => '检查中'));
+  await expect(rows).toHaveCount(8); await expect(rows).toHaveText(Array.from({ length: 8 }, () => '检查中'));
   await expect(rows.first()).toHaveAttribute('data-check', 'linux');
   await expect(rows.first()).toHaveAttribute('data-status', 'checking');
   await expect(dialog.getByRole('alert')).toHaveCount(0);
@@ -735,13 +705,13 @@ test('login enters the checks screen at once and streams each item as it arrives
   await expect(rows.first()).toHaveAttribute('data-status', 'pass'); await expect(rows.first()).toContainText('Linux amd64 已支持。');
   await expect(rows.nth(1)).toHaveAttribute('data-status', 'checking');
   await emitCheck(page, 'other-pf-daemon', 'warn', '这个账户里另有一个 pf 在运行；新主机使用自己的目录，互不影响。');
-  await expect(rows).toHaveCount(10);
+  await expect(rows).toHaveCount(9);
   expect(await rows.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-check')))).toEqual([
-    'linux', 'root', 'glibc', 'tools', 'git', 'owner', 'legacy-units', 'other-pf-daemon', 'ports', 'disk']);
+    'linux', 'root', 'glibc', 'tools', 'git', 'owner', 'other-pf-daemon', 'ports', 'disk']);
   await expect(dialog.locator('li[data-check="other-pf-daemon"]')).toHaveAttribute('data-status', 'warn');
   await tell(page, 'releaseCheck');
   await expect(dialog.getByRole('button', { name: '安装', exact: true })).toBeEnabled();
-  await expect(dialog.getByText('对外访问')).toBeVisible(); await expect(rows).toHaveCount(10);
+  await expect(dialog.getByText('对外访问')).toBeVisible(); await expect(rows).toHaveCount(9);
   await expect(dialog.locator('li[data-check="tools"]')).toHaveAttribute('data-status', 'pass');
   // A line from the finished run arrives after its reply.
   await emitCheck(page, 'tools', 'fail', '迟到的失败');
@@ -752,7 +722,7 @@ test('a failed check keeps finished rows, marks pending rows unfinished, and rec
   const checks = streamInstallChecks.filter(row => row.id !== 'other-pf-daemon');
   const dialog = await openStreamWizard(page, { mode: 'install', ids: streamInstallIds, checks, failFirst: '检查中断了' });
   const rows = dialog.locator('.native-wizard-checks > li');
-  await expect(rows).toHaveCount(9);
+  await expect(rows).toHaveCount(8);
   await emitCheck(page, 'linux', 'pass', 'Linux amd64 已支持。');
   await emitCheck(page, 'tools', 'fail', '请安装 curl、tar、sha256sum、setsid、nohup、flock 和 openssl。');
   await tell(page, 'releaseCheck', 0);
@@ -760,11 +730,11 @@ test('a failed check keeps finished rows, marks pending rows unfinished, and rec
   await expect(dialog.locator('li[data-check="linux"]')).toHaveAttribute('data-status', 'pass');
   await expect(dialog.locator('li[data-check="tools"]')).toHaveAttribute('data-status', 'fail');
   await expect(dialog.getByText('apt-get install -y curl tar coreutils util-linux openssl')).toBeVisible();
-  await expect(dialog.locator('.native-wizard-checks > li[data-status="unfinished"]')).toHaveCount(7);
+  await expect(dialog.locator('.native-wizard-checks > li[data-status="unfinished"]')).toHaveCount(6);
   await expect(dialog.locator('li[data-check="owner"]')).toContainText('未完成');
   await expect(dialog.getByRole('button', { name: '安装', exact: true })).toHaveCount(0);
   await dialog.getByRole('button', { name: '重新检查' }).click();
-  await expect(rows).toHaveCount(9); await expect(rows).toHaveText(Array.from({ length: 9 }, () => '检查中'));
+  await expect(rows).toHaveCount(8); await expect(rows).toHaveText(Array.from({ length: 8 }, () => '检查中'));
   await expect(dialog.getByText('检查中断了')).toHaveCount(0);
   const runs = (await actions(page, 'check')).map(input => input.run);
   expect(runs).toHaveLength(2); expect(runs[0]).toMatch(/^[a-f0-9]{32}$/); expect(runs[1]).not.toBe(runs[0]);

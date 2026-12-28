@@ -19,6 +19,7 @@ export function envelope(key, payload, { keyId = key.keyId } = {}) {
 export function macPayload(overrides = {}) {
   return { schema: 2, kind: 'mac-app', channel: 'rc', version: '0.3.0-dev.25', published: '2026-12-02T10:20:00Z', arch: 'arm64',
     file: 'Polyforge-0.3.0-dev.25-arm64.zip', size: 344095016, sha256: '86a3fb710a6524bce1191810847b8f22c6513383453fcb957d194b9ace1c593e',
+    dmg: { file: 'Polyforge-0.3.0-dev.25-arm64.dmg', size: 345678901, sha256: 'd3'.repeat(32) },
     baseLevel: 0, minMacOS: '14.0', signing: 'adhoc', ...overrides };
 }
 

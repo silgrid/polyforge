@@ -174,12 +174,12 @@ test('streamed check rows start pending, insert conditional items in fixed order
   assert.deepEqual(withRootInstall.map(row => row.id), ['linux', 'root', 'owner', 'host-files', 'root-install']);
   assert.deepEqual(checkRowsItem(start, 'connect', { id: 'linux', status: 'pass', message: 'Linux 已支持。' })[0],
     { id: 'linux', state: 'pass', message: 'Linux 已支持。' });
-  const installStart = checkRowsStart(['linux', 'account', 'glibc', 'tools', 'git', 'owner', 'legacy-units', 'ports', 'disk']);
+  const installStart = checkRowsStart(['linux', 'account', 'glibc', 'tools', 'git', 'owner', 'ports', 'disk']);
   const withOtherPf = checkRowsItem(installStart, 'install', { id: 'other-pf-daemon', status: 'warn', message: '另一个 pf' });
-  assert.deepEqual(withOtherPf.map(row => row.id), ['linux', 'account', 'glibc', 'tools', 'git', 'owner', 'legacy-units',
+  assert.deepEqual(withOtherPf.map(row => row.id), ['linux', 'account', 'glibc', 'tools', 'git', 'owner',
     'other-pf-daemon', 'ports', 'disk']);
   const withChannel = checkRowsItem(withOtherPf, 'install', { id: 'channel', status: 'warn', message: '频道读取失败' });
-  assert.deepEqual(withChannel.map(row => row.id), ['linux', 'account', 'glibc', 'tools', 'git', 'owner', 'legacy-units',
+  assert.deepEqual(withChannel.map(row => row.id), ['linux', 'account', 'glibc', 'tools', 'git', 'owner',
     'other-pf-daemon', 'ports', 'disk', 'channel']);
   assert.deepEqual(checkRowsAlign([{ id: 'linux', status: 'pass', message: 'Linux 已支持。' },
     { id: 'root-install', status: 'fail', message: 'root 安装' }]), [{ id: 'linux', state: 'pass', message: 'Linux 已支持。' },

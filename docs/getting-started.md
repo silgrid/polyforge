@@ -118,7 +118,7 @@ app's launch page has it too). The dialog opens on its **Over SSH** tab:
    first login.
 2. **Precheck and version** — the flow checks the Linux architecture, the
    account, the tools (`curl`, `tar`, `sha256sum`, `setsid`, `nohup`,
-   `openssl`), the ports and any old systemd units, then lists channel and
+   `openssl`) and the ports, then lists channel and
    development host bundles. Fill in the host's **external address** (an
    IPv4 address or a DNS name) and optionally the page port. No systemd, no
    Docker and no sudo is needed.

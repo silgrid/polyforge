@@ -95,7 +95,6 @@ function host(t, app, cmd, options = {}) {
   const calls = [];
   const run = cmd ?? (async (file, args, cwd, timeout) => {
     calls.push([file, ...args]);
-    if (file === '/bin/sh') return { code: 1, stdout: '', stderr: '' };
     if (file === 'openssl') return command(file, args, cwd, timeout);
     throw new Error(`unexpected command ${file}`);
   });
@@ -147,7 +146,6 @@ test('an address that is not an address is refused, and a failing openssl names 
   const f = host(t);
   await assert.rejects(f.p.readdressApply('bad host', false), /hostop-address-invalid/);
   const failing = host(t, undefined, async file => {
-    if (file === '/bin/sh') return { code: 1, stdout: '', stderr: '' };
     assert.equal(file, 'openssl');
     return { code: 1, stdout: '', stderr: '' };
   });

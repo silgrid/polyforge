@@ -276,10 +276,7 @@ input:focus-visible { outline-offset: -1px; }
 .badge { grid-area: badge; padding: 1px 6px; border-radius: var(--r6); background: var(--sub); color: var(--dim); font-size: 11px; }
 .badge.unfinished { background: var(--amber-bg); color: var(--amber); }
 .badge.offline, .badge.host-mismatch { background: var(--red-bg); color: var(--red); }
-/* An unreachable tailnet row: the name cannot open anything. */
-.host[data-inert] { cursor: default; }
-.host[data-inert]::after { content: none; }
-.legacy-tools { grid-area: badge; display: flex; gap: 6px; align-items: center; position: relative; z-index: 1; }
+.host-tools { grid-area: badge; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; position: relative; z-index: 1; }
 .host-remove { padding: 2px 8px; border: var(--hair) solid var(--line); border-radius: var(--r6); background: none; color: var(--dim); font-size: 11px; }
 .host-remove:hover:not(:disabled) { background: var(--hover); }
 .local-op { grid-area: op; display: flex; gap: 8px; align-items: center; color: var(--muted); font-size: 12px; }
@@ -321,7 +318,6 @@ input:focus-visible { outline-offset: -1px; }
 .host-menu-item { padding: 5px 8px; border: 0; border-radius: var(--r8); background: none; color: var(--text); font-size: 12px; text-align: start; }
 .host-menu-item:hover:not(:disabled) { background: var(--hover); }
 .host-menu-item:disabled { opacity: .55; }
-.host-tools { flex-wrap: wrap; justify-content: flex-end; }
 .local-interrupted { grid-area: op; display: grid; gap: 4px; align-items: start; color: var(--text); font-size: 12px; }
 .local-interrupted-meta { color: var(--muted); }
 .local-op-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }

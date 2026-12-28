@@ -203,7 +203,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const link = useSyncExternalStore(subscribeConnection, connectionSnapshot);
   const checkableRow = (() => {
     const row = hosts?.current ?? hosts?.rows?.find(item => item.origin === origin);
-    return row && !row.local && !row.legacy && !phone && nativeAvailable && nativeRemote ? row : undefined;
+    return row && !row.local && !phone && nativeAvailable && nativeRemote ? row : undefined;
   })();
   const liveCheckRow = hostCheck === undefined ? undefined : hosts?.rows?.find(item => item.id === hostCheck.row.id) ?? hostCheck.row;
   const openHostCheck = (row: ClientWorkstation) => {
@@ -215,7 +215,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     });
   };
   const openNativeManage = async (row: ClientWorkstation) => {
-    if (row.local || row.legacy || !nativeAvailable || !nativeRemote) return openSettings('workstation', { host: row.id });
+    if (row.local || !nativeAvailable || !nativeRemote) return openSettings('workstation', { host: row.id });
     const targets = await remoteInstallBridge()?.targets().catch(() => undefined);
     const target = targets?.[row.id];
     if (target) setNativeManage({ row, target });
