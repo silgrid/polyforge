@@ -1,8 +1,9 @@
 // carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/useThreadScroll.ts, packages/ui/src/session/live/*, packages/ui/src/session/composer-state.ts, packages/ui/src/session/reading-position.ts, packages/ui/src/session/session-panel-props.ts, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/session-view.css, packages/ui/src/kit/session-markdown.css, packages/ui/src/session/session-tools.css
 import { expect, test } from '@playwright/test';
-import type { Locator, Page } from '@playwright/test';
+import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { contrasts } from './contrast.ts';
 import { fontSize, fontWeight, screens } from './screens.ts';
+import { runningList } from './running-popover.ts';
 import { openLookSession, outcomes, scrollThread } from './session-look-fixture.ts';
 import { chooseTheme } from './theme-mist-fixture.ts';
 
@@ -149,4 +150,123 @@ test.describe('the steps and the composer', () => {
     expect(await width(state)).toBeGreaterThan(20);
     expect(await style(state, 'color')).toBe('rgb(36, 91, 206)');
   });
+});
+
+const post = async (request: APIRequestContext, path: string, data: object) =>
+  expect((await request.post(`/__fixture/${path}`, { data: { id: 'seed-pi', ...data } })).ok(), path).toBe(true);
+const looks = (locator: Locator, ...properties: string[]) => locator.evaluate((el, names) =>
+  Object.fromEntries(names.map(name => [name, getComputedStyle(el).getPropertyValue(name)])), properties);
+const boxOf = async (locator: Locator) => (await locator.boundingBox())!;
+const send = async (page: Page, words: string) => {
+  await page.getByRole('textbox', { name: '消息', exact: true }).fill(words);
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(page.locator('.session-state')).toHaveText('运行中');
+};
+const clear = 'rgba(0, 0, 0, 0)';
+
+test('question and approval cards look the same, the answers in rows and the buttons on a line of their own', async ({ page, request }) => {
+  await openLookSession(page, request);
+  await send(page, '准备发布');
+  const card = page.locator('.session-dialog');
+  const button = (name: string) => card.getByRole('button', { name, exact: true });
+  const options = ['开发渠道', '候选渠道', '正式渠道'];
+  const ask = () => post(request, 'dialog', { dialog: { id: 'ask', method: 'select', title: '发到哪个渠道？', options } });
+  const approve = () => post(request, 'dialog', { dialog: { id: 'approve', method: 'confirm', title: 'pi 请求使用 bash', message: 'git push origin main' } });
+  const shell = () => looks(card, 'background-color', 'border-top-color', 'border-top-width', 'border-radius', 'padding', 'box-shadow');
+  const endsAt = async (name: string) => {
+    const [content, last] = [await boxOf(card.locator('.session-dialog-content')), await boxOf(button(name))];
+    expect(Math.abs(content.x + content.width - last.x - last.width), `${name} at the right`).toBeLessThanOrEqual(1);
+    return last;
+  };
+  for (const theme of ['浅色', '深色', '雾青'] as const) {
+    await chooseTheme(page, theme);
+    await ask();
+    await expect(card).toHaveAttribute('data-method', 'select');
+    const question = await shell();
+    const rows = await Promise.all(options.map(name => boxOf(button(name))));
+    for (const [index, row] of rows.entries()) {
+      expect(row.height).toBe(28);
+      expect(row.x).toBe(rows[0]!.x);
+      if (index) expect(row.y).toBe(rows[index - 1]!.y + 28);
+      expect(await looks(button(options[index]!), 'border-top-width', 'text-align', 'background-color')).toEqual({ 'border-top-width': '0px', 'text-align': 'start', 'background-color': clear });
+    }
+    expect(await style(button('取消答复'), 'color')).not.toBe(await style(button('正式渠道'), 'color'));
+    expect((await endsAt('取消答复')).y).toBeGreaterThanOrEqual(rows[2]!.y + 28);
+
+    await approve();
+    await expect(card).toHaveAttribute('data-method', 'confirm');
+    expect(await shell(), theme).toEqual(question);
+    const command = card.getByText('git push origin main', { exact: true });
+    expect(await style(command, 'font-family')).toContain('Mono');
+    const [refuse, allow, shown] = [await boxOf(button('拒绝')), await endsAt('确认'), await boxOf(command)];
+    expect(refuse.y).toBe(allow.y);
+    expect(refuse.x + refuse.width).toBeLessThanOrEqual(allow.x);
+    expect(allow.y).toBeGreaterThanOrEqual(shown.y + shown.height);
+  }
+});
+
+test('menus and popovers look the same: one grey for what is picked, no coloured ground', async ({ page, request }) => {
+  await openLookSession(page, request);
+  const message = thread(page).locator('.session-message').first(), words = message.locator('.session-message-body'), actions = message.locator('.session-message-actions');
+  await message.evaluate(el => el.querySelector('.session-message-actions > time')?.remove());
+  expect(await actions.evaluate(el => el.clientHeight)).toBeGreaterThan(0);
+  expect(Math.abs((await boxOf(message)).height - (await boxOf(words)).height), 'hidden actions take no height').toBeLessThanOrEqual(1);
+
+  const input = page.getByRole('textbox', { name: '消息', exact: true });
+  const menu = page.locator('.composer-menu');
+  const picked = menu.locator('[role="option"][aria-selected="true"]'), other = menu.locator('[role="option"][aria-selected="false"]').first();
+  const seen = async (key: string) => {
+    await input.fill('');
+    await input.pressSequentially(key);
+    await expect(other).toBeVisible();
+    const row = (option: Locator) => looks(option, 'height', 'border-top-width', 'border-radius', 'background-color', 'padding');
+    return { frame: await looks(menu, 'border-radius', 'border-top-width', 'border-top-color', 'background-color', 'box-shadow'),
+      head: await style(menu.locator('.composer-menu-head'), 'border-bottom-width'), picked: await row(picked), other: await row(other),
+      name: await style(picked.locator('.composer-menu-name').first(), 'color') };
+  };
+  const slash = await seen('/');
+  expect(slash.frame['border-radius']).toBe('16px');
+  expect(slash.head).toBe('0px');
+  expect(slash.picked).toMatchObject({ height: '30px', 'border-top-width': '0px' });
+  expect(slash.other['background-color']).toBe(clear);
+  expect(await seen('@s')).toEqual(slash);
+  await input.fill('');
+
+  await page.locator('.session-context-meter').click();
+  const [usage, meter] = [await boxOf(page.locator('.session-context-detail')), await boxOf(page.locator('.session-context-meter'))];
+  expect(Math.abs(usage.x + usage.width - meter.x - meter.width)).toBeLessThanOrEqual(1);
+  expect(meter.y - usage.y - usage.height).toBeGreaterThanOrEqual(0);
+  expect(meter.y - usage.y - usage.height).toBeLessThanOrEqual(6.5);
+  await page.keyboard.press('Escape');
+
+  await send(page, '跑一下检查');
+  await input.fill('顺便看一下日志');
+  const [steer, queue] = ['引导', '排队'].map(name => page.getByRole('button', { name, exact: true }));
+  expect(await looks(steer!, 'background-color', 'border-top-color', 'border-top-width', 'height', 'color')).toEqual(await looks(queue!, 'background-color', 'border-top-color', 'border-top-width', 'height', 'color'));
+
+  const task = { taskId: 'gate', kind: 'bash', label: 'npm run gate', status: 'running', startedAt: Date.now() - 5_000, detail: 'output' };
+  await post(request, 'background', { task, log: '构建通过\n' });
+  await post(request, 'background', { task: { taskId: 'helper', kind: 'agent', label: '核对文档', status: 'running', startedAt: Date.now() - 5_000, detail: 'transcript' } });
+  const grounds = (root: Locator) => root.evaluate(el => {
+    const probe = Object.assign(document.createElement('i'), { style: 'background: var(--hover)' });
+    el.append(probe);
+    const hover = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    const all = [...el.querySelectorAll<HTMLElement>('*')].filter(node => !node.closest('svg')).map(node => getComputedStyle(node).backgroundColor);
+    return { all: [...new Set(all)].sort(), allowed: [clearGround(), hover].sort() };
+    function clearGround() { return 'rgba(0, 0, 0, 0)'; }
+  });
+  for (const [row, dialog] of [[/npm run gate/, '后台任务详情'], [/核对文档/, '子 Agent 详情']] as const) {
+    const list = await runningList(page);
+    await page.mouse.move(5, 5);
+    const listed = await grounds(list);
+    expect(listed.all).toEqual(listed.allowed);
+    await list.getByRole('button', { name: row }).click();
+    const head = page.getByRole('dialog', { name: dialog }).locator('.session-running-detail-head');
+    await expect(head).toBeVisible();
+    await page.mouse.move(5, 5);
+    const { all, allowed } = await grounds(head);
+    for (const ground of all) expect([...allowed, await style(page.locator('.session-view').first(), 'background-color')]).toContain(ground);
+    await page.keyboard.press('Escape');
+  }
 });

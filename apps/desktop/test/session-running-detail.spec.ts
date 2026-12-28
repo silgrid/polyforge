@@ -49,14 +49,14 @@ async function card(request: APIRequestContext, n: number, toolName: string, arg
     result: { content: [{ type: 'text', text: 'started in the background' }] } })).ok()).toBe(true);
 }
 
-const colour = (locator: Locator, token: string) => locator.evaluate((node, name) => {
+const colour = (locator: Locator, token: string, property: 'color' | 'backgroundColor' = 'color') => locator.evaluate((node, [name, property]) => {
   const probe = document.createElement('span');
   probe.style.color = `var(${name})`;
-  node.closest('.session-view')!.append(probe);
+  node.parentElement!.append(probe);
   const expected = getComputedStyle(probe).color;
   probe.remove();
-  return { actual: getComputedStyle(node).color, expected };
-}, token);
+  return { actual: getComputedStyle(node)[property], expected };
+}, [token, property] as const);
 
 const logLines = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, at) => `line ${from + at} 构建输出 ${'x'.repeat(20)}\n`).join('');
 
@@ -64,7 +64,7 @@ test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
 });
 
-test('Pi background work lists with the sub-agents first in violet and the tasks after in teal with their badge; a reload rebuilds it', async ({ page, request }) => {
+test('Pi background work lists with the sub-agents first with a violet icon and the tasks after with a teal one, on no colour; a reload rebuilds it', async ({ page, request }) => {
   await openRunning(page);
   const now = Date.now();
   const live = { toolCallId: 'agent-live', toolName: 'Agent', toolKey: key(1) };
@@ -86,9 +86,10 @@ test('Pi background work lists with the sub-agents first in violet and the tasks
   await expect(items.nth(1).getByRole('button')).toHaveAttribute('title', /查看详情$/);
 
   const tones = async () => ({
-    agent: await colour(items.nth(1).locator('.session-running-state'), '--session-agent'),
-    task: await colour(items.nth(2).locator('.session-running-state'), '--session-task'),
-    badge: await colour(items.nth(2).locator('.session-running-kind'), '--session-task'),
+    agent: await colour(items.nth(1).locator('.session-icon'), '--session-agent'),
+    task: await colour(items.nth(2).locator('.session-icon'), '--session-task'),
+    state: await colour(items.nth(2).locator('.session-running-state'), '--muted'),
+    badge: await colour(items.nth(2).locator('.session-running-kind'), '--hover', 'backgroundColor'),
   });
   const light = await tones();
   for (const tone of Object.values(light)) expect(tone.actual).toBe(tone.expected);

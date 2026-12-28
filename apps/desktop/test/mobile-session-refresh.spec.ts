@@ -69,7 +69,7 @@ async function expectNoteTakesRoom(page: Page) {
   const box = await footGeometry(page);
   expect(box.noteHeight, 'the note has height').toBeGreaterThan(0);
   expect(box.bottom, 'the thread ends above the note').toBeLessThanOrEqual(box.noteTop + 1);
-  expect(Math.abs(box.bottom - box.noteTop), 'the thread gives up the note\'s height').toBeLessThanOrEqual(1);
+  expect(Math.abs(box.bottom - (box.noteTop - 10)), 'the thread gives up the note\'s height').toBeLessThanOrEqual(1);
   expect(box.lastBottom, 'the last row clears the note').toBeLessThanOrEqual(box.noteTop + 1);
   expect(box.under, 'the thread stays at its bottom').toBeLessThanOrEqual(1);
   return box;
@@ -503,5 +503,50 @@ test('the 连接中… note comes once and goes once as a reader scrolls through
     expect(up.at(-1), 'far up it does not').toBe(false);
     expect(changes(down), 'on the way down the note comes once').toBe(1);
     expect(changes(up), 'on the way up the note goes once').toBe(1);
+  } finally { release.resolve(); }
+});
+
+test('正在刷新…: its bar sits close over the row below, and moves nothing else @phone-390-only', async ({ page, request }) => {
+  await page.setViewportSize({ width: 411, height: 800 });
+  await fixture(request, 'reset', {});
+  await longHistory(request);
+  await signIn(page);
+  await page.getByRole('button', { name: '会话导航', exact: true }).click();
+  await page.getByRole('complementary', { name: '会话导航' }).getByTitle('Pi 历史', { exact: true }).click();
+  await expect(thread(page).getByText('长对话第 19 答')).toBeVisible();
+  await fixture(request, 'background', { id: 'seed-pi', task: { taskId: 'build', kind: 'bash', label: 'npm test', status: 'running', startedAt: Date.now(), detail: 'output' } });
+  await expect(page.locator('.session-background')).toBeVisible();
+  const release = Promise.withResolvers<void>();
+  await page.route(/\/api\/(stream\/[\w-]+\/(close|watch)$|sessions\/seed-pi\?)/, async route => {
+    await release.promise;
+    await route.continue();
+  });
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await pullUp(page, cdp, 120);
+    await expect(indicator(page)).toHaveText('正在刷新…');
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme);
+      const look = await page.evaluate(() => {
+        const list = document.querySelector<HTMLElement>('.session-thread')!, note = document.querySelector<HTMLElement>('.shell-pull[data-edge="bottom"]')!;
+        const at = (node: Element | null) => node!.getBoundingClientRect();
+        const measure = () => ({ height: list.clientHeight, scroll: list.scrollTop, row: at(document.querySelector('.session-meta')).top, bar: at(note.querySelector('.shell-pull-bar')).bottom });
+        const now = measure();
+        note.style.transform = 'none';
+        const still = measure();
+        note.style.transform = '';
+        const bar = at(note.querySelector('.shell-pull-bar')), badge = at(document.querySelector('.session-background'));
+        const hit = document.elementFromPoint(badge.left + badge.width / 2, bar.top + 1);
+        return { now, still, gap: badge.top - bar.bottom, under: hit?.closest('.session-dock, .session-transcript-frame')?.className, others: [...document.querySelectorAll('.shell-pull:not([data-edge])')].map(pull => getComputedStyle(pull).transform) };
+      });
+      await expectNoteTakesRoom(page);
+      expect(look.gap).toBeGreaterThanOrEqual(5);
+      expect(look.gap).toBeLessThanOrEqual(7);
+      expect(look.now).toEqual({ ...look.still, bar: look.still.bar + 10 });
+      expect(look.under).toBe('session-dock');
+      expect(look.others).toEqual(['none']);
+    }
+    await page.screenshot({ path: test.info().outputPath('mobile-refreshing.png') });
   } finally { release.resolve(); }
 });

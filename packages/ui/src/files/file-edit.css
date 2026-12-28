@@ -23,7 +23,7 @@
 }
 .file-editor .file-editor-input, .file-editor .file-editor-input:focus-visible { outline: none; }
 .file-editor-input::selection { background: color-mix(in srgb, var(--blue) 28%, transparent); color: transparent; }
-.file-editor:focus-within .file-code-gutter { border-inline-end-color: var(--blue); color: var(--dim); }
+.file-editor:focus-within .file-code-gutter { color: var(--dim); }
 /* A touch browser zooms on focus below 16px. */
 @media (max-width: 700px) {
   .file-code.file-editor { font-size: calc(16px * var(--pf-ui-scale, 1)); line-height: 22px; }

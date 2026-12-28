@@ -6,10 +6,8 @@
 .agent-group > h3 > button:focus-visible { outline-offset: -2px; }
 .agent-group > h3 i { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); font-style: normal; font-weight: 500; font-variant-numeric: tabular-nums; }
 .agent-group svg { flex: none; }
-.agent-group[data-group='pending'] > h3 { border-color: color-mix(in srgb, var(--amber) 35%, transparent); background: var(--amber-bg); }
-.agent-group[data-group='pending'] > h3 > button { color: var(--amber); }
-.agent-group[data-group='pending'] > h3 i { padding-inline: 7px; border-radius: var(--r12); background: var(--amber); color: var(--surface); font-weight: var(--pf-ui-bold); }
-.agent-group[data-group='pending'] > div { border-inline-start: 3px solid var(--amber); }
+.agent-group[data-group='pending'] > h3 i { color: var(--amber); font-weight: var(--pf-ui-bold); }
+.agent-group[data-group='pending'] .agent-round-state { color: var(--muted); font-weight: 400; }
 .agent-group[data-group='done'] > h3 { background: var(--surface); }
 .agent-group[data-group='done'] > h3 > button { color: var(--muted); font-weight: 500; }
 .agent-group[data-group='done'] .team-messages-row { opacity: .65; }
@@ -29,7 +27,6 @@
 .agent-round-parties > span:first-child { min-width: 0; overflow-wrap: anywhere; }
 .agent-mark { padding-inline: 5px; border: var(--hair) solid var(--line); border-radius: var(--r8); font-size: max(var(--pf-ui-min-font, 0px), calc(11px * var(--pf-ui-scale, 1))); }
 .team-messages-bubble p.agent-undelivered { color: var(--amber); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.agent-columns .team-messages-bubble { padding-bottom: 9px; }
 .agent-taking { flex: none; padding: 8px 12px max(12px, var(--pf-safe-bottom)); border-top: var(--hair) solid var(--line); }
 .agent-taking > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 10px; border-radius: var(--r8); background: var(--blue-bg); }
 .agent-taking p { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }

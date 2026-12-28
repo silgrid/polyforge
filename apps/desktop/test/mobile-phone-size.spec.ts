@@ -83,7 +83,7 @@ test('票管家对话: the head\'s buttons, the answers in two rows, the compose
   await expectFinger(conversation(page).locator('.run-conv-composer > textarea'), { box: 36, font: '16px' });
 });
 
-test('会话: the composer\'s row, an approval, and choices in two rows', async ({ page, request }) => {
+test('会话: the composer\'s row, an approval, and a question\'s choices, one to a row', async ({ page, request }) => {
   await openComposerSession(page, request);
   const message = page.getByRole('textbox', { name: '消息', exact: true });
   await expectFinger(message, { box: 36, font: '16px' });
@@ -105,11 +105,13 @@ test('会话: the composer\'s row, an approval, and choices in two rows', async 
   await approval[0]!.click();
   await expect(approval[0]!).toHaveCount(0);
   await show({ id: 'pi-select', method: 'select', title: '选择发布渠道', options: ['开发渠道，每天都发', '候选渠道，验收后再发', '正式渠道'] });
-  const choices = page.locator('.session-dialog-content .session-actions button');
-  await expect(choices).toHaveCount(4);
-  for (const target of await choices.all()) await expectFinger(target, { ...button, font: '12px' });
-  await twoRows(await choices.all());
-  await expectTaps(await choices.all(), 44);
+  const choices = page.locator('.session-dialog-option'), cancel = name(page, '取消答复');
+  await expect(choices).toHaveCount(3);
+  for (const target of await choices.all()) await expectFinger(target, { box: 38, font: '13px' });
+  await expectTaps(await choices.all(), 38);
+  await cancel.evaluate(node => node.scrollIntoView({ block: 'center' }));
+  await expectFinger(cancel, { ...button, font: '12px' });
+  await expectTaps([cancel], 44);
   await fits(page);
 });
 
@@ -170,7 +172,7 @@ async function sideways(page: Page) {
   await page.setViewportSize({ width: 844, height: 390 });
 }
 
-test('turned sideways: a question\'s choices in two rows that a finger tells apart @phone-390-only', async ({ page, request }) => {
+test('turned sideways: a question\'s choices that a finger tells apart @phone-390-only', async ({ page, request }) => {
   await sideways(page);
   await openComposerSession(page, request);
   await page.getByRole('textbox', { name: '消息', exact: true }).fill('继续整理');
@@ -178,12 +180,13 @@ test('turned sideways: a question\'s choices in two rows that a finger tells apa
   await expect(page.locator('[data-streaming]')).toBeVisible();
   const options = ['开发渠道，每天都发，坏了当天就修', '候选渠道，验收通过之后再发给测试的人', '正式渠道，要等候选渠道跑满一周', '先不发，等下一批一起'];
   expect((await request.post('/__fixture/dialog', { data: { id: 'seed-pi', dialog: { id: 'pi-select', method: 'select', title: '选择发布渠道', options } } })).ok()).toBe(true);
-  const choices = page.locator('.session-dialog-content .session-actions button');
-  await expect(choices).toHaveCount(5);
-  await twoRows(await choices.all());
-  await page.locator('.session-dialog').evaluate(node => node.scrollIntoView({ block: 'end' }));
-  await expectTaps(await choices.all(), 28);
-  await expectTaps(await choices.all(), 44);
+  const choices = page.locator('.session-dialog-option'), cancel = name(page, '取消答复');
+  await expect(choices).toHaveCount(4);
+  for (const target of [...await choices.all(), cancel]) {
+    await target.evaluate(node => node.scrollIntoView({ block: 'center' }));
+    await expectFinger(target, target === cancel ? button : { box: 38 });
+    await expectTaps([target], target === cancel ? 44 : 38);
+  }
 });
 
 test('turned sideways: a step\'s models scroll no further than they reach @phone-390-only', async ({ page }) => {

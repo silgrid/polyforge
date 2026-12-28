@@ -5,4 +5,4 @@
 .shell-pull[data-refreshing] .shell-pull-bar { transform: none; animation: shell-pull-run 1.1s ease-in-out infinite; }
 @keyframes shell-pull-run { 0%, 100% { opacity: .25; } 50% { opacity: .9; } }
 @media (prefers-reduced-motion: reduce) { .shell-pull[data-refreshing] .shell-pull-bar { animation: none; } }
-.shell-pull[data-edge='bottom'] { flex: none; align-content: end; }
+.shell-pull[data-edge='bottom'] { flex: none; align-content: end; transform: translateY(10px); }

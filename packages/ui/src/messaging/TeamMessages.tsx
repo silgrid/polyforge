@@ -14,6 +14,8 @@ import { pastedFiles, type PreparedImage } from '../kit/image-attachments.ts';
 import { SidebarResize } from '../kit/SidebarResize.tsx';
 import { plainLines } from '../kit/plain-lines.ts';
 import { usePoll } from '../kit/poll.ts';
+import { usePhone } from '../kit/mobile-shell.ts';
+import { BackIcon } from '../kit/ui/icons.tsx';
 import { Button, ConfirmDialog, Dialog, ErrorDetail, Field, toast, useClosed } from '../kit/ui/index.ts';
 import { connectionLost, HostError, hostJson, outcomeUnknown } from '../kit/host-login.ts';
 import { FoldedMarkdown } from '../kit/FoldedMarkdown.tsx';
@@ -282,6 +284,7 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onUnsent, onAsk,
   const [removal, setRemoval] = useState<{ id: string; phase: 'confirm' | 'sending' | 'failed'; error?: string; detail?: string }>();
   const [replying, setReplying] = useState<Message>();
   const [picked, setPicked] = useState<ReadonlySet<string>>();
+  const phone = usePhone();
   const [membersShown, setMembersShown] = useState(false);
   const removalShown = useRef(removal);
   removalShown.current = removal;
@@ -687,12 +690,13 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onUnsent, onAsk,
         <section className="team-messages-conversation" aria-label="消息对话" data-keyboard-slide={active ? '' : undefined}>
           {active ? <>
             <div className="team-messages-thread-head">
-              <button ref={backButton} className="shell-button team-messages-link" type="button" onClick={() => {
+              <button ref={backButton} className={phone ? 'shell-button shell-icon-button team-messages-back' : 'shell-button team-messages-link'} type="button"
+                aria-label="返回列表" title="返回列表" onClick={() => {
                 focusAfterSelection.current = { row: active.key };
                 setCollapsed(false);
                 setSelected(undefined);
                 leaveThread();
-              }}>← 消息列表</button>
+              }}><BackIcon />{!phone && '返回列表'}</button>
               <h3 title={active.name}>{active.name}</h3>
               {active.kind === 'group' && <small>{active.conversation?.members?.length ?? 0} 人</small>}
               {active.kind === 'group' && <span className="team-messages-thread-actions">
@@ -728,13 +732,13 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onUnsent, onAsk,
                     ? <WorkItemLink id={message.aboutWi} open={onOpenWorkItem} />
                     : <span className="team-messages-ref">{message.aboutWi}</span>)}
                     {picked ? <label className="team-messages-pick"><input type="checkbox" checked={picked.has(message.id)}
-                      onChange={event => pick(message.id, event.target.checked)} />选这条</label> : <>
-                      <button className="shell-button team-messages-link team-messages-action" type="button" onClick={() => {
+                      onChange={event => pick(message.id, event.target.checked)} />选这条</label> : <span className="team-messages-hover">
+                      <button className="shell-button team-messages-link" type="button" onClick={() => {
                         setReplying(message);
                         box.current?.focus({ preventScroll: true });
                       }}>引用</button>
-                      {onAsk && <button className="shell-button team-messages-link team-messages-action" type="button" onClick={event => askAI(event.currentTarget, new Set([message.id]), active)}>@AI</button>}
-                    </>}
+                      {onAsk && <button className="shell-button team-messages-link" type="button" onClick={event => askAI(event.currentTarget, new Set([message.id]), active)}>@AI</button>}
+                    </span>}
                   </div>
                 </li>)}</ol></WorkRefs.Provider>}
               {detail?.error ? <p className="team-messages-note" role="alert">{detail.error}</p>

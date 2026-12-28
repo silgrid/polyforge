@@ -28,15 +28,15 @@
   flex: none;
   padding: 4px 6px;
   border: 0;
-  border-radius: var(--r8);
-  color: var(--blue);
+  border-radius: var(--r6);
+  color: var(--muted);
   background: none;
   font: inherit;
   font-size: calc(12px * var(--pf-ui-scale, 1));
   text-decoration: none;
   cursor: default;
 }
-.preview-port-action:hover, .preview-port-action:focus-visible { background: var(--hover); }
+.preview-port-action:hover, .preview-port-action:focus-visible { background: var(--hover); color: var(--text); }
 .preview-others summary { padding: 12px 8px; border-radius: var(--r8); color: var(--muted); cursor: default; }
 .preview-others summary:hover, .preview-others summary:focus-visible { background: var(--nav-active); }
 .preview-help { position: relative; }

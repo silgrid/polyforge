@@ -57,6 +57,21 @@ test('the rows, an open ⋯, a name being changed and a sign-in fit the width, e
   expect(await missed(auth)).toEqual([]);
 });
 
+test('a long name has its line to itself; its tag and buttons sit below, apart @phone-390-only', async ({ page }) => {
+  await serveAccounts(page, { rows: [main, { id: 'long', name: long, state: 'signed-in' }], quotas: { default: used(100, 63), long: used(12, 29) } });
+  const { row } = await openAccounts(page, true);
+  await expect(row(long).getByRole('button', { name: `启用 ${long}`, exact: true })).toBeVisible();
+  const box = async (target: Locator) => (await target.boundingBox())!;
+  const name = await box(row(long).locator('.pf-account-name'));
+  const line = await box(row(long).locator('.pf-settings-harness-line'));
+  expect(name.width).toBeGreaterThan(line.width - 40);
+  const rest = await Promise.all((await row(long).locator('.pf-settings-harness-line :is(.pf-settings-tag, button, summary):visible').all()).map(box));
+  expect(rest.length).toBeGreaterThanOrEqual(2);
+  for (const part of rest) expect(part.y).toBeGreaterThanOrEqual(name.y + name.height);
+  rest.sort((one, next) => one.x - next.x);
+  for (const [at, part] of rest.entries()) if (at) expect(part.x).toBeGreaterThanOrEqual(rest[at - 1]!.x + rest[at - 1]!.width);
+});
+
 test('beside a name an organization too long for the row is cut short, the name is read whole', async ({ page }) => {
   await serveAccounts(page, { rows: [{ ...main, organization: '示例团队（研发）' }, { ...work, organization: `${long}，它的组织名也很长` },
     { id: 'long', name: long, state: 'signed-in', organization: '研发组' }], quotas: { default: used(42, 63) } });

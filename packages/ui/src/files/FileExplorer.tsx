@@ -20,7 +20,7 @@ import { InlineField } from '../kit/settings/inline.tsx';
 import { SidebarResize } from '../kit/SidebarResize.tsx';
 import { SidePanelTabs, sidePanelTabId } from '../kit/SidePanelTabs.tsx';
 import type { SidePanelTab } from '../kit/SidePanelTabs.tsx';
-import { Button, Dialog, toast } from '../kit/ui/index.ts';
+import { Button, Dialog, EmptyState, toast } from '../kit/ui/index.ts';
 import './file-explorer.css';
 import { connectionLost } from '../kit/host-login.ts';
 import { useAfterOutage } from '../kit/after-outage.ts';
@@ -556,8 +556,7 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
           {refresh}
         </>)}
         {origin}
-        {panel(fileView || <div className="shell-panel-empty"><FileTypeIcon name="file" />
-          <p>{treeHidden ? '未打开文件。' : '在左侧文件树中选择文件。'}</p></div>)}
+        {panel(fileView || <EmptyState icon={<FileTypeIcon name="file" />}>{treeHidden ? '未打开文件。' : '在左侧文件树中选择文件。'}</EmptyState>)}
       </div>
     </div> : phone ? <>
       {active === tree && <header className="file-phone-head">

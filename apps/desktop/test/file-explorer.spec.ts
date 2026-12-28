@@ -84,6 +84,39 @@ test('the selected split owns the tree, its file tabs and draft insertion', asyn
   expect(trace.filter(call => call.type === 'prompt')).toEqual([]);
 });
 
+test('a 260px tree reads file names whole, and shows 「下载」 and ⋯ on the row under the pointer', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: { clientState: { rightSidebarWidth: 900, fileTreeWidth: 260 } } })).ok()).toBe(true);
+  const code = 'const one = 1;\nconst two = 2;\n';
+  await routeFiles(page, async ({ endpoint, path }) => endpoint === 'files' && path === '' ? listing('', ['README.md', 'package.json', 'app.ts'].map(file))
+    : endpoint === 'file-preview' && path === 'app.ts' ? preview(path, code) : undefined);
+  await page.reload();
+  await openSession(page, 'Pi 历史');
+  await filesTool(page).click();
+  await expect(explorer(page).locator('.file-ide-tree')).toHaveCSS('width', '260px');
+  const item = (name: string) => explorer(page).locator('.file-explorer-item').filter({ has: page.getByRole('button', { name, exact: true }) });
+  for (const name of ['README.md', 'package.json']) {
+    expect(await item(name).locator('.file-explorer-row > span:last-child').evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    for (const kind of ['.file-explorer-download', '.file-explorer-more']) await expect(item(name).locator(kind)).toHaveCSS('opacity', '0');
+  }
+  await item('package.json').hover();
+  for (const kind of ['.file-explorer-download', '.file-explorer-more']) await expect(item('package.json').locator(kind)).toHaveCSS('opacity', '1');
+  const download = page.waitForRequest(sent => sent.url().includes('package.json') && !sent.url().includes('/file-preview?'));
+  await item('package.json').locator('.file-explorer-download').click();
+  await download;
+  await item('package.json').locator('.file-explorer-more').click();
+  await expect(page.getByRole('menu')).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await entry(page, 'app.ts').click();
+  const ground = await fileView(page).evaluate(node => {
+    const gutter = getComputedStyle(node.querySelector('.file-code-gutter')!);
+    let behind = node.querySelector('.file-code-body')!;
+    while (getComputedStyle(behind).backgroundColor === 'rgba(0, 0, 0, 0)') behind = behind.parentElement!;
+    return { gutter: gutter.backgroundColor, code: getComputedStyle(behind).backgroundColor, line: gutter.borderInlineEndWidth };
+  });
+  expect(ground).toEqual({ gutter: ground.code, code: ground.code, line: '0px' });
+});
+
 test('late directory and file responses stay in their original pane scope', async ({ page }) => {
   const root = Promise.withResolvers<void>();
   const oldPreview = Promise.withResolvers<void>();

@@ -7,7 +7,9 @@
 }
 
 .session-tool-body .subagent-worktree {
-  margin: 8px 0 0;
+  margin: 4px 0 0;
+  padding: 0;
+  border: 0;
 }
 
 .subagent-worktree h3 {
@@ -42,7 +44,7 @@
   user-select: text;
 }
 
-.subagent-worktree [data-worktree-state='active'] { color: var(--session-kind, var(--text)); font-weight: var(--pf-ui-medium); }
+.subagent-worktree [data-worktree-state='active'] { font-weight: var(--pf-ui-medium); }
 .subagent-worktree [data-worktree-state='kept'] { color: var(--amber); font-weight: var(--pf-ui-medium); }
 .subagent-worktree [data-worktree-state='removed'] { color: var(--muted); }
 
@@ -75,6 +77,10 @@
   align-items: center;
   gap: 6px;
   margin-top: 8px;
+}
+
+.subagent-worktree-confirm > span {
+  flex: 1 0 100%;
 }
 
 .subagent-worktree .subagent-worktree-danger {

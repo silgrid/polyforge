@@ -234,6 +234,7 @@
 }
 
 .session-message {
+  position: relative;
   display: flex;
   align-items: flex-start;
   gap: 10px;
@@ -449,7 +450,19 @@
 
 @media (hover: hover) {
   .session-message:is(:hover, :focus-within) .session-message-actions .session-plain {
+    background: var(--surface);
     opacity: 1;
+    pointer-events: auto;
+  }
+
+  .session-transcript :not(:last-child) > .session-message > .session-message-actions:not(:has(> time)),
+  .session-transcript .session-message:not(:last-child) > .session-message-actions:not(:has(> time)) {
+    position: absolute;
+    z-index: 1;
+    inset-block-start: 100%;
+    inset-inline: 0;
+    justify-content: flex-end;
+    pointer-events: none;
   }
 }
 
@@ -724,7 +737,6 @@
   gap: 6px;
   margin: 4px 0 8px 18px;
   padding: 10px 14px;
-  border: var(--hair) solid var(--line);
   border-radius: var(--r12);
   background: var(--sub);
   color: var(--dim);
@@ -735,7 +747,6 @@
 .session-notice-row[data-source='error'] .session-notice-body {
   margin: 0;
   padding: 6px 10px 8px;
-  border: 0;
   border-block-start: var(--hair) solid rgb(248 113 113 / .25);
   border-radius: 0;
   background: var(--session-subtle);
@@ -1179,7 +1190,6 @@
   gap: 7px;
   margin: 4px 0 8px 18px;
   padding: 10px 14px;
-  border: var(--hair) solid var(--line);
   border-radius: var(--r12);
   background: var(--sub);
   color: var(--dim);
@@ -1338,9 +1348,7 @@
 
 .session-empty-note {
   justify-self: stretch;
-  padding: 28px 18px;
-  color: var(--muted);
-  text-align: center;
+  margin-block-start: min(15dvh, 128px);
 }
 
 .session-send-queue {
@@ -1592,10 +1600,9 @@
   flex: none;
   max-height: min(138px, 21dvh);
   margin-block-end: 5px;
-  padding: 7px 9px;
+  padding: 10px 12px;
   overflow: auto;
-  border: var(--hair) solid var(--line);
-  border-radius: var(--r6);
+  border-radius: var(--r12);
   background: var(--sub);
   font-size: calc(12px * var(--pf-ui-scale, 1));
   overflow-wrap: anywhere;
@@ -1642,7 +1649,7 @@
   transition: box-shadow .15s;
 }
 
-[data-theme='dark'] .session-composer-box {
+[data-theme='dark'] :is(.session-composer-box, .session-dialog) {
   background: #232326;
 }
 
@@ -1911,16 +1918,19 @@
 }
 
 .session-context-detail {
+  position: fixed;
+  inset: auto;
   box-sizing: border-box;
   width: min(360px, calc(100vw - 32px));
-  max-height: calc(100dvh - 32px);
+  margin: 0;
   overflow: auto;
-  padding: 14px 16px;
+  overscroll-behavior: contain;
+  padding: 12px 14px;
   border: var(--hair) solid var(--line);
-  border-radius: var(--desktop-dialog-radius);
+  border-radius: var(--desktop-menu-radius);
   background: var(--surface);
   color: var(--text);
-  box-shadow: var(--desktop-dialog-shadow);
+  box-shadow: var(--desktop-menu-shadow);
 }
 
 .session-context-detail h2 {
@@ -2075,28 +2085,28 @@
   border-radius: var(--r12);
 }
 
-.session-view .session-stop,
-.session-view .session-steer {
+.session-view .session-stop {
   border-color: transparent;
   background: var(--amber-bg);
   color: var(--amber);
 }
 
-.session-view .session-followup {
-  border-color: transparent;
-  background: var(--blue-bg);
-  color: var(--blue);
-}
-
 .session-view .session-actions > .session-turn {
   min-height: 30px;
   padding: 4px 8px;
+  border-color: transparent;
   border-radius: var(--r12);
+  background: var(--hover);
+  color: var(--dim);
   font-weight: var(--pf-ui-medium);
   white-space: nowrap;
 }
 
-.session-view .session-actions > :is(.session-turn, .session-stop):hover:not(:disabled) {
+.session-view .session-actions > .session-turn:hover:not(:disabled) {
+  background: var(--nav-active);
+}
+
+.session-view .session-actions > .session-stop:hover:not(:disabled) {
   border-color: currentColor;
 }
 
@@ -2107,15 +2117,10 @@
 .session-dialog {
   min-width: 0;
   margin: 0;
-  padding: 12px 14px;
-  border: var(--hair) solid color-mix(in srgb, var(--blue) 40%, transparent);
-  border-radius: var(--r16);
-  background: var(--sub);
-}
-
-.session-dialog[data-confirm] {
-  border-color: color-mix(in srgb, var(--amber) 40%, transparent);
-  background: var(--amber-bg);
+  padding: 10px 14px;
+  border: var(--hair) solid var(--line-box);
+  border-radius: var(--r20);
+  background: var(--surface);
 }
 
 .session-dialog-body {
@@ -2129,16 +2134,16 @@
   width: 16px;
   height: 16px;
   margin-block-start: 3px;
-  color: var(--blue);
+  color: var(--muted);
 }
 
-.session-dialog[data-confirm] .session-dialog-body > .session-icon {
+.session-dialog[data-method='confirm'] .session-dialog-body > .session-icon {
   color: var(--amber);
 }
 
 .session-dialog-content {
   display: grid;
-  gap: 4px;
+  gap: 6px;
   line-height: 1.5;
 }
 
@@ -2156,7 +2161,20 @@
 
 .session-dialog-title {
   color: var(--text);
+  font-size: calc(14px * var(--pf-ui-scale, 1));
   font-weight: var(--pf-ui-medium);
+}
+
+.session-dialog-command {
+  justify-self: start;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 4px 8px;
+  border-radius: var(--r8);
+  background: var(--sub);
+  font-family: var(--pf-font-mono);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  overflow-wrap: anywhere;
 }
 
 .session-dialog-content :is(input, textarea) {
@@ -2168,21 +2186,68 @@
   resize: vertical;
 }
 
-.session-dialog-content .session-actions {
-  justify-content: start;
-  gap: max(6px, var(--phone-tap) - 28px) 6px;
+.session-dialog-content .session-dialog-option {
+  display: flex;
+  align-items: start;
+  gap: 8px;
+  min-height: 28px;
+  margin-inline: -6px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--r8);
+  background: transparent;
+  color: var(--text);
+  font-size: calc(13px * var(--pf-ui-scale, 1));
+  line-height: 20px;
+  text-align: start;
+  overflow-wrap: anywhere;
 }
 
-.session-dialog-content button {
-  max-width: 100%;
-  font-size: calc(12px * var(--pf-ui-scale, 1));
-  overflow-wrap: anywhere;
+.session-dialog-option + .session-dialog-option {
+  margin-block-start: -6px;
+}
+
+.session-dialog-option > i {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-block: 1px;
+  border-radius: var(--r6);
+  background: var(--sub);
+  color: var(--muted);
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+  font-style: normal;
+}
+
+.session-dialog-option > span {
+  min-width: 0;
 }
 
 .session-dialog-content .session-actions > button {
   min-height: 28px;
+  padding-inline: 12px;
+  border-color: transparent;
   border-radius: var(--r8);
   font-weight: var(--pf-ui-medium);
+}
+
+.session-dialog-content .session-actions > button:not(.primary, :hover) {
+  background: transparent;
+}
+
+.session-dialog-content .session-actions > button:not(.primary) {
+  color: var(--muted);
+}
+
+html[data-handheld] .session-dialog-content .session-dialog-option {
+  align-items: center;
+  min-height: 38px;
+}
+
+html[data-handheld] .session-dialog-content .session-actions > button {
+  min-height: var(--phone-button);
 }
 
 .session-dialog-content p[role='alert'] {
@@ -2213,10 +2278,6 @@
   .session-turn-rail button[aria-current]::after {
     width: 6px;
     height: 6px;
-  }
-
-  .session-dialog-content .session-actions button {
-    min-height: 36px;
   }
 }
 
@@ -2272,13 +2333,8 @@
   }
 
   .session-view .session-actions > button,
-  .session-view .session-actions > .session-turn,
-  .session-dialog-content .session-actions button {
+  .session-view .session-actions > .session-turn {
     min-height: var(--phone-button);
-  }
-
-  .session-dialog-content .session-actions {
-    gap: 12px 8px;
   }
 
   .session-view .session-actions > .session-command {
@@ -2332,6 +2388,11 @@
 
   .session-dock {
     padding-block-end: 6px;
+  }
+
+  .session-transcript-frame {
+    overflow: clip;
+    overflow-clip-margin: 12px;
   }
 }
 
