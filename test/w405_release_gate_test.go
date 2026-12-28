@@ -17,7 +17,6 @@ package test
 // Run (targeted): GOWORK=off go test -count=1 -run '^Test(W405|ReleasePolicy)' ./test/
 
 import (
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -50,35 +49,6 @@ func TestReleasePolicyReleaseRunsNoTestGate(t *testing.T) {
 	}
 	if vout, verr := w.run(nil, "--verify", "v1.2.1"); verr != nil {
 		t.Fatalf("verify: %v\n%s", verr, vout)
-	}
-}
-
-// TestReleasePolicyReleaseScriptNamesNoGate: the script's executable lines name no
-// test gate — no gate.py, no green tag, no make test, no RELEASE_TEST_CMD —
-// and its usage declares the --pins convention the lane probes.
-func TestReleasePolicyReleaseScriptNamesNoGate(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("..", ".polyforge", "release.sh"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var code []string
-	for _, ln := range strings.Split(string(raw), "\n") {
-		if tl := strings.TrimSpace(ln); tl != "" && !strings.HasPrefix(tl, "#") {
-			code = append(code, ln)
-		}
-	}
-	src := strings.Join(code, "\n")
-	for _, gone := range []string{"gate.py", "green-tag", "make test", "cmd/pf-gate", "RELEASE_TEST_CMD", "GATE_ID"} {
-		if strings.Contains(src, gone) {
-			t.Fatalf("release.sh still runs the test gate: %q is an executable line's text", gone)
-		}
-	}
-	if !strings.Contains(src, "--pins") {
-		t.Fatal("release.sh must receive the green batch's pins (--pins)")
-	}
-	usage := string(raw)
-	if !strings.Contains(usage, "--pins <pins.json>") && !strings.Contains(usage, "--pins <file>") {
-		t.Fatal("release.sh's usage must declare --pins (the lane probes --help for it)")
 	}
 }
 

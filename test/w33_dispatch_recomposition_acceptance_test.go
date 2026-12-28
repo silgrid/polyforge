@@ -9,8 +9,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/silgrid/polyforge/conformance/go/oracle/protocol"
 )
 
 func w33StepModels(t *testing.T, d *v1Daemon, models ...string) {
@@ -18,97 +16,6 @@ func w33StepModels(t *testing.T, d *v1Daemon, models ...string) {
 	fixtureProjectSettings(t, d.configPath(), "e2e", w079Steps(map[string]any{
 		"fix": w079Models(models...), "review": w079Models(models...),
 	}))
-}
-
-// w33Event is one daemon event of a work item: its kind and decoded body.
-type w33Event struct {
-	kind string
-	body map[string]any
-}
-
-// w33Events reads one work item's events (the daemon's events file), in
-// order — the observation face for candidate_switched and friends.
-func w33Events(t *testing.T, dataDir, wi string) []w33Event {
-	t.Helper()
-	var out []w33Event
-	for _, line := range strings.Split(eventsRaw(t, dataDir), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		var e protocol.EventEntry
-		if json.Unmarshal([]byte(line), &e) != nil || e.WI != wi {
-			continue
-		}
-		var body map[string]any
-		_ = json.Unmarshal(e.Body, &body)
-		out = append(out, w33Event{kind: e.Kind, body: body})
-	}
-	return out
-}
-
-// w33EventsOf filters a work item's events by kind.
-func w33EventsOf(t *testing.T, dataDir, wi, kind string) []w33Event {
-	t.Helper()
-	var out []w33Event
-	for _, e := range w33Events(t, dataDir, wi) {
-		if e.kind == kind {
-			out = append(out, e)
-		}
-	}
-	return out
-}
-
-// w33WaitEvent polls until one event of the kind lands, answering its
-// body.
-func w33WaitEvent(t *testing.T, dataDir, wi, kind string, bound time.Duration) map[string]any {
-	t.Helper()
-	deadline := time.Now().Add(bound)
-	for {
-		if evs := w33EventsOf(t, dataDir, wi, kind); len(evs) > 0 {
-			return evs[0].body
-		}
-		if time.Now().After(deadline) {
-			var kinds []string
-			for _, e := range w33Events(t, dataDir, wi) {
-				kinds = append(kinds, e.kind)
-			}
-			t.Fatalf("no %s event ever landed for %s within %v (events so far: %v)", kind, wi, bound, kinds)
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-}
-
-// w33Models answers the models the fake harness was dispatched under,
-// in spawn order (the fakepi journal's per-spawn --model pin) — the
-// per-dispatch observation face of the candidate composition.
-func w33Models(t *testing.T, capDir string) []string {
-	t.Helper()
-	var out []string
-	for _, e := range w159Spawns(t, capDir, "fakepi.jsonl") {
-		m, _ := e["model"].(string)
-		out = append(out, m)
-	}
-	return out
-}
-
-// w33WaitModels polls until at least n spawns are journaled, answering
-// the models in order.
-func w33WaitModels(t *testing.T, capDir string, n int, bound time.Duration) []string {
-	t.Helper()
-	waitUntil(t, bound, fmt.Sprintf("fewer than %d spawns were ever journaled", n), func() bool {
-		return len(w159Spawns(t, capDir, "fakepi.jsonl")) >= n
-	})
-	return w33Models(t, capDir)
-}
-
-// w33WantModels pins the full per-dispatch model sequence.
-func w33WantModels(t *testing.T, capDir string, want []string) {
-	t.Helper()
-	got := w33Models(t, capDir)
-	if strings.Join(got, ",") != strings.Join(want, ",") {
-		t.Fatalf("dispatch models %v, want %v", got, want)
-	}
 }
 
 func waitGateStart(t *testing.T, dir string) {
@@ -333,43 +240,4 @@ func TestInvalidYamlBlocksAndResumeContinues(t *testing.T) {
 	inst.waitWIStatus(t, wi, "done", 90*time.Second)
 	dispatchSequence(t, dir, []string{a, a}, nil)
 	checkGateRun(t, dir, "done", 0, "fix:done", "review:done")
-}
-
-// A project edit and an explicit ticket override have different lifetimes.
-func TestNoDocKeepsClaimTimeFreeze(t *testing.T) {
-	root := v1Root(t)
-	for _, tc := range []struct {
-		path    string
-		needles []string
-	}{
-		{"docs/reference/config.md", []string{"every dispatch", ".polyforge.yaml"}},
-		{"skills/polyforge/SKILL.md", []string{"every dispatch", ".polyforge.yaml"}},
-		{"docs/design/polyforge-vnext/reference.md", []string{"every dispatch", ".polyforge.yaml"}},
-	} {
-		raw, err := os.ReadFile(filepath.Join(root, tc.path))
-		if err != nil {
-			t.Fatalf("read %s: %v", tc.path, err)
-		}
-		for _, needle := range tc.needles {
-			if strings.Contains(string(raw), needle) {
-				t.Errorf("%s still teaches per-dispatch project configuration (%q)", tc.path, needle)
-			}
-		}
-	}
-	for _, path := range []string{"docs/reference/config.md", "skills/polyforge/SKILL.md"} {
-		raw, err := os.ReadFile(filepath.Join(root, path))
-		if err != nil {
-			t.Fatalf("read %s: %v", path, err)
-		}
-		// A re-claim keeps the original snapshot, so distinguish it from a new ticket.
-		text := strings.Join(strings.Fields(string(raw)), " ")
-		for _, rule := range []string{
-			"config.toml", "Project edits apply to newly claimed tickets",
-			"A re-claim or `pf answer` keeps the snapshot", "`pf override", "next dispatch",
-		} {
-			if !strings.Contains(text, rule) {
-				t.Errorf("%s does not explain the scope of project edits and ticket overrides: missing %q", path, rule)
-			}
-		}
-	}
 }

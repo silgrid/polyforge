@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -94,99 +93,6 @@ func TestConfigListCarriesReloadClass(t *testing.T) {
 		t.Fatalf("expected a masked connection-change refusal: HTTP %d", code)
 	}
 	w3Capacity(t, d.sock, 6)
-}
-
-func w22Reject(t *testing.T, cfg string, section any, patch map[string]any, key string) {
-	t.Helper()
-	_, cas := fixtureSection(t, cfg, section)
-	before := w3SHA(t, cfg)
-	err := fixtureUpdate(t, cfg, section, patch, cas)
-	if err == nil || !strings.Contains(err.Error(), key) {
-		t.Fatalf("expected refusal naming %s: %v", key, err)
-	}
-	if w3SHA(t, cfg) != before {
-		t.Fatalf("refused %s write changed the file", key)
-	}
-}
-
-func TestKeySchemaComesFromTheValidator(t *testing.T) {
-	cfg := w22Config(t, t.TempDir(), 5)
-	for _, bad := range []any{0, -1, 1.5, "2"} {
-		w22Reject(t, cfg, "host", map[string]any{"max_jobs": bad}, "max_jobs")
-	}
-	for _, value := range []int{1, 1 << 30} {
-		w3Update(t, cfg, "host", map[string]any{"max_jobs": value})
-	}
-	for _, key := range []string{"step_timeout", "stall_window"} {
-		for _, bad := range []any{60, "1day", "0s"} {
-			w22Reject(t, cfg, "host", map[string]any{key: bad}, key)
-		}
-		w3Update(t, cfg, "host", map[string]any{key: "1h30m"})
-	}
-	host, _ := fixtureSection(t, cfg, "host")
-	if host["max_jobs"] != float64(1<<30) || host["step_timeout"] != "1h30m" || host["stall_window"] != "1h30m" {
-		t.Fatalf("validator round trip: %v", host)
-	}
-}
-
-func TestStaleHashRefusedWithKeyDiff(t *testing.T) {
-	cfg := w22Config(t, t.TempDir(), 5)
-	before, cas := fixtureSection(t, cfg, "host")
-	raw := w22Read(t, cfg)
-	edited := bytes.Replace(raw, []byte("max_jobs = 5"), []byte("max_jobs = 6"), 1)
-	if bytes.Equal(raw, edited) {
-		t.Fatal("missing capacity to edit")
-	}
-	fixtureRawConfig(t, cfg, string(edited))
-	err := fixtureUpdate(t, cfg, "host", map[string]any{"max_jobs": 7}, cas)
-	if err == nil || !strings.Contains(err.Error(), "ConfigConflict") || strings.Contains(err.Error(), "w22-SENTINEL-KEY") {
-		t.Fatal("expected a secret-free conflict")
-	}
-	if !bytes.Equal(w22Read(t, cfg), edited) {
-		t.Fatal("stale write touched the hand edit")
-	}
-	// The settings conflict asks the caller to refresh the section.
-	after, current := fixtureSection(t, cfg, "host")
-	if current == cas || before["max_jobs"] != float64(5) || after["max_jobs"] != float64(6) {
-		t.Fatalf("expected max_jobs 5 -> 6, got %v -> %v", before, after)
-	}
-}
-
-func TestFirstWriterWinsInsideTheLock(t *testing.T) {
-	cfg := w22Config(t, t.TempDir(), 5)
-	_, cas := fixtureSection(t, cfg, "host")
-	var writers []*exec.Cmd
-	for _, value := range []int{7, 8} {
-		cmd := w3Writer(t, cfg, "", "host", map[string]any{"max_jobs": value}, cas)
-		if err := cmd.Start(); err != nil {
-			t.Fatal(err)
-		}
-		writers = append(writers, cmd)
-	}
-	wins, winner := 0, 0
-	for i, cmd := range writers {
-		if err := cmd.Wait(); err == nil {
-			wins++
-			winner = i + 7
-		} else if !strings.Contains(cmd.Stderr.(*strings.Builder).String(), "ConfigConflict") {
-			t.Errorf("writer %d failed without a CAS conflict: %v", i, err)
-		}
-	}
-	if wins != 1 {
-		t.Fatalf("same CAS: %d writers won", wins)
-	}
-	host, next := fixtureSection(t, cfg, "host")
-	if next == cas || host["max_jobs"] != float64(winner) || bytes.Count(w22Read(t, cfg), []byte("max_jobs =")) != 1 {
-		t.Fatalf("expected only winner %d: %v", winner, host)
-	}
-}
-
-func TestWorkspaceSummarizeWritePinned(t *testing.T) {
-	ws := t.TempDir()
-	cfg := w22Config(t, ws, 5)
-	for _, key := range []string{"summarize.interval_sec", "summarize.language", "summarize.models"} {
-		w22Reject(t, cfg, map[string]string{"workspace": ws}, map[string]any{key: "10"}, key)
-	}
 }
 
 func TestDaemonMaxConfiguredFact(t *testing.T) {

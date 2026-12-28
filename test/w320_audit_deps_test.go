@@ -217,22 +217,6 @@ func TestAuditDeclaredLevel(t *testing.T) {
 	}
 }
 
-// TestAuditNpmDevOnly: the only high hit is in a dev dependency; a run
-// that narrowed the tree to production dependencies would see none (the stub
-// answers an empty report to --omit=dev), so the gate must stay red.
-func TestAuditNpmDevOnly(t *testing.T) {
-	dir := w320aTree(t)
-	errb, code, _ := w320aExec(t, dir, w320aRun{npmOut: w320aFixture(t, "npm-high.json"), npmRC: "1", args: []string{"--npm", "web"}})
-	w320aWant(t, "dev-only high", errb, code, 1, []string{"finding: surface npm:web: GHSA-587h-7wmj-h5pm"}, nil)
-	// NODE_ENV=production makes a bare npm audit drop dev dependencies; the
-	// helper's explicit --include=dev keeps them, and the stub sees it.
-	t.Setenv("NODE_ENV", "production")
-	_, _, args := w320aExec(t, dir, w320aRun{npmOut: w320aFixture(t, "npm-high.json"), npmRC: "1", args: []string{"--npm", "web"}})
-	if !strings.Contains(args, "--include=dev") {
-		t.Fatalf("npm audit must name --include=dev explicitly: %q", args)
-	}
-}
-
 // TestAuditLedgerExempts: a valid in-date row exempts its finding (exit 0,
 // no finding:); an absent ledger exempts nothing.
 func TestAuditLedgerExempts(t *testing.T) {

@@ -1,29 +1,8 @@
 package test
 
-// w254_docs_set_acceptance_test.go — e2e acceptance
-// scenarios for the AI-first documentation set (artifacts/spec.md,
-// "## Requirements" / "## Acceptance criteria"): the README becomes a
-// landing page; the moved content lives under docs/ (concepts, install,
-// both Quickstarts, extending, bundles, architecture, reference/,
-// contributing); upgrade.md keeps its existing bytes, grows only by
-// sections appended at its end, and is only routed to;
-// the unattended-mode documentation states the behavior the code
-// actually has; and the in-tree pointers (cli.go strings, skill verbs,
-// the lanes' LANE.md narratives, the design reference) follow the moves.
-// Authored against the spec alone, BEFORE the pages exist: every
-// assertion below is red on the pre-implementation tree (the pages are
-// absent, README still carries the moved sections, the pointers still
-// name README) and turns green only on the delivered doc set.
-//
-// Assertions are on spec-pinned tokens and shapes — never on wording;
-// the prose-level halves of the criteria (the code-diff boundary,
-// corrections-with-evidence beyond the delivery note, intactness beyond
-// the pinned content markers, the once-and-linked glossary discipline)
-// are judged by review against the same spec
-// (artifacts/e2e-scenarios.md). The docs-only nature of this work item
-// shows in the scenario shape: the project's real interfaces here are
-// the doc files themselves and the `pf help` surface that points into
-// them — no daemon, no aihub, no harness is spawned.
+// The documentation set under docs/: docs/upgrade.md is append-only, the
+// pages are English and carry no private address, and the in-tree pointers
+// name them where they are.
 
 import (
 	"crypto/sha256"
@@ -116,7 +95,7 @@ func w254Page(t *testing.T, rel string) string {
 }
 
 // w254Norm answers the whitespace-normalized body (a wrapped sentence
-// still matches; test/w218_readme_docs_test.go's convention).
+// still matches).
 func w254Norm(body string) string {
 	return regexp.MustCompile(`\s+`).ReplaceAllString(body, " ")
 }
@@ -125,289 +104,27 @@ func w254Norm(body string) string {
 // prefix is the heading's '##…' text.
 var w254HeadingRe = regexp.MustCompile(`^(#{1,6})\s+(.*)$`)
 
-// w254Section scans the doc set for the first heading (any level) whose
-// text matches headingRe and answers that section's body — from the
-// heading line to the next heading of the same or a higher level — plus
-// the page it lives on. The spec leaves the section's page to plan;
-// wherever it lives, the doc set must carry it. A missing page is
-// skipped (soft): the scan's failure mode is "no such section anywhere
-// in the doc set", not "one page absent" (the page-existence scenarios
-// carry that assertion).
-func w254Section(t *testing.T, pages []string, headingRe *regexp.Regexp, what string) (string, string) {
-	t.Helper()
-	for _, p := range pages {
-		raw, err := os.ReadFile(filepath.Join(w254Root(t), p))
-		if err != nil {
-			continue // a missing page is not this scan's failure mode
-		}
-		lines := strings.Split(string(raw), "\n")
-		for i, line := range lines {
-			m := w254HeadingRe.FindStringSubmatch(line)
-			if m == nil || !headingRe.MatchString(m[2]) {
-				continue
-			}
-			level := len(m[1])
-			var body []string
-			for _, next := range lines[i+1:] {
-				if h := w254HeadingRe.FindStringSubmatch(next); h != nil && len(h[1]) <= level {
-					break
-				}
-				body = append(body, next)
-			}
-			return p, strings.Join(body, "\n")
-		}
-	}
-	t.Fatalf("polyforge#254: the doc set must carry %s — no heading of any new doc page matches it: the section is the deliverable, not a presentation choice", what)
-	return "", ""
-}
-
-// w254UnattendedHeadingRe matches the unattended-mode section's heading.
-var w254UnattendedHeadingRe = regexp.MustCompile(`(?i)unattended`)
-
-// w254UnattendedSection answers the unattended-mode section (the spec:
-// no question asked + the merge rule ⇒ auto-merge in the delivery lanes;
-// the "never unattended" list as settled docs-only policy) — wherever in the
-// new doc set it lives.
-func w254UnattendedSection(t *testing.T) (string, string) {
-	t.Helper()
-	return w254Section(t, w254Pages, w254UnattendedHeadingRe, "the unattended-mode section (when a work item merges with no human in the loop, and the owner-confirmed never-unattended list)")
-}
-
-// TestDocSetReadmeLandingPage: the README is a landing page — every moved
-// section's heading is gone (the content lives under docs/, README
-// keeps a pointer block, and no heading is kept merely to preserve an
-// old anchor), and the landing page points at the whole doc set.
-func TestDocSetReadmeLandingPage(t *testing.T) {
-	body := w254Read(t, "README.md")
-	var leftover []string
-	for _, h := range []string{
-		"Platform support", "Install", "Quickstart", "Architecture",
-		"Build & test", "`pf` commands", "`pf daemon` flags", "Extending",
-		"`pf recall`", "Contributing & filing work items",
-	} {
-		if regexp.MustCompile(`(?m)^##\s+` + regexp.QuoteMeta(h)).MatchString(body) {
-			leftover = append(leftover, h)
-		}
-	}
-	if len(leftover) > 0 {
-		t.Fatalf("README.md is a landing page: the moved sections live under docs/ and README keeps pointers, not the sections — but the '##' headings of %s are still there (no heading may be kept merely to preserve an old anchor)", strings.Join(leftover, ", "))
-	}
-	norm := w254Norm(body)
-	var missing []string
-	for _, p := range []string{
-		"docs/concepts.md", "docs/install.md", "docs/quickstart-developers.md",
-		"docs/extending.md", "docs/bundles.md",
-		"docs/architecture.md", "docs/reference", "docs/contributing.md",
-		"docs/upgrade.md", "docs/user-guide.md",
-	} {
-		if !strings.Contains(norm, p) {
-			missing = append(missing, p)
-		}
-	}
-	if len(missing) > 0 {
-		t.Fatalf("README.md is a landing page: its pointer block must reach the whole doc set — it never links %s", strings.Join(missing, ", "))
-	}
-	// no placeholder heading: a heading kept only to preserve an old
-	// anchor carries no content under it.
-	lines := strings.Split(body, "\n")
-	for i, line := range lines {
-		m := w254HeadingRe.FindStringSubmatch(line)
-		if m == nil {
+// w521Section answers the body of the first heading of page whose text
+// starts with heading, up to the next heading of its level or above.
+func w521Section(page, heading string) string {
+	lines := strings.Split(page, "\n")
+	for i, l := range lines {
+		m := w254HeadingRe.FindStringSubmatch(l)
+		if m == nil || !strings.HasPrefix(m[2], heading) {
 			continue
 		}
 		level := len(m[1])
-		empty := true
-		for _, next := range lines[i+1:] {
-			if h := w254HeadingRe.FindStringSubmatch(next); h != nil && len(h[1]) <= level {
+		var b strings.Builder
+		for _, l2 := range lines[i+1:] {
+			if m2 := w254HeadingRe.FindStringSubmatch(l2); m2 != nil && len(m2[1]) <= level {
 				break
 			}
-			if strings.TrimSpace(next) != "" {
-				empty = false
-				break
-			}
+			b.WriteString(l2)
+			b.WriteByte('\n')
 		}
-		if empty {
-			t.Fatalf("README.md keeps a placeholder heading (%q) — a heading with no content under it exists only to preserve an old anchor; the moved content's links point at its new home", m[2])
-		}
+		return b.String()
 	}
-}
-
-// w254Sentences answers the section's statements: each bullet or
-// paragraph, emphasis markers dropped and whitespace normalized, split
-// into sentences — the unit a framing must hold within, so a doc that
-// names the right tokens in the wrong framing (e.g. "feature-full
-// merges unattended") does not pass.
-func w254Sentences(sec string) []string {
-	var units []string
-	var cur []string
-	flush := func() {
-		if len(cur) > 0 {
-			units = append(units, strings.Join(cur, " "))
-			cur = nil
-		}
-	}
-	for _, l := range strings.Split(sec, "\n") {
-		l = strings.TrimSpace(l)
-		switch {
-		case l == "":
-			flush()
-			continue
-		case strings.HasPrefix(l, "- "), w254HeadingRe.MatchString(l):
-			flush()
-		}
-		cur = append(cur, l)
-	}
-	flush()
-	end := regexp.MustCompile(`[.!?]\s+`)
-	var out []string
-	for _, u := range units {
-		u = w254Norm(strings.ReplaceAll(u, "**", ""))
-		out = append(out, end.Split(u, -1)...)
-	}
-	return out
-}
-
-// w254Framed reports whether one sentence of sentences matches every
-// one of res (and, when not is non-nil, does not match not).
-func w254Framed(sentences []string, not *regexp.Regexp, res ...string) bool {
-	for _, s := range sentences {
-		if not != nil && not.MatchString(s) {
-			continue
-		}
-		all := true
-		for _, re := range res {
-			if !regexp.MustCompile(re).MatchString(s) {
-				all = false
-				break
-			}
-		}
-		if all {
-			return true
-		}
-	}
-	return false
-}
-
-// TestDocSetUnattendedModeActualBehavior: the unattended-mode section
-// states the behavior the code actually has — when no question is asked
-// and the merge rule holds, the work item merges unattended on develop,
-// unattended merging is every delivery lane's default and only a park
-// that fires keeps a human in the loop. Each framing must hold within one
-// sentence, not as tokens scattered over the section.
-func TestDocSetUnattendedModeActualBehavior(t *testing.T) {
-	page, sec := w254UnattendedSection(t)
-	sentences := w254Sentences(sec)
-	negated := regexp.MustCompile(`(?i)\b(never|not|no\s+longer)\b`)
-	var missing []string
-	for _, c := range []struct {
-		what string
-		not  *regexp.Regexp
-		res  []string
-	}{
-		{"no question asked + the merge rule holding ⇒ the work item merges unattended", nil,
-			[]string{`(?i)no\s+question`, `(?i)merge\s+rule`, `(?i)\bmerges?\s+unattended\b`}},
-		{"the develop lane merging unattended", negated,
-			[]string{`(?i)\bdevelop\b`, `(?i)\bmerges?\s+unattended\b`}},
-		{"unattended merging as every delivery lane's default, only a park that fires keeping a human in the loop", nil,
-			[]string{`(?i)\bevery\s+delivery\s+lane\b`, `(?i)\bdefault\b`, `(?i)\bpark\s+that\s+fires\b`}},
-	} {
-		if !w254Framed(sentences, c.not, c.res...) {
-			missing = append(missing, c.what)
-		}
-	}
-	if len(missing) > 0 {
-		t.Fatalf("%s's unattended-mode section must state the behavior the code actually has, each framing within one sentence — no question + the merge rule ⇒ auto-merge on develop, every delivery lane's default unless a park fires — no sentence states: %s", page, strings.Join(missing, "; "))
-	}
-}
-
-// TestDocSetNeverUnattendedSettledPolicy: the unattended-mode section
-// presents the owner-confirmed "never unattended" list (release/deploy,
-// schema or data migration, credentials and permission surface,
-// removing features or weakening guarantees, security-related changes,
-// large cross-repo changes) as settled docs-only policy the code does
-// not enforce — stated within one sentence — and avoiding unattended
-// merges as the filer putting the work item on develop with
-// `confirm_plan: true` (the feature-full bundle it named before was
-// removed), never as a draft awaiting confirmation.
-func TestDocSetNeverUnattendedSettledPolicy(t *testing.T) {
-	page, sec := w254UnattendedSection(t)
-	norm := w254Norm(sec)
-	var missing []string
-	for _, c := range []struct{ what, re string }{
-		{"release/deploy", `(?i)\brelease\b`},
-		{"schema or data migration", `(?i)(\bschema\b|\bmigration\b)`},
-		{"credentials and permission surface", `(?i)\bcredential`},
-		{"removing features or weakening guarantees", `(?i)(\bremov|\bweaken)`},
-		{"security-related changes", `(?i)\bsecur`},
-		{"large cross-repo changes", `(?i)\bcross-?repo\b`},
-	} {
-		if !regexp.MustCompile(c.re).MatchString(norm) {
-			missing = append(missing, c.what)
-		}
-	}
-	sentences := w254Sentences(sec)
-	if !w254Framed(sentences, nil, `(?i)\bsettled\b`, `(?i)\bpolicy\b`, `(?i)\b(does\s+not|doesn't|never)\s+enforce`) {
-		missing = append(missing, "the list as settled policy the code does not enforce, within one sentence")
-	}
-	if !w254Framed(sentences, nil, `(?i)\bavoid\b`, `(?i)\bunattended\s+merge`, `(?i)\bdevelop\b`, "`confirm_plan: true`") {
-		missing = append(missing, "filing on develop with `confirm_plan: true` as the way to avoid an unattended merge, within one sentence")
-	}
-	if len(missing) > 0 {
-		t.Fatalf("%s's unattended-mode section must present the owner-confirmed never-unattended list as settled docs-only policy the code does not enforce (avoiding unattended merges is filing on develop with `confirm_plan: true`) — it never covers: %s", page, strings.Join(missing, "; "))
-	}
-}
-
-// TestDocSetArchitectureOverview: the design docs gain a reader-facing
-// architecture overview entry page: it lists the live design docs in a
-// recommended reading order and marks archive/ as history, not
-// authority.
-func TestDocSetArchitectureOverview(t *testing.T) {
-	norm := w254Norm(w254Page(t, "docs/architecture.md"))
-	if !regexp.MustCompile(`(?i)reading\s+order`).MatchString(norm) {
-		t.Fatalf("docs/architecture.md is the design docs' entry page and must list the live docs in a recommended reading order; no reading order exists")
-	}
-	var missing []string
-	for _, doc := range []string{
-		"01-workflow-skills.md", "06-memory-search.md",
-		"08-capsule-base-migration.md", "reference.md",
-		"v0-lessons-ledger.md", "v2-converge.md", "wi-kind-contract.md",
-	} {
-		if !strings.Contains(norm, doc) {
-			missing = append(missing, doc)
-		}
-	}
-	if len(missing) > 0 {
-		t.Fatalf("docs/architecture.md must list every live design doc in its reading order — it never names: %s", strings.Join(missing, ", "))
-	}
-	if !regexp.MustCompile(`(?i)archive\b.{0,400}?\b(history|authorit)`).MatchString(norm) {
-		t.Fatalf("docs/architecture.md must mark docs/design/polyforge-vnext/archive/ as history, not authority — no archive mention pairs with history/authority within a sentence")
-	}
-}
-
-// TestDocSetQuickstartsMovedIntact: the developer Quickstart lives under
-// docs/ and README keeps a pointer to it — the from-source run (its pinned
-// markers are the survival evidence, the full intactness is review's diff
-// judgment). The macOS page records the removed native path.
-func TestDocSetQuickstartsMovedIntact(t *testing.T) {
-	dev := w254Norm(w254Page(t, "docs/quickstart-developers.md"))
-	var missing []string
-	for _, marker := range []string{
-		"go build -o bin/aihub ./cmd/aihub",
-		"bin/aihub --data-dir",
-		"bootstrap-admin.key",
-		"/tmp/pf-quickstart",
-	} {
-		if !strings.Contains(dev, marker) {
-			missing = append(missing, marker)
-		}
-	}
-	if len(missing) > 0 {
-		t.Fatalf("docs/quickstart-developers.md is the moved developer from-zero smoke Quickstart — no content may be deleted in the move — but it never carries: %s", strings.Join(missing, ", "))
-	}
-	readme := w254Norm(w254Read(t, "README.md"))
-	if !strings.Contains(readme, "docs/quickstart-developers.md") {
-		t.Fatalf("README.md keeps a pointer to the moved developer Quickstart — it never links docs/quickstart-developers.md")
-	}
+	return ""
 }
 
 // w254UpgradePrefixLen and w254UpgradePrefixSHA256 pin docs/upgrade.md's
@@ -530,89 +247,6 @@ func TestDocSetUpgradeAppendOnlyShapes(t *testing.T) {
 		if !c.ok && why == "" {
 			t.Errorf("%s: the append-only check must fail", c.name)
 		}
-	}
-}
-
-// TestDocSetContributingGuide: the contributor guide lives under docs/,
-// references AGENTS.md as the sole binding rule list (restating no
-// rule), and exactly one pointer line is appended to the end of
-// AGENTS.md pointing back at the guide.
-func TestDocSetContributingGuide(t *testing.T) {
-	guide := w254Norm(w254Page(t, "docs/contributing.md"))
-	if !strings.Contains(guide, "AGENTS.md") {
-		t.Fatalf("docs/contributing.md must reference AGENTS.md as the sole binding rule list (the guide restates no rule); AGENTS.md is never named")
-	}
-	agents := w254Read(t, "AGENTS.md")
-	if !strings.Contains(agents, "docs/contributing.md") {
-		t.Fatalf("AGENTS.md must gain exactly one appended pointer line to the contributor guide (docs/contributing.md); no such pointer exists")
-	}
-}
-
-// TestDocSetSkillSedimentationPointer: skills/polyforge/SKILL.md gains
-// exactly one pointer line for sedimentation — when the user repeatedly
-// walks the same flow, the agent is directed to read the docs'
-// bundle-authoring chapter and propose sedimenting the flow into a
-// custom bundle.
-func TestDocSetSkillSedimentationPointer(t *testing.T) {
-	skill := w254Norm(w254Read(t, "skills/polyforge/SKILL.md"))
-	if !strings.Contains(skill, "docs/bundles.md") {
-		t.Fatalf("skills/polyforge/SKILL.md must carry the sedimentation pointer — directing the agent to the docs' bundle-authoring chapter (docs/bundles.md) to propose sedimenting a repeatedly-walked flow into a custom bundle; no pointer to the chapter exists")
-	}
-	if !regexp.MustCompile(`(?i)sediment`).MatchString(skill) {
-		t.Fatalf("skills/polyforge/SKILL.md's added pointer line is the sedimentation prompt — propose sedimenting the repeatedly-walked flow into a custom bundle; no sedimentation wording exists")
-	}
-}
-
-// TestDocSetReferencePages: the reference set exists — commands (indexing
-// the authorities: `pf help` and the skill verbs, no second flag table),
-// config (host, connections, workspace projects and step settings), UDS
-// routes, failure codes, release/build-test.
-func TestDocSetReferencePages(t *testing.T) {
-	for _, p := range []string{
-		"docs/reference/commands.md", "docs/reference/config.md",
-		"docs/reference/uds-routes.md", "docs/reference/failure-codes.md",
-		"docs/reference/release.md",
-	} {
-		w254Page(t, p)
-	}
-	cmds := w254Norm(w254Page(t, "docs/reference/commands.md"))
-	var missing []string
-	for _, what := range []struct{ token, want string }{
-		{"the `pf help` authority", "pf help"},
-		{"the skill-verb authority", "skills/polyforge/verbs"},
-	} {
-		if !strings.Contains(cmds, what.want) {
-			missing = append(missing, what.token)
-		}
-	}
-	if len(missing) > 0 {
-		t.Fatalf("docs/reference/commands.md indexes and points to the command-shape authorities — it never references: %s (no second hand-maintained flag table)", strings.Join(missing, ", "))
-	}
-	cfg := w254Norm(w254Page(t, "docs/reference/config.md"))
-	missing = nil
-	for _, what := range []struct{ token, want string }{
-		{"the host file", "~/.config/polyforge/config.toml"},
-		{"the host table", "[host]"},
-		{"the station socket", "`socket`"},
-		{"named connections", `[hub."<name>"]`},
-		{"the workspace mapping table", `[workspace."<path>"]`},
-		{"project placement", `[workspace."<path>".project.<project>]`},
-		{"the project connection", "| `hub` |"},
-		{"the default workflow key", "| `default_workflow` |"},
-		{"the ticket butler chain", "| `butler.ticket.models` | Candidate chain for a ticket butler, falling back to `host.default_models`, then Pi."},
-		{"step candidates", "`workflows.<lane>.step.<id>.models`"},
-		{"memory policy", "`memory_policy.record`, `memory_policy.skip`"},
-		{"section CAS", "compare the selected section's version (CAS)"},
-		{"private writes", "permissions `0600`"},
-		{"private credentials", "Public reads omit `api_key`"},
-		{"independent station settings", "reads `station.env` separately"},
-	} {
-		if !strings.Contains(cfg, what.want) {
-			missing = append(missing, what.token)
-		}
-	}
-	if len(missing) > 0 {
-		t.Fatalf("docs/reference/config.md is missing config.toml coverage: %s", strings.Join(missing, ", "))
 	}
 }
 

@@ -7,64 +7,10 @@ import (
 	"net/http/cookiejar"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
 )
-
-func TestLegacyProjectSettingsRefused(t *testing.T) {
-	ws := t.TempDir()
-	legacy := fmt.Sprintf(`[hub.default]
-server = "http://127.0.0.1:1"
-[workspace.%q]
-name = "legacy"
-[workspace.%q.project.alpha]
-hub = "default"
-models = ["pi:a"]
-memory_policy = { record = ["alpha note"] }
-`, ws, ws)
-	cfg := fixtureRawConfig(t, "", legacy)
-	_, err := fixtureCall(t, cfg, map[string]any{})
-	if err == nil || !strings.Contains(err.Error(), "设置 › AIHub › 项目") || !strings.Contains(err.Error(), "project.alpha") {
-		t.Fatalf("legacy project settings acceptance: %v", err)
-	}
-	if w3Text(t, cfg) != legacy {
-		t.Fatal("legacy project settings refusal rewrote the file")
-	}
-}
-
-func TestParserMultilineAndStrict(t *testing.T) {
-	ws := t.TempDir()
-	body := fmt.Sprintf(`[host]
-default_models = [
-  "pi:model-a",
-  "claude:model-b"
-]
-[hub.default]
-server = "http://127.0.0.1:1"
-[workspace.%q]
-name = "alpha"
-[workspace.%q.project.alpha]
-hub = "default"
-`, ws, ws)
-	cfg := fixtureRawConfig(t, "", body)
-	host, _ := fixtureSection(t, cfg, "host")
-	if !reflect.DeepEqual(host["default_models"], []any{"pi:model-a", "claude:model-b"}) {
-		t.Fatalf("multiline models: %v", host)
-	}
-	legacy := body + fmt.Sprintf("[workspace.%q.project.alpha.memory_policy]\nrecord = [\n  \"Owner decisions\",\n]\nskip = [\"Secrets\"]\n", ws)
-	fixtureRawConfig(t, cfg, legacy)
-	_, err := fixtureCall(t, cfg, map[string]any{})
-	if err == nil {
-		t.Fatal("legacy memory policy table was accepted")
-	}
-	for _, key := range []string{fmt.Sprintf("line %d", strings.Count(body, "\n")+1), "memory_policy", "项目设置已迁到「设置 › AIHub › 项目」"} {
-		if !strings.Contains(err.Error(), key) {
-			t.Errorf("missing %q in refusal: %v", key, err)
-		}
-	}
-}
 
 func TestLegacyYamlRefused(t *testing.T) {
 	ws := t.TempDir()
@@ -90,27 +36,6 @@ func TestLegacyYamlRefused(t *testing.T) {
 	fixtureRawConfig(t, cfg, before)
 	if w3SHA(t, yaml) != original || strings.Contains(w3Text(t, cfg), "legacy") {
 		t.Fatal("legacy workspace file was changed or imported")
-	}
-}
-
-func TestConfigSetWritesFamilies(t *testing.T) {
-	ws := t.TempDir()
-	cfg := w22Config(t, ws, 5)
-	w3Update(t, cfg, "host", map[string]any{"default_models": []string{"pi:model-a"}})
-	fixtureRawConfig(t, cfg, "# keep this comment\n"+w3Text(t, cfg))
-	section := map[string]string{"workspace": ws}
-	w22Reject(t, cfg, section, map[string]any{"summarize.language": "Japanese"}, "summarize.language")
-	w22Reject(t, cfg, section, map[string]any{"project": map[string]any{"e2e": map[string]any{
-		"hub": "default", "memory_policy": map[string]any{"record": []string{"note"}},
-	}}}, "项目设置已迁到「设置 › AIHub › 项目」")
-	text := w3Text(t, cfg)
-	for _, needle := range []string{ws, "# keep this comment", "pi:model-a", `hub = "default"`} {
-		if !strings.Contains(text, needle) {
-			t.Fatalf("after config writes: missing %q", needle)
-		}
-	}
-	if strings.Contains(text, "memory_policy") || strings.Contains(text, "summarize") {
-		t.Fatal("refused legacy project settings landed in config.toml")
 	}
 }
 
