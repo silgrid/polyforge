@@ -3,8 +3,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { writeFileAtomic } from '@polyforge/kernel';
-import { isThemeSource } from './window-chrome.ts';
-import type { ThemeSource } from './window-chrome.ts';
+import { isThemeSource } from '../shared/window-chrome.ts';
+import type { ThemeSource } from '../shared/window-chrome.ts';
 
 /** Holds exactly one of 'system', 'light' or 'dark'. */
 export const THEME_SOURCE_FILE = 'theme-source';

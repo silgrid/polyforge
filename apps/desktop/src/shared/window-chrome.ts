@@ -2,7 +2,7 @@
 // module: no Electron runtime imports here.
 import type { BaseWindowConstructorOptions, IpcRenderer } from 'electron';
 import type { WindowChrome } from '@polyforge/ui/kit/browser';
-import type { ClientAppBridge } from '../shared/client-app-bridge.ts';
+import type { ClientAppBridge } from './client-app-bridge.ts';
 
 /** Neither a page's document.title nor the host's URL replaces it. */
 export const WINDOW_TITLE = 'Polyforge';

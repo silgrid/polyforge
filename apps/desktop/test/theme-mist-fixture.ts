@@ -28,7 +28,7 @@ export const settingsDialog = (page: Page) => page.getByRole('dialog', { name: '
 
 /**
  * As the preload exposes it: setThemeSource takes only system, light or dark and throws on anything else
- * (main/window-chrome.ts themeSourceSetter; the Android shell alike). `window.themeSources` records each call: its theme,
+ * (shared/window-chrome.ts themeSourceSetter; the Android shell alike). `window.themeSources` records each call: its theme,
  * and the canvas after a space when the page gave one.
  */
 export async function appBridge(page: Page) {

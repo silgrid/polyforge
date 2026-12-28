@@ -1,17 +1,8 @@
-// Closing and quitting the Mac app. Foreground mode: the red button, ⌘W and ⌘Q are one quit, which waits for this Mac's
-// host to stop. Background mode: the red button and ⌘W only close the window and the app stays in the menu bar. A remote
-// host is never stopped, its page only closes. Pure: index.ts gives it the app, the host and the window.
+// While this Mac's host runs, the red button and ⌘W only close the window; else they quit. A quit waits for this Mac's host
+// to stop; a remote host's page only closes.
 import type { QuitView } from '../launcher/bridge.ts';
 
 export type HostMode = 'foreground' | 'background';
-export type CloseAction = 'quit' | 'hide';
-
-export function closeAction(mode: HostMode): CloseAction {
-  switch (mode) {
-    case 'foreground': return 'quit';
-    case 'background': return 'hide';
-  }
-}
 
 /** Past this the box offers 「强制退出」; the quit still waits for the host. */
 export const QUIT_PATIENCE_MS = 30_000;
@@ -23,10 +14,10 @@ export type QuitFlowDeps = {
   /** 'background' while this Mac's host runs. */
   mode(): HostMode;
   /**
-   * The app stops taking requests. `keep`: the host may stay running. `stop` is undefined when nothing is to stop;
-   * `remote`: a remote host's page was open (it only disconnects).
+   * The app stops taking requests. `stop` is undefined when nothing is to stop; `remote`: a remote host's page was open (it
+   * only disconnects).
    */
-  begin(keep: boolean): { stop: Promise<void> | undefined; remote: boolean };
+  begin(): { stop: Promise<void> | undefined; remote: boolean };
   /** The window's 'close' is not prevented. */
   hide(): void;
   /** The first call puts the box in the window in place of the host pages, which close. */
@@ -51,12 +42,10 @@ export function quitFlow(deps: QuitFlowDeps) {
   const clock = deps.clock ?? systemClock;
   let phase: 'idle' | 'stopping' | 'slow' | 'failed' | 'done' = 'idle';
   let stopTicking = () => {};
-  /** stopAndQuit asked for this quit: the host stops whatever the mode. */
-  let stopping = false;
   const waiting = () => phase === 'stopping' || phase === 'slow';
 
   function start(event: Cancelable) {
-    const { stop, remote } = deps.begin(!stopping && deps.mode() === 'background');
+    const { stop, remote } = deps.begin();
     if (!stop) {
       phase = 'done';
       return;
@@ -85,7 +74,6 @@ export function quitFlow(deps: QuitFlowDeps) {
   }
 
   return {
-    get quitting() { return phase !== 'idle'; },
     /** Every way out ends here: ⌘Q, the menus' 退出, the Dock's, a system logout, and closeWindow's quit. */
     beforeQuit(event: Cancelable) {
       if (phase === 'idle') start(event);
@@ -95,18 +83,12 @@ export function quitFlow(deps: QuitFlowDeps) {
     closeWindow(event: Cancelable) {
       // The quit itself closes the window.
       if (phase === 'done') return;
-      if (phase === 'idle' && closeAction(deps.mode()) === 'hide') {
+      if (phase === 'idle' && deps.mode() === 'background') {
         deps.hide();
         return;
       }
       event.preventDefault();
       if (waiting()) return;
-      deps.quit();
-    },
-    /** The quit that stops this Mac's host in either mode. */
-    stopAndQuit() {
-      if (waiting()) return;
-      stopping = true;
       deps.quit();
     },
     forceQuit() {

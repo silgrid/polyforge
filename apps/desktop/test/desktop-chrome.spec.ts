@@ -198,7 +198,7 @@ test('the Mac app\'s inset title bar moves the window by the toolbar and leaves 
   expect(await style(page, 'html', '--titlebar-inset')).toBe('78px');
   expect(await style(page, '.shell-brand', 'padding-left')).toBe('78px');
   expect((await page.locator('.shell-brand-mark').boundingBox())!.x).toBeGreaterThanOrEqual(78);
-  // The traffic lights centre in the brand block's top 48 px (main/window-chrome.ts, y 16). The block reaches the
+  // The traffic lights centre in the brand block's top 48 px (shared/window-chrome.ts, y 16). The block reaches the
   // session tab bar's bottom line (42 + 32).
   expect((await page.locator('.shell-brand').boundingBox())!.height).toBe(74);
   const mark = (await page.locator('.shell-brand-mark').boundingBox())!;
