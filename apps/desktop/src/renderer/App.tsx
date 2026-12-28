@@ -29,7 +29,7 @@ import { rightSidebarMin } from '@polyforge/ui/kit/browser';
 import { OpenInFilesContext } from '@polyforge/ui/kit/browser';
 import { NewSessionMenu, SessionPicker } from '@polyforge/ui/session/pane';
 import { SessionPanes } from '@polyforge/ui/session/pane';
-import { terminalPreferences } from '@polyforge/ui/kit/state';
+import { PageStateContext, terminalPreferences } from '@polyforge/ui/kit/state';
 import { withFileTabs, withFileTree } from '@polyforge/ui/kit/state';
 import { WorkspaceAdd } from '@polyforge/ui/workspace';
 import { PreviewDialog } from '@polyforge/ui/files/shell';
@@ -246,7 +246,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
         onManageConnections: () => openSettings('models', { section: 'auth' }),
       } : {})} />,
   } : undefined;
-  return <UnsentDraftContext.Provider value={onUnsentDraft}><FeedbackProvider enabled={Boolean(connection)}
+  return <PageStateContext.Provider value={{ state: clientState, store: clientStore, known: stateSettled }}><UnsentDraftContext.Provider value={onUnsentDraft}><FeedbackProvider enabled={Boolean(connection)}
     // The Mac app's own version, else the host's page, which is the Bundle's.
     clientVersion={debugVersions.client ?? (workstationSettings.bundleVersion && `${workstationSettings.bundleVersion} (page${phone ? ', phone' : ''})`)}>
   <div className="app-shell" data-compact={(compact && !phone) || undefined} data-phone={phone || undefined}
@@ -508,5 +508,5 @@ export function App({ transport }: { transport: BrowserTransport }) {
         {archiving.subject.timers && <p>取消归档后再发一句话，循环的定时任务会接着跑。</p>}
       </>} />}
     <HostMemoryNotice onHostNotice={onHostNotice} />
-  </div></FeedbackProvider></UnsentDraftContext.Provider>;
+  </div></FeedbackProvider></UnsentDraftContext.Provider></PageStateContext.Provider>;
 }

@@ -272,7 +272,7 @@ export function MemoryView({ blocked, icon: Icon, connectionAction, onAddWorkspa
   const heading = useRef<HTMLHeadingElement>(null);
   const [search, setSearch] = useState('');
   const [type, setType] = useState('');
-  const range = useScope(scope, 'pair', workspaces, !blocked);
+  const range = useScope(scope, 'pair', workspaces);
   const { status } = range;
   const q = search.trim();
   useLayoutEffect(() => { heading.current?.focus({ preventScroll: true }); }, []);

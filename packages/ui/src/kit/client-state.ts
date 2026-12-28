@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { createContext, useContext, useEffect, useState, useSyncExternalStore } from 'react';
 import { hubNamePattern, isRecord, record } from '@polyforge/contract';
 import { defaultPreferences, mergePreferences } from './shell-preferences.ts';
 import type { ShellPreferences } from './shell-preferences.ts';
@@ -298,6 +298,7 @@ export class ClientStateStore {
   }
 }
 
+/** For the shell alone: everything it renders reads its one state with usePageState. */
 export function useClientState() {
   const [store] = useState(() => new ClientStateStore());
   const state = useSyncExternalStore(store.subscribe, store.snapshot);
@@ -314,3 +315,8 @@ export function useClientState() {
   }, [store]);
   return [state, store] as const;
 }
+
+/** `known`: the first read has ended, with the host's values or without. */
+type PageState = { state: ClientState; store: ClientStateStore; known: boolean };
+export const PageStateContext = createContext<PageState | undefined>(undefined);
+export const usePageState = () => useContext(PageStateContext)!;

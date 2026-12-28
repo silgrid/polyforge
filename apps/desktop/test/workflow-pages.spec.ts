@@ -47,9 +47,9 @@ test('real station scenario: built-in and custom workflows, detail, and deleting
     } }));
     await page.goto(origin); await page.addScriptTag({ content: script(`
       import { WorkflowPage } from './src/renderer/pages/WorkflowPage.tsx';
-      import { useFixtureWorkspaces } from './test/fixture-workspaces.ts';
+      import { FixturePageState, useFixtureWorkspaces } from './test/fixture-workspaces.ts';
       const Page = () => <WorkflowPage workspaces={useFixtureWorkspaces()} />;
-      root.render(<Page />);
+      root.render(<FixturePageState><Page /></FixturePageState>);
     `) }); const nav = page.getByRole('navigation', { name: '工作流列表' });
     await expect(nav.getByRole('button', { name: /^alpha/ })).toBeVisible(); await nav.getByRole('button', { name: /^alpha/ }).click();
     const detail = page.getByRole('region', { name: '工作流详情' }); await expect(detail.getByRole('heading', { name: 'alpha' })).toBeVisible();
