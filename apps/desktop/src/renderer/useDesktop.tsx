@@ -112,7 +112,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const { origin } = transport;
   // The Mac app's hosts; a browser has none and signs in with the host password.
   const hosts = useClientWorkstations();
-  // None in a browser, a Mac app or an older phone app, which switches hosts in its own host list only.
+  // None in a browser or the Mac app.
   const [appHosts] = useState(() => phoneShell() ? phoneHosts() : undefined);
   // The one list the page reads names from: this host's in the top bar, over the composer and in 设置.
   const [appHostList, setAppHostList] = useState<AppHost[]>();

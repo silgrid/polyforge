@@ -40,7 +40,6 @@ import { WorkRefs } from '@polyforge/ui/kit/components';
 import { TeamMessages } from '@polyforge/ui/messaging';
 import { WorkspaceShell } from '@polyforge/ui/files/shell';
 import { lazyView, loadCopy, LoadDialog, LoadState } from './lazy-view.tsx';
-import { phoneShell } from '@polyforge/ui/kit/browser';
 import { Button, ConfirmActionDialog, Dialog, ErrorDetail, Field, toast } from '@polyforge/ui/kit/components';
 import { ThemeMenu } from '@polyforge/ui/kit/components';
 import './app-shell.css';
@@ -262,11 +261,11 @@ export function App({ transport }: { transport: BrowserTransport }) {
         aria-controls="session-navigation" onClick={() => { navFromBack.current = false; setMobileNav(!mobileNav); }}><Icon name="menu" />
         {updateMark && !mobileNav && <HostUpdateDot mark={updateMark} />}</button>
       {/* The hosts only; signing out is on 设置 › 主机 › 此主机. */}
-      {(!phoneShell() || appHosts) && <WorkstationMenu ref={stationMenu} hosts={hosts} phone={appHosts} phoneList={appHostList} onPhoneRead={readAppHosts}
+      <WorkstationMenu ref={stationMenu} hosts={hosts} phone={appHosts} phoneList={appHostList} onPhoneRead={readAppHosts}
         own={{ name: station, origin, local: localStation }} disabled={restoring} icon={Icon} onAdd={openHostDialog}
         onKeyRejected={row => openSettings('workstation', { host: row.id, focus: 'key' })}
         onManage={row => void openNativeManage(row)}
-        onCheck={nativeAvailable && nativeRemote ? row => openHostCheck(row) : undefined} />}
+        onCheck={nativeAvailable && nativeRemote ? row => openHostCheck(row) : undefined} />
       {/* No breadcrumb: every page is top-level, and its own title and the rail's current entry name it. */}
       <div className="shell-top-tools" role="group" aria-label="工作区工具">
         {(phone ? phoneTools : deskTools).map(which =>
