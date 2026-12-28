@@ -2,14 +2,8 @@
 
 package test
 
-// w372_release_lane_test.go: one regression test per release-lane failure
-// class (17 failed_gate + 1 rollback since 2026-10-29; the
-// classification table is in docs/reference/release.md). Every test runs the
-// real .polyforge/release.sh / deploy.sh against the fake environments of
-// release_script_test.go and deploy_image_test.go: no network, no registry,
-// no GitHub, nothing is ever published.
-//
-// Run (targeted): GOWORK=off go test -count=1 -run '^TestPublish' ./test/
+// Every test runs the real release.sh or deploy.sh against the fakes of release_script_test.go and
+// deploy_image_test.go: no network, no registry, and nothing is published.
 
 import (
 	"bytes"
@@ -20,17 +14,13 @@ import (
 	"testing"
 )
 
-// w372RepoLog is every repository the fake gh was pointed at (-R or an
-// "api repos/<owner>/<repo>/..." path), in call order.
 func w372RepoLog(w *relWorld) []string {
 	b, _ := os.ReadFile(filepath.Join(w.fakeRel, "repos.log"))
 	return strings.Fields(string(b))
 }
 
-// w372NameOrigin gives the clone's origin a GitHub identity while every git
-// transport still reaches the local bare repo: the configured URL is the
-// GitHub one (what release.sh judges), url.<local>.insteadOf rewrites it for
-// fetch/push/ls-remote.
+// The configured URL is the GitHub one, which release.sh judges; insteadOf sends every git transport to the local
+// bare repo.
 func w372NameOrigin(t *testing.T, w *relWorld, githubURL string) {
 	t.Helper()
 	relGit(t, w.work, "config", "url."+w.origin+".insteadOf", githubURL)
@@ -40,17 +30,9 @@ func w372NameOrigin(t *testing.T, w *relWorld, githubURL string) {
 	}
 }
 
-// ---- class C: wrong default repository. The default is the internal
-// repo; a tag/release split
-// is refused before any work. The other repository is the neutral
-// example-org/polyforge, never a real repository name: every copy of these
-// tests must keep the two repositories distinct.
+// The other repository is the neutral example-org/polyforge, never a real name: the two must stay distinct in
+// every copy of these tests.
 
-// TestPublishReleaseRefusesATagReleaseRepoSplit: a tag pushed to the
-// internal repo (origin) and created the release in another one; the release
-// failed after the tag push and burned v2.20.10. A GH repo that differs from
-// origin's GitHub repo now refuses before anything runs - in release mode and
-// in --verify - while the matching repo (any letter case) releases normally.
 func TestPublishReleaseRefusesATagReleaseRepoSplit(t *testing.T) {
 	for name, env := range map[string][]string{
 		"default gh repo":  nil,
@@ -108,13 +90,8 @@ func TestPublishReleaseRefusesATagReleaseRepoSplit(t *testing.T) {
 	})
 }
 
-// ---- class E: PR-only gate logic. The remaining
-// defect: a failed GitHub read was reported as "commits entered main without a
-// merged PR", the same words as a commit that bypassed review.
-
-// w372MergeAsPR lands file on main the way GitHub's merge button does: a
-// topic commit merged --no-ff with GitHub's merge subject naming PR #n. The
-// merge commit is NOT put in the fake merged-PR list: the list lags.
+// Merges the way GitHub's button does. The merge commit stays out of the fake merged-PR list, because the real
+// list lags.
 func w372MergeAsPR(t *testing.T, w *relWorld, n, file string) string {
 	t.Helper()
 	topic := "topic-" + file
@@ -129,17 +106,13 @@ func w372MergeAsPR(t *testing.T, w *relWorld, n, file string) string {
 	return relGit(t, w.work, "rev-parse", "HEAD")
 }
 
-// w372SetPull records PR #n in the fake: "merged <sha>" or "unmerged <sha>".
+// line is "merged <sha>" or "unmerged <sha>".
 func w372SetPull(t *testing.T, w *relWorld, n, line string) {
 	t.Helper()
 	relWrite(t, filepath.Join(w.fakeRel, "pull-"+n), line+"\n", 0o644)
 }
 
-// TestPublishPROnlyLookupFailureIsRetryableNotAMissingPR: a GitHub read that
-// fails (the merged-PR list, or the one PR a merge subject names) refuses
-// before anything is claimed, says "PR lookup failed ... retryable", carries
-// gh's error, and never says "without a merged PR". Red on origin/main, which
-// reported a 502 as "commits entered main since v1.2.0 without a merged PR".
+// A failed GitHub read must not be reported as a commit that bypassed review.
 func TestPublishPROnlyLookupFailureIsRetryableNotAMissingPR(t *testing.T) {
 	check := func(t *testing.T, w *relWorld, out string, err error, sha string) {
 		t.Helper()
@@ -195,12 +168,8 @@ func TestPublishPROnlyLookupFailureIsRetryableNotAMissingPR(t *testing.T) {
 	})
 }
 
-// TestPublishPROnlyConfirmsAMergeCommitThroughItsOwnPR: a first-parent merge
-// commit the merged-PR list does not (yet) carry, whose subject is GitHub's
-// "Merge pull request #<n> from ...", passes exactly when PR #n is merged with
-// that very merge_commit_sha. An unmerged PR, another sha, or no such PR (404)
-// is still a refusal - and a missing PR, not a lookup failure. The passing
-// case is red on origin/main (it read the list only).
+// The merged-PR list lags, so a merge commit it lacks passes when the PR its subject names was merged as that very
+// commit. No such PR (404) is a missing PR, not a lookup failure.
 func TestPublishPROnlyConfirmsAMergeCommitThroughItsOwnPR(t *testing.T) {
 	t.Run("merged with this sha passes", func(t *testing.T) {
 		w := newRelWorld(t, []string{"v1.2.0"}, nil)
@@ -239,11 +208,6 @@ func TestPublishPROnlyConfirmsAMergeCommitThroughItsOwnPR(t *testing.T) {
 	}
 }
 
-// ---- class D: a machine prerequisite found in the middle of the run -
-// found at the deploy step, after the release was published and audited.
-
-// w372EmptyDockerConfig points DOCKER_CONFIG at a config without a ghcr.io
-// login.
 func w372EmptyDockerConfig(t *testing.T, w *relWorld) string {
 	t.Helper()
 	dir := filepath.Join(w.root, "emptycfg")
@@ -251,11 +215,6 @@ func w372EmptyDockerConfig(t *testing.T, w *relWorld) string {
 	return "DOCKER_CONFIG=" + dir
 }
 
-// TestPublishReleasePreflightReportsEveryMissingPrerequisiteFirst: a node of the
-// wrong major and no usable ghcr.io push credential are BOTH reported, in one
-// message, before any gate, build, claim or publish. Red on origin/main,
-// which ignored .nvmrc in its own steps and logged in through gh without
-// looking at the token's scopes, then released.
 func TestPublishReleasePreflightReportsEveryMissingPrerequisiteFirst(t *testing.T) {
 	if _, err := exec.LookPath("node"); err != nil {
 		t.Skip("node not installed")
@@ -286,46 +245,29 @@ func TestPublishReleasePreflightReportsEveryMissingPrerequisiteFirst(t *testing.
 	}
 }
 
-// w113HostTools are the host tools the restricted-PATH worlds still need:
-// everything the release and the fake world's own stubs use before and
-// besides the audit's own tools (node and sha256sum are prerequisites
-// the preflight itself checks; jq is the fake gh's --jq filter). tar is
-// not among them: the release ships no pi-web tarball, so a
-// PATH without it
-// must not be a preflight problem.
+// What the release and the fakes need besides the audit's own tools. tar is left out: a PATH without it must pass.
 var w113HostTools = []string{"node", "sha256sum", "sh", "tr", "sed", "cut", "grep", "head", "tail", "wc", "cat", "rm", "mkdir", "cp", "mv", "mktemp", "date", "sort", "awk", "basename", "dirname", "env", "jq"}
 
-// TestPublishReleasePreflightReportsTheAuditTools: the default dependency audit
-// (the scope engine's own audit command) puts machine
-// prerequisites on the release host: python3 for the engine, go and
-// govulncheck for the Go surface a root go.mod gives the audit command. A
-// missing one is a preflight problem - reported with every other before any
-// gate, build or claim - never a red audit discovered after the test gate
-// and the three-platform build. Red on the round-1 tree, which checked none
-// of them (review r1#1).
+// The default dependency audit needs python3, go and govulncheck on the release host; a missing one must show up
+// in the preflight, not after the gates.
 func TestPublishReleasePreflightReportsTheAuditTools(t *testing.T) {
 	if _, err := exec.LookPath("node"); err != nil {
 		t.Skip("node not installed")
 	}
 	t.Run("the audit's go tools", func(t *testing.T) {
 		w := newRelWorld(t, []string{"v1.2.0"}, nil)
-		// an auditable tree: a root go.mod gives the engine's audit command
-		// its --go surface
+		// A root go.mod gives the audit command its --go surface.
 		relWrite(t, filepath.Join(w.work, "go.mod"), "module example.invalid/rel\n\ngo 1.21\n", 0o644)
 		relGit(t, w.work, "add", "-A")
 		relGit(t, w.work, "commit", "-q", "-m", "an auditable tree")
 		relGit(t, w.work, "push", "-q", "origin", "main")
 		w.recordPR(relGit(t, w.work, "rev-parse", "HEAD"))
-		// this world's own audit stubs (newRelWorld writes fake go and
-		// govulncheck for the green-path tests) are removed: the PATH must
-		// offer neither, or the preflight would find the stubs
+		// Without the world's own go and govulncheck stubs, which the preflight would find.
 		for _, name := range []string{"go", "govulncheck"} {
 			if err := os.Remove(filepath.Join(w.bin, name)); err != nil {
 				t.Fatal(err)
 			}
 		}
-		// a PATH with neither go nor govulncheck: the fake world's stubs
-		// first, then only the host tools the release still needs
 		tools := t.TempDir()
 		for _, name := range append([]string{"python3"}, w113HostTools...) {
 			p, err := exec.LookPath(name)
@@ -360,11 +302,7 @@ func TestPublishReleasePreflightReportsTheAuditTools(t *testing.T) {
 	})
 	t.Run("python3 absent refuses before the preflight", func(t *testing.T) {
 		w := newRelWorld(t, []string{"v1.2.0"}, nil)
-		// no go.mod, no lockfile, and no python3 at all: the green batch's
-		// pins file is parsed with python3, so a machine
-		// without it refuses at step 1, before the preflight could collect
-		// its one-message report - the refusal names the tool, and nothing
-		// runs, nothing is published, no version claimed
+		// The pins file is parsed with python3, so this refuses at step 1, before the preflight can collect its report.
 		tools := t.TempDir()
 		for _, name := range w113HostTools {
 			p, err := exec.LookPath(name)
@@ -397,13 +335,8 @@ func TestPublishReleasePreflightReportsTheAuditTools(t *testing.T) {
 	})
 }
 
-// TestPublishReleasePreflightRefreshesAStoredGhcrLogin: a machine had a
-// ghcr.io login stored that could not push, and the old script skipped its
-// login. A stored login that cannot even read the image's repository is
-// replaced with gh's token (write:packages) in the preflight - before the
-// test gate and the tag push; a stored login that reads is kept and the run
-// says it cannot prove push (it never replaces a working credential just
-// because gh could). Red on origin/main (no login at all with a stored entry).
+// A stored login that cannot read the image's repository is replaced with gh's token. One that reads is kept, and
+// the run says it cannot prove push: a working credential is never replaced just because gh could.
 func TestPublishReleasePreflightRefreshesAStoredGhcrLogin(t *testing.T) {
 	t.Run("a stored login that cannot read is replaced before the gates", func(t *testing.T) {
 		w := newRelWorld(t, []string{"v1.2.0"}, nil)
@@ -445,11 +378,8 @@ func TestPublishReleasePreflightRefreshesAStoredGhcrLogin(t *testing.T) {
 	})
 }
 
-// TestPublishReleasePreflightPassesAReadyMachine: the positive controls - the
-// running node's own major in .nvmrc passes, and a token without
-// write:packages next to a stored ghcr.io login that reads releases, keeping
-// that login and saying it cannot prove push (a push failure after the claim
-// is resumable, see class A/B).
+// A token without write:packages is fine next to a stored login that reads: a push that fails after the claim can
+// be resumed.
 func TestPublishReleasePreflightPassesAReadyMachine(t *testing.T) {
 	nodeBin, err := exec.LookPath("node")
 	if err != nil {
@@ -473,11 +403,7 @@ func TestPublishReleasePreflightPassesAReadyMachine(t *testing.T) {
 	}
 }
 
-// TestPublishDeployPreflightCatchesSSHBatchModeBeforeARelease: deploy.sh
-// --preflight is a read-only check the release step runs before the release
-// procedure. An "ssh ... failed (BatchMode)" - together with any other
-// problem - is reported in one message with nothing touched. Red on
-// origin/main: --preflight was an unknown flag (exit 2).
+// --preflight is read-only: it reports every problem in one message and touches nothing.
 func TestPublishDeployPreflightCatchesSSHBatchModeBeforeARelease(t *testing.T) {
 	t.Run("every problem in one message", func(t *testing.T) {
 		d := newDeployWorld(t, "v2.2.1")
@@ -525,20 +451,13 @@ func TestPublishDeployPreflightCatchesSSHBatchModeBeforeARelease(t *testing.T) {
 	})
 }
 
-// ---- classes A and B: a re-run after a partial or finished release.
-// A: a finished release ended PF-RELEASE-ALREADY_RELEASED - a
-// continuation work item (a new capsule) could never pass a head that
-// already carried its tag. B: a publish failing after the tag push
-// burned the version, because a re-run refused the tagged head. Both
-// are a resume.
+// A re-run on a head that already carries its tag is a resume, whether the release is partial or complete.
 
-// w372ResetCalls empties the call log between two runs of one world.
 func w372ResetCalls(t *testing.T, w *relWorld) {
 	t.Helper()
 	relWrite(t, w.log, "", 0o644)
 }
 
-// w372ReleaseFiles lists the fake GitHub release's asset names (no dotfiles).
 func w372ReleaseFiles(t *testing.T, w *relWorld, tag string) []string {
 	t.Helper()
 	ents, err := os.ReadDir(filepath.Join(w.fakeRel, tag))
@@ -554,8 +473,6 @@ func w372ReleaseFiles(t *testing.T, w *relWorld, tag string) []string {
 	return names
 }
 
-// w372AssertResumedOnce: the resumed run cut no second version, pushed no
-// tag, and the result passes the script's own --verify.
 func w372AssertResumedOnce(t *testing.T, w *relWorld, out string) {
 	t.Helper()
 	if got := strings.Fields(w.originTags()); strings.Join(got, " ") != "v1.2.0 v1.2.1" {
@@ -578,12 +495,6 @@ func w372AssertResumedOnce(t *testing.T, w *relWorld, out string) {
 	}
 }
 
-// TestPublishReleaseResumesAfterAFailureAfterTheClaim (class B): the first run
-// claims v1.2.1 and dies - docker push denied or gh release create
-// failing. The next run from the same head resumes v1.2.1: no second
-// version, no tag push, only the missing parts published, and the result
-// passes --verify. Red on origin/main: the second run refused "HEAD is already
-// released as v1.2.1" and the version stayed burned.
 func TestPublishReleaseResumesAfterAFailureAfterTheClaim(t *testing.T) {
 	t.Run("docker push denied", func(t *testing.T) {
 		w := newRelWorld(t, []string{"v1.2.0"}, nil)
@@ -631,11 +542,7 @@ func TestPublishReleaseResumesAfterAFailureAfterTheClaim(t *testing.T) {
 	})
 }
 
-// TestPublishReleaseAdoptsACompleteRelease (class A): a release lane filed again
-// for a head whose release is already complete - a deploy continuation
-// or a re-filed release - passes without running anything:
-// no gate, build, push or upload, and it reports the version, the commit and
-// the release page. Red on origin/main: "HEAD ... is already released".
+// A deploy continuation or a re-filed release lands here.
 func TestPublishReleaseAdoptsACompleteRelease(t *testing.T) {
 	w := newRelWorld(t, []string{"v1.2.0"}, nil)
 	if out, err := w.runPinned(nil); err != nil {
@@ -663,11 +570,8 @@ func TestPublishReleaseAdoptsACompleteRelease(t *testing.T) {
 	}
 }
 
-// TestPublishReleaseResumeUploadsOnlyMissingAssets: a draft release holding only
-// part of its assets (a run killed mid-upload) is completed: the published
-// digest file is kept byte for byte (the image is in the registry: no binary
-// build, no image push), only the missing checksum files are uploaded
-// (never --clobber), and the draft is published.
+// The published digest file is kept byte for byte: the image is in the registry, so nothing is built or pushed,
+// and no upload overwrites an asset.
 func TestPublishReleaseResumeUploadsOnlyMissingAssets(t *testing.T) {
 	w := newRelWorld(t, []string{"v1.2.0"}, nil)
 	if out, err := w.runPinned(nil); err != nil {
@@ -713,8 +617,7 @@ func TestPublishReleaseResumeUploadsOnlyMissingAssets(t *testing.T) {
 	w372AssertResumedOnce(t, w, out)
 }
 
-// w372Unfinish makes a published release incomplete the way an interrupted
-// upload leaves it: no checksum files yet, and the given payloads missing.
+// What an interrupted upload leaves: no checksum files yet, and these payloads missing.
 func w372Unfinish(payloads ...string) func(t *testing.T, w *relWorld, rel string) {
 	return func(t *testing.T, w *relWorld, rel string) {
 		for _, n := range append([]string{"SHA256SUMS", "release-manifest.json"}, payloads...) {
@@ -725,9 +628,8 @@ func w372Unfinish(payloads ...string) func(t *testing.T, w *relWorld, rel string
 	}
 }
 
-// TestPublishReleaseResumeRefusesContradictions: what a resume cannot repair
-// without guessing refuses with nothing published, for a human - and an
-// unreadable registry is retryable, never read as a missing image.
+// What a resume cannot repair without guessing is left to a human; an unreadable registry is retryable, never
+// taken for a missing image.
 func TestPublishReleaseResumeRefusesContradictions(t *testing.T) {
 	const otherDigest = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	cases := []struct {
@@ -740,8 +642,7 @@ func TestPublishReleaseResumeRefusesContradictions(t *testing.T) {
 			_ = os.Remove(filepath.Join(rel, "aihub-image.digest"))
 		}, nil, "lacks aihub-image.digest"},
 		{"published digest is not the registry's", w372Unfinish(), []string{"FAKE_REGISTRY_DIGEST=" + otherDigest}, "is not the registry's digest"},
-		// (FAKE_REGISTRY_MISSING would see the setup run's push; a file that
-		// never appears keeps the image absent)
+		// FAKE_REGISTRY_MISSING would see the setup run's push; a file that never appears keeps the image absent.
 		{"published digest, no image in the registry", w372Unfinish(), []string{"FAKE_REGISTRY_APPEARS_ON=/nonexistent/w372"}, "the registry has no"},
 		{"an asset this procedure never publishes", func(t *testing.T, w *relWorld, rel string) {
 			_ = os.Remove(filepath.Join(rel, "SHA256SUMS"))
@@ -749,8 +650,7 @@ func TestPublishReleaseResumeRefusesContradictions(t *testing.T) {
 		}, nil, "never publishes: extra.bin"},
 		{"registry unreadable (retryable)", w372Unfinish("aihub-image.digest"), []string{"FAKE_REGISTRY_UNREADABLE=1"}, "cannot read the registry state"},
 		{"release unreadable (retryable)", nil, []string{"FAKE_GH_VIEW_FAIL=1"}, "cannot read the GitHub release v1.2.1"},
-		// any buildx error but "not found" is unknown, never a fall-through to
-		// another reader that might answer differently
+		// Any buildx error but "not found" is unknown, never a fall-through to a reader that might answer differently.
 		{"buildx error is unknown, not absent", w372Unfinish("aihub-image.digest"), []string{"FAKE_BUILDX_ERROR=failed to resolve: rate limited"}, "cannot read the registry state"},
 	}
 	for _, c := range cases {
@@ -796,17 +696,9 @@ func TestPublishReleaseResumeRefusesContradictions(t *testing.T) {
 	})
 }
 
-// ---- class F: the release runs no test gate —
-// the green integrate batch's own full-gate run is the test evidence. The
-// class's guarantees — a red pre-claim check consumes no version, and a red
-// check on a resume keeps the claimed version resumable — are pinned on the
-// checks the procedure still runs itself (the dependency audit; the xrefs
-// check's pre-build half is TestReleaseScriptXrefsGateFailsBeforeTests).
+// The release runs no test gate: the green integrate batch is the test evidence. The checks it still runs itself
+// must cost no version before the claim and keep a claimed version resumable.
 
-// TestPublishFailingAuditGateConsumesNoVersion: a failing dependency audit
-// stops the release before any publish and the claim, leaves no tag on
-// origin or in the clone, and says the version is still free; the next run
-// (the advisory feed's flake retried) releases the same version.
 func TestPublishFailingAuditGateConsumesNoVersion(t *testing.T) {
 	w := newRelWorld(t, []string{"v1.2.0"}, nil)
 	out, err := w.runPinned([]string{`RELEASE_AUDIT_CMD=echo audit >> "$CALLLOG"; echo "finding: CVE-2026-99999 high in this-tree"; exit 1`})
@@ -829,7 +721,6 @@ func TestPublishFailingAuditGateConsumesNoVersion(t *testing.T) {
 	if got := relGit(t, w.work, "tag", "-l", "v1.2.1"); got != "" {
 		t.Fatalf("a failing audit left a local tag: %q", got)
 	}
-	// the retry (a feed that answers green now) releases the very same version
 	w372ResetCalls(t, w)
 	out, err = w.runPinned(nil)
 	if err != nil || !strings.Contains(out, "version=v1.2.1\n") {
@@ -837,9 +728,6 @@ func TestPublishFailingAuditGateConsumesNoVersion(t *testing.T) {
 	}
 }
 
-// TestPublishFailingAuditGateKeepsAResumedVersionResumable: on a resume, a red
-// dependency audit publishes nothing new and the claimed version stays
-// resumable.
 func TestPublishFailingAuditGateKeepsAResumedVersionResumable(t *testing.T) {
 	w := newRelWorld(t, []string{"v1.2.0"}, nil)
 	if out, err := w.runPinned([]string{"FAKE_PUSH_FAIL=1"}); err == nil {
@@ -857,15 +745,8 @@ func TestPublishFailingAuditGateKeepsAResumedVersionResumable(t *testing.T) {
 	}
 }
 
-// ---- review follow-up: a resume holds no exclusive claim, so it
-// must not publish from the picture it took before its gates ran.
-
-// TestPublishResumeRereadsBeforeEachPublishAction: another run publishes V while
-// this resume runs its gates - its image appears (a), or its GitHub release
-// appears (b). The resume re-reads the registry and the release right before
-// each publish action and refuses with nothing (more) pushed. Before the fix
-// the resume pushed its own image over the one present by push time (a) and
-// exited 0.
+// A resume holds no exclusive claim, so another run may publish the same version while this one is in its gates:
+// the registry and the release are read again right before each publish action.
 func TestPublishResumeRereadsBeforeEachPublishAction(t *testing.T) {
 	t.Run("the image appears during the gates: no docker push", func(t *testing.T) {
 		w := newRelWorld(t, []string{"v1.2.0"}, nil)
@@ -926,10 +807,7 @@ func TestPublishResumeRereadsBeforeEachPublishAction(t *testing.T) {
 	})
 }
 
-// TestPublishResumeReadsTheRegistryAfterTheLogin: the resume's registry read
-// runs after the preflight's docker login, so a stored login that cannot read
-// is replaced first and the read and the push use one identity. With the read
-// before the login every such resume died "cannot read the registry state".
+// The read and the push must use one identity: a stored login that cannot read is replaced before the read.
 func TestPublishResumeReadsTheRegistryAfterTheLogin(t *testing.T) {
 	w := newRelWorld(t, []string{"v1.2.0"}, nil)
 	if out, err := w.runPinned([]string{"FAKE_PUSH_FAIL=1"}); err == nil {
@@ -947,10 +825,8 @@ func TestPublishResumeReadsTheRegistryAfterTheLogin(t *testing.T) {
 	w372AssertResumedOnce(t, w, out)
 }
 
-// TestPublishRepoGuardReadsPushURLAndFailsClosed (class C, review follow-up):
-// the tag goes where REMOTE's pushurl points, so a pushurl naming another
-// repo refuses; a remote that is not a github.com URL (an ssh host alias, a
-// path) refuses unless RELEASE_REMOTE_IS states the repo.
+// The tag goes where the pushurl points, so that is judged too. A remote that is not a github.com URL (an ssh host
+// alias, a path) needs RELEASE_REMOTE_IS.
 func TestPublishRepoGuardReadsPushURLAndFailsClosed(t *testing.T) {
 	without := func(env []string, key string) []string {
 		var kept []string
@@ -997,11 +873,8 @@ func TestPublishRepoGuardReadsPushURLAndFailsClosed(t *testing.T) {
 	}
 }
 
-// TestPublishDeployRefusesAGHRepoThatIsNotOrigins (class C, review follow-up):
-// an ambient GH_REPO (an operator env file kept for the public channel) or an
-// origin naming another repo refuses a deploy before any work; no origin
-// refuses unless DEPLOY_REMOTE_IS states the repo; --preflight reports it.
-// Before, deploy.sh followed whatever GH_REPO said.
+// An operator env file kept for another channel can set GH_REPO. Without an origin to judge, DEPLOY_REMOTE_IS must
+// name the repository.
 func TestPublishDeployRefusesAGHRepoThatIsNotOrigins(t *testing.T) {
 	strip := func(env []string, keys ...string) []string {
 		var kept []string

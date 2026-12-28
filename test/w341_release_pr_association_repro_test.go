@@ -2,23 +2,8 @@
 
 package test
 
-// w341_release_pr_association_repro_test.go: a bug repro.
-//
-// Reported failure: `.polyforge/release.sh` proves that every first-parent
-// commit entering main since the previous release came through a merged PR by
-// asking GitHub `commits/<sha>/pulls`. For some merge commits that endpoint
-// returns `[]` even though the commit is the PR's `merge_commit_sha` (observed
-// for real merge commits), so the gate deterministically
-// refuses a legitimate release: "no merged PR has it as its merge commit".
-//
-// The fixture below models that unreliability explicitly: the commit->pulls
-// endpoint answers `[]` for a PR-associated commit flagged flaky, while the
-// reliable PR reads (the merged-PR list, a single pull, `gh pr list`) carry the
-// same truth. The test asserts the user-visible contract, not which endpoint the
-// script picks. Two shapes are covered, as the work item requires: a PR merged
-// with a merge commit and a PR merged as a one-parent squash commit.
-//
-// Run (targeted): GOWORK=off go test ./test/ -run '^TestReleasePROnlyReliableAssociation$' -count=1
+// GitHub's commits/<sha>/pulls returns [] for some merge commits although the commit is a PR's merge_commit_sha.
+// The fixture models that gap for a merge commit and for a one-parent squash commit.
 
 import (
 	"fmt"
@@ -28,19 +13,15 @@ import (
 	"testing"
 )
 
-// w341PR is one row of the fake GitHub PR truth. flaky models the observed
-// endpoint gap: commits/<sha>/pulls returns `[]` for that merge_commit_sha.
+// flaky: commits/<sha>/pulls returns [] for this merge commit.
 type w341PR struct {
 	number      int
 	mergeCommit string
 	flaky       bool
 }
 
-// w341FakeGitHub replaces the release-script harness's gh stub with one that
-// keeps PR truth independent of the flaky commit->pulls endpoint. The old
-// endpoint answers `[]` for a flaky commit; the reliable REST reads (a pull
-// list, a single pull, `gh pr list`) answer from the same truth, so a script
-// that stops relying on the flaky endpoint can still find the association.
+// The reliable reads (the pull list, `gh pr list`) answer from the same truth as the flaky one, so a script that
+// does not rely on the flaky endpoint still finds the PR.
 func w341FakeGitHub(t *testing.T, w *relWorld, prs []w341PR) {
 	t.Helper()
 
@@ -121,10 +102,6 @@ exec "$FAKE_GH/gh.base" "$@"
 `, 0o755)
 }
 
-// TestReleasePROnlyReliableAssociation: a commit that is the
-// merge_commit_sha of a merged PR must pass the PR-only gate even when the
-// commits/<sha>/pulls endpoint returns an empty list for it. Both the merge
-// commit and the squash commit shapes are pinned.
 func TestReleasePROnlyReliableAssociation(t *testing.T) {
 	const (
 		floor    = "v1.2.0"
@@ -152,8 +129,7 @@ func TestReleasePROnlyReliableAssociation(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			w := newRelWorld(t, []string{floor}, nil)
-			// newRelWorld lands its second change through a recorded merged PR;
-			// carry that association into the fake GitHub truth too.
+			// newRelWorld already lands one change through a merged PR.
 			known := relGit(t, w.work, "rev-parse", "HEAD")
 			flaky := c.setup(w)
 			w341FakeGitHub(t, w, []w341PR{
