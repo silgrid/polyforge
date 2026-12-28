@@ -12,7 +12,7 @@ type Call = (path: keyof ToolInputs, input: ToolInputs[keyof ToolInputs], signal
 const textOf = (value: string) => value.startsWith('@') ? readFileSync(value.slice(1), 'utf8') : value;
 function parse(args: string[], strings: string[] = [], flags: string[] = []) {
   const options: Record<string, { type: 'string' | 'boolean'; multiple?: boolean }> = {};
-  for (const key of strings) options[key.slice(2)] = { type: 'string', multiple: key === '--evidence' };
+  for (const key of strings) options[key.slice(2)] = { type: 'string', multiple: ['--evidence', '--option'].includes(key) };
   for (const key of flags) options[key.slice(2)] = { type: 'boolean' };
   const { values, positionals } = parseArgs({ args, options, allowPositionals: true });
   function required(key: string) {
@@ -95,7 +95,7 @@ export async function toolCommand(argv: string[], call: Call, signal?: AbortSign
   const [wi, ...tail] = args;
   if (!wi || wi.startsWith('--')) throw new Error('Expected work item');
   if (path === '/run/decide') {
-    const { values, positionals, required } = parse(tail, ['--next', '--rework', '--why', '--expect', '--evidence', '--per-owner', '--question'], ['--done', '--park', '--fail']);
+    const { values, positionals, required } = parse(tail, ['--next', '--rework', '--why', '--expect', '--evidence', '--per-owner', '--question', '--option'], ['--done', '--park', '--fail']);
     const expect = /^(.*)@(\d+)$/.exec(required('expect'));
     if (!expect) throw new Error('Expected step@round');
     const actions = (['next', 'rework', 'done', 'park', 'fail'] as const).filter(a => values[a]);
@@ -104,8 +104,12 @@ export async function toolCommand(argv: string[], call: Call, signal?: AbortSign
     if (action === 'park' ? values.question === undefined : values.question !== undefined) {
       throw new Error(action === 'park' ? 'Expected --question' : 'Unexpected --question');
     }
+    const labels = (values.option ?? []) as string[];
+    if (action !== 'park' && labels.length) throw new Error('Unexpected --option');
+    if (labels.includes('')) throw new Error('Expected --option');
     return send({ wi, action, why: required('why'), expect: { step: expect[1], round: Number(expect[2]) },
       ...(action === 'park' && { question: required('question') }),
+      ...(labels.length && { options: labels.map((label, i) => ({ id: String(i + 1), label })) }),
       ...(['next', 'rework'].includes(action) && { target: required(action) }),
       ...(values.evidence && { evidence: [...values.evidence as string[], ...positionals] }),
       ...(values['per-owner'] && { perOwner: required('per-owner') }) });
@@ -149,7 +153,7 @@ export const verbs: Record<string, Verb> = {
     usage: `pf run <${runActions.join('|')}> [wi] [options]\n` +
       '       pf run evidence <wi> [--step ID] [--label LABEL] [--head HEAD]\n' +
       '       pf run check <wi> <step>\n' +
-      '       pf run decide <wi> (--next STEP|--rework STEP|--park --question TEXT|--done|--fail) --why TEXT --expect STEP@ROUND [--evidence ID]... [--per-owner ID]\n' +
+      '       pf run decide <wi> (--next STEP|--rework STEP|--park --question TEXT [--option LABEL]...|--done|--fail) --why TEXT --expect STEP@ROUND [--evidence ID]... [--per-owner ID]\n' +
       '       pf run sync <wi> [--continue] | pf run merge <wi> [--heads JSON]\n' +
       '       pf run landings | release-object [--project NAME] [--from REF] [--to REF]\n' +
       '       pf run known-red [list|open|close] [--project NAME] [--data JSON]',

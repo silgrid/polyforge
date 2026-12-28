@@ -30,6 +30,19 @@ test('run tools carry the actor, project and decision cursor on the station sock
   assert.equal(st.seen.length, 3);
 });
 
+test('a park sends its options numbered from 1; an option without a park, or an empty one, is refused', async t => {
+  const st = await fakeStation(() => ({ body: '{}' }));
+  t.after(() => st.close());
+  const env = { ...butler, PF_DAEMON_SOCKET: st.socket };
+  const decide = (...args: string[]) => runPf(['run', 'decide', 'w', '--expect', 'a@2', '--why', 'ok', ...args], env);
+  assert.equal((await decide('--park', '--question', 'Q', '--option', 'A', '--option', 'B')).code, 0);
+  assert.deepEqual(JSON.parse(st.seen[0]!.body), { wi: 'w', action: 'park', why: 'ok', expect: { step: 'a', round: 2 }, question: 'Q',
+    options: [{ id: '1', label: 'A' }, { id: '2', label: 'B' }] });
+  assert.match((await decide('--next', 'review', '--option', 'A')).stderr, /Unexpected --option/);
+  assert.match((await decide('--park', '--question', 'Q', '--option', '')).stderr, /Expected --option/);
+  assert.equal(st.seen.length, 1);
+});
+
 test('a refused completion prints the station lines as they are', async t => {
   const detail = '完成检查没过，缺 1 项\n- 缺 evidence:plan-light：最后一次跑在 3f2a91c，现在是 8c07d5e\n- 有 wrap_report';
   const st = await fakeStation(() => ({ status: 409, body: JSON.stringify({ code: 'DAEMON-409', detail }) }));

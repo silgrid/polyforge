@@ -293,9 +293,9 @@ becomes `needs_owner` unless the decision cites the owner's permission
 (`--per-owner`). Decisions go in the ledger and on the work item;
 retry pending comments after a disconnect.
 
-`--park` requires `--question TEXT` and sends that question to the
-owner's inbox in the same operation — exactly one message per park,
-never a separate send. The host keeps the ticket claimed (`paused` at AIHub)
+`--park` requires `--question TEXT`, takes repeated `--option LABEL` for
+ready answers, and sends the question with them to the owner's inbox in the
+same operation — exactly one message per park, never a separate send. The host keeps the ticket claimed (`paused` at AIHub)
 and goes on with the answer in place. An owner question sent with `pf msg send --to
 owner` does not park the item. When acting on permission, `--per-owner
 MESSAGE_ID` names the owner's message. Only `--done` checks it: anything but
