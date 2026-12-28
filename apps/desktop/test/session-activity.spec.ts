@@ -141,6 +141,15 @@ test('a sub-agent\'s box stays once the main turn ends, is stopped, or the page 
   await asked('第一轮');
   await control(page, 'settle', { id });
   await waits('第一轮');
+  let optionReads = 0;
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === `/api/agent/${id}` && request.postDataJSON()?.type === 'get_harness_options') optionReads++;
+  });
+  for (let second = 0; second < 5; second++) {
+    await page.clock.runFor(1_000);
+    await page.waitForTimeout(100);
+  }
+  expect(optionReads, 'model options read while the box waits').toBe(0);
   await page.screenshot({ path: test.info().outputPath('desktop-1280-agent-box.png') });
   await allow();
 

@@ -187,7 +187,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   useEffect(() => { api.current?.placed(pending); }, [pending]);
 
   const sessionOptions = useSessionOptions(transport, key, id, `${session.harness}\n${session.cwd}`,
-    !record && !unavailable && !session.archived, leaseKnown, status.running);
+    !record && !unavailable && !session.archived, leaseKnown, status.running || status.awaiting);
   const { noModels } = sessionOptions;
   const catalogModels = sessionOptions.value?.catalog?.models ?? noCatalog;
   const runtimeModel = sessionOptions.value?.runtime.model;

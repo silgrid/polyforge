@@ -285,7 +285,7 @@ export function openLink({ transport, address, record, unavailable, cached, repl
         view.setStopOverdue(false);
         if (event.aborted) stopped();
         setBlocks({});
-        void sync(false);
+        void sync(event.aborted);
         void history.read();
         notify.current.onSettled?.();
         break;
