@@ -93,8 +93,8 @@ export function installationState(setup: SettingsViewProps['harnessSetup'], harn
 
 /**
  * Must match the host's sentences: 「默认值」 when a new session's default is the model, 「主机默认回退链」 among the
- * references (station/src/model-connections.ts refuseDefaultModel, refuseReferencedModel; settings-service.ts
- * modelReferencesFrom). A lane step that uses it has no settings page.
+ * references (packages/settings/src/model-connections.ts refuseDefaultModel, refuseReferencedModel; settings-service.ts
+ * modelReferences). A lane step that uses it has no settings page.
  */
 function referenceJumps(message: string) {
   return { defaults: message.includes('「默认值」'), chain: /仍被引用：.*主机默认回退链/.test(message) };
