@@ -4,6 +4,7 @@ import { candidateHarnesses, effortLabel, errorText, harnessFacts, isCandidateHa
 import type { CatalogModel, Harness, HarnessPicks } from '@polyforge/contract';
 import { ConfirmDialog, ErrorDetail, toast } from './ui/index.ts';
 import { InlineAdd, useInlineGroup } from './settings/inline.tsx';
+import { Dotted } from './settings/rows.tsx';
 import { Button } from './settings/ui.tsx';
 import { ModelPicker } from './model-picker.tsx';
 import type { PickerModel } from './model-picker.tsx';
@@ -93,7 +94,7 @@ function RowControls({ candidate, index, candidates, catalogs, accept, pending, 
   const saved = candidateParts(candidate);
   const shown = chainName(candidate, catalogs);
   if (!saved) return <span className="pf-settings-grow pf-settings-chain-model">{shown.name}
-    <span className="pf-settings-muted">{shown.detail}{shown.effort && ` · 思考 ${shown.effort}`}{note && ` · ${note}`}</span></span>;
+    <span className="pf-settings-muted"><Dotted text={[shown.detail, shown.effort && `思考 ${shown.effort}`, note].filter(Boolean).join(' · ')} /></span></span>;
 
   const { models: allModels } = connectionModels(catalogs);
   const connected = new Map(connectedModels(catalogs).map(row => [row.candidate, row]));
@@ -169,7 +170,7 @@ function RowControls({ candidate, index, candidates, catalogs, accept, pending, 
   const detail = draftHarness ? '选好模型后保存'
     : `${shown.detail}${showEffort || !shown.effort ? '' : ` · 思考 ${shown.effort}`}${note ? ` · ${note}` : ''}`;
   return <><ModelControls options={source} disabled={pending} harness={harnessFacts[activeHarness].displayName} harnessId={activeHarness}
-    harnessChoice={harnessChoice} allowDefaultEffort offerEffort={showEffort} /><span className="pf-settings-grow pf-settings-muted">{detail}</span></>;
+    harnessChoice={harnessChoice} allowDefaultEffort offerEffort={showEffort} /><span className="pf-settings-grow pf-settings-muted"><Dotted text={detail} /></span></>;
 }
 
 /** What a row says of its place in the chain: its rank, and a note after its connection. */
@@ -245,7 +246,7 @@ export function CandidateList({ candidates, catalogs, label, editable, pending, 
           {editable && renderRow
             ? <>{renderRow(candidate, index, key)}<small>{rank}</small></>
             : <span className="pf-settings-grow pf-settings-chain-model">{shown.name}
-              <span className="pf-settings-muted">{shown.detail}{shown.effort && ` · 思考 ${shown.effort}`}{note && ` · ${note}`}</span>
+              <span className="pf-settings-muted"><Dotted text={[shown.detail, shown.effort && `思考 ${shown.effort}`, note].filter(Boolean).join(' · ')} /></span>
               {(index === 0 || rowWords) && <small>{rank}</small>}</span>}
           {editable && (!atLeastOne || candidates.length > 1) && <Button size="small" kind="plain" disabled={pending}
             aria-label={`删除 ${label(candidate)}`} onClick={() => onRemove(index)}>删除</Button>}

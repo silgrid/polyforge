@@ -7,7 +7,7 @@ import { hostJson } from '../../kit/host-login.ts';
 import { usePhone } from '../../kit/mobile-shell.ts';
 import { ConfirmDialog } from '../../kit/ui/index.ts';
 import { GroupField, GroupSecret, InlineField, InlineSecret, useInlineGroup } from '../../kit/settings/inline.tsx';
-import { AddRow, RemoveButton } from '../../kit/settings/rows.tsx';
+import { AddRow, Pathlike, RemoveButton } from '../../kit/settings/rows.tsx';
 import { Button, Empty, ReadState, StatusBadge } from '../../kit/settings/ui.tsx';
 import { ScrollList, SettingBlock, SettingRow, SettingsSection } from '@polyforge/ui/kit/components';
 import './settings-harness-env.css';
@@ -126,15 +126,15 @@ export function HarnessEnv({ harness, active, disabled }: { harness: Harness; ac
         </div></SettingBlock>}
         {side && !side.error && (side.rows.length ? <ScrollList tall><ul className="pf-settings-env-list" aria-label={`${label} 环境变量`}>
           {side.rows.map(row => <li key={row.name} className="pf-settings-env-row" data-env={row.name}>
-            {row.managed ? <SettingRow label={<code>{row.name}</code>}>
+            {row.managed ? <SettingRow label={<code><Pathlike text={row.name} /></code>}>
               <StatusBadge label={managedLabel[row.managed]} />
               {row.managed === 'reserved' && editable && remover(row.name)}
-            </SettingRow> : row.value !== undefined ? <SettingRow label={<code>{row.name}</code>}>
+            </SettingRow> : row.value !== undefined ? <SettingRow label={<code><Pathlike text={row.name} /></code>}>
               <InlineField layout="bare" value={row.value} label={row.name} mono trim={false} validate={valueProblem}
                 onSave={editable ? value => write('set', row.name, value) : undefined} />
               {editable && remover(row.name)}
             </SettingRow> : <>
-              <SettingRow label={<code>{row.name}</code>}>
+              <SettingRow label={<code><Pathlike text={row.name} /></code>}>
                 <InlineSecret layout="bare" configured label={row.name} trim={false} validate={valueProblem} placeholder="••••••••"
                   onSave={editable ? value => write('set', row.name, value) : undefined} />
                 <Button size="small" aria-label={`${Object.hasOwn(shown, row.name) ? '隐藏' : '显示'} ${row.name}`}

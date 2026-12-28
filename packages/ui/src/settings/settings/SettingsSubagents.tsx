@@ -11,7 +11,7 @@ import type { SettingsChoice } from '../../kit/settings/inline.tsx';
 import type { SettingsViewProps } from '../../kit/settings/types.ts';
 import { usePhone } from '../../kit/mobile-shell.ts';
 import { Empty, ReadState } from '../../kit/settings/ui.tsx';
-import { SettingBlock, SettingRow, SettingsSection } from '@polyforge/ui/kit/components';
+import { Dotted, SettingBlock, SettingRow, SettingsSection } from '@polyforge/ui/kit/components';
 import { object } from '@polyforge/contract';
 import { useReadAgain } from '../../kit/after-outage.ts';
 
@@ -169,7 +169,7 @@ function PiSubagentsSection({ values, save, onOpenDefaultChain }: {
     </SettingRow>
     <SettingRow label={names.model}>
       <InlineSelect layout="bare" label={names.model} value={values.model.value} options={values.model.options} onChange={saveModel} />
-      {(names.phone || values.model.effective.kind !== 'parent' || values.model.chainIssue) && <span className="pf-set-value" data-effective={values.model.effective.kind}>{modelDescription(values.model)}</span>}
+      {(names.phone || values.model.effective.kind !== 'parent' || values.model.chainIssue) && <span className="pf-set-value" data-effective={values.model.effective.kind}><Dotted text={modelDescription(values.model)} /></span>}
       {!names.phone && link}
     </SettingRow>
     {names.phone && link && <SettingBlock>{link}</SettingBlock>}
@@ -213,7 +213,7 @@ function ClaudeSubagentsSection({ values, save, onOpenDefaultChain }: {
     </SettingRow>
     <SettingRow label={names.model}>
       <InlineSelect layout="bare" label={names.model} value={values.model.value} options={values.model.options} onChange={saveModel} />
-      {(names.phone || values.model.effective.kind !== 'native' || values.model.chainIssue) && <span className="pf-set-value" data-effective={values.model.effective.kind}>{claudeModelDescription(values.model)}</span>}
+      {(names.phone || values.model.effective.kind !== 'native' || values.model.chainIssue) && <span className="pf-set-value" data-effective={values.model.effective.kind}><Dotted text={claudeModelDescription(values.model)} /></span>}
       {!names.phone && link}
     </SettingRow>
     {names.phone && link && <SettingBlock>{link}</SettingBlock>}

@@ -69,7 +69,7 @@ function ShownHost({ props, target, navigate, hosts }: {
     <TabPanel id="overview">
     {workstation && <SettingsSection title={copy.record} className="pf-set-untitled">
       {editable && hosts ? <><HostConnection ref={currentEdit} row={editable} hosts={hosts} /><HostNetwork row={editable} hosts={hosts} /></> : <>
-        <SettingRow label={copy.name}>{shown?.name ?? workstation.name}</SettingRow>
+        <SettingRow label={copy.name}><span>{shown?.name ?? workstation.name}</span></SettingRow>
         <SettingRow label={copy.address}><code>{workstation.address}</code></SettingRow>
       </>}
       {!phone && <>{bundle}{signOut}{refreshed}</>}

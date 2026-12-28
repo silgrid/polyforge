@@ -5,7 +5,7 @@ import { ChainField, chainText } from '../kit/model-chain.tsx';
 import { Button, ConfirmDialog, ErrorDetail } from '../kit/ui/index.ts';
 import { GroupField, InlineField, InlineSelect, InlineSwitch } from '../kit/settings/inline.tsx';
 import { PageBody, SettingBlock, SettingRow, SettingsCard, SettingsSection } from '../kit/settings/layout.tsx';
-import { AddRow, FoldRow, RemoveButton, RowForm } from '../kit/settings/rows.tsx';
+import { AddRow, Dotted, FoldRow, RemoveButton, RowForm } from '../kit/settings/rows.tsx';
 import { Empty, failureDetail, ReadState, useSettingsAction } from '../kit/settings/ui.tsx';
 import type { PageTab } from '../kit/settings/ui.tsx';
 import { useUnsavedText } from '../kit/settings/unsaved.ts';
@@ -183,7 +183,7 @@ function FollowChain({ label, own, source, catalogs, pending, addLabel, removeTi
       {showChain
         ? <button type="button" className="pf-set-link" disabled={pending} onClick={() => void follow()}>改回跟随{source.label}</button>
         : <>
-          <span className="pf-set-value" data-follow>{followText(source, catalogs)}</span>
+          <span className="pf-set-value" data-follow><Dotted text={followText(source, catalogs)} /></span>
           <button type="button" className="pf-set-link" disabled={pending} onClick={() => void separately()}>单独设置</button>
         </>}
     </SettingRow>

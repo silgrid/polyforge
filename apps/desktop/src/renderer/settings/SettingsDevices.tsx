@@ -11,7 +11,7 @@ import { SETTINGS_TERMS } from '@polyforge/ui/kit/components';
 import { cancelPairing, cleartextOrigin, createPairing, loopbackOrigin, readDevices, removeDevice } from '@polyforge/ui/settings/read';
 import type { DeviceList, Pairing, PairedDevice } from '@polyforge/ui/settings/read';
 import { QrCode } from './QrCode.tsx';
-import { Button, Empty, FoldRow, HelpTip, Icon, ReadState, reveal, RemoveButton, ScrollList, SettingBlock, SettingsSection, StatusBadge, useFold } from '@polyforge/ui/kit/components';
+import { Button, Dotted, Empty, FoldRow, HelpTip, Icon, ReadState, reveal, RemoveButton, ScrollList, SettingBlock, SettingsSection, StatusBadge, useFold } from '@polyforge/ui/kit/components';
 import './settings-devices.css';
 import { useReadAgain } from '@polyforge/ui/kit/browser';
 
@@ -238,7 +238,7 @@ function DeviceRows({ list, pending, onRemove }: { list: DeviceList; pending: bo
         <div className="pf-settings-grow">
           <div className="pf-settings-devices-name">{device.name}
             {deviceBadges(device)}</div>
-          <small className="pf-settings-muted">{devicePlace(device)}</small>
+          <small className="pf-settings-muted"><Dotted text={devicePlace(device)} /></small>
           {device.origin && <small className="pf-settings-muted pf-settings-devices-origin">{device.origin}</small>}
         </div>
         <Button size="small" disabled={pending} onClick={() => onRemove(device)}>移除</Button>
