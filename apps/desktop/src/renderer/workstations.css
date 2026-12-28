@@ -19,14 +19,9 @@
 .workstation-dialog-section { display: grid; gap: 8px; min-width: 0; padding: 9px; border: var(--hair) solid var(--line); border-radius: var(--r8); }
 .workstation-dialog-section h3 { margin: 0; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
 .workstation-dialog-section h4 { margin: 2px 0 0; color: var(--dim); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
-.workstation-dialog-ssh-target { display: grid; grid-template-columns: minmax(0, 1fr) 76px 112px; gap: 4px 8px; align-items: start; min-width: 0; }
-.workstation-dialog-ssh-target > small { grid-column: 1 / -1; }
-.workstation-dialog-root { color: var(--amber); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .workstation-dialog-auth { display: flex; flex-wrap: wrap; gap: 4px 16px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .workstation-dialog-auth legend { float: left; width: 100%; padding: 0; margin-bottom: 2px; }
 .workstation-dialog-auth label { display: inline-flex; align-items: center; gap: 6px; font-size: calc(13px * var(--pf-ui-scale, 1)); cursor: pointer; }
-.workstation-dialog-pubkey { display: grid; gap: 6px; min-width: 0; padding: 8px 9px; border-radius: var(--r8); background: var(--sub); }
-.workstation-dialog-pubkey .workstation-dialog-command { background: var(--surface); }
 .workstation-dialog-info { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 12px; margin: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .workstation-dialog-info dt { color: var(--muted); }
 .workstation-dialog-info dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
@@ -54,10 +49,6 @@
 .workstation-dialog-progress { margin: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .workstation-dialog-log { min-width: 0; height: min(280px, 40dvh); margin: 0; padding: 7px 9px; overflow: auto; border: var(--hair) solid var(--line);
   border-radius: var(--r8); background: var(--sub); font: calc(11px * var(--pf-ui-scale, 1))/1.5 var(--pf-font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-@media (max-width: 520px) {
-  .workstation-dialog-ssh-target { grid-template-columns: minmax(0, 1fr) 76px; }
-  .workstation-dialog-ssh-user { grid-column: 1 / -1; }
-}
 
 .pf-settings-version { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 /* 「管理…」 (⋯) at the row's end, as tall as the row. */

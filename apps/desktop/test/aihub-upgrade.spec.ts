@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/settings/AihubUpgrade.tsx, packages/ui/src/hub/SettingsPolyforge.tsx, apps/desktop/src/shared/aihub-upgrade-copy.ts
+// carries: apps/desktop/src/renderer/settings/AihubUpgrade.tsx, apps/desktop/src/renderer/settings/SshLoginPanel.tsx, packages/ui/src/hub/SettingsPolyforge.tsx, apps/desktop/src/shared/aihub-upgrade-copy.ts
 // 「版本与升级」 of a shared AIHub shows only in the Mac app and only when the AIHub's key is an admin's. The main process is
 // fake: the test itself changes the upgrade job (__aihubJob).
 import { expect, test } from '@playwright/test';
@@ -53,7 +53,7 @@ async function fakeApp(page: Page, { hostTargets = {}, aihubTargets = {} }: {
     const remoteInstall: Record<string, unknown> = {
       identity: async () => ({ publicKey: 'ssh-ed25519 AAAA polyforge-mac', fingerprint: 'SHA256:mac', appendCommand: 'echo key >> /root/.ssh/authorized_keys' }),
       targets: async () => { record('targets'); return hostTargets; },
-      connect: async (input: unknown) => { record('connect', input); return next('connect', { ok: true, session: 's-1', hostKey: {}, keyAdded: false }); },
+      connect: async ({ attempt, ...input }: { attempt: string }) => { record('attempt', attempt); record('connect', input); return next('connect', { ok: true, session: 's-1', hostKey: {}, keyAdded: false }); },
       close: async (session: string) => { record('close', session); },
       aihubTargets: async () => { record('aihubTargets'); return { ...saved }; },
       saveAihubTarget: async (session: string, address: string) => {
@@ -136,6 +136,8 @@ test('「设置 SSH 登录…」: a host\'s login on the same server fills it in
   await expect(login).toContainText(hostKey.fingerprint);
   await page.screenshot({ path: testInfo.outputPath('aihub-ssh-hostkey.png') });
   expect(await named(page, 'saveAihubTarget')).toEqual([]);
+  await expect(login.getByRole('button', { name: '信任并继续', exact: true })).toBeDisabled();
+  await login.getByRole('checkbox', { name: '我已核对，指纹一致' }).check();
   await login.getByRole('button', { name: '信任并继续', exact: true }).click();
   await expect(login).toHaveCount(0);
   expect(await named(page, 'connect')).toEqual([
@@ -155,6 +157,42 @@ test('「设置 SSH 登录…」: a host\'s login on the same server fills it in
   await section(page).getByRole('button', { name: '忘记 SSH 登录', exact: true }).click();
   await expect(section(page).getByRole('button', { name: '设置 SSH 登录…', exact: true })).toBeVisible();
   expect(await named(page, 'forgetAihubTarget')).toEqual([[hub]]);
+});
+
+test('「取消」 while the SSH login is still connecting ends it and saves nothing', async ({ page }) => {
+  await fakeApp(page);
+  await openAihubs(page, [admin]);
+  await page.evaluate(() => {
+    const held = Promise.withResolvers<unknown>();
+    Object.assign(window, { answerConnect: () => held.resolve({ ok: true, session: 's-late', hostKey: {}, keyAdded: false }) });
+    Object.assign((window as unknown as { __fakeResults: object }).__fakeResults, { connect: held.promise });
+  });
+  await section(page).getByRole('button', { name: '设置 SSH 登录…', exact: true }).click();
+  const login = dialog(page, '设置 AIHub 的 SSH 登录');
+  await login.getByRole('button', { name: '登录并保存', exact: true }).click();
+  await expect.poll(async () => (await named(page, 'connect')).length).toBe(1);
+  const [[attempt]] = await named(page, 'attempt');
+  await login.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(login).toHaveCount(0);
+  await expect.poll(() => named(page, 'close')).toEqual([[attempt]]);
+  await page.evaluate(() => (window as unknown as { answerConnect(): void }).answerConnect());
+  await expect.poll(async () => (await named(page, 'close')).flat()).toContain('s-late');
+  expect(await named(page, 'saveAihubTarget')).toEqual([]);
+  await expect(section(page).getByRole('button', { name: '设置 SSH 登录…', exact: true })).toBeVisible();
+});
+
+test('a server that refuses the key says which line to add to it', async ({ page }, testInfo) => {
+  await fakeApp(page);
+  await openAihubs(page, [admin]);
+  await setResults(page, { connect: [{ ok: false, code: 'auth-rejected', message: '服务器还没有这把 SSH 公钥（本应用）。' }] });
+  await section(page).getByRole('button', { name: '设置 SSH 登录…', exact: true }).click();
+  const login = dialog(page, '设置 AIHub 的 SSH 登录');
+  await page.screenshot({ path: testInfo.outputPath('aihub-ssh-form.png') });
+  await login.locator('input[name="sshHost"]').press('Enter');
+  await expect(login.getByRole('alert')).toHaveText('服务器还没有这把 SSH 公钥（本应用）。');
+  await expect(login).toContainText('在服务器上以 root 运行这条命令（普通账号可先 sudo -i）。');
+  await expect(login.getByLabel('复制追加命令').last()).toHaveText('echo key >> /root/.ssh/authorized_keys');
+  await page.screenshot({ path: testInfo.outputPath('aihub-ssh-refused.png') });
 });
 
 test('「升级…」: the drill runs by itself, its plan shows, the typed version confirms, the upgrade\'s outcome; no rollback button', async ({ page }, testInfo) => {

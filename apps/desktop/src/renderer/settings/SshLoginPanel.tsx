@@ -26,6 +26,9 @@ export type SshLoginPanelProps = {
   backLabel?: string;
   onBack?(): void;
   hint?: string;
+  hostHint?: string;
+  userHint?: string;
+  prefilled?: string;
   disabled?: boolean;
   pendingLabel: string;
   onConnected(result: SshConnected): Promise<void> | void;
@@ -39,19 +42,23 @@ export type SshLoginPanelProps = {
   autoConnect?: boolean;
 };
 
+const keyIsMissing = (failure: SshFailure, method: 'key' | 'password') =>
+  method === 'key' && failure.code === 'auth-rejected' || failure.code === 'password-not-allowed';
+
 export function SshLoginPanel({ ssh, initial, chooseAccount, submitLabel, trustLabel, cancelLabel, onCancel, backLabel,
-  onBack, hint, disabled = false, pendingLabel, onConnected, onError, onPending, onSettled, allowPassword = chooseAccount,
-  className, autoConnect = false }: SshLoginPanelProps) {
+  onBack, hint, hostHint, userHint = wizardCopy.userHint, prefilled, disabled = false, pendingLabel, onConnected, onError,
+  onPending, onSettled, allowPassword = chooseAccount, className, autoConnect = false }: SshLoginPanelProps) {
   const [host, setHost] = useState(initial?.host ?? '');
   const [port, setPort] = useState(initial ? String(initial.port) : '22');
   const [user, setUser] = useState(initial?.user ?? 'root');
   const [method, setMethod] = useState<'key' | 'password'>('key');
   const [password, setPassword] = useState('');
   const [identity, setIdentity] = useState<SshIdentity>();
-  const [fingerprint, setFingerprint] = useState<SshFailure>();
+  const [failure, setFailure] = useState<SshFailure>();
   const [verified, setVerified] = useState(false);
   const [problem, setProblem] = useState('');
   const attempt = useRef<string | undefined>(undefined);
+  const fingerprint = failure?.code === 'host-unknown' || failure?.code === 'host-changed' ? failure : undefined;
   const action = useAction();
   const manageStyle = submitLabel === manageCopy.connect || submitLabel === WORKSTATION_COPY.rowMenu.repinSubmit;
   const labels = manageStyle
@@ -66,6 +73,7 @@ export function SshLoginPanel({ ssh, initial, chooseAccount, submitLabel, trustL
 
   useEffect(() => () => {
     const id = attempt.current;
+    attempt.current = undefined;
     if (id) void ssh?.close(id).catch(() => {});
   }, [ssh]);
 
@@ -81,8 +89,13 @@ export function SshLoginPanel({ ssh, initial, chooseAccount, submitLabel, trustL
         host: target.host, port: target.port, ...(chooseAccount && { user: target.user }), attempt: id,
         ...(trust ?? {}), auth,
       }));
+      if (attempt.current !== id) {
+        if (result.ok) void ssh.close(result.session).catch(() => {});
+        return;
+      }
       if (!result.ok) {
-        setFingerprint(result.code === 'host-unknown' || result.code === 'host-changed' ? result : undefined);
+        if (keyIsMissing(result, method)) await ssh.identity().then(setIdentity, () => {});
+        setFailure(result);
         setVerified(false);
         onError?.(result.message);
         throw new Error(result.message);
@@ -90,7 +103,7 @@ export function SshLoginPanel({ ssh, initial, chooseAccount, submitLabel, trustL
       setPassword('');
       // The dialog owns the session once onConnected runs; only a failed connect closes it.
       attempt.current = undefined;
-      setFingerprint(undefined);
+      setFailure(undefined);
       try {
         await onConnected({ session: result.session, target: { host: target.host, port: target.port, user: target.user }, hostKey: result.hostKey });
       } catch (failed) {
@@ -117,27 +130,29 @@ export function SshLoginPanel({ ssh, initial, chooseAccount, submitLabel, trustL
     }, { key: 'identity', handled: true });
   }
 
-  function clearFingerprint() {
-    setFingerprint(undefined);
+  function clearFailure() {
+    setFailure(undefined);
     setVerified(false);
     setProblem('');
   }
 
   if (automatic) return <p role="status">{pendingLabel}</p>;
+  const untouched = host === initial?.host && port === String(initial.port) && user === initial.user;
   return <section className={className ? `native-wizard-body ${className}` : 'native-wizard-body'}>
+    {prefilled && untouched && <p className="workstation-dialog-note" role="status">{prefilled}</p>}
     <div className="native-wizard-row2">
-      <Field label={labels.host} className="native-wizard-grow">
-        <input value={host} disabled={pending} spellCheck={false} autoComplete="off" autoFocus={!initial}
-          onChange={event => { setHost(event.target.value); clearFingerprint(); }} />
+      <Field label={labels.host} hint={hostHint} className="native-wizard-grow">
+        <input name="sshHost" value={host} disabled={pending} spellCheck={false} autoComplete="off" autoFocus={!initial}
+          onChange={event => { setHost(event.target.value); clearFailure(); }} />
       </Field>
       <Field label={labels.port} className="native-wizard-port">
-        <input inputMode="numeric" value={port} disabled={pending}
-          onChange={event => { setPort(event.target.value); clearFingerprint(); }} />
+        <input name="sshPort" inputMode="numeric" value={port} disabled={pending}
+          onChange={event => { setPort(event.target.value); clearFailure(); }} />
       </Field>
     </div>
-    {chooseAccount && <Field label={labels.user} hint={wizardCopy.userHint}>
-      <input value={user} disabled={pending} spellCheck={false} autoComplete="off"
-        onChange={event => { setUser(event.target.value); clearFingerprint(); }} />
+    {chooseAccount && <Field label={labels.user} hint={userHint}>
+      <input name="sshUser" value={user} disabled={pending} spellCheck={false} autoComplete="off"
+        onChange={event => { setUser(event.target.value); clearFailure(); }} />
     </Field>}
     {allowPassword && <div className="native-wizard-field">
       <span className="desktop-field-label">{wizardCopy.authLabel}</span>
@@ -148,7 +163,7 @@ export function SshLoginPanel({ ssh, initial, chooseAccount, submitLabel, trustL
       </div>
     </div>}
     {allowPassword && method === 'password' && <Field label={wizardCopy.authPassword}>
-      <input type="password" value={password} disabled={pending} autoComplete="off"
+      <input name="sshPassword" type="password" value={password} disabled={pending} autoComplete="off"
         onChange={event => setPassword(event.target.value)} />
     </Field>}
     <details className="native-wizard-key" onToggle={event => {
@@ -156,6 +171,7 @@ export function SshLoginPanel({ ssh, initial, chooseAccount, submitLabel, trustL
     }}>
       <summary>{wizardCopy.publicKeySummary}</summary>
       {identity ? <>
+        {identity.regenerated && <p className="workstation-dialog-warning" role="status">{sshCopy.regenerated}</p>}
         <CommandBlock label={sshCopy.publicKey} text={identity.publicKey} copyLabel={sshCopy.copyKey} copied={sshCopy.keyCopied} />
         <CommandBlock label={wizardCopy.appendTitle} text={identity.appendCommand} copyLabel={sshCopy.copyAppend} copied={sshCopy.appendCopied} />
       </> : <p className="desktop-field-hint" role="status">{dialogCopy.pending}</p>}
@@ -168,14 +184,19 @@ export function SshLoginPanel({ ssh, initial, chooseAccount, submitLabel, trustL
     </>}
     {problem && <p role="alert">{problem}</p>}
     <ActionFeedback action={action} at="connect" />
+    {failure?.fix && <CommandBlock label={failure.message} text={failure.fix} />}
+    {failure && keyIsMissing(failure, method) && identity && <div className="workstation-dialog-outcome">
+      <small className="desktop-field-hint">{sshCopy.appendHint}</small>
+      <CommandBlock label={sshCopy.copyAppend} text={identity.appendCommand} copyLabel={sshCopy.copyAppend} copied={sshCopy.appendCopied} />
+    </div>}
     <footer className="native-wizard-foot">
       {fingerprint === undefined && <span className="native-wizard-hint">{hint ?? (target.ok ? '' : manageStyle ? manageCopy.invalidTarget : wizardCopy.connectBlocked)}</span>}
       {fingerprint === undefined
-        ? (cancelLabel !== undefined && onCancel && <Button onClick={onCancel} disabled={pending}>{cancelLabel}</Button>)
+        ? (cancelLabel !== undefined && onCancel && <Button onClick={onCancel}>{cancelLabel}</Button>)
         : (backLabel !== undefined && onBack
-          ? <Button onClick={() => { clearFingerprint(); onBack(); }} disabled={pending}>{backLabel}</Button>
-          : cancelLabel !== undefined && onCancel && <Button onClick={() => { clearFingerprint(); onCancel(); }} disabled={pending}>{backLabel ?? cancelLabel}</Button>)}
-      <Button kind="primary" busy={pending} disabled={disabled || !target.ok || (fingerprint !== undefined && !verified)}
+          ? <Button onClick={() => { clearFailure(); onBack(); }} disabled={pending}>{backLabel}</Button>
+          : cancelLabel !== undefined && onCancel && <Button onClick={() => { clearFailure(); onCancel(); }}>{backLabel ?? cancelLabel}</Button>)}
+      <Button kind="primary" type="submit" busy={pending} disabled={disabled || !target.ok || (fingerprint !== undefined && !verified)}
         onClick={() => void login(verified && fingerprint?.hostKey ? { trust: fingerprint.hostKey.fingerprint,
           ...(fingerprint.code === 'host-changed' && { replace: true as const }) } : undefined)}>
         {fingerprint ? trustLabel : submitLabel}</Button>

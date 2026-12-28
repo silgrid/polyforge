@@ -1,12 +1,12 @@
 // The dialogs own the state and the bridge calls; these components only show it.
 import { useEffect, useId, useState } from 'react';
 import { useNow } from '@polyforge/ui/kit/browser';
-import type { RemoteInstallField, SshFailure, SshHostKey, SshIdentity, SshTarget } from '../../shared/client-app-bridge.ts';
+import type { SshFailure, SshHostKey, SshTarget } from '../../shared/client-app-bridge.ts';
 import type { NativeBusyOp } from '../../shared/native-remote.ts';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { hostKeyCheckCommand } from '../../shared/workstation-install.ts';
 import { copyText } from '@polyforge/ui/kit/browser';
-import { Button, Field } from '@polyforge/ui/kit/components';
+import { Button } from '@polyforge/ui/kit/components';
 import { installStepRows } from './install-progress.ts';
 import type { PrepareRow } from './install-progress.ts';
 
@@ -24,75 +24,6 @@ export function CommandBlock({ label, text, copyLabel = checkCopy.copyFix, copie
       <span className="desktop-field-hint" role="status">{status}</span>
     </div>
   </div>;
-}
-
-export type SshFormValues = { host: string; port: string; user: string; method: 'key' | 'password'; password: string };
-
-/** The append command carries the app key, so the key is not shown apart. */
-export function SshLoginFields({ values, identity, identityError, problem, busy, hostHint = sshCopy.hostHint, onChange, onTouch }: {
-  values: SshFormValues;
-  identity?: SshIdentity;
-  identityError?: string;
-  problem(field: RemoteInstallField): string | undefined;
-  busy: boolean;
-  /** Where the server field's default comes from. */
-  hostHint?: string;
-  onChange(next: Partial<SshFormValues>): void;
-  onTouch(field: RemoteInstallField): void;
-}) {
-  const ids = useId();
-  const [copied, setCopied] = useState('');
-  function copy(text: string, done: string) {
-    copyText(text).then(() => setCopied(done), () => setCopied(dialogCopy.copyFailed));
-  }
-  return <section className="workstation-dialog-section workstation-dialog-ssh" aria-labelledby={`${ids}-title`}>
-    <h3 id={`${ids}-title`}>{sshCopy.section}</h3>
-    <div className="workstation-dialog-ssh-target">
-      <Field label={sshCopy.host} error={problem('sshHost')}>
-        <input name="sshHost" value={values.host} autoComplete="off" spellCheck={false} disabled={busy} aria-describedby={`${ids}-host`}
-          onChange={event => onChange({ host: event.target.value })} onBlur={() => onTouch('sshHost')} />
-      </Field>
-      <Field label={sshCopy.port} error={problem('sshPort')} className="workstation-dialog-ssh-port">
-        <input name="sshPort" value={values.port} inputMode="numeric" autoComplete="off" disabled={busy}
-          onChange={event => onChange({ port: event.target.value })} onBlur={() => onTouch('sshPort')} />
-      </Field>
-      <Field label={sshCopy.user} error={problem('sshUser')} className="workstation-dialog-ssh-user">
-        <input name="sshUser" value={values.user} autoComplete="off" spellCheck={false} disabled={busy} aria-describedby={`${ids}-user`}
-          onChange={event => onChange({ user: event.target.value })} onBlur={() => onTouch('sshUser')} />
-      </Field>
-      <small id={`${ids}-host`} className="desktop-field-hint">{hostHint}</small>
-      <small id={`${ids}-user`} className="workstation-dialog-root">{sshCopy.userHint}</small>
-    </div>
-    <fieldset className="workstation-dialog-auth" disabled={busy}>
-      <legend className="desktop-field-label">{sshCopy.auth}</legend>
-      {(['key', 'password'] as const).map(method => <label key={method}>
-        <input type="radio" name="sshAuth" value={method} checked={values.method === method}
-          onChange={() => onChange({ method })} />{method === 'key' ? sshCopy.authKey : sshCopy.authPassword}
-      </label>)}
-    </fieldset>
-    {values.method === 'password'
-      ? <Field label={sshCopy.password} error={problem('password')}>
-        <input name="sshPassword" type="password" value={values.password} autoComplete="off" spellCheck={false}
-          disabled={busy} onChange={event => onChange({ password: event.target.value })} onBlur={() => onTouch('password')} />
-      </Field>
-      : <div className="workstation-dialog-pubkey" role="group" aria-label={sshCopy.publicKey}>
-        {identity ? <>
-          {identity.regenerated && <p className="workstation-dialog-warning" role="status">{sshCopy.regenerated}</p>}
-          <small className="desktop-field-hint">{sshCopy.appendHint}</small>
-          <pre className="workstation-dialog-command" aria-label={sshCopy.copyAppend} tabIndex={0}><code>{identity.appendCommand}</code></pre>
-          <div className="workstation-dialog-copy">
-            <Button size="small" onClick={() => copy(identity.publicKey, sshCopy.keyCopied)}>{sshCopy.copyKey}</Button>
-            <Button size="small" onClick={() => copy(identity.appendCommand, sshCopy.appendCopied)}>{sshCopy.copyAppend}</Button>
-            <span className="desktop-field-hint" role="status">{copied}</span>
-          </div>
-        </> : identityError ? <p className="desktop-field-error" role="alert">{identityError}</p>
-          : <p className="workstation-dialog-note" role="status">{dialogCopy.pending}</p>}
-      </div>}
-  </section>;
-}
-
-export function LoginPending({ target }: { target: SshTarget }) {
-  return <p className="workstation-dialog-note" role="status">{sshCopy.connecting} {wizard.target(target.user, target.host, target.port)}</p>;
 }
 
 export { installStageOf, installStepRows, installBarOf, engineRefusalLine } from './install-progress.ts';
@@ -229,15 +160,4 @@ export function HostKeyCard({ failure, target, verified, onVerified }: {
       <input type="checkbox" checked={verified} onChange={event => onVerified(event.target.checked)} />{sshCopy.verified}
     </label>}
   </section>;
-}
-
-export function LoginProblem({ failure, identity, keyLogin }: { failure: SshFailure; identity?: SshIdentity; keyLogin: boolean }) {
-  return <div className="workstation-dialog-outcome">
-    <p className="desktop-form-error" role="alert">{failure.message}</p>
-    {failure.fix && <CommandBlock label={failure.message} text={failure.fix} />}
-    {((keyLogin && failure.code === 'auth-rejected') || failure.code === 'password-not-allowed') && identity && <>
-      <small className="desktop-field-hint">{sshCopy.appendHint}</small>
-      <CommandBlock label={sshCopy.copyAppend} text={identity.appendCommand} copyLabel={sshCopy.copyAppend} copied={sshCopy.appendCopied} />
-    </>}
-  </div>;
 }
