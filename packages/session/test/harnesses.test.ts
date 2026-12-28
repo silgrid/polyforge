@@ -17,10 +17,7 @@ const checkFailed = (label: string, minimum: string, host = 'registry.npmmirror.
   `无法从 npm 源 ${host} 查询 ${label} 的最新受支持版本（不低于 ${minimum}），请检查主机网络或换一个 npm 源后重试。`;
 const foreignInstall = (id: string) => `~/.local/bin/${id} 不是主机安装的，请按原方式更新，或移走后由主机安装。`;
 
-/**
- * A registry stand-in for `fetch`: `answer(name, origin)` gives the latest tag and the versions a registry lists, or
- * an HTTP status to answer with. `seen` collects `<host> <package>` for each metadata lookup.
- */
+/** `answer` gives a registry's versions, or an HTTP status; `seen` collects `<host> <package>` for each metadata lookup. */
 function fakeRegistry(answer: (name: string, origin: string) => { latest: string; versions: string[]; engines?: string } | number,
   seen: string[] = []): typeof fetch {
   return async url => {
@@ -35,8 +32,8 @@ function fakeRegistry(answer: (name: string, origin: string) => { latest: string
 }
 const noLookup: typeof fetch = async () => assert.fail('a harness the workstation does not manage is never looked up on npm');
 
-// The harnesses run on the owner's Node, the node and npm PATH finds (harnesses.ts probeNode): this file's own Node and an npm
-// stand-in come first on PATH for every case (the installs themselves are fakes).
+// The harnesses run on the node and npm PATH finds (harnesses.ts probeNode): this file's own Node and an npm stand-in come
+// first for every case.
 const ownerBin = await mkdtemp(join(tmpdir(), 'station-harness-node-'));
 await symlink(process.execPath, join(ownerBin, 'node'));
 await writeFile(join(ownerBin, 'npm'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
@@ -76,7 +73,7 @@ test('an override or an operator-installed command is reported from its version;
   const compat = join(root, 'old-pi');
   for (const dir of [workspace, join(home, '.local', 'bin'), join(home, '.local', 'share')]) await mkdir(dir, { recursive: true });
   await writeFile(compat, '#!/bin/sh\nprintf "1.4.3\\n"\n', { mode: 0o700 });
-  // Claude's own installer puts a versioned binary under ~/.local/share and links ~/.local/bin/claude to it.
+  // As Claude's own installer leaves it.
   const native = join(home, '.local', 'share', 'claude-2.1.330');
   await writeFile(native, '#!/bin/sh\nprintf "2.1.330 (Claude Code)\\n"\n', { mode: 0o700 });
   await symlink(native, join(home, '.local', 'bin', 'claude'));
@@ -93,7 +90,7 @@ test('an override or an operator-installed command is reported from its version;
   await harnesses.update('pi', () => {});
   assert.deepEqual((await harnesses.snapshot()).harnesses[0], { id: 'pi', state: 'ready', version: '1.4.3', updateStatus: 'failed',
     error: 'This harness is set by PF_STATION_PI; manage it outside the workstation.' });
-  // The official installer's Claude keeps working and is updated its own way, never replaced by npm.
+  // The official installer's Claude is updated its own way, never replaced by npm.
   await harnesses.update('claude', () => {});
   assert.deepEqual((await harnesses.snapshot()).harnesses[1], { id: 'claude', state: 'ready', version: '2.1.330', updateStatus: 'failed',
     error: foreignInstall('claude') });
@@ -119,8 +116,7 @@ test('a command at ~/.local/bin the workstation did not install is neither insta
   const home = join(root, 'home');
   const bin = join(home, '.local', 'bin');
   for (const dir of [workspace, bin]) await mkdir(dir, { recursive: true });
-  // An operator's own Pi script that does not report a supported version, and Claude Code's npm wrapper package
-  // (not the native package the workstation links) whose target is gone.
+  // The Claude link is npm's wrapper package, not the native package the workstation links, and its target is gone.
   const pi = '#!/bin/sh\nprintf "broken\\n"\n';
   await writeFile(join(bin, 'pi'), pi, { mode: 0o700 });
   const wrapper = '../lib/node_modules/@anthropic-ai/claude-code/cli.js';
@@ -171,7 +167,6 @@ test('an Apple silicon Mac installs the native darwin package of Claude Code', a
   assert.deepEqual((await harnesses.snapshot()).harnesses[1], { id: 'claude', state: 'ready', version: '2.1.358' });
   assert.deepEqual(specs, [`${name}@2.1.358`]);
   assert.equal(await readlink(join(home, '.local/bin/claude')), `../lib/node_modules/${name}/claude`);
-  // An Intel Mac is not supported.
   setArch('x64');
   await rm(join(home, '.local'), { recursive: true });
   await harnesses.initialize('claude', () => {});
@@ -199,7 +194,6 @@ test('a Mac runs the Claude Code Homebrew holds when ~/.local/bin has none, and 
   await harnesses.update('claude', () => {});
   assert.deepEqual((await harnesses.snapshot()).harnesses[1], { id: 'claude', state: 'ready', version: '2.1.350', updateStatus: 'failed',
     error: `${join(homebrew, 'claude')} 不是主机安装的，请按原方式更新，或移走后由主机安装。` });
-  // The one in ~/.local/bin comes first.
   await report(join(home, '.local/bin/claude'), '2.1.358');
   assert.equal(harnesses.executable('claude'), join(home, '.local/bin/claude'));
 });
@@ -215,7 +209,7 @@ test('the first install takes the newest supported release from npm, never a pin
   const prefix = join(home, '.local');
   const relative = `lib/node_modules/${piPackage}/dist/bundle/cli.js`;
   await mkdir(workspace, { recursive: true });
-  // A workstation (npm) installation the way npm leaves it: the package's command and the ~/.local/bin link.
+  // As npm leaves it: the package's command and the ~/.local/bin link.
   async function place(version: string) {
     const bin = join(prefix, relative);
     await mkdir(dirname(bin), { recursive: true });
@@ -253,7 +247,7 @@ test('the first install takes the newest supported release from npm, never a pin
   npm = 'current';
   assert.deepEqual(await initialize(), { id: 'pi', state: 'ready', version: '1.7.0' });
   assert.deepEqual(specs, [`${piPackage}@1.7.0`]);
-  // Three lookups, all on the chosen registry (npmmirror by default): the failed ones and the successful one.
+  // The failed ones too.
   assert.deepEqual(lookups, [...Array(3).fill(`registry.npmmirror.com ${piPackage}`)]);
 });
 
@@ -268,7 +262,7 @@ test('an installed command that does not answer its version check in time fails 
   const home = join(root, 'home');
   await mkdir(workspace, { recursive: true });
   const request = fakeRegistry(() => ({ latest: '1.7.0', versions: ['1.7.0'] }));
-  // npm leaves a command that hangs (a slow first start, say): the version check ends it at its limit (here 1 s, 30 s live).
+  // npm leaves a command that hangs: the version check ends it at its limit (here 1 s, 30 s live).
   const harnesses = createHarnesses({ workspace }, async (_target, prefix) => {
     const bin = join(prefix, 'lib/node_modules', piPackage, 'dist/bundle/cli.js');
     await mkdir(dirname(bin), { recursive: true });
@@ -297,7 +291,6 @@ test('installs from the chosen npm registry, keeps a custom https registry in th
   await mkdir(workspace, { recursive: true });
   await mkdir(state);
 
-  // The choices: the two named ones, or an https address normalized to its root; nothing else.
   assert.equal(registryUrl('npmmirror'), 'https://registry.npmmirror.com/');
   assert.equal(registryUrl('npmjs'), 'https://registry.npmjs.org/');
   assert.equal(registryUrl(' https://NPM.Example.test/repository/npm//?token=x#top '), 'https://npm.example.test/repository/npm/');
@@ -312,7 +305,7 @@ test('installs from the chosen npm registry, keeps a custom https registry in th
   let npmTimesOut = false;
   const install = async ({ spec, registry }: { spec: string; registry: string }, prefix: string) => {
     installs.push({ spec, registry });
-    // execFile's error when its 10 min timeout killed npm.
+    // As execFile fails when its 10 min timeout killed npm.
     if (npmTimesOut) throw Object.assign(new Error('Command failed: npm install'), { killed: true, signal: 'SIGKILL', code: null, stderr: '' });
     const bin = join(prefix, 'lib/node_modules', piPackage, 'dist/bundle/cli.js');
     await mkdir(dirname(bin), { recursive: true });
@@ -332,20 +325,17 @@ test('installs from the chosen npm registry, keeps a custom https registry in th
     return harnesses;
   };
 
-  // By default npmmirror: its metadata, npm installing the spec from the mirror.
   const first = fresh();
   assert.deepEqual((await first.snapshot()).registry, { choice: 'npmmirror', url: npmRegistries.npmmirror });
   assert.deepEqual(await attempt(first), { id: 'pi', state: 'ready', version: '1.7.0' });
   assert.deepEqual(seen.splice(0), [`registry.npmmirror.com ${piPackage}`]);
   assert.deepEqual(installs.splice(0), [{ spec: `${piPackage}@1.7.0`, registry: npmRegistries.npmmirror }]);
 
-  // npm killed by its 10 min limit: the reason says so.
   npmTimesOut = true;
   assert.equal((await attempt(fresh())).error, 'npm install 超过 600 秒没有完成，已中止。');
   installs.length = 0;
   npmTimesOut = false;
 
-  // A custom https registry is kept in the state directory, and every later lookup and npm run uses it.
   const custom = fresh();
   assert.equal(await custom.setRegistry('http://npm.example.test/', () => {}), '请填写 https 开头的 npm 源地址（不含用户名和密码）。');
   assert.equal(await custom.setRegistry('https://npm.example.test/repo?x=1', () => {}), undefined);
@@ -358,7 +348,6 @@ test('installs from the chosen npm registry, keeps a custom https registry in th
   assert.equal(((await attempt(reopened))).state, 'ready');
   assert.deepEqual(seen, [`npm.example.test ${piPackage}`]);
   assert.deepEqual(installs.splice(0), [{ spec: `${piPackage}@1.7.0`, registry: 'https://npm.example.test/repo/' }]);
-  // An unauthorized choice changes nothing.
   await assert.rejects(reopened.setRegistry('npmjs', () => { throw new Error('signed out'); }), /signed out/);
   assert.deepEqual((await reopened.snapshot()).registry.choice, 'custom');
   assert.equal(await reopened.setRegistry('npmjs', () => {}), undefined);
@@ -386,21 +375,18 @@ test('a native host bounds the harness prefix and its command by registered work
     if (services.busy) await settled;
     return (await services.snapshot()).harnesses[0];
   };
-  // A registered workspace elsewhere leaves ~/.local alone: the install is allowed.
   assert.deepEqual(await attempt(createHarnesses({ workspace: home }, install, request, home,
     { registeredWorkspaces: () => ['/workspace/osp-ws'] })), { id: 'pi', state: 'ready', version: '1.7.0' });
-  // No registered workspace imposes no boundary.
   const emptyHome = join(root, 'empty');
   assert.deepEqual(await attempt(createHarnesses({ workspace: emptyHome }, install, request, emptyHome,
     { registeredWorkspaces: () => [] })), { id: 'pi', state: 'ready', version: '1.7.0' });
-  // A registered workspace containing or inside ~/.local refuses the install and names the conflicting workspace.
   const nested = join(home, '.local', 'share', 'nested');
   for (const workspace of [home, nested]) {
     assert.deepEqual(await attempt(createHarnesses({ workspace: home }, install, request, home,
       { registeredWorkspaces: () => [workspace] })), { id: 'pi', state: 'failed',
       error: `Pi 的安装目录 ~/.local 必须在工作空间 ${workspace} 之外。` });
   }
-  // The resolved command is checked too: a link into a registered workspace is not used.
+  // A link into a registered workspace is not used.
   const linkHome = join(root, 'link');
   await mkdir(join(linkHome, '.local', 'bin'), { recursive: true });
   const workspace = join(root, 'workspace');
@@ -412,7 +398,6 @@ test('a native host bounds the harness prefix and its command by registered work
     { registeredWorkspaces: () => [workspace] });
   t.after(() => linked.close());
   assert.equal(linked.executable('pi'), undefined);
-  // A broken config leaves no registered workspace and makes no harness probe throw.
   const badConfig = join(root, 'bad.toml');
   await writeFile(badConfig, '[workspace."/broken"\nname = ', { mode: 0o600 });
   const broken = createHarnesses({ workspace: join(root, 'broken') }, install, request, join(root, 'broken'),

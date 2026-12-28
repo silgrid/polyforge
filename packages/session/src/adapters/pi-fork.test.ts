@@ -24,7 +24,7 @@ function setup(t: TestContext, entries = records) {
   const destination = { id: randomUUID(), stateDir: mkdir('destination') };
   const sourceFile = join(source.stateDir, `2026-11-29T14-00-00-000Z_${source.id}.jsonl`);
   const header = { type: 'session', version: 3, id: source.id, timestamp, cwd };
-  // Pi's SessionManager.open would append a newline to this valid source file.
+  // No trailing newline: Pi's SessionManager.open would append one.
   const original = Buffer.from([JSON.stringify(header), ...entries].join('\n'));
   writeFileSync(sourceFile, original);
   return { root, mkdir, source, destination, sourceFile, original, header };
@@ -169,7 +169,6 @@ test('rejects incompatible headers, malformed records and broken ancestry withou
 
 test('the session parser checks the header and ancestry only', () => {
   const header = JSON.stringify({ type: 'session', version: 3, id: fixtureId });
-  // No entry timestamps, Pi-shaped ids or message roles are needed.
   const lenient = [header, '', JSON.stringify({ type: 'custom', id: 'root entry', parentId: null }),
     JSON.stringify({ type: '', id: 'b', parentId: 'root entry', message: 'not a record' }),
     JSON.stringify({ type: 'message', id: 'off', parentId: null }), JSON.stringify({ type: 'x', id: 'leaf', parentId: 'b' })].join('\n');
@@ -212,7 +211,6 @@ test('native Pi CLI resumes both prefix and header-only forks by workstation UUI
   skip: process.env.PF_STATION_PI_TEST_REAL !== '1', timeout: 30_000,
 }, t => {
   const { root, mkdir, source, sourceFile, original, destination } = setup(t);
-  // Pi reads its default ~/.pi/agent, as the station runs it.
   const home = mkdir('home');
   const empty = { id: randomUUID(), stateDir: mkdir('empty') };
   for (const [child, anchor, expectedIds] of [

@@ -2,73 +2,48 @@ import { groupAlive, sameProcess, spawnGroupLeader } from '../common.ts';
 import { BG_LOG_MAX_BYTES } from './protocol.ts';
 
 /**
- * Process layer of the background tasks. Ported from pi-web
- * `lib/bg-supervisor.ts` (MIT, see ../SOURCE.md); the wrapper source is
- * unchanged. Changes: the wrapper runs under {@link nodeExecutable} (Pi's own
- * Node), its start time is recorded next to its pid, and a stop signals the
- * wrapper by pid only while that pid still has the recorded start time.
- *
- * Every task runs in its own process group behind a small wrapper process:
- * `node -e <wrapper source>` is spawned with `detached: true`, so the wrapper
- * becomes the process group leader; the wrapper starts `/bin/sh -c <command>`
- * inside its group, streams the child's output to the task log under a byte
- * cap, watches the host pid it was told (the Pi process; capturing
- * `process.ppid` at its own start is too late: the host may die before the
- * wrapper finishes booting), and kills the whole group when that host is gone.
+ * Each task runs in its own process group behind a wrapper process. Adapted from an MIT source (../SOURCE.md). The host pid
+ * is handed to the wrapper: reading `process.ppid` at its own start is too late, as the host may die before it has booted.
  */
 
 export interface BgSupervisorSpawnOptions {
-  /** The command line, run as `/bin/sh -c <command>`. */
+  /** Run as `/bin/sh -c <command>`. */
   command: string;
-  /** The session's cwd, the task's working directory. */
   cwd: string;
-  /** The task's environment (already sanitized by the caller). */
+  /** Already sanitized by the caller. */
   env: NodeJS.ProcessEnv;
-  /** Absolute path of the task log; its parent directory must exist. */
+  /** Its parent directory must exist. */
   logPath: string;
-  /** Byte cap of the task log; defaults to {@link BG_LOG_MAX_BYTES}. */
   logMaxBytes?: number;
 }
 
 export interface BgSupervisorResult {
-  /** The shell's exit code, when it exited on its own. */
   exitCode: number | null;
-  /** The signal name that ended the shell, when a signal did. */
   signal: string | null;
-  /** How many bytes the log holds at the end, when the wrapper could count them. */
+  /** Null when the wrapper could not count them. */
   bytesWritten: number | null;
   /** `log-limit` when the byte cap stopped the group, `stopped` when a SIGTERM to the wrapper did. */
   reason: 'log-limit' | 'stopped' | null;
 }
 
 export interface BgSupervisorTask {
-  /** The wrapper's pid, which is the task's process group id. */
+  /** Also the wrapper's pid. */
   pgid: number;
-  /** The wrapper's start time, null when it cannot be read. */
+  /** Null when it cannot be read. */
   start: number | null;
   logPath: string;
-  /** Resolves once the wrapper has installed its signal handlers (it prints `R` first). */
+  /** Resolves once the wrapper has installed its signal handlers. */
   ready: Promise<void>;
-  /** Resolves once the task's process group is gone (with the wrapper's report when it could write one). */
   done: Promise<BgSupervisorResult>;
-  /** Stops the task's whole process group; idempotent (a gone group is a success). */
+  /** Idempotent: a gone group is a success. */
   stop(): Promise<void>;
 }
 
 /**
- * The wrapper process. It runs as its own group leader and, in order:
- *  - prints `R` to stdout (fd 1, synchronous) as soon as its SIGTERM handler is
- *    installed — a stop that lands earlier would hit node's default SIGTERM
- *    disposition and lose the `stopped` report;
- *  - spawns `/bin/sh -c <command>` (argv: command, cwd, logPath, logMaxBytes, hostPid);
- *  - streams the child's stdout and stderr to the log, counting bytes and never
- *    writing past the byte cap (a chunk is cut to the remaining room);
- *  - stops the whole group past the cap, reporting `log-limit`;
- *  - answers a SIGTERM addressed to itself (a stop's first step, from the
- *    extension or from the host) by reporting `stopped` and killing the group;
- *  - polls its parent pid against the host pid it was told and kills the group
- *    as soon as they differ (the Pi process died);
- *  - prints one JSON result line to stdout before dying.
+ * The wrapper. It prints `R` once its SIGTERM handler is installed: a stop that lands earlier would hit node's default
+ * disposition and lose the `stopped` report. It never writes the log past the byte cap, and kills its whole group past the
+ * cap (`log-limit`), on a SIGTERM to itself (`stopped`) and once its parent is not the host pid it was told. Before dying
+ * it prints one JSON result line to stdout.
  */
 const WRAPPER_SOURCE = String.raw`
 const fs = require("node:fs");
@@ -158,7 +133,7 @@ const sleep = (ms: number): Promise<void> => new Promise(resolve => { setTimeout
 const STOP_TERM_GRACE_MS = 2_000;
 const STOP_POLL_MS = 50;
 
-/** Spawns the task behind its wrapper process; throws synchronously when the spawn itself fails. */
+/** Throws synchronously when the spawn itself fails. */
 export function spawnBgSupervisedTask(options: BgSupervisorSpawnOptions): BgSupervisorTask {
   const logMaxBytes = options.logMaxBytes ?? BG_LOG_MAX_BYTES;
   const { child, pid: pgid, start, ready, markReady: resolveReady } = spawnGroupLeader(WRAPPER_SOURCE,
@@ -209,10 +184,8 @@ export function spawnBgSupervisedTask(options: BgSupervisorSpawnOptions): BgSupe
   });
   const stop = async (): Promise<void> => {
     await ready;
-    // SIGTERM to the wrapper first, so it reports `stopped` itself — but only while
-    // its pid still names the process this task started. A wrapper already gone
-    // leaves at most its group behind, and a group id is never handed to a new
-    // process while the group still has members.
+    // SIGTERM to the wrapper first, so it reports `stopped` itself, but only while its pid still names the process this
+    // task started. A group id is never handed to a new process while the group still has members.
     if (start !== null ? sameProcess(pgid, start) : !resultSettled) {
       try { process.kill(pgid, 'SIGTERM'); } catch { /* fall through to the group */ }
     } else if (groupAlive(pgid)) {

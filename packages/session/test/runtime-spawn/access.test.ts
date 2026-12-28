@@ -29,7 +29,6 @@ test('claude step: access merges into --settings and the tool surface; undeclare
     permissions: { deny: ['Edit(//data/caps/wi_a/repos/**)', ...actionGlobs.push.map((g) => `Bash(${g})`), 'Bash(docker push *)'] },
   });
   assert.deepEqual(toolsOf(ro.args), [ClaudeStepTools, ClaudeStepTools], 'read-only keeps Write for artifacts/');
-  // every other argument where it was: only the --settings value differs
   assert.deepEqual(ro.args.map((a, i) => (i === ro.args.indexOf('--settings') + 1 ? '' : a)),
     plain.args.map((a, i) => (i === plain.args.indexOf('--settings') + 1 ? '' : a)));
   assert.equal('PF_STEP_ACCESS' in ro.env, false, 'a claude step carries its access in argv, not in the environment');
@@ -60,7 +59,7 @@ test('pi step: PF_STEP_ACCESS is the compiled policy; undeclared or nothing to e
     deny: [{ action: 'cmd:git push *', globs: ['git push *'] }],
   });
   assert.equal(isStepEnvPfName('PF_STEP_ACCESS'), true);
-  // a station's own copy never reaches a step: the base's PF_* are stripped, only the spawner's addition passes
+  // The base's PF_* are stripped: only the spawner's addition passes.
   assert.deepEqual(stepEnv({ base: { PF_STEP_ACCESS: 'spoofed' }, additions: {}, secrets: [] }), {});
 });
 

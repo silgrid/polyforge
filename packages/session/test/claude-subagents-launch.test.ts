@@ -12,7 +12,6 @@ import { claudeSubagentArgs, claudeSubagentsFile, readClaudeSubagents } from '..
 const noop = () => {};
 
 test('the published values map onto the Claude options measured in CSA §1', async t => {
-  // A Claude subagent must not start another subagent.
   assert.deepEqual(claudeSubagentArgs({ enabled: true, limit: null, model: null }), ['--settings', '{"env":{"CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH":"1"}}']);
   assert.deepEqual(claudeSubagentArgs({ enabled: false, limit: 4, model: 'inherit' }), ['--disallowedTools=Agent,Workflow']);
   assert.deepEqual(claudeSubagentArgs({ enabled: true, limit: 4, model: null }),
@@ -21,7 +20,6 @@ test('the published values map onto the Claude options measured in CSA §1', asy
     ['--settings', '{"env":{"CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH":"1","CLAUDE_CODE_SUBAGENT_MODEL":"inherit","CLAUDE_CODE_SUBAGENT_MODEL_FORCE":"1"}}']);
   assert.deepEqual(claudeSubagentArgs({ enabled: true, limit: 2, model: { model: 'opus', effort: 'low' } }), ['--settings',
     '{"env":{"CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH":"1","CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS":"2","CLAUDE_CODE_SUBAGENT_MODEL":"opus","CLAUDE_CODE_SUBAGENT_MODEL_FORCE":"1","CLAUDE_CODE_SUBAGENT_EFFORT":"low"}}']);
-  // What a start reads: a missing, unreadable or invalid file (or field) is Claude's own behaviour.
   const root = await mkdtemp(join(tmpdir(), 'station-claude-subagents-read-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   assert.deepEqual(readClaudeSubagents(root), { enabled: true, limit: null, model: null });
@@ -65,7 +63,7 @@ test('a native Claude start passes the published subagent settings; without them
     runtime.close();
     assert.equal(await exit, undefined);
     const args = (await launches()).at(-1)!.args as string[];
-    // The subagent options come before the permission options (claude.test.ts compares the last eight arguments).
+    // claude.test.ts compares the last eight arguments: the subagent options come before them.
     assert.deepEqual(args.slice(-8, -2), ['--permission-mode', 'bypassPermissions', '--permission-prompts', 'host', '--permission-prompt-tool', 'stdio']);
     return args;
   }

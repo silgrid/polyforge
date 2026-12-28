@@ -1,5 +1,3 @@
-// Shared fixtures of the task tests: newTestManager / waitState /
-// fakeRunner, and the hand-written # Scratch section.
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -10,14 +8,13 @@ import {
 
 export type TestContext = { after: (fn: () => unknown) => void };
 
-/** A fresh directory removed after the test. */
 export async function tempDir(t: TestContext, prefix = 'E8-'): Promise<string> {
   const d = await mkdtemp(join(tmpdir(), prefix));
   t.after(() => rm(d, { recursive: true, force: true }));
   return d;
 }
 
-/** Go fakeRunner: fn answers one run; a thrown error is the run's err with an empty result. */
+/** A thrown error is the run's err with an empty result. */
 export function fakeRunner(fn: (signal: AbortSignal, spec: RunSpec, progress?: ((n: number) => void) | null) => Promise<Partial<RunResult> & { err?: Error | null }> | (Partial<RunResult> & { err?: Error | null })): Runner {
   return {
     async run(signal, spec, progress): Promise<RunOutcome> {
@@ -27,7 +24,6 @@ export function fakeRunner(fn: (signal: AbortSignal, spec: RunSpec, progress?: (
   };
 }
 
-/** Resolves when signal aborts. */
 export function aborted(signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     if (signal.aborted) resolve();
@@ -35,7 +31,7 @@ export function aborted(signal: AbortSignal): Promise<void> {
   });
 }
 
-/** Go newTestManager: a manager over a temp store and temp workspaces; closed after the test. terms: every terminal record it stored. */
+/** Closed after the test. `terms`: every terminal record it stored. */
 export async function newTestManager(t: TestContext, runner: Runner, cands: string[], extra: Partial<Config> = {}): Promise<{ m: Manager; terms: Task[]; ws: string[] }> {
   const data = await mkdtemp(join(tmpdir(), 'E8-'));
   const terms: Task[] = [];
@@ -57,7 +53,7 @@ export async function newTestManager(t: TestContext, runner: Runner, cands: stri
     },
     ...extra,
   });
-  // close first: the interrupted runs write their terminal records, then the directories go
+  // Close first: the interrupted runs write their terminal records, then the directories go.
   t.after(async () => {
     await m.close();
     for (const d of [data, ...ws]) await rm(d, { recursive: true, force: true });
@@ -67,7 +63,6 @@ export async function newTestManager(t: TestContext, runner: Runner, cands: stri
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Go waitState: polls show until the task reaches want (10 s). */
 export async function waitState(m: Manager, id: string, want: State): Promise<Task> {
   const deadline = Date.now() + 10_000;
   let last: Task | null = null;
@@ -83,7 +78,6 @@ export async function waitState(m: Manager, id: string, want: State): Promise<Ta
   assert.fail(`task ${id} state = ${last?.state}, want ${want}`);
 }
 
-/** Polls cond (5 s). */
 export async function eventually(cond: () => boolean, what: string): Promise<void> {
   const deadline = Date.now() + 5_000;
   while (Date.now() < deadline) {
@@ -93,7 +87,7 @@ export async function eventually(cond: () => boolean, what: string): Promise<voi
   assert.fail(what);
 }
 
-/** w121ScratchSection: the # Scratch section, hand-written from owner ruling Q3 (never taken from the implementation). */
+/** Hand-written, never taken from the implementation. */
 export function scratchSection(taskDir: string, rawDir: string): string {
   return '\n# Scratch\n\n' +
     "This task's disposable output goes into its own scratch directories, both already created:\n\n" +

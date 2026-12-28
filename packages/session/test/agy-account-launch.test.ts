@@ -1,5 +1,4 @@
 // carries: packages/session/src/agy-account.ts packages/session/src/harness/antigravity.ts packages/session/src/harness/account/antigravity.ts packages/session/src/harness/quota/antigravity.ts packages/session/src/adapters/acp.ts
-// The arguments of every Antigravity command the host runs, by the account it runs on.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -17,13 +16,13 @@ function host(t: TestContext) {
   let runs = 0;
   return {
     ...h, adapter,
-    /** Starts one as a session, the butler's or a step's, and closes it; its key. */
+    /** Its key. */
     async run(over: { env?: Record<string, string>; dispatch?: { kind: 'step'; env: Record<string, string>; access: { network: 'open' } } } = {}) {
       const runtime = await adapter.start({ id: 'agy', cwd: h.workspace, stateDir: join(h.root, `run-${++runs}`), access: undefined, onEvent() {}, onExit() {}, ...over });
       await runtime.close();
       return runtime.account;
     },
-    /** Reads the models, and waits for the end of the conversation that made. */
+    /** Waits for the end of the conversation it made. */
     async models() {
       const cleaned = () => h.commands().filter(args => args.includes('conversations')).length;
       const before = cleaned();
@@ -36,7 +35,6 @@ function host(t: TestContext) {
 const step = { dispatch: { kind: 'step', env: { PF_STEP: 'build' }, access: { network: 'open' } } } as const;
 const butler = { env: { PF_ACTOR: 'butler' } };
 
-/** What the host runs for one account, in order: a session, the butler, a step, the models, the login, the quota, the sign-out. */
 async function everyCommand(h: ReturnType<typeof host>, account?: string) {
   const from = h.rows().length;
   const keys = [await h.run(), await h.run(butler), await h.run(step)];

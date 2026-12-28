@@ -11,7 +11,6 @@ export type PiForkSource = PiForkDestination & { cwd: string };
 export type PiForkAnchor = { entryId: string; text: string; imageCount: number };
 type PreviewBlock = { type: 'text'; text: string } | { type: 'image' };
 export type PiForkMessage = { role: 'user' | 'assistant'; content: PreviewBlock[] };
-// `anchor` is the fork point's preview, checked as the fork read it.
 export type PiForkResult = { sessionFile: string; history: PiForkMessage[]; anchor: PiForkAnchor };
 
 type ErrorCode = 'source-missing' | 'source-incompatible' | 'anchor-not-found' | 'destination-conflict';
@@ -37,16 +36,15 @@ const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const incompatible = () => new PiForkError('source-incompatible', 'Unsupported or inconsistent Pi native transcript.');
 const conflict = () => new PiForkError('destination-conflict', 'Pi fork requires a fresh workstation UUID and runtime directory.');
 
-/** One entry of a Pi session file: the record and its line as written. */
+/** `line` is the record as written. */
 export type PiSessionEntry = { id: string; parentId: string | null; line: string; value: Record<string, unknown> };
 
 type Branch = { sessionFile: string; entries: PiSessionEntry[]; ids: ReadonlySet<string>; terminated: boolean };
 
 /**
- * The one parser of Pi's session files (version 3), for the fork here:
- * the header is the first record; each entry has a type and an id of its own, and its parent comes before it, which
- * also rules out broken chains and cycles. `branch` is the active one, root first: Pi (1.4.0, 1.7.0) rebuilds its leaf
- * from the last entry in append order. Throws on anything else; each caller checks what it needs beyond this.
+ * The one parser of Pi's session files (version 3). A parent comes before its entry, which also rules out broken chains
+ * and cycles. `branch` is the active one, root first: Pi (1.4.0, 1.7.0) rebuilds its leaf from the last entry in append
+ * order. Throws on anything else; each caller checks what it needs beyond this.
  */
 export function parsePiSession(data: string) {
   let header: Record<string, unknown> | undefined;
@@ -144,7 +142,7 @@ function projectMessage(entry: PiSessionEntry): PiForkMessage | undefined {
   return { role, content: blocks };
 }
 
-/** A fork point's preview of a user message: its text blocks joined, cut at 240 characters with an ellipsis, and its image count. */
+/** Cut at 240 characters. */
 export function forkPreview(content: readonly PreviewBlock[]): Omit<PiForkAnchor, 'entryId'> {
   let text = '';
   let imageCount = 0;
@@ -208,10 +206,9 @@ export function forkPiSession(source: PiForkSource, destination: PiForkDestinati
 }
 
 /**
- * 「从此处编辑」 in the same session: the next prompt continues from before user entry `entryId` on the active branch.
- * Pi's RPC has no tree navigation, and Pi 1.4 rebuilds its leaf from the last entry in append order, so this appends a
- * custom entry (never part of the model context) under the prompt's parent: the old turns stay in the file on a branch
- * of their own, as after Pi's own /tree. The caller has stopped the session's runtime: nothing else writes the file.
+ * 「从此处编辑」 in the same session. Pi's RPC has no tree navigation and Pi rebuilds its leaf from the last entry in append
+ * order, so a custom entry (never part of the model context) goes under the prompt's parent: the old turns stay on a
+ * branch of their own, as after Pi's own /tree. The caller has stopped the session's runtime: nothing else writes the file.
  */
 export function rewindPiSession(source: PiForkSource, entryId: string): void {
   const branch = loadBranch(source);

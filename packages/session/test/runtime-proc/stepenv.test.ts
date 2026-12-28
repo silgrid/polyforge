@@ -1,5 +1,4 @@
-// The step environment: stepEnv, the sanitize point. The H3 cases are the station's own: a PF_* glob would pass the
-// station's PF_STATION_PASSWORD.
+// A PF_* glob would pass the station's PF_STATION_PASSWORD.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmod, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
@@ -33,7 +32,7 @@ test('an addition outside the closed PF_* list is refused, never passed by glob'
   for (const name of [...STEP_ENV_PF_NAMES, 'PF_PARAM_IMAGE', 'PF_PARAM_PI_SUBAGENTS', 'PF_PARAM_A1']) {
     assert.ok(isStepEnvPfName(name), name);
   }
-  // a name outside both families is the spawner's own (PATH, the harness switches)
+  // A name outside both families is the spawner's own.
   const env = stepEnv({ base: {}, additions: { PI_CODING_AGENT_DIR: '/a', CLAUDE_CODE_ENABLE_TASKS: 'false' }, secrets: [] });
   assert.deepEqual(env, { PI_CODING_AGENT_DIR: '/a', CLAUDE_CODE_ENABLE_TASKS: 'false' });
 });
@@ -86,12 +85,11 @@ test('the sanitize order: allow-list, strip, then additions replace and append',
     ['LANG', 'C.UTF-8'], ['LC_ALL', 'C'],
     ['PATH', '/step'], ['TMPDIR', '/c/artifacts/downloads/tmp'], ['PF_ROUND', '2'],
   ]);
-  // an empty secret never strips an empty value
   assert.deepEqual(stepEnv({ base: { TZ: '' }, additions: {}, secrets: [''] }), { TZ: '' });
 });
 
 test('TestEnvSanitizerUnit', { timeout: 10_000 }, () => {
-  // Go's KEEP=z is LANG=z here: an unlisted name never passes stage 1 (env.test.ts)
+  // An unlisted name never passes the allow-list (env.test.ts).
   const env = stepEnv({
     base: { POLYFORGE_URL: 'https://x', PF_TOKEN: 'y', LANG: 'z', LC_RENAMED_SECRET: 'the-secret' },
     additions: { PF_WI_ID: 'w' },
@@ -156,18 +154,16 @@ test('TestStepPathKeepsPfAndTheHarness', { timeout: 10_000 }, async () => {
         assert.equal(await lookIn(tool, got), join(dir, tool), `${bin}: ${tool}`);
       }
     }
-    // an absolute harness binary: its own directory, whatever the PATH
+    // An absolute harness binary puts its own directory first, whatever the PATH.
     assert.equal(await stepPath(e, join(dirs.other, 'pi'), daemonPath), `${dirs.pf}:${dirs.other}:${commandPath}`);
-    // unset command_path: no composed PATH
     assert.equal(await stepPath({ ...e, commandPath: '' }, 'pi', daemonPath), '');
-    // each entry once, order kept
     assert.equal(joinPath(dirs.pf, `${dirs.pf}:/usr/bin`, '/usr/bin::/bin'), `${dirs.pf}:/usr/bin:/bin`);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
 });
 
-/** Where name resolves on the PATH value path ("" = nowhere). */
+/** "" = nowhere. */
 async function lookIn(name: string, path: string): Promise<string> {
   for (const d of path.split(delimiter)) {
     const p = join(d, name);

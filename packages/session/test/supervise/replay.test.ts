@@ -1,13 +1,11 @@
-// The replay: the real collected pi session record stream,
-// mapped to signals by the replay's own mapping (replaySignal), folded into a Tracker and judged tick by tick
-// at the records' own timestamps.
+// A real pi session record stream, judged tick by tick at the records' own timestamps.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CauseEndedWithoutResult, Tracker, fillDefaults, judge, silenceFor, type Thresholds } from '../../src/supervise/index.ts';
 import { FixClock, HOUR, MIN, readFixtureLines, recordTime, replaySignal } from './helpers.ts';
 
-/** Replays the stream, one tracker per session record; answers the first verdict (or null) and the dispatches. */
+/** One tracker per session record. */
 function replay(th: Thresholds, grace: number): { first: { cause: string; evidence: string; dispatch: number } | null; dispatches: number } {
   const clock = new FixClock(new Date(0));
   let spawnN = 0;
@@ -37,7 +35,7 @@ test('TestD15ReplayRealSessionRecords', { timeout: 30_000 }, () => {
   assert.equal(first, null, 'the existing judgment fired at a real tick');
   assert.ok(dispatches > 1, `${dispatches} dispatches replayed`);
 
-  // positive control: up to the first normally ended turn, then past every grace
+  // Positive control: up to the first normally ended turn, then past every grace.
   const clock = new FixClock(new Date(0));
   let tr: Tracker | null = null;
   let control: string | null = null;

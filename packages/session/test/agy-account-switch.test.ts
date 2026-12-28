@@ -1,5 +1,4 @@
 // carries: packages/session/src/host.ts packages/session/src/agy-account.ts packages/session/src/adapters/acp.ts
-// Another Antigravity account put in use while a session runs: it goes on under it from its next message.
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -28,12 +27,12 @@ function host(t: TestContext) {
       return (await service.start(user, { harness: 'antigravity', cwd: h.workspace, ...(model && { requested: { model: { id: model } } }) })).id;
     },
     say: (id: string, text: string) => service.turn(user, { id, text, source: 'user' }),
-    /** The rows of the page, a notice by its source. */
+    /** A notice by its source. */
     page: (id: string) => service.store.history(id, 100).messages.flatMap(message => {
       const { role, source, content } = message as { role: string; source?: string; content?: { text: string }[] };
       return content ? [[source ?? role, content[0]!.text]] : [];
     }),
-    /** What the sessions' processes did; the accounts service's own commands left out. */
+    /** Without the accounts service's own commands. */
     acp: () => h.rows().flatMap(({ event, signIn, text, session, args }) => event === 'run' ? args!.at(-1) === 'acp' ? [['run', signIn]] : []
       : [[event, signIn, event === 'prompt' ? text : session]]),
   };

@@ -20,7 +20,6 @@ if (args.includes('--version')) {
   console.log('1.4.0');
   process.exit(0);
 }
-// 端口 (PORTS): the session marker the station puts in a native Pi's environment (preview.ts sessionMarker).
 if (process.env.PF_STATION_PI_FIXTURE_MARKER) appendFileSync(process.env.PF_STATION_PI_FIXTURE_MARKER, `${process.env.PF_STATION_SESSION ?? '-'}\n`);
 if (process.env.PF_STATION_PI_FIXTURE_ARGS) {
   const configDirs = ['PI_CODING_AGENT_DIR', 'CLAUDE_CONFIG_DIR'].filter(name => Object.hasOwn(process.env, name));
@@ -52,7 +51,6 @@ function persistMessage(role, content) {
 }
 
 const send = event => process.stdout.write(JSON.stringify(event) + '\r\n');
-// A held fixture run waits for a release marker file in the working directory.
 const released = async name => {
   while (!existsSync(join(process.cwd(), name))) {
     // Never released: the workstation closed the session.
@@ -70,14 +68,12 @@ let thinkingLevel = 'medium';
 let holding = false;
 let browserQueue;
 let steerId;
-// Pi omits contextUsage until a model has answered; the fixture reports it after 'report usage', with the session's
-// running totals. get_state reports the compaction switch when PF_STATION_PI_FIXTURE_COMPACTION is on or off.
+// Pi omits contextUsage until a model has answered; the fixture reports it after 'report usage'.
 let contextUsage;
 let sessionTotals;
-// The id of a manual compaction held until a stop ('hold'), which cancels it as Pi does (abortCompaction), or until
-// the release marker ends it normally.
+// A manual compaction held ('hold') until a stop, which cancels it as Pi does, or until the release marker.
 let compacting;
-// How a turn of 'model error …' ends when it is stopped: what Pi reports between the abort request and its response.
+// What Pi reports between an abort request and its response, when a turn of 'model error …' is stopped.
 let stopModelError;
 const compaction = process.env.PF_STATION_PI_FIXTURE_COMPACTION;
 for await (const line of lines(process.stdin)) {
@@ -111,7 +107,7 @@ for await (const line of lines(process.stdin)) {
       break;
     case 'prompt': {
       if (command.message === 'handled before native run') {
-        // Submit both the handled acknowledgement and the unrelated run in one stdout write.
+        // Both in one stdout write.
         process.stdout.write([
           { id: command.id, type: 'response', command: 'prompt', success: true, data: { disposition: 'handled' } },
           { type: 'agent_start' },
@@ -130,9 +126,8 @@ for await (const line of lines(process.stdin)) {
         break;
       }
       if (command.message === 'stream held') {
-        // A reply as Pi's RPC streams it (modes/json-event.js: updates without the partial message): a thinking block,
-        // then its text at index 1, stopped mid-stream until `.fixture-release` is in the working directory; it ends, a
-        // read call follows, and the run holds again until `.fixture-release-2`. A test joins the session at each point.
+        // As Pi's RPC streams it (updates without the partial message): a thinking block, then text at index 1, held until
+        // `.fixture-release`; a read call follows, and the run holds again until `.fixture-release-2`.
         const usage = { input: 10, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 10, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
         const reply = { role: 'assistant', content: [], api: 'openai-completions', provider: model.provider, model: model.id, usage,
           stopReason: 'stop', timestamp: Date.now() };
@@ -189,10 +184,10 @@ for await (const line of lines(process.stdin)) {
         break;
       }
       if (command.message.startsWith('model error ')) {
-        // Failed provider calls as Pi 1.11.0's RPC reports them: each try an empty reply with its error, and before each of
-        // `retries` an auto_retry_start whose wait a stop can end. After the last retry Pi gives up, or, by `end`: 'recover'
-        // answers (its next call then fails with `later`), 'wait' waits for one more retry until a stop, 'answering' writes a reply until a stop. `text`: what the
-        // failing reply had written.
+        // As Pi 1.11.0's RPC reports failed provider calls: each try an empty reply with its error, and an auto_retry_start
+        // before each retry, whose wait a stop can end. `end`: 'recover' answers and the next call fails with `later`,
+        // 'wait' waits for one more retry until a stop, 'answering' writes a reply until a stop, else Pi gives up. `text` is
+        // what the failing reply had written.
         const { error, retries = 0, end, text, later } = JSON.parse(command.message.slice('model error '.length));
         const reply = { role: 'assistant', provider: model.provider, model: model.id, timestamp: Date.now() };
         const failed = { ...reply, content: text ? [{ type: 'text', text }] : [], stopReason: 'error', errorMessage: error };
@@ -247,9 +242,8 @@ for await (const line of lines(process.stdin)) {
         break;
       }
       if (command.message === 'tool input stream') {
-        // A reply as Pi 1.7's RPC writes it (dist/modes/json-event.js: no partial message, toolcall_start with the call's id
-        // and name, toolcall_end with the call whole): 10 KB of text in 200 deltas, then a write whose 20 KB of arguments
-        // arrive in 200 deltas at once, before the call runs.
+        // As Pi 1.7's RPC writes it: no partial message, toolcall_start with the call's id and name, toolcall_end with the
+        // call whole. 10 KB of text in 200 deltas, then 20 KB of arguments in 200 deltas at once.
         const usage = { input: 10, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 10, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
         const reply = { role: 'assistant', content: [], api: 'openai-completions', provider: model.provider, model: model.id, usage,
           stopReason: 'toolUse', timestamp: Date.now() };
@@ -295,7 +289,7 @@ for await (const line of lines(process.stdin)) {
         break;
       }
       if (command.message === 'image sequence') {
-        // As Pi reports a prompt with an image and a read of a picture: the bytes inline in each block.
+        // As Pi reports them: the bytes inline in each block.
         const read = { toolCallId: 'pi-read-image', toolName: 'read' };
         const content = [{ type: 'text', text: command.message }, ...command.images];
         send({ type: 'agent_start' });
@@ -394,7 +388,7 @@ for await (const line of lines(process.stdin)) {
       }
       respond();
       break;
-    // A native session's commands: an extension's, a prompt template (never offered) and a skill.
+    // The prompt template is never offered.
     case 'get_commands':
       respond({ commands: [
         { name: 'review', description: 'Review the working tree', source: 'extension', sourceInfo: { path: '/fixture/review.ts' } },
@@ -402,8 +396,7 @@ for await (const line of lines(process.stdin)) {
         { name: 'skill:polyforge', description: '把自然语言路由到 pf 动词', source: 'skill' },
       ] });
       break;
-    // Manual compaction, as Pi reports it: its start and end, then the response; 'refuse' is a session too small, 'hold'
-    // runs until a stop or the release marker (a stop still cancels it as Pi's abortCompaction does).
+    // As Pi reports it. 'refuse' is a session too small, 'hold' runs until a stop or the release marker.
     case 'compact':
       if (process.env.PF_STATION_PI_FIXTURE_ARGS) {
         appendFileSync(process.env.PF_STATION_PI_FIXTURE_ARGS, `${JSON.stringify({ compact: command.customInstructions ?? null })}\n`);
@@ -413,7 +406,6 @@ for await (const line of lines(process.stdin)) {
         compacting = command.id;
         void (async () => {
           await released('.fixture-compact-release');
-          // A stop answered the request first: the compaction was cancelled.
           if (compacting !== command.id) return;
           compacting = undefined;
           send({ type: 'compaction_end', reason: 'manual', aborted: false, willRetry: false, result: { summary: 'fixture summary', tokensBefore: 1000 } });

@@ -14,10 +14,7 @@ import { PfError } from '@polyforge/kernel';
 import { SessionHost } from '../src/host.ts';
 import { SessionStore } from '../src/store.ts';
 
-/**
- * A session host on a test runtime whose every start waits for the test (`starts`, resolved or rejected),
- * so the 「/」 palette's start is known to be in progress when the next request comes.
- */
+/** Every start waits for the test, so the 「/」 palette's start is in progress when the next request comes. */
 async function heldStart(t: TestContext) {
   const dir = await mkdtemp(join(tmpdir(), 'station-held-start-'));
   t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5 }));
@@ -77,7 +74,6 @@ test('a message sent while the palette\'s start is in progress waits for it; one
   const h = await heldStart(t);
   const answer = h.host.commands(() => {});
   const start = await h.started(1);
-  // The start is known to be in progress: the message waits for it rather than being refused or overtaking it.
   h.host.prompt('/skill:polyforge 列出工单');
   await setImmediate();
   assert.deepEqual(h.prompts, []);
@@ -85,7 +81,7 @@ test('a message sent while the palette\'s start is in progress waits for it; one
   assert.deepEqual(await answer, { commands: h.listed });
   await h.until('prompt_done');
   assert.deepEqual(h.prompts, ['/skill:polyforge 列出工单']);
-  // 恢复 is the user's own start: a message during it is refused as before.
+  // 恢复 is the user's own start.
   h.host.close();
   const again = await heldStart(t);
   const resumed = again.host.resume();
@@ -106,7 +102,6 @@ test('a palette start that fails ends the message waiting for it with prompt_err
   assert.deepEqual(await h.until('prompt_done'), { type: 'prompt_done', aborted: true, interrupted: false });
   assert.deepEqual(h.prompts, []);
   assert.equal(h.host.status().running, false);
-  // The next message starts the runtime again.
   h.host.prompt('again');
   (await h.started(2)).resolve();
   await h.until('agent_start');

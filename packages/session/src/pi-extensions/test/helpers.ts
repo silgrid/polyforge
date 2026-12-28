@@ -1,4 +1,3 @@
-// Test doubles shared by the extension unit tests: a fake `pi` and fake contexts, no Pi needed.
 import { setTimeout as delay } from 'node:timers/promises';
 import type { CustomMessage, PiApi, PiContext, ToolDefinition } from '../common.ts';
 
@@ -9,10 +8,9 @@ export interface FakePi {
   messages: { message: CustomMessage; options?: { deliverAs?: string; triggerTurn?: boolean } }[];
   entries: { customType: string; data: any }[];
   notes: string[];
-  /** The question cards shown, and what the user answers them in turn; undefined dismisses one. */
+  /** The user answers the question cards in turn; undefined dismisses one. */
   cards: { method: string; title: string; options?: string[]; placeholder?: string; signal?: AbortSignal }[];
   answers: (string | undefined)[];
-  /** What the fake session's isIdle() answers. */
   idle: boolean;
   ctx(sessionId?: string, cwd?: string, mode?: string): PiContext;
   emit(event: 'session_start' | 'session_shutdown', ctx: PiContext): Promise<void>;

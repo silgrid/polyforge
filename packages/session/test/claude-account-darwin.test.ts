@@ -1,6 +1,6 @@
 // carries: packages/session/src/harness/account/*.ts cmd/pf-pty/main_darwin.go
-// The Mac login runs Claude in the Bundle's pf-pty; here a stand-in speaks its contract (internal/pty): size and program
-// as arguments, one JSON frame per line on stdin, the program killed once stdin closes, the program's exit its own.
+// The Mac login runs Claude in the Bundle's pf-pty. The stand-in speaks its contract (internal/pty): size and program as
+// arguments, one JSON frame per line on stdin, the program killed once stdin closes, the program's exit its own.
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -14,7 +14,6 @@ import { accountProviders, createHarnessAccounts } from '../src/harness/account/
 
 const link = 'https://claude.com/cai/oauth/authorize?code=true&response_type=code&state=fixture-state&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback';
 
-/** Claude Code's account through the service every harness shares. */
 function accountFor(ownerActive: (token: string) => boolean, claude: string, pty?: string) {
   const accounts = createHarnessAccounts(accountProviders(() => claude, '/nonexistent', pty), ownerActive);
   return {

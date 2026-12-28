@@ -1,4 +1,3 @@
-// Real subprocess ACP sessions through the S2 Step boundary and the S3 dispatch hook.
 import assert from 'node:assert/strict';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
@@ -101,7 +100,6 @@ test('two ACP sub-rounds in one dispatch settle once, echo history once and keep
   assert.ok(!methods(log, pid).includes('session/load'));
   assert.equal(h.service.hosts.get(id)!.status().running, false);
 
-  // A later runtime resumes the same protocol session without a new conversation or replay.
   await h.service.stop(principal, { id });
   await h.service.resume(principal, { id, profile });
   await h.service.turn(principal, { id, text: 'resumed', sendId: 'resumed-1', dispatch: 'wi/demo/fix', source: 'workflow-system' });

@@ -1,5 +1,3 @@
-// The session capability matrix and enforcement() (auth-model §2.1, §2.2, §2.5): structured strengths only — the
-// host words what they mean.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {

@@ -1,6 +1,4 @@
-// failover.ts: the one candidate-walk rule a step and a task
-// share — a model-class death moves on at once, a transient one after the third in a row on the same candidate,
-// and the last candidate keeps backing off on a transient death instead of spending the list.
+// A step and a task share one candidate-walk rule.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TransientBackoffMax, failover, transientBackoff, transientCause } from '../../src/supervise/index.ts';

@@ -1,13 +1,6 @@
 import { harnessFacts } from '@polyforge/contract';
 import { claudeIsolationEnv } from '@polyforge/contract/host';
-// dispatch.ts: the runner half of the dispatch cases, judged against fake harness scripts
-// (never a real model), plus gate G6 (the task
-// agent's real /proc environ) and the task token's claims.
-//
-// Not applicable: TestExecRunnerReadOnlyToolProfile's read-only half and the read-only rows of the w438 replay
-// (E-4); TestClaudeTaskInitRejectsBareRecording (it pins a --bare read-only recording — the profile is cut);
-// TestClaudeTaskRealProbe (a real claude, opt-in, never run here); TestTaskAgentCttyHelper (Go's re-exec helper, not
-// a test).
+// Judged against fake harness scripts, never a real model.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -99,14 +92,12 @@ test('TestExecRunnerNoUsageAndFailure', opts, async (t) => {
   r = await fakePi(t, 'cat >/dev/null\necho boom >&2\nexit 3\n');
   out = await r.run(never, await piSpec(t, 100));
   assert.equal(out.err?.message, `${r.options.piBin} failed: exit status 3: boom`);
-  // a binary that does not exist: Go's start error wording
   r = runner({ piBin: '/nonexistent/E8-pi' });
   out = await r.run(never, await piSpec(t, 100));
   assert.equal(out.err?.message, 'start /nonexistent/E8-pi: fork/exec /nonexistent/E8-pi: no such file or directory');
   r = runner({ piBin: 'E8-no-such-pi' });
   out = await r.run(never, await piSpec(t, 100));
   assert.equal(out.err?.message, 'start E8-no-such-pi: exec: "E8-no-such-pi": executable file not found in $PATH');
-  // a candidate whose harness reports no usage never starts
   out = await r.run(never, { ...await piSpec(t, 100), candidate: { harness: 'codex', model: 'm', effort: '' } });
   assert.equal(out.err?.message, 'candidate codex:m cannot report token usage, so a task cannot start on it');
 });
@@ -124,8 +115,7 @@ test('a task refuses ACP protocols and never falls back to Pi or reuses session 
   await assert.rejects(r.innerArgv({ harness: 'acp', model: 'm', effort: '' }), /task does not support acp/);
 });
 
-// G9FIX: a failed run carries the class the step's own classifier gives the same exit facts — the manager walks the
-// candidates by it (a transient class retries the same candidate, anything else moves on).
+// The manager walks the candidates by the class: a transient one retries the same candidate, anything else moves on.
 test('a failed run is classified by the step classifier the station binds: 503/429 transient, an unknown model model-class', opts, async (t) => {
   const classify = (rules: { transient: RegExp[] | null; model: RegExp[] | null } | null) =>
     (f: RunExitFacts): string => classifyExitFacts(f, rules);
@@ -141,11 +131,10 @@ test('a failed run is classified by the step classifier the station binds: 503/4
     assert.ok(out.err instanceof RunFailure, `${cause}: ${String(out.err)}`);
     assert.equal((out.err as RunFailure).failureCause, cause, body);
   }
-  // the Host's added transient pattern classifies like a step's
   const r = await fakePi(t, 'cat >/dev/null\necho \'gateway hiccup E777\' >&2\nexit 1\n', { classify: classify({ transient: [/E777/], model: null }) });
   const out = await r.run(never, await piSpec(t, 100));
   assert.equal((out.err as RunFailure).failureCause, 'upstream_transient');
-  // no classifier bound: the failure is unclassified (the manager moves on)
+  // Without a classifier the manager moves on.
   const bare = await fakePi(t, 'cat >/dev/null\necho \'503 Service Temporarily Unavailable\' >&2\nexit 1\n');
   assert.equal(((await bare.run(never, await piSpec(t, 100))).err as RunFailure).failureCause, '');
 });
@@ -160,7 +149,6 @@ test('TestExecRunnerHarnessToolAllowlist', opts, async () => {
   for (const banned of ['bypassPermissions', '--dangerously-skip-permissions', 'Edit', 'Write']) {
     for (const a of ca) assert.ok(!a.includes(banned), `${banned} in ${ca.join(' ')}`);
   }
-  // the effort rides both harnesses
   assert.ok(containsSeq(await r.innerArgv(parseCandidate('pi:m:high')), '--thinking', 'high'));
   assert.ok(containsSeq(await r.innerArgv(parseCandidate('claude:m:low')), '--effort', 'low'));
 });
@@ -273,12 +261,10 @@ test('TestW121TaskScratchEnv', opts, async (t) => {
   assert.equal(cmd.env.PF_SCRATCH_RAW_DIR, spec.scratchRawDir);
   const none = await r.command(await piSpec(t, 1), 'pftk_x');
   assert.ok(!('PF_SCRATCH_DIR' in none.env) && !('PF_SCRATCH_RAW_DIR' in none.env));
-  // an inherited copy never passes
   const inherited = runner({ baseEnv: () => ({ PATH: '/bin', PF_SCRATCH_DIR: '/stale' }) });
   assert.ok(!('PF_SCRATCH_DIR' in (await inherited.command(await piSpec(t, 1), 'pftk_x')).env));
 });
 
-// ---- w438: a claude task gets exactly the tools it declares, in the step's isolation profile (replay half)
 
 interface Recording { argv: string[]; env: string[]; init: Record<string, unknown>; file: string; claude_code_version: string }
 
@@ -291,13 +277,13 @@ async function loadRecordings(): Promise<Recording[]> {
   return out;
 }
 
-/** Go claudeinit.Profile: argv with the binary as `claude`, the CLAUDE_CODE_* / DISABLE_AUTOUPDATER env sorted. */
+/** The binary as `claude`, the env sorted. */
 function profile(cmd: { args: string[]; env: Record<string, string> }): { argv: string[]; env: string[] } {
   const env = Object.entries(cmd.env).filter(([k]) => k.startsWith('CLAUDE_CODE_') || k === 'DISABLE_AUTOUPDATER').map(([k, v]) => `${k}=${v}`).sort();
   return { argv: ['claude', ...cmd.args], env };
 }
 
-/** ToolSurfaceDiff (the init frame names the Agent tool Task). */
+/** The init frame names the Agent tool Task. */
 function toolSurfaceDiff(initTools: string[], declared: string): { missing: string[]; extra: string[] } {
   const got = new Map<string, number>();
   for (let n of initTools) {
@@ -316,7 +302,6 @@ function toolSurfaceDiff(initTools: string[], declared: string): { missing: stri
   return { missing: missing.sort(), extra: extra.sort() };
 }
 
-/** Go claudeinit.ContextFindings (no planted agent). */
 function contextFindings(init: Record<string, unknown>): string[] {
   const out: string[] = [];
   for (const p of (init.plugins as { name?: string; source?: string }[] | null) ?? []) {
@@ -349,7 +334,7 @@ test('TestClaudeTaskInitToolsEqualDeclared (the standard profile; the read-only 
     const { CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG: dialog, ...env } = (await r.command(spec, 'pftk_x')).env;
     assert.equal(dialog, '1', 'not in the recordings');
     const p = profile({ ...await r.command(spec, 'pftk_x'), env });
-    // the --include-partial-messages flag streams token deltas only: matched without it
+    // --include-partial-messages streams token deltas only.
     assert.equal(p.argv.filter((a) => a === '--include-partial-messages').length, 1, mode.name);
     const argv = p.argv.filter((a) => a !== '--include-partial-messages');
     const matched = recs.filter((rec) => JSON.stringify(rec.argv) === JSON.stringify(argv) && JSON.stringify(rec.env) === JSON.stringify(p.env));
@@ -386,7 +371,6 @@ test('TestClaudeTaskRunsTheStepProfile', opts, async (t) => {
   await assert.rejects(r.command(spec, 'pftk_x'), /settings\.json/);
 });
 
-// ---- the task agent's process
 
 test('the task agent environment carries PF_TASK_TOKEN and no station password or key; the token names the task', opts, async (t) => {
   const tokens = new TokenRegistry();
@@ -430,20 +414,19 @@ echo '{"type":"message_end","message":{"role":"assistant","content":[{"type":"te
   const claims = tokens.resolve('Bearer ' + tokenKV.slice('PF_TASK_TOKEN='.length));
   assert.deepEqual(claims, { cell: 'cell-g6', wi: 'wi_g6', step: 'task_00000000000000e8', round: 0, spawnN: 2, kind: 'task' });
   assert.ok(environ.includes('PF_TASK_ID=task_00000000000000e8') && environ.includes('PF_DAEMON_ID=m-g6') && environ.includes('PF_DAEMON_SOCKET=/data/station.sock'));
-  // the station's own config directory reaches the task's pf as an addition, not as an inherited copy
+  // As an addition, not as an inherited copy.
   assert.ok(environ.includes('POLYFORGE_CONFIG_DIR=/state/config'), 'no POLYFORGE_CONFIG_DIR');
   assert.ok(environ.includes('PF_STATION_WORKSPACES=["/workspace/osp-ws"]'), 'no PF_STATION_WORKSPACES');
   await writeFile(release, '');
   const { err } = await running;
   assert.equal(err, null);
-  // the token dies with the process
   assert.equal(tokens.resolve('Bearer ' + tokenKV.slice('PF_TASK_TOKEN='.length)), null);
   assert.equal(tokens.size(), 0);
 });
 
 test('TestTaskAgentHasNoControllingTerminal (the station on a pty: `script` gives it one)', opts, async (t) => {
   const probe = join(repoRoot, 'packages/session/test/task/ctty-probe.ts');
-  // the probe's environment is minimal and its HOME a temp dir: nothing of this machine's own config is reachable
+  // Nothing of this machine's own config is reachable.
   const home = await tempDir(t);
   const r = spawnSync('script', ['-qec', `${process.execPath} --conditions=source ${probe}`, '/dev/null'], {
     cwd: join(repoRoot, 'packages/session'), encoding: 'utf8', timeout: 30_000,

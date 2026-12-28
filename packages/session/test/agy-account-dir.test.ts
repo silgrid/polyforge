@@ -1,5 +1,4 @@
 // carries: packages/session/src/agy-account.ts packages/session/src/harness/account/saved.ts
-// The directory of a further Antigravity account: a login of its own, and the default directory's conversations.
 import assert from 'node:assert/strict';
 import { lstatSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

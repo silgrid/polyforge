@@ -1,7 +1,3 @@
-// The judging rules: the rule table, the step-timeout
-// attribution, the task lane's rule subset and priority, the slow-model attribution and the pi
-// model_hung cadence (its pi records as the signals pi.go maps them to).
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -23,7 +19,7 @@ import {
 import { medianDuration, p90Duration } from '../../src/supervise/rules.ts';
 import { FixClock, HOUR, MIN, SEC, feedSignals, judgeNow, newTrackerAt, unix } from './helpers.ts';
 
-/** A hand-built snapshot: Go's Snapshot{...} literal (every other field zero). */
+/** Every other field zero. */
 function snap(p: Partial<Snapshot> & { startedAt: Date }): Snapshot {
   return {
     spawnN: 0, step: '', model: '', harness: '', pid: 0, thresholds: {}, begun: false,
@@ -197,7 +193,7 @@ test('TestJudgeStepTimeoutBlamesOnlyTheDyingDispatch', { timeout: 5_000 }, () =>
     ['exactly half of T, exactly the 5-call minimum', 45 * MIN, 45 * MIN, repeat(5, 70 * SEC), CauseStepTimeoutSlowModel],
     ['one second under half of T, slow calls', 45 * MIN + SEC, 45 * MIN - SEC, repeat(5, 70 * SEC), CauseStepTimeoutLongTask],
     ['the whole T, only four completed calls', 0, 90 * MIN, repeat(4, 80 * SEC), CauseStepTimeoutLongTask],
-    // a dying dispatch from the field: 652 calls, median 6s, p90 15s, longest 120s
+    // From the field: 652 calls, median 6s, p90 15s, longest 120s.
     ['many fast calls, over half the clock waiting', 0, 90 * MIN, [...repeat(560, 6 * SEC), ...repeat(90, 15 * SEC), 120 * SEC, 90 * SEC], CauseStepTimeoutLongTask],
     ['the whole T, fifty fast calls of 40s', 0, 90 * MIN, repeat(50, 40 * SEC), CauseStepTimeoutLongTask],
     ['the whole T, the p90 tail past the bound', 0, 90 * MIN, repeat(4, 10 * SEC, 200 * SEC), CauseStepTimeoutSlowModel],
@@ -208,7 +204,6 @@ test('TestJudgeStepTimeoutBlamesOnlyTheDyingDispatch', { timeout: 5_000 }, () =>
     assert.equal(v?.cause, want, name);
     assert.ok(v.evidence.includes('of the bound') && v.evidence.includes('median'), `${name}: ${v.evidence}`);
   }
-  // the code attempt 4 evidence verbatim
   const s = snap({ step: 'code', spawnN: 4, begun: true, startedAt: at(now, -(12 * MIN + 38 * SEC)), thresholds: { stepTimeoutMs: T, priorRuntimeMs: 77 * MIN + 22 * SEC }, modelCallLatenciesMs: repeat(5, 12 * MIN) });
   assert.equal(
     judge(s, now, 0)?.evidence,
@@ -216,7 +211,6 @@ test('TestJudgeStepTimeoutBlamesOnlyTheDyingDispatch', { timeout: 5_000 }, () =>
   );
 });
 
-// --- the task lane's subset and the step lane's priority ---
 
 function w72Snapshot(t: Thresholds, p: Partial<Snapshot> = {}): Snapshot {
   return snap({ begun: true, startedAt: new Date(), thresholds: t, ...p });
@@ -263,7 +257,6 @@ test('TestW72JudgeLowestRuleWins', { timeout: 5_000 }, () => {
   assert.equal(judgeTask(s, now)?.cause, CauseToolHung, 'a task keeps its subset');
 });
 
-// --- the slow-model attribution reads single-call latency ---
 
 test('TestW51TrackerRecordsCompletedCallLatencies', { timeout: 5_000 }, () => {
   const c = new FixClock(unix(1000));
@@ -300,12 +293,8 @@ test('TestW51P90NearestRank', { timeout: 5_000 }, () => {
   assert.equal(p90Duration([42 * SEC]), 42 * SEC);
 });
 
-// --- model_hung cadence: pi's records as the signals pi.go maps them to ---
 
-/**
- * Go: piStreamUntilSilence — agent_start (alive), turn_start (alive, waiting), message_start (alive), then a
- * thinking_delta (output:thinking) every 30s for streamFor; answers the instant of the last output.
- */
+/** A thinking delta every 30s for streamFor; answers the instant of the last output. */
 function piStreamUntilSilence(c: FixClock, tr: Tracker, streamFor: number): Date {
   feedSignals(tr, ['alive', 'alive', 'waiting', 'alive']);
   let last = c.now;

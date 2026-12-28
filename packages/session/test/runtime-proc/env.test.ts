@@ -1,12 +1,10 @@
-// The step environment's allow-list. The DaemonEnv cases run through `filtered` below — stepEnv
-// with no additions and no secrets, which also strips POLYFORGE_* (stage 2): the one difference from
-// DaemonEnv's answer, asserted where a case carries such a name.
+// The allow-list, through `filtered` below, which also strips POLYFORGE_*.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { daemonEnvAllowed } from '../../src/runtime/proc/env.ts';
 import { stepEnv } from '../../src/runtime/proc/stepenv.ts';
 
-/** KEY=VALUE entries as an environment record (the first of a repeated name wins, as in DaemonEnv). */
+/** The first of a repeated name wins. */
 function record(environ: string[]): Record<string, string> {
   const out: Record<string, string> = {};
   for (const kv of environ) {
@@ -18,7 +16,7 @@ function record(environ: string[]): Record<string, string> {
   return out;
 }
 
-/** The base filter alone, as sorted KEY=VALUE entries (DaemonEnv's shape). */
+/** As sorted KEY=VALUE entries. */
 function filtered(environ: string[]): string[] {
   return Object.entries(stepEnv({ base: record(environ), additions: {}, secrets: [] }))
     .map(([k, v]) => `${k}=${v}`).sort();
@@ -31,7 +29,7 @@ test('TestDaemonEnvAllowList', { timeout: 10_000 }, () => {
     'ANTHROPIC_AUTH_TOKEN=junk', 'FOO_TOKEN=junk', 'POLYFORGE_V1_API_KEY=junk', 'TMUX=/t', 'CLAUDECODE=1',
     'PF_CHAT_ID=c', 'POLYFORGE_SUPERVISOR=caller', 'PATH=/dup', 'malformed', '=x',
     'LC_$(touch X)=x', 'LC_A B=x', 'LC_X-Y=x', 'TZ=', 'GOPATH=/g', 'GOMODCACHE=/m', 'GOFLAGS=-mod=mod'];
-  // Go's want minus POLYFORGE_DATA_DIR: allow-listed, then stripped with every POLYFORGE_* name
+  // POLYFORGE_DATA_DIR is allow-listed, then stripped with every POLYFORGE_* name.
   const want = ['GOFLAGS', 'GOMODCACHE', 'GOPATH', 'HOME', 'LC_ALL', 'NO_PROXY', 'PATH', 'TZ', 'https_proxy'];
   const got = filtered(input);
   assert.deepEqual(names(got).sort(), [...want].sort());
@@ -61,7 +59,7 @@ test('TestDaemonEnvCarriesTheNpmRegistryOnly', { timeout: 10_000 }, () => {
   assert.deepEqual(got, ['npm_config_registry=https://npm.corp/']);
 });
 
-// nvm refuses to work under an npm prefix setting: a step's environment never carries one, so an owner's nvm in a step works.
+// nvm refuses to work under an npm prefix setting, and an owner's nvm must work in a step.
 test('npm prefix settings never reach a step: NPM_CONFIG_PREFIX, npm_config_prefix, PREFIX', { timeout: 10_000 }, () => {
   assert.deepEqual(filtered(['NPM_CONFIG_PREFIX=/h/.local', 'npm_config_prefix=/h/.local', 'PREFIX=/opt/x', 'PATH=/usr/bin']), ['PATH=/usr/bin']);
 });

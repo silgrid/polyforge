@@ -4,17 +4,13 @@ import type { SubagentStatus, SubagentToolCall } from './runtime.ts';
 import type { TranscriptSummary } from './records.ts';
 
 /**
- * `get_subagent_result{agent_id}`: the status, result and a transcript summary of an agent this session started
- * (PROTOCOL.md §9).
- *
- * - It answers at once and never waits, which would hold the session's turn: a running agent reports its progress so
- *   far, and its completion notification opens a turn when it ends.
- * - An ended result the model received here is not announced again: the completion notification is dropped.
+ * PROTOCOL.md §9. It answers at once and never waits, which would hold the session's turn: a running agent's completion
+ * notification opens a turn when it ends. An ended result the model received here is not announced again.
  */
 
 export const RESULT_TOOL_NAME = 'get_subagent_result';
 export const RESULT_DETAILS_KIND = 'polyforge-subagent-result';
-/** The excerpt of a running agent's latest reply. */
+/** For a running agent's latest reply. */
 const PROGRESS_TEXT_MAX_BYTES = 4 * 1024;
 
 export interface ResultParams {
@@ -29,7 +25,7 @@ export function parseResultParams(params: Record<string, unknown>): ResultParams
   return { agentId };
 }
 
-/** What is known of one agent, from this process (`live`) or from its record and session file. */
+/** From this process (`live`), or from the agent's record and session file. */
 export interface ResultSnapshot {
   agentId: string;
   subagentType: string;
@@ -38,16 +34,16 @@ export interface ResultSnapshot {
   status: SubagentStatus;
   startedAt: number;
   endedAt?: number | null;
-  /** Live runs only: tool calls of the current run. */
+  /** Live runs only: of the current run. */
   toolCount?: number;
   tools?: SubagentToolCall[];
-  /** The final reply (ended) or the latest so far (running). */
+  /** Final when ended, the latest so far while running. */
   lastText: string;
   error?: string | null;
   sessionFile?: string | null;
-  /** Run by this Pi process; false for a record read from disk. */
+  /** False for a record read from disk. */
   live: boolean;
-  /** Set when the agent runs in another Pi process on this session. */
+  /** It runs in another Pi process on this session. */
   elsewhere?: boolean;
 }
 
@@ -55,7 +51,7 @@ function seconds(ms: number): string {
   return `${(ms / 1000).toFixed(1)}s`;
 }
 
-/** The tool result: text for the model, small details for the host. */
+/** Text for the model, small details for the host. */
 export function resultOutput(snapshot: ResultSnapshot, input: {
   now: number; maxResultBytes: number; summary?: TranscriptSummary;
 }): ToolResult {

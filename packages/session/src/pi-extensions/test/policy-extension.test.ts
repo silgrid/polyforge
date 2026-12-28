@@ -1,7 +1,3 @@
-// The policy extension as Pi drives it, with a fake `pi`: the
-// load refuses a missing or invalid policy, a confirmation goes through ctx.ui.confirm (RPC: extension_ui_request),
-// no UI or a subagent blocks instead of asking, and a subagent loads the same policy (its own worktree as its write
-// root).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -55,7 +51,6 @@ test('a confirmation goes to ctx.ui.confirm with the run\'s signal: allowed runs
   assert.deepEqual(asked, [{ title: 'pi 请求使用 bash', message: 'git push\n需确认的动作：push（git push）', signal }]);
   assert.deepEqual(await call('bg_run', { command: 'rm -rf out' }, ctx(false)), { block: true, reason: reasons.declined('bg_run') });
   assert.equal(asked.length, 2);
-  // nothing to confirm: no dialog; a block: no dialog either
   assert.equal(await call('bash', { command: 'git status' }, ctx(true)), undefined);
   assert.deepEqual(await call('write', { path: '/etc/x', content: '' }, ctx(true)), { block: true, reason: reasons.outside('/etc/x') });
   assert.deepEqual(await call('web_fetch', { url: 'x' }, ctx(true)), { block: true, reason: reasons.unknown('web_fetch') });
@@ -102,7 +97,7 @@ test('a subagent in its own worktree may write there instead of the parent\'s di
     const text = policyText(access);
     assert.equal(childEnv({ [POLICY_ENV]: text }, worktree)[POLICY_ENV], text, JSON.stringify(access));
   }
-  // a policy that does not read goes on unchanged: the child then refuses to load it
+  // Unchanged: the child then refuses to load it.
   assert.equal(childEnv({ [POLICY_ENV]: '{' }, worktree)[POLICY_ENV], '{');
   assert.equal(childEnv({}, worktree)[POLICY_ENV], undefined);
 });

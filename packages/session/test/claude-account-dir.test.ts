@@ -1,5 +1,4 @@
 // carries: packages/session/src/claude-account.ts packages/session/src/harness/account/saved.ts
-// The config directory of a further Claude Code account: a login of its own, and the default directory's work.
 import assert from 'node:assert/strict';
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

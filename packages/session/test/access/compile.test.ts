@@ -1,6 +1,4 @@
-// The compilers' goldens: every preset on both
-// harnesses (argv, --settings JSON, the Pi policy extension's input), the step compilers on both harnesses, and the
-// byte-for-byte promise — allow-all and an undeclared step leave today's argv exactly as it is.
+// The compilers' goldens. Allow-all and an undeclared step leave the argv byte for byte as it is.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
@@ -101,7 +99,7 @@ test('Pi session: the write root is the cwd as a plain absolute path, metacharac
   }
   assert.throws(() => compilePiSession(presets.guard, { cwd: 'demo (2)' }), AccessError);
   assert.throws(() => compilePiSession(presets.guard, { cwd: '/w/a\u0000b' }), AccessError);
-  // Claude's path rules keep refusing them: there they would read as pattern syntax
+  // Claude's path rules refuse them: there they would read as pattern syntax.
   assert.throws(() => compileClaudeStep({ files: 'read-only' }, { capsuleDir: '/data/caps/a(b)' }), AccessError);
 });
 
@@ -136,7 +134,7 @@ test('compileClaudeStep: read-only, workspace, network open and deny (auth-model
     tools: 'Bash,Read,Edit,Write,Glob,Grep,TodoWrite,Agent,WebFetch,WebSearch',
     settings: '{"enabledPlugins":{"cc-plugin-agents-md@builtin":false},"permissions":{"blockWritesOutsideWorkingDirectories":true}}',
   });
-  // merged into a settings JSON that already carries permissions: lists joined without repeats
+  // Merged into a settings JSON that already carries permissions: no repeats.
   assert.deepEqual(applyClaudeStep({ settings: '{"permissions":{"deny":["Bash(x)"]}}', tools: 'Bash' },
     compileClaudeStep({ deny: ['cmd:x', 'cmd:y'] }, ctx)),
   { settings: '{"permissions":{"deny":["Bash(x)","Bash(y)"]}}', tools: 'Bash' });

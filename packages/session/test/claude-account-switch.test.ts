@@ -1,5 +1,4 @@
 // carries: packages/session/src/host.ts packages/session/src/claude-account.ts packages/session/src/adapters/claude.ts packages/session/src/task/dispatch.ts
-// Another Claude Code account put in use while sessions, steps and tasks run: each goes on under it from its next message.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -38,7 +37,7 @@ function host(t: TestContext) {
       return id;
     },
     say: (id: string, text: string) => service.turn(user, { id, text, source: 'user' }),
-    /** The rows of the page, a notice by its source. */
+    /** A notice by its source. */
     page: (id: string) => service.store.history(id, 100).messages.flatMap(message => {
       const { role, source, content } = message as { role: string; source?: string; content?: { text: string }[] };
       return content ? [[source ?? role, content[0]!.text]] : [];
@@ -142,7 +141,7 @@ test('while the old process goes, a deletion is refused and leaves the session u
     else await assert.rejects(h.service.erase(user, { id, removeWorktrees: false }), { httpStatus: 409 });
     h.tell('gone');
     if (stop) {
-      // Settled only once the prompt is given up: no start comes after it.
+      // Once the prompt is given up no start comes after it.
       await assert.rejects(submitted, { httpStatus: 409 });
       assert.equal(h.starts().length, 1);
     } else {

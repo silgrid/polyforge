@@ -502,7 +502,7 @@ test('a retiring slot exit admits the waiting turn and a late old exit leaves th
   assert.equal(service.hosts.get(id)?.status().running, false);
 });
 
-/** An idle session whose first message is in its history, and a listener that waits for it as a queued message does. */
+/** Its listener waits for the session as a queued message does. */
 async function idleSession(t: import('node:test').TestContext, more: Partial<Adapter> = {}) {
   const state = mkdtempSync(join(tmpdir(), 'sessions-idle-'));
   t.after(() => rmSync(state, { recursive: true, force: true }));
@@ -525,7 +525,6 @@ async function idleSession(t: import('node:test').TestContext, more: Partial<Ada
   const { id } = await service.start(principal, { harness: 'pi', cwd: state });
   t.after(() => service.stop(principal, { id }));
   await service.turn(principal, { id, text: 'first', source: 'user' });
-  /** Sends `text` as soon as the session, now busy, is free. */
   const queue = (text: string) => {
     assert.equal((service.admit({ id, text, source: 'user' }) as { outcome: string }).outcome, 'deferred');
     const off = service.onAvailable(id, 'user', () => { off(); void service.admit({ id, text, source: 'user' }); });

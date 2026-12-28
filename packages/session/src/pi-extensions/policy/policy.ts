@@ -1,15 +1,7 @@
 /**
- * The session access policy's judgement: which tool call
- * passes, which one asks the user first and which one is blocked, with the fixed reason the model reads.
- *
- * The input is packages/session/src/access compilePiSession's PiPolicyConfig, handed over in PF_PI_POLICY (JSON; not a
- * credential). This tree cannot import that package at run time (pi loads it from the station's own directory), so
- * the command matcher lives here and the station imports it.
- *
- * Soft by design: a shell command can write anywhere and run anything indirectly (a script, `bash -c`). It prevents
- * accidents with the usual direct forms; it is not a security boundary.
- *
- * Node built-ins only, like the rest of this tree.
+ * The judgement of each tool call under the session's access policy, and the fixed reasons the model reads. This tree
+ * cannot import packages/session/src/access at run time (pi loads it from the station's own directory), so the command
+ * matcher lives here and the station imports it. Node built-ins only.
  */
 
 import { lstatSync, realpathSync } from 'node:fs';
@@ -18,22 +10,21 @@ import { fileURLToPath } from 'node:url';
 import { parseCommandSegments } from './guard-rules.ts';
 import { matchWith } from './match.ts';
 
-/** The environment variable carrying the policy (JSON of PolicyConfig). */
 export const POLICY_ENV = 'PF_PI_POLICY';
-/** Set in a subagent's environment (subagents/runtime.ts SUBAGENT_ENV): no one answers its confirmations. */
+/** Must equal SUBAGENT_ENV of subagents/runtime.ts. */
 export const SUBAGENT_ENV = 'POLYFORGE_SUBAGENT';
 
 export type Autonomy = 'full' | 'edits' | 'ask';
 export type Files = 'any' | 'workspace' | 'read-only';
 export type Network = 'open' | 'off';
 
-/** An action with the command globs it stands for (harness ExpandedAction). */
+/** Must match the access package's ExpandedAction. */
 export interface PolicyAction {
   readonly action: string;
   readonly globs: readonly string[];
 }
 
-/** harness/access PiPolicyConfig, as this extension reads it. */
+/** Must match packages/session/src/access PiPolicyConfig. */
 export interface PolicyConfig {
   readonly version: 1;
   readonly actionsVersion: number;
@@ -69,10 +60,7 @@ function actionsOf(value: unknown, key: string): PolicyAction[] {
   });
 }
 
-/**
- * The policy in `text`, checked whole: an unknown key, a missing one or a value out of its set is refused (the
- * extension then fails to load and Pi does not start — never a session without its policy).
- */
+/** Checked whole: an unknown key, a missing one or a value out of its set is refused, and Pi then does not start. */
 export function parsePolicy(text: string | undefined): PolicyConfig {
   if (!isText(text)) fail('missing');
   let value: unknown;
@@ -110,28 +98,20 @@ export function parsePolicy(text: string | undefined): PolicyConfig {
   };
 }
 
-// ---- What each tool is ----------------------------------------------------------------------------------------------
-
-/** Tools that run a shell command line, with the input field holding it (Pi's bash; bg-tasks' bg_run). */
+/** Tools that run a shell command line → the input field holding it. */
 export const commandTools: Readonly<Record<string, string>> = Object.freeze({ bash: 'command', bg_run: 'command' });
-/** Tools that write one file, with the input field holding its path (Pi's edit and write). */
+/** Tools that write one file → the input field holding its path. */
 export const fileTools: Readonly<Record<string, string>> = Object.freeze({ edit: 'path', write: 'path' });
-/**
- * The Bundle's tools that act without a command or a file of their own: start or steer a subagent (it runs under this
- * same policy) or stop a background task.
- */
+/** They act without a command or a file of their own: a subagent runs under this same policy. */
 export const actingTools: readonly string[] = Object.freeze(['Agent', 'steer_subagent', 'bg_stop']);
-/** The Bundle's tools that only read (on top of the config's readOnlyTools). */
+/** Added to the config's readOnlyTools. */
 export const bundleReadOnlyTools: readonly string[] = Object.freeze(['bg_status', 'bg_output', 'get_subagent_result']);
-
-// ---- The verdict ----------------------------------------------------------------------------------------------------
 
 export type Verdict =
   | { readonly kind: 'allow' }
   | { readonly kind: 'block'; readonly reason: string }
   | { readonly kind: 'confirm'; readonly title: string; readonly message: string };
 
-/** The fixed reasons the model reads (each starts with BLOCKED). */
 export const BLOCKED = 'session access: blocked';
 const holdOn = 'Do not try another way around it; tell the user if the task needs it.';
 export const reasons = Object.freeze({
@@ -148,7 +128,7 @@ export const reasons = Object.freeze({
   declined: (tool: string) => `${BLOCKED}: the user declined this ${tool} call.`,
 });
 
-/** Where a call is judged: the session's cwd and home, and how to read a real path (tests swap it). */
+/** Tests swap `realpath` and `lstat`. */
 export interface Where {
   readonly cwd: string;
   readonly home: string;
@@ -158,11 +138,7 @@ export interface Where {
 
 const UNICODE_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g;
 
-/**
- * The absolute path Pi's edit and write tools act on (Pi 1.4.0 and 1.7.0 utils/paths.js resolvePath with
- * normalizeUnicodeSpaces and stripAtPrefix, POSIX): unicode spaces become spaces, a leading `@` goes, `~` and `~/…`
- * are the home, a file:// URL its path; a relative path is under the cwd.
- */
+/** As Pi 1.4.0 and 1.7.0 resolve the path of edit and write (utils/paths.js resolvePath, POSIX). */
 export function toolPath(input: string, cwd: string, home: string): string {
   let path = input.replace(UNICODE_SPACES, ' ');
   if (path.startsWith('@')) path = path.slice(1);
@@ -175,9 +151,8 @@ export function toolPath(input: string, cwd: string, home: string): string {
 const errorCode = (error: unknown) => (error as { code?: unknown })?.code;
 
 /**
- * The real path a write to `path` lands on: an existing path's real path (a symlink followed), else the nearest
- * existing ancestor's real path with the rest appended. undefined when that cannot be told — a dangling symlink, a
- * loop, a component that is no directory, an unreadable one — and the write is then not allowed.
+ * The real path a write to `path` lands on; what does not exist yet is appended to its nearest existing ancestor's.
+ * Undefined when that cannot be told (a dangling symlink, a loop, an unreadable component): the write is then not allowed.
  */
 export function realTarget(path: string, realpath: (path: string) => string = realpathSync,
   lstat: (path: string) => unknown = lstatSync): string | undefined {
@@ -189,7 +164,7 @@ export function realTarget(path: string, realpath: (path: string) => string = re
     } catch (error) {
       if (errorCode(error) !== 'ENOENT') return undefined;
     }
-    // ENOENT: nothing there at all, or a symlink whose target is missing (writing would create that target)
+    // ENOENT: nothing there at all, or a symlink whose target is missing (writing would create that target).
     try {
       lstat(current);
       return undefined;
@@ -211,7 +186,6 @@ function within(root: string, path: string): boolean {
 const clip = (text: string, max = 400) => text.length > max ? `${text.slice(0, max - 1)}…` : text;
 const title = (tool: string) => `pi 请求使用 ${tool}`;
 
-/** A file tool's verdict on its path: blocked outside the write roots, else asked under autonomy ask. */
 function judgeFile(policy: PolicyConfig & { readOnlyRoots?: readonly string[] },  tool: string, input: Record<string, unknown>, where: Where): Verdict {
   const field = fileTools[tool]!;
   const raw = input[field];
@@ -230,7 +204,6 @@ function judgeFile(policy: PolicyConfig & { readOnlyRoots?: readonly string[] },
   return { kind: 'confirm', title: title(tool), message: clip(raw) };
 }
 
-/** A command tool's verdict: a denied action blocks; a confirmed action, or autonomy edits/ask, asks first. */
 function judgeCommand(policy: PolicyConfig, tool: string, input: Record<string, unknown>): Verdict {
   const field = commandTools[tool]!;
   const command = input[field];
@@ -244,11 +217,7 @@ function judgeCommand(policy: PolicyConfig, tool: string, input: Record<string, 
   return { kind: 'confirm', title: title(tool), message: lines.join('\n') };
 }
 
-/**
- * One tool call's verdict. The tools this extension knows are judged by what they do (a command, a file write, an
- * act on the session's own subagents and background tasks); then the read-only tools pass; any other tool is
- * blocked (unknownTools: deny) — so a tool the policy has never heard of cannot go around it.
- */
+/** Any tool not known here is blocked, so a tool the policy has never heard of cannot go around it. */
 export function judge(policy: PolicyConfig, toolName: string, input: unknown, where: Where): Verdict {
   const args = typeof input === 'object' && input !== null && !Array.isArray(input) ? input as Record<string, unknown> : {};
   if (Object.hasOwn(commandTools, toolName)) return judgeCommand(policy, toolName, args);

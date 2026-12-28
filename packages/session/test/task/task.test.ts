@@ -1,7 +1,3 @@
-// task.ts: the states, the budgets,
-// the id, the list's bounded prompt and report lines and the record's JSON shape. TestSummary is not applicable
-// (Task.Summary served the decision feed only); TestBudgets' ParseDuration/ParseTokens halves are not
-// applicable (their only callers were `pf task spawn` and POST /task/spawn).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cli, decode, marshal } from '../../../contract/index.ts';
@@ -35,7 +31,7 @@ test('task duration and token budgets enforce positive values and ceilings', opt
   assert.equal(MaxDurationMs, 60 * 60_000);
   assert.equal(MaxTokens, 1_000_000);
   for (const ms of [1_000, DefaultMaxDurationMs, MaxDurationMs]) assert.equal(throwsText(() => validateDuration(ms)), '', String(ms));
-  // Go's wording, the duration in Go's own String() form
+  // The duration in Go's own String() form.
   assert.equal(throwsText(() => validateDuration(2 * 60 * 60_000)), '--max-duration 2h0m0s is above the 60m ceiling');
   assert.equal(throwsText(() => validateDuration(0)), '--max-duration must be positive (got 0s)');
   assert.equal(throwsText(() => validateDuration(-1_500)), '--max-duration must be positive (got -1.5s)');
@@ -65,7 +61,7 @@ test('TestPromptSummary', opts, () => {
     ['\n\n  look around  \r\nmore', 'look around'],
     ['字'.repeat(130) + '\nnext', '字'.repeat(120)],
     ['a'.repeat(120), 'a'.repeat(120)],
-    // a code point outside the BMP counts once (Go []rune), never split into a lone surrogate
+    // A code point outside the BMP counts once, never split into a lone surrogate.
     ['😀'.repeat(121), '😀'.repeat(120)],
   ];
   for (const [prompt, want] of cases) assert.equal(promptSummary(prompt), want, JSON.stringify(prompt));
@@ -110,7 +106,7 @@ test('TestJSONDurationFieldsNameTheirUnit', opts, () => {
   const back = decode(Task, raw);
   assert.equal(back.spec.max_duration_ns, 2_400_000_000_000);
   assert.equal(back.wall_consumed_ns, wall);
-  // Go never omits a zero time.Time (omitempty has no effect on a struct): the running record carries ended_at
+  // A zero time is written out: a running record carries ended_at.
   assert.equal(
     raw,
     '{"id":"task_0123456789abcdef","spec":{"project":"demo","max_duration_ns":2400000000000,"max_tokens":1000000},' +
@@ -124,7 +120,6 @@ test('the descriptors are dev.28 task.Task minus the read-only keys (E-4): same 
     t.fields!().map((f) => `${f.name}:${f.type.kind}:${f.omitempty ? 'oe' : ''}`);
   assert.deepEqual(names(Task), names(cli.TaskTask));
   assert.deepEqual(names(Spec), names(cli.TaskSpec).filter((n) => !n.startsWith('read_only_tools:') && !n.startsWith('synchronous:')));
-  // a record that carries them reads fine and is written back without them
   const withKeys = '{"id":"task_00000000000000a1","spec":{"project":"p","max_duration_ns":1,"max_tokens":1,"read_only_tools":true,"synchronous":true,"analysis_of":"wi_a","analysis_retries":1,"analysis_mode":"update","analysis_round":2},"state":"completed","created_at":"2026-12-04T00:00:00Z","wall_consumed_ns":0,"tokens_consumed":0}';
   const t = decode(Task, withKeys);
   assert.equal(t.spec.project, 'p');

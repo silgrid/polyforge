@@ -3,13 +3,9 @@ import { join } from 'node:path';
 import { isPathSegment, pathUnder, sameProcess } from '../common.ts';
 import type { SubagentRecord } from './runtime.ts';
 
-/**
- * Reading what an ended subagent left on disk, for `Agent{resume}` (./resume.ts) and `get_subagent_result`
- * (./result.ts): its `agent.json` record and its session file (PROTOCOL.md §3, §9). Every run, foreground or
- * background, writes `agent.json`; a v1 foreground run has a session file and no record.
- */
+/** What an ended subagent left on disk (PROTOCOL.md §3, §9). A v1 foreground run has a session file and no `agent.json`. */
 
-/** Why an agent id cannot be used from this session; the message is for the model. */
+/** The message is for the model. */
 export class AgentLookupError extends Error {
   readonly code: 'unknown' | 'foreign' | 'running' | 'unrecorded' | 'invalid';
   constructor(code: AgentLookupError['code'], message: string) {
@@ -19,7 +15,6 @@ export class AgentLookupError extends Error {
   }
 }
 
-/** The record of agent `agentId` of session `sessionId`, if it has a readable one. */
 export function readAgentRecord(agentsDir: string, sessionId: string, agentId: string): SubagentRecord | undefined {
   try {
     const value = JSON.parse(readFileSync(join(pathUnder(agentsDir, sessionId, agentId), 'agent.json'), 'utf8')) as SubagentRecord;
@@ -29,15 +24,12 @@ export function readAgentRecord(agentsDir: string, sessionId: string, agentId: s
   }
 }
 
-/** A `running` record whose guard is gone (its Pi exited) reads as `interrupted`, as session_start writes it. */
+/** A `running` record whose guard is gone reads as `interrupted`, as session_start writes it. */
 export function effectiveStatus(value: SubagentRecord): SubagentRecord['status'] {
   return value.status === 'running' && !sameProcess(value.childPid, value.childStart) ? 'interrupted' : value.status;
 }
 
-/**
- * The record of an agent this session started, or an AgentLookupError: `invalid` id, `foreign` (another session's),
- * `unknown`, `unrecorded` (a directory without a record: a v1 foreground run).
- */
+/** Throws an AgentLookupError; `unrecorded` is a v1 foreground run, `foreign` another session's agent. */
 export function lookupAgent(agentsDir: string, sessionId: string, agentId: unknown, tool: string): SubagentRecord {
   if (!isPathSegment(agentId)) throw new AgentLookupError('invalid', `${tool}: ${JSON.stringify(agentId)} is not an agent id.`);
   const value = readAgentRecord(agentsDir, sessionId, agentId);
@@ -59,22 +51,21 @@ function ownedElsewhere(agentsDir: string, sessionId: string, agentId: string): 
   return sessions.some(other => other !== sessionId && isPathSegment(other) && existsSync(join(agentsDir, other, agentId, 'agent.json')));
 }
 
-/** What a session file says, in short: for a result read back from disk. */
 export interface TranscriptSummary {
-  /** Messages by role (user prompts and steers, assistant replies, tool results). */
+  /** User prompts and steers. */
   user: number;
   assistant: number;
   toolCalls: number;
-  /** The last tool names called, oldest first (at most 8). */
+  /** Oldest first, at most 8. */
   recentTools: string[];
-  /** The text of the last assistant reply that had any. */
+  /** Of the last assistant reply that had any text. */
   lastText: string;
-  /** Set when the file was larger than read: the counts cover its end only. */
+  /** The file was larger than read: the counts cover its end only. */
   partial: boolean;
   bytes: number;
 }
 
-/** Session files are read up to this; past it, only their last bytes (the counts then cover the end). */
+/** Past it, only the last bytes are read. */
 export const TRANSCRIPT_READ_MAX_BYTES = 8 * 1024 * 1024;
 
 function readTail(path: string, maxBytes: number): { text: string; bytes: number; partial: boolean } {
@@ -90,7 +81,7 @@ function readTail(path: string, maxBytes: number): { text: string; bytes: number
       offset += count;
     }
     let text = buffer.subarray(0, offset).toString('utf8');
-    // A cut file starts mid-line: drop that line.
+    // A cut file starts mid-line.
     if (size > length) text = text.slice(text.indexOf('\n') + 1);
     return { text, bytes: size, partial: size > length };
   } finally {
@@ -104,7 +95,7 @@ function textOf(content: unknown): string {
   return content.filter(part => part?.type === 'text').map(part => String(part.text ?? '')).join('\n').trim();
 }
 
-/** Counts a Pi session file (version 3, one JSON record per line) leniently: unreadable lines are skipped. */
+/** Unreadable lines are skipped. */
 export function summarizeTranscript(path: string, maxBytes = TRANSCRIPT_READ_MAX_BYTES): TranscriptSummary | undefined {
   let file: { text: string; bytes: number; partial: boolean };
   try { file = readTail(path, maxBytes); } catch { return undefined; }

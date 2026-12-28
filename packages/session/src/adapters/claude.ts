@@ -24,7 +24,6 @@ import type { RawImage } from '../history-images.ts';
 import { isRecord, record } from '@polyforge/contract';
 import { sessionMarker } from '@polyforge/contract/host';
 
-/** A command or description's own words: a string trimmed, anything else the empty word. */
 const text = (value: unknown): string => typeof value === 'string' ? value.trim() : '';
 
 type Frame = Record<string, unknown>;
@@ -48,10 +47,9 @@ function summaryUsage(version: unknown): boolean {
 
 type TextBlock = { type: 'text'; text: string };
 type ToolCall = { toolCallId: string; toolName: string; ended: boolean; input: unknown };
-// A `local_bash` task by its task id: what it runs, the call that started it, and whether it runs in the background.
 type ShellTask = { kind: 'bash' | 'monitor'; label: string; toolCallId?: string; startedAt: number; background: boolean };
 
-/** A task's word for how it ended (pi-web claudeTaskStatus); undefined when it says nothing this version knows. */
+/** Undefined for a status this version does not know. */
 function shellTaskStatus(value: unknown): 'running' | 'completed' | 'failed' | 'stopped' | undefined {
   switch (value) {
     case 'running': case 'pending': return 'running';
@@ -60,7 +58,7 @@ function shellTaskStatus(value: unknown): 'running' | 'completed' | 'failed' | '
     case 'killed': case 'stopped': case 'cancelled': return 'stopped';
   }
 }
-// A sub-agent is keyed by the parent tool call whose ID its frames carry in parent_tool_use_id.
+// Keyed by the parent tool call, whose ID its frames carry in parent_tool_use_id.
 type Subagent = {
   toolName: string;
   background: boolean;
@@ -91,7 +89,7 @@ type Turn = {
   nativeActive: boolean;
   canSteer: boolean;
   steered: boolean;
-  /** A turn Claude started by itself (wake): it has no input of ours to track a steer against. */
+  /** Claude started it by itself (wake): it has no input of ours to track a steer against. */
   own?: true;
   error?: string;
   /** When the used-up allowance that failed it resets. */
@@ -115,10 +113,7 @@ function userInput(text: string, images: readonly ImageAttachment[]) {
 
 type ThinkingBlock = { type: 'thinking'; thinking: string; durationMs?: number };
 
-/**
- * An assistant frame's thinking summaries with text (a block with only its signature has none); `durationMs`: Claude's
- * own measure of the frame's thinking, given to its last block.
- */
+/** A block with only its signature has no text; `durationMs`, Claude's measure of the whole frame, goes to its last block. */
 function thinkingContent(content: unknown, durationMs: unknown): ThinkingBlock[] {
   if (!Array.isArray(content)) return [];
   const found: ThinkingBlock[] = content.flatMap((item: unknown) => {
@@ -229,10 +224,7 @@ type Approval = {
   timer: ReturnType<typeof setTimeout>;
 };
 
-/**
- * The subagent arguments (claude-subagents.ts) with a point's rules joined into their one `--settings`, or given a
- * `--settings` of their own: Claude takes one inline settings object, and the rules must not drop the subagent env.
- */
+/** Claude takes one inline `--settings` object: the point's rules are joined into it and must not drop the subagent env. */
 export function withPermissionRules(args: readonly string[], permissions: ClaudePermissionRules | undefined): string[] {
   return permissions ? withClaudeSettings(args, { permissions }) : [...args];
 }
@@ -243,9 +235,7 @@ function childEnv(): NodeJS.ProcessEnv {
 
 async function start(input: RuntimeInput, select: SelectClaude, state: string): Promise<Runtime> {
   if (!uuid.test(input.id)) throw new Error('Claude requires the workstation session UUID');
-  // The session's point compiled (packages/session/src/access, auth-model §2.1): the permission mode with the host's prompt
-  // flags, the rules for an inline --settings, what the init frame must echo.
-  // 全部放行 compiles to the flags and no rule: its launch is the unprivileged byte for byte and nothing is checked.
+  // 全部放行 compiles to the flags and no rule, and nothing of it is checked.
   const access = input.access ?? allowAll;
   const native = sameAccess(access, allowAll);
   const compiled = compileClaudeSession(access);
@@ -260,14 +250,12 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
   if (input.resumeAt !== undefined && !resume) throw new Error('A truncating resume needs a Claude transcript');
   if (!native) input.authorizePermissionApplication?.();
   const account = claudeAccount(state);
-  // The session's marker: 端口 names this session for a server its tools start.
+  // By the marker 端口 names this session for a server its tools start.
   const env = { ...(input.dispatch ? launchEnvironment('claude', input.dispatch, process.env)
     : { ...childEnv(), ...input.env, [sessionMarker]: input.id }), ...account.env };
   // Step stderr is for classification only; never expose it to pages.
-  // Owner ruling: a session without a profile runs with full native permissions (no per-command
-  // confirmation), like Pi's native default; the profiles stay opt-in restrictions. Claude refuses
-  // bypassPermissions as root outside a declared sandbox: a host that runs as root has IS_SANDBOX=1 in its station
-  // environment, which this child inherits.
+  // Claude refuses bypassPermissions as root outside a declared sandbox: a host that runs as root has IS_SANDBOX=1 in
+  // its station environment, which this child inherits.
   const launch = { command: executable, args: [
     '--include-partial-messages',
     ...claudeOptionArgs(input.requested),
@@ -281,9 +269,6 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     ...(input.resumeAt !== undefined ? ['--resume-session-at', input.resumeAt] : []),
   ] };
   const child = openClaude(launch.command, launch.args, cwd, env, false, !!input.dispatch);
-  // The shared frames (packages/session/src/frame) read stdout in bounded lines, each decoded by decodeClaude, write stdin
-  // and report the exit once stdout caught up; the session's own protocol (turns, steers, approvals, the host's control
-  // requests) stays here, read at each record's place in the stream.
   let exitStatus: { code: number | null; signal: NodeJS.Signals | null } | undefined;
   child.once('exit', (code, signal) => { exitStatus = { code, signal }; });
   const frames = attachClaude(child, ({ json, raw }, line) => {
@@ -311,7 +296,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
   let limitReset = 0;
   let model: string | undefined;
   let effort: string | undefined;
-  // Whether Claude confirmed the point: its mode in the launch's set_permission_mode reply.
+  // Whether Claude confirmed the point's mode.
   let verified = false;
   // The names the last init frame listed after 「/」 (each turn starts with one), less those the palette never offers
   // (claudeCommands); its skills are among them.
@@ -319,57 +304,47 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
   let optionRequest: Pending | undefined;
   let replyAt = 0;
   const blocks = new Map<number, string>();
-  // The reply's thinking summaries, whole from their assistant frames: the reply's end keeps them before its text.
+  // The reply's thinking summaries, whole from their assistant frames: they go before its text.
   let held: ThinkingBlock[] = [];
-  // The reply's thinking blocks still open, and its calls whose arguments are being written (call-progress.ts): the page
-  // shows them while they last.
   const thinking = new Set<number>();
   const calls = new CallProgress();
   const tools = new Map<string, ToolCall>();
-  // The main session's own calls, kept across turns (the latest ownCallMemory): a background task is the session's only
-  // when one of them started it. A sub-agent's background command reports at the top level too, naming the sub-agent's
-  // call; that is the sub-agent's business, as its other frames are.
+  // The main session's own calls, kept across turns: a background task is the session's only when one of them started
+  // it. A sub-agent's background command reports at the top level too, naming the sub-agent's call.
   const ownCalls = new Set<string>();
   const agents = new Map<string, Subagent>();
   const approvals = new Map<string, Approval>();
   const nativeTasks = new Set<string>();
   const shellTasks = new Map<string, ShellTask>();
-  // Claude's `local_agent` tasks by task id: what the agent was asked to do, the call that started it, when, and whether
-  // it runs in the background (then it is reported as background work, as a background shell task is).
+  // Claude's `local_agent` tasks by task id.
   const agentTasks = new Map<string, { label: string; background: boolean; toolCallId?: string; startedAt: number; reported: boolean;
     waitingSince?: number }>();
-  // A sub-agent's own background commands by task id (the agent by its call, as `agents` keys it): never the session's
-  // work, only what a waiting agent waits on.
+  // A sub-agent's own background commands by task id: never the session's work, only what a waiting agent waits on.
   const subTasks = new Map<string, { parent: string; label: string; startedAt: number; status: 'running' | 'completed' | 'failed' | 'stopped' }>();
-  // Each `local_agent` task's first run by task id: the call that started it, what it was asked to do and its card, kept
-  // after it ends — the main agent's SendMessage can wake it (claude's resume: the same task id, the SendMessage call
-  // named by its task events and some of its frames), and the woken run is that agent again, not a run of SendMessage.
-  // The latest agentRunMemory. An agent woken that is not among them (it ran under an earlier runtime of the session, or
-  // long ago) gets a card of its own keyed by the waking call, named by its agent id, by which the host finds its saved
-  // card (host.ts subagentEvent).
+  // Each `local_agent` task's first run by task id, kept after it ends: the main agent's SendMessage can wake it under the
+  // same task id, and the woken run is that agent again. A woken agent not among them (it ran under an earlier runtime,
+  // or long ago) gets a card keyed by the waking call, and the host finds its saved card by the agent id (host.ts
+  // subagentEvent).
   const agentRuns = new Map<string, { toolCallId: string; label: string; card?: Subagent }>();
-  // A call that woke an agent → the call that started it, while the woken run lasts (at most agentRunMemory).
+  // A call that woke an agent → the call that started it, while the woken run lasts.
   const wokenBy = new Map<string, string>();
-  // The session's timers (CronCreate, ScheduleWakeup) by id, each as its `background_task` was last reported.
+  // The session's timers (CronCreate, ScheduleWakeup) by id, each as last reported.
   const crons = new Map<string, Frame>();
-  // The tasks Claude's level of live background tasks (`background_tasks_changed`) has listed: one it lists no more ended.
+  // The tasks `background_tasks_changed` has listed (taskLevel).
   const leveled = new Set<string>();
-  // The host's task requests (get_task_output, stop_task, background_tasks) Claude has not answered yet, by request id.
-  // The host's control requests Claude has not answered yet, by request id: what a successful reply does
-  // (`receive`), what a refusal does, and what every other ending does (a failed write, the timeout's word, the
-  // process's end). A reply dispatches by its id; close() and the exit end every request still waiting.
+  // The host's control requests Claude has not answered yet, by request id. `refused` is Claude's error reply, `end` every
+  // other ending: a failed write, the timeout, the process's end.
   type Pending = {
     id: string;
     timer: ReturnType<typeof setTimeout>;
     receive: (reply: Frame) => void;
     refused: (response: Frame) => void;
     end: (error: Error) => void;
-    /** Runs one outcome once (a late or superseded answer finds nothing) and unregisters the request. */
+    /** Runs one outcome once: a late or superseded answer finds nothing. */
     settle: (run: () => void) => void;
   };
   const requests = new Map<string, Pending>();
 
-  /** Sends one control request and registers its answer's handlers; a failed write ends it at once through `end`. */
   function controlRequest(request: Frame, o: {
     receive: (reply: Frame) => void; refused: (response: Frame) => void; end: (error: Error) => void;
     timeoutMs: number; timeoutText: string;
@@ -389,21 +364,18 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     return pending;
   }
 
-  /** Ends every request still waiting with `error` (close and the exit). */
   function endRequests(error: Error): void {
     for (const pending of [...requests.values()]) pending.settle(() => pending.end(error));
   }
-  // Background work that ended since Claude's last turn began: Claude follows its end up with a turn of its own, which
-  // opens with these notice rows (wake below). A prompt's turn takes them in instead.
+  // Background work that ended since Claude's last turn began. Claude follows it up with a turn of its own, which opens
+  // with these notice rows (wake); a prompt's turn takes them in instead.
   let wakes: Frame[] = [];
-  // What the context holds and what the session spent (packages/session/src/parse ClaudeContextUsage).
   const usage = new ClaudeContextUsage();
   let autoCompact: number | false | undefined;
   let categories: UsageCategory[] | undefined;
   let askUsage = false;
   let usageRequest: Pending | undefined;
   const emit = (event: Frame) => input.onEvent(event);
-  /** Keeps an image with the session's history (RuntimeInput.saveImage), when the host offers it. */
   const save = input.saveImage && ((image: RawImage) => input.saveImage!(image));
 
   function write(frame: Frame): Promise<void> {
@@ -424,10 +396,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     return promise;
   }
 
-  /**
-   * One of Claude's task requests (get_task_output, stop_task, background_tasks): they take no turn and may go any time the process runs,
-   * beside a turn or an option request; Claude answers each by its request id.
-   */
+  /** Task requests take no turn: they may go any time the process runs, beside a turn or an option request. */
   function taskRequest(request: Frame): Promise<Frame> {
     const { promise, resolve, reject } = Promise.withResolvers<Frame>();
     controlRequest(request, {
@@ -501,7 +470,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
       .flatMap(([, text]) => text ? [{ type: 'text', text }] : []));
   }
 
-  /** The reply's start for the page, once: its first text, or its thinking's first words. */
+  /** Sent once per reply. */
   function startReply(): void {
     if (replyAt) return;
     replyAt = Date.now();
@@ -539,7 +508,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     } else if (event.type === 'content_block_delta' && thinking.has(index) && record(event.delta).type === 'thinking_delta') {
       const text = record(event.delta).thinking;
       if (typeof text !== 'string' || !text) return;
-      // Its first words start the reply on the page; a thinking block with none (no summary asked) starts nothing.
+      // A thinking block with no words (no summary asked) starts nothing on the page.
       startReply();
       emit({ type: 'message_update', assistantMessageEvent: { type: 'thinking_delta', contentIndex: index, delta: text } });
     } else if (event.type === 'content_block_stop' && thinking.delete(index)) {
@@ -593,11 +562,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     } });
   }
 
-  /**
-   * Claude's `local_bash` tasks: a `Bash` command run in the background, or a `Monitor`. A background one is reported as
-   * a `background_task` while it runs and once when it ends; a foreground command is its own tool call's business.
-   */
-  /** A task event's end status: its notification's status, else its patch's (a notification without one is completed). */
+  /** A notification without a status is completed. */
   const taskStatus = (raw: Frame) => shellTaskStatus(raw.subtype === 'task_notification' ? raw.status ?? 'completed' : record(raw.patch).status);
 
   /**
@@ -606,7 +571,10 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
    */
   const waitsOnOwnWork = (raw: Frame) => raw.status === 'completed' && [...subTasks.values()].some(task =>
     task.status === 'running' && task.parent === agentTasks.get(raw.task_id as string)?.toolCallId);
-
+  /**
+   * Claude's `local_bash` tasks: a `Bash` command run in the background, or a `Monitor`. A foreground command is its own
+   * tool call's business.
+   */
   function shellTask(raw: Frame): void {
     const taskId = raw.task_id as string;
     if (raw.subtype === 'task_started') {
@@ -645,25 +613,20 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     leveled.delete(taskId);
     if (!task.background) return;
     reportShellTask(taskId, task, status);
-    // A stopped task is marked notified when it is killed: Claude follows only an end of its own up (pi-web shellTask).
+    // Claude follows up only work that ended by itself, never a task that was stopped.
     if (status !== 'stopped') {
       const seconds = ((Date.now() - task.startedAt) / 1000).toFixed(1);
       wakeNotice('bg-task', `Background task \`${taskId}\` ${status}\n${task.kind === 'monitor' ? 'monitor' : 'command'}: ${task.label} · duration ${seconds}s`);
     }
   }
 
-  /**
-   * A `local_agent` task. A background one is reported as a `background_task` while it runs and once when it ends, its
-   * detail the sidecar transcript Claude writes (claude-background.ts); its end, unless stopped, is followed up as a
-   * background shell task's is.
-   */
+  /** A `local_agent` task; a background one's detail is the sidecar transcript Claude writes (claude-background.ts). */
   function agentTask(raw: Frame): void {
     const taskId = raw.task_id as string;
     if (raw.subtype === 'task_started' && raw.task_type === 'local_agent') {
       if (agentTasks.has(taskId)) return resumeAgentTask(taskId);
       const run = agentRuns.get(taskId);
-      // The session's when its first run's call or the call that names it now is one of the session's own: an agent the
-      // main agent's SendMessage wakes long after its call left ownCalls is still the session's.
+      // An agent the main agent's SendMessage wakes long after its call left ownCalls is still the session's.
       const named = typeof raw.tool_use_id === 'string' ? raw.tool_use_id : undefined;
       if (!(run && ownCalls.has(run.toolCallId)) && !(named && ownCalls.has(named))) return;
       const agent = { label: run?.label ?? agentLabel(raw), background: raw.is_backgrounded === true,
@@ -694,7 +657,6 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     }
   }
 
-  /** What a `local_agent` task was asked to do: its description, else its call's. */
   function agentLabel(raw: Frame): string {
     const call = typeof raw.tool_use_id === 'string' ? tools.get(raw.tool_use_id) : undefined;
     return text(raw.description) || text(record(call?.input).description) || (raw.task_id as string);
@@ -704,7 +666,6 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     const agent = agentTasks.get(taskId);
     if (!agent?.background) return;
     agent.reported = true;
-    // What a waiting agent waits on: its own commands, with how each stands.
     const waiting = status === 'running' && agent.waitingSince !== undefined ? {
       since: agent.waitingSince,
       tasks: [...subTasks].filter(([, task]) => task.parent === agent.toolCallId)
@@ -714,7 +675,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
       ...(agent.toolCallId ? { toolCallId: agent.toolCallId } : {}), ...(waiting ? { waiting } : {}) });
   }
 
-  /** A waiting agent that runs again (its task started anew, or a frame of its own): nothing is waited for any more. */
+  /** A waiting agent that runs again: its task started anew, or a frame of its own came. */
   function resumeAgentTask(taskId: string): void {
     const agent = agentTasks.get(taskId);
     if (agent?.waitingSince === undefined) return;
@@ -726,7 +687,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
   /** The agent task a sub-agent's call (`agents` key) runs as. */
   const agentTaskOf = (parent: string) => [...agentTasks].find(([, agent]) => agent.toolCallId === parent)?.[0];
 
-  /** A background command a sub-agent started (its own Bash call, seen in its frames), kept for its wait. */
+  /** A background command a sub-agent started, kept for its wait. */
   function subagentCommand(taskId: string, toolCallId: string, raw: Frame): void {
     for (const [parent, agent] of agents) {
       const call = agent.tools.get(toolCallId);
@@ -747,7 +708,6 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     task.status = status;
     const waiting = agentTaskOf(task.parent);
     if (waiting && agentTasks.get(waiting)?.waitingSince !== undefined) reportAgentTask(waiting, 'running');
-    // Not waited on: forgotten once it ends.
     else subTasks.delete(taskId);
   }
 
@@ -760,7 +720,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     agentTasks.delete(taskId);
   }
 
-  /** An agent task that ended with no task_notification of its own: its card is stopped with it. */
+  /** For an agent task that ended with no task_notification of its own. */
   function stopAgentTask(taskId: string): void {
     const agent = agentTasks.get(taskId);
     if (!agent) return;
@@ -774,10 +734,9 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
   }
 
   /**
-   * Claude's level of live background tasks (`background_tasks_changed`, REPLACE semantics). Claude's SDK says a task can
-   * leave it with no task_updated or task_notification of its own — its process ended — and that a missed end must not
-   * keep a task shown running: a task it listed before and lists no more has ended (stopped, as nothing says how). Order
-   * against task_started is unspecified, so a task never listed is left to its own end.
+   * Claude's level of live background tasks. A task can leave it with no task_updated or task_notification of its own (its
+   * process ended), so one listed before and no more has ended: stopped, as nothing says how. Order against task_started
+   * is unspecified, so a task never listed is left to its own end.
    */
   function taskLevel(raw: Frame): void {
     if (!Array.isArray(raw.tasks)) return;
@@ -803,9 +762,8 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
   }
 
   /**
-   * The session's timers, all of them each time: Claude lists them in its `initialize` reply (a resume brings its
-   * CronCreate jobs back) and in the Stop hook's input, as each turn ends — after the call that made or deleted one, and
-   * after the turn one started. `next_fire_at` is Claude's own, its scatter included: a job may run up to 30 minutes
+   * The session's timers, all of them each time, from Claude's `initialize` reply (a resume brings its CronCreate jobs
+   * back) and the Stop hook's input. `next_fire_at` is Claude's own, its scatter included: a job may run up to 30 minutes
    * after its cron expression says.
    */
   function cronLevel(list: unknown): void {
@@ -820,17 +778,13 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     for (const job of crons.values()) emit({ ...job, status: 'running' });
   }
 
-  /** A notice row of a turn Claude starts after background work ended, as the Bundle's Pi extensions word theirs (store.ts). */
+  /** Worded as the Bundle's Pi extensions word theirs (store.ts). */
   function wakeNotice(kind: 'bg-task' | 'subagent', text: string): void {
     wakes.push({ role: 'custom', customType: `polyforge.${kind}-notification`, content: [{ type: 'text', text }], display: true,
       timestamp: Date.now() });
   }
 
-  /**
-   * An `init` starts each of Claude's turns. One with no prompt of ours running is a turn Claude starts by itself — the
-   * follow-up to background work that ended (pi-web claudeTaskNotificationAnchor), or any other: it runs as a turn of
-   * the workstation's, opened by the notice rows of the work it follows up.
-   */
+  /** An `init` starts each of Claude's turns; one with no prompt of ours running is a turn Claude starts by itself. */
   function wake(): void {
     const notices = wakes;
     wakes = [];
@@ -842,15 +796,11 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
   }
 
   function reportShellTask(taskId: string, task: ShellTask, status: 'running' | 'completed' | 'failed' | 'stopped'): void {
-    // Its output and its stop go through Claude's own task requests (taskOutput, stopTask below).
     emit({ type: 'background_task', taskId, kind: task.kind, label: task.label, status, startedAt: task.startedAt, detail: 'output',
       ...(task.toolCallId ? { toolCallId: task.toolCallId } : {}) });
   }
 
-  /**
-   * A known agent started again — the main agent's SendMessage woke it after it ended (pi-web claude-adapter resume()):
-   * its card is back to running and followed, its frames naming the waking call are its own.
-   */
+  /** The main agent's SendMessage woke a known agent after it ended: frames that name the waking call are its own. */
   function wakeAgent(run: { toolCallId: string; card?: Subagent }, by: string | undefined, raw: Frame): void {
     if (by && by !== run.toolCallId) {
       wokenBy.set(by, run.toolCallId);
@@ -865,7 +815,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     agents.set(run.toolCallId, card);
   }
 
-  /** The run of the agent call `id` messaged: one it woke, or the one its SendMessage names (`to`, the agent's id). */
+  /** The run of the agent that call `id` messaged: one it woke, or the one its SendMessage names in `to`. */
   function messagedBy(id: string): string | undefined {
     const call = tools.get(id);
     const to = call?.toolName === 'SendMessage' ? record(call.input).to : undefined;
@@ -930,14 +880,14 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     } else if (raw.subtype === 'task_notification' && !waitsOnOwnWork(raw)) {
       const agent = agents.get(parentId);
       if (!agent) return;
-      // One reading of a task's end with the wake notice's (agentTask): a status it does not name is completed.
+      // As the wake notice reads it (agentTask).
       const status = shellTaskStatus(raw.status ?? 'completed');
       agent.status = status && status !== 'running' ? status : 'stopped';
       if (typeof raw.summary === 'string' && raw.summary.trim()) agent.summary = raw.summary.trim().slice(0, subagentTextLimit);
       const uses = record(raw.usage).tool_uses;
       if (count(uses)) agent.toolCount = Math.max(agent.toolCount, uses);
       emitAgent(parentId);
-      // A background agent's run outlives its turn's sub-agents (settle); once ended, nothing follows it.
+      // Once ended, nothing else removes it: a background agent outlives its turn (settle).
       if (agent.background) agents.delete(parentId);
     }
   }
@@ -973,7 +923,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
   }
 
   function receiveContextUsage(reply: Frame): void {
-    // Only the ids, names, sizes and kinds: the reply also lists memory files and skills by path.
+    // Only these: the reply also lists memory files and skills by path.
     categories = usageStats({ categories: reply.categories })?.categories;
     autoCompact = reply.isAutoCompactEnabled === false ? false
       : reply.isAutoCompactEnabled === true && count(reply.autoCompactThreshold) && reply.autoCompactThreshold > 0 ? reply.autoCompactThreshold
@@ -1002,7 +952,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
       emitAgent(toolCallId);
     }
     const diff = isError ? undefined : argumentDiff(toolName, call.input);
-    // A read of a picture returns it as a base64 block: the host keeps it, the event carries its reference.
+    // The host keeps a read picture; the event carries only its reference.
     const images = toolImages((Array.isArray(content) ? content : []).filter(block => record(block).type === 'image')
       .slice(0, maxToolImages).map(block => keepImage(block, save)));
     emit({ type: 'tool_execution_end', toolCallId, toolName, result: toolResult(content), isError, ...(diff ? { diff } : {}),
@@ -1087,7 +1037,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     const error = turn.error;
     const { token, resetsAt } = turn;
     turn = undefined;
-    // A background sub-agent still running reports on after its turn: its frames, its end (subagentTask).
+    // A background sub-agent still running reports on after its turn.
     for (const [id, agent] of agents) if (!agent.background || agent.status !== 'running') agents.delete(id);
     interrupt = undefined;
     clearTimeout(interruptTimer);
@@ -1160,8 +1110,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
         if (typeof tool_name === 'string' && tool_name) endTool(tool_use_id, `claude 拒绝了 ${tool_name}`, true);
       }
     }
-    // Tool and approval lifetimes follow the native result, even between two
-    // native turns that belong to the same Workstation turn.
+    // Tools and approvals end with the native result, even between two native turns of one Workstation turn.
     tools.clear();
     for (const approval of approvals.values()) {
       if (approval.background) void refuse(approval, 'The foreground turn ended before approval').catch(fail);
@@ -1225,18 +1174,16 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
       }
       return;
     }
-    // A sub-agent's frames: one of the turn's, or a background one that outlived its turn.
+    // One of the turn's, or a background one that outlived its turn.
     const followed = (id: unknown): id is string => typeof id === 'string' && (Boolean(turn) || agents.get(id)?.background === true);
     if (raw.parent_tool_use_id) {
-      // A known agent's frame is its run's, whichever call it names (a woken one's name the call that woke it, or the
-      // Agent call of an earlier runtime); without its id, a call that woke it stands for it.
+      // A woken agent's frames name the call that woke it, or the Agent call of an earlier runtime, not its first run's.
       const own = typeof raw.agent_id === 'string' ? agentRuns.get(raw.agent_id)?.toolCallId : undefined;
       const parent = typeof raw.parent_tool_use_id === 'string' ? own ?? messagedBy(raw.parent_tool_use_id) ?? raw.parent_tool_use_id : undefined;
       if (followed(parent)) subagentFrame(parent, raw);
       return;
     }
     if (raw.type === 'system' && raw.subtype === 'background_tasks_changed') taskLevel(raw);
-    // Claude compacted the context (its /compact, or automatically within a turn): a notice row marks it.
     if (raw.type === 'system' && raw.subtype === 'compact_boundary') emit({ type: 'message_end', message: compactionNotice() });
     if (raw.type === 'system' && typeof raw.task_id === 'string' && raw.task_id) {
       if (raw.subtype === 'task_started') nativeTasks.add(raw.task_id);
@@ -1244,8 +1191,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
         nativeTasks.delete(raw.task_id);
         leveled.delete(raw.task_id);
       }
-      // The run a task event belongs to: its agent's first run (a woken agent's events name the call that woke it), else
-      // the call it names, or for a later event (task_updated names none) its task's.
+      // A woken agent's events name the call that woke it, and task_updated names none.
       const named = typeof raw.tool_use_id === 'string' ? raw.tool_use_id : agentTasks.get(raw.task_id)?.toolCallId;
       let run = agentRuns.get(raw.task_id);
       if (raw.subtype === 'task_started' && raw.task_type === 'local_agent') {
@@ -1253,7 +1199,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
         else if (named) {
           agentRuns.set(raw.task_id, run = { toolCallId: named, label: agentLabel(raw) });
           if (agentRuns.size > agentRunMemory) agentRuns.delete(agentRuns.keys().next().value!);
-          // SendMessage woke an agent this runtime never saw start: its card is the agent's, never one of SendMessage.
+          // An agent this runtime never saw start: its card is the agent's, never one of SendMessage.
           if (tools.get(named)?.toolName === 'SendMessage') {
             run.card = { toolName: 'Agent', background: raw.is_backgrounded === true, status: 'running', toolCount: 0, tools: new Map(),
               agentId: raw.task_id };
@@ -1323,7 +1269,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
   child.stdin.on('error', error => { if (!closing) fail(error); });
   child.stdout.on('error', fail);
   child.once('error', error => { failure ??= error; });
-  // The frames report the exit once stdout caught up (every record of the dead process went through frame()).
+  // Every record of the dead process went through frame() by now.
   function exitReported(diagnostic: string): void {
     const { code, signal } = exitStatus ?? { code: null, signal: null };
     exited = true;
@@ -1340,8 +1286,8 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     if (started) input.onExit(error, input.dispatch ? diagnostic : undefined);
   }
   await once(child, 'spawn');
-  // A soft point (按需确认, 防误操作, …) takes effect once Claude confirms the mode it was launched in — the one
-  // startup check (below); its rules are not echoed (the page says Claude enforces what was sent).
+  // A soft point takes effect once Claude confirms its mode. The rules are not echoed: the page says Claude enforces
+  // what was sent.
   if (!native) {
     try {
       input.authorizePermissionApplication?.();
@@ -1367,8 +1313,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
   // release that does not know the request refuses it, and the session runs on without them.
   try {
     await configureOption({ subtype: 'set_max_thinking_tokens', thinking_display: 'summarized' }, () => {});
-    // Its timers, listed as each turn ends (cronLevel); a step has no timer tools. The hook answers nothing, so a turn
-    // ends as it would without it.
+    // A step has no timer tools. The hook answers nothing, so a turn ends as it would without it.
     if (!input.dispatch) await configureOption({ subtype: 'initialize', hooks: { Stop: [{ hookCallbackIds: ['crons'] }] } }, () => {},
       reply => cronLevel(record(reply.work_in_flight).session_cron_list));
   } catch (error) {
@@ -1386,7 +1331,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
   }
 
   return {
-    // The launch's point once Claude confirmed it; 全部放行 is not checked (it runs as bypassPermissions).
+    // 全部放行 is never checked (it runs as bypassPermissions).
     access: () => closing || exited ? undefined : native ? allowAll : verified ? access : undefined,
     account: account.key,
     permissionsBusy: () => nativeTasks.size > 0,
@@ -1440,11 +1385,11 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
         truncated: reply.truncated === true };
     },
     async stopTask(taskId) {
-      // Claude settles the task itself: its task_updated and task_notification report the end (shellTask).
+      // Its end comes as Claude's own task events (shellTask).
       await taskRequest({ subtype: 'stop_task', task_id: taskId });
     },
     async backgroundAgent(toolCallId) {
-      // Its move is reported as its task's task_updated (is_backgrounded), which agentTask and subagentTask follow.
+      // The move itself comes as a task_updated with is_backgrounded (agentTask, subagentTask).
       const reply = await taskRequest({ subtype: 'background_tasks', tool_use_id: toolCallId });
       return reply.backgrounded === true;
     },
@@ -1471,7 +1416,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
         throw new Error('Claude permission request expired');
       }
       if (value.cancelled === true) return refuse(approval, 'The user denied this in Workstation');
-      // The host has validated the reply's shape against the pending request (host.ts validateAnswer).
+      // Validated against the pending request already (host.ts validateAnswer).
       const selected = value.value as string;
       const question = approval.questions[approval.step];
       if (!question) {
@@ -1509,7 +1454,6 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
 
 type SelectClaude = () => string | undefined | Promise<string | undefined>;
 
-/** `select` finds the Claude CLI: the station passes its Harness lookup (harnesses.ts). `state`: the host's state directory. */
 export function createClaudeAdapter(select: SelectClaude, state: string): Adapter {
   async function probe<T>(read: (executable: string, args: string[], cwd: string, env: NodeJS.ProcessEnv) => Promise<T | null>, cwd: string) {
     const executable = await select();
@@ -1519,8 +1463,7 @@ export function createClaudeAdapter(select: SelectClaude, state: string): Adapte
   }
   return {
     account: () => claudeAccount(state),
-    // Every point: Claude's own modes and rules (files workspace needs Claude Code ≥ 2.1.314, below the supported
-    // minimum, harnesses.ts minimumHarnessVersions.claude).
+    // Files 「workspace」 needs Claude Code ≥ 2.1.314, below the supported minimum (minimumHarnessVersions.claude).
     accessCapability: async () => ({ refusal: () => undefined }),
     available: async () => !!await select(),
     taskLaunch: async () => ({ binary: await select() }),

@@ -22,7 +22,6 @@ const adapters: Record<Harness, (binary: string) => Adapter> = {
 };
 const fixtures: Record<Harness, string> = { pi: 'pi.mjs', claude: 'claude.mjs', antigravity: 'acp.mjs' };
 
-/** A session on the harness's fixture CLI, its host and its history as the station keeps them. */
 async function session(t: TestContext, harness: Harness) {
   const dir = await mkdtemp(join(tmpdir(), 'turn-error-'));
   const cwd = join(dir, 'work');
@@ -56,7 +55,7 @@ async function session(t: TestContext, harness: Harness) {
       await pause(5);
     }
   };
-  /** Runs `text` to the end of its turn, stopped once the event `stopAt` came; answers the turn's events. */
+  /** Stopped once the event `stopAt` came. */
   const turn = async (text: string, stopAt?: string) => {
     const from = events.length;
     host.prompt(text);
@@ -68,7 +67,7 @@ async function session(t: TestContext, harness: Harness) {
     while (host.status().running) await pause(5);
     return events.slice(from);
   };
-  /** The history read back from the disk: its rows, and the error rows as a page gets them. */
+  /** From the disk. */
   const read = () => {
     const { messages, entryIds } = new SessionStore(state).history(id, 200);
     const rows = messages as Record<string, unknown>[];
@@ -92,7 +91,6 @@ test('a Pi turn that keeps failing leaves one row at its end with the reason, th
   const { entryId, timestamp, ...row } = errors[0]!;
   assert.deepEqual(row, { source: 'error', text: `模型服务暂时不可用，也可能是账号限流，网关没有说明，已重试 3 次\n${unavailable}` });
   assert.ok(entryId && timestamp);
-  // A turn after one that recovered counts its own retries only.
   await h.turn(failing({ error: unavailable, retries: 2, end: 'recover' }));
   await h.turn(failing({ error: '401: {"message":"Invalid API key"}' }));
   assert.deepEqual(h.read().errors.map(error => error?.text), [row.text, '登录失效或没有权限\n401: {"message":"Invalid API key"}']);
@@ -168,6 +166,6 @@ test('Pi and Claude report a retry to the page the same way: which one, of how m
   assert.deepEqual(retries(await pi.turn(failing({ error: unavailable, retries: 2, end: 'recover' }))),
     [{ type: 'retry', attempt: 1, maxAttempts: 3 }, { type: 'retry', attempt: 2, maxAttempts: 3 }, { type: 'retry-end' }]);
   const claude = await session(t, 'claude');
-  // The words that follow end it (the page).
+  // The words that follow end it.
   assert.deepEqual(retries(await claude.turn('retried')), [{ type: 'retry', attempt: 1, maxAttempts: 10 }, { type: 'retry', attempt: 2, maxAttempts: 10 }]);
 });

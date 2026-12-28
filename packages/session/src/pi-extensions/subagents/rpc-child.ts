@@ -1,18 +1,12 @@
 import type { Writable } from 'node:stream';
 
 /**
- * One child `pi --mode rpc` driven over its stdin (see Pi's docs/rpc.md and docs/rpc-commands.md; both Pi 1.4.0 and
- * 1.7.0 speak every command used here). The start sequence is `set_steering_mode all` (every steer queued during a
- * step arrives together), `get_state` (the session file: RPC mode prints no session header) and `prompt`.
+ * One child `pi --mode rpc` driven over its stdin (Pi's docs/rpc.md; the same on 1.4.0 and 1.7.0). `get_state` tells the
+ * session file, as RPC mode prints no session header.
  *
- * Steering is Pi's own queue: a steer never interrupts the streaming reply or a running tool; Pi delivers what is
- * queued once the current step's tool calls ended, before the next model call. A steer queued while Pi is idle is
- * silently kept until a next prompt, so when the child settles (`agent_settled`) whatever is still queued is taken
- * back with `clear_queue` and, together with steers that arrived meanwhile, sent as one more prompt; only when nothing
- * is left does the child finish (stdin EOF, Pi's orderly exit). From then on a steer is refused as `ended`.
- *
- * `abort()` takes the queue back (so nothing is replayed), sends `abort` (Pi stops the step, a running tool within
- * milliseconds) and closes stdin once the child settled, or after `abortWaitMs` anyway.
+ * Pi delivers queued steers once the current step's tool calls ended, all together (`set_steering_mode all`), but silently
+ * keeps one queued while it is idle. So when the child settles, what is still queued is taken back with `clear_queue` and
+ * sent as one more prompt; only when nothing is left does the child finish, and from then on a steer is refused.
  */
 
 export type RpcPhase =
@@ -20,11 +14,10 @@ export type RpcPhase =
   | 'starting'
   /** The child works; a steer goes straight to Pi's queue. */
   | 'running'
-  /** The child settled; queued steers are being collected into one more prompt. */
+  /** Queued steers are being collected into one more prompt. */
   | 'settling'
-  /** Nothing is left to do: stdin is closed, the child exits. */
+  /** Stdin is closed, the child exits. */
   | 'finishing'
-  /** The child exited. */
   | 'ended';
 
 export type RpcEvent = Record<string, unknown>;
@@ -42,9 +35,8 @@ export interface RpcChildOptions {
   prompt: string;
   /** Every child event that is not a response to a command sent here. */
   onEvent(event: RpcEvent): void;
-  /** The child's session file, from `get_state`. */
   onSessionFile?(path: string): void;
-  /** A command the child refused (the start sequence or a follow-up prompt): the run fails with it. */
+  /** The child refused a command of the start sequence or a follow-up prompt: the run fails with it. */
   onFailure?(message: string): void;
   onPhase?(phase: RpcPhase): void;
   abortWaitMs?: number;
@@ -52,13 +44,12 @@ export interface RpcChildOptions {
 
 export interface RpcChild {
   readonly phase: RpcPhase;
-  /** Feeds one stdout line of the child. */
   line(line: string): void;
-  /** Queues `message` as a steer; resolves once Pi queued it (or it went out with a follow-up prompt). */
+  /** Resolves once Pi queued it, or it went out with a follow-up prompt. */
   steer(message: string): Promise<'queued'>;
-  /** Stops the current step and lets the child exit; resolves once stdin is closed (at most `waitMs` after the call). */
+  /** Resolves once stdin is closed, at most `waitMs` after the call. */
   abort(waitMs?: number): Promise<void>;
-  /** The child exited: nothing more is accepted. */
+  /** Nothing more is accepted. */
   exited(): void;
 }
 
@@ -110,7 +101,7 @@ export function createRpcChild(options: RpcChildOptions): RpcChild {
   const errorOf = (response: RpcEvent, what: string) =>
     `${what} was refused by the subagent: ${typeof response.error === 'string' ? response.error : 'no reason given'}`;
 
-  /** Sends `message` as a prompt; `then` once Pi accepted it. */
+  /** `then` runs once Pi accepted it. */
   function prompt(message: string, waiting: Waiter[]): void {
     setPhase('starting');
     send({ type: 'prompt', message }, response => {
@@ -127,7 +118,7 @@ export function createRpcChild(options: RpcChildOptions): RpcChild {
         return settled();
       }
       setPhase('running');
-      // What arrived while the prompt was on its way goes to Pi's queue now, in order.
+      // In order.
       const pending = held;
       held = [];
       for (const { text, waiter } of pending) sendSteer(text, waiter);
@@ -141,7 +132,7 @@ export function createRpcChild(options: RpcChildOptions): RpcChild {
     });
   }
 
-  /** The child settled: replay what is still queued as one prompt, or finish. */
+  /** Replays what is still queued as one prompt, or finishes. */
   function settled(): void {
     const waiters = settledWaiters;
     settledWaiters = [];
@@ -163,7 +154,7 @@ export function createRpcChild(options: RpcChildOptions): RpcChild {
     });
   }
 
-  // The start sequence; Pi reads stdin once its session started and answers in order.
+  // Pi reads stdin once its session started and answers in order.
   send({ type: 'set_steering_mode', mode: 'all' }, response => {
     if (response.success !== true) fail(errorOf(response, 'set_steering_mode'));
   });

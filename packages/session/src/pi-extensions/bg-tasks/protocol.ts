@@ -1,37 +1,25 @@
-/**
- * Vocabulary of the background-task extension: limits, the record and entry
- * shapes, the notification text, UTF-8 helpers.
- *
- * Ported from pi-web `lib/bg-protocol.ts` (MIT, see ../SOURCE.md): the pi-web
- * client snapshot and restart-refusal code are gone, the record gained the
- * wrapper's identity (`wrapperPid`, `wrapperStart`) the host needs to stop a
- * task, and the message and entry types moved to the `polyforge.` namespace.
- */
+/** Adapted from an MIT source (../SOURCE.md). */
 
-/** The per-task log cap (64 MiB). */
 export const BG_LOG_MAX_BYTES = 64 * 1024 * 1024;
 
-/** How many tasks one session may run at once. */
 export const BG_MAX_CONCURRENT_PER_SESSION = 4;
 
-/** `bg_output`'s whole answer, text and prompt lines together, stays under this many UTF-8 bytes. */
+/** For bg_output's whole answer, prompt lines included. */
 export const BG_OUTPUT_MAX_BYTES = 8192;
 
-/** The custom message that wakes the model when a task ends. */
 export const BG_TASK_NOTIFICATION_TYPE = 'polyforge.bg-task-notification';
 
-/** The custom entry written on every status change; the host reads it from `entry_appended`. */
+/** Written on every status change; the host reads it from `entry_appended`. */
 export const BG_TASK_ENTRY_TYPE = 'polyforge.bg-task';
 
 export const BG_TOOL_NAMES = ['bg_run', 'bg_status', 'bg_output', 'bg_stop'] as const;
 
 export type BgTaskStatus = 'running' | 'succeeded' | 'failed' | 'stopped' | 'interrupted';
 
-/** A task record as `task.json` and the tools carry it. */
 export interface BgTaskInfo {
   id: string;
   sessionId: string;
-  /** The bg_run call that started the task (the host maps it to its transcript card). */
+  /** The host maps the task to its transcript card by it. */
   toolCallId: string;
   command: string;
   cwd: string;
@@ -44,15 +32,14 @@ export interface BgTaskInfo {
   reason: 'log-limit' | 'stopped' | null;
   bytesWritten: number | null;
   logPath: string;
-  /** The wrapper process: its pid is also the task's process group id. */
+  /** Also the task's process group id. */
   wrapperPid: number;
-  /** The wrapper's start time (`procStartTime`); null when it cannot be read. */
+  /** Null when it cannot be read. */
   wrapperStart: number | null;
-  /** Whether the completion notification was already sent (once per task). */
+  /** The completion notification is sent once per task. */
   notified: boolean;
 }
 
-/** The `polyforge.bg-task` entry: the record without the internal once-flag. */
 export type BgTaskEntry = Omit<BgTaskInfo, 'notified'>;
 
 export function bgTaskEntry(info: BgTaskInfo): BgTaskEntry {
@@ -60,7 +47,7 @@ export function bgTaskEntry(info: BgTaskInfo): BgTaskEntry {
   return entry;
 }
 
-/** A `bg_output` read: the excerpt, its byte range in the full log, and the log's size. */
+/** The byte range is in the full log. */
 export interface BgTaskOutput {
   text: string;
   startByte: number;
@@ -73,10 +60,7 @@ export interface BgTaskOutput {
 const utf8Encoder = new TextEncoder();
 const utf8Decoder = new TextDecoder('utf-8', { fatal: false });
 
-/**
- * Drops up to `bytes` leading UTF-8 bytes of `text` without splitting a
- * character, keeping the tail; returns how many bytes actually went.
- */
+/** Drops up to `bytes` leading UTF-8 bytes without splitting a character; `skipped` is how many went. */
 export function utf8SkipLeading(text: string, bytes: number): { text: string; skipped: number } {
   if (!Number.isFinite(bytes) || bytes <= 0 || text.length === 0) return { text, skipped: 0 };
   const encoded = utf8Encoder.encode(text);
@@ -90,7 +74,6 @@ export function utf8SkipLeading(text: string, bytes: number): { text: string; sk
   return { text: clean, skipped: skip + (kept.length - clean.length) };
 }
 
-/** The completion notification (a task that ended or was stopped by the host): outcome, exit code or signal, duration, log path. */
 export function bgTaskNotificationText(info: BgTaskInfo): string {
   const id = info.id;
   const head = info.status === 'stopped'

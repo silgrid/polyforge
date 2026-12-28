@@ -1,5 +1,4 @@
 // carries: packages/session/src/harness/quota/index.ts packages/session/src/harness/account/*.ts packages/contract/src/harness-quota.ts
-// The quota of every harness's accounts, driven by harnesses that exist only here and a clock the test moves.
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -19,10 +18,10 @@ const start = Date.parse('2026-12-25T08:00:00.000Z');
 const at = (minutes: number) => new Date(start + minutes * minute).toISOString();
 const used = (usedPercent: number): QuotaMeter[] => [{ type: 'limit', id: 'week', label: '每周', usedPercent }];
 
-/** What was started here has run as far as it goes without the clock. */
+/** What was started has run as far as it goes without the clock. */
 const settle = async () => { for (let i = 0; i < 20; i++) await turn(); };
 
-/** A harness with a quota: `answer` is one query of it. Its queries are counted by account. */
+/** `answer` is one query; the queries are counted by account. */
 function fixtureHarness(answer: QuotaSource['read'] = async () => used(10), interval: QuotaInterval = 60) {
   const state = { queried: [] as string[], report: undefined as SignInReport | undefined,
     accounts: [{ id: 'default', state: 'signed-in', credential: 'login' }] as AccountEntry[], answer };
@@ -36,7 +35,7 @@ function fixtureHarness(answer: QuotaSource['read'] = async () => used(10), inte
   return { state, provider };
 }
 
-/** A clock at `start`, and hosts one after the other on one state file. */
+/** Its hosts, one after the other, share one state file. */
 async function clock(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'pf-harness-quota-'));
   later(t, () => rm(root, { recursive: true, force: true }));
@@ -314,7 +313,7 @@ test('a finished sign-in and a sign-out drop the figures, in the file too, and a
   assert.doesNotMatch(await readFile(file, 'utf8'), /usedPercent/);
   await refresh();
   assert.equal(state.queried.length, 2);
-  // Gone with the sign-out itself, whatever the state read after it says.
+  // Whatever the state read after it says.
   provider.signOut = async () => { state.accounts = [{ id: 'default', state: 'unknown' }]; };
   await accounts.act('fixture', 'owner', { action: 'sign-out' });
   assert.deepEqual(read().accounts, {});
@@ -341,7 +340,6 @@ test('a new sign-in is asked for once with the interval off', T, async t => {
   const { state, provider } = fixtureHarness(undefined, 0);
   const { accounts, signIn, read } = host(provider);
   await pass(10);
-  // One that is cancelled or fails, and a sign-out that leaves another account, ask for nothing.
   provider.signOut = async () => {};
   await accounts.act('fixture', 'owner', { action: 'cancel', id: (await signIn()).id });
   await signIn();
@@ -358,7 +356,6 @@ test('a new sign-in is asked for once with the interval off', T, async t => {
   t.mock.timers.tick(1);
   await settle();
   assert.deepEqual(state.queried, ['default']);
-  // Until it is over the host is at it, and says so.
   assert.ok(Date.parse(read().nextAt!) <= Date.now());
   assert.deepEqual(read().accounts, {});
   answer.resolve(used(10));
@@ -387,7 +384,6 @@ test('a result that comes back after its account was dropped is not kept', T, as
   let old = Promise.withResolvers<QuotaMeter[]>();
   const { state, provider } = fixtureHarness(() => old.promise, 0);
   const { accounts, signIn, refresh, read } = host(provider);
-  // A new login while the query of the old one runs: the next refresh is a query of its own.
   const before = refresh();
   await settle();
   await signIn();
@@ -397,7 +393,6 @@ test('a result that comes back after its account was dropped is not kept', T, as
   old.resolve(used(90));
   await before;
   assert.deepEqual(shown(read())?.meters, used(5));
-  // The same when the account is only seen signed out meanwhile.
   t.mock.timers.tick(minute);
   old = Promise.withResolvers();
   state.answer = () => old.promise;
@@ -434,7 +429,7 @@ test('after a shutdown the next query by itself never comes', T, async t => {
   assert.equal(shown(last)?.status, 'ok');
   await close();
   await pass(180);
-  // One that came would find the accounts closed too, and mark the figures out of date.
+  // One that came would find the accounts closed, and mark the figures out of date.
   assert.deepEqual(read(), last);
   assert.equal(state.queried.length, 1);
 });
