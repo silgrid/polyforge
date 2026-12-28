@@ -124,7 +124,7 @@ test('authorizedKeyCommand adds the key to /root/.ssh/authorized_keys once, 0700
   const keys = (file: string) => readFileSync(file, 'utf8').split('\n').filter(Boolean);
   for (const shell of ['sh', 'bash', 'zsh'].filter(name => systemTool(name))) {
     const run = (ssh: string) => execFileSync(shell, ['-c', line.replaceAll('/root/.ssh', ssh)]);
-    // A new directory: created, then the same line twice leaves one key.
+    // The same line twice leaves one key.
     const fresh = join(scratch(`keys-${shell}`), '.ssh');
     run(fresh);
     run(fresh);

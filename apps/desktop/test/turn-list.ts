@@ -1,7 +1,6 @@
 // carries: packages/ui/src/session/TurnRail.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/session-history.ts, packages/ui/src/session/session-view.css, packages/ui/src/session/connection/index.ts, packages/contract/src/wire/client/page-client.ts
-// Shared by session-turn-list.spec.ts (desktop) and mobile-session-turn-list.spec.ts (phones): a session of 40 turns of 12
-// rows, of which the page reads the latest 20 rows first. The host lists every turn, so the rail (「会话轮次」) has them all
-// from the start, the same on both, and a marker of a turn not loaded reads back to it.
+// A session of 40 turns of 12 rows, of which the page reads the latest 20 rows first. The host lists every turn, so the rail
+// (「会话轮次」) has them all from the start, and a marker of a turn not loaded reads back to it.
 import { expect as quick } from '@playwright/test';
 import type { APIRequestContext, Page, Route } from '@playwright/test';
 import { emit, open } from './session-quiet.ts';
@@ -12,14 +11,12 @@ const expect = quick.configure({ timeout: 20_000 });
 export const id = 'seed-pi';
 export const count = 40;
 const perTurn = 12;
-/** The history row of turn `n`'s message. */
 export const rowOf = (n: number) => `row-${(n - 1) * perTurn}`;
 
 const words = (value: string) => [{ type: 'text', text: value }];
 const picture = { type: 'image', omitted: 'too-large' };
 const long = '第 5 问很长：'.padEnd(400, '把每一处都查一遍');
 const asked = (n: number) => n === 5 ? words(long) : n === 7 ? [picture] : words(`第 ${n} 问，查第 ${n} 处`);
-/** What each marker says, from what was asked. */
 export const labels = Array.from({ length: count }, (_, index) => {
   const n = index + 1;
   return n === 5 ? `第 5 轮：${long.slice(0, 71)}…` : n === 7 ? '第 7 轮' : `第 ${n} 轮：第 ${n} 问，查第 ${n} 处`;
@@ -27,13 +24,13 @@ export const labels = Array.from({ length: count }, (_, index) => {
 
 const call = (n: number, k: number) => ({ type: 'tool', toolKey: `00000000-0000-4000-8000-${String(n * 100 + k).padStart(12, '0')}`,
   toolName: 'Read', args: { file_path: `part-${n}-${k}.md` }, ended: true, isError: false, output: 'ok' });
-/** A turn's rows: its message, ten calls and an answer taller than the screen (`short`: of one line), `thinking` before it. */
+/** Its message, ten calls and an answer taller than the screen (`short`: of one line), `thinking` before it. */
 const turn = (n: number, short: boolean, thinking: boolean): Row[] => [{ role: 'user', content: asked(n) }, ...Array.from({ length: perTurn - 2 }, (_, k) => call(n, k)),
   { role: 'assistant', content: [...thinking ? [{ type: 'thinking', thinking: '想一想' }] : [],
     ...words(short ? `第 ${n} 答` : Array.from({ length: 40 }, (_, k) => `第 ${n} 答第 ${k + 1} 段`).join('\n\n'))] }]
   .map((row, index) => [`row-${(n - 1) * perTurn + index}`, row]);
 
-/** The host: `rows` as its history now, `mode` how it answers an earlier page, `requests` the earlier pages asked for. */
+/** `rows` is the host's history now, `mode` how it answers an earlier page, `requests` the earlier pages asked for. */
 export async function host(page: Page, { shortEnd = 0, thinking = false } = {}) {
   const state = { rows: Array.from({ length: count }, (_, n) => turn(n + 1, n >= count - shortEnd, thinking)).flat(),
     mode: 'answer' as 'answer' | 'hold' | 'fail', requests: [] as string[], held: [] as Route[], reads: 0 };
@@ -68,7 +65,7 @@ export const markers = (page: Page) => rail(page).getByRole('button');
 export const marker = (page: Page, n: number) => markers(page).nth(n - 1);
 export const message = (page: Page, n: number) => thread(page).locator(`[data-message-key="entry-${rowOf(n)}"]`);
 
-/** Opens the session on a host of its own (`running`: with a turn at work), its latest turn's answer shown. */
+/** On a host of its own (`running`: with a turn at work), its latest turn's answer shown. */
 export async function openList(page: Page, request: APIRequestContext, { running = false, shortEnd = 0, thinking = false } = {}) {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
   const history = await host(page, { shortEnd, thinking });
@@ -78,7 +75,7 @@ export async function openList(page: Page, request: APIRequestContext, { running
   return history;
 }
 
-/** The rail has `all` in order, turn `n`'s marker the only big one. */
+/** `all` in order, turn `n`'s marker the only big one. */
 export async function expectRail(page: Page, n: number, all: readonly string[] = labels) {
   await expect.poll(() => markers(page).evaluateAll(items => items.map(item => item.getAttribute('aria-label')))).toEqual(all);
   await expectBig(page, n);
@@ -98,9 +95,9 @@ export async function expectCurrent(page: Page, n: number) {
 /** How far turn `n`'s message starts under the thread's top. */
 export const under = (page: Page, n: number) => message(page, n).evaluate(el =>
   Math.round(el.getBoundingClientRect().top - el.closest('.session-thread')!.getBoundingClientRect().top) + 0);
-/** Turn `n`'s message stands at the thread's top, the 2 px frame around it whole. */
+/** The 2 px frame around the message stays whole. */
 export const atTop = (page: Page, n: number) => expect.poll(async () => Math.abs(await under(page, n) - 4), { message: `turn ${n} at the top` }).toBeLessThanOrEqual(1);
-/** The thread shows turn `n` as a click on its marker leaves it: at the top, focused, marked, its marker the big one. */
+/** As a click on turn `n`'s marker leaves the thread: at the top, focused, marked, its marker the big one. */
 export async function expectJumped(page: Page, n: number) {
   await expect(message(page, n)).toBeFocused();
   await atTop(page, n);
@@ -114,7 +111,7 @@ export const settle = (page: Page) => page.evaluate(() => new Promise<void>(done
   next();
 }));
 
-/** A press on the marker of a turn not loaded: the marker says it is read, one request goes, and the thread ends at the turn. */
+/** The marker says its turn is read, one request goes, and the thread ends at the turn. */
 export async function jumpToUnloaded(page: Page, { state, release }: Awaited<ReturnType<typeof openList>>) {
   state.mode = 'hold';
   await marker(page, 3).click();

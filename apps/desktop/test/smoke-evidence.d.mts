@@ -1,4 +1,3 @@
-/** A smoke's failure evidence under evidence/<name>/ (smoke-evidence.mjs, README「失败证据」). */
 export function smokeEvidence(name: string, options?: { root?: string }): {
   dir: string;
   log(line: string): void;

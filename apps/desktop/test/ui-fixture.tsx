@@ -4,8 +4,8 @@ import { Button, ConfirmDialog, Dialog, Field, toast, ToastHost, useDocumentThem
 import '../src/renderer/style.css';
 import '@polyforge/ui/kit/components';
 
-// The shared desktop components on their own. `?theme=dark` starts dark; `?open=add-project|confirm` opens one at load.
-// Every close a dialog reports is appended to window.uiEvents, so a test can count them.
+// `?theme=dark` starts dark; `?open=add-project|confirm` opens one at load. Every close a dialog reports is appended to
+// window.uiEvents, so that a test can count them.
 const params = new URLSearchParams(location.search);
 const events: string[] = [];
 Object.assign(window, { uiEvents: events });

@@ -34,7 +34,6 @@ test('a session keeps its messages in the order sent, across a reload; the count
   queue.remove('a', 'r-1');
   queue.remove('a', 'nope');
   assert.deepEqual(counts, [1, 2, 3, 2, 1]);
-  // Empty, it leaves nothing in the browser's storage.
   queue.remove('b', 'r-2');
   queue.remove('a', 'r-3');
   assert.equal(storage.items.has('polyforge.sendQueue.v2'), false);
@@ -73,7 +72,6 @@ test('a storage that cannot keep the queue (full, absent or holding something el
   const none = createSendQueue(undefined, () => undefined);
   none.add(message('a', 'r-a'));
   assert.equal(none.all().length, 1);
-  // Entries that are not messages are dropped on reading.
   const storage = memoryStorage();
   storage.items.set('polyforge.sendQueue.v2', JSON.stringify([{ ...message('a', 'r-a'), seq: 1, queuedAt: 1 }, { session: 'b' }, 'x',
     { ...message('c', 'r-c', { state: 'odd' as never }), seq: 2, queuedAt: 2 }]));

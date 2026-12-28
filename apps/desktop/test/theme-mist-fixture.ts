@@ -1,17 +1,15 @@
 // carries: apps/desktop/src/renderer/style.css, packages/ui/src/kit/ui/theme.ts, apps/desktop/src/renderer/SettingsView.tsx, packages/ui/src/kit/ThemeMenu.tsx
-// What the 雾青 specs share (theme-mist.spec.ts desktop, mobile-theme-mist.spec.ts phone): the mapped tokens and the steps.
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 export { signIn };
 
-/** pi-web's mist variables as this page's tokens. */
 export const mistTokens = {
   '--canvas': '#ecf3f0', '--surface': '#f4f8f7', '--sub': '#e9f0ee', '--hover': '#e0eae7', '--nav-active': '#d7e4df',
   '--line-solid': '#afc4ba', '--text': '#202e2b', '--dim': '#455f56', '--muted': '#52685f', '--blue': '#1e6559',
   '--blue-hover': '#174f46', '--blue-bg': '#e0efeb', '--session-subtle': 'rgb(24 65 50 / .04)',
 };
-/** Its divider on a 高清屏 (a phone) and, lighter, on a 普通屏 (this desktop). */
+/** The divider on a 高清屏 (a phone) and, lighter, on a 普通屏 (this desktop). */
 export const mistLine = { phone: 'rgb(24 70 54 / .2)', desktop: 'rgb(24 70 54 / .14)' };
 export type Token = keyof typeof mistTokens;
 export const rgb = (hex: string) => `rgb(${[1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16)).join(', ')})`;
@@ -29,9 +27,9 @@ export const rail = (page: Page) => page.getByRole('complementary', { name: '会
 export const settingsDialog = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 
 /**
- * The client app's bridge as its preload exposes it: setThemeSource takes only system, light or dark and throws on
- * anything else (main/window-chrome.ts themeSourceSetter; the Android shell alike). `window.themeSources`
- * records each call: its theme, and the canvas after a space when the page gave one.
+ * As the preload exposes it: setThemeSource takes only system, light or dark and throws on anything else
+ * (main/window-chrome.ts themeSourceSetter; the Android shell alike). `window.themeSources` records each call: its theme,
+ * and the canvas after a space when the page gave one.
  */
 export async function appBridge(page: Page) {
   await page.addInitScript(() => {
@@ -51,10 +49,7 @@ export async function appBridge(page: Page) {
 }
 export const themeSources = (page: Page) => page.evaluate(() => (window as unknown as { themeSources: string[] }).themeSources);
 
-/**
- * Opens 设置 (on a phone through the session navigation, then 外观 from its list of pages) and picks `label` among the
- * 主题 swatches.
- */
+/** In 设置, on a phone through the session navigation, then 外观 from its list of pages. */
 export async function pickTheme(page: Page, label: string) {
   const phone = !(await rail(page).getByRole('button', { name: '设置', exact: true }).isVisible());
   if (phone) await page.getByRole('button', { name: '会话导航', exact: true }).click();
@@ -67,12 +62,11 @@ export async function pickTheme(page: Page, label: string) {
   return theme;
 }
 
-/** The top bar's theme button (ThemeMenu.tsx): its name says the choice, 「主题：雾青」. */
+/** The top bar's; its name says the choice, 「主题：雾青」. */
 export const themeButton = (page: Page) => page.getByRole('button', { name: /^主题：/ });
-/** The top bar's theme menu, open. */
 export const themeMenu = (page: Page) => page.getByRole('menu', { name: '主题', exact: true });
 
-/** Picks `label` in the top bar's theme menu; the menu closes and the button names the choice. */
+/** In the top bar's theme menu. */
 export async function chooseTheme(page: Page, label: '跟随系统' | '浅色' | '雾青' | '深色') {
   await themeButton(page).click();
   await themeMenu(page).getByRole('menuitemradio', { name: label, exact: true }).click();
@@ -80,17 +74,13 @@ export async function chooseTheme(page: Page, label: '跟随系统' | '浅色' |
   await expect(themeButton(page)).toHaveAccessibleName(`主题：${label}`);
 }
 
-/** The open theme menu draws one check, on `label`: an icon of its own after the choice's, and none of the shared popover's. */
+/** One check, on `label`: an icon of its own after the choice's, and none of the shared popover's. */
 export async function expectOneCheck(page: Page, label: string) {
   const checks = await themeMenu(page).getByRole('menuitemradio').evaluateAll(items => items.map(item =>
     [item.textContent, item.querySelectorAll('.shell-icon').length, getComputedStyle(item, '::after').content]));
   expect(checks).toEqual(['跟随系统', '浅色', '雾青', '深色'].map(name => [name, name === label ? 2 : 1, 'none']));
 }
 
-/**
- * The top bar's theme menu, on a desktop or a phone: the same four choices as 设置 › 外观, the current one with one check; a pick
- * applies and is saved (a reload keeps it); 跟随系统 follows the system's changes; Esc and a click outside close it.
- */
 export async function checkThemeMenu(page: Page) {
   const html = page.locator('html');
   await page.emulateMedia({ colorScheme: 'light' });
@@ -106,12 +96,10 @@ export async function checkThemeMenu(page: Page) {
   await expect(items).toHaveText(['跟随系统', '浅色', '雾青', '深色']);
   for (const [i, checked] of ['true', 'false', 'false', 'false'].entries()) await expect(items.nth(i)).toHaveAttribute('aria-checked', checked);
   await expectOneCheck(page, '跟随系统');
-  // Below the button, its right edge at the button's, inside the window.
   const [box, list] = [await button.boundingBox(), await menu.boundingBox()];
   expect(list!.y).toBeGreaterThanOrEqual(box!.y + box!.height - 1);
   expect(Math.abs(list!.x + list!.width - (box!.x + box!.width))).toBeLessThanOrEqual(1);
   expect(list!.x).toBeGreaterThanOrEqual(0);
-  // Esc closes it and gives the button the focus back; so does a click outside, without choosing.
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
   await expect(button).toBeFocused();
@@ -131,7 +119,6 @@ export async function checkThemeMenu(page: Page) {
   await expect(themeMenu(page).getByRole('menuitemradio', { name: '雾青', exact: true })).toHaveAttribute('aria-checked', 'true');
   await page.keyboard.press('Escape');
 
-  // 跟随系统: the system's dark, then its light.
   await chooseTheme(page, '跟随系统');
   await expect.poll(() => savedTheme(page)).toBe('system');
   await expect(html).toHaveAttribute('data-theme', 'light');

@@ -1,7 +1,4 @@
 // carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/session-view.css, packages/ui/src/kit/session-markdown.css, packages/ui/src/session/session-tools.css
-// The conversation the session look is checked with (session-look.spec.ts):
-// a report with headings, a table, inline code paths, emoji bullets and a numbered list after a folded process of seven
-// calls, then a short follow-up turn with a code block.
 import { expect } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
@@ -73,7 +70,7 @@ const agent = (status: string, tools: { name: string; args: Record<string, unkno
   ({ status, toolCount: tools.length, tools, result });
 const nightly = [{ name: 'Read', args: { file_path: 'src/nightly.ts' }, status: 'success' }];
 
-/** One more turn, a step of each outcome in its process: done, failed, an edit, a sub-agent done and one never heard of again. */
+/** A step of each outcome: done, failed, an edit, a sub-agent done and one never heard of again. */
 export const outcomes: [string, Record<string, unknown>][] = [
   ['u3', user('再跑一遍全部冒烟。', 120)],
   ['o1', tool(21, 'read', { path: 'R/lib/steps/smoke-local.sh' }, 'channel_url="file://$STAGE_DIR/channel"')],
@@ -84,7 +81,7 @@ export const outcomes: [string, Record<string, unknown>][] = [
   ['a3', reply('等待时间改长后通过。', 160)],
 ];
 
-/** The App fixture with seed-pi holding the conversation above, `more` rows after it, opened in its tab. */
+/** seed-pi with the conversation above and `more` rows after it. */
 export async function openLookSession(page: Page, request: APIRequestContext, more: typeof rows = []) {
   expect((await request.post('/__fixture/reset', { data: { usage: { usedTokens: 41_200, contextWindow: 200_000 } } })).ok()).toBe(true);
   await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {

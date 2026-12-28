@@ -10,8 +10,7 @@ import { WorkflowEditor } from '../src/renderer/workflow-editor.tsx';
 import '../src/renderer/style.css';
 import '../src/renderer/workflow-view.css';
 
-// SessionPanel embedded the way the workflow editor hosts its chat: inside the
-// page's own <main>, beside the page's other content, in a fixed-height cell, by session id, without the
+// SessionPanel as the workflow editor embeds its chat: inside the page's own <main>, in a fixed-height cell, without the
 // 「工作空间 · 主机」 line and with the composer state kept by the panel.
 const query = new URLSearchParams(location.search);
 const transport = browserTransport();

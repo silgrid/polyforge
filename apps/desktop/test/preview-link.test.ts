@@ -1,7 +1,4 @@
 // carries: packages/ui/src/kit/preview-link.ts
-// A reply's preview links (preview-link.ts): the bare /preview/<port>/ path the session
-// rules ask for, and the dev server's own local address under it, become the host's /preview/<port>/ link; the port list
-// the 「预览」 dialog reads is checked before it is shown.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Root } from 'mdast';
@@ -80,10 +77,9 @@ test('the port list names the host\'s preview origin: an http(s) origin, or null
 const previewPorts = (value: Record<string, unknown>) => previewList(value)?.ports;
 
 test('the port list: rows of a port with an optional command and folder; anything else is unreadable', T, () => {
-  // A dev.31 host names no owner: unknown (null), as an owner of a kind this page does not know.
+  // An older host names no owner: unknown (null), as an owner of a kind this page does not know.
   assert.deepEqual(previewPorts({ ports: [{ port: 5173, process: 'node vite', cwd: 'demo/app' }, { port: 8080, process: null, cwd: null }] }),
     [{ port: 5173, process: 'node vite', cwd: 'demo/app', owner: null }, { port: 8080, process: null, cwd: null, owner: null }]);
-  // 端口 (PORTS): who started each listener.
   assert.deepEqual(previewPorts({ ports: [
     { port: 3000, process: null, cwd: null, owner: { kind: 'session', id: 's-1' } },
     { port: 3001, process: null, cwd: null, owner: { kind: 'terminal' } },
@@ -102,7 +98,7 @@ test('a preview address as a 网页 tab opens it: its port\'s base and the path 
   assert.deepEqual(previewTarget('/preview/8080/about?x=1#top'), { base: '/preview/8080', path: '/about?x=1#top' });
   assert.deepEqual(previewTarget('http://localhost:5173/preview/5173/a'), { base, path: '/a' });
   // Dot segments resolve first: a path that stays under the port keeps it, one that leaves it (to another port, the API)
-  // names none (review of PORTS: the tab followed /preview/5173/../5174/ to port 5174).
+  // names none.
   assert.deepEqual(previewTarget('/preview/5173/a/../b?x=1'), { base, path: '/b?x=1' });
   assert.deepEqual(previewTarget('/preview/5173/a/%2e%2e/c'), { base, path: '/c' });
   for (const none of ['/preview/0/', '/preview/5173', '/files/a', 'https://example.com/preview/5173/', '/preview/70000/',

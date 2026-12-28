@@ -43,7 +43,6 @@ test('adding saves the list (0600, no key) and one key file per host (0600 in a 
   assert.equal(bytes.subarray(1).toString('utf8'), '密钥 two');
   assert.equal(await mode(join(dir, REMOTE_KEYS_DIR, lan.id)), 0o600);
   assert.equal(await store.readKey(office.id), 'k-1 secret');
-  // No temporary file stays behind.
   assert.deepEqual((await readdir(dir)).sort(), [REMOTE_KEYS_DIR, REMOTE_LIST_FILE]);
 
   const again = new RemoteWorkstations(dir);
@@ -106,23 +105,20 @@ test('each host\'s proxy mode is saved with it, read back at start, and checked'
   const dir = await profile();
   const store = new RemoteWorkstations(dir);
   await store.load();
-  // Added through its system proxy (no field).
+  // The system proxy is no field.
   const office = await added(store, { name: '办公室', origin: 'https://office.example.com:8443', key: 'k' });
   assert.deepEqual(office, { id: office.id, name: '办公室', origin: 'https://office.example.com:8443' });
   const lab = await added(store, { name: '实验室', origin: 'http://10.0.0.5:30141', key: 'k', proxy: 'direct' });
   assert.deepEqual(lab, { id: lab.id, name: '实验室', origin: 'http://10.0.0.5:30141', proxy: 'direct' });
-  // 直连 on and off: saved as the field, then none.
+  // 直连 on and off.
   assert.deepEqual(await store.update(office.id, { proxy: 'direct' }), { ok: true, record: { ...office, proxy: 'direct' } });
   assert.deepEqual((await listed(dir)).workstations[0], { ...office, proxy: 'direct' });
   assert.deepEqual(await store.update(office.id, { proxy: 'system' }), { ok: true, record: office });
   assert.deepEqual((await listed(dir)).workstations[0], office);
-  // A name or key change keeps the proxy mode.
   assert.deepEqual(await store.update(lab.id, { name: '实验室 2', key: 'k2' }), { ok: true, record: { ...lab, name: '实验室 2' } });
-  // Read back at start as saved.
   const again = new RemoteWorkstations(dir);
   await again.load();
   assert.deepEqual(again.list(), [office, { ...lab, name: '实验室 2' }]);
-  // A new address keeps the proxy mode.
   await again.update(office.id, { proxy: 'direct' });
   assert.deepEqual(await again.update(office.id, { origin: 'https://office.example.com:9443' }),
     { ok: true, record: { id: office.id, name: '办公室', origin: 'https://office.example.com:9443', proxy: 'direct' } });
@@ -135,14 +131,12 @@ test('a pinned certificate round-trips with its host, survives a move, and a rea
   const office = await added(store, { name: '办公室', origin: 'https://office.example.com:8443', key: 'k', cert: 'fixture-pem' });
   assert.deepEqual(office, { id: office.id, name: '办公室', origin: 'https://office.example.com:8443', cert: 'fixture-pem' });
   assert.deepEqual((await listed(dir)).workstations, [office]);
-  // Read back at start as saved.
   const again = new RemoteWorkstations(dir);
   await again.load();
   assert.deepEqual(again.list(), [office]);
-  // A move keeps the pin (the same certificate under a new address).
+  // The same certificate under a new address.
   const moved = await again.update(office.id, { origin: 'https://office.example.com:9443' });
   assert.deepEqual(moved, { ok: true, record: { ...office, origin: 'https://office.example.com:9443' } });
-  // A readdress with a rotated certificate replaces it.
   const rotated = await again.update(office.id, { cert: 'rotated-pem' });
   assert.deepEqual(rotated, { ok: true, record: { ...moved.record, cert: 'rotated-pem' } });
 });

@@ -1,6 +1,4 @@
 // carries: packages/ui/src/kit/session-place.ts
-// The 「工作空间 · 主机」 line over the composer (owner 2026-12-03): a tailnet name shows its first label only; the full
-// name stays in the line's title.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { sessionPlace, shortHostName } from '@polyforge/ui/kit/browser';

@@ -1,6 +1,4 @@
 // carries: packages/ui/src/session/stream-token-rate.ts
-// The streaming reply's estimated tokens and tokens per second, ported from pi-web (lib/stream-token-rate.test.mjs and
-// the estimate in components/MessageView.tsx:47-96).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
@@ -44,8 +42,8 @@ test('a reply\'s blocks are counted together, each from its own last count', { t
   assert.equal(estimate.count({}), 0);
   assert.equal(estimate.count({ 0: '你好' }), 2);
   assert.equal(estimate.count({ 0: '你好。世界', 2: 'abcd' }), 5 + 1);
-  // 。 (U+3002) is CJK; a full-width ， (U+FF0C) is not. The same text again adds nothing; a block past what the reply
-  // holds counts no more.
+  // 。 (U+3002) is CJK; a full-width ， (U+FF0C) is not. The same text again adds nothing; a block past what the reply holds
+  // counts no more.
   assert.equal(estimate.count({ 0: '你好。世界', 2: 'abcd' }), 6);
   assert.equal(estimate.count({ 2: 'abcdabcd' }), 2);
   // Each count equals counting the text from scratch.

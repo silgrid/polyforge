@@ -1,19 +1,14 @@
 // carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/session-view.css, packages/ui/src/session/TurnRail.tsx
-// Shared by session-turn-rail.spec.ts (desktop) and mobile-turn-rail.spec.ts (phones): the turn rail at the session's right
-// edge (「会话轮次」, a marker per prompt). On a desktop 70% of the 13 px it had (owner 2026-12-04), its dots 4 px and the
-// current turn's 7 px; on a phone (≤700 px) as wide as the current turn's dot, the dots one size smaller (owner 2026-12-05),
-// and under a finger a marker also takes taps over the transcript's right gutter, where no text runs. Every marker is named
-// (「第 n 轮：…」) in its label and its tooltip, and the dock stays centred on the message column beside the rail.
+// A marker is named (「第 n 轮：…」) in its label and its tooltip; under a finger it also takes taps over the transcript's right
+// gutter, where no text runs. The dock stays centred on the message column beside the rail.
 import { expect } from '@playwright/test';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { text } from './actions-chips.ts';
 
-/**
- * The rail as each width shows it: its width beside its 1 px line, a marker's dot, the current turn's dot, and how wide
- * a marker takes taps, from the rail's right edge.
- */
+/** The rail's width beside its 1 px line, a marker's dot, the current turn's dot, and how wide a marker takes taps, from the
+ * rail's right edge. */
 export const railLook = {
-  // --session-rail-width 9.1 px with the line (70% of 13 px); a marker takes taps on itself only.
+  // --session-rail-width 9.1 px with the line; a marker takes taps on itself only.
   desktop: { width: 8.1, dot: 4, current: 7, reach: 8.1 },
   // --session-rail-width 7 px with the line; a marker also takes taps over the line and the transcript's 16 px gutter.
   phone: { width: 6, dot: 3, current: 6, reach: 23 },
@@ -22,7 +17,7 @@ export type RailLook = typeof railLook[keyof typeof railLook];
 
 export const rail = (page: Page) => page.getByRole('navigation', { name: '会话轮次' });
 
-/** The rail `look.width` wide beside its line, nothing in it cut or scrolling sideways, every marker named and as wide as the rail. */
+/** Nothing in the rail is cut or scrolls sideways, every marker named and as wide as the rail. */
 export async function checkTurnRail(page: Page, look: RailLook, turns: string[], pixels = false) {
   const nav = rail(page);
   await expect(nav).toBeVisible();
@@ -48,7 +43,6 @@ export async function checkTurnRail(page: Page, look: RailLook, turns: string[],
     await expect(markers.nth(n)).toHaveAttribute('aria-label', label);
     await expect(markers.nth(n)).toHaveAttribute('title', label);
   }
-  // A marker still jumps to its turn and marks it current, with the bigger dot inside the rail.
   await markers.last().click();
   await expect(markers.last()).toHaveAttribute('aria-current', 'location');
   const current = await markers.last().evaluate(el => ({ width: el.getBoundingClientRect().width,
@@ -57,8 +51,8 @@ export async function checkTurnRail(page: Page, look: RailLook, turns: string[],
   expect(current.height).toBe(look.current);
   expect(current.after).toBeLessThanOrEqual(current.width);
   if (pixels) {
-    // As drawn: each dot its size across its middle row and centred in the rail beside the line. The 3 px dot's 1.5 px on
-    // each side of a 6 px rail falls between whole CSS pixels, which this Chromium snaps to (2–5 px): half a pixel is allowed.
+    // As drawn: each dot its size across its middle row and centred in the rail beside the line. The 3 px dot's 1.5 px on each
+    // side of a 6 px rail falls between whole CSS pixels, which this Chromium snaps to (2–5 px): half a pixel is allowed.
     const centre = box.x + line + look.width / 2;
     for (const [marker, size] of [[markers.first(), look.dot], [markers.last(), look.current]] as const) {
       const run = await dotRun(page, marker);
@@ -75,10 +69,8 @@ export async function checkTurnRail(page: Page, look: RailLook, turns: string[],
   expect(centred, 'composer centred on the thread').toBeLessThanOrEqual(1);
 }
 
-/**
- * Where a marker's dot shows across the marker's middle row, in CSS px from the viewport's left: the screenshot of the
- * marker decoded in the page (no image library), its pixels nearer the dot's colour than the marker's own background.
- */
+/** Where a marker's dot shows across the marker's middle row, in CSS px from the viewport's left: the marker's screenshot
+ * decoded in the page (no image library), its pixels nearer the dot's colour than the marker's own background. */
 async function dotRun(page: Page, marker: Locator) {
   const box = (await marker.boundingBox())!;
   const png = (await page.screenshot({ clip: box, animations: 'disabled' })).toString('base64');
@@ -105,8 +97,8 @@ async function dotRun(page: Page, marker: Locator) {
 
 /**
  * A tap `look.reach` px left of the rail's right edge still lands on the marker there, never past the transcript's content
- * edge: messages, tool cards and code blocks keep their right edge clear of the rail and its reach, and stay theirs to tap
- * (and so to select). Where the reach is wider than the rail, the strip below the last marker is the thread's again.
+ * edge: messages, tool cards and code blocks stay theirs to tap (and so to select). Where the reach is wider than the rail,
+ * the strip below the last marker is the thread's again.
  */
 export async function checkRailReach(page: Page, look: RailLook) {
   const nav = rail(page);
@@ -124,20 +116,19 @@ export async function checkRailReach(page: Page, look: RailLook) {
   const label = await markers.first().getAttribute('aria-label');
   expect(await hit(edge + 1.5), `a tap ${look.reach}px left of the rail's edge reaches the marker`).toBe(label);
   expect(await hit(edge - 1.5), 'past its reach a tap is not the marker\'s').not.toBe(label);
-  // A real tap (a click without touch) there jumps to the turn, the marker current and the turn focused.
+  // A click without touch.
   const touch = await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
   await (touch ? page.touchscreen.tap(edge + 1.5, y) : page.mouse.click(edge + 1.5, y));
   await expect(markers.first()).toHaveAttribute('aria-current', 'location');
   const target = await markers.first().getAttribute('aria-controls');
   await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe(target);
-  // The reach ends where the transcript's content does: no message, tool card or code block under it.
+  // The reach ends where the transcript's content does.
   const content = await page.evaluate(() => {
     const transcript = document.querySelector('.session-transcript')!;
     const thread = document.querySelector('.session-thread')!;
     const right = transcript.getBoundingClientRect().right - parseFloat(getComputedStyle(transcript).paddingInlineEnd);
     const blocks = [...transcript.querySelectorAll<HTMLElement>('.session-message, details.session-tool, .session-code')].map(el => {
-      // Into the middle of the history, scrolling the history only (scrollIntoView would also move the clipped frames
-      // around it).
+      // The history only: scrollIntoView would also move the clipped frames around it.
       const view = thread.getBoundingClientRect();
       thread.scrollTop += el.getBoundingClientRect().top - view.top - view.height / 2;
       const rect = el.getBoundingClientRect();
@@ -158,10 +149,8 @@ export async function checkRailReach(page: Page, look: RailLook) {
   if (look.reach > look.width + 1 && below < box.y + box.height) expect(await hit(edge + 1.5, below)).toBe('thread');
 }
 
-/**
- * A thread of `count` turns that fills the rail past its height: the fixture's two turns, its first turn's reply before the
- * answer with a tool card after it, its second answer with a code block too long for the screen, then short turns.
- */
+/** `count` turns, more than the rail has room for: the first turn's reply before the answer has a tool card after it, the
+ * second answer a code block too long for the screen; the others are short. */
 export function longThread(count: number) {
   const tool = { type: 'tool', toolKey: 'c0ffee00-0000-4000-8000-0000000000b1', toolName: 'bash', args: { command: 'grep -rn turn-rail apps/desktop/src' } };
   const history: object[] = [text('user', '第一问', 1), text('assistant', '先查一下', 2), tool,
@@ -172,7 +161,7 @@ export function longThread(count: number) {
   return history;
 }
 
-/** The whole page and the session's right edge enlarged, `<name>-<project>.png` (as actions-chips.ts shot). */
+/** The whole page and the session's right edge enlarged. */
 export async function railShots(page: Page, info: TestInfo, name: string) {
   const width = page.viewportSize()!.width;
   const project = info.project.name.startsWith('phone-') ? info.project.name : `${info.project.name}-${width}`;

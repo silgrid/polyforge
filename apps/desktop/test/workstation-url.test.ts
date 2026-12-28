@@ -82,7 +82,7 @@ test('a host session grants its own origin the clipboard (write and read) and no
     // Embedded by the host itself: still the host's page.
     assert.equal(allowsPermission(origin, 'clipboard-read', requesting, `${origin}/`), true);
   }
-  // Every other permission, even for the host's own page: the pre-existing refusals stay.
+  // Even for the host's own page.
   for (const permission of ['deprecated-sync-clipboard-read', 'notifications', 'media', 'geolocation', 'openExternal', 'fullscreen',
     'pointerLock', 'fileSystem', 'unknown', 'clipboard-write', '']) {
     assert.equal(allowsPermission(remote, permission, `${remote}/app/`), false, permission);

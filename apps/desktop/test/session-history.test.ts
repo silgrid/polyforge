@@ -9,7 +9,7 @@ const message = (entryId: string | undefined, text = entryId ?? 'live'): Message
 const tool = (entryId: string): HistoryTool => ({ entryId, key: `call-${entryId}`, name: 'bash', status: 'success' });
 const notice = (entryId: string): HistoryNotice => ({ entryId, source: 'background_task', text: `notice ${entryId}` });
 
-/** Rows `ids` in order: a message on each, a call on the ones in `tools`, a notice on the ones in `notices`. */
+/** A message on each of `ids`, a call on the ones in `tools`, a notice on the ones in `notices`. */
 function history(ids: string[], rest: Partial<History> & { toolIds?: string[]; noticeIds?: string[] } = {}): History {
   const { toolIds = [], noticeIds, ...fields } = rest;
   return {
@@ -55,7 +55,6 @@ test('an overlapping tail keeps the shown rows before its first row, its own row
   assert.equal(kept.messages[2], tail.messages[0]);
   assert.equal(kept.tools[1], tail.tools[0]);
   assert.equal(kept.notices?.[1], tail.notices?.[0]);
-  // The shown rows stay as they were.
   assert.deepEqual(shown.entryIds, ['a', 'b', 'c', 'd']);
 });
 
@@ -162,7 +161,7 @@ test('「从此处编辑」 shows the rows before the edited one, under the same
   assert.equal(cut.before, 'a');
   assert.equal(cut.hasMore, true);
   assert.equal(cut.messages[0], shown.messages[0]);
-  // From the first row nothing stays; notices the read did not carry stay absent.
+  // Notices the read did not carry stay absent.
   const first = historyBefore(history(['a', 'b'], { toolIds: ['a'] }), 'a');
   assert.deepEqual(first.entryIds, []);
   assert.deepEqual(first.messages, []);

@@ -1,6 +1,4 @@
 // carries: packages/ui/src/session/slash-commands.ts
-// The composer's 「/」 palette: its query, its filter (ported from pi-web
-// components/ChatInput.slash-filter.test.mjs) and what a draft that is a built-in runs.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { builtinCommands, builtinDraft, choiceRuns, filterCommands, groupCommands, paletteCommands, slashQuery } from '@polyforge/ui/session/model';
@@ -65,13 +63,12 @@ test('a draft that is one of the page\'s commands runs it: /compact takes the re
   assert.equal(builtinDraft('/new', paletteCommands([], { canCreate: false })), undefined);
 });
 
-// SLASHFIX B1: a session the host offers none of the Harness's commands (`unavailable`) takes no /compact either.
 test('a session whose Harness commands are unavailable lists no /compact', { timeout }, () => {
   assert.deepEqual(names(paletteCommands([], { canCreate: true, canCompact: false })), ['model', 'new']);
   assert.deepEqual(names(paletteCommands([], { canCreate: false, canCompact: false })), ['model']);
 });
 
-// SLASHFIX ①: Enter runs one of the page's own only typed out; a tap runs /model and /new and writes /compact out.
+// A tap runs /model and /new and writes /compact out.
 test('Enter runs a page command only when the draft is that command; a tap writes /compact into the box', { timeout }, () => {
   const [compact, model, created] = builtinCommands;
   const skill: PaletteCommand = { name: 'skill:pf', source: 'skill' };

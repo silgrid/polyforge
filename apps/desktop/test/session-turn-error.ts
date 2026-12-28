@@ -2,8 +2,8 @@ import { expect as quick } from '@playwright/test';
 import type { APIRequestContext, Page, TestInfo } from '@playwright/test';
 import { emit, thread } from './session-quiet.ts';
 
-// What session-turn-error.spec.ts and mobile-session-turn-error.spec.ts share: a Pi turn whose model call fails, is made
-// again and fails for good, as the host reports it (packages/session/test/turn-error.test.ts holds the host to it).
+// A Pi turn whose model call fails, is made again and fails for good, as the host reports it
+// (packages/session/test/turn-error.test.ts holds the host to it).
 
 export const expect = quick.configure({ timeout: 20_000 });
 export const raw = '503: {"message":"Service temporarily unavailable","type":"api_error"}';
@@ -19,7 +19,7 @@ export async function send(page: Page, text: string) {
   await expect(thread(page).getByText('流式')).toBeVisible();
 }
 
-/** Pi's retry `attempt` as it reports one: announced, then the turn starts again with a reply that says nothing yet. */
+/** As Pi reports a retry: announced, then the turn starts again with a reply that says nothing yet. */
 export async function retry(request: APIRequestContext, id: string, attempt: number) {
   await emit(request, id, { type: 'auto_retry_start', attempt, maxAttempts: 3, delayMs: 2_000, errorMessage: raw });
   await emit(request, id, { type: 'agent_start' });
@@ -47,7 +47,7 @@ export async function failTurn(page: Page, request: APIRequestContext, at: () =>
   await expect(page.locator('.session-state')).toHaveText('空闲');
 }
 
-/** The error row as the last of the turn, outside every fold, its words whole and the error behind it; said nowhere else. */
+/** The error row is the last of the turn, outside every fold, its words whole; said nowhere else. */
 export async function expectErrorRow(page: Page, info: TestInfo, name: string) {
   const row = errorRow(page);
   await expect(row).toHaveCount(1);

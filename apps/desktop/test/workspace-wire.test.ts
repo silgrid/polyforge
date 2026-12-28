@@ -99,14 +99,13 @@ test('the transport maps workspace refusals to results', async () => {
   assert.equal((await workstation.call('bindWorkspace', { key, path: '/workspace/polyforge', profile: 'default', projects: ['docs'], expectHash: 'h',
     release: ['/workspace/legacy'] })).ok, true);
   assert.deepEqual(requests.at(-1)?.body, { path: '/workspace/polyforge', profile: 'default', projects: ['docs'], expectHash: 'h', release: ['/workspace/legacy'] });
-  // 停用 is a PATCH of the registry.
   replies.push([200, index]);
   assert.equal((await workstation.call('setWorkspaceDisabled', { key, path: '/workspace/old', disabled: false })).ok, true);
   assert.deepEqual(requests.at(-1), { method: 'PATCH', url: 'https://station.test/api/workspaces', body: { path: '/workspace/old', disabled: false } });
 });
 
 test('a failure between the page and the host service is told from the host\'s own answer, and marked so a read may go again', async () => {
-  // What answers a read: [status, body, content type], or a thrown fetch (the connection refused or reset).
+  // [status, body, content type], or a thrown fetch (the connection refused or reset).
   const replies: ([number, string, string] | 'drop')[] = [];
   const fetch = async () => {
     const reply = replies.shift() ?? [200, '{}', 'application/json'];
@@ -120,8 +119,8 @@ test('a failure between the page and the host service is told from the host\'s o
   assert.ok(connected.ok);
   const { key } = connected.value as Connection;
   const gateway = (status: number) => `主机服务暂时连不上（HTTP ${status}，网络波动或主机正在重启），请稍后重试。`;
-  // A proxy in front of the host (Caddy, tailscale serve) answers 502/503/504 without the host's JSON while the host
-  // restarts or the link drops: not the host's verdict, never the registry's 503 text.
+  // A proxy in front of the host (Caddy, tailscale serve) answers 502/503/504 without the host's JSON while the host restarts
+  // or the link drops: not the host's verdict, never the registry's 503 text.
   replies.push([502, '', 'text/plain'], [503, '', ''], [504, 'Gateway Timeout', 'text/html']);
   for (const status of [502, 503, 504]) {
     assert.deepEqual(await workstation.call('workspaces', { key }), { ok: false, error: gateway(status), unavailable: true });
@@ -134,7 +133,7 @@ test('a failure between the page and the host service is told from the host\'s o
     [502, JSON.stringify({ error: '返回结果无法识别。' }), 'application/json']);
   assert.deepEqual(await workstation.call('workspaces', { key }), { ok: false, error: '工作空间登记表损坏，已暂停读写。' });
   assert.deepEqual(await workstation.call('workspaces', { key }), { ok: false, error: '返回结果无法识别。' });
-  // The session list reads the same way, and the page's transport throws HostUnavailable for such a reply.
+  // The page's transport throws HostUnavailable for such a reply.
   replies.push([502, '', 'text/plain']);
   assert.deepEqual(await workstation.call('list', { key }), { ok: false, error: gateway(502), unavailable: true });
   const transport = workstationTransport(origin => new PageTransport(origin, true, fetch as typeof globalThis.fetch));

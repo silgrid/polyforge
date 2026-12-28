@@ -1,11 +1,9 @@
-// The Electron and browser smokes' failure evidence (README「失败证据」): desktop-smoke.mjs, workstation-e2e.mjs. Each
-// run empties <root>/evidence/<name>/ (root: CLIENT_SESSION_SCRATCH, else .cache; CLIENT_SMOKE_EVIDENCE names the
-// directory itself) and writes nothing more unless the smoke fails; then it holds
+// The Electron and browser smokes' failure evidence (README「失败证据」). Each run empties <root>/evidence/<name>/ (root:
+// CLIENT_SESSION_SCRATCH, else .cache; CLIENT_SMOKE_EVIDENCE names the directory itself); a failed one writes
 //   failure.txt   the error and its stack
 //   log.txt       the watched pages' console messages and page errors, and the Electron main process's stdout/stderr
-//   <label>-N.png a screenshot of every watched page still open (Electron windows, browser pages)
+//   <label>-N.png a screenshot of every watched page still open
 //   index.json    the pages (url, screenshot, the host page's boot marker: test/boot-marker.mjs) and the files
-// and the smoke prints `FAIL evidence: <dir>` on stderr.
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { readBoot } from './boot-marker.mjs';
@@ -52,7 +50,7 @@ export function smokeEvidence(name, { root = process.env.CLIENT_SESSION_SCRATCH 
     electron(playwrightElectron) {
       return { launch: async options => watchApp(await playwrightElectron.launch(options)) };
     },
-    /** Writes the evidence for `error` (plus any `pages` not watched) and returns the directory. */
+    /** `pages`: ones not watched. Returns the directory. */
     async fail(error, { pages: more = [] } = {}) {
       mkdirSync(dir, { recursive: true });
       writeFileSync(join(dir, 'failure.txt'), `${error?.stack ?? error}\n`);
