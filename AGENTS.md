@@ -13,7 +13,7 @@ below as a blocking finding.
   Keep the mental model simple.
 - **Resumable capsules.** Every work item has a complete capsule and can resume
   from any stage. Shutdown is designed as crash-equals-shutdown; keep the
-  guard crash matrix, eleven real kill -9 restarts and boundary tests green.
+  guard crash matrix, the real kill -9 restarts and the boundary tests green.
 - **Runtime locking.** One serial queue per work item owns its state: every
   operation that changes it is one turn of that queue, and the turns run one
   at a time. Shared tables are read and written with no `await` in between,
@@ -46,37 +46,16 @@ below as a blocking finding.
   implementation. A check whose object is deleted goes with it: its row,
   and its line in the doctor verb's enumeration, are deleted in the same
   change.
-- **Release and deploy.** The shared aihub server (the `aihub` binary,
-  `cmd/aihub`, shipped as an image) ships before the hosts' Bundles of the
-  same release; `.polyforge/release.sh` and `.polyforge/deploy.sh` are its
-  only entry points. A host's built-in AIHub is never deployed: it ships
-  as `station/aihub/aihub` inside the host Bundle (`pf aihub` hands its
-  arguments to it) and changes only through the Bundle runtime's
-  transaction (snapshot → `pf aihub migrate` → start → commit, or
-  restore), which keeps server-before-client by migrating and starting
-  the hub before the same release's station. A `deploy/sql/<version>`
-  directory is written once and must pass both executors, deploy.sh's
-  and `pf aihub migrate`; it is frozen from the first tag whose tree
-  carries it — a dev or rc tag included, since deploy.sh applies every
-  dir of the target's tree after the running version — and a later
-  change ships as a new version directory (deploy.sh refuses an edited
-  shipped one, comments and whitespace included; the retired internal
-  v2.x dirs are outside the freeze). `sql_frozen` and `.polyforge/deploy.sh`
-  carry that same rule and the same regex, and the local gate's
-  `Q.sql-frozen` runs `sql_frozen` at merge time. A data change an older AIHub cannot read ships
-  as a `deploy/sql/<version>` directory even when no column or table
-  changes — a new value in an existing column, a new memory type, a
-  stored shape an older reader rejects: a rollback to an older Bundle
-  keeps the built-in hub's data only when the older AIHub refuses a store
-  it cannot read, and its one signal is `aihub-schema-newer`, a version
-  in `schema.json` it does not embed; a change outside a version reaches
-  that AIHub unannounced. The default branch takes pull requests only,
-  as merge commits, and their titles name a work item (pf CI's
-  `ticket-ref`, a required check); every commit of it carries the local
-  gate's signed result (`tools/gate/`), which pf CI's `gate-verify`
-  checks. A maintainer's direct push, which the branch rules let
-  through, names a work item in its subject in a form
-  `.polyforge/landings.conf` reads.
+- **Release and deploy.** The shared aihub server ships before the hosts'
+  Bundles of the same release, only through `.polyforge/release.sh` and
+  `.polyforge/deploy.sh`; a host's built-in AIHub changes only with its Bundle.
+  A `deploy/sql/<version>` directory is frozen from the first tag that carries
+  it, dev and rc tags included, comments and whitespace too: a later change, or
+  data an older AIHub cannot read, ships as a new version directory. The default
+  branch takes only merge commits of pull requests whose titles name a work
+  item; a maintainer's direct push names one in its subject. Reasons and
+  procedures: [release](docs/reference/release.md),
+  [CI](docs/contributing.md#repository-checks).
 - **Module boundaries.** Follow `.polyforge/arch.tsv`. Use another package's
   index, not its internals. Keep models independent of Node, stores and
   services; no service imports in stores, no apps or HTTP in packages.
@@ -112,40 +91,20 @@ below as a blocking finding.
   grep for its name cannot find these; check this list before deciding:
   - a new `pf doctor` check needs its row in the doctor verb's enumeration,
     `skills/polyforge/verbs/doctor.md`.
-  - `docs/upgrade.md` is append-only and assembled from fragments
-    (`.polyforge/fragments.conf`): a change writes its whole sections, each
-    opening with a `## v<version>, …` heading, into
-    `docs/upgrade.d/<work item>.md` (`<work item>-<part>.md` for a second
-    change of one item) and leaves `docs/upgrade.md` alone; the fragment
-    is the whole obligation — no pin moves, no list grows. A release
-    appends the fragments to the file, byte for byte in the work items'
-    order, with `go run ./tools/fragments assemble` before its freeze (the
-    release kit refuses a commit whose fragments still wait), and rewrites
-    no existing byte. `TestDocSetUpgradeAppendOnly`
-    (`test/w254_docs_set_acceptance_test.go`) pins the file's frozen
-    prefix, its byte length and sha256, and requires everything past it,
-    fragments included, to be such sections: a rewritten, inserted or
-    deleted byte of the prefix is a red full bar.
-    `TestUpgradeFragmentsWaitBesideTheReleasedFile` refuses a section
-    appended to the file directly while fragments wait; `go run
-    ./tools/fragments adopt` moves such sections into fragments. A test
-    reads the notes as a release assembles them (`docfrag.Compose`), never
-    a fragment's path.
-  - a section appended to `docs/upgrade.md` takes as its heading version
-    the next patch of the latest tag (after `v0.2.2` that is `v0.2.3`),
-    unless the ticket names the version, and every section appended after
-    one tag shares that one version (a fragment's sections are appended
-    at assembly and take the same version); a section the latest tag does
-    not include may still be corrected in place — its heading version
-    included, in its fragment — and when it lies in that frozen prefix,
-    the same commit re-pins the prefix's length and sha256 to the whole
-    corrected file, while a released section's bytes are never rewritten.
-    `test/pf123_upgrade_section_version_test.go` pins the version rule.
+  - an upgrade note is a whole `## v<version>, …` section in
+    `docs/upgrade.d/<work item>.md` (`<work item>-<part>.md` for a second one);
+    `docs/upgrade.md` is never edited. The version is the next patch of the
+    latest tag, unless the ticket names another. A released section is never
+    rewritten; one the latest tag does not include may be corrected in its
+    fragment. How a release assembles them, and the tests that pin it:
+    [Upgrade notes](docs/contributing.md#upgrade-notes-fragments).
   - what a change alters maps to the documents that describe it, checked
     one document at a time: a document the change affects is modified in
     the same commit, one it does not gets an explicit none with the reason.
-    `pf` subcommands, flags and error codes → `docs/reference/commands.md`
-    and `skills/polyforge/verbs/<verb>.md`; conf and config keys →
+    How a `pf` command is used, its flags and error codes →
+    `skills/polyforge/verbs/<verb>.md`, the one place that says it, and for
+    `pf run`, `pf step` and `pf aihub` `docs/reference/commands.md`, which only
+    indexes the rest; conf and config keys →
     `docs/reference/config.md`; a step's or skill's behavior →
     `docs/reference/workflow-contract.md`, `docs/concepts.md` and
     `docs/bundles.md`.

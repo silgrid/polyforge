@@ -1,6 +1,6 @@
 # queue — list work items / show the ready queue
 
-Data-plane verb (Transport below).
+Data-plane verb.
 
 ## Triggers
 
@@ -20,48 +20,37 @@ pf queue --readable [--status S] [--source W] [--bundle L] [--attr <path>=<value
 pf queue --ready [--project P]
 ```
 
-`--project` is OPTIONAL (polyforge#113): without it the verb covers ALL
-mapped projects — one merged presentation over the `[workspace]` mapping
-of the Cell the invocation routes to (the selected hub in `config.toml`), each row's PROJECT column naming
-its project; `--json`
-emits one merged items array. With `--project P` the value is passed to
-aihub UNVALIDATED (mapped or not — the mapping governs placement, not
-knowledge; exactly one query). Without `--project` on an unbound Cell (no
-mapping at all, polyforge#286) the verb fails loudly saying the Cell is
-unbound and asking for `--project` — it never silently lists nothing. In a
-shared directory — one several Cells map, each with its own projects
-(polyforge#291), and no `--profile` / `PF_PROFILE` naming one — the form
-without `--project` (`--ready` too) covers every Cell mapping it, while
-`--project P` picks the Cell that maps P (a P none of them maps is
-refused, below). The
-plain form is the list filter (`status`:
-draft|needs_owner|ready|running|paused|parked|wrapping|done|canceled|failed;
-an old word — `queued`, `blocked`, `wrapped` — is refused `CORE-400`);
-`--ready` switches to the ready queue — the claimable-now projection
-(`ready`, a lane bound, no unfinished blocker), ordered priority-first.
+`--project` is optional: without it the verb covers ALL mapped projects — one
+merged presentation over the routed Cell's `[workspace]` mapping, each row's
+PROJECT column naming its project; `--json` emits one merged items array. With
+`--project P` one query is sent, whether P is mapped or not. The plain form is
+the list filter by `--status`; `--ready` switches to the ready queue — the
+claimable-now projection (`ready`, a lane bound, no unfinished blocker), ordered
+priority-first.
 
 The ten statuses: `draft` (being written, not handed over), `needs_owner`
 (waits for the maintainer — a reviewed plan to confirm, a gate), `ready`
 (claimable), `running`, `paused` (by its owner, or while its question to the
 owner waits), `parked` (the run stopped, gave its claim up and waits for a
 person), `wrapping` (finished, the wrap-up still holds the session),
-then the terminal `done`, `canceled` and `failed`.
+then the terminal `done`, `canceled` and `failed`. Any other word is refused
+`CORE-400`; a move the statuses do not allow is refused `CORE-409
+ILLEGAL_TRANSITION`, naming the way out.
 
-`--source W` filters by who filed the work item (`?source=`, list mode
-only): `human`, `ai`, `butler`, or for rows filed before the butler
-`schedule` (every scheduled one) or `schedule:<name>`; a row's `source`
-field says the same.
+`--source W` filters by who filed the work item (list mode only): `human` (the
+page), `ai` (`pf file create`, whoever ran it, or a workflow step) or
+`butler`, and `schedule` or `schedule:<name>` for rows a schedule filed; a
+row's `source` field says the same.
 
-`--readable` (polyforge#286 dev.30) reads every project the routed Cell's
-AIHub key may read, in ONE query that names no project: AIHub narrows the
-list to the key (an admin key every project, a member's key its projects,
-a project-scoped key that one project; deactivated projects included). The
-`[workspace]` mapping does not choose the rows — use it when the asker
-wants everything they can see, not just this workspace's projects. It is
-refused beside `--project` or `--ready`; it takes `--status`, `--bundle`,
-`--attr`, `--limit`, `--summary` and `--after`; its output is the
-`--project` form's (`--json`: the server's page, with `next_cursor`). In a
-shared directory it does not span Cells: it needs `--profile`.
+`--readable` reads every project the routed Cell's AIHub key may read, in ONE
+query that names no project: AIHub narrows the list to the key (an admin key
+every project, a member's key its projects, a project-scoped key that one
+project; deactivated projects included). The `[workspace]` mapping does not
+choose the rows — use it when the asker wants everything they can see, not
+just this workspace's projects. It is refused beside `--project` or `--ready`;
+it takes `--status`, `--bundle`, `--attr`, `--limit`, `--summary` and
+`--after`; its output is the `--project` form's (`--json`: the server's page,
+with `next_cursor`).
 
 `--bundle L` and `--attr <path>=<value>` (repeatable) are aihub's own list
 filters passed straight through: `--bundle L` is sent as `?bundle=L` (the
@@ -77,50 +66,45 @@ project's query carries them) and are refused with `--ready`. Example:
 (verbs/file.md), so the same path filters the ticket back — one shape,
 write and read.
 
-`--mine any|reported|assigned|ran` (polyforge#286 dev.31) is aihub's own
-filter by the key's user, sent as `?mine=` in every list form (with
-`--project`, `--readable`, and on each mapped project's query): `reported`
-= filed by them, `assigned` = assigned to them (a claim assigns the
-claiming machine's operator), `ran` = its session is on a machine they
-operate (running, paused or wrapping only), `any` = one of the three. The value is
-required (`--mine` alone is a flag error) and is refused with `--ready`.
-aihub echoes the value in its answer (`"mine"`). Use `--mine any` for "my tickets"; pick
-`reported` / `assigned` / `ran` only when the asker narrows it that way.
+`--mine any|reported|assigned|ran` is aihub's own filter by the key's user, in
+every list form (with `--project`, `--readable`, and on each mapped project's
+query): `reported` = filed by them, `assigned` = assigned to them (a claim
+assigns the claiming machine's operator), `ran` = its session is on a machine
+they operate (running, paused or wrapping only), `any` = one of the three. The
+value is required (`--mine` alone is a flag error) and is refused with
+`--ready`. aihub echoes the value in its answer (`"mine"`). Use `--mine any`
+for "my tickets"; pick `reported` / `assigned` / `ran` only when the asker
+narrows it that way.
 
-`--summary` (polyforge#286) reads aihub's summary list (`GET
-/api/v1/work-items/summary`) instead of the full one: the same rows,
+`--summary` reads aihub's summary list instead of the full one: the same rows,
 filters, order and limit, each without its ticket body — no `content`,
-`attrs`, `labels` or `comments`. A row keeps `id`, `slug`, `seq`,
-`project`, `goal`, `status`, `priority`, `parent_id`, `reporter`,
+`attrs`, `labels`, `comments` or `repo_inventory`. A row keeps `id`, `slug`,
+`seq`, `project`, `goal`, `status`, `priority`, `parent_id`, `reporter`,
 `assignee` (`null` when none), `bundle_name`, `created_at`, `updated_at`,
 `closed_at`, and when present `session_fingerprint`, `session_machine`,
-`session_started_at`, `landing_lock`, `waiting_for` and `waiting_on` (`reporter`,
-`assignee` and the two session fields from a dev.31 AIHub on), plus
-`content_facts` `{acceptance, analysis}` — what the
-omitted content carries, which the marks below read in its place, so the
-table is the plain one — and `child_count`, the number of work items
-naming the row their parent (any status; a row with children is an
-epic). It filters the list mode only and is refused with
-`--ready`. Summary rows are far smaller than the full list, which carries
-every body; read a ticket's body with `pf file show`.
+`session_started_at`, `landing_lock`, `waiting_for` and `waiting_on`, plus
+`content_facts` `{acceptance, analysis}` — what the omitted content carries,
+which the marks below read in its place, so the table is the plain one — and
+`child_count`, the number of work items naming the row their parent (any
+status; a row with children is an epic). It is refused with `--ready`; read a
+ticket's body with `pf file show`.
 
-**Pages (polyforge#286).** A list answer is one page: newest first by
-`created_at`, then `id`, at most `--limit` rows (omitted: the server's
-500), with `next_cursor` — the value the next page's `--after` takes, `""`
-on the last page. `--after <cursor>` continues that walk; it needs
-`--project` (a cursor continues one project's list — the merged form runs
-one query per project and does not page) or `--readable` (one query, one
-list) and is refused with `--ready`; it
+**Pages.** A list answer is one page: newest first by `created_at`, then `id`,
+at most `--limit` rows (omitted: 500; at most 1000), with `next_cursor` — the
+value the next page's `--after` takes, `""` on the last page. `--after
+<cursor>` continues that walk; it needs `--project` (a cursor continues one
+project's list — the merged form runs one query per project and does not page)
+or `--readable` (one query, one list) and is refused with `--ready`; it
 combines with `--status`, `--bundle`, `--attr`, `--limit` and `--summary`
 (keep them the same on every page). Without `--status`, `--bundle` or
-`--attr`, every work item that existed when the walk began is listed
-exactly once, whatever changes status or is edited meanwhile — the order is
-the creation stamp, which nothing moves; one created during the walk sorts
-before the cursor and leads the next walk's first page. With one of those
-filters each page applies it as it is read, so the walk is not complete: a
-work item that leaves the filter (a status change, an edit) before the walk
-reaches it, or enters it after the walk passed its place, is not listed —
-none is listed twice. Walk without the filter when every row must appear.
+`--attr`, every work item that existed when the walk began is listed exactly
+once, whatever changes status or is edited meanwhile — the order is the
+creation stamp, which nothing moves; one created during the walk sorts before
+the cursor and leads the next walk's first page. With one of those filters
+each page applies it as it is read, so the walk is not complete: a work item
+that leaves the filter (a status change, an edit) before the walk reaches it,
+or enters it after the walk passed its place, is not listed — none is listed
+twice. Walk without the filter when every row must appear.
 
 ## Success
 
@@ -136,27 +120,24 @@ unfinished blocker, a WAITING-FOR column (before GOAL) names it (`demo#7
 (running)`; a failed or canceled blocker moves a ready row to
 `needs_owner` — `verbs/file.md`, Dependencies).
 
-In a shared directory without `--project` the list spans Cells: the
-header reads `N work item(s) across Cells alpha, beta`, the table gains a
-leading CELL column, and every `--json` item carries `cell`; a Cell's read
-failure fails the verb naming it (`queue: Cell <name>: …`).
+In a directory several Cells map, the list without `--project` spans them: the
+header reads `N work item(s) across Cells alpha, beta`.
 
-A ticket waiting for the server landing lock (polyforge#245 epic 3/3)
-shows a LANDING column (before WAITING-FOR and GOAL): `等待合入锁 #N` with
-its 1-based `position` among the live waiters of each lock key, `#1,#3` for
-several keys in the projection's order. The column appears only when some
-row waits. A cached snapshot older than the 15 s window is `stale` and
-keeps its last position marked `（陈旧）`; no readable snapshot is
-`unavailable` and shows no position. The raw field is `landing_lock`
-({state, observed_at, as_of, age_ms, keys:[{repo, branch, position,
-since}]}); it carries only this ticket's queue entries — never the holder,
-a token, a machine id or another ticket. An old reader that has no such
-field keeps its old shape. A bundle-bound parent waits
-for its children the same way: an entry with `via: "child"` renders as
-`demo#8 (child, running)` — the shape is `<slug> (child, <status>)`
-— and is released by the child's `done`, or by detaching it (`pf file edit
-<child> --parent ""`, `verbs/file.md`, Parents and children), never by `pf
-file dep rm`. Waiting rows never appear under `--ready`.
+A ticket waiting for the server landing lock shows a LANDING column (before
+WAITING-FOR and GOAL): `等待合入锁 #N` with its 1-based `position` among the live
+waiters of each lock key, `#1,#3` for several keys in the projection's order.
+The column appears only when some row waits. A cached snapshot older than the
+15 s window is `stale` and keeps its last position marked `（陈旧）`; no readable
+snapshot is `unavailable` (`锁状态不可用`) and shows no position. The raw field is
+`landing_lock` ({state, observed_at, as_of, age_ms, keys:[{repo, branch,
+position, since}]}, `state` one of `waiting`, `none`, `stale` and
+`unavailable`); it carries only this ticket's queue entries — never the holder
+or another ticket. A bundle-bound parent waits for its children the same way:
+an entry with `via: "child"` renders as `demo#8 (child, running)` — the shape
+is `<slug> (child, <status>)` — and is released by the child's `done`, or by
+detaching it (`pf file edit <child> --parent ""`, `verbs/file.md`, Parents and
+children), never by `pf file dep rm`. Waiting rows never appear under
+`--ready`.
 
 An execution ticket in preparation (`draft`, `needs_owner` or `ready`,
 with a bundle) whose content lists no
@@ -256,10 +237,8 @@ fixed, not a judgment call.
 
 | Code | When | What to tell the user |
 |---|---|---|
-| `AUTH-401` | api key missing or invalid | Credential rejected — check the Cell's `api_key` in Settings › AIHub. |
 | `CORE-400` | Bad filter value | A filter flag is malformed (an `--attr` path aihub refuses included) — read `detail` and fix the flag. |
-| `CORE-404` | Unknown project, `--ready` only | No such project (or no access to it) — that is aihub's own answer for `--ready --project`; the list mode answers an unknown or unreadable project with an empty list instead. Read-only queries are never locally rejected (outside a shared directory, `DAEMON-400` below). |
-| (no code) `queue: --project is required — this Cell is unbound (no [workspace] mapping is configured in <file>) …` | No `--project` and the routed Cell maps no workspace (unbound) — local refusal, exit 1, nothing sent | Pass `--project P` (any project; AIHub decides whether you may read it), or bind the project to the selected AIHub in Settings › Workspaces. |
+| `CORE-404` | Unknown project, `--ready` only | No such project (or no access to it) — that is aihub's own answer for `--ready --project`; the list mode answers an unknown or unreadable project with an empty list instead. |
 | (no code) `queue: --attr "…" is not <path>=<value>` | An `--attr` with no `=` or an empty path | Nothing was sent — write it as `<path>=<value>`. |
 | (no code) `queue: --bundle/--attr cannot be combined with --ready` | A filter with `--ready` | They filter the list mode only — drop `--ready` or the filter. |
 | (no code) `queue: --summary cannot be combined with --ready` | `--summary` with `--ready` | Nothing was sent — `--summary` summarizes the list mode only; drop one of them. |
@@ -268,18 +247,4 @@ fixed, not a judgment call.
 | (no code) `queue: --mine must be any, reported, assigned or ran (got "…")` / `queue: --mine cannot be combined with --ready` | A `--mine` value outside the four (an empty one included), or `--mine` with `--ready` | Nothing was sent — pass one of the four values (`any` for "my tickets"), or drop `--ready`. |
 | `CORE-400` `invalid cursor: pass the next_cursor of a previous page` | An `--after` value the AIHub did not issue | Pass a previous page's `next_cursor` verbatim, or drop `--after` to start from the newest. |
 | (no code) `queue: project P: ...` | A per-project fetch failed in merged mode | The verb fails naming the failing project — fake coverage is worse than none; retry or scope with `--project`. |
-| `DAEMON-400` `the working directory … is a workspace of N Cells …` | In a shared directory (one directory several Cells map, each with its own projects), `--project P` names a project none of those Cells maps (`project "P" picks none of them`), or `--readable` names no Cell — local refusal, exit 1, nothing sent | Nothing was sent. Name a project the message lists, or drop `--project` to list every Cell there; `--readable` needs `--profile NAME`. If the owner did not say which project or Cell, ask — never pick a `--profile` yourself. |
-| `CORE-403` `PROJECT_DEACTIVATED` (merged mode only) | A mapped project is deactivated | The default merged view skips deactivated projects entirely (polyforge#30); an explicit `--project P` still reads one (its reads keep answering). This code in merged mode means the skip's status read raced a deactivation — re-run the verb. |
-
-`DAEMON-503` naming the Cell means that Cell's AIHub is not reachable (the
-daemon forwards every business call; other Cells keep serving) — check the
-Cell's `server` and whether AIHub is running. `DAEMON-410` means the
-station itself is down: tell the owner to start it (open the Polyforge
-app and connect to this host).
-
-Transport: like every data-plane verb this one goes through the local daemon
-to the resolved Cell's AIHub connection (`--profile NAME` / `PF_PROFILE` /
-the cwd's mapped Cell / `default`); `--server`, `--api-key`, `PF_SERVER` and
-`PF_API_KEY` are refused, and with the station down it fails with
-`DAEMON-410` (tell the owner to start the station — open the Polyforge app and
-connect to this host).
+| `CORE-403` `PROJECT_DEACTIVATED` (merged mode only) | A mapped project is deactivated | The default merged view skips deactivated projects entirely; an explicit `--project P` still reads one (its reads keep answering). This code in merged mode means the skip's status read raced a deactivation — re-run the verb. |

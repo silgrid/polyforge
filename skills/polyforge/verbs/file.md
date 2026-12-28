@@ -1,7 +1,7 @@
 # file — create, edit, comment on or show a work item; manage its dependencies; read and conclude its run notes
 
-Data-plane verb (Transport below). `pf file review` is the one the local
-station checks and writes itself.
+Data-plane verb. `pf file review` is the one the local station checks and
+writes itself.
 
 ## Triggers
 
@@ -31,16 +31,10 @@ pf file note list [<id>] [--project P] [--milestone M] [--state S]
 ```
 
 `create` flags: `--project` (without it the working directory decides, see
-`--project` inference below; filing places work through the Cell this
-invocation routes to, so on a bound Cell the value is validated against
-that Cell's project mapping in `config.toml` — and a project with
-no mapping there fails loudly naming the Cell's mapped projects, as
-`pf recall` / `pf remember` do too; on an
-unbound Cell — no mapping at all, polyforge#286, owner ruling 2026-12-01 —
-any `--project` is sent and AIHub decides),
+`--project` inference below),
 `--goal` (required, one line ≤500 chars),
 `--content` (markdown background; `-` reads stdin, `@file` reads a file),
-`--label` (repeatable), `--priority low|normal|high|urgent`, `--milestone`,
+`--label` (repeatable), `--priority low|normal|high|urgent`, `--milestone` (after its version's cutoff: `--after-cutoff`, see Releases),
 `--bundle NAME` (non-empty makes an execution ticket; omit it for a
 registry ticket), `--parent ID`, `--attr <path>=json-value` (repeatable;
 a dotted path nests: `split.origin=X` stores `{"split":{"origin":"X"}}` —
@@ -51,7 +45,8 @@ empty segment refuse the whole create),
 
 A new work item starts `draft`. Filed on a lane that needs no acceptance
 (or a lane bound later with `pf file edit --bundle`), the CLI moves it to
-`ready` in the same step; on any other lane it stays `draft` until its plan
+`ready` in the same step (a move made meanwhile by someone else refuses it,
+`CORE-409 STATUS_CHANGED`); on any other lane it stays `draft` until its plan
 is reviewed (`pf file review`, below) — filing or binding a lane asks the
 station for nothing. A work item filed here is stamped `source: ai` (the page's own creates
 are `human`), or `butler` when pf runs as the butler (`PF_ACTOR=butler`);
@@ -200,7 +195,7 @@ or the requester's own say-so. The four points and the full procedure live in
 
 `edit` flags (only the flags you pass are sent; `--label` replaces the whole
 set): `--goal`, `--content`, `--label`, `--priority`, `--milestone` (an empty
-string clears it), `--waiting-on` (whom the ticket itself waits for:
+string clears it; `--after-cutoff` as on create), `--waiting-on` (whom the ticket itself waits for:
 `owner` or `dependency:<slug>`; an empty string clears it; a `ready` one
 that carries it is never started by itself, and with no bundle and `owner`
 it is done and shows as 「等你核对」 — `verbs/wrap.md`), `--bundle` (switch the work
@@ -209,9 +204,8 @@ bound only by `file release confirm`),
 `--parent ""` (detaches the work item from its parent — see Parents and
 children; only the empty value is accepted: re-parenting is not supported,
 and a non-empty value is refused locally before any call), `--assignee
-<usr_id>` (the executor: only that user's primary host claims the work
-item — `""` clears it, back to the reporter; in preparation only; change it
-only when the owner says who should run it).
+<usr_id>` (the executor, see below; `""` clears it; in preparation only;
+change it only when the owner says who should run it).
 aihub accepts a bundle change only while the work item is in preparation
 (`draft`, `needs_owner` or `ready`) and has never been claimed — once a daemon has claimed it, the bundle is fixed;
 the bundle of a bound parent is also fixed once any of its children was
@@ -228,14 +222,23 @@ an edit; priority, labels and milestone take effect at once.
 
 A work item's design lives in its content (`pf file edit <wi> --content
 @design.md`) while the work item is open — never as a file in the
-workspace root or `.polyforge/` (polyforge#177). A terminal work item
+workspace root or `.polyforge/`. A terminal work item
 refuses the edit (`CORE-410`): store the design as a memory instead —
 `pf remember --project P --type doc.design --work-item <wi> @design.md`
 (see `remember.md` for reviews, decisions and audits). Scratch output
 goes to the workspace's `scratch/` categories (`SKILL.md` names them).
 
+**Whose host runs it.** A work item runs only on its executor's primary host.
+The executor is its `assignee`, else the user its `attrs.claim_for` names, else
+its reporter; a claim sets the assignee to the claimant. A user's primary host
+is the first machine they registered, until they choose another in Settings ›
+AIHub (choosing one moves no running ticket). Any other host's claim is refused
+`CORE-409 CLAIM_HELD`, judged once the predecessors are done; while the primary
+host is offline the work item waits. A user with no machine holds nothing: any host takes their work items.
+
 `show` takes exactly one id (or slug) and renders the detail record, its
-comment thread and its dependency block.
+comment thread and its dependency block, and a `landing:` line while the ticket
+waits for the landing lock (`verbs/queue.md`).
 
 ## Comments (追加式评论)
 
@@ -256,26 +259,22 @@ body and an optional `reply_to`.
 - **Who can comment.** The same principals that can run `pf file edit`: an
   authenticated aihub user with the writer (or maintainer, or admin) role on
   the work item's project. A caller with no relationship to the project gets
-  the missing-work-item answer; a viewer gets `AUTH-403`. A workflow step
-  agent cannot reach the entry point directly or through the daemon: `file`
-  is a data-plane verb and the CLI's step guard refuses it before any wire
-  call, and step processes hold no aihub key.
+  the missing-work-item answer; a viewer gets `AUTH-403`.
 - **Read side.** `pf file show` renders the thread (id, server time, author,
   body and `reply_to`); `GET /api/v1/work-items/{id}?include=events` carries
   the same rows as the `comments` field. Messages anchored with
   `pf msg send --about-wi` are NOT part of this list (see `message.md`).
 - **Event history.** `pf file show <id> --events` adds the ticket's AIHub
   events (filed, claimed, paused, ended with its status and note, canceled,
-  closed, attrs written…): `--json` keeps them in `attrs.events`, the human
-  face lists one line each. Read-only; a step agent cannot run it.
+  closed, attrs written…): `--json` keeps them in `attrs.events` (`id`,
+  `created_at`, `actor`, `type`, `payload`), the human face lists one line each.
 
 ## Follow-ups (跟进台账)
 
 `pf file followup list|add|claim|dismiss` reads and writes
 the follow-up ledger, an AIHub table of the items delivered work items leave
 for later. When to run which, and the owner-only rule for claiming and
-dismissing, is `verbs/followup.md`; `pf help file` prints the flags. A workflow step agent
-cannot reach it: the CLI's step guard refuses `file` before any wire call.
+dismissing, is `verbs/followup.md`.
 
 ## Run notes (运行记录)
 
@@ -284,9 +283,9 @@ records as a run note on its own work item (`pf step note`, inside a step
 only). The run's wrap marks each note `handled`, `follow_up` or `dropped`;
 nobody concludes a note afterwards.
 
-- `pf file note list <id>` reads one work item's notes; without an id,
-  `--project`, `--milestone` and `--state` narrow the list; `--json` carries
-  every note with its stamps.
+- `pf file note list <id>` reads one work item's notes; without an id, those of
+  every project the key reads, oldest first, narrowed by `--project`,
+  `--milestone` and `--state`; `--json` carries every note with its stamps.
 - Present a note by its kind, title, reason and evidence. What needs the
   owner's decision is a work item (a follow-up, a ticket waiting on its
   owner), not a note.
@@ -294,25 +293,39 @@ nobody concludes a note afterwards.
 ## Releases (版本票与发版门禁)
 
 A release is its milestone's **version ticket**: unbound, its scope in
-`## 范围`, its plan in `## 版本计划` (主线分支, 加票截止, 下一版), its rulings
-in `## 已定`. No host files one or records the gate by itself: it is filed
-by hand, `check` judges it, and `confirm` takes it only in `needs_owner`.
+`## 范围`, its plan in `## 版本计划` (`- 主线分支：B`, `main` when unset;
+`- 加票截止：T`, RFC 3339 with a zone; `- 下一版：N`), its rulings in `## 已定`.
+No host files one, judges its gate or moves it to `needs_owner` by itself.
 
 - `pf file release new --project P --milestone M [--branch B] [--cutoff T]
-  [--next N]` — file it by hand (one per milestone).
+  [--next N]` — file it (one open per milestone).
 - `pf file release plan <id> [--branch B] [--cutoff T] [--next N]` — the
-  plan; past the cutoff a `file create` or `file edit --milestone M` goes to
-  the next milestone (stderr says so) unless `--after-cutoff`.
-- `pf file release check <id>` — the gate now; exit 1 while it fails.
+  plan (an empty value clears an entry); past the cutoff a `file create` or
+  `file edit --milestone M` goes to the next milestone, or to none when the plan
+  names none (stderr says so), unless `--after-cutoff`.
+- `pf file release check <id>` — the gate now, item by item; writes nothing,
+  exit 1 while it fails.
 - `pf file release confirm <id>` — a project maintainer's or an admin's
-  release confirmation: the gate judged again, then the release bundle bound
-  and the ticket ready in one write. Run it only on the owner's explicit
-  word in the session.
+  release confirmation: the gate judged again and, on a `needs_owner` ticket, the
+  release bundle bound and the ticket made ready in one write. Nothing else binds
+  that bundle. Run it only on the owner's explicit word in the session.
 - `pf file release waive <fix-id> --reason R --until T` — a maintainer lets
   a release past the known red a fix ticket carries, until T (RFC 3339);
-  only on the owner's word.
-- Each `## 已定` ruling is marked 【已落地 #N】, 【推迟 → 里程碑 | #N】 or 【照发】
-  (a document left as is); an unmarked one fails the gate.
+  only on the owner's word. The red stays known; the waiver counts for a
+  release only.
+
+The gate's items:
+
+1. every other work item of the milestone is done, canceled or failed;
+2. on the plan's branch no batch is unfinished and the latest one is green, or red
+   for known reds only; no known red is open, and a waived one has a reason, a
+   signer and an end still to come; every done ticket that landed is in a
+   finished batch; after the freeze every landing came through a lane;
+3. no other ticket of the milestone waits for a person (`needs_owner`, `parked`);
+4. every `## 已定` ruling is marked 【已落地 #N】 (N done), 【推迟 → 里程碑 | #N】 or
+   【照发】 (a document left as is);
+5. every acceptance item marked `[人工核对…]` on a done ticket has a run note
+   titled `人工核对 AC<n>`.
 
 ## Dependencies
 
@@ -358,26 +371,17 @@ work into one ticket. Do not run parallel tickets against the same semantic
 surface. If unsure whether the work overlaps, ask the owner before filing.
 
 `--project` inference: when the flag is omitted, the CLI resolves the
-working directory against the `[workspace."<path>"]` mapping of the Cell
-the invocation routes to (in `config.toml`) — a
-cwd inside exactly one mapped workspace that lists exactly ONE project
-gets that project as the default and the create proceeds as if the flag
-had been passed. A workspace listing two or more projects errors asking
-for `--project` (never a silent pick); a cwd matching no mapped workspace
-keeps the #113 required-flag error; an unbound Cell infers nothing and
-refuses `file create: --project is required — this Cell is unbound (no
-[workspace] mapping is configured in <file>) …`. An explicit `--project` always
-bypasses inference byte-for-byte. In a shared directory — one several
-Cells map, each with its own projects (polyforge#291), and no
-`--profile` / `PF_PROFILE` naming one — inference runs over the union of
-the projects every such Cell maps there: exactly one is used and names
-its Cell too; any other count errors listing each project with its Cell.
+working directory against the `[workspace."<path>"]` mapping: a cwd inside a
+mapped workspace that lists exactly ONE project gets that project. Two or more
+projects, or a cwd in no mapped workspace, is refused asking for `--project`
+(never a silent pick). In a directory several Cells map, the projects of all of
+them count together, and the one picked names its Cell too.
 
 ### Parents and children
 
 `--parent ID` at create makes the new work item a child; work items nest
 one level only (`PARENT_DEPTH`). Any work item may be a parent — a
-registration ticket or an execution ticket (polyforge#77) — and a work
+registration ticket or an execution ticket — and a work
 item with children may bind a bundle.
 
 - An unbound parent (no bundle) runs nothing: once it is `ready` and its
@@ -432,8 +436,7 @@ re-filed.
 2. **The first unit, check first — then file.** Check the first
    decomposition unit exactly as every later one:
    `pf queue --project P --attr split.origin=<id> --attr split.unit=<key>`
-   plus `pf file show <original>` for older children filed before the
-   markers (the full check shape is step 4's) — no hit: file the first
+   (the full check shape is step 4's) — no hit: file the first
    unit's child:
 
    ```
@@ -468,10 +471,7 @@ re-filed.
    remaining unit, in the confirmed order:
    - Check: `pf queue --project P --attr split.origin=<id> --attr split.unit=<key>`
      (the plain list — no `--status` — so every status shows), `<id>` the
-     original's wi_ id and `<key>` the unit's stable key; and
-     `pf file show <original>` for older children filed before the
-     markers (they carry no attrs; the parent's `waiting-for` names
-     them). One hit for the unit: reuse that child — file nothing. No
+     original's wi_ id and `<key>` the unit's stable key. One hit for the unit: reuse that child — file nothing. No
      hit: file it with step 2's shape plus the sibling order
      `--after <the previous unit's child>` — written at create, never
      patched in later. Record the created child's id; a create whose
@@ -509,7 +509,6 @@ it never changes the request, the exit code or the `--json` stdout.
 
 | Code | When | What to tell the user |
 |---|---|---|
-| `AUTH-401` | api key missing or invalid | The AIHub credential is rejected — check the Cell's `api_key` in Settings › AIHub. |
 | `CORE-400` | Invalid field or type; a lane (LANE.md) rule failed at create (`detail` names the rule); an `--attr` key hit the execution-state blacklist; a create's top-level attrs key carries a dot (the CLI nests dotted paths — a `--stdin` body must carry the nested object; `detail` shows it) | The request body is wrong — read `detail` for the exact field/rule and fix the flags. |
 | `CORE-400` `PARENT_DEPTH` | `--parent` names a work item that is itself a child — work items nest one level only | Use the top-level work item (the parent) as the parent instead. |
 | `CORE-400` `REPO_NOT_IN_PROJECT` | A `--repo` name is not one of the project's repos | Name a repo the project has (the project settings page lists them); a maintainer adds new repos to the project. |
@@ -525,16 +524,3 @@ it never changes the request, the exit code or the `--json` stdout.
 | `DAEMON-409` `REVIEW_CHECKS` | `pf file review`: the ticket fails one or more machine checks; `detail` and `extra.problems` list every one | Nothing was written. Fix each point in the body (`verbs/submit.md`, the plan review) and run the same command again. |
 | `CORE-409` | Create-time conflict (e.g. duplicate) | The state machine refuses this write — read `detail`. |
 | `CORE-410` | PATCH of a terminal work item (done/failed/canceled) | This work item is closed and can no longer be edited — file a new one instead. |
-| `DAEMON-400` `the working directory … is a workspace of N Cells …` | In a shared directory (one directory several Cells map, each with its own projects): `show` / `edit` / `comment` / `dep` / `analysis` given a `wi_…` id (it names no project) or a slug whose project picks none of those Cells; `create` with a `--project` none of them maps — local refusal, exit 1, nothing sent | Nothing was sent. Name the work item as `<project>#<seq>` (on `create`, a `--project` the message lists); if the owner did not say which project or Cell, ask — never pick a `--profile` yourself. |
-| (no code) `file create: --project is required — the working directory … is a workspace of N Cells mapping M project(s) there (…)` | `create` without `--project` in a shared directory whose Cells map several projects there in all — local refusal, exit 1, nothing sent | Pass `--project` with one of the listed projects — it names the Cell too; if the owner did not say which, ask. |
-
-A `pf:` line with no typed code means a local flag/argument mistake (exit 1
-for a sub-action's flags or arguments, e.g. `file create --bogus` or a
-missing `--goal`) — read the message, fix the invocation.
-
-Transport: like every data-plane verb this one goes through the local daemon
-to the resolved Cell's AIHub connection (`--profile NAME` / `PF_PROFILE` /
-the cwd's mapped Cell / `default`); `--server`, `--api-key`, `PF_SERVER` and
-`PF_API_KEY` are refused, and with the station down it fails with
-`DAEMON-410` (tell the owner to start the station — open the Polyforge app and
-connect to this host).

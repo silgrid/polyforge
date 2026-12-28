@@ -12,8 +12,8 @@ Never ask the owner to paste the file or a key into the conversation.
 Run `pf help extensions` and relay the output: one line per extension
 point (per-repo `AGENTS.md`, `docs/agents/` area notes, the
 `config.toml` sections for host, hubs and workspaces, custom workflow
-lanes). The documents it names on the right are in the Polyforge source
-repository, not on this host. Writing a lane is
+lanes), and the address of the documents it names, which are in the Polyforge
+source repository and not on this host. Writing a lane is
 `skills/lane-authoring/SKILL.md`, a repository's checks are
 `skills/project-onboarding/SKILL.md`; for the rest never state a shape from
 memory. The topic needs no

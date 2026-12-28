@@ -8,10 +8,6 @@ item view. A session that promised the owner a follow-up starts its own
 monitor under SKILL.md's follow-up rule (`Rules for you`, rule 4); that
 monitor calls `pf watch <wi> --once`, never a resident mode of this verb.
 
-A snapshot targets one Cell (one per AIHub profile): `--profile`, else
-`PF_PROFILE`, else the cwd's mapped Cell, else `default` — never chosen by
-you.
-
 ## Triggers
 
 - EN: how's it going / show progress / what step is it on / any events /
@@ -45,41 +41,35 @@ are none; `notes: unavailable (<reason>)` when its AIHub cannot answer, exit
 still 0). It carries no question: `pf run show <id>` does. `--json` is the
 daemon's raw watch snapshot, without the notes
 (`pf file note list <wi> --json` reads them), its events with their bodies: the
-reason of a park is in the `decision` event. The station projects the current
-step from the run ledger. Use `pf watch --bus` to follow topics; resume with
+reason of a park is in the `decision` event. Use `pf watch --bus` to follow topics; resume with
 `--since EPOCH:SEQ` or fetch a fresh snapshot if history is unavailable.
+A ticket's place in line for the landing lock is in `pf queue` and `pf file show`,
+not here.
 
-A ticket waiting for the server landing lock (polyforge#245 epic 3/3) adds
-one line after the status: `landing:    等待合入锁 #N — repo (branch)` with
-its 1-based `position` and the lock keys. A snapshot whose source is older
-than 15 s says `（陈旧）` and keeps its last position; a stale value with
-no key shows no landing line at all (never a fabricated `#?`). No readable
-snapshot says `锁状态不可用` and invents no position. The raw snapshot field
-is `landing_lock` (state waiting|none|stale|unavailable, observed_at,
-as_of, keys:[{repo, branch, position, since}]); a remote progress failure
-may answer `lock_only: true` with a controlled `progress_error`, shown as
-`progress:   不可用（<code>）`, and only this ticket's queue entries are
-shown — never the holder, a token or another ticket id.
+`pf --json watch --host` is the station's status: its version, `shutting_down`,
+`jobs` and `cells`; ready is not the same as having no jobs.
 
 `--artifact <relpath>` (with `--once`) prints one capsule file,
 `artifacts/<relpath>`, instead of the snapshot — from the local holder or
 through the signed relay of a remote one; for a work item that is not
 running it prints only the pointer.
 
-`--transcript` prints one step agent's conversation instead of the
-snapshot — its messages, its tool calls with their arguments and the
-tool results, in order — read from the work item's capsule on this
-machine (a running or a finished work item; none on another machine).
-It selects one step's round (`--step`, `--round`; default the latest
-dispatch's step and that step's latest round) or one dispatch
-(`--spawn N`, not with the other two); the answer's `dispatches` lists
-every dispatch (spawn, step, round, harness, `running`). Entries are
-numbered `seq`; a page is `--limit` entries (default 200) above
-`--after`, each text or tool input cut to `--max-chars` (default 4000)
-and marked `truncated`. A running step shows what its harness has
-written so far: repeat with `--after <next_after>` for what follows.
-`--json` is the daemon's answer. Quote what it shows as the agent's record, not as a decision:
-the snapshot (`--once`) stays the authority on the work item's state.
+`--transcript` prints one step agent's conversation instead of the snapshot —
+its messages, its tool calls with their arguments and the tool results, in
+order — read from the work item's capsule on this machine (a running or a
+finished work item; none on another machine, nor once `pf doctor
+--prune-capsules` slimmed the capsule). It selects one step's round (`--step`,
+`--round`; default the latest dispatch's step and that step's latest round) or
+one dispatch (`--spawn N`, not with the other two); the answer's `dispatches`
+lists every dispatch (spawn, step, round, harness, `running`). Entries are
+numbered `seq`; a page is `--limit` entries (default 200) above `--after` (at
+most 1000, 4 MiB of text), each text or tool input cut to `--max-chars`
+(default 4000, at most 65536) and marked `truncated`; `more` says whether
+another page exists. A dispatch whose transcript is not here is `missing`. A
+running step shows what its harness has written so far: repeat with `--after
+<next_after>` for what follows. `--json` is the daemon's answer. Quote what it
+shows as the agent's record, not as a decision: the snapshot (`--once`) stays
+the authority on the work item's state.
 
 ## What needs the human
 
@@ -121,11 +111,8 @@ checked.
 | Code | When | What to tell the user |
 |---|---|---|
 | `DAEMON-400` | Bad cursor; `--transcript` with `--spawn` beside `--step`/`--round`, or a value out of range | Fix the invocation. |
-| `DAEMON-400` `the working directory … is a workspace of N Cells …` | `<id> --once` or `<id> --transcript` in a shared directory (one directory several Cells map, each with its own projects) with a `wi_…` id (it names no project) or a slug whose project picks none of those Cells — local refusal, exit 1, nothing sent | Name the work item as `<project>#<seq>` (quoted); `--profile` only when the owner names the Cell — if the owner did not say which project or Cell, ask, never pick one yourself. |
-| `DAEMON-403` (`--transcript`) | Run from a step process tree | A step never reads transcripts through the daemon; the human's session (or the workstation) runs it. |
 | `CORE-404` (`--once`) `work item <id> is unknown or unreadable at aihub` | Neither aihub nor this machine knows the work item: no job, no capsule, no recorded event | Check the id. A work item this machine released because aihub no longer has it still answers its events (the last is `work_item_gone`, naming why) — but only by its `wi_…` id, since a `<project>#<seq>` no longer resolves. |
 | `CORE-404` (`--transcript`) | No capsule of the work item on this machine | The conversation is on the machine that ran it; say so — never guess its content. |
-| `dial unix …` | The station is not answering | Nothing is executing here — tell the owner to start the station (open the Polyforge app and connect to this host) and stop (or check `--socket`). |
 
 Progress is never a second authority: the step fields are a live direct read of
 the capsule's execution record; the events are news, not state.

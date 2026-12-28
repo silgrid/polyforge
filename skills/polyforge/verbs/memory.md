@@ -1,8 +1,6 @@
 # memory — show one stored memory (metadata + body), or redact one
 
-Data-plane verb: every call goes through the running daemon's /aihub
-proxy to the routed Cell's AIHub (the per-id
-memory faces). `show` is the read-the-body
+Data-plane verb. `show` is the read-the-body
 companion of `recall` (search returns metadata per hit; this verb fetches
 one memory's full body by id); `redact` soft-deletes one memory by id.
 
@@ -34,13 +32,11 @@ content, only `?format=content` returns the body.
 
 Human mode: a metadata header (id, type, title, author, writer,
 visibility, updated, content_len), a blank line, then the body. `author:`
-is the writer's display name (the stable owner id when the server
-predates the display-name join); `writer:` is the stamped writer kind
+is the writer's display name; `writer:` is the stamped writer kind
 with its valued details — e.g. `writer: step (attempt=1, model=pi:glm-5.3,
 step=build, work_item=wi_9)` or `writer: session (cell=default,
 machine=m-e2e)` — a detail whose value is null or empty is not listed
-at all, and `-` on a row written before the writer columns
-existed. The same header serves `pf step memory show` and a task agent's
+at all, and `-` when the row carries none. The same header serves `pf step memory show` and a task agent's
 `pf memory show` (the three faces share it). When the body exceeds the cap
 the output ends with exactly:
 
@@ -63,13 +59,7 @@ truncated regardless of `--max-bytes`:
 
 | Code | When | What to tell the user |
 |---|---|---|
-| `AUTH-401` | api key missing or invalid | Credential rejected — check the Cell's `api_key` in Settings › AIHub. |
 | `MEM-404` | Unknown or invisible memory id | No such memory (or it is not visible to you) — the id comes from a `recall` hit (`items[].id`). |
-| `DAEMON-400` `the working directory … is a workspace of N Cells …` | `show <id>` (a memory id names no project) in a shared directory (one directory several Cells map, each with its own projects) without `--profile` — local refusal, exit 1, nothing sent | Nothing was sent. Pass `--profile` with the Cell the owner names; if the owner did not say which Cell, ask — never pick a `--profile` yourself. |
-
-A local `pf: memory show: ...` line (exit 1, no typed code) means a local
-refusal before any wire call — a missing id, an unknown action, or an
-unknown flag (`memory show` deliberately has no `--project`).
 
 ## Redact
 
@@ -89,18 +79,9 @@ body verbatim, `{"id":"mem_…","status":"redacted"}`.
 | `MEM-404` | Unknown or invisible id, or a memory already redacted — the server answers all three alike | Nothing to redact (it may already be gone) — the id comes from a `recall` hit or a `remember` answer. |
 | `MEM-409` `memory is redacted` | Two redacts of the same memory at once: the later one lost the race | It is redacted — treat it as done, exactly like a success. |
 | `MEM-403` | You are neither the author nor an admin | Only its author (or an admin) can redact it; nothing changed. |
-| `CORE-403` `PROJECT_DEACTIVATED` | The memory's project is deactivated (read-only) | Restore the project first in project settings. |
-| `AUTH-401` | api key missing or invalid | Credential rejected — check the Cell's `api_key`. |
-| `DAEMON-400` `the working directory … is a workspace of N Cells …` | Shared directory without `--profile` (a memory id names no project) — local refusal, exit 1, nothing sent | Pass `--profile` with the Cell the owner names; never pick one yourself. |
 
-A local `pf: memory redact: expected exactly one memory id` (or a flag
-parse error — the action takes no flags) is exit 1 with nothing sent.
-
-Reach: a human session only. Inside a workflow step all of `pf memory` is
-refused `DAEMON-403` (a step reads with `pf step memory show` and has no
-redact); inside a task agent `pf memory show` works but `pf memory redact`
-is refused `DAEMON-403` before any request; the daemon's /aihub proxy
-refuses an agent process on its own.
+Only a human session redacts: a task agent has `pf memory show` alone, a step
+`pf step memory show`.
 
 ## Notes
 
@@ -110,10 +91,3 @@ refuses an agent process on its own.
   carries the full body in `content`.
 - A memory cannot be edited; to replace one, `pf remember` the new
   version and redact the old one.
-
-Transport: like every data-plane verb this one goes through the local daemon
-to the resolved Cell's AIHub connection (`--profile NAME` / `PF_PROFILE` /
-the cwd's mapped Cell / `default`); `--server`, `--api-key`, `PF_SERVER` and
-`PF_API_KEY` are refused, and with the station down it fails with
-`DAEMON-410` (tell the owner to start the station — open the Polyforge app and
-connect to this host).

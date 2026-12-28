@@ -123,11 +123,9 @@ list is empty).
 | `DAEMON-409` `… AIHub no longer holds this session claim …` | A session claim that was ended elsewhere; this host dropped it | Nothing to wrap here; read the work item with `pf file show <id>`. |
 | `CORE-*` passthrough (e.g. `CORE-403`, `CORE-409`) | AIHub refused the registration, or the close itself (the card then says 「关票失败：…」) | The typed Core verdict arrives verbatim — typically the session is no longer this daemon's to end; act per its detail. |
 | `DAEMON-500` (other) | The registration failed: `artifacts/wrap/wrap.json` cannot be read as it is, or AIHub did not answer; the run is not closed | Fix what the detail names and run it again. |
-| `dial unix …` | The station is not answering | Nothing is executing here — tell the owner to start the station (open the Polyforge app and connect to this host) (or check `--socket`). A work item with no bundle needs no daemon. |
 | `AUTH-403` | A close at AIHub, and you are not the work item's reporter, a project maintainer or an admin | Ask one of them to wrap it. |
 | `CORE-409` `OPEN_CHILDREN` | A close at AIHub of a parent with child tickets not yet terminal | Wrap or cancel the children first, then wrap the parent. |
 | `CORE-409` / `CORE-410` | A work item changed between the read and the close at AIHub: a bundle was bound to it, a parked one was claimed, or it became terminal | Check `pf file show <id>`: an execution ticket that is not parked is wrapped by its daemon; if terminal, there is nothing to do. |
-| `DAEMON-400` `the working directory … is a workspace of N Cells …` | In a shared directory (one directory several Cells map, each with its own projects), the argument is a `wi_…` id (it names no project) or a slug whose project picks none of those Cells — local refusal, exit 1, nothing sent | Nothing was wrapped. Name the work item as `<project>#<seq>`; `--profile` only when the owner names the Cell — if the owner did not say which project or Cell, ask, never pick one yourself. |
 
 A wrap is permanent for this work item: the CLI refuses any later submit
 of it up front (`terminal (done)`), and only a brand-new work item can

@@ -1,7 +1,7 @@
 {
-  "commit": "32bc6a8791011d7c8e247a9465523f2fbebb4cdb",
-  "describe": "v0.3.0-dev.20261226.1-282-g32bc6a879",
+  "commit": "97dd0299aaa24db04a90de5ffd2b00d2c5412a28",
+  "describe": "v0.3.0-dev.20261228.2-184-g97dd0299a",
   "pf_under_test": "this tree's pf",
-  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestHelpExtensionsIndexesTheExtendingSubsections",
-  "recorded_at": "2026-12-27T15:28:03.525Z"
+  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestPF233HelpFileNamesRedo,TestHelpExtensionsIndexesTheExtendingSubsections",
+  "recorded_at": "2026-12-28T07:47:27.318Z"
 }

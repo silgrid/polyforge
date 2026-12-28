@@ -120,10 +120,7 @@ this change hang on?** No answer → file one first (with a bundle) and route
 the work through it. Write operations happen only inside the daemon's
 claimed work-item worktree (the capsule) — a session that hand-executes
 bypasses every gate: no root-cause, no verification, no review, no delivery
-record (2026-10-20: a session hand-upgraded a library end-to-end — branch,
-tests, commit, push, PR — with no ticket until after the PR; the daemon had
-correctly refused the bundle-less ticket, and nothing loaded told the
-session not to).
+record.
 
 The one way the hands-on work happens in the session is the owner's own
 choice: 「不走工作流」, 「你直接改」, 「在会话里做这张票」. It skips the workflow, never the
@@ -133,7 +130,7 @@ ticket in this session" — ticket, `pf submit <id> --session`, the work, `pf wr
 
 The other exceptions are delivery mechanics, not execution: merging a
 ship-produced PR and resolving its conflicts in the workspace clone stays on
-session rule 6's named-WI path (ruling 2, 2026-10-10); execution work never
+session rule 6's named-WI path; execution work never
 takes that path.
 
 ## Failure branches

@@ -25,24 +25,29 @@ A whole test gate a session runs by hand goes through `pf ops exclusive`:
 run beside the tickets' tests it fails or slows down for no fault of the
 change. It may wait minutes before the command starts, so run it in the
 background; `pf ops status` says whom it waits for. Do not use it for
-ordinary tests: every ticket's tests on the host stand still meanwhile.
+ordinary tests: every ticket's tests on the host stand still meanwhile. The
+turn ends with the command, or at once if `pf` is killed; an interrupt reaches the
+command. A station restart forgets the turn, and the command runs on unprotected.
+A step uses `pf step run --exclusive` instead. `pf --json ops status` lists the
+commands under `test_gate: {held, waiting}`.
 
-A credential's value is the owner's to type: never put one on a command
-line, in a file you write, or in the conversation — tell the owner to run
-`pf ops envs credential set <env> <NAME>` themselves (it prompts without
-echo). A deploy refused for missing values names them; ask the owner for
-those values (variables) or to set them (credentials). Only a `personal`
-environment deploys by hand: a `shared` one deploys only from a workflow
-step that runs `pf step env deploy` (no built-in lane has one), a
-`production` one from neither.
+**Environments.** A repository declares them in `.polyforge/envs/<name>.json` on
+its default branch; `--project` names the project when the Cell maps several.
+`list` also shows a refused declaration's reasons and an address-shaped literal's
+warning, `show` the commands and the last run's log path. A deploy takes the
+default branch's head unless `--commit` names a sha or a branch, runs once per
+environment at a time, and with `--wi` appends its outcome to the work item
+(attrs `env_deploy`). One cut by a station stop reads `interrupted` and is not
+run again.
 
-The daemon is the station's engine: the host's own supervisor (on Linux) or the Mac app
-starts the station, restarts it when it exits and stops it — no `pf` verb and no
-session starts, stops or supervises it. An execution-plane verb answered
-`dial unix …` (or `DAEMON-410` naming an unreachable daemon) means the
-station is not answering: nothing is executing here. Tell the owner (the
-station needs starting — open the Polyforge app and connect to this host), run
-`pf doctor` for the cause, and stop — never route around it.
+A credential's value is the owner's to type: never put one on a command line,
+in a file you write, or in the conversation — tell the owner to run `pf ops
+envs credential set <env> <NAME>` themselves (it prompts without echo; an
+empty value removes it; `NAME=VALUE` is refused). A deploy refused for missing
+values names them; ask the owner for those values (variables) or to set them
+(credentials). Only a `personal` environment deploys by hand: a `shared` one
+deploys only from a workflow step that runs `pf step env deploy` (no built-in
+lane has one), a `production` one from neither.
 
 ## Recovery
 
@@ -68,7 +73,6 @@ new status with `pf file show <wi>` before attempting another submission.
 
 ## Failure branches
 
-- `DAEMON-410`: station unavailable. Run `pf doctor`; do not bypass it.
 - `DAEMON-404`: no matching declaration; check the project and environment.
 - `DAEMON-409`: missing values, unsuitable kind or operation already active.
   Report the refusal and wait for the owner. Never silently retry a deploy.

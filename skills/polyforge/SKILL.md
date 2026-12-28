@@ -21,20 +21,13 @@ Nothing else. The split between the target faces is fixed (the architecture's ro
   never accepts a server or key from request flags. `pf agent` and local
   `pf msg send --to agent:…`/`--member`, `reply`, `inbox --agent`, `status` and `done`
   go to the local station, which needs AIHub only for agents on other hosts; paired
-  devices keep human team messages only. Only `doctor` and
-  `version` ignore inherited server and key variables with a warning.
-  With the station down a data-plane verb fails explicitly (`DAEMON-410`) —
-  tell the owner to start the station (open the Polyforge app and connect to this host);
-  never route around it.
+  devices keep human team messages only.
 - **Execution-plane verbs** (`submit`, `task` (list/show/cancel), `watch`, `answer`,
   `pause`, `resume`, `wrap`, `override`, `ops`): semantically bound to this machine's local
   execution scene (one exception: `wrap` of a work item with no bundle,
   which no daemon ever holds, or of one parked on another host, is recorded by AIHub). The `pf` CLI talks to the **local daemon over its unix
   domain socket** (default `daemon.sock` in `$POLYFORGE_DATA_DIR`, else `~/.local/share/polyforge`); the daemon translates each
-  request to the service responsible for the ticket or session.
-  The daemon is the station's engine, and the host's own supervisor (on Linux) or the Mac app
-  keeps the station running:
-  no `pf` verb and no session starts, stops or supervises it.
+  request to the service responsible for the ticket or session. The daemon is the station's engine.
 - **Delivery** is not a verb — the workflow's own `publish` and `merge` steps (`verbs/ship.md`).
 
 Daemon mediation does not bypass any permission boundary: the request carries
@@ -241,9 +234,8 @@ Nine standing rules, binding on every polyforge session:
    data-plane interaction goes through the `pf` CLI; never issue a raw
    `curl` against the AIHub server (a direct call bypasses the CLI's auth
    handling, typed errors and request tracing; the daemon's local
-   unix-socket reads are a different, legitimate surface). If a surface
-   is unreachable — AIHub or the local daemon — report it and stop; never
-   route around it. `pf watch --host` is the first diagnostic.
+   unix-socket reads are a different, legitimate surface). `pf watch --host`
+   is the first diagnostic.
 2. **Memory-First.** Recall only when relevant — when the task plausibly
    has history worth knowing (a recurring failure, a prior decision, an
    established convention) run `pf recall` and show the hits as
@@ -253,7 +245,7 @@ Nine standing rules, binding on every polyforge session:
    files in a polyforge workspace. Keep memory and repo references
    separate: no memory ids in repo docs, no repo paths inside memories;
    attribute memories with the `--work-item` flag, never prose.
-   **Workspace layout (polyforge#177):** anything meant to be shared goes
+   **Workspace layout:** anything meant to be shared goes
    to aihub — a design into its work item's content while the work item
    is open (`pf file edit <wi> --content @f`), else a `doc.design`
    memory with `--work-item`; a review / decision sheet / audit into a
@@ -261,7 +253,7 @@ Nine standing rules, binding on every polyforge session:
    `experience.*` / `fact.*`. Locally a workspace holds only `.repo/`
    (clones), `capsules/` (daemon-managed), `.polyforge/`
    (polyforge-generated only) and `scratch/` — disposable output in
-   fixed categories (polyforge#121), no loose file at its top level:
+   fixed categories, no loose file at its top level:
    `scratch/raw/` for raw data (batch JSON, logs, downloaded archives,
    history exports), whoever writes it — one directory per run, named
    `<yyyy-mm-dd-hhmmss>-<source id>-<unique suffix>` (UTC), kept 3 days;
@@ -322,7 +314,7 @@ Nine standing rules, binding on every polyforge session:
    manual delivery, resolving a merge conflict — may write there, and before its first write
    you say which open ticket it hangs on; no ticket → file one first (`pf file create`).
    Fetch, pull and checking out an existing branch are not writes.
-7. **Execution work routes into the lifecycle (owner ruling 2026-10-20).** Owner-directed
+7. **Execution work routes into the lifecycle.** Owner-directed
    code work on a project repo — change it, upgrade a library, fix a bug — is execution
    work. Your whole action is routing it into the lifecycle: `pf file create --project P
    [--bundle <lane>]` (an execution ticket; without `--bundle` a passed plan review binds the
@@ -395,13 +387,7 @@ pf [global flags] <verb> [verb flags] [positional args]
 - **Global flags**: `--json`, before or after the verb; before it only, `--config PATH`,
   `--socket PATH`, `--user ID`, `--profile NAME` (the Cell — one per AIHub
   profile — a Cell-scoped command targets; else `PF_PROFILE`, else the
-  cwd's mapped Cell, else `default`; never inferred by you — in a
-  directory several Cells map, the cwd's Cell is the one mapping the
-  project the command names, so there always pass `--project` or a
-  `<project>#<seq>` slug (never a bare `wi_…` id); on the `DAEMON-400`
-  refusal `the working directory … is a workspace of N Cells …` nothing
-  was sent: ask the owner which project or Cell, never pick a
-  `--profile` yourself), and
+  cwd's mapped Cell, else `default`), and
   `--version` (print the build version and exit). Verb flags come after
   the verb word. `--server`/`--api-key` (and `PF_SERVER`/`PF_API_KEY`) are
   refused: change the connection in Settings › AIHub. The local `doctor`
@@ -425,32 +411,60 @@ pf [global flags] <verb> [verb flags] [positional args]
   transport failure — an unreachable AIHub server or daemon socket is a
   retryable client-side condition, same family as 4xx), 2 server-class
   failure (5xx), an unknown verb, and a flag error caught by the global or
-  the verb's own flag parse (`queue --bogus`). A sub-action's flag or
-  argument mistake (`file create --bogus`, a missing `--goal`, wrong
-  arity) prints a `pf:` line with no typed code and exits 1.
+  the verb's own flag parse (`queue --bogus`).
 - **Error code families** (a closed registry):
   `CORE-*` work-item/project/user business errors, `MEM-*` memory search,
   `AUTH-*` HTTP-boundary auth, `GIT-*` the git push-proxy surface
   (non-fast-forward, ref deletion, gitlink, blob size violations),
-  `DAEMON-*` the local daemon face. There is no `CAP-*` family (the
-  prefix exists only in the archived 00 allocation table).
-- A daemon-face failure to dial (`dial unix ...`) means the station is not
-  answering on this machine; it is not a typed verdict about any work item.
-  No verb starts it: tell the owner to start the station (open the Polyforge app and
-  connect to this host), suggest `pf doctor` (or check `--socket`), and stop.
-- A `DAEMON-403 ... belongs to the step process tree` answer on any
-  daemon-face verb that changes state (submit/claim, answer, pause,
-  wrap, ops) means the
-  caller is a step agent of that daemon: a step never drives the daemon.
-  Reads (status, watch snapshot) stay open. Do not retry; the human
-  session runs the verb.
+  `DAEMON-*` the local daemon face.
+
+### What every verb refuses the same way
+
+A fragment names one of these only where its verb differs. Nothing was sent
+or changed, save where a line says otherwise.
+
+- **The station is not running** — `dial unix …`, or `DAEMON-410` naming an
+  unreachable daemon; no verdict about any work item. Tell the owner to start
+  the station (open the Polyforge app and connect to this host), suggest
+  `pf doctor` (or check `--socket`), and stop. No `pf` verb and no session
+  starts, stops or supervises it; never route around it. `pf doctor`,
+  `pf version` and `pf help` work without it.
+- **That Cell's AIHub is unreachable** — `DAEMON-503` naming the Cell. Check its
+  `server` in Settings › AIHub and whether AIHub runs; other Cells keep serving.
+  A write may have arrived all the same: read the state before repeating it.
+- **The credential is refused** — `AUTH-401`. AIHub rejects the Cell's API key:
+  the owner replaces it in Settings › AIHub, never in the conversation.
+- **The directory belongs to several Cells** — `DAEMON-400` `the working
+  directory … is a workspace of N Cells …`. There the project a command names
+  picks the Cell, so pass `--project`, or name a work item `<project>#<seq>`,
+  never a bare `wi_…` id. A command that names no project (`pf memory`, every
+  chat verb of `pf msg` but `contacts`, `pf task show` / `cancel`, `pf queue
+  --readable`) needs `--profile`. **Never pick a connection yourself**: when
+  the owner did not say which project or Cell, ask. `pf queue` and `pf task
+  list` without a project, and `pf msg contacts`, cover every such Cell: the
+  table gains a CELL column, each `--json` row carries `cell`, and a Cell that
+  cannot be read fails the verb naming it.
+- **The Cell does not map the project** — on a Cell with a `[workspace]`
+  mapping, `pf file create`, `pf recall` and `pf remember` take only a project
+  it lists; the refusal names them (Settings › Workspaces binds another one).
+  A Cell with no mapping is unbound: any `--project` is sent and AIHub decides,
+  and a command without one is refused, never answered with an empty list.
+- **The project is deactivated** — `CORE-403` `PROJECT_DEACTIVATED`: its records
+  are read-only. A maintainer or an admin restores it in Settings › AIHub ›
+  Projects first.
+- **The caller is a step or a task agent** — `DAEMON-403`. A step reaches
+  neither the data-plane verbs nor anything that changes the daemon's state;
+  it has `pf step` and its own ticket's mail (`verbs/message.md`) instead. A
+  task has only its reads (`pf recall`, `pf memory show`, `pf watch <wi>
+  --once`). Do not retry: the human session runs the verb.
+- **`pf: <verb>: …` with no code**, exit 1: a mistake in the flags or arguments.
+  Read the line and fix the invocation.
 
 ## Session start
 
 Nothing runs when a session starts: the host's own supervisor (on Linux) or the Mac app
 keeps the station running, and the station links this skill into the host's
-harnesses (no hook, no extension). The model never starts, stops or
-supervises the station. Step agents never load
+harnesses (no hook, no extension). Step agents never load
 this skill: pi steps run against the daemon's own agent dir (no user
 packages), claude steps run with `--safe-mode`.
 

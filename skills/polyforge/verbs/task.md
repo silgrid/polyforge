@@ -61,7 +61,7 @@ deliverable.
 A ticket's plan review is such an errand too (`skills/ticket-talk/SKILL.md`,
 step 5): the sub-agent writes no ticket, and no task prepares one.
 
-- The task process carries its scratch directories (polyforge#121):
+- The task process carries its scratch directories:
   the daemon creates `scratch/tasks/<task id>/` and the task's own raw
   batch `scratch/raw/<yyyy-mm-dd-hhmmss>-<task id>-<unique suffix>/` before the
   dispatch and hands them both ways — `PF_SCRATCH_DIR` and
@@ -83,7 +83,8 @@ step 5): the sub-agent writes no ticket, and no task prepares one.
   `DAEMON-403` as a stop and route the code work into a ticket instead.
 - Trust equals a session agent's: there is no OS-level sandbox, so the task
   may read and write what the human's session may on the same filesystem and
-  network. Scope its prompt accordingly.
+  network, `config.toml` and its key included. The refusals guard against
+  accidents; they are no boundary. Scope its prompt accordingly.
 - Tool surface: a task gets the standard set (claude
   `Read,Glob,Grep,Bash,WebSearch,WebFetch`; pi `read,grep,find,ls,bash`).
 
@@ -94,36 +95,35 @@ step 5): the sub-agent writes no ticket, and no task prepares one.
   most 120 code points; empty for an empty prompt), `reporter` and
   `report_tail`, and never the full prompt or the full report — those stay
   on `pf task show`.
-  - In a shared directory (one several Cells map, each with its own
-    projects, polyforge#291; no `--profile` / `PF_PROFILE` naming one)
-    `list` covers every such Cell: the table is CELL, ID, PROJECT, STATE,
-    AGE and every `--json` task carries `cell`; a Cell's read failure fails
-    the verb naming it (`task list: Cell <name>: …`).
-  - `reporter` is the spawner's display name as a human member of the
-    task's project, else `machine`. Its trust is self-asserted: the id comes
-    from `PF_USER_ID` (else `config.toml` `user_id`), the same trust as a work
-    item's `origin.owner`, not an authenticated identity. It is a spawn-time
-    snapshot: a later rename or an aihub outage does not change it.
+  - `reporter` is `machine`: the station itself starts the tasks.
   - `report_tail` is the report's last non-empty line (at most 200 code
     points, `…` + the last 199 when longer), unmasked, `""` while running or
     for an empty report — never the error. Read the full report with
     `pf task show <id>`.
   - `candidate` is the attempt's `<harness>:<model>` string (absent before
     the first attempt starts), and a **running** task's row and its
-    `pf task show --json` document carry `context` (polyforge#230): `tokens`,
+    `pf task show --json` document carry `context`: `tokens`,
     `model`, `as_of` and, only when the harness reported that model's window,
     `window` and `percent`. It is the conversation's fill counted from the
     attempt's own stream with the same transcript fold the step lane's job
     `context` uses — not `tokens_consumed`, which is the cumulative fresh
     budget spend. The daemon clears it at the terminal transition, so a
-    finished task never carries it; the human `pf task show` text output does
-    not show it (a `--json` field only).
-- `show <id>` prints the budget usage and the report (its
-  `--json` also carries the full prompt); `cancel <id>` asks the daemon to
+    finished task never carries it. `max_duration_ns` and `wall_consumed_ns` are
+    integer nanoseconds; while a task runs the second is the time since its start.
+- `show <id>` prints the budget usage, each ended candidate (`stuck:` or
+  `failed:`, `attempts` in `--json`) and the report (its `--json` also carries
+  the full prompt); `cancel <id>` asks the daemon to
   stop a running task.
 - States: `running`, then exactly one of `completed`, `capped` (a budget was
   hit — the partial report is kept and marked truncated), `failed` (every
   candidate errored) or `interrupted` (`cancel` or a daemon restart).
+- Budgets, fixed: 40 minutes and 1000000 fresh tokens (uncached input, cache
+  writes and output; a cache read is not charged again), killed on crossing.
+- The candidates are `host.default_models`, in order; Antigravity cannot run a
+  task and is skipped. A rate limit or an unavailable upstream runs the same
+  candidate again after 1 s, then 2 s, then moves on; a stuck one or any other
+  failure moves on at once; the last candidate keeps backing off until the
+  budget ends (`capped`).
 - At most `max_tasks` tasks run per Host (`[host]`, default 2;
   every Cell's tasks share it). Tasks take no `max_jobs` slot.
 - Reports stay on this machine: the store keeps the newest 50 entries and the
@@ -144,17 +144,4 @@ answer or retry on your own.
 
 | Code / refusal | When | What to tell the owner |
 |---|---|---|
-| `DAEMON-400` `the working directory … is a workspace of N Cells …` | in a shared directory (one directory several Cells map, each with its own projects): `show <id>` / `cancel <id>` (a task id names no project) without `--profile` — local refusal, exit 1, nothing sent | Nothing was canceled. Take `--profile` with the Cell the owner names (`pf task list` shows each task's CELL there) — if the owner did not say which Cell, ask, never pick a `--profile` yourself. |
 | `DAEMON-409` `task is not running` / `DAEMON-404` `no such task` | cancel of an already-terminal or unknown task | Read `pf task show <id>` — it already ended (or check the id). |
-| `DAEMON-403` | a write verb from inside a task or a step (cancel, and inside a task every verb but its reads) | The caller is a task/step process: the human session runs the verb; code work routes into a ticket. |
-| `dial unix …` | the station is not answering | Nothing is running here — tell the owner to start the station (open the Polyforge app and connect to this host) and suggest `pf doctor` (or check the socket path). |
-
-A local `pf: task …` line (exit 1, no typed code) means a local refusal before
-any wire call — an unknown action, a missing id.
-
-## Notes
-
-- This fragment is for the interactive session, not a step or task agent:
-  `cancel` is a daemon write (refused there), and inside a task even
-  `list` / `show` are refused — a task reads memories and watch snapshots
-  only.

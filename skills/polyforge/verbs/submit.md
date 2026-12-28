@@ -29,7 +29,9 @@ first (`pf file review`, below). A `parked` one is continued with
 Submitting counts as the owner's confirmation: run it only when the owner
 has said to run this ticket (`skills/ticket-talk/SKILL.md`, step 6). Add
 `--approve` only to a ticket that needs approval — one a session or the
-butler filed; it is refused when the caller is not a maintainer.
+butler filed; it is refused when the caller is not a maintainer or an admin.
+The page's 「确认并开跑」 is the same operation. A ticket that already ran is past
+the checks below.
 
 `--adopt-capsule` continues an exported capsule chain as this registration
 ticket — the section "Adopting an exported capsule chain" below; without it
@@ -68,8 +70,7 @@ declines → no `pf submit` (nothing is submitted on the owner's behalf).
 When the ticket's goal or content restates a repo's current state, sync that clone
 before submitting: SKILL.md session rule 8.
 
-A ticket bound to a lane that is no longer installed (the four lanes `develop`
-superseded were removed) is refused at submit and at claim (the
+A ticket bound to a lane this host does not have is refused at submit and at claim (the
 installed bundle is missing; the work item stays where it was):
 re-bind it while it is in preparation and never claimed (`pf file edit <id> --bundle develop`),
 or cancel it. New development work is filed on `develop` (`verbs/file.md`).
@@ -137,8 +138,11 @@ pf file review <id> --skip '<the owner's words>'  # the owner said: no review
 - **`--skip`** runs the same checks and writes 「免审查（<date>，<who>）：<the
   owner's words>」: only on the owner's explicit say-so, quoting them.
 - It takes a `draft`, `needs_owner` or unclaimed `ready` ticket, never a version
-  ticket. `pf file analysis confirm <id> [--approve]` readies a waiting ticket
-  without submitting it, for an owner who wants to run it later.
+  ticket, and refuses a step, a task and a butler. `pf file edit --content`
+  replaces the whole body, the `## 方案审查` section too.
+  `pf file analysis confirm <id> [--approve]` readies a waiting ticket
+  without submitting it, for an owner who wants to run it later. Only the
+  ticket's reporter, a maintainer or an admin moves it on from `needs_owner`.
 - **The `## 分析` section's fixed format, defined here and here only** (the
   filing and execute-intent fragments reference it). The session writes it
   from what it read; each item is its own subsection headed `### <n>. <标题>`.
@@ -229,13 +233,11 @@ came back on the spot or at a later claim.
 | `CORE-4xx` (other) | aihub refused the claim for another reason, e.g. `NOT_CLAIMABLE` / `ALREADY_HELD`, or with `--session` another ticket's hold (`CLAIM_HELD`) (exit 1; `<slug> was not submitted — aihub refused the claim; nothing stays queued: <aihub's detail>`) | Nothing was submitted or kept queued; relay aihub's reason. Another session holding it: see the recovery section below. |
 | `CORE-403` `PROJECT_DEACTIVATED` | aihub refused the claim: the work item's project is deactivated (read-only on the server) | Nothing was submitted or kept queued; the refusal names the project and the restore command (Settings › AIHub › Projects, a maintainer or an admin). Restore first, then submit again. |
 | `DAEMON-400` | Malformed request body | Fix the invocation. |
-| `DAEMON-400` `the working directory … is a workspace of N Cells …` | In a shared directory (one directory several Cells map, each with its own projects), the argument is a `wi_…` id (it names no project) or a slug whose project picks none of those Cells — local refusal, exit 1, nothing sent | Nothing was submitted. Name the work item as `<project>#<seq>`; `--profile` only when the owner names the Cell — if the owner did not say which project or Cell, ask, never pick one yourself. |
 | `DAEMON-412` | The work item's project is not in the `[workspace]` mapping of this machine (refused before any capsule or claim state exists) | Add the project to a `[workspace."<path>"]` section; `pf doctor` checks the mapping. |
 | `DAEMON-403` (`--adopt-capsule`) | Run inside a workflow step or a task | Adopting a chain is the owner's move: run it from the owner's session. |
 | `DAEMON-409` `ADOPT_NOT_IN_PREPARATION` / `ADOPT_LANE_MISMATCH` / `ADOPT_LANE_UNFIT` (`--adopt-capsule`) | The ticket is not an unclaimed registration ticket in preparation; it is bound to another lane than the chain's; or this machine's lane cannot continue the chain (exit 1, nothing changed). `ADOPT_LANE_MISMATCH` at the claim instead: re-bound since the staging — the ticket ends parked, nothing published | See "Adopting an exported capsule chain": keep it a registration ticket; never re-bind the lane to force it. |
 | `DAEMON-409` `ADOPT_CHAIN_NOT_EMPTY` (`--adopt-capsule`) | At the claim: the ticket's AIHub chain holds other history (the ticket ends parked; nothing overwritten) | Tell the owner; `pf cancel <id>` and adopt into a new registration ticket. |
 | `DAEMON-516` | (surfaces as a `submit_rejected` event) re-claim clone refusal: the capsule clone failed for a work item with published progress, so a local init that would restart at step 1 is refused | Fix aihub reachability / credentials, then `pf answer <id>`. |
-| `dial unix …` | The station is not answering on this machine | Nothing was submitted — tell the owner to start the station (open the Polyforge app and connect to this host) (or check `--socket` / `PF_DAEMON_SOCKET`). |
 
 ## Adopting an exported capsule chain (`--adopt-capsule`)
 
@@ -259,8 +261,8 @@ pf submit <new-id> --adopt-capsule <path>/chain.bundle
   the owner's session, never from a step (refused `DAEMON-403`).
 - Success adds one line before the usual answer, exactly
   `adopted capsule <head12> of <source_work_item> into <slug>: lane <lane>, resumes at step <current_step>[, done: <steps>][, task repos: <repos>][, uncommitted work: <repos>]` (each bracketed part only when non-empty;
-  `resumes at the first step` when the chain carries no execution record).
-  Relay it with the placement line. `--json` adds an `adopt` object (`lane`,
+  `resumes at the first step` when the chain carries no execution record);
+  the ticket's events keep `capsule_adopted`. Relay it with the placement line. `--json` adds an `adopt` object (`lane`,
   `head`, `current_step`, `steps_done`, `task_refs`, `wip_refs`,
   `lane_bound`, …).
 - `DAEMON-409` `ADOPT_LANE_UNFIT` (the installed lane cannot continue the
@@ -275,6 +277,10 @@ pf submit <new-id> --adopt-capsule <path>/chain.bundle
   already has other history; it is never overwritten and the ticket is
   parked — tell the owner; the way out is `pf cancel <new-id>` and adopting
   into another new registration ticket.
+- The ticket's project must list every repo the chain records, else the claim
+  refuses `DAEMON-507` and the ticket ends parked. A claim cut half-way finishes
+  the adoption the next time; one whose publish failed ends parked, and
+  `pf answer <id>` retries it.
 - A ticket canceled before any claim took its chain leaves the staged copy
   in the daemon's data dir; `pf doctor --prune-capsules` removes it once the
   ticket is terminal past the retention (the doctor's `capsule retention` row).
@@ -303,7 +309,7 @@ host starts it by itself:
 - bound to a lane and never claimed: `pf file edit <id> --bundle session` (the
   same edit with a lane's name hands it back to a workflow);
 - no workflow yet, or claimed before: leave it. The claim writes `session` into
-  an empty field and keeps a lane's name.
+  an empty field and keeps a lane's name. No custom lane may be named `session`.
 
 ```
 pf submit <id> --session

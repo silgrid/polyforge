@@ -11,7 +11,8 @@
 pf answer <id> --text "<owner's words>"
 ```
 
-Read `pf watch <id> --once` first. If the intended question or ticket is
+Only a person's session answers: a step and a ticket butler are refused
+`DAEMON-403`. Read `pf watch <id> --once` first. If the intended question or ticket is
 ambiguous, ask. Relay the owner's exact words, never an inferred approval.
 The station records a formal owner answer for the active step and its
 dispatch, or sends it to the ticket butler when no step is running. An
