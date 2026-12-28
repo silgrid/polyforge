@@ -67,7 +67,7 @@
 .team-messages-slide { flex: 1; min-height: 20px; display: flex; flex-direction: column; }
 .team-messages-stream { flex: 1; min-height: 0; padding: 18px 12px 10px; overflow: auto; overscroll-behavior: contain; }
 .team-messages-stream > ol { display: flex; flex-direction: column; gap: 14px; margin: 0; padding: 0; list-style: none; }
-.team-messages-bubble { position: relative; align-self: flex-start; max-width: 92%; min-width: 0; padding: 8px 12px; border-radius: var(--r16); background: var(--sub); overflow-wrap: anywhere; }
+.team-messages-bubble { position: relative; align-self: flex-start; max-width: 92%; min-width: 0; padding: 8px 12px; border-radius: var(--r20); background: var(--sub); overflow-wrap: anywhere; }
 .team-messages-bubble[data-mine='true'] { align-self: flex-end; background: var(--blue-bg); }
 .team-messages-meta, .team-messages-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0 7px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .team-messages-meta { margin-bottom: 5px; color: var(--muted); }

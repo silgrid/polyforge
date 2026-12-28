@@ -2635,7 +2635,7 @@ test('Markdown: 引用 and @AI are out of sight until the pointer or the keyboar
     const css = getComputedStyle(node), box = node.getBoundingClientRect();
     const first = node.firstElementChild!.getBoundingClientRect(), text = node.querySelector('.session-markdown')!.getBoundingClientRect();
     return { frame: css.borderTopWidth, corner: css.borderRadius, over: Math.round(first.top - box.top), under: Math.round(box.bottom - text.bottom) };
-  })).toEqual({ frame: '0px', corner: '16px', over: 8, under: 8 });
+  })).toEqual({ frame: '0px', corner: '20px', over: 8, under: 8 });
   await last.hover();
   await expect(both).toHaveCSS('opacity', '1');
   for (const button of [quote, ask]) await expect(button).toHaveCSS('opacity', '1');
