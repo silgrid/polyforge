@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/main/index.ts, apps/desktop/src/main/remote-auth.ts, apps/desktop/src/shared/native-remote.ts
+// carries: apps/desktop/src/main/index.ts, apps/desktop/src/main/remote-auth.ts, apps/desktop/src/main/native-remote.ts
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { stripTypeScriptTypes } from 'node:module';
@@ -9,7 +9,8 @@ import { X509Certificate } from 'node:crypto';
 import { netCall } from '../src/main/remote-auth.ts';
 import { classifyVersionAnswer } from '../src/main/offline-reason.ts';
 import type { NativeDesktop } from '../src/main/remote-install-native.ts';
-import { NativeClientError, NativeRemote, type NativeDeps } from '../src/shared/native-remote.ts';
+import { NativeClientError, NativeRemote } from '../src/main/native-remote.ts';
+import type { NativeDeps } from '../src/shared/native-remote.ts';
 import { mainFunction, mainSource } from './main-source.ts';
 import { selfSigned } from './self-signed.ts';
 

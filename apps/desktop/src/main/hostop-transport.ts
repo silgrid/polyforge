@@ -5,7 +5,7 @@ import {
   type HostOpEvent, type HostOpSource, type HostOpState, type HostOpTerminalEvent,
 } from '@polyforge/host';
 import { checkHostOpId, hostOpPath, isHostVersion } from './hostop-paths.ts';
-import { NativeClientError } from '../shared/native-remote.ts';
+import { NativeClientError } from './native-remote.ts';
 
 // Only main-process administrators with an already trusted SSH login can reach this transport.
 export type ExecResult = { code: number; stdout: string; stderr: string };

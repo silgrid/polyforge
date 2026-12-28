@@ -1,4 +1,4 @@
-import { NativeClientError } from '../shared/native-remote.ts';
+import { NativeClientError } from './native-remote.ts';
 import type { NativeAdoptedOp, NativeRequestTarget, NativeRequestAction } from '../shared/native-remote.ts';
 import type { HostOpState } from '@polyforge/host';
 import { buildHostOpArgv } from './hostop-transport.ts';

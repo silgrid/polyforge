@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { lstat } from 'node:fs/promises';
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { readHostConfig, readSupervisor } from './hostop/layout.ts';
 import { isHostOpOwnerAlive, type HostOpOwner } from './hostop/platform.ts';
 import { tailscaleCliPath, tailscaleHealth, tailscaleSocket, type TailscaleHealth } from './tailscale-node.ts';
 
@@ -28,27 +28,6 @@ const command: Command = (file, args, signal) => new Promise(resolve => {
 const unknownUnit: UnitHealth = { active: 'unknown', enabled: null };
 const inactiveUnit: UnitHealth = { active: 'inactive', enabled: null };
 
-type SupervisorRecord = HostOpOwner & { services: Record<string, { pid: number; pidStart: string }> };
-const validPid = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
-
-/** A malformed or unreadable file reads as absent. */
-function readSupervisor(state: string): SupervisorRecord | undefined {
-  let raw: unknown;
-  try { raw = JSON.parse(readFileSync(join(state, 'host', 'supervisor.json'), 'utf8')); } catch { return undefined; }
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
-  const record = raw as Record<string, unknown>;
-  if (record.v !== 1 || !validPid(record.pid) || typeof record.pidStart !== 'string' || typeof record.bootId !== 'string') return undefined;
-  if (!record.services || typeof record.services !== 'object' || Array.isArray(record.services)) return undefined;
-  const services: SupervisorRecord['services'] = {};
-  for (const [name, value] of Object.entries(record.services as Record<string, unknown>)) {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
-    const entry = value as Record<string, unknown>;
-    if (!validPid(entry.pid) || typeof entry.pidStart !== 'string') return undefined;
-    services[name] = { pid: entry.pid, pidStart: entry.pidStart };
-  }
-  return { pid: record.pid, pidStart: record.pidStart, bootId: record.bootId, services };
-}
-
 function alive(owner: HostOpOwner): boolean {
   try { return isHostOpOwnerAlive(owner); } catch { return false; }
 }
@@ -65,7 +44,7 @@ async function marker(state: string, name: 'hold' | 'host-op.json'): Promise<boo
 export async function nativeLinuxHealth(state: string, _port: number, _installRoot: string, _signal: AbortSignal, _run?: Command): Promise<{
   services: NativeServices;
 }> {
-  const record = readSupervisor(state);
+  const record = readSupervisor(join(state, 'host'));
   const service = (name: 'aihub' | 'station'): UnitHealth => {
     if (!record) return unknownUnit;
     const entry = record.services[name];
@@ -87,8 +66,7 @@ export type NativeTailscaleOptions = { state: string; installRoot: string; comma
  */
 export async function nativeTailscaleHealth(options: NativeTailscaleOptions, signal: AbortSignal): Promise<TailscaleHealth | undefined> {
   const run = options.command ?? command;
-  let host: { port?: unknown; tailscaleEnabled?: unknown } = {};
-  try { host = JSON.parse(readFileSync(join(options.state, 'host/host.json'), 'utf8')); } catch { /* no host.json yet: on by default */ }
+  const host = readHostConfig(join(options.state, 'host'));
   if (host?.tailscaleEnabled === false) return undefined;
   const port = typeof host?.port === 'number' && Number.isInteger(host.port) ? host.port : 30143;
   const cli = async (args: readonly string[], _timeoutMs?: number) => {

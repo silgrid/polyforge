@@ -1,14 +1,14 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, closeSync, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readlinkSync, rmSync, writeSync } from 'node:fs';
+import { chmodSync, closeSync, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, rmSync, writeSync } from 'node:fs';
 import { connect } from 'node:net';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { releaseVersion } from '@polyforge/contract';
 import { write as writeAtomic } from '@polyforge/kernel';
 import {
-  SERVICE_START_MARKER_RE, isHostOpOwnerAlive, openHostLog, processOwner, probeHubAt, rotateHostLogWhileRunning,
-  superviseHost, type HostOpOwner, type HostStartResult, type HostStatus, type ServiceCommand, type ServiceRecord,
-  type ServiceSpec,
+  SERVICE_START_MARKER_RE, hostConfigPath, isHostOpOwnerAlive, openHostLog, processOwner, probeHubAt, readCurrentRelease,
+  readHostConfig, readSupervisor, rotateHostLogWhileRunning, superviseHost, supervisorPath, type HostOpOwner,
+  type HostStartResult, type HostStatus, type ServiceCommand, type ServiceRecord, type ServiceSpec, type SupervisorRecord,
 } from '@polyforge/host';
 import { OpError } from './operations.ts';
 import { readHostOp } from './state.ts';
@@ -18,7 +18,6 @@ export const versionName = (s: string) => s.length <= 64 && releaseVersion.test(
 const STATION_STOP_MS = 95_000, AIHUB_STOP_MS = 20_000, START_TIMEOUT_MS = 120_000, SUPERVISOR_STOP_MS = 120_000;
 const PORT_STOP_MS = 10_000, LAUNCH_WAIT_MS = 10_000;
 export type HostPaths = { install: string; state: string; entry: string };
-export type SupervisorRecord = HostOpOwner & { v: 1; startedAt: string; version: string; services: Record<string, ServiceRecord> };
 export interface SupervisedServices {
   lang: string;
   start(port: number): Promise<void>; stop(port: number): Promise<void>;
@@ -31,13 +30,6 @@ export type SupervisorDeps = {
   stopTimeouts?: Partial<{ station: number; aihub: number; supervisor: number; ports: number }>;
   startTimeoutMs?: number; launchWaitMs?: number;
 };
-const object = (value: unknown): Record<string, unknown> | undefined =>
-  value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
-const validPid = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
-const validService = (value: unknown): value is ServiceRecord => {
-  const record = object(value);
-  return !!record && validPid(record.pid) && typeof record.pidStart === 'string' && typeof record.startedAt === 'string';
-};
 const safeAlive = (alive: (owner: HostOpOwner) => boolean, owner: HostOpOwner): boolean => {
   try { return alive(owner); } catch { return false; }
 };
@@ -48,24 +40,8 @@ function pathExists(path: string): boolean {
 }
 const regularFile = (path: string): boolean => { try { return lstatSync(path).isFile(); } catch { return false; } };
 export function readCurrentVersion(install: string): string | undefined {
-  try {
-    const target = readlinkSync(join(install, 'current'));
-    const version = target.slice('releases/'.length);
-    return target === `releases/${version}` && versionName(version) ? version : undefined;
-  } catch { return undefined; }
-}
-export function readSupervisor(hostDir: string): SupervisorRecord | undefined {
-  let raw: unknown;
-  try { raw = JSON.parse(readFileSync(join(hostDir, 'supervisor.json'), 'utf8')); } catch { return undefined; }
-  const record = object(raw);
-  if (!record || record.v !== 1 || !validPid(record.pid) || typeof record.pidStart !== 'string' ||
-      typeof record.bootId !== 'string' || typeof record.startedAt !== 'string' || typeof record.version !== 'string') return undefined;
-  const services: Record<string, ServiceRecord> = {};
-  for (const [name, value] of Object.entries(object(record.services) ?? {})) {
-    if (!validService(value)) return undefined;
-    services[name] = value;
-  }
-  return { v: 1, pid: record.pid, pidStart: record.pidStart, bootId: record.bootId, startedAt: record.startedAt, version: record.version, services };
+  const version = readCurrentRelease(install);
+  return version !== undefined && versionName(version) ? version : undefined;
 }
 export function liveSupervisor(hostDir: string): SupervisorRecord | undefined {
   const record = readSupervisor(hostDir);
@@ -85,11 +61,9 @@ function readEnvFile(path: string): Record<string, string> {
 }
 export function readHostSettings(state: string): { port: number; aihubPort: number } {
   let port = 30141, aihubPort = 8420;
-  try {
-    const config = object(JSON.parse(readFileSync(join(state, 'host', 'host.json'), 'utf8')));
-    if (config && Number.isInteger(config.port) && config.port! >= 1 && config.port! <= 65535) port = config.port as number;
-    if (config && Number.isInteger(config.aihubPort) && config.aihubPort! >= 1 && config.aihubPort! <= 65535) aihubPort = config.aihubPort as number;
-  } catch { /* defaults apply until a host configuration exists */ }
+  const config = readHostConfig(join(state, 'host'));
+  if (config && Number.isInteger(config.port) && config.port! >= 1 && config.port! <= 65535) port = config.port as number;
+  if (config && Number.isInteger(config.aihubPort) && config.aihubPort! >= 1 && config.aihubPort! <= 65535) aihubPort = config.aihubPort as number;
   return { port, aihubPort };
 }
 export function logTail(hostDir: string, name: 'supervisor' | 'station' | 'aihub'): string {
@@ -248,7 +222,7 @@ export async function supervise(account: Account, paths: HostPaths, deps: Superv
     startedAt: new Date().toISOString(), version, services: previous?.services ?? {} };
   const save = (services: Record<string, ServiceRecord>) => {
     record.services = services;
-    writeAtomic(join(hostDir, 'supervisor.json'), Buffer.from(`${JSON.stringify(record)}\n`, 'utf8'), 0o600);
+    writeAtomic(supervisorPath(hostDir), Buffer.from(`${JSON.stringify(record)}\n`, 'utf8'), 0o600);
   };
   save(record.services);
   await stopStaleServices(previous, deps, {
@@ -284,7 +258,7 @@ function readHostOpStatus(hostDir: string) {
 export type StatusDeps = { probePort?(port: number): Promise<boolean> };
 export async function hostStatus(account: Account, paths: HostPaths, deps: StatusDeps = {}): Promise<HostStatus> {
   const hostDir = join(paths.state, 'host'), current = readCurrentVersion(paths.install) ?? null;
-  const installed = current !== null && regularFile(join(hostDir, 'host.json'));
+  const installed = current !== null && regularFile(hostConfigPath(hostDir));
   const record = readSupervisor(hostDir), live = record && safeAlive(isHostOpOwnerAlive, record) ? record : undefined;
   const service = (name: 'aihub' | 'station') => {
     const entry = record?.services[name];
@@ -309,7 +283,7 @@ export async function startHost(account: Account, paths: HostPaths, deps: Superv
   if (liveSupervisor(hostDir)) return { started: false, reason: 'already-running' };
   if (regularFile(join(hostDir, 'hold'))) return { started: false, reason: 'hold' };
   if (pathExists(join(hostDir, 'host-op.json'))) return { started: false, reason: 'operation' };
-  if (readCurrentVersion(paths.install) === undefined || !regularFile(join(hostDir, 'host.json'))) return { started: false, reason: 'not-installed' };
+  if (readCurrentVersion(paths.install) === undefined || !regularFile(hostConfigPath(hostDir))) return { started: false, reason: 'not-installed' };
   (deps.launch ?? launchSupervisor)(account, paths);
   const live = await waitFor(() => Promise.resolve(!!liveSupervisor(hostDir)), deps.launchWaitMs ?? LAUNCH_WAIT_MS, deps, 100);
   return live ? { started: true } : { started: false, reason: 'launch-failed' };

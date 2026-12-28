@@ -2,7 +2,8 @@ import { posix } from 'node:path';
 import { hostOpPath, isHostVersion } from './hostop-paths.ts';
 import { isHostOpSource } from '@polyforge/host';
 import type { HostOpTransport } from './hostop-transport.ts';
-import { NativeClientError, type NativeHostErrorCode } from '../shared/native-remote.ts';
+import { NativeClientError } from './native-remote.ts';
+import type { NativeHostErrorCode } from '../shared/native-remote.ts';
 
 // The digest is from a channel envelope the main process verified.
 export type HostOpArtifact = {

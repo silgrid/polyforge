@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import type { HostOpKind } from '@polyforge/host';
 import { runAihubOp } from './aihub.ts';
@@ -8,7 +8,7 @@ import { accountPaths, command, hostPlatform, nssAccount, versionName } from './
 import { OpError, runLifecycle } from './operations.ts';
 import { runReaddressOp } from './readdress.ts';
 import { claimHostOp, readHostOp, requestHostOp, type HostOpRun } from './state.ts';
-import { hostStatus, startHost, supervise } from './supervisor.ts';
+import { hostStatus, readCurrentVersion, startHost, supervise } from './supervisor.ts';
 import { runUninstall } from './uninstall.ts';
 import { uninstallPlatform } from './uninstall-linux.ts';
 
@@ -31,14 +31,8 @@ async function main(argv: string[]) {
     if (!versionName(v) || cmd[0] !== join(release(v), 'runtime/bin/node') || cmd[1] !== join(release(v), 'hostop/hostop.mjs')) throw new OpError('hostop-use-versioned-bundle');
   };
   const resolvePath = (path: string) => { try { return realpathSync(path); } catch { return path; } };
-  const currentVersion = () => {
-    try {
-      const target = readlinkSync(join(paths.install, 'current')), v = target.slice('releases/'.length);
-      return target === `releases/${v}` && versionName(v) ? v : undefined;
-    } catch { return undefined; }
-  };
   const validateCurrentEntry = () => {
-    const v = currentVersion();
+    const v = readCurrentVersion(paths.install);
     const node = join(paths.install, 'current/runtime/bin/node'), script = join(paths.install, 'current/hostop/hostop.mjs');
     if (!v || (cmd[0] !== node && cmd[0] !== join(release(v), 'runtime/bin/node')) || cmd[1] !== script ||
         resolvePath(cmd[1]) !== join(release(v), 'hostop/hostop.mjs')) throw new OpError('hostop-use-versioned-bundle');

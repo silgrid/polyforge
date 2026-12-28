@@ -32,6 +32,13 @@ type OpenedHost = { origin: string; version: string; cert?: { fingerprint256: st
 const endedBadly = (progress: NativeProgress | null) => ['rolled-back', 'failed'].includes(outcomeOf(progress) ?? '');
 const stale = (error: unknown) => error instanceof Error && (error as Error & { stale?: boolean }).stale === true;
 
+/** The check's reply, and its rows as they arrive. */
+type CheckState = { check?: NativePreflight; checkRows: CheckRow[]; streamMode?: NativeCheckMode;
+  checkStreaming: boolean; checkFailed: boolean };
+const noCheck: CheckState = { checkRows: [], checkStreaming: false, checkFailed: false };
+type PrepareState = { preparing: boolean; prepareRows: PrepareRow[] };
+const noPrepare: PrepareState = { preparing: false, prepareRows: [] };
+
 export type WizardStage = 'login' | 'connecting' | 'connected';
 
 export type NativeRemoteDialogProps = {
@@ -50,18 +57,15 @@ export type NativeRemoteDialogProps = {
 
 export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoCloseOnOpen, onManage, onStage, onClose }: NativeRemoteDialogProps) {
   const [savedId] = useState(initialSavedId);
-  const [check, setCheck] = useState<NativePreflight>();
-  const [checkRows, setCheckRows] = useState<CheckRow[]>([]);
-  const [streamMode, setStreamMode] = useState<NativeCheckMode>();
-  const [checkStreaming, setCheckStreaming] = useState(false);
-  const [checkFailed, setCheckFailed] = useState(false);
+  const [checkState, setCheckState] = useState(noCheck);
+  const { check, checkRows, streamMode, checkStreaming, checkFailed } = checkState;
   const [address, setAddress] = useState('');
   const [pagePort, setPagePort] = useState('');
   const [checkedPort, setCheckedPort] = useState<number | undefined>();
   const [candidate, setCandidate] = useState('');
   const [name, setName] = useState('');
-  const [preparing, setPreparing] = useState(false);
-  const [prepareRows, setPrepareRows] = useState<PrepareRow[]>([]);
+  const [prepareState, setPrepareState] = useState(noPrepare);
+  const { preparing, prepareRows } = prepareState;
   const [stationLog, setStationLog] = useState<string>();
   const [logOpen, setLogOpen] = useState(false);
   const [startingHost, setStartingHost] = useState(false);
@@ -93,6 +97,19 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
     background: work => background('auto', work),
     adopt: { resumed: () => { ownOp.current.started = true; }, seen: adopt },
   });
+
+  const updateCheck = (patch: Partial<CheckState>) => setCheckState(current => ({ ...current, ...patch }));
+  const stopPreparing = () => setPrepareState(current => ({ ...current, preparing: false }));
+
+  function clearCheck() {
+    checkRef.current = undefined; modeRef.current = undefined;
+    setCheckState(noCheck);
+  }
+
+  function clearPrepare() {
+    prepareActive.current = false; prepareStarted.current = false;
+    setPrepareState(noPrepare);
+  }
 
   /** Pending bar state and busy are set synchronously in the click handler. */
   function act(key: string, label: string, kind: WizardPending | undefined, work: () => Promise<void>) {
@@ -133,18 +150,18 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
       if (event.kind === 'prepare') {
         if (!prepareActive.current) return;
         prepareStarted.current = true;
-        setPreparing(true);
-        setPrepareRows(rows => applyPrepareEvent(rows, event));
+        setPrepareState(current => ({ preparing: true, prepareRows: applyPrepareEvent(current.prepareRows, event) }));
         return;
       }
       if (event.kind === 'starting-host') { if (opening.current) setStartingHost(true); return; }
       if (event.run !== runRef.current) return;
       if (event.kind === 'start') {
-        modeRef.current = event.mode; setStreamMode(event.mode); setCheckRows(checkRowsStart(event.ids));
-        setCheckStreaming(true); setCheckFailed(false); return;
+        modeRef.current = event.mode;
+        updateCheck({ streamMode: event.mode, checkRows: checkRowsStart(event.ids), checkStreaming: true, checkFailed: false });
+        return;
       }
       const mode = modeRef.current;
-      if (mode) setCheckRows(rows => checkRowsItem(rows, mode, event));
+      if (mode) setCheckState(current => ({ ...current, checkRows: checkRowsItem(current.checkRows, mode, event) }));
     });
     return stop;
   }, [bridge]);
@@ -166,10 +183,8 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
     if (reply.check) {
       const next = reply.check;
       checkRef.current = next;
-      setCheck(next);
       modeRef.current = next.mode;
-      setCheckRows(checkRowsAlign(next.checks));
-      setCheckFailed(false);
+      updateCheck({ check: next, checkRows: checkRowsAlign(next.checks), checkFailed: false });
       setCandidate(current => next.versions.some(item => item.version === current && !item.incompatible) ? current
         : next.versions.find(item => !item.incompatible)?.version ?? '');
       if (next.port !== undefined) { setPagePort(String(next.port)); setCheckedPort(next.port); }
@@ -179,11 +194,11 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
       }
       follow();
     }
-    if (reply.progress !== undefined) setPreparing(false);
+    if (reply.progress !== undefined) stopPreparing();
     if (reply.progress?.status === 'expired') ownOp.current = { started: false };
     if (reply.opened) {
       setOpened(reply.opened);
-      setPreparing(false);
+      stopPreparing();
       setAuto(false);
       if (autoCloseOnOpen) setTimeout(onClose, 0);
     }
@@ -197,12 +212,13 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
     const run = newAttemptId();
     runRef.current = run;
     if (options.reset) {
-      checkRef.current = undefined; setCheck(undefined); setError(''); action.clearError(); setNotice('');
-      prepareActive.current = false; prepareStarted.current = false; opening.current = false; retryAction.current = undefined;
-      setPreparing(false); setPrepareRows([]);
-      setCheckFailed(false); setCheckStreaming(true);
-      setCheckRows(rows => rows.map(row => ({ id: row.id, state: 'checking' })));
-      if (!options.keepMode) { modeRef.current = undefined; setStreamMode(undefined); }
+      setError(''); action.clearError(); setNotice('');
+      opening.current = false; retryAction.current = undefined;
+      clearPrepare();
+      checkRef.current = undefined;
+      if (!options.keepMode) modeRef.current = undefined;
+      setCheckState(current => ({ checkRows: checkRowsStart(current.checkRows.map(row => row.id)), checkStreaming: true, checkFailed: false,
+        ...(options.keepMode && { streamMode: current.streamMode }) }));
     }
     running.current = true;
     if (options.pending) setPendingAction(options.pending);
@@ -216,12 +232,13 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
           await request(id, { action: 'check', run, ...(options.port !== undefined && { port: options.port }) });
           if (!mounted.current || active.current !== id) return;
           if (options.defaultName !== undefined) setName(current => current.trim() ? current : options.defaultName!);
-          if (runRef.current === run) { runRef.current = undefined; setCheckStreaming(false); setCheckFailed(false); }
+          if (runRef.current === run) { runRef.current = undefined; updateCheck({ checkStreaming: false, checkFailed: false }); }
         } catch (failed) {
           if (!mounted.current || stale(failed) || active.current !== id) return;
           setError(failed instanceof Error ? failed.message : manageCopy.failed);
           if (runRef.current === run) {
-            runRef.current = undefined; setCheckRows(checkRowsUnfinished); setCheckStreaming(false); setCheckFailed(true);
+            runRef.current = undefined;
+            setCheckState(current => ({ ...current, checkRows: checkRowsUnfinished(current.checkRows), checkStreaming: false, checkFailed: true }));
           }
         }
       } finally {
@@ -244,19 +261,17 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
     const handed = release()!;
     runRef.current = undefined;
     prepareActive.current = false; prepareStarted.current = false; opening.current = false; retryAction.current = undefined;
-    setPreparing(false); setStartingHost(false); setRestarting(false);
+    stopPreparing(); setStartingHost(false); setRestarting(false);
     onManage(rowName, handed);
   }
 
   function backToConnect() {
     disconnect();
     runRef.current = undefined;
-    prepareActive.current = false; prepareStarted.current = false; opening.current = false; retryAction.current = undefined;
-    checkRef.current = undefined; setCheck(undefined); modeRef.current = undefined; setStreamMode(undefined);
-    setCheckRows([]); setCheckStreaming(false); setCheckFailed(false);
+    opening.current = false; retryAction.current = undefined;
+    clearCheck();
+    clearPrepare();
     setUpgrading(false);
-    setPreparing(false);
-    setPrepareRows([]);
     setStationLog(undefined);
     setStartingHost(false);
     setRestarting(false);
@@ -292,21 +307,18 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
   function startFailed(failed: unknown) {
     if (!mounted.current) return;
     if (prepareStarted.current) {
-      setPreparing(true);
       setError(failed instanceof Error ? failed.message : manageCopy.failed);
-      setPrepareRows(rows => failPrepareRow(rows));
+      setPrepareState(current => ({ preparing: true, prepareRows: failPrepareRow(current.prepareRows) }));
       return;
     }
-    setPreparing(false); setPrepareRows([]);
+    setPrepareState(noPrepare);
   }
 
   function start(input: Extract<NativeRemoteAction, { action: 'start' }>) {
     if (!session) return;
     const id = session;
     retryAction.current = () => start(input);
-    prepareActive.current = false; prepareStarted.current = false;
-    setPrepareRows([]);
-    setPreparing(false);
+    clearPrepare();
     act('install', wizardCopy.startingInstall, 'installing', async () => {
       setNotice('');
       ownSince.current = Date.now();
@@ -331,9 +343,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
     const id = session;
     const before = check;
     retryAction.current = () => upgradeHost();
-    prepareActive.current = false; prepareStarted.current = false;
-    setPrepareRows([]);
-    setPreparing(false);
+    clearPrepare();
     act('upgrade', wizardCopy.pendingUpgrade, 'upgrading', async () => {
       setNotice('');
       try {
@@ -342,8 +352,8 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
         const next = reply.check?.versions.find(item => !item.incompatible);
         if (!next) {
           if (before) {
-            checkRef.current = before; setCheck(before);
-            setCheckRows(checkRowsAlign(before.checks)); modeRef.current = before.mode;
+            checkRef.current = before; modeRef.current = before.mode;
+            updateCheck({ check: before, checkRows: checkRowsAlign(before.checks) });
           }
           throw new Error(wizardCopy.noVersions);
         }
@@ -403,7 +413,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
   function cleanRecheck() {
     if (!session) return;
     clear();
-    setPreparing(false); setPrepareRows([]);
+    setPrepareState(noPrepare);
     ownOp.current = { started: false };
     act('recheck', wizardCopy.checking, 'checking', async () => {
       setNotice('');
