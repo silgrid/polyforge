@@ -2,11 +2,17 @@
 
 For an explicitly requested native host operation, use `pf pause --host`
 with no id and no `--profile`. This is a host-account action, not a step
-or task action. It stops new admissions in every Cell (submits and claims are
-refused `DAEMON-409`), not running work, and leaves work items' own pauses
-alone. `pf --json pause --host` answers `{"paused":true,"idle":…,"busyCells":[…]}`:
-exit 0 and `idle: false` mean the host is paused but still busy; wait and repeat
-(a work item whose pause has settled does not keep it busy). Native startup with
+or task action. It stops new admissions in every Cell (submits, claims and
+the next step of a running work item are refused `DAEMON-409`), not running
+work, and leaves work items' own pauses alone.
+`pf --json pause --host` answers `{"paused":true,"idle":…,"busyCells":[…]}`:
+exit 0 and `idle: false` mean the host is paused but still busy; wait and repeat.
+What it waits for is the current step, not the whole work item: a step or tool
+that runs, a step answering its mail, the ticket butler's round, a claim being
+made, a background task, a work item a session works by hand; a step or a
+butler that waits for its subscription's quota counts too. A work item
+between two steps, queued or paused does not keep it busy; after the resume it
+goes on by itself. Native startup with
 an outstanding host operation starts paused, except for a readdress: queued
 claims and crash recovery wait, and ticket butlers are woken once the host
 resumes. The operator or host operation

@@ -115,7 +115,7 @@ export function statusRoute(h: HostView): RouteHandler {
 function busyHubs(h: HostView) {
   return h.registry.serving().filter(c => {
     const conn = h.connection(c);
-    return conn.held().length || conn.pending() || conn.analysis.tasksHeld() || conn.manual.list().some(s => s.state !== 'paused');
+    return conn.working() || conn.analysis.tasksHeld() || conn.manual.list().some(s => s.state !== 'paused');
   }).map(c => c.profile);
 }
 

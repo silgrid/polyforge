@@ -137,6 +137,19 @@ test('an upgrade of a host that is not running skips the pause and finishes; its
   assert.deepEqual(c.calls, []);
 });
 
+test('an upgrade asks again every two seconds, goes on the first time the host is idle and logs one wait, the last line until then', async () => {
+  const f = fixture();
+  const asked = [];
+  f.platform.pause = async () => {
+    if (asked.length) assert.equal(f.journal.at(-1).detail, 'host-busy');
+    asked.push(f.disk.time);
+    return asked.length === 8;
+  };
+  assert.equal(await f.exec(), 'committed');
+  assert.deepEqual(asked, [0, 2_000, 4_000, 6_000, 8_000, 10_000, 12_000, 14_000]);
+  assert.equal(f.journal.filter(x => x.detail === 'host-busy').length, 1);
+});
+
 test('a readiness timeout carries the station engine refusal the station log reported', async () => {
   const f = fixture('install', '', B);
   f.platform.socketReady = async () => false;

@@ -200,14 +200,14 @@ async function busy() {
   await post(`/api/agent/${chat}`, { type: 'prompt', message: 'HOLD 正在跑的这一轮' }); await until('会话在跑', async () => (await history()).includes('HOLD'));
   let v = release(); const from = await version(), pids = stepPid();
   const tab = await web.open(origin, host); await tab.showCard(); let over = false; const seen = tab.follow(() => over); await mark(); await tab.click(); await sleep(26_000); over = true; await seen;
-  let p = await progress(); check('有步骤在跑：更新停在「等待空闲」，服务不停', p.status === 'running' && p.events.at(-1).detail === 'host-busy' && await version() === from && tab.texts.at(-1) === '等待空闲…', { 等过几次: p.events.filter((e: any) => e.detail === 'host-busy').length, 浮框: tab.texts.join(' / ') }); await tab.shot(join(raw, '8-等待空闲.png'));
+  let p = await progress(); check('有步骤在跑：更新停在「等待空闲」，服务不停', p.status === 'running' && p.events.at(-1).detail === 'host-busy' && await version() === from && tab.texts.at(-1) === '等待空闲…', { 浮框: tab.texts.join(' / ') }); await tab.shot(join(raw, '8-等待空闲.png'));
   check('等的时候步骤和会话都没被动', JSON.stringify(stepPid()) === JSON.stringify(pids) && run(slug).awaiting === 'session', { 进程: pids.length });
   const other = (await pc2.must({ action: 'poll' })).progress;
   await pc2.must({ action: 'request', request: 'cancel', target: { id: other.busy.id, attempt: other.busy.attempt }, other: { kind: 'upgrade', client: 'page' } });
   const c = await follow(); await sleep(3000); check('电脑端结束等待中的更新：主机照旧，步骤接着跑', c.end.status === 'rolled-back' && await version() === from && run(slug).awaiting === 'session' && JSON.stringify(stepPid()) === JSON.stringify(pids), { 结果: c.end.status, 同一版还提示: await candidate() }); await tab.close();
   v = release(); const outage = L.watchOutage(origin); await start(); await sleep(12_000); check('再点一次照样先等', (await progress()).events.at(-1).detail === 'host-busy');
   b.sh('touch /tmp/drill/step-go'); const d = await follow(), out = await outage(); await up();
-  check('步骤交接、票收尾后更新自己接着做完', d.end.status === 'committed' && await version() === v && ticket(slug).status === 'done', { 票: ticket(slug).status, 页面断开秒: out, ...h.times(d.end.op.id) });
+  check('步骤交接后更新自己接着做完，票在更新后自己做完', d.end.status === 'committed' && await version() === v && await until('票做完', () => ticket(slug).status === 'done', 90_000), { 票: ticket(slug).status, 页面断开秒: out, ...h.times(d.end.op.id) });
   const said = await history(), row = JSON.stringify((await get('/api/sessions')).body); check('正在跑的会话那一轮被停下，会话和话都在', said.includes('HOLD 正在跑的这一轮') && row.includes(chat), { 有答完的话: said.includes('这一轮做完了') });
   b.sh('touch /tmp/drill/chat-go'); const answers = said.split('收到。').length, r = await post(`/api/agent/${chat}`, { type: 'prompt', message: '接着说' }); check('会话更新后能接着用', r.status === 200 && await until('会话接着答', async () => (await history()).split('收到。').length > answers), r.status);
   b.sh('rm -f /tmp/drill/step-go'); const two = newTicket(); await until('第二张票的步骤在跑', () => run(two).awaiting === 'session'); pf(`$PF pause '${two}'`); await sleep(3000);

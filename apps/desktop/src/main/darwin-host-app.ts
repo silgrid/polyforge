@@ -409,15 +409,20 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
         return false;
       }
       if (!supervisor) return true;
-      for (;;) {
-        if (await setHostPaused(paths, true).catch(() => true)) return true;
+      const pause = () => setHostPaused(paths, true).catch(() => true);
+      let idle = await pause();
+      while (!idle) {
         if (await deps.confirm('本机主机还有步骤在运行，更新应用会重启主机并打断它们。', '强制继续')) return true;
         if (!await deps.confirm('要等这些步骤做完再更新吗？选「取消」放弃这次更新。', '继续等')) {
           await setHostPaused(paths, false).catch(() => {});
           return false;
         }
-        await wait(10_000);
+        for (let left = 5; left && !idle; left--) {
+          await wait(2_000);
+          idle = await pause();
+        }
       }
+      return true;
     },
     hostKey: () => readFile(join(paths.hostDir, 'host-key'), 'utf8').then(text => text.trim()),
     op: currentView,

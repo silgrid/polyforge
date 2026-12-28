@@ -123,6 +123,20 @@ test('cancelling while paused resumes on the platform port and keeps files', asy
   }
 });
 
+test('an uninstall asks again every two seconds, goes on the first time the host is idle and logs one wait', async t => {
+  for (const [label, make] of platforms) {
+    await t.test(label, async t => {
+      const f = fixture(t), host = join(f.layout.state, 'host'), slept = [];
+      f.setAnswer(() => reply(`{"paused":true,"idle":${slept.length === 6}}`));
+      const { run } = claimHostOp(host, { id: 'op_uninstall', kind: 'uninstall', from: version, cmd: [], client: 'desktop' });
+      const platform = { ...make(f.account, f.layout, f.cmd, f.services), sleep: async ms => { slept.push(ms); } };
+      assert.equal(await runUninstall(run, platform), 'committed');
+      assert.deepEqual(slept, Array(6).fill(2_000));
+      assert.equal(readHostOpEvents(host, 'op_uninstall').filter(event => event.detail === 'host-busy').length, 1);
+    });
+  }
+});
+
 test('an uninstall whose pause fails gives the work back', async t => {
   for (const [label, make] of platforms) for (const resumeFails of [false, true]) {
     await t.test(`${label}${resumeFails ? ', and the resume fails too' : ''}`, async t => {

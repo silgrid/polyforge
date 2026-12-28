@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { test, type Mock } from 'node:test';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -1172,6 +1172,61 @@ test('host pause and resume are user-only, host-wide, and leave the work-item pa
   } finally {
     await dispose(w);
   }
+});
+
+test('a paused host is idle between two steps, whatever waits in line; a step, a tool, a woken step and a butler round or handover keep it busy', T, async t => {
+  const hub = await ticketHub(t, ['wi_run', 'wi_line']);
+  const { w, c, opened } = await ticketWorld(t, hub);
+  const { sessions, slots } = w.services, { guard } = c;
+  const prompts = butlerPrompts(t, w), start = sessions.start as Mock<typeof sessions.start>;
+  slots.setMax('job', 1);
+  await c.submit('wi_run');
+  await opened('wi_run');
+  await t.waitFor(() => assert.equal(prompts.length, 1), { timeout: 20_000 });
+  await c.submit('wi_line');
+  const pause = async () => (await w.call('POST', '/ops/pause', user())).json();
+  const [idle, busy] = [true, false].map(idle => ({ paused: true, running: 0, idle, busyCells: idle ? [] : ['default'] }));
+  await eventually(async () => assert.deepEqual(await pause(), idle));
+  assert.deepEqual([c.held().length, slots.waitingJobs('default')], [1, ['wi_line']]);
+
+  const step = guard.get('wi_run').lane.header.steps.find(({ run }) => run === 'session')!.id;
+  await guard.apply('wi_run', { kind: 'step.started', step, session: 'sess_step' });
+  assert.deepEqual(await pause(), busy, 'a step runs');
+  await guard.apply('wi_run', { kind: 'step.handed_off', session: 'sess_step' });
+  assert.deepEqual(await pause(), idle);
+  await guard.setWoken('wi_run', step, { session: 'sess_woken' });
+  assert.deepEqual(await pause(), busy, 'a woken step answers');
+  await guard.setWoken('wi_run', step, { session: 'sess_woken', live: false });
+  assert.deepEqual(await pause(), idle);
+  await guard.apply('wi_run', { kind: 'tool.started', tool: 'sync', step: 'sync' });
+  assert.deepEqual(await pause(), busy, 'a tool runs');
+  await guard.apply('wi_run', { kind: 'tool.done', tool: 'sync', result: { status: 'ff' } });
+  assert.deepEqual(await pause(), idle);
+
+  assert.deepEqual((await w.call('POST', '/ops/resume', user())).json(), { paused: false });
+  const round = Promise.withResolvers<void>();
+  const turn = t.mock.method(sessions, 'turn', async () => { await round.promise; });
+  await t.waitFor(() => assert.equal(turn.mock.callCount(), 1), { timeout: 20_000 });
+  assert.deepEqual(await pause(), busy, 'the butler is in a round');
+  round.resolve();
+  await eventually(async () => assert.deepEqual(await pause(), idle));
+  const runtime = sessions.hosts.get('sess_butler')!;
+  sessions.hosts.set('sess_butler', { ...runtime, status: () => ({ running: true }) } as never);
+  assert.deepEqual(await pause(), busy, 'the butler answers a letter outside its wake queue');
+  sessions.hosts.set('sess_butler', runtime);
+  assert.deepEqual(await pause(), idle);
+
+  const summary = Promise.withResolvers<void>();
+  t.mock.method(sessions, 'contextUsage', () => ({ usedTokens: 1e9, contextWindow: 1e9 }));
+  t.mock.method(sessions, 'lifecycleTurn', () => summary.promise);
+  t.mock.method(sessions.store, 'history', () => ({ messages: [], entryIds: [] }));
+  sessions.store.sessions.set('sess_butler', { id: 'sess_butler', butler: { cell: 'default', project: 'p', wi: 'wi_run', generation: 1 } } as never);
+  const { lifecycle } = start.mock.calls[0].arguments[1];
+  void lifecycle!.ended!({ id: 'sess_butler', token: '', source: 'workflow-system', text: '' });
+  assert.deepEqual(await pause(), busy, 'the butler hands over to its next generation');
+  summary.resolve();
+  await eventually(async () => assert.deepEqual(await pause(), idle));
+  assert.deepEqual([hub.tickets.wi_line.status, slots.waitingJobs('default'), new Set(hub.claims).size], ['ready', ['wi_line'], 1]);
 });
 
 test('host and per-hub ceilings reload from their own sections without an ops write route', T, async t => {

@@ -174,7 +174,7 @@ test('native station boots from a version tree and keeps host admissions paused 
     assert.match(barred.body, /Host is paused/);
   }
   assert.equal(JSON.parse((await call(socket, '/status')).body).queue.pending, 1);
-  assert.deepEqual(cli('pause', '--host'), { paused: true, running: 0, idle: false, busyCells: ['default'] });
+  assert.deepEqual(cli('pause', '--host'), { paused: true, running: 0, idle: true, busyCells: [] });
   assert.deepEqual(cli('resume', '--host'), { paused: false });
   assert.deepEqual(cli('resume', '--host'), { paused: false });
   const after = await call(socket, '/jobs/wi_fixture/session-claim', 'POST');

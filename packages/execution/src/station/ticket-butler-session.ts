@@ -304,6 +304,7 @@ export function ticketButlerSession({ c, station, guard, tokens, root, handbook,
       await attach();
     },
     stop: end,
+    get busy() { return driver.busy || switching !== undefined || Boolean(id && (sessions.busy(id) || sessions.quotaUntil(id))); },
     remove: (force = false) => requestRemove(force),
     get leaving() { return pendingRemoval; },
     view() {

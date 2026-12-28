@@ -467,6 +467,21 @@ test('the app update first pauses the local host and refuses while a host operat
   assert.equal(await f.host.pauseForUpdate(), false);
 });
 
+test('the app update asks the host again every two seconds and the user every ten, and goes on once the host is idle', async t => {
+  let busy = 7;
+  const waits: number[] = [], asked: string[] = [];
+  const pf = () => join(f.paths.releases, A, 'bin/pf');
+  const reply = (idle: boolean) => writeFileSync(pf(), `#!/bin/sh\necho '{"paused":true,"idle":${idle}}'\n`, { mode: 0o755 });
+  const f = loneHost(t, { confirm: async (_text, yes) => { asked.push(`${yes} @${waits.length}`); return yes === '继续等'; },
+    wait: async ms => { waits.push(ms); if (!--busy) reply(true); } });
+  mkdirSync(join(f.paths.releases, A, 'bin'));
+  await f.host.boot();
+  reply(false);
+  assert.equal(await f.host.pauseForUpdate(), true);
+  assert.deepEqual(waits, Array(7).fill(2_000));
+  assert.deepEqual(asked, ['强制继续 @0', '继续等 @0', '强制继续 @5', '继续等 @5']);
+});
+
 function nodeApp(t: TestContext, cli: TailscaleCli, launched: (readonly string[])[], opened: string[], ipc?: string[]) {
   const paths = installed(t);
   writeFileSync(join(paths.hostDir, 'host.json'), JSON.stringify({ port: 30143 }));

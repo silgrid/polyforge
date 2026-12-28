@@ -198,16 +198,8 @@ func TestInvalidYamlBlocksAndResumeContinues(t *testing.T) {
 		r := gateRun(t, dir)
 		return r.Step == "fix" && r.Awaiting == "butler" && r.Session == ""
 	})
-	// The fix hand-off's wake finishes first, so the two operator decisions do not race a butler decision.
+	// A paused host keeps the fix hand-off's wake back, so the two operator decisions do not race a butler decision.
 	d.pf(t, "pause", "--host")
-	waitUntil(t, 30*time.Second, "the fix hand-off wake settled", func() bool {
-		for _, row := range butlerJournal(t, d) {
-			if row["type"] == "butler_error" && row["wi"] == wi && row["event"] == "step.handed_off" {
-				return true
-			}
-		}
-		return false
-	})
 	d.pf(t, "run", "decide", wi, "--next", "review", "--why", "fix handed off", "--expect", "fix@1")
 	d.pf(t, "run", "decide", wi, "--park", "--question", "Repair the workspace configuration and continue?", "--why", "Workspace repair: "+msg, "--expect", "review@2")
 	inst.waitWIStatus(t, wi, "paused", 60*time.Second)

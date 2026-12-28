@@ -91,6 +91,7 @@ export function runRecovery({ c, station, root, guard, claims, tools, starts, wo
         if (await mayAttach(wi).catch(error => { log(errorText(error)); return false; })) await tools.resume(wi);
       }
     }
+    for (const { wi, status } of guard.list()) if (status === 'active') guard.slots.readmitJob(`${hub}/${wi}`);
     for (const wi of pending) {
       if (guard.list().some(run => run.wi === wi)) continue;
       const project = claims.projectOf(wi);

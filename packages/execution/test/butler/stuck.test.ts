@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { setImmediate, setTimeout as sleep } from 'node:timers/promises';
+import { topics } from '@polyforge/events';
 import { Guard, Slots, runTools, ticketButler, type ButlerTurn, type Change } from '../../src/index.ts';
 
 const wi = 'wi_a', scope = { hub: 'local', project: 'toy' };
@@ -15,16 +16,15 @@ async function setup(t: TestContext, beforeStart?: (x: { guard: Guard; apply: (.
   const root = mkdtempSync(join(tmpdir(), 'stuck-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const turns: ButlerTurn[] = [], asked: string[] = [], errors: unknown[] = [];
-  const hostListeners = new Set<(message: unknown) => void>();
+  const heard = new Set(['host']), listeners = new Map<(message: unknown) => void, readonly string[]>();
+  const publish = (topic: string, kind: string, data: unknown) => {
+    if (heard.has(topic)) for (const [on, subscribed] of [...listeners]) if (subscribed.includes(topic)) on({ topic, kind, data, at: '', epoch: 'test', seq: 1 });
+    return {};
+  };
   const bus = {
-    subscribe: (subscribed: readonly string[], _since: unknown, on: (message: unknown) => void) => {
-      if (!subscribed.includes('host')) return () => {};
-      hostListeners.add(on);
-      return () => { hostListeners.delete(on); };
-    },
-    publish: (topic: string, kind: string, data: unknown) => {
-      if (topic === 'host') for (const on of [...hostListeners]) on({ topic, kind, data, at: '', epoch: 'test', seq: 1 });
-      return {};
+    publish, subscribe: (subscribed: readonly string[], _since: unknown, on: (message: unknown) => void) => {
+      listeners.set(on, subscribed);
+      return () => { listeners.delete(on); };
     },
   } as never;
   const landingLock = { taken: true, client: {
@@ -49,7 +49,7 @@ async function setup(t: TestContext, beforeStart?: (x: { guard: Guard; apply: (.
   const apply = async (...changes: Change[]) => { for (const change of changes) await guard.apply(wi, change, change.kind === 'decision' ? guard.get(wi) : undefined); };
   await beforeStart?.({ guard, apply });
   await start();
-  return { guard, tools, landingLock, options, turns, asked, errors, kinds, stuck, check, restart, flush, apply, butler: () => butler };
+  return { guard, tools, heard, publish, landingLock, options, turns, asked, errors, kinds, stuck, check, restart, flush, apply, butler: () => butler };
 }
 const started = (session: string): Change => ({ kind: 'step.started', step: 'build', session });
 const ended = (session: string): Change => ({ kind: 'step.ended', session, cause: 'exit_other' });
@@ -123,6 +123,7 @@ test('a paused host wakes and parks nobody; the count starts over when it goes o
   for (let i = 0; i < 3; i++) await x.check();
   assert.deepEqual([x.stuck().length, x.guard.get(wi).status], [1, 'active']);
   x.guard.slots.resume();
+  await x.flush();
   await x.check();
   assert.deepEqual([x.stuck().length, x.guard.get(wi).status], [2, 'active']);
   await x.check();
@@ -159,6 +160,77 @@ test('a butler that starts on a paused host is woken only when the host goes on'
   assert.deepEqual(x.kinds(), ['run.recovered']);
   await x.flush();
   assert.deepEqual(x.kinds(), ['run.recovered']);
+});
+
+test('a new ticket paused before its first wake is woken when the host goes on', async t => {
+  const x = await setup(t);
+  x.butler().stop();
+  x.turns.length = 0;
+  const butler = ticketButler(x.options);
+  t.after(() => butler.stop());
+  await butler.start();
+  x.guard.slots.pause();
+  await x.flush();
+  assert.deepEqual(x.kinds(), []);
+  x.guard.slots.resume();
+  await x.flush();
+  assert.deepEqual(x.kinds(), ['run.recovered']);
+});
+
+const runTopic = topics.run(scope.hub, wi);
+
+test('a hand-off on a paused host wakes the butler once, when the host goes on; a stalled step wakes it at once', async t => {
+  const x = await setup(t);
+  x.heard.add(runTopic);
+  await x.apply(started('s1'));
+  await x.flush();
+  x.turns.length = 0;
+  x.guard.slots.pause();
+  x.publish(runTopic, 'step.stalled', { wi, step: 'build' });
+  await x.flush();
+  assert.deepEqual(x.kinds(), ['step.stalled']);
+  await x.apply({ kind: 'step.handed_off', session: 's1' });
+  await x.flush();
+  assert.equal(x.turns.length, 1);
+  x.guard.slots.resume();
+  for (let i = 0; i < 3; i++) await x.flush();
+  assert.deepEqual(x.kinds(), ['step.stalled', 'run.recovered']);
+});
+
+test('a hand-off just before the pause is kept back too', async t => {
+  const x = await setup(t);
+  x.heard.add(runTopic);
+  await x.apply(started('s1'), { kind: 'step.handed_off', session: 's1' });
+  x.turns.length = 0;
+  x.guard.slots.pause();
+  await x.flush();
+  assert.deepEqual(x.kinds(), []);
+  x.guard.slots.resume();
+  await x.flush();
+  assert.deepEqual(x.kinds(), ['run.recovered']);
+});
+
+test('a turn the pause cut short of its next step is no stuck ticket: the butler is woken once more when the host goes on', async t => {
+  const x = await setup(t);
+  x.heard.add(runTopic);
+  await x.apply(started('s1'));
+  await x.flush();
+  x.turns.length = 0;
+  const { promise: refused, resolve: refuse } = Promise.withResolvers<void>();
+  const turn = x.options.turn;
+  x.options.turn = async input => { await turn(input); await refused; };
+  await x.restart();
+  await x.apply({ kind: 'step.handed_off', session: 's1' });
+  await x.flush();
+  assert.deepEqual([x.kinds(), x.butler().busy], [['step.handed_off'], true]);
+  x.guard.slots.pause();
+  refuse();
+  for (let i = 0; i < 3; i++) await x.check();
+  assert.deepEqual([x.turns.length, x.butler().busy, x.guard.get(wi).status], [1, false, 'active']);
+  x.guard.slots.resume();
+  for (let i = 0; i < 3; i++) await x.flush();
+  assert.deepEqual(x.kinds(), ['step.handed_off', 'run.recovered']);
+  assert.deepEqual([x.guard.get(wi).status, x.asked, x.errors], ['active', [], []]);
 });
 
 test('nothing is stuck while a step runs, a woken step is live or a wake is queued', async t => {

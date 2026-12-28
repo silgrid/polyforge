@@ -772,8 +772,12 @@ test('the minute check wakes an idle ticket butler, but not one with background 
   await check();
   held.mock.restore();
   guard.slots.resume();
-  await check();
+  t.mock.timers.tick(1_000);
   await t.waitFor(() => assert.equal(prompts.length, 3), { timeout: 20_000 });
+  assert.match(prompts[2]!, /"kind":"run.recovered","wi":"wi_t"/);
+  await t.waitFor(() => assert.equal(host.held, false), { timeout: 20_000 });
+  await check();
+  await t.waitFor(() => assert.equal(prompts.length, 4), { timeout: 20_000 });
   await t.waitFor(() => assert.equal(host.held, false), { timeout: 20_000 });
   await station.sessions.stop({ kind: 'user' }, { id: row.view().sessionId! });
   await check();
