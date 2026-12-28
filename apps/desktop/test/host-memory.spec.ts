@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { signIn } from './page-fixture.ts';
 
-// Broadcast on every open page stream after an OOM kill in the host's cgroup (packages/memory/src/host-memory.ts).
+// Broadcast on every open page stream after an OOM kill in the host's cgroup (packages/host/src/host-memory.ts).
 
 const text = WORKSTATION_COPY.resources.oom;
 
