@@ -179,6 +179,28 @@ test('newer host keeps an unsent message', async ({ page }) => {
   expect(host.loads).toBe(loads);
 });
 
+test('newer host held once follows the next update and refreshes once', async ({ page }) => {
+  test.setTimeout(90_000);
+  const update = await fakeHostUpdate(page), host = await replaceableHost(page);
+  await openHostPage(page);
+  await page.locator('#session-navigation').getByRole('button', { name: 'Pi 历史', exact: false }).click();
+  const box = page.getByRole('textbox', { name: '消息', exact: true });
+  await box.fill('没发出的一句');
+  const { loads } = host;
+  await restartHost(page, () => { host.version = newer; });
+  await expect(blocked(page)).toBeVisible(slow);
+  await box.fill('');
+  await restartHost(page, () => { host.version = '0.3.0-rc.7'; update.progress = at('verify'); });
+  await expect(summary(page)).toHaveText('正在确认新版本运行正常…', slow);
+  await expect(blocked(page)).toHaveCount(0);
+  expect(host.loads).toBe(loads);
+  update.progress = progress('committed');
+  await expect.poll(() => host.loads, slow).toBe(loads + 1);
+  await expect(box).toBeVisible(slow);
+  await expect(page.locator('.native-host-update-card')).toHaveCount(0);
+  expect(host.loads).toBe(loads + 1);
+});
+
 test('newer host keeps a new key', async ({ page }) => {
   test.setTimeout(90_000);
   await fakeHostUpdate(page);

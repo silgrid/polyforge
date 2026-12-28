@@ -159,7 +159,7 @@ export function NativeHostUpdate({ bridge, hostKey, onMark, reloadPage = () => w
     const look = (back: boolean) => Promise.all([bridge.update('poll'), hostReplaced().catch(() => false)]).then(([reply, replaced]) => {
       if (!current() || trackingRef.current) return;
       if (reply.ok && (active(reply.progress) || reply.progress?.interrupted)) {
-        if (back) { terminalRef.current = false; opIdRef.current = ''; }
+        if (back) { terminalRef.current = false; autoStoppedRef.current = false; opIdRef.current = ''; setRefreshBlocked(undefined); }
         applyProgress(reply.progress!, scope);
       } else if (replaced) {
         setProgress({ status: 'committed', events: [] });
