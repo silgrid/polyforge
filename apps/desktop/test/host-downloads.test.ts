@@ -23,7 +23,6 @@ test('a host page downloads only its own host\'s session files and the pictures 
   assert.equal(allowsHostDownload(origin, [download]), true);
   assert.equal(allowsHostDownload(`${origin}/`, [`${origin}/api/sessions/x/file-download`]), true);
   assert.equal(allowsHostDownload('http://127.0.0.1:30141', ['http://127.0.0.1:30141/api/sessions/x/file-download?path=a']), true);
-  // A session diagram's 「SVG」 (MarkdownDiagram.tsx): a blob the page made, so of the page's own origin.
   assert.equal(allowsHostDownload(origin, ['blob:https://host.example.ts.net/0b5e1c2a-7d1f-4f43-9a51-1d2c3b4a5f60'], 'image/svg+xml;charset=utf-8'), true);
   assert.equal(allowsHostDownload('http://127.0.0.1:30141', ['blob:http://127.0.0.1:30141/1234'], 'image/svg+xml'), true);
   for (const urls of [
@@ -32,14 +31,12 @@ test('a host page downloads only its own host\'s session files and the pictures 
     ['http://host.example.ts.net/api/sessions/x/file-download?path=a'],
     ['https://host.example.ts.net:8443/api/sessions/x/file-download?path=a'],
     ['https://user:pw@host.example.ts.net/api/sessions/x/file-download?path=a'],
-    // The export skill's route names its published address as JSON; it is never a host download.
     [`${origin}/api/import-v02/kit`],
     [`${origin}/api/sessions/x/file-preview?path=a`],
     [`${origin}/api/sessions/x/file-download/extra`],
     [`${origin}/api/sessions/x%2Fy/file-download`],
     [`${origin}/app/evil.exe`],
     ['data:application/octet-stream,boom'],
-    // A blob of another origin, of an opaque one (a sandboxed frame), or of the host's name on another scheme or port.
     ['blob:https://other.example/1234'],
     ['blob:null/1234'],
     ['blob:http://host.example.ts.net/1234'],
@@ -86,7 +83,6 @@ test('an allowed download opens the save panel in Downloads, shows progress, and
   assert.deepEqual(finished, ['/Users/me/Downloads/数据包.tar.gz']);
   b.emit('done', {}, 'interrupted');
   assert.deepEqual(failed, ['「notes.txt」没有下载完：连接中断或主机拒绝了下载。请重新下载。']);
-  // Unknown size: indeterminate. A cancelled save panel ends it without a word.
   assert.equal(progress.at(-1), 2);
   c.emit('done', {}, 'cancelled');
   assert.equal(progress.at(-1), -1);
@@ -97,7 +93,6 @@ test('the app hands its host pages\' downloads to host-downloads.ts instead of r
   const main = readFileSync('src/main/index.ts', 'utf8');
   const handler = main.slice(main.indexOf("profile.on('will-download'"));
   assert.match(handler, /^profile\.on\('will-download', \(event, item, contents\) => \{/);
-  // A preview window's page counts as its host's, as a 网页 tab's does (a frame of the host page).
   assert.match(main.slice(main.indexOf('function openPreview(')), /^function openPreview\([^]{0,400}?previewOrigins\.set\(contents, origin\);/);
   assert.match(handler.slice(0, 600), /allHosts\(\)\.find\(view => view\.contents === contents\)\?\.origin \?\? previewOrigins\.get\(contents\);/);
   assert.match(handler.slice(0, 600),
@@ -113,13 +108,11 @@ test('an image the page holds — a blob of its own host, of an image type — d
     [['blob:https://user:pw@host.example.ts.net/1'], 'image/png'], [[blob, blob], 'image/png'],
     [['data:image/png;base64,iVBORw0KGgo='], 'image/png'], [[`${origin}/app/a.png`], 'image/png'],
   ] as const) assert.equal(allowsHostDownload(origin, urls, mime), false, `${JSON.stringify(urls)} ${mime}`);
-  // The session file route stays allowed whatever type the host names.
   assert.equal(allowsHostDownload(origin, [download], 'application/octet-stream'), true);
 });
 
 test('「打开原图」: a host page opens its own image blob in a window that runs no script; every other window stays refused', () => {
   const main = readFileSync('src/main/index.ts', 'utf8');
-  // The launcher's own handler comes first in the file; the host pages' is last.
   const handler = main.slice(main.lastIndexOf('contents.setWindowOpenHandler(({ url }) => {'));
   assert.match(handler.slice(0, 900), /if \(isPageBlob\(origin, url\)\) return \{ action: 'allow', overrideBrowserWindowOptions: imageWindow \};/);
   assert.match(handler.slice(0, 900), /return \{ action: 'deny' \};/);

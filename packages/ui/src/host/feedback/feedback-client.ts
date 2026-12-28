@@ -1,18 +1,14 @@
-// The page's side of /api/feedback/* (packages/host/src/feedback/service.ts). The shapes are kept in step with pf feedback's JSON by
-// hand and by desktop/test/feedback.spec.ts, which runs the dialog against the real route.
 import { hostJson } from '@polyforge/ui/kit/browser';
 import type { FeedbackSeed } from '@polyforge/ui/kit/browser';
 
 export type FeedbackItem = {
   id: string; label: string; content: string; bytes?: number;
-  /** The host's answer marks every item with it; readDraft strips it before the draft goes back out. */
   keep?: boolean;
 };
 export type FeedbackDraft = {
   kind?: string; summary: string; expected?: string; error_code?: string;
   versions?: Record<string, string>; items?: FeedbackItem[];
 };
-/** `rest` is the body's part the link could not carry, "" when none. */
 export type FeedbackIssue = { title: string; url: string; rest: string };
 
 const route = '/api/feedback';
@@ -26,7 +22,6 @@ export async function readDraft(seed: FeedbackSeed, include: readonly ('chat' | 
       ...(clientVersion && { clientVersion }), include,
     },
   });
-  // The dialog keeps its own ticks: the host's `keep: true` marker on every item never rides the draft back out.
   const draft = data.draft as FeedbackDraft;
   return { ...draft, summary: '', expected: '', items: draft.items?.map(({ keep: _keep, ...item }) => item) };
 }

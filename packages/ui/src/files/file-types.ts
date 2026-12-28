@@ -1,4 +1,3 @@
-// Decided by the name only: the host sends text or image bytes, nothing else.
 import { codeLanguageForPath } from '../kit/code-highlight.ts';
 
 type FileKind = 'markdown' | 'json' | 'image' | 'svg' | 'code' | 'text';
@@ -6,7 +5,6 @@ export type FileIconName = 'file' | 'markdown' | 'code' | 'json' | 'image' | 'co
 
 const imageExtensions = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp']);
 const configExtensions = new Set(['toml', 'yaml', 'yml', 'ini', 'conf', 'cfg', 'env', 'properties', 'lock', 'editorconfig']);
-// A dot file's name counts as its extension (extensionOf): .env and .editorconfig are configExtensions.
 const configNames = new Set(['dockerfile', 'makefile', '.gitignore', '.gitattributes', '.npmrc']);
 
 const extensionOf = (path: string) => {
@@ -37,10 +35,7 @@ export function fileIcon(path: string): FileIconName {
   }
 }
 
-/**
- * Token by token, so every literal keeps its original text (JSON.stringify would change a large integer or `1.0`).
- * Undefined when the text is not valid JSON.
- */
+/** Token by token: JSON.stringify would change a large integer or `1.0`. */
 export function formatJson(text: string): string | undefined {
   try { JSON.parse(text); } catch { return undefined; }
   let out = '';

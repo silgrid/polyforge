@@ -1,15 +1,11 @@
 // carries: apps/desktop/src/renderer/tokens.css, apps/desktop/src/renderer/style.css, packages/ui/src/kit/desktop-surfaces.css
-// A phone's controls are painted smaller than a finger's target (tokens.css --phone-button, --phone-field) and take a tap
-// over --phone-tap.
 import { expect } from '@playwright/test';
 import type { Locator } from '@playwright/test';
 
-/** `box`: the painted height; `reach`: the height a finger hits, the box's own when left out; `wide`: the width it hits, at least; `across`: the painted width. */
 export type Finger = { box: number; reach?: number; wide?: number; across?: number; font?: string };
 export const button: Finger = { box: 32, reach: 44 };
 export const iconButton: Finger = { box: 32, reach: 44, wide: 44, across: 32 };
 
-/** What the page answers to a finger around the target's centre; one out of sight or near an edge is scrolled clear first. */
 const measure = (target: Locator) => target.evaluate(node => {
   const mine = (x: number, y: number) => { const hit = document.elementFromPoint(x, y); return !!hit && (node.contains(hit) || (hit instanceof HTMLLabelElement && hit.contains(node))); };
   const read = () => {
@@ -36,21 +32,18 @@ export async function expectFinger(target: Locator, { box, reach = box, wide, ac
   }).toPass({ timeout: 10_000 });
 }
 
-/** The controls in `root` a finger would miss: a field or drop-down under 36 px, any other hit over less than 44. */
 export async function missed(root: Locator, name = '') {
   const found: string[] = [];
   for (const control of await root.locator('button, summary, select, textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]), .pf-inline-segments label').all()) {
     if (!await control.isVisible()) continue;
     const { height, reach } = await measure(control);
     const field = await control.evaluate(node => node.matches('input, select, textarea, [aria-haspopup]'));
-    // A dialog's × sits in a title bar 41 px tall, which clips it.
     const least = await control.evaluate(node => node.matches('.desktop-dialog-close')) ? 40 : 43;
     if (field ? height < 35.5 : height < 27.5 || reach < least) found.push(`${name} ${await control.evaluate(node => node.ariaLabel || node.textContent?.trim().slice(0, 20) || node.className)}: ${height} tall, hit over ${reach}`);
   }
   return found;
 }
 
-/** A finger at the far end over and under each target, `reach` tall in all, clicks that target and no neighbour. */
 export async function expectTaps(targets: Locator[], reach: number) {
   const page = targets[0]!.page();
   await page.evaluate(() => {

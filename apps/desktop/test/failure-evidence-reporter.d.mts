@@ -1,7 +1,6 @@
 export default class FailureEvidence {
   constructor(options?: { fixtureLogs?: string[] });
   fixtureLog(result?: { parallelIndex?: number }): string | undefined;
-  // Loose types: the unit test passes only the fields the hooks read.
   onBegin(config: any): void;
   onTestBegin(test: any, result?: any): void;
   onTestEnd(test: any, result: any): void;

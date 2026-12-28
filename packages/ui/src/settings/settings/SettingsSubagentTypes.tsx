@@ -8,13 +8,6 @@ import type { SettingsChoice } from '../../kit/settings/inline.tsx';
 import './subagent-types.css';
 import { object } from '@polyforge/contract';
 
-/*
- * Custom types are one Markdown file each in the host's `<data root>/agents/` (packages/session/src/subagent-types.ts;
- * format: pi-extensions/PROTOCOL.md §10). POST /api/settings/subagents/types saves (`{action:'save', type, previous?}`) or
- * deletes (`{action:'delete', name}`), answering the whole snapshot, or 400 with `fields` (field → message) for a type that
- * does not validate.
- */
-
 export type TypeFields = {
   name?: string; description?: string; prompt?: string; model?: string;
   piTools?: string[] | null; claudeTools?: string[] | null; piModel?: string; piThinking?: string; claudeModel?: string; isolation?: string;
@@ -52,7 +45,6 @@ function readFields(value: unknown): TypeFields {
   return fields;
 }
 
-/** undefined for a host that sends no `types` (or a shape this page cannot read). */
 export function readSubagentTypes(value: unknown): SubagentTypes | undefined {
   const row = object(value);
   const tools = object(row?.tools);
@@ -74,13 +66,8 @@ export function readSubagentTypes(value: unknown): SubagentTypes | undefined {
   return { dir: row.dir, truncated: row.truncated === true, items, builtins, tools: { pi: tools!.pi as string[], claude: tools!.claude as string[] }, thinking: row.thinking };
 }
 
-/** The harness's read-only tools (those the host offers). */
 const newTypeTools = { pi: ['read', 'grep', 'find', 'ls'], claude: ['Read', 'Grep', 'Glob'] } as const;
 
-/**
- * A file that does not validate shows on both tabs (it may be meant for either). One file serves both harnesses: editing it
- * here edits it for the other too. `save`: undefined while the list is read-only.
- */
 export function SubagentTypesSection({ types, harness, save }: {
   types: SubagentTypes; harness: 'pi' | 'claude';
   save?: (input: Record<string, unknown>) => Promise<void>;
@@ -89,7 +76,6 @@ export function SubagentTypesSection({ types, harness, save }: {
   const items = types.items.filter(item => !item.valid || item.harnesses?.[harness]);
   const tools = newTypeTools[harness].filter(tool => types.tools[harness].includes(tool));
   const phone = usePhone();
-  // One type is open at a time, the new one ('') among them; one with changes stays open until it is saved or 取消.
   const [open, setOpen] = useState<readonly string[]>([]);
   const changed = useRef(new Set<string>());
   const fold = (id: string) => ({ open: open.includes(id), onToggle: () => setOpen(now =>
@@ -98,7 +84,6 @@ export function SubagentTypesSection({ types, harness, save }: {
     onClose: () => { changed.current.delete(id); setOpen(now => now.filter(row => row !== id)); } });
   const creating = fold('');
   const [deleting, setDeleting] = useState<{ name: string; busy?: boolean; error?: string }>();
-  // Whether the delete confirmation is still on screen: closing it never waits for the delete.
   const deletingShown = useRef(deleting);
   deletingShown.current = deleting;
   const closed = useClosed();
@@ -168,7 +153,6 @@ export function SubagentTypesSection({ types, harness, save }: {
   </div>;
 }
 
-/** Closing never waits: a save under way goes on, and a toast says how it ended. */
 function TypeEditor({ initial, previous, types, onChange, onClose, save }: {
   initial: TypeFields; previous?: string; types: SubagentTypes;
   onChange(): void; onClose(): void; save(input: Record<string, unknown>): Promise<void>;

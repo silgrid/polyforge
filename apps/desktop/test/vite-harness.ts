@@ -5,11 +5,7 @@ import { test } from '@playwright/test';
 import react from '@vitejs/plugin-react';
 import { createServer } from 'vite';
 
-/**
- * A port the system picks: suites that run at the same time never race for a fixed one (Vite reads `port: 0` as its default
- * 5173, so it runs as middleware). The dependency scan of `entry` runs at startup, so the first page does not wait for a
- * reload after it.
- */
+/** Vite reads `port: 0` as its default 5173, so it runs as middleware. */
 export async function viteHarness(entry: string, cacheDir: string) {
   const vite = await createServer({ configFile: false, cacheDir, optimizeDeps: { entries: [entry] },
     plugins: [react()], server: { middlewareMode: true, ws: false, watch: null }, logLevel: 'warn' });
@@ -28,7 +24,6 @@ export async function viteHarness(entry: string, cacheDir: string) {
   };
 }
 
-/** One Vite server for the spec file, its dependency cache kept for the slot's next file. */
 export function launcherHarness() {
   const launcher = { origin: '' };
   let server: Awaited<ReturnType<typeof viteHarness>> | undefined;

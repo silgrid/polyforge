@@ -8,57 +8,33 @@ import { Button, EmptyState, ErrorDetail } from './ui/index.ts';
 import { WorkspaceIcon } from './ui/icons.tsx';
 import './scope-picker.css';
 
-/**
- * `workspace` is unset for a general conversation or an uninitialized directory. A view without a scope is the global
- * view over every registered workspace (AIHub).
- */
 export type DataScope = { workspace?: string };
-/** `pair` needs one Cell·项目, `filter` offers all or one, `cell` needs one Cell. */
 export type ScopeMode = 'pair' | 'filter' | 'cell';
-/** `label`: the Cell, or `<Cell>.<项目>` for a pair; the built-in AIHub as aihub-label.ts names it. */
 export type ScopeOption = { key: string; profile: string; project?: string; label: string };
 export type ScopeStatus =
   | { kind: 'loading' }
-  /** pf's own reason. */
   | { kind: 'error'; message: string; detail?: string }
-  /** `need`: a workspace to add, or a Cell·项目 to set up for the workspaces there are. */
   | { kind: 'empty'; need: 'workspace' | 'cell'; message: string }
   | { kind: 'ready' };
-/** The global view has one group without a workspace. */
 export type ScopeGroup = { workspace?: Workspace; options: readonly ScopeOption[] };
 export type Scope = {
   mode: ScopeMode;
   global: boolean;
   status: ScopeStatus;
   workspaces: readonly Workspace[];
-  /** Unset in the global view. */
   workspace?: Workspace;
   options: readonly ScopeOption[];
-  /** In workspace order. */
   groups: readonly ScopeGroup[];
-  /** Unset means all of them (`filter` only). */
   option?: ScopeOption;
-  /**
-   * The query every request of the view carries. One object per selection and workspace revision: a view that reads
-   * with it as a dependency reads again after a refresh.
-   */
   params: Readonly<Record<string, string>>;
-  /** For state that belongs to one selection. */
   key: string;
-  /** `''`: all of them, `filter` only. */
   selectOption: (key: string) => void;
-  /** `key` `''`: all of them, or the first one for `pair`/`cell`. */
   select: (path: string, key: string) => void;
   retry: () => void;
 };
 
-/**
- * `index` stays while a reread runs or fails; `error` is a refusal of the host's (no answer is the connection bar's);
- * `revision` moves when the index or a Cell's projects changed.
- */
 export type ScopeWorkspaces = { index?: WorkspaceIndex; error?: string; revision: number; reload: () => void };
 
-/** Each once, in binding order. */
 function optionsOf(bindings: readonly Binding[], mode: ScopeMode, cells: readonly Pick<CellRef, 'profile' | 'builtin'>[] = []): ScopeOption[] {
   const options = new Map<string, ScopeOption>();
   for (const { profile, projects } of bindings) {
@@ -76,20 +52,13 @@ function optionsOf(bindings: readonly Binding[], mode: ScopeMode, cells: readonl
   return [...options.values()];
 }
 
-/**
- * The workspace defaults to the session's own, then the one last picked in any data view (client state
- * `dataWorkspace`), then the first registered one. The selection survives a workspace or Cell change made elsewhere;
- * `params` is renewed with it, so the views read again.
- */
 export function useScope(scope: DataScope | undefined, mode: ScopeMode, { index, error, revision, reload }: ScopeWorkspaces): Scope {
   const global = scope === undefined;
   const basis = scope?.workspace;
-  // The global view keeps no choice.
   const { state: { dataWorkspace }, store, settled } = usePageState();
   const [picked, setPicked] = useState<{ basis?: string; path: string }>();
   const [chosen, setChosen] = useState<{ workspace?: string; key: string }>();
 
-  // A disabled workspace (停用) is hidden from every picker until it is enabled again.
   const workspaces = index?.workspaces.filter(row => !row.disabled) ?? [];
   const registered = (path: unknown) => typeof path === 'string' && workspaces.some(row => row.path === path) ? path : undefined;
   const remembered = settled ? registered(dataWorkspace) ?? workspaces[0]?.path : undefined;
@@ -120,7 +89,6 @@ export function useScope(scope: DataScope | undefined, mode: ScopeMode, { index,
     ...(option ? { profile: option.profile, ...(option.project ? { project: option.project } : {}) } : {}),
   };
   const key = JSON.stringify(selection);
-  // One object per selection and revision: views use it as an effect dependency.
   const params = useMemo(() => selection, [key, revision]);
   return {
     mode, global, status, workspaces, workspace, options, groups, option, params, key,
@@ -136,10 +104,6 @@ export function useScope(scope: DataScope | undefined, mode: ScopeMode, { index,
 
 const shortName = (option: ScopeOption) => option.project ?? option.label;
 
-/**
- * The full 「AIHub·项目」 where another Cell of the same workspace maps a project of that name, and the workspace after it
- * where another workspace lists the same name.
- */
 function faceOf(option: ScopeOption, group: ScopeGroup, groups: readonly ScopeGroup[]) {
   const name = shortName(option);
   const face = group.options.some(other => other.key !== option.key && shortName(other) === name) ? option.label : name;
@@ -147,11 +111,6 @@ function faceOf(option: ScopeOption, group: ScopeGroup, groups: readonly ScopeGr
   return elsewhere ? `${face} · ${group.workspace!.name}` : face;
 }
 
-/**
- * A popover of radio buttons, not a native select with optgroups: a native select's closed face is its selected
- * option's text, and the face here is shorter than the choice. The tooltip and the accessible name carry the workspace
- * and the full 「AIHub·项目」.
- */
 export function ScopePicker({ scope, className }: { scope: Scope; className?: string }) {
   const { mode, global, workspaces, workspace, groups, options, option } = scope;
   if (!workspaces.length) return null;
@@ -165,7 +124,6 @@ export function ScopePicker({ scope, className }: { scope: Scope; className?: st
     choices: [
       ...(mode === 'filter' && group.options.length ? [{ value: value(group, ''), label: '全部项目' }] : []),
       ...group.options.map(row => ({ value: value(group, row.key), label: row.label })),
-      // A workspace without one is still there to pick (its page says what to set up).
       ...(!group.options.length && group.workspace ? [{ value: value(group, ''), label: none }] : []),
     ],
   }));

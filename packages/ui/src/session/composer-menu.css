@@ -182,7 +182,6 @@
   white-space: nowrap;
 }
 
-/* A finger needs taller rows (the composer's own buttons are 37px on a phone). */
 @media (pointer: coarse) {
   .session-view .composer-menu [role='option'] { min-height: 37px; }
 }

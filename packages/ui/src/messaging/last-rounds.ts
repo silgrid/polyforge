@@ -1,10 +1,5 @@
 import type { AgentIndex, AgentRoundGroup } from '@polyforge/contract';
 
-/**
- * An AIHub that did not answer this time stands with the rows and counts it last gave. `wanted`: how many rows of a
- * group were asked for; undefined (a closed tab) keeps those shown, 0 (a folded group) keeps that AIHub's own for when
- * it opens again.
- */
 export function withLastRounds(next: AgentIndex, before: AgentIndex | undefined, wanted: (group: AgentRoundGroup) => number | undefined): AgentIndex {
   const silent = before?.hubs.filter(({ profile }) => next.missing.some(row => row.profile === profile)) ?? [];
   const groups = Object.fromEntries(Object.entries(next.groups).map(([name, { total, rows }]) => {
@@ -16,7 +11,6 @@ export function withLastRounds(next: AgentIndex, before: AgentIndex | undefined,
   return { ...next, hubs: [...next.hubs, ...silent], groups };
 }
 
-/** What `index` has of one AIHub: as good as its own answer until that one comes. */
 export function roundsAt({ groups, missing, hubs }: AgentIndex, profile: string): AgentIndex {
   const own = <T extends { profile?: string }>(rows: T[] = []) => rows.filter(row => row.profile === profile);
   const at = own(hubs);

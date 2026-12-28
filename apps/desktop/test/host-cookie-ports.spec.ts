@@ -1,8 +1,5 @@
 // carries: packages/identity/src/auth.ts, apps/station/src/station.ts, packages/identity/src/devices.ts
-// A browser keeps cookies by host name, not by port (RFC 6265 §8.5): with one plain pi_web_session, two hosts at one
-// address would sign each other out, and a phone browser's 30-day pairing, which is only a cookie, would go with it.
-// The host therefore names a browser's login pi_web_session_<port> (packages/identity/src/auth.ts);
-// apps/station/test/faces/accounts-session-cookie-ports.test.ts pins the cookies themselves.
+// A browser keeps cookies by host name, not by port (RFC 6265 §8.5).
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -18,7 +15,6 @@ const adapter: Adapter = { available: async () => true, async start() { throw ne
 type Host = Awaited<ReturnType<typeof host>>;
 const hosts: Host[] = [];
 
-/** As the Linux installer runs one per Compose project: its own key and state. */
 async function host(port: number, password: string) {
   const root = await mkdtemp(join(tmpdir(), 'pf-cookie-ports-'));
   await mkdir(join(root, 'work'));
@@ -35,10 +31,8 @@ async function host(port: number, password: string) {
 test.beforeAll(async () => {
   hosts.push(await host(fixturePort + 17, 'office-key-0123456789'), await host(fixturePort + 18, 'lab-key-0123456789'));
 });
-// The next file of this worker slot starts a server of its own, so these must be gone.
 test.afterAll(async () => { for (const each of hosts.splice(0)) await each.close(); });
 
-/** GET /api/web-auth, which a page makes each time it opens. */
 async function status(page: Page, at: Host): Promise<Record<string, unknown>> {
   await page.goto(`${at.origin}/api/web-auth`);
   return JSON.parse(await page.locator('body').innerText());
@@ -56,7 +50,6 @@ test('two hosts at one address on two ports: signing in to one keeps the other s
   const page = await context.newPage();
   await signIn(page, office);
   await signIn(page, lab);
-  // The plain name holds the last login: it is the native clients' cookie.
   expect((await context.cookies()).map(cookie => cookie.name).sort())
     .toEqual(['pi_web_session', `pi_web_session_${lab.port}`, `pi_web_session_${office.port}`].sort());
   expect((await status(page, office)).authenticated, 'the office host is still signed in after signing in to the lab host').toBe(true);

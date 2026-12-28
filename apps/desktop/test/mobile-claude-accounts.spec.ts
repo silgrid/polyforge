@@ -10,7 +10,6 @@ const sideways = (page: Page) => page.evaluate(() => {
   const content = document.querySelector('.pf-settings-content')!;
   return Math.max(document.documentElement.scrollWidth - innerWidth, content.scrollWidth - content.clientWidth);
 });
-/** Not cut short, and under none of its buttons. */
 const expectWhole = async (gateway: Locator) => {
   const kind = gateway.getByText('· API 网关', { exact: true });
   await expect(kind).toBeVisible();

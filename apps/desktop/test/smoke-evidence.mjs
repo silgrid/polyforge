@@ -1,9 +1,3 @@
-// The Electron and browser smokes' failure evidence (README「失败证据」). Each run empties <root>/evidence/<name>/ (root:
-// CLIENT_SESSION_SCRATCH, else .cache; CLIENT_SMOKE_EVIDENCE names the directory itself); a failed one writes
-//   failure.txt   the error and its stack
-//   log.txt       the watched pages' console messages and page errors, and the Electron main process's stdout/stderr
-//   <label>-N.png a screenshot of every watched page still open
-//   index.json    the pages (url, screenshot, the host page's boot marker: test/boot-marker.mjs) and the files
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { readBoot } from './boot-marker.mjs';
@@ -11,12 +5,10 @@ import { readBoot } from './boot-marker.mjs';
 const within = (promise, ms, fallback) => Promise.race([promise.catch(error => ({ error: String(error?.message ?? error) })),
   new Promise(done => setTimeout(() => done(fallback), ms).unref())]);
 
-/** @param {string} name the smoke's name, the directory under evidence/ */
 export function smokeEvidence(name, { root = process.env.CLIENT_SESSION_SCRATCH ?? '.cache' } = {}) {
   const dir = resolve(process.env.CLIENT_SMOKE_EVIDENCE ?? join(root, 'evidence', name));
   rmSync(dir, { recursive: true, force: true });
   const lines = [];
-  /** @type {Map<any, string>} */
   const pages = new Map();
   const apps = new Set();
   const log = line => { lines.push(`${new Date().toISOString()} ${line}`); };
@@ -46,16 +38,14 @@ export function smokeEvidence(name, { root = process.env.CLIENT_SESSION_SCRATCH 
     dir,
     log,
     watchPage,
-    /** Playwright's `_electron` whose launch() watches every app it starts (main process output, every window). */
     electron(playwrightElectron) {
       return { launch: async options => watchApp(await playwrightElectron.launch(options)) };
     },
-    /** `pages`: ones not watched. Returns the directory. */
     async fail(error, { pages: more = [] } = {}) {
       mkdirSync(dir, { recursive: true });
       writeFileSync(join(dir, 'failure.txt'), `${error?.stack ?? error}\n`);
       for (const app of apps) {
-        try { for (const window of app.windows()) watchPage(window, 'window'); } catch { /* app gone */ }
+        try { for (const window of app.windows()) watchPage(window, 'window'); } catch {}
       }
       for (const page of more) if (!pages.has(page)) pages.set(page, 'page');
       const counts = new Map();

@@ -1,6 +1,4 @@
-// window.polyforgeClient as every host page sees it. A host page may run an older Bundle than this app, so a member stays
-// while a supported host's page still calls it (test/host-page-bridge.test.ts pins them). The sandboxed preload bundles
-// this module: no Electron runtime imports.
+// A host page may be older than this app: a member stays while a supported page calls it. No Electron runtime import.
 import type { IpcRenderer } from 'electron';
 import type { AihubUpgradeJob } from '../shared/aihub-upgrade.ts';
 import { CLIENT_APP_UPDATE, CLIENT_MOBILE_ACCESS, CLIENT_REMOTE_INSTALL, CLIENT_SETTINGS, CLIENT_UPDATE_CHANNEL, CLIENT_WORKSTATIONS } from '../shared/client-app-bridge.ts';
@@ -14,9 +12,7 @@ import { NATIVE_REMOTE_IPC } from '../shared/native-remote-bridge.ts';
 import type { NativeRemoteProgress } from '../shared/native-remote.ts';
 
 export function hostPageBridge(platform: string, ipc: IpcRenderer): ClientAppBridge {
-  // The same rule the main process used for the window's title bar; absent (no key) off macOS.
   const chrome = exposedWindowChrome(platform, ipc);
-  // The main process checks each call's page and arguments again; a failure comes back as a value.
   const channel = CLIENT_WORKSTATIONS;
   const workstations: ClientWorkstations = {
     list: () => ipc.invoke(channel.list),
@@ -42,7 +38,6 @@ export function hostPageBridge(platform: string, ipc: IpcRenderer): ClientAppBri
     ipc.on(NATIVE_REMOTE_IPC.checkProgress, forward);
     return () => { ipc.removeListener(NATIVE_REMOTE_IPC.checkProgress, forward); };
   };
-  // Structured values only: the main process builds every remote command.
   const ssh = CLIENT_REMOTE_INSTALL;
   const remoteInstall: RemoteInstall = {
     identity: () => ipc.invoke(ssh.identity),
@@ -63,7 +58,6 @@ export function hostPageBridge(platform: string, ipc: IpcRenderer): ClientAppBri
     onCheckProgress,
     close: session => ipc.invoke(ssh.close, session),
   };
-  // The menu's 「设置…」 comes here only while the page has a listener; otherwise the launcher's list shows.
   const settingsListeners = new Set<() => void>();
   ipc.on(CLIENT_SETTINGS.request, () => { for (const listener of [...settingsListeners]) listener(); });
   const onSettingsRequest: ClientAppBridge['onSettingsRequest'] = listener => {
@@ -75,7 +69,6 @@ export function hostPageBridge(platform: string, ipc: IpcRenderer): ClientAppBri
       if (!settingsListeners.size) ipc.send(CLIENT_SETTINGS.ready, false);
     };
   };
-  // The main process's one watch; installing is the menu's own check.
   const appUpdate: ClientAppUpdate = {
     state: () => ipc.invoke(CLIENT_APP_UPDATE.state),
     onChange: listener => {

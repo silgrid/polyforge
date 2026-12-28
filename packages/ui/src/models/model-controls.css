@@ -32,7 +32,6 @@
   white-space: nowrap;
 }
 
-/* As wide as the model name, up to a cap. */
 .session-option-anchor > .session-chip[data-picker='model'] {
   width: auto;
   max-width: clamp(90px, 30cqw, 155px);
@@ -59,7 +58,6 @@
   color: var(--text);
 }
 
-/* As wide as their rows, up to 320px. */
 .session-option-menu {
   position: fixed;
   inset: auto;
@@ -126,12 +124,10 @@
 
 .session-option-menu :is(button, summary):focus-visible { outline-offset: -2px; }
 
-/* A narrow composer caps the name lower; a short one keeps its own width. */
 @container (max-width: 390px) {
   .session-option-anchor > .session-chip[data-picker='model'] { max-width: clamp(68px, 25cqw, 95px); }
 }
 
-/* A phone keeps a short name's chip a finger wide. */
 @media (max-width: 700px) and (pointer: coarse) {
   .session-option-anchor > .session-chip { min-width: 44px; }
 }
@@ -140,7 +136,6 @@
   .session-option-menu [role='option'] { min-height: 44px; }
 }
 
-/* Chain rows sit several pickers in one line; narrow pages wrap the pickers and their detail instead of overflowing. */
 :is(.pf-settings, .pf-inline-scope) .pf-settings-candidate {
   flex-wrap: wrap;
 }
@@ -157,7 +152,6 @@
   flex: none;
 }
 
-/* A chain row's source/detail stays one line beside the pickers instead of breaking every character on a narrow phone. */
 :is(.pf-settings, .pf-inline-scope) .pf-settings-candidate > .pf-settings-grow.pf-settings-muted,
 :is(.pf-settings, .pf-inline-scope) .pf-settings-chain-model > .pf-settings-muted {
   min-width: 0;

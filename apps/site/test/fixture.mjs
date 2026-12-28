@@ -1,5 +1,4 @@
-// A throwaway Ed25519 key and envelopes signed with it, so that the site tests do not need the release key.
-// CLI: node fixture.mjs DIR [file size sha256 version] → DIR/{key.pem, dev.pem, manifest.json}; prints the key id.
+// Usage: node fixture.mjs DIR [file size sha256 version] writes key.pem, dev.pem and manifest.json, prints the key id.
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

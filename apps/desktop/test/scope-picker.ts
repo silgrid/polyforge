@@ -7,11 +7,9 @@ const pageOf = (root: Root) => 'keyboard' in root ? root : root.page();
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 export const scopeGroup = (root: Root) => root.getByRole('group', { name: '数据范围' });
-/** `label` is 项目, or AIHub where it picks a Cell. */
 export const scopeButton = (root: Root, label = '项目') => scopeGroup(root).getByRole('button', { name: new RegExp(`^${label}：`) });
 export const scopeMenu = (root: Root, label = '项目') => scopeGroup(root).getByRole('group', { name: label, exact: true });
 
-/** `workspace`: the group to pick in. */
 export async function pickScope(root: Root, choice: string, { workspace, label = '项目' }: { workspace?: string; label?: string } = {}) {
   const button = scopeButton(root, label);
   if (await button.getAttribute('aria-expanded') !== 'true') await button.click();
@@ -21,7 +19,6 @@ export async function pickScope(root: Root, choice: string, { workspace, label =
   await expect(menu).toHaveCount(0);
 }
 
-/** By workspace group (`''`: a list without groups, the global view). */
 export async function scopeChoices(root: Root, label = '项目') {
   await scopeButton(root, label).click();
   const menu = scopeMenu(root, label);
@@ -36,12 +33,10 @@ export async function scopeChoices(root: Root, label = '项目') {
   return result;
 }
 
-/** The dropdown's tooltip is 「<workspace> · <choice>」. */
 export async function expectScopeWorkspace(root: Root, name: string, label = '项目') {
   await expect(scopeButton(root, label)).toHaveAttribute('title', new RegExp(`^${escape(name)} · `));
 }
 
-/** Neither the platform's on a select nor one drawn on a button. */
 export async function expectNoArrows(page: Page) {
   const found = await page.locator('select:visible, .list-filter-select:visible').evaluateAll(items => items.map(item => {
     const style = getComputedStyle(item);

@@ -1,6 +1,4 @@
 // carries: packages/ui/src/workitem/WorkItemsView.tsx, packages/ui/src/kit/session-opening.*, packages/ui/src/workitem/WorkDetails.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/work-ref.ts, packages/ui/src/kit/SafeSessionMarkdown.tsx, packages/ui/src/workitem/WorkItemParts.tsx
-// The new session opens in the workspace of this host that maps the chosen AIHub·项目; none mapped says so and opens
-// nothing, several are offered.
 import { expect, test } from '@playwright/test';
 import type { Page, Request } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
@@ -16,7 +14,6 @@ test.use({ viewport: { width: 1440, height: 980 } });
 const created = (page: Page) => page.waitForRequest(request => new URL(request.url()).pathname === '/api/agent/new');
 const cwdOf = (request: Request) => (request.postDataJSON() as { cwd: string }).cwd;
 
-/** The workspace's one project is chosen. */
 async function openCreate(page: Page) {
   await page.getByRole('button', { name: '工单入口' }).click();
   await expect(page.getByRole('region', { name: '工单列表', exact: true }).getByRole('button', { name: /#10/ })).toBeVisible();
@@ -33,7 +30,6 @@ test('两个按钮：表单建照旧，「在会话里建」在绑定该项目�
   expect((await request.post('/__fixture/reset', { data: { workspaces: one } })).ok()).toBe(true);
   await signIn(page);
   const dialog = await openCreate(page);
-  // The form's own button needs a title and a goal; 「在会话里建」 only the project.
   await expect(dialog.getByRole('button', { name: '存为草稿', exact: true })).toBeDisabled();
   await expect(dialog.getByRole('button', { name: '在会话里建', exact: true })).toBeEnabled();
   await dialog.getByRole('textbox', { name: '标题' }).fill('导出按钮');
@@ -43,7 +39,6 @@ test('两个按钮：表单建照旧，「在会话里建」在绑定该项目�
   await dialog.getByRole('button', { name: '在会话里建', exact: true }).click();
   expect(cwdOf(await started)).toBe('/fixture/work');
   await expect(dialog).toBeHidden();
-  // The opening words, what the form held so far after them, the cursor at their end.
   await expect(composer(page)).toHaveValue(`${opening}导出按钮`);
   await expect(composer(page)).toBeFocused();
   expect(await composer(page).evaluate((box: HTMLTextAreaElement) => [box.selectionStart, box.value.length])).toEqual([`${opening}导出按钮`.length,
@@ -70,7 +65,6 @@ test('该项目在这台主机上一个工作空间都没绑定时提示先去�
   expect((await request.post('/__fixture/reset', { data: { workspaces: one } })).ok()).toBe(true);
   await signIn(page);
   const dialog = await openCreate(page);
-  // The binding went after the page read the workspaces: the click reads them again.
   await page.route('**/api/workspaces', async route => {
     const response = await route.fetch();
     const index = await response.json() as { workspaces: { bindings: unknown[] }[] };
@@ -79,7 +73,6 @@ test('该项目在这台主机上一个工作空间都没绑定时提示先去�
   const sessions: string[] = [];
   page.on('request', request => { if (new URL(request.url()).pathname === '/api/agent/new') sessions.push(request.url()); });
   await dialog.getByRole('button', { name: '在会话里建', exact: true }).click();
-  // This fixture cannot read the workflows either: that is the dialog's other alert.
   await expect(dialog.getByRole('alert').filter({ hasText: '项目 polyforge' })).toHaveText('项目 polyforge 还没有绑定到这台主机的工作空间，请先在「设置 › 工作空间」里绑定，再在会话里建。');
   await expect(dialog).toBeVisible();
   expect(sessions).toEqual([]);

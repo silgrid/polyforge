@@ -47,12 +47,10 @@ function TaskDetail({ row, catalogs, onOpenTask, labels }: {
   </>;
 }
 
-/** Not modal: the 运行态 panel beside it stays usable. */
 export function RunFlyout({ row, anchor, phone, catalogs, onClose, onOpenWorkItem, onOpenTask, labels, asks, onAnswered, renderStep }: {
   row: CardRow; anchor: React.RefObject<HTMLElement | null>; phone: boolean; catalogs?: SettingsHarnessCatalogs; onClose: () => void;
   onOpenWorkItem?: (wi: string) => void; onOpenTask?: (task: TaskRow) => void;
   labels: WorkLabels;
-  /** The owner's unanswered questions of this ticket. */
   asks?: readonly ButlerPending[];
   onAnswered: () => unknown;
   renderStep: RenderStep;
@@ -65,7 +63,6 @@ export function RunFlyout({ row, anchor, phone, catalogs, onClose, onOpenWorkIte
       const rect = anchor.current?.getBoundingClientRect();
       if (!rect) return;
       if (phone) { setPlace({ top: rect.top }); return; }
-      // Readable even where the panel leaves too little space beside it, as a step's flyout is.
       const right = Math.min(window.innerWidth - rect.left + 12, Math.max(12, window.innerWidth - 332));
       setPlace({ right, width: Math.min(580, window.innerWidth - right - 12) });
     };
@@ -75,14 +72,12 @@ export function RunFlyout({ row, anchor, phone, catalogs, onClose, onOpenWorkIte
     window.addEventListener('resize', place);
     return () => { resize.disconnect(); window.removeEventListener('resize', place); };
   }, [anchor, phone]);
-  // Focus moves in when a card opens, not when a refresh brings the same card again.
   useEffect(() => { box.current?.focus({ preventScroll: true }); }, [key]);
   const ref = cardRef(row), title = cardTitle(row) || ref;
   const openTicket = wi && onOpenWorkItem ? <button type="button" className="shell-button run-flyout-open" data-tap onClick={() => onOpenWorkItem(wi)}>打开工单</button> : undefined;
   return <div ref={box} className="run-flyout" role="dialog" aria-label={`运行详情 ${ref}`} tabIndex={-1}
     data-phone={phone || undefined} style={place}
     onKeyDown={event => {
-      // An input method's Esc ends its composition only.
       if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
       if (!(event.target instanceof Element && event.target.closest('dialog'))) { event.stopPropagation(); onClose(); }
     }}>
@@ -99,7 +94,6 @@ export function RunFlyout({ row, anchor, phone, catalogs, onClose, onOpenWorkIte
     </header>
     {row.reason && <p className="run-muted run-flyout-reason">{row.reason}</p>}
     {!wi ? <TaskDetail row={row} catalogs={catalogs} onOpenTask={onOpenTask} labels={labels} />
-      // Still in line, with the reason above and nothing asked: there is no run to show.
       : row.status === 'queued' && !row.waiting && !asks?.length ? undefined
       : <RunView key={key} hub={row.profile} project={row.project} wi={wi} title={title} labels={labels} renderStep={renderStep} asks={asks} onAnswered={onAnswered}
         takingOver={row.waiting} />}

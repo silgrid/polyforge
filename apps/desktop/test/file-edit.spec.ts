@@ -1,6 +1,4 @@
 // carries: packages/ui/src/files/FileEditor.tsx, packages/ui/src/files/file-edit.ts, packages/ui/src/files/file-edit.css, packages/ui/src/files/file-view.css, packages/ui/src/files/FileView.tsx, packages/ui/src/files/FileExplorer.tsx, packages/ui/src/kit/code-highlight.ts
-// At 1280, with the panel narrow (one column) and at its widest (the tree beside the file). A phone only reads a file
-// (mobile-files.spec.ts).
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { editableHost, gutterEdges, version } from './file-edit-fixture.ts';
@@ -14,11 +12,9 @@ const layer = (page: Page) => view(page).locator('.file-editor-layer');
 const unsaved = (page: Page) => view(page).getByRole('img', { name: '未保存' });
 const saveButton = (page: Page) => view(page).getByRole('button', { name: /^(保存|正在保存…)$/ });
 
-/** A tab with unsaved edits is named with its mark (「a.txt 未保存」). */
 const literal = (text: string) => text.replace(/[.*+?^$()|[\]\\{}]/g, '\\$&');
 const tab = (page: Page, name: string) => explorer(page).getByRole('tab', { name: new RegExp(`^${literal(name)}( 未保存)?$`) });
 
-/** In one column the tree's own tab comes first; in two the tree stands beside the file. */
 async function open(page: Page, name: string) {
   const treeTab = explorer(page).getByRole('tab', { name: 'work', exact: true });
   if (await treeTab.count()) await treeTab.click();
@@ -26,7 +22,6 @@ async function open(page: Page, name: string) {
   await expect(tab(page, name)).toHaveAttribute('aria-selected', 'true');
 }
 
-/** At its widest the panel shows the tree beside the file. */
 async function widestPanel(page: Page) {
   const box = (await page.getByRole('separator', { name: '调整右栏宽度', exact: true }).boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -56,7 +51,6 @@ for (const split of [false, true]) test.describe(`1280px ${split ? 'two columns'
   test.use({ viewport: { width: 1280, height: 900 } });
   test.describe.configure({ timeout: 30_000 });
   test.beforeEach(async ({ page, request }) => {
-    // The one-column cases need a panel below the 520 px split: the default at 1280 is wide enough for two columns.
     expect((await request.post('/__fixture/reset', { data: split ? {} : { clientState: { rightSidebarWidth: 389 } } })).ok()).toBe(true);
     files = hostFiles();
     saves = await editableHost(page, files);
@@ -100,7 +94,6 @@ for (const split of [false, true]) test.describe(`1280px ${split ? 'two columns'
     await expect.poll(async () => { const { text, gutter } = await gutterEdges(view(page), 201); return text >= gutter; }).toBe(true);
   });
 
-  // What an edit, its save and its draft do does not depend on the layout: one column is enough.
   if (split) return;
 
   test('a code file opens as a highlighted editor; Ctrl+S saves against the version read; reopened it has the new text', async ({ page }, info) => {
@@ -112,8 +105,6 @@ for (const split of [false, true]) test.describe(`1280px ${split ? 'two columns'
     await expect(layer(page).locator('.token.keyword').first()).toHaveText('export');
     await expect(view(page).locator('.file-code-gutter')).toHaveText('1\n2\n3\n4');
     await expect(saveButton(page)).toBeDisabled();
-    // The textarea must share the highlighted text's metrics and be as large as the text, so that it never scrolls
-    // itself.
     const metrics = (selector: string) => view(page).locator(selector).evaluate(element => {
       const style = getComputedStyle(element);
       return [style.fontFamily, style.fontSize, style.lineHeight, style.paddingTop, style.paddingLeft, style.whiteSpace, style.tabSize];
@@ -178,7 +169,6 @@ for (const split of [false, true]) test.describe(`1280px ${split ? 'two columns'
     await open(page, 'app.ts');
     const input = editor(page, 'app.ts');
     await input.focus();
-    // This file indents by two spaces.
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Home');
     await page.keyboard.press('Tab');
@@ -196,7 +186,6 @@ for (const split of [false, true]) test.describe(`1280px ${split ? 'two columns'
     await page.keyboard.press('Enter');
     await page.keyboard.type('x;');
     await expect(input).toHaveValue('export function answer() {\n  return 42;\n  x;\n}\n');
-    // Esc is the way out: Tab indents until then.
     await page.keyboard.press('Escape');
     await expect(explorer(page)).toBeVisible();
     await expect(input).toBeFocused();

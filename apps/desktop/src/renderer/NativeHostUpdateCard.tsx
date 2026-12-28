@@ -5,12 +5,10 @@ import type { NativeRemoteBridge } from '../shared/native-remote-bridge.ts';
 import { prepareRefresh } from './refresh-check.ts';
 import './native-host-update-card.css';
 
-// The steps of hostop upgrade in order; the bar moves with the step of the last event.
 const steps = ['preflight', 'host-files', 'pause', 'stop', 'snapshot', 'select', 'migrate', 'start', 'publish', 'verify', 'commit'];
 const stepText: Record<string, string> = { pause: '等待空闲', stop: '停止服务', snapshot: '备份数据', select: '切换版本', migrate: '迁移数据', start: '启动服务', verify: '正在确认新版本运行正常', commit: '完成' };
 const done: Record<string, string> = { committed: '主机已更新。', 'rolled-back': '更新未完成，已回到原版本。', failed: '更新失败，请在电脑上查看。' };
 
-/** No value while the download's total is unknown. */
 export function upgradeProgress(progress: NativeProgress): { text: string; value?: number } {
   if (progress.download) {
     const { received, total } = progress.download;
@@ -26,10 +24,8 @@ export function upgradeProgress(progress: NativeProgress): { text: string; value
 
 type Props = { candidate: NativePrepared | null; progress?: NativeProgress | null; onUpgrade: () => Promise<void>; onLater: () => void; refreshBlocked?: string; onRefresh?: () => void };
 
-/** For the closed sidebar's button, beside its dot; nothing once the update is done and the page refreshed. */
 const marks: Record<string, string> = { offer: '主机可更新', running: '主机更新中', waiting: '主机更新中', blocked: '主机已更新，请手动刷新', interrupted: '主机更新中断', failed: '主机更新失败', 'rolled-back': '主机更新未完成' };
 
-/** On the button that opens the sidebar while the card in it is out of sight. */
 export function HostUpdateDot({ mark }: { mark: string }) {
   return <span className="host-update-dot" data-trouble={[marks.interrupted, marks.failed, marks['rolled-back']].includes(mark) || undefined} aria-hidden="true" />;
 }
@@ -88,7 +84,6 @@ const active = (progress: NativeProgress | null | undefined) => !!progress && up
 
 type UpdateProps = { bridge: Pick<NativeRemoteBridge, 'update'>; hostKey?: string; onMark?: (mark?: string) => void; reloadPage?: () => void };
 
-/** Looks for a version on open and every 5 minutes, polls every 2 s while running, reloads once after a tracked committed upgrade. */
 export function NativeHostUpdate({ bridge, hostKey, onMark, reloadPage = () => window.location.reload() }: UpdateProps) {
   const [candidate, setCandidate] = useState<NativePrepared | null>(null);
   const [progress, setProgress] = useState<NativeProgress | null>(null);
@@ -197,7 +192,6 @@ export function NativeHostUpdate({ bridge, hostKey, onMark, reloadPage = () => w
       else setHidden(candidate?.version);
     }} onUpgrade={async () => {
       const scope = scopeRef.current;
-      // A late check must not clear the candidate needed for retry.
       checkRef.current = Symbol('start');
       let reply;
       try { reply = await bridge.update('start'); }

@@ -7,7 +7,6 @@ test('a probe\'s failure code says why the row is offline: unreachable, untruste
   for (const code of ['unreachable', 'timeout', 'not-workstation'] as const) {
     assert.equal(offlineReasonOf(code, false), 'unreachable', code);
   }
-  // A pinned row's TLS failure is the host's own certificate having changed; an unpinned one is untrusted.
   assert.equal(offlineReasonOf('tls', true), 'cert-mismatch');
   assert.equal(offlineReasonOf('tls', false), 'cert-untrusted');
   assert.equal(offlineReasonOf('https-required' as never, false), 'https-required');
@@ -21,9 +20,7 @@ test('failure codes the reason lines say nothing about keep the plain offline ba
 
 test('a /api/version answer\'s status carries a verdict only when the declaration arrived', () => {
   assert.equal(versionAnswerOf(200), 'body');
-  // A host without the endpoint declares nothing this client could ever work with.
   assert.equal(versionAnswerOf(404), 'invalid');
-  // A restarting host's passing 502, or any other status, is no answer: the open goes on and fails in its own words.
   for (const status of [301, 400, 401, 500, 502, 503]) assert.equal(versionAnswerOf(status), 'none', String(status));
 });
 

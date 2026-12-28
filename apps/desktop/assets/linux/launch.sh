@@ -1,6 +1,4 @@
 #!/bin/sh
-# Chromium's sandbox needs unprivileged user namespaces; where AppArmor restricts them, only a profile for this
-# program allows them, and installing it takes root once.
 dir=$(dirname "$(readlink -f "$0")")
 if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ] && [ ! -e /etc/apparmor.d/polyforge-client ]; then
   command="sudo install -m 644 '$dir/polyforge-client.apparmor' /etc/apparmor.d/polyforge-client && sudo apparmor_parser -r /etc/apparmor.d/polyforge-client"

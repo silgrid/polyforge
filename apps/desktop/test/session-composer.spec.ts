@@ -9,8 +9,6 @@ import type { ViteDevServer } from 'vite';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture } from './fixture.mjs';
 
-// SessionView alone with the props App.tsx passes, over the same fake workstation as the App fixture. The viewport meta
-// is index.html's, so a phone lays the page out at its width.
 const html = '<!doctype html><html lang="zh-CN"><meta charset="utf-8">' +
   '<meta name="viewport" content="width=device-width, initial-scale=1"><div id="root"></div>' +
   '<script type="module" src="/test/session-view-fixture.tsx"></script></html>';
@@ -80,7 +78,6 @@ test('meta row and summary name the project and workstation', async ({ page }) =
   const summary = page.getByRole('region', { name: '会话总结' });
   await expect(summary.locator('dt')).toHaveText(['起始请求', '最近回复', '最近回复中的工具', '项目范围', '工作目录']);
   await expect(summary.locator('dd')).toHaveText(['历史提问', 'Pi 历史回答', 'read', 'Polyforge', '/fixture/work']);
-  // The host reports no work items of a session, so there is no section for them.
   await expect(summary.getByRole('heading')).toHaveCount(0);
 
   await open(page);
@@ -120,7 +117,6 @@ test('a session holds one memory reference: another replaces it, the same one de
   await expect(pills.getByRole('listitem')).toHaveText(['已附上记忆 · 首期平台评审']);
   await page.getByRole('button', { name: '引用另一条记忆' }).click();
   await expect(pills.getByRole('listitem')).toHaveText(['已附上记忆 · 连接名称和标识分开']);
-  // The first memory is detached: referencing it again replaces the second.
   await page.getByRole('button', { name: '引用到当前会话' }).click();
   await expect(pills.getByRole('listitem')).toHaveText(['已附上记忆 · 首期平台评审']);
   await page.getByRole('button', { name: '引用另一条记忆' }).click();
@@ -171,7 +167,6 @@ test('Enter mode sends on Enter, ignores Ctrl+Enter and composing Enter', async 
 test('an input method keyCode 229 neither sends nor stops, even with isComposing false', async ({ page }) => {
   await open(page);
   const draft = page.getByRole('textbox', { name: '消息' });
-  // Some input methods report keyCode 229 on the confirming key without setting isComposing.
   const imeKey = async (key: string) => expect(await draft.evaluate((element, key) => {
     const event = new KeyboardEvent('keydown', { key, keyCode: 229, isComposing: false, bubbles: true, cancelable: true });
     element.dispatchEvent(event);
@@ -255,7 +250,6 @@ test('with no model available the composer says so before any menu opens and blo
   await menu.getByRole('button', { name: '管理连接', exact: true }).click();
   await expect(managed).toHaveText('2');
   await expect(menu).toHaveCount(0);
-  // One catalog read serves the hint and the menu.
   expect(catalogReads()).toBe(1);
 });
 
@@ -293,7 +287,6 @@ test('Shift+Enter continues a Markdown list, an empty item ends it and one undo 
   await draft.press('Shift+Enter');
   await expect(draft).toHaveValue('- a\n- b\n1、第一项\n2、');
   expect(await prompts(page)).toBe(0);
-  // The edits must reach the draft itself, not just the box.
   await draft.press('Shift+Enter');
   await expect(draft).toHaveValue('- a\n- b\n1、第一项\n');
   const prompt = page.waitForRequest(isPrompt);
@@ -305,7 +298,6 @@ test('a line break an input method inserts while composing leaves the list alone
   await open(page);
   const draft = page.getByRole('textbox', { name: '消息' });
   await draft.pressSequentially('- a');
-  // The input method's own line break arrives while it composes; the list does not continue on it.
   const prevented = await draft.evaluate(element => {
     element.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
     const event = new InputEvent('beforeinput', { inputType: 'insertLineBreak', isComposing: true, bubbles: true, cancelable: true });
@@ -319,8 +311,6 @@ test('a line break an input method inserts while composing leaves the list alone
   await expect(draft).toHaveValue('- a\n- ');
 });
 
-// A phone is a touch screen at the phone layout's width, as the stylesheets have it, or one of the phone apps
-// (session-composer-layout.spec.ts).
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true });
 

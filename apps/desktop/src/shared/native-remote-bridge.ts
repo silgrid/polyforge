@@ -8,7 +8,6 @@ export const NATIVE_REMOTE_IPC = {
   check: 'client-native-remote:check',
   checkProgress: 'client-native-remote:check-progress',
 } as const;
-/** 固定顺序，含条件项；account/root 二者只出现其一，位置相同。 */
 export const NATIVE_CHECK_ORDER: Readonly<Record<NativeCheckMode, readonly string[]>> = {
   install: ['linux', 'account', 'root', 'glibc', 'tools', 'git', 'owner', 'other-pf-daemon',
     'ports', 'disk', 'channel', 'root-install'],
@@ -16,7 +15,6 @@ export const NATIVE_CHECK_ORDER: Readonly<Record<NativeCheckMode, readonly strin
 };
 
 export type HostCheckAction = { action: 'status' } | { action: 'start-host' } | { action: 'close' };
-// port: the page port the user named for an install's preflight; absent, the host picks a free pair itself.
 export type NativeRemoteAction = { action: 'check'; port?: number; full?: boolean; run?: string } | { action: 'poll' | 'check-uninstall' | 'station-log' | 'resume-interrupted' | 'abandon' } |
   { action: 'start'; start: NativeStart } |
   { action: 'open'; name: string; savedId?: WorkstationId; recover?: true } | { action: 'uninstall'; version: string; deleteData?: true } |
@@ -24,7 +22,6 @@ export type NativeRemoteAction = { action: 'check'; port?: number; full?: boolea
   { action: 'readdress'; address: string; rotateCert?: true } |
   { action: 'status'; hostId?: WorkstationId } | { action: 'start-host'; hostId?: WorkstationId } |
   { action: 'request'; request: NativeRequestAction; target: NativeRequestTarget;
-    /** The busy card's 「结束这个操作」: the operation being ended is not this client's own. */
     other?: { kind: HostOpKind; client: string } };
 export type NativeSetupSsh = Pick<RemoteInstall, 'identity' | 'close'> & {
   connect(input: Pick<SshTarget, 'host' | 'port'> & { user?: string; attempt: string; trust?: string; replace?: boolean; auth?: SshAuth }): ReturnType<RemoteInstall['connect']>;
@@ -38,10 +35,8 @@ export type NativeRemoteBridge = {
     manage?: NativeManage; stationLog?: string;
     status?: HostStatus; start?: HostStartResult;
   }>>;
-  /** On the saved SSH target with the app key; without one it answers code:'not-found'. */
   check(hostId: WorkstationId, input: HostCheckAction): Promise<SshResult<{ status?: HostStatus; start?: HostStartResult }>>;
-  /** Always answers that there is no update: only an older Mac host's page still asks, and would not open without this member.
-   * Goes together with updateOffer in darwin-host-app.ts. */
+  /** Only an older Mac host's page still asks, and would not open without this member. */
   update(action: 'check' | 'start' | 'poll'): Promise<SshResult<{ prepared?: NativePrepared | null; progress?: NativeProgress | null }>>;
   onCheckProgress(listener: (event: NativeRemoteProgress) => void): () => void;
 };

@@ -1,8 +1,5 @@
-// The login item is macOS's own, never kept here. Loads without Electron, for the unit tests.
-/** Undefined off the Mac. */
 export type LoginItem = { openAtLogin: boolean; wasOpenedAtLogin?: boolean; status?: string } | undefined;
 
-/** The part of Electron's app the login item needs: both calls exist on macOS and Windows only. */
 export type LoginItemApp = {
   getLoginItemSettings?(): { openAtLogin: boolean; wasOpenedAtLogin?: boolean; status?: string };
   setLoginItemSettings?(settings: { openAtLogin: boolean }): void;

@@ -55,7 +55,6 @@ test('an Antigravity account is added, signed in to, renamed, signed out and rem
 });
 
 test('the first switch between Antigravity accounts says the conversations go along; cancelled it changes nothing, confirmed it is not said again', async ({ page }) => {
-  // The gateway warning was dismissed already; switching accounts has a warning of its own.
   await page.addInitScript(() => localStorage.setItem('polyforge.gateway-warned', '1'));
   const host = await serve(page, { rows: [main, work], quotas: { default: agyUsed(100, 63), work: agyUsed(12, 0) } });
   const { auth, row } = await open(page);

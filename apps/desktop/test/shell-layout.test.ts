@@ -70,7 +70,6 @@ test('a 网页 tab is saved as web:<port><path>, comes back where it was, and is
   const restored = restorePaneLayout(saved, rows('a'))!;
   assert.deepEqual(listPanes(restored.tree)[0].tabs, [row('a'), web(5173, '/about?x=1')]);
   assert.equal(listPanes(restored.tree)[0].active, 'web:5173');
-  // A list read refreshes sessions only.
   const refreshed = reducePanes(restored, { type: 'refresh', rows: new Map([['a', { ...row('a'), title: 'renamed' }]]) });
   assert.deepEqual(listPanes(refreshed.tree)[0].tabs.map(tab => tab.title), ['renamed', '端口 5173']);
 });
@@ -121,7 +120,6 @@ test('a 网页 tab opened again loads anew where it is or at the new address; it
   const again = reducePanes(layout, { type: 'web-page', id: tab.id, path: '/', reload: true });
   assert.deepEqual(web(again), { ...tab, loads: 1 });
   assert.deepEqual(web(reducePanes(again, { type: 'web-page', id: tab.id, path: '/b.html', reload: true })), { ...tab, path: '/b.html', loads: 2 });
-  // The page's own moves load nothing.
   assert.deepEqual(web(reducePanes(layout, { type: 'web-page', id: tab.id, path: '/b.html', title: 'B' })), { ...tab, path: '/b.html', title: 'B' });
   for (const path of ['/../other/', '/%2e%2e/other/', '-other/', '/a%2fb', '//x/', '/a b', '/a.pdf']) {
     assert.equal(reducePanes(layout, { type: 'web-page', id: tab.id, path, reload: true }), layout, path);
@@ -148,7 +146,6 @@ test('a tab opened after another goes right beside it; one already open stays wh
   assert.deepEqual(listPanes(layout.tree)[0].tabs.map(tab => tab.id), ['a', 'p', 'c', 'b', 'd']);
 });
 
-/** The last tab of each pane is the active one. */
 function twoPanes(first: string[], second: string[]) {
   let layout = initialPaneLayout;
   for (const id of first) layout = reducePanes(layout, { type: 'open', row: row(id) });
@@ -162,7 +159,6 @@ const back = (layout: PaneLayout) =>
 
 test('a tab moves within its pane and to another', () => {
   const layout = twoPanes(['a', 'b', 'c'], ['d', 'e']);
-  // `index` counts the tabs as they are before the move.
   for (const [id, index, order] of [['c', 0, 'c a b'], ['a', 2, 'b a c'], ['a', 3, 'b c a'], ['b', 1, 'a b c'], ['b', 2, 'a b c']] as const) {
     const moved = reducePanes(layout, { type: 'move', id, pane: 0, index });
     assert.deepEqual(shown(moved), [[order, id], ['d e', 'e']], `${id} to ${index}`);
@@ -170,7 +166,6 @@ test('a tab moves within its pane and to another', () => {
     assert.equal(moved.reveal, layout.reveal + 1);
     assert.deepEqual(shown(back(moved)), shown(moved));
   }
-  // The active tab gone to another pane, its pane shows the one a close would.
   const on = reducePanes(layout, { type: 'open', row: row('b') });
   const crossed = reducePanes(on, { type: 'move', id: 'b', pane: 1, index: 1 });
   assert.deepEqual(shown(crossed), [['a c', 'c'], ['d b e', 'b']]);
@@ -216,13 +211,12 @@ test('preferences keep known values only', () => {
     { ...defaultPreferences, chatFontSize: '18', paneMinWidth: '1200' });
   assert.deepEqual(mergePreferences(defaultPreferences, null), defaultPreferences);
   assert.deepEqual(mergePreferences(defaultPreferences, { chatSendKey: 'modifier', compact: true }),
-    { ...defaultPreferences, chatSendKey: 'modifier', compact: true });  // 显示思考过程: on unless turned off.
+    { ...defaultPreferences, chatSendKey: 'modifier', compact: true });
   assert.equal(defaultPreferences.chatShowThinking, true);
   assert.deepEqual(mergePreferences(defaultPreferences, { chatShowThinking: false }), { ...defaultPreferences, chatShowThinking: false });
   assert.deepEqual(mergePreferences(defaultPreferences, { chatShowThinking: 'no' }), defaultPreferences);
 });
 
-// A value an older client saved under 600 reads as the default 640, and so does one over 640 there.
 test('the pane minimum width keeps whole 10 px steps from 600 to 1980; an older value under 600 reads as the default', () => {
   assert.deepEqual(rangePreferences.paneMinWidth, { min: 600, max: 1980, step: 10 });
   for (const value of ['600', '640', '1250', '1980']) {
@@ -240,11 +234,9 @@ test('the chat font size keeps whole px from 12 to 24, as pi-web\'s slider; a sa
   for (const value of ['11', '25', '0', '14.5', '14.0', ' 14', '14px', '', 14, null]) {
     assert.equal(mergePreferences(defaultPreferences, { chatFontSize: value }).chatFontSize, '14');
   }
-  // A refused value keeps the current one, not the default.
   assert.equal(mergePreferences({ ...defaultPreferences, chatFontSize: '17' }, { chatFontSize: '25' }).chatFontSize, '17');
 });
 
-// A 普通屏 starts one px larger: small text blurs on a 1x screen.
 test('界面字号 keeps whole px from 11 to 18 for each kind of screen, 13 on a 普通屏 and 12 on a 高清屏 by default', () => {
   for (const [key, fallback] of [['uiFontSizeStandard', '13'], ['uiFontSizeHighDpi', '12']] as const) {
     assert.equal(defaultPreferences[key], fallback);
@@ -257,7 +249,6 @@ test('界面字号 keeps whole px from 11 to 18 for each kind of screen, 13 on a
     [1.25, 11 / 12, 13 / 12, 1]);
 });
 
-// The conversation's text has 对话字号 instead.
 test('every px font size in the renderer styles follows --pf-ui-scale, except the conversation text\'s', () => {
   const root = new URL('../src/renderer/', import.meta.url);
   const conversation = new Set(['session-markdown.css', 'markdown-diagram.css']);
@@ -268,7 +259,6 @@ test('every px font size in the renderer styles follows --pf-ui-scale, except th
   assert.deepEqual(fixed, []);
 });
 
-// The system's UI font first, and code in one stack led by the bundled Noto Sans Mono.
 test('only tokens.css and the launcher name a font stack', () => {
   const root = new URL('../src/', import.meta.url);
   const text = (name: string) => readFileSync(new URL(name, root), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
@@ -292,7 +282,6 @@ test('terminal preferences: 10 000 lines, a blinking block and 13 px by default;
     { terminalFontCustom: 'x; } body { display: none' }, { terminalFontCustom: 7 }]) {
     assert.deepEqual(mergePreferences(defaultPreferences, patch), defaultPreferences, JSON.stringify(patch));
   }
-  // A value out of range reads as the default.
   assert.deepEqual(decodeClientState({ terminalScrollback: 2000, terminalFontSize: 30, terminalCursorStyle: 'bar' }),
     { terminalScrollback: 2000, terminalFontSize: 13, terminalCursorStyle: 'bar' });
 });
@@ -306,7 +295,6 @@ test('terminal colours: 默认 unless chosen; a known palette or 跟随界面 is
     assert.deepEqual(mergePreferences(defaultPreferences, patch), defaultPreferences, JSON.stringify(patch));
   }
   assert.deepEqual(mergePreferences({ ...defaultPreferences, terminalTheme: 'nord' }, { terminalTheme: 'monokai' }).terminalTheme, 'nord');
-  // An unknown one is left out: the default shows.
   assert.deepEqual(decodeClientState({ terminalTheme: 'tokyo-night' }), { terminalTheme: 'tokyo-night' });
   assert.deepEqual(decodeClientState({ terminalTheme: 'monokai' }), { terminalTheme: 'default' });
 });

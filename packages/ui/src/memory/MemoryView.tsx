@@ -19,28 +19,20 @@ import './memory-view.css';
 type MemoryItem = { id: string; title: string; project: string; type: string; updatedAt: string };
 type Memory = MemoryItem & { text: string };
 type Listing = { rows: MemoryItem[]; next?: string; unavailable?: string };
-/** Request parameters: profile and project, and the workspace outside the global view. */
 type Pair = Readonly<Record<string, string>>;
 type Filters = { pair: Pair; q: string };
 type Icon = ComponentType<{ name: 'arrow' | 'folder' | 'link' | 'search' }>;
 type ReferencedMemory = Pick<Memory, 'id' | 'title' | 'text'>;
 type Actions = {
   icon: Icon;
-  /** Title of the editable session a reference attaches to; undefined while none is open. */
   target?: string;
-  /** Unset for a general conversation or an uninitialized directory. Only a memory of a Pair in this workspace can be referenced. */
   sessionWorkspace?: string;
-  /** At most one: a new reference replaces it. */
   referencedIds?: readonly string[];
-  /** The references whose text was cut to fit the 100,000-character message limit. */
   truncatedIds?: readonly string[];
-  /** Omit where no session can hold references. A reference that does not fit the message at all stays out of referencedIds. */
   onToggleReference?: (memory: ReferencedMemory) => void;
 };
 type ConnectionAction = { label: string; run: () => void };
 
-// pf's memory kinds (aihub owns the namespace: doc|experience|fact|methodology|rule),
-// plus the named types the polyforge skill writes. Anything else shows its raw type.
 const memoryTypeLabels: Record<string, string> = {
   'doc.design': '设计', 'doc.review': '评审', 'doc.decision': '决策', 'doc.audit': '审计', 'doc.module-map': '模块地图',
   'experience.wrap': '工单总结',
@@ -51,10 +43,6 @@ function memoryTypeLabel(type: string) {
   const kind = type.split('.')[0];
   return Object.hasOwn(memoryKindLabels, kind) ? memoryKindLabels[kind] : type;
 }
-/**
- * A doc type without a name of its own still lists under 全部类型. A memory lists under the label it shows (memoryTypeLabel):
- * 经验 is experience.* but experience.wrap.
- */
 const memoryTypeChoices = [...Object.values(memoryTypeLabels), ...Object.entries(memoryKindLabels).flatMap(([kind, label]) =>
   kind === 'doc' ? [] : [label])];
 
@@ -90,16 +78,13 @@ function delay(ms: number, signal: AbortSignal) {
 
 async function readListing(path: string, cursor: string | undefined, signal: AbortSignal): Promise<Listing> {
   const query = new URLSearchParams(path.slice(path.indexOf('?') + 1));
-  // A search's first page waits for the typing to pause: each key is a new path, which aborts the wait.
   if (query.has('q') && !cursor) await delay(180, signal);
   if (cursor) query.set('cursor', cursor);
-  // The answer also names the Pair it read and the Pairs in scope; the picker already holds both.
   const { items, nextCursor, unavailable } = await getMemory(`/api/memory?${query}`, signal) as {
     items: MemoryItem[]; nextCursor?: string; unavailable?: string };
   if (items.some(item => item.project !== query.get('project'))) throw new Error('主机返回了其他项目的记忆。');
-  // A later page the host could not read is no page: the rows read so far stay, its reason shows at the list's end.
   if (cursor && unavailable !== undefined) throw new Error(`无法读取更多记忆${unavailable ? `：${unavailable}` : '。'}`);
-  // A page naming its own cursor as the next would read itself forever: the list ends there.
+  // A page naming its own cursor as the next would read itself forever.
   return { rows: items, next: nextCursor === cursor ? undefined : nextCursor, unavailable };
 }
 
@@ -127,7 +112,6 @@ function updatedLabel(value: string) {
 
 const MemoryNote = (props: Omit<ListNoteProps, 'className'>) => <ListNote className="memory-note" {...props} />;
 
-/** undefined when the session can take one (or none is open). */
 function referenceRefusal(target: string | undefined, sessionWorkspace: string | undefined, workspace: { path: string; name: string } | undefined) {
   if (target === undefined) return;
   if (sessionWorkspace === undefined) return `「${target}」不在工作空间中，不能引用记忆。`;
@@ -142,8 +126,6 @@ function MemoryDetail({ item, pair, workspace, target, sessionWorkspace, referen
   const read = useCallback((signal: AbortSignal) => readDetail(item, pair, signal), [item, pair]);
   const { current, loading, refresh } = useScopedRead(detailPath(item, pair), true, read, errorText);
   const memory = current?.data;
-  // Set by 引用到当前会话. The toggle and the references it changes render together, so a memory that is
-  // still not referenced afterwards found no room in the draft.
   const [attached, setAttached] = useState(false);
   const referenced = referencedIds?.includes(item.id) ?? false;
   const refusal = referenceRefusal(target, sessionWorkspace, workspace);
@@ -179,20 +161,16 @@ function MemoryDetail({ item, pair, workspace, target, sessionWorkspace, referen
 }
 
 function MemoryResults({ pair, q, type, workspace, icon: Icon, ...actions }: Actions & Filters & {
-  /** '' is every type; else one of memoryTypeChoices' labels. */
   type: string;
   workspace?: { path: string; name: string };
 }) {
   const [selected, setSelected] = useState<string>();
   const detail = useRef<HTMLElement>(null);
   const focusSelection = useRef(false);
-  // A new `pair` object (the scope read again) reads the first page again, the rows staying on screen.
   const paged = usePagedRead(listPath({ pair, q }), readListing, memoryKey, pair);
   const first = paged.first;
   const listing = first?.value;
   const available = listing !== undefined && listing.unavailable === undefined;
-  // The type filters the pages read so far, and ListEnd reads on until the list fills: the host's list (pf recall) is
-  // read unfiltered.
   const rows = available ? paged.rows.filter(row => !type || memoryTypeLabel(row.type) === type) : [];
   const active = rows.find(row => memoryKey(row) === selected) ?? rows[0];
   const activeKey = active && memoryKey(active);
@@ -209,7 +187,6 @@ function MemoryResults({ pair, q, type, workspace, icon: Icon, ...actions }: Act
 
   function select(row: MemoryItem) {
     const key = memoryKey(row);
-    // A pick, also of the first row shown before any, opens the detail in place of the list on a phone (memory-view.css).
     if (active && memoryKey(active) === key) {
       setSelected(key);
       detail.current?.querySelector('h2')?.focus();
@@ -228,7 +205,6 @@ function MemoryResults({ pair, q, type, workspace, icon: Icon, ...actions }: Act
             onClick={() => select(row)}>
             <span className="memory-row-icon"><Icon name="folder" /></span>
             <span className="memory-row-content"><strong>{row.title}</strong>
-              {/* one project chosen: its name is the picker's, not each row's */}
               <small>{!pair.project && <>{row.project} · </>}<span title={row.type}>{memoryTypeLabel(row.type)}</span> · <time dateTime={row.updatedAt} title={row.updatedAt}>{updatedLabel(row.updatedAt)}</time></small>
             </span><Icon name="arrow" />
           </button>
@@ -241,7 +217,6 @@ function MemoryResults({ pair, q, type, workspace, icon: Icon, ...actions }: Act
               : <ListEnd state={paged.end} error={paged.error} onLoad={paged.more} noun="记忆" count={paged.rows.length} read={first} />}
     </section>
     <section className="memory-detail" ref={detail} aria-label="记忆详情" data-picked={picked || undefined}>
-      {/* One column (a phone): the detail replaces the list until 返回列表; a phone app's back button presses it. */}
       {picked && <button type="button" className="shell-button memory-detail-back" data-back-action
         onClick={() => setSelected(undefined)}><BackIcon strokeWidth={1.25} />返回列表</button>}
       {active ? <MemoryDetail key={memoryKey(active)} item={active} pair={pair} workspace={workspace} icon={Icon} {...actions} />
@@ -250,7 +225,6 @@ function MemoryResults({ pair, q, type, workspace, icon: Icon, ...actions }: Act
   </>;
 }
 
-/** Without `scope` the view is global (AIHub); with it, only a session of that same workspace can reference a memory. */
 export function MemoryView({ blocked, icon: Icon, connectionAction, onAddWorkspace, scope, workspaces, ...actions }: Actions & {
   blocked?: string; connectionAction?: ConnectionAction; scope?: DataScope;
   onAddWorkspace?: () => void;
@@ -269,7 +243,6 @@ export function MemoryView({ blocked, icon: Icon, connectionAction, onAddWorkspa
       {blocked ? <EmptyState actions={connectionAction && <Button onClick={connectionAction.run}>{connectionAction.label}</Button>}>
         {blocked}
       </EmptyState> : <>
-        {/* Without a list the picker stays above the note, so another workspace can still be picked. */}
         {status.kind !== 'ready' && <ScopePicker scope={range} className="memory-scope" />}
         {status.kind !== 'ready' ? <ScopeState scope={range} configure={connectionAction} addWorkspace={onAddWorkspace} />
           : <div className="memory-columns">

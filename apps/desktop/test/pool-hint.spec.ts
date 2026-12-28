@@ -1,7 +1,4 @@
 // carries: apps/desktop/src/renderer/ConnectionBar.tsx, apps/desktop/src/renderer/connection-bar-state.ts, apps/desktop/src/renderer/connection-bar.css, packages/ui/src/kit/browser/page-stream.ts, apps/station/src/event-stream.ts, apps/desktop/test/conn-host-server.mjs
-// A real host service (test/conn-host-server.mjs). Each page watching a session holds one event stream, whose first
-// frame counts this login's open streams then; over plain HTTP the page that counts five shows the hint. HTTP/2
-// (CONN_H2=1) has no such limit.
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { expect, test } from '@playwright/test';
@@ -14,7 +11,6 @@ const hint = (page: Page) => page.locator('.connection-bar[data-phase="pool"]');
 
 test.describe.configure({ mode: 'serial', timeout: 150_000 });
 
-/** `h2`: over HTTP/2 with TLS. Stopped after the describe's tests. */
 function hostServer(port: number, h2: boolean) {
   let server: ChildProcess | undefined;
   test.beforeAll(async () => {
@@ -30,10 +26,6 @@ function hostServer(port: number, h2: boolean) {
   test.afterAll(() => { server?.kill('SIGTERM'); });
 }
 
-/**
- * The first page signs in and sends a held message, as only a running session is watched on every page that opens it;
- * the others share the login.
- */
 async function watching(page: Page, base: string, first = false) {
   await page.goto(`${base}/app/`);
   if (first) {
@@ -46,11 +38,9 @@ async function watching(page: Page, base: string, first = false) {
     await page.getByRole('textbox', { name: '消息', exact: true }).fill('hold 提示');
     await page.getByRole('button', { name: '发送', exact: true }).click();
   }
-  // Opening only: the fifth page loads over the one connection left, which takes longer than 5 s on a busy machine.
   await expect(page.getByText(/实时事件已连接/)).toBeAttached({ timeout: 30_000 });
 }
 
-/** This login's event streams on the host, as the 调试 snapshot lists them. */
 async function hostStreams(context: BrowserContext, base: string) {
   const answer = await context.request.get(`${base}/api/workstation/debug`);
   expect(answer.ok()).toBe(true);
@@ -74,7 +64,6 @@ test.describe('over HTTP/1.1', () => {
     for (const page of pages.slice(0, 4)) await expect(hint(page)).toHaveCount(0);
     expect(await hostStreams(context, base)).toBe(5);
 
-    // The host sees the closed tabs' streams close, so the fifth page loaded again counts two.
     for (const page of pages.splice(1, 3)) await page.close();
     await expect.poll(() => hostStreams(context, base)).toBe(2);
     await watching(pages[1], base);

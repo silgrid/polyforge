@@ -1,10 +1,5 @@
 import type { History } from '@polyforge/contract';
 
-/**
- * The rows render by identity (SessionMessage.tsx MessageRow, SessionTools.tsx ToolCard): what `next` holds unchanged
- * stays `previous`'s own object, so a read at a turn's start or end renders only the rows it adds or changes, not the
- * whole tail.
- */
 export function reuseHistory(previous: History, next: History): History {
   if (previous === next) return next;
   return {

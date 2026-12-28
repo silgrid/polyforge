@@ -8,7 +8,6 @@ test('the icon is a 16 pt template image at 1× and 2×: black with alpha only',
     assert.deepEqual([width, height, bitmap.length], [16 * scale, 16 * scale, 16 * scale * 16 * scale * 4]);
     let opaque = 0;
     for (let at = 0; at < bitmap.length; at += 4) {
-      // BGRA, premultiplied: a template image's colour is black, its shape the alpha.
       assert.deepEqual([bitmap[at], bitmap[at + 1], bitmap[at + 2]], [0, 0, 0]);
       if (bitmap[at + 3] > 200) opaque++;
     }

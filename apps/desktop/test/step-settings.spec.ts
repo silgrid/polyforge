@@ -1,5 +1,4 @@
 // carries: packages/ui/src/execution/StepSettings.tsx, packages/ui/src/execution/step-settings.css, packages/ui/src/execution/index.ts, packages/ui/src/models/model-chain.tsx, packages/ui/src/models/model-controls.tsx
-// 步骤设置 in isolation. Adding models has no four-row cap.
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { resolve } from 'node:path';
 import { readFileSync } from 'node:fs';
@@ -7,8 +6,6 @@ import { buildSync, transformSync } from 'esbuild';
 
 const root = resolve(process.cwd(), '../..');
 
-// The components with their React, bundled once for the file; a test's own code is only transformed and reads them
-// here.
 let parts: string | undefined;
 const components = () => parts ??= buildSync({
   write: false, bundle: true, jsx: 'automatic', globalName: 'parts', loader: { '.css': 'empty' },
@@ -78,7 +75,6 @@ test('单步设置：找不到步骤、preparation、不能改模型与目录提
   await expect(page.locator('#readloading').getByRole('button')).toHaveCount(0);
   await expect(page.locator('#readerror').getByRole('alert')).toContainText('无法读取步骤设置：读不到设置');
   await expect(page.locator('#readerror').getByRole('button')).toHaveCount(0);
-  // One button and, in its panel, no control that works: the reason is written there.
   const prep = page.locator('#prep');
   await expect(prep).toContainText('Opus 5.5');
   await openNext(prep);
@@ -227,7 +223,6 @@ test('父组件重画保留已选的新 Harness 草稿', async ({ page }) => {
   await harness.click();
   await page.getByRole('option', { name: /^Pi/ }).click();
   await expect(harness).toHaveText('Pi');
-  // Not a press, which would close the panel.
   await page.getByRole('button', { name: /^poll/ }).dispatchEvent('click');
   await page.waitForTimeout(200);
   await expect(harness).toHaveText('Pi');

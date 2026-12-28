@@ -1,20 +1,14 @@
-// `#N` and `project#N` in Markdown prose. A bare `#N` names the project of the text it stands in; where no project is
-// known (a session's reply) only `project#N` is one.
 import type { Parent, PhrasingContent, Root, RootContent } from 'mdast';
 
-/** As the host takes one (packages/workspace/src/data-scope.ts projectName). */
 const project = '[A-Za-z0-9][A-Za-z0-9_.-]{0,127}';
-// Not inside a word, a path, an address or an entity (nothing of these just before it); the number ends at a non-word.
 const inProse = new RegExp(`(?<![\\w#/&@:.-])(${project})?#([1-9][0-9]{0,8})(?![\\w#])`, 'g');
 
 export type WorkRefPiece = { text: string; ref?: never } | { text: string; ref: string };
 
-/** `ref` is the `project#seq` a reference names. */
 export function splitWorkRefs(text: string, home?: string): WorkRefPiece[] {
   const pieces: WorkRefPiece[] = [];
   let at = 0;
   for (const match of text.matchAll(inProse)) {
-    // A project ending in `.` or `-` is a sentence's punctuation before a bare reference.
     let named: string | undefined = match[1];
     let start = match.index;
     if (named !== undefined && /[.-]$/.test(named)) {
@@ -31,7 +25,6 @@ export function splitWorkRefs(text: string, home?: string): WorkRefPiece[] {
   return pieces;
 }
 
-/** `named`: a pattern of whole references. */
 function splitNamed(text: string, named: RegExp): WorkRefPiece[] {
   const pieces: WorkRefPiece[] = [];
   let at = 0;
@@ -42,10 +35,6 @@ function splitNamed(text: string, named: RegExp): WorkRefPiece[] {
   return [...pieces, { text: text.slice(at) }];
 }
 
-/**
- * The references become `<span data-work-ref="project#seq">` (no raw HTML can make one, as ReactMarkdown escapes it); a
- * link's text and code are left alone. With `named` only what it matches is one.
- */
 export function remarkWorkRefs({ project: home, named }: { project?: string; named?: RegExp }) {
   return (tree: Root) => visit(tree, text => named ? splitNamed(text, named) : splitWorkRefs(text, home));
 }

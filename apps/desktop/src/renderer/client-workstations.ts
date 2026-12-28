@@ -4,14 +4,12 @@ import type {
 } from '../shared/client-app-bridge.ts';
 import type { NativeSetupSsh } from '../shared/native-remote-bridge.ts';
 
-/** The desktop app's or the phone app's; a browser has none. */
 export function clientApp(): Partial<ClientAppBridge> | undefined {
   return (window as Window & { polyforgeClient?: Partial<ClientAppBridge> }).polyforgeClient;
 }
 
 export const remoteInstallBridge = (): RemoteInstall | undefined => clientApp()?.remoteInstall;
 
-/** Root and the app key only where the wizard did not choose otherwise. */
 export function nativeSetupSsh(remote: RemoteInstall): NativeSetupSsh {
   return {
     identity: () => remote.identity(),
@@ -21,18 +19,16 @@ export function nativeSetupSsh(remote: RemoteInstall): NativeSetupSsh {
   };
 }
 
-/** Electron wraps a refused call ("Error invoking remote method '…': Error: …"); the page shows the sentence only. */
+/** Electron wraps a refused call ("Error invoking remote method '…': Error: …"). */
 export function bridgeFailure(error: unknown): WorkstationFailure {
   const text = error instanceof Error ? error.message : String(error);
   return { ok: false, code: 'load-failed', message: text.replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '') };
 }
 
-/** A rejection comes back as a failure, like every refusal the main process returns. */
 export async function settle<T extends object>(run: () => Promise<WorkstationResult<T>>): Promise<WorkstationResult<T>> {
   try { return await run(); } catch (error) { return bridgeFailure(error); }
 }
 
-/** The same for an SSH call. */
 export async function settleRemote<T>(run: () => Promise<T>): Promise<T | SshFailure> {
   try { return await run(); } catch (error) { return { ok: false, code: 'remote-failed', message: bridgeFailure(error).message }; }
 }
@@ -40,21 +36,14 @@ export async function settleRemote<T>(run: () => Promise<T>): Promise<T | SshFai
 export type ClientHosts = {
   bridge: ClientWorkstations;
   rows?: readonly ClientWorkstation[];
-  /** The host this window shows. */
   current?: ClientWorkstation;
-  /** The host being opened; the other rows wait meanwhile. */
   opening?: ClientWorkstation;
   signingIn: boolean;
   refresh(): void;
-  /** Shows `row`'s page in place of this one; a failure comes back for the caller's own reaction. Undefined: another switch or
-   * sign-in from this page is still running, so this one did not start. */
   open(row: ClientWorkstation): Promise<WorkstationResult | undefined>;
-  /** With this host's saved key; on success the main process reloads the page, which may ask first. */
   signInAgain(): Promise<WorkstationResult | undefined>;
 };
 
-/** The page's one switch or sign-in at a time, shared by every useClientWorkstations on the page: while one runs, the others do
- * not start. */
 type Pending = { opening?: ClientWorkstation; signingIn: boolean };
 let pending: Pending = { signingIn: false };
 const pendingListeners = new Set<() => void>();
@@ -70,7 +59,6 @@ function subscribePending(listener: () => void) {
   return () => { pendingListeners.delete(listener); };
 }
 
-/** Undefined without the bridge. */
 export function useClientWorkstations(): ClientHosts | undefined {
   const [bridge] = useState(() => clientApp()?.workstations);
   const [rows, setRows] = useState<readonly ClientWorkstation[]>();
@@ -103,7 +91,6 @@ export function useClientWorkstations(): ClientHosts | undefined {
   const signInAgain = useCallback(async () => {
     if (!bridge || busy()) return undefined;
     setPending({ signingIn: true });
-    // A success reloads the page a moment later; a page kept at that question goes on with the new login.
     try { return await settle(() => bridge.signInAgain()); }
     finally { setPending({ signingIn: false }); }
   }, [bridge]);

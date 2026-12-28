@@ -1,4 +1,3 @@
-// The host's side: apps/station/src/faces/files.ts, `/api/sessions/{id}/file-entry`.
 import { errorText } from '@polyforge/contract';
 import { fetchWithLogin } from '../kit/host-login.ts';
 
@@ -8,11 +7,9 @@ export type EntryChange =
   | { op: 'rename'; path: string; name: string }
   | { op: 'delete'; path: string };
 
-/** '' for the session directory. */
 export const parentPath = (path: string) => path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
 export const within = (path: string, root: string) => path === root || path.startsWith(`${root}/`);
 
-/** The host's conflict and read-only answers are already Chinese; the others are English. */
 function refusal(status: number, error: string | undefined): string {
   const own = error && /[一-鿿]/.test(error) ? error : undefined;
   if (status === 401) return '主机登录已失效，请重新登录。';
@@ -23,7 +20,6 @@ function refusal(status: number, error: string | undefined): string {
   return `文件操作失败（HTTP ${status}）。`;
 }
 
-/** Resolves to the entry as it now is. */
 export async function changeFileEntry(sessionId: string, change: EntryChange): Promise<{ path: string; kind: EntryKind }> {
   const route = `/api/sessions/${encodeURIComponent(sessionId)}/file-entry`;
   let response: Response;

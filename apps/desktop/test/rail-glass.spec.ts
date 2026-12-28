@@ -1,6 +1,4 @@
 // carries: apps/desktop/src/renderer/rail-glass.css, apps/desktop/src/renderer/main.tsx, apps/desktop/src/renderer/apply-window-chrome.ts, packages/ui/src/kit/page-bridge.ts, apps/desktop/src/renderer/native-host-update-card.css
-// A screenshot without the browser's white (omitBackground) has the page's own alpha, as the app's transparent view
-// does.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { contrasts } from './contrast.ts';
@@ -12,7 +10,6 @@ const html = (page: Page) => page.locator('html');
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
-/** The Mac app's bridge. `window.glassCalls` counts glassRail's calls. */
 async function macBridge(page: Page) {
   await page.addInitScript(() => {
     const calls = { glassCalls: 0 };
@@ -25,7 +22,6 @@ async function macBridge(page: Page) {
 }
 const glassCalls = (page: Page) => page.evaluate(() => (window as unknown as { glassCalls: number }).glassCalls);
 
-/** The least opaque pixel (0–255) of each named area, from one screenshot. */
 async function alphas<Name extends string>(page: Page, areas: Record<Name, { x: number; y: number; width: number; height: number }>) {
   const png = (await page.screenshot({ omitBackground: true, animations: 'disabled', scale: 'css' })).toString('base64');
   return page.evaluate(async ({ png, areas }) => {
@@ -40,7 +36,6 @@ async function alphas<Name extends string>(page: Page, areas: Record<Name, { x: 
     }));
   }, { png, areas: areas as Record<string, { x: number; y: number; width: number; height: number }> }) as Promise<Record<Name, number>>;
 }
-/** The page's CSP lets a script add rules this way. Returns the sheet's removal. */
 async function sheet(page: Page, css: string) {
   const added = await page.evaluateHandle(css => {
     const sheet = new CSSStyleSheet();
@@ -51,19 +46,16 @@ async function sheet(page: Page, css: string) {
   return () => added.evaluate(sheet => { document.adoptedStyleSheets = document.adoptedStyleSheets.filter(other => other !== sheet); });
 }
 const everything = (page: Page) => ({ x: 0, y: 0, ...page.viewportSize()! });
-/** The sidebar and all that is right of it: the gap, the toolbar and the page. */
 async function sides(page: Page) {
   const { width, height } = page.viewportSize()!;
   const rail = Math.round((await page.locator('.shell-rail').boundingBox())!.width);
   return { rail: { x: 0, y: 0, width: rail, height }, rest: { x: rail, y: 0, width: width - rail, height } };
 }
-/** Nothing beside the sidebar is see-through: not the 5 px gap, the toolbar or the page. */
 const expectGlass = (page: Page) => expect(async () => {
   const { rail, rest } = await alphas(page, await sides(page));
   expect([rail, rest]).toEqual([0, 255]);
 }).toPass(slow);
 
-/** What is behind the window: a colourful wallpaper, blurred, or a large black or white window. */
 const desktops = {
   colourful: `radial-gradient(90% 34% at 0% 4%, #6ea2ff, transparent),
     radial-gradient(50% 24% at 24% 30%, #8fd0ff, transparent), radial-gradient(60% 26% at 0% 52%, #ffb59c, transparent),
@@ -71,10 +63,6 @@ const desktops = {
   black: '#000',
   white: '#fff',
 };
-/**
- * For the eye to judge contrast on: the desktop lies under the colour the window's under-window material has in each
- * scheme, as the sidebar adds no colour of its own.
- */
 const desktop = (page: Page, behind: keyof typeof desktops) => sheet(page, `
   html { --material: rgb(246 246 248 / .66); background: linear-gradient(var(--material), var(--material)), ${desktops[behind]} !important; }
   html[data-theme='dark'] { --material: rgb(30 30 33 / .68); }`);
@@ -112,7 +100,6 @@ test('the sidebar is glass as a column, from 761px, and opaque as the drawer', a
     await expect.poll(() => alphas(page, { page: everything(page) }), slow).toEqual({ page: 255 });
     await nav.click();
     await expect(page.locator('.shell-rail')).toBeVisible();
-    // Opaque by itself, not over the page's text.
     const probe = await page.locator('.shell-rail').evaluate(element => {
       const { backgroundColor, backgroundImage } = getComputedStyle(element);
       element.style.background = 'var(--sub)';
@@ -141,7 +128,6 @@ test('until the saved state is there, and on a page without the shell, the windo
   await expect(page.locator('.app-shell:not([data-state-pending])')).toHaveCount(1, slow);
   await expectGlass(page);
 
-  // The host answers /app/pair with the page itself; the fixture serves it at /pair.
   const body = await (await page.request.get('/')).text();
   await page.route(url => url.pathname === '/pair', route => route.fulfill({ contentType: 'text/html', body }));
   await page.goto('/pair#v1');

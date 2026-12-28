@@ -10,7 +10,6 @@ const fields: Record<SettingsCapacityKey, { label: string; row: string; hint: st
   heavy_slots: { label: '重任务', row: '同时跑的重任务', hint: '整台主机合计；如全量测试、浏览器测试、镜像构建。' },
 };
 
-/** A blank field unsets its key, so the default computed from the host's CPUs and memory applies. */
 export function HostCapacity({ props }: { props: SettingsViewProps }) {
   const { capacity, onSetHostCapacity } = props;
   const phone = usePhone();

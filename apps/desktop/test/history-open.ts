@@ -9,7 +9,6 @@ const rows = Array.from({ length: 60 }, (_, n) => n % 2
   : { role: 'user', content: [{ type: 'text', text: `第 ${n} 条提问` }] });
 const ids = rows.map((_, n) => `row-${n}`);
 
-/** Answered, held until released, refused by the host, or left unanswered. */
 async function gate(page: Page) {
   const state = { mode: 'answer' as 'answer' | 'hold' | 'fail' | 'drop', requests: [] as string[], held: [] as Route[] };
   const answer = (route: Route) => {
@@ -70,16 +69,11 @@ export async function skeletonThenLatestRows(page: Page, request: APIRequestCont
   await expect(thread(page).getByText('第 59 条回答', { exact: true })).toBeVisible();
   await expect(skeleton).toHaveCount(0);
   await expect(page.getByText(/仍在读取历史/)).toHaveCount(0);
-  // The earlier rows follow as the thread scrolls up, a page of the host's default size at a time.
   await thread(page).evaluate(el => { el.scrollTop = 0; });
   await expect(thread(page).getByText('第 0 条提问', { exact: true })).toHaveCount(1, { timeout: 10_000 });
   expect(history.state.requests).toContain('/api/sessions/seed-pi/context?tail=50&before=row-40');
 }
 
-/**
- * A first read the host refused (`fail`) says why; one without any answer (`drop`) leaves the why to the connection bar
- * and says the read goes again. Nothing reads as an empty session meanwhile.
- */
 export async function failedReadAndRetry(page: Page, request: APIRequestContext, mode: 'fail' | 'drop') {
   const history = await connect(page, request);
   history.state.mode = mode;
@@ -108,7 +102,6 @@ export async function returnShowsLastContent(page: Page, request: APIRequestCont
   history.state.mode = 'hold';
   const reads = history.state.requests.length;
   await open(page, 'Pi 历史');
-  // Shown from memory while the read that brings it up to date is still out.
   await expect(thread(page).getByText('第 59 条回答', { exact: true })).toBeVisible({ timeout: 1_000 });
   await expect(thread(page).locator('.history-skeleton')).toHaveCount(0);
   await expect.poll(() => history.state.requests.length).toBeGreaterThan(reads);
@@ -117,7 +110,6 @@ export async function returnShowsLastContent(page: Page, request: APIRequestCont
   await expect(thread(page).getByText('第 59 条回答', { exact: true })).toBeVisible();
 }
 
-/** A message queued before the page opened still waits for the history, which says whether it went. */
 export async function composerLineBesideHistory(page: Page, request: APIRequestContext) {
   await page.addInitScript(() => {
     if (sessionStorage.getItem('queue-seeded')) return;
@@ -145,10 +137,8 @@ export async function composerLineBesideHistory(page: Page, request: APIRequestC
   const permission = page.locator('.session-chip.session-permission');
   await expect(model).not.toHaveText('模型 —', { timeout: 5_000 });
   await expect(permission).not.toHaveText('权限 —');
-  // Read at once beside the history, not by the 2.5 s status poll.
   expect(asked.lease! - asked.history!).toBeLessThan(1_000);
   await expect(thread(page).locator('.history-skeleton')).toBeVisible();
-  // The status read is in; the queued message still waits for the history.
   await page.waitForTimeout(500);
   expect(sent).toEqual([]);
   await history.release();

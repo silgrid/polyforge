@@ -1,4 +1,3 @@
-// The page never says 工作站, 客户端, 宿主机 or Cell (aihub-upgrade-copy.test.ts).
 import type { AihubRunKind, AihubUpgradePhase } from './aihub-upgrade.ts';
 
 const kindText: Record<AihubRunKind, string> = { drill: '演习', upgrade: '升级' };

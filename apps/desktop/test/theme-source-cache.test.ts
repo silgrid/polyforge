@@ -42,7 +42,6 @@ test('a damaged cache falls back to the system theme', t => {
 
 test('a failed write throws and leaves no temporary file', t => {
   const directory = userData(t);
-  // A non-empty directory on the cache's name makes the rename fail after the temporary file was written.
   mkdirSync(join(directory, THEME_SOURCE_FILE, 'occupied'), { recursive: true });
   assert.throws(() => writeThemeSource(directory, 'light'));
   assert.deepEqual(readdirSync(directory), [THEME_SOURCE_FILE]);

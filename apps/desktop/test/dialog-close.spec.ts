@@ -1,6 +1,4 @@
 // carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/ui/Dialog.tsx, packages/ui/src/session/connection/index.ts, packages/ui/src/kit/browser/host-connection.ts, packages/ui/src/kit/requests/page-transport.ts, packages/ui/src/kit/requests/page-client.ts, apps/desktop/src/renderer/useHostConnection.ts
-// A dialog's ×, Esc and 取消 close it at any time, also while it works. A sign-in only reads, so closing aborts it and
-// nothing of it stays.
 import { expect, test } from '@playwright/test';
 import type { Page, Request } from '@playwright/test';
 
@@ -8,7 +6,6 @@ const signInDialog = (page: Page) => page.getByRole('dialog', { name: '主机设
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const isLogin = (request: Request) => new URL(request.url()).pathname === '/api/web-auth' && request.method() === 'POST';
 
-/** Holds the page's next password sign-in at the browser; `aborted` resolves when the page drops it. */
 async function holdLogin(page: Page) {
   const gate = Promise.withResolvers<void>();
   const seen = Promise.withResolvers<void>();
@@ -63,7 +60,6 @@ test('主机设置 closes on × or Esc while it signs in: the sign-in is aborted
   await page.keyboard.press('Escape');
   await expect(settings(page)).toHaveCount(0);
 
-  // Not refused with 「正在连接」, and nothing late from the dropped sign-ins lands in it.
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
   await expect(signInDialog(page).getByLabel('主机密钥')).toHaveValue('');
   await signInDialog(page).getByLabel('主机密钥').fill('fixture-secret');
@@ -95,7 +91,6 @@ test('a sign-in dropped after the host accepted it, settling late, leaves the pa
   const settled = page.waitForResponse(response => new URL(response.url()).pathname === '/api/client-state');
   gate.resolve();
   await settled;
-  // Time for the dropped attempt to settle: it does so right after its read.
   await page.waitForTimeout(300);
   await expect(page.getByRole('heading', { name: '选择会话' })).toHaveCount(0);
   await expect(signInDialog(page).getByLabel('主机密钥')).toHaveValue('typed-meanwhile');

@@ -5,13 +5,11 @@ import { Button } from '../ui/index.ts';
 import { Icon } from './ui.tsx';
 import './rows.css';
 
-/** 「a · b · c」 wraps at its 「·」 only. */
 export const Dotted = ({ text }: { text: string }) => text.split(' · ').map((part, index, all) => <Fragment key={index}>
   {index > 0 && ' '}<span className="pf-set-part">{part}{index < all.length - 1 && ' ·'}</span></Fragment>);
 
 export const Pathlike = ({ text }: { text: string }) => text.split(/(?<=[/_])(?![/_])/).map((part, index) => <Fragment key={index}>{part}<wbr /></Fragment>);
 
-/** It scrolls into view, and again as its contents arrive. */
 export function reveal(node: HTMLElement | null) {
   if (!node) return;
   const show = () => node.scrollIntoView({ block: 'nearest' });
@@ -21,13 +19,11 @@ export function reveal(node: HTMLElement | null) {
   return () => watch.disconnect();
 }
 
-/** One row of a list is open at a time; `fold(id)` gives a FoldRow its state. */
 export function useFold() {
   const [shown, show] = useState<string>();
   return (id: string) => ({ open: shown === id, onToggle: () => show(shown === id ? undefined : id) });
 }
 
-/** No children: nothing to open. `still`: what it opens keeps growing, so the list does not scroll to it. */
 export function FoldRow({ name, note, control, still, open = false, onToggle, children, ...data }: {
   name: ReactNode; note?: ReactNode; control?: ReactNode; still?: boolean; open?: boolean; onToggle?: () => void; children?: ReactNode;
   role?: string; 'aria-label'?: string; 'data-status'?: string;
@@ -42,7 +38,6 @@ export function FoldRow({ name, note, control, still, open = false, onToggle, ch
   </div>;
 }
 
-/** What belongs to the row above it, where that row is no FoldRow. */
 export const Under = ({ children, label }: { children: ReactNode; label?: string }) =>
   <div ref={reveal} className="pf-set-under" role={label && 'group'} aria-label={label}>{children}</div>;
 
@@ -50,11 +45,9 @@ type FormProps<V extends Record<string, unknown>> = {
   values: V;
   validate?: (draft: V) => string | undefined;
   onSave: (draft: V) => void | Promise<void>;
-  /** With layout="bare" (a placeholder says what each is). */
   children: ReactNode;
 };
 
-/** Only Esc and 「取消」 close it (`onClose`), never the focus leaving it. */
 export function RowForm<V extends Record<string, unknown>>({ label, submit, onClose, children, ...form }: FormProps<V> & {
   label: string; submit: string; onClose: () => void;
 }) {
@@ -73,7 +66,6 @@ function FormKeys({ submit, onCancel }: { submit: string; onCancel: () => void }
   </span>;
 }
 
-/** Its form takes the row's place; closed, the row takes the focus back. */
 export function AddRow<V extends Record<string, unknown>>({ label, groupLabel = label, disabled, onSave, ...form }: FormProps<V> & {
   label: string;
   groupLabel?: string;
@@ -91,6 +83,5 @@ export function AddRow<V extends Record<string, unknown>>({ label, groupLabel = 
     : <div className="pf-set-row"><button ref={button} type="button" className="pf-set-link" disabled={disabled} onClick={() => setOpen(true)}>{label}</button></div>;
 }
 
-/** `label` says what goes. */
 export const RemoveButton = ({ label, ...button }: { label: string; disabled?: boolean; onClick: () => void }) =>
   <Button size="small" kind="icon" icon={<Icon name="close" />} aria-label={label} title={label} {...button} />;

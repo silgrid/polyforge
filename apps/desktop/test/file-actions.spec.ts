@@ -1,5 +1,4 @@
 // carries: packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/file-explorer.css, packages/ui/src/files/file-entry.ts, packages/ui/src/files/WorkspaceShell.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/session/connection/index.ts, packages/ui/src/kit/browser/host-connection.ts
-// The host's /api/sessions/<id>/file-entry is a fake tree in the page; packages/files/src/files.ts is its own suite's.
 import { expect, test } from '@playwright/test';
 import type { Page, Request } from '@playwright/test';
 import { routeFiles } from './file-explorer-fixture.ts';
@@ -12,7 +11,6 @@ const filesTool = (page: Page) => page.getByRole('group', { name: '工作区工�
 
 type Change = { method: string; body?: Record<string, unknown>; path?: string | null };
 
-/** The session directory's tree: its listing and its changes, refusing a name already there. */
 async function fakeTree(page: Page) {
   const entries = new Map<string, 'file' | 'directory'>([['docs', 'directory'], ['docs/guide.md', 'file'], ['README.md', 'file'], ['src', 'directory']]);
   const changes: Change[] = [];

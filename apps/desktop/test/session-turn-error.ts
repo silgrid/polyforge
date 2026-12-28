@@ -2,9 +2,6 @@ import { expect as quick } from '@playwright/test';
 import type { APIRequestContext, Page, TestInfo } from '@playwright/test';
 import { emit, thread } from './session-quiet.ts';
 
-// A Pi turn whose model call fails, is made again and fails for good, as the host reports it
-// (packages/session/test/turn-error.test.ts holds the host to it).
-
 export const expect = quick.configure({ timeout: 20_000 });
 export const raw = '503: {"message":"Service temporarily unavailable","type":"api_error"}';
 export const reason = '模型服务暂时不可用，也可能是账号限流，网关没有说明，已重试 3 次';
@@ -19,14 +16,12 @@ export async function send(page: Page, text: string) {
   await expect(thread(page).getByText('流式')).toBeVisible();
 }
 
-/** As Pi reports a retry: announced, then the turn starts again with a reply that says nothing yet. */
 export async function retry(request: APIRequestContext, id: string, attempt: number) {
   await emit(request, id, { type: 'auto_retry_start', attempt, maxAttempts: 3, delayMs: 2_000, errorMessage: raw });
   await emit(request, id, { type: 'agent_start' });
   await emit(request, id, { type: 'message_start', message: { role: 'assistant', content: [], timestamp: Date.now() } });
 }
 
-/** One call, some words, then the call that fails three more times; `at` runs with the second retry on the page. */
 export async function failTurn(page: Page, request: APIRequestContext, at: () => Promise<void>) {
   await send(page, '帮我看一下');
   const held = async (history: object, event: object) =>
@@ -47,7 +42,6 @@ export async function failTurn(page: Page, request: APIRequestContext, at: () =>
   await expect(page.locator('.session-state')).toHaveText('空闲');
 }
 
-/** The error row is the last of the turn, outside every fold, its words whole; said nowhere else. */
 export async function expectErrorRow(page: Page, info: TestInfo, name: string) {
   const row = errorRow(page);
   await expect(row).toHaveCount(1);

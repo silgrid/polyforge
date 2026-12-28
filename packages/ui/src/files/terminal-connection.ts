@@ -2,15 +2,11 @@ import { call, connectionLink } from '@polyforge/ui/kit/browser';
 import { errorText, randomUuid } from '@polyforge/contract';
 import type { Event, TerminalCommand, Transport } from '@polyforge/contract';
 
-/** An input is sent whole or not at all. */
 const maxPendingBytes = 64 * 1024;
 const queueFullText = '终端输入队列已满，此次输入未发送。';
 const tooLargeText = '一次输入超过终端的输入上限（64 KB），未发送；请分段粘贴。';
 const connectionTimeoutMs = 20_000;
-/**
- * The host keeps a detached terminal for 30 minutes (workspace-shell.ts detachedGraceMs) and answers `gone` after; the
- * page stops trying a little later.
- */
+/** A little over the host's own grace (workspace-shell.ts detachedGraceMs). */
 const reconnectMs = 30 * 60_000 + 15_000;
 const retryDelaysMs = [250, 1_000, 2_000, 4_000, 8_000];
 const retryMaxMs = 10_000;
@@ -29,10 +25,6 @@ function exitLabel(event: Extract<Event, { type: 'terminal-exit' }>): string {
   }
 }
 
-/**
- * When the stream drops the host keeps the terminal running, and it is attached again on a new stream, asking for the
- * output after the bytes received; opened with `host` (a reloaded page), from its first kept byte.
- */
 export function connectTerminal({ transport, connection, run, session, host, size, onOutput, onHost, onStatus, onNotice }: {
   transport: Transport; connection: string; run: string; session?: { id: string; path?: string }; host?: string;
   size: () => { cols: number; rows: number };
@@ -43,20 +35,14 @@ export function connectTerminal({ transport, connection, run, session, host, siz
 }) {
   const controller = new AbortController();
   const { signal } = controller;
-  // Each attach takes a new channel: the one it replaces may still be open on a stream that stalled, until the host
-  // moves the terminal off it.
   let channel = run;
   const address = () => ({ key: connection, terminal: channel });
   let ready = false;
-  // The host ended the terminal: nothing is left to close.
   let ended = false;
-  // An attach asks for the output after these bytes.
   let received = 0;
-  // Counts the attaches: input queued for an earlier one fails with its stream and is dropped, not reported.
   let generation = 0;
   let deadline = 0;
   let retries = 0;
-  // Attempts after the deadline: a laptop that slept past it gets a few on waking, so the host can answer `gone`.
   let late = 0;
   // An earlier attach that answers late must not undo a newer one.
   let attempt = 0;
@@ -68,8 +54,6 @@ export function connectTerminal({ transport, connection, run, session, host, siz
     ended = true;
   };
   let readyTimer: ReturnType<typeof setTimeout> | undefined;
-  // Set while the run tries to attach its terminal again; the connection bar's 「立即重试」 starts the next attempt now
-  // instead of after the pause.
   let reconnecting = false;
   const link = connectionLink('terminal', () => {
     if (!reconnecting || signal.aborted) return;
@@ -87,7 +71,6 @@ export function connectTerminal({ transport, connection, run, session, host, siz
     onNotice('');
     onStatus(next, message);
   };
-  /** Tries again after a growing pause until the host's grace is over. */
   const reconnect = () => {
     if (signal.aborted) return;
     clearTimeout(readyTimer);
@@ -132,13 +115,7 @@ export function connectTerminal({ transport, connection, run, session, host, siz
       finish('error', errorText(error));
     });
   };
-  // 「超过上限」 stays when the queue drains: what was queued before it (the resize sent on ready, say) finishing says
-  // nothing about it. A resize is no input: the note itself refits the terminal.
   const clearRefusal = () => onNotice(current => current === queueFullText || current === tooLargeText ? '' : current);
-  /**
-   * All of one input's commands (a paste's requests), or none when they do not fit: half a paste would run its
-   * complete lines and drop the rest.
-   */
   const enqueue = (...commands: TerminalCommand[]) => {
     if (!ready || signal.aborted) return;
     const costs = commands.map(command => command.type === 'input' ? encoder.encode(command.data).length + 64 : 64);
@@ -156,8 +133,6 @@ export function connectTerminal({ transport, connection, run, session, host, siz
         if (!signal.aborted && current === generation) await call(transport, 'terminalInput', { ...address(), ...command });
       }).catch((error: unknown) => {
         if (current !== generation) return;
-        // Input fails first when the network went (the stream may take its idle timeout to end): the terminal is
-        // attached again, not ended; the input is lost.
         if (host) reconnect();
         else finish('error', errorText(error));
       }).finally(() => {
@@ -171,7 +146,6 @@ export function connectTerminal({ transport, connection, run, session, host, siz
     if (event.type === 'terminal-ready' && !ready) {
       ready = true;
       clearTimeout(readyTimer);
-      // The host's buffer is bounded, and a detach can outlast it.
       if (event.offset !== undefined && event.offset > received) {
         onOutput(`${received ? '\r\n' : ''}\x1b[2m[更早的输出超出主机缓冲，未能恢复]\x1b[0m\r\n`);
       }
@@ -195,14 +169,13 @@ export function connectTerminal({ transport, connection, run, session, host, siz
       ended = true;
       finish(event.reason === 'failed' ? 'error' : 'exited', exitLabel(event));
     } else if (event.type === 'lost') {
-      // A host that names no terminal ends the session with the stream.
       if (host) return reconnect();
       ended = true;
       finish('exited', '终端连接已断开。');
     }
   });
   const send = (data: string) => {
-    // Preserve full Unicode characters while bounding each paste request.
+    // Split between full Unicode characters.
     const commands: TerminalCommand[] = [];
     for (let start = 0; start < data.length;) {
       let end = Math.min(data.length, start + 2048);
@@ -213,7 +186,6 @@ export function connectTerminal({ transport, connection, run, session, host, siz
     }
     enqueue(...commands);
   };
-  // The host keeps the terminals of a page that goes away (a reload too) for a page to attach.
   if (host) deadline = Date.now() + reconnectMs;
   start();
   return {

@@ -19,7 +19,7 @@ export function useTopic(topic: string | undefined, read: (signal: AbortSignal) 
       busy = true;
       while (pending && !signal.aborted && document.visibilityState === 'visible') {
         pending = false;
-        try { await latest.current(signal); } catch { /* The view reports read errors. */ }
+        try { await latest.current(signal); } catch {}
       }
       busy = false;
     }

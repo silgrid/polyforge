@@ -42,7 +42,6 @@ const fakeHost = createServer((req, res) => {
     return res.end('{"ok":true}');
   }
   if (req.url === '/api/web-auth') return res.end(JSON.stringify({ enabled: true, authenticated: !!req.headers.cookie }));
-  // openRemote reads the host's version before a saved host's page loads.
   if (req.url === '/api/version') return res.end(JSON.stringify({ version: '0.3.0-rc.5', minClient: '0.3.0-rc.5' }));
   res.statusCode = 404;
   res.end('{}');
@@ -127,7 +126,6 @@ try {
   }), session.session), { launcher: 'undefined', available: true, borrowedSession: 'not-found' });
   assert.match(await launcher.evaluate(() => window.polyforgeLauncher.nativeSetup.identity().then(() => null, error => error.message)),
     /此页面无权管理主机/, 'The detached launcher cannot start a privileged request.');
-  // The wizard's own auto-check and poll reached the server; the fixture rejected every command, so nothing ran.
   assert.ok(execs > 0);
   console.log('Fresh launcher → pinned root SSH session → cancelled native confirmation; every server command the wizard sent was rejected. Copied and detached launcher and cross-owner session use refused; existing host connection intact.');
 } finally {

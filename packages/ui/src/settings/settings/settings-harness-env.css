@@ -1,4 +1,3 @@
-/* HarnessInstructions.tsx reuses the action row. */
 .pf-settings-env-list {
   display: grid;
   gap: 0;
@@ -16,7 +15,6 @@
   gap: 0;
 }
 
-/* A long name keeps its line: the value field is short, and its buttons stay beside it. */
 .pf-settings .pf-settings-env-row .pf-set-row-control {
   flex: none;
   flex-wrap: nowrap;

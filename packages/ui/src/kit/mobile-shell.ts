@@ -1,5 +1,3 @@
-// The phone app's shell around this page: detection, the back gesture's overlay stack and the soft keyboard. A Mac app
-// and a browser are no shell: the stack and the keyboard inset stay idle there.
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import type { PageBridge } from './page-bridge.ts';
 
@@ -7,19 +5,10 @@ type Bridge = Partial<PageBridge>;
 const bridge = () => (window as Window & { polyforgeClient?: Bridge }).polyforgeClient;
 
 let platform: PageBridge['platform'];
-/**
- * Undefined in a Mac app or a browser; fixed once installMobileShell ran. The host menu lists the app's saved hosts
- * (app-hosts.ts), and the side panel is chosen for the visit only (App.tsx).
- */
 export const phoneShell = () => platform;
 
-/** As the stylesheets write it (jobs-pane.css, session-view.css …). */
 const phoneLayout = '(max-width: 700px) and (pointer: coarse)';
 
-/**
- * The phone app at any width (turned sideways too), or a browser at the phone layout. There Enter only breaks the line
- * in a message box, and its send button sends.
- */
 export const onPhone = (win: Window = window) => platform !== undefined || win.matchMedia(phoneLayout).matches;
 
 function watchPhone(change: () => void, win: Window = window) {
@@ -28,29 +17,16 @@ function watchPhone(change: () => void, win: Window = window) {
   return () => media.removeEventListener('change', change);
 }
 
-/** onPhone for a render. */
 export const usePhone = () => useSyncExternalStore(watchPhone, () => onPhone(), () => false);
 
-/* What only a desktop has is not rendered on a phone at all: the drawer's workspace menu, the panes' split, a
-   file's editor, 「下次派发设置」, AIHub's ops view and its management, and 设置's desktop pages (settings/nav.tsx
-   desktopOnly) and rows. A link that still lands on one says this instead. */
 export const desktopOnlyText = '请在电脑或平板上操作。';
 
-/**
- * What a back press (Android's back button or gesture) closes, top first, after the page's modal dialogs, popovers and
- * menus (found in the DOM): the navigation drawer (drawn over everything else), a level inside the right panel (the
- * files panel's editor back to the file, the file back to the tree), the right panel, a detail's 「返回列表」
- * (`[data-back-action]`, found in the DOM), a data page back to the conversations, a 网页 tab a link opened back to that
- * link's session, and an open conversation back to the session list.
- */
 export type BackRank = 'drawer' | 'panel-level' | 'panel' | 'detail' | 'page' | 'session';
 const ranks: readonly BackRank[] = ['drawer', 'panel-level', 'panel', 'detail', 'page', 'session'];
-/** `close` returns false when it did not close anything after all; the next layer is tried then. */
 export type BackLayer = { rank: BackRank; close: () => boolean | void };
 
 const layers: BackLayer[] = [];
 
-/** Adds a layer; the returned function removes it. Within one rank the layer added last closes first. */
 export function registerBackLayer(rank: BackRank, close: () => boolean | void) {
   const layer = { rank, close };
   layers.push(layer);
@@ -66,7 +42,6 @@ export function backOrder(list: readonly BackLayer[]) {
     .map(({ layer }) => layer);
 }
 
-/** Tries `list` in back order up to `before` (exclusive); true once one closed something. */
 export function closeLayers(list: readonly BackLayer[], from: BackRank, before?: BackRank) {
   const low = ranks.indexOf(from);
   const high = before ? ranks.indexOf(before) : ranks.length;
@@ -78,7 +53,6 @@ export function closeLayers(list: readonly BackLayer[], from: BackRank, before?:
   return false;
 }
 
-/** A layer while `active`; `close` is read when the press comes, so it may change every render. */
 export function useBackLayer(rank: BackRank, active: boolean, close: () => boolean | void) {
   const latest = useRef(close);
   latest.current = close;
@@ -87,7 +61,6 @@ export function useBackLayer(rank: BackRank, active: boolean, close: () => boole
 
 const shown = (element: Element) => element.checkVisibility({ visibilityProperty: true });
 
-/** The topmost modal <dialog>: a cancel the dialog keeps is its own close (ui/Dialog.tsx), else it closes. */
 function closeDialog(doc: Document) {
   const top = [...doc.querySelectorAll('dialog')].filter(dialog => dialog.open && dialog.matches(':modal')).at(-1);
   if (!top) return false;
@@ -97,7 +70,6 @@ function closeDialog(doc: Document) {
 
 function closePopover(doc: Document) {
   const open = [...doc.querySelectorAll<HTMLElement>('[popover]')].filter(element => element.matches(':popover-open'));
-  // A background task's detail lies over the list it was opened from, which comes later in the page: its own close button.
   const detail = open.findLast(element => element.matches('[role="dialog"][popover="manual"]') && shown(element));
   const close = detail?.querySelector<HTMLElement>('button[aria-label^="关闭"]');
   if (close) {
@@ -110,9 +82,7 @@ function closePopover(doc: Document) {
   return true;
 }
 
-/** The top bar's and the sidebar's <details> menus, then a dropdown its trigger opened (CheckboxSelect, model picker). */
 function closeMenu(doc: Document) {
-  // Only menus: a <details> that folds content (a tool call, 详情) stays as it is.
   const menu = [...doc.querySelectorAll<HTMLDetailsElement>('details[open]:is(.shell-station-menu, .shell-group-menu, .pane-menu)')]
     .filter(shown).at(-1);
   if (menu) {
@@ -125,7 +95,6 @@ function closeMenu(doc: Document) {
     trigger.click();
     return true;
   }
-  // An in-page detail shown as a dialog (a run's detail): its own close button.
   const detail = [...doc.querySelectorAll<HTMLElement>('[role="dialog"]:not(dialog):not([popover])')].filter(shown).at(-1);
   const close = detail?.querySelector<HTMLElement>('button[aria-label^="关闭"]');
   if (close) {
@@ -142,7 +111,6 @@ function closeDetail(doc: Document) {
   return true;
 }
 
-/** Back within this origin's own history (the Navigation API lists same-origin entries only). */
 function historyBack(win: Window) {
   const navigation = (win as Window & { navigation?: { canGoBack?: boolean } }).navigation;
   if (!navigation?.canGoBack) return false;
@@ -150,22 +118,13 @@ function historyBack(win: Window) {
   return true;
 }
 
-/**
- * As Esc would close things: dialog → popover → menu → drawer → a level in the right panel → right panel → detail →
- * page → conversation → this origin's history. False: nothing left, the app goes on (its host list or the background).
- */
 export function handleBack(doc: Document = document, win: Window = window) {
   return closeDialog(doc) || closePopover(doc) || closeMenu(doc)
     || closeLayers(layers, 'drawer', 'detail') || closeDetail(doc) || closeLayers(layers, 'page')
     || historyBack(win);
 }
 
-/**
- * How much of the layout viewport the soft keyboard covers. Zero where the browser shrinks the page for it (Chrome with
- * interactive-widget=resizes-content), as an Android app from before onKeyboard does; small changes (a browser's
- * address bar) are no keyboard. A visual viewport panned down (`offsetTop`, WebKit's pan to the focused
- * field) leaves that much less to lift: the lifted content still ends at the keyboard's top edge as seen.
- */
+/** Zero where the browser shrinks the page itself; WebKit's pan to the focused field (offsetTop) leaves less to lift. */
 export function keyboardInset(layoutHeight: number, viewport: { height: number; offsetTop: number } | null | undefined) {
   if (!viewport) return 0;
   const inset = Math.round(layoutHeight - viewport.height - viewport.offsetTop);
@@ -175,9 +134,8 @@ export function keyboardInset(layoutHeight: number, viewport: { height: number; 
 const typing = (element: Element | null): element is HTMLElement =>
   element instanceof HTMLElement && element.matches('textarea, input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"]), [contenteditable="true"]');
 
-/** Scrolls the focused field in, also 300 ms after its focus: a keyboard already open reports nothing then. */
+/** Also 300 ms after its focus: a keyboard already open reports nothing then. */
 function watchField(win: Window) {
-  // Only a touch screen has a soft keyboard: a desktop window's resize or focus moves nothing.
   const touch = win.matchMedia('(pointer: coarse)');
   const reveal = () => {
     const active = win.document.activeElement;
@@ -187,10 +145,6 @@ function watchField(win: Window) {
   return reveal;
 }
 
-/**
- * Keeps the focused field (the composer) above the keyboard: --pf-keyboard-inset for app-shell.css, then, once the size
- * has stopped changing, scrolls it in.
- */
 function watchKeyboard(win: Window, root: HTMLElement) {
   const viewport = win.visualViewport;
   const reveal = watchField(win);
@@ -210,39 +164,26 @@ function watchKeyboard(win: Window, root: HTMLElement) {
   update();
 }
 
-/** The keyboard's own motion on Android. */
 const slideMotion = 'translate 285ms cubic-bezier(0.2, 0, 0, 1)';
-/** How far a part is moved right now, midway too. */
 const moved = (part: Element) => parseFloat(getComputedStyle(part).translate.split(' ')[1] ?? '0');
 
-/**
- * long-ok: the slide's order and what each rule prevents.
- * The Android app's keyboard covers the page, and the app says its final height once, as it starts to move
- * (`onKeyboard`). What the field stands in slides along: a `data-keyboard-slide` block with one `data-slide="list"`
- * around its scrolling messages (moved itself, a scroller is painted from end to end), the other `data-slide` parts
- * going with the composer.
- * The page is laid out once, at the taller size of the two, before a closing slide and in the frame an opening one ends
- * in, so no frame of the slide lays it out and neither end jumps. That layout is written on the two elements it
- * changes: a variable on the root restyles the whole page, a long session's every message, so dialogs hear of the
- * height there only once the slide is over. A field elsewhere (设置, a dialog) is laid out at once and scrolled in.
- */
+// Laid out once: at the taller size before a closing slide, in the last frame of an opening one, so neither end jumps.
+// The height goes on two elements: a variable on the root would restyle every message, so dialogs get it after the slide.
+// A moved scroller is painted from end to end: move the list inside it.
 function slideKeyboard(app: Bridge, win: Window, root: HTMLElement) {
   const reveal = watchField(win);
   let bar = 0;
-  /** The keyboard's height the page is laid out for. */
   let laid = 0;
   let block: HTMLElement | null = null;
   let telling: number | undefined;
   let turn = 0;
   const shell = () => root.querySelector<HTMLElement>('.app-shell');
 
-  // The keyboard lies over the navigation bar: its strip goes in the same frame.
   const lay = (height: number) => {
     laid = height;
     shell()!.style.paddingBottom = `${height || bar}px`;
     block!.style.setProperty('--pf-slide-bar', `${height ? 0 : bar}px`);
   };
-  /** The page's own variables say what is laid out, for everything else that reads them. */
   const tell = () => {
     root.style.setProperty('--pf-keyboard-inset', `${laid}px`);
     root.style.setProperty('--pf-app-inset-bottom', `${laid ? 0 : bar}px`);
@@ -255,7 +196,6 @@ function slideKeyboard(app: Bridge, win: Window, root: HTMLElement) {
       part.style.translate = part.dataset.slide === 'list' ? list : rest;
     }
   };
-  // Menus standing on a button that moved place themselves again.
   const settle = () => {
     win.dispatchEvent(new Event('resize'));
     reveal();
@@ -271,7 +211,6 @@ function slideKeyboard(app: Bridge, win: Window, root: HTMLElement) {
   });
   app.onKeyboard!(height => {
     const active = win.document.activeElement;
-    // Closing may come with the focus gone: the block that slid up then.
     const next = typing(active) ? active.closest<HTMLElement>('[data-keyboard-slide]') : block;
     const mine = ++turn;
     win.clearTimeout(telling);
@@ -281,13 +220,11 @@ function slideKeyboard(app: Bridge, win: Window, root: HTMLElement) {
     }
     block = next;
     const part = block?.querySelector<HTMLElement>('[data-slide="list"]');
-    // Gone from the screen, or its chat is: 「← 消息列表」, a butler starting again.
     if (!block || !part || !shown(part)) {
       stop();
       laid = height;
       tell();
       settle();
-      // A dialog is only now on its way to its new height (desktop-surfaces.css): the field in it again, once it is there.
       telling = win.setTimeout(settle, 300);
       return;
     }
@@ -296,14 +233,12 @@ function slideKeyboard(app: Bridge, win: Window, root: HTMLElement) {
     if (height < laid) {
       const bottom = foot.getBoundingClientRect().bottom, top = list.scrollTop;
       lay(height);
-      // The taller list may have pulled its scroll back: both are held where they stood.
       const scrolled = list.scrollTop - top, lowered = foot.getBoundingClientRect().bottom - bottom;
       move('none', `0 ${moved(part) + scrolled}px`, `0 ${moved(foot) - lowered}px`);
       block.getBoundingClientRect();
     }
     const rise = height === laid ? 0 : height - (laid || bar + parseFloat(getComputedStyle(block).paddingBottom));
     let scroll = 0;
-    // A list at its end stays there: up by what the shorter one will scroll, nothing while its messages still fit.
     if (rise && list.scrollHeight - list.scrollTop - list.clientHeight < 80) {
       list.scrollTop = list.scrollHeight;
       const end = list.lastElementChild!.getBoundingClientRect().bottom + parseFloat(getComputedStyle(list).paddingBottom);
@@ -322,7 +257,6 @@ function slideKeyboard(app: Bridge, win: Window, root: HTMLElement) {
         settle();
       }, 50);
     }, () => {
-      // Turned round midway, the next slide has it; else the block went away (its panel was closed).
       if (mine !== turn) return;
       stop();
       laid = height;
@@ -331,12 +265,6 @@ function slideKeyboard(app: Bridge, win: Window, root: HTMLElement) {
   });
 }
 
-/**
- * Once at start: marks <html data-shell="android"> in the phone app (app-shell.css hides there what phones do not
- * offer) and <html data-handheld> while onPhone (`data-phone` marks the shells inside the page), hands the app's back
- * gesture to handleBack, and watches the soft keyboard. Without an app nothing else changes but the keyboard inset,
- * which stays 0 on a desktop.
- */
 export function installMobileShell(win: Window = window) {
   const root = win.document.documentElement;
   const app = bridge();
@@ -350,7 +278,6 @@ export function installMobileShell(win: Window = window) {
     slideKeyboard(app, win, root);
     return;
   }
-  // The navigation bar under the page is one more bottom safe area (--pf-safe-bottom, tokens.css).
   if (typeof app?.onBottomInset === 'function') {
     app.onBottomInset(px => root.style.setProperty('--pf-app-inset-bottom', `${Number.isFinite(px) && px > 0 ? Math.round(px) : 0}px`));
   }

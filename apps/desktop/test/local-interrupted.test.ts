@@ -1,5 +1,4 @@
 // carries: apps/desktop/src/main/index.ts, apps/desktop/src/main/darwin-host.ts
-// A dead owner's local host-op.json waits for resume or clean instead of blocking start forever.
 import assert from 'node:assert/strict';
 import { mkdtempSync, existsSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -25,7 +24,6 @@ test('a dead owner record is the launcher interrupted view; alive or absent reco
       from: '0.3.0-rc.4', to: '0.3.0-rc.5', resumable: true } });
   assert.equal(interruptedFactory(true)(), null);
   assert.equal(interruptedFactory(false, false)(), null);
-  // A stuck record is an unfinished install (darwin-host-app.ts), never one to resume or clean.
   const stuck = mainFactory('localHostInterrupted', 'existsSync', 'darwinPaths', 'parseHostOpState', 'readFileSync', 'isHostOpOwnerAlive', 'localKinds')(
     () => true, paths, () => ({ ...state, phase: 'stuck' }), () => '{}', () => false, new Set(['install']));
   assert.equal(stuck(), null);

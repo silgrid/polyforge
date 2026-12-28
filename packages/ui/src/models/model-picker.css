@@ -1,4 +1,3 @@
-/* Hundreds of rows scroll in a fixed height; off-screen rows skip layout. */
 .pf-model-picker { display: grid; gap: 6px; min-width: 0; padding: 8px 0; }
 .pf-model-picker-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .pf-model-picker-head input[type='search'] { flex: 1 1 200px; }

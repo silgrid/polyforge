@@ -9,10 +9,9 @@
 }
 .session-message[data-role='user'] > .history-images { justify-content: flex-end; max-width: 85%; }
 .history-images > li { min-width: 0; max-width: 100%; }
-/* .session-view's buttons get a control background, hovered or not. */
 .history-images .history-image.image-zoom-trigger,
 .history-images .history-image.image-zoom-trigger:hover { background: none; }
-/* Fixed bounds only: a percentage there would size the trigger by the picture before the bound (a gap beside it). */
+/* Fixed bounds only: a percentage would size the trigger by the picture before the bound. */
 .history-image > img {
   display: block;
   width: auto;

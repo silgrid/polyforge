@@ -1,6 +1,3 @@
-// The split needs room for both minimums: a tree row (icon, a 12px name of ~15 characters, two levels of 14px indent)
-// at 160px; and the file at 360px, its 28px bar (~210px of buttons) plus ~40 columns of 12px code beside the line
-// numbers.
 export const fileTreeMin = 160;
 export const fileViewMin = 360;
 export const fileSplitMin = fileTreeMin + fileViewMin;
@@ -19,7 +16,6 @@ export function fileIdeLayout(panelWidth: number, viewport: number, savedTreeWid
   return { split: true, treeWidth, treeMin: fileTreeMin, treeMax };
 }
 
-/** Only that container moves, never the page around it. */
 export function scrollIntoContainer(element: Element, selector: string): void {
   const container = element.closest<HTMLElement>(selector);
   if (!container) return;

@@ -1,6 +1,4 @@
 // carries: apps/desktop/src/main/index.ts
-// A host installed over SSH arrives with the certificate the install read on it, and the first sign-in must run in the
-// partition that pins it: an unpinned one rejects the self-signed certificate, so 「保存并打开」 would fail.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parseHostCert } from '@polyforge/host';
@@ -14,7 +12,6 @@ const { cert } = selfSigned('203.0.113.7');
 const factory = mainFactory('addHost', 'withSwitch', 'remotesLoaded', 'text', 'parseHostCert', 'networkFailure', 'remotes',
   'draftIssue', 'issueFailure', 'workstationOrigin', 'signInRemote', 'cancelled', 'openRemote', 'statuses', 'announce');
 
-/** `signIn`'s answer can be preset. */
 function fixture(signInResult: unknown = { ok: true }) {
   const signIn: unknown[][] = [];
   const added: unknown[] = [];
@@ -44,7 +41,6 @@ test('a host installed over SSH first signs in through its pinned-certificate pa
   const f = fixture();
   const result = await f.addHost({ name: '服务器', origin, key: 'secret key', cert });
   assert.deepEqual(result, { ok: true, id: 'r-00000000000000aa' });
-  // The certificate rides the sign-in, the saved record and the open alike.
   assert.deepEqual(f.signIn, [[origin, '服务器', 'secret key', false, undefined, cert]]);
   assert.deepEqual(f.added, [{ name: '服务器', origin, key: 'secret key', cert }]);
   assert.deepEqual(f.opened, [{ id: 'r-00000000000000aa', name: '服务器', origin, key: 'secret key', cert }]);

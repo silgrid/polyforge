@@ -2,7 +2,6 @@ import { useRef, useState } from 'react';
 import { errorText } from '@polyforge/contract';
 import { Button } from '@polyforge/ui/kit/components';
 
-/** Focus stays on it while it runs, and it stays busy until `onDone` has read what came of it, so a second press sends nothing. */
 export function RetryButton({ name, run, onDone }: { name: string; run: () => Promise<unknown>; onDone?: () => unknown }) {
   const [state, setState] = useState<{ busy?: true; error?: string }>({});
   const busy = useRef(false);

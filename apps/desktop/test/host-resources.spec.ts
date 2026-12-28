@@ -1,5 +1,4 @@
 // carries: packages/ui/src/host/debug/*, apps/desktop/src/renderer/App.tsx, packages/host/src/host-resources*
-// One GET /api/workstation/resources every 5 s while the card shows and the page is visible (client README「调试面板」).
 import { expect, test } from '@playwright/test';
 import type { Page, Request } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
@@ -29,7 +28,6 @@ test('a Linux host in a browser: its own limits, curves after two reads, each di
   await expect(tile(page, 'CPU')).toContainText(/累计被限流 \d+ 次/);
   await expect(tile(page, '内存')).toContainText('上限 6 GB');
   await expect(tile(page, '内存')).toContainText('累计因内存不足结束 1 次进程');
-  // 已用 is anon and kernel, not memory.current with its cache.
   await expect(tile(page, '内存').locator('.debug-tile-head > span')).toHaveText('已用 2.3 GB');
   await expect(tile(page, '内存').getByRole('img')).toHaveAccessibleName(/^内存：已用 2\.3 GB，缓存 1\.1 GB，可用 2\.6 GB$/);
   await expect(tile(page, '网络')).toContainText('eth0、tailscale0');
@@ -40,11 +38,9 @@ test('a Linux host in a browser: its own limits, curves after two reads, each di
   await expect(tile(page, '读写')).toContainText('整个容器合计');
   const tiles = await Promise.all(['CPU', '内存', '网络', '磁盘', '读写'].map(name => tile(page, name).boundingBox()));
   for (let i = 1; i < tiles.length; i++) expect(tiles[i]!.y, 'one column').toBeGreaterThan(tiles[i - 1]!.y + tiles[i - 1]!.height - 1);
-  // Rates and curves need two reads.
   await expect(tile(page, 'CPU').locator('.debug-tile-head > span')).toHaveText(/核$/, { timeout: 12_000 });
   await expect(tile(page, '网络')).toContainText(/接收 [\d.]+ [KM]B\/s/);
   await expect(tile(page, '网络').getByRole('img')).toHaveAccessibleName(/^网络，最近 5 分钟/);
-  // About one read in 5 s.
   const from = resourceReads(log.seen).length;
   await page.clock.runFor(10_500);
   const reads = resourceReads(log.seen).length - from;
@@ -95,7 +91,6 @@ test('a hidden page reads nothing; another side panel stops the reads', async ({
   log.stop();
 });
 
-/** A reading from the day before is written with its date, so the test runs at noon. */
 const noon = new Date(2026, 0, 15, 12).getTime();
 const windowChoice = (page: Page) => card(page).getByRole('combobox', { name: '时间范围', exact: true });
 const windowAsked = (request: Request) => new URL(request.url()).pathname === '/api/workstation/resources'
@@ -121,14 +116,12 @@ test('the time choice: history at once, each of the six windows asked for and dr
     await read;
     await expect(tile(page, 'CPU').getByRole('img')).toHaveAccessibleName(new RegExp(`^CPU，${name}`));
     await expect(tile(page, '网络').getByRole('img')).toHaveAccessibleName(new RegExp(`^网络，${name}`));
-    // The fixture's host started 8 hours ago: only the 24-hour window reaches back before it.
     const note = card(page).getByText(/^自主机启动起记录/);
     if (window === '24h') {
       await expect(note).toHaveText('自主机启动起记录（04:00），更早的部分留空');
       const first = Number(/^M([\d.]+)/.exec(await tile(page, 'CPU').locator('path').getAttribute('d') ?? '')?.[1]);
       expect(first, 'the curve starts about a third along').toBeGreaterThan(240 * 0.6);
     } else await expect(note).toHaveCount(0);
-    // The disks and the memory ring are current values: the window changes none of them.
     await expect(tile(page, '内存').locator('.debug-tile-head > span')).toHaveText('已用 2.3 GB');
     if (shots) await page.screenshot({ path: `${shots}/desktop-1440-resources-window-${window}.png` });
   }

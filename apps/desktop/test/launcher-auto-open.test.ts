@@ -1,6 +1,4 @@
 // carries: apps/desktop/src/main/index.ts
-// A committed install opens the host by itself exactly once, and only while the launcher's page is the one the user is
-// looking at. The committed view is consumed with its push; a failed view stays, as its row offers 重试.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mainFactory } from './main-source.ts';
@@ -53,7 +51,6 @@ test('a committed upgrade opens nothing; a failed operation is pushed again unti
   upgrade.announce();
   assert.deepEqual(upgrade.opened, []);
   assert.equal(upgrade.cleared.length, 1);
-  // A failure is not consumed: the row keeps its reason and 重试 across every push.
   const failed = fixture(view('failed'), true);
   failed.announce();
   failed.announce();
@@ -72,7 +69,6 @@ test('the launcher counts as watched only while its page is the window\'s front 
   });
   const foreground = (stage: unknown, launcher: unknown, currentId: unknown) => foregroundFactory(stage, launcher, currentId)();
   assert.equal(foreground({ window: window({}) }, front, undefined), true);
-  // A host page on top of the launcher's: the user is elsewhere.
   assert.equal(foreground({ window: window({}) }, front, 'r-0123456789abcdef'), false);
   assert.equal(foreground({ window: window({}) }, behind, undefined), false);
   assert.equal(foreground({ window: window({ visible: false }) }, front, undefined), false);

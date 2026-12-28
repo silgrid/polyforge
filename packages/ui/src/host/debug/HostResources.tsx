@@ -1,5 +1,3 @@
-// A desktop's 主机资源 card (client README「调试面板」): GET /api/workstation/resources every 5 s while it shows. A read with
-// `?window=` brings the host's history for the chosen window, the reads after it append.
 import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { hostResourceWindowMs, hostResourceWindows } from '@polyforge/contract';
@@ -17,7 +15,6 @@ export type HostResourcesProps = {
   active: boolean;
 };
 
-// Each host page has its own origin, so its localStorage keeps the window per host.
 const windowKey = 'polyforge.resources-window';
 
 function storedWindow(): HostResourceWindow {
@@ -28,17 +25,15 @@ function storedWindow(): HostResourceWindow {
 }
 
 function storeWindow(window: HostResourceWindow): void {
-  try { globalThis.localStorage?.setItem(windowKey, window); } catch { /* storage denied: this page only */ }
+  try { globalThis.localStorage?.setItem(windowKey, window); } catch {}
 }
 
 export function HostResources({ active }: HostResourcesProps) {
   const [series, setSeries] = useState<ResourceSeries>(emptySeries);
   const [window, setWindow] = useState<HostResourceWindow>(storedWindow);
   const lastReadAt = useRef(0);
-  // Like the snapshot's poll (DebugPanel.tsx): a plain fetch, so neither the connection bar nor the login prompt hears it.
   usePoll(async signal => {
     const timeout = AbortSignal.timeout(resourcesPollTimeoutMs);
-    // The history again for another window, and after a gap (a hidden page): the host sampled meanwhile.
     const withHistory = series.window !== window || performance.now() - lastReadAt.current > resourcesGapSeconds * 1000;
     try {
       const response = await pageFetch(`/api/workstation/resources${withHistory ? `?window=${window}` : ''}`, { credentials: 'same-origin',
@@ -119,7 +114,6 @@ function Memory({ read }: { read: Resources }) {
   const limitText = limitBytes === null ? copy.noMemoryLimit : `上限 ${formatBytes(limitBytes)}${note ? `（${note}）` : ''}`;
   const used = anonBytes !== null || kernelBytes !== null ? (anonBytes ?? 0) + (kernelBytes ?? 0) : null;
   const sub = [limitText, oomKills ? `累计因内存不足结束 ${oomKills} 次进程` : ''].filter(Boolean).join(' · ');
-  // The ring's 「已用」 leaves the cache out; with that unknown, the total, saying it counts the cache.
   const value = used !== null ? `${copy.used} ${formatBytes(used)}` : currentBytes === null ? '—' : `${formatBytes(currentBytes)}${copy.withCache}`;
   if (limitBytes === null || used === null) return <Tile title={copy.memory} value={value} sub={sub} tone={oomKills ? 'warning' : undefined} />;
   const cache = Math.min(fileBytes ?? 0, Math.max(0, limitBytes - used));
@@ -153,10 +147,8 @@ function Ring({ parts, total, label }: { parts: { kind: string; bytes: number }[
 }
 
 type LineKey = keyof Omit<ResourcePoint, 'at' | 'seconds'>;
-/** `to` is the last read, on the host's clock. */
 type Range = { from: number; to: number; window: HostResourceWindow };
 
-/** Empty where nothing is known (before the host started, a gap). */
 function Lines({ label, points, range, lines, max, format = formatRate }: { label: string; points: ResourcePoint[]; range: Range;
   lines: { key: LineKey; name: string }[]; max?: number; format?: (value: number) => string }) {
   const width = 240;

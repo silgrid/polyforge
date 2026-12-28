@@ -2,7 +2,6 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { SafeSessionMarkdown } from './SafeSessionMarkdown.tsx';
 import './folded-markdown.css';
 
-/** A long text shows its start, as high as the page around it says (`--folded-height`). */
 export function FoldedMarkdown({ text, className = '', asWritten }: { text: string; className?: string; asWritten?: boolean }) {
   const [open, setOpen] = useState(false);
   const [long, setLong] = useState(false);
@@ -13,10 +12,8 @@ export function FoldedMarkdown({ text, className = '', asWritten }: { text: stri
     if (!element || open) return;
     const measure = () => setLong(element.scrollHeight > element.clientHeight + 1);
     measure();
-    // Folded from its end, it would leave the reader somewhere in what follows it.
     if (folding.current) root.current?.scrollIntoView({ block: 'nearest' });
     folding.current = false;
-    // The clamped box keeps its height while its text grows (a diagram drawn later): watch the text too.
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     if (element.firstElementChild) observer.observe(element.firstElementChild);

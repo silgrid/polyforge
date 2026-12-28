@@ -3,7 +3,6 @@ import { errorText } from '@polyforge/contract';
 import type { MessageDraft } from '@polyforge/contract/host';
 import { useClosed } from '../kit/ui/index.ts';
 
-/** 'waiting': beside words of the owner's or an empty box. */
 export type DraftPlace = 'box' | 'waiting' | 'left';
 
 function words({ state, sessionName, reason }: MessageDraft, place: DraftPlace): string {
@@ -32,7 +31,6 @@ export function DraftStrip({ draft, place, onUse, onOpen, onEnd }: {
     <span role="status">{words(draft, place)}</span>
     {draft.state === 'written' && place !== 'box' && <button type="button" className="shell-button team-messages-link" onClick={onUse}><b>换成它写的</b></button>}
     <span className="team-messages-strip-end">
-      {/* A question that never reached the session left nothing in it to go on with. */}
       {draft.reason === undefined && <button type="button" className="shell-button team-messages-link" onClick={onOpen}>打开会话</button>}
       <button type="button" className="shell-button team-messages-link" disabled={ending} onClick={() => void end()}>{working ? '停止' : '不要了'}</button>
     </span>

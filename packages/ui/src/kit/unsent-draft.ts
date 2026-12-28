@@ -1,15 +1,10 @@
-// The text boxes whose words only the page holds, for the app's check before it loads the page again
-// (refresh-check.ts).
 import { createContext, useContext, useEffect, useId } from 'react';
 
-/** What the box holds, as the owner is asked about it. */
 export const unsentKinds = ['团队消息', '工单的答复'] as const;
 export type UnsentKind = typeof unsentKinds[number];
 
-/** With no kind: they are gone. Undefined where no app asks. */
 export const UnsentDraftContext = createContext<((box: string, kind?: UnsentKind) => void) | undefined>(undefined);
 
-/** Until its words are sent, cleared or gone with the box. */
 export function useUnsentDraft(kind: UnsentKind, unsent: boolean) {
   const box = useId();
   const report = useContext(UnsentDraftContext);

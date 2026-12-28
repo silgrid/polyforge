@@ -1,6 +1,4 @@
 // carries: apps/desktop/src/main/host-status.ts
-// noteResult keeps an offline row's reason line when a sign-in fails again: without it the row's reconnect entries vanish
-// until the next background probe.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createHostStatus } from '../src/main/host-status.ts';
@@ -8,7 +6,6 @@ import type { WorkstationFailure, WorkstationFailureCode } from '../src/shared/c
 
 const noHosts = { remotes: { get: () => undefined, list: () => [] }, request: () => Promise.reject(new Error('no host to ask')) };
 
-/** With the row's entry at hand. */
 function fixture() {
   const announced: number[] = [];
   const { statuses, setStatus, noteResult } = createHostStatus({ ...noHosts, announce: () => announced.push(announced.length) });
@@ -22,7 +19,6 @@ const failure = (code: WorkstationFailureCode): WorkstationFailure => ({ ok: fal
 
 test('a failed sign-in keeps the offline row\'s reason, so its reconnect entries stay', () => {
   const f = fixture();
-  // A background probe has already said why the row is offline.
   f.setStatus('r-1', 'offline', 'unreachable');
   f.noteResult('r-1', failure('unreachable'), false);
   assert.equal(f.entry('r-1')?.status, 'offline');
@@ -57,7 +53,6 @@ test('a code the reason lines say nothing about leaves the row as it was', () =>
   const f = fixture();
   f.setStatus('r-1', 'offline', 'auth-expired');
   const before = f.entry('r-1');
-  // The open's own key-rejected branch names the reason; noteResult itself has nothing to say about the code.
   f.noteResult('r-1', failure('key-rejected'), true);
   assert.equal(f.entry('r-1'), before);
 });
@@ -75,9 +70,7 @@ test('an online background probe keeps the refused-key reason but stamps checked
   assert.equal(after.status, 'offline');
   assert.equal(after.reason, 'auth-expired');
   assert.equal(after.checkedAt, now);
-  // No state or reason changed, so no announce is sent for the stamp alone.
   assert.equal(announced.length, 1);
-  // Any other offline reason becomes a plain online row.
   setStatus('r-2', 'offline', 'unreachable');
   probedOnline('r-2');
   assert.equal(statuses.get('r-2')?.status, 'online');

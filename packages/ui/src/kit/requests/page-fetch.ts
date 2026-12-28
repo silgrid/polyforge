@@ -2,7 +2,6 @@ import { client, decode, OPS } from '@polyforge/contract';
 
 const operations = OPS.filter(op => op.face === 'http' && op.path.startsWith('/api/'));
 
-/** Keep streaming bodies, request IDs and login retries in the caller's transport. */
 export async function pageFetch(path: string, init: RequestInit = {}, send: (url: string, options: RequestInit) => Promise<Response> = fetch) {
   const method = init.method ?? 'GET';
   const split = path.indexOf('?');

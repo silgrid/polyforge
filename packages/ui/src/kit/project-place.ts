@@ -11,24 +11,17 @@ function refusal(result: Exclude<BindingResult, { kind: 'saved' }>): string {
   return result.error || '保存被拒绝。';
 }
 
-/** At most one workspace holds a project of an AIHub. */
 export const placeOf = (index: WorkspaceIndex | undefined, profile: string, project: string) =>
   index && takenProjects(index, profile).get(project)?.path;
 
-/** Why the projects of AIHub `profile` cannot be moved now, or undefined. */
 export function placeProblem(index: WorkspaceIndex | undefined, profile: string) {
   if (!index) return;
   if (index.unavailable) return '无法读取 AIHub 配置，暂不能改工作空间。';
   return index.cells.find(cell => cell.profile === profile)?.unreadable && '无法读取此 AIHub 的配置，暂不能改工作空间。';
 }
 
-/** `to` '': out of its workspace. */
 export type MoveProject = (profile: string, project: string, to: string) => Promise<void>;
 
-/**
- * One move at a time: each is written against the bindings and version of the index shown, so the next waits for the
- * index read again after the one before.
- */
 export function useMoveProject({ workspaces, onBindWorkspace }: {
   workspaces?: WorkspaceIndex; onBindWorkspace?: (input: WorkspaceBinding) => Promise<BindingResult>;
 }): MoveProject {

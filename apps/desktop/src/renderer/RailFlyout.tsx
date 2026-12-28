@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
-/** It closes a moment after the pointer leaves, so the pointer can cross the gap into the flyout. */
 export function RailFlyout({ label, icon, children }: { label: string; icon: ReactNode; children: (close: () => void) => ReactNode }) {
   const [top, setTop] = useState<number>();
   const button = useRef<HTMLButtonElement>(null);

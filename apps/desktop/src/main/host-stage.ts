@@ -1,19 +1,12 @@
-// The client's one window and its pages, each a WebContentsView. One page at a time is on top and visible. A page that
-// loads is attached too, hidden at the bottom at full size, so it lays out as it will show (a detached view lays out at
-// width 0, electron#44590). Every other page is detached and kept: it takes no drag regions or keyboard and reports itself
-// hidden. No Electron runtime imports here: the tests hand it a stand-in.
+// A detached view lays out at width 0 (electron#44590), so a loading page is attached at the bottom, hidden.
 import type { BaseWindow, Rectangle, WebContentsView } from 'electron';
 
 export type Stage = {
   readonly window: BaseWindow;
   stage(view: WebContentsView): void;
-  /** Every other page is detached only once `view` is on top, so no frame is empty; a loading one stays attached under it. */
   show(view: WebContentsView): void;
-  /** Detaches `view` and closes its page: a BaseWindow closes none of its views' pages itself. */
   close(view: WebContentsView): void;
-  /** macOS: `view`'s page draws a glass sidebar, so its background is transparent over the window's material from now on. */
   glassRail(view: WebContentsView): void;
-  /** An opaque colour, for the window and every page but the ones with a glass sidebar. */
   setBackground(color: string): void;
 };
 
@@ -29,7 +22,6 @@ export function createStage(window: BaseWindow, background: string, platform: st
     const [width, height] = window.getContentSize();
     return { x: 0, y: 0, width, height };
   };
-  // A detached page gets the size when it shows again.
   const layout = () => {
     if (window.isDestroyed()) return;
     const bounds = full();
@@ -38,8 +30,7 @@ export function createStage(window: BaseWindow, background: string, platform: st
   window.on('resize', layout);
   window.on('enter-full-screen', layout);
   window.on('leave-full-screen', layout);
-  // On macOS the window is the system's under-window material under its pages. A window coming back from the Dock or
-  // hiding gets the material late and would show the desktop, so until it is back it is an opaque colour.
+  // macOS gives a window back from the Dock its material late: opaque until then, or the desktop shows.
   const backdrop = () => {
     if (window.isDestroyed()) return;
     const material = platform === 'darwin' && window.isVisible() && !window.isMinimized();

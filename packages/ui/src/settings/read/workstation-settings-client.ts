@@ -19,14 +19,9 @@ type SettingsSnapshot = Pick<SettingsProps, 'cells' | 'canAddCells' | 'tiers' | 
   canWriteCells?: boolean;
 };
 
-/**
- * A refusal is a HostError; its body's `source` is 'pf' when the workstation passes a pf refusal on as is. A refusal worded
- * for the page keeps pf's own words as `detail` for the 「详情」 fold (useSettingsAction).
- */
 const request = (path: string, signal?: AbortSignal, method: Method = 'GET', body?: unknown) => hostJson(path, { signal, method, body });
 
 
-/** undefined when the host names no version. */
 async function bundleVersion(signal: AbortSignal): Promise<string | undefined> {
   const release = await request('/api/version', signal).catch(() => undefined);
   return parseHostVersion(release?.version) ? release!.version as string : undefined;
@@ -54,14 +49,12 @@ async function addCell({ id, server, apiKey }: SettingsCellInput): Promise<Setti
     const result = await request('/api/settings/config', undefined, 'POST', { kind: 'cell-add', id, server, apiKey });
     return result.cell as SettingsCell;
   } catch (error) {
-    // This request carries a credential. Never render the route's error text or a fetch exception; a lost login says the
-    // renewal's reason (the login check answers before the route runs).
+    // This request carries a credential: never render the route's error text or a fetch exception.
     const status = error instanceof HostError && error.outcome !== 'unknown' ? error.status : undefined;
     throw new Error(status === undefined ? hostText.unknown : status === 401 ? (error as HostError).message : cellAddFailure(status));
   }
 }
 
-/** A lost login or no answer has its own sentence. pf never echoes the key; a reply that does is not shown. */
 function rotateFailure(error: unknown, apiKey: string) {
   if (!(error instanceof HostError) || error.status === undefined || error.outcome === 'unknown' || error.status === 401) {
     return new Error(error instanceof HostError ? error.message : hostText.unknown, { cause: error });
@@ -102,7 +95,6 @@ async function removeCell({ id }: { id: string }): Promise<void> {
   try {
     await request('/api/settings/config', undefined, 'POST', { kind: 'cell-remove', id });
   } catch (error) {
-    // pf's own refusal reads as its detail under the page's sentence.
     throw error instanceof HostError && error.outcome !== 'unknown' && error.body.source === 'pf'
       ? error.reworded('无法移除 AIHub，未做更改。', error.message) : error;
   }
@@ -123,13 +115,10 @@ const sessionDefaultsFailure = (error: unknown) => error instanceof Error ? erro
 const settingsFailure = (error: unknown) => ({ message: error instanceof Error ? error.message : '当前无法读取主机设置。',
   status: error instanceof HostError ? error.status : undefined });
 
-/** Pass a changed scope on reconnect. */
 export function useWorkstationSessionDefaults(scope: string | undefined, active: boolean) {
   const { current, loading, refresh, wrote } = useScopedRead(scope, active, readWorkstationSessionDefaults, sessionDefaultsFailure);
-  // The scope's last save; the next one starts after it (the host applies them one at a time too).
   const queue = useMemo(() => scope ? { saving: Promise.resolve() } : undefined, [scope]);
   const onChangeHarnessDefault: SettingsModelProps['onChangeHarnessDefault'] = queue && current?.data && !current.failure && active && !loading ? async input => {
-    // One changed while another saves waits its turn instead of being refused, so a quick model-then-Effort change keeps both.
     const save = queue.saving.then(async () => {
       const rows = await saveWorkstationSessionDefault(input);
       wrote(() => rows);
@@ -146,18 +135,15 @@ export function useWorkstationSessionDefaults(scope: string | undefined, active:
   };
 }
 
-/** Pass a changed scope on reconnect. */
 export function useWorkstationSettings(scope: string | undefined, active: boolean) {
   const { current: load, loading, refresh, wrote } = useScopedRead(scope, active, readSettings, settingsFailure);
   const current = load && { snapshot: load.data, error: load.failure?.message, status: load.failure?.status };
   const error = loading ? undefined : current?.error;
-  // Refresh the section versions before resolving the save, without disabling the control that takes focus back.
   const update = async (project: (snapshot: SettingsSnapshot) => SettingsSnapshot) => {
     const fresh = current?.snapshot?.config && await readSettings(new AbortController().signal).catch(() => undefined);
     wrote(snapshot => ({ ...project(snapshot), config: fresh?.config }));
     if (current?.snapshot?.config && !fresh) refresh();
   };
-  /** A host value's write; one the host refuses as changed reads the settings again, so the next names what it holds now. */
   const writeHost = async (input: object) => {
     try {
       return await request('/api/settings/config', undefined, 'POST', input);
@@ -176,7 +162,6 @@ export function useWorkstationSettings(scope: string | undefined, active: boolea
   } : undefined;
   const onSaveTier: SettingsModelProps['onSaveTier'] = current?.snapshot?.canWriteTiers ? async input => {
     await writeHost({ kind: 'tier', ...input });
-    // The host default chain is the one row listed; emptied, it reads 未配置 again.
     const candidates = [...input.candidates];
     await update(snapshot => ({ ...snapshot,
       tiers: (snapshot.tiers ?? []).map(item => item.id === input.id ? { ...item, candidates } : item) }));

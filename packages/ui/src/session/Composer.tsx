@@ -141,14 +141,12 @@ function stopButton({ stopping, stopDisabled, needsConfirmation, stop }: Pane, t
 function SendActions({ pane }: { pane: Pane }) {
   const { session, status, onAnswer, phone, sendKey, draft, hasDraft, canDeliver, canSend, noModels, switching, answering, showStop, needsConfirmation,
     paused, resume, resuming, resumeFailed, loading, retrying, sending, sessionOptions, submit } = pane;
-  // On a phone no key sends: Enter breaks the line and the buttons name no key.
   const sendShortcut = phone ? undefined : sendKey === 'modifier' ? 'Ctrl/⌘+Enter' : 'Enter';
   const sendKeys = phone ? undefined : sendKey === 'modifier' ? 'Control+Enter Meta+Enter' : 'Enter';
   const keyed = (title: string, key?: string) => key ? `${title}（${key}）` : title;
   const followUpKeys = !phone ? 'Alt+Enter' : undefined;
   return <div className="session-send-group">
     <div className="session-actions">
-      {/* Only while a turn runs: a steer goes into the turn, a follow-up after it. */}
       {!session.archived && status.running && !status.awaiting && !onAnswer && <>
         <button type="button" className="session-turn session-steer" data-tap title={keyed('在当前回复及其工具调用完成后送达', sendShortcut)}
           aria-keyshortcuts={sendKeys} disabled={!canDeliver || !hasDraft} onClick={() => void submit('steer')}>引导</button>
@@ -184,7 +182,6 @@ function MessageBox({ pane }: { pane: Pane }) {
     void addAttachments(files);
   }} onKeyDown={event => {
     if (menus.onKeyDown(event)) return;
-    // Never send while an input method is still composing text, nor from a phone's keyboard.
     if (phone || event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
     const modifier = event.ctrlKey || event.metaKey;
     const followUp = event.altKey && !modifier;
@@ -193,9 +190,7 @@ function MessageBox({ pane }: { pane: Pane }) {
     if (event.repeat) return;
     void submit(status.running ? (followUp ? 'followUp' : 'steer') : undefined);
   }} placeholder={placeholder ?? (onAnswer ? '输入答复…' : status.running && !status.awaiting
-    // One line beside 引导, 排队 and 停止 on a 360 px phone.
     ? session.harness === 'pi' ? '引导或排队消息…' : '输入以引导…'
-    // A phone's box (360–412 px) shows the words whole only in their short form.
     : phone ? '消息… / 命令，@ 会话或文件' : '消息…输入 / 使用命令，输入 @ 查找会话或文件')} maxLength={messageLimit} />;
 }
 
@@ -230,7 +225,6 @@ function SessionSummary({ id, open, messages, history, cwd, location }: {
   const firstPrompt = messages.find(message => message.role === 'user' && message.text.trim());
   const latestPrompt = messages.findLast(message => message.role === 'user' && message.text.trim());
   const latestReply = messages.findLast(message => message.role === 'assistant' && message.text.trim());
-  // Tools recorded after the latest prompt; a prompt not yet in history has none recorded.
   const positions = new Map(history.entryIds.map((entry, index) => [entry, index]));
   const after = !latestPrompt ? -1 : latestPrompt.entryId === undefined ? Infinity : positions.get(latestPrompt.entryId) ?? Infinity;
   const recentTools = [...new Set(history.tools.filter(tool => (positions.get(tool.entryId) ?? -1) > after).map(tool => tool.name))];

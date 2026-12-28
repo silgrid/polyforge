@@ -2,8 +2,6 @@
 import { expect, test } from '@playwright/test';
 import { endedLabel, endedOrder, endTurn, fold, joinLastRound, order, replay, runningLabel, runningOrder, thread } from './session-quiet.ts';
 
-// The turn reads as on a desktop (session-quiet.spec.ts), live and read back, and no wider than the screen.
-
 test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
 });

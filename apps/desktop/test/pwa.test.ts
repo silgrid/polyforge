@@ -36,7 +36,6 @@ test('a pasted pairing link: only this host\'s address, only a whole v1 ticket',
   const ticket = 'Ab3_-'.repeat(9).slice(0, 43);
   assert.deepEqual(pairingLinkTicket(` ${origin}/app/pair#v1.${ticket}\n`, origin), { ticket });
   assert.deepEqual(pairingLinkTicket(`${origin}/app/pair/#v1.${ticket}`, origin), { ticket });
-  // A pinned-certificate code (a remote host serving its own https): the browser ignores the pin after the ticket.
   assert.deepEqual(pairingLinkTicket(`${origin}/app/pair#v1.${ticket}.${'Cd4_-'.repeat(9).slice(0, 43)}`, origin), { ticket });
   assert.match((pairingLinkTicket(`${origin}/app/pair#v1.${ticket}.${'Cd4_-'.repeat(9).slice(0, 43)}.more`, origin) as { error: string }).error, /^这不是配对链接。/);
   assert.match((pairingLinkTicket(`${origin}/app/pair#v1.${ticket}.short`, origin) as { error: string }).error, /^这不是配对链接。/);

@@ -1,10 +1,6 @@
-// A phone browser signs itself in with a pairing ticket (packages/identity/src/devices.ts). The host answers with an HttpOnly
-// session cookie only (30 days, renewed whenever the page opens), so the page keeps nothing.
 import { pageFetch } from '@polyforge/ui/kit/requests';
 import { cleartextOrigin, loopbackOrigin } from '@polyforge/ui/host/devices';
 
-/** `<origin>/app/pair#v1.<ticket>[.<pin>]`, of this page's own host. The optional pin is the host certificate's SHA-256, which
- * the Android app checks and a browser ignores. */
 export function pairingLinkTicket(text: string, origin: string): { ticket: string } | { error: string } {
   let url: URL;
   try { url = new URL(text.trim()); } catch { return { error: '这不是配对链接。请粘贴主机「添加手机」二维码里的链接（以 /app/pair#v1. 开头的地址）。' }; }
@@ -14,7 +10,7 @@ export function pairingLinkTicket(text: string, origin: string): { ticket: strin
   return { ticket: match[1] };
 }
 
-/** https, or http that stays on this machine or inside the tailnet: must agree with devices.ts browserSafe. */
+/** Must agree with devices.ts browserSafe. */
 export const browserPairingAllowed = (origin: string) => origin.startsWith('https:') || loopbackOrigin(origin) || !cleartextOrigin(origin);
 
 export class PairingError extends Error {
@@ -25,7 +21,6 @@ export class PairingError extends Error {
   }
 }
 
-/** Resolves once the host set the session cookie. */
 export async function claimForBrowser(ticket: string, name: string, origin = location.origin): Promise<void> {
   let response: Response;
   try {
@@ -43,7 +38,6 @@ export async function claimForBrowser(ticket: string, name: string, origin = loc
   throw new PairingError(said, code);
 }
 
-/** A network failure counts as yes: the page itself reports it. */
 export async function signedIn(origin = location.origin): Promise<boolean> {
   try {
     const response = await pageFetch('/api/web-auth', { credentials: 'same-origin', cache: 'no-store' }, (path, init) => fetch(origin + path, init));

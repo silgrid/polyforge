@@ -20,24 +20,18 @@ import { remarkWorkRefs } from './work-ref.ts';
 import './code-highlight.css';
 import './session-markdown.css';
 
-// Past this the Markdown pipeline is too slow: the message shows as plain text.
 const MAX_MARKDOWN_CHARS = 100_000;
-// A preview path in a reply's text is a link too (preview-link.ts).
 const remarkPlugins = [remarkGfm, remarkPreviewLinks];
-// 「3~5 天，7~9 天」 strikes nothing out.
 const writtenPlugins: NonNullable<Options['remarkPlugins']> = [[remarkGfm, { singleTilde: false }], remarkAsWritten];
 
 const webLink = (url: string) => /^https?:\/\//i.test(url);
 
 const urlTransform: NonNullable<Options['urlTransform']> = (url, key) => {
-  // An image's source only as markdownImage takes it: a data image, or a picture in the session's directory.
   if (key === 'src') return markdownImage(url) ? url : undefined;
   if (key !== 'href') return undefined;
-  // A preview address, the dev server's own local one included, as the host's relative /preview/<port>/ path.
   const preview = previewHref(url);
   if (preview) return preview;
-  // A file's path is kept for MarkdownLink, which opens it in the files panel and never navigates to it: as a link's
-  // href a relative path would navigate the workstation app.
+  // As an href a relative path would navigate the app: the path is kept for MarkdownLink.
   if (!webLink(url)) return fileLinkFromHref(url) ? url : undefined;
   if (/[\s\\]/.test(url)) return undefined;
   try {
@@ -51,10 +45,6 @@ const urlTransform: NonNullable<Options['urlTransform']> = (url, key) => {
 const nodeText = (node: ElementContent): string => node.type === 'text' ? node.value : node.type === 'element' ? node.children.map(nodeText).join('') : '';
 
 
-/**
- * `project`: what a bare `#N` names; around the sessions there is none, and only `project#N` is a reference. `named`:
- * the chat's own pattern. Without a provider references stay text.
- */
 export const WorkRefs = createContext<{ project?: string; named?: RegExp; open: (ref: string) => void } | undefined>(undefined);
 
 function WorkRef({ reference, children }: { reference: string; children?: ReactNode }) {
@@ -63,17 +53,11 @@ function WorkRef({ reference, children }: { reference: string; children?: ReactN
   return <button type="button" className="session-work-ref" title={`在工单页打开 ${reference}`} onClick={() => refs.open(reference)}>{children}</button>;
 }
 
-/** What a reply's relative image paths are read from; none outside a session's messages. */
 const ImageSession = createContext<string | undefined>(undefined);
-/** Inside a link the image is the link's: no zoom button within it. */
 const InsideLink = createContext(false);
 /** Off where another host's words stand: a preview address in them would open this host's port. */
 const Previews = createContext(true);
 
-/**
- * Anything but a data image or a picture in the session's directory (a web address, an absolute path, an image that
- * does not load) stays the 「[图片]」 placeholder.
- */
 function MarkdownImage({ src, alt }: { src?: string; alt?: string }) {
   const sessionId = useContext(ImageSession);
   const insideLink = useContext(InsideLink);
@@ -87,10 +71,6 @@ function MarkdownImage({ src, alt }: { src?: string; alt?: string }) {
   return <ImageZoom src={url} alt={alt} name={name} mime={image.mime} className="session-markdown-image">{picture}</ImageZoom>;
 }
 
-/**
- * A file's path opens in the files panel only in a session's reply (FileLinks.tsx); else it stays text, as any other
- * href does.
- */
 function MarkdownLink({ href, title, children }: { href?: string; title?: string; children?: ReactNode }) {
   const open = useFileLinkOpen();
   const previews = useContext(Previews);
@@ -105,10 +85,6 @@ function MarkdownLink({ href, title, children }: { href?: string; title?: string
   return target && open ? <FileLinkButton target={target} open={open}>{inner}</FileLinkButton> : <>{children}</>;
 }
 
-/**
- * At its preview origin when the host names one, else through the address the page uses. On a phone a port has no tab
- * and keeps the host's address: the Android app opens that one itself.
- */
 function PreviewLink({ href, title, children }: { href: string; title?: string; children?: ReactNode }) {
   const openWebTab = useContext(OpenWebTabContext);
   const origin = useContext(PreviewOriginContext);
@@ -123,7 +99,6 @@ function PreviewLink({ href, title, children }: { href: string; title?: string; 
     }}>{children}</a>;
 }
 
-/** A fence is CodeBlock's. */
 function InlineCode({ children }: { children?: ReactNode }) {
   const open = useFileLinkOpen();
   const insideLink = useContext(InsideLink);
@@ -134,10 +109,6 @@ function InlineCode({ children }: { children?: ReactNode }) {
   return target && open ? <FileLinkButton target={target} open={open}>{code}</FileLinkButton> : code;
 }
 
-/**
- * Plain until the grammar loads, and while the reply streams. `actions` and `note` are a diagram's
- * (MarkdownDiagram.tsx).
- */
 function CodeBlock({ code, language, highlight, actions, note }: {
   code: string; language?: string; highlight: boolean; actions?: ReactNode; note?: ReactNode;
 }) {
@@ -168,7 +139,6 @@ function markdownComponents(highlight: boolean): Components {
       const classes = code.properties.className;
       const language = (Array.isArray(classes) ? classes : []).map(String).find(name => name.startsWith('language-'))?.slice(9);
       const text = nodeText(code);
-      // While the reply streams a picture's fence stays code.
       const diagram = language?.toLowerCase();
       if (diagram !== 'svg' && diagram !== 'mermaid') return <CodeBlock code={text} language={language} highlight={highlight} />;
       return <MarkdownDiagram code={text} language={diagram} streaming={!highlight} source={({ actions, note }) =>
@@ -188,7 +158,6 @@ function markdownComponents(highlight: boolean): Components {
   };
 }
 
-// A streaming reply re-renders on every delta: its code stays plain until the reply ends.
 const settledComponents = markdownComponents(true);
 const streamingComponents = markdownComponents(false);
 
@@ -211,7 +180,6 @@ class MarkdownBoundary extends Component<{ text: string; children: ReactNode }, 
 
 export const SafeSessionMarkdown = memo(function SafeSessionMarkdown({ text, streaming = false, asWritten = false, sessionId }: {
   text: string; streaming?: boolean;
-  /** A chat's text or a letter's (as-written.ts): its preview addresses are no links. */
   asWritten?: boolean;
   sessionId?: string;
 }) {
@@ -223,8 +191,6 @@ export const SafeSessionMarkdown = memo(function SafeSessionMarkdown({ text, str
     return on ? [...own, [remarkWorkRefs, { project, named }]] : own;
   }, [on, project, named, asWritten]);
   if (text.length > MAX_MARKDOWN_CHARS) return <RawMessage text={text} />;
-  // Parse the full accumulated source so tables, fences and references can span deltas.
-  // No rehype-raw: ReactMarkdown emits any raw HTML as escaped text.
   return <MarkdownBoundary key={streaming ? null : text} text={text}>
     <ImageSession.Provider value={sessionId}><Previews.Provider value={!asWritten}>
       <div className="session-markdown">

@@ -8,7 +8,6 @@
 .pane-viewport { flex: 1; min-width: 0; min-height: 0; overflow: auto; scrollbar-width: thin; overscroll-behavior: contain; }
 .pane-viewport:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
 .pane-canvas { position: relative; }
-/* All panes are siblings so changing the split tree leaves existing SessionViews mounted. */
 .pane-placement { position: absolute; min-width: 0; min-height: 0; }
 .pane-placement:has(> .conversation-pane > .pane-tabbar > .pane-menu[open]) { z-index: 1; }
 .conversation-pane {
@@ -27,7 +26,6 @@
 .pane-tabbar { position: relative; display: flex; min-width: 0; border-bottom: var(--hair) solid var(--line); background: var(--sub); -webkit-user-select: none; user-select: none; }
 .pane-workspace[data-split='true'] .conversation-pane[data-selected='true'][data-session=''] .pane-tabbar { border-bottom-color: var(--blue); }
 .pane-tabs { display: flex; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-/* A shorter title keeps its own width. */
 .pane-tab {
   display: flex;
   flex: 0 0 auto;
@@ -51,7 +49,6 @@
   font-size: calc(12px * var(--pf-ui-scale, 1));
 }
 .pane-tab-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* The drop line takes no width from the tabs. */
 .pane-tab[data-dragging] { opacity: .5; }
 .pane-drop { position: relative; z-index: 1; flex: none; width: 2px; margin-inline: -1px; background: var(--blue); }
 .pane-drop:first-child { margin-inline: 0 -2px; }
@@ -93,8 +90,6 @@
 .pane-switcher .pane-menu-popover .shell-button { min-height: 44px; justify-content: space-between; overflow-wrap: anywhere; }
 .pane-switcher .pane-menu-popover [aria-current] { background: var(--blue-bg); color: var(--blue); }
 
-/* It takes the pointer on a few pixels more (::before): between columns to the right only, as the left pane's turn
-   rail ends at the line. */
 .pane-divider { position: relative; z-index: 1; width: 100%; height: 100%; background: var(--line-solid); touch-action: none; user-select: none; }
 .pane-divider::before { position: absolute; inset: 0 -6px 0 0; content: ''; }
 .pane-divider[data-axis='rows']::before { inset: -3px 0; }
@@ -122,7 +117,7 @@
 .session-pick p[role='alert'] { color: var(--red); }
 .session-pick-new { justify-content: start; gap: 6px; width: 100%; min-height: 34px; padding: 7px 8px; border-radius: var(--r8); }
 .session-pick [data-choice]:focus-visible { outline-offset: -2px; }
-/* Blocks, not grid rows: under the list's max-height those shrink below their content. */
+/* Blocks, not grid rows: under a max-height those shrink below their content. */
 .pane-session-picker { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
 .pane-session-search { display: flex; align-items: center; gap: 6px; padding: 0 8px; border: var(--hair) solid var(--line); border-radius: var(--r8); background: var(--surface); color: var(--muted); }
 .pane-session-search:focus-within { border-color: var(--blue); }
@@ -146,10 +141,8 @@
   .pane-tabbar :is(.pane-tab-add, .pane-close, summary) { width: 34px; min-height: 38px; }
 }
 @media (max-width: 700px) and (pointer: coarse) {
-  /* A finger's targets. */
   .pane-session-picker :is(.shell-button, .pane-session-search input), .session-pick :is(button, input) { min-height: 44px; }
   .session-pick > input { font-size: calc(16px * var(--pf-ui-scale, 1)); }
-  /* A 390 px bar shows two tabs and a bit, so the rest reads as more to scroll to. */
   .pane-tabbar :is(.pane-tab-add, .pane-close, summary) { min-height: 32px; }
   .pane-tab { max-width: min(calc(140px * var(--pf-ui-scale, 1)), 100%); }
 }

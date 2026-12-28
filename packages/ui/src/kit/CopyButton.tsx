@@ -4,7 +4,6 @@ import { SessionIcon } from './SessionIcon.tsx';
 
 const copiedMs = 1_500;
 
-/** `onFailed` hears a copy the browser refused, in place of 复制失败 on the button. */
 export function CopyButton({ text, title, className, onFailed }: { text: string; title: string; className: string; onFailed?: () => void }) {
   const [state, setState] = useState<'copied' | 'failed'>();
   useEffect(() => {

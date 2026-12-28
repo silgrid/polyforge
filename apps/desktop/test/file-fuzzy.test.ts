@@ -36,11 +36,9 @@ test('a name ranks exact, prefix, substring, path, then letters in order; a quer
   const paths = (query: string, limit?: number) => filterFileEntries(entries, query, limit).map(entry => entry.path);
   assert.deepEqual(paths('', 3), ['docs', 'README.md', 'src']);
   assert.deepEqual(paths('chat'), ['src/components/ChatInput.tsx', 'src/lib/chat.ts']);
-  // The exact name first; the other still matches letter by letter.
   assert.deepEqual(paths('chat.ts'), ['src/lib/chat.ts', 'src/components/ChatInput.tsx']);
   assert.deepEqual(paths('chinp'), ['src/components/ChatInput.tsx']);
   assert.deepEqual(paths('readme.md'), ['README.md']);
-  // After `@src/` the folder's own entries, not the folder.
   assert.deepEqual(paths('src/'), ['src/components', 'src/lib', 'src/app.ts', 'src/components/ChatInput.tsx', 'src/lib/chat.ts']);
   assert.deepEqual(paths('zzz'), []);
 });
@@ -49,7 +47,6 @@ test('a chosen file closes its token with a space; a folder stays open to drill 
   assert.deepEqual(buildAtInsertText('src/app.ts', false), { text: '@src/app.ts ', cursorOffset: 12 });
   assert.deepEqual(buildAtInsertText('src', true), { text: '@src/', cursorOffset: 5 });
   assert.deepEqual(buildAtInsertText('docs/my notes/plan.md', false), { text: '@"docs/my notes/plan.md" ', cursorOffset: 25 });
-  // A quoted folder is written closed, the caret before the closing quote.
   assert.deepEqual(buildAtInsertText('docs/my notes', true), { text: '@"docs/my notes/"', cursorOffset: 16 });
   assert.deepEqual(buildAtInsertText('src/app.ts', false, true), { text: '@"src/app.ts" ', cursorOffset: 14 });
 });

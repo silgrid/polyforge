@@ -1,4 +1,3 @@
-// The left rail's 「AIHub」 page. It only reads (GET /api/dashboard*); every change is a jump to 设置 or 工单.
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CellRef } from '@polyforge/contract';
 import type { DashboardLens, DashboardOverview, DashboardStatus, Row } from '@polyforge/contract';
@@ -24,12 +23,9 @@ import { dashboardPaths, readDashboard, refreshMs, usePolledRead } from './reads
 import './dashboard.css';
 
 type Props = {
-  /** Why nothing can be read (the host is not signed in), with the shell's sign-in action. */
   blocked?: string; connectionAction?: { label: string; run: () => void };
-  /** undefined while the workspace index is read. */
   cells?: readonly CellRef[]; cellsError?: string;
   openSettings: (page: SettingsPage, target?: SettingsTarget) => void;
-  /** For a work item of a project this host maps. */
   onOpenWorkItem?: (wi: string) => void;
   saved: Pick<ClientState, 'dashboardAihub' | 'dashboardTab' | 'dashboardLens'>;
   save: (patch: Partial<Pick<ClientState, 'dashboardAihub' | 'dashboardTab' | 'dashboardLens'>>) => void;
@@ -52,12 +48,10 @@ export function DashboardView({ blocked, connectionAction, cells, cellsError, op
   const profile = hub?.profile;
   const name = profile ? aihubName(cells, profile) : '';
   const problem = hub && cellProblem(hub, name);
-  // A phone shows 运行态势 and 我的工单 only and keeps its own choice for the visit: the desktop's saved page and lens stay.
   const phone = usePhone();
   const [phoneTab, setPhoneTab] = useState<DashboardTab>('overview');
   const tab: DashboardTab = phone ? phoneTab : saved.dashboardTab ?? 'overview';
   const [project, setProject] = useState('');
-  // From this AIHub's last overview: whether the key is an admin's decides the lens it opens on.
   const [me, setMe] = useState<{ profile: string; admin: boolean }>();
   const lens = phone ? 'mine' : shownLens(saved.dashboardLens, me?.profile === profile ? me?.admin : undefined);
   const [token, setToken] = useState(0);
@@ -66,9 +60,7 @@ export function DashboardView({ blocked, connectionAction, cells, cellsError, op
     refreshMs.overview, token);
   const answer = read.value;
   useEffect(() => { if (profile && answer?.me) setMe({ profile, admin: answer.me.admin }); }, [profile, answer]);
-  // Only an answer for the lens shown counts: while the lens is not known yet the page waits for it.
   const overview = answer && !answer.issue && lens !== undefined && answer.lens === lens ? answer : undefined;
-  // Read without a project filter, so the picker lists every readable project (the last such list stays).
   const [names, setNames] = useState<{ profile?: string; list: string[] }>({ list: [] });
   useEffect(() => {
     if (profile && answer?.projects && !project) setNames({ profile, list: answer.projects.map(row => row.name) });
@@ -92,7 +84,6 @@ export function DashboardView({ blocked, connectionAction, cells, cellsError, op
   }, [profile]);
   const page = useRef<HTMLElement>(null);
   const label = useId();
-  // Focus moves to the page as the sidebar opens it, so the next Tab reaches its controls.
   useLayoutEffect(() => { page.current?.focus({ preventScroll: true }); }, []);
   const jumps = useMemo<SettingsJumps>(() => ({ profile, open: openSettings }), [profile, openSettings]);
 

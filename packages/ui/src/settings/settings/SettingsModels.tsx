@@ -32,11 +32,6 @@ const piAuthMethods = { 'api-key': 'API Key', oauth: 'OAuth 登录', unknown: '�
 const piEffortOrder = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 const imageOptions = [{ value: '', label: '未知' }, { value: 'true', label: '支持' }, { value: 'false', label: '不支持' }];
 
-/*
- * The section ids are what openSettings('models', { harness, section }) opens at (harnessTabs). One 「刷新」 at the page's head
- * reads everything again: the host answers most of it in one read, so no section has a refresh of its own.
- */
-
 function configuredModel(model: SettingsModel, entry?: SettingsCatalogModel): SettingsModel {
   if (!entry) return model;
   const reasoning = model.reasoning ?? entry.reasoning;
@@ -60,7 +55,6 @@ function groupModels(harness: Harness, catalog: readonly SettingsCatalogModel[],
     entries.set(model.id, model);
     byProvider.set(model.provider, entries);
   }
-  // Every saved third-party connection is editable: the host's connection list holds no other (workstation-connections-client.ts).
   const configuredGroups = rows.filter(isEditableConnection).flatMap(connection => {
     const managedPi = harness === 'pi' ? connection : undefined;
     const entries = byProvider.get(connection.id);
@@ -78,10 +72,6 @@ function groupModels(harness: Harness, catalog: readonly SettingsCatalogModel[],
   return { configuredGroups, nativeGroups };
 }
 
-/**
- * A harness's install as the pages show it. The host reports an update in progress as `installing` (harnesses.ts):
- * the installed version stays usable meanwhile, so it reads `ready` with `updating`.
- */
 export function installationState(setup: SettingsModelProps['harnessSetup'], harness: Harness) {
   const row = setup?.rows?.find(item => item.id === harness);
   const error = setup?.installErrors?.[harness];
@@ -91,16 +81,11 @@ export function installationState(setup: SettingsModelProps['harnessSetup'], har
     startedAt: row?.state === 'installing' ? row.startedAt : undefined };
 }
 
-/**
- * Must match the host's sentences: 「默认值」 when a new session's default is the model, 「主机默认回退链」 among the
- * references (packages/settings/src/model-connections.ts refuseDefaultModel, refuseReferencedModel; settings-service.ts
- * modelReferences). A lane step that uses it has no settings page.
- */
+/** Must match the host's sentences (packages/settings/src/model-connections.ts, settings-service.ts modelReferences). */
 function referenceJumps(message: string) {
   return { defaults: message.includes('「默认值」'), chain: /仍被引用：.*主机默认回退链/.test(message) };
 }
 
-/** Nothing for a refusal that is not about a model in use. */
 function ReferenceLinks({ message, onDefaults, onChain }: { message?: string; onDefaults: () => void; onChain: () => void }) {
   const jumps = message ? referenceJumps(message) : undefined;
   if (!jumps?.defaults && !jumps?.chain) return null;
@@ -115,24 +100,17 @@ function useElapsed(startedAt?: number) {
   return startedAt === undefined ? undefined : Math.max(0, Math.floor((now - startedAt) / 1000));
 }
 
-/** The registry select's 「自定义地址…」: it opens the address field and is never a saved choice. */
 const newRegistryAddress = 'new-address';
 
 function registryHost(url: string) {
   try { return new URL(url).host || url; } catch { return url; }
 }
 
-/**
- * One registry for the host, so both harness pages show it; the host checks each harness's own package against the
- * official registry whichever is chosen. `select` is disabled while an install or update runs (`busy`); `below` goes under
- * the install line: the address field, which saves nothing until Enter, and a refused choice.
- */
 function useNpmRegistry(setup: SettingsModelProps['harnessSetup'], connected: boolean, busy: boolean, enabled = true): { select?: ReactNode; below?: ReactNode } {
   const registry = setup?.registry;
   const write = setup?.setRegistry;
   const [editing, setEditing] = useState(false);
   const select = useRef<HTMLSelectElement>(null);
-  // Only a named registry saves on change; 「自定义地址…」 never reaches it, so no check shows before a save.
   const choice = useInstant<string | undefined>(registry?.choice, write && (async next => { await write(next ?? ''); }));
   const phone = usePhone();
   useEffect(() => setEditing(false), [registry?.choice, registry?.url]);
@@ -154,7 +132,6 @@ function useNpmRegistry(setup: SettingsModelProps['harnessSetup'], connected: bo
           const next = event.target.value;
           choice.clearError();
           setEditing(next === newRegistryAddress);
-          // 'custom' is the saved address itself: nothing to save.
           if (next !== newRegistryAddress && next !== 'custom') choice.change(next);
         }}>
         {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
@@ -178,7 +155,6 @@ export function harnessSummary(props: SettingsProps) {
   return ready ? `已安装 ${ready} 个` : installationLabels.missing;
 }
 
-/** `detail`: the failed step, its error and the end of npm's output, credentials masked. */
 function InstallFailure({ reason, detail, alert }: { reason?: string; detail?: string; alert?: boolean }) {
   return reason ? <ErrorDetail className="pf-settings-error pf-settings-failure" detail={detail} role={alert ? 'alert' : 'note'}>{reason}</ErrorDetail> : null;
 }
@@ -204,17 +180,13 @@ export function SettingsModels({ props, active, harness: initial, place, account
   const [tab, setTab] = usePageTab<HarnessTab>('harness', tabs, place);
   const phone = usePhone();
   const [picking, setPicking] = useState<string>();
-  // A desktop's 模型 tab: the connection shown, by its ID, or by its name until the host's list has the one just added.
   const [source, setSource] = useState<string>();
   const fold = useFold();
   const [testing, setTesting] = useState<string>();
-  // Counts the page's 「刷新」 and the changes of a connection, whose key a harness may sign in with: the harness's
-  // account reads its state again on each.
   const [revision, setRevision] = useState(0);
   const detailId = useId();
   const page = useRef<HTMLDivElement>(null);
   const test = useSettingsAction();
-  // The page stays mounted when a desktop menu row changes the Harness, so a login keeps running.
   useEffect(() => {
     if (initial === undefined || initial === harness) return;
     setHarness(initial);
@@ -228,8 +200,6 @@ export function SettingsModels({ props, active, harness: initial, place, account
   const level = useDetailLevel(label);
   const { state, updating } = installationState(setup, harness);
   const accountHarnesses = harnesses.filter(id => harnessFacts[id].account && installationState(setup, id).state === 'ready');
-  // Read again on entering this page and whenever the window gets the focus back (say after installing in a terminal); an
-  // install in progress polls by itself (useHarnessSetup).
   const refreshSetup = useRef(setup?.refresh);
   refreshSetup.current = setup?.refresh;
   useEffect(() => {
@@ -271,7 +241,6 @@ export function SettingsModels({ props, active, harness: initial, place, account
     setRevision(value => value + 1);
   }
 
-  /** The catalog and every session's model choice are read again. */
   function refreshModels() {
     invalidateSessionOptions();
     void onRefreshSettings?.();
@@ -285,7 +254,6 @@ export function SettingsModels({ props, active, harness: initial, place, account
   }
   const links = (message?: string) => <ReferenceLinks message={message} onDefaults={goToDefaults} onChain={() => onOpenDefaultChain?.()} />;
 
-  /** On success the account, the catalog and every session's model choice are read again. */
   function saved<T>(write: ((input: T) => void | Promise<void>) | undefined) {
     return write && (async (input: T) => {
       await write(input);
@@ -417,7 +385,6 @@ export function SettingsModels({ props, active, harness: initial, place, account
               {models.length ? models.map(model => modelRow(model, managedPi)) : <Empty>暂无模型</Empty>}
             </section>;
           })}
-          {/* It may list every provider Pi knows: folded until asked for. */}
           {phone && nativeGroups.length > 0 && <SettingBlock><details className="pf-settings-native-catalog">
             <summary><Icon name="chevron" />{label} 原生目录 · {nativeCount} 个模型</summary>
             {nativeGroups.map(({ provider, title, models }) => <section key={provider ?? ''} className="pf-settings-native-group"
@@ -467,7 +434,6 @@ function extensionLine(extensions: PiExtensionsState) {
   return `子代理、后台任务 · ${extensions.state === 'degraded' ? `降级：${extensions.reason}` : extensionStates[extensions.state]}`;
 }
 
-/** `extensions`: Pi only. */
 function HarnessInstallation({ harness, setup, connected, device, extensions }: {
   harness: Harness; setup: SettingsModelProps['harnessSetup']; connected: boolean; device: boolean; extensions?: PiExtensionsState;
 }) {
@@ -481,7 +447,6 @@ function HarnessInstallation({ harness, setup, connected, device, extensions }: 
   const feedback = setup?.updateFeedback?.[harness];
   const install = !external && !updating && (state === 'missing' || state === 'failed') ? setup?.install : undefined;
   const tone = updating ? undefined : state === 'ready' ? 'green' : state === 'failed' ? 'red' : state === 'missing' ? 'amber' : undefined;
-  // The registry is the host's: an install or update of either harness holds it.
   const registry = useNpmRegistry(setup, connected,
     harnesses.filter(id => id !== 'antigravity').some(id => installationState(setup, id).state === 'installing') || Boolean(setup?.updating?.length), !anti);
   const localInstall = !(anti && device);
@@ -510,7 +475,6 @@ function HarnessInstallation({ harness, setup, connected, device, extensions }: 
       </div>}
     </div>
     {registry.below}
-    {/* The host checks Pi's extensions at the first native Pi session; a failed self-check or start leaves them off. */}
     {harness === 'pi' && state === 'ready' && !updating && extensions && <p role="note"
       className={`pf-settings-pi-extensions ${extensions.state === 'degraded' ? 'pf-settings-error' : 'pf-settings-muted'}`}>
       {extensionLine(extensions)}</p>}
@@ -530,7 +494,6 @@ function HarnessInstallation({ harness, setup, connected, device, extensions }: 
   </>;
 }
 
-/** A stored API key is replaced in place; OAuth stays in Pi. */
 function PiAuthorizations({ authorizations, loading, onUpdate }: {
   authorizations: SettingsModelProps['piAuthorizations']; loading?: boolean;
   onUpdate?: (input: { provider: string; apiKey: string }) => Promise<void>;
@@ -550,18 +513,13 @@ function PiAuthorizations({ authorizations, loading, onUpdate }: {
   </div>;
 }
 
-/**
- * A default model the host gave without labels, in any shape hosts send: `[provider,id]` JSON (session-defaults.ts),
- * `provider / id` (settings-service.ts), `pi:provider/id` or a bare ID. A managed connection's internal key
- * (`polyforge-<uuid>`) is never shown.
- */
 function modelValueLabel(value: string) {
   let provider: string | undefined;
   let id = value;
   try {
     const parsed: unknown = JSON.parse(value);
     if (Array.isArray(parsed) && parsed.length === 2 && parsed.every(part => typeof part === 'string')) [provider, id] = parsed;
-  } catch { /* not JSON */ }
+  } catch {}
   const split = provider === undefined && (/^(.+?) \/ (.+)$/.exec(value) ?? /^pi:([^/]+)\/(.+)$/.exec(value));
   if (split) [, provider, id] = split;
   return provider && !internalProvider(provider) ? `${id} · ${provider}` : id;
@@ -573,7 +531,6 @@ function HarnessDefaults({ values, disabled, onChange }: {
   onChange?: (change: SettingsHarnessChange) => Promise<void>;
 }) {
   const phone = usePhone();
-  // The host's labels name a managed connection's models by the connection (session-defaults.ts, settings-service.ts).
   const fields = [
     { field: 'model', label: phone ? '新会话默认模型' : '模型', options: values.modelOptions, description: undefined, unavailable: '目录未报告可用模型。' },
     ...(harnessFacts[values.harness].efforts.length ? [{ field: 'effort' as const, label: phone ? `新会话默认${SETTINGS_TERMS.effort}` : '思考',
@@ -605,11 +562,6 @@ function HarnessDefaults({ values, disabled, onChange }: {
 
 const permissionCaption = (choice: PermissionChoice) => choice.tag ? `${choice.label} · ${choice.tag}` : choice.label;
 
-/**
- * The same table as a session's chip (SessionPermissions.tsx), worded by the host. A preset this host cannot start stays
- * listed, not choosable, with the host's reason. A saved point that is no preset (Pi 按需确认) shows as 自定义 until another
- * is chosen.
- */
 function DefaultPermission({ harness, permission, disabled, onChange }: {
   harness: Harness;
   permission: SettingsHarnessDefaults['permission'];
@@ -649,10 +601,6 @@ function DefaultPermission({ harness, permission, disabled, onChange }: {
   </>;
 }
 
-/**
- * What models.json sets for thinking, not whether the model itself can reason. Claude Code has no such setting: a session
- * picks its level among the model's levels.
- */
 function thinkingLabel(model: SettingsModel, harness: Harness) {
   if (!harnessFacts[harness].effortFlag) return '思考档位随模型变体';
   if (harness === 'claude') return model.efforts?.length ? '思考档位按会话选择' : model.efforts ? '不支持思考档位' : '未报告思考档位';
@@ -665,7 +613,6 @@ function thinkingLabel(model: SettingsModel, harness: Harness) {
 
 type DesktopModel = SettingsModel & { configured?: SettingsModel; providerName?: string };
 
-/** Only what is known, in the order its values open in. */
 function modelNote(model: DesktopModel, harness: Harness) {
   const levels = model.reasoning === false ? [] : (model.efforts ?? []).filter(level => level !== 'off');
   return [model.providerName, model.contextTokens && contextText(model.contextTokens), model.imageInput && '图片',
@@ -675,18 +622,15 @@ function modelNote(model: DesktopModel, harness: Harness) {
 function ModelRow({ model, harness, disabled, setEnabled, saveMetadata, links, fold }: {
   model: DesktopModel;
   fold?: { open: boolean; onToggle: () => void };
-  /** Its default applies when the model sets no reasoning. */
   harness: Harness;
   disabled: boolean;
   setEnabled?: (enabled: boolean) => Promise<void>;
   saveMetadata?: (metadata: SettingsModelMetadata) => Promise<void>;
-  /** The jumps under a refusal because the model is in use. */
   links?: (message?: string) => ReactNode;
 }) {
   const [refusal, setRefusal] = useState<string>();
   const runtime = harnessLabel(harness);
   const thinking = thinkingLabel(model, harness);
-  // Claude Code's catalog may report nothing more about a model (a gateway's own ID): then there is no list at all.
   const showsEfforts = harnessFacts[harness].effortFlag !== null && (harness !== 'claude' || model.efforts !== undefined);
   const reported = showsEfforts || [model.contextTokens, model.imageInput, model.inputPrice, model.outputPrice].some(value => value !== undefined);
   const reportedEfforts = model.reasoning === false ? undefined : model.efforts;
@@ -754,7 +698,6 @@ function numberCheck(field: MetadataNumber) {
   };
 }
 
-/** Written in Pi's models.json, saved as one group. Empty fields and efforts null fall back to Pi's defaults. */
 function ModelMetadata({ model, configured, onSave }: {
   model: SettingsModel;
   configured: SettingsModel;
@@ -763,7 +706,6 @@ function ModelMetadata({ model, configured, onSave }: {
   const values: MetadataDraft = {
     contextTokens: configured.contextTokens?.toString() ?? '', inputPrice: configured.inputPrice?.toString() ?? '',
     outputPrice: configured.outputPrice?.toString() ?? '', imageInput: configured.imageInput === undefined ? '' : String(configured.imageInput),
-    // null: models.json sets no reasoning, so Pi's default applies. reasoning false is the empty list.
     efforts: configured.reasoning === undefined ? null : piEffortOrder.filter(level => configured.efforts?.includes(level)),
   };
   return <InlineGroup<MetadataDraft> label={`${model.name} · 模型参数`} values={values} className="pf-settings-model-form"
@@ -786,7 +728,6 @@ function ModelMetadata({ model, configured, onSave }: {
   </InlineGroup>;
 }
 
-/** Each saves by itself; empty and 默认 fall back to Pi's defaults. */
 function ModelValues({ model, configured, disabled, onSave }: {
   model: SettingsModel; configured: SettingsModel; disabled: boolean; onSave: (metadata: SettingsModelMetadata) => Promise<void>;
 }) {

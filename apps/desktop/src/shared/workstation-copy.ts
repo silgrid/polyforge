@@ -1,10 +1,6 @@
-// Each name for a host comes from TERM, so a rename changes TERM only. The host preload never imports this file. The
-// install and busy step and kind keys stay aligned with packages/host's HOST_OP_STEPS and HostOpKind: a missing kind fails the
-// pages' typecheck, a missing step apps/hostop/test/step-names.test.mjs.
 import { TERM } from '@polyforge/ui/kit/state';
 import type { SshFailureCode, WorkstationStatus } from './client-app-bridge.ts';
 
-/** A label after Chinese text: a space before one that starts with a Latin letter. */
 const spaced = (label: string) => /^[A-Za-z]/.test(label) ? ` ${label}` : label;
 
 const rootOnly = '第一期需要用 root 登录部署。';
@@ -18,12 +14,10 @@ export const WORKSTATION_COPY = {
     add: `添加${TERM.remote}`,
     summary: (name: string) => `切换${TERM.host}，当前为 ${name}`,
     opening: (name: string) => `正在打开 ${name}…`,
-    /** Adding happens in the app's own host list. */
     phoneAdd: `添加${TERM.host}…`,
     refused: '已拒绝',
     revoked: '已移除',
     revokedHint: `在「添加${TERM.host}…」里重新配对`,
-    /** The app's switchHost threw (outside its contract, which answers a failure with its own sentence). */
     switchFailed: (reason: string) => `切换${TERM.host}失败：${reason}`,
   },
   dialog: {
@@ -47,7 +41,6 @@ export const WORKSTATION_COPY = {
     pending: '处理中…',
     testOk: '测试通过：主机可访问，主机密钥有效。',
   },
-  /** 「连接已有主机」表单：自签证书核对与进行中文案。 */
   manual: {
     certTitle: (host: string) => `无法验证 ${host} 的 HTTPS 证书`,
     certFingerprint: '证书 SHA-256 指纹',
@@ -71,15 +64,12 @@ export const WORKSTATION_COPY = {
     port: '请输入 1 到 65535 之间的端口。',
     key: '请输入主机密钥。',
     keyChars: '主机密钥不能含控制字符，且不超过 4096 字节。',
-    /** A proxy mode the main process refuses (never from a page of this version). */
     network: `${TERM.host}的网络设置无效。`,
   },
   fail: {
     keyRejected: (name: string) => `${name} 的主机密钥已更换或不正确，请更新主机密钥。`,
     offline: (name: string) => `${name} 当前离线。`,
-    /** An HTTPS certificate the system's trust does not verify. */
     tls: (name: string) => `无法验证 ${name} 的 HTTPS 证书。`,
-    /** A plain HTTP address whose port answers TLS: tell the user to use https://. */
     httpsOnly: '这个地址是 HTTPS，请改用 https://',
     hostMismatch: `地址与${TERM.host}安装时的地址不一致（主机名或端口不同）。`,
     notWorkstation: `这个地址不是 Polyforge ${TERM.host}。`,
@@ -97,18 +87,14 @@ export const WORKSTATION_COPY = {
   expired: `${TERM.host}登录已过期。`,
   expiredAction: '重新登录',
   settings: {
-    /** The host this window shows. */
     nav: `此${TERM.host}`,
-    /** Back from another saved host's page (the host menu's 「管理…」) to 此主机. */
     status: { online: '在线', offline: '离线', 'host-mismatch': '地址不符', unchecked: '未检查' } satisfies Record<WorkstationStatus, string>,
     open: `打开${TERM.host}`,
-    /** Only this Mac's record of a host goes: the entry says so. */
     remove: '从这台 Mac 移除',
     removeTitle: (name: string) => `从这台 Mac 移除「${name}」？`,
     removeBody: ['只删这台 Mac 上的地址和主机密钥。', `服务器上的${TERM.host}和数据不动。`],
     removeConfirm: '移除',
     removed: (name: string) => `已移除 ${name}。`,
-    /** The add dialog and the launcher, which name no host yet, say dialog.name and dialog.address. */
     name: '名称',
     address: '地址',
     link: '地址与主机密钥',
@@ -122,7 +108,6 @@ export const WORKSTATION_COPY = {
     bundleVersion: 'Bundle 版本',
     versions: '版本',
     notConnected: `未连接${TERM.host}`,
-    /** Install states and models are the Harness page's. */
     harness: 'Harness',
     harnessHelp: '安装状态、更新与模型都在 Harness 页。',
     toHarness: '前往 Harness',
@@ -154,15 +139,12 @@ export const WORKSTATION_COPY = {
       starting: '正在准备…',
       running: (step: string, elapsed: string) => `${step}，已用 ${elapsed}`,
       installing: (version: string) => `正在安装 ${version}`,
-      /** The log excerpt under a failed operation's reason (the engine's verdict line and the tail). */
       logTitle: '主机日志（末尾）：',
-      /** Before the operation's steps; `total` when known. */
       download: (received: string, total?: string) => `正在下载主机包（${total !== undefined ? `${received} / ${total}` : received}）`,
       committed: '已完成。',
       rolledBack: '没有完成，已回到原版本。',
       failed: (reason: string) => `没有完成：${reason}`,
       retry: '重试',
-      /** A code without a line shows itself. */
       fail: {
         'hostop-readiness-timeout': '主机启动后迟迟没有就绪',
         'hostop-app-start-timeout': '主机迟迟没有启动',
@@ -176,7 +158,6 @@ export const WORKSTATION_COPY = {
       unknownFail: '未知原因',
     },
   },
-  /** Polyforge Dev only (main/import-polyforge.ts). */
   importHosts: {
     prompt: '检测到 Polyforge 的已保存数据；可以一次性从 Polyforge 导入已保存的主机与 SSH 信任（只读复制，不改原数据）。',
     import: '从 Polyforge 导入已保存的主机与 SSH 信任',
@@ -186,10 +167,6 @@ export const WORKSTATION_COPY = {
     failed: (reason: string) => `导入失败：${reason}`,
     pending: '正在导入中…',
   },
-  /**
-   * This Mac's host stops, kept and not removed; a remote host's page only disconnects, and nothing here may read as if
-   * that host stopped too.
-   */
   quit: {
     title: `正在保存${TERM.local}现场…`,
     waited: (seconds: number) => `已等待 ${seconds} 秒`,
@@ -200,7 +177,6 @@ export const WORKSTATION_COPY = {
     after: `强制退出后${TERM.local}可能仍在运行，下次打开 Polyforge 时会接管它。`,
     force: '强制退出',
   },
-  /** A `fix` is commands to run on the server as root, one per line. */
   ssh: {
     section: 'SSH 登录',
     userHint: rootOnly,
@@ -222,7 +198,6 @@ export const WORKSTATION_COPY = {
     knownKey: '上次记住的指纹',
     newKey: '这次的指纹',
     verified: '我已在服务器上核对',
-    /** A server command past its wait (aihub-upgrade.ts): the login worked, the command did not answer. */
     commandTimeout: '服务器命令 60 秒无响应，请稍后重试。',
     fail: {
       invalid: '请检查填写的内容。',
@@ -258,7 +233,6 @@ export const WORKSTATION_COPY = {
     userHint: '建议 root；普通账户也可安装，不需要 sudo。',
     authLabel: '认证方式',
     authPassword: '密码',
-    /** The folded app key block: what a server still without it needs done. */
     publicKeySummary: '还没授权？把 SSH 公钥（本应用）加到服务器的 ~/.ssh/authorized_keys',
     appendTitle: '追加到 authorized_keys',
     clientUpdate: (need: string, dev: boolean) => dev ? `请用开发版重新构建应用（需要 ${need} 或更新版本）。` : `请先更新应用（需要 ${need} 或更新版本）。`,
@@ -301,7 +275,6 @@ export const WORKSTATION_COPY = {
     install: '安装',
     connectExisting: '连接这台主机',
     installBlocked: '检查未通过，无法安装。',
-    /** The grayed install's reason when the external address is not a DNS name or an IPv4 literal. */
     addressBlocked: '对外地址需为合法的域名或 IP。',
     portRange: '端口需为 1024–65534 之间的整数。',
     noVersions: '未发现适用于此机器的原生版本。',
@@ -319,7 +292,6 @@ export const WORKSTATION_COPY = {
     copyDiagnostic: '复制诊断信息',
     backToCheck: '返回检查',
     retry: '重试',
-    /** ④/失败卡: hand this dialog's SSH session to the manage window. */
     manage: '管理主机',
     doneTitle: '主机已装好',
     rowName: '名称',
@@ -336,10 +308,8 @@ export const WORKSTATION_COPY = {
   },
   install: {
     stage: { connect: '连接', precheck: '检查', install: '安装', done: '完成' } as const,
-    /** 连接已有主机的步骤条（不显示安装段）。 */
     stageConnect: { connect: '连接', precheck: '检查', done: '完成' } as const,
     expired: '上次操作记录已失效，已清除。',
-    /** hostop 每个 step 名的中文；键与 packages/host 的 HOST_OP_STEPS 一一对应（对齐由测试断言）。 */
     step: { claim: '领取操作', preflight: '预检', 'host-files': '传输主机文件', pause: '等待主机空闲',
       stop: '停止主机', snapshot: '保存数据快照', select: '切换版本', migrate: '迁移数据', start: '启动主机',
       verify: '就绪检查', commit: '提交', cancel: '正在取消', 'undo-stop': '回退：停止主机',
@@ -349,7 +319,6 @@ export const WORKSTATION_COPY = {
       'aihub-start': '启动 AIHub', 'aihub-ready': '等待 AIHub 就绪', 'aihub-commit': '恢复运行',
       'readdress-apply': '改写对外地址', 'readdress-restart': '重启主机', 'readdress-ready': '等待主机就绪',
       'uninstall-pause': '等待主机空闲', 'uninstall-stop': '停止主机', 'uninstall-files': '删除安装文件', 'uninstall-cancel': '正在取消卸载' },
-    /** An unknown code shows as-is. */
     fail: {
       'hostop-aihub-port-invalid': 'AIHub 端口与页面/预览端口冲突或已变更；请重新检查。',
       'hostop-address-invalid': '对外地址不是合法的域名或 IP，或端口与主机当前端口不一致；请核对后重试。',
@@ -359,10 +328,8 @@ export const WORKSTATION_COPY = {
       'hostop-start-timeout': '主机在等待期内没有启动；请查看主机日志。',
       'hostop-supervisor-stop-timeout': '看管进程在等待期内没有停止；请查看主机日志。',
     } as Record<string, string>,
-    /** 安装准备的四步：向导安装页在 hostop 步骤之前显示。 */
     prepareStep: { recheck: '复核预检', download: '下载主机包', verify: '校验', unpack: '解包' } as const,
     preparing: '正在准备安装…',
-    /** 原生主机操作失败时按原因给出的句子。 */
     nativeError: {
       fetch: '下载主机包失败：服务器连不上下载地址，请检查服务器网络后重试。',
       digest: '主机包校验不符（SHA-256 不一致），下载可能不完整；请重试。',
@@ -373,26 +340,20 @@ export const WORKSTATION_COPY = {
       'ssh-timeout': 'SSH 命令超时；请稍后重试。',
     } as Record<string, string>,
     stepsTitle: '安装步骤',
-    /** What a polled operation's own line says of its status, when it has no more specific reason. */
     status: { waiting: '正在等待主机写入操作记录', running: '主机操作进行中', committed: '操作已完成',
       'rolled-back': '操作已回退', failed: '操作失败', stuck: '操作停住，需检查日志', blocked: '暂不能继续查询操作' } as Record<string, string>,
     running: '进行中',
     doneMark: '✓',
     failMark: '✗',
     elapsed: (seconds: number) => `已用 ${seconds} 秒`,
-    /** The raw events; the host log's tail when an install failed. */
     logToggle: '查看详细日志',
     stationLogTitle: '主机日志（最后 20 行）：',
     stationLogEmpty: '主机日志读不到（普通账户可能无权读）；可用下方命令查看。',
   },
-  /** A host busy with another client's operation (busy) or left by a dead owner (interrupted). */
   busy: {
-    /** kind 的中文名；键 = HostOpKind（页面按它取，缺键过不了类型检查）。 */
     kind: { install: '安装', upgrade: '升级', rollback: '回退', uninstall: '卸载', 'aihub-restore': 'AIHub 恢复',
       'aihub-delete': 'AIHub 删除', 'aihub-clear': '清空隔离区', readdress: '改地址' },
-    /** 属主活着：另一项操作正在进行。 */
     heading: '主机上有一项操作正在进行',
-    /** 属主已死：上次操作中断，未完成；详情在下面的行里。 */
     interruptedTitle: '上次操作中断，没有完成',
     oldInterruptedTitle: '上次操作中断（旧版本，不能续跑）',
     interruptionCheckingTitle: '上次操作中断，正在确认版本…',
@@ -403,20 +364,15 @@ export const WORKSTATION_COPY = {
     stopConfirmTitle: '结束别的发起方的操作？',
     stopConfirmBody: (kind: string, client: string) =>
       `将向${TERM.host}请求取消那项${kind}操作（由 ${client} 发起）；正在运行的工作可能中断。`,
-    /** busy 卡常备命令：先 cat 核对，再（需要时）kill 属主。不自动杀进程。 */
     commandsTitle: '无法结束时，可以在服务器上以安装账户运行（先 cat 核对，再决定）：',
-    /** 中断卡清理命令的提示与原因。 */
     stale: '这是旧版本安装留下的未完成记录，不能续跑；把记录挪开后可重新安装。',
     resume: '续跑',
-    /** own 操作自动续跑时。 */
     resumed: '上次操作中断，可以续跑。',
     blocked: '本次操作未开始；请先处理上面的操作。',
-    /** busy 卡内展开的事件清单；中断卡清理后的重新检查。 */
     viewProgress: '查看它的进度',
     cleaned: '我已清理，重新检查',
     requested: '主机已记录请求；处理结果以操作进度为准。',
     requestRefused: '主机未接受请求；请查看最新进度。',
-    /** 开始于行的尾部：属主进程已不在，只留下记录。 */
     deadOwner: '进程已不在',
   },
   check: {
@@ -430,15 +386,11 @@ export const WORKSTATION_COPY = {
     checking: '检查中',
     unfinished: '未完成',
     linuxPass: (arch: string) => `Linux ${arch} 已支持。`,
-    /** The warn row of a preflight that found the account already running its own pf beside the host's directories. */
     otherPf: '这个账户里另有一个 pf 在运行；新主机使用自己的目录，互不影响。',
-    /** The amber banner under the external address: both ports and what the second one is for. */
     firewall: (port: number) => `请先在云防火墙 / 安全组放行 TCP ${port} 和 ${port + 1}（${port + 1} 是网页预览）。`,
-    /** A version card's source tag: a development build or a channel's signed bundle. */
     devTag: '开发版',
     channelTag: (channel: string) => channel === 'dev' ? '开发频道' : `${channel} 频道`,
     devSource: '来自开发频道',
-    /** Why a candidate below this client's minimum host version is grayed out. */
     needNewerHost: (need: string) => `低于本应用需要的最低主机版本 ${need}，暂不能安装`,
   },
   rowMenu: {
@@ -452,28 +404,23 @@ export const WORKSTATION_COPY = {
     pendingRepin: '正在重新钉证书…',
   },
   localHost: {
-    /** By `localPhase`: the mark in the host menu and on this host's page, then the button on that page and the launcher. */
     phase: { absent: '未安装', unfinished: '安装没有完成', stopped: '未启动' },
     action: { absent: '安装', unfinished: '重新安装', stopped: '启动', running: '打开' },
     actionFailed: '无法操作本机主机，请重试。',
     notRunning: '本机主机未在运行',
     startInterrupted: '上次本机主机操作中断；请选择续跑或清理记录。',
     interruptedTitle: '上次操作中断，没有完成',
-    /** Beside 「安装没有完成」: the last failure, whose own words may already end in a full stop. */
     unfinishedReason: (reason: string) => `原因：${reason.replace(/。$/, '')}。`,
     resume: '续跑',
     clean: '清理记录',
     cannotResume: '这条中断记录不能续跑；请清理记录后重试。',
     cleanDone: '已清理中断记录。',
     notReady: '本机主机还没有就绪，请稍后再试。',
-    /** Nothing answers at the host's address while the app supervises it. */
     notStarted: '本机主机没有启动成功。刚打开应用的话，请等几秒再试。',
     pendingResume: '正在续跑…',
     pendingClean: '正在清理记录…',
   },
-  /** The classifications the existing probes and sign-ins make, never a new request. */
   offline: {
-    /** `port` is the row's own port (443 without one); the preview port is the one after it. */
     unreachable: (port: number) => `连不上${TERM.host}；请检查网络，并在防火墙放行 ${port} 与 ${port + 1}（预览端口）。`,
     'cert-untrusted': `这台${TERM.host}的 HTTPS 证书不受系统信任；请通过 SSH 重新钉证书。`,
     'cert-mismatch': `证书与保存的指纹不符；用「重新钉证书」经 SSH 更新。`,
@@ -490,7 +437,6 @@ export const WORKSTATION_COPY = {
     updateKey: '更新主机密钥',
     badge: { unreachable: '离线', 'cert-untrusted': '证书不受信', 'cert-mismatch': '证书不符', incompatible: '版本不兼容',
       'auth-expired': '主机密钥被拒', 'host-mismatch': '地址不符', disconnected: '连接中断' },
-    /** The open attempt's words when the version declaration is not a shape this client can work with. */
     version: {
       invalid: `无法确认${TERM.host}的版本声明。`,
       host: (need: string) => `版本不兼容：请先升级${TERM.host}（需要 ${need} 或更新版本）。`,
@@ -512,7 +458,6 @@ export const WORKSTATION_COPY = {
     start: '启动',
     startTimeout: '等待主机启动超时（60 秒）；请查看主机日志。',
     manage: '管理主机',
-    /** `at` is the account and address, when known. */
     verdict: {
       connecting: (at: string) => `正在通过 SSH 连接 ${at}`,
       login: '需要登录服务器才能检查',
@@ -543,7 +488,6 @@ export const WORKSTATION_COPY = {
       checking: '正在检查…', stopped: '没有运行', closed: '没有打开',
     },
     logsTitle: '最近日志',
-    /** From here to logEmpty: the copied diagnostics' own words (`running` is a row's too). */
     supervisor: '看管进程',
     station: 'Station',
     aihub: 'AIHub',
@@ -583,7 +527,6 @@ export const WORKSTATION_COPY = {
   manage: {
     title: (name: string) => `管理 ${name}`,
     nav: { overview: '概览', version: '版本', access: '对外访问', aihub: 'AIHub 数据', uninstall: '卸载' } as const,
-    /** 连接失败/动作失败时的回退句。 */
     failed: '操作失败，请重试。',
     statusLabel: '状态',
     versionLabel: '版本',
@@ -591,11 +534,8 @@ export const WORKSTATION_COPY = {
     sshLine: (user: string, host: string, port: string) => `${user}@${host}:${port}`,
     running: '运行中',
     offline: '离线',
-    /** `manage.version` is null: no current native install on this machine. */
     notInstalled: '未发现当前原生安装。',
-    /** The launcher's stand-in for the missing main action: the install wizard. */
     installEntry: '打开安装向导',
-    /** 连接半屏：地址/端口/账户 + 指纹核对，公钥认证。 */
     connectHost: 'SSH 地址',
     connectPort: 'SSH 端口',
     connectUser: 'SSH 账户',
@@ -608,7 +548,6 @@ export const WORKSTATION_COPY = {
     trust: '信任指纹并连接',
     verifiedCheck: '我已在服务器上核对指纹',
     invalidTarget: '请输入有效的 SSH 地址和端口。',
-    /** 版本区：高于已装版本的候选与回退。 */
     newer: (version: string) => `有新版本 ${version}`,
     upgrade: '升级',
     rollback: (version: string) => `回到上一版 ${version}`,
@@ -624,11 +563,8 @@ export const WORKSTATION_COPY = {
     noSnapshots: '没有 AIHub 快照。',
     uninstallKeep: '卸载，保留数据',
     uninstallRemove: '卸载并删除数据…',
-    /** The「删除数据」variant's note: what goes, what stays. */
     dataNote: '删除数据会清掉主机状态与 AIHub；工作空间保留。',
-    /** The danger gate of 删除/清空/删除数据：重输主机名。 */
     typeHost: (hostname: string) => `输入主机名 ${hostname} 以启用删除操作`,
-    /** 进度区的手动按钮；状态句共用 install 段的列表。 */
     pollNow: '查询操作进度',
     refresh: '刷新',
     force: '强制继续',

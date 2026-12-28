@@ -1,4 +1,3 @@
-// Styles in ../desktop-surfaces.css.
 export { Button } from './Button.tsx';
 export type { ButtonKind, ButtonProps, ButtonSize } from './Button.tsx';
 export { ConfirmActionDialog, useConfirmAction } from './ConfirmAction.tsx';

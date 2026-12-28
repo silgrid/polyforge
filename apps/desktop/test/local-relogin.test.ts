@@ -45,7 +45,6 @@ test('the local host signs in with the current host key each time and rewrites t
     assert.deepEqual(await signInLocalHost({ ...hooks, hostKey: async () => { throw new Error('gone'); } }),
       { ok: false, code: 'busy', message: WORKSTATION_COPY.localHost.notReady });
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
-  // Nobody listens at the host's address: it did not start, which waiting does not mend.
   assert.deepEqual(await signInLocalHost({ running: () => true, hostKey: async () => 'key', session: () => { throw new Error('unused'); } }),
     { ok: false, code: 'unreachable', message: WORKSTATION_COPY.localHost.notStarted });
 });

@@ -5,7 +5,6 @@ import { createAttempts } from '../src/main/attempts.ts';
 
 const id = 'attempt-0123456789';
 
-/** A task that stays open until `finish`. */
 function held() {
   let finish!: () => void;
   let signal: AbortSignal | undefined;

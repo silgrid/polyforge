@@ -2,7 +2,6 @@ import { Fragment } from 'react';
 import type { LaneStep } from '@polyforge/contract';
 import './step-strip.css';
 
-/** `marked`: the steps the project sets on their own. */
 export function StepStrip({ steps, marked, selected, onSelect }: {
   steps: readonly LaneStep[]; marked: readonly boolean[]; selected?: number; onSelect: (index: number) => void;
 }) {

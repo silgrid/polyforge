@@ -1,6 +1,3 @@
-// The phone app has no window of its own for 「打开原图」 and saves through its own saveFile (save-file.ts): there the one
-// action is 「保存」, shown only where the app offers saveFile. A ```svg or ```mermaid picture and an .svg file
-// (MarkdownDiagram.tsx) zoom as the sanitised SVG itself, never a bitmap of it, so they stay sharp.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactNode, RefObject } from 'react';
 import { createPortal } from 'react-dom';
@@ -20,9 +17,7 @@ const copy = {
   offline: '无法连接主机。', notImage: '主机返回的不是图片。', refused: (status: number) => `主机未返回图片（HTTP ${status}）。`,
 };
 
-/** `src`: a data URL, or the host's own address. `name`: what a download takes. */
 export type ZoomImage = { src: string; alt?: string; name?: string; mime?: ImageMime };
-/** It mounts itself into a host, sanitised, as it does in the page (MarkdownDiagram.tsx). */
 export type ZoomPicture = { mount: (host: HTMLElement) => void };
 type Shown = { image: ZoomImage } | { picture: ZoomPicture };
 
@@ -53,11 +48,6 @@ function Icon({ path }: { path: string }) {
     aria-hidden="true"><path d={path} /></svg>;
 }
 
-/**
- * The stage's padding is the frame the image fits into (under the toolbar, inside the safe areas). The view moves by
- * transform only: translate to the image's corner, then scale from it (a picture is painted again at the scale, so it
- * stays sharp).
- */
 function ZoomDialog({ shown, label, trigger, onClose }: {
   shown: Shown; label: string; trigger: RefObject<HTMLElement | null>; onClose: () => void;
 }) {
@@ -73,17 +63,14 @@ function ZoomDialog({ shown, label, trigger, onClose }: {
   const [failed, setFailed] = useState(false);
   const [notice, setNotice] = useState('');
   const [panning, setPanning] = useState(false);
-  // `latest` is for the wheel's own listener; `fitted`: the view is the fit, so a resize keeps it the fit.
   const latest = useRef({ natural, frame });
   latest.current = { natural, frame };
   const fitted = useRef(true);
   const pointers = useRef(new Map<number, Point>());
   const gesture = useRef<{ kind: 'pan'; start: View; from: Point } | { kind: 'pinch'; start: View; from: [Point, Point] }>(undefined);
-  /** `blank`: it began beside the image; `moved`: then it is no click. */
   const press = useRef<{ blank: boolean; moved: boolean }>(undefined);
   const lastTap = useRef<{ time: number; point: Point }>(undefined);
   const blob = useRef<Promise<Blob>>(undefined);
-  // For an image only: the actions never show for a picture.
   const readBlob = () => blob.current ??= imageBlob(image!);
   const inApp = phoneShell() !== undefined;
   const actions = { original: image !== undefined && !inApp, save: image !== undefined && (!inApp || appSavesFiles()) };
@@ -118,7 +105,6 @@ function ZoomDialog({ shown, label, trigger, onClose }: {
     return () => observer.disconnect();
   }, []);
 
-  // Mounted at its size in the page (width max-content, image-zoom.css), which is then its own size.
   useLayoutEffect(() => {
     const host = pictureHost.current;
     if (!picture || !host) return;
@@ -128,7 +114,6 @@ function ZoomDialog({ shown, label, trigger, onClose }: {
     else setFailed(true);
   }, []);
 
-  // `frame` changes with the window's size and a phone's turn. A view that is not the fit keeps its zoom.
   useLayoutEffect(() => {
     if (!natural || !frame) return;
     setView(current => !current || fitted.current ? fitView(natural, frame) : clampView(current, natural, frame));
@@ -151,7 +136,6 @@ function ZoomDialog({ shown, label, trigger, onClose }: {
     return () => element.removeEventListener('wheel', wheel);
   }, []);
 
-  // The host's image is read while the zoom is open, so 「打开原图」 opens it within the click's user activation.
   useEffect(() => {
     if (image && !dataImage(image.src) && actions.original) readBlob().catch(() => undefined);
   }, []);
@@ -201,7 +185,6 @@ function ZoomDialog({ shown, label, trigger, onClose }: {
     if (!pointers.current.delete(event.pointerId)) return;
     const current = gesture.current;
     if (pointers.current.size === 1 && current?.kind === 'pinch' && view) {
-      // One finger lifted: the other pans on from here.
       const [rest] = [...pointers.current.values()];
       gesture.current = { kind: 'pan', start: view, from: rest };
       return;
@@ -214,7 +197,6 @@ function ZoomDialog({ shown, label, trigger, onClose }: {
       lastTap.current = undefined;
       return;
     }
-    // A click or tap on the image that did not move: the second of two in a row switches the zoom.
     const at = point(event);
     if (isDoubleTap(lastTap.current, event.timeStamp, at)) {
       lastTap.current = undefined;
@@ -238,7 +220,7 @@ function ZoomDialog({ shown, label, trigger, onClose }: {
     setNotice('');
     try {
       const bytes = await readBlob();
-      // In the dialog: a browser's <a download> in the page behind a modal dialog is inert.
+      // In the dialog: a browser's <a download> behind a modal dialog is inert.
       const saved = await saveFile({ bytes }, imageFileName(image.name ?? image.alt, bytes.type), bytes.type, { container: dialog.current! });
       if (!saved.ok && saved.code !== 'cancelled') setNotice(`${copy.downloadFailed}：${saved.message}`);
     } catch (error) {
@@ -252,10 +234,8 @@ function ZoomDialog({ shown, label, trigger, onClose }: {
     width: natural.width, height: natural.height, transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
   } : undefined;
   return <dialog ref={dialog} className="image-zoom" aria-label={label ? `${copy.dialog}：${label}` : copy.dialog}
-    // Esc, and a phone app's back (mobile-shell.ts closeDialog), cancel; the zoom closes itself.
     onCancel={event => { event.preventDefault(); onClose(); }}
     onClose={onClose}
-    // The page behind must not get the zoom's keys, clicks and presses (a message row's tap, the composer's keys).
     onKeyDown={event => {
       event.stopPropagation();
       if (event.key !== 'Escape') return;
@@ -286,7 +266,6 @@ function ZoomDialog({ shown, label, trigger, onClose }: {
   </dialog>;
 }
 
-/** The zoom renders into the body, so it can open from inside a paragraph or a list. */
 function Zoom({ shown, label, className, children }: { shown: Shown; label: string; className?: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -304,7 +283,6 @@ export function ImageZoom({ children, className, ...image }: ZoomImage & { child
   return <Zoom shown={{ image }} label={imageLabel(image)} className={className}>{children}</Zoom>;
 }
 
-/** Open from the start, for a click this page does not see; the focus goes back to `trigger`. */
 export function OpenImageZoom({ image, trigger, onClose }: {
   image: ZoomImage; trigger: RefObject<HTMLElement | null>; onClose: () => void;
 }) {

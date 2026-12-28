@@ -1,4 +1,3 @@
-// The host judges every directory and registers its real path.
 import type { WorkspaceDirectoryVerdict, WorkspaceProtectedReason } from '@polyforge/contract';
 import { validNativeWorkspacePath } from '@polyforge/contract';
 

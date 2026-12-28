@@ -4,15 +4,12 @@ import { failureStatus, probe } from './remote-auth.ts';
 import type { AuthRequest } from './remote-auth.ts';
 import type { RemoteRecord, RemoteWorkstations } from './remote-workstations.ts';
 
-/** A probe older than this is repeated in the background when a page or the launcher lists the hosts. */
 const statusLifetime = 30_000;
 
 type HostStatusEntry = { status: WorkstationStatus; checkedAt: number; reason?: WorkstationOfflineReason };
 
-/** Whether each saved remote host answers, why not, and when to ask again. */
 export function createHostStatus({ remotes, request, announce, now = Date.now }: {
   remotes: Pick<RemoteWorkstations, 'get' | 'list'>;
-  /** In the host's own session. */
   request: (row: RemoteRecord) => Promise<AuthRequest>;
   announce: () => void;
   now?: () => number;
@@ -20,7 +17,6 @@ export function createHostStatus({ remotes, request, announce, now = Date.now }:
   const statuses = new Map<WorkstationId, HostStatusEntry>();
   const probes = new Map<WorkstationId, Promise<boolean>>();
 
-  /** `reason`: why it is offline, cleared by every answer without one. */
   function setStatus(id: WorkstationId, status: WorkstationStatus, reason?: WorkstationOfflineReason) {
     const before = statuses.get(id);
     const entry: HostStatusEntry = { status, checkedAt: now(), ...(reason && { reason }) };
@@ -28,14 +24,12 @@ export function createHostStatus({ remotes, request, announce, now = Date.now }:
     if (before?.status !== status || before?.reason !== entry.reason) announce();
   }
 
-  /** An offline answer says why again: without the reason the row loses its reconnect entries until the next probe. */
   function noteResult(id: WorkstationId | undefined, result: WorkstationResult, pinned: boolean) {
     const status = result.ok ? 'online' : failureStatus(result.code);
     if (id && status) setStatus(id, status, !result.ok && status === 'offline' ? offlineReasonOf(result.code, pinned) : undefined);
   }
 
-  /** Without credentials a probe cannot prove a refused key works again, so that verdict stays; the stamp keeps the row
-   * from being probed again on every list refresh. */
+  /** Without credentials a probe cannot prove a refused key works again, so that verdict stays. */
   function probedOnline(id: WorkstationId) {
     const current = statuses.get(id);
     if (current?.reason === 'auth-expired') statuses.set(id, { ...current, checkedAt: now() });

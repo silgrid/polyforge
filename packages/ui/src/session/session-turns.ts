@@ -1,95 +1,52 @@
 import type { ModelRef } from '@polyforge/contract';
 import { formatDuration } from '../kit/format.ts';
-/**
- * long-ok: how the rounds of a turn are laid out.
- * Each user message anchors a turn; a finished turn folds its process under one line, its answer the last reply with
- * text. Thinking alone after the answer folds with the process, and so does the answer's own thinking. A turn that
- * stopped on a call still folds under that reply; the rows after it show after it.
- * A round the agent runs without a user message (background work that ended woke it, or the runtime started it)
- * continues the turn before it: its reply becomes the turn's answer, and the answer before it part of the process.
- * A notice row (a run of them: one wake) or a compaction row starts a round. A folded round still shows its last reply:
- * it is often written to the owner. The rounds woken since the last answer leave the turn before them as it stood and
- * fold under a line of their own; once a wake answers, the turn folds as one.
- */
 
 export type TurnRow = {
-  /** A tool row has none. */
   role?: 'user' | 'assistant' | 'notice';
   tool?: boolean;
-  /** Thinking alone: it folds with the process, is never the answer and counts as no message. */
   silent?: boolean;
-  /** As the answer, its thinking goes into the fold, which it makes even with no process. */
   thinking?: boolean;
   timestamp?: number;
   model?: ModelRef;
   compaction?: boolean;
-  /** A notice row that says why the turn's model failed: the end of its round, neither a wake nor a round's start. */
   error?: boolean;
-  /** It says which account the message after it goes to: it stands between two turns, part of neither. */
   account?: boolean;
-  /** The reply being written, with no text yet: it heads its turn but has nothing to show beside a wake's line. */
   pending?: boolean;
-  /** A wake's line does not hide it. */
   failed?: boolean;
 };
 
-/** `model`: the turn's first recorded model, else the runtime's while it runs. */
 type TurnHead = { model?: ModelRef };
 
-/**
- * `head` stands before the first row after the anchor in a flat turn, over the answer after the fold line in a folded
- * one. `switched` holds the replies that show their model, read in order.
- */
 type Heading<T> = { head?: TurnHead; switched: ReadonlySet<T> };
 
-/**
- * `final`: the turn's answer, once the turn has ended (woken again, it stays until a wake answers). Only the answer's
- * actions row holds the time.
- */
 type TurnLayout<T> = Heading<T> & { final?: T } & (
   | { kind: 'flat'; rows: T[] }
   | {
     kind: 'turn';
     anchor?: T;
     process: T[];
-    /** Whether the final answer shows its model with the process folded: it follows the head then. */
     finalSwitchedFolded: boolean;
-    /** With the process folded, the replies shown (`shown`, `current`, `final`) that show their model. */
     switchedFolded: ReadonlySet<T>;
-    /**
-     * The last reply of each round before the current one, also in `process`: with the process folded they show after
-     * the head.
-     */
     shown: T[];
-    /** The last round of a turn no background work woke: open whether the process is folded or not. */
     current: T[];
-    /**
-     * The rounds woken since the last answer. `shown`: what of them shows with their line folded, all of them when
-     * there is nothing to fold. `open`: the wake is still running, its rows stay spread, no line over them.
-     */
     wake?: { rows: T[]; shown: T[]; open: boolean };
-    /** The rows after the answer of a turn that stopped on a call, outside the fold. */
     after: T[];
     woken: number;
     compacted: number;
-    /** Folded in `process`, without `shown`. */
     messages: number;
     tools: number;
     durationMs?: number;
     answered: boolean;
-    /** A turn of one round that ended without an answer, or was stopped. */
     open: boolean;
   });
 
 export const isAnchor = (row: TurnRow) => row.role === 'user' || Boolean(row.account);
 
-/** A history row may not name the provider. Not harness-options' sameModel, which needs the providers equal. */
 const sameRecordedModel = (a: ModelRef, b: ModelRef) => a.id === b.id && (!a.provider || !b.provider || a.provider === b.provider);
 
 const isReply = (row: TurnRow) => !row.tool && !row.silent && row.role === 'assistant';
 const working = (row: TurnRow) => Boolean(row.tool);
 
-/** The rows after the last reply show after it when a call or an error is among them; thinking alone folds. */
 function answerOf<T extends TurnRow>(rows: readonly T[]): { final?: T; after: T[] } {
   const at = rows.findLastIndex(isReply);
   if (at < 0) return { after: [] };
@@ -97,7 +54,6 @@ function answerOf<T extends TurnRow>(rows: readonly T[]): { final?: T; after: T[
   return { final: rows[at], after: after.some(row => working(row) || row.error) ? after : [] };
 }
 
-/** The head's model counts as shown first. */
 function switchedAmong<T extends TurnRow>(visible: readonly T[], headModel?: ModelRef): Set<T> {
   const switched = new Set<T>();
   let shown = headModel;
@@ -121,7 +77,6 @@ function splitRounds<T extends TurnRow>(body: readonly T[]): T[][] {
   return rounds;
 }
 
-/** Its last reply, with no tool call after it. */
 function roundAnswer<T extends TurnRow>(round: readonly T[]): T | undefined {
   const lastReply = round.findLastIndex(isReply);
   return lastReply > round.findLastIndex(working) ? round[lastReply] : undefined;
@@ -140,10 +95,6 @@ function heading<T extends TurnRow>(body: readonly T[], runtimeModel?: ModelRef)
   return { head: { model: recorded ?? runtimeModel }, switched };
 }
 
-/**
- * `running`: the last turn is still in progress (it stays flat). `interrupted`: the last turn was stopped or failed in
- * this connection; its process stays open. `inWake`: the rows begin inside a wake whose notice they do not hold.
- */
 export function layoutTurns<T extends TurnRow>(rows: readonly T[], { running, interrupted, runtimeModel, inWake }: {
   running: boolean; interrupted: boolean; runtimeModel?: ModelRef; inWake?: boolean;
 }): TurnLayout<T>[] {
@@ -154,12 +105,10 @@ export function layoutTurns<T extends TurnRow>(rows: readonly T[], { running, in
   }
   return segments.map((segment, index): TurnLayout<T> => {
     const last = index === segments.length - 1;
-    // A page that starts inside a turn has no anchor; its rows still form a turn, without a duration.
     const anchor = isAnchor(segment[0]) ? segment[0] : undefined;
     const body = anchor ? segment.slice(1) : segment;
     const head = heading(body, last && running ? runtimeModel : undefined);
     const rounds = splitRounds(body);
-    // A page may begin at a wake's notice, or inside the wake.
     const wakesAt = rounds.flatMap((round, at) => (at > 0 || !anchor) && (round.some(isWake) || (inWake && !index && !at)) ? [at] : []);
     const said = (at: number, end?: number) => Boolean(roundAnswer(rounds.slice(at, end).flat()));
     if (wakesAt.length && ((last && running) || !said(wakesAt.at(-1)!))) {
@@ -188,10 +137,6 @@ export function layoutTurns<T extends TurnRow>(rows: readonly T[], { running, in
 
 const roundsStarted = (rounds: readonly TurnRow[][], by: (row: TurnRow) => boolean) => rounds.slice(1).filter(round => round.some(by)).length;
 
-/**
- * The turn before the wakes stays as it had ended. With no reply in it, it folds but for its error, as nothing else of
- * it waits to be read. A compaction inside a wake is part of it.
- */
 function wakeLayout<T extends TurnRow>(rounds: T[][], since: number, { anchor, head, running }: { anchor?: T; head: Heading<T>; running: boolean }): TurnLayout<T> {
   const earlier = rounds.slice(0, since).flat();
   const [before] = layoutTurns(anchor ? [anchor, ...earlier] : earlier, { running: false, interrupted: false });
@@ -208,21 +153,14 @@ function wakeLayout<T extends TurnRow>(rounds: T[][], since: number, { anchor, h
     finalSwitchedFolded: Boolean(final && switchedFolded.has(final)) };
 }
 
-/**
- * Without an answer in the last round (running, stopped, ended without one) the earlier rounds fold and the last stays
- * open after the fold, the same live and read back. With one, everything but the answer, and the calls after it, folds.
- * The answer comes from the last round alone. Wakes that have not answered lay out apart (wakeLayout).
- */
 function roundsLayout<T extends TurnRow>(rounds: T[][], { anchor, segment, head, last, running, interrupted }: {
   anchor?: T; segment: T[]; head: Heading<T>; last: boolean; running: boolean; interrupted: boolean;
 }): TurnLayout<T> {
   const live = last && running;
   const earlier = rounds.slice(0, -1);
   const body = rounds.flat();
-  // Stopped, the last round stays open as it ran instead.
   const closing: { final?: T; after: T[] } = live || (last && interrupted) ? { after: [] } : answerOf(rounds.at(-1)!);
   const final = closing.final ?? (live ? undefined : roundAnswer(body));
-  // An answer of an earlier round, or of one that failed: the errors since follow it.
   const after = closing.final ? closing.after : final ? body.slice(body.indexOf(final)).filter(row => row.error) : [];
   const opened = live || !final;
   const process = opened ? earlier.flat() : body.filter(row => row !== final && !after.includes(row));
@@ -246,7 +184,6 @@ function roundsLayout<T extends TurnRow>(rounds: T[][], { anchor, segment, head,
   };
 }
 
-/** 「思考过程」 when no part is left: a fold of the answer's thinking alone. */
 export function processLabel({ messages, tools, durationMs, woken = 0, compacted = 0 }: {
   messages: number; tools: number; durationMs?: number; woken?: number; compacted?: number;
 }): string {
@@ -259,13 +196,8 @@ export function processLabel({ messages, tools, durationMs, woken = 0, compacted
   ].filter(Boolean).join(' · ') || '思考过程';
 }
 
-/** As its notice names it; `title` only where the work's name is known, `kind` with its trailing space (「子 Agent 」). */
 export type WakeCause = { title?: string; kind?: string; state?: string };
 
-/**
- * In three parts: the name is cut short first, how the work ended never. `started`: background work these rounds
- * started that has not ended, which the line never calls done.
- */
 export function wakeLabel({ causes, started, tools }: { causes: readonly WakeCause[]; started: readonly string[]; tools: number }): { title: string; state: string; rest: string } {
   const last = causes.at(-1), several = causes.length > 1;
   const states = causes.flatMap(cause => cause.state?.replace(/（.*$/u, '') ?? []);

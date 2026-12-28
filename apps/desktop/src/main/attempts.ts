@@ -1,5 +1,3 @@
-/** 测试 and 添加 a page may abandon (its dialog closed meanwhile), by the page's own attempt id; only the `owner` that
- * started one can. */
 export function createAttempts<Owner>() {
   const running = new Map<string, { owner: Owner; abort: AbortController }>();
   return {

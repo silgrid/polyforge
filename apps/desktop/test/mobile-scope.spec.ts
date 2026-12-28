@@ -1,6 +1,4 @@
 // carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css, apps/desktop/src/renderer/WorkstationMenu.tsx, packages/ui/src/session/SessionPanes.tsx, packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/session-view.css, packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/RunFlyout.tsx, packages/ui/src/workitem/dashboard/*, apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/settings/nav.tsx, packages/ui/src/settings/SettingsInterface.tsx, packages/ui/src/hub/SettingsPolyforge.tsx, packages/ui/src/host/settings/SettingsGitHub.tsx, packages/ui/src/kit/mobile-shell.ts, packages/ui/src/kit/ScopePicker.tsx, packages/ui/src/workflow/**, packages/ui/src/host/settings/SettingsHealth.tsx, apps/desktop/test/phone-fixture.ts, packages/ui/src/workitem/WorkItemParts.tsx, packages/ui/src/execution/**
-// A desktop-only entry is not on a phone at all. A message's time shows only ten minutes or more after the last time
-// shown (session-time.ts quietTimes).
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { drawer, fromDrawer, openPhoneApp, phoneReset } from './phone-fixture.ts';
@@ -39,7 +37,6 @@ test('the top bar: the host, four tools and the theme menu, no session name; tab
   await expect(page.locator('.pane-tabbar :is(summary[aria-label="窗格布局"], summary[aria-label="切换会话窗格"], .pane-close)')).toHaveCount(0);
   const box = (await page.getByRole('textbox', { name: '消息', exact: true }).first().boundingBox())!;
   expect(box.y + box.height).toBeGreaterThan(page.viewportSize()!.height * 0.8);
-  // Turns a minute or so apart (minutes 1 to 17): the first says its time, then 第 6 问 ten minutes on.
   const times = page.locator('.conversation-pane[data-selected="true"] .session-message').filter({ has: page.locator('time:visible') });
   await expect(times).toHaveCount(2);
   await expect(times.first()).toContainText('第一问');
@@ -88,7 +85,6 @@ test('设置 lists no desktop page; 外观, 连接 and Git 与 GitHub show no de
   await settings(page).getByRole('button', { name: '返回设置列表', exact: true }).click();
   await settingsNav(page).getByRole('button', { name: '连接', exact: true }).click();
   await expect(settings(page).getByRole('button', { name: '添加 AIHub', exact: true })).toHaveCount(0);
-  // 工作空间 is a page a phone does not list, so nothing leads to it.
   await settings(page).getByRole('navigation', { name: 'AIHub 列表', exact: true }).getByRole('button', { name: /^default/ }).click();
   await expect(settings(page).getByRole('region', { name: '工作空间映射' })).toContainText('polyforge');
   await expect(settings(page).getByRole('button', { name: /^(编辑|去工作空间映射) ›$/ })).toHaveCount(0);
@@ -111,8 +107,6 @@ test('no workspace: 记忆 offers 添加工作空间 on a phone too, 工作流 l
   await expect(page.getByRole('navigation', { name: '工作流列表' }).getByRole('button', { name: /^develop/ })).toBeVisible();
 });
 
-// The phone app turned sideways or on a tablet is still a phone: one pane under its tab bar. The rail stays beside the
-// page above 760 px, and a saved split shows only its selected pane.
 test('wide, sideways: the rail beside the session, the session under its tab and usable @phone-390-only', async ({ page }) => {
   await page.setViewportSize({ width: 844, height: 390 });
   await openPhoneApp(page);

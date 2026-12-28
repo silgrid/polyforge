@@ -11,7 +11,6 @@ test('the stage walks ①–④: offline, preflight, the operation, and its comp
   assert.equal(installStageOf({ connected: true, events: [ev('preflight', 'start')] }), 1);
   assert.equal(installStageOf({ connected: true, events: [ev('claim', 'start')] }), 2);
   assert.equal(installStageOf({ connected: true, events: [ev('preflight', 'done'), ev('host-files', 'start')] }), 2);
-  // undo-* and cancel stay in ③; a failure or a rollback stops there too.
   assert.equal(installStageOf({ connected: true, events: [ev('migrate', 'start'), ev('undo-stop', 'start')] }), 2);
   assert.equal(installStageOf({ connected: true, events: [ev('verify', 'start')], done: 'failed' }), 2);
   assert.equal(installStageOf({ connected: true, events: [ev('commit', 'done')], done: 'rolled-back' }), 2);
@@ -50,7 +49,6 @@ test('the step list keeps each step once, marks the ones before the last done an
     { step: 'preflight', state: 'fail', code: 'hostop-openssl-missing', at: '2026-12-16T01:00:02Z' },
     { step: 'host-files', state: 'current' },
   ]);
-  // A committed operation ticks every step; a skipped step reads as done, and terminal events stay out of the rows.
   assert.deepEqual(installStepRows([ev('verify', 'skip'), ev('commit', 'done')], 'committed'), [
     { step: 'verify', state: 'done' },
     { step: 'commit', state: 'done' },
@@ -91,7 +89,6 @@ test('the engine refusal line is the last pf daemon: line of the host log', () =
 });
 
 test('a terminal failed marks its row red even without a fail line before it, and a rollback ticks the last row', () => {
-  // An uninstall's finish fails with no fail event: the terminal line itself is the only witness.
   assert.deepEqual(installStepRows([
     ev('uninstall-pause', 'start', { t: '2026-12-16T01:00:00Z' }),
     ev('uninstall-stop', 'start', { t: '2026-12-16T01:00:30Z' }),
@@ -100,7 +97,6 @@ test('a terminal failed marks its row red even without a fail line before it, an
     { step: 'uninstall-pause', state: 'done', at: '2026-12-16T01:00:00Z' },
     { step: 'uninstall-stop', state: 'fail', code: 'hostop-stop-failed', at: '2026-12-16T01:00:30Z' },
   ]);
-  // A rollback ends with its undo steps, not with the step that failed still hanging on 「…」.
   assert.deepEqual(installStepRows([
     ev('verify', 'fail', { code: 'hostop-readiness-timeout' }),
     ev('undo-stop', 'start'),
@@ -116,24 +112,17 @@ test('the wizard screen follows only its own install: finished records from an e
   const screen = (progress: Parameters<typeof wizardScreenOf>[0]['progress'], adopted?: string) =>
     wizardScreenOf({ connected: true, opened: false, progress, ...(adopted !== undefined && { adopted }) });
   assert.equal(screen(null), 'checks');
-  // Another client's live operation and a dead owner's record show their own card in ③.
   assert.equal(screen({ status: 'blocked', events: [], busy: { id: 'op_other' } }), 'install');
-  // A committed uninstall left by an earlier visit does not pass for a finished install: ②, not ④.
   assert.equal(screen({ status: 'committed', events: [], op: { id: 'op_old', kind: 'uninstall' } }), 'checks');
-  // A failed upgrade from the manage window does not hold the failure card either.
   assert.equal(screen({ status: 'failed', events: [], op: { id: 'op_up', kind: 'upgrade' } }), 'checks');
-  // An install still under way is adopted on connecting: ③, and its own failure keeps the retry card.
   const op = { id: 'op_install', kind: 'install', to: '0.3.0-rc.5' };
   assert.equal(screen({ status: 'running', events: [], op }), 'install');
   assert.equal(screen({ status: 'failed', events: [], op }, 'op_install'), 'install');
   assert.equal(screen({ status: 'stuck', events: [], op }), 'install');
-  // The same finished record, unadopted, is an earlier visit's outcome: ②.
   assert.equal(screen({ status: 'failed', events: [], op }), 'checks');
   assert.equal(screen({ status: 'committed', events: [], op }), 'checks');
-  // This visit's own install commits into ④; an opened host is ④ whatever the record says.
   assert.equal(screen({ status: 'committed', events: [], op }, 'op_install'), 'done');
   assert.equal(wizardScreenOf({ connected: true, opened: true, progress: null }), 'done');
-  // No session is ①; a blocked answer without a busy card stays in ②.
   assert.equal(wizardScreenOf({ connected: false, opened: false, progress: null }), 'connect');
   assert.equal(screen({ status: 'blocked', events: [] }), 'checks');
 });
@@ -162,7 +151,6 @@ test('legacyInterrupted turns an unknown-version install record into the non-res
     release: '0.3.0-dev.20261215.1', events: progress.events });
   assert.equal(legacyInterrupted(progress, { versions: [{ version: '0.3.0-dev.20261215.1' }] }), undefined);
   assert.equal(legacyInterrupted({ ...progress, busy: { id: 'op_b' } }, check), undefined);
-  // Before the preflight arrives the record is still shown, but its version is unconfirmed (neutral card).
   assert.equal(interruptedVersion(progress, undefined), 'checking');
   assert.equal(interruptedVersion(progress, check), 'old');
   assert.equal(interruptedVersion(progress, { installed: '0.3.0-dev.20261215.1' }), 'known');

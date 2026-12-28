@@ -4,9 +4,6 @@ import type { Page } from '@playwright/test';
 import { fold, open, routeHistory, thread } from './session-quiet.ts';
 import type { Row } from './session-quiet.ts';
 
-// A notice of background work that ended is a one-line card; 「定位」 goes to its call's card. Words no rule reads stay one
-// line until opened.
-
 const command = 'cd /workspace/scratch; umask 022; export PATH=$HOME/.local/bin:$PATH; bash tools/post-merge.sh pm-b8 apps/desktop > logs/pm.txt 2>&1; echo "pm=$?"';
 const key = '00000000-0000-4000-8000-000000000384';
 const say = (role: 'user' | 'assistant', text: string) => ({ role, content: [{ type: 'text', text }] });

@@ -1,5 +1,3 @@
-/* The last child of the sidebar's list: it stays at the list's foot as the list scrolls under it, and its own room at the end
-   lets the last row scroll clear of it. */
 .native-host-update-card {
   position: sticky;
   z-index: 1;
@@ -17,10 +15,8 @@
   line-height: 1.35;
   container-type: inline-size;
 }
-/* The list clips the shadow: at the sidebar's edges rather than beside the card. */
 .shell-session-list:has(> .native-host-update-card) { margin-inline: -8px; padding-inline: 8px; }
 .shell-list-foot + .native-host-update-card { margin-top: 6px; }
-/* On the button that opens the sidebar, at its icon's corner. */
 .shell-button:has(> .host-update-dot) { position: relative; }
 .host-update-dot { position: absolute; top: calc(50% - 12px); left: calc(50% + 4px); width: 8px; height: 8px; border-radius: 50%; corner-shape: round; background: var(--blue); }
 .host-update-dot[data-trouble] { background: var(--red); }
@@ -30,7 +26,6 @@
 }
 .native-host-update-card p { text-align: center; }
 .native-host-update-summary { margin-top: 3px; color: var(--muted); }
-/* One line of 19 characters at the sidebar's own width: it may use most of the card's padding, and shrinks to fit. */
 .native-host-update-warning {
   margin: 3px -8px 0;
   color: var(--red);

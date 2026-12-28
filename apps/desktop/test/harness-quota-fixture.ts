@@ -2,19 +2,16 @@ import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import type { AccountEntry, AccountQuota, HarnessQuota, QuotaMeter } from '@polyforge/contract';
 
-/** Moments the page writes as 「11:45」 and 「12-28 08:00」, the browser's clock at 10:00 on 2026-12-25. */
 export const now = new Date(2026, 11, 25, 10, 0);
 export const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute).toISOString();
 
 export const label = { claude: 'Claude Code', antigravity: 'Antigravity' };
 export const ok = (meters: QuotaMeter[], checkedAt = at(25, 9, 57)): AccountQuota => ({ status: 'ok', checkedAt, dataAt: checkedAt, meters });
-/** The longest labels a harness really answers with. */
 export const long: QuotaMeter[] = ['Gemini Models', 'Claude and GPT models'].flatMap((group, index) => [
   { type: 'limit' as const, id: `${index}-week`, label: `${group} 每周`, usedPercent: 100, resetsAt: at(28, 23, 59) },
   { type: 'limit' as const, id: `${index}-5h`, label: `${group} 5 小时`, ...(index ? {} : { usedPercent: 42, resetsAt: at(25, 12, 45) }) },
 ]);
 
-/** `quota` is what the host keeps, `posts` what the page asked it. */
 export async function serveQuota(page: Page, harness: 'claude' | 'antigravity', quota: HarnessQuota) {
   const host = { quota, signedIn: true, account: undefined as Partial<AccountEntry> | undefined, reads: 0, posts: [] as unknown[],
     post: undefined as ((body: Record<string, unknown>) => Promise<HarnessQuota>) | undefined };
@@ -35,13 +32,10 @@ export async function serveQuota(page: Page, harness: 'claude' | 'antigravity', 
   return host;
 }
 
-/** By its label: the row of a window or a balance. */
 export const meter = (account: Locator, label: string) => account.getByRole('group', { name: label, exact: true });
 
-/** Nothing of the account is cut off or reaches past it, and no two parts of a row overlap. */
 export async function expectFits(account: Locator) {
   expect(await account.evaluate(root => {
-    // A scroll width also counts a finger's reach over a button, which paints nothing (desktop-surfaces.css): measured without it.
     document.documentElement.style.setProperty('--phone-tap', '0px');
     const edge = root.getBoundingClientRect();
     const problems: string[] = [];

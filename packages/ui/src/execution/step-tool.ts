@@ -1,6 +1,5 @@
 import type { LedgerEntry, ToolDone } from '@polyforge/execution/model';
 
-/** How the program's last run of a step ended; undefined while that one still runs. */
 export function stepTool(ledger: readonly LedgerEntry[], step: string): ToolDone | undefined {
   let open = false, done: ToolDone | undefined;
   for (const { change } of ledger) {
@@ -20,10 +19,8 @@ const words: Record<string, string> = {
   'base-moved': '目标分支又有新提交，要重新同步。', unchanged: '没有改动。',
 };
 
-/** Whether a sync queues for the landing lock another ticket holds: it runs again by itself. */
 export const queues = ({ tool, result }: ToolDone) => tool === 'sync' && (result as { status?: string } | undefined)?.status === 'waiting';
 
-/** The result the ledger holds of a program step, a line for each repository. */
 export function toolLines(done: ToolDone | undefined): ToolLine[] {
   if (!done) return [{ text: '正在执行，还没有结果。' }];
   if (done.cause) return [{ text: done.cause === 'station_restart' ? '主机重启，这次没跑完。' : `没有成功：${done.cause}` }];

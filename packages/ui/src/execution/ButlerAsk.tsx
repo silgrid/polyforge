@@ -5,7 +5,6 @@ import type { SettingsHarnessCatalogs } from '@polyforge/ui/models';
 import type { ReactNode } from 'react';
 import type { ButlerPending } from './butler-client.ts';
 
-/** ui/workitem's labels, injected by the desktop's composition: ui-execution cannot depend on ui-workitem (arch.tsv). */
 export type WorkLabels = {
   stepLabel: (name: string) => string;
   workStatus: (props: { value: string }) => ReactNode;
@@ -14,11 +13,6 @@ export type WorkLabels = {
 
 const clockTime = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit' });
 
-/**
- * `alone`: the ticket has no conversation to answer in, so a question with options takes written words here too.
- * `inline`: it stands in the conversation, whose composer takes the written words; 已读 is left out while the ticket is
- * `stopped`, which reading alone does not end.
- */
 export function ButlerAsk({ item, answered, onAnswer, onSpeak, alone = false, inline, stepLabel }: {
   item: ButlerPending; answered?: string; onAnswer: (option: { id: string; label: string }) => Promise<void>;
   onSpeak?: () => void; alone?: boolean; inline?: { stopped: boolean }; stepLabel?: (name: string) => string;
@@ -39,7 +33,6 @@ export function ButlerAsk({ item, answered, onAnswer, onSpeak, alone = false, in
   const reply = answered;
   const options = item.options.toSorted((a, b) => Number(b.recommended ?? false) - Number(a.recommended ?? false));
   const box = useRef<HTMLElement>(null);
-  // Its button is gone once it is answered; the focus stays with the question.
   useEffect(() => { if (inline && reply !== undefined && document.activeElement === document.body) box.current?.focus({ preventScroll: true }); },
     [reply]);
   return <article ref={box} className="butler-ask" data-inline={inline ? '' : undefined} data-done={reply !== undefined || undefined} data-ask-id={answered === undefined ? item.id : undefined}

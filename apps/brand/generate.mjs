@@ -1,9 +1,4 @@
-// Every platform's app icon, from the two masters beside this file (icon-small.svg: no dots, for small bitmaps).
-// The drawing is never changed: where a platform masks the icon or keeps a safe area, a variant only drops the rounded
-// corners the platform draws itself, or scales the whole master about its centre and adds a margin.
-//
-// Usage, from the repository root:  env -u NODE_ENV node apps/brand/generate.mjs
-// Rewrites every output in OUTPUTS and the launcher's inline mark; commit the result.
+// Usage, from the repository root: env -u NODE_ENV node apps/brand/generate.mjs, then commit the result.
 import { chromium } from '@playwright/test';
 import { crc32, deflateSync } from 'node:zlib';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -13,12 +8,12 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const apps = join(here, '..');
 const SMALL_MAX = 32;
-const MAC_BODY = 824 / 1024;     // macOS icon grid: the rounded square 824 px of 1024, centred (a 100 px margin)
-const MASKABLE_SCALE = 0.9;      // PWA maskable: the drawing scaled to keep inside the 40 % safe circle
+const MAC_BODY = 824 / 1024;
+const MASKABLE_SCALE = 0.9;
 const MASKABLE_SAFE = 0.4;
-const ANDROID_VIEWPORT = 72;     // adaptive icon: the master's square is the 72 dp viewport of the 108 dp layer
+const ANDROID_VIEWPORT = 72;
 const ANDROID_LAYER = 108;
-const ANDROID_SAFE = 33;         // its safe zone: a circle of 66 dp diameter
+const ANDROID_SAFE = 33;
 
 function readMaster(name) {
   const text = readFileSync(join(here, name), 'utf8').trim();
@@ -44,14 +39,11 @@ if (master.size !== small.size || master.colour !== small.colour) throw new Erro
 
 const svg = (size, content) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}">${content}</svg>`;
 const glyphOf = m => m.glyph.map(element => element.source).join('');
-/** Full bleed: the square without its rounded corners, for a platform that applies its own mask (iOS, maskable). */
 const square = m => svg(m.size, `<rect width="${m.size}" height="${m.size}" fill="${m.colour}"/>${glyphOf(m)}`);
-/** Full bleed with the drawing scaled by SCALE about the centre (PWA maskable). */
 const scaled = (m, scale) => {
   const c = m.size / 2;
   return svg(m.size, `<rect width="${m.size}" height="${m.size}" fill="${m.colour}"/><g transform="translate(${c} ${c}) scale(${scale}) translate(${-c} ${-c})">${glyphOf(m)}</g>`);
 };
-/** The whole master, rounded corners kept, inside a transparent margin (macOS icon grid). */
 const inset = (m, body) => {
   const canvas = 1024;
   const side = canvas * body;
@@ -59,7 +51,6 @@ const inset = (m, body) => {
   return svg(canvas, `<svg x="${at}" y="${at}" width="${side}" height="${side}" viewBox="0 0 ${m.size} ${m.size}">${m.text.replace(/^<svg[^>]*>|<\/svg>$/g, '')}</svg>`);
 };
 
-/** The farthest point the glyph reaches from the square's centre, in master units. */
 function reach(m) {
   const c = m.size / 2;
   const distance = (x, y) => Math.hypot(x - c, y - c);
@@ -74,7 +65,6 @@ function reach(m) {
   return far;
 }
 
-/** The vertices of an absolute M/L/H/V path (all a master uses). */
 function pathPoints(d) {
   const points = [];
   let x = 0;
@@ -90,7 +80,6 @@ function pathPoints(d) {
   return points;
 }
 
-// The drawing has to fit the safe areas.
 const masterReach = reach(master) / master.size;
 if (masterReach * MASKABLE_SCALE > MASKABLE_SAFE) throw new Error(`maskable: the drawing reaches ${masterReach * MASKABLE_SCALE} > ${MASKABLE_SAFE}`);
 if (masterReach * ANDROID_VIEWPORT > ANDROID_SAFE) throw new Error(`adaptive icon: the drawing reaches ${masterReach * ANDROID_VIEWPORT} dp > ${ANDROID_SAFE}`);
@@ -102,11 +91,6 @@ const argb = colour => {
 };
 const circlePath = ({ cx, cy, r }) => `M${Number(cx) - Number(r)},${cy}a${r},${r} 0 1,1 ${2 * r},0a${r},${r} 0 1,1 ${-2 * r},0`;
 
-/**
- * One <path> per glyph element. MONOCHROME (a themed icon is one colour): an element of the background colour is a hole
- * instead, cut out of every shape under it — the top dot's centre out of the dot and of the ring through it; a stroked
- * ring then becomes the filled band it draws. A shape it only partly covers is not supported (the masters have none).
- */
 function vectorPaths(m, monochrome) {
   const shapes = [];
   for (const { tag, attrs } of m.glyph) {
@@ -132,7 +116,6 @@ function vectorPaths(m, monochrome) {
       data = (circle ? circlePath(circle) : attrs.d) + cut;
       paint = `android:fillColor="${colour}"`;
     } else if (holes.length) {
-      // The band a stroked ring draws, as two circles filled even-odd.
       const half = Number(attrs['stroke-width']) / 2;
       data = circlePath({ ...circle, r: circle.r + half }) + circlePath({ ...circle, r: circle.r - half }) + cut;
       paint = `android:fillColor="${colour}"`;
@@ -145,7 +128,6 @@ function vectorPaths(m, monochrome) {
   }).join('\n');
 }
 
-/** Whether the disc HOLE lies 'inside' SHAPE's paint, 'outside' it, or 'partly' over its edge. */
 function coverage({ tag, attrs, circle, filled }, hole) {
   const sorted = (near, far, inner, outer) => (near >= inner && far <= outer ? 'inside' : far <= inner || near >= outer ? 'outside' : 'partly');
   if (circle) {
@@ -155,7 +137,6 @@ function coverage({ tag, attrs, circle, filled }, hole) {
     return sorted(d - hole.r, d + hole.r, inner, circle.r + half);
   }
   if (tag !== 'path' || filled) throw new Error(`no <${tag}> in a glyph`);
-  // A stroked polyline: a hole clear of every segment by the half stroke is outside it.
   const half = Number(attrs['stroke-width']) / 2;
   const points = pathPoints(attrs.d);
   const clear = points.slice(1).every(([x2, y2], i) => {
@@ -168,7 +149,6 @@ function coverage({ tag, attrs, circle, filled }, hole) {
 }
 
 function vectorDrawable(m, monochrome) {
-  // The master's square fills the 72 dp viewport: viewport units are master units, the layer 108 / 72 of the square.
   const viewport = m.size * ANDROID_LAYER / ANDROID_VIEWPORT;
   const offset = (viewport - m.size) / 2;
   return `<?xml version="1.0" encoding="utf-8"?>
@@ -201,30 +181,23 @@ const adaptiveColour = `<?xml version="1.0" encoding="utf-8"?>
 `;
 
 const pick = size => (size <= SMALL_MAX ? small : master);
-/** [path under apps/, kind, …]: png (svg, size, opaque), icns (entries), text. */
 const OUTPUTS = [
-  // Mac app (electron-builder mac.icon).
   ['desktop/assets/icon.icns', 'icns', [
     ['icp4', 16], ['icp5', 32], ['ic11', 32], ['ic12', 64], ['ic07', 128], ['ic13', 256], ['ic08', 256], ['ic14', 512], ['ic09', 512], ['ic10', 1024],
   ]],
-  // Linux desktop (electron-builder linux.icon, a set by size).
   ...[16, 24, 32, 48, 64, 128, 256, 512].map(size => [`desktop/assets/linux/${size}x${size}.png`, 'png', pick(size).text, size, false]),
-  // The host page as an installed web app (pwa-manifest.mjs).
   ['desktop/src/renderer/pwa/icon-192.png', 'png', master.text, 192, false],
   ['desktop/src/renderer/pwa/icon-512.png', 'png', master.text, 512, false],
   ['desktop/src/renderer/pwa/icon-maskable-512.png', 'png', scaled(master, MASKABLE_SCALE), 512, true],
   ...[152, 167, 180].map(size => [`desktop/src/renderer/pwa/apple-touch-icon-${size}.png`, 'png', square(master), size, true]),
   ['desktop/src/renderer/pwa/favicon.svg', 'text', `${small.text}\n`],
   ['desktop/src/renderer/pwa/favicon-32.png', 'png', small.text, 32, false],
-  // Android adaptive icon (manifest android:icon="@mipmap/ic_launcher").
   ['android/app/src/main/res/mipmap-anydpi/ic_launcher.xml', 'text', adaptiveIcon],
   ['android/app/src/main/res/values/ic_launcher.xml', 'text', adaptiveColour],
   ['android/app/src/main/res/drawable/ic_launcher_foreground.xml', 'text', vectorDrawable(master, false)],
   ['android/app/src/main/res/drawable/ic_launcher_monochrome.xml', 'text', vectorDrawable(master, true)],
-  // Home page: tab icon and the header and footer marks (26 and 22 px).
   ['site/src/favicon.svg', 'text', `${small.text}\n`],
 ];
-// The Mac launcher's mark (34 px, inline: the launcher's CSP loads no image), between its two marker comments.
 const LAUNCHER = 'desktop/src/launcher/index.html';
 
 async function rasterise(page, text, size) {
@@ -245,7 +218,6 @@ async function rasterise(page, text, size) {
   return Buffer.from(base64, 'base64');
 }
 
-/** A PNG of RGBA pixels: RGBA, or RGB when OPAQUE (every pixel must then be opaque). */
 function encodePng(size, rgba, opaque) {
   const channels = opaque ? 3 : 4;
   const stride = size * channels;
@@ -255,7 +227,6 @@ function encodePng(size, rgba, opaque) {
     pixels[o++] = rgba[i]; pixels[o++] = rgba[i + 1]; pixels[o++] = rgba[i + 2];
     if (!opaque) pixels[o++] = rgba[i + 3];
   }
-  // Per row, the filter with the smallest sum of absolute values (the usual heuristic).
   const raw = Buffer.alloc((stride + 1) * size);
   const row = Buffer.alloc(stride);
   for (let y = 0; y < size; y++) {

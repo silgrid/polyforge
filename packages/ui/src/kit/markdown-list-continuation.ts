@@ -16,8 +16,6 @@ interface ListItemPrefix {
 
 const BULLET_ITEM = /^([ \t]*)([-*+])([ \t]+)(\[[ xX]\](?:[ \t]+|$))?/;
 const ORDERED_ITEM = /^([ \t]*)(\d{1,9})([.)])([ \t]+)(\[[ xX]\](?:[ \t]+|$))?/;
-// "1、" is the usual way to number lines in Chinese text and is often typed without a space.
-// Short numbers keep enumerations such as "2020、2021年" out of the list.
 const CJK_ORDERED_ITEM = /^([ \t]*)(\d{1,3})(、)([ \t]*)/;
 const THEMATIC_BREAK = /^[ \t]*([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 const CODE_FENCE = /^[ \t]{0,3}(`{3,}|~{3,})/;
@@ -70,7 +68,6 @@ function nextListItemPrefix(item: ListItemPrefix): string {
   return `${item.indent}${marker}${item.spacing}${item.task ? '[ ] ' : ''}`;
 }
 
-/** Null when the line break should be inserted unchanged. An empty item is cleared, so the list ends. */
 export function getMarkdownListContinuation(
   value: string,
   selectionStart: number,
@@ -90,8 +87,6 @@ export function getMarkdownListContinuation(
   return { start: selectionStart, end: selectionStart, text: `\n${nextListItemPrefix(item)}` };
 }
 
-// Every newline the textarea inserts arrives here (Shift+Enter, or Enter where it does not send), while input method
-// confirmations and sends do not.
 function continueList(event: InputEvent) {
   if (event.inputType !== 'insertLineBreak' || event.isComposing) return;
   const textarea = event.currentTarget as HTMLTextAreaElement;
@@ -99,11 +94,10 @@ function continueList(event: InputEvent) {
   if (!edit) return;
   event.preventDefault();
   textarea.setSelectionRange(edit.start, edit.end);
-  // insertText keeps the edit on the native undo stack and fires the input event that updates the controlled value.
+  // insertText keeps the edit on the native undo stack and fires the input event.
   document.execCommand(edit.text ? 'insertText' : 'delete', false, edit.text);
 }
 
-/** Returns the cleanup React calls when the textarea goes. */
 export function continueMarkdownLists(textarea: HTMLTextAreaElement | null) {
   if (!textarea) return;
   textarea.addEventListener('beforeinput', continueList);

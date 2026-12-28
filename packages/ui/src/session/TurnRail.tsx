@@ -8,12 +8,9 @@ import { readTicketInput } from './ticket-input.ts';
 import type { TicketMembers } from './ticket-input.ts';
 import { excerpt } from './composer-state.ts';
 
-/** `message` once it is loaded, `text` its start before. */
 export type Turn = { key: string; entryId?: string; text: string; message?: Message };
-/** Makes turn `key` the current one, or without a key the one the thread shows at its top. */
 export type TrackTurn = (key?: string) => void;
 
-/** A turn counts as read from this far under the thread's top. */
 const margin = 40;
 
 export function TurnRail({ turns, seeking, targetPrefix, rail, thread, follow, track, ticketInputs, members, onJump }: {
@@ -21,12 +18,10 @@ export function TurnRail({ turns, seeking, targetPrefix, rail, thread, follow, t
   follow: RefObject<boolean>; track: Ref<TrackTurn>; ticketInputs: boolean; members: TicketMembers; onJump: (turn: Turn) => Promise<void>;
 }) {
   const words = useContext(TicketWordsContext);
-  // The turn being read, kept here so that scrolling into the next renders the rail alone. None: the latest, whichever that is.
   const [reading, setReading] = useState<string>();
   const at = turns.findIndex(turn => turn.key === reading);
   const current = at < 0 ? turns.length - 1 : at;
   const labels = useMemo(() => turns.map(({ text, message }, index) => {
-    // Who gave a ticket's input its whole text says: a turn not loaded has its number alone.
     const input = ticketInputs && message ? readTicketInput(message, words, members).at(-1)! : undefined;
     const said = input ? `${input.who}：${sentAttachments(input.line).text}` : ticketInputs ? '' : sentAttachments(ownWords(text)).text;
     const preview = excerpt(said, 72);
@@ -38,7 +33,6 @@ export function TurnRail({ turns, seeking, targetPrefix, rail, thread, follow, t
     if (!thread.current || follow.current) return;
     const edge = thread.current.getBoundingClientRect().top + margin;
     const loaded = turns.flatMap(({ message }, index) => message ? [index] : []);
-    // Binary search for the first loaded turn that starts under the edge: the one before it is being read.
     let low = 0;
     let high = loaded.length;
     while (low < high) {
@@ -49,9 +43,7 @@ export function TurnRail({ turns, seeking, targetPrefix, rail, thread, follow, t
     return turns[Math.max(0, (loaded[low] ?? turns.length) - 1)]!.key;
   }
 
-  // A reader at the bottom reads the new turn, also in a thread too short to scroll.
   useLayoutEffect(() => { if (follow.current) setReading(undefined); }, [turns.length, follow]);
-  // The rail scrolls on a desktop, its list on a phone (session-view.css).
   useLayoutEffect(() => {
     const nav = rail.current!;
     const list = nav.querySelector('ol')!;

@@ -1,34 +1,25 @@
 import { formatDuration } from '../kit/format.ts';
 
-/**
- * The one place that knows how the Claude adapter (wakeNotice) and the Pi extensions (bgTaskNotificationText,
- * notificationText) word background work that ended, and a compaction. Words no rule here knows read as none: the card
- * then shows them as they are.
- */
+/** The words are the Claude adapter's (wakeNotice) and the Pi extensions' (bgTaskNotificationText, notificationText). */
 export type ParsedNotice =
   | { kind: 'compaction' }
   | {
     kind: 'task' | 'agent';
     id: string;
     status: 'completed' | 'failed' | 'stopped';
-    /** `command`: its own line; `label`: what a monitor or a sub-agent was asked to do. */
     command?: string;
     label?: string;
-    /** A Pi sub-agent's. */
     profile?: string;
     reason?: string;
     exitCode?: number;
     signal?: string;
     durationMs?: number;
-    /** A Pi command's log, a Pi sub-agent's transcript. */
     output?: string;
-    /** A Pi sub-agent's error and result. */
     more?: string;
   };
 
 const head = /^Background (task|agent) `([^`\n]+)`(?: \(([^)\n]*)\))? (completed|succeeded|failed|stopped|was stopped|killed)(?:: (.*))?$/;
 const statuses = { completed: 'completed', succeeded: 'completed', failed: 'failed', stopped: 'stopped', 'was stopped': 'stopped', killed: 'stopped' } as const;
-// Read from the line's end: a command may hold 「 · 」 itself.
 const tail = /^(?:duration (\d+(?:\.\d+)?)s|exit code (-?\d+)|signal (\w+)|(?:log|transcript): (.+))$/;
 
 export function parseNotice(text: string): ParsedNotice | undefined {
@@ -39,7 +30,6 @@ export function parseNotice(text: string): ParsedNotice | undefined {
   const [, kind, id, profile, verb, after] = top;
   const parsed: Extract<ParsedNotice, { id: string }> = { kind: kind as 'task' | 'agent', id, status: statuses[verb as keyof typeof statuses] };
   if (profile) parsed.profile = profile;
-  // A sub-agent's head names what it was asked to do; a command's names why it failed.
   if (after) parsed[kind === 'agent' ? 'label' : 'reason'] = after.trim();
   const fields = details.split(' · ');
   for (let field = fields.at(-1); field !== undefined && fields.length; field = fields.at(-1)) {

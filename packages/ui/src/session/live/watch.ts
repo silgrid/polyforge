@@ -3,28 +3,16 @@ import type { Event, Lease } from '@polyforge/contract';
 import { call } from '../../kit/transport.ts';
 import type { Scope } from './view.ts';
 
-/** The session has something to follow. */
 export const watched = (lease: Lease) => lease.running || lease.awaiting || Boolean(lease.background);
-/** A lost session's next try, the last one again and again until it is back. */
 const retryDelays = [300, 900, 1_800, 4_000, 8_000, 10_000];
-/** A watch that lasted this long was back for good: the next loss starts from the first delay. */
 const stableStreamMs = 15_000;
-/** Away this long (a phone asleep, the app in the background), a watch that looks connected is watched again on return. */
 const wakeAfterMs = 20_000;
 
-/** The session's event stream: watched, lost, and got back. */
 export function createWatch(scope: Scope, { onLost, onCaughtUp, restore, poll, queued, flush }: {
-  /** `kept`: the next watch may catch up with what is missed. */
   onLost: (kept: boolean) => void;
   onCaughtUp: () => void;
-  /**
-   * Reads the state and the history again; undefined when either failed. `replaced`: a new watch has already replaced
-   * what was streaming.
-   */
   restore: (replaced: boolean) => Promise<Lease | undefined>;
-  /** Reads the state if it is due. */
   poll: () => void;
-  /** Whether a message waits to go. */
   queued: () => boolean;
   flush: () => void;
 }) {
@@ -36,17 +24,13 @@ export function createWatch(scope: Scope, { onLost, onCaughtUp, restore, poll, q
   let retryAttempt = 0;
   let retryInFlight = false;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
-  // `resumed`: the watch caught up with what the view missed.
   let watcher: { token: string; promise: Promise<boolean>; resolve: (resumed: boolean) => void; reject: (error: Error) => void } | undefined;
-  // `connectedToken`: the connected watch's, on a host that keeps the session's journal. `resumeToken`: a lost one's,
-  // to catch up from where it stood.
   let connectedToken: string | undefined;
   let resumeToken: string | undefined;
   let awayAt = 0;
 
   const unwatch = (token: string) => call(transport, 'unwatch', { key, watch: token }).catch(() => undefined);
 
-  /** `again` with `resume`: a lost watch's token. Resolves with whether it caught up. */
   function start(again?: string, resume = false) {
     if (watcher) return watcher.promise;
     suspended = false;
@@ -59,13 +43,11 @@ export function createWatch(scope: Scope, { onLost, onCaughtUp, restore, poll, q
     return promise;
   }
 
-  /** `refused`: the host would not go on with this watch. */
   function failed(text: string, refused = false) {
     if (refused && resumeToken) {
       resumeToken = undefined;
       retryAttempt = 0;
     }
-    // The view keeps what it shows until the host says it keeps none of what was missed.
     if (watcher && watcher.token === connectedToken) resumeToken = watcher.token;
     connectedToken = undefined;
     if (watcher) {
@@ -88,7 +70,6 @@ export function createWatch(scope: Scope, { onLost, onCaughtUp, restore, poll, q
     view.setStreamError('');
   }
 
-  /** A Step's record view falls back to history: no stream failure. `ended`: nor one before it. */
   function detach(ended = false) {
     const old = watcher;
     if (old) {
@@ -104,11 +85,6 @@ export function createWatch(scope: Scope, { onLost, onCaughtUp, restore, poll, q
     view.setStreamError('');
   }
 
-  /**
-   * The watch may have died without an error (a phone that slept or changed networks). It catches up from where it
-   * stood on a host that keeps the session's journal, else joins the reply as it stands. False when the new watch
-   * failed (failed() says why and retries).
-   */
   async function again() {
     const old = watcher;
     if (!old || scope.closed) return true;
@@ -151,8 +127,6 @@ export function createWatch(scope: Scope, { onLost, onCaughtUp, restore, poll, q
     retryInFlight = true;
     view.setRetrying(true);
     try {
-      // Only a host that keeps none of what was missed (a gap too long, a restarted service) makes the view read the
-      // history again.
       let replaced = false;
       if (resumeToken) {
         try { replaced = !await start(resumeToken, true); } catch { return false; }
@@ -164,11 +138,10 @@ export function createWatch(scope: Scope, { onLost, onCaughtUp, restore, poll, q
       }
       const lease = await restore(replaced);
       if (!lease) return false;
-      // With something to follow, or to send, the session is back once its watch connects, not before.
       if (watched(lease) || queued()) await start();
       else cleared();
       return true;
-    } catch { return false; /* failed() has published the stream error */ }
+    } catch { return false; }
     finally {
       retryInFlight = false;
       scheduleRecovery();
@@ -176,25 +149,18 @@ export function createWatch(scope: Scope, { onLost, onCaughtUp, restore, poll, q
     }
   }
 
-  /** Now, not after the rest of the backoff. */
   function retry() {
     retryAttempt = 0;
     return down ? recover() : again();
   }
 
   function away() { if (!awayAt) awayAt = Date.now(); }
-  /** The absence ends here. */
   function backFromAway() {
     const long = awayAt > 0 && Date.now() - awayAt >= wakeAfterMs;
     awayAt = 0;
     return long;
   }
 
-  /**
-   * Back from where a visibility change may not say so (pageshow, window focus, the network back online): a lost
-   * watch reconnects now; a watch that looks connected is watched again after a long absence or a new network, and a
-   * due status read runs.
-   */
   function wake(fresh: boolean) {
     const long = backFromAway();
     if (scope.closed || document.visibilityState !== 'visible') return;
@@ -222,12 +188,9 @@ export function createWatch(scope: Scope, { onLost, onCaughtUp, restore, poll, q
   window.addEventListener('online', onOnline);
 
   return {
-    /** Resolves once it is connected, with whether it caught up; the one already there is kept. */
     open: () => start(),
     detach, failed, retry,
-    /** The host answered, and would not: no outage. */
     cleared,
-    /** It stays off until the next open(). */
     stop() {
       suspended = true;
       if (!watcher) return;
@@ -235,7 +198,6 @@ export function createWatch(scope: Scope, { onLost, onCaughtUp, restore, poll, q
       watcher = undefined;
       view.setReady(false);
     },
-    /** Its first event. Whether the host keeps none of what the lost watch missed. */
     connected({ resumed, resumable }: Extract<Event, { type: 'connected' }>) {
       connectedAt = Date.now();
       connectedToken = resumable ? watcher?.token : undefined;
@@ -245,7 +207,6 @@ export function createWatch(scope: Scope, { onLost, onCaughtUp, restore, poll, q
       view.setStreamError('');
       return gap;
     },
-    /** After connected(), once the view knows what the watch missed: whoever waits for the watch goes on. */
     ready(resumed: boolean) {
       view.setReady(true);
       watcher?.resolve(resumed);
@@ -263,7 +224,6 @@ export function createWatch(scope: Scope, { onLost, onCaughtUp, restore, poll, q
       void unwatch(watcher.token);
     },
     get token() { return watcher?.token; },
-    /** The connection to the session is lost. */
     get down() { return down; },
     get recovering() { return retryInFlight; },
     get stopped() { return suspended; },

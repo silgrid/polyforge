@@ -1,6 +1,4 @@
 // carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css, packages/ui/src/workitem/WorkItemsView.tsx, packages/ui/src/workitem/WorkDetails.tsx, packages/ui/src/workitem/work-items-view.css, packages/ui/src/workflow/**, packages/ui/src/workflow/page/workflow-view.css, packages/ui/src/workitem/dashboard/*, packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/RunFlyout.tsx, packages/ui/src/session/SessionPanes.tsx, packages/ui/src/session/SessionMessage.tsx, packages/ui/src/memory/MemoryView.tsx, apps/desktop/test/phone-fixture.ts, packages/ui/src/workitem/WorkItemParts.tsx, packages/ui/src/execution/**
-// On each page the Android app shows, the first content starts within the screen's first 35%, under at most two rows of
-// controls (a title row and one of controls), at each phone's real height (phone-fixture.ts phoneHeights).
 import { expect, test } from '@playwright/test';
 import { expectFirstScreen, fromDrawer, openPhoneApp, realHeight, tool } from './phone-fixture.ts';
 

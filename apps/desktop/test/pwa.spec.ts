@@ -2,20 +2,13 @@
 import { expect, test } from '@playwright/test';
 import type { Page, Request, TestInfo } from '@playwright/test';
 
-// Against a stand-in for POST /api/devices/claim: packages/identity/src/devices.ts and its tests own the rules. An
-// iPhone's Home Screen app has a login of its own, so it can be given the pairing link or the host key.
-
 const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1';
 const android = 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36';
 const ticket = 'Ab3_-'.repeat(9).slice(0, 43);
 const phone = (userAgent: string, width = 390) => ({ viewport: { width, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, userAgent });
-/**
- * The fixture's own login cookie (fixture.mjs), as the host's claim sets its session cookie (30 days for a browser).
- */
 const sessionCookie = 'pi_web_session=fixture.token; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000';
 
 type Claim = { status?: number; body?: Record<string, unknown> };
-/** Answers POST /api/devices/claim with `reply` (default: signed in) and records each request body. */
 async function serveClaim(page: Page, reply: Claim = {}) {
   const claims: Record<string, unknown>[] = [];
   await page.route('**/api/devices/claim', async route => {
@@ -28,11 +21,9 @@ async function serveClaim(page: Page, reply: Claim = {}) {
   return claims;
 }
 
-/** The station answers /app/pair with the page itself (static.ts); the fixture serves it at /pair. */
 async function landing(page: Page, hash = `#v1.${ticket}`) {
   expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
   await page.context().clearCookies();
-  // A fresh document each time: from /pair, another /pair#… would only change the hash.
   await page.goto('about:blank');
   const html = await (await page.request.get('/')).text();
   const api: string[] = [];
@@ -130,13 +121,11 @@ test.describe('Android Chrome', () => {
   test('after signing in the guide names Chrome\'s menu, and offers 安装 Polyforge once Chrome offers its install prompt', async ({ page }, testInfo) => {
     await serveClaim(page);
     await landing(page);
-    // The Home Screen detour is the iPhone's.
     await expect(page.getByRole('group', { name: '在主屏幕 App 里用' })).toHaveCount(0);
     await page.getByRole('button', { name: '登录此浏览器' }).click();
     const guide = page.getByRole('dialog', { name: '已登录。添加到主屏幕' });
     await expect(guide).toContainText('点 Chrome 右上角的菜单 ⋮');
     await shoot(page, testInfo, 'guide-android-menu');
-    // The page keeps Chrome's beforeinstallprompt; its prompt is behind the guide's button.
     await page.evaluate(() => {
       const event = new Event('beforeinstallprompt', { cancelable: true }) as Event & Record<string, unknown>;
       event.prompt = async () => { (window as unknown as Record<string, boolean>).prompted = true; };
@@ -154,7 +143,6 @@ test.describe('Android Chrome', () => {
 test.describe('the installed web app', () => {
   test.use(phone(iphone));
 
-  /** iOS's Home Screen web app: navigator.standalone is true. */
   async function homeScreen(page: Page) {
     expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
     await page.context().clearCookies();
@@ -181,7 +169,6 @@ test.describe('the installed web app', () => {
     await page.getByRole('button', { name: '登录', exact: true }).click();
     await expect(page.getByRole('alert')).toHaveText(/^这是另一个地址（https:\/\/other\.tail1234\.ts\.net）的配对链接/);
     expect(claims).toEqual([]);
-    // What PairLanding's 复制配对链接 or the host's 复制链接 put on the clipboard.
     await page.evaluate(text => navigator.clipboard.writeText(text), `${origin}/app/pair#v1.${ticket}`);
     await page.getByRole('button', { name: '粘贴', exact: true }).click();
     await expect(field).toHaveValue(`${origin}/app/pair#v1.${ticket}`);
@@ -208,7 +195,7 @@ test.describe('the installed web app', () => {
   test('display-mode standalone (an installed app on Android) is the installed app too; a browser tab is not', async ({ page }) => {
     expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
     await page.context().clearCookies();
-    // Chromium cannot emulate display-mode: the media query answers as an installed app's would.
+    // Chromium cannot emulate display-mode.
     await page.addInitScript(() => {
       const real = window.matchMedia.bind(window);
       window.matchMedia = query => query === '(display-mode: standalone)' && sessionStorage.getItem('as-installed') !== 'no'

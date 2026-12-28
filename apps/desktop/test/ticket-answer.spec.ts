@@ -1,6 +1,4 @@
 // carries: packages/ui/src/execution/TicketConversation.tsx, packages/ui/src/execution/useAnswers.ts, packages/ui/src/execution/useTicketButler.ts, packages/ui/src/execution/RunView.tsx, packages/ui/src/execution/ButlerAsk.tsx, packages/ui/src/execution/RetryButton.tsx, packages/ui/src/execution/RunFlyout.tsx, packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/LivePanels.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/useThreadScroll.ts, packages/ui/src/session/live/*, packages/ui/src/session/composer-state.ts, packages/ui/src/session/reading-position.ts, packages/ui/src/session/session-panel-props.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/test/butler-fixture.mjs, apps/desktop/test/run-world.ts
-// An answer to a question is one formal answer and sends nothing to the session; a ticket that waits for nobody gets
-// ordinary messages.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { button, expectFinger } from './finger-target.ts';
@@ -10,7 +8,6 @@ import type { Ticket } from './run-world.ts';
 const smoke = { id: 'q1', at: at(1), slug: 'wi_a', step: 'build', title: '发布前要跑冒烟测试吗？', body: '我的建议：跑一遍。',
   options: [{ id: 'yes', label: '跑一遍', recommended: true }, { id: 'no', label: '直接发布' }] };
 const wording = { id: 'q2', at: at(2), slug: 'wi_a', step: 'build', title: '新按钮叫什么？', options: [] };
-/** One ticket, wi_a, stopped for its owner unless said otherwise. */
 const world = (ticket: Omit<Ticket, 'wi'> = {}) => tickets({ wi: 'wi_a', waiting: true, ...ticket });
 async function openTicket(page: Page) {
   await cardOf(page, 'polyforge#500').click();
@@ -18,7 +15,6 @@ async function openTicket(page: Page) {
   return conversation(page);
 }
 
-/** The run went on after the answer and stopped once more, with no question. */
 async function stopAgain(page: Page, state: ReturnType<typeof world>) {
   const { run, ledger } = state.runs.wi_a!;
   const later = [{ kind: 'run.resumed' }, { kind: 'decision', action: 'park', why: '又停下' }].map((change, index) => ({ seq: ledger.length + 1 + index, at: at(30), change }));
@@ -54,7 +50,6 @@ test('点选项：提问在票的对话里就地答，只发一次正式答复�
 });
 
 test('打字：直接打字答最新的一条提问，只发一次正式答复，不发给会话，焦点留在输入框', async ({ page }) => {
-  // The run itself waits for nobody: an unanswered question alone makes the words formal.
   const prompts = await openPane(page, world({ pending: [smoke, wording], waiting: false }));
   const detail = await openTicket(page);
   await expect(detail.getByText('在这里发出的话是正式答复，答的是「新按钮叫什么？」。', { exact: true })).toBeVisible();
@@ -92,7 +87,6 @@ test('我来说：点的是哪条就答哪条，打到一半又来新提问也�
   await composer(page).press('Enter');
   await expect(ask(detail, /冒烟测试/)).toContainText('已回答：只跑登录');
   expect(sent).toEqual([{ id: 'q1', reply: '只跑登录' }]);
-  // The next one: chosen, then answered elsewhere while a newer one is open.
   const later = { ...naming, id: 'q3', at: at(3), title: '日志要留吗？' };
   await ask(detail, /新按钮叫什么/).getByRole('button', { name: '我来说' }).click();
   inbox = [question(later)];
@@ -115,7 +109,6 @@ test('给票管家的话打到一半来了提问：输入框上方立刻写明�
   const title = `发布前要跑冒烟测试吗？${'这一句很长，一行写不下。'.repeat(8)}`;
   await page.route('**/api/inbox?*', route => route.fulfill({ json: [{ ...smoke, title, text: title, hub: 'default', project: 'polyforge', ref: { wi: 'wi_a', step: 'build' }, read: false }] }));
   await broadcast(page);
-  // The question itself is out of sight, below what is being read.
   await expect(ask(detail, /冒烟测试/)).not.toBeInViewport();
   const note = detail.getByText(`在这里发出的话是正式答复，答的是「${title}」。`, { exact: true });
   await expect(note).toBeInViewport();
@@ -237,7 +230,6 @@ test('票停着但没有提问：打字是给票的正式答复；票接着跑�
   await composer(page).fill('放行');
   await composer(page).press('Enter');
   await expect(composer(page)).toHaveValue('');
-  // Answered: not said again while the page has only the run it answered.
   await expect(stopped).toHaveCount(0);
   expect(await writes(page)).toEqual([{ action: 'ack', id: 'wi_a', reply: '放行' }]);
   expect(prompts).toEqual([]);
@@ -255,7 +247,6 @@ test('票停着但没有提问：打字是给票的正式答复；票接着跑�
 test('答过的提问留一行，票接着跑还在；票管家又做了决定就没了，也不变回未答；又停下时写「票停着等你」', async ({ page }) => {
   const state = world({ pending: [smoke] });
   await openPane(page, state);
-  // The inbox lists the question to the end: what the page knows it answered never asks again.
   const inbox = await (await page.request.get('/api/inbox?for=owner&unread=true')).json() as unknown[];
   expect(inbox).toHaveLength(1);
   await page.route('**/api/inbox?*', route => route.fulfill({ json: inbox }));
@@ -267,7 +258,6 @@ test('答过的提问留一行，票接着跑还在；票管家又做了决定�
   await expect(question).toHaveText('已回答：直接发布');
   later.push({ kind: 'run.resumed' });
   await broadcast(page);
-  // The page read that record: the run it answered is not the last one any more.
   await expect(stopped).toBeVisible();
   await expect(question).toHaveText('已回答：直接发布');
   later.push({ kind: 'decision', action: 'park', why: '又停下' });
@@ -282,7 +272,6 @@ test('多行的提问：第一行是标题，其余照原来的换行是正文',
   await expect(question.getByRole('heading')).toHaveText('过目一下？');
   const body = question.locator('.butler-ask-body');
   expect(await body.evaluate(node => (node as HTMLElement).innerText)).toBe('- 改了什么：按钮\n\n报告：artifacts/verify/report.md\n我的建议：跑一遍。');
-  // Whatever else names the question names it by that line.
   const note = '在这里发出的话是正式答复，答的是「过目一下？」。';
   await expect(conversation(page).getByText(note, { exact: true })).toBeVisible();
   await question.getByRole('button', { name: '直接发布' }).click();
@@ -372,7 +361,6 @@ test('打了一半的字、焦点和读到的位置：来了提问、重读成�
   const kept = async () => {
     await expect(composer(page)).toHaveValue('打了一半');
     await expect(composer(page)).toBeFocused();
-    // The line that comes or goes above the thread moves it for one frame, before the thread scrolls back to the row.
     await expect.poll(async () => Math.abs(await offset() - read)).toBeLessThanOrEqual(2);
   };
   await broadcast(page);
@@ -409,7 +397,6 @@ test('票管家没起来：卡片写原因，对话处写原因和「重试」�
   await retry.click();
   await expect(alert.getByRole('alert')).toHaveText('主机已暂停');
   await expect(retry).toBeFocused();
-  // Busy until the new state is read: a second press sends nothing.
   let release: () => void = () => undefined;
   const gate = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/api/butler?wi=*', async route => { await gate; await route.continue(); });
@@ -500,7 +487,6 @@ test('票已退回草稿的提问：「卡住了，等你」留一行，点开�
   const question = ask(detail, /冒烟测试/);
   await expect(question).toBeVisible();
   await shot(page, 'desktop-draft-question');
-  // No conversation to speak in: own words go into the question itself.
   await expect(question.getByRole('button', { name: '我来说' })).toHaveCount(0);
   await question.getByRole('textbox', { name: '答复' }).fill('只跑登录');
   await question.getByRole('button', { name: '答复', exact: true }).click();
@@ -514,7 +500,6 @@ test('390 宽：点开卡片就能看到提问并完成回答，按钮高 32、�
   const prompts = await openPane(page, world({ pending: [smoke, wording] }));
   await shot(page, 'phone-cards');
   const detail = await openTicket(page);
-  // A page of its own, its steps at the top; the cards are behind 「‹」.
   await expect(pane(page).getByRole('region', { name: '运行卡片' })).toBeHidden();
   const question = ask(detail, /冒烟测试/);
   await expect(question.getByRole('button', { name: '按建议：跑一遍' })).toBeVisible();

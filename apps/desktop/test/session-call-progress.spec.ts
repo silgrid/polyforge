@@ -3,9 +3,6 @@ import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 
-// While the model writes a call's arguments (half a minute for a long Write) or thinks, the reply shows no text: the
-// at-work line says what it is at, as the host reports it (packages/session/src/adapters/call-progress.ts).
-
 const thread = (page: Page) => page.getByRole('region', { name: '会话历史' });
 const line = (page: Page) => thread(page).locator('.session-working');
 const emit = (request: APIRequestContext, assistantMessageEvent: object) =>
@@ -15,7 +12,6 @@ test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
 });
 
-/** The reply streams its first chunk and holds. */
 async function startTurn(page: Page) {
   await signIn(page);
   await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
@@ -26,7 +22,6 @@ async function startTurn(page: Page) {
 
 test('a call whose arguments are being written shows within a second, with their size as it grows; then thinking, with its seconds', async ({ page, request }) => {
   await startTurn(page);
-  // The host sends a call's size each 250 ms or more; here each 100 ms, as the page takes any.
   const started = Date.now();
   expect((await emit(request, { type: 'toolcall_start', contentIndex: 1, id: 'call-write', toolName: 'Write' })).ok()).toBe(true);
   let shownAt = 0;
@@ -45,14 +40,11 @@ test('a call whose arguments are being written shows within a second, with their
   await expect(line(page)).toContainText('正在写入：big.md');
   await expect(line(page)).toContainText(/\d+ 秒/);
   expect((await emit(request, { type: 'toolcall_end', contentIndex: 1, id: 'call-write', toolName: 'Write' })).ok()).toBe(true);
-  // Named at once, its seconds counted while it lasts.
   expect((await emit(request, { type: 'thinking_start', contentIndex: 2 })).ok()).toBe(true);
   await expect(line(page)).toContainText('思考中');
   await expect(line(page)).toContainText('1 秒', { timeout: 3_000 });
   expect((await emit(request, { type: 'thinking_end', contentIndex: 2 })).ok()).toBe(true);
-  // The call is still running, so the line goes back to it.
   await expect(line(page)).toContainText('正在写入：big.md');
-  // The turn's end clears whatever was still open.
   expect((await emit(request, { type: 'toolcall_start', contentIndex: 3, id: 'call-open', toolName: 'Bash' })).ok()).toBe(true);
   await expect(line(page)).toContainText('正在写 Bash 参数');
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);

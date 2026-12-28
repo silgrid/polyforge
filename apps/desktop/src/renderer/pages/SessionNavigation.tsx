@@ -15,7 +15,6 @@ import { HostUpdateDot } from '../NativeHostUpdateCard.tsx';
 import { Icon } from './ShellIcon.tsx';
 import { type useDesktop, workspaceTags } from '../useDesktop.tsx';
 
-/** `hostUpdate` is mounted here also while the rail is closed or folded, so its polling goes on; `updateMark`: its word for that rail. */
 export function SessionNavigation({ state, hostUpdate, updateMark }: { state: ReturnType<typeof useDesktop>; hostUpdate?: ReactNode; updateMark?: string }) {
   const { restoring, layout, filter, setFilter, erasure, setShowArchived, phone, clientState, clientStore,
     generalExpanded, setGeneralExpanded, workspacesExpanded, setWorkspacesExpanded, showFilter, setShowFilter, listError,
@@ -28,7 +27,6 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
     showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, openSession, renameSession,
     askArchive, archiveSession, publishSession, pulledRefresh, listPull, newSession } = state;
   const feedback = useContext(FeedbackContext);
-  /** What 刷新页面 would lose, while it asks. */
   const [losing, setLosing] = useState<readonly string[]>();
   async function refreshPage() {
     const ready = await prepareRefresh();
@@ -108,7 +106,6 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
               <div className="shell-brand-text">Polyforge{workstationSettings.bundleVersion &&
                 <small className="shell-brand-version">{workstationSettings.bundleVersion}</small>}</div></> }} />
         : <><img className="shell-brand-mark" src={brandMark} alt="" draggable={false} /><div>Polyforge</div></>}
-        {/* The whole page: a phone has no other way to it. */}
         {phone && <button type="button" className="shell-button shell-icon-button shell-brand-refresh" aria-label="刷新页面" title="刷新页面"
           onClick={() => void refreshPage()}><Icon name="refresh" /></button>}</div>
       {losing && <ConfirmDialog title="刷新页面？" message={`还没发出或保存，刷新后会丢：${losing.join('、')}。`} confirmLabel="仍要刷新" danger
@@ -125,7 +122,6 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
           <div className="shell-flyout-head"><span>对话</span>{generalNew}</div>
           <div className="shell-flyout-list">{generalRowsView}</div></>}</RailFlyout>
       </div>}
-      {/* The fold is kept with the host's interface state. A phone has the four pages in one row with no title, folded or not. */}
       <section className="shell-fold-section shell-polyforge-card" aria-label="polyforge">
         {!phone && <div className="shell-projects-heading">
           <button type="button" className="shell-button shell-section-toggle" aria-expanded={polyforgeOpen}
@@ -140,7 +136,6 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
       </div>
       {showFilter && !railFolded && filterField}
       <div className="shell-session-list" aria-label="会话列表" {...listPull.handlers}>
-        {/* One block, so the foot below can sit on the list's last line (.shell-list-foot). */}
         <div className="shell-list-main">
         <div className="shell-pull" aria-hidden="true" data-refreshing={pulledRefresh || undefined}
           style={{ '--pull': pulledRefresh ? 1 : listPull.pull } as CSSProperties}>
@@ -151,7 +146,6 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
         {workspaceState?.error && <div className="shell-list-note" role="alert">无法读取工作空间：{workspaceState.error}
           <button type="button" className="shell-button shell-inline-action" disabled={workspaceState.loading}
             onClick={() => connection && void loadWorkspaces(connection.key)}>重试</button></div>}
-        {/* 已归档 takes the list's place, one group per place. */}
         {archiveOpen ? <section className="shell-archive" aria-label="已归档的会话">
           <div className="shell-archive-head">
             <button type="button" className="shell-button" onClick={() => setShowArchived(false)}><BackIcon strokeWidth={1.25} />返回</button>
@@ -191,13 +185,10 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
             </section>;
           })}
         </section>}
-        {/* An empty workstation needs no line of its own: each group already says it is empty. */}
         {!shownCount && !workspaceGroups.length && (term || !connection) && <p className="shell-list-note">{connection ? '没有匹配的会话'
           : restoring ? '正在连接主机…' : '未连接主机'}</p>}
         </>}
         </div>
-        {/* A deleted workspace's sessions are read-only history, deleted one by one; then the note on the sessions the sidebar
-            filter leaves out. */}
         {!archiveOpen && (deletedRows.size > 0 || (connection && (filteredCount > 0 || agedCount > 0))) && <div className="shell-list-foot">
         {deletedRows.size > 0 && <section className="shell-directory-section shell-deleted-section" aria-label={removedWorkspaceTitle}>
           <div className="shell-projects-heading">
@@ -233,7 +224,6 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
       </div>
       {connection && archivedCount > 0 && !archiveOpen && <button type="button" className="shell-button shell-archive-toggle"
         onClick={() => setShowArchived(true)}><Icon name="archive" />已归档 {archivedCount}</button>}
-      {/* Icons only, so it stays one line at the narrowest rail and in the folded strip. */}
       <div className="shell-rail-footer">
         {!phone && <button type="button" className="shell-button shell-icon-button shell-rail-fold" aria-label={foldLabel}
           title={foldLabel} aria-controls="session-navigation" onClick={() => foldRail(!railFolded)}>

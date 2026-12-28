@@ -1,4 +1,3 @@
-// 「/」 opens only at the start of the message, 「@」 after whitespace. Esc closes the popup until the token changes.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode, RefObject } from 'react';
 import type { SessionCommands } from '@polyforge/contract';
@@ -18,40 +17,32 @@ import './composer-menu.css';
 
 const fresh = 10_000;
 type Loaded<T> = { value?: T; error?: string; loading: boolean; at: number };
-/** Enter is a keyboard's; 'tap' a click too. */
 type Choice = 'tab' | 'enter' | 'tap';
 const nothing = { loading: false, at: 0 };
 const firstPages = { local: 1, others: 1, files: 1 };
 type AtGroup = keyof typeof firstPages;
-/** Marked by its key: rows that arrive above the marked one leave the mark on it. */
 type Option = { key: string } & ({ command: PaletteCommand } | { file: FileEntry } | { mention: MentionRow } | { more: AtGroup });
 
 type Options = {
   transport: Transport; connectionKey: string; sessionId: string;
   draft: string;
-  /** The menus write into it as typing does, so its own undo steps back over a completion. */
   input: RefObject<HTMLTextAreaElement | null>;
   enabled: boolean;
   canCreate: boolean;
-  /** On a phone Enter breaks the line: a tap chooses, Tab still does with a keyboard. */
   phone: boolean;
   run: (name: BuiltinCommand['name']) => void;
-  /** Without it the menu lists files only. */
   mention?: (session: SessionMention) => void;
 };
 
-/** `caret`: characters into `text`. */
 function write(box: HTMLTextAreaElement, start: number, end: number, text: string, caret = text.length) {
   box.focus();
   box.setSelectionRange(start, end);
-  // insertText keeps the edit on the native undo stack and fires the input event that updates the controlled value.
+  // insertText keeps the edit on the native undo stack and fires the input event.
   document.execCommand('insertText', false, text);
   box.setSelectionRange(start + caret, start + caret);
 }
 
 export function useComposerMenus({ transport, connectionKey, sessionId, draft, input, enabled, canCreate, phone, run, mention }: Options) {
-  // Where the caret was in the text the user typed: a draft written from outside the box (「从此处编辑」, the send queue)
-  // is not that text, so it opens no 「@」 menu until the user types in it.
   const [caret, setCaret] = useState<{ text: string; at: number }>();
   const [commands, setCommands] = useState<Loaded<SessionCommands>>(nothing);
   const [index, setIndex] = useState<Loaded<{ entries: FileEntry[]; files: number; truncated: boolean }>>(nothing);
@@ -66,7 +57,6 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
   const token = slash !== null ? `/${slash}` : at ? `@${at.start}:${at.quoted ? 'q' : 'p'}:${at.query}` : undefined;
   const open = token !== undefined && token !== dismissed;
   const kind = !open ? undefined : slash !== null ? 'slash' : 'at';
-  // Esc closes the menu for the word as it is: the next change of it opens the menu again.
   useEffect(() => {
     if (dismissed !== undefined && token !== dismissed) setDismissed(undefined);
   }, [token, dismissed]);
@@ -106,14 +96,12 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
   const count = options.length;
   const marked = active.token === token ? options.findIndex(option => option.key === active.key) : -1;
   const current = Math.max(0, marked);
-  // A word's first match is marked as soon as it shows: a session found later joins above it without taking its Enter.
   const first = at?.query && marked < 0 ? options[0]?.key : undefined;
   useEffect(() => {
     if (first !== undefined) setActive({ token: token!, key: first });
   }, [first, token]);
 
-  // In the top layer: the dock under it scrolls and would clip it. It never passes the pane's top, and the chosen row
-  // stays in view.
+  // In the top layer: the dock under it scrolls and would clip it.
   useLayoutEffect(() => {
     const element = popup.current;
     const form = input.current?.closest('form');
@@ -157,7 +145,6 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
     if (!box || !at) return;
     const end = box.selectionStart;
     const insert = buildAtInsertText(entry.path, entry.isDir, at.quoted);
-    // Inside a quoted token the caret sits before its closing quote: the insertion brings its own.
     write(box, at.start, end + (at.quoted && box.value[end] === '"' ? 1 : 0), insert.text, insert.cursorOffset);
     remember(box);
   }
@@ -169,7 +156,6 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
     remember(box);
     mention?.(row);
   }
-  /** The mark goes back to the group's last row, before the new page. */
   async function showMore(group: AtGroup) {
     const last = groups![group].at(-2);
     setShown(pages => ({ ...pages, [group]: pages[group] + 1 }));
@@ -183,15 +169,13 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
     else void showMore(option.more);
   }
 
-  /** True when the menu took the key. */
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): boolean {
-    // An input method composing text keeps its arrows, Enter and Tab.
     if (!kind || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return false;
     const plain = !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey;
     if (event.key === 'Escape') {
       setDismissed(token);
       event.preventDefault();
-      event.stopPropagation(); // not the composer's Esc, which stops the turn
+      event.stopPropagation();
       return true;
     }
     if (!plain || !count) return false;
@@ -206,10 +190,6 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
     return true;
   }
 
-  /**
-   * The host's `unavailable` (a butler session), read now when the palette has not read the session's commands lately;
-   * undefined when it takes /compact or the host could not say.
-   */
   async function compactRefusal(): Promise<string | undefined> {
     if (commands.value && Date.now() - commands.at < fresh) return commands.value.unavailable;
     try {
@@ -221,7 +201,6 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
 
   const button = (option: Option, children: ReactNode, label?: string) => <button key={option.key} type="button" role="option"
     aria-selected={option.key === options[current].key} aria-label={label} tabIndex={-1}
-    // The message box keeps the focus (and a phone its keyboard).
     onMouseDown={event => event.preventDefault()} onMouseEnter={() => setActive({ token: token!, key: option.key })}
     onClick={() => choose(option, 'tap')}>{children}</button>;
 
@@ -295,8 +274,6 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
       </div>
     </div>;
   }
-  // Only an @ token depends on where the caret is: a text without one moves it without a render. Typing records the text
-  // with its caret (onInput); a caret move counts only within the text typed (onCaret).
   return {
     menu, onKeyDown, compactRefusal,
     onInput: (box: HTMLTextAreaElement) => { if (box.value.includes('@')) remember(box); },

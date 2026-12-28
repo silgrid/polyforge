@@ -4,12 +4,10 @@ import { clockMinute } from '@polyforge/ui/kit/browser';
 import type { WorkLabels } from './ButlerAsk.tsx';
 import type { WaitingLine } from './cards.ts';
 
-/** A task's card has no ticket; its goal is its whole prompt, whose first line names it. */
 const isTask = (row: CardRow) => row.wi === undefined;
 export const cardRef = (row: CardRow) => isTask(row) ? row.taskId ?? row.key : row.slug ?? row.wi!;
 export const cardTitle = (row: CardRow) => isTask(row)
   ? (row.goal ?? '').split('\n').map(line => line.trim()).find(Boolean) ?? '' : row.goal ?? '';
-/** A ticket that has run on this host has its butler's conversation; one that has not, and a task, have none. */
 export const hasConversation = (row: CardRow) => !isTask(row) && row.group !== 'queue';
 
 export function moveInRow(event: ReactKeyboardEvent<HTMLElement>) {
@@ -22,7 +20,6 @@ export function moveInRow(event: ReactKeyboardEvent<HTMLElement>) {
 
 export function CardGroup({ value, label, lines, labels, pressed, expanded, onOpen }: {
   value: string; label: string; lines: readonly WaitingLine[]; labels: WorkLabels;
-  /** The card whose conversation stands under the cards; absent on a phone, where it is a page of its own. */
   pressed?: string;
   expanded?: string;
   onOpen: (line: WaitingLine) => void;

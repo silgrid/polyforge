@@ -33,12 +33,10 @@ export type SshLoginPanelProps = {
   pendingLabel: string;
   onConnected(result: SshConnected): Promise<void> | void;
   onError?(message: string): void;
-  /** Called synchronously on click before the login runs, so the wizard moves its step bar at once. */
   onPending?(label: string): void;
   onSettled?(): void;
   allowPassword?: boolean;
   className?: string;
-  /** Logs in with the app's key as soon as it shows; the form shows only when that fails. */
   autoConnect?: boolean;
 };
 
@@ -102,7 +100,6 @@ export function SshLoginPanel({ ssh, initial, chooseAccount, submitLabel, trustL
         throw new Error(result.message);
       }
       setPassword('');
-      // The dialog owns the session once onConnected runs; only a failed connect closes it.
       attempt.current = undefined;
       setFailure(undefined);
       setConnected(true);
@@ -120,7 +117,7 @@ export function SshLoginPanel({ ssh, initial, chooseAccount, submitLabel, trustL
 
   useEffect(() => {
     if (automatic) void login().finally(() => setAutomatic(false));
-  }, []); // Once, for the target the panel opened with.
+  }, []);
 
   async function loadIdentity() {
     if (!ssh || identity) return;

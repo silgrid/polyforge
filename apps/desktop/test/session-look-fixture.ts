@@ -70,7 +70,6 @@ const agent = (status: string, tools: { name: string; args: Record<string, unkno
   ({ status, toolCount: tools.length, tools, result });
 const nightly = [{ name: 'Read', args: { file_path: 'src/nightly.ts' }, status: 'success' }];
 
-/** A step of each outcome: done, failed, an edit, a sub-agent done and one never heard of again. */
 export const outcomes: [string, Record<string, unknown>][] = [
   ['u3', user('再跑一遍全部冒烟。', 120)],
   ['o1', tool(21, 'read', { path: 'R/lib/steps/smoke-local.sh' }, 'channel_url="file://$STAGE_DIR/channel"')],
@@ -81,7 +80,6 @@ export const outcomes: [string, Record<string, unknown>][] = [
   ['a3', reply('等待时间改长后通过。', 160)],
 ];
 
-/** seed-pi with the conversation above and `more` rows after it. */
 export async function openLookSession(page: Page, request: APIRequestContext, more: typeof rows = []) {
   expect((await request.post('/__fixture/reset', { data: { usage: { usedTokens: 41_200, contextWindow: 200_000 } } })).ok()).toBe(true);
   await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {

@@ -5,14 +5,11 @@ import { queues } from './step-tool.ts';
 export type RunStepsHeader = { max_rework?: number; steps: readonly { id: string; run: string; budget?: string; metric?: string }[] };
 export type RunStepsInput = {
   header: RunStepsHeader; ledger: readonly LedgerEntry[]; now: number; skip?: readonly string[];
-  /** The steps a letter woke outside their round. */
   woken?: RunMembers['woken'];
   quota?: RunMembers['quota'];
-  /** When `quota` was read: a step that waits has worked until then at most. */
   readAt?: number;
 };
 export type RunStepState = 'pending' | 'running' | 'done' | 'skipped' | 'stopped';
-/** `round`: which start of the step it is; `turn`: the run's turn that gave it. */
 export type RunStepSession = { session: string; at: string; round: number; turn: number; model?: string };
 export type RunDecisionView = {
   seq: number; at: string; action: Decision['action']; target?: string; why: string;
@@ -22,11 +19,8 @@ export type RunStepView = {
   id: string; state: RunStepState; skipped: boolean; round: number; reworks: number;
   startedAt?: string; durationMs?: number; model?: string; budgetMs?: number;
   sessions: RunStepSession[]; decisions: RunDecisionView[];
-  /** The session a letter woke, while it is the step's newest: no round of it, `sessions` leaves it out. */
   woken?: { session: string; model?: string };
-  /** What a woken step does or waits for, or that the step waits for its account's allowance. */
   word?: string;
-  /** When the host has a step that waits for its allowance go on. */
   quotaUntil?: string;
 };
 export type RunSteps = {
@@ -39,7 +33,6 @@ type Attempt = { startedAt: string; startMs: number; open: boolean; endedMs?: nu
 type StepState = { attempt?: Attempt; round: number; reworks: number; sessions: RunStepSession[]; decisions: RunDecisionView[] };
 const wholeActions: readonly Decision['action'][] = ['accept', 'done', 'fail', 'park'];
 const budgetUnits: Record<string, number> = { ms: 1, s: 1_000, m: 60_000, h: 3_600_000 };
-/** Such as 1h30m or 500ms; undefined when empty or malformed. */
 export function budgetToMs(budget: string | undefined): number | undefined {
   const value = budget?.trim();
   if (!value) return;
@@ -56,17 +49,14 @@ const abnormal = (change: LedgerEntry['change']) =>
   change.kind === 'step.ended' || change.kind === 'step.overtime'
   || ((change.kind === 'step.handed_off' || change.kind === 'tool.done') && Boolean(change.cause));
 
-/** The words and marks of a step's state wherever it is shown; '!' is only for one that waits for the owner. */
 export const stateText: Record<RunStepState, string> = {
   pending: '未开始', running: '运行中', done: '完成', skipped: '已跳过', stopped: '已中断',
 };
 export const stateIcon = (state: RunStepState, waiting = false): string =>
   waiting ? '!' : { pending: '', running: '', done: '✓', skipped: '–', stopped: '✕' }[state];
 
-/** What a step does or waits for beside its clock, or what one that ran before a rework waits for. */
 export const stepWord = ({ word, state, round, startedAt }: RunStepView) => word ?? (state === 'pending' && !startedAt && round > 1 ? `等第 ${round} 轮` : undefined);
 
-/** Which round of a step the page shows (its nth start) began at a run's turn: the run counts its decisions too. */
 export function turnRounds(ledger: readonly LedgerEntry[]): (step: string, turn: number) => number | undefined {
   const starts = new Map<string, number>(), rounds = new Map<string, number>();
   let run: Run | undefined;
@@ -88,7 +78,6 @@ export function runSteps({ header, ledger, now, skip = [], woken = {}, quota = {
     return state;
   };
   const indexOf = (id: string) => header.steps.findIndex(step => step.id === id);
-  /** The steps from this one on run again. */
   const rewind = (from: number) => { if (from >= 0) for (const step of header.steps.slice(from)) delete stateOf(step.id).attempt; };
   let run: Run | undefined, open: string | undefined;
   const whole: RunDecisionView[] = [], roundOf = turnRounds(ledger);
@@ -125,7 +114,6 @@ export function runSteps({ header, ledger, now, skip = [], woken = {}, quota = {
         rewind(indexOf(target));
       }
     }
-    // The host gives a place in the landing queue up when the ticket goes back ahead of the sync, or stops.
     const queued = header.steps.findIndex(step => stateOf(step.id).attempt?.queued);
     if (change.kind === 'run.resumed' || change.kind === 'decision' && indexOf(run.step) < queued) rewind(queued);
   }
@@ -134,7 +122,6 @@ export function runSteps({ header, ledger, now, skip = [], woken = {}, quota = {
   const steps: RunStepView[] = header.steps.map((step, index) => {
     const state = stateOf(step.id), attempt = state.attempt;
     const laterStarted = header.steps.slice(index + 1).some(other => started.has(other.id));
-    // A record of a woken step stays after it stops, so the ledger's own rounds go before one that is not at work.
     const record = attempt?.open ? undefined : woken[step.id], live = run?.status === 'active' && Boolean(record?.live);
     const shown = live || !attempt ? record : undefined;
     const status: RunStepState = live ? 'running' : attempt ? (attempt.open ? 'running' : attempt.stopped ? 'stopped' : attempt.queued ? 'pending' : 'done')

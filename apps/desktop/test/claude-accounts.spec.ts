@@ -58,11 +58,9 @@ test('two accounts and a gateway: each its own quota, one in use, which can be n
   await expect(row('默认账号').getByText('使用中', { exact: true })).toBeVisible();
   await expect(auth.getByText('使用中', { exact: true })).toHaveCount(1);
   await expectInUse(auth, '默认账号');
-  // The card's first row: its colour keeps inside the card's corners.
   await expect(row('默认账号')).toHaveCSS('border-top-left-radius', '12px');
   await expect(row('默认账号').locator('.pf-account-name')).toHaveText('默认账号· 示例团队（研发）');
   await expect(row('工作账号').locator('.pf-account-name')).toHaveText('工作账号· 研发组');
-  // The host asks for every account at once: one 刷新 and one interval for them all.
   await expect(auth.getByRole('group', { name: '自动刷新额度', exact: true })).toHaveCount(1);
   await auth.getByRole('button', { name: '刷新 Claude Code 额度', exact: true }).click();
   await expect.poll(() => host.quotaPosts).toEqual([{ action: 'refresh' }]);
@@ -159,7 +157,6 @@ for (const [theme, label] of [['light', '浅色'], ['dark', '深色'], ['mist', 
     await settingsDialog(page).getByRole('button', { name: 'Claude Code', exact: true }).click();
     const readable = async (name: string, least: number) => {
       await expectInUse(auth, name);
-      // After a switch the settings are read again: a line above the rows comes and goes, and they move.
       await expect(settingsDialog(page).locator('.pf-settings-page-head').getByRole('button', { name: '刷新', exact: true })).toBeEnabled();
       const found = await contrasts(row(name));
       expect(found.length, name).toBeGreaterThanOrEqual(least);
@@ -231,7 +228,6 @@ test('a new account\'s quota shows once it signed in', async ({ page }) => {
   await added.getByRole('button', { name: '提交', exact: true }).click();
   await expect(added.getByText('正在查询额度…', { exact: true })).toBeVisible();
   await expect(meter(row('默认账号'), '每周')).toBeVisible();
-  // Meanwhile the quota is read every 2 seconds instead of every 15.
   const reads = host.quotaReads;
   await expect.poll(() => host.quotaReads, { timeout: 20_000 }).toBeGreaterThanOrEqual(reads + 3);
   host.querying = undefined;
@@ -261,7 +257,6 @@ test('a session says which account a message goes to in a small line before it, 
   expect(await top('后台任务还在跑，这条先用原来的账号')).toBeLessThan(await top('接着改'));
   expect(await top('改好了。')).toBeLessThan(await top('已改用「工作账号」'));
   expect(await top('已改用「工作账号」')).toBeLessThan(await top('再跑一次测试'));
-  // The line belongs to a turn that has just begun and shows with its message, not once the turn is over.
   await expect(page.locator('.session-state')).toHaveText('空闲');
   rows.push(['n3', note('已改用「团队网关」')]);
   await page.getByLabel('消息', { exact: true }).fill('写个小结');

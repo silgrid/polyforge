@@ -1,5 +1,4 @@
 // carries: apps/desktop/src/main/index.ts, apps/desktop/src/main/remote-install.ts
-// An SSH repair of the same origin or saved id updates the saved row instead of refusing it; the host's id and name stay.
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -49,7 +48,6 @@ test('a same-host SSH repair updates the row in place and opens it without dropp
   const result = await f.replaceHost({ id: row.id, origin: 'https://203.0.113.8:8443', key: 'new-key', cert: 'new-cert' });
   assert.deepEqual(result, { ok: true, id: row.id });
   assert.deepEqual(f.updates, [[row.id, { origin: 'https://203.0.113.8:8443', key: 'new-key', cert: 'new-cert' }]]);
-  // present() replaces an old page only after the new one has loaded; a failed open keeps the shown page.
   assert.equal(f.drops.length, 0);
   assert.deepEqual(f.statusCalls, [[row.id, 'online']]);
   assert.equal(f.announcements(), 1);
@@ -129,7 +127,6 @@ test('editing a host accepts a verified certificate, signs in pinned with it and
   assert.deepEqual(result, { ok: true });
   assert.deepEqual(f.signIns, [['https://203.0.113.8:8443', '办公室', 'old-key', false, undefined, 'new-cert']]);
   assert.deepEqual(f.updates, [[row.id, { origin: 'https://203.0.113.8:8443', cert: 'new-cert' }]]);
-  // A certificate alone is parsed and saved without another sign-in.
   const pinned = updateFixture();
   assert.deepEqual(await pinned.updateHost(row.id, { cert: 'new-cert' }, undefined), { ok: true });
   assert.deepEqual(pinned.updates, [[row.id, { cert: 'new-cert' }]]);
@@ -145,7 +142,6 @@ test('an unparsable certificate on edit is refused and a TLS failure keeps the s
     certificate: { pem: 'PEM', fingerprint256: 'AA:BB' } };
   const refused = updateFixture(tls);
   assert.deepEqual(await refused.updateHost(row.id, { origin: 'https://203.0.113.8:8443' }, undefined), tls);
-  // The first attempt unpinned uses the saved pin; the launcher retries with the verified certificate.
   assert.deepEqual(refused.signIns, [['https://203.0.113.8:8443', '办公室', 'old-key', false, undefined, 'old-cert']]);
   assert.deepEqual(refused.updates, []);
 });

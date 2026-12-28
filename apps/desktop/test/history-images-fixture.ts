@@ -1,5 +1,3 @@
-// Pi 历史 with a prompt's kept image, a tool result's picture, an older host's row with only the marker, and one left out
-// over the limit. The bytes live in the fixture host (fixture.mjs historyImages).
 import { createHash } from 'node:crypto';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { tiledPng } from './image-zoom-fixture.ts';

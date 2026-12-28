@@ -1,4 +1,3 @@
-// No pools yet: an admin sees every machine the AIHub knows, anyone else the machines that run a work item they may read.
 import type { DashboardMachine, DashboardMachines } from '@polyforge/contract';
 import { laterText } from './model.ts';
 import { formatDuration } from '../../kit/format.ts';
@@ -10,7 +9,6 @@ const roles: Readonly<Record<string, string>> = { interactive: '收消息', runn
 
 const drains: Readonly<Record<string, string>> = { upgrade: '升级前已摘下', connection: '切换密钥中，暂不领新工单', remote: '已摘下' };
 
-/** The queued submits follow the slots. */
 function slotsText({ live }: DashboardMachine) {
   if (!live) return '—';
   const { busy, max, pending } = live.slots;

@@ -3,8 +3,6 @@ import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page, Route } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 
-// A sent message shows once: its state stands under it until the host confirms it, and the Harness's echo takes its
-// place. A refused or lost one keeps its text in place with the reason, 重试 and 改后重发.
 const thread = (page: Page) => page.getByRole('region', { name: '会话历史' });
 const message = (page: Page, text: string) => thread(page).getByRole('article').filter({ hasText: text });
 const queue = (page: Page) => page.getByRole('region', { name: '待发送', exact: true });
@@ -22,7 +20,6 @@ async function openPi(page: Page) {
   await expect(thread(page).getByText('Pi 历史回答', { exact: true })).toBeVisible();
 }
 
-/** Holds the next prompts until `release()`, as a slow link or a cold runtime does. */
 async function holdPrompts(page: Page) {
   const { promise, resolve } = Promise.withResolvers<void>();
   await page.route(/\/api\/agent\/seed-pi$/, async route => {
@@ -32,7 +29,6 @@ async function holdPrompts(page: Page) {
   return resolve;
 }
 
-// Room for a shared, loaded machine.
 test.describe.configure({ timeout: 60_000 });
 
 test.beforeEach(async ({ request }) => {
@@ -44,28 +40,22 @@ test('发送 empties the composer at once and shows the message with 正在发�
   const release = await holdPrompts(page);
   await composer(page).fill('先看一下配置');
   await sendButton(page).click();
-  // Before any answer from the host.
   await expect(composer(page)).toHaveValue('');
   const sent = message(page, '先看一下配置');
   await expect(sent).toHaveCount(1);
   await expect(sent.getByRole('status')).toHaveText('正在发送…');
-  // An idle session takes it at once, so it is in no send queue.
   await expect(queue(page)).toHaveCount(0);
-  // The state is the message's, not the session's.
   await expect(page.locator('.session-state')).not.toHaveText('正在发送…');
-  // The next message waits in the send queue for this one.
   await composer(page).fill('第二条');
   await expect(composer(page)).toHaveValue('第二条');
   await expect(sendButton(page)).toBeEnabled();
   release();
-  // The host's echo takes the message's place: one message, no state under it.
   await expect(page.locator('[data-streaming]')).toContainText('流式');
   await expect(sent).toHaveCount(1);
   await expect(sent.getByRole('status')).toHaveCount(0);
   await expect(queue(page)).toHaveCount(0);
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
   await expect(page.locator('.session-state')).toHaveText('空闲');
-  // Read back with the history it still shows once; the second message is still being written.
   await expect(sent).toHaveCount(1);
   await expect(composer(page)).toHaveValue('第二条');
   await expect(sendButton(page)).toBeEnabled();
@@ -105,14 +95,12 @@ test('a refused message keeps its text under the reason: 重试 sends it once, �
 });
 
 test('a message the runtime never took in (it failed to start) stays with the reason and 重试, its text not lost', async ({ page, request }) => {
-  // The host takes the prompt and runs the turn; its runtime fails before it echoes the message (host.ts dispatch).
   expect((await request.post('/__fixture/reset', { data: { startFails: true } })).ok()).toBe(true);
   await openPi(page);
   await composer(page).fill('启动失败时的消息');
   await sendButton(page).click();
   const sent = message(page, '启动失败时的消息');
   await expect(page.locator('.session-state')).toHaveText('运行中');
-  // Taken by the host: no state under it while the runtime starts.
   await expect(sent).toHaveCount(1);
   await expect(sent.getByRole('status')).toHaveCount(0);
   expect((await request.post('/__fixture/start-failed', { data: { id: 'seed-pi', error: 'Runtime could not start.' } })).ok()).toBe(true);
@@ -135,7 +123,6 @@ test('a turn that ends cleanly without echoing the message (Pi runs /compact so)
   await expect(page.locator('.session-state')).toHaveText('运行中');
   const sent = thread(page).locator('article[data-pending]');
   await expect(sent).toHaveCount(1);
-  // The turn ends with no run error and no echo of the prompt.
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
   await expect(page.locator('.session-state')).toHaveText('空闲');
   await expect(sent).toHaveCount(0);
@@ -147,7 +134,6 @@ test('a turn that ends cleanly without echoing the message (Pi runs /compact so)
 
 test('an outcome the host never answered says so under the message; 刷新核对 finds it in the history or offers 重试', async ({ page, request }) => {
   await openPi(page);
-  // The host's answer is unreadable, so whether the prompt ran is unknown. It never reached the fixture host here.
   let garble = true;
   await page.route(/\/api\/agent\/seed-pi$/, route => isPrompt(route) && garble
     ? route.fulfill({ status: 502, json: { error: 'bad gateway' } }) : route.fallback());
@@ -156,7 +142,6 @@ test('an outcome the host never answered says so under the message; 刷新核对
   const sent = message(page, '结果未知的消息');
   await expect(sent.getByRole('alert')).toContainText('发送结果未知');
   await sent.getByRole('button', { name: '刷新核对', exact: true }).click();
-  // Not in the history: it did not go, and may go again.
   await expect(sent.getByRole('alert')).toContainText('历史里没有这条消息');
   garble = false;
   await sent.getByRole('button', { name: '重试', exact: true }).click();
@@ -183,13 +168,9 @@ test('a picture sent with the message shows in it at once and once after the ech
   await expect(sent.getByRole('list', { name: '待发送的图片' })).toHaveCount(0);
 });
 
-// A message must not be lost to an earlier one with the same text, to a check that ran while the host still held it, to
-// a queued one it would overwrite, to another live prompt, or to a tab switch.
-
 test('a message with the same text as the last prompt still fails when its runtime does not start', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: { startFails: true } })).ok()).toBe(true);
   await openPi(page);
-  // 「历史提问」 is the history's last prompt: it is no echo of this one.
   await composer(page).fill('历史提问');
   await sendButton(page).click();
   await expect(page.locator('.session-state')).toHaveText('运行中');
@@ -202,7 +183,6 @@ test('a message with the same text as the last prompt still fails when its runti
 test('刷新核对 while the session runs keeps the outcome unknown; the echo then takes the message, shown once', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: { startFails: true } })).ok()).toBe(true);
   await openPi(page);
-  // The host takes the prompt; its answer is lost on the way back (a proxy's 502).
   let requestId = '';
   await page.route(/\/api\/agent\/seed-pi$/, async route => {
     if (!isPrompt(route)) return route.fallback();
@@ -216,10 +196,8 @@ test('刷新核对 while the session runs keeps the outcome unknown; the echo th
   await expect(sent.getByRole('alert')).toContainText('发送结果未知');
   await sent.getByRole('button', { name: '刷新核对', exact: true }).click();
   await expect(page.locator('.session-state')).toHaveText('运行中');
-  // Running, it may still show up: not 未送达, and no 重试 that would send it twice.
   await expect(sent.getByRole('alert')).toContainText('发送结果未知');
   await expect(sent.getByRole('button', { name: '重试', exact: true })).toHaveCount(0);
-  // The runtime echoes it late; the host names the send it echoes (host.ts stamp).
   const echo = { role: 'user', content: [{ type: 'text', text: '冷启动时结果未知' }], requestId };
   expect((await request.post('/__fixture/emit', { data: { id: 'seed-pi', history: echo, event: { type: 'message_end', message: echo } } })).ok()).toBe(true);
   await expect(sent).toHaveCount(1);
@@ -235,12 +213,10 @@ test('a message queued before a reload shows at once and the next one queues beh
     localStorage.setItem('polyforge.sendQueue.v2', JSON.stringify([{ session: 'seed-pi', requestId: 'old-queued-1', text: '旧的待发', images: [],
       kind: 'prompt', state: 'held', queuedAt: 1, seq: 1 }]));
   });
-  // The host's history and status reads fail, as when a phone's link drops right after it connects.
   await page.route(/\/api\/sessions\/seed-pi\?/, route => route.abort());
   await page.route(/\/api\/agent\/seed-pi\/lease$/, route => route.abort());
   await signIn(page);
   await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
-  // The queue the page kept over the reload.
   const rows = page.getByRole('region', { name: '待发送', exact: true }).getByRole('listitem');
   await expect(rows.filter({ hasText: '旧的待发' })).toHaveCount(1);
   await expect(rows.filter({ hasText: '旧的待发' }).getByRole('button', { name: '编辑', exact: true })).toBeVisible();
@@ -266,7 +242,6 @@ test('a steer on its way is not taken for an earlier prompt the agent reads mean
   await page.getByRole('button', { name: '引导', exact: true }).click();
   const steer = page.getByRole('region', { name: '待发送', exact: true }).getByRole('listitem').filter({ hasText: '引导的内容' });
   await expect(steer.getByRole('status')).toHaveText('正在发送…');
-  // Pi takes in an earlier follow-up meanwhile: another prompt, not this one.
   const earlier = { role: 'user', content: [{ type: 'text', text: '更早排队的后续消息' }] };
   expect((await request.post('/__fixture/emit', { data: { id: 'seed-pi', event: { type: 'message_end', message: earlier } } })).ok()).toBe(true);
   await expect(message(page, '更早排队的后续消息')).toHaveCount(1);
@@ -293,10 +268,6 @@ test('a message whose turn ended while another tab was shown is not taken as sen
   await expect(sent.getByRole('button', { name: '改后重发', exact: true })).toBeVisible();
 });
 
-/**
- * A steer sent while a Pi `/compact` runs waits behind it. The history has no row of `/compact`, as Pi's has none, and
- * is read slower than the status.
- */
 async function queueBehindCompaction(page: Page, request: APIRequestContext) {
   await page.route(/\/api\/sessions\/seed-pi\?/, async route => {
     const response = await route.fetch();

@@ -1,4 +1,4 @@
-/* System fonts only and no external requests: the CSP is default-src 'self'. */
+/* No external requests: the CSP is default-src 'self'. */
 :root {
   color-scheme: light dark;
   --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
@@ -51,7 +51,6 @@ p { margin: 0 0 0.9rem; }
 .eyebrow { display: inline-flex; align-items: center; gap: 0.5rem; font-size: 0.85rem; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0.22rem 0.8rem; margin-bottom: 1.4rem; background: var(--card); }
 .dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
 h1 { font-size: clamp(2.1rem, 5.2vw, 3.6rem); letter-spacing: -0.03em; line-height: 1.12; margin-bottom: 1.3rem; }
-/* The headline's 10-character second line has to fit the hero column. */
 .hero h1 { font-size: clamp(2rem, 4.4vw, 3.1rem); }
 .lead { font-size: 1.12rem; color: var(--muted); max-width: 38rem; margin-bottom: 1.8rem; }
 .lead strong { color: var(--fg); font-weight: 600; }
@@ -134,7 +133,6 @@ h2 { font-size: clamp(1.6rem, 3.4vw, 2.3rem); letter-spacing: -0.02em; margin-bo
 .pill.queue { background: var(--bg-alt); color: var(--muted); border: 1px solid var(--line); }
 .pill.done { background: var(--ok-soft); color: var(--ok-text); }
 
-/* Each card spans three rows of a subgrid, so that titles, sentences and link blocks line up across a row of cards. */
 .modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.25rem; }
 .mode { display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 0; align-content: start; min-width: 0; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.6rem; }
 .mode h3 { font-size: 1.12rem; margin: 0; }
@@ -191,7 +189,6 @@ h2 { font-size: clamp(1.6rem, 3.4vw, 2.3rem); letter-spacing: -0.02em; margin-bo
 .note { font-size: 0.82rem !important; color: var(--muted); margin: 0.45rem 0 0; }
 .d-head { font-weight: 700; font-size: 0.85rem !important; margin: 0 0 0.25rem; }
 .d-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 0.9rem 2.5rem; }
-/* Long values (URLs, sha256) wrap anywhere. */
 .facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.3rem 0.9rem; margin: 0.8rem 0 0; padding-top: 0.7rem; border-top: 1px dashed var(--line); font-size: 0.82rem; }
 .facts dt { color: var(--muted); }
 .facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
@@ -199,7 +196,6 @@ h2 { font-size: clamp(1.6rem, 3.4vw, 2.3rem); letter-spacing: -0.02em; margin-bo
 .facts .note { display: block; margin: 0.1rem 0 0; }
 .facts dd:has(> .copy) { display: flex; align-items: flex-start; gap: 0.5rem; }
 .facts .copy { font-size: 0.75rem; padding: 0.1rem 0.5rem; }
-/* A client not built yet: no download. */
 .platform-soon { background: transparent; border: 1px dashed var(--line-strong); padding-top: 1.1rem; padding-bottom: 1.1rem; }
 .platform-soon .p-head { margin-bottom: 0; align-items: center; }
 .platform-soon .p-icon { background: transparent; stroke: var(--muted); border-style: dashed; }
@@ -221,7 +217,6 @@ h2 { font-size: clamp(1.6rem, 3.4vw, 2.3rem); letter-spacing: -0.02em; margin-bo
 .foot nav a { color: var(--muted); }
 .foot nav a:hover { color: var(--fg); }
 
-/* /verify/ and 404 */
 .prose { padding-top: 3rem; padding-bottom: 3rem; max-width: 54rem; }
 .prose h1 { font-size: clamp(1.8rem, 4vw, 2.4rem); }
 .prose h2 { font-size: 1.4rem; margin-top: 2.5rem; }
@@ -271,8 +266,6 @@ h2 { font-size: clamp(1.6rem, 3.4vw, 2.3rem); letter-spacing: -0.02em; margin-bo
 .platform .button.primary { width: 100%; }
 .hero-cmd + .hero-meta { margin-top: 0.7rem; }
 
-/* The accent is the app icon's blue #2856d8 (apps/brand/icon-master.svg; build.test.mjs pins it). Every accent token
-keeps the icon's OKLCH hue 264.8°; text and button pairs stay at a contrast of 4.5:1 or more (WCAG AA). */
 :root {
   --bg: #ffffff;
   --bg-alt: #f7f8fa;

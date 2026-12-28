@@ -4,7 +4,6 @@ import type { HostOpState } from '@polyforge/host';
 import { buildHostOpArgv } from './hostop-transport.ts';
 import type { HostOpInspection, HostOpRequest, HostOpTransport } from './hostop-transport.ts';
 
-/** 「强制继续」「取消」 are offered only while the operation waits in its pause step for the host to go idle. */
 export function lifecycleRequestOffer(op: HostOpRequest | NativeAdoptedOp, inspection: HostOpInspection): NativeRequestTarget | undefined {
   if (inspection.status !== 'running') return;
   const { state, events } = inspection;
@@ -13,8 +12,6 @@ export function lifecycleRequestOffer(op: HostOpRequest | NativeAdoptedOp, inspe
   return { id: state.id, attempt: state.attempt };
 }
 
-/** Answers whether the attempt still waits. For an operation another client started, its recorded command line names the
- * versioned bundle that must run the request. */
 export async function sendLifecycleRequest(transport: HostOpTransport, op: HostOpRequest | NativeAdoptedOp | HostOpState,
   shown: NativeRequestTarget, action: NativeRequestAction): Promise<boolean> {
   if (shown.id !== op.id || (action !== 'force' && action !== 'cancel')) return false;

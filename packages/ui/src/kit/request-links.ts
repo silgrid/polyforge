@@ -1,25 +1,15 @@
-// The page's short requests to its host report through here: each reporter has its own `request` link, and an answer to
-// any of them brings them all up, since the host answered. While one is down the host is asked something cheap at once
-// on 「立即重试」, the system's network or the page coming back, and by itself on `probeMs` (the last repeating) from each
-// probe's start, not its end: after a long outage a probe sent during it can sit in TCP's retransmit backoff well past
-// the path's return, and only a fresh one notices that soon.
+// Probes start on a fixed beat, not after the last one ends: one sent in an outage can sit in TCP's backoff.
 import { connectionLink } from './connection-status.ts';
 import type { ConnectionLink } from './connection-status.ts';
 
-/** Resolves whether the host answered (the probe's own request reports as any other). */
 export type Probe = () => Promise<boolean>;
 
 export const probeMs = [1_000, 2_000, 2_000];
-/**
- * A probe's own time: long enough for a slow mobile link, and never longer than the gap to the next probe, so at most one is
- * in flight and probes never fill HTTP/1.1's six connections to the host while it is down.
- */
+/** Never longer than the gap to the next probe, so probes cannot fill HTTP/1.1's six connections. */
 export const probeTimeoutMs = 2_000;
 
 export type RequestReporter = {
-  /** No answer from the host (`detail`: the cause as it came, for diagnosis). */
   down(detail: string): void;
-  /** Its transport closed: its link stops counting. */
   dispose(): void;
 };
 
@@ -65,7 +55,6 @@ export class RequestLinks {
     this.stop();
   }
 
-  /** Only while some reporter is down; the next one is scheduled. */
   probeNow() {
     this.stop();
     const entry = [...this.reporters].reverse().find(item => item.down);
@@ -99,5 +88,4 @@ const page = new RequestLinks(retry => connectionLink('request', retry),
 
 export const requestReporter = (probe: Probe): RequestReporter => page.reporter(probe);
 export const requestAnswered = () => page.answered();
-/** For the page coming back or its network changing. */
 export const probeRequests = () => page.probeNow();

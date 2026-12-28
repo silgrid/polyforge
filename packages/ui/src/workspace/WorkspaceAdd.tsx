@@ -1,5 +1,3 @@
-// The sidebar's 「+」 opens the host's folders as a dialog, 设置 shows them as a page. Leaving either lets a register it
-// started finish with a toast.
 import { Fragment, useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import type { CellRef, InitResult, Workspace, WorkspaceBrowse, WorkspaceDirectoryVerdict, Transport } from '@polyforge/contract';
@@ -29,7 +27,6 @@ function RetryButton({ retry }: { retry: () => Promise<void> }) {
   }}>{pending ? '正在重试…' : '重试初始化'}</Button>;
 }
 
-/** A failure stays local to its AIHub so only that initialization needs a retry. */
 export function InitResults({ results, cells, onRetry }: {
   results: readonly InitResult[]; cells: readonly CellRef[] | undefined; onRetry?: (index: number) => Promise<void>;
 }) {
@@ -82,7 +79,7 @@ function useFolders({ transport, connectionKey, initialPath, onAdded, onUnknown 
     alive.current = true;
     void browseDirectory(initial.path, initial.hidden, initial.path !== undefined ? { hidden: false } : undefined);
     return () => { alive.current = false; request.current++; };
-  }, []); // it opens once on its initial directory
+  }, []);
 
   const rows: DirectoryRow[] = browse ? [
     { kind: 'current', key: 'current', name: WORKSPACE_ADD_COPY.current, path: browse.path, verdict: browse, tag: verdictTag(browse) },
@@ -94,7 +91,7 @@ function useFolders({ transport, connectionKey, initialPath, onAdded, onUnknown 
   useEffect(() => {
     const at = rows.findIndex(row => row.key === activeKey);
     if (at >= 0) itemRefs.current[at]?.scrollIntoView({ block: 'nearest' });
-  }, [activeKey, browse]); // rows follow browse
+  }, [activeKey, browse]);
 
   const actionsDisabled = !browse || busy || browsing || edit !== undefined || remove !== undefined;
   function moveRow(delta: number) {

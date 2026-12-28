@@ -28,7 +28,6 @@ type StepParts = {
   step?: string; onStep: (step?: string) => void;
 };
 
-/** The composer's box; without a session its stand-in, which takes nothing. */
 const composerOf = (root: HTMLElement | null) => root?.querySelector<HTMLTextAreaElement>('.session-composer textarea');
 export const stepCell = (root: HTMLElement | null, step: string) =>
   root?.querySelector<HTMLElement>(`.run-conv-steps [data-step="${CSS.escape(step)}"]`);
@@ -69,10 +68,8 @@ function Steps({ snapshot, wi, profile, labels, models, renderStep, phone, panel
   </>;
 }
 
-/** An answered question shows the owner's words where it stood. */
 function Asks({ answers, labels, alone, reveal, onSpeak }: {
   answers: Answers; labels: WorkLabels; alone: boolean;
-  /** Bring the first open question into view once: the ticket was just opened with it. */
   reveal: RefObject<boolean>; onSpeak?: (question: string) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -91,7 +88,6 @@ function Asks({ answers, labels, alone, reveal, onSpeak }: {
   </div>;
 }
 
-/** Keyed by the ticket alone, so what is typed and read in it stands whatever the cards above it do. */
 export function TicketConversation({ row, asks, onAnswered, onBack, onOpenWorkItem, ticketButler, ...steps }: StepParts & {
   row: CardRow; asks: readonly ButlerPending[];
   onAnswered: () => void;
@@ -118,7 +114,6 @@ export function TicketConversation({ row, asks, onAnswered, onBack, onOpenWorkIt
   const end = (open.length > 0 || answered.length > 0 || stopped)
     && <Asks answers={answers} labels={labels} alone={alone} reveal={reveal}
       onSpeak={alone ? undefined : id => { answers.choose(id); composerOf(root.current)?.focus(); }} />;
-  // The button pressed goes with what it ends; the focus stays in the conversation.
   const settle = () => { if (document.activeElement === document.body) body.current?.focus({ preventScroll: true }); };
   const reread = async () => { onAnswered(); await butler.reload(); requestAnimationFrame(settle); };
   const hint = down || starting ? '票管家起来后才能发消息' : !opening && !shown && (sessionError || butler.read?.error) ? '会话没读到，现在不能发消息'

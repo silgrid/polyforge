@@ -1,4 +1,3 @@
-// Every route here sits behind the host login: a step agent holds none, so it reaches none of them.
 import { record, type Harness } from '@polyforge/contract';
 import { isoTime, validStep } from '@polyforge/contract';
 import type { SettingsProblems } from '@polyforge/contract';
@@ -6,7 +5,6 @@ import { hostJson } from '@polyforge/ui/kit/browser';
 import { client, ownerInbox } from '@polyforge/contract';
 import { sceneRequest } from '@polyforge/ui/kit/browser';
 
-/** `no-model`: no candidate of the ticket butler's model chain can run, so no session starts; `stopped`: restarts gave up. */
 export type ButlerState = 'running' | 'starting' | 'restarting' | 'stopped' | 'no-model';
 export const butlerStateLabels: Record<ButlerState, string> = {
   running: '管家运行中', starting: '管家启动中', restarting: '管家重启中', stopped: '管家已停止', 'no-model': '没有可用模型',
@@ -14,21 +12,17 @@ export const butlerStateLabels: Record<ButlerState, string> = {
 export type ButlerOption = { id: string; label: string; recommended?: boolean };
 export type ButlerPending = {
   id: string; at: string; title: string; body?: string; step?: string; options: ButlerOption[];
-  /** `slug` is the ticket's wi_ ID or slug. */
   cell: string; project: string; slug: string;
 };
 export type ButlerRow = {
   cell: string; project: string;
   pending: ButlerPending[];
-  /** Its settings on this host cannot be used now, so none of its tickets starts; the problems and the file they are in, once it reads as JSON. */
   unread?: { reason: string; file?: string } & Partial<SettingsProblems>;
   ended?: ButlerEnded[];
-  /** The running ticket butler of the work item a `?wi=` read names. */
   ticket?: ButlerTicket;
 };
 export type ButlerTicket = {
   wi: string; state: ButlerState; reason?: string;
-  /** Its host session: not a row of the session list, opened by id. A handover starts the next generation. */
   sessionId?: string; generation: number;
 };
 export type ButlerEnded = { wi: string; sessionId: string; harness: Harness; cwd: string };
@@ -38,9 +32,7 @@ export type HandbookFactoryPart = 'common' | 'ticket';
 export type HandbookPart = 'ticketMemory' | HandbookFactoryPart;
 type FactoryHandbook = { text: string; modified: boolean; factoryUpdated: boolean };
 export type Handbook = {
-  /** The ticket butler's own book (AIHub memory); `updatedAt` its newest version. */
   ticketMemory: { text: string; updatedAt?: string };
-  /** The host's copy of each shipped factory part: `modified` once edited, `factoryUpdated` a newer shipped one waits. */
   common: FactoryHandbook;
   ticket: FactoryHandbook;
 };
@@ -49,7 +41,6 @@ const text = (value: unknown) => typeof value === 'string' && value ? value : un
 const count = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 const list = (value: unknown) => Array.isArray(value) ? value : [];
 
-/** An owner-inbox question: `title` is the first line of the message's text, `body` the rest, `slug` the work item it names. */
 function pending(value: unknown, cell: string, project: string): ButlerPending | undefined {
   const row = record(value);
   const id = text(row.id);
@@ -94,7 +85,6 @@ export async function readTicketButler(cell: string, project: string, wi: string
   const row = view.rows.find(item => item.cell === cell && item.project === project);
   return { ...(row?.ticket && { running: row.ticket }), ...(row?.ended?.find(item => item.wi === wi) && { ended: row.ended.find(item => item.wi === wi) }) };
 }
-/** `id`: the question's, or the wi_ ID of a ticket that waits without one. Without `reply` a question is only read. */
 export const answerTicket = (id: string, reply?: string) => hostJson('/api/inbox/ack', { method: 'POST', body: { id, reply } });
 
 export async function saveHandoverThreshold(handoverThreshold: number): Promise<number> {

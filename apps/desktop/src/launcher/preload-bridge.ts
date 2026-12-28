@@ -1,5 +1,4 @@
-// window.polyforgeLauncher. The sandboxed preload bundles this module: no Electron runtime imports, and nothing the host
-// page's preload also loads (a module both use becomes a shared chunk).
+// Bundled into a sandboxed preload: no Electron runtime import, nor a module the host page's preload loads (a shared chunk).
 import type { IpcRenderer } from 'electron';
 import {
   ABORT_WORKSTATION, ADD_WORKSTATION, EDIT_WORKSTATION, FORCE_QUIT, IMPORT_OFFER, LOCAL_HOST, LOCAL_OP, MANAGE_WORKSTATION, NATIVE_SETUP, OPEN_WORKSTATION,

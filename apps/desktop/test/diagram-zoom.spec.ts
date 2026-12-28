@@ -1,6 +1,4 @@
 // carries: packages/ui/src/kit/ImageZoom.tsx, packages/ui/src/kit/image-zoom.ts, packages/ui/src/kit/image-zoom.css, packages/ui/src/kit/MarkdownDiagram.tsx, packages/ui/src/kit/markdown-diagram.css, packages/ui/src/kit/svg-sanitize.ts, packages/ui/src/kit/mermaid-render.ts
-// The zoom shows the sanitised SVG itself, redrawn at every zoom and never a bitmap, so a vector edge stays one or two
-// pixels wide. PF_DIAGZOOM_SHOTS names a directory for review pictures.
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -9,10 +7,8 @@ import { edgeRamp, fraction, imageBox, routeReply } from './image-zoom-fixture.t
 import { signIn } from './page-fixture.ts';
 
 const shots = process.env.PF_DIAGZOOM_SHOTS;
-/** The stage's padding in image-zoom.css. */
 const inset = { top: 64, side: 16, bottom: 16 };
 const fence = (language: string, code: string) => ['```' + language, code, '```'].join('\n');
-// The bar runs from 40% to 60% of the width. The script and the event attributes must go (svg-sanitize.ts).
 const sketch = '<svg viewBox="0 0 200 100" onload="window.__svgRan = 1"><script>window.__svgRan = 2</script>'
   + '<rect width="200" height="100" fill="#ffffff"/><rect x="80" y="20" width="40" height="60" fill="#000000" onclick="window.__svgRan = 3"/></svg>';
 const flow = 'graph LR\n  A[提交] --> B[集成分支] --> C[发布]';
@@ -29,7 +25,6 @@ async function openSession(page: Page) {
   return page.getByRole('region', { name: '会话历史' });
 }
 
-/** The sanitised SVG is in the picture's shadow root. */
 const drawing = (dialog: Locator, name: string) => dialog.getByRole('img', { name, exact: true }).evaluate(host => {
   const root = host.shadowRoot!;
   const all = [...root.querySelectorAll('*')];
@@ -59,7 +54,6 @@ test('a reply\'s SVG picture opens the window wide, stays a vector at every zoom
     const dialog = page.getByRole('dialog', { name: '图片预览：SVG 图' });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole('button', { name: '关闭', exact: true })).toBeFocused();
-    // The card's 「SVG」 saves it, so the zoom has no 打开原图 or 下载.
     await expect(dialog.getByRole('button', { name: '下载', exact: true })).toHaveCount(0);
     await expect(dialog.getByRole('button', { name: '打开原图', exact: true })).toHaveCount(0);
 
@@ -72,7 +66,6 @@ test('a reply\'s SVG picture opens the window wide, stays a vector at every zoom
     const fitted = await drawing(dialog, 'SVG 图');
     expect(fitted).toEqual({ svg: 1, script: 0, events: [], bitmaps: 0, drawn: fitted.drawn });
     expect(fitted.drawn).toBeCloseTo(fit.width, 0);
-    // The bar's left edge at six times its own size.
     const edge = (box: { x: number; y: number; width: number; height: number }) => ({ x: box.x + box.width * 0.4, y: box.y + box.height / 2 });
     const sharpAtFit = await edgeRamp(page, edge(fit));
     expect(sharpAtFit.contrast).toBeGreaterThan(200);

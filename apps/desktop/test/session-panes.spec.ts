@@ -27,7 +27,6 @@ async function split(pane: Locator, axis: '左右分屏' | '上下分屏') {
 
 test.use({ viewport: { width: 1440, height: 980 } });
 test.beforeEach(async ({ page, request }) => {
-  // The widths below are measured beside a right panel dragged to 389 px.
   expect((await request.post('/__fixture/reset', { data: { jobMode: 'ack', clientState: { rightSidebarWidth: 389 } } })).ok()).toBe(true);
   await signIn(page);
 });
@@ -44,10 +43,8 @@ test('1440×980 split geometry, pane selection and tab ownership survive merge',
   await expect(selected(page)).toHaveAttribute('data-session', 'seed-claude');
   await message(upper).fill('右上 Claude 的草稿');
   await split(upper, '上下分屏');
-  // A new session starts only in a registered workspace.
   const origin = new URL(page.url()).origin;
   expect((await page.request.post('/api/workspaces/register', { headers: { origin }, data: { path: '/fixture/alpha' } })).ok()).toBe(true);
-  // The list rereads by a wheel pulled past its top.
   const list = page.getByLabel('会话列表', { exact: true });
   await list.evaluate(el => { el.scrollTop = 0; });
   await list.hover();
@@ -76,7 +73,6 @@ test('1440×980 split geometry, pane selection and tab ownership survive merge',
   const viewport = page.getByRole('region', { name: '会话分屏区域' });
   expect(await viewport.evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
   await page.screenshot({ path: testInfo.outputPath('session-splits-1440x980.png') });
-  // Overflowing panes have no row of their own under them: the area is scrolled by wheel or keyboard.
   await expectNoPaneNav(page);
   await viewport.hover();
   await page.keyboard.down('Shift');
@@ -98,7 +94,6 @@ test('1440×980 split geometry, pane selection and tab ownership survive merge',
   await expect(selected(page)).toHaveAttribute('data-session', 'seed-pi');
   await expect.poll(() => viewport.evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
 
-  // Creating the alpha session expanded its project and folded the others.
   const work = sidebar(page).getByTitle('/fixture/work', { exact: true });
   await expect(work).toHaveAttribute('aria-expanded', 'false');
   await expect(sidebar(page).getByTitle('/fixture/alpha', { exact: true })).toHaveAttribute('aria-expanded', 'true');
@@ -128,7 +123,6 @@ test('a divider that goes while it is dragged (the window narrows to one pane) l
   await page.mouse.down();
   await page.mouse.move(handle.x - 60, handle.y + 100, { steps: 3 });
   await expect(page.locator('.pane-workspace')).toHaveAttribute('data-resizing', 'columns');
-  // A phone turned, a window narrowed: one pane, no divider, the pointer still down.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(columns).toHaveCount(0);
   await page.mouse.up();
@@ -176,13 +170,11 @@ test('pointer and keyboard resize tracks, extra splits stop at four, and mobile 
   await page.mouse.move(handle.x + handle.width / 2, handle.y + 100);
   await page.mouse.down();
   await page.mouse.move(handle.x - 100, handle.y + 100, { steps: 5 });
-  // While it drags, the panes under the pointer take its cursor and select no text; after, their own again.
   const cursor = () => message(left).evaluate(node => [getComputedStyle(node).cursor, getComputedStyle(node).userSelect].join(' '));
   expect(await cursor()).toBe('col-resize none');
   await page.mouse.up();
   expect(await cursor()).not.toContain('col-resize');
   expect((await left.boundingBox())!.width).toBeLessThan(initial);
-  // The line is 1 px wide; the pixels right of it drag it too, and it follows the pointer from where it was taken.
   const line = (await columns.boundingBox())!;
   const taken = line.x + line.width + 5;
   await page.mouse.move(taken, line.y + 100);
@@ -254,10 +246,8 @@ test('distinct panes stream simultaneously while focusing and splitting retain l
 });
 
 test('the pane minimum width preference decides when desktop splits scroll', async ({ page }) => {
-  // At 600 px, the least it takes, two panes fit only in a window this wide.
   await page.setViewportSize({ width: 2200, height: 900 });
   expect((await page.request.post('/__fixture/reset', { data: { jobMode: 'ack', clientState: { paneMinWidth: '600', rightSidebarWidth: 389 } } })).ok()).toBe(true);
-  // The browser login resumes on reload.
   await page.reload();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   const viewport = page.getByRole('region', { name: '会话分屏区域' });
@@ -273,7 +263,6 @@ test('the pane minimum width preference decides when desktop splits scroll', asy
   expect(await widths()).toEqual([600, 600, 600]);
 });
 
-// A number of px, 600–1980 in tens.
 test('the pane minimum width is typed as a number in its range, and the saved value splits the panes (1280)', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   expect((await page.request.post('/__fixture/reset', { data: { jobMode: 'ack', clientState: { paneMinWidth: '800' } } })).ok()).toBe(true);
@@ -309,11 +298,6 @@ test('the pane minimum width is typed as a number in its range, and the saved va
   await expect.poll(widths).toEqual([700, 700, 700]);
 });
 
-/**
- * How many screen pixels across the middle of each turn rail are the rail's own grey, the rail's and whatever touches
- * it. The screenshot of that row is decoded in the page, as there is no image library; the run through the rail's
- * centre is counted.
- */
 async function railGrey(page: Page) {
   const rails = page.getByRole('navigation', { name: '会话轮次' });
   await expect(rails).toHaveCount(2);
@@ -344,9 +328,6 @@ async function railGrey(page: Page) {
   return runs;
 }
 
-/**
- * Whether the pointer lands on the current turn's marker, at its dot's centre and at the last whole pixel of the dot.
- */
 const dotHits = (pane: Locator) => pane.locator('.session-turn-rail button[aria-current]').evaluate(marker => {
   const box = marker.getBoundingClientRect();
   const centre = box.x + box.width / 2;
@@ -423,7 +404,6 @@ test('split panes are one line apart, and the turn rails beside it show the same
   await page.emulateMedia({ colorScheme: 'light' });
 });
 
-// At most 180 px at scale 1, growing with the interface font (session-tabs.ts).
 test('a session tab is at most 180 px wide at scale 1 and grows with the interface font; a long title ends in …, no icon before it', async ({ page }, testInfo) => {
   const titles = [...longTitles, '你好，帮我查下天气'];
   expect((await page.request.post('/__fixture/reset', { data: {
@@ -449,7 +429,6 @@ test('a session tab is at most 180 px wide at scale 1 and grows with the interfa
 });
 
 const tabNames = (pane: Locator) => pane.locator('.pane-tab-title');
-/** `dx` px from the left of `target` (from its right when negative), at its middle height. */
 async function at(target: Locator, dx: number) {
   const { x, y, width, height } = (await target.boundingBox())!;
   return { x: dx < 0 ? x + width + dx : x + dx, y: y + height / 2 };
@@ -486,7 +465,7 @@ test('a tab dragged within its pane stays there after a reload', async ({ page }
   await close();
   const order = ['未知会话', 'Pi 历史', 'Claude 历史'];
   await expect(tabNames(pane)).toHaveText(order);
-  await page.waitForTimeout(600); // the layout saves 300 ms after a change
+  await page.waitForTimeout(600);
   await page.reload();
   await expect(tabNames(pane)).toHaveText(order, { timeout: 20_000 });
   await expect(tab(pane, 'Pi 历史')).toHaveAttribute('aria-selected', 'true');
@@ -500,7 +479,6 @@ test('a tab closed while it is dragged leaves no drop line and no drag cursor be
   await expect(page.locator('.pane-workspace')).toHaveAttribute('data-tab-drag');
   await page.keyboard.press('Delete');
   await expect(tabNames(pane)).toHaveText(['Pi 历史', 'Claude 历史']);
-  // Over another tab the pointer, still down, takes nothing up.
   const over = await at(tab(pane, 'Claude 历史'), 30);
   await page.mouse.move(over.x, over.y, { steps: 4 });
   await expect(pane.locator('.pane-tab[data-dragging]')).toHaveCount(0);

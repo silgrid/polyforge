@@ -1,5 +1,4 @@
 // carries: packages/ui/src/session/TurnRail.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/useThreadScroll.ts, packages/ui/src/session/live/*, packages/ui/src/session/composer-state.ts, packages/ui/src/session/reading-position.ts, packages/ui/src/session/session-panel-props.ts, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/session-history.ts, packages/ui/src/session/session-view.css, packages/ui/src/session/connection/index.ts, packages/ui/src/kit/browser/host-connection.ts, packages/ui/src/kit/requests/page-client.ts
-// On a desktop (turn-list.ts); mobile-session-turn-list.spec.ts has the phones.
 import { expect as quick, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { emit } from './session-quiet.ts';
@@ -11,7 +10,6 @@ test.describe.configure({ timeout: 60_000 });
 
 const words = (role: 'user' | 'assistant', text: string) => ({ role, content: [{ type: 'text', text }] });
 const post = async (request: APIRequestContext, path: string, data: object) => expect((await request.post(`/__fixture/${path}`, { data })).ok()).toBe(true);
-/** The echo of `text` takes history row `row`. */
 async function send(page: Page, request: APIRequestContext, text: string, row: string) {
   await post(request, 'prompt-rows', { id, rows: [row] });
   await page.getByLabel('消息', { exact: true }).fill(text);
@@ -33,7 +31,6 @@ test('the rail lists every turn before they load', async ({ page, request }) => 
   await expect(message(page, 36)).toBeAttached();
   expect(state.requests[0]).toBe('?tail=50&before=row-460');
   await expect.poll(() => markers(page).evaluateAll(items => items.map(item => item.getAttribute('aria-label')))).toEqual(labels);
-  // A new turn is one more marker before the host lists it, and the same one once a read does.
   await page.getByRole('button', { name: '回到最新消息', exact: true }).click();
   await expect.poll(() => thread(page).evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(2);
   await send(page, request, '再查一处', 'row-480');
@@ -138,7 +135,6 @@ test('a page that no longer joins puts the marker back', async ({ page, request 
   state.mode = 'hold';
   await marker(page, 3).click();
   await expect.poll(() => state.requests).toHaveLength(1);
-  // The turn ends far past the rows shown: the read of the latest ones replaces them.
   state.rows.push(...Array.from({ length: 80 }, (_, n): [string, Record<string, unknown>] => [`late-${n}`, words('assistant', `后来的第 ${n} 条`)]));
   await post(request, 'release', { id, reply: { ...words('assistant', '后来的第 79 条'), entryId: 'late-79' } });
   await expect(message(page, count)).toHaveCount(0);
@@ -180,7 +176,6 @@ test('an edit cuts the rail', async ({ page, request }) => {
   await page.route(new RegExp(`/api/agent/${id}$`), route => {
     const { editOf, ...body } = route.request().postDataJSON();
     if (editOf === undefined) return route.fallback();
-    // The host cuts its history with the new turn; the fixture's own rows are not these.
     expect(editOf).toBe(rowOf(38));
     state.rows.splice(37 * 12, Infinity, ['row-edited', words('user', '换个问法')]);
     return route.continue({ postData: JSON.stringify(body) });
@@ -263,7 +258,6 @@ test('a clicked turn near the end stays the big one', async ({ page, request }) 
   await expectJumped(page, 1);
   await marker(page, 39).click();
   await expect(message(page, 39)).toBeFocused();
-  // The thread ends before turn 39 can reach its top.
   expect(await under(page, 39)).toBeGreaterThan(40);
   await settle(page);
   await expectCurrent(page, 39);
@@ -296,7 +290,6 @@ test('a return during an outage does not ask for the earlier page over and over,
   });
   await leaveAndReturn(page);
   await page.waitForTimeout(3_000);
-  // One or a few before the page knows of the outage; a loop would ask some sixty times a second.
   expect(asked).toBeLessThan(10);
   await expect(message(page, 21)).toHaveCount(0);
   down = false;

@@ -1,6 +1,3 @@
-// The fake app does what Electron's does: quit() emits before-quit to every listener and, only when none prevented it,
-// closes each window, whose 'close' may prevent it again; the menu's role 'close' (⌘W) closes the window as the red
-// button does, role 'quit' (⌘Q) is app.quit().
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { MenuItemConstructorOptions } from 'electron';
@@ -122,7 +119,6 @@ test('closing or quitting again while the host stops keeps the box and stops not
   h.role('quit')();
   assert.equal(h.calls.begin, 1);
   assert.deepEqual(h.state, { ended: false, windowOpen: true });
-  // 强制退出 is not offered yet.
   h.flow.forceQuit();
   assert.equal(h.calls.exit, 0);
   h.resolveStop();
@@ -162,7 +158,6 @@ test('a stop that fails says why and offers 强制退出; the app does not quit 
   assert.deepEqual(h.forced, ['exit']);
   assert.equal(h.state.ended, true);
 
-  // After a failure there is nothing left to wait for.
   const again = harness();
   again.closeWindow();
   again.rejectStop(new Error(''));

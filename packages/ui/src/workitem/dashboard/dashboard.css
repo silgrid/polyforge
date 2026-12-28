@@ -1,4 +1,3 @@
-/* The AIHub 大盘 (DashboardView.tsx). The breakpoints measure the page's own width, not the window's. */
 .dash {
   flex: 1;
   min-width: 0;
@@ -143,24 +142,20 @@ button.dash-metric-value:hover { color: var(--blue); }
 .dash-bad { color: var(--red); }
 .dash-bind { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
 
-/* Where the page is narrow a table becomes cards, with the column's name before each cell. */
 .dash-table { width: 100%; border-collapse: collapse; font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .dash-table th, .dash-table td { padding: 8px 10px; border-bottom: var(--hair) solid var(--line); text-align: start; vertical-align: top; overflow-wrap: anywhere; }
 .dash-table :is(thead th, td[data-label='已运行'], td[data-label^='已排队']) { white-space: nowrap; }
-/* A title keeps a readable width however long the row's other values are (its tooltip has all of it); the machine, the
-   step and the notes wrap instead. */
 .dash-table .dash-row-link { min-width: 13em; }
 .dash-table .dash-row-link .dash-title { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 .dash-table td[data-label='机器'] { min-width: 5em; }
 .dash-table td[data-label='步骤'] { min-width: 7em; }
 .dash-table td small { white-space: normal; }
-/* 执行池's short values stay whole (no 「workstatio / n」); 槽位 takes what is left and wraps. */
 .dash-table :is(th[data-label='机器'], td[data-label='操作者'], td[data-label='角色'], td[data-label='启动方式'], td[data-label='版本'],
   td[data-label='心跳'], td[data-label='状态']) { white-space: nowrap; }
 .dash-table thead th { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: 400; background: var(--sub); }
 .dash-table tbody th { font-weight: var(--pf-ui-medium); }
 .dash-table td small { display: block; }
-/* The current step has run past model.ts's stepOverdueMinutes. */
+/* model.ts stepOverdueMinutes. */
 .dash-table td[data-tone='amber'] { background: var(--amber-bg); color: var(--amber); }
 .dash-table tr[aria-selected='true'] { background: var(--blue-bg); }
 .dash-table .dash-group th { background: var(--sub); color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
@@ -171,7 +166,6 @@ button.dash-metric-value:hover { color: var(--blue); }
 
 .dash-active { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; }
 .dash-active[data-detail] { grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); }
-/* Beside the detail the list leaves out 项目 · 工作流 and harness · 模型. */
 .dash-active[data-detail] .dash-table :is(thead th, tr:not(.dash-group) td):is(:nth-child(2), :nth-child(6)) { display: none; }
 .dash-list { display: grid; gap: 10px; min-width: 0; }
 .dash-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
@@ -186,7 +180,6 @@ button.dash-metric-value:hover { color: var(--blue); }
 .dash-detail-head h3 { font-size: calc(16px * var(--pf-ui-scale, 1)); font-weight: 500; }
 .dash-detail h4 { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
 .dash-fields { display: grid; gap: 4px; font-size: calc(13px * var(--pf-ui-scale, 1)); }
-/* wide enough for 「harness · 模型」 on one line */
 .dash-fields div { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); gap: 10px; }
 .dash-fields dt { color: var(--muted); }
 .dash-prose { white-space: pre-wrap; font-size: calc(13px * var(--pf-ui-scale, 1)); }
@@ -214,8 +207,6 @@ button.dash-metric-value:hover { color: var(--blue); }
 .dash-plain small { display: block; }
 .dash-members small { display: inline; }
 
-/* A detail in its list's place has 「返回列表」 on its title's row; only there, so a project's detail beside its list
-   (900–1100 px) has none. */
 @container dash (max-width: 1100px) {
   .dash-active[data-detail] { grid-template-columns: minmax(0, 1fr); }
   .dash-active[data-detail] .dash-list { display: none; }
@@ -238,8 +229,6 @@ button.dash-metric-value:hover { color: var(--blue); }
   .dash-project-detail > .dash-detail-back { grid-column: 1; }
   .dash-project-detail .dash-project > .dash-detail-head { grid-column: 2; }
 }
-/* A narrow page: the sub-pages are one row of tabs that scrolls sideways, tables become cards of a column's name with the
-   value beside it, and a small table's card (项目分布, 现在在跑) runs its numbers on one line under its name. */
 @container dash (max-width: 700px) {
   .dash-content { padding: 12px 12px 20px; }
   .dash-bar { gap: 8px 10px; }
@@ -249,7 +238,6 @@ button.dash-metric-value:hover { color: var(--blue); }
   .dash-refresh { margin-inline-start: 0; }
   .dash-body { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .dash-tabs { display: flex; gap: 0; overflow-x: auto; scrollbar-width: none; border-bottom: var(--hair) solid var(--line); }
-  /* five tabs (模型与 harness) fit one row down to 360 px */
   .dash-tabs button { flex: none; min-height: 40px; padding: 6px 9px; border-radius: 0; border-bottom: 2px solid transparent; background: transparent; }
   .dash-tabs button[aria-current='page'] { border-bottom-color: var(--blue); background: transparent; color: var(--blue); }
   .dash-table thead { display: none; }
@@ -257,8 +245,6 @@ button.dash-metric-value:hover { color: var(--blue); }
   .dash-table tr { padding: 6px 0; border-bottom: var(--hair) solid var(--line); }
   .dash-table th, .dash-table td { padding: 3px 12px; border: 0; }
   .dash-table .dash-row-link { min-width: 0; }
-  /* the name in a column of its own at the field's left, its first line level with the value's (13 px × 1.5); the value
-     and its note run on as one line, wrapping beside the name */
   .dash-table [data-label] { position: relative; padding-inline-start: calc(12px + 6.5em + 8px); }
   .dash-table [data-label]::before { content: attr(data-label); position: absolute; inset-inline-start: 12px; color: var(--muted);
     font-size: calc(11px * var(--pf-ui-scale, 1)); font-weight: 400; line-height: calc(19.5 / 11); }
@@ -281,8 +267,6 @@ button.dash-metric-value:hover { color: var(--blue); }
   .dash-status-tabs button { flex: 1 1 auto; }
 }
 
-/* A phone (data-phone: the app or a touch screen up to 700 px, whatever the page's width): one head row with the
-   sub-pages in the title's place; a work item's detail takes the whole page. */
 .dash[data-phone] .dash-head { flex-wrap: nowrap; align-items: center; border-bottom: var(--hair) solid var(--line); }
 .dash[data-phone] .dash-head > .dash-tabs { display: flex; flex: none; gap: 0; border-bottom: 0; }
 .dash[data-phone] .dash-tabs button { flex: none; min-height: 40px; padding: 6px 9px; border-radius: 0; border-bottom: 2px solid transparent;
@@ -294,7 +278,6 @@ button.dash-metric-value:hover { color: var(--blue); }
 .dash-phone-menu > summary { list-style: none; }
 .dash-phone-menu > summary::-webkit-details-marker { display: none; }
 .dash-phone-menu-popover { min-width: 190px; }
-/* Finger-wide items, as the files page's 「⋯」 (file-view.css). */
 .dash-phone-menu-popover .shell-button { min-height: 44px; padding-inline: 12px; font-size: calc(14px * var(--pf-ui-scale, 1)); }
 .dash-phone-list { list-style: none; margin: 0; padding: 0; }
 .dash-phone-card + .dash-phone-card { border-top: var(--hair) solid var(--line); }

@@ -28,7 +28,6 @@ test('builds every page with values from the envelope', () => {
   const out = join(dir, 'out');
   const mac = macPayload();
   const index = readFileSync(join(out, 'index.html'), 'utf8');
-  // The buttons use the stable "latest" URL; the page still shows the version, size and sha256 it was built from.
   assert.ok(index.includes('<a class="button primary" href="https://dl.polyforge.silgrid.ai/channels/rc/mac/latest.dmg" download>'), 'Mac button → latest');
   assert.ok(!index.includes(`href="https://dl.polyforge.silgrid.ai/channels/rc/mac/${mac.file}"`), 'no versioned link on the home page');
   assert.ok(index.includes(mac.dmg.file), 'the file name is still shown');
@@ -76,7 +75,6 @@ test('refuses envelopes that do not verify or do not describe a mac app', () => 
 
 test('a client version is a release version: the shared vectors\' versions open, their invalid spellings are refused', () => {
   const vectors = JSON.parse(readFileSync(new URL('../../../conformance/tables/release-versions.json', import.meta.url), 'utf8'));
-  // An envelope admits SemVer versions only (envelope.ts), so X.dev.N never reaches the page.
   for (const [version] of vectors.ordered.filter(([version]) => releaseVersion.test(version))) {
     const { dir } = run({ version }, { android: { minHost: version } });
     rmSync(dir, { recursive: true });
@@ -110,7 +108,7 @@ test('the /verify/ commands verify a real envelope with OpenSSL 3', () => {
   writeFileSync(join(work, 'manifest-0.3.0-dev.25.json'), envelope(key, macPayload()));
   writeFileSync(join(work, 'dev.pem'), key.publicPem);
   const script = block.split('\n').filter(line => !line.startsWith('curl ')).join('\n');
-  const shasum = 'shasum() { sha256sum; }\n'; // Linux CI may lack perl shasum; same output format
+  const shasum = 'shasum() { sha256sum; }\n';
   const output = execFileSync('sh', ['-c', shasum + script], { cwd: work, encoding: 'utf8' });
   assert.ok(output.includes(`${result.fingerprint}  -`), output);
   assert.ok(output.includes('Signature Verified Successfully'), output);
@@ -190,7 +188,6 @@ test('the reading rule: a section may show a more stable channel\'s newer client
   const dir = tmp();
   const out = join(dir, 'out');
   const release = macPayload({ channel: 'release', version: '0.3.0', file: 'Polyforge-0.3.0-arm64.zip', sha256: 'e5'.repeat(32) });
-  // The release kit hands the rc section release's envelope when that is the newer one (stage.mjs siteBuilderArgv).
   build({ channels: { rc: { envelopeText: envelope(key, release) }, release: { envelopeText: envelope(key, release) } }, publicKeyPem: key.publicPem, out });
   const index = readFileSync(join(out, 'index.html'), 'utf8');
   assert.match(index, /<a class="button primary big" href="https:\/\/dl\.polyforge\.silgrid\.ai\/channels\/release\/mac\/latest\.dmg" download>/);
@@ -221,7 +218,6 @@ test('refuses Android envelopes that do not verify or do not describe an APK', (
   rejects(/android payload: bad versionName/, {}, { android: { versionName: '<b>' } });
 });
 
-// Visible text without tags and whitespace: how the length rules count characters.
 const plain = html => html.replace(/<[^>]+>/g, '').replace(/&[a-z]+;|&#\d+;/g, 'x').replace(/\s+/g, '');
 
 test('home page: structure, concise copy (owner 12-03), secondary download details folded into <details>', () => {
@@ -268,7 +264,6 @@ test('home page: structure, concise copy (owner 12-03), secondary download detai
     assert.ok(items.length <= 3, `list of ${items.length}`);
     for (const item of items) assert.ok(item.length <= 18, `bullet ${item.length}: ${item}`);
   }
-  // One description of one to two lines: 40 characters are two lines in a 3-column card at 1100–1440 px (smoke.mjs measures it).
   const cards = [...index.matchAll(/<article class="feature">([\s\S]*?)<\/article>/g)].map(m => m[1]);
   assert.equal(cards.length, 6);
   assert.deepEqual(cards.map(card => plain(card.match(/<h3>([\s\S]*?)<\/h3>/)[1])),
@@ -282,7 +277,6 @@ test('home page: structure, concise copy (owner 12-03), secondary download detai
   assert.ok(cards[0].includes('关键节点由人审批') && cards[0].includes('可在工作空间里定义团队自己的工作流') && !/编辑器|可视化/.test(cards[0]), 'workflow card');
   assert.ok(cards[1].includes('每一步读取项目记忆') && cards[1].includes('裁定'), 'memory card');
 
-  // Mac and Android fold their secondary facts into one <details>; the primary facts stay outside.
   const dev = index.split('id="rc"')[1];
   const platformCards = Object.fromEntries([...dev.matchAll(/<article id="(\w+)" class="platform[^"]*">([\s\S]*?)<\/article>/g)].map(m => [m[1], m[2]]));
   assert.deepEqual(Object.keys(platformCards), ['mac', 'windows', 'linux', 'android', 'iphone']);
@@ -303,7 +297,6 @@ test('home page: structure, concise copy (owner 12-03), secondary download detai
   assert.ok(index.includes('href="/verify/"') && ['release', 'rc'].every(ch => index.includes(`id="ch-${ch}"`)) && !index.includes('stable'), 'verify link and channel switch kept');
 });
 
-// GitHub's heading anchor: lower case, punctuation dropped (full-width too), spaces to hyphens.
 const githubSlug = heading => heading.trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, '').replace(/ /g, '-');
 
 test('「三种用法」 (owner 12-05): three mode cards, each with 「怎么开始」 links to a page anchor or a real doc heading', () => {
@@ -333,7 +326,6 @@ test('「三种用法」 (owner 12-05): three mode cards, each with 「怎么开
   ]);
   for (const [label, href] of links.flat()) {
     if (href.startsWith('#')) { assert.ok(index.includes(`id="${href.slice(1)}"`), `${label}: ${href} on the page`); continue; }
-    // The link must name a doc of this repository and one of its headings.
     assert.ok(href.startsWith(`${DOCS}/`), href);
     const [path, anchor] = href.slice(DOCS.length + 1).split('#');
     const doc = readFileSync(new URL(`../../../docs/${path}`, import.meta.url), 'utf8');
@@ -351,8 +343,6 @@ test('no page says 工作站, 客户端, 宿主机 or Cell (the app pages\' bann
   rmSync(dir, { recursive: true });
 });
 
-// Step width in Chinese characters: CJK counts 1, ASCII letters/digits ½; spaces, punctuation, arrows
-// and <code> spans (commands, file names) do not count.
 const stepWidth = html => {
   let w = 0;
   for (const ch of html.replace(/<code[^>]*>[\s\S]*?<\/code>/g, '').replace(/<[^>]+>/g, '').replace(/&[a-z]+;|&#\d+;/g, '')) {
@@ -385,7 +375,6 @@ test('procedures are numbered steps, notes are one short line, facts are a key/v
     assert.ok(!/<ul\b/.test(card), `${id}: no bullet prose`);
   }
   const text = lists => lists.flat().map(plain).join('|');
-  // The curl install, then the first open of a browser download (ad-hoc only).
   assert.equal(steps.mac.length, 2);
   assert.ok(text([steps.mac[0]]).includes('sha256') && text([steps.mac[0]]).includes('「应用程序」') && text([steps.mac[0]]).includes('断网'));
   assert.ok(text([steps.mac[1]]).includes('按住Control点按') && cards.mac.includes('系统设置 → 隐私与安全性 → 「仍要打开」'));
@@ -393,7 +382,6 @@ test('procedures are numbered steps, notes are one short line, facts are a key/v
   assert.equal(steps.android[0].length, 6);
   assert.ok(cards.android.includes('<li>在主机「设置 → 对外访问 → 手机」点「添加手机」</li>') && cards.android.includes('「安装未知应用」'));
   assert.ok(cards.android.includes('<p class="note">debug 签名：正式签名版需先卸载此版再装</p>'));
-  // The labels are the host page's (SettingsRemote, SettingsDevices, PairLanding, InstallGuide).
   assert.deepEqual(steps.iphone, [[
     '主机开启「设置 → 主机 → 对外访问」',
     'iPhone 装 Tailscale，登录同一 tailnet',
@@ -472,7 +460,6 @@ test('download section is client downloads only: five platform cards, Windows �
       assert.ok(body.includes('桌面应用'), `${id}: desktop app`);
     }
     assert.ok(cards.find(c => c.id === 'linux').body.includes('Linux 版尚未发布'), 'no Linux client envelope: not released yet');
-    // Remote hosts are not a client download: one hint line under the grid, nothing else.
     for (const banned of ['远程主机</h4>', '新建 Docker 主机', '添加远程主机', '连接已有主机', 'Docker', 'root SSH', 'Compose', '~/polyforge/data', '~/polyforge/workspace', 'install-linux']) {
       assert.ok(!download.includes(banned), `download section mentions ${banned}`);
     }
@@ -498,7 +485,6 @@ test('Android 「主机需 … 或更新」 comes from the optional minHost of t
   const other = run({}, { android: { minHost: '0.3.0-dev.29' } });
   assert.ok(cardOf(readFileSync(join(other.dir, 'out', 'index.html'), 'utf8')).includes('<dt>主机</dt><dd>需 0.3.0-dev.29 或更新</dd>'));
   rmSync(other.dir, { recursive: true });
-  // An older envelope has no minHost.
   const without = run({}, { android: {} });
   const plainCard = cardOf(readFileSync(join(without.dir, 'out', 'index.html'), 'utf8'));
   assert.ok(!plainCard.includes('<dt>主机</dt>') && !plainCard.includes('主机需') && !plainCard.includes('主机要求'));
@@ -528,7 +514,6 @@ test('Mac DMG (owner 12-03): the DMG is the main download, the zip one link away
   assert.ok(facts.固定地址.startsWith(`<code>${dl}/latest.dmg</code>`) && facts['zip 地址'].startsWith(`<code>${dl}/latest</code>`));
   assert.equal(facts.sha256, `<code id="sha-mac-dmg">${dmg.sha256}</code> <button type="button" class="copy" data-copy="sha-mac-dmg" aria-live="polite">复制</button>`);
   assert.equal(facts['zip sha256'], `<code id="sha-mac">${mac.sha256}</code> <button type="button" class="copy" data-copy="sha-mac" aria-live="polite">复制</button>`);
-  // install-mac.sh and the in-app update keep the zip.
   assert.ok(readFileSync(join(dir, 'out', 'install-mac.sh'), 'utf8').includes(`PF_FILE='${mac.file}'`));
   const verify = readFileSync(join(dir, 'out', 'verify/index.html'), 'utf8');
   assert.ok(verify.includes(`<a href="${dl}/${dmg.file}">${dmg.file}</a>`) && verify.includes(`${dmg.size} 字节`) && verify.includes(`<code class="fp">${dmg.sha256}</code>`));
@@ -544,7 +529,6 @@ test('Mac DMG (owner 12-03): the DMG is the main download, the zip one link away
     { ...dmg, sha256: 'D3'.repeat(32) }, { ...dmg, extra: 1 }]) rejects(/payload: bad dmg/, { dmg: bad });
 });
 
-// Read from the brand master so that the page's accent, the favicon and the app icon cannot drift apart.
 test('accent blue is the app icon blue; accent text and buttons keep AA contrast (owner 12-04)', () => {
   const fill = svg => svg.match(/<rect\b[^>]*\bfill="(#[0-9a-f]{6})"/i)[1].toLowerCase();
   const icon = fill(readFileSync(new URL('../../brand/icon-master.svg', import.meta.url), 'utf8'));

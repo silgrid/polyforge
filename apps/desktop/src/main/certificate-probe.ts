@@ -3,7 +3,6 @@ import { isIP } from 'node:net';
 import { X509Certificate } from 'node:crypto';
 import { certExpiryMonth } from '../shared/cert-expiry.ts';
 
-/** One TLS handshake, unverified and without an HTTP request: the user compares the fingerprint before the PEM is pinned. */
 export async function probeServerCertificate(origin: string, timeoutMs = 5000): Promise<{
   pem: string; fingerprint256: string; validTo?: string;
 } | undefined> {

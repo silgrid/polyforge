@@ -13,7 +13,6 @@ test('the login item is macOS\'s own: read and written through Electron on the M
   writeLoginItem(app, false, 'linux');
   assert.deepEqual(written, [true]);
   assert.equal(readLoginItem(app, 'linux'), undefined);
-  // Electron off the Mac has neither call; one that throws reads as none.
   assert.equal(readLoginItem({}, 'darwin'), undefined);
   writeLoginItem({}, true, 'darwin');
   assert.equal(readLoginItem({ getLoginItemSettings: () => { throw new Error('no'); } }, 'darwin'), undefined);

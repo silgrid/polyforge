@@ -1,5 +1,4 @@
 // carries: apps/desktop/scripts/client-identity.mjs, apps/desktop/scripts/package-mac.mjs,
-// apps/desktop/scripts/package-linux.mjs, tools/dev-build.sh
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -9,7 +8,6 @@ const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url),
 
 test('the channel package keeps its appId, productName and Electron userData directory', () => {
   assert.deepEqual([pkg.build.appId, pkg.build.productName], ['dev.polyforge.client', 'Polyforge']);
-  // Electron derives app.name, and with it userData, from a top-level productName before name: there must be none.
   assert.equal(pkg.name, 'polyforge-client');
   assert.equal('productName' in pkg, false);
   assert.equal(isDevClient({}), false);

@@ -1,6 +1,3 @@
-// A passing test's pictures are for a reader: nothing asserts on them, so they are taken only with CLIENT_SHOTS=1. A shot
-// the test reads (no path), one into a directory a spec's own *_SHOTS variable names, and Playwright's own of a failure are
-// taken always.
 import { basename } from 'node:path';
 import { chromium, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
@@ -14,7 +11,7 @@ function skipOn(target: Page | Locator) {
   };
 }
 
-/** Playwright exports no page class: it is reached through the first page of the worker's browser, and all pages share it. */
+/** Playwright exports no page class: it is reached through a page, and all pages share it. */
 export function skipPassingShots() {
   const launch = chromium.launch.bind(chromium);
   let reached = false;

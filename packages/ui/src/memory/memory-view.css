@@ -15,7 +15,6 @@
 .memory-content h1:focus { outline: 0; }
 .memory-columns {
   display: grid;
-  /* list-filters.css has the width, so the list is as wide as the work items'. */
   grid-template: 30px auto / var(--list-columns);
   align-items: start;
   gap: 16px 14px;
@@ -65,8 +64,6 @@
 .memory-note p, .memory-detail-empty { color: var(--muted); font-size: calc(13px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
 .memory-detail .memory-note { padding-inline: 0; }
 
-/* Two columns: the heading, the search and the scope stay put; the list and the detail each scroll on their own, only as
-   tall as their content up to the columns' height. One column (below) scrolls the page as a whole. */
 @media (min-width: 721px) {
   @container (min-width: 521px) {
     .memory-content { display: flex; flex-direction: column; height: 100%; }
@@ -96,14 +93,11 @@
   .memory-text { margin-top: 6px; }
 }
 
-/* The phone app in one column: a picked memory's detail takes the list's place until 返回列表, which the back gesture
-   presses (mobile-shell.ts). A browser keeps the two stacked. */
 .memory-detail-back { display: none; }
 @media (max-width: 720px) {
   :root[data-shell] .memory-detail-back { display: inline-flex; }
   :root[data-shell] .memory-columns:has(> .memory-detail[data-picked]) > :is(.memory-filters, .memory-list),
   :root[data-shell] .memory-columns:not(:has(> .memory-detail[data-picked])) > .memory-detail { display: none; }
-  /* The first memory, current before a pick, is not marked in a list shown alone. */
   :root[data-shell] .memory-columns:not(:has(> .memory-detail[data-picked])) .memory-row[aria-current]:not(:hover) {
     background: transparent; }
   :root[data-shell] .memory-columns:not(:has(> .memory-detail[data-picked])) .memory-row[aria-current] strong { color: inherit; }

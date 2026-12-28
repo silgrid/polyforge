@@ -12,14 +12,8 @@ const modelIdPattern = /^[a-zA-Z0-9][a-zA-Z0-9._:/@-]{0,159}$/;
 export type ProbeState = { status: 'idle' } | { status: 'loading' } | { status: 'done'; models: readonly PickerModel[] }
   | { status: 'failed'; reason: string };
 
-/**
- * A row of the list. It reads as its name (else its ID), then `detail` (else the ID, when the name differs): a gateway's
- * own model ID is worth showing, a chain candidate's `pi:polyforge-<uuid>/…` is not, so the default chain passes the connection's
- * name as `detail` and its ID shows nowhere (the search still matches it).
- */
 export type PickerModel = GatewayModel & { detail?: string };
 
-/** Absent fields keep Pi's default. */
 export function pickOf(id: string, models: readonly GatewayModel[] = []): ConnectionModelPick {
   const listed = models.find(model => model.id === id);
   return { id, ...(listed?.contextTokens ? { contextTokens: listed.contextTokens } : {}),
@@ -30,22 +24,14 @@ export function contextText(tokens: number) {
   return tokens >= 1_000_000 ? `${+(tokens / 1_000_000).toFixed(1)}M` : tokens >= 1000 ? `${Math.round(tokens / 1000)}K` : String(tokens);
 }
 
-/**
- * Models picked from a gateway's list (Pi connections): searchable, any number checked. A model already picked shows
- * checked; unchecking it drops it. Without a list (not read, or the gateway refused) a model ID is typed by hand.
- * Enter in the search or the ID field stays here: it does not save the surrounding group. `typed` false: no ID is typed
- * by hand, the list is the only choice (the host default chain picks from the host's configured models).
- */
 export function ModelPicker({ label, state, selected, onToggle, onProbe, probeDisabled, disabled, phase = 'idle', error, typed = true }: {
   label: string;
   state: ProbeState;
   selected: readonly string[];
   onToggle: (id: string, checked: boolean) => void;
-  /** Absent when the caller reads it by itself. */
   onProbe?: () => void;
   probeDisabled?: boolean;
   disabled?: boolean;
-  /** For a picker that saves each change (a saved connection's models). */
   phase?: InlinePhase;
   error?: string;
   typed?: boolean;
@@ -56,7 +42,6 @@ export function ModelPicker({ label, state, selected, onToggle, onProbe, probeDi
   const shownQuery = useDeferredValue(query.trim().toLowerCase());
   const listed = state.status === 'done' ? state.models : [];
   const known = new Set(listed.map(model => model.id));
-  // Picked models the list does not have (typed by hand, or gone from the gateway) stay listed first, so they can be dropped.
   const rows: PickerModel[] = [...selected.filter(id => !known.has(id)).map(id => ({ id })), ...listed];
   const shown = shownQuery ? rows.filter(model => [model.id, model.name, model.detail]
     .some(text => text?.toLowerCase().includes(shownQuery))) : rows;
@@ -92,7 +77,7 @@ export function ModelPicker({ label, state, selected, onToggle, onProbe, probeDi
       <span className="pf-settings-muted pf-model-picker-count" aria-live="polite">
         已选 {selected.length}{state.status === 'done' ? ` · 共 ${listed.length} 个` : ''}</span>
       <InlineStatus phase={phase} />
-      {/* Not disabled while reading: a focused button that turns disabled drops the focus, and an add form takes that as leaving. */}
+      {/* Not disabled while reading: a focused button that turns disabled drops the focus, which closes an add form. */}
       {onProbe && <Button size="small" icon={<Icon name="refresh" />} disabled={probeDisabled} aria-disabled={state.status === 'loading' || undefined}
         onClick={() => { if (state.status !== 'loading') onProbe(); }}>
         {state.status === 'loading' ? '正在读取…' : state.status === 'idle' ? '读取模型列表' : '重新读取'}</Button>}

@@ -1,7 +1,3 @@
-// 「版本与升级」 on a shared AIHub's details page. A login is saved by AIHub address in the Mac app. 「升级…」 always drills first
-// (read only on the server); deploy.sh rolls back by itself when the new version fails, so there is no rollback button.
-// Both runs are detached on the server (main/aihub-upgrade.ts): closing the dialog, Settings or the app leaves them going,
-// and 「检查」 finds them again.
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { compareReleaseVersions, parseReleasePayloadVersion } from '@polyforge/contract';
 import { aihubAddress, planPrune } from '../../shared/aihub-upgrade.ts';
@@ -25,7 +21,6 @@ const bare = (version: string) => version.replace(/^v/, '');
 const atLeast = (version: string, latest: string) => version === latest ||
   Boolean(parseReleasePayloadVersion(version) && parseReleasePayloadVersion(latest)) && compareReleaseVersions(version, latest) >= 0;
 
-/** Read when the page opens, then followed through onAihubUpgrade. */
 function useAihubJob(bridge: RemoteInstall, aihub: string) {
   const [job, setJob] = useState<AihubUpgradeJob | null>(null);
   const [refusal, setRefusal] = useState<SshFailure>();
@@ -39,7 +34,6 @@ function useAihubJob(bridge: RemoteInstall, aihub: string) {
     setRefusal(undefined);
     const started = await settleRemote(() => bridge.startAihubUpgrade(aihub, input));
     if (!started.ok) return setRefusal(started);
-    // A notice may have brought a newer snapshot already.
     setJob(current => current && current.started === started.job.started && (current.result || current.lines.length >= started.job.lines.length)
       ? current : started.job);
   }, [bridge, aihub]);
@@ -51,7 +45,6 @@ function useAihubJob(bridge: RemoteInstall, aihub: string) {
 }
 type AihubJob = ReturnType<typeof useAihubJob>;
 
-/** Only in the Mac app and when the AIHub's key is an admin's (`admin`). */
 export function AihubVersionSection({ server, admin }: { server?: string; admin: boolean }) {
   const bridge = useMemo(remoteInstallBridge, []);
   const aihub = aihubAddress(server);
@@ -65,7 +58,6 @@ function AihubVersion({ bridge, aihub }: { bridge: RemoteInstall; aihub: string 
   const [checking, setChecking] = useState(false);
   const [check, setCheck] = useState<AihubCheck>();
   const [checkError, setCheckError] = useState<SshFailure>();
-  // 'follow': opened to show a job (「查看进度」); 'new' starts a drill by itself.
   const [upgrading, setUpgrading] = useState<'new' | 'follow'>();
   const job = useAihubJob(bridge, aihub);
 
@@ -98,7 +90,6 @@ function AihubVersion({ bridge, aihub }: { bridge: RemoteInstall; aihub: string 
   const containers = check?.containers ?? [];
   const latest = check?.latest?.version;
   const now = containers.length === 1 ? containers[0].version : undefined;
-  // Forward only: a container already at or past the channel's newest (another channel's) is not offered a downgrade.
   const newer = latest && containers.length > 0 && containers.some(item => !atLeast(bare(item.version), latest));
   const found = !current && check?.run?.state === 'running' ? check.run : undefined;
   return <SettingsSection title={copy.row.title} className="pf-settings-aihub-upgrade">
@@ -129,7 +120,6 @@ function AihubVersion({ bridge, aihub }: { bridge: RemoteInstall; aihub: string 
   </SettingsSection>;
 }
 
-/** The AIHub's saved login, else a host's saved login for the same server, else root@<its host>:22. */
 function useSshDefaults(bridge: RemoteInstall, aihub: string, saved?: SshTarget) {
   const [defaults, setDefaults] = useState<{ target: SshTarget; prefilled: boolean } | undefined>(saved && { target: saved, prefilled: false });
   useEffect(() => {
@@ -163,10 +153,8 @@ function SshTargetDialog({ bridge, aihub, saved, onSaved, onClose }: {
   </Dialog>;
 }
 
-/** Closing leaves the job going; closing an outcome dismisses it. */
 function UpgradeDialog({ version, containers, job, drill, onClose }: {
   version: string; containers: readonly AihubContainer[]; job: AihubJob;
-  /** Opened by 「升级…」: the drill starts by itself unless a container is to be picked first. */
   drill: boolean; onClose(): void;
 }) {
   const ids = useId();

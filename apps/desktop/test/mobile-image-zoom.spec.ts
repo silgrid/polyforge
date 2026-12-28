@@ -1,7 +1,4 @@
 // carries: packages/ui/src/kit/ImageZoom.tsx, packages/ui/src/kit/image-zoom.ts, packages/ui/src/kit/image-zoom.css, packages/ui/src/kit/SafeSessionMarkdown.tsx, packages/ui/src/kit/mobile-shell.ts, packages/ui/src/kit/save-file.ts
-// Real touches: Chromium's touch events through CDP, which the page reads as pointer events. The app opens no window of
-// the image's own, so 「打开原图」 stays out; 「保存」 hands the image to the app's saveFile and shows only where the app offers
-// it. PF_IMGZOOM_SHOTS names a directory for review pictures.
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -20,7 +17,6 @@ async function shoot(page: Page, name: string) {
   await page.screenshot({ path: join(shots, `${name}-${page.viewportSize()!.width}.png`) });
 }
 
-/** `points` held down; none lifts them all. */
 function fingers(cdp: CDPSession) {
   return (type: 'touchStart' | 'touchMove' | 'touchEnd', points: Point[]) =>
     cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map((point, id) => ({ ...point, id })) });
@@ -56,7 +52,6 @@ test('in the Android app a reply\'s image opens on a tap; double tap, one finger
     expect(fit.height).toBeCloseTo((viewport.width - 32) * 1000 / 1600, 0);
     const close = dialog.getByRole('button', { name: '关闭', exact: true });
     expect((await close.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    // This app has no saveFile: nothing to save with, nor a window for the original.
     for (const name of ['保存', '下载', '打开原图']) await expect(dialog.getByRole('button', { name, exact: true })).toHaveCount(0);
     await shoot(page, 'mobile-open');
 

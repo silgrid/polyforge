@@ -1,6 +1,4 @@
 // carries: apps/desktop/src/renderer/ConnectionBar.tsx, apps/desktop/src/renderer/connection-bar.css, apps/desktop/src/renderer/connection-bar-state.ts, packages/ui/src/kit/connection-status.ts, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/useThreadScroll.ts, packages/ui/src/session/live/*, packages/ui/src/session/composer-state.ts, packages/ui/src/session/reading-position.ts, packages/ui/src/session/session-panel-props.ts, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, apps/desktop/src/renderer/main.tsx
-// A drop that recovers within 2 s shows nothing. Only the bar at the top of the page speaks of the network; the session
-// area never does.
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { fakeMacApp } from './fake-bridges.ts';
@@ -10,17 +8,13 @@ import { emit, open } from './session-quiet.ts';
 const shots = process.env.CONN_BAR_SHOTS;
 const barText = '网络断开，正在重连…';
 const bar = (page: Page) => page.locator('.connection-bar');
-/** What any other place would say of a lost connection. */
 const oldNotices = /连接已断开/;
-// A name that is not loopback (Chromium maps it to the fixture's port): only there does the system going offline
-// concern the host; a page on 127.0.0.1 (the Mac app's local host) reaches it without a network.
 const remoteName = 'conn-bar.test';
 const port = Number(process.env.CLIENT_FIXTURE_PORT || 31866);
 
 test.use({ viewport: { width: 1280, height: 800 }, launchOptions: { args: [`--host-resolver-rules=MAP ${remoteName} 127.0.0.1`] } });
 test.beforeEach(async ({ page, request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
-  // When the bar first appeared (page clock), however briefly.
   await page.addInitScript(() => {
     const seen = window as Window & { __pfBarSeen?: number };
     new MutationObserver(() => {
@@ -30,8 +24,6 @@ test.beforeEach(async ({ page, request }) => {
 });
 
 async function runningSession(page: Page, origin = '') {
-  // The login is the form's: only the browser knows this name (--host-resolver-rules), a request from the test does
-  // not.
   await page.goto(`${origin}/`);
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
   await page.getByLabel('主机密钥').fill('fixture-secret');
@@ -49,7 +41,6 @@ async function startRun(page: Page) {
 }
 
 const now = (page: Page) => page.evaluate(() => performance.now());
-/** While a session is lost, each of its tries starts with one status read. */
 async function leases(request: APIRequestContext) {
   const trace = await (await request.get('/__fixture/trace')).json() as { pathname: string }[];
   return trace.filter(entry => entry.pathname.endsWith('/lease')).length;
@@ -65,7 +56,6 @@ const firstSeen = (page: Page) => page.evaluate(() => (window as Window & { __pf
 
 test('a dropped stream that is back within 2 s shows no bar and no notice in the session', async ({ page, request }) => {
   await runningSession(page);
-  // One refused watch: the session is back on its second try, about a second later.
   await request.post('/__fixture/drop', { data: { id: 'seed-pi', failures: 1, missedText: '断线期间完成的消息' } });
   await expect(page.getByText('断线期间完成的消息', { exact: true })).toHaveCount(1);
   await expect(page.getByText(/实时事件已连接/)).toBeAttached();
@@ -98,7 +88,6 @@ test('a long drop shows the one bar at the top after 2 s; 「立即重试」 bri
   await expect(bar(page).getByText(/条消息待发送/)).toHaveCount(0);
   if (shots) await page.screenshot({ path: `${shots}/after-desktop-1280-down.png` });
 
-  // After its fourth try the pane leaves 8 s until the next: the one the click makes is the click's.
   await expect.poll(() => leases(request), { timeout: 15_000 }).toBeGreaterThanOrEqual(before + 4);
   await retryNow(page, request);
   await expect.poll(() => page.evaluate(() => (window as Window & { __reported?: boolean[] }).__reported)).toContain(false);
@@ -112,7 +101,6 @@ test('a long drop shows the one bar at the top after 2 s; 「立即重试」 bri
 test('「立即重试」 can be pressed while a run\'s details are open', async ({ page, request }) => {
   await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { failures: [], cards: [{ key: 'task:default:task_open', taskId: 'task_open',
     profile: 'default', workspace: '/fixture/work', project: 'polyforge', goal: '打开的任务', status: 'running', group: 'running' }] } }));
-  // The details lie over the whole bar at this width, the panel beside them open from the start.
   await page.setViewportSize({ width: 1440, height: 900 });
   await runningSession(page);
   await page.getByRole('complementary', { name: '运行态', exact: true }).getByRole('button', { name: /^任务 task_open/ }).click();
@@ -124,8 +112,7 @@ test('「立即重试」 can be pressed while a run\'s details are open', async 
 
 test('the system going offline shows the bar; coming back online reconnects without a click', async ({ page, context, request }) => {
   await runningSession(page, `http://${remoteName}:${port}`);
-  // The browser's own events, dispatched by hand: the suite's network namespace has only loopback, so navigator.onLine
-  // is false from the start and setOffline fires neither event.
+  // Dispatched by hand: with only loopback navigator.onLine is false from the start and setOffline fires no event.
   const system = (type: 'offline' | 'online') => page.evaluate(name => { window.dispatchEvent(new Event(name)); }, type);
   await context.setOffline(true);
   await system('offline');
@@ -201,7 +188,6 @@ for (const [how, { answer, lose, giveBack }] of Object.entries(lost)) {
     await page.clock.install();
     await runningSession(page);
     await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
-    // A try is over with its last answer; the pane sets its next one right after.
     let answers = 0;
     page.on('response', done => { if (new URL(done.url()).pathname.endsWith(answer)) answers++; });
     const pass = async (ms: number) => {
@@ -215,7 +201,6 @@ for (const [how, { answer, lose, giveBack }] of Object.entries(lost)) {
     expect((await lose(request)).ok()).toBe(true);
     await page.waitForTimeout(500);
     for (let n = 0; n < 8; n++) await pass(10_500);
-    // In small steps, so that the pane's 10 s count from the try's end, not from somewhere in a long step.
     let tries = await leases(request);
     while (await leases(request) === tries) {
       await page.clock.runFor(500);
@@ -241,7 +226,6 @@ for (const [how, { answer, lose, giveBack }] of Object.entries(lost)) {
   });
 }
 
-/** In 8 s the pane tries 3 to 6 times, and the bar never says it is back. */
 async function triedSlowly(page: Page, request: APIRequestContext, lose: () => Promise<unknown>) {
   await page.evaluate(() => {
     const seen: string[] = [];

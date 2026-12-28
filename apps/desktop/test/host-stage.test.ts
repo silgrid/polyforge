@@ -3,7 +3,6 @@ import { test } from 'node:test';
 import type { BaseWindow, Rectangle, WebContentsView } from 'electron';
 import { createStage } from '../src/main/host-stage.ts';
 
-// Stand-ins for a BaseWindow, its root View and WebContentsViews: they keep what Electron keeps and log each call.
 type Log = string[];
 
 class FakeView {
@@ -107,13 +106,11 @@ test('show puts the page on top and focuses it before any other page is detached
   fake.log.length = 0;
   stage.show(asView(b));
   assert.deepEqual(fake.log, ['bounds b', 'add b', 'visible b', 'focus b', 'remove a']);
-  // c still loads under b; a is detached but its page is not closed.
   assert.deepEqual(names(fake.children), ['c', 'b']);
   assert.equal(a.webContents.isDestroyed(), false);
   stage.show(asView(a));
   assert.deepEqual(names(fake.children), ['c', 'a']);
   assert.deepEqual([a.visible, c.visible], [true, false]);
-  // c's load ended.
   stage.show(asView(c));
   assert.deepEqual(names(fake.children), ['c']);
   assert.equal(c.visible, true);
@@ -150,13 +147,11 @@ test('close detaches the page first, then closes it; a detached page or a destro
   stage.close(asView(b));
   assert.deepEqual(fake.log, ['remove b', 'close b']);
   assert.deepEqual(fake.children, []);
-  // a is detached: nothing to remove, its page closes.
   fake.log.length = 0;
   stage.close(asView(a));
   assert.deepEqual(fake.log, ['close a']);
   stage.close(asView(a));
   assert.deepEqual(fake.log, ['close a']);
-  // The window closed: no View call, the page still closes.
   stage.stage(asView(c));
   fake.destroy();
   fake.log.length = 0;
@@ -197,7 +192,6 @@ test('on a Mac the shown window has the under-window material, and only a page t
   assert.deepEqual(pages(), ['#f7f7f8', '#f7f7f8', '#f7f7f8']);
   stage.glassRail(asView(a));
   assert.deepEqual(pages(), ['#f7f7f8', clear, '#f7f7f8']);
-  // The window and the page with the glass sidebar stay transparent in another theme.
   stage.setBackground('#1e1e20');
   assert.deepEqual(pages(), ['#1e1e20', clear, '#1e1e20']);
   assert.deepEqual([fake.window.material, fake.window.background], ['under-window', clear]);
@@ -209,7 +203,6 @@ test('on a Mac the shown window has the under-window material, and only a page t
 test('a hidden or minimized Mac window is opaque without the material, in the theme of that moment, until it is back', () => {
   const fake = fakeWindow();
   const stage = stageOf(fake, 'darwin');
-  // Made hidden.
   assert.deepEqual([fake.window.material, fake.window.background], [null, '#f7f7f8']);
   for (const [away, back] of [['minimize', 'restore'], ['hide', 'show']] as const) {
     fake.turn(back);

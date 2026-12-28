@@ -1,6 +1,4 @@
 // carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/useThreadScroll.ts, packages/ui/src/session/live/*, packages/ui/src/session/composer-state.ts, packages/ui/src/session/reading-position.ts, packages/ui/src/session/session-panel-props.ts, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/pending-send.ts, packages/ui/src/session/session-view.css, packages/ui/src/session/send-queue.ts
-// The message stands under the conversation with 正在发送… until the host takes it, and shows once even where the history
-// holds it before the page's stream does.
 import { expect, test } from '@playwright/test';
 import { openComposerSession } from './composer-layout.ts';
 import { signIn } from './page-fixture.ts';
@@ -9,7 +7,6 @@ test.describe.configure({ timeout: 60_000 });
 
 test('on a phone the sent message shows at once with 正在发送… under it, and once after the echo', async ({ page, request }) => {
   await openComposerSession(page, request);
-  // The prompt is held, as a slow link or a cold runtime holds it.
   const { promise: held, resolve: release } = Promise.withResolvers<void>();
   await page.route(/\/api\/agent\/seed-pi$/, async route => {
     if (route.request().postDataJSON()?.type === 'prompt') await held;
@@ -49,7 +46,6 @@ test('on a phone a message refused by Claude\'s own turn waits in view and goes 
   const composer = page.getByRole('textbox', { name: '消息', exact: true });
   const state = page.locator('.session-state');
   const release = async () => expect((await request.post('/__fixture/release', { data: { id: 'seed-claude' } })).ok()).toBe(true);
-  // A turn of the user's opens the session's watch; Claude's own turn starts after it (background work woke it).
   await composer.fill('先跑一轮');
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(state).toHaveText('运行中');
@@ -61,7 +57,6 @@ test('on a phone a message refused by Claude\'s own turn waits in view and goes 
   await composer.fill('手机上插的话');
   await page.getByRole('button', { name: '引导', exact: true }).click();
   const sent = page.getByRole('region', { name: '待发送', exact: true }).getByRole('listitem').filter({ hasText: '手机上插的话' });
-  // Waiting for the turn's end is no failure: no words, its 编辑 and 撤销 in view.
   await expect(sent).toHaveAttribute('data-state', 'held');
   await expect(sent.getByRole('status')).toHaveCount(0);
   const width = page.viewportSize()!.width;
@@ -95,7 +90,6 @@ test('on a phone a sent message the history holds before the stream does shows o
   await page.getByRole('textbox', { name: '消息', exact: true }).fill('手机上只显示一次');
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(page.locator('.session-state')).toHaveText('运行中');
-  // The held echo goes, then a delta: once the delta shows, the page has handled the echo.
   expect((await request.post('/__fixture/lag-flush', { data: { id: 'seed-claude' } })).ok()).toBe(true);
   expect((await request.post('/__fixture/emit', { data: { id: 'seed-claude',
     event: { type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: '已接上' } } } })).ok()).toBe(true);
@@ -122,14 +116,12 @@ test('on a phone the send queue stays in view above the composer, rows inside th
   await composer.fill('先跑一轮');
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(page.locator('.session-state')).toHaveText('运行中');
-  // Claude takes steers into its queue and echoes each only when it starts on it.
   await page.route(/\/api\/agent\/seed-claude$/, route => route.request().postDataJSON()?.streamingBehavior
     ? route.fulfill({ json: { success: true, data: null } }) : route.fallback());
   for (const text of ['第一条引导', '第二条引导', '第三条引导', '第四条引导', '第五条引导', '第六条引导']) {
     await composer.fill(text);
     await page.getByRole('button', { name: '引导', exact: true }).click();
   }
-  // Claude has no follow-up queue: the page keeps this one for the turn's end.
   await composer.fill('结束后再说');
   await page.getByRole('button', { name: '排队', exact: true }).click();
   const queue = page.getByRole('region', { name: '待发送', exact: true });

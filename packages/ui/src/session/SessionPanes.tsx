@@ -16,18 +16,12 @@ type Props = {
   layout: PaneLayout;
   dispatch: Dispatch<PaneAction>;
   connected: boolean;
-  /**
-   * `single`: the selected pane alone, with a menu to switch; `phone`: without the panes' controls either. A split the
-   * host saved stays as it is for the desktop.
-   */
   view: 'split' | 'single' | 'phone';
-  /** Desktop splits that cannot keep every pane this wide scroll sideways. */
   minPaneWidth: number;
   icon: PaneIcon;
   activity: (id: string) => SessionActivity | undefined;
   renderContent: (pane: Pane, session?: Session) => ReactNode;
   onOpen: (session: Session, pane: number) => void;
-  /** Absent while no session can be opened. */
   onAdd?: (pane: number) => void;
 };
 
@@ -62,7 +56,6 @@ function ConversationPane({ pane, panes, layout, dispatch, connected, view, icon
   const content = `session-content-${pane.id}`;
   const tabId = (index: number) => `session-tab-${pane.id}-${index}`;
   const select = () => dispatch({ type: 'select', pane: pane.id });
-  // A 网页 tab or a page tab is shown by the pane itself; a session's by the page (onOpen).
   const show = (row: Tab) => isSessionTab(row) ? onOpen(row, pane.id) : dispatch({ type: 'open', row, pane: pane.id });
 
   useLayoutEffect(() => {
@@ -169,8 +162,7 @@ function ConversationPane({ pane, panes, layout, dispatch, connected, view, icon
     <div id={content} className="pane-content" role={active ? 'tabpanel' : undefined}
       aria-labelledby={active ? tabId(pane.tabs.indexOf(active)) : undefined}>
       {(!active || isSessionTab(active)) && renderContent(pane, activeSession)}
-      {/* Every 网页 tab of the pane stays mounted, hidden behind another tab, so its page is not reloaded; by id, as an
-          iframe loads anew when the tabs' order moves it in the page. */}
+      {/* By id: an iframe loads anew when the tabs' order moves it in the page. */}
       {pane.tabs.filter(isWebTab).sort((a, b) => a.id < b.id ? -1 : 1).map(row => <WebTabView key={row.id} tab={row} active={row.id === pane.active} dispatch={dispatch} />)}
     </div>
   </section>;
@@ -178,8 +170,6 @@ function ConversationPane({ pane, panes, layout, dispatch, connected, view, icon
 
 function PaneDivider({ node, length, origin, dispatch }: { node: Split; length: number; origin: number; dispatch: Dispatch<PaneAction> }) {
   const drag = useRef<{ pointer: number; offset: number }>(undefined);
-  // It must be unmarked too when the divider goes mid-drag (the window narrowed to one pane): this element does not
-  // hear the lost capture then.
   const marked = useRef<HTMLElement | null>(null);
   const unmark = () => {
     marked.current?.removeAttribute('data-resizing');
@@ -198,8 +188,7 @@ function PaneDivider({ node, length, origin, dispatch }: { node: Split; length: 
       drag.current = { pointer: event.pointerId, offset: (columns ? event.clientX : event.clientY) - start };
       event.currentTarget.focus({ preventScroll: true });
       event.currentTarget.setPointerCapture(event.pointerId);
-      // The whole workspace takes the drag's cursor (session-panes.css): marked here, not found by :has(), whose check would
-      // re-style every element of the panes at each change of a streaming reply.
+      // Marked here, not found by :has(), which would re-style every pane at each streamed change.
       marked.current = event.currentTarget.closest<HTMLElement>('.pane-workspace');
       marked.current?.setAttribute('data-resizing', node.axis);
       event.preventDefault();
@@ -246,7 +235,6 @@ export function SessionPanes(props: Props) {
   const items = single ? panes.map(node => ({ node, rect: undefined })) : placePanes(layout.tree, width, height, minPaneWidth);
 
   useLayoutEffect(() => {
-    // One pane fills the viewport by its styles: its size is measured from the moment there are more.
     const el = viewport.current;
     if (!el || single) return;
     const measure = () => {
@@ -271,7 +259,6 @@ export function SessionPanes(props: Props) {
   };
 
   useLayoutEffect(() => {
-    // Keep its controls under the pointer until the click finishes.
     if (revealed.current.revision !== layout.reveal || revealed.current.view !== view) {
       revealed.current = { revision: layout.reveal, view };
       revealPane(layout.selected);

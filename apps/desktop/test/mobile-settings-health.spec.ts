@@ -3,13 +3,9 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 
-// A phone's 健康检查 shows no blocks, no 原文 and no command to copy, and never leads to a page a phone does not show (工作空间).
-// The answers are a scripted /api/host/health.
-
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const nav = (page: Page) => settings(page).getByRole('navigation', { name: '设置分类', exact: true });
 const healthPage = (page: Page) => settings(page).getByRole('region', { name: '健康检查', exact: true });
-/** A page's actions sit in the phone's head, beside its title. */
 const headAction = (page: Page, name: string) => settings(page).locator('.pf-settings-head').getByRole('button', { name, exact: true });
 const report = { checks: [
   { name: 'host prerequisites', status: 'fail', detail: 'repo ieops: gcc — exited 127 — a long line of doctor words that has to wrap on a narrow screen without overflowing it', cell: 'default',
@@ -41,7 +37,6 @@ test('健康检查 follows 此主机 in 主机\'s list; 需要处理 and 提醒 
   await expect(settings(page).locator('.pf-settings-head h2')).toHaveText('健康检查');
   await expect(settings(page).locator('.pf-settings-head small')).toHaveText('设置 › 主机');
   expect(await settings(page).locator('.pf-settings-head-actions button').evaluateAll(all => all.every(button => button.scrollWidth <= button.clientWidth))).toBe(true);
-  // Nothing wrong yet is no answer while the check runs.
   const run = { id: 'r', state: 'running', startedAt: '2026-12-05T10:00:00.000Z', elapsedMs: 12_000, disks: [], umask: '0022', doctor: { checks: report.checks.slice(-1) } };
   health.splice(0, 1, { run });
   await headAction(page, '开始检查').click();

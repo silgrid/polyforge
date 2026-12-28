@@ -21,7 +21,6 @@ import './file-view.css';
 import { connectionLost } from '../kit/host-login.ts';
 import { useAfterOutage } from '../kit/after-outage.ts';
 
-/** The host's preview cap (packages/files/src/files.ts). */
 const previewCap = '256 KB';
 
 type Loaded =
@@ -31,7 +30,6 @@ type Loaded =
   | { kind: 'oversized'; size?: number }
   | { kind: 'error'; message: string };
 
-/** A refusal the panel explains is not an error. */
 async function readFile(sessionId: string, path: string, image: boolean, signal: AbortSignal): Promise<Loaded> {
   const { ok, status, body } = await readSessionRoute(sessionId, image ? 'file-image' : 'file-preview', path, signal);
   const size = body.size as number;
@@ -43,10 +41,8 @@ async function readFile(sessionId: string, path: string, image: boolean, signal:
     version: body.version as string | undefined, writable: body.writable === true };
 }
 
-/** A new `serial` scrolls to the same line again. */
 type LineTarget = { line: number; serial: number };
 
-/** Not again on a 「刷新文件」 read. */
 function useScrollToMark(mark: RefObject<HTMLElement | null>, serial: number | undefined) {
   useLayoutEffect(() => {
     if (serial !== undefined && mark.current) scrollIntoContainer(mark.current, '.file-view-body');
@@ -77,7 +73,6 @@ function CodeBlock({ code, language, target }: { code: string; language?: CodeLa
   </>;
 }
 
-/** `line` is 1-based. */
 function lineRange(text: string, line: number): [number, number] {
   let start = 0;
   for (let index = 1; index < line; index++) start = text.indexOf('\n', start) + 1;
@@ -108,10 +103,6 @@ function ImageView({ name, mime, data, size }: { name: string; mime: string; dat
   </figure>;
 }
 
-/**
- * As the session's ```svg fences (MarkdownDiagram.tsx): sanitised, inline, in the theme's text colour; its source when
- * it cannot be shown.
- */
 function SvgFile({ name, text, size, language }: { name: string; text: string; size: number; language?: CodeLanguage }) {
   const picture = useSvgPicture(text);
   if (picture && 'failure' in picture) return <>
@@ -137,15 +128,12 @@ function MoreIcon() {
     aria-hidden="true"><path d="M3.6 8h.01M8 8h.01M12.4 8h.01" /></svg>;
 }
 
-/** `onEdit`: the text is editable; a rendered preview follows the edit. */
 function TextView({ path, text, truncated, size, mode, target, onEdit }: {
   path: string; text: string; truncated: boolean; size: number; mode: Mode; target?: LineTarget; onEdit?: (text: string) => void;
 }) {
   const kind = fileKind(path);
   const name = path.split('/').pop() ?? path;
-  // A cut-off document is shown as source: rendering half a Markdown or JSON file would mislead.
   const rendered = mode === 'preview' && !truncated;
-  // Once per text, not on each render: up to 256 KB of JSON.
   const formatted = useMemo(() => kind === 'json' && rendered ? formatJson(text) : undefined, [kind, rendered, text]);
   const language = codeLanguageForPath(path);
   if (kind === 'markdown' && rendered) return <div className="file-view-markdown"><SafeSessionMarkdown text={text} /></div>;
@@ -157,7 +145,6 @@ function TextView({ path, text, truncated, size, mode, target, onEdit }: {
     </>;
     return <CodeBlock code={formatted} language="json" />;
   }
-  // A line past what shows is said, not marked.
   const lines = lineCount(text);
   const shown = target && target.line <= lines ? target : undefined;
   const note = target && !shown && <p className="file-view-note" role="status">{truncated
@@ -167,28 +154,16 @@ function TextView({ path, text, truncated, size, mode, target, onEdit }: {
   return <>{note}<PlainText text={text} target={shown} /></>;
 }
 
-/**
- * The last read stays while a new `revision` is read. A whole text file the host may replace is edited in place
- * (file-edit.ts keeps the edit while the tab is away); any other says why it is read-only. On a phone the file is only
- * read.
- */
 export function FileView({ sessionId, path, revision, onInsert, referenceRoot, downloading = false, onDownload, target, phone }: {
   sessionId: string; path: string; revision: number; onInsert: (reference: string) => void;
-  /** 「插入草稿」 writes the absolute path below this folder (another workspace's file), not `path`. */
   referenceRoot?: string;
   downloading?: boolean; onDownload: () => void;
   target?: LineTarget;
-  /**
-   * `active` while the panel shows: a back press then steps out of the file; one a link opened (`linked`) leaves the
-   * press to the panel, back to the link.
-   */
   phone?: { back: () => void; active: boolean; linked?: boolean };
 }) {
   const kind = fileKind(path);
   const [loaded, setLoaded] = useState<Loaded>();
-  // No answer is the connection bar's to say: the read stays under way and goes again once the connection is back.
   const outage = useAfterOutage();
-  // A target line shows in the source, where the file's lines are: Markdown, JSON and SVG render otherwise.
   const [mode, setMode] = useState<Mode>(target ? 'source' : 'preview');
   useEffect(() => { if (target) setMode('source'); }, [target?.serial]);
   const [inserted, setInserted] = useState(0);
@@ -201,7 +176,6 @@ export function FileView({ sessionId, path, revision, onInsert, referenceRoot, d
     void readFile(sessionId, path, kind === 'image', controller.signal).then(
       value => {
         if (controller.signal.aborted) return;
-        // In one render with the read. An unsaved edit stays; a read-only file drops a clean one.
         const base = value.kind === 'text' ? editBase(value) : undefined;
         if (base && !('readOnly' in base)) fileEdits.load(sessionId, path, base);
         else if (!isDirty(fileEdits.get(sessionId, path))) fileEdits.discard(sessionId, path);
@@ -222,11 +196,9 @@ export function FileView({ sessionId, path, revision, onInsert, referenceRoot, d
   const labels = kind === 'json' ? ['格式化', '原文'] : ['预览', '源码'];
   const save = (overwrite = false) => void fileEdits.save(sessionId, path, { overwrite });
   const name = path.split('/').pop() ?? path;
-  // Another workspace's file is named by its absolute path (the session rule for such files).
   const reference = referenceRoot === undefined ? path : `${referenceRoot.replace(/\/$/, '')}/${path}`;
   const insert = () => {
     onInsert(`@${/[\s"\\]/.test(reference) ? JSON.stringify(reference) : reference}`);
-    // A phone's draft is behind the files page: the insert shows.
     if (phone) toast('已插入草稿。');
     else setInserted(count => count + 1);
   };
@@ -249,7 +221,6 @@ export function FileView({ sessionId, path, revision, onInsert, referenceRoot, d
         ]} />
     </header>;
   return <div className="file-view" onKeyDown={event => {
-    // Ctrl/⌘+S anywhere in the file's tab saves it (and never opens the browser's 「保存网页」).
     if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 's') {
       event.preventDefault();
       if (dirty) save();
@@ -269,7 +240,6 @@ export function FileView({ sessionId, path, revision, onInsert, referenceRoot, d
         onClick={onDownload}>下载</button>
       <button type="button" className="file-view-insert" onClick={insert}>插入草稿</button>
     </div>}
-    {/* An edit made on a wider screen (a touch screen turned) and left unsaved is never left where nobody sees it. */}
     {phone && dirty && <div className="file-view-note file-phone-unsaved" role="status">
       <span>有在更宽的屏幕上未保存的修改。</span>
       <span className="file-view-conflict-actions">

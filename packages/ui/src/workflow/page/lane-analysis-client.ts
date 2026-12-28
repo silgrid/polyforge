@@ -1,11 +1,7 @@
 import { hostJson } from '@polyforge/ui/kit/browser';
 
-// The host's /api/workflow-analyses (apps/station/src/faces/lane-analysis.ts). Every count is the station's; the page only
-// shows them.
-
 export type Usage = { input: number; cache_read: number; cache_write: number; output: number };
 export type Counted = { count: number; tickets: string[] } & Record<string, unknown>;
-/** The fields the page shows of execution's LaneStatsBlock. */
 export type StatsBlock = {
   tickets: number;
   final: { done: number; parked: number; failed: number };
@@ -28,7 +24,6 @@ export type LaneAnalysis = {
 };
 export type AnalysisRow = { id: string; version: string | null; created_at: string; state: LaneAnalysis['state']; verdict: LaneAnalysis['verdict'];
   rows: number; suggestions: number };
-/** The AIHub (Cell profile) and the project the station's task runs for. */
 export type AnalysisPlace = { profile: string; project: string };
 
 function analysisOf(value: Record<string, unknown>): LaneAnalysis {
@@ -52,7 +47,6 @@ export async function listAnalyses(place: AnalysisPlace, lane: string, signal?: 
   return (await hostJson(`/api/workflow-analyses?${placeQuery(place, { project: place.project, lane })}`, { signal })).analyses as AnalysisRow[];
 }
 
-/** Prefilled into the workflow edit session, never sent on its own. */
 export function improvementPrompt(suggestions: readonly Suggestion[]): string {
   const lines = suggestions.map((s, i) => [
     `${i + 1}. 问题：${s.problem}`,

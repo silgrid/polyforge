@@ -4,7 +4,6 @@ import { useWorkstationConnections, useWorkstationSettings } from '@polyforge/ui
 import { ToastHost } from '@polyforge/ui/kit/components';
 import '../src/renderer/style.css';
 
-// Wired as App.tsx wires it: every connection callback, and 入门 with its first step done.
 function Fixture() {
   const connections = useWorkstationConnections(location.origin, true);
   const settings = useWorkstationSettings(location.origin, true);

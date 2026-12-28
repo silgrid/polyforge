@@ -1,9 +1,6 @@
-/** `key` as the lane names it, `label` as the page does; `text`: why it is missing, or a note. */
 export type CheckItem = { key: string; label: string; text?: string };
-/** `other`: the output holds more than the check, so the command keeps its own card too. */
 export type CheckResult = { missing: CheckItem[]; present: CheckItem[]; other: boolean };
 
-// `pf` puts its error code before the first line; the harness adds a line of its own about the exit code.
 const head = /^(?:pf: DAEMON-409: )?完成检查没过，缺 (\d+) 项$/;
 const line = /^- (缺|有) ([^：]+)(?:：(.+))?$/;
 const exitLine = /^(?:Exit code \d+|Command exited with code \d+)?$/;
@@ -18,10 +15,7 @@ function label(key: string, missing: boolean): string {
   return labels[key.slice(0, at)]?.(key.slice(at + 1)) ?? key;
 }
 
-/**
- * checkDone in packages/execution writes it, missing items first. Undefined for anything else, a list cut short
- * included: that stays plain output.
- */
+/** Must match what checkDone in packages/execution writes. */
 export function parseCheck(output: string | undefined): CheckResult | undefined {
   if (!output?.includes('完成检查没过')) return;
   const lines = output.split('\n');

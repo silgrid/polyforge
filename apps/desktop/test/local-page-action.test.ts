@@ -1,6 +1,4 @@
 // carries: apps/desktop/src/main/index.ts
-// A host page's 安装/启动 of this Mac's host: the launcher takes the window, and the action runs once, only for the shown
-// host page.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
@@ -9,7 +7,6 @@ import { mainFunction, mainSource, mainStatement } from './main-source.ts';
 
 const registered = mainStatement('the localAction handler', node => node.getText(mainSource).startsWith('handlePage(CLIENT_WORKSTATIONS.localAction,'));
 
-/** The registered handler over main's own handlePage and sender check, with the window and the host stubbed. */
 function fixture(outcome: () => Promise<unknown> = async () => ({ ok: true })) {
   const log: unknown[][] = [];
   const handlers = new Map<string, (event: unknown, ...args: unknown[]) => Promise<unknown>>();

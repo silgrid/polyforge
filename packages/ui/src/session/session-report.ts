@@ -1,4 +1,3 @@
-// Whitespace is ignored when matching the answer, so a missing space or a full stop still counts.
 export const reportPrompt = `请只根据这次对话里已有的内容，总结遇到的 Polyforge 本身的问题。Polyforge 是我正在用的这个工具：它的网页、手机和 Mac 应用、主机、会话界面、工作流、工单、pf 命令和自带技能。我会把你的回答填进反馈表，公开发布。
 
 - 第一行用一句话写清是什么问题，不超过 40 个字。从第二行起写当时在做什么、看到了什么、报错原文。有几个问题就分开写，全文不超过 800 字。

@@ -22,33 +22,22 @@ const idle: Lease = { running: false, awaiting: false };
 export const emptyQueue = { steeringCount: 0, followUpCount: 0, steering: [] as string[], followUp: [] as string[] };
 
 export type SessionLink = {
-  /** A message that cannot go now stays queued. */
   flush: () => Promise<void>;
-  /** For the answer to the message about to go as `requestId`: '' when no problem was found, undefined when none came. */
   summary: (requestId: string) => Promise<string | undefined>;
-  /** What stands at the end of the conversation changed. */
   placed: (pending: PendingSend | undefined) => void;
-  /** No message stands at the end of the conversation any more. */
   freed: () => void;
-  /** As the last status read said. */
   idle: () => boolean;
   stop: () => Promise<'requested' | 'idle'>;
   resume: () => Promise<void>;
   refresh: () => Promise<boolean>;
-  /** Back to row `from`, else one page. */
   older: (from?: string) => Promise<OlderPage>;
   answer: (request: OpenDialog, answer: Answer) => Promise<void>;
   dispose: () => void;
 };
 
-/**
- * A pane's connection to its session. The history, the watch and the sending keep their own state and do not know each
- * other: what one needs of another it is given here, where also the session's own state and its events are.
- */
 export function openLink({ transport, address, record, unavailable, cached, reply, activity, pendingNow, composerUpdate, notify, toolRuns, arrivals,
   keepPlace, view }: {
   transport: Transport; address: { key: string; id: string };
-  /** A Step's session, which its record view only reads. */
   record: boolean;
   unavailable: boolean;
   cached?: History; reply: StreamedReply; activity: TurnActivity;
@@ -64,7 +53,6 @@ export function openLink({ transport, address, record, unavailable, cached, repl
   let serial = 0;
   let lastSync = 0;
   let recordEnded = false;
-  // A status read or a watch reported it.
   let leased = false;
   let refusal = '';
   const scope = { transport, address, view, closed: false };
@@ -84,7 +72,6 @@ export function openLink({ transport, address, record, unavailable, cached, repl
   const watch = createWatch(scope, {
     onLost(kept) {
       history.lost();
-      // No input request can be answered until the watch is back; one it catches up with comes again.
       view.setDialogs([]);
       if (!kept) view.dispatchTools({ type: 'stream-gap' });
     },
@@ -93,9 +80,8 @@ export function openLink({ transport, address, record, unavailable, cached, repl
       void sync(false);
     },
     async restore(replaced) {
-      // What a new watch wrote is current.
       if (!replaced) history.outdated();
-      // The lease first: the history read then knows whether the turn ended and the stale reply can go with it.
+      // The lease first: the history read then knows whether the turn ended.
       const lease = await sync(false, true);
       if (!lease || !await history.read(true) || scope.closed) return;
       view.setError('');
@@ -109,10 +95,6 @@ export function openLink({ transport, address, record, unavailable, cached, repl
     session: { get lease() { return current; }, get known() { return leased; } },
     readStatus: () => void sync(false) });
 
-  /**
-   * A read made to recover a lost connection fails with the outage: its cause goes to the session link (streamError,
-   * the connection bar's), not to the session's own notices.
-   */
   function outageOrError(failure: unknown, recovering: boolean) {
     if (!recovering) showError(failure);
     else if (watch.down && !scope.closed) view.setStreamError(errorText(failure));
@@ -125,7 +107,6 @@ export function openLink({ transport, address, record, unavailable, cached, repl
     if (changed) notify.current.onActivity?.();
     view.setStatus(value);
     view.setLeaseKnown(true);
-    // A turn started from anywhere ends the pause, also one first seen after a tab switch.
     if (value.running) view.setPaused(false);
     else {
       view.dispatchTools({ type: 'turn-end' });
@@ -134,17 +115,12 @@ export function openLink({ transport, address, record, unavailable, cached, repl
     }
   }
 
-  /**
-   * The host answered and would not (the session was deleted elsewhere, say): this session's own notice, and no
-   * outage.
-   */
   function refused(text: string) {
     watch.cleared();
     view.setError(refusal = text);
     sending.refused(text);
   }
 
-  /** A record view also checks an idle Step until a run ends. 30 s while the host refuses the read. */
   function syncDue() {
     if (refusal) return Date.now() - lastSync >= 30_000;
     return Date.now() - lastSync >= (current.running || (record && !recordEnded) ? 2_500
@@ -198,7 +174,6 @@ export function openLink({ transport, address, record, unavailable, cached, repl
     switch (event.type) {
       case 'connected': {
         if (!event.resumed) sending.missed();
-        // What the view showed running may have ended.
         const gap = watch.connected(event);
         if (!event.resumed) activity.clear();
         history.connected(Boolean(event.resumed));
@@ -210,7 +185,6 @@ export function openLink({ transport, address, record, unavailable, cached, repl
         if (gap) {
           view.dispatchTools({ type: 'stream-gap' });
           history.outdated();
-          // The turn ended while the view was away: the read that holds the whole reply replaces the stale one.
           if (!event.running) {
             ++serial;
             report({ ...current, running: false });
@@ -221,8 +195,6 @@ export function openLink({ transport, address, record, unavailable, cached, repl
           view.dispatchTools({ type: 'stream-running' });
           ++serial;
           report({ ...current, running: true });
-          // Its start and the rows recorded since the last read (a wake-up's notice row, finished replies) reached no
-          // live event of this watch.
           void history.read();
         } else if (watch.recovering) void sync(false, true);
         view.setDialogs([]);
@@ -253,20 +225,17 @@ export function openLink({ transport, address, record, unavailable, cached, repl
       case 'started':
         sending.started();
         view.setTurnFailed(false);
-        // A retry starts so too: the at-work line keeps saying it until the model writes.
         activity.restart();
         view.dispatchTools({ type: 'turn-start' });
         ++serial;
         report({ running: true, awaiting: false });
         void sync(false);
-        // A turn that background work woke starts with its notice row (store.ts), which no live event carries.
         void history.read();
         break;
       case 'retry': activity.retrying(event); break;
       case 'retry-end': activity.retrying(undefined); break;
       case 'snapshot':
         history.written(true);
-        // Pi starts its reply as the request goes out, before the model wrote anything: only words end the wait.
         if (Object.values(event.blocks).some(Boolean) || Object.values(event.thinking ?? {}).some(Boolean)) sending.modelHeard();
         setBlocks(event.blocks, event.reply, event.thinking);
         break;
@@ -294,7 +263,6 @@ export function openLink({ transport, address, record, unavailable, cached, repl
         sending.message(event.message);
         break;
       case 'tool': {
-        // A background sub-agent's progress is no word of the turn's own model.
         if (event.phase !== 'agent') sending.modelHeard();
         if (event.phase === 'start') activity.endCall(event.toolCallId);
         history.tool(event);
@@ -329,14 +297,11 @@ export function openLink({ transport, address, record, unavailable, cached, repl
         break;
       case 'lost':
         if (record && event.notRunning) {
-          // Watched again when the lease says it runs.
           watch.detach(true);
           void history.read();
           break;
         }
         activity.clear();
-        // The next try, a soon one, reads the status, which says whether the session is gone (refused()). A stream
-        // the host closed refuses its watches too.
         watch.failed(event.text, event.refused);
         break;
     }
@@ -366,7 +331,6 @@ export function openLink({ transport, address, record, unavailable, cached, repl
     placed: sending.placed,
     freed() {
       if (watch.token) void sending.flush();
-      // The session's other view may have sent it: its turn runs, and this one reads that now, not at its next poll.
       else if (!history.opening) void sync();
     },
     async stop() {
@@ -383,7 +347,6 @@ export function openLink({ transport, address, record, unavailable, cached, repl
     async refresh() {
       view.setError('');
       const { down } = watch;
-      // The watch may look connected and be dead.
       const back = await watch.retry();
       if (down) return back;
       const loaded = await history.read();

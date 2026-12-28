@@ -78,7 +78,7 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
     .update(JSON.stringify(Object.keys(files).sort().map(key => [key, files[key]]))).digest('hex');
   const yamlField = (yaml: string, key: string) => {
     const line = new RegExp(`^${key}:\\s*(.*)$`, 'm').exec(yaml)?.[1]?.trim() ?? '';
-    if (line.startsWith('"')) { try { const value: unknown = JSON.parse(line); if (typeof value === 'string') return value; } catch { /* raw */ } }
+    if (line.startsWith('"')) { try { const value: unknown = JSON.parse(line); if (typeof value === 'string') return value; } catch {} }
     return line;
   };
   const laneMd = (laneNameValue: string, summary: string, original: string | undefined) => {
@@ -499,8 +499,6 @@ for (const [name, workspaces, why] of [
 });
 
 
-// A lane analysis record as the station answers it (execution lane_analysis.ts), counted by hand: five tickets, three
-// reworked by review, one parked when its rework ran out.
 const block = (tickets: number, firstPass: number | null) => ({ tickets, final: { done: tickets - 1, parked: 1, failed: 0 },
   parked: { tickets: 1, by_kind: [{ kind: 'rework_exhausted', count: 1, tickets: ['polyforge#4'] }] }, failed: { tickets: 0, by_kind: [] },
   first_pass: { yes: 2, no: 3, unknown: 0, rate: firstPass }, rework: { '0': 2, '1': 1, '2': 2, '3+': 0, exhausted: 1 },
@@ -534,7 +532,6 @@ test('分析 a lane: its statistics, versions, findings and the suggestions that
   await dialog.getByRole('button', { name: '开始分析' }).click();
   expect(bodies.filter(item => item.path === '/api/workflow-analyses').map(item => ({ ...item.body, since: typeof item.body.since }))).toEqual([
     { profile: 'public', project: 'polyforge', lane: 'team-review', since: 'string' }]);
-  // Running, then read again until its task ended.
   await expect(dialog.getByText('改进意见（2）')).toBeVisible();
   await expect(dialog.getByRole('region', { name: '运行统计' })).toContainText('首轮审查通过率40%');
   await expect(dialog.getByRole('row', { name: /耗时最长的步骤/ })).toContainText('build 25 分钟 / 45 分钟、review 4 分钟 / 6 分钟');
@@ -562,18 +559,15 @@ test('分析 opens with the latest analysis\'s own choices — all projects, its
     await expect(days).toHaveValue(window);
     await expect(version).toHaveValue(picked);
   };
-  // Every workspace's projects, each once, in the workspaces' order.
   await expect(dialog.getByRole('combobox', { name: '项目' }).locator('option')).toHaveText(['polyforge', 'sandbox', 'web']);
   await expect(dialog.locator('[data-analysis]')).toContainText('版本 v2 · 2026-11-07 至 2026-12-07 · 所有可读项目');
   await choices(true, '30', 'v2');
   await page.screenshot({ path: info.outputPath('analysis-choices-1440.png') });
-  // The owner may change them before 重新分析; another project reads its own latest.
   await all.uncheck();
   await days.selectOption('90');
   await dialog.getByRole('combobox', { name: '项目' }).selectOption({ label: 'sandbox' });
   await expect(dialog.locator('[data-analysis]')).toContainText('2026-06-10 至 2026-12-07 · 项目 sandbox');
   await choices(false, '180', '');
-  // A project never analyzed: the defaults.
   await dialog.getByRole('combobox', { name: '项目' }).selectOption({ label: 'web' });
   await expect(dialog.getByText('这条工作流还没有分析过。')).toBeVisible();
   await choices(false, '90', '');
@@ -664,7 +658,6 @@ test('a step card shows its run type and budget without a model chain, and keeps
     above = at.y;
   }
   expect(new Set(await graph.locator('.wf-graph-box').evaluateAll(all => all.map(rect => rect.getAttribute('height')))).size).toBe(1);
-  // getBBox is the line alone, without its arrowhead; cards sit 18 below the top of the graph.
   const bottom = 18 + Number(await card.locator('.wf-graph-box').getAttribute('height'));
   const tops = await graph.locator('.wf-graph-back').evaluateAll(all => all.map(link => (link as SVGPathElement).getBBox().y));
   expect(tops.length).toBeGreaterThan(0); for (const top of tops) expect(top).toBeGreaterThanOrEqual(bottom);
@@ -823,7 +816,6 @@ test('a new workflow without steps says what to do instead of an error, and save
   await expect.poll(() => String(bodies.filter(item => item.method === 'PUT').at(-1)?.body.content), wait).toContain('lane: first-lane');
   await expect(editor(page).getByText(noStepsHint)).toBeVisible();
   await expect(editor(page).getByRole('alert')).toHaveCount(0);
-  // The conversation writes the copy while it replies; the editor reads it again when the reply ends.
   await setStatus(page, { running: true });
   await expect(name).toBeDisabled(wait);
   const copy = [...copies.values()][0]!;
@@ -1114,7 +1106,6 @@ for (const width of [1440, 3440]) test(`the editor in a ${width} window: convers
   const main = editor(page).getByRole('article', { name: '编辑内容' });
   await expect.poll(() => main.evaluate(el => { el.scrollTop = el.scrollHeight; return el.scrollTop; }), wait).toBeGreaterThan(0);
   await expect(editor(page).getByRole('textbox', { name: '消息', exact: true })).toBeInViewport({ ratio: 1 });
-  // The keyboard reaches the conversation first.
   expect(await editor(page).evaluate(el => Boolean(el.querySelector('.wf-editor-session')!
     .compareDocumentPosition(el.querySelector('.wf-editor-main')!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
 });
@@ -1144,7 +1135,6 @@ test('dragging the divider resizes both columns down to 360 each, and a reload k
   await page.reload();
   await openDemoEditor(page);
   await expect.poll(async () => (await columns(page)).session.width, wait).toBe(376);
-  // The share, not the pixels, is kept: a wider window widens both columns.
   await page.setViewportSize({ width: 2000, height: 900 });
   await expect.poll(async () => { const at = await columns(page); return at.session.width / (at.session.width + at.main.width); }, wait).toBeCloseTo(376 / room, 2);
 });
@@ -1202,7 +1192,6 @@ test('未保存的工作流 list: continue editing, pending resave, discard conf
   await expect(drafts.locator(`[data-copy="${broken.id}"]`)).toContainText('不可读');
   await expect(drafts.locator(`[data-copy="${broken.id}"]`)).toContainText('LANE.md: missing header');
   await expect(list(page).getByRole('button', { name: /^team-review/ })).toContainText('待完成保存');
-  // Continuing a copy opens the editor and ensures that copy's workflow session.
   await drafts.locator(`[data-copy="${fresh.id}"]`).getByRole('button', { name: '继续编辑' }).click();
   const editor = page.getByRole('region', { name: '工作流编辑页' });
   await expect(editor).toBeVisible();
@@ -1213,7 +1202,6 @@ test('未保存的工作流 list: continue editing, pending resave, discard conf
   await drafts.locator(`[data-copy="${copy.id}"]`).getByRole('button', { name: '重存' }).click();
   await expect.poll(() => bodies.filter(item => item.path === `/api/lanes/copies/${copy.id}/save`).length).toBe(1);
   await expect(drafts.locator(`[data-copy="${copy.id}"]`)).not.toContainText('待完成保存');
-  // Discarding reports a copy waiting to finish saving and offers resave right there.
   await drafts.locator(`[data-copy="${copy.id}"]`).getByRole('button', { name: '丢弃' }).click();
   let dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('丢弃后回到已保存的内容');
@@ -1322,7 +1310,6 @@ test('历史版本: empty list, list failure with retry, and damaged version con
   const host = await fakeHost(page, { bareLane: true, versions: { 'team-review': versions },
     versionContent: { 'team-review@20261219.1': oldVersionContent('20261219.1', hashA) } });
   await page.goto(url);
-  // A built-in one is never saved here: no history section at all.
   await group(page).getByRole('button', { name: /^develop/ }).click();
   await expect(detail(page).getByRole('region', { name: '步骤表' })).toBeVisible();
   await expect(detail(page).getByRole('region', { name: '历史版本' })).toHaveCount(0);
@@ -1385,7 +1372,6 @@ test('按建议改进 prefills the workflow session input, opens its editor and 
   await expect(input).toHaveValue(/请基于当前编辑副本处理下面 2 条改进意见/);
   await expect(input).toHaveValue(/review 反复退回 build/);
   expect(await input.inputValue()).not.toContain('草稿');
-  // The composer is prefilled only; no message is sent.
   const updates = await page.evaluate(() => (window as unknown as { __wfComposerUpdates: { sessionId: string; draft: string }[] }).__wfComposerUpdates);
   expect(updates).toHaveLength(1);
   expect(updates[0]!.sessionId).toBe('wf-session-1');

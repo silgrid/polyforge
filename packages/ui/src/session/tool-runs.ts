@@ -11,24 +11,16 @@ export type ToolRun = {
   args?: ToolArgs;
   diff?: ToolDiff;
   agent?: SubagentRun;
-  /** Named by the call's end. */
   worktree?: SubagentWorktree;
   images?: HistoryImage[];
-  /** Epoch ms; unknown for a call picked up after a reconnect. */
   startedAt?: number;
-  /** SessionView's arrival count, over live messages and calls together. */
   seq?: number;
-  /**
-   * Known only from a sub-agent's report, its call never seen by this page: it has no place in the transcript, the
-   * running list shows it.
-   */
   unanchored?: true;
 };
 
 export type ToolRuns = {
   turn: number;
   finished: boolean;
-  /** The stream reports a running turn, so running calls and sub-agents can still report their end. */
   live: boolean;
   previous: ToolRun[];
   current: ReadonlyMap<string, ToolRun>;
@@ -36,9 +28,7 @@ export type ToolRuns = {
 
 export const emptyToolRuns: ToolRuns = { turn: 0, finished: false, live: false, previous: [], current: new Map() };
 
-/** `seenAt`: when the page received the event; `seq`: its place in the page's arrival order. */
 export type ToolAction = (ToolEvent & { seenAt?: number; seq?: number }) | { type: 'turn-start' | 'turn-end' | 'stream-gap' | 'stream-running' }
-  /** `before`: the arrival count when the read started; a live call that came before it and the read does not hold lies before its tail. */
   | { type: 'history'; keys: ReadonlySet<string>; before?: number };
 
 function markUnknown(run: ToolRun): ToolRun {
@@ -57,14 +47,9 @@ export function reduceToolRuns(state: ToolRuns, action: ToolAction): ToolRuns {
   }
   if (action.type === 'stream-running') return state.live ? state : { ...state, live: true };
   if (action.type === 'history') {
-    // The read is the history's tail: a call of an earlier turn it does not hold lies before what the page shows, and a
-    // refreshed page would not show it either — nor a call of the turn that just ended. Only a call still running
-    // stays, to report its end.
     const kept = (run: ToolRun) => action.keys.has(run.key) || run.status === 'running' || run.agent?.status === 'running';
     const previous = state.previous.filter(kept);
     const ended = state.finished && !state.live;
-    // While the turn runs, the calls that came after the read started may not be in it yet, and one a gap left unknown
-    // may still run.
     const since = (run: ToolRun) => action.before === undefined || run.seq === undefined || run.seq > action.before;
     const current = [...state.current].filter(([, run]) => kept(run) || (!ended && (since(run) || run.status === 'unknown')));
     if (previous.length === state.previous.length && current.length === state.current.size) return state;
@@ -82,21 +67,18 @@ export function reduceToolRuns(state: ToolRuns, action: ToolAction): ToolRuns {
 
   const { toolCallId, toolName, toolKey, phase } = action;
   const id = toolKey ?? toolCallId;
-  // A background sub-agent reports on after its turn: its call may be one of an earlier turn's, and stays that turn's.
   const earlier = !state.current.has(id) && phase === 'agent' && toolKey ? state.previous.findLastIndex(run => run.key === toolKey) : -1;
   const existing = state.current.get(id) ?? state.previous[earlier];
-  // A background sub-agent keeps reporting after its call ended. After a gap the host starts again what still runs.
   if (existing && (existing.name !== toolName || (phase === 'start' && existing.status !== 'unknown') || (existing.ended && phase !== 'end' && phase !== 'agent'))) return state;
   const initialStatus = state.finished ? 'unknown' : 'running';
   let run: ToolRun = existing ?? { key: toolKey ?? `${state.turn}:${toolCallId}`, name: toolName, status: initialStatus,
     ...(action.seq !== undefined ? { seq: action.seq } : {}), ...(phase === 'agent' ? { unanchored: true as const } : {}) };
   if (phase === 'start') {
     run = { ...run, status: initialStatus, ...(action.args ? { args: action.args } : {}) };
-    // The host's start time, else when this page saw the start.
     const startedAt = action.startedAt ?? action.seenAt;
     if (startedAt !== undefined && run.startedAt === undefined) run = { ...run, startedAt };
   } else if (phase === 'update') {
-    // Pi sends cumulative snapshots. A fresh update after reconnect proves the call is active again.
+    // Pi sends cumulative snapshots.
     const partial = action.output ?? run.partial;
     if (existing && run.partial === partial && run.status === initialStatus) return state;
     run = { ...run, partial, status: initialStatus };

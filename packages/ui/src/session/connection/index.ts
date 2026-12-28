@@ -1,4 +1,3 @@
-// The page's sessions on the host it is connected to: the list, each view's watch, and what the user does in them.
 import { forwards, HostConnection, hostSwitched, noteWorkstation } from '@polyforge/ui/kit/browser';
 import type { ChannelListener, ConnectedHost, Forward, PageStream, WorkstationDebug } from '@polyforge/ui/kit/browser';
 import { HttpError, type PageConnection } from '@polyforge/ui/kit/requests';
@@ -6,24 +5,18 @@ import { effectiveClaude, errorText, harnessLabel, harnessUsable, HostRefused, H
 import type { Action, Answer, Config, Dialog, Event, EventPacket, Harness, ImageAttachment, Input, Output, Session } from '@polyforge/contract';
 import { agentEvent, record } from '@polyforge/contract';
 
-/** As many as the host lets one stream watch (apps/station/src/event-stream.ts maxStreamWatches). */
 const maxWatches = 16;
 
-/** `epoch` and `seq`: the session's journal and the last event of it this watch received. */
-/** `readyAt` is for the 调试 panel (page-debug.ts). */
 type Watch = {
   token: string; id: string; stream: PageStream; ready: boolean; readyAt?: number; dialogs: Map<string, Dialog>; epoch?: string; seq?: number;
 };
-/** Where a watch that ended stood, for the same token watching again with `resume`. */
 type Cursor = { id: string; epoch: string; seq: number; dialogs: Map<string, Dialog> };
 const maxCursors = 8;
 type Active = {
   host: ConnectedHost;
   api: PageConnection;
   sessions: Map<string, Session>;
-  /** Workflow edit sessions this page opened; the session list leaves them out. */
   workflowSessions: Map<string, Session>;
-  /** By token: one session may be shown in two places, each with a watch of its own. */
   watches: Map<string, Watch>;
   sending: Set<string>;
   cursors: Map<string, Cursor>;
@@ -31,7 +24,6 @@ type Active = {
 
 const denied = (error: unknown): error is HttpError => error instanceof HttpError && error.status >= 400 && error.status < 500;
 
-/** A Step session whose host is not live yet; an unknown id is a 404. */
 function notRunning(error: unknown): boolean {
   return error instanceof HttpError && error.status === 409 && error.payload.code === 'not-running';
 }
@@ -40,7 +32,6 @@ export class Workstation {
   private active?: Active;
   private readonly connection: HostConnection;
   private readonly emit: (packet: EventPacket) => void;
-  // A lost HTTP response is not permission to submit the same dialog again.
   private readonly attemptedAnswers = new Set<string>();
   private readonly forking = new Set<string>();
 
@@ -57,7 +48,6 @@ export class Workstation {
     noteWorkstation(this);
   }
 
-  /** For the 调试 panel (page-debug.ts). */
   debug(): WorkstationDebug | undefined {
     const host = this.connection.debug();
     return host && { ...host, watches: [...this.active!.watches.values()].map(watch => ({ id: watch.id, ready: watch.ready, readyAt: watch.readyAt ?? null })) };
@@ -91,14 +81,12 @@ export class Workstation {
     return watch;
   }
 
-  /** `signal` stops the workspace reads that take one. */
   async call<A extends Action>(action: A, input: Input<A>, signal?: AbortSignal): Promise<Output<A>> {
     try {
       const row = forwards[action];
       return row ? await this.forward(row, input, signal) : await this.perform(action, record(input)) as Output<A>;
     } catch (error) {
       if (denied(error)) throw new HostRefused(error.message, { cause: error });
-      // A read whose own time ran out got no answer either: the page tells both apart from the host's refusals.
       if (error instanceof TimedOut) throw new HostUnavailable(error.message, { cause: error });
       throw error;
     }
@@ -181,8 +169,6 @@ export class Workstation {
     const listed = state.sessions.get(id);
     const workflow = listed ? undefined : state.workflowSessions.get(id);
     const session = listed ?? workflow;
-    // Step sessions are not in the session list: status and watch address them directly, while interactive actions need
-    // a listed session or a workflow session this page ensured.
     if (action === 'status') {
       if (session) return state.api.status(session.id);
       try { return await state.api.status(id); }
@@ -200,11 +186,9 @@ export class Workstation {
       const token = input.watch as string;
       const known = state.watches.get(token);
       if (known?.id === id) return;
-      // Events and unwatch are routed by token alone.
       if (known) throw new Error('事件流标识已被另一会话使用。');
       if (state.host.terminals.has(token)) throw new Error('事件流标识已被终端使用。');
       if (state.watches.size >= maxWatches) throw new Error(`同时订阅的会话已达上限（${maxWatches} 个）。`);
-      // The same token watching again after its watch was lost catches up from where it stood.
       const cursor = input.resume === true ? state.cursors.get(token) : undefined;
       state.cursors.delete(token);
       const from = cursor?.id === id ? cursor : undefined;
@@ -296,11 +280,9 @@ export class Workstation {
         if (state.sending.has(session.id)) throw new Error('消息正在提交。');
         state.sending.add(session.id);
         try {
-          // A resend of an unknown outcome is not checked: if the first one ran, the session moved on, and the host
-          // answers the request ID as it did then.
+          // A resend of an unknown outcome is not checked: if the first one ran, the session moved on.
           if (retry !== true) {
             const lease = await state.api.status(session.id);
-            // Subscribed anew meanwhile: nothing was sent either, and the queue sends it again.
             if (!watch.ready || !this.isCurrent(state, watch)) throw new HostUnavailable('当前会话的事件流已断开或切换。');
             if (lease.awaiting || (delivery === undefined ? lease.running : !lease.running)) throw new TurnRefused('会话状态已变化，请先核对当前运行状态。');
           }
@@ -341,7 +323,6 @@ export class Workstation {
         try {
           await state.api.command(session.id, { type: 'extension_ui_response', id: requestId, ...(input.answer as Answer) });
         } catch (error) {
-          // Refused at the host's login check (the page client's command): it recorded nothing, so the answer may go again.
           if (error instanceof WriteRefused) this.attemptedAnswers.delete(attempt);
           throw error;
         }
@@ -350,7 +331,6 @@ export class Workstation {
     }
   }
 
-  /** Without a journal there is nothing to resume from. */
   private keepCursor(state: Active, watch: Watch) {
     if (watch.epoch === undefined || watch.seq === undefined) return;
     state.cursors.delete(watch.token);
@@ -361,7 +341,6 @@ export class Workstation {
     }
   }
 
-  /** Its view may watch again. */
   private lose(state: Active, watch: Watch, text: string, refused = false) {
     if (!this.isCurrent(state, watch)) return;
     watch.ready = false;
@@ -370,7 +349,6 @@ export class Workstation {
     this.emit({ watch: watch.token, event: { type: 'lost', text, ...(refused && { refused: true as const }) } });
   }
 
-  /** `attempted`: an answer to it was sent already, its outcome unknown. */
   private publishDialog(state: Active, watch: Watch, dialog: Dialog, publish: (event: Event) => void) {
     const attempted = this.attemptedAnswers.has(this.answerKey(state, watch, dialog.id));
     publish({ type: 'dialog', dialog, ...(attempted && { attempted: true as const }) });
@@ -385,7 +363,6 @@ export class Workstation {
         const projected = agentEvent(value, watch.id);
         if (seq !== undefined) watch.seq = seq;
         if (projected?.type === 'connected') {
-          // A watch that caught up keeps its open input requests; a new one gets them again from the host.
           if (!projected.resumed) watch.dialogs.clear();
           watch.ready = true;
           watch.readyAt = Date.now();
@@ -394,10 +371,7 @@ export class Workstation {
             watch.epoch = epoch as string;
             if (!projected.resumed) watch.seq = head as number;
           } else watch.epoch = watch.seq = undefined;
-          // The host keeps this session's journal: if this watch is lost, the view may catch up instead of starting
-          // over.
           publish(watch.epoch === undefined ? projected : { ...projected, resumable: true });
-          // The view cleared its open input requests when the watch was lost; the ones it caught up with come again.
           if (projected.resumed) for (const dialog of watch.dialogs.values()) this.publishDialog(state, watch, dialog, publish);
           return;
         }

@@ -7,7 +7,6 @@ import { RunView, type RunSnapshot, type RunViewProps } from './RunView.tsx';
 export type RunProps = RunViewProps;
 type ReadRun = (hub: string, wi: string, signal: AbortSignal) => Promise<RunSnapshot | undefined>;
 
-/** A failed re-read keeps what was read, with the reason. */
 export function useRun(hub: string, wi: string, read: ReadRun): { known: boolean; snapshot?: RunSnapshot; error: string } {
   const [state, setState] = useState<{ wi: string; snapshot?: RunSnapshot }>();
   const [error, report] = useState('');
@@ -24,7 +23,6 @@ export function useRun(hub: string, wi: string, read: ReadRun): { known: boolean
 export function LiveRun({ hub, wi, read, ...view }: Omit<RunViewProps, 'snapshot' | 'hub' | 'wi'> & { hub: string; wi: string; read: ReadRun }) {
   const { known, snapshot, error } = useRun(hub, wi, read);
   if (!known) return error ? <p role="alert">{error}</p> : <p role="status">正在读取运行详情…</p>;
-  // A failed re-read keeps the view, with what is typed in it, under the reason.
   return <>
     {error && <p role="alert">{error}</p>}
     <RunView key={wi} {...view} hub={hub} wi={wi} snapshot={snapshot} />

@@ -23,11 +23,8 @@ import type { SettingsProps } from '../models/settings-types.ts';
 
 type Navigate = (page: SettingsPage, target?: SettingsTarget) => void;
 
-/** The page's cross-domain parts, injected by the composition that renders it (nav.tsx). */
 export type PolyforgeExtras = {
-  /** ui/workspace's 工作空间 page. */
   workspacesTab?: (input: { props: SettingsProps; target: SettingsTarget; navigate: Navigate }) => ReactNode;
-  /** 「版本与升级」 (the desktop's SSH bridge, AihubUpgrade.tsx). */
   versionSection?: (input: { server: string | undefined; admin: boolean }) => ReactNode;
   butler?: () => ReactNode;
   hubSection?: (input: { profile: string; writable: boolean }) => ReactNode;
@@ -41,10 +38,8 @@ type HubPageProps = {
   select: Navigate;
 };
 
-/** One mounted part while any of these pages shows (nav.tsx `mount`). */
 export function SettingsPolyforge({ page, workspacesTab, ...rest }: { page: SettingsPage } & HubPageProps & PolyforgeExtras) {
   const { props, target, navigate, projects, select } = rest;
-  // Counts the pages' 「刷新」: the project shown is read again with the rest.
   const [revision, setRevision] = useState(0);
   const refresh = () => {
     void (props.onRefreshWorkspaces ?? props.onRefreshSettings)?.();
@@ -62,7 +57,6 @@ export function SettingsPolyforge({ page, workspacesTab, ...rest }: { page: Sett
 
 const profileOf = (cell?: string) => cell === builtinRowId ? 'default' : cell ?? '';
 
-/** The pf engine down, and the Cell list pf could not read. */
 export function cellsNotices(props: SettingsProps): (PageNotice | undefined)[] {
   const { issues, failures } = props;
   return [
@@ -74,13 +68,11 @@ export function cellsNotices(props: SettingsProps): (PageNotice | undefined)[] {
   ];
 }
 
-/** A refusal of this account reads in the page's own words. */
 export function cellsRead(props: SettingsProps) {
   const read = props.polyforgeSettingsRead;
   return read?.status === 403 && read.error ? { ...read, error: '当前账号无权读取或添加 AIHub。' } : read;
 }
 
-/** pf's unset placeholder does not count. */
 export function cellsSummary(props: SettingsProps) {
   const listed = props.cells?.filter(cell => cell.identity !== 'placeholder').length;
   return listed ? `${listed} 个` : undefined;
@@ -89,7 +81,6 @@ export function cellsSummary(props: SettingsProps) {
 const states: Record<string, string> = { serving: '运行中', degraded: '降级', invalid: '配置无效', removed: '已移除', pending: '待应用' };
 const stateTones: Record<string, BadgeTone> = { serving: 'blue', degraded: 'amber', pending: 'amber', invalid: 'red' };
 
-/** Each Cell's projects per mapped directory; undefined while that Cell's pf mappings are unknown. */
 function cellMappings(index: WorkspaceIndex | undefined, profile: string) {
   const ref = index?.cells.find(cell => cell.profile === profile);
   if (!index || index.unavailable || !ref || ref.unreadable) return;
@@ -98,12 +89,10 @@ function cellMappings(index: WorkspaceIndex | undefined, profile: string) {
 }
 const projectCount = (mappings: ReturnType<typeof cellMappings>) => mappings && new Set([...mappings.values()].flat()).size;
 
-/** The one named, else the built-in one, else the first. pf's unset placeholder is never shown. */
 function useHub({ props, id }: { props: SettingsProps; id?: string }) {
   const { cells, workstation } = props;
   const connected = Boolean(workstation?.connected);
   const read = props.polyforgeSettingsRead;
-  // The built-in AIHub takes the default Cell's place (it is pf's default Cell).
   const defaultCell = cells?.find(cell => cell.id === 'default');
   const builtinCell = defaultCell?.identity === 'builtin' ? defaultCell : undefined;
   const listed = cells?.filter(cell => !(cell.id === 'default' && cell.identity)) ?? [];
@@ -111,7 +100,6 @@ function useHub({ props, id }: { props: SettingsProps; id?: string }) {
   const cell = builtin ? builtinCell : listed.find(item => item.id === id) ?? listed[0];
   const profile = cell?.id;
   const serving = cell?.state === 'serving' || cell?.state === 'degraded';
-  // The read's own state shows atop the page; the host's reasons show on the page.
   const reason = !connected || read?.loading || read?.error ? undefined
     : props.canAddCells === false ? props.issues?.cellAdd ?? '主机未开放添加 AIHub。'
     : props.canAddCells !== true || !props.onAddCell ? '当前连接不支持添加 AIHub。' : undefined;
@@ -157,7 +145,6 @@ function HubPage({ props, target, navigate, projects, select, revision, onRefres
       <HubConnection props={props} cell={cell} builtin={builtin} readOnly={readOnly} connected={connected} opened={target.focus === 'key'}
         onReached={() => void projects.loadList()} />
     </TabPanel>
-    {/* An AIHub is asked for its users, and its machines, only while they show. */}
     <TabPanel id="users">{tab === 'users' && <SettingsUsers props={props} profile={profile} revision={revision} />}</TabPanel>
     <TabPanel id="advanced" key={`advanced:${profile}`}>
       {!builtin && versionSection?.({ server: cell.server, admin })}
@@ -193,7 +180,6 @@ function HubConnection({ props, cell, builtin, readOnly, connected, opened, onRe
   </SettingsCard>;
 }
 
-/** Empty (the host's 0) follows the host's limit. */
 function HubLimit({ cell, onSave }: { cell: SettingsCell; onSave: SettingsViewProps['onSetCellLimit'] }) {
   const { limit } = cell;
   return <SettingRow label="同时跑的工单">
@@ -205,7 +191,6 @@ function HubLimit({ cell, onSave }: { cell: SettingsCell; onSave: SettingsViewPr
   </SettingRow>;
 }
 
-/** Kept while the list is read again; cancelled, back on the AIHub shown before. */
 function AddHub({ props, target, select, projects }: Pick<HubPageProps, 'props' | 'target' | 'select' | 'projects'>) {
   const closed = useClosed();
   return <ObjectPage title="添加 AIHub">
@@ -220,7 +205,6 @@ function AddHub({ props, target, select, projects }: Pick<HubPageProps, 'props' 
   </ObjectPage>;
 }
 
-/** It lists, checks and re-keys AIHubs only. */
 function PhoneCells({ props, target, versionSection, butler, hubSection }: Omit<HubPageProps, 'projects' | 'select' | 'navigate'> & Omit<PolyforgeExtras, 'workspacesTab'>) {
   const [id, select] = useState(target.cell);
   const { connected, read, builtinCell, listed, builtin, cell, profile, admin, writable, empty } = useHub({ props, id });
@@ -290,7 +274,6 @@ function readOnlyReason(connected: boolean, cell: SettingsCell) {
 type CellDraft = { id: string; server: string; apiKey: string };
 const blankCell: CellDraft = { id: '', server: '', apiKey: '' };
 
-/** A refusal keeps the draft and offers to read the list again, to check what landed. */
 function CellAdd({ onAdd, onRefresh, onAdded, onCancel }: {
   onAdd: SettingsViewProps['onAddCell'];
   onRefresh: SettingsViewProps['onRefreshSettings'];
@@ -339,7 +322,7 @@ function validAIHubAddress(value: string) {
   const host = match[1].toLowerCase();
   try {
     const url = new URL(value);
-    if (host.startsWith('[')) return true; // URL validates IPv6 and its port.
+    if (host.startsWith('[')) return true;
     return url.hostname === host && host.length <= 253 &&
       host.split('.').every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label));
   } catch { return false; }
@@ -358,7 +341,6 @@ function executionText(cell: SettingsCell) {
 
 function CellConnection({ cell, projects, rotate }: {
   cell: SettingsCell; projects?: number;
-  /** Present for a connected workstation's valid Cell; run is missing while settings reload. */
   rotate?: { run: SettingsViewProps['onRotateCellKey'] };
 }) {
   return <SettingsSection title="连接">
@@ -387,7 +369,6 @@ function CellMappings({ cell, index }: { cell: SettingsCell; index?: WorkspaceIn
   </SettingsSection>;
 }
 
-/** The two timeouts are the host's, which a desktop keeps under 主机. */
 function CellConfig({ cell, readOnly, onSave, host }: {
   cell: SettingsCell; readOnly?: string;
   onSave: SettingsViewProps['onSetCellLimit']; host: SettingsViewProps;
@@ -434,7 +415,6 @@ const moveText: Record<SettingsServerStatus, string> = {
   saved: '已写入，主机重启后切换。',
 };
 
-/** A changed address must still identify the same AIHub and user. */
 function MoveServer({ cell, run, onMoved }: { cell: SettingsCell; run: SettingsViewProps['onSetCellServer']; onMoved: () => void }) {
   const [moved, setMoved] = useState<SettingsServerStatus>();
   const [detail, setDetail] = useState('');
@@ -464,7 +444,6 @@ const rotateText: Record<SettingsRotateStatus, string> = {
 };
 
 function ChangeKey({ cell, run, opened, onRotated }: { cell: SettingsCell; run: SettingsViewProps['onRotateCellKey']; opened: boolean; onRotated: () => void }) {
-  // False once closed under the focus: its button takes that back.
   const [open, setOpen] = useState<boolean | undefined>(opened || undefined);
   const close = () => setOpen(document.activeElement?.closest('[data-settings-target="key"]') ? false : undefined);
   const [rotated, setRotated] = useState<SettingsRotateResult>();
@@ -491,10 +470,8 @@ function ChangeKey({ cell, run, opened, onRotated }: { cell: SettingsCell; run: 
   </>;
 }
 
-/** Clear the draft as soon as the host takes the new key. */
 function RotateKey({ cell, run }: { cell: SettingsCell; run: SettingsViewProps['onRotateCellKey'] }) {
   const [rotated, setRotated] = useState<SettingsRotateResult>();
-  // InlineSecret shows only the sentence and clears it on a change, Esc, × or focus leaving; pf's words under 「详情」 follow it.
   const [detail, setDetail] = useState('');
   const clear = () => setDetail('');
   function leave(event: FocusEvent<HTMLDivElement>) {

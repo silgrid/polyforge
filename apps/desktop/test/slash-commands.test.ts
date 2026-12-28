@@ -45,7 +45,6 @@ test('the palette lists the page\'s own commands first; a Harness command of the
     { name: 'review', source: 'command' }, { name: 'skill:pf', source: 'skill' }], { canCreate: true });
   assert.deepEqual(names(listed), ['compact', 'model', 'new', 'review', 'skill:pf']);
   assert.deepEqual(listed.slice(0, 3), builtinCommands);
-  // Without a way to create a session there is no /new.
   assert.deepEqual(names(paletteCommands([], { canCreate: false })), ['compact', 'model']);
   const { groups, ordered } = groupCommands(filterCommands(listed, ''));
   assert.deepEqual(groups.map(group => [group.label, group.items.map(item => [item.index, item.command.name])]), [
@@ -68,7 +67,6 @@ test('a session whose Harness commands are unavailable lists no /compact', { tim
   assert.deepEqual(names(paletteCommands([], { canCreate: false, canCompact: false })), ['model']);
 });
 
-// A tap runs /model and /new and writes /compact out.
 test('Enter runs a page command only when the draft is that command; a tap writes /compact into the box', { timeout }, () => {
   const [compact, model, created] = builtinCommands;
   const skill: PaletteCommand = { name: 'skill:pf', source: 'skill' };
@@ -80,7 +78,6 @@ test('Enter runs a page command only when the draft is that command; a tap write
   assert.equal(choiceRuns(compact, '/compact', 'tap'), false);
   assert.equal(choiceRuns(model, '/', 'tap'), true);
   assert.equal(choiceRuns(created, '/n', 'tap'), true);
-  // Tab only writes; a Harness command is always written for the rest of the message.
   for (const command of [compact, model, created]) assert.equal(choiceRuns(command, `/${command.name}`, 'tab'), false, command.name);
   for (const how of ['tab', 'enter', 'tap'] as const) assert.equal(choiceRuns(skill, '/skill:pf', how), false, how);
 });

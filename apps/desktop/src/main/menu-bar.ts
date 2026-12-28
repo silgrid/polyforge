@@ -1,9 +1,6 @@
-/** The P of apps/brand/icon-small.svg as a premultiplied BGRA bitmap (nativeImage.createFromBitmap): black with alpha, which
- * macOS tints. Drawn here so the package needs no image file. */
 export function menuBarIcon(scale: number): { width: number; height: number; bitmap: Buffer } {
   const size = 16 * scale;
   const bitmap = Buffer.alloc(size * size * 4);
-  // The master's own numbers, its P centred and 14 pt tall.
   const unit = 81 / 14;
   const inP = (x: number, y: number) => {
     const u = (x - 8) * unit + 60.5, v = (y - 8) * unit + 58;

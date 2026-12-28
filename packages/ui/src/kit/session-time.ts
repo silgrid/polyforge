@@ -1,5 +1,3 @@
-// The session rows' style ("5分钟前", "45天前"; no weeks or months), under a minute 「刚刚」; and the work rows' page style: a
-// 45-second 「刚刚」, 昨天 for a day, a plain date past 30 days.
 import { useSyncExternalStore } from 'react';
 
 const minute = 60_000;
@@ -25,14 +23,8 @@ export function relativeTime(at: number, now: number, style: 'row' | 'page' = 'r
   return relative.format(-Math.round(ago / size), unit);
 }
 
-/** How close to the message before it a phone's message says no time. */
 export const quietTimeGap = 10 * minute;
 
-/**
- * The messages a phone writes no time under: of a prompt and a turn's answer (its last reply before the next prompt),
- * each less than quietTimeGap after the last time written. A tap on one still shows it with its actions
- * (SessionMessage).
- */
 export function quietTimes<T extends { role: string; timestamp?: number }>(messages: readonly T[]): Set<T> {
   const answers = new Set<T>();
   let answered = false;
@@ -54,8 +46,6 @@ export function quietTimes<T extends { role: string; timestamp?: number }>(messa
   return quiet;
 }
 
-// One clock per cadence, shared by everything that reads it, ticking while anything does. Read while nothing ticks it,
-// it is renewed once it is a cadence old, so a reader that just started never shows an old time.
 type Clock = { now: number; timer?: ReturnType<typeof setInterval>; subscribe: (listener: () => void) => () => void; read: () => number };
 const clocks = new Map<number, Clock>();
 
@@ -90,7 +80,6 @@ function clock(everyMs: number): Clock {
 
 const still = () => () => undefined;
 
-/** At most `everyMs` old; `ticking` false holds it still. */
 export function useNow(everyMs = 30_000, ticking = true): number {
   const source = clock(everyMs);
   return useSyncExternalStore(ticking ? source.subscribe : still, source.read);

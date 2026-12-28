@@ -7,7 +7,6 @@ test('Composer model and Effort', async ({ page, request }, info) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
   await page.setViewportSize({ width: 1440, height: 980 });
   const model = { id: 'pi-standard', provider: 'fixture' };
-  // Pi lists a connection added in 设置 under an internal provider key; the host adds its name.
   const managed = { id: 'team-chat', provider: 'polyforge-303e0d39-c89f-47b2-82b9-303985308626', providerName: '团队网关', name: 'Team Chat' };
   const catalog = { models: [{ ...model, name: 'Pi Standard', efforts: ['minimal', 'low', 'medium', 'high', 'xhigh'] }, managed] };
   let requested: HarnessPicks = {};
@@ -42,7 +41,6 @@ test('Composer model and Effort', async ({ page, request }, info) => {
   await composer.fill('保留草稿并配置首轮');
   await expect(page.getByRole('group', { name: '模型与 Effort', exact: true })).toHaveCount(0);
   await modelButton.click();
-  // The connection's name, or Pi's own provider; never the internal key.
   await expect(page.getByRole('option', { name: /Team Chat/ }).locator('small')).toHaveText('团队网关');
   await expect(page.getByRole('option', { name: /Pi Standard/ }).locator('small')).toHaveText('fixture');
   await expect(page.locator('.session-option-menu')).not.toContainText('polyforge-');

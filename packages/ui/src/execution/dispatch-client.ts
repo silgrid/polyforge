@@ -10,7 +10,6 @@ export type DispatchClient = {
 
 const route = '/api/polyforge/override';
 
-/** `workspace` is the scope the workstation checks the Cell against. */
 export function dispatchClient(wi: string, profile: string, workspace?: string): DispatchClient {
   const query = { wi, profile, ...(workspace ? { workspace } : {}) };
   return {

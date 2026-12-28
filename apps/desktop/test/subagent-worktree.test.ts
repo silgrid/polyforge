@@ -15,7 +15,6 @@ test('a worktree is a path, a polyforge branch and a known state; anything else 
   for (const bad of [{ ...worktree, path: 'rel/x' }, { ...worktree, branch: 'main' }, { ...worktree, state: 'lost' }, null, 'x']) {
     assert.equal(subagentWorktree(bad), undefined);
   }
-  // Without the agent id (the task id is the agent's), and only for an agent.
   assert.deepEqual(backgroundTask({ taskId: 'a1', kind: 'agent', label: 'x', status: 'completed', worktree })?.worktree, { path, branch, state: 'kept' });
   assert.equal(backgroundTask({ taskId: 'b', kind: 'bash', label: 'x', status: 'running', worktree })?.worktree, undefined);
 });
@@ -25,7 +24,6 @@ test('a tool row names the worktree with its agent, in the end event and the his
     isError: false, result: 'Started', worktree }, 's');
   assert.ok(end?.type === 'tool' && end.phase === 'end');
   assert.deepEqual(end.worktree, worktree);
-  // Without the agent id the card could not ask about it: dropped.
   const anonymous = agentEvent({ type: 'tool_execution_end', toolCallId: 'c1', toolName: 'Agent', isError: false, result: 'x',
     worktree: { path, branch, state: 'kept' } }, 's');
   assert.ok(anonymous?.type === 'tool' && anonymous.phase === 'end' && anonymous.worktree === undefined);

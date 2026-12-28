@@ -1,6 +1,3 @@
-// Playwright compiles the specs and every module they reach (the station's service modules included) as CommonJS, where
-// import.meta does not exist: one such module fails the collection of the whole suite. A module that needs its own
-// location takes it from its caller, as src.ts does for the station (config.skill).
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -9,11 +6,9 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '..', '..', '..');
-// Type-only ones included: harmless, and the walk stays simple.
 const imports = /(?:^|\n)\s*(?:import|export)\s[^'"]*?from\s*['"](\.{1,2}\/[^'"]+)['"]|(?:^|\n)\s*import\s*['"](\.{1,2}\/[^'"]+)['"]/g;
 const withoutComments = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
 
-/** Every module the specs reach through relative imports, and those of them that use import.meta. */
 function reach(roots: string[]): { reached: Set<string>; offenders: string[] } {
   const reached = new Set<string>();
   const offenders: string[] = [];

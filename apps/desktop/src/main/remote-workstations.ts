@@ -1,7 +1,3 @@
-// The remote hosts this Mac knows: remote-workstations.json (never a key) and one key file per host in
-// remote-workstation-keys/, format byte 0 then the UTF-8 key. Private files in userData (private-file.ts) are the trust
-// boundary: no keychain, no safeStorage. Every write goes through one promise queue, since page and launcher requests
-// interleave.
 import { randomBytes } from 'node:crypto';
 import * as fsPromises from 'node:fs/promises';
 import { join } from 'node:path';
@@ -14,16 +10,13 @@ import { privateDirectory, readPrivateFile, serialQueue, writePrivateAtomic } fr
 
 export const REMOTE_LIST_FILE = 'remote-workstations.json';
 export const REMOTE_KEYS_DIR = 'remote-workstation-keys';
-/** The id of the host the app showed last, read at the next start. */
 export const LAST_WORKSTATION_FILE = 'last-workstation';
 export const LOCAL_ID = 'local';
 const remoteId = /^r-[0-9a-f]{16}$/;
 const maxListBytes = 1024 * 1024;
 
-/** Absent `proxy`: through this Mac's system proxy. `cert`: the host's own certificate, pinned in its partition. */
 export type RemoteRecord = { id: WorkstationId; name: string; origin: string; proxy?: 'direct'; cert?: string };
 type Network = { proxy?: ProxyMode; cert?: string };
-/** The calls the store makes; a test replaces one to make it fail. */
 export type StoreFs = Pick<typeof fsPromises, 'open' | 'writeFile' | 'rename' | 'rm' | 'mkdir' | 'readdir' | 'lstat'>;
 type StoreResult<T> = ({ ok: true } & T) | WorkstationIssue;
 
@@ -31,14 +24,12 @@ export function isRemoteId(id: unknown): id is WorkstationId {
   return typeof id === 'string' && remoteId.test(id);
 }
 
-/** The list is this module's own private file, so the fields are taken as read. */
 function record(value: unknown): RemoteRecord {
   const row = value as Record<string, unknown>;
   return { id: row.id as WorkstationId, name: row.name as string, origin: row.origin as string,
     ...(row.proxy === 'direct' && { proxy: 'direct' as const }), ...(typeof row.cert === 'string' && { cert: row.cert }) };
 }
 
-/** An absent `cert` keeps the saved pin. */
 function network(change: Network): Pick<RemoteRecord, 'proxy' | 'cert'> {
   return { ...(change.proxy === 'direct' && { proxy: 'direct' as const }),
     ...(change.cert !== undefined && { cert: change.cert }) };
@@ -68,7 +59,6 @@ export class RemoteWorkstations {
     this.lastPath = join(userData, LAST_WORKSTATION_FILE);
   }
 
-  /** In the order added. */
   list(): RemoteRecord[] {
     return this.rows.map(row => ({ ...row }));
   }
@@ -77,9 +67,6 @@ export class RemoteWorkstations {
     return this.list().find(row => row.id === id);
   }
 
-  /** A damaged list is renamed to remote-workstations.json.invalid-<time> (`invalid`) and the app starts with none; its keys
-   * are kept for a manual repair. With a readable list, key files of hosts not on it are removed: a crash between the two
-   * writes of an add or a remove leaves them. */
   load(): Promise<{ invalid?: string }> {
     return this.serial(async () => {
       let rows: RemoteRecord[];
@@ -135,7 +122,6 @@ export class RemoteWorkstations {
     await this.writeAtomic(join(this.keysDir, id), Buffer.concat([Buffer.from([0]), Buffer.from(key, 'utf8')]));
   }
 
-  /** Throws when it is missing or its file is not a private key file. */
   async readKey(id: WorkstationId): Promise<string> {
     if (!isRemoteId(id)) throw new Error('Invalid remote host id.');
     await this.keysDirectory(false);
@@ -145,7 +131,7 @@ export class RemoteWorkstations {
     return key;
   }
 
-  /** The key first, then the list; a failed list write removes the key again. Two rows never share one origin. */
+  /** The key first, then the list; a failed list write removes the key again. */
   add(input: { name: string; origin: string; key: string } & Network): Promise<StoreResult<{ record: RemoteRecord }>> {
     return this.serial(async () => {
       if (this.rows.some(row => row.origin === input.origin)) return duplicateOrigin;
@@ -161,7 +147,6 @@ export class RemoteWorkstations {
     });
   }
 
-  /** An empty or missing key keeps the saved one. */
   update(id: WorkstationId, change: { name?: string; origin?: string; key?: string } & Network): Promise<StoreResult<{ record: RemoteRecord }>> {
     return this.serial(async () => {
       const index = this.rows.findIndex(row => row.id === id);
@@ -178,7 +163,6 @@ export class RemoteWorkstations {
     });
   }
 
-  /** The list first, then the key. False for an unknown id. */
   remove(id: WorkstationId): Promise<boolean> {
     return this.serial(async () => {
       if (!this.rows.some(row => row.id === id)) return false;
@@ -188,7 +172,6 @@ export class RemoteWorkstations {
     });
   }
 
-  /** Undefined unless one was saved and still looks like an id. */
   async readLast(): Promise<WorkstationId | undefined> {
     const id = (await readPrivateFile(this.fs, this.lastPath, 64).catch(() => undefined))?.toString('utf8').trim();
     return id === LOCAL_ID || isRemoteId(id) ? id : undefined;

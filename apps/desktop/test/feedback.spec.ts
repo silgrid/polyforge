@@ -10,9 +10,6 @@ import { pfHttpError } from '../../station/src/http.ts';
 import { PfRefusal } from '@polyforge/contract/host';
 import { stubScope } from '../../station/test/data-routes.ts';
 
-// The real route (packages/host/src/feedback/service.ts) over a scripted `pf feedback`; the spec answers for github.com, so
-// nothing leaves. The issue is public: what the draft carries can be left out item by item, and chat and code start
-// unticked.
 type Previewed = { wi: string; step: string; include: string[]; errorCode: string };
 const issueNew = 'https://github.com/silgrid/polyforge/issues/new';
 const world = {
@@ -41,7 +38,6 @@ const ops: FeedbackOps = {
 const { scope } = stubScope([{ workspace: '/fixture/work', profile: 'default', project: 'Polyforge' }]);
 const route = signedIn(feedbackPages('/fixture', scope, ops));
 const host = tlsFixture(async (request, response, { url, origin, verify }) => {
-  // A settings read that fails, for an error card to report.
   if (url.pathname === '/api/settings/harness-instructions') return json(response, { error: 'DAEMON-410 the station engine is not running' }, 503);
   if (!url.pathname.startsWith('/api/feedback/')) return false;
   verify();
@@ -58,7 +54,6 @@ const sessionFeedback = (page: Page) => page.locator('.session-meta').getByRole(
 const sessionPopover = (page: Page) => page.locator('.session-popover:popover-open');
 const sessionDialog = (page: Page) => feedback(page);
 
-/** The fixed question 「总结」 sends into the session, word for word. */
 const reportPrompt = `请只根据这次对话里已有的内容，总结遇到的 Polyforge 本身的问题。Polyforge 是我正在用的这个工具：它的网页、手机和 Mac 应用、主机、会话界面、工作流、工单、pf 命令和自带技能。我会把你的回答填进反馈表，公开发布。
 
 - 第一行用一句话写清是什么问题，不超过 40 个字。从第二行起写当时在做什么、看到了什么、报错原文。有几个问题就分开写，全文不超过 800 字。
@@ -123,7 +118,6 @@ async function submitToGitHub(page: Page) {
 
 test('反馈问题 at the rail\'s foot: every item shows and can be unticked or removed; code is left out until ticked; the kept ones open on GitHub', async ({ page }) => {
   test.setTimeout(60_000);
-  // Without a host there is nothing to gather from.
   await page.goto(host.origin);
   await expect(footButton(page)).toBeDisabled();
   await signIn(page, host);
@@ -137,7 +131,6 @@ test('反馈问题 at the rail\'s foot: every item shows and can be unticked or 
   await expect(dialog.locator('.feedback-item')).toHaveCount(2);
   await expect(item(page, '版本')).toContainText('pf: v0.3.0-rc.3');
   await expect(item(page, '系统与容器引擎')).toContainText('container engine: docker');
-  // The rail's foot knows no session or work item, so there is no conversation to offer.
   await expect(dialog.getByRole('checkbox', { name: '附上聊天内容' })).toHaveCount(0);
   await expect(dialog.getByRole('checkbox', { name: '附上代码改动' })).not.toBeChecked();
   expect(world.previews.at(-1)?.include).toEqual([]);
@@ -285,7 +278,6 @@ test('a summary overwrites no words, and none found leaves the box empty', async
   await expect(page.locator('.session-state')).toHaveText('空闲');
   await dialog.getByRole('button', { name: '取消', exact: true }).click();
   await expect(sessionDialog(page)).toHaveCount(0);
-  // A full stop or missing spaces still mean there is nothing to fill in.
   for (const wording of ['没有发现 Polyforge 的问题。', '没有发现Polyforge的问题']) {
     dialog = await askSummary(page);
     await expect(dialog.getByText('正在总结…', { exact: true })).toBeVisible();
@@ -326,7 +318,6 @@ test('a summary that does not come leaves the box to the user', async ({ page })
   await expect(dialog.getByRole('status')).toContainText('已打开 GitHub');
   expect((world.sent.at(-1) as { summary: string }).summary).toBe('自己写的问题');
 
-  // Stopped after a partial reply.
   await freshSession(page);
   dialog = await askSummary(page);
   await running();
@@ -335,7 +326,6 @@ test('a summary that does not come leaves the box to the user', async ({ page })
   await failed(dialog);
   await close(dialog);
 
-  // A reply, then a run error, then the turn ends.
   await freshSession(page);
   dialog = await askSummary(page);
   await running();
@@ -345,7 +335,6 @@ test('a summary that does not come leaves the box to the user', async ({ page })
   await failed(dialog);
   await close(dialog);
 
-  // Only a thinking block, no words.
   await freshSession(page);
   dialog = await askSummary(page);
   await running();
@@ -354,7 +343,6 @@ test('a summary that does not come leaves the box to the user', async ({ page })
   await failed(dialog);
   await close(dialog);
 
-  // The connection drops midway and the host cannot catch up what was missed.
   await freshSession(page);
   dialog = await askSummary(page);
   await running();
@@ -399,7 +387,6 @@ test('总结 says why it cannot be pressed; 自己写 still can, on a phone too'
   await sessionDialog(page).getByRole('button', { name: '取消', exact: true }).click();
   await page.setViewportSize({ width: 1280, height: 860 });
 
-  // A failed page request is what marks the host down.
   await freshSession(page);
   await context.setOffline(true);
   await footButton(page).click();

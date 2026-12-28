@@ -2,9 +2,6 @@ import { createContext, useEffect, useId, useLayoutEffect, useRef, useState } fr
 import type { ReactNode } from 'react';
 import { placePopover, useDismiss } from '../menu.ts';
 
-/* Styles are in apps/desktop/src/renderer/settings-view.css (.pf-set-*). */
-
-/** `helpId` is for aria-describedby. */
 export type SettingRowContextValue = { controlId?: string; helpId?: string };
 export const SettingRowContext = createContext<SettingRowContextValue>({});
 
@@ -16,7 +13,6 @@ export function SettingsCard({ children, className }: { children: ReactNode; cla
   return <div className={className ? `pf-set-card ${className}` : 'pf-set-card'}>{children}</div>;
 }
 
-/** `id` is the section target openSettings(page, { section }) scrolls to. */
 export function SettingsSection({ title, help, actions, id, className, children }: {
   title?: ReactNode;
   help?: ReactNode;
@@ -40,19 +36,11 @@ export function SettingsSection({ title, help, actions, id, className, children 
   </section>;
 }
 
-/**
- * The open state is held here rather than by `:focus`. The trigger sits outside the control's `<label>`, so the
- * control's readable name stays its label; `controlId` links the explanation to the control with aria-describedby;
- * without it, it links to the controls in the `.pf-set-row` it sits in (the row's control column). The explanation is a
- * top-layer popover, kept inside `.pf-settings-content` so the scrolling content cannot clip it or let it pass the
- * screen edges.
- */
+/** The trigger sits outside the <label>, so the control's readable name stays its label. */
 export function HelpTip({ children, controlId, label, className, id: providedId }: {
   children: ReactNode;
   controlId?: string;
-  /** The explanation's element id; SettingRow passes its help id so controls can list it in aria-describedby. */
   id?: string;
-  /** 「说明：<text>」 when the explanation is a string. */
   label?: string;
   className?: string;
 }) {
@@ -139,10 +127,8 @@ export function HelpTip({ children, controlId, label, className, id: providedId 
 
 export function SettingRow({ label, help, htmlFor, controlId, error, children, className }: {
   label: ReactNode;
-  /** Its 「?」 is linked to the control (or a row's controls) by aria-describedby. */
   help?: ReactNode;
   htmlFor?: string;
-  /** The control's id for `help` when the label does not point at it (for example a group of controls). */
   controlId?: string;
   error?: string;
   children?: ReactNode;
@@ -170,15 +156,10 @@ export function SettingBlock({ children, className }: { children: ReactNode; cla
   return <div className={className ? `pf-set-block ${className}` : 'pf-set-block'}>{children}</div>;
 }
 
-/** On a desktop it scrolls there, the page does not. `tall`: the page's one list. */
 export function ScrollList({ children, tall }: { children: ReactNode; tall?: boolean }) {
   return <div className="pf-set-scroll" data-tall={tall || undefined}>{children}</div>;
 }
 
-/**
- * `changed`: how many settings inside differ from their defaults; `defaultOpen` opens it on mount (a section a health
- * fix points into).
- */
 export function Advanced({ title = '高级', changed, defaultOpen = false, open, onOpenChange, id, className, children }: {
   title?: string;
   changed?: number;

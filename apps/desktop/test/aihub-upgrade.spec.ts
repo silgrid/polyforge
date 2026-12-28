@@ -1,6 +1,4 @@
 // carries: apps/desktop/src/renderer/settings/AihubUpgrade.tsx, apps/desktop/src/renderer/settings/SshLoginPanel.tsx, packages/ui/src/hub/SettingsPolyforge.tsx, apps/desktop/src/shared/aihub-upgrade-copy.ts
-// 「版本与升级」 of a shared AIHub shows only in the Mac app and only when the AIHub's key is an admin's. The main process is
-// fake: the test itself changes the upgrade job (__aihubJob).
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { fakeMacApp } from './fake-bridges.ts';
@@ -28,7 +26,6 @@ const setResults = (page: Page, results: Record<string, unknown>) =>
 const aihubJob = (page: Page, change: Record<string, unknown> | null) =>
   page.evaluate(value => (window as unknown as { __aihubJob: (change: unknown) => void }).__aihubJob(value), change);
 
-/** The Mac app's bridges. */
 async function fakeApp(page: Page, { hostTargets = {}, aihubTargets = {} }: {
   hostTargets?: Record<string, unknown>; aihubTargets?: Record<string, unknown>;
 } = {}) {
@@ -79,14 +76,12 @@ async function fakeApp(page: Page, { hostTargets = {}, aihubTargets = {} }: {
   }, { hostTargets, aihubTargets });
 }
 
-/** Opens 设置 › 连接 on the first of `cells`. */
 async function openAihubs(page: Page, cells: { profile: string; server: string }[]) {
   expect((await page.request.post('/__fixture/reset', { data: { settings: settingsCells(cells), projects: { cells } } })).ok()).toBe(true);
   await signIn(page);
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, '连接');
   await settingsTab(page, '高级').click();
-  // The 用户 tab depends on who the key is, so that read has to be in first.
   await expect.poll(async () => ((await (await page.request.get('/__fixture/trace')).json()) as { pathname: string }[])
     .some(call => call.pathname === '/api/settings/users')).toBe(true);
 }
@@ -233,7 +228,6 @@ test('「升级…」: the drill runs by itself, its plan shows, the typed versi
   await aihubJob(page, { phase: 'switch', lines: ['== step 6: switch =='] });
   await expect(upgrade.getByRole('status', { name: '正在切换到新版本' })).toBeVisible();
   await expect(upgrade.getByRole('button', { name: /回退|回滚/ })).toHaveCount(0);
-  // Closing the dialog does not stop the upgrade.
   await upgrade.getByRole('button', { name: '关闭', exact: true }).first().click();
   await expect(section(page)).toContainText('升级进行中（0.3.0-rc.1）。');
   await section(page).getByRole('button', { name: '查看进度', exact: true }).click();
@@ -267,7 +261,6 @@ test('a failed drill says why and offers it again; a rolled-back upgrade says so
   await upgrade.getByRole('button', { name: '关闭', exact: true }).first().click();
   expect(await named(page, 'dismissAihubUpgrade')).toEqual([[hub]]);
 
-  // An upgrade another app started (or this one before a restart).
   await section(page).getByRole('button', { name: '检查', exact: true }).click();
   await expect(section(page)).toContainText('服务器上有一次升级（0.3.0-rc.1）正在进行。');
   await expect(section(page).getByRole('button', { name: '升级…', exact: true })).toHaveCount(0);

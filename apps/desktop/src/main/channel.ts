@@ -1,4 +1,3 @@
-// The channel this app reads: the user picks a public one, a development client reads the internal dev channel alone.
 import * as fsPromises from 'node:fs/promises';
 import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -6,10 +5,8 @@ import { DEFAULT_UPDATE_CHANNEL, isUpdateChannel, releaseVersion, UPDATE_CHANNEL
 import type { ChannelName, UpdateChannel } from '../shared/client-app-bridge.ts';
 import { writePrivateAtomic } from './private-file.ts';
 
-/** `{"schema":1,"channel":"<name>"}`; absent or unreadable means no choice. */
 export const CHANNEL_FILE = 'update-channel.json';
 
-/** Read synchronously once at start, before anything reads a channel. */
 export function readChannelChoice(userData: string): UpdateChannel | undefined {
   try {
     const path = join(userData, CHANNEL_FILE);
@@ -37,7 +34,6 @@ export async function saveChannelChoice(userData: string, channel: UpdateChannel
   await writePrivateAtomic(fsPromises, join(userData, CHANNEL_FILE), Buffer.from(`${JSON.stringify({ schema: 1, channel })}\n`, 'utf8'));
 }
 
-/** Written by scripts/package-mac.mjs and sealed with the app; undefined for a package without one, which has no update check. */
 export function appRelease(resources: string): string | undefined {
   try {
     const path = join(resources, 'release.json');

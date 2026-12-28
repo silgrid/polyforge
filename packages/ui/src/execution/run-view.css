@@ -41,7 +41,6 @@
 .run-step-detail { display: grid; gap: 0; min-width: 0; }
 .run-step-card { min-width: 0; border: var(--hair) solid var(--line); border-radius: var(--r12); background: var(--surface); }
 .run-step-card > :last-child { border-end-start-radius: var(--r12); border-end-end-radius: var(--r12); overflow: clip; }
-/* Its panel hangs over what is under the card. */
 .run-step-card > .run-step-set { position: relative; padding: 7px 16px; border-top: var(--hair) solid var(--line); overflow: visible; }
 .run-step-set .step-next-panel { inset-inline-start: 16px; }
 .run-step-now { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; padding: 13px 16px; }
@@ -67,7 +66,6 @@
 .run-step-more-body { padding: 2px 16px 14px 104px; }
 .run-step-past-list { display: flex; flex-wrap: wrap; align-items: center; gap: max(8px, var(--phone-tap) - var(--phone-button)) 8px; }
 
-/* Written with the button's own specificity, ahead of .session-view/.shell-button. */
 .run-running-rows { display: contents; }
 .run-view .run-running-row { display: flex; align-items: center; gap: 9px; box-sizing: border-box; width: 100%; min-height: 44px; padding: 6px 12px;
   border: var(--hair) solid var(--line); border-radius: var(--r8); background: var(--green-bg); color: var(--green); font: inherit; text-align: start; }

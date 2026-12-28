@@ -24,19 +24,15 @@ function useNarrow(limit = 900) {
 }
 
 type EntryDialog = { kind: 'new' | 'clone'; source?: string; name: string; summary: string; error?: string; busy?: boolean };
-/** `conflict`: saving the copy again may settle it. */
 type Discard = { copy: LaneCopySummary; busy?: boolean; error?: string; conflict?: boolean };
 
-/** The host's one set, whatever workspace is open; the projects are only for 分析 and the project settings link. */
 export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensureSession, renderSession, addToDraft, sessionShare, onSessionShare, onOpenProjectSettings,
   configure }: Pick<ScopeActions, 'configure'> & {
   lanes: LaneClient; workspaces: ScopeWorkspaces; blocked?: string;
   registerUnsaved: RegisterUnsaved;
   ensureSession?: EnsureWorkflowSession; renderSession?: RenderWorkflowSession;
-  /** Puts the text after what the session's composer holds. */
   addToDraft?: (sessionId: string, text: string) => void;
   sessionShare?: number; onSessionShare?: (share: number) => void;
-  /** Opens a project's 工作流 tab in 设置 › AIHub at the selected workflow. */
   onOpenProjectSettings?: (target: { cell: string; project: string; workflow?: string }) => void;
 }) {
   const scope = useScope(undefined, 'pair', workspaces);

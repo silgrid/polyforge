@@ -16,35 +16,24 @@ const stateLabels = { running: '等待你完成授权', done: '登录流程已�
 const accountLabels = { 'signed-in': '已登录', 'signed-out': '未登录', unavailable: '不可用', unknown: '状态未知' };
 
 const switched = '正在跑的这一轮用原来的账号跑完，各会话从下一条消息起用新账号。';
-// Antigravity does not say what a session still runs: the switch does not wait for it.
 const agySwitched = `${switched}换的时候，会话开着的开发服务器会停掉。`;
 const nameCheck = (value: string) => value ? undefined : '请输入名字。';
 const MoreIcon = () => <Icon name="more" />;
 
-// What a switch to the gateway, or between Antigravity's accounts, may send there is said once on this device.
 const gatewayWarned = 'polyforge.gateway-warned';
 const agyWarned = 'polyforge.agy-account-warned';
 function warned(key: string) {
   try { return globalThis.localStorage?.getItem(key) === '1'; } catch { return false; }
 }
 function setWarned(key: string) {
-  try { globalThis.localStorage?.setItem(key, '1'); } catch { /* storage denied: said again next time */ }
+  try { globalThis.localStorage?.setItem(key, '1'); } catch {}
 }
 
-/** Stands for the account until the host answered. */
 const unread: { id: string } & Partial<AccountEntry> = { id: firstAccount };
 
-/**
- * The panel stays mounted while the page shows another harness, so a sign-in in progress goes on (unmounting cancels
- * it). `active`: the accounts are read while it is shown, and again at each new `revision`.
- * Where a harness keeps several accounts (`several` of harnessFacts), one alone reads as any other harness's.
- * `connections` renders the harness's gateway and what adds one; Antigravity has none, and what adds an account stands
- * here.
- */
 export function HarnessAccount({ harness, connected, device, active, onAuthenticated, revision: pageRevision = 0, connections }: {
   harness: Harness;
   connected: boolean;
-  /** A paired phone's page: an account only the owner may touch is neither read nor changed. */
   device: boolean;
   active: boolean;
   onAuthenticated?: () => void;
@@ -58,7 +47,6 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
   const [listed, setListed] = useState<HarnessAccounts>();
   const [revision, refresh] = useState(0);
   const [session, setSession] = useState<SignInStatus>();
-  // `signing`: whose sign-in `session` is. `switchedTo`: the one just taken into use.
   const [signing, setSigning] = useState(firstAccount);
   const [failed, setFailed] = useState({ on: '', message: '' });
   const [renaming, setRenaming] = useState('');
@@ -98,7 +86,6 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
     };
   }, []);
 
-  // No answer is the connection bar's to say: the page reads again once the connection is back.
   const lost = useReadAgain(() => refresh(value => value + 1));
   useEffect(() => {
     if (!enabled || !active) return;
@@ -165,18 +152,14 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
     }
   }
 
-  /** `on`: the account whose row says why it was refused. */
   async function command(action: SignInAction | AccountAction, on = signing) {
     if (!enabled || busy.current) return;
     try { await send(action); } catch (error) {
-      // The host's refusal says why; a request that never got an answer leaves the input's fate unknown.
       if (!alive.current) return;
       setFailed({ on, message: action.action === 'input' && error instanceof TypeError ? '无法确认输入是否送达，请刷新。' : errorText(error) });
-      // Refused, the list here can be out of date: another page may have changed it.
       refresh(current => current + 1);
     }
   }
-  // A harness with one account takes no account in its actions.
   const of = (id: string) => id === firstAccount ? {} : { account: id };
   const signInTo = (id: string) => command({ action: 'start', ...of(id) }, id);
   const warnedKey = agy ? agyWarned : gatewayWarned;
@@ -225,9 +208,7 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
     const title = many ? account.name! : `${name} 登录`;
     const about = `官方 ${name} CLI${ownerOnly ? ' · 仅本机可操作' : ''}${account.detail ? ` · ${account.detail}` : ''}`;
     const figures = quota.quota?.accounts[id];
-    /** The harness has no figures for this account, whose kind of login may be why. */
     const without = quota.quota !== undefined && (!quota.quota.supported || figures?.status === 'unavailable');
-    // A key has a balance or nothing: windows kept from a subscription used before are not its own.
     const bare = keyed && !figures?.meters.some(({ type }) => type === 'balance');
     const compact = enabled && signedIn && !bare;
     const own = signing === id;

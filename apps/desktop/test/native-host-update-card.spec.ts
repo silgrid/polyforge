@@ -328,7 +328,6 @@ test('the card shows the download, then the steps, and refreshes once', async ({
   await page.clock.fastForward(2000);
   await expect(summary).toHaveText('正在下载 45%');
   await expect(bar).toHaveAttribute('aria-valuenow', '0.45');
-  // Without a total there is no share to show.
   await page.clock.fastForward(2000);
   await expect(summary).toHaveText('正在下载…');
   await expect(bar).toBeVisible();

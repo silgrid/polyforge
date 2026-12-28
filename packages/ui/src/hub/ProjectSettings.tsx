@@ -25,10 +25,6 @@ export const projectTabs = [
 
 const failed = (error: unknown) => ({ error: errorText(error), detail: failureDetail(error) || undefined });
 
-/**
- * Every write goes out under the revision read; a 409 rereads and asks for a retry. Writes take turns: each changes the
- * newest settings. `revision` counts the page's 「刷新」.
- */
 export function useProjectSettings(profile: string, project: string, revision: number) {
   const read = useCallback((signal: AbortSignal) => readProjectSettings(profile, project, signal), [profile, project]);
   const { current, loading, refresh, wrote } = useScopedRead(JSON.stringify([profile, project]), true, read, failed);
@@ -45,7 +41,6 @@ export function useProjectSettings(profile: string, project: string, revision: n
     reload();
   }, [revision]);
 
-  /** `clearing` writes settings nobody can read back without their unknown keys. */
   const save = (change: (settings: ProjectSettings) => ProjectSettings, clearing = false) => {
     const show = (record: ProjectSettingsRecord) => { newest.current = record; wrote(() => record); };
     const run = turn.current.then(async () => {
@@ -106,10 +101,6 @@ async function readLanes(signal: AbortSignal): Promise<WorkflowLane[]> {
       ...(entry.header ? { header: entry.header } : {}), ...(entry.error ? { error: entry.error } : {}) }));
 }
 
-/*
- * A chain that follows the layer above until it is set on its own. The UI never writes an empty chain: removing the last
- * model follows again, while a stored empty chain says what it means and stays on its own.
- */
 type FollowSource = { label: string; models?: readonly string[] };
 
 function followText(source: FollowSource, catalogs: SettingsModelProps['harnessCatalogs']) {
@@ -370,7 +361,6 @@ function FilingRules({ state }: { state: ProjectSettingsState }) {
   const save = (change: (rules: FilingRule[]) => FilingRule[]) => saveButler(state, ({ file }) => ({ file: change(file ?? []) }));
   const [open, setOpen] = useState<number>();
   const [removing, setRemoving] = useState<number>();
-  // The rule's name takes the focus back before the form goes.
   const close = () => {
     document.querySelector<HTMLElement>('[data-tab="workflows"] .pf-fold-name[aria-expanded="true"]')?.focus();
     setOpen(undefined);
@@ -405,7 +395,6 @@ function TicketButler({ state, catalogs, hostModels, profile, project, renderHan
       onWrite={next => saveButler(state, () => ({ ticket: next ? { models: [...next] } : undefined }))} onOpenConnections={onOpenConnections} />
     {renderHandbook && <SettingRow label={<>手册<small>项目手册是项目共用的</small></>}>
       <Button size="small" aria-expanded={Boolean(handbook)} onClick={() => setHandbook(!handbook)}>{handbook ? '收起' : '修改'}</Button></SettingRow>}
-    {/* Put away it stays: it may hold unsaved text. */}
     {handbook !== undefined && <div hidden={!handbook}>{renderHandbook?.({ cell: profile, project })}</div>}
   </SettingsSection>;
 }
@@ -442,7 +431,6 @@ function MemoryTab({ state }: { state: ProjectSettingsState }) {
   </>;
 }
 
-/** The three tabs share one read of the project's settings on this host. */
 export function ProjectSettingsTab({ tab, state, catalogs, profile, project, hostModels,
   initialWorkflow, renderHandbook, renderLaneGraph, stepUsesSession, onOpenConnections }: {
   renderHandbook?: SettingsViewProps['renderHandbook'];

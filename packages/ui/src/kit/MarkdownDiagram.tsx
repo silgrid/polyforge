@@ -1,4 +1,3 @@
-// The sanitiser (svg-sanitize.ts, DOMPurify) and mermaid (mermaid-render.ts) load on first use.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import { PictureZoom } from './ImageZoom.tsx';
@@ -8,7 +7,6 @@ import './markdown-diagram.css';
 
 export type DiagramLanguage = 'svg' | 'mermaid';
 
-/** `failure` is one line; `detail` the full message when there is more. */
 export type Picture =
   | { mount: (host: HTMLElement) => void; title?: string; file: () => string }
   | { failure: string; detail?: string };
@@ -22,7 +20,6 @@ const svgFailures: Record<SvgFailure, string> = {
   empty: 'SVG 净化后没有可显示的内容，显示源码。',
 };
 
-/** The last line joins the first when the first only introduces the rest (mermaid's parse errors). */
 function oneLine(error: unknown) {
   const text = error instanceof Error ? error.message : String(error);
   const lines = text.split('\n').map(line => line.trim()).filter(Boolean);
@@ -57,7 +54,6 @@ async function mermaidPicture(code: string, dark: boolean, width: number | undef
   }
 }
 
-/** tokens.css's [data-theme='dark'] sets color-scheme. Undefined until it is known, and when not `wanted`. */
 function useDarkScope(ref: RefObject<HTMLElement | null>, wanted: boolean) {
   const [dark, setDark] = useState<boolean>();
   useLayoutEffect(() => {
@@ -72,18 +68,12 @@ function useDarkScope(ref: RefObject<HTMLElement | null>, wanted: boolean) {
   return wanted ? dark : undefined;
 }
 
-/** Undefined when the frame is not shown. */
 function contentWidth(frame: HTMLElement | null) {
   if (!frame) return undefined;
   const style = getComputedStyle(frame);
   return frame.clientWidth - parseFloat(style.paddingInlineStart) - parseFloat(style.paddingInlineEnd);
 }
 
-/**
- * Undefined while the picture is being made. A mermaid picture is redrawn when the theme changes (`dark`), keeping the
- * one before until then; SVG takes the theme through currentColor. mermaid draws the diagrams that fill their width
- * (gantt, timeline …) as wide as the frame is when it starts.
- */
 function usePicture(code: string, language: DiagramLanguage, dark: boolean | undefined, frame?: RefObject<HTMLElement | null>) {
   const [made, setMade] = useState<{ code: string; picture: Picture }>();
   const theme = language === 'mermaid' ? dark : false;
@@ -99,13 +89,9 @@ function usePicture(code: string, language: DiagramLanguage, dark: boolean | und
   return made?.code === code ? made.picture : undefined;
 }
 
-/** Undefined while it is being made. */
 export const useSvgPicture = (code: string) => usePicture(code, 'svg', false);
 
-/**
- * In a shadow root of its own (svg-sanitize.ts). The box around it holds whatever the picture's own rules do to the
- * host. The zoom mounts the same sanitised picture again.
- */
+/** In a shadow root of its own, so the picture's rules and ids cannot reach the page. */
 export function PictureView({ picture, label }: { picture: Extract<Picture, { mount: unknown }>; label: string }) {
   const host = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -123,7 +109,6 @@ export function PictureFailure({ picture, className }: { picture: Extract<Pictur
   return <p className={className} role="status" title={picture.detail}>{picture.failure}</p>;
 }
 
-/** `actions` go in the card's head before 复制, `note` over its code. */
 export type SourceCard = (parts: { actions?: ReactNode; note?: ReactNode }) => ReactNode;
 
 const files: Record<DiagramLanguage, string> = { svg: 'image.svg', mermaid: 'mermaid-diagram.svg' };
@@ -132,7 +117,6 @@ const toggleTitles: Record<DiagramLanguage, { source: string; picture: string }>
   mermaid: { source: '显示 Mermaid 源码', picture: '预览 Mermaid 图表' },
 };
 
-/** Resolves to the phone app's failure sentence, if any. */
 async function saveSvg(markup: string, name: string): Promise<string | undefined> {
   const saved = await saveFile({ bytes: new Blob([markup], { type: 'image/svg+xml;charset=utf-8' }) }, name, 'image/svg+xml');
   return saved.ok || saved.code === 'cancelled' ? undefined : saved.message;
@@ -147,10 +131,6 @@ function PreviewToggle({ language, picture, streaming = false, onToggle }: {
     {picture ? '源代码' : '预览'}</button>;
 }
 
-/**
- * `source` renders the fence's code card: for 源代码, while the reply streams, and for a fence with no picture, with a
- * one-line reason.
- */
 export function MarkdownDiagram({ code, language, streaming = false, source }: {
   code: string; language: DiagramLanguage; streaming?: boolean; source: SourceCard;
 }) {

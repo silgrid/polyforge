@@ -4,9 +4,6 @@ import type { Page, Route } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 import { expectSettingsPage, goToSettings, settingsPage } from './settings-nav.ts';
 
-// A scripted GET/POST /api/host/health in the route's shape (packages/host/src/host-health.ts). What needs care comes
-// first with its sentence and its fix; the rest folds in one line. A cancelled or failed check keeps its rows.
-
 type Json = Record<string, unknown>;
 const repo = 'ieops (/workspace/a)';
 const gb = 2 ** 30;
@@ -37,14 +34,11 @@ const running = (id: string, over: Json = {}): Json => ({ run: { id, state: 'run
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const healthPage = settingsPage;
-/** A row (its title), and a row's part (a tool), are each a group named by its title. */
 const row = (page: Page, title: string) => healthPage(page).getByRole('group', { name: title, exact: true });
 const part = row;
 const well = (page: Page) => healthPage(page).getByRole('button', { name: /^正常 \d+ 项/ });
-/** A row's name opens the rest under the row. */
 const open1 = (page: Page, title: string) => row(page, title).getByRole('button').first().click();
 
-/** The route as a script. */
 async function script(page: Page, { health, healthStatus = 200 }: { health: Json[]; healthStatus?: number }) {
   const posts: string[] = [];
   const next = (views: Json[]) => views.length > 1 ? views.shift()! : views[0];
@@ -87,7 +81,6 @@ test('开始检查 runs the check; one list, what needs care first with its sent
   await expect(listed.first()).toHaveAttribute('aria-label', '项目要求的主机工具');
   await page.setViewportSize({ width: 1280, height: 800 });
   expect(await settings(page).locator('.pf-settings-content').evaluate(content => content.scrollHeight - content.clientHeight)).toBeLessThanOrEqual(0);
-  // A well row says 正常 alone until it is opened; one is open at a time.
   await expect(row(page, 'Polyforge 版本')).toHaveText('Polyforge 版本正常');
   await open1(page, 'Polyforge 版本');
   await expect(row(page, 'Polyforge 版本')).toContainText('0.3.0-dev.31');
@@ -109,7 +102,6 @@ test('开始检查 runs the check; one list, what needs care first with its sent
   await expect(part(page, 'git（ieops）')).toContainText('已装好：git version 2.43.0');
   await tools.locator('details > summary', { hasText: '原文' }).click();
   await expect(tools).toContainText('`go version` failed');
-  // doctor's words never say Cell on the page.
   await open1(page, '临时目录');
   await row(page, '临时目录').getByText('原文', { exact: true }).click();
   await expect(row(page, '临时目录')).toContainText('2 stale batches (12 MB) under the 连接 default');
@@ -121,11 +113,9 @@ test('开始检查 runs the check; one list, what needs care first with its sent
   await expect(row(page, '内置 skill')).toContainText('polyforge（~/.claude/skills）。移走后重启主机，就会用内置的。');
   await open1(page, '工作空间配置');
   await expect(row(page, '工作空间配置')).toContainText('未检查：前置条件不满足');
-  // A row of several checks names each in 原文.
   await open1(page, '工作空间目录');
   await row(page, '工作空间目录').getByText('原文', { exact: true }).click();
   await expect(row(page, '工作空间目录').locator('pre')).toHaveText('workspace mapping：1 workspace\nworkspace dirs：all present');
-  // Git 身份 is a section of Git 与 GitHub, and has to be in view.
   await row(page, 'Git 身份').getByRole('button', { name: '去设置', exact: true }).click();
   await expectSettingsPage(page, 'Git 与 GitHub');
   await expect(settings(page).locator('[data-settings-section="identity"]')).toBeInViewport();
@@ -178,7 +168,6 @@ test('the list stays where it is while the opened line grows', async ({ page }) 
   await open(page);
   await well(page).click();
   const list = healthPage(page).locator('.pf-set-scroll');
-  // Two frames: what follows a new height has run.
   const top = () => list.evaluate(node => new Promise<number>(done => requestAnimationFrame(() => requestAnimationFrame(() => done(node.scrollTop)))));
   await list.evaluate(node => { node.scrollTop = 0; });
   expect(await top()).toBe(0);
@@ -203,7 +192,6 @@ test('a cancelled check keeps its rows', async ({ page }) => {
   await expect(healthPage(page).getByRole('status')).toHaveText(/^上次检查：.*，已取消，已查 3 项。$/);
   expect(posts).toEqual(['health:run', 'health:cancel']);
   await expect(well(page)).toHaveText('正常 3 项');
-  // Only a check that ran to its end says all is well.
   await expect(healthPage(page).locator('.pf-settings-page-head h2')).toHaveText('健康检查');
   health.splice(0, health.length, running('r1', { ...found, state: 'done' }));
   await healthPage(page).getByRole('button', { name: '重新检查', exact: true }).click();
@@ -211,7 +199,6 @@ test('a cancelled check keeps its rows', async ({ page }) => {
 });
 
 test('the list reaches the window\'s bottom', async ({ page }) => {
-  // The title of a check the page has no words for is its name.
   const checks = [...report.checks, ...Array.from({ length: 52 }, (_, index) => ({ name: `row ${index}`, status: index % 2 ? 'pass' : 'warn', detail: 'fine' }))];
   await script(page, { health: [done('r1', { doctor: { ...report, checks } })] });
   await open(page);

@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-// Written by apps/brand/generate.mjs: a copy edited by hand, or a master changed without running it, fails here.
 const brand = (name: string) => readFileSync(`../brand/${name}`, 'utf8').trim();
 
 test('the Mac launcher draws the master inline, between the generator\'s markers', () => {

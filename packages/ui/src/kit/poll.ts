@@ -3,11 +3,6 @@ import type { DependencyList } from 'react';
 
 const shown = () => document.visibilityState === 'visible';
 
-/**
- * Reads while the page is visible, and at once when it shows again; never while its previous call still runs. It is
- * also called at once whenever `deps` change, unless `now` is false. `everyMs` undefined: only that first call. `read`
- * gets a signal that aborts when `deps` change or the view goes: a late answer is dropped.
- */
 export function usePoll(read: (signal: AbortSignal) => unknown, everyMs: number | undefined, deps: DependencyList, now = true) {
   const latest = useRef(read);
   useLayoutEffect(() => { latest.current = read; });
@@ -17,7 +12,7 @@ export function usePoll(read: (signal: AbortSignal) => unknown, everyMs: number 
     const run = async () => {
       if (busy || controller.signal.aborted) return;
       busy = true;
-      try { await latest.current(controller.signal); } catch { /* `read` reports its own failure */ } finally { busy = false; }
+      try { await latest.current(controller.signal); } catch {} finally { busy = false; }
     };
     if (now) void run();
     if (everyMs === undefined) return () => controller.abort();
@@ -32,10 +27,6 @@ export function usePoll(read: (signal: AbortSignal) => unknown, everyMs: number 
   }, [everyMs, ...deps]);
 }
 
-/**
- * For a poll that schedules its own next read: runs `run` now while the page is visible, else once it shows again
- * (unless `signal` aborted meanwhile).
- */
 export function whenShown(run: () => void, signal: AbortSignal) {
   if (shown()) return run();
   const wait = () => {

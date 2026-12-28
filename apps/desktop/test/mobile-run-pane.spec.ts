@@ -1,5 +1,4 @@
 // carries: packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/TicketConversation.tsx, packages/ui/src/execution/StepFlyout.tsx, apps/desktop/test/run-world.ts, packages/ui/src/execution/RunFlyout.tsx, packages/ui/src/execution/QueueTab.tsx, packages/ui/src/execution/run-pane.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css, apps/desktop/test/butler-fixture.mjs, packages/ui/src/workitem/WorkItemParts.tsx, packages/ui/src/execution/**
-// Every phone width: the cards in a grid, a ticket's conversation as a page of its own with its steps at the top.
 import { expect, test } from '@playwright/test';
 import { button, expectFinger, missed } from './finger-target.ts';
 import { signIn } from './page-fixture.ts';

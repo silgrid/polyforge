@@ -8,10 +8,8 @@ import { scopeChoices } from './scope-picker.ts';
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const detail = (page: Page) => settingsPage(page);
-/** A row's value on the details (SettingRow), by its label. */
 const fact = (page: Page, label: string) => detail(page).locator('.pf-set-row')
   .filter({ has: page.locator('.pf-set-row-label', { hasText: new RegExp(`^${label}$`) }) }).locator('.pf-set-row-control');
-/** The page's name in 设置 (settings-nav.ts). */
 const tab = (name: 'AIHub' | '项目' | '工作空间') => name === 'AIHub' ? '连接' : name;
 
 const cell = (id: string, extra: Record<string, unknown> = {}) => ({ id, name: id, state: 'serving', limit: 0, effectiveLimit: 8,
@@ -28,7 +26,6 @@ async function open(page: Page, options: Record<string, unknown>, which: 'AIHub'
   await goToSettings(page, tab(which));
 }
 
-/** The page follows the system's theme until one is chosen. */
 async function shoot(page: Page, testInfo: TestInfo, name: string) {
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
@@ -157,8 +154,6 @@ test('the built-in AIHub hides 用户 and 主主机 even when its key is an admi
   await expect(detail(page).getByRole('combobox', { name: '主主机', exact: true })).toBeVisible();
 });
 
-// An AIHub whose work items do not run says why on every tab (settings-service.ts executionDisabledReason); a reason
-// the host has no code for reads 已禁用.
 for (const [name, extra, value] of [
   ['the engine down', { executionDisabled: true, executionDisabledReason: 'engine-down' }, '工单不会跑：执行引擎未运行。'],
   ['no project in a workspace', { executionDisabled: true, executionDisabledReason: 'no-workspace' }, '工单不会跑：没有映射工作空间。'],
@@ -197,7 +192,6 @@ test('a default Cell pointed at another AIHub is listed as it was, with no built
   await shoot(page, testInfo, 'foreign');
 });
 
-// A project of the built-in AIHub reads 「内置 AIHub·项目」; any other Cell's keeps its Cell's reading.
 test('the built-in AIHub reads 「内置 AIHub」 wherever its projects are named: the data views\' scope', async ({ page }) => {
   await open(page, { workspaces: {
     cells: [{ profile: 'default', state: 'serving', configHash: 'sha-d', builtin: 'unknown' }, { profile: 'public', state: 'serving', configHash: 'sha-p' }],
@@ -229,7 +223,6 @@ test('a team AIHub\'s 高级: 配置文件 a row, and 移除 behind a confirm th
   await expect(confirm.getByRole('listitem')).toHaveText(['停止此 AIHub，删除地址、密钥和映射。', '本机历史保留。',
     '有工单或任务时会被拒绝，不做更改。']);
   await expect(confirm.getByRole('button', { name: '移除', exact: true })).toHaveAttribute('data-kind', 'danger');
-  // The fixture has no remove route: the host's refusal stays in the dialog, which stays open.
   await confirm.getByRole('button', { name: '移除', exact: true }).click();
   await expect(confirm.getByRole('alert')).not.toHaveText('');
   await confirm.getByRole('button', { name: '取消', exact: true }).click();

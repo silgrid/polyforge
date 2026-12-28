@@ -4,10 +4,6 @@ import type { ChildProcess } from 'node:child_process';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-// A real host service behind a proxy that takes the network away (test/conn-host-server.mjs). The reply ends while the
-// page is away, with more since than the host keeps: the turn comes back as still running with no reply being written.
-// The half reply must go as soon as the history read holds the whole one, not wait for the turn's next reply.
-
 const port = Number(process.env.CLIENT_FIXTURE_PORT || 31866) + 2;
 const base = `http://127.0.0.1:${port}`;
 let server: ChildProcess | undefined;
@@ -47,7 +43,6 @@ test('a gap the host cannot fill while the turn runs a tool drops the stale half
   await expect(pane.locator('[data-streaming]')).toContainText('甲乙半截');
 
   await control(page, 'network', { offline: true });
-  // Away: the reply ends with a call, the call starts, and the host's journal moves past everything the page saw.
   await control(page, 'event', { id, event: { type: 'message_end', message: { role: 'assistant', stopReason: 'toolUse', timestamp: Date.now(),
     content: [{ type: 'text', text: '甲乙半截写完' }, { type: 'toolCall', id: 'call-gap', name: 'bash', arguments: { command: 'sleep 60' } }] } } });
   await control(page, 'event', { id, event: { type: 'tool_execution_start', toolCallId: 'call-gap', toolName: 'bash', args: { command: 'sleep 60' } } });
@@ -55,7 +50,6 @@ test('a gap the host cannot fill while the turn runs a tool drops the stale half
   const before = (await hostLog(page)).length;
   await control(page, 'network', { offline: false });
 
-  // The watch could not catch up, so the page reads the history, which holds the whole reply.
   await expect.poll(async () => (await hostLog(page)).slice(before).some(row => row.method === 'GET' && row.url.startsWith(`/api/sessions/${id}`)),
     { timeout: 30_000 }).toBe(true);
   await expect(pane.getByText('甲乙半截写完', { exact: true })).toHaveCount(1, { timeout: 15_000 });
@@ -106,7 +100,6 @@ test("a reply that comes while the recovery's history read is on its way stays, 
 
   await control(page, 'network', { offline: true });
   await control(page, 'flood', { id, count: 2100 });
-  // The host answers each read at once; the page gets the answers only after the reply below.
   const { promise: replied, resolve: reply } = Promise.withResolvers<void>();
   let answered = 0;
   await page.route(new RegExp(`/api/sessions/${id}\\?`), async route => {
@@ -117,7 +110,6 @@ test("a reply that comes while the recovery's history read is on its way stays, 
     return route.fulfill({ response });
   });
   await control(page, 'network', { offline: false });
-  // The new watch's own read and the recovery's.
   await expect.poll(() => answered, { timeout: 30_000 }).toBeGreaterThan(1);
   await control(page, 'event', { id, event: { type: 'message_end', message: { role: 'assistant', stopReason: 'toolUse', timestamp: Date.now(),
     content: [{ type: 'text', text: '中间回复' }, { type: 'toolCall', id: 'call-late', name: 'bash', arguments: { command: 'sleep 60' } }] } } });
@@ -140,7 +132,6 @@ test('a finished call opened while the turn runs stays open when the history is 
   await pane.getByRole('textbox', { name: '消息', exact: true }).fill('hold 展开的卡片');
   await pane.getByRole('button', { name: '发送', exact: true }).click();
   await expect(pane.getByText('hold 展开的卡片', { exact: true })).toBeVisible();
-  // Two calls after one reply: neither is drawn inline.
   const calls = [{ id: 'call-one', command: 'npm run lint' }, { id: 'call-two', command: 'npm run build' }];
   await control(page, 'event', { id, event: { type: 'message_end', message: { role: 'assistant', stopReason: 'toolUse', timestamp: Date.now(),
     content: [{ type: 'text', text: '先跑两项检查' }, ...calls.map(call => ({ type: 'toolCall', id: call.id, name: 'bash', arguments: { command: call.command } }))] } } });
@@ -161,7 +152,6 @@ test('a finished call opened while the turn runs stays open when the history is 
     content: [{ type: 'text', text: '断线时写的' }, { type: 'toolCall', id: 'call-three', name: 'bash', arguments: { command: 'sleep 60' } }] } } });
   await control(page, 'flood', { id, count: 2100 });
   await control(page, 'network', { offline: false });
-  // Only the history read holds it.
   await expect(pane.getByText('断线时写的', { exact: true })).toHaveCount(1, { timeout: 30_000 });
   await expect(pane.getByRole('button', { name: '停止', exact: true })).toBeVisible();
   await expect(card).toHaveCount(1);

@@ -6,33 +6,24 @@ import { TopicContext } from '@polyforge/ui/kit';
 import { call, connectionLost, useAfterOutage } from '@polyforge/ui/kit/browser';
 import type { ButlerPending, ButlerRow } from './butler-client.ts';
 
-/** The top bar's counts and the panel's cards share this one read. */
 export type CardsRead = {
   rows?: CardRow[];
   loading: boolean;
   error?: string;
   failures: CardFailure[];
-  /** The lists the 队列 tab has only the latest 200 tickets of. */
   truncated: CardsTruncated[];
   unconfigured?: boolean;
-  /** Reads again; settles once that read is shown, with its cards and what it could not read, unless it failed. */
   reload: () => Promise<{ rows: CardRow[]; failures: CardFailure[] } | undefined>;
 };
 
-/** Whether a read left the ticket's project out: a card missing from it does not say that the ticket ended. */
 export const unreadIn = (failures: readonly CardFailure[], { profile, project }: CardProject) =>
   failures.some(item => item.profile === profile && (!item.project || item.project === project));
 
 export type CardProject = { profile: string; project: string };
 
 export type TicketChatTarget = Pick<CardRow, 'profile' | 'project' | 'workspace'> & { wi: string; slug: string };
-/** The shell owns everything after the click, its failures included. */
 export type OpenTicketChat = (ticket: TicketChatTarget) => void;
 
-/**
- * Topics cover this host, each project's work items and ticket butlers, and the owner's mailbox. Other changes (another
- * machine's, an analysis finishing) are read on the timer: every 15 s while the panel is open, every 60 s while closed.
- */
 export function useCards(transport: Transport, connectionKey: string | undefined, open: boolean,
   projects: readonly CardProject[], revision = 0): CardsRead {
   const [reply, setReply] = useState<CardsReply>();
@@ -128,19 +119,13 @@ export type WaitingLine =
   | { kind: 'ask'; key: string; row: ButlerRow; item: ButlerPending };
 export type CardGroups = {
   waiting: WaitingLine[]; running: CardRow[]; queue: CardRow[];
-  /** How many of `queue` wait for the owner; with `waiting` it is the top bar's red count. */
   queueAsks: number;
 };
 
-/** A question's ref is a wi_ ID or a slug. */
 const relatedToWaiting = (row: ButlerRow, item: ButlerPending, waiting: readonly CardRow[]) =>
   waiting.some(card => card.profile === row.cell && card.project === row.project
     && (card.wi === item.slug || card.slug === item.slug));
 
-/**
- * A question with no waiting card of its own (its ticket went back to a draft, or waits to be confirmed) adds a line to
- * 卡住了，等你.
- */
 export function groupRunCards(rows: readonly CardRow[] | undefined, butlers: readonly ButlerRow[] | undefined): CardGroups {
   const waitingCards = (rows ?? []).filter(row => row.group === 'waiting');
   const waiting: WaitingLine[] = waitingCards.map(row => ({ kind: 'card', key: row.key, row }));

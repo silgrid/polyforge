@@ -1,5 +1,4 @@
 // carries: packages/contract/src/wire/client/wire.ts packages/ui/src/session/history-images.ts
-// The host keeps a picture as a reference, or as the reason it was left out; an older row keeps its 「[图片]」 marker.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { historyImageLabel, historyImageName, historyImageUrl } from '@polyforge/ui/session/model';
@@ -16,12 +15,10 @@ test('a message keeps its kept images apart from its text; a marker or a referen
     { role: 'user', text: '', images: [stored, { sha256, mimeType: 'image/png', size: 70 }] });
   assert.deepEqual(message({ role: 'user', content: [{ type: 'image', omitted: 'too-large' }, { type: 'image', omitted: 'session-limit' }] }),
     { role: 'user', text: '', images: [{ omitted: 'too-large' }, { omitted: 'session-limit' }] });
-  // An older host's row, or one this page cannot read, keeps the marker in its text.
   for (const image of [{ type: 'image' }, { ...block, sha256: 'AB'.repeat(32) }, { ...block, mimeType: 'image/svg+xml' }, { ...block, size: 0 },
     { type: 'image', omitted: 'other' }]) {
     assert.deepEqual(message({ role: 'user', content: [{ type: 'text', text: '看图' }, image] }), { role: 'user', text: '看图\n[图片]' }, JSON.stringify(image));
   }
-  // A pixel size it cannot read only leaves the size unknown.
   assert.deepEqual(message({ role: 'user', content: [{ ...block, width: 1.5 }] })?.images, [{ sha256, mimeType: 'image/png', size: 70 }]);
   assert.deepEqual(agentEvent({ type: 'message_end', message: { role: 'user', content: [block], timestamp: 1_700_000_000_000 } }, 's'),
     { type: 'message', message: { role: 'user', text: '', images: [stored], timestamp: 1_700_000_000_000 } });

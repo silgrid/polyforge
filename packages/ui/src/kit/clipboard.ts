@@ -1,16 +1,9 @@
-/**
- * navigator.clipboard exists only in a secure context, and a host page served over plain HTTP on another address than
- * loopback is none; where it exists it can still refuse (a Mac app's host sessions refuse every permission request).
- * Then a hidden textarea and document.execCommand('copy'), which needs no permission, copy it. The textarea goes into
- * the open modal dialog when the focus is in one: the rest of the page is inert then.
- */
+/** navigator.clipboard exists only in a secure context and can still refuse; execCommand('copy') needs no permission. */
 export async function copyText(text: string): Promise<void> {
   if (navigator.clipboard) {
     try {
       return await navigator.clipboard.writeText(text);
-    } catch {
-      // Refused: the textarea below copies it.
-    }
+    } catch {}
   }
   const focused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const area = document.createElement('textarea');

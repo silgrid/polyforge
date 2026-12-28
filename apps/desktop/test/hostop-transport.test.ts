@@ -147,12 +147,10 @@ test('launch plans preserve argument boundaries across root, user and local mode
   assert.deepEqual(buildHostOpArgv({ ...op, kind: 'install', releaseDir: `/opt/polyforge/./releases//${op.to}`, address: '192.0.2.10:8443', port: 30141, aihubPort: 8420 }), [
     ...root.slice(0, 2), 'install', ...root.slice(3), '--address', '192.0.2.10:8443', '--port', '30141', '--aihub-port', '8420',
   ]);
-  // The Mac app's own install names no address: hostop accepts any free ports, only the three listeners must differ.
   assert.deepEqual(buildHostOpArgv({ ...op, kind: 'install', releaseDir: `/opt/polyforge/releases/${op.to}` }),
     [...root.slice(0, 2), 'install', ...root.slice(3)]);
   assert.throws(() => buildHostOpArgv({ ...op, kind: 'install', address: '192.0.2.10:99999:' }), /invalid host address/);
   assert.throws(() => buildHostOpArgv({ ...op, kind: 'install', address: 'bad host' }), /invalid host address/);
-  // `from` is the release whose script runs.
   const readdress = { id: op.id, kind: 'readdress', from: op.to, releaseDir: op.releaseDir, client: op.client,
     releaseSource: op.releaseSource, address: 'box.example', rotateCert: true } as const satisfies HostOpRequest;
   assert.deepEqual(buildHostOpArgv(readdress), [
@@ -284,14 +282,11 @@ test('a foreign operation reads as busy while its owner lives, and an interrupti
   const { transport } = host.connect();
   host.save(state);
   host.append(state.id, event('start', { step: 'stop' }));
-  // A dead owner is an interruption to show, not a busy operation — even with a different id.
   const dead = await inspectHostOp(transport, host.host, other, host.files(other.id));
   assert.deepEqual(dead, { status: 'interrupted', state, events: [event('start', { step: 'stop' })] });
-  // The card follows the live operation's own event log.
   host.processes.set(state.pid, pidStart);
   const alive = await inspectHostOp(transport, host.host, other, host.files(other.id));
   assert.deepEqual(alive, { status: 'busy', state, events: [event('start', { step: 'stop' })] });
-  // An ambiguous probe stays busy: it may still be running.
   assert.equal((await inspectHostOp(host.connect({ probeReply: { code: 127, stdout: '', stderr: '' } }).transport,
     host.host, other, host.files(other.id))).status, 'busy');
 });
@@ -337,7 +332,6 @@ test('stuck failure is visible but cannot trigger automatic replay', async t => 
   const { transport } = host.connect();
   host.save({ ...state, phase: 'stuck' });
   host.append(op.id, event('failed'));
-  // The live owner is only here to exercise the snapshot branch; hostop itself exits right after writing stuck.
   host.processes.set(state.pid, pidStart);
   const result = await pollHostOp(transport, host.host, op);
   assert.equal(result.status, 'stuck');
@@ -350,7 +344,6 @@ test('a real stuck record with a failed event and a dead owner reads as an inter
   const { transport } = host.connect();
   host.save({ ...state, phase: 'stuck' });
   host.append(op.id, event('failed'));
-  // hostop writes stuck + failed and exits, so the owner is dead: never resumed, shown as an interruption with its events.
   const result = await pollHostOp(transport, host.host, op);
   assert.equal(result.status, 'interrupted');
   assert.deepEqual(result.events, [event('failed')]);

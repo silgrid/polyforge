@@ -22,7 +22,6 @@ const events = (page: Page) => page.evaluate(() => (window as Window & { uiEvent
 const style = (page: Page, selector: string, property: string, pseudo?: string) =>
   page.locator(selector).first().evaluate((element, [name, kind]) => getComputedStyle(element, kind || null).getPropertyValue(name!), [property, pseudo]);
 const box = async (page: Page, selector: string) => (await page.locator(selector).first().boundingBox())!;
-/** A 1×1 PNG's only scanline is its raw pixel whatever the filter. */
 async function pixel(page: Page, x: number, y: number) {
   const png = await page.screenshot({ clip: { x: Math.round(x), y: Math.round(y), width: 1, height: 1 } });
   const data: Buffer[] = [];
@@ -41,8 +40,6 @@ test('Dialog opens modal on the first field, closes on Esc or its close button, 
   const dialog = page.getByRole('dialog', { name: '新增项目' });
   await expect(dialog).toBeVisible();
   expect(await dialog.evaluate(element => element.matches(':modal'))).toBe(true);
-  // Over the Mac app's title-bar rows (app-shell.css) the head band, its × included, takes the press, not the window;
-  // the dialog itself stays unmarked (marked, Electron frees the whole window and the rows beside it stop moving it).
   expect(await style(page, '.desktop-dialog-head', '-webkit-app-region')).toBe('no-drag');
   expect(await style(page, '.desktop-dialog', '-webkit-app-region')).toBe('none');
   await expect(dialog.getByLabel('项目名称')).toBeFocused();
@@ -109,8 +106,6 @@ test('ConfirmDialog starts on cancel, confirms, and closes on Esc, 取消 or × 
   await expect(page.getByRole('status')).toHaveText('已重置');
   expect(await events(page)).toEqual(['confirm:cancel', 'confirm:ok']);
 
-  // A confirmed action under way (600 ms here) never holds the dialog: it finishes behind it, and its toast says how it
-  // ended.
   const remove = page.getByRole('dialog', { name: '移除 AIHub lab？' });
   const ways = [
     ['Esc', () => page.keyboard.press('Escape')],
@@ -141,7 +136,6 @@ test('a toast opens above an open dialog, and an error toast is an alert', async
   await about.getByRole('button', { name: '复制版本号' }).click();
   const message = page.locator('.desktop-toast');
   await expect(message).toHaveText('版本号已复制');
-  // The toast's padding paints the plain surface, not the surface under the dialog's scrim.
   const rect = (await message.boundingBox())!;
   expect(await pixel(page, rect.x + 4, rect.y + rect.height / 2)).toEqual([255, 255, 255]);
   await about.getByRole('button', { name: '完成' }).click();
@@ -161,7 +155,6 @@ test('surfaces measure as the design: dialog, fields, footer buttons, toast and 
   expect(await style(page, '.desktop-dialog', 'box-shadow')).toBe('rgba(0, 0, 0, 0.05) 0px 2px 8px 0px, rgba(0, 0, 0, 0.13) 0px 18px 50px 0px');
   expect(await style(page, '.desktop-dialog', 'background-color', '::backdrop')).toBe('rgba(0, 0, 0, 0.22)');
   expect(await style(page, '.desktop-dialog-head', 'background-color')).toBe('rgb(245, 245, 246)');
-  // The title bar is lower than the footer: 37 px with its 28 px ×.
   expect(await style(page, '.desktop-dialog-head', 'padding')).toBe('4px 12px');
   expect(await style(page, '.desktop-dialog-footer', 'padding')).toBe('6px 12px');
   expect(await style(page, '.desktop-dialog-head h2', 'font-size')).toBe('14px');

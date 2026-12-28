@@ -4,8 +4,6 @@ import type { Locator, Page } from '@playwright/test';
 import { signIn as enter } from './page-fixture.ts';
 import { aihubRows, expectSettingsPage, goToSettings, pickSettings, projectEntry, settingsDialog as settings, settingsHead, settingsNav as nav, settingsPage, settingsTab, settingsTabs } from './settings-nav.ts';
 
-// The menu and the page beside it each scroll on their own; the menu's own behavior is settings-menu.spec.ts's.
-
 const cell = (id: string, server: string) => ({ id, name: id, state: 'serving', server, limit: 0, effectiveLimit: 8,
   workspaces: [] });
 const settingsRead = { cells: [cell('default', 'https://hub.example.test/'), cell('team', 'https://team.example.test/')],
@@ -31,13 +29,11 @@ const box = async (locator: Locator) => {
   expect(found, String(locator)).not.toBeNull();
   return found!;
 };
-/** More content than it shows, and it lets the content move. */
 const scrolls = (locator: Locator) => locator.evaluate(element => {
   const { overflowY } = getComputedStyle(element);
   return element.scrollHeight > element.clientHeight + 1 && (overflowY === 'auto' || overflowY === 'scroll');
 });
 
-// A 高清屏 at the default 界面字号 (12): the design's px as they are (screens.ts).
 test.use({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 });
 
 test('the page fills the column beside the menu', async ({ page }) => {
@@ -164,7 +160,6 @@ test('Harness menu rows select Pi or Claude Code in place; the page keeps its ta
   await tabs.getByRole('tab', { name: '默认值' }).click();
   await expect(detail.getByRole('heading', { name: '默认值', level: 3 })).toBeVisible();
   await expect(detail.getByRole('heading', { name: '安装状态', level: 3 })).toBeHidden();
-  // The other Harness keeps the tab shown; the menu row takes the selection without remounting the page.
   await pickSettings(page, 'Harness', 'Claude Code');
   await expect(detail.getByRole('tablist', { name: 'Claude Code 设置', exact: true }).getByRole('tab', { name: '默认值' }))
     .toHaveAttribute('aria-selected', 'true');

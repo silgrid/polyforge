@@ -15,7 +15,6 @@ test.afterAll(async () => { await vite?.close(); });
 const dialog = (page: Page) => page.getByRole('dialog', { name: '原地编辑' });
 const events = (page: Page) => page.evaluate(() => (window as Window & { inlineEvents?: string[] }).inlineEvents ?? []);
 const failNext = (page: Page) => page.evaluate(() => { (window as Window & { inlineControl?: { fail: boolean } }).inlineControl!.fail = true; });
-/** The refusal names `field`, as a host names the field it refuses. */
 const failField = (page: Page, field: string) => page.evaluate(name => {
   Object.assign((window as Window & { inlineControl?: object }).inlineControl!, { fail: true, field: name });
 }, field);
@@ -46,7 +45,6 @@ test('a single value: a click edits it, Enter saves with a spinner then a check,
   await expect(name).toHaveValue('团队网关');
   await expect(name).toBeFocused();
 
-  // A window switch blurs the field but keeps it the document's active element.
   await name.fill('研发网关');
   await name.evaluate(input => input.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null })));
   await page.waitForTimeout(50);
@@ -80,7 +78,6 @@ test('a single value: a click edits it, Enter saves with a spinner then a check,
   await name.press('Escape');
   await expect(name).toHaveValue('研发网关');
   await expect(dialog(page).getByRole('alert')).toHaveCount(0);
-  // Esc with nothing to revert is the dialog's own.
   await name.press('Escape');
   expect(await events(page)).toEqual(['name=研发网关', 'refused name=别名', 'dialog cancel']);
 });
@@ -118,7 +115,6 @@ test('a group saves and reverts as one, moving within it keeps the draft, leavin
   await expect(address).toHaveValue('https://gw.example.com/v1');
   await expect(group.getByRole('alert')).toHaveCount(0);
 
-  // One save for the whole group with only the changed fields; the key field empties.
   await address.fill('https://gw4.example.com/v1');
   await key.fill('sk-new');
   await key.press('Enter');
@@ -134,7 +130,6 @@ test('switches, selects and checkboxes apply at once and go back with the reason
   await compact.check();
   await expect(dialog(page).getByRole('status', { name: '已保存' })).toBeVisible();
   await expect(compact).toBeChecked();
-  // Not uncheck(), which wants the new state to stay: a refused change shows only for a moment.
   await failNext(page);
   await compact.click();
   await expect(dialog(page).getByRole('alert')).toHaveText('主机拒绝了这次修改。');
@@ -149,7 +144,6 @@ test('switches, selects and checkboxes apply at once and go back with the reason
   await expect(dialog(page).getByRole('alert').nth(1)).toHaveText('主机拒绝了这次修改。');
   await expect(size).toHaveValue('18');
 
-  // Quick clicks while one change saves are all kept, in turn.
   const levels = dialog(page).getByRole('group', { name: '思考档位' });
   await levels.getByRole('checkbox', { name: 'medium' }).click();
   await levels.getByRole('checkbox', { name: 'high' }).click();
@@ -165,7 +159,6 @@ test('switches, selects and checkboxes apply at once and go back with the reason
 
 test('a secret shows 「已配置」 and a new value with Enter replaces it', async ({ page }) => {
   await load(page);
-  // exact: × is named 「撤销「AIHub Token」的修改」.
   const token = dialog(page).getByLabel('AIHub Token', { exact: true });
   await expect(token).toHaveAttribute('placeholder', '未配置');
   await expect(token).toHaveAttribute('type', 'password');
@@ -219,11 +212,9 @@ test('a refusal naming a group field shows under that field, and a name the grou
   const link = dialog(page).getByRole('region', { name: '主机' }).getByRole('group', { name: '主机连接' });
   const origin = link.getByLabel('主机地址');
   const key = link.getByLabel('主机密钥', { exact: true });
-  // `has` is matched inside each row, so it starts from the page.
   const rowOf = (label: string) => link.locator('.pf-inline-row').filter({ has: page.getByLabel(label, { exact: true }) });
   const foot = link.locator('.pf-inline-group-foot');
 
-  // The host names the key: the reason and the caret go there, and the group's end shows none.
   await origin.fill('https://lab2.example.com');
   await key.fill('wrong-key');
   await failField(page, 'key');
@@ -242,7 +233,6 @@ test('a refusal naming a group field shows under that field, and a name the grou
   await expect(rowOf('主机密钥').getByRole('alert')).toHaveCount(0);
   await expect(origin).toBeFocused();
 
-  // No such field in the group: the reason shows at the group's end.
   await failField(page, 'install');
   await origin.press('Enter');
   await expect(foot.getByRole('alert')).toHaveText('主机拒绝了「install」。');
@@ -262,11 +252,9 @@ test('a slider writes once it comes to rest: quick steps send only the last valu
   test.setTimeout(30_000);
   await load(page);
   const slider = dialog(page).getByRole('slider', { name: '界面字号', exact: true });
-  // `has` is matched inside the row, so it starts from the page.
   const row = dialog(page).locator('.pf-settings-row', { has: page.getByRole('slider', { name: '界面字号', exact: true }) });
   const checks: number[] = [];
   await page.exposeFunction('sawCheck', () => checks.push(Date.now()));
-  // Counts each check that appears in the row, one per write that shows one.
   await row.evaluate(node => new MutationObserver(records => {
     for (const record of records) for (const added of record.addedNodes) {
       if (added instanceof Element && added.matches('[aria-label="已保存"]')) (window as Window & { sawCheck?: () => void }).sawCheck?.();
@@ -289,7 +277,6 @@ test('a slider writes once it comes to rest: quick steps send only the last valu
 test('a group of row fields lines up with the single-field rows around it', async ({ page }) => {
   await load(page);
   const host = dialog(page).getByRole('region', { name: '主机' });
-  // A group's rows and single-field rows must look like one run of rows.
   const rows = await host.locator('.pf-settings-row').evaluateAll(list => list.map(row => {
     const box = row.getBoundingClientRect();
     const style = getComputedStyle(row);
@@ -298,7 +285,6 @@ test('a group of row fields lines up with the single-field rows around it', asyn
       inner: box.height - parseFloat(style.borderTopWidth), inputLeft: input?.left, inputRight: input?.right };
   }));
   expect(rows).toHaveLength(4);
-  // No gap or padding between them, and a line between any two, a group's rows too.
   for (let index = 1; index < rows.length; index++) expect(Math.abs(rows[index].top - rows[index - 1].bottom)).toBeLessThan(0.5);
   expect(rows.map(row => row.line)).toEqual(['0px', '1px', '1px', '1px']);
   expect(new Set(rows.map(row => `${row.left}:${row.right}`)).size).toBe(1);

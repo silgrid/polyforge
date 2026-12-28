@@ -13,7 +13,6 @@ test('one line of Markdown reads without its marks', () => {
     ['**用 `npm run a_b` 跑一次**', '用 npm run a_b 跑一次'],
     ['| 项 | 要求 |', '项 要求'],
     ['**先 *看* 日志**，再***重启***', '先 看 日志，再重启'],
-    // The host cuts a title, and runs a draft's lines together.
     ['**这一句太长，在加粗里就被截断', '这一句太长，在加粗里就被截断'],
     ['**可以合入** 都验过 ## 已经核对的', '可以合入 都验过 已经核对的'],
   ]) assert.equal(first(text!), plain);

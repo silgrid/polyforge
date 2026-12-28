@@ -19,13 +19,11 @@ const dismiss = (id: number) => {
   publish();
 };
 
-/** A newer message replaces it. Needs one mounted <ToastHost />. */
 export function toast(message: string, { tone = 'info', durationMs = 4200 }: ToastOptions = {}) {
   current = { id: ++sequence, message, tone, durationMs };
   publish();
 }
 
-/** Mount once per window. The live region stays in the page; each message opens in the top layer, above open dialogs. */
 export function ToastHost() {
   const item = useSyncExternalStore(subscribe, () => current, () => undefined);
   return <div className="desktop-toast-host" aria-live="polite">{item && <ToastMessage key={item.id} item={item} />}</div>;

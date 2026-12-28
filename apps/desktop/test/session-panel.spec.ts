@@ -11,8 +11,6 @@ import type { ViteDevServer } from 'vite';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture } from './fixture.mjs';
 
-// The session component inside another page: the workflow editor's chat reuses the conversation page's code by session
-// id, inside that page's own landmark.
 const html = '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><div id="root"></div>' +
   '<script type="module" src="/test/session-panel-fixture.tsx"></script></html>';
 
@@ -64,7 +62,6 @@ async function open(page: Page, query = '') {
 
 test('embedded by session id, the panel is a named region in the page, without the place line', async ({ page }) => {
   await open(page);
-  // The panel must not nest a second <main>.
   await expect(page.getByRole('main')).toHaveCount(1);
   await expect(page.getByRole('main')).toHaveAccessibleName('工作流编辑');
   const region = panel(page);
@@ -76,7 +73,6 @@ test('embedded by session id, the panel is a named region in the page, without t
   await expect(region.getByRole('button', { name: /^(会话权限，|权限未报告$)/ })).toBeVisible();
   await expect(region.getByRole('button', { name: '从此处编辑' })).toHaveCount(1);
   await expect(region.getByRole('button', { name: '新会话' })).toHaveCount(1);
-  // The panel fills its cell and scrolls inside it: the page itself does not scroll.
   const cell = await page.locator('.fixture-chat-cell').boundingBox();
   const box = await region.boundingBox();
   expect(Math.round(box!.height)).toBe(Math.round(cell!.height));
@@ -102,7 +98,6 @@ test('the state is for a screen reader alone, and the row\'s buttons keep its en
   expect(summary.x).toBeGreaterThan(meta.x + meta.width / 2);
   expect(feedback.x).toBeGreaterThanOrEqual(summary.x + summary.width);
   expect(Math.abs((feedback.x + feedback.width) - (meta.x + meta.width))).toBeLessThanOrEqual(8);
-  // Only the screen reader gets the state: its box stays visually hidden.
   await region.getByLabel('消息', { exact: true }).fill('并行核对');
   await region.getByRole('button', { name: '发送', exact: true }).click();
   await expect(region.locator('.session-state [role=status]')).toHaveText('运行中');
@@ -162,7 +157,6 @@ test('transcriptEnd scrolls with the messages after the last one: a reader at th
 test('the background popover closes on Esc from its trigger without reaching the enclosing page', async ({ page, request }) => {
   await open(page);
   const region = panel(page);
-  // A running turn watches the session, so its background work reaches the page.
   await region.getByLabel('消息', { exact: true }).fill('并行核对');
   await region.getByRole('button', { name: '发送', exact: true }).click();
   await expect(region.locator('.session-state')).toHaveText('运行中');
@@ -183,10 +177,8 @@ test('the background popover closes on Esc from its trigger without reaching the
   await expect(toggle).toBeFocused();
   const events = page.getByRole('list', { name: '组件事件' });
   await expect(events.getByRole('listitem').filter({ hasText: 'escape' })).toHaveCount(0);
-  // With the popover closed, Esc on the same button reaches the enclosing page.
   await page.keyboard.press('Escape');
   await expect(events.getByRole('listitem').filter({ hasText: 'escape' })).toHaveCount(1);
-  // The enclosing page does hear Esc when the popover does not stop it.
   await page.getByRole('button', { name: '换到 Claude 会话' }).focus();
   await page.keyboard.press('Escape');
   await expect(events.getByRole('listitem').last()).toHaveText('escape');
@@ -208,7 +200,6 @@ test('the panel keeps its own draft, sends it, and reports tool ends and the set
   await expect(events.getByRole('listitem')).toHaveText(['tool:wf_apply_patch:ok:rev 1 → 2']);
   expect((await request.post(`${origin}/__fixture/release`, { data: { id: 'seed-pi' } })).ok()).toBe(true);
   await expect(region.getByText('流式回答完成')).toBeVisible();
-  // The workstation reports a turn's end twice (agent_settled, prompt_done): the host's reaction has to be idempotent.
   await expect(events.getByRole('listitem').last()).toHaveText('settled');
   await expect(events.getByRole('listitem').first()).toHaveText('tool:wf_apply_patch:ok:rev 1 → 2');
   await expect(events.getByRole('listitem').filter({ hasText: /^tool:/ })).toHaveCount(1);
@@ -245,22 +236,18 @@ test('record mode opens a Step session the list omits, watches once it runs, and
   await expect(region.getByLabel('消息', { exact: true })).toHaveCount(0);
   await expect(region.getByRole('button', { name: /总结|会话权限|选择模型|发送/ })).toHaveCount(0);
   const trace = async () => (await (await request.get(`${origin}/__fixture/trace`)).json()) as { pathname?: string; type?: string; session?: string }[];
-  // No model-option or permission read for a record-mode Step session.
   expect((await trace()).filter(entry => /\/permissions$/.test(entry.pathname ?? '') || entry.type === 'get_harness_options')).toEqual([]);
   const watches = async () => (await trace()).filter(entry => /\/watch$/.test(entry.pathname ?? '') && entry.session === 'step-1').length;
   expect(await watches()).toBe(0);
-  // The record view notices the lease change and subscribes.
   down = false;
   expect((await request.post(`${origin}/__fixture/emit`, { data: { id: 'step-1', event: { type: 'agent_start' } } })).ok()).toBe(true);
   await expect.poll(watches, { timeout: 8_000 }).toBeGreaterThan(0);
   expect((await request.post(`${origin}/__fixture/emit`, { data: { id: 'step-1', history: {
     role: 'assistant', content: [{ type: 'text', text: '实时新行' }] }, event: { type: 'message_end' } } })).ok()).toBe(true);
   await expect(region.getByText('实时新行')).toBeVisible();
-  // The watch closes with the Step, and the history read holds the same row once.
   expect((await request.post(`${origin}/__fixture/release`, { data: { id: 'step-1' } })).ok()).toBe(true);
   await expect(region.getByText('流式回答完成')).toBeVisible();
   await expect.poll(async () => (await trace()).filter(entry => /\/close$/.test(entry.pathname ?? '')).length, { timeout: 8_000 }).toBeGreaterThan(0);
-  // Read from the history, the row still shows once.
   await region.getByRole('button', { name: /1 条消息/ }).click();
   await expect(region.getByText('实时新行')).toHaveCount(1);
 });
@@ -284,7 +271,6 @@ test('workflow editor slot opens its session: no permission or fork, keeps edit,
   await expect(region.getByRole('button', { name: /^(会话权限，|权限未报告$)/ })).toHaveCount(0);
   const trace = async () => (await (await request.get(`${origin}/__fixture/trace`)).json()) as { pathname?: string; type?: string }[];
   expect((await trace()).filter(entry => /\/permissions$/.test(entry.pathname ?? ''))).toEqual([]);
-  // Fork is hidden even though the host passed onFork.
   await expect(region.getByRole('button', { name: '从此处编辑' })).toHaveCount(1);
   await expect(region.getByRole('button', { name: '新会话' })).toHaveCount(0);
   const modelButton = region.getByRole('button', { name: '选择模型', exact: true });
@@ -421,7 +407,6 @@ async function openRunningStep(page: Page) {
     .toContain('step-build-1');
   return post;
 }
-/** A sub-agent that takes steers and a command, both in the background. */
 async function openStepWork(page: Page) {
   const post = await openRunningStep(page);
   const work = [
@@ -450,7 +435,7 @@ test('步骤浮框：后台 N 列出子代理和任务，详情只能看，Esc �
   await expect(agentDetail(page).getByRole('alert')).toHaveCount(0);
   await list.getByRole('button', { name: /npm run build/ }).click();
   await expect(taskDetail(page).getByRole('region', { name: '任务日志' })).toContainText('line 1 构建输出');
-  await expect(taskDetail(page).getByRole('button')).toHaveText(['']); // 关闭详情 alone, an icon.
+  await expect(taskDetail(page).getByRole('button')).toHaveText(['']);
   await expect(taskDetail(page)).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(taskDetail(page)).toHaveCount(0);
@@ -466,7 +451,6 @@ test('步骤浮框：后台 N 列出子代理和任务，详情只能看，Esc �
   await expect(agentDetail(page)).toBeFocused();
   await work.end();
   await expect(runningButton(page)).toHaveCount(0);
-  // The row that opened the detail went with its work: Esc still closes the detail, then the flyout.
   await page.keyboard.press('Escape');
   await expect(agentDetail(page)).toHaveCount(0);
   await expect(flyout(page)).toBeFocused();
@@ -487,7 +471,6 @@ test('步骤浮框：前台子代理也算进后台 N，点它到卡片，卡片
   const agentId = '7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
   const toolKey = '00000000-0000-4000-8000-000000000902';
   const identity = { toolCallId: 'call-2', toolName: 'Agent', toolKey };
-  // The host has its session though no background task reports on it.
   await page.route(/\/background\/[^/]+\/transcript/, route => route.fulfill({ json: { agentId,
     context: { messages: [{ role: 'assistant', content: [{ type: 'text', text: '正在看第二处。' }] }], hasMore: false } } }));
   for (const event of [{ type: 'tool_execution_start', ...identity, args: { description: '前台核对', prompt: '核对三处说明' } },
@@ -523,7 +506,6 @@ test('步骤浮框：退回过的步骤能换看第几轮，还没重跑的一�
   await expect(flyout(page).getByText(/^本轮/)).toContainText('Opus 5.5');
   await expect(flyout(page).getByText('会话 step-build-1')).toBeVisible();
   await expect(flyout(page).getByText('会话 step-build-2')).toHaveCount(0);
-  // Verified before the rework: its next round has not started, but the one before can be read.
   await step(page, '验证').click();
   await expect(flyout(page)).toHaveAccessibleName('验证 · 第 2 轮');
   await expect(state(page)).toHaveText('等第 2 轮');
@@ -608,7 +590,6 @@ for (const width of [760, 830, 900]) test(`步骤浮框：窗口宽 ${width}、�
   const rect = (root: Locator) => root.evaluate(el => { const { top, bottom, left, right } = el.getBoundingClientRect(); return { top, bottom, left, right }; });
   await expect.poll(async () => (await rect(flyout(page))).bottom - (await rect(nextPanel(page))).bottom).toBeGreaterThanOrEqual(0);
   const skip = nextPanel(page).getByRole('switch', { name: '跳过 构建' });
-  // Without a scroll: the chain scrolls over it.
   const [box, panel] = [await rect(skip), await rect(nextPanel(page))];
   expect(box.top).toBeGreaterThanOrEqual(panel.top);
   expect(box.bottom).toBeLessThanOrEqual(panel.bottom);
@@ -648,7 +629,6 @@ test('步骤浮框在手机上占满屏，后面的页面点不到，按钮能�
   await page.keyboard.press('Escape');
   await expect(nextPanel(page)).toHaveCount(0);
   await expect(flyout(page)).toBeVisible();
-  // The rounds scroll sideways and so clip: a finger's reach over one is inside their row.
   for (const round of await flyout(page).getByRole('group', { name: '看哪一轮' }).getByRole('button').all()) await expectFinger(round, button);
   await page.keyboard.press('Escape');
   await expect(flyout(page)).toHaveCount(0);

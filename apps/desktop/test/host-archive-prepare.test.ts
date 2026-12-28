@@ -1,6 +1,4 @@
 // carries: packages/host/src/host-release.ts, apps/desktop/src/main/darwin-host-release.ts, apps/desktop/src/main/hostop-artifact.ts
-// The Mac's own host preparation and a remote host's (a shell over the transport) take different steps: Electron's fetch
-// against curl, a deleted archive against one kept for root setup. Both stay, and both run the same damaged inputs here.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -19,7 +17,6 @@ const version = '0.3.0-dev.20261211.1';
 const CURL_SHIM = "#!/bin/sh\nout=''\nurl=''\nwhile [ $# -gt 0 ]; do\n  case \"$1\" in\n    -o) out=$2; shift 2 ;;\n    --retry) shift 2 ;;\n    --) shift ;;\n    -*) shift ;;\n    *) url=$1; shift ;;\n  esac\ndone\ncase \"$url\" in\n  file://*) cp \"${url#file://}\" \"$out\" ;;\n  *) exit 22 ;;\nesac\n";
 type Source = HostOpArtifact['source']['type'];
 
-/** A host archive whose .release.json is `meta`, with the files both preparations read. */
 function pack(dir: string, meta: object): { file: string; sha256: string } {
   const content = mkdtempSync(join(dir, 'content-'));
   mkdirSync(join(content, 'hostop'));
@@ -35,7 +32,6 @@ function pack(dir: string, meta: object): { file: string; sha256: string } {
 
 type Prepared = {
   releases: string;
-  /** Where an interrupted download and an interrupted unpacking are left. */
   partialArchive: string;
   staging: string;
   prepare(artifact: HostOpArtifact): Promise<string>;
@@ -101,7 +97,6 @@ function fixture(t: TestContext, path: typeof paths[number]) {
   return { dir, meta, artifact, ...path.setup(dir) };
 }
 
-/** Nor a download half-written in .dl. */
 function nothingPublished(releases: string) {
   assert.equal(existsSync(join(releases, version)), false);
   for (const dir of [releases, join(releases, '.dl')]) assert.deepEqual(readdirSync(dir).filter(name => name.endsWith('.partial')), []);

@@ -25,7 +25,6 @@ test('an unknown server asks for its fingerprint first; the confirmed key is rem
     });
     assert.equal(existsSync(join(userData, SSH_DIR, KNOWN_HOSTS_FILE)), false);
     assert.equal(code(await core.connect(1, { ...login, trust: 'SHA256:wrong' })), 'host-unknown');
-    // Trusted, but the key is not on the server yet: the host is remembered all the same.
     const rejected = await core.connect(1, { ...login, trust: fingerprint(server.blob) });
     assert.deepEqual(rejected, { ok: false, code: 'auth-rejected', message: '服务器还没有这把 SSH 公钥（本应用）：在服务器上运行追加命令后点「重试」，或改用密码。' });
     assert.equal(readFileSync(join(userData, SSH_DIR, KNOWN_HOSTS_FILE), 'utf8'),
@@ -76,7 +75,6 @@ test('a remembered server is asked for the same key type first, so a second host
   const authorized = readFileSync(only.authorized, 'utf8');
   const port = only.port;
   await only.close();
-  // The same server now also has an Ed25519 key, which a fresh client would prefer.
   const both = await sshServer({ hostKeys: [ecdsa, hostKey()], port });
   try {
     mkdirSync(join(both.authorized, '..'), { recursive: true });
@@ -101,7 +99,6 @@ test('a password login adds the app key once (0700 / 0600), checks it, and is ne
     const identity = await core.identity();
     assert.equal(readFileSync(server.authorized, 'utf8').split('\n').filter(line => line === identity.publicKey).length, 1);
     assert.deepEqual(execFileSync('stat', ['-c', '%a', join(server.authorized, '..'), server.authorized], { encoding: 'utf8' }).trim().split('\n'), ['700', '600']);
-    // The password reached the server only as the login: no script carries it.
     assert.ok(server.execs.every(exec => !exec.script.includes('pa ss') && exec.stdin.length === 0));
     assert.equal((await core.connect(1, { ...server.target, auth: { method: 'key' } })).ok, true);
   } finally { await server.close(); }
@@ -138,7 +135,6 @@ test('nothing reaches the SSH port: unreachable; a bad target or auth is a form 
 });
 
 test('closing the dialog abandons its login: close(attempt) drops the connection at once, and no session is left', async () => {
-  // The server takes the TCP connection and never says a word: the login would wait for its ready timeout.
   const sockets = new Set<Socket>();
   const silent = createServer(socket => {
     sockets.add(socket);
@@ -152,7 +148,6 @@ test('closing the dialog abandons its login: close(attempt) drops the connection
     const login = core.connect(1, { ...target, auth: { method: 'key' }, attempt: 'a'.repeat(32) });
     assert.ok(await until(() => sockets.size === 1));
     const began = Date.now();
-    // Another page cannot abandon it; the page that started it can.
     await core.close(2, 'a'.repeat(32));
     assert.equal(await within(300, login), 'stuck');
     await core.close(1, 'a'.repeat(32));

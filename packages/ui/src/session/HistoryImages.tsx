@@ -1,4 +1,3 @@
-// An image the host left out over a limit names why; one that fails to load is 「[图片]」.
 import { createContext, useContext, useState } from 'react';
 import type { HistoryImage } from '@polyforge/contract';
 import { ImageZoom } from '../kit/ImageZoom.tsx';
@@ -6,7 +5,6 @@ import { historyImageLabel, historyImageName, historyImageUrl } from './history-
 import type { KeptImage } from './history-images.ts';
 import './history-images.css';
 
-/** SessionView provides it around the thread, for a tool card's pictures. */
 export const HistoryImageSession = createContext<string | undefined>(undefined);
 
 function Picture({ image, sessionId, label }: { image: KeptImage; sessionId: string; label: string }) {

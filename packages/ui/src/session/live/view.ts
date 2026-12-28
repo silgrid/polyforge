@@ -5,7 +5,6 @@ import type { ToolAction } from '../tool-runs.ts';
 
 type Setter<T> = Dispatch<SetStateAction<T>>;
 
-/** The pane's state that the connection sets. */
 export type PaneView = {
   setHistory: Setter<History>;
   setLive: Setter<Message[]>;
@@ -32,7 +31,6 @@ export type PaneView = {
   dispatchTools: Dispatch<ToolAction>;
 };
 
-/** One connection of a pane to its session. `closed`: another one took its place, or the pane went. */
 export type Scope = {
   readonly transport: Transport;
   readonly address: { key: string; id: string };

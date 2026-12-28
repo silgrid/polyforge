@@ -1,6 +1,4 @@
 // carries: apps/desktop/src/renderer/tokens.css, apps/desktop/src/renderer/style.css, apps/desktop/src/renderer/settings-view.css, packages/ui/src/kit/*.css, packages/ui/src/kit/settings/*.css, packages/ui/src/execution/*.css, packages/ui/src/workitem/work-items-view.css, packages/ui/src/session/session-view.css, packages/ui/src/messaging/*.css, packages/ui/src/files/*.css, packages/ui/src/workspace/*.css
-// How tall a phone paints its controls, and how much taller a finger hits them (finger-target.ts). The reaches of a
-// row's buttons must not meet. A tablet's and a desktop's sizes: work-items.spec.ts.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { openComposerSession } from './composer-layout.ts';
@@ -15,7 +13,6 @@ import { ask, at, cardOf, composer, conversation, headOf, longHistory, openPane,
 test.describe.configure({ timeout: 90_000 });
 const name = (root: Page | Locator, label: string | RegExp) => root.getByRole('button', { name: label, exact: true });
 const fits = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
-/** `targets` are painted in rows, a second one included. Returns the rows' tops. */
 async function twoRows(targets: Locator[]) {
   const tops = new Set(await Promise.all(targets.map(async target => Math.round((await target.boundingBox())!.y))));
   expect(tops.size, 'the buttons take two rows').toBeGreaterThan(1);
@@ -39,13 +36,11 @@ test('队列: two buttons on the ticket number\'s line, and two rows of project 
 });
 
 test('队列: with 「确认并开跑」 scrolled up against the panel\'s head, a finger on the lower edge of 「刷新运行态」 still refreshes', async ({ page }) => {
-  // Low enough for the list to scroll that far.
   await page.setViewportSize({ width: page.viewportSize()!.width, height: 600 });
   await openPane(page, queueWorld());
   await toQueue(page);
   const refresh = name(pane(page), '刷新运行态'), run = queueCard(page, 'polyforge#633').getByRole('button', { name: /^确认并开跑/ });
   await expect(run).toBeVisible();
-  // The button stops 6 px under the head: its reach starts right there.
   const gap = () => run.evaluate(button => {
     const list = button.closest('[aria-label="队列卡片"]')!;
     const space = button.getBoundingClientRect().top - list.getBoundingClientRect().top;
@@ -75,7 +70,6 @@ test('票管家对话: the head\'s buttons, the answers in two rows, the compose
   await expectFinger(name(conversation(page), '发送'), { box: 36, reach: 44, wide: 36 });
   await expectFinger(composer(page), { box: 36, font: '16px' });
   await fits(page);
-  // The composer standing in for a butler without a session is as tall.
   await head[0]!.tap();
   await cardOf(page, 'sandbox#600').tap();
   await expectFinger(conversation(page).locator('.run-conv-composer > button'), { box: 36, reach: 44 });
@@ -112,7 +106,6 @@ test('会话: the composer\'s row, an approval, and choices in two rows', async 
   await fits(page);
 });
 
-/** A ticket that waits for its confirmation, in a project four workspaces map. */
 async function openWork(page: Page) {
   const item = { id: 'wi_291', slug: 'polyforge#291', project: 'polyforge', profile: 'default', status: 'needs_owner', displayStatus: 'awaiting_analysis', goal: '默认关闭遥测',
     bundle_name: 'develop', source: 'human', brief: { what: '关闭遥测上报', why: '现在默认打开', after: '新装的主机不再上报' }, createdAt: at(0) };
@@ -165,7 +158,6 @@ test('a phone app turned sideways is still a phone: 「＋」, 「确认并开�
   await fits(page);
 });
 
-/** Turned sideways it is a phone still, though wider than one. */
 async function sideways(page: Page) {
   await fakeAndroidApp(page);
   await page.setViewportSize({ width: 844, height: 390 });
@@ -182,7 +174,6 @@ test('turned sideways: a question\'s choices in two rows that a finger tells apa
   const choices = page.locator('.session-dialog-content .session-actions button');
   await expect(choices).toHaveCount(5);
   await twoRows(await choices.all());
-  // The dock is low and scrolls: its end shows both rows.
   await page.locator('.session-dialog').evaluate(node => node.scrollIntoView({ block: 'end' }));
   await expectTaps(await choices.all(), 28);
   await expectTaps(await choices.all(), 44);
@@ -226,7 +217,6 @@ test('设置: rows, fields, segments and buttons; a button on a drop-down\'s lin
   await expectTaps([update], 44);
   await expectFinger(name(settings, '添加连接'), { ...button, font: '14px' });
   await fits(page);
-  // Side by side here, in two rows where a line is too short for both.
   const login = settings.locator('.pf-settings-account .pf-settings-actions').first(), acts = await login.getByRole('button').all();
   expect(acts).toHaveLength(2);
   await login.evaluate(node => { node.style.flex = 'none'; node.style.width = '50px'; });
@@ -235,7 +225,6 @@ test('设置: rows, fields, segments and buttons; a button on a drop-down\'s lin
   await expectTaps(acts, 44);
 });
 
-/** One chat, and one round of the agents'. */
 async function openMessages(page: Page) {
   const last = { text: '收到，谢谢。', createdAt: at(2), mine: true }, you = { mine: true };
   const round = { id: 'msg-1', title: '先做第 1、3 块', state: 'pending', lastId: 'msg-1-1', lastAt: at(3), from: { mine: true, agent: 'butler', wi: 'wi_640', workItem: 'polyforge#640' }, to: you };

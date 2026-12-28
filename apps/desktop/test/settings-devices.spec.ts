@@ -5,15 +5,10 @@ import { expectFits, signIn } from './page-fixture.ts';
 import { goToSettings } from './settings-nav.ts';
 import { qrPath } from '@polyforge/ui/kit/state';
 
-// The station's device routes are a stand-in; packages/identity/src/devices.ts's own tests cover the rules. /app/pair
-// is where a camera app lands without the Polyforge app.
-
 type Row = { id: string; name: string; platform: string; createdAt: number; lastSeenAt: number; origin: string; current: boolean };
 type Devices = {
   devices: Row[]; canPair: boolean; origin: string; cleartext: boolean; expiresIn: number;
-  /** The host certificate's pin, when the fixture plays a remote host serving its own https. */
   pin?: string;
-  /** Requests in order: `POST pairing`, `DELETE pairing`, `DELETE <id>`. */
   calls: string[]; urls: string[]; unreadable?: boolean;
 };
 
@@ -27,11 +22,9 @@ const row = (id: string, name: string, extra: Partial<Row> = {}): Row =>
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const block = (page: Page) => settings(page).getByRole('region', { name: '手机', exact: true });
 const panel = (page: Page) => block(page).getByRole('group', { name: '配对二维码', exact: true });
-/** A phone's row opens the rest about it. */
 const phones = (page: Page) => block(page).locator('.pf-set-scroll > .pf-fold');
 const phoneRow = (page: Page, name: string) => block(page).getByRole('group', { name, exact: true });
 
-/** Answered from `state`; a phone's claim is `state.devices.push(…)`. */
 async function serveDevices(page: Page, state: Devices) {
   let count = 0;
   await page.route(url => url.pathname === '/api/devices' || url.pathname.startsWith('/api/devices/'), async (route: Route) => {
@@ -81,7 +74,6 @@ async function open(page: Page, state: Partial<Devices> = {}): Promise<Devices> 
   return devices;
 }
 
-/** The smallest window the settings spec checks. */
 const small = { width: 1280, height: 800 };
 
 async function expectQr(qr: Locator, value: string) {
@@ -121,7 +113,6 @@ test('添加手机 shows the one-time QR code with its countdown and the clearte
   await expect(panel(page).getByRole('timer', { name: '剩余有效时间' })).toHaveText(/^(5:00|4:5\d) 后失效$/);
   await expect(panel(page).getByText(lan, { exact: true })).toBeVisible();
   await expect(panel(page).getByText('明文', { exact: true })).toBeVisible();
-  // One sentence; what can be seen on the network is behind 「?」.
   const warning = panel(page).getByRole('note');
   await expect(warning).toContainText('明文连接只在可信网络用；手机浏览器要用主机的 ts.net 地址。');
   await warning.getByRole('button', { name: '明文说明', exact: true }).click();
@@ -138,7 +129,6 @@ test('添加手机 shows the one-time QR code with its countdown and the clearte
   await expectQr(panel(page).getByRole('img', { name: '手机配对二维码' }), devices.urls[1]);
   expect(devices.urls[1]).not.toBe(devices.urls[0]);
 
-  // The phone claims the ticket: the page reads the list again, closes the code and names the new phone.
   devices.devices.push(row('a1b2c3d4e5f60718', 'Pixel 7', { origin: lan, createdAt: Date.now(), lastSeenAt: Date.now() }));
   await expect(panel(page)).toHaveCount(0, { timeout: 5000 });
   await expect(block(page).getByRole('status').filter({ hasText: '已添加「Pixel 7」。' })).toBeVisible();
@@ -236,7 +226,6 @@ test('two ways in (the Android app; any phone browser with the Tailscale app, fo
   await expect(panel(page).getByRole('status')).toHaveText('已复制配对链接：5 分钟内在手机主屏幕 App 里粘贴。');
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(devices.urls[0]);
   await expectFits(page, 'two-ways', small);
-  // The block from its top, in the settings dialog as the owner sees it.
   await block(page).evaluate(element => element.scrollIntoView({ block: 'start' }));
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
@@ -276,7 +265,6 @@ test('phones that cannot be read say why and can be read again', async ({ page }
   await expect(block(page).getByRole('link', { name: '下载安卓 App' })).toBeVisible();
 });
 
-/** The station answers /app/pair with the page itself (static.ts); the fixture serves it at /pair. */
 async function landing(page: Page, hash: string) {
   const html = await (await page.request.get('/')).text();
   const requests: string[] = [];
@@ -297,7 +285,6 @@ test('/app/pair in a browser drops the ticket from the address and sends nothing
   expect(await page.evaluate(() => location.hash)).toBe('');
   expect(page.url()).not.toContain('#');
   await expect(page.getByRole('note').filter({ hasText: '只扫你自己主机设置页里的码' })).toBeVisible();
-  // The fixture is plain HTTP on 127.0.0.1: the cleartext warning shows.
   await expect(page.getByRole('note').filter({ hasText: '明文连接：此地址是 http' })).toBeVisible();
   await expect(page.getByRole('link', { name: '下载安卓 App' })).toHaveAttribute('href', 'https://polyforge.silgrid.ai/#android');
   await expect(page.getByRole('button', { name: '设置主机' })).toHaveCount(0);

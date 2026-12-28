@@ -6,7 +6,6 @@ import type { LauncherWorkstation } from './bridge.ts';
 const notFound = (): Promise<WorkstationResult> => Promise.resolve({ ok: false, code: 'not-found', message: WORKSTATION_COPY.fail.notFound });
 const toClientWorkstation = (row: LauncherWorkstation): ClientWorkstation => ({ ...row, current: false });
 
-/** 只实现列表/添加/测试/abort；本机行不在内。 */
 export function launcherHosts(rows: () => readonly LauncherWorkstation[]): ClientHosts {
   const listed = () => [...rows()].filter(row => !row.local).map(toClientWorkstation);
   return {

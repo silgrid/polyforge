@@ -5,10 +5,6 @@ import { signIn } from './page-fixture.ts';
 import { installRenderHook, longHistory } from './render-counts.ts';
 import type { Row } from './render-counts.ts';
 
-// The finished messages above a streaming row keep their render. The page's React reports each commit to a stand-in for
-// the DevTools hook, which counts the session messages whose component ran in that commit.
-
-/** As the host records them: a read after the turn holds the rows the turn added, as it holds the rows before. */
 let added: Row[] = [];
 async function routeHistory(page: Page, history: Row[]) {
   added = [];
@@ -20,7 +16,6 @@ async function routeHistory(page: Page, history: Row[]) {
   });
 }
 
-/** Ends the turn with the fixture's answer, which the history then holds too. */
 async function release(request: APIRequestContext) {
   added.push(['live-answer', { role: 'assistant', content: [{ type: 'text', text: '流式回答完成' }], timestamp: Date.now() }]);
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi', entryId: 'live-answer' } })).ok()).toBe(true);
@@ -29,26 +24,22 @@ async function release(request: APIRequestContext) {
 const thread = (page: Page) => page.getByRole('region', { name: '会话历史' });
 const streamingRow = (page: Page) => thread(page).locator('article[data-streaming]');
 
-/** The turn's reply has streamed its first chunk. */
 async function startStreaming(page: Page) {
   await page.addInitScript(installRenderHook);
   await routeHistory(page, longHistory());
   await signIn(page);
   await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
   await expect(thread(page).getByText('模块 239', { exact: true })).toBeVisible();
-  // The prompt's echo names the row the history keeps it under.
   expect((await page.request.post('/__fixture/prompt-rows', { data: { id: 'seed-pi', rows: ['live-prompt'] } })).ok()).toBe(true);
   added.push(['live-prompt', { role: 'user', content: '总结全部模块', timestamp: Date.now() }]);
   await page.getByLabel('消息', { exact: true }).fill('总结全部模块');
   await page.getByLabel('消息', { exact: true }).press('Enter');
   await expect(streamingRow(page)).toContainText('流式');
-  // The turn's start reads the history again and the lease follows: let them settle before counting.
   await page.waitForTimeout(500);
 }
 
 const chunk = (n: number) => n % 12 === 11 ? `\n\n- 第 ${n} 段要点\n` : ` 片段${n}`;
 
-/** Each chunk waits for the page to show the one before, so each reaches its own commit. */
 async function stream(page: Page, request: APIRequestContext, count: number, from = 0) {
   for (let n = from; n < from + count; n++) {
     const response = await request.post('/__fixture/emit', { data: { id: 'seed-pi', event: {
@@ -60,7 +51,6 @@ async function stream(page: Page, request: APIRequestContext, count: number, fro
   }
 }
 
-/** Waits for the scroll event, as a reader's scroll reaches the thread before the next chunk. */
 const scrollThread = (page: Page, by: number) => thread(page).evaluate(async (el, distance) => {
   const event = new Promise<void>(resolve => el.addEventListener('scroll', () => resolve(), { once: true }));
   el.scrollTop = distance === null ? el.scrollHeight : el.scrollTop + distance;
@@ -74,11 +64,6 @@ const resetCounts = (page: Page, walk = true) => page.evaluate(walking => {
 }, walk);
 const readCounts = (page: Page) => page.evaluate(() => ({ ...window.__renderCounts, keys: [...window.__renderCounts.keys] }));
 
-/**
- * The page's layouts from a Chrome trace: how many, their CPU time (which a loaded machine does not stretch as it does
- * wall time), and how many the page's own scripts forced: a read of a layout value such as the thread's scrollHeight
- * after a change lays the transcript out once more. Playwright's own reads (its trace snapshots) are not the page's.
- */
 async function traceLayouts(page: Page) {
   const cdp = await page.context().newCDPSession(page);
   type Frame = { url?: string };
@@ -103,8 +88,6 @@ async function traceLayouts(page: Page) {
   };
 }
 
-// A streaming reply follows its tail without laying the transcript out from script for each chunk: the thread's size
-// observer scrolls after the frame's own layout.
 test.describe('on a desktop', () => {
   test('streamed chunks force no layout of the transcript from the page\'s scripts, and the tail stays in view', async ({ page, request }) => {
     test.setTimeout(90_000);
@@ -142,7 +125,6 @@ test('completed messages do not re-render while a reply streams into a long sess
   await stream(page, request, 12, 52);
   expect(await gap()).toBeLessThan(2);
   expect((await readCounts(page)).completed).toBe(0);
-  // A call's progress renders the view (its card and the running list), still not the finished messages.
   const emit = (event: object) => request.post('/__fixture/emit', { data: { id: 'seed-pi', event } });
   const call = { toolCallId: 'live-bash', toolName: 'Bash' };
   expect((await emit({ type: 'tool_execution_start', ...call, args: { command: 'npm test' } })).ok()).toBe(true);
@@ -171,7 +153,6 @@ test('typing in the message box lays out none of a long session, idle or replyin
     await box.fill('');
   };
   await typed('steer this way');
-  // The count is one that moves: a chunk's end, a call or a new row lays the transcript out.
   await resetCounts(page);
   await release(request);
   await expect(thread(page).getByText('流式回答完成', { exact: true })).toBeVisible();
@@ -186,7 +167,6 @@ test('a turn\'s end re-renders none of the messages the history held before it: 
     .evaluateAll(nodes => nodes.map(node => (node as HTMLElement).dataset.messageKey!)));
   expect(before.size).toBeGreaterThan(400);
   await resetCounts(page);
-  // The page reads the history again (its tail, the new rows with it) and its status.
   await release(request);
   await expect(thread(page).getByText('流式回答完成', { exact: true })).toBeVisible();
   await page.waitForTimeout(1_000);
@@ -197,17 +177,13 @@ test('a turn\'s end re-renders none of the messages the history held before it: 
 test('under 4x CPU throttling a reply streamed at 20 chunks a second, with a call reporting progress, shows each chunk once its main thread is free', async ({ page, request }) => {
   test.setTimeout(120_000);
   await startStreaming(page);
-  // A call of the turn runs on (a background one, as a sub-agent's): it started before the reply that now streams.
   const call = { toolCallId: 'paced-bash', toolName: 'Bash' };
   expect((await request.post('/__fixture/emit', { data: { id: 'seed-pi', event: {
     type: 'tool_execution_start', ...call, args: { command: 'npm test' } } } })).ok()).toBe(true);
   await expect(thread(page).locator('details.session-tool').filter({ hasText: 'npm test' })).toBeVisible();
-  // Timed without the counting walk, which visits every element of the page at each commit.
   await resetCounts(page, false);
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
-  // In the page: each change of the streaming row's text, each read of the event stream that brought a chunk, and each
-  // long task of the main thread.
   await page.evaluate(() => {
     const seen = { changes: [] as number[], arrivals: [] as number[], busy: [] as [number, number][] };
     (window as unknown as { __stream: typeof seen }).__stream = seen;
@@ -230,7 +206,6 @@ test('under 4x CPU throttling a reply streamed at 20 chunks a second, with a cal
   const events: object[] = [];
   for (let n = 0; n < 160; n++) {
     events.push({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: chunk(n) } });
-    // A busy call's output, as often as the host sends it (host.ts coalesceMs: one each 150 ms).
     if (n % 3 === 2) events.push({ type: 'tool_execution_update', ...call, partialResult: `第 ${n} 行输出` });
   }
   expect((await request.post('/__fixture/pace', { data: { id: 'seed-pi', events, everyMs: 50 } })).ok()).toBe(true);
@@ -239,10 +214,6 @@ test('under 4x CPU throttling a reply streamed at 20 chunks a second, with a cal
   const { changes, arrivals, busy } = await page.evaluate(() =>
     (window as unknown as { __stream: { changes: number[]; arrivals: number[]; busy: [number, number][] } }).__stream);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
-  // How long the page held each chunk before showing it, less the time its main thread was busy meanwhile. Wall time is
-  // not the page's to keep on a shared machine: the 4x throttle comes on top of the other processes' load (the main
-  // thread busy 80–90% of the stream, against 10% alone). What stays the page's is rendering a chunk as soon as it is
-  // free.
   const held = arrivals.map(arrived => {
     const shown = changes.find(at => at >= arrived) ?? arrived;
     const working = busy.reduce((sum, [start, length]) => sum + Math.max(0, Math.min(start + length, shown) - Math.max(start, arrived)), 0);
@@ -251,9 +222,6 @@ test('under 4x CPU throttling a reply streamed at 20 chunks a second, with a cal
   const gaps = changes.slice(1).map((at, index) => at - changes[index]);
   console.log(JSON.stringify({ changes: changes.length, arrivals: arrivals.length, span: Math.round(changes.at(-1)! - changes[0]),
     maxGap: Math.round(Math.max(...gaps)), maxHeld: Math.round(Math.max(...held)), busy: Math.round(busy.reduce((sum, [, length]) => sum + length, 0)) }));
-  // The 160 chunks came over about 11 s (213 events, one each 50 ms): the row changed throughout (a frame shows what
-  // came since the last), and no chunk waited 250 ms on an idle main thread (a frame is 16 ms; reads come about each 50
-  // ms).
   expect(changes.at(-1)! - changes[0]).toBeGreaterThan(8_000);
   expect(arrivals.length).toBeGreaterThan(30);
   expect(Math.max(...held)).toBeLessThan(250);

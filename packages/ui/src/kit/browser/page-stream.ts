@@ -1,5 +1,3 @@
-// Every watched session and every terminal is a channel on one SSE stream, which the connection bar's links, the page
-// coming back and the network changing end and open again.
 import { connectionSnapshot, retryConnections, subscribeConnection } from '../connection-status.ts';
 import { probeRequests } from '../request-links.ts';
 import { notePageStream, noteStreamEnd, type PageStreamDebug, type StreamEnd } from '../page-debug.ts';
@@ -11,36 +9,22 @@ import type { PageClient } from '../requests/page-client.ts';
 export type StreamApi = Pick<PageClient, 'openStream' | 'streamCommand'>;
 
 export type ChannelListener = {
-  /** `seq`: a session event's place in its journal. A throw ends the channel with the error's text. */
   event(value: unknown, seq?: number): void;
-  /** The channel ended without the page closing it. */
   lost(text: string): void;
 };
 
 const closedText = '事件流已关闭。可刷新历史并重新连接会话。';
-/** Room for a phone's radio waking cold and a TLS handshake; a stream not open by then is opened again. */
 export const openTimeoutMs = 10_000;
 /** Must equal apps/station/src/event-stream.ts heartbeatMs (connection-timing.test.ts). */
 export const hostHeartbeatMs = 2_000;
-/** Three heartbeats without a frame: the stream counts as dropped. */
 export const idleTimeoutMs = 3 * hostHeartbeatMs;
-/**
- * A page that stalled (a starved process, a busy or frozen tab) runs its due timers before the frames that came
- * meanwhile are read: a watchdog that fires waits this much more.
- */
 export const stallGraceMs = 50;
 
-/** `opened`: its first frame came. `lost`: it ended by itself, with channels still on it. */
 export type StreamHooks = { opened(): void; ended(lost?: string): void };
 
-/**
- * One heartbeat and a round trip: a stream this quiet when the page comes back or the network changes has likely died
- * without a close (a phone's network switched or slept), so it is not left to the watchdog.
- */
 export const wakeStaleMs = 3_000;
 const liveStreams = new Set<PageStream>();
 
-/** For a page visible again, the system online or its network changed. */
 export function wakeStreams(now = Date.now()) {
   for (const stream of [...liveStreams]) stream.expireIfQuiet(now);
   retryConnections();
@@ -51,8 +35,6 @@ let networkWatched = false;
 function watchNetwork() {
   if (networkWatched) return;
   networkWatched = true;
-  // A short request answered again after none did: the path is back, so a stream still quiet or still opening from the
-  // outage (its packets in a long retransmit backoff) is replaced now rather than at its own timeout.
   let requestsDown = false;
   subscribeConnection(() => {
     const down = connectionSnapshot().sources.includes('request');
@@ -67,7 +49,6 @@ function watchNetwork() {
   page.document?.addEventListener('visibilitychange', () => { if (page.document?.visibilityState === 'visible') wakeStreams(); });
 }
 
-// `mine`: from the stream's first frame (loginStreams).
 let counted: { stream: PageStream; mine: number } | undefined;
 const loginStreamsListeners = new Set<() => void>();
 
@@ -80,16 +61,10 @@ function countLoginStreams(next: { stream: PageStream; mine: number } | undefine
   for (const listener of loginStreamsListeners) listener();
 }
 
-/**
- * This login's event streams on the host, this page's included, as the newest stream's first frame counted them
- * (`{type:'stream', id, mine}`, apps/station/src/event-stream.ts); null before that frame, from a host that sends no
- * count, and once that stream ended.
- */
 export function loginStreams(): number | null {
   return counted?.mine ?? null;
 }
 
-/** Returns the unsubscribe. */
 export function onLoginStreams(listener: () => void): () => void {
   loginStreamsListeners.add(listener);
   return () => { loginStreamsListeners.delete(listener); };
@@ -98,32 +73,21 @@ export function onLoginStreams(listener: () => void): () => void {
 type HostNoticeListener = (frame: Record<string, unknown>) => void;
 const hostNotices = new Set<HostNoticeListener>();
 
-/**
- * The host-wide frames are those without a channel other than the heartbeat, such as `{type:'host-memory'}`, and each
- * stream's first, `{type:'stream'}`. Returns the unsubscribe.
- */
 export function onHostNotice(listener: HostNoticeListener): () => void {
   hostNotices.add(listener);
   return () => { hostNotices.delete(listener); };
 }
 
-/**
- * `GET /api/stream` (apps/station/service.md「Event stream」); channels open and close with short POSTs. It opens when
- * the first channel needs it; when it ends, every channel still on it is told (`lost`), and the next channel opens a
- * new stream.
- */
 export class PageStream {
   private readonly controller = new AbortController();
   private readonly channels = new Map<string, ChannelListener>();
-  // Closes still in flight: a new channel waits for them, so the host never counts a closed watch against the limit.
+  // A new channel waits for closes in flight, so the host never counts a closed watch against the limit.
   private readonly closing = new Set<Promise<void>>();
   private readonly id = Promise.withResolvers<string>();
   private ended = false;
-  // Ended by wakeStreams, as its watchdog would have.
   private expired = false;
   private readonly api: StreamApi;
   private readonly hooks: StreamHooks;
-  // For the 调试 panel (page-debug.ts). `actions`: each channel's, by its listener.
   private readonly createdAt = Date.now();
   private openedAt?: number;
   private lastFrameAt?: number;
@@ -142,14 +106,12 @@ export class PageStream {
     void this.read();
   }
 
-  /** Older: its last frame, or its start if none came yet. */
   expireIfQuiet(now: number) {
     if (this.ended || now - (this.lastFrameAt ?? this.createdAt) <= wakeStaleMs) return;
     this.expired = true;
     this.controller.abort();
   }
 
-  /** For the 调试 panel (page-debug.ts); `id` only for its `?stream=`. */
   debug(): PageStreamDebug {
     const actions = [...this.channels.values()].map(listener => this.actions.get(listener));
     return {
@@ -159,10 +121,6 @@ export class PageStream {
     };
   }
 
-  /**
-   * Rejects when the host refused the channel or the stream ended first; the channel is then gone and `listener` is not
-   * told.
-   */
   async open(action: 'watch' | 'shell', channel: string, body: Record<string, unknown>, listener: ChannelListener) {
     if (this.ended) throw new Error(closedText);
     this.channels.set(channel, listener);
@@ -183,16 +141,11 @@ export class PageStream {
     }
   }
 
-  /** For an open terminal channel. */
   async command(channel: string, body: Record<string, unknown>) {
     if (!this.channels.has(channel)) throw new Error('终端已关闭。');
     await this.api.streamCommand(await this.id.promise, 'shell', { channel, ...body });
   }
 
-  /**
-   * `terminal`, a terminal's host id, stops that terminal also when this stream does not hold it (its own stream
-   * dropped).
-   */
   close(channel: string, terminal?: string) {
     if (this.channels.delete(channel) || terminal) this.tell(channel, terminal);
   }
@@ -206,7 +159,6 @@ export class PageStream {
     this.closing.add(request);
   }
 
-  /** Its channels are not told. */
   end() {
     this.channels.clear();
     this.finish(closedText, false, 'page');
@@ -215,7 +167,6 @@ export class PageStream {
   private async read() {
     let timedOut = false;
     const abort = () => { timedOut = true; this.controller.abort(); };
-    // Each frame read replaces `timer`, so one read within the grace clears it.
     const expire = () => { timer = setTimeout(abort, stallGraceMs); };
     let timer = setTimeout(expire, openTimeoutMs);
     let text = closedText;
@@ -237,12 +188,11 @@ export class PageStream {
           countLoginStreams(Number.isSafeInteger(frame.mine) && (frame.mine as number) >= 1 ? { stream: this, mine: frame.mine as number } : undefined);
           this.id.resolve(frame.id);
           this.hooks.opened();
-          for (const listener of hostNotices) try { listener(frame); } catch { /* the notice is lost */ }
+          for (const listener of hostNotices) try { listener(frame); } catch {}
           continue;
         }
         if (frame.channel === undefined && frame.type !== 'heartbeat') {
-          // A listener's failure never ends the stream.
-          for (const listener of hostNotices) try { listener(frame); } catch { /* the notice is lost */ }
+          for (const listener of hostNotices) try { listener(frame); } catch {}
           continue;
         }
         const channel = typeof frame.channel === 'string' ? frame.channel : '';
@@ -283,7 +233,6 @@ export class PageStream {
   }
 }
 
-/** `ready` has the terminal's host id and the offset of the output that follows; `output` is base64. */
 export function terminalEvent(value: unknown): Event {
   const event = record(value);
   if (event.type === 'ready') {

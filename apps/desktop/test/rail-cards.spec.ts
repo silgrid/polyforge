@@ -1,6 +1,4 @@
 // carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css, apps/desktop/src/renderer/RailFlyout.tsx, packages/ui/src/kit/client-state.ts
-// A card's items carry no arrow and start one indent in, under its name; folded to a strip, each card is an icon whose
-// flyout holds the same items.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
@@ -55,7 +53,6 @@ test('a card\'s items carry no arrow and start one indent in, under the card\'s 
   const card = rail(page).getByRole('region', { name: 'polyforge', exact: true });
   const cardName = card.getByRole('button', { name: 'polyforge', exact: true }).locator('span');
   const spacesName = rail(page).getByRole('button', { name: '工作空间', exact: true }).locator('span');
-  // An item has only its icon, no chevron or arrow before it, and starts where its card's name does.
   for (const name of pages) {
     const item = card.getByRole('button', { name, exact: true });
     await expect(item.locator('svg')).toHaveCount(1);
@@ -66,7 +63,6 @@ test('a card\'s items carry no arrow and start one indent in, under the card\'s 
     await expect(row.locator('svg')).toHaveCount(1);
     expect(Math.abs(await left(row.locator('svg')) - await left(spacesName)), path).toBeLessThanOrEqual(1);
   }
-  // Without an arrow, the list under a workspace says whether it is open.
   const alpha = rail(page).getByTitle('/fixture/alpha', { exact: true });
   await alpha.click();
   await expect(alpha).toHaveAttribute('aria-expanded', 'true');
@@ -89,11 +85,8 @@ test('folded, the strip\'s three cards open their flyouts on hover, focus or a p
   for (const name of pages) await expect(flyout('polyforge').getByRole('button', { name, exact: true })).toBeVisible();
   await flyout('polyforge').getByRole('button', { name: '记忆', exact: true }).click();
   await expect(flyout('polyforge')).toHaveCount(0);
-  // The page's code is fetched when it first opens: under load that takes a while. Wait for the page itself, not the
-  // 「正在加载…」 stand-in, which may come and go between two looks.
   await expect(page.getByRole('main', { name: '记忆', exact: true })).toBeVisible({ timeout: 15_000 });
 
-  // Crossing into the flyout keeps it open; leaving both closes it after a moment.
   await card('工作空间').hover();
   const spaces = flyout('工作空间');
   await expect(spaces).toBeVisible();

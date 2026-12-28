@@ -33,7 +33,6 @@ async function open(page: Page, name: string) {
 
 test.use({ viewport: { width: 1440, height: 980 } });
 test.beforeEach(async ({ page, request }) => {
-  // One column: 389 px is below the 520 px split.
   expect((await request.post('/__fixture/reset', { data: { clientState: { rightSidebarWidth: 389 } } })).ok()).toBe(true);
   await routeFiles(page, async ({ id, endpoint, path }) => {
     if (id !== 'seed-pi' || path === null) return;
@@ -70,7 +69,6 @@ test('code is highlighted by a grammar chunk loaded on first use', async ({ page
   page.on('request', request => { if (request.resourceType() === 'script') scripts.push(new URL(request.url()).pathname); });
   await open(page, 'plain.txt');
   await expect(view(page).locator('.file-view-text')).toHaveText('第一行\n第二行');
-  // Plain text needs no highlighter, so none of it has been fetched yet.
   expect(scripts.filter(path => /\/(core|typescript)-[\w-]+\.js$/.test(path))).toEqual([]);
   await open(page, 'app.ts');
   await expect(code(page)).toHaveAttribute('data-highlighted', 'true');
@@ -80,7 +78,6 @@ test('code is highlighted by a grammar chunk loaded on first use', async ({ page
   await expect(code(page)).toHaveText('export const answer: number = 42; // 已核对\n');
   expect(scripts.some(path => /\/core-[\w-]+\.js$/.test(path))).toBe(true);
   expect(scripts.some(path => /\/typescript-[\w-]+\.js$/.test(path))).toBe(true);
-  // Token colours are theme variables: a keyword is --blue (light #245bce).
   await expect(code(page).locator('.token.keyword').first()).toHaveCSS('color', 'rgb(36, 91, 206)');
 });
 
@@ -98,7 +95,6 @@ test('code scrolled sideways passes under the line numbers, which stay on top of
   const body = view(page).locator('.file-view-body');
   await body.evaluate(element => { element.scrollLeft = 60; });
   await expect.poll(() => body.evaluate(element => element.scrollLeft)).toBe(60);
-  // Halfway across the gutter on the second line, 18 px rows below 6 px of padding: the numbers must lie over the code.
   const onTop = await view(page).locator('.file-code').evaluate(element => {
     const gutter = element.querySelector('.file-code-gutter')!.getBoundingClientRect();
     const hit = document.elementFromPoint(gutter.left + gutter.width / 2, gutter.top + 6 + 18 * 1.5);
@@ -133,7 +129,6 @@ test('images show from a data: URL; an SVG shows inline as the session\'s SVG fe
   await expect(logo).toHaveAttribute('src', `data:image/png;base64,${png.toString('base64')}`);
   await expect(view(page).locator('figcaption')).toHaveText(`1×1 · ${png.length} B`);
   expect(await logo.evaluate(element => (element as HTMLImageElement).naturalWidth)).toBe(1);
-  // The zoom itself is image-zoom.spec.ts's.
   const zoom = view(page).getByRole('button', { name: '放大查看：logo.png', exact: true });
   await zoom.click();
   await expect(page.getByRole('dialog', { name: '图片预览：logo.png' })).toBeVisible();
@@ -149,7 +144,6 @@ test('images show from a data: URL; an SVG shows inline as the session\'s SVG fe
     host.shadowRoot!.querySelector('svg')!.getBoundingClientRect().width])).toEqual([0, 0, 20]);
   expect(await page.evaluate(() => (window as Window & { __svgRan?: number }).__svgRan)).toBeUndefined();
   await expect(view(page).locator('figcaption')).toHaveText(`${Buffer.byteLength(svg)} B`);
-  // The same sanitised SVG and no bitmap (diagram-zoom.spec.ts): 20 × 10 as wide as 1408 × 900 allows.
   const svgZoom = view(page).getByRole('button', { name: '放大查看：icon.svg', exact: true });
   await svgZoom.click();
   const svgDialog = page.getByRole('dialog', { name: '图片预览：icon.svg' });
@@ -182,7 +176,6 @@ test('binary, oversized, empty and missing files explain themselves and keep 插
   await expect(view(page).getByText('此文件为空。')).toBeVisible();
   await open(page, 'gone.txt');
   await expect(view(page).getByRole('alert')).toHaveText('文件不存在。');
-  // The host's own words are English; the page says them in its language.
   await open(page, 'denied.txt');
   await expect(view(page).getByRole('alert')).toHaveText('无权读取此文件。');
   await open(page, 'down.txt');

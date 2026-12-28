@@ -1,5 +1,3 @@
-// The Mac app's update of itself: the new app is made ready beside the running one and takes its place as the app quits.
-// The app does it in its own process, as macOS lets an app change its own bundle, not another program's.
 import { download, megabytes } from '@polyforge/host';
 import { messageOf, runFile, StepFailure } from '@polyforge/kernel';
 import { spawn } from 'node:child_process';
@@ -12,12 +10,10 @@ export type AppUpdateView = { received: number; total?: number } | 'preparing';
 export type AppDownload = { url: string; sha256: string };
 
 const system = { hdiutil: '/usr/bin/hdiutil', ditto: '/usr/bin/ditto', open: '/usr/bin/open' };
-/** In the app's own folder: on the same volume, and written before anything stops for the update. */
 const beside = (app: string) => ({ fresh: `${app}.new`, old: `${app}.old` });
 // rm of fs/promises takes an app's app.asar for a folder in Electron and fails; rmSync does not.
 const remove = async (path: string) => rmSync(path, { recursive: true, force: true });
 
-/** A failure or an abort leaves neither `<app>.new` nor the download. */
 export async function prepareApp(app: string, { url, sha256 }: AppDownload, { request, signal, show, tools = system }:
   { request: typeof fetch; signal: AbortSignal; show(view: AppUpdateView): void; tools?: typeof system }): Promise<void> {
   const { fresh, old } = beside(app);
@@ -53,7 +49,7 @@ export async function prepareApp(app: string, { url, sha256 }: AppDownload, { re
 
 export const discardApp = (app: string) => remove(beside(app).fresh);
 
-/** On the app's way out: with it running, a page process started later would mix both versions' files. Returns why it failed. */
+/** Only on the way out: with the app running, a page process started later would mix both versions' files. */
 export function replaceApp(app: string, tools = system): string | undefined {
   const { fresh, old } = beside(app);
   let failure: string | undefined;

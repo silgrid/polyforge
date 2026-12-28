@@ -6,8 +6,6 @@ import { SettingBlock, SettingsSection } from '../../kit/settings/layout.tsx';
 import { usePhone } from '../../kit/mobile-shell.ts';
 import type { SettingsProps } from '../../models/settings-types.ts';
 
-/* host.default_models: what a step tries in order when neither its lane nor the workspace names models of its own. */
-
 export function DefaultChainSection({ props, onOpenConnections }: { props: SettingsProps; onOpenConnections?: () => void }) {
   const [announcement, setAnnouncement] = useState('');
   const { tiers, onSaveTier, workstation } = props;

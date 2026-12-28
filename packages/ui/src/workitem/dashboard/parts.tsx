@@ -30,7 +30,6 @@ function place(jump: Jump, profile: string | undefined): { label: string; page: 
 export function SettingsJump({ jump, label }: { jump: Jump; label?: string }) {
   const { profile, open } = useContext(SettingsJumpContext);
   const phone = usePhone();
-  // A phone keeps the AIHub's connection and key; 项目, 工作空间 and 用户 are a desktop's.
   if (phone && jump.to !== 'aihub' && jump.to !== 'key') return null;
   const where = place(jump, profile);
   return <button type="button" className="dash-link" onClick={() => open(where.page, where.target)}>{label ?? `去设置 › ${where.label}`}</button>;

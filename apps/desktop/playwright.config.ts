@@ -5,13 +5,9 @@ import { delimiter, resolve } from 'node:path';
 import { defineConfig } from '@playwright/test';
 import { skipPassingShots } from './test/passing-shots.ts';
 
-// One fixture server per Playwright worker (slot), as a spec drives its server's state. Slot i starts at base +
-// SLOT_PORTS·i; a spec's own servers sit at fixed offsets in that block (test/playwright-slots.test.ts keeps them below
-// SLOT_PORTS). `--workers N` can only lower CLIENT_BROWSER_WORKERS, which counts the servers. Each worker runs this file
-// again with TEST_PARALLEL_INDEX set.
+// One server and port block per worker slot; a spec's own servers sit at fixed offsets below SLOT_PORTS.
 
-// Chromium under a non-UTF-8 locale saves a non-ASCII download name as "download"; the browsers and servers inherit
-// this one. LC_ALL masks LC_CTYPE, so a non-UTF-8 LC_ALL is replaced too.
+// Chromium under a non-UTF-8 locale saves a non-ASCII download name as "download"; LC_ALL masks LC_CTYPE.
 const utf8 = (value: string | undefined) => /utf-?8/i.test(value ?? '');
 if (!utf8(process.env.LC_ALL || process.env.LC_CTYPE || process.env.LANG)) {
   process.env.LC_CTYPE = 'C.UTF-8';
@@ -29,8 +25,6 @@ if (slot !== undefined && slot >= workers) {
 }
 const port = slotPorts[slot ?? 0];
 if (slot !== undefined) process.env.CLIENT_FIXTURE_PORT = String(port);
-// Viewport-dependent phone tests run at 360 and 412: every breakpoint (370, 390, 400) lies between. State-only cases and
-// a spec that sets its own viewport run at 390 alone. phone-widths.test.ts pins the assignments.
 function domain(file: string) {
   const name = file.split('/').pop()!.replace(/^mobile-/, '').replace(/\.spec\.ts$/, '');
   if (/^(session|history|composer|copy|edit-refusal|send|turn|pane|terminal|subagent|pool|dialog-source)/.test(name)) return 'session';
@@ -54,17 +48,13 @@ const phone = (width: number) => ({
   name: `phone-${width}`, ...(width === 390 ? { grep: phoneOnce } : { grepInvert: phoneOnce }),
   use: { viewport: { width, height: 800 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: phoneAgent },
 });
-// Read by the failure reporter (README「失败证据」), also when --reporter replaces the list below.
 const fixtureLog = (slotPort: number) => resolve(`.cache/browser-fixture-${slotPort}.log`);
 process.env.CLIENT_FIXTURE_LOGS = slotPorts.map(fixtureLog).join(delimiter);
-// Slot 0's server builds the renderer once for every slot and for a spec's own servers (test/fixture.mjs fixtureAssets):
-// a build in a beforeAll takes 15–25 s, too close to the hook's 30 s under load.
+// Built once by slot 0: a build in a beforeAll takes 15–25 s, too close to the hook's 30 s under load.
 const fixtureAssets = resolve(`.cache/browser-fixture-${basePort}`);
 process.env.CLIENT_FIXTURE_ASSETS = fixtureAssets;
 process.env.CLIENT_WEB_BUILD = `http://127.0.0.1:${basePort}/__fixture/web-build`;
-// Specs and their servers run the @polyforge/* packages from source, as a checkout builds no dist/. This runner is
-// already running, so a resolve hook adds the condition here; what it starts gets the flag through NODE_OPTIONS. The
-// real host service is started without the flag, as a real Pi must not inherit it.
+// This runner is already running, so a hook adds the source condition; what it starts gets the flag by NODE_OPTIONS.
 const sourceCondition = '--conditions=source';
 registerHooks({
   resolve: (specifier, context, next) =>

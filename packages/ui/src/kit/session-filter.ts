@@ -1,7 +1,3 @@
-// Keyword rules hide a session whose name or first message contains one (case-insensitive; the workstation lists the
-// first message as the name), and an age window lists only recently active sessions. A filter never hides what it
-// cannot judge (a session without a last-activity time) nor a session the operator is using (open in a pane, running,
-// or waiting for an answer).
 import type { Session } from '@polyforge/contract';
 
 export const defaultRecentDays = 15;
@@ -10,7 +6,6 @@ const maxRules = 64;
 const maxRuleLength = 200;
 const day = 24 * 60 * 60 * 1000;
 
-/** Trimmed, non-blank, unique rules within the saved bounds. */
 export function hideRules(lines: readonly string[]): string[] {
   const rules = lines.map(line => line.trim().slice(0, maxRuleLength)).filter(Boolean);
   return [...new Set(rules)].slice(0, maxRules);
@@ -31,10 +26,6 @@ export function outsideRecentDays(row: Pick<Session, 'modified'>, days: number, 
 
 export type SessionFilter = { rules: readonly string[]; showFiltered: boolean; days: number };
 
-/**
- * `filtered` counts the sessions the rules hide inside the age window, whether or not the switch lists them; `aged`
- * counts the ones the age window leaves out.
- */
 export function filterSessions<T extends Pick<Session, 'id' | 'title' | 'modified'>>(rows: readonly T[], filter: SessionFilter,
   keep: ReadonlySet<string>, now = Date.now()) {
   const visible: T[] = [];

@@ -1,5 +1,3 @@
-// The 调试 panel's pure part: no DOM, no clock of its own. The page's times are on the browser's clock; the host's are read
-// on the host's clock (its `now` plus the time since the answer came), never compared with the browser's.
 import type { DebugSessionRow, DebugSnapshot } from '@polyforge/contract';
 import type { ConnectionSource } from '@polyforge/ui/kit/browser';
 import type { PageDebug } from '@polyforge/ui/kit/browser';
@@ -12,7 +10,6 @@ export const debugPollTimeoutMs = 5_000;
 export const streamChannels = { watches: 16, terminals: 4 };
 const occupiedMs = 1_000;
 const stuckMs = 25_000;
-/** Two heartbeats missed: one short of the watchdog that ends the stream. */
 const silentMs = (wiring: DebugWiring) => 2 * wiring.hostHeartbeatMs;
 export const freshness = (ageMs: number, wiring: DebugWiring) =>
   ({ fill: Math.min(1, ageMs / wiring.idleTimeoutMs), late: ageMs >= silentMs(wiring) });
@@ -24,18 +21,15 @@ const killedWindowMs = 10 * 60_000;
 const sampleCount = 30;
 
 export type PollFailure = { kind: 'timeout' | 'login' | 'http' | 'network' | 'invalid'; status: number | null; at: number };
-/** A failed one is drawn at full height (the 5 s timeout). */
 export type PollSample = { ms: number; failed: boolean };
 
 export type ServerReading = {
   snapshot: DebugSnapshot | null;
-  /** `sentStream`: the stream its request named. */
   receivedAt: number | null; roundTripMs: number | null; sentStream: string | null;
   failure: PollFailure | null;
   inFlightSince: number | null;
   requests: number; failures: number;
   samples: PollSample[];
-  /** The host's `refused` in the first answer after the panel opened: refusals since are the panel's issue. */
   refusedBase: number | null;
 };
 
@@ -47,7 +41,6 @@ export const emptyServerReading: ServerReading = {
 const sampled = (samples: PollSample[], sample: PollSample) => [...samples, sample].slice(-sampleCount);
 
 export const pollStarted = (reading: ServerReading, at: number): ServerReading => ({ ...reading, inFlightSince: at });
-/** The panel let the poll go (closed, hidden page, a change): nothing is counted. */
 export const pollCancelled = (reading: ServerReading): ServerReading => ({ ...reading, inFlightSince: null });
 
 export function pollAnswered(reading: ServerReading, { snapshot, at, roundTripMs, sentStream }:
@@ -70,17 +63,14 @@ export type PageEnv = { shell: PageShell; protocol: string | null; scheme: 'http
 
 export const loopbackHost = (hostname: string) => ['127.0.0.1', 'localhost', '::1', '[::1]'].includes(hostname);
 
-/** The desktop shell's own settings (connection-bar-state.ts, the page stream), injected by the composition. */
 export type DebugWiring = {
   http1Connections: number;
-  /** The connection bar shows a drop after this long down. */
   linkDownAfterMs: number;
   hostHeartbeatMs: number;
   idleTimeoutMs: number;
   protocolOf: (navigation: string | undefined, locationProtocol: string) => string | null;
 };
 
-/** `since` is on the browser's epoch clock; the first cause's words are never read. */
 export type ConnectionView = { down: boolean; since: number; sources: ConnectionSource[]; pending: number };
 
 export type DebugInput = { page: PageDebug; env: PageEnv; connection: ConnectionView; server: ServerReading; wiring: DebugWiring };
@@ -100,20 +90,15 @@ export function hostNow(server: ServerReading, localNow: number): number | null 
   return server.snapshot && server.receivedAt !== null ? server.snapshot.now + Math.max(0, localNow - server.receivedAt) : null;
 }
 
-/** When the last good answer's request left: the cross-checks judge only facts older than it. */
 const sentAt = (server: ServerReading) => server.receivedAt !== null && server.roundTripMs !== null ? server.receivedAt - server.roundTripMs : null;
 
 export type PoolCount = {
-  /** This login's streams on the host (or, without an answer lately, this page's own connected one). */
   streams: number;
-  /** Waiting 1 s or more. */
   requests: number;
-  /** The panel's poll waiting 1 s or more. */
   poll: number;
   total: number;
 };
 
-/** At least what this browser holds of HTTP/1.1's six connections to this host; null on another protocol. */
 export function poolCount({ page, env, server }: DebugInput): PoolCount | null {
   if (env.protocol !== 'http/1.1') return null;
   const streams = server.snapshot && !server.failure ? server.snapshot.streams.mine.length : connectedStream(page) ? 1 : 0;
@@ -139,7 +124,6 @@ function joined(items: string[]): string {
   return items.length > 3 ? `${shown} 等 ${items.length} 个` : shown;
 }
 
-/** `name` gives a session's name: the sidebar's title on the screen, its id in the copy. */
 export function debugIssues(input: DebugInput, name: (id: string) => string): DebugIssue[] {
   const { page, connection, server, wiring } = input;
   const http1Connections = wiring.http1Connections;
@@ -230,7 +214,6 @@ export function debugIssues(input: DebugInput, name: (id: string) => string): De
     }
   }
 
-  // Array.prototype.sort is stable: each tone keeps the order above.
   return issues.sort((a, b) => Number(b.tone === 'error') - Number(a.tone === 'error'));
 }
 
@@ -252,10 +235,7 @@ export function roundTrips(samples: readonly number[]): { p50Ms: number; maxMs: 
   return { p50Ms: sorted[Math.floor((sorted.length - 1) / 2)], maxMs: sorted[sorted.length - 1] };
 }
 
-/**
- * Safe to paste in public: sessions by id (the issues' words too), no title, no stream id, no address, no error's own words;
- * the page's routes to their first /api/ segment. `versions`: only those the page already read.
- */
+/** Safe to paste in public: no title, stream id, address or error text. */
 export function copyJson(input: DebugInput, versions: { client?: string; host?: string }, copiedAt: number) {
   const { page, env, connection, server } = input;
   const trips = roundTrips(page.requests.samples);

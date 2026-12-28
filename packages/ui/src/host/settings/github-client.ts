@@ -1,8 +1,6 @@
-// The page's side of /api/settings/github (packages/host/src/github.ts). The shapes are kept in step by
-// desktop/test/github-auth.spec.ts, which runs the page against the real route.
 import { hostJson } from '@polyforge/ui/kit/browser';
 
-/** Keep in step with packages/host/src/github.ts deviceUrl (the page bundle does not import it). */
+/** Must equal packages/host/src/github.ts deviceUrl. */
 export const githubDeviceUrl = 'https://github.com/login/device';
 
 export type GitHubGh =
@@ -10,13 +8,11 @@ export type GitHubGh =
   | { state: 'ready'; version: string }
   | { state: 'outdated'; version: string; minimum: string }
   | { state: 'broken'; error: string };
-/** `git`: git's HTTPS credentials for github.com come from gh. */
 export type GitHubAccount =
   | { state: 'signed-in'; login: string; scopes: string[]; git: boolean }
   | { state: 'signed-out' }
   | { state: 'error'; login?: string; error: string; git?: boolean };
 export type GitHubStep = 'resolve' | 'download' | 'verify' | 'extract' | 'check' | 'start' | 'authorize' | 'configure';
-/** `elapsedMs` since it started (until it ended); `code` while GitHub waits for the owner (on githubDeviceUrl). */
 export type GitHubJob = {
   id: string;
   kind: 'install' | 'login';
@@ -30,14 +26,10 @@ export type GitHubJob = {
   error?: string;
   detail?: string;
 };
-/** `issue`: why this host cannot install gh or log in (an outdated image, an unsupported platform). */
 export type GitHubStatus = { gh: GitHubGh; location: string; configDir: string; account?: GitHubAccount; job?: GitHubJob; issue?: string };
 export type GitHubAction = { action: 'install' | 'login' | 'cancel' | 'setup-git' } | { action: 'logout'; revoke?: false };
 
-/**
- * The device code is kept only while it is GitHub's own: it matches GitHub's format and the answer links githubDeviceUrl. A
- * code the owner would type into some other page is not shown.
- */
+/** A code that is not GitHub's own is not shown: the owner would type it into some other page. */
 export function readGitHubStatus(value: unknown): GitHubStatus {
   const status = value as GitHubStatus;
   const job = status.job;
@@ -46,12 +38,10 @@ export function readGitHubStatus(value: unknown): GitHubStatus {
   return shown ? status : { ...status, job: { ...job, code: undefined, expiresInMs: undefined } };
 }
 
-/** A refused action is a HostError: gh's own words as its `detail`, and `localOnly` when a local-only logout is offered. */
 async function request(path: string, body?: GitHubAction, signal?: AbortSignal): Promise<GitHubStatus> {
   return readGitHubStatus(await hostJson(path, { signal, ...(body ? { method: 'POST', body } : {}) }));
 }
 
-/** `fresh` asks GitHub again instead of the host's last answer (kept 30 s). */
 export function readGitHub(fresh = false, signal?: AbortSignal): Promise<GitHubStatus> {
   return request(fresh ? '/api/settings/github?fresh=1' : '/api/settings/github', undefined, signal);
 }

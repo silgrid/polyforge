@@ -1,4 +1,3 @@
-// Screenshots of a made-up program, taken in the test's own browser.
 import type { Page } from '@playwright/test';
 
 const style = `*{box-sizing:border-box;margin:0}body{font:15px/1.6 sans-serif;color:#1f2733;background:#eef1f5}

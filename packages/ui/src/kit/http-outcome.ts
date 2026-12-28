@@ -1,13 +1,6 @@
 export const validId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
-/**
- * A proxy in front of the host service (Caddy, tailscale serve) answered `status` (502/503/504) without the host's
- * JSON: it could not reach it.
- */
 export const hostUnavailableText = (status: number) => `主机服务暂时连不上（HTTP ${status}，网络波动或主机正在重启），请稍后重试。`;
 
-/**
- * The host did nothing with the request, so it may go again after a new login: the station answers 401 from its login
- * check before any route runs, a write's with `accepted: false`. A write's 401 without it is never sent again.
- */
+/** A write's 401 without `accepted: false` is never sent again: it may have run. */
 export const untouched = (method: Method, payload: Record<string, unknown>) => method === 'GET' || payload.accepted === false;
 export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';

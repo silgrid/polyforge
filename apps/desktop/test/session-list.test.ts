@@ -45,7 +45,6 @@ test('the transport lists names, archive marks and message times, and renames, a
   replies.push([200, { ok: true, sessionId: 's1', name: '改名', archived: true }]);
   assert.deepEqual(await workstation.call('archiveSession', { key, id: 's1', archived: true }), { ok: true, value: undefined });
   assert.deepEqual(requests.at(-1), { method: 'PATCH', url: 'https://station.test/api/sessions/s1', body: { archived: true } });
-  // The transport holds it archived at once: it is read only, with no request to the host.
   const sent = requests.length;
   assert.deepEqual(await workstation.call('harnessOptions', { key, id: 's1' }), { ok: false, error: '归档会话无法调整模型与 Effort。' });
   assert.equal(requests.length, sent);

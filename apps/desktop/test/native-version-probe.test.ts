@@ -21,7 +21,6 @@ const hostKeyPath = '/var/lib/polyforge/station/host/host-key';
 const { cert } = selfSigned('host.fixture.example.com');
 const certSha = createHash('sha256').update(new X509Certificate(cert).raw).digest('hex');
 
-// Runs the registered callback without starting Electron.
 function versionMethod(): ts.MethodDeclaration {
   for (const statement of mainSource.statements) {
     if (!ts.isVariableStatement(statement)) continue;
@@ -49,14 +48,12 @@ function fixture(reply: Reply, options: { cert?: boolean } = {}) {
   const fromPartitions: string[] = [];
   const profile = {};
   const session0 = { fromPartition(name: string) { fromPartitions.push(name); return profile; } };
-  // The partition main/index.ts names after the host's origin and its pinned certificate's SHA-256.
   const expectedPartition = (withCert: boolean) =>
     `workstation-${createHash('sha256').update(origin).digest('hex')}${withCert ? `-${certSha}` : ''}`;
   const version: NativeDesktop['version'] = versionFactory(
     netCall,
     { request(options: unknown) {
       requests.push(options);
-      // An EventEmitter with the request methods netCall uses.
       const request = new EventEmitter() as unknown as { abort(): void; end(body?: string): void; emit(event: string, ...args: unknown[]): void; on(event: string, listener: (...args: never[]) => void): void };
       request.abort = () => {};
       request.end = (body?: string) => {

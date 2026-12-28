@@ -1,9 +1,5 @@
 import { useSyncExternalStore } from 'react';
 
-/**
- * A 高清屏; anything less is a 普通屏, where tokens.css's (max-resolution: 1.49dppx) rules apply. The window moving to another
- * screen can flip it.
- */
 const highDpiQuery = '(min-resolution: 1.5dppx)';
 
 function subscribe(onChange: () => void) {

@@ -4,21 +4,16 @@ import type { Session } from '@polyforge/contract';
 import { pickerRows, readableTitle } from './pane-picker.ts';
 import type { MenuWorkspace } from './PanePicker.tsx';
 
-/** Fewer are found by looking. */
 const searchedFrom = 9;
 const edge = 8, gap = 6;
-/** On a screen where seven tenths are less than this the popover takes all there is, and scrolls as a whole. */
 const lowScreen = 320;
 
-/** A top-layer popover, opened by the message's own button. The focus goes back to `anchor`. */
 export function SessionPickPopover({ anchor, title, count, more, rows, empty, describe, workspaces, disabled, notes, onOpen, onCreate, onAddWorkspace, onClose }: {
   anchor: HTMLElement; title: string;
-  /** `more`: goes back to pick more messages. */
   count: number; more?: () => void;
   rows: Session[];
   empty: string;
   describe: (row: Session) => string;
-  /** Where a new session may start; undefined while they are not read. */
   workspaces: MenuWorkspace[] | undefined;
   disabled: boolean;
   notes?: ReactNode;
@@ -34,10 +29,8 @@ export function SessionPickPopover({ anchor, title, count, more, rows, empty, de
 
   useLayoutEffect(() => {
     const box = popup.current!;
-    // The side it opened on stays its side while a search makes it shorter.
     let above: boolean | undefined;
     const place = () => {
-      // What a phone's keyboard leaves of the screen: the Android app's shrinks no viewport, the page has its height.
       const seen = window.visualViewport, keyboard = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--pf-keyboard-inset')) || 0;
       const top = (seen?.offsetTop ?? 0) + edge, bottom = Math.min((seen?.offsetTop ?? 0) + (seen?.height ?? innerHeight), innerHeight - keyboard) - edge;
       box.style.maxHeight = `${Math.min(Math.max(innerHeight * .7, lowScreen), bottom - top)}px`;
@@ -67,7 +60,6 @@ export function SessionPickPopover({ anchor, title, count, more, rows, empty, de
       visualViewport?.removeEventListener('scroll', place);
       const held = box.contains(document.activeElement) || document.activeElement === document.body;
       if (box.matches(':popover-open')) box.hidePopover();
-      // A press on another field keeps the focus it took.
       if (held && anchor.isConnected) anchor.focus({ preventScroll: true });
     };
   }, [anchor]);

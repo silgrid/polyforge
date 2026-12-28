@@ -2,15 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MouseEvent, PointerEvent } from 'react';
 import type { TabPlace } from './pane-layout.ts';
 
-/** Less is a click. */
 const dragSlop = 5;
-/** A finger held this long, moving at most `holdSlop` px, takes the tab; one that moves sooner scrolls the tab bar. */
 const holdMs = 500;
 const holdSlop = 8;
 const edge = 24;
 const edgeStep = 16;
 
-/** Undefined outside the panes, over its own pane's content and where it is. */
 function placeAt(x: number, y: number, tab: Element): TabPlace | undefined {
   const pane = document.elementFromPoint(x, y)?.closest('.conversation-pane');
   if (!pane) return undefined;
@@ -45,12 +42,11 @@ export function useTabDrag(onDrop: (id: string, to: TabPlace) => void) {
     press.current = undefined;
     setDrag(undefined);
   };
-  // The document hears it for a tab that went while it was dragged too.
   useEffect(() => {
     document.addEventListener('lostpointercapture', end);
     return () => document.removeEventListener('lostpointercapture', end);
   }, []);
-  /** For a tab bar's own non-passive `touchmove` listener (React's are passive): else the browser scrolls and cancels the pointer. */
+  /** For a non-passive `touchmove` listener (React's are passive): else the browser scrolls and cancels the pointer. */
   const keepBar = useCallback((event: TouchEvent) => { if (press.current?.dragging) event.preventDefault(); }, []);
   const grip = (id: string) => ({
     onPointerDown(event: PointerEvent<HTMLElement>) {
@@ -58,7 +54,6 @@ export function useTabDrag(onDrop: (id: string, to: TabPlace) => void) {
       end();
       const held: Press = { pointer: event.pointerId, id, x: event.clientX, y: event.clientY, touch: event.pointerType === 'touch', dragging: false };
       if (held.touch) held.timer = setTimeout(() => start(held), holdMs);
-      // At once: a fast mouse has left the tab by the first move.
       event.currentTarget.setPointerCapture(event.pointerId);
       press.current = held;
     },
@@ -85,7 +80,6 @@ export function useTabDrag(onDrop: (id: string, to: TabPlace) => void) {
       if (over) onDrop(id, over);
     },
     onContextMenu(event: MouseEvent) {
-      // A phone's long press menu may come before the hold is up.
       if (press.current?.touch) event.preventDefault();
     },
   });

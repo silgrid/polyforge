@@ -3,13 +3,10 @@ import test from 'node:test';
 import { PageTransport } from '@polyforge/ui/kit/requests';
 import { loginRenewal, renewalText } from '@polyforge/ui/kit/browser';
 
-// The station answers a lost login 401 from its login check before any route runs, a write's with `accepted: false`. The
-// client renews the login once and sends the same request again; anything else stays the error it was.
 const origin = 'https://work.example';
 const lost = (write: boolean) => Response.json(write ? { error: '主机登录已失效，请重新登录。', accepted: false, ok: false, outcome: 'refused' }
   : { error: '主机登录已失效，请重新登录。', accepted: false }, { status: 401 });
 
-/** The login is gone until `relogin` runs; `served` counts the requests a route handled (not the 401s). */
 function expiringHost(handle: (url: URL, init: RequestInit) => Response) {
   let signedIn = false;
   const served: string[] = [];
@@ -49,11 +46,9 @@ test('a 401 that does not say the host did nothing, the login request itself, an
     sent.push(`${init.method} ${new URL(String(input)).pathname}`);
     return response();
   };
-  // Without `accepted: false` whether the host acted is not known, so the write is never repeated.
   const bare = new PageTransport(origin, 'browser', answer(() => Response.json({ error: 'nope' }, { status: 401 })), relogin);
   await assert.rejects(bare.jobOverride('wi_A1', 'lab', 'merge', { action: 'skip' }), { status: 401 });
   assert.deepEqual([renewals, sent], [0, ['POST /api/polyforge/override']]);
-  // A wrong key on /api/web-auth is the answer, not a lost login.
   sent.length = 0;
   await assert.rejects(bare.authenticate({ address: origin, auth: 'cookie', password: 'wrong' }), { status: 401 });
   assert.deepEqual([renewals, sent], [0, ['POST /api/web-auth']]);
@@ -140,12 +135,10 @@ test('a cancelled prompt fails the waiting requests and asks no more until the u
   renewal.reopen();
   await renewal.submit('right');
   assert.deepEqual(renewal.snapshot(), { declined: false });
-  // A lost login right after it was a request sent before it: it goes again without asking.
   await renewal.renew();
   now = 10_000;
   const again = renewal.renew();
   assert.deepEqual(renewal.snapshot().prompt, { busy: false });
-  // Signing in through the page's own dialog lets the waiting request go on too.
   renewal.reset();
   await again;
   assert.deepEqual(renewal.snapshot(), { declined: false });
@@ -167,7 +160,6 @@ test('cancelling the prompt while it signs in aborts the sign-in (owner 12-03): 
   assert.equal(signals[0].aborted, true);
   assert.deepEqual(renewal.snapshot(), { declined: true });
   await assert.rejects(waiting, { message: renewalText.declined });
-  // The host's late answer changes nothing.
   answers[0].resolve();
   await submitted;
   assert.deepEqual(renewal.snapshot(), { declined: true });
@@ -184,7 +176,6 @@ test('in the Android app the shell signs in again (bridge reauth): one call, no 
   const asked: number[] = [];
   let answer = true;
   let now = 0;
-  // As ShellPolicy.kt's shim: reauth answers true or false only; no workstations.
   const android = { platform: 'android' as const, version: '0.3.0 (1)', reauth: async () => { asked.push(now); return answer; } };
   const renewal = loginRenewal({ app: () => android, signIn: noSignIn, now: () => now });
   await Promise.all([renewal.renew(), renewal.renew(), renewal.renew()]);
@@ -212,8 +203,6 @@ test('in the Android app the shell signs in again with the device credential, on
   await Promise.all([renewal.renew(), renewal.renew()]);
   assert.deepEqual(asked, [0]);
   assert.equal(renewal.snapshot().prompt, undefined);
-  // The device was removed or the host key rotated: the shell says so itself, and the page does not ask again for a minute
-  // (every device login the host refuses counts towards its limit).
   answer = false;
   now = 10_000;
   await assert.rejects(renewal.renew(), { message: renewalText.shellFailed });
@@ -221,7 +210,6 @@ test('in the Android app the shell signs in again with the device credential, on
   await assert.rejects(renewal.renew(), { message: renewalText.shellFailed });
   assert.deepEqual(asked, [0, 10_000]);
   assert.equal(renewal.snapshot().prompt, undefined);
-  // A shell without reauth (an older Android app) falls back to the key prompt.
   const older = loginRenewal({ app: () => ({ platform: 'android' }), signIn: async () => undefined, now: () => 0 });
   void older.renew();
   assert.deepEqual(older.snapshot().prompt, { busy: false });

@@ -1,5 +1,4 @@
 // carries: packages/ui/src/execution/**, apps/desktop/test/run-world.ts, apps/desktop/test/butler-fixture.mjs
-// A step or ticket butler whose allowance is used up; nothing of the wait stays once it goes on.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { broadcast, cardOf, conversation, openPane, pane, routeHistory, stepCell, stepFlyout, tool, world } from './run-world.ts';
@@ -18,7 +17,6 @@ const noAdvice = async (page: Page) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 };
 
-/** Build began at 06:00 and is refused; the page is read at 14:20. */
 async function open(page: Page, card: { step: string; until: string }, quota: Quota) {
   await page.clock.setFixedTime('2026-12-23T14:20:00');
   const state = world({ wi: 'wi_a', slug: 'polyforge#500', goal: '登录页修复：输错密码后光标留在输入框里', card: { quota: card } });
@@ -67,7 +65,6 @@ for (const { device, phone, use } of [
   test.describe.configure({ timeout: 90_000 });
 
   test('a step that waits for its allowance says so and until when, counts no waiting, and goes back to running', async ({ page }) => {
-    // Refused at 06:20, so 20 minutes were worked of its 60.
     const { recover, finish } = await open(page, { step: 'build', until: resets }, { build: { until: resets, heldMs: 8 * hour } });
     const card = cardOf(page, 'polyforge#500'), line = card.locator('small');
     await expect(pane(page).getByRole('region', { name: '运行中', exact: true })).toContainText('polyforge#500');
@@ -84,7 +81,6 @@ for (const { device, phone, use } of [
     await build.click();
     await expect(box.locator('.step-flyout-state')).toHaveText('等额度');
     await expect(facts).toHaveText('预计 16:05 恢复后自动继续 · 用时 20 分钟 · 06:00 开始 · 最多 60 分钟');
-    // Another hour of waiting: no more was worked.
     await page.clock.setFixedTime('2026-12-23T15:20:00');
     await page.waitForTimeout(1_500);
     await expect(facts).toContainText('用时 20 分钟');
@@ -121,7 +117,6 @@ for (const { device, phone, use } of [
     await shot(page, '6-running-again');
     await box.getByRole('button', { name: '关闭步骤浮框' }).click();
 
-    // The step's ledger has no waits: a step that kept to its limit is not called over it for them.
     await finish();
     await tool(page).click();
     await detail.getByRole('tab', { name: '构建 完成', exact: true }).click();

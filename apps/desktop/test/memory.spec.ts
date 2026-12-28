@@ -17,7 +17,6 @@ const rows = [
   { id: 'custom', title: '自定义类型', project: 'Sandbox', type: 'notes.custom', updatedAt: yesterday, text: '原样显示未知类型。' },
   { id: 'web-note', title: '网页端约定', project: 'web', type: 'rule.ui', updatedAt: today, text: '网页端只读。' },
 ];
-// The App's sessions run in /fixture/work, the harness scopes to /workspace/polyforge. Both map the same Pairs.
 const workspaceIndex = (session = '/fixture/work') => ({
   root: '/workspace', hostRoot: null,
   workspaces: [
@@ -27,7 +26,6 @@ const workspaceIndex = (session = '/fixture/work') => ({
   unregistered: [], cells: [{ profile: 'public', state: 'serving', configHash: 'a' }, { profile: 'lab', state: 'serving', configHash: 'b' }],
 });
 
-/** One Pair per request, named by profile and project. */
 function readMemory(url: URL): { body: unknown; status?: number } {
   const { searchParams } = url;
   const project = searchParams.get('project');
@@ -52,7 +50,6 @@ let memoryMode: 'ready' | 'unavailable' | 'empty';
 let noWorkspaces: boolean;
 let memoryRequests: { path: string; search: string; authenticated: boolean }[];
 const host = tlsFixture((request, response, { url, authenticated }) => {
-  // The fixture sessions' directory is one of the registered workspaces.
   if (url.pathname === '/api/workspaces' && request.method === 'GET') {
     if (!authenticated) return json(response, {}, 401);
     return json(response, noWorkspaces ? { ...workspaceIndex(), workspaces: [] } : workspaceIndex());
@@ -72,7 +69,6 @@ const selected = (page: Page) => page.locator('.conversation-pane[data-selected=
 const composer = (page: Page, sessionId: string) => page.locator(`.conversation-pane[data-session="${sessionId}"]`)
   .getByRole('textbox', { name: '消息', exact: true });
 const insert = (page: Page) => memoryDetail(page).getByRole('button', { name: /^(引用到当前会话|取消引用)$/ });
-/** Leaves the page through the sidebar's row of session `name`. */
 const back = (page: Page, name: string) => openSession(page, name);
 const query = (values: Record<string, string>) => `?${new URLSearchParams(values)}`;
 
@@ -108,10 +104,8 @@ test('authenticated memory columns, labels, search and pagination leave split dr
   await expectNoArrows(page);
   await expect(page.locator('.shell-station-menu summary svg')).toHaveCount(1);
   expect(await scopeChoices(page)).toEqual({ polyforge: ['public.Polyforge', 'public.Sandbox'], web: ['lab.web'] });
-  // Two rows leave the list's end in view, so the next page is read by itself.
   await expect(memoryList(page).getByRole('button', { name: /首期路线图/ })).toBeVisible();
   await expect(memoryList(page).locator('.list-end')).toHaveText('已全部加载');
-  // The picker names the one project read, so a row says only its type and date.
   await expect(memoryList(page).getByRole('button', { name: /首期平台评审/ }).locator('small')).toHaveText('设计 · 今天');
   await expect(memoryList(page).getByRole('button', { name: /首期路线图/ }).locator('small')).toHaveText('事实 · 昨天');
   await memoryList(page).getByRole('button', { name: /连接名称和标识分开/ }).click();
@@ -197,10 +191,8 @@ test('disconnected, empty, unreadable and workspace-less memory have distinct st
   await back(page, 'Pi 历史');
   noWorkspaces = true;
   await memoryNav(page).click();
-  // The memory and work pages show the same empty state; its button opens the add-workspace dialog.
   const memoryPage = page.getByRole('main', { name: '记忆', exact: true });
   await expect(memoryPage.getByText('暂无工作空间', { exact: true })).toBeVisible();
-  // Until then the page listed the workspaces it had, so it read once more.
   const reads = memoryRequests.length;
   await memoryPage.getByRole('button', { name: '添加工作空间', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(1);
@@ -222,12 +214,9 @@ test('a memory read without an answer is the connection bar\'s alone; one the ho
   await page.waitForTimeout(500);
   await expect(memoryList(page).getByRole('alert')).toHaveCount(0);
   await expect(memoryList(page)).not.toContainText('Failed to fetch');
-  // The page asks the host by itself while the read waits.
   await page.unroute(url => url.pathname === '/api/memory');
   await page.route(url => url.pathname === '/api/memory', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{"items":' }));
   await expect(memoryList(page).getByRole('alert')).toContainText('主机返回了无效的响应。', { timeout: 20_000 });
-  // A proxy in front of the host (Caddy, tailscale serve) that cannot reach it answers 502 without the host's JSON:
-  // that is no answer either.
   await page.unroute(url => url.pathname === '/api/memory');
   await page.route(url => url.pathname === '/api/memory', route => route.fulfill({ status: 502, contentType: 'text/html', body: '<h1>502</h1>' }));
   const proxied = page.waitForResponse(response => new URL(response.url()).pathname === '/api/memory' && response.status() === 502);
@@ -239,7 +228,6 @@ test('a memory read without an answer is the connection bar\'s alone; one the ho
 
 test('workspaces read without an answer: the page waits without a word of its own and lists by itself, one already read lists at once', async ({ page }) => {
   let down = true;
-  // Cut before the sign-in: the shell has not read the workspaces once.
   await page.route(url => url.pathname === '/api/workspaces', route => down ? route.abort('connectionrefused') : route.fallback());
   await signIn(page, host);
   await memoryNav(page).click();
@@ -259,7 +247,6 @@ test('workspaces read without an answer: the page waits without a word of its ow
   await expect(main.getByRole('alert')).toHaveCount(0);
 });
 
-// The harness stands in for App.tsx, which keeps the reference state per session.
 test.describe('memory references and scope', () => {
   let vite: Awaited<ReturnType<typeof viteHarness>>;
   let harness: string;
@@ -370,7 +357,6 @@ test.describe('memory references and scope', () => {
     saved = {};
     await page.goto(`${harness}&scope=/workspace/web`);
     await expectScopeWorkspace(page, 'web');
-    // No memory request ever left without a single Pair.
     expect(requests.every(path => /[?&]profile=[^&]+/.test(path) && /[?&]project=[^&]+/.test(path))).toBe(true);
     expect(requests.filter(path => path.includes('profile=public') && path.includes('workspace=%2Fworkspace%2Fweb'))).toEqual([]);
     expect(patches).toEqual([]);
@@ -380,7 +366,6 @@ test.describe('memory references and scope', () => {
     await page.goto(`${harness}&session=none`);
     await expect(insert(page)).toBeDisabled();
     await expect(memoryDetail(page).getByText('请先打开可编辑的会话。')).toBeVisible();
-    // The short list reads its next page by itself: let it finish before counting the global view's reads.
     await expect(memoryList(page).locator('.list-end')).toHaveText('已全部加载');
     requests.length = 0;
     await page.goto(`${harness}&hub=1`);

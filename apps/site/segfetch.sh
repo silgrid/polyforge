@@ -1,12 +1,6 @@
 #!/bin/sh
-# Segmented parallel HTTPS downloader. Needs only sh, curl and stock tools (macOS bash 3.2 / BSD, Linux dash / GNU).
-# build.mjs and the release kit inline everything between the BEGIN/END segfetch-lib lines into the install scripts.
 # Usage: segfetch.sh [-n CONNECTIONS] [--max-size BYTES] [-q] SIZE SHA256 DEST URL [URL...]
-#   Each URL is the same file on another origin. Stats JSON goes to stdout; progress and errors to stderr, on failure
-#   ending with the reason code (sf_code). HTTP/1.1 and one curl per segment, so that each has its own connection.
-# Segment i is DEST.d/SHA256/i and its length is its progress: a rerun resumes there. DEST is only ever written by the
-# final rename; every failure but a size or digest mismatch keeps DEST.d for that rerun.
-# Test knobs: SEGFETCH_BACKOFF="1 2 4 8 16 30", SEGFETCH_STALL_SECONDS=30.
+# Stock tools only (macOS bash 3.2 / BSD, Linux dash / GNU); build.mjs and the release kit inline the part between BEGIN and END.
 
 # BEGIN segfetch-lib
 sf_code() {
@@ -26,8 +20,7 @@ sf_url() { printf '%s\n' "$SF_URLS" | sed -n "$(($1 % SF_NURLS + 1))p"; }
 sf_backoff() { sf_k=$1; set -- ${SEGFETCH_BACKOFF:-1 2 4 8 16 30}; [ "$sf_k" -lt $# ] || return 0; shift "$sf_k"; echo "$1"; }
 sf_hdr() { tr -d '\r' < "$1" | tr '[:upper:]' '[:lower:]' | sed -n "s/^$2:[[:space:]]*//p" | tail -n 1; }
 
-# sf_request URL OUT HDR [curl args...]: one curl on its own connection, watched so that it dies with the main process
-# (even after SIGKILL) or when another worker aborts the run. Appends to OUT; sets sf_crc, sf_status.
+# Watched, so that curl dies with the main process even after SIGKILL.
 sf_request() {
   sf_u=$1 sf_o=$2 sf_h=$3; shift 3
   : > "$sf_h"
@@ -53,16 +46,14 @@ sf_classify() {
     *) echo download-http-status ;;
   esac
 }
-# sf_retry ATTEMPT REASON: 0 = retry (after the backoff), 1 = give up.
 sf_retry() {
   case $2 in download-http-status|download-network|download-stalled) ;; *) return 1 ;; esac
-  # 4xx (except 408 Request Timeout, 429 Too Many Requests) will not change on a retry.
+  # A 4xx but 408 and 429 will not change on a retry.
   if [ "$2" = download-http-status ]; then case $sf_status in 408|429) ;; 4??) return 1 ;; esac; fi
   sf_wait=$(sf_backoff "$1"); [ -n "$sf_wait" ] || return 1
   sleep "$sf_wait"
 }
 
-# The worker of segment I (bytes A..B) or, with I=stream, of the plain stream; its result goes to run/I.rc.
 sf_worker() {
   sf_wid=$1 sf_a=$2 sf_b=$3 sf_n=0
   trap '[ -n "${sf_cpid:-}" ] && kill "$sf_cpid" 2>/dev/null; exit 143' TERM
@@ -111,12 +102,9 @@ sf_progress() { # RECEIVED FINAL
   fi
 }
 
-# sf_pass MODE (segmented | stream): run all workers of one pass; sf_r = ok or the first failure.
-# Runs in the main shell (no command substitution) so that the signal traps see the worker pids.
+# In the main shell (no command substitution), so that the signal traps see the worker pids.
 sf_pass() {
   sf_run=$sf_dir/run; rm -rf "$sf_run"; mkdir -p "$sf_run" || { sf_r=download-io; return; }
-  # What the parts hold before their workers start (the stream worker empties its part, a segment's resumes), so that
-  # this pass fetched sf_sum - sf_base_bytes however late the first poll below comes.
   sf_pids='' sf_ids='' sf_base_bytes=0
   if [ "$1" = stream ]; then
     sf_ids=stream; (sf_worker stream 0 $((SF_SIZE - 1))) & sf_pids=$!
@@ -138,7 +126,6 @@ sf_pass() {
       else sf_left=$((sf_left + 1)); fi
     done
     [ "$sf_left" -eq 0 ] && break
-    # An aborted worker leaves no .rc behind: the wait below ends them.
     [ -n "$sf_bad" ] && { : > "$sf_run/abort"; break; }
     sf_progress "$sf_sum" 0
     sleep 1
@@ -152,7 +139,6 @@ sf_pass() {
   sf_r=${sf_bad:-ok}
 }
 
-# sf_probe: sf_mode = segmented | stream, or sf_r = the failure.
 sf_probe() {
   sf_run=$sf_dir/run; mkdir -p "$sf_run" || { sf_r=download-io; return; }
   sf_wid=probe sf_n=0
@@ -170,7 +156,6 @@ sf_probe() {
   SF_CONNS=$((SF_CONNS + $(wc -l < "$sf_run/conn.probe"))); rm -rf "$sf_run"
 }
 
-# sf_prepare: DEST.d holds only SHA256/, whose plan.json equals this plan (else it is emptied).
 sf_prepare() {
   mkdir -p "$sf_base" && chmod 700 "$sf_base" || return 1
   for sf_e in "$sf_base"/* "$sf_base"/.[!.]*; do
@@ -182,7 +167,6 @@ sf_prepare() {
   fi
 }
 
-# sf_commit FILE: size, sha256, sync, rename onto DEST; sf_r = ok or the reason (sf_verify=1 on a mismatch).
 sf_commit() {
   if [ "$(sf_len "$1")" -ne "$SF_SIZE" ]; then sf_r=download-size-mismatch sf_verify=1
   elif [ "$(sf_sha "$1")" != "$SF_SHA" ]; then sf_r=download-digest-mismatch sf_verify=1
@@ -216,8 +200,6 @@ sf_abort() {
   exit "$1"
 }
 
-# sf_fetch: takes SF_SIZE SF_SHA SF_DEST SF_URLS (newline separated) SF_N SF_MAX SF_QUIET and returns the exit code;
-# SF_REASON holds the reason, SF_STATS the stats JSON.
 sf_fetch() {
   SF_MAIN=$$ SF_CONNS=0 SF_FETCHED=0 SF_RESUMED=0 SF_REASON=download-input-invalid SF_STATS='{}' sf_pids='' sf_run=''
   SF_NURLS=$(printf '%s\n' "$SF_URLS" | grep -c .)

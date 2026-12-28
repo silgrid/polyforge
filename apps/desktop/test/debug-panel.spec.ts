@@ -1,6 +1,4 @@
 // carries: packages/ui/src/host/debug/*, apps/desktop/src/renderer/App.tsx, packages/ui/src/kit/page-debug.ts, packages/host/src/debug-snapshot*
-// The panel only reads: one GET /api/workstation/debug every 2 s while it shows and the page is visible, and no write
-// but the side panel's choice (client README「调试面板」). 主机资源's own read is host-resources.spec.ts's.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
@@ -25,7 +23,6 @@ async function opened(page: Page, name = 'Pi 历史') {
   await expect(page.getByLabel('消息', { exact: true })).toBeVisible();
 }
 
-/** An idle session is not watched, so this one runs. */
 async function watching(page: Page, name = 'Pi 历史') {
   await opened(page, name);
   await page.getByLabel('消息', { exact: true }).fill('调试面板');
@@ -38,7 +35,6 @@ const debugReads = (seen: PageRequest[]) => seen.filter(item => item.path === '/
 
 test('opening only reads: GET /api/workstation/debug every 2 s, no write but the panel choice, no lease; the layout stays; closed, nothing', async ({ page }) => {
   await reset(page);
-  // Settled first: a running turn's own lease renewals and read marks would blur what the panel does.
   await opened(page);
   await expect(page.getByText('Pi 历史回答')).toBeVisible();
   await page.waitForTimeout(2_000);
@@ -51,13 +47,11 @@ test('opening only reads: GET /api/workstation/debug every 2 s, no write but the
   await page.waitForTimeout(7_000);
   const open = [...log.seen];
   expect(await conversations.boundingBox()).toEqual(before);
-  // Only the side panel's choice is kept, in client state like the other panels'.
   expect(open.filter(item => item.method !== 'GET' && item.path !== '/api/client-state'), 'no write while open').toEqual([]);
   expect(open.filter(item => /\/lease$|^\/api\/agent\//.test(item.path)), 'no lease, no session call').toEqual([]);
   const reads = debugReads(open).length;
   expect(reads).toBeGreaterThanOrEqual(3);
   expect(reads).toBeLessThanOrEqual(5);
-  // Closes the side panel with it, as the other panels' icons do.
   await icon(page).click();
   await expect(panel(page)).toHaveCount(0);
   await expect(icon(page)).toHaveAttribute('aria-expanded', 'false');
@@ -105,7 +99,6 @@ test('a quiet page says 正常 with its three sections and no issue list; the pa
   await expect(stream).toContainText(/本页的流在主机上在/);
   const host = panel(page).getByRole('region', { name: '主机', exact: true });
   await expect(host.getByRole('article', { name: 'Pi 历史' })).toContainText('本页');
-  // The session runs a turn, which would hold off a host update.
   await expect(host).toContainText('维护阻挡1 项（这时主机更新会被拒绝）会话「Pi 历史」');
   await expect(host.getByRole('article', { name: 'Pi 历史' })).toContainText('锁定运行时报告忙');
   if (shots) await page.screenshot({ path: `${shots}/desktop-1280-quiet.png` });
@@ -144,7 +137,6 @@ test('「复制 JSON」: kind polyforge-debug/1, the session by id, no title, no
   expect(copied.server.sessions.rows.map(row => row.id)).toContain('canary-session');
   expect(text).not.toContain('CANARY');
   expect(text).not.toMatch(/page-\d+/);
-  // On screen the title may show: it comes from the page's own list. Only the copy leaves it out.
   await expect(panel(page).getByRole('article', { name: 'CANARY-title' })).toBeVisible();
 });
 

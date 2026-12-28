@@ -1,5 +1,4 @@
 // carries: apps/desktop/src/renderer/tokens.css, apps/desktop/src/renderer/style.css, packages/ui/src/kit/ui/theme.ts, apps/desktop/src/renderer/apply-window-chrome.ts, apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/settings-view.css, apps/desktop/src/renderer/pwa.ts, apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt, apps/desktop/src/renderer/ThemeMenu.tsx
-// The Android app hears 雾青 as light, with its canvas for the colour behind the system bars.
 import { expect, test } from '@playwright/test';
 import { androidShim } from './android-shim.ts';
 import { colour, expectOneCheck, line, mist, mistLine, mistTokens, pickTheme, savedTheme, settingsDialog, signIn, themeButton, themeColours, themeMenu, tokens } from './theme-mist-fixture.ts';
@@ -58,7 +57,6 @@ test('on a phone 雾青 sits beside the other swatches and repaints the page; a 
 
 test('in the Android app each palette reaches the app as its scheme with its canvas; 跟随系统 without one @phone-390-only', async ({ page }) => {
   test.setTimeout(60_000);
-  // The app's side of polyforgeAndroid (WebShell's listener): records what the shim posts.
   await page.addInitScript(() => {
     const posted: unknown[] = [];
     Object.assign(window, { __posted: posted, polyforgeAndroid: { onmessage: null, postMessage: (m: unknown) => posted.push(m) } });

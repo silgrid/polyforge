@@ -1,10 +1,6 @@
 #!/bin/sh
-# Polyforge Dev installer for macOS on Apple silicon.
-# Generated from apps/site/install-mac-dev.sh: the PF_* values below are pinned from the dev mac envelope of the channel.
-# Review it before running:
-#   curl -fsSLo install-mac-dev.sh https://polyforge.silgrid.ai/install-mac-dev.sh && less install-mac-dev.sh && sh install-mac-dev.sh
-# Usage: sh install-mac-dev.sh [--dry-run]        curl -fsSL https://polyforge.silgrid.ai/install-mac-dev.sh | sh -s -- --dry-run
-# PF_APP_DIR=~/Applications installs somewhere else than /Applications. Never needs sudo.
+# Polyforge Dev installer for macOS on Apple silicon. Usage: sh install-mac-dev.sh [--dry-run]; never needs sudo.
+# PF_APP_DIR=~/Applications installs somewhere else than /Applications.
 set -u
 PF_VERSION='@@VERSION@@'
 PF_FILE='@@FILE@@'

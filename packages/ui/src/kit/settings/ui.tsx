@@ -12,14 +12,6 @@ import { settingsScopeText } from './terms.ts';
 import type { SettingsScope } from './terms.ts';
 import type { SettingsTarget } from './types.ts';
 
-/* A page is an ObjectPage: a title line, its tabs, then the tab's cards (layout.tsx). Its own read shows once, atop
-   it (ReadState); errors are .pf-settings-error, under the row that caused them.
-   Buttons: at most one primary a screen, the one step the page is for (closing 设置 never is). A destructive action's
-   entry is a small secondary button (or in a row's 「⋯」) on a line of its own at its block's end; red is only the
-   confirm dialog's confirm key, and every 删除 / 移除 asks first. A button sits at the right of what it acts on: a row,
-   a section's head, the page's head. Two buttons of one name doing different things get different names. 「刷新」 reads
-   its section again. */
-
 const icons = {
   settings: 'M2 4h12M2 8h12m-12 4h12M6 2.5v3m4 1v3m-5 1v3',
   key: 'M9.5 2.4a3.2 3.2 0 0 0-3 4.2l-4.4 4.5v2.6h2.6l.7-1.3h1.3v-1.2l2-2A3.3 3.3 0 1 0 9.5 2.4Z',
@@ -58,56 +50,34 @@ export function Icon({ name }: { name: IconName }) {
 }
 
 export type BadgeTone = 'blue' | 'green' | 'amber' | 'red';
-/** `tone` omitted reads neutral. */
 export function StatusBadge({ label, tone }: { label: ReactNode; tone?: BadgeTone }) {
   return <span className="pf-settings-badge" data-tone={tone}>{label}</span>;
 }
 
-/**
- * The title a phone's 设置 shows in its head for the page around (SettingsView): a PageHead of that title leaves its
- * title out rather than say it twice. Undefined on a desktop.
- */
 const frameTitle = createContext<string | undefined>(undefined);
 export const FrameTitle = ({ value, children }: { value?: string; children: ReactNode }) =>
   <frameTitle.Provider value={value}>{children}</frameTitle.Provider>;
 
-/** A phone's head keeps the page's actions at its right (no row of their own under the page's description). */
 const frameActions = createContext<HTMLElement | null>(null);
 export const FrameActions = ({ value, children }: { value: HTMLElement | null; children: ReactNode }) =>
   <frameActions.Provider value={value}>{children}</frameActions.Provider>;
 
-/**
- * Where the page around writes unless a section says otherwise (nav.tsx's `scope`): its
- * PageHead says it once beside the title, and a section's head says its own only where it differs.
- */
 const pageScope = createContext<SettingsScope | undefined>(undefined);
 export const PageScope = ({ value, children }: { value?: SettingsScope; children: ReactNode }) =>
   <pageScope.Provider value={value}>{children}</pageScope.Provider>;
 
-/**
- * Lists objects beside the one it shows (Harness, AIHub › 连接 and 项目, 工作空间) on a phone: its list, or one object on the
- * whole screen a level deeper, the object's name in the head over its path (设置 › Harness). A desktop shows the two side
- * by side: both flags are false there and `open` does nothing.
- */
 export type DetailLevel = {
-  /** The object's part hides. */
   list: boolean;
-  /** The list, and the page's own head, hide. */
   detail: boolean;
   open: () => void;
-  /** The object is gone (deleted, removed): a phone goes back to the list. */
   close: () => void;
 };
-/** `name`: the page names the object it shows (undefined: none). */
 export type DetailFrame = DetailLevel & { name: (title: string | undefined) => void };
 const desktopLevel: DetailFrame = { list: false, detail: false, open: () => {}, close: () => {}, name: () => {} };
 const detailFrame = createContext<DetailFrame>(desktopLevel);
 export const DetailFrameProvider = ({ value, children }: { value: DetailFrame; children: ReactNode }) =>
   <detailFrame.Provider value={value}>{children}</detailFrame.Provider>;
 
-/**
- * `title`: the head's title a level deeper; undefined while the page shows no object: a phone then stays on the list.
- */
 export function useDetailLevel(title: string | undefined): DetailLevel {
   const level = useContext(detailFrame);
   const { name } = level;
@@ -118,16 +88,9 @@ export function useDetailLevel(title: string | undefined): DetailLevel {
   return level;
 }
 
-/**
- * A phone's says where the page writes and one line more under it, and leaves out a title its head already shows (its
- * badge, line and actions stay).
- */
 export function PageHead({ title, badge, description, actions, object }: {
   title: string; badge?: { label: ReactNode; tone?: BadgeTone }; actions?: ReactNode;
-  /** A phone's line under the title. */
   description?: string;
-  /** On a phone, the head of an object the page lists: it says where the page writes only on the object's own level,
-   * where the page's head is a level up. */
   object?: boolean;
 }) {
   const phone = usePhone();
@@ -137,7 +100,6 @@ export function PageHead({ title, badge, description, actions, object }: {
   const scope = useContext(pageScope);
   const { detail } = useContext(detailFrame);
   const line = phone ? description : undefined;
-  // Said once, unless the title says it already (此主机).
   const where = phone && scope && (object ? detail : !detail) && settingsScopeText(scope) !== title ? settingsScopeText(scope) : undefined;
   if (!shown && !badge && !line && (!actions || inHead) && !where) return inHead ?? null;
   return <header className="pf-settings-page-head">
@@ -148,15 +110,10 @@ export function PageHead({ title, badge, description, actions, object }: {
   </header>;
 }
 
-/** Beside a section's title where it is not the page's. */
 export function ScopeTag({ scope }: { scope: SettingsScope }) {
   return <small className="pf-settings-scope-tag">{settingsScopeText(scope)}</small>;
 }
 
-/**
- * Every page shows a read's state this way: 「正在读取…」 while it runs; a failure in one sentence, the host's words under
- * 「详情」, and 「重试」 when it can be read again. Nothing once read.
- */
 export function ReadState({ loading, error, detail, onRetry, what = '' }: {
   loading?: boolean; error?: string; detail?: string; onRetry?: () => void; what?: string;
 }) {
@@ -168,13 +125,8 @@ export function ReadState({ loading, error, detail, onRetry, what = '' }: {
   </div>;
 }
 
-/** `role` defaults to alert for an error, else note. */
 export type PageNotice = { id: string; tone?: 'error' | 'note'; role?: 'alert' | 'note' | 'status'; content: ReactNode };
 
-/**
- * The first notice shows, the rest fold into 「另有 N 条」. Notices that are undefined are left out, so a page lists every
- * notice it may have.
- */
 export function PageNotices({ notices }: { notices: readonly (PageNotice | false | undefined | null)[] }) {
   const shown = notices.filter((notice): notice is PageNotice => Boolean(notice));
   const [open, setOpen] = useState(false);
@@ -189,10 +141,8 @@ export function PageNotices({ notices }: { notices: readonly (PageNotice | false
   </div>;
 }
 
-/** `total`: when the server said it. */
 export type Download = { received: number; total?: number };
 
-/** Slides while the total is unknown. */
 export function DownloadBar({ download }: { download?: Download }) {
   const share = download?.total ? download.received / download.total : undefined;
   return <div className="pf-settings-download-bar" role="progressbar" aria-label="下载进度" aria-valuemin={0} aria-valuemax={100}
@@ -200,10 +150,6 @@ export function DownloadBar({ download }: { download?: Download }) {
     data-indeterminate={share === undefined || undefined} />;
 }
 
-/**
- * The line of a tool's install while it runs, by its step (resolve, download, verify, extract, check): `verified` is
- * what the verify step checks (「校验和」); undefined for a step that is not one of the five.
- */
 export function installStepText(name: string, job: { step?: string; version?: string; download?: Download }, verified: string) {
   const tool = `${name}${job.version ? ` ${job.version}` : ''}`;
   switch (job.step) {
@@ -221,20 +167,11 @@ export function Empty({ children }: { children: ReactNode }) {
   return <p className="pf-settings-empty">{children}</p>;
 }
 
-/**
- * A tab of an object's page: its name, and the places it holds (openSettings' `section` and `focus`), so an opening at
- * one of them shows it. `hidden`: this object has no such tab.
- */
 export type PageTab<T extends string> = { id: T; label: string; sections?: readonly string[]; hidden?: boolean };
 
-/** The tab each kind of object showed last, while 设置 is open (SettingsView): the next one of that kind shows it too. */
 const tabMemory = createContext(new Map<string, string>());
 export const TabMemory = tabMemory.Provider;
 
-/**
- * The tab an object's page shows, by its `kind` (hub, project, harness): the one holding the place 设置 opened at, else
- * the one shown last for that kind, else the first. One this object does not have gives way to the first.
- */
 export function usePageTab<T extends string>(kind: string, tabs: readonly PageTab<T>[], place: Pick<SettingsTarget, 'section' | 'focus'> = {}) {
   const memory = useContext(tabMemory);
   const [picked, pick] = useState<string | undefined>(() => tabs.find(tab =>
@@ -246,13 +183,8 @@ export function usePageTab<T extends string>(kind: string, tabs: readonly PageTa
 
 const shownTab = createContext<string | undefined>(undefined);
 
-/**
- * A page of 设置, and its one title line and tabs: every object's page is one. On a desktop only the TabPanels of the tab
- * shown are visible; a phone has no tab bar and shows them all in one run. No `title`: a phone's head says it.
- */
 export function ObjectPage<T extends string>({ title, badge, description, actions, object, tabs, tab, onTab, className, children }: {
   title?: string; badge?: { label: ReactNode; tone?: BadgeTone }; actions?: ReactNode;
-  /** A phone's only (PageHead). */
   description?: string; object?: boolean;
   tabs?: readonly PageTab<T>[]; tab?: T; onTab?: (tab: T) => void;
   className?: string; children: ReactNode;
@@ -265,13 +197,11 @@ export function ObjectPage<T extends string>({ title, badge, description, action
   </PageBody>;
 }
 
-/** It stays mounted while another tab shows; several may share a tab. */
 export function TabPanel({ id, children }: { id: string; children: ReactNode }) {
   const shown = useContext(shownTab);
   return shown === undefined ? <>{children}</> : <div role="tabpanel" hidden={shown !== id}>{children}</div>;
 }
 
-/** The tab bar: one stop for Tab, ← and → go through the tabs. */
 export function PageTabs<T extends string>({ label, tabs, value, disabled, onChange }: {
   label: string; tabs: readonly PageTab<T>[]; value: T; disabled?: boolean; onChange: (tab: T) => void;
 }) {
@@ -293,7 +223,6 @@ export const choices = (entries: readonly (readonly [string, string])[]) => entr
 
 export { failureDetail };
 
-/** A named or unnamed `createAction` run; true once the work succeeded. */
 export function useSettingsAction<A extends string = string>() {
   const action = useAction();
   async function run(...args: [work: () => void | Promise<void>] | [action: A, work: () => void | Promise<void>, done?: string]) {
@@ -302,7 +231,6 @@ export function useSettingsAction<A extends string = string>() {
   }
   return {
     pending: action.busy,
-    /** The running action ('' for an unnamed one). */
     current: action.busy ? action.active as A | '' : undefined,
     busy: (name: A) => action.isBusy(name),
     error: action.error,

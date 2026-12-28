@@ -1,10 +1,7 @@
-// The new version for a shared AIHub's 「升级…」: the chosen channel's signed pointer. The server checks both downloads by
-// sha256 and size before anything runs.
 import type { AihubArch, AihubSource } from '../shared/aihub-upgrade.ts';
 import { channelUrl, fetchEnvelope } from '@polyforge/host';
 import type { Channel, ChannelFetch } from '@polyforge/host';
 
-/** Throws for a pointer that does not verify or when the channel cannot be read. */
 export async function aihubSource(fetch: ChannelFetch, arch: AihubArch, channel: Channel): Promise<AihubSource> {
   const payload = await fetchEnvelope(fetch, `aihub/${arch}/manifest.json`, { kind: 'aihub' }, channel) as unknown as {
     version: string; file: string; sha256: string; size: number; imageId: string; manifestDigest: string;

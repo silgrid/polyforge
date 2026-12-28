@@ -6,8 +6,6 @@ import { signIn } from './page-fixture.ts';
 import { goToSettings } from './settings-nav.ts';
 import { WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
 
-// A fake host list in the page (polyforgeClient.workstations) records every call. window.__fakeResults queues the next
-// results; an array is used up one call at a time.
 type Row = { id: string; local: boolean; name: string; origin: string; current: boolean; status: string; proxy?: string; ca?: { fingerprint: string } };
 type Call = [string, ...unknown[]];
 
@@ -68,7 +66,6 @@ test('Settings → 主机: a remote host\'s 直连 applied at once @host30', asy
   await expect(settings(page).locator('[role="tooltip"]:visible')).toHaveText(settingsCopy.proxyHint);
   await network.getByRole('button', { name: `说明：${settingsCopy.proxyHint}`, exact: true }).click();
   await network.screenshot({ path: info.outputPath('host-network.png') });
-  // One update with the mode alone and no sign-in; refused, the switch goes back.
   await setResults(page, { update: [{ ok: false, code: 'invalid', field: 'origin', message: WORKSTATION_COPY.err.network }] });
   await direct.click();
   await expect(network.getByText(WORKSTATION_COPY.err.network)).toBeVisible();
@@ -77,7 +74,6 @@ test('Settings → 主机: a remote host\'s 直连 applied at once @host30', asy
   await expect(direct).toBeChecked();
   expect(await named(page, 'update')).toEqual([[office.id, { proxy: 'direct' }], [office.id, { proxy: 'direct' }]]);
   expect(await named(page, 'signInAgain')).toEqual([]);
-  // This host is over HTTP and direct.
   await manageHost(page, '实验室');
   const labNetwork = settings(page).getByRole('region', { name: settingsCopy.record, exact: true });
   await expect(labNetwork.getByRole('switch', { name: settingsCopy.proxy })).toBeChecked();

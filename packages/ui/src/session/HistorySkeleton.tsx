@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 
-// Most histories have shown by then.
 const slowAfterSeconds = 2;
 
 export function HistorySkeleton() {
@@ -21,7 +20,6 @@ export function HistorySkeleton() {
   </div>;
 }
 
-/** Without `reason` the connection is down, which the connection bar says; the read goes again once it is back. */
 export function HistoryFailure({ reason, onRetry }: { reason: string; onRetry: () => void }) {
   return <div className="history-failure" role="alert">
     <p>{reason ? `读取历史失败：${reason}` : '连接恢复后会自动重新读取历史。'}</p>

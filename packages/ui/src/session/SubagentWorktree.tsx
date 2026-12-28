@@ -7,24 +7,15 @@ import './subagent-worktree.css';
 import { connectionLost } from '../kit/host-login.ts';
 import { useAfterOutage } from '../kit/after-outage.ts';
 
-/**
- * For a Pi sub-agent started with `isolation: "worktree"` (pi-extensions/PROTOCOL.md §11), in its detail drawer and on
- * its card.
- */
-
 export type WorktreeActions = {
   read(agentId: string): Promise<SubagentWorktreeState>;
   remove(agentId: string): Promise<SubagentWorktreeState>;
 };
 
-/** SessionView provides them. */
 export const WorktreeActionsContext = createContext<WorktreeActions | undefined>(undefined);
 
 const stateLabel = { active: '子 Agent 正在其中工作', kept: '已保留（有改动）', removed: '已移除' } as const;
 
-/**
- * `worktree` is as last reported; the live state is read when the panel is first seen and again once the agent ended.
- */
 export function WorktreePanel({ worktree, running, read, remove }: {
   worktree: Pick<SubagentWorktree, 'path' | 'branch' | 'state'>;
   running: boolean;
@@ -41,7 +32,6 @@ export function WorktreePanel({ worktree, running, read, remove }: {
   const latest = useRef(read);
   useLayoutEffect(() => { latest.current = read; });
 
-  // Inside a closed card the panel counts as seen once the card opens.
   useEffect(() => {
     const details = root.current?.closest('details');
     if (!details || details.open) return setSeen(true);
@@ -50,7 +40,6 @@ export function WorktreePanel({ worktree, running, read, remove }: {
     return () => details.removeEventListener('toggle', opened);
   }, []);
 
-  // No answer is the connection bar's to say: the read stays under way and goes again once the connection is back.
   const outage = useAfterOutage();
   useEffect(() => {
     if (!seen || !latest.current) return;
@@ -79,7 +68,6 @@ export function WorktreePanel({ worktree, running, read, remove }: {
       setLive(value);
       setDone(removedText(value));
     } catch (failure) {
-      // The host's refusals say what happened; anything else gets the context.
       setError(failure instanceof CommandOutcomeUnknown || failure instanceof WriteRefused ? errorText(failure) : `没有移除 worktree：${errorText(failure)}`);
     } finally {
       setRemoving(false);
@@ -109,7 +97,6 @@ export function WorktreePanel({ worktree, running, read, remove }: {
   </section>;
 }
 
-/** Static without the session's calls from context. */
 export function CardWorktree({ worktree, running }: { worktree: SubagentWorktree; running: boolean }) {
   const actions = useContext(WorktreeActionsContext);
   const agentId = worktree.agentId;

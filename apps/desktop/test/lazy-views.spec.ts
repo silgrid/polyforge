@@ -1,7 +1,4 @@
 // carries: apps/desktop/src/renderer/lazy-view.tsx, apps/desktop/src/renderer/lazy-styles.ts, apps/desktop/scripts/vite-lazy-styles.mjs, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/SettingsView.tsx, packages/ui/src/files/WorkspaceShell.tsx, apps/desktop/src/renderer/app-shell.css, apps/desktop/vite.web.config.ts, apps/desktop/test/serve-fixture.mjs, packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/RunFlyout.tsx, packages/ui/src/workitem/WorkItemParts.tsx
-// The first screen does not load these views: each is a script chunk of its own, fetched when the view first opens
-// (lazy-view.tsx). An update of the host replaces the chunks, so an open page then gets a 404 for them. The views' CSS
-// stays in the page's one stylesheet (vite-lazy-styles.mjs).
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, Request, Route } from '@playwright/test';
 import { fakeMacApp } from './fake-bridges.ts';
@@ -10,16 +7,13 @@ import { signIn } from './page-fixture.ts';
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const tool = (page: Page, name: string) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name, exact: true });
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
-/** The page's scripts under assets/: the main one, its preloaded imports, and the chunks. */
 const assetScript = (url: string) => /\/assets\/[^/]+\.js$/.test(new URL(url).pathname);
 const assetSheet = (url: string) => /\/assets\/[^/]+\.css$/.test(new URL(url).pathname);
 
 type Entry = {
   name: string;
-  /** The stand-in's 「正在加载<what>…」 and 「无法加载<what>」. */
   what: string;
   open: (page: Page) => Promise<void>;
-  /** What shows once the view rendered. */
   shown: (page: Page) => Locator;
 };
 
@@ -37,20 +31,16 @@ const entries: Entry[] = [
     shown: page => page.getByRole('complementary', { name: '终端', exact: true }).locator('.xterm') },
 ];
 
-/** Returns the scripts and stylesheets the first screen loaded and records each one fetched after. */
 async function signedIn(page: Page) {
   const loaded = new Set<string>();
   page.on('request', (request: Request) => { if (assetScript(request.url()) || assetSheet(request.url())) loaded.add(request.url()); });
   expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
   await signIn(page);
-  // The host stream stays open, so the network never idles: only the first screen's scripts and stylesheet must have
-  // settled.
   await page.waitForLoadState('load');
   await expect(page.locator('html')).not.toHaveAttribute('data-pf-fatal');
   return { first: new Set(loaded), loaded };
 }
 
-/** Holds every script request the first screen did not make until `release` is called. */
 async function holdChunks(page: Page, first: Set<string>) {
   const { promise: released, resolve: release } = Promise.withResolvers<void>();
   const held: string[] = [];
@@ -109,7 +99,6 @@ test('while a view\'s chunk loads its place says 「正在加载…」, the page
 test('a chunk the host no longer has (404) shows 「无法加载…」 with 「重新加载」 in the view\'s place; 重新加载 loads the page and the view', async ({ page }) => {
   test.setTimeout(120_000);
   const { first } = await signedIn(page);
-  // As after a host update: none of the chunks the first screen did not load is there any more.
   await page.route(url => assetScript(url.href) && !first.has(url.href), route => route.fulfill({ status: 404, body: 'Not found.' }));
   for (const entry of entries) {
     await test.step(entry.name, async () => {
@@ -118,7 +107,6 @@ test('a chunk the host no longer has (404) shows 「无法加载…」 with 「�
       await expect(failure).toBeVisible();
       await expect(page.getByRole('button', { name: '重新加载', exact: true }).first()).toBeVisible();
       if (entry.name === '设置') {
-        // Named apart from 设置 itself.
         await page.getByRole('dialog', { name: '设置（无法加载）', exact: true }).getByRole('button', { name: '关闭设置' }).click();
         await expect(failure).toHaveCount(0);
       }
@@ -126,7 +114,6 @@ test('a chunk the host no longer has (404) shows 「无法加载…」 with 「�
   }
   await expect(page.locator('html')).not.toHaveAttribute('data-pf-fatal');
   await expect(page.getByRole('heading', { name: 'Polyforge 页面无法启动' })).toHaveCount(0);
-  // 重新加载 is a new page, which fetches the chunks again.
   await page.unrouteAll({ behavior: 'wait' });
   await tool(page, '终端').click();
   await railEntry('工单入口')(page);
@@ -164,7 +151,6 @@ test('the Mac app\'s 添加远程主机 loads on first use; a chunk the host no 
   await openAdd();
   await expect(add.getByLabel('主机名称')).toBeVisible();
   expect([...loaded].filter(url => !before.has(url) && assetScript(url)).length).toBeGreaterThan(0);
-  // A page loaded afresh, whose host does not have the chunk.
   await page.route(url => assetScript(url.href) && !first.has(url.href), route => route.fulfill({ status: 404, body: 'Not found.' }));
   await page.reload();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();

@@ -1,5 +1,4 @@
 .shell-sidepanel.shell-files-panel { display: flex; flex-direction: column; overflow: hidden; }
-/* The tree's header has the tab header's height, so the two read as one bar. */
 .file-ide { display: flex; flex: 1; min-width: 0; min-height: 0; }
 .file-ide-tree { position: relative; display: flex; flex: none; flex-direction: column; min-width: 0; min-height: 0;
   border-inline-end: var(--hair) solid var(--line); }
@@ -12,7 +11,6 @@
 .file-ide-tree-head .shell-icon-button { width: 24px; min-height: 24px; border-radius: var(--r6); }
 .file-ide-tree-head .shell-icon { width: 14px; height: 14px; }
 .file-ide-tree > .file-explorer-body { flex: 1; }
-/* The handle straddles the tree's border, as the right panel's does its own (app-shell.css .shell-resize-right). */
 .shell-resize.file-ide-divider { position: absolute; z-index: 2; inset: 0 -3px 0 auto; width: 6px; }
 .file-ide-main { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 .file-ide-main > .file-explorer-panel > .shell-panel-empty .file-type-icon { width: 16px; height: 16px; }
@@ -21,7 +19,6 @@
 .file-explorer-panel > .file-view { flex: 1; }
 .file-explorer-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 4px; }
 .file-explorer-list { position: relative; display: grid; gap: 0; list-style: none; margin: 0; padding: 0; }
-/* The guide line of a nested level sits under its folder's chevron (8px padding + half the 10px chevron). */
 .file-explorer-list .file-explorer-list::before {
   position: absolute;
   inset-block: 0;
@@ -48,7 +45,6 @@
 .file-explorer-row[aria-expanded='false'] .file-explorer-twisty .shell-icon { transform: rotate(-90deg); }
 .file-explorer-row .file-type-icon { width: 14px; height: 14px; color: var(--muted); }
 .file-explorer-row > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* A row is one strip: under the pointer the whole row takes --nav-hover, its name button drawing none of its own. */
 .file-explorer-item:is(:hover, :has(:focus-visible), [data-menu]) { background: var(--nav-hover); }
 .file-explorer-item:has(> .file-explorer-row[aria-current='true']) { background: var(--nav-active); box-shadow: inset 2px 0 0 var(--blue); }
 .file-explorer-item > .shell-button.file-explorer-row:hover:not(:disabled) { background: transparent; }
@@ -62,7 +58,6 @@
   overflow-wrap: anywhere;
 }
 .file-explorer-note[role='alert'] { color: var(--red); }
-/* Always shown on a touch screen and a phone, where there is no right click. */
 .file-explorer-item { display: flex; align-items: center; min-width: 0; border-radius: var(--r6); }
 .file-explorer-item > .file-explorer-row { flex: 1 1 auto; min-width: 0; }
 .shell-button:is(.file-explorer-download, .file-explorer-more) { flex: none; width: 24px; height: 24px; min-height: 0; border-radius: var(--r6); opacity: 0; }
@@ -70,7 +65,6 @@
 .file-explorer-download[aria-busy='true'] { opacity: 1; }
 @media (any-pointer: coarse) { .shell-button:is(.file-explorer-download, .file-explorer-more) { opacity: 1; } }
 :is(.file-explorer-download, .file-explorer-more) .shell-icon { width: 14px; height: 14px; }
-/* The empty space under the rows opens the session directory's menu. */
 .file-explorer-body > .file-explorer-tree { min-height: 100%; }
 .file-explorer-name { flex: 1; min-width: 0; padding: 1px 2px; }
 .file-explorer-name .pf-inline-input { min-height: 22px; padding: 1px 6px; font-size: calc(12px * var(--pf-ui-scale, 1)); }

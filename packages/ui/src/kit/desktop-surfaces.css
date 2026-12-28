@@ -1,7 +1,6 @@
-/* Rules here do not depend on load order against style.css: element rules agree on values, class rules outrank
-   element rules. */
+/* Must not depend on load order against style.css. */
 
-/* The one turn every spinner makes; the launcher's two host windows load this sheet, not style.css. */
+/* Here, not in style.css: the launcher's two host windows load only this sheet. */
 @keyframes pf-spin { to { transform: rotate(1turn); } }
 
 .desktop-icon { width: 18px; height: 18px; flex: none; }
@@ -30,7 +29,6 @@
 .desktop-button:is([data-kind='plain'], [data-kind='icon']) { border-color: transparent; background: transparent; }
 .desktop-button[data-kind='icon'] { width: 30px; padding: 0; color: var(--dim); }
 .desktop-button[data-kind='icon'][data-size='small'] { width: 28px; }
-/* A selected or pressed button keeps its own look under the pointer, as style.css's baseline hover. */
 .desktop-button:is([data-kind='secondary'], [data-kind='plain'], [data-kind='icon']):where(:not([aria-pressed='true'], [aria-current]:not([aria-current='false']), [aria-selected='true'])):hover:not(:disabled) {
   background: var(--hover);
   color: var(--text);
@@ -54,7 +52,6 @@
   border-color: color-mix(in srgb, var(--red) 82%, black 18%);
   background: color-mix(in srgb, var(--red) 82%, black 18%);
 }
-/* The label holds the button's width invisibly (and keeps its accessible name) under the spinner. */
 .desktop-button[data-busy='true'] { position: relative; }
 .desktop-button-busy-content { display: inline-flex; align-items: center; gap: inherit; opacity: 0; }
 .desktop-button-spinner {
@@ -86,22 +83,18 @@
   background: var(--surface);
   color: var(--text);
   box-shadow: var(--desktop-dialog-shadow);
-  /* Set here so a dialog mounted in a 13px panel or the settings looks the same. */
   font-size: calc(14px * var(--pf-ui-scale, 1));
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
 .desktop-dialog[data-size='small'] { width: min(380px, calc(100% - 24px)); }
 .desktop-dialog[data-size='large'] { width: min(640px, calc(100% - 24px)); }
-/* A dialog centres in the part of the page a soft keyboard leaves (--pf-keyboard-inset, mobile-shell.ts; 0
-   elsewhere). */
 .desktop-dialog[open] {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   inset-block-end: var(--pf-keyboard-inset, 0px);
   max-height: calc(100dvh - 24px - var(--pf-keyboard-inset, 0px) - env(safe-area-inset-top, 0px) - var(--pf-safe-bottom));
 }
-/* The Android app says the height once: the dialog glides there as the keyboard does. */
 html[data-shell='android'] .desktop-dialog[open] { transition: 285ms cubic-bezier(0.2, 0, 0, 1); transition-property: inset-block-end, max-height; }
 .desktop-dialog::backdrop { background: var(--desktop-scrim); }
 .desktop-dialog-head, .desktop-dialog-footer {
@@ -112,7 +105,6 @@ html[data-shell='android'] .desktop-dialog[open] { transition: 285ms cubic-bezie
   background: var(--sub);
   user-select: none;
 }
-/* The title bar is lower than the footer; a phone keeps its height. */
 .desktop-dialog-head { justify-content: space-between; padding-block: 4px; border-bottom: var(--hair) solid var(--line); }
 @media (max-width: 700px) and (pointer: coarse) { .desktop-dialog-head { padding-block: 6px; } }
 .desktop-dialog-head h2 { min-width: 0; margin: 0; font-size: calc(14px * var(--pf-ui-scale, 1)); line-height: 1.4; overflow-wrap: anywhere; }
@@ -142,9 +134,6 @@ html[data-shell='android'] .desktop-dialog[open] { transition: 285ms cubic-bezie
 .desktop-confirm-points li { overflow-wrap: anywhere; }
 .desktop-confirm-error { color: var(--red); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .desktop-dialog-footer { justify-content: flex-end; flex-wrap: wrap; row-gap: max(5px, var(--phone-tap) - var(--phone-button)); border-top: var(--hair) solid var(--line); }
-/* A phone's painted box is --phone-button tall, and ::before reaches over it, above and below, to --phone-tap (an
-   icon button's to the sides too). Where buttons wrap, the rows stand --phone-tap less --phone-button apart, so
-   that two reaches do not meet. */
 @media (max-width: 700px) and (pointer: coarse) {
   .desktop-button, .desktop-button[data-size='small'], .desktop-dialog-footer .desktop-button { min-height: var(--phone-button); padding-inline: 12px; }
   .desktop-button[data-kind='primary'] { padding-inline: 14px; }
@@ -157,10 +146,7 @@ html[data-shell='android'] .desktop-dialog[open] { transition: 285ms cubic-bezie
   :where(.desktop-button, [data-tap])::before { position: absolute; inset: min(0px, (100% - var(--phone-tap)) / 2) 0; content: ''; }
   :where(.desktop-button[data-kind='icon'], [data-tap='wide'], [data-tap='side'])::before { inset-inline: min(0px, (100% - var(--phone-tap)) / 2); }
 }
-/* In the Mac app's inset title bar (app-shell.css) the toolbar and brand rows move the window, and a press there
-   never reaches the page. The window keeps a drag region under whatever is drawn over it unless that marks itself
-   no-drag (-webkit-app-region is not inherited), and a tall dialog's head, × included, sits over those rows. Not
-   the dialog itself: Electron then frees the whole window, and the rows beside a dialog do not move it. */
+/* The window keeps a drag region under whatever is drawn over it: -webkit-app-region is not inherited. */
 dialog:modal > header { -webkit-app-region: no-drag; }
 
 .desktop-field, .desktop-field > label { display: grid; gap: 4px; min-width: 0; }
@@ -180,7 +166,6 @@ dialog:modal > header { -webkit-app-region: no-drag; }
   font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .desktop-action-feedback-slow { color: var(--muted); }
 .desktop-action-feedback-error { color: var(--red); overflow-wrap: anywhere; }
-/* pf's reasons keep their lines. */
 .desktop-form-error { margin: 0; padding: 8px 9px; border-radius: var(--r12); background: var(--red-bg); color: var(--red); font-size: calc(12px * var(--pf-ui-scale, 1)); white-space: pre-wrap; }
 .desktop-error { display: grid; gap: 4px; min-width: 0; }
 .desktop-error > p { margin: 0; }
@@ -214,7 +199,7 @@ dialog:modal > header { -webkit-app-region: no-drag; }
 .desktop-empty-text[role='alert'] { color: var(--red); }
 .desktop-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: max(8px, var(--phone-tap) - var(--phone-button)) 8px; }
 
-/* The host .desktop-toast-host stays rendered (empty, no box), so the live region exists before a message arrives. */
+/* Stays rendered while empty, so the live region exists before a message arrives. */
 .desktop-toast {
   position: fixed;
   inset: auto 18px calc(17px + var(--pf-keyboard-inset, 0px)) auto;
@@ -232,16 +217,12 @@ dialog:modal > header { -webkit-app-region: no-drag; }
 }
 .desktop-toast[data-tone='error'] { color: var(--red); }
 
-/* It opens the platform's picker and shows no arrow. */
 select { min-height: calc(28px * var(--pf-ui-scale, 1)); border-radius: var(--r8); line-height: normal; appearance: none; text-overflow: ellipsis; }
 select:hover:not(:disabled) { background-color: var(--hover); }
 
-/* Elsewhere style.css offsets the focus ring 3px; an overlay or a menu would clip it. */
 :is(.desktop-dialog, [role='menu'], [role='listbox'], [popover]) :is(button, summary):focus-visible { outline-offset: -2px; }
 
-/* Set before the slide with the Android app's keyboard (mobile-shell.ts): a part that first becomes movable as the
-   slide starts, and stops being so at its end, lays a long session out once more each time. */
+/* Set before the slide: a part that first becomes movable as it starts lays a long session out once more. */
 html[data-shell='android'] [data-keyboard-slide] [data-slide] { will-change: translate; }
 
-/* Sliding with the keyboard, the composer passes over the messages: they show neither through it nor under it. */
 [data-sliding] [data-slide='input'] { background: var(--surface); box-shadow: 0 100vh 0 100vh var(--surface); }

@@ -1,9 +1,4 @@
-// The host page's boot guard (README「页面启动标记」): a classic script that runs before the bundle, so it sees the page fail
-// even when the bundle never loads. Until boot-status.tsx reports the first screen (window.__pfBoot.ready()), a script or
-// stylesheet that fails to load is fatal 'asset-load', an uncaught error or rejection 'boot-error'; a render error is
-// 'render' at any time. The first failure wins: <html data-pf-fatal="<code>" data-pf-boot="fatal">, window.__pfFatal =
-// { code, message, at }, a 'pf-fatal' event, one console.error line and the 「Polyforge 页面无法启动」 screen. Ready sets
-// <html data-pf-boot="ready">.
+// A classic script that runs before the bundle, so it sees the page fail even when the bundle never loads.
 (() => {
   const root = document.documentElement;
   let ready = false;
@@ -16,7 +11,7 @@
     const screen = document.createElement('main');
     screen.id = 'pf-fatal';
     screen.setAttribute('role', 'alert');
-    // The page's stylesheet may be the thing that failed: the screen styles itself (CSSOM, allowed by the page's CSP).
+    // The page's stylesheet may be what failed: the screen styles itself (CSSOM, which the CSP allows).
     Object.assign(screen.style, { boxSizing: 'border-box', maxWidth: '36rem', margin: '15vh auto 0', padding: '0 24px',
       font: '14px/1.6 system-ui, -apple-system, "PingFang SC", "Noto Sans CJK SC", sans-serif', color: 'CanvasText' });
     const title = document.createElement('h1');
@@ -47,7 +42,6 @@
     if (document.body) show(detail);
     else document.addEventListener('DOMContentLoaded', () => show(detail), { once: true });
     window.dispatchEvent(new CustomEvent('pf-fatal', { detail }));
-    // One line, for a WebView's console log (Android logcat), a trace's console.log and the smokes' log.txt.
     console.error(`[pf-fatal] ${detail.code}: ${detail.message}`);
   }
 
@@ -60,7 +54,6 @@
     fatal,
   }) });
 
-  // Capture phase: a failed <script>/<link> load does not bubble, the window sees it only while capturing.
   window.addEventListener('error', event => {
     const target = event.target;
     if (target instanceof HTMLScriptElement || target instanceof HTMLLinkElement) {

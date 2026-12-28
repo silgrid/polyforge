@@ -3,8 +3,6 @@ import { expect as baseExpect, test } from '@playwright/test';
 import type { APIRequestContext, Page, Request, Route } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 
-// A message sent or queued goes on its own while another tab of the pane is shown. Sending from behind changes nothing
-// in the session shown, and stops reading the session's status once nothing of it can go.
 const expect = baseExpect.configure({ timeout: 20_000 });
 const thread = (page: Page) => page.getByRole('region', { name: '会话历史' });
 const message = (page: Page, text: string) => thread(page).getByRole('article').filter({ hasText: text });
@@ -52,20 +50,17 @@ async function show(page: Page, name: 'Pi 历史' | 'Claude 历史') {
   await expect(thread(page).getByText(name === 'Pi 历史' ? 'Pi 历史回答' : 'Claude 历史回答', { exact: true })).toBeVisible();
 }
 
-/** Connecting takes 0.3 s, and lasts at least until the returned call: the tab is switched before it is done. */
 async function slowWatch(page: Page) {
   const { promise: switched, resolve } = Promise.withResolvers<void>();
   await page.route(/\/api\/stream\/[^/]+\/watch$/, async route => {
     if (route.request().postDataJSON()?.session === 'seed-pi') {
       await Promise.all([switched, new Promise(done => setTimeout(done, 300))]);
     }
-    // The tab left behind may have dropped its request meanwhile.
     return route.fallback().catch(() => undefined);
   });
   return resolve;
 }
 
-/** Claude's tab is shown before the message can go. */
 async function sendAndLeave(page: Page, text: string) {
   const connect = await slowWatch(page);
   await composer(page).fill(text);
@@ -74,7 +69,6 @@ async function sendAndLeave(page: Page, text: string) {
   return connect;
 }
 
-/** Pi runs a turn and `texts` wait for its end. */
 async function queueBehindTurn(page: Page, texts: string[]) {
   await composer(page).fill('先跑一轮');
   await press(page, '发送');
@@ -86,7 +80,6 @@ async function queueBehindTurn(page: Page, texts: string[]) {
   }
 }
 
-/** Puts 30 long turns before what the fixture holds of session `id`. */
 async function longHistory(page: Page, id: string) {
   const say = (role: string, text: string) => ({ role, content: [{ type: 'text', text }] });
   const older = Array.from({ length: 30 }, (_, turn) => [
@@ -102,7 +95,6 @@ async function longHistory(page: Page, id: string) {
 }
 const nextFrames = (page: Page) => page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 const top = (page: Page) => thread(page).evaluate(el => el.scrollTop);
-/** Scrolls the thread shown up to `at`, away from its end, and lets the page note the position. */
 async function readAt(page: Page, at: number) {
   await expect.poll(() => thread(page).evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(2);
   await thread(page).evaluate((el, to) => { el.scrollTop = to; }, at);
@@ -183,7 +175,6 @@ test('two messages sent while the session connects go in the order sent, though 
 
 test('the message behind one still on its way when the tab was left goes as soon as that one\'s turn ends', async ({ page, request }) => {
   await openBoth(page);
-  // A slow uplink: nothing the page posts for the session arrives before the tab is left.
   const { promise: arrives, resolve: arrive } = Promise.withResolvers<void>();
   const late = async (route: Route) => {
     await arrives;
@@ -205,7 +196,6 @@ test('the message behind one still on its way when the tab was left goes as soon
   arrive();
   await expect.poll(() => received(request)).toBe(1);
   await release(request);
-  // An idle session is read only once in 30 s: the queued message must not wait for that read.
   await expect.poll(() => received(request), { timeout: 10_000 }).toBe(2);
   expect(sends).toEqual(['慢慢提交的', '排在后面的']);
   await release(request);
@@ -227,7 +217,6 @@ test('with four running sessions behind, each with a message queued, a fifth sti
     await press(page, '排队');
     await expect(row(page, `${name}排队`)).toHaveAttribute('data-state', 'held');
   }
-  // The connection bar shows once a connection has been down for 3 s.
   await page.waitForTimeout(4_000);
   await expect(page.locator('.connection-bar')).toHaveCount(0);
   for (const index of [0, 1, 2, 3]) await post(request, '/__fixture/release', { id: `many-${index}` });
@@ -287,7 +276,6 @@ test('once the message has gone, the status of the session behind is read no mor
   await expect.poll(() => received(request)).toBe(1);
   await expect.poll(() => page.evaluate(() => localStorage.getItem('polyforge.sendQueue.v2'))).toBeNull();
   await page.waitForTimeout(500);
-  // The turn still runs: a view of the session would read its status every 2.5 s.
   const then = reads.count;
   await page.waitForTimeout(6_000);
   expect(reads.count).toBe(then);
@@ -333,7 +321,6 @@ test('with a message undelivered and another behind it, the status of the sessio
   await expect(row(page, '后一条')).toHaveAttribute('data-state', 'held');
   refuse();
   await expect(message(page, '前一条').getByRole('alert')).toContainText('未送达');
-  // What the refusal itself makes the page read is over.
   await page.waitForTimeout(500);
 
   const reads = watchReads(page);

@@ -1,55 +1,39 @@
-// 「在文件浏览器里打开」, provided by the App around the conversations and the side panel: the files panel opens at the path, the
-// tree unfolded down to the file, the line scrolled to and marked. Nothing changes on screen until the host confirmed
-// the path; a failure only comes back, in words the caller may show.
 import { createContext, useContext } from 'react';
 import { probeFile } from './file-download.ts';
 import { fetchWithLogin } from './host-login.ts';
 
-/**
- * A registered workspace other than the session's directory, where the host found a reply's file (file-link.ts). `id`
- * is its place id: what the host's file routes take instead of a session's.
- */
 export type FilesWorkspace = { id: string; name: string; path: string };
 
 export type OpenInFilesRequest = {
-  /** The session the path came from (the message's), not necessarily the selected pane's. */
   sessionId: string;
-  /** Relative to the session's directory (or to `workspace`'s folder), or absolute inside it; without a `:line` or `#L` suffix. */
   path: string;
-  /** The files panel shows this workspace's folder, marked as such, while the session stays selected. */
   workspace?: FilesWorkspace;
-  /** 1-based; anything but a positive integer counts as none. */
   line?: number;
-  /** 1-based; accepted, not shown yet. */
   column?: number;
 };
 
 export type OpenInFilesFailure = 'no-session' | 'outside' | 'invalid' | 'missing' | 'forbidden' | 'unavailable';
 
 export type OpenInFilesResult =
-  | { ok: true; kind: 'file' | 'directory'; /** Relative to the session's directory; '' is the directory itself. */ path: string }
+  | { ok: true; kind: 'file' | 'directory'; path: string }
   | { ok: false; reason: OpenInFilesFailure; message: string };
 
 export type OpenInFiles = (request: OpenInFilesRequest) => Promise<OpenInFilesResult>;
 
 export const OpenInFilesContext = createContext<OpenInFiles | undefined>(undefined);
 
-/** Undefined outside the App, where a path stays text. */
 export function useOpenInFiles(): OpenInFiles | undefined {
   return useContext(OpenInFilesContext);
 }
 
-/** `place`: the session's id, or the workspace's place id. */
 export type FileReveal = { place: string; path: string; kind: 'file' | 'directory'; line?: number; serial: number };
 
-// As the host's (packages/files/src/files.ts requestPath).
 const maxPathDepth = 64;
 const bytes = (text: string) => new TextEncoder().encode(text).byteLength;
 export const validPathLength = (path: string) => bytes(path) <= 4096;
 export const validName = (name: string) => Boolean(name) && bytes(name) <= 255 &&
   !/^[A-Za-z]:|[/\\\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(name);
 
-/** Resolves `.` and `..` in `/`-separated names; undefined when a `..` climbs above the start, unless `root` keeps it there. */
 export function resolveNames(names: readonly string[], root = false): string[] | undefined {
   const result: string[] = [];
   for (const name of names) {
@@ -60,16 +44,11 @@ export function resolveNames(names: readonly string[], root = false): string[] |
   return result;
 }
 
-/**
- * `path` relative to the session directory `cwd`, as the host's file routes take it: `./`, doubled `/`, `.` and a `..`
- * that stays inside are resolved; an absolute path must be `cwd` or below it. `~` is the home directory, not `cwd`.
- */
 export function sessionRelativePath(cwd: string, path: string): { path: string } | { reason: 'outside' | 'invalid' } {
   if (!path) return { reason: 'invalid' };
   if (path === '~' || path.startsWith('~/')) return { reason: 'outside' };
   let names: string[] | undefined;
   if (path.startsWith('/')) {
-    // As POSIX: `..` at the root stays at the root.
     const absolute = resolveNames(path.split('/'), true) ?? [];
     const base = resolveNames(cwd.split('/'), true) ?? [];
     if (base.some((name, index) => absolute[index] !== name)) return { reason: 'outside' };
@@ -85,11 +64,9 @@ export function sessionRelativePath(cwd: string, path: string): { path: string }
   return { path: relative };
 }
 
-/** `sessionId`: or a workspace's place id. */
 export type PathProbe = (sessionId: string, path: string) =>
   Promise<{ kind: 'file' | 'directory' } | { status: number } | { network: true }>;
 
-/** The download route tells a regular file; on its 404 — missing, or not a regular file — a listing tells a directory. */
 export const probeSessionPath: PathProbe = async (sessionId, path) => {
   try {
     const status = path ? await probeFile(sessionId, path) : 404;
@@ -104,10 +81,6 @@ export const probeSessionPath: PathProbe = async (sessionId, path) => {
   }
 };
 
-/**
- * `status` is the host's answer for `unavailable`, none when unreachable; `workspace` the name of the workspace the
- * path was to open in, when not the session's directory.
- */
 export function openInFilesFailure(reason: OpenInFilesFailure, path: string, status?: number, workspace?: string): OpenInFilesResult {
   const where = workspace === undefined ? '会话目录' : `工作空间 ${workspace} `;
   const message = {
@@ -121,7 +94,6 @@ export function openInFilesFailure(reason: OpenInFilesFailure, path: string, sta
   return { ok: false, reason, message };
 }
 
-/** Before anything shows. */
 export async function resolveOpenInFiles(request: OpenInFilesRequest, session: { id: string; cwd: string } | undefined,
   probe: PathProbe): Promise<OpenInFilesResult> {
   const { workspace } = request;

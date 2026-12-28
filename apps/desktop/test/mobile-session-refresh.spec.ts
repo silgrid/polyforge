@@ -1,8 +1,4 @@
 // carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/useThreadScroll.ts, packages/ui/src/session/live/*, packages/ui/src/session/composer-state.ts, packages/ui/src/session/reading-position.ts, packages/ui/src/session/session-panel-props.ts, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/kit/pull-refresh.ts, packages/ui/src/kit/pull-refresh.css, packages/ui/src/session/session-view.css, apps/desktop/test/fixture.mjs, apps/desktop/src/renderer/refresh-check.ts, apps/desktop/src/renderer/pages/SessionNavigation.tsx
-// A phone may come back from sleep, the background or another network with no visibility change, its watch dead though
-// it looks connected (/__fixture/mute). The newest end is the history's bottom, its top loads older rows: so the
-// refresh is a pull up there, released past 64 px. A network back online, or a page shown again from the back-forward
-// cache, watches again by itself.
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, CDPSession, Page, Route } from '@playwright/test';
 import { fakeAndroidApp } from './fake-bridges.ts';
@@ -18,7 +14,6 @@ async function fixture(request: APIRequestContext, path: string, data: Record<st
   expect((await request.post(`/__fixture/${path}`, { data })).ok(), path).toBe(true);
 }
 
-/** Emitted before the page opens, so it is history; `streamingReply` then sends a prompt at its foot. */
 async function longHistory(request: APIRequestContext) {
   for (let turn = 0; turn < 20; turn++) {
     for (const [role, text] of [['user', `长对话第 ${turn} 问`], ['assistant', `长对话第 ${turn} 答`]] as const) {
@@ -28,7 +23,6 @@ async function longHistory(request: APIRequestContext) {
   }
 }
 
-/** A prompt sent in Pi 历史 whose reply streams (the fixture's 「流式…」), the page watching. */
 async function streamingReply(page: Page, request: APIRequestContext, long = false) {
   await fixture(request, 'reset', {});
   if (long) await longHistory(request);
@@ -45,10 +39,6 @@ async function streamingReply(page: Page, request: APIRequestContext, long = fal
 
 const indicator = (page: Page) => page.locator('.shell-pull[data-edge="bottom"]');
 
-/**
- * A finger dragging up `path` px in six steps, or through the listed heights (80 then 20 is pulled back), then lifted;
- * `held` runs before it lifts.
- */
 async function pullUp(page: Page, cdp: CDPSession, path: number | number[], held?: () => Promise<void>, started?: () => Promise<void>) {
   await thread(page).evaluate(el => { el.scrollTop = el.scrollHeight; });
   const box = (await thread(page).boundingBox())!;
@@ -64,7 +54,6 @@ async function pullUp(page: Page, cdp: CDPSession, path: number | number[], held
   await touch('touchEnd');
 }
 
-/** The thread's foot, the phone note and the last row, as painted. */
 async function footGeometry(page: Page) {
   return page.evaluate(() => {
     const list = document.querySelector<HTMLElement>('.session-thread')!;
@@ -76,10 +65,6 @@ async function footGeometry(page: Page) {
   });
 }
 
-/**
- * The note takes a line of its own: the thread ends at its top, the last row stays whole and the thread is at its
- * bottom.
- */
 async function expectNoteTakesRoom(page: Page) {
   const box = await footGeometry(page);
   expect(box.noteHeight, 'the note has height').toBeGreaterThan(0);
@@ -110,7 +95,6 @@ test('a pull up past the history\'s bottom watches a dead watch again: the reply
   await expect(streaming(page)).toContainText('（第一段）（第二段）（第三段）');
   expect(await streaming(page).evaluate(el => el.textContent!.split('（第二段）').length - 1)).toBe(1);
   await expect(indicator(page)).not.toHaveAttribute('data-refreshing');
-  // The top is the older rows' end: no pull-to-refresh there.
   await expect(page.locator('.session-thread > .shell-pull')).toHaveCount(0);
 });
 
@@ -168,7 +152,6 @@ test('a failed history refresh clears its indicator and the next up-pull reads a
     await closeReached.promise;
     await expect(indicator(page)).toBeVisible();
     await expect(indicator(page)).toHaveText('正在刷新…');
-    // The new watch can read history alongside the refresh; fail both reads so the refresh itself sees the 500.
     const failHistory = (route: Route) => route.fulfill({ status: 500, json: { error: '读取历史失败。' } });
     await page.route(history, failHistory);
     closeRelease.resolve();
@@ -241,7 +224,6 @@ test('a phone\'s page loaded again whole comes back to the page it showed, 设�
   await drawer.getByRole('button', { name: '记忆', exact: true }).click();
   const memory = page.getByRole('main', { name: '记忆', exact: true });
   await expect(memory).toBeVisible();
-  // 设置 covers the drawer, so its reload is the browser's or the app's own.
   await page.getByRole('button', { name: '会话导航', exact: true }).click();
   await drawer.getByRole('button', { name: '设置', exact: true }).click();
   await expect(title).toHaveText('设置');
@@ -254,7 +236,6 @@ test('a phone\'s page loaded again whole comes back to the page it showed, 设�
   await settings.getByRole('button', { name: '返回设置列表', exact: true }).click();
   await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
   await expect(memory).toBeVisible();
-  // A new visit is no reload.
   await page.goto('about:blank');
   await page.goto('/');
   await expect(streaming(page)).toContainText('（第一段）', { timeout: 20_000 });
@@ -292,7 +273,6 @@ for (const app of [false, true]) test(`刷新页面 asks once${app ? ' in the ph
   const asked: string[] = [];
   page.on('dialog', dialog => { asked.push(dialog.type()); void dialog.accept(); });
   const box = page.getByLabel('消息', { exact: true });
-  // Typed by hand: the browser asks only on a page the user acted on.
   const write = async (text: string) => { await box.tap(); await page.keyboard.type(text); await expect(box).toHaveValue(text); };
   await write('还没发出的话');
   await page.getByRole('button', { name: '会话导航', exact: true }).click();
@@ -331,7 +311,6 @@ test('刷新页面 asks before it loses a message that did not go or may not hav
     await drawer.getByRole('button', { name: '刷新页面', exact: true }).tap();
     await expect(ask).toContainText('还没发出或保存，刷新后会丢：会话输入。');
     await ask.getByRole('button', { name: '仍要刷新', exact: true }).click();
-    // The page loaded again holds neither: the next round starts clean.
     await expect(sent).toHaveCount(0, { timeout: 20_000 });
     await expect(drawer).toBeHidden();
     await expect(page.getByLabel('消息', { exact: true })).toBeEnabled({ timeout: 20_000 });
@@ -371,7 +350,6 @@ test('the note at the history\'s foot takes room of its own: the last line stays
     await expectNoteTakesRoom(page);
   } finally { closeRelease.resolve(); }
   await checkRest();
-  // 「连接中…」 takes room while the watch is away and gives it back when it reconnects.
   const watch = /\/api\/stream\/[\w-]+\/watch$/;
   const reached = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
@@ -393,7 +371,6 @@ test('the note at the history\'s foot takes room of its own: the last line stays
 test('a pull on a long history is not dropped as the note grows @phone-390-only', async ({ page, request }) => {
   await streamingReply(page, request, true);
   const cdp = await page.context().newCDPSession(page);
-  // Every touchmove records how far the thread stands from its bottom in the page itself, after the event was handled.
   await page.evaluate(() => {
     const distances: number[] = [];
     Object.assign(window, { __pullDistances: distances });
@@ -410,7 +387,6 @@ test('a pull on a long history is not dropped as the note grows @phone-390-only'
   const from = box.y + box.height - 30;
   const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', y?: number) =>
     cdp.send('Input.dispatchTouchEvent', { type, touchPoints: y === undefined ? [] : [{ x, y, id: 0 }] });
-  // Back to back: no wait for the page and no assertion between the moves.
   await touch('touchStart', from);
   for (let step = 1; step <= 12; step++) await touch('touchMove', from - 10 * step);
   await expect(indicator(page)).toHaveText('松开刷新');
@@ -455,7 +431,6 @@ test('the note moves nothing for a reader further up @phone-390-only', async ({ 
     await expect(indicator(page)).toHaveText('连接中…', { timeout: 10_000 });
   };
   try {
-    // Over 80 px above the bottom, under a quarter of the thread: the note leaves their row where it was.
     await scrollUp(100);
     const read = await anchor();
     await showConnecting();
@@ -468,7 +443,6 @@ test('the note moves nothing for a reader further up @phone-390-only', async ({ 
     const gone = await page.evaluate(key => [...document.querySelectorAll<HTMLElement>('.session-message')]
       .find(row => row.dataset.messageKey === key)!.getBoundingClientRect().top, read.key);
     expect(Math.abs(gone - read.top), 'the row being read did not move when the note went').toBeLessThanOrEqual(1);
-    // Under 80 px still counts as at the bottom: the note brings them there.
     await scrollUp(60);
     await showConnecting();
     await expect.poll(async () => (await footGeometry(page)).under, { message: 'brought to the bottom' }).toBeLessThanOrEqual(1);
@@ -499,7 +473,6 @@ test('a pull taken back gives the line back @phone-390-only', async ({ page, req
   await checkRest();
 });
 
-// The note's own line must not change the measure that shows it, or it would come and go at the quarter-screen line.
 test('the 连接中… note comes once and goes once as a reader scrolls through its line @phone-390-only', async ({ page, request }) => {
   await streamingReply(page, request, true);
   const watch = /\/api\/stream\/[\w-]+\/watch$/;

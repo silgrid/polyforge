@@ -57,7 +57,6 @@ test('real station scenario: built-in and custom workflows, detail, and deleting
     const detail = page.getByRole('region', { name: '工作流详情' }); await expect(detail.getByRole('heading', { name: 'alpha' })).toBeVisible();
     await expect(detail.getByText('内置 · 只读')).toBeVisible(); await expect(detail).toContainText('正文 alpha');
     await expect(detail.getByRole('region', { name: '步骤说明' })).toContainText('说明 alpha');
-    // The custom one of the same name stands in for the built-in, until it is deleted.
     const beta = nav.getByRole('button', { name: /^beta/ }); await expect(beta).toContainText('本地 beta'); await beta.click();
     await detail.getByRole('button', { name: '删除' }).click(); await page.getByRole('dialog').getByRole('button', { name: '删除' }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0); await expect(beta).toContainText('内置 beta');

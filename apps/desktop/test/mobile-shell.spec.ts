@@ -1,6 +1,4 @@
 // carries: packages/ui/src/kit/mobile-shell.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/useHostConnection.ts, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css, packages/ui/src/session/session-view.css, packages/ui/src/memory/memory-view.css, packages/ui/src/memory/MemoryView.tsx, packages/ui/src/workitem/WorkItemsView.tsx, packages/ui/src/workitem/WorkDetails.tsx, packages/ui/src/kit/desktop-surfaces.css, packages/ui/src/execution/jobs-pane.css, apps/desktop/src/renderer/index.html, apps/desktop/src/renderer/main.tsx, apps/desktop/src/shared/client-app-bridge.ts, apps/brand/icon-small.svg, apps/desktop/src/renderer/WorkstationMenu.tsx, apps/desktop/src/renderer/app-hosts.ts, packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/WorkspaceShell.tsx, packages/ui/src/files/terminal-connection.ts, packages/ui/src/session/session-place.ts, apps/desktop/src/renderer/ThemeMenu.tsx, packages/ui/src/models/model-controls.tsx, packages/ui/src/workitem/WorkItemParts.tsx
-// The host page in the Android app: a fake window.polyforgeClient stands in for the app's bridge, and `pressBack`
-// presses its back button.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { fakeAndroidApp, pressBack } from './fake-bridges.ts';
@@ -9,8 +7,6 @@ import { checkCompactBox, tailnet } from './composer-layout.ts';
 import { routeFiles } from './file-explorer-fixture.ts';
 import { signIn } from './page-fixture.ts';
 
-// The browser maps a tailnet name to the fixture (composer-layout.ts tailnet); only the host-name test opens the page
-// there.
 test.use({ launchOptions: { args: tailnet.args } });
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jTaUAAAAASUVORK5CYII=', 'base64');
@@ -26,7 +22,6 @@ const memories = [
 const workItem = { id: 'wi_fixture1', slug: 'polyforge#999', project: 'polyforge', profile: 'public', status: 'running',
   goal: '验证手机上的工单详情', createdAt: '2026-11-29T11:00:00Z' };
 
-/** Counts how often the page asks for the app's back button. */
 const fakeBridge = (page: Page) => fakeAndroidApp(page, () => {
   const win = window as { __pfBack?: () => boolean; __pfBackSubscriptions?: number };
   win.__pfBackSubscriptions = 0;
@@ -37,7 +32,6 @@ const fakeBridge = (page: Page) => fakeAndroidApp(page, () => {
   } };
 });
 
-/** One Cell·project, its waiting work item and three memories. */
 async function routeData(page: Page) {
   await page.route(/\/api\/polyforge\/work-items(\/[^?]+)?\?/, route => {
     const url = new URL(route.request().url());
@@ -78,15 +72,12 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
   await expect(tool(page, '文件')).toBeVisible();
   await expect(tool(page, '终端')).toBeVisible();
   await expect(tool(page, '运行态')).toBeVisible();
-  // The top bar's buttons are 37 px, a 32 px target at least (mobile-chrome-height.spec.ts); approve and answer below
-  // are 32 px pressed over 44, the composer's 停止 36.
   expect((await navButton(page).boundingBox())!.height).toBeGreaterThanOrEqual(32);
   await shot(page, info, '01-home');
   expect(await pressBack(page)).toBe(false);
 
   await navButton(page).click();
   await expect(rail(page)).toBeVisible();
-  // A phone offers no 数据迁移; AIHub is a rail page here too.
   for (const name of ['工单入口', '记忆', '工作流', 'AIHub']) await expect(rail(page).getByRole('button', { name, exact: true })).toBeVisible();
   await expect(rail(page).getByRole('link', { name: 'aihub' })).toHaveCount(0);
   await expect(rail(page).getByRole('button', { name: '设置', exact: true })).toBeVisible();
@@ -123,11 +114,9 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
   await shot(page, info, '05-answer');
   await choice.click();
   await expect(page.getByText('选择发布渠道')).toHaveCount(0);
-  // 停止 is as tall as the textarea's row; mobile-composer-compact.spec.ts checks the whole composer area.
   await checkCompactBox(page, 'touch', ['停止']);
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
 
-  // The app's file chooser fills the same <input type=file>.
   await page.locator('.session-attachments input[type=file]').setInputFiles({ name: 'screenshot.png', mimeType: 'image/png', buffer: png });
   const pending = page.getByRole('list', { name: '待发送附件' });
   await expect(pending).toContainText('screenshot.png');
@@ -135,15 +124,12 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
   await expect(page.getByRole('button', { name: '发送', exact: true })).toBeInViewport();
   await fitsWidth(page);
   await shot(page, info, '06-attach');
-  // Wait for the answer, not just the request: the fixture starts the turn when it handles the prompt, and
-  // /__fixture/release refuses a turn that has not started (409).
   const prompt = page.waitForResponse(item => item.request().method() === 'POST' && item.url().endsWith('/api/agent/seed-pi')
     && item.request().postDataJSON()?.type === 'prompt');
   await page.getByRole('button', { name: '发送', exact: true }).click();
   expect((await prompt).request().postDataJSON().images).toHaveLength(1);
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
 
-  // Back from the conversation shows the session list; the next press leaves the app.
   expect(await pressBack(page)).toBe(true);
   await expect(rail(page)).toBeVisible();
   expect(await pressBack(page)).toBe(false);
@@ -164,7 +150,6 @@ test('one tap opens the model menu again after back closed it @phone-390-only', 
   await expect(menu).toBeVisible();
 });
 
-// A phone has no title to unfold the pages with, so a computer's fold must not hide them, nor be written back.
 test('the page links show on a phone though folded on a computer, where they stay folded @phone-390-only', async ({ page, request, browser }) => {
   expect((await request.post('/__fixture/reset', { data: { clientState: { polyforgeFolded: true } } })).ok()).toBe(true);
   await signIn(page);
@@ -184,7 +169,6 @@ test('the page links show on a phone though folded on a computer, where they sta
   }
 });
 
-// Turned sideways the app is wider than the phone layout, and its sidebar has a computer's sizes.
 test('紧凑列表 chosen on a computer leaves the phone app\'s sidebar as it is, turned sideways too @phone-390-only', async ({ page, request }) => {
   await page.setViewportSize({ width: 844, height: 390 });
   expect((await request.post('/__fixture/reset', { data: { clientState: { compact: true } } })).ok()).toBe(true);
@@ -245,7 +229,6 @@ test('the Android shell walks through memory: list, detail, and back', async ({ 
   expect(await pressBack(page)).toBe(true);
   await expect(list).toBeVisible();
   await expect(detail).toBeHidden();
-  // The first row is already selected before any pick, and must still open.
   await list.getByRole('button', { name: /首期平台评审/ }).click();
   await expect(detail.getByRole('heading', { name: '首期平台评审' })).toBeVisible();
   expect(await pressBack(page)).toBe(true);
@@ -253,7 +236,6 @@ test('the Android shell walks through memory: list, detail, and back', async ({ 
   await expect(page.getByRole('main', { name: '记忆' })).toHaveCount(0);
 });
 
-/** The page's toasts from now on, in order. */
 async function watchToasts(page: Page) {
   await page.evaluate(() => {
     const seen: string[] = [];
@@ -266,10 +248,8 @@ async function watchToasts(page: Page) {
 }
 
 const settingsDialog = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
-/** The settings level shown on a phone: its title in the head. */
 const settingsTitle = (page: Page) => settingsDialog(page).locator('.pf-settings-head').getByRole('heading', { level: 2 });
 
-// 「+」 with no Harness that can run says so and leads to 设置, as on a desktop.
 test('a new session with no Harness in the Android shell says so and opens 设置 at Harness @phone-390-only', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: { empty: true, claude: false, harnesses: {} } })).ok()).toBe(true);
   await signIn(page);
@@ -357,8 +337,6 @@ test('the Android shell\'s top bar holds five 36 px tools, the theme menu last; 
     await expect(page.getByText('Pi 历史回答')).toBeVisible();
   });
 
-// The rows are the app's listHosts and switch through switchHost; 「添加主机…」 goes to the app's own host list, where hosts
-// are added.
 test('the Android app switches hosts from the top bar: its saved hosts, a failure stays and says why, 添加主机… opens its list',
   async ({ page }, info) => {
     await fakeAndroidApp(page, () => {
@@ -395,14 +373,12 @@ test('the Android app switches hosts from the top bar: its saved hosts, a failur
     const office = hosts.getByRole('button', { name: /办公室/ });
     await expect(office).toContainText('离线');
     await expect(office).toContainText('主机没有响应');
-    // This host removed the phone: it has to be paired again in the app's list.
     const removed = hosts.getByRole('button', { name: /旧主机/ });
     await expect(removed).toContainText('已移除');
     await expect(removed).toContainText('在「添加主机…」里重新配对');
     for (const row of await hosts.getByRole('button').all()) expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await fitsWidth(page);
     await shot(page, info, '14-hosts');
-    // Read when the page opened, then as the menu did.
     expect(await calls()).toEqual(['list', 'list']);
     expect(await pressBack(page)).toBe(true);
     await expect(hosts).toBeHidden();
@@ -421,13 +397,9 @@ test('the Android app switches hosts from the top bar: its saved hosts, a failur
     expect(await calls()).toEqual(['list', 'list', 'list', 'switch h2', 'list', 'list', 'open list']);
   });
 
-// The host's name is read when the page opens and again when the app's host list, where it is renamed, gives the page
-// back. The app only hides the page meanwhile, so that return is no visibilitychange or focus, but a resize: the list
-// and the page make room for the navigation bar differently.
 test('改过的主机名字：打开页面就在左上角和输入框下面，在主机列表里改名后退回来两处都跟着变，终端标签还在', async ({ page }) => {
   await page.addInitScript(() => {
     (window as unknown as { __hostName: string }).__hostName = '工作站';
-    // A running terminal the page kept before a reload (WorkspaceShell.tsx keepTabs).
     sessionStorage.setItem(`polyforge.workspace-shell.${location.origin}`, JSON.stringify([{ n: 3, host: '00000000-0000-4000-8000-000000000000' }]));
     Object.defineProperty(window, 'polyforgeClient', { value: Object.freeze({
       platform: 'android', version: '0.3.0-test',
@@ -457,7 +429,6 @@ test('改过的主机名字：打开页面就在左上角和输入框下面，�
   await page.setViewportSize({ width, height });
   await expect(button).toHaveText('办公室');
   await expect(place).toHaveText(/ · 办公室$/);
-  // The kept tabs go by the address, not by the host's name.
   await page.addInitScript(() => { (window as unknown as { __hostName: string }).__hostName = '机房'; });
   await page.reload();
   await expect(button).toHaveText('机房');
@@ -465,7 +436,6 @@ test('改过的主机名字：打开页面就在左上角和输入框下面，�
   await expect(tab).toBeVisible();
 });
 
-// The bridge's contract does not let a switch throw, but a broken app may.
 test('a host switch that throws says 切换主机失败 with its reason, and the menu works again @phone-390-only', async ({ page }) => {
   await fakeAndroidApp(page, () => ({
     async listHosts() {
@@ -484,16 +454,12 @@ test('a host switch that throws says 切换主机失败 with its reason, and the
   await expect.poll(toasts).toEqual(['切换主机失败：桥断开']);
   await expect(hosts).toBeHidden();
   await expect(menu.getByRole('status')).toHaveCount(0);
-  // Not left waiting: the next choice runs, and fails the same way.
   await menu.locator('summary').click();
   await expect(hosts).not.toHaveAttribute('aria-busy');
   await hosts.getByRole('button', { name: /办公室/ }).click();
   await expect.poll(toasts).toEqual(['切换主机失败：桥断开', '切换主机失败：桥断开']);
 });
 
-// Until the app's list is read the button has the page's own address: a tailnet name shows its first label, the full
-// address in its title. The app's own name for the host is cut to its first label too when it is a tailnet name, as is
-// every row in the list. When space runs out the name gives way first, then below 370 px the icon, never the tools.
 test('at a tailnet address the top bar\'s host button shows the short name, from the page\'s address and then the app\'s list, never a tailnet suffix',
   async ({ page }) => {
     await fakeAndroidApp(page, () => ({
@@ -505,8 +471,6 @@ test('at a tailnet address the top bar\'s host button shows the short name, from
       async switchHost() { return { ok: true }; },
       openHostList() {},
     }));
-    // The login is the form's: only the browser knows this name (--host-resolver-rules), a request from the test does
-    // not.
     await page.goto(`${tailnet.origin}/`);
     await page.getByRole('button', { name: '设置主机', exact: true }).click();
     await page.getByLabel('主机密钥').fill('fixture-secret');
@@ -544,7 +508,6 @@ test('at a tailnet address the top bar\'s host button shows the short name, from
     await fitsWidth(page);
   });
 
-// Applied and saved at once, in 设置 › 外观 too.
 test('the top bar\'s theme menu opens on a phone, a tap switches the theme and the choice is saved', async ({ page }) => {
   await signIn(page);
   const button = page.getByRole('banner').getByRole('button', { name: '主题：跟随系统', exact: true });
@@ -588,7 +551,6 @@ test('back closes the overlays top first: dialog, menu, drawer, panel, then hist
   await expect(jobs).toBeHidden();
   expect(await pressBack(page)).toBe(true);
   await expect(rail(page)).toBeVisible();
-  // The back button opened this drawer, so the next press leaves it to the page's history, then to the app.
   await page.mouse.click(page.viewportSize()!.width - 10, 400);
   await expect(rail(page)).toBeHidden();
   await page.evaluate(() => history.pushState({ step: 1 }, '', location.href));
@@ -605,14 +567,12 @@ test('the soft keyboard keeps the composer in view, whether the page shrinks or 
   await navButton(page).click();
   await rail(page).getByRole('button', { name: 'Pi 历史' }).click();
   const viewport = page.viewportSize()!;
-  // Some browsers resize the page for the keyboard: it gets shorter.
   await composer(page).focus();
   await page.setViewportSize({ width: viewport.width, height: 420 });
   await expect(composer(page)).toBeInViewport();
   await expect(page.getByRole('button', { name: '发送', exact: true })).toBeInViewport();
   await shot(page, info, '11-keyboard');
   await page.setViewportSize(viewport);
-  // Others let the keyboard cover the page: the visual viewport shrinks and the page lifts its content above it.
   await page.evaluate(() => {
     const visual = window.visualViewport!;
     Object.defineProperty(visual, 'height', { configurable: true, get: () => window.innerHeight - 340 });

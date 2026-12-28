@@ -3,7 +3,6 @@ import test from 'node:test';
 import { HostPartitions } from '../src/main/host-proxy.ts';
 import type { PartitionSession, ProxyMode } from '../src/main/host-proxy.ts';
 
-/** A partition's session as far as host-proxy uses it, recording what it was told. */
 function partition() {
   const calls: string[] = [];
   const session: PartitionSession = {
@@ -30,7 +29,6 @@ test('the saved mode is applied before a partition\'s first request and again af
   config = 'system';
   await partitions.changed(session, origin);
   assert.deepEqual(calls.slice(4), ['system', 'close']);
-  // A partition never used before gets its mode with the change; its verify proc waits for its own first use.
   const fresh = partition();
   await partitions.changed(fresh.session, origin);
   assert.deepEqual(fresh.calls, ['verify:true', 'system', 'close']);

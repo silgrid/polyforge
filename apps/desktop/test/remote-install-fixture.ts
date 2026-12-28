@@ -1,5 +1,3 @@
-// The fake SSH host of the remote-install tests: ssh2's own Server on 127.0.0.1. Each exec runs the real script in /bin/sh
-// (its own process group, as sshd starts it), with a stand-in for id and /root/.ssh moved into a temporary directory.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
@@ -21,7 +19,6 @@ const root = realpathSync(mkdtempSync(join(tmpdir(), 'pf-remote-install-')));
 const tools = ['base64', 'cat', 'chmod', 'cmp', 'cp', 'cut', 'date', 'dirname', 'df', 'find', 'flock', 'grep', 'gzip', 'head', 'mkdir',
   'mktemp', 'mv', 'printf', 'realpath', 'rm', 'sed', 'sh', 'sha256sum', 'sleep', 'sort', 'stat', 'tail', 'tar', 'touch', 'tr', 'kill'];
 const toolPath = Object.fromEntries(tools.map(tool => [tool, execFileSync('sh', ['-c', `command -v ${tool} || true`], { encoding: 'utf8' }).trim()]));
-/** A bin directory for one server: the real tools it needs and the stand-in for id. */
 function makeBin(dir: string) {
   const bin = join(dir, 'bin');
   mkdirSync(bin, { recursive: true });
@@ -40,14 +37,11 @@ const children = new Set<ChildProcess>();
 
 type ServerOptions = {
   hostKeys?: string[];
-  /** Default publickey and password. */
   methods?: string[];
   password?: string;
-  /** false: the server ignores authorized_keys (sshd's StrictModes or AuthorizedKeysFile elsewhere). */
   acceptKeys?: boolean;
   env?: Record<string, string>;
   port?: number;
-  /** Answers an exec script without running it; undefined runs the script as usual. */
   exec?: (script: string) => { stdout?: string; stderr?: string; code?: number } | undefined;
 };
 type Exec = { script: string; stdin: string[]; pgid?: number };
@@ -93,18 +87,16 @@ export async function sshServer(options: ServerOptions = {}) {
         if (handled) {
           stream.on('data', (chunk: Buffer) => record.stdin.push(chunk.toString()));
           stream.on('error', () => {});
-          // Defer until the client has attached its channel listeners to the reply.
           setImmediate(() => {
             try {
               if (handled.stdout) stream.write(handled.stdout);
               if (handled.stderr) stream.stderr.write(handled.stderr);
               stream.exit(handled.code ?? 0);
               stream.end();
-            } catch { /* the connection went away */ }
+            } catch {}
           });
           return;
         }
-        // sshd's login shell runs the command line: sh -c '<the wrapper>' with the moved paths.
         const child = spawn('/bin/sh', ['-c', script], {
           detached: true, cwd: home,
           env: { PATH: bin, HOME: home, FAKE: dir, LANG: 'C.UTF-8', ...options.env },
@@ -125,7 +117,7 @@ export async function sshServer(options: ServerOptions = {}) {
           try {
             if (signal) stream.exit(signal); else stream.exit(code ?? 1);
             stream.end();
-          } catch { /* the connection went away */ }
+          } catch {}
         });
       });
     }));
@@ -138,9 +130,7 @@ export async function sshServer(options: ServerOptions = {}) {
     dir, port, execs, authorized, blob,
     target: { host: '127.0.0.1', port, user: 'root' },
     get open() { return connections.size; },
-    /** Every login the server has accepted. */
     get logins() { return logins; },
-    /** As a network drop would. */
     drop() { for (const connection of connections) connection.end(); },
     close() {
       for (const connection of connections) connection.end();
@@ -152,7 +142,7 @@ export async function sshServer(options: ServerOptions = {}) {
 export type Server = Awaited<ReturnType<typeof sshServer>>;
 
 test.after(() => {
-  for (const child of children) try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* gone */ }
+  for (const child of children) try { process.kill(-child.pid!, 'SIGKILL'); } catch {}
 });
 
 export function installer(overrides: Partial<RemoteInstallDeps> = {}) {
@@ -172,7 +162,6 @@ export function installer(overrides: Partial<RemoteInstallDeps> = {}) {
   return { core, userData, calls };
 }
 
-/** Logs in with the app key after trusting the server and putting the app key in its authorized_keys. */
 export async function session(core: RemoteInstaller, server: Server, owner = 1) {
   const identity = await core.identity();
   mkdirSync(join(server.authorized, '..'), { recursive: true });

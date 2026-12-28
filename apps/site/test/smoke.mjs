@@ -1,6 +1,4 @@
-// Playwright smoke of the built site, offline and under the production CSP. Network namespace only:
-//   PLAYWRIGHT_BROWSERS_PATH=<…>/playwright unshare -n sh -c 'ip link set lo up && exec "$@"' netns node apps/site/test/smoke.mjs
-// SMOKE_SHOTS=DIR saves screenshots.
+// Offline, in a network namespace: PLAYWRIGHT_BROWSERS_PATH=… unshare -n sh -c 'ip link set lo up && exec "$@"' netns node apps/site/test/smoke.mjs
 import { strict as assert } from 'node:assert';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -14,8 +12,6 @@ import { androidPayload, envelope, linuxClientPayload, macPayload, makeKey } fro
 const here = dirname(fileURLToPath(import.meta.url));
 const { chromium } = createRequire(join(here, '..', '..', 'desktop', 'package.json'))('playwright');
 
-// The site block of the download server's Caddyfile. SITE_CADDYFILE names the release kit's vm/files/Caddyfile.tmpl;
-// without it the comparison is skipped.
 export const CSP = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
 const SITE = 'https://polyforge.silgrid.ai';
@@ -39,7 +35,6 @@ check('CSP equals the Caddyfile site block', () => {
 
 const work = mkdtempSync(join(tmpdir(), 'pf-site-smoke-'));
 const key = makeKey();
-// The production shape: the mac envelope names the DMG beside the zip, and release has no client yet.
 const mac = macPayload({ channel: 'rc', dmg: { file: 'Polyforge-0.3.0-dev.25-arm64.dmg', size: 320355699, sha256: 'd3'.repeat(32) } });
 const out = join(work, 'out');
 const result = build({ channels: {
@@ -81,7 +76,6 @@ try {
         const requests = [];
         page.on('console', msg => {
           if (msg.type() !== 'error' && msg.type() !== 'warning') return;
-          // The 404 page itself is reported as a failed main resource.
           if (expectStatus === 404 && /status of 404/.test(msg.text())) return;
           problems.push(`console ${msg.type()}: ${msg.text()}`);
         });
@@ -178,7 +172,6 @@ try {
               const h = c.querySelector('h4'), tag = h.querySelector('.soon'), r = c.getBoundingClientRect();
               return { id: c.id, heading: h.textContent.replace(/\s+/g, ' ').trim(), tagVisible: !!tag && tag.checkVisibility(), interactive: c.querySelectorAll('a, button, details, input').length,
                 dashed: getComputedStyle(c).borderTopStyle, headColour: getComputedStyle(h).color,
-                // The grid stretches the card to its row; what it holds stays short.
                 height: Math.round(c.lastElementChild.getBoundingClientRect().bottom - r.top) };
             }), fg: getComputedStyle(document.body).color,
             hint: [...document.querySelectorAll('#rc .hosts-note')].map(e => e.checkVisibility() && e.textContent),

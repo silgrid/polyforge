@@ -1,5 +1,4 @@
 // carries: apps/desktop/src/main/app-replace.ts
-// Real files and processes; only hdiutil, ditto and open are stand-ins.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -15,7 +14,6 @@ const dmg = Buffer.from('the disk image'), sha256 = createHash('sha256').update(
 
 const { TMPDIR } = process.env, base = tmpdir();
 afterEach(() => { if (TMPDIR === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = TMPDIR; });
-/** The image's volume has the new app beside its Applications link. */
 function fixture(t: TestContext) {
   const root = mkdtempSync(join(base, 'app-replace-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -31,7 +29,6 @@ function fixture(t: TestContext) {
     chmodSync(join(root, name), 0o755);
     return join(root, name);
   }
-  // attach … -mountpoint VOLUME DMG; detach … VOLUME
   const tools = {
     hdiutil: tool('hdiutil', `if [ "$1" = attach ]; then shift $(($# - 2)); cp -R '${root}/image/.' "$1"; else shift $(($# - 1)); rm -rf "$1"/*; fi; echo "$0" >> '${log}'`),
     ditto: tool('ditto', 'cp -R "$1" "$2"'),
@@ -44,7 +41,6 @@ function fixture(t: TestContext) {
     app, folder, temp, tool, prepare, shown,
     version: (path = app) => readFileSync(join(path, 'Contents/version'), 'utf8'),
     log: () => existsSync(log) ? readFileSync(log, 'utf8').trimEnd().split('\n') : [],
-    /** The app's own process: it replaces the app on its way out and ends a moment later. */
     async quit() {
       const child = spawn(process.execPath, [...process.execArgv.filter(arg => !arg.startsWith('--test')), '--input-type=module', '-e', `
         import { writeFileSync } from 'node:fs';
@@ -62,7 +58,6 @@ function fixture(t: TestContext) {
 
 test('the app is replaced as it quits and opened once it has ended', T, async t => {
   const f = fixture(t);
-  // What an update cut short left.
   for (const left of ['.new', '.old']) mkdirSync(join(`${f.app}${left}`, 'Contents'), { recursive: true });
   await f.prepare();
   assert.deepEqual(f.shown, [{ received: 0, total: dmg.length }, 'preparing']);

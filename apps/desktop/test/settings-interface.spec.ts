@@ -4,9 +4,6 @@ import type { Page } from '@playwright/test';
 import { signIn as enter } from './page-fixture.ts';
 import { expectSettingsPage, goToSettings } from './settings-nav.ts';
 
-// A choice of a few short options is segments, an interface font size a slider. No page needs a word of help, and none says a
-// banned word.
-
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const go = goToSettings;
 const shown = (page: Page) => settings(page).locator('.pf-settings-page:not([hidden])');
@@ -25,9 +22,7 @@ async function open(page: Page) {
 
 const saved = async (page: Page) => (await (await page.request.get('/api/client-state')).json()).state as Record<string, unknown>;
 
-/** A title that only repeats the page's is read out, not shown; the rows align at one right edge. */
 async function expectTidy(page: Page, sections: readonly (readonly [string, string])[]) {
-  // A section says where it writes only where that is not the host.
   await expect(shown(page).locator('.pf-set-group-title')).toHaveText(sections.map(([title]) => title));
   for (const [title, scope] of sections) {
     const tag = section(page, title).locator('.pf-settings-scope-tag');
@@ -91,7 +86,6 @@ test('Mac 应用更新频道 shows why 开发版 is fixed without opening ?', as
 
 test('使用偏好 draws 入门\'s steps left in place: the last closes 设置 and starts a session; none left, no 入门', async ({ page }) => {
   test.setTimeout(60_000);
-  // No session yet: the host's and the connection's steps are done, the last is left.
   await page.route('**/api/sessions', async route => {
     if (route.request().method() !== 'GET') return route.fallback();
     const response = await route.fetch();
@@ -120,13 +114,11 @@ test('a hide rule typed is kept while the focus is elsewhere; one the host does 
   await rules.getByRole('button', { name: '添加隐藏规则', exact: true }).click();
   await rules.getByLabel('关键词').fill('内部');
   await shown(page).getByRole('heading', { name: '使用偏好', level: 2 }).click();
-  // Long enough for a form that closes when the focus leaves it.
   await page.waitForTimeout(200);
   await expect(rules.getByLabel('关键词')).toHaveValue('内部');
   await rules.getByRole('button', { name: '添加', exact: true }).click();
   const remove = rules.getByRole('button', { name: '删除规则 内部', exact: true });
   await expect(remove).toBeVisible();
-  // The host answers once told to: the rule is listed all the while it has not.
   let answer = () => {};
   const asked = new Promise<void>(resolve => { answer = resolve; });
   await page.route('**/api/client-state', async route => {
@@ -142,7 +134,6 @@ test('a hide rule typed is kept while the focus is elsewhere; one the host does 
   await expect(rules.getByRole('alert')).toHaveText('没有保存：主机答复 HTTP 500，请再试一次。');
   await expect(remove).toBeVisible();
   await page.unroute('**/api/client-state');
-  // Another change does not take the rule away behind the page's back.
   await rules.getByRole('switch', { name: '显示已隐藏的会话' }).check();
   await expect.poll(() => saved(page)).toMatchObject({ sessionHideRules: ['内部'], showFilteredSessions: true });
   await remove.click();

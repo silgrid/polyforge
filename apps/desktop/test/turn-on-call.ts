@@ -1,6 +1,4 @@
 // carries: packages/ui/src/session/session-turns.ts, packages/ui/src/session/SessionTools.tsx
-// A turn that stopped on a call: its last reply with text is the answer, the process before it folds, the calls after it
-// show under the answer.
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { fold, open, routeHistory, thread } from './session-quiet.ts';
@@ -46,7 +44,6 @@ export async function turnOnCall(page: Page, shot?: string) {
     expect(reply.y, pass).toBeGreaterThan(line.y + line.height - 1);
     expect(call.y, pass).toBeGreaterThan(reply.y + reply.height - 1);
     expect(next.y, pass).toBeGreaterThan(call.y + call.height - 1);
-    // Nothing runs off the column.
     const width = page.viewportSize()!.width;
     expect(Math.max(reply.x + reply.width, call.x + call.width), pass).toBeLessThanOrEqual(width);
     if (pass === 'read' && shot) await page.screenshot({ path: shot });

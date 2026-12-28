@@ -11,7 +11,6 @@ test('back tries the drawer, the panel, a detail, the page, then the conversatio
   assert.deepEqual(backOrder(layers).map(item => item.rank), ['drawer', 'drawer', 'panel', 'page', 'session']);
   assert.equal(closeLayers(layers, 'drawer'), true);
   assert.deepEqual(calls, ['drawer-2']);
-  // A layer that closes nothing (false) passes the press on; a range stops before its end rank.
   calls.length = 0;
   const declining = [layer('drawer', 'drawer', false), layer('panel', 'panel', false), layer('page', 'page')];
   assert.equal(closeLayers(declining, 'drawer', 'detail'), false);
@@ -24,7 +23,6 @@ test('back tries the drawer, the panel, a detail, the page, then the conversatio
 test('a level inside the panel (the files panel\'s file, its editor) goes back before the panel closes, after the drawer', () => {
   const calls: string[] = [];
   const layer = (rank: BackLayer['rank'], name: string): BackLayer => ({ rank, close: () => { calls.push(name); } });
-  // The panel's layer registered after the level's (React runs a child's effects first): the level still goes first.
   const layers = [layer('panel-level', 'file'), layer('panel', 'panel'), layer('drawer', 'drawer')];
   assert.deepEqual(backOrder(layers).map(item => item.rank), ['drawer', 'panel-level', 'panel']);
   assert.equal(closeLayers(layers.slice(0, 2), 'drawer', 'detail'), true);
@@ -33,16 +31,13 @@ test('a level inside the panel (the files panel\'s file, its editor) goes back b
 
 test('the keyboard inset counts a covering keyboard only', () => {
   assert.equal(keyboardInset(800, null), 0);
-  // The app or the browser shrank the page: the visual viewport is the whole layout viewport.
   assert.equal(keyboardInset(480, { height: 480, offsetTop: 0 }), 0);
-  // A browser's address bar moving is no keyboard.
   assert.equal(keyboardInset(800, { height: 744, offsetTop: 0 }), 0);
   assert.equal(keyboardInset(800, { height: 460.4, offsetTop: 0 }), 340);
   assert.equal(keyboardInset(800, { height: 400, offsetTop: 60 }), 340);
 });
 
 test('a visual viewport WebKit panned down leaves less to lift: the lifted content ends at the keyboard as seen', () => {
-  // iPhone 15 (844 pt), a 336 pt keyboard: WebKit panned 120 pt to the composer; once the page scrolled back, all 336.
   assert.equal(keyboardInset(844, { height: 508, offsetTop: 120 }), 216);
   assert.equal(keyboardInset(844, { height: 508, offsetTop: 0 }), 336);
   assert.equal(keyboardInset(844, { height: 844, offsetTop: 0 }), 0);

@@ -5,12 +5,9 @@ import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 import { chooseTheme } from './theme-mist-fixture.ts';
 
-// A picture's card has the code card's head: the language, then 「SVG」 (the picture as a file) and 源代码 / 预览.
-
 const fence = (language: string, code: string) => ['```' + language, code, '```'].join('\n');
 
 const historyRoute = /\/api\/sessions\/seed-pi(?:\/context)?\?/;
-/** The session's history as the host answers it: `turns`, each a prompt and its reply. */
 async function history(page: Page, turns: [string, string][]) {
   await page.unroute(historyRoute);
   await page.route(historyRoute, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
@@ -32,7 +29,6 @@ async function reply(page: Page, text: string) {
 
 const download = (card: Locator) => card.getByRole('button', { name: '下载文件 (SVG)', exact: true });
 
-/** The card's one head comes first in it: the language on the left, the buttons on the right. */
 async function cardHead(card: Locator, language: string) {
   const head = card.locator('.session-code-head');
   await expect(head).toHaveCount(1);
@@ -47,7 +43,6 @@ async function cardHead(card: Locator, language: string) {
   return head;
 }
 
-/** 源代码 shows the code under the same head, with 预览 and 复制 in it; the head does not move. */
 async function checkCard(card: Locator, language: 'svg' | 'mermaid', code: string) {
   const name = language === 'svg' ? 'SVG' : 'Mermaid';
   const head = await cardHead(card, language);
@@ -80,7 +75,6 @@ async function checkCard(card: Locator, language: 'svg' | 'mermaid', code: strin
 const emit = async (request: APIRequestContext, event: object) =>
   expect((await request.post('/__fixture/emit', { data: { id: 'seed-pi', event } })).ok()).toBe(true);
 
-/** --text as the page resolves it. */
 const textColour = (page: Page) => page.evaluate(() => {
   const probe = document.createElement('span');
   probe.style.color = 'var(--text)';
@@ -117,7 +111,6 @@ test('an SVG fence loses script, event attributes, foreignObject and every refer
     const all = [...root.querySelectorAll('*')];
     const box = root.querySelector('rect.box') as SVGRectElement;
     const uses = [...root.querySelectorAll('use')];
-    // The first sheet is the pictures' own defaults; the rest is this picture's <style>.
     const rules = root.adoptedStyleSheets.slice(1).flatMap(sheet => [...sheet.cssRules].map(rule => rule.cssText));
     return {
       script: root.querySelectorAll('script').length,
@@ -142,7 +135,6 @@ test('an SVG fence loses script, event attributes, foreignObject and every refer
   expect(found.link).not.toContain('href');
   expect(found.image).not.toContain('href');
   expect(found.uses).toEqual(['#cell', null]);
-  // Only what refers to nothing outside stays; the sheet's fragment gradient still paints the box.
   expect(found.boxStyle).toEqual(['', '3']);
   expect(found.boxFilter).toBeNull();
   expect(found.boxFill).toBe('url("#g")');
@@ -162,8 +154,6 @@ test('an SVG without colours of its own draws in the theme\'s text colour, light
     + '<text x="12" y="25">深浅都可见</text><circle class="dot" cx="140" cy="20" r="6"/></svg>';
   const scripts: string[] = [];
   page.on('request', request => { if (request.resourceType() === 'script') scripts.push(new URL(request.url()).pathname); });
-  // The picture's <style> and style attribute apply through the CSSOM: the page's CSP (style-src 'self') refuses them
-  // as markup.
   const markdown = await reply(page, `主题：\n\n${fence('svg', svg)}`);
   const picture = markdown.getByRole('img', { name: 'SVG 图' });
   const colours = () => picture.evaluate(host => {
@@ -180,10 +170,8 @@ test('an SVG without colours of its own draws in the theme\'s text colour, light
   const dark = await textColour(page);
   expect(dark).not.toBe(light);
   await expect.poll(colours).toEqual([dark, dark, 'rgb(22, 100, 75)']);
-  // The theme's text colour, not the frame's background: the text must read against the frame.
   const background = await markdown.locator('.session-diagram-frame').evaluate(node => getComputedStyle(node).backgroundColor);
   expect(background).not.toBe(dark);
-  // The sanitiser is a chunk of its own, and mermaid's is not loaded for a reply without a mermaid fence.
   expect(scripts.some(path => /\/svg-sanitize-[^/]+\.js$/.test(path))).toBe(true);
   expect(scripts.filter(path => /mermaid/.test(path))).toEqual([]);
 });
@@ -200,7 +188,6 @@ test('源代码 in the card\'s head swaps the picture for its code under the sam
   await expect(first.getByRole('img', { name: 'SVG 图' }).locator('text')).toHaveText('小图');
   await cardHead(diagrams.last(), 'svg');
 
-  // The small one keeps its own width; the wide one is held to 60% of it and the box around it scrolls.
   const host = diagrams.last().getByRole('img', { name: 'SVG 图' });
   await expect(host.locator('text')).toHaveText('宽图');
   const sizes = await host.evaluate(node => {
@@ -219,7 +206,6 @@ test('源代码 in the card\'s head swaps the picture for its code under the sam
 });
 
 test('an SVG over 200 KB or not well-formed stays a code card: its head, one line of reason, the code', async ({ page }) => {
-  // 70,000 three-byte characters: within the reply's Markdown limit, over the picture's.
   const huge = `<svg viewBox="0 0 10 10"><text>${'图'.repeat(70_000)}</text></svg>`;
   const broken = '<svg viewBox="0 0 10 10"><rect width="10" height="10"></svg>';
   const markdown = await reply(page, [fence('svg', huge), '', fence('svg', broken)].join('\n'));
@@ -229,7 +215,6 @@ test('an SVG over 200 KB or not well-formed stays a code card: its head, one lin
   await expect(markdown.getByRole('img')).toHaveCount(0);
   await expect(markdown.locator('.session-code')).toHaveCount(2);
   await expect(diagrams.last().locator('pre')).toHaveText(`${broken}\n`);
-  // No picture, so nothing to switch to or save: the reason stands under the head, then the code.
   const head = await cardHead(diagrams.last(), 'svg');
   await expect(head.getByRole('button')).toHaveText(['复制']);
   const [headBox, reason, code] = await Promise.all([head.boundingBox(), diagrams.last().getByRole('status').boundingBox(),
@@ -257,20 +242,17 @@ test('a mermaid fence becomes a picture in the theme\'s colours; a broken one st
   await expect(failure.locator('pre')).toHaveText('graph TD\n  A -->\n');
   await expect((await cardHead(failure, 'mermaid')).getByRole('button')).toHaveText(['复制']);
 
-  // The reader scrolls up: a thread following its end has no room left for the head once the shorter code shows.
   const thread = page.locator('.session-thread');
   await thread.evaluate(element => { element.scrollTop = element.scrollHeight; });
   await thread.evaluate(element => { element.scrollTop = 0; });
   await checkCard(diagrams.first(), 'mermaid', flow);
 
-  // mermaid draws its own colours, so a theme change has to redraw it.
   await chooseTheme(page, '深色');
   await expect.poll(() => picture.locator('.node rect, .node path, .node polygon').first()
     .evaluate(element => getComputedStyle(element).fill)).not.toBe(lightFill);
 });
 
 test('elkjs is not shipped: a diagram asking for the ELK layout stays code with 不支持 ELK 布局; dagre still draws', async ({ page }) => {
-  // elkjs's own code names its Java packages; mermaid's ELK renderer, which stays, does not.
   const scripts: string[] = [];
   page.on('response', async response => {
     if (response.request().resourceType() === 'script') scripts.push(await response.text().catch(() => ''));
@@ -297,7 +279,6 @@ test('「SVG」 saves the picture as shown: image.svg for an svg fence, mermaid-
     const [file] = await Promise.all([page.waitForEvent('download'), download(card).click()]);
     return { name: file.suggestedFilename(), text: readFileSync(await file.path(), 'utf8') };
   };
-  /** Whether a browser opens the text as an image, and what it says. */
   const read = (text: string) => page.evaluate(source => {
     const document = new DOMParser().parseFromString(source, 'image/svg+xml');
     return { wellFormed: !document.getElementsByTagName('parsererror').length && document.documentElement.localName === 'svg'
@@ -309,7 +290,6 @@ test('「SVG」 saves the picture as shown: image.svg for an svg fence, mermaid-
   const file = await read(picture.text);
   expect(file.wellFormed).toBe(true);
   expect(file.text).toContain('下载图');
-  // As the page shows it: its rules and style attribute kept, its script and event attributes not.
   expect(picture.text).toMatch(/<style>\.mark \{ fill: [^}]+\}<\/style>/);
   expect(picture.text).toContain('style="font-size: 12px;"');
   expect(picture.text).not.toContain('__svgRan');
@@ -321,7 +301,6 @@ test('「SVG」 saves the picture as shown: image.svg for an svg fence, mermaid-
   const drawn = await read(chart.text);
   expect(drawn.wellFormed).toBe(true);
   expect(drawn.text).toContain('乙');
-  // mermaid's own sheet goes with it, or the file would lose its colours.
   expect(chart.text).toContain('<style>');
 });
 
@@ -343,7 +322,6 @@ test('while the reply streams a diagram fence is its code, 预览 disabled until
   await expect(card.locator('pre')).toHaveText(`${svg}\n`);
 
   const text = `流式\n\n${fence('svg', svg)}\n`;
-  // The host's history holds the turn once it ended; the page reads it then and shows what it says.
   await history(page, [['画图', '先看结构。'], ['画一张图', text]]);
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi', reply: { role: 'assistant', content: [{ type: 'text', text }] } } })).ok()).toBe(true);
   await expect(streaming).toHaveCount(0);
@@ -372,7 +350,6 @@ test.describe('phone 390', () => {
     for (const [index, language] of [[0, 'svg'], [1, 'mermaid']] as const) {
       const card = diagrams.nth(index);
       const head = await cardHead(card, language);
-      // On a phone too the head stays on one line, its buttons the size of the code card's 复制.
       expect((await card.boundingBox())!.width).toBeLessThanOrEqual((await markdown.boundingBox())!.width + 0.5);
       expect((await head.boundingBox())!.height).toBeLessThan(40);
       const copy = (await markdown.locator('.session-diagram').last().getByRole('button', { name: '复制' }).boundingBox())!;

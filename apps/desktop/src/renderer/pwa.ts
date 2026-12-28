@@ -1,23 +1,18 @@
-// The host page as an installable web app: a phone browser signs in through PairLanding.tsx and adds the page to its Home
-// Screen (InstallGuide.tsx). The host serves the service worker (station/src/app-worker.ts).
 import { clientApp } from './client-workstations.ts';
 import type { Theme } from '@polyforge/ui/kit/theme';
 
-/** iOS's Home Screen web app (navigator.standalone) or display-mode standalone. */
 export function standalone(win: Window = window): boolean {
   return (win.navigator as Navigator & { standalone?: boolean }).standalone === true ||
     win.matchMedia('(display-mode: standalone)').matches || win.matchMedia('(display-mode: fullscreen)').matches;
 }
 
-/** iPadOS reports a Mac, told apart by its touch screen. */
 export function appleMobile(userAgent: string, touchPoints = 0): boolean {
   return /\b(iPhone|iPad|iPod)\b/.test(userAgent) || (/\bMacintosh\b/.test(userAgent) && touchPoints > 1);
 }
 
-/** Never an installed web app, and it registers no worker. */
 export const inAppShell = () => clientApp() !== undefined;
 
-/** The device list's name for this browser: 「iPhone · Safari」, 「Android · Chrome」. At most 64 characters (devices.ts). */
+/** At most 64 characters (devices.ts). */
 export function browserDeviceName(userAgent: string, touchPoints = 0, installed = false): string {
   const device = /\biPad\b/.test(userAgent) || (/\bMacintosh\b/.test(userAgent) && touchPoints > 1) ? 'iPad'
     : /\biPhone\b/.test(userAgent) ? 'iPhone' : /\biPod\b/.test(userAgent) ? 'iPod'
@@ -30,21 +25,17 @@ export function browserDeviceName(userAgent: string, touchPoints = 0, installed 
   return [device, installed ? '主屏幕' : browser].join(' · ').slice(0, 64);
 }
 
-/** In a browser only (https, or http on loopback); a failure changes nothing. */
 export function registerAppWorker(win: Window = window): void {
   if (inAppShell() || !win.isSecureContext || !('serviceWorker' in win.navigator)) return;
   const scope = win.location.pathname.match(/^\/app\//)?.[0];
-  if (!scope) return; // The Playwright fixture serves the page at /; only the host serves the worker.
+  if (!scope) return;
   void win.navigator.serviceWorker.register(`${scope}sw.js`, { scope }).catch(() => undefined);
 }
-
-// Android Chrome's install prompt (beforeinstallprompt): Chromium only, iOS has none.
 
 type InstallPrompt = Event & { prompt(): Promise<void>; userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }> };
 let deferred: InstallPrompt | undefined;
 const waiting = new Set<() => void>();
 
-/** Call once at start, before the event can fire. */
 export function captureInstallPrompt(win: Window = window): void {
   win.addEventListener('beforeinstallprompt', event => {
     event.preventDefault();
@@ -61,7 +52,6 @@ export function onInstallPrompt(listener: () => void) {
   waiting.add(listener);
   return () => { waiting.delete(listener); };
 }
-/** True once the user accepted. The prompt can be used once. */
 export async function promptInstall(): Promise<boolean> {
   const prompt = deferred;
   if (!prompt) return false;
@@ -72,11 +62,9 @@ export async function promptInstall(): Promise<boolean> {
   return outcome === 'accepted';
 }
 
-// The guide shows once, on the page the pairing page opens.
-
 const guideKey = 'polyforge-install-guide';
 export function requestInstallGuide(): void {
-  try { sessionStorage.setItem(guideKey, '1'); } catch { /* storage off: no guide */ }
+  try { sessionStorage.setItem(guideKey, '1'); } catch {}
 }
 export function takeInstallGuide(): boolean {
   try {
@@ -86,11 +74,8 @@ export function takeInstallGuide(): boolean {
   } catch { return false; }
 }
 
-// Each theme's --surface (tokens.css).
 const themeColors: Readonly<Record<Theme, string>> = { light: '#ffffff', mist: '#f4f8f7', dark: '#1a1a1c' };
 
-/** The status bar and Android's task colour: index.html names the system's light and dark colours; once the page picks a theme
- * of its own both follow it. */
 export function followThemeColor(doc: Document = document): void {
   const metas = [...doc.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')];
   if (!metas.length) return;

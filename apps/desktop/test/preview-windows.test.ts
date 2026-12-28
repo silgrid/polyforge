@@ -7,7 +7,6 @@ const T = { timeout: 10_000 };
 const origin = 'http://127.0.0.1:30143';
 const preview = 'http://127.0.0.1:30144';
 
-/** What was asked of the window, and its page's address (none until it commits one). */
 function fakeWindow() {
   const calls: string[] = [];
   let closed = () => {};
@@ -43,9 +42,7 @@ test('an address opened again brings its window forward, loaded anew; another ad
     return first.calls;
   };
   assert.deepEqual(again(report), ['reload', 'show', 'focus']);
-  // The host's own origin sends it on: the same page.
   assert.deepEqual(again(`${origin}/files/acme/report/`), ['reload', 'show', 'focus']);
-  // The user went elsewhere in it: the address asked for comes back.
   for (const elsewhere of [`${report}b.html`, `${report}#c`]) {
     first.at = elsewhere;
     assert.deepEqual(again(report), [`load ${report}`, 'show', 'focus'], elsewhere);

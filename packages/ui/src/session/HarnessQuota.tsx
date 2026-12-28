@@ -8,24 +8,18 @@ import { clockMinute } from '../kit/format.ts';
 import { readQuota, updateQuota } from './account-client.ts';
 import './harness-quota.css';
 
-/** The host asks the harness by itself: this only reads what it found. */
 const readMs = 15_000;
-/** While the first query of an account just signed in to is under way. */
 const queryingReadMs = 2_000;
 const warnPercent = 80;
 const intervals: Readonly<Record<QuotaInterval, string>> = { 0: '关闭', 30: '30 分钟', 60: '1 小时' };
 
-/** No result yet and the next query is due: the host is at its first query of this account. */
 const querying = ({ accounts, nextAt }: HarnessQuota, id: string) => !accounts[id] && nextAt !== undefined && Date.parse(nextAt) <= Date.now();
 
-/** `signedIn`: its signed-in accounts. */
 export function useHarnessQuota(harness: Harness, shown: boolean, revision: string, signedIn: string[]) {
   const [quota, setQuota] = useState<HarnessQuota>();
   const [readError, setReadError] = useState('');
-  // Kept apart from readError: a read of what is kept does not answer the user's own refresh.
   const [refusal, setRefusal] = useState('');
   const [pending, setPending] = useState(false);
-  // A read that began before a write or a new login answers with what was there before it.
   const epoch = useRef(0);
   const accept = (next?: HarnessQuota) => {
     epoch.current++;
@@ -96,7 +90,6 @@ export function QuotaMeters({ account }: { account?: AccountQuota }) {
   return account?.status === 'ok' ? <p className="pf-settings-muted">没有额度限制的窗口</p> : null;
 }
 
-/** `action`: what stands beside the row's name. */
 export function QuotaIntervalRow({ quota, onInterval, action }: {
   quota: HarnessQuota; onInterval: (interval: QuotaInterval) => Promise<void>; action?: ReactNode;
 }) {

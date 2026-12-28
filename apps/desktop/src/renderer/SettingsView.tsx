@@ -2,7 +2,6 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import type { ReactNode } from 'react';
 import { lazyView, loadCopy, LoadState } from './lazy-view.tsx';
 import { desktopOnlyText, usePhone } from '@polyforge/ui/kit/browser';
-// The navigation's pages load with the dialog (LazySettings); their stylesheets stay here (scripts/vite-lazy-styles.mjs).
 import './lazy-styles.ts?of=./settings/nav.tsx';
 import type { SettingsNavPage } from './settings/nav.tsx';
 import { settingsPath } from '@polyforge/ui/kit/components';
@@ -14,12 +13,10 @@ import { useResolvedTheme } from '@polyforge/ui/kit/theme';
 import './settings-view.css';
 import type { SettingsProps } from '@polyforge/ui/models';
 
-/** The dialog opens again at a new key. */
 const placeKey = (place?: SettingsPlace) => place ? JSON.stringify(place) : '';
 const pageLabel = (label: string) => /^[A-Za-z]/.test(label) ? `${label} 设置` : `${label}设置`;
 const backTo = (label: string) => /^[A-Za-z]/.test(label) ? `返回 ${label}` : `返回${label}`;
 
-/** Keep this component mounted; set open to false in onClose. See SettingsViewProps for data ownership. */
 export function SettingsView(props: SettingsProps) {
   return props.open ? <LazySettings key={placeKey(props.place)} props={props} /> : null;
 }
@@ -28,7 +25,6 @@ type Nav = typeof import('./settings/nav.tsx');
 const LazySettings = lazyView(() => import('./settings/nav.tsx').then(nav => ({ props }: { props: SettingsProps }) =>
   <SettingsDialog nav={nav} props={props} />), ({ props }, failed) => <SettingsFrame props={props} failed={failed} />);
 
-/** While the pages load, or once they failed to: the dialog's frame as SettingsDialog has it on its first level. */
 function SettingsFrame({ props, failed }: { props: SettingsProps; failed: boolean }) {
   const { onClose } = props;
   const shownTheme = useResolvedTheme(props.preferences?.theme);
@@ -38,7 +34,7 @@ function SettingsFrame({ props, failed }: { props: SettingsProps; failed: boolea
   useLayoutEffect(() => {
     const element = dialog.current;
     if (!element) return;
-    // The opener gets the focus back before SettingsDialog, which takes the frame's place, notes it as its own.
+    // The opener gets the focus back before SettingsDialog notes it as its own.
     const opener = document.activeElement;
     element.showModal();
     element.querySelector<HTMLElement>('[data-settings-focus]')?.focus({ preventScroll: true });
@@ -63,51 +59,35 @@ function SettingsFrame({ props, failed }: { props: SettingsProps; failed: boolea
   </dialog>;
 }
 
-/** `visits` counts, per mount, the navigations naming a place on it: each mounts that page afresh there. `list`: a phone shows
- * the list of pages; `page` is then the one it came back from. `detail`: a phone shows the page's object a level deeper. */
 type At = { page: SettingsPage; target: SettingsTarget; visits: Readonly<Record<string, number>>; list: boolean; detail: boolean };
 
-/**
- * Every change saves where it is made (its row's ✓), so there is no footer and no 「完成」: × and Esc close it. On a phone the
- * same navigation is two levels on the whole screen, the list of pages and one page, and a page that lists objects has a
- * third. ←, Esc and the phone's back go up one level; from the list they close 设置.
- */
 function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsProps }) {
   const { landingPage, navPage, settingsPageOf, visibleNav } = nav;
   const { onClose, onNavigate, onShown, workstation } = props;
-  // The page's own root carries the theme in App; a fixture without App gets it from here.
   const shownTheme = useResolvedTheme(props.preferences?.theme);
   const phone = usePhone();
   const groups = visibleNav(props, phone);
-  // Read once here, for the desktop menu and the pages.
   const projects = nav.useProjectList(Boolean(props.workstation?.connected) && !phone);
   const unsaved = useUnsavedStore();
   const [leaving, setLeaving] = useState<{ label: string; keys: readonly string[]; texts: readonly string[]; go: () => void }>();
-  /** `go`, asked first when it loses new keys or text. */
   function leave(label: string, keys: readonly string[], go: () => void) {
     if (keys.length || unsaved.texts.length) setLeaving({ label, keys, texts: unsaved.texts, go });
     else go();
   }
   const close = () => leave('关闭设置', unsaved.keys, onClose);
-  // The page asked for stays asked for: one listed only once a read answers (AIHub › 用户 for an admin) shows then; until it
-  // is listed, landingPage gives the page standing in for it.
   const [at, setAt] = useState<At>(() => {
     const { page: remembered, ...target } = props.place ?? {};
-    // A page the navigation does not have (App passes the client state's) opens the first page.
     const page = remembered === undefined ? undefined : settingsPageOf(remembered) ?? landingPage(undefined, groups).id;
     return { page: page ?? landingPage(undefined, groups).id, target, visits: {}, list: page === undefined,
       detail: page !== undefined && Boolean(landingPage(page, groups).detail?.(target)) };
   });
-  // The object the page shown names (useDetailLevel); without one a phone shows the page's list.
   const [object, setObject] = useState<string>();
-  // A phone's head: the shown page's actions at its right (ui.tsx FrameActions).
   const [headActions, setHeadActions] = useState<HTMLDivElement | null>(null);
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const categories = useRef<HTMLElement>(null);
   const navigated = useRef(false);
-  // Back from an object: its row on the page's list takes the focus.
   const left = useRef(false);
   const closing = useRef(false);
   const hosts = nav.useClientWorkstations();
@@ -116,7 +96,6 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsProps }) {
   const { page, target } = menu ? nav.desktopPlace(at.page, at.target, menu) : at;
   const row = landingPage(page, groups);
   const listing = phone && at.list;
-  // A desktop's page a phone was sent to (a link, a jump): it says so in its place, under ←.
   const asked = navPage(at.page);
   const desktopOnly = phone && !listing && asked?.desktopOnly ? asked : undefined;
   const deeper = phone && !at.list && !desktopOnly && at.detail && object !== undefined;
@@ -135,20 +114,16 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsProps }) {
     };
   }, []);
 
-  // Each page shown, the one this dialog opens on included, is the one it opens on next time; a phone's list is no page, and
-  // neither is a page not remembered (调试).
   useEffect(() => { onShown?.(listing ? undefined : at.page); }, [listing, at.page]);
   useEffect(() => { if (!listing && !desktopOnly && row.remember !== false) onNavigate?.(row.id); }, [row.id, listing, desktopOnly]);
 
   useLayoutEffect(() => {
     if (!navigated.current) return;
-    // Back on a phone's list: its row of the page left, in view.
     if (listing) {
       categories.current?.querySelector<HTMLElement>(`[data-settings-page="${row.id}"]`)?.focus();
       return;
     }
     scroll.current?.scrollTo(0, 0);
-    // Back on a page's list from its object: the object's row.
     if (phone && left.current) {
       left.current = false;
       const object = scroll.current?.querySelector<HTMLElement>('.pf-settings-page:not([hidden]) [aria-pressed="true"]');
@@ -157,13 +132,11 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsProps }) {
         return;
       }
     }
-    // A phone's page has its title in the head; a desktop's in the page.
     const shown = phone ? dialog.current : scroll.current?.querySelector('.pf-settings-page:not([hidden])');
     const target = shown?.querySelector(phone ? '.pf-settings-head h2' : '.pf-settings-page-head h2');
     if (target instanceof HTMLElement) target.focus({ preventScroll: true });
   }, [at]);
 
-  // The field to put the caret in, or the section to scroll to, once it shows: a page may still be reading its data.
   useEffect(() => {
     const { focus, section } = at.target;
     const root = scroll.current;
@@ -173,14 +146,12 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsProps }) {
       const found = root.querySelector('.pf-settings-page:not([hidden])')?.querySelector<HTMLElement>(selector);
       if (!found) return false;
       found.scrollIntoView({ block: 'center' });
-      // The element itself when it takes the focus (a field, a button, one given a tabindex), else the first field in it.
       if (focus) (found.matches('input, textarea, select, button, [tabindex]') ? found
         : found.querySelector<HTMLElement>('input, textarea, select, button'))?.focus({ preventScroll: true });
       return true;
     };
     if (reach()) return;
     const watch = new MutationObserver(() => { if (reach()) watch.disconnect(); });
-    // A page may mark its target on an element already there (a read settling).
     watch.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-settings-target', 'data-settings-section'] });
     const stop = setTimeout(() => watch.disconnect(), 15_000);
     return () => { watch.disconnect(); clearTimeout(stop); };
@@ -195,7 +166,6 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsProps }) {
     setAt(previous => ({ page, target, list: false, detail: Boolean(landing.detail?.(target)), visits: placed
       ? { ...previous.visits, [mount]: (previous.visits[mount] ?? 0) + 1 } : previous.visits }));
   }
-  /** Another object in place, with no visit and so no remount. Picked in the menu, its row keeps the focus. */
   function pick(page: SettingsPage, target: SettingsTarget = {}) {
     navigated.current = false;
     scroll.current?.scrollTo(0, 0);
@@ -205,7 +175,6 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsProps }) {
     pick(page, target);
     navigated.current = true;
   }
-  /** `show`, asked first when the page it leaves has unsaved text; the object shown, picked again, keeps its page. */
   const asking = (show: typeof pick) => (to: SettingsPage, place: SettingsTarget = {}) =>
     to === page && place.cell === target.cell && place.project === target.project ? show(to, place) : leave('离开', [], () => show(to, place));
 
@@ -223,29 +192,21 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsProps }) {
     setAt(previous => ({ ...previous, target: {}, list: true, detail: false }));
   }
 
-  /** On a phone, out of the object to its page's list (back, or the object gone); the place opened at is left with it. */
   const leaveObject = useCallback(() => {
     navigated.current = true;
     setAt(previous => previous.detail ? { ...previous, target: {}, detail: false } : previous);
   }, []);
-  // On a phone, a list's row opens its object a level deeper, at the place 设置 opened at when one is left: Harness opened at a
-  // section of no Harness named shows that section of the one picked.
   const enterObject = useCallback(() => {
     navigated.current = true;
     setAt(previous => previous.detail ? previous : { ...previous, detail: true });
   }, []);
-  // A page kept mounted while another shows (and any page on a desktop) names nothing and goes nowhere.
   const keptLevel = useMemo<DetailFrame>(() => ({ list: false, detail: false, open: () => {}, close: () => {}, name: () => {} }), []);
-  // Opened at an object a page has not named yet (its read pending), a phone shows its list and its object one under the
-  // other, as a desktop does, until it does.
   const level = useMemo<DetailFrame>(() => phone ? { list: !listing && !at.detail, detail: deeper, open: enterObject,
     close: leaveObject, name: setObject } : keptLevel, [phone, listing, at.detail, deeper, enterObject, leaveObject, keptLevel]);
 
-  // Rows sharing a mount render as one. A phone's list shows no page, but keeps the kept ones mounted.
   const rows = groups.flatMap(group => group.pages);
   const kept = rows.filter(item => item.keep && (listing || mountOf(item) !== mountOf(row)));
   const mounted = listing ? kept : [row, ...kept];
-  // A desktop's page a phone was sent to says its one line alone: not the notices of the page listed in its place.
   const read = desktopOnly ? undefined : row.read?.(props);
   const group = desktopOnly ? nav.settingsNav.find(item => item.pages.includes(desktopOnly)) : groups.find(item => item.pages.includes(row));
   function pageSection(item: SettingsNavPage) {
@@ -268,8 +229,7 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsProps }) {
   return <dialog className="pf-settings" data-view={row.id} data-theme={shownTheme} data-phone={phone || undefined}
     ref={dialog} aria-labelledby={phone ? undefined : titleId} aria-label={phone ? '设置' : undefined}
     onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}
-    // React bubbles a nested dialog's cancel here; Escape in an edit dialog closes only that dialog. A cancel the browser
-    // will not let be kept (no user activation since the last) closes the dialog: onClose then closes it for App too.
+    // React bubbles a nested dialog's cancel here. A cancel the browser will not let be kept closes the dialog anyway.
     onCancel={event => { if (event.target !== event.currentTarget || !event.cancelable) return; event.preventDefault(); back(); }}
     onClose={event => {
       if (event.target !== event.currentTarget || closing.current) return;
@@ -303,7 +263,6 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsProps }) {
       <div className="pf-settings-content" ref={scroll} hidden={listing}>
         <PageNotices notices={[
           ...(desktopOnly ? [] : row.notices?.(props) ?? []),
-          // ReadState announces itself (an alert, or a status while it reads): the notice around it is no second alert.
           read && (read.loading || read.error) ? { id: 'read', tone: read.error ? 'error' : 'note', role: 'note',
             content: <ReadState loading={read.loading} error={read.error} what="主机设置"
               onRetry={props.onRefreshSettings && (() => void props.onRefreshSettings?.())} /> } : undefined,

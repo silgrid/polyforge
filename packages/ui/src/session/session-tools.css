@@ -1,5 +1,3 @@
-/* The line and its sheet are in session-view.css. */
-
 .session-tool-body code,
 .session-tool-args dd,
 .session-tool-path {
@@ -79,7 +77,6 @@
   font-size: calc(12px * var(--pf-ui-scale, 1));
 }
 
-/* Each line is a block so a changed line is shaded across the whole width, out to the sheet's edges. */
 .session-tool-body > .session-tool-patch {
   margin-inline: -14px;
 }

@@ -5,16 +5,12 @@ import { signIn } from './page-fixture.ts';
 import { pickSettings, settingsPage } from './settings-nav.ts';
 import { secretLikeName } from '@polyforge/contract';
 
-// A scripted /api/settings/harness-env in the shapes of the host's harness-env.ts, whose own test runs them against a
-// temporary HOME and state. The tab reads it once each time it shows.
-
 const detail = settingsPage;
 const section = (page: Page) => detail(page).getByRole('region', { name: '环境变量', exact: true });
 
 type Row = { name: string; managed?: 'gateway' | 'signin' | 'reserved'; value?: string };
 type Side = { version: string; rows: Row[]; error?: string };
 
-/** Its two lists, the values it keeps, and every request the page sent. */
 function host() {
   const values: Record<string, Record<string, string>> = {
     claude: { ANTHROPIC_BASE_URL: 'https://gw.example.test', ANTHROPIC_AUTH_TOKEN: 'synthetic-token', OWN_SECRET: 'synthetic-own-value' },
@@ -25,7 +21,6 @@ function host() {
   const posts: Record<string, unknown>[] = [];
   const side = (harness: string): Side => ({
     version: `v${state.version}`,
-    // The host lists a plain variable's value; one named like a secret, or a managed one, by name only.
     rows: harness === 'claude' && state.broken ? [] : Object.entries(values[harness]!).map(([name, value]) => state.managed[name] ? { name, managed: state.managed[name] }
       : harness === 'claude' && name.startsWith('ANTHROPIC_') ? { name, managed: 'gateway' as const }
         : secretLikeName(name) ? { name } : { name, value }),
@@ -73,11 +68,9 @@ test('Claude Code\'s 环境变量: masked values, 显示 once, Enter replaces, �
   await expect(env.locator('[data-env]')).toHaveCount(3);
   await expect(env.getByRole('button', { name: /^说明：/ })).toHaveCount(0);
   await expect(settingsPage(page).getByText('对新会话生效，运行中的会话要重开。', { exact: true })).toBeVisible();
-  // The gateway's pair belongs to 授权状态: named, neither shown nor deletable here.
   const token = env.locator('[data-env="ANTHROPIC_AUTH_TOKEN"]');
   await expect(token).toContainText('由「授权状态」的网关管理');
   await expect(token.getByRole('button')).toHaveCount(0);
-  // The owner's own: masked until 显示, which reads it once; 隐藏 masks it again.
   const own = env.locator('[data-env="OWN_SECRET"]');
   await expect(page.getByText('synthetic-own-value')).toHaveCount(0);
   await own.getByRole('button', { name: '显示 OWN_SECRET', exact: true }).click();
@@ -85,7 +78,6 @@ test('Claude Code\'s 环境变量: masked values, 显示 once, Enter replaces, �
   expect(fixture.posts.at(-1)).toEqual({ action: 'reveal', harness: 'claude', name: 'OWN_SECRET' });
   await own.getByRole('button', { name: '隐藏 OWN_SECRET', exact: true }).click();
   await expect(page.getByText('synthetic-own-value')).toHaveCount(0);
-  // A write carries the version the list was read at.
   await own.getByLabel('OWN_SECRET', { exact: true }).fill('replaced');
   await own.getByLabel('OWN_SECRET', { exact: true }).press('Enter');
   await expect.poll(() => fixture.values.claude!.OWN_SECRET).toBe('replaced');
@@ -108,7 +100,6 @@ test('Claude Code\'s 环境变量: masked values, 显示 once, Enter replaces, �
   await confirm.getByRole('button', { name: '删除', exact: true }).click();
   await expect(added).toHaveCount(0);
   expect(fixture.posts.at(-1)).toEqual({ action: 'delete', harness: 'claude', name: 'CLAUDE_CODE_AUTO_MODE_SERVER', version: 'v3' });
-  // A refused write says why and reads the list again, so the next write carries the current version.
   fixture.state.refuse = '环境变量已变更，请刷新后重试。';
   const gets = fixture.state.gets;
   await own.getByLabel('OWN_SECRET', { exact: true }).fill('again');
@@ -148,7 +139,6 @@ test('Pi\'s 环境变量 are a list of its own', async ({ page }) => {
 
 test('a sign-in written by hand offers no button; a reserved name may be deleted; a revealed value goes when the tab is left', async ({ page }) => {
   const fixture = host();
-  // Without a gateway marker it is the owner's own API key, which 授权状态 leaves to the owner too (harness-env.ts rowsOf).
   fixture.values.claude = { ANTHROPIC_API_KEY: 'synthetic-api-key', PATH: '/tmp/own', OWN_SECRET: 'synthetic-own-value' };
   fixture.state.managed = { ANTHROPIC_API_KEY: 'signin', PATH: 'reserved' };
   await fixture.install(page);
@@ -160,7 +150,6 @@ test('a sign-in written by hand offers no button; a reserved name may be deleted
   const reserved = env.locator('[data-env="PATH"]');
   await expect(reserved).toContainText('polyforge 自用，不能修改');
   await expect(reserved.getByRole('button', { name: '删除 PATH', exact: true })).toBeVisible();
-  // Another tab and back: masked again, and not left in the page.
   const own = env.locator('[data-env="OWN_SECRET"]');
   await own.getByRole('button', { name: '显示 OWN_SECRET', exact: true }).click();
   await expect(own.getByText('synthetic-own-value', { exact: true })).toBeVisible();
@@ -194,7 +183,6 @@ test('a plain variable shows its value and is edited in plain text; one named li
   await secret.getByRole('button', { name: '显示 GITHUB_TOKEN', exact: true }).click();
   await expect(secret.getByText('synthetic-secret-value', { exact: true })).toBeVisible();
   expect(fixture.posts.filter(post => post.action === 'reveal')).toEqual([{ action: 'reveal', harness: 'claude', name: 'GITHUB_TOKEN' }]);
-  // The value is typed in plain text for a plain name, masked once the name looks like a secret.
   await env.getByRole('button', { name: '添加变量', exact: true }).click();
   const value = env.getByLabel('值', { exact: true });
   await env.getByLabel('变量名', { exact: true }).fill('CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC');
@@ -233,9 +221,7 @@ test('a long name stays on one line, its value and its buttons beside it', async
   const lined = async () => (await shape()).map(({ lines, level }) => ({ lines, level }));
   const before = await shape();
   expect(await lined()).toEqual(inline);
-  // The three plain rows start their fields at one place; the secret's makes room for 显示.
   expect(new Set(before.slice(0, 3).map(row => row.left)).size).toBe(1);
-  // Typing and a refused save move nothing: the reason goes under the field.
   const field = section(page).getByLabel('CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', { exact: true });
   await field.fill('2');
   expect(await shape()).toEqual(before);

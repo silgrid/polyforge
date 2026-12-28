@@ -1,7 +1,4 @@
 // carries: apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/settings/nav.tsx, packages/ui/src/kit/settings/ui.tsx, apps/desktop/src/renderer/settings-view.css, packages/ui/src/settings/settings/connections.css, packages/ui/src/settings/settings/SettingsModels.tsx, packages/ui/src/hub/SettingsPolyforge.tsx, packages/ui/src/hub/SettingsProjects.tsx, packages/ui/src/workspace/SettingsWorkspaces.tsx, packages/ui/src/settings/settings/SettingsDefaultChain.tsx, packages/ui/src/settings/SettingsInterface.tsx, apps/desktop/test/settings-place-fixture.tsx
-// A page that lists objects goes one level deeper on a phone; 项目 and 工作空间 are a computer's. ←, Esc and the phone app's
-// back go up one level at a time. Opened at an object (openSettings' target), 设置 shows that object. A row says its
-// page's value from what 设置 has read already; a desktop's navigation says none.
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -28,7 +25,6 @@ async function box(locator: Locator) {
   return found!;
 }
 
-/** The level shown: its title in the head, the path under it (none on the list), and ←'s name. */
 async function level(page: Page, title: string, path: string | undefined, backName: string) {
   await expect(head(page).getByRole('heading', { level: 2 })).toHaveText(title);
   if (path) await expect(head(page).locator('small')).toHaveText(path);
@@ -38,7 +34,6 @@ async function level(page: Page, title: string, path: string | undefined, backNa
   else await expect(nav(page)).toBeVisible();
 }
 
-/** What sticks out of the content or is missed by a finger. */
 async function misfits(page: Page, name: string) {
   const out = await content(page).evaluate((root, name) => {
     const found: string[] = [];
@@ -79,7 +74,6 @@ test.describe('in the page, a phone browser', () => {
   test('the list\'s rows say their page\'s value at their right; a desktop\'s navigation says none', async ({ page, baseURL }) => {
     test.setTimeout(90_000);
     await signInWith(page);
-    // Harness's value is the installs' read, which Harness reads on entering it.
     await open(page);
     await go(page, 'Harness');
     await head(page).getByRole('button', { name: '返回设置列表', exact: true }).click();
@@ -103,7 +97,6 @@ test.describe('in the page, a phone browser', () => {
     const { height } = page.viewportSize()!;
     await page.setViewportSize({ width: 1000, height });
     await expect(settings(page)).not.toHaveAttribute('data-phone');
-    // On a desktop 外观 is a row of 界面's group.
     await expect(nav(page).getByText('深色', { exact: true })).toHaveCount(0);
     await expect(nav(page).getByRole('group', { name: '界面', exact: true }).getByRole('button', { name: '外观', exact: true }))
       .toHaveAccessibleDescription('');
@@ -130,7 +123,6 @@ test.describe('in the page, a phone browser', () => {
     await expect(detail).toBeVisible();
     await expect(list).toBeHidden();
     await expect(detail.getByRole('heading', { name: '安装状态', level: 3 })).toBeVisible();
-    // The page's own head (its line, its 刷新) is the list's.
     await expect(settings(page).getByRole('button', { name: '说明：改的是 Pi / Claude Code / Antigravity 自己的配置，直接使用它们时也生效。', exact: true })).toHaveCount(0);
     expect(await misfits(page, 'Claude Code')).toEqual([]);
 
@@ -150,7 +142,6 @@ test.describe('in the page, a phone browser', () => {
     await expect(settings(page)).toHaveCount(0);
   });
 
-  // Back returns to the list at that object's row.
   for (const [name, path, listName, row, title, detailName] of [
     ['连接', '设置 › AIHub › 连接', 'AIHub 列表', /^qa/, 'AIHub qa', 'AIHub 详情'],
   ] as const) {
@@ -170,7 +161,6 @@ test.describe('in the page, a phone browser', () => {
       await level(page, title, path, `返回${name}`);
       await expect(detail).toBeVisible();
       await expect(list).toBeHidden();
-      // A phone reads an AIHub's address; changing it is a computer's.
       await expect(detail.getByText('https://qa.example.test/')).toBeVisible();
       await expect(detail.getByRole('button', { name: '修改', exact: true })).toHaveCount(0);
       await expect(settings(page).getByRole('heading', { name: title, exact: true })).toHaveCount(1);
@@ -184,7 +174,6 @@ test.describe('in the page, a phone browser', () => {
   }
 });
 
-// settings-place-fixture.tsx opens 设置 at a place, over a fake Android bridge with its back button.
 test.describe('opened at an object, the phone app', () => {
   const html = '<!doctype html><html lang="zh-CN"><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">' +
@@ -197,7 +186,7 @@ test.describe('opened at an object, the phone app', () => {
   test.beforeAll(async ({}, info) => {
     const fixture = createFixture({});
     const handle = fixture.listeners('request')[0] as (request: IncomingMessage, response: ServerResponse) => void;
-    // A cache per worker slot: the three phone projects run this file at the same time (playwright.config.ts).
+    // A cache per worker slot: the three phone projects run this file at the same time.
     const vite = await createVite({ configFile: false, cacheDir: join(info.project.outputDir, `mobile-settings-detail-vite-${info.parallelIndex}`),
       optimizeDeps: { entries: ['test/settings-place-fixture.tsx'] }, esbuild: { jsx: 'automatic' },
       server: { middlewareMode: true, ws: false, watch: null }, logLevel: 'warn' });
@@ -254,7 +243,6 @@ test.describe('opened at an object, the phone app', () => {
     await openAt(page, { page: 'models' });
     await level(page, 'Harness', '设置', '返回设置列表');
     expect(await pressBack(page)).toBe(true);
-    // No Harness named (a computer's 使用偏好 links there): the list first, then the one picked at that section.
     await openAt(page, { page: 'models', section: 'auth' });
     await level(page, 'Harness', '设置', '返回设置列表');
     await settings(page).getByRole('navigation', { name: 'Harness 列表', exact: true }).getByRole('button', { name: 'Claude Code', exact: true }).click();
@@ -262,7 +250,6 @@ test.describe('opened at an object, the phone app', () => {
     await expect(content(page).locator('[data-settings-section="auth"]').first()).toBeInViewport();
     expect(await pressBack(page)).toBe(true);
     await level(page, 'Harness', '设置', '返回设置列表');
-    // Back on the list, the place is left: Pi picked now shows from its top.
     await settings(page).getByRole('navigation', { name: 'Harness 列表', exact: true }).getByRole('button', { name: 'Pi', exact: true }).click();
     await level(page, 'Pi', '设置 › Harness', '返回 Harness');
     expect(await content(page).evaluate(element => element.scrollTop)).toBe(0);

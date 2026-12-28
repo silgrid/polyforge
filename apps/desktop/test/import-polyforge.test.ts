@@ -141,7 +141,6 @@ test('an interrupted import stays offered, resumes missing files, copies the lis
   const p = pair(t); seedTwoHosts(p.source);
   marker(p.userData, 'importing');
   mkdirSync(join(p.userData, 'ssh'), { mode: 0o700 });
-  // A partial copy from the interrupted attempt stays as it is.
   writeFileSync(join(p.userData, 'ssh', 'known_hosts'), 'PARTIAL\n', { mode: 0o600 });
   assert.deepEqual(await importOffer({ ...p, appName: DEV_PRODUCT_NAME }), { available: true, source: p.source, hosts: 2 });
   const result = await importFromPolyforge({ appData: p.appData, userData: p.userData });
@@ -157,14 +156,12 @@ test('an interrupted import stays offered, resumes missing files, copies the lis
 test('host count comes from the target list even when the list was skipped', async t => {
   const p = pair(t); seedTwoHosts(p.source);
   marker(p.userData, 'importing');
-  // The target's own list stays: resume skips it and reports its one host, not the source's two.
   writeFileSync(join(p.userData, 'remote-workstations.json'),
     '{"schema":1,"workstations":[{"id":"r-0123456789abcdef","name":"only","origin":"https://a.example"}]}\n', { mode: 0o600 });
   const result = await importFromPolyforge({ appData: p.appData, userData: p.userData });
   assert.ok(result.ok);
   assert.equal(result.hosts, 1);
   assert.equal(result.copied.includes('remote-workstations.json'), false);
-  // A source with SSH files only has no host list: the count is zero, not an error.
   const sshOnly = pair(t);
   mkdirSync(join(sshOnly.source, 'ssh'), { recursive: true, mode: 0o700 });
   writeFileSync(join(sshOnly.source, 'ssh', 'known_hosts'), 'box ssh-ed25519 AAAA\n', { mode: 0o600 });
@@ -185,7 +182,6 @@ test('a failed resumed import keeps the importing marker and partial files, and 
   assert.equal(readFileSync(join(p.userData, 'ssh', 'id_ed25519'), 'utf8'), 'PARTIAL\n');
   assert.equal(readdirSync(p.userData).includes('remote-workstation-keys'), false);
   assert.equal(readdirSync(join(p.userData, 'ssh')).includes('known_hosts'), false);
-  // Once the source is readable again the same importing marker lets the run finish.
   rmSync(join(p.source, 'remote-workstations.json'), { recursive: true });
   writeFileSync(join(p.source, 'remote-workstations.json'),
     '{"schema":1,"workstations":[{"id":"r-0123456789abcdef","name":"a","origin":"https://a.example"}]}\n', { mode: 0o600 });

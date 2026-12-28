@@ -1,6 +1,4 @@
 // carries: apps/station/src/faces/files.ts, packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/FileView.tsx, packages/ui/src/files/file-explorer.css, packages/ui/src/files/file-view.css, packages/ui/src/files/file-ide-layout.ts, packages/ui/src/kit/open-in-files.ts, apps/desktop/src/renderer/sidebar-width.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/client-state.ts, packages/files/src/files.ts
-// Real file routes over real files (packages/files/src/files.ts). PF_FILEIDE_SHOTS names a directory for review
-// pictures.
 import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -12,7 +10,6 @@ import { fileHost } from './file-host-fixture.ts';
 import { signIn } from './page-fixture.ts';
 
 const shots = process.env.PF_FILEIDE_SHOTS;
-/** The probe puts the page's 「在文件浏览器里打开」 entry (open-in-files.ts) on the window. */
 const host = fileHost({ async assets(info) {
   const assets = join(info.project.outputDir, 'file-ide-fixture', 'assets');
   const probe = resolve('test/open-in-files-probe.tsx');
@@ -41,7 +38,6 @@ async function shoot(page: Page, name: string) {
   await page.screenshot({ path: join(shots, `${name}.png`) });
 }
 
-/** A width dragged before, as the host's client state keeps it. */
 const savedPanelWidth = (page: Page, width: number) => host.reset(page, { clientState: { rightSidebarWidth: width } });
 
 async function openPanel(page: Page, { phone = false } = {}) {
@@ -69,7 +65,6 @@ test.beforeEach(async ({ page }) => {
   host.put('src/app/util.ts', 'export const util = 1;\n');
   host.put('docs/guide.md', '# 指南\n\n第一段。\n\n## 第二节\n\n第二段。\n');
   host.put('notes.txt', Array.from({ length: 80 }, (_, index) => `第 ${index + 1} 行笔记`).join('\n'));
-  // Mixed line breaks make the file read-only.
   host.put('mixed.log', `第 1 行日志\r\n${Array.from({ length: 79 }, (_, index) => `第 ${index + 2} 行日志`).join('\n')}`);
   host.put('README.md', '# 说明\n');
   await host.reset(page);
@@ -78,8 +73,6 @@ test.beforeEach(async ({ page }) => {
 test('the files panel opens in two columns at 1280 without a drag (owner 12-04)', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await openPanel(page);
-  // The default is 36% of the viewport, at least 560 px, within its maximum (file-ide-layout.test.ts has the other
-  // widths).
   expect(await width(page, '.shell-panel-slot')).toBe(560);
   expect(await width(page, '.shell-center')).toBeGreaterThanOrEqual(340);
   await expect(tree(page)).toBeVisible();
@@ -93,7 +86,6 @@ test('the files panel opens in two columns at 1280 without a drag (owner 12-04)'
 test('at 1024 the default panel is one column, as a dragged narrow width is', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 800 });
   await openPanel(page);
-  // 1024 − 184 − 5 − 340 = 495: below the split's 520px.
   expect(await width(page, '.shell-panel-slot')).toBe(495);
   await expect(tab(page, 'work')).toBeVisible();
   await expect(treeHandle(page)).toHaveCount(0);
@@ -103,7 +95,6 @@ test('at 1024 the default panel is one column, as a dragged narrow width is', as
 test('a wide panel shows the tree beside the open file; a tree click opens its tab and marks its row', async ({ page }) => {
   await openPanel(page);
   await widestPanel(page);
-  // 60% of 1440; the center keeps more than its 340 px.
   expect(await width(page, '.shell-panel-slot')).toBe(864);
   expect(await width(page, '.shell-center')).toBeGreaterThanOrEqual(340);
   await expect(tree(page)).toBeVisible();
@@ -140,7 +131,6 @@ test('the divider drags the tree within its bounds; the tree hides and comes bac
   await openPanel(page);
   await widestPanel(page);
   const section = '.file-ide-tree';
-  // 30% of the 864px panel.
   expect(await width(page, section)).toBe(259);
   const box = (await treeHandle(page).boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -148,7 +138,6 @@ test('the divider drags the tree within its bounds; the tree hides and comes bac
   await page.mouse.move(box.x + box.width / 2 + 100, box.y + box.height / 2, { steps: 4 });
   await page.mouse.up();
   expect(await width(page, section)).toBe(359);
-  // The file keeps 360px: the tree stops at 864 − 360.
   await treeHandle(page).focus();
   await page.keyboard.press('End');
   expect(await width(page, section)).toBe(504);
@@ -181,7 +170,6 @@ test('a narrow panel keeps one column; the widest panel splits at 1280 and 2560 
   await savedPanelWidth(page, 389);
   await openPanel(page);
   expect(await width(page, '.shell-panel-slot')).toBe(389);
-  // One column at 389 px: opening a file shows it instead of the tree.
   await row(page, 'README.md').click();
   await expect(tab(page, 'README.md')).toHaveAttribute('aria-selected', 'true');
   await expect(row(page, 'docs')).toBeHidden();
@@ -192,7 +180,6 @@ test('a narrow panel keeps one column; the widest panel splits at 1280 and 2560 
 
   await page.setViewportSize({ width: 1280, height: 900 });
   await widestPanel(page);
-  // 60% of 1280 is 768, but the center keeps 340 px beside the rail (205) and its handle (5): 730.
   expect(await width(page, '.shell-panel-slot')).toBe(730);
   expect(await width(page, '.shell-center')).toBeGreaterThanOrEqual(340);
   await expect(tree(page)).toBeVisible();
@@ -204,7 +191,6 @@ test('a narrow panel keeps one column; the widest panel splits at 1280 and 2560 
   expect(await width(page, '.shell-panel-slot')).toBe(1536);
   await expect(tree(page)).toBeVisible();
   await shoot(page, 'after-2560-max');
-  // A saved width past a smaller window's bound comes back within it.
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect.poll(() => width(page, '.shell-panel-slot')).toBe(864);
 });
@@ -229,7 +215,6 @@ test('the entry opens a file, unfolds the tree to it, shows its tab and marks th
   await expect(fileView(page).locator('.file-code-gutter [data-current-line]')).toHaveText('60');
   await shoot(page, 'after-1440-open-in-files-line');
 
-  // Markdown with a line shows its source; editable text marks it in the editor, read-only text in the text itself.
   expect(await openInFiles(page, { sessionId: 'seed-pi', path: 'docs/guide.md', line: 5 })).toEqual({ ok: true, kind: 'file', path: 'docs/guide.md' });
   await expect(tab(page, 'guide.md')).toHaveAttribute('aria-selected', 'true');
   await expect(fileView(page).getByRole('button', { name: '源码', exact: true })).toHaveAttribute('aria-pressed', 'true');
@@ -305,7 +290,6 @@ test('a collapsed wide panel reopens beside the tree as it was', async ({ page }
 test.describe('phone 390', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
-  // A phone's files page has no tabs (mobile-files.spec.ts).
   test('a phone keeps one column, one level at a time; the entry opens the panel on the file', async ({ page }) => {
     const heading = (name: string) => explorer(page).getByRole('heading', { name, level: 2, exact: true });
     await openPanel(page, { phone: true });

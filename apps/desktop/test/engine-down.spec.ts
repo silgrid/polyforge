@@ -11,10 +11,6 @@ import { goToSettings, settingsPage } from './settings-nav.ts';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { webBuild } from './fixture.mjs';
 
-// The real station, started as the launcher starts it (station/src/src.ts, the pf engine in its process). A workspace
-// mapped in the default AIHub whose folder was deleted keeps the engine from starting; the page alone has to be enough
-// to repair that.
-
 const port = Number(process.env.CLIENT_FIXTURE_PORT || 31866) + 11;
 const base = `http://127.0.0.1:${port}`;
 const password = 'engine-down-secret';
@@ -66,8 +62,7 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => {
   test.setTimeout(90_000);
-  // The station writes its data directory until it exits: wait for that (SIGKILL after 30 s), or a slow shutdown races
-  // the rm (ENOTEMPTY).
+  // The station writes its data directory until it exits: rm before that fails with ENOTEMPTY.
   if (station && station.exitCode === null && station.signalCode === null) {
     const exited = new Promise<void>(done => station!.once('exit', () => done()));
     station.kill('SIGTERM');
@@ -79,7 +74,6 @@ test.afterAll(async () => {
 });
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
-/** The page's name in 设置 (settings-nav.ts). */
 const tab = (name: 'AIHub' | '工作空间') => name === 'AIHub' ? '连接' : name;
 
 async function openSettings(page: Page) {
@@ -104,8 +98,6 @@ test('an engine refused by its configuration: the page opens, Settings says why 
   expect(await reason.textContent()).not.toMatch(banned);
   await expect(settings(page)).toContainText('工单不会跑：执行引擎未运行。');
 
-  // Without the engine the project list cannot be read, but the mapping is there to take out; that is written to the
-  // file at once.
   await goToSettings(page, tab('工作空间'));
   await expect(settings(page).getByRole('alert').filter({ hasText: '执行引擎未运行' })).toBeVisible();
   const detail = settingsPage(page);
@@ -117,7 +109,6 @@ test('an engine refused by its configuration: the page opens, Settings says why 
   await expect.poll(async () => (await readFile(config, 'utf8')).includes('hub = "default"'), { timeout: 10_000 }).toBe(false);
   expect(await readFile(config, 'utf8')).toContain('name = "demo"');
 
-  // The engine starts again after that write; the host is not restarted.
   await expect.poll(status, { timeout: 30_000, message: said }).toBe(200);
   await page.reload();
   await openSettingsAgain(page);

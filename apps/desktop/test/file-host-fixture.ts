@@ -1,5 +1,3 @@
-// The fixture host whose session file routes are the host's own (packages/files/src/files.ts) over a temporary directory
-// of each test.
 import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
@@ -16,16 +14,11 @@ import { json } from './page-fixture.ts';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture, fixtureAssets } from './fixture.mjs';
 
-/**
- * `root` is the host's workspace, `work` in it the directory of the fixture's session seed-pi. `places`: the host's
- * registered workspaces, read by their ids and searched. `assets`: a page built for the spec.
- */
 export function fileHost({ places = () => [], assets = async () => fixtureAssets() }: {
   places?: () => { id: string; name: string; path: string }[]; assets?: (info: TestInfo) => Promise<string> } = {}) {
   const host = {
     origin: '', root: '', work: '',
     downloads: [] as string[],
-    /** Under `work`. */
     put(path: string, content: string | Buffer) {
       mkdirSync(dirname(join(host.work, path)), { recursive: true });
       writeFileSync(join(host.work, path), content);
@@ -48,7 +41,6 @@ export function fileHost({ places = () => [], assets = async () => fixtureAssets
       const cwd = id === 'seed-pi' ? work : places().find(place => place.id === id)?.path;
       if (!cwd) return fallback.call(http, req, res);
       try {
-        // As station.ts: no-store on every answer (a cached one-byte read would skip the host), behind the host login.
         res.setHeader('cache-control', 'no-store');
         const verify = () => { if (!(req.headers.cookie ?? '').includes('pi_web_session=fixture.token')) throw new HttpError(401, '主机登录已失效，请重新登录。', { accepted: false }); };
         verify();

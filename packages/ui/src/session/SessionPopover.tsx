@@ -11,28 +11,19 @@ export type SessionPopoverProps = {
   popoverClassName?: string;
   maxWidth?: number;
   maxHeight?: number;
-  /** Instead of above the trigger; the caller sets its position and size. */
   place?: (box: HTMLElement) => void;
-  /** As wide as the row the trigger stands in, instead of as its content up to maxWidth. */
   wide?: boolean;
-  /** A selector of what it must not cover, over the trigger in the pane. */
   above?: string;
-  /** A selector of the panel its rows open over it: a press or the focus there leaves it open, elsewhere closes it. */
   under?: string;
-  /** Rendered only while open. */
   children: (api: { close: () => void; focusToggle: () => void }) => ReactNode;
-  /** Where the trigger stands (null: nowhere yet), for a trigger that moves while the popover is open: what it shows stays. */
   slot?: HTMLElement | null;
-  /** Takes the focus the trigger or popover held when both unmount. */
   onGone?: () => void;
 };
 
-/** Cuts a placed top-layer `box` where the scrolled panes end, which would clip it were it not in the top layer. */
 export function clipToPanes(box: HTMLElement) {
   const seen = box.closest('.pane-viewport')?.getBoundingClientRect();
   if (!seen) return;
   const { top, right, bottom, left } = box.getBoundingClientRect();
-  // An edge inside the panes keeps up to 40 px beyond it, for the shadow.
   const cuts = [seen.top - top, right - seen.right, bottom - seen.bottom, seen.left - left].map(cut => `${Math.max(-40, cut)}px`);
   box.style.clipPath = `inset(${cuts.join(' ')})`;
 }
@@ -45,8 +36,7 @@ export function SessionPopover({ label, buttonClassName, buttonTap, buttonConten
   const popupId = useId();
   const gone = useRef(onGone);
   useLayoutEffect(() => { gone.current = onGone; });
-  // Unmounted with the last item: a layout cleanup runs while the nodes are still in the page, so it sees where the
-  // focus is.
+  // A layout cleanup runs while the nodes are still in the page, so it sees where the focus is.
   useLayoutEffect(() => () => {
     const focused = document.activeElement;
     if (focused && (toggle.current?.contains(focused) || popup.current?.contains(focused))) gone.current?.();
@@ -57,7 +47,6 @@ export function SessionPopover({ label, buttonClassName, buttonTap, buttonConten
     if (!open || !box || !anchor) return;
     const pane = anchor.closest('.session-view');
     const kept = () => above ? pane?.querySelector(above) : undefined;
-    // In the top layer, out of the dock's scrolling.
     const place = () => {
       if (placeCustom) { placeCustom(box); return; }
       const bounds = pane?.getBoundingClientRect() ?? { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
@@ -79,7 +68,7 @@ export function SessionPopover({ label, buttonClassName, buttonTap, buttonConten
     if (pane) resize.observe(pane);
     resize.observe(anchor);
     const over = kept();
-    if (over) resize.observe(over); // Gone, the box comes back down.
+    if (over) resize.observe(over);
     resize.observe(box);
     window.addEventListener('scroll', place, true);
     window.addEventListener('resize', place);
@@ -95,7 +84,6 @@ export function SessionPopover({ label, buttonClassName, buttonTap, buttonConten
     const leave = ({ target }: Event) => {
       if (target instanceof Element && !popup.current?.contains(target) && !toggle.current?.contains(target) && !target.closest(under)) setOpen(false);
     };
-    // On neither the trigger nor a row (a press beside the rows, a row that went with its work), Esc comes from the page.
     const escape = (event: globalThis.KeyboardEvent) => { if (event.target === document.body) closeOnEscape(event); };
     const closed = new AbortController();
     document.addEventListener('pointerdown', leave, { capture: true, signal: closed.signal });
@@ -105,8 +93,6 @@ export function SessionPopover({ label, buttonClassName, buttonTap, buttonConten
   }, [open, under]);
   const close = () => setOpen(false);
   const focusToggle = () => toggle.current?.focus();
-  // Esc closes this layer while it is open: it must not reach an enclosing flyout. A closed trigger lets Esc
-  // continue to the page, as an ordinary button does.
   const closeOnEscape = (event: KeyboardEvent<HTMLElement> | globalThis.KeyboardEvent) => {
     if (event.key !== 'Escape') return;
     event.preventDefault();

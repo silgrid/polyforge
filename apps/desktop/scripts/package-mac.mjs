@@ -35,11 +35,9 @@ if (!macOS && (process.platform !== 'linux' || !rcodesign)) {
 if (!macOS) accessSync(resolve(rcodesign), constants.X_OK);
 const dmgTool = dmgTools(process.env, process.platform);
 
-// Goes into release.json, which the app's 「检查更新…」 compares; without PF_APP_RELEASE the package has no update check.
 const dev = isDevClient(process.env);
 const appRelease = validateAppRelease(process.env.PF_APP_RELEASE, dev);
 const { version, build } = JSON.parse(readFileSync('package.json', 'utf8'));
-// electron-builder names the bundle after productName.
 const { productName } = identityFor(dev, build);
 const identityFlags = identityArgs(dev);
 const appName = `${productName}.app`;
@@ -69,9 +67,8 @@ try {
   run('electron-builder', ['--mac', 'dir', ...builderArgs]);
   if (appRelease) writeFileSync(join(resources, 'release.json'), JSON.stringify({ version: appRelease }) + '\n', { flag: 'wx' });
 
-  // Sign the finished bundle after electron-builder has applied all packaging changes.
+  // Signed after electron-builder has applied all packaging changes: a later one breaks the signature.
   if (identity) {
-    // electron-builder already pins these tools in package-lock.json.
     const { signAsync } = await import('@electron/osx-sign');
     await signAsync({
       app,
@@ -80,7 +77,6 @@ try {
       identityValidation: false,
       preAutoEntitlements: false,
       preEmbedProvisioningProfile: false,
-      // Seal data as resources. Unpacked native modules (and Electron's bundled ShipIt) are code.
       ignore: file => {
         const withinApp = file.slice(app.length);
         const isResource = withinApp.includes('/Resources/');
@@ -102,11 +98,9 @@ try {
 
   const zip = join(stage, artifact);
   run('electron-builder', ['--mac', 'zip', ...builderArgs, '--prepackaged', app]);
-  // The zip and the DMG carry this very bundle: what each unpacks to has the signed app's paths, modes, links and bytes.
   const appTree = treeOf(app, appName);
   const unpacked = join(stage, 'verify');
   const archivedApp = join(unpacked, appName);
-  // install-mac.sh unpacks the zip with ditto.
   if (macOS) run('/usr/bin/ditto', ['-x', '-k', zip, unpacked]);
   else run('unzip', ['-q', zip, '-d', unpacked]);
   sameTree(treeOf(archivedApp, appName), appTree, artifact);
@@ -115,7 +109,6 @@ try {
   sameTree(dmgContents({ dmg, tools: dmgTool, work: join(stage, 'dmg-check') }), [...appTree, 'Applications\tl /Applications'].sort(), dmgArtifact);
   writeFileSync(join(stage, `${dmgArtifact}.sha256`), `${fileSha256(dmg)}  ${dmgArtifact}\n`, { flag: 'wx' });
   if (identity) {
-    // Verify the unpacked zip with the certificate and sealed resources.
     run('/usr/bin/codesign', ['--verify', '--deep', '--strict', archivedApp]);
     const requirement = `anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf = H"${identity}"`;
     run('/usr/bin/codesign', ['--verify', `-R=${requirement}`, archivedApp]);

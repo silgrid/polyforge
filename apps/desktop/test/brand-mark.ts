@@ -2,11 +2,8 @@ import { readFileSync } from 'node:fs';
 import { expect } from '@playwright/test';
 import type { Locator } from '@playwright/test';
 
-// The sidebar's brand block draws the small master (apps/brand), as tall as the toolbar and the session tab bar together;
-// a phone's drawer has a height and an icon size of its own.
 const small = readFileSync('../brand/icon-small.svg', 'utf8').trim();
 
-/** The SVG a data: URL carries; Vite inlines a small asset as one, quotes as '. */
 function svgOf(src: string) {
   const base64 = 'data:image/svg+xml;base64,';
   if (src.startsWith(base64)) return Buffer.from(src.slice(base64.length), 'base64').toString('utf8').trim();
@@ -29,7 +26,6 @@ export async function expectBrandMark(brand: Locator, { height, size = 34.5 }: {
     return parseFloat(shell.getPropertyValue('--shell-toolbar-height')) + parseFloat(shell.getPropertyValue('--shell-tabs-height'));
   });
   expect(row.height).toBe(tall);
-  // Centred on the name and its version line, by its box and by the glyphs' own height.
   expect(Math.abs((icon.y + icon.height / 2) - (name.y + name.height / 2))).toBeLessThanOrEqual(1);
   const glyphs = await mark.locator('xpath=following-sibling::div[1]').evaluate(node => {
     const range = document.createRange();

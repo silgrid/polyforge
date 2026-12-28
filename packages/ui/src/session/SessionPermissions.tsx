@@ -6,16 +6,12 @@ import { SessionIcon } from '../kit/SessionIcon.tsx';
 import { toast } from '../kit/ui/index.ts';
 import './session-permissions.css';
 
-// The host words every point for the session's harness (apps/station permissions.ts); the page keeps no text of its own
-// about what a point allows.
-
 const caption = (choice: PermissionChoice) => choice.tag ? `${choice.label} · ${choice.tag}` : choice.label;
 
 async function readPermissions(path: string, signal: AbortSignal, choice?: PermissionChoice) {
   try {
     return await hostJson(path, { signal, timeoutMs: 8_000, ...(choice ? { method: 'POST', body: { access: choice.access } } : {}) }) as SessionPermissions;
   } catch (error) {
-    // The route's own answers to a refusal carry their `reason`: the page says it, or that it has no state.
     if (error instanceof HostError && error.status !== 401 && Object.keys(error.body).length) {
       throw new Error((error.body as Partial<SessionPermissions>).reason ?? '主机未返回权限状态。', { cause: error });
     }
@@ -23,7 +19,6 @@ async function readPermissions(path: string, signal: AbortSignal, choice?: Permi
   }
 }
 
-/** A changed point applies at the next start. */
 export function useSessionPermissions(id: string, enabled: boolean, running: boolean) {
   const path = enabled ? `/api/sessions/${encodeURIComponent(id)}/permissions` : undefined;
   const [value, setValue] = useState<SessionPermissions>();
@@ -96,7 +91,6 @@ export function SessionPermissionPicker({ permissions, harness, running, blocked
   const menuId = useId();
   const title = `${harness} · 会话权限`;
   const shown = value ? caption(value.requested) : '权限 —';
-  // A point that is no preset (Pi 按需确认, say) is listed as 自定义, checked, above the presets.
   const custom = value && !value.presets.some(preset => preset.id === value.requested.id) ? value.requested : undefined;
   const hasMenu = Boolean(value?.presets.length);
   const disabled = blocked || running || saving || !readable || !hasMenu;
@@ -112,8 +106,6 @@ export function SessionPermissionPicker({ permissions, harness, running, blocked
     const anchor = chip.current;
     const pane = anchor?.closest('.session-view');
     if (!expanded || !popup || !anchor || !pane) return;
-    // The width is desktop-surfaces.css's .composer-choice-menu; as tall as its rows where the pane has the room, else
-    // it scrolls.
     const place = () => {
       const bounds = pane.getBoundingClientRect();
       const button = anchor.getBoundingClientRect();

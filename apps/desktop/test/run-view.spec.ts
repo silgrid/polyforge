@@ -99,7 +99,6 @@ async function routeWorkItem(page: Page, row = workItem()) {
   });
 }
 async function openWorkItem(page: Page) {
-  // The panel holds the same ticket's conversation: closed, the page is read alone.
   if (await tool(page).getAttribute('aria-expanded') === 'true') await tool(page).click();
   await page.getByRole('button', { name: '工单入口', exact: true }).click();
   await page.getByRole('region', { name: '工单列表', exact: true }).getByRole('button', { name: /#473/ }).click();
@@ -199,7 +198,6 @@ test('单步设置: 只显示选中步骤，四条 override 写入与原格式�
   const verification = settings.locator('[data-step="verification"]');
   await expect(verification).toBeVisible();
 
-  // A half-chosen Harness draft is dropped with its step; Esc closes a menu or the add panel, not the detail.
   await verification.getByRole('button', { name: '选择 Harness', exact: true }).click();
   await page.getByRole('option', { name: 'Claude Code', exact: true }).click();
   await expect(verification.getByRole('button', { name: '选择 Harness', exact: true })).toHaveText('Claude Code');
@@ -225,7 +223,6 @@ test('单步设置: 只显示选中步骤，四条 override 写入与原格式�
   await verification.getByRole('button', { name: '选择模型', exact: true }).click();
   await page.getByRole('option', { name: /Opus 5\.5/ }).click();
   await expect(verification.getByRole('status')).toHaveText('已保存，下一次派发起生效');
-  // The settings are read again after each save, and the row they name is another one.
   await expect(verification.getByRole('button', { name: '选择模型', exact: true })).toContainText('Opus 5.5');
   const effort = verification.getByRole('button', { name: '选择 Effort', exact: true });
   await effort.click();
@@ -693,7 +690,6 @@ test('步骤卡片: 已中断加用时与超时、跳过、未设上限、模型
   await expect(selected).toContainText('已超时');
   await expect(selected).toContainText('最多 30 秒');
   expect(await selected.locator('.run-step-progress i').evaluate(el => (el as HTMLElement).style.width)).toBe('100%');
-  // No step runs, but the ticket butler still takes messages.
   await expect(detail.locator('.run-running-row')).toHaveCount(0);
   await expect(ticketButler(page).getByLabel('消息', { exact: true })).toBeVisible();
   await steps.getByRole('tab', { name: /^验证/ }).click();
@@ -831,7 +827,6 @@ test('票管家会话: 左边是 AI，右边每条输入写明是谁；系统的
   }
   expect(new Set(colours).size).toBe(3);
 
-  // On its way it is the owner's already.
   const input = butler.getByLabel('消息', { exact: true });
   await input.fill('还没回的提问');
   await input.press('Enter');
@@ -968,7 +963,6 @@ test('面板的步骤浮框: 点一步弹出它的会话和模型设置，没有
   await expect(box.getByLabel('消息', { exact: true })).toHaveCount(0);
   await expect(box.getByRole('button', { name: /^下一轮/ })).toContainText('Opus 5.5 · 思考 高');
   await expect(page.getByRole('list', { name: '决定台账' })).toHaveCount(0);
-  // Beside the panel, not over it; rows of a step that runs appear live.
   const [fly, side] = await Promise.all([box.boundingBox(), pane(page).boundingBox()]);
   expect(fly!.x + fly!.width).toBeLessThanOrEqual(side!.x);
   expect((await page.request.post('/__fixture/emit', { data: { id: 'step-review',
@@ -986,7 +980,6 @@ test('面板的步骤浮框: 点一步弹出它的会话和模型设置，没有
   await page.keyboard.press('Escape');
   await expect(box).toHaveCount(0);
   await expect(build).toBeFocused();
-  // Esc with the focus in the panel closes the flyout, not the panel; an input method keeps its own.
   await build.click();
   await input.focus();
   await input.dispatchEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true, cancelable: true });
@@ -1143,12 +1136,10 @@ test('面板的步骤浮框: 关掉再打开，停在上次读到的那条', asy
   const box = stepFlyout(page), read = box.getByText('第 11 条记录', { exact: true });
   const fromTop = async () => (await read.boundingBox())!.y - (await box.locator('.session-thread').boundingBox())!.y;
   await stepCell(page, '审查').click();
-  // The step's record opens at its end, before anything was read in it.
   await expect(box.getByText('第 39 条记录', { exact: true })).toBeInViewport();
   await read.evaluate(node => node.scrollIntoView({ block: 'start' }));
   await expect(read).toBeInViewport();
   const place = await fromTop();
-  // The place is kept a frame after the scroll.
   await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
   await page.keyboard.press('Escape');
   await expect(box).toHaveCount(0);
@@ -1157,14 +1148,12 @@ test('面板的步骤浮框: 关掉再打开，停在上次读到的那条', asy
   expect(Math.abs(await fromTop() - place)).toBeLessThanOrEqual(2);
 });
 
-/** A build of four rounds in one session, whose history is read page by page. */
 async function fourRounds(page: Page) {
   const s = 'step-build', start = (seq: number, at: number) => started(seq, ago(at), 'build', s, 'claude:claude-opus-5-5:high');
   const ledger: LedgerRow[] = [opened(1, ago(60), 5), start(2, 59), handed(3, ago(50), s), decision(4, ago(49), 'rework', '退回', { target: 'build' }),
     start(5, 48), handed(6, ago(40), s), decision(7, ago(39), 'rework', '再退回', { target: 'build' }),
     start(8, 38), handed(9, ago(30), s), decision(10, ago(29), 'next', '再改一次', { target: 'build' }), start(11, 28)];
   const say = (role: string, text: string) => ({ role, content: [{ type: 'text', text }] });
-  // The last reply of each round is taller than the pane: the replies ahead of it fold into a line.
   const rows = [1, 3, 5, 7].flatMap((turn, n) => [say('user', `Language: Chinese.\n\nwi_run473 · build@${turn}\n\n说明`),
     ...Array.from({ length: 40 }, (_, k) => say('assistant', `第 ${n + 1} 轮的第 ${k} 段`)), say('assistant', `${'检查记录。\n\n'.repeat(60)}第 ${n + 1} 轮写完了`)]);
   await page.route(new RegExp(`/api/sessions/${s}(?:/context)?\\?`), route => {
@@ -1180,7 +1169,6 @@ async function fourRounds(page: Page) {
   await resetHost(page, { rows: rowsWith(), runs: { wi_run473: run } });
   await page.route('**/api/polyforge/runs/wi_run473?*', route => route.fulfill({ json: run }));
   await connect(page);
-  /** How far under the top of the thread a round's first message is. */
   const top = (root: Locator, round: number) => from(root, '系统 · 派发任务').filter({ hasText: `第 ${round} 轮` })
     .evaluate(node => node.getBoundingClientRect().top - node.closest('.session-thread')!.getBoundingClientRect().top, undefined, { timeout: 1000 }).catch(() => 999);
   const atStart = async (root: Locator, round: number) => {
@@ -1219,7 +1207,6 @@ test('工单页: 历次会话里的每一次打开在那一次的开头，最近
   await expect(popover).toHaveCount(0);
   await card.getByRole('button', { name: /^第 4 次/ }).click();
   await atEnd(popover);
-  // A round that starts meanwhile leaves its reader there.
   run.ledger.push(handed(12, ago(20), 'step-build'), decision(13, ago(19), 'next', '再改一次', { target: 'build' }), started(14, ago(18), 'build', 'step-build'));
   await refreshRun(page);
   await expect(card.getByRole('button', { name: /^第 5 次/ })).toBeAttached();
@@ -1317,7 +1304,6 @@ test('票管家和步骤会话: 被完成通知唤醒后的过程收成一行，
     await patient(root.getByText('交给子 Agent 核对。')).toBeVisible();
     const line = root.locator('.session-process[data-wake] .session-process-toggle');
     if (running) {
-      // Woken and working: its steps are open directly, with the at-work line at the bottom.
       await patient(line).toHaveCount(0);
       await patient(root.locator('details.session-tool')).toHaveCount(2);
       await patient(root.locator('.session-notice-row')).toHaveCount(1);
@@ -1344,7 +1330,6 @@ test('票管家会话和步骤记录: 没加载的轮次只写第几轮，点了
   const input = (id: string, words: string) => say('user', letterText({ id, from: `session:${reviewer}`, source: 'step' }, words), { requestId: id });
   const rows = [say('user', `wi_run473 · build@1\n\n主机派发的说明原文\n\n${addresses}`), say('assistant', '开工。'), input('m-1', '缺一条测试，已退回。'),
     ...Array.from({ length: 60 }, (_, n) => say('assistant', `第 ${n} 段`)), input('m-2', '测试补上了。'),
-    // Taller than the pane: no earlier page is read by itself.
     say('assistant', '收到。\n\n'.repeat(80))];
   const starts: string[] = [];
   await routeWorkItem(page);
@@ -1369,7 +1354,6 @@ test('票管家会话和步骤记录: 没加载的轮次只写第几轮，点了
     await patient(markers.nth(1)).toHaveAttribute('aria-current', 'location');
     await patient(from(root, '审查').first()).toBeFocused();
     expect(starts).toContain(`${session} m2`);
-    // A page before it may follow by itself: what it holds is named too.
     await patient.poll(async () => (await said()).slice(1)).toEqual(twice('第 2 轮：审查：缺一条测试，已退回。', '第 3 轮：审查：测试补上了。'));
     await markers.nth(0).click();
     await patient.poll(async () => (await said())[0]![0]).toMatch(/^第 1 轮：系统 · 派发任务：构建 · 第 1 轮：车道改到本地/);
@@ -1469,7 +1453,6 @@ test('票管家的会话同时开在工单页和运行态: 两边都有实时输
   });
   await openWorkItem(page);
   const left = ticketButler(page);
-  // A turn Claude started on its own takes no steer, so this one is started from the page.
   await left.getByLabel('消息', { exact: true }).fill('跑起来');
   await left.getByRole('button', { name: '发送', exact: true }).click();
   await expect(left.locator('.session-state')).toHaveText('运行中');

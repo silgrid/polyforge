@@ -2,7 +2,6 @@
 import { expect, test } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 
-// The shared highlighter is refractor; unknown languages stay plain.
 test('a reply\'s fenced code is coloured by its language and keeps its text', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
   const reply = ['验证命令：', '', '```bash', 'npm test && echo "ok"', '```', '', '```unknown-lang', 'plain text', '```'].join('\n');

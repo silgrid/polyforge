@@ -1,5 +1,4 @@
 // carries: apps/desktop/src/renderer/native-host-update-card.css, apps/desktop/src/renderer/NativeHostUpdateCard.tsx, apps/desktop/src/renderer/host-update-http.ts
-// On a phone the host's update card is at the drawer's foot, a dot on the drawer's button while it is closed.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { candidate, expectAtRailFoot, expectMark, fakeHostUpdate, followUpdate, interrupted, navButton, offer, openHostPage, summary, updating } from './host-update-fixture.ts';

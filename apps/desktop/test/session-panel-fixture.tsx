@@ -10,8 +10,6 @@ import { WorkflowEditor } from '@polyforge/ui/workflow/page';
 import { registerRefreshParticipant } from '../src/renderer/refresh-check.ts';
 import '../src/renderer/style.css';
 
-// SessionPanel as the workflow editor embeds its chat: inside the page's own <main>, in a fixed-height cell, without the
-// 「工作空间 · 主机」 line and with the composer state kept by the panel.
 const query = new URLSearchParams(location.search);
 const transport = browserTransport();
 const editorMode = query.get('editor') === '1';

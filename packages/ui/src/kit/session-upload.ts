@@ -2,11 +2,9 @@ import { isRecord, record } from '@polyforge/contract';
 import { answered, fetchWithLogin, hostText, unanswered } from './host-login.ts';
 import { hostUnavailableText } from './http-outcome.ts';
 
-// A sent message names each uploaded file as `@.polyforge-attachments/<uuid>-<sanitized name>`.
 const attachmentReference = /(^|\s)@(\.polyforge-attachments\/[\p{L}\p{M}\p{N}._-]{1,260})(?=\s|$)/gu;
 const uploadPrefix = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}-/;
 
-/** Returns its path relative to the session's working directory; checkAttachmentLimits checks its size. */
 export async function uploadSessionFile(sessionId: string, file: File): Promise<string> {
   const query = new URLSearchParams({ name: file.name });
   const response = await fetchWithLogin(`/api/sessions/${encodeURIComponent(sessionId)}/uploads?${query}`, {
@@ -46,7 +44,6 @@ export function fileKind(name: string) {
   return extension ? fileKinds[extension] ?? extension.toUpperCase() : '文件';
 }
 
-/** One GET of a session's file route (`path` relative to its working directory): its status and JSON body; a refusal without one has {}. */
 export async function readSessionRoute(sessionId: string, route: 'files' | 'file-preview' | 'file-image' | 'file-search' | 'workspace-search', path: string,
   signal: AbortSignal) {
   let response: Response;
@@ -60,7 +57,6 @@ export async function readSessionRoute(sessionId: string, route: 'files' | 'file
   }
   const read: unknown = await response.json().catch(() => undefined);
   const body = record(read);
-  // A proxy in front of the host that could not reach it answers without the host's reason: no answer either.
   if ((response.status === 502 || response.status === 503 || response.status === 504) && typeof body.error !== 'string') {
     throw unanswered(undefined, hostUnavailableText(response.status));
   }
@@ -69,7 +65,6 @@ export async function readSessionRoute(sessionId: string, route: 'files' | 'file
   return { status: response.status, ok: response.ok, body };
 }
 
-/** The host's own words are English. */
 export function sessionRouteFailure(status: number, what: '文件' | '目录'): string {
   if (status === 401) return '主机登录已失效，请重新登录。';
   if (status === 403) return `无权读取此${what}。`;
@@ -88,7 +83,6 @@ export async function previewSessionFile(sessionId: string, path: string, signal
   return { text: body.text as string, truncated: body.truncated as boolean };
 }
 
-/** For the composer's 「@」 menu (files.ts indexSessionFiles). `truncated`: the host's cap cut the list short. */
 export async function readSessionFileIndex(sessionId: string, signal: AbortSignal): Promise<{ files: string[]; truncated: boolean }> {
   const response = await fetchWithLogin(`/api/sessions/${encodeURIComponent(sessionId)}/file-index`, {
     credentials: 'same-origin', redirect: 'error', signal,

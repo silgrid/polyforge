@@ -10,7 +10,6 @@ import { fileURLToPath } from 'node:url';
 import { buildDmg, dmgContents, dmgTools, sameTree, treeOf } from '../scripts/mac-dmg.mjs';
 
 const packageMac = fileURLToPath(new URL('../scripts/package-mac.mjs', import.meta.url));
-// Linux builds the DMG with the libdmg-hfsplus tools (PF_DMG_TOOLS, README「macOS Apple Silicon」); macOS with hdiutil.
 const realTools = process.platform === 'darwin' || process.env.PF_DMG_TOOLS;
 const needsTools = realTools ? false : 'needs PF_DMG_TOOLS (dmg, hfsplus, mkfs.hfsplus) on Linux';
 
@@ -49,7 +48,6 @@ test('the DMG holds Polyforge.app byte for byte (modes and symlinks too) beside 
   const out = join(dir, 'Polyforge.dmg');
   buildDmg({ app, out, volume: 'Polyforge', tools, work: join(dir, 'work') });
   const bytes = readFileSync(out);
-  // UDIF: the last 512 bytes are the koly trailer.
   assert.equal(bytes.subarray(bytes.length - 512, bytes.length - 508).toString('latin1'), 'koly');
   const contents = dmgContents({ dmg: out, tools, work: join(dir, 'check') });
   assert.deepEqual(contents, [...treeOf(app, 'Polyforge.app'), 'Applications\tl /Applications'].sort());
@@ -90,7 +88,6 @@ test('Linux needs PF_DMG_TOOLS: a directory with executable dmg, hfsplus and mkf
   assert.deepEqual(dmgTools({}, 'darwin'), { kind: 'hdiutil' });
 });
 
-/** In a throwaway client directory: package.json only; release/ as given. */
 function preflight(t: test.TestContext, env: Record<string, string>, existing: string[] = []) {
   const dir = scratch(t);
   writeFileSync(join(dir, 'package.json'), JSON.stringify({ version: '0.3.0', build: { productName: 'Polyforge' } }));

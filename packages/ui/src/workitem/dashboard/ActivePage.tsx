@@ -1,6 +1,3 @@
-// Paused, blocked and ready are read 25 work items a page from the host (its cursor passed back as is), filtered at the
-// AIHub and grouped within the page. Running is read at once with each host's live summary, and filtered, grouped over
-// all of them and paged here. A row without a live summary says why: its machine's version sends none.
 import { useEffect } from 'react';
 import type { DashboardActive, DashboardLens, DashboardOverview, DashboardProject, DashboardStatus, Row } from '@polyforge/contract';
 import { workflowLabel } from '@polyforge/contract';
@@ -20,30 +17,24 @@ export const perPage = 25;
 
 export type ActiveView = {
   status: DashboardStatus; bundle: string; grouping: Grouping; tag?: ActiveTag; filter: LiveFilter;
-  /** `cursors[i]` reads page i (none for the first; running reads all at once); `of`: the list they belong to. */
   paging: { of: string; page: number; cursors: (string | undefined)[] };
 };
 
-/** A grouping as its option says it, so the select needs no 「分组」 label: 「不分组」, 「按项目分组」, 「按 harness 分组」. */
 const groupingText = ({ id, label }: { id: Grouping; label: string }) =>
   id === 'none' ? label : /^[a-z]/i.test(label) ? `按 ${label} 分组` : `按${label}分组`;
 const filterKeys = [['step', '步骤', '全部步骤'], ['harness', 'harness', '全部 harness'], ['model', '模型', '全部模型'], ['machine', '机器', '全部机器']] as const;
 
 type Props = {
-  /** A phone: no filter and no grouping; the detail takes the list's place. */
   phone?: boolean;
   profile: string; lens: DashboardLens; project: string; overview: DashboardOverview; now: number;
   view: ActiveView; onView: (next: ActiveView) => void;
   selected?: Row; onSelect: (row: Row | undefined) => void;
-  /** The workflows seen in this AIHub's rows so far. */
   bundles: readonly string[]; onRows: (rows: readonly Row[]) => void;
   projectOf: (name: string) => DashboardProject | undefined;
   onOpenWorkItem?: (wi: string) => void;
-  /** The page's 「刷新」: a new value reads again now. */
   token: number;
 };
 
-/** A new status, project, workflow or lens starts again at its first page. */
 export const listOf = (profile: string, lens: DashboardLens, project: string, view: Pick<ActiveView, 'status' | 'bundle'>) =>
   JSON.stringify([profile, lens, project, view.status, view.bundle]);
 
@@ -64,7 +55,6 @@ export function ActivePage({ phone = false, profile, lens, project, overview, no
   const rows = answer?.items ? sortPage(answer.items, view.status) : [];
   const grouping: Grouping = running || !liveGroupings.includes(view.grouping) ? view.grouping : 'none';
   const shown = running ? filtered(tagged(rows, view.tag, stale), view.filter, stepLabel) : tagged(rows, view.tag, stale);
-  // running: grouped over every row, then shown 25 a page (a group's count is all of it)
   const ordered = groupPage(shown, grouping, stepLabel);
   const page = running ? ordered.flatMap(group => group.rows.map(row => ({ group, row }))).slice(paging.page * perPage, (paging.page + 1) * perPage) : undefined;
   const groups = page ? ordered.flatMap(group => {

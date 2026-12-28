@@ -1,6 +1,4 @@
 // carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/useThreadScroll.ts, packages/ui/src/session/live/*, packages/ui/src/session/composer-state.ts, packages/ui/src/session/reading-position.ts, packages/ui/src/session/session-panel-props.ts, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/session-view.css, packages/ui/src/session/pending-send.ts
-// 「引导」 and 「排队」 show only while a turn runs. The page holds an 排队, Pi's as Claude's, and sends it as the next message
-// once the turn ends.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
@@ -44,7 +42,6 @@ test('a running Pi turn offers 引导 and 排队 beside 停止, 排队 going onc
   expect(await sent).toMatchObject({ message: '先看日志', streamingBehavior: 'steer' });
   await expect(message(page)).toHaveValue('');
 
-  // 排队 waits in the page for the turn's end, as Claude's does, then goes as the next message.
   await message(page).fill('然后更新文档');
   await followUp(page).click();
   await expect(message(page)).toHaveValue('');

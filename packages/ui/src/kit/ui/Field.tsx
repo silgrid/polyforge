@@ -6,14 +6,12 @@ export type FieldProps = {
   label: ReactNode;
   hint?: ReactNode;
   error?: ReactNode;
-  /** One control (input, select, textarea); the label wraps it. */
   children: ReactNode;
   className?: string;
 };
 
 type Described = { 'aria-describedby'?: string; 'aria-invalid'?: boolean | 'true' | 'false' };
 
-/** A single element child gets aria-describedby for the hint and the error. */
 export function Field({ label, hint, error, children, className }: FieldProps) {
   const id = useId();
   const hintId = hint ? `${id}-hint` : undefined;

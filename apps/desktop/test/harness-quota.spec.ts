@@ -75,7 +75,6 @@ test('an account never queried, one that failed, one without figures and a harne
   const colour = await old.evaluate(node => getComputedStyle(node).color);
   await reread({ supported: true, interval: 0, accounts: { default: { status: 'failed', checkedAt: at(25, 9, 57), meters: [] } } });
   await expect(account.getByText('查询失败 · 额度未知', { exact: true })).toBeVisible();
-  // How it is signed in stands in the name's tooltip, and in sight only where it may be why there are no figures.
   const login = account.getByText('官方 Claude Code CLI · claude.ai', { exact: true });
   await expect(login).toHaveCount(0);
   await expect(account.getByTitle('官方 Claude Code CLI · claude.ai', { exact: true })).toHaveText('Claude Code 登录');
@@ -114,7 +113,6 @@ test('刷新 asks the harness once and shows its answer; a refusal says why, unt
   await expect(account.getByRole('alert')).toHaveText('主机正在关闭。');
   await expect(meter(account, '每周')).toContainText('已用 11%');
   await expect(refresh).toBeEnabled();
-  // Reading what the host keeps goes on, but does not clear the refusal.
   const { reads } = host;
   host.quota = { supported: true, interval: 0, accounts: { default: ok([week(12)], at(25, 10)) } };
   await page.clock.runFor(16_000);
@@ -137,7 +135,6 @@ test('the quota is read while its harness is the one shown, and not behind anoth
   await expect(account).toHaveCount(0);
   ({ reads } = host);
   await page.clock.runFor(46_000);
-  // Any read the page had asked for reaches the host before this one, so this is the only new read.
   await page.evaluate(() => fetch('/api/settings/accounts/claude/quota'));
   expect(host.reads).toBe(reads + 1);
   await harnesses.getByRole('button', { name: 'Claude Code', exact: true }).click();
@@ -177,7 +174,6 @@ test('signed out there is no quota to see, and a new login shows none of the old
   await page.route('**/api/settings/accounts/claude/sign-in?*', route => route.fulfill({ json: { id: 'login-1', state: 'done', message: '登录完成。' } }));
   await page.route('**/api/settings/accounts/claude/sign-in', route =>
     route.fulfill({ json: { id: 'login-1', state: 'running', message: '正在启动…' } }));
-  // The next quota read is late: until then nothing of the old login may show.
   const late = Promise.withResolvers<void>();
   await page.route('**/api/settings/accounts/claude/quota', async route => {
     await late.promise;
@@ -223,7 +219,6 @@ test('an account that uses a key is not called signed in and has no subscription
   await expect(refresh).toHaveCount(0);
   await expect(every).toHaveCount(0);
   await expect(account.getByRole('button', { name: '开始登录', exact: true })).toBeEnabled();
-  // What was used on a subscription before the key is not the key's.
   host.quota = { supported: true, interval: 0, accounts: { default: ok([{ type: 'limit', id: 'five_hour', label: '5 小时', usedPercent: 35 }]) } };
   const { reads } = host;
   await show();

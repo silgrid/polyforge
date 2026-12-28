@@ -4,12 +4,9 @@ import { SettingBlock, SettingRow } from './layout.tsx';
 import { usePhone } from '../mobile-shell.ts';
 import type { SettingsViewProps } from './types.ts';
 
-/* One value each for every AIHub of the host. */
-
 const goDuration = /^-?(?:(?:\d+(?:\.\d*)?|\.\d+)(?:ns|us|µs|ms|s|m|h))+$/;
 const durationUnits: Record<string, number> = { ns: 1, us: 1e3, 'µs': 1e3, ms: 1e6, s: 1e9, m: 6e10, h: 3.6e12 };
 
-/** Go time.ParseDuration's grammar in nanoseconds. */
 function durationNs(value: string) {
   if (value.length > 64 || !goDuration.test(value)) return;
   let total = 0;
@@ -17,12 +14,10 @@ function durationNs(value: string) {
   return value.startsWith('-') ? -total : total;
 }
 
-/** Go's normalized form drops trailing zero units for display: 1h30m0s -> 1h30m. */
 function shortDuration(value: string) {
   return value.replace(/(\d[hm])0s$/, '$1').replace(/(\dh)0m$/, '$1');
 }
 
-/** Undefined values are a host that does not report them (`noted`: a phone says so under the row). */
 export function HostTimeoutRows({ host, readOnly, noted }: { host: Pick<SettingsViewProps, 'stepTimeout' | 'stallWindow' | 'onSetHostTimeout'>; readOnly?: boolean; noted?: boolean }) {
   const phone = usePhone();
   const save = readOnly ? undefined : host.onSetHostTimeout;
@@ -33,7 +28,6 @@ export function HostTimeoutRows({ host, readOnly, noted }: { host: Pick<Settings
         validate={value => !value || (goDuration.test(value) && /[1-9]/.test(value) && !(key === 'step_timeout' && value.startsWith('-'))) ? undefined
           : `${label}须为${key === 'step_timeout' ? '正时长，例如 45m' : '非零时长，例如 10m'}。`}
         onSave={save && current !== undefined ? async value => {
-          // 90m and 1h30m0s are one duration: only a different length is written.
           if ((value || null) !== current && (!value || !current || durationNs(value) !== durationNs(current))) await save({ key, value: value || null, expected: current });
         } : undefined} />
     </SettingRow>

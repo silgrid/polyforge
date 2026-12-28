@@ -8,7 +8,6 @@ import { ItemName, SettingsJump, Tag } from './parts.tsx';
 import { NoProjects } from './ProjectsPage.tsx';
 
 type Props = {
-  /** A phone: 只看我的's numbers and 需要关注's first ten; 我的工单 lists the rest. */
   phone?: boolean;
   overview: DashboardOverview;
   aihub: string;

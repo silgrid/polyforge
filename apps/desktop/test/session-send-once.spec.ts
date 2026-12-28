@@ -3,9 +3,6 @@ import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 
-// The page's stream may run behind the history (a proxy buffering it): a read that already holds the message must not
-// leave a second, live copy. The host names the history row of each live message and the send a user message echoes;
-// the page merges by those, not by text or time.
 const thread = (page: Page) => page.getByRole('region', { name: '会话历史' });
 const composer = (page: Page) => page.getByRole('textbox', { name: '消息', exact: true });
 const state = (page: Page) => page.locator('.session-state');
@@ -15,10 +12,6 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 const post = async (request: APIRequestContext, path: string, data: object) =>
   expect((await request.post(path, { data })).ok()).toBe(true);
 const release = (request: APIRequestContext) => post(request, '/__fixture/release', { id: 'seed-claude' });
-/**
- * The held echo goes out, then a reply delta: one stream, in order, so once the page shows the delta it has handled the
- * echo, and a count taken then is not one from before it.
- */
 async function flush(page: Page, request: APIRequestContext, mark: string) {
   await post(request, '/__fixture/lag-flush', { id: 'seed-claude' });
   await post(request, '/__fixture/emit', { id: 'seed-claude',
@@ -32,13 +25,11 @@ async function openClaude(page: Page) {
   await expect(thread(page).getByText('Claude 历史回答', { exact: true })).toBeVisible();
 }
 
-/** Where `text`'s article stands among the conversation's articles. */
 async function position(page: Page, text: string) {
   const texts = await thread(page).getByRole('article').allInnerTexts();
   return texts.findIndex(item => item.includes(text));
 }
 
-/** Once after `answer`, still once when the turn it started ends, and once after a reload. */
 async function expectOnce(page: Page, request: APIRequestContext, text: string, answer: string) {
   expect(await copies(page, text).count()).toBe(1);
   expect(await position(page, text)).toBeGreaterThan(await position(page, answer));
@@ -53,7 +44,6 @@ async function expectOnce(page: Page, request: APIRequestContext, text: string, 
   expect(await position(page, text)).toBeGreaterThan(await position(page, answer));
 }
 
-// Room for a shared, loaded machine.
 test.describe.configure({ timeout: 60_000 });
 
 test.beforeEach(async ({ request }) => {
@@ -65,7 +55,6 @@ test('a plain send shows once when the history holds it before the stream does',
   await composer(page).fill('普通发送的消息');
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(state(page)).toHaveText('运行中');
-  // The turn's start makes the page read the history, which holds the message; its live echo comes after.
   await expect(copies(page, '普通发送的消息')).toHaveCount(1);
   await flush(page, request, '已接上');
   await expectOnce(page, request, '普通发送的消息', 'Claude 历史回答');
@@ -94,7 +83,6 @@ test('a steer into a running turn shows once, after the answer before it', async
   await composer(page).fill('插一句话');
   await page.getByRole('button', { name: '引导', exact: true }).click();
   await expect(composer(page)).toHaveValue('');
-  // Taken in: the history holds it at once, the stream after.
   await expect(copies(page, '插一句话')).toHaveCount(1);
   await flush(page, request, '已接上');
   await expectOnce(page, request, '插一句话', '上一轮的中间回答');
@@ -117,10 +105,8 @@ test('a message refused by Claude\'s own turn and sent when it ended shows once,
   await expect(waiting.getByRole('status')).toHaveCount(0);
   const own = { role: 'assistant', content: [{ type: 'text', text: '自行发起这一轮的回答' }], timestamp: Date.now() };
   await post(request, '/__fixture/release', { id: 'seed-claude', reply: own });
-  // The turn ended, so the message goes as the next prompt; the history holds it before the stream does.
   await expect(state(page)).toHaveText('运行中');
   await expect(copies(page, '等这一轮结束再发')).toHaveCount(1);
-  // 运行中 and the row hold before the message leaves the page; only the host's answer to it writes 流式.
   await expect(page.locator('[data-streaming]')).toContainText('流式');
   await flush(page, request, '已接上');
   await expectOnce(page, request, '等这一轮结束再发', '自行发起这一轮的回答');

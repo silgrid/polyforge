@@ -34,25 +34,13 @@ type ConnectionAction = { label: string; run: () => void };
 type Props = {
   onOpenRunning?: (wi: string) => void; blocked?: string; connectionAction?: ConnectionAction;
   onAddWorkspace?: () => void;
-  /** By default the session's; see ScopePicker. */
   scope?: DataScope;
   workspaces: ScopeWorkspaces;
-  /** Selects a work item by wi_ ID or slug, or a task. */
   focusRequest?: WorkItemFocus;
-  /** The request was handled (selected, or reported as not on this workstation) and must not run again. */
   onFocusDone?: () => void;
-  /** Opens a new session in `workspace` (a directory of this host) with `draft` in its message box. */
   onFileInSession?: (workspace: string, draft: string) => void;
   catalogs?: SettingsHarnessCatalogs;
-  /**
-   * The step view of a work item this host runs, a render callback because this package cannot import the run view's.
-   * Undefined keeps 执行步骤 a plain note.
-   */
   runView?: (item: WorkRow, workspace: string | undefined) => ReactNode;
-  /**
-   * What an item asks of a person before it runs, a callback for the same reason; it picks by the item's own fields.
-   * `chat`: the page's 「在会话里聊」, absent without onFileInSession.
-   */
   decide?: (item: WorkRow, workspace: string | undefined, onDecided: () => void, chat?: ReactNode) => ReactNode;
   lanes?: (signal: AbortSignal) => Promise<LaneEntry[]>;
   projectSettings?: (profile: string, project: string, signal: AbortSignal) => Promise<ProjectSettings>;
@@ -60,7 +48,6 @@ type Props = {
 type Section = 'work-items' | 'tasks';
 export type WorkItemFocus = { wi: string } | { task: string; profile: string };
 type Read<T> = { value?: T; error?: string };
-/** What the owner acts on; receipts are toasts. */
 type Notice = { text: string; refresh?: true };
 
 const runningStatuses = ['running', 'in_progress'];
@@ -68,10 +55,6 @@ const statusChoices: readonly { value: string; label: string }[] = workItemDispl
 const statusLabels = statusChoices.map(choice => choice.label);
 const activeLabels = workItemDisplayStatuses.filter(s => !terminalWorkItemStatuses.includes(s.value)).map(s => s.label);
 const statusPresets = [{ label: '全部', values: statusLabels }, { label: '进行中', values: activeLabels }];
-/**
- * The AIHub stores no kind: a work item with children, or on the epic lane, is an epic; one without a lane is a
- * registration ticket (登记: it runs nothing); any other is its lane, by its name when it is a workspace's own.
- */
 const laneTypes = new Map([['develop', '普通'], ['integrate', '集成'], ['release', '发布']]);
 const plainType = '普通';
 const types = [plainType, 'Epic', '集成', '发布', '登记'];
@@ -82,16 +65,11 @@ function workType(row: WorkRow): string {
 }
 const activeStatus = (value: string) => runningStatuses.includes(value);
 const allSelected = (labels: readonly string[]) => statusLabels.every(label => labels.includes(label));
-/**
- * The host reads the AIHub statuses behind these and filters the page by display status. The rows of a status the list
- * holds but no label selects are filtered here too.
- */
 function hostView(labels: readonly string[]): string {
   if (allSelected(labels)) return 'all';
   if (labels.length === activeLabels.length && activeLabels.every(label => labels.includes(label))) return 'active';
   return statusChoices.filter(choice => labels.includes(choice.label)).map(choice => choice.value).join(',');
 }
-/** A task row only has its own status. */
 const rowStatus = (row: WorkRow, task: boolean) => task ? row.status : row.displayStatus ?? row.status;
 function statusSummary(labels: readonly string[]) {
   if (allSelected(labels)) return '状态';
@@ -102,7 +80,6 @@ function statusSummary(labels: readonly string[]) {
 
 const sectionOf = (path: string) => new URL(path, location.origin).pathname.slice(api.length + 1);
 
-/** A later page no list could read is no page: it fails with the host's reason, so reading it again retries. */
 async function readListing(path: string, cursor: string | undefined, signal: AbortSignal): Promise<WorkListing> {
   const data = await request(cursor ? `${path}${path.includes('?') ? '&' : '?'}${new URLSearchParams({ cursor })}` : path, { signal });
   return workListing(data, sectionOf(path) === 'tasks', cursor);
@@ -116,10 +93,6 @@ async function readDetail(path: string, signal: AbortSignal): Promise<WorkRow> {
   return workRow(task ? data.task : data.item, task);
 }
 
-/**
- * A work item a link names that the loaded pages do not list, e.g. one that ended: read through each Cell of the scope
- * that could hold it (a slug names its project). A Cell that cannot be read fails the lookup with the host's words.
- */
 async function lookupWork(ref: string, place: Pick<Scope, 'workspace' | 'options'>, signal: AbortSignal): Promise<WorkRow | undefined> {
   const owner = ref.match(/^(.+)#\d+$/)?.[1];
   const workspace = place.workspace?.path;
@@ -129,7 +102,6 @@ async function lookupWork(ref: string, place: Pick<Scope, 'workspace' | 'options
     const path = `${api}/work-items/${encodeURIComponent(ref)}?${new URLSearchParams({ profile, ...(workspace ? { workspace } : {}) })}`;
     let data: Record<string, unknown>;
     try { data = await request(path, { signal }); } catch (error) {
-      // Not in this Cell, or in a project of it outside the scope (403): try the next one.
       if (error instanceof HostError && (error.status === 404 || error.status === 403)) continue;
       throw error;
     }
@@ -137,7 +109,6 @@ async function lookupWork(ref: string, place: Pick<Scope, 'workspace' | 'options
   }
 }
 
-/** `elsewhere`: the other workspace that has it, as the queue lists every workspace's. */
 async function findWork(ref: string, range: Scope, signal: AbortSignal): Promise<{ row?: WorkRow; elsewhere?: string }> {
   const row = await lookupWork(ref, range, signal);
   if (row) return { row };
@@ -148,14 +119,9 @@ async function findWork(ref: string, range: Scope, signal: AbortSignal): Promise
   return {};
 }
 
-/**
- * Reads again on retry and whenever `basis` (e.g. the scope's params) is a new object. While it reads again, and when that
- * fails, the value read before stays: what a person opened, typed or was told is not taken away.
- */
 function useRead<T>(path: string | undefined, load: (path: string, signal: AbortSignal) => Promise<T>, basis?: object) {
   const [version, setVersion] = useState(0);
   const [result, setResult] = useState<{ path: string; version: number; read: Read<T> }>();
-  // No answer leaves the read as it was (the connection bar says why) and reads again once the connection is back.
   const outage = useAfterOutage();
   useEffect(() => {
     if (!path) return;
@@ -212,12 +178,9 @@ function rowMeta(row: WorkRow, task: boolean) {
 
 function ItemDetail({ section, row, workspace, onList, onRead, onOpenRunning, catalogs, runView, decide, onFileInSession }: {
   section: Section; row: WorkRow; workspace?: string; onList: () => void; onOpenRunning?: Props['onOpenRunning'];
-  /** The item as the detail read it: its row in the list follows. */
   onRead: (item: WorkRow) => void;
   catalogs?: SettingsHarnessCatalogs; runView?: Props['runView']; decide?: Props['decide']; onFileInSession?: Props['onFileInSession'];
 }) {
-  // A phone's detail replaces the page's head: 「← #1 标题」 is its one title row. Off a phone the stylesheet shows one of
-  // 关闭详情 (beside the list) and 返回列表 (in the list's place, on a narrow page).
   const phone = usePhone();
   const path = `${api}/${section}/${encodeURIComponent(row.id)}?${new URLSearchParams({ profile: row.profile, ...(workspace ? { workspace } : {}) })}`;
   const { read, retry } = useRead(path, readDetail);
@@ -290,12 +253,6 @@ function ItemDetail({ section, row, workspace, onList, onRead, onOpenRunning, ca
 }
 
 
-/**
- * The title is pf's one-line --goal, the goal text the ticket body. The 工作流 defaults to the project's default workflow;
- * when its settings cannot be read or that workflow is unavailable on this host, nothing is preselected and the ticket
- * stays a draft. Closing goes on with a create under way: a toast says how it ended (`closed` in onCreated; onUnknown when
- * it may have made the work item).
- */
 function CreateWorkItem({ workspace, pairs, initial, lanes: readLanes, projectSettings: readSettings, onClose, onCreated, onUnknown, onFileInSession }: {
   workspace: string; pairs: readonly ScopeOption[]; initial: string; lanes?: Props['lanes'];
   projectSettings?: Props['projectSettings'];
@@ -340,7 +297,6 @@ function CreateWorkItem({ workspace, pairs, initial, lanes: readLanes, projectSe
   const bound = boundSettings ? defaultWorkflow(boundSettings) : undefined;
   const boundLabel = boundSettings?.default_workflow ? '项目绑定的工作流' : '默认工作流';
   const boundUnavailable = Boolean(lanes.value && bound && ![...builtin, ...locals].some(row => row.name === bound));
-  // What the person picked holds, however late the project's default arrives.
   const lane = chosenLane ?? (lanes.value && bound && !boundUnavailable ? bound : '');
   const local = locals.some(row => row.name === lane);
   const noLanes = Boolean(lanes.value) && !builtin.length && !locals.length;
@@ -376,7 +332,6 @@ function CreateWorkItem({ workspace, pairs, initial, lanes: readLanes, projectSe
     let item: WorkRow;
     try { item = workRow(data.item, false); }
     catch {
-      // pf answered with a record this page cannot read: the work item may exist all the same.
       if (!closed.current) setState({ error: '无法确认工单是否已创建，请刷新核对，勿重复提交。', unknown: true });
       else {
         toast(unknownText, { tone: 'error' });
@@ -434,7 +389,6 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
   section: Section; onOpenRunning?: Props['onOpenRunning']; range: Scope; onFileInSession?: Props['onFileInSession'];
   actions: HTMLElement | null;
   filter: readonly string[]; onFilter: (value: readonly string[]) => void;
-  /** '' is every type; else one of workType's labels. */
   type: string; onType: (value: string) => void;
   catalogs?: SettingsHarnessCatalogs;
   runView?: Props['runView'];
@@ -446,11 +400,9 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
   const phone = usePhone();
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<string>();
-  /** Kept so the detail stays open when a new list read omits its row. */
   const [linked, setLinked] = useState<WorkRow>();
   const [creating, setCreating] = useState<string>();
   const [notice, setNotice] = useState<Notice>();
-  /** A work item a reference in the shown detail opened: handled as a link's focus request. */
   const [referenced, setReferenced] = useState<WorkItemFocus>();
   const task = section === 'tasks';
   const label = task ? '任务' : '工单';
@@ -462,7 +414,6 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
   const paged = usePagedRead(path, readListing, rowKey, range.params);
   const read = paged.first;
   const listing = read?.value;
-  /** The opened items as their details read them since this list was read: their rows show the same status. */
   const [seen, setSeen] = useState<{ items: ReadonlyMap<string, WorkRow>; listing?: WorkListing }>();
   const rows = paged.rows.map(row => {
     const item = seen?.listing === listing ? seen?.items.get(rowKey(row)) : undefined;
@@ -475,8 +426,6 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
     retry();
   };
   const search = query.trim().toLocaleLowerCase();
-  // The type, like the search, filters the pages read so far, and ListEnd reads on until the list fills. The host does not
-  // filter by type: the AIHub's list filters one lane exactly and cannot select 登记 (no lane) or an epic (children).
   const visible = rows.filter(row => (task || every || filter.includes(statusLabel(rowStatus(row, task)))) &&
     (task || !type || workType(row) === type) &&
     [row.id, row.slug, row.goal, row.project].some(value => value?.toLocaleLowerCase().includes(search)));
@@ -485,7 +434,6 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
     profile === row.profile && (project === undefined || project === row.project));
   const selection = visible.find(row => row.id === selected) ?? (linked && linked.id === selected && inScope(linked) ? linked : undefined);
   const listed = visible.some(row => row.id === selection?.id);
-  // A link's work item further down the list: the list reads on to its row, unless the filter leaves it out.
   const reaching = linked !== undefined && selection?.id === linked.id && !task && !rows.some(row => row.id === linked.id) &&
     (every || filter.includes(statusLabel(rowStatus(linked, task))));
   useEffect(() => { if (reaching && paged.end === 'more') paged.more(); }, [reaching, paged.end, paged.more]);
@@ -519,10 +467,8 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
     const focus = request;
     const onFocused = handled;
     if (!focus || task !== 'task' in focus || !listing) return;
-    // Team messages may name a work item by its slug.
     const found = 'task' in focus ? rows.find(row => row.id === focus.task && row.profile === focus.profile)
       : rows.find(row => row.id === focus.wi || row.slug === focus.wi);
-    // The status filter stays: the row is selected even where the filter would not list it.
     if (found) {
       setNotice(undefined);
       setQuery('');
@@ -530,7 +476,6 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
       setLinked(found);
       setSelected(found.id);
     } else if (range.option) {
-      // Only one Cell·project is listed: the request stays, to look again in all of the workspace's pairs.
       range.selectOption('');
       return;
     } else if ('task' in focus) {
@@ -538,12 +483,11 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
         setNotice({ text: `${range.workspace ? `工作空间「${range.workspace.name}」` : '已添加的工作空间'}中没有任务 ${focus.task}。` });
       }
     } else {
-      // Not in the pages read so far (e.g. it ended, or lies further down): read it on its own.
       const controller = new AbortController();
       const wanted = focus.wi;
       void findWork(wanted, range, controller.signal).then(({ row, elsewhere }) => {
         if (controller.signal.aborted) return;
-        if (elsewhere) return range.select(elsewhere, ''); // the request stays: that workspace's list finds it
+        if (elsewhere) return range.select(elsewhere, '');
         if (row) {
           setNotice(undefined);
           setLinked(row);
@@ -568,7 +512,6 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
         onClick={() => { setNotice(undefined); setCreating(range.option?.key ?? pairs[0].key); }} />
       : <Button kind="primary" className="work-create-open"
         icon={<Icon name="plus" />} onClick={() => { setNotice(undefined); setCreating(range.option?.key ?? pairs[0].key); }}>建工单</Button>, actions)}
-    {/* A phone files by the form only. */}
     {creating && workspace && <CreateWorkItem workspace={workspace} pairs={pairs} initial={creating} lanes={lanes} projectSettings={projectSettings}
       onFileInSession={phone ? undefined : onFileInSession}
       onClose={unknown => {
@@ -576,7 +519,6 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
       if (unknown) unknownCreate();
     }} onUnknown={unknownCreate} onCreated={(item, closed) => {
       toast(`已创建 ${displayRef(item)}`);
-      // Made after its dialog closed: the list shows it, the page stays as the owner left it.
       if (closed) return retry();
       setCreating(undefined);
       setNotice(undefined);
@@ -601,7 +543,6 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
       </EmptyState>
     </> : <div className={`work-columns work-items-columns${selection ? ' has-selection' : ''}`}>
       <div className="work-list-pane">
-        {/* The filter row heads the list column only, so the detail column starts level with it. */}
         <div className="work-toolbar list-toolbar" data-filters={task ? 1 : 3}>
           <ScopePicker scope={range} />
           {!task && <ChoiceSelect className="work-type-filter" label="工单类型" value={type} summary={type || '类型'}
@@ -627,7 +568,6 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
           </li>)}</ul> : read?.error ? <Note kind="error" retry={retry}>{read.error}</Note> : !listing ? <Note kind="loading">正在读取{label}…</Note>
             : <Note>{query || range.option || (!task && (!every || type)) ? `没有匹配的${label}`
               : <>暂无{label}<small className="work-note-hint">{task ? '这里显示一次性任务的状态与报告。' : '这里显示工单的进度与交付。'}</small></>}</Note>}
-          {/* Rows filtered out by the search still page on: the end stays in view and reads on until a match or the end. */}
           {listing && (rows.length > 0 || paged.end !== 'done') &&
             <ListEnd state={paged.end} error={paged.error} onLoad={paged.more} noun={label} count={rows.length} read={read} />}
         </section>
@@ -655,20 +595,17 @@ export function WorkItemsView({ onOpenRunning, blocked, connectionAction, onAddW
   const label = useId();
   const [actions, setActions] = useState<HTMLDivElement | null>(null);
   const phone = usePhone();
-  // The sidebar opens this page: focus moves to the page itself, so the next Tab reaches its section tabs.
   useLayoutEffect(() => { page.current?.focus({ preventScroll: true }); }, []);
   useEffect(() => { if (focusRequest) setSection('task' in focusRequest ? 'tasks' : 'work-items'); }, [focusRequest]);
   return <main ref={attach} className="work-workspace" aria-labelledby={label} tabIndex={-1} data-phone={phone || undefined}>
     <div className="work-content">
       <span className="shell-visually-hidden" id={label}>工作</span>
-      {/* The title row's 「工单｜任务」 says which list this is; the heading names it for a screen reader. */}
       <h1 className="shell-visually-hidden">{section === 'tasks' ? '任务' : '工单'}</h1>
       <div className="work-navigation">
         <nav className="work-segments work-section-tabs" aria-label="工作分类">
           <button type="button" data-tap aria-pressed={section === 'work-items'} onClick={() => setSection('work-items')}>工单</button>
           <button type="button" data-tap aria-pressed={section === 'tasks'} onClick={() => setSection('tasks')}>任务</button>
         </nav>
-        {/* Without a list (no Cell·项目 yet, a read error) the picker stays here, so another workspace can still be picked. */}
         {!blocked && status.kind !== 'ready' && <ScopePicker scope={range} />}
         <div ref={setActions} className="work-head-actions" />
       </div>

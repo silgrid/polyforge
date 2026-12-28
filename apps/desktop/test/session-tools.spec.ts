@@ -10,10 +10,6 @@ declare global {
 }
 
 const content = (text: string) => ({ content: [{ type: 'text', text }] });
-/**
- * A fake of GET /api/stream whose watch answers with seed-pi's running `connected`; `testToolStream.emit` writes
- * seed-pi's events on the watch's channel, `disconnect` ends the stream.
- */
 function fakePageStream() {
   const originalFetch = window.fetch.bind(window);
   const encoder = new TextEncoder();
@@ -36,7 +32,6 @@ function fakePageStream() {
     }
     if (/^\/api\/stream\/tool-page-\d+\/(?:watch|close)$/.test(path)) {
       if (path.endsWith('/watch')) {
-        // The page's topic watches share this stream: the emitted events stay on the session watch's channel.
         const opened = JSON.parse(String(init?.body));
         const session = opened.session ? opened.channel : channel;
         channel = opened.channel;
@@ -62,8 +57,6 @@ test('the transcript reconciles tool snapshots and outcomes across reconnects an
   const olderKey = '00000000-0000-4000-8000-000000000004';
   let tail: [string, Frame][] = [];
   let older: [string, Frame][] = [];
-  // The settled turn folds as soon as the history read after it arrives, so that read is held until the unfolded card
-  // is checked.
   let showHistory = () => {};
   const historyShown = new Promise<void>(resolve => { showHistory = resolve; });
   await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, async route => {
@@ -116,7 +109,6 @@ test('the transcript reconciles tool snapshots and outcomes across reconnects an
   await emit(execution('start', 'no-start', 'search'), execution('start', 'unfinished', 'write', { toolKey: unfinishedKey }));
   const write = cards.filter({ hasText: 'write' });
   await expect(write).toHaveAttribute('data-state', 'running');
-  // The host starts again what still runs.
   await expect(search).toHaveAttribute('data-state', 'running');
   await emit(execution('update', 'no-start', 'search', { partialResult: content('after gap') }));
   await expect(search).toHaveAttribute('data-state', 'running');
@@ -142,9 +134,6 @@ test('the transcript reconciles tool snapshots and outcomes across reconnects an
   await expect(write).toHaveAttribute('data-state', 'unknown');
   showHistory();
   await expect(page.getByText('空闲', { exact: true })).toBeVisible();
-  // The older page loads by itself once its sentinel is in reach; the history refreshes by a pull past the top. Calls
-  // the host never recorded (no toolKey: search, check) go once their turn has ended, as a refreshed page would not
-  // show them either.
   const loadOlder = page.getByRole('button', { name: '加载更早记录' });
   await page.getByRole('region', { name: '会话历史' }).locator('.session-process-toggle').click();
   await expect(cards).toHaveCount(3);
@@ -178,8 +167,6 @@ test('the transcript reconciles tool snapshots and outcomes across reconnects an
   await expect(page.getByText('Claude 历史回答', { exact: true })).toBeVisible();
   await expect(cards).toHaveCount(0);
 
-  // The page above loads by itself as well: the stored tools of both pages. The turn stopped on the new turn's call, so
-  // that call shows after the fold.
   async function expectStoredTools() {
     await expect(page.getByText('Pi 历史回答', { exact: true })).toBeVisible();
     await expect(read.last().locator('summary')).toContainText('new turn');
@@ -200,7 +187,6 @@ test('the transcript reconciles tool snapshots and outcomes across reconnects an
   const openPi = navigation.getByRole('button', { name: 'Pi 历史' });
   await openPi.click();
   await expectStoredTools();
-  // The browser login resumes on reload.
   await page.reload();
   await openPi.click();
   await expectStoredTools();
@@ -281,7 +267,6 @@ test('tool cards show readable actions, arguments, file edits, plans and grouped
       args: { path: 'notes.md', edits: [{ oldText: 'old line', newText: 'new line' }] },
       diff: { patch: '--- notes.md\n+++ notes.md\n@@ -1,2 +1,2 @@\n # Notes\n-old line\n+new line', added: 1, removed: 1 },
     })],
-    // A whole-file write has no removed count; a multi-file patch shows each file's headers as headers.
     ['write', ended(9, 'write', { output: 'Wrote new.md', args: { path: 'new.md', content: 'first\nsecond' }, diff: { patch: '@@\n+first\n+second', added: 2 } })],
     ['patch', ended(10, 'apply_patch', { output: 'Applied', diff: {
       patch: '--- a/a.md\n+++ b/a.md\n@@ -1 +1 @@\n-old a\n+new a\n--- a/b.md\n+++ b/b.md\n@@ -1 +1 @@\n-old b\n+new b', added: 2, removed: 2,
@@ -359,7 +344,6 @@ test('tool cards show readable actions, arguments, file edits, plans and grouped
   const agents = group.locator('details[data-kind="agent"]');
   await expect(agents).toHaveCount(3);
   const unfinished = agents.filter({ hasText: '窄屏复核' });
-  // Loaded while a turn runs, a sub-agent saved as running is unconfirmed until the live turn reports on it.
   await expect(unfinished.locator('.session-tool-status')).toHaveText('结果未知');
   await expect(unfinished.locator('li')).toHaveText(['读取 narrow.md结果未知']);
   await emit({ type: 'subagent_update', toolCallId: 'agent-3', toolName: 'Agent', toolKey: key(8),
@@ -375,7 +359,6 @@ test('tool cards show readable actions, arguments, file edits, plans and grouped
   await expect(agents.first().getByLabel('子 Agent 结果')).toHaveText('统一用「运行中／已完成／失败」。');
   await expect(agents.first()).toContainText('general-purpose · Check the copy.');
 
-  // A live sub-agent joins the transcript as its own group and follows its snapshots after the call ended.
   const live = { toolCallId: 'live-agent', toolName: 'Agent', toolKey: key(7) };
   const snapshot = (status: string, result?: string) => ({ status, toolCount: 1, tools: [{ name: 'Bash', args: { command: 'npm test' }, status: 'running' }], ...(result ? { result } : {}) });
   await emit({ type: 'agent_start' }, { type: 'tool_execution_start', ...live, args: { description: '后台复核', run_in_background: true } });
@@ -392,14 +375,11 @@ test('tool cards show readable actions, arguments, file edits, plans and grouped
   await expect(liveAgent.getByLabel('子 Agent 结果')).toHaveText('Tests passed.');
   await expect(liveAgent.locator('li')).toHaveText(['运行 npm test结果未知']);
 
-  // Once the turn ends, a sub-agent still saved as running cannot report how it ended. The host has saved the live
-  // sub-agent's call, as it saves every call of the turn.
   rows.push(['agent-live', ended(7, 'Agent', { output: 'Async agent launched', args: { description: '后台复核', run_in_background: true },
     agent: snapshot('completed', 'Tests passed.') })]);
   running = false;
   await emit({ type: 'agent_settled' });
   await expect(page.getByText('空闲', { exact: true })).toBeVisible();
-  // The turn stopped on that call: the calls before the reply fold, the call after it shows under it.
   const process = page.getByRole('region', { name: '会话历史' }).locator('.session-process-toggle');
   await expect(process).toHaveAttribute('aria-expanded', 'false');
   await expect(liveAgent.locator('.session-tool-status')).toHaveText('已完成');
@@ -410,7 +390,6 @@ test('tool cards show readable actions, arguments, file edits, plans and grouped
   await expect(unfinished.locator('li')).toHaveText(['读取 narrow.md结果未知']);
   await expect(liveAgent.locator('.session-tool-status')).toHaveText('已完成');
 
-  // A later turn cannot report on an earlier turn's background sub-agent either.
   running = true;
   await emit({ type: 'agent_start' });
   await expect(page.locator('.session-state')).toHaveText('运行中');

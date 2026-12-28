@@ -4,15 +4,6 @@ import { Button, ErrorDetail, FoldRow, InlineField, InlineSwitch, SettingBlock, 
 import type { MobileAccessBridge, MobileAccessResult, MobileAccessState } from '@polyforge/ui/kit/browser';
 import { qrPath } from '@polyforge/ui/kit/state';
 
-/*
- * The Mac app's built-in Tailscale node (packages/ui/src/kit/page-bridge.ts MobileAccessBridge, the app's
- * main/darwin-host-app.ts); without that bridge nothing shows. The switch is host.json's `tailscaleEnabled`: off stops the
- * node, hides its 健康检查 row and leaves the phones without a way in.
- *
- * A remote Linux host instead pins its own self-signed certificate, which iPhone's Safari only opens once it is installed
- * and fully trusted: such a host (and only it) shows the download and steps before the pairing QR code.
- */
-
 const pollMs = 2_000;
 type Bridge = { mobileAccess?: MobileAccessBridge; workstations?: { list(): Promise<readonly { current: boolean; local: boolean }[]> } };
 const app = () => (window as Window & { polyforgeClient?: Bridge }).polyforgeClient;
@@ -32,7 +23,6 @@ export function mobileAccessText(state: MobileAccessState): { text: string; tone
   }
 }
 
-/** Black on white in either theme, as cameras read it best. */
 function CertQr({ value, label, className }: { value: string; label: string; className?: string }) {
   const { size, path } = qrPath(value);
   return <svg className={className} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={label} shapeRendering="crispEdges">
@@ -64,15 +54,12 @@ export function SettingsMobileAccess() {
   const [loggingIn, setLoggingIn] = useState(false);
   const [certUrl, setCertUrl] = useState<string>();
 
-  // Only the Mac app's own host page shows this: a remote host's 对外访问 is not this Mac's node.
   useEffect(() => {
     const own = app();
     if (own?.mobileAccess) setBridge(own.mobileAccess);
     void own?.workstations?.list().then(rows => setLocal(rows.find(row => row.current)?.local === true)).catch(() => {});
   }, []);
 
-  // The certificate route answers without a session: it says this page's host signs its own certificate (the
-  // download's QR code points at the address this page is open on, the one the phone must reach).
   useEffect(() => {
     fetch('/api/devices/ca', { cache: 'no-store' })
       .then(response => { if (response.ok) setCertUrl(new URL('/api/devices/ca.crt', window.location.href).href); })

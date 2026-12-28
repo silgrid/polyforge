@@ -5,9 +5,6 @@ import type { ChildProcess } from 'node:child_process';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-// Served the way the station serves it (test/pwa-server.mjs: the production build behind station/src/static.ts). The
-// service worker the host generates at /app/sw.js caches the app shell only, never /api.
-
 const port = Number(process.env.CLIENT_FIXTURE_PORT || 31866) + 1;
 const base = `http://127.0.0.1:${port}`;
 let server: ChildProcess | undefined;
@@ -45,7 +42,6 @@ test('the page links a manifest (Polyforge, standalone, /app/ start and scope, l
   expect(head.touch.map(([size]) => size)).toEqual(['152x152', '167x167', '180x180']);
   expect(head.meta).toMatchObject({ 'apple-mobile-web-app-capable': 'yes', 'apple-mobile-web-app-title': 'Polyforge',
     'apple-mobile-web-app-status-bar-style': 'default', 'application-name': 'Polyforge' });
-  // The manifest links the system's light and dark colours; the page then follows its own theme (light here).
   const served = await (await page.request.get(`${base}/app/`)).text();
   expect(served).toContain('<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />');
   expect(served).toContain('<meta name="theme-color" content="#1a1a1c" media="(prefers-color-scheme: dark)" />');
@@ -64,8 +60,6 @@ test('the page links a manifest (Polyforge, standalone, /app/ start and scope, l
     expect(icon.status(), href).toBe(200);
     expect(icon.headers()['content-type'], href).toBe('image/png');
   }
-  // The tab icon is the small master (apps/brand/icon-small.svg, stem and ring) as SVG, with a 32 px PNG beside it; the
-  // 192 px icon with its dots is for the manifest only.
   expect(head.favicons.map(([type, sizes]) => `${type} ${sizes}`)).toEqual(['image/svg+xml any', 'image/png 32x32']);
   const [svg, png] = await Promise.all(head.favicons.map(([, , href]) => page.request.get(href)));
   expect(svg.headers()['content-type']).toBe('image/svg+xml');
@@ -73,13 +67,11 @@ test('the page links a manifest (Polyforge, standalone, /app/ start and scope, l
   expect(png.headers()['content-type']).toBe('image/png');
   const bytes = await png.body();
   expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([32, 32]);
-  // The theme colour follows the page's own theme once it picks one.
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
   await expect.poll(() => page.evaluate(() => [...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')].map(meta => meta.content)))
     .toEqual(['#1a1a1c', '#1a1a1c']);
 });
 
-// static.ts compresses the page's text files.
 test('the host sends the page and its scripts and styles compressed; the page starts', async ({ page }) => {
   await reset(page);
   const encodings = new Map<string, string | undefined>();
@@ -107,7 +99,6 @@ test('the host serves /app/sw.js no-cache with an ETag; the page registers it wi
     return { scope: ready.scope, script: ready.active?.scriptURL };
   });
   expect(registration).toEqual({ scope: `${base}/app/`, script: `${base}/app/sw.js` });
-  // The worker controls the page only after a reload; the shell and its assets come from it, the API never does.
   const apiReplies: { url: string; fromWorker: boolean }[] = [];
   page.on('response', response => {
     if (new URL(response.url()).pathname.startsWith('/api/')) apiReplies.push({ url: response.url(), fromWorker: response.fromServiceWorker() });

@@ -6,7 +6,6 @@ export const roundStates: Record<AgentRoundState, string> = {
 };
 export const asksOwner = (state?: AgentRoundState) => state === 'pending' || state === 'undelivered' || state === 'drafted';
 
-/** `letter`: as the head of a letter names it. */
 export function partyName({ mine, person = '', chat, agent, name, workItem, host }: AgentParty, letter = false): string {
   if (chat !== undefined) return `和${chat}的聊天`;
   const whose = mine ? '' : `${person}的`;
@@ -17,7 +16,6 @@ export function partyName({ mine, person = '', chat, agent, name, workItem, host
 }
 export const roundParties = ({ from, to }: Pick<AgentRound, 'from' | 'to'>) => `${partyName(from)} → ${partyName(to)}`;
 
-/** Whose turn it is first, of the sides on this host. */
 export function openable({ from, to, state }: { from: AgentParty; to: AgentParty; state?: AgentRoundState }): AgentParty | undefined {
   const sides = state === 'waiting' || state === 'working' ? [to, from] : [from, to];
   return sides.find(side => side.session) ?? sides.find(side => side.mine && side.wi);
@@ -25,10 +23,8 @@ export function openable({ from, to, state }: { from: AgentParty; to: AgentParty
 
 export type TakenRound = { round: Pick<AgentRound, 'from' | 'profile' | 'lastId'>; letters: AgentRoundLetter[]; onTaken: (session: string) => void };
 const nameChars = 20;
-/** A session nobody named goes by its first message, which is long. */
 export const shortName = (name: string) => Array.from(name).length > nameChars ? `${Array.from(name).slice(0, nameChars).join('')}…` : name;
 
-/** What the session that takes a round over is sent, ahead of the owner's own words; session/quoted-message.ts reads it. */
 export function takingWords({ round: { from, profile, lastId }, letters }: Omit<TakenRound, 'onTaken'>): string {
   const quoted = letters.map(({ from: writer, text }) => `${partyName(writer, true)}：${text}`.split('\n').map(line => `> ${line}`).join('\n'));
   return [`回复 ${partyName(from)} 的来信（信号 ${lastId}，${profile ? `AIHub ${profile}` : '本机的信'}），用 \`pf ${profile ? `--profile ${profile} ` : ''}msg reply ${lastId} --text "回信"\` 发出。`,

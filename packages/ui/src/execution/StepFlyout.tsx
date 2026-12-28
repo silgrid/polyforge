@@ -13,20 +13,16 @@ import './run-view.css';
 import './step-flyout.css';
 
 export type StepFlyoutProps = {
-  /** Another step swaps the content of the open flyout. */
   step: RunStepView;
-  /** The step's `run` in the lane header: `session`, or `tool:…` for one the program runs. */
   run: string;
   ledger: readonly LedgerEntry[];
   waiting?: boolean;
   labels: WorkLabels;
   catalogs?: SettingsHarnessCatalogs;
-  /** A run that ended has none. */
   settings?: ReactNode;
   renderStep: RenderStep;
   anchor: RefObject<HTMLElement | null>;
   phone: boolean;
-  /** The step's cell in the strip: it takes the focus back after ✕ or Esc. */
   opener: () => HTMLElement | null | undefined;
   onClose: () => void;
 };
@@ -36,7 +32,6 @@ export function StepFlyout({ step, run, ledger, waiting = false, labels, catalog
   const latest = useRef(opener);
   useLayoutEffect(() => { latest.current = opener; });
   const [place, setPlace] = useState<CSSProperties>();
-  // The session returns to where it was last read as it mounts, which takes a dialog that is already shown.
   const [visible, setVisible] = useState(false);
   useLayoutEffect(() => {
     const dialog = box.current!;
@@ -50,7 +45,6 @@ export function StepFlyout({ step, run, ledger, waiting = false, labels, catalog
     const measure = () => {
       const rect = anchor.current?.getBoundingClientRect();
       if (!rect) return;
-      // Readable even where the panel leaves too little space beside it.
       const right = Math.min(window.innerWidth - rect.left + 12, Math.max(12, window.innerWidth - 332));
       const top = rect.top + 12, room = Math.min(window.innerHeight, rect.bottom) - 12 - top;
       setPlace({ top, height: room * .8, right, width: Math.min(696, window.innerWidth - right - 12) });
@@ -67,12 +61,10 @@ export function StepFlyout({ step, run, ledger, waiting = false, labels, catalog
   useEffect(() => () => { if (closing.current) latest.current()?.focus({ preventScroll: true }); }, []);
 
   const name = labels.stepLabel(step.id);
-  // A letter gives a step the program runs a session of its own.
   const session = run === 'session' || Boolean(step.woken);
   const idle = step.startedAt === undefined;
   const tool = session ? undefined : stepTool(ledger, step.id);
   const started = !idle || step.round > 1;
-  // A round without a session of its own: the next one of a step sent back, with nothing to read yet, or the program's.
   const rounds: { round: number; turn?: number }[] = started && step.sessions.at(-1)?.round !== step.round ? [...step.sessions, { round: step.round }] : step.sessions;
   const [picked, setPicked] = useState<{ step: string; round: number; goTo: GoTo }>();
   const chosen = session && picked?.step === step.id && picked.round <= step.round ? picked : undefined;
@@ -91,7 +83,6 @@ export function StepFlyout({ step, run, ledger, waiting = false, labels, catalog
     // The browser closes a modal dialog itself when it will not let it keep a cancel.
     onClose={event => { if (event.target === event.currentTarget && !event.currentTarget.open) close(); }}
     onKeyDown={event => {
-      // The session opens dialogs of its own, which take their Esc.
       if (event.key !== 'Escape' || (event.target as Element).closest('dialog') !== box.current) return;
       event.preventDefault(); event.stopPropagation(); close();
     }}>

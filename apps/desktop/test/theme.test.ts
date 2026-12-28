@@ -8,7 +8,6 @@ import { appThemeSource, isThemeChoice, themeCanvas, themeChoices, themeScheme }
 test('雾青 (pi-web\'s mist) is a theme choice the page saves and reads back', { timeout: 10_000 }, () => {
   assert.deepEqual(decodeClientState({ theme: 'mist' }), { theme: 'mist' });
   for (const choice of ['system', 'light', 'mist', 'dark']) assert.equal(isThemeChoice(choice), true, choice);
-  // An unknown value keeps the default, 跟随系统.
   for (const value of ['pine', 'Mist', 'auto', '', 1, null]) {
     assert.equal(isThemeChoice(value), false, String(value));
     assert.deepEqual(decodeClientState({ theme: value }), {}, String(value));
@@ -19,12 +18,9 @@ test('雾青 is a light scheme: color-scheme, diagrams and the client apps treat
   assert.equal(themeScheme('mist'), 'light');
   assert.equal(themeScheme('light'), 'light');
   assert.equal(themeScheme('dark'), 'dark');
-  // The Mac and Android apps accept only system, light or dark (window-chrome.ts isThemeSource, ShellPolicy.kt) and throw on
-  // anything else: 雾青 reaches them as light, with its own canvas beside it (an app without it ignores the second argument).
   assert.deepEqual(appThemeSource('mist'), ['light', '#ecf3f0']);
   assert.deepEqual(appThemeSource('light'), ['light', '#f7f7f8']);
   assert.deepEqual(appThemeSource('dark'), ['dark', '#1e1e20']);
-  // 跟随系统: the apps follow the system with their own colours, which are these.
   assert.deepEqual(appThemeSource('system'), ['system']);
 });
 
@@ -41,6 +37,5 @@ test('the canvas each palette hands the client apps is its --canvas in tokens.cs
 test('设置 and the top bar\'s menu list the same four choices; the old switch\'s memory is no longer read', { timeout: 10_000 }, () => {
   assert.deepEqual(themeChoices.map(([choice]) => choice), ['system', 'light', 'mist', 'dark']);
   assert.deepEqual(themeChoices.map(([, label]) => label), ['跟随系统', '浅色', '雾青', '深色']);
-  // A key an older page may still have saved.
   assert.deepEqual(decodeClientState({ lightTheme: 'mist' }), {});
 });

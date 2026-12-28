@@ -12,7 +12,6 @@ function prepRequest({ wi, profile, workspace }: PrepTarget, action: PrepAction,
   } });
 }
 
-/** 409: the ticket moved on meanwhile, or the host refuses the step. */
 function prepRefusal(error: Error): string {
   const status = error instanceof HostError ? error.status : undefined;
   if (status === 403) return '只有工单的报告人、项目维护者或管理员能做这一步，什么都没有改。';
@@ -20,10 +19,8 @@ function prepRefusal(error: Error): string {
   return '主机拒绝了这次操作，什么都没有改。';
 }
 
-/** `close`: a failed close, refused or without a readable answer. */
 type Failure = { error: string; detail?: string; stage?: SubmitStage; close?: 'refused' | 'unknown' };
 
-/** Refused (nothing written) or unknown (it may have been written). */
 function prepFailure(error: unknown): Failure {
   return writeRefused(error) ? { error: prepRefusal(error), detail: error.message } : { error: `无法确认是否已记下：${errorText(error)}` };
 }
@@ -40,10 +37,8 @@ function closeFailure(error: unknown): Failure {
     : { error: `没有收到结果，可能已经关掉：${errorText(error).replace(/。$/, '')}。可以再点一次。`, close: 'unknown' };
 }
 
-/** The host's two fixed reasons for a wait; any other shows as it comes. */
 const queuedWords: Record<string, string> = { 'starting on this host': '正在开跑', 'waiting for a free execution slot': '等空位' };
 
-/** `approve`: a maintainer agrees to what an AI filed. */
 async function sendSubmit(target: PrepTarget, name: string, approve?: boolean) {
   const { state, queuedReason } = await prepRequest(target, 'submit', approve) as SubmitReply;
   toast(state === 'claimed' ? `${name} 已开跑` : `${name} 已提交，在排队${queuedReason ? `：${queuedWords[queuedReason] ?? queuedReason}` : ''}`);
@@ -56,12 +51,10 @@ async function sendClose(target: PrepTarget, name: string) {
   toastClosed(name);
 }
 
-/** Answers why the ticket is not closed, or nothing. */
 export async function closeCard({ wi, slug, profile, workspace }: CardRow): Promise<Failure | undefined> {
   try { await sendClose({ wi: wi!, profile, workspace }, slug ?? wi!); } catch (error) { return closeFailure(error); }
 }
 
-/** Answers in one line why the ticket does not run, or nothing. */
 export async function submitCard({ wi, slug, profile, workspace, approval }: CardRow): Promise<Failure | undefined> {
   try { await sendSubmit({ wi: wi!, profile, workspace }, slug ?? wi!, approval); } catch (error) {
     const { stage, error: message, detail } = submitFailure(error);
@@ -70,17 +63,12 @@ export async function submitCard({ wi, slug, profile, workspace, approval }: Car
   }
 }
 
-/**
- * A refused submit in the words of the ticket's status as read after it: someone else may have moved it, and the AIHub
- * sends a ticket whose predecessor failed back in the write that made it ready.
- */
 function refusedAs(status: string, stage: SubmitStage): string | undefined {
   if (status === 'draft') return '没有开跑，工单现在是草稿。原因见下。';
   if (stage === 'before_ready') return;
   return status === 'needs_owner' ? '没有跑起来，工单又回到等你确认。原因见下。' : '工单已经就绪，但还没跑起来。原因见下，可以再点一次「开跑」。';
 }
 
-/** Puts the focus a disabled button dropped back into the box when its write failed. */
 function useFocusBack(failed: boolean, item?: WorkRow) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -89,7 +77,6 @@ function useFocusBack(failed: boolean, item?: WorkRow) {
   return box;
 }
 
-/** The host's original words show when they say more than the friendly refusal (e.g. a refused dependency edge). */
 function PrepFailure({ state }: { state: Partial<Failure> }) {
   if (!state.error) return null;
   const original = state.detail && state.detail.trim() !== state.error.trim() ? state.detail : undefined;
@@ -117,38 +104,28 @@ function Review({ review }: { review: TicketReview }) {
   </section>;
 }
 
-/** The opening words are the AIHub's cascadeComment; a later review of the ticket has dealt with it. */
 function predecessorComment(item: WorkRow): string | undefined {
   const comments = item.comments ?? [];
   const at = comments.findLastIndex(({ body }) => /^前置票 .*不会再完成/.test(body));
   if (at >= 0 && !comments.slice(at + 1).some(({ body }) => body.includes('等你确认'))) return comments[at].body;
 }
 
-/**
- * What a ticket that does not run asks of a person. One component through every state, so a refusal stays readable when the
- * ticket turned ready under it. `chat`: the page's 「在会话里聊」. onDecided follows every answer, so the page reads the
- * ticket again.
- */
 export function PrepDecision({ item, workspace, chat, onDecided }: {
   item: WorkRow; workspace?: string; chat?: ReactNode; onDecided: () => void;
 }) {
   const closed = useClosed();
-  // `answered`: the ticket as shown when the answer came; the same object until the page has read it again.
   const [state, setState] = useState<Partial<Failure> & { sending?: true; accepted?: true; answered?: WorkRow }>({});
   const shown = useRef(item);
   shown.current = item;
   const name = item.slug ?? item.id, bySession = workedBySession(item.bundle);
   const reread = state.answered !== item;
   const display = item.displayStatus ?? item.status, reason = item.displayReason;
-  // A draft and a ticket to be confirmed ask for that first, whatever became of an earlier start.
   const asks = item.status === 'draft' || item.status === 'needs_owner';
   const failed = !asks && display === 'start_failed', queued = !asks && display === 'queued', check = !asks && display === 'awaiting_check';
-  // The start failed anew since the answer: that is the later word.
   const failure = failed && state.answered && state.answered.displayReason !== reason ? {}
     : state.stage && reread && !failed ? { ...state, error: refusedAs(item.status, state.stage) ?? state.error } : state;
   const box = useFocusBack(Boolean(state.error), item);
   const hidden = !asks && !failed && !check && !startable(display, reason);
-  // Hidden with a card all the same: in the line or running, by someone else's submit.
   const going = display !== 'ready' && cardStatuses.some(({ value }) => value === display);
   useEffect(() => {
     if (!hidden || !state.error) return;
@@ -166,7 +143,6 @@ export function PrepDecision({ item, workspace, chat, onDecided }: {
       if (!closed.current) onDecided();
     } catch (error) {
       const failure = check ? closeFailure(error) : submitFailure(error);
-      // The page moved to another ticket meanwhile: the reason has no other place to show.
       if (closed.current) return toast(`${name}：${failure.error}${failure.detail ? `（${failure.detail}）` : ''}`, { tone: 'error' });
       setState({ ...failure, answered: shown.current });
       onDecided();
@@ -243,10 +219,6 @@ function ReadyButton({ target, label, sendingLabel, done, onReady }: {
   </div>;
 }
 
-/**
- * A version ticket the release gate handed over: the host judges the gate again, then binds the release lane and makes
- * the ticket ready in one write.
- */
 export function ReleaseDecision({ wi, profile, workspace, version, onDecided }: {
   wi: string; profile: string; workspace?: string; version: string; onDecided: () => void;
 }) {

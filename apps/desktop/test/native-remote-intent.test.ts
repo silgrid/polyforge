@@ -31,7 +31,6 @@ test('a committed readdress keeps its intent until the caller applies it, and on
   f.intent = readdress;
   f.deps.poll = async () => ({ status: 'committed' as const, events: [{ step: 'commit', ev: 'committed' }] });
   const flow = new NativeRemote(f.deps);
-  // Neither a failed apply nor a repeated poll drops the intent: the committed readdress stays available to retry.
   for (let n = 0; n < 2; n++) {
     const progress = await flow.poll();
     assert.equal(progress?.status, 'committed');

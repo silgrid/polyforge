@@ -1,6 +1,3 @@
-// A read-only view of this page's connections to its host and of what the host holds (client README「调试面板」). It starts,
-// keeps or reconnects nothing and writes no client state; beside the page's own bookkeeping it makes one request, GET
-// /api/workstation/debug every 2 s while it is shown and the page visible.
 import { Component, useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { harnessFacts, hostHolds } from '@polyforge/contract';
@@ -25,18 +22,12 @@ import type { ConnectionView, DebugInput, DebugWiring, PageEnv, ServerReading } 
 import './debug-panel.css';
 
 export type DebugPanelProps = {
-  /** `side`: the desktop's right side panel; `page`: 设置 › 主机 › 调试 on a phone. */
   variant: 'side' | 'page';
-  /** A settings page not shown reads nothing. */
   active: boolean;
-  /** From the page's own list; on the screen only, never in the copy. */
   titleOf: (id: string) => string | undefined;
-  /** The versions the page has already read; nothing is requested for them. */
   versions: { client?: string; host?: string };
-  /** The shell's connection bar and event stream, which the panel reads but does not own. */
   wiring: DebugWiring;
   onClose?: () => void;
-  /** The 主机资源 card, a desktop's only. */
   resources?: boolean;
 };
 
@@ -58,7 +49,6 @@ function readEnv(wiring: DebugWiring): PageEnv {
     loopback: loopbackHost(location.hostname) };
 }
 
-/** On the browser's epoch clock; its first cause's words (`detail`) are never read. */
 function connectionView(): ConnectionView {
   const { down, since, sources, pending } = connectionSnapshot();
   return { down, since: down ? Math.round(Date.now() - (performance.now() - since)) : 0, sources: [...sources], pending };
@@ -102,9 +92,7 @@ function Panel({ variant, active, titleOf, versions, wiring, onClose, resources 
     return () => clearInterval(timer);
   }, [active, visible, read]);
 
-  // Neither hostJson (an unanswered request would take the connection bar's `request` link down) nor fetchWithLogin (a 401
-  // would ask for the key): a full connection pool must not make the panel change the page, so it is the one link that does
-  // not report to connection-status.ts.
+  // Neither hostJson nor fetchWithLogin: with the pool full the panel must not change the connection bar or ask for a login.
   usePoll(async signal => {
     const page = readPageDebug();
     const stream = page.stream && !page.stream.ended ? page.stream.id : null;
@@ -124,7 +112,6 @@ function Panel({ variant, active, titleOf, versions, wiring, onClose, resources 
       const snapshot = await response.json().catch(() => undefined) as DebugSnapshot | undefined;
       if (signal.aborted) return setServer(pollCancelled);
       const at = Date.now();
-      // A body cut by the 5 s limit is a timeout, not a wrong answer.
       setServer(current => snapshot ? pollAnswered(current, { snapshot, at, roundTripMs: headersAt - started, sentStream: stream })
         : pollFailed(current, { kind: timeout.aborted ? 'timeout' : 'invalid', status: timeout.aborted ? null : response.status, at }, at - started));
     } catch {
@@ -204,7 +191,6 @@ function PageSection({ input }: { input: DebugInput }) {
     <Row label="可见性" sub={page.visibility.trackingSince !== null ? joinParts([`隐藏过 ${page.visibility.hiddenCount} 次`,
       page.visibility.lastHiddenAt !== null && `上次隐藏于 ${ago(now - page.visibility.lastHiddenAt)}`]) : undefined}>
       {page.visibility.hidden ? '隐藏' : '可见'}</Row>
-    {/* Only when it has something to say: a connection that is fine is the header's 正常. */}
     {(connection.down || connection.pending > 0) && <Row label="连接状态" tone={connection.down ? 'warning' : undefined}
       sub={connection.pending ? `${connection.pending} 条消息待发送` : undefined}>
       {connection.down ? `断开 ${formatDuration(now - connection.since)}（${connection.sources.map(source => sourceLabels[source]).join('、')}）` : '已连接'}
@@ -223,7 +209,6 @@ function PageSection({ input }: { input: DebugInput }) {
   </Section>;
 }
 
-/** The 5 s timeout is full height, on a square root; a failure is full and marked. */
 function Spark({ samples }: { samples: ServerReading['samples'] }) {
   if (!samples.length) return null;
   return <svg className="debug-spark" viewBox={`0 0 ${samples.length * 4} 16`} preserveAspectRatio="none" aria-hidden="true">
@@ -310,7 +295,6 @@ function HostSection({ input, name }: { input: DebugInput; name: (id: string) =>
   </Section>;
 }
 
-/** The same items a refused host update names. */
 function MaintenanceHolds({ snapshot, hostTime, name }: { snapshot: DebugSnapshot; hostTime: number; name: (id: string) => string }) {
   const { writes } = snapshot.holds;
   const items = hostHolds.filter(hold => hold === 'writes' ? writes.count > 0 : snapshot.holds[hold]).map(hold => hold === 'writes'

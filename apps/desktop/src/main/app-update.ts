@@ -1,6 +1,4 @@
-// The Mac app's 「检查更新…」 reads the chosen channel and every steadier one. Only a newer release is offered: switching to
-// a channel whose newest is older waits for it to catch up. The new app is downloaded and made ready while the host works
-// on, and replaces this one as it quits (app-replace.ts); Squirrel cannot update an ad-hoc signed app.
+// Squirrel cannot update an ad-hoc signed app, hence app-replace.ts.
 import { isDevVersion, newerRelease } from '@polyforge/contract';
 import type { ChannelPayload } from '@polyforge/contract';
 import { channelUrl, newestOnChannels } from '@polyforge/host';
@@ -15,28 +13,19 @@ export type AppUpdateHost = {
   fetch: ChannelFetch;
   ask(offer: AppUpdateOffer): Promise<boolean>;
   notice(message: string): void;
-  /** undefined once the update is ready or over. */
   show(view: AppUpdateView | undefined): void;
   prepare(download: AppDownload, signal: AbortSignal, show: AppUpdateHost['show']): Promise<void>;
-  /** The host stops taking work; false when the user would not have its steps cut off. */
   pause(): Promise<boolean>;
   discard(): Promise<void>;
   quit(): void;
-  /** The version this Mac's own host could be updated to: the host updates apart from the app. */
   hostOffer(): Promise<string | undefined>;
-  /** The check or the update started or ended. */
   changed(): void;
 };
 
 const failed = '无法检查 Polyforge 更新。请检查网络后重试。';
 
-/** The reason, in the user's words, and that this app still runs. */
 export const updateFailed = (reason: string) => `${reason}\n现在的版本还能用，也可以到 polyforge.silgrid.ai 重新安装。`;
 
-/**
- * `release` undefined: a package without a release, which has no check. One check at a time, the update it leads to
- * included. `channels` is read at each check, as the user's choice may change between two.
- */
 export function createAppUpdate(release: string | undefined, host: AppUpdateHost, channels: () => Channel[]) {
   let busy = false;
   let preparing: AbortController | undefined;
@@ -47,7 +36,6 @@ export function createAppUpdate(release: string | undefined, host: AppUpdateHost
       : available.filter(channel => channel.name !== 'dev');
   };
   async function update({ payload, channel }: { payload: ChannelPayload; channel: Channel }) {
-    // A development build's one file is its DMG; elsewhere `file` is a zip.
     const { file, sha256 } = (payload.dmg ?? payload) as { file: string; sha256: string };
     const { signal } = preparing = new AbortController();
     host.changed();
@@ -65,7 +53,6 @@ export function createAppUpdate(release: string | undefined, host: AppUpdateHost
     get busy() { return busy; },
     get updating() { return preparing !== undefined; },
     cancel() { preparing?.abort(); },
-    /** The background watch's silent check: null when nothing is newer, undefined when it cannot tell. */
     async peek(): Promise<string | null | undefined> {
       if (release === undefined) return undefined;
       try {
@@ -103,7 +90,6 @@ export function createAppUpdate(release: string | undefined, host: AppUpdateHost
   };
 }
 
-/** A channel without a mac app for this architecture is passed over; finding none on any throws. */
 async function newestApp(fetch: ChannelFetch, channels: Channel[]): Promise<{ payload: ChannelPayload; channel: Channel }> {
   const newest = await newestOnChannels(fetch, channels, 'mac/manifest.json', 'mac-app', payload => payload.arch === 'arm64');
   if (!newest) throw new Error('No mac app for this Mac on the channels.');
@@ -116,10 +102,6 @@ const APP_UPDATE_FIRST_MS = 60_000;
 
 type Timers = { setTimeout(run: () => void, ms: number): unknown; clearTimeout(timer: unknown): void };
 
-/**
- * The background watch: one for all host pages, so the channel is read once per period. `publish` gets each change of
- * the answer, null for none or unknown; `set` takes the menu's own check's answer. It installs nothing.
- */
 export function watchAppUpdate(peek: () => Promise<string | null | undefined>, publish: (version: string | null) => void,
   timers: Timers = { setTimeout: (run, ms) => setTimeout(run, ms), clearTimeout: timer => clearTimeout(timer as NodeJS.Timeout) }) {
   let known: string | null = null;

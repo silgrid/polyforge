@@ -13,7 +13,6 @@ const { fail } = WORKSTATION_COPY;
 type Call = Parameters<AuthRequest>[0];
 type Answer = { status: number; body?: unknown; retryAfter?: string } | AuthNetworkError;
 
-/** Answers each call with the next of `answers` and records the calls. */
 function host(...answers: Answer[]) {
   const calls: Call[] = [];
   const request: AuthRequest = async call => {
@@ -42,7 +41,6 @@ test('signing in: GET with cookies, then POST the key with credentials; a live l
   const reused = host(signedInAlready);
   assert.deepEqual(await sign(reused.request), { ok: true });
   assert.equal(reused.calls.length, 1);
-  // A test or a changed key always checks the key, and asks without the old cookie.
   const checked = host(signedInAlready, loggedIn);
   assert.deepEqual(await sign(checked.request, false), { ok: true });
   assert.deepEqual(checked.calls.map(call => [call.method, call.credentials]), [['GET', 'omit'], ['POST', 'include']]);

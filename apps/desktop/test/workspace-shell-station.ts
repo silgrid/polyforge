@@ -8,8 +8,7 @@ import { createServer } from 'vite';
 import { fixturePassword, serveWorkspaceShellFixture } from '../../station/test/fixtures/workspace-shell.ts';
 
 export const supported = process.platform === 'linux' && existsSync('/usr/bin/python3') && existsSync('/bin/bash');
-// The host page's own CSP (index.html), so the terminal draws as it does there: Vite's dev styles carry a nonce that the
-// policy allows, xterm's own <style> elements do not. Its viewport too: a phone lays it out at its own width.
+// Vite's dev styles carry a nonce the policy allows, xterm's own <style> elements do not.
 const indexHtml = readFileSync('src/renderer/index.html', 'utf8');
 const policy = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(indexHtml)![1]
   .replace("style-src 'self'", "style-src 'self' 'nonce-shell-fixture'");
@@ -17,18 +16,14 @@ const viewport = /<meta name="viewport" content="[^"]+" \/>/.exec(indexHtml)![0]
 const fixtureHtml = `<!doctype html><html lang="zh-CN"><meta charset="utf-8">${viewport}<meta http-equiv="Content-Security-Policy" content="${policy}">` +
   '<meta property="csp-nonce" nonce="shell-fixture"><div id="root"></div><script type="module" src="/test/workspace-shell-fixture.tsx"></script></html>';
 
-/** A real station with two sessions (fixture-one, fixture-two) and its own HOME, serving the fixture page. */
 export async function station(page: Page) {
   const root = await mkdtemp(join(tmpdir(), 'workspace-shell-browser-'));
   const first = join(root, 'fixture-one');
   const second = join(root, 'fixture-two');
   const home = join(root, 'home');
   await Promise.all([mkdir(first), mkdir(second), mkdir(home)]);
-  // A terminal without a session starts in the service's HOME.
   const previousHome = process.env.HOME;
   process.env.HOME = home;
-  // Its own dependency cache, scanned at startup: another spec's Vite cannot make this page reload halfway. One per worker
-  // slot, as the desktop's and the phone projects' terminal specs run at the same time.
   const vite = await createServer({ configFile: false, cacheDir: `.cache/vite-workspace-shell-${process.env.CLIENT_FIXTURE_PORT}`, logLevel: 'warn',
     optimizeDeps: { entries: ['test/workspace-shell-fixture.tsx'] }, server: { middlewareMode: true, ws: false, watch: null } });
   const server = await serveWorkspaceShellFixture(root, root, new Map([['one', first], ['two', second]]), (req, res) => {
@@ -37,7 +32,6 @@ export async function station(page: Page) {
       res.end(fixtureHtml);
     } else vite.middlewares(req, res);
   });
-  // Terminal requests on the page's event stream: [action, body] in order.
   const requests: [string, Record<string, unknown>][] = [];
   let streams = 0;
   page.on('request', request => {
@@ -60,18 +54,15 @@ export async function station(page: Page) {
     root, first, second, home, ids, requests, shell, dropStreams: server.dropStreams,
     streams: () => streams,
     opened: () => requests.filter(([action, body]) => action === 'shell' && body.type === 'open').map(([, body]) => body),
-    /** What the terminals sent as input, and their sizes, in order. */
     inputs: () => requests.filter(([action, body]) => action === 'shell' && body.type === 'input').map(([, body]) => body.data as string),
     sizes: () => requests.filter(([action, body]) => action === 'shell' && (body.type === 'resize' || body.type === 'open'))
       .map(([, body]) => ({ cols: body.cols as number, rows: body.rows as number })),
     closes: () => requests.filter(([action]) => action === 'close').map(([, body]) => body.channel),
     tab: (n: number) => shell.getByRole('tab', { name: new RegExp(`^终端 ${n}\\b`) }),
-    /** The shown terminal's screen-reader text. */
     screen: shell.locator('.workspace-shell-run:not([hidden]) .xterm-accessibility'),
     rows: shell.locator('.workspace-shell-run:not([hidden]) .xterm-rows'),
     cursor: shell.locator('.workspace-shell-run:not([hidden]) .xterm-rows .xterm-cursor'),
     selection: shell.locator('.workspace-shell-run:not([hidden]) .xterm-selection > div'),
-    /** Where the pointer goes: the rows take no pointer events. */
     area: shell.locator('.workspace-shell-run:not([hidden]) .xterm-screen'),
     status: shell.locator('.workspace-shell-run:not([hidden])').getByRole('status'),
     async command(text: string) {
@@ -91,7 +82,6 @@ export async function station(page: Page) {
 
 export type Station = Awaited<ReturnType<typeof station>>;
 
-/** Double-clicks the shown terminal's last row that reads `text`: xterm selects that word. */
 export async function selectWord(page: Page, f: Station, text: string) {
   const box = (await f.rows.locator(':scope > div').filter({ hasText: new RegExp(`^${text}\\s*$`) }).last().boundingBox())!;
   await page.mouse.dblclick(box.x + 12, box.y + box.height / 2);
