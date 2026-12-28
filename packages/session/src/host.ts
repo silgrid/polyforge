@@ -13,7 +13,7 @@ import { refused } from './errors.ts';
 import type { Data } from './errors.ts';
 import { LiveReply, Writing } from './live-reply.ts';
 import { permissionChoice, permissionPresets, permissionRefusal } from './permissions.ts';
-import { toolResultText } from './store.ts';
+import { firstWords, toolResultText } from './store.ts';
 import type { Session, SessionStore, ToolProjection } from './store.ts';
 import { backgroundTask, subagentProjection, toolArgs, toolDiff } from './tool-projection.ts';
 
@@ -277,12 +277,12 @@ export class SessionHost {
    * Closes the runtime — the turn, an input request, background work, timers — and waits for it, at most 10 s. A fork or
    * another command in progress refuses it; nothing is stopped then.
    */
-  async stopFor(action: '删除' | '归档'): Promise<void> {
+  async stopFor(action: '删除' | '归档' | '注销'): Promise<void> {
     if (this.forkLock) throw refused(409, `会话正在创建分支，请稍后再${action}。`);
     if (this.controlling || this.delivering) throw refused(409, `会话正在处理另一条命令，请稍后再${action}。`);
     const slot = this.slot;
     if (!slot) return;
-    await this.stop(slot, `会话已${action}，本轮已停止。`, refused(504, `会话没能在 10 秒内停止，未${action}。`));
+    await this.stop(slot, `${action === '注销' ? '工作空间' : '会话'}已${action}，本轮已停止。`, refused(504, `会话没能在 10 秒内停止，未${action}。`));
   }
 
   private catalog(): Promise<Catalog | null> {
@@ -1143,7 +1143,7 @@ export class SessionHost {
     if (!this.session.firstMessage && message?.role === 'user') {
       const blocks = Array.isArray(message.content) ? message.content : [{ type: 'text', text: message.content }];
       const text = blocks.map(block => record(block)).find(block => block?.type === 'text' && typeof block.text === 'string')?.text;
-      if (typeof text === 'string' && text.trim()) this.store.update(this.session, { firstMessage: text.trim().slice(0, 160) });
+      if (typeof text === 'string' && text.trim()) this.store.update(this.session, { firstMessage: firstWords(text) });
     }
     return event;
   }

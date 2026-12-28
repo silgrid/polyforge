@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { buildSync } from 'esbuild';
 
 const read = (path: string) => readFileSync(resolve(path), 'utf8');
-const style = read('src/renderer/style.css');
+const style = read('src/renderer/tokens.css') + read('src/renderer/style.css');
 const settingsStyle = read('src/renderer/settings-view.css');
 
 const bundle = (code: string) => buildSync({

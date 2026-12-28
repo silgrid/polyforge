@@ -3,7 +3,7 @@
 // routes.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { hide } from './page-requests.ts';
+import { hide, outage } from './page-requests.ts';
 import { aihubRows, settingsPage as shownPage, settingsTabs } from './settings-nav.ts';
 import { cursorOf, dashState, routeDashboard, stepRows } from './aihub-dashboard-fixture.ts';
 import type { DashRequest, DashState } from './aihub-dashboard-fixture.ts';
@@ -568,4 +568,28 @@ test('执行: a work item\'s title stays readable beside the other columns and b
   await listRows(page).first().getByRole('button').first().click();
   await expect(dash(page).getByRole('region', { name: '工单详情' })).toBeVisible();
   for (const width of [2560, 1920, 1440]) await readable(width, 'beside the detail');
+});
+
+test('工单详情断网时打开，恢复后自己接着读', async ({ page }) => {
+  await openDashboard(page);
+  await tab(page, '执行').click();
+  await dash(page).getByRole('combobox', { name: '机器' }).selectOption('ci-2');
+  const link = await outage(page, url => url.pathname === '/api/dashboard/item');
+  await link.during(() => list(page).getByRole('row', { name: /#301/ }).getByRole('button').click());
+  const detail = dash(page).getByRole('region', { name: '工单详情' });
+  await expect(detail.getByRole('heading', { level: 3 })).toContainText('#301');
+  await expect(detail.getByRole('alert')).toHaveCount(0);
+  await expect(detail.getByRole('button', { name: '重试' })).toHaveCount(0);
+  link.restore();
+  await expect(detail).toContainText('的工单正文。', { timeout: 20_000 });
+});
+
+test('停着的票在别的主机上，也能读一次进度', async ({ page }) => {
+  await openDashboard(page);
+  await tab(page, '执行').click();
+  await dash(page).getByRole('button', { name: /^暂停 3/ }).click();
+  await list(page).getByRole('row', { name: /#700/ }).getByRole('button').click();
+  const detail = dash(page).getByRole('region', { name: '工单详情' });
+  await detail.getByRole('button', { name: '读取一次进度' }).click();
+  await expect(detail.locator('.dash-steps li').first()).toBeVisible();
 });

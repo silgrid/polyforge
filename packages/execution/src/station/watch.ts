@@ -69,7 +69,7 @@ export async function remoteWatch(client: AihubClient, who: Identity, local: pro
     const cache = progress.get(client) ?? new Map<string, Progress>();
     const hit = cache.get(wi);
     if (hit && (hit.expires <= Date.now() || hit.status !== item.status || hit.updated !== item.updated_at)) cache.delete(wi);
-    if (!['running', 'wrapping', 'parked'].includes(item.status)) return local;
+    if (!['running', 'paused', 'wrapping', 'parked'].includes(item.status)) return local;
     let snap = cache.get(wi)?.snapshot;
     if (!snap) {
       const answer = await client.progressQuery(wi, '');

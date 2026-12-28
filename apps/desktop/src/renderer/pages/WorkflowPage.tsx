@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { errorText, type LaneCopySummary, type LaneEntry } from '@polyforge/contract';
 import { isBuiltin, pendingSave } from '@polyforge/ui';
 import { WorkflowEditor, type EnsureWorkflowSession, type RenderWorkflowSession, type WorkflowEditorPlace } from '../workflow-editor.tsx';
-import { usePhone } from '@polyforge/ui/kit/browser';
+import { connectionLost, usePhone, useReadAgain } from '@polyforge/ui/kit/browser';
 import { Button, Dialog, EmptyState, ErrorDetail, Field, useScope, type ScopeActions, type ScopeWorkspaces } from '@polyforge/ui/kit/components';
 import type { ComposerState } from '@polyforge/ui/session/pane';
 import { pageLanes } from '../lanes.ts';
@@ -31,6 +31,7 @@ export function WorkflowPage({ workspaces, blocked, ensureSession, renderSession
   const readOnly = phone || narrow; const readOnlyRef = useRef(readOnly);
   readOnlyRef.current = readOnly;
   const [query, setQuery] = useState(''); const [reloadTick, setReloadTick] = useState(0);
+  const lost = useReadAgain(() => setReloadTick(value => value + 1));
   const [list, setList] = useState<{ loading: boolean; entries: LaneEntry[]; error?: string }>({ loading: true, entries: [] });
   const [selectedName, setSelectedName] = useState<string>(); const [detail, setDetail] = useState<DetailState>({ loading: false });
   const [readTick, setReadTick] = useState(0);
@@ -60,10 +61,10 @@ export function WorkflowPage({ workspaces, blocked, ensureSession, renderSession
       setSelectedName(previous => previous && entries.some(entry => entry.name === previous) ? previous
         : readOnlyRef.current ? undefined : entries[0]?.name);
     }, error => {
-      if (active) setList(previous => ({ ...previous, loading: false, error: errorText(error) }));
+      if (active) connectionLost(error) ? lost() : setList(previous => ({ ...previous, loading: false, error: errorText(error) }));
     });
     return () => { active = false; };
-  }, [client, reloadTick, readOnly]);
+  }, [client, reloadTick, readOnly, lost]);
   useEffect(() => {
     if (!client || readOnly) { setCopies({ loading: false, items: [] }); return; }
     let active = true;
@@ -73,11 +74,11 @@ export function WorkflowPage({ workspaces, blocked, ensureSession, renderSession
         const rows = await client.copies();
         if (active) setCopies({ loading: false, items: Array.isArray(rows) ? rows : [] });
       } catch (error) {
-        if (active) setCopies(previous => ({ ...previous, loading: false, error: errorText(error) }));
+        if (active) connectionLost(error) ? lost() : setCopies(previous => ({ ...previous, loading: false, error: errorText(error) }));
       }
     })();
     return () => { active = false; };
-  }, [client, reloadTick, readOnly]);
+  }, [client, reloadTick, readOnly, lost]);
   useEffect(() => {
     if (!client || !selectedName) { setDetail({ loading: false }); return; }
     let active = true; setDetail({ loading: true });

@@ -1,4 +1,4 @@
-// carries: packages/ui/src/kit/mobile-shell.ts, apps/desktop/src/renderer/style.css, apps/desktop/src/renderer/app-shell.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/shared/client-app-bridge.ts, apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt, apps/desktop/test/phone-fixture.ts
+// carries: packages/ui/src/kit/mobile-shell.ts, apps/desktop/src/renderer/tokens.css, apps/desktop/src/renderer/style.css, apps/desktop/src/renderer/app-shell.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/shared/client-app-bridge.ts, apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt, apps/desktop/test/phone-fixture.ts
 // In the Android app the page pads its own bottom (the shim's onBottomInset, ShellPolicy.kt): the app lays the WebView
 // under the navigation bar and tells the page its height. In an installed web app the inset is the home indicator's
 // safe area. The strip is painted in the colour of what ends above it, never as a band of another colour; without an

@@ -3,6 +3,7 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
+import { outage } from './page-requests.ts';
 import { broadcast, cardOf, composer, conversation, expectCountCorners, headOf, longHistory, openPane as openWorld, pane, queueCard, queueCards, queueWorld, shot as themes, stepCell, stepFlyout,
   thread, tool, toQueue, toRunning, wokenRun, world } from './run-world.ts';
 import type { Ticket } from './run-world.ts';
@@ -1078,17 +1079,20 @@ test('票管家在没看着时换代：再点开那张票，没发出的字搬�
   await cardOf(page, 'polyforge#500').click();
   await composer(page).fill('打了一半');
   await cardOf(page, 'docs#700').click();
+  await expect(composer(page)).toBeEnabled();
   await expect(composer(page)).toHaveValue('');
   await butlerIs(page, state, { generation: 2, sessionId: 'butler-wi_b' });
   await cardOf(page, 'polyforge#500').click();
   await expect(composer(page)).toHaveValue('打了一半');
   await tool(page).click();
   await expect(pane(page)).toBeHidden();
-  await butlerIs(page, state, { generation: 3, sessionId: 'butler-wi_c' });
+  // A session of its own: docs#700's is 'butler-wi_c'.
+  await butlerIs(page, state, { generation: 3, sessionId: 'butler-wi_a-3' });
   await tool(page).click();
   await cardOf(page, 'polyforge#500').click();
   await expect(composer(page)).toHaveValue('打了一半');
   await cardOf(page, 'docs#700').click();
+  await expect(composer(page)).toBeEnabled();
   await expect(composer(page)).toHaveValue('');
 });
 
@@ -1137,4 +1141,27 @@ test('面板的步骤条: 审单元时审查和构建同时亮，点开是它的
   await expect(sync).toHaveAttribute('data-state', 'done');
   await expect(box).toContainText('不用模型，由程序执行');
   await expect(box).toContainText('已是最新，没有冲突。');
+});
+
+test('任务详情断网时打开，恢复后自己接着读；主机拒绝的照旧写原因', async ({ page }) => {
+  await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { cards: [
+    { key: 'task:default:task_1', taskId: 'task_1', profile: 'default', workspace: '/fixture/work', project: 'polyforge',
+      goal: '清理旧日志', status: 'running', group: 'running' },
+  ], failures: [] } }));
+  await page.route('**/api/polyforge/tasks/task_1?*', route => route.fulfill({ json: { task: { id: 'task_1', project: 'polyforge', profile: 'default',
+    status: 'done', goal: '清理旧日志', content: '删掉了 12 个旧日志。' } } }));
+  await openPane(page, { rows: [], cards: [], analyses: [] }, 0);
+  const card = pane(page).locator('.run-card'), report = page.getByRole('region', { name: '报告摘要', exact: true });
+  const link = await outage(page, url => url.pathname === '/api/polyforge/tasks/task_1');
+  await link.during(() => card.click());
+  await expect(report.getByRole('status')).toHaveText('正在读取任务详情…');
+  await expect(report.getByRole('alert')).toHaveCount(0);
+  link.restore();
+  await expect(report).toContainText('删掉了 12 个旧日志。', { timeout: 20_000 });
+
+  await card.click();
+  await expect(report).toHaveCount(0);
+  await page.route('**/api/polyforge/tasks/task_1?*', route => route.fulfill({ status: 404, json: { error: '没有这个任务。' } }));
+  await card.click();
+  await expect(report.getByRole('alert')).toHaveText('无法读取任务详情：没有这个任务。');
 });

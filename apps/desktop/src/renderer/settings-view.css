@@ -91,7 +91,7 @@ html:has(> body > #root > .app-shell > .pf-settings[open]) { overflow: hidden; }
 .pf-settings .pf-settings-empty { padding: 6px 0; }
 .pf-settings-error { color: var(--red); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-settings-error, .pf-settings-account > p:not(:empty) { margin-block: 4px; }
-/* Headings over 13px keep their weight on a 普通屏 too (style.css --pf-ui-medium). */
+/* Headings over 13px keep their weight on a 普通屏 too (tokens.css --pf-ui-medium). */
 .pf-settings-page-head { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 6px 12px; margin-bottom: 12px; }
 .pf-settings-page-head h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px;
   font-size: calc(19px * var(--pf-ui-scale, 1)); font-weight: 500; line-height: 1.45; }

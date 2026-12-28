@@ -1,4 +1,4 @@
-// carries: packages/ui/src/kit/ui/**, packages/ui/src/kit/desktop-surfaces.css, apps/desktop/src/renderer/style.css
+// carries: packages/ui/src/kit/ui/**, packages/ui/src/kit/desktop-surfaces.css, apps/desktop/src/renderer/tokens.css, apps/desktop/src/renderer/style.css
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { join } from 'node:path';

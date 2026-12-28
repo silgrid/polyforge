@@ -1,4 +1,4 @@
-// carries: packages/ui/src/kit/desktop-surfaces.css, apps/desktop/src/renderer/settings-view.css, packages/ui/src/kit/ui/window-chrome.ts, packages/ui/src/kit/ui/theme.ts, apps/desktop/src/renderer/main.tsx, apps/desktop/src/renderer/style.css, apps/desktop/src/renderer/app-shell.css, packages/ui/src/kit/client-state.ts, apps/desktop/src/shared/client-app-bridge.ts, packages/ui/src/kit/ThemeMenu.tsx, packages/ui/src/session/SessionRows.tsx
+// carries: packages/ui/src/kit/desktop-surfaces.css, apps/desktop/src/renderer/settings-view.css, packages/ui/src/kit/ui/window-chrome.ts, packages/ui/src/kit/ui/theme.ts, apps/desktop/src/renderer/main.tsx, apps/desktop/src/renderer/tokens.css, apps/desktop/src/renderer/style.css, apps/desktop/src/renderer/app-shell.css, packages/ui/src/kit/client-state.ts, apps/desktop/src/shared/client-app-bridge.ts, packages/ui/src/kit/ThemeMenu.tsx, packages/ui/src/session/SessionRows.tsx
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
@@ -167,6 +167,8 @@ test('a focus ring in the sidebar\'s list is not clipped at the list\'s edges', 
   await toggle.focus();
   await page.keyboard.press('Tab');
   await page.keyboard.press('Shift+Tab');
+  // 新建会话 waits for the harnesses to be read; a disabled button takes no focus.
+  await expect(list.locator('button:visible:disabled')).toHaveCount(0);
   const targets = list.locator('button:visible, summary:visible');
   const count = await targets.count();
   expect(count).toBeGreaterThan(3);

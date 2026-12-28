@@ -86,7 +86,7 @@ export function takeInstallGuide(): boolean {
   } catch { return false; }
 }
 
-// Each theme's --surface (style.css).
+// Each theme's --surface (tokens.css).
 const themeColors: Readonly<Record<Theme, string>> = { light: '#ffffff', mist: '#f4f8f7', dark: '#1a1a1c' };
 
 /** The status bar and Android's task colour: index.html names the system's light and dark colours; once the page picks a theme

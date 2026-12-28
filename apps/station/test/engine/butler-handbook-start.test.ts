@@ -71,7 +71,9 @@ async function rig(t: TestContext) {
   });
   const other = await recordingHub(t, async () => { await sleep(aihub.otherMs); return json({ items: [], machines: [] }); });
   const config = join(root, 'config.toml');
-  writeFileSync(config, `[hub.default]\nserver = "${hub.url}"\napi_key = "fixture"\n[hub.other]\nserver = "${other.url}"\napi_key = "fixture"
+  // More jobs at once than the tickets here; the default follows the machine's processors.
+  writeFileSync(config, `[host]\nmax_jobs = 8
+[hub.default]\nserver = "${hub.url}"\napi_key = "fixture"\n[hub.other]\nserver = "${other.url}"\napi_key = "fixture"
 [workspace."${join(root, 'ws')}"]\nname = "ws"\n${projects.map(project => `project.${project}.hub = "default"\n`).join('')}
 [workspace."${join(root, 'ws2')}"]\nname = "ws2"\nproject.far.hub = "other"\n`, { mode: 0o600 });
   const logs: string[] = [];

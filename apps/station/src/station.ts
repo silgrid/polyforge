@@ -127,6 +127,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     builtin: aihub.defaultHub, activity: {
     busy: path => services.sessions.busyHolds(path),
     sessions: path => [...store.sessions.values()].filter(session => inside(session.cwd, path)).length,
+    stop: path => services.sessions.stopInside(path),
   } });
   // An edit copy's session works outside every workspace. The path alone decides: a saved or discarded copy's session stays readable.
   function draftRoot(cwd: string): string | undefined {
@@ -926,7 +927,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
       return json(res, 200, { success: true, ...host.status() });
     }
     const input = await readJson(req, maxSessionCommandBytes).catch((error: unknown) => {
-      if (error instanceof HttpError) throw new HttpError(error.status, error.message, { accepted: false });
+      if (error instanceof HttpError) throw new HttpError(error.status, error.status === 413 ? '消息太大，请减少图片后再发。' : error.message, { accepted: false });
       throw error;
     });
     authorizeRequest(token);

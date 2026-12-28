@@ -510,7 +510,8 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     .map(([path, rows]) => ({ path, rows, workspace: registered.find(item => item.path === path) }));
   const groupKeys = [...workspaceGroups.map(group => workspaceKey(group.path)), ...[...directoryRows.keys()].map(directoryKey),
     ...[...deletedRows.keys()].map(deletedKey)];
-  const openGroup = expandedGroup !== undefined ? expandedGroup
+  // A group the list lacks (a new session's directory, once the workspaces are read) opens the current session's too.
+  const openGroup = expandedGroup === null || (expandedGroup && groupKeys.includes(expandedGroup)) ? expandedGroup
     : (sessionPlace && groupKey(sessionPlace)) || groupKeys[workspaceGroups.findIndex(group => group.rows.length)] || groupKeys[0];
   const generalOpen = generalExpanded || Boolean(term);
   const workspacesOpen = workspacesExpanded || Boolean(term);

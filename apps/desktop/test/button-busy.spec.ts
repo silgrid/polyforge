@@ -41,7 +41,7 @@ const bundle = () => buildSync({
 
 async function openDemo(page: Page) {
   await page.setContent('<main id="root"></main>');
-  await page.addStyleTag({ content: css('apps/desktop/src/renderer/style.css') });
+  for (const file of ['tokens.css', 'style.css']) await page.addStyleTag({ content: css(`apps/desktop/src/renderer/${file}`) });
   await page.addStyleTag({ content: css('packages/ui/src/kit/desktop-surfaces.css') });
   await page.addScriptTag({ content: bundle() });
 }
@@ -100,7 +100,7 @@ test('every kind presses down in light and dark, and the launcher colour tokens 
       expect(pressed.transition).toContain('0.1s');
     }
   }
-  await page.addStyleTag({ content: css('apps/desktop/src/launcher/style.css') });
+  for (const file of ['renderer/tokens.css', 'launcher/style.css']) await page.addStyleTag({ content: css(`apps/desktop/src/${file}`) });
   for (const [theme, green, amberBg] of [['light', '#16644b', '#fff0d6'], ['dark', '#86d9b5', '#45351d']] as const) {
     await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
     expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--green').trim())).toBe(green);

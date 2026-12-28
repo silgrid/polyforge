@@ -138,7 +138,7 @@ const deregisterPath = (call: Call_, path: string) => call('POST', '/api/workspa
 
 test('register and deregister persist canonical paths and leave the workspace and Cell file intact', async t => {
   const f = await fixture(t);
-  const { call } = await f.start({ busy: () => [], sessions: () => 2 }, join(f.base, 'install'));
+  const { call } = await f.start({ busy: () => [], sessions: () => 2, stop: async () => {} }, join(f.base, 'install'));
   const path = join(f.outside, 'project');
   const alias = join(f.root, 'shortcut');
   await mkdir(path);
@@ -188,7 +188,7 @@ test('deregistration is held only by running sessions or terminals; refusals lea
   await symlink(install, join(f.root, 'install-link'));
   f.register([path, protectedDir]);
   let busy = true;
-  const { call } = await f.start({ busy: p => busy && p === path ? ['fixture terminal open'] : [], sessions: () => 0 }, install);
+  const { call } = await f.start({ busy: p => busy && p === path ? ['fixture terminal open'] : [], sessions: () => 0, stop: async () => {} }, install);
   const saved = await f.registry();
   const hub = configFile(f.path).read({ hub: 'default' });
   for (const dir of ['/', '/proc', '/sys', '/dev', f.state, install, f.outside, join(f.root, 'install-link')]) {

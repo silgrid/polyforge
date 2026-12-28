@@ -229,7 +229,8 @@ test('⌘C / Ctrl+C copy a selection, Ctrl+C without one interrupts, ⌘V / Ctrl
     // Without a selection Ctrl+C is the terminal's interrupt: the sleep ends at once.
     await f.area.click({ position: { x: 40, y: 200 } });
     await expect(f.selection).toHaveCount(0);
-    await f.command('sleep 30');
+    await f.command("printf 'SLEEP_%s\\n' STARTED; sleep 30");
+    await expect(f.screen).toContainText('SLEEP_STARTED');
     await page.keyboard.press('Control+C');
     await f.command("printf 'AFTER_%s\\n' INTERRUPT");
     await expect(f.screen).toContainText('AFTER_INTERRUPT');

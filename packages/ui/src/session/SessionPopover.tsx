@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import './session-running-detail.css';
 
 export type SessionPopoverProps = {
@@ -19,6 +20,8 @@ export type SessionPopoverProps = {
   under?: string;
   /** Rendered only while open. */
   children: (api: { close: () => void; focusToggle: () => void }) => ReactNode;
+  /** Where the trigger stands (null: nowhere yet), for a trigger that moves while the popover is open: what it shows stays. */
+  slot?: HTMLElement | null;
   /** Takes the focus the trigger or popover held when both unmount. */
   onGone?: () => void;
 };
@@ -34,7 +37,7 @@ export function clipToPanes(box: HTMLElement) {
 }
 
 export function SessionPopover({ label, buttonClassName, buttonContent, popoverClassName = 'session-popover',
-  maxWidth = 420, maxHeight = 360, place: placeCustom, wide, above, under, children, onGone }: SessionPopoverProps) {
+  maxWidth = 420, maxHeight = 360, place: placeCustom, wide, above, under, children, slot, onGone }: SessionPopoverProps) {
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
@@ -110,13 +113,14 @@ export function SessionPopover({ label, buttonClassName, buttonContent, popoverC
     close();
     focusToggle();
   };
+  const trigger = <button ref={toggle} type="button" className={buttonClassName} aria-label={label}
+    aria-expanded={open} aria-controls={popupId} popoverTarget={popupId}
+    onKeyDown={event => { if (open) closeOnEscape(event); }}
+    onClick={event => { event.preventDefault(); setOpen(!open); }}>
+    {buttonContent}
+  </button>;
   return <>
-    <button ref={toggle} type="button" className={buttonClassName} aria-label={label}
-      aria-expanded={open} aria-controls={popupId} popoverTarget={popupId}
-      onKeyDown={event => { if (open) closeOnEscape(event); }}
-      onClick={event => { event.preventDefault(); setOpen(!open); }}>
-      {buttonContent}
-    </button>
+    {slot === undefined ? trigger : slot && createPortal(trigger, slot)}
     <div ref={popup} id={popupId} className={popoverClassName} popover={under ? 'manual' : 'auto'}
       onToggle={event => { if (event.currentTarget === event.target && event.newState === 'closed') close(); }}
       onKeyDown={closeOnEscape}>

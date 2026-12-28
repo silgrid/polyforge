@@ -1,9 +1,19 @@
+import { useRef } from 'react';
 import type { HostConfig, HubSection, Patch, Snapshot, Version } from '@polyforge/settings';
 import { InlineField } from '../kit/settings/inline.tsx';
 import { SettingRow } from '../kit/settings/layout.tsx';
 import { lines, number } from '../kit/settings/field.tsx';
 
 export type Edit<T> = (patch: Patch<T>, version: Version) => Promise<unknown>;
+
+const text = (value: object) => JSON.stringify(Object.entries(value).filter(([, item]) => item !== null).sort());
+
+/** The fields' key: a save of theirs keeps them, so the focus and the ✓ stay; a change from elsewhere starts them afresh, dropping a draft typed over the old values. */
+function useFieldsKey({ value, cas }: Snapshot<object | undefined>) {
+  const shown = useRef({ key: cas, cas, saved: '' });
+  if (shown.current.cas !== cas) shown.current = { key: value && text(value) === shown.current.saved ? shown.current.key : cas, cas, saved: '' };
+  return { key: shown.current.key, saving: (patch: object) => { shown.current.saved = text({ ...value, ...patch }); } };
+}
 
 const hostFields = {
   socket: ['套接字', 'text'], max_jobs: ['工单并发上限', 'number'], max_tasks: ['任务并发上限', 'number'],
@@ -25,16 +35,20 @@ export const hostAdvancedChanged = (value: HostConfig) =>
 export function HostEditor({ snapshot, update, extraOnly }: {
   snapshot: Snapshot<HostConfig>; update?: Edit<HostConfig>; extraOnly?: boolean;
 }) {
-  return <section key={snapshot.cas} aria-label="主机配置">
-    {(Object.keys(hostFields) as (keyof HostConfig)[]).map(key => {
-      if (extraOnly && capacityKeys.includes(key)) return null;
-      const [label, kind] = hostFields[key];
-      const value = snapshot.value[key];
-      return <SettingRow key={key} label={label}>
+  const { key, saving } = useFieldsKey(snapshot);
+  return <section key={key} aria-label="主机配置">
+    {(Object.keys(hostFields) as (keyof HostConfig)[]).map(name => {
+      if (extraOnly && capacityKeys.includes(name)) return null;
+      const [label, kind] = hostFields[name];
+      const value = snapshot.value[name];
+      return <SettingRow key={name} label={label}>
         <InlineField label={label} layout="bare" multiline={kind === 'list'} inputMode={kind === 'number' ? 'numeric' : undefined}
           placeholder={kind === 'list' ? '每行一项' : '默认'} value={Array.isArray(value) ? value.join('\n') : String(value ?? '')}
-          onSave={update && (async s => { await update({ [key]: !s.trim() ? null : kind === 'number' ? number(s) :
-            kind === 'list' ? lines(s) : s.trim() }, { cas: snapshot.cas }); })} />
+          onSave={update && (async s => {
+            const patch = { [name]: !s.trim() ? null : kind === 'number' ? number(s) : kind === 'list' ? lines(s) : s.trim() };
+            saving(patch);
+            await update(patch, { cas: snapshot.cas });
+          })} />
       </SettingRow>;
     })}
   </section>;
@@ -45,11 +59,16 @@ export function HubEditor({ snapshot, update }: {
   update?: Edit<Pick<HubSection, 'heartbeat_every'>>;
 }) {
   const { value, cas } = snapshot;
+  const { key, saving } = useFieldsKey(snapshot);
   if (!value) return null;
-  return <section key={cas} aria-label="AIHub 配置">
+  return <section key={key} aria-label="AIHub 配置">
     <SettingRow label="心跳间隔">
       <InlineField label="心跳间隔" layout="bare" value={value.heartbeat_every ?? ''}
-        onSave={update && (async s => { await update({ heartbeat_every: s.trim() || null }, { cas }); })} />
+        onSave={update && (async s => {
+          const patch = { heartbeat_every: s.trim() || null };
+          saving(patch);
+          await update(patch, { cas });
+        })} />
     </SettingRow>
   </section>;
 }

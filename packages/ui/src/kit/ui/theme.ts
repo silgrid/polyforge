@@ -2,7 +2,7 @@ import { useLayoutEffect, useSyncExternalStore } from 'react';
 
 /** The operating system, the client apps (setThemeSource) and the AIHub page know only these two. */
 export type Scheme = 'light' | 'dark';
-/** A palette the page shows (style.css); 雾青 is a light one. */
+/** A palette the page shows (tokens.css); 雾青 is a light one. */
 export type Theme = Scheme | 'mist';
 /** `system` follows the operating system's light or dark setting and its changes. */
 export type ThemeChoice = 'system' | Theme;
@@ -15,7 +15,7 @@ export const isThemeChoice = (value: unknown): value is ThemeChoice => themeChoi
 /** 雾青 is light, so color-scheme, the diagrams' colours and the client apps take it as light. */
 export const themeScheme = (theme: Theme): Scheme => theme === 'dark' ? 'dark' : 'light';
 
-/** Each palette's --canvas (style.css): what the client apps paint around the page, the Mac window and Android's system bars. */
+/** Each palette's --canvas (tokens.css): what the client apps paint around the page, the Mac window and Android's system bars. */
 export const themeCanvas: Readonly<Record<Theme, string>> = { light: '#f7f7f8', mist: '#ecf3f0', dark: '#1e1e20' };
 
 /**

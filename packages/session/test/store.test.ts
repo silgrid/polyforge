@@ -1,11 +1,14 @@
-// carries: packages/session/src/store.ts
+// carries: packages/session/src/store.ts packages/session/src/host.ts packages/contract/src/message-marks.ts
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
+import { letterText } from '@polyforge/contract';
 import { allowAll, presets } from '../src/access/index.ts';
+import { SessionHost } from '../src/host.ts';
 import { SessionStore, validButlerKey } from '../src/store.ts';
 import { workflowAccess } from '../src/workflow.ts';
 
@@ -241,4 +244,38 @@ test('a butler key needs its ticket id, takes an optional handbook hash and no o
     { cell: 'default', project: 'alpha', generation: 1, wi: undefined },
     { cell: 'default', project: 'alpha', wi: 'wi_abc', generation: 0 },
   ]) assert.equal(validButlerKey(key), false, JSON.stringify(key));
+});
+
+test('a session is named by the owner\'s words, not by what the page appended', async t => {
+  const state = await stateDir(t);
+  const store = new SessionStore(state);
+  const named = async (text: string) => {
+    const started = store.create('pi', state);
+    const host = new SessionHost(store, started, {
+      available: async () => true,
+      start: async ({ onEvent }) => ({
+        async prompt(sent) {
+          onEvent({ type: 'message_end', message: { role: 'user', content: sent } });
+          onEvent({ type: 'agent_settled' });
+        },
+        async abort() {},
+        close() {},
+      }),
+    }, state);
+    t.after(() => host.close());
+    host.prompt(text);
+    while (!started.firstMessage) await setImmediate();
+    const forked = store.stage('pi', state).publish([{ id: 'row', message: { role: 'user', content: [{ type: 'text', text }] } }]);
+    assert.equal(forked.firstMessage, started.firstMessage);
+    return started.firstMessage;
+  };
+  const mention = '［要联系的会话］\n- 部署（张三 · pf-dev），地址 agent:1@aihub：用 `pf msg send` 联系。';
+  const memory = '［引用记忆］验收清单\n第一步\n第二步';
+  assert.equal(await named(`看下这个 @部署\n\n${mention}\n\n${memory}`), '看下这个 @部署');
+  assert.equal(await named(`看下这个\n\n@docs/a.md\n\n${memory}`), '看下这个\n\n@docs/a.md');
+  assert.equal(await named(memory), memory);
+  assert.equal(await named('正文里提到［引用记忆］不算'), '正文里提到［引用记忆］不算');
+  assert.equal(await named('长'.repeat(200)), '长'.repeat(160));
+  const letter = letterText({ id: 'm-1', from: 'owner' }, `请看\n${memory}`);
+  assert.equal(await named(letter), letter);
 });

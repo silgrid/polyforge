@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/style.css, packages/ui/src/kit/ui/theme.ts, apps/desktop/src/renderer/SettingsView.tsx, packages/ui/src/kit/ThemeMenu.tsx
+// carries: apps/desktop/src/renderer/tokens.css, apps/desktop/src/renderer/style.css, packages/ui/src/kit/ui/theme.ts, apps/desktop/src/renderer/SettingsView.tsx, packages/ui/src/kit/ThemeMenu.tsx
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
