@@ -38,7 +38,7 @@ function running(): Row[] {
       bundle: bundles[index % 3], priority: 'P2', createdAt: minutesAgo(400 + index), updatedAt: minutesAgo(index % 50),
       reporter: index % 4 === 0 ? 'usr_lin' : 'usr_wang', assignee: index % 7 === 0 ? 'usr_lin' : 'usr_zhou', machine: machines[index % 4],
       startedAt: minutesAgo(5 + (index * 37) % 90),
-      ...(machines[index % 4] === 'mac-test' ? { unreported: { version: '0.3.0-dev.29' } } : { live: liveOf(index) }) });
+      ...(machines[index % 4] === 'mac-test' ? {} : { live: liveOf(index) }) });
   }
   return rows;
 }

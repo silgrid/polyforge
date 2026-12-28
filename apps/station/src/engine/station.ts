@@ -1,4 +1,4 @@
-import { mkdir, stat, writeFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import {
@@ -6,7 +6,7 @@ import {
   deployEnvFileName, durationMs, resolveHost,
   type HostConfig, type Plan, type RuntimeConfig,
 } from '@polyforge/settings';
-import { AcceptedWorkMarker, MigrationDirName, hubDir, checkLayout, initLayout } from '@polyforge/workspace';
+import { checkLayout, initLayout } from '@polyforge/workspace';
 import { HUBS_ROUTES, HubRegistry, hubStarted, machineIDConflict, reinstallHub, WorkItemsCreatePath } from '@polyforge/hub/host';
 import { errorText, PfError } from '@polyforge/kernel';
 import { CreateWorkItemRequest } from '@polyforge/hub';
@@ -33,42 +33,6 @@ export const STATION_ROUTES: readonly RoutePattern[] = Object.freeze([...HUBS_RO
 
 /** How long the Host waits for one Cell to reach its serving point. */
 export const hubStartBoundMs = 60_000;
-
-/** Retired harness variables whose value differs from what the station resolved. */
-function retiredEnvWarnings(env: EngineOptions['env'], harnessRoot: string, dataDir: string, operatorAgentDir: string, home: string): string[] {
-  const out: string[] = [];
-  const clean = (p: string): string => resolve('/', p).replace(/\/+$/, '') || '/';
-  for (const v of [
-    { env: 'POLYFORGE_HARNESS_ROOT', key: 'harness_root', resolved: harnessRoot !== '' ? harnessRoot : dataDir },
-    { env: 'POLYFORGE_OPERATOR_AGENT_DIR', key: 'operator_agent_dir', resolved: operatorAgentDir !== '' ? operatorAgentDir : join(home, '.pi', 'agent') },
-  ]) {
-    const val = env[v.env] ?? '';
-    if (val === '' || clean(val) === clean(v.resolved)) continue;
-    out.push(`${v.env}=${val} is set but no longer read (decision 2026-10-16 G2); the daemon uses ${v.resolved} — if the harness state lives at ${val}, set [host] ${v.key} = ${JSON.stringify(val)} in config.toml and restart the daemon`);
-  }
-  return out;
-}
-
-/** On a migrated data dir, closes the cell-layout rollback window before any Cell writes. */
-async function stampServedLayout(dataDir: string, now: Date): Promise<void> {
-  try {
-    await stat(join(dataDir, MigrationDirName));
-  } catch {
-    return; // no migration ran on this data dir: no window to close
-  }
-  const path = join(hubDir(dataDir, DefaultProfile), AcceptedWorkMarker);
-  try {
-    await stat(path);
-    return;
-  } catch {
-  }
-  try {
-    await mkdir(dirname(path), { recursive: true, mode: 0o755 });
-    await writeFile(path, now.toISOString().replace(/\.\d+Z$/, 'Z') + '\n', { mode: 0o644 });
-  } catch (err) {
-    throw new Error(`close the cell-layout rollback window (${path}): ${(err as Error).message}`);
-  }
-}
 
 function engineOf(hub: unknown): HubEngine {
   if (!(hub instanceof HubEngine)) throw new Error('the station routed a request to an object that is not one of its Cells');
@@ -345,7 +309,6 @@ class Station implements EngineHost {
     }
     await recoverDeploys(this.dataDir, this.#now(), log).catch((err: unknown) => log(`station: the interrupted environment deploys were not recovered: ${(err as Error).message}`));
     try {
-      await stampServedLayout(this.dataDir, this.#now());
       if (this.#opts.hostPausedOnStart?.()) this.#services.slots.pause();
       const eachHub = async (run: (c: HubEngine) => Promise<void>) => {
         for (const e of this.#registry.sorted()) {
@@ -435,8 +398,6 @@ export async function assembleStation(launch: EngineLaunch, opts: EngineOptions,
   if (flags.has('max-concurrent-jobs')) {
     host.max_jobs = launch.maxConcurrentJobs > 0 ? launch.maxConcurrentJobs : defaultMaxConcurrentJobs();
   }
-  const envWarnings = retiredEnvWarnings(env, harnessRoot, dataDir, operatorAgentDir, opts.home);
-  for (const w of envWarnings) opts.log(`pf daemon: WARNING: ${w}`);
   const base: HubBase = {
     displayName,
     socketPath: socket,
@@ -451,7 +412,6 @@ export async function assembleStation(launch: EngineLaunch, opts: EngineOptions,
     recallTopK: launch.recallTopK,
     heartbeatEveryMs: launch.heartbeatEveryMs,
     launcher: launch.launcher,
-    envWarnings,
     supervision: {
       silenceWindowMs: launch.silenceWindowMs,
       toolWindowMs: launch.toolWindowMs,

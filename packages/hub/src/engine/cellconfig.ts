@@ -32,8 +32,6 @@ export interface HubConfig {
   heartbeatEveryMs: number;
   defaultHeartbeatMs?: number;
   launcher: string;
-  /** the retired POLYFORGE_* variables set to a differing value (GET /status env_warnings) */
-  envWarnings: string[];
   supervision: SupervisionConfig;
   configPath: string;
   /** the file-only baseline the Cell started from */
@@ -133,7 +131,6 @@ export async function hubConfig(base: HubBase, inp: HubBuildInput): Promise<HubC
     hostDataDir: inp.hostRoot,
     harnessRoot: inp.harnessRoot !== '' ? join(inp.harnessRoot, 'cells', inp.profile) : '',
     executionDisabled: '',
-    envWarnings: named ? [] : base.envWarnings,
     heartbeatEveryMs,
     defaultHeartbeatMs: base.heartbeatEveryMs,
     maxConcurrent,

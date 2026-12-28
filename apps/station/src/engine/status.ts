@@ -39,7 +39,6 @@ export async function statusSnapshot(h: HostView, c: HubEngine, withHarnesses: b
     workflows_dir: c.cfg.workflowsDir,
     custom_workflows_dir: customWorkflowsDir(c.cfg.hostDataDir),
     shutting_down: c.runCtl.signal.aborted,
-    env_warnings: c.cfg.envWarnings,
     env_names: Object.keys(c.host.env).sort(),
     command_path: c.core.commandPath || c.host.env.PATH || '',
     step_path: c.core.commandPath || c.host.env.PATH || '',

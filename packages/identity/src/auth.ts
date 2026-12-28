@@ -76,7 +76,7 @@ export class Auth {
     catch { /* keep the in-memory session */ }
   }
 
-  remaining(token: string): number {
+  private remaining(token: string): number {
     return (this.sessions.get(tokenKey(token))?.expiresAt ?? 0) - Date.now();
   }
 

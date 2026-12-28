@@ -376,17 +376,6 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       return result === 'queued' || (typeof result === 'object' && result.accepted === false && result.deferred)
         ? 'queued' as const : undefined;
     },
-    formal({ scope, message }) {
-      const found = runForWi(scope, message.ref?.wi);
-      if (!found?.run.session || found.run.status !== 'active') return undefined;
-      const session = found.run.session;
-      const dispatch: MailDispatch = { step: found.run.step, round: found.run.round, session };
-      const frozen = message.dispatch ?? message.toDispatch;
-      if (!frozen || !sameDispatch(frozen, dispatch)) return undefined;
-      return { address: `session:${session}` as const, message: {
-        from: 'owner', source: 'user', hub: scope.hub, project: scope.project, scope,
-        workItem: found.run.wi, step: found.run.step, dispatch, toDispatch: dispatch } };
-    },
     async admitMail({ address, message, onBoundary }) {
       const formal = formalOwner(message);
       const failed = (reason: string) => ({ outcome: 'failed' as const, reason });

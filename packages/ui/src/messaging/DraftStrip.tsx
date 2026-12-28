@@ -6,17 +6,15 @@ import { useClosed } from '../kit/ui/index.ts';
 /** 'waiting': beside words of the owner's or an empty box. */
 export type DraftPlace = 'box' | 'waiting' | 'left';
 
-function words({ state, sessionName, reason }: MessageDraft, place: DraftPlace, marked: boolean): string {
+function words({ state, sessionName, reason }: MessageDraft, place: DraftPlace): string {
   const who = `会话「${sessionName}」`;
   if (state === 'working') return `${who}正在处理`;
   if (state === 'unwritten') return `${who}没写出来${reason ? `：${reason}` : ''}`;
-  return place === 'box' ? `${who}写的，可以改${marked ? '；发出后会标「AI 生成」' : ''}` : place === 'waiting' ? `${who}写好了，没动你写的字` : `${who}写好了`;
+  return place === 'box' ? `${who}写的，可以改；发出后会标「AI 生成」` : place === 'waiting' ? `${who}写好了，没动你写的字` : `${who}写好了`;
 }
 
-export function DraftStrip({ draft, place, marked, onUse, onOpen, onEnd }: {
-  draft: MessageDraft; place: DraftPlace;
-  /** The AIHub keeps the mark of what a session wrote. */
-  marked: boolean; onUse: () => void; onOpen: () => void; onEnd: () => Promise<void>;
+export function DraftStrip({ draft, place, onUse, onOpen, onEnd }: {
+  draft: MessageDraft; place: DraftPlace; onUse: () => void; onOpen: () => void; onEnd: () => Promise<void>;
 }) {
   const [ending, setEnding] = useState(false);
   const [failed, setFailed] = useState<{ state: MessageDraft['state']; error: string }>();
@@ -31,7 +29,7 @@ export function DraftStrip({ draft, place, marked, onUse, onOpen, onEnd }: {
   }
   return <div className="team-messages-strip" data-running-text={!working || undefined} role="group" aria-label="AI 起草">
     {working && <span className="team-messages-spinner" aria-hidden="true" />}
-    <span role="status">{words(draft, place, marked)}</span>
+    <span role="status">{words(draft, place)}</span>
     {draft.state === 'written' && place !== 'box' && <button type="button" className="shell-button team-messages-link" onClick={onUse}><b>换成它写的</b></button>}
     <span className="team-messages-strip-end">
       {/* A question that never reached the session left nothing in it to go on with. */}

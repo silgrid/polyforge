@@ -275,10 +275,10 @@ test('a member is found by its ticket', { timeout: 20_000 }, async t => {
 });
 
 /** The caller is `usr_me`, the teammate `usr_li`. */
-function aihub(t: TestContext, services: ReturnType<typeof stationServices>, profile = 'default', { version = 2, agents = [] as Partial<api.AgentEntry>[], more = false, down = false } = {}) {
+function aihub(t: TestContext, services: ReturnType<typeof stationServices>, profile = 'default', { agents = [] as Partial<api.AgentEntry>[], more = false, down = false } = {}) {
   const asked: Record<string, string>[] = [], letters: api.AgentLetter[] = [], marks: [string, boolean][] = [];
   t.after(() => services.office.detach(profile));
-  services.office.attach(profile, { version: () => version, machine: 'm-here', user: () => 'usr_me', builtin: false, client: {
+  services.office.attach(profile, { version: () => 2, machine: 'm-here', user: () => 'usr_me', builtin: false, client: {
     async reportAgents() { return { refused: [] }; },
     async listAgents(params: Record<string, string> = {}) {
       asked.push(params);
@@ -359,23 +359,6 @@ test('only the starting agent marks it done', { timeout: 20_000 }, async t => {
   await json(['msg', 'done', away.id], as(a));
   await json(['msg', 'done', away.id, '--undo'], as(a));
   assert.deepEqual(marks, [['conv_1', true], ['conv_1', false]]);
-});
-
-test('an AIHub too old is named as the reason, and what is on this host still works', { timeout: 20_000 }, async t => {
-  const { services, pf, json, a, b } = await localCli(t);
-  const { asked, letters } = aihub(t, services, 'default', { version: 1, agents: [teammate] });
-  const env = { PF_STATION_SESSION: b.id };
-  for (const args of [['send', '--to', `agent:${remote(1)}@aihub`, '--text', 'x'], ['send', '--member', '改登录页', '--text', 'x'], ['done', 'msg_elsewhere']]) {
-    const refused = await pf(['msg', ...args], env);
-    assert.equal(refused.code, 1);
-    assert.match(refused.stderr, /CORE-409: .*AIHub「[^」]+」版本太旧，要先升级/);
-  }
-  const listed = await json(['agent', 'list'], env) as unknown as Listing;
-  assert.ok(listed.agents.some(row => row.address === `agent:${a.id}@localhost`));
-  assert.deepEqual(listed.missing, [{ profile: 'default', reason: 'AIHub「default」版本太旧，要先升级' }]);
-  assert.match((await pf(['agent', 'list'], env)).stdout, /没有列全：AIHub「default」版本太旧，要先升级。/);
-  assert.equal((await pf(['msg', 'send', '--member', 'Worker', '--text', '本机的'], env)).code, 0);
-  assert.deepEqual([asked, letters], [[], []]);
 });
 
 test('the agent list spans hosts for a session, and a step sees its own ticket only', { timeout: 20_000 }, async t => {

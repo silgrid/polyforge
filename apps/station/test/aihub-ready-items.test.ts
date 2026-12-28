@@ -1,11 +1,7 @@
-// An AIHub that does not know ?view= ignores it and answers the three-segment queue with full rows; readyItems then
-// reads the facts from each row's own content.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import { AihubClient, AihubError, type HubExchange, type HubTransport } from '@polyforge/hub';
-import { contentFactsOf } from '@polyforge/execution';
 
 function recorder(status: number, body: string): { transport: HubTransport; got: HubExchange[] } {
   const got: HubExchange[] = [];
@@ -20,7 +16,6 @@ function recorder(status: number, body: string): { transport: HubTransport; got:
   };
 }
 
-const ANALYZED = '## 验收\n\n- AC1 x\n\n## 分析\n\nthe draft\n';
 const row = (id: string, extra: Record<string, unknown>) => ({
   id, slug: 'alpha#' + id.slice(-1), seq: 1, project_id: 'prj_1', project: 'alpha', goal: 'g', parent_id: null, status: 'queued',
   priority: 'high', milestone: null, labels: null, reporter: 'usr_1', assignee: null, waiting_on: null, bundle_name: 'develop',
@@ -28,46 +23,28 @@ const row = (id: string, extra: Record<string, unknown>) => ({
   landing_lock: { state: 'none', observed_at: '2026-12-06T00:00:02Z', as_of: '2026-12-06T00:00:02Z' }, clean_pause: false, comments: null, ...extra,
 });
 
-test('readyItems: GET ready-queue?view=items, rows with AIHub\'s content_facts', { timeout: 10_000 }, async () => {
+test('readyItems: GET ready-queue?view=items, rows with AIHub\'s content_facts; a row without them has neither', { timeout: 10_000 }, async () => {
   const body = JSON.stringify({
     project: 'alpha', view: 'items',
     items: [
       row('wi_1', { content: null, attrs: null, content_facts: { acceptance: true, analysis: true } }),
       row('wi_2', { content: null, attrs: null, content_facts: { acceptance: false, analysis: false } }),
+      row('wi_3', { content: null, attrs: null }),
     ],
   });
   const r = recorder(200, body);
   const c = new AihubClient('http://hub.invalid', 'k', { transport: r.transport });
-  const got = await c.readyItems('my proj/x', '', () => assert.fail('a slim row already has its facts'));
+  const got = await c.readyItems('my proj/x', '');
   assert.equal(r.got[0]!.method, 'GET');
   assert.equal(r.got[0]!.requestURI, '/api/v1/projects/my%20proj%2Fx/ready-queue?view=items');
   assert.deepEqual(got.map((x) => [x.item.id, x.item.bundle_name, x.item.lane_pin?.hash, x.item.priority, x.item.updated_at, x.item.project]), [
     ['wi_1', 'develop', 'h1', 'high', '2026-12-06T00:00:01Z', 'alpha'],
     ['wi_2', 'develop', 'h1', 'high', '2026-12-06T00:00:01Z', 'alpha'],
+    ['wi_3', 'develop', 'h1', 'high', '2026-12-06T00:00:01Z', 'alpha'],
   ]);
   assert.deepEqual(got.map((x) => x.facts), [
     { acceptance: true, analysis: true },
     { acceptance: false, analysis: false },
-  ]);
-});
-
-test('readyItems: an AIHub that ignores view= (no echo) answers full rows; the facts come from their content', { timeout: 10_000 }, async () => {
-  const body = JSON.stringify({
-    project: 'alpha',
-    items: [row('wi_1', { content: ANALYZED, attrs: { split: { origin: 'x' } } }), row('wi_2', { content: null, attrs: null })],
-    running: [row('wi_3', { status: 'running', content: ANALYZED, attrs: null })],
-    paused: [],
-  });
-  const c = new AihubClient('http://hub.invalid', 'k', { transport: recorder(200, body).transport });
-  const documents: string[] = [];
-  const got = await c.readyItems('alpha', '', content => {
-    documents.push(content);
-    return contentFactsOf(content);
-  });
-  assert.deepEqual(documents, [ANALYZED, '']);
-  assert.deepEqual(got.map((x) => x.item.id), ['wi_1', 'wi_2'], 'the executable segment only');
-  assert.deepEqual(got.map((x) => x.facts), [
-    { acceptance: true, analysis: true },
     { acceptance: false, analysis: false },
   ]);
 });
@@ -75,7 +52,7 @@ test('readyItems: an AIHub that ignores view= (no echo) answers full rows; the f
 test('readyItems: a refusal is the typed error queue() raises', { timeout: 10_000 }, async () => {
   for (const [status, code] of [[403, 'AUTH-403'], [400, 'CORE-400']] as const) {
     const c = new AihubClient('http://hub.invalid', 'k', { transport: recorder(status, JSON.stringify({ code, detail: 'no' })).transport });
-    await assert.rejects(c.readyItems('alpha', '', contentFactsOf), (e: unknown) => e instanceof AihubError && e.code === code);
+    await assert.rejects(c.readyItems('alpha', ''), (e: unknown) => e instanceof AihubError && e.code === code);
   }
 });
 
@@ -89,7 +66,7 @@ test('readyItems: the analysis facts ride the row; a row without them has none',
     ],
   });
   const c = new AihubClient('http://hub.invalid', 'k', { transport: recorder(200, body).transport });
-  const got = await c.readyItems('alpha', '', contentFactsOf);
+  const got = await c.readyItems('alpha', '');
   assert.deepEqual(got.map((x) => x.analysis), [{ components: ['app:core', 'app:ui'], foundational: true }, undefined]);
 });
 
@@ -103,7 +80,7 @@ test('readyItems: held_by rides the claim facts; a row nothing holds answers \'\
     ],
   });
   const c = new AihubClient('http://hub.invalid', 'k', { transport: recorder(200, body).transport });
-  const got = await c.readyItems('alpha', '', contentFactsOf);
+  const got = await c.readyItems('alpha', '');
   assert.deepEqual(got.map((x) => x.claim.heldBy), ['component app:core is taken by alpha#3 (running)', '']);
 });
 
@@ -124,7 +101,7 @@ test('writeAnalysisFacts: a signed PUT of both facts under the work item', { tim
 test('readyItems: with a machine, the read asks for held_by as that machine would claim', { timeout: 10_000 }, async () => {
   const r = recorder(200, JSON.stringify({ project: 'alpha', view: 'items', items: [] }));
   const c = new AihubClient('http://hub.invalid', 'k', { transport: r.transport });
-  await c.readyItems('alpha', 'm 1', contentFactsOf);
+  await c.readyItems('alpha', 'm 1');
   assert.equal(r.got[0]!.requestURI, '/api/v1/projects/alpha/ready-queue?machine=m+1&view=items');
 });
 

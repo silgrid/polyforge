@@ -68,13 +68,6 @@ export class Auth {
     this.sessions.logout(presented(req).map(row => row.token));
     clear(req, res, origin, token);
   }
-  adopt(req: IncomingMessage, res: ServerResponse, origin: URL) {
-    const keys = names(req, origin);
-    const current = this.current(req);
-    if (keys.length === 1 || current?.name !== plain || res.hasHeader('set-cookie')) return;
-    const age = this.sessions.remaining(current.token);
-    if (age >= 1000) setCookies(res, origin, keys, { token: current.token, age });
-  }
 }
 
 export function createDevices(options: Omit<Parameters<typeof deviceService>[0], 'auth'> & { auth: Auth }) {

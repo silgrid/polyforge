@@ -178,22 +178,22 @@ for (const repair of [true, false]) {
   });
 }
 
-const oldOwnerBox = join(import.meta.dirname, '../../../../packages/messaging/test/testdata/owner-box-before-retract.jsonl');
+const filledOwnerBox = join(import.meta.dirname, '../../../../packages/messaging/test/testdata/owner-box.jsonl');
 
 const reminders = async ({ station }: { station: ReturnType<typeof stationServices> }) =>
   (await station.mailbox.local({ kind: 'user' }).inbox()).filter(m => m.id.startsWith('ready-wait:'));
 const held = (n: number) => ({ item: { id: `wi_${n}`, slug: `demo#${n}`, project: 'demo', bundle_name: 'lane', priority: 'normal' },
   claim: { heldBy: 'held', capabilities: [] } });
 
-test('of 13 reminders an older version left, the newest of each ticket still asked for stays; those of a project this host lost go', async t => {
+test('the reminders of tickets still asked for stay, the others and those of a project this host lost go', async t => {
   const start = (extra: object = {}) => setup(t, [], false, { auto_run: false },
-    { ticket: false, ownerBox: oldOwnerBox, queue: () => [1, 2, 9].map(held), submitted: ['wi_1', 'wi_9'], ...extra });
+    { ticket: false, ownerBox: filledOwnerBox, queue: () => [1, 2, 9].map(held), submitted: ['wi_1', 'wi_9'], ...extra });
   const left = async (x: Awaited<ReturnType<typeof start>>) => (await reminders(x)).map(m => m.id.replace(/:2026.*T/, ' '));
   const x = await start();
   assert.deepEqual(await left(x), ['local:wi_1 08:00:00.000Z', 'local:wi_9 08:10:00.000Z', 'other:wi_30 08:12:00.000Z'].map(id => `ready-wait:${id}`));
   assert.deepEqual((await x.station.mailbox.local({ kind: 'user' }).inbox()).slice(-2).map(m => m.id), ['letter-1', 'failure:sent-1']);
   const unread = await start({ beforeSettings() { throw new PfError('DAEMON-414', 'offline'); } });
-  assert.equal((await left(unread)).length, 12, 'settings nobody could read take back only what no project here answers for');
+  assert.equal((await left(unread)).length, 10, 'settings nobody could read take back only what no project here answers for');
 });
 
 test('a reminder names the ticket and the reason apart, is not sent again after a restart, and goes once the ticket runs', async t => {

@@ -593,63 +593,31 @@ export class AihubClient {
     return workItems(await this.#call('GET', '/api/v1/projects/' + p(project) + '/ready-queue', undefined));
   }
 
-  /**
-   * The rows carry AIHub's content_facts instead of the content. An AIHub that does not know ?view=items answers the
-   * full queue without echoing the view; the facts are then read off each row's content. held_by is judged as `machine`
-   * would claim.
-   */
-  async readyItems(project: string, machine: string, contentFactsOf: (content: string) => ReadyItem['facts']): Promise<ReadyItem[]> {
+  /** The rows carry AIHub's content_facts instead of the content. held_by is judged as `machine` would claim. */
+  async readyItems(project: string, machine: string): Promise<ReadyItem[]> {
     const q = new URLSearchParams({ view: 'items' });
     if (machine !== '') q.set('machine', machine);
     const data = await this.#call('GET', '/api/v1/projects/' + p(project) + '/ready-queue?' + query(q), undefined);
-    return answerFields(data, fields => {
-      const slim = stringField(fields.view) === 'items';
-      return (listValues(fields.items) ?? []).map(raw => {
-        const item = decode(api.WorkItem, raw) ?? {} as api.WorkItem;
-        const row = objectFields(raw);
-        const facts = row.content_facts ? decode(api.ContentFacts, row.content_facts) : undefined;
-        const components = listValues(row.components)?.map(v => stringField(v) ?? '');
-        const capabilities = listValues(row.required_capabilities)?.map(v => stringField(v) ?? '') ?? [];
-        const foundational = JSON.parse(row.foundational ?? 'false') ?? false;
-        if (typeof foundational !== 'boolean') throw new Error('expected a boolean');
-        stringField(row.claim_for);
-        return {
-          item,
-          facts: slim ? facts ?? { acceptance: false, analysis: false } : contentFactsOf(item.content ?? ''),
-          claim: { waitedBy: Number(integerField(row.waited_by) ?? 0), capabilities, heldBy: stringField(row.held_by) ?? '' },
-          ...(components ? { analysis: { components, foundational } } : {}),
-        };
-      });
-    });
+    return answerFields(data, fields => (listValues(fields.items) ?? []).map(raw => {
+      const item = decode(api.WorkItem, raw) ?? {} as api.WorkItem;
+      const row = objectFields(raw);
+      const facts = row.content_facts ? decode(api.ContentFacts, row.content_facts) : undefined;
+      const components = listValues(row.components)?.map(v => stringField(v) ?? '');
+      const capabilities = listValues(row.required_capabilities)?.map(v => stringField(v) ?? '') ?? [];
+      const foundational = JSON.parse(row.foundational ?? 'false') ?? false;
+      if (typeof foundational !== 'boolean') throw new Error('expected a boolean');
+      stringField(row.claim_for);
+      return {
+        item,
+        facts: facts ?? { acceptance: false, analysis: false },
+        claim: { waitedBy: Number(integerField(row.waited_by) ?? 0), capabilities, heldBy: stringField(row.held_by) ?? '' },
+        ...(components ? { analysis: { components, foundational } } : {}),
+      };
+    }));
   }
 
   createWorkItem(req: CreateWorkItemRequest): Promise<Buffer | null> {
     return this.#raw('POST', '/api/v1/work-items', new GoTypedBody(CreateWorkItemRequest, req));
-  }
-
-  /**
-   * The work item and whether it was filed now. An AIHub that does not echo the key files a new one every time: that is
-   * refused IDEMPOTENCY_ABSENT, naming the work item just filed, so a caller never files again in a loop.
-   */
-  async createWorkItemIdempotent(req: CreateWorkItemRequest, source = ''): Promise<{ workItem: api.WorkItem; created: boolean }> {
-    if (!req.idempotency_key) throw new Error('createWorkItemIdempotent: the request carries no idempotency_key');
-    let ans;
-    if (source !== '') {
-      // AIHub takes the source only off a signed request
-      ans = await this.#signedAnswer('POST', '/api/v1/work-items', new GoTypedBody(CreateWorkItemRequest, { ...req, source }));
-    } else {
-      const h = this.#stamp();
-      hset(h, 'Content-Type', 'application/json');
-      ans = await this.#roundTrip('POST', '/api/v1/work-items', Buffer.from(marshal(CreateWorkItemRequest, req)), h);
-    }
-    if (ans.status < 200 || ans.status >= 300) throw this.#fail(ans);
-    const workItem = decodeAs(api.WorkItem, ans.body);
-    const echo = hget(ans.headers, 'x-pf-idempotency');
-    if (echo !== 'created' && echo !== 'replayed') {
-      throw new PfError(ERROR_CODES.ErrCoreConflict, `this AIHub keeps no idempotency keys (it filed ${workItem.slug || workItem.id} anyway): upgrade it`,
-        new GoRawJSON(JSON.stringify({ reason: IDEMPOTENCY_ABSENT, work_item: workItem.id })));
-    }
-    return { workItem, created: echo === 'created' };
   }
 
   getWorkItemRaw(idOrSlug: string, events = false): Promise<Buffer | null> {
@@ -695,7 +663,6 @@ export class AihubClient {
     return this.#raw('GET', f instanceof URLSearchParams ? base + '?' + f.toString() : filterPath(base, f));
   }
 
-  /** An AIHub without this route answers CORE-404, which the caller handles. */
   listWorkItemSummariesRaw(f: WorkItemFilter): Promise<Buffer | null> {
     return this.#raw('GET', filterPath('/api/v1/work-items/summary', f));
   }
@@ -829,7 +796,6 @@ export class AihubClient {
     return this.#typed(api.MachinesList, 'GET', '/api/v1/machines');
   }
 
-  /** An AIHub without this route answers CORE-404, which the caller handles. */
   fleetLiveRaw(q: FleetLiveQuery): Promise<Buffer | null> {
     return this.#raw('GET', fleetLivePath(q));
   }
@@ -979,8 +945,7 @@ export class AihubClient {
     return this.#call('POST', '/api/v1/messages/ack', new GoTypedBody(api.AckMessage, { conversation_id: convID, seq: seq as number }));
   }
 
-  // An AIHub without alerts answers HTTP-404 (the router's plain text). Opening, clearing and writing the settings need
-  // an admin's key.
+  // Opening, clearing and writing the settings need an admin's key.
 
   /** all: the cleared ones too; newest first. */
   alertsRaw(all: boolean): Promise<Buffer | null> {
@@ -995,8 +960,7 @@ export class AihubClient {
     return this.#typed(api.AlertSettings, 'PUT', '/api/v1/alerts/settings', new GoTypedBody(api.AlertSettings, body));
   }
 
-  // An AIHub without run notes answers HTTP-404. The add and the mark are signed: only the machine holding the work
-  // item's session may make them.
+  // The add and the mark are signed: only the machine holding the work item's session may make them.
 
   /** An earlier note with the same dedup is answered instead. */
   addNote(id: string, req: api.RunNoteAdd): Promise<api.RunNote> {
@@ -1036,8 +1000,6 @@ export class AihubClient {
     return this.#signedTyped(api.WorkItem, 'PUT', '/api/v1/work-items/' + wi(workItem) + '/analysis-facts',
       new GoRawJSON(JSON.stringify({ components: facts.components, foundational: facts.foundational, nonce: this.#nonce() || undefined })));
   }
-
-  // An AIHub without the follow-up ledger answers HTTP-404.
 
   /** Oldest first; state "" or "all" lists every state. */
   followupsRaw(project: string, f: FollowupFilter = {}): Promise<Buffer | null> {
@@ -1087,9 +1049,6 @@ export class AihubClient {
     return this.#signedTyped(api.LeaseGrant, 'POST', '/api/v1/leases/' + p(kind) + '/' + verb, new GoTypedBody(t, body));
   }
 }
-
-/** extra.reason when AIHub ignored a create's idempotency key. */
-export const IDEMPOTENCY_ABSENT = 'IDEMPOTENCY_ABSENT';
 
 /** Decides, as Go's redirects do, whether a hop keeps the credential. */
 function isDomainOrSubdomain(sub: string, parent: string): boolean {

@@ -59,16 +59,16 @@ test('TestConnectionChangeIdentityRulesAndDrain: server change / other user / un
   setBusy(c.rt, true);
   const out = await checkConnectionChange(core, c.url, 'k-new');
   assert.equal(out, KeyRotatedOutcome, 'a same-identity rotation applies at once');
-  assert.deepEqual(await readEffective(core.dataDir), { apiKey: 'k-new', pendingAPIKey: '' }, 'the applied key was persisted');
+  assert.deepEqual(await readEffective(core.dataDir), { apiKey: 'k-new' }, 'the applied key was persisted');
   assert.equal(c.hub.key, 'k-new', "the Cell's own client took the rotated key");
   assert.equal(pendingChange(core), '', 'the rotation is pending');
   assert.equal(drainRefusal(core), null, 'submits are not refused after the switch');
 });
 
-test('TestCellConfigRestoresEffectiveAndPendingKey: the effective record round-trips; an absent one reads as none', T, async (t) => {
+test('the effective record round-trips; an absent one reads as none', T, async (t) => {
   const dir = tempDir(t);
-  await writeEffective(dir, { apiKey: 'k-eff', pendingAPIKey: 'k-pend' });
-  assert.deepEqual(await readEffective(dir), { apiKey: 'k-eff', pendingAPIKey: 'k-pend' });
+  await writeEffective(dir, { apiKey: 'k-eff', pendingServer: 'http://hub-b:1' });
+  assert.deepEqual(await readEffective(dir), { apiKey: 'k-eff', pendingServer: 'http://hub-b:1' });
   assert.equal(await readEffective(tempDir(t)), null, 'an absent record must read as none');
 });
 
@@ -103,7 +103,7 @@ test('TestAdoptFileKeyChecksTheUser: another user\'s file key is not adopted (no
   assert.equal(core.effectiveKey, 'k-new', "the same user's file key is taken at once");
   assert.equal(c.hub.key, 'k-new');
   assert.equal(connectionNotice(core), '');
-  assert.deepEqual(await readEffective(core.dataDir), { apiKey: 'k-new', pendingAPIKey: '' }, 'the taken key was persisted');
+  assert.deepEqual(await readEffective(core.dataDir), { apiKey: 'k-new' }, 'the taken key was persisted');
 });
 
 test('TestHeartbeatForAnotherUserIsolatesTheCell: a beat answered for another user never overwrites the identity; degraded is sticky; the proxy refuses business', T, async (t) => {
@@ -130,7 +130,7 @@ test('TestRemovedAPIKeyIsNeverShadowed: a removed api_key is decided (pending re
   await checkConnectionChange(c.core, c.url, 'k-new');
   assert.equal(c.core.effectiveKey, 'k-new', 'the rotation applied at once');
   assert.equal(await checkConnectionChange(c.core, c.url, ''), KeyRemovedOutcome, 'a removed key must be decided as a pending restart');
-  assert.deepEqual(await readEffective(c.core.dataDir), { apiKey: 'k-new', pendingAPIKey: '' });
+  assert.deepEqual(await readEffective(c.core.dataDir), { apiKey: 'k-new' });
   assert.match(profileInfo(c.core, 'default', '').reason ?? '', /the file has no api_key/, 'GET /profiles must report the removed key');
 
   const root = tempDir(t);

@@ -105,8 +105,6 @@ export interface HeartbeatState {
   degraded: string;
   /** a Hub-user mismatch; sticky */
   identity: string;
-  /** the last receipt's telemetry_version (0 = AIHub takes no live summary, or no receipt yet) */
-  telemetry: number;
   /** of the live summary the last beat carried; null = none carried yet */
   liveKey: string | null;
 }
@@ -173,7 +171,7 @@ export class HubCore {
   serverSwitching = false;
   connNotice = '';
   keyCheck: KeyCheckMemo | null = null;
-  readonly hb: HeartbeatState = { last: '', operator: '', degraded: '', identity: '', telemetry: 0, liveKey: null };
+  readonly hb: HeartbeatState = { last: '', operator: '', degraded: '', identity: '', liveKey: null };
   /** One immediate beat outside the failure backoff; unset while the loop is stopped. */
   rebeat?: () => void;
   liveTiming: LiveTiming = { debounceMs: 5_000, watchEveryMs: 2_000 };

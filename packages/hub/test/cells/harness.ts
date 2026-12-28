@@ -181,7 +181,6 @@ export interface TestHubOptions {
   workflowsDir?: string;
   flagPinned?: string[];
   execDisabled?: string;
-  chosenRole?: string;
   hub?: FakeHub;
   newHub?: (server: string, key: string, timeoutMs?: number) => HubClient;
 }
@@ -240,7 +239,7 @@ export function testHubContext(o: TestHubOptions): TestHubContext {
     hubMaxConcurrentJobs: file.hub[profile]?.max_jobs ?? 0,
     maxConfigured: 4,
     commandPath: file.host.command_path?.join(':') ?? '',
-    face: initialFace(o.chosenRole ?? '', o.launcher ?? ''),
+    face: initialFace(o.launcher ?? ''),
     ports: fakePorts(hub, live, rt, o.newHub),
   });
   if (o.workflowsDir) core.ports.laneExclusive = laneReader(o.workflowsDir, join(o.dataDir, 'custom-workflows'));

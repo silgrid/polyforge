@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { LaneStep } from '@polyforge/contract';
-import { budgetToMs, stepWord, runSteps, turnRounds, type RunStepsInput } from '../src/execution/run-steps.ts';
+import { budgetToMs, stateIcon, stateText, stepWord, runSteps, turnRounds, type RunStepsInput } from '../src/execution/run-steps.ts';
 
 type LedgerEntry = RunStepsInput['ledger'][number];
 type Change = LedgerEntry['change'];
@@ -269,4 +269,12 @@ test('a second round that queued does not wait for itself once the ticket stops'
   const twice = [start('s1', 'build'), end('s1'), syncing, synced('ff'), syncing, synced('waiting')];
   assert.deepEqual(words(...twice)[1], ['pending', '等合并锁']);
   assert.deepEqual(words(...twice, { kind: 'decision', action: 'park', why: '停票' })[1], ['pending', undefined]);
+});
+
+test('each step state has one word and one icon, and a step that waits for someone shows ! in place of its icon', () => {
+  const states = Object.keys(stateText) as (keyof typeof stateText)[];
+  assert.deepEqual(states.map(state => [state, stateText[state], stateIcon(state)]), [
+    ['pending', '未开始', ''], ['running', '运行中', ''], ['done', '完成', '✓'], ['skipped', '已跳过', '–'], ['stopped', '已中断', '✕'],
+  ]);
+  assert.equal(stateIcon('running', true), '!');
 });

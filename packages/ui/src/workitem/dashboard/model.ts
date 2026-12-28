@@ -99,9 +99,6 @@ export function byModel(jobs: readonly DashboardLiveJob[]): { model: string; run
 export const stepText = (live: Pick<RowLive, 'step' | 'round'>, label: (step: string) => string) =>
   live.step ? live.round > 1 ? `${label(live.step)}（第 ${live.round} 轮）` : label(live.step) : undefined;
 
-export const unreportedText = (row: Pick<Row, 'unreported'>) =>
-  row.unreported ? `该机器版本不上报${row.unreported.version ? `（${row.unreported.version}）` : ''}` : undefined;
-
 export const itemNumber = (row: Pick<Row, 'slug' | 'project'>) =>
   row.slug.startsWith(`${row.project}#`) ? row.slug.slice(row.project.length) : row.slug;
 export const itemTitle = (row: Pick<Row, 'goal' | 'slug'>) => row.goal || row.slug;

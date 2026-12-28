@@ -11,7 +11,7 @@ const user = { kind: 'user' } as const;
 const signal = new AbortController().signal;
 const verify = () => {};
 const unused = () => assert.fail('unexpected hub call');
-const ports = { version: () => 2, drafts: { find: () => undefined, sent() {} } };
+const ports = { drafts: { find: () => undefined, sent() {} } };
 
 test('unavailable scope leaves a readable empty listing, but refuses writes', async () => {
   const team = createTeam(() => { throw new Error('unexpected lookup'); }, ports);
@@ -49,7 +49,7 @@ test('the receipt kept for a request\'s retries holds none of its images', async
       return { id: 'msg_a', conversation_id: 'conv_a', text: input.text, seq: 1, sender_id: 'me', created_at: '2026-01-01T01:00:00Z' };
     },
     project: unused, history: unused, ack: unused, image: unused, deleteImage: unused, create: unused, remove: unused, addMembers: unused, removeMember: unused, leave: unused,
-  }), { ...ports, version: () => 3 });
+  }), ports);
   let sent: WeakRef<object> | undefined;
   const send = () => team.send(user, { profile: 'fixture', verify, resolve: async () => ({ cwd: '/fixture', projects: [] }), session: 'session',
     key: '0faf1898-ea66-41bb-8a09-6fa48381bdee', body: { to: 'peer', text: 'hello', images: [{ mime: 'image/gif', data: 'R0lGODlh' }] } }, signal);
@@ -62,10 +62,10 @@ test('the receipt kept for a request\'s retries holds none of its images', async
   assert.equal(await send(), receipt);
 });
 
-test('open alerts distinguish an older hub from a failed one and omit inactive hubs', async () => {
+test('open alerts say which hub failed and omit inactive hubs', async () => {
   const alerts = createAlerts(async () => ['serving', 'degraded', 'stopped'].map((state, i) => ({ profile: `${i}`, state })),
-    async profile => { throw new PfError(profile === '0' ? 'HTTP-404' : 'HTTP-500', 'fixture'); });
+    async profile => { if (profile === '1') throw new PfError('HTTP-500', 'fixture'); return []; });
   assert.deepEqual(await alerts.list(user, { verify }, signal), { cells: [
-    { profile: '0', unsupported: true }, { profile: '1', error: '无法读取告警。' },
+    { profile: '0', alerts: [] }, { profile: '1', error: '无法读取告警。' },
   ] });
 });

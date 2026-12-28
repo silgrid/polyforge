@@ -77,15 +77,11 @@ test('an item seen twice files one work item to encode it as a check; a repeat f
   assert.equal(created, 2);
 });
 
-test('followup.list: the project, mine narrows to the own work item; an AIHub without the ledger is said as such', T, async (t) => {
+test('followup.list: the project, mine narrows to the own work item', T, async (t) => {
   const f = wrapFixture('wi_f1');
   t.after(() => f.cleanup());
   f.hub.handler = () => JSON.stringify({ followups: [item()], total: 1 });
   const a = await f.call('followup.list', { mine: true, state: 'unclaimed' });
   assert.equal(a.code, 200, a.body);
   assert.equal(f.hub.calls.at(-1)!.path, '/api/v1/followups?project=proj&source=wi_f1&state=unclaimed');
-  f.hub.handler = () => ({ status: 404, body: '404 page not found\n' });
-  const r = await f.call('followup.add', { title: 't' });
-  assert.equal(r.code, 503, r.body);
-  assert.match(r.body, /predates the follow-up ledger/);
 });

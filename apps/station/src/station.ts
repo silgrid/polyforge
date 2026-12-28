@@ -509,7 +509,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
       retryClaimed: (profile, wi) => services.hubs.get(profile)?.retryClaimed?.(wi), closed: services.sources.closed }),
     ...files(preview, readRoot, writeRoot, filePlace, fileReadOnly),
     ...hostPages(pf, workspace, workspaces.scope, state, github, health, debugSources, resourceSampler,
-      { version: services.office.version, drafts: services.drafts }, hostUpdate, resourceRoots),
+      { drafts: services.drafts }, hostUpdate, resourceRoots),
     ...localPages({ directory: services.directory, mailbox: services.mailbox, office: services.office, drafts: services.drafts, sessions: services.sessions, rounds,
       scope: workspaces.scope, workspaceOf: workspaces.workspaceOf, hubs: () => services.hubs,
       ticketSlug,
@@ -758,10 +758,8 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     if (method === 'GET') {
       const token = auth.authenticated(req);
       const device = devices.sessionDevice(token);
-      // A phone browser's 30-day session slides each time its page opens; a browser's login still under pi_web_session
-      // alone gets its port's name too.
+      // A phone browser's 30-day session slides each time its page opens.
       devices.refresh(req, token, res, origin);
-      auth.adopt(req, res, origin);
       return json(res, 200, { enabled: true, authenticated: !!token, ...(device && { device }) });
     }
     if (method === 'DELETE') {

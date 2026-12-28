@@ -380,8 +380,7 @@ function taskRow(value: unknown, cell: Cell) {
   if (!row || !matches(row.id, taskId) || !isProject(project) || !cell.projects.includes(project)) return;
   const status = line(row.state, 64);
   if (!status) return;
-  const analysisOf = spec?.analysis_of;
-  const goal = line(spec?.title, 512)?.trim() ?? (matches(analysisOf, workItemId) ? `分析 ${analysisOf}` : `任务 ${row.id}`);
+  const goal = line(spec?.title, 512)?.trim() ?? `任务 ${row.id}`;
   const summary = cappedText(row.report_tail, 4096);
   const model = line(row.candidate, 256);
   const startedAt = moment(row.started_at);
@@ -390,7 +389,7 @@ function taskRow(value: unknown, cell: Cell) {
     ? Math.round(row.wall_consumed_ns / 1e6) : undefined;
   return { id: row.id, project, profile: cell.profile, status, goal, ...(summary ? { summary } : {}),
     ...(model ? { model } : {}), ...(startedAt ? { startedAt } : {}), ...(endedAt ? { endedAt } : {}),
-    ...(wall ? { wallMs: wall } : {}), ...(matches(analysisOf, workItemId) ? { analysisOf } : {}) };
+    ...(wall ? { wallMs: wall } : {}) };
 }
 
 function projectRows<T extends { id: string }>(values: unknown[], project: (value: unknown) => T | undefined): T[] {
@@ -1375,8 +1374,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
         verify();
         const listed = decoded(read);
         const notes = workNotes(listed?.notes);
-        const predates = read instanceof PfRefusal && (read.code === 'HTTP-404' || read.code === 'HTTP-405');
-        const reason = listed ? undefined : predates ? 'AIHub 的版本还没有运行记录' : pfMessage(read);
+        const reason = listed ? undefined : pfMessage(read);
         const noteFields = listed ? (notes ? { notes } : {}) : { notesError: reason ? `${notesUnavailable}：${reason}。` : `${notesUnavailable}。` };
         const { blockers: _blockers, waitsOnOwner: _waits, ...shown } = item;
         const stopped = item.status === wistatus.StatusParked ? lastStop((value?.attrs as Data | undefined)?.events) : undefined;

@@ -36,9 +36,6 @@ type StatusResponse struct {
 	// `claude --version`); pf doctor judges the claude harness by it.
 	Harnesses    map[string]HarnessStatus `json:"harnesses,omitempty"`
 	ShuttingDown bool                     `json:"shutting_down"`
-	// EnvWarnings: retired POLYFORGE_* variables the daemon found set to
-	// a differing value at boot (no longer read; pf doctor relays them).
-	EnvWarnings []string `json:"env_warnings,omitempty"`
 	// EnvNames: the NAMES (never values) of the daemon's environment,
 	// sorted (env hygiene; pf doctor's "daemon env" check flags
 	// credential-looking names outside the ensure allow-list).

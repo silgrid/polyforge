@@ -15,8 +15,6 @@ export const EffectiveFile = 'effective-connection.json';
 export const DaemonIDFile = 'daemon-id';
 /** The hex Ed25519 seed. */
 export const MachineKeyFile = 'machine-key';
-/** The operator's explicit machine role. */
-export const ChosenRoleFile = 'machine-role.json';
 
 export interface HubIdentity {
   /** normalized */
@@ -27,8 +25,6 @@ export interface HubIdentity {
 
 export interface EffectiveConnection {
   apiKey: string;
-  /** never written now, and dropped when read; the conformance-frozen reader still knows the field */
-  pendingAPIKey?: string;
   /**
    * A verified address change (normalized) waiting for the Cell to go idle, registered before the Cell's file names it.
    * An older station ignores the field and refuses the file's other server.
@@ -106,19 +102,18 @@ export async function readEffective(dir: string): Promise<EffectiveConnection | 
   } catch {
     return null;
   }
-  const doc = readFields(raw, ['api_key', 'pending_api_key', 'pending_server']);
+  const doc = readFields(raw, ['api_key', 'pending_server']);
   if (!doc?.fields.api_key) return null;
   const e = doc.fields;
   return {
     apiKey: doc.fields.api_key,
-    pendingAPIKey: e.pending_api_key ?? '',
     ...((e.pending_server ?? '') !== '' && { pendingServer: e.pending_server }),
   };
 }
 
 export async function writeEffective(dir: string, e: EffectiveConnection): Promise<void> {
   const text = compact(JSON.stringify({
-    api_key: e.apiKey, pending_api_key: e.pendingAPIKey || undefined, pending_server: e.pendingServer || undefined,
+    api_key: e.apiKey, pending_server: e.pendingServer || undefined,
   })) + '\n';
   await writeAsync(join(dir, EffectiveFile), Buffer.from(text), 0o600);
 }
@@ -227,16 +222,4 @@ function parseMachineKey(path: string, raw: Uint8Array): MachineKey {
 function fromSeed(seed: Uint8Array): MachineKey {
   const key = privateKeyFromSeed(seed);
   return { key, publicKeyB64: publicKeyRaw(key).toString('base64') };
-}
-
-/** "" = none or unreadable */
-export async function readChosenRole(dataDir: string): Promise<string> {
-  let raw: Buffer;
-  try {
-    raw = await readFile(join(dataDir, ChosenRoleFile));
-  } catch {
-    return '';
-  }
-  const role = readFields(raw, ['role'])?.fields.role;
-  return role === 'interactive' || role === 'runner' ? role : '';
 }

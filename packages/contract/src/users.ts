@@ -16,7 +16,7 @@ export type UserWrite =
 export type UsersCell = {
   profile: string; builtin?: true; server?: string;
   me?: { id: string; displayName: string; kind: UserKind; admin: boolean };
-  /** Why the host could not tell (the AIHub is down, refused the key, too old). */
+  /** Why the host could not tell (the AIHub is down, refused the key). */
   issue?: { error: string; code?: string; detail?: string };
 };
 export type UsersAccess = { cells: UsersCell[] };

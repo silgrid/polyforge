@@ -13,7 +13,7 @@ import { InvalidSettings, type ProjectSettings } from '@polyforge/settings';
 import { ticketButlerModels } from '@polyforge/workspace';
 import { readPi } from '@polyforge/settings/service';
 import { butlerHandbookPreface, type workflow } from '@polyforge/workflow';
-import { contentFactsOf, projectProgram, readTicketHandbook, readyLanes, ticketButler, ticketOpen, type Guard, type Run, type TicketButlerOptions } from '../index.ts';
+import { projectProgram, readTicketHandbook, readyLanes, ticketButler, ticketOpen, type Guard, type Run, type TicketButlerOptions } from '../index.ts';
 import type { StationWiring } from './connect.ts';
 import type { TicketStarts } from './starts.ts';
 import { ticketPreface } from '../addressbook.ts';
@@ -48,7 +48,7 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
   async function ready(project: string, machine: string) {
     if (denied.has(project)) return undefined;
     try {
-      return await client.readyItems(project, machine, contentFactsOf);
+      return await client.readyItems(project, machine);
     } catch (error) {
       if (!(error instanceof AihubError) || ![401, 403, 404].includes(error.httpStatus)) throw error;
       denied.add(project);
@@ -78,14 +78,12 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       },
       reminded: wi => reminders().some(m => m.project === project && m.ref?.wi === wi),
       keep(wis) {
-        const mine = reminders().filter(m => m.project === project);
-        const newest = new Map(mine.map(m => [m.ref?.wi, m.id]));
-        for (const { id, ref } of mine) if (!wis.has(ref?.wi ?? '') || newest.get(ref?.wi) !== id) station.mailbox.retract(id);
+        for (const { id, project: of, ref } of reminders()) if (of === project && !wis.has(ref?.wi ?? '')) station.mailbox.retract(id);
       },
       filing: { primary, count: async ([cmd, ...args]) => (await promisify(execFile)(cmd, args, { cwd, signal: abort.signal })).stdout,
         async createReady({ project, lane, goal, idem }) {
           if (!readyLanes(cwd).includes(lane) || await primary() !== machine) throw new PfError('AUTH-403', 'Cannot file ready');
-          await client.createWorkItemIdempotent({ project, goal, bundle_name: lane, status: 'ready', idempotency_key: idem }, 'butler');
+          await client.createWorkItemStamped({ project, goal, bundle_name: lane, status: 'ready', idempotency_key: idem }, 'butler');
         } }, onError });
     function onError(error: unknown) { log(`${hub}/${project}: ${errorText(error)}`); }
     return { pair: { profile: hub, project, workspace: cwd }, driver, config,

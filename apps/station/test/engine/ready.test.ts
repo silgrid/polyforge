@@ -20,7 +20,7 @@ test('the schedule files ready on a declared lane under one key; a butler files 
     if (uri === '/api/v1/me') return { status: 200, body: JSON.stringify({ display_name: 'owner', primary_machine_id: 'm-here' }) };
     if (method === 'POST' && uri === '/api/v1/work-items') {
       writes.push(JSON.parse(body.toString()));
-      return { status: 201, body: '{"id":"wi_new","slug":"demo#1"}', headers: { 'x-pf-idempotency': 'created' } };
+      return { status: 201, body: '{"id":"wi_new","slug":"demo#1"}' };
     }
     return { status: 200, body: '{}' };
   });

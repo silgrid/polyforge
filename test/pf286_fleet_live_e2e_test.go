@@ -91,7 +91,6 @@ func TestFleetLiveFollowsAJobWithinTenSeconds(t *testing.T) {
 	d := newSessionDaemon(t, inst)
 	t.Cleanup(func() { releaseHold(t, hold) })
 	d.start()
-	// The first beat carries no summary; its receipt's telemetry_version brings the next one forward with it.
 	waitUntil(t, 30*time.Second, "the machine's first live summary", func() bool {
 		m := fleetMachineOf(fleetLiveOf(inst), d.machineID)
 		return m != nil && m.Slots != nil && len(m.Jobs) == 0

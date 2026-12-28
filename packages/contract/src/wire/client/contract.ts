@@ -189,8 +189,6 @@ export type CardsReply = {
 export type TaskRow = {
   id: string; profile: string; project: string; status: string; goal: string;
   summary?: string; model?: string; startedAt?: string; endedAt?: string; wallMs?: number;
-  /** The work item an analysis task belongs to (its `spec.analysis_of`). */
-  analysisOf?: string;
 };
 /**
  * Why the host could not read (part of) a list: `reason` is its one line, `detail` what 「复制详情」 copies after it, masked.

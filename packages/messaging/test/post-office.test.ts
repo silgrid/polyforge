@@ -198,14 +198,14 @@ test('a letter in the transcript of a session was read, whatever a killed host f
   assert.deepEqual([gone(), answer.delivered_at, (await one.inbox(A)).map(message => message.status)], [[], 'now', ['delivered']]);
 });
 
-test('a letter given back waits for the network, a restart and an AIHub new enough until AIHub heard of it', async t => {
+test('a letter given back waits for the network, a restart and the first heartbeat answer until AIHub heard of it', async t => {
   const { hub, one, answer, gone } = await unreadAnswer(t);
   hub.offline = true;
   await one.mailbox.recover();
   await assert.rejects(poll(one, hub, 'm-one'));
   await one.office.sync('red');
   one.office.detach('red');
-  let version = 1;
+  let version: number | null = null;
   const again = host(t, { state: one.state, sessions: { [A]: { archived: true }, [C]: {} } });
   again.office.attach('red', hub.line('m-one', () => version));
   await again.mailbox.recover();
@@ -338,17 +338,6 @@ test('an AIHub that lost its directory gets the sessions again, and the letter w
   assert.deepEqual([one.got.length, hub.agents.has(A)], [0, true]);
 });
 
-test('an AIHub that went back to an older version and came up again gets the sessions again', async t => {
-  const hub = new FakeAihub();
-  hub.machines.set('m-one', 'usr_1');
-  const one = host(t, { sessions: { [A]: {} } });
-  let version = 2;
-  one.office.attach('red', hub.line('m-one', () => version));
-  for (const next of [1, 2]) { await poll(one, hub, 'm-one'); version = next; }
-  await poll(one, hub, 'm-one');
-  assert.equal(hub.reports.length, 2);
-});
-
 test('a registration AIHub refuses is no refusal of the letter: it waits and goes out later', async t => {
   const { hub, one, turn } = pair(t);
   await turn();
@@ -436,7 +425,7 @@ test('an AIHub that fails after it limited two senders is asked at the pace of t
   assert.equal(hub.posts.length, 3);
 });
 
-test('an AIHub too old is asked for queries only, gets no sessions and no letters; once upgraded it serves without a restart', async t => {
+test('a letter written before the first heartbeat answer waits, and goes out once after it', async t => {
   const hub = new FakeAihub();
   hub.machines.set('m-one', 'usr_1').set('m-two', 'usr_2');
   hub.projects.set('demo', ['usr_1', 'usr_2']);
@@ -444,15 +433,16 @@ test('an AIHub too old is asked for queries only, gets no sessions and no letter
   let version: number | null = null;
   one.office.attach('red', hub.line('m-one', () => version));
   assert.equal(one.office.faces('red'), 'queries');
-  version = 1;
   await poll(one, hub, 'm-one');
-  assert.equal(one.office.faces('red'), 'queries');
   assert.equal(hub.reports.length, 0);
-  await assert.rejects(one.office.send(agent(A), { to: 'user:usr_2@aihub', text: '在吗' }), refused('CORE-409', /AIHub「red」版本太旧，要先升级/));
+  assert.equal((await one.office.send(agent(A), { to: 'user:usr_2@aihub', text: '在吗' })).state, 'pending');
   assert.equal((await one.office.send(agent(A), { to: `agent:${C}@aihub`, text: '本机照常' })).state, 'delivered');
+  assert.equal(hub.letters.length, 0);
   version = 2;
   assert.equal(one.office.faces('red'), 'queries,messages');
-  assert.equal((await one.office.send(agent(A), { to: 'user:usr_2@aihub', text: '在吗' })).state, 'sent');
+  await poll(one, hub, 'm-one');
+  await one.office.sync('red');
+  assert.deepEqual([hub.posts.length, hub.letters.map(row => row.text)], [1, ['在吗']]);
 });
 
 test('nothing is registered or taken in before the sessions are read', async t => {
@@ -762,10 +752,6 @@ test("a ticket being set up here has no butler to write to yet: a letter goes ov
   two.tickets.set('wi_1', 'open');
   await two.mailbox.migrate({ hub: 'red', project: 'demo' }, { session: BUTLER }, 'wi_1');
   assert.deepEqual([two.texts(BUTLER), waiting()], [['同一台主机写的', '别处写的'], []]);
-  const old = host(t, { sessions: { [A]: {} } });
-  old.tickets.set('wi_1', 'claimed');
-  old.office.attach('red', hub.line('m-one', () => 1));
-  await assert.rejects(old.office.send(agent(A), { to: 'butler:wi_1@aihub', text: '在吗' }), refused('CORE-409', /票刚领到/));
 });
 
 test("a finished ticket's butler takes no letter, here or elsewhere; a running one's answer comes back", async t => {
@@ -956,7 +942,7 @@ test('a round whose reading session is gone comes back to its owner under that n
   await assert.rejects(index.letters('nothing'), refused('CORE-404', /找不到/));
 });
 
-test('the owner\'s rounds are read past one page of the AIHub, and an AIHub too old says so', async t => {
+test('the owner\'s rounds are read past one page of the AIHub', async t => {
   const { hub, one, turn } = pair(t);
   await turn();
   const { client } = hub.line('m-one');
@@ -966,69 +952,23 @@ test('the owner\'s rounds are read past one page of the AIHub, and an AIHub too 
   const long = rows.rows[0]!;
   for (let n = 0; n < 205; n++) await client.sendAgentLetter({ id: `more_${n}`, from_agent: `agent:${A}`, reply_to: long.lastId, text: `${n}` });
   assert.equal((await indexOf(one).letters(long.id, 'red')).length, 206);
-  one.office.detach('red');
-  one.office.attach('red', hub.line('m-one', () => 1));
-  assert.match((await indexOf(one).list(all, true)).missing[0]!.reason, /版本太旧/);
 });
 
-test('an AIHub too old that refuses the host\'s heartbeats is known by its missing routes, for a listing and for a letter', async t => {
-  const hub = new FakeAihub();
-  hub.machines.set('m-one', 'usr_1');
-  hub.projects.set('demo', ['usr_1', 'usr_2']);
-  hub.old = true;
-  const one = host(t, { sessions: { [A]: {} } });
-  let version: number | null = null;
-  one.office.attach('red', hub.line('m-one', () => version));
-  await assert.rejects(one.office.send(agent(A), { to: `agent:${B}@aihub`, text: '在吗' }), refused('CORE-409', /AIHub「red」版本太旧，要先升级/));
-  assert.deepEqual((await indexOf(one).list(all, true)).missing, [{ profile: 'red', reason: 'AIHub「red」版本太旧，要先升级' }]);
-  const [there] = await one.office.agentsThere({ kind: 'user' }, {});
-  assert.equal(there!.missing, 'AIHub「red」版本太旧，要先升级');
-  hub.old = false;
-  version = 2;
-  assert.deepEqual((await indexOf(one).list(all, true)).missing, [], 'its first heartbeat answer after the upgrade counts');
-});
-
-test('a 404 before the first heartbeat answer is not kept: the next listing and the next letter ask again', async t => {
-  const hub = new FakeAihub();
-  hub.machines.set('m-one', 'usr_1');
-  hub.projects.set('demo', ['usr_1', 'usr_2']);
-  const one = host(t, { sessions: { [A]: {} }, answerMs: 50 });
-  one.office.attach('red', hub.line('m-one', () => null));
-  const send = () => one.office.send(agent(A), { to: 'user:usr_2@aihub', text: '在吗' });
-  hub.old = true;
-  await assert.rejects(send(), refused('CORE-409', /AIHub「red」版本太旧/));
-  hub.old = false;
-  assert.equal((await send()).state, 'pending');
-  hub.old = true;
-  assert.equal((await indexOf(one).list(all, true)).missing.length, 1);
-  hub.old = false;
-  assert.deepEqual((await indexOf(one).list(all, true)).missing, []);
-});
-
-test('a connection replaced while a letter asks for its version takes no letter it could not send', async t => {
-  const hub = new FakeAihub();
-  hub.machines.set('m-one', 'usr_1');
-  hub.projects.set('demo', ['usr_1', 'usr_2']);
-  const one = host(t, { sessions: { [A]: {} } }), line = hub.line('m-one', () => null);
-  one.office.attach('red', { ...line, client: { ...line.client, listAgents: async params => {
+test('a connection replaced while a letter looks for its reader takes no letter it could not send', async t => {
+  const red = new FakeAihub(), blue = new FakeAihub();
+  for (const hub of [red, blue]) hub.machines.set('m-one', 'usr_1');
+  red.projects.set('demo', ['usr_1', 'usr_2']);
+  const one = host(t, { sessions: { [A]: { projects: ['red', 'blue'] } } }), line = red.line('m-one');
+  one.office.attach('blue', blue.line('m-one'));
+  one.office.attach('red', { ...line, client: { ...line.client, projectContacts: async (...args) => {
     one.office.detach('red');
-    one.office.attach('red', hub.line('m-one'));
-    return line.client.listAgents(params);
+    one.office.attach('red', red.line('m-one'));
+    return line.client.projectContacts(...args);
   } } });
   const send = () => one.office.send(agent(A), { to: 'user:usr_2@aihub', text: '在吗' });
   await assert.rejects(send(), refused('CORE-409', /AIHub「red」现在没有连上/));
   assert.equal((await send()).state, 'sent');
-  assert.equal(hub.letters.length, 1);
-});
-
-test('an AIHub whose letter route is gone is named too old, not by its 404', async t => {
-  const hub = new FakeAihub();
-  hub.machines.set('m-one', 'usr_1');
-  hub.projects.set('demo', ['usr_1', 'usr_2']);
-  const one = host(t, { sessions: { [A]: {} } }), line = hub.line('m-one');
-  one.office.attach('red', { ...line, client: { ...line.client,
-    sendAgentLetter: async () => { throw new AihubError('HTTP-404', 'HTTP 404: 404 page not found'); } } });
-  await assert.rejects(one.office.send(agent(A), { to: 'user:usr_2@aihub', text: '在吗' }), refused('CORE-409', /AIHub「red」版本太旧/));
+  assert.deepEqual([red.letters.length, blue.letters.length], [1, 0]);
 });
 
 test('the page waits three seconds for a silent AIHub and lists the rest; a command waits its ten', { timeout: 30_000 }, async t => {

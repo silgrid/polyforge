@@ -50,7 +50,7 @@ async function alphaHub(t: TestContext, profile = 'alpha'): Promise<AlphaHub> {
   const tc = testHubContext({ profile, dataDir, server: url, apiKey: 'k-old', newHub: realHub, configPath: path });
   setMachineKey(tc.core, await loadOrCreateMachineKey(dataDir));
   await writeIdentity(dataDir, { server: url, user: 'usr_1' });
-  await writeEffective(dataDir, { apiKey: 'k-old', pendingAPIKey: '' });
+  await writeEffective(dataDir, { apiKey: 'k-old' });
   const fileOn = (server: string, apiKey = 'k-old') => {
     const f = configOf(`[hub.${profile}]\nserver = "${server}"\napi_key = "${apiKey}"\n`, path);
     tc.rt.file = () => f;
@@ -88,7 +88,7 @@ test('a reload onto another address of the same AIHub and user drains, then swit
   setBusy(a.rt, false);
   await maybeSwitchConnection(a.core);
   assert.deepEqual(await readIdentity(a.core.dataDir), { server: b, user: 'usr_1' }, 'the identity names the new address, the user kept');
-  assert.deepEqual(await readEffective(a.core.dataDir), { apiKey: 'k-old', pendingAPIKey: '' }, 'the record keeps the key and drops the change');
+  assert.deepEqual(await readEffective(a.core.dataDir), { apiKey: 'k-old' }, 'the record keeps the key and drops the change');
   assert.deepEqual(a.rt.reinstalls, [`its AIHub address changed to ${b}`]);
   assert.notEqual(drainRefusal(a.core), null, 'admissions must stay refused until the old runtime stopped');
   await maybeSwitchConnection(a.core);
@@ -155,7 +155,7 @@ test('prepare registers a verified address on disk only; a start resumes it only
   assert.equal(switched.pendingServer, '');
   assert.equal((await readEffective(dataDir))?.pendingServer, undefined);
   // registered, the file never written: the leftover goes and the file is judged as usual
-  await writeEffective(dataDir, { apiKey: 'k-old', pendingAPIKey: '', pendingServer: a.url });
+  await writeEffective(dataDir, { apiKey: 'k-old', pendingServer: a.url });
   const unwritten = await assembleHubIdentity(input(b));
   assert.equal(unwritten.server, b);
   assert.equal(unwritten.pendingServer, '');

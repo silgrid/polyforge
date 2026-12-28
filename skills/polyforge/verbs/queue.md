@@ -123,15 +123,12 @@ filters each page applies it as it is read, so the walk is not complete: a
 work item that leaves the filter (a status change, an edit) before the walk
 reaches it, or enters it after the walk passed its place, is not listed —
 none is listed twice. Walk without the filter when every row must appear.
-An AIHub that predates paging answers no `next_cursor`: `pf queue --after`
-then fails instead of showing the first page again.
 
 ## Success
 
 `--json`: with `--project P` or `--readable`, the server body raw —
 `{items, total, next_cursor}`, `total` the page's row count, `next_cursor`
-`""` on the last page (no `next_cursor` from an AIHub that predates
-paging); without either, one merged document (`items`, `total`). With
+`""` on the last page; without either, one merged document (`items`, `total`). With
 `--summary` the items are summary rows — `--project P` / `--readable` the
 server's raw page; the merged document's rows carry the marks below beside
 `content_facts`. The human table ends with `more work items: --after
@@ -268,12 +265,10 @@ fixed, not a judgment call.
 | (no code) `queue: --attr "…" is not <path>=<value>` | An `--attr` with no `=` or an empty path | Nothing was sent — write it as `<path>=<value>`. |
 | (no code) `queue: --bundle/--attr cannot be combined with --ready` | A filter with `--ready` | They filter the list mode only — drop `--ready` or the filter. |
 | (no code) `queue: --summary cannot be combined with --ready` | `--summary` with `--ready` | Nothing was sent — `--summary` summarizes the list mode only; drop one of them. |
-| `CORE-404` `queue --summary: this AIHub has no work-item summary list …` | `--summary` against an AIHub that predates it (it reads `summary` as a work-item reference) | The AIHub needs upgrading; until then run the verb without `--summary`. Nothing fell back to the full list. |
 | (no code) `queue: --after needs --project` / `queue: --after cannot be combined with --ready` | `--after` without `--project` or `--readable`, or with `--ready` | Nothing was sent — a cursor continues one project's list or the `--readable` list; add the flag of the page it came from, or drop `--ready`. |
 | (no code) `queue: --readable cannot be combined with --project` / `… with --ready` | `--readable` beside `--project` or `--ready` | Nothing was sent — `--readable` is every readable project in one list; drop one of the two. |
 | (no code) `queue: --mine must be any, reported, assigned or ran (got "…")` / `queue: --mine cannot be combined with --ready` | A `--mine` value outside the four (an empty one included), or `--mine` with `--ready` | Nothing was sent — pass one of the four values (`any` for "my tickets"), or drop `--ready`. |
 | `CORE-400` `invalid cursor: pass the next_cursor of a previous page` | An `--after` value the AIHub did not issue | Pass a previous page's `next_cursor` verbatim, or drop `--after` to start from the newest. |
-| (no code) `queue --after: this AIHub does not page the work-item list …` | `--after` against an AIHub that predates paging | The AIHub needs upgrading; the first page was not shown as the next one. |
 | (no code) `queue: project P: ...` | A per-project fetch failed in merged mode | The verb fails naming the failing project — fake coverage is worse than none; retry or scope with `--project`. |
 | `DAEMON-400` `the working directory … is a workspace of N Cells …` | In a shared directory (one directory several Cells map, each with its own projects), `--project P` names a project none of those Cells maps (`project "P" picks none of them`), or `--readable` names no Cell — local refusal, exit 1, nothing sent | Nothing was sent. Name a project the message lists, or drop `--project` to list every Cell there; `--readable` needs `--profile NAME`. If the owner did not say which project or Cell, ask — never pick a `--profile` yourself. |
 | `CORE-403` `PROJECT_DEACTIVATED` (merged mode only) | A mapped project is deactivated | The default merged view skips deactivated projects entirely (polyforge#30); an explicit `--project P` still reads one (its reads keep answering). This code in merged mode means the skip's status read raced a deactivation — re-run the verb. |

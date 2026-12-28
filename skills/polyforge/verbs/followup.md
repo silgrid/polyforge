@@ -53,9 +53,8 @@ One row per item of a project. Each row has:
 - Rows with the same `fp` are the same item: reporting it again from another
   work item adds a source, never a second row. An item reported again after
   the work item that claimed it finished goes back to `unclaimed`.
-- A write failure (`AUTH-403` without the right role, `HTTP-404` from an
-  AIHub that predates the ledger, AIHub down, any error): say so and ask the
-  human what to do. Never fall back silently to a `scratch/` file, and never
+- A write failure (`AUTH-403` without the right role, AIHub down, any
+  error): say so and ask the human what to do. Never fall back silently to a `scratch/` file, and never
   present the list as persisted when it is not.
 
 ## Ingest

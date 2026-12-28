@@ -7,7 +7,7 @@ import { normalizeServer } from '@polyforge/settings';
 import { LiveState } from '../config/liveconfig.ts';
 import {
   HubCore, HostCapabilities, ExecDisabledNoWorkspace, executionDisabled, heartbeatLoop, initialFace, loadOrCreateMachineKey,
-  maybeSwitchConnection, readChosenRole, requestReRegister, setMachineKey, type HubPorts,
+  maybeSwitchConnection, requestReRegister, setMachineKey, type HubPorts,
 } from '../cells/index.ts';
 import type { HubConfig } from './cellconfig.ts';
 
@@ -52,10 +52,10 @@ export class HubEngine implements Hub {
     if ((!cfg.mapping || cfg.mapping.isEmpty()) && !cfg.executionDisabled) {
       cfg = { ...cfg, executionDisabled: ExecDisabledNoWorkspace };
     }
-    return new HubEngine(cfg, host, await readChosenRole(cfg.dataDir));
+    return new HubEngine(cfg, host);
   }
 
-  private constructor(cfg: HubConfig, host: HostServices, chosenRole: string) {
+  private constructor(cfg: HubConfig, host: HostServices) {
     this.profile = cfg.profile;
     this.cfg = cfg;
     this.host = host;
@@ -78,7 +78,7 @@ export class HubEngine implements Hub {
       apiKey, pendingServer: pendingServer ?? '', fileAPIKey, hubMaxConcurrentJobs,
       defaultHeartbeatMs: cfg.defaultHeartbeatMs ?? heartbeatEveryMs,
       execDisabled: cfg.executionDisabled, maxConfigured: cfg.maxConcurrent, commandPath: startupFile.host.command_path?.join(':') ?? '',
-      face: initialFace(chosenRole, launcher),
+      face: initialFace(launcher),
       ports: {
         ...host.ports(profile), hub: this.hub, newHub, live, log,
         liveCapabilities: () => this.capabilities.all(),

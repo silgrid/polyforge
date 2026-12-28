@@ -5,7 +5,7 @@ import { clockMinute, formatDuration } from '@polyforge/ui/kit/browser';
 import { candidateName, candidateText, type SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
 import type { GoTo } from '@polyforge/ui/session/pane';
 import type { WorkLabels } from './ButlerAsk.tsx';
-import { stepWord, type RunStepView } from './run-steps.ts';
+import { stateText, stepWord, type RunStepView } from './run-steps.ts';
 import type { RenderStep } from './RunView.tsx';
 import { stepTool, toolLines } from './step-tool.ts';
 import './run-pane.css';
@@ -29,10 +29,6 @@ export type StepFlyoutProps = {
   /** The step's cell in the strip: it takes the focus back after ✕ or Esc. */
   opener: () => HTMLElement | null | undefined;
   onClose: () => void;
-};
-
-const stateText: Record<RunStepView['state'], string> = {
-  pending: '还没开始', running: '运行中', done: '完成', skipped: '已跳过', stopped: '停下',
 };
 
 export function StepFlyout({ step, run, ledger, waiting = false, labels, catalogs, settings, renderStep, anchor, phone, opener, onClose }: StepFlyoutProps) {

@@ -50,10 +50,10 @@ test('the routes refuse a project no workspace maps, a start without the page\'s
   assert.equal((await start({ profile: 'cell-b' })).status, 404);
   assert.equal((await start({ lane: 'Not A Lane' })).status, 400);
   assert.equal((await start({ profile: undefined })).status, 400);
-  f.station.route('POST', '/lane-analysis', refuse('DAEMON-503', 'this AIHub keeps no run summaries (its version predates them): upgrade it to analyze lanes'));
-  const old = await start({});
-  assert.equal(old.status, 503, JSON.stringify(old.body));
-  assert.match(old.body.error, /没有完成车道分析.*predates/);
+  f.station.route('POST', '/lane-analysis', refuse('DAEMON-503', 'the AIHub did not answer'));
+  const down = await start({});
+  assert.equal(down.status, 503, JSON.stringify(down.body));
+  assert.match(down.body.error, /没有完成车道分析.*did not answer/);
   assert.equal((await f.served.raw('/api/workflow-analyses/../x?profile=cell-a')).status, 404);
   assert.equal((await f.served.raw('/api/workflow-analyses/la_bad?profile=cell-a')).status, 404);
 });

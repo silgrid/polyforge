@@ -36,7 +36,7 @@ export function ModelsPage({ profile, lens, project, onModel, token }: {
             <td data-label="限流中"><span className={row.throttled ? 'dash-bad' : undefined}>{row.throttled}</span></td>
           </tr>)}</tbody>
         </table> : <p className="dash-empty">没有向此 AIHub 上报的机器在执行你可见的工单。</p>}
-      <p className="dash-foot">来自各机器的心跳实时摘要，最多每 10 秒更新；不上报实时摘要的机器（较早的版本）不在其中。</p>
+      <p className="dash-foot">来自各机器的心跳实时摘要，最多每 10 秒更新。</p>
     </section>
     {later}
   </div>;

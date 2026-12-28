@@ -9,7 +9,7 @@ import { HostError } from '@polyforge/ui/kit/browser';
 import { statusLabel, stepLabel } from '../labels.tsx';
 import { Button } from '@polyforge/ui/kit/components';
 import { BackIcon } from '@polyforge/ui/kit/components';
-import { itemNumber, itemTitle, machineLabel, modelText, sinceText, stepText, timeText, unreportedText } from './model.ts';
+import { itemNumber, itemTitle, machineLabel, modelText, sinceText, stepText, timeText } from './model.ts';
 import { Loading, ReadError, SettingsJump, Tag } from './parts.tsx';
 import { dashboardPaths, readDashboard, refreshMs, usePolledRead } from './reads.ts';
 
@@ -83,7 +83,7 @@ export function ItemDetail({ phone = false, profile, row, now, project, onBack, 
     ['项目', shown.project], ['工作流', workflowLabel(shown.bundle) ?? '—'], ['优先级', shown.priority ?? '—'], ['提单人', shown.reporter ?? '—'],
     ['认领者', shown.assignee ?? '—'], ['创建', at(shown.createdAt)], ['更新', at(shown.updatedAt)], ['认领机器', machineLabel(shown) ?? '—'],
     ['开始', at(shown.startedAt)], ['已运行', sinceText(shown.startedAt, now) ?? '—'],
-    ['当前步骤', (shown.live && stepText(shown.live, stepLabel)) ?? unreportedText(shown) ?? '—'],
+    ['当前步骤', (shown.live && stepText(shown.live, stepLabel)) ?? '—'],
     ['harness · 模型', modelText(shown.live) ?? '—'],
     ['等待依赖', shown.waitingFor?.length ? shown.waitingFor.map(wait => `${wait.slug}（${statusLabel(wait.status)}）`).join('、') : '—'],
     ['落地锁排位', shown.landingLock?.positions.length ? shown.landingLock.positions.map(lock => `${lock.repo} ${lock.branch} 第 ${lock.position} 位`).join('；') : '—'],

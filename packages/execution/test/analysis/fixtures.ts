@@ -74,8 +74,8 @@ export class Hub {
   readonly reads = new Map<string, number>();
   readonly fail = new Map<string, HubFail>();
   readonly calls: HubCall[] = [];
-  /** newest first; null = an AIHub without the route */
-  runSummaries: Array<Record<string, any>> | null = [];
+  /** newest first */
+  runSummaries: Array<Record<string, any>> = [];
   /** the first content PATCH of this id answers CONTENT_STALE and injects an owner edit elsewhere */
   staleOnce = '';
   /** a ticket read of this id waits for the promise */
@@ -216,7 +216,6 @@ export class Hub {
       return json(200, ticketJSON(t));
     }
     if (p === '/api/v1/run-summaries' && x.method === 'GET') {
-      if (this.runSummaries === null) return { status: 404, headers: { 'content-type': ['text/plain; charset=utf-8'] }, body: Buffer.from('404 page not found\n') };
       const q = new URLSearchParams(query ?? '');
       const ended = (s: Record<string, any>) => s.capsule.session_ended_at as string;
       const rows = this.runSummaries

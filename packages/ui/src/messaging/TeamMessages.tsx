@@ -42,9 +42,6 @@ type Listing = {
   contacts: Contact[]; conversations: Conversation[]; projects: Project[]; projectsUnavailable?: string; unavailable?: string;
   /** Only the group's creator may delete it. */
   owner?: string;
-  /** The AIHub is too old to keep the mark of a session's text and to bound what newcomers of a group see. */
-  outdated?: true;
-  imagesUnavailable?: string;
 };
 type Thread = { messages: Message[]; unread: number; newestSeq?: number };
 type Row = { key: string; id?: string; kind: 'direct' | 'group'; peer?: string; name: string; unread: number; last?: Preview; conversation?: Conversation };
@@ -76,8 +73,8 @@ const nonempty = (value: unknown): value is string => typeof value === 'string' 
 
 async function readListing(params: Params, signal: AbortSignal): Promise<Listing> {
   // The workstation omits projects when the Cell's projects cannot be read at all.
-  const { contacts, conversations, projects = [], projectsUnavailable, unavailable, outdated, imagesUnavailable, owner } = await request(at(endpoint, params), signal);
-  return { contacts, conversations, projects, projectsUnavailable, unavailable, outdated, imagesUnavailable, ...(nonempty(owner) ? { owner } : {}) } as Listing;
+  const { contacts, conversations, projects = [], projectsUnavailable, unavailable, owner } = await request(at(endpoint, params), signal);
+  return { contacts, conversations, projects, projectsUnavailable, unavailable, ...(nonempty(owner) ? { owner } : {}) } as Listing;
 }
 
 /** Reading a conversation has no side effects; `newestSeq` is the newest sequence it returned. */
@@ -290,7 +287,7 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
   boxes.current = drafts;
   /** An undo that brings one of these back brings the box's mark back. */
   const held = useRef(new Map<string, { fill: { id: string; text: string }; texts: Set<string> }>());
-  const chatImages = useChatImages(listing?.imagesUnavailable);
+  const chatImages = useChatImages();
   const picker = useRef<HTMLButtonElement>(null);
   useUnsentDraft('团队消息', [...drafts].some(([key, text]) => text.trim() && filled.get(key)?.text !== text) || [...chatImages.pending.values()].some(held => held.length));
   const [attempts, setAttempts] = useState(() => new Map<string, Attempt>());
@@ -742,7 +739,7 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
                 <Button size="small" onClick={() => setMembersShown(true)}>成员</Button>
               </span>}
             </div>
-            {membersShown && active.conversation && <GroupMembers params={params} group={active.conversation} owner={owner} contacts={contacts} bounded={!listing.outdated}
+            {membersShown && active.conversation && <GroupMembers params={params} group={active.conversation} owner={owner} contacts={contacts}
               onReload={reload} onClose={() => setMembersShown(false)} onGone={text => {
                 setMembersShown(false);
                 dropGroup(active.id!, active.name, text);
@@ -791,7 +788,7 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
             </div></div>}
             <form className="team-messages-reply" data-slide="input" hidden={picked !== undefined} onSubmit={event => void send(event)}>
               {repliesError && <p className="team-messages-feedback" role="alert">读不到 AI 起草的进度：{repliesError}</p>}
-              {ask && <DraftStrip key={ask.id} draft={ask} marked={!listing.outdated} place={fill?.id === ask.id && fill.text === ask.text ? 'box' : draft.trim() ? 'waiting' : 'left'}
+              {ask && <DraftStrip key={ask.id} draft={ask} place={fill?.id === ask.id && fill.text === ask.text ? 'box' : draft.trim() ? 'waiting' : 'left'}
                 onOpen={() => onOpenSession(ask.session)} onEnd={() => endAsk(ask)} onUse={() => {
                   putIn(active.key, ask);
                   box.current?.focus({ preventScroll: true });
@@ -824,7 +821,7 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
                 }} />
               {oversized && <p className="team-messages-feedback" role="status">正文最多 {textLimitBytes / 1024} KB，草稿已保留。</p>}
               <div className="team-messages-send">
-                <ImagePicker button={picker} unavailable={listing.imagesUnavailable} reading={readingImages} error={chatImages.error(active.key)}
+                <ImagePicker button={picker} reading={readingImages} error={chatImages.error(active.key)}
                   onPick={files => void chatImages.add(active.key, files)} />
                 <Button kind="primary" type="submit" disabled={!canSend}>{attempt?.phase === 'sending' ? '发送中…'
                   : attempt?.phase === 'reviewed' ? '确认重新发送' : '发送'}</Button>

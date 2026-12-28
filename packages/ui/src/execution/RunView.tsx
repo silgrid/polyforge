@@ -10,7 +10,7 @@ import { ButlerAsk, type WorkLabels } from './ButlerAsk.tsx';
 import { RetryButton } from './RetryButton.tsx';
 import { StoppedElsewhere } from './StoppedElsewhere.tsx';
 import { butlerStateLabels, readRunSummary, restartButler, type ButlerPending, type RunSummary } from './butler-client.ts';
-import { runSteps, stepWord, turnRounds, type RunDecisionView, type RunStepView, type RunSteps } from './run-steps.ts';
+import { runSteps, stateIcon, stateText, stepWord, turnRounds, type RunDecisionView, type RunStepView, type RunSteps } from './run-steps.ts';
 import { useAnswers, type Answers } from './useAnswers.ts';
 import { useTicketButler } from './useTicketButler.ts';
 import './run-view.css';
@@ -58,9 +58,6 @@ export type RunViewProps = {
   parked?: boolean;
 };
 
-const stateText: Record<RunStepView['state'], string> = {
-  pending: '未开始', running: '运行中', done: '完成', skipped: '已跳过', stopped: '已中断',
-};
 const actionText: Record<RunDecisionView['action'], string> = {
   next: '推进', rework: '返工', accept: '送验', park: '暂停', done: '完成', fail: '失败',
 };
@@ -157,10 +154,6 @@ function StepSessionPopover({ title, label, session, turn, renderStep, place, cl
   </SessionPopover>;
 }
 
-function waitIcon(state: RunStepView['state'], waiting = false) {
-  return waiting ? '!' : state === 'done' ? '✓' : state === 'stopped' ? '✕' : state === 'skipped' ? '–' : '';
-}
-
 function StepStrip({ view, labels, selectedId, waitingId, onSelect }: {
   view: RunSteps; labels: WorkLabels; selectedId?: string; waitingId?: string; onSelect: (id: string) => void;
 }) {
@@ -196,7 +189,7 @@ function StepStrip({ view, labels, selectedId, waitingId, onSelect }: {
         data-state={step.state} data-waiting={waiting ? 'owner' : undefined} aria-selected={selectedId === step.id}
         aria-label={`${label} ${word}`} title={`${label} · ${word}`}
         onClick={() => onSelect(step.id)} onKeyDown={event => move(event, index)}>
-        <span className="run-step-dot" aria-hidden="true">{waitIcon(step.state, waiting)}</span>
+        <span className="run-step-dot" aria-hidden="true">{stateIcon(step.state, waiting)}</span>
         <strong>{label}</strong>
         <small data-back={step.reworks > 0 && !waiting && !step.word || undefined}>{text}</small>
       </button>;

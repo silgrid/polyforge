@@ -581,11 +581,7 @@ page, `{items, total, next_cursor}`, without it the merged document whose
 items are summary rows (`child_count` kept) carrying the same `acceptance_missing` /
 `analysis_missing` / `child_failed` / `blocker_parked` / `cell` keys
 as the plain merged document. It is the list mode's flag: with `--ready`
-it is refused, nothing sent. An AIHub that predates the route reads `summary` as a work-item
-reference and answers `CORE-404`; the verb then fails `CORE-404 queue
---summary: this AIHub has no work-item summary list …` naming the cause —
-it never reads the full list instead. Read one ticket's body with `pf file
-show`.
+it is refused, nothing sent. Read one ticket's body with `pf file show`.
 
 `pf file show <id> --events` also reads the ticket's AIHub event history
 (`GET /api/v1/work-items/{id}?include=events`): `--json` prints the body as
@@ -610,12 +606,8 @@ and leads the next walk. With one of those filters each page applies it as
 it is read: a work item that leaves the filter before the walk reaches it,
 or enters it after the walk passed its place, is not listed (none is listed
 twice) — walk without the filter when every row must appear. A cursor the
-AIHub did not issue is `CORE-400 invalid cursor`; an AIHub that predates
-paging answers no `next_cursor`, and `pf queue --after` then fails `queue
---after: this AIHub does not page the work-item list …` rather than show
-the first page again. Without `--after` the verb is unchanged. The human
-table ends with `more work items: --after <cursor>` when a next page
-exists.
+AIHub did not issue is `CORE-400 invalid cursor`. The human table ends with
+`more work items: --after <cursor>` when a next page exists.
 
 ## `pf queue --readable` — every project the key may read, in one query
 
@@ -832,8 +824,7 @@ M] [--json]` (polyforge#286 dev.31) reads AIHub's live view of the fleet,
 the invocation routes to. `pf watch --host` shows this host; `pf fleet` shows
 every host that reports to that AIHub, read only.
 
-Each host's station sends a live summary with its machine heartbeat once
-the heartbeat's receipt carries `telemetry_version` ≥ 1: per Cell its
+Each host's station sends a live summary with its machine heartbeat: per Cell its
 jobs — state (`claiming`, `running`, `recovering`, `sealing`,
 `paused`), step and round, harness, model and effort, when the
 step's dispatch started, `throttled` (the dispatch waits out a rate-limit
@@ -845,9 +836,7 @@ while an API key rotation drains it, or empty).
 The summary is the station's `GET /status` jobs projected, no separate
 state. It goes every 60 s, and a change of a job's state or step
 sends the next beat early: 5 s after the change and never sooner than 5 s
-after the previous beat, so a Cell beats at most 130 times per 600 s. An
-AIHub whose receipt carries no `telemetry_version` (one that predates it)
-never gets the summary. AIHub keeps the summaries in memory only (no
+after the previous beat, so a Cell beats at most 130 times per 600 s. AIHub keeps the summaries in memory only (no
 `deploy/sql`): a summary older than 120 s is marked `stale`, one older
 than 5 minutes is dropped, and after an AIHub restart the next beats
 refill the view within a minute.
@@ -911,11 +900,8 @@ messages; AIHub takes only a group the writer is in. Machine-lost minutes
 are 3–1440, rate-limit minutes 1–120, and 0 turns a kind off (`CORE-400`
 otherwise). The group's name is answered only to its members.
 
-An AIHub that predates alerts answers the router's plain-text 404 and the
-verb fails `HTTP-404: fleet alerts: this AIHub has no alerts (its alert
-route answered 404: it predates them) — upgrade the AIHub`. Inside a
-workflow step or a task agent the verb is refused `DAEMON-403` like every
-data-plane verb. The ops are `alertsList` and `alertsConfig` in
+Inside a workflow step or a task agent the verb is refused `DAEMON-403`
+like every data-plane verb. The ops are `alertsList` and `alertsConfig` in
 `@polyforge/hub`.
 
 ## `pf file release` — version tickets, the release gate, the confirmation
@@ -1032,11 +1018,8 @@ A work item create may claim items in its own transaction
 unclaimed refuses the whole create. A workflow step reports through the
 station only (`POST /api/v1/work-items/{id}/followups`, signed by the
 machine holding the work item's session while it wraps up; `CORE-409`
-`NOT_SESSION_MACHINE` / `NOT_WRAPPING` otherwise). An AIHub that predates
-the ledger answers the router's 404 and the verb fails `HTTP-404: file
-followup <action>: this AIHub has no follow-up ledger (its route answered
-404: it predates it) — upgrade the AIHub`. Inside a workflow step or a task
-agent the verb is refused `DAEMON-403` like every data-plane verb.
+`NOT_SESSION_MACHINE` / `NOT_WRAPPING` otherwise). Inside a workflow step
+or a task agent the verb is refused `DAEMON-403` like every data-plane verb.
 
 ## `pf msg` — agent mailbox
 
@@ -1128,8 +1111,8 @@ AIHub. Each row is work item, role, address, member, name, workspace, state, own
 one's own), host (「本机」 for this one) and the time of the last activity, `-` where there is
 none: AIHub tells no workspace or state, so `--workspace` and `--state` leave its agents out, and
 `--all` adds archived sessions of this host only. Only the first page (50) of each AIHub is read;
-a last line says when there are more, and why an AIHub's agents are missing (it is too old, it cannot
-be reached, it did not answer in ten seconds). When several AIHubs were asked, a last column names the
+a last line says when there are more, and why an AIHub's agents are missing (it cannot be reached, it
+did not answer in ten seconds). When several AIHubs were asked, a last column names the
 one a row is from (`-` for this host's). `--json` is
 `{"agents":[…],"aihubs":[<profile>],"more":[<profile>],"missing":[{"profile","reason"}]}`: `aihubs` only
 when several were asked, each row's being `scope.cell`, and the last two only when there is something to say; a row has `address`, `role`, `member`, `title`,
@@ -1194,7 +1177,7 @@ up, and the session that wrote it is told once.
 
 | Code | When |
 |---|---|
-| `CORE-409` | the session's workspace is bound to no AIHub project (or only to the host's own AIHub); the AIHub is too old and must be upgraded first; several AIHubs may have the reader: name one with `--profile`; the ticket has ended or is not running |
+| `CORE-409` | the session's workspace is bound to no AIHub project (or only to the host's own AIHub); several AIHubs may have the reader: name one with `--profile`; the ticket has ended or is not running |
 | `CORE-413` | a letter over 16 KB |
 | `CORE-404` | no such session or person |
 | `AUTH-403` | no project in common; a step writes outside its ticket; a ticket butler answers a letter that is not its own |

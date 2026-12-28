@@ -80,17 +80,13 @@ test('note.list and note.mark: the own work item; marks take their Chinese names
   assert.equal(f.hub.calls.length, n);
 });
 
-test('note: an AIHub without the routes, or without an answer, is DAEMON-503 naming why; its refusal passes as is', T, async (t) => {
+test('note: an AIHub that does not answer is DAEMON-503 naming why; its refusal passes as is', T, async (t) => {
   const f = noteFixture('wi_n4');
   t.after(() => f.cleanup());
-  f.hub.handler = () => ({ status: 404, body: '404 page not found\n' });
-  let a = await f.call('note.add', { kind: 'risk', title: 't' });
-  assert.equal(a.code, 503, a.body);
-  assert.match(a.body, /predates run notes/);
   f.hub.handler = () => {
     throw new Error('connection refused');
   };
-  a = await f.call('note.add', { kind: 'risk', title: 't' });
+  let a = await f.call('note.add', { kind: 'risk', title: 't' });
   assert.equal(a.code, 503, a.body);
   assert.match(a.body, /did not answer/);
   f.hub.handler = () => ({ status: 403, body: '{"code":"AUTH-403","detail":"machine m1 does not hold the current session of wi_n4"}' });

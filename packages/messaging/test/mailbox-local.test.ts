@@ -219,13 +219,10 @@ test('a held dispatch keeps ordinary mail until release, lets a formal answer th
   assert.equal(notices.length, 1);
 });
 
-test('legacy unread butler mail keeps ids, consumes after persisting, and reruns without double delivery', async t => {
-  const formal: string[] = [];
+test('unread butler mail keeps ids, consumes after persisting, and reruns without double delivery', async t => {
+  const recorded: string[] = [];
   const f = fixture(t, {
-    formal: ({ message }) => {
-      formal.push(message.id);
-      return { address: `session:${idB}`, message: { from: 'owner', source: 'user', hub: scope.hub, project: scope.project, scope } };
-    },
+    recordFormal: ({ message }) => { recorded.push(message.id); },
     admitMail: () => ({ outcome: 'accepted' }),
   });
   const butlerBox = f.service.for({ kind: 'butler' }, scope);
@@ -240,15 +237,15 @@ test('legacy unread butler mail keeps ids, consumes after persisting, and reruns
   const replyId = `reply:${question.id}`;
   assert.deepEqual((await butlerBox.inbox('butler:red/demo', { unread: true })).map(m => m.id), [ordinary.id, otherGen.id, replyId]);
   await f.service.migrate(scope, { session: idB, generation: 2 }, 'wi_1');
-  assert.deepEqual(formal, [replyId]);
+  assert.deepEqual(recorded, [replyId]);
   assert.deepEqual(f.service.pending(['butler:red/demo']), [], 'the copy left behind no longer counts as undelivered');
   const moved = rows(f.state, `session:${idB}`);
-  assert.deepEqual(moved.filter(row => typeof row.id === 'string').map(row => row.id).sort(), [ordinary.id, otherGen.id, replyId].sort());
+  assert.deepEqual(moved.filter(row => typeof row.id === 'string').map(row => row.id).sort(), [ordinary.id, otherGen.id].sort());
   assert.equal((await butlerBox.inbox('butler:red/demo', { unread: true })).length, 0);
   assert.equal(rows(f.state, `session:${idA}`).some(row => row.id === direct.id), true);
   await f.service.migrate(scope, { session: idB, generation: 2 }, 'wi_1');
   assert.equal(rows(f.state, `session:${idB}`).filter(row => row.id === ordinary.id).length, 1);
-  assert.equal(rows(f.state, `session:${idB}`).filter(row => row.id === replyId).length, 1);
+  assert.deepEqual(recorded, [replyId]);
   f.service.sessionRow(idB, { type: 'message_end', message: { role: 'user', requestId: ordinary.id } });
   assert.equal((await f.service.local(stepA).status(ordinary.id)).state, 'delivered');
   const migratedReply = await f.service.local({ kind: 'butler', address: `session:${idB}`, generation: 2 }).reply(ordinary.id, { text: 'yes' });
@@ -459,7 +456,6 @@ test('migrate skips a consumed formal answer without routing or notifying', asyn
   const calls: string[] = [];
   const f = fixture(t, {
     formalState: () => 'consumed',
-    formal: () => { calls.push('formal'); return { address: `session:${idB}`, message: {} }; },
     recordFormal: () => { calls.push('record'); },
   });
   await f.service.for(user, scope).send('owner', 'butler:red/demo', { text: 'old answer', ref: { wi: 'wi_1' } });
@@ -588,32 +584,32 @@ test('a butler that comes up takes only the letters of its own ticket', async t 
   assert.deepEqual((await f.service.for({ kind: 'butler' }, scope).inbox(from, { unread: true })).map(row => row.text), ['wi_b']);
 });
 
-/** A state directory whose owner box is the one a version without withdrawal wrote: 13 reminders, a letter and a delivery failure. */
-function oldBox(t: TestContext) {
+/** A state directory whose owner box holds 11 reminders, a letter and a delivery failure. */
+function ownerBox(t: TestContext) {
   const f = fixture(t);
-  copyFileSync(join(import.meta.dirname, 'testdata', 'owner-box-before-retract.jsonl'),
+  copyFileSync(join(import.meta.dirname, 'testdata', 'owner-box.jsonl'),
     join(f.state, 'mailbox', encodeURIComponent('user:owner@localhost') + '.jsonl'));
   return f;
 }
 
 test('a withdrawn reminder leaves the box for good and keeps its place for a cursor', async t => {
-  const f = oldBox(t);
+  const f = ownerBox(t);
   const service = f.start();
   const ids = async (from = service, query = {}) => (await from.local(user).inbox(query)).map(m => m.id);
   const reminders = service.notices('ready-wait:');
-  assert.equal(reminders.length, 13);
-  assert.equal((await ids()).length, 15);
+  assert.equal(reminders.length, 11);
+  assert.equal((await ids()).length, 13);
   const [first, second, third] = reminders;
   service.retract(second!.id);
   service.retract(second!.id);
   assert.equal(rows(f.state, 'user:owner@localhost').filter(row => row.retract === second!.id).length, 1);
   for (const box of [service, f.start()]) {
-    assert.equal(box.notices('ready-wait:').length, 12);
+    assert.equal(box.notices('ready-wait:').length, 10);
     assert.ok(!(await ids(box)).includes(second!.id));
     assert.ok(!(await ids(box, { unread: true })).includes(second!.id));
     // A reader whose cursor is the withdrawn reminder goes on after it instead of reading the whole box again.
     assert.equal((await ids(box, { since: second!.id }))[0], third!.id);
-    assert.equal((await ids(box, { since: second!.id })).length, 13);
+    assert.equal((await ids(box, { since: second!.id })).length, 11);
   }
   assert.equal((await service.local(user).inbox()).find(m => m.id === first!.id)?.read, true);
   await service.local(user).read(second!.id);

@@ -308,7 +308,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     const checked = workspace(project);
     admission(project);
     const at = new Date().toISOString();
-    const heldBy = (await client.readyItems(project, machine, contentFactsOf)).find(entry => entry.item.id === id)?.claim.heldBy;
+    const heldBy = (await client.readyItems(project, machine)).find(entry => entry.item.id === id)?.claim.heldBy;
     // Any other hold or a predecessor not done lifts while the submission waits; this one never does here.
     if (heldBy?.startsWith('waits for the primary host ')) {
       const error = claimHeld(heldBy);

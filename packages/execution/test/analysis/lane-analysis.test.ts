@@ -127,19 +127,6 @@ test('a failed task fails the analysis, and an answer without suggestions JSON i
   }
 });
 
-test('an AIHub without run summaries is refused, never read as an empty lane', T, async () => {
-  const w = await new World().start();
-  try {
-    w.hub.runSummaries = null;
-    const r = await start(w, {});
-    assert.equal(r.code, 503, r.body);
-    assert.ok(r.body.includes('DAEMON-503') && r.body.includes('predates'), r.body);
-    assert.deepEqual(readdirSync(w.dataDir).filter((n) => n === 'lane-analyses'), [], 'nothing recorded');
-  } finally {
-    await w.dispose();
-  }
-});
-
 test('bad requests and an unmapped project are refused', T, async () => {
   const w = await new World().start();
   try {

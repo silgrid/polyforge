@@ -88,7 +88,7 @@ async function phoneLayout(page: Page, info: TestInfo) {
     expect(lines, 'a card: its name, then its project, workflow, step and time').toHaveLength(2);
     expect((await box(card)).height).toBeLessThanOrEqual(80);
   }
-  await expect(cards(page).getByText(/构建|验证|审查|该机器版本不上报/).first()).toBeVisible();
+  await expect(cards(page).getByText(/构建|验证|审查/).first()).toBeVisible();
   await noOverflow(page);
   await page.screenshot({ path: info.outputPath(`aihub-phone-mine-${width}.png`), fullPage: true });
 

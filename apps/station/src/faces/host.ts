@@ -50,7 +50,7 @@ export function teamHub(pf: Pf, profile: string): TeamHub {
   };
 }
 
-/** One page of an AIHub's agent directory; an AIHub without it is refused as `HTTP-404`. */
+/** One page of an AIHub's agent directory. */
 export const searchAgents = (pf: Pf): LocalPagePorts['searchAgents'] => ({ profile, cwd, signal }, { q, after, limit, notMachine }) =>
   settled(pf.hub('agents list', { cwd, profile }, ({ hub }) =>
     hub.listAgents({ ...(q && { q }), ...(after && { after }), limit: String(limit), not_machine: notMachine }), { timeoutMs: 5000, signal }));

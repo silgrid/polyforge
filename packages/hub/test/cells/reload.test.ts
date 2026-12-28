@@ -48,7 +48,7 @@ test('TestRefusedReloadRecordsNoKeyRotation: a reload refused for its mapping ap
   c.rt.file = () => configFile(path).runtime();
   const noRotation = async (what: string) => {
     assert.equal(pendingChange(c.core), '', `${what}: the refused reload left a pending rotation`);
-    assert.equal((await readEffective(c.core.dataDir))?.pendingAPIKey ?? '', '', `${what}: the refused reload persisted a pending rotation`);
+    assert.notEqual((await readEffective(c.core.dataDir))?.apiKey, 'k-new', `${what}: the refused reload persisted the new key`);
   };
   c.rt.conflict = p => p.projects().includes('other-proj') ? `Cell alpha: workspace ${other} maps project(s) other-proj in both Cells` : '';
   const mapping = `[workspace."${ws}"]\nname = "ws"\nproject.proj.hub = "default"\n`;

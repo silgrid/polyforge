@@ -12,8 +12,6 @@ export interface MachineFaceState {
   version: number | null;
   role: string;
   desiredRole: string;
-  roleChosen: boolean;
-  forceNext: boolean;
   multiMachine: boolean;
   superseded: boolean;
   supersededBy: string;
@@ -26,15 +24,12 @@ export function roleFromLauncher(launcher: string): string {
   return launcher === LauncherClaude || launcher === LauncherPiWeb ? MachineRoleInteractive : MachineRoleRunner;
 }
 
-/** The persisted explicit choice, else the launcher's default. */
-export function initialFace(chosenRole: string, launcher: string): MachineFaceState {
-  const zero: MachineFaceState = {
+export function initialFace(launcher: string): MachineFaceState {
+  return {
     available: false,
     version: null,
     role: '',
-    desiredRole: '',
-    roleChosen: false,
-    forceNext: false,
+    desiredRole: roleFromLauncher(launcher),
     multiMachine: false,
     superseded: false,
     supersededBy: '',
@@ -42,15 +37,9 @@ export function initialFace(chosenRole: string, launcher: string): MachineFaceSt
     unavailableLog: false,
     queryStarted: false,
   };
-  if (chosenRole !== '') return { ...zero, desiredRole: chosenRole, roleChosen: true };
-  return { ...zero, desiredRole: roleFromLauncher(launcher) };
 }
 
 export const MachineFaceVersion = 3;
-/** The first machine_face_version whose AIHub keeps the agent directory and carries agents' letters. */
-export const AgentMailVersion = 2;
-/** The first machine_face_version whose AIHub takes images in a chat message; an older one refuses the send. */
-export const MessageImagesVersion = 3;
 
 /**
  * The machine-face methods this station answers. AIHub checks progress.query and artifact.read before it relays a query
@@ -60,12 +49,8 @@ export function fullCapability(): api.CapabilityCard {
   return { methods: ['progress.query', 'artifact.read'], version: MachineFaceVersion };
 }
 
-/** Consumes the one-shot force. */
-export function faceHeartbeat(core: HubCore): { role: string; capability: api.CapabilityCard; force: boolean } {
-  const role = core.face.desiredRole === '' ? MachineRoleRunner : core.face.desiredRole;
-  const force = core.face.forceNext;
-  core.face.forceNext = false;
-  return { role, capability: fullCapability(), force };
+export function faceHeartbeat(core: HubCore): { role: string; capability: api.CapabilityCard } {
+  return { role: core.face.desiredRole, capability: fullCapability() };
 }
 
 /** Starts the query face the first time AIHub answers that it is available. */
