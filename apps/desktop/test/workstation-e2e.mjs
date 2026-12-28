@@ -271,7 +271,7 @@ function hubAnswer(hubs, cell, method, path, query, body) {
     }
   }
   if (method === 'GET' && path === '/api/v1/conversations') return [200, { conversations: [] }];
-  if (method === 'PUT' && path === '/api/v1/machines/agents') return [200, {}];
+  if (method === 'PUT' && path === '/api/v1/machines/agents') return [200, { refused: [] }];
   if (method === 'GET' && path === '/api/v1/agent-conversations') return [200, { conversations: [] }];
   // The read-only relay uses POST. No remote holder is connected; do not return a made-up snapshot.
   if (cell === 'default' && method === 'POST' && path === progressPath && !query.size &&
@@ -1419,13 +1419,13 @@ async function run() {
     await expectReadOnly();
 
     // Every running work item at once — one read at the AIHub, no cursor —, the longest-running first and 25 a page here. The
-    // other machine's version sends no live summary.
+    // other machine sends no live summary.
     await dashTab('执行').click();
     await check(dashStatus(/^运行中/)).toHaveText('运行中 27');
     await check(dashRows).toHaveCount(25);
     await check(pager.locator('span')).toHaveText('第 1–25 条，共 27 条');
     await check(dashList.locator('td[data-label="机器"]').filter({ hasText: remoteMachine })).toHaveCount(25);
-    await check(dashRows.first().locator('td[data-label="步骤"]')).toHaveText('—该机器版本不上报（dev）');
+    await check(dashRows.first().locator('td[data-label="步骤"]')).toHaveText('—');
     await pager.getByRole('button', { name: '下一页', exact: true }).click();
     await check(pager.locator('span')).toHaveText('第 26–27 条，共 27 条');
     await check(dashRows).toHaveCount(2);
