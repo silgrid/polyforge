@@ -1,7 +1,7 @@
 // carries: packages/contract/src/wire/client/workspace-wire.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/session/connection/index.ts, packages/ui/src/kit/transport.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { HostUnavailable } from '@polyforge/contract';
+import { CommandOutcomeUnknown, HostRefused, HostUnavailable, TimedOut, WriteRefused } from '@polyforge/contract';
 import type { Connection } from '@polyforge/contract';
 import { PageTransport } from '@polyforge/ui/kit/requests';
 import { call } from '@polyforge/ui/kit/browser';
@@ -143,6 +143,22 @@ test('a failure between the page and the host service is told from the host\'s o
   replies.push([502, '', 'text/plain'], [409, JSON.stringify({ error: '目录已登记。' }), 'application/json']);
   await assert.rejects(call(transport, 'workspaces', { key: page.key }), error => error instanceof HostUnavailable && error.message === gateway(502));
   await assert.rejects(call(transport, 'workspaces', { key: page.key }), error => !(error instanceof HostUnavailable) && error instanceof Error);
+});
+
+test('a 5xx with the host\'s own words is thrown as its words: no lost connection, no refusal, no unknown outcome', async () => {
+  const replies: [number, unknown][] = [[200, { enabled: false, authenticated: true }], [200, { sessions: [] }], [200, { harnesses: [] }]];
+  const fetch = async () => {
+    const [status, body] = replies.shift()!;
+    return Response.json(body, { status });
+  };
+  const transport = workstationTransport(origin => new PageTransport(origin, true, fetch as typeof globalThis.fetch));
+  const { key } = await call(transport, 'connect', { address: 'https://station.test', auth: 'none', password: '' });
+  replies.push([503, { error: '工作空间登记表损坏，已暂停读写。' }]);
+  await assert.rejects(call(transport, 'workspaces', { key }), (error: Error) => {
+    assert.equal(error.message, '工作空间登记表损坏，已暂停读写。');
+    for (const kind of [HostUnavailable, TimedOut, HostRefused, WriteRefused, CommandOutcomeUnknown]) assert.ok(!(error instanceof kind), kind.name);
+    return true;
+  });
 });
 
 test('workspace writes use only the owner page routes and preserve refusal and unknown outcomes', async () => {

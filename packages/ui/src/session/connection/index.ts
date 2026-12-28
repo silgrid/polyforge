@@ -14,8 +14,6 @@ import type { PageConnection } from '@polyforge/contract';
 
 /** As many as the host lets one stream watch (apps/station/src/event-stream.ts maxStreamWatches). */
 const maxWatches = 16;
-/** In UTF-8 bytes; must agree with the host's limit (pi-steer.ts). */
-const steerMaxBytes = 8 * 1024;
 
 /** `epoch` and `seq`: the session's journal and the last event of it this watch received. */
 /** `readyAt` is for the 调试 panel (page-debug.ts). */
@@ -27,7 +25,6 @@ type Cursor = { id: string; epoch: string; seq: number; dialogs: Map<string, Dia
 const maxCursors = 8;
 // The last delay repeats until a stream opens.
 const reopenDelays = [1_000, 2_000, 4_000, 8_000, 10_000];
-const epochPattern = /^[a-f0-9-]{36}$/;
 type TopicWatch = {
   listeners: Set<() => void>;
   since?: TopicCursor;
@@ -58,41 +55,11 @@ type Active = {
   reopenDueAt?: number;
 };
 
-function required(value: unknown, max: number, label: string): string {
-  if (typeof value !== 'string' || !value.trim() || value.length > max || value.includes('\0')) {
-    throw new Error(`${label}为空或超过长度限制。`);
-  }
-  return value;
-}
-
-function promptImages(value: ImageAttachment[] | undefined): ImageAttachment[] {
-  if (value === undefined) return [];
-  if (value.length > 4) throw new Error('图片附件无效。');
-  return value;
-}
-
 const denied = (error: unknown) => error instanceof HttpError && error.status >= 400 && error.status < 500;
 
 /** A Step session whose host is not live yet; an unknown id is a 404. */
 function notRunning(error: unknown): boolean {
   return error instanceof HttpError && error.status === 409 && error.payload.code === 'not-running';
-}
-
-/** Keystrokes, at most 16 KiB a write, or the new size. */
-function terminalCommand(input: { key: string; terminal: string } & TerminalCommand): TerminalCommand {
-  if (input.type === 'input') {
-    if (!input.data || input.data.length > 16 * 1024) throw new Error('终端命令无效。');
-    return { type: 'input', data: input.data };
-  }
-  return { type: 'resize', cols: input.cols, rows: input.rows };
-}
-
-/** An editor's reply is bounded to one message's length. */
-function dialogAnswer(dialog: Dialog, answer: Answer): Answer {
-  if ((dialog.method === 'input' || dialog.method === 'editor') && (answer as { value: string }).value.length > 100_000) {
-    throw new Error('答复与主机的原生请求不匹配。');
-  }
-  return answer;
 }
 
 export class Workstation {
@@ -292,7 +259,9 @@ export class Workstation {
         return;
       }
       if (!stream) throw new Error('终端已关闭。');
-      return stream.command(terminal, terminalCommand(input as { key: string; terminal: string } & TerminalCommand));
+      const command = input as TerminalCommand;
+      return stream.command(terminal, command.type === 'input' ? { type: 'input', data: command.data }
+        : { type: 'resize', cols: command.cols, rows: command.rows });
     }
     if (action === 'openTerminal') {
       // Without `id` it starts in the workspace root; with one, in that session's directory or its folder `path`.
@@ -309,9 +278,7 @@ export class Workstation {
       }
       const unsupported = runtimeCapability(harness, claude, state.harnesses);
       if (unsupported) throw new Error(unsupported);
-      const cwd = required(input.cwd, 4096, '工作目录').trim();
-      if (!cwd.startsWith('/') && !/^(?:[A-Za-z]:[\\/]|\\\\)/.test(cwd)) throw new Error('请输入主机上的绝对路径。');
-      const session = await state.api.create(harness, cwd);
+      const session = await state.api.create(harness, (input.cwd as string).trim());
       state.sessions.set(session.id, session);
       return session;
     }
@@ -395,9 +362,7 @@ export class Workstation {
       return;
     }
     if (action === 'renameSession') {
-      const name = input.name as string;
-      if (name.length > 1_000) throw new Error('会话名称无效。');
-      const renamed = await state.api.updateSession(session.id, { name });
+      const renamed = await state.api.updateSession(session.id, { name: input.name as string });
       if (this.active === state) state.sessions.set(session.id, { ...session, title: renamed });
       return renamed;
     }
@@ -452,14 +417,6 @@ export class Workstation {
         const { requestId, retry, images, text, delivery, editOf } = input as {
           requestId?: string; retry?: true; images?: ImageAttachment[]; text: string;
           delivery?: 'steer' | 'followUp'; editOf?: string };
-        const attached = promptImages(images);
-        if (text.length > 100_000 || text.includes('\0') || (!text.trim() && !attached.length)) {
-          throw new Error('请输入消息或添加图片。');
-        }
-        if (delivery !== undefined && delivery !== 'steer' && !(delivery === 'followUp' && session.harness === 'pi')) {
-          throw new Error('当前 Harness 不支持这种投递方式。');
-        }
-        if (editOf !== undefined && delivery !== undefined) throw new Error('要编辑的消息标识无效。');
         if (state.sending.has(session.id)) throw new Error('消息正在提交。');
         state.sending.add(session.id);
         try {
@@ -475,7 +432,7 @@ export class Workstation {
             if (lease.awaiting || (delivery === undefined ? lease.running : !lease.running)) throw new Error('会话状态已变化，请先核对当前运行状态。');
           }
           await state.api.command(session.id, {
-            type: 'prompt', message: text, ...(attached.length ? { images: attached } : {}),
+            type: 'prompt', message: text, ...(images?.length ? { images } : {}),
             ...(delivery ? { streamingBehavior: delivery } : {}), ...(editOf !== undefined ? { editOf } : {}),
           }, requestId);
         } finally { state.sending.delete(session.id); }
@@ -490,11 +447,7 @@ export class Workstation {
         const taskId = input.taskId as string;
         if (action === 'stopBackground') return state.api.stopBackground(session.id, taskId);
         if (action === 'detachAgent') return state.api.detachAgent(session.id, taskId);
-        if (action === 'steerBackground') {
-          const message = (input.message as string).trim();
-          if (!message || new TextEncoder().encode(message).length > steerMaxBytes) throw new Error(`插话内容需为 1–${steerMaxBytes} 字节的文字。`);
-          return state.api.steerBackground(session.id, taskId, message);
-        }
+        if (action === 'steerBackground') return state.api.steerBackground(session.id, taskId, (input.message as string).trim());
         if (action === 'subagentWorktree') return state.api.subagentWorktree(session.id, taskId);
         return state.api.removeSubagentWorktree(session.id, taskId);
       }
@@ -522,12 +475,11 @@ export class Workstation {
           return dialog;
         };
         const dialog = pending();
-        const answer = dialogAnswer(dialog, input.answer as Answer);
         const lease = await state.api.status(session.id);
         if (!lease.awaiting || pending() !== dialog) throw new Error('主机已不再等待此请求。');
         this.attemptedAnswers.add(attempt);
         try {
-          await state.api.command(session.id, { type: 'extension_ui_response', id: requestId, ...answer });
+          await state.api.command(session.id, { type: 'extension_ui_response', id: requestId, ...(input.answer as Answer) });
         } catch (error) {
           // Refused at the host's login check (the page client's command): it recorded nothing, so the answer may go again.
           if (error instanceof WriteRefused) this.attemptedAnswers.delete(attempt);
@@ -544,11 +496,7 @@ export class Workstation {
       case 'workspaces': return api.workspaces(signal);
       case 'registerWorkspace':
       case 'deregisterWorkspace': return api[action](input.path as string);
-      case 'renameWorkspace': {
-        const name = (input.name as string).trim();
-        if (!name || name.length > 64 || /\p{Cc}/u.test(name)) throw new Error('名称须为 1–64 个字符，且不含控制字符。');
-        return api.renameWorkspace(input.path as string, name);
-      }
+      case 'renameWorkspace': return api.renameWorkspace(input.path as string, (input.name as string).trim());
       case 'setWorkspaceDisabled': return api.setWorkspaceDisabled(input.path as string, input.disabled as boolean);
       case 'initWorkspace': return api.initWorkspace(input.path as string, input.profile as string | null);
       case 'workspaceProjects': return api.workspaceProjects(input.profile as string, signal);
@@ -563,8 +511,6 @@ export class Workstation {
 
   private async connect(input: Record<string, unknown>) {
     const config = input as Config;
-    required(config.address, 2048, '主机地址');
-    if (config.auth === 'cookie') required(config.password, 4096, '密码');
     const api = this.makeApi(config.address);
     this.close();
     this.pending = api;
@@ -667,8 +613,8 @@ export class Workstation {
           watch.ready = true;
           watch.readyAt = Date.now();
           const { epoch, seq: head } = record(value);
-          if (typeof epoch === 'string' && epochPattern.test(epoch) && (projected.resumed || (Number.isSafeInteger(head) && (head as number) >= 0))) {
-            watch.epoch = epoch;
+          if (epoch !== undefined) {
+            watch.epoch = epoch as string;
             if (!projected.resumed) watch.seq = head as number;
           } else watch.epoch = watch.seq = undefined;
           // The host keeps this session's journal: if this watch is lost, the view may catch up instead of starting

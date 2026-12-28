@@ -55,9 +55,11 @@ function fixture() {
     /** A session command's answer; undefined is `{success: true}`. */
     command: (): Response | Promise<Response> | undefined => undefined,
   };
+  let requests = 0;
   // Each session command's Idempotency-Key, in order.
   const keys: (string | null)[] = [];
   const fetchImpl: typeof fetch = async (input, init) => {
+    requests++;
     const url = new URL(String(input));
     assert.ok([address, 'https://other.example'].includes(url.origin));
     if (url.pathname === '/api/web-auth') return Response.json({ enabled: false, authenticated: true });
@@ -87,6 +89,7 @@ function fixture() {
       return await mock.reply(post) ?? Response.json({ ok: true });
     }
     const history = /^\/api\/sessions\/([\w-]+)$/.exec(url.pathname);
+    if (history && init?.method === 'PATCH') return Response.json({ name: history[1] });
     if (history) return Response.json({ sessionId: history[1], context: { messages: [], entryIds: [] } });
     const work = /^\/api\/sessions\/step-1\/background\/([\w-]+)\/(output|transcript)$/.exec(url.pathname);
     if (work) return Response.json(work[2] === 'output' ? { text: '日志', startByte: 0, endByte: 6, totalBytes: 6 }
@@ -113,7 +116,7 @@ function fixture() {
   }
   const watches = () => posts.filter(post => post.action === 'watch').map(post => [post.body.channel, post.body.session]);
   const closes = () => posts.filter(post => post.action === 'close').map(post => post.body.channel);
-  return { ws, connect, streams, posts, watches, closes, packets, commands, ensures, keys, leases, mock };
+  return { ws, connect, streams, posts, watches, closes, packets, commands, ensures, keys, leases, mock, requests: () => requests };
 }
 
 /** Lets the stream's reads and the short requests run. */
@@ -571,6 +574,42 @@ test('a send carries its request ID; a resend of an unknown outcome skips the st
   leases.set(view.id, idle);
   const lost = await ws.call('send', { ...view, text: 'second', requestId: 'req-2' });
   assert.ok(!lost.ok && lost.outcome === 'unknown' && lost.answerLost, JSON.stringify(lost));
+});
+
+test('a message still queued when its session is archived (归档) is refused here: the host gets no request at all', async t => {
+  const { ws, connect, streams, commands, requests } = fixture();
+  t.after(() => ws.close());
+  const key = await connect();
+  const view = { key, id: 'pi-a', watch: 'pi-view' };
+  await ws.call('watch', view);
+  await settle();
+  streams[0].emit(view.watch, connected(view.id, false));
+  await settle();
+  assert.deepEqual(await ws.call('archiveSession', { key, id: view.id, archived: true }), watched);
+  const sent = requests();
+  rejected(await ws.call('send', { ...view, text: 'queued' }), /归档会话无法发送/);
+  assert.equal(requests(), sent);
+  assert.deepEqual(commands, []);
+});
+
+test('a message the host refuses says whether it may go once the turn ends, once the session is free, or not at all', async t => {
+  const { ws, connect, streams, leases, mock } = fixture();
+  t.after(() => ws.close());
+  const key = await connect();
+  const view = { key, id: 'pi-a', watch: 'pi-view' };
+  await ws.call('watch', view);
+  await settle();
+  streams[0].emit(view.watch, connected(view.id));
+  await settle();
+  leases.set(view.id, running);
+  const steer = { ...view, text: '插话', delivery: 'steer' as const };
+  mock.command = () => Response.json({ accepted: false, reason: 'turn-ended' }, { status: 409 });
+  assert.deepEqual(await ws.call('send', steer), { ok: false, error: '这一轮刚结束；接着作为下一条消息自动发送。', outcome: 'refused', afterTurn: true });
+  mock.command = () => Response.json({ accepted: false, reason: 'session-busy' }, { status: 409 });
+  assert.deepEqual(await ws.call('send', steer),
+    { ok: false, error: '会话正在处理另一条命令，请稍后再试。', outcome: 'refused', afterTurn: true, waitAvailability: true });
+  mock.command = () => Response.json({ accepted: false, reason: 'edit-gone', error: '这条消息已经不能编辑。' }, { status: 409 });
+  assert.deepEqual(await ws.call('send', steer), { ok: false, error: '这条消息已经不能编辑。', outcome: 'refused' });
 });
 
 test('a Step session outside the list allows history, status, watch and reading its background work; every interactive action stays refused', async t => {
