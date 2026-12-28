@@ -43,14 +43,12 @@ export type Binding = { profile: string; projects: string[] };
 /** `disabled` retains the bindings and session history but excludes the directory from active routing. */
 export type Workspace = { path: string; name: string; bindings: Binding[]; disabled?: true };
 export type HubState = 'serving' | 'degraded' | 'invalid' | 'removed' | 'pending';
-/** `unknown` when its supervisor did not say. */
-export type BuiltinState = 'running' | 'starting' | 'stopped' | 'failed' | 'disabled' | 'unknown';
 /**
  * `configHash` covers the hub and workspace revisions used for binding. An `unreadable` hub cannot be edited.
- * `builtin`: the default Cell is the host's built-in AIHub, in this state; `placeholder`: the default Cell is pf's
+ * `builtin`: the default Cell is the host's built-in AIHub, whose state no supervisor tells; `placeholder`: the default Cell is pf's
  * unset placeholder (no AIHub listens there), so nothing is bound to it. Any other Cell has neither.
  */
-export type CellRef = { profile: string; state: HubState; configHash: string | null; unreadable?: true; builtin?: BuiltinState; placeholder?: true };
+export type CellRef = { profile: string; state: HubState; configHash: string | null; unreadable?: true; builtin?: 'unknown'; placeholder?: true };
 export type WorkspaceIndex = {
   root: string;
   /** Where the root lives on the machine that runs the host; null when unknown. */

@@ -25,7 +25,7 @@ function firstUse({ list = [{ path: '/fixture/work', name: 'work', bindings: [] 
   return {
     settings: { cells: [builtinSettingsCell], canAddCells: true, canWriteCells: true },
     aihub: { view: hub },
-    workspaces: { cells: [{ profile: 'default', state: 'serving', configHash: 'sha-d', builtin: 'running' }],
+    workspaces: { cells: [{ profile: 'default', state: 'serving', configHash: 'sha-d', builtin: 'unknown' }],
       candidates: { default: projects.map(project => ({ name: (project as { name: string }).name })) },
       known: projects.map(project => (project as { name: string }).name), list, ...extra },
     projects: { users: owner, cells: [{ profile: 'default', state: 'serving', server: 'http://localhost:8420', me: 'usr_owner',

@@ -680,10 +680,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     : spaces.deleted.filter(item => insideOf(cwd, item.path)).sort((a, b) => b.path.length - a.path.length)[0]?.name;
   const disabledAt = cwd => Boolean(spaces.list.find(item => item.path === matchSpace(cwd))?.disabled);
   function index() {
-    // The built-in AIHub's Cell carries the hub's state.
-    const hub = aihub.view();
-    const cells = spaces.cells.map(cell => cell.builtin && hub ? { ...cell, builtin: hub.pending ? 'starting' : hub.state } : cell);
-    return { root: workspaceRoot, hostRoot: null, workspaces: spaces.list, unregistered: spaces.unregistered, cells,
+    return { root: workspaceRoot, hostRoot: null, workspaces: spaces.list, unregistered: spaces.unregistered, cells: spaces.cells,
       ...(spaces.unavailable ? { unavailable: spaces.unavailable } : {}) };
   }
   function init(profile) {

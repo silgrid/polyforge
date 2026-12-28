@@ -79,7 +79,7 @@ test('a built-in AIHub whose key is its admin shows no 用户 tab', async ({ pag
       limit: 0, effectiveLimit: 8, workspaces: [] }], canAddCells: true, canWriteCells: true },
     aihub: { view: { state: 'running' } },
     projects: { cells: [{ profile: 'default', state: 'serving', server: 'http://localhost:8420', me: 'usr_root', builtin: true, projects: [] }] },
-    workspaces: { cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1', builtin: 'running' }] },
+    workspaces: { cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1', builtin: 'unknown' }] },
   } })).ok()).toBe(true);
   await enter(page);
   await page.getByRole('button', { name: '设置', exact: true }).click();

@@ -203,24 +203,10 @@ test('项目: the built-in AIHub\'s group comes first; stopped, it says so and o
   await settings(page).screenshot({ path: testInfo.outputPath('aihub-projects-stopped.png') });
 });
 
-test('工作空间: a stopped built-in AIHub offers none of its projects and says why; the ones in the workspace stay', async ({ page }, testInfo) => {
-  const spaces = (cells: unknown[]) => ({ cells, list: [{ path: '/fixture/work', name: 'work',
-    bindings: [{ profile: 'default', projects: ['notes'] }] }] });
-  await open(page, { aihub: { view: { state: 'stopped' } }, workspaces: { ...spaces([
-    { profile: 'public', state: 'serving', configHash: 'sha-p' },
-    { profile: 'default', state: 'degraded', configHash: 'sha-d', builtin: 'stopped' },
-  ]), candidates: { public: [{ name: 'web' }], default: [{ name: 'other' }] } } }, '工作空间');
-  await settingsPage(page).getByRole('tab', { name: '项目', exact: true }).click();
-  await expect(detail(page).getByRole('note')).toHaveText('内置 AIHub 已停止，启动后可选它的项目。');
-  await expect(detail(page).getByRole('list', { name: '项目列表' }).getByRole('listitem')).toHaveText(['notes内置 AIHub']);
-  await expect(detail(page).getByRole('combobox', { name: '放一个项目进来' }).locator('option')).toHaveText(['放一个项目进来', 'web（public）']);
-  await settings(page).screenshot({ path: testInfo.outputPath('aihub-workspace-stopped.png') });
-});
-
 // A project of the built-in AIHub reads 「内置 AIHub·项目」; any other Cell's keeps its Cell's reading.
 test('the built-in AIHub reads 「内置 AIHub」 wherever its projects are named: the data views\' scope', async ({ page }) => {
   await open(page, { aihub: { view: running }, workspaces: {
-    cells: [{ profile: 'default', state: 'serving', configHash: 'sha-d', builtin: 'running' }, { profile: 'public', state: 'serving', configHash: 'sha-p' }],
+    cells: [{ profile: 'default', state: 'serving', configHash: 'sha-d', builtin: 'unknown' }, { profile: 'public', state: 'serving', configHash: 'sha-p' }],
     candidates: { default: [{ name: 'notes' }], public: [{ name: 'web' }] },
     list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['notes'] }, { profile: 'public', projects: ['web'] }] }],
   } }, '工作空间');

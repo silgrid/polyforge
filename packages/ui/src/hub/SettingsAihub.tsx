@@ -1,31 +1,23 @@
 // The host's built-in AIHub, pf's `default` Cell on a loopback address inside the host: its port is per host, so the row
 // names no address. Restoring, deleting and clearing its data are the host management dialog's.
-import type { BuiltinState } from '@polyforge/contract';
 import { EmptyState } from '@polyforge/ui/kit/components';
-import { Button, Icon, SettingRow, SettingsSection, StatusBadge } from '@polyforge/ui/kit/components';
-import { builtinBadge, builtinName } from '../kit/aihub-label.ts';
+import { Button, Icon, SettingRow, SettingsSection } from '@polyforge/ui/kit/components';
+import { builtinName } from '../kit/aihub-label.ts';
 import './settings-aihub.css';
 
 /** The list row's id: no Cell id can take it (Cell ids are [a-z0-9-]). */
 export const builtinRowId = ':builtin';
 export const builtinAddress = '仅主机内部';
 
-export function BuiltinRow({ state, current, projects, onSelect }: {
-  state?: BuiltinState; current: boolean; projects?: number; onSelect: () => void;
+export function BuiltinRow({ current, projects, onSelect }: {
+  current: boolean; projects?: number; onSelect: () => void;
 }) {
-  const badge = builtinBadge(state);
   return <button type="button" className="pf-settings-list-row pf-aihub-row" aria-pressed={current} onClick={onSelect}>
     <span className="pf-settings-tile" data-tone="neutral"><Icon name="computer" /></span>
     <span className="pf-settings-grow">{builtinName}
       <small>{builtinAddress}{projects === undefined ? '' : ` · ${projects} 个项目`}</small></span>
-    {badge && <StatusBadge label={badge.text} tone={badge.tone} />}
     {current && <Icon name="check" />}
   </button>;
-}
-
-export function builtinBadgeOf(state?: BuiltinState) {
-  const badge = builtinBadge(state);
-  return badge && { label: badge.text, tone: badge.tone };
 }
 
 export function BuiltinDetails({ projects }: { projects?: number }) {
