@@ -209,15 +209,8 @@ export const WORKSTATION_COPY = {
   /** A `fix` is commands to run on the server as root, one per line. */
   ssh: {
     section: 'SSH 登录',
-    host: '服务器',
-    hostHint: `默认取${TERM.host}地址里的域名或 IP，可改。`,
-    port: 'SSH 端口',
-    user: '用户',
     userHint: rootOnly,
-    auth: '登录方式',
     authKey: 'SSH 公钥（本应用）',
-    authPassword: '密码（只用这一次，不保存）',
-    password: '密码',
     publicKey: 'SSH 公钥（本应用）',
     fingerprint: '指纹',
     copyKey: '复制 SSH 公钥（本应用）',
@@ -226,7 +219,6 @@ export const WORKSTATION_COPY = {
     keyCopied: '已复制公钥。',
     appendCopied: '已复制追加命令。',
     regenerated: 'SSH 公钥（本应用）已重新生成，需要重新加到服务器。',
-    connecting: '正在登录…',
     keyNotOnServer: '服务器还没有这把 SSH 公钥（本应用）：在服务器上运行追加命令后点「重试」，或改用密码。',
     passwordRejected: '用户名或密码不对，或服务器禁止 root 密码登录（sshd 的 PermitRootLogin）；可改用 SSH 公钥（本应用）。',
     hostUnknownTitle: (host: string, port: number) => `首次连接 ${host}:${port}`,
@@ -236,7 +228,6 @@ export const WORKSTATION_COPY = {
     knownKey: '上次记住的指纹',
     newKey: '这次的指纹',
     verified: '我已在服务器上核对',
-    trustNew: '我已核对，信任新指纹',
     /** A server command past its wait (aihub-upgrade.ts): the login worked, the command did not answer. */
     commandTimeout: '服务器命令 60 秒无响应，请稍后重试。',
     fail: {
@@ -264,7 +255,6 @@ export const WORKSTATION_COPY = {
     },
   },
   wizard: {
-    target: (user: string, host: string, port: number) => `${user}@${host}:${port}`,
     hostChanged: (host: string, port: number) => `${host}:${port} 的指纹和上次不同`,
     copied: '已复制。',
     title: '添加远程 Linux 主机',
@@ -391,8 +381,7 @@ export const WORKSTATION_COPY = {
     stepsTitle: '安装步骤',
     /** What a polled operation's own line says of its status, when it has no more specific reason. */
     status: { waiting: '正在等待主机写入操作记录', running: '主机操作进行中', committed: '操作已完成',
-      'rolled-back': '操作已回退', failed: '操作失败', stuck: '操作停住，需检查日志', blocked: '暂不能继续查询操作',
-      expired: '操作记录已失效' } as Record<string, string>,
+      'rolled-back': '操作已回退', failed: '操作失败', stuck: '操作停住，需检查日志', blocked: '暂不能继续查询操作' } as Record<string, string>,
     running: '进行中',
     doneMark: '✓',
     failMark: '✗',

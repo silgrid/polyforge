@@ -1,15 +1,15 @@
 // The manage window of a native remote Linux host. It imports RemoteInstallSteps.tsx's styles too: the launcher shows it
 // without the wizard dialog that would otherwise bring them.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { HostStatus } from '@polyforge/host';
-import type { NativeManage, NativePreflight, NativeProgress, NativeRequestAction } from '../../shared/native-remote.ts';
+import type { NativeManage, NativePreflight, NativeProgress } from '../../shared/native-remote.ts';
 import type { NativeRemoteAction, NativeRemoteBridge, NativeSetupSsh } from '../../shared/native-remote-bridge.ts';
-import { settleRemote } from '../client-workstations.ts';
 import { compareHostVersions } from '@polyforge/contract';
 import { ActionFeedback, Button, Dialog, Field, useAction } from '@polyforge/ui/kit/components';
 import { BusyCard, InstallStepBar, InstallStepList, InterruptedCard } from './RemoteInstallSteps.tsx';
 import { SshLoginPanel } from './SshLoginPanel.tsx';
-import { installStageOf } from './install-progress.ts';
+import { installStageOf, outcomeOf } from './install-progress.ts';
+import { useNativeSession } from './useNativeSession.ts';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import './settings-remote.css';
 import './native-manage.css';
@@ -17,8 +17,6 @@ import './native-manage.css';
 const manageCopy = WORKSTATION_COPY.manage;
 const busyCopy = WORKSTATION_COPY.busy;
 const statusText = WORKSTATION_COPY.install.status;
-const terminal = (progress: NativeProgress | null) => progress &&
-  (['committed', 'failed', 'rolled-back', 'stuck'].includes(progress.status) || progress.status === 'blocked' && !progress.busy);
 /** As a readdress accepts it: a DNS name or an IPv4 literal, with an optional port. */
 const hostWithPort = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?::\d{1,5})?$/i;
 const addressOfOrigin = (origin: string): string => {
@@ -48,16 +46,9 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
   attached?: { session: string };
   onClose(): void;
 }) {
-  const [host, setHost] = useState(initial?.host ?? '');
-  const [port, setPort] = useState(initial ? String(initial.port) : '22');
-  const [user, setUser] = useState(initial?.user ?? 'root');
-  const chooseAccount = !!ssh;
-  const ordinary = chooseAccount && user.trim() !== 'root';
-  const [session, setSession] = useState<string | undefined>(attached?.session);
   const feedback = useAction();
   const pending = feedback.busy;
   const [error, setError] = useState('');
-  const [requestNotice, setRequestNotice] = useState('');
   const [check, setCheck] = useState<NativePreflight>();
   const [manage, setManage] = useState<NativeManage>();
   const [hostStatus, setHostStatus] = useState<HostStatus>();
@@ -67,20 +58,23 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
   const [snapshot, setSnapshot] = useState('');
   const [typedAihub, setTypedAihub] = useState('');
   const [typedUninstall, setTypedUninstall] = useState('');
-  const [progress, setProgress] = useState<NativeProgress | null>(null);
-  const [auto, setAuto] = useState(false);
-  const active = useRef<string>(attached?.session);
-  // For the busy and interrupted cards' commands. Double-quoted so the shell expands $HOME (a quoted ~ would not expand).
-  const hostJson = ordinary ? '"$HOME/.local/state/polyforge/station/host/host-op.json"' : '/var/lib/polyforge/station/host/host-op.json';
-  // A handed-over session belongs to this window now: closing it ends the session once.
-  useEffect(() => {
-    if (attached?.session !== undefined) active.current = attached.session;
-    return () => {
-      const id = active.current;
-      active.current = undefined;
-      if (id) void ssh?.close(id).catch(() => {});
-    };
-  }, [ssh, attached?.session]);
+  const { session, login, hostJson, progress, auto, setAuto, notice, setNotice, connect, request, change, endOther, resume } = useNativeSession({
+    bridge, ssh, initial, pending, onBusy: 'follow',
+    act: (key, label, work) => void run(work, label, key),
+    background: work => void run(work),
+    onReply(reply) {
+      if (reply.check) setCheck(reply.check);
+      if (!reply.manage) return;
+      setManage(reply.manage);
+      setSnapshot(reply.manage.snapshots[0] ?? '');
+      setTypedAihub('');
+      setTypedUninstall('');
+      // Starts at the host's current host:port, not the bare SSH name: a port-less default would move the origin to port 443
+      // while the station still serves its own port.
+      const current = reply.manage.origin !== undefined ? addressOfOrigin(reply.manage.origin) : '';
+      setManageAddress(typed => typed.trim() ? typed : current);
+    },
+  });
 
   async function run(task: () => Promise<void>, slow?: string, key = 'manage') {
     await feedback.run(async () => {
@@ -88,27 +82,6 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
       try { await task(); }
       catch (error) { setError(error instanceof Error ? error.message : manageCopy.failed); }
     }, { key, slow, handled: true });
-  }
-
-  async function request(id: string, input: NativeRemoteAction) {
-    const result = await settleRemote(() => bridge.action(id, input));
-    if (!result.ok) throw Object.assign(new Error(result.message), result.reason !== undefined ? { reason: result.reason } : {});
-    if (result.check) setCheck(result.check);
-    if (result.progress !== undefined) {
-      setProgress(result.progress);
-      setAuto(result.progress !== null && !terminal(result.progress));
-    }
-    if (result.manage) {
-      setManage(result.manage);
-      setSnapshot(result.manage.snapshots[0] ?? '');
-      setTypedAihub('');
-      setTypedUninstall('');
-      // Starts at the host's current host:port, not the bare SSH name: a port-less default would move the origin to port 443
-      // while the station still serves its own port.
-      const current = result.manage.origin !== undefined ? addressOfOrigin(result.manage.origin) : '';
-      setManageAddress(typed => typed.trim() ? typed : current);
-    }
-    return result;
   }
 
   async function readStatus(id: string) {
@@ -132,27 +105,18 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
     }
   }
 
-  // A handed-over session starts inside the window without the login half.
-  useEffect(() => {
+  // Before the first paint, so the login half never shows.
+  useLayoutEffect(() => {
     if (!attached) return;
+    connect(attached.session);
     void run(() => initialReads(attached.session));
-  }, []); // The one handover this window opens with.
+  }, []);
 
-  useEffect(() => {
-    // Keyed on each poll's own reply (`progress`): an instant one can start and end inside one task, where the pending flag's
-    // true-then-false never shows as a change.
-    if (!auto || !session || pending) return;
-    const timer = setTimeout(() => void run(async () => {
-      try { await request(session, { action: 'poll' }); }
-      catch (error) { setAuto(false); throw error; }
-    }), 2000);
-    return () => clearTimeout(timer);
-  }, [auto, session, pending, progress]); // Each turn schedules only the next poll.
   // An operation's end leaves the sections' data stale (the version, the snapshots, the address).
   const reread = useRef<NativeProgress | null>(null);
   useEffect(() => {
     if (!session || pending || !progress) return;
-    if (!['committed', 'failed', 'rolled-back'].includes(progress.status)) { reread.current = null; return; }
+    if (!outcomeOf(progress)) { reread.current = null; return; }
     if (reread.current === progress) return;
     reread.current = progress;
     void run(async () => { for (const input of [{ action: 'check' }, { action: 'check-uninstall' }] as const) {
@@ -171,51 +135,13 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
   const action = (input: NativeRemoteAction) => {
     if (session) void run(async () => { await request(session, input); }, manageCopy.checking, 'poll');
   };
-  function start(input: Extract<NativeRemoteAction, { action: 'start' | 'uninstall' | 'aihub' }>) {
+  function start(input: Extract<NativeRemoteAction, { action: 'start' | 'uninstall' | 'aihub' | 'readdress' }>, key = 'start', label: string = manageCopy.starting) {
     if (!session) return;
     void run(async () => {
-      setRequestNotice('');
+      setNotice('');
       try { await request(session, input); }
       finally { setAuto(true); }
-    }, manageCopy.starting, 'start');
-  }
-  function changeOperation(requestAction: NativeRequestAction) {
-    const requestTarget = progress?.requestTarget;
-    if (!session || !requestTarget) return;
-    void run(async () => {
-      setRequestNotice('');
-      setProgress(status => status && { ...status, requestTarget: undefined });
-      try {
-        const reply = await request(session, { action: 'request', request: requestAction, target: requestTarget });
-        setRequestNotice(reply.requested === true ? busyCopy.requested : busyCopy.requestRefused);
-      } finally {
-        try { await request(session, { action: 'poll' }); }
-        catch { setAuto(false); }
-      }
-    }, manageCopy.requesting, 'request');
-  }
-  // The operation being ended is another client's.
-  function endBusyOperation() {
-    const busy = progress?.busy;
-    if (!session || !busy) return;
-    void run(async () => {
-      setRequestNotice('');
-      try {
-        const reply = await request(session, { action: 'request', request: 'cancel', target: { id: busy.id, attempt: busy.attempt },
-          other: { kind: busy.kind, client: busy.client } });
-        setRequestNotice(reply.requested === true ? busyCopy.requested : busyCopy.requestRefused);
-      } finally {
-        try { await request(session, { action: 'poll' }); }
-        catch { setAuto(false); }
-      }
-    }, manageCopy.requesting, 'request');
-  }
-  function resumeInterrupted() {
-    if (!session) return;
-    void run(async () => {
-      try { await request(session, { action: 'resume-interrupted' }); }
-      finally { setAuto(true); }
-    }, manageCopy.requesting, 'resume');
+    }, label, key);
   }
   const installed = manage?.version ?? undefined;
   const running = hostStatus !== undefined && hostStatus.installed && hostStatus.supervisor.running &&
@@ -225,34 +151,27 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
   const busy = progress?.busy;
   const barHidden = progress !== null && (busy !== undefined || progress.events.some(event => event.step.startsWith('aihub-') ||
     event.step.startsWith('uninstall-') || event.step.startsWith('readdress-')));
-  const barDone = progress && ['committed', 'rolled-back', 'failed'].includes(progress.status)
-    ? progress.status as 'committed' | 'rolled-back' | 'failed' : undefined;
+  const barDone = outcomeOf(progress);
   // The highest candidate above the installed release.
   const upgradeTo = check && installed !== undefined
     ? check.versions.find(candidate => compareHostVersions(candidate.version, installed) > 0) : undefined;
   const originAddress = addressOfOrigin(manage?.origin ?? '');
   const sections = Object.keys(manageCopy.nav) as (keyof typeof manageCopy.nav)[];
-  return <Dialog title={manageCopy.title(entry?.name ?? host)} onClose={onClose} size="large" className="native-manage">
-    {!session ? <>
-      <SshLoginPanel ssh={ssh} initial={initial} autoConnect={!!initial} chooseAccount={chooseAccount}
+  return <Dialog title={manageCopy.title(entry?.name ?? login.host)} onClose={onClose} size="large" className="native-manage">
+    {!session && !attached ? <SshLoginPanel ssh={ssh} initial={initial} autoConnect={!!initial} chooseAccount={!!ssh}
         submitLabel={manageCopy.connect} trustLabel={manageCopy.trust} pendingLabel={manageCopy.connecting} disabled={pending}
         onConnected={async result => {
-          active.current = result.session;
-          setSession(result.session);
-          setHost(result.target.host);
-          setPort(String(result.target.port));
-          setUser(result.target.user);
+          connect(result.session, result.target);
           await initialReads(result.session);
-        }} />
-        </> : <div className="native-manage-split">
-      <nav className="native-manage-side" aria-label={manageCopy.title(entry?.name ?? host)}>
+        }} /> : <div className="native-manage-split">
+      <nav className="native-manage-side" aria-label={manageCopy.title(entry?.name ?? login.host)}>
         {sections.map(name => <button key={name} type="button" className="native-manage-nav"
           data-danger={name === 'uninstall' || undefined} aria-current={section === name || undefined}
           disabled={pending} onClick={() => setSection(name)}>{manageCopy.nav[name]}</button>)}
       </nav>
       <div className="native-manage-pane">
         <p className="native-manage-line"><Button size="small" busy={feedback.isBusy('refresh')} disabled={pending || auto} onClick={() => void run(async () => {
-          await initialReads(session);
+          await initialReads(session!);
         }, manageCopy.checking, 'refresh')}>{manageCopy.refresh}</Button></p>
         {progress && <>
           {!barHidden && <InstallStepBar at={installStageOf({ connected: true, events: progress.events, ...(barDone && { done: barDone }) })} />}
@@ -262,23 +181,23 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
             ? <InterruptedCard busy={busy} hostJson={hostJson}
               resumable={busy.phase !== 'stuck' && busy.release !== undefined &&
                 ((check?.versions ?? []).some(candidate => candidate.version === busy.release) || check?.installed === busy.release)}
-              onResume={resumeInterrupted} />
-            : <BusyCard busy={busy} hostJson={hostJson} onCancel={endBusyOperation} />)}
+              onResume={resume} />
+            : <BusyCard busy={busy} hostJson={hostJson} onCancel={endOther} />)}
           {!busy && progress.interrupted && <p className="workstation-dialog-note" role="status">{busyCopy.resumed}</p>}
           {progress.requestTarget && <p>
-            <Button busy={feedback.isBusy('request')} disabled={pending} onClick={() => changeOperation('force')}>{manageCopy.force}</Button>{' '}
-            <Button busy={feedback.isBusy('request')} disabled={pending} onClick={() => changeOperation('cancel')}>{manageCopy.cancelOp}</Button>
+            <Button busy={feedback.isBusy('force')} disabled={pending} onClick={() => change('force')}>{manageCopy.force}</Button>{' '}
+            <Button busy={feedback.isBusy('cancel')} disabled={pending} onClick={() => change('cancel')}>{manageCopy.cancelOp}</Button>
           </p>}
           <p><Button size="small" busy={feedback.isBusy('poll')} disabled={pending || auto} onClick={() => action({ action: 'poll' })}>{manageCopy.pollNow}</Button></p>
         </>}
-        {requestNotice && <p role="status">{requestNotice}</p>}
+        {notice && <p role="status">{notice}</p>}
         {section === 'overview' && <section className="native-manage-section" aria-label={manageCopy.nav.overview}>
           <dl className="native-manage-kv">
             <dt>{manageCopy.statusLabel}</dt>
             <dd><span className="native-manage-dot" data-on={running || undefined} aria-hidden="true" />
               {hostStatus === undefined ? '—' : running ? manageCopy.running : manageCopy.offline}</dd>
             <dt>{manageCopy.versionLabel}</dt><dd>{installed ?? '—'}</dd>
-            <dt>{manageCopy.sshLabel}</dt><dd>{manageCopy.sshLine(user, host, port)}</dd>
+            <dt>{manageCopy.sshLabel}</dt><dd>{manageCopy.sshLine(login.user, login.host, String(login.port))}</dd>
           </dl>
           {manage && manage.version === null && <>
             <p>{manageCopy.notInstalled}</p>
@@ -302,11 +221,8 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
           </label>
           <p className="native-manage-line">
             <Button kind="primary" size="small" busy={feedback.isBusy('readdress')} disabled={pending || auto || installed === undefined || !hostWithPort.test(manageAddress.trim())}
-              onClick={() => void run(async () => {
-                setRequestNotice('');
-                try { await request(session, { action: 'readdress', address: manageAddress.trim(), ...(rotate && { rotateCert: true as const }) }); }
-                finally { setAuto(true); }
-              }, manageCopy.saving, 'readdress')}>{manageCopy.saveAddress}</Button>
+              onClick={() => start({ action: 'readdress', address: manageAddress.trim(), ...(rotate && { rotateCert: true as const }) },
+                'readdress', manageCopy.saving)}>{manageCopy.saveAddress}</Button>
             {manage.cert?.validTo !== undefined &&
               <span className="native-manage-hint" data-warn={(certDaysLeft(manage.cert.validTo) ?? Infinity) <= 60 || undefined}>
                 {manageCopy.certExpiry(manage.cert.validTo)}</span>}

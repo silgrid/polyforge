@@ -7,13 +7,11 @@ import { compareReleaseVersions, parseReleasePayloadVersion } from '@polyforge/c
 import { aihubAddress, planPrune } from '../../shared/aihub-upgrade.ts';
 import type { AihubCheck, AihubContainer, AihubUpgradeJob, AihubUpgradePhase } from '../../shared/aihub-upgrade.ts';
 import { AIHUB_UPGRADE_COPY } from '../../shared/aihub-upgrade-copy.ts';
-import type { RemoteInstall, RemoteInstallField, SshFailure, SshHostKey, SshIdentity, SshTarget } from '../../shared/client-app-bridge.ts';
+import type { RemoteInstall, SshFailure, SshTarget } from '../../shared/client-app-bridge.ts';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
-import { parsePort, parseSshTarget, sshAuthIssue } from '../../shared/workstation-install.ts';
-import { remoteInstallBridge, settleRemote } from '../client-workstations.ts';
+import { nativeSetupSsh, remoteInstallBridge, settleRemote } from '../client-workstations.ts';
 import { Dialog, ErrorDetail } from '@polyforge/ui/kit/components';
-import { HostKeyCard, LoginPending, LoginProblem, SshLoginFields } from './RemoteInstallSteps.tsx';
-import type { SshFormValues } from './RemoteInstallSteps.tsx';
+import { SshLoginPanel } from './SshLoginPanel.tsx';
 import { Button, SettingBlock, SettingRow, SettingsSection } from '@polyforge/ui/kit/components';
 import '../workstations.css';
 import './aihub-upgrade.css';
@@ -22,8 +20,6 @@ const copy = AIHUB_UPGRADE_COPY;
 const sshCopy = WORKSTATION_COPY.ssh;
 const phases: readonly AihubUpgradePhase[] = ['connect', 'download', 'check', 'backup', 'switch', 'verify'];
 
-const hostKeyFailure = (failure?: SshFailure): failure is SshFailure & { hostKey: SshHostKey } =>
-  Boolean(failure?.hostKey) && (failure?.code === 'host-unknown' || failure?.code === 'host-changed');
 const login = (target: SshTarget) => `${target.user}@${target.host}${target.port === 22 ? '' : `:${target.port}`}`;
 const bare = (version: string) => version.replace(/^v/, '');
 const atLeast = (version: string, latest: string) => version === latest ||
@@ -135,87 +131,35 @@ function AihubVersion({ bridge, aihub }: { bridge: RemoteInstall; aihub: string 
 
 /** The AIHub's saved login, else a host's saved login for the same server, else root@<its host>:22. */
 function useSshDefaults(bridge: RemoteInstall, aihub: string, saved?: SshTarget) {
-  const [values, setValues] = useState<{ form: SshFormValues; prefilled: boolean }>();
+  const [defaults, setDefaults] = useState<{ target: SshTarget; prefilled: boolean } | undefined>(saved && { target: saved, prefilled: false });
   useEffect(() => {
+    if (saved) return;
     const host = new URL(aihub).hostname.replace(/^\[|\]$/g, '');
-    const form = (target: SshTarget) => ({ host: target.host, port: String(target.port), user: target.user, method: 'key' as const, password: '' });
-    if (saved) return setValues({ form: form(saved), prefilled: false });
     let active = true;
     bridge.targets().then(targets => Object.values(targets).find(target => target.host === host), () => undefined).then(found => {
-      if (active) setValues({ form: form(found ?? { host, port: 22, user: 'root' }), prefilled: Boolean(found) });
+      if (active) setDefaults({ target: found ?? { host, port: 22, user: 'root' }, prefilled: Boolean(found) });
     });
     return () => { active = false; };
   }, [bridge, aihub, saved]);
-  return values;
+  return defaults;
 }
 
 function SshTargetDialog({ bridge, aihub, saved, onSaved, onClose }: {
   bridge: RemoteInstall; aihub: string; saved?: SshTarget; onSaved(target: SshTarget): void; onClose(): void;
 }) {
   const defaults = useSshDefaults(bridge, aihub, saved);
-  const [edited, setEdited] = useState<SshFormValues>();
-  const [identity, setIdentity] = useState<SshIdentity>();
-  const [identityError, setIdentityError] = useState('');
-  const [touched, setTouched] = useState<ReadonlySet<RemoteInstallField>>(new Set());
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<SshFailure>();
-  const [verified, setVerified] = useState(false);
-  useEffect(() => {
-    bridge.identity().then(setIdentity, error => setIdentityError((error as Error).message || sshCopy.fail['remote-failed']));
-  }, [bridge]);
-  const values = edited ?? defaults?.form;
-  const target = values && { host: values.host.trim(), port: parsePort(values.port), user: values.user.trim() };
-  const parsed = target && parseSshTarget(target);
-  const auth = values?.method === 'password' ? { method: 'password' as const, password: values.password } : { method: 'key' as const };
-  const issues = new Map<RemoteInstallField, string>();
-  if (parsed && !parsed.ok) issues.set(parsed.field, parsed.message);
-  const authIssue = sshAuthIssue(auth);
-  if (authIssue) issues.set(authIssue.field, authIssue.message);
-  const problem = (field: RemoteInstallField) => (failure?.field === field ? failure.message : undefined)
-    || (touched.has(field) ? issues.get(field) : undefined);
-
-  async function submit(trust?: { trust: string; replace?: true }) {
-    if (!parsed?.ok || busy) {
-      setTouched(new Set(['sshHost', 'sshPort', 'sshUser', 'password']));
-      return;
-    }
-    if (issues.size) return setTouched(new Set(['sshHost', 'sshPort', 'sshUser', 'password']));
-    const { ok: _, ...where } = parsed;
-    setBusy(true);
-    setFailure(undefined);
-    try {
-      const result = await settleRemote(() => bridge.connect({ ...where, auth, ...trust }));
-      if (!result.ok) {
-        if (auth.method === 'password') setEdited(form => form && { ...form, password: '' });
-        setVerified(false);
-        return setFailure(result);
-      }
-      try {
-        const kept = await settleRemote(() => bridge.saveAihubTarget(result.session, aihub));
-        if (kept.ok) onSaved(kept.target);
-        else setFailure(kept);
-      } finally { void bridge.close(result.session).catch(() => {}); }
-    } finally { setBusy(false); }
-  }
-
-  const keyCard = hostKeyFailure(failure) && parsed?.ok ? failure : undefined;
-  const footer = <>
-    <Button onClick={onClose}>{copy.ssh.cancel}</Button>
-    {keyCard ? keyCard.code === 'host-changed'
-      ? <Button kind="danger" disabled={busy || !verified} onClick={() => void submit({ trust: keyCard.hostKey.fingerprint, replace: true })}>{sshCopy.trustNew}</Button>
-      : <Button kind="primary" disabled={busy} onClick={() => void submit({ trust: keyCard.hostKey.fingerprint })}>{sshCopy.trust}</Button>
-      : <Button kind="primary" type="submit" disabled={busy || !values} aria-busy={busy || undefined}>{busy ? copy.ssh.saving : copy.ssh.save}</Button>}
-  </>;
-  return <Dialog title={copy.ssh.title} onClose={onClose} footer={footer} onSubmit={() => void submit()} className="pf-aihub-ssh-dialog">
+  const ssh = useMemo(() => nativeSetupSsh(bridge), [bridge]);
+  return <Dialog title={copy.ssh.title} onClose={onClose} onSubmit={() => {}} className="pf-aihub-ssh-dialog">
     <p className="workstation-dialog-note">{copy.ssh.hint(new URL(aihub).hostname)}</p>
-    {defaults?.prefilled && !edited && <p className="workstation-dialog-note" role="status">{copy.ssh.prefilled}</p>}
-    {values && <SshLoginFields values={values} identity={identity} identityError={identityError} problem={problem} busy={busy}
-      hostHint={copy.ssh.hostHint}
-      onChange={next => { setFailure(undefined); setEdited({ ...values, ...next }); }}
-      onTouch={field => setTouched(previous => new Set(previous).add(field))} />}
-    {busy && parsed?.ok && <LoginPending target={parsed} />}
-    {keyCard && parsed?.ok ? <HostKeyCard failure={keyCard} target={parsed} verified={verified} onVerified={setVerified} />
-      : failure && !failure.field && <LoginProblem failure={failure} identity={identity} keyLogin={auth.method === 'key'} />}
+    {defaults && <SshLoginPanel ssh={ssh} initial={defaults.target} chooseAccount
+      prefilled={defaults.prefilled ? copy.ssh.prefilled : undefined} hostHint={copy.ssh.hostHint} userHint={sshCopy.userHint}
+      submitLabel={copy.ssh.save} trustLabel={sshCopy.trust} pendingLabel={copy.ssh.saving} cancelLabel={copy.ssh.cancel} onCancel={onClose}
+      onConnected={async ({ session }) => {
+        const kept = await settleRemote(() => bridge.saveAihubTarget(session, aihub));
+        if (!kept.ok) throw new Error(kept.message);
+        void bridge.close(session).catch(() => {});
+        onSaved(kept.target);
+      }} />}
   </Dialog>;
 }
 

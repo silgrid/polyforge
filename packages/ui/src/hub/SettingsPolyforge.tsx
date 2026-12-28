@@ -16,7 +16,7 @@ import { adminCells, SettingsUsers } from './SettingsUsers.tsx';
 import { HubManagement, PrimaryMachine } from './HubManagement.tsx';
 import { RowForm } from '../kit/settings/rows.tsx';
 import { usePhone } from '@polyforge/ui/kit/browser';
-import { AihubEmpty, builtinAddress, builtinBadgeOf, BuiltinDetails, BuiltinRow, builtinRowId } from './SettingsAihub.tsx';
+import { AihubEmpty, builtinAddress, BuiltinDetails, BuiltinRow, builtinRowId } from './SettingsAihub.tsx';
 import { builtinName } from '../kit/aihub-label.ts';
 import { ConfirmActionDialog, useConfirmAction } from '@polyforge/ui/kit/components';
 
@@ -137,12 +137,11 @@ function HubPage({ props, target, navigate, projects, select, revision, onRefres
     {hub.empty ? <AihubEmpty connected={connected} addBlocked={hub.reason} onAdd={() => select('cells', { section: 'add' })} />
       : hub.reason && <p className="pf-settings-muted" role="note">{hub.reason}</p>}
   </ObjectPage>;
-  const badge = builtin ? builtinBadgeOf(props.workspaces?.cells.find(item => item.profile === 'default')?.builtin) ?? hubState(cell) : hubState(cell);
   const readOnly = writable ? undefined : readOnlyReason(connected, cell);
   const at = { cell: builtin ? builtinRowId : cell.id };
   const troubles = builtin ? [] : [cell.executionDisabled && `工单不会跑：${cell.executionDisabledReason ? executionReasons[cell.executionDisabledReason] : '已禁用'}。`,
     cell.heartbeat === 'error' && '心跳异常。'].filter(Boolean);
-  return <ObjectPage title={builtin ? builtinName : cell.name ?? cell.id} badge={badge} actions={refresh} tabs={tabs} tab={tab} onTab={setTab}>
+  return <ObjectPage title={builtin ? builtinName : cell.name ?? cell.id} badge={hubState(cell)} actions={refresh} tabs={tabs} tab={tab} onTab={setTab}>
     {hub.reason && <p className="pf-settings-muted" role="note">{hub.reason}</p>}
     {troubles.length > 0 && <p className="pf-settings-error pf-aihub-trouble" role="note">{troubles.join('')}</p>}
     <TabPanel id="projects">
@@ -220,7 +219,6 @@ function AddHub({ props, target, select, projects }: Pick<HubPageProps, 'props' 
 function PhoneCells({ props, target, versionSection, butler, hubSection }: Omit<HubPageProps, 'projects' | 'select' | 'navigate'> & Omit<PolyforgeExtras, 'workspacesTab'>) {
   const [id, select] = useState(target.cell);
   const { connected, read, builtinCell, listed, builtin, cell, profile, admin, writable, empty } = useHub({ props, id });
-  const builtinState = props.workspaces?.cells.find(item => item.profile === 'default')?.builtin;
   const level = useDetailLevel(empty ? undefined : builtin ? builtinName : cell && cellTitle(cell));
   const pick = (row: string) => { select(row); level.open(); };
   const count = (of: string) => projectCount(cellMappings(props.workspaces, of));
@@ -237,7 +235,7 @@ function PhoneCells({ props, target, versionSection, butler, hubSection }: Omit<
     <div className="pf-settings-split">
       <div hidden={level.detail}>
         <nav className="pf-settings-cell-list" aria-label="AIHub 列表">
-          {builtinCell && <BuiltinRow state={builtinState} current={builtin} projects={count('default')} onSelect={() => pick(builtinRowId)} />}
+          {builtinCell && <BuiltinRow current={builtin} projects={count('default')} onSelect={() => pick(builtinRowId)} />}
           {listed.map(row => {
             const current = !builtin && cell?.id === row.id;
             const projects = count(row.id);
@@ -254,7 +252,7 @@ function PhoneCells({ props, target, versionSection, butler, hubSection }: Omit<
       </div>
       <section className="pf-settings-detail" aria-label="AIHub 详情" hidden={level.list}>
         {builtin ? <>
-          <PageHead object title={builtinName} badge={builtinBadgeOf(builtinState) ?? (cell && hubState(cell))} />
+          <PageHead object title={builtinName} badge={cell && hubState(cell)} />
           <BuiltinDetails projects={count('default')} />
           {config}
           {cell && butler?.()}

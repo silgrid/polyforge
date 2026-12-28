@@ -14,10 +14,6 @@ export type ErrorDetailProps = {
   className?: string;
 };
 
-/** Empty without. */
-export const failureDetail = (failure: unknown) =>
-  failure instanceof Error && 'detail' in failure && typeof failure.detail === 'string' ? failure.detail : '';
-
 /**
  * 「复制」 copies the sentence and the reason: what the owner sends when asking why. 「反馈这个问题」 shows where the page mounts
  * the feedback dialog.

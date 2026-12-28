@@ -2,15 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { errorText } from '@polyforge/contract';
 import { ConfirmDialog } from './Dialog.tsx';
-import { ErrorDetail, failureDetail } from './ErrorDetail.tsx';
+import { failureDetail } from '../action.ts';
+import { ErrorDetail } from './ErrorDetail.tsx';
 import { toast } from './toast.tsx';
 
 /* An action that asks first, the one way on every page. A failure stays in the dialog in one sentence, the host's
    words under 「详情」. Cancel, Esc and × close the dialog also while it works: the action goes on, and a toast says
    how it ended. */
 
-/** For the toast once the dialog is gone. */
-type Said<T> = { title: string; confirmLabel: string; result?: string; done?: (subject: T) => void };
+/** For the toast once the dialog is gone. `result` '': the caller tells a success itself. */
+type Said<T> = { title: string; confirmLabel: string; result?: string; failed?: string; done?: (subject: T) => void };
 
 /** `T`: what the dialog asks about (a device, a version …); `true` for an action about nothing in particular. */
 export function useConfirmAction<T = true>() {
@@ -43,7 +44,7 @@ export function useConfirmAction<T = true>() {
     } catch (caught) {
       const message = errorText(caught);
       if (shown.current === current) setFailure({ message, detail: failureDetail(caught) });
-      else toast(`${said.title.replace(/[？?]$/, '')}未完成：${message}`, { tone: 'error', durationMs: 8000 });
+      else toast(`${said.failed ?? `${said.title.replace(/[？?]$/, '')}未完成`}：${message}`, { tone: 'error', durationMs: 8000 });
       return false;
     } finally {
       running.current = false;
@@ -51,7 +52,8 @@ export function useConfirmAction<T = true>() {
     }
     const open = shown.current === current;
     if (open) cancel();
-    if (said.result || !open) toast(said.result ?? `已${said.confirmLabel}。`);
+    const told = said.result ?? (open ? '' : `已${said.confirmLabel}。`);
+    if (told) toast(told);
     if (open) said.done?.(current);
     return true;
   }

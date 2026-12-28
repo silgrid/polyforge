@@ -1,7 +1,7 @@
 // carries: apps/desktop/src/renderer/settings/install-progress.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { applyPrepareEvent, checkRowsAlign, checkRowsItem, checkRowsStart, checkRowsUnfinished, engineRefusalLine, failPrepareRow, installBarOf, installElapsedSeconds, installStageOf, installStepRows, interruptedVersion, legacyInterrupted, prepareRowsStart, wizardScreenOf, wizardStepBar } from '../src/renderer/settings/install-progress.ts';
+import { applyPrepareEvent, checkRowsAlign, checkRowsItem, checkRowsStart, checkRowsUnfinished, engineRefusalLine, failPrepareRow, installBarOf, installElapsedSeconds, installStageOf, installStepRows, interruptedVersion, legacyInterrupted, outcomeOf, pollsItself, prepareRowsStart, wizardScreenOf, wizardStepBar } from '../src/renderer/settings/install-progress.ts';
 
 const ev = (step: string, name: string, extra = {}) => ({ step, ev: name, ...extra });
 
@@ -16,6 +16,18 @@ test('the stage walks ①–④: offline, preflight, the operation, and its comp
   assert.equal(installStageOf({ connected: true, events: [ev('verify', 'start')], done: 'failed' }), 2);
   assert.equal(installStageOf({ connected: true, events: [ev('commit', 'done')], done: 'rolled-back' }), 2);
   assert.equal(installStageOf({ connected: true, events: [ev('commit', 'done')], done: 'committed' }), 3);
+});
+
+test('an operation is polled by itself until it ends or stops; another client\'s only where the window follows it', () => {
+  const statuses = ['waiting', 'running', 'committed', 'rolled-back', 'failed', 'stuck', 'blocked'] as const;
+  assert.deepEqual(statuses.filter(status => outcomeOf({ status })), ['committed', 'rolled-back', 'failed']);
+  assert.equal(outcomeOf(null), undefined);
+  for (const onBusy of ['follow', 'wait'] as const) {
+    assert.deepEqual(statuses.filter(status => pollsItself({ status }, onBusy)), ['waiting', 'running']);
+  }
+  const busy = { kind: 'upgrade', client: 'other', startedAt: '', step: 'start', phase: 'running', id: 'op', attempt: 1, pid: 1, events: [] } as const;
+  assert.equal(pollsItself({ status: 'blocked', busy: { ...busy, events: [] } }, 'follow'), true);
+  assert.equal(pollsItself({ status: 'blocked', busy: { ...busy, events: [] } }, 'wait'), false);
 });
 
 test('a preparation request that ends without a fail event still marks its current step failed', () => {

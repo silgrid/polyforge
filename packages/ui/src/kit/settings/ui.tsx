@@ -1,11 +1,12 @@
-import { createContext, useContext, useLayoutEffect, useRef, useState } from 'react';
+import { createContext, useContext, useLayoutEffect, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { errorText } from '@polyforge/contract';
+import { failureDetail } from '../action.ts';
 import { formatBytes } from '../format.ts';
 import { usePhone } from '../mobile-shell.ts';
 import { Button } from '../ui/Button.tsx';
-import { ErrorDetail, failureDetail } from '../ui/ErrorDetail.tsx';
+import { ErrorDetail } from '../ui/ErrorDetail.tsx';
+import { useAction } from '../ui/useAction.tsx';
 import { PageBody } from './layout.tsx';
 import { settingsScopeText } from './terms.ts';
 import type { SettingsScope } from './terms.ts';
@@ -295,48 +296,24 @@ export const choices = (entries: readonly (readonly [string, string])[]) => entr
 
 export { failureDetail };
 
-/**
- * One action runs at a time (a second is ignored while one runs); a failure keeps its sentence, the host's detail and
- * which action failed; `done` is the result sentence the last finished action left (shown under its button). run(work)
- * is the unnamed action.
- */
+/** A named or unnamed `createAction` run; true once the work succeeded. */
 export function useSettingsAction<A extends string = string>() {
-  const running = useRef(false);
-  const [current, setCurrent] = useState<A | ''>();
-  const [failure, setFailure] = useState<{ action: A | ''; error: string; detail: string }>();
-  const [done, setDone] = useState<{ action: A | ''; text: string }>();
-
+  const action = useAction();
   async function run(...args: [work: () => void | Promise<void>] | [action: A, work: () => void | Promise<void>, done?: string]) {
-    const [action, work, text] = args.length === 1 ? ['' as const, args[0], undefined] : args;
-    if (running.current) return false;
-    running.current = true;
-    setCurrent(action);
-    setFailure(undefined);
-    setDone(undefined);
-    try {
-      await work();
-      if (text) setDone({ action, text });
-      return true;
-    } catch (caught) {
-      setFailure({ action, error: errorText(caught), detail: failureDetail(caught) });
-      return false;
-    } finally {
-      running.current = false;
-      setCurrent(undefined);
-    }
+    const [key, work, done] = args.length === 1 ? ['', args[0], undefined] as const : args;
+    return await action.run(async () => { await work(); return true; }, { key, done }) === true;
   }
-
   return {
-    pending: current !== undefined,
+    pending: action.busy,
     /** The running action ('' for an unnamed one). */
-    current,
-    busy: (action: A) => current === action,
-    error: failure?.error ?? '',
-    detail: failure?.detail ?? '',
-    failed: failure?.action,
-    done: done?.text ?? '',
-    doneAction: done?.action,
+    current: action.busy ? action.active as A | '' : undefined,
+    busy: (name: A) => action.isBusy(name),
+    error: action.error,
+    detail: action.detail ?? '',
+    failed: action.error ? action.failed as A | '' : undefined,
+    done: action.done?.text ?? '',
+    doneAction: action.done?.key as A | '' | undefined,
     run,
-    clearError: () => setFailure(undefined),
+    clearError: action.clearError,
   };
 }

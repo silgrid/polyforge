@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CellRef } from '@polyforge/contract';
 import type { DashboardLens, DashboardOverview, DashboardStatus, Row } from '@polyforge/contract';
-import { aihubName, cellLabel, HostError } from '@polyforge/ui/kit/browser';
+import { aihubName, cellLabel } from '@polyforge/ui/kit/browser';
 import type { ClientState } from '@polyforge/ui/kit/state';
 import { menuClosing } from '@polyforge/ui/kit/browser';
 import { usePhone } from '@polyforge/ui/kit/browser';
@@ -38,17 +38,10 @@ type Props = {
 const cellStates: Readonly<Record<string, string>> = { invalid: '配置无效', removed: '已移除', pending: '待应用' };
 
 function cellProblem(cell: CellRef, name: string) {
-  if (cell.builtin === 'stopped' || cell.builtin === 'failed') return '内置 AIHub 未运行。';
   if (cell.state !== 'serving' && cell.state !== 'degraded') return `${name} 当前不可用：${cellStates[cell.state] ?? cell.state}。`;
 }
 
-async function readOverview(path: string, signal: AbortSignal): Promise<DashboardOverview> {
-  const data = await readDashboard(path, signal) as Partial<DashboardOverview>;
-  if (!data.issue && (!data.counts || typeof data.counts !== 'object' || !Array.isArray(data.attention) || !data.byProject)) {
-    throw new HostError('主机返回了无效的大盘数据。');
-  }
-  return data as DashboardOverview;
-}
+const readOverview = async (path: string, signal: AbortSignal) => await readDashboard(path, signal) as DashboardOverview;
 
 const firstView: ActiveView = { status: 'running', bundle: '', grouping: 'none', filter: {}, paging: { of: '', page: 0, cursors: [undefined] } };
 

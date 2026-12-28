@@ -74,6 +74,7 @@ export function pageStub({ manage, checkNotFound = false }: { manage: Record<str
           : mode === 'interrupted'
             ? { status: 'blocked', interrupted: true, busy: { ...busy, kind: 'install', id: 'op-2', release: '0.3.0-rc.5' }, events: [] }
             : mode === 'running' ? { status: 'running', events: [{ step: 'claim', ev: 'start', t: '2026-12-16T10:00:00Z' }] }
+            : mode === 'expired' ? { status: 'expired', events: [] }
             : mode === 'committed' ? { status: 'committed', events: [{ step: 'commit', ev: 'committed', t: '2026-12-16T10:00:00Z' }] }
             : null };
         if (input.action === 'check') return { ok: true, check: { checks: [], versions: [{ version: '0.3.0-rc.6', source: { type: 'channel', channel: 'rc' } }], installed: '0.3.0-rc.5',
@@ -256,6 +257,25 @@ test('the progress strip follows a running operation and shows the busy and inte
   await dialog.getByRole('button', { name: '续跑' }).click();
   await expect.poll(() => page.evaluate(() => Reflect.get(window, 'nativeActions'))).toContainEqual(
     { action: 'resume-interrupted' });
+});
+
+test('an expired operation record is cleared with a note, and nothing asks about it again', async ({ page }) => {
+  const dialog = await openManagedWindow(page, installedManage);
+  const setMode = (value: string) => page.evaluate(next => (window as unknown as { setMode(value: string): void }).setMode(next), value);
+  const polls = () => page.evaluate(() => (Reflect.get(window, 'nativeActions') as { action: string }[]).filter(input => input.action === 'poll').length);
+  await setMode('running');
+  await dialog.getByRole('button', { name: '版本', exact: true }).click();
+  const upgrade = dialog.getByRole('region', { name: '版本' }).getByRole('button', { name: '升级' });
+  await upgrade.click();
+  await expect(dialog.getByText('主机操作进行中')).toBeVisible();
+  await expect(upgrade).toBeDisabled();
+  await setMode('expired');
+  await expect(dialog.getByText('上次操作记录已失效，已清除。')).toBeVisible();
+  await expect(dialog.getByText('主机操作进行中')).toHaveCount(0);
+  await expect(upgrade).toBeEnabled();
+  const asked = await polls();
+  await page.waitForTimeout(3000);
+  expect(await polls()).toBe(asked);
 });
 
 test('the host menu\'s 检查 opens the check window with status, logs, the firewall hint and the manage entry', async ({ page }) => {

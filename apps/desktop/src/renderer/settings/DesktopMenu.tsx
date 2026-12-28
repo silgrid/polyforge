@@ -48,9 +48,8 @@ export function desktopMenu(props: SettingsViewProps, nav: readonly SettingsNavG
         .map(row => ({ name: row.name, used: used.has(row.name), deactivated: row.status === 'deactivated' })) };
   };
   const builtin = props.cells?.some(cell => cell.id === 'default' && cell.identity === 'builtin');
-  const builtinState = props.workspaces?.cells.find(cell => cell.profile === 'default')?.builtin;
   const hubs = [
-    ...builtin ? [hub(builtinRowId, 'default', builtinName, ['starting', 'stopped', 'failed', 'disabled'].includes(builtinState ?? ''))] : [],
+    ...builtin ? [hub(builtinRowId, 'default', builtinName, false)] : [],
     ...(props.cells ?? []).filter(cell => !(cell.id === 'default' && cell.identity) && cell.identity !== 'placeholder')
       .map(cell => hub(cell.id, cell.id, cell.name ?? cell.id, Boolean(cell.state && cell.state !== 'serving'))),
   ];

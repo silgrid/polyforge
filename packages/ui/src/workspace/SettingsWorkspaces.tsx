@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { BindingResult, BuiltinState, CellRef, InitResult, ProjectCandidates, Workspace, WorkspaceBinding, WorkspaceDeregistered, WorkspaceIndex } from '@polyforge/contract';
+import type { BindingResult, CellRef, InitResult, ProjectCandidates, Workspace, WorkspaceBinding, WorkspaceDeregistered, WorkspaceIndex } from '@polyforge/contract';
 import { errorText } from '@polyforge/contract';
 import { aihubName, cellLabel, connectionLost, useReadAgain } from '@polyforge/ui/kit/browser';
 import { InitResults } from './WorkspaceAdd.tsx';
@@ -32,10 +32,6 @@ const writable = (cell: CellRef) => cell.state === 'serving' || cell.state === '
 /** pf's unset placeholder never; the host's built-in AIHub first. */
 const bindable = (cells: readonly CellRef[]) => cells.filter(cell => writable(cell) && !cell.placeholder)
   .sort((a, b) => Number(Boolean(b.builtin)) - Number(Boolean(a.builtin)));
-const builtinDownText: Partial<Record<BuiltinState, string>> = {
-  stopped: '内置 AIHub 已停止，启动后可选它的项目。', disabled: '内置 AIHub 未启用，启动后可选它的项目。',
-  starting: '内置 AIHub 正在启动，就绪后可选它的项目。', failed: '内置 AIHub 出现故障，暂不能选它的项目。',
-};
 /** Must agree with the host's rule (workspaces.ts validName). */
 const nameProblem = (value: string) => !value ? '请填写名称。' : value.length > 64 ? '名称最多 64 个字符。'
   : /\p{Cc}/u.test(value) ? '名称不能包含控制字符。' : undefined;
@@ -124,8 +120,7 @@ function WorkspaceProjects({ props, index, workspace, navigate }: {
   props: WorkspacesPageProps; index: WorkspaceIndex; workspace: Workspace; navigate: Navigate;
 }) {
   const cells = bindable(index.cells);
-  const down = cells.flatMap(cell => cell.builtin && builtinDownText[cell.builtin] || []);
-  const open = cells.filter(cell => !(cell.builtin && builtinDownText[cell.builtin]) && !placeProblem(index, cell.profile));
+  const open = cells.filter(cell => !placeProblem(index, cell.profile));
   const read = useCandidates(open, props.onLoadProjects, index);
   const move = useMoveProject(props);
   const free = open.flatMap(({ profile }) => {
@@ -144,7 +139,7 @@ function WorkspaceProjects({ props, index, workspace, navigate }: {
       {mine.map(({ profile, project }) => <BoundProject key={`${profile}/${project}`} hub={cellLabel(index.cells, profile)} profile={profile} project={project}
         onMove={props.onBindWorkspace && !placeProblem(index, profile) ? move : undefined} />)}
     </ul></ScrollList> : <SettingRow label={<span className="pf-set-value">还没有项目</span>} />}
-    {[...new Set([...cells.flatMap(cell => placeProblem(index, cell.profile) || []), ...down,
+    {[...new Set([...cells.flatMap(cell => placeProblem(index, cell.profile) || []),
       ...unread.map(({ profile }) => `读不到 ${aihubName(index.cells, profile)} 的项目。`)])]
       .map(text => <SettingBlock key={text}><p className="pf-settings-muted" role="note">{text}</p></SettingBlock>)}
     {/* Its choice made, the project is a row above and the select starts over. */}

@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent, ReactNode, RefObject } from 'react';
 import { candidateHarnesses, effortLabel, errorText, harnessFacts, isCandidateHarness, sameModel } from '@polyforge/contract';
 import type { CatalogModel, Harness, HarnessPicks } from '@polyforge/contract';
-import { ConfirmDialog, ErrorDetail, toast } from './ui/index.ts';
+import { ConfirmDialog, ErrorDetail, useConfirmAction } from './ui/index.ts';
 import { InlineAdd, useInlineGroup } from './settings/inline.tsx';
 import { Button } from './settings/ui.tsx';
 import { ModelPicker } from './model-picker.tsx';
@@ -285,14 +285,12 @@ export function ChainField({ candidates, catalogs, editable, pending, onSave, em
 }) {
   const hintId = useId();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<{ message: string; key?: string }>();
+  const [error, setError] = useState<{ message: string; key: string }>();
   // The row to remove, by its key: a chain read again meanwhile puts no other model in its place.
-  const [removal, setRemoval] = useState<{ key: string; busy?: boolean; error?: string }>();
+  const removing = useConfirmAction<string>();
   const [draft, setDraft] = useState<{ key: string; harness: Harness }>();
   const [focusRequest, setFocusRequest] = useState<{ index: number; picker: 'model' | 'effort' }>();
   const listRef = useRef<HTMLOListElement>(null);
-  const removalShown = useRef(removal);
-  removalShown.current = removal;
   const active = Boolean(pending || busy);
   const label = (candidate: string) => chainText(candidate, catalogs);
   const { models, effortEnding } = connectionModels(catalogs);
@@ -303,7 +301,7 @@ export function ChainField({ candidates, catalogs, editable, pending, onSave, em
   useEffect(() => {
     setDraft(undefined);
     // A confirmation whose model left the chain closes for good.
-    setRemoval(current => current && rowKeys(candidates).includes(current.key) ? current : undefined);
+    if (removing.subject !== undefined && !rowKeys(candidates).includes(removing.subject)) removing.cancel();
   }, [candidates]);
   useEffect(() => {
     if (active || !focusRequest) return;
@@ -342,7 +340,7 @@ export function ChainField({ candidates, catalogs, editable, pending, onSave, em
     const candidate = candidates[index];
     if (candidate === undefined || next === candidate || active) return;
     const key = keys[index]!;
-    setRemoval(undefined);
+    removing.cancel();
     setDraft(current => current?.key === key ? undefined : current);
     setFocusRequest({ index, picker });
     const updated = candidates.map((item, at) => at === index ? next : item);
@@ -361,27 +359,19 @@ export function ChainField({ candidates, catalogs, editable, pending, onSave, em
     }
     setDraft({ key, harness });
   }
-  async function remove(key: string) {
-    const index = keys.indexOf(key), candidate = candidates[index];
-    if (candidate === undefined) return;
-    if (atLeastOne && candidates.length <= 1) return;
-    const last = candidates.length === 1;
-    setRemoval({ key, busy: true });
-    try {
-      await write(candidates.filter((_, at) => at !== index));
-      setRemoval(undefined);
-      onAnnounce?.(last ? lastRemovedText ?? `已删除 ${label(candidate)}` : `已删除 ${label(candidate)}`);
-    } catch (failure) {
-      const message = errorText(failure);
-      if (removalShown.current?.key === key) setRemoval({ key, error: message });
-      else toast(`删除 ${label(candidate)} 出错：${message}`, { tone: 'error' });
-    }
-  }
-  const shown = removal && candidates[keys.indexOf(removal.key)];
+  const shown = removing.subject === undefined ? undefined : candidates[keys.indexOf(removing.subject)];
   const last = candidates.length === 1;
+  function remove(candidate: string) {
+    if (atLeastOne && last) return;
+    const name = label(candidate);
+    void removing.confirm(async key => {
+      await write(candidates.filter((_, at) => at !== keys.indexOf(key)));
+      onAnnounce?.(last && lastRemovedText || `已删除 ${name}`);
+    }, { title: removeTitle, confirmLabel: '删除', result: '', failed: `删除 ${name} 出错` });
+  }
   return <>
     {candidates.length ? <CandidateList candidates={candidates} catalogs={catalogs} label={label} editable={editable}
-      pending={active} hintId={hintId} onMove={move} onRemove={index => { setError(undefined); setRemoval({ key: keys[index]! }); }}
+      pending={active} hintId={hintId} onMove={move} onRemove={index => { setError(undefined); removing.ask(keys[index]!); }}
       rowWords={rowWords} atLeastOne={atLeastOne} listRef={listRef}
       renderRow={(candidate, index, key) => <RowControls candidate={candidate} index={index} candidates={candidates} catalogs={catalogs}
         accept={accept} pending={active} draftHarness={draft?.key === key ? draft.harness : undefined} note={rowWords?.(index).note}
@@ -399,14 +389,13 @@ export function ChainField({ candidates, catalogs, editable, pending, onSave, em
         {onOpenConnections && <button type="button" className="pf-settings-jump" onClick={onOpenConnections}>去安装与登录 ›</button>}</p>)}
     {editable && candidates.length > 1 &&
       <p id={hintId} className="pf-settings-sr">拖动抓手或用上下方向键调整顺序，Home、End 移到首末位，自动保存。</p>}
-    {error && error.key === undefined && <ErrorDetail className="pf-settings-error" role="alert">{error.message}</ErrorDetail>}
     {!editable && readOnlyHelp}
-    {shown !== undefined && removal && <ConfirmDialog danger busy={removal.busy} confirmLabel="删除" title={removeTitle} message={<>
+    {shown !== undefined && <ConfirmDialog danger busy={removing.busy} confirmLabel="删除" title={removeTitle} message={<>
       <ul className="pf-settings-confirm-points">
         <li>{chainName(shown, catalogs).name}</li>
         <li>{removeNote ? removeNote(last) : '保存后此模型从链中移除。'}</li>
       </ul>
-      {removal.error && <ErrorDetail className="pf-settings-error" role="alert">{removal.error}</ErrorDetail>}
-    </>} onConfirm={() => void remove(removal.key)} onCancel={() => setRemoval(undefined)} />}
+      {removing.failure && <ErrorDetail className="pf-settings-error" role="alert">{removing.failure.message}</ErrorDetail>}
+    </>} onConfirm={() => remove(shown)} onCancel={removing.cancel} />}
   </>;
 }

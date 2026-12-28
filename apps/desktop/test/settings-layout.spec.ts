@@ -224,7 +224,7 @@ test('AIHub, users, Harness and workspace pages fit at 390 wide without sideways
       limit: 0, effectiveLimit: 8, workspaces: [] }, cell('team', 'https://team.example.test/')], canAddCells: true, canWriteCells: true },
     aihub: { view: { state: 'running' } },
     projects: hubs('usr_root'),
-    workspaces: { cells: [{ profile: 'default', state: 'serving', configHash: 'sha-d', builtin: 'running' },
+    workspaces: { cells: [{ profile: 'default', state: 'serving', configHash: 'sha-d', builtin: 'unknown' },
       { profile: 'team', state: 'serving', configHash: 'sha-t' }], candidates: { default: [{ name: 'alpha' }], team: [{ name: 'gamma' }] },
       list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['alpha'] }, { profile: 'team', projects: ['gamma'] }] }],
       unregistered: [{ path: '/fixture/legacy', profile: 'default', projects: ['docs'] }] },
