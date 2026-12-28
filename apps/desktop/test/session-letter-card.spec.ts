@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/quoted-message.ts, packages/ui/src/session/QuotedCard.tsx, packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/composer-state.ts, packages/ui/src/session/pending-send.ts, packages/ui/src/session/SendQueueList.tsx, packages/ui/src/session/TurnRail.tsx, packages/ui/src/session/session-view.css, packages/ui/src/messaging/agent-round.ts, packages/ui/src/messaging/taken-rounds.ts, packages/ui/src/messaging/AgentRounds.tsx, apps/desktop/src/renderer/session-chooser.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/App.tsx
+// carries: packages/ui/src/session/quoted-message.ts, packages/ui/src/session/QuotedCard.tsx, packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/ComposerMenus.tsx, packages/ui/src/kit/SafeSessionMarkdown.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/composer-state.ts, packages/ui/src/session/pending-send.ts, packages/ui/src/session/SendQueueList.tsx, packages/ui/src/session/TurnRail.tsx, packages/ui/src/session/session-view.css, packages/ui/src/messaging/agent-round.ts, packages/ui/src/messaging/taken-rounds.ts, packages/ui/src/messaging/AgentRounds.tsx, apps/desktop/src/renderer/session-chooser.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/App.tsx
 import { expect as quick, test } from '@playwright/test';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import type { AgentParty, AgentRoundLetter } from '@polyforge/contract';
@@ -344,4 +344,68 @@ test('chat messages a session drafts a reply to are a card, the wish the owner\'
   await expect(words(rows.nth(2))).toContainText('（这条消息带的图：图 1）');
   expect(await thread(view).innerText()).not.toMatch(leaks);
   expect(await thread(view).innerText()).not.toContain('只起草');
+});
+
+test('on a phone the card of a writer with a long name breaks its line, over the message box and in the history', async ({ page, request }) => {
+  const name = '把登录页的联调脚本换成新的测试密钥再跑一遍回归看看哪几条还会报错然后写一份说明发给大家确认';
+  const title = `来信 · 张三的「${name}」`;
+  await said(request, keyText.replaceAll('登录改造', name));
+  await open(page);
+  await page.setViewportSize({ width: 390, height: 780 });
+  const view = pane(page);
+  await mine(view).evaluate(node => node.querySelector<HTMLElement>('[title^="从此处编辑"]')!.click());
+  for (const place of [form(view), mine(view)]) {
+    await expect(card(place)).toHaveText(title);
+    const inside = await card(place).evaluate(list => {
+      const button = [...list.querySelectorAll('button')].at(-1)!.getBoundingClientRect(), frame = list.parentElement!.getBoundingClientRect();
+      return { over: Math.ceil(button.right - frame.right), lines: Math.round(button.height / 16) > 1 };
+    });
+    expect(inside.over).toBeLessThanOrEqual(0);
+    expect(inside.lines).toBe(true);
+  }
+});
+
+test('a letter withdrawn from the queue waits for a session again', async ({ page }) => {
+  await open(page);
+  const view = pane(page);
+  await box(view).fill('先跑一轮');
+  await send(view);
+  await expect(view.locator('.session-state')).toHaveText('运行中');
+  await openLetters(page);
+  await hand(page, '要不要保留旧字段', 'Pi 历史');
+  await view.getByRole('button', { name: '排队', exact: true }).click();
+  await expect(queue(view).locator('.session-send-text')).toHaveText(fieldTitle);
+  await expect(state(page, '要不要保留旧字段')).toHaveText('已交给「Pi 历史」');
+  await queue(view).getByRole('button', { name: '撤销', exact: true }).click();
+  await expect(queue(view)).toHaveCount(0);
+  await expect(state(page, '要不要保留旧字段')).toHaveText('待处理');
+});
+
+test('a file named in a letter in the history is no link to this host\'s, one named in a reply is', async ({ page, request }) => {
+  const named = '看 `src/app.ts` 和 [说明](docs/user-guide.md)';
+  await said(request, fieldText.replace('要不要保留旧字段', named));
+  await post(request, '/__fixture/emit', { id: 'seed-pi', history: { role: 'assistant', content: [{ type: 'text', text: named }] } });
+  await open(page);
+  const view = pane(page);
+  await expect(thread(view).locator('[data-role="assistant"]').last().locator('.session-file-link')).toHaveCount(2);
+  await card(mine(view)).getByRole('button').click();
+  await expect(words(mine(view))).toContainText('看 src/app.ts 和 说明');
+  await expect(words(mine(view)).locator('.session-file-link')).toHaveCount(0);
+});
+
+test('with a letter over the message box a slash opens no commands: they would go as plain words', async ({ page }) => {
+  await open(page);
+  await openLetters(page);
+  await hand(page, '要不要保留旧字段', 'Pi 历史');
+  const view = pane(page), commands = page.locator('.composer-menu[data-menu="slash"]'), files = page.locator('.composer-menu[data-menu="at"]');
+  await box(view).pressSequentially('/');
+  await expect(box(view)).toHaveValue('/');
+  await expect(commands).toHaveCount(0);
+  await box(view).fill('');
+  await box(view).pressSequentially('@');
+  await expect(files).toBeVisible();
+  await box(view).fill('');
+  await card(view).getByRole('button', { name: '移除来信', exact: true }).click();
+  await box(view).pressSequentially('/');
+  await expect(commands).toBeVisible();
 });

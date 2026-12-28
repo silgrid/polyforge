@@ -472,6 +472,7 @@ export async function checkMentionSearch(page: Page, request: APIRequestContext,
   for (const word of ['#640', 'polyforge#640', '#640的票管家']) await found(word, ['#640 的票管家'], []);
   for (const word of ['#652', 'polyforge#652', '#652的票管家']) await found(word, [], ['#652 的票管家']);
   await found('票管家', ['#640 的票管家'], ['#652 的票管家']);
+  await expect.poll(() => asked.at(-1)?.q, slow).toBe('#');
   const before = asked.length;
   await message.fill('');
   await message.fill('@部署');

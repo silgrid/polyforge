@@ -29,6 +29,7 @@ type Options = {
   input: RefObject<HTMLTextAreaElement | null>;
   enabled: boolean;
   canCreate: boolean;
+  slashes: boolean;
   phone: boolean;
   run: (name: BuiltinCommand['name']) => void;
   mention?: (session: SessionMention) => void;
@@ -42,7 +43,7 @@ function write(box: HTMLTextAreaElement, start: number, end: number, text: strin
   box.setSelectionRange(start + caret, start + caret);
 }
 
-export function useComposerMenus({ transport, connectionKey, sessionId, draft, input, enabled, canCreate, phone, run, mention }: Options) {
+export function useComposerMenus({ transport, connectionKey, sessionId, draft, input, enabled, canCreate, slashes, phone, run, mention }: Options) {
   const [caret, setCaret] = useState<{ text: string; at: number }>();
   const [commands, setCommands] = useState<Loaded<SessionCommands>>(nothing);
   const [index, setIndex] = useState<Loaded<{ entries: FileEntry[]; files: number; truncated: boolean }>>(nothing);
@@ -52,7 +53,7 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
   const pageRows = phone ? 5 : 8;
   const popup = useRef<HTMLDivElement>(null);
 
-  const slash = enabled ? slashQuery(draft) : null;
+  const slash = enabled && slashes ? slashQuery(draft) : null;
   const at = enabled && slash === null && caret?.text === draft ? extractAtQuery(draft.slice(0, caret.at)) : null;
   const token = slash !== null ? `/${slash}` : at ? `@${at.start}:${at.quoted ? 'q' : 'p'}:${at.query}` : undefined;
   const open = token !== undefined && token !== dismissed;

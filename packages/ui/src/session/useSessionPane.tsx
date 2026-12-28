@@ -354,8 +354,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     }
     const draft = outbox.draft(entry.requestId) ?? draftOf(entry);
     outbox.remove(id, entry.requestId);
+    if (letter || !recall) letterOut(draft.letter, letter);
     if (recall) {
-      if (letter) letterOut(draft.letter, letter);
       updateComposer(current => restoreDraft(current, draft, entry.state === 'unknown' || Boolean(entry.went)));
       input.current?.focus({ preventScroll: true });
     }
@@ -540,7 +540,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const composerOpen = !record && !unavailable && (!session.archived || status.running);
   const composerForm = useRef<HTMLFormElement>(null);
   const menus = useComposerMenus({ transport, connectionKey: key, sessionId: id, draft, input, enabled: composerOpen && !session.archived,
-    canCreate: Boolean(onNewSession), phone, run: runCommand,
+    canCreate: Boolean(onNewSession), slashes: !letter, phone, run: runCommand,
     ...(!workflow && !onAnswer && { mention: (session: SessionMention) =>
       updateComposer(current => ({ ...current, mentions: addMention(current.mentions, session) })) }) });
   const latestActions = useRef({ editFrom, cancelEdit, onFork });

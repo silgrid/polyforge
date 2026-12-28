@@ -1737,6 +1737,8 @@
 
 .session-view .session-references .session-quoted-title {
   display: block;
+  flex: 0 1 auto;
+  min-width: 0;
   width: auto;
   height: auto;
   min-height: 24px;
