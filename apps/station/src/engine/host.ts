@@ -54,16 +54,14 @@ export interface EngineHost {
   readonly dataDir: string;
   /** Call once. The default Cell's failure rejects with EngineRefusal; a named Cell's only isolates that Cell. */
   start(): Promise<void>;
-  /** Settles once the run ended: a shutdown, the default Cell stopping, a dead socket. */
+  /** Settles with the exit code when the start fails or a shutdown is over. */
   readonly done: Promise<number>;
   /** Stops every Cell, then the socket. Idempotent: later callers wait for the first. */
   shutdown(cause: string): Promise<void>;
 }
 
 /** Throws EngineRefusal. Nothing listens and no Cell runs before start(). */
-export async function createEngine(launch: EngineLaunch, opts: EngineOptions, services?: StationServices): Promise<EngineHost> {
+export async function createEngine(launch: EngineLaunch, opts: EngineOptions, services: StationServices): Promise<EngineHost> {
   const { assembleStation } = await import('./station.ts');
-  if (services) return assembleStation(launch, opts, services);
-  const { headless } = await import('../headless.ts');
-  return assembleStation(launch, opts, headless(launch, opts));
+  return assembleStation(launch, opts, services);
 }

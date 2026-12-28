@@ -366,7 +366,6 @@ async function mock(page: Page, options: {
     }
     if (pathname === '/api/web-auth') return send({ enabled: true, authenticated: true });
     if (pathname === '/api/inbox') return send(inbox);
-    if (pathname === '/api/polyforge/run') return send({ run: { wi: searchParams.get('wi'), executor: '你', local: true, overrides: {} } });
     if (pathname === '/api/polyforge/runs/wi_286') return send({run:{wi:'wi_286',lane:{project:'polyforge',header:runHeader},step:'review',round:1,
       status: options.ownerAsk ? 'needs_owner' : 'active', ...(options.ownerAsk ? { awaiting: 'owner' } : {})},
       ledger:[

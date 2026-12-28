@@ -29,9 +29,6 @@ export interface WorkSource extends WorkReads {
   tasks(at: ReadAt): Promise<unknown>;
   task(at: ReadAt, id: string): Promise<unknown>;
   notes(at: ReadAt, ref: string): Promise<unknown>;
-  lane(at: ReadAt, name: string): Promise<unknown>;
-  runView(item: { id: string; slug: string; project: string; goal?: string; bundle?: string }, profile: string,
-    snapshot?: Data, lane?: Data): unknown;
   override(at: ReadAt, input: ReturnType<typeof overrideInput>): Promise<unknown>;
   create(at: ReadAt, input: CreateInput): Promise<unknown>;
   prep(at: ReadAt, input: PrepInput): Promise<unknown>;
@@ -39,7 +36,7 @@ export interface WorkSource extends WorkReads {
 }
 
 export type WorkInput = { verify: Verify } & (
-  | { kind: 'work-items' | 'tasks' | 'cards' | 'watch' | 'run' | 'override' | 'transcript'; query: URLSearchParams; id?: string }
+  | { kind: 'work-items' | 'tasks' | 'cards' | 'watch' | 'override' | 'transcript'; query: URLSearchParams; id?: string }
   | { kind: 'work-items' | 'override' | 'prep'; body: Data }
 );
 
@@ -821,35 +818,36 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     return failed(readFailure(cell.profile, '读取执行步骤', 'watch', cell, readTimeout, result, '可读的执行快照（work_item、known 与 execution）'));
   }
 
-  /** `signal`: the end of the request that started the read. */
-  const opsReads = new Map<string, { at: number; read: Promise<Run>; signal: AbortSignal | undefined }>();
-
   /**
-   * Dropped once settled, so no request gets a job list read before it arrived. The read carries the end of the request
-   * that started it: when that request ended while the read waited for a slot, a request still waiting reads again.
+   * One read of a key at a time, shared for `jobsShareMs`. Dropped once settled, so no request gets a list read before
+   * it arrived. The read carries the end of the request that started it: when that request ended while the read waited
+   * for a slot, a request still waiting reads again.
    */
-  async function opsStatusOf(cell: Cell): Promise<Run> {
-    const mine = reading.getStore();
-    for (;;) {
-      const now = performance.now();
-      let entry = opsReads.get(cell.profile);
-      if (!entry || now - entry.at >= jobsShareMs) {
-        const started = { at: now, read: source.status(at(cell)), signal: mine };
-        const drop = () => { if (opsReads.get(cell.profile) === started) opsReads.delete(cell.profile); };
-        started.read.then(drop, drop);
-        opsReads.set(cell.profile, entry = started);
+  function shared<T>() {
+    const reads = new Map<string, { at: number; read: Promise<T>; signal: AbortSignal | undefined }>();
+    return async (key: string, read: () => Promise<T>): Promise<T> => {
+      const mine = reading.getStore();
+      for (;;) {
+        const now = performance.now();
+        let entry = reads.get(key);
+        if (!entry || now - entry.at >= jobsShareMs) {
+          const started = { at: now, read: read(), signal: mine };
+          const drop = () => { if (reads.get(key) === started) reads.delete(key); };
+          started.read.then(drop, drop);
+          reads.set(key, entry = started);
+        }
+        try { return await entry.read; }
+        catch (error) {
+          if (mine?.aborted || entry.signal === mine || !entry.signal?.aborted) throw error;
+        }
       }
-      try {
-        return await entry.read;
-      } catch (error) {
-        if (mine?.aborted || entry.signal === mine || !entry.signal?.aborted) throw error;
-      }
-    }
+    };
   }
+  const sharedStatus = shared<Run>(), sharedCards = shared<Data>();
 
   /** Only the jobs of its projects in scope. */
   async function daemonJobs(cell: Cell, verify: Verify) {
-    const result = await opsStatusOf(cell);
+    const result = await sharedStatus(cell.profile, () => source.status(at(cell)));
     verify();
     const failure = () => readFailure(cell.profile, '读取运行状态', 'ops status', cell, readTimeout, result, '运行队列（queue 与 jobs）');
     const ops = decoded(result);
@@ -1050,27 +1048,6 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     return { cards: [...out.filter(card => card.group !== 'queue'), ...queue], failures: [...failures.values()], ...(truncated.length ? { truncated } : {}) };
   }
 
-  /** Shared within jobsShareMs, so a panel and the top bar do not read twice. */
-  const cardsReads = new Map<string, { at: number; read: Promise<Data>; signal: AbortSignal | undefined }>();
-  async function cardsShared(selected: Pair[], verify: Verify): Promise<Data> {
-    const key = distinctPairs(selected).map(pair => `${pair.profile}\n${pair.project}\n${pair.cwd}`).sort().join('|');
-    const mine = reading.getStore();
-    for (;;) {
-      const now = performance.now();
-      let entry = cardsReads.get(key);
-      if (!entry || now - entry.at >= jobsShareMs) {
-        const started = { at: now, read: cards(selected, verify), signal: mine };
-        const drop = () => { if (cardsReads.get(key) === started) cardsReads.delete(key); };
-        started.read.then(drop, drop);
-        cardsReads.set(key, entry = started);
-      }
-      try { return await entry.read; }
-      catch (error) {
-        if (mine?.aborted || entry.signal === mine || !entry.signal?.aborted) throw error;
-      }
-    }
-  }
-
   /**
    * The latest by creation first. `nextCursor` is absent once every list is read to its end. A list whose read failed
    * is named in `unavailable` and left out of the pages after; when every read failed there is no page.
@@ -1205,20 +1182,6 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     return { transcript: page };
   }
 
-  /** A lane that does not read leaves the capsule's declared steps; a host without the execution answers 404. */
-  async function runRead(cell: Cell, wi: string, verify: Verify) {
-    const { item, unavailable, foreign } = await findWork(cell, wi, verify);
-    if (foreign) throw failure(403, workOutOfScope);
-    if (!item) throw failure(unavailable ? 503 : 404, unavailable ? workUnavailable : workMissing);
-    const snapshot = decoded(await watch(cell, wi));
-    const lane = item.bundle_name;
-    const show = lane ? decoded(await source.lane(at(cell), lane)) : undefined;
-    verify();
-    const view = source.runView({ id: item.id, slug: item.slug, project: item.project, goal: item.goal || undefined, bundle: lane }, cell.profile, snapshot, show);
-    if (!view) throw failure(404, '本机没有此工单的运行记录。');
-    return { run: view };
-  }
-
   /** A conflict or an out-of-range value is refused before any pf call. */
   function transcriptSelection(query: URLSearchParams): TranscriptSelection {
     const step = query.get('step');
@@ -1315,9 +1278,9 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
 
   async function read({ kind, id, query, verify }: Extract<WorkInput, { query: URLSearchParams }>) {
     verify();
-    const single = id || kind === 'watch' || kind === 'run' || kind === 'override' || kind === 'transcript';
+    const single = id || kind === 'watch' || kind === 'override' || kind === 'transcript';
     const allowed = kind === 'transcript' ? ['workspace', 'profile', 'wi', 'step', 'round', 'spawn', 'after', 'limit']
-      : kind === 'watch' || kind === 'run' || kind === 'override' ? ['workspace', 'profile', 'wi']
+      : kind === 'watch' || kind === 'override' ? ['workspace', 'profile', 'wi']
       : id ? ['workspace', 'profile'] : kind === 'work-items' ? ['workspace', 'profile', 'project', 'status', 'cursor']
         : ['workspace', 'profile', 'project'];
     for (const key of query.keys()) {
@@ -1345,7 +1308,6 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
       if (kind === 'transcript') return transcript(cell, wi!, selection, verify);
       if (kind === 'override') return dispatchView(cell, wi!, verify);
       if (kind === 'watch') return watchRead(cell, wi!, verify);
-      if (kind === 'run') return runRead(cell, wi!, verify);
       if (kind === 'tasks') {
         const result = await source.task(at(cell), id!);
         verify();
@@ -1398,7 +1360,8 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     if (!selected.length) throw failure(403, project === null ? cellOutOfScope : pairOutOfScope);
     const cells = cellsOf(selected);
     if (kind === 'cards') {
-      const body = await cardsShared(selected, verify);
+      const key = distinctPairs(selected).map(pair => `${pair.profile}\n${pair.project}\n${pair.cwd}`).sort().join('|');
+      const body = await sharedCards(key, () => cards(selected, verify));
       verify();
       return body;
     }

@@ -47,15 +47,14 @@ export function butlerPages(services: StationServices, state: string, handbook: 
     return item && withUsage(item);
   }
   type Mapped = Pick<ReturnType<typeof row>, 'pair'>;
-  async function view({ pair }: Mapped, wanted?: string) {
+  function view({ pair }: Mapped, questions: ReturnType<typeof services.mailbox.ownerInbox>, wanted?: string) {
     const item = { cell: pair.profile, project: pair.project, cwd: pair.workspace };
-    const pending = await services.mailbox.for(owner, { hub: item.cell, project: item.project }).inbox('owner', { unread: true });
     const unread = services.hubs.get(item.cell)?.projects.unread.get(item.project);
     return { ...item,
       ...(unread && { unread: { reason: unread.reason, ...(unread.file && { file: unread.file }), ...unread.problems } }),
       ended: endedRows(item.cell, item.project, wanted),
       ...(wanted !== undefined && { ticket: ticketView(item.cell, item.project, wanted) }),
-      pending: pending.filter(m => m.hub === item.cell && m.project === item.project).map(m => ({ ...m, title: m.text, slug: m.ref?.wi, step: m.ref?.step, options: m.options ?? [] })) };
+      pending: questions.filter(m => m.hub === item.cell && m.project === item.project).map(m => ({ ...m, title: m.text, slug: m.ref?.wi, step: m.ref?.step, options: m.options ?? [] })) };
   }
   async function book(driver: ReturnType<typeof row>) {
     const [ticketMemory, parts] = await Promise.all([
@@ -70,8 +69,9 @@ export function butlerPages(services: StationServices, state: string, handbook: 
   return {
     'GET /api/butler': async call => {
       const wanted = call.url.searchParams.get('wi') ?? undefined;
-      const rows = await Promise.all([...services.hubs.values()].flatMap(({ projects }) =>
-        [...new Map<string, Mapped>([...projects.rows, ...projects.unread]).values()].map(item => view(item, wanted))));
+      const questions = services.mailbox.ownerInbox({ unread: true });
+      const rows = [...services.hubs.values()].flatMap(({ projects }) =>
+        [...new Map<string, Mapped>([...projects.rows, ...projects.unread]).values()].map(item => view(item, questions, wanted)));
       call.verify();
       json(call.res, 200, { handoverThreshold: services.threshold(), rows });
     },
@@ -108,7 +108,7 @@ export function butlerPages(services: StationServices, state: string, handbook: 
       const ticket = services.hubs.get(profile)?.projects.rowFor(project, wi);
       if (!ticket) throw new HttpError(404, '这张票在本机没有票管家。');
       await ticket.restart();
-      return { row: await view(driver, wi) };
+      return { row: view(driver, services.mailbox.ownerInbox({ unread: true }), wi) };
     }),
   };
 }

@@ -12,7 +12,6 @@ export * from './call-context.ts';
 export * from './host-facts.ts';
 export * from './op.ts';
 export { renderTranscript } from './transcript.ts';
-export { runView } from './run-view.ts';
 export * from './butler/index.ts';
 export { progressMark, stuckNote, stuckQuestion, StuckReasonPrefix } from './butler/stuck.ts';
 export { butlerPf, maxHandbookBytes, readTicketHandbook, ticketHandbookType } from './butler.ts';

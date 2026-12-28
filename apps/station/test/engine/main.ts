@@ -1,10 +1,11 @@
-// The station's dev entry: `node --conditions=source apps/station/src/main.ts <engine flags>`. It never forks: the
-// engine host judges the socket's listener by pid.
+// An engine without pages: `node --conditions=source apps/station/test/engine/main.ts <engine flags>`. It never forks:
+// the engine host judges the socket's listener by pid.
 
 import { homedir } from 'node:os';
-import { ENGINE_EXIT, EngineRefusal, createEngine } from './engine/host.ts';
-import { EngineUsageError, parseEngineArgs, type EngineLaunch } from './engine/launch.ts';
+import { ENGINE_EXIT, EngineRefusal, createEngine } from '../../src/engine/host.ts';
+import { EngineUsageError, parseEngineArgs, type EngineLaunch } from '../../src/engine/launch.ts';
 import { errorText } from '@polyforge/kernel';
+import { headless } from './headless.ts';
 
 export interface MainIO {
   env: Readonly<Record<string, string | undefined>>;
@@ -49,7 +50,8 @@ export async function main(argv: readonly string[], io: MainIO): Promise<number>
   }
   let host;
   try {
-    host = await createEngine(launch, { env: io.env, home: io.home, cwd: io.cwd, log });
+    const opts = { env: io.env, home: io.home, cwd: io.cwd, log };
+    host = await createEngine(launch, opts, headless(launch, opts));
   } catch (err) {
     if (err instanceof EngineRefusal) {
       log(`pf daemon: refusing to start: ${err.message}`);

@@ -8,6 +8,7 @@ import test from 'node:test';
 import { formatLane } from '@polyforge/workflow';
 import { recordingHub } from '../../../../test/ts/hub.mts';
 import { createEngine, parseEngineArgs } from '../../src/engine/index.ts';
+import { headless } from './headless.ts';
 
 test('a replan releases only its claim and a fresh claim keeps the original decision', async t => {
   const root = await mkdtemp(join(tmpdir(), 'draft-'));
@@ -44,7 +45,8 @@ test('a replan releases only its claim and a fresh claim keeps the original deci
   const launch = parseEngineArgs(['--config', config, '--server', hub.url, '--api-key', 'fixture', '--socket', join(root, 'station.sock'),
     '--machine-id', 'fixture', '--data-dir', join(root, 'data'), '--workflows-dir', factory, '--git-remote-base', root, '--heartbeat-every', '0',
     '--pi-bin', '/nonexistent/pi']);
-  const start = () => createEngine(launch, { cwd: root, home: root, env, log() {} });
+  const opts = { cwd: root, home: root, env, log() {} };
+  const start = () => createEngine(launch, opts, headless(launch, opts));
   let engine = await start();
   t.after(async () => { await engine.shutdown('test'); await rm(root, { recursive: true, force: true }); });
   await engine.start();

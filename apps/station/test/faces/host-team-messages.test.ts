@@ -134,7 +134,7 @@ async function fixture(t: TestContext, options: { unreadable?: boolean; pairs?: 
   const pairs = (options.pairs ?? defaultPairs)(a, b);
   const { scope, state } = stubScope(options.unreadable ? undefined : pairs, [a, b]);
   const draftsSent: string[] = [];
-  const served = await serveRoute(t, signedIn(teamPages(station.pf, scope, { drafts: { sent: draft => { draftsSent.push(draft); },
+  const served = await serveRoute(t, signedIn(teamPages(station.pf, scope, { connection: () => undefined, drafts: { sent: draft => { draftsSent.push(draft); },
     find: draft => ({ draft_ready: { profile: 'fixture-cell', conversation: id, state: 'written' as const, text: '好的' },
       draft_stopped: { profile: 'fixture-cell', conversation: id, state: 'done' as const } })[draft] } })));
   const allCalls = async () => station.seen.filter(entry => entry.includes('|') && entry.split('|')[1]!.split(' ')[1]!.startsWith('/aihub/'))

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { createEngine, parseEngineArgs } from '../../src/engine/index.ts';
+import { headless } from './headless.ts';
 import { writeProjectSettings } from '../../../../test/fixtures/project-settings.ts';
 import { recordingHub } from '../../../../test/ts/hub.mts';
 
@@ -30,7 +31,8 @@ test('the schedule files ready on a declared lane under one key; a butler files 
   const launch = parseEngineArgs(['--config', config, '--server', hub.url, '--api-key', 'fixture', '--socket', join(root, 'station.sock'),
     '--machine-id', 'm-here', '--data-dir', join(root, 'data'), '--workflows-dir', join(import.meta.dirname, '../../../../workflows'), '--heartbeat-every', '0']);
   const logs: string[] = [];
-  const engine = await createEngine(launch, { cwd: root, home: root, env: { HOME: root, PATH: process.env.PATH }, log: line => logs.push(line) });
+  const opts = { cwd: root, home: root, env: { HOME: root, PATH: process.env.PATH }, log: (line: string) => logs.push(line) };
+  const engine = await createEngine(launch, opts, headless(launch, opts));
   t.after(async () => { await engine.shutdown('test'); await rm(root, { recursive: true, force: true }); });
   await engine.start();
   assert.deepEqual(writes, [{ project: 'demo', goal: 'batch', bundle_name: 'integrate', status: 'ready', source: 'butler', idempotency_key: 'butler:integrate:head' }]);

@@ -6,9 +6,9 @@ import type { PageBindings } from './page.ts';
 
 export const pageRows = OPS.filter(row => row.face !== 'socket').sort((a, b) => a.path.indexOf('{') - b.path.indexOf('{'));
 
-export function selectPage(face: 'http' | 'preview', method: string, path: string, native: boolean, reveal = false, rows = pageRows) {
+export function selectPage(face: 'http' | 'preview', method: string, path: string, native: boolean, reveal = false) {
   let known = false;
-  for (const operation of rows) {
+  for (const operation of pageRows) {
     if (operation.face !== face || (operation.variant === 'reveal') !== reveal) continue;
     if (operation.variant === (native ? 'standard' : 'native')) continue;
     let params;
@@ -25,11 +25,11 @@ export function pageKey(operation: Operation): `${string} /${string}` {
   return `${operation.method} ${operation.path}` as `${string} /${string}`;
 }
 
-export function mountedPages(http: PageBindings, preview: PageBindings, upgrade: (...args: never[]) => void, rows = pageRows) {
-  const operations = rows.filter(row => row.method === 'UPGRADE' && upgrade);
+export function mountedPages(http: PageBindings, preview: PageBindings, upgrade: (...args: never[]) => void) {
+  const operations = pageRows.filter(row => row.method === 'UPGRADE' && upgrade);
   for (const [face, bindings] of [['http', http], ['preview', preview]] as const) {
     for (const key of Object.keys(bindings)) {
-      const matches = rows.filter(row => row.face === face && pageKey(row) === key);
+      const matches = pageRows.filter(row => row.face === face && pageKey(row) === key);
       if (!matches.length) throw new Error(`Undeclared ${face} binding: ${key}`);
       operations.push(...matches);
     }

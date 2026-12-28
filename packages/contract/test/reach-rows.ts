@@ -177,7 +177,6 @@ const http = [
     'GET /api/polyforge/cards',
     'GET /api/polyforge/runs/{wi}',
     'GET /api/polyforge/watch',
-    'GET /api/polyforge/run',
     'POST /api/polyforge/prep',
     'GET|POST /api/polyforge/override',
     'GET /api/polyforge/transcript',
