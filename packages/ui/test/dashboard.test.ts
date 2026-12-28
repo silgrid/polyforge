@@ -142,6 +142,7 @@ test('the host paths carry only the parameters given, the cursor as it came', { 
     '/api/dashboard/active?profile=team&status=running&project=polyforge&bundle=develop&lens=mine&cursor=c%2F2%2B%3D');
   assert.equal(new URL(dashboardPaths.active('team', 'ready', 'ops', { cursor: 'c/2+=' }), 'http://x').searchParams.get('cursor'), 'c/2+=');
   assert.equal(dashboardPaths.machines('team'), '/api/dashboard/machines?profile=team');
+  assert.equal(dashboardPaths.agents('team'), '/api/dashboard/agents?profile=team');
 });
 
 const sources = (dir: URL) => readdirSync(dir).filter(name => /\.tsx?$/.test(name));

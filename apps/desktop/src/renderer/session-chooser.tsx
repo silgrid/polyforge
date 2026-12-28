@@ -2,6 +2,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import { errorText, harnessLabel, type Session, type Workspace } from '@polyforge/contract';
 import { askForDraft, letterLeft, takingWords, type ChatAsk, type TakenRound } from '@polyforge/ui/messaging';
 import { relativeTime, useNow } from '@polyforge/ui/kit/browser';
+import type { AgentContact } from '@polyforge/ui/workitem/dashboard';
 import { Dialog, toast, useClosed } from '@polyforge/ui/kit/components';
 import { firstUsable } from '@polyforge/ui/models';
 import { readQuoted } from '@polyforge/ui/session/model';
@@ -70,6 +71,11 @@ export function useRoundTaking(state: Desktop): { take: (taken: TakenRound, anch
   return { take: open, popover: asked && <RoundTaking key={asked.value.round.lastId} state={state} anchor={asked.anchor} taken={asked.value} onClose={() => close(asked.anchor)} /> };
 }
 
+export function useAgentWriting(state: Desktop): { write: (to: AgentContact, anchor: HTMLElement) => void; popover: ReactNode } {
+  const { asked, open, close } = useAsked<AgentContact>(state);
+  return { write: open, popover: asked && <AgentWriting key={asked.value.address} state={state} anchor={asked.anchor} to={asked.value} onClose={() => close(asked.anchor)} /> };
+}
+
 export function useChatAsking(state: Desktop): { ask: (ask: ChatAsk) => void; popover: ReactNode } {
   const { asked, open, close } = useAsked<ChatAsk>(state);
   return { ask: ask => open(ask, ask.anchor),
@@ -117,15 +123,27 @@ function ChatAsking({ state, ask: { anchor, asked, onMore, onStarted }, onClose 
     notes={busy ? <p role="status">正在交给会话…</p> : error && <p role="alert">{error}</p>} />;
 }
 
-function RoundTaking({ state, anchor, taken, onClose }: { state: Desktop; anchor: HTMLElement; taken: TakenRound; onClose: () => void }) {
-  const { profile } = taken.round;
-  const letter = { letter: takingWords(taken), letterCount: taken.letters.length };
-  const chosen = useChosenSession(state, onClose);
+function useBoundChoices(state: Desktop, onClose: () => void, profile: string | undefined, unbound: string) {
   const { workspaces, props } = useChoices(state, onClose, row => profile === undefined || row.bindings.some(binding => binding.profile === profile));
   const paths = new Set(workspaces.map(row => row.path));
   const rows = state.pickable.map(state.placed).filter(row => !row.deletedWorkspace && (profile === undefined || paths.has(row.workspace ?? '')));
-  return <SessionPickPopover {...props} anchor={anchor} title="用哪个会话处理？" count={taken.letters.length} rows={rows} disabled={!chosen.canCreate}
-    empty={unreadWorkspaces(state) ?? (workspaces.length || profile === undefined ? '还没有会话，可以新建一个。' : `没有工作空间绑定 AIHub「${profile}」的项目，回不了这封信。`)}
+  return { ...props, rows, empty: unreadWorkspaces(state) ??
+    (workspaces.length || profile === undefined ? '还没有会话，可以新建一个。' : `没有工作空间绑定 AIHub「${profile}」的项目，${unbound}。`) };
+}
+
+function AgentWriting({ state, anchor, to, onClose }: { state: Desktop; anchor: HTMLElement; to: AgentContact; onClose: () => void }) {
+  const chosen = useChosenSession(state, onClose);
+  const { rows, ...props } = useBoundChoices(state, onClose, to.profile, '写不了信');
+  const letter = { mentions: [to] };
+  return <SessionPickPopover {...props} anchor={anchor} title="用哪个会话写信？" rows={rows.filter(row => to.address !== `agent:${row.id}@aihub`)}
+    disabled={!chosen.canCreate} onOpen={(row, wish) => chosen.open(row, wish.trim(), letter)} onCreate={(path, wish) => chosen.create(path, wish.trim(), undefined, letter)} />;
+}
+
+function RoundTaking({ state, anchor, taken, onClose }: { state: Desktop; anchor: HTMLElement; taken: TakenRound; onClose: () => void }) {
+  const letter = { letter: takingWords(taken), letterCount: taken.letters.length };
+  const chosen = useChosenSession(state, onClose);
+  const props = useBoundChoices(state, onClose, taken.round.profile, '回不了这封信');
+  return <SessionPickPopover {...props} anchor={anchor} title="用哪个会话处理？" count={taken.letters.length} disabled={!chosen.canCreate}
     onOpen={(row, wish) => {
       const before = state.composers?.sessions.get(row.id)?.letter;
       if (before) letterLeft(row.id, readQuoted(before)!.signal!);

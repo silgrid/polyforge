@@ -21,9 +21,9 @@ const maxFileTabSessions = 16;
 const maxFileTabBytes = 32 * 1024;
 const maxFileTabPath = 4_096;
 
-export type DashboardTab = 'overview' | 'active' | 'pools' | 'projects' | 'models';
+export type DashboardTab = 'overview' | 'active' | 'pools' | 'agents' | 'projects' | 'models';
 export const isDashboardTab = (value: unknown): value is DashboardTab =>
-  value === 'overview' || value === 'active' || value === 'pools' || value === 'projects' || value === 'models';
+  value === 'overview' || value === 'active' || value === 'pools' || value === 'agents' || value === 'projects' || value === 'models';
 export const isDashboardLens = (value: unknown): value is DashboardLens => value === 'ops' || value === 'mine';
 
 export type SidePanelChoice = 'jobs' | 'messages' | 'files' | 'shell' | 'debug' | 'closed';

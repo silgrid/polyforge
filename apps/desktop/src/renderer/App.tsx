@@ -49,7 +49,7 @@ import { hostUpdateHttp } from './host-update-http.ts';
 import { HostUpdateDot, NativeHostUpdate } from './NativeHostUpdateCard.tsx';
 import { readableTitle, removedWorkspaceLabel, sendQueue } from '@polyforge/ui/session/model';
 import { useDesktop, deskTools, phoneTools, panelLabels, panelIcons, workspaceTags } from './useDesktop.tsx';
-import { useChatAsking, useRoundTaking } from './session-chooser.tsx';
+import { useAgentWriting, useChatAsking, useRoundTaking } from './session-chooser.tsx';
 import { useTicketChat } from './ticket-chat.tsx';
 import { Icon } from './pages/ShellIcon.tsx';
 const pageState = (what: string) => (_props: unknown, failed: boolean) => <LoadState className="lazy-load-state" what={what} failed={failed} />;
@@ -171,6 +171,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   });
   const ticketChat = useTicketChat(state);
   const roundTaking = useRoundTaking(state);
+  const agentWriting = useAgentWriting(state);
   const chatAsking = useChatAsking(state);
   const renderStep: RenderStep = (session, goTo) => connection
     ? <SessionPanel transport={transport} connection={connection} sessionId={session} record label="步骤记录" showLocation={false} ticketInputs goTo={goTo} />
@@ -342,7 +343,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
         {aihubOpen && <div className="shell-center-page">
           <DashboardView key={connection?.key} blocked={dataBlocked} connectionAction={dataConnectionAction}
             cells={workspaceIndex?.cells} cellsError={workspaceIndex ? undefined : workspaceState?.error} openSettings={openSettings}
-            onOpenWorkItem={openWorkItem}
+            onOpenWorkItem={openWorkItem} onWrite={agentWriting.write}
             saved={clientState} save={patch => clientStore.update(patch)} />
         </div>}
       </div>
@@ -441,6 +442,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     </Dialog>}
     {ticketChat.dialog}
     {roundTaking.popover}
+    {agentWriting.popover}
     {chatAsking.popover}
     {dialog === 'preview' && connection && <PreviewDialog key={connection.key} sessionTitle={sessionTitle} onClose={() => setDialog(undefined)} />}
     {dialog === 'workspace-add' && connection && (() => {

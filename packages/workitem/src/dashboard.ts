@@ -1,5 +1,5 @@
 import { object as record, validWorkItem, type Service } from '@polyforge/contract';
-import type { api } from '@polyforge/contract/host';
+import type { api, DashboardAgents } from '@polyforge/contract/host';
 import { hubRows, count, projectOf, whoamiOf, type DefaultHub } from '@polyforge/hub/host';
 import type {
   AttentionReason, AttentionRow, DashboardActive, DashboardGap, DashboardIssue, DashboardItem, DashboardLens, DashboardLive, DashboardLiveJob,
@@ -21,10 +21,13 @@ export interface DashboardSource extends WorkReads {
   machines(at: ReadAt): Promise<unknown>;
   users(at: ReadAt): Promise<unknown>;
   live(at: ReadAt, input: { project: string; mine: string; machine: string }): Promise<api.FleetLive | PfRefusal>;
+  agents(at: ReadAt): Promise<Agents | PfRefusal>;
 }
 
+type Agents = { agents: api.AgentEntry[]; more: boolean };
+
 type DashboardInput = {
-  part: 'overview' | 'active' | 'item' | 'progress' | 'project' | 'machines' | 'live';
+  part: 'overview' | 'active' | 'item' | 'progress' | 'project' | 'machines' | 'live' | 'agents';
   query: URLSearchParams;
   verify: Verify;
 };
@@ -68,6 +71,7 @@ const text = {
   projectUnavailable: '无法读取此项目。',
   watchUnavailable: '无法读取工单运行状态。',
   machinesUnavailable: '无法读取机器列表。',
+  agentsUnavailable: '无法读取此 AIHub 的 Agent 名单。',
   machine: '机器 ID 无效。',
 } as const;
 
@@ -164,7 +168,7 @@ function gapOf(failures: readonly ReadFailure[]): DashboardGap {
   return { unavailable: `无法读取${parts.join('、')}。`, ...failureReport(failures, '大盘有部分内容读取失败：', 'dashboard') };
 }
 
-function issueOf(failures: readonly ReadFailure[], whole: boolean): DashboardIssue | undefined {
+function issueOf(failures: readonly ReadFailure[], whole: boolean, unreadable: string = text.unreadable): DashboardIssue | undefined {
   if (!failures.length) return;
   const rejected = failures.find(failure => /^[A-Z]+-401$/.test(failure.refusal?.code ?? ''));
   if (!rejected && !whole) return;
@@ -173,7 +177,7 @@ function issueOf(failures: readonly ReadFailure[], whole: boolean): DashboardIss
   const code = named?.refusal?.code;
   return {
     reason: rejected ? 'keyRejected' : 'unavailable',
-    error: rejected ? text.keyRejected : `${text.unreadable}${reason ? `（${reason.replace(/。$/, '')}）` : ''}`,
+    error: rejected ? text.keyRejected : `${unreadable}${reason ? `（${reason.replace(/。$/, '')}）` : ''}`,
     ...(code ? { code } : {}), ...(detail ? { detail } : {}),
   };
 }
@@ -263,6 +267,14 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
     const doc = result instanceof PfRefusal ? undefined : record(result);
     return Array.isArray(doc?.machines) ? { value: doc }
       : { failure: readFailure('机器列表', '读取机器列表', 'machines list', at(profile), readTimeoutMs, result, '机器列表（machines）') };
+  });
+
+  const agentsRead = (profile: string) => shared(['agents list', profile], keptMs, async (): Promise<Read<Agents>> => {
+    const result = await source.agents(at(profile));
+    if (result instanceof PfRefusal) {
+      return { failure: readFailure('Agent 名单', '读取 Agent 名单', 'agents list', at(profile), readTimeoutMs, result, 'Agent 名单（agents）') };
+    }
+    return { value: { agents: [...new Map(result.agents.map(agent => [agent.address, agent])).values()], more: result.more } };
   });
 
   const userNamesRead = (profile: string) => shared(['users list', profile], keptMs, async (): Promise<Read<Map<string, string>>> => {
@@ -562,9 +574,19 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
     return { ...base, asOf: live.as_of, admin: live.admin_view === true, staleAfter: count(live.stale_after_seconds) ?? 0, ...liveOf(live) };
   }
 
+  async function agents({ profile, issue }: Target, verify: Verify): Promise<DashboardAgents> {
+    const base = { profile, readAt: new Date(now()).toISOString(), agents: [] };
+    if (issue) return { ...base, issue };
+    const [who, read] = await Promise.all([whoamiRead(profile), agentsRead(profile)]);
+    verify();
+    if (read.failure) return { ...base, issue: issueOf([read.failure], true, text.agentsUnavailable) };
+    return { ...base, ...(who.value && { me: who.value.id }), agents: read.value.agents, ...(read.value.more && { capped: true }),
+      ...gapOf(who.failure ? [who.failure] : []) };
+  }
+
   return async (_, { part, query, verify }) => {
     const allowed = { overview: ['profile', 'project', 'lens'], active: ['profile', 'status', 'project', 'bundle', 'lens', 'cursor'], item: ['profile', 'wi'],
-      progress: ['profile', 'wi'], project: ['profile', 'project'], machines: ['profile'], live: ['profile', 'project', 'lens', 'machine'] }[part]!;
+      progress: ['profile', 'wi'], project: ['profile', 'project'], machines: ['profile'], live: ['profile', 'project', 'lens', 'machine'], agents: ['profile'] }[part]!;
     const q = params(query, allowed);
     if (!isProfile(q.profile)) throw failure(400, text.profile);
     if (q.project !== undefined && !isProject(q.project)) throw failure(400, text.project);
@@ -588,6 +610,7 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
     else if (part === 'project') body = await project(found, q.project!, verify);
     else if (part === 'machines') body = await machines(found, verify);
     else if (part === 'live') body = await liveView(found, { project: q.project ?? '', lens, machine: q.machine ?? '' }, verify);
+    else if (part === 'agents') body = await agents(found, verify);
     else body = await overview(found, q.project ?? '', lens, verify);
     verify();
     return body;

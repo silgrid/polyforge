@@ -1,4 +1,4 @@
-import { mentionMark } from '@polyforge/contract';
+import { agentName, agentPlace, butlerName, mentionMark } from '@polyforge/contract';
 import type { AihubAgents, LocalAgent } from '@polyforge/contract/host';
 
 export type SessionMention = { address: string; profile?: string; name: string; place: string };
@@ -6,7 +6,6 @@ export type MentionRow = SessionMention & { projects: string[]; at?: number; wor
 
 const autoName = 40;
 const oneLine = (name: string) => name.replace(/\s+/g, ' ').trim();
-const butlerName = (workItem: string) => `#${workItem.slice(workItem.lastIndexOf('#') + 1)} 的票管家`;
 
 export function localMentions(agents: readonly LocalAgent[], self: string): MentionRow[] {
   return agents.filter(agent => agent.session !== self).map(agent => ({
@@ -20,8 +19,7 @@ export function localMentions(agents: readonly LocalAgent[], self: string): Ment
 export function aihubMentions({ agents, me, profile }: AihubAgents): MentionRow[] {
   return agents.map(agent => ({
     address: `${agent.address}@aihub`, ...(profile && { profile }),
-    name: agent.work_item ? butlerName(agent.work_item) : oneLine(agent.name ?? '') || '未命名会话',
-    place: agent.user_id === me ? `我的 ${agent.machine_name}` : `${agent.user_name} · ${agent.machine_name}`,
+    name: agentName(agent), place: agentPlace(agent, me),
     projects: agent.projects ?? [], at: Date.parse(agent.last_active_at), ...(agent.work_item && { workItem: agent.work_item }),
   }));
 }

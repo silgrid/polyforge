@@ -3,6 +3,7 @@ import type {
   AttentionRow, DashboardActive, DashboardGap, DashboardIssue, DashboardLive, DashboardMachines, DashboardOverview, DashboardProject, DashboardStatus, Row,
   RowLive,
 } from '@polyforge/contract';
+import type { DashboardAgents } from '@polyforge/contract/host';
 
 export const me = { id: 'usr_lin', displayName: '林', kind: 'human' as const };
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -64,6 +65,26 @@ export function stepRows(at: number): Row[] {
   ];
 }
 
+type Agent = DashboardAgents['agents'][number];
+const agentRow = (address: string, name: string, minutes: number, projects: string[], [user_id, user_name, machine_name]: readonly [string, string, string],
+  extra: Partial<Agent> = {}): Agent => ({ address, name, projects, user_id, user_name, machine_id: `m-${machine_name}`, machine_name,
+  harness: 'claude', model: 'claude-opus-5-5', last_active_at: minutesAgo(minutes), ...extra });
+const dev = ['usr_lin', '林', 'dev-1'] as const, wang = ['usr_wang', '王', 'wang-mac'] as const, zhou = ['usr_zhou', '周', 'zhou-box'] as const;
+const ticket = (work_item: string) => ({ work_item, harness: '', model: '' });
+const topics = ['登录页改版', '订单导出超时', '接口文档补齐', '发布前回归', '图表颜色统一', '慢查询排查'];
+
+/** 28 rows, 27 of them of the last 24 hours or a running ticket's butler, 4 of the last hour. */
+export const agentRows = (): Agent[] => [
+  agentRow('agent:seed-claude', 'Claude 历史', 5, ['polyforge'], dev),
+  agentRow('butler:wi_w12', '', 20, ['web'], wang, ticket('web#12')),
+  agentRow('agent:lin-2', '帮我看看昨晚的构建为什么红了', 30, ['polyforge', 'web'], dev, { harness: 'pi', model: 'glm-5.3' }),
+  agentRow('agent:wang-1', '', 50, ['web'], wang),
+  ...Array.from({ length: 22 }, (_, index) => agentRow(`agent:more-${index}`, `${topics[index % topics.length]} ${index + 1}`, 70 + index * 40,
+    [index % 3 ? 'sandbox' : 'web'], index % 2 ? zhou : wang, index % 4 ? {} : { harness: 'pi', model: 'glm-5.3' })),
+  agentRow('butler:wi_286', '', 2 * 24 * 60, ['polyforge'], dev, ticket('polyforge#286')),
+  agentRow('agent:old', '两天前的会话', 2 * 24 * 60 + 5, ['sandbox'], ['usr_lin', '林', 'old-box']),
+];
+
 export type DashState = {
   admin: boolean;
   projectScope?: string;
@@ -71,10 +92,12 @@ export type DashState = {
   gap?: DashboardGap;
   noProjects?: boolean;
   rows: Record<DashboardStatus, Row[]>;
+  agents: DashboardAgents['agents'];
+  agentsCapped?: true;
 };
 
 export function dashState(options: Partial<DashState> = {}): DashState {
-  return { admin: true, rows: { running: running(), paused: full('paused', 3, 700), parked: full('parked', 6, 420), ready: queued() }, ...options };
+  return { admin: true, rows: { running: running(), paused: full('paused', 3, 700), parked: full('parked', 6, 420), ready: queued() }, agents: agentRows(), ...options };
 }
 
 const projectRows = (state: DashState): DashboardProject[] => [
@@ -189,6 +212,8 @@ export async function routeDashboard(page: Page, state: DashState) {
       case '/api/dashboard': return send(overview(state, url));
       case '/api/dashboard/active': return send(active(state, url));
       case '/api/dashboard/machines': return send(machinesOf(state, url));
+      case '/api/dashboard/agents': return send({ profile: url.searchParams.get('profile')!, readAt: new Date().toISOString(), me: me.id,
+        agents: state.agents, ...(state.agentsCapped && { capped: true }) } satisfies DashboardAgents);
       case '/api/dashboard/live': return send(liveOfState(state, url));
       case '/api/dashboard/item': {
         const row = all.find(item => item.id === url.searchParams.get('wi'));

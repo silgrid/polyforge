@@ -3,8 +3,8 @@ import { harnessFacts, isCandidateHarness, workflowLabel } from '@polyforge/cont
 import { formatDuration } from '../../kit/format.ts';
 
 export const dashboardTabs = [
-  { id: 'overview', label: '运行态势' }, { id: 'active', label: '执行' }, { id: 'pools', label: '执行池' }, { id: 'projects', label: '项目' },
-  { id: 'models', label: '模型与 harness' },
+  { id: 'overview', label: '运行态势' }, { id: 'active', label: '执行' }, { id: 'pools', label: '执行池' }, { id: 'agents', label: 'Agent' },
+  { id: 'projects', label: '项目' }, { id: 'models', label: '模型与 harness' },
 ] as const;
 export const phoneTabs: readonly { id: (typeof dashboardTabs)[number]['id']; label: string }[] =
   [{ id: 'overview', label: '运行态势' }, { id: 'active', label: '我的工单' }];

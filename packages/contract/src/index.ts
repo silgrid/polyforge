@@ -1,5 +1,6 @@
 export * from './agent-address.ts';
 export * from './agent-index.ts';
+export * from './agent-name.ts';
 export * from './agy.ts';
 export * from './aihub.ts';
 export * from './candidate.ts';

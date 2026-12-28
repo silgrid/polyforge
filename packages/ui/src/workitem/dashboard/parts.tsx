@@ -55,6 +55,17 @@ export function Loading({ what }: { what: string }) {
   return <p className="dash-loading" role="status">正在读取{what}…</p>;
 }
 
+export function Metric({ label, value, caption, to, tone }: {
+  label: string; value: string; caption?: ReactNode; to?: () => void; tone?: 'amber' | 'red';
+}) {
+  return <section className="dash-metric" aria-label={label}>
+    <h3>{label}</h3>
+    {to ? <button type="button" className="dash-metric-value" data-tone={tone} title="在「执行」中查看" onClick={to}>{value}</button>
+      : <strong className="dash-metric-value" data-tone={tone}>{value}</strong>}
+    {caption && <p className="dash-metric-caption">{caption}</p>}
+  </section>;
+}
+
 export function Tag({ tone = 'neutral', children }: { tone?: 'neutral' | 'amber' | 'red' | 'blue' | 'green'; children: ReactNode }) {
   return <span className="dash-tag" data-tone={tone}>{children}</span>;
 }

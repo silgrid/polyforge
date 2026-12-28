@@ -10,7 +10,7 @@ const lowScreen = 320;
 
 export function SessionPickPopover({ anchor, title, count, more, rows, empty, describe, workspaces, disabled, notes, onOpen, onCreate, onAddWorkspace, onClose }: {
   anchor: HTMLElement; title: string;
-  count: number; more?: () => void;
+  count?: number; more?: () => void;
   rows: Session[];
   empty: string;
   describe: (row: Session) => string;
@@ -83,6 +83,7 @@ export function SessionPickPopover({ anchor, title, count, more, rows, empty, de
 
   const choice = (key: string, name: string, note: string, run: () => void, tip = name) => <button key={key} type="button" data-choice className="shell-button" title={tip}
     onClick={run}><strong>{name}</strong><small>{note}</small></button>;
+  const asks = count === undefined ? '想说什么' : '想怎么处理';
   const { live } = pickerRows(rows, term, describe);
   const start = () => { if (workspaces?.length === 1) onCreate(workspaces[0]!.path, wish); else setStarting(true); };
   return <div ref={popup} popover="auto" role="dialog" aria-label={title} tabIndex={-1} className="session-pick" onKeyDown={onKeyDown}
@@ -92,8 +93,8 @@ export function SessionPickPopover({ anchor, title, count, more, rows, empty, de
       <div className="session-pick-rows">{workspaces?.length ? workspaces.map(item => choice(item.path, item.name, item.projects, () => onCreate(item.path, wish), item.path))
         : <><p>这台主机还没有工作空间，添加后才能在工作空间里新建会话。</p>{choice('add', '去设置添加工作空间', '', onAddWorkspace)}</>}</div>
     </> : <>
-      <div className="session-pick-head"><span>带上 {count} 条消息</span>{more && <button type="button" className="shell-button" onClick={more}>再选几条</button>}</div>
-      <input aria-label="想怎么处理" placeholder="想怎么处理（可以不填）" value={wish} onChange={event => setWish(event.target.value)} />
+      {count !== undefined && <div className="session-pick-head"><span>带上 {count} 条消息</span>{more && <button type="button" className="shell-button" onClick={more}>再选几条</button>}</div>}
+      <input aria-label={asks} placeholder={`${asks}（可以不填）`} value={wish} onChange={event => setWish(event.target.value)} />
       <h3>{title}</h3>
       {rows.length >= searchedFrom && <input type="search" aria-label="搜索会话" placeholder="搜索会话" value={term} onChange={event => setTerm(event.target.value)} />}
       <div className="session-pick-rows" data-many={live.length > 2 || undefined}>

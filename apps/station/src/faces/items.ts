@@ -17,6 +17,8 @@ import { watchOnce, watchTranscript } from '@polyforge/execution';
 import { HttpError, readJson, verifyRefusal, writeError } from '../http.ts';
 import { page, type PageBindings, type PageHandler } from './page.ts';
 
+const agentPages = 5;
+
 export function memorySource(pf: Pf): MemorySource {
   const options = (signal?: AbortSignal) => ({ signal, timeoutMs: 5000 });
   return {
@@ -55,6 +57,16 @@ export function items(pf: Pf, cwd: string, scope: WorkspaceScope, builtin: (() =
     live: (at, input) => call('fleet live', at, async ctx => (await fleetLive(ctx, input)).live),
     machines: at => call('machines list', at, async ctx => jsonOf(await machinesList(ctx))),
     users: at => call('users list', at, async ctx => jsonOf(await usersList(ctx))),
+    agents: at => call('agents list', at, async ({ hub }) => {
+      const agents: api.AgentEntry[] = [];
+      let after = '', pages = 0;
+      do {
+        const answer = await hub.listAgents({ limit: '200', ...(after && { after }) });
+        agents.push(...answer.agents ?? []);
+        after = answer.next_cursor ?? '';
+      } while (after && ++pages < agentPages);
+      return { agents, more: Boolean(after) };
+    }),
   } });
   const source: WorkSource = {
     ...reads,
@@ -98,6 +110,7 @@ export function items(pf: Pf, cwd: string, scope: WorkspaceScope, builtin: (() =
     'GET /api/dashboard/project': dashboard('project'),
     'GET /api/dashboard/machines': dashboard('machines'),
     'GET /api/dashboard/live': dashboard('live'),
+    'GET /api/dashboard/agents': dashboard('agents'),
     'GET /api/memory': memory,
     'GET /api/memory/{id}': memory,
     'GET /api/polyforge/work-items': read('work-items'),

@@ -4,7 +4,7 @@ import { statusLabel, stepLabel } from '../labels.tsx';
 import { countText, later, laterLine, machineLabel, reasonLabels, sinceText, stepText } from './model.ts';
 import type { ActiveTag, Later } from './model.ts';
 import { formatDuration } from '../../kit/format.ts';
-import { ItemName, SettingsJump, Tag } from './parts.tsx';
+import { ItemName, Metric, SettingsJump, Tag } from './parts.tsx';
 import { NoProjects } from './ProjectsPage.tsx';
 
 type Props = {
@@ -15,17 +15,6 @@ type Props = {
   onActive: (status: DashboardStatus, tag?: ActiveTag) => void;
   onItem: (row: Row) => void;
 };
-
-function Metric({ label, value, caption, to, tone }: {
-  label: string; value: string; caption?: ReactNode; to?: () => void; tone?: 'amber' | 'red';
-}) {
-  return <section className="dash-metric" aria-label={label}>
-    <h3>{label}</h3>
-    {to ? <button type="button" className="dash-metric-value" data-tone={tone} title="在「执行」中查看" onClick={to}>{value}</button>
-      : <strong className="dash-metric-value" data-tone={tone}>{value}</strong>}
-    {caption && <p className="dash-metric-caption">{caption}</p>}
-  </section>;
-}
 
 function LaterLine({ entries }: { entries: readonly (readonly [string, Later])[] }) {
   const line = laterLine(entries);

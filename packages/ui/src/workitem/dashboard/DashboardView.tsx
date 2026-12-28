@@ -9,6 +9,8 @@ import { FailureReason } from '@polyforge/ui/kit/components';
 import type { SettingsPage, SettingsTarget } from '@polyforge/ui/kit/state';
 import { Button, EmptyState, ErrorDetail } from '@polyforge/ui/kit/components';
 import { ActivePage } from './ActivePage.tsx';
+import { AgentsPage } from './AgentsPage.tsx';
+import type { AgentContact, AgentsView } from './AgentsPage.tsx';
 import type { ActiveView } from './ActivePage.tsx';
 import { dashboardTabs, isDashboardStatus, lensHints, lensLabels, phoneTabs, shownLens, timeText } from './model.ts';
 import type { ActiveTag } from './model.ts';
@@ -27,6 +29,7 @@ type Props = {
   cells?: readonly CellRef[]; cellsError?: string;
   openSettings: (page: SettingsPage, target?: SettingsTarget) => void;
   onOpenWorkItem?: (wi: string) => void;
+  onWrite: (to: AgentContact, anchor: HTMLElement) => void;
   saved: Pick<ClientState, 'dashboardAihub' | 'dashboardTab' | 'dashboardLens'>;
   save: (patch: Partial<Pick<ClientState, 'dashboardAihub' | 'dashboardTab' | 'dashboardLens'>>) => void;
 };
@@ -41,7 +44,7 @@ const readOverview = async (path: string, signal: AbortSignal) => await readDash
 
 const firstView: ActiveView = { status: 'running', bundle: '', grouping: 'none', filter: {}, paging: { of: '', page: 0, cursors: [undefined] } };
 
-export function DashboardView({ blocked, connectionAction, cells, cellsError, openSettings, onOpenWorkItem, saved, save }: Props) {
+export function DashboardView({ blocked, connectionAction, cells, cellsError, openSettings, onOpenWorkItem, onWrite, saved, save }: Props) {
   const hubs = useMemo(() => (cells ?? []).filter(cell => !cell.placeholder), [cells]);
   const hub = hubs.find(cell => cell.profile === saved.dashboardAihub)
     ?? hubs.find(cell => !cellProblem(cell, aihubName(cells, cell.profile))) ?? hubs[0];
@@ -67,6 +70,7 @@ export function DashboardView({ blocked, connectionAction, cells, cellsError, op
   }, [profile, answer, project]);
   const projectNames = [...new Set([...(names.profile === profile ? names.list : []), ...(project ? [project] : [])])];
   const [view, setView] = useState<ActiveView>(firstView);
+  const [agentsView, setAgentsView] = useState<AgentsView>({ all: false, grouping: 'machine', paging: { of: '', page: 0 } });
   const [selected, setSelected] = useState<Row>();
   const [projectShown, setProjectShown] = useState<string>();
   const [bundles, setBundles] = useState<{ profile?: string; list: string[] }>({ list: [] });
@@ -130,6 +134,8 @@ export function DashboardView({ blocked, connectionAction, cells, cellsError, op
       selected={selected} onSelect={setSelected} bundles={bundles.profile === profile ? bundles.list : []} onRows={onRows}
       projectOf={name => overview.projects?.find(row => row.name === name)} onOpenWorkItem={onOpenWorkItem} token={token} />
       : tab === 'pools' ? <PoolsPage profile={profile} onMachine={machine => showActive('running', { kind: 'machine', machine })} token={token} />
+        : tab === 'agents' ? hub?.builtin ? <EmptyState>内置 AIHub 只有这台主机在用，不登记会话。</EmptyState>
+          : <AgentsPage profile={profile} project={project} now={now} token={token} view={agentsView} onView={setAgentsView} onWrite={onWrite} />
         : tab === 'models' ? <ModelsPage profile={profile} lens={lens} project={project} onModel={showModel} token={token} />
         : <ProjectsPage profile={profile} aihub={name} overview={overview} selected={projectShown ?? (project || undefined)} onSelect={setProjectShown}
           onItem={openItem} token={token} />);
@@ -173,9 +179,9 @@ export function DashboardView({ blocked, connectionAction, cells, cellsError, op
               onChange={event => { setProject(event.target.value); setSelected(undefined); setProjectShown(undefined); }}>
               <option value="">全部项目</option>{projectNames.map(item => <option key={item} value={item}>{item}</option>)}
             </select>}
-            <div className="dash-lens" role="group" aria-label="视角">{(['ops', 'mine'] as const).map(id =>
+            {tab !== 'agents' && <div className="dash-lens" role="group" aria-label="视角">{(['ops', 'mine'] as const).map(id =>
               <button key={id} type="button" aria-pressed={lens === id} aria-description={lensHints[id]} title={lensHints[id]}
-                onClick={() => chooseLens(id)}>{lensLabels[id]}</button>)}</div>
+                onClick={() => chooseLens(id)}>{lensLabels[id]}</button>)}</div>}
             {answer?.me && <span className="dash-me">以 {answer.me.displayName} 身份（{answer.me.admin ? '管理员' : '成员'}）
               {answer.me.projectScope && <> · 此密钥仅限项目 {answer.me.projectScope}</>}</span>}
             {answer && <span className="dash-read">更新于 {timeText(answer.readAt)}</span>}
