@@ -1,4 +1,4 @@
-// carries: packages/ui/src/kit/session-time.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/session/connection/index.ts
+// carries: packages/ui/src/kit/session-time.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/session/connection/index.ts, packages/ui/src/kit/browser/host-connection.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Connection } from '@polyforge/contract';

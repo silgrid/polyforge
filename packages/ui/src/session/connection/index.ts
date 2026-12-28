@@ -1,16 +1,11 @@
-// The page's one connection to one host: its session list, the watches and terminals on the page's event stream, and
-// the topic subscriptions.
-import { hostBackgroundFrame, hostBackgroundLost } from '@polyforge/ui/kit/requests';
-import { connectionLink, type ConnectionLink } from '@polyforge/ui/kit/browser';
+// The page's sessions on the host it is connected to: the list, each view's watch, and what the user does in them.
+import { forwards, HostConnection, hostSwitched } from '@polyforge/ui/kit/browser';
+import type { ChannelListener, ConnectedHost, Forward, PageStream } from '@polyforge/ui/kit/browser';
 import { noteWorkstation, type WorkstationDebug } from '@polyforge/ui/kit/requests';
-import { onHostNotice, PageStream, terminalEvent } from '@polyforge/ui/kit/browser';
-import type { ChannelListener } from '@polyforge/ui/kit/browser';
-import type { Cursor as TopicCursor, Message } from '@polyforge/events';
 import { effectiveClaude, errorText, harnessLabel, harnessUsable, HostRefused, HostUnavailable, HttpError, runtimeCapability, TimedOut, WriteRefused } from '@polyforge/contract';
-import type { Action, Answer, Config, Dialog, Event, EventPacket, Harness, HarnessInstallation, HarnessInstallations, ImageAttachment, Input, Output, Session, TerminalCommand } from '@polyforge/contract';
-import { agentEvent, jobDispatchChange, randomUuid, record } from '@polyforge/contract';
+import type { Action, Answer, Config, Dialog, Event, EventPacket, Harness, ImageAttachment, Input, Output, Session } from '@polyforge/contract';
+import { agentEvent, record } from '@polyforge/contract';
 import type { PageConnection } from '@polyforge/contract';
-
 
 /** As many as the host lets one stream watch (apps/station/src/event-stream.ts maxStreamWatches). */
 const maxWatches = 16;
@@ -23,36 +18,16 @@ type Watch = {
 /** Where a watch that ended stood, for the same token watching again with `resume`. */
 type Cursor = { id: string; epoch: string; seq: number; dialogs: Map<string, Dialog> };
 const maxCursors = 8;
-// The last delay repeats until a stream opens.
-const reopenDelays = [1_000, 2_000, 4_000, 8_000, 10_000];
-type TopicWatch = {
-  listeners: Set<() => void>;
-  since?: TopicCursor;
-  channel?: string;
-  retry?: ReturnType<typeof setTimeout>;
-};
 type Active = {
-  key: string;
+  host: ConnectedHost;
   api: PageConnection;
-  /** From connecting, then each harness request; Claude Code runs only by it. */
-  harnesses?: readonly HarnessInstallation[];
   sessions: Map<string, Session>;
   /** Workflow edit sessions this page opened; the session list leaves them out. */
   workflowSessions: Map<string, Session>;
   /** By token: one session may be shown in two places, each with a watch of its own. */
   watches: Map<string, Watch>;
-  /** Opened by the first watch or terminal (page-stream.ts). */
-  stream?: PageStream;
-  terminals: Map<string, PageStream>;
   sending: Set<string>;
   cursors: Map<string, Cursor>;
-  /** Down from a stream lost under its channels until a stream opens again. */
-  link: ConnectionLink;
-  streamDown: boolean;
-  reopenAttempt: number;
-  reopenTimer?: ReturnType<typeof setTimeout>;
-  /** For the 调试 panel's countdown. */
-  reopenDueAt?: number;
 };
 
 const denied = (error: unknown): error is HttpError => error instanceof HttpError && error.status >= 400 && error.status < 500;
@@ -62,91 +37,43 @@ function notRunning(error: unknown): boolean {
   return error instanceof HttpError && error.status === 409 && error.payload.code === 'not-running';
 }
 
-type Forward<A extends Action> = {
-  run(api: PageConnection, input: Input<A>, signal?: AbortSignal): Promise<Output<A>>;
-  /** Only for a session of this page (listed, or a workflow session it ensured) whose harness can run; archived is fine. */
-  session: boolean;
-  /**
-   * Whether an answer that comes after the page moved to another host is an error. Not for a write to a session: told
-   * that it failed, the user sends it again.
-   */
-  sameHost: boolean;
-};
-
-/** The actions that hand their input to the host as it is. */
-const forwards: { [A in Action]?: Forward<A> } = {
-  jobs: { session: false, sameHost: true, run: api => api.jobs() },
-  jobDispatch: { session: false, sameHost: true, run: (api, { wi, profile }) => api.jobDispatch(wi, profile) },
-  jobOverride: { session: false, sameHost: true,
-    run: async (api, { wi, profile, step, change }) => api.jobOverride(wi, profile, step, jobDispatchChange(change)) },
-  workspaces: { session: false, sameHost: true, run: (api, _input, signal) => api.workspaces(signal) },
-  registerWorkspace: { session: false, sameHost: true, run: (api, { path }) => api.registerWorkspace(path) },
-  deregisterWorkspace: { session: false, sameHost: true, run: (api, { path }) => api.deregisterWorkspace(path) },
-  renameWorkspace: { session: false, sameHost: true, run: (api, { path, name }) => api.renameWorkspace(path, name.trim()) },
-  setWorkspaceDisabled: { session: false, sameHost: true, run: (api, { path, disabled }) => api.setWorkspaceDisabled(path, disabled) },
-  initWorkspace: { session: false, sameHost: true, run: (api, { path, profile }) => api.initWorkspace(path, profile) },
-  workspaceProjects: { session: false, sameHost: true, run: (api, { profile }, signal) => api.workspaceProjects(profile, signal) },
-  bindWorkspace: { session: false, sameHost: true, run: (api, input) => api.bindWorkspace(input) },
-  browseWorkspace: { session: false, sameHost: true, run: (api, { path, hidden }, signal) => api.browseWorkspace(path, hidden, signal) },
-  createWorkspaceFolder: { session: false, sameHost: true, run: (api, { parent, name, hidden }) => api.createWorkspaceFolder(parent, name, hidden) },
-  renameWorkspaceFolder: { session: false, sameHost: true, run: (api, { path, name, hidden }) => api.renameWorkspaceFolder(path, name, hidden) },
-  deleteWorkspaceFolder: { session: false, sameHost: true, run: (api, { path }) => api.deleteWorkspaceFolder(path) },
-  // A Step session is in no list, and its history and background work are still read.
-  history: { session: false, sameHost: false, run: (api, { id, before, tail, from }) => api.history(id, before, tail, from) },
-  backgroundOutput: { session: false, sameHost: false, run: (api, { id, taskId, before }) => api.backgroundOutput(id, taskId, before) },
-  backgroundTranscript: { session: false, sameHost: false, run: (api, { id, taskId }) => api.backgroundTranscript(id, taskId) },
-  stopBackground: { session: true, sameHost: false, run: (api, { id, taskId }) => api.stopBackground(id, taskId) },
-  detachAgent: { session: true, sameHost: false, run: (api, { id, taskId }) => api.detachAgent(id, taskId) },
-  steerBackground: { session: true, sameHost: false, run: (api, { id, taskId, message }) => api.steerBackground(id, taskId, message.trim()) },
-  subagentWorktree: { session: true, sameHost: false, run: (api, { id, taskId }) => api.subagentWorktree(id, taskId) },
-  removeSubagentWorktree: { session: true, sameHost: false, run: (api, { id, taskId }) => api.removeSubagentWorktree(id, taskId) },
-};
-
 export class Workstation {
   private active?: Active;
-  private pending?: PageConnection;
+  private readonly connection: HostConnection;
+  private readonly emit: (packet: EventPacket) => void;
   // A lost HTTP response is not permission to submit the same dialog again.
   private readonly attemptedAnswers = new Set<string>();
   private readonly forking = new Set<string>();
-  private readonly topics = new Map<string, TopicWatch>();
 
-  readonly subscribeTopic = (topic: string, refresh: () => void) => {
-    let watch = this.topics.get(topic);
-    if (!watch) {
-      watch = { listeners: new Set() };
-      this.topics.set(topic, watch);
-      if (this.active?.stream) this.watchTopic(this.active.stream, topic, watch);
-      else if (this.active) this.stream(this.active);
-    }
-    const current = watch;
-    current.listeners.add(refresh);
-    return () => {
-      if (!current.listeners.delete(refresh) || current.listeners.size) return;
-      this.topics.delete(topic);
-      clearTimeout(current.retry);
-      if (current.channel) this.active?.stream?.close(current.channel);
-    };
-  };
-
-  private watchTopic(stream: PageStream, topic: string, watch: TopicWatch) {
-    clearTimeout(watch.retry);
-    const channel = watch.channel = randomUuid();
-    const lost = () => {
-      // A stream loss retries all channels through the connection bar, not one timer per view.
-      if (this.active?.stream !== stream || watch.channel !== channel || this.topics.get(topic) !== watch) return;
-      stream.close(channel);
-      watch.retry = setTimeout(() => {
-        if (this.active?.stream === stream) this.watchTopic(stream, topic, watch);
-      }, reopenDelays[0]);
-    };
-    void stream.open('watch', channel, { topics: [topic], since: watch.since }, {
-      lost,
-      event: value => {
-        const { epoch, seq } = value as Message;
-        watch.since = { epoch, seq };
-        for (const refresh of watch.listeners) refresh();
+  constructor(makeApi: (address: string) => PageConnection, emit: (packet: EventPacket) => void) {
+    this.emit = emit;
+    this.connection = new HostConnection(makeApi, {
+      opened: (host, list) => {
+        this.active = { host, api: host.api, sessions: new Map(list.sessions.map(session => [session.id, session])), workflowSessions: new Map(),
+          watches: new Map(), sending: new Set(), cursors: new Map() };
       },
-    }).catch(lost);
+      closed: () => { this.active = undefined; },
+      emit,
+    });
+    noteWorkstation(this);
+  }
+
+  /** For the 调试 panel (page-debug.ts). */
+  debug(): WorkstationDebug | undefined {
+    const host = this.connection.debug();
+    return host && { ...host, watches: [...this.active!.watches.values()].map(watch => ({ id: watch.id, ready: watch.ready, readyAt: watch.readyAt ?? null })) };
+  }
+
+  readonly subscribeTopic: HostConnection['subscribeTopic'] = (topic, refresh) => this.connection.subscribeTopic(topic, refresh);
+
+  close() { this.connection.close(); }
+
+  harnessInstallations(...args: Parameters<HostConnection['harnessInstallations']>) {
+    return this.connection.harnessInstallations(...args);
+  }
+
+  setHarnessRegistry(...args: Parameters<HostConnection['setHarnessRegistry']>) {
+    return this.connection.setHarnessRegistry(...args);
   }
 
   private answerKey(state: Active, watch: Watch, id: string) {
@@ -165,70 +92,6 @@ export class Workstation {
     return watch;
   }
 
-  /** For a request that outlived its connection. */
-  private switched(): Error {
-    return new Error('主机连接已切换。');
-  }
-
-  private readonly makeApi: (address: string) => PageConnection;
-  private readonly emit: (packet: EventPacket) => void;
-
-  constructor(makeApi: (address: string) => PageConnection, emit: (packet: EventPacket) => void) {
-    this.makeApi = makeApi;
-    this.emit = emit;
-    noteWorkstation(this);
-  }
-
-  /** For the 调试 panel (page-debug.ts). */
-  debug(): WorkstationDebug | undefined {
-    const state = this.active;
-    if (!state) return undefined;
-    return {
-      streamDown: state.streamDown, reopenAttempt: state.reopenAttempt, reopenDueAt: state.reopenDueAt ?? null, hasStream: Boolean(state.stream),
-      watches: [...state.watches.values()].map(watch => ({ id: watch.id, ready: watch.ready, readyAt: watch.readyAt ?? null })),
-      terminals: state.terminals.size,
-    };
-  }
-
-  close() {
-    const { active, pending } = this;
-    this.active = this.pending = undefined;
-    if (active) {
-      for (const watch of this.topics.values()) {
-        clearTimeout(watch.retry);
-        watch.channel = watch.since = undefined;
-      }
-      active.watches.clear();
-      active.terminals.clear();
-      clearTimeout(active.reopenTimer);
-      active.link.dispose();
-      active.stream?.end();
-      active.api.close();
-    }
-    pending?.close();
-  }
-
-  async harnessInstallations(key: string, signal: AbortSignal, harness?: Harness, action?: 'update') {
-    return this.harnessRead(key, signal, api => api.harnessInstallations(signal, harness, action));
-  }
-
-  async setHarnessRegistry(key: string, signal: AbortSignal, registry: string) {
-    return this.harnessRead(key, signal, api => api.setHarnessRegistry(signal, registry));
-  }
-
-  /** Its snapshot becomes the connection's. */
-  private async harnessRead(key: string, signal: AbortSignal, send: (api: PageConnection) => Promise<HarnessInstallations>) {
-    const state = this.active;
-    if (!state || state.key !== key) throw this.switched();
-    signal.throwIfAborted();
-    const result = await send(state.api);
-    signal.throwIfAborted();
-    if (this.active !== state) throw this.switched();
-    if (result.kind === 'expired') this.close();
-    else state.harnesses = result.harnesses;
-    return result;
-  }
-
   /** `signal` stops the workspace reads that take one. */
   async call<A extends Action>(action: A, input: Input<A>, signal?: AbortSignal): Promise<Output<A>> {
     try {
@@ -243,7 +106,7 @@ export class Workstation {
   }
 
   private current(key: unknown): Active {
-    if (!this.active || key !== this.active.key) throw this.switched();
+    if (!this.active || key !== this.active.host.key) throw hostSwitched();
     return this.active;
   }
 
@@ -255,19 +118,17 @@ export class Workstation {
       if (!session) throw new Error('会话不在当前主机的列表中。');
       this.requireHarness(state, session.harness);
     }
-    const result = await row.run(state.api, input, signal);
-    if (row.sameHost && this.active !== state) throw this.switched();
-    return result;
+    return this.connection.forward(state.host, row, input, signal);
   }
 
   private requireHarness(state: Active, harness: Session['harness']) {
-    const unsupported = runtimeCapability(harness, effectiveClaude('unknown', state.harnesses), state.harnesses);
+    const unsupported = runtimeCapability(harness, effectiveClaude('unknown', state.host.harnesses), state.host.harnesses);
     if (unsupported) throw new Error(unsupported);
   }
 
   private async perform(action: Action, input: Record<string, unknown>) {
     if (action === 'disconnect') return this.close();
-    if (action === 'connect') return this.connect(input);
+    if (action === 'connect') return this.connection.connect(input as Config);
     const state = this.current(input.key);
     if (action === 'jobDetail') {
       const detail = await state.api.jobDetail(input.wi as string, input.profile as string).catch(() => null);
@@ -286,35 +147,17 @@ export class Workstation {
       this.keepCursor(state, watch);
       return;
     }
-    if (action === 'terminalInput' || action === 'closeTerminal') {
-      const terminal = input.terminal as string;
-      const stream = state.terminals.get(terminal);
-      if (action === 'closeTerminal') {
-        const host = input.host as string | undefined;
-        if (stream) {
-          state.terminals.delete(terminal);
-          stream.close(terminal, host);
-        } else if (host) {
-          // Its stream dropped: a stream of this page names it, so the host stops it at once instead of after the
-          // grace.
-          this.stream(state).close(terminal, host);
-        }
-        return;
-      }
-      if (!stream) throw new Error('终端已关闭。');
-      const command = input as TerminalCommand;
-      return stream.command(terminal, command.type === 'input' ? { type: 'input', data: command.data }
-        : { type: 'resize', cols: command.cols, rows: command.rows });
-    }
+    if (action === 'terminalInput') return this.connection.terminalInput(state.host, input as Input<'terminalInput'>);
+    if (action === 'closeTerminal') return this.connection.closeTerminal(state.host, input as Input<'closeTerminal'>);
     if (action === 'openTerminal') {
-      // Without `id` it starts in the workspace root; with one, in that session's directory or its folder `path`.
-      const session = input.id === undefined ? undefined : state.sessions.get(input.id as string);
-      if (input.id !== undefined && !session) throw new Error('会话不在当前主机的列表中。');
-      return this.openTerminal(state, session, input);
+      const { id, terminal } = input as Input<'openTerminal'>;
+      if (id !== undefined && !state.sessions.has(id)) throw new Error('会话不在当前主机的列表中。');
+      if (state.watches.has(terminal)) throw new Error('终端标识无效或已被使用。');
+      return this.connection.openTerminal(state.host, input as Input<'openTerminal'>);
     }
     if (action === 'create') {
       const harness = input.harness as Harness;
-      const installation = state.harnesses?.find(row => row.id === harness);
+      const installation = state.host.harnesses?.find(row => row.id === harness);
       if (installation && !harnessUsable(installation)) {
         throw new Error(`${harnessLabel(installation.id)} 尚未就绪，请查看模型设置中的安装状态。`);
       }
@@ -325,13 +168,13 @@ export class Workstation {
     }
     if (action === 'butlerSession') {
       const session = await state.api.butlerSession(input.cell as string, input.project as string, input.wi as string);
-      if (this.active !== state) throw this.switched();
+      if (this.active !== state) throw hostSwitched();
       state.sessions.set(session.id, session);
       return session;
     }
     if (action === 'ensureWorkflowSession') {
       const session = await state.api.ensureWorkflowSession({ id: input.id as string, harness: input.harness as Harness });
-      if (this.active !== state) throw this.switched();
+      if (this.active !== state) throw hostSwitched();
       state.workflowSessions.set(session.id, session);
       return session;
     }
@@ -360,13 +203,13 @@ export class Workstation {
       if (known?.id === id) return;
       // Events and unwatch are routed by token alone.
       if (known) throw new Error('事件流标识已被另一会话使用。');
-      if (state.terminals.has(token)) throw new Error('事件流标识已被终端使用。');
+      if (state.host.terminals.has(token)) throw new Error('事件流标识已被终端使用。');
       if (state.watches.size >= maxWatches) throw new Error(`同时订阅的会话已达上限（${maxWatches} 个）。`);
       // The same token watching again after its watch was lost catches up from where it stood.
       const cursor = input.resume === true ? state.cursors.get(token) : undefined;
       state.cursors.delete(token);
       const from = cursor?.id === id ? cursor : undefined;
-      const stream = this.stream(state);
+      const stream = this.connection.stream(state.host);
       const watch: Watch = { token, id, stream, ready: false, dialogs: from?.dialogs ?? new Map(),
         ...(from && { epoch: from.epoch, seq: from.seq }) };
       state.watches.set(token, watch);
@@ -423,7 +266,7 @@ export class Workstation {
       this.forking.add(forkKey);
       try {
         const lease = await state.api.status(session.id);
-        if (this.active !== state) throw this.switched();
+        if (this.active !== state) throw hostSwitched();
         if (lease.running || lease.awaiting) throw new Error('会话当前不空闲，请等到会话空闲后再创建分支。');
         const forked = await state.api.fork(session.id, input.entryId as string, session.harness);
         if (this.active === state) state.sessions.set(forked.id, forked);
@@ -436,13 +279,13 @@ export class Workstation {
         if (session.archived) throw new Error('归档会话无法调整模型与 Effort。');
         const result = action === 'harnessOptions' ? await state.api.harnessOptions(session.id, input.catalog === true)
           : await state.api.configureHarness(session.id, input.change);
-        if (this.active !== state) throw this.switched();
+        if (this.active !== state) throw hostSwitched();
         return result;
       }
       case 'sessionCommands': {
         if (session.archived) throw new Error('归档会话没有可用的命令。');
         const result = await state.api.sessionCommands(session.id);
-        if (this.active !== state) throw this.switched();
+        if (this.active !== state) throw hostSwitched();
         return result;
       }
       case 'send': {
@@ -480,7 +323,7 @@ export class Workstation {
       }
       case 'stop': {
         if (!(await state.api.status(session.id)).running) return 'idle';
-        if (this.active !== state) throw this.switched();
+        if (this.active !== state) throw hostSwitched();
         await state.api.command(session.id, { type: 'abort' });
         return 'requested';
       }
@@ -509,70 +352,6 @@ export class Workstation {
         return;
       }
     }
-  }
-
-  private async connect(input: Record<string, unknown>) {
-    const config = input as Config;
-    const api = this.makeApi(config.address);
-    this.close();
-    this.pending = api;
-    try {
-      await api.authenticate(config);
-      const list = await api.list();
-      // Whether Claude Code can run comes from the harness snapshot; without one it stays unknown (read-only Claude sessions).
-      const snapshot = await api.harnessInstallations(AbortSignal.timeout(15_000)).catch(() => undefined);
-      const harnesses = snapshot?.kind === 'snapshot' ? snapshot.harnesses : undefined;
-      if (this.pending !== api) throw this.switched();
-      const key = randomUuid();
-      const state: Active = {
-        key, api, harnesses, sessions: new Map(list.sessions.map(session => [session.id, session])), workflowSessions: new Map(),
-        watches: new Map(), terminals: new Map(), sending: new Set(), cursors: new Map(),
-        link: connectionLink('stream', () => this.reopen(state)), streamDown: false, reopenAttempt: 0,
-      };
-      this.active = state;
-      if (this.topics.size) this.stream(state);
-      return { key, address: api.origin, list, claude: effectiveClaude('unknown', harnesses), harnesses, device: api.device === true };
-    } finally {
-      if (this.pending === api) this.pending = undefined;
-      if (this.active?.api !== api) api.close();
-    }
-  }
-
-  /** One lost under its channels is opened again even when no view is left to watch, so the connection bar clears. */
-  private stream(state: Active): PageStream {
-    if (!state.stream) {
-      const stream: PageStream = new PageStream(state.api, {
-        opened: () => {
-          if (this.active !== state) return;
-          clearTimeout(state.reopenTimer);
-          state.streamDown = false;
-          state.reopenAttempt = 0;
-          state.link.up();
-        },
-        ended: lost => {
-          hostBackgroundLost();
-          if (state.stream === stream) state.stream = undefined;
-          if (this.active !== state) return;
-          if (lost) {
-            state.streamDown = true;
-            state.link.down(lost);
-          }
-          if (!state.streamDown || state.stream) return;
-          clearTimeout(state.reopenTimer);
-          const delay = reopenDelays[Math.min(state.reopenAttempt++, reopenDelays.length - 1)];
-          state.reopenDueAt = Date.now() + delay;
-          state.reopenTimer = setTimeout(() => this.reopen(state), delay);
-        },
-      });
-      state.stream = stream;
-      for (const [topic, watch] of this.topics) this.watchTopic(stream, topic, watch);
-    }
-    return state.stream;
-  }
-
-  private reopen(state: Active) {
-    clearTimeout(state.reopenTimer);
-    if (this.active === state && state.streamDown) this.stream(state);
   }
 
   /** Without a journal there is nothing to resume from. */
@@ -640,38 +419,4 @@ export class Workstation {
       },
     };
   }
-
-  /**
-   * The call ends once the host started or attached it; `ready`, output and exit follow as packets. `'gone'`: the host
-   * has stopped the terminal.
-   */
-  private async openTerminal(state: Active, session: Session | undefined, input: Record<string, unknown>): Promise<void | 'gone'> {
-    const { terminal, cols, rows, attach } = input as { terminal: string; cols: number; rows: number; path?: string;
-      attach?: { terminal: string; since: number } };
-    if (state.terminals.has(terminal) || state.watches.has(terminal)) {
-      throw new Error('终端标识无效或已被使用。');
-    }
-    const stream = this.stream(state);
-    const current = () => this.active === state && state.terminals.get(terminal) === stream;
-    const publish = (event: Event) => { if (current()) this.emit({ watch: terminal, event }); };
-    state.terminals.set(terminal, stream);
-    const request = attach ? { type: 'attach', terminal: attach.terminal, since: attach.since }
-      : { type: 'open', ...(session && { session: session.id, ...(input.path !== undefined && { path: input.path }) }), cols, rows };
-    try {
-      await stream.open('shell', terminal, request, {
-        event: value => publish(terminalEvent(value)),
-        lost: text => {
-          publish({ type: 'lost', text });
-          if (current()) state.terminals.delete(terminal);
-        },
-      });
-    } catch (error) {
-      if (current()) state.terminals.delete(terminal);
-      if (attach && record(record(error).payload).code === 'terminal-gone') return 'gone';
-      throw error;
-    }
-    if (this.active !== state) throw this.switched();
-  }
 }
-
-onHostNotice(hostBackgroundFrame);

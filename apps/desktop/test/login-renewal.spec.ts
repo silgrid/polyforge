@@ -1,4 +1,4 @@
-// carries: packages/ui/src/kit/host-login.ts, apps/desktop/src/renderer/LoginRenewal.tsx, apps/desktop/src/renderer/browser-transport.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/session/connection/index.ts
+// carries: packages/ui/src/kit/host-login.ts, apps/desktop/src/renderer/LoginRenewal.tsx, apps/desktop/src/renderer/browser-transport.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/session/connection/index.ts, packages/ui/src/kit/browser/host-connection.ts
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { fakeAndroidApp, fakeMacApp } from './fake-bridges.ts';
