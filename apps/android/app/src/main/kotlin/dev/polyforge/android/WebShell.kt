@@ -106,7 +106,7 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
     private var docGen = -1
     private var docSeq = 0
     private val version = BuildConfig.VERSION_NAME
-    /** Without ArrayBuffer messages the shim offers no saveFile or share. */
+    /** Without ArrayBuffer messages the shim offers no saveFile. */
     private val binary = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_ARRAY_BUFFER)
     private val saves = Saves(activity, events.saveUi)
     /** MotionEvent.eventTime (uptime), for ClipboardGate. */

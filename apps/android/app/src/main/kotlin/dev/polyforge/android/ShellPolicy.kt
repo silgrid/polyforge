@@ -98,7 +98,7 @@ object QrImage {
  * window.polyforgeClient on the page: a document-start script for the active host's origin only. No credential ever crosses
  * it: `reauth` only answers true or false.
  * - The page reads a host route itself and hands over the bytes: the shell never sends a request with the page's cookie.
- * - Without ArrayBuffer messages (`binary` false) saveFile and share are left out, so the page keeps its <a download>.
+ * - Without ArrayBuffer messages (`binary` false) saveFile is left out, so the page keeps its <a download>.
  * - `onBottomInset` and `onKeyboard` are the page's word that it makes that room itself; one that never says so (an older
  *   host) keeps the padded WebView (PageEdge).
  */
@@ -197,13 +197,6 @@ object Bridge {
   const binary = $binary;
   const files = binary ? {
     saveFile(source, name, mime) { return serial(() => file('save', source, name, mime)); },
-    share(input) {
-      if (input && typeof input.text === 'string') {
-        const text = input.text;
-        return serial(() => stream({ t: 'share', text: true, name: '', mime: 'text/plain' }, (async function* () { yield new TextEncoder().encode(text); })()));
-      }
-      return serial(() => file('share', input && input.source, input && input.name, input && input.mime));
-    },
   } : {};
   window.polyforgeClient = Object.freeze(Object.assign({
     platform: 'android',
@@ -253,13 +246,13 @@ object Bridge {
 })();
 """.trimIndent()
 
-    enum class Kind { SAVE, SHARE_FILE, SHARE_TEXT }
+    enum class Kind { SAVE }
 
     sealed class Message {
         object Hello : Message()
         object OnBack : Message()
         data class Back(val id: Int, val handled: Boolean) : Message()
-        /** `method`: reauth (answers a boolean) or clipboard (answers the clipboard's text, CLIPBOARD_MAX_CHARS at most). */
+        /** `method`: reauth (answers a boolean) or clipboard (answers the clipboard's text, ClipboardGate.MAX_CHARS at most). */
         data class Call(val id: Int, val method: String) : Message()
         /** `canvas`: the page's --canvas for a palette it picked, opaque ARGB; null when none. */
         data class Theme(val value: String, val canvas: Int? = null) : Message()
@@ -288,14 +281,9 @@ object Bridge {
             "call" -> o.optString("method").takeIf { it in callable && o.has("id") }?.let { Message.Call(o.optInt("id"), it) }
             "theme" -> o.optString("value").takeIf { it in setOf("system", "light", "dark") }?.let { Message.Theme(it, SystemBars.canvas(o.opt("canvas"))) }
             "retry" -> Message.Retry
-            "save", "share" -> {
+            "save" -> {
                 if (!o.has("id") || o.opt("name") !is String || o.opt("mime") !is String) return null
-                val kind = when {
-                    o.optString("t") == "save" -> Kind.SAVE
-                    o.optBoolean("text") -> Kind.SHARE_TEXT
-                    else -> Kind.SHARE_FILE
-                }
-                Message.Begin(o.optInt("id"), kind, o.getString("name"), o.getString("mime"))
+                Message.Begin(o.optInt("id"), Kind.SAVE, o.getString("name"), o.getString("mime"))
             }
             "end" -> if (o.has("id") && o.has("size")) Message.End(o.optInt("id"), o.optLong("size", -1), o.optBoolean("abort")) else null
             "switch" -> (o.opt("host") as? String)?.takeIf { o.has("id") && it.length <= 64 }?.let { Message.Switch(o.optInt("id"), it) }

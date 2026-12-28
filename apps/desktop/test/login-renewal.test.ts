@@ -78,8 +78,9 @@ test('the event stream opens again after the renewal', async () => {
   assert.deepEqual([host.renewals(), host.served], [1, ['GET /api/stream']]);
 });
 
-type Bridge = { workstations: { signInAgain?: (options?: { reload: false }) => Promise<unknown> } };
-const macApp = (result: () => unknown) => {
+type SignedIn = { ok: true } | { ok: false; code: string; field: string; message: string };
+type Bridge = { workstations: { signInAgain?: (options?: { reload: false }) => Promise<SignedIn> } };
+const macApp = (result: () => SignedIn) => {
   const calls: unknown[] = [];
   const bridge: Bridge = { workstations: { signInAgain: async options => { calls.push(options); await Promise.resolve(); return result(); } } };
   return { bridge, calls };

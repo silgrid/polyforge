@@ -5,7 +5,6 @@ import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
-import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 import dev.polyforge.tsbridge.Host
@@ -19,7 +18,7 @@ import java.util.concurrent.Executors
 
 /** One tsnet node per process, and the Host callbacks Go calls. */
 object TsNode : Host {
-    const val TAG = "PF-S0" // s0/run-s0.sh reads this tag
+    const val TAG = "PF-S0" // e2e/run_e2e_reconnect.py and run_e2e_ts.py read this tag
     private lateinit var app: Context
     private lateinit var store: StateCrypto
     private val exec = Executors.newSingleThreadExecutor { Thread(it, "tsnode") }
@@ -33,10 +32,6 @@ object TsNode : Host {
     @Volatile var control = ""; private set
     @Volatile var started = false; private set
     @Volatile var startError: String? = null; private set
-    @Volatile var startAt = 0L; private set // elapsedRealtime of the last Start
-    @Volatile var runningAt = 0L; private set // first Running after it
-    @Volatile var stateWrites = 0; private set
-    @Volatile var networkChanges = 0; private set
     val listeners = CopyOnWriteArrayList<() -> Unit>()
     /**
      * Every default-network callback: (kind, the default network after it or null); ConnectionWatch debounces and judges them.
@@ -105,7 +100,6 @@ object TsNode : Host {
 
     /** netmon learns the default interface on every change; the watch decides whether anything else happens. */
     private fun changed(kind: String, net: ConnectionWatch.Net?) {
-        networkChanges++
         current = net
         if (net?.iface != null) lastIface = net.iface
         log("network $kind ${net ?: "none"}")
@@ -118,17 +112,11 @@ object TsNode : Host {
 
     fun closeTunnels(why: String) = exec.execute { if (started) Tsbridge.closeProxyTunnels(why) }
 
-    fun defaultHostname(): String {
-        val m = (Build.MODEL ?: "android").lowercase().replace(Regex("[^a-z0-9-]+"), "-").trim('-')
-        return ("polyforge-$m").take(63).trimEnd('-')
-    }
-
     /** On a worker thread; done(null) once Tsbridge.start returned (the proxy then exists). */
     fun start(controlUrl: String, hostname: String, done: (String?) -> Unit) = exec.execute {
         if (started) { done(null); return@execute }
         try {
             ShellTestHooks.testRoots?.invoke(app)?.takeIf { it.exists() }?.let { Tsbridge.setRootsFile(it.path) } // redroid build only
-            startAt = SystemClock.elapsedRealtime(); runningAt = 0
             Tsbridge.start(File(app.noBackupFilesDir, "tsnet").path, hostname, controlUrl, "", this)
             started = true; startError = null; control = controlUrl
             lastIface?.let { Tsbridge.networkChanged(it) }
@@ -173,12 +161,11 @@ object TsNode : Host {
     fun status(): JSONObject = try { JSONObject(Tsbridge.statusJSON()) } catch (e: Exception) { JSONObject().put("error", e.message) }
 
     fun storedKeys() = store.count()
-    fun storeError() = store.lastError
 
     // Called from Go threads.
     override fun readState(id: String): ByteArray = store.read(id)
     /** gomobile hands an empty Go slice over as null: tailscale deletes a key (a logged-out profile) by writing nil. */
-    override fun writeState(id: String, data: ByteArray?) { store.write(id, data ?: ByteArray(0)); stateWrites++ }
+    override fun writeState(id: String, data: ByteArray?) = store.write(id, data ?: ByteArray(0))
 
     override fun interfacesJSON(): String {
         val out = JSONArray()
@@ -202,7 +189,6 @@ object TsNode : Host {
     override fun onState(st: String, url: String, infoJSON: String) {
         state = st; authUrl = url
         info = try { JSONObject(infoJSON) } catch (_: Exception) { JSONObject() }
-        if (st == "Running" && runningAt == 0L) runningAt = SystemClock.elapsedRealtime()
         log("state $st" + if (url.isNotEmpty()) " (login link ready)" else "")
         if (url.isNotEmpty() && BuildConfig.S0_LOG_AUTH_URL) Log.i(TAG, "AUTHURL $url") // redroid build only
         notifyListeners()
@@ -210,7 +196,7 @@ object TsNode : Host {
 
     private val urlRe = Regex("(https?://[^/\\s]+)/\\S*")
 
-    /** Login links and other URL paths never reach logcat or the self-check JSON (only scheme://host). */
+    /** Login links and other URL paths never reach logcat or the diagnostics (only scheme://host). */
     fun redact(s: String) = urlRe.replace(s) { it.groupValues[1] + "/…" }
 
     override fun log(line0: String) {

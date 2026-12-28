@@ -309,10 +309,6 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     override fun scan() { leave(); m.scanError = null; m.scanHostUrl = null; m.pairError = null; m.pairBusy = false; m.screen = Screen.Scan }
     override fun dismissDialog() { m.dialog = null }
 
-    override fun openS0() {
-        try { startActivity(Intent().setClassName(this, "dev.polyforge.android.S0Activity")) } catch (_: ActivityNotFoundException) { }
-    }
-
     override fun openWebViewUpdate() {
         val id = "com.google.android.webview"
         try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$id"))) }
@@ -683,9 +679,6 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         override fun saved(name: String, uri: Uri, mime: String) { m.savedHint = SavedHint("已存到「下载」 · $name", uri, mime) }
         override fun saveFailed(message: String) { m.savedHint = SavedHint(message) }
         override fun askStoragePermission() = askStorage.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-        override fun share(intent: Intent) {
-            try { startActivity(intent) } catch (_: ActivityNotFoundException) { m.savedHint = SavedHint("没有可以分享到的应用。") }
-        }
     }
 
     private var hostsProbedAt = 0L

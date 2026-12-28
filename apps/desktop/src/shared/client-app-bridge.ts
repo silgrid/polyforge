@@ -1,6 +1,7 @@
-import type { AppFileResult, AppFileSource, MobileAccessBridge, PageBridge, SshFailureCode, WorkstationOfflineReason, WorkstationStatus } from '@polyforge/ui/kit/browser';
+import type { MobileAccessBridge, PageBridge, SshFailureCode, WorkstationOfflineReason, WorkstationStatus } from '@polyforge/ui/kit/browser';
 // The Electron client exposes this bridge to the host page it shows; a browser tab has none.
 import type { AihubCheck, AihubUpgradeInput, AihubUpgradeJob } from './aihub-upgrade.ts';
+export type { AppHost, AppHostSwitchResult, PhoneHostBridge } from '@polyforge/ui/kit/browser';
 
 export const androidDownloadUrl = 'https://polyforge.silgrid.ai/#android';
 /** The only site the launcher's dialogs may open (main/workstation-url.ts isTailscaleLoginPage). */
@@ -161,7 +162,7 @@ export type RemoteInstall = {
 };
 
 /** A page reads it as Partial<ClientAppBridge>: the desktop app and the phone app each have their own members, a browser has none. */
-export type ClientAppBridge = PageBridge & Partial<PhoneHostBridge> & {
+export type ClientAppBridge = PageBridge & {
   /** The Linux app only. */
   linuxSandbox?(): Promise<import('./linux-sandbox.ts').LinuxSandbox>;
   workstations: ClientWorkstations;
@@ -176,51 +177,7 @@ export type ClientAppBridge = PageBridge & Partial<PhoneHostBridge> & {
   appUpdate?: ClientAppUpdate;
   /** Absent in a phone app and a browser. */
   updateChannel?: ClientUpdateChannel;
-  // The phone app (Android) only, from here on. It has no workstations or remoteInstall: it keeps its own host list.
-  /** Android versionName. */
-  version?: string;
-  /** After a 401: the app logs the device in again with its credential (POST /api/devices/login) and resolves true once the
-   * new cookie is in the WebView's store, without reloading, so the page can send the request again. On false the app tells
-   * the user itself. An app without it gets the page's host key prompt. */
-  reauth?(): Promise<boolean>;
-  /** The app's own recovery of the way to the host, for the page's one connection bar: `true` while it recovers. Registering
-   * calls `listener` at once with the last value. One listener at a time. */
-  onConnection?(listener: (down: boolean) => void): () => void;
-  /** Checks the way to the host now instead of at the app's next try. */
-  retryConnection?(): void;
-  /** The system share sheet with `text`, or with a file read as saveFile reads one. */
-  share?(input: { text: string } | { source: AppFileSource; name: string; mime: string }): Promise<AppFileResult>;
 };
-
-/** The phone app's saved hosts, for the toolbar's host switcher. */
-export type PhoneHostBridge = {
-  /** The hosts the app has saved, in its own order. Asking also starts a fresh look at each, at most every 30 s, for the next
-   * call. */
-  listHosts(): Promise<AppHost[]>;
-  /** The app logs the device in first; this page is replaced only once the host let it in (the answer may not arrive before).
-   * On any failure this page stays and the answer says why. The page's own host: nothing happens, ok. */
-  switchHost(id: string): Promise<AppHostSwitchResult>;
-  /** The app's own list, where hosts are added (scan or manual entry) and removed. */
-  openHostList(): void;
-};
-
-/** `status` is the app's last look. 'unchecked': not looked at since the app started; 'revoked': the host removed this phone,
- * so pair again in the app's own list. `detail` says why it is 'offline' or 'refused', in the page's language. */
-export type AppHost = {
-  id: string;
-  name: string;
-  origin: string;
-  current: boolean;
-  status: 'online' | 'offline' | 'refused' | 'checking' | 'unchecked' | 'revoked';
-  detail?: string;
-};
-
-/** 'not-found': the host is not saved. 'revoked': it removed this phone. 'tailscale': the app's embedded node is not connected
- * (log in or wait for approval in the app). 'refused': the host or Tailscale refused the phone. `message` is the app's sentence. */
-export type AppHostSwitchResult = { ok: true } | { ok: false; code: 'not-found' | 'revoked' | 'tailscale' | 'unreachable' | 'refused' | 'failed'; message: string };
-
-/** The rest is cut off (`truncated`). */
-export const CLIPBOARD_MAX_CHARS = 262_144;
 
 /** It only finds a newer release: the app replaces itself after the native dialog of 「检查更新…」, never at a page's word. */
 export type ClientAppUpdate = {

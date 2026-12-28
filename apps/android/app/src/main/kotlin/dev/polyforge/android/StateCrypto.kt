@@ -11,9 +11,6 @@ import java.util.Base64
 class StateCrypto(private val dir: File, private val box: SecretBox, private val pkg: String) {
     init { dir.mkdirs() }
 
-    @Volatile var lastError: String? = null
-        private set
-
     private fun file(id: String) = File(dir, "s-" + Base64.getUrlEncoder().withoutPadding().encodeToString(id.toByteArray()) + ".enc")
 
     private fun aad(id: String) = "$pkg:$id".toByteArray()
@@ -24,8 +21,7 @@ class StateCrypto(private val dir: File, private val box: SecretBox, private val
         if (!f.exists()) return ByteArray(0)
         return try {
             box.open(aad(id), f.readBytes())
-        } catch (e: Exception) {
-            lastError = "decrypt ${e.javaClass.simpleName}"
+        } catch (_: Exception) {
             f.delete()
             ByteArray(0)
         }

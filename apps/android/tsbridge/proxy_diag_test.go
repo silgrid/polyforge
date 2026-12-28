@@ -263,3 +263,29 @@ func TestHangingDialBoundedByRetryWindow(t *testing.T) {
 		t.Fatalf("stats %v", m)
 	}
 }
+
+func TestProxyStatsReadsNoNodeStatus(t *testing.T) {
+	p := testProxy(t)
+	p.target("peer.example:443").BytesDown.Add(7)
+	mu.Lock()
+	old := proxy
+	proxy = p
+	mu.Unlock()
+	t.Cleanup(func() {
+		mu.Lock()
+		proxy = old
+		mu.Unlock()
+	})
+	var m map[string]any
+	if err := json.Unmarshal([]byte(ProxyStatsJSON()), &m); err != nil {
+		t.Fatal(err)
+	}
+	if got := m["targets"].(map[string]any)["peer.example:443"].(map[string]any)["bytesDown"]; got != float64(7) {
+		t.Fatalf("bytesDown %v", got)
+	}
+	for _, key := range []string{"state", "goVersion", "goHeapInuseMB"} {
+		if _, ok := m[key]; ok {
+			t.Errorf("the node's %s is in the counters", key)
+		}
+	}
+}
