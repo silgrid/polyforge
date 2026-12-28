@@ -7,7 +7,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { expectFits, signIn, tlsFixture } from './page-fixture.ts';
 import { goToSettings, settingsTabs } from './settings-nav.ts';
-import { createGitIdentity } from '@polyforge/host/station';
+import { createGitIdentity } from '@polyforge/host/host';
 import { identityPages } from '../../station/src/faces/host.ts';
 import { signedIn } from '../../station/test/faces/accounts-page.ts';
 

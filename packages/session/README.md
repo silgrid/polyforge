@@ -1,6 +1,6 @@
 # Session
 
-`@polyforge/session/service` supplies `sessions({ state, workspace, adapters, publish? })`.
+`@polyforge/session/host` supplies `sessions({ state, workspace, adapters, publish? })`.
 Use a single owner for a state root. The station authorizes the operation before
 calling the service; the launch profile and environment come from trusted assembly,
 not a request. No new network operation is mounted here. Session refusals are

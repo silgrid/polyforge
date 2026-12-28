@@ -9,7 +9,7 @@ import {
 import { checkLayout, initLayout } from '@polyforge/workspace';
 import { HUBS_ROUTES, HubRegistry, hubStarted, machineIDConflict, reinstallHub, WorkItemsCreatePath } from '@polyforge/hub/host';
 import { ANALYSIS_ROUTES, registerAnalysis, REVIEW_ROUTES, registerReview, ENVS_ROUTES, deployForStep, recoverDeploys, registerEnvs, type EnvsContext } from '@polyforge/execution';
-import { TaskSlots } from '@polyforge/session/service';
+import { TaskSlots } from '@polyforge/session/host';
 import { activity, checkCreate, connect, readyWrite, type Connection } from '@polyforge/execution';
 import { executionRoutes } from './routes.ts';
 import type { StationServices } from '../services.ts';

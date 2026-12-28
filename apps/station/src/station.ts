@@ -203,7 +203,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     ...(launch?.piBin && { pi: createPiAdapter(() => launch.piBin) }),
     ...(launch?.claudeBin && { claude: createClaudeAdapter(() => launch.claudeBin, state) }),
   };
-  const services = stationServices({ state, workspace, adapters, stepAdapters, piExecutable: () => executable('pi'),
+  const services = stationServices({ state, workspace, adapters, stepAdapters,
     workflowCopyDir: id => laneCopyCwd(custom, id),
     limits: { stallWindowMs: launch?.stallWindowMs || undefined, stepTimeoutMs: launch?.stepTimeoutMs || undefined },
     workspaceFor(session) {

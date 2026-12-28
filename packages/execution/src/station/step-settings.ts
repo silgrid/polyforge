@@ -3,7 +3,7 @@ import type { protocol } from '@polyforge/contract/host';
 import { topics } from '@polyforge/events';
 import type { HubEngine } from '@polyforge/hub/host';
 import { PfError } from '@polyforge/kernel';
-import { agyStepRefusal } from '@polyforge/session/service';
+import { agyStepRefusal } from '@polyforge/session/host';
 import { readPiModels } from '@polyforge/settings';
 import { override, overrideView } from '@polyforge/workspace';
 import type { EngineCall } from './routes.ts';

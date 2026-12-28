@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createBus } from '@polyforge/events';
 import { createMailbox } from '@polyforge/messaging';
-import { readConfig } from '@polyforge/settings/service';
+import { readConfig } from '@polyforge/settings/host';
 import { scenario } from '../../station/src/faces/scenario.ts';
 import { createStation } from '../../station/src/station.ts';
 

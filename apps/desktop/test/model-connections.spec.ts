@@ -13,9 +13,9 @@ import { json, readJson } from '../../station/src/http.ts';
 import { pageFailure } from '../../station/src/faces/http.ts';
 import {
   createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes,
-} from '@polyforge/settings/service';
+} from '@polyforge/settings/host';
 import { createSettingsService } from '../../station/src/settings/settings-service.ts';
-import { createHarnesses } from '@polyforge/host/station';
+import { createHarnesses } from '@polyforge/host/host';
 import { offlinePf, withRegistry } from '../../station/src/assemble.ts';
 
 const route = '/api/settings/connections';

@@ -46,7 +46,7 @@ function checkEdge(from, to, go = false, spec = '') {
   // Another package's src is reached through its name or its declared exports.
   if (/^apps\/[^/]+\/src\//.test(from) && to.startsWith('apps/') && root(from) !== root(to)) note('app', from, to);
   if (spec.startsWith('.') && root(from) !== root(to)
-      && /^(?:apps|packages)\//.test(from) && /^packages\/[^/]+\/src\//.test(to)) note('relative', from, to);
+      && /^(?:apps|packages)\//.test(from) && to.startsWith('packages/')) note('relative', from, to);
   if (a === b) return;
   const { allowed, layer } = rules.get(a);
   const info = [a, from, b, to];
@@ -54,7 +54,7 @@ function checkEdge(from, to, go = false, spec = '') {
   edges.get(a).push(info);
   if (allowed.includes('*') || allowed.includes(b) || (layer > 0 && rules.get(b)?.layer === 0)) return;
   if (allowed.includes('ui-*') && b.startsWith('ui-')) return;
-  if (allowed.includes(`${b}/model`) && (part(to) === 'model' || /\/src\/index\.ts$/.test(to))) return;
+  if (allowed.includes(`${b}/model`) && part(to) === 'model') return;
   note('edge', ...info);
 }
 

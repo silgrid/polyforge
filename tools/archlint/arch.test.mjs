@@ -125,6 +125,24 @@ test('model subpath exports open only the declared model index', t => {
   assert.match(rows, /edge\tui-workflow\tpackages\/ui\/src\/workflow\/disallowed\.ts\texecution\tpackages\/execution\/src\/model\/index\.ts/);
 });
 
+test('another package is imported by its name, its root index included', t => {
+  const { run } = repo(t, {
+    'packages/contract/index.ts': 'export const host = 1;',
+    'packages/hub/src/x.ts': `import '../../contract/index.ts';`,
+  });
+  assert.equal(run(lint, '--list'), 'relative\tpackages/hub/src/x.ts\tpackages/contract/index.ts\n');
+});
+
+test('a UI domain allowed only the model of a package does not get its main entry', t => {
+  const { run } = repo(t, {
+    'packages/settings/package.json': JSON.stringify({ name: '@polyforge/settings', exports: { '.': './src/index.ts', './model': './src/model/index.ts' } }),
+    'packages/settings/src/index.ts': 'export const entry = 1;',
+    'packages/settings/src/model/index.ts': 'export const model = 1;',
+    'packages/ui/src/settings/x.ts': `import '@polyforge/settings'; import '@polyforge/settings/model';`,
+  });
+  assert.equal(run(lint, '--list'), 'edge\tui-settings\tpackages/ui/src/settings/x.ts\tsettings\tpackages/settings/src/index.ts\n');
+});
+
 test('desktop consumes UI through explicit workspace indexes only', t => {
   const { run } = repo(t, {
     'packages/ui/package.json': JSON.stringify({ name: '@polyforge/ui', exports: {

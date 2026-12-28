@@ -1,6 +1,6 @@
 import { PfError } from '@polyforge/kernel';
 import { butlerAddress, hubUserId, type Content, type LocalAddress, type MailPrincipal, type Project } from '@polyforge/messaging';
-import { sendAway, type LocalServices } from '@polyforge/messaging/station';
+import { sendAway, type LocalServices } from '@polyforge/messaging/host';
 import { ownerReply, type EngineCall } from './routes.ts';
 
 type LetterCall = EngineCall & { services: LocalServices };
