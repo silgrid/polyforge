@@ -1,6 +1,5 @@
 // carries: packages/ui/src/session/ComposerMenus.tsx, packages/ui/src/session/composer-menu.css, packages/ui/src/session/slash-commands.ts, packages/ui/src/session/file-fuzzy.ts, packages/ui/src/session/useMentionSearch.ts, packages/ui/src/session/session-mentions.ts, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*
-// The composer's 「/」 command palette and 「@」 file menu on a phone: the popup's fit runs at each width
-// (playwright.config.ts); the state-only cases are session-composer-menus.spec.ts's. A tap chooses, the popup stays inside the screen, Enter still breaks the line.
+// The popup's fit at each phone width; the cases that only change state are session-composer-menus.spec.ts's.
 import { test } from '@playwright/test';
 import { checkFileMenu, checkMentionGroups, checkMentionOnDevice, checkMentionSent, checkSlashPalette } from './composer-menus.ts';
 

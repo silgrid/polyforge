@@ -13,7 +13,6 @@ const harnessButton = (page: Page, name: string) => page.getByRole('dialog', { n
 const installation = (page: Page, harness: 'pi' | 'claude') => harnessPanel(page).getByRole('region', { name: 'Harness 详情', exact: true })
   .and(page.locator(`[data-harness="${harness}"]`)).getByRole('region', { name: '安装状态', exact: true });
 
-/** Signs in again on the page a sign-out left, without loading it again. */
 async function signInAgain(page: Page) {
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
   await page.getByLabel('主机密钥').fill('fixture-secret');
@@ -21,7 +20,6 @@ async function signInAgain(page: Page) {
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
 }
 
-/** 设置 › 主机 › 此主机's 「退出此浏览器」 (asked first) ends the browser login on the host; Settings closes with the connection. */
 async function signOut(page: Page) {
   await page.getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
@@ -50,11 +48,10 @@ async function openHarnessSettings(page: Page) {
 }
 
 async function finish(page: Page, harness: 'pi' | 'claude', error?: string, version?: string, detail?: string) {
-  // The page says 安装中… as soon as the button is pressed; the host finishes only what its request started.
+  // The host finishes only an install its request started, which may come after the button already says 安装中….
   await expect.poll(async () => (await page.request.post('/__fixture/harness-finish', { data: { harness, error, version, detail } })).ok()).toBe(true);
 }
 
-/** The npm registry select sits on the install line left of its button: about 8px apart, centred on one line. */
 async function expectLeftOf(select: Locator, button: Locator) {
   const [left, right] = [(await select.boundingBox())!, (await button.boundingBox())!];
   expect(right.x - (left.x + left.width)).toBeGreaterThanOrEqual(6);
@@ -63,7 +60,7 @@ async function expectLeftOf(select: Locator, button: Locator) {
   expect(Math.abs(left.height - right.height)).toBeLessThanOrEqual(1);
 }
 
-/** What a failure's 「详情 → 复制」 copies: navigator.clipboard.writeText is recorded on the page. */
+/** The failure's copy button; navigator.clipboard.writeText is recorded on the page. */
 async function recordCopies(page: Page) {
   await page.evaluate(() => {
     const copies: string[] = [];
@@ -83,7 +80,6 @@ test('discovers both harnesses after login and refreshes new-session availabilit
   const connected = await trace(page);
   expect(connected.findIndex(call => call.pathname === '/api/harnesses')).toBeGreaterThan(connected.findIndex(call => call.pathname === '/api/sessions'));
 
-  // With no Harness that can run, 「+」 opens no tab: it says why and opens the Harness settings.
   await page.getByRole('button', { name: '新建对话', exact: true }).click();
   await expect(page.getByText('没有可用的 Harness，请先在设置中安装', { exact: true })).toBeVisible();
   const pi = installation(page, 'pi');
@@ -92,8 +88,8 @@ test('discovers both harnesses after login and refreshes new-session availabilit
   await expect(pi.getByRole('button', { name: '初始化 Pi' })).toBeVisible();
   await expect(claude).toHaveCount(0);
   expect(await harnessCalls(page, 'POST')).toHaveLength(0);
-  // Entering the Harness page read the installs again, and so does the window or the settings dialog getting the focus
-  // back (an install made in a terminal shows up on return); moving the focus within the dialog reads nothing.
+  // Entering the page, and the window or the dialog getting the focus back, read the installs again (one made in a
+  // terminal shows up on return); moving the focus within the dialog reads nothing.
   await expect.poll(async () => (await harnessCalls(page, 'GET')).length).toBe(3);
   const settingsDialog = page.getByRole('dialog', { name: '设置', exact: true });
   expect(await settingsDialog.evaluate(dialog => dialog.contains(document.activeElement))).toBe(true);
@@ -101,7 +97,6 @@ test('discovers both harnesses after login and refreshes new-session availabilit
   await harnessButton(page, 'Pi').focus();
   await page.waitForTimeout(300);
   expect(await harnessCalls(page, 'GET')).toHaveLength(3);
-  // The page's one 「刷新」 (at its head) reads the installs again; the install line has no refresh of its own.
   const checkButton = harnessPanel(page).locator('.pf-settings-page-head').getByRole('button', { name: '刷新', exact: true });
   await expect(pi.getByRole('button', { name: '检查安装状态' })).toHaveCount(0);
   const releaseCheck = Promise.withResolvers<void>();
@@ -125,7 +120,6 @@ test('discovers both harnesses after login and refreshes new-session availabilit
   await pi.getByRole('button', { name: '初始化 Pi' }).click();
   await expect(pi.getByRole('status')).toHaveText('安装中…');
   await expect(pi.getByRole('button', { name: '初始化 Pi' })).toHaveCount(0);
-  // An install in progress polls by itself; it says how long it has taken, by the host's start time.
   await expect(pi.locator('.pf-settings-elapsed')).toHaveText(/^正在安装… 已用 \d+ 秒$/);
   const shown = Number(/\d+/.exec(await pi.locator('.pf-settings-elapsed').innerText())![0]);
   await expect.poll(async () => Number(/\d+/.exec(await pi.locator('.pf-settings-elapsed').innerText())![0])).toBeGreaterThan(shown);
@@ -145,7 +139,6 @@ test('discovers both harnesses after login and refreshes new-session availabilit
   await expect(pi.getByRole('status')).toHaveText('安装中…');
 
   await page.getByRole('button', { name: '关闭设置', exact: true }).click();
-  // Only Claude Code can run: the new tab starts with it, and the composer's Harness menu says why Pi cannot.
   await openNewSession(page);
   await expect(page.locator('.conversation-pane[data-session="fixture-1"]')).toBeVisible();
   await expect(harnessChip(page)).toHaveText('Claude Code');
@@ -154,7 +147,6 @@ test('discovers both harnesses after login and refreshes new-session availabilit
   await expect(harnessOption(page, 'pi')).toContainText('安装中…');
   await page.keyboard.press('Escape');
 
-  // The host says which step failed and why, with the rest (redacted npm output) to copy.
   const reason = 'npm install 失败（退出码 1）：code ETIMEDOUT。';
   const detail = 'Step: npm install @earendil-works/pi-coding-agent@1.7.0\n--- npm 输出末尾 ---\nnpm error code ETIMEDOUT';
   await finish(page, 'pi', reason, undefined, detail);
@@ -168,7 +160,6 @@ test('discovers both harnesses after login and refreshes new-session availabilit
   await pi.getByRole('button', { name: '复制', exact: true }).click();
   await expect(pi.getByText('已复制', { exact: true })).toBeVisible();
   expect(await copies()).toEqual([`${reason}\n${detail}`]);
-  // After a failed install the page's 「刷新」 reads the installs again.
   const reads = (await harnessCalls(page, 'GET')).length;
   await checkButton.click();
   await expect.poll(async () => (await harnessCalls(page, 'GET')).length).toBe(reads + 1);
@@ -195,7 +186,7 @@ test('updates installed Pi and Claude Code and displays the version read back fr
   const pi = installation(page, 'pi');
   const claude = installation(page, 'claude');
   await expect(pi.getByRole('status')).toHaveText('已安装 · 1.0.0');
-  // 「更新到最新版」 downloads: its own icon, not the one a refresh has (B7).
+  // An update downloads, so its icon is not the one a refresh has.
   const update = pi.getByRole('button', { name: '更新到最新版', exact: true });
   await update.click();
   await expect(update).toBeDisabled();
@@ -217,7 +208,7 @@ test('updates installed Pi and Claude Code and displays the version read back fr
   await expect(claude.getByRole('status')).toHaveText('已安装 · 2.0.0');
 });
 
-// On a 普通屏, the design's values through ./screens.ts (it shows them at 13/12).
+// The design's values go through ./screens.ts: a 普通屏 shows them at 13/12.
 test.describe(`on a ${screens[0].name}`, () => {
   const [screen] = screens;
   test.use({ deviceScaleFactor: screen.deviceScaleFactor });
@@ -237,9 +228,8 @@ test.describe(`on a ${screens[0].name}`, () => {
     await expect(choice).toHaveAttribute('title', inUse('https://registry.npmmirror.com/'));
     await expect(choice).toHaveAccessibleDescription(inUse('https://registry.npmmirror.com/'));
     await expect(pi.getByText('当前：')).toHaveCount(0);
-    // It sits in the install line, left of 「更新」, about 8px apart and as tall as the button.
+    // As tall as 「更新」 and about 8 px left of it.
     await expectLeftOf(choice, update);
-    // A choice saves at once: a spinner while the host has not answered, the check only once it has.
     const saved = pi.locator('.pf-settings-npm-registry').getByRole('status', { name: '已保存' });
     const answer = Promise.withResolvers<void>();
     await page.route('**/api/harnesses', async route => {
@@ -255,13 +245,12 @@ test.describe(`on a ${screens[0].name}`, () => {
     await page.unroute('**/api/harnesses');
     await expect(choice).toHaveAttribute('title', inUse('https://registry.npmjs.org/'));
     expect(await posts()).toBe(1);
-    // One choice for the host: Claude Code shows the same.
+    // The choice is the host's, not one Harness's.
     await harnessButton(page, 'Claude Code').click();
     await expect(installation(page, 'claude').getByRole('combobox', { name: 'npm 源', exact: true })).toHaveValue('npmjs');
     await harnessButton(page, 'Pi').click();
 
-    // A custom address must be https; the page says so before asking the host, and the host's normalized root is shown.
-    // 「自定义地址…」 opens its field under the install line: Enter saves it, a refusal stays under it in red. Picking it
+    // Only https, which the page checks before it asks the host; the host's normalized root is shown. Picking 「自定义地址…」
     // saves nothing yet, so no check shows.
     const address = pi.getByLabel('自定义 npm 源地址', { exact: true });
     await expect(saved).toHaveCount(0);
@@ -277,7 +266,7 @@ test.describe(`on a ${screens[0].name}`, () => {
     await address.press('Enter');
     await expect(pi.getByRole('alert')).toHaveText('请填写 https 开头的 npm 源地址（不含用户名和密码）。');
     expect(await posts()).toBe(1);
-    // The host refuses credentials in it, with its reason.
+    // The host refuses credentials in the address.
     await address.fill('https://user:pw@npm.example.test/');
     await address.press('Enter');
     await expect(pi.getByRole('alert')).toHaveText('请填写 https 开头的 npm 源地址（不含用户名和密码）。');
@@ -285,19 +274,17 @@ test.describe(`on a ${screens[0].name}`, () => {
     await expect(choice).toHaveAttribute('title', inUse('https://registry.npmjs.org/'));
     await address.fill('https://npm.example.test/repository/npm?x=1');
     await address.press('Enter');
-    // Saved: the field closes and the select names the custom host, its whole address in the tooltip.
+    // The select names only the custom host; its whole address is in the tooltip.
     await expect(address).toHaveCount(0);
     await expect(pi.getByRole('alert')).toHaveCount(0);
     await expect(choice).toHaveValue('custom');
     await expect(choice.locator('option:checked')).toHaveText('自定义：npm.example.test');
     await expect(choice).toHaveAttribute('title', inUse('https://npm.example.test/repository/npm/'));
-    // The choice is the host's: a new page reads it back.
     await page.reload();
     await openHarnessSettings(page);
     await expect(choice).toHaveValue('custom');
     await expect(choice.locator('option:checked')).toHaveText('自定义：npm.example.test');
     await expect(address).toHaveCount(0);
-    // 「自定义地址…」 again opens the saved address; Esc closes it (the settings stay open) with the saved choice back.
     await choice.selectOption({ label: '自定义地址…' });
     await expect(address).toHaveValue('https://npm.example.test/repository/npm/');
     await address.press('Escape');
@@ -305,7 +292,6 @@ test.describe(`on a ${screens[0].name}`, () => {
     await expect(page.getByRole('dialog', { name: '设置', exact: true })).toBeVisible();
     await expect(choice).toBeFocused();
     await expect(choice).toHaveValue('custom');
-    // × closes it too, and so does the focus leaving it; nothing was sent.
     await choice.selectOption({ label: '自定义地址…' });
     await pi.getByRole('button', { name: '撤销「自定义 npm 源地址」的修改', exact: true }).click();
     await expect(address).toHaveCount(0);
@@ -319,7 +305,7 @@ test.describe(`on a ${screens[0].name}`, () => {
     await expect(choice).toHaveAttribute('title', inUse('https://registry.npmmirror.com/'));
     await expect(choice.locator('option')).toHaveText(['npmmirror 国内镜像（默认）', '官方 registry.npmjs.org', '自定义地址…']);
 
-    // An update running holds the registry, on both harness pages; it is chosen again once it ends.
+    // A running update holds the registry on both Harness pages.
     await expect(saved).toHaveCount(0);
     await update.click();
     await expect(choice).toBeDisabled();
@@ -330,14 +316,13 @@ test.describe(`on a ${screens[0].name}`, () => {
     await expect(pi.getByRole('status')).toHaveText('已安装 · 1.7.1');
     await expect(choice).toBeEnabled();
 
-    // A narrow page wraps the actions under the status, the select still left of the button and nothing overflowing.
     await page.setViewportSize({ width: 380, height: 740 });
     await expectLeftOf(choice, update);
     expect(await pi.evaluate(section => section.scrollWidth <= section.clientWidth)).toBe(true);
   });
 });
 
-// On a 普通屏, the design's values through ./screens.ts (it shows them at 13/12).
+// The design's values go through ./screens.ts: a 普通屏 shows them at 13/12.
 test.describe(`on a ${screens[0].name}`, () => {
   const [screen] = screens;
   test.use({ deviceScaleFactor: screen.deviceScaleFactor });
@@ -413,10 +398,10 @@ test('a pending read from the previous connection cannot change the new session 
       await route.continue();
     });
     await signInAgain(page);
-    // Until the new connection's read is in, no session can be opened.
+    // No session can be opened until the new connection's read is in.
     await expect(page.locator('.pane-tab-add')).toBeDisabled();
     releaseFresh.resolve();
-    // The stale read said Pi is installing; the new connection's read says it is ready, so the tab opens with Pi.
+    // The stale read said Pi is installing, the new connection's says it is ready.
     await openNewSession(page);
     await expect(page.locator('.conversation-pane[data-session="fixture-1"]')).toBeVisible();
     await harnessChip(page).click();
@@ -437,7 +422,7 @@ for (const event of ['disconnect', 'expired'] as const) {
     await expect.poll(async () => (await harnessCalls(page, 'GET')).length).toBeGreaterThan(1);
     if (event === 'expired') {
       await page.context().clearCookies();
-      // The browser holds no key: the page asks for it once (LoginRenewal.tsx); put off, the login stays lost.
+      // The browser holds no key, so the page asks for it (LoginRenewal.tsx); put off, the login stays lost.
       await page.getByRole('dialog', { name: '登录已过期，请重新输入主机密钥' }).getByRole('button', { name: '稍后', exact: true }).click();
       await expect(page.getByText('主机认证已过期，请重新连接。')).toBeVisible();
     } else {
@@ -446,7 +431,7 @@ for (const event of ['disconnect', 'expired'] as const) {
     }
     await expect(page.getByRole('heading', { name: '连接主机' })).toBeVisible();
     const reads = (await harnessCalls(page, 'GET')).length;
-    // Wait longer than a poll interval to detect a timer that lived past disconnect.
+    // Longer than a poll interval, to catch a timer that outlived the disconnect.
     await page.waitForTimeout(1800);
     expect(await harnessCalls(page, 'GET')).toHaveLength(reads);
     expect(await harnessCalls(page, 'POST')).toHaveLength(0);
@@ -454,8 +439,8 @@ for (const event of ['disconnect', 'expired'] as const) {
 }
 
 /**
- * Claude Code's own login on the host (session/account-client.ts), answered in the page: a login that runs until the code
- * is submitted. Returns every POST the page sent, in order.
+ * Claude Code's own login on the host (session/account-client.ts), answered in the page; it runs until the code is
+ * submitted. Returns every POST the page sent, in order.
  */
 async function claudeLoginRoutes(page: Page) {
   const posts: { action: string; id?: string; input?: string }[] = [];
@@ -471,7 +456,7 @@ async function claudeLoginRoutes(page: Page) {
   return posts;
 }
 
-// The host reports an update in progress as `installing` + `updating` (harnesses.ts): the installed version stays usable.
+// The host reports an update as `installing` + `updating` (harnesses.ts).
 test('an update keeps the installed harness usable: the title says 更新中…, its sections stay and a Claude Code login goes on', async ({ page }) => {
   await page.request.post('/__fixture/reset', { data: { harnesses: {
     pi: { state: 'ready', version: '1.0.0' }, claude: { state: 'ready', version: '2.0.0' },

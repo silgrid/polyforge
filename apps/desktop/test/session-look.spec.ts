@@ -1,8 +1,6 @@
 // carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/session-view.css, packages/ui/src/kit/session-markdown.css, packages/ui/src/session/session-tools.css
-// The session reads as pi-web does (owner 2026-12-03, final): messages across the whole session width, the prompt a
-// round light teal bubble on the right, the reply without an avatar under a small 「harness/模型」 line, the process a plain
-// summary line, each tool call one grey line, pi-web's tables, and 复制 / 从此处编辑 / 新会话 on
-// hover while the time stays. Values: pi-web 0.2.4 measured; the bubble, the steps and the composer this design's own.
+// The measures below are the design's: messages across the whole session width, the process a plain summary line, each
+// tool call one grey line.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { contrasts } from './contrast.ts';
@@ -15,7 +13,7 @@ const thread = (page: Page) => page.getByRole('region', { name: '会话历史' }
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
-// Once on each kind of screen, the design's values through ./screens.ts (a 普通屏 shows them at 13/12).
+// The design's values go through ./screens.ts: a 普通屏 shows them at 13/12.
 for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
   test.use({ deviceScaleFactor: screen.deviceScaleFactor });
   test('the prompt is a round light teal bubble on the right, the reply runs the whole column under a small harness/model line', async ({ page, request }) => {
@@ -28,26 +26,22 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
     expect(await style(prompt, 'padding')).toBe('10px 16px');
     expect(await style(prompt, 'max-width')).toBe('70%');
 
-    // The head is pi-web's 11px muted line.
     const head = thread(page).locator('.session-turn-head').first().getByRole('heading');
     await expect(head).toHaveText('pi/glm-5.3');
     expect(await style(head, 'font-size')).toBe(fontSize(screen, 11));
     expect(await style(head, 'font-weight')).toBe(fontWeight(screen, 400, 11));
 
-    // The whole session width: the column is the thread less pi-web's 16px gutters, and the reply starts at its edge.
     const area = (await thread(page).evaluate(el => ({ left: el.getBoundingClientRect().left, width: el.clientWidth })));
     const answer = (await thread(page).locator('.session-message[data-role="assistant"] .session-message-body').first().boundingBox())!;
     expect(Math.round(answer.x - area.left)).toBe(16);
     expect(Math.round(answer.width)).toBe(area.width - 32);
-    // The prompt block ends where the reply ends.
     const block = (await prompt.boundingBox())!;
     expect(Math.abs(block.x + block.width - (answer.x + answer.width))).toBeLessThanOrEqual(1);
-    // The process line starts at the column edge too: plain text, no box.
     const toggle = thread(page).locator('.session-process-toggle').first();
     expect(Math.round((await toggle.boundingBox())!.x - area.left)).toBe(16);
     expect(await style(toggle, 'background-color')).toBe('rgba(0, 0, 0, 0)');
     expect(await style(toggle, 'font-size')).toBe(fontSize(screen, 13));
-    // pi-web's order and spacing: the prompt, 16px, the process line, 16px, the head, 4px, the answer it heads.
+    // Order and spacing: the prompt, 16 px, the process line, 16 px, the head, 4 px, the answer it heads.
     const user = (await thread(page).locator('article.session-message[data-role="user"]').first().boundingBox())!;
     const fold = (await toggle.boundingBox())!;
     const headBox = (await thread(page).locator('.session-turn-head').first().boundingBox())!;
@@ -61,7 +55,7 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
   });
 });
 
-// Once on each kind of screen, the design's values through ./screens.ts (a 普通屏 shows them at 13/12).
+// The design's values go through ./screens.ts: a 普通屏 shows them at 13/12.
 for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
   test.use({ deviceScaleFactor: screen.deviceScaleFactor });
   test('a tool call is one grey line without a box, and tables take pi-web\'s rows', async ({ page, request }) => {
@@ -107,19 +101,16 @@ test.describe('the steps and the composer', () => {
     }
     for (const row of [done!, edit!]) expect(await width(row.locator('.session-tool-status'))).toBe(1);
     for (const row of [failed!, agent!, unknown!]) expect(await width(row.locator('.session-tool-status'))).toBeGreaterThan(20);
-    // The state right after the name, a sub-agent's count of calls after it.
     const name = (await agent!.locator('.session-tool-label').boundingBox())!;
     const state = await left(agent!.locator('.session-tool-status'));
     expect(state - (name.x + name.width)).toBeLessThanOrEqual(8);
     expect(await left(agent!.locator('.session-tool-preview'))).toBeGreaterThan(state);
 
-    // Steps in a row sit 4px apart, 24px tall each, a sub-agent's too.
     const [first, second] = [(await done!.boundingBox())!, (await failed!.boundingBox())!];
     expect(first.height).toBe(24);
     expect((await agent!.boundingBox())!.height).toBe(24);
     expect(second.y - first.y - first.height).toBe(4);
 
-    // Open, its content is one light sheet under the name.
     await failed!.locator('summary').click();
     const body = failed!.locator('.session-tool-body');
     await expect(body).toContainText('11 通过，1 失败');

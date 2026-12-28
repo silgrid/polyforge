@@ -2,7 +2,7 @@
 import { expect, test } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 
-// A reply's fenced code is coloured by its language through the shared highlighter (refractor); unknown languages stay plain.
+// The shared highlighter is refractor; unknown languages stay plain.
 test('a reply\'s fenced code is coloured by its language and keeps its text', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
   const reply = ['验证命令：', '', '```bash', 'npm test && echo "ok"', '```', '', '```unknown-lang', 'plain text', '```'].join('\n');
@@ -46,7 +46,6 @@ test('a reply\'s Markdown reads as pi-web\'s: a code card with its language and 
     const style = getComputedStyle(node);
     return [style.fontSize, style.fontWeight];
   });
-  // pi-web .markdown-body (owner 2026-12-03): 1.16em, 1.08em, then .98em, all 600, on the 14px reply text.
   expect(await type('h1')).toEqual(['16.24px', '600']);
   expect(await type('h2')).toEqual(['15.12px', '600']);
   expect(await type('h3')).toEqual(['13.72px', '600']);
@@ -64,7 +63,6 @@ test('a reply\'s Markdown reads as pi-web\'s: a code card with its language and 
   await expect(card.getByRole('button', { name: '已复制' })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('const a = 1;');
 
-  // pi-web's frame runs across the column.
   const [table, column] = await Promise.all([markdown.locator('.session-markdown-table').boundingBox(), markdown.boundingBox()]);
   expect(Math.abs(table!.width - column!.width)).toBeLessThanOrEqual(1);
   expect(await type('th')).toEqual(['13px', '600']);

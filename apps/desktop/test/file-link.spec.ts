@@ -1,10 +1,6 @@
 // carries: apps/station/src/faces/files.ts, packages/ui/src/kit/FileLinks.tsx, packages/ui/src/kit/preview-link.ts, packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/FileView.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/files/file-explorer.css, packages/ui/src/kit/file-link.ts, packages/ui/src/kit/SafeSessionMarkdown.tsx, packages/ui/src/kit/session-markdown.css, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/session-view.css, packages/ui/src/kit/session-upload.ts, packages/ui/src/kit/open-in-files.ts, packages/files/src/files.ts, packages/ui/src/session/WebTab.tsx, packages/ui/src/kit/web-tab-context.ts
-// A reply's file paths open in the files panel: inline code that reads as a path and a Markdown link to a
-// local file are links named 「在文件浏览器中打开 X」; a click finds the file (the session directory, else the host's search
-// by suffix) and opens it there at its line; several matches are offered, a miss and a path outside the workspace are
-// said; web links stay web links. A path the session's workspace lacks is looked up in the host's other registered
-// workspaces and opens there, the files panel marked 「来自工作空间 <名>」 (FILELINK2, the owner's osp-wx/gmi-ws case). Real
-// file routes over real files (packages/files/src/files.ts); screenshots go to PF_FILELINK_SHOTS when it is set.
+// Real file routes over real files (packages/files/src/files.ts). A path is looked up in the session directory, then by
+// suffix, then in the host's other registered workspaces. PF_FILELINK_SHOTS names a directory for review pictures.
 import { once } from 'node:events';
 import { mkdirSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -19,7 +15,7 @@ import { fileHost } from './file-host-fixture.ts';
 import { signIn } from './page-fixture.ts';
 
 const shots = process.env.PF_FILELINK_SHOTS;
-/** The host's registered workspaces: the session's (work) and two more, as their folders lie on this disk. */
+/** The registered workspaces, the session's (work) first, as their folders lie on this disk. */
 const places = () => [['work', 'work'], ['gmi-ws', 'gmi-ws'], ['alpha', 'alpha']].map(([folder, name]) =>
   ({ id: workspacePlaceId(join(host.root, folder)), name, path: join(host.root, folder) }));
 const host = fileHost({ places });
@@ -46,7 +42,7 @@ async function shoot(page: Page, name: string) {
   await page.screenshot({ path: join(shots, `${name}.png`) });
 }
 
-/** Signs in and opens the Pi history session, whose one reply is `text` (`reply`). */
+/** Signs in and opens the Pi history session, whose one reply is `text`. */
 async function openReply(page: Page, { phone = false, text = reply, first = 'indexer/traits.rs' } = {}) {
   await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
     messages: [{ role: 'user', content: '源码从哪读起？' }, { role: 'assistant', content: text }], entryIds: ['u', 'a'], hasMore: false,
@@ -65,7 +61,7 @@ test.beforeEach(async ({ page }) => {
   host.put('a/routing_host.rs', lines('a/routing_host.rs', 5));
   host.put('b/routing_host.rs', lines('b/routing_host.rs', 5));
   host.put('docs/guide.md', '# 指南\n\n第三行说明。\n\n第五行。\n');
-  // The other registered workspaces (FILELINK2): gmi-ws holds the repository the session's reply names.
+  // gmi-ws holds the repository the session's reply names.
   host.put('../gmi-ws/.repo/ieops-datachain/kv-indexer/Cargo.toml', '[package]\nname = "kv-indexer"\nversion = "0.1.0"\n');
   host.put('../gmi-ws/tools/shared.toml', 'gmi\n');
   host.put('../alpha/tools/shared.toml', 'alpha\n');
@@ -76,7 +72,6 @@ test('a path with a line opens in the files panel at that line; a Markdown file 
   await openReply(page);
   await expect(explorer(page)).toBeHidden();
   await shoot(page, 'filelink-1280-reply');
-  // Code that is not a path, and a web link, are what they were.
   await expect(thread(page).locator('code', { hasText: 'apply_event' })).toHaveCount(1);
   await expect(thread(page).getByRole('button', { name: /apply_event/ })).toHaveCount(0);
   const web = thread(page).getByRole('link', { name: '网页', exact: true });
@@ -93,7 +88,6 @@ test('a path with a line opens in the files panel at that line; a Markdown file 
   await expect(page.locator('.session-notices')).toBeEmpty();
   await shoot(page, 'filelink-1280-opened-line');
 
-  // A Markdown link to a file, its line in a #L fragment; reached from the keyboard.
   const guide = fileLink(page, 'docs/guide.md 第 3 行');
   await expect(guide).toHaveText('说明文档');
   await guide.focus();
@@ -104,12 +98,11 @@ test('a path with a line opens in the files panel at that line; a Markdown file 
 
 test('a path not where it says opens its one match, offers several, and says a miss or an outside path', async ({ page }) => {
   await openReply(page);
-  // indexer/traits.rs is not in the session directory: the host's search finds lib/kv_router/indexer/traits.rs.
+  // Not in the session directory: the host's search finds lib/kv_router/indexer/traits.rs.
   await fileLink(page, 'indexer/traits.rs').click();
   await expect(tab(page, 'traits.rs')).toHaveAttribute('aria-selected', 'true');
   await expect(fileView(page).locator('.file-view-path')).toHaveText('lib/kv_router/indexer/traits.rs');
 
-  // Two routing_host.rs: a choice above the composer, the first one focused; Esc cancels it.
   await fileLink(page, 'routing_host.rs').click();
   const choices = page.getByRole('group', { name: '选择要打开的 routing_host.rs', exact: true });
   await expect(choices).toContainText('工作空间里有 2 个 routing_host.rs，选择要打开的：');
@@ -123,7 +116,6 @@ test('a path not where it says opens its one match, offers several, and says a m
   await expect(tab(page, 'routing_host.rs')).toHaveAttribute('aria-selected', 'true');
   await expect(fileView(page).locator('.file-view-path')).toHaveText('b/routing_host.rs');
 
-  // Nowhere in the host's workspaces (FILELINK2: the other workspaces are searched too).
   await fileLink(page, 'missing_file.rs').click();
   await expect(notice(page, '本主机的工作空间里都找不到 missing_file.rs。')).toBeVisible();
   await shoot(page, 'filelink-1280-missing');
@@ -137,8 +129,8 @@ test('a path not where it says opens its one match, offers several, and says a m
 });
 
 /**
- * The owner's case (12-05): a session of osp-wx names `ieops-datachain/kv-indexer/Cargo.toml`, a file of the workspace
- * gmi-ws (its .repo), relatively and by its absolute path; another path lies in two other workspaces.
+ * A session of osp-wx names a file of the workspace gmi-ws (its .repo), relatively and by its absolute path; another
+ * path lies in two other workspaces.
  */
 const ownerReply = () => [
   '依赖在 `ieops-datachain/kv-indexer/Cargo.toml`，绝对路径是 `' + join(host.root, 'gmi-ws/.repo/ieops-datachain/kv-indexer/Cargo.toml') + ':2`。',
@@ -150,7 +142,6 @@ const originNote = (page: Page) => explorer(page).getByRole('note');
 test('the owner\'s case: a path of another registered workspace opens there, marked, and the way back is the session\'s directory', async ({ page }) => {
   const absolute = join(host.root, 'gmi-ws/.repo/ieops-datachain/kv-indexer/Cargo.toml');
   await openReply(page, { text: ownerReply(), first: 'ieops-datachain/kv-indexer/Cargo.toml' });
-  // Not in the session's workspace: found in gmi-ws, the files panel switching to it and saying so.
   await fileLink(page, 'ieops-datachain/kv-indexer/Cargo.toml').click();
   await expect(originNote(page)).toContainText('来自工作空间 gmi-ws');
   await expect(tab(page, 'Cargo.toml')).toHaveAttribute('aria-selected', 'true');
@@ -158,20 +149,18 @@ test('the owner\'s case: a path of another registered workspace opens there, mar
   await expect(fileView(page)).toContainText('name = "kv-indexer"');
   await expect(page.locator('.session-notices')).toBeEmpty();
   await shoot(page, 'filelink2-1280-other-workspace');
-  // 「插入草稿」 writes such a file's absolute path (the session rule for files outside the workspace).
+  // A file outside the session's workspace is written as its absolute path.
   await fileView(page).getByRole('button', { name: '插入草稿', exact: true }).click();
   await expect(page.locator('.session-composer textarea')).toHaveValue(`@${absolute} `);
   await originNote(page).getByRole('button', { name: '回到会话目录', exact: true }).click();
   await expect(originNote(page)).toHaveCount(0);
   await expect(explorer(page).getByRole('navigation', { name: '项目文件树' })).toContainText('scheduling');
 
-  // Its absolute path with a line opens in gmi-ws too, at the line.
   await fileLink(page, `${absolute} 第 2 行`).click();
   await expect(originNote(page)).toContainText('来自工作空间 gmi-ws');
   await expect(tab(page, 'Cargo.toml')).toHaveAttribute('aria-selected', 'true');
   await expect(currentLine(page)).toHaveText('2');
 
-  // In two other workspaces: both offered with their workspaces' names; the chosen one opens there.
   await fileLink(page, 'tools/shared.toml').click();
   const choices = page.getByRole('group', { name: '选择要打开的 tools/shared.toml', exact: true });
   await expect(choices).toContainText('本主机的工作空间里有 2 个 tools/shared.toml，选择要打开的：');
@@ -188,10 +177,8 @@ test('a web link to a repository file still opens the page; the icon after it op
   await expect(upstream).toHaveAttribute('href', 'https://github.com/ai-dynamo/dynamo/blob/main/lib/kv_router/indexer/traits.rs#L7');
   await expect(upstream).toHaveAttribute('target', '_blank');
   const icon = fileLink(page, 'lib/kv_router/indexer/traits.rs 第 7 行');
-  // Only that link has one: a link to a page (网页) has none.
   await expect(thread(page).locator('.session-file-link-icon')).toHaveCount(1);
   await expect(icon).toHaveAttribute('title', '在文件浏览器中打开 lib/kv_router/indexer/traits.rs 第 7 行');
-  // The icon sits right after the link, on its line.
   const [linkBox, iconBox] = [await upstream.boundingBox(), await icon.boundingBox()];
   expect(Math.abs(iconBox!.x - (linkBox!.x + linkBox!.width))).toBeLessThan(8);
   expect(iconBox!.height).toBeLessThanOrEqual(22);
@@ -202,7 +189,7 @@ test('a web link to a repository file still opens the page; the icon after it op
   await expect(currentLine(page)).toHaveText('7');
 });
 
-/** A reply naming a page of the workspace's www/: relatively, by its absolute path, and as its /files/ address. */
+/** One page of the workspace's www/, named relatively, by its absolute path and by its /files/ address. */
 const wwwReply = [
   '报告在 `www/report/index.html`，也就是 `/fixture/work/www/report/index.html`；网页地址 /files/work/report/ 。',
   '',
@@ -211,7 +198,6 @@ const wwwReply = [
 
 test('on a host without a preview origin a path in the workspace\'s www/ opens its /files/ page, relative or absolute; other paths still open in the files panel', async ({ page }) => {
   await openReply(page, { text: wwwReply, first: 'www/report/index.html' });
-  // In a page of its own, no search and no 「找不到」.
   for (const name of ['www/report/index.html', '/fixture/work/www/report/index.html']) {
     const popup = page.waitForEvent('popup');
     await fileLink(page, name).click();
@@ -233,7 +219,7 @@ test.describe('on a host with a preview origin', () => {
   let previewServer: Server;
   let preview: string;
   test.beforeAll(async () => {
-    // As the station's preview origin: the 网页 tab's frame page and the workspaces' www/.
+    // Stands for the station's preview origin: the 网页 tab's frame page and the workspaces' www/.
     const www = createWww({ workspaces: () => places().filter(place => place.name !== 'alpha') });
     previewServer = createServer((req, res) => {
       const url = new URL(req.url ?? '/', preview);
@@ -258,7 +244,6 @@ test.describe('on a host with a preview origin', () => {
     const elsewhere = join(host.root, 'gmi-ws/www/other.html');
     await openReply(page, { text: `报告 \`www/report/index.html\`，也就是 \`/fixture/work/www/report/index.html\`；网页地址 /files/work/report/ 。计划 \`www/plan.pdf\`，别处 \`${elsewhere}\`。`,
       first: 'www/report/index.html' });
-    // The page knows the preview origin: 网页 tabs open.
     await expect(thread(page).getByRole('link', { name: '/files/work/report/', exact: true })).toHaveAttribute('href', `${preview}/files/work/report/`, slow);
     const popups: string[] = [];
     page.context().on('page', opened => popups.push(opened.url()));
@@ -273,7 +258,6 @@ test.describe('on a host with a preview origin', () => {
       await back();
       await expect(fileLink(page, name)).toBeVisible(slow);
     }
-    // Another registered workspace's, found by the host.
     await fileLink(page, elsewhere).click();
     await expect(shown('/files/gmi-ws/other.html')).toHaveText('别处的页', slow);
     await expect(webTabs).toHaveText(['测试报告', '别处的页'], slow);
@@ -294,15 +278,14 @@ test.describe('on a host with a preview origin', () => {
 test.describe('phone app 390', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
-  // The phone apps have the files panel too (dev.30 M-NAV): a reply's path opens it over the conversation at its line,
-  // and the app's back closes it again.
+  // The files panel opens over the conversation; the app's back closes it.
   test('in the phone apps a reply\'s path opens the files panel at its line, and back returns to the reply', async ({ page }) => {
     await fakeAndroidApp(page);
     await openReply(page, { phone: true });
     await expect(page.locator('html')).toHaveAttribute('data-shell', 'android');
     await fileLink(page, 'scheduling/selector/reference.rs 第 3 行').tap();
     await expect(explorer(page)).toBeVisible();
-    // The phone's files page (M-FILES): the file under its own header; back leaves it for the reply, not the tree.
+    // Opened by a path, the file's back leads to the reply, not to the tree.
     await expect(explorer(page).getByRole('heading', { name: 'reference.rs', level: 2, exact: true })).toBeVisible();
     await expect(currentLine(page)).toHaveText('3');
     expect((await explorer(page).boundingBox())!.width).toBe(390);
@@ -311,7 +294,6 @@ test.describe('phone app 390', () => {
     expect(await pressBack(page)).toBe(true);
     await expect(explorer(page)).toBeHidden();
     await expect(fileLink(page, 'scheduling/selector/reference.rs 第 3 行')).toBeVisible();
-    // Opened again from the top bar, the file's 返回文件列表 goes to the tree, and back from a file then does too.
     await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '文件', exact: true }).tap();
     await explorer(page).getByRole('button', { name: '返回文件列表', exact: true }).tap();
     await expect(explorer(page).getByRole('navigation', { name: '项目文件树' })).toBeVisible();

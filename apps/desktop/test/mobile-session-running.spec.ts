@@ -1,7 +1,5 @@
 // carries: packages/ui/src/kit/mobile-shell.ts, packages/ui/src/session/SessionRunningList.tsx, packages/ui/src/session/SessionPopover.tsx, packages/ui/src/session/SessionRunningDetail.tsx, packages/ui/src/session/session-running-detail.css, packages/ui/src/session/session-view.css, packages/ui/src/kit/SessionIcon.tsx
-// On a phone, once per phone width: the 「后台 N」 button beside the state above the composer, shown while sub-agents or
-// tasks run, takes a finger; its popover, as wide as the message box, stays on the screen, its rows one under another and
-// a finger high, and under a row's detail, whose head puts the name and 关闭 over the state and 定位.
+// The 「后台 N」 popover is as wide as the message box and a finger can use it.
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { fakeAndroidApp, pressBack } from './fake-bridges.ts';
@@ -13,7 +11,6 @@ test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
 });
 
-/** seed-claude running, with a sub-agent and a task in the background. */
 async function twoInBackground(page: Page, request: APIRequestContext) {
   await emit(request, 'seed-claude', { type: 'agent_start' });
   await open(page, /^Claude 历史/);
@@ -25,7 +22,7 @@ async function twoInBackground(page: Page, request: APIRequestContext) {
   }
 }
 
-/** Whether presses 15 px above and 7 px below the 后台 pill reach it: its press area is 44 px high (the pill keeps its look). */
+/** The pill keeps its look, but its press area is 44 px high: 15 px above and 7 px below it. */
 const pressArea = (page: Page) => runningButton(page).evaluate(node => {
   const box = node.getBoundingClientRect();
   const x = box.left + box.width / 2;
@@ -138,11 +135,9 @@ test('on a phone a detail\'s head is two lines, 关闭 over 定位, a finger tel
     const box = async (part: typeof name) => (await part.boundingBox())!;
     const [heading, x, there] = [await box(name), await box(close), await box(jump)];
     const middle = (part: typeof x) => part.y + part.height / 2;
-    // The first line: the name (a command's first of up to three), 关闭 at its right.
     expect(heading.y).toBeLessThan(middle(x));
     expect(heading.y + heading.height).toBeGreaterThan(middle(x));
     expect(heading.x + heading.width).toBeLessThanOrEqual(x.x);
-    // The second: kind, state, time and the buttons, 定位 under 关闭, 停止 before it.
     for (const part of ['kind', 'status', 'time']) expect(Math.abs(middle(await box(head.locator(`.session-running-detail-${part}`))) - middle(there)), part).toBeLessThan(2);
     expect(there.y).toBeGreaterThanOrEqual(Math.max(x.y + x.height, heading.y + heading.height));
     expect(Math.abs(x.x + x.width - there.x - there.width)).toBeLessThan(1);

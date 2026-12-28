@@ -11,8 +11,8 @@ import type { ViteDevServer } from 'vite';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture } from './fixture.mjs';
 
-// The session component embedded in another page: the workflow editor's chat reuses
-// the conversation page's code, by session id, inside the page's own landmark, backed by the same fake workstation.
+// The session component inside another page: the workflow editor's chat reuses the conversation page's code by session
+// id, inside that page's own landmark.
 const html = '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><div id="root"></div>' +
   '<script type="module" src="/test/session-panel-fixture.tsx"></script></html>';
 
@@ -64,17 +64,15 @@ async function open(page: Page, query = '') {
 
 test('embedded by session id, the panel is a named region in the page, without the place line', async ({ page }) => {
   await open(page);
-  // One landmark of the page's own: the panel does not nest a second <main>.
+  // The panel must not nest a second <main>.
   await expect(page.getByRole('main')).toHaveCount(1);
   await expect(page.getByRole('main')).toHaveAccessibleName('工作流编辑');
   const region = panel(page);
   await expect(region.getByRole('region', { name: '会话历史' })).toContainText('历史提问');
   await expect(region.locator('.session-location')).toHaveCount(0);
   await expect(region.getByText('对话 · ', { exact: false })).toHaveCount(0);
-  // The state (for a screen reader) and 总结 stay.
   await expect(region.locator('.session-state')).toHaveText('空闲');
   await expect(region.getByRole('button', { name: '总结', exact: true })).toBeVisible();
-  // An ordinary session keeps its permission picker and both message actions.
   await expect(region.getByRole('button', { name: /^(会话权限，|权限未报告$)/ })).toBeVisible();
   await expect(region.getByRole('button', { name: '从此处编辑' })).toHaveCount(1);
   await expect(region.getByRole('button', { name: '新会话' })).toHaveCount(1);
@@ -98,14 +96,13 @@ test('the state is for a screen reader alone, and the row\'s buttons keep its en
   let size = await small();
   expect(size.width).toBeLessThanOrEqual(1);
   expect(size.height).toBeLessThanOrEqual(1);
-  // The row has no place line here, and 总结 and 反馈 still sit at its end.
   const meta = await boxOf(region.locator('.session-meta'));
   const summary = await boxOf(region.getByRole('button', { name: '总结', exact: true }));
   const feedback = await boxOf(region.getByRole('button', { name: '反馈', exact: true }));
   expect(summary.x).toBeGreaterThan(meta.x + meta.width / 2);
   expect(feedback.x).toBeGreaterThanOrEqual(summary.x + summary.width);
   expect(Math.abs((feedback.x + feedback.width) - (meta.x + meta.width))).toBeLessThanOrEqual(8);
-  // Running too: the screen reader hears it and the box stays visually hidden; the buttons stay at the end.
+  // Only the screen reader gets the state: its box stays visually hidden.
   await region.getByLabel('消息', { exact: true }).fill('并行核对');
   await region.getByRole('button', { name: '发送', exact: true }).click();
   await expect(region.locator('.session-state [role=status]')).toHaveText('运行中');
@@ -189,7 +186,7 @@ test('the background popover closes on Esc from its trigger without reaching the
   // With the popover closed, Esc on the same button reaches the enclosing page.
   await page.keyboard.press('Escape');
   await expect(events.getByRole('listitem').filter({ hasText: 'escape' })).toHaveCount(1);
-  // The enclosing page does hear Esc when it is not stopped by the popover.
+  // The enclosing page does hear Esc when the popover does not stop it.
   await page.getByRole('button', { name: '换到 Claude 会话' }).focus();
   await page.keyboard.press('Escape');
   await expect(events.getByRole('listitem').last()).toHaveText('escape');
@@ -211,7 +208,7 @@ test('the panel keeps its own draft, sends it, and reports tool ends and the set
   await expect(events.getByRole('listitem')).toHaveText(['tool:wf_apply_patch:ok:rev 1 → 2']);
   expect((await request.post(`${origin}/__fixture/release`, { data: { id: 'seed-pi' } })).ok()).toBe(true);
   await expect(region.getByText('流式回答完成')).toBeVisible();
-  // The workstation reports a turn's end twice (agent_settled, prompt_done): the host's reaction is to be idempotent.
+  // The workstation reports a turn's end twice (agent_settled, prompt_done): the host's reaction has to be idempotent.
   await expect(events.getByRole('listitem').last()).toHaveText('settled');
   await expect(events.getByRole('listitem').first()).toHaveText('tool:wf_apply_patch:ok:rev 1 → 2');
   await expect(events.getByRole('listitem').filter({ hasText: /^tool:/ })).toHaveCount(1);
@@ -252,18 +249,18 @@ test('record mode opens a Step session the list omits, watches once it runs, and
   expect((await trace()).filter(entry => /\/permissions$/.test(entry.pathname ?? '') || entry.type === 'get_harness_options')).toEqual([]);
   const watches = async () => (await trace()).filter(entry => /\/watch$/.test(entry.pathname ?? '') && entry.session === 'step-1').length;
   expect(await watches()).toBe(0);
-  // The Step starts running: the record view notices the lease change and subscribes.
+  // The record view notices the lease change and subscribes.
   down = false;
   expect((await request.post(`${origin}/__fixture/emit`, { data: { id: 'step-1', event: { type: 'agent_start' } } })).ok()).toBe(true);
   await expect.poll(watches, { timeout: 8_000 }).toBeGreaterThan(0);
   expect((await request.post(`${origin}/__fixture/emit`, { data: { id: 'step-1', history: {
     role: 'assistant', content: [{ type: 'text', text: '实时新行' }] }, event: { type: 'message_end' } } })).ok()).toBe(true);
   await expect(region.getByText('实时新行')).toBeVisible();
-  // The Step ends: the watch closes and the history read holds the same row once.
+  // The watch closes with the Step, and the history read holds the same row once.
   expect((await request.post(`${origin}/__fixture/release`, { data: { id: 'step-1' } })).ok()).toBe(true);
   await expect(region.getByText('流式回答完成')).toBeVisible();
   await expect.poll(async () => (await trace()).filter(entry => /\/close$/.test(entry.pathname ?? '')).length, { timeout: 8_000 }).toBeGreaterThan(0);
-  // The settled turn folds its earlier reply; opening it shows the same row once from history.
+  // Read from the history, the row still shows once.
   await region.getByRole('button', { name: /1 条消息/ }).click();
   await expect(region.getByText('实时新行')).toHaveCount(1);
 });
@@ -284,11 +281,10 @@ test('workflow editor slot opens its session: no permission or fork, keeps edit,
   const region = panel(page);
   await expect(region.getByText('工作流历史回答')).toBeVisible();
   await expect(region.getByText('工作流问题')).toBeVisible();
-  // The permission picker is hidden and its endpoint is never read.
   await expect(region.getByRole('button', { name: /^(会话权限，|权限未报告$)/ })).toHaveCount(0);
   const trace = async () => (await (await request.get(`${origin}/__fixture/trace`)).json()) as { pathname?: string; type?: string }[];
   expect((await trace()).filter(entry => /\/permissions$/.test(entry.pathname ?? ''))).toEqual([]);
-  // 「从此处编辑」 stays; fork is hidden even though the host passed onFork.
+  // Fork is hidden even though the host passed onFork.
   await expect(region.getByRole('button', { name: '从此处编辑' })).toHaveCount(1);
   await expect(region.getByRole('button', { name: '新会话' })).toHaveCount(0);
   const modelButton = region.getByRole('button', { name: '选择模型', exact: true });
@@ -400,7 +396,6 @@ test('步骤浮框：一步的事实、下一轮和会话；Esc 和 ✕ 关掉�
   await expect(flyout(page).getByText('会话 step-build-1')).toBeVisible();
   await expect(flyout(page).getByText(/决定台账|整票决定|历次会话/)).toHaveCount(0);
   await expect(flyout(page).getByRole('button', { name: '关闭步骤浮框' })).toBeFocused();
-  // The panel beside it stays usable: another step shows in the same flyout.
   await step(page, '验证').click();
   await expect(flyout(page)).toHaveAccessibleName('验证 · 第 1 轮');
   await expect(state(page)).toHaveText('停下等你');
@@ -416,7 +411,6 @@ test('步骤浮框：一步的事实、下一轮和会话；Esc 和 ✕ 关掉�
 
 const agentDetail = (page: Page) => flyout(page).getByRole('dialog', { name: '子 Agent 详情' });
 const taskDetail = (page: Page) => flyout(page).getByRole('dialog', { name: '后台任务详情' });
-/** Opens 构建's flyout, its session running and watched. */
 async function openRunningStep(page: Page) {
   await openFlyoutPage(page);
   const post = (path: string, data: object) => page.request.post(`${origin}/__fixture/${path}`, { data: { id: 'step-build-1', ...data } });
@@ -478,7 +472,6 @@ test('步骤浮框：后台 N 列出子代理和任务，详情只能看，Esc �
   await expect(flyout(page)).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(flyout(page)).toHaveCount(0);
-  // The same with the list alone open.
   await openStepWork(page);
   await runningList(page);
   await work.end();
@@ -530,7 +523,7 @@ test('步骤浮框：退回过的步骤能换看第几轮，还没重跑的一�
   await expect(flyout(page).getByText(/^本轮/)).toContainText('Opus 5.5');
   await expect(flyout(page).getByText('会话 step-build-1')).toBeVisible();
   await expect(flyout(page).getByText('会话 step-build-2')).toHaveCount(0);
-  // Verified before the rework: its next round has not started, the one before can be read.
+  // Verified before the rework: its next round has not started, but the one before can be read.
   await step(page, '验证').click();
   await expect(flyout(page)).toHaveAccessibleName('验证 · 第 2 轮');
   await expect(state(page)).toHaveText('等第 2 轮');
@@ -538,7 +531,6 @@ test('步骤浮框：退回过的步骤能换看第几轮，还没重跑的一�
   await expect(flyout(page).getByText('这一轮还没开始，没有会话。')).toBeVisible();
   await rounds.getByRole('button', { name: '第 1 轮' }).click();
   await expect(flyout(page).getByText('会话 step-verify-1')).toBeVisible();
-  // Never started: no round in the title and none to choose.
   await step(page, '审查').click();
   await expect(flyout(page)).toHaveAccessibleName('审查');
   await expect(flyout(page).getByText('这一步还没开始，没有会话。')).toBeVisible();
@@ -549,7 +541,6 @@ test('步骤浮框在大窗口里宽 696、高是面板内的 80%；窄窗口里
   await page.setViewportSize({ width: 1440, height: 900 });
   await openFlyoutPage(page);
   await step(page, '构建').click();
-  // 12 px from the panel (420 wide) on its left, from its top and from the window.
   const box = async () => { const { x, y, width, height } = (await flyout(page).boundingBox())!; return [x, y, width, height].map(Math.round); };
   await expect.poll(box).toEqual([1440 - 420 - 12 - 696, 12, 696, Math.round((900 - 24) * .8)]);
   await page.setViewportSize({ width: 1024, height: 700 });
@@ -569,11 +560,9 @@ test('步骤浮框：下一轮的面板改首选、备用和跳过，按钮上�
   await expect(rows.first()).toContainText('来自项目配置');
   await expect(rows.last()).toContainText('备用');
   await expect(rows.last()).toContainText('首选用不了时才用');
-  // The panel stands inside the flyout.
   const [outer, inner] = [(await flyout(page).boundingBox())!, (await nextPanel(page).boundingBox())!];
   expect(inner.y + inner.height).toBeLessThanOrEqual(outer.y + outer.height);
   expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width);
-  // Esc in a menu of the panel closes that menu alone, then the panel, then the flyout.
   await nextPanel(page).getByRole('button', { name: '选择 Harness' }).first().click();
   await expect(flyout(page).getByRole('listbox')).toBeVisible();
   await page.keyboard.press('Escape');
@@ -587,7 +576,6 @@ test('步骤浮框：下一轮的面板改首选、备用和跳过，按钮上�
   await flyout(page).getByText('完成', { exact: true }).click();
   await expect(nextPanel(page)).toHaveCount(0);
   await expect(flyout(page)).toBeVisible();
-  // A change keeps the rest of the chain.
   await next(page).click();
   await rows.first().getByRole('button', { name: '选择 Effort' }).click();
   await page.getByRole('option', { name: '低', exact: true }).click();

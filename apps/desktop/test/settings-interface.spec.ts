@@ -4,9 +4,8 @@ import type { Page } from '@playwright/test';
 import { signIn as enter } from './page-fixture.ts';
 import { expectSettingsPage, goToSettings } from './settings-nav.ts';
 
-// 设置 › 界面: 外观 holds the theme, the font sizes and the layout; a choice of a few short options is segments, the
-// interface's font sizes sliders; 使用偏好 draws 入门's steps left in place, with no guide dialog; 终端 is one card with
-// a preview under it. No page needs a word of help, and none says a banned word.
+// A choice of a few short options is segments, an interface font size a slider. No page needs a word of help, and none says a
+// banned word.
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const go = goToSettings;
@@ -26,7 +25,7 @@ async function open(page: Page) {
 
 const saved = async (page: Page) => (await (await page.request.get('/api/client-state')).json()).state as Record<string, unknown>;
 
-/** The shown page's sections (a title that only repeats the page's is read out, not shown), its rows aligned at one right edge, no help and no banned word. */
+/** A title that only repeats the page's is read out, not shown; the rows align at one right edge. */
 async function expectTidy(page: Page, sections: readonly (readonly [string, string])[]) {
   // A section says where it writes only where that is not the host.
   await expect(shown(page).locator('.pf-set-group-title')).toHaveText(sections.map(([title]) => title));
@@ -38,7 +37,6 @@ async function expectTidy(page: Page, sections: readonly (readonly [string, stri
   await expect(shown(page).locator('.pf-set-tip-button')).toHaveCount(0);
   const text = await shown(page).innerText();
   expect(banned.filter(word => text.includes(word))).toEqual([]);
-  // Every control of the page ends on one line: the rows' right edge.
   const ends = await shown(page).locator('.pf-set-row-control').evaluateAll(cells =>
     [...new Set(cells.map(cell => Math.round(cell.getBoundingClientRect().right)))]);
   expect(ends).toHaveLength(1);
@@ -54,7 +52,6 @@ test('外观 is two cards: the theme and the sizes, then the layout; the sizes a
   await open(page);
   await expectSettingsPage(page, '外观');
   await expectTidy(page, [['主题与字号', ''], ['布局', '']]);
-  // Neither title is shown.
   for (const title of await shown(page).locator('.pf-set-group-head').all()) expect((await title.boundingBox())!.width).toBeLessThanOrEqual(1);
   const look = section(page, '主题与字号');
   await expect(look.getByRole('group', { name: '主题' }).locator('label')).toHaveText(['跟随系统', '浅色', '雾青', '深色']);
@@ -65,14 +62,11 @@ test('外观 is two cards: the theme and the sizes, then the layout; the sizes a
   await expect(width.locator('label')).toHaveText(['窄', '适度', '平铺']);
   await expect(layout.getByRole('textbox', { name: '窗格最小宽度' })).toHaveValue('640');
   await expect(layout.getByRole('switch', { name: '紧凑列表' })).toBeVisible();
-  // No drop-down is left on the page.
   await expect(shown(page).getByRole('combobox')).toHaveCount(0);
-  // The two sliders' ↺ stand on one line.
   const resets = await shown(page).locator('.pf-inline-range-reset').evaluateAll(buttons =>
     buttons.map(button => Math.round(button.getBoundingClientRect().left)));
   expect(resets).toHaveLength(2);
   expect(new Set(resets).size).toBe(1);
-  // A segment applies at once and is saved on the host.
   await width.getByRole('radio', { name: '窄', exact: true }).check();
   await expect(width.getByRole('status', { name: '已保存' })).toBeVisible();
   await expect.poll(async () => (await saved(page)).chatContentWidth).toBe('narrow');

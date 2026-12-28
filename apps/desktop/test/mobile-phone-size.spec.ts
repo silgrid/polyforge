@@ -1,7 +1,6 @@
 // carries: apps/desktop/src/renderer/style.css, apps/desktop/src/renderer/settings-view.css, packages/ui/src/kit/*.css, packages/ui/src/kit/settings/*.css, packages/ui/src/execution/*.css, packages/ui/src/workitem/work-items-view.css, packages/ui/src/session/session-view.css, packages/ui/src/messaging/*.css, packages/ui/src/files/*.css, packages/ui/src/workspace/*.css
-// How tall a phone paints its buttons, fields and rows on each page, and how much taller a finger hits them
-// (finger-target.ts): the size of every kind of control, a real tap at the ends of its reach, and rows of buttons whose
-// reaches do not meet. A tablet's and a desktop's sizes: work-items.spec.ts.
+// How tall a phone paints its controls, and how much taller a finger hits them (finger-target.ts). The reaches of a
+// row's buttons must not meet. A tablet's and a desktop's sizes: work-items.spec.ts.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { openComposerSession } from './composer-layout.ts';
@@ -15,9 +14,8 @@ import { ask, at, cardOf, composer, conversation, headOf, longHistory, openPane,
 
 test.describe.configure({ timeout: 90_000 });
 const name = (root: Page | Locator, label: string | RegExp) => root.getByRole('button', { name: label, exact: true });
-/** The page is no wider than the screen. */
 const fits = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
-/** `targets` are painted in rows, a second one included; the rows' tops. */
+/** `targets` are painted in rows, a second one included. Returns the rows' tops. */
 async function twoRows(targets: Locator[]) {
   const tops = new Set(await Promise.all(targets.map(async target => Math.round((await target.boundingBox())!.y))));
   expect(tops.size, 'the buttons take two rows').toBeGreaterThan(1);
@@ -77,7 +75,7 @@ test('票管家对话: the head\'s buttons, the answers in two rows, the compose
   await expectFinger(name(conversation(page), '发送'), { box: 36, reach: 44, wide: 36 });
   await expectFinger(composer(page), { box: 36, font: '16px' });
   await fits(page);
-  // Where the butler has no session yet, the composer standing in for it is as tall.
+  // The composer standing in for a butler without a session is as tall.
   await head[0]!.tap();
   await cardOf(page, 'sandbox#600').tap();
   await expectFinger(conversation(page).locator('.run-conv-composer > button'), { box: 36, reach: 44 });
@@ -113,7 +111,7 @@ test('会话: the composer\'s row, an approval, and choices in two rows', async 
   await fits(page);
 });
 
-/** The phone app on 工单 with a ticket that waits for its confirmation, in a project four workspaces map. */
+/** A ticket that waits for its confirmation, in a project four workspaces map. */
 async function openWork(page: Page) {
   const item = { id: 'wi_291', slug: 'polyforge#291', project: 'polyforge', profile: 'default', status: 'needs_owner', displayStatus: 'awaiting_analysis', goal: '默认关闭遥测',
     bundle_name: 'develop', source: 'human', brief: { what: '关闭遥测上报', why: '现在默认打开', after: '新装的主机不再上报' }, createdAt: at(0) };
@@ -166,7 +164,7 @@ test('a phone app turned sideways is still a phone: 「＋」, 「确认并开�
   await fits(page);
 });
 
-/** The page as the Android app shows it, turned sideways: a phone still, though wider than one. */
+/** Turned sideways it is a phone still, though wider than one. */
 async function sideways(page: Page) {
   await fakeAndroidApp(page);
   await page.setViewportSize({ width: 844, height: 390 });
@@ -236,7 +234,7 @@ test('设置: rows, fields, segments and buttons; a button on a drop-down\'s lin
   await expectTaps(acts, 44);
 });
 
-/** 团队消息 of the phone app's AIHub `default`: one chat, and one round of the agents'. */
+/** One chat, and one round of the agents'. */
 async function openMessages(page: Page) {
   const last = { text: '收到，谢谢。', createdAt: at(2), mine: true }, you = { mine: true };
   const round = { id: 'msg-1', title: '先做第 1、3 块', state: 'pending', lastId: 'msg-1-1', lastAt: at(3), from: { mine: true, agent: 'butler', wi: 'wi_640', workItem: 'polyforge#640' }, to: you };

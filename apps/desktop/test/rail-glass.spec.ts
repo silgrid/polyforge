@@ -1,6 +1,6 @@
 // carries: apps/desktop/src/renderer/rail-glass.css, apps/desktop/src/renderer/main.tsx, packages/ui/src/kit/ui/window-chrome.ts, packages/ui/src/kit/page-bridge.ts, apps/desktop/src/renderer/native-host-update-card.css
-// The Mac app's glass sidebar: with a windowChrome.glassRail the page is see-through behind its sidebar and nowhere else.
-// A screenshot without the browser's white (omitBackground) has the page's own alpha, as the app's transparent view does.
+// A screenshot without the browser's white (omitBackground) has the page's own alpha, as the app's transparent view
+// does.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { contrasts } from './contrast.ts';
@@ -40,7 +40,7 @@ async function alphas<Name extends string>(page: Page, areas: Record<Name, { x: 
     }));
   }, { png, areas: areas as Record<string, { x: number; y: number; width: number; height: number }> }) as Promise<Record<Name, number>>;
 }
-/** Adds a style sheet the page's own rules (CSP) let a script add; returns its removal. */
+/** The page's CSP lets a script add rules this way. Returns the sheet's removal. */
 async function sheet(page: Page, css: string) {
   const added = await page.evaluateHandle(css => {
     const sheet = new CSSStyleSheet();
@@ -57,7 +57,7 @@ async function sides(page: Page) {
   const rail = Math.round((await page.locator('.shell-rail').boundingBox())!.width);
   return { rail: { x: 0, y: 0, width: rail, height }, rest: { x: rail, y: 0, width: width - rail, height } };
 }
-/** The sidebar is see-through, and nothing beside it: not the 5px gap, the toolbar or the page. */
+/** Nothing beside the sidebar is see-through: not the 5 px gap, the toolbar or the page. */
 const expectGlass = (page: Page) => expect(async () => {
   const { rail, rest } = await alphas(page, await sides(page));
   expect([rail, rest]).toEqual([0, 255]);
@@ -71,7 +71,10 @@ const desktops = {
   black: '#000',
   white: '#fff',
 };
-/** That desktop, for the eye to judge contrast on, under the colour the window's under-window material has in each scheme; the sidebar adds no colour of its own. */
+/**
+ * For the eye to judge contrast on: the desktop lies under the colour the window's under-window material has in each
+ * scheme, as the sidebar adds no colour of its own.
+ */
 const desktop = (page: Page, behind: keyof typeof desktops) => sheet(page, `
   html { --material: rgb(246 246 248 / .66); background: linear-gradient(var(--material), var(--material)), ${desktops[behind]} !important; }
   html[data-theme='dark'] { --material: rgb(30 30 33 / .68); }`);

@@ -28,19 +28,17 @@ test.beforeEach(async ({ page, request }) => {
 
 test('the session tab bar and every side panel header share one 32px height', async ({ page }) => {
   await signIn(page);
-  // The toolbar row is 42px (dev.23: 44 → 42, app-shell.css --shell-toolbar-height).
+  // 42 px is app-shell.css --shell-toolbar-height.
   expect(await height(page, '.shell-topbar')).toBe(42);
   expect(await height(page, '.pane-tabbar')).toBe(32);
   for (const which of ['jobs', 'files', 'messages', 'shell'] as const) {
     if (await tool(page, labels[which]).getAttribute('aria-expanded') !== 'true') await tool(page, labels[which]).click();
     await expect(panel(page, labels[which])).toBeVisible();
     expect(await height(page, headers[which]), which).toBe(32);
-    // Header and session tab bar end on one line.
     const [bar, head] = await Promise.all(['.pane-tabbar', headers[which]].map(selector =>
       page.locator(selector).first().evaluate(element => element.getBoundingClientRect().bottom)));
     expect(head, which).toBe(bar);
     if (which !== 'files') continue;
-    // The tree's header beside the file tabs: the same height, on the same line.
     expect(await height(page, '.file-ide-tree-head')).toBe(32);
     expect(await page.locator('.file-ide-tree-head').evaluate(element => element.getBoundingClientRect().bottom)).toBe(bar);
   }

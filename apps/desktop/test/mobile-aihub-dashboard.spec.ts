@@ -1,9 +1,7 @@
 // carries: packages/ui/src/workitem/dashboard/*, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/settings/nav.tsx, packages/ui/src/kit/mobile-shell.ts
-// The AIHub page on a phone, at the phone widths (playwright.config.ts phone-*): the drawer's 「AIHub」 opens it, in the phone app and in a phone's browser. A phone keeps
-// 运行态势 and 我的工单, only mine, a visit's own choice that the host's client state never saves; one head row (the
-// sub-pages, the AIHub, 「⋯」 with 刷新, 管理 AIHub 连接, who reads and when); 我的工单 is the statuses' row over cards
-// of two lines; a detail replaces its list, 「←」 beside its title, and the back button returns to it. No ops view, no
-// filters, no 「去设置 ›」 but the AIHub's own key; an AIHub before 只看我的 says to look on a computer or a tablet.
+// A phone shows only 运行态势 and 我的工单 of the AIHub page, and only mine: a visit's own choice, which the host's client
+// state never saves. No ops view, no filters, no 「去设置 ›」 but the AIHub's own key; an AIHub without 只看我的 says to look on
+// a computer or a tablet.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { dashState, routeDashboard, stepRows } from './aihub-dashboard-fixture.ts';
@@ -22,7 +20,7 @@ const reset = { settings: { cells: [settingsCell('default')], canAddCells: true,
   workspaces: { cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1' }] } };
 const box = async (locator: Locator) => (await locator.boundingBox())!;
 
-/** Nothing reaches past the window's right edge: not the document, not the page's own scroller. */
+/** Not the document, not the page's own scroller. */
 async function noOverflow(page: Page) {
   const widths = await page.evaluate(() => {
     const scroller = document.querySelector('.dash')!;
@@ -32,7 +30,6 @@ async function noOverflow(page: Page) {
   expect(widths.dash).toBeLessThanOrEqual(0);
 }
 
-/** The drawer's 「AIHub」: the page shows at 只看我的's 运行态势, the drawer closes, and the entry is the current page. */
 async function openFromDrawer(page: Page, state: DashState = dashState()) {
   await routeDashboard(page, state);
   await page.goto('/');
@@ -66,13 +63,11 @@ async function settingsAt(page: Page, title: string, path: string) {
 /** One head row, only mine, cards of two lines, a detail in its list's place. */
 async function phoneLayout(page: Page, info: TestInfo) {
   const width = page.viewportSize()!.width;
-  // The head: the two sub-pages, the AIHub and 「⋯」 on one row; the title is read aloud only.
   await expect(tabs(page).getByRole('button')).toHaveText(['运行态势', '我的工单']);
   const middles = await Promise.all([...await tabs(page).getByRole('button').all(), dash(page).locator('.dash-hub'), more(page)]
     .map(async item => { const { y, height } = await box(item); return Math.round(y + height / 2); }));
   for (const middle of middles) expect(Math.abs(middle - middles[0])).toBeLessThanOrEqual(2);
   await expect(dash(page).getByRole('heading', { name: 'AIHub', level: 1 })).toBeAttached();
-  // No ops view and nothing to filter or manage from here.
   await expect(dash(page).getByRole('group', { name: '视角' })).toHaveCount(0);
   await expect(dash(page).getByRole('region', { name: '项目分布' })).toHaveCount(0);
   await expect(dash(page).getByRole('button', { name: /去设置|^管理 AIHub 连接 ›$/ })).toHaveCount(0);
@@ -80,7 +75,6 @@ async function phoneLayout(page: Page, info: TestInfo) {
   await noOverflow(page);
   await page.screenshot({ path: info.outputPath(`aihub-phone-${width}.png`), fullPage: true });
 
-  // 我的工单: the four statuses one row, then cards of two lines.
   await tabs(page).getByRole('button', { name: '我的工单', exact: true }).click();
   const statuses = await dash(page).getByRole('group', { name: '状态' }).getByRole('button').evaluateAll(buttons =>
     buttons.map(button => Math.round(button.getBoundingClientRect().top)));
@@ -98,7 +92,6 @@ async function phoneLayout(page: Page, info: TestInfo) {
   await noOverflow(page);
   await page.screenshot({ path: info.outputPath(`aihub-phone-mine-${width}.png`), fullPage: true });
 
-  // A detail replaces the list, 「←」 on its title's row; the back button returns to the list.
   await cards(page).first().getByRole('button').click();
   const detail = dash(page).getByRole('region', { name: '工单详情' });
   const [link, title] = await Promise.all([detail.getByRole('button', { name: '返回列表' }), detail.getByRole('heading', { level: 3 })].map(box));
@@ -110,7 +103,6 @@ async function phoneLayout(page: Page, info: TestInfo) {
   expect(await pressBack(page)).toBe(true);
   await expect(cards(page).first()).toBeVisible();
   await expect(detail).toHaveCount(0);
-  // 「←」 does the same.
   await cards(page).first().getByRole('button').click();
   await detail.getByRole('button', { name: '返回列表' }).click();
   await expect(cards(page).first()).toBeVisible();
@@ -166,7 +158,6 @@ test('in the app 「⋯」 refreshes, says who reads, and 「管理 AIHub 连接
   await menu.getByRole('menuitem', { name: '管理 AIHub 连接', exact: true }).click();
   await settingsAt(page, 'AIHub default', '设置 › AIHub › 连接');
   await expect(settings(page).getByRole('region', { name: 'AIHub 详情', exact: true })).toBeVisible();
-  // At that AIHub a level deeper: back to 连接's list, 设置's list, then out to the AIHub page as it was left.
   for (let n = 0; n < 3; n++) expect(await pressBack(page)).toBe(true);
   await expect(settings(page)).toHaveCount(0);
   await expect(tabs(page).getByRole('button', { name: '我的工单', exact: true })).toHaveAttribute('aria-current', 'page');
@@ -181,7 +172,7 @@ test('a refused key in the app: 「去设置 › AIHub（更换密钥）」 open
   await expect(settings(page).locator('[data-settings-target="key"] input')).toBeVisible();
 });
 
-// A phone's browser (a touch screen up to 700 px wide, no app around the page): the same drawer entry, the same menu.
+// A touch screen up to 700 px wide with no app around the page.
 test('in a phone\'s browser the drawer\'s AIHub opens 只看我的, and 「⋯ → 管理 AIHub 连接」 opens 设置 at that AIHub @phone-390-only', async ({ page }) => {
   test.setTimeout(60_000);
   expect((await page.request.post('/__fixture/reset', { data: reset })).ok()).toBe(true);
@@ -193,7 +184,6 @@ test('in a phone\'s browser the drawer\'s AIHub opens 只看我的, and 「⋯ �
   await more(page).click();
   await dash(page).getByRole('menuitem', { name: '管理 AIHub 连接', exact: true }).click();
   await settingsAt(page, 'AIHub default', '设置 › AIHub › 连接');
-  // ← goes up to 连接's list, then 设置's list, then closes 设置: the AIHub page again.
   await settings(page).getByRole('button', { name: '返回连接', exact: true }).click();
   await settings(page).getByRole('button', { name: '返回设置列表', exact: true }).click();
   await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
@@ -201,8 +191,7 @@ test('in a phone\'s browser the drawer\'s AIHub opens 只看我的, and 「⋯ �
   await expect(dash(page).getByRole('region', { name: '我的运行中', exact: true })).toBeVisible();
 });
 
-// The host's client state is shared with the computers: a phone's sub-page and lens are its visit's
-// own, never written; a computer's saved choice does not move a phone off 运行态势 or 只看我的.
+// The host's client state is shared with the computers, so neither may write to or follow the other's choice.
 test('a phone saves neither its sub-page nor its lens, and a computer\'s saved ones do not move it @phone-390-only', async ({ page }) => {
   test.setTimeout(60_000);
   await fakeAndroidApp(page);
@@ -217,7 +206,7 @@ test('a phone saves neither its sub-page nor its lens, and a computer\'s saved o
   await expect(tabs(page).getByRole('button', { name: '运行态势', exact: true })).toHaveAttribute('aria-current', 'page');
   await tabs(page).getByRole('button', { name: '我的工单', exact: true }).click();
   await expect(cards(page).first()).toBeVisible();
-  // Past the client state's save delay (client-state.ts saveDelayMs, 300 ms): nothing was written.
+  // Past the client state's save delay (client-state.ts saveDelayMs, 300 ms).
   await page.waitForTimeout(1_000);
   const state = (await (await page.request.get('/api/client-state')).json()).state;
   expect([state.dashboardTab, state.dashboardLens]).toEqual(['pools', 'ops']);

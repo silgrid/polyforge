@@ -1,6 +1,6 @@
 // carries: packages/ui/src/kit/mobile-shell.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css, packages/ui/src/session/session-view.css, packages/ui/src/memory/memory-view.css, packages/ui/src/memory/MemoryView.tsx, packages/ui/src/workitem/WorkItemsView.tsx, packages/ui/src/workitem/WorkDetails.tsx, packages/ui/src/kit/desktop-surfaces.css, packages/ui/src/execution/jobs-pane.css, apps/desktop/src/renderer/index.html, apps/desktop/src/renderer/main.tsx, apps/desktop/src/shared/client-app-bridge.ts, apps/brand/icon-small.svg, apps/desktop/src/renderer/WorkstationMenu.tsx, apps/desktop/src/renderer/app-hosts.ts, packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/WorkspaceShell.tsx, packages/ui/src/kit/session-place.ts, packages/ui/src/kit/ThemeMenu.tsx, packages/ui/src/workitem/WorkItemParts.tsx
-// The host page in the Android app (plan-android §2.4, §8 S3), once per phone width (playwright.config.ts phone-*):
-// a fake window.polyforgeClient stands in for the app's bridge, and `pressBack` presses its back button.
+// The host page in the Android app: a fake window.polyforgeClient stands in for the app's bridge, and `pressBack`
+// presses its back button.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { fakeAndroidApp, pressBack } from './fake-bridges.ts';
@@ -9,7 +9,8 @@ import { checkCompactBox, tailnet } from './composer-layout.ts';
 import { routeFiles } from './file-explorer-fixture.ts';
 import { signIn } from './page-fixture.ts';
 
-// The browser maps a tailnet name to the fixture (composer-layout.ts tailnet); only the host-name test opens the page there.
+// The browser maps a tailnet name to the fixture (composer-layout.ts tailnet); only the host-name test opens the page
+// there.
 test.use({ launchOptions: { args: tailnet.args } });
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jTaUAAAAASUVORK5CYII=', 'base64');
@@ -25,7 +26,7 @@ const memories = [
 const workItem = { id: 'wi_fixture1', slug: 'polyforge#999', project: 'polyforge', profile: 'public', status: 'running',
   goal: '验证手机上的工单详情', createdAt: '2026-11-29T11:00:00Z' };
 
-/** The Android app, counting how often the page asks for its back button. */
+/** Counts how often the page asks for the app's back button. */
 const fakeBridge = (page: Page) => fakeAndroidApp(page, () => {
   const win = window as { __pfBack?: () => boolean; __pfBackSubscriptions?: number };
   win.__pfBackSubscriptions = 0;
@@ -36,7 +37,7 @@ const fakeBridge = (page: Page) => fakeAndroidApp(page, () => {
   } };
 });
 
-/** The host's data for the walkthrough: one Cell·project, its waiting work item and three memories. */
+/** One Cell·project, its waiting work item and three memories. */
 async function routeData(page: Page) {
   await page.route(/\/api\/polyforge\/work-items(\/[^?]+)?\?/, route => {
     const url = new URL(route.request().url());
@@ -57,7 +58,6 @@ async function shot(page: Page, info: TestInfo, name: string) {
   await page.screenshot({ path: info.outputPath(`${name}-${width}.png`), animations: 'disabled' });
 }
 
-/** Nothing reaches past the window's right edge. */
 async function fitsWidth(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
 }
@@ -75,23 +75,20 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
   await signIn(page);
   await expect(page.locator('html')).toHaveAttribute('data-shell', 'android');
   expect(await page.evaluate(() => (window as { __pfBackSubscriptions?: number }).__pfBackSubscriptions)).toBe(1);
-  // The phone apps offer the files panel and the terminal too (dev.30 M-NAV): the top bar's four tools.
   await expect(tool(page, '文件')).toBeVisible();
   await expect(tool(page, '终端')).toBeVisible();
   await expect(tool(page, '运行态')).toBeVisible();
-  // An app before dev.30 (no listHosts) has no host switcher in the page: its own host list switches hosts (AND2).
+  // An app without listHosts has no host switcher in the page: its own host list switches hosts.
   await expect(page.getByRole('banner').locator('.shell-station-menu')).toHaveCount(0);
-  // The top bar's buttons follow its 15% shorter height (owner 2026-12-03): 37 px, a 32 px target at least
-  // (mobile-chrome-height.spec.ts); approve and answer below are 32 px pressed over 44, the composer's 停止 36.
+  // The top bar's buttons are 37 px, a 32 px target at least (mobile-chrome-height.spec.ts); approve and answer below
+  // are 32 px pressed over 44, the composer's 停止 36.
   expect((await navButton(page).boundingBox())!.height).toBeGreaterThanOrEqual(32);
   await shot(page, info, '01-home');
-  // Nothing to close and no history: the app goes on (its host list or the background).
   expect(await pressBack(page)).toBe(false);
 
   await navButton(page).click();
   await expect(rail(page)).toBeVisible();
-  // The drawer: 工单, 记忆, 工作流 and AIHub at its top, 设置 at its foot (M-NAV); no 数据迁移. AIHub is
-  // a rail page on a phone too (design v1 §14-3); the old 「aihub」 link is gone (dev.30 DASH-UI).
+  // A phone offers no 数据迁移; AIHub is a rail page here too.
   for (const name of ['工单入口', '记忆', '工作流', 'AIHub']) await expect(rail(page).getByRole('button', { name, exact: true })).toBeVisible();
   await expect(rail(page).getByRole('link', { name: 'aihub' })).toHaveCount(0);
   await expect(rail(page).getByRole('button', { name: '设置', exact: true })).toBeVisible();
@@ -107,7 +104,6 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
   await fitsWidth(page);
   await shot(page, info, '03-session');
 
-  // Reply, then the host asks for a permission: the approval buttons are finger-sized.
   await composer(page).fill('请执行需要权限的命令');
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(page.locator('[data-streaming]')).toBeVisible();
@@ -122,7 +118,6 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
   await allow.click();
   await expect(page.getByText('允许运行 git push？')).toHaveCount(0);
 
-  // A question with choices: each choice is a finger-sized button.
   const select = { id: 'seed-pi', dialog: { id: 'pi-select', method: 'select', title: '选择发布渠道', options: ['dev', 'dev2', 'stable'] } };
   expect((await request.post('/__fixture/dialog', { data: select })).ok()).toBe(true);
   const choice = page.getByRole('button', { name: 'dev2', exact: true });
@@ -130,12 +125,11 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
   await shot(page, info, '05-answer');
   await choice.click();
   await expect(page.getByText('选择发布渠道')).toHaveCount(0);
-  // The composer's own buttons as tall as the textarea's row, the box at its height: 停止
-  // 36 px (composer-layout.ts; mobile-composer-compact.spec.ts checks the whole composer area).
+  // 停止 is as tall as the textarea's row; mobile-composer-compact.spec.ts checks the whole composer area.
   await checkCompactBox(page, 'touch', ['停止']);
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
 
-  // An image from the phone (the app's file chooser fills the same <input type=file>).
+  // The app's file chooser fills the same <input type=file>.
   await page.locator('.session-attachments input[type=file]').setInputFiles({ name: 'screenshot.png', mimeType: 'image/png', buffer: png });
   const pending = page.getByRole('list', { name: '待发送附件' });
   await expect(pending).toContainText('screenshot.png');
@@ -143,8 +137,8 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
   await expect(page.getByRole('button', { name: '发送', exact: true })).toBeInViewport();
   await fitsWidth(page);
   await shot(page, info, '06-attach');
-  // Its answer, not just the request: the fixture starts the turn when it handles the prompt, and /__fixture/release
-  // refuses a turn that has not started (409) — the request leaving the page is no sign of that.
+  // Wait for the answer, not just the request: the fixture starts the turn when it handles the prompt, and
+  // /__fixture/release refuses a turn that has not started (409).
   const prompt = page.waitForResponse(item => item.request().method() === 'POST' && item.url().endsWith('/api/agent/seed-pi')
     && item.request().postDataJSON()?.type === 'prompt');
   await page.getByRole('button', { name: '发送', exact: true }).click();
@@ -158,7 +152,7 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
   await expect(rail(page)).toBeVisible();
 });
 
-// A computer's choice: a phone has no title to unfold the pages with, and does not write the choice back.
+// A phone has no title to unfold the pages with, so a computer's fold must not hide them, nor be written back.
 test('the page links show on a phone though folded on a computer, where they stay folded @phone-390-only', async ({ page, request, browser }) => {
   expect((await request.post('/__fixture/reset', { data: { clientState: { polyforgeFolded: true } } })).ok()).toBe(true);
   await signIn(page);
@@ -178,7 +172,7 @@ test('the page links show on a phone though folded on a computer, where they sta
   }
 });
 
-// Turned sideways the app is wider than the phone layout and its sidebar stands beside the page, in a computer's sizes.
+// Turned sideways the app is wider than the phone layout, and its sidebar has a computer's sizes.
 test('紧凑列表 chosen on a computer leaves the phone app\'s sidebar as it is, turned sideways too @phone-390-only', async ({ page, request }) => {
   await page.setViewportSize({ width: 844, height: 390 });
   expect((await request.post('/__fixture/reset', { data: { clientState: { compact: true } } })).ok()).toBe(true);
@@ -205,14 +199,12 @@ test('the Android shell walks through work items: list, detail, and back', async
   await expect(detail.getByRole('heading', { name: /验证手机上的工单详情/ })).toBeVisible();
   await fitsWidth(page);
   await shot(page, info, '08-work-item-detail');
-  // Turned sideways the list stands beside the detail, under the page's own title row.
   const upright = page.viewportSize()!;
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(list).toBeVisible();
   await expect(page.getByRole('button', { name: '建工单', exact: true })).toBeVisible();
   await page.setViewportSize(upright);
   await expect(list).toBeHidden();
-  // Back: the detail's 返回列表, then the conversations.
   expect(await pressBack(page)).toBe(true);
   await expect(list).toBeVisible();
   await expect(detail).toBeHidden();
@@ -228,7 +220,6 @@ test('the Android shell walks through memory: list, detail, and back', async ({ 
   const list = page.getByRole('region', { name: '记忆列表', exact: true });
   const detail = page.getByRole('region', { name: '记忆详情', exact: true });
   await expect(list.getByRole('button')).toHaveCount(3);
-  // Before a pick the list shows alone, the filters above it.
   await expect(detail).toBeHidden();
   await expect(page.locator('.memory-filters')).toBeVisible();
   await fitsWidth(page);
@@ -242,7 +233,7 @@ test('the Android shell walks through memory: list, detail, and back', async ({ 
   expect(await pressBack(page)).toBe(true);
   await expect(list).toBeVisible();
   await expect(detail).toBeHidden();
-  // The first row, shown before any pick, opens too.
+  // The first row is already selected before any pick, and must still open.
   await list.getByRole('button', { name: /首期平台评审/ }).click();
   await expect(detail.getByRole('heading', { name: '首期平台评审' })).toBeVisible();
   expect(await pressBack(page)).toBe(true);
@@ -263,11 +254,10 @@ async function watchToasts(page: Page) {
 }
 
 const settingsDialog = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
-/** The settings level shown on a phone (M-SETTINGS): its title in the head. */
+/** The settings level shown on a phone: its title in the head. */
 const settingsTitle = (page: Page) => settingsDialog(page).locator('.pf-settings-head').getByRole('heading', { level: 2 });
 
-// The phone apps have 设置 since dev.30 (M-SETTINGS' two levels, M-NAV batch 3): 「+」 with no Harness that can run says
-// so as the desktop does and opens 设置 at Harness.
+// 「+」 with no Harness that can run says so and leads to 设置, as on a desktop.
 test('a new session with no Harness in the Android shell says so and opens 设置 at Harness @phone-390-only', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: { empty: true, claude: false, harnesses: {} } })).ok()).toBe(true);
   await signIn(page);
@@ -291,9 +281,6 @@ test('a new session closes the panel over it', async ({ page }) => {
   await expect(composer(page)).toBeVisible();
 });
 
-// Every way into 设置 opens it in the app (M-NAV batch 3): the drawer's 设置 on its list, an entry that names a place
-// straight at its page — the data pages' 「设置 Polyforge」 — and back goes up a level. The drawer manages no workspace
-// on a phone: no 「⋯」 on a workspace.
 test('in the Android shell 设置 opens: the drawer\'s on its list, 设置 Polyforge at its page @phone-390-only', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: { jobMode: 'ack', workspaces: {
     list: [{ path: '/fixture/work', name: 'work', bindings: [] }], cells: [{ profile: 'public', state: 'serving', configHash: 'sha-1' }],
@@ -307,7 +294,6 @@ test('in the Android shell 设置 opens: the drawer\'s on its list, 设置 Polyf
   expect(await pressBack(page)).toBe(true);
   await expect(settingsDialog(page)).toHaveCount(0);
 
-  // A workspace without AIHub · 项目: 记忆 offers 设置 Polyforge, which opens AIHub › 连接.
   await navButton(page).click();
   await expect(rail(page).locator('summary[aria-label="work 工作空间菜单"]')).toHaveCount(0);
   await rail(page).getByRole('button', { name: '记忆', exact: true }).click();
@@ -316,9 +302,6 @@ test('in the Android shell 设置 opens: the drawer\'s on its list, 设置 Polyf
   expect(await toasts()).toEqual([]);
 });
 
-// The top bar in the app: 工单, 团队消息, 文件, the terminal and the theme menu, each 36 px
-// wide and touching, all inside the window at 360 px too; files and the terminal open over the whole width, and back
-// closes them.
 test('the Android shell\'s top bar holds five 36 px tools, the theme menu last; files and the terminal open full width and back closes them',
   async ({ page }, info) => {
     await routeFiles(page);
@@ -338,7 +321,6 @@ test('the Android shell\'s top bar holds five 36 px tools, the theme menu last; 
       expect(box.x + box.width, String(button)).toBeLessThanOrEqual(width);
       boxes.push(box);
     }
-    // Touching, never overlapping: one target ends where the next begins.
     for (let at = 1; at < boxes.length; at++) expect(Math.abs(boxes[at].x - (boxes[at - 1].x + boxes[at - 1].width)), `${at}`).toBeLessThanOrEqual(0.5);
     await fitsWidth(page);
 
@@ -363,9 +345,8 @@ test('the Android shell\'s top bar holds five 36 px tools, the theme menu last; 
     await expect(page.getByText('Pi 历史回答')).toBeVisible();
   });
 
-// The app's saved hosts in the top bar: the desktop's host menu at the left, its rows the app's
-// listHosts; a row switches through switchHost, a failure leaves the page and says the app's reason; 「添加主机…」 goes
-// back to the app's own host list, where hosts are added.
+// The rows are the app's listHosts and switch through switchHost; 「添加主机…」 goes to the app's own host list, where hosts
+// are added.
 test('the Android app switches hosts from the top bar: its saved hosts, a failure stays and says why, 添加主机… opens its list',
   async ({ page }, info) => {
     await fakeAndroidApp(page, () => {
@@ -390,7 +371,6 @@ test('the Android app switches hosts from the top bar: its saved hosts, a failur
     const menu = page.getByRole('banner').locator('.shell-station-menu');
     const summary = menu.locator('summary');
     await expect(summary).toBeVisible();
-    // At the top bar's left, beside the drawer button; the four tools still fit.
     expect((await summary.boundingBox())!.x).toBeLessThan((await tool(page, '运行态').boundingBox())!.x);
     await expect(page.getByRole('group', { name: '工作区工具' }).getByRole('button')).toHaveCount(5);
     await fitsWidth(page);
@@ -403,7 +383,7 @@ test('the Android app switches hosts from the top bar: its saved hosts, a failur
     const office = hosts.getByRole('button', { name: /办公室/ });
     await expect(office).toContainText('离线');
     await expect(office).toContainText('主机没有响应');
-    // A host that removed this phone: pair again in the app's list.
+    // This host removed the phone: it has to be paired again in the app's list.
     const removed = hosts.getByRole('button', { name: /旧主机/ });
     await expect(removed).toContainText('已移除');
     await expect(removed).toContainText('在「添加主机…」里重新配对');
@@ -412,30 +392,26 @@ test('the Android app switches hosts from the top bar: its saved hosts, a failur
     await shot(page, info, '14-hosts');
     // Read when the page opened, then as the menu did.
     expect(await calls()).toEqual(['list', 'list']);
-    // Back closes an open host menu first.
     expect(await pressBack(page)).toBe(true);
     await expect(hosts).toBeHidden();
 
-    // A failed switch: the page stays, the menu closes, the app's reason shows.
     await summary.click();
     await office.click();
     await expect(page.locator('.desktop-toast-host')).toContainText('连不上「办公室」：主机没有响应。');
     await expect(hosts).toBeHidden();
     await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-    // The shown host: nothing to switch, the menu closes.
     await summary.click();
     await hosts.getByRole('button', { name: /开发机/ }).click();
     await expect(hosts).toBeHidden();
-    // 「添加主机…」: the app's own host list.
     await summary.click();
     await hosts.getByRole('button', { name: '添加主机…', exact: true }).click();
     await expect(hosts).toBeHidden();
     expect(await calls()).toEqual(['list', 'list', 'list', 'switch h2', 'list', 'list', 'open list']);
   });
 
-// The app's own name for the host, without the menu being opened: read when the page opens, and again when
-// the app's host list, where it is renamed, gives the page back. The app only hides the page meanwhile, so that return is
-// no visibilitychange or focus, but a resize: the list and the page make room for the navigation bar differently.
+// The host's name is read when the page opens and again when the app's host list, where it is renamed, gives the page
+// back. The app only hides the page meanwhile, so that return is no visibilitychange or focus, but a resize: the list
+// and the page make room for the navigation bar differently.
 test('改过的主机名字：打开页面就在左上角和输入框下面，在主机列表里改名后退回来两处都跟着变，终端标签还在', async ({ page }) => {
   await page.addInitScript(() => {
     (window as unknown as { __hostName: string }).__hostName = '工作站';
@@ -469,7 +445,7 @@ test('改过的主机名字：打开页面就在左上角和输入框下面，�
   await page.setViewportSize({ width, height });
   await expect(button).toHaveText('办公室');
   await expect(place).toHaveText(/ · 办公室$/);
-  // Under another name after a reload, the tab is still the one kept for this address.
+  // The kept tabs go by the address, not by the host's name.
   await page.addInitScript(() => { (window as unknown as { __hostName: string }).__hostName = '机房'; });
   await page.reload();
   await expect(button).toHaveText('机房');
@@ -477,8 +453,7 @@ test('改过的主机名字：打开页面就在左上角和输入框下面，�
   await expect(tab).toBeVisible();
 });
 
-// Outside the bridge's contract a switch may throw (a broken app): the page still says so, in one general sentence, and
-// the menu takes the next choice.
+// The bridge's contract does not let a switch throw, but a broken app may.
 test('a host switch that throws says 切换主机失败 with its reason, and the menu works again @phone-390-only', async ({ page }) => {
   await fakeAndroidApp(page, () => ({
     async listHosts() {
@@ -497,18 +472,16 @@ test('a host switch that throws says 切换主机失败 with its reason, and the
   await expect.poll(toasts).toEqual(['切换主机失败：桥断开']);
   await expect(hosts).toBeHidden();
   await expect(menu.getByRole('status')).toHaveCount(0);
-  // Not left waiting: the next choice runs (and fails the same way).
+  // Not left waiting: the next choice runs, and fails the same way.
   await menu.locator('summary').click();
   await expect(hosts).not.toHaveAttribute('aria-busy');
   await hosts.getByRole('button', { name: /办公室/ }).click();
   await expect.poll(toasts).toEqual(['切换主机失败：桥断开', '切换主机失败：桥断开']);
 });
 
-// Until the app's list is read the button has the page's own address: a tailnet name is its first label, as the session's
-// place line does (session-place.ts), the full address in its title; then the app's name for the host, cut to its first
-// label too when it is a tailnet name, as is every row's name and address in the list. The button shows its
-// icon, its state's dot and the name; the name gives way with an ellipsis, then below 370 px the icon, never
-// the tools.
+// Until the app's list is read the button has the page's own address: a tailnet name shows its first label, the full
+// address in its title. The app's own name for the host is cut to its first label too when it is a tailnet name, as is
+// every row in the list. When space runs out the name gives way first, then below 370 px the icon, never the tools.
 test('at a tailnet address the top bar\'s host button shows the short name, from the page\'s address and then the app\'s list, never a tailnet suffix',
   async ({ page }) => {
     await fakeAndroidApp(page, () => ({
@@ -520,7 +493,8 @@ test('at a tailnet address the top bar\'s host button shows the short name, from
       async switchHost() { return { ok: true }; },
       openHostList() {},
     }));
-    // The form: only the browser knows this name (--host-resolver-rules), a request from the test does not.
+    // The login is the form's: only the browser knows this name (--host-resolver-rules), a request from the test does
+    // not.
     await page.goto(`${tailnet.origin}/`);
     await page.getByRole('button', { name: '设置主机', exact: true }).click();
     await page.getByLabel('主机密钥').fill('fixture-secret');
@@ -531,7 +505,6 @@ test('at a tailnet address the top bar\'s host button shows the short name, from
     await expect(summary.getByText(tailnet.short, { exact: true })).toBeVisible();
     await expect(summary.locator('.shell-station-dot')).toBeVisible();
     await expect(summary).toHaveAttribute('title', tailnet.origin);
-    // Nothing runs past the width: the button, and the top bar's four tools whole.
     await expect(summary).toBeInViewport({ ratio: 1 });
     await expect(page.getByRole('group', { name: '工作区工具' }).getByRole('button')).toHaveCount(5);
     for (const button of await page.getByRole('group', { name: '工作区工具' }).getByRole('button').all()) {
@@ -549,7 +522,6 @@ test('at a tailnet address the top bar\'s host button shows the short name, from
     await expect(page.getByText(/\.ts\.net/)).toHaveCount(0);
     await summary.click();
     await expect(list).toBeHidden();
-    // The name is shown whole when it fits, else cut with an ellipsis; the tools stay whole.
     await expect(name).toBeVisible();
     const cut = await name.evaluate(node => node.scrollWidth > node.clientWidth);
     expect(await name.evaluate(node => getComputedStyle(node).textOverflow)).toBe('ellipsis');
@@ -560,8 +532,7 @@ test('at a tailnet address the top bar\'s host button shows the short name, from
     await fitsWidth(page);
   });
 
-// The desktop's theme menu in the phone's top bar: it opens below its button, a tap picks a choice, applied and saved at
-// once with 设置 › 外观's.
+// Applied and saved at once, in 设置 › 外观 too.
 test('the top bar\'s theme menu opens on a phone, a tap switches the theme and the choice is saved', async ({ page }) => {
   await signIn(page);
   const button = page.getByRole('banner').getByRole('button', { name: '主题：跟随系统', exact: true });
@@ -580,7 +551,6 @@ test('back closes the overlays top first: dialog, menu, drawer, panel, then hist
   await signIn(page);
   await navButton(page).click();
   await rail(page).getByRole('button', { name: 'Pi 历史' }).click();
-  // A row's 「⋯」 menu inside the drawer, then the confirmation it opens.
   await navButton(page).click();
   const more = rail(page).locator('summary[aria-label="Pi 历史 会话菜单"]');
   const menu = rail(page).getByRole('menu', { name: 'Pi 历史 会话菜单' });
@@ -599,7 +569,6 @@ test('back closes the overlays top first: dialog, menu, drawer, panel, then hist
   expect(await pressBack(page)).toBe(true);
   await expect(rail(page)).toBeHidden();
 
-  // The side panel lies over the conversation: back closes it, then the conversation shows the session list.
   await tool(page, '运行态').click();
   const jobs = page.getByRole('complementary', { name: '运行态', exact: true });
   await expect(jobs).toBeVisible();
@@ -607,7 +576,7 @@ test('back closes the overlays top first: dialog, menu, drawer, panel, then hist
   await expect(jobs).toBeHidden();
   expect(await pressBack(page)).toBe(true);
   await expect(rail(page)).toBeVisible();
-  // A drawer the back button opened: the next press leaves it to the page's history, then to the app.
+  // The back button opened this drawer, so the next press leaves it to the page's history, then to the app.
   await page.mouse.click(page.viewportSize()!.width - 10, 400);
   await expect(rail(page)).toBeHidden();
   await page.evaluate(() => history.pushState({ step: 1 }, '', location.href));
@@ -624,14 +593,14 @@ test('the soft keyboard keeps the composer in view, whether the page shrinks or 
   await navButton(page).click();
   await rail(page).getByRole('button', { name: 'Pi 历史' }).click();
   const viewport = page.viewportSize()!;
-  // A browser that resizes the page for the keyboard: it gets shorter.
+  // Some browsers resize the page for the keyboard: it gets shorter.
   await composer(page).focus();
   await page.setViewportSize({ width: viewport.width, height: 420 });
   await expect(composer(page)).toBeInViewport();
   await expect(page.getByRole('button', { name: '发送', exact: true })).toBeInViewport();
   await shot(page, info, '11-keyboard');
   await page.setViewportSize(viewport);
-  // One that lets the keyboard cover the page: the visual viewport shrinks, the page lifts its content above it.
+  // Others let the keyboard cover the page: the visual viewport shrinks and the page lifts its content above it.
   await page.evaluate(() => {
     const visual = window.visualViewport!;
     Object.defineProperty(visual, 'height', { configurable: true, get: () => window.innerHeight - 340 });

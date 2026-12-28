@@ -1,8 +1,5 @@
 // carries: packages/ui/src/host/debug/*, apps/desktop/src/renderer/App.tsx (its wiring), packages/host/src/host-resources*
-// The 调试 panel's 主机资源 card on a desktop (client README「调试面板」): on top of the side panel, one
-// GET /api/workstation/resources every 5 s while it shows and the page is visible; a host's own limits, nothing
-// readable, a host without the route; the time choice beside the title, its history from the host on opening and on each
-// switch, remembered for the host, and the note when the window reaches back before the host started.
+// One GET /api/workstation/resources every 5 s while the card shows and the page is visible (client README「调试面板」).
 import { expect, test } from '@playwright/test';
 import type { Page, Request } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
@@ -10,7 +7,6 @@ import { hide, recorder } from './page-requests.ts';
 import type { PageRequest } from './page-requests.ts';
 
 test.describe.configure({ timeout: 60_000 });
-/** A directory for the card's screenshots (review only). */
 const shots = process.env.DEBUG_PANEL_SHOTS;
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -30,11 +26,10 @@ test('a Linux host in a browser: its own limits, curves after two reads, each di
   const log = recorder(page);
   await page.getByRole('button', { name: '调试', exact: true }).click();
   await expect(tile(page, 'CPU')).toContainText('上限 2.8 核');
-  // Counts since the container started say so.
   await expect(tile(page, 'CPU')).toContainText(/累计被限流 \d+ 次/);
   await expect(tile(page, '内存')).toContainText('上限 6 GB');
   await expect(tile(page, '内存')).toContainText('累计因内存不足结束 1 次进程');
-  // The value is the ring's 已用 (anon and kernel), not memory.current with its cache.
+  // 已用 is anon and kernel, not memory.current with its cache.
   await expect(tile(page, '内存').locator('.debug-tile-head > span')).toHaveText('已用 2.3 GB');
   await expect(tile(page, '内存').getByRole('img')).toHaveAccessibleName(/^内存：已用 2\.3 GB，缓存 1\.1 GB，可用 2\.6 GB$/);
   await expect(tile(page, '网络')).toContainText('eth0、tailscale0');
@@ -43,10 +38,9 @@ test('a Linux host in a browser: its own limits, curves after two reads, each di
   await expect(disks).toContainText('还有 /root/.pi');
   await expect(disks.getByRole('listitem').filter({ hasText: '/mnt/backup' })).toContainText('读不到');
   await expect(tile(page, '读写')).toContainText('整个容器合计');
-  // One column, as the whole panel (「上下排列」): each tile under the one before.
   const tiles = await Promise.all(['CPU', '内存', '网络', '磁盘', '读写'].map(name => tile(page, name).boundingBox()));
   for (let i = 1; i < tiles.length; i++) expect(tiles[i]!.y, 'one column').toBeGreaterThan(tiles[i - 1]!.y + tiles[i - 1]!.height - 1);
-  // The second read makes the first point: rates and curves.
+  // Rates and curves need two reads.
   await expect(tile(page, 'CPU').locator('.debug-tile-head > span')).toHaveText(/核$/, { timeout: 12_000 });
   await expect(tile(page, '网络')).toContainText(/接收 [\d.]+ [KM]B\/s/);
   await expect(tile(page, '网络').getByRole('img')).toHaveAccessibleName(/^网络，最近 5 分钟/);
@@ -100,7 +94,7 @@ test('a hidden page reads nothing; another side panel stops the reads', async ({
   log.stop();
 });
 
-/** The host's clock where a time is read off the card: a time of the day before is written with its date. */
+/** A reading from the day before is written with its date, so the test runs at noon. */
 const noon = new Date(2026, 0, 15, 12).getTime();
 const windowChoice = (page: Page) => card(page).getByRole('combobox', { name: '时间范围', exact: true });
 const windowAsked = (request: Request) => new URL(request.url()).pathname === '/api/workstation/resources'
@@ -111,7 +105,6 @@ test('the time choice: history at once, each of the six windows asked for and dr
   const asked: string[] = [];
   page.on('request', request => { const window = windowAsked(request); if (window) asked.push(window); });
   await page.getByRole('button', { name: '调试', exact: true }).click();
-  // Default 5 minutes: the first read brings the history, so the curve is there before a second read.
   await expect(windowChoice(page)).toHaveValue('5m');
   await expect(tile(page, 'CPU').getByRole('img')).toHaveAccessibleName(/^CPU，最近 5 分钟/);
   expect(await tile(page, 'CPU').locator('path').getAttribute('d')).toMatch(/^M[\d.]+ [\d.]+(L[\d.]+ [\d.]+){50,}/);
@@ -127,22 +120,20 @@ test('the time choice: history at once, each of the six windows asked for and dr
     await read;
     await expect(tile(page, 'CPU').getByRole('img')).toHaveAccessibleName(new RegExp(`^CPU，${name}`));
     await expect(tile(page, '网络').getByRole('img')).toHaveAccessibleName(new RegExp(`^网络，${name}`));
-    // The fixture's host started 8 hours ago: only the 24-hour window reaches back before it, its left part empty.
+    // The fixture's host started 8 hours ago: only the 24-hour window reaches back before it.
     const note = card(page).getByText(/^自主机启动起记录/);
     if (window === '24h') {
       await expect(note).toHaveText('自主机启动起记录（04:00），更早的部分留空');
       const first = Number(/^M([\d.]+)/.exec(await tile(page, 'CPU').locator('path').getAttribute('d') ?? '')?.[1]);
       expect(first, 'the curve starts about a third along').toBeGreaterThan(240 * 0.6);
     } else await expect(note).toHaveCount(0);
-    // The disks and the memory ring are now values: the window changes none of them.
+    // The disks and the memory ring are current values: the window changes none of them.
     await expect(tile(page, '内存').locator('.debug-tile-head > span')).toHaveText('已用 2.3 GB');
     if (shots) await page.screenshot({ path: `${shots}/desktop-1440-resources-window-${window}.png` });
   }
   expect(asked).toEqual(['5m', '10m', '15m', '1h', '6h', '24h', '5m']);
-  // Then the reads go on without a window, one point each.
   await page.waitForRequest(request => new URL(request.url()).pathname === '/api/workstation/resources' && !new URL(request.url()).search,
     { timeout: 8_000 });
-  // Kept for this host: the page again starts on the last choice.
   await windowChoice(page).selectOption('24h');
   await page.reload();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();

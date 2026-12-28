@@ -5,10 +5,8 @@ import { expectFits, signIn } from './page-fixture.ts';
 import { goToSettings } from './settings-nav.ts';
 import { qrPath } from '@polyforge/ui/settings/read';
 
-// 设置 › 主机 › 对外访问 › 手机 against a stand-in for the station's device routes
-// (packages/identity/src/devices.ts, whose own tests cover the rules): the pairing QR code drawn with uqr, its countdown and expiry, 重新生成
-// and 取消, the cleartext and loopback warnings, the list with the phone that just scanned, removal with confirmation, a
-// device's own page (no pairing, A4), an older host; and /app/pair, where a camera app lands without the Polyforge app.
+// The station's device routes are a stand-in; packages/identity/src/devices.ts's own tests cover the rules. /app/pair
+// is where a camera app lands without the Polyforge app.
 
 type Row = { id: string; name: string; platform: string; createdAt: number; lastSeenAt: number; origin: string; current: boolean };
 type Devices = {
@@ -29,11 +27,11 @@ const row = (id: string, name: string, extra: Partial<Row> = {}): Row =>
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const block = (page: Page) => settings(page).getByRole('region', { name: '手机', exact: true });
 const panel = (page: Page) => block(page).getByRole('group', { name: '配对二维码', exact: true });
-/** The phones listed, and one by its name: its row opens the rest about it. */
+/** A phone's row opens the rest about it. */
 const phones = (page: Page) => block(page).locator('.pf-set-scroll > .pf-fold');
 const phoneRow = (page: Page, name: string) => block(page).getByRole('group', { name, exact: true });
 
-/** The station's device routes, answered from `state`; a phone's claim is `state.devices.push(…)`. */
+/** Answered from `state`; a phone's claim is `state.devices.push(…)`. */
 async function serveDevices(page: Page, state: Devices) {
   let count = 0;
   await page.route(url => url.pathname === '/api/devices' || url.pathname.startsWith('/api/devices/'), async (route: Route) => {
@@ -107,7 +105,6 @@ test('添加手机 shows the one-time QR code with its countdown and the clearte
   await expect(settings(page).getByRole('region', { name: '对外访问设置', exact: true }).getByRole('heading', { level: 3 }))
     .toHaveText(['手机']);
   await expect(block(page).getByRole('link', { name: '下载安卓 App' })).toHaveAttribute('href', 'https://polyforge.silgrid.ai/#android');
-  // The certificate it is signed with opens under its row.
   const app = block(page).getByRole('group', { name: '安卓 App', exact: true });
   await expect(app).not.toContainText('SHA-256');
   await app.getByRole('button', { name: '安卓 App', exact: true }).click();
@@ -124,14 +121,13 @@ test('添加手机 shows the one-time QR code with its countdown and the clearte
   await expect(panel(page).getByRole('timer', { name: '剩余有效时间' })).toHaveText(/^(5:00|4:5\d) 后失效$/);
   await expect(panel(page).getByText(lan, { exact: true })).toBeVisible();
   await expect(panel(page).getByText('明文', { exact: true })).toBeVisible();
-  // One sentence (T-P1); what can be seen on the network behind 「?」.
+  // One sentence; what can be seen on the network is behind 「?」.
   const warning = panel(page).getByRole('note');
   await expect(warning).toContainText('明文连接只在可信网络用；手机浏览器要用主机的 ts.net 地址。');
   await warning.getByRole('button', { name: '明文说明', exact: true }).click();
   await expect(panel(page).locator('[role="tooltip"]:visible')).toContainText('二维码里的一次性票据、手机的设备凭据和登录 Cookie 在网络上可被看到');
   await warning.getByRole('button', { name: '明文说明', exact: true }).click();
   await expect(block(page).getByRole('button', { name: '添加手机' })).toHaveCount(0);
-  // The countdown moves.
   const first = await panel(page).getByRole('timer').textContent();
   await expect(panel(page).getByRole('timer')).not.toHaveText(first!, { timeout: 3000 });
   await expectFits(page, 'pairing', small);
@@ -175,7 +171,6 @@ test('a code expires in place and 重新生成 brings a fresh one; over ts.net t
   await panel(page).getByRole('button', { name: '取消' }).click();
   await expect(panel(page)).toHaveCount(0);
   await expect.poll(() => devices.calls).toEqual(['POST pairing', 'POST pairing', 'DELETE pairing']);
-  // The ts.net phone in the list has no 明文 mark.
   await expect(phoneRow(page, 'Galaxy S24')).not.toContainText('明文');
 });
 
@@ -213,7 +208,6 @@ test('an iPhone (platform ios) is listed as iPhone next to the Android phones, a
   await expect(iphone).toContainText(/^iPhone 16 最近登录/);
   await iphone.getByRole('button', { name: /^iPhone 16/ }).click();
   await expect(iphone.locator('.pf-set-under')).toHaveText(/^iPhone · 添加于 (\d{4}-)?\d{2}-\d{2} \d{2}:\d{2} · 最近登录/);
-  // One row is open at a time.
   await phoneRow(page, 'Pixel 7').getByRole('button', { name: /^Pixel 7/ }).click();
   await expect(phoneRow(page, 'Pixel 7')).toContainText(/Android · 添加于/);
   await expect(iphone.locator('.pf-set-under')).toHaveCount(0);
@@ -238,7 +232,6 @@ test('two ways in (the Android app; any phone browser with the Tailscale app, fo
   await expect(panel(page)).toContainText('安卓 App：点「扫码添加主机」扫左侧二维码。');
   await expect(panel(page)).toContainText('其他手机：连上 Tailscale 后用相机扫码登录。');
   await expect(panel(page).getByRole('note')).toHaveCount(0);
-  // Named for the link it copies (K24): 对外访问's link is another one.
   await panel(page).getByRole('button', { name: '复制配对链接' }).click();
   await expect(panel(page).getByRole('status')).toHaveText('已复制配对链接：5 分钟内在手机主屏幕 App 里粘贴。');
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(devices.urls[0]);
@@ -251,7 +244,6 @@ test('two ways in (the Android app; any phone browser with the Tailscale app, fo
   }
   await page.emulateMedia({ colorScheme: 'light' });
 
-  // A browser device is removed like a phone.
   await page.getByRole('button', { name: '取消', exact: true }).click();
   await browser.getByRole('button', { name: '移除 iPhone · 主屏幕', exact: true }).click();
   await page.getByRole('dialog', { name: '移除「iPhone · 主屏幕」？' }).getByRole('button', { name: '移除' }).click();

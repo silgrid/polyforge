@@ -2,8 +2,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { at, candidate, expectAtRailFoot, expectMark, fakeHostUpdate, interrupted, navButton, offer, openHostPage, progress, summary, unfold } from './host-update-fixture.ts';
 
-// The host update card belongs to the left sidebar: it floats at its foot over the list, never outside it; while the
-// sidebar is folded, or a narrow window's is closed, the button that opens it has a dot.
+// The card floats at the left sidebar's foot over the list, never outside it; while the sidebar is folded or closed,
+// the button that opens it has a dot.
 const shots = process.env.HOST_UPDATE_CARD_SHOTS;
 const slow = { timeout: 20_000 };
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
@@ -22,7 +22,6 @@ test('the update card floats at the foot of a full list and leaves its last row 
   const listed = (await page.locator('.shell-session-list').boundingBox())!;
   if (shots) await page.screenshot({ path: `${shots}/full-list-1440.png`, animations: 'disabled' });
 
-  // The narrowest sidebar with the largest interface font: the text wraps, and both buttons stay in it.
   await width(page).press('Home');
   await expect(width(page)).toHaveAttribute('aria-valuenow', '176');
   await rail(page).getByRole('button', { name: '设置', exact: true }).click();
@@ -70,7 +69,6 @@ for (const [label, size] of [['the folded sidebar', { width: 1440, height: 900 }
     if (folds) await page.getByRole('button', { name: '收起侧栏', exact: true }).click();
     else await page.getByRole('button', { name: '关闭会话导航', exact: true }).click({ position: { x: 690, y: 300 } });
     await expectMark(button);
-    // Back with the next load, and an interrupted update in red.
     await page.reload();
     await expectMark(button, '主机可更新');
     host.progress = interrupted();
@@ -78,7 +76,7 @@ for (const [label, size] of [['the folded sidebar', { width: 1440, height: 900 }
     await expectMark(button, '主机更新中断', true);
     await button.click();
     await expect(summary(page)).toHaveText('更新中断，请在电脑上续跑。');
-    // Done, but a draft holds the refresh: the closed sidebar still asks for it.
+    // Done, but a draft holds the refresh, so the closed sidebar still asks for it.
     host.progress = at('verify');
     await page.reload();
     if (!folds) await button.click();

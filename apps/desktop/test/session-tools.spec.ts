@@ -11,8 +11,8 @@ declare global {
 
 const content = (text: string) => ({ content: [{ type: 'text', text }] });
 /**
- * In the page: a fake of the page's event stream (GET /api/stream) whose watch answers with seed-pi's running
- * `connected`; `testToolStream.emit` writes seed-pi's events on the watch's channel, `disconnect` ends the stream.
+ * A fake of GET /api/stream whose watch answers with seed-pi's running `connected`; `testToolStream.emit` writes
+ * seed-pi's events on the watch's channel, `disconnect` ends the stream.
  */
 function fakePageStream() {
   const originalFetch = window.fetch.bind(window);
@@ -62,7 +62,8 @@ test('the transcript reconciles tool snapshots and outcomes across reconnects an
   const olderKey = '00000000-0000-4000-8000-000000000004';
   let tail: [string, Frame][] = [];
   let older: [string, Frame][] = [];
-  // The settled turn folds as soon as the history read after it arrives: held until the unfolded card is checked.
+  // The settled turn folds as soon as the history read after it arrives, so that read is held until the unfolded card
+  // is checked.
   let showHistory = () => {};
   const historyShown = new Promise<void>(resolve => { showHistory = resolve; });
   await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, async route => {
@@ -141,9 +142,9 @@ test('the transcript reconciles tool snapshots and outcomes across reconnects an
   await expect(write).toHaveAttribute('data-state', 'unknown');
   showHistory();
   await expect(page.getByText('空闲', { exact: true })).toBeVisible();
-  // The older page loads by itself once its sentinel is in reach; the history refreshes by a pull past the top. The
-  // turn folds on its answer; the calls the host never recorded (no toolKey: search, check) go once their turn has
-  // ended, as a refreshed page would not show them either.
+  // The older page loads by itself once its sentinel is in reach; the history refreshes by a pull past the top. Calls
+  // the host never recorded (no toolKey: search, check) go once their turn has ended, as a refreshed page would not
+  // show them either.
   const loadOlder = page.getByRole('button', { name: '加载更早记录' });
   await page.getByRole('region', { name: '会话历史' }).locator('.session-process-toggle').click();
   await expect(cards).toHaveCount(3);
@@ -177,8 +178,8 @@ test('the transcript reconciles tool snapshots and outcomes across reconnects an
   await expect(page.getByText('Claude 历史回答', { exact: true })).toBeVisible();
   await expect(cards).toHaveCount(0);
 
-  // The page above loads by itself as well: the stored tools of both pages. The turn stopped on the new turn's call:
-  // folded under its last reply, that call shown after it; opened, all four.
+  // The page above loads by itself as well: the stored tools of both pages. The turn stopped on the new turn's call, so
+  // that call shows after the fold.
   async function expectStoredTools() {
     await expect(page.getByText('Pi 历史回答', { exact: true })).toBeVisible();
     await expect(read.last().locator('summary')).toContainText('new turn');
@@ -229,7 +230,6 @@ test("a command's card is titled by its description", async ({ page, request }) 
   await expect(withDescription.locator('summary')).not.toContainText('npm test');
   await withDescription.locator('summary').click();
   await expect(withDescription.getByLabel('调用参数')).toContainText('cd /repo && npm test -- --runInBand');
-  // Without a description the card keeps naming the command itself.
   const without = tools.locator('details').filter({ hasText: 'git diff --stat' });
   await expect(without.locator('summary')).toContainText('运行 git diff --stat');
   await expect(without.locator('summary')).not.toContainText('运行 运行');
@@ -334,7 +334,6 @@ test('tool cards show readable actions, arguments, file edits, plans and grouped
   const diff = edit.getByLabel('文件变更');
   await expect(diff.locator('[data-change="add"]')).toHaveText('+new line');
   await expect(diff.locator('[data-change="remove"]')).toHaveText('-old line');
-  // The card names its one file, so its diff starts at the hunk; a multi-file patch keeps each file's headers.
   await expect(diff.locator('[data-change="meta"]')).toHaveCount(0);
   await expect(diff.locator('[data-change="hunk"]')).toHaveText('@@ -1,2 +1,2 @@');
   await expect(edit.getByLabel('调用参数')).toHaveCount(0);
@@ -349,7 +348,6 @@ test('tool cards show readable actions, arguments, file edits, plans and grouped
   await expect(files.locator('[data-change="add"]')).toHaveText(['+new a', '+new b']);
   await expect(files.locator('[data-change="remove"]')).toHaveText(['-old a', '-old b']);
 
-  // The latest plan opens by itself and counts finished items.
   const plan = tools.locator('details[data-kind="plan"]');
   await expect(plan).toHaveAttribute('open', '');
   await expect(plan.locator('summary')).toContainText('计划任务');
@@ -394,8 +392,8 @@ test('tool cards show readable actions, arguments, file edits, plans and grouped
   await expect(liveAgent.getByLabel('子 Agent 结果')).toHaveText('Tests passed.');
   await expect(liveAgent.locator('li')).toHaveText(['运行 npm test结果未知']);
 
-  // Once the turn ends, a sub-agent still saved as running cannot report how it ended. The host has saved the
-  // live sub-agent's call, as it saves every call of the turn.
+  // Once the turn ends, a sub-agent still saved as running cannot report how it ended. The host has saved the live
+  // sub-agent's call, as it saves every call of the turn.
   rows.push(['agent-live', ended(7, 'Agent', { output: 'Async agent launched', args: { description: '后台复核', run_in_background: true },
     agent: snapshot('completed', 'Tests passed.') })]);
   running = false;

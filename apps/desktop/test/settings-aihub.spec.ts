@@ -5,16 +5,15 @@ import { signIn } from './page-fixture.ts';
 import { aihubRows, goToSettings, settingsPage, settingsTab, settingsTabs } from './settings-nav.ts';
 import { scopeChoices } from './scope-picker.ts';
 
-// 设置 → AIHub with the host's built-in AIHub: its row and details, the empty state, the 项目 tab's group and the
-// workspace binding. The fixture answers GET /api/settings and the built-in AIHub's state in the workspace index and the
-// projects read as the station does (test/fixture.mjs createAihub).
+// The fixture answers GET /api/settings, and the built-in AIHub's state in the workspace index and the projects read,
+// as the station does (test/fixture.mjs createAihub).
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const detail = (page: Page) => settingsPage(page);
 /** A row's value on the details (SettingRow), by its label. */
 const fact = (page: Page, label: string) => detail(page).locator('.pf-set-row')
   .filter({ has: page.locator('.pf-set-row-label', { hasText: new RegExp(`^${label}$`) }) }).locator('.pf-set-row-control');
-/** AIHub's 连接 and 项目 tabs, and 工作空间: the page names of 设置 (settings-nav.ts). */
+/** The page's name in 设置 (settings-nav.ts). */
 const tab = (name: 'AIHub' | '项目' | '工作空间') => name === 'AIHub' ? '连接' : name;
 
 const cell = (id: string, extra: Record<string, unknown> = {}) => ({ id, name: id, state: 'serving', limit: 0, effectiveLimit: 8,
@@ -31,7 +30,7 @@ async function open(page: Page, options: Record<string, unknown>, which: 'AIHub'
   await goToSettings(page, tab(which));
 }
 
-/** The settings dialog in the light and the dark theme (the page follows the system's until one is chosen). */
+/** The page follows the system's theme until one is chosen. */
 async function shoot(page: Page, testInfo: TestInfo, name: string) {
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
@@ -103,7 +102,6 @@ test('no AIHub at all: the empty state opens the add form; the placeholder is ne
   await expect(settings(page).getByText(/default（默认 AIHub）/)).toHaveCount(0);
   await shoot(page, testInfo, 'empty');
 
-  // 「添加外部 AIHub」 opens the add form in place.
   await empty.getByRole('button', { name: '添加外部 AIHub', exact: true }).click();
   const form = settings(page).getByRole('group', { name: '添加 AIHub', exact: true });
   await expect(form.getByRole('textbox', { name: '名称', exact: true })).toBeFocused();
@@ -127,7 +125,6 @@ test('running: the built-in AIHub is first with its details; no token or remove,
   await settingsTab(page, '连接').click();
   await expect(detail(page).getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
   await shoot(page, testInfo, 'running');
-  // Another AIHub's details are as before.
   await rows.nth(1).click();
   await expect(detail(page).getByRole('heading', { name: /^public/ })).toBeVisible();
   await expect(detail(page).getByRole('button', { name: '更换', exact: true })).toBeVisible();
@@ -156,15 +153,14 @@ test('the built-in AIHub hides 用户 and 主主机 even when its key is an admi
   await settingsTab(page, '高级').click();
   await expect(detail(page).getByRole('combobox', { name: '主主机', exact: true })).toHaveCount(0);
 
-  // An external AIHub keeps 主主机.
   await rows.nth(1).click();
   await expect(detail(page).getByRole('heading', { name: /^public/ })).toBeVisible();
   await settingsTab(page, '高级').click();
   await expect(detail(page).getByRole('combobox', { name: '主主机', exact: true })).toBeVisible();
 });
 
-// An AIHub whose work items do not run says why on every tab (settings-service.ts executionDisabledReason); a reason the
-// host has no code for reads 已禁用, and one that runs says nothing.
+// An AIHub whose work items do not run says why on every tab (settings-service.ts executionDisabledReason); a reason
+// the host has no code for reads 已禁用.
 for (const [name, extra, value] of [
   ['the engine down', { executionDisabled: true, executionDisabledReason: 'engine-down' }, '工单不会跑：执行引擎未运行。'],
   ['no project in a workspace', { executionDisabled: true, executionDisabledReason: 'no-workspace' }, '工单不会跑：没有映射工作空间。'],
@@ -220,7 +216,7 @@ test('工作空间: a stopped built-in AIHub offers none of its projects and say
   await settings(page).screenshot({ path: testInfo.outputPath('aihub-workspace-stopped.png') });
 });
 
-// D1: a project of the built-in AIHub reads 「内置 AIHub·项目」; any other Cell's keeps its Cell's reading.
+// A project of the built-in AIHub reads 「内置 AIHub·项目」; any other Cell's keeps its Cell's reading.
 test('the built-in AIHub reads 「内置 AIHub」 wherever its projects are named: the data views\' scope', async ({ page }) => {
   await open(page, { aihub: { view: running }, workspaces: {
     cells: [{ profile: 'default', state: 'serving', configHash: 'sha-d', builtin: 'running' }, { profile: 'public', state: 'serving', configHash: 'sha-p' }],

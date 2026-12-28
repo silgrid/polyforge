@@ -1,5 +1,4 @@
 // carries: packages/ui/src/execution/PrepReady.tsx, packages/ui/src/workitem/WorkItemsView.tsx, packages/ui/src/workitem/work-items-view.css
-// A ticket that was submitted and has not started, on the 工单 page: why, and 「重试」 where its start failed.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { button, expectFinger } from './finger-target.ts';
@@ -8,7 +7,7 @@ import { broadcast, openPane, queueCard, queueWorld, writes } from './run-world.
 const reason = '主机已暂停。到「设置 › 主机」恢复后再试。';
 const row: Record<string, unknown> = { id: 'wi_fail', slug: 'polyforge#610', project: 'polyforge', profile: 'default', status: 'ready', displayStatus: 'start_failed',
   displayReason: reason, goal: '发版工具剩余四处', bundle_name: 'develop', updatedAt: '2026-12-23T10:00:00Z' };
-/** Opens the ticket from its card, `first` what the host says of it; `set` changes that from then on. */
+/** `first` is what the host says of the ticket; `set` changes that from then on. */
 async function openFailed(page: Page, first: typeof row = {}) {
   let item = { ...row, ...first };
   await page.route('**/api/polyforge/work-items**', route => route.fulfill({ json: new URL(route.request().url()).pathname.endsWith('/work-items')

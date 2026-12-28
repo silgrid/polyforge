@@ -1,7 +1,6 @@
 // carries: packages/ui/src/execution/TicketConversation.tsx, packages/ui/src/execution/useAnswers.ts, packages/ui/src/execution/useTicketButler.ts, packages/ui/src/execution/RunView.tsx, packages/ui/src/execution/ButlerAsk.tsx, packages/ui/src/execution/RetryButton.tsx, packages/ui/src/execution/RunFlyout.tsx, packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/LivePanels.tsx, packages/ui/src/session/useSessionPane.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/test/butler-fixture.mjs, apps/desktop/test/run-world.ts
-// The owner answers a ticket in its own butler conversation: a question's buttons and the composer send one formal
-// answer each and nothing to the session; a ticket that waits for nobody gets ordinary messages. A ticket that did not
-// start, or whose butler is down, says why with a 「重试」.
+// An answer to a question is one formal answer and sends nothing to the session; a ticket that waits for nobody gets
+// ordinary messages.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { button, expectFinger } from './finger-target.ts';
@@ -35,14 +34,12 @@ test('点选项：提问在票的对话里就地答，只发一次正式答复�
   const detail = await openTicket(page);
   const question = ask(detail, /冒烟测试/);
   await expect(composer(page)).toBeVisible();
-  // After the last message, in the thread; no tag line, and the box says it takes an answer too.
   await expect(thread(page).getByRole('article', { name: /冒烟测试/ })).toBeVisible();
   await expect(question.locator('.butler-tag')).toHaveCount(0);
   await expect(composer(page)).toHaveAttribute('placeholder', '也可以直接打字回答');
   await shot(page, 'desktop-question');
   await question.getByRole('button', { name: '按建议：跑一遍' }).click();
   await expect(question).toHaveAttribute('data-done', 'true');
-  // One line is left of it: neither its words nor its buttons.
   await expect(question).toHaveText('已回答：跑一遍');
   await expect(question.getByRole('button')).toHaveCount(0);
   await expect(question).toBeFocused();

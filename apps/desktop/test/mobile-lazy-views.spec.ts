@@ -1,6 +1,5 @@
 // carries: apps/desktop/src/renderer/lazy-view.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/SettingsView.tsx, packages/ui/src/files/WorkspaceShell.tsx, apps/desktop/src/renderer/app-shell.css
-// On a phone, a view whose chunk the host does not have (lazy-view.tsx; lazy-views.spec.ts loads every one of them on a
-// desktop) shows 「无法加载…」 and 「重新加载」 where the view would be, on the whole screen as the view is.
+// Where the view would be, on the whole screen as the view is; lazy-views.spec.ts loads every one of them on a desktop.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
@@ -9,7 +8,7 @@ const rail = (page: Page) => page.getByRole('complementary', { name: '会话导�
 const tool = (page: Page, name: string) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name, exact: true });
 const assetScript = (url: string) => /\/assets\/[^/]+\.js$/.test(new URL(url).pathname);
 
-/** Signed in at the seeded Pi session; returns the scripts the first screen loaded. */
+/** Returns the scripts the first screen loaded. */
 async function signedIn(page: Page) {
   const first = new Set<string>();
   page.on('request', request => { if (assetScript(request.url())) first.add(request.url()); });
@@ -39,7 +38,7 @@ test('a chunk the host no longer has: 「无法加载…」 and 「重新加载�
   await tool(page, '文件').click();
   const files = page.getByRole('complementary', { name: '文件（无法加载）', exact: true });
   await expect(files.getByText('无法加载文件')).toBeVisible();
-  // A finger's reach over the × ends at the edge: nothing to scroll to sideways.
+  // The × reaches beyond its paint for a finger, but not past the edge: nothing to scroll to sideways.
   expect(await files.evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0);
   await expect(files.getByRole('button', { name: '重新加载', exact: true })).toBeInViewport();
   await tool(page, '终端').click();

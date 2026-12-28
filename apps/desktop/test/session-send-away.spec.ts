@@ -3,9 +3,8 @@ import { expect as baseExpect, test } from '@playwright/test';
 import type { APIRequestContext, Page, Request, Route } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 
-// A message sent or queued in a session goes on its own while another tab of the pane is shown: nobody has to come
-// back to it. Sending from behind changes nothing in the session shown, and stops reading the session's status once
-// nothing of it can go.
+// A message sent or queued goes on its own while another tab of the pane is shown. Sending from behind changes nothing
+// in the session shown, and stops reading the session's status once nothing of it can go.
 const expect = baseExpect.configure({ timeout: 20_000 });
 const thread = (page: Page) => page.getByRole('region', { name: '会话历史' });
 const message = (page: Page, text: string) => thread(page).getByRole('article').filter({ hasText: text });
@@ -18,13 +17,11 @@ const press = (page: Page, name: '发送' | '排队') => page.getByRole('button'
 const post = async (request: APIRequestContext, path: string, data: object) =>
   expect((await request.post(path, { data })).ok()).toBe(true);
 const release = (request: APIRequestContext) => post(request, '/__fixture/release', { id: 'seed-pi' });
-/** How many prompts reached the host. */
 async function received(request: APIRequestContext) {
   const trace: { type?: string }[] = await (await request.get('/__fixture/trace')).json();
   return trace.filter(entry => entry.type === 'prompt').length;
 }
 
-/** The texts the page posts to Pi's session, in order. */
 function watchSends(page: Page) {
   const texts: string[] = [];
   page.on('request', (sent: Request) => {
@@ -35,7 +32,6 @@ function watchSends(page: Page) {
   return texts;
 }
 
-/** How often the page has read the status of Pi's session. */
 function watchReads(page: Page) {
   const reads = { count: 0 };
   page.on('request', sent => { if (sent.url().endsWith('/api/agent/seed-pi/lease')) reads.count++; });
@@ -43,7 +39,6 @@ function watchReads(page: Page) {
 }
 
 const sidebar = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
-/** Signs in and opens a tab for each session, Pi's shown. */
 async function openBoth(page: Page) {
   await signIn(page);
   await sidebar(page).getByRole('button', { name: /^Claude 历史/ }).click();
@@ -57,7 +52,7 @@ async function show(page: Page, name: 'Pi 历史' | 'Claude 历史') {
   await expect(thread(page).getByText(name === 'Pi 历史' ? 'Pi 历史回答' : 'Claude 历史回答', { exact: true })).toBeVisible();
 }
 
-/** Connecting to Pi's session takes 0.3 s, and lasts at least until the returned call: the tab is switched before it is done. */
+/** Connecting takes 0.3 s, and lasts at least until the returned call: the tab is switched before it is done. */
 async function slowWatch(page: Page) {
   const { promise: switched, resolve } = Promise.withResolvers<void>();
   await page.route(/\/api\/stream\/[^/]+\/watch$/, async route => {
@@ -70,7 +65,7 @@ async function slowWatch(page: Page) {
   return resolve;
 }
 
-/** Sends `text` in Pi's idle session and shows Claude's tab before the message can go. */
+/** Claude's tab is shown before the message can go. */
 async function sendAndLeave(page: Page, text: string) {
   const connect = await slowWatch(page);
   await composer(page).fill(text);
@@ -210,7 +205,7 @@ test('the message behind one still on its way when the tab was left goes as soon
   arrive();
   await expect.poll(() => received(request)).toBe(1);
   await release(request);
-  // Read once in 30 s, the idle session would keep it waiting that long.
+  // An idle session is read only once in 30 s: the queued message must not wait for that read.
   await expect.poll(() => received(request), { timeout: 10_000 }).toBe(2);
   expect(sends).toEqual(['慢慢提交的', '排在后面的']);
   await release(request);
@@ -277,7 +272,6 @@ test('a send from behind neither takes the focus nor scrolls the session shown',
   connect();
   await expect.poll(() => received(request)).toBe(1);
   await release(request);
-  // The turn's end reaches the page and settles.
   await page.waitForTimeout(1_000);
   expect(await page.evaluate(() => (window as unknown as { moves: string[] }).moves)).toEqual([]);
   await expect(composer(page)).toBeFocused();

@@ -67,13 +67,11 @@ test('the host\'s presets, worded by the host, can be requested when it can star
   await expect(item('按需确认')).toHaveAttribute('aria-checked', 'true');
   await expect(item('按需确认')).toHaveAccessibleName('按需确认 · 软约束，当前生效');
   await expect(item('防误操作')).toHaveAccessibleName('防误操作 · 软约束');
-  // A preset this host cannot start is listed with the host's reason and cannot be chosen.
   await expect(item('防误操作')).toHaveAttribute('aria-disabled', 'true');
   await expect(item('防误操作')).toContainText('本机不可用：所选模型不支持防误操作。');
   await item('防误操作').dispatchEvent('click');
   await expect(menu).toBeVisible();
   expect(changes).toEqual([]);
-  // Every preset is reachable: the menu is as tall as the pane allows and scrolls beyond that.
   await item('防误操作').scrollIntoViewIfNeeded();
   await expect(item('防误操作')).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: info.outputPath('permission-menu.png'), animations: 'disabled' });
@@ -165,7 +163,6 @@ test('running split pane locks permission writes and preserves its native approv
   await expect.poll(async () => (await answers()).length).toBe(1);
   expect((await answers())[0].answer).toEqual({ type: 'extension_ui_response', id: dialog.id, confirmed: false });
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
-  // The turn ended: the held message goes as the next one, and that turn runs too.
   await expect(pi.getByRole('article').filter({ hasText: '下一轮处理' })).toHaveCount(1);
   await expect(pi.getByRole('region', { name: '待发送', exact: true })).toHaveCount(0);
   await expect(piChip).toBeDisabled();
@@ -274,7 +271,7 @@ for (const { id, title, harness } of [
   });
 }
 
-// Each preset's line is the host's for the session's harness, word for word; the page writes none of its own.
+// The line is the host's, word for word; the page writes none of its own.
 test('each preset in the menu says what the host says the session\'s harness may do', async ({ page }) => {
   await page.route(endpoint('seed-claude'), route => route.fulfill({ json: permissionView({ harness: 'claude', requested: 'ask', active: 'ask' }) }));
   await signIn(page);

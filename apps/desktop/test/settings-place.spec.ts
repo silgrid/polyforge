@@ -10,9 +10,9 @@ import { aihubRows, pickSettings, settingsNav, settingsPage, settingsTab, settin
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture } from './fixture.mjs';
 
-// openSettings(page, { cell, project, host, harness, focus, section }) lands where it says (dev.30 SETFRAME): 设置 rendered at a place,
-// against the browser fixture's settings read with two AIHubs and its project routes with two projects on each. On a
-// desktop (dev.31 SETLAYOUT) 连接, 项目 and 用户 are the tabs of the AIHub page, and a section in a tab opens that tab.
+// openSettings(page, { cell, project, host, harness, focus, section }) lands where it says, against a settings read
+// with two AIHubs and two projects on each. On a desktop 连接, 项目 and 用户 are tabs of the AIHub page, and a section in a
+// tab opens that tab.
 
 const html = '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><div id="root"></div>' +
   '<script type="module" src="/test/settings-place-fixture.tsx"></script></html>';
@@ -33,7 +33,7 @@ let closeVite: () => Promise<void>;
 test.beforeAll(async ({}, info) => {
   const fixture = createFixture({});
   const handle = fixture.listeners('request')[0] as (request: IncomingMessage, response: ServerResponse) => void;
-  // As model-connections.spec.ts: the page served as is, so JSX through esbuild rather than the React plugin's preamble.
+  // The page is served as is, so JSX goes through esbuild rather than the React plugin's preamble.
   const vite = await createVite({ configFile: false, cacheDir: join(info.project.outputDir, 'settings-place-vite'),
     optimizeDeps: { entries: ['test/settings-place-fixture.tsx'] }, esbuild: { jsx: 'automatic' },
     server: { middlewareMode: true, ws: false, watch: null }, logLevel: 'warn' });
@@ -162,8 +162,7 @@ test('{ page: models, section } opens the Harness tab holding that section', asy
   await expect(settings(page).getByRole('heading', { name: '安装状态', level: 3, exact: true })).toBeHidden();
 });
 
-// The old pages' places: each opening that went to 子代理, 手机, Git 身份 or 这台 Mac 保存的主机
-// goes to where that now is; a page id the navigation does not have (no aliases) opens the first page.
+// A page id the navigation does not have opens the first page: there are no aliases.
 test('{ page: models, harness, section: subagents | types } opens that Harness\'s 子代理 tab', async ({ page }) => {
   test.setTimeout(90_000);
   for (const [harness, section, name] of [['claude', 'subagents', 'Claude Code'], ['pi', 'types', 'Pi']] as const) {

@@ -1,8 +1,6 @@
 // carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/session-view.css
-// On a phone, once per phone width (playwright.config.ts phone-*), the turn
-// rail as wide as the current turn's dot, 6 px beside its line, the dots one size smaller at 3 and 6 px (owner 2026-12-05);
-// a finger reaches a marker over the transcript's right gutter too, the messages, tool cards and code blocks clear of
-// it (turn-rail.ts).
+// The rail is only as wide as the current turn's dot, so a finger reaches a marker over the transcript's right gutter
+// too; the messages, tool cards and code blocks stay clear of it (turn-rail.ts).
 import { expect, test } from '@playwright/test';
 import { openThread, thread } from './actions-chips.ts';
 import { checkRailReach, checkTurnRail, longThread, rail, railLook } from './turn-rail.ts';
@@ -17,8 +15,7 @@ test('browser: a tap over the transcript\'s gutter reaches the marker, the conte
     await openThread(page, request, longThread(30));
     for (const block of ['details.session-tool', '.session-code']) await expect(thread(page).locator(block)).toHaveCount(1);
     await checkRailReach(page, railLook.phone);
-    // Thirty turns overflow the rail: the list scrolls inside the rail's height, and a tap beside its last marker,
-    // scrolled to, reaches it too.
+    // Thirty turns overflow the rail: the list scrolls inside it, and the last marker must still be reached.
     const list = rail(page).locator('ol');
     const fit = await list.evaluate(el => ({ scroll: el.scrollHeight, client: el.clientHeight,
       bottom: el.getBoundingClientRect().bottom, rail: el.parentElement!.getBoundingClientRect().bottom }));

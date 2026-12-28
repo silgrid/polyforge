@@ -4,8 +4,7 @@ import type { Locator, Page } from '@playwright/test';
 import { signIn as enter } from './page-fixture.ts';
 import { aihubRows, expectSettingsPage, goToSettings, pickSettings, projectEntry, settingsDialog as settings, settingsHead, settingsNav as nav, settingsPage, settingsTab, settingsTabs } from './settings-nav.ts';
 
-// 设置 in the desktop's layout: the menu and the page beside it (settings-menu.spec.ts has the menu's own behavior), each
-// scrolling on its own; the dialog's size and title bar; the pages' rows; an object's tabs.
+// The menu and the page beside it each scroll on their own; the menu's own behavior is settings-menu.spec.ts's.
 
 const cell = (id: string, server: string) => ({ id, name: id, state: 'serving', server, limit: 0, effectiveLimit: 8,
   workspaces: [] });
@@ -32,7 +31,7 @@ const box = async (locator: Locator) => {
   expect(found, String(locator)).not.toBeNull();
   return found!;
 };
-/** Whether an element scrolls: more content than it shows, and it lets the content move. */
+/** More content than it shows, and it lets the content move. */
 const scrolls = (locator: Locator) => locator.evaluate(element => {
   const { overflowY } = getComputedStyle(element);
   return element.scrollHeight > element.clientHeight + 1 && (overflowY === 'auto' || overflowY === 'scroll');
@@ -139,15 +138,12 @@ test('card rows: the label on the left, the control at the right edge, a line be
   const row = settings(page).locator('.pf-set-row', { hasText: '显示已隐藏的会话' });
   const [label, control] = await Promise.all([row.locator('.pf-set-row-label'), row.locator('.pf-set-row-control')].map(box));
   expect(label.x).toBeLessThan(control.x);
-  // The switch ends at the row's content right edge.
   const contentRight = await row.evaluate(node => { const box = node.getBoundingClientRect(); const style = getComputedStyle(node);
     return box.right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth); });
   expect(Math.abs(control.x + control.width - contentRight)).toBeLessThanOrEqual(1);
   await expect(row).toHaveCSS('border-top-width', '1px');
-  // A section's title sits above its card.
   const sectionTitle = settings(page).getByRole('heading', { name: '侧栏', exact: true, level: 3 });
   await expect(sectionTitle).toHaveCSS('font-size', '13px');
-  // A fact row (no input): the value sits at the card's right edge like a control.
   await goToSettings(page, '此主机');
   const fact = settings(page).locator('.pf-set-row', { has: page.locator('.pf-set-row-label', { hasText: /^地址$/ }) });
   await expect(fact.locator('.pf-set-row-control')).toContainText(/127\.0\.0\.1:/);
@@ -199,7 +195,6 @@ test('a workspace shows in three tabs: 项目, 基本信息 and 维护', async (
   await tabs.getByRole('tab', { name: '基本信息' }).click();
   await expect(detail.getByRole('textbox', { name: '名称', exact: true })).toBeVisible();
   await expect(take.first()).toBeHidden();
-  // The tab says it: no title repeats it.
   await expect(detail.getByRole('heading', { level: 3 })).toHaveCount(0);
   await expect(nav(page).getByRole('group', { name: '工作空间', exact: true }).getByRole('button', { name: 'work', exact: true }))
     .toHaveAttribute('aria-current', 'page');
@@ -212,7 +207,6 @@ test('a workspace shows in three tabs: 项目, 基本信息 and 维护', async (
 test('「⋯ → 重新初始化」 on a workspace opens its 维护 tab', async ({ page }) => {
   test.setTimeout(60_000);
   await signIn(page);
-  // The row's 「⋯」 shows on hover; the keyboard reaches it as well.
   await page.locator('summary[aria-label="work 工作空间菜单"]').focus();
   await page.keyboard.press('Enter');
   await page.getByRole('menuitem', { name: '重新初始化', exact: true }).click();
