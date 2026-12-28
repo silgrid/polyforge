@@ -8,7 +8,7 @@ import type { PhoneHosts } from './app-hosts.ts';
 import { settle } from './client-workstations.ts';
 import type { ClientHosts } from './client-workstations.ts';
 import { closeMenu, menuClosing } from '@polyforge/ui/kit/browser';
-import { shortHostName } from '@polyforge/ui/kit/browser';
+import { shortHostName } from '@polyforge/ui/session/model';
 import { toast } from '@polyforge/ui/kit/components';
 import './workstations.css';
 

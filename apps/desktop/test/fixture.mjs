@@ -371,7 +371,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   let resourcesLayout, resourcesReads, resourcesUsage, resourcesStartedAt, resourcesClockAhead;
   // `reset({ loginStreams })`: the login's stream count in every first frame, which the HTTP/1.1 hint reads; none by default, as on an older host.
   let loginStreams;
-  // `reset({ backgrounds })`, `[{ session, task }]`: the background work running in every first frame; none by default.
+  // `reset({ backgrounds })`, `[{ session, task }]`: in every first frame beside the running `/__fixture/background` work.
+  // null: the page is not told.
   let backgrounds;
   let fixtureLaneCopy = null;
   let fixtureLanes;
@@ -513,6 +514,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     const at = value?.type === 'message_end' && value.message && !value.message.entryId ? row?.context.lastIndexOf(value.message) ?? -1 : -1;
     if (at >= 0) value = { ...value, message: { ...value.message, entryId: `entry-${at}` } };
     if (row && value && typeof value === 'object') row.reply = LiveReply.follow(row.reply, value);
+    if (value?.type === 'background_task') for (const page of streams.values()) event(page.response, { type: 'background', session: id, task: value });
     for (const { page, name } of watchers(id)) event(page.response, { channel: name, event: value });
   };
   let pageSerial = 0;
@@ -606,7 +608,9 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
       const beat = setInterval(() => { if (!response.writableEnded) event(response, { type: 'heartbeat' }); }, 2_000);
       beat.unref();
       response.on('close', () => { clearInterval(beat); streams.delete(id); });
-      event(response, { type: 'stream', id, ...(loginStreams !== undefined && { mine: loginStreams }), backgrounds });
+      event(response, { type: 'stream', id, ...(loginStreams !== undefined && { mine: loginStreams }),
+        backgrounds: backgrounds === null ? null : [...backgrounds ?? [], ...[...background].filter(([, item]) => item.task.status === 'running')
+          .map(([slot, item]) => ({ session: slot.slice(0, slot.indexOf(':')), task: item.task }))] });
       return true;
     }
     const [, id, action] = /^\/api\/stream\/([\w-]+)\/(watch|shell|close)$/.exec(pathname) ?? [];

@@ -21,7 +21,7 @@ const sessionPatches = (page: Page) => {
 };
 
 /**
- * `backgrounds`: what the page's stream says each session holds, nothing by default; undefined: the page is not told.
+ * `backgrounds`: what the page's stream says each session holds, nothing by default; null: the page is not told.
  */
 async function start(page: Page, request: APIRequestContext, options: Record<string, unknown> = {}) {
   expect((await request.post('/__fixture/reset', { data: { backgrounds: [], ...options } })).ok()).toBe(true);
@@ -370,7 +370,7 @@ test('archiving a running session says what it stops first; confirming archives 
 });
 
 test('archiving asks also when the page does not know what the session holds', async ({ page, request }) => {
-  await start(page, request, { backgrounds: undefined });
+  await start(page, request, { backgrounds: null });
   const patches = sessionPatches(page);
   await menu(page, 'Pi 历史', '归档');
   const confirm = page.getByRole('dialog', { name: '归档会话？' });

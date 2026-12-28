@@ -1,7 +1,7 @@
-// carries: packages/ui/src/kit/session-place.ts
+// carries: packages/ui/src/session/session-place.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { sessionPlace, shortHostName } from '@polyforge/ui/kit/browser';
+import { sessionPlace, shortHostName } from '@polyforge/ui/session/model';
 
 test('a tailnet (ts.net) name shows its first label only, with or without a port, a trailing dot or capitals', () => {
   assert.equal(shortHostName('polyforge-gcp-dev.tail0000.ts.net'), 'polyforge-gcp-dev');

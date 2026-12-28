@@ -1,4 +1,5 @@
-import { useSessionPane, type PanelProps } from './useSessionPane.tsx';
+import type { PanelProps } from './session-panel-props.ts';
+import { useSessionPane } from './useSessionPane.tsx';
 
 /**
  * Sends a session's queued messages while its tab is behind another: the pane's own logic without its elements, so
