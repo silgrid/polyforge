@@ -12,26 +12,25 @@ import { sessionMarker } from '@polyforge/contract/host';
 
 type Data = Record<string, unknown>;
 type Environment = (home: string, path: string) => { path: string; env: NodeJS.ProcessEnv };
-/** Terminals the whole workstation runs at once, for every login and page (two windows of four). */
+/** For every login and page together. */
 export const maxWorkspaceShells = 8;
 const maxInputBytes = 16 * 1024;
-/** A terminal request body: one input chunk, JSON-escaped, and its channel. */
+/** One input chunk, JSON-escaped, and its channel. */
 export const maxShellRequestBytes = 6 * maxInputBytes + 512;
 const maxQueuedBytes = 256 * 1024;
 /**
- * How long a terminal runs at most (owner ruling 12-02: 12 hours, for long builds). Its output has no total cap: the
- * page gets it throttled and the replay buffer keeps only the newest replayBytes.
+ * Long enough for long builds. The output has no total cap: the page gets it throttled and the replay buffer keeps only
+ * the newest replayBytes.
  */
 export const terminalLifetimeMs = 12 * 60 * 60 * 1000;
 /**
- * How long a terminal no page holds keeps running for a page to attach it again (its stream dropped, the page reloaded, a
- * phone slept): 30 minutes, the same on a desktop and a phone (owner Q2).
+ * How long a terminal no page holds keeps running for a page to attach it again: its stream dropped, the page reloaded,
+ * a phone slept.
  */
 export const detachedGraceMs = 30 * 60 * 1000;
 /**
- * The newest output each terminal keeps for a page that attaches it: 1 MiB, the client's default scrollback (10 000
- * rows) at about 100 bytes a row. Kept for every terminal, held or not, so the workstation holds at most
- * maxWorkspaceShells × 1 MiB (8 MiB) of it; a page attaching from byte 0 gets at most 1 MiB (1.4 MiB as base64).
+ * The client's default scrollback (10 000 rows) at about 100 bytes a row. Every terminal keeps it, held or not, so the
+ * workstation holds at most maxWorkspaceShells times this.
  */
 export const replayBytes = 1024 * 1024;
 const frameBytes = 8192;
@@ -56,9 +55,8 @@ exec 3<&-
 `;
 }
 
-// The Linux helper owns the PTY, terminal size, and child reaping. Its stdin
-// closes even if Node dies. Marking it as a subreaper gives it ownership of
-// orphaned foreground/background jobs, including jobs in another process group.
+// The Linux helper owns the PTY, terminal size and child reaping. Its stdin closes even if Node dies. As a subreaper it
+// also owns orphaned jobs, including those in another process group.
 const helper = String.raw`
 import base64, ctypes, errno, fcntl, json, os, pty, selectors, signal, struct, sys, termios, time
 
@@ -208,7 +206,7 @@ export function shellSize(body: Data) {
   return { cols, rows };
 }
 
-/** A descriptor of `dir`, which must be a canonical path (no symlink anywhere) to a directory; else `refusal`. */
+/** `dir` must be a canonical path (no symlink anywhere) to a directory; else `refusal`. */
 function pin(dir: string, refusal: PfError): number {
   let fd: number | undefined;
   try {
@@ -238,8 +236,8 @@ function pinDarwin(dir: string, refusal: PfError, folder?: string): number {
 }
 
 /**
- * A descriptor of the folder `folder` (relative, already checked) below the held directory `fd`, which it takes over:
- * each level is opened by its held parent with O_NOFOLLOW, as the file routes walk, so no symlink is followed.
+ * `folder` is relative and already checked; the held directory `fd` is taken over. Each level is opened by its held
+ * parent with O_NOFOLLOW, so no symlink is followed.
  */
 function pinBelow(fd: number, folder: string): number {
   let current = fd;
@@ -259,8 +257,8 @@ function pinBelow(fd: number, folder: string): number {
 }
 
 /**
- * A terminal's newest output, at most `limit` bytes, and `total`, every byte it ever wrote: byte offsets count from the
- * terminal's start, so a page that knows how many bytes it has gets exactly what follows them.
+ * The newest `limit` bytes. Offsets count from the terminal's start (`total`: every byte it ever wrote), so a page that
+ * knows how many bytes it has gets exactly what follows them.
  */
 class OutputBuffer {
   private chunks: Buffer[] = [];
@@ -269,7 +267,6 @@ class OutputBuffer {
   private readonly limit: number;
   constructor(limit: number) { this.limit = limit; }
 
-  /** The offset of the oldest byte kept. */
   get start(): number { return this.total - this.size; }
 
   push(chunk: Buffer): void {
@@ -293,7 +290,7 @@ class OutputBuffer {
     }
   }
 
-  /** The bytes kept from offset `from` (at least `start`) on. */
+  /** `from` is at least `start`. */
   from(from: number): Buffer {
     const all = Buffer.concat(this.chunks, this.size);
     return all.subarray(Math.max(0, from - this.start));
@@ -302,10 +299,10 @@ class OutputBuffer {
 
 type Shell = {
   token: string;
-  /** The session directory it started in; undefined for the workspace root (openIn counts session directories only). */
+  /** Undefined for the workspace root: openIn counts session directories only. */
   cwd?: string;
   child: ChildProcessByStdio<Writable, Readable, null>;
-  /** The channel that holds it; undefined while detached. */
+  /** Undefined while detached. */
   sink?: ShellSink;
   /** Set while detached: stops it when no page attached it in time. */
   grace?: ReturnType<typeof setTimeout>;
@@ -315,9 +312,9 @@ type Shell = {
   stopping: boolean;
 };
 
-/** Where a terminal's events go: its channel on a page's event stream (event-stream.ts). */
+/** Its channel on a page's event stream. */
 export type ShellSink = {
-  /** Writes one event; false once the stream is gone. */
+  /** False once the stream is gone. */
   send(event: Data): boolean;
   /** Pauses `output` while the stream has too much unsent, until it drains. */
   throttle(output: Readable): void;
@@ -325,7 +322,7 @@ export type ShellSink = {
   end(): void;
 };
 
-/** Sends `data` as output events of at most `frameBytes` each, bounded independently of Node's pipe read size. */
+/** Bounded independently of Node's pipe read size. */
 function deliver(sink: ShellSink, data: Buffer): boolean {
   for (let start = 0; start < data.length; start += frameBytes) {
     if (!sink.send({ type: 'output', data: data.subarray(start, start + frameBytes).toString('base64') })) return false;
@@ -333,21 +330,14 @@ function deliver(sink: ShellSink, data: Buffer): boolean {
   return true;
 }
 
-/** Call only after the station's Host, Origin and owner-cookie checks. A
- * terminal starts in the workspace root (PF_STATION_WORKSPACE, where every
- * workspace is), or in a stored session's directory when the page names one. A login may run several, even for one session; the station caps
- * them per page stream (event-stream.ts) and here for the whole workstation.
- * One channel holds a terminal at a time. When its stream drops the terminal
- * is detached: it keeps running and buffering its newest output for
- * `detachedGraceMs`, and a page of the same login may attach it again (the
- * last attach wins; the channel it leaves gets exit reason `moved`). A
- * terminal nobody attached in time is stopped; closing its channel, or naming
- * it in a close, stops it at once.
- * Bash has the workstation account's
- * OS permissions, including access outside the initial cwd, and the service's
- * own HOME (on the state volume in the image), so dotfiles, git and ssh
- * configuration persist across terminals, and so does history (~/.bash_history, terminalRc). PATH
- * starts with ~/.local/bin, where the owner's tools and the workstation's pi and claude live. */
+/**
+ * Call only after the station's Host, Origin and owner-cookie checks. Bash has the workstation account's OS
+ * permissions, including access outside the initial cwd, and the service's own HOME, so dotfiles, git and ssh
+ * configuration and history persist across terminals.
+ * One channel holds a terminal at a time. When its stream drops the terminal is detached: it keeps running and
+ * buffering for `detachedGraceMs`, and a page of the same login may attach it again. The last attach wins; the channel
+ * it leaves gets exit reason `moved`. The page stream caps a login's terminals, this class the whole workstation's.
+ */
 export class WorkspaceShell {
   private readonly shells = new Map<string, Shell>();
   private closing = false;
@@ -376,17 +366,17 @@ export class WorkspaceShell {
 
   get busy(): boolean { return this.shells.size > 0; }
 
-  /** The terminals running now, for every login (stopping ones not counted). */
+  /** For every login; stopping ones not counted. */
   get running(): number {
     return [...this.shells.values()].filter(shell => !shell.stopping).length;
   }
 
-  /** The terminals running now that no page holds (their stream dropped): each stops unless one attaches it in time. */
+  /** Their stream dropped: each stops unless a page attaches it in time. */
   get detached(): number {
     return [...this.shells.values()].filter(shell => !shell.stopping && !shell.sink).length;
   }
 
-  /** The terminals running now that started in `path` or below it (a workspace's delete waits for them). */
+  /** In `path` or below it: a workspace's delete waits for them. */
   openIn(path: string): number {
     return [...this.shells.values()].filter(shell => !shell.stopping && shell.cwd !== undefined &&
       (shell.cwd === path || shell.cwd.startsWith(`${path}/`))).length;
@@ -397,7 +387,7 @@ export class WorkspaceShell {
     if (this.closing) throw failure(503, 'Workstation is shutting down.');
   }
 
-  /** Terminal input (`{type:'input', data}`) or a new size (`{type:'resize', cols, rows}`). */
+  /** `{type:'input', data}` or `{type:'resize', cols, rows}` */
   write(id: string, token: string, body: Data): void {
     this.authorize(token);
     const shell = this.shells.get(id);
@@ -418,13 +408,13 @@ export class WorkspaceShell {
     shell.child.stdin.write(frame);
   }
 
-  /** Stops a terminal its page closed: no exit event. With `token`, only that login's terminal. */
+  /** Its page closed it: no exit event. With `token`, only that login's terminal. */
   stop(id: string, token?: string): void {
     const shell = this.shells.get(id);
     if (shell && (token === undefined || shell.token === token)) shell.stop();
   }
 
-  /** The stream of `sink` dropped: the terminal keeps running without a channel until one attaches it or the grace ends. */
+  /** The stream of `sink` dropped: the terminal keeps running until a channel attaches it or the grace ends. */
   detach(id: string, sink: ShellSink): void {
     const shell = this.shells.get(id);
     if (shell && shell.sink === sink) this.release(shell);
@@ -441,9 +431,8 @@ export class WorkspaceShell {
   }
 
   /**
-   * Attaches terminal `id` of this login to `sink`, taking it from the channel that held it, if any (exit reason
-   * `moved` there). `ready` names the offset of the first byte that follows: `since`, or the oldest byte still kept when
-   * `since` is older, then the kept output from there and the live output.
+   * Takes it from the channel that held it, if any (exit reason `moved` there). `ready` names the offset of the first
+   * byte that follows: `since`, or the oldest byte still kept when `since` is older.
    */
   attach(sink: ShellSink, token: string, id: string, since: unknown): void {
     this.authorize(token);
@@ -468,9 +457,8 @@ export class WorkspaceShell {
   }
 
   /**
-   * Starts a terminal in the workspace root, or in `sessionCwd` (a stored session's directory) when given, or in its
-   * folder `folder` (relative to it) when that is given too; its events go to `sink`. Returns the terminal's id. A root that is gone (or replaced) refuses it with 503, and the page's 「重新启动」
-   * tries again; HOME stays the service's own either way.
+   * In the workspace root, or in `sessionCwd` (a stored session's directory), or in its folder `folder` (relative to
+   * it). A root that is gone or replaced refuses with 503, and the page's 「重新启动」 tries again.
    */
   open(sink: ShellSink, token: string, sessionCwd: string | undefined, dimensions: ReturnType<typeof shellSize>, folder?: string): string {
     this.authorize(token);
@@ -511,7 +499,7 @@ export class WorkspaceShell {
           ? { ...env, HOME: home, SHELL: bash, TERM: 'xterm-256color', COLORTERM: 'truecolor', LANG: 'en_US.UTF-8', PATH: path }
           : { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', ...env },
         stdio: ['pipe', 'pipe', 'ignore', cwd],
-      }) as Shell['child']; // The extra cwd descriptor falls outside Node's three-stream overloads.
+      }) as Shell['child']; // the extra cwd descriptor falls outside Node's three-stream overloads
     } finally {
       closeSync(cwd);
     }
@@ -565,9 +553,7 @@ export class WorkspaceShell {
     for (const shell of this.shells.values()) if (!this.active(shell.token)) shell.stop();
   }
 
-  /**
-   * The update's maintenance lease waits for the terminal helpers to exit.
-   */
+  /** An update waits for the terminal helpers to exit. */
   async closeAll(): Promise<number> {
     const current = [...this.shells.values()];
     const running = current.filter(shell => !shell.stopping).length;
