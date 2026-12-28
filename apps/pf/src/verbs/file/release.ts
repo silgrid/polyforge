@@ -1,13 +1,13 @@
 import { decode, api, cli as clic } from '@polyforge/contract/host';
 import { checkVersionTicket, openVersionTickets, type VersionCheck } from '@polyforge/host';
-import { releasePlanOf, releaseTicketDraft, renderGateSection, setPlanEntries, stampOf } from '@polyforge/contract/host';
+import { renderGateSection } from '@polyforge/contract/host';
 
 import type { CliContext } from '../../kernel/context.ts';
 import { diagnosticString } from '@polyforge/kernel';
 import { OptString, parseCommandArgs, subFlags } from '../../kernel/flag.ts';
 import { finishRead, printJSON } from '../../render/index.ts';
 import { displayName } from '../../shared/wi.ts';
-import { fileReleaseConfirm, reasonErr } from '@polyforge/workitem';
+import { checkPlanSet, fileReleaseConfirm, fileReleaseNew, fileReleasePlan, reasonErr, type ReleasePlanSet } from '@polyforge/workitem';
 import { renderWIDetail } from './render.ts';
 
 export const releaseUsage =
@@ -38,9 +38,8 @@ function planFlags(f: ReturnType<typeof subFlags>): { branch: OptString; cutoff:
   return { branch, cutoff, next };
 }
 
-function planSet(p: { branch: OptString; cutoff: OptString; next: OptString }): { branch?: string; cutoff_at?: string; next?: string } {
-  if (p.cutoff.isSet && p.cutoff.val !== '' && stampOf(p.cutoff.val) === null) throw new Error(`file release: --cutoff ${diagnosticString(p.cutoff.val)} is not an RFC 3339 time with a zone (e.g. 2026-12-10T00:00:00Z)`);
-  const set: { branch?: string; cutoff_at?: string; next?: string } = {};
+function planSet(p: { branch: OptString; cutoff: OptString; next: OptString }): ReleasePlanSet {
+  const set: ReleasePlanSet = {};
   if (p.branch.isSet) set.branch = p.branch.val;
   if (p.cutoff.isSet) set.cutoff_at = p.cutoff.val;
   if (p.next.isSet) set.next = p.next.val;
@@ -56,10 +55,7 @@ async function runNew(cli: CliContext, args: string[]): Promise<void> {
   if (project.value === '' || milestone.value === '') throw new Error('file release new: --project and --milestone are required');
   cli.bindProject(project.value);
   const ctx = await cli.opContext();
-  const open = await openVersionTickets(ctx.hub, project.value, milestone.value);
-  if (open.length > 0) throw new Error(`file release new: milestone ${milestone.value} has its version ticket already: ${open.map((w) => displayName(w.slug, w.id)).join(', ')}`);
-  const d = releaseTicketDraft(milestone.value);
-  const raw = await ctx.hub.createWorkItem({ project: project.value, goal: d.goal, content: setPlanEntries(d.content, planSet(plan)), milestone: milestone.value, attrs: d.attrs });
+  const raw = await fileReleaseNew(ctx, { project: project.value, milestone: milestone.value, set: planSet(plan), openVersionTickets });
   finishRead(cli, raw, source => decode(clic.WIView, source), (wi) => {
     cli.stdout.write('\n');
     renderWIDetail(cli.stdout, wi);
@@ -73,15 +69,10 @@ async function runPlan(cli: CliContext, args: string[]): Promise<void> {
   if (rest.length !== 1) throw new Error('file release plan: expected exactly one version ticket');
   const ref = rest[0]!;
   cli.bindRef(ref);
-  const set = planSet(plan);
+  const set = checkPlanSet(planSet(plan));
   if (Object.keys(set).length === 0) throw new Error('file release plan: name at least one of --branch, --cutoff, --next');
   const ctx = await cli.opContext();
-  const wi = await ctx.hub.getWorkItem(ref);
-  if (releasePlanOf(wi.attrs).plan === null) throw new Error(`file release plan: ${ref} is no version ticket (it carries no release attrs)`);
-  const content = setPlanEntries(wi.content ?? '', set);
-  const { problems } = releasePlanOf(wi.attrs, content);
-  if (problems.length > 0) throw new Error(`file release plan: ${problems.join('; ')}`);
-  const raw = await ctx.hub.patchWorkItem(wi.id, { content });
+  const raw = await fileReleasePlan(ctx, { ref, set });
   finishRead(cli, raw, source => decode(clic.WIView, source), (v) => {
     cli.stdout.write('\n');
     renderWIDetail(cli.stdout, v);

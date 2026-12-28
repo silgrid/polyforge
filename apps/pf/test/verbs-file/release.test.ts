@@ -140,3 +140,27 @@ test('file create: past the cutoff the work goes to the next version, --after-cu
     sc.cleanup();
   }
 });
+
+test('file edit: past the cutoff the move goes to the next version, said even when the write is refused; --after-cutoff keeps it', { timeout: 30_000 }, async () => {
+  const sc = await scratch();
+  const writes: { method: string; path: string; body: unknown }[] = [];
+  const base = hubRoutes([release('draft', '## 版本计划\n\n- 加票截止：2026-01-01T00:00:00Z\n- 下一版：v3\n'), wi({ id: 'wi_5' })], writes).any as (s: Seen) => Answer;
+  let refuse = false;
+  const st = await fakeStation(new Proxy({}, { get: () => (s: Seen) => refuse && s.method === 'PATCH' ? { status: 409, body: JSON.stringify({ code: 'CORE-409', detail: 'no', extra: { reason: 'IMMUTABLE' } }) } : base(s) }));
+  try {
+    const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
+    const said = 'milestone v2 closed for new work at 2026-01-01T00:00:00Z: moved into v3 (--after-cutoff keeps v2)\n';
+    let r = await runPf(['file', 'edit', 'wi_5', '--milestone', 'v2'], env);
+    assert.deepEqual([r.code, r.stderr], [0, said]);
+    r = await runPf(['file', 'edit', 'wi_5', '--milestone', 'v2', '--after-cutoff'], env);
+    assert.deepEqual([r.code, r.stderr], [0, '']);
+    assert.deepEqual(writes.map((w) => w.body), [{ milestone: 'v3' }, { milestone: 'v2' }]);
+    refuse = true;
+    r = await runPf(['file', 'edit', 'wi_5', '--milestone', 'v2'], env);
+    assert.equal(r.code, 1);
+    assert.ok(r.stderr.startsWith(said) && r.stderr.includes('IMMUTABLE: no'), r.stderr);
+  } finally {
+    await st.close();
+    sc.cleanup();
+  }
+});

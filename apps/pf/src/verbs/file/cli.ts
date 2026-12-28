@@ -10,7 +10,7 @@ import { diagnosticString } from '@polyforge/kernel';
 import type { RawJSON } from '@polyforge/execution';
 import { finishRead } from '../../render/index.ts';
 import {
-  cutoffMilestone, fileAnalysisConfirm, fileComment, fileDepAdd, fileDepList,
+  fileAnalysisConfirm, fileComment, fileDepAdd, fileDepList,
   fileDepRm, fileEdit, fileShow, reasonErr,
 } from '@polyforge/workitem';
 import { runCreate, readyExempt } from './create.ts';
@@ -228,19 +228,12 @@ async function runEdit(cli: CliContext, args: string[]): Promise<void> {
   if (parent.isSet) body.parent_id = null;
   if (assignee.isSet) body.assignee = assignee.val === '' ? null : assignee.val;
   const ctx = await cli.opContext();
-  if (typeof body.milestone === 'string' && body.milestone !== '' && !afterCutoff.value) {
-    const wi = await ctx.hub.getWorkItem(id);
-    if (wi.milestone !== body.milestone) {
-      const d = await cutoffMilestone(ctx, wi.project, body.milestone, wi.attrs, false);
-      if (d.redirected) {
-        cli.stderr.write(`milestone ${body.milestone} closed for new work at ${d.cutoff_at}: moved ${d.milestone ? `into ${d.milestone}` : 'out of every milestone'} (--after-cutoff keeps ${body.milestone})\n`);
-        body.milestone = d.milestone;
-      }
-    }
-  }
   let raw: RawJSON;
   try {
-    raw = await fileEdit(ctx, { ref: id, body, afterCutoff: true });
+    raw = await fileEdit(ctx, {
+      ref: id, body, afterCutoff: afterCutoff.value,
+      onRedirect: (to) => cli.stderr.write(`milestone ${body.milestone} closed for new work at ${to.cutoff_at}: moved ${to.milestone ? `into ${to.milestone}` : 'out of every milestone'} (--after-cutoff keeps ${body.milestone})\n`),
+    });
   } catch (err) {
     // --json keeps the server envelope verbatim
     throw cli.json ? err : reasonErr(err);
