@@ -5,6 +5,7 @@ go 1.26
 toolchain go1.26.12
 
 require (
+	github.com/coder/websocket v1.8.17
 	github.com/klauspost/compress v1.20.1
 	github.com/santhosh-tekuri/jsonschema/v5 v5.3.1
 	golang.org/x/sys v0.47.0
