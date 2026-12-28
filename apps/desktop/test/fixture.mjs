@@ -361,13 +361,13 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   let aihub, settingsRead; // the built-in AIHub (createAihub, when a test gives it) and GET /api/settings
   let rows, streams, calls, next, reject, eventFailures, offline, outageRejected, losePrompt, loseAnswer, startFails, lagEcho;
   let butler, job, jobMode, harnesses, harnessRegistry, clientState, spaces, deleteRefusals, background, detachable;
-  // 调试 (GET /api/workstation/debug): `reset({ debug })` takes `{ absent: true }` (404, an older host), `{ dropSelf: true }`
+  // 调试 (GET /api/workstation/debug): `reset({ debug })` takes `{ absent: true }` (404), `{ dropSelf: true }`
   // (the page's own stream missing) or `{ holds }` (host holds; `writes.oldestAgeMs` gives the oldest write's age).
   let debugOptions;
   // 主机资源 (GET /api/workstation/resources): `reset({ resources })` takes 'linux' (the default: the container's own limits),
-  // 'mac' (none on the container: the virtual machine's, `kernel`), 'none' (nothing readable) or 'absent' (404, an older
-  // host). Its counters grow with each read. `?window=` adds the history of a host started `resourcesUptimeMs` ago (8 hours
-  // by default); `resourcesNow` (ms) is the host's clock at the reset, and runs on from there.
+  // 'mac' (none on the container: the virtual machine's, `kernel`) or 'none' (nothing readable). Its counters grow with
+  // each read. `?window=` adds the history of a host started `resourcesUptimeMs` ago (8 hours by default); `resourcesNow`
+  // (ms) is the host's clock at the reset, and runs on from there.
   let resourcesLayout, resourcesReads, resourcesUsage, resourcesStartedAt, resourcesClockAhead;
   // `reset({ loginStreams })`: the login's stream count in every first frame, which the HTTP/1.1 hint reads; none by default, as on an older host.
   let loginStreams;
@@ -1151,7 +1151,6 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           return json(response, debugSnapshot(searchParams.get('stream')));
         }
         if (pathname === '/api/workstation/resources') {
-          if (resourcesLayout === 'absent') return json(response, { error: 'Not found.' }, 404);
           if (method !== 'GET') return json(response, { error: 'Method not allowed.' }, 405);
           const window = searchParams.get('window');
           if ([...searchParams.keys()].some(key => key !== 'window') || (searchParams.has('window') &&

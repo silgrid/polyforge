@@ -67,13 +67,6 @@ test('nothing readable: 读不到 CPU 上限, 读不到内存上限, no network,
   if (shots) await page.screenshot({ path: `${shots}/desktop-1440-resources-none.png` });
 });
 
-test('a host without the route: 「此主机版本不提供资源数据」, the snapshot sections still shown', async ({ page }) => {
-  await signedIn(page, 'absent');
-  await page.getByRole('button', { name: '调试', exact: true }).click();
-  await expect(card(page).getByRole('status')).toHaveText('此主机版本不提供资源数据');
-  await expect(panel(page).getByRole('region', { name: '本页面', exact: true })).toContainText('浏览器');
-});
-
 test('a hidden page reads nothing; another side panel stops the reads', async ({ page }) => {
   await page.clock.install();
   await signedIn(page, 'linux');

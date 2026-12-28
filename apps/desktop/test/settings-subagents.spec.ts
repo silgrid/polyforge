@@ -180,17 +180,6 @@ test('Claude Code\'s 子代理 section: native defaults, 子代理数量 empty f
   await claudeSection.screenshot({ path: test.info().outputPath('claude.png') });
 });
 
-test('a host from before dev.26 does not know the route: the tab says it has no 子代理 settings', async ({ page }) => {
-  await page.route('**/api/settings/subagents', route => route.fulfill({ status: 404, json: { error: 'Not found.' } }));
-  await openHarness(page);
-  await expect(section(page).getByText('此主机版本没有子代理设置，请先升级主机。', { exact: true })).toBeVisible();
-  await expect(section(page).getByRole('switch')).toHaveCount(0);
-  await detail(page).getByRole('tab', { name: '安装与登录', exact: true }).click();
-  await pickSettings(page, 'Harness', 'Claude Code');
-  await detail(page).getByRole('tab', { name: '子代理', exact: true }).click();
-  await expect(section(page).getByText('此主机版本没有子代理设置，请先升级主机。', { exact: true })).toBeVisible();
-});
-
 test('the page says it is reading, and a failed read says why under 「详情」 with 「重试」 beside it', async ({ page }) => {
   const held = Promise.withResolvers<void>();
   let fail = true;

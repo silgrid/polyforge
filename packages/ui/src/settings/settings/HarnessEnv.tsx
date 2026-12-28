@@ -3,7 +3,7 @@ import { secretLikeName } from '@polyforge/contract';
 import { errorText, harnessLabel } from '@polyforge/contract';
 import type { Harness } from '@polyforge/contract';
 import { object } from '@polyforge/contract';
-import { HostError, hostJson } from '../../kit/host-login.ts';
+import { hostJson } from '../../kit/host-login.ts';
 import { usePhone } from '../../kit/mobile-shell.ts';
 import { ConfirmDialog } from '../../kit/ui/index.ts';
 import { GroupField, GroupSecret, InlineField, InlineSecret, useInlineGroup } from '../../kit/settings/inline.tsx';
@@ -30,7 +30,6 @@ const path = '/api/settings/harness-env';
 const maxEntries = 64;
 const maxValueBytes = 8 * 1024;
 const namePattern = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
-class NotSupported extends Error {}
 
 function readSide(value: unknown): EnvSide {
   const side = object(value) ?? {};
@@ -83,7 +82,6 @@ export function HarnessEnv({ harness, active, disabled }: { harness: Harness; ac
   async function post(body: Record<string, unknown>): Promise<Record<string, unknown>> {
     try { return await hostJson(path, { method: 'POST', body }); }
     catch (error) {
-      if (error instanceof HostError && error.status === 404) throw new NotSupported('此主机版本没有环境变量设置，请先升级主机。');
       retry();
       throw error;
     }
@@ -119,7 +117,7 @@ export function HarnessEnv({ harness, active, disabled }: { harness: Harness; ac
 
   return <><SettingsSection id="env" title="环境变量" className="pf-settings-harness-env pf-set-untitled">
     {!load ? <SettingBlock><ReadState loading what="环境变量" /></SettingBlock>
-      : load.unsupported ? <SettingBlock><Empty>此主机版本没有环境变量设置，请先升级主机。</Empty></SettingBlock> : <>
+      : <>
         {load.error && <SettingBlock><ReadState error="无法读取环境变量。" detail={load.error} onRetry={retry} /></SettingBlock>}
         {side?.error && <SettingBlock><div className="pf-settings-env-broken">
           <p className="pf-settings-error" role="alert">{harness === 'claude' ? '无法读取 ~/.claude/settings.json' : '无法读取主机保存的 Pi 环境变量'}：{side.error}

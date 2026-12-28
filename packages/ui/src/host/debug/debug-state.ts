@@ -1,10 +1,8 @@
 // The 调试 panel's pure part: no DOM, no clock of its own. The page's times are on the browser's clock; the host's are read
 // on the host's clock (its `now` plus the time since the answer came), never compared with the browser's.
-import { candidateHarnesses, debugSnapshotVersion, hostHolds } from '@polyforge/contract';
-import type { DebugHolds, DebugSessionRow, DebugSnapshot, DebugStream } from '@polyforge/contract';
+import type { DebugSessionRow, DebugSnapshot } from '@polyforge/contract';
 import type { ConnectionSource } from '@polyforge/ui/kit/browser';
 import type { PageDebug } from '@polyforge/ui/kit/browser';
-import { epochMs, isCount, isRecord } from '@polyforge/contract';
 import { formatBytes, formatDuration } from '@polyforge/ui/kit/browser';
 
 export const debugTickMs = 1_000;
@@ -22,79 +20,6 @@ const slowStartMs = 30_000;
 const waitingMs = 30_000;
 const killedWindowMs = 10 * 60_000;
 const sampleCount = 30;
-
-const time = epochMs;
-const timeOrNull = (value: unknown): value is number | null => value === null || epochMs(value);
-const flag = (value: unknown): value is boolean => typeof value === 'boolean';
-const oneOf = <T extends string>(value: unknown, values: readonly T[]): value is T => values.includes(value as T);
-
-function stream(value: unknown): DebugStream | undefined {
-  if (!isRecord(value)) return;
-  const { self, openedAt, lastWriteAt, watches, terminals, queuedBytes } = value;
-  if (!flag(self) || !time(openedAt) || !time(lastWriteAt) || !isCount(watches) || !isCount(terminals) || !isCount(queuedBytes)) return;
-  return { self, openedAt, lastWriteAt, watches, terminals, queuedBytes };
-}
-
-function sessionRow(value: unknown): DebugSessionRow | undefined {
-  if (!isRecord(value)) return;
-  const { id, harness, kind, runtime, runtimeSince, starts, turn, turnSince, abortRequested, queued, tools, awaitingInput, background,
-    watchers, busy, runtimeBusy, locked, journal, lastEvent, lastExit } = value;
-  if (typeof id !== 'string' || !id || id.length > 128 || !oneOf(harness, candidateHarnesses) ||
-    kind !== 'chat' || !oneOf(runtime, ['none', 'starting', 'ready', 'retiring'] as const) ||
-    !timeOrNull(runtimeSince) || !isCount(starts) || !oneOf(turn, ['idle', 'waiting', 'running'] as const) || !timeOrNull(turnSince) ||
-    !flag(abortRequested) || !isCount(queued) || !isCount(tools) || !isCount(awaitingInput) || !isCount(background) || !isCount(watchers) ||
-    !isRecord(busy) || !flag(busy.dispatching) || !flag(busy.delivering) || !flag(busy.controlling) || !flag(busy.forking) ||
-    !flag(runtimeBusy) || !flag(locked) || !isRecord(journal) || !isCount(journal.head) || !isCount(journal.kept) || !isCount(journal.bytes)) return;
-  const event = lastEvent === null ? null : isRecord(lastEvent) && typeof lastEvent.type === 'string' && /^[a-z_]{1,40}$/.test(lastEvent.type) &&
-    time(lastEvent.at) ? { type: lastEvent.type, at: lastEvent.at } : undefined;
-  const exit = lastExit === null ? null : isRecord(lastExit) && time(lastExit.at) && flag(lastExit.killed)
-    ? { at: lastExit.at, killed: lastExit.killed } : undefined;
-  if (event === undefined || exit === undefined) return;
-  return {
-    id, harness, kind, runtime, runtimeSince, starts, turn, turnSince, abortRequested, queued, tools, awaitingInput, background, watchers,
-    busy: { dispatching: busy.dispatching, delivering: busy.delivering, controlling: busy.controlling, forking: busy.forking },
-    runtimeBusy, locked, journal: { head: journal.head, kept: journal.kept, bytes: journal.bytes }, lastEvent: event, lastExit: exit,
-  };
-}
-
-const writeRoute = /^\/api(?:\/(?:[a-z][a-z0-9-]{0,31}|:id)){0,2}$|^other$/;
-
-function holds(value: unknown): DebugHolds | undefined {
-  if (!isRecord(value) || !isRecord(value.writes) || !isCount(value.writes.count)) return;
-  const { oldest } = value.writes;
-  const first = oldest === null ? null : isRecord(oldest) && typeof oldest.route === 'string' && writeRoute.test(oldest.route) &&
-    time(oldest.since) ? { route: oldest.route, since: oldest.since } : undefined;
-  const flags = hostHolds.filter(name => name !== 'writes');
-  if (first === undefined || !flags.every(name => flag(value[name]))) return;
-  return { writes: { count: value.writes.count, oldest: first },
-    ...Object.fromEntries(flags.map(name => [name, value[name] as boolean])) } as DebugHolds;
-}
-
-/** Rebuilt field by field: a field the host adds later is dropped, so it never reaches the copy; null for anything else. */
-export function parseDebugSnapshot(value: unknown): DebugSnapshot | null {
-  if (!isRecord(value) || value.version !== debugSnapshotVersion || !time(value.now)) return null;
-  const { service, streams, terminals, sessions } = value;
-  if (!isRecord(service) || !time(service.startedAt) || !flag(service.maintenance)) return null;
-  const held = holds(value.holds);
-  if (!held) return null;
-  if (!isRecord(streams) || ![streams.max, streams.heartbeatMs, streams.maxQueuedBytes, streams.total, streams.others, streams.opened,
-    streams.refused, streams.cut].every(isCount) || !Array.isArray(streams.mine)) return null;
-  const mine = streams.mine.map(stream);
-  if (!isRecord(terminals) || !isCount(terminals.running) || !isCount(terminals.detached) || !isCount(terminals.max)) return null;
-  if (!isRecord(sessions) || !Array.isArray(sessions.rows) || !isCount(sessions.omitted)) return null;
-  const rows = sessions.rows.map(sessionRow);
-  if (mine.some(item => !item) || rows.some(item => !item)) return null;
-  const count = (key: string) => streams[key] as number;
-  return {
-    version: debugSnapshotVersion, now: value.now,
-    service: { startedAt: service.startedAt, maintenance: service.maintenance },
-    holds: held,
-    streams: { max: count('max'), heartbeatMs: count('heartbeatMs'), maxQueuedBytes: count('maxQueuedBytes'), total: count('total'),
-      others: count('others'), opened: count('opened'), refused: count('refused'), cut: count('cut'), mine: mine as DebugStream[] },
-    terminals: { running: terminals.running, detached: terminals.detached, max: terminals.max },
-    sessions: { rows: rows as DebugSessionRow[], omitted: sessions.omitted },
-  };
-}
 
 export type PollFailure = { kind: 'timeout' | 'login' | 'http' | 'network' | 'invalid'; status: number | null; at: number };
 /** A failed one is drawn at full height (the 5 s timeout). */
@@ -225,7 +150,7 @@ export function debugIssues(input: DebugInput, name: (id: string) => string): De
     add('poll-timeout', 'warning', `${debugPollTimeoutMs / 1000} 秒内无应答：浏览器到此主机的连接可能已全部占满（HTTP/1.1 每个源最多 ${http1Connections} 个，所有标签页共用）`);
   } else if (failure?.kind === 'login') add('poll-login', 'error', '主机登录已失效（调试面板不会弹出登录框，请在页面上重新登录）');
   else if (failure?.kind === 'http') {
-    add('poll-http', 'error', `主机返回 HTTP ${failure.status ?? '?'}${failure.status === 404 ? '（主机版本不提供调试快照）' : ''}`);
+    add('poll-http', 'error', `主机返回 HTTP ${failure.status ?? '?'}`);
   } else if (failure?.kind === 'network') add('poll-network', 'error', '请求失败（网络或主机不可用）');
   else if (failure?.kind === 'invalid') add('poll-invalid', 'error', '主机的应答不是调试快照');
   else if (server.inFlightSince !== null && now - server.inFlightSince >= debugPollMs) {

@@ -152,7 +152,7 @@ test('a host without the route: 「主机返回 HTTP 404」, the page sections s
   await reset(page, { debug: { absent: true } });
   await watching(page);
   await icon(page).click();
-  await expect(panel(page).getByRole('list', { name: '问题' })).toContainText('主机返回 HTTP 404（主机版本不提供调试快照）');
+  await expect(panel(page).getByRole('list', { name: '问题' })).toContainText('主机返回 HTTP 404');
   await expect(verdict(page)).toHaveText('问题：1');
   await expect(panel(page).getByRole('region', { name: '本页面', exact: true })).toContainText('浏览器');
   await expect(panel(page).getByRole('region', { name: '事件流', exact: true })).toContainText('已连接');

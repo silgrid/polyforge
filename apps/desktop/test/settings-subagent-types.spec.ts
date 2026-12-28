@@ -25,6 +25,9 @@ function snapshot(items: Item[], issue?: string) {
     harnesses: { pi: {
       enabled: true, limit: { value: 8, min: 1, max: 32, default: 8 },
       model: { value: 'parent', options: [{ value: 'parent', label: '跟随父会话' }, { value: 'default', label: '主机默认回退链' }], effective: { kind: 'parent' } },
+    }, claude: {
+      enabled: true, limit: { value: null, min: 1, max: 32, native: 20 },
+      model: { value: '', options: [{ value: '', label: '沿用 Claude 默认' }], effective: { kind: 'native' } },
     } },
     types: {
       dir, truncated: false, items,
