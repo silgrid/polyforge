@@ -1,4 +1,5 @@
 import { trimSpace } from '../whitespace.ts';
+import { sectionSpan } from './analysis-section.ts';
 
 /** The shipped release lane: the one bundle a version ticket is bound to, at the maintainer's confirmation only. */
 export const ReleaseBundle = 'release';
@@ -57,14 +58,9 @@ export function releasePlanOf(attrs: Record<string, unknown> | null | undefined,
     else plan.frozen_at = raw.frozen_at as string;
   }
   const seen = new Set<string>();
-  let inSection = false;
-  for (const line of content.split('\n')) {
-    const t = trimSpace(line);
-    if (!inSection) {
-      inSection = planHeadingRe.test(t);
-      continue;
-    }
-    if (t.startsWith('# ') || t.startsWith('## ')) break;
+  const lines = content.split('\n');
+  const span = sectionSpan(lines, planHeadingRe);
+  for (const line of span ? lines.slice(span.start + 1, span.end) : []) {
     const m = planItemRe.exec(line.replace(/[ \t\r]+$/, ''));
     if (m === null) continue;
     const name = trimSpace(m[1]!);
@@ -100,18 +96,16 @@ export function releasePlanOf(attrs: Record<string, unknown> | null | undefined,
 export function setPlanEntries(content: string, set: { branch?: string; cutoff_at?: string; next?: string }): string {
   const names: [keyof typeof set, string][] = [['branch', '主线分支'], ['cutoff_at', '加票截止'], ['next', '下一版']];
   const lines = content.split('\n');
-  let i = lines.findIndex((l) => planHeadingRe.test(trimSpace(l)));
-  if (i < 0) {
-    const at = lines.findIndex((l) => /^##[\t ]+已定/.test(trimSpace(l)));
+  let span = sectionSpan(lines, planHeadingRe);
+  if (span === null) {
+    const at = sectionSpan(lines, /^##[\t ]+已定/)?.start;
     const block = [ReleasePlanHeading, '', ...names.map(([, n]) => `- ${n}：`), ''];
-    if (at < 0) {
-      while (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
-      lines.push('', ...block);
-    } else lines.splice(at, 0, ...block);
-    i = lines.findIndex((l) => planHeadingRe.test(trimSpace(l)));
+    if (at === undefined) while (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
+    const start = at ?? lines.push('');
+    lines.splice(start, 0, ...block);
+    span = { start, end: start + block.length };
   }
-  let end = i + 1;
-  while (end < lines.length && !/^#{1,2} /.test(trimSpace(lines[end]!))) end++;
+  let { start: i, end } = span;
   for (const [key, name] of names) {
     const v = set[key];
     if (v === undefined) continue;

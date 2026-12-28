@@ -1,5 +1,7 @@
 // Agent and user addresses shared by the station, the CLI and the page. Pure data: no Node or browser globals.
 
+import { validWorkItem } from './wire/client/jobs-wire.ts';
+
 /** The domain of this host's own mailboxes; anything reached through AIHub is `@aihub`. */
 export const LocalDomain = 'localhost';
 export const HubDomain = 'aihub';
@@ -22,7 +24,6 @@ export type ParsedAddress =
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const shortId = /^[0-9a-f]{4,32}$/u;
 const userId = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u;
-const workItemId = /^wi_[A-Za-z0-9]{1,64}$/u;
 
 /** Values shaped like dispatch tokens or claim credentials are never addresses. */
 export function looksLikeCredential(value: string): boolean {
@@ -52,7 +53,7 @@ export function parseAddress(value: unknown): ParsedAddress | undefined {
   }
   if (local.startsWith('butler:')) {
     const id = local.slice('butler:'.length);
-    if (domain !== HubDomain || !workItemId.test(id)) return undefined;
+    if (domain !== HubDomain || !validWorkItem(id)) return undefined;
     return { kind: 'butler', id, domain, canonical: `butler:${id}@aihub` };
   }
   if (local.startsWith('user:')) {

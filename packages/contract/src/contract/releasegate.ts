@@ -3,6 +3,8 @@
 // replays.
 
 import { acceptanceCriteria } from './acceptance.ts';
+import { sectionSpan } from './analysis-section.ts';
+import { ListItemRe } from './prep-report.ts';
 import { trimSpace } from '../whitespace.ts';
 import { nonEmpty, objectAt, releasePlanOf, stampOf, type BatchChoice, type GateItem, type GateResult, type ReleasePlan } from './version-ticket.ts';
 import * as wistatus from './wistatus.ts';
@@ -247,7 +249,6 @@ export function frozenLandings(batches: readonly GateWorkItem[], branch: string,
 }
 
 const rulingsHeadingRe = /^##[\t\n\f\r ]+已定/;
-const listItemRe = /^ ?(?:[-*+]|[0-9]+[.)])[\t\n\f\r ]+([^\n]*)$/;
 const landedRe = /【已落地[\t ]*((?:[A-Za-z0-9._-]+)?#[0-9]+)】/;
 const deferredRe = /【推迟[\t ]*(?:→|->)[\t ]*([^】]+)】/;
 const releasedAsIsRe = /【照发】/;
@@ -256,21 +257,13 @@ const refRe = /^(?:[A-Za-z0-9._-]+)?#[0-9]+$/;
 /** The top-level list items of content's first `## 已定` section. */
 export function rulingsOf(content: string): string[] {
   const out: string[] = [];
-  let inSection = false;
+  const lines = content.split('\n');
+  const span = sectionSpan(lines, rulingsHeadingRe);
   let fenced = false;
-  for (const line of content.split('\n')) {
-    const t = trimSpace(line);
-    if (t.startsWith('```') || t.startsWith('~~~')) {
-      fenced = !fenced;
-      continue;
-    }
+  for (const line of span ? lines.slice(span.start + 1, span.end) : []) {
+    if (/^(```|~~~)/.test(trimSpace(line))) fenced = !fenced;
     if (fenced) continue;
-    if (!inSection) {
-      inSection = rulingsHeadingRe.test(t);
-      continue;
-    }
-    if (t.startsWith('# ') || t.startsWith('## ')) break;
-    const m = listItemRe.exec(line.replace(/[ \t\r]+$/, ''));
+    const m = ListItemRe.exec(line.replace(/[ \t\r]+$/, ''));
     if (m !== null) out.push(trimSpace(m[1]!));
   }
   return out;

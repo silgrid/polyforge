@@ -1,4 +1,4 @@
-import { backgroundId, contextUsage, subagentWorktree, waitingTaskLimit } from '../../index.ts';
+import { backgroundId, contextUsage, messageImageTypes, subagentWorktree, waitingTaskLimit } from '../../index.ts';
 import type { BackgroundTask, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, WaitingTask } from '../../index.ts';
 import type { Dialog, Event, HistoryImage, HistoryNotice, HistoryTool, Message, ToolDetail } from './contract.ts';
 import type { BackgroundOutput, BackgroundTranscript, TranscriptRow } from './contract.ts';
@@ -27,13 +27,12 @@ export function randomUuid(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-const imageTypes = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 const pixels = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 
 export function historyImage(value: unknown): HistoryImage | undefined {
   const { type, sha256, mimeType, size, width, height, omitted } = record(value);
   if (type !== 'image') return;
-  if (typeof sha256 === 'string' && /^[0-9a-f]{64}$/.test(sha256) && typeof mimeType === 'string' && imageTypes.has(mimeType) && pixels(size)) {
+  if (typeof sha256 === 'string' && /^[0-9a-f]{64}$/.test(sha256) && typeof mimeType === 'string' && messageImageTypes.includes(mimeType) && pixels(size)) {
     return { sha256, mimeType: mimeType as Extract<HistoryImage, { sha256: string }>['mimeType'], size,
       ...(pixels(width) && pixels(height) ? { width, height } : {}) };
   }

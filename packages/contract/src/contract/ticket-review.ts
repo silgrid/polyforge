@@ -1,8 +1,9 @@
 import { trimSpace } from '../whitespace.ts';
 import type { ReviewVerdict, TicketReview } from '../wire/client/jobs-wire.ts';
-import { sectionSpan } from './prep-report.ts';
+import { sectionSpan } from './analysis-section.ts';
 
 export const TicketReviewHeading = '## 方案审查';
+const reviewHeadingRe = new RegExp(`^${TicketReviewHeading}$`);
 
 /** Exactly one of content (the review's conclusion) and skip (the owner's words for no review). */
 export interface TicketReviewRequest {
@@ -45,7 +46,7 @@ export function reviewVerdict(text: string): ReviewVerdict | null {
 /** null when it has none or the section states no verdict. */
 export function ticketReviewOf(content: string): TicketReview | null {
   const lines = content.split('\n');
-  const span = sectionSpan(lines, TicketReviewHeading);
+  const span = sectionSpan(lines, reviewHeadingRe);
   if (span === null) return null;
   const text = trimSpace(lines.slice(span.start + 1, span.end).join('\n'));
   const verdict = reviewVerdict(text);
@@ -56,7 +57,7 @@ export function ticketReviewOf(content: string): TicketReview | null {
 export function withTicketReview(content: string, text: string): string {
   const block = [TicketReviewHeading, '', ...text.split('\n')];
   const lines = content.split('\n');
-  const span = sectionSpan(lines, TicketReviewHeading);
+  const span = sectionSpan(lines, reviewHeadingRe);
   if (span === null) return [content.trimEnd(), '', ...block, ''].join('\n');
   return [...lines.slice(0, span.start), ...block, '', ...lines.slice(span.end)].join('\n');
 }
