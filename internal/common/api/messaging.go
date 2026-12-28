@@ -1,33 +1,23 @@
 package api
 
-// messaging.go: the user-to-user messaging wire contract:
-// one direct conversation per user pair, named group conversations,
-// append-only history (a direct conversation is permanent, a group lives
-// until its creator deletes it), per-member read cursors, and the
-// send/ack/group/analyze/prompt bodies. Agent mail, which shares the
-// message row, is agent_mail.go.
+// Messages are append-only. A direct conversation is permanent; a group lives
+// until its creator deletes it.
 
-// Message text bound (bytes, UTF-8), a person's message and an agent's
-// letter alike — over it is CORE-413.
+// In UTF-8 bytes, a person's message and an agent's letter alike; over it is CORE-413.
 const MessageTextMaxBytes = 16384
 
-// The images of one person's message: at most MessageImagesMax, each at
-// most MessageImageMaxBytes and all together at most MessageImagesMaxBytes,
-// counted decoded; over a bound is CORE-413.
+// A person's message holds at most this many images, counted decoded; over a bound is CORE-413.
 const (
 	MessageImagesMax      = 4
 	MessageImageMaxBytes  = 2 << 20
 	MessageImagesMaxBytes = 4 << 20
 )
 
-// MessageImageTypes are the image formats a message takes, read off the
-// file's first bytes; another one, or one that is not the declared mime, is
-// CORE-400.
+// MessageImageTypes are read off the file's first bytes; another format, or one
+// that is not the declared mime, is CORE-400.
 var MessageImageTypes = []string{"image/png", "image/jpeg", "image/gif", "image/webp"}
 
-// The reasons an image refusal carries in extra.reason: more images than a
-// message takes, one too large, all together too large, a format refused,
-// and a read of one its sender deleted.
+// extra.reason of an image refusal. ReasonImageDeleted answers the read of an image its sender deleted.
 const (
 	ReasonImageCount   = "IMAGE_COUNT"
 	ReasonImageSize    = "IMAGE_SIZE"
@@ -36,31 +26,23 @@ const (
 	ReasonImageDeleted = "IMAGE_DELETED"
 )
 
-// Conversation kinds: a direct conversation is the one 1:1 history of a
-// user pair, created by the pair's first message; a group is a named
-// conversation its creator creates, adds members to and alone deletes,
-// and any member may leave; an agent conversation is one round of letters
-// between two agents, which no chat face lists.
+// A direct conversation is the one history of a user pair. Only a group's
+// creator adds members or deletes it; any member may leave. An agent
+// conversation is one round of letters, which no chat face lists.
 const (
 	ConversationKindDirect = "direct"
 	ConversationKindGroup  = "group"
 	ConversationKindAgent  = "agent"
 )
 
-// Group bounds: a group name is one line of at most GroupNameMaxBytes
-// (over it is CORE-413), and a group holds at most GroupMembersMax
-// members, its creator included (over it is CORE-413).
+// Over either bound is CORE-413; the creator counts as a member.
 const (
 	GroupNameMaxBytes = 128
 	GroupMembersMax   = 64
 )
 
-// Conversation is one member-visible conversation row. MemberNames maps
-// exactly the members' user ids to their display names:
-// the scope is membership only, with no admin branch, no directory and no
-// name resolution. A member with an empty display name keeps its key with
-// an empty value, so the key set always equals Members. Name and
-// CreatedBy are a group's own (absent on a direct row).
+// Conversation: MemberNames holds exactly the members, one without a display
+// name keeping its key with an empty value. Name and CreatedBy are a group's own.
 type Conversation struct {
 	ID          string            `json:"id"`
 	Kind        string            `json:"kind"`
@@ -73,14 +55,12 @@ type Conversation struct {
 	Unread      int               `json:"unread,omitempty"`
 }
 
-// Message is one append-only message row. AIDrafted marks a person's
-// message an AI drafted. Images are a person's message's own, in their
-// order. The fields after it are an agent's letter's own,
-// absent on a person's message: the sending agent's address and the name
-// this reader may see ("" when it has none to show: name its owner), its
-// owner's name (SenderID is the owner), whether the side that started the
-// round wrote it, and when the receiving host stored it or it was given up
-// as undelivered.
+// Message: AIDrafted marks a person's message an AI drafted; Images are a
+// person's message's own. The fields after Images are an agent's letter's own:
+// the sending agent's address, its name ("" when this reader may see none: name
+// its owner), its owner's name (SenderID is the owner), whether the side that
+// started the round wrote it, and when the receiving host stored it or it was
+// given up as undelivered.
 type Message struct {
 	ID             string         `json:"id"`
 	Seq            int64          `json:"seq"`
@@ -100,9 +80,7 @@ type Message struct {
 	UndeliveredAt  string         `json:"undelivered_at,omitempty"`
 }
 
-// MessageImage is one image of a message, without its bytes: those are
-// GET /api/v1/messages/{id}/images/{image}. Deleted: its sender deleted it,
-// the bytes are gone.
+// MessageImage carries no bytes. Deleted: its sender deleted it, the bytes are gone.
 type MessageImage struct {
 	ID      string `json:"id"`
 	Mime    string `json:"mime"`
@@ -110,19 +88,14 @@ type MessageImage struct {
 	Deleted bool   `json:"deleted,omitempty"`
 }
 
-// SendMessageImage is one image of a send: its declared mime (one of
-// MessageImageTypes) and its bytes, base64 on the wire.
 type SendMessageImage struct {
 	Mime string `json:"mime"`
 	Data []byte `json:"data"`
 }
 
-// SendMessage is the POST /api/v1/messages body. It names exactly one
-// address: `to`, a human user id (the pair's direct conversation), or
-// `conversation_id`, a conversation the sender is a member of (a group's
-// one address). There is deliberately no WI/machine/broadcast address.
-// AIDrafted says an AI drafted the text the person sends. Images go with
-// the text, which is never empty.
+// SendMessage names exactly one address: To, a human user (the pair's direct
+// conversation), or ConversationID, a conversation the sender is a member of.
+// Text is never empty, images or not.
 type SendMessage struct {
 	To             string             `json:"to,omitempty"`
 	ConversationID string             `json:"conversation_id,omitempty"`
@@ -133,34 +106,27 @@ type SendMessage struct {
 	Images         []SendMessageImage `json:"images,omitempty"`
 }
 
-// CreateGroup is the POST /api/v1/conversations body: the group's name
-// and its human members besides the creator (the creator is always a
-// member).
+// CreateGroup: the creator is always a member and need not be listed.
 type CreateGroup struct {
 	Name    string   `json:"name"`
 	Members []string `json:"members"`
 }
 
-// AddMembers is the POST /api/v1/conversations/{id}/members body: the
-// human users a group's creator adds.
 type AddMembers struct {
 	Members []string `json:"members"`
 }
 
-// MessagePage is the conversation history answer.
 type MessagePage struct {
 	Messages []Message `json:"messages"`
 	LastSeq  int64     `json:"last_seq"`
 	AfterSeq int64     `json:"after_seq,omitempty"`
 }
 
-// ConversationsAnswer is the GET /api/v1/conversations answer.
 type ConversationsAnswer struct {
 	Conversations []Conversation `json:"conversations"`
 }
 
-// AckMessage is the POST /api/v1/messages/ack body: a per-message read
-// cursor advance (max-advance, idempotent).
+// AckMessage moves the read cursor forward only; repeating it is safe.
 type AckMessage struct {
 	ConversationID string `json:"conversation_id"`
 	Seq            int64  `json:"seq"`

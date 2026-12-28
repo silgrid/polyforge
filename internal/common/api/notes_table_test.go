@@ -1,7 +1,6 @@
 package api
 
-// notes_table_test.go: the AIHub's run-note words agree with
-// conformance/tables/run-notes.json (the host side reads the same table).
+// The host side reads the same table, conformance/tables/run-notes.json.
 
 import (
 	"encoding/json"

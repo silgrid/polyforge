@@ -1,13 +1,8 @@
 package api
 
-// layout_test.go: the Go side of
-// conformance/tables/go-layout.json. The layout and the schema files are
-// hand-maintained, and
-// packages/contract/scripts/gen-contract.ts generates the TS contract from
-// them; this test holds the Go structs listed below to their layout
-// entries — the JSON name, the Go field, the Go type and omitempty, in
-// encoding/json's field order — so a wire field added to a struct without
-// its layout (or the reverse) is red here before the TS contract drifts.
+// gen-contract.ts generates the TS contract from the hand-kept go-layout.json. This
+// test holds the Go structs to their layout entries (JSON name, Go field, type and
+// omitempty, in encoding/json's field order).
 
 import (
 	"encoding/json"
@@ -25,8 +20,6 @@ type layoutField struct {
 	OmitEmpty bool   `json:"omitempty"`
 }
 
-// layoutChecked names the api structs this test holds to the layout (a
-// type the layout adds later joins the list with its own change).
 var layoutChecked = []any{
 	WorkItem{}, SessionClaimRequest{}, Project{}, ProjectPatchRequest{}, ProjectSettingsRequest{}, Me{},
 	LanePin{},

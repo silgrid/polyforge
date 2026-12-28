@@ -5,8 +5,7 @@ import (
 	"strconv"
 )
 
-// Error is the typed wire error shared by aihub and pf (reference.md §5).
-// HTTP status is derived from the numeric suffix of the code.
+// Error is the typed wire error; its HTTP status is the numeric suffix of the code.
 type Error struct {
 	Code   string          `json:"code"`
 	Detail string          `json:"detail,omitempty"`
@@ -20,8 +19,7 @@ func (e *Error) Error() string {
 	return e.Code + ": " + e.Detail
 }
 
-// HTTPStatus maps an error code (e.g. "CORE-409") to its HTTP status by
-// parsing the numeric suffix. Unknown shapes map to 500.
+// HTTPStatus answers 500 for a code of another shape.
 func (e *Error) HTTPStatus() int {
 	if len(e.Code) < 4 || e.Code[len(e.Code)-4] != '-' {
 		return 500
@@ -33,28 +31,23 @@ func (e *Error) HTTPStatus() int {
 	return n
 }
 
-// Error code registry. v1 surface: CORE/MEM/AUTH/GIT/DAEMON/CAP.
-// SYNC-* codes are deleted (git replaces the revision chain).
 const (
-	// CORE — work item / project / user business errors (reference.md §5)
-	ErrCoreBadInput  = "CORE-400"
-	ErrCoreForbidden = "CORE-403"
-	ErrCoreNotFound  = "CORE-404"
-	ErrCoreConflict  = "CORE-409"
-	ErrCoreGone      = "CORE-410"
-	// cross-machine relay/messaging codes.
-	ErrCoreTooLarge    = "CORE-413" // text/artifact over the bound
+	ErrCoreBadInput    = "CORE-400"
+	ErrCoreForbidden   = "CORE-403"
+	ErrCoreNotFound    = "CORE-404"
+	ErrCoreConflict    = "CORE-409"
+	ErrCoreGone        = "CORE-410"
+	ErrCoreTooLarge    = "CORE-413" // text or artifact over the bound
 	ErrCoreSecret      = "CORE-422" // secret-shaped message, nothing stored
 	ErrCoreTooMany     = "CORE-429" // anti-flood cap
 	ErrCoreUnsupported = "CORE-501" // holder lacks the capability
 	ErrCoreUpstream    = "CORE-503" // holder did not answer within the deadline
 	ErrCoreStaleHolder = "CORE-504" // holder heartbeat stale
 	ErrCoreInternal    = "CORE-500"
-	// ErrCoreStorage: the SQLite backup (VACUUM INTO) failed.
+	// The SQLite backup (VACUUM INTO) failed.
 	ErrCoreStorage  = "CORE-507"
 	ErrCoreLockHeld = "CORE-508"
 
-	// MEM — memory errors (06 §5)
 	ErrMemBadInput    = "MEM-400"
 	ErrMemForbidden   = "MEM-403"
 	ErrMemNotFound    = "MEM-404"
@@ -63,51 +56,40 @@ const (
 	ErrMemUpstream    = "MEM-502"
 	ErrMemUnavailable = "MEM-503"
 
-	// AUTH — authentication/authorization at the HTTP boundary
 	ErrAuthUnauthorized = "AUTH-401"
 	ErrAuthForbidden    = "AUTH-403"
 
-	// GIT — v1 git proxy surface (pre-receive rejects, auth, protocol)
+	// GIT: the git smart-HTTP proxy.
 	ErrGitBadRequest   = "GIT-400" // smart-HTTP method/target mismatch at the proxy
 	ErrGitUnauthorized = "GIT-401" // attempt-scoped credential rejected (stale-session fencing)
 	ErrGitForbidden    = "GIT-403"
 	ErrGitNotFound     = "GIT-404"
 	ErrGitGitlink      = "GIT-412" // gitlink (mode 160000) in pushed tree
 	ErrGitInternal     = "GIT-500"
-	// DAEMON — pf daemon UDS surface (reference.md §6.1)
+	// DAEMON: the pf daemon's own surface.
 	ErrDaemonBadInput  = "DAEMON-400"
 	ErrDaemonForbidden = "DAEMON-403"
 	ErrDaemonNotFound  = "DAEMON-404"
-	// ErrDaemonUnmappedProject is the claim-time placement refusal:
-	// the work item's project is not in the machine's [workspace] mapping,
-	// so no capsule home exists for it. Raised BEFORE any capsule is
-	// created or server-side claim state changes (DAEMON-412: a
-	// precondition of placement is missing — remediation is config, not
-	// retry).
+	// The work item's project is not in the machine's workspace mapping, so
+	// there is no place for its capsule. Raised before anything is claimed or
+	// created: the remedy is config, not a retry.
 	ErrDaemonUnmappedProject = "DAEMON-412"
-	// ErrDaemonWorkspaceYaml is the pre-claim refusal: the
-	// workspace's .polyforge.yaml failed to parse or violated the strict
-	// schema. Raised BEFORE the aihub claim (like DAEMON-412): the work
-	// item stays queued so another machine may take it, no capsule
-	// exists; remediation is fixing the local file, not retrying.
+	// The workspace's .polyforge.yaml does not parse or breaks the schema.
+	// Raised before the claim, so another machine may take the work item; the
+	// remedy is fixing the file, not a retry.
 	ErrDaemonWorkspaceYaml = "DAEMON-414"
 	ErrDaemonConflict      = "DAEMON-409"
 	ErrDaemonGone          = "DAEMON-410"
 	ErrDaemonSpawnFail     = "DAEMON-507"
 	ErrDaemonInternal      = "DAEMON-500"
-	// ErrDaemonHubUnavailable is the transient pre-claim refusal: the
-	// work-item probe could not reach the hub (transport loss or a 5xx).
-	// Nothing was claimed; the caller retries.
+	// The hub could not be reached (transport loss or a 5xx) before the
+	// claim. Nothing was claimed; the caller retries.
 	ErrDaemonHubUnavailable = "DAEMON-503"
-	// ErrDaemonCapsuleClone is the re-claim clone refusal: the capsule
-	// clone failed for a work item that has published progress (or whose
-	// published state cannot be determined), so a local init — which
-	// would restart the workflow from step 1 — is refused.
+	// The capsule clone failed for a work item with published progress, or
+	// whose published state is unknown: a local init would restart the
+	// workflow from step 1, so it is refused.
 	ErrDaemonCapsuleClone = "DAEMON-516"
-	// ErrDaemonSealedHeadMismatch is the sealed-head continue refusal
-	// (v2-converge §7): a parked WI whose aihub capsule head is not the
-	// head the sealing daemon recorded, continued on a different daemon or
-	// on the sealing one with no quarantined scene holding that head — the
-	// clone would be pre-park state.
+	// A parked work item continued without the capsule head its sealing
+	// daemon recorded: the clone would be pre-park state.
 	ErrDaemonSealedHeadMismatch = "DAEMON-518"
 )

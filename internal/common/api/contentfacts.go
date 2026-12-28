@@ -11,7 +11,7 @@ var (
 	analysisHeading   = regexp.MustCompile(`(?i)^##\s+(?:analysis\b|分析)`)
 )
 
-// Summary rows omit the body. These facts must match the checks on full items.
+// Must match the checks on full items (contentFactsOf in packages/execution).
 func ContentFactsOf(content string) ContentFacts {
 	lines := strings.Split(content, "\n")
 	facts := ContentFacts{Acceptance: hasAcceptance(lines)}
@@ -33,7 +33,6 @@ func ContentFactsOf(content string) ContentFacts {
 	return facts
 }
 
-// Only acceptance lists ignore fenced examples. Analysis uses literal section boundaries.
 func hasAcceptance(lines []string) bool {
 	inSection, fenced := false, false
 	for _, line := range lines {
