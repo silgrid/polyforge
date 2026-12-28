@@ -7,7 +7,7 @@ import {
   StepAgentDirError, StepAgentDirName, copyStepAgentFile,
   nodeCompileCacheDir, operatorAgentDirDefault, refreshStepAgentDir, stepAgentDir, syncStepAgentDir,
 } from '../../src/runtime/spawn/stepagentdir.ts';
-import { claudeConfigDir } from '@polyforge/settings/service';
+import { claudeConfigDir } from '@polyforge/settings/host';
 
 const T = { timeout: 20_000 };
 const isNotExist = (err: unknown) => (err as NodeJS.ErrnoException).code === 'ENOENT';

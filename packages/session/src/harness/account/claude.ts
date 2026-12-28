@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { firstAccount, object as record } from '@polyforge/contract';
 import type { AccountCredential, AccountEntry } from '@polyforge/contract';
 import { failure } from '@polyforge/kernel';
-import { claudeGateway } from '@polyforge/settings/service';
+import { claudeGateway } from '@polyforge/settings/host';
 import { claudeAccountCommand, createClaudeAccountDir, ownConfiguration } from '../../claude-account.ts';
 import { claudeQuota } from '../quota/claude.ts';
 import { commandSignIn, notStarted, runCommand } from './command-sign-in.ts';

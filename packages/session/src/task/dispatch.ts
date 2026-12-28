@@ -17,7 +17,7 @@ import {
   EnvNodeCompileCache, claudeIsolationArgs, claudeToolArgs, startHarness,
   withEnv, type Derivation, type HarnessCmd,
 } from '../runtime/spawn/index.ts';
-import { readClaudeSettingsEnv } from '@polyforge/settings/service';
+import { readClaudeSettingsEnv } from '@polyforge/settings/host';
 import { contextUsage, ContextReader } from '../sessionjsonl/index.ts';
 import { Tracker, fillDefaults, judgeTask, silenceFor, type Cause, type Defaults, type StepDead } from '../supervise/index.ts';
 import { EnvTaskToken, type TokenIssuer } from '@polyforge/identity';

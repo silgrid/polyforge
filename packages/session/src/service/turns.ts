@@ -3,7 +3,7 @@ import { failure as refused, GoRawJSON, PfError } from '@polyforge/kernel';
 import { object, reasonCode, type BackgroundTask } from '@polyforge/contract';
 import { claudeStepEnv } from '@polyforge/contract/host';
 import { cleanup, cleanupBoundMs, commitTrailer, harnessDir, linkStepTMP, stepPath, stepTMPDir, stepTMPLink } from '../runtime/proc/index.ts';
-import { claudeConfigDir, readClaudeSettingsEnv } from '@polyforge/settings/service';
+import { claudeConfigDir, readClaudeSettingsEnv } from '@polyforge/settings/host';
 import { claudeBashTimeoutEnv, nodeCompileCacheDir, refreshStepAgentDir, stepAgentDir } from '../runtime/spawn/index.ts';
 import { SessionHost } from '../host.ts';
 import type { DispatchBoundary } from '../host.ts';

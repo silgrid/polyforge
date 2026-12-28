@@ -15,7 +15,7 @@ import { launchEnvironment, piDispatch } from '../driver.ts';
 import { CallProgress } from './call-progress.ts';
 import { compactionNotice, DeliveryRefused, markTurn, markUsageReady, turnErrorNotice } from './types.ts';
 import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
-import { readPi } from '@polyforge/settings/service';
+import { readPi } from '@polyforge/settings/host';
 import { bundledPiExtensions, createPiExtensions, piAgentWorktree, piBackgroundAgent, piBackgroundTask, piCallAgent, piExtensionHandshake } from '../pi-extensions.ts';
 import type { PiExtensionLaunch, PiExtensions } from '../pi-extensions.ts';
 import { POLICY_ENV, bundleReadOnlyTools } from '../pi-extensions/policy/policy.ts';

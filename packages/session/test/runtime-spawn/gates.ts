@@ -1,4 +1,4 @@
-import { createAntigravityAdapter, createClaudeAdapter, createPiAdapter, sessions, type Adapter, type Harness, type StepAccess } from '@polyforge/session/service';
+import { createAntigravityAdapter, createClaudeAdapter, createPiAdapter, sessions, type Adapter, type Harness, type StepAccess } from '@polyforge/session/host';
 import { TokenRegistry } from '@polyforge/identity';
 import { scanEnvMarker } from '../../src/runtime/proc/cleanup.ts';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
@@ -51,7 +51,7 @@ export async function launchStep(dir: string, wi: string, state: string, daemon:
   const token = tokens.mint({ kind: 'step', wi, step: 'build', spawnN: 1, round: 1, cell: 'default' });
   const exit = Promise.withResolvers<Error | undefined>();
   const svc = sessions({ state, workspace: dir, adapters, stepAdapters: { [harness]: {
-    ...adapter, start: (input: import('@polyforge/session/service').RuntimeInput) => adapter.start({ ...input,
+    ...adapter, start: (input: import('@polyforge/session/host').RuntimeInput) => adapter.start({ ...input,
       onRecord(line) { record?.(line); input.onRecord?.(line); },
       onExit(error) { input.onExit(error); tokens.revokeDispatch(wi, 'build', 1); exit.resolve(error); },
     }),

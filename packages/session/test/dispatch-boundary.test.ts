@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import test, { type TestContext } from 'node:test';
-import { sessions, type Adapter, type NextDispatchInput, type RuntimeInput } from '@polyforge/session/service';
+import { sessions, type Adapter, type NextDispatchInput, type RuntimeInput } from '@polyforge/session/host';
 import { markTurn } from '../src/adapters/types.ts';
 
 const principal = { kind: 'butler' } as const;

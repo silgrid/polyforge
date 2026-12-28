@@ -7,7 +7,7 @@ import {
   claudeBashTimeouts, claudeBashTimeoutEnv, claudeIsolationArgs,
   claudeToolArgs, withEnv,
 } from '../../src/runtime/spawn/index.ts';
-import { readClaudeSettingsEnv } from '@polyforge/settings/service';
+import { readClaudeSettingsEnv } from '@polyforge/settings/host';
 import { claudeHome, setEnv, tempDir } from './helpers.ts';
 import { launchEnvironment } from '../../src/driver.ts';
 
