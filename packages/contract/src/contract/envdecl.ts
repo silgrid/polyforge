@@ -1,8 +1,7 @@
 // A repository's environment declarations, `.polyforge/envs/<name>.json`: how an environment is deployed, checked and
 // torn down, and the names of the variables and credentials it needs. Where it deploys to and the keys stay on the
 // host.
-// The hand-off gate's Python copy (workflows/_shared/scripts/pfstep/envdecl.py) must answer the same as checkEnvDecl;
-// conformance/tables/env-decl-vectors.json pins both. An unknown key or value or a secret-shaped literal refuses the
+// conformance/tables/env-decl-vectors.json pins checkEnvDecl. An unknown key or value or a secret-shaped literal refuses the
 // whole file; an address-shaped one only warns, as a command may name one. No message repeats the literal, so a report
 // never spreads what it found.
 

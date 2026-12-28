@@ -44,7 +44,7 @@ export async function checkVersionTicket(hub: ReleaseHub, ref: string, now: numb
   const milestoneItems = milestone === '' ? [] : await listAll(hub, { project, milestone });
   const batches = branch === '' ? [] : await listAll(hub, { project, attrs: [`${BatchAttr}.branch:${branch}`] });
   const knownReds = branch === '' ? [] : await listAll(hub, { project, attrs: [`${KnownRedAttr}.branch:${branch}`] });
-  // a list row may carry no content, so each ticket is read again
+  // a list row may carry no content: a done ticket without it is read again
   const items = milestoneItems.map(asGate);
   const notesBy = new Map<string, GateNote[] | null>();
   for (const it of items) {

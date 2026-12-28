@@ -127,11 +127,11 @@ only dispatches):
   made while no deploy runs.
 
 This repository's own procedures are the authority for everything they
-do — the version scheme, the PR-only check, the test gate, the
-artifacts, the deploy lock, backups, the upgrade-SQL switch window,
-automatic rollback and the machine preconditions: read the header
-comments of [.polyforge/release.sh](../../.polyforge/release.sh) and
-[.polyforge/deploy.sh](../../.polyforge/deploy.sh). The
+do. The header comments of [.polyforge/release.sh](../../.polyforge/release.sh)
+and [.polyforge/deploy.sh](../../.polyforge/deploy.sh) carry their usage, exit
+codes, environment and hard constraints;
+[what the two scripts rely on](#what-releasesh-and-deploysh-rely-on) explains
+the checks behind them. The
 shared AIHub ships before the host Bundle. In short:
 `release.sh` (vX.Y.Z, or vX.Y.Z-<name>.N with the suffix configuration
 below; patch bumps only — no argument means `patch`;
@@ -225,6 +225,47 @@ file — so a command line deploy and the Mac app's upgrade never run at
 once, and both print the plan once more as `@plan<TAB><key><TAB><value>`
 lines (`from`, `to`, `sql`, `backup`, `prune`).
 
+### What release.sh and deploy.sh rely on
+
+`release.sh`:
+
+- **PR-only check.** It pages the merged pull requests by update time until a page is older than the previous
+  release, and reads the pull request of a `Merge pull request #<n>` commit the list lacks once more on its own. Only
+  one with `merged_at` counts: a closed, unmerged pull request carries a `merge_commit_sha` too (its test merge).
+- **Resuming an unfinished release** is refused, for a person to settle, when the version is not the line's highest
+  tag, when it carries an asset the script never publishes, when `SHA256SUMS` or the manifest names an asset that is
+  missing, when a published asset does not match `SHA256SUMS`, or when the registry lacks the published digest. A
+  resume does not own the version, so each publishing action reads the remote again first and stops on a change.
+- **`--verify`** checks that the tag is higher than every other release tag on origin, the PR-only rule, exactly one
+  asset besides `SHA256SUMS` and `release-manifest.json`, the checksums, and that the registry's digest is the one in
+  `aihub-image.digest`.
+
+`deploy.sh`:
+
+- **Lock.** A background ssh session runs `flock -n <file> sh -c 'echo LOCKED; exec cat'` on the server: the lock
+  lives as long as that `cat`'s stdin, and there is no pid file to clean. After a network partition the server frees it
+  only once TCP or sshd times out, so it can outlive the script; that only holds back another deploy. The client
+  notices a lost session within about 60 seconds (`ServerAliveInterval` 15 × `ServerAliveCountMax` 4); noticed after
+  the switch, the rollback runs all the same.
+- **What it keeps.** The old binary as `<root>/aihub-bin-<old version>-<time>` and the backup as
+  `aihub-backup-<version>-<time>`, on the server and under `BACKUP_ROOT`. A backup gets its `.verified` file once
+  checked; one without it is never pruned.
+- **Backup check.** Every active memory in the snapshot carries its content or has its `memory.md` in the backup; for a
+  snapshot from before `memories.content`, the rows must equal the `memory.md` files.
+- **Upgrade SQL** runs one transaction per script. When running it fails (ssh lost, say), the version's probe runs
+  again and a script it reports as applied gets its `rollback.sql` too. Tables with `expected_deltas` are counted
+  before and after the SQL inside the window; the count after it is the baseline from then on.
+- **Compose file.** Only the aihub service's image, `build:`, `stop_grace_period` and the like change. Compose never
+  builds the image, so recreating the container cannot bring the old binary back.
+- **Rollback image.** With no GHCR image of the old version, the running container's image is reused by its ID, only
+  when the version it prints is the old one; otherwise the deploy stops before any change.
+- **Server mode's image** is taken by `package.json`'s `imageId`, or `manifestDigest` under a containerd image store:
+  the two stores name one image differently. The name inside the archive is never used and is removed after the load.
+  The Mac app writes `package.json` (`version`, `arch`, `imageId`, `manifestDigest`, `archive`) from the signed
+  envelope.
+- **Version probe.** A version counts as read only when the output's last word has the shape of a release tag; else
+  the error quotes the output.
+
 ### Domain and HTTPS (域名与 HTTPS)
 
 A shared AIHub can be served at a domain over HTTPS: set
@@ -238,8 +279,8 @@ file and rewrites whole on every deploy. It listens on 80, 443 and
 itself, answers plain HTTP with a redirect, and proxies to the AIHub
 service. Its `Caddyfile`, its `aihub-https/data` (the certificates) and
 `aihub-https/config` dirs and a `deploy-probe` dir sit beside the compose
-file and persist across deploys and rollbacks. The image is the host
-installer's pinned Caddy (`caddy:2.10.2-alpine` by digest), pulled on the
+file and persist across deploys and rollbacks. The image is
+Caddy pinned in `deploy.sh` (`caddy:2.10.2-alpine` by digest), pulled on the
 deploying machine and shipped to the server like the AIHub's image, under
 the local tag `polyforge/aihub-https:caddy-2.10.2-alpine` — the server
 never pulls. The front is (re)created after step 7's checks, and the

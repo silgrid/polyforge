@@ -53,7 +53,7 @@ export type BuiltinState = 'running' | 'starting' | 'stopped' | 'failed' | 'disa
 export type CellRef = { profile: string; state: HubState; configHash: string | null; unreadable?: true; builtin?: BuiltinState; placeholder?: true };
 export type WorkspaceIndex = {
   root: string;
-  /** Where the root lives on the machine that runs the workstation (PF_STATION_WORKSPACE_HOST); null when unknown. */
+  /** Where the root lives on the machine that runs the host; null when unknown. */
   hostRoot: string | null;
   workspaces: Workspace[];
   /** pf mappings whose directory the workstation has not registered. */

@@ -52,7 +52,6 @@ PRUNE_PATHS=(apps/desktop/release)
 # still hold (lib/verify-items.sh verify_plan); preflight refuses a commit without a valid signed result.
 GATE_RECORDS=${RELEASE_GATE_RECORDS:-$CH/gate-records}
 GATE_VERIFY_GROUP=G8
-# needs no release config: lib/item-hits.sh sources it alone
 # shellcheck source=verify-items.sh
 . "$LIB/verify-items.sh"
 # Words the built page's JavaScript must not carry (bundle-check, precheck).

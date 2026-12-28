@@ -115,7 +115,7 @@ function removeAll(p: string): Error | null {
   }
 }
 
-/** Except a running job's. A capsule that lives there itself is no link. */
+/** Removes the links to capsules that are gone, except a running job's. A capsule that lives there itself is no link. */
 function pruneCapsuleLinks(dataDir: string, live: Set<string>): string[] {
   const root = join(dataDir, 'capsules');
   if (!existsSync(root)) return [];

@@ -791,8 +791,8 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
   }
 
   /**
-   * `{ status }` with its steps; `{ status: null, note }` when there are none to show here; `{ status: null, error, …
-   * }` when pf could not be read.
+   * `{ status }` with its steps; `{ status: null, note }` when there are none to show here;
+   * `{ status: null, error, reason, detail }` when pf could not be read.
    */
   async function watchRead(cell: Cell, wi: string, verify: Verify) {
     const found = await findWork(cell, wi, verify);

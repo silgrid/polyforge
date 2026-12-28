@@ -177,7 +177,7 @@ export function mailboxStore(state: string) {
       msg.read = true;
       return true;
     },
-    /** An address was once an ordinary session here, as the letters it got say. */
+    /** Whether an address was once an ordinary session here, as the letters it got say. */
     hadSession(address: LocalAddress) { return [...box(address).messages.values()].some(message => message.toName !== undefined); },
     /** Oldest first in each box. */
     all() {
