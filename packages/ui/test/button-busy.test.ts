@@ -36,3 +36,18 @@ test('createAction is immediately busy, single-flight, slow after 300ms and keep
   assert.equal(store.getSnapshot().error, '');
   store.dispose();
 });
+
+test('createAction keeps the host\'s words of a failure and the result sentence of a success until the next run', async () => {
+  const store = createAction();
+  await store.run(async () => { throw Object.assign(new Error('没有保存'), { detail: 'pf: cas mismatch' }); }, { key: 'save', done: '已保存' });
+  assert.deepEqual(store.getSnapshot(), { busy: false, active: '', slow: '', error: '没有保存', failed: 'save', detail: 'pf: cas mismatch' });
+  store.clearError();
+  assert.deepEqual(store.getSnapshot(), { busy: false, active: '', slow: '', error: '', failed: '' });
+  await store.run(async () => {}, { key: 'save', done: '已保存' });
+  assert.deepEqual(store.getSnapshot(), { busy: false, active: '', slow: '', error: '', failed: '', done: { key: 'save', text: '已保存' } });
+  store.clearError();
+  assert.equal(store.getSnapshot().done?.text, '已保存');
+  await store.run(async () => {});
+  assert.equal(store.getSnapshot().done, undefined);
+  store.dispose();
+});

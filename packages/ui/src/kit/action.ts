@@ -3,6 +3,10 @@ import { errorText } from '@polyforge/contract';
 /** A running action shows its caller's "what is happening" sentence only past this delay. */
 export const ACTION_SLOW_MS = 300;
 
+/** Empty without. */
+export const failureDetail = (failure: unknown) =>
+  failure instanceof Error && 'detail' in failure && typeof failure.detail === 'string' ? failure.detail : '';
+
 export type ActionRunOptions = {
   /** For `active`/`isBusy` and `ActionFeedback at`; default ''. */
   key?: string;
@@ -10,6 +14,7 @@ export type ActionRunOptions = {
   slow?: string;
   /** The caller reports its own failures: a rejection is caught but not recorded in `error`. */
   handled?: boolean;
+  done?: string;
 };
 
 export type ActionSnapshot = {
@@ -18,6 +23,8 @@ export type ActionSnapshot = {
   slow: string;
   error: string;
   failed: string;
+  detail?: string;
+  done?: { key: string; text: string };
 };
 
 export type ActionStore = {
@@ -57,10 +64,16 @@ export function createAction(): ActionStore {
       timer = undefined;
       if (!disposed && running && snapshot.busy && snapshot.active === key) publish({ ...snapshot, slow });
     }, ACTION_SLOW_MS);
+    let end: Partial<ActionSnapshot> = {};
     try {
-      return await work();
+      const result = await work();
+      if (resolved.done) end = { done: { key, text: resolved.done } };
+      return result;
     } catch (caught) {
-      if (!resolved.handled && !disposed) publish({ ...snapshot, error: errorText(caught), failed: key });
+      if (!resolved.handled) {
+        const detail = failureDetail(caught);
+        end = { error: errorText(caught), failed: key, ...(detail && { detail }) };
+      }
       return undefined;
     } finally {
       if (timer !== undefined) {
@@ -68,7 +81,7 @@ export function createAction(): ActionStore {
         timer = undefined;
       }
       running = false;
-      if (!disposed) publish({ busy: false, active: '', slow: '', error: snapshot.error, failed: snapshot.failed });
+      if (!disposed) publish({ ...idle, ...end });
     }
   }
 
@@ -80,7 +93,8 @@ export function createAction(): ActionStore {
     },
     run,
     clearError() {
-      if (snapshot.error || snapshot.failed) publish({ ...snapshot, error: '', failed: '' });
+      const { detail: _, ...rest } = snapshot;
+      if (rest.error || rest.failed) publish({ ...rest, error: '', failed: '' });
     },
     dispose() {
       disposed = true;
