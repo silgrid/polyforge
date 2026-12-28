@@ -1,18 +1,18 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties } from 'react';
-import { candidateHarnesses, harnessFacts, matchWorkspace } from '@polyforge/contract';
+import { matchWorkspace } from '@polyforge/contract';
 import type { Workspace, WorkspaceIndex } from '@polyforge/contract';
-import { effectiveClaude, effectiveHarness, errorText, harnessLabel, harnessUsable } from '@polyforge/contract';
-import type { Connection, Harness, HarnessPicks, Session, TaskRow } from '@polyforge/contract';
+import { effectiveClaude, effectiveHarness, errorText } from '@polyforge/contract';
+import type { Harness, HarnessPicks, Session, TaskRow } from '@polyforge/contract';
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
 import { TERM } from '@polyforge/ui/kit/state';
 import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
+import { setAppThemeSource } from './apply-window-chrome.ts';
 import type { BrowserTransport } from './browser-transport.ts';
 import { clientApp, nativeSetupSsh, remoteInstallBridge, useClientWorkstations } from './client-workstations.ts';
 import type { NativeSetupSsh } from '../shared/native-remote-bridge.ts';
 import type { AppHost } from '../shared/client-app-bridge.ts';
 import { phoneHosts } from './app-hosts.ts';
-import { call } from '@polyforge/ui/kit/browser';
 import { groupRunCards, useButlers, useCards, type RunPaneFocus } from '@polyforge/ui/execution';
 import type { WorkItemFocus } from '@polyforge/ui/workitem';
 import { emptyComposer } from '@polyforge/ui/session/pane';
@@ -20,14 +20,15 @@ import type { ComposerState } from '@polyforge/ui/session/pane';
 import { useSessionList } from '@polyforge/ui/session/list';
 import { useWorkspaceRead } from '@polyforge/ui/workspace';
 import type { ScopeWorkspaces } from '@polyforge/ui/kit/components';
-import { useWorkstationSettings } from '@polyforge/ui/settings/read';
+import { harnessChoice, useWorkstationSettings } from '@polyforge/ui/settings/read';
 import { reloadPlace, useReloadPlace } from './reload-place.ts';
 import type { CenterPage } from './reload-place.ts';
 import { useWorkstationSessionDefaults } from '@polyforge/ui/settings/read';
 import { useUsersAccess } from '@polyforge/ui/hub';
 import { useWorkstationConnections } from '@polyforge/ui/settings/read';
 import type { SettingsPage, SettingsPlace, SettingsTarget } from '@polyforge/ui/settings';
-import { rightSidebarMax, rightSidebarMin, shownRightSidebarWidth } from '@polyforge/ui/kit/browser';
+import { rightSidebarMax, rightSidebarMin, shownRightSidebarWidth } from './sidebar-width.ts';
+import { useHostConnection } from './useHostConnection.ts';
 import { openInFilesFailure, probeSessionPath, resolveOpenInFiles, targetLine } from '@polyforge/ui/kit/browser';
 import type { FileReveal, FilesWorkspace, OpenInFiles } from '@polyforge/ui/kit/browser';
 import type { SidebarSide } from '@polyforge/ui/kit/components';
@@ -35,23 +36,18 @@ import { draftWith, initialPaneLayout, isSessionTab, isWebTab, listPanes, reduce
 import { applyDocumentPreferences, terminalPreferences } from '@polyforge/ui/kit/state';
 import { useHighDpi } from '@polyforge/ui/kit/browser';
 import { useClientState } from '@polyforge/ui/kit/state';
-import { filterSessions } from '@polyforge/ui/kit/browser';
 import { usePullRefresh } from '@polyforge/ui/kit/browser';
 import type { ClientState, SidePanelChoice } from '@polyforge/ui/kit/state';
 import { hostBackground, onHostBackground } from '@polyforge/ui/kit/browser';
 import { backgroundSessions, sessionActivity, sessionsInView } from '@polyforge/ui/session/model';
-import { installationLabels, invalidateSessionOptions, useHarnessSetup } from '@polyforge/ui/models';
+import { directoryLabel, groupKey, groupLabel, groupSessions, removedWorkspaceLabel, workspaceKey } from '@polyforge/ui/session/model';
+import { invalidateSessionOptions, useHarnessSetup } from '@polyforge/ui/models';
 import { sessionReplaced } from '@polyforge/ui/messaging';
 import { onPhone, phoneShell, useBackLayer, usePhone } from '@polyforge/ui/kit/browser';
-import { setAppThemeSource, toast, useDocumentTheme } from '@polyforge/ui/kit/components';
+import { toast, useDocumentTheme } from '@polyforge/ui/kit/components';
 import { sendQueue } from '@polyforge/ui/session/model';
-const autoSignInKey = 'polyforge.signInAgain';
 
 type ShellDialog = 'connect' | 'choose' | 'workstation' | 'workspace-add' | 'preview';
-/** The keys of the sidebar's groups: a workspace, a deleted workspace by its name, an uninitialized directory. */
-const workspaceKey = (path: string) => `w:${path}`;
-const deletedKey = (name: string) => `x:${name}`;
-const directoryKey = (cwd: string) => `d:${cwd}`;
 const panelKeys = { conversation: 'conversationPanel', memory: 'memoryPanel', 'work-items': 'workItemsPanel', workflows: 'workflowsPanel',
   aihub: 'dashboardPanel' } as const satisfies
   Record<CenterPage, keyof ClientState>;
@@ -67,19 +63,6 @@ const phoneTools: readonly SidePanel[] = ['jobs', 'messages', 'files', 'shell'];
 function stationLabel(origin: string) {
   if (origin === LOCAL_ORIGIN) return TERM.local;
   try { return new URL(origin).host; } catch { return origin; }
-}
-
-/** At most one automatic sign-in a minute per tab, so a login the host drops at once cannot reload the page forever. */
-function autoSignInAllowed() {
-  try {
-    if (Date.now() - Number(sessionStorage.getItem(autoSignInKey)) < 60_000) return false;
-    sessionStorage.setItem(autoSignInKey, String(Date.now()));
-    return true;
-  } catch { return false; }
-}
-
-function directoryLabel(path: string) {
-  return path.split(/[/\\]+/).filter(Boolean).at(-1) || path;
 }
 
 const clamp = (min: number, value: number, max: number) => Math.round(Math.max(min, Math.min(value, max)));
@@ -106,7 +89,7 @@ function workspaceTags(workspace: Workspace | undefined, index: WorkspaceIndex |
   return tags.length ? tags.join(' ') : '未配置项目';
 }
 
-export { workspaceKey, directoryKey, deletedKey, deskTools, phoneTools, panelLabels, panelIcons, directoryLabel, workspaceTags };
+export { deskTools, phoneTools, panelLabels, panelIcons, workspaceTags };
 
 export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const { origin } = transport;
@@ -117,9 +100,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   // The one list the page reads names from: this host's in the top bar, over the composer and in 设置.
   const [appHostList, setAppHostList] = useState<AppHost[]>();
   const readAppHosts = useCallback(() => void appHosts?.list().then(setAppHostList, () => undefined), [appHosts]);
-  const [connected, setConnection] = useState<Connection>();
-  const [restoring, setRestoring] = useState(true);
-  const [password, setPassword] = useState('');
   const [layout, dispatchPanes] = useReducer(reducePanes, initialPaneLayout);
   const [composers, setComposers] = useState<{
     key: string; sessions: Map<string, ComposerState>;
@@ -140,6 +120,39 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     void nativeRemote?.available().then(available => { if (active) setNativeAvailable(available); }, () => {});
     return () => { active = false; };
   }, [nativeRemote]);
+  const [clientState, clientStore] = useClientState();
+  const { connected, restoring, stateSettled, password, setPassword, busy, modalError, setModalError, currentConnectionKey,
+    patchConnection, expireConnection, signIn, configure, closeConnect, signOut } = useHostConnection({
+    transport, hosts, clientStore,
+    onClearing: () => sessions.reset(),
+    onCleared() {
+      setPreviewOrigin(undefined);
+      dispatchPanes({ type: 'reset' });
+      setTeamUnread(0);
+      setFilter('');
+      setExpandedGroup(undefined);
+      setGeneralExpanded(true);
+      setWorkspacesExpanded(true);
+      workspaces.reset();
+      restoredView.current = undefined;
+      setShowArchived(false);
+    },
+    onConnected(result) {
+      // This page's one host again: what was typed before the login was lost is still there.
+      setComposers(current => ({ key: result.key, sessions: current?.sessions ?? new Map() }));
+      setTeamUnread(0);
+      // Sessions that are gone are skipped.
+      const restored = restorePaneLayout(clientStore.snapshot().paneLayout, new Map(result.list.sessions.map(row => [row.id, row])));
+      if (restored) dispatchPanes({ type: 'restore', layout: restored });
+      restoredView.current = result.key;
+    },
+    onFailed: message => setListError(message),
+    dropDrafts: () => setComposers(undefined),
+    openPasswordDialog: () => open('connect'),
+    closeDialog: () => setDialog(undefined),
+    closeSettings: () => setSettings(undefined),
+    openHostKey: host => openSettings('workstation', { host, focus: 'key' }),
+  });
   // The data views' workspace signal too (useScope): bumped when an operation changed the workspaces, their Cell projects or a
   // Cell's access, and when this read changed. The views read again on it; none remounts.
   const workspaces = useWorkspaceRead(transport, connected?.key);
@@ -151,7 +164,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const [settings, setSettings] = useState<SettingsPlace | undefined>(reloadPlace?.settings);
   const [settingsShown, setSettingsShown] = useState(settings?.page);
   const phone = usePhone();
-  const [clientState, clientStore] = useClientState();
   const { theme, chatFontSize, uiFontSizeStandard, uiFontSizeHighDpi, chatContentWidth, chatSendKey, paneMinWidth, compact, chatShowThinking } = clientState;
   const highDpi = useHighDpi();
   const shownTheme = useDocumentTheme(theme);
@@ -159,8 +171,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     chatFontSize, uiFontSizeStandard, uiFontSizeHighDpi, chatContentWidth, chatSendKey, paneMinWidth, compact, chatShowThinking,
     ...terminalPreferences(clientState),
   };
-  // The page stays hidden until its saved state is known, instead of showing the default theme first.
-  const [stateSettled, setStateSettled] = useState(false);
   // The client app colours its window (and its next start) by the saved choice, once that is known.
   useEffect(() => { if (stateSettled) setAppThemeSource(theme); }, [stateSettled, theme]);
   // undefined follows the current session's group (else the first); null keeps every group collapsed.
@@ -183,9 +193,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const toolButtons = useRef<Partial<Record<SidePanel, HTMLButtonElement>>>({});
   const focusPanel = useRef<SidePanel>(undefined);
   const [showFilter, setShowFilter] = useState(false);
-  const currentConnectionKey = useRef<string>(undefined);
-  const [busy, setBusy] = useState(false);
-  const [modalError, setModalError] = useState('');
   const [mobileNav, setMobileNav] = useState(false);
   const mobileNavButton = useRef<HTMLButtonElement>(null);
   const [viewport, setViewport] = useState(() => window.innerWidth);
@@ -208,7 +215,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const conversations = useRef<HTMLDivElement>(null);
   const focusNewSession = useRef<string>(undefined);
   const stationMenu = useRef<HTMLDetailsElement>(null);
-  const autoSignIn = useRef<() => void>(undefined);
   // The Mac app menu's 「设置…」; the ref follows each render's openSettings.
   const menuSettings = useRef<() => void>(undefined);
   useEffect(() => {
@@ -217,14 +223,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     return subscribe(() => menuSettings.current?.());
   }, []);
   const filterInput = useRef<HTMLInputElement>(null);
-  // The password sign-in under way (connectWorkstation); closeConnect drops it.
-  const connectInFlight = useRef<symbol>(undefined);
 
-  // The list itself is the connection's: every change of ui/session's writes back through `patchConnection`, and a fork or a
-  // new session ends in the shell's own refresh.
-  const patchConnection = useCallback((key: string, update: (current: Connection) => Connection) => {
-    setConnection(current => current?.key === key ? update(current) : current);
-  }, []);
   const panes = listPanes(layout.tree);
   const onConversationPage = centerPage === 'conversation';
   const narrow = viewport <= 700;
@@ -247,36 +246,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     keptWorktrees, removeWorktrees, setRemoveWorktrees, readList, renameSession, archiving, askArchive, setArchived,
     archiveSession, publishSession, eraseSession, recordFork, forkFrom, startSession, deleteUnused } = sessions;
 
-  const clearConnection = useCallback(() => {
-    sessions.reset();
-    currentConnectionKey.current = undefined;
-    clientStore.detach();
-    setConnection(undefined);
-    setPreviewOrigin(undefined);
-    dispatchPanes({ type: 'reset' });
-    setTeamUnread(0);
-    setFilter('');
-    setExpandedGroup(undefined);
-    setGeneralExpanded(true);
-    setWorkspacesExpanded(true);
-    workspaces.reset();
-    restoredView.current = undefined;
-    setShowArchived(false);
-  }, [clientStore]);
-
-  const expireConnection = useCallback((key: string) => {
-    if (currentConnectionKey.current !== key) return;
-    clearConnection();
-    // The Mac app loads the page again once signed in: a draft kept here would only hold that load.
-    if (autoSignIn.current) setComposers(undefined);
-    setDialog(undefined);
-    setSettings(undefined);
-    setBusy(false);
-    // The Mac app signs in again with the saved key by itself: no password dialog.
-    setListError(autoSignIn.current ? WORKSTATION_COPY.expired : '主机认证已过期，请重新连接。');
-    autoSignIn.current?.();
-  }, [clearConnection]);
-
   const harnessSetup = useHarnessSetup(transport, connected?.key, expireConnection);
   // Closing the settings brings every open session's harness, model and Effort options up to date.
   const settingsOpen = Boolean(settings);
@@ -293,59 +262,11 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const harnesses = harnessSetup.rows;
   const connection = connected && ((claude && claude !== connected.claude) || (harnesses && harnesses !== connected.harnesses))
     ? { ...connected, ...(claude ? { claude } : {}), ...(harnesses ? { harnesses } : {}) } : connected;
-  const installationBlock = (id: Harness) => {
-    if (harnessSetup.pending?.includes(id)) return installationLabels.installing;
-    if (harnessSetup.installErrors?.[id]) return installationLabels.failed;
-    const row = harnessSetup.rows?.find(row => row.id === id);
-    // An update runs beside the installed Harness (the host reports it as installing): sessions still start.
-    return row && !harnessUsable(row) ? installationLabels[row.state] : undefined;
-  };
-  const harnessBlocks: Readonly<Record<Harness, string | undefined>> = {
-    pi: installationBlock('pi'),
-    claude: installationBlock('claude'),
-    antigravity: installationBlock('antigravity'),
-  };
-  const claudeDisabled = Boolean(harnessBlocks.claude || connection?.claude !== 'available');
-  const agyDisabled = Boolean(harnessBlocks.antigravity || antigravity !== 'available');
-  const startHarness: Harness | undefined = !harnessBlocks.pi ? 'pi' : !claudeDisabled ? 'claude' : !agyDisabled ? 'antigravity' : undefined;
-  const harnessOptions = candidateHarnesses.map(id => ({
-    id, label: harnessFacts[id].pickerName,
-    blocked: harnessBlocks[id] ?? (id === 'claude' && claudeDisabled ? '不可用' : id === 'antigravity' && agyDisabled ? '不可用' : undefined),
-  }));
-
-  const activateConnection = useCallback((result: Connection) => {
-    currentConnectionKey.current = result.key;
-    setConnection(result);
-    // This page's one host again: what was typed before the login was lost is still there.
-    setComposers(current => ({ key: result.key, sessions: current?.sessions ?? new Map() }));
-    setTeamUnread(0);
-    // Sessions that are gone are skipped.
-    const restored = restorePaneLayout(clientStore.snapshot().paneLayout, new Map(result.list.sessions.map(row => [row.id, row])));
-    if (restored) dispatchPanes({ type: 'restore', layout: restored });
-    restoredView.current = result.key;
-  }, [clientStore]);
+  const { startHarness, options: harnessOptions } = harnessChoice(harnessSetup, { claude: connection?.claude, antigravity });
 
   const reportTeamUnread = useCallback((count: number) => {
     if (currentConnectionKey.current === connection?.key) setTeamUnread(count);
   }, [connection?.key]);
-
-  useEffect(() => {
-    let current = true;
-    // The saved state loads next to the login check: an existing login brings it back before the shell shows, and without one
-    // the page shows its defaults until the user signs in.
-    const loaded = clientStore.load().finally(() => { if (current) setStateSettled(true); });
-    void Promise.all([transport.resume(), loaded]).then(([result]) => {
-      if (!current) return;
-      if (result) activateConnection(result);
-      // The Mac app shows a host signed in; a page without its login lost it meanwhile.
-      else autoSignIn.current?.();
-    }).catch(error => {
-      if (current) setListError(errorText(error));
-    }).finally(() => {
-      if (current) setRestoring(false);
-    });
-    return () => { current = false; };
-  }, [transport, activateConnection, clientStore]);
 
   // Read when the page opens and when the app's own host list, where a host is renamed, gives the page back. The app only
   // hides the page's container meanwhile, so the return is no visibilitychange, focus or pageshow; the page's height
@@ -421,7 +342,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     reload: () => { if (connection) void loadWorkspaces(connection.key); } };
   // Opening a data page reads the workspaces again: a binding may have changed elsewhere.
   useEffect(() => { if (memoryOpen || workItemsOpen || workflowsOpen) scopeWorkspaces.reload(); }, [centerPage]);
-  const removedWorkspaceLabel = '已注销';
   const removedWorkspaceTitle = `${removedWorkspaceLabel}的工作空间`;
   const registered = workspaceIndex?.workspaces ?? [];
   const cardProjects = useMemo(() => {
@@ -453,9 +373,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     return known ? { ...row, workspace: known.workspace, general: known.general, deletedWorkspace: known.deletedWorkspace }
       : { ...row, workspace: matchWorkspace(registered, row.cwd) ?? null, general: row.cwd === root };
   };
-  // A disabled workspace (停用) and its sessions leave the sidebar and the pickers; a tab already open stays.
-  const disabledPaths = new Set(registered.filter(item => item.disabled).map(item => item.path));
-  const hidden = (row: Session) => Boolean(row.workspace && disabledPaths.has(row.workspace));
   const all = [...created.filter(row => !sessionsById.has(row.id)).map(placed), ...listed];
   const selected = panes.find(pane => pane.id === layout.selected);
   // A 网页 tab or a page tab shows no session, so the session panels show nothing for it.
@@ -464,52 +381,18 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const sessionPlace = session && placed(session);
   const running = new Set(connection?.list.running);
   const awaiting = new Set(connection?.list.awaiting);
-  const groupKey = (row: Session) => row.workspace ? workspaceKey(row.workspace) : row.general ? ''
-    : row.deletedWorkspace ? deletedKey(row.deletedWorkspace) : directoryKey(row.cwd);
-  const workspaceName = (path: string) => registered.find(item => item.path === path)?.name ?? directoryLabel(path);
-  const groupLabel = (row: Session) => row.workspace ? workspaceName(row.workspace) : row.general ? '对话'
-    : row.deletedWorkspace ? `${row.deletedWorkspace}（${removedWorkspaceLabel}）` : directoryLabel(row.cwd);
   // Sessions in use stay listed whatever the filter says.
   const inUse = new Set([...panes.flatMap(pane => pane.tabs.map(tab => tab.id)), ...running, ...awaiting]);
   const sessionFilter = { rules: clientState.sessionHideRules, showFiltered: clientState.showFilteredSessions, days: clientState.sessionRecentDays };
-  // An archived session leaves every group for the 已归档 list, before any filter.
-  const { visible, filtered: filteredCount, aged: agedCount } = filterSessions(all.filter(row => !row.archived), sessionFilter, inUse);
   const term = filter.trim().toLowerCase();
-  const matches = (row: Session) => !term || `${row.title} ${row.cwd} ${groupLabel(row)} ${harnessLabel(row.harness)}`.toLowerCase().includes(term);
+  const { pickable, archivedGroups, archivedCount, workspaceGroups, directoryRows, deletedRows, generalRows, groupKeys, shownCount,
+    filteredCount, agedCount } = groupSessions({ sessions: all, workspaces: registered, filter: sessionFilter, inUse, term });
   // A session shown in a pane on the conversation page is in view: its messages are seen as they arrive. The sidebar's rows
   // and the panes' tabs read one mark per session id.
   const activity = sessionActivity(all, connection?.list, inView, backgroundSessions(connection?.list, hostWork));
-  // `lastMessageAt` is the creation time for a session without messages; a session this page created and the host has not
-  // listed yet is the newest. Ties keep the host's order.
-  const latest = (row: Session) => row.lastMessageAt ?? Number.MAX_SAFE_INTEGER;
-  const byLatest = (rows: Session[]) => rows.sort((a, b) => latest(b) - latest(a));
-  // One group per place (workspace, 对话, directory), as two places may share a name.
-  const archivedGroups = [...Map.groupBy(all.filter(row => row.archived && !hidden(placed(row)) && matches(row)), row => groupKey(row))]
-    .map(([key, rows]) => ({ key, label: groupLabel(rows[0]), rows: byLatest(rows) }))
-    .sort((a, b) => latest(b.rows[0]) - latest(a.rows[0]));
-  const archivedCount = all.filter(row => row.archived && !hidden(placed(row))).length;
   const archiveOpen = showArchived && archivedCount > 0;
   // With the last archived session restored or gone the list comes back, and the next archive does not reopen it.
   useEffect(() => { if (!archivedCount) setShowArchived(false); }, [archivedCount]);
-  const workspaceRows = new Map<string, Session[]>(registered.filter(item => !item.disabled).map(item => [item.path, []]));
-  const directoryRows = new Map<string, Session[]>();
-  // 已注销的工作空间: one group per deleted workspace name.
-  const deletedRows = new Map<string, Session[]>();
-  const generalRows: Session[] = [];
-  for (const row of byLatest([...visible])) {
-    if (hidden(row) || !matches(row)) continue;
-    if (row.general) { generalRows.push(row); continue; }
-    const rows = row.workspace ? workspaceRows : row.deletedWorkspace ? deletedRows : directoryRows;
-    const key = row.workspace ?? row.deletedWorkspace ?? row.cwd;
-    const group = rows.get(key);
-    if (group) group.push(row);
-    else rows.set(key, [row]);
-  }
-  // A search shows only the groups it matches; otherwise every registered workspace is listed.
-  const workspaceGroups = [...workspaceRows].filter(([, rows]) => !term || rows.length)
-    .map(([path, rows]) => ({ path, rows, workspace: registered.find(item => item.path === path) }));
-  const groupKeys = [...workspaceGroups.map(group => workspaceKey(group.path)), ...[...directoryRows.keys()].map(directoryKey),
-    ...[...deletedRows.keys()].map(deletedKey)];
   // A group the list lacks (a new session's directory, once the workspaces are read) opens the current session's too.
   const openGroup = expandedGroup === null || (expandedGroup && groupKeys.includes(expandedGroup)) ? expandedGroup
     : (sessionPlace && groupKey(sessionPlace)) || groupKeys[workspaceGroups.findIndex(group => group.rows.length)] || groupKeys[0];
@@ -518,8 +401,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const polyforgeOpen = !clientState.polyforgeFolded;
   // The fold is kept in the host's page state, so a reload keeps it.
   const deletedOpen = !clientState.deletedWorkspacesFolded || Boolean(term);
-  const shownCount = generalRows.length + [...directoryRows.values(), ...deletedRows.values(), ...workspaceGroups.map(group => group.rows)]
-    .reduce((count, rows) => count + rows.length, 0);
   // The Mac or phone app's name for this host (its list), else 本机 or the host and port.
   const station = hosts?.current?.name ?? appHostList?.find(row => row.current)?.name ?? stationLabel(origin);
   const localStation = hosts?.current ? hosts.current.local : origin === LOCAL_ORIGIN;
@@ -597,7 +478,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const sessionRefs = useMemo(() => dataBlocked ? undefined : { open: (wi: string) => openRef.current?.(wi) }, [dataBlocked]);
   const openTask = dataBlocked ? undefined : (task: TaskRow) => { setWorkItemFocus({ task: task.id, profile: task.profile }); showWorkItems(); };
   const canCreate = Boolean(connection) && !creating && !harnessSetup.loading;
-  const pickable = all.filter(row => !row.archived && !hidden(placed(row)));
 
   useLayoutEffect(() => {
     const newSession = focusNewSession.current;
@@ -703,25 +583,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     setMobileNav(false);
     setDialog('workstation');
   }
-
-  /** The Mac app signs in again with its saved key and reloads the page; a browser asks for the password. */
-  function signIn() {
-    if (hosts) void signInAgain();
-    else open('connect');
-  }
-
-  async function signInAgain() {
-    if (!hosts) return;
-    const result = await hosts.signInAgain();
-    if (!result || result.ok) return;
-    toast(result.message, { tone: 'error', durationMs: 8000 });
-    if (result.code !== 'key-rejected') return;
-    // At page load the list may still be on its way.
-    const shown = hosts.current ?? (await hosts.bridge.list().catch(() => [])).find(row => row.current);
-    if (shown && !shown.local) openSettings('workstation', { host: shown.id, focus: 'key' });
-  }
-  // A lost login (an expiry, or a page that loads without one) signs in again by itself, at most once a minute.
-  autoSignIn.current = hosts ? () => { if (autoSignInAllowed()) void signInAgain(); } : undefined;
 
   /** `path`: a directory the dialog opens on. */
   function openWorkspaceAdd(path?: string) {
@@ -863,67 +724,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     setMobileNav(false);
   }
 
-  /** A browser's sign-in with the host password. False when 主机设置 was closed meanwhile: closeConnect dropped the sign-in, and
-   * nothing of it is kept. */
-  async function connectWorkstation(secret: string) {
-    if (connectInFlight.current || restoring) throw new Error('主机正在连接，请稍候。');
-    const attempt = Symbol('connect');
-    const dropped = () => connectInFlight.current !== attempt;
-    connectInFlight.current = attempt;
-    setBusy(true);
-    clearConnection();
-    try {
-      await call(transport, 'disconnect', null);
-      if (dropped()) return false;
-      const result = await call(transport, 'connect', { address: origin, auth: 'cookie', password: secret });
-      if (dropped()) return false;
-      await clientStore.load();
-      if (dropped()) return false;
-      activateConnection(result);
-      return true;
-    } catch (error) {
-      if (dropped()) return false;
-      throw error;
-    } finally {
-      if (!dropped()) {
-        connectInFlight.current = undefined;
-        setBusy(false);
-      }
-    }
-  }
-
-  async function configure() {
-    if (busy) return;
-    setModalError('');
-    // A sign-in dropped by closeConnect leaves the field alone: it may hold what was typed into 主机设置 since.
-    let kept = true;
-    try {
-      kept = await connectWorkstation(password);
-      if (kept) setDialog(undefined);
-    } catch (error) { setModalError(errorText(error)); }
-    finally { if (kept) setPassword(''); }
-  }
-
-  /** 主机设置 closes at any time. A sign-in under way only reads, so it stops with it: its requests abort, and a connection it
-   * made meanwhile closes. */
-  function closeConnect() {
-    setPassword('');
-    setDialog(undefined);
-    if (!connectInFlight.current) return;
-    connectInFlight.current = undefined;
-    setBusy(false);
-    clientStore.detach();
-    void call(transport, 'disconnect', null).catch(() => undefined);
-  }
-
-  /** A refused sign-out throws, so Settings says why and the connection stays. */
-  async function signOut() {
-    await transport.signOut();
-    clearConnection();
-    setComposers(undefined);
-    setSettings(undefined);
-  }
-
   /** `workspacesChanged`: after an operation that changed the workspaces. */
   async function refresh(key: string, workspacesChanged = false) {
     setJobsRevision(value => value + 1);
@@ -946,7 +746,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     const row = isSessionTab(active) ? active : undefined;
     const place = row && placed(row).workspace;
     // A disabled workspace takes no new session: the root does.
-    return (place && !disabledPaths.has(place) && place) || root;
+    return (place && !registered.some(item => item.disabled && item.path === place) && place) || root;
   }
 
   /** 「另起新会话继续」 of a read-only session: its draft carries the gist. */
@@ -1021,7 +821,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     generalExpanded, setGeneralExpanded, workspacesExpanded, setWorkspacesExpanded, showFilter, setShowFilter, listError,
     refreshing, mobileNav, filterInput, connection, loadWorkspaces, onConversationPage, memoryOpen, workItemsOpen,
     workflowsOpen, aihubOpen, railFolded, foldRail, railTitle, workspaceState, workspaceIndex, removedWorkspaceTitle, root,
-    listed, hidden, selected, session, sessionPlace, groupKey, filteredCount, agedCount, term, activity,
+    listed, selected, session, sessionPlace, filteredCount, agedCount, term, activity,
     archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, workspaceGroups, openGroup,
     generalOpen, workspacesOpen, polyforgeOpen, deletedOpen, shownCount, workstationSettings, sessionTitle,
     canCreate, open, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems, showWorkflows,
@@ -1037,8 +837,8 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     setTerminalRequest, setFileWorkspace, toolButtons, focusPanel, forkAttempts, busy, modalError, setMobileNav,
     mobileNavButton, viewport, workItemFocus, setWorkItemFocus, runningJobFocus, setRunningJobFocus, navFromBack,
     setCenterPage, conversations, stationMenu, harnessOptions, reportTeamUnread, panel, panelOpen, butlers,
-    jobsOpened, attention, cards, leftWidth, rightMax, rightWidth, shellStyle, removedWorkspaceLabel, registered, placed, panes,
-    groupLabel, narrow, erasingRunning, keptWorktrees, currentDirectory, dataScope, dataConnectionAction,
+    jobsOpened, attention, cards, leftWidth, rightMax, rightWidth, shellStyle, registered, placed, panes,
+    groupLabel: (row: Session) => groupLabel(row, registered), narrow, erasingRunning, keptWorktrees, currentDirectory, dataScope, dataConnectionAction,
     addWorkspaceAction, dataBlocked, teamUnreadLabel, runningJobsLabel, filesVisible, filesWorkspace, filesPlace, filesKey,
     openInFiles, referenceTarget, openWorkItem, sessionRefs, openTask, pickable,
     updateSessionComposer, openHostDialog, signIn, addedWorkspace, closeMobileNav, setPanel, togglePanel, closePanel,

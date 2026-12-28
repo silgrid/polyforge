@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/tokens.css, apps/desktop/src/renderer/style.css, packages/ui/src/kit/ui/theme.ts, packages/ui/src/kit/ui/window-chrome.ts, apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/settings-view.css, apps/desktop/src/renderer/pwa.ts, apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt, packages/ui/src/kit/ThemeMenu.tsx
+// carries: apps/desktop/src/renderer/tokens.css, apps/desktop/src/renderer/style.css, packages/ui/src/kit/ui/theme.ts, apps/desktop/src/renderer/apply-window-chrome.ts, apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/settings-view.css, apps/desktop/src/renderer/pwa.ts, apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt, apps/desktop/src/renderer/ThemeMenu.tsx
 // The Android app hears 雾青 as light, with its canvas for the colour behind the system bars.
 import { expect, test } from '@playwright/test';
 import { androidShim } from './android-shim.ts';

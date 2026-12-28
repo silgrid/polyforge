@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/rail-glass.css, apps/desktop/src/renderer/main.tsx, packages/ui/src/kit/ui/window-chrome.ts, packages/ui/src/kit/page-bridge.ts, apps/desktop/src/renderer/native-host-update-card.css
+// carries: apps/desktop/src/renderer/rail-glass.css, apps/desktop/src/renderer/main.tsx, apps/desktop/src/renderer/apply-window-chrome.ts, packages/ui/src/kit/page-bridge.ts, apps/desktop/src/renderer/native-host-update-card.css
 // A screenshot without the browser's white (omitBackground) has the page's own alpha, as the app's transparent view
 // does.
 import { expect, test } from '@playwright/test';

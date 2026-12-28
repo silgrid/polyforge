@@ -1,13 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { errorText, type Harness, type LaneClient, type LaneRead, type Session } from '@polyforge/contract';
-import { WorkflowCopyEditor } from '@polyforge/ui/workflow';
+import { WorkflowCopyEditor } from '../index.ts';
 import { SidebarResize } from '@polyforge/ui/kit/components';
-import { registerRefreshParticipant } from './refresh-check.ts';
 
 export type WorkflowEditorPlace = { copyId: string; title?: string; harness: Harness };
 export type WorkflowSessionRequest = { id: string; harness: Harness };
 export type EnsureWorkflowSession = (request: WorkflowSessionRequest) => Promise<Session>;
+/** Keeps a reload from losing what `dirty` still holds, until the returned function runs. */
+export type RegisterUnsaved = (part: { id: string; dirty: () => boolean }) => () => void;
 export type RenderWorkflowSession = (session: Session, copyId: string, onBusy: (busy: boolean) => void, statusTick?: number) => ReactNode;
 
 const columnMin = 360;
@@ -16,9 +17,9 @@ const dividerWidth = 17;
 
 /** The app's slots open the copy's session and render it, so the workflow packages never import the session package. Without
  * room for two columns the session stands above the editor. */
-export function WorkflowEditor({ copyId, title, harness, ensureSession, renderSession,
+export function WorkflowEditor({ copyId, title, harness, registerUnsaved, ensureSession, renderSession,
   sessionShare = .4, onSessionShare, client, onSaved, onDiscarded, onBack }: {
-  copyId: string; title?: string; harness: Harness;
+  copyId: string; title?: string; harness: Harness; registerUnsaved: RegisterUnsaved;
   ensureSession?: EnsureWorkflowSession; renderSession?: RenderWorkflowSession; client?: LaneClient;
   /** The session column's share of the two columns: 4 to 6 until the divider is dragged. */
   sessionShare?: number; onSessionShare?: (share: number) => void;
@@ -33,10 +34,10 @@ export function WorkflowEditor({ copyId, title, harness, ensureSession, renderSe
   useLayoutEffect(() => { ensure.current = ensureSession; });
   sessionBusyRef.current = sessionBusy;
   useEffect(() => {
-    const offCopy = registerRefreshParticipant({ id: 'workflow-copy', dirty: () => copyDirtyRef.current });
-    const offSession = registerRefreshParticipant({ id: 'workflow-session', dirty: () => sessionBusyRef.current });
+    const offCopy = registerUnsaved({ id: 'workflow-copy', dirty: () => copyDirtyRef.current });
+    const offSession = registerUnsaved({ id: 'workflow-session', dirty: () => sessionBusyRef.current });
     return () => { offCopy(); offSession(); };
-  }, []);
+  }, [registerUnsaved]);
   useEffect(() => {
     let active = true;
     setState({ busy: true });

@@ -12,7 +12,7 @@ import { fileEdits } from '@polyforge/ui/files/model';
 import { registerRefreshParticipant } from './refresh-check.ts';
 import { latestRead } from './latest-read.ts';
 import { PrepDecision, ReleaseDecision, RunPane, runAsks, type RenderStep, type RunTicketButler } from '@polyforge/ui/execution';
-import { availableLanes, projectSettings } from './lanes.ts';
+import { availableLanes, pageLanes, projectSettings } from './lanes.ts';
 import { useDispatchModels, useDispatchModelsOf, WorkExecution, workLabels } from './pages/work-execution.tsx';
 import { HostMemoryNotice, FeedbackProvider } from '@polyforge/ui/host';
 import { call, connectionSnapshot, hostHeartbeatMs, idleTimeoutMs, onHostNotice, subscribeConnection } from '@polyforge/ui/kit/browser';
@@ -20,11 +20,11 @@ import { http1Connections, protocolOf, showAfterMs } from './connection-bar-stat
 import './lazy-styles.ts?of=@polyforge/ui/workitem/dashboard';
 import './lazy-styles.ts?of=@polyforge/ui/memory';
 import './lazy-styles.ts?of=@polyforge/ui/workitem';
-import './lazy-styles.ts?of=./pages/WorkflowPage.tsx';
+import './lazy-styles.ts?of=@polyforge/ui/workflow/page';
 import './lazy-styles.ts?of=@polyforge/ui/host/debug';
 import { emptyComposer, SessionPanel, SessionSender, SessionView, toggleReference, unsentSteering, type ComposerState } from '@polyforge/ui/session/pane';
 import { SidebarResize } from '@polyforge/ui/kit/components';
-import { rightSidebarMin } from '@polyforge/ui/kit/browser';
+import { rightSidebarMin } from './sidebar-width.ts';
 import { OpenInFilesContext } from '@polyforge/ui/kit/browser';
 import { NewSessionMenu, SessionPicker } from '@polyforge/ui/session/pane';
 import { SessionPanes } from '@polyforge/ui/session/pane';
@@ -40,14 +40,14 @@ import { TeamMessages } from '@polyforge/ui/messaging';
 import { WorkspaceShell } from '@polyforge/ui/files/shell';
 import { lazyView, loadCopy, LoadDialog, LoadState } from './lazy-view.tsx';
 import { Button, ConfirmActionDialog, Dialog, ErrorDetail, Field, toast } from '@polyforge/ui/kit/components';
-import { ThemeMenu } from '@polyforge/ui/kit/components';
+import { ThemeMenu } from './ThemeMenu.tsx';
 import './app-shell.css';
 import { SessionNavigation } from './pages/SessionNavigation.tsx';
 import { SettingsPageView } from './pages/SettingsPageView.tsx';
 import { remoteInstallBridge } from './client-workstations.ts';
 import { hostUpdateHttp } from './host-update-http.ts';
 import { HostUpdateDot, NativeHostUpdate } from './NativeHostUpdateCard.tsx';
-import { readableTitle, sendQueue } from '@polyforge/ui/session/model';
+import { readableTitle, removedWorkspaceLabel, sendQueue } from '@polyforge/ui/session/model';
 import { useDesktop, deskTools, phoneTools, panelLabels, panelIcons, workspaceTags } from './useDesktop.tsx';
 import { useChatAsking, useRoundTaking } from './session-chooser.tsx';
 import { useTicketChat } from './ticket-chat.tsx';
@@ -77,7 +77,7 @@ const workDecision: ComponentProps<typeof WorkItemsView>['decide'] = (item, work
 const MemoryView = lazyView(() => import('@polyforge/ui/memory').then(module => module.MemoryView),
   (_props, failed) => <div className="shell-center-page"><LoadState className="lazy-load-state" what="记忆" failed={failed} /></div>);
 const WorkItemsView = lazyView(() => import('@polyforge/ui/workitem').then(module => module.WorkItemsView), pageState('工单'));
-const WorkflowPage = lazyView(() => import('./pages/WorkflowPage.tsx').then(module => module.WorkflowPage), pageState('工作流'));
+const WorkflowPage = lazyView(() => import('@polyforge/ui/workflow/page').then(module => module.WorkflowPage), pageState('工作流'));
 const DashboardView = lazyView(() => import('@polyforge/ui/workitem/dashboard').then(module => module.DashboardView), pageState('AIHub 大盘'));
 const FileExplorer = lazyView(() => import('@polyforge/ui/files').then(module => module.FileExplorer),
   ({ hidden, onClose }, failed) => <aside className="shell-sidepanel lazy-panel" aria-label={loadCopy.name('文件', failed)} hidden={hidden}>
@@ -154,7 +154,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     mobileNavButton, viewport, workItemFocus, setWorkItemFocus, runningJobFocus, setRunningJobFocus, navFromBack,
     setCenterPage, conversations, stationMenu, connection, harnessOptions, reportTeamUnread,
     onConversationPage, memoryOpen, workItemsOpen, workflowsOpen, aihubOpen, panel, panelOpen, jobsOpened, butlers, cards, attention, leftWidth,
-    railFolded, rightMax, rightWidth, shellStyle, workspaceState, workspaceIndex, removedWorkspaceLabel,
+    railFolded, rightMax, rightWidth, shellStyle, workspaceState, workspaceIndex,
     removedWorkspaceTitle, registered, placed, panes, session, groupLabel, narrow,
     activity, erasingRunning, keptWorktrees, station, localStation, currentDirectory, dataScope,
     settingsScope, workstationSettings, sessionTitle, debugVersions, dataConnectionAction, addWorkspaceAction, dataBlocked,
@@ -353,11 +353,12 @@ export function App({ transport }: { transport: BrowserTransport }) {
           }} />
         </div>}
         {workflowsOpen && <div className="shell-center-page">
-          <WorkflowPage key={connection?.key} blocked={dataBlocked}
+          <WorkflowPage key={connection?.key} blocked={dataBlocked} lanes={pageLanes} registerUnsaved={registerRefreshParticipant}
             workspaces={scopeWorkspaces} configure={dataConnectionAction}
             ensureSession={connection ? request => call(transport, 'ensureWorkflowSession', { key: connection.key, ...request }) : undefined}
             onOpenProjectSettings={target => openSettings('projects', { cell: target.cell, project: target.project, section: 'workflows', ...(target.workflow ? { workflow: target.workflow } : {}) })}
-            updateComposer={connection ? (sessionId, update) => updateSessionComposer(connection.key, sessionId, update) : undefined}
+            addToDraft={connection ? (sessionId, text) => updateSessionComposer(connection.key, sessionId, current =>
+              ({ ...current, draft: current.draft.trim() ? `${current.draft}\n\n${text}` : text })) : undefined}
             sessionShare={clientState.workflowSessionShare} onSessionShare={share => clientStore.update({ workflowSessionShare: share })}
             renderSession={(session, _copyId, onBusy, statusTick) => connection && <WorkflowSessionSlot transport={transport} connection={connection} session={session} composer={composers?.sessions.get(session.id) ?? emptyComposer}
               updateComposer={update => updateSessionComposer(connection.key, session.id, update)} sendKey={preferences.chatSendKey} showThinking={preferences.chatShowThinking} statusTick={statusTick} onBusy={onBusy}

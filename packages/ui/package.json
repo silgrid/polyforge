@@ -27,7 +27,6 @@
     "./kit/theme": "./src/kit/theme/index.ts",
     "./host/debug": "./src/host/debug/index.ts",
     "./host/devices": "./src/host/devices/index.ts",
-    "./host/git-identity": "./src/host/git-identity/index.ts",
     "./models": "./src/models/index.ts",
     "./memory": "./src/memory/index.ts",
     "./messaging": "./src/messaging/index.ts",
@@ -37,6 +36,7 @@
     "./settings/read": "./src/settings/read/index.ts",
     "./settings/capacity": "./src/settings/capacity/index.ts",
     "./workflow": "./src/workflow/index.ts",
+    "./workflow/page": "./src/workflow/page/index.ts",
     "./workspace": "./src/workspace/index.ts",
     "./workitem": "./src/workitem/index.ts",
     "./workitem/dashboard": "./src/workitem/dashboard/index.ts"

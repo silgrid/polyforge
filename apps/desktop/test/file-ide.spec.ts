@@ -1,4 +1,4 @@
-// carries: apps/station/src/faces/files.ts, packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/FileView.tsx, packages/ui/src/files/file-explorer.css, packages/ui/src/files/file-view.css, packages/ui/src/files/file-ide-layout.ts, packages/ui/src/kit/open-in-files.ts, packages/ui/src/kit/sidebar-width.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/client-state.ts, packages/files/src/files.ts
+// carries: apps/station/src/faces/files.ts, packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/FileView.tsx, packages/ui/src/files/file-explorer.css, packages/ui/src/files/file-view.css, packages/ui/src/files/file-ide-layout.ts, packages/ui/src/kit/open-in-files.ts, apps/desktop/src/renderer/sidebar-width.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/client-state.ts, packages/files/src/files.ts
 // Real file routes over real files (packages/files/src/files.ts). PF_FILEIDE_SHOTS names a directory for review
 // pictures.
 import { mkdirSync } from 'node:fs';

@@ -1,7 +1,6 @@
 export * from '../CheckboxSelect.tsx';
 export * from '../ContextMenu.tsx';
 export * from '../PagedList.tsx';
-export * from '../RailFlyout.tsx';
 export * from '../RailMenu.tsx';
 export * from '../ReadFailure.tsx';
 export * from '../SafeSessionMarkdown.tsx';
@@ -9,7 +8,6 @@ export * from '../ScopePicker.tsx';
 export * from '../SessionIcon.tsx';
 export * from '../SidePanelTabs.tsx';
 export * from '../SidebarResize.tsx';
-export * from '../ThemeMenu.tsx';
 export * from '../session-opening.tsx';
 import '../desktop-surfaces.css';
 import '../list-filters.css';

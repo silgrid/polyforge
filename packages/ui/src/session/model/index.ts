@@ -8,6 +8,7 @@ export * from '../pane-layout.ts';
 export * from '../pane-picker.ts';
 export * from '../pending-send.ts';
 export * from '../session-activity.ts';
+export * from './session-groups.ts';
 export * from '../session-history.ts';
 export * from '../session-place.ts';
 export * from '../session-running.ts';
