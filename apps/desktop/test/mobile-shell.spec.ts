@@ -474,7 +474,12 @@ test('at a tailnet address the top bar\'s host button shows the short name, from
       async switchHost() { return { ok: true }; },
       openHostList() {},
     }));
-    await signIn(page, { origin: tailnet.origin });
+    // The form: only the browser knows this name (--host-resolver-rules), a request from the test does not.
+    await page.goto(`${tailnet.origin}/`);
+    await page.getByRole('button', { name: '设置主机', exact: true }).click();
+    await page.getByLabel('主机密钥').fill('fixture-secret');
+    await page.getByRole('button', { name: '连接', exact: true }).click();
+    await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
     const summary = page.getByRole('banner').locator('.shell-station-menu summary');
     await expect(summary).toHaveAccessibleName(`切换主机，当前为 ${tailnet.short}`);
     await expect(summary.getByText(tailnet.short, { exact: true })).toBeVisible();

@@ -1234,6 +1234,7 @@ test('已注销的工作空间 sits at the foot of the session list and folds as
 test('the brand names the connected host\'s version and opens its version popover under it (as Settings → 主机 does)', async ({ page }, info) => {
   await page.route('**/api/version', route => route.fulfill({ json: { version: '0.3.0-dev.18', minClient: '0.3.0-dev.1' } }));
   const brand = rail(page).locator('.shell-brand');
+  await page.goto('/');
   // Not connected: the name alone, no version, nothing to open.
   await expect(brand).toHaveText('Polyforge');
   await expect(brand.locator('small, button, summary, a, [tabindex]')).toHaveCount(0);
@@ -1273,6 +1274,7 @@ test('the brand shows the app icon beside the name, centred on it, signed out an
   await page.route('**/api/version', route => route.fulfill({ json: { version: '0.3.0-dev.18', minClient: '0.3.0-dev.1' } }));
   const brand = rail(page).locator('.shell-brand');
   await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
   await expectBrandMark(brand);
   await signIn(page);
   await expect(brand.locator('small')).toHaveText('0.3.0-dev.18');

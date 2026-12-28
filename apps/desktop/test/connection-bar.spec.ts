@@ -31,7 +31,12 @@ test.beforeEach(async ({ page, request }) => {
 });
 
 async function runningSession(page: Page, origin = '') {
-  await signIn(page, { origin });
+  // The form: only the browser knows this name (--host-resolver-rules), a request from the test does not.
+  await page.goto(`${origin}/`);
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密钥').fill('fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: 'Pi 历史' }).click();
   await page.getByLabel('消息', { exact: true }).fill('断线前的消息');
   await page.getByRole('button', { name: '发送', exact: true }).click();

@@ -6,7 +6,6 @@
 import { expect } from '@playwright/test';
 import type { APIRequestContext, Page, TestInfo } from '@playwright/test';
 import { expectFinger } from './finger-target.ts';
-import { signIn } from './page-fixture.ts';
 import { permissionView } from './permission-views.ts';
 
 const model = { id: 'glm-5.3', provider: 'fixture' };
@@ -51,7 +50,12 @@ export async function openComposerSession(page: Page, request: APIRequestContext
     if (body?.type !== 'get_harness_options') return route.continue();
     return route.fulfill({ json: { requested: { model, effort: 'high' }, runtime: {}, locked: false, ...(body.catalog ? { catalog } : {}) } });
   });
-  await signIn(page, { origin });
+  // The form: only the browser knows this name (--host-resolver-rules), a request from the test does not.
+  await page.goto(`${origin}/`);
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密钥').fill('fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   const session = page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Pi 历史/ });
   if (!(await session.isVisible())) await page.getByRole('button', { name: '会话导航', exact: true }).click();
   await session.click();
