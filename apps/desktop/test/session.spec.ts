@@ -45,7 +45,6 @@ test('Cookie, both histories and a new Pi turn, reconciled once', async ({ page,
   await expect(page.getByText('Claude 历史回答')).toBeVisible();
   const beforeCreate = await (await request.get('/__fixture/trace')).json();
   idleStream(beforeCreate);
-  // The new session is in the workspace of the session the pane shows.
   const created = page.waitForRequest(request => new URL(request.url()).pathname === '/api/agent/new');
   await page.getByRole('button', { name: '新建标签', exact: true }).click();
   expect((await created).postDataJSON()).toEqual({ type: 'ensure_session', cwd: '/fixture/work', harness: 'pi' });
@@ -92,7 +91,6 @@ test.describe('composer facts', () => {
     const emit = (event: object) => request.post('/__fixture/emit', { data: { id: 'seed-pi', event } });
     await emit({ type: 'context_usage', usedTokens: 1_000 });
     await expect(meter).toHaveText('—1,000 / —');
-    // Esc closes the detail without stopping the running turn.
     await meter.click();
     // A window the host did not report leaves its part out.
     await expect(detail.locator('strong')).toHaveText('1,000 tokens');
@@ -152,7 +150,6 @@ test.describe('composer facts', () => {
       await expect(detail.locator('strong')).toHaveText('68,600 / 272,000 tokens');
       await expect(detail.getByRole('meter', { name: '上下文用量' })).toHaveAttribute('aria-valuenow', '68600');
       await expect(detail.getByText('距自动压缩还剩 187,016 tokens')).toBeVisible();
-      // Pi has no breakdown.
       await expect(detail.getByRole('heading', { name: '上下文构成（估算）' })).toHaveCount(0);
       const piTotals = detail.getByRole('region', { name: '本会话累计' });
       await expect(piTotals.locator('dl > div')).toHaveText(['输入200', '输出100', '缓存读6,000', '缓存写4,000', '缓存命中率58.8%', '估算费用（按标价）$0.0189']);
@@ -247,7 +244,6 @@ test('without an AIHub · 项目 linked, the 运行态 panel shows a neutral emp
     return { own: getComputedStyle(node.querySelector('p')!).color, muted };
   });
   expect(colours.own).toBe(colours.muted);
-  // The button opens Settings on its AIHub page.
   await note.getByRole('button', { name: '打开 设置 → AIHub', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   await expect(settings).toBeVisible();
@@ -296,7 +292,6 @@ test('a Claude turn recovers history and SSE without replaying the prompt', asyn
   // is read at once when the turn starts.
   await expect(page.getByRole('region', { name: '会话历史' }).getByText('需要权限', { exact: true })).toHaveCount(1);
   await expect(page.getByLabel('消息', { exact: true })).toHaveValue('保留下一条草稿');
-  // The row is current, named after its first message by now.
   await expect(page.getByRole('button', { name: '需要权限 Claude Code' })).toHaveAttribute('aria-current', 'true');
   await page.getByRole('button', { name: '停止', exact: true }).click();
   await expect(page.getByText('已暂停', { exact: true })).toBeVisible();
@@ -639,9 +634,7 @@ test('at narrow and moderate widths the notices, the meta row and the composer s
       expect(Math.abs(part.right - geometry.column.right), `${width}@${viewport}`).toBeLessThanOrEqual(1);
     }
     expect(Math.abs(geometry.prompt.right - geometry.column.right)).toBeLessThanOrEqual(1);
-    // No rule above the meta row.
     expect(geometry.border).toBe('none');
-    // The column is centered and does not span the pane.
     if (inset) {
       expect(geometry.stack.left - geometry.dock.left).toBeGreaterThan(20);
       expect(geometry.dock.right - geometry.stack.right).toBeGreaterThan(20);

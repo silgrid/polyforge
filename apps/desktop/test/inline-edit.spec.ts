@@ -53,7 +53,6 @@ test('a single value: a click edits it, Enter saves with a spinner then a check,
   await expect(name).toHaveValue('研发网关');
   await expect(revert).toBeVisible();
 
-  // Focus leaving the field cancels.
   await dialog(page).getByRole('button', { name: '外部按钮' }).click();
   await expect(name).toHaveValue('团队网关');
 
@@ -64,7 +63,6 @@ test('a single value: a click edits it, Enter saves with a spinner then a check,
   await expect(name).toHaveAttribute('aria-invalid', 'true');
   expect(await events(page)).toEqual([]);
 
-  // Trimmed when saved.
   await name.fill(' 研发网关 ');
   await name.press('Enter');
   await expect(dialog(page).getByRole('status', { name: '正在保存' })).toBeVisible();
@@ -251,7 +249,6 @@ test('a refusal naming a group field shows under that field, and a name the grou
   await expect(link.getByRole('alert')).toHaveCount(1);
   await expect(link.locator('[aria-invalid="true"]')).toHaveCount(0);
 
-  // Esc also clears the reason.
   await origin.press('Escape');
   await expect(link.getByRole('alert')).toHaveCount(0);
   await expect(origin).toHaveValue('https://lab.example.com');
@@ -277,7 +274,6 @@ test('a slider writes once it comes to rest: quick steps send only the last valu
   }).observe(node, { childList: true, subtree: true }));
   await slider.focus();
   for (let step = 0; step < 4; step++) await slider.press('ArrowRight');
-  // The slider and its value follow every step at once.
   await expect(slider).toHaveValue('18');
   await expect(row.locator('output')).toHaveText('18 px');
   await expect(row.getByRole('status', { name: '已保存' })).toBeVisible();
@@ -285,7 +281,6 @@ test('a slider writes once it comes to rest: quick steps send only the last valu
   expect((await events(page)).filter(event => event.startsWith('scale='))).toEqual(['scale=18']);
   expect(checks).toHaveLength(1);
 
-  // ↺ writes its default at once.
   await row.getByRole('button', { name: '重置界面字号', exact: true }).click();
   await expect(slider).toHaveValue('13');
   await expect.poll(async () => (await events(page)).filter(event => event.startsWith('scale='))).toEqual(['scale=18', 'scale=13']);
@@ -307,7 +302,6 @@ test('a group of row fields lines up with the single-field rows around it', asyn
   for (let index = 1; index < rows.length; index++) expect(Math.abs(rows[index].top - rows[index - 1].bottom)).toBeLessThan(0.5);
   expect(rows.map(row => row.line)).toEqual(['0px', '1px', '1px', '1px']);
   expect(new Set(rows.map(row => `${row.left}:${row.right}`)).size).toBe(1);
-  // The address is monospace, so only the name's and the key's heights compare; all three inputs stand in one column.
   const [name, address, key] = rows;
   expect(Math.round(key.inner)).toBe(Math.round(name.inner));
   const columns = [name, address, key].map(row => `${Math.round(row.inputLeft!)}:${Math.round(row.inputRight!)}`);

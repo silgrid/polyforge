@@ -77,7 +77,6 @@ test('开始检查 runs the check; one list, what needs care first with its sent
   await expect(healthPage(page).locator('.pf-settings-page-head h2')).toHaveText('健康检查6 项要处理', { timeout: 15_000 });
   expect(posts).toEqual(['health:run']);
   await expect(healthPage(page).getByRole('button', { name: '重新检查', exact: true })).toBeEnabled();
-  // What is well is one line, last.
   await expect(well(page)).toHaveText('正常 7 项 · 未检查 1 项');
   await expect(row(page, 'Polyforge 版本')).toHaveCount(0);
   await healthPage(page).getByText('展开', { exact: true }).click();
@@ -86,7 +85,6 @@ test('开始检查 runs the check; one list, what needs care first with its sent
   expect(await listed.evaluateAll(rows => rows.map(item => item.getAttribute('data-status')).filter((status, index, all) => status !== all[index - 1])))
     .toEqual(['fail', 'warn', 'pass', 'skip']);
   await expect(listed.first()).toHaveAttribute('aria-label', '项目要求的主机工具');
-  // The page itself does not scroll: the list does, in its card.
   await page.setViewportSize({ width: 1280, height: 800 });
   expect(await settings(page).locator('.pf-settings-content').evaluate(content => content.scrollHeight - content.clientHeight)).toBeLessThanOrEqual(0);
   // A well row says 正常 alone until it is opened; one is open at a time.
@@ -99,7 +97,6 @@ test('开始检查 runs the check; one list, what needs care first with its sent
   await open1(page, 'npm 源');
   await expect(row(page, 'npm 源')).toContainText('连得上 registry.npmmirror.com。');
   await expect(row(page, '主机配置文件')).toBeVisible();
-  // The tools a project requires, one part each with its own fix, under their row.
   const tools = row(page, '项目要求的主机工具');
   await expect(tools).toContainText('有 3 个工具没装好，逐项见下。');
   await expect(part(page, 'go（ieops）')).toHaveCount(0);
@@ -159,7 +156,6 @@ test('rows arrive while the check runs', async ({ page }) => {
   const list = healthPage(page).locator('.pf-set-scroll');
   await expect(healthPage(page).getByRole('status')).toHaveText('正在检查…（12 秒）· 已查 3 项');
   await expect(list.locator(':scope > .pf-fold')).toHaveText([/^磁盘/, '正常 2 项展开']);
-  // The opened line keeps its place and takes the rows that come.
   await well(page).click();
   await expect(row(page, 'Polyforge 版本')).toBeVisible();
   health.splice(0, health.length, some(8));
@@ -168,7 +164,6 @@ test('rows arrive while the check runs', async ({ page }) => {
   await expect(list.locator(':scope > .pf-fold')).toHaveText(arrived);
   await expect(row(page, '工作空间目录')).toBeVisible();
   await expect(healthPage(page).locator('.pf-settings-page-head h2')).toHaveText('健康检查');
-  // The end of the check moves nothing.
   health.splice(0, health.length, some(8, { state: 'done' }));
   await expect(healthPage(page).locator('.pf-settings-page-head h2')).toHaveText('健康检查4 项要处理', { timeout: 20_000 });
   await expect(list.locator(':scope > .pf-fold')).toHaveText(arrived);

@@ -131,7 +131,6 @@ test('a sticky Ctrl or Alt applies to the next key only: a keyboard\'s key, type
     await expect(f.screen).toContainText('AFTER_COMPOSED');
     expect(f.inputs().slice(sent).join('')).not.toContain('c\r');
 
-    // Tapping a modifier again lets it go.
     sent = f.inputs().length;
     await key(f, 'Alt').tap();
     await key(f, '左').tap();
@@ -230,7 +229,6 @@ test('「选择文字」 shows the whole buffer as a snapshot of plain text the 
     await expect(snapshotText(f)).not.toContainText('LATER_OUT');
     await page.screenshot({ path: info.outputPath(`terminal-${page.viewportSize()!.width}-select-text.png`), animations: 'disabled' });
 
-    // The finger's selection is ROW_02 to ROW_04.
     await snapshotText(f).evaluate(element => {
       const node = element.firstChild!;
       const text = node.textContent!;
@@ -240,7 +238,6 @@ test('「选择文字」 shows the whole buffer as a snapshot of plain text the 
     await expect.poll(() => clipboard(page)).toBe('ROW_02\nROW_03\nROW_04');
     await expect(snapshot(f).locator('.workspace-shell-hint')).toHaveText('已复制 3 行');
 
-    // The whole snapshot.
     await page.evaluate(() => navigator.clipboard.writeText('stale'));
     await snapshot(f).getByRole('button', { name: '复制全部', exact: true }).tap();
     await expect.poll(() => clipboard(page)).toContain('ROW_01');
@@ -340,7 +337,6 @@ test('a selection outlives the keyboard opening and closing, and is copied after
     await page.setViewportSize({ width, height: 480 });
     await expect.poll(() => f.sizes().at(-1)!.rows).toBeLessThan(rows);
     await expect(f.selection.first()).toBeVisible();
-    // The keyboard closes again.
     await page.setViewportSize({ width, height: 800 });
     await expect.poll(() => f.sizes().at(-1)!.rows).toBe(rows);
     await expect(f.selection.first()).toBeVisible();

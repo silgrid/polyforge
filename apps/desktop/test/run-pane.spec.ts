@@ -93,7 +93,6 @@ test('the running cards and a filter per project; the conversation under them st
   expect((await tabs.boundingBox())!.y).toBeLessThan((await cards.locator('.run-strip').first().boundingBox())!.y);
   await expect(tabs.getByRole('button')).toHaveText(['全部 4', 'polyforge 3', 'sandbox 1']);
 
-  // A project tab only filters the cards.
   const all = tabs.getByRole('button', { name: /^全部/ });
   await expect(all).toHaveAttribute('aria-pressed', 'true');
   await tabs.getByRole('button', { name: /^sandbox/ }).click();
@@ -240,7 +239,6 @@ test('the confirm buttons sit beside the ticket number', async ({ page }) => {
       const { card, title, number, tags, acts } = await headOf(queueCard(page, ref));
       const at = `${ref} at ${width}`;
       expect(acts, at).toHaveLength(buttons);
-      // On one line, at the card's right edge, above the title: no row of their own under it.
       expect(new Set(acts.map(act => act.top)).size, at).toBe(1);
       expect(Math.abs(card.right - acts.at(-1)!.right - 13), at).toBeLessThanOrEqual(1);
       for (const act of acts) {
@@ -317,7 +315,6 @@ test('草稿灰底虚线、排队淡黄、没跑起来红、运行淡绿：三�
       const hovered = await painted(card);
       expect(hovered.background, `${theme} ${kind} hover`).not.toBe(kinds[kind]!.background);
       expect(hovered.contrast, `${theme} ${kind} hover text`).toBeGreaterThanOrEqual(4.5);
-      // One ground for the whole card: its button lays none over it.
       await expect(card.locator('.queue-card-open')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     }
     for (const [kind, { contrast }] of Object.entries(kinds)) expect(contrast, `${theme} ${kind} text`).toBeGreaterThanOrEqual(4.5);
@@ -937,7 +934,6 @@ test('设置读不了的项目：两个页签都有它的标签和原因，没�
     await expect(cards.getByRole('status').filter({ hasText: down }).getByRole('button')).toHaveCount(0);
     await expect(cards.getByRole('status').filter({ hasText: unknown })).toBeVisible();
     await shot(page, info, `unread-${name === '运行卡片' ? 'run' : 'queue'}-1280`);
-    // A tab shows its own project's line only.
     await tabs.filter({ hasText: 'sandbox' }).click();
     await expect(cards.locator('.run-unread')).toHaveCount(0);
     await tabs.filter({ hasText: '全部' }).click();
@@ -1061,7 +1057,6 @@ test('票管家在没看着时换代：再点开那张票，没发出的字搬�
   await butlerIs(page, state, { generation: 2, sessionId: 'butler-wi_b' });
   await cardOf(page, 'polyforge#500').click();
   await expect(composer(page)).toHaveValue('打了一半');
-  // And with the panel closed.
   await tool(page).click();
   await expect(pane(page)).toBeHidden();
   await butlerIs(page, state, { generation: 3, sessionId: 'butler-wi_c' });

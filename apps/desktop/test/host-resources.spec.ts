@@ -26,7 +26,6 @@ test('a Linux host in a browser: its own limits, curves after two reads, each di
   const log = recorder(page);
   await page.getByRole('button', { name: '调试', exact: true }).click();
   await expect(tile(page, 'CPU')).toContainText('上限 2.8 核');
-  // Counts since the container started say so.
   await expect(tile(page, 'CPU')).toContainText(/累计被限流 \d+ 次/);
   await expect(tile(page, '内存')).toContainText('上限 6 GB');
   await expect(tile(page, '内存')).toContainText('累计因内存不足结束 1 次进程');
@@ -39,7 +38,6 @@ test('a Linux host in a browser: its own limits, curves after two reads, each di
   await expect(disks).toContainText('还有 /root/.pi');
   await expect(disks.getByRole('listitem').filter({ hasText: '/mnt/backup' })).toContainText('读不到');
   await expect(tile(page, '读写')).toContainText('整个容器合计');
-  // One column, as the whole panel.
   const tiles = await Promise.all(['CPU', '内存', '网络', '磁盘', '读写'].map(name => tile(page, name).boundingBox()));
   for (let i = 1; i < tiles.length; i++) expect(tiles[i]!.y, 'one column').toBeGreaterThan(tiles[i - 1]!.y + tiles[i - 1]!.height - 1);
   // Rates and curves need two reads.
@@ -136,7 +134,6 @@ test('the time choice: history at once, each of the six windows asked for and dr
   expect(asked).toEqual(['5m', '10m', '15m', '1h', '6h', '24h', '5m']);
   await page.waitForRequest(request => new URL(request.url()).pathname === '/api/workstation/resources' && !new URL(request.url()).search,
     { timeout: 8_000 });
-  // The choice is kept for this host.
   await windowChoice(page).selectOption('24h');
   await page.reload();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();

@@ -30,7 +30,6 @@ test('the polyforge card holds the four pages, open at first; folded it stays fo
   const toggle = card.getByRole('button', { name: 'polyforge', exact: true });
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   for (const name of pages) await expect(card.getByRole('button', { name, exact: true })).toBeVisible();
-  // In rank with 工作空间, above it; 对话 after both.
   const top = async (locator: Locator) => (await locator.boundingBox())!.y;
   const spaces = rail(page).getByRole('button', { name: '工作空间', exact: true });
   const talks = rail(page).getByRole('button', { name: '对话', exact: true });

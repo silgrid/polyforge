@@ -54,7 +54,6 @@ test('1440×980 split geometry, pane selection and tab ownership survive merge',
   await page.waitForTimeout(350);
   await page.mouse.wheel(0, -120);
   await expect(sidebar(page).getByTitle('/fixture/alpha', { exact: true })).toBeVisible();
-  // A workspace's 「+」 opens the new tab in the selected pane.
   await lower.getByRole('button', { name: '选择会话', exact: true }).click();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -89,7 +88,6 @@ test('1440×980 split geometry, pane selection and tab ownership survive merge',
   await expect.poll(() => viewport.evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
   await page.keyboard.press('ArrowLeft');
   await expect.poll(() => viewport.evaluate(node => node.scrollLeft)).toBe(0);
-  // Picking a session that sits in a pane off to the side scrolls that pane into view.
   await sidebar(page).getByRole('button', { name: '新会话' }).click();
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-1');
   await expect.poll(() => viewport.evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
@@ -212,7 +210,6 @@ test('pointer and keyboard resize tracks, extra splits stop at four, and mobile 
   await expect(panes(page).filter({ visible: true })).toHaveCount(1);
   await expect(page.getByRole('separator', { name: '调整窗格大小' })).toHaveCount(0);
   const switcher = () => selected(page).locator('summary[aria-label="切换会话窗格"]');
-  // Its one icon is as large as the layout button's, with no arrow beside it.
   await expect(switcher().locator('svg')).toHaveCount(1);
   expect((await switcher().locator('svg').boundingBox())!.width).toBeGreaterThanOrEqual(13);
   await switcher().click();
@@ -252,7 +249,6 @@ test('distinct panes stream simultaneously while focusing and splitting retain l
   }
   for (const pane of [left, right]) await expect(pane.getByText('流式回答完成', { exact: true })).toHaveCount(1);
   const trace = await (await request.get('/__fixture/trace')).json() as { pathname: string; session?: string; topics?: string[] }[];
-  // Both panes watch on the page's one event stream.
   expect(trace.filter(row => row.pathname === '/api/stream')).toHaveLength(1);
   expect(trace.filter(row => row.pathname.endsWith('/watch') && !row.topics).map(row => row.session).sort()).toEqual(['seed-claude', 'seed-pi']);
 });
@@ -301,7 +297,6 @@ test('the pane minimum width is typed as a number in its range, and the saved va
     .toBe('700');
   await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
 
-  // Three side-by-side panes keep 700 px each and the area scrolls.
   const widths = () => panes(page).evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().width)));
   await split(panes(page).first(), '左右分屏');
   await split(selected(page), '左右分屏');
@@ -404,13 +399,11 @@ test('split panes are one line apart, and the turn rails beside it show the same
   expect(second.x - first.x - first.width).toBeCloseTo(1, 3);
   expect((await columns.boundingBox())!.width).toBe(1);
   expect(await dotHits(left)).toEqual([true, true]);
-  // Nothing of the panes reaches past the window: the app does not scroll.
   expect(await page.locator('.app-shell').evaluate(node => { node.scrollTop = 100; return node.scrollTop; })).toBe(0);
   await columns.hover();
   await expect.poll(() => colour(columns)).toBe(await token('--blue'));
   expect(await columns.evaluate(node => getComputedStyle(node).cursor)).toBe('col-resize');
 
-  // The same for a split into rows.
   await split(right, '上下分屏');
   const rows = page.getByRole('separator', { name: '调整窗格大小' }).and(page.locator('[aria-orientation="horizontal"]'));
   await expect(rows).toHaveCount(1);
@@ -418,7 +411,6 @@ test('split panes are one line apart, and the turn rails beside it show the same
   const [upper, lower] = [(await right.boundingBox())!, (await panes(page).nth(2).boundingBox())!];
   expect(lower.y - upper.y - upper.height).toBeCloseTo(1, 3);
   expect((await rows.boundingBox())!.height).toBe(1);
-  // Three pixels above and below the line drag it too.
   for (const from of [-3, 3]) {
     const line = (await rows.boundingBox())!;
     const taken = line.y + from;
@@ -468,7 +460,6 @@ test('a tab dragged within its pane stays there after a reload', async ({ page }
   const pane = panes(page).first();
   for (const name of ['Pi 历史', 'Claude 历史', '未知会话']) await open(page, name);
   await expect(tabNames(pane)).toHaveText(['Pi 历史', 'Claude 历史', '未知会话']);
-  // Three pixels are still a click.
   const near = await at(tab(pane, 'Pi 历史'), 23);
   await (await dragTab(page, tab(pane, 'Pi 历史'), near))();
   await expect(tab(pane, 'Pi 历史')).toHaveAttribute('aria-selected', 'true');
@@ -485,7 +476,6 @@ test('a tab dragged within its pane stays there after a reload', async ({ page }
   await expect(tab(pane, '未知会话')).toBeFocused();
   await expect(tab(pane, '未知会话')).toHaveAttribute('aria-selected', 'true');
 
-  // Let go anywhere else it is a click on the tab.
   const outside = await dragTab(page, tab(pane, 'Pi 历史'), await at(sidebar(page), 60));
   await expect(dropLine(page)).toHaveCount(0);
   await outside();
@@ -580,7 +570,6 @@ test('a running session dragged to another pane keeps its draft and its reply', 
 
   await tab(middle, '会话甲').click();
   await expect(message(middle)).toHaveValue('甲的草稿');
-  // Anywhere in the empty pane will do.
   const { x, y, width, height } = (await left.boundingBox())!;
   const home = await dragTab(page, tab(middle, 'Pi 历史'), { x: x + width / 2, y: y + height / 2 });
   await expect(left.locator('.pane-drop')).toHaveCount(1);

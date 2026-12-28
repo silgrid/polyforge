@@ -29,7 +29,6 @@ test('the rail lists every turn before they load', async ({ page, request }) => 
   const { state } = await openList(page, request);
   await expectRail(page, count);
   await expectCurrent(page, count);
-  // An earlier page: the same turns under the same numbers.
   await thread(page).evaluate(el => { el.scrollTop = 0; });
   await expect(message(page, 36)).toBeAttached();
   expect(state.requests[0]).toBe('?tail=50&before=row-460');
@@ -97,7 +96,6 @@ for (const [name, act, last] of [
   const left = () => thread(page).evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight);
   await expect.poll(left).toBeLessThan(2);
   await release();
-  // What was read joins above, the reader where they are.
   await expect(message(page, 3)).toBeAttached();
   await settle(page);
   expect(await left()).toBeLessThan(80);
@@ -205,7 +203,6 @@ test('the big marker follows the reading', async ({ page, request }) => {
   await expectJumped(page, 1);
   await scroll(page, await under(page, 10));
   await expectCurrent(page, 10);
-  // Within a turn the rail does not change at all.
   await rail(page).evaluate(el => {
     const seen = Object.assign(window, { railChanges: 0 });
     new MutationObserver(changes => { seen.railChanges += changes.length; }).observe(el, { subtree: true, childList: true, attributes: true, characterData: true });
@@ -217,10 +214,8 @@ test('the big marker follows the reading', async ({ page, request }) => {
   await expectCurrent(page, 10);
   await scroll(page, 40);
   await expectCurrent(page, 11);
-  // Only the clicked message is marked, not the ones scrolled past.
   await expect(thread(page).locator('[data-selected]')).toHaveCount(1);
   await expect(message(page, 1)).toHaveAttribute('data-selected', 'true');
-  // Left and come back to, the session is where it was, its marker too.
   const session = (name: RegExp) => page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name });
   await session(/^Claude 历史/).click();
   await expect(message(page, 11)).toHaveCount(0);
@@ -257,7 +252,6 @@ test('earlier rows are no new messages', async ({ page, request }) => {
   await settle(page);
   await expect(unseen).toHaveCount(0);
   expect(state.requests.length).toBeGreaterThan(1);
-  // One that did come is marked as ever.
   await emit(request, id, { type: 'message_end', message: { ...words('assistant', '后来的一句'), entryId: 'row-480' } });
   await expect(unseen).toHaveCount(1);
   await expect(latest).toHaveAttribute('aria-description', '有新消息');

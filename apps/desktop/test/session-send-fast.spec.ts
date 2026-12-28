@@ -176,7 +176,6 @@ test('a picture sent with the message shows in it at once and once after the ech
   const sent = message(page, '看这个点');
   await expect(sent.getByRole('list', { name: '待发送的图片' }).getByRole('img')).toHaveCount(1);
   await expect(sent.getByRole('status')).toHaveText('正在发送…');
-  // The composer let the picture go with the text.
   await expect(page.locator('.session-attachments').getByRole('listitem')).toHaveCount(0);
   release();
   await expect(sent).toHaveCount(1);

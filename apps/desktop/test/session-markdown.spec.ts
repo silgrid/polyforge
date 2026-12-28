@@ -46,7 +46,6 @@ test('a reply\'s Markdown reads as pi-web\'s: a code card with its language and 
     const style = getComputedStyle(node);
     return [style.fontSize, style.fontWeight];
   });
-  // 1.16em, 1.08em, then .98em, all 600, on the 14 px reply text.
   expect(await type('h1')).toEqual(['16.24px', '600']);
   expect(await type('h2')).toEqual(['15.12px', '600']);
   expect(await type('h3')).toEqual(['13.72px', '600']);
@@ -64,7 +63,6 @@ test('a reply\'s Markdown reads as pi-web\'s: a code card with its language and 
   await expect(card.getByRole('button', { name: '已复制' })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('const a = 1;');
 
-  // The table's frame runs across the column.
   const [table, column] = await Promise.all([markdown.locator('.session-markdown-table').boundingBox(), markdown.boundingBox()]);
   expect(Math.abs(table!.width - column!.width)).toBeLessThanOrEqual(1);
   expect(await type('th')).toEqual(['13px', '600']);

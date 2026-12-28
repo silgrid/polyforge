@@ -238,7 +238,6 @@ test('设置\'s 添加工作空间 browses in the page: a folder says why it can
   await name.fill('notes');
   await form.getByRole('button', { name: '添加', exact: true }).click();
   await expect(folders.getByRole('listitem')).toHaveText(['inner添加', 'notes添加']);
-  // A refused registration says why and leaves the folders to choose from.
   await page.route('**/api/workspaces/register', route => route.fulfill({ status: 409, json: { error: '另一个工作空间操作正在进行，请稍后重试。' } }), { times: 1 });
   const add = folders.getByRole('button', { name: '添加 notes', exact: true });
   await add.click();

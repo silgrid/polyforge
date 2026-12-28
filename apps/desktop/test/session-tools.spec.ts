@@ -334,7 +334,6 @@ test('tool cards show readable actions, arguments, file edits, plans and grouped
   const diff = edit.getByLabel('文件变更');
   await expect(diff.locator('[data-change="add"]')).toHaveText('+new line');
   await expect(diff.locator('[data-change="remove"]')).toHaveText('-old line');
-  // The card names its one file, so its diff starts at the hunk; a multi-file patch keeps each file's headers.
   await expect(diff.locator('[data-change="meta"]')).toHaveCount(0);
   await expect(diff.locator('[data-change="hunk"]')).toHaveText('@@ -1,2 +1,2 @@');
   await expect(edit.getByLabel('调用参数')).toHaveCount(0);
@@ -349,7 +348,6 @@ test('tool cards show readable actions, arguments, file edits, plans and grouped
   await expect(files.locator('[data-change="add"]')).toHaveText(['+new a', '+new b']);
   await expect(files.locator('[data-change="remove"]')).toHaveText(['-old a', '-old b']);
 
-  // The latest plan opens by itself and counts finished items.
   const plan = tools.locator('details[data-kind="plan"]');
   await expect(plan).toHaveAttribute('open', '');
   await expect(plan.locator('summary')).toContainText('计划任务');

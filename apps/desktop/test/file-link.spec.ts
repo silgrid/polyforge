@@ -72,7 +72,6 @@ test('a path with a line opens in the files panel at that line; a Markdown file 
   await openReply(page);
   await expect(explorer(page)).toBeHidden();
   await shoot(page, 'filelink-1280-reply');
-  // Neither is a path.
   await expect(thread(page).locator('code', { hasText: 'apply_event' })).toHaveCount(1);
   await expect(thread(page).getByRole('button', { name: /apply_event/ })).toHaveCount(0);
   const web = thread(page).getByRole('link', { name: '网页', exact: true });
@@ -89,7 +88,6 @@ test('a path with a line opens in the files panel at that line; a Markdown file 
   await expect(page.locator('.session-notices')).toBeEmpty();
   await shoot(page, 'filelink-1280-opened-line');
 
-  // The line is the link's #L fragment.
   const guide = fileLink(page, 'docs/guide.md 第 3 行');
   await expect(guide).toHaveText('说明文档');
   await guide.focus();
@@ -118,7 +116,6 @@ test('a path not where it says opens its one match, offers several, and says a m
   await expect(tab(page, 'routing_host.rs')).toHaveAttribute('aria-selected', 'true');
   await expect(fileView(page).locator('.file-view-path')).toHaveText('b/routing_host.rs');
 
-  // In none of the host's workspaces.
   await fileLink(page, 'missing_file.rs').click();
   await expect(notice(page, '本主机的工作空间里都找不到 missing_file.rs。')).toBeVisible();
   await shoot(page, 'filelink-1280-missing');
@@ -145,7 +142,6 @@ const originNote = (page: Page) => explorer(page).getByRole('note');
 test('the owner\'s case: a path of another registered workspace opens there, marked, and the way back is the session\'s directory', async ({ page }) => {
   const absolute = join(host.root, 'gmi-ws/.repo/ieops-datachain/kv-indexer/Cargo.toml');
   await openReply(page, { text: ownerReply(), first: 'ieops-datachain/kv-indexer/Cargo.toml' });
-  // Found in gmi-ws: the files panel switches to it and says so.
   await fileLink(page, 'ieops-datachain/kv-indexer/Cargo.toml').click();
   await expect(originNote(page)).toContainText('来自工作空间 gmi-ws');
   await expect(tab(page, 'Cargo.toml')).toHaveAttribute('aria-selected', 'true');
@@ -160,13 +156,11 @@ test('the owner\'s case: a path of another registered workspace opens there, mar
   await expect(originNote(page)).toHaveCount(0);
   await expect(explorer(page).getByRole('navigation', { name: '项目文件树' })).toContainText('scheduling');
 
-  // The absolute path keeps its line.
   await fileLink(page, `${absolute} 第 2 行`).click();
   await expect(originNote(page)).toContainText('来自工作空间 gmi-ws');
   await expect(tab(page, 'Cargo.toml')).toHaveAttribute('aria-selected', 'true');
   await expect(currentLine(page)).toHaveText('2');
 
-  // In two other workspaces: both are offered by name.
   await fileLink(page, 'tools/shared.toml').click();
   const choices = page.getByRole('group', { name: '选择要打开的 tools/shared.toml', exact: true });
   await expect(choices).toContainText('本主机的工作空间里有 2 个 tools/shared.toml，选择要打开的：');
@@ -183,7 +177,6 @@ test('a web link to a repository file still opens the page; the icon after it op
   await expect(upstream).toHaveAttribute('href', 'https://github.com/ai-dynamo/dynamo/blob/main/lib/kv_router/indexer/traits.rs#L7');
   await expect(upstream).toHaveAttribute('target', '_blank');
   const icon = fileLink(page, 'lib/kv_router/indexer/traits.rs 第 7 行');
-  // A link to a page (网页) has no such icon.
   await expect(thread(page).locator('.session-file-link-icon')).toHaveCount(1);
   await expect(icon).toHaveAttribute('title', '在文件浏览器中打开 lib/kv_router/indexer/traits.rs 第 7 行');
   const [linkBox, iconBox] = [await upstream.boundingBox(), await icon.boundingBox()];

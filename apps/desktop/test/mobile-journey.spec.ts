@@ -131,7 +131,6 @@ async function journey(page: Page) {
   await signIn(page);
   await expect(page.locator('html')).toHaveAttribute('data-shell', 'android');
   await fitsWidth(page, 'the host page');
-  // Nothing open: the app's back goes on to the app's own list.
   expect(await back(page)).toBe(false);
 
   // The host menu: a host that cannot be reached stays here and says why, a reached one is loaded by the app.

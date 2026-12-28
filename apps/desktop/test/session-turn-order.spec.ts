@@ -89,7 +89,6 @@ test('Pi: one head per turn and texts interleaved with tool cards live, after th
   // While it runs the turn stays open; the at-work line continues it.
   await expect.poll(() => order(page, '查看工单队列', piTexts)).toEqual([...live, 'working']);
   await expect(fold(page)).toHaveCount(0);
-  // The turn before keeps its own head.
   await expect(heads(page)).toHaveText(['pi', 'pi/glm-5.3']);
 
   rows = [...rows, ['u1', user('查看工单队列')], ['a1', reply('我先读一下技能说明。', 'glm-5.3', 'zai')],
@@ -98,7 +97,6 @@ test('Pi: one head per turn and texts interleaved with tool cards live, after th
     ['a3', reply('流式回答完成', 'glm-5.3', 'zai')]];
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi', entryId: 'a3' } })).ok()).toBe(true);
   await expect(page.locator('.session-state')).toHaveText('空闲');
-  // Ended: the process folds under one line between the head and the answer.
   const ended = ['user:查看工单队列', 'fold', 'head:pi/glm-5.3', 'say:流式回答完成'];
   await expect.poll(() => order(page, '查看工单队列', piTexts)).toEqual(ended);
   await expect(fold(page)).toHaveAccessibleName(/^过程详情：\s*2 条消息 · 3 次工具调用$/);
@@ -198,12 +196,10 @@ test('every reply keeps 复制 in the row under its text, shown on hover or focu
   });
   await page.mouse.move(1, 1);
 
-  // Folded, the answer keeps its row under it: 复制 and the time.
   await expect(article('两份都核对完了。')).toBeVisible();
   expect(await look('两份都核对完了。')).toMatchObject({ position: 'static' });
   expect((await look('两份都核对完了。')).extra).toBeGreaterThanOrEqual(24);
   await expect(group('两份都核对完了。').locator('time')).toHaveCount(1);
-  // Its 复制 shows on hover or focus, its time always.
   const copyShown = () => group('两份都核对完了。').getByRole('button', { name: '复制', exact: true }).evaluate(node => getComputedStyle(node).opacity);
   await expect.poll(copyShown).toBe('0');
   expect(await group('两份都核对完了。').locator('time').evaluate(node => getComputedStyle(node).opacity)).toBe('1');
@@ -222,7 +218,6 @@ test('every reply keeps 复制 in the row under its text, shown on hover or focu
   await expect.poll(async () => (await look('先读第一份。')).opacity).toBe('1');
   await page.mouse.move(1, 1);
   await expect.poll(async () => (await look('先读第一份。')).opacity).toBe('0');
-  // The keyboard reaches it from the fold line, and it shows while focused.
   await fold(page).focus();
   await page.keyboard.press('Tab');
   const copy = group('先读第一份。').getByRole('button', { name: '复制', exact: true });
@@ -255,7 +250,6 @@ test('every reply keeps 复制 in the row under its text, shown on hover or focu
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi', entryId: 'b3' } })).ok()).toBe(true);
   await expect(page.locator('.session-state')).toHaveText('空闲');
   expect(await look('流式回答完成')).toMatchObject({ position: 'static', under: true });
-  // Its 复制 shows on hover, as every message's.
   await page.mouse.move(1, 1);
   await expect.poll(() => group('流式回答完成').getByRole('button', { name: '复制', exact: true }).evaluate(node => getComputedStyle(node).opacity)).toBe('0');
   await expect(group('流式回答完成').locator('time')).toHaveCount(1);

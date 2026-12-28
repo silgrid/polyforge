@@ -153,7 +153,6 @@ test('the built-in AIHub hides 用户 and 主主机 even when its key is an admi
   await settingsTab(page, '高级').click();
   await expect(detail(page).getByRole('combobox', { name: '主主机', exact: true })).toHaveCount(0);
 
-  // An external AIHub keeps 主主机.
   await rows.nth(1).click();
   await expect(detail(page).getByRole('heading', { name: /^public/ })).toBeVisible();
   await settingsTab(page, '高级').click();

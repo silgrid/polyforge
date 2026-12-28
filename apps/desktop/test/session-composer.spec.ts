@@ -329,7 +329,6 @@ test.describe('on a phone', () => {
       await open(page, sendKey === 'modifier' ? '?sendKey=modifier' : '');
       const draft = page.getByRole('textbox', { name: '消息' });
       const send = page.getByRole('button', { name: '发送', exact: true });
-      // The button names no key: none sends here.
       await expect(send).toHaveAttribute('title', '发送');
       await expect(send).not.toHaveAttribute('aria-keyshortcuts');
       await draft.pressSequentially('第一行');
@@ -341,7 +340,6 @@ test.describe('on a phone', () => {
       await draft.press('Enter');
       await draft.press('Enter');
       await expect(draft).toHaveValue('第一行\n- a\n- b\n');
-      // From a keyboard attached to the phone.
       await draft.press('Control+Enter');
       expect(await prompts(page)).toBe(0);
       const text = await draft.inputValue();

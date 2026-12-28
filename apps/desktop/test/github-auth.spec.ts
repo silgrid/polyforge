@@ -124,7 +124,6 @@ test('shows the device code, then the account, and 「退出 GitHub」 signs out
   await expect(region(page).getByText('已登录 GitHub，git 推送已配置。')).toBeVisible();
   await expectFits(page, 'the signed-in account', smallest);
 
-  // Named for what it signs out of; it asks first.
   await expect(region(page).getByRole('button', { name: '退出登录' })).toHaveCount(0);
   await accountRow(page).getByRole('button', { name: '退出 GitHub' }).click();
   const confirm = page.getByRole('dialog', { name: '退出 GitHub 账号 octocat？' });

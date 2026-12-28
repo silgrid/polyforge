@@ -144,7 +144,6 @@ test('card rows: the label on the left, the control at the right edge, a line be
   await expect(row).toHaveCSS('border-top-width', '1px');
   const sectionTitle = settings(page).getByRole('heading', { name: '侧栏', exact: true, level: 3 });
   await expect(sectionTitle).toHaveCSS('font-size', '13px');
-  // A fact row has no input: its value sits at the card's right edge like a control.
   await goToSettings(page, '此主机');
   const fact = settings(page).locator('.pf-set-row', { has: page.locator('.pf-set-row-label', { hasText: /^地址$/ }) });
   await expect(fact.locator('.pf-set-row-control')).toContainText(/127\.0\.0\.1:/);
@@ -196,7 +195,6 @@ test('a workspace shows in three tabs: 项目, 基本信息 and 维护', async (
   await tabs.getByRole('tab', { name: '基本信息' }).click();
   await expect(detail.getByRole('textbox', { name: '名称', exact: true })).toBeVisible();
   await expect(take.first()).toBeHidden();
-  // The tab says it: no title repeats it.
   await expect(detail.getByRole('heading', { level: 3 })).toHaveCount(0);
   await expect(nav(page).getByRole('group', { name: '工作空间', exact: true }).getByRole('button', { name: 'work', exact: true }))
     .toHaveAttribute('aria-current', 'page');
@@ -209,7 +207,6 @@ test('a workspace shows in three tabs: 项目, 基本信息 and 维护', async (
 test('「⋯ → 重新初始化」 on a workspace opens its 维护 tab', async ({ page }) => {
   test.setTimeout(60_000);
   await signIn(page);
-  // The row's 「⋯」 shows on hover; the keyboard reaches it as well.
   await page.locator('summary[aria-label="work 工作空间菜单"]').focus();
   await page.keyboard.press('Enter');
   await page.getByRole('menuitem', { name: '重新初始化', exact: true }).click();

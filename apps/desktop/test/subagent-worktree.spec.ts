@@ -81,7 +81,6 @@ test('a background isolated Agent card shows the worktree when opened; a removal
   const cardElement = page.locator(`[data-tool-key="${key(2)}"]`);
   await expect(cardElement).toBeVisible();
   const reads = () => page.evaluate(() => performance.getEntriesByType('resource').filter(entry => /\/worktree$/.test(entry.name)).length);
-  // Folded, the card reads nothing; opened, it reads the worktree once.
   expect(await reads()).toBe(0);
   await cardElement.locator('summary').click();
   const panel = cardElement.getByRole('region', { name: '隔离 worktree' });
@@ -124,7 +123,6 @@ test('deleting a session lists its kept worktrees and removes them only when ask
   await expect(confirm).toContainText('不勾选时它们留在主机上，之后只能在终端里用 git worktree remove 移除。');
   await confirm.getByRole('button', { name: '取消', exact: true }).click();
 
-  // Checked, but the host refuses one: the session stays, the reason shows.
   const refusal = 'git could not remove the worktree: locked';
   await seedKept(refusal);
   confirm = await openDelete();

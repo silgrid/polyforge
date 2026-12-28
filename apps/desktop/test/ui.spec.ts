@@ -147,7 +147,6 @@ test('a toast opens above an open dialog, and an error toast is an alert', async
   await about.getByRole('button', { name: '完成' }).click();
   await expect(about).toHaveCount(0);
 
-  // A newer message replaces the shown one.
   await page.getByRole('button', { name: '触发错误' }).click();
   await expect(page.getByRole('alert')).toHaveText('主机拒绝了请求。');
   await expect(page.locator('.desktop-toast')).toHaveCount(1);
@@ -173,7 +172,6 @@ test('surfaces measure as the design: dialog, fields, footer buttons, toast and 
   expect(await style(page, '.desktop-field-label', 'font-size')).toBe('12px');
   expect((await box(page, '.desktop-dialog input')).height).toBeGreaterThanOrEqual(30);
   expect(await style(page, '.desktop-dialog input', 'border-radius')).toBe('8px');
-  // A refusal's reason keeps pf's line breaks, red on red as the design's .form-error.
   expect(await page.locator('.desktop-dialog-body').evaluate(body => {
     const error = body.appendChild(Object.assign(document.createElement('p'), { className: 'desktop-form-error', textContent: '第一行' }));
     const single = error.getBoundingClientRect().height;

@@ -63,7 +63,6 @@ async function settingsAt(page: Page, title: string, path: string) {
 /** One head row, only mine, cards of two lines, a detail in its list's place. */
 async function phoneLayout(page: Page, info: TestInfo) {
   const width = page.viewportSize()!.width;
-  // The title is for screen readers only.
   await expect(tabs(page).getByRole('button')).toHaveText(['运行态势', '我的工单']);
   const middles = await Promise.all([...await tabs(page).getByRole('button').all(), dash(page).locator('.dash-hub'), more(page)]
     .map(async item => { const { y, height } = await box(item); return Math.round(y + height / 2); }));
@@ -93,7 +92,6 @@ async function phoneLayout(page: Page, info: TestInfo) {
   await noOverflow(page);
   await page.screenshot({ path: info.outputPath(`aihub-phone-mine-${width}.png`), fullPage: true });
 
-  // 「←」 shares its title's row.
   await cards(page).first().getByRole('button').click();
   const detail = dash(page).getByRole('region', { name: '工单详情' });
   const [link, title] = await Promise.all([detail.getByRole('button', { name: '返回列表' }), detail.getByRole('heading', { level: 3 })].map(box));
@@ -160,7 +158,6 @@ test('in the app 「⋯」 refreshes, says who reads, and 「管理 AIHub 连接
   await menu.getByRole('menuitem', { name: '管理 AIHub 连接', exact: true }).click();
   await settingsAt(page, 'AIHub default', '设置 › AIHub › 连接');
   await expect(settings(page).getByRole('region', { name: 'AIHub 详情', exact: true })).toBeVisible();
-  // At that AIHub a level deeper: back to 连接's list, 设置's list, then out to the AIHub page as it was left.
   for (let n = 0; n < 3; n++) expect(await pressBack(page)).toBe(true);
   await expect(settings(page)).toHaveCount(0);
   await expect(tabs(page).getByRole('button', { name: '我的工单', exact: true })).toHaveAttribute('aria-current', 'page');

@@ -80,7 +80,6 @@ test('discovers both harnesses after login and refreshes new-session availabilit
   const connected = await trace(page);
   expect(connected.findIndex(call => call.pathname === '/api/harnesses')).toBeGreaterThan(connected.findIndex(call => call.pathname === '/api/sessions'));
 
-  // No Harness can run, so no tab opens.
   await page.getByRole('button', { name: '新建对话', exact: true }).click();
   await expect(page.getByText('没有可用的 Harness，请先在设置中安装', { exact: true })).toBeVisible();
   const pi = installation(page, 'pi');
@@ -98,7 +97,6 @@ test('discovers both harnesses after login and refreshes new-session availabilit
   await harnessButton(page, 'Pi').focus();
   await page.waitForTimeout(300);
   expect(await harnessCalls(page, 'GET')).toHaveLength(3);
-  // The page has the one 「刷新」; the install line has none of its own.
   const checkButton = harnessPanel(page).locator('.pf-settings-page-head').getByRole('button', { name: '刷新', exact: true });
   await expect(pi.getByRole('button', { name: '检查安装状态' })).toHaveCount(0);
   const releaseCheck = Promise.withResolvers<void>();
@@ -232,7 +230,6 @@ test.describe(`on a ${screens[0].name}`, () => {
     await expect(pi.getByText('当前：')).toHaveCount(0);
     // As tall as 「更新」 and about 8 px left of it.
     await expectLeftOf(choice, update);
-    // The check shows only once the host has answered.
     const saved = pi.locator('.pf-settings-npm-registry').getByRole('status', { name: '已保存' });
     const answer = Promise.withResolvers<void>();
     await page.route('**/api/harnesses', async route => {
@@ -288,7 +285,6 @@ test.describe(`on a ${screens[0].name}`, () => {
     await expect(choice).toHaveValue('custom');
     await expect(choice.locator('option:checked')).toHaveText('自定义：npm.example.test');
     await expect(address).toHaveCount(0);
-    // Esc closes only the field; the settings stay open.
     await choice.selectOption({ label: '自定义地址…' });
     await expect(address).toHaveValue('https://npm.example.test/repository/npm/');
     await address.press('Escape');
@@ -320,7 +316,6 @@ test.describe(`on a ${screens[0].name}`, () => {
     await expect(pi.getByRole('status')).toHaveText('已安装 · 1.7.1');
     await expect(choice).toBeEnabled();
 
-    // A narrow page wraps the actions under the status.
     await page.setViewportSize({ width: 380, height: 740 });
     await expectLeftOf(choice, update);
     expect(await pi.evaluate(section => section.scrollWidth <= section.clientWidth)).toBe(true);

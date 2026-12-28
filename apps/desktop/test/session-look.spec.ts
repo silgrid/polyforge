@@ -26,21 +26,17 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
     expect(await style(prompt, 'padding')).toBe('10px 16px');
     expect(await style(prompt, 'max-width')).toBe('70%');
 
-    // 11 px, muted.
     const head = thread(page).locator('.session-turn-head').first().getByRole('heading');
     await expect(head).toHaveText('pi/glm-5.3');
     expect(await style(head, 'font-size')).toBe(fontSize(screen, 11));
     expect(await style(head, 'font-weight')).toBe(fontWeight(screen, 400, 11));
 
-    // The column is the thread less its 16 px gutters, and the reply starts at its edge.
     const area = (await thread(page).evaluate(el => ({ left: el.getBoundingClientRect().left, width: el.clientWidth })));
     const answer = (await thread(page).locator('.session-message[data-role="assistant"] .session-message-body').first().boundingBox())!;
     expect(Math.round(answer.x - area.left)).toBe(16);
     expect(Math.round(answer.width)).toBe(area.width - 32);
-    // The prompt block ends where the reply ends.
     const block = (await prompt.boundingBox())!;
     expect(Math.abs(block.x + block.width - (answer.x + answer.width))).toBeLessThanOrEqual(1);
-    // Plain text at the column edge, no box.
     const toggle = thread(page).locator('.session-process-toggle').first();
     expect(Math.round((await toggle.boundingBox())!.x - area.left)).toBe(16);
     expect(await style(toggle, 'background-color')).toBe('rgba(0, 0, 0, 0)');
@@ -105,19 +101,16 @@ test.describe('the steps and the composer', () => {
     }
     for (const row of [done!, edit!]) expect(await width(row.locator('.session-tool-status'))).toBe(1);
     for (const row of [failed!, agent!, unknown!]) expect(await width(row.locator('.session-tool-status'))).toBeGreaterThan(20);
-    // The state right after the name, a sub-agent's count of calls after it.
     const name = (await agent!.locator('.session-tool-label').boundingBox())!;
     const state = await left(agent!.locator('.session-tool-status'));
     expect(state - (name.x + name.width)).toBeLessThanOrEqual(8);
     expect(await left(agent!.locator('.session-tool-preview'))).toBeGreaterThan(state);
 
-    // Steps in a row sit 4 px apart, 24 px tall each, a sub-agent's too.
     const [first, second] = [(await done!.boundingBox())!, (await failed!.boundingBox())!];
     expect(first.height).toBe(24);
     expect((await agent!.boundingBox())!.height).toBe(24);
     expect(second.y - first.y - first.height).toBe(4);
 
-    // Open, its content is one light sheet under the name.
     await failed!.locator('summary').click();
     const body = failed!.locator('.session-tool-body');
     await expect(body).toContainText('11 通过，1 失败');

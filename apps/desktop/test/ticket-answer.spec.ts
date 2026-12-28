@@ -34,14 +34,12 @@ test('点选项：提问在票的对话里就地答，只发一次正式答复�
   const detail = await openTicket(page);
   const question = ask(detail, /冒烟测试/);
   await expect(composer(page)).toBeVisible();
-  // After the last message, in the thread; no tag line, and the box says it takes an answer too.
   await expect(thread(page).getByRole('article', { name: /冒烟测试/ })).toBeVisible();
   await expect(question.locator('.butler-tag')).toHaveCount(0);
   await expect(composer(page)).toHaveAttribute('placeholder', '也可以直接打字回答');
   await shot(page, 'desktop-question');
   await question.getByRole('button', { name: '按建议：跑一遍' }).click();
   await expect(question).toHaveAttribute('data-done', 'true');
-  // One line is left of it: neither its words nor its buttons.
   await expect(question).toHaveText('已回答：跑一遍');
   await expect(question.getByRole('button')).toHaveCount(0);
   await expect(question).toBeFocused();

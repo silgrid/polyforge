@@ -57,7 +57,6 @@ async function misfits(page: Page, name: string) {
 
 const settingsCell = (id: string) => ({ id, name: id, state: 'serving', server: `https://${id}.example.test/`, limit: 0, effectiveLimit: 8,
   workspaces: [] });
-// The fixture's own projects are polyforge and workbench.
 const data = {
   harnesses: { pi: { state: 'ready', version: '1.0.0' }, claude: { state: 'ready', version: '2.0.0' } },
   settings: { cells: [settingsCell('team'), settingsCell('qa')], canAddCells: true, canWriteCells: true },
@@ -91,7 +90,6 @@ test.describe('in the page, a phone browser', () => {
       const row = nav(page).getByRole('button', { name, exact: true });
       await expect(row, name).toHaveAccessibleDescription(value);
       await expect(row.getByText(value, { exact: true })).toBeVisible();
-      // Before the chevron; the row stays one line of 48 px.
       const [rowBox, valueBox] = await Promise.all([box(row), box(row.getByText(value, { exact: true }))]);
       expect(rowBox.x + rowBox.width - (valueBox.x + valueBox.width), name).toBeLessThanOrEqual(48);
       expect(rowBox.height, name).toBeLessThan(60);
@@ -175,7 +173,6 @@ test.describe('in the page, a phone browser', () => {
       // A phone reads an AIHub's address; changing it is a computer's.
       await expect(detail.getByText('https://qa.example.test/')).toBeVisible();
       await expect(detail.getByRole('button', { name: '修改', exact: true })).toHaveCount(0);
-      // The object's name is said once, in the head.
       await expect(settings(page).getByRole('heading', { name: title, exact: true })).toHaveCount(1);
       expect(await misfits(page, title)).toEqual([]);
 

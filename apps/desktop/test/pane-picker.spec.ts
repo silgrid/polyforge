@@ -63,7 +63,6 @@ test('long titles: two lines at most, no row over another, wide and narrow; sear
   await expect(search).toBeFocused();
   expect((await dialog.boundingBox())!.width).toBeCloseTo(640, 0);
   const rows = await checkRows(dialog, '1440×980');
-  // The first sentence, without Markdown or the path's directories; the tooltip keeps it all.
   const unnamed = dialog.getByRole('button', { name: /请帮我把 App\.tsx 里的窗格空状态改一下。/ });
   await expect(unnamed).toHaveAttribute('title', firstMessage);
   await expect(unnamed.locator('small')).toHaveText('work · Claude Code');
@@ -71,7 +70,6 @@ test('long titles: two lines at most, no row over another, wide and narrow; sear
   const long = rows.find(row => row.text === longName)!;
   expect(long.titleLines).toBe(2);
   expect(long.cut).toBe(true);
-  // The latest used first; a deleted workspace's session after the rest, under a heading of its own.
   expect(rows.map(row => row.text)).toEqual(['请帮我把 App.tsx 里的窗格空状态改一下。', '你好，帮我查下天气', longName, 'Claude 历史',
     'Pi 历史', '未知会话', '已删除工作空间里的旧会话']);
   const deleted = dialog.getByRole('region', { name: '已注销的工作空间' });

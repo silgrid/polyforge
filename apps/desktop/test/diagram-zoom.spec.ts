@@ -63,7 +63,6 @@ test('a reply\'s SVG picture opens the window wide, stays a vector at every zoom
     await expect(dialog.getByRole('button', { name: '下载', exact: true })).toHaveCount(0);
     await expect(dialog.getByRole('button', { name: '打开原图', exact: true })).toHaveCount(0);
 
-    // 200 × 100 blown up to the frame's width, centred.
     const frame = { width: 1280 - 2 * inset.side, height: 800 - inset.top - inset.bottom };
     const fit = await imageBox(dialog);
     expect(fit.width).toBeCloseTo(frame.width, 0);
@@ -80,7 +79,6 @@ test('a reply\'s SVG picture opens the window wide, stays a vector at every zoom
     expect(sharpAtFit.ramp).toBeLessThanOrEqual(2);
     await shoot(page, 'desktop-diagram-open');
 
-    // The wheel zooms around the pointer; the edge is now over twelve times its own size.
     const pointer = { x: fit.x + fit.width * 0.45, y: fit.y + fit.height * 0.5 };
     await page.mouse.move(pointer.x, pointer.y);
     for (let turn = 0; turn < 3; turn++) await page.mouse.wheel(0, -200);

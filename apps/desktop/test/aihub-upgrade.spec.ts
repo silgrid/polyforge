@@ -154,7 +154,6 @@ test('「设置 SSH 登录…」: a host\'s login on the same server fills it in
   expect(await named(page, 'saveAihubTarget')).toEqual([['s-7', hub]]);
   expect(await named(page, 'close')).toEqual([['s-7']]);
   await expect(section(page)).toContainText('root@hub.example.test:2222');
-  // Saving the login runs the check at once.
   await expect(section(page)).toContainText('当前版本 v0.3.0-dev.31');
   await expect(section(page)).toContainText('最新版本 0.3.0-rc.1');
   const versionRow = section(page).locator('.pf-set-row').filter({ hasText: /^版本/ });

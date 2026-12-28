@@ -168,7 +168,6 @@ test('能跳过时开关提示会跳过，跳过后的步骤写原样', async ({
   const box = page.getByRole('switch', { name: '跳过 review' });
   await expect(box).toBeEnabled();
   await expect(page.getByTitle('跳过后，此步骤不再派发')).toContainText('下一次轮到它时直接过');
-  // The knob stands out from its track, off and on, in every theme.
   for (const file of ['apps/desktop/src/renderer/style.css', 'packages/ui/src/workspace/step-settings.css'])
     await page.addStyleTag({ content: readFileSync(resolve(root, file), 'utf8') });
   for (const theme of ['light', 'dark', 'mist']) for (const checked of [false, true]) {

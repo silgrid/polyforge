@@ -57,7 +57,6 @@ test('an image sent with a message shows in the history after a reload, and zoom
   await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
   const prompt = thread(page).locator('article.session-message[data-role="user"]').filter({ hasText: '看这张图' });
   await expect(prompt.locator('.session-message-text')).toHaveText('看这张图');
-  // The picture itself stands for it.
   await expect(prompt).not.toContainText('[图片]');
   const trigger = prompt.getByRole('list', { name: '消息图片' }).getByRole('button', { name: '放大查看：消息图片 1', exact: true });
   await expectLoaded(trigger, 800);

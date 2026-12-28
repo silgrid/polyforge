@@ -6,8 +6,6 @@ import { at, expectFits, label, long, meter, now, ok, serveQuota } from './harne
 import { signIn } from './page-fixture.ts';
 import { goToSettings, settingsDialog, settingsPage } from './settings-nav.ts';
 
-// What a signed-in account has used, under its line, and how often the host asks.
-
 async function open(page: Page, harness: 'claude' | 'antigravity', quota: HarnessQuota) {
   const host = await serveQuota(page, harness, quota);
   await signIn(page);

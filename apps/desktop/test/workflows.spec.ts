@@ -380,7 +380,6 @@ test('search, in-place detail without a model chain, built-in without delete, if
   const box = graph.locator('.wf-graph-box').first();
   await expect(graph.getByText('build', { exact: true })).toBeVisible();
   await expect.poll(() => box.evaluate(el => getComputedStyle(el).fill)).toBe('rgb(255, 255, 255)');
-  // In the dark theme too the lines and the texts stand out from what is behind them.
   for (const theme of ['light', 'dark', 'mist']) {
     const least = await graph.evaluate((svg, theme) => {
       document.documentElement.dataset.theme = theme;
@@ -622,13 +621,11 @@ test('a step card shows its run type and budget without a model chain, and keeps
     expect(at.y).toBeGreaterThan(above); expect(at.y + at.height).toBeLessThanOrEqual(box.y + box.height);
     above = at.y;
   }
-  // Every card is as tall as the tallest one, and the rework lines run below them.
   expect(new Set(await graph.locator('.wf-graph-box').evaluateAll(all => all.map(rect => rect.getAttribute('height')))).size).toBe(1);
   // getBBox is the line alone, without its arrowhead; cards sit 18 below the top of the graph.
   const bottom = 18 + Number(await card.locator('.wf-graph-box').getAttribute('height'));
   const tops = await graph.locator('.wf-graph-back').evaluateAll(all => all.map(link => (link as SVGPathElement).getBBox().y));
   expect(tops.length).toBeGreaterThan(0); for (const top of tops) expect(top).toBeGreaterThanOrEqual(bottom);
-  // The rework line ends going up into the card it returns to.
   const end = await graph.locator('.wf-graph-back').first().evaluate(link => {
     const path = link as SVGPathElement, length = path.getTotalLength(), tip = path.getPointAtLength(length), before = path.getPointAtLength(length - 5);
     return { x: tip.x - before.x, y: tip.y - before.y };
@@ -875,7 +872,6 @@ test('a window too narrow for two columns stacks the conversation above the edit
   expect(at.session.height).toBe(400);
   expect(Math.abs(at.session.width - at.main.width)).toBeLessThanOrEqual(1);
   expect(at.pageOverflowX).toBe(0);
-  // The editor scrolls with the page, not in a box of its own.
   expect(at.pageOverflowY).toBeGreaterThan(0);
   expect(await editor(page).locator('.wf-editor-main').evaluate(el => el.scrollHeight - el.clientHeight)).toBe(0);
   await page.setViewportSize({ width: 901, height: 500 });

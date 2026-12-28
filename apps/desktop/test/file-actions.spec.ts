@@ -93,7 +93,6 @@ test('a right click opens the row menu; 新建文件 and 新建文件夹 type th
   await expect(row(page, 'notes.md')).toBeVisible();
   expect(changes.at(-1)).toEqual({ method: 'POST', body: { parent: 'docs', name: 'notes.md', kind: 'file' }, path: null });
   await expect(explorer(page).getByRole('button', { name: 'notes.md', exact: true })).toBeFocused();
-  // On a file the new entry goes beside it; on the empty space, into the session directory.
   await row(page, 'README.md').click({ button: 'right' });
   await menu(page).getByRole('menuitem', { name: '新建文件夹', exact: true }).click();
   await explorer(page).getByRole('textbox', { name: '新文件夹的名称' }).fill('assets');

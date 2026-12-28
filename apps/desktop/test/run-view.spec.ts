@@ -139,11 +139,9 @@ test('步骤条: 默认选中正在跑的步骤并跟随前进，手动点选后
   await expect(pending).toHaveAttribute('data-state', 'pending');
   await expect(pending).toContainText('未开始');
   await expect(pending).not.toContainText('模型未知');
-  // The strip names no model; the actual one is only in the step card.
   await expect(steps).not.toContainText('Opus 5.5');
   await expect(detail.getByRole('region', { name: '选中步骤' })).toContainText('Opus 5.5');
 
-  // From top to bottom; the running row sits above the composer.
   const order = await Promise.all([
     steps.boundingBox(), detail.getByRole('region', { name: '选中步骤' }).boundingBox(),
     detail.locator('.ticket-butler-session').boundingBox(), detail.locator('button.run-running-row').boundingBox(),
@@ -167,7 +165,6 @@ test('步骤条: 默认选中正在跑的步骤并跟随前进，手动点选后
   await expect(verification).toHaveAttribute('data-state', 'running');
   await expect(detail.getByRole('region', { name: '选中步骤' })).toContainText('验证');
 
-  // A step picked by hand stays when the run moves on.
   await build.click();
   await expect(build).toHaveAttribute('aria-selected', 'true');
   state.current = {
@@ -243,13 +240,11 @@ test('单步设置: 只显示选中步骤，四条 override 写入与原格式�
     { step: 'verification', action: 'models', models: [{ harness: 'claude', model: 'claude-opus-5-5', effort: 'high' }, { harness: 'pi', model: 'zai/glm-5.3' }] },
     { step: 'verification', action: 'skip', models: undefined },
   ]);
-  // Esc closes only the confirmation.
   await verification.getByRole('button', { name: /^删除 GLM 5\.3/ }).click();
   await expect(page.getByRole('dialog', { name: '删除模型？' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', { name: '删除模型？' })).toHaveCount(0);
   await expect(detail).toBeVisible();
-  // A step without a budget says so.
   await expect(detail.getByRole('region', { name: '选中步骤' })).toContainText('未设上限');
 });
 
@@ -281,7 +276,6 @@ test('票管家输入框: 输入只发到票管家会话；步骤浮框只读，
   const record = popover.getByRole('region', { name: '步骤记录', exact: true });
   await expect(record).toContainText('正在写 syncFactory 的测试。');
   await expect(popover.locator('textarea')).toHaveCount(0);
-  // Esc closes the usage detail first, then the step popover, and leaves the detail open.
   await meter(record).click();
   await expect(page.locator('.session-context-detail[popover]:popover-open')).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('desktop-run-view-popover.png') });
@@ -379,7 +373,6 @@ async function preserved(detail: Locator, page: Page) {
   await expect(selected).toContainText('第 1 轮');
   await expect(detail).toContainText('执行人 你 · 本机');
   await expect(detail.getByRole('button', { name: '打开运行工单' })).toBeVisible();
-  // 看会话 opens the latest session, in the same popover.
   await selected.getByRole('button', { name: '看会话', exact: true }).click();
   const popover = page.locator('.run-step-popover:visible');
   await expect(popover).toBeVisible();
@@ -698,7 +691,6 @@ test('步骤卡片: 已中断加用时与超时、跳过、未设上限、模型
   // No step runs, but the ticket butler still takes messages.
   await expect(detail.locator('.run-running-row')).toHaveCount(0);
   await expect(ticketButler(page).getByLabel('消息', { exact: true })).toBeVisible();
-  // Pending without a budget: no progress bar, and no 模型未知.
   await steps.getByRole('tab', { name: /^验证/ }).click();
   await expect(selected).toContainText('未开始');
   await expect(selected).toContainText('未设上限');
@@ -813,7 +805,6 @@ test('票管家会话: 左边是 AI，右边每条输入写明是谁；系统的
   await expect(from(butler, '系统 · 输入').locator('time')).toHaveCount(0);
   await expect(butler.getByText(/系统通知|派发说明/)).toHaveCount(0);
 
-  // The program's data stands behind the sentence.
   await expect(butler).not.toContainText('"kind"');
   await event.getByRole('button', { name: '看原文' }).click();
   await expect(event.locator('pre')).toHaveText(handed);
@@ -822,7 +813,6 @@ test('票管家会话: 左边是 AI，右边每条输入写明是谁；系统的
   await event.getByRole('button', { name: '收起' }).click();
   await expect(event.locator('pre')).toHaveCount(0);
 
-  // Replies start at the left edge, inputs end at the right one; the three senders differ in colour.
   const box = async (root: Locator) => (await root.boundingBox())!;
   const reply = butler.locator('.session-message[data-role="assistant"]').first();
   const column = await box(butler.locator('.session-transcript').first());
@@ -1074,7 +1064,6 @@ test('票结束后，步骤浮框和工单页的步骤卡片都没有「下一�
   const next = card.getByRole('button', { name: /^下一轮/ });
   await next.click();
   await expect(card.getByRole('dialog', { name: '下一轮怎么跑' })).toBeVisible();
-  // It hangs over what is under the card, scrolled into the window.
   await expect(card.getByRole('switch', { name: '跳过 审查' })).toBeInViewport({ ratio: 1 });
   await page.keyboard.press('Escape');
   await expect(card.getByRole('dialog', { name: '下一轮怎么跑' })).toHaveCount(0);

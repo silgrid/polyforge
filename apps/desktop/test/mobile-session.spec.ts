@@ -6,7 +6,6 @@ test('on a phone replies run edge to edge, the composer is the slim one and tabl
   await openComposerSession(page, request);
   await composerShots(page, info, 'mui-session');
 
-  // No avatar: the reply runs edge to edge and starts where its small head line starts.
   const head = page.locator('.session-turn-head').first();
   await expect(head.getByRole('heading')).toHaveText('pi/glm-5.3');
   await expect(page.locator('.session-avatar')).toHaveCount(0);
@@ -20,7 +19,6 @@ test('on a phone replies run edge to edge, the composer is the slim one and tabl
   await checkComposer(page, { box: 58, total: 130 });
   await checkTables(page);
 
-  // 引导, 排队 and 停止 stay in the box, under the text when they do not fit beside it.
   const message = page.getByRole('textbox', { name: '消息', exact: true });
   await message.fill('继续整理');
   await page.getByRole('button', { name: '发送', exact: true }).click();
@@ -28,7 +26,6 @@ test('on a phone replies run edge to edge, the composer is the slim one and tabl
   await message.fill('再看一下表格');
   const inBox = page.locator('.session-composer-box');
   for (const name of ['引导', '排队', '停止']) await expect(inBox.getByRole('button', { name, exact: true })).toBeInViewport();
-  // As tall as the textarea's row, 36 px.
   expect((await inBox.getByRole('button', { name: '停止', exact: true }).boundingBox())!.height).toBe(composerSize.button.touch);
   await expect(page.locator('.session-state')).toHaveText('运行中');
   await checkUnclipped(page);

@@ -49,7 +49,6 @@ test('a command without a description, a read, a sub-agent and another tool are 
   await emit(request, 'seed-pi', { type: 'tool_execution_start', ...call(3, 'Agent', { description: '核对文案', prompt: 'Check.' }, { startedAt: Date.now() - 3_000 }) });
   await expect(line(page)).toContainText('正在等子 Agent：核对文案');
   await endCall(request, 3, 'Agent');
-  // A known tool uses its card's verb; an unknown one says the tool's name.
   await emit(request, 'seed-pi', { type: 'tool_execution_start', ...call(4, 'Write', { file_path: 'notes.md', content: 'x' }, { startedAt: Date.now() - 3_000 }) });
   await expect(line(page)).toContainText('正在写入：notes.md');
   await endCall(request, 4, 'Write');

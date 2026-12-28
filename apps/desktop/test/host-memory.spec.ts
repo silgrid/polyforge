@@ -50,7 +50,6 @@ test('a host-memory frame on the page stream shows one toast per OOM kill count'
   await echo('first-sync');
   expect(await toasts()).toEqual([text]);
 
-  // The terminal on the same stream keeps running.
   await broadcast({ type: 'host-memory', oomKills: 4, limitMiB: null });
   await expect.poll(toasts).toEqual([text, text]);
   await echo('second-sync');

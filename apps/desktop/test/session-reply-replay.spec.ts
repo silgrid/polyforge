@@ -93,7 +93,6 @@ test('switched away and back while a reply streams, the page shows it whole and 
     return streamingRow(pane).textContent();
   }).toBe(`流式${'x'.repeat(400)}${'y'.repeat(40)}尾`);
 
-  // It reads once, as the answer.
   await control(page, 'settle', { id });
   await expect(streamingRow(pane)).toHaveCount(0);
   await expect(thread(pane).getByText(`流式${'x'.repeat(400)}${'y'.repeat(40)}尾`, { exact: true })).toHaveCount(1);

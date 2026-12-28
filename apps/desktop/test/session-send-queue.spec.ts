@@ -68,7 +68,6 @@ test('a steer waits in the list, saying nothing, until Claude echoes it, then sh
   await expect(row(page, '顺便看一下日志')).toHaveAttribute('data-state', 'delivered');
   await expect(row(page, '顺便看一下日志').getByRole('status')).toHaveCount(0);
   await expect(row(page, '顺便看一下日志').getByRole('button')).toHaveCount(0);
-  // On its way to Claude: nothing to take back.
   await expect(row(page, '顺便看一下日志').getByRole('button')).toHaveCount(0);
   await expect(copies(page, '顺便看一下日志')).toHaveCount(0);
 
@@ -352,7 +351,6 @@ test('an 排队 cut off by a closed page while it went as the next message goes 
   await expect(row(page, '完了再总结')).toHaveAttribute('data-state', 'held');
   const first = watchSends(page, 'seed-claude');
   await page.route(/\/api\/agent\/seed-claude$/, route => {
-    // Never answered.
     if (route.request().postDataJSON()?.message !== '完了再总结') return route.fallback();
   });
   await release(request);
@@ -383,7 +381,6 @@ for (const [button, text, how] of [['发送', '断网时发的消息', 'prompt']
     }
     let reads = 0;
     page.on('request', sent => { if (sent.url().endsWith('/api/agent/seed-claude/lease')) reads++; });
-    // The first message is one of them.
     const arrived = async () => ((await (await request.get('/__fixture/trace')).json()) as { type?: string }[])
       .filter(entry => entry.type === 'prompt').length;
     await context.setOffline(true);

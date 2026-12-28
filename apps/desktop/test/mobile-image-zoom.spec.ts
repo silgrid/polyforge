@@ -62,7 +62,6 @@ test('in the Android app a reply\'s image opens on a tap; double tap, one finger
 
     const cdp = await page.context().newCDPSession(page);
     const touch = fingers(cdp);
-    // A double tap zooms to the image's own pixels around the finger, the next one goes back to the fit.
     const centre = centreOf(fit);
     await page.touchscreen.tap(centre.x, centre.y);
     await page.touchscreen.tap(centre.x, centre.y);
@@ -76,7 +75,6 @@ test('in the Android app a reply\'s image opens on a tap; double tap, one finger
     await page.touchscreen.tap(centre.x, centre.y);
     await expect.poll(() => width(dialog)).toBeCloseTo(fit.width, 0);
 
-    // Two fingers spread to twice their distance: twice the size, the point between them staying between them.
     const [left, right] = [{ x: centre.x - 40, y: centre.y }, { x: centre.x + 40, y: centre.y }];
     await touch('touchStart', [left, right]);
     for (let step = 1; step <= 4; step++) {
@@ -93,7 +91,6 @@ test('in the Android app a reply\'s image opens on a tap; double tap, one finger
     await page.touchscreen.tap(8, viewport.height - 8);
     await expect(dialog).toBeHidden();
     await expect(trigger).toBeFocused();
-    // The app's back closes the zoom before anything else.
     await trigger.tap();
     await expect(dialog).toBeVisible();
     expect(await pressBack(page)).toBe(true);
@@ -129,7 +126,6 @@ test('in a phone app that saves files the image offers 「保存」, a finger\'s
     await expect(dialog.getByRole('button', { name: '打开原图', exact: true })).toHaveCount(0);
     await expect(dialog.getByRole('button', { name: '下载', exact: true })).toHaveCount(0);
     await shoot(page, 'mobile-save');
-    // Everything goes to saveFile, nothing to the browser's downloads.
     await save.tap();
     const saves = () => page.evaluate(() => (window as unknown as { __saves: unknown[] }).__saves);
     await expect.poll(saves).toEqual([{ type: 'image/png', size: photo.length, name: '图表.png', mime: 'image/png' }]);

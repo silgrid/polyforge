@@ -58,7 +58,6 @@ test('the at-work line cuts a long tool name and the thread does not slide sidew
   const line = working(page);
   await expect(line).toContainText(`正在写 ${toolName} 参数`);
   await expectCut(page, name => info.outputPath(`writing-${name}.png`));
-  // Cut the same way, its time beside it whole.
   const description = '把整个安卓应用从干净目录重新打一遍并核对所有签名与渠道包';
   await emit(request, 'seed-pi', { type: 'tool_execution_start', toolCallId: 'call-1', toolName: 'Bash', toolKey: key(721),
     args: { command: './build-android.sh --release --all-channels', description }, startedAt: Date.now() - 125_000 });

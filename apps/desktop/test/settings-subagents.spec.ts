@@ -86,7 +86,6 @@ test('Pi\'s 子代理 section: 启用子代理, 子代理数量 within its bound
   await expect(section(page).getByRole('button', { name: /^说明/ })).toHaveCount(0);
   await expect(section(page).locator('[data-effective]')).toHaveCount(0);
 
-  // Outside 1–32 or not a whole number says why and sends nothing.
   for (const value of ['0', '33', '2.5', 'abc']) {
     await limit.fill(value);
     await limit.press('Enter');
@@ -114,10 +113,8 @@ test('Pi\'s 子代理 section: 启用子代理, 子代理数量 within its bound
   await model.selectOption('default');
   await expect(section(page)).toContainText('主机默认回退链未配置，子代理沿用父会话的模型。');
   await expect(section(page).locator('[data-effective="fallback"]')).toBeVisible();
-  // Where the chain's models are set.
   await expect(section(page).getByRole('button', { name: '去主机默认回退链 ›', exact: true })).toBeVisible();
 
-  // A host refusal says why and keeps the saved value.
   refuse = '无法保存主机的子代理设置。';
   await model.selectOption('parent');
   await expect(section(page).getByText(refuse)).toBeVisible();
@@ -218,7 +215,6 @@ test('an outdated app or image: the host\'s reason shows and the settings are re
   await page.route('**/api/settings/subagents', route => route.fulfill({ json: {
     issue: '当前主机版本不支持修改子代理设置，请先升级主机。', ...snapshot({ enabled: true, limit: 20, model: 'parent' }) } }));
   await openHarness(page);
-  // The reason shows once, atop the tab.
   await expect(section(page).getByRole('note')).toHaveText('当前主机版本不支持修改子代理设置，请先升级主机。');
   await expect(section(page).getByRole('switch', { name: '启用', exact: true })).toBeDisabled();
   await expect(section(page).getByRole('combobox', { name: '模型', exact: true })).toBeDisabled();
@@ -238,6 +234,5 @@ test('openSettings(\'models\', { harness, section: \'subagents\' }) shows that H
   await expect(section(page).getByRole('textbox', { name: '同时跑几个', exact: true })).toHaveValue('4');
   await expect(section(page).getByRole('switch', { name: '启用', exact: true })).not.toBeChecked();
   expect(gets).toBe(1);
-  // No first-level row of its own.
   await expect(settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '子代理', exact: true })).toHaveCount(0);
 });

@@ -94,7 +94,6 @@ test.describe('in the page, a phone browser', () => {
     await level(page, '设置', undefined, '关闭设置');
     await expect(nav(page).getByRole('button', { name: '终端', exact: true })).toBeFocused();
 
-    // A page of an untitled group has 设置 alone as its path.
     await go(page, 'Harness');
     await level(page, 'Harness', '设置', '返回设置列表');
     await page.keyboard.press('Escape');
@@ -102,7 +101,6 @@ test.describe('in the page, a phone browser', () => {
     await page.keyboard.press('Escape');
     await expect(settings(page)).toHaveCount(0);
 
-    // A phone opens on the list again, not on the page shown last.
     await open(page);
     await level(page, '设置', undefined, '关闭设置');
     await head(page).getByRole('button', { name: '关闭设置', exact: true }).click();
@@ -242,7 +240,6 @@ test.describe('in the page, a phone browser', () => {
     await expect(types).toContainText('在电脑上编辑自定义类型。');
     await expect(types.getByRole('button', { name: '新建类型' })).toHaveCount(0);
     await expect(types.getByRole('button', { name: '编辑', exact: true })).toHaveCount(0);
-    // 子代理 has no page of its own: it is in each Harness.
     await head(page).getByRole('button', { name: '返回 Harness', exact: true }).click();
     await head(page).getByRole('button', { name: '返回设置列表', exact: true }).click();
     await expect(nav(page).getByRole('button', { name: '子代理', exact: true })).toHaveCount(0);
@@ -452,7 +449,6 @@ test.describe('opened at a place, the phone app', () => {
     await level(page, '使用偏好', '设置 › 界面', '返回设置列表');
     await expect(settings(page).getByText('请在电脑或平板上操作。', { exact: true })).toBeVisible();
     await expect(settings(page).getByRole('button', { name: '管理连接', exact: true })).toHaveCount(0);
-    // Not a word about the page a phone lists in its place.
     await openAt(page, { page: 'projects' }, { settings: { cells: [], canAddCells: true, canWriteCells: true,
       issues: { engine: '主机的 pf 引擎没有运行。' } } });
     await level(page, '项目', '设置 › AIHub', '返回设置列表');

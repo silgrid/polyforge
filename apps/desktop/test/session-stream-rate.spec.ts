@@ -89,7 +89,6 @@ test('a streaming reply shows its tokens and rate beside the model, keeps its ra
   await page.clock.runFor(300);
   await expect(tps(page)).toHaveText(shown(101, (back + 300 - (at + 300)) / 1000));
 
-  // The answer takes the streaming row's place, and the head keeps only the harness.
   await release(page.request, 'seed-pi');
   await expect(streamingRow(page)).toHaveCount(0);
   await expect(thread(page).getByText('流式回答完成', { exact: true })).toBeVisible();
@@ -156,7 +155,6 @@ test('thinking, then text, then a call\'s arguments: each counts, the rate shows
   await expect(rate(page)).toContainText('200');
   await page.clock.runFor(600);
   await expect(tps(page)).toHaveText(shown(100, 0.6));
-  // Added to the thinking, the same start.
   await update(request, 'seed-pi', { type: 'thinking_end', contentIndex: 0 });
   await update(request, 'seed-pi', { type: 'text_delta', contentIndex: 1, delta: '流式' });
   await expect(rate(page)).toContainText('202');

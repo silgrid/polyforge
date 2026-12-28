@@ -56,7 +56,6 @@ test.beforeEach(async ({ page }) => {
 
 test('a file row and the open file download the file as it is on the host; a refusal says why', async ({ page }) => {
   await openPanel(page);
-  // The row's button shows under the pointer (and on keyboard focus); folders have none.
   await row(page, '迁移').click();
   await row(page, packageName).hover();
   await expect(downloadButton(page, packageName)).toBeVisible();
@@ -73,7 +72,6 @@ test('a file row and the open file download the file as it is on the host; a ref
   expect(fromView).toEqual({ name: packageName, sha: sha(packageBytes), failure: null });
   await shoot(page, '02-file-view-download-1440');
 
-  // Gone from the host after the listing.
   await explorer(page).getByRole('tab', { name: 'work' }).click();
   rmSync(join(host.work, 'notes.txt'));
   let started = false;
@@ -158,7 +156,6 @@ test.describe('phone 390', () => {
     await row(page, packageName).tap();
     const view = explorer(page).locator('.file-view');
     await expect(view).toContainText('二进制文件');
-    // A phone's file has its 下载 under ⋯.
     await view.locator('summary[aria-label="更多操作"]').tap();
     await expect(view.getByRole('menuitem', { name: '下载', exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);

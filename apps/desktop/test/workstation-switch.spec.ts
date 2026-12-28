@@ -108,7 +108,6 @@ test('the host menu lists the hosts, opens one, says when it is offline and asks
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.screenshot({ path: info.outputPath('host-menu-dark.png') });
   await page.emulateMedia({ colorScheme: 'light' });
-  // The keyboard reopens it and picks a host.
   await page.keyboard.press('Escape');
   await expect(options(page)).toBeHidden();
   await expect(summary(page)).toBeFocused();
@@ -327,7 +326,6 @@ test('此主机 edits the shown host in place; the host menu\'s 「管理…」 
   await detail.getByRole('button', { name: '打开主机' }).click();
   await expect.poll(() => named(page, 'open')).toEqual([[lab.id]]);
 
-  // A taken name is refused in red and saves nothing.
   const name = detail.getByLabel('名称', { exact: true });
   await expect(name).toHaveValue('实验室');
   await name.fill('办公室 Linux');
@@ -536,7 +534,6 @@ test('a narrow window keeps the menu on screen and the protocol beside the addre
     expect(address!.width).toBeGreaterThanOrEqual(140);
     expect(address!.x + address!.width).toBeLessThanOrEqual(width);
   }
-  // The dialog body never scrolls sideways.
   expect(await add.locator('.desktop-dialog-body').evaluate(body => body.scrollWidth <= body.clientWidth)).toBe(true);
 });
 

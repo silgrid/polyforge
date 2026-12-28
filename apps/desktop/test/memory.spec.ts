@@ -121,7 +121,6 @@ test('authenticated memory columns, labels, search and pagination leave split dr
   expect(list!.x + list!.width).toBeLessThan(detail!.x);
   expect(list!.y - detail!.y).toBe(46);
   await page.screenshot({ path: testInfo.outputPath('client-memory-columns-1440x980.png') });
-  // The draft text is untouched.
   await insert(page).click();
   await expect(insert(page)).toHaveText('取消引用');
   await expect(memoryDetail(page).getByRole('status')).toHaveText('已引用到「Claude 历史」。');

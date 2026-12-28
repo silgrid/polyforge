@@ -74,7 +74,6 @@ test('主机设置 closes on × or Esc while it signs in: the sign-in is aborted
 
 test('a sign-in dropped after the host accepted it, settling late, leaves the password typed into a new 主机设置 alone', async ({ page }) => {
   await page.goto('/');
-  // The login goes through, but the read of the page's UI state after it is held.
   const gate = Promise.withResolvers<void>();
   const seen = Promise.withResolvers<void>();
   let held = false;

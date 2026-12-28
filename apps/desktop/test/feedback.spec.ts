@@ -197,7 +197,6 @@ test('a secret-shaped item is refused with its place named; an error card offers
   await dialog.getByLabel('发生了什么').fill('读不到');
   await dialog.getByRole('button', { name: '到 GitHub 提交', exact: true }).click();
   await expect(dialog.getByRole('alert')).toContainText('有一项内容像是密钥或令牌，没有生成链接：items.error');
-  // The dialog keeps its state: the item can be removed and the link made again.
   world.issueRefusal = undefined;
   await dialog.getByRole('button', { name: '删除 报错信息', exact: true }).click();
   await submitToGitHub(page);
@@ -254,7 +253,6 @@ test('总结 sends the fixed question beside the draft and fills the dialog with
   await expect(dialog.getByRole('checkbox', { name: '附上聊天内容' })).toHaveCount(0);
   await expect(composer).toHaveValue('没写完的草稿');
   await expect(pending).toContainText('note.txt');
-  // No draft and no attachment goes with it.
   await expect.poll(async () => {
     const messages = await sessionMessages(page);
     const sent = messages.findLast(message => message.role === 'user');
@@ -276,7 +274,6 @@ test('总结 sends the fixed question beside the draft and fills the dialog with
 test('a summary overwrites no words, and none found leaves the box empty', async ({ page }) => {
   test.setTimeout(90_000);
   await openSession(page);
-  // Words typed while waiting stay.
   let dialog = await askSummary(page);
   await expect(dialog.getByText('正在总结…', { exact: true })).toBeVisible();
   await dialog.getByLabel('发生了什么').fill('我先写的问题');
@@ -321,7 +318,6 @@ test('a summary that does not come leaves the box to the user', async ({ page })
   const emit = (event: unknown) => page.request.post(`${host.origin}/__fixture/emit`, { data: { id: 'seed-pi', event } });
   const reply = (text: string) => ({ role: 'assistant', content: [{ type: 'text', text }] });
 
-  // The failed box can still be written in and submitted.
   await freshSession(page, { reject: true });
   let dialog = await askSummary(page);
   await failed(dialog);

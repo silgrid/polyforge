@@ -143,7 +143,6 @@ test('on a phone the send queue stays in view above the composer, rows inside th
   const box = (await queue.boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(width);
-  // Only the rows scroll: the composer and its buttons stay on the screen.
   expect(box.height).toBeLessThanOrEqual(page.viewportSize()!.height * 0.25 + 60);
   await expect(composer).toBeInViewport();
   await expect(page.getByRole('button', { name: '排队', exact: true })).toBeInViewport();

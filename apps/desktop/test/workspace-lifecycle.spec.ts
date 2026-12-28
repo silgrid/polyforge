@@ -81,7 +81,6 @@ test('workspaces register an existing host path and only deregister its real pat
   await expect(remove).toHaveCount(0);
   await expect(group(page, path)).toHaveCount(0);
   await expect(workspaceList(page).getByRole('button', { name: /未登记的映射/ })).toHaveCount(0);
-  // 设置's own 「＋」 is a page: the folders down to it, then the one shown.
   await workspaceList(page).getByRole('button', { name: '添加工作空间', exact: true }).click();
   await expect(page.getByRole('dialog', { name: '添加工作空间' })).toHaveCount(0);
   await detail(page).getByRole('navigation', { name: '路径' }).getByRole('button', { name: '/', exact: true }).click();
@@ -116,7 +115,6 @@ test('停用 hides a workspace and its sessions from the sidebar and the pickers
   await expect.poll(() => patches).toEqual([{ path: '/fixture/work', disabled: true }]);
   await expect(workspaceList(page).getByRole('button', { name: /^alpha/ })).toBeVisible();
   await expect(workspaceList(page).getByRole('button', { name: /^beta/ })).toBeVisible();
-  // The menu keeps it, greyed.
   await expect(workspaceList(page).getByRole('button', { name: /^work/ })).toHaveAttribute('title', '已停用');
   await expect(detail(page).getByRole('heading', { level: 2 })).toHaveText('work已停用');
   // One place turns it on again: the switch, not a button in the list.
@@ -127,7 +125,6 @@ test('停用 hides a workspace and its sessions from the sidebar and the pickers
   await expect(rail(page).getByRole('button', { name: /Pi 历史/ })).toHaveCount(0);
   await expect(rail(page).getByRole('region', { name: '未初始化目录' })).toHaveCount(0);
   await expect(group(page, '/fixture/alpha')).toBeVisible();
-  // The data pages' workspace picker leaves it out too.
   await rail(page).getByRole('button', { name: '记忆', exact: true }).click();
   expect(Object.keys(await scopeChoices(page))).toEqual(['alpha', 'beta']);
 
@@ -165,7 +162,6 @@ test('a workspace\'s 项目: one no workspace has is put in, one is taken out, a
   await expect(detail(page).getByText('还没有项目', { exact: true })).toBeVisible();
   const take = detail(page).getByRole('combobox', { name: '放一个项目进来', exact: true });
   const mine = detail(page).getByRole('list', { name: '项目列表', exact: true }).getByRole('listitem');
-  // polyforge is work's: only the free one is offered.
   await expect(take.locator('option')).toHaveText(['放一个项目进来', 'sandbox（default）']);
   await take.selectOption({ label: 'sandbox（default）' });
   await expect(mine).toHaveText(['sandboxdefault']);
@@ -208,7 +204,6 @@ test('deregistering a workspace keeps its sessions read-only under 已注销的�
   await expect(workspaceList(page).getByRole('button', { name: /^work/ })).toHaveCount(0);
   await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
 
-  // The sessions stay, read only, under 已注销的工作空间.
   const gone = rail(page).getByRole('region', { name: '已注销的工作空间' });
   await expect(group(page, '/fixture/work')).toHaveCount(0);
   await gone.getByRole('button', { name: /^work/ }).click();

@@ -51,7 +51,6 @@ test('at 1280px the Harness, model and Effort pickers are text without a chevron
   const click = (chip: Locator) => chip.click();
   await checkPicker(page, '选择模型', desktop, click);
   await checkPicker(page, '选择 Effort', desktop, click);
-  // 权限档 keeps its shield, but has no chevron either.
   await expect(page.locator('.session-composer-bar .session-permission svg')).toHaveCount(1);
   await openNewSession(page);
   await checkPicker(page, '选择 Harness', desktop, click);

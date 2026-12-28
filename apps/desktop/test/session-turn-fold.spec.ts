@@ -62,7 +62,6 @@ test('a finished turn folds its process under one line that the pointer and the 
   await routeHistory(page, () => finished);
   await openPi(page);
   await expect(message(page, '三项通过')).toBeVisible();
-  // The turn that only answers has no process, so no fold.
   await expect(fold(page)).toHaveCount(1);
   const toggle = fold(page);
   await expect(toggle).toHaveAccessibleName(/^过程详情：\s*1 条消息 · 2 次工具调用 · 耗时 14 秒$/);
@@ -114,7 +113,6 @@ test('the turn in progress stays flat and folds once its answer is read back; a 
   await promptRows(request, ['u3']);
   await page.getByLabel('消息', { exact: true }).fill('检查配置');
   await page.getByRole('button', { name: '发送', exact: true }).click();
-  // The state is the sent message's, under it.
   await expect(message(page, '检查配置').getByRole('status')).toHaveText('正在发送…');
   await page.waitForTimeout(300);
   await expect(earlier).toHaveAttribute('aria-expanded', 'false');
@@ -193,7 +191,6 @@ test('a timer waits in the 后台 list with its next time', async ({ page, reque
   await expect(row.locator('.session-running-time')).toHaveText(new RegExp(`^下次 (?:\\d{4}-)?${at}$`));
   await expect(row.locator('.session-running-state')).toHaveCSS('animation-name', 'none');
   await expect(list.getByRole('listitem').first().locator('.session-running-state')).not.toHaveCSS('animation-name', 'none');
-  // It has no detail to open.
   await expect(row.getByRole('button')).toBeDisabled();
 
   await report({ ...timer, status: 'completed' });
@@ -230,7 +227,6 @@ test('the 后台 button lists the running sub-agents with their time and opens t
   await expect(page.getByRole('list', { name: '运行中的子 Agent 和任务' })).toHaveCount(0);
   await expect(page.locator('.session-notices .session-running')).toHaveCount(0);
 
-  // The popover opens over the button with the list as it was.
   await toggle.click();
   const list = page.getByRole('list', { name: '运行中的子 Agent 和任务' });
   const items = list.getByRole('button');
@@ -243,7 +239,6 @@ test('the 后台 button lists the running sub-agents with their time and opens t
   await expect(time).toHaveText(/^\d+ 秒$/);
   const first = await time.textContent();
   await expect(time).not.toHaveText(first!, { timeout: 3_000 });
-  // The keyboard opens it again.
   await page.mouse.click(5, 5);
   await expect(list).toHaveCount(0);
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
@@ -257,14 +252,12 @@ test('the 后台 button lists the running sub-agents with their time and opens t
   await page.keyboard.press(' ');
   await expect(items).toHaveCount(2);
 
-  // A row opens its card and closes the popover.
   await items.nth(1).click();
   await expect(list).toHaveCount(0);
   const card = thread(page).locator(`details[data-tool-key="${key(22)}"]`);
   await expect(card).toHaveAttribute('open', '');
   await expect(card.locator('summary')).toBeFocused();
 
-  // Open, it follows the runs as they end and start.
   await toggle.click();
   expect((await emit(request, { type: 'subagent_update', ...identity(1), agent: { ...running, status: 'completed', result: '第 1 部分无误。' } })).ok()).toBe(true);
   await expect(items).toHaveCount(1);

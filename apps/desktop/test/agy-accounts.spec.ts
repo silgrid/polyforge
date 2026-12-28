@@ -4,8 +4,6 @@ import type { Page } from '@playwright/test';
 import { agyUsed, expectApart, expectInUse, link, main, openAccounts, serveAccounts, work } from './claude-accounts-fixture.ts';
 import { expectFits, meter } from './harness-quota-fixture.ts';
 
-// 授权状态 with several accounts and no gateway, on Antigravity; Claude Code's own rows are claude-accounts.spec.ts.
-
 const switched = '正在跑的这一轮用原来的账号跑完，各会话从下一条消息起用新账号。换的时候，会话开着的开发服务器会停掉。';
 const serve = (page: Page, options: Parameters<typeof serveAccounts>[1] = {}) => serveAccounts(page, { harness: 'antigravity', ...options });
 const open = (page: Page) => openAccounts(page, false, 'antigravity');

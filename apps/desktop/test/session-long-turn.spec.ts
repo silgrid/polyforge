@@ -56,7 +56,6 @@ test('a turn of 30 calls ends as one fold over its answer, in place and once, wi
     history.push([`s${n}`, quiet],
       [`t${n}`, { type: 'tool', toolKey: toolKey(n), toolName: 'read', args: { path: `item-${n}.md` }, ended: true, isError: false, output: 'ok' }]);
   }
-  // While the turn runs, each call's thinking and its call are one block.
   const blocks = thread(page).locator('.session-call');
   await expect(blocks).toHaveCount(calls);
   await expect(blocks.first().locator('.session-thinking')).toHaveCount(1);
@@ -150,7 +149,6 @@ for (const shown of [true, false]) {
       } else await expect(working).toHaveText('正在处理', wait);
     };
 
-    // The tag is closed, then the text comes.
     await start();
     await write('\n<thin', 'king>\n先看', '清单。</thi');
     await thinks('先看清单。');

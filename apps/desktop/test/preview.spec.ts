@@ -115,7 +115,6 @@ async function openPhonePorts(page: Page, count?: number) {
   if (count) {
     const ports = foot.getByRole('button', { name: '端口', exact: true });
     await expect(ports).toHaveAccessibleDescription(`${count} 个在监听`);
-    // On the icon's corner, not floating above it in the taller button.
     const icon = (await ports.locator('.shell-icon').boundingBox())!;
     const badge = (await ports.locator('.shell-preview-count').boundingBox())!;
     expect(badge.x + badge.width / 2).toBeGreaterThan(icon.x + icon.width / 2);
@@ -197,14 +196,12 @@ test('「端口 N」 lists the ports with command, folder and who started them; 
   const tab = pane(page).getByRole('tab', { name: 'dev server 5173' });
   await expect(tab).toHaveAttribute('aria-selected', 'true');
   await expect(webTab(page, 5173).getByLabel('网页地址')).toHaveValue('/preview/5173/');
-  // The frame is the preview origin's frame page, not the host page's origin.
   expect(new URL((await webTab(page, 5173).locator('iframe').getAttribute('src'))!).origin).toBe(preview);
   const frame = devPage(page, 5173);
   await expect(frame.getByRole('heading')).toHaveText('fixture preview /preview/5173/');
   await shoot(page, 'web-tab');
   outOfReach(await reach(devFrame(page, 5173)));
 
-  // The address takes another page on the same port only.
   const address = webTab(page, 5173).getByLabel('网页地址');
   await address.fill('/preview/5173/docs/');
   await address.press('Enter');
@@ -223,7 +220,6 @@ test('「端口 N」 lists the ports with command, folder and who started them; 
   }
   await expect(frame.getByRole('heading')).toHaveText('fixture preview /preview/5173/docs/');
 
-  // Beside it a session tab hides the page without unloading it.
   const loaded = await devFrame(page, 5173).evaluate(() => { (window as unknown as { mark: number }).mark = 7; return performance.timeOrigin; });
   await rail(page).getByRole('button', { name: /^Pi 历史/ }).click();
   await expect(webTab(page, 5173)).toBeHidden();
@@ -300,7 +296,6 @@ test('a 网页 tab that comes back after its server restarts shows the page the 
   await frame.locator('body').evaluate(() => location.assign('/preview/5173/about/'));
   await expect(frame.getByRole('heading')).toHaveText('fixture preview /preview/5173/about/');
   await expect(webTab(page, 5173).getByLabel('网页地址')).toHaveValue('/preview/5173/about/');
-  // The server goes away and comes back: the tab returns to the page the user was on.
   await reset(request, ports, [5173]);
   await webTab(page, 5173).getByRole('button', { name: '刷新' }).click();
   await expect(webTab(page, 5173).getByRole('heading', { name: '连不上端口 5173 上的服务' })).toBeVisible();
@@ -348,7 +343,6 @@ test.describe('in the Mac app (a page with the app\'s bridges)', () => {
     const seen = await reach(devFrame(page, 5173));
     outOfReach(seen);
     expect(seen.top).toEqual(['blocked', 'blocked']);
-    // The frame page too is of another origin than the host page.
     const framePage = page.frames().find(each => each.parentFrame() === page.mainFrame())!;
     expect(await framePage.evaluate(() => { try { return typeof (window.top as unknown as Record<string, unknown>).polyforgeClient; } catch { return 'blocked'; } })).toBe('blocked');
     await rail(page).getByRole('button', { name: /^Pi 历史/ }).click();
@@ -478,7 +472,6 @@ test('a reply\'s static page opens a 网页 tab; the same report goes back to it
   await expect(webTabs(page).first()).toHaveAttribute('aria-selected', 'true');
   expect(reads('/files/work/report/')).toBe(2);
 
-  // Another page of the same report moves that tab there; the page's own links move it too.
   await backToSession(page);
   await link(page, '第二页').click();
   await expect(frame.getByRole('heading')).toHaveText('报告第二页', slow);
@@ -502,7 +495,6 @@ test('a failed port list read keeps an open 网页 tab', async ({ page, request 
   await expect(webTabs(page)).toHaveText(['测试报告'], slow);
   const before = asked;
   await page.route('**/api/preview/ports', route => route.abort());
-  // Opening the popover reads the list again.
   const popover = await openPorts(page, 2);
   await expect(popover.getByRole('alert')).toBeVisible(slow);
   await expect(heading).toHaveText('测试报告 第 1 版');
@@ -604,7 +596,6 @@ test('网页 tabs change places without loading their pages again', async ({ pag
   await page.waitForTimeout(500);
   expect(counts()).toEqual(before);
 
-  // Another pane loads the page the tab is on.
   await pane(page).locator('summary[aria-label="窗格布局"]').click();
   await pane(page).getByRole('button', { name: '左右分屏', exact: true }).click();
   const [left, right] = [page.locator('.conversation-pane').first(), page.locator('.conversation-pane').last()];
@@ -713,7 +704,6 @@ test('a click on a static page picture zooms it, one kept in a file or in the pa
   await expect.poll(() => frame.locator('html').evaluate(html => html.scrollTop), slow).toBeGreaterThan(100);
   await frame.getByRole('img', { name: '内嵌图' }).click();
   await zoomsAndCloses(page, reportBase);
-  // The tab is where it was, its page not loaded again.
   await expect(tabOf(page, reportBase).getByLabel('网页地址')).toHaveValue('/files/work/report/');
   await expect(webTabs(page)).toHaveText(['截图报告']);
   expect(reads('/files/work/report/')).toBe(1);

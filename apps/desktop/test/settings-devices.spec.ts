@@ -232,7 +232,6 @@ test('two ways in (the Android app; any phone browser with the Tailscale app, fo
   await expect(panel(page)).toContainText('安卓 App：点「扫码添加主机」扫左侧二维码。');
   await expect(panel(page)).toContainText('其他手机：连上 Tailscale 后用相机扫码登录。');
   await expect(panel(page).getByRole('note')).toHaveCount(0);
-  // Named for the link it copies: 对外访问 has another link to copy.
   await panel(page).getByRole('button', { name: '复制配对链接' }).click();
   await expect(panel(page).getByRole('status')).toHaveText('已复制配对链接：5 分钟内在手机主屏幕 App 里粘贴。');
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(devices.urls[0]);

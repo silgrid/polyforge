@@ -131,10 +131,8 @@ test('completed messages do not re-render while a reply streams into a long sess
   await resetCounts(page);
   await stream(page, request, 40);
   const counts = await readCounts(page);
-  // Each chunk renders the streaming row; no finished message renders again.
   expect(counts.streaming).toBeGreaterThanOrEqual(40);
   expect(counts.completed).toBe(0);
-  // The thread follows the growing reply at its bottom; scrolled up, it stays where the reader is.
   const gap = () => thread(page).evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight);
   expect(await gap()).toBeLessThan(2);
   const top = await scrollThread(page, -600);
@@ -153,7 +151,6 @@ test('completed messages do not re-render while a reply streams into a long sess
   }
   await expect(thread(page).locator('details.session-tool').last()).toContainText('第三行');
   expect((await readCounts(page)).completed).toBe(0);
-  // The streamed Markdown still renders, and the turn ends with its answer in place of the streaming row.
   await expect(streamingRow(page).locator('li')).toHaveCount(5);
   await release(request);
   await expect(streamingRow(page)).toHaveCount(0);

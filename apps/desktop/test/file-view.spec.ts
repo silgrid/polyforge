@@ -168,7 +168,6 @@ test('images show from a data: URL; an SVG shows inline as the session\'s SVG fe
   await expect(code(page).locator('.token.tag').first()).toBeVisible();
   await expect(view(page).getByRole('img')).toHaveCount(0);
 
-  // No SVG document: it stays source, under the reason.
   await open(page, 'broken.svg');
   await expect(view(page).locator('.file-view-note')).toHaveText('SVG 无法解析，显示源码。');
   await expect(code(page)).toHaveText(samples['broken.svg']);

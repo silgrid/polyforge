@@ -73,7 +73,6 @@ for (const split of [false, true]) test.describe(`1280px ${split ? 'two columns'
     const input = editor(page, 'long.ts');
     const body = view(page).locator('.file-view-body');
     await input.focus();
-    // Focused on its last line, a field wider than the view still starts right of the numbers.
     let edges = await gutterEdges(view(page), 1);
     expect(edges.text).toBeGreaterThanOrEqual(edges.gutter);
     expect(edges.caret).toBeGreaterThanOrEqual(edges.gutter);
@@ -82,7 +81,6 @@ for (const split of [false, true]) test.describe(`1280px ${split ? 'two columns'
     await page.keyboard.press('End');
     await page.keyboard.type(';');
     await expect.poll(() => body.evaluate(element => [element.scrollTop > 0, element.scrollLeft > 0])).toEqual([true, true]);
-    // The caret's line is on screen.
     await expect(view(page).locator('.file-code-gutter')).toBeInViewport();
     const caret = await input.evaluate((element: HTMLTextAreaElement) => {
       const box = element.getBoundingClientRect();
@@ -95,7 +93,6 @@ for (const split of [false, true]) test.describe(`1280px ${split ? 'two columns'
     expect(caret.top).toBeGreaterThanOrEqual(visible.top);
     expect(caret.bottom).toBeLessThanOrEqual(visible.bottom);
     expect(await input.evaluate(element => [element.scrollTop, element.scrollLeft])).toEqual([0, 0]);
-    // Scrolled sideways, the long line passes under the numbers.
     edges = await gutterEdges(view(page), 201);
     expect(edges.onTop).toBe('gutter');
     expect(edges.rows).toBe(202);

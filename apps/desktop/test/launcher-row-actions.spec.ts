@@ -36,7 +36,6 @@ test('row menu 重新钉证书 asks for the unknown host key, binds the saved id
   const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByLabel('服务器地址')).toHaveValue('203.0.113.10');
-  // A saved host's wizard adds no other host.
   await expect(dialog.getByRole('tablist')).toHaveCount(0);
   await dialog.getByRole('button', { name: '登录服务器', exact: true }).click();
   await expect(dialog.getByText('首次连接 203.0.113.10:22')).toBeVisible();
@@ -172,7 +171,6 @@ test('an https-required row edit verifies a self-signed certificate before retry
   await row.getByRole('button', { name: '编辑地址' }).click();
   const edit = page.getByRole('dialog', { name: '编辑名称/地址' });
   const address = edit.getByLabel('主机地址');
-  // A TLS refusal without a captured certificate stays an ordinary alert.
   await address.fill('https://tls-plain.example:8443');
   await edit.getByRole('button', { name: '保存' }).click();
   await expect(edit.getByRole('alert')).toHaveText('无法验证 tls-plain.example:8443 的 HTTPS 证书。');
@@ -191,7 +189,6 @@ test('an https-required row edit verifies a self-signed certificate before retry
     'openssl x509 -in ~/.local/state/polyforge/station/host/tls/server.crt -noout -fingerprint -sha256');
   await expect(edit.getByRole('button', { name: '保存' })).toBeDisabled();
   await expect(edit.getByText('请先勾选已核对指纹一致。')).toBeVisible();
-  // Changing the address drops the captured certificate and its check.
   await address.fill('https://other.example:8443');
   await expect(edit.locator('.row-edit-cert')).toBeHidden();
   await expect(edit.getByRole('button', { name: '保存' })).toBeEnabled();
@@ -246,7 +243,6 @@ test('the local interrupted record resumes or cleans with immediate busy feedbac
   await row.getByRole('button', { name: '清理记录' }).click();
   await expect.poll(() => launcherCalls(page)).toContainEqual(['local', 'clean']);
   await expect(page.getByText('已清理中断记录。')).toBeVisible();
-  // A long line wraps, and the log scrolls under the mouse.
   await emitLocalOp(page, {
     kind: 'install', startedAt: '2026-12-16T00:00:00.000Z', step: 'verify', done: 'failed', code: 'hostop-verify-timeout',
     log: Array.from({ length: 40 }, (_, i) => `line ${i} /Users/fixture/.local/state/polyforge/station/${'x'.repeat(90)}`).join('\n'),
@@ -308,11 +304,9 @@ test('an install that did not finish says why on 本机\'s row and offers only �
     await expect.poll(async () => (await launcherCalls(page)).length, { timeout: 20_000 }).toBe(index + 2);
     await expect(button).toBeEnabled();
   }
-  // A retry that failed before it began has its own sentence, with one full stop.
   const interrupted = { id: 'op-2', kind: 'install', step: 'host-files', startedAt: '2026-12-24T08:00:00.000Z', resumable: false, code: '没有可安装的本机主机版本。' };
   await emitLocalOp(page, { kind: 'install', startedAt: interrupted.startedAt, interrupted });
   await expect(row.locator('#local-op-line')).toHaveText('原因：没有可安装的本机主机版本。');
-  // The running reinstall's progress replaces the old mark.
   await emitLocalOp(page, { kind: 'install', startedAt: new Date().toISOString(), version: '0.3.0-rc.6' });
   await expect(button).toBeDisabled();
   await expect(row.locator('.badge')).toHaveCount(0);
@@ -336,7 +330,6 @@ test('a press held anywhere on a row opens it, this Mac\'s and a saved host\'s a
     const name = (await row.locator('.host').boundingBox())!, hint = (await row.locator('.host-hint').boundingBox())!, whole = (await row.boundingBox())!;
     await press(name.x + 6, name.y + name.height / 2);
     await press(hint.x + 6, hint.y + hint.height / 2);
-    // The edge beside the 「⋯」 button still belongs to the row.
     await press(whole.x + whole.width - 4, whole.y + whole.height / 2);
   }
 });
@@ -382,7 +375,6 @@ test('the main SSH entry presses down, goes busy at once, shows slow text, block
   await expect(page.locator('#action-feedback')).toBeHidden();
   await expect.poll(() => page.evaluate(() => Reflect.get(window, '__wizardOpens'))).toBe(1);
   expect(await page.evaluate(() => Reflect.get(window, '__wizardTriggerBusy'))).toBe('true');
-  // One action disables every button that carries an action key.
   const rowButton = page.locator('#hosts button.host');
   const actionButtons = page.locator('button[data-action-key]');
   expect(await actionButtons.count()).toBeGreaterThanOrEqual(2);
@@ -394,7 +386,7 @@ test('the main SSH entry presses down, goes busy at once, shows slow text, block
   expect(await launcherCalls(page)).toEqual([]);
   await expect(page.locator('#status')).toHaveText('服务器拒绝了登录。');
   await expect(rowButton).toBeDisabled();
-  // Dispatched, since a disabled button takes no real click.
+  // Dispatched by hand: a disabled button takes no real click.
   await button.evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles: true })));
   await expect(page.locator('#action-feedback')).toHaveText('处理中…', { timeout: 1000 });
   expect(await page.evaluate(() => Reflect.get(window, '__wizardOpens'))).toBe(1);
@@ -607,7 +599,6 @@ test('the check window gives each state its verdict, mark and action, and the ke
   const near = await open('near');
   const verdict = near.locator('.host-check-verdict');
   const marks = near.locator('.host-check-rows > li');
-  // The window is there at once.
   await expect(verdict).toContainText('正在通过 SSH 连接 root@203.0.113.33');
   await expect(near.locator('[data-status="checking"]')).toHaveCount(5);
   await near.getByRole('button', { name: '取消', exact: true }).click();
@@ -647,7 +638,6 @@ test('the check window gives each state its verdict, mark and action, and the ke
   await expect(near.getByRole('tabpanel')).toHaveText('supervisor tail');
   await page.keyboard.press('Escape');
   await expect(near).toHaveCount(0);
-  // A second check that fails takes the first one's verdict away.
   await answer({ ok: true, status: up });
   await open('near');
   await expect(verdict).toContainText('主机运行正常');
@@ -714,7 +704,6 @@ test('the launcher mounts each dialog once while open and returns focus to its t
     document.querySelector<HTMLButtonElement>(value)!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
   }, selector);
 
-  // A second click while the wizard is open mounts no second container.
   const setup = page.locator('#native-setup');
   await setup.click();
   const wizard = page.getByRole('dialog', { name: '添加远程主机' });
@@ -728,7 +717,6 @@ test('the launcher mounts each dialog once while open and returns focus to its t
   await expect(page.locator('#native-setup-dialog')).toHaveCount(0);
   await expect(setup).toBeFocused();
 
-  // 检查 and 管理（SSH） each repaint their own container.
   const row = page.locator('#hosts li').filter({ hasText: 'box' });
   const check = row.getByRole('button', { name: '检查', exact: true });
   await check.click();

@@ -62,7 +62,6 @@ test.describe(`on a ${screens[0].name}`, () => {
     await expect(asked.getByRole('button')).toHaveText(['复制', '从此处编辑', '新会话']);
     await expect(asked.getByRole('button', { name: '从此处编辑' })).toHaveAttribute('title', '从此处编辑，此会话内创建分支');
     await expect(asked.getByRole('button', { name: '新会话' })).toHaveAttribute('title', '新会话，从此处创建独立副本');
-    // The buttons come before the time, which stays visible.
     expect(await asked.evaluate(group => [...group.children].map(child => child.tagName))).toEqual(['BUTTON', 'BUTTON', 'BUTTON', 'TIME']);
     // The first turn's earlier reply folds into its process; only the last reply of a turn shows its time.
     await expect(prompt(page, '先查一下')).toHaveCount(0);
@@ -71,7 +70,6 @@ test.describe(`on a ${screens[0].name}`, () => {
     await expect(actions(page, '先查一下').locator('time')).toHaveCount(0);
     await expect(actions(page, '查完了').locator('time')).toHaveCount(1);
     const opacity = (text: string) => actions(page, text).getByRole('button', { name: '复制' }).evaluate(button => getComputedStyle(button).opacity);
-    // The actions show on hover or focus; the time always.
     await page.mouse.move(1, 1);
     for (const text of ['第二问', '查完了', '先查一下']) await expect.poll(() => opacity(text)).toBe('0');
     await prompt(page, '第二问').hover();
@@ -82,7 +80,6 @@ test.describe(`on a ${screens[0].name}`, () => {
     await expect.poll(() => opacity('先查一下')).toBe('1');
     await expect(actions(page, '第二问').locator('time')).toBeVisible();
     expect(await actions(page, '第二问').locator('time').evaluate(time => getComputedStyle(time).opacity)).toBe('1');
-    // 11 px at 400.
     expect(await actions(page, '第二问').getByRole('button', { name: '复制' }).evaluate(button => {
       const style = getComputedStyle(button);
       return [style.fontSize, style.fontWeight];
@@ -149,7 +146,6 @@ test('从此处编辑 stages the message in the composer and continues the same 
   const notice = page.getByRole('status').filter({ hasText: '从此处编辑：发送后替换这条消息及之后的对话。' });
   await expect(notice).toBeVisible();
   await expect(prompt(page, '历史提问')).toHaveAttribute('data-editing', 'true');
-  // 取消 under the message (or in the notice) unstages the edit and keeps the text.
   await asked.getByRole('button', { name: '取消' }).click();
   await expect(notice).toHaveCount(0);
   await expect(prompt(page, '历史提问')).not.toHaveAttribute('data-editing', 'true');
@@ -182,7 +178,6 @@ test('a refused edit puts the history back; 改后重发 brings back the draft a
   await actions(page, '历史提问').getByRole('button', { name: '从此处编辑' }).click();
   await composer(page).fill('改过的提问');
   await page.getByRole('button', { name: '发送', exact: true }).click();
-  // The refusal stands under the sent message at the end of the conversation.
   const sent = thread(page).locator('article[data-pending]').filter({ hasText: '改过的提问' });
   await expect(sent.getByRole('alert')).toContainText('请用「新会话」');
   await expect(thread(page).getByText('Pi 历史回答', { exact: true })).toBeVisible();

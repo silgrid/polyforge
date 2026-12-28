@@ -40,7 +40,6 @@ test('Composer model and Effort', async ({ page, request }, info) => {
   const effortButton = page.getByRole('button', { name: '选择 Effort', exact: true });
   const composer = page.getByLabel('消息', { exact: true });
   await composer.fill('保留草稿并配置首轮');
-  // Model and Effort facts live in the chips' titles only.
   await expect(page.getByRole('group', { name: '模型与 Effort', exact: true })).toHaveCount(0);
   await modelButton.click();
   // The connection's name, or Pi's own provider; never the internal key.
@@ -54,7 +53,6 @@ test('Composer model and Effort', async ({ page, request }, info) => {
   await expect(modelButton).toHaveAttribute('title', '选择模型，当前为 Pi Standard');
   await effortButton.click();
   const effort = page.getByRole('option', { name: '极高', exact: true });
-  // minimal reads 最低 here as on every page.
   await expect(page.getByRole('option', { name: '最低', exact: true })).toBeVisible();
   await expect(page.getByRole('option', { name: '低', exact: true })).toBeInViewport({ ratio: 1 });
   await expect(effort).toBeInViewport({ ratio: 1 });

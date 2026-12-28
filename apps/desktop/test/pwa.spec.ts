@@ -83,7 +83,6 @@ test.describe('iPhone Safari at 390', () => {
     await shoot(page, testInfo, 'guide-iphone');
     await guide.getByRole('button', { name: '知道了' }).click();
     await expect(guide).toHaveCount(0);
-    // Only once: a reload shows the page alone.
     await page.reload();
     await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
     await expect(page.getByRole('dialog', { name: '已登录。添加到主屏幕' })).toHaveCount(0);

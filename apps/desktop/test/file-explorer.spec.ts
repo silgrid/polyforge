@@ -47,7 +47,6 @@ test('the selected split owns the tree, its file tabs and draft insertion', asyn
   await expect(explorer(page).getByText('未打开会话', { exact: true })).toBeVisible();
   await openSession(page, 'Claude 历史');
   await composer(page, 'seed-claude').fill('右侧草稿');
-  // The directory's name is the pinned tab, its path the tab's tooltip.
   await expect(tab(page, 'work')).toHaveAttribute('title', '/fixture/work');
   await expect(explorer(page).locator('.file-explorer-row').first()).toHaveText('docs');
   await openFile(page, 'design brief #1.md');
@@ -231,7 +230,6 @@ test('tree rows are 24px without gaps; at most ten file tabs, the least recently
   await expect(rows).toHaveCount(3 + names.length + 1);
   const boxes = await rows.evaluateAll(elements => elements.slice(0, 4).map(element => element.getBoundingClientRect()));
   expect(boxes.map(box => box.height)).toEqual([24, 24, 24, 24]);
-  // Rows touch; a nested one is indented by 14 px.
   expect(boxes[2].top - boxes[1].top).toBe(24);
   expect(boxes[2].left - boxes[1].left).toBe(14);
   await expect(entry(page, 'docs').locator('.file-type-icon')).toHaveAttribute('data-icon', 'folder');
@@ -243,7 +241,6 @@ test('tree rows are 24px without gaps; at most ten file tabs, the least recently
     await expect(fileView(page).locator('.file-view-text')).toHaveText(`内容 many/${name}`);
   }
   await expect(tabs(page).getByRole('tab')).toHaveCount(11);
-  // Viewing the first file again makes the second the least recently viewed.
   await tab(page, 'note-01.txt').click();
   await tab(page, 'work').click();
   await entry(page, 'note-11.txt').click();
@@ -253,7 +250,6 @@ test('tree rows are 24px without gaps; at most ten file tabs, the least recently
   await expect(explorer(page).getByRole('status').filter({ hasText: '已关闭最久未看的 note-02.txt' })).toHaveCount(1);
   await expect(tab(page, 'note-11.txt')).toHaveAttribute('aria-selected', 'true');
 
-  // Delete closes the focused file tab, a middle click any.
   await tab(page, 'note-11.txt').focus();
   await page.keyboard.press('ArrowLeft');
   await expect(tab(page, 'note-10.txt')).toBeFocused();
@@ -269,7 +265,6 @@ test('tree rows are 24px without gaps; at most ten file tabs, the least recently
   await expect(tab(page, 'note-03.txt')).toHaveCount(0);
   await expect(tabs(page).getByRole('tab')).toHaveCount(9);
 
-  // Two open files with one name are told apart by their folder.
   await tab(page, 'work').click();
   await entry(page, 'docs').click();
   await explorer(page).locator('.file-explorer-row[title="docs/upgrade.md"]').click();

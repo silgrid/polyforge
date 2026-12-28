@@ -37,7 +37,6 @@ async function expectTidy(page: Page, sections: readonly (readonly [string, stri
   await expect(shown(page).locator('.pf-set-tip-button')).toHaveCount(0);
   const text = await shown(page).innerText();
   expect(banned.filter(word => text.includes(word))).toEqual([]);
-  // Every control of the page ends on one line: the rows' right edge.
   const ends = await shown(page).locator('.pf-set-row-control').evaluateAll(cells =>
     [...new Set(cells.map(cell => Math.round(cell.getBoundingClientRect().right)))]);
   expect(ends).toHaveLength(1);

@@ -46,7 +46,6 @@ async function macApp(page: Page, refusal?: Record<string, unknown>) {
       return { ok: true };
     } } };
   }, refusal ?? null);
-  // The app shows a host it has signed in.
   await signIn(page);
   // A reload would drop this mark.
   await page.evaluate(() => { (window as unknown as { __loaded: boolean }).__loaded = true; });

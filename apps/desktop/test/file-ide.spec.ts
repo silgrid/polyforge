@@ -180,7 +180,6 @@ test('the divider drags the tree within its bounds; the tree hides and comes bac
 test('a narrow panel keeps one column; the widest panel splits at 1280 and 2560 without squeezing the center', async ({ page }) => {
   await savedPanelWidth(page, 389);
   await openPanel(page);
-  // A saved width wins over the default.
   expect(await width(page, '.shell-panel-slot')).toBe(389);
   // One column at 389 px: opening a file shows it instead of the tree.
   await row(page, 'README.md').click();
@@ -242,12 +241,10 @@ test('the entry opens a file, unfolds the tree to it, shows its tab and marks th
   expect(await openInFiles(page, { sessionId: 'seed-pi', path: 'mixed.log', line: 70 })).toEqual({ ok: true, kind: 'file', path: 'mixed.log' });
   await expect(fileView(page).locator('mark.file-text-line')).toHaveText('第 70 行日志');
   await expect(fileView(page).locator('mark.file-text-line')).toBeInViewport();
-  // A line past the end is said, not marked.
   expect(await openInFiles(page, { sessionId: 'seed-pi', path: 'src/app/util.ts', line: 9 })).toEqual({ ok: true, kind: 'file', path: 'src/app/util.ts' });
   await expect(fileView(page).getByText('第 9 行超出文件范围（共 1 行）。', { exact: true })).toBeVisible();
   await expect(fileView(page).locator('.file-code-line-mark')).toHaveCount(0);
 
-  // A directory unfolds; a missing or outside path changes nothing.
   await row(page, 'docs').click();
   await expect(row(page, 'guide.md')).toHaveCount(0);
   expect(await openInFiles(page, { sessionId: 'seed-pi', path: 'docs' })).toEqual({ ok: true, kind: 'directory', path: 'docs' });

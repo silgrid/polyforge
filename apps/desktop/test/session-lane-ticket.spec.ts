@@ -93,7 +93,6 @@ async function walk(page: Page, size: string, phone: boolean) {
   await expect(detail(page).locator('.work-prep-decision')).toContainText(`${reason}。`);
   await expect(detail(page)).not.toContainText('审查');
   await back();
-  // Any other ticket is as it was.
   await row(page, 714).click();
   await expect(field(page, '工作流')).toHaveText('develop');
   await expect(starts(page)).toHaveText('开跑');

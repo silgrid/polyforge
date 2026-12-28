@@ -84,7 +84,6 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
   // are 32 px pressed over 44, the composer's 停止 36.
   expect((await navButton(page).boundingBox())!.height).toBeGreaterThanOrEqual(32);
   await shot(page, info, '01-home');
-  // Nothing to close and no history: the app goes on, to its host list or the background.
   expect(await pressBack(page)).toBe(false);
 
   await navButton(page).click();
@@ -200,7 +199,6 @@ test('the Android shell walks through work items: list, detail, and back', async
   await expect(detail.getByRole('heading', { name: /验证手机上的工单详情/ })).toBeVisible();
   await fitsWidth(page);
   await shot(page, info, '08-work-item-detail');
-  // Turned sideways the list stands beside the detail.
   const upright = page.viewportSize()!;
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(list).toBeVisible();
@@ -222,7 +220,6 @@ test('the Android shell walks through memory: list, detail, and back', async ({ 
   const list = page.getByRole('region', { name: '记忆列表', exact: true });
   const detail = page.getByRole('region', { name: '记忆详情', exact: true });
   await expect(list.getByRole('button')).toHaveCount(3);
-  // Before a pick the list shows alone.
   await expect(detail).toBeHidden();
   await expect(page.locator('.memory-filters')).toBeVisible();
   await fitsWidth(page);
@@ -305,7 +302,6 @@ test('in the Android shell 设置 opens: the drawer\'s on its list, 设置 Polyf
   expect(await toasts()).toEqual([]);
 });
 
-// At 360 px too the tools must fit; files and the terminal open over the whole width.
 test('the Android shell\'s top bar holds five 36 px tools, the theme menu last; files and the terminal open full width and back closes them',
   async ({ page }, info) => {
     await routeFiles(page);
@@ -325,7 +321,6 @@ test('the Android shell\'s top bar holds five 36 px tools, the theme menu last; 
       expect(box.x + box.width, String(button)).toBeLessThanOrEqual(width);
       boxes.push(box);
     }
-    // Touching, never overlapping: one target ends where the next begins.
     for (let at = 1; at < boxes.length; at++) expect(Math.abs(boxes[at].x - (boxes[at - 1].x + boxes[at - 1].width)), `${at}`).toBeLessThanOrEqual(0.5);
     await fitsWidth(page);
 
@@ -376,7 +371,6 @@ test('the Android app switches hosts from the top bar: its saved hosts, a failur
     const menu = page.getByRole('banner').locator('.shell-station-menu');
     const summary = menu.locator('summary');
     await expect(summary).toBeVisible();
-    // At the top bar's left, beside the drawer button; the four tools still fit.
     expect((await summary.boundingBox())!.x).toBeLessThan((await tool(page, '运行态').boundingBox())!.x);
     await expect(page.getByRole('group', { name: '工作区工具' }).getByRole('button')).toHaveCount(5);
     await fitsWidth(page);
@@ -398,11 +392,9 @@ test('the Android app switches hosts from the top bar: its saved hosts, a failur
     await shot(page, info, '14-hosts');
     // Read when the page opened, then as the menu did.
     expect(await calls()).toEqual(['list', 'list']);
-    // Back closes an open host menu first.
     expect(await pressBack(page)).toBe(true);
     await expect(hosts).toBeHidden();
 
-    // A failed switch leaves the page where it is.
     await summary.click();
     await office.click();
     await expect(page.locator('.desktop-toast-host')).toContainText('连不上「办公室」：主机没有响应。');
@@ -513,7 +505,6 @@ test('at a tailnet address the top bar\'s host button shows the short name, from
     await expect(summary.getByText(tailnet.short, { exact: true })).toBeVisible();
     await expect(summary.locator('.shell-station-dot')).toBeVisible();
     await expect(summary).toHaveAttribute('title', tailnet.origin);
-    // The button and the top bar's four tools stay whole.
     await expect(summary).toBeInViewport({ ratio: 1 });
     await expect(page.getByRole('group', { name: '工作区工具' }).getByRole('button')).toHaveCount(5);
     for (const button of await page.getByRole('group', { name: '工作区工具' }).getByRole('button').all()) {
@@ -531,7 +522,6 @@ test('at a tailnet address the top bar\'s host button shows the short name, from
     await expect(page.getByText(/\.ts\.net/)).toHaveCount(0);
     await summary.click();
     await expect(list).toBeHidden();
-    // The name is whole when it fits, else cut with an ellipsis.
     await expect(name).toBeVisible();
     const cut = await name.evaluate(node => node.scrollWidth > node.clientWidth);
     expect(await name.evaluate(node => getComputedStyle(node).textOverflow)).toBe('ellipsis');
@@ -561,7 +551,6 @@ test('back closes the overlays top first: dialog, menu, drawer, panel, then hist
   await signIn(page);
   await navButton(page).click();
   await rail(page).getByRole('button', { name: 'Pi 历史' }).click();
-  // The drawer, a row's menu in it, then the confirmation it opens.
   await navButton(page).click();
   const more = rail(page).locator('summary[aria-label="Pi 历史 会话菜单"]');
   const menu = rail(page).getByRole('menu', { name: 'Pi 历史 会话菜单' });

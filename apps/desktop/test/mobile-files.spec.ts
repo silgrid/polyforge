@@ -90,7 +90,6 @@ test('in the phone app the files page goes tree → file, reads the file only, a
   await openFiles(page);
   const width = page.viewportSize()!.width;
 
-  // The whole width below the top bar, finger-sized rows, no tabs.
   const panel = await box(explorer(page));
   expect(panel.x).toBe(0);
   expect(panel.width).toBe(width);
@@ -117,13 +116,11 @@ test('in the phone app the files page goes tree → file, reads the file only, a
   await expect(explorer(page).getByRole('textbox')).toHaveCount(0);
   expect(saves).toEqual([]);
 
-  // The panel closed meanwhile reopens on the same file.
   await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '文件', exact: true }).tap();
   await expect(explorer(page)).toBeHidden();
   await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '文件', exact: true }).tap();
   await expect(explorer(page).getByRole('heading', { name: 'plan.md', level: 2 })).toBeVisible();
 
-  // Back: from the file to the tree, its row marked, then the panel closes.
   expect(await pressBack(page)).toBe(true);
   await expect(tree(page)).toBeVisible();
   await expect(row(page, 'plan.md')).toHaveAttribute('aria-current', 'true');
@@ -156,7 +153,6 @@ test('in the phone app 「⋯ → 下载」 hands the app the host route, which 
   await openFiles(page);
   await row(page, 'plan.md').tap();
 
-  // Back closes the menu before it leaves the file.
   await more(page).tap();
   const menu = explorer(page).getByRole('menu', { name: '更多操作' });
   await expect(menu.getByRole('menuitem')).toHaveText(['显示源码', '下载', '插入到草稿', '复制路径']);
@@ -189,7 +185,6 @@ test('in the phone app 「⋯ → 下载」 hands the app the host route, which 
   await expect(explorer(page).getByRole('alert')).toHaveText('无法下载 plan.md：无法写入文件，未能保存。');
   await expect(explorer(page).getByRole('alert')).toBeInViewport();
   await shot(page, 'mfiles-07-save-failed');
-  // A closed share sheet says nothing.
   await page.evaluate(() => { window.__fileSaveAnswer = { ok: false, code: 'cancelled', message: '已取消。' }; });
   await more(page).tap();
   await menu.getByRole('menuitem', { name: '下载', exact: true }).tap();

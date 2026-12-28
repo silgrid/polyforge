@@ -203,7 +203,6 @@ test('the Mac app\'s inset title bar moves the window by the toolbar and leaves 
   expect(Math.abs(mark.y + mark.height / 2 - 37)).toBeLessThanOrEqual(1);
   expect((await page.locator('.shell-topbar').boundingBox())!.height).toBe(42);
   expect(await style(page, '.shell-topbar', '-webkit-app-region')).toBe('drag');
-  // The brand row holds no control, so it moves the window too.
   expect(await style(page, '.shell-brand', '-webkit-app-region')).toBe('drag');
   for (const selector of ['.shell-topbar button', '.shell-topbar summary']) {
     expect(await style(page, selector, '-webkit-app-region'), selector).toBe('no-drag');
@@ -211,7 +210,6 @@ test('the Mac app\'s inset title bar moves the window by the toolbar and leaves 
   await page.locator('.shell-station-menu summary').click();
   expect(await style(page, '.shell-station-popover', '-webkit-app-region')).toBe('no-drag');
   await page.keyboard.press('Escape');
-  // Full screen hides the traffic lights, and their room goes with them.
   await page.evaluate(() => (window as unknown as { fullScreen: (on: boolean) => void }).fullScreen(true));
   expect(await style(page, '.shell-brand', 'padding-left')).toBe('12px');
   await expect(page.locator('html')).toHaveAttribute('data-fullscreen', '');

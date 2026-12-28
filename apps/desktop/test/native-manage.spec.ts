@@ -203,7 +203,6 @@ test('a saved host whose app key is refused shows the login with the reason: pas
 
 test('the access and AIHub sections save the address with its rotation and run the snapshot actions behind the danger gate', async ({ page }) => {
   const dialog = await openManagedWindow(page, installedManage);
-  // A change without a rotation warns about the iPhone.
   await dialog.getByRole('button', { name: '对外访问' }).click();
   const access = dialog.getByRole('region', { name: '对外访问' });
   await expect(access.getByLabel('对外地址（可含端口）')).toHaveValue('203.0.113.7:8443');
@@ -273,7 +272,6 @@ test('the host menu\'s 检查 opens the check window with status, logs, the fire
   await expect(dialog).toContainText('页面 8443');
   await expect(dialog).toContainText('主机正常，但从这里连不上');
   await expect(dialog).toContainText('请检查网络，并在服务器的防火墙放行 8443 和 8444 端口。');
-  // The logs wait closed.
   await expect(dialog.getByRole('tab')).toHaveCount(0);
   await dialog.getByText('最近日志').click();
   await expect(dialog.getByRole('tabpanel')).toHaveText('supervisor tail line');
@@ -292,7 +290,6 @@ test('the host menu\'s 检查 opens the check window with status, logs, the fire
   await expect(paused).toContainText('上次升级没有完成');
   await expect(paused.getByRole('button', { name: '启动', exact: true })).toHaveCount(0);
   await expect(paused.getByRole('button', { name: '管理主机', exact: true })).toBeVisible();
-  // A long reason and a long log line wrap: nothing scrolls sideways.
   await paused.getByLabel('关闭').click();
   await page.evaluate(() => (window as unknown as { setHostStatus(value: Record<string, unknown>): void }).setHostStatus({
     hold: false, hostOp: null, ports: { page: { port: 8443, listening: false }, preview: { port: 8444, listening: false }, aihub: { port: 8420, listening: false } },
@@ -402,7 +399,6 @@ test('the launcher\'s 管理（SSH） opens the manage window prefilled and hand
   await expect(dialog.getByRole('region', { name: '概览' })).toContainText('未发现当前原生安装。');
   await dialog.getByRole('button', { name: '打开安装向导' }).click();
   await expect(page.locator('#native-setup-dialog .desktop-dialog')).toBeVisible();
-  // From the window's own saved SSH target.
   await expect(page.locator('#native-setup-dialog').getByLabel('服务器地址')).toHaveValue('203.0.113.10');
   await expect(page.locator('#native-setup-dialog').getByLabel('SSH 端口')).toHaveValue('22');
   await expect(page.locator('#native-setup-dialog').getByRole('tablist')).toHaveCount(0);
@@ -421,7 +417,6 @@ test('an operation\'s end re-reads the section data, and 刷新 re-reads it on d
   // The committed end read the manage data again, without a reconnect.
   await dialog.getByRole('button', { name: '概览' }).click();
   await expect(dialog.getByRole('region', { name: '概览' })).toContainText('0.3.0-rc.6');
-  // 刷新 reads the waiting operation and both lists again.
   const reads = () => page.evaluate(() => {
     const actions = Reflect.get(window, 'nativeActions') as { action: string }[];
     const count = (name: string) => actions.filter(action => action.action === name).length;

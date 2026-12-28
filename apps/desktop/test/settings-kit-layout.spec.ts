@@ -169,7 +169,6 @@ test('? opens on hover and toggles by state, without changing the control name; 
   expect(await page.evaluate(() => Boolean((window as Window & { __escaped?: boolean }).__escaped))).toBe(true);
   await page.evaluate(() => { (window as Window & { __escaped?: boolean }).__escaped = false; });
 
-  // Clicking toggles it even while the pointer stays on the trigger.
   await trigger.hover();
   await expect(tooltip).toBeVisible();
   await page.mouse.move(0, 0);
@@ -266,7 +265,6 @@ test('a field error and a row error keep the row help in aria-describedby', asyn
   const described = (await field.getAttribute('aria-describedby')) ?? '';
   expect(described.split(' ')).toContain(firstTip!);
   expect(described.split(' ').some(id => id.endsWith('-error'))).toBe(true);
-  // Reverting the draft clears the error id and keeps the row help.
   await field.press('Escape');
   await expect(page.getByRole('alert').filter({ hasText: '请填写名称。' })).toHaveCount(0);
   const afterUndo = (await field.getAttribute('aria-describedby')) ?? '';

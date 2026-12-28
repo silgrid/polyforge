@@ -33,7 +33,6 @@ test('390 宽的运行视图没有横向溢出，运行行 44 像素、步骤设
   await expect(detail.getByRole('tablist', { name: '步骤', exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 
-  // On a phone 「下一轮」 only says what is set.
   const review = detail.locator('[data-step="review"]');
   const next = review.getByRole('button', { name: /^下一轮/ });
   await expect(next).toHaveText('下一轮 Opus 5.5 · 思考 高 备用 1');

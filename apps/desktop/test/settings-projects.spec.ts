@@ -132,7 +132,6 @@ test('creates a project in place: the name is checked, Esc drops it, Enter creat
   await expect(add).toBeFocused();
   expect(await writes(page)).toEqual([]);
 
-  // A name AIHub already has: the host's refusal shows in the group, which stays open.
   await add.click();
   await name.fill('workbench');
   await name.press('Enter');
@@ -157,7 +156,6 @@ test('adds a member with the user picker: people only, a shared name shows its i
   const form = detail(page).getByRole('group', { name: '添加成员到 polyforge' });
   const search = form.getByLabel('用户', { exact: true });
   await expect(search).toBeFocused();
-  // Enter before a pick is refused in place.
   await search.press('Enter');
   await expect(form.getByRole('alert')).toHaveText('请先按显示名搜索，并选择一名用户。');
 
@@ -168,7 +166,6 @@ test('adds a member with the user picker: people only, a shared name shows its i
   await expect(results.locator('label').nth(0)).toContainText('李四 usr_li（已是成员）');
   await expect(results.locator('label').nth(1)).toContainText('李四 usr_li2');
   await expect(results.getByRole('radio').nth(0)).toBeDisabled();
-  // The machine user is never offered.
   await search.fill('bot');
   await expect(form.getByText('没有显示名含「bot」的用户。')).toBeVisible();
 
@@ -247,14 +244,12 @@ test('lists a project\'s repos; a maintainer adds one in place, re-points it and
     '地址里不要写账号、密码或令牌：认领工单的主机用自己的 git 凭据克隆。',
   ]);
   expect(await writes(page)).toEqual([]);
-  // A name the project has: the host's refusal shows under the name, and the group stays open.
   await name.fill('polyforge');
   await url.fill('https://git.example.test/team/pi-web.git');
   await url.press('Enter');
   await expect(form.getByRole('alert')).toHaveText('此项目已有名为「polyforge」的仓库。');
   await expect(name).toBeFocused();
   await name.fill('pi-web');
-  // One line of at most 500 characters, as the host takes it.
   const note = form.getByLabel('说明', { exact: true });
   await expect(note).toHaveAttribute('maxlength', '500');
   await note.fill('前端');
@@ -265,7 +260,6 @@ test('lists a project\'s repos; a maintainer adds one in place, re-points it and
   await expect(repoUrl(page, 'pi-web')).toHaveValue('https://git.example.test/team/pi-web.git');
   await expect(repoNote(page, 'pi-web')).toHaveValue('前端');
 
-  // The address is changed under its row: Enter saves it.
   await repoUrl(page, 'pi-web').fill('git@git.example.test:team/pi-web.git');
   await repoUrl(page, 'pi-web').press('Enter');
   await expect(repo(page, 'pi-web').getByRole('status', { name: '已保存' })).toBeVisible();
@@ -294,7 +288,6 @@ test('a repo another client re-pointed since the page read it is not overwritten
   await expect(repo(page, 'polyforge').getByRole('alert')).toHaveText('仓库「polyforge」的地址已被他人修改，请刷新后重试。');
   await reposSection(page).scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath('repo-stale.png') });
-  // The removal names the address the page showed as well; its refusal stays in the confirm dialog.
   await repo(page, 'polyforge').getByRole('button', { name: '删除 polyforge', exact: true }).click();
   const confirm = page.getByRole('dialog', { name: '从项目删除仓库 polyforge？' });
   await confirm.getByRole('button', { name: '删除', exact: true }).click();
@@ -330,7 +323,6 @@ for (const width of [1280, 390]) {
     await reposSection(page).scrollIntoViewIfNeeded();
     await page.screenshot({ path: info.outputPath(`repo-description-${width}.png`) });
 
-    // A new address keeps the description; an emptied description is cleared.
     await repoUrl(page, 'polyforge').fill('git@github.com:silgrid/polyforge.git');
     await repoUrl(page, 'polyforge').press('Enter');
     await expect(savedAt(repoUrl(page, 'polyforge'))).toBeVisible();
@@ -530,7 +522,6 @@ test('the ticket butler chain saves under its own key and follows the host defau
   const puts = settingsPuts(page);
   await projectSettingsTabs(page).getByRole('tab', { name: '概况', exact: true }).click();
   const ticket = section(page, '票管家');
-  // The page holds one model chain, the ticket butler's.
   await expect(detail(page).getByRole('button', { name: '单独设置', exact: true })).toHaveCount(1);
   await expect(ticket.locator('[data-follow]')).toHaveText('跟随主机 · Gateway Model · gateway-fixture');
   // 单独设置 writes a copy of the layer above; removing the last model goes back to following and deletes the key.
@@ -1768,7 +1759,6 @@ test('unsaved text of 记忆 and 手册 stays while put away; ×, Esc and anothe
   await expect(detail(page).getByRole('heading', { name: 'workbench', level: 2 })).toBeVisible();
   await pickProject(page, 'polyforge');
   await record.fill('experience.a\nfact.b');
-  // The project shown, picked again, loses nothing.
   await pickProject(page, 'polyforge');
   await expect(ask).toHaveCount(0);
   await settingsTab(page, '概况').click();

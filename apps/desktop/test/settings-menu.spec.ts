@@ -51,13 +51,11 @@ test('one group of the menu is open at a time, the shown page\'s first; closing 
     for (const other of heads) await expect(settingsHead(page, other), other).toHaveAttribute('aria-expanded', String(other === group));
     await expect(settingsGroup(page, group).locator('[data-level="1"]')).toHaveText(objects[group]);
     await expect(nav(page).locator('[data-level="1"]')).toHaveCount(objects[group].length);
-    // Opening a group shows no other page.
     await expect(settingsPage(page).getByRole('heading', { name: '外观', level: 2 })).toBeVisible();
   }
   await settingsHead(page, '界面').click();
   await expect(nav(page).locator('[data-level]')).toHaveCount(0);
   await expect(settingsPage(page).getByRole('heading', { name: '外观', level: 2 })).toBeVisible();
-  // No arrow: the only icons are the two ＋.
   for (const group of heads) await expect(settingsHead(page, group).locator('svg'), group).toHaveCount(1);
   await settingsHead(page, '主机').click();
   await expect(nav(page).locator('[data-level] svg')).toHaveCount(0);
@@ -66,7 +64,6 @@ test('one group of the menu is open at a time, the shown page\'s first; closing 
 test('an AIHub shows the projects a workspace here uses, the rest on asking; another AIHub takes their place', async ({ page }) => {
   await open(page);
   const under = nav(page).locator('[data-level="2"]');
-  // The AIHub not serving marks its group while that is closed, and its row while it is open.
   await expect(settingsHead(page, 'AIHub')).toHaveAccessibleDescription('状态异常');
   await openSettingsGroup(page, 'AIHub');
   await expect(settingsHead(page, 'AIHub')).toHaveAccessibleDescription('');
@@ -80,7 +77,6 @@ test('an AIHub shows the projects a workspace here uses, the rest on asking; ano
   await pickSettings(page, 'AIHub', 'zeta');
   await expect(current(page)).toHaveText(['zeta']);
   await expect(settingsPage(page).getByRole('heading', { name: 'zeta', level: 2 })).toBeVisible();
-  // Folded again, the project shown stays in the list.
   await under.last().click();
   await expect(under).toHaveText(['delta', 'zeta', '其余 2 个']);
   await pickSettings(page, 'AIHub', 'default');
@@ -100,7 +96,6 @@ test('「＋」 on AIHub and 工作空间 opens their add forms; Esc goes back t
   await page.keyboard.press('Escape');
   await expect(settings(page)).toBeVisible();
   await expect(current(page)).toHaveText('team');
-  // From another group's page it opens 添加 AIHub's own group.
   await goToSettings(page, '外观');
   await nav(page).getByRole('button', { name: '添加 AIHub', exact: true }).click();
   await expect(settingsHead(page, 'AIHub')).toHaveAttribute('aria-expanded', 'true');
@@ -194,7 +189,6 @@ test('every object\'s page has no way back, one title and no scrolling as a whol
     ['主机', 'Git 与 GitHub', ['提交身份', 'GitHub']], ['主机', '对外访问', []],
     ['Harness', 'Pi', ['安装与登录', '模型', '默认值', '子代理', '环境变量', 'AGENTS.md']],
     ['Harness', 'Claude Code', ['安装与登录', '模型', '默认值', '子代理', '环境变量', 'AGENTS.md']],
-    // Not installed: the install card alone.
     ['Harness', 'Antigravity', []],
     ['AIHub', 'team', ['项目', '连接', '用户', '高级']], ['AIHub', 'delta', ['概况', '工作流', '记忆', '成员']],
     ['工作空间', 'work', ['项目', '基本信息', '维护']],

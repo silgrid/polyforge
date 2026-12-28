@@ -91,7 +91,6 @@ test('the owner sample shows its hand-written includes read-only; rules are adde
   expect(resolvedEmail('https://github.com/GMISWE/app')).toBe(company);
   await expectFits(page, 'the added rule', { width: 1280, height: 800 });
 
-  // A pattern the owner already wrote by hand.
   await view.getByRole('button', { name: '添加规则' }).click();
   await draft.getByLabel('仓库地址').fill('github.com/GMISWE');
   await draft.getByLabel('邮箱').fill('x@example.com');

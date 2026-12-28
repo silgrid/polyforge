@@ -73,7 +73,6 @@ test('embedded by session id, the panel is a named region in the page, without t
   await expect(region.getByText('对话 · ', { exact: false })).toHaveCount(0);
   await expect(region.locator('.session-state')).toHaveText('空闲');
   await expect(region.getByRole('button', { name: '总结', exact: true })).toBeVisible();
-  // An ordinary session keeps its permission picker and both message actions.
   await expect(region.getByRole('button', { name: /^(会话权限，|权限未报告$)/ })).toBeVisible();
   await expect(region.getByRole('button', { name: '从此处编辑' })).toHaveCount(1);
   await expect(region.getByRole('button', { name: '新会话' })).toHaveCount(1);
@@ -97,7 +96,6 @@ test('the state is for a screen reader alone, and the row\'s buttons keep its en
   let size = await small();
   expect(size.width).toBeLessThanOrEqual(1);
   expect(size.height).toBeLessThanOrEqual(1);
-  // Without a place line in the row, 总结 and 反馈 still sit at its end.
   const meta = await boxOf(region.locator('.session-meta'));
   const summary = await boxOf(region.getByRole('button', { name: '总结', exact: true }));
   const feedback = await boxOf(region.getByRole('button', { name: '反馈', exact: true }));
@@ -283,7 +281,6 @@ test('workflow editor slot opens its session: no permission or fork, keeps edit,
   const region = panel(page);
   await expect(region.getByText('工作流历史回答')).toBeVisible();
   await expect(region.getByText('工作流问题')).toBeVisible();
-  // The permission endpoint is never read either.
   await expect(region.getByRole('button', { name: /^(会话权限，|权限未报告$)/ })).toHaveCount(0);
   const trace = async () => (await (await request.get(`${origin}/__fixture/trace`)).json()) as { pathname?: string; type?: string }[];
   expect((await trace()).filter(entry => /\/permissions$/.test(entry.pathname ?? ''))).toEqual([]);
@@ -399,7 +396,6 @@ test('步骤浮框：一步的事实、下一轮和会话；Esc 和 ✕ 关掉�
   await expect(flyout(page).getByText('会话 step-build-1')).toBeVisible();
   await expect(flyout(page).getByText(/决定台账|整票决定|历次会话/)).toHaveCount(0);
   await expect(flyout(page).getByRole('button', { name: '关闭步骤浮框' })).toBeFocused();
-  // Another step shows in the same flyout.
   await step(page, '验证').click();
   await expect(flyout(page)).toHaveAccessibleName('验证 · 第 1 轮');
   await expect(state(page)).toHaveText('停下等你');
@@ -476,7 +472,6 @@ test('步骤浮框：后台 N 列出子代理和任务，详情只能看，Esc �
   await expect(flyout(page)).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(flyout(page)).toHaveCount(0);
-  // The same with the list alone open.
   await openStepWork(page);
   await runningList(page);
   await work.end();
@@ -546,7 +541,6 @@ test('步骤浮框在大窗口里宽 696、高是面板内的 80%；窄窗口里
   await page.setViewportSize({ width: 1440, height: 900 });
   await openFlyoutPage(page);
   await step(page, '构建').click();
-  // 12 px from the panel (420 wide) on its left, from its top and from the window.
   const box = async () => { const { x, y, width, height } = (await flyout(page).boundingBox())!; return [x, y, width, height].map(Math.round); };
   await expect.poll(box).toEqual([1440 - 420 - 12 - 696, 12, 696, Math.round((900 - 24) * .8)]);
   await page.setViewportSize({ width: 1024, height: 700 });
@@ -566,11 +560,9 @@ test('步骤浮框：下一轮的面板改首选、备用和跳过，按钮上�
   await expect(rows.first()).toContainText('来自项目配置');
   await expect(rows.last()).toContainText('备用');
   await expect(rows.last()).toContainText('首选用不了时才用');
-  // The panel stands inside the flyout.
   const [outer, inner] = [(await flyout(page).boundingBox())!, (await nextPanel(page).boundingBox())!];
   expect(inner.y + inner.height).toBeLessThanOrEqual(outer.y + outer.height);
   expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width);
-  // Esc closes the menu alone, then the panel, then the flyout.
   await nextPanel(page).getByRole('button', { name: '选择 Harness' }).first().click();
   await expect(flyout(page).getByRole('listbox')).toBeVisible();
   await page.keyboard.press('Escape');
@@ -584,7 +576,6 @@ test('步骤浮框：下一轮的面板改首选、备用和跳过，按钮上�
   await flyout(page).getByText('完成', { exact: true }).click();
   await expect(nextPanel(page)).toHaveCount(0);
   await expect(flyout(page)).toBeVisible();
-  // A change keeps the rest of the chain.
   await next(page).click();
   await rows.first().getByRole('button', { name: '选择 Effort' }).click();
   await page.getByRole('option', { name: '低', exact: true }).click();

@@ -135,11 +135,9 @@ test('on a phone a detail\'s head is two lines, 关闭 over 定位, a finger tel
     const box = async (part: typeof name) => (await part.boundingBox())!;
     const [heading, x, there] = [await box(name), await box(close), await box(jump)];
     const middle = (part: typeof x) => part.y + part.height / 2;
-    // The first line: the name (a command's first of up to three), 关闭 at its right.
     expect(heading.y).toBeLessThan(middle(x));
     expect(heading.y + heading.height).toBeGreaterThan(middle(x));
     expect(heading.x + heading.width).toBeLessThanOrEqual(x.x);
-    // The second: kind, state, time and the buttons, 定位 under 关闭, 停止 before it.
     for (const part of ['kind', 'status', 'time']) expect(Math.abs(middle(await box(head.locator(`.session-running-detail-${part}`))) - middle(there)), part).toBeLessThan(2);
     expect(there.y).toBeGreaterThanOrEqual(Math.max(x.y + x.height, heading.y + heading.height));
     expect(Math.abs(x.x + x.width - there.x - there.width)).toBeLessThan(1);

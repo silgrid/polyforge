@@ -101,7 +101,6 @@ test('an admin lists the AIHub\'s users, adds one in place and issues a key show
   const section = settingsPage(page);
   await expect(userRow(page, '管理员')).toContainText('管理员（我）管理员 · 0 个密钥');
   await expect(userRow(page, 'build-bot')).toContainText('机器 · 可写');
-  // Two people of one name: their rows say the ids.
   await expect(userRow(page, '李四')).toContainText(['usr_li · 可写', 'usr_li2 · 可写']);
   await settings(page).screenshot({ path: testInfo.outputPath('users-list.png') });
 
@@ -117,7 +116,6 @@ test('an admin lists the AIHub\'s users, adds one in place and issues a key show
   await expect(form).toHaveCount(0);
   await expect(userRow(page, '钱七')).toContainText('可写 · 0 个密钥');
 
-  // Shown once, copied or not; 「我已保存」 drops it from the page for good.
   await userRow(page, '钱七').getByRole('button', { name: '发密钥', exact: true }).click();
   const key = userRow(page, '钱七').getByRole('group', { name: '钱七 的新密钥' });
   await expect(key).toContainText('新密钥，只显示这一次');

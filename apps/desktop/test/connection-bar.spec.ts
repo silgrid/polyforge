@@ -86,7 +86,6 @@ test('a long drop shows the one bar at the top after 2 s; 「立即重试」 bri
   expect((await firstSeen(page))! - dropped, 'not before 2 s').toBeGreaterThanOrEqual(1_900);
   await expect(bar(page)).toHaveAttribute('data-sources', /\bsession\b/);
   await expect.poll(() => page.evaluate(() => (window as Window & { __reported?: boolean[] }).__reported)).toContain(true);
-  // The bar is the one place that says it.
   await expect(page.getByText(barText)).toHaveCount(1);
   await expect(page.getByText(oldNotices)).toHaveCount(0);
   await expect(page.locator('.session-notices')).not.toContainText('连接');

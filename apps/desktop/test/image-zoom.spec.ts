@@ -74,7 +74,6 @@ test.describe(`${width} wide`, () => {
       const fit = await expectFit(page, dialog, { width: 1600, height: 1000 });
       await shoot(page, 'desktop-open');
 
-      // The image point under the pointer stays under it.
       const pointer = { x: fit.x + fit.width * 0.3, y: fit.y + fit.height * 0.4 };
       await page.mouse.move(pointer.x, pointer.y);
       for (let turn = 0; turn < 3; turn++) await page.mouse.wheel(0, -200);
@@ -84,8 +83,6 @@ test.describe(`${width} wide`, () => {
       expect(fraction(wheeled, pointer).y).toBeCloseTo(0.4, 2);
       await shoot(page, 'desktop-zoomed');
 
-      // A double click goes to the fit, the next one to twice the fit (or the image's own pixels when larger) around
-      // the pointer.
       await page.mouse.dblclick(pointer.x, pointer.y);
       await expect.poll(async () => (await imageBox(dialog)).width).toBeCloseTo(fit.width, 0);
       const centre = { x: fit.x + fit.width / 2, y: fit.y + fit.height / 2 };
@@ -96,7 +93,6 @@ test.describe(`${width} wide`, () => {
       expect(own.height).toBeCloseTo(1000 * closer, 0);
       expect(fraction(own, centre).x).toBeCloseTo(0.5, 2);
 
-      // Dragged far, the image stops with its edge on the frame's and still covers it.
       await page.mouse.move(centre.x, centre.y);
       await page.mouse.down();
       await page.mouse.move(centre.x + 100, centre.y + 50, { steps: 5 });
@@ -165,7 +161,6 @@ test.describe(`${width} wide`, () => {
 
       await sketch.click();
       const sketchDialog = page.getByRole('dialog', { name: '图片预览：架构图' });
-      // A small image is not blown up.
       await expectFit(page, sketchDialog, { width: 400, height: 300 });
       const sketchSaved = await download(page, sketchDialog);
       expect(sketchSaved.name).toBe('架构图.png');

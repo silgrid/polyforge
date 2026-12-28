@@ -119,7 +119,6 @@ test('Pi live: a background-task wake continues the turn — the notice in place
   rows = [...rows, ['u1', user(prompt, 0)], ['t1', call(1, 'bg_run', bgRun)], ['a1', started]];
   await release(request, 'seed-pi', started, 'a1');
   await expect(page.locator('.session-state')).toHaveText('空闲');
-  // The first round ends as a turn of its own.
   await expect.poll(() => order(page, '用后台任务跑')).toEqual(['user:用后台任务跑', 'fold', 'head:pi/glm-5.3', 'say:后台任务已经启动']);
   await expectAnswer(page, '后台任务已经启动', []);
 
@@ -128,7 +127,6 @@ test('Pi live: a background-task wake continues the turn — the notice in place
   await emit(request, 'seed-pi', { type: 'agent_start' });
   await expect(page.locator('.session-state')).toHaveText('运行中');
   await runCall(request, 'seed-pi', 2, 'bg_output', { id: 'c8ac0b73' });
-  // Running, the wake spreads open under the answer so far, with the at-work line at the bottom.
   await expect.poll(() => order(page, '用后台任务跑')).toEqual(['user:用后台任务跑', 'fold', 'head:pi/glm-5.3', 'say:后台任务已经启动',
     'notice:后台任务：', 'tool:bg_output', 'working']);
   await expect(wakeLine(page)).toHaveCount(0);
@@ -148,7 +146,6 @@ test('Pi live: a background-task wake continues the turn — the notice in place
   rows = [...rows, ['t2', call(2, 'bg_output', { id: 'c8ac0b73' })], ['a2', done]];
   await release(request, 'seed-pi', done, 'a2');
   await expect(page.locator('.session-state')).toHaveText('空闲');
-  // One fold from the prompt to the wake's answer, which stays visible.
   await expect.poll(() => order(page, '用后台任务跑')).toEqual(folded);
   await expect(fold(page)).toHaveAccessibleName(/^过程详情：\s*已唤醒 1 次 · 2 次工具调用 · 耗时 36 秒$/);
   await expect(fold(page)).toHaveAttribute('aria-expanded', 'false');
@@ -199,7 +196,6 @@ test('a wake by another model shows 「改用」 where it changed — folded on 
     await expect(marker(page, '输出是')).toHaveText('改用 kimi-k2');
     await expect(marker(page, '输出是')).toHaveAttribute('title', 'moonshot / kimi-k2');
     await fold(page).click();
-    // Open, the switch shows where it happened, and only there.
     await expect.poll(() => order(page, '用后台任务跑')).toEqual(['user:用后台任务跑', 'fold', 'tool:bg_run',
       'say:后台任务已经启动', 'notice:后台任务：', 'say:后台任务跑完了', 'tool:bg_output', 'head:pi/glm-5.3', 'say:输出是']);
     await expect(marker(page, '后台任务跑完了')).toHaveText('改用 kimi-k2');
@@ -229,7 +225,6 @@ test('a wake after a turn that had already folded leaves it as the reader had it
   await expect(page.locator('.session-state')).toHaveText('空闲');
   await expect.poll(() => order(page, '用后台任务跑')).toEqual(first);
   await expect(fold(page)).toHaveAccessibleName(/^过程详情：\s*1 条消息 · 2 次工具调用 · 耗时 4 秒$/);
-  // Opened by hand before the wake.
   await fold(page).click();
   await expect(fold(page)).toHaveAttribute('aria-expanded', 'true');
 
@@ -422,7 +417,6 @@ test('a wake that ends without a word is one line under the answer, live, read b
   rows = [...rows, ['w7', notice('Background task `b77x2k` completed\ncommand: bash tools/gate/run.sh merge · duration 61.0s')], ['w8', call(45, 'Read', { file_path: 'gate.log' })]];
   await reopen(page, /^Claude 历史/);
   await expect(wakeLine(page)).toHaveAccessibleName(/^过程详情：\s*合入检查 等 2 项 · 已完成 · 4 次工具调用$/);
-  // Answered, the turn folds as one.
   rows = [...rows, ['w9', reply('频道已合入，检查过了。', 'claude-opus-5-5', 'claude', 90)]];
   await reopen(page, /^Claude 历史/);
   await expect.poll(() => order(page, '把开发版频道做完')).toEqual([...beforeWake, 'say:频道已合入']);
@@ -439,7 +433,6 @@ test('what failed, what the wake said and a request for the owner show beside it
   const beside = ['notice:后台任务：', 'tool:读取 handoff.md', 'tool:运行 npm run build'];
   await expect.poll(() => order(page, '把开发版频道做完')).toEqual([...beforeWake, ...beside, 'working']);
   await expect(wakeLine(page)).toHaveCount(0);
-  // The reply it writes shows as it comes; its thinking alone does not.
   const words = thread(page).getByText('检查红了，我去修。');
   await emit(request, 'seed-claude', { type: 'message_update', message: { role: 'assistant', content: [] },
     assistantMessageEvent: { type: 'text_start', contentIndex: 0 } });
@@ -593,7 +586,6 @@ for (const opening of [0, 60]) test(`a wake of 80 steps watched to its end, afte
   await expect(wakeLine(page)).toHaveAccessibleName(/^过程详情：\s*开发版频道 · 子 Agent 已完成 · 80 次工具调用$/);
   // The first turn, folded, may have read earlier pages; the wake's end reads none.
   expect(reads.slice(before).filter(Boolean)).toEqual([]);
-  // Every step is there once, in its order.
   await wakeLine(page).click();
   await expect(thread(page).locator('.session-process[data-wake] details.session-tool .session-tool-subject')).toHaveText(work.map((_, n) => `part-${n}.md`));
 });

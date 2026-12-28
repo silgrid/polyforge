@@ -84,7 +84,6 @@ test('the wizard walks 连接 → 指纹 → 检查 → 安装 → 完成, renam
   await expect(dialog.locator('pre[aria-label="追加到 authorized_keys"]')).toContainText('/root/.ssh/authorized_keys');
   await expect(dialog.locator('pre[aria-label="追加到 authorized_keys"]')).toContainText('AAAAC3NzaC1lZDI1NTE5');
   await expect(dialog.getByRole('button', { name: '复制追加命令' })).toBeVisible();
-  // Gray until the address parses, with the reason beside it.
   const connect = dialog.getByRole('button', { name: '登录服务器', exact: true });
   await expect(connect).toBeDisabled();
   await expect(dialog.getByText('请先填写有效的服务器地址和端口。')).toBeVisible();
@@ -95,7 +94,6 @@ test('the wizard walks 连接 → 指纹 → 检查 → 安装 → 完成, renam
   await expect(trust).toBeDisabled();
   await dialog.getByRole('checkbox', { name: '我已核对，指纹一致' }).check();
   await trust.click();
-  // The three-state rows, the external access pair and the version card share one screen.
   await expect(dialog.getByText('安装工具齐全。')).toBeVisible();
   await expect(dialog.getByText('这个账户里另有一个 pf 在运行；新主机使用自己的目录，互不影响。')).toBeVisible();
   await expect(dialog.getByLabel('对外地址')).toHaveValue('fixture.example.invalid');
@@ -176,7 +174,6 @@ test('a failed check lists each fix, keeps 安装 gray with its reason, and gray
     'systemctl daemon-reload',
   ].join('\n'));
   await expect(dialog.locator('.workstation-dialog-steps li[data-error="true"]')).toHaveText(/检查/);
-  // The finished stage shows ✓, the failed one !.
   await expect(dialog.locator('.workstation-dialog-steps li[data-state="done"]')).toHaveText('✓连接');
   await expect(dialog.locator('.workstation-dialog-steps li[data-error="true"] > span')).toHaveText('!');
   await expect(dialog.getByRole('button', { name: '安装', exact: true })).toBeDisabled();
@@ -188,11 +185,9 @@ test('a failed check lists each fix, keeps 安装 gray with its reason, and gray
   await expect(dialog.getByRole('radio').nth(1)).toBeEnabled();
   await expect(dialog.getByText('rc 频道')).toBeVisible();
   await expect(dialog.getByRole('button', { name: '安装', exact: true })).toBeEnabled();
-  // Outside 1024–65534.
   await dialog.getByLabel('端口').fill('1');
   await expect(dialog.getByText('端口需为 1024–65534 之间的整数。')).toBeVisible();
   await expect(dialog.getByRole('button', { name: '安装', exact: true })).toBeDisabled();
-  // Neither a DNS name nor an IPv4 literal.
   await dialog.getByLabel('端口').fill('8443');
   await dialog.getByLabel('对外地址').fill('https://box.example');
   await expect(dialog.getByText('对外地址需为合法的域名或 IP。')).toBeVisible();
@@ -235,7 +230,6 @@ test('a failed install shows the engine line above the auto-opened log, and offe
   await expect(dialog.getByRole('button', { name: '重试' })).toHaveCount(0);
   await dialog.getByRole('button', { name: '安装', exact: true }).click();
   await expect(dialog.getByText('主机引擎没有启动，安装已回退')).toBeVisible({ timeout: 10000 });
-  // The manage window takes over the session; closing it ends the session and returns to 连接.
   await dialog.getByRole('button', { name: '管理主机' }).click();
   const manage = page.getByRole('dialog', { name: '管理 fixture.example.invalid' });
   await expect(manage).toBeVisible();
@@ -259,7 +253,6 @@ test('a busy host shows the other client\'s operation and ends it only on reques
   await expect(dialog.getByText('12-15 10:33 · 启动主机')).toBeVisible();
   // A busy card stops the auto-poll, so the manual button is offered.
   await expect(dialog.getByRole('button', { name: '查询操作进度' })).toBeVisible();
-  // The other operation's own steps.
   await dialog.getByRole('button', { name: '查看它的进度' }).click();
   await expect(dialog.locator('.workstation-dialog-install-steps')).toBeVisible();
   await dialog.getByRole('button', { name: '结束这个操作' }).click();
@@ -456,10 +449,8 @@ test('the local row shows the download and the install progress, offers 重试 a
   await pushOp({ kind: 'install', startedAt: new Date().toISOString(), download: { received: 2_097_152, total: 10_485_760 } });
   await expect(page.getByRole('button', { name: '安装', exact: true })).toBeDisabled();
   await expect(progress).toHaveText('正在下载主机包（2 MB / 10 MB）');
-  // Without a total the line names only the bytes so far.
   await pushOp({ kind: 'install', startedAt: new Date().toISOString(), download: { received: 512 } });
   await expect(progress).toHaveText('正在下载主机包（512 B）');
-  // 安装 cannot be clicked again.
   await pushOp({ kind: 'install', startedAt: new Date().toISOString(), step: 'host-files' });
   await expect(page.getByRole('button', { name: '安装', exact: true })).toBeDisabled();
   await expect(progress).toHaveText(/传输主机文件，已用 \d+ ?[分秒]/);
@@ -468,7 +459,6 @@ test('the local row shows the download and the install progress, offers 重试 a
   await expect(progress).toHaveText('已完成。');
   await pushOp({ kind: 'install', startedAt: new Date().toISOString(), step: 'commit', done: 'committed' });
   await expect(progress).toHaveText('已完成。');
-  // 重试 runs the same install again.
   await pushOp({ kind: 'install', startedAt: new Date().toISOString(), step: 'verify', done: 'failed', code: 'hostop-readiness-timeout' });
   await expect(progress).toHaveText('没有完成：主机启动后迟迟没有就绪');
   await page.getByRole('button', { name: '重试' }).click();
@@ -778,7 +768,6 @@ test('a failed check keeps finished rows, marks pending rows unfinished, and rec
   await expect(dialog.getByText('检查中断了')).toHaveCount(0);
   const runs = (await actions(page, 'check')).map(input => input.run);
   expect(runs).toHaveLength(2); expect(runs[0]).toMatch(/^[a-f0-9]{32}$/); expect(runs[1]).not.toBe(runs[0]);
-  // A late event of the run before changes nothing.
   await tell(page, 'emitStale', runs[0], 'linux', 'pass', 'Linux amd64 已支持。');
   await expect(rows.first()).toHaveAttribute('data-status', 'checking');
   await tell(page, 'releaseCheck', 1);

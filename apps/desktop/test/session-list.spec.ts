@@ -44,19 +44,16 @@ test.use({ viewport: { width: 1280, height: 860 } });
 
 test('a row shows under its title the time of its latest message, relative and exact in its tooltip, its message count and its Harness', async ({ page, request }) => {
   const now = Date.now();
-  // 未知会话 is one the host has not counted yet: no count shows, not a 0.
   await start(page, request, { lastMessageAt: { 'seed-pi': now - 5 * minute, 'seed-claude': now - 3 * 24 * 60 * minute },
     messageCounts: { 'seed-pi': 128, 'seed-claude': 12_345, 'seed-unknown': null } });
   const time = item(page, 'Pi 历史 Pi').locator('time');
   await expect(time).toHaveText('5分钟前');
   await expect(time).toHaveAttribute('title', /^最新消息：\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
   await expect(item(page, 'Pi 历史 Pi').locator('.shell-session-meta')).toHaveText('5分钟前 · 128 条 · pi');
-  // The tooltip and what a screen reader hears of the row say it whole.
   await expect(item(page, 'Pi 历史 Pi').locator('.shell-session-meta')).toHaveAttribute('title', '5分钟前 · 128 条消息 · pi');
   await expect(row(page, 'Pi 历史 Pi')).toHaveAccessibleDescription('5分钟前 · 128 条消息 · pi');
   await expect(item(page, 'Claude 历史 Claude Code').locator('.shell-session-meta')).toHaveText('3天前 · 12345 条 · Claude Code');
   await expect(item(page, '未知会话 未知').locator('.shell-session-meta')).toHaveText('2小时前 · 未知');
-  // One line however long, cut at the row's end.
   for (const meta of await rail(page).locator('.shell-session-meta').all()) {
     const [height, right, end] = await meta.evaluate(element => [element.getClientRects().length && element.scrollHeight / parseFloat(getComputedStyle(element).fontSize),
       element.getBoundingClientRect().right, element.closest('.shell-session-item')!.getBoundingClientRect().right]);
@@ -74,7 +71,6 @@ test('rename happens in place: Enter saves, Esc and focus leaving cancel, and an
   await menu(page, 'Pi 历史', '重命名');
   await expect(renameField(page)).toBeFocused();
   await expect(renameField(page)).toHaveValue('Pi 历史');
-  // The name starts selected, so typing replaces it.
   expect(await renameField(page).evaluate((input: HTMLInputElement) => [input.selectionStart, input.selectionEnd])).toEqual([0, 5]);
   await renameField(page).pressSequentially('发布检查');
   await renameField(page).press('Enter');
@@ -94,7 +90,6 @@ test('rename happens in place: Enter saves, Esc and focus leaving cancel, and an
   await selected(page).getByText('Pi 历史回答').click();
   await expect(renameField(page)).toHaveCount(0);
   await expect(row(page, '发布检查 Pi')).toBeVisible();
-  // Enter on an unchanged name sends nothing either.
   await menu(page, '发布检查', '重命名');
   await renameField(page).press('Enter');
   await expect(renameField(page)).toHaveCount(0);
@@ -106,7 +101,6 @@ test('rename happens in place: Enter saves, Esc and focus leaving cancel, and an
   await expect(row(page, '历史提问 Pi')).toBeVisible();
   expect(patches.at(-1)).toEqual({ path: '/api/sessions/seed-pi', body: { name: '' } });
 
-  // The host keeps the name.
   await menu(page, '历史提问', '重命名');
   await renameField(page).fill('留到明天');
   await renameField(page).press('Enter');
@@ -123,7 +117,6 @@ test('archive moves a session to the 已归档 list at the bottom; there it open
   expect(patches).toEqual([{ path: '/api/sessions/seed-pi', body: { archived: true } }]);
   const toggle = rail(page).getByRole('button', { name: '已归档 1', exact: true });
   await expect(toggle).toBeVisible();
-  // Kept on the host.
   await page.reload();
   await toggle.click();
   const archive = rail(page).getByRole('region', { name: '已归档的会话' });
@@ -136,13 +129,11 @@ test('archive moves a session to the 已归档 list at the bottom; there it open
 
   await archive.getByRole('button', { name: '恢复会话 Pi 历史', exact: true }).click();
   expect(patches.at(-1)).toEqual({ path: '/api/sessions/seed-pi', body: { archived: false } });
-  // The last archived one restored: the list is back, the count gone, and the open session takes messages again.
   await expect(archive).toHaveCount(0);
   await expect(toggle).toHaveCount(0);
   await expect(row(page, 'Pi 历史 Pi')).toBeVisible();
   await expect(selected(page).getByRole('textbox', { name: '消息' })).toBeVisible();
 
-  // 返回 restores nothing.
   await menu(page, 'Claude 历史', '归档');
   await rail(page).getByRole('button', { name: '已归档 1', exact: true }).click();
   await rail(page).getByRole('button', { name: '返回', exact: true }).click();
@@ -363,7 +354,6 @@ test('archiving a running session says what it stops first; confirming archives 
   await expect(confirm).toContainText('归档「Pi 历史」会停掉：正在跑的这一轮、待答的提问。');
   expect(patches.filter(patch => 'archived' in (patch.body as object))).toEqual([]);
 
-  // The refusal is said in the dialog, and the session stays listed.
   const refused = '会话没能在 10 秒内停止，未归档。';
   await page.route('**/api/sessions/seed-pi', route => route.request().method() === 'PATCH'
     ? route.fulfill({ status: 409, json: { error: refused, ok: false, outcome: 'refused' } }) : route.fallback());
@@ -376,7 +366,6 @@ test('archiving a running session says what it stops first; confirming archives 
   await expect(confirm).toHaveCount(0);
   await expect(row(page, 'Pi 历史 Pi')).toHaveCount(0);
   await expect(rail(page).getByRole('button', { name: '已归档 1', exact: true })).toBeVisible();
-  // Its open tab stays, read only.
   await expect(selected(page).getByText('已归档会话不可发送消息。')).toBeVisible();
 });
 

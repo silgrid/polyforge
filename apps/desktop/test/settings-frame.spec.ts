@@ -83,7 +83,6 @@ test('card rows: a section\'s title above its card; the label on the left, the c
   await go(page, '使用偏好');
   const sectionTitle = settings(page).getByRole('heading', { name: '侧栏', exact: true, level: 3 });
   await expect(sectionTitle).toBeVisible();
-  // The title line is the title alone.
   await expect(settingsPage(page).locator('.pf-settings-page-head')).toHaveText('使用偏好');
   const row = settings(page).locator('.pf-set-row', { hasText: '显示已隐藏的会话' });
   const label = row.locator('.pf-set-row-label');
@@ -93,7 +92,6 @@ test('card rows: a section\'s title above its card; the label on the left, the c
   expect(Math.abs(controlBox!.x + controlBox!.width - contentRight)).toBeLessThanOrEqual(1);
   expect(labelBox!.x).toBeLessThan(controlBox!.x);
   expect(await row.evaluate(node => getComputedStyle(node).borderTopWidth)).toBe('1px');
-  // Every control of the page ends on one line: the rows' right edge.
   const ends = await settings(page).locator('.pf-settings-page:not([hidden]) .pf-set-row-control').evaluateAll(cells =>
     [...new Set(cells.map(cell => Math.round(cell.getBoundingClientRect().right)))]);
   expect(ends).toHaveLength(1);

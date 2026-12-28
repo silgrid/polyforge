@@ -389,7 +389,6 @@ test('same-origin cookie inbox, unread counts, direct replies, and group convers
   expect(index.find(item => item.id === zhouId)!.unread).toBe(0);
   expect(reads()).toEqual([['POST', `${endpoint}/${encodeURIComponent(zhouId)}/read`, { seq: threads.get(zhouId)!.length }]]);
   await expect(row(page, '周遥')).toHaveAttribute('aria-pressed', 'true');
-  // The selected contact keeps its selected look under the pointer.
   const background = () => row(page, '周遥').evaluate(element => getComputedStyle(element).backgroundColor);
   const selected = await background();
   await row(page, '周遥').hover();
@@ -651,7 +650,6 @@ test.describe(`on a ${screens[0].name}`, () => {
     await thread(page).getByRole('button', { name: '删群', exact: true }).click();
     const confirm = page.getByRole('dialog', { name: '删除群「发布小组」？' });
     await expect(confirm).toHaveAccessibleDescription('群内全部消息将一并删除，所有成员都看不到。');
-    // A delete confirms in red, as every delete or remove confirmation does.
     await expect(confirm.getByRole('button', { name: '确认删群', exact: true })).toHaveAttribute('data-kind', 'danger');
     await confirm.getByRole('button', { name: '确认删群', exact: true }).click();
     await expect(confirm).toBeHidden();
@@ -709,7 +707,6 @@ test('建群 and 删群 close on ×, Esc or 取消 while they run: the write fin
   await expect(thread(page).getByRole('heading', { name: '周遥', exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('client-team-group-create-closed.png') });
 
-  // 取消 while another create runs: the same.
   await groupList(page).getByRole('button', { name: '建群', exact: true }).click();
   await dialog.getByRole('textbox', { name: '群名' }).fill('评审二组');
   await dialog.getByRole('checkbox', { name: '陈嘉' }).check();
@@ -1327,7 +1324,6 @@ test('ask AI: several messages are picked in the chat and go along in its order;
   await expect(reply(page, '周遥')).toBeVisible();
   await expect(thread(page).getByRole('checkbox')).toHaveCount(0);
   expect(handovers().at(-1)).toMatchObject({ session: 'seed-claude', messages: [{ id: 'zhou-1', from: '周遥' }, { id: 'zhou-3', from: '我' }] });
-  // 取消 goes back to writing.
   await bubble(page, original).getByRole('button', { name: '@AI', exact: true }).click();
   await picker(page).getByRole('button', { name: '再选几条', exact: true }).click();
   await thread(page).getByRole('button', { name: '取消', exact: true }).click();
@@ -1685,7 +1681,6 @@ test('ask AI: the sessions open at the button, not over a dimmed page; Esc and a
   await standsAt(page, picker(page), first);
   await expect(page.locator('dialog[open]')).toHaveCount(0);
   await expect(picker(page).getByRole('searchbox')).toHaveCount(0);
-  // One line of name, one of workspace and time.
   await expect(picker(page).getByRole('button', { name: /^Pi 历史/ })).toHaveText(/^Pi 历史fixture · [^·]+$/);
   await picker(page).press('Escape');
   await expect(picker(page)).toHaveCount(0);
@@ -1695,14 +1690,12 @@ test('ask AI: the sessions open at the button, not over a dimmed page; Esc and a
   await thread(page).getByRole('heading', { name: '周遥', exact: true }).click();
   await expect(picker(page)).toHaveCount(0);
   await expect(first).toBeFocused();
-  // Its own button closes it too, another message's opens it there.
   await first.click();
   await first.click();
   await expect(picker(page)).toHaveCount(0);
   await last.click();
   await first.click();
   await standsAt(page, picker(page), first);
-  // Up and down go through the choices, Enter takes one.
   await expect(picker(page).getByRole('textbox', { name: '想怎么处理', exact: true })).toBeFocused();
   await page.keyboard.press('ArrowUp');
   await expect(picker(page).getByRole('button', { name: '新建会话', exact: true })).toBeFocused();
@@ -1825,7 +1818,6 @@ for (const [width, height] of [[667, 220], [360, 380]] as const) test.describe(`
     expect(box.y).toBeGreaterThanOrEqual(8);
     expect(box.y + box.height).toBeLessThanOrEqual(height - 8 + .5);
     expect((await list.boundingBox())!.height).toBeGreaterThanOrEqual(80);
-    // A finger scrolls the popover, then its list.
     const last = list.getByRole('button').last(), start = picker(page).getByRole('button', { name: '新建会话', exact: true });
     for (const target of [last, start]) {
       await target.scrollIntoViewIfNeeded();
@@ -1850,7 +1842,6 @@ for (const width of [390, 360]) test.describe(`contacts at ${width}`, () => {
       .filter(item => item.checkVisibility() && item.scrollWidth > item.clientWidth + 1).map(item => item.textContent))).toEqual([]);
     await expect(contacts.getByRole('button', { name: '建群', exact: true })).toBeInViewport({ ratio: 1 });
     expect(await fitsScreen(page)).toEqual([]);
-    // Dragged as narrow as it goes, its words still stand on one line each.
     await panel(page).getByRole('separator', { name: '调整联系人列表宽度', exact: true }).press('Home');
     await expect.poll(async () => (await contacts.boundingBox())!.width).toBeLessThan(96);
     expect(await contacts.evaluate(node => [...node.querySelectorAll('h3, .team-messages-list-head button')].map(item => {
@@ -1967,7 +1958,6 @@ test('agent index: every group folds with its count left, only 已归档 at firs
   await agentTab(page).click();
   await expect(roundRows(page, '已归档')).toHaveCount(1);
   expect(await open()).toEqual({ 待处理: 'false', 其他主机: 'true', 本机: 'false', 已归档: 'true' });
-  // The head of the group on screen stays at the top while its rows scroll by.
   await page.setViewportSize({ width: 1440, height: 480 });
   await groupHead(page, '本机').click();
   await expect(roundRows(page, '本机')).toHaveCount(10);
@@ -2486,7 +2476,6 @@ test('Markdown: a message loses no word its writer meant as plain text', async (
   expect(await lines(items.nth(1))).toEqual(['[设计稿]: https://example.com/a']);
   expect(await lines(items.nth(2))).toEqual(['[注意]: 明天上线', '[负责人]: 陈嘉']);
   expect(await lines(items.nth(3))).toEqual(['[^2]: 没有人引用的注']);
-  // What is referred to still works.
   await expect(items.nth(4).getByRole('link', { name: '文档', exact: true })).toHaveAttribute('href', 'https://example.com/d');
   await expect(items.nth(4).getByText('说明在这里')).toHaveCount(1);
   expect(await items.nth(5).locator('li').evaluateAll(nodes => nodes.map(node => (node as HTMLLIElement).value))).toEqual([1, 3, 1, 5, 4]);
@@ -2725,7 +2714,6 @@ test('images: a message may be images alone: no words stand in the chat, 「[图
   await expect(row(page, '周遥')).toContainText('你：[图片]');
   await sent.getByRole('button', { name: '引用', exact: true }).click();
   await expect(thread(page).getByText('引用 你：[图片]', { exact: true })).toBeVisible();
-  // A click shows it large; Esc closes it.
   await imagesOf(sent).getByRole('button', { name: /图片 1$/ }).first().click();
   const zoom = page.getByRole('dialog', { name: '图片预览：图片 1', exact: true });
   await expect(zoom).toBeVisible();
@@ -2921,7 +2909,6 @@ test('images: 删除 stays off a picture until the pointer or the keyboard is on
   await shown('0', '0');
   await zoom.hover();
   await shown('1', '0');
-  // Zoomed by the pointer, and closed: nothing stays over the picture.
   await zoom.click();
   await page.getByRole('dialog', { name: '图片预览：图片 1', exact: true }).getByRole('button', { name: /^关闭/ }).click();
   await reply(page, '周遥').hover();

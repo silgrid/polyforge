@@ -33,7 +33,6 @@ test('a running Pi turn offers 引导 and 排队 beside 停止, 排队 going onc
   await expect(steer(page)).toBeVisible();
   await expect(followUp(page)).toBeVisible();
   await expect(page.locator('.session-composer-box').getByRole('button', { name: '停止', exact: true })).toBeVisible();
-  // Nothing to deliver yet.
   await expect(steer(page)).toBeDisabled();
   await expect(followUp(page)).toBeDisabled();
   await expect(steer(page)).toHaveAttribute('title', '在当前回复及其工具调用完成后送达（Enter）');

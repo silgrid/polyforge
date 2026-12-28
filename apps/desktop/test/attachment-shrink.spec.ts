@@ -145,7 +145,6 @@ test('a photo a phone took upright stays upright', async ({ page }) => {
   const bytes = turned(await draw(page, 3000, 1500, 'image/jpeg', { grain: 24 }));
   const result = await shrink(page, { name: 'photo.jpg', type: 'image/jpeg', bytes });
   expect(result).toMatchObject({ width: 1448, height: 2896, image: { mimeType: 'image/webp' } });
-  // Turned a quarter clockwise, the left half is the top one.
   expect(bluish(result.top!) && reddish(result.bottom!)).toBe(true);
 });
 

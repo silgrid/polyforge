@@ -141,9 +141,7 @@ test('opens the general, Harness and version surfaces with honest availability',
   await goToSettings(page, '外观');
   await page.setViewportSize({ width: 1440, height: 980 });
   await expectBox([139.2, 64.08, 1161.6, 851.84]);
-  // The backdrop reaches the right edge: no reserved scrollbar gutter is left uncovered.
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).scrollbarGutter)).toBe('auto');
-  // The theme follows the system until a choice is saved.
   await expect(settings(page).getByRole('radio', { name: '跟随系统' })).toBeChecked();
   await page.screenshot({ path: info.outputPath('client-settings-general.png') });
   const theme = settings(page).getByRole('group', { name: /^主题/ });
@@ -189,7 +187,6 @@ test('opens the general, Harness and version surfaces with honest availability',
   await expect(harnessList(page).getByRole('button', { name: 'Claude Code', exact: true })).not.toHaveCSS('background-color', blueBg);
   await expect(settings(page).getByRole('navigation', { name: 'Harness 列表', exact: true })).toHaveCount(0);
   expect((await harnessDetail(page).boundingBox())!.x).toBeGreaterThan((await harnessList(page).boundingBox())!.x);
-  // Each section says once where it writes, on its tab.
   for (const [tab, names] of [['安装与登录', ['安装状态', '授权状态（登录）']], ['模型', ['模型列表管理']], ['默认值', ['默认值']]] as const) {
     await harnessTab(page, tab).click();
     for (const name of names) await expect(harnessSection(page, name).locator('.pf-settings-scope-tag')).toHaveCount(0);
@@ -231,7 +228,6 @@ test('此主机 signs a browser out from its last row after asking @host30', asy
   await page.keyboard.press('Escape');
   await openWorkstationPage(page);
   await expect(settings(page).getByRole('button', { name: /断开连接|退出主机|退出登录|刷新配置/ })).toHaveCount(0);
-  // 「退出此浏览器」 is 概况's last row, named for what it signs out, and asks first.
   const login = settings(page).getByRole('region', { name: '连接', exact: true });
   await expect(login.locator('.pf-set-row-label')).toHaveText(['名称', '地址', '版本', '此浏览器']);
   const signOut = login.getByRole('button', { name: '退出此浏览器', exact: true });
@@ -240,7 +236,6 @@ test('此主机 signs a browser out from its last row after asking @host30', asy
   await expect(confirm).toContainText('此浏览器会退出此主机，再打开时需输入主机密钥。');
   await confirm.getByRole('button', { name: '取消', exact: true }).click();
   await expect(confirm).toHaveCount(0);
-  // A refused sign-out keeps the connection, and the dialog says why.
   await signOut.click();
   await confirm.getByRole('button', { name: '退出', exact: true }).click();
   await expect(confirm.getByRole('alert')).toContainText('主机暂时无法退出登录。');
@@ -275,7 +270,6 @@ test('the settings dialog is 88% of the window\'s width, 96.8% of its height, an
       // Claude Code is installed: its login stays mounted, hidden, off the Harness page (SettingsModels accountPanel).
       await expect(settings(page).getByText('正在读取', { exact: false }).filter({ visible: true })).toHaveCount(0);
       await expectFits(page, `${width}x${height} ${name}`);
-      // A 220 px menu and the page: no second list inside the page.
       expect(await settings(page).evaluate(dialog => {
         const shown = [...dialog.querySelectorAll<HTMLElement>('.pf-settings-content > section')].find(section => !section.hidden);
         const head = shown?.querySelector('.pf-settings-page-head');
@@ -352,12 +346,10 @@ test('switches Harness installation and defaults independently on a narrow scree
   await expect(model).toHaveValue('fixture / swift');
   // The read-state line above the page shifts the layout until every settings read settles.
   await expect(settings(page).getByText('正在读取主机设置…')).toHaveCount(0);
-  // A narrow window puts the collapsed menu row above the details.
   const toggle = settings(page).locator('.pf-menu-toggle');
   const detailBox = (await harnessDetail(page).boundingBox())!;
   expect((await toggle.boundingBox())!.y).toBeLessThan(detailBox.y);
   await toggle.click();
-  // Not installed: its install card alone, no tabs.
   await claude.click();
   await expect(harnessDetail(page).getByRole('region')).toHaveCount(1);
   await expect(settings(page).getByRole('tab')).toHaveCount(0);
@@ -529,7 +521,6 @@ test('此主机 shows the host and its version in one card, and none of the Harn
   await expect(settingsGroup(page, '主机').getByRole('button', { name: '此主机', exact: true })).toBeVisible();
   await expect(settings(page).getByRole('button', { name: '添加远程主机' })).toHaveCount(0);
   await expect(settings(page).getByText(/更新 Polyforge Mac 应用/)).toHaveCount(0);
-  // Every label stays on one line.
   for (const label of await settings(page).locator('.pf-settings-page:not([hidden]) .pf-set-row-label:visible').all()) {
     expect((await label.boundingBox())!.height).toBeLessThan(24);
   }
@@ -555,7 +546,6 @@ test('此主机 › 同时运行的上限 shows the resource defaults, saves a v
     await expect(field).toHaveValue('');
     await expect(field).toHaveAttribute('placeholder', `默认 ${value}`);
   }
-  // An invalid value is not written: its reason shows under it.
   await bars.fill('1.5');
   await bars.press('Enter');
   await expect(capacity.getByRole('alert')).toHaveText('须为正整数。');
@@ -620,7 +610,6 @@ test('此主机 › 运行 edits the host\'s 单步超时 and 无响应超时; o
   const step = values.getByRole('textbox', { name: '单步超时', exact: true });
   const stall = values.getByRole('textbox', { name: '无响应超时', exact: true });
   for (const field of [step, stall]) await expect(field).toHaveAttribute('placeholder', '默认');
-  // A value the host would not take is not written.
   await step.fill('-5m');
   await step.press('Enter');
   await expect(values.getByRole('alert')).toHaveText('单步超时须为正时长，例如 45m。');
@@ -732,7 +721,6 @@ test('a Claude Code model lists only what Claude Code reports, and only reads', 
   await expect(row('Opus').locator('small')).toHaveText('思考 低/中/高/极高/最高');
   for (const name of ['Haiku', 'Gateway Model']) await expect(row(name).locator('small')).toHaveCount(0);
   await openModel(page, 'Opus');
-  // A value Claude Code does not report has no row; there is no 「未知」.
   await expect(row('Opus').getByRole('term')).toHaveText(['支持的思考档位']);
   await expect(row('Opus').getByRole('list', { name: '目录报告的思考档位' }).getByRole('listitem')).toHaveText(['低', '中', '高', '极高', '最高']);
   await openModel(page, 'Haiku');
@@ -812,7 +800,6 @@ test('saves Pi authorization separately from its models and refreshes the catalo
   const authorization = (provider: string) => auth.locator(`.pf-settings-pi-authorization[data-provider="${provider}"]`);
   await expect(authorization('native-oauth')).toContainText('OAuth 登录');
   await expect(authorization('native-key')).toContainText('API Key');
-  // A stored key is replaced in place: 「已配置」, never the key.
   await expect(auth.getByLabel('native-key API Key', { exact: true })).toHaveAttribute('placeholder', '已配置');
   await expect(auth.getByLabel('native-oauth API Key', { exact: true })).toHaveCount(0);
   await expect(auth.getByText(marker)).toHaveCount(0);
@@ -856,7 +843,6 @@ test('saves Pi authorization separately from its models and refreshes the catalo
   await expect(modelRow(page, model.name)).toHaveCount(0);
   await modelSource(page, 'Pi 网关').check();
 
-  // The gateway's list with the saved model checked; a check adds at once.
   await group.getByRole('button', { name: '选择模型' }).click();
   await expect(picker.getByRole('checkbox', { name: model.id })).toBeChecked();
   await expect(picker.getByRole('listitem').filter({ hasText: second.id })).toContainText('上下文 128K');
@@ -943,7 +929,6 @@ test('groups models by provider and keeps confirmed capabilities and defaults ac
   await harnessTab(page, '模型').click();
   const models = harnessSection(page, '模型列表管理');
   const managed = models.getByRole('region', { name: '已配置连接 · 团队网关', exact: true });
-  // One connection at a time, Pi's own models after them.
   const sources = harnessDetail(page).getByRole('group', { name: '连接', exact: true });
   await expect(sources.locator('label')).toHaveText(['团队网关', '内置']);
   await expect(modelSource(page, '团队网关')).toBeChecked();
@@ -1020,7 +1005,6 @@ test('edits Cell settings in place; the Workflow tab is gone (工作流 is its o
   await expect(cellProfile(page)).toHaveText('default运行中');
   await cellRows.first().hover();
   await expect(cellRows.first()).toHaveCSS('background-color', blueBg);
-  // The Cell's settings are edited where they show: no edit button and no dialog.
   const limit = cellDetail.getByRole('textbox', { name: '同时跑的工单', exact: true });
   await expect(limit).toHaveValue('2');
   // Esc reverts only the field, not Settings; focus leaving drops the draft.
@@ -1038,7 +1022,6 @@ test('edits Cell settings in place; the Workflow tab is gone (工作流 is its o
   await limit.press('Enter');
   await expect(savedAt(limit)).toBeVisible();
   await expect(limit).toHaveValue('3');
-  // An invalid value is not written: its reason shows in red under it, and × reverts it.
   await limit.fill('-5');
   await limit.press('Enter');
   await expect(refusal(page)).toHaveText('请填整数，留空跟随主机。');
@@ -1153,12 +1136,9 @@ test('主机默认回退链 reads 未配置, adds models in the order checked, a
   await expect(feedback).toHaveText('已添加 2 个模型');
   await expect(chain.getByRole('listitem')).toHaveText([/^PiGateway Modelgateway-fixture首选删除$/, /^PiFast ModelEffort 默认fixture回退 1删除$/]);
   expect(storedTiers(info)).toEqual({ default: ['pi:gateway-fixture/swift', 'pi:fixture/swift'] });
-  // Home moves a model first and saves at once.
   await chain.getByRole('button', { name: '调整候选顺序：Fast Model · fixture' }).press('Home');
-  // Once saved, the moved model's new place is announced.
   await expect(feedback).toHaveText('Fast Model · fixture：第 1 项，共 2 项。');
   expect(storedTiers(info)).toEqual({ default: ['pi:fixture/swift', 'pi:gateway-fixture/swift'] });
-  // A model already in the chain is not offered again.
   await chain.getByRole('button', { name: '添加模型', exact: true }).click();
   await expect(add.getByRole('group', { name: '选择模型', exact: true }).getByRole('checkbox')).toHaveCount(1);
   await add.getByRole('button', { name: '撤销修改' }).click();
@@ -1230,7 +1210,6 @@ test('主机默认回退链 names a connection\'s model by its name and the conn
   await expect(chain.getByRole('button', { name: '调整候选顺序：gpt-6.2-sol · gmi-sub2' })).toBeVisible();
   await expect(chain.getByRole('button', { name: '删除 old-model' })).toBeVisible();
   expect(await shown()).not.toMatch(internal);
-  // Name first, connection second; the search finds a model by its ID or its name.
   await chain.getByRole('button', { name: '添加模型', exact: true }).click();
   const picker = chain.getByRole('group', { name: '添加模型', exact: true }).getByRole('group', { name: '选择模型', exact: true });
   const qwen = picker.locator('.pf-model-picker-row').filter({ hasText: 'Qwen Max' });
@@ -1254,7 +1233,6 @@ test('主机默认回退链 names a connection\'s model by its name and the conn
   await expect(feedback).toHaveText('已添加 1 个模型');
   expect(storedTiers(info)).toEqual({ default: [`pi:${key}/gpt-6.2-sol:high`, `pi:${gone}/old-model`, `pi:${key}/qwen-max-0901`] });
   await expect(rows).toHaveText([/^Pigpt-6\.2-solEffort 高gmi-sub2首选删除$/, /^Piold-model未在已配置的模型中回退 1删除$/, /^PiQwen Maxgmi-sub2回退 2删除$/]);
-  // Moving and deleting say what moved by its name.
   await chain.getByRole('button', { name: '调整候选顺序：Qwen Max · gmi-sub2' }).press('Home');
   await expect(feedback).toHaveText('Qwen Max · gmi-sub2：第 1 项，共 3 项。');
   await chain.getByRole('button', { name: '删除 old-model' }).click();
@@ -1392,7 +1370,6 @@ test('adds a Cell in place: each field is checked, a refusal keeps the draft bes
   await expect(form).toHaveCount(0);
   await add.click();
   await expect(id).toHaveValue('');
-  // Each field's reason shows under it and the caret goes to the first; nothing is sent.
   await id.fill('default');
   await server.fill('http://other-hub.example.test/v1');
   await expect(form.getByText('HTTP 连接不加密。')).toBeVisible();
@@ -1645,7 +1622,6 @@ test('rotates a valid Cell\'s token in place, keeps a refused token for a retry,
   await expect(secret).toHaveAttribute('type', 'password');
   await expect(secret).toHaveValue('');
   const key = 'fixture-rotated-key';
-  // A refusal shows in red with pf's words under 「详情」; the token stays for a retry, and Esc drops both.
   replies.push({ status: 409, json: { error: 'verify-key: the AIHub did not verify the new api_key (AUTH-401: invalid api key) — nothing was changed' } });
   await secret.fill(key);
   await secret.press('Enter');
@@ -1770,7 +1746,6 @@ test('removes a Cell only after confirmation and shows pf\'s refusal', async ({ 
   const before = configFile(file).read({ hub: 'team-dev' });
   expect(before.value).toBeDefined();
   await remove.click();
-  // Focus starts on cancel; the confirm button is the danger kind.
   await expect(confirm.getByRole('button', { name: '取消', exact: true })).toBeFocused();
   await expect(confirm.getByRole('button', { name: '移除', exact: true })).toHaveAttribute('data-kind', 'danger');
   await expect(confirm).toContainText('删除地址、密钥和映射');
@@ -1798,7 +1773,6 @@ test('removes a Cell only after confirmation and shows pf\'s refusal', async ({ 
   expect(configFile(file).read().hub['team-dev']).toBeUndefined();
   expect(configFile(file).read().hub.default).toBeDefined();
   expect(bodies).toEqual(Array(2).fill({ kind: 'cell-remove', id: 'team-dev' }));
-  // A removed Cell offers no second removal.
   await aihubRows(page).filter({ hasText: /^team-dev/ }).click();
   await expect(cellProfile(page)).toContainText('team-dev');
   await expect(remove).toHaveCount(0);

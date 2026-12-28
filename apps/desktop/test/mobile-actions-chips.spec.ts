@@ -20,7 +20,6 @@ test('browser: a tap on a message shows its actions, a second tap or a tap elsew
   await openThread(page, request);
   expect(await page.evaluate(() => matchMedia('(hover: none)').matches), 'a phone has no hover').toBe(true);
 
-  // A hidden button takes no tap. The first time stays, the others are quiet.
   for (const value of ['第一问', '先查一下', '查完了', '第二问', '第二答']) await expectShown(page, value, false, true);
   await expectTimes(page, true);
 
@@ -43,7 +42,6 @@ test('browser: a tap on a message shows its actions, a second tap or a tap elsew
   await elsewhere(page).tap();
   await expectShown(page, '先查一下', false, true);
 
-  // A tap where the hidden 新会话 sits only shows its row.
   const fork = actions(page, '第一问').getByRole('button', { name: '新会话', exact: true });
   const at = (await fork.boundingBox())!;
   await page.touchscreen.tap(at.x + at.width / 2, at.y + at.height / 2);
@@ -57,7 +55,6 @@ test('browser: a tap on a message shows its actions, a second tap or a tap elsew
   await expect(actions(page, '第一问').getByRole('button', { name: '复制', exact: true })).toBeAttached();
   await expectShown(page, '第一问', false, true);
 
-  // A phone may have a keyboard.
   await expectKeyboardReach(page);
   await elsewhere(page).tap();
   await expect.poll(() => buttons(page, '第二问').first().evaluate(el => el === document.activeElement)).toBe(false);

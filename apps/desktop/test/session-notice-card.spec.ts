@@ -28,7 +28,6 @@ async function show(page: Page, texts: [string, string][]) {
   await routeHistory(page, 'seed-claude', () => rows(texts));
   await open(page, /^Claude 历史/);
   await expect(thread(page).getByText('检查都过了。')).toBeVisible();
-  // The turn ended, so its rounds fold; the notice is among them.
   await fold(page).click();
 }
 
@@ -39,14 +38,12 @@ test('a background command\'s end is a one-line card: its description, its state
   await expect(row.locator('.session-notice-title')).toHaveText('后台任务：合入后检查（pm-b8）');
   await expect(row.locator('.session-notice-state')).toHaveText('已完成');
   await expect(row.locator('.session-notice-time')).toHaveText('8 分 36 秒');
-  // As high as a tool card's head; the command is not shown until opened.
   expect((await row.boundingBox())!.height).toBeLessThan(44);
   await expect(row.getByLabel('命令')).toHaveCount(0);
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   await expect(row.getByLabel('命令')).toHaveText(command);
   await expect(row.getByRole('button', { name: '复制', exact: true })).toHaveAttribute('title', '复制命令');
-  // 定位 opens the card of the call that started it and moves the focus there.
   await row.getByRole('button', { name: '定位' }).click();
   const card = thread(page).locator(`details[data-tool-key="${key}"]`);
   await expect(card).toHaveAttribute('open', '');

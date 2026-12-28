@@ -240,7 +240,6 @@ test('a session shorter than the screen: its first message never moves; one a li
     smooth(moved, opening);
     still(moved);
   }
-  // Fits without the keyboard, not over it.
   await page.locator('.session-transcript').evaluate(content => {
     (content as HTMLElement).style.boxSizing = 'border-box';
     (content as HTMLElement).style.height = `${content.parentElement!.clientHeight - 100}px`;

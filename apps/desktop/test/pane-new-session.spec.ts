@@ -38,7 +38,6 @@ test('hovering lists the workspaces with their projects; a pick starts a session
   await button.hover();
   await expect(menu).toBeVisible();
   await expect(button).toHaveAttribute('aria-expanded', 'true');
-  // A disabled workspace is not offered.
   await expect(menu.getByRole('menuitem')).toHaveText(['work未配置项目', 'shopdefault·polyforge default·docs']);
   const box = (await button.boundingBox())!;
   const shown = (await menu.boundingBox())!;
@@ -74,7 +73,6 @@ test('the keyboard opens the menu, moves through it, closes it and picks from it
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
   await expect(button).toBeFocused();
-  // Esc closed only the menu.
   await expect(right).toHaveAttribute('data-session', '');
   await page.keyboard.press('ArrowDown');
   await expect(items.first()).toBeFocused();
@@ -93,7 +91,6 @@ test('a click pins the menu and a second click closes it; a press outside closes
   const menu = page.getByRole('menu', { name: '选择工作空间新建会话' });
   await button.click();
   await expect(menu).toBeVisible();
-  // A click pinned the menu: the pointer leaving keeps it.
   await page.mouse.move(700, 970);
   await page.waitForTimeout(400);
   await expect(menu).toBeVisible();

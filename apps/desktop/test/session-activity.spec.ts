@@ -83,7 +83,6 @@ test('a running, waiting and finished session shows the same mark in its sidebar
   await expect(tab(page, '活动甲')).toHaveAttribute('aria-selected', 'true');
   await marks(page, '活动甲', undefined);
 
-  // The mark is not part of the tab's name.
   await send(page, 'hold 第一轮');
   await marks(page, '活动甲', 'running');
   await page.locator('.pane-tabbar').first().screenshot({ path: test.info().outputPath('desktop-1280-running.png') });

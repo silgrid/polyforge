@@ -97,7 +97,6 @@ test('an engine refused by its configuration: the page opens, Settings says why 
   expect(await status(), 'no engine socket while the engine is refused').toBe(0);
   await openSettings(page);
 
-  // The reason in one sentence, naming no Cell.
   await goToSettings(page, tab('AIHub'));
   const reason = settings(page).getByRole('alert').filter({ hasText: '执行引擎未运行' });
   await expect(reason).toContainText('demo');

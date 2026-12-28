@@ -10,7 +10,6 @@ test('at 1280px the state sits above the composer box, the box holds only the te
   await expect(page.locator('.session-turn-head').first().getByRole('heading')).toHaveText('pi/glm-5.3');
   await checkComposer(page, { box: 50, total: 110 });
   await checkTables(page);
-  // Tab goes from the message to 发送, then along the row under the box.
   await page.getByRole('textbox', { name: '消息', exact: true }).fill('草稿');
   for (const name of ['发送', '添加附件', '选择模型']) {
     await page.keyboard.press('Tab');

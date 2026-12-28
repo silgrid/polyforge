@@ -119,7 +119,6 @@ test('the drawer\'s rows: the pages in one row, sessions and workspaces 36 px, s
   const top = async (locator: Locator) => (await box(locator)).top;
   const brand = await box(drawer.locator('.shell-brand'));
   expect(brand.height).toBe(42);
-  // Right under the brand, with no title of their own; equal in width, touching.
   await expect(drawer.getByRole('button', { name: 'polyforge', exact: true })).toHaveCount(0);
   const links = pages.map(name => drawer.getByRole('button', { name, exact: true }));
   const cells = await Promise.all(links.map(link => link.evaluate(element => element.getBoundingClientRect().toJSON() as DOMRect)));
@@ -140,7 +139,6 @@ test('the drawer\'s rows: the pages in one row, sessions and workspaces 36 px, s
     expect(Math.round((await box(drawer.getByRole('button', { name, exact: true }))).height), name).toBe(titleRow);
   }
   expect(Math.round((await box(drawer.locator('.shell-projects-heading').first())).height)).toBe(titleRow);
-  // At the right end of the drawer's foot, each 44 × 40 px.
   const footer = drawer.locator('.shell-rail-footer');
   const refresh = drawer.locator('.shell-brand').getByRole('button', { name: '刷新页面', exact: true });
   await expect(refresh).toHaveAttribute('title', '刷新页面');
@@ -156,7 +154,6 @@ test('the drawer\'s rows: the pages in one row, sessions and workspaces 36 px, s
   }
   const reload = await rect(refresh);
   expect([Math.round(reload.width), Math.round(reload.height)]).toEqual([iconWidth, footIcon]);
-  // Beside the name and version, neither of them cut.
   const name = drawer.locator('.shell-brand-button');
   expect((await rect(name)).right).toBeLessThanOrEqual(reload.left);
   expect(await name.locator('.shell-brand-text').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
@@ -174,7 +171,6 @@ test('the drawer\'s rows: the pages in one row, sessions and workspaces 36 px, s
   }
   const workspace = drawer.locator('.shell-workspace .shell-directory-toggle').first();
   expect(Math.round((await box(workspace)).height)).toBe(row);
-  // The whole workspace row, its 「＋」 included; a session's 「⋯」 with its row.
   expect(Math.round((await box(drawer.locator('.shell-workspace > .shell-directory-head').first())).height)).toBe(row);
   expect(Math.round((await box(drawer.locator('.shell-session-item summary').first())).height)).toBe(row);
   const sessions = drawer.locator('.shell-session-row');
@@ -191,7 +187,6 @@ test('the drawer\'s rows: the pages in one row, sessions and workspaces 36 px, s
   for (const button of await drawer.locator(':is(.shell-icon-button, .shell-group-menu summary):visible').all()) {
     expect(await width(button), String(button)).toBeGreaterThanOrEqual(iconWidth);
   }
-  // A menu keeps a finger's rows.
   await drawer.locator('.shell-session-item summary').first().click();
   const items = drawer.getByRole('menu').getByRole('menuitem');
   await expect(items).toHaveText(['重命名', '归档', '删除']);
@@ -322,7 +317,6 @@ test('a tab held for half a second is dragged, a swipe still scrolls the tab bar
   expect(await order()).toBe(kept);
 });
 
-// The row under the message box is 添加附件, model, Effort, 权限 and the context use.
 test('the row under the message box is 32 px, its chips 30 px tall and a finger wide', async ({ page }) => {
   await signInByTouch(page);
   await openSession(page);

@@ -95,9 +95,7 @@ test('a quiet page says 正常 with its three sections and no issue list; the pa
   for (const name of ['本页面', '事件流', '主机']) await expect(panel(page).getByRole('region', { name, exact: true })).toBeVisible();
   const page_ = panel(page).getByRole('region', { name: '本页面', exact: true });
   await expect(page_).toContainText('浏览器');
-  // A connection that is fine has no row of its own.
   await expect(page_).not.toContainText('连接状态');
-  // One column, in this order.
   const boxes = await Promise.all(['主机资源', '本页面', '事件流', '主机'].map(name => panel(page).getByRole('region', { name, exact: true }).boundingBox()));
   for (let i = 1; i < boxes.length; i++) expect(boxes[i]!.y, 'one column').toBeGreaterThan(boxes[i - 1]!.y);
   await expect(page_).toContainText('http/1.1');

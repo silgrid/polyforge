@@ -66,7 +66,6 @@ test('健康检查 follows 此主机 in 主机\'s list; 需要处理 and 提醒 
   await expect(healthPage(page).getByRole('button', { name: '复制命令', exact: true })).toHaveCount(0);
   await expect(healthPage(page).getByText('原文', { exact: true })).toHaveCount(0);
   await expect(healthPage(page)).not.toContainText('Polyforge 版本');
-  // The rest shows names and sentences alone.
   const well = healthPage(page).getByRole('button', { name: '正常 2 项', exact: true });
   expect((await well.boundingBox())!.y).toBeGreaterThan((await shown.boundingBox())!.y);
   await healthPage(page).getByText('展开', { exact: true }).click();

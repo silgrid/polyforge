@@ -22,7 +22,6 @@ test('the update card floats at the foot of a full list and leaves its last row 
   const listed = (await page.locator('.shell-session-list').boundingBox())!;
   if (shots) await page.screenshot({ path: `${shots}/full-list-1440.png`, animations: 'disabled' });
 
-  // The narrowest sidebar with the largest interface font.
   await width(page).press('Home');
   await expect(width(page)).toHaveAttribute('aria-valuenow', '176');
   await rail(page).getByRole('button', { name: '设置', exact: true }).click();

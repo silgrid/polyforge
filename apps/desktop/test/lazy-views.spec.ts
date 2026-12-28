@@ -74,7 +74,6 @@ test('the first screen loads no view chunk and one stylesheet; each view fetches
       await entry.open(page);
       await expect(entry.shown(page)).toBeVisible();
       const fetched = [...loaded].filter(url => !before.has(url));
-      // No stylesheet comes with the chunk.
       expect(fetched.filter(assetScript).length, `${entry.name}: the chunks fetched on opening`).toBeGreaterThan(0);
       expect(fetched.filter(assetSheet)).toEqual([]);
       if (entry.name === '设置') await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
@@ -102,7 +101,6 @@ test('while a view\'s chunk loads its place says 「正在加载…」, the page
   release();
   await expect(page.getByRole('main', { name: '工作', exact: true })).toBeVisible();
   await expect(page.getByText('正在加载工单…', { exact: true })).toHaveCount(0);
-  // Closed before its chunk came, 设置 stays closed.
   await expect(settings(page)).toHaveCount(0);
   await railEntry('设置')(page);
   await expect(entries[0].shown(page)).toBeVisible();
@@ -126,7 +124,6 @@ test('a chunk the host no longer has (404) shows 「无法加载…」 with 「�
       }
     });
   }
-  // 「页面无法启动」 is only for a page that never started.
   await expect(page.locator('html')).not.toHaveAttribute('data-pf-fatal');
   await expect(page.getByRole('heading', { name: 'Polyforge 页面无法启动' })).toHaveCount(0);
   // 重新加载 is a new page, which fetches the chunks again.

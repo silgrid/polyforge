@@ -197,7 +197,6 @@ test('源代码 in the card\'s head swaps the picture for its code under the sam
   await expect(first.getByRole('img', { name: 'SVG 图' }).locator('text')).toHaveText('小图');
   await checkCard(first, 'svg', small);
   await expect(first.getByRole('img', { name: 'SVG 图' }).locator('text')).toHaveText('小图');
-  // Whatever the fence's spelling, the head names the language.
   await cardHead(diagrams.last(), 'svg');
 
   // The small one keeps its own width; the wide one is held to 60% of it and the box around it scrolls.
@@ -205,7 +204,6 @@ test('源代码 in the card\'s head swaps the picture for its code under the sam
   await expect(host.locator('text')).toHaveText('宽图');
   const sizes = await host.evaluate(node => {
     const svg = node.shadowRoot!.querySelector('svg')!;
-    // Its zoom button is between the picture and the box around it.
     const box = node.closest('.svg-picture')!;
     return { svg: svg.getBoundingClientRect().width, host: box.clientWidth, scroll: box.scrollWidth, viewBox: svg.getAttribute('viewBox') };
   });

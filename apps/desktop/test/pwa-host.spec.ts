@@ -132,7 +132,6 @@ test('the host serves /app/sw.js no-cache with an ETag; the page registers it wi
   expect(cached.some(entry => entry.endsWith(' /app/'))).toBe(true);
   expect(cached.some(entry => /\/app\/assets\/index-[\w-]+\.js$/.test(entry))).toBe(true);
 
-  // Offline the page still starts, and then says the host cannot be reached.
   await context.setOffline(true);
   await page.reload();
   await expect(page.locator('#root')).not.toBeEmpty();

@@ -21,7 +21,6 @@ test('the top bar: the host, four tools and the theme menu, no session name; tab
 
   await fromDrawer(page, 'Pi 历史', true);
   await fromDrawer(page, 'Claude 历史', true);
-  // No session name squeezes the host: it keeps its full button between the menu button and the tools.
   await expect(page.getByRole('banner').getByRole('button', { name: /^切换会话：/ })).toHaveCount(0);
   const host = (await page.locator('.shell-station-menu summary').boundingBox())!;
   const nav = (await page.getByRole('button', { name: '会话导航', exact: true }).boundingBox())!;
@@ -29,7 +28,6 @@ test('the top bar: the host, four tools and the theme menu, no session name; tab
   expect(host.width).toBeGreaterThanOrEqual(40);
   expect(host.x).toBeGreaterThanOrEqual(nav.x + nav.width);
   expect(host.x + host.width).toBeLessThanOrEqual(first.x);
-  // One pane: no switcher, split or 关闭窗格.
   const tabs = page.getByRole('tablist', { name: '会话标签' });
   await expect(tabs.getByRole('tab')).toHaveText(['Pi 历史', 'Claude 历史']);
   await expect(tabs.getByRole('tab', { name: 'Claude 历史', exact: true })).toHaveAttribute('aria-selected', 'true');
@@ -39,7 +37,6 @@ test('the top bar: the host, four tools and the theme menu, no session name; tab
   await page.getByRole('button', { name: '关闭 Claude 历史', exact: true }).click();
   await expect(tabs.getByRole('tab')).toHaveText(['Pi 历史']);
   await expect(page.locator('.pane-tabbar :is(summary[aria-label="窗格布局"], summary[aria-label="切换会话窗格"], .pane-close)')).toHaveCount(0);
-  // The pane's message box is at the screen's foot.
   const box = (await page.getByRole('textbox', { name: '消息', exact: true }).first().boundingBox())!;
   expect(box.y + box.height).toBeGreaterThan(page.viewportSize()!.height * 0.8);
   // Turns a minute or so apart (minutes 1 to 17): the first says its time, then 第 6 问 ten minutes on.
@@ -67,7 +64,6 @@ test('AIHub on a phone: 运行态势 and 我的工单 only, its actions under �
   await dash.locator('summary[aria-label="更多"]').click();
   const menu = page.getByRole('menu');
   await expect(menu.getByRole('menuitem')).toHaveText(['刷新', '管理 AIHub 连接']);
-  // Finger-wide, as the files page's 「⋯」.
   for (const item of await menu.getByRole('menuitem').all()) expect((await item.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await expect(menu).toContainText('以 林 身份');
   await page.keyboard.press('Escape');

@@ -258,7 +258,6 @@ test('⌘C / Ctrl+C copy a selection, Ctrl+C without one interrupts, ⌘V / Ctrl
     await menu.getByRole('menuitem', { name: '复制' }).click();
     await expect.poll(() => clipboard(page)).toContain('COPY_ME');
     expect(await clipboard(page)).toContain('AFTER_INTERRUPT');
-    // Esc closes it back to the terminal.
     await f.area.click({ button: 'right', position: { x: 60, y: 120 } });
     await page.keyboard.press('Escape');
     await expect(menu).toBeHidden();
@@ -273,7 +272,6 @@ test('⌘C / Ctrl+C copy a selection, Ctrl+C without one interrupts, ⌘V / Ctrl
     await page.keyboard.press('Enter');
     await expect(f.rows.locator(':scope > div').filter({ hasText: /^PASTED_BY_MENU\s*$/ })).toHaveCount(1);
 
-    // 清屏 clears the screen and the history; the prompt stays.
     await f.area.click({ button: 'right', position: { x: 60, y: 120 } });
     await menu.getByRole('menuitem', { name: '清屏' }).click();
     await expect(f.rows).not.toContainText('COPY_ME');

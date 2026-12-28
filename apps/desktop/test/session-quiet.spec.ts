@@ -20,7 +20,6 @@ test('woken 27 times, a running turn shows its last wake open; ended, live and r
   await expect(wakeLine(page)).toHaveCount(0);
   await expect(fold(page)).toHaveAccessibleName(runningLabel);
   await expect(fold(page)).toHaveAttribute('aria-expanded', 'false');
-  // Every row of the rounds before, in order, then the head and the wake's line.
   await fold(page).click();
   await expect.poll(async () => (await order(page)).length).toBe(2 + (lastRound - 1) + 1 + 3 + lastRoundRows(replay).length - 2);
   await fold(page).click();

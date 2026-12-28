@@ -93,7 +93,6 @@ test('with an app that saves files the SVG and the image go to the app, its fail
   await expect.poll(() => page.evaluate(() => window.__saves.length)).toBe(2);
   expect((await page.evaluate(() => window.__saves))[1]).toEqual({ type: 'image/png', size: photo.length, name: '图表.png', mime: 'image/png' });
   await expect(dialog.getByRole('alert')).toHaveCount(0);
-  // A closed share sheet says nothing.
   await page.evaluate(() => { window.__saveAnswer = { ok: false, code: 'failed', message: '无法写入文件，未能保存。' }; });
   await save.click();
   await expect(dialog.getByRole('alert')).toHaveText('无法下载图片：无法写入文件，未能保存。');

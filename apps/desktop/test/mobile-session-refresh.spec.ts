@@ -98,7 +98,6 @@ test('a pull up past the history\'s bottom watches a dead watch again: the reply
   await streamingReply(page, request);
   await fixture(request, 'mute', { id: 'seed-pi' });
   await fixture(request, 'emit', { id: 'seed-pi', event: delta('（第二段）') });
-  // No visibility change, no error: the page stays where it was.
   await page.waitForTimeout(1_500);
   await expect(streaming(page)).not.toContainText('（第二段）');
   const cdp = await page.context().newCDPSession(page);
@@ -220,7 +219,6 @@ test('刷新页面 in the drawer\'s brand loads the page again, once, on the sam
   await fixture(request, 'emit', { id: 'seed-pi', event: delta('（第二段）') });
   await expect(streaming(page)).toContainText('（第一段）（第二段）');
   expect(loads).toEqual([url]);
-  // The session was read, not sent to and not stopped.
   expect(commands.filter(type => !type.startsWith('get_'))).toEqual([]);
 
   await page.getByRole('button', { name: '会话导航', exact: true }).click();
@@ -351,13 +349,11 @@ test('the note at the history\'s foot takes room of its own: the last line stays
     await expect.poll(async () => (await footGeometry(page)).height, { message: 'the thread has its height back' }).toBe(base);
     await expectAtBottom(page);
   };
-  // Short of 64 px: the note takes room and goes when the finger lifts.
   await pullUp(page, cdp, 40, async () => {
     await expect(indicator(page)).toContainText('继续上拉刷新');
     await expectNoteTakesRoom(page);
   });
   await checkRest();
-  // Past 64 px: the release refreshes, and 「正在刷新…」 keeps the same room.
   const closeReached = Promise.withResolvers<void>();
   const closeRelease = Promise.withResolvers<void>();
   await page.route(/\/api\/stream\/[\w-]+\/close$/, async route => {
@@ -494,7 +490,6 @@ test('a pull taken back gives the line back @phone-390-only', async ({ page, req
     await expectAtBottom(page);
     expect(refreshes, 'no refresh').toBe(0);
   };
-  // Pulled up and taken back before lifting.
   await pullUp(page, cdp, [80, 20], async () => {
     await expect(indicator(page)).toContainText('继续上拉刷新');
     const box = await footGeometry(page);

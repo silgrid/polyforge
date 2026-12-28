@@ -92,7 +92,6 @@ test('Claude Code\'s 环境变量: masked values, 显示 once, Enter replaces, �
   await own.getByLabel('OWN_SECRET', { exact: true }).press('Enter');
   await expect.poll(() => fixture.values.claude!.OWN_SECRET).toBe('replaced');
   expect(fixture.posts.at(-1)).toEqual({ action: 'set', harness: 'claude', name: 'OWN_SECRET', value: 'replaced', version: 'v1' });
-  // A bad name is refused in place.
   await env.getByRole('button', { name: '添加变量', exact: true }).click();
   await env.getByLabel('变量名', { exact: true }).fill('1BAD');
   await env.getByLabel('变量名', { exact: true }).press('Enter');
@@ -200,7 +199,6 @@ test('a plain variable shows its value and is edited in plain text; one named li
   await fixture.install(page);
   await openEnv(page, 'Claude Code');
   const env = section(page);
-  // A plain value is in place: no 显示, nothing read on its own.
   const plain = env.locator('[data-env="ENABLE_TOOL_SEARCH"]');
   const field = plain.getByLabel('ENABLE_TOOL_SEARCH', { exact: true });
   await expect(field).toHaveValue('true');
@@ -211,7 +209,6 @@ test('a plain variable shows its value and is edited in plain text; one named li
   await expect.poll(() => fixture.values.claude!.ENABLE_TOOL_SEARCH).toBe('false');
   expect(fixture.posts.at(-1)).toEqual({ action: 'set', harness: 'claude', name: 'ENABLE_TOOL_SEARCH', value: 'false', version: 'v1' });
   await expect(field).toHaveValue('false');
-  // Named like a secret: its value only on 显示.
   const secret = env.locator('[data-env="GITHUB_TOKEN"]');
   await expect(page.getByText('synthetic-secret-value')).toHaveCount(0);
   await expect(secret.getByLabel('GITHUB_TOKEN', { exact: true })).toHaveAttribute('type', 'password');

@@ -127,7 +127,6 @@ test('只看我的: mine only, my queue counted and listed too; the choice is sa
   await expect(dash(page)).not.toContainText('摘要行不带提单人');
   await expect(dash(page).getByRole('region', { name: /^我的执行/ }).locator('.dash-row')).toHaveCount(8);
   expect(overviewReads(requests).at(-1)?.params.lens).toBe('mine');
-  // The queue keeps 只看我的.
   await metric(page, '我的就绪').locator('.dash-metric-value').click();
   await expect(tab(page, '执行')).toHaveAttribute('aria-current', 'page');
   await expect(dash(page).getByRole('group', { name: '状态' }).getByRole('button', { name: /^就绪/ })).toHaveText('就绪（可执行） 8');
@@ -157,7 +156,6 @@ test('执行: running read whole and shown 25 a page; the others 25 a page with 
   const status = dash(page).getByRole('group', { name: '状态' });
   await expect(status.getByRole('button')).toHaveText(['运行中 112', '暂停 3', '搁置 6', '就绪（可执行） 37']);
   await expect(listRows(page)).toHaveCount(25);
-  // Each filter says what it is by its own text (「全部机器」…); its field's name is only its accessible name.
   const toolbar = dash(page).locator('.dash-toolbar');
   await expect(toolbar.locator('label')).toHaveCount(0);
   for (const [name, all] of [['工作流', '全部工作流'], ['步骤', '全部步骤'], ['harness', '全部 harness'], ['模型', '全部模型'], ['机器', '全部机器'], ['分组', '不分组']]) {
@@ -223,7 +221,6 @@ const lines = (locator: Locator) => locator.evaluate(element => {
   return Math.round(height / parseFloat(style.lineHeight));
 });
 
-// What fits on one row is not spread over two.
 test('one row where it fits: 执行\'s statuses and filters, 执行池\'s rows, a member\'s role, a detail\'s back and title (owner 12-05)', async ({ page }, info) => {
   await openDashboard(page);
   await tab(page, '执行').click();
@@ -231,7 +228,6 @@ test('one row where it fits: 执行\'s statuses and filters, 执行池\'s rows, 
   const combo = (name: string) => dash(page).getByRole('combobox', { name, exact: true });
   await status.getByRole('button', { name: /^就绪/ }).click();
   await expect(listRows(page)).toHaveCount(25);
-  // 就绪, 暂停 and 搁置 have no filters but these.
   expect(new Set(await middles([status, combo('工作流'), combo('分组')])).size).toBe(1);
   await page.screenshot({ path: info.outputPath('aihub-active-one-row.png') });
   // 运行中 adds four filters: they follow on the same row and wrap only where it runs out.
@@ -257,8 +253,6 @@ test('one row where it fits: 执行\'s statuses and filters, 执行池\'s rows, 
   const project = dash(page).getByRole('region', { name: '项目详情' });
   await expect(project.getByRole('button', { name: '返回列表' })).toBeHidden();
   for (const member of await project.locator('.dash-members li').all()) expect(await lines(member)).toBe(1);
-  // At 1280 a work item's detail takes the list's place, 「返回列表」 sharing its row with the title; a project's detail
-  // still fits beside its list.
   await page.setViewportSize({ width: 1280, height: 900 });
   await expect(project.getByRole('button', { name: '返回列表' })).toBeHidden();
   await tab(page, '执行').click();
@@ -314,7 +308,6 @@ test('仅看：失联 from 运行态势 and 「机器：X」 from 执行池 narr
   const machines = dash(page).getByRole('table', { name: '机器' });
   await expect(machines.locator('tbody tr')).toHaveCount(5);
   await expect(machines.getByRole('row', { name: /^mac-test/ })).toContainText('失联 18 分钟');
-  // Slots and drain come from each machine's live summary; a machine that sends none says why.
   await expect(machines.getByRole('row', { name: /^ci-1/ }).locator('td[data-label="槽位"]')).toHaveText('28/28 · 等待 2');
   await expect(machines.getByRole('row', { name: /^gcp-a/ }).locator('td[data-label="状态"]')).toHaveText('升级前已摘下');
   await expect(machines.getByRole('row', { name: /^ci-2/ }).locator('td[data-label="状态"]')).toHaveText('正常');
@@ -345,7 +338,6 @@ test('a work item\'s detail is read-only: this host\'s steps, another machine\'s
   // The live summary has them for any machine.
   await expect(detail.locator('dl div').filter({ hasText: /^当前步骤/ })).toContainText('审查');
   await expect(detail.locator('dl div').filter({ hasText: /^harness · 模型/ })).toContainText('Claude Code · claude-opus-5-5');
-  // A field without a value is not listed.
   await expect(detail.locator('.dash-fields dd').filter({ hasText: /^—$/ })).toHaveCount(0);
   await expect(detail.locator('.dash-fields dt').filter({ hasText: /^(等待依赖|落地锁排位|子工单)$/ })).toHaveCount(0);
   // The steps of another machine's work item are read only when asked, once.
@@ -579,6 +571,5 @@ test('执行: a work item\'s title stays readable beside the other columns and b
   await page.setViewportSize({ width: 1440, height: 900 });
   await listRows(page).first().getByRole('button').first().click();
   await expect(dash(page).getByRole('region', { name: '工单详情' })).toBeVisible();
-  // 1280 has no room for both: there the detail takes the list's place.
   for (const width of [2560, 1920, 1440]) await readable(width, 'beside the detail');
 });

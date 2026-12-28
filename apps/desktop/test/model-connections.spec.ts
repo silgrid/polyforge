@@ -174,14 +174,12 @@ test('third-party connections: Pi speaks three protocols, Claude Code one gatewa
     await expect(protocol).toHaveValue('openai-completions');
     await expect(protocol.getByRole('option')).toHaveText(['OpenAI 兼容（Chat Completions）', 'OpenAI Responses', 'Anthropic Messages']);
     await form.getByLabel('显示名称').fill(piName);
-    // Every protocol serves every permission, so picking another one adds no note.
     await protocol.selectOption('openai-responses');
     await expect(protocol).toHaveValue('openai-responses');
     await expect(form.getByRole('note')).toHaveCount(0);
     await form.getByLabel('接口地址').fill(`${gateway}/v1`);
     await expect(form.getByText('HTTP 会以明文传输 API Key 和会话内容。', { exact: false })).toBeVisible();
     await form.getByLabel('API Key', { exact: true }).fill(piKey);
-    // The models are picked once the connection is saved.
     await expect(form.getByRole('group', { name: '选择模型', exact: true })).toHaveCount(0);
     const saved = posted(page);
     const probed = posted(page, probeRoute);
@@ -218,7 +216,6 @@ test('third-party connections: Pi speaks three protocols, Claude Code one gatewa
     await harnessTab(page, '安装与登录');
     const card = auth.getByRole('region', { name: `连接 ${piName}` });
     const editor = card.getByRole('group', { name: `编辑连接 ${piName}` });
-    // Only Claude Code's gateway is called one.
     await expect(card).not.toContainText('API 网关');
     await expect(card.locator('.pf-account-name')).toHaveCount(0);
     await expect(card).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
@@ -256,7 +253,6 @@ test('third-party connections: Pi speaks three protocols, Claude Code one gatewa
     await card.getByRole('button', { name: `删除连接 ${piName}`, exact: true }).click();
     await page.getByRole('dialog', { name: `删除连接 ${piName}？` }).getByRole('button', { name: '取消', exact: true }).click();
 
-    // Claude Code has its one gateway: no tabs, no protocol choice, no model list.
     await claude.click();
     await add.click();
     const claudeForm = auth.getByRole('group', { name: '添加 Claude Code 网关', exact: true });
@@ -322,7 +318,6 @@ test('Pi add forms, discard by Esc or leaving, preset key, picking a saved conne
     await expect(form.getByLabel('接口地址')).toHaveValue('https://draft.example.invalid/v1');
     await form.getByRole('button', { name: '取消', exact: true }).click();
     await expect(form).toHaveCount(0);
-    // Both buttons are on one line under the list.
     expect(Math.abs((await addKey.boundingBox())!.y - (await add.boundingBox())!.y)).toBeLessThan(1);
     await addKey.click();
     await expect(keyForm.getByLabel('显示名称')).toHaveCount(0);
@@ -387,7 +382,6 @@ test('Pi add forms, discard by Esc or leaving, preset key, picking a saved conne
     expect((await dropped).request().postDataJSON()).toEqual({ action: 'set-models', id, version: expect.any(String), remove: ['fixture-chat'] });
     expect(JSON.parse(await readFile(modelsPath, 'utf8')).providers[id].models).toEqual([{ id: 'fixture-coder', contextWindow: 64000, input: ['text'] }]);
 
-    // The values are prefilled from the list; each saves by itself.
     const row = modelRow(group, 'fixture-coder');
     await expect(row.getByLabel('上下文长度', { exact: true })).toHaveCount(0);
     await row.getByRole('button', { name: 'fixture-coder' }).click();
@@ -425,7 +419,6 @@ test('Pi add forms, discard by Esc or leaving, preset key, picking a saved conne
     const toggled = posted(page);
     await enabled.uncheck();
     expect((await toggled).request().postDataJSON()).toMatchObject({ action: 'set-model-enabled', modelId: 'fixture-coder', enabled: false });
-    // Disabled, its values are only shown.
     await expect(enabled).not.toBeChecked();
     await expect(row.getByRole('textbox')).toHaveCount(0);
     expect(JSON.parse(await readFile(modelsPath, 'utf8')).providers[id].polyforgeConnection.disabledModels)
@@ -555,7 +548,6 @@ test('a delete the host refuses while its confirmation is open: the reason stays
     await confirm.getByRole('button', { name: '删除', exact: true }).click();
     await expect(confirm.getByRole('alert')).toHaveText(refusal);
     await expect(confirm.getByRole('button', { name: '去默认值 ›' })).toHaveCount(0);
-    // Not on the row under the confirmation.
     await expect(card.locator(':scope > .pf-set-block [role="alert"]')).toHaveCount(0);
     // Harness › 默认值 holds the host default chain.
     await confirm.getByRole('button', { name: '去主机默认回退链 ›', exact: true }).click();
@@ -633,7 +625,6 @@ test.describe('on a phone', () => {
       await expect(picker.getByRole('checkbox', { checked: true })).toHaveCount(0);
       await picker.getByLabel('搜索模型').fill('CODER');
       await expect(picker.getByRole('checkbox')).toHaveCount(1);
-      // Enter in the search must not save the connection.
       await picker.getByLabel('搜索模型').press('Enter');
       await picker.getByRole('checkbox', { name: 'fixture-coder' }).check();
       await picker.getByLabel('搜索模型').fill('');
@@ -653,7 +644,6 @@ test.describe('on a phone', () => {
       expect(await receipt.text()).not.toContain(piKey);
       await expect(form).toHaveCount(0);
       await expect(add).toBeFocused();
-      // Prefilled from the list, saved as one group with Enter.
       const group = page.getByRole('region', { name: '已配置连接 · 团队网关', exact: true });
       const [id] = Object.keys(JSON.parse(await readFile(piConfigPath, 'utf8')).providers);
       await group.locator('summary').filter({ hasText: 'fixture-coder' }).click();

@@ -272,7 +272,6 @@ test('a send from behind neither takes the focus nor scrolls the session shown',
   connect();
   await expect.poll(() => received(request)).toBe(1);
   await release(request);
-  // The turn's end reaches the page and settles.
   await page.waitForTimeout(1_000);
   expect(await page.evaluate(() => (window as unknown as { moves: string[] }).moves)).toEqual([]);
   await expect(composer(page)).toBeFocused();
