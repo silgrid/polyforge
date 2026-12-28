@@ -7,6 +7,7 @@ export * from '../notice-card.ts';
 export * from '../pane-layout.ts';
 export * from '../pane-picker.ts';
 export * from '../pending-send.ts';
+export * from '../quoted-message.ts';
 export * from '../session-activity.ts';
 export * from './session-groups.ts';
 export * from '../session-history.ts';

@@ -1,6 +1,7 @@
 import { referenceMark } from '@polyforge/contract';
 import type { Message, Session } from '@polyforge/contract';
 import { sentAttachments } from '../kit/session-upload.ts';
+import { ownWords } from './quoted-message.ts';
 import type { PendingSend } from './pending-send.ts';
 import type { ComposerAttachment } from './SessionAttachments.tsx';
 import type { Steering } from './SessionRunningDetail.tsx';
@@ -12,6 +13,10 @@ export type MemoryReference = { id: string; title: string; text: string; truncat
 
 export type ComposerState = {
   draft: string;
+  /** The letter handed over: it goes ahead of the draft, as it is (quoted-message.ts). */
+  letter?: string;
+  /** Known only while it has just been handed over. */
+  letterCount?: number;
   attachments: ComposerAttachment[];
   references: MemoryReference[];
   /** The sessions chosen with 「@」. */
@@ -51,7 +56,7 @@ export function toggleReference(composer: ComposerState, memory: Pick<MemoryRefe
   const normalize = (value: string) => value.replace(/\r\n?/g, '\n').replaceAll('\0', '�');
   const title = normalize(memory.title).replace(/\s+/g, ' ').trim() || '未命名记忆';
   const text = normalize(memory.text);
-  const used = composeMessage(composer.draft, composer.attachments, [], composer.mentions).length;
+  const used = composeMessage((composer.letter ?? '') + composer.draft, composer.attachments, [], composer.mentions).length;
   const space = messageLimit - used - referenceBlock({ title, text: '' }).length - 2;
   if (space <= truncationNote.length) return composer;
   const reference: MemoryReference = text.length <= space ? { id: memory.id, title, text }
@@ -69,7 +74,7 @@ export function continuation(session: Session, workspace: string, removedWorkspa
   const latest = messages.findLast(message => message.role === 'user' && message.text.trim());
   const reply = messages.findLast(message => message.role === 'assistant' && message.text.trim());
   return [`继续之前的会话「${session.title}」（工作空间「${workspace}」${removedWorkspaceLabel}，原会话只读）。要点：`,
-    ...first ? [`起始请求：${excerpt(sentAttachments(first.text).text, 400)}`] : [],
-    ...latest && latest !== first ? [`最新请求：${excerpt(sentAttachments(latest.text).text, 400)}`] : [],
+    ...first ? [`起始请求：${excerpt(sentAttachments(ownWords(first.text)).text, 400)}`] : [],
+    ...latest && latest !== first ? [`最新请求：${excerpt(sentAttachments(ownWords(latest.text)).text, 400)}`] : [],
     ...reply ? [`最近回复：${excerpt(reply.text, 800)}`] : [], ''].join('\n');
 }

@@ -1771,6 +1771,37 @@
   height: 12px;
 }
 
+.session-view .session-references .session-quoted-title {
+  display: block;
+  width: auto;
+  height: auto;
+  min-height: 24px;
+  padding-inline-start: 6px;
+  font-size: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.session-view .session-references button + .session-quoted-title {
+  padding-inline-start: 0;
+}
+
+.session-quoted-body {
+  margin-block: 4px 6px;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid var(--line);
+  font-size: calc(13px * var(--pf-ui-scale, 1));
+}
+
+.session-quoted-body .session-markdown p {
+  white-space: normal;
+}
+
+.session-composer .session-quoted-body {
+  max-height: min(30dvh, 240px);
+  overflow: auto;
+}
+
 .session-composer-hint {
   display: flex;
   flex-wrap: wrap;

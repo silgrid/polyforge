@@ -45,6 +45,8 @@ export type SessionPanelProps = {
   /** Offered in the composer until the session has its first message. */
   harnessChoice?: HarnessChoice;
   onManageConnections?: () => void;
+  /** An unsent letter left the composer; `signal`: its last letter's id. */
+  onLetterLeft?: (signal: string) => void;
   /** Without it the palette offers no /new. */
   onNewSession?: () => void;
   /**

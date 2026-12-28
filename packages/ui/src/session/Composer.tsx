@@ -16,17 +16,19 @@ import { continuation, excerpt, messageLimit } from './composer-state.ts';
 import { pastedFiles } from '../kit/image-attachments.ts';
 import { type SessionLocation, forkUnknownText } from './session-panel-props.ts';
 import { sentAttachments } from '../kit/session-upload.ts';
+import { ownWords, readQuoted } from './quoted-message.ts';
+import { QuotedCard } from './QuotedCard.tsx';
 
 type Pane = ReturnType<typeof useSessionPane>;
 
 export function Composer({ state: pane }: { state: Pane }) {
   const { session, updateComposer, onForgetFork, location, harnessChoice, onManageConnections, readOnly, record,
-    showLocation, unavailable, history, tools, status, loading, ready, attachments, references, mentions, attaching, editing,
+    showLocation, unavailable, history, tools, status, loading, ready, letter, letterCount, attachments, references, mentions, attaching, editing,
     pending, sending, stopPending, stopOverdue, dialogs, tasks, setDetail, reveal, setReveal, error, fileLinks, usage, input,
     summaryId, summaryToggle, summaryOpen, setSummaryOpen, feedback, sessionOptions, noModels, permissions, queuedMessages,
     queuePanel, offline, canOperate, submit, dropQueued, retryQueued, cancelEdit, addAttachments, stop, canRefresh,
     refreshHistory, answer, messages, harness, state, needsConfirmation, summaryRefusal, summarize, forkPhase, showStop, stopDisabled,
-    elsewhere, place, unstarted, composerOpen, composerForm, menus, removeReference, removeMention, landmark } = pane;
+    elsewhere, place, unstarted, composerOpen, composerForm, menus, removeReference, removeMention, removeLetter, landmark } = pane;
   const actions = <SendActions pane={pane} />;
   const embedded = landmark !== 'main' || record;
   const background = <SessionBackground items={runningWork(tools, history.tools, tasks)} onOpen={key => { setDetail(undefined); setReveal({ key }); }}
@@ -107,6 +109,7 @@ export function Composer({ state: pane }: { state: Pane }) {
                 blocked={!canOperate || forkPhase === 'submitting'} />}
               <ContextMeter usage={usage} harness={session.harness} showUnknown={embedded} />
             </>}>
+            {letter && <QuotedCard key={letter} quoted={readQuoted(letter)!} count={letterCount} onRemove={removeLetter} />}
             {mentions && mentions.length > 0 && <ul className="session-references" aria-label="要联系的会话">
               {mentions.map(({ address, name, place }) => <li key={address}>
                 <button type="button" aria-label={`移除要联系的会话 ${name}`} title="移除要联系的会话"
@@ -233,8 +236,8 @@ function SessionSummary({ id, open, messages, history, cwd, location }: {
   const recentTools = [...new Set(history.tools.filter(tool => (positions.get(tool.entryId) ?? -1) > after).map(tool => tool.name))];
   return <section className="session-summary" id={id} aria-label="会话总结" tabIndex={0}>
     <dl>
-      {firstPrompt && <><dt>{history.hasMore ? '最早可见请求' : '起始请求'}</dt><dd>{excerpt(sentAttachments(firstPrompt.text).text, 140)}</dd></>}
-      {latestPrompt && latestPrompt !== firstPrompt && <><dt>最新请求</dt><dd>{excerpt(sentAttachments(latestPrompt.text).text, 140)}</dd></>}
+      {firstPrompt && <><dt>{history.hasMore ? '最早可见请求' : '起始请求'}</dt><dd>{excerpt(sentAttachments(ownWords(firstPrompt.text)).text, 140)}</dd></>}
+      {latestPrompt && latestPrompt !== firstPrompt && <><dt>最新请求</dt><dd>{excerpt(sentAttachments(ownWords(latestPrompt.text)).text, 140)}</dd></>}
       {latestReply && <><dt>最近回复</dt><dd>{excerpt(latestReply.text, 180)}</dd></>}
       {recentTools.length > 0 && <><dt>最近回复中的工具</dt><dd>{recentTools.join('、')}</dd></>}
       {location && <><dt>项目范围</dt><dd>{location.project || '对话'}</dd></>}

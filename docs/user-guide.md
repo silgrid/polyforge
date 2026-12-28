@@ -397,8 +397,10 @@ top:
 - **待处理**: letters that name only you, and those still unanswered when the
   session they were for was deleted or archived. 「选会话处理」 opens a list at
   the button to pick a session, or start a new one;
-  the letter and everything written before it go into that session's message
-  box. Nothing is sent until you add a word and send it. The row then says
+  the letter and everything written before it stand as a card, 「来信 · …」, over
+  that session's message box: press its name to read them, × to take them off,
+  which leaves the matter waiting again. Nothing is sent until you press send,
+  with a word of your own or without. The row then says
   which session has it (this device remembers that) and no longer counts as
   unread; 「换一个会话」 gives it to another one. Once the session answers it
   goes on with the other side by itself.

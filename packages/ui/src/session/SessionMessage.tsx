@@ -10,6 +10,8 @@ import { HistoryImages } from './HistoryImages.tsx';
 import { SafeSessionMarkdown } from '../kit/SafeSessionMarkdown.tsx';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
 import { fileKind, previewSessionFile, sentAttachments } from '../kit/session-upload.ts';
+import { QuotedCard } from './QuotedCard.tsx';
+import { readQuoted } from './quoted-message.ts';
 import type { TurnActivity } from './TurnActivity.tsx';
 import { TokenEstimate, rateTier, streamRateKey, streamRateStart, streamTokensPerSecond } from './stream-token-rate.ts';
 import type { RateTier, StreamRateStart } from './stream-token-rate.ts';
@@ -341,7 +343,8 @@ export const MessageRow = memo(function MessageRow({ value, switchedName, switch
   const assistant = value.role === 'assistant';
   const showThinking = useContext(ShowThinking);
   const thinking = assistant && showThinking ? value.thinking : undefined;
-  const sent = assistant ? undefined : sentAttachments(value.text);
+  const quoted = assistant ? undefined : readQuoted(value.text);
+  const sent = assistant ? undefined : sentAttachments(quoted?.own ?? value.text);
   const timed = value.timestamp !== undefined && (!assistant || final) && !streaming;
   const canCopy = !streaming && Boolean(value.text.trim());
   const { row, shown, tap: press } = useTapped();
@@ -350,7 +353,7 @@ export const MessageRow = memo(function MessageRow({ value, switchedName, switch
   const tap = canCopy || edit || fork || (timed && quietTime) ? press : undefined;
   if (assistant && !value.text && !value.images && !thinking) return null;
   const toolbar = (canCopy || time || edit || fork) && <div className="session-message-actions" role="group" aria-label="消息操作">
-    {canCopy && <CopyButton className="session-plain" title="复制消息" text={value.text} onFailed={() => onError('复制失败，请手动复制。')} />}
+    {canCopy && <CopyButton className="session-plain" title="复制消息" text={quoted ? [quoted.body, quoted.own].filter(Boolean).join('\n\n') : value.text} onFailed={() => onError('复制失败，请手动复制。')} />}
     {edit && actions && (edit === 'editing'
       ? <button className="session-plain" type="button" title="取消编辑" data-active onClick={actions.cancelEdit}><SessionIcon name="close" />取消</button>
       : <EditButton value={value} actions={actions} />)}
@@ -363,12 +366,13 @@ export const MessageRow = memo(function MessageRow({ value, switchedName, switch
     data-intermediate={assistant && !final || undefined} data-actions-shown={shown || undefined} tabIndex={targetId ? -1 : undefined}
     data-pending={pending?.phase} onClick={tap}>
     {named && <InputSender who="你" at={value.timestamp} />}
-    {(assistant || sent?.text) && <div className="session-message-body">
+    {(assistant || sent?.text || quoted) && <div className="session-message-body">
       {!assistant && !named && <h2 className="session-sr-only">你</h2>}
       {switchedName !== undefined && <p className="session-model-switch" title={switchedTitle}>改用 <span className="session-model-name">{switchedName}</span></p>}
       {thinking && <ThinkingFold text={thinking} durationMs={value.thinkingMs} live={streaming && !value.text} />}
+      {quoted && <QuotedCard quoted={quoted} />}
       {assistant ? value.text && <SafeSessionMarkdown text={value.text} streaming={streaming} sessionId={sessionId} />
-        : <p className="session-message-text">{sent?.text}</p>}
+        : sent?.text && <p className="session-message-text">{sent.text}</p>}
     </div>}
     {/* The pictures stand for the text's 「[图片]」 (history-images.ts). */}
     {value.images && <HistoryImages images={value.images} kind="消息图片" sessionId={sessionId} />}
