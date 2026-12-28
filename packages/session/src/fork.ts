@@ -2,7 +2,7 @@ import { readFile, rm } from 'node:fs/promises';
 import { ClaudeForkError, claudeForkEntries, claudeRewindPoint, forkClaudeSession, readClaudeConversation,
   type ClaudeConversation } from './adapters/claude-fork.ts';
 import { PiForkError, forkPiSession, forkPreview, listPiForkAnchors, rewindPiSession } from './adapters/pi-fork.ts';
-import { object as record } from '@polyforge/contract';
+import { namedBy, object as record } from '@polyforge/contract';
 import { PfError, failure } from '@polyforge/kernel';
 
 import { projectMessage, spoken } from './store.ts';
@@ -46,7 +46,7 @@ async function nativePrompt(store: SessionStore, session: Session, rowId: string
   return { entryId: anchors[prompts.length - 1].entryId, claude };
 }
 
-export async function rewindSession(store: SessionStore, session: Session, rowId: string): Promise<{ resumeAt?: string }> {
+export async function rewindSession(store: SessionStore, session: Session, rowId: string, text: string): Promise<{ resumeAt?: string }> {
   const { entryId, claude } = await nativePrompt(store, session, rowId);
   const source = { ...session, stateDir: store.runtimeDir(session.id) };
   try {
@@ -58,7 +58,7 @@ export async function rewindSession(store: SessionStore, session: Session, rowId
     }
     throw nativeError(error);
   }
-  if (!store.truncateHistory(session.id, rowId)) store.update(session, { firstMessage: undefined });
+  if (!store.truncateHistory(session.id, rowId)) store.update(session, { firstMessage: namedBy(text) });
   return {};
 }
 

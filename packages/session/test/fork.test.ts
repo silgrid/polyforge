@@ -48,6 +48,6 @@ test('分叉只读一次会话记录：a Claude fork or rewind reads the source 
   assert.deepEqual(store.history(child.id, 50).messages, store.history(session.id, 50).messages.slice(0, 4));
 
   reads = 0;
-  assert.deepEqual(await rewindSession(store, session, 'branch'), { resumeAt: native(11) });
+  assert.deepEqual(await rewindSession(store, session, 'branch', '换个问法'), { resumeAt: native(11) });
   assert.equal(reads, 1);
 });

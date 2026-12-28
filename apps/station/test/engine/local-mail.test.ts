@@ -398,8 +398,7 @@ test('the host registers its ordinary open sessions alone, and says of a ticket\
   const plain = store.create('pi', state), archived = store.create('pi', state);
   store.update(plain, { firstMessage: `  查一下\n401  ${'长'.repeat(60)}` });
   store.update(archived, { archived: true });
-  store.create('pi', off);
-  store.create('pi', unbound);
+  for (const session of [archived, store.create('pi', off), store.create('pi', unbound)]) store.update(session, { firstMessage: '帮我看看' });
   store.create('pi', state, undefined, { kind: 'butler', butler: { cell: 'demo', project: 'fixture', wi: 'wi_run', generation: 1 } });
   store.stage('pi', state, undefined, undefined, 'step').publish();
   const reports: { id: string; auto_name?: string }[][] = [], receipts: { id: string; outcome: string }[] = [];
@@ -436,6 +435,7 @@ test('an address at AIHub reaches a session of this host here; one that is not h
   const station = wiredServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
   const start = () => station.sessions.start(owner, { cwd: state, harness: 'pi' });
   const session = await start(), writer = await start(), gone = await start();
+  station.sessions.store.update(station.sessions.store.sessions.get(session.id)!, { firstMessage: '帮我看看' });
   t.after(async () => {
     for (const { id } of [session, writer]) station.sessions.stop(owner, { id });
     await rm(state, { recursive: true, force: true });
