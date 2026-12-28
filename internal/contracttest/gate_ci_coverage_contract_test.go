@@ -153,7 +153,7 @@ func TestGateRunsTheConfsCommands(t *testing.T) {
 		t.Errorf("the gate's G2.e2e does not run the acceptance harness: %q", items["G2.e2e"])
 	}
 	composed := items["G0.fragments-composed"]
-	for _, want := range []string{"go run ./tools/fragments composed", "TestDocsQuoteTheWindowSQL", "TestUpgradeFragments", "TestUpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion", "TestDocSetUpgrade"} {
+	for _, want := range []string{"go run ./tools/fragments composed", "./internal/contracttest", "TestDocsQuoteTheWindowSQL", "TestUpgradeFragments", "TestUpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion", "TestDocSetUpgrade"} {
 		if !strings.Contains(composed, want) {
 			t.Errorf("G0.fragments-composed must run %q: %s", want, composed)
 		}

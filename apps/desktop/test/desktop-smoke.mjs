@@ -402,9 +402,11 @@ try {
   assert.deepEqual(await remote.evaluate(() => [typeof window.polyforgeClient, 'windowChrome' in window.polyforgeClient]), ['object', false]);
   // The 网页 tab (main/index.ts isWebTabFrame): a frame of the host's preview origin — its name on another port — reaches
   // none of the app's bridges nor the login cookie; the page's own origin and any other address never load in a frame.
-  const previewReads = [];
+  const previewReads = [], elsewhereReads = [];
+  const { origin: elsewhere } = await serve((req, res) => { elsewhereReads.push(req.url); html(res, '<h1>站外</h1>'); }, { tls: false });
   const { origin: previewOrigin } = await serve((req, res) => {
     previewReads.push(req.url);
+    if (req.url === '/files/acme/away/') return res.writeHead(302, { Location: `${elsewhere}/redirected` }).end();
     if (req.url === '/files/acme/tall/') return html(res, '<p style="height:4000px">上</p><h2 id="b">下</h2><p style="height:4000px"></p>');
     if (req.url !== '/files/acme/untitled/') return html(res, `<h1>dev ${req.url}</h1><a href="https://example.com/from-tab" target="_blank" rel="noreferrer">站外</a>`);
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -775,6 +777,22 @@ try {
   await openLinks([reportAt]);
   await expect.poll(() => readsOf('/files/acme/report/')).toBeGreaterThan(again);
   await delay(500);
+  assert.deepEqual(await previewWindows(), [[reportAt, '远端页面'], [untitledAt, 'untitled']]);
+  // A preview page has no bridge of the app, and neither it nor a frame of the host page leaves the host by itself or by a redirect.
+  assert.deepEqual(await inWindow(app, reportAt, '[typeof window.polyforgeClient, typeof window.workstation]'), { value: ['undefined', 'undefined'] });
+  const { sandbox: previewSandbox, webviewTag: previewWebview } = (await windowState(app)).find(window => window.url === reportAt).prefs;
+  assert.deepEqual([previewSandbox, previewWebview], [true, false]);
+  await inWindow(app, reportAt, `location.href = ${JSON.stringify(`${elsewhere}/navigated`)}`);
+  await delay(500);
+  await inWindow(app, reportAt, `location.href = '/files/acme/away/'`);
+  await expect.poll(() => readsOf('/files/acme/away/')).toBe(1);
+  await remote.evaluate(address => {
+    document.body.append(Object.assign(document.createElement('iframe'), { className: 'smoke-frame', src: address }));
+  }, `${previewOrigin}/files/acme/away/`);
+  await expect.poll(() => readsOf('/files/acme/away/')).toBe(2);
+  await delay(500);
+  await remote.evaluate(() => { for (const frame of document.querySelectorAll('.smoke-frame')) frame.remove(); });
+  assert.deepEqual(elsewhereReads, [], 'a preview page or a frame of the host page went off the host');
   assert.deepEqual(await previewWindows(), [[reportAt, '远端页面'], [untitledAt, 'untitled']]);
   // An address with a fragment is loaded anew too, and shows that place.
   const tallAt = `${previewOrigin}/files/acme/tall/#b`;

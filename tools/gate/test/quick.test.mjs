@@ -43,7 +43,7 @@ test('quick.sh runs every check a change reaches, and a red one fails it', t => 
     'item\tQ\tother\tcmd\thost\techo not reached', 'paths\tQ.red\tsrc/*,x', 'paths\tQ.base\t*.ts', 'paths\tQ.other\tdocs/*', 'queue\tbefore\tQ'];
   put('tools/gate/groups.tsv', table.join('\n') + '\n');
   git('init', '-q'); git('add', '-A'); git('commit', '-qm', 'one');
-  put('src/deep/a.ts', '1'); git('add', '-A'); git('commit', '-qm', 'two');
+  put('src/说明.ts', '1'); git('add', '-A'); git('commit', '-qm', 'two');
   const quick = () => spawnSync('bash', ['tools/gate/quick.sh', 'HEAD^'], { cwd, encoding: 'utf8' });
   let r = quick();
   assert.equal(r.status, 1);

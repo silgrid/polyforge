@@ -46,7 +46,8 @@ EOF
 cat > "$T/bin/curl" <<EOF
 #!/bin/bash
 # fake curl: $DL_ORIGIN/<path> → the fake VM's dl/<path>, $SITE_ORIGIN/<path> → its site/<path>;
-# FAKE_CURL_CORRUPT=1 serves one wrong byte, FAKE_CURL_CORRUPT_SITE=1 only for $SITE_ORIGIN
+# FAKE_CURL_CORRUPT=1 serves one wrong byte, FAKE_CURL_CORRUPT_SITE=1 only for $SITE_ORIGIN,
+# FAKE_CURL_GONE=<code> is the answer for a file that is not there
 out= fmt= url= f=0
 while (( \$# )); do case \$1 in -o) out=\$2; shift 2 ;; -w) fmt=\$2; shift 2 ;; --max-time) shift 2 ;; -f*|-*f*) f=1; shift ;; -*) shift ;; *) url=\$1; shift ;; esac; done
 corrupt=\${FAKE_CURL_CORRUPT:-0}
@@ -55,7 +56,7 @@ case \$url in
   $SITE_ORIGIN/*) path=$VMROOT/site/\${url#$SITE_ORIGIN/}; [[ \${FAKE_CURL_CORRUPT_SITE:-0} == 1 ]] && corrupt=1 ;;
   *) path=/nonexistent ;;
 esac
-if [[ -f \$path ]]; then code=200; else code=404; fi
+if [[ -f \$path ]]; then code=200; else code=\${FAKE_CURL_GONE:-404}; fi
 if [[ \$code == 200 && -n \$out ]]; then
   if [[ \$corrupt == 1 && \$out != /dev/null ]]; then { cat "\$path"; printf x; } > "\$out"; else cat "\$path" > "\$out"; fi
 fi
@@ -332,6 +333,10 @@ ok 'site：三次拒绝后 VM 仍未动' test "$tree_before" = "$(vm_tree)"
 # The page stops writing favicon.svg, which the first site run published.
 sed -i "/'favicon.svg': src('favicon.svg'),/d" "$SV/site/build.mjs"
 fav=$(sha256sum < "$VMROOT/site/favicon.svg" | cut -c1-64)
+site_rel_kept() { FAKE_CURL_GONE=200 site_rel; }
+rc_is 'site：删掉的 favicon.svg 公网仍答 200 → 回退，exit 10' 10 site_rel_kept
+newest_run > /dev/null
+ok 'site：回退后 VM = 镜像目录，favicon.svg 还在' bash -c '[[ $1 == "$2" && -e $3/site/favicon.svg ]]' _ "$(vm_tree)" "$(mirror_tree)" "$VMROOT"
 ok 'site：主页不再生成 favicon.svg → 发布' site_rel
 S5=$(newest_run)
 ok 'site：PROMOTE.json 的 remove、plan 的 site.remove、VM promote 的最后一步都是 favicon.svg；diff 列出「删除」' bash -c '
