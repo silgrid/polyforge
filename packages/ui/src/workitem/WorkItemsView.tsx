@@ -215,15 +215,15 @@ function ItemDetail({ section, row, workspace, onList, onRead, onOpenRunning, ca
         {!phone && <button type="button" className="shell-button shell-icon-button work-detail-close" aria-label="关闭详情" title="关闭详情"
           onClick={onList}><CloseIcon /></button>}</div>
       <dl className="work-fields">
-        <dt>项目</dt><dd>{item.project || '未指定'}</dd>
-        {profile && <><dt>AIHub</dt><dd>{profile}</dd></>}
-        {!task && item.bundle && <><dt>工作流</dt><dd>{workflowLabel(item.bundle)}</dd></>}
-        {!task && item.currentStep && <><dt>当前步骤</dt><dd>{stepLabel(item.currentStep)}</dd></>}
-        {task && item.model && <><dt>模型</dt><dd title={item.model}>{candidateLabel(item.model, catalogs)}</dd></>}
-        {task && elapsed !== undefined && <><dt>用时</dt><dd>{formatDuration(elapsed)}{runningTask(item.status) && '（运行中）'}</dd></>}
-        {!task && updatedAt && <><dt>最近更新</dt><dd>
+        <div><dt>项目</dt><dd>{item.project || '未指定'}</dd></div>
+        {profile && <div><dt>AIHub</dt><dd>{profile}</dd></div>}
+        {!task && item.bundle && <div><dt>工作流</dt><dd>{workflowLabel(item.bundle)}</dd></div>}
+        {!task && item.currentStep && <div><dt>当前步骤</dt><dd>{stepLabel(item.currentStep)}</dd></div>}
+        {task && item.model && <div><dt>模型</dt><dd title={item.model}>{candidateLabel(item.model, catalogs)}</dd></div>}
+        {task && elapsed !== undefined && <div><dt>用时</dt><dd>{formatDuration(elapsed)}{runningTask(item.status) && '（运行中）'}</dd></div>}
+        {!task && updatedAt && <div><dt>最近更新</dt><dd>
           <time dateTime={updatedAt} title={dateMinute(updatedAt)}>{relativeTime(updatedAt)}</time>
-        </dd></>}
+        </dd></div>}
       </dl>
       {watchable && read?.value && decide?.(item, workspace, retry, chat)}
       {!task && item.blockerParked && <p className="work-callout work-blocker-parked">

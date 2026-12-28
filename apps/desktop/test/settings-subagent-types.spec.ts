@@ -120,6 +120,9 @@ test('custom types: list with where the files live, invalid files with their err
   await editor(page).getByRole('group', { name: 'Pi 工具' }).getByLabel('find').uncheck();
   await editor(page).getByLabel('给 Claude Code 用').check();
   await editor(page).getByLabel('Claude Code 工具').fill('Read, Grep');
+  const mark = (await claude.getByRole('checkbox').boundingBox())!, words = (await ink(claude.locator('legend label'))).left;
+  expect(words - mark.x - mark.width, 'the words stand 6px after their checkbox').toBeCloseTo(6, 0);
+  expect((await ink(claude.getByText('Claude Code 工具', { exact: true }))).left, 'and over what is below').toBeCloseTo(words, 0);
   await page.screenshot({ path: test.info().outputPath('type-editor.png') });
   await editor(page).getByRole('button', { name: '保存', exact: true }).click();
   await expect(editor(page)).toHaveCount(0);

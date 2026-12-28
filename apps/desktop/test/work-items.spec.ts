@@ -541,6 +541,22 @@ test('手机上的实际工单页步骤设置仍是只读', async ({ browser }) 
   await context.close();
 });
 
+test('手机上工单的字段名和值总在同一行，哪种宽度都不拆开', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  await mock(page);
+  await openRunningItem(page);
+  const fields = detail(page).locator('.work-fields');
+  await expect(fields.locator('dt')).toHaveText(['项目', 'AIHub', '工作流', '当前步骤', '最近更新']);
+  for (let width = 340; width <= 430; width += 10) {
+    await page.setViewportSize({ width, height: 844 });
+    const tops = await fields.locator('dt').evaluateAll(names => names.map(name =>
+      [name, name.nextElementSibling!].map(part => Math.round(part.getBoundingClientRect().top))));
+    for (const [name, value] of tops) expect(value, `${width} wide`).toBe(name);
+  }
+  await context.close();
+});
+
 test('手机上的实际工单页能点开看会话，步骤浮框关闭按钮能点到 44 像素', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const page = await context.newPage();

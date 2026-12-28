@@ -70,10 +70,10 @@
 .work-content .work-detail-back { display: none; }
 .work-detail-title > h2 { margin-inline-end: auto; }
 .work-detail-close { flex: none; }
-.work-fields { margin: -10px 0 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.work-fields :is(dt, dd) { display: inline-block; max-width: 100%; margin: 0; overflow-wrap: anywhere; }
-.work-fields dt { margin-inline-end: 5px; }
-.work-fields dd:not(:last-child) { margin-inline-end: 14px; }
+.work-fields { display: flex; flex-wrap: wrap; gap: 0 14px; margin: -10px 0 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.work-fields > div { display: flex; gap: 5px; min-width: 0; }
+.work-fields dt { flex: none; }
+.work-fields dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .work-prose { white-space: pre-wrap; }
 .work-body { --folded-height: min(55dvh, 520px); }
 .work-callout {

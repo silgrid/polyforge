@@ -102,6 +102,21 @@ test.describe('in the page, a phone browser', () => {
       .toHaveAccessibleDescription('');
   });
 
+  test('in the dark the list of pages and the list of Harnesses are brighter than the page, like every card', async ({ page }) => {
+    await signInWith(page);
+    await open(page);
+    await page.evaluate(() => { for (const part of [document.documentElement, document.querySelector('.pf-settings')!]) part.setAttribute('data-theme', 'dark'); });
+    const seen = (target: Locator) => target.evaluate(node => {
+      let under = node.parentElement!;
+      while (getComputedStyle(under).backgroundColor === 'rgba(0, 0, 0, 0)') under = under.parentElement!;
+      return [node, under].map(part => getComputedStyle(part).backgroundColor);
+    });
+    await expect.poll(() => seen(nav(page).getByRole('button', { name: '外观', exact: true }))).toEqual(['rgb(38, 38, 41)', 'rgb(30, 30, 32)']);
+    await go(page, 'Harness');
+    await expect.poll(() => seen(settings(page).getByRole('navigation', { name: 'Harness 列表', exact: true }))).toEqual(['rgb(38, 38, 41)', 'rgb(30, 30, 32)']);
+    await page.screenshot({ path: test.info().outputPath('dark-harness.png') });
+  });
+
   test('Harness lists Pi and Claude Code; one goes in under ← with its path 设置 › Harness; ←, Esc go up one level at a time', async ({ page }) => {
     test.setTimeout(90_000);
     await signInWith(page);

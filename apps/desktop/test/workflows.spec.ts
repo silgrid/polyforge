@@ -792,7 +792,9 @@ test('workflow copy entries: built-in only clone; new without steps; edit autosa
   await expect(editor(page)).toBeVisible();
   await expect(editor(page).getByRole('textbox', { name: '工作流名称' })).toHaveValue('fresh-lane');
   await expect(editor(page).getByText(noStepsHint)).toBeVisible();
-  await editor(page).getByRole('button', { name: '返回列表' }).click();
+  const back = editor(page).getByRole('button', { name: '返回列表' });
+  expect((await back.locator('svg').boundingBox())!.x, 'the way back starts where the content does').toBeCloseTo((await editor(page).locator('.wf-editor-body').boundingBox())!.x, 0);
+  await back.click();
   await expect(editor(page)).toHaveCount(0);
 
   await list(page).getByRole('button', { name: /^team-review/ }).click();
