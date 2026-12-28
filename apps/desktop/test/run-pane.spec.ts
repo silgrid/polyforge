@@ -273,7 +273,14 @@ const painted = (card: Locator) => card.evaluate(node => {
   const rgb = (color: string) => { canvas.clearRect(0, 0, 1, 1); canvas.fillStyle = color; canvas.fillRect(0, 0, 1, 1); return [...canvas.getImageData(0, 0, 1, 1).data]; };
   const light = (color: string) => rgb(color).slice(0, 3).map(part => part / 255).map(part => part <= .04045 ? part / 12.92 : ((part + .055) / 1.055) ** 2.4)
     .reduce((sum, part, index) => sum + part * [.2126, .7152, .0722][index]!, 0);
-  const behind = (element: Element): string => { const color = getComputedStyle(element).backgroundColor; return rgb(color)[3] ? color : behind(element.parentElement!); };
+  const behind = (element: Element): string => {
+    const color = getComputedStyle(element).backgroundColor;
+    if (rgb(color)[3] === 255) return color;
+    const under = behind(element.parentElement!);
+    canvas.fillStyle = under; canvas.fillRect(0, 0, 1, 1);
+    canvas.fillStyle = color; canvas.fillRect(0, 0, 1, 1);
+    return `rgb(${[...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3)})`;
+  };
   const texts = [...node.querySelectorAll('*')].filter(part => [...part.childNodes].some(child => child.nodeType === 3 && child.textContent!.trim()));
   const style = getComputedStyle(node);
   return { background: rgb(style.backgroundColor).join(), border: rgb(style.borderTopColor).join(), line: style.borderTopStyle,

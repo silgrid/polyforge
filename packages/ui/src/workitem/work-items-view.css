@@ -51,6 +51,7 @@
   padding-block: 6px;
 }
 .work-row:has(> .work-ref) { display: grid; grid-template-columns: 4ch minmax(0, 1fr) auto; }
+:is(.work-row, .work-detail-title) > .work-status { max-width: 40%; white-space: normal; overflow-wrap: anywhere; }
 .work-row:has(> .work-ref) > .work-status { max-width: 8em; }
 .work-row-icon { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: var(--r8); color: var(--dim); background: var(--hover); }
 .work-row-icon .shell-icon { width: 16px; height: 16px; }

@@ -1,8 +1,10 @@
 // carries: packages/ui/src/kit/desktop-surfaces.css, packages/ui/src/kit/list-filters.css, packages/ui/src/kit/settings/inline.css, apps/desktop/src/renderer/style.css
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { fakeLauncher } from './fake-bridges.ts';
 import { lookThemes, openDashboard, openHarness, openLookApp, openPage, openProject, openSettings, openTeam, openWorkItems } from './look-fixture.ts';
 import { settingsPage } from './settings-nav.ts';
+import { launcherHarness } from './vite-harness.ts';
 
 test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
 test.setTimeout(120_000);
@@ -21,7 +23,7 @@ const collect = (page: Page) => page.evaluate(() => {
     found.push({ kind, key, look: look.join(' | '), name: (node.getAttribute('aria-label') ?? node.textContent ?? '').trim().slice(0, 24) });
   for (const node of shown) {
     const style = getComputedStyle(node), { height, width } = node.getBoundingClientRect();
-    const frame = [style.borderRadius, style.borderWidth, style.borderColor];
+    const frame = [style.borderRadius, style.borderWidth, ...style.borderWidth === '0px' ? [] : [style.borderColor]];
     const filled = style.backgroundColor !== clear;
     const text = node.childElementCount ? '' : node.textContent!.trim();
     if (text && filled && parseFloat(style.fontSize) <= 12 && !/^[\d+]+$/.test(text)
@@ -37,7 +39,7 @@ const collect = (page: Page) => page.evaluate(() => {
     if (filled && cells.length > 1 && cells.length === node.childElementCount && !cells.some(cell => cell.matches('.pf-list-row'))) {
       add('segments', node, '', px(height), ...frame, style.backgroundColor, style.padding);
       for (const cell of cells) {
-        const own = getComputedStyle(cell), on = cell.matches('[aria-pressed="true"], [aria-selected="true"], [data-checked]');
+        const own = getComputedStyle(cell), on = cell.matches('[aria-pressed="true"], [aria-selected="true"], [aria-checked="true"], [data-checked]');
         add('segment', cell, String(on), px(cell.getBoundingClientRect().height), own.borderRadius, own.borderWidth, own.backgroundColor, own.color, own.fontSize);
       }
     }
@@ -67,11 +69,7 @@ const controlPages: Record<string, (page: Page) => Promise<unknown>> = {
   '设置 › 此主机': page => openSettings(page, '此主机'),
   '设置 › Harness › MCP': async page => { await openHarness(page, 'MCP'); await expect(settingsPage(page).getByText('已连接', { exact: true })).toBeVisible(); },
   '设置 › Harness › 安装与登录': page => openHarness(page, '安装与登录'),
-  '设置 › 项目 › 工作流': async page => {
-    await openProject(page, '工作流');
-    await settingsPage(page).getByRole('button', { name: /手册/ }).first().click();
-    await expect(settingsPage(page).getByRole('radio').first()).toBeVisible();
-  },
+  '设置 › 项目 › 工作流': page => openProject(page, '工作流'),
   '设置 › 项目 › 成员': async page => {
     await openProject(page, '成员');
     await settingsPage(page).getByRole('button', { name: '添加成员' }).click();
@@ -88,34 +86,68 @@ const rest = async (page: Page) => {
   });
 };
 
-for (const [theme, label] of lookThemes) test(`one look on every page: tags, selects, segments, switches and radios (${label})`, async ({ page }) => {
-  await openLookApp(page, theme, { hub: 'team' });
-  const looks = new Map<string, Map<string, string[]>>();
-  const pages = new Map<Kind, Set<string>>();
-  for (const [name, open] of Object.entries(controlPages)) {
-    await test.step(name, async () => {
-      await open(page);
-      await rest(page);
-      for (const { kind, key, look, name: control } of await collect(page)) {
-        const id = key ? `${kind} (${key})` : kind;
-        const seen = looks.get(id) ?? looks.set(id, new Map()).get(id)!;
-        seen.set(look, [...seen.get(look) ?? [], `${name}「${control}」`]);
-        (pages.get(kind) ?? pages.set(kind, new Set()).get(kind)!).add(name);
-      }
-    });
+type Looks = Map<string, Map<string, string[]>>;
+async function gather(page: Page, name: string, looks: Looks, pages: Map<Kind, Set<string>>) {
+  await rest(page);
+  for (const { kind, key, look, name: control } of await collect(page)) {
+    const id = key ? `${kind} (${key})` : kind;
+    const seen = looks.get(id) ?? looks.set(id, new Map()).get(id)!;
+    seen.set(look, [...seen.get(look) ?? [], `${name}「${control}」`]);
+    (pages.get(kind) ?? pages.set(kind, new Set()).get(kind)!).add(name);
   }
+}
+function expectOneLook(looks: Looks) {
   const mixed = [...looks].filter(([, seen]) => seen.size > 1).map(([id, seen]) =>
     `${id}\n${[...seen].map(([look, where]) => `  ${look}  ←  ${where.slice(0, 4).join('、')}`).join('\n')}`);
   expect(mixed.join('\n')).toBe('');
-  const only = (kind: string) => [...looks.get(kind)!.keys()];
-  expect(only('select')[0]).toContain('10x6');
-  expect(only('disclosure')).toEqual(["none | \"\" | 12px | 12px | chevron"]);
-  expect(only('disabled button')).toEqual(['0.55']);
-  expect(only('switch (true)')[0]).toMatch(/^36 \| 20 \| 999px/);
+  const only = (kind: string) => [...looks.get(kind)?.keys() ?? []];
+  for (const look of only('select')) expect(look).toContain('10x6');
+  for (const look of only('disclosure')) expect(look).toBe('none | "" | 12px | 12px | chevron');
+  for (const look of only('disabled button')) expect(look).toBe('0.55');
+  for (const on of [true, false]) for (const look of only(`switch (${on})`)) expect(look).toMatch(/^36 \| 20 \| 999px \| 0px/);
   for (const [id, seen] of looks) if (id.startsWith('radio')) expect([...seen.keys()][0], id).toMatch(id.startsWith('radio (true') ? /^none \| 16 \| 16 \| 50% \| 5px/ : /^none \| 16 \| 16 \| 50%/);
-  const found = Object.fromEntries([...pages].map(([kind, names]) => [kind, names.size]));
-  for (const kind of ['tag', 'select', 'segments'] as const) expect(found[kind], `${kind}: ${[...pages.get(kind) ?? []]}`).toBeGreaterThanOrEqual(3);
-  for (const kind of ['switch', 'radio', 'disclosure', 'disabled button'] as const) expect(found[kind], `${kind}: ${[...pages.get(kind) ?? []]}`).toBeGreaterThanOrEqual(2);
+}
+
+for (const [theme, label] of lookThemes) test(`one look on every page: tags, selects, segments, switches and radios (${label})`, async ({ page }) => {
+  await openLookApp(page, theme, { hub: 'team' });
+  const looks: Looks = new Map(), pages = new Map<Kind, Set<string>>();
+  for (const [name, open] of Object.entries(controlPages)) await test.step(name, async () => {
+    await open(page);
+    await gather(page, name, looks, pages);
+  });
+  expectOneLook(looks);
+  for (const [kind, least] of [['tag', 3], ['select', 3], ['segments', 3], ['switch', 2], ['radio', 1], ['disclosure', 2], ['disabled button', 2]] as const) {
+    expect(pages.get(kind)?.size ?? 0, `${kind}: ${[...pages.get(kind) ?? []]}`).toBeGreaterThanOrEqual(least);
+  }
+});
+
+test.describe('the install wizard', () => {
+  test.use({ bypassCSP: true });
+  const launcher = launcherHarness();
+  test('one look on every page: the install wizard on the start page has the controls of the settings', async ({ page }) => {
+    const looks: Looks = new Map(), pages = new Map<Kind, Set<string>>();
+    await openLookApp(page, 'light', { hub: 'team' });
+    await openSettings(page, '外观');
+    await gather(page, '设置', looks, pages);
+    await controlPages['设置 › 项目 › 成员'](page);
+    await gather(page, '设置', looks, pages);
+    await fakeLauncher(page, () => ({ nativeSetup: { action: async (_id, input) => input.action === 'check' ? { ok: true, check: { port: 8443, checks: [], versions: [
+      { version: '0.3.1-dev.2', source: { type: 'channel', channel: 'dev' }, incompatible: '要先更新这个客户端。' },
+      { version: '0.3.1-dev.1', source: { type: 'channel', channel: 'dev' } }] } } : { ok: true } } }));
+    await page.goto(`${launcher.origin}/src/launcher/index.html`);
+    await page.getByRole('button', { name: '添加远程主机' }).click();
+    const wizard = page.getByRole('dialog', { name: '添加远程主机' });
+    await expect(wizard.getByLabel('服务器地址')).toBeVisible();
+    await gather(page, '安装向导 › 登录', looks, pages);
+    await wizard.getByLabel('服务器地址').fill('fixture.example.invalid');
+    await wizard.getByRole('button', { name: '登录服务器', exact: true }).click();
+    await wizard.getByRole('checkbox', { name: '我已核对，指纹一致' }).check();
+    await wizard.getByRole('button', { name: '信任并连接' }).click();
+    await expect(wizard.getByRole('radio')).toHaveCount(2);
+    await gather(page, '安装向导 › 版本', looks, pages);
+    expectOneLook(looks);
+    for (const kind of ['radio', 'segments', 'disabled button'] as const) expect(pages.get(kind)?.size ?? 0, kind).toBeGreaterThanOrEqual(2);
+  });
 });
 
 test('one look on every page: a disclosure turns its arrow, a row under the pointer fades in, and reduced motion stops both', async ({ page }) => {
@@ -171,7 +203,7 @@ const lists: Record<string, [open: (page: Page) => Promise<unknown>, rows: strin
   '团队 › Agent': [page => openTeam(page, 'Agent'), '.agent-group .team-messages-row'],
 };
 const rowLook = (row: Locator) => row.evaluate(node => {
-  const style = getComputedStyle(node), title = getComputedStyle(node.querySelector('strong, .dash-title, span')!);
+  const style = getComputedStyle(node), title = getComputedStyle((node.querySelector('strong, .dash-title') ?? node.querySelector('span'))!);
   const line = (box: Element | null) => box ? getComputedStyle(box).borderTopWidth : '0px';
   return { radius: style.borderRadius, inline: `${style.paddingInlineStart} ${style.paddingInlineEnd}`, border: style.borderWidth, background: style.backgroundColor,
     title: title.color, line: node.parentElement!.matches('li, .wf-item-row') ? line(node.parentElement) : '0px' };

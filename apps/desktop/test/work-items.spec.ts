@@ -1701,6 +1701,7 @@ test('选中的工单行悬停时保持选中样式', async ({ page }) => {
   await current.click();
   await expect(current).toHaveAttribute('aria-pressed', 'true');
   await other.hover();
+  await current.evaluate(row => Promise.allSettled(row.getAnimations().map(fade => fade.finished)));
   const selected = await background(current);
   await expect.poll(() => background(other)).not.toBe('rgba(0, 0, 0, 0)');
   expect(await background(other)).not.toBe(selected);

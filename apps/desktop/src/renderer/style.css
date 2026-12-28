@@ -54,8 +54,7 @@ input:where([role='switch']) {
   border: 0;
   border-radius: 999px;
   corner-shape: round;
-  background: color-mix(in srgb, var(--muted) 82%, var(--surface));
-  transition: background-color 120ms ease;
+  background: color-mix(in srgb, var(--muted) 72%, var(--surface));
 }
 input:where([role='switch'])::before {
   display: block;
@@ -70,7 +69,7 @@ input:where([role='switch'])::before {
 input:where([role='switch']):where(:checked) { background: var(--blue); }
 input:where([role='switch']:checked)::before { background: var(--surface); transform: translateX(16px); }
 input:where([role='switch']:disabled) { opacity: .5; }
-@media (prefers-reduced-motion: reduce) { input:where([role='switch']), input:where([role='switch'])::before { transition: none; } }
+@media (prefers-reduced-motion: reduce) { input:where([role='switch'])::before { transition: none; } }
 @media (forced-colors: active) {
   input:where([type='checkbox']) { appearance: auto; }
   input:where([role='switch'])::before { content: none; }
