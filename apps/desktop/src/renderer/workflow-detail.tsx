@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { errorText, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneHeader, type LaneRead, type LaneStep } from '@polyforge/contract';
 import { LaneGraph, isBuiltin, laneBody, runText, shortHash, versionText } from '@polyforge/ui';
+import { failedText } from '@polyforge/ui/kit/browser';
 import { Button, Dialog, ErrorDetail, SafeSessionMarkdown } from '@polyforge/ui/kit/components';
 import { WorkflowHistory } from './workflow-history.tsx';
 import type { WorkflowEditorPlace } from './workflow-editor.tsx';
@@ -47,8 +48,8 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
     try {
       await onDelete(); setConfirming(false);
     } catch (caught) {
-      const text = errorText(caught); setActionError(text);
-      setConflict(/冲突|变化|changed|conflict/i.test(text));
+      setActionError(failedText('删除失败', caught));
+      setConflict(/冲突|变化|changed|conflict/i.test(errorText(caught)));
     } finally { setBusy(false); }
   }
   return <section className="wf-detail-pane" aria-label="工作流详情">
@@ -117,7 +118,7 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
     </>} title={`删除 ${entry.name}？`}>
       <p>删除后，新工单不能再选它。</p>
       {actionError && <div role="alert" className="wf-error">
-        <p>删除失败：{actionError}</p>
+        <p>{actionError}</p>
         {conflict && <Button size="small" onClick={() => { setConfirming(false); onReloadList(); }}>重新加载</Button>}
       </div>}
     </Dialog>}

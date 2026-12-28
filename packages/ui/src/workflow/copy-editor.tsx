@@ -3,6 +3,7 @@ import type { ChangeEvent } from 'react';
 import { errorText, HttpError, type LaneClient, type LaneCopyView, type LaneFiles, type LaneHeader, type LaneRead } from '@polyforge/contract';
 import { formatLane, parseCopyHeader, parseHeader, splitLane } from '@polyforge/workflow/model';
 import { Button, Dialog, ErrorDetail, Field, SafeSessionMarkdown } from '../kit/components/index.ts';
+import { failedText } from '../kit/host-login.ts';
 import { LaneGraph } from './graph.tsx';
 import { briefFiles, diffContent, laneBodyText, pendingSave, runningConflict, type ContentDiff } from './model.ts';
 
@@ -192,7 +193,7 @@ export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, o
       setSaveOpen(false);
       onSaved?.(read);
     } catch (caught) {
-      if (alive.current) { setSavePending(pendingSave(caught)); setSaveError(errorText(caught)); }
+      if (alive.current) { setSavePending(pendingSave(caught)); setSaveError(failedText('保存失败', caught)); }
     } finally {
       if (alive.current) setSaving(false);
     }
@@ -207,7 +208,7 @@ export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, o
       clearTimer(); pendingRef.current.clear(); setDiscardOpen(false);
       onDiscarded?.();
     } catch (caught) {
-      if (alive.current) { setDiscardPending(pendingSave(caught)); setDiscardError(errorText(caught)); }
+      if (alive.current) { setDiscardPending(pendingSave(caught)); setDiscardError(failedText('放弃失败', caught)); }
     } finally {
       if (alive.current) setDiscardBusy(false);
     }
@@ -309,7 +310,7 @@ export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, o
       <p>{saveInfo.diff ? '保存前确认副本相对正式版本的差异：' : saveInfo.formal ? '正式版本现在打不开，没法列出差异；保存后换成这一份。' : '新建工作流：当前还没有正式版本，保存后将创建新版本。'}</p>
       {saveInfo.diff && <ul className="wf-copy-diff" aria-label="保存差异">{saveInfo.diff.map((line, index) => <li key={index}>{line}</li>)}</ul>}
       {saveError && <div role="alert" className="wf-error">
-        <p>保存失败：{saveError}</p>
+        <p>{saveError}</p>
         {savePending && <p>存在待完成保存，请先重存或处理冲突。</p>}
       </div>}
     </Dialog>}
@@ -321,7 +322,7 @@ export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, o
       </>}>
       <p>放弃后将丢弃副本里未保存的改动并回到列表；已经保存过的正式版本不会删除。</p>
       {discardError && <div role="alert" className="wf-error">
-        <p>放弃失败：{discardError}</p>
+        <p>{discardError}</p>
         {discardPending && <p>该副本有待完成的保存，请先重新保存或删除工作流。</p>}
       </div>}
     </Dialog>}

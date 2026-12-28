@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { errorText, type LaneCopySummary, type LaneEntry } from '@polyforge/contract';
 import { isBuiltin, pendingSave } from '@polyforge/ui';
 import { WorkflowEditor, type EnsureWorkflowSession, type RenderWorkflowSession, type WorkflowEditorPlace } from '../workflow-editor.tsx';
-import { connectionLost, usePhone, useReadAgain } from '@polyforge/ui/kit/browser';
+import { connectionLost, failedText, usePhone, useReadAgain } from '@polyforge/ui/kit/browser';
 import { Button, Dialog, EmptyState, ErrorDetail, Field, useScope, type ScopeActions, type ScopeWorkspaces } from '@polyforge/ui/kit/components';
 import type { ComposerState } from '@polyforge/ui/session/pane';
 import { pageLanes } from '../lanes.ts';
@@ -105,8 +105,8 @@ export function WorkflowPage({ workspaces, blocked, ensureSession, renderSession
       setReloadTick(value => value + 1); setReadTick(value => value + 1);
       const saved = read?.header?.lane ?? read?.pin?.name; if (saved) setSelectedName(saved);
     } catch (error) {
-      const text = errorText(error);
-      if (fromDiscard) { setDiscardError(text); setDiscardConflict(true); } else setPageError(`重存失败：${text}`);
+      const text = failedText('重存失败', error);
+      if (fromDiscard) { setDiscardError(text); setDiscardConflict(true); } else setPageError(text);
     } finally { setResaveBusy(''); }
   }
   async function discardCopy(copy: LaneCopySummary) {
@@ -116,7 +116,7 @@ export function WorkflowPage({ workspaces, blocked, ensureSession, renderSession
       await client.discardCopy(copy.id);
       setDiscard(undefined); setReloadTick(value => value + 1); setReadTick(value => value + 1);
     } catch (error) {
-      setDiscardError(errorText(error)); setDiscardConflict(pendingSave(error));
+      setDiscardError(failedText('丢弃失败', error)); setDiscardConflict(pendingSave(error));
     } finally { setDiscardBusy(false); }
   }
   async function improve(suggestions: Suggestion[]) {
@@ -132,7 +132,7 @@ export function WorkflowPage({ workspaces, blocked, ensureSession, renderSession
       setReloadTick(value => value + 1);
       openEditor(copy.id, copy.name ?? entry.name);
     } catch (error) {
-      setPageError(`无法按建议打开编辑副本：${errorText(error)}`);
+      setPageError(failedText('无法按建议打开编辑副本', error));
     } finally { setImproving(false); }
   }
   async function deleteEntry() {
@@ -295,7 +295,7 @@ export function WorkflowPage({ workspaces, blocked, ensureSession, renderSession
         </>}>
         <p>{!discard.lastSavedName ? '副本和它的会话会一起移除。' : '丢弃后回到已保存的内容。'}</p>
         {discardError && <div className="wf-error" role="alert">
-          <p>丢弃失败：{discardError}</p>
+          <p>{discardError}</p>
           {discardConflict && <Button size="small" busy={resaveBusy === discard.id} disabled={!!resaveBusy} onClick={() => void resaveCopy(discard.id, true)}>重存</Button>}
         </div>}
       </Dialog>}
