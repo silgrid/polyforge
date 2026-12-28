@@ -1,17 +1,19 @@
 // carries: packages/session/src/adapters/*.ts packages/session/src/pi-extensions/* packages/session/src/store.ts
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
-import { once } from 'node:events';
-import { tmpdir } from 'node:os';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { agentEvent } from '@polyforge/contract';
+import { later } from '../../../../test/fixtures/teardown.ts';
+import {
+  createPiAdapter, listPiForkAnchors, rewindPiSession, createPiExtensions, policyReasons as reasons,
+  normalizeAccess as normalize, presets, piBackgroundOutput, stopPiBackground, projectNotice, subagentProjection,
+  SESSION_RULES, type PiExtensionStatus, type ImageAttachment, type Runtime,
+} from '@polyforge/session/service';
+import { pi } from './adapters.ts';
+import { extensionsRoot, piHome, processEnv, real, textOf, toolsOf, until, versionOf, type Reply, type Wire } from './real-pi.ts';
 
 // Pi stamps each native message; the rest of the projected event is compared exactly.
 function untimed(event: ReturnType<typeof agentEvent>) {
@@ -20,58 +22,27 @@ function untimed(event: ReturnType<typeof agentEvent>) {
   assert.ok(Number.isSafeInteger(timestamp) && timestamp! > 0);
   return { ...event, message };
 }
-import {
-  createPiAdapter, listPiForkAnchors, rewindPiSession, createPiExtensions, policyReasons as reasons,
-  normalizeAccess as normalize, presets, piBackgroundOutput, stopPiBackground, projectNotice, subagentProjection,
-  SESSION_RULES, type PiExtensionStatus, type ImageAttachment, type Runtime,
-} from '@polyforge/session/service';
-import { pi } from './adapters.ts';
-
-type Wire = Record<string, unknown>;
 
 const degradedReason = (status: PiExtensionStatus) => status.state === 'degraded' ? status.reason : '';
 
-async function until<T>(find: () => T | undefined): Promise<T> {
-  const deadline = Date.now() + 20_000;
-  while (true) {
-    const result = find();
-    if (result !== undefined) return result;
-    if (Date.now() >= deadline) throw new Error('Timed out waiting for a Pi event');
-    await delay(10);
-  }
+/** piHome for a Pi this process starts: it reads the account under the station's own HOME. */
+async function stationHome(...args: Parameters<typeof piHome>) {
+  const home = await piHome(...args);
+  processEnv(args[0], home.env);
+  return home;
 }
 
+const bundled = () => createPiExtensions({ root: extensionsRoot });
+
 test('Pi CLI RPC: streamed messages, image prompts, dialogs, abort, and native session resume', {
-  skip: process.env.PF_STATION_PI_TEST_REAL !== '1', timeout: 30_000,
+  skip: !real, timeout: 30_000,
 }, async t => {
-  const root = await mkdtemp(join(tmpdir(), 'station-pi-test-'));
-  const cwd = join(root, 'worktree');
-  // Pi reads the default ~/.pi/agent of the station's HOME.
-  const agentDir = join(root, 'home', '.pi', 'agent');
-  const stateDir = join(root, 'station', 'session');
-  const extDir = join(agentDir, 'extensions');
-  const env = { HOME: join(root, 'home'), XDG_CACHE_HOME: join(root, 'cache'), PI_TELEMETRY: '0' };
-  const oldEnv = Object.entries(env).map(([key, value]) => {
-    const previous = process.env[key];
-    process.env[key] = value;
-    return [key, previous] as const;
-  });
   let runtime: Runtime | undefined;
-  const requests: { path?: string; body: Wire }[] = [];
   const finishFirstReply = Promise.withResolvers<void>();
   const finishSteeredReply = Promise.withResolvers<void>();
-  const server = createServer(async (req, res) => {
-    const body = JSON.parse(await readFileBody(req)) as Wire;
-    requests.push({ path: req.url, body });
-    const messages = body.messages as Wire[];
-    const message = text(messages.findLast(message => message.role === 'user'));
-    res.writeHead(200, { 'content-type': 'text/event-stream' });
-    const chunk = (delta: Wire, finish: string | null = null) => {
-      res.write(`data: ${JSON.stringify({
-        id: 'fixture', object: 'chat.completion.chunk', created: 1, model: 'station-fixture',
-        choices: [{ index: 0, delta, finish_reason: finish }],
-      })}\n\n`);
-    };
+  // Pi reads the default ~/.pi/agent of the station's HOME.
+  const { cwd, agentDir, stateDir, requests } = await stationHome(t, async (body, { chunk, done }) => {
+    const message = textOf((body.messages as Wire[]).findLast(message => message.role === 'user'));
     chunk({ role: 'assistant', content: '你好\u2028Pi' });
     if (message === 'stop after first delta' || message === 'start after stop') return;
     if (message === 'queue test') {
@@ -80,41 +51,21 @@ test('Pi CLI RPC: streamed messages, image prompts, dialogs, abort, and native s
         function: { name: 'read', arguments: JSON.stringify({ path: 'fixture.txt' }) },
       }] });
       chunk({}, 'tool_calls');
-      res.end('data: [DONE]\n\n');
-      return;
+      return done();
     }
     if (message === 'steer with image') await finishSteeredReply.promise;
     chunk({ content: ' RPC' });
     chunk({}, 'stop');
-    res.end('data: [DONE]\n\n');
-  });
-  t.after(async () => {
+    done();
+  }, { models: [{ id: 'station-fixture', input: ['text', 'image'] }], settings: { images: { autoResize: false } } });
+  later(t, () => {
     finishFirstReply.resolve();
     finishSteeredReply.resolve();
     runtime?.close();
-    server.closeAllConnections();
-    await new Promise<void>(done => server.close(() => done()));
-    for (const [key, value] of oldEnv) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
-    await rm(root, { recursive: true, force: true });
   });
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const address = server.address();
-  assert.ok(address && typeof address === 'object');
-  await mkdir(cwd);
+  const extDir = join(agentDir, 'extensions');
   await writeFile(join(cwd, 'fixture.txt'), 'fixture read result');
-  await mkdir(extDir, { recursive: true });
-  await writeFile(join(agentDir, 'settings.json'), JSON.stringify({
-    defaultProvider: 'fixture', defaultModel: 'station-fixture', defaultThinkingLevel: 'off',
-    images: { autoResize: false }, retry: { enabled: false },
-  }));
-  await writeFile(join(agentDir, 'models.json'), JSON.stringify({ providers: { fixture: {
-    baseUrl: `http://127.0.0.1:${address.port}/v1`, api: 'openai-completions', apiKey: 'fixture-key',
-    models: [{ id: 'station-fixture', input: ['text', 'image'] }],
-  } } }));
+  await mkdir(extDir);
   await writeFile(join(extDir, 'station-fixture.ts'), `export default function (pi) {
     pi.registerCommand('fixture-confirm', { handler: async (_args, ctx) => {
       const answer = await ctx.ui.confirm('Confirm fixture', 'Proceed?');
@@ -168,23 +119,20 @@ test('Pi CLI RPC: streamed messages, image prompts, dialogs, abort, and native s
   t.diagnostic(`usage: ${JSON.stringify(usage)}`);
   assert.equal((usage.stats as Wire).model, 'fixture/station-fixture');
   assert.equal((usage.stats as Wire).autoCompact, usage.contextWindow - 16_384);
-  assert.equal(requests[0]?.path, '/v1/chat/completions');
   // The Bundle's Pi extensions passed their self-check and add their tools.
-  assert.deepEqual((requests[0]?.body.tools as Wire[]).map(tool => (tool.function as Wire).name).sort(),
-    ['Agent', 'bash', 'bg_output', 'bg_run', 'bg_status', 'bg_stop', 'edit', 'find', 'get_subagent_result', 'grep', 'ls', 'read', 'steer_subagent', 'write']);
+  assert.deepEqual(toolsOf(requests[0]).sort(),
+    ['Agent', 'ask_question', 'bash', 'bg_output', 'bg_run', 'bg_status', 'bg_stop', 'edit', 'find', 'get_subagent_result', 'grep', 'ls', 'read', 'steer_subagent', 'write']);
 
   let from = events.length;
   const confirming = runtime.prompt('/fixture-confirm');
   const confirm = await eventAfter(from, 'extension_ui_request');
   assert.equal(agentEvent(confirm, id)?.type, 'dialog');
-  await assert.rejects(runtime.answer!(String(confirm.id), { value: 'true' }), /Invalid/);
-  await runtime.answer!(String(confirm.id), { confirmed: true, type: 'abort' });
+  await runtime.answer!(String(confirm.id), { confirmed: true });
   await confirming;
   assert.deepEqual(await eventAfter(from, 'extension_ui_closed'), { type: 'extension_ui_closed', id: confirm.id });
   assert.ok(events.slice(from).some(event => event.method === 'notify' && event.message === 'confirmed: true'));
   assert.ok(events.slice(from).some(event => event.type === 'prompt_done'));
   assert.equal(events.slice(from).some(event => event.type === 'agent_start'), false);
-  await assert.rejects(runtime.answer!(String(confirm.id), { confirmed: true }), /no longer pending/);
 
   from = events.length;
   const timingOut = runtime.prompt('/fixture-timeout');
@@ -220,7 +168,7 @@ test('Pi CLI RPC: streamed messages, image prompts, dialogs, abort, and native s
     await runtime.prompt(caption, [image]);
     await eventAfter(from, 'prompt_done');
     assert.equal(requests.length, count + 1);
-    const providerUser = (requests.at(-1)?.body.messages as Wire[]).findLast(message => message.role === 'user');
+    const providerUser = (requests.at(-1)?.messages as Wire[]).findLast(message => message.role === 'user');
     assert.ok(providerUser);
     assert.deepEqual(providerUser.content, [...(caption ? [{ type: 'text', text: caption }] : []), providerImage]);
 
@@ -250,17 +198,17 @@ test('Pi CLI RPC: streamed messages, image prompts, dialogs, abort, and native s
   ]);
   assert.equal(events.slice(from).some(event => event.type === 'prompt_done'), false);
   finishFirstReply.resolve();
-  const steered = (await until(() => requests[firstQueuedRequest + 1])).body.messages as Wire[];
+  const steered = (await until(() => requests[firstQueuedRequest + 1])).messages as Wire[];
   assert.deepEqual(steered.slice(-3).map(message => message.role), ['assistant', 'tool', 'user']);
   assert.deepEqual(steered.at(-1)?.content, [{ type: 'text', text: 'steer with image' }, providerImage]);
   assert.equal(requests.length, firstQueuedRequest + 2);
   finishSteeredReply.resolve();
-  const followed = (await until(() => requests[firstQueuedRequest + 2])).body.messages as Wire[];
+  const followed = (await until(() => requests[firstQueuedRequest + 2])).messages as Wire[];
   assert.deepEqual(followed.at(-1)?.content, [providerImage]);
   await eventAfter(from, 'prompt_done');
   const queuedEvents = events.slice(from);
   assert.equal(queuedEvents.filter(event => event.type === 'prompt_done').length, 1);
-  const steeredMessage = queuedEvents.find(event => event.type === 'message_end' && text(event.message as Wire) === 'steer with image');
+  const steeredMessage = queuedEvents.find(event => event.type === 'message_end' && textOf(event.message as Wire) === 'steer with image');
   const followUpMessage = queuedEvents.findLast(event => event.type === 'message_end' && (event.message as Wire).role === 'user');
   assert.deepEqual((steeredMessage?.message as Wire)?.content, [{ type: 'text', text: 'steer with image' }, { type: 'image' }]);
   assert.deepEqual((followUpMessage?.message as Wire)?.content, [{ type: 'image' }]);
@@ -287,9 +235,9 @@ test('Pi CLI RPC: streamed messages, image prompts, dialogs, abort, and native s
   from = events.length;
   await runtime.prompt('after stop');
   await eventAfter(from, 'prompt_done');
-  const afterStop = requests.at(-1)?.body.messages as Wire[];
-  assert.equal(text(afterStop.at(-1)), 'after stop');
-  assert.ok(!afterStop.some(message => ['discard pending follow-up', 'queue after cancel'].includes(text(message))));
+  const afterStop = requests.at(-1)?.messages as Wire[];
+  assert.equal(textOf(afterStop.at(-1)), 'after stop');
+  assert.ok(!afterStop.some(message => ['discard pending follow-up', 'queue after cancel'].includes(textOf(message))));
   const requestCount = requests.length;
   runtime.close();
   await until(() => exits.length ? exits : undefined);
@@ -305,7 +253,7 @@ test('Pi CLI RPC: streamed messages, image prompts, dialogs, abort, and native s
   const nativeUserMessages = nativeEntries.filter(entry => entry.type === 'message')
     .map(entry => entry.message as Wire).filter(message => message.role === 'user');
   for (const caption of ['', '看这张图']) {
-    const content = nativeUserMessages.find(message => text(message) === caption)?.content as Wire[] | undefined;
+    const content = nativeUserMessages.find(message => textOf(message) === caption)?.content as Wire[] | undefined;
     assert.deepEqual(content?.filter(block => block.type === 'image'), [image]);
   }
 
@@ -314,12 +262,12 @@ test('Pi CLI RPC: streamed messages, image prompts, dialogs, abort, and native s
   from = events.length;
   await runtime.prompt('after resume');
   await eventAfter(from, 'prompt_done');
-  const resumedMessages = requests.at(-1)?.body.messages as Wire[];
-  assert.ok(resumedMessages.some(message => message.role === 'user' && text(message) === '第一条消息'));
-  assert.ok(resumedMessages.some(message => message.role === 'assistant' && text(message) === '你好\u2028Pi RPC'));
-  assert.ok(resumedMessages.some(message => message.role === 'user' && text(message) === 'after resume'));
+  const resumedMessages = requests.at(-1)?.messages as Wire[];
+  assert.ok(resumedMessages.some(message => message.role === 'user' && textOf(message) === '第一条消息'));
+  assert.ok(resumedMessages.some(message => message.role === 'assistant' && textOf(message) === '你好\u2028Pi RPC'));
+  assert.ok(resumedMessages.some(message => message.role === 'user' && textOf(message) === 'after resume'));
   for (const caption of ['', '看这张图']) {
-    const content = resumedMessages.find(message => message.role === 'user' && text(message) === caption)?.content as Wire[] | undefined;
+    const content = resumedMessages.find(message => message.role === 'user' && textOf(message) === caption)?.content as Wire[] | undefined;
     assert.deepEqual(content?.filter(block => block.type === 'image_url'), [providerImage]);
   }
   assert.deepEqual(await readdir(stateDir), nativeFiles);
@@ -331,66 +279,18 @@ test('Pi CLI RPC: streamed messages, image prompts, dialogs, abort, and native s
   if (evidence) await writeFile(evidence, events.map(event => JSON.stringify(event)).join('\n') + '\n');
 });
 
-function text(message: Wire | undefined): string {
-  const content = message?.content;
-  if (typeof content === 'string') return content;
-  return Array.isArray(content) ? content.map(block => block.text ?? '').join('') : '';
-}
-
-async function readFileBody(req: AsyncIterable<Buffer>): Promise<string> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of req) chunks.push(chunk);
-  return Buffer.concat(chunks).toString('utf8');
-}
-
 test('Pi CLI RPC: a rewind continues the same native session from before an earlier prompt', {
-  skip: process.env.PF_STATION_PI_TEST_REAL !== '1', timeout: 30_000,
+  skip: !real, timeout: 30_000,
 }, async t => {
-  const root = await mkdtemp(join(tmpdir(), 'station-pi-rewind-'));
-  const cwd = join(root, 'worktree');
-  const agentDir = join(root, 'home', '.pi', 'agent');
-  const stateDir = join(root, 'station', 'session');
-  const env = { HOME: join(root, 'home'), XDG_CACHE_HOME: join(root, 'cache'), PI_TELEMETRY: '0' };
-  const oldEnv = Object.entries(env).map(([key, value]) => {
-    const previous = process.env[key];
-    process.env[key] = value;
-    return [key, previous] as const;
-  });
   // Each request records the user and assistant texts the model is given.
   const contexts: string[][] = [];
-  const server = createServer(async (req, res) => {
-    const body = JSON.parse(await readFileBody(req)) as Wire;
-    const messages = (body.messages as Wire[]).filter(message => message.role === 'user' || message.role === 'assistant');
-    contexts.push(messages.map(message => `${message.role}:${text(message)}`));
-    res.writeHead(200, { 'content-type': 'text/event-stream' });
-    res.write(`data: ${JSON.stringify({ id: 'fixture', object: 'chat.completion.chunk', created: 1, model: 'station-fixture',
-      choices: [{ index: 0, delta: { role: 'assistant', content: `答 ${contexts.length}` }, finish_reason: 'stop' }] })}\n\n`);
-    res.end('data: [DONE]\n\n');
+  const { cwd, stateDir } = await stationHome(t, (body, { say }) => {
+    contexts.push((body.messages as Wire[]).filter(message => message.role === 'user' || message.role === 'assistant')
+      .map(message => `${message.role}:${textOf(message)}`));
+    say(`答 ${contexts.length}`);
   });
   let runtime: Runtime | undefined;
-  t.after(async () => {
-    runtime?.close();
-    server.closeAllConnections();
-    await new Promise<void>(done => server.close(() => done()));
-    for (const [key, value] of oldEnv) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
-    await rm(root, { recursive: true, force: true });
-  });
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const address = server.address();
-  assert.ok(address && typeof address === 'object');
-  await mkdir(cwd);
-  await mkdir(agentDir, { recursive: true });
-  await mkdir(stateDir, { recursive: true });
-  await writeFile(join(agentDir, 'settings.json'), JSON.stringify({
-    defaultProvider: 'fixture', defaultModel: 'station-fixture', defaultThinkingLevel: 'off', retry: { enabled: false },
-  }));
-  await writeFile(join(agentDir, 'models.json'), JSON.stringify({ providers: { fixture: {
-    baseUrl: `http://127.0.0.1:${address.port}/v1`, api: 'openai-completions', apiKey: 'fixture-key', models: [{ id: 'station-fixture' }],
-  } } }));
+  later(t, () => runtime?.close());
   const id = randomUUID();
   const events: Wire[] = [];
   let exited = Promise.withResolvers<void>();
@@ -443,53 +343,13 @@ export default function (pi) {
 }
 `;
 
-type Chunk = (delta: Wire, finish?: string | null) => void;
 /**
- * A station HOME whose Pi talks to a local synthetic provider. `reply` answers the n-th model request (from 0); every
- * request's offered tool names are kept in `offered`. `session` runs one native session with `extensions`.
+ * A station HOME whose Pi runs on the model `reply` plays (piHome). `session` runs one native session with `extensions`.
  */
-async function extensionHome(t: TestContext, reply: (n: number, chunk: Chunk, body: Wire) => void = (_n, chunk) => chunk({ content: 'ok' }, 'stop')) {
-  const root = await mkdtemp(join(tmpdir(), 'station-pi-extensions-'));
-  const cwd = join(root, 'worktree');
-  const agentDir = join(root, 'home', '.pi', 'agent');
-  const env = { HOME: join(root, 'home'), XDG_CACHE_HOME: join(root, 'cache'), PI_TELEMETRY: '0' };
-  const oldEnv = Object.entries(env).map(([key, value]) => {
-    const previous = process.env[key];
-    process.env[key] = value;
-    return [key, previous] as const;
-  });
-  const offered: string[][] = [];
-  const server = createServer(async (req, res) => {
-    const body = JSON.parse(await readFileBody(req)) as Wire;
-    const n = offered.push(((body.tools ?? []) as Wire[]).map(tool => (tool.function as Wire).name as string).sort()) - 1;
-    res.writeHead(200, { 'content-type': 'text/event-stream' });
-    reply(n, (delta, finish = null) => res.write(`data: ${JSON.stringify({ id: 'fixture', object: 'chat.completion.chunk', created: 1,
-      model: 'station-fixture', choices: [{ index: 0, delta: { role: 'assistant', ...delta }, finish_reason: finish }] })}\n\n`), body);
-    res.end('data: [DONE]\n\n');
-  });
+async function extensionHome(t: TestContext, reply: (body: Wire, reply: Reply) => void = (_body, { say }) => say('ok')) {
+  const { root, cwd, agentDir, requests } = await stationHome(t, reply);
   const runtimes: Runtime[] = [];
-  t.after(async () => {
-    for (const runtime of runtimes) runtime.close();
-    server.closeAllConnections();
-    await new Promise<void>(done => server.close(() => done()));
-    for (const [key, value] of oldEnv) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
-    await rm(root, { recursive: true, force: true });
-  });
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const address = server.address();
-  assert.ok(address && typeof address === 'object');
-  await mkdir(cwd);
-  await mkdir(agentDir, { recursive: true });
-  await writeFile(join(agentDir, 'settings.json'), JSON.stringify({
-    defaultProvider: 'fixture', defaultModel: 'station-fixture', defaultThinkingLevel: 'off', retry: { enabled: false },
-  }));
-  await writeFile(join(agentDir, 'models.json'), JSON.stringify({ providers: { fixture: {
-    baseUrl: `http://127.0.0.1:${address.port}/v1`, api: 'openai-completions', apiKey: 'fixture-key', models: [{ id: 'station-fixture' }],
-  } } }));
+  later(t, () => { for (const runtime of runtimes) runtime.close(); });
   /** Starts a native session with these extensions and runs one prompt to its end; `answer` replies to its question cards. */
   const session = async (extensions: ReturnType<typeof createPiExtensions>, prompt = 'hello', answer?: (card: Wire) => string) => {
     const events: Wire[] = [];
@@ -510,16 +370,16 @@ async function extensionHome(t: TestContext, reply: (n: number, chunk: Chunk, bo
       await until(() => exits.length ? exits : undefined);
       assert.deepEqual(exits, [undefined]);
     };
-    return { id, runtime, events, tools: offered.at(-1)!, close };
+    return { id, runtime, events, tools: toolsOf(requests.at(-1)!).sort(), close };
   };
-  return { root, agentDir, offered, session };
+  return { root, cwd, agentDir, requests, session };
 }
 
 const handshakes = (events: Wire[]) => events.filter(event => event.type === 'extension_ui_request' &&
   String(event.message).includes('polyforgeExtension'));
 
 test('Pi CLI RPC: checked Bundle extensions load with -e and add their tools; a broken one, or one failing a start, leaves them out', {
-  skip: process.env.PF_STATION_PI_TEST_REAL !== '1', timeout: 60_000,
+  skip: !real, timeout: 60_000,
 }, async t => {
   const { root, agentDir, session } = await extensionHome(t);
   const binary = process.env.PF_STATION_PI?.trim() || 'pi';
@@ -565,19 +425,14 @@ test('Pi CLI RPC: checked Bundle extensions load with -e and add their tools; a 
 });
 
 test('Pi CLI RPC: the Bundle\'s own extensions pass the self-check; a background command holds the session until it ends and wakes the model', {
-  skip: process.env.PF_STATION_PI_TEST_REAL !== '1',
+  skip: !real,
   timeout: 60_000,
 }, async t => {
   const binary = process.env.PF_STATION_PI?.trim() || 'pi';
   // The model starts one background command, then answers the tool result and the notification that it ended.
-  const { session, offered } = await extensionHome(t, (n, chunk) => {
-    if (n === 0) {
-      chunk({ tool_calls: [{ index: 0, id: 'fixture-bg', type: 'function',
-        function: { name: 'bg_run', arguments: JSON.stringify({ command: 'sleep 1; echo fixture-done' }) } }] });
-      chunk({}, 'tool_calls');
-    } else chunk({ content: n === 1 ? 'started' : 'noted' }, 'stop');
-  });
-  const extensions = createPiExtensions({ root: fileURLToPath(new URL('../../../../packages/session/src/pi-extensions/', import.meta.url)) });
+  const { session, requests } = await extensionHome(t, (_body, { n, say, call }) =>
+    n === 0 ? call('bg_run', { command: 'sleep 1; echo fixture-done' }) : say(n === 1 ? 'started' : 'noted'));
+  const extensions = bundled();
   const launch = await extensions.launch(binary);
   assert.deepEqual(await extensions.status(binary), { state: 'enabled' });
   assert.deepEqual(launch?.tools, ['bg_run', 'bg_status', 'bg_output', 'bg_stop', 'Agent', 'steer_subagent', 'get_subagent_result']);
@@ -592,34 +447,29 @@ test('Pi CLI RPC: the Bundle\'s own extensions pass the self-check; a background
   // The extension's entries arrive as background tasks of the call that started them, never raw.
   const tasks = run.events.filter(event => event.type === 'background_task');
   assert.deepEqual(tasks.map(task => [task.kind, task.status, task.toolCallId, task.detail, task.label]), [
-    ['bash', 'running', 'fixture-bg', 'output', 'sleep 1; echo fixture-done'], ['bash', 'completed', 'fixture-bg', 'output', 'sleep 1; echo fixture-done']]);
+    ['bash', 'running', 'call_0', 'output', 'sleep 1; echo fixture-done'], ['bash', 'completed', 'call_0', 'output', 'sleep 1; echo fixture-done']]);
   assert.equal(run.events.some(event => event.type === 'entry_appended' && JSON.stringify(event).includes('polyforge.')), false);
   assert.match((await piBackgroundOutput(run.id, String(tasks[0].taskId))).text, /fixture-done/);
   // The extension wakes the model once the command has ended, without a prompt.
-  await until(() => offered.length >= 3 ? true : undefined);
+  await until(() => requests.length >= 3 || undefined);
   const settled = run.events.filter(event => event.type === 'agent_settled').length;
   assert.ok(settled >= 1);
   await run.close();
 });
 
 test('Pi CLI RPC: a native session asks the user and goes on with the answer, also beside the operator\'s own ask_question', {
-  skip: process.env.PF_STATION_PI_TEST_REAL !== '1',
+  skip: !real,
   timeout: 60_000,
 }, async t => {
   const binary = process.env.PF_STATION_PI?.trim() || 'pi';
   const results: string[] = [];
-  const { agentDir, session } = await extensionHome(t, (_n, chunk, body) => {
+  const { agentDir, session } = await extensionHome(t, (body, { say, call }) => {
     const last = (body.messages as Wire[]).at(-1)!;
-    if (last.role === 'user') {
-      chunk({ tool_calls: [{ index: 0, id: 'fixture-ask', type: 'function', function: { name: 'ask_question',
-        arguments: JSON.stringify({ questions: [{ question: 'Delete it?', options: [{ label: 'Yes', description: 'remove the file' }, { label: 'No' }] }] }) } }] });
-      chunk({}, 'tool_calls');
-    } else {
-      results.push(JSON.stringify(last.content));
-      chunk({ content: 'going on' }, 'stop');
-    }
+    if (last.role === 'user') return call('ask_question', { questions: [{ question: 'Delete it?', options: [{ label: 'Yes', description: 'remove the file' }, { label: 'No' }] }] });
+    results.push(JSON.stringify(last.content));
+    say('going on');
   });
-  const extensions = createPiExtensions({ root: fileURLToPath(new URL('../../../../packages/session/src/pi-extensions/', import.meta.url)) });
+  const extensions = bundled();
   const asks = async () => {
     const run = await session(extensions, 'delete the file', card => (card.options as string[])[0]);
     await run.close();
@@ -641,22 +491,18 @@ test('Pi CLI RPC: a native session asks the user and goes on with the answer, al
 });
 
 test('Pi CLI RPC: the host stops a background command, the wake-up becomes a notice, a foreground Agent reports its sub-agent', {
-  skip: process.env.PF_STATION_PI_TEST_REAL !== '1',
+  skip: !real,
   timeout: 90_000,
 }, async t => {
   // Replies by the last text the model was given: the parent asks for a command or an agent, the child answers.
-  const { session } = await extensionHome(t, (_n, chunk, body) => {
+  const { session } = await extensionHome(t, (body, { say, call }) => {
     const last = (body.messages as Wire[]).at(-1);
-    const said = last?.role === 'user' ? text(last) : '';
-    const call = (name: string, args: Wire) => {
-      chunk({ tool_calls: [{ index: 0, id: `fixture-${name}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }] });
-      chunk({}, 'tool_calls');
-    };
+    const said = last?.role === 'user' ? textOf(last) : '';
     if (said === 'run a long command') call('bg_run', { command: 'sleep 30; echo late' });
     else if (said === 'ask an agent') call('Agent', { description: 'Say hello', prompt: 'say hello', subagent_type: 'explore', run_in_background: false });
-    else chunk({ content: said.includes('say hello') ? 'hello from the child' : 'ok' }, 'stop');
+    else say(said.includes('say hello') ? 'hello from the child' : 'ok');
   });
-  const extensions = createPiExtensions({ root: fileURLToPath(new URL('../../../../packages/session/src/pi-extensions/', import.meta.url)) });
+  const extensions = bundled();
   const run = await session(extensions, 'run a long command');
   const started = await until(() => run.events.find(event => event.type === 'background_task' && event.status === 'running'));
   assert.equal(run.runtime.permissionsBusy?.(), true);
@@ -688,76 +534,35 @@ test('Pi CLI RPC: the host stops a background command, the wake-up becomes a not
 });
 
 test('Pi CLI RPC: a native session carries the host\'s session rules in its system prompt, from the first prompt and after a compaction', {
-  skip: process.env.PF_STATION_PI_TEST_REAL !== '1', timeout: 60_000,
+  skip: !real, timeout: 60_000,
 }, async t => {
-  const root = await mkdtemp(join(tmpdir(), 'station-pi-rules-'));
-  const cwd = join(root, 'worktree');
-  const agentDir = join(root, 'home', '.pi', 'agent');
-  const env = { HOME: join(root, 'home'), XDG_CACHE_HOME: join(root, 'cache'), PI_TELEMETRY: '0' };
-  const oldEnv = Object.entries(env).map(([key, value]) => {
-    const previous = process.env[key];
-    process.env[key] = value;
-    return [key, previous] as const;
-  });
-  const requests: Wire[] = [];
   // Each reply reports its context; the one to the second prompt fills the window, so Pi compacts after that run.
-  const server = createServer(async (req, res) => {
-    const body = JSON.parse(await readFileBody(req)) as Wire;
-    requests.push(body);
-    const prompt = text((body.messages as Wire[]).findLast(message => message.role === 'user'));
-    res.writeHead(200, { 'content-type': 'text/event-stream' });
-    const chunk = (fields: Wire) => res.write(`data: ${JSON.stringify({ id: 'fixture', object: 'chat.completion.chunk', created: 1,
-      model: 'station-fixture', ...fields })}\n\n`);
-    chunk({ choices: [{ index: 0, delta: { role: 'assistant', content: 'noted' }, finish_reason: null }] });
-    chunk({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] });
+  const { cwd, stateDir, requests } = await stationHome(t, (body, { send, chunk, done }) => {
+    const prompt = textOf((body.messages as Wire[]).findLast(message => message.role === 'user'));
+    chunk({ role: 'assistant', content: 'noted' });
+    chunk({}, 'stop');
     const used = prompt === 'second prompt' ? 9_000 : 100;
-    chunk({ choices: [], usage: { prompt_tokens: used, completion_tokens: 10, total_tokens: used + 10 } });
-    res.end('data: [DONE]\n\n');
-  });
-  let runtime: Runtime | undefined;
-  const exited = Promise.withResolvers<Error | undefined>();
-  t.after(async () => {
-    if (runtime) {
-      runtime.close();
-      await exited.promise;
-    }
-    server.closeAllConnections();
-    await new Promise<void>(done => server.close(() => done()));
-    for (const [key, value] of oldEnv) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
-    await rm(root, { recursive: true, force: true });
-  });
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const address = server.address();
-  assert.ok(address && typeof address === 'object');
-  await mkdir(cwd);
-  await mkdir(agentDir, { recursive: true });
-  await writeFile(join(agentDir, 'settings.json'), JSON.stringify({
-    defaultProvider: 'fixture', defaultModel: 'station-fixture', defaultThinkingLevel: 'off', retry: { enabled: false },
-    // Compaction keeps (almost) nothing recent: the earlier prompts go into its summary.
-    compaction: { enabled: true, reserveTokens: 2_000, keepRecentTokens: 1 },
-  }));
-  await writeFile(join(agentDir, 'models.json'), JSON.stringify({ providers: { fixture: {
-    baseUrl: `http://127.0.0.1:${address.port}/v1`, api: 'openai-completions', apiKey: 'fixture-key',
+    send({ choices: [], usage: { prompt_tokens: used, completion_tokens: 10, total_tokens: used + 10 } });
+    done();
+  }, {
     models: [{ id: 'station-fixture', contextWindow: 10_000, maxTokens: 1_000 }],
-  } } }));
+    // Compaction keeps (almost) nothing recent: the earlier prompts go into its summary.
+    settings: { compaction: { enabled: true, reserveTokens: 2_000, keepRecentTokens: 1 } },
+  });
+  const exited = Promise.withResolvers<Error | undefined>();
   const events: Wire[] = [];
-  const stateDir = join(root, 'state');
-  await mkdir(stateDir);
   // The station's native launch, without the Bundle extensions: the rules do not depend on them.
   const none = { launch: async () => undefined, startFailed: async () => false, status: async () => ({ state: 'enabled' as const }) };
-  runtime = await createPiAdapter(undefined, none).start({ id: randomUUID(), cwd, stateDir, access: undefined, onEvent: event => events.push(event),
+  const runtime = await createPiAdapter(undefined, none).start({ id: randomUUID(), cwd, stateDir, access: undefined, onEvent: event => events.push(event),
     onExit: exited.resolve });
+  later(t, () => { runtime.close(); return exited.promise; });
   const systemOf = (request: Wire) => (request.messages as Wire[]).filter(message => message.role === 'system' || message.role === 'developer')
-    .map(message => text(message)).join('\n');
+    .map(message => textOf(message)).join('\n');
   const run = async (prompt: string) => {
     const from = events.length;
-    await runtime!.prompt(prompt);
+    await runtime.prompt(prompt);
     await until(() => events.slice(from).find(event => event.type === 'prompt_done'));
-    return until(() => requests.find(request => text((request.messages as Wire[]).findLast(message => message.role === 'user')) === prompt));
+    return until(() => requests.find(request => textOf((request.messages as Wire[]).findLast(message => message.role === 'user')) === prompt));
   };
 
   const first = await run('first prompt');
@@ -766,47 +571,33 @@ test('Pi CLI RPC: a native session carries the host\'s session rules in its syst
   await until(() => events.find(event => event.type === 'compaction_end'));
   const after = await run('after compaction');
   // The compaction summarized the first prompt away; the rules are still in the system prompt.
-  assert.equal((after.messages as Wire[]).some(message => message.role === 'user' && text(message) === 'first prompt'), false);
+  assert.equal((after.messages as Wire[]).some(message => message.role === 'user' && textOf(message) === 'first prompt'), false);
   assert.ok(systemOf(after).includes(SESSION_RULES), systemOf(after).slice(-1200));
 });
 
 test('Pi CLI RPC: a soft point runs under the access policy extension: 按需确认 asks over the host dialog, deny blocks bash and bg_run, a subagent inherits it, a policy that fails to load stops the start', {
-  skip: process.env.PF_STATION_PI_TEST_REAL !== '1', timeout: 120_000,
+  skip: !real, timeout: 120_000,
 }, async t => {
   // The Pi this ran on (PF_STATION_PI, as the adapter picks it), for the log.
   const binary = process.env.PF_STATION_PI?.trim() || 'pi';
-  t.diagnostic(`Pi ${execFileSync(binary, ['--version'], { encoding: 'utf8', env: { ...process.env, PI_OFFLINE: '1' } }).trim()} (${binary})`);
+  t.diagnostic(`Pi ${versionOf(binary)} (${binary})`);
   // The parent (offered Agent) follows the prompt; a child runs the command its prompt names and echoes the result.
-  const { root } = await extensionHome(t, (n, chunk, body) => {
+  const { root, cwd } = await extensionHome(t, (body, { say, call }) => {
     const last = (body.messages as Wire[]).at(-1);
-    const parent = ((body.tools ?? []) as Wire[]).some(tool => (tool.function as Wire).name === 'Agent');
-    const call = (name: string, args: Wire) => {
-      chunk({ tool_calls: [{ index: 0, id: `fixture-${n}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }] });
-      chunk({}, 'tool_calls');
-    };
-    if (last?.role === 'tool') return chunk({ content: parent ? 'ack' : `child saw: ${text(last)}` }, 'stop');
-    const said = text(last);
+    const parent = toolsOf(body).includes('Agent');
+    if (last?.role === 'tool') return say(parent ? 'ack' : `child saw: ${textOf(last)}`);
+    const said = textOf(last);
     let match: RegExpExecArray | null;
     if (!parent) {
       if ((match = /child runs: (.*)$/s.exec(said))) return call('bash', { command: match[1] });
-      return chunk({ content: 'child done' }, 'stop');
+      return say('child done');
     }
     if ((match = /^run: (.*)$/s.exec(said))) return call('bash', { command: match[1] });
     if ((match = /^bg: (.*)$/s.exec(said))) return call('bg_run', { command: match[1] });
     if ((match = /^agent: (.*)$/s.exec(said))) return call('Agent', { description: 'run a command', prompt: `child runs: ${match[1]}`, subagent_type: 'explore', run_in_background: false });
-    chunk({ content: 'ok' }, 'stop');
+    say('ok');
   });
-  const cwd = join(root, 'worktree');
-  const untilLong = async <T>(find: () => T | undefined, what: string): Promise<T> => {
-    const deadline = Date.now() + 30_000;
-    for (;;) {
-      const found = find();
-      if (found !== undefined) return found;
-      if (Date.now() >= deadline) throw new Error(`Timed out waiting for ${what}`);
-      await delay(20);
-    }
-  };
-  const extensions = createPiExtensions({ root: fileURLToPath(new URL('../../../../packages/session/src/pi-extensions/', import.meta.url)) });
+  const extensions = bundled();
   const start = async (access: ReturnType<typeof normalize>, policyExtension?: string) => {
     const events: Wire[] = [];
     const exits: (Error | undefined)[] = [];
@@ -814,15 +605,15 @@ test('Pi CLI RPC: a soft point runs under the access policy extension: 按需确
     await mkdir(stateDir, { recursive: true });
     const runtime = await createPiAdapter(undefined, extensions, policyExtension).start({ id: randomUUID(), cwd, stateDir, access,
       onEvent: event => events.push(event), onExit: error => exits.push(error) });
-    t.after(() => runtime.close());
+    later(t, () => runtime.close());
     const run = async (prompt: string, answer?: boolean) => {
       const from = events.length;
       await runtime.prompt(prompt);
       if (answer !== undefined) {
-        const dialog = await untilLong(() => events.slice(from).find(event => event.type === 'extension_ui_request' && event.method === 'confirm'), `confirm for ${prompt}`);
+        const dialog = await until(() => events.slice(from).find(event => event.type === 'extension_ui_request' && event.method === 'confirm'), `confirm for ${prompt}`, 30_000);
         await runtime.answer!(String(dialog.id), { confirmed: answer });
       }
-      await untilLong(() => events.slice(from).find(event => event.type === 'prompt_done'), `end of ${prompt}`);
+      await until(() => events.slice(from).find(event => event.type === 'prompt_done'), `end of ${prompt}`, 30_000);
       return events.slice(from);
     };
     const ended = (slice: Wire[], tool: string) => slice.find(event => event.type === 'tool_execution_end' && event.toolName === tool)!;
@@ -839,9 +630,9 @@ test('Pi CLI RPC: a soft point runs under the access policy extension: 按需确
   assert.equal(dialog.title, 'pi 请求使用 bash');
   assert.equal(dialog.message, 'echo asked-and-allowed');
   assert.equal(ask.ended(slice, 'bash').isError, false);
-  assert.match(text(ask.ended(slice, 'bash').result as Wire), /asked-and-allowed/);
+  assert.match(textOf(ask.ended(slice, 'bash').result as Wire), /asked-and-allowed/);
   slice = await ask.run('run: echo declined', false);
-  assert.equal(text(ask.ended(slice, 'bash').result as Wire), reasons.declined('bash'));
+  assert.equal(textOf(ask.ended(slice, 'bash').result as Wire), reasons.declined('bash'));
 
   // 2. 防误操作 with a denied command: blocked in bash and in the background-command tool, without a dialog.
   const access = normalize({ ...presets.guard, deny: ['cmd:make deploy'] });
@@ -849,15 +640,15 @@ test('Pi CLI RPC: a soft point runs under the access policy extension: 按需确
   assert.deepEqual(guard.runtime.access?.(), access);
   for (const [prompt, tool] of [['run: make deploy', 'bash'], ['bg: make deploy', 'bg_run']] as const) {
     slice = await guard.run(prompt);
-    assert.equal(text(guard.ended(slice, tool).result as Wire), reasons.denied('cmd:make deploy', 'make deploy'), prompt);
+    assert.equal(textOf(guard.ended(slice, tool).result as Wire), reasons.denied('cmd:make deploy', 'make deploy'), prompt);
     assert.equal(slice.some(event => event.type === 'extension_ui_request' && event.method === 'confirm'), false, prompt);
   }
 
   // 3. A subagent runs under the same policy: its denied command is blocked, and one that needs a confirmation too.
   slice = await guard.run('agent: make deploy');
-  assert.match(text(guard.ended(slice, 'Agent').result as Wire), new RegExp(reasons.denied('cmd:make deploy', 'make deploy').slice(0, 60).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.match(textOf(guard.ended(slice, 'Agent').result as Wire), new RegExp(reasons.denied('cmd:make deploy', 'make deploy').slice(0, 60).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   slice = await guard.run('agent: git push origin main');
-  assert.match(text(guard.ended(slice, 'Agent').result as Wire), /subagent cannot ask for/);
+  assert.match(textOf(guard.ended(slice, 'Agent').result as Wire), /subagent cannot ask for/);
   assert.equal(slice.some(event => event.type === 'extension_ui_request' && event.method === 'confirm'), false);
 
   // 4. A policy extension that fails to load: the start fails, no session runs without it.

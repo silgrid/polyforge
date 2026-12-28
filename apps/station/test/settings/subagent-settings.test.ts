@@ -163,6 +163,7 @@ test('the station serves /api/settings/subagents behind the session login', asyn
   await once(station.server, 'listening');
   const send = settingsRequests(config.origin, station.server.address());
   assert.equal((await send('/api/settings/subagents')).status, 401);
+  assert.equal((await send('/api/settings/subagents/types', { action: 'delete', name: 'reviewer' })).status, 401);
   assert.equal((await send('/api/web-auth', { password: 'fixture only' })).status, 200);
   const read = await send('/api/settings/subagents');
   assert.equal(read.status, 200);
@@ -174,4 +175,18 @@ test('the station serves /api/settings/subagents behind the session login', asyn
     { model: 'fixture/swift', thinking: 'high' });
   assert.equal((await send('/api/settings/subagents?x=1')).status, 400);
   assert.equal((await send('/api/settings/subagents', { harness: 'pi', field: 'limit', value: '99' })).status, 400);
+
+  const types = '/api/settings/subagents/types';
+  const type = { name: 'reviewer', description: 'Reviews a change', prompt: 'You review code.', model: 'inherit', piTools: ['read'], claudeTools: null };
+  const saved = await send(types, { action: 'save', type });
+  assert.equal(saved.status, 200, JSON.stringify(saved.value));
+  assert.equal(saved.value.saved, 'reviewer');
+  assert.match(await readFile(join(root, 'home', '.pi', 'agent', 'polyforge', 'agents', 'reviewer.md'), 'utf8'), /^---\nname: reviewer\n/);
+  assert.deepEqual((await send('/api/settings/subagents')).value.types.items.map((item: { name: string }) => item.name), ['reviewer']);
+  const bad = await send(types, { action: 'save', type: { ...type, name: 'Bad' } });
+  assert.equal(bad.status, 400);
+  assert.match(bad.value.fields.name, /只能用小写字母/);
+  assert.equal((await send(types)).status, 405);
+  assert.equal((await send(`${types}?x=1`, { action: 'delete', name: 'reviewer' })).status, 400);
+  assert.equal((await send(types, { action: 'delete', name: 'reviewer' })).status, 200);
 });

@@ -1,18 +1,14 @@
 // carries: packages/host/src/github.ts apps/station/src/station.ts
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
 import { readdirSync } from 'node:fs';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { request } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createGitHub } from '@polyforge/host/station';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { Adapter } from '@polyforge/session/service';
 import { readConfig } from '@polyforge/settings/service';
-import { createStation } from '../../src/station.ts';
+import { pageApi } from './http-station.ts';
 import { later } from '../../../../test/fixtures/teardown.ts';
 test('the station serves the GitHub routes to a signed-in page only', async t => {
   const root = await mkdtemp(join(tmpdir(), 'pf-github-station-'));
@@ -29,23 +25,7 @@ test('the station serves the GitHub routes to a signed-in page only', async t =>
   const password = 'fixture password';
   const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: origin, PF_STATION_WORKSPACE: join(root, 'workspace'),
     PF_STATION_STATE: join(root, 'state') });
-  const adapter: Adapter = { available: async () => true, start: async () => { throw new Error('Unexpected agent launch'); } };
-  const station = createStation(config, { pi: adapter, claude: adapter }, undefined, undefined,
-    { proc: join(root, 'proc'), cgroup: join(root, 'cgroup') });
-  station.server.listen(0, '127.0.0.1');
-  later(t, () => station.close());
-  await once(station.server, 'listening');
-  const port = (station.server.address() as AddressInfo).port;
-  const api = (path: string, cookie = '', data?: object) => new Promise<{ code: number; body: Record<string, unknown>; cookie: string }>((resolve, reject) => {
-    const req = request({ hostname: '127.0.0.1', port, path, method: data ? 'POST' : 'GET', headers: {
-      host: config.origin.host, origin, cookie, ...(data && { 'content-type': 'application/json' }),
-    } }, res => {
-      let raw = '';
-      res.setEncoding('utf8').on('data', chunk => { raw += chunk; });
-      res.on('end', () => resolve({ code: res.statusCode!, body: JSON.parse(raw), cookie: res.headers['set-cookie']?.[0]?.split(';')[0] ?? '' }));
-    });
-    req.on('error', reject).end(data ? JSON.stringify(data) : undefined);
-  });
+  const api = await pageApi(t, config, root);
   assert.equal((await api('/api/settings/github')).code, 401);
   const refused = await api('/api/settings/github', '', { action: 'install' });
   assert.equal(refused.code, 401);

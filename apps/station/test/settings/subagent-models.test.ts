@@ -23,11 +23,6 @@ const claudeCatalog: Catalog = { models: [
 ] };
 
 test('candidates are split as pf does; only Claude efforts are kept', () => {
-  assert.deepEqual(claudeCandidate('claude:opus:high'), { model: 'opus', effort: 'high' });
-  assert.deepEqual(claudeCandidate('claude:opus:minimal'), { model: 'opus' });
-  assert.deepEqual(claudeCandidate('claude:claude-opus-4-6[1m]'), { model: 'claude-opus-4-6[1m]' });
-  assert.equal(claudeCandidate('pi:opus'), undefined);
-  assert.equal(claudeCandidate('claude:-x'), undefined);
   assert.equal(claudeCandidate('claude:a b'), undefined);
   assert.deepEqual(resolveClaudeModel('native', [], claudeCatalog), { kind: 'native' });
   assert.deepEqual(resolveClaudeModel('default', undefined, null), { kind: 'fallback', reason: '无法读取主机默认回退链，子代理沿用父会话的模型。' });

@@ -1,4 +1,3 @@
-import { memberMailboxPort } from '@polyforge/execution';
 import assert from 'node:assert/strict';
 import { appendFile, copyFile, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -9,6 +8,7 @@ import { topics } from '@polyforge/events';
 import { mailboxEventKinds } from '../../src/events.ts';
 import { Guard, Slots, consumeOwnerAnswer, ownerAnswers, ownerReply, recordOwnerAnswer, revalidation, runTools } from '@polyforge/execution';
 import { owner, stationServices } from '../../src/services.ts';
+import { wiredServices } from './wired.ts';
 import { localAction, localUserContext } from '../../src/local.ts';
 import { executionRoutes } from '../../src/engine/routes.ts';
 import { canonicalAgentAddress, socket } from '@polyforge/contract';
@@ -36,7 +36,7 @@ test('station test wiring admits local agent mail and records delivery and statu
       };
     },
   };
-  const station = stationServicesW({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  const station = wiredServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
   const session = await station.sessions.start(owner, { cwd: state, harness: 'pi' });
   const kinds: string[] = [];
   station.bus.subscribe([topics.mailbox(`session:${session.id}`)], null, event => { if (!('reset' in event)) kinds.push(event.kind); });
@@ -61,13 +61,12 @@ test('station test wiring admits local agent mail and records delivery and statu
   assert.equal(station.sessions.store.sessions.has(session.id), true);
 });
 
-
 test('the old message route attributes interactive agents and local humans without marking ordinary mail as owner', async t => {
   const state = await mkdtemp(join(tmpdir(), 'station-source-'));
   const adapter: Adapter = { available: async () => true, async start() {
     return { async prompt() {}, async deliver() {}, async abort() {}, close() {} };
   } };
-  const station = stationServicesW({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  const station = wiredServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
   const a = await station.sessions.start(owner, { cwd: state, harness: 'pi' });
   const b = await station.sessions.start(owner, { cwd: state, harness: 'pi' });
   t.after(async () => {
@@ -97,7 +96,6 @@ test('the old message route attributes interactive agents and local humans witho
   await assert.rejects(post({}, { to: 'owner', text: 'forged' }), { code: 'CORE-400' });
 });
 
-
 test('ordinary mail to a busy interactive session stays pending and retries through onAvailable', async t => {
   const state = await mkdtemp(join(tmpdir(), 'station-busy-'));
   const gate = Promise.withResolvers<void>();
@@ -110,7 +108,7 @@ test('ordinary mail to a busy interactive session stays pending and retries thro
       async deliver() {}, async abort() {}, close() {},
     };
   } };
-  const station = stationServicesW({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  const station = wiredServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
   const { id } = await station.sessions.start(owner, { cwd: state, harness: 'pi' });
   t.after(async () => { station.sessions.stop(owner, { id }); await rm(state, { recursive: true, force: true }); });
   const running = station.sessions.turn(owner, { id, text: 'hold' });
@@ -130,7 +128,6 @@ test('ordinary mail to a busy interactive session stays pending and retries thro
   settle();
 });
 
-
 test('a letter waiting for a session goes to the owner once it is archived', { timeout: 30_000 }, async t => {
   const state = await mkdtemp(join(tmpdir(), 'station-archive-'));
   const prompts: string[] = [];
@@ -142,7 +139,7 @@ test('a letter waiting for a session goes to the owner once it is archived', { t
       async deliver() {}, async abort() {}, close() { setImmediate(() => onExit()); },
     };
   } };
-  const station = stationServicesW({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  const station = wiredServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
   const { id } = await station.sessions.start(owner, { cwd: state, harness: 'pi' });
   const writer = await station.sessions.start(owner, { cwd: state, harness: 'pi' });
   t.after(async () => {
@@ -166,13 +163,12 @@ test('a letter waiting for a session goes to the owner once it is archived', { t
   assert.deepEqual([prompts, starts, station.sessions.hosts.get(id)!.status().running], [['hold'], before, false]);
 });
 
-
 test('the message route sends a session\'s letter to a person through the post office, never into the chat', async t => {
   const state = await mkdtemp(join(tmpdir(), 'station-person-letter-'));
   const adapter: Adapter = { available: async () => true, async start() {
     return { async prompt() {}, async deliver() {}, async abort() {}, close() {} };
   } };
-  const station = stationServicesW({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  const station = wiredServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
   const session = await station.sessions.start(owner, { cwd: state, harness: 'pi' });
   t.after(async () => {
     station.office.detach('demo');
@@ -203,7 +199,6 @@ test('the message route sends a session\'s letter to a person through the post o
   assert.deepEqual(registered[0]!.map(({ id, name, public: listed, projects: bound }) => ({ id, name, listed, bound })),
     [{ id: session.id, name: '排查 401', listed: true, bound: ['fixture'] }]);
 });
-
 
 test('cancelling a slow start fails ordinary mail once without prompting and recovery does not redeliver', async t => {
   const state = await mkdtemp(join(tmpdir(), 'station-cancel-start-'));
@@ -296,12 +291,11 @@ test('station local mail keeps a letter for a running ticket until its butler is
   assert.equal((await user.status(sent.id)).state, 'delivered');
 });
 
-
 test('a letter from a step or a ticket butler to the owner names its ticket as its run does; one about a ticket not known here does not', async t => {
   const state = await mkdtemp(join(tmpdir(), 'station-slug-'));
   t.after(() => rm(state, { recursive: true, force: true }));
   const adapter: Adapter = { available: async () => true, async start() { throw new Error('unexpected session'); } };
-  const station = stationServicesW({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  const station = wiredServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
   const scope = { hub: 'local', project: 'demo' };
   const guard = new Guard({ root: state, hub: scope.hub, bus: station.bus, slots: station.slots, stepTimeoutMs: 60_000,
     async stop() {}, pendingwrites: { async enqueue() {} } });
@@ -397,7 +391,7 @@ test('the host registers its ordinary open sessions alone, and says of a ticket\
   t.after(() => rm(state, { recursive: true, force: true }));
   const adapter: Adapter = { available: async () => true, async start() { throw new Error('unexpected session'); } };
   const off = join(state, 'off'), unbound = join(state, 'unbound');
-  const station = stationServicesW({ state, workspace: state, adapters: { pi: adapter, claude: adapter },
+  const station = wiredServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter },
     workspaces: { of: () => undefined, protectedPath: () => false, disabledAt: cwd => cwd === off, deletedAt: () => undefined } });
   const { store } = station.sessions;
   const plain = store.create('pi', state), archived = store.create('pi', state);
@@ -440,7 +434,7 @@ test('an address at AIHub reaches a session of this host here; one that is not h
       onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } }); onEvent({ type: 'agent_settled' }); },
     async deliver() {}, async abort() {}, close() {} };
   } };
-  const station = stationServicesW({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  const station = wiredServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
   const start = () => station.sessions.start(owner, { cwd: state, harness: 'pi' });
   const session = await start(), writer = await start(), gone = await start();
   t.after(async () => {
@@ -472,7 +466,6 @@ test('an address at AIHub reaches a session of this host here; one that is not h
   assert.deepEqual([kept.text, kept.was], ['late', { address: `session:${gone.id}`, name: '旧会话' }]);
 });
 
-
 test('pending mail for a butler session waits for the connection and project row on startup', async t => {
   const state = await mkdtemp(join(tmpdir(), 'station-wait-butler-'));
   const prompts: string[] = [];
@@ -481,7 +474,7 @@ test('pending mail for a butler session waits for the connection and project row
       onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } }); onEvent({ type: 'agent_settled' }); },
     async deliver() {}, async abort() {}, close() {} };
   } };
-  const station = stationServicesW({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  const station = wiredServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
   const session = await station.sessions.start(owner, { cwd: state, harness: 'pi',
     profile: { kind: 'interactive', env: { PF_BUTLER_TOKEN: 'fixture' } }, butler: { cell: 'demo', project: 'sample', wi: 'wi_a', generation: 1 } });
   t.after(async () => { station.sessions.stop(owner, { id: session.id }); await rm(state, { recursive: true, force: true }); });
@@ -497,7 +490,6 @@ test('pending mail for a butler session waits for the connection and project row
   assert.equal((await user.status(sent.id)).state, 'delivered');
   assert.equal(prompts.some(prompt => prompt.includes('wait for butler')), true);
 });
-
 
 test('a formal answer left unconfirmed when a Step dispatch expires persists for execution without a notice', async t => {
   const state = await mkdtemp(join(tmpdir(), 'station-formal-expire-'));
@@ -538,7 +530,6 @@ test('a formal answer left unconfirmed when a Step dispatch expires persists for
   assert.equal((await reboot.mailbox.local({ kind: 'user' }).inbox()).some(row => row.notice === true), false);
 });
 
-
 const restartLane = { project: 'demo', header: { lane: 'fixture', steps: [{ id: 'fix', run: 'session' }, { id: 'review', run: 'session' }] } };
 function restartMail(session: string, id: string, text: string, from: 'owner' | 'user:owner@localhost' = 'owner') {
   const dispatch = { step: 'fix', round: 1, session };
@@ -559,7 +550,7 @@ async function stepWorld(t: TestContext, name: string) {
     };
   } };
   const state = await mkdtemp(join(tmpdir(), `station-${name}-`));
-  const station = stationServicesW({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  const station = wiredServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
   const session = station.sessions.store.stage('pi', state, undefined, undefined, 'step').publish();
   const root = join(state, 'cell');
   function fresh() {
@@ -681,21 +672,6 @@ test('losing the claim seals old mail before quarantine even before Guard recove
     await current.close();
   }
 });
-
-function wire(station: any) {
-  const set = station.hubs.set.bind(station.hubs);
-  station.hubs.set = (profile: string, c: any) => {
-    c.projects ??= { rowFor: () => undefined };
-    c.memberMailbox ??= memberMailboxPort({ runs: () => c.guard.list(), members: (wi: string) => c.guard.members(wi),
-      startedStep: (wi: string, id: string) => c.guard.ledger(wi).findLast((e: any) => e.change.kind === 'step.started' && e.change.session === id)?.change.step,
-      butlerSession: (wi: string, project: string) => c.projects.rowFor(project, wi)?.view().sessionId, logicalButler: (project: string) => `butler:${profile}/${project}` as never });
-    c.tools = { undelivered: () => false, ...c.tools };
-    c.guard.onChange?.((e: any) => station.recheckTicket(profile, e.wi));
-    return set(profile, c);
-  };
-  return station;
-}
-function stationServicesW(...args: Parameters<typeof stationServices>): ReturnType<typeof stationServices> { return wire(stationServices(...args)); }
 
 test("an owner's answers to one ticket are kept in the order they came, even while the first still waits for its capsule", async t => {
   const state = await mkdtemp(join(tmpdir(), 'station-formal-order-'));

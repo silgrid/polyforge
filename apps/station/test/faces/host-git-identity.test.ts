@@ -1,16 +1,12 @@
 // carries: packages/host/src/git-identity.ts apps/station/src/station.ts
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
-import { request } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import type { Adapter } from '@polyforge/session/service';
 import { readConfig } from '@polyforge/settings/service';
-import { createStation } from '../../src/station.ts';
+import { pageApi } from './http-station.ts';
 import type { createGitIdentity } from '@polyforge/host/station';
 
 type GitIdentityStatus = Awaited<ReturnType<ReturnType<typeof createGitIdentity>['read']>>;
@@ -55,23 +51,7 @@ test('the station serves the route to a signed-in page', T, async t => {
   const password = 'fixture password';
   const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: origin, PF_STATION_WORKSPACE: join(h.root, 'workspace'),
     PF_STATION_STATE: join(h.root, 'state') });
-  const adapter: Adapter = { available: async () => true, start: async () => { throw new Error('Unexpected agent launch'); } };
-  const station = createStation(config, { pi: adapter, claude: adapter }, undefined, undefined,
-    { proc: join(h.root, 'proc'), cgroup: join(h.root, 'cgroup') });
-  station.server.listen(0, '127.0.0.1');
-  t.after(() => station.close());
-  await once(station.server, 'listening');
-  const port = (station.server.address() as AddressInfo).port;
-  const api = (path: string, cookie = '', data?: object) => new Promise<{ code: number; body: Record<string, unknown>; cookie: string }>((resolve, reject) => {
-    const req = request({ hostname: '127.0.0.1', port, path, method: data ? 'POST' : 'GET', headers: {
-      host: config.origin.host, origin, cookie, ...(data && { 'content-type': 'application/json' }),
-    } }, res => {
-      let raw = '';
-      res.setEncoding('utf8').on('data', chunk => { raw += chunk; });
-      res.on('end', () => resolve({ code: res.statusCode!, body: JSON.parse(raw), cookie: res.headers['set-cookie']?.[0]?.split(';')[0] ?? '' }));
-    });
-    req.on('error', reject).end(data ? JSON.stringify(data) : undefined);
-  });
+  const api = await pageApi(t, config, h.root);
   assert.equal((await api('/api/settings/git-identity')).code, 401);
   assert.equal((await api('/api/settings/git-identity', '', { action: 'default', name: 'X', email: 'x@example.com' })).code, 401);
   const { cookie } = await api('/api/web-auth', '', { password });

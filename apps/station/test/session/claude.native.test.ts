@@ -1,19 +1,17 @@
 // carries: packages/session/src/adapters/*.ts packages/session/src/pi-extensions/* packages/session/src/store.ts
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
-import { createServer, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { allowAll, presets, claudeRewindPoint, listClaudeForkEntries, type Access, type Runtime } from '@polyforge/session/service';
+import { later } from '../../../../test/fixtures/teardown.ts';
 import { claude } from './adapters.ts';
-
-type Wire = Record<string, unknown>;
+import { fakeClaudeApi, toolsOf, type Block, type Wire } from './fake-claude-api.ts';
 
 async function until<T>(find: () => T | undefined): Promise<T> {
   const deadline = Date.now() + 60_000;
@@ -25,12 +23,6 @@ async function until<T>(find: () => T | undefined): Promise<T> {
   }
 }
 
-async function readBody(req: AsyncIterable<Buffer>): Promise<string> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of req) chunks.push(chunk);
-  return Buffer.concat(chunks).toString('utf8');
-}
-
 // The text a message carries for the model, without Claude's injected <system-reminder> blocks.
 function text(message: Wire): string {
   const content = message.content;
@@ -39,18 +31,32 @@ function text(message: Wire): string {
     .map(block => block.text).join('');
 }
 
-// A minimal Anthropic Messages stream: one text block that ends the turn.
-function reply(res: ServerResponse, model: unknown, answer: string): void {
-  res.writeHead(200, { 'content-type': 'text/event-stream' });
-  const event = (type: string, data: Wire) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
-  event('message_start', { message: { id: `msg_${randomUUID()}`, type: 'message', role: 'assistant', model, content: [],
-    stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } });
-  event('content_block_start', { index: 0, content_block: { type: 'text', text: '' } });
-  event('content_block_delta', { index: 0, delta: { type: 'text_delta', text: answer } });
-  event('content_block_stop', { index: 0 });
-  event('message_delta', { delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 1 } });
-  event('message_stop', {});
-  res.end();
+/**
+ * A session's directories, with this process's HOME and Claude settings pointed at them and at `url`. Claude reads the
+ * default ~/.claude of the station's HOME; the caller's credentials and Claude session variables are kept away from the
+ * child, so only the dummy key reaches the fixture.
+ */
+async function claudeHome(t: TestContext, url: string) {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'station-claude-')));
+  later(t, () => rm(root, { recursive: true, force: true }));
+  const id = randomUUID();
+  const cwd = join(root, 'worktree'), home = join(root, 'home'), stateDir = join(root, 'station', id, 'runtime');
+  const saved = { ...process.env };
+  later(t, () => {
+    for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
+    Object.assign(process.env, saved);
+  });
+  for (const key of Object.keys(saved)) if (/^(?:ANTHROPIC_|CLAUDE_|CLAUDECODE$)/.test(key)) delete process.env[key];
+  Object.assign(process.env, {
+    HOME: home, XDG_CACHE_HOME: join(root, 'cache'), XDG_CONFIG_HOME: join(root, 'config'),
+    ANTHROPIC_BASE_URL: url, ANTHROPIC_API_KEY: 'sk-ant-fixture-not-a-key',
+    DISABLE_TELEMETRY: '1', DISABLE_AUTOUPDATER: '1', DISABLE_ERROR_REPORTING: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+    // Claude refuses bypassPermissions as root outside a declared sandbox; a root host sets IS_SANDBOX=1 the same way.
+    ...(process.getuid?.() === 0 ? { IS_SANDBOX: '1' } : {}),
+  });
+  await mkdir(cwd);
+  await mkdir(stateDir, { recursive: true });
+  return { root, id, cwd, home, stateDir };
 }
 
 // 「从此处编辑」 relies on the hidden --resume-session-at flag: Claude keeps the conversation up to the
@@ -58,58 +64,17 @@ function reply(res: ServerResponse, model: unknown, answer: string): void {
 test('Claude CLI: a truncating resume continues the same native session from before an earlier prompt', {
   skip: process.env.PF_STATION_CLAUDE_TEST_REAL !== '1', timeout: 180_000,
 }, async t => {
-  const root = await realpath(await mkdtemp(join(tmpdir(), 'station-claude-rewind-')));
-  const id = randomUUID();
-  const cwd = join(root, 'worktree');
-  const home = join(root, 'home');
-  const stateDir = join(root, 'station', id, 'runtime');
   // Each request records the user and assistant texts the model is given.
   const contexts: string[][] = [];
   let countTokens = 0;
-  const server = createServer(async (req, res) => {
-    const raw = await readBody(req);
-    if (req.url?.startsWith('/v1/messages/count_tokens')) countTokens++;
-    if (req.method !== 'POST' || !req.url?.startsWith('/v1/messages') || req.url.startsWith('/v1/messages/count_tokens')) {
-      res.writeHead(404, { 'content-type': 'application/json' }).end('{"type":"error","error":{"type":"not_found_error","message":"fixture"}}');
-      return;
-    }
-    const body = JSON.parse(raw) as Wire;
-    const context = (body.messages as Wire[]).filter(message => message.role === 'user' || message.role === 'assistant')
+  const { id, cwd, home, stateDir } = await claudeHome(t, await fakeClaudeApi(t, body => {
+    const context = body.messages.filter(message => message.role === 'user' || message.role === 'assistant')
       .map(message => `${message.role}:${text(message)}`).filter(line => !line.endsWith(':'));
     contexts.push(context);
-    reply(res, body.model, `答${context.at(-1)?.slice('user:'.length)}`);
-  });
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const address = server.address();
-  assert.ok(address && typeof address === 'object');
-  // Claude reads the default ~/.claude of the station's HOME. Keep the caller's credentials and
-  // Claude session variables away from the child: only the dummy key reaches the fixture.
-  const saved = Object.entries(process.env).filter(([key]) => /^(?:ANTHROPIC_|CLAUDE_|CLAUDECODE$)/.test(key));
-  for (const [key] of saved) delete process.env[key];
-  const env: Record<string, string> = {
-    HOME: home, XDG_CACHE_HOME: join(root, 'cache'), XDG_CONFIG_HOME: join(root, 'config'),
-    ANTHROPIC_BASE_URL: `http://127.0.0.1:${address.port}`, ANTHROPIC_API_KEY: 'sk-ant-fixture-not-a-key',
-    DISABLE_TELEMETRY: '1', DISABLE_AUTOUPDATER: '1', DISABLE_ERROR_REPORTING: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-    // Claude refuses bypassPermissions as root outside a declared sandbox; a root host sets IS_SANDBOX=1 the same way.
-    ...(process.getuid?.() === 0 ? { IS_SANDBOX: '1' } : {}),
-  };
-  const replaced = Object.keys(env).map(key => [key, process.env[key]] as const);
-  Object.assign(process.env, env);
+    return [{ text: `答${context.at(-1)?.slice('user:'.length)}` }];
+  }, url => { if (url.startsWith('/v1/messages/count_tokens')) countTokens++; }));
   let runtime: Runtime | undefined;
-  t.after(async () => {
-    runtime?.close();
-    server.closeAllConnections();
-    await new Promise<void>(done => server.close(() => done()));
-    for (const [key, value] of replaced) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
-    for (const [key, value] of saved) process.env[key] = value;
-    await rm(root, { recursive: true, force: true });
-  });
-  await mkdir(cwd);
-  await mkdir(stateDir, { recursive: true });
+  later(t, () => runtime?.close());
 
   const events: Wire[] = [];
   const exits: (Error | undefined)[] = [];
@@ -188,79 +153,27 @@ test('Claude CLI: a truncating resume continues the same native session from bef
 // The authorization point on the real CLI (auth-model §2.1, AUTH-SESSION): a local fake Messages endpoint asks
 // for one tool call per scripted prompt; nothing reaches a real model.
 
-// A Messages stream whose one block is a tool call.
-function toolUse(res: ServerResponse, model: unknown, name: string, input: Wire): void {
-  res.writeHead(200, { 'content-type': 'text/event-stream' });
-  const event = (type: string, data: Wire) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
-  event('message_start', { message: { id: `msg_${randomUUID()}`, type: 'message', role: 'assistant', model, content: [],
-    stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } });
-  event('content_block_start', { index: 0, content_block: { type: 'tool_use', id: `toolu_${randomUUID().replaceAll('-', '')}`, name, input: {} } });
-  event('content_block_delta', { index: 0, delta: { type: 'input_json_delta', partial_json: JSON.stringify(input) } });
-  event('content_block_stop', { index: 0 });
-  event('message_delta', { delta: { stop_reason: 'tool_use', stop_sequence: null }, usage: { output_tokens: 1 } });
-  event('message_stop', {});
-  res.end();
-}
-
 type Request = { tools: string[]; prompt: string; results: Wire[] };
 
 /** A real Claude session under `access` against a fake endpoint that answers a prompt named in `calls` with that tool call. */
-async function pointSession(t: TestContext, access: Access, calls: Record<string, (root: string) => [string, Wire]>) {
-  const root = await realpath(await mkdtemp(join(tmpdir(), 'station-claude-access-')));
-  const id = randomUUID();
-  const cwd = join(root, 'worktree');
-  const stateDir = join(root, 'station', id, 'runtime');
+async function pointSession(t: TestContext, access: Access, calls: Record<string, (root: string) => Block>) {
   const requests: Request[] = [];
-  const server = createServer(async (req, res) => {
-    const raw = await readBody(req);
-    if (req.method !== 'POST' || !req.url?.startsWith('/v1/messages') || req.url.startsWith('/v1/messages/count_tokens')) {
-      res.writeHead(404, { 'content-type': 'application/json' }).end('{"type":"error","error":{"type":"not_found_error","message":"fixture"}}');
-      return;
-    }
-    const body = JSON.parse(raw) as Wire;
-    const messages = body.messages as Wire[];
+  const { root, id, cwd, stateDir } = await claudeHome(t, await fakeClaudeApi(t, ({ messages, ...body }) => {
     const last = messages.at(-1)!;
     const results = Array.isArray(last.content) ? (last.content as Wire[]).filter(block => block.type === 'tool_result') : [];
     const prompt = [...messages].reverse().map(message => message.role === 'user' ? text(message) : '').find(Boolean) ?? '';
-    const tools = Array.isArray(body.tools) ? (body.tools as Wire[]).map(tool => String(tool.name)) : [];
+    const tools = toolsOf(body);
     requests.push({ tools, prompt, results });
-    const call = calls[prompt];
     // Claude's own side requests (no tools) and the turn after the tool result get plain text.
-    if (!tools.length || results.length || !call) return reply(res, body.model, '好');
-    const [name, input] = call(root);
-    toolUse(res, body.model, name, input);
-  });
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const address = server.address();
-  assert.ok(address && typeof address === 'object');
-  const saved = Object.entries(process.env).filter(([key]) => /^(?:ANTHROPIC_|CLAUDE_|CLAUDECODE$)/.test(key));
-  for (const [key] of saved) delete process.env[key];
-  const env: Record<string, string> = {
-    HOME: join(root, 'home'), XDG_CACHE_HOME: join(root, 'cache'), XDG_CONFIG_HOME: join(root, 'config'),
-    ANTHROPIC_BASE_URL: `http://127.0.0.1:${address.port}`, ANTHROPIC_API_KEY: 'sk-ant-fixture-not-a-key',
-    DISABLE_TELEMETRY: '1', DISABLE_AUTOUPDATER: '1', DISABLE_ERROR_REPORTING: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-    ...(process.getuid?.() === 0 ? { IS_SANDBOX: '1' } : {}),
-  };
-  const replaced = Object.keys(env).map(key => [key, process.env[key]] as const);
-  Object.assign(process.env, env);
+    return [tools.length && !results.length && calls[prompt] ? calls[prompt](root) : { text: '好' }];
+  }));
   const events: Wire[] = [];
   let exited = Promise.withResolvers<Error | undefined>();
   let runtime: Runtime | undefined;
-  t.after(async () => {
+  later(t, async () => {
     runtime?.close();
     if (runtime) await exited.promise;
-    server.closeAllConnections();
-    await new Promise<void>(done => server.close(() => done()));
-    for (const [key, value] of replaced) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
-    for (const [key, value] of saved) process.env[key] = value;
-    await rm(root, { recursive: true, force: true });
   });
-  await mkdir(cwd);
-  await mkdir(stateDir, { recursive: true });
   const start = async () => {
     exited = Promise.withResolvers<Error | undefined>();
     return runtime = await claude.start({ id, cwd, stateDir, access, onEvent: event => events.push(event), onExit: exited.resolve });
@@ -280,8 +193,8 @@ const realClaude = { skip: process.env.PF_STATION_CLAUDE_TEST_REAL !== '1', time
 
 test('Claude CLI: 防误操作 under bypassPermissions puts git push to the host dialog and refuses a Write outside the working directory', realClaude, async t => {
   const s = await pointSession(t, presets.guard, {
-    push: () => ['Bash', { command: 'git push origin main', description: 'push' }],
-    write: root => ['Write', { file_path: join(root, 'outside.txt'), content: 'OUTSIDE' }],
+    push: () => ({ tool: 'Bash', input: { command: 'git push origin main', description: 'push' } }),
+    write: root => ({ tool: 'Write', input: { file_path: join(root, 'outside.txt'), content: 'OUTSIDE' } }),
   });
   // The mode echo at launch: Claude took bypassPermissions with the rules.
   assert.equal(s.runtime.access!(), presets.guard);
@@ -325,8 +238,8 @@ test('Claude CLI: a read-only point starts without Edit and Write (the init fram
 test('Claude CLI: a timer is reported as its turn ends, comes back with the session and goes when it is deleted', realClaude, async t => {
   let id = '';
   const s = await pointSession(t, allowAll, {
-    make: () => ['CronCreate', { cron: '0 9 * * 1', prompt: '看发布结果', recurring: true }],
-    drop: () => ['CronDelete', { id }],
+    make: () => ({ tool: 'CronCreate', input: { cron: '0 9 * * 1', prompt: '看发布结果', recurring: true } }),
+    drop: () => ({ tool: 'CronDelete', input: { id } }),
   });
   const timers = (from: number) => s.events.slice(from).filter(event => event.type === 'background_task');
   await s.runtime.prompt('make');

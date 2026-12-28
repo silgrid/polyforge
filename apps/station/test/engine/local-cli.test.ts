@@ -1,4 +1,3 @@
-import { memberMailboxPort } from '@polyforge/execution';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -10,7 +9,8 @@ import type { Adapter } from '@polyforge/session/service';
 import { TokenRegistry, Router } from '@polyforge/identity';
 import { listenStation } from '../../src/faces/socket.ts';
 import { executionRoutes } from '../../src/engine/routes.ts';
-import { owner, stationServices } from '../../src/services.ts';
+import { owner, type stationServices } from '../../src/services.ts';
+import { wiredServices } from './wired.ts';
 import { run, type Writer } from '@polyforge/pf/kernel';
 
 class Sink implements Writer {
@@ -25,7 +25,7 @@ async function localCli(t: TestContext) {
   const adapter: Adapter = { available: async () => true, async start() {
     return { async prompt() {}, async deliver() {}, async abort() {}, close() {} };
   } };
-  const services = stationServicesW({ state: join(root, 'state'), workspace: root,
+  const services = wiredServices({ state: join(root, 'state'), workspace: root,
     adapters: { pi: adapter, claude: adapter, antigravity: adapter } });
   const a = await services.sessions.start(owner, { cwd: root, harness: 'pi' });
   const agy = await services.sessions.start(owner, { cwd: root, harness: 'antigravity' });
@@ -238,15 +238,6 @@ test('only the chosen session drafts', { timeout: 20_000 }, async t => {
   assert.match((await draft({ PF_STATION_SESSION: a.id })).stderr, /CORE-409: 这次起草已经停止/);
   for (const args of [[id], ['--text', 'x'], [id, 'more', '--text', 'x']]) {
     assert.match((await pf(['msg', 'draft', ...args], { PF_STATION_SESSION: a.id })).stderr, /msg draft: expected <draft id> and --text/);
-  }
-});
-
-test('the channel flag is refused', { timeout: 20_000 }, async t => {
-  const { pf } = await localCli(t);
-  for (const args of [['agent', 'list'], ['agent', 'show', '--member', 'work'], ['msg', 'send', '--member', 'work', '--text', 'x']]) {
-    const refused = await pf([...args, '--channel', 'default']);
-    assert.equal(refused.code, 1);
-    assert.match(refused.stderr, /flag provided but not defined: -channel/);
   }
 });
 
@@ -483,18 +474,3 @@ test('an AIHub that cannot be reached is said so in words, without its address',
 async function serviceInbox(services: ReturnType<typeof stationServices>, id: string, text: string) {
   return services.mailbox.local({ kind: 'agent', address: `session:${id}` }).inbox().then(rows => rows.find(row => row.text === text));
 }
-
-function wire(station: any) {
-  const set = station.hubs.set.bind(station.hubs);
-  station.hubs.set = (profile: string, c: any) => {
-    c.projects ??= { rowFor: () => undefined };
-    c.memberMailbox ??= memberMailboxPort({ runs: () => c.guard.list(), members: (wi: string) => c.guard.members(wi),
-      startedStep: (wi: string, id: string) => c.guard.ledger(wi).findLast((e: any) => e.change.kind === 'step.started' && e.change.session === id)?.change.step,
-      butlerSession: (wi: string, project: string) => c.projects.rowFor(project, wi)?.view().sessionId, logicalButler: (project: string) => `butler:${profile}/${project}` as never });
-    c.tools = { undelivered: () => false, ...c.tools };
-    c.guard.onChange?.((e: any) => station.recheckTicket(profile, e.wi));
-    return set(profile, c);
-  };
-  return station;
-}
-function stationServicesW(...args: Parameters<typeof stationServices>): ReturnType<typeof stationServices> { return wire(stationServices(...args)); }

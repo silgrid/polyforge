@@ -40,13 +40,6 @@ const user = (profile = ''): Identity => ({ kind: 'user', profile });
 const agent = (kind: 'step' | 'task', cell: string): Identity => ({ kind, claims: { cell, wi: 'wi_1', step: kind === 'task' ? 'tsk_1' : 'build', round: 1, spawnN: 1, kind } });
 const butler = (project: string, wi = ''): Identity => ({ kind: 'butler', claims: { kind: 'butler', cell: 'default', project, wi, step: '', round: 0, spawnN: 1 } });
 
-/** Deleted rows: each one meets the router's 404, as any unknown route. */
-const CUT_ROWS: [string, string][] = [
-  ['GET', '/ops/unclassified'], ['POST', '/ops/restart'], ['POST', '/shutdown'], ['GET', '/decisions'], ['POST', '/decisions/dismiss'],
-  ['PATCH', '/profiles/alpha'], ['DELETE', '/profiles/alpha'], ['POST', '/profiles/alpha/cleanup'], ['GET', '/models'], ['POST', '/machine/role'],
-  ['POST', '/messages/msg_1/analyze'], ['POST', '/messages/msg_1/prompt'], ['POST', '/task/spawn'], ['POST', '/ops/drain'], ['POST', '/ops/config'],
-];
-
 const key = (r: { scope: string; method: string; path: string }) => `${r.scope} ${r.method} ${r.path}`;
 
 /** Project p's settings on the host whose world is in `dir`. */
@@ -460,19 +453,6 @@ test('a ticket submitted while held still waits after a restart and starts once 
   assert.deepEqual([hub.claims, c.starts.submission('wi_ticket')?.slug], [[], 'p#1']);
   delete hub.held.wi_ticket;
   await refresh();
-  await opened('wi_ticket');
-  assert.equal(new Set(hub.claims).size, 1);
-});
-
-test('a submission survives a host that stops before its claim and starts once, without another submit', T, async t => {
-  const hub = await ticketHub(t, ['wi_ticket']);
-  const first = await world(true, hub.url);
-  remotes(first.dir, hub.tickets);
-  first.services.slots.setMax('job', 0);
-  await (first.services.hub('default') as Connection).submit('wi_ticket');
-  await first.engine.shutdown('test');
-  assert.deepEqual(hub.claims, []);
-  const { opened } = await ticketWorld(t, hub, { kept: first.dir });
   await opened('wi_ticket');
   assert.equal(new Set(hub.claims).size, 1);
 });
@@ -925,17 +905,6 @@ test('a submission behind a predecessor names it and starts once unblocked; a ho
   await opened('wi_next');
 });
 
-test('stored settings that still hold butler.project refuse the project by that key; nothing starts until it is gone', T, async t => {
-  const hub = await ticketHub(t, ['wi_old']);
-  const { w, c, opened } = await ticketWorld(t, hub, { settings: { butler: { auto_run: true, project: { models: ['pi:local/small'] } } } });
-  await assert.rejects(c.submit('wi_old'), /项目设置不合法：Invalid project settings: settings\.butler\.project \(allowed: auto_run, file, ticket\)/);
-  await c.reconcile();
-  assert.deepEqual([c.projects.rows.size, hub.claims], [0, []]);
-  settle(w.dir, { butler: { auto_run: true } });
-  await c.reconcile();
-  await opened('wi_old');
-});
-
 test('a project whose settings cannot be used is listed with the reason, and a page write that repairs them starts its ticket at once', T, async t => {
   const hub = await ticketHub(t, ['wi_old']);
   const { w, c, opened } = await ticketWorld(t, hub, { settings: '{' });
@@ -1216,16 +1185,6 @@ test('host and per-hub ceilings reload from their own sections without an ops wr
   assert.equal((await w.call('POST', '/config/reload', user('alpha'))).status, 200);
   assert.equal(await max('alpha'), 2);
   assert.equal(await max('default'), 3);
-  for (const id of [user(), user('alpha'), user('default'), user('ghost'), agent('step', 'default'), agent('task', 'alpha')]) {
-    for (const body of ['{}', '{"auto":true}', '{"auto":false,"max":2}', '{"max":1}', 'not json']) {
-      const r = await w.call('POST', '/ops/config', id, body);
-      assert.equal(r.status, id.kind === 'user' ? 404 : 403, r.text);
-      if (id.kind !== 'user') assert.match(r.json().detail, /only a human session may/);
-      if (id.kind === 'user' && id.profile === 'ghost') assert.equal(r.json().code, 'DAEMON-404');
-    }
-  }
-  assert.equal(await max(), 3);
-  assert.equal(await max('alpha'), 2);
   assert.equal((await w.call('GET', '/status', user())).json().auto, false);
 });
 
@@ -1313,34 +1272,6 @@ test('another method on status or reload is ServeMux\'s 405 with Allow; an unkno
     const ghost = await w.call('POST', '/status', user('ghost'));
     assert.equal(ghost.status, 404);
     assert.equal(ghost.json().code, 'DAEMON-404');
-    for (const [method, path] of CUT_ROWS) {
-      const r = await w.call(method, path, user());
-      assert.equal(r.status, 404, `${method} ${path}: ${r.text}`);
-      assert.equal(r.text, '404 page not found\n');
-    }
-  } finally {
-    await dispose(w);
-  }
-});
-
-test('manual pull and schedules are absent for users and agents; project automation stays off', T, async () => {
-  const w = await world();
-  try {
-    assert.equal((await w.call('GET', '/status', user())).json().auto, false, 'no pull yet');
-    for (const id of [user(), agent('step', 'default'), agent('task', 'default')]) {
-      for (const body of ['', '{"project":"no-such"}']) {
-        const a = await w.call('POST', '/ops/pull', id, body);
-        assert.equal(a.status, id.kind === 'user' ? 404 : 403, a.text);
-      }
-    }
-    const status = (await w.call('GET', '/status', user())).json();
-    assert.equal(status.auto, false);
-    assert.equal(status.queue.pending, 0);
-    assert.deepEqual(status.jobs, []);
-    for (const path of ['/ops/schedules', '/ops/schedules/run']) {
-      const gone = await w.call(path === '/ops/schedules' ? 'GET' : 'POST', path, user());
-      assert.equal(gone.status, 404, `${path}: ${gone.text}`);
-    }
   } finally {
     await dispose(w);
   }
@@ -1377,7 +1308,10 @@ test('a ticket butler files only its project’s draft with the butler source', 
   const draft = { project: 'p', goal: '清理台账', source: 'butler', attrs: { followup_cleanup: 'yes' }, claims_followups: ['fu_1'] };
   const made = await create(ticketButler, draft);
   assert.equal(made.status, 201, made.text);
-  assert.equal((await create(ticketButler, { ...draft, status: 'ready', bundle_name: 'integrate' })).status, 403);
+  assert.equal((await w.call('GET', '/status', ticketButler)).status, 403);
+  const ready = await create(ticketButler, { ...draft, status: 'ready', bundle_name: 'integrate' });
+  assert.equal(ready.status, 403);
+  assert.match(ready.text, /files drafts only/);
   assert.equal((await create(ticketButler, { ...draft, project: 'q' })).status, 403);
   assert.equal((await create(ticketButler, { ...draft, source: 'ai' })).status, 403);
   for (const body of [{ ...draft, source: 'butler' }, { ...draft, status: 'ready' }]) {

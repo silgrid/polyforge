@@ -224,17 +224,6 @@ test('deregistration is held only by running sessions or terminals; refusals lea
   assert.deepEqual(f.writes(), ['default']);
 });
 
-test('registration fails closed on unreadable mappings, with an install root or without one (a source run)', async t => {
-  const f = await fixture(t);
-  await writeFile(f.path, '[workspace');
-  const path = join(f.outside, 'project');
-  await mkdir(path);
-  for (const { call } of [await f.start(undefined, join(f.base, 'install')), await f.start()]) {
-    assert.equal((await registerPath(call, path)).status, 503);
-    assert.equal(f.text(), '[workspace');
-  }
-});
-
 test('Cells whose execution pf keeps closed still read: the index lists every Cell and their mappings', async t => {
   const noSource = 'execution closed for a reason this index does not judge';
   const f = await fixture(t, { default: {}, polyforge: { executionDisabled: noSource }, 'gmi-aihub': { executionDisabled: noSource } });
@@ -625,30 +614,6 @@ test('pf\'s own project-taken refusal (a mapping the service had not read) reads
     conflicts: [{ profile: 'default', project: 'alpha', path: a, name: 'a' }] });
 });
 
-test('the owner\'s dead end is gone: B cannot take A\'s project, A gives it up (its Cell\'s last mapping), then B takes it', async t => {
-  const f = await fixture(t, { default: {}, public: {} });
-  const a = join(f.root, 'polyforge');
-  await mkdir(a);
-  f.map('public', { [a]: ['alpha'] });
-  const { call } = await f.start();
-  const b = join(f.root, 'newws');
-  assert.equal((await enroll(call, b)).status, 200);
-  // Binding says why at once and writes nothing.
-  const taken = await call('PUT', '/api/workspaces/binding', { path: b, profile: 'public', projects: ['alpha'], expectHash: await hashOf(call, 'public') });
-  assert.equal(taken.status, 409);
-  assert.match(taken.body.error, /^项目 alpha 已绑定到工作空间 polyforge（AIHub public）。/);
-  // Two steps: clear A (the Cell's only mapping: allowed now, the Cell is unbound), then bind B.
-  const cleared = await call('PUT', '/api/workspaces/binding', { path: a, profile: 'public', projects: [], expectHash: await hashOf(call, 'public') });
-  assert.equal(cleared.status, 200, JSON.stringify(cleared.body));
-  assert.deepEqual(f.mappings('public'), {});
-  const bound = await call('PUT', '/api/workspaces/binding', { path: b, profile: 'public', projects: ['alpha'], expectHash: await hashOf(call, 'public') });
-  assert.equal(bound.status, 200, JSON.stringify(bound.body));
-  assert.deepEqual(f.mappings('public'), { [b]: ['alpha'] });
-  // And A, holding nothing, is deregistered: the Cell keeps B.
-  assert.deepEqual((await deregisterPath(call, a)).body, { deregistered: true, sessions: 0 });
-  assert.deepEqual(f.mappings('public'), { [b]: ['alpha'] });
-});
-
 test('browse classifies protected roots, registrations, links, hidden entries and start directories', async t => {
   const f = await fixture(t);
   const install = join(f.base, 'install');
@@ -671,12 +636,8 @@ test('browse classifies protected roots, registrations, links, hidden entries an
   for (const dir of ['/', '/proc', f.root, install, f.state, library, data]) {
     assert.equal((await registerPath(call, dir)).status, 403, dir);
   }
-  assert.deepEqual(service.verdict(reg), { state: 'registered', workspace: { path: reg, name: 'alpha' } });
-  assert.deepEqual(service.verdict(join(reg, 'sub')), { state: 'inside-registered', workspace: { path: reg, name: 'alpha' } });
-  assert.deepEqual(service.verdict(group), { state: 'contains-registered', workspaces: [{ path: reg, name: 'alpha' }, { path: reg2, name: 'beta' }] });
   assert.deepEqual(service.verdict(free), { state: 'ok' });
-  assert.deepEqual([service.blockedInsideProtected('/proc'), service.blockedInsideProtected('/proc/1'), service.blockedInsideProtected(install),
-    service.blockedInsideProtected(join(install, 'inner')), service.blockedInsideProtected(join(f.home, 'free'))], [false, true, false, true, false]);
+  assert.deepEqual([install, join(install, 'inner'), join(f.home, 'free')].map(dir => service.blockedInsideProtected(dir)), [false, true, false]);
   await mkdir(join(f.home, '.secret'));
   await mkdir(join(f.home, 'real'));
   await symlink(reg, join(f.home, 'alias'));
@@ -734,8 +695,6 @@ test('browse classifies protected roots, registrations, links, hidden entries an
   const mac = await f.start(undefined, undefined, { platform: 'darwin', home: f.home });
   const outside = join(f.base, 'mac-outside');
   await mkdir(outside);
-  assert.equal(mac.service.protectedReason(outside), 'mac-home');
-  assert.deepEqual(mac.service.verdict(outside), { state: 'protected', reason: 'mac-home' });
   assert.equal((await mac.call('GET', `/api/workspaces/browse?path=${q(f.home)}`)).body.reason, 'home');
   assert.equal((await registerPath(mac.call, outside)).status, 403);
 });

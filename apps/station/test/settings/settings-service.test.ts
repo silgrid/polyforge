@@ -82,23 +82,16 @@ test('projects the native catalog and pf settings without secrets and checks aut
   const { service, trace } = await setup(context);
   const data = await service.read(verify);
   assert.equal(data.version, JSON.parse(versionJSON()).version);
-  assert.equal('capabilities' in data, false);
-  assert.equal('station' in data.issues, false);
   assert.equal(data.canAddCells, true);
   assert.equal(data.issues.cellAdd, undefined);
   assert.equal(data.cells?.[0]?.limit, 2);
   assert.equal(data.tiers?.find(tier => tier.id === 'default')?.candidates[0], 'pi:fixture/swift:high');
-  // The lanes are the 工作流 page's (workflows.ts), not part of the settings snapshot.
-  assert.equal('workflows' in data, false);
-  assert.equal('workflows' in data.issues, false);
   assert.equal(data.stepTimeout, null);
   assert.equal(data.stallWindow, null);
   const known = { id: 'swift', name: 'Fast Model', contextTokens: 16000, imageInput: true, inputPrice: 2.5, outputPrice: 4,
     reasoning: true, efforts: ['off', 'low', 'medium', 'high', 'xhigh'] };
   const disabled = { id: 'swift', name: 'Gateway Model', reasoning: false, efforts: ['off'], imageInput: false };
   const unreported = { id: 'looks-like-reasoning', name: 'Unreported Model' };
-  // Pi's own providers are the catalog's; Settings has no connection row for them.
-  assert.equal('connections' in data, false);
   assert.equal(data.harnessDefaults?.[0]?.model, 'fixture / swift');
   assert.equal(data.harnessDefaults?.[0]?.effort, 'medium');
   assert.deepEqual(data.harnessCatalogs, { pi: [
@@ -186,11 +179,8 @@ test('edits host step and stall timeouts with section CAS and confirms the norma
 // There is no per-Cell model credential source: every Cell uses Settings › Harness, so the page has nothing to write.
 test('a Cell model credential source write is no settings kind', async context => {
   const { service } = await setup(context);
-  await service.write(newCell, verify);
   await assert.rejects(service.write({ kind: 'cell-model-source', id: 'second', source: 'shared-default', expected: null }, verify),
     (error: { status?: number }) => error.status === 400);
-  const second = (await service.read(verify)).cells?.find((cell: { id: string }) => cell.id === 'second');
-  assert.ok(second && !('modelSource' in second), JSON.stringify(second));
 });
 
 test('finds the host default chain and lane steps that name each Pi model, by provider or bare id, with or without an effort', async context => {

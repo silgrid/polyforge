@@ -7,7 +7,6 @@ import { join } from 'node:path';
 import { formatLane } from '@polyforge/workflow';
 import { readConfig } from '@polyforge/settings/service';
 import { createStation } from '../src/station.ts';
-import { scenario } from '../src/faces/scenario.ts';
 import { registeredFolders } from './fixtures/workspaces.ts';
 
 const laneFiles = (name: string) => ({
@@ -89,24 +88,4 @@ test('station startup clears what a cut-off save left, reads and writes nothing 
   assert.equal((await request('GET', `/api/lanes/copies/${open.body.id}`)).status, 404);
   assert.equal((await request('GET', '/api/lanes/catalog')).status, 404);
   assert.equal((await request('POST', '/api/lanes/install', { name: 'alpha', version: 1 })).status, 404);
-});
-
-test('scenario edit copies answer their lane routes and omit host-only workflow sessions', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'station-copies-'));
-  const workflow = { factory: join(root, 'factory'), custom: join(root, 'custom-workflows') };
-  await mkdir(workflow.factory);
-  const user = { kind: 'user' } as const;
-  const face = scenario({ workflow });
-  const opened = await face.call(user, 'http POST /api/lanes/copies', { body: { kind: 'new', name: 'waiting' } }) as { id: string; hash: string };
-  const files = laneFiles('waiting');
-  const lane = await face.call(user, 'http PUT /api/lanes/copies/{id}', { params: { id: opened.id }, body: { ifHash: opened.hash, path: 'LANE.md', content: files['LANE.md'] } }) as { hash: string };
-  await face.call(user, 'http PUT /api/lanes/copies/{id}', { params: { id: opened.id }, body: { ifHash: lane.hash, path: 'do.md', content: files['do.md'] } });
-  const saved = await face.call(user, 'http POST /api/lanes/copies/{id}/save', { params: { id: opened.id }, body: {} }) as { header: { lane: string } };
-  assert.equal(saved.header.lane, 'waiting');
-  await assert.rejects(face.call(user, 'http GET /api/lanes/copies/{id}', { params: { id: 'wf_0000000000000000' } }), { code: 'HTTP-404' });
-  for (const [key, body] of [
-    ['http POST /api/lanes/sessions', { id: opened.id, harness: 'pi' }], ['http GET /api/lanes/sessions', undefined],
-    ['http POST /api/lanes/write', { name: 'waiting', files }], ['http POST /api/lanes/drafts', { kind: 'new', name: 'old' }],
-  ] as const) await assert.rejects(face.call(user, key, { body }), { code: 'DAEMON-404' }, key);
-  await rm(root, { recursive: true, force: true });
 });

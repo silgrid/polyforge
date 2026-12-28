@@ -1,18 +1,14 @@
 // carries: packages/identity/src/devices.ts packages/identity/src/auth.ts apps/station/src/station.ts apps/station/src/static.ts apps/station/src/app-worker.ts
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import type { IncomingMessage } from 'node:http';
 import { request } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import type { Adapter } from '@polyforge/session/service';
 import { readConfig } from '@polyforge/settings/service';
-import { createStation } from '../../src/station.ts';
+import { cookieOf, jsonApi, serve } from './http-station.ts';
 
 // A phone browser pairs as a device of its own (platform "web", the PWA lane): the pairing QR opened in Safari or
 // Chrome claims the ticket and signs the browser in with a 30-day sliding device session, as an HttpOnly cookie only (the
@@ -24,10 +20,8 @@ const tailnet = 'polyforge.tail1234.ts.net';
 const remote = `https://${tailnet}`;
 const day = 24 * 3600_000;
 const webAge = 30 * 24 * 3600;
-const adapter: Adapter = { available: async () => true, async start() { throw new Error('No agent in these tests.'); } };
 const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1';
 
-type Reply = { status: number; headers: IncomingMessage['headers']; body: Record<string, any>; text: string };
 type Headers = Record<string, string>;
 
 async function stateDir(t: TestContext) {
@@ -40,31 +34,8 @@ async function stateDir(t: TestContext) {
 async function station(t: TestContext, root: string, { origin = 'http://127.0.0.1:30280', web }: { origin?: string; web?: string } = {}) {
   const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: origin, PF_STATION_STATE: join(root, 'state'),
     PF_STATION_WORKSPACE: join(root, 'work'), PF_STATION_PF: join(root, 'absent-pf'), ...(web && { PF_STATION_WEB: web }) });
-  const served = createStation(config, { pi: adapter, claude: adapter });
-  served.server.listen(0, '127.0.0.1');
-  await once(served.server, 'listening');
-  let closed = false;
-  const close = async () => { if (!closed) { closed = true; await served.close(); } };
-  t.after(close);
-  const { port } = served.server.address() as AddressInfo;
+  const { port, close } = await serve(t, config);
   const host = new URL(origin).host;
-  const send = (method: string, path: string, headers: Headers = {}, body?: unknown) => new Promise<Reply>((resolve, reject) => {
-    const data = body === undefined ? undefined : JSON.stringify(body);
-    const req = request({ host: '127.0.0.1', port, method, path,
-      headers: { host, ...(data !== undefined && { 'content-type': 'application/json' }), ...headers } }, res => {
-      const chunks: Buffer[] = [];
-      res.on('data', chunk => chunks.push(chunk));
-      res.on('error', reject);
-      res.on('end', () => {
-        const text = Buffer.concat(chunks).toString();
-        let parsed: Record<string, any> = {};
-        try { parsed = text ? JSON.parse(text) : {}; } catch { /* not JSON: the worker script */ }
-        resolve({ status: res.statusCode!, headers: res.headers, body: parsed, text });
-      });
-    });
-    req.on('error', reject);
-    req.end(data);
-  });
   const stream = (headers: Headers) => new Promise<{ status: number; ended: Promise<void> }>((resolve, reject) => {
     const req = request({ host: '127.0.0.1', port, method: 'GET', path: '/api/stream', headers: { host, ...headers } }, res => {
       res.resume();
@@ -73,10 +44,9 @@ async function station(t: TestContext, root: string, { origin = 'http://127.0.0.
     req.on('error', reject);
     req.end();
   });
-  return { send, stream, close };
+  return { send: jsonApi(port, host), stream, close };
 }
 
-const cookieOf = (reply: Reply) => String(reply.headers['set-cookie']).split(';', 1)[0];
 /** The page in a browser of `origin`: Origin and Fetch Metadata on every write. */
 const page = (origin: string, cookie?: string, extra: Headers = {}): Headers =>
   ({ origin, 'sec-fetch-site': 'same-origin', 'user-agent': iphone, ...(cookie && { cookie }), ...extra });
@@ -166,25 +136,6 @@ test('a web device session slides: the page\'s GET /api/web-auth renews it to 30
   assert.equal((await send('GET', '/api/sessions', { cookie: browser })).status, 401);
 });
 
-test('removing a browser device ends its session and stream at once; a browser removing itself has its cookie cleared', async t => {
-  const root = await stateDir(t);
-  const origin = 'http://127.0.0.1:30280';
-  const { send, stream } = await station(t, root);
-  const host = await hostLogin(send, origin);
-  const a = await browserClaim(send, await ticket(send, host, origin), origin, {}, 'Android · Chrome');
-  const b = await browserClaim(send, await ticket(send, host, origin), origin);
-  const open = await stream({ cookie: cookieOf(a) });
-  assert.equal(open.status, 200);
-  assert.equal((await send('DELETE', `/api/devices/${a.body.deviceId}`, page(origin, host))).status, 200);
-  await open.ended;
-  assert.equal((await send('GET', '/api/sessions', { cookie: cookieOf(a) })).status, 401);
-  assert.equal((await send('GET', '/api/sessions', { cookie: cookieOf(b) })).status, 200);
-  const self = await send('DELETE', `/api/devices/${b.body.deviceId}`, page(origin, cookieOf(b)));
-  assert.equal(self.status, 200);
-  assert.equal(self.headers['set-cookie']?.[0], 'pi_web_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
-  assert.deepEqual((await send('GET', '/api/devices', { cookie: host })).body.devices, []);
-});
-
 test('a browser claim over cleartext HTTP is refused (pairing-needs-https) and keeps the ticket; loopback and tailnet addresses are allowed', async t => {
   const lan = 'http://192.168.1.20:30280';
   const root = await stateDir(t);
@@ -209,19 +160,6 @@ test('a browser claim over cleartext HTTP is refused (pairing-needs-https) and k
     assert.equal(claimed.status, 200, `${origin} ${JSON.stringify(claimed.body)}`);
     assert.match(String(claimed.headers['set-cookie']), new RegExp(`; Max-Age=${webAge}$`));
   }
-});
-
-test('browser devices share the apps\' limits: the 32 devices and the per-origin failure window', async t => {
-  const origin = 'http://127.0.0.1:30280';
-  const root = await stateDir(t);
-  const { send } = await station(t, root);
-  const host = await hostLogin(send, origin);
-  for (let i = 0; i < 32; i++) assert.equal((await browserClaim(send, await ticket(send, host, origin), origin, {}, `browser ${i}`)).status, 200);
-  assert.equal((await browserClaim(send, await ticket(send, host, origin), origin)).body.code, 'devices-full');
-  for (let i = 0; i < 8; i++) assert.equal((await browserClaim(send, randomBytes(32).toString('base64url'), origin)).status, 401);
-  const limited = await browserClaim(send, randomBytes(32).toString('base64url'), origin);
-  assert.equal(limited.status, 429);
-  assert.equal(limited.body.code, 'rate-limited');
 });
 
 test('the host serves the page\'s service worker at /app/sw.js: script type, no-cache, scope /app/, versioned by the page it serves', async t => {

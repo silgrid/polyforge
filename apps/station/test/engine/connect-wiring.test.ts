@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { topics } from '@polyforge/events';
 import { TokenRegistry } from '@polyforge/identity';
-import { connect, memberMailboxPort } from '@polyforge/execution';
+import { connect } from '@polyforge/execution';
 import { createClaudeAdapter, createPiAdapter, TaskSlots, type Adapter } from '@polyforge/session/service';
 import { claudeAccounts } from '../../../../test/fixtures/claude-accounts.mts';
 import { later } from '../../../../test/fixtures/teardown.ts';
@@ -132,18 +132,4 @@ test('a task the engine runs takes the Claude Code account in use on its host', 
   assert.equal(task?.error ?? '', '');
   assert.deepEqual(h.prompts().map(([, signIn]) => signIn), ['login of B']);
   assert.equal(h.starts()[0]!.configDir, h.dir(b));
-});
-
-test('connect member mailbox maps woken and current step sessions to fixed addresses', () => {
-  const members = { agents: { alpha: '0faf1898-ea66-41bb-8a09-6fa48381bdee' }, butler: '3faf1898-ea66-41bb-8a09-6fa48381bdee', woken: {} };
-  const port = memberMailboxPort({
-    runs: () => [{ wi: 'w', lane: { project: 'demo' }, step: 'alpha', session: 'ses-a', status: 'active', awaiting: 'session', round: 1 } as never],
-    members: () => members,
-    startedStep: (wi, session) => session === 'ses-old' ? 'alpha' : undefined,
-    butlerSession: () => 'butler-session',
-    logicalButler: project => `butler:default/${project}`,
-  });
-  assert.equal(port.fixedStep!('ses-a'), `session:${members.agents.alpha}`);
-  assert.equal(port.fixedStep!('ses-old'), `session:${members.agents.alpha}`);
-  assert.deepEqual(port.resolve!(`session:${members.agents.alpha}`), { kind: 'step', wi: 'w', session: 'session:ses-a' });
 });

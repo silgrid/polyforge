@@ -1,4 +1,3 @@
-import { memberMailboxPort } from '@polyforge/execution';
 // Real Station mailbox and session service over the test-injected ACP fixture.
 import assert from 'node:assert/strict';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -8,7 +7,8 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { test, type TestContext } from 'node:test';
 import { createAcpAdapter } from '@polyforge/session/service';
 import { Guard, ownerAnswers, runTools } from '@polyforge/execution';
-import { owner, stationServices } from '../../src/services.ts';
+import { owner } from '../../src/services.ts';
+import { wiredServices } from './wired.ts';
 
 type Frame = Record<string, any>;
 const opts = { timeout: 30_000 };
@@ -33,7 +33,7 @@ async function setup(t: TestContext, delayMs = 200) {
   const adapter = createAcpAdapter(() => process.execPath, {
     args: [executable, `--delay-ms=${delayMs}`], env: { S4_ACP_FIXTURE_LOG: log },
   });
-  const station = stationServicesW({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  const station = wiredServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
   let ended = 0;
   let run: Frame | undefined;
   station.hubs.set('local', {
@@ -183,18 +183,3 @@ test('an ended ACP Step leaves ordinary mail pending in the cleanup window and r
   assert.equal(recorded[0]?.text, 'OWNER_CLEANUP_WINDOW');
   assert.equal(recorded[0]?.reason, 'dispatch-ended');
 });
-
-function wire(station: any) {
-  const set = station.hubs.set.bind(station.hubs);
-  station.hubs.set = (profile: string, c: any) => {
-    c.projects ??= { rowFor: () => undefined };
-    c.memberMailbox ??= memberMailboxPort({ runs: () => c.guard.list(), members: (wi: string) => c.guard.members(wi),
-      startedStep: (wi: string, id: string) => c.guard.ledger(wi).findLast((e: any) => e.change.kind === 'step.started' && e.change.session === id)?.change.step,
-      butlerSession: (wi: string, project: string) => c.projects.rowFor(project, wi)?.view().sessionId, logicalButler: (project: string) => `butler:${profile}/${project}` as never });
-    c.tools = { undelivered: () => false, ...c.tools };
-    c.guard.onChange?.((e: any) => station.recheckTicket(profile, e.wi));
-    return set(profile, c);
-  };
-  return station;
-}
-function stationServicesW(...args: Parameters<typeof stationServices>): ReturnType<typeof stationServices> { return wire(stationServices(...args)); }

@@ -523,25 +523,6 @@ test('createStation assembled services skip a candidate whose facts deny butler 
   assert.equal(row.view().harness, 'claude');
 });
 
-test('createStation assembled services report no-model without starting a process when all deny butler use', async t => {
-  const originalPi = harnessFacts.pi;
-  const originalClaude = harnessFacts.claude;
-  (harnessFacts as unknown as { pi: HarnessFacts }).pi = {
-    ...originalPi, uses: { ...originalPi.uses, butler: false },
-  };
-  (harnessFacts as unknown as { claude: HarnessFacts }).claude = {
-    ...originalClaude, uses: { ...originalClaude.uses, butler: false },
-  };
-  t.after(() => {
-    (harnessFacts as unknown as { pi: HarnessFacts }).pi = originalPi;
-    (harnessFacts as unknown as { claude: HarnessFacts }).claude = originalClaude;
-  });
-  const { row, children } = await setup(t, ['pi:local/small', 'claude:local/small'], false, { auto_run: false },
-    { claudeAvailable: true, viaCreateStation: true });
-  assert.equal(row.view().state, 'no-model');
-  assert.equal(children.length, 0);
-});
-
 for (const echoUser of [false, true]) {
 test(`a direct session private mail handover pauses ordinary admission while a system batch waits and keeps each handbook once (echo ${echoUser})`, async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });

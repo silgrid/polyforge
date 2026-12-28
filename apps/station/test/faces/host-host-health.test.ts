@@ -1,17 +1,13 @@
 // carries: packages/host/src/host-health.ts, packages/host/src/native-health.ts, apps/station/src/station.ts
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
 import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { request as httpRequest } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { Adapter } from '@polyforge/session/service';
 import { readConfig } from '@polyforge/settings/service';
-import { createStation } from '../../src/station.ts';
+import { pageApi } from './http-station.ts';
 const unix = { skip: process.platform === 'win32' && 'needs sh', timeout: 30_000 };
 type Data = Record<string, unknown>;
 const report = {
@@ -66,27 +62,7 @@ test('the station serves /api/host/health to a signed-in page only (station.ts)'
   const password = 'fixture password';
   const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: origin, PF_STATION_WORKSPACE: join(root, 'workspace'),
     PF_STATION_STATE: join(root, 'state'), PF_STATION_PF: fake.pf });
-  const adapter: Adapter = { available: async () => true, start: async () => { throw new Error('Unexpected agent launch'); } };
-  async function startStation(cfg: typeof config) {
-    const station = createStation(cfg, { pi: adapter, claude: adapter }, undefined, undefined,
-      { proc: join(root, 'proc'), cgroup: join(root, 'cgroup') });
-    const listening = once(station.server, 'listening');
-    station.server.listen(0, '127.0.0.1');
-    t.after(() => station.close());
-    await listening;
-    const port = (station.server.address() as AddressInfo).port;
-    return (path: string, cookie = '', data?: object) => new Promise<{ code: number; body: Data; cookie: string }>((done, reject) => {
-      const req = httpRequest({ hostname: '127.0.0.1', port, path, method: data ? 'POST' : 'GET', headers: {
-        host: cfg.origin.host, origin, cookie, ...(data && { 'content-type': 'application/json' }),
-      } }, res => {
-        let raw = '';
-        res.setEncoding('utf8').on('data', chunk => { raw += chunk; });
-        res.on('end', () => done({ code: res.statusCode!, body: JSON.parse(raw), cookie: res.headers['set-cookie']?.[0]?.split(';')[0] ?? '' }));
-      });
-      req.on('error', reject).end(data ? JSON.stringify(data) : undefined);
-    });
-  }
-  const api = await startStation(config);
+  const api = await pageApi(t, config, root);
   assert.equal((await api('/api/host/health')).code, 401);
   assert.equal((await api('/api/host/health', '', { action: 'run' })).code, 401);
   const { cookie } = await api('/api/web-auth', '', { password });
@@ -111,8 +87,8 @@ test('the station serves /api/host/health to a signed-in page only (station.ts)'
     const installRoot = join(root, 'native-install');
     await mkdir(state);
     await mkdir(installRoot);
-    const native = await startStation({ ...config, state, native: { local: new URL('http://127.0.0.1:30141'),
-      localPreview: new URL('http://127.0.0.1:30142'), installRoot, release: { version: '0.3.0', minClient: '0.3.0' } } });
+    const native = await pageApi(t, { ...config, state, native: { local: new URL('http://127.0.0.1:30141'),
+      localPreview: new URL('http://127.0.0.1:30142'), installRoot, release: { version: '0.3.0', minClient: '0.3.0' } } }, root);
     assert.equal((await native('/api/host/health')).code, 401);
     assert.equal((await native('/api/host/health', '', { action: 'run' })).code, 401);
     const login = await native('/api/web-auth', '', { password });

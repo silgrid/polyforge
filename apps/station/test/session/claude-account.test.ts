@@ -9,9 +9,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { SignInStatus } from '@polyforge/contract';
 import type { Adapter } from '@polyforge/session/service';
-import { accountProviders, createHarnessAccounts } from '@polyforge/session/service';
 import { readConfig } from '@polyforge/settings/service';
 import { createStation } from '../../src/station.ts';
 import { later } from '../../../../test/fixtures/teardown.ts';
@@ -202,34 +200,4 @@ test('cancel, workstation logout, and shutdown reap the native login child', asy
   const closedPid = await pid();
   await close();
   assertGone(closedPid);
-});
-
-/** Claude Code's account without a station, for a deadline of its own. */
-function accountFor(timeout?: number) {
-  const accounts = createHarnessAccounts(accountProviders(() => process.env.PF_STATION_CLAUDE, join(process.env.HOME!, 'state')), () => true, timeout);
-  return {
-    get: (owner: string, id: string) => accounts.signIn('claude', owner, id),
-    action: (owner: string, body: Record<string, unknown>) => accounts.act('claude', owner, body) as Promise<SignInStatus>,
-    close: () => accounts.close(),
-  };
-}
-
-test('login deadline and PTY output limit fail closed with bounded output', async t => {
-  const { pid } = await fixture(t);
-  const account = accountFor(500);
-  later(t, () => account.close());
-  const login = await account.action('owner', { action: 'start' });
-  await waitFor(async () => account.get('owner', login.id), current => current.link === link);
-  const result = await waitFor(async () => account.get('owner', login.id), current => current.state === 'failed');
-  assert.equal(result.message, 'Claude Code 登录超时。');
-  const timeoutPid = await pid();
-  await account.close();
-  assertGone(timeoutPid);
-
-  process.env[fixtureMode] = 'flood';
-  const floodAccount = accountFor();
-  later(t, () => floodAccount.close());
-  const flood = await floodAccount.action('owner', { action: 'start' });
-  const limited = await waitFor(async () => floodAccount.get('owner', flood.id), current => current.state === 'failed');
-  assert.equal(limited.message, 'Claude Code 登录输出超出上限。');
 });

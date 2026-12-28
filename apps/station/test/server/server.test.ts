@@ -329,16 +329,10 @@ test('the token guard enforces the route matrix over the socket', T, async () =>
   });
 });
 
-test('the CLI station client makes a round trip through udsTransport', T, async (t) => {
+test('the CLI station client makes a round trip through udsTransport', T, async () => {
   const transport = await import('../../../pf/src/transport/index.ts');
   await withStation(async (s, tokens) => {
-    let engine;
-    try {
-      engine = transport.udsTransport({ socket: s.socket, profile: 'alpha' });
-    } catch (e) {
-      if (String(e).includes('unimplemented: udsTransport')) return t.skip('C0 udsTransport is not merged yet');
-      throw e;
-    }
+    const engine = transport.udsTransport({ socket: s.socket, profile: 'alpha' });
     const res = await engine.request({ method: 'POST', path: '/jobs/wi_a/claim', body: Buffer.from('{}') });
     assert.equal(res.status, 200);
     assert.deepEqual(JSON.parse(Buffer.from(res.body).toString()), { route: 'cell POST /jobs/{wi}/claim', who: 'user:alpha', cell: 'alpha' });
