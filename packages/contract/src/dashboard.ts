@@ -52,12 +52,11 @@ export type AttentionReason = 'stale' | 'parked' | 'throttled' | 'paused';
 export type AttentionRow = Row & { reasons: AttentionReason[] };
 
 /**
- * Why nothing could be read: `inactive` the AIHub connection is not serving, `stopped` the host's built-in AIHub is not
- * running, `keyRejected` the AIHub refused the host's key (AUTH-401),
- * `unavailable` pf or the AIHub failed (`detail`: what 「复制详情」 copies).
+ * Why nothing could be read: `inactive` the AIHub connection is not serving, `keyRejected` the AIHub refused the
+ * host's key (AUTH-401), `unavailable` pf or the AIHub failed (`detail`: what 「复制详情」 copies).
  */
 export type DashboardIssue = {
-  reason: 'inactive' | 'stopped' | 'keyRejected' | 'unavailable'; error: string; code?: string; detail?: string;
+  reason: 'inactive' | 'keyRejected' | 'unavailable'; error: string; code?: string; detail?: string;
 };
 /** A part of an answer that could not be read while the rest could: the sentence, its one-line cause, 「复制详情」. */
 export type DashboardGap = { unavailable?: string; reason?: string; detail?: string };
