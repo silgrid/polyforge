@@ -33,7 +33,7 @@ changes() {   # the git diff --name-status against the last release's commit, co
       "$(cut -c1 "$W/source-changes-vs-last.txt" | LC_ALL=C sort | uniq -c | awk '{ printf "%s%s %s", sep, $2, $1; sep = "，" }')"
   else echo '没有可比的提交'; fi
 }
-verify_from() {   # where the verify step's 14 checks came from: reused per check (reused-from.txt: name, commit, record)
+verify_from() {   # where the verify step's checks came from: reused per check (reused-from.txt: name, commit, record)
   # shellcheck disable=SC2016  # literal backticks: Markdown code
   if [[ -f $L/verify/reused-from.txt ]]; then
     awk -F '\t' -v all="${#VERIFY_ITEMS[@]}" '{ n[$2]++; names[$2] = names[$2] " " $1; rec[$2] = $3; total++ }

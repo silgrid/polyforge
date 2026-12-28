@@ -1244,7 +1244,7 @@ no 'android_snapshot：没有 tsbridge.aar 的目录 → 拒绝' android_snapsho
 no 'android-pin.sh：多余参数 → 用法错误' bash "$LIB/android-pin.sh" a b c d e
 # minHost: android-pin.sh reads it from the source tree, android_item signs it, and the home page shows it only when it is there.
 MH=$T/minhost
-mh_tree() {   # mh_tree NAME BUILD.GRADLE.KTS-BODY: a V/android-like tree
+mh_tree() {   # mh_tree NAME BUILD.GRADLE.KTS-BODY: an apps/android-like tree
   mkdir -p "$MH/$1/app" "$MH/$1/build/tsbridge"
   printf '%b' "$2" > "$MH/$1/app/build.gradle.kts"
   printf 'aar' > "$MH/$1/build/tsbridge/tsbridge.aar"; printf '{}' > "$MH/$1/build/tsbridge/licenses-go.json"
