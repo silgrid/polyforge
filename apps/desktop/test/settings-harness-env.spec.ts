@@ -237,3 +237,24 @@ test('a plain variable shows its value and is edited in plain text; one named li
     .toHaveValue('1');
   expect(fixture.posts.at(-1)).toEqual({ action: 'set', harness: 'claude', name: 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', value: '1', version: 'v2' });
 });
+
+test('a long name stays on one line, its value and its buttons beside it', async ({ page }) => {
+  const fixture = host();
+  fixture.values.claude = { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS: '30', ENABLE_TOOL_SEARCH: 'true',
+    CLAUDE_CODE_CLIENT_KEY_PASSPHRASE: 'synthetic-secret-value' };
+  await fixture.install(page);
+  await openEnv(page, 'Claude Code');
+  const rows = section(page).locator('[data-env]');
+  await expect(rows).toHaveCount(4);
+  const shape = () => rows.evaluateAll(all => all.map(row => {
+    const middle = (node: Element) => { const box = node.getBoundingClientRect(); return Math.round(box.top + box.height / 2); };
+    const [code, input] = [row.querySelector('code')!, row.querySelector('input')!];
+    const range = document.createRange();
+    range.selectNodeContents(code);
+    return { lines: new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size, left: Math.round(input.getBoundingClientRect().left) - Math.round(row.getBoundingClientRect().left),
+      level: [...row.querySelectorAll('button')].every(button => Math.abs(middle(button) - middle(input)) <= 1) };
+  }));
+  const [traffic, subagents, search, secret] = await shape();
+  expect([traffic, subagents, search, secret].map(row => [row!.lines, row!.level])).toEqual([[1, true], [1, true], [1, true], [1, true]]);
+  expect(new Set([traffic!.left, subagents!.left, search!.left]).size).toBe(1);
+});
