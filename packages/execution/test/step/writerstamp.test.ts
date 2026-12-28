@@ -5,22 +5,21 @@ import { PfError } from '@polyforge/kernel';
 import { stampSessionWriter } from '../../src/step/index.ts';
 
 const T = { timeout: 10_000 };
-const txt = (b: Uint8Array | null) => (b === null ? null : Buffer.from(b).toString('utf8'));
-const stamp = (method: string, path: string, profile: string, body: string) => txt(stampSessionWriter(profile === 'alpha' ? 'm-alpha' : 'm-def', method, path, profile, Buffer.from(body)));
+const stamp = (method: string, path: string, profile: string, body: string) =>
+  stampSessionWriter(profile === 'alpha' ? 'm-alpha' : 'm-def', method, path, profile, Buffer.from(body));
+const stamped = (profile: string, body: string) => JSON.parse(Buffer.from(stamp('POST', '/api/v1/memories', profile, body)!).toString());
 
-test('the stamp overrides a forged writer and relays every other field byte for byte', T, () => {
+test('the stamp overrides a forged writer and relays every other field, nested ones included', T, () => {
   const forged =
     '{"project":"proj","type":"experience.debug","content":"c","tags":["x"],' +
-    '"n":12345678901234567890,"writer_kind":"step",' +
+    '"attrs":{"a":[1,{"b":null}]},"writer_kind":"step",' +
     '"writer_details":{"work_item":"wi_fake","step":"build","attempt":9,"model":"fake"}}';
-  assert.equal(
-    stamp('POST', '/api/v1/memories', 'alpha', forged),
-    '{"content":"c","n":12345678901234567890,"project":"proj","tags":["x"],"type":"experience.debug","writer_details":{"cell":"alpha","machine":"m-alpha"},"writer_kind":"session"}',
-  );
-  assert.equal(
-    stamp('POST', '/api/v1/memories', 'default', '{"project":"proj","type":"fact.note","content":"c2"}'),
-    '{"content":"c2","project":"proj","type":"fact.note","writer_details":{"cell":"default","machine":"m-def"},"writer_kind":"session"}',
-  );
+  assert.deepEqual(stamped('alpha', forged), {
+    project: 'proj', type: 'experience.debug', content: 'c', tags: ['x'], attrs: { a: [1, { b: null }] },
+    writer_kind: 'session', writer_details: { machine: 'm-alpha', cell: 'alpha' },
+  });
+  assert.deepEqual(stamped('default', '{"project":"proj","type":"fact.note","content":"c2"}'),
+    { project: 'proj', type: 'fact.note', content: 'c2', writer_kind: 'session', writer_details: { machine: 'm-def', cell: 'default' } });
   for (const [method, path] of [['POST', '/api/v1/work-items'], ['GET', '/api/v1/memories'], ['POST', '/api/v1/memories/mem_x/redact']]) {
     assert.equal(stamp(method!, path!, 'alpha', '{"writer_kind":"step"}'), null, `${method} ${path}`);
   }

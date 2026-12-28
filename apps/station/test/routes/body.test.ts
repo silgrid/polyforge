@@ -25,7 +25,7 @@ function answer(r: { status: number; body?: Uint8Array | string }): { status: nu
 test('a hub route refuses a wrong-kind body with the contract decoder detail', T, async () => {
   await assert.rejects(addProfileRoute({} as HubsDeps)(request('{"profile":5}')), (e: unknown) => {
     assert.ok(e instanceof PfError);
-    assert.deepEqual([e.code, e.detail], ['DAEMON-400', 'body: json: cannot unmarshal number into Go value of kind string']);
+    assert.deepEqual([e.code, e.detail], ['DAEMON-400', 'body: profile: expected a string, got a number']);
     return true;
   });
 });

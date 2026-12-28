@@ -84,7 +84,7 @@ test('TestStepHubReadsProxyWritesStayPending: reads proxied and scoped, writes o
   assert.equal((await f.call('hub.list', { project: 'other' })).code, 403);
   a = await f.call('hub.list', { attrs: ['integration.state'] });
   assert.equal(a.code, 400);
-  assert.ok(a.body.includes('is not \\u003cpath\\u003e=\\u003cvalue\\u003e'), a.body);
+  assert.ok(a.body.includes('is not <path>=<value>'), a.body);
   a = await f.call('hub.list', { integration: 'landed' });
   assert.equal(a.code, 400);
   assert.match(a.body, /unknown field/);

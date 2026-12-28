@@ -88,7 +88,7 @@ test('--page prints each check the page shows as it ends', T, async () => {
   const whole = await doctorJSON(m.env);
   assert.equal(whole.doc.checks.filter(c => c.cell !== 'alpha').length, 26);
   assert.deepEqual(lines.slice(0, -1).map(line => JSON.parse(line) as unknown), whole.doc.checks.filter(c => titled.includes(c.name)));
-  assert.equal(lines.at(-1), '{"cells":{"alpha":{},"default":{}}}');
+  assert.deepEqual(JSON.parse(lines.at(-1)!), { cells: { alpha: {}, default: {} } });
   assert.equal(page.code, whole.code);
 });
 

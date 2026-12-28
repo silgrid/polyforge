@@ -111,7 +111,7 @@ test('TestW85DoctorHarnessesCells', T, async () => {
   assert.equal(r.code, 1, 'the unreachable hub');
   assert.equal(find(r.doc, 'config', 'delta').status, 'pass');
   assert.equal(find(r.doc, 'server reach', 'delta').status, 'fail');
-  assert.deepEqual(Object.keys(r.doc.cells ?? {}), ['beta', 'default', 'delta', 'gamma'], 'a Go map: sorted keys');
+  assert.deepEqual(Object.keys(r.doc.cells ?? {}).sort(), ['beta', 'default', 'delta', 'gamma']);
   const defPi = harness(r.doc, 'default', 'pi');
   assert.equal(defPi.credential, 'set');
   assert.equal(harness(r.doc, 'default', 'claude').credentials_file, 'absent');
@@ -141,8 +141,10 @@ test('TestW85DoctorHarnessesCells', T, async () => {
   assert.equal(delta.harnesses, undefined, 'an unavailable hub answers no harness facts');
   assert.ok(typeof delta.probe_error === 'string' && delta.probe_error !== '');
   assert.ok(!r.stdout.includes('sk-SENTINEL'), 'the typed relay drops undeclared fields');
-  assert.ok(r.stdout.includes(`"pi":{"bin":"pi","found":false,"config_root":`), r.stdout.slice(r.stdout.indexOf('"cells"'), r.stdout.indexOf('"cells"') + 200));
-  assert.ok(r.stdout.includes(`"claude":{"bin":"claude","found":false,"settings_env":{"ANTHROPIC_API_KEY":"unset","ANTHROPIC_AUTH_TOKEN":"set",`));
+  assert.deepEqual([defPi.bin, defPi.found, typeof defPi.config_root], ['pi', false, 'string']);
+  const claude = harness(r.doc, 'default', 'claude');
+  const settings = obj(claude.settings_env, 'settings_env');
+  assert.deepEqual([claude.bin, claude.found, settings.ANTHROPIC_API_KEY, settings.ANTHROPIC_AUTH_TOKEN], ['claude', false, 'unset', 'set']);
 });
 
 test('TestW85DoctorHarnessesDaemonDown', T, async () => {

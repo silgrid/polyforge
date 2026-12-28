@@ -18,7 +18,7 @@ test('TaskSpawnListShowCancel: the list row carries the bounded summary only; ca
     assert.equal(show.json.id, tk.id);
     const cancel = await w.req('POST', '/task/cancel/' + tk.id);
     assert.equal(cancel.code, 200, cancel.body);
-    assert.equal(cancel.body, `{"cancelling":true,"id":"${tk.id}"}\n`);
+    assert.deepEqual(JSON.parse(cancel.body), { id: tk.id, cancelling: true });
     await waitFor('interrupted', async () => (await w.req('GET', '/task/show/' + tk.id)).body.includes('"interrupted"'));
     const unknown = await w.req('GET', '/task/show/task_ffffffffffffffff');
     assert.equal(unknown.code, 404, unknown.body);

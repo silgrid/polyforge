@@ -1290,8 +1290,8 @@ test('a list pf cannot read carries why: pf\'s code and words, its time limit or
   await f.replies({ queue: { stdout: '{"items": [' }, 'task list': { json: { error: 'x' } }, 'ops status': { json: { jobs: [] } } });
   // The AIHub client refuses to read a body that is no JSON, and JSON.parse's words are the cause.
   const broken = (await f.raw(`${prefix}/work-items`)).body;
-  assert.equal(broken.reason, 'fixture-cell·polyforge：json: Unexpected end of JSON input。');
-  assert.match(broken.detail, /\n信息：json: Unexpected end of JSON input(?:\n|$)/);
+  assert.equal(broken.reason, 'fixture-cell·polyforge：Unexpected end of JSON input。');
+  assert.match(broken.detail, /\n信息：Unexpected end of JSON input(?:\n|$)/);
   const shapeless = (await f.raw(`${prefix}/tasks`)).body;
   assert.equal(shapeless.reason, 'fixture-cell：pf 的输出缺少任务列表（tasks）。');
   assert.match(shapeless.detail, /\n内容：顶层字段 error$/);
@@ -1565,7 +1565,7 @@ test('submit confirms and submits in one call: the ticket ready, an approval on 
   assert.deepEqual([taken.status, taken.body], [200, { ok: true, action: 'submit', state: 'queued', queuedReason: 'starting on this host' }]);
   const [move, claim] = written(f);
   assert.equal(written(f).length, 2, written(f).join('\n'));
-  assert.match(move!, /PATCH .*"transition":\{"approve":true,"from":"needs_owner","note":"pf submit","to":"ready"\}/);
+  assert.match(move!, /PATCH .*"transition":\{"from":"needs_owner","to":"ready","note":"pf submit","approve":true\}/);
   assert.match(claim!, /POST \/jobs\/wi_[^/]+\/claim/);
   await f.replies({ 'file show': { json: { ...waiting, status: 'ready' } }, claim: { json: { accepted: true, state: 'claimed' } } });
   assert.deepEqual((await submit()).body, { ok: true, action: 'submit', state: 'claimed' }, 'the same click on a ready ticket only claims');

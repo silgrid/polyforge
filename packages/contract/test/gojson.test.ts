@@ -1,278 +1,100 @@
-// The vectors are Go's own output, replayed byte for byte. Those of the dropped options (omitzero, `,string`, fixed
-// arrays) are not replayed: no descriptor uses them.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { GoRawJSON, httpStatusOf } from '@polyforge/kernel';
-import { ERROR_CODE_TABLE, GoJSONError, GoTyped, OrderedObject, api, compact, decode, encodeLine, envelopeLine, formatTime, go, indent, marshal, marshalIndent, parseOrdered, quote, type GoType } from '../index.ts';
-import { repoRoot } from '../scripts/gen-contract.ts';
+import { ERROR_CODE_TABLE, GoTyped, api, decode, envelopeLine, formatTime, go, marshal, rawMembers, replyCount, replyString } from '../index.ts';
 
-const vectors = JSON.parse(readFileSync(join(repoRoot, 'conformance', 'tables', 'gojson-vectors.json'), 'utf8'));
+const Inner = go.struct<{ a?: string; b?: number }>('Inner', () => [go.field('a', go.string), go.field('b', go.int, 'omitempty')]);
+const kinds = {
+  text: go.string, count: go.int, rate: go.float64, on: go.bool, at: go.time, took: go.duration, by: go.bytes,
+  ref: go.ptr(go.string), list: go.slice(go.string), map: go.map(go.int), any: go.any, raw: go.raw, inner: Inner, rows: go.slice(Inner),
+};
+const Row = go.struct<Record<string, unknown>>('Row', () => Object.entries(kinds).map(([k, t]) => go.field(k, t)));
+const Sparse = go.struct<Record<string, unknown>>('Sparse', () => Object.entries(kinds).map(([k, t]) => go.field(k, t, 'omitempty')));
+const written = (...args: Parameters<typeof marshal>) => JSON.parse(marshal(...args));
 
-// The table's vecAll, without the fields of dropped options.
-const DROPPED = new Set(['f32', 'slz', 'tz', 'str', 'inz']);
-const vecInner = go.struct('gojsonvec.vecInner', () => [go.field('a', go.string), go.field('b', go.int, 'omitempty')]);
-const vecAll = go.struct<Record<string, unknown>>('gojsonvec.vecAll', () => [
-  go.field('s', go.string),
-  go.field('so', go.string, 'omitempty'),
-  go.field('i', go.int),
-  go.field('io', go.int, 'omitempty'),
-  go.field('i64', go.int),
-  go.field('u64', go.uint),
-  go.field('f', go.float64),
-  go.field('fo', go.float64, 'omitempty'),
-  go.field('b', go.bool),
-  go.field('bo', go.bool, 'omitempty'),
-  go.field('p', go.ptr(go.string)),
-  go.field('po', go.ptr(go.string), 'omitempty'),
-  go.field('pi', go.ptr(go.int), 'omitempty'),
-  go.field('sl', go.slice(go.string)),
-  go.field('slo', go.slice(go.string), 'omitempty'),
-  go.field('m', go.map(go.int)),
-  go.field('mo', go.map(go.int), 'omitempty'),
-  go.field('ma', go.map(go.any), 'omitempty'),
-  go.field('any', go.any),
-  go.field('anyo', go.any, 'omitempty'),
-  go.field('raw', go.raw),
-  go.field('rawo', go.raw, 'omitempty'),
-  go.field('t', go.time),
-  go.field('to', go.time, 'omitempty'),
-  go.field('d', go.duration),
-  go.field('by', go.bytes),
-  go.field('in', vecInner),
-  go.field('inp', go.ptr(vecInner), 'omitempty'),
-  go.field('ins', go.slice(vecInner)),
-  go.field('e1', go.string),
-  go.field('e2', go.int, 'omitempty'),
-  go.field('Untagged', go.string),
-  go.field('-', go.string),
-]);
-
-function withoutDropped(goText: string, opts: { escapeHTML?: boolean } = {}): OrderedObject {
-  const o = parseOrdered(goText) as OrderedObject;
-  assert.equal(marshal(go.any, o, opts), compact(goText, opts.escapeHTML ?? true), 'the untyped re-encode keeps Go’s bytes');
-  return new OrderedObject(o.entries.filter(([k]) => !DROPPED.has(k)));
-}
-
-test('Go vectors: strings (escaping, HTML, U+2028/9, invalid UTF-8)', { timeout: 10_000 }, () => {
-  assert.ok(vectors.strings.length >= 10);
-  for (const v of vectors.strings) {
-    const bytes = new Uint8Array(Buffer.from(v.bytes_b64, 'base64'));
-    assert.equal(quote(bytes, true), v.html, `${v.name} (bytes, HTML)`);
-    assert.equal(quote(bytes, false), v.nohtml, `${v.name} (bytes, no HTML)`);
-    if (v.valid_utf8) {
-      const s = Buffer.from(bytes).toString('utf8');
-      assert.equal(marshal(go.string, s), v.html, `${v.name} (string, HTML)`);
-      assert.equal(marshal(go.string, s, { escapeHTML: false }), v.nohtml, `${v.name} (string, no HTML)`);
-    }
-  }
+test('an unset field is written as its zero value, in the type\'s order', () => {
+  const zero = '{"text":"","count":0,"rate":0,"on":false,"at":"0001-01-01T00:00:00Z","took":0,"by":null,"ref":null,"list":null,"map":null,'
+    + '"any":null,"raw":null,"inner":{"a":""},"rows":null}';
+  assert.equal(marshal(Row, {}), zero);
+  assert.equal(marshal(Row, { rows: undefined, unnamed: 1 }), zero, 'a field the type does not name is not written');
+  assert.deepEqual(written(go.map(go.int), { a: undefined, b: 1 }), { b: 1 });
 });
 
-test('Go vectors: float64, int64, uint64', { timeout: 10_000 }, () => {
-  const kinds = new Set<string>();
-  for (const v of vectors.numbers) {
-    kinds.add(v.type);
-    const got = v.type === 'float64' ? marshal(go.float64, Number(v.in)) : marshal(v.type === 'int64' ? go.int : go.uint, BigInt(v.in));
-    assert.equal(got, v.out, `${v.type} ${v.in}`);
-  }
-  assert.deepEqual([...kinds].sort(), ['float64', 'int64', 'uint64']);
+test('a field marked omitempty is left out when empty, but for a time, a struct, a null raw value and what a pointer points to', () => {
+  const kept = { at: '0001-01-01T00:00:00Z', inner: { a: '' } };
+  assert.deepEqual(written(Sparse, {}), kept);
+  assert.deepEqual(written(Sparse, { text: '', count: 0, on: false, by: new Uint8Array(), ref: null, list: [], map: {}, any: null,
+    raw: new GoRawJSON('') }), kept);
+  assert.deepEqual(written(Sparse, { raw: null }), { ...kept, raw: null });
+  const Patch = go.struct<{ repos?: string[] | null }>('Patch', () => [go.field('repos', go.ptr(go.slice(go.string)), 'omitempty')]);
+  assert.deepEqual([written(Patch, { repos: [] }), written(Patch, { repos: null }), written(Patch, {})], [{ repos: [] }, {}, {}]);
 });
 
-test('Go vectors: time.Time as RFC 3339 with nanoseconds', { timeout: 10_000 }, () => {
-  for (const v of vectors.times) assert.equal(marshal(go.time, v.in), v.out, v.in);
+test('bytes travel as base64', () => {
+  const T = go.struct<{ by?: Uint8Array | string | null }>('T', () => [go.field('by', go.bytes)]);
+  assert.equal(marshal(T, { by: Buffer.from([0, 1, 2, 255]) }), '{"by":"AAEC/w=="}');
+  assert.equal(marshal(T, { by: 'AAEC/w==' }), '{"by":"AAEC/w=="}');
+  assert.deepEqual(decode(T, '{"by":"AAEC/w=="}'), { by: new Uint8Array([0, 1, 2, 255]) });
 });
 
-test('Go vectors: map keys sorted as Go sorts them', { timeout: 10_000 }, () => {
-  for (const v of vectors.maps) {
-    const m = decode(go.map(go.int), v.in);
-    assert.equal(marshal(go.map(go.int), m), v.html, v.in);
-    assert.equal(marshal(go.map(go.int), m, { escapeHTML: false }), v.nohtml, v.in);
-    assert.equal(marshal(go.map(go.int), new Map(Object.entries(m!))), v.html);
-  }
+test('embedded JSON is written as the value it holds, wherever it sits', () => {
+  const raw = new GoRawJSON('{"b": [1, {"c": "<"}], "a": null}');
+  const value = { b: [1, { c: '<' }], a: null };
+  assert.deepEqual(written(Row, { raw }).raw, value);
+  assert.deepEqual(written(Row, { any: { deep: [raw] } }).any, { deep: [value] });
+  assert.deepEqual(JSON.parse(JSON.stringify({ raw, typed: new GoTyped(Inner, { b: 2 }) })), { raw: value, typed: { a: '', b: 2 } });
+  assert.deepEqual(JSON.parse((decode(Row, '{"raw":{"b":[1],"a":"<"}}').raw as GoRawJSON).text), { b: [1], a: '<' });
+  assert.throws(() => marshal(go.raw, new GoRawJSON('{"a":')), SyntaxError);
 });
 
-test('Go vectors: json.RawMessage compaction', { timeout: 10_000 }, () => {
-  for (const v of vectors.compact) {
-    assert.equal(marshal(go.raw, new GoRawJSON(v.in)), v.html, v.in);
-    assert.equal(marshal(go.raw, new GoRawJSON(v.in), { escapeHTML: false }), v.nohtml, v.in);
-    assert.equal(compact(v.in, true), v.html);
-  }
+test('reading drops the fields the type does not name, takes a name as written, and leaves an absent field out', () => {
+  assert.deepEqual(decode(Row, '{"text":"x","later":{"a":1},"Count":3,"inner":{"a":"y","z":0},"rows":[{"b":1,"z":0}]}'),
+    { text: 'x', inner: { a: 'y' }, rows: [{ b: 1 }] });
 });
 
-test('Go vectors: structs (order, omitempty per kind, embedded) via Marshal, MarshalIndent and Encoder', { timeout: 10_000 }, () => {
-  assert.ok(vectors.structs.length >= 4);
-  for (const v of vectors.structs) {
-    const x = decode(vecAll, v.in);
-    assert.equal(marshal(vecAll, x), marshal(go.any, withoutDropped(v.marshal)), `${v.name}: Marshal`);
-    assert.equal(marshalIndent(vecAll, x, '', '  '), marshalIndent(go.any, withoutDropped(v.indent), '', '  '), `${v.name}: MarshalIndent`);
-    assert.equal(marshalIndent(vecAll, x, '>', '\t'), marshalIndent(go.any, withoutDropped(v.indent_prefix.replaceAll('\n>', '\n')), '>', '\t'), `${v.name}: MarshalIndent with prefix`);
-    const noHTML = { escapeHTML: false };
-    assert.equal(encodeLine(vecAll, x, { ...noHTML, indent: '  ' }), encodeLine(go.any, withoutDropped(v.encoder_nohtml, noHTML), { ...noHTML, indent: '  ' }), `${v.name}: Encoder`);
-  }
-  const za = go.struct<{ z: number; a: number }>('za', () => [go.field('z', go.int), go.field('a', go.int)]);
-  assert.equal(marshal(za, { z: 1, a: 2 }), '{"z":1,"a":2}', 'declaration order, never sorted');
-  const fo = go.struct<{ f: number }>('fo', () => [go.field('f', go.float64, 'omitempty')]);
-  assert.equal(marshal(fo, { f: -0 }), '{}');
-  assert.deepEqual([marshal(go.slice(go.string), null), marshal(go.slice(go.string), []), marshal(go.map(go.int), null), marshal(go.map(go.int), {})], ['null', '[]', 'null', '{}']);
+test('a null reads as absent where the type takes none, and as null where it does', () => {
+  assert.deepEqual(decode(Row, '{"text":null,"count":null,"rate":null,"on":null,"at":null,"took":null,"inner":null}'), {});
+  assert.deepEqual(decode(Row, '{"by":null,"ref":null,"list":null,"map":null,"any":null}'), { by: null, ref: null, list: null, map: null, any: null });
+  assert.equal(decode(api.Memory, '{"id":"mem_1","work_item_id":null,"title":null}').work_item_id, undefined);
+  assert.equal(decode(Row, 'null'), undefined);
 });
 
-test('an untyped plain object or Map is a Go map (sorted keys); an OrderedObject keeps its order; a GoTyped uses its type', { timeout: 10_000 }, () => {
-  assert.equal(marshal(go.any, { b: 1, a: [true, null], c: undefined }), '{"a":[true,null],"b":1}');
-  // Code point order: U+FFFF before U+1F600 (UTF-16 order would swap them); "10" before "9" (a JS object would not).
-  assert.equal(marshal(go.any, new Map([['😀', 1], ['\uffff', 2], ['a', 3]])), '{"a":3,"\uffff":2,"😀":1}');
-  assert.equal(marshal(go.map(go.int), { 9: 2, 10: 1, Z: 5 }), '{"10":1,"9":2,"Z":5}');
-  assert.equal(marshal(go.any, new OrderedObject([['b', 1], ['a', 2]])), '{"b":1,"a":2}');
-  assert.equal(marshal(go.any, [new GoTyped(vecInner, { a: 'x', b: 0 })]), '[{"a":"x"}]');
-  assert.equal(marshal(go.any, new Uint8Array([0, 1, 2, 255])), '"AAEC/w=="');
-  assert.equal(marshal(go.any, 12345678901234567890n), '12345678901234567890');
+test('a value of the wrong kind is refused, naming the field, what it wants and what it got', () => {
+  for (const [text, message] of [
+    ['{"text":1}', 'text: expected a string, got a number'],
+    ['{"count":"1"}', 'count: expected an integer, got a string'],
+    ['{"count":1.5}', 'count: expected an integer, got a number'],
+    ['{"on":"yes"}', 'on: expected a boolean, got a string'],
+    ['{"list":{"0":"a"}}', 'list: expected a list, got an object'],
+    ['{"map":{"k":"1"}}', 'map.k: expected an integer, got a string'],
+    ['{"inner":{"a":["x"]}}', 'inner.a: expected a string, got a list'],
+    ['{"rows":[{"a":"x"},{"a":true}]}', 'rows[1].a: expected a string, got a boolean'],
+    ['[]', 'expected an object, got a list'],
+  ] as const) assert.throws(() => decode(Row, text), { message }, text);
+  assert.throws(() => decode(Row, '{"text":'), SyntaxError);
+  assert.throws(() => replyString(1), { message: 'expected a string, got a number' });
+  assert.throws(() => replyCount('1'), { message: 'expected an integer, got a string' });
 });
 
-test('a Date is a time.Time (UTC, millisecond precision); an RFC 3339 string is normalized', { timeout: 10_000 }, () => {
-  assert.equal(marshal(go.time, new Date(Date.UTC(2026, 11, 4, 1, 2, 3, 120))), '"2026-12-04T01:02:03.12Z"');
-  assert.equal(formatTime('2026-12-04T01:02:03.000Z'), '2026-12-04T01:02:03Z');
-  assert.equal(marshal(go.time, undefined as unknown as string), '"0001-01-01T00:00:00Z"');
-  assert.throws(() => formatTime('2026-12-04 01:02:03'), GoJSONError);
+test('rawMembers: each top-level member by itself; a null document has none', () => {
+  const doc = rawMembers('{"a": {"x": [1]}, "b": null}');
+  assert.deepEqual([doc.a?.text, doc.b?.text, Object.keys(doc)], ['{"x":[1]}', 'null', ['a', 'b']]);
+  assert.deepEqual(Object.keys(rawMembers('null')), []);
+  assert.throws(() => rawMembers('[]'), { message: 'expected a JSON object' });
 });
 
-test('a lone UTF-16 surrogate is written \\ufffd (an invalid byte of a Go string decoded with the surrogate escape)', { timeout: 10_000 }, () => {
-  assert.equal(quote('a\ud800b'), '"a\\ufffdb"');
-  assert.equal(quote('\udc00'), '"\\ufffd"');
-  assert.equal(quote('😀'), '"😀"');
-  // An escaped backslash before "ud800" is text, not a surrogate's escape.
-  assert.equal(quote('\\ud800'), '"\\\\ud800"');
-  assert.equal(marshal(go.any, parseOrdered('"\\ud800x"')), '"\\ufffdx"');
+test('formatTime: UTC, no trailing zeros in the fraction', () => {
+  assert.equal(formatTime(new Date(Date.UTC(2026, 11, 4, 1, 2, 3, 120))), '2026-12-04T01:02:03.12Z');
+  assert.equal(formatTime(new Date(Date.UTC(2026, 11, 4, 1, 2, 30))), '2026-12-04T01:02:30Z');
 });
 
-test('what Go cannot encode is an error, not a guess', { timeout: 10_000 }, () => {
-  assert.throws(() => marshal(go.float64, Infinity), GoJSONError);
-  assert.throws(() => marshal(go.string, null as unknown as string), GoJSONError);
-  assert.throws(() => marshal(go.uint, -1), GoJSONError);
-  assert.throws(() => marshal(go.int, 1.5), GoJSONError);
-  assert.throws(() => marshal(go.raw, new GoRawJSON('{"a":')), GoJSONError);
-  assert.throws(() => marshal(go.raw, new GoRawJSON('')), GoJSONError);
-  assert.throws(() => decode(go.int, '"1"'), GoJSONError);
-  assert.throws(() => decode(go.int, '{"a":1'), GoJSONError);
-});
-
-test('int64 extremes stay exact both ways (a JS number would round them)', { timeout: 10_000 }, () => {
-  assert.equal(marshal(go.int, 9223372036854775807n), '9223372036854775807');
-  assert.equal(marshal(go.int, -9223372036854775808n), '-9223372036854775808');
-  assert.equal(marshal(go.uint, 18446744073709551615n), '18446744073709551615');
-  assert.equal(decode(go.int, '9223372036854775807'), 9223372036854775807n);
-  assert.equal(decode(go.uint, '18446744073709551615'), 18446744073709551615n);
-  assert.equal(decode(go.int, '9007199254740991'), 9007199254740991);
-  assert.throws(() => decode(go.int, '9223372036854775808'), GoJSONError);
-  const s = '{"a":9007199254740993,"b":[-9223372036854775808]}';
-  assert.equal(marshal(go.any, parseOrdered(s)), s);
-  assert.notEqual(JSON.stringify(JSON.parse(s)), s);
-});
-
-test('a Buffer is []byte (base64) or a Go string’s bytes, never {"type":"Buffer"}', { timeout: 10_000 }, () => {
-  assert.equal(marshal(go.bytes, Buffer.from('hi')), '"aGk="');
-  assert.equal(marshal(go.any, { b: Buffer.from([0, 1]) }), '{"b":"AAE="}');
-  assert.equal(marshal(go.string, Buffer.from([0x61, 0xff, 0x3c]) as unknown as string), '"a\\ufffd\\u003c"');
-  assert.deepEqual(decode(go.bytes, '"aGk="'), new Uint8Array([0x68, 0x69]));
-  assert.equal(JSON.stringify({ b: Buffer.from([0, 1]) }), '{"b":{"type":"Buffer","data":[0,1]}}');
-});
-
-test('NaN and the infinities are an error, never null', { timeout: 10_000 }, () => {
-  assert.throws(() => marshal(go.float64, NaN), GoJSONError);
-  assert.throws(() => marshal(go.any, [NaN]), GoJSONError);
-  assert.throws(() => marshal(go.any, { x: -Infinity }), GoJSONError);
-  assert.throws(() => decode(go.float64, '1e400'), GoJSONError);
-  assert.equal(JSON.stringify([NaN]), '[null]');
-});
-
-test('json.Indent: leading space dropped, trailing kept, empty containers compact, strings untouched', { timeout: 10_000 }, () => {
-  assert.equal(indent(' {"a":[],"b":{},"c":[1,{"d":"x, y: {z}"}]}\n', '', '  '), '{\n  "a": [],\n  "b": {},\n  "c": [\n    1,\n    {\n      "d": "x, y: {z}"\n    }\n  ]\n}\n');
-  assert.equal(indent('"a\\"b"', '>', '\t'), '"a\\"b"');
-  assert.equal(indent('{ "a" : [ ] , "b\\\\" : { } }', '', ' '), '{\n "a": [],\n "b\\\\": {}\n}');
-});
-
-test('parseOrdered keeps key order and big integers exactly; a RawMessage keeps its source text', { timeout: 10_000 }, () => {
-  const s = '{"z":1,"10":2,"a":12345678901234567890,"f":1e+21,"g":-0,"h":0.000001}';
-  assert.equal(marshal(go.any, parseOrdered(s)), s);
-  assert.equal(marshal(go.float64, 1e21), '1e+21');
-  const raw = decode(go.map(go.raw), '{"k": [1, 2.50, {"b":1, "a":"<\\/x>"}], "n" :12345678901234567890}') as Record<string, GoRawJSON>;
-  assert.equal(raw['k']!.text, '[1, 2.50, {"b":1, "a":"<\\/x>"}]');
-  assert.equal(raw['n']!.text, '12345678901234567890');
-});
-
-test('the --json envelope is api.Error json.Marshal-ed on one line; exit codes follow the code', { timeout: 10_000 }, () => {
-  assert.equal(envelopeLine({ code: 'DAEMON-403', detail: 'a <step> & more' }), '{"code":"DAEMON-403","detail":"a \\u003cstep\\u003e \\u0026 more"}\n');
+test('the --json envelope is api.Error on one line; exit codes follow the code', () => {
+  assert.equal(envelopeLine({ code: 'DAEMON-403', detail: 'a <step> & more' }), '{"code":"DAEMON-403","detail":"a <step> & more"}\n');
   assert.equal(envelopeLine({ code: 'CORE-409', extra: new GoRawJSON('{"holder": "x"}') }), '{"code":"CORE-409","extra":{"holder":"x"}}\n');
-  assert.equal(marshal(api.Error, { code: 'X' }), '{"code":"X"}');
   for (const c of ERROR_CODE_TABLE) {
     assert.equal(httpStatusOf(c.code), c.httpStatus, c.code);
     assert.equal(httpStatusOf(c.code) >= 500 ? 2 : 1, c.httpStatus >= 500 ? 2 : 1, c.code);
   }
   assert.equal(httpStatusOf('WEIRD'), 500);
   assert.equal(httpStatusOf('X-399'), 500);
-});
-
-const decXY = go.struct('gojsonvec.decXY', () => [go.field('x', go.int), go.field('y', go.int)]);
-const caseTypes: Record<string, GoType<any>> = {
-  decMerge: go.struct('gojsonvec.decMerge', () => [
-    go.field('a', decXY),
-    go.field('p', go.ptr(decXY)),
-    go.field('m', go.map(go.int)),
-    go.field('l', go.slice(go.int)),
-    go.field('s', go.slice(decXY)),
-    go.field('ms', go.map(decXY)),
-  ]),
-  decInt: go.struct('gojsonvec.decInt', () => [go.field('n', go.int)]),
-  decUint: go.struct('gojsonvec.decUint', () => [go.field('n', go.uint)]),
-  decF64: go.struct('gojsonvec.decF64', () => [go.field('f', go.float64)]),
-  mapInt: go.map(go.int),
-  decTime: go.struct('gojsonvec.decTime', () => [go.field('t', go.time)]),
-  decFold: go.struct('gojsonvec.decFold', () => [go.field('s', go.int), go.field('k', go.int), go.field('i', go.int)]),
-  decBytes: go.struct('gojsonvec.decBytes', () => [go.field('b', go.bytes)]),
-};
-// The dropped options' cases (float32, `,string`, omitzero).
-const NOT_REPLAYED = new Set(['vecStrOpt', 'decStr', 'decZT', 'decF32', 'float32-encode']);
-
-function outcome(fn: () => string): string {
-  try {
-    return fn();
-  } catch (e) {
-    if (!(e instanceof GoJSONError)) throw e;
-    return 'ERROR';
-  }
-}
-
-test('Go vectors: decode strictness, duplicate keys, null map values, case folding, dates, indent validation', { timeout: 10_000 }, () => {
-  assert.ok(vectors.cases.length >= 45);
-  const bad: string[] = [];
-  let n = 0;
-  for (const c of vectors.cases) {
-    if (NOT_REPLAYED.has(c.type)) continue;
-    let got: string;
-    if (c.type === 'indent') got = outcome(() => indent(c.in, '', '\t'));
-    else {
-      const t = caseTypes[c.type];
-      assert.ok(t, c.type);
-      got = outcome(() => marshal(t, decode(t, c.in)));
-    }
-    n++;
-    const want = c.error ? 'ERROR' : c.out;
-    if (got !== want) bad.push(`${c.type} ${c.in}: Go ${c.error ? 'error (' + c.out + ')' : want}, TS ${got}`);
-  }
-  assert.deepEqual(bad, []);
-  assert.ok(n >= 30, `${n} cases replayed`);
-});
-
-test('Go vectors: float64 by bits (1500 random)', { timeout: 10_000 }, () => {
-  const dv = new DataView(new ArrayBuffer(8));
-  const bad: string[] = [];
-  let n = 0;
-  for (const v of vectors.floats) {
-    dv.setBigUint64(0, BigInt('0x' + v.bits));
-    const got = marshal(go.float64, dv.getFloat64(0));
-    if (got !== v.out) bad.push(`${v.bits}: Go ${v.out}, TS ${got}`);
-    n++;
-  }
-  assert.ok(n >= 1500);
-  assert.deepEqual(bad, []);
 });

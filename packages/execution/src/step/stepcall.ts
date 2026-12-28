@@ -21,7 +21,7 @@ import type { StepHubContext, StepJob } from './types.ts';
 
 export type ProductionSteps = StepHubContext & { root: string; guard: Guard; hub: AihubClient };
 type Line = { kind: 'call' | 'result'; seq: number; at: string; round: number; step: string; verb: string;
-  args?: string; outcome?: string; error?: string; code?: string; call?: number; pending?: Op[] | null };
+  args?: string; outcome?: string; error?: string; code?: string; call?: number; pending?: Op[] };
 export type StepCall = {
   cell: ProductionSteps; j: StepJob; started: string; call: Line;
   grants: { verbs: string[]; attrs?: string[] }; previous: Op[]; pending?: Op[] | null;
@@ -89,7 +89,8 @@ async function answered(sc: StepCall): Promise<unknown> {
     throw err;
   } finally {
     append(log(sc.j.capsuleDir), { kind: 'result', seq: call.seq + 1, call: call.seq, step: call.step, round: call.round, verb: call.verb,
-      at: new Date().toISOString(), outcome, error, code, pending: sc.pending });
+      at: new Date().toISOString(), outcome, error, code,
+      pending: sc.pending?.map(op => (op.value ? { ...op, value: { text: op.value.text } } : op)) });
   }
 }
 

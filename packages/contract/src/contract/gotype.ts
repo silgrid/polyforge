@@ -1,59 +1,41 @@
-// Descriptors of Go types as encoding/json sees them: what a TS value cannot say on its own (field order, omitempty, a
-// pointer or a slice, a time.Time, a json.RawMessage). A struct's TS value is a plain object keyed by the JSON field
-// names; an absent (undefined) field is the Go zero value of its kind.
+// The descriptor of a JSON type: what its TS type cannot say when it runs (the field names in the order they are written,
+// what is left out when empty, what holds bytes, a time or embedded JSON). An absent (undefined) field is its kind's zero
+// value.
 
 export type GoKind =
-  | 'string' | 'bool' | 'int' | 'uint' | 'float'
+  | 'string' | 'bool' | 'int' | 'float'
   | 'ptr' | 'slice' | 'map' | 'bytes'
-  | 'any' | 'raw' | 'time' | 'duration' | 'struct';
+  | 'any' | 'raw' | 'time' | 'struct';
 
-/** One encoded struct field, in encoding order (embedded fields flattened). */
 export interface GoField {
   readonly name: string;
   readonly type: GoType;
   readonly omitempty?: boolean;
 }
 
-/** `T`, the TS value type the descriptor encodes, is a phantom: `marshal(api.WorkItem, v)` checks `v` against it. */
+/** `T`, the TS value type described, is a phantom: `marshal(api.WorkItem, v)` checks `v` against it. */
 export interface GoType<T = unknown> {
   readonly kind: GoKind;
-  /** ptr, slice, map: the element type. */
+  /** ptr, slice, map */
   readonly elem?: GoType;
-  /** struct: the Go type name (package.Type), for error messages. */
+  /** struct */
   readonly name?: string;
   /** struct: lazy, as types refer to each other. */
   readonly fields?: () => readonly GoField[];
   readonly __t?: T;
 }
 
-/**
- * A JSON object whose keys keep their order, as a Go struct wrote it. An untyped plain object is a Go map and is
- * encoded with sorted keys; an OrderedObject is encoded entry by entry, as is.
- */
+/** Goes with its last caller: a plain object keeps its order too. */
 export class OrderedObject {
   readonly entries: [string, unknown][];
   constructor(entries: [string, unknown][] = []) {
     this.entries = entries;
   }
   get(key: string): unknown {
-    for (let i = this.entries.length - 1; i >= 0; i--) {
-      const e = this.entries[i]!;
-      if (e[0] === key) return e[1];
-    }
-    return undefined;
+    return this.entries.findLast(e => e[0] === key)?.[1];
   }
-  keys(): string[] {
-    return this.entries.map((e) => e[0]);
-  }
-}
-
-/** For an interface (`any`) slot that holds a typed Go value: a struct keeps its field order, a time its format. */
-export class GoTyped<T = unknown> {
-  readonly type: GoType<T>;
-  readonly value: T;
-  constructor(type: GoType<T>, value: T) {
-    this.type = type;
-    this.value = value;
+  toJSON(): unknown {
+    return Object.fromEntries(this.entries);
   }
 }
 
@@ -61,26 +43,24 @@ export const go = {
   string: { kind: 'string' } as GoType<string>,
   bool: { kind: 'bool' } as GoType<boolean>,
   int: { kind: 'int' } as GoType<number | bigint>,
-  uint: { kind: 'uint' } as GoType<number | bigint>,
   float64: { kind: 'float' } as GoType<number>,
-  /** []byte: base64 text; the value is a Uint8Array, or its base64 text as decoded */
+  /** base64 in JSON; the value is its bytes, or that base64 text */
   bytes: { kind: 'bytes' } as GoType<Uint8Array | string | null>,
-  /** interface{}: any JSON value (see gojson.ts for how a JS value encodes) */
+  /** any JSON value */
   any: { kind: 'any' } as GoType<unknown>,
-  /** json.RawMessage: a GoRawJSON, or any JSON value; undefined = nil */
+  /** embedded JSON: a GoRawJSON, or any JSON value; written even when null, but not when undefined and omitted */
   raw: { kind: 'raw' } as GoType<unknown>,
-  /** time.Time: RFC 3339 with nanoseconds (an RFC 3339 string, normalized, or a Date) */
-  time: { kind: 'time' } as GoType<string | Date>,
-  /** time.Duration: integer nanoseconds */
-  duration: { kind: 'duration' } as GoType<number | bigint>,
+  /** RFC 3339 */
+  time: { kind: 'time' } as GoType<string>,
+  /** nanoseconds */
+  duration: { kind: 'int' } as GoType<number | bigint>,
   ptr<T>(elem: GoType<T>): GoType<T | null> {
     return { kind: 'ptr', elem };
   },
   slice<T>(elem: GoType<T>): GoType<T[] | null> {
     return { kind: 'slice', elem };
   },
-  /** map[K]V: a plain object or a Map, encoded with sorted keys; null = nil */
-  map<T>(elem: GoType<T>): GoType<Record<string, T> | ReadonlyMap<string | number, T> | null> {
+  map<T>(elem: GoType<T>): GoType<Record<string, T> | null> {
     return { kind: 'map', elem };
   },
   struct<T>(name: string, fields: () => readonly GoField[]): GoType<T> {
