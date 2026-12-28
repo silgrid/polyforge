@@ -40,7 +40,7 @@ export const step: Verb = {
     '       pf step env deploy <env>\n' +
     '       pf step hub get <wi>\n' +
     '       pf step hub list [--status S] [--bundle L] [--attr <path>=<value>]... [--limit N]\n' +
-    '       pf step hub file --key K --lane L --goal G --content <text | @file> [--priority P] [--label X]...\n' +
+    '       pf step hub file --key K --lane L --goal G --content <text | @file> [--priority P] [--label X]... [--relation KIND:ID]...\n' +
     '       pf step hub attrs <wi | key:K> --set <key> <json | @file> [--if <path>=<value>]... [--per-owner <at>]\n' +
     '       pf step hub wrap-attrs <name> <json | @file>\n' +
     '       pf step hub batch <@ops.json | - (stdin)>\n' +
