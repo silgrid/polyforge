@@ -64,6 +64,7 @@ const stableStreamMs = 15_000;
 // thread scrolls up, and later reads hold the host's default.
 const firstPage = 20;
 const noCatalog: readonly never[] = [];
+const noTasks: readonly BackgroundTask[] = [];
 /** A folded tool card's line and the gap after it, on the high side. */
 const foldedRowHeight = 48;
 /** Away this long (a phone asleep, the app in the background), a watch that looks connected is watched again on return. */
@@ -297,18 +298,14 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const [stopPending, setStopPending] = useState(false);
   const [stopOverdue, setStopOverdue] = useState(false);
   const [dialogs, setDialogs] = useState<OpenDialog[]>([]);
-  // As the host reports every session's while its frames are live (background-store.ts), else as this view's watch
-  // does.
-  const [watchedTasks, setTasks] = useState<BackgroundTask[]>([]);
-  const hostWork = useSyncExternalStore(onHostBackground, hostBackground);
-  const tasks = useMemo(() => hostWork.live ? [...hostWork.sessions.get(session.id) ?? []] : watchedTasks,
-    [hostWork, session.id, watchedTasks]);
+  // While the page's stream is lost they stay as it last reported them.
+  const tasks = useSyncExternalStore(onHostBackground, () => hostBackground().sessions.get(id)) ?? noTasks;
   // It follows the task's reports, its end included.
   const [detail, setDetail] = useState<BackgroundTask>();
   // A report the host broadcast while this view's watch is away: the open detail follows it too.
   useEffect(() => {
-    if (hostWork.live) setDetail(open => open && (tasks.find(task => task.taskId === open.taskId) ?? open));
-  }, [hostWork.live, tasks]);
+    setDetail(open => open && (tasks.find(task => task.taskId === open.taskId) ?? open));
+  }, [tasks]);
   // They report on after their turn (SessionTools `background`).
   const backgroundAgents = useMemo(() => new Set(tasks.flatMap(task =>
     task.kind === 'agent' && task.status === 'running' && task.toolKey ? [task.toolKey] : [])), [tasks]);
@@ -691,10 +688,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       streamFailed = true;
       // No input request can be answered until the watch is back; one it catches up with comes again.
       setDialogs([]);
-      if (!resumeToken) {
-        dispatchTools({ type: 'stream-gap' });
-        setTasks([]);
-      }
+      if (!resumeToken) dispatchTools({ type: 'stream-gap' });
       setReady(false);
       setStreamError(text);
       scheduleRecovery();
@@ -954,15 +948,12 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
           } else if (retryInFlight) void sync(false, true);
           setReady(true);
           setDialogs([]);
-          // The workstation replays the running background work after this.
-          setTasks([]);
           watcher.resolve(false);
           void flush();
           break;
         }
         case 'background': {
           const { task } = event;
-          setTasks(items => [...items.filter(item => item.taskId !== task.taskId), ...task.status === 'running' ? [task] : []]);
           setDetail(open => open?.taskId === task.taskId ? task : open);
           break;
         }
