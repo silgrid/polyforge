@@ -112,15 +112,14 @@ test('signed-in pages answer only the owner inbox and manage the host\'s workflo
   assert.equal((await request('POST', `/api/agent-rounds/${round.id}/done`, { done: true }, cookie)).status, 200);
   assert.deepEqual([(await rounds(cookie)).pending.total, (await rounds(cookie)).done.rows[0].id], [0, round.id]);
   const agents = (await request('GET', '/api/local-agents', undefined, cookie)).body.agents as Record<string, unknown>[];
-  assert.equal(agents.length, 4);
+  assert.equal(agents.length, 2);
   assert.deepEqual((await request('GET', '/api/local-agents', undefined, phone)).body, { self: localAgents.body.self, agents });
   const names = new Map((await request('GET', '/api/sessions', undefined, cookie)).body.sessions
     .map((row: { id: string; name: string }) => [`agent:${row.id}@localhost`, row.name]));
   assert.deepEqual(agents.map(row => row.name), agents.map(row => names.get(row.address)));
   const byID = new Map(agents.map(row => [row.address, [row.name, row.title, row.state]]));
   assert.deepEqual([titled, asked, fresh, wrote].map(session => byID.get(`agent:${session!.id}@localhost`)), [
-    ['改登录页', '改登录页', 'idle'], ['看看这个报错', undefined, 'idle'],
-    ['新会话', undefined, 'idle'], ['新会话', undefined, 'idle'],
+    ['改登录页', '改登录页', 'idle'], ['看看这个报错', undefined, 'idle'], undefined, undefined,
   ]);
 
   const mobile = (method: string, path: string, data?: unknown) =>

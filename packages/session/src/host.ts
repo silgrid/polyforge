@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { catalogModel, contextUsage, readPicks, sameModel, subagentWorktree } from '@polyforge/contract';
+import { catalogModel, contextUsage, namedBy, pictureName, readPicks, sameModel, subagentWorktree } from '@polyforge/contract';
 import type { BackgroundTask, Catalog, DebugSessionRow, Harness, HarnessPicks, SessionCommand, SessionCommands, SessionHold } from '@polyforge/contract';
 import { allowAll, compileClaudeSession, sameAccess } from './access/index.ts';
 import type { Access } from './access/index.ts';
@@ -13,7 +13,7 @@ import { refused } from './errors.ts';
 import type { Data } from './errors.ts';
 import { LiveReply, Writing } from './live-reply.ts';
 import { permissionChoice, permissionPresets, permissionRefusal } from './permissions.ts';
-import { firstWords, toolResultText } from './store.ts';
+import { toolResultText } from './store.ts';
 import type { Session, SessionStore, ToolProjection } from './store.ts';
 import { backgroundTask, subagentProjection, toolArgs, toolDiff } from './tool-projection.ts';
 
@@ -672,6 +672,7 @@ export class SessionHost {
       }
       turn.started = true;
       turn.since = Date.now();
+      this.nameBy(text);
       if (this.session.dispatch === 'step' && runtime.continuable === true) this.boundaryPort?.requestStarted?.(this.session.id);
       await runtime.prompt(text, images, turn.token);
       turn.writePending = false;
@@ -993,12 +994,17 @@ export class SessionHost {
     const { entryId, requestId, ...input } = message ?? {};
     const recorded = this.store.append(this.session.id, input, entryId as string, requestId as string | undefined);
     if (!recorded && message) event = { ...event, message: { ...input, ...(requestId ? { requestId } : {}) } };
-    if (!this.session.firstMessage && message?.role === 'user') {
+    if (recorded && message?.role === 'user') {
       const blocks = Array.isArray(message.content) ? message.content : [{ type: 'text', text: message.content }];
       const text = blocks.map(block => record(block)).find(block => block?.type === 'text' && typeof block.text === 'string')?.text;
-      if (typeof text === 'string' && text.trim()) this.store.update(this.session, { firstMessage: firstWords(text) });
+      this.nameBy(typeof text === 'string' ? text : '');
     }
     return event;
+  }
+
+  private nameBy(text: string): void {
+    const { firstMessage = pictureName } = this.session, name = namedBy(text);
+    if (firstMessage === pictureName && name !== this.session.firstMessage) this.store.update(this.session, { firstMessage: name });
   }
 
   private toolEvent(event: Data): void {

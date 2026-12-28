@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync,
   truncateSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import { contextUsage, isCandidateHarness, mentionMark, readLetter, readPicks, referenceMark, usageStats, validWorkItem, workflowIdPattern } from '@polyforge/contract';
+import { contextUsage, firstWords, isCandidateHarness, readPicks, usageStats, validWorkItem, workflowIdPattern } from '@polyforge/contract';
 import type { CandidateHarness, ContextUsage, HarnessPicks, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, UsageStats, WorkflowSessionKey } from '@polyforge/contract';
 import { object as record } from '@polyforge/contract';
 import { failure, utf8Prefix } from '@polyforge/kernel';
@@ -18,13 +18,6 @@ import type { Access } from './access/index.ts';
 import { storedAccess } from './permissions.ts';
 import { workflowAccess } from './workflow.ts';
 import { boundedText, toolTexts } from './tool-projection.ts';
-
-const appended = new RegExp(`^(?:${mentionMark}|${referenceMark})`, 'mu');
-
-export function firstWords(message: string): string {
-  const at = readLetter(message) ? -1 : message.search(appended);
-  return ((at < 0 ? '' : message.slice(0, at).trim()) || message.trim()).slice(0, 160);
-}
 
 export type Harness = CandidateHarness;
 export type Session = {
@@ -319,7 +312,15 @@ export class SessionStore {
 
   unused(session: Session): boolean {
     return session.firstMessage === undefined && !session.inFlight && session.contextUsage === undefined &&
-      session.usageStats === undefined && withFile(this.historyFile(session.id), fd => fd === undefined || completeLength(fd).size === 0);
+      session.usageStats === undefined && this.silent(session);
+  }
+
+  blank(session: Session): boolean {
+    return !session.kind && !session.dispatch && !session.title && session.firstMessage === undefined && this.silent(session);
+  }
+
+  private silent(session: Session): boolean {
+    return withFile(this.historyFile(session.id), fd => fd === undefined || completeLength(fd).size === 0);
   }
 
   remove(id: string): void {

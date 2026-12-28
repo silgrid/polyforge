@@ -121,7 +121,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       if (!connection?.projectsAt) return undefined;
       const isPublic = service.publicSessions();
       return [...service.store.sessions.values()].flatMap(session => {
-        if (session.kind || session.dispatch || session.archived || workspaceState(session.cwd) !== 'active') return [];
+        if (session.kind || session.dispatch || session.archived || service.store.blank(session) || workspaceState(session.cwd) !== 'active') return [];
         const projects = connection.projectsAt!(session.cwd);
         if (!projects.length) return [];
         const { name, auto } = calledBy(session), model = session.requested?.model;
@@ -184,7 +184,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     changed: ({ id, state }) => { bus.publish(topics.drafts, 'draft.changed', { id, state }); } });
   const directory = createDirectory(() => {
     const places = new Map<string, { workspace?: string; state: ReturnType<typeof workspaceState> }>();
-    const sessionRows = [...service.store.sessions.values()].map(session => {
+    const sessionRows = [...service.store.sessions.values()].filter(session => !service.store.blank(session)).map(session => {
       let place = places.get(session.cwd);
       if (!place) places.set(session.cwd, place = { workspace: options.workspaces?.of(session.cwd), state: workspaceState(session.cwd) });
       const { workspace, state } = place;

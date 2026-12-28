@@ -402,7 +402,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     setError('');
     try {
       const added = await prepareAttachments(files, file => uploadSessionFile(id, file));
-      updateComposer(current => ({ ...current, attachments: [...current.attachments, ...added] }));
+      updateComposer(current => current.attaching ? { ...current, attachments: [...current.attachments, ...added] } : current);
     } catch (failure) { setError(errorText(failure)); }
     finally {
       adding.current = false;

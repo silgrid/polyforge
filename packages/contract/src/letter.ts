@@ -1,3 +1,5 @@
+import { mentionMark, referenceMark } from './message-marks.ts';
+
 export type LetterSender = { own: boolean; owner?: string; name?: string; host?: string };
 export type LetterHead = { id: string; from: string; source?: string; sender?: LetterSender };
 
@@ -28,3 +30,13 @@ export function readLetter(input: string): LetterHead & { text: string } | undef
   const end = [replyLine(id), olderReplyLine(id)].find(line => text.endsWith(line));
   return { id, from, ...(source ? { source } : {}), ...(sender && { sender }), text: text.slice(0, text.length - (end?.length ?? 0)) };
 }
+
+const appended = new RegExp(`^(?:${mentionMark}|${referenceMark})`, 'mu');
+
+export function firstWords(message: string): string {
+  const at = readLetter(message) ? -1 : message.search(appended);
+  return ((at < 0 ? '' : message.slice(0, at).trim()) || message.trim()).slice(0, 160);
+}
+
+export const pictureName = '图片';
+export const namedBy = (message: string): string => firstWords(message) || pictureName;

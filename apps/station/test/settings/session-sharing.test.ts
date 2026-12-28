@@ -37,6 +37,7 @@ test('the switch tells AIHub at once, for the sessions that follow the host alon
   const { page, services } = await host.start();
   const { store } = services.sessions;
   const [follows, own, archived] = [0, 1, 2].map(() => store.create('pi', host.workspace).id) as [string, string, string];
+  for (const id of [follows, own, archived]) store.update(store.sessions.get(id)!, { firstMessage: '帮我看看' });
   store.stage('pi', host.workspace, undefined, undefined, 'step').publish();
   store.create('pi', host.workspace, undefined, { kind: 'workflow', workflow: { id: 'wf_0123456789abcdef' } });
   assert.equal((await page('PATCH', `/api/sessions/${own}`, { public: false })).body.public, undefined);
