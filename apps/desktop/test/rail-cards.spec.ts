@@ -48,20 +48,20 @@ test('the polyforge card holds the four pages, open at first; folded it stays fo
   await expect.poll(async () => (await savedState(page)).polyforgeFolded).toBe(false);
 });
 
-test('a card\'s items carry no arrow and start one indent in, under the card\'s name; 普通对话 is 对话 everywhere', async ({ page }) => {
+test('a card\'s items carry no arrow and start one 9px indent in from the card\'s arrow; 普通对话 is 对话 everywhere', async ({ page }) => {
   await signIn(page);
   const card = rail(page).getByRole('region', { name: 'polyforge', exact: true });
-  const cardName = card.getByRole('button', { name: 'polyforge', exact: true }).locator('span');
-  const spacesName = rail(page).getByRole('button', { name: '工作空间', exact: true }).locator('span');
+  const cardArrow = card.getByRole('button', { name: 'polyforge', exact: true }).locator('svg');
+  const spacesArrow = rail(page).getByRole('button', { name: '工作空间', exact: true }).locator('svg');
   for (const name of pages) {
     const item = card.getByRole('button', { name, exact: true });
     await expect(item.locator('svg')).toHaveCount(1);
-    expect(Math.abs(await left(item.locator('svg')) - await left(cardName)), name).toBeLessThanOrEqual(1);
+    expect(Math.abs(await left(item.locator('svg')) - await left(cardArrow) - 9), name).toBeLessThanOrEqual(1);
   }
   for (const path of ['/fixture/work', '/fixture/alpha']) {
     const row = rail(page).getByTitle(path, { exact: true });
     await expect(row.locator('svg')).toHaveCount(1);
-    expect(Math.abs(await left(row.locator('svg')) - await left(spacesName)), path).toBeLessThanOrEqual(1);
+    expect(Math.abs(await left(row.locator('svg')) - await left(spacesArrow) - 9), path).toBeLessThanOrEqual(1);
   }
   const alpha = rail(page).getByTitle('/fixture/alpha', { exact: true });
   await alpha.click();
@@ -108,6 +108,7 @@ test('folded, the strip\'s three cards open their flyouts on hover, focus or a p
   await card('对话').focus();
   const talks = flyout('对话');
   await expect(talks.getByRole('button', { name: '根目录闲聊 Pi', exact: true })).toBeVisible();
+  await expect(talks.locator('.shell-general-rows')).toHaveCSS('margin-inline-start', '12px');
   await expect(talks.getByRole('button', { name: '新建对话', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(talks).toHaveCount(0);
