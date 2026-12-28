@@ -1,4 +1,4 @@
-// carries: packages/ui/src/kit/client-state.ts, packages/ui/src/kit/session-filter.ts, packages/ui/src/kit/dashboard/model.ts
+// carries: packages/ui/src/kit/client-state.ts, packages/ui/src/kit/session-filter.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ClientStateStore, decodeClientState, defaultClientState, maxFileTabs, withFileTabs, withFileTree } from '@polyforge/ui/kit/state';

@@ -10,9 +10,9 @@ export type ProjectRole = 'viewer' | 'writer' | 'maintainer';
 export type ProjectsMe = { id: string; displayName: string; kind: 'human' | 'machine'; admin: boolean; projectScope?: string };
 /**
  * Why a Cell's projects (or a part of them) cannot be shown or changed: `unavailable` pf or AIHub failed, `inactive` a
- * Cell that is not serving, `stopped` the host's built-in AIHub is not running.
+ * Cell that is not serving.
  */
-export type ProjectsIssue = { reason: 'unavailable' | 'inactive' | 'stopped'; error: string; code?: string; detail?: string };
+export type ProjectsIssue = { reason: 'unavailable' | 'inactive'; error: string; code?: string; detail?: string };
 export type ProjectRow = {
   id: string; name: string; status: 'active' | 'deactivated'; description?: string;
   /** null: not a member (an admin sees every project). */

@@ -200,16 +200,6 @@ test('the page says it is reading, and a failed read says why under 「详情」
   await expect(section(page).getByRole('alert')).toHaveCount(0);
 });
 
-test('an outdated app or image: the host\'s reason shows and the settings are read only', async ({ page }) => {
-  await page.route('**/api/settings/subagents', route => route.fulfill({ json: {
-    issue: '当前主机版本不支持修改子代理设置，请先升级主机。', ...snapshot({ enabled: true, limit: 20, model: 'parent' }) } }));
-  await openHarness(page);
-  await expect(section(page).getByRole('note')).toHaveText('当前主机版本不支持修改子代理设置，请先升级主机。');
-  await expect(section(page).getByRole('switch', { name: '启用', exact: true })).toBeDisabled();
-  await expect(section(page).getByRole('combobox', { name: '模型', exact: true })).toBeDisabled();
-  await section(page).screenshot({ path: test.info().outputPath('pi-readonly.png') });
-});
-
 test('openSettings(\'models\', { harness, section: \'subagents\' }) shows that Harness\'s 子代理 tab; switching Harness keeps the tab and reads nothing again', async ({ page }) => {
   let gets = 0;
   await page.route('**/api/settings/subagents', route => {

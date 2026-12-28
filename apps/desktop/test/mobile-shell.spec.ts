@@ -1,4 +1,4 @@
-// carries: packages/ui/src/kit/mobile-shell.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css, packages/ui/src/session/session-view.css, packages/ui/src/memory/memory-view.css, packages/ui/src/memory/MemoryView.tsx, packages/ui/src/workitem/WorkItemsView.tsx, packages/ui/src/workitem/WorkDetails.tsx, packages/ui/src/kit/desktop-surfaces.css, packages/ui/src/execution/jobs-pane.css, apps/desktop/src/renderer/index.html, apps/desktop/src/renderer/main.tsx, apps/desktop/src/shared/client-app-bridge.ts, apps/brand/icon-small.svg, apps/desktop/src/renderer/WorkstationMenu.tsx, apps/desktop/src/renderer/app-hosts.ts, packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/WorkspaceShell.tsx, packages/ui/src/kit/session-place.ts, packages/ui/src/kit/ThemeMenu.tsx, packages/ui/src/workitem/WorkItemParts.tsx
+// carries: packages/ui/src/kit/mobile-shell.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css, packages/ui/src/session/session-view.css, packages/ui/src/memory/memory-view.css, packages/ui/src/memory/MemoryView.tsx, packages/ui/src/workitem/WorkItemsView.tsx, packages/ui/src/workitem/WorkDetails.tsx, packages/ui/src/kit/desktop-surfaces.css, packages/ui/src/execution/jobs-pane.css, apps/desktop/src/renderer/index.html, apps/desktop/src/renderer/main.tsx, apps/desktop/src/shared/client-app-bridge.ts, apps/brand/icon-small.svg, apps/desktop/src/renderer/WorkstationMenu.tsx, apps/desktop/src/renderer/app-hosts.ts, packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/WorkspaceShell.tsx, packages/ui/src/kit/session-place.ts, packages/ui/src/kit/ThemeMenu.tsx, packages/ui/src/kit/model-controls.tsx, packages/ui/src/workitem/WorkItemParts.tsx
 // The host page in the Android app: a fake window.polyforgeClient stands in for the app's bridge, and `pressBack`
 // presses its back button.
 import { expect, test } from '@playwright/test';
@@ -148,6 +148,20 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
   await expect(rail(page)).toBeVisible();
   expect(await pressBack(page)).toBe(false);
   await expect(rail(page)).toBeVisible();
+});
+
+test('one tap opens the model menu again after back closed it @phone-390-only', async ({ page }) => {
+  await signIn(page);
+  await navButton(page).click();
+  await rail(page).getByRole('button', { name: 'Pi 历史' }).click();
+  const model = page.getByRole('button', { name: '选择模型', exact: true });
+  const menu = page.locator('.session-option-menu');
+  await model.tap();
+  await expect(menu).toBeVisible();
+  expect(await pressBack(page)).toBe(true);
+  await expect(menu).toBeHidden();
+  await model.tap();
+  await expect(menu).toBeVisible();
 });
 
 // A phone has no title to unfold the pages with, so a computer's fold must not hide them, nor be written back.

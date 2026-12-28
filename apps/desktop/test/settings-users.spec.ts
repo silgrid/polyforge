@@ -77,7 +77,6 @@ test('a built-in AIHub whose key is its admin shows no 用户 tab', async ({ pag
   expect((await page.request.post('/__fixture/reset', { data: {
     settings: { cells: [{ id: 'default', name: 'default', state: 'serving', identity: 'builtin', server: 'http://localhost:8420/',
       limit: 0, effectiveLimit: 8, workspaces: [] }], canAddCells: true, canWriteCells: true },
-    aihub: { view: { state: 'running' } },
     projects: { cells: [{ profile: 'default', state: 'serving', server: 'http://localhost:8420', me: 'usr_root', builtin: true, projects: [] }] },
     workspaces: { cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1', builtin: 'unknown' }] },
   } })).ok()).toBe(true);

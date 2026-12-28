@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { DebugSessionRow, DebugSnapshot } from '@polyforge/contract';
 import {
-  copyJson, debugIssues, debugVerdict, emptyServerReading, hostNow, pollAnswered, pollCancelled, pollFailed,
+  copyJson, debugIssues, debugVerdict, emptyServerReading, freshness, hostNow, pollAnswered, pollCancelled, pollFailed,
   pollStarted, streamState,
 } from '../src/host/debug/debug-state.ts';
 import type { DebugInput, DebugIssue, DebugWiring, ServerReading } from '../src/host/debug/debug-state.ts';
@@ -164,6 +164,12 @@ test('requests stuck, the link down, the stream retrying or silent: each by its 
   assert.equal(issue(quiet({ page: page(value => { value.stream!.lastFrameAt = now - 3_999; }) }), 'stream-silent'), undefined);
   assert.equal(issue(quiet({ page: page(value => { value.stream = { ...value.stream!, id: null, openedAt: null, lastFrameAt: now - 25_000 }; }) }),
     'stream-silent'), undefined, 'a stream still connecting is not silent');
+});
+
+test('the bar since the last frame fills as the page opens the stream again, and warns with the silent stream', { timeout: 5_000 }, () => {
+  assert.deepEqual([0, 3_000, 3_999, 4_000, 6_000, 9_000].map(age => freshness(age, wiring)), [
+    { fill: 0, late: false }, { fill: 0.5, late: false }, { fill: 3_999 / 6_000, late: false },
+    { fill: 4_000 / 6_000, late: true }, { fill: 1, late: true }, { fill: 1, late: true }]);
 });
 
 test("the cross-checks judge only what the page had before the request left", { timeout: 5_000 }, () => {

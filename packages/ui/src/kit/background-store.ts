@@ -15,8 +15,7 @@ const listeners = new Set<() => void>();
 
 function publish(next: HostBackground) {
   state = next;
-  // A listener's failure never stops the others.
-  for (const listener of listeners) try { listener(); } catch { /* not told */ }
+  for (const listener of listeners) listener();
 }
 
 function withTask(sessions: ReadonlyMap<string, readonly BackgroundTask[]>, session: string, task: BackgroundTask) {

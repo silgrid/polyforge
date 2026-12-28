@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/settings/SettingsVersionPopover.tsx, apps/desktop/src/renderer/BrandVersion.tsx
+// carries: apps/desktop/src/renderer/settings/SettingsVersionPopover.tsx, apps/desktop/src/renderer/pages/SessionNavigation.tsx
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';

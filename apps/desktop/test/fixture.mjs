@@ -77,16 +77,9 @@ const projectText = {
 // pf trims a name and an address and refuses a blank one: such a list is shown read-only (reposBlock).
 const reposUnwritable = repos => repos.some(({ name, url }) => !name.trim() || !url.trim() || name !== name.trim() || url !== url.trim());
 
-// The host's built-in AIHub (packages/hub/src/host-aihub.ts): `reset({ aihub })` takes `{ view }`, its state (state,
-// pending?). `settings` (any reset) answers GET /api/settings; without it, a host with no AIHub yet.
-function createAihub(options) {
-  const view = options && { state: 'disabled', ...structuredClone(options.view ?? {}) };
-  return { running: () => view?.state === 'running' && !view.pending, view: () => view };
-}
-
 // `created(profile, name)`: a project created in the built-in AIHub's Cell, so that the workspace routes (another fake of
 // the same pf) can read and bind it as pf would.
-function createProjectsHub(options = {}, aihub, created) {
+function createProjectsHub(options = {}, created) {
   const users = structuredClone(options.users ?? projectUsers);
   const cells = structuredClone(options.cells ?? projectCells).map(cell => ({ ...cell, projects: (cell.projects ?? []).map(project => ({
     id: `prj_${project.name}`, description: '', status: 'active', repos: [], max_running: 8, settings: {}, settings_rev: 0, ...project,
@@ -115,14 +108,9 @@ function createProjectsHub(options = {}, aihub, created) {
   const refuse = (response, status, error, extra = {}) => send(response, { error, ...extra, ok: false, outcome: 'refused' }, status);
 
   function list() {
-    // While the built-in AIHub is not running pf is not asked (projects.ts).
     const ordered = [...cells].sort((a, b) => Number(Boolean(b.builtin)) - Number(Boolean(a.builtin)));
     return { cells: ordered.map(cell => {
       const base = { profile: cell.profile, state: cell.state, ...(cell.server ? { server: cell.server } : {}), ...(cell.builtin ? { builtin: true } : {}) };
-      if (cell.builtin && !aihub?.running()) {
-        const down = aihub?.view()?.state === 'starting' || aihub?.view()?.pending ? '内置 AIHub 正在启动，就绪后可管理项目。' : '内置 AIHub 已停止，启动后可管理项目。';
-        return { ...base, canCreate: false, createBlock: down, issue: { reason: 'stopped', error: down } };
-      }
       if (cell.state !== 'serving' && cell.state !== 'degraded') {
         return { ...base, canCreate: false, createBlock: projectText.inactive, issue: { reason: 'inactive', error: projectText.inactive } };
       }
@@ -358,7 +346,7 @@ export async function webBuild() {
 export function createFixture({ tls, assets, buildWeb } = {}) {
   const makeServer = tls ? listener => httpsServer(tls, listener) : httpServer;
   let projectsHub; // 设置 → 项目 (createProjectsHub)
-  let aihub, settingsRead; // the built-in AIHub (createAihub, when a test gives it) and GET /api/settings
+  let settingsRead; // GET /api/settings: `settings` of any reset, else a host with no AIHub yet
   let rows, streams, calls, next, reject, eventFailures, offline, outageRejected, losePrompt, loseAnswer, startFails, lagEcho;
   let butler, job, jobMode, harnesses, harnessRegistry, clientState, spaces, deleteRefusals, background, detachable;
   // 调试 (GET /api/workstation/debug): `reset({ debug })` takes `{ absent: true }` (404), `{ dropSelf: true }`
@@ -424,8 +412,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     }
     spaces = fixtureWorkspaces({ ...(options.protected !== undefined && { protected: options.protected }), ...(options.home !== undefined && { home: options.home }), ...(options.platform !== undefined && { platform: options.platform }), ...(options.files !== undefined && { files: options.files }), ...options.workspaces });
     settingsRead = structuredClone(options.settings ?? { cells: [] });
-    aihub = createAihub(options.aihub);
-    projectsHub = createProjectsHub(options.projects, aihub, (profile, name) => {
+    projectsHub = createProjectsHub(options.projects, (profile, name) => {
       spaces.known.add(name);
       if (Array.isArray(spaces.candidates[profile])) spaces.candidates[profile].push({ name });
     });

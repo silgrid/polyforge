@@ -107,7 +107,8 @@ function Picker({ kind, name, caption, title, heading, rows, selected, disabled,
   return <div className="session-option-anchor" ref={root}>
     <button {...triggerProps} className="session-chip" data-picker={kind} aria-label={name} aria-haspopup="listbox" disabled={disabled}
       title={title}><span>{caption}</span></button>
-    {open && <div ref={popup} popover="manual" className="session-option-menu" onKeyDown={event => roveFocus(event, items())}>
+    {open && <div ref={popup} popover="manual" className="session-option-menu" onKeyDown={event => roveFocus(event, items())}
+      onToggle={event => { if (event.newState === 'closed') setOpen(false); }}>
       <div className="session-option-heading" id={`${id}-title`}>{heading}</div>
       <div id={id} role="listbox" aria-labelledby={`${id}-title`} tabIndex={-1}>
         {rows.map(row => <button type="button" role="option" aria-selected={row.key === selected} key={row.key}

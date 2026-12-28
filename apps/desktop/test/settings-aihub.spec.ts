@@ -6,9 +6,6 @@ import { outage } from './page-requests.ts';
 import { aihubRows, goToSettings, projectEntry, settingsPage, settingsTab, settingsTabs } from './settings-nav.ts';
 import { scopeChoices } from './scope-picker.ts';
 
-// The fixture answers GET /api/settings, and the built-in AIHub's state in the workspace index and the projects read,
-// as the station does (test/fixture.mjs createAihub).
-
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const detail = (page: Page) => settingsPage(page);
 /** A row's value on the details (SettingRow), by its label. */
@@ -22,7 +19,6 @@ const cell = (id: string, extra: Record<string, unknown> = {}) => ({ id, name: i
 const placeholder = cell('default', { state: 'degraded', identity: 'placeholder', server: 'http://localhost:8420/' });
 const builtinCell = (state = 'serving') => cell('default', { state, identity: 'builtin', server: 'http://localhost:8420/' });
 const publicCell = cell('public', { server: 'https://hub.example.test/' });
-const running = { state: 'running' };
 
 async function open(page: Page, options: Record<string, unknown>, which: 'AIHub' | '项目' | '工作空间' = 'AIHub') {
   expect((await page.request.post('/__fixture/reset', { data: options })).ok()).toBe(true);
@@ -111,7 +107,7 @@ test('no AIHub at all: the empty state opens the add form; the placeholder is ne
 });
 
 test('running: the built-in AIHub is first with its details; no token or remove, its limits stay editable', async ({ page }, testInfo) => {
-  await open(page, { settings: { cells: [builtinCell(), publicCell], canAddCells: true, canWriteCells: true }, aihub: { view: running } });
+  await open(page, { settings: { cells: [builtinCell(), publicCell], canAddCells: true, canWriteCells: true } });
   const rows = aihubRows(page);
   await expect(rows).toHaveCount(2);
   await expect(rows.first()).toContainText('内置 AIHub');
@@ -170,7 +166,7 @@ for (const [name, extra, value] of [
 ] as const) {
   test(`an AIHub's trouble shows on its page: ${name}`, async ({ page }) => {
     await open(page, { settings: { cells: [builtinCell(), cell('team', { server: 'https://team.example.test/', ...extra })], canAddCells: true,
-      canWriteCells: true }, aihub: { view: running } });
+      canWriteCells: true } });
     await aihubRows(page).filter({ hasText: 'team' }).click();
     const trouble = detail(page).locator('.pf-aihub-trouble');
     for (const name of ['连接', '高级', '项目']) {
@@ -187,25 +183,9 @@ test('a default Cell pointed at another AIHub is listed as it was, with no built
   await shoot(page, testInfo, 'foreign');
 });
 
-test('项目: the built-in AIHub\'s group comes first; stopped, it says so and offers no 「新建项目」', async ({ page }, testInfo) => {
-  const users = [{ id: 'usr_owner', name: '张三', type: 'human', admin: true }, { id: 'usr_me', name: '张三', type: 'human' }];
-  await open(page, { settings: { cells: [builtinCell('degraded'), publicCell], canAddCells: true, canWriteCells: true },
-    aihub: { view: { state: 'stopped' } }, projects: { users, cells: [
-    { profile: 'public', state: 'serving', server: 'https://hub.example.test', me: 'usr_me',
-      projects: [{ name: 'polyforge', members: [['usr_me', 'maintainer']] }] },
-    { profile: 'default', state: 'degraded', server: 'http://localhost:8420', me: 'usr_owner', builtin: true, projects: [] },
-  ] } }, '项目');
-  await expect(aihubRows(page).first()).toContainText('内置 AIHub');
-  await expect(aihubRows(page).first()).toHaveAttribute('aria-current', 'page');
-  const builtin = detail(page);
-  await expect(builtin).toContainText('内置 AIHub 已停止，启动后可管理项目。');
-  await expect(builtin.getByRole('button', { name: '新建项目' })).toHaveCount(0);
-  await settings(page).screenshot({ path: testInfo.outputPath('aihub-projects-stopped.png') });
-});
-
 // A project of the built-in AIHub reads 「内置 AIHub·项目」; any other Cell's keeps its Cell's reading.
 test('the built-in AIHub reads 「内置 AIHub」 wherever its projects are named: the data views\' scope', async ({ page }) => {
-  await open(page, { aihub: { view: running }, workspaces: {
+  await open(page, { workspaces: {
     cells: [{ profile: 'default', state: 'serving', configHash: 'sha-d', builtin: 'unknown' }, { profile: 'public', state: 'serving', configHash: 'sha-p' }],
     candidates: { default: [{ name: 'notes' }], public: [{ name: 'web' }] },
     list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['notes'] }, { profile: 'public', projects: ['web'] }] }],
@@ -220,7 +200,7 @@ test('the built-in AIHub reads 「内置 AIHub」 wherever its projects are name
 test('a team AIHub\'s 高级: 配置文件 a row, and 移除 behind a confirm that keeps its refusal', async ({ page }, testInfo) => {
   await open(page, { settings: { cells: [builtinCell(), cell('public', { server: 'https://hub.example.test/',
     configPath: '/home/pf/.config/polyforge/config.toml', workspaces: ['/fixture/work'] })], canAddCells: true, canWriteCells: true },
-  aihub: { view: running }, workspaces: { cells: [{ profile: 'public', state: 'serving', configHash: 'sha-p' }],
+  workspaces: { cells: [{ profile: 'public', state: 'serving', configHash: 'sha-p' }],
     list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'public', projects: ['web'] }] }] } });
   await aihubRows(page).filter({ hasText: 'public' }).click();
   await expect(detail(page).getByRole('heading', { name: /^public/ })).toContainText('运行中');

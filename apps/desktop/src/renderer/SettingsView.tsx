@@ -13,8 +13,6 @@ import { ConfirmDialog, EmptyState } from '@polyforge/ui/kit/components';
 import { useResolvedTheme } from '@polyforge/ui/kit/theme';
 import './settings-view.css';
 
-export { useWorkstationSettings } from '@polyforge/ui/settings/read';
-
 /** The dialog opens again at a new key. */
 const placeKey = (place?: SettingsPlace) => place ? JSON.stringify(place) : '';
 const pageLabel = (label: string) => /^[A-Za-z]/.test(label) ? `${label} 设置` : `${label}设置`;

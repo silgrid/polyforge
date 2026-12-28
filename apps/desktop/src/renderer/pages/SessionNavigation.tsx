@@ -1,7 +1,6 @@
 import { useContext, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import type { Session } from '@polyforge/contract';
-import { BrandVersion } from '../BrandVersion.tsx';
 import { prepareRefresh, reloadAnyway } from '../refresh-check.ts';
 import { SettingsVersionPopover } from '../settings/SettingsVersionPopover.tsx';
 import { PortsButton, PortsPopover } from '@polyforge/ui/files/shell';
@@ -106,7 +105,7 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
             title: railTitle(workstationSettings.bundleVersion ? `Polyforge ${workstationSettings.bundleVersion}` : 'Polyforge'),
             children: <><img className="shell-brand-mark" src={brandMark} alt="" draggable={false} />
               <div className="shell-brand-text">Polyforge{workstationSettings.bundleVersion &&
-                <BrandVersion installed={workstationSettings.bundleVersion} />}</div></> }} />
+                <small className="shell-brand-version">{workstationSettings.bundleVersion}</small>}</div></> }} />
         : <><img className="shell-brand-mark" src={brandMark} alt="" draggable={false} /><div>Polyforge</div></>}
         {/* The whole page: a phone has no other way to it. */}
         {phone && <button type="button" className="shell-button shell-icon-button shell-brand-refresh" aria-label="刷新页面" title="刷新页面"
