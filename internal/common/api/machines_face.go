@@ -58,6 +58,8 @@ type MachineQuery struct {
 	Kind         string `json:"kind"`
 	WorkItem     string `json:"work_item"`
 	ArtifactPath string `json:"artifact_path,omitempty"`
+	QuestionID   string `json:"question_id,omitempty"`
+	Answer       string `json:"answer,omitempty"`
 }
 
 type MachineInbox struct {

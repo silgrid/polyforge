@@ -1,6 +1,6 @@
 import type { butlerPf } from '@polyforge/execution';
 import { createBus, topics } from '@polyforge/events';
-import { Slots, returnedToDraft, ticketMail, type Connected, type FormalCell } from '@polyforge/execution';
+import { Slots, answerQuestion, returnedToDraft, ticketMail, type Connected, type FormalCell } from '@polyforge/execution';
 import { butlerAddress, createDirectory, createMailbox, type Message, type Project } from '@polyforge/messaging';
 import { createDrafts, createPostOffice } from '@polyforge/messaging/host';
 import { sessions, useRefusal, type Harness, type Session, type SessionOptions, type Sessions, type TurnLimits } from '@polyforge/session/host';
@@ -220,6 +220,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     bus, sessions: service, slots, mailbox, directory, office, drafts, sessionNamed, hub, hubs, sources, reconcile, log,
     bindExecutionCell(profile: string, cell: FormalCell) { formalCells.set(profile, cell); },
     unbindExecutionCell(profile: string) { formalCells.delete(profile); },
+    answerQuestion(profile: string, id: string, text: string): Promise<unknown> { return answerQuestion(this, profile, id, text); },
     async replyOwnerAnswer({ scope, mail, text }: { scope: Project; mail: Message; text: string }) {
       if (typeof text !== 'string' || !text.trim() || text.includes('\0')) throw new PfError('CORE-400', 'Invalid message text.');
       const id = `reply:${mail.id}`;

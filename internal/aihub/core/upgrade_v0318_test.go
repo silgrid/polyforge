@@ -291,6 +291,7 @@ func TestV0318GoExecutorAndTheOldHistory(t *testing.T) {
 	if got := v0318Rows(t, env.DB.DB); got != before {
 		t.Fatalf("rows after the Go executor:\n%s\nwant\n%s", got, before)
 	}
+	applyUpgradesAfter(t, env.DB.DB, sqlVer0318)
 	list, err := env.Messages.ListConversations("u-bob", false)
 	if err != nil || len(list) != 2 || list[1].ID != "conv_g" || list[1].Name != "team" || list[1].Unread != 1 || list[1].LastSeq != 5 {
 		t.Fatalf("bob's upgraded list: %+v %v", list, err)

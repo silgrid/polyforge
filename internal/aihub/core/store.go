@@ -107,7 +107,49 @@ CREATE TABLE IF NOT EXISTS conversation_members (
   delivered_seq   INTEGER NOT NULL DEFAULT 0,
   read_seq        INTEGER NOT NULL DEFAULT 0,
   joined_at       TEXT NOT NULL,
+  -- the newest message this member's Slack was told of, and whether they
+  -- turned Slack off for this conversation
+  slack_seq       INTEGER NOT NULL DEFAULT 0,
+  slack_off       INTEGER NOT NULL DEFAULT 0 CHECK (slack_off IN (0,1)),
   PRIMARY KEY (conversation_id, user_id)
+);
+
+-- Who bound which Slack account: dm is the private chat with the app, ''
+-- until its first message, and event_id the newest wi_events row the person
+-- was told of. Unbinding deletes the row, and everything Slack holds of the
+-- person with it.
+CREATE TABLE IF NOT EXISTS slack_users (
+  user_id  TEXT PRIMARY KEY REFERENCES users(id),
+  slack_id TEXT NOT NULL UNIQUE,
+  dm       TEXT NOT NULL DEFAULT '',
+  event_id INTEGER NOT NULL
+);
+-- Which conversation a private Slack message (ts) told of; two people's ts
+-- may be equal.
+CREATE TABLE IF NOT EXISTS slack_posts (
+  user_id         TEXT NOT NULL REFERENCES slack_users(user_id) ON DELETE CASCADE,
+  ts              TEXT NOT NULL,
+  conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  PRIMARY KEY (user_id, ts)
+);
+-- The questions stopped work items wait on, as their machine last reported
+-- them; ts is the private message, '' until sent. notice: only say that it
+-- waits; gone: the machine no longer reports it, the message is still to be
+-- closed. Neither the machine nor the work item is a foreign key: the row
+-- goes with the report.
+CREATE TABLE IF NOT EXISTS slack_questions (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id      TEXT NOT NULL REFERENCES slack_users(user_id) ON DELETE CASCADE,
+  machine_id   TEXT NOT NULL,
+  question_id  TEXT NOT NULL,
+  work_item_id TEXT NOT NULL,
+  text         TEXT NOT NULL,
+  options      TEXT NOT NULL DEFAULT '[]',
+  ts           TEXT NOT NULL DEFAULT '',
+  answer       TEXT NOT NULL DEFAULT '',
+  state        TEXT NOT NULL DEFAULT 'waiting'
+               CHECK (state IN ('waiting','answered','refused','notice','gone')),
+  UNIQUE (machine_id, question_id)
 );
 
 CREATE TABLE IF NOT EXISTS messages (

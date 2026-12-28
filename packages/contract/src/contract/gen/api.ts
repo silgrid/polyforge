@@ -3,8 +3,8 @@
 
 import { go, type GoType } from '../gotype.ts';
 
-/** The 108 types of conformance/schema/api/, in Go field order. */
-export const TYPE_COUNT = 108;
+/** The 113 types of conformance/schema/api/, in Go field order. */
+export const TYPE_COUNT = 113;
 
 /** api.APIKeyCreateRequest (conformance/schema/api/APIKeyCreateRequest.schema.json) */
 export interface APIKeyCreateRequest {
@@ -435,6 +435,7 @@ export interface Conversation {
   created_at: string; // CreatedAt string
   last_seq: number; // LastSeq int64
   unread?: number; // Unread int
+  slack?: string; // Slack string
 }
 export const Conversation: GoType<Conversation> = go.struct("api.Conversation", () => [
   go.field("id", go.string),
@@ -446,6 +447,7 @@ export const Conversation: GoType<Conversation> = go.struct("api.Conversation", 
   go.field("created_at", go.string),
   go.field("last_seq", go.int),
   go.field("unread", go.int, 'omitempty'),
+  go.field("slack", go.string, 'omitempty'),
 ]);
 
 /** api.ConversationsAnswer (conformance/schema/api/ConversationsAnswer.schema.json) */
@@ -690,6 +692,14 @@ export const ForceEndSessionRequest: GoType<ForceEndSessionRequest> = go.struct(
   go.field("holder_offline", go.ptr(HolderOffline), 'omitempty'),
 ]);
 
+/** api.GroupSlack (conformance/schema/api/GroupSlack.schema.json) */
+export interface GroupSlack {
+  on: boolean; // On bool
+}
+export const GroupSlack: GoType<GroupSlack> = go.struct("api.GroupSlack", () => [
+  go.field("on", go.bool),
+]);
+
 /** api.HolderInfo (conformance/schema/api/HolderInfo.schema.json) */
 export interface HolderInfo {
   machine_id: string; // MachineID string
@@ -864,6 +874,7 @@ export interface MachineHeartbeat {
   force?: boolean; // Force bool
   capability?: CapabilityCard | null; // Capability *api.CapabilityCard
   live?: MachineLive | null; // Live *api.MachineLive
+  questions: MachineQuestion[] | null; // Questions []api.MachineQuestion
 }
 export const MachineHeartbeat: GoType<MachineHeartbeat> = go.struct("api.MachineHeartbeat", () => [
   go.field("machine_id", go.string),
@@ -876,6 +887,7 @@ export const MachineHeartbeat: GoType<MachineHeartbeat> = go.struct("api.Machine
   go.field("force", go.bool, 'omitempty'),
   go.field("capability", go.ptr(CapabilityCard), 'omitempty'),
   go.field("live", go.ptr(MachineLive), 'omitempty'),
+  go.field("questions", go.slice(MachineQuestion)),
 ]);
 
 /** api.MachineHeartbeatResult (conformance/schema/api/MachineHeartbeatResult.schema.json) */
@@ -984,12 +996,30 @@ export interface MachineQuery {
   kind: string; // Kind string
   work_item: string; // WorkItem string
   artifact_path?: string; // ArtifactPath string
+  question_id?: string; // QuestionID string
+  answer?: string; // Answer string
 }
 export const MachineQuery: GoType<MachineQuery> = go.struct("api.MachineQuery", () => [
   go.field("id", go.string),
   go.field("kind", go.string),
   go.field("work_item", go.string),
   go.field("artifact_path", go.string, 'omitempty'),
+  go.field("question_id", go.string, 'omitempty'),
+  go.field("answer", go.string, 'omitempty'),
+]);
+
+/** api.MachineQuestion (conformance/schema/api/MachineQuestion.schema.json) */
+export interface MachineQuestion {
+  id: string; // ID string
+  work_item: string; // WorkItem string
+  text: string; // Text string
+  options?: string[] | null; // Options []string
+}
+export const MachineQuestion: GoType<MachineQuestion> = go.struct("api.MachineQuestion", () => [
+  go.field("id", go.string),
+  go.field("work_item", go.string),
+  go.field("text", go.string),
+  go.field("options", go.slice(go.string), 'omitempty'),
 ]);
 
 /** api.MachineStatus (conformance/schema/api/MachineStatus.schema.json) */
@@ -1602,6 +1632,40 @@ export const SessionVerifyResponse: GoType<SessionVerifyResponse> = go.struct("a
   go.field("status", go.string),
   go.field("current_fingerprint", go.string, 'omitempty'),
   go.field("clean_pause", go.bool),
+]);
+
+/** api.SlackCode (conformance/schema/api/SlackCode.schema.json) */
+export interface SlackCode {
+  code: string; // Code string
+}
+export const SlackCode: GoType<SlackCode> = go.struct("api.SlackCode", () => [
+  go.field("code", go.string),
+]);
+
+/** api.SlackStatus (conformance/schema/api/SlackStatus.schema.json) */
+export interface SlackStatus {
+  connected: boolean; // Connected bool
+  workspace?: string; // Workspace string
+  online: boolean; // Online bool
+  reason?: string; // Reason string
+  bound: boolean; // Bound bool
+}
+export const SlackStatus: GoType<SlackStatus> = go.struct("api.SlackStatus", () => [
+  go.field("connected", go.bool),
+  go.field("workspace", go.string, 'omitempty'),
+  go.field("online", go.bool),
+  go.field("reason", go.string, 'omitempty'),
+  go.field("bound", go.bool),
+]);
+
+/** api.SlackTokens (conformance/schema/api/SlackTokens.schema.json) */
+export interface SlackTokens {
+  bot_token: string; // BotToken string
+  app_token: string; // AppToken string
+}
+export const SlackTokens: GoType<SlackTokens> = go.struct("api.SlackTokens", () => [
+  go.field("bot_token", go.string),
+  go.field("app_token", go.string),
 ]);
 
 /** api.TransitionRequest (conformance/schema/api/TransitionRequest.schema.json) */

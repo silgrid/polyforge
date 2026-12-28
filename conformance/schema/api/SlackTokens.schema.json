@@ -1,0 +1,18 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/SlackTokens.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "app_token": {
+      "type": "string"
+    },
+    "bot_token": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "app_token",
+    "bot_token"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.SlackTokens",
+  "type": "object"
+}

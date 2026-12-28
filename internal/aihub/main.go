@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"time"
 
@@ -201,13 +202,11 @@ func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 	srv.ReplayDeletedRepos()
 
-	sweepCtx, stopSweep := context.WithCancel(context.Background())
-	defer stopSweep()
-	swept := make(chan struct{})
-	go func() {
-		defer close(swept)
-		srv.SweepMail(sweepCtx)
-	}()
+	tasksCtx, stopTasks := context.WithCancel(context.Background())
+	defer stopTasks()
+	var tasks sync.WaitGroup
+	tasks.Go(func() { srv.SweepMail(tasksCtx) })
+	tasks.Go(func() { srv.RunSlack(tasksCtx) })
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
@@ -227,8 +226,8 @@ func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	drainErr := <-shutdown
 	jan.Stop()
-	stopSweep()
-	<-swept
+	stopTasks()
+	tasks.Wait()
 	closeErr := db.Close()
 	if builtIn {
 		if err := endBuiltInRun(fl.dataDir, drainErr, closeErr); err != nil {

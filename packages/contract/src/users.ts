@@ -7,7 +7,12 @@ export type UserWrite =
   | ({ action: 'create' } & UserCreate)
   | { action: 'key'; profile: string; user: string }
   | { action: 'revoke'; profile: string; id: string }
-  | { action: 'primary'; profile: string; machine: string };
+  | { action: 'primary'; profile: string; machine: string }
+  | { action: 'slack-connect'; profile: string; botToken: string; appToken: string }
+  | { action: 'slack-disconnect'; profile: string } | { action: 'slack-code'; profile: string } | { action: 'slack-unbind'; profile: string };
+
+/** `connected`: this AIHub has a Slack app; `online`: it is reached now, else `reason` says why once known; `bound`: the reader's own account is. */
+export type SlackState = { connected: boolean; workspace?: string; online: boolean; reason?: string; bound: boolean };
 
 export type UsersCell = {
   profile: string; builtin?: true; server?: string;

@@ -145,7 +145,10 @@ test('switching 连接 and 用户 keeps the AIHub picked', async ({ page }) => {
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, '连接');
   const lists: string[] = [];
-  page.on('request', request => { if (new URL(request.url()).pathname === '/api/settings/users/list') lists.push(request.url()); });
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname === '/api/settings/users/list' && url.searchParams.get('view') !== 'slack') lists.push(request.url());
+  });
   await aihubRow(page, 'team').click();
   await expect(settingsTab(page, '连接')).toHaveAttribute('aria-selected', 'true');
   await expect(settingsPage(page).getByRole('textbox', { name: '地址', exact: true })).toBeVisible();

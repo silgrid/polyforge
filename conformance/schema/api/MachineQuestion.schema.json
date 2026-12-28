@@ -1,0 +1,31 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/MachineQuestion.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "options": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "text": {
+      "type": "string"
+    },
+    "work_item": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "text",
+    "work_item"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.MachineQuestion",
+  "type": "object"
+}

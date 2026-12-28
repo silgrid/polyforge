@@ -34,6 +34,7 @@ type Server struct {
 	Alerts       *core.AlertManager
 	Followups    *core.FollowupManager
 	RunSummaries *core.RunSummaryManager
+	Slack        *core.SlackManager
 
 	StaleAfter time.Duration
 
@@ -42,6 +43,7 @@ type Server struct {
 	replay  *machinesign.ReplayCache
 	mail    *mailWakes
 	live    *liveTable
+	slack   *slackLink
 
 	mux *http.ServeMux
 }
@@ -61,11 +63,13 @@ func New(db *core.DB, dataDir string, gitMgr *git.Manager) *Server {
 		Alerts:       core.NewAlertManager(db),
 		Followups:    core.NewFollowupManager(db),
 		RunSummaries: core.NewRunSummaryManager(db),
+		Slack:        core.NewSlackManager(db),
 		pending:      newQueryRegistry(),
 		relay:        newRelayBudget(relayHolderQuota, relayMemberQuota, relayWindow),
 		replay:       machinesign.NewReplayCache(),
 		mail:         newMailWakes(inboxMailQuota, machinesign.ReplayTTL),
 		live:         newLiveTable(),
+		slack:        newSlackLink(),
 	}
 	s.WIs.SetLeases(s.Leases)
 	s.Messages.DataDir = dataDir
@@ -136,7 +140,9 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/v1/conversations/{id}/members", s.auth(s.hAddGroupMembers))
 	m.HandleFunc("DELETE /api/v1/conversations/{id}/members/{user}", s.auth(s.hRemoveGroupMember))
 	m.HandleFunc("POST /api/v1/conversations/{id}/leave", s.auth(s.hLeaveGroup))
+	m.HandleFunc("PUT /api/v1/conversations/{id}/slack", s.auth(s.hGroupSlack))
 	s.agentMailRoutes(m)
+	s.slackRoutes(m)
 	m.HandleFunc("GET /api/v1/alerts", s.auth(s.hListAlerts))
 	m.HandleFunc("POST /api/v1/alerts", s.authAdmin(s.hOpenAlert))
 	m.HandleFunc("POST /api/v1/alerts/{id}/clear", s.authAdmin(s.hClearAlert))
@@ -1155,6 +1161,11 @@ func (s *Server) hHeartbeat(w http.ResponseWriter, r *http.Request, idn *identit
 	}
 	if req.Live != nil {
 		s.live.put(req.MachineID, res.OperatorID, liveAsOf, *req.Live, s.machinesStaleAfter())
+	}
+	if req.Questions != nil {
+		if err := s.noteSlackQuestions(req.MachineID, res.OperatorID, req.Questions); err != nil {
+			return err
+		}
 	}
 	res.TelemetryVersion = api.TelemetryVersion
 	return reply(w, http.StatusOK, res)

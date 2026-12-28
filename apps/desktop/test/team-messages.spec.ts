@@ -35,7 +35,7 @@ const multiline = '你看一下「消息」放进统一侧栏后，手机上能�
 const contacts = [{ id: 'target-zhou', name: '周遥' }, { id: 'target-chen', name: '陈嘉' }, { id: 'target-he', name: '何澄' }];
 type Preview = { text: string; createdAt: string; mine: boolean };
 type Conversation = { id: string; kind: 'direct' | 'group'; peer?: string; name: string; unread: number; last?: Preview;
-  members?: string[]; memberNames?: Record<string, string>; createdBy?: string };
+  members?: string[]; memberNames?: Record<string, string>; createdBy?: string; slack?: 'on' | 'off' };
 const conversations: Conversation[] = [
   { id: zhouId, kind: 'direct', peer: contacts[0].id, name: contacts[0].name, unread: 2, last: { text: '收到，谢谢。', createdAt: at('09:42'), mine: true } },
   { id: 'team-chen', kind: 'direct', peer: contacts[1].id, name: contacts[1].name, unread: 0,
@@ -56,7 +56,7 @@ let origin: string;
 let index: typeof conversations;
 let threads: typeof histories;
 let calls: { method?: string; path: string; search: string; cookie: boolean; auth?: string; input?: unknown }[];
-let groupMode: 'ok' | 'delete-fails-once' | 'refuses-removal';
+let groupMode: 'ok' | 'delete-fails-once' | 'refuses-removal' | 'refuses-slack';
 let mode: 'success' | 'unknown' | 'lost' | 'rejected';
 let unavailable: string | undefined;
 let failDetail: string | undefined;
@@ -164,7 +164,7 @@ const fixture = tlsFixture(async (request, response, { url: { pathname: path, se
   const image = path.startsWith(`${imagesEndpoint}/`);
   if (!local && !image && path !== endpoint && !path.startsWith(`${endpoint}/`) && !groups) return false;
   const method = request.method;
-  let input: { to?: unknown; conversation?: unknown; text?: string; reply_to?: unknown; seq?: unknown; name?: string; members?: string[]; draft?: string; images?: { mime: string; data: string }[] } | undefined;
+  let input: { to?: unknown; conversation?: unknown; text?: string; reply_to?: unknown; seq?: unknown; name?: string; members?: string[]; draft?: string; images?: { mime: string; data: string }[]; on?: boolean } | undefined;
   if (method === 'POST') {
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk);
@@ -249,6 +249,11 @@ const fixture = tlsFixture(async (request, response, { url: { pathname: path, se
     if (part === 'leave') {
       index = index.filter(item => item !== group);
       return json(response, { left: true });
+    }
+    if (part === 'slack') {
+      if (groupMode === 'refuses-slack') return json(response, { error: 'AIHub 暂时连不上。' }, 503);
+      group.slack = input!.on ? 'on' : 'off';
+      return json(response, { ok: true });
     }
     if (part === 'members') {
       if (group.createdBy !== owner) return json(response, { error: '只有群的创建者可以给群聊加人。' }, 403);
@@ -1230,6 +1235,40 @@ test('group members: a refused removal says why, and the list stays', async ({ p
   await expect(members(page).getByRole('alert')).toHaveText('他已经不在这个群里。');
   await expect(members(page).getByRole('region', { name: '群成员' }).getByRole('listitem')).toHaveCount(3);
 });
+
+const slackSwitch = (page: Page) => members(page).getByRole('switch', { name: '有新消息时在 Slack 提醒我', exact: true });
+
+test('group members: without a bound Slack account there is no Slack switch', async ({ page }) => {
+  await openMembers(page);
+  await expect(members(page).getByRole('listitem')).toHaveCount(3);
+  await expect(members(page).getByRole('switch')).toHaveCount(0);
+  await expect(members(page).getByText('Slack')).toHaveCount(0);
+});
+
+for (const [name, viewport] of [['computer', { width: 1440, height: 900 }], ['phone', { width: 390, height: 844 }]] as const) {
+  test.describe(`Slack switch on a ${name}`, () => {
+    test.use({ viewport, ...(name === 'phone' && { isMobile: true, hasTouch: true }) });
+    test('whoever bound Slack turns the reminders of a group off and on', async ({ page }, testInfo) => {
+      index.find(row => row.id === 'team-review')!.slack = 'on';
+      await openMembers(page);
+      await expect(slackSwitch(page)).toBeChecked();
+      if (name === 'phone') await expectFinger(slackSwitch(page).locator('..'), { box: 44 });
+      await page.screenshot({ path: testInfo.outputPath(`group-members-slack-${name}.png`) });
+      await slackSwitch(page).click();
+      await expect(slackSwitch(page)).not.toBeChecked();
+      await members(page).getByRole('button', { name: '关闭', exact: true }).click();
+      await thread(page).getByRole('button', { name: '成员', exact: true }).click();
+      await expect(slackSwitch(page)).not.toBeChecked();
+      await slackSwitch(page).click();
+      await expect(slackSwitch(page)).toBeChecked();
+      groupMode = 'refuses-slack';
+      await slackSwitch(page).click();
+      await expect(members(page).getByRole('alert')).toHaveText('AIHub 暂时连不上。');
+      await expect(slackSwitch(page)).toBeChecked();
+      expect(groupCalls()).toEqual([false, true, false].map(on => ['POST', `${groupsEndpoint}/team-review/slack`, { on }]));
+    });
+  });
+}
 
 async function changed(page: Page, change: () => void) {
   change();

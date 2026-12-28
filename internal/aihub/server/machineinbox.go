@@ -133,6 +133,8 @@ type pendingQuery struct {
 	Kind         string
 	WorkItem     string
 	ArtifactPath string
+	QuestionID   string
+	Answer       string
 	Holder       string
 	Deadline     time.Time
 	Delivered    bool
@@ -215,7 +217,7 @@ func (q *queryRegistry) take(machineID string) []api.MachineQuery {
 			continue
 		}
 		p.Delivered = true
-		out = append(out, api.MachineQuery{ID: p.ID, Kind: p.Kind, WorkItem: p.WorkItem, ArtifactPath: p.ArtifactPath})
+		out = append(out, api.MachineQuery{ID: p.ID, Kind: p.Kind, WorkItem: p.WorkItem, ArtifactPath: p.ArtifactPath, QuestionID: p.QuestionID, Answer: p.Answer})
 	}
 	q.mu.Unlock()
 	for _, p := range expired {
@@ -328,19 +330,16 @@ func waitQueryResult(p *pendingQuery) (*api.QueryAnswerBody, error) {
 	}
 }
 
-func (s *Server) enqueueQuery(holder, kind, wi, artifactPath string) (*api.QueryAnswerBody, error) {
-	qid, err := core.NewID("q_")
-	if err != nil {
+func (s *Server) enqueueQuery(p *pendingQuery) (*api.QueryAnswerBody, error) {
+	var err error
+	if p.ID, err = core.NewID("q_"); err != nil {
 		return nil, err
 	}
-	p := &pendingQuery{
-		ID: qid, Kind: kind, WorkItem: wi, ArtifactPath: artifactPath, Holder: holder,
-		Deadline: time.Now().Add(progressQueryDeadline),
-		Waiter:   make(chan *queryResult, 1),
-	}
+	p.Deadline = time.Now().Add(progressQueryDeadline)
+	p.Waiter = make(chan *queryResult, 1)
 	s.pending.add(p)
 	body, err := waitQueryResult(p)
-	s.pending.remove(qid)
+	s.pending.remove(p.ID)
 	if err != nil {
 		return nil, err
 	}

@@ -1,5 +1,5 @@
 import type { LocalCardFacts } from '@polyforge/contract';
-import type { cli } from '@polyforge/contract/host';
+import type { api, cli } from '@polyforge/contract/host';
 import { startsOf, type Run } from '../index.ts';
 import { localRunFacts, ownerPaused } from './card-facts.ts';
 import type { Link } from './connect.ts';
@@ -23,6 +23,16 @@ export function ticketViews({ c, station, guard, claims, manual, starts, project
         model: model?.provider ? `${model.provider}/${model.id}` : model?.id, throttled: false,
         public: sessions.butlerPublic({ cell: hub, project: run.lane.project, wi: run.wi }) };
     });
+  }
+  function questions(): api.MachineQuestion[] {
+    const newest = new Map(mailbox.ownerInbox({ unread: true }).flatMap(mail => {
+      const wi = mail.hub === hub && mail.source !== 'system' && !mail.notice ? mail.ref?.wi : undefined;
+      const run = wi && guard.list().find(row => row.wi === wi);
+      if (!run || run.awaiting !== 'owner' || ownerPaused(guard, run)) return [];
+      const options = (mail.options ?? []).toSorted((a, b) => Number(b.recommended ?? false) - Number(a.recommended ?? false));
+      return [[run.wi, { id: mail.id, work_item: run.wi, text: mail.text, options: options.map(({ label }) => label) }] as const];
+    }));
+    return [...newest.values()];
   }
   function statusJobs(): cli.StatusJob[] {
     const jobs = activityRows().flatMap(job => {
@@ -73,5 +83,5 @@ export function ticketViews({ c, station, guard, claims, manual, starts, project
     for (const { driver } of projects.rows.values()) for (const wi of driver.claimable()) if (starts.submission(wi)) ids.add(wi);
     return ids.size;
   }
-  return { held, activityRows, statusJobs, cardFacts, submittedJobs, pending };
+  return { held, activityRows, questions, statusJobs, cardFacts, submittedJobs, pending };
 }

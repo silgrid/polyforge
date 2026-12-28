@@ -56,6 +56,8 @@ export interface HubPorts {
   liveJobs(): Promise<api.MachineLiveJob[]>;
   liveSlots(): Promise<api.MachineLiveSlots>;
   liveCapabilities(): string[];
+  /** null until this AIHub's tickets are read: AIHub takes [] for every question answered. */
+  questions(): api.MachineQuestion[] | null;
   startQueries(): void;
   log(line: string): void;
   serverHolder(server: string): string;

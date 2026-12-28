@@ -304,6 +304,8 @@ type MachineHeartbeat struct {
 	Force          bool            `json:"force,omitempty"`
 	Capability     *CapabilityCard `json:"capability,omitempty"`
 	Live           *MachineLive    `json:"live,omitempty"`
+	// No omitempty either: null says nothing about the questions, [] that none waits.
+	Questions []MachineQuestion `json:"questions"`
 }
 
 type MachineHeartbeatResult struct {

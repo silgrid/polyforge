@@ -3,12 +3,16 @@ package aihub
 import (
 	"bytes"
 	"encoding/json"
+	"io/fs"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/silgrid/polyforge/internal/aihub/core"
+	"github.com/silgrid/polyforge/internal/aihub/git"
+	"github.com/silgrid/polyforge/internal/aihub/server"
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
@@ -463,6 +467,84 @@ func TestSnapshotChatImagesAreLinkedAndReadAfterARestore(t *testing.T) {
 	defer done()
 	if _, got, err := m.ReadImage(users[2].ID, sent.ID, id, false); err != nil || !bytes.Equal(got, png) {
 		t.Fatalf("the image after the restore: %q %v", got, err)
+	}
+}
+
+// slackStore is a store with a token file and its one user, whose key it returns, bound.
+func slackStore(t *testing.T) (dir, key string) {
+	t.Helper()
+	dir = initStore(t)
+	db, err := core.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	admin := core.NewAdminManager(db)
+	users, _, err := admin.ListUsers()
+	if err != nil {
+		t.Fatal(err)
+	}
+	issued, err := admin.CreateAPIKey(users[0].ID, "slack", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := core.NewSlackManager(db).Bind(users[0].ID, "U1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, server.SlackFile), []byte(`{"bot_token":"xoxb-secret","app_token":"xapp-secret"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return dir, issued.Plain
+}
+
+func TestSnapshotSlackSkipped(t *testing.T) {
+	dir, _ := slackStore(t)
+	snap := filepath.Join(t.TempDir(), "snaps", "s1")
+	if _, err := Snapshot(dir, snap); err != nil {
+		t.Fatal(err)
+	}
+	if err := filepath.WalkDir(snap, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		raw, err := os.ReadFile(path)
+		if bytes.Contains(raw, []byte("-secret")) {
+			t.Errorf("%s carries a token", path)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, server.SlackFile)); err != nil {
+		t.Fatalf("the store's own token file: %v", err)
+	}
+}
+
+func TestSnapshotSlackRestore(t *testing.T) {
+	dir, key := slackStore(t)
+	snap := filepath.Join(t.TempDir(), "snaps", "s1")
+	if _, err := Snapshot(dir, snap); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Restore(dir, snap, filepath.Join(filepath.Dir(dir), "aside")); err != nil {
+		t.Fatal(err)
+	}
+	db, err := core.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	repos, err := git.NewManager(dir, core.NewOwnerManager(db))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest("GET", "/api/v1/slack", nil)
+	r.Header.Set("Authorization", "Bearer "+key)
+	w := httptest.NewRecorder()
+	server.New(db, dir, repos).ServeHTTP(w, r)
+	var got api.SlackStatus
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || got != (api.SlackStatus{Bound: true}) {
+		t.Fatalf("after the restore: %s %v, want bound and not connected", w.Body, err)
 	}
 }
 

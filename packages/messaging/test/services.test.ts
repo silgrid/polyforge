@@ -24,7 +24,7 @@ test('同一个连接只问一次身份，换密钥重问', async () => {
   const team = createTeam(() => ({
     async who() { asked++; return { owner }; }, contacts: async () => ({ contacts: [] }), conversations: async () => ({ conversations: [] }),
     async create() { return { id: 'conv_g', kind: 'group', name: 'g', members: [owner, 'peer'], created_by: owner }; },
-    project: unused, history: unused, ack: unused, send: unused, image: unused, deleteImage: unused, remove: unused, addMembers: unused, removeMember: unused, leave: unused,
+    project: unused, history: unused, ack: unused, send: unused, image: unused, deleteImage: unused, remove: unused, addMembers: unused, removeMember: unused, leave: unused, slack: unused,
   }), { ...ports, connection: () => connection });
   const input = { profile: 'fixture', verify, resolve: async () => ({ cwd: '/fixture', projects: [] }) };
   const listed = async () => (await team.list(user, input, signal)).owner;
@@ -48,7 +48,7 @@ test('a retry reuses the send and its receipt after the first caller disconnects
       assert.equal(target.signal, undefined);
       return { id: 'msg_a', conversation_id: 'conv_a', text: 'hello', seq: 1, sender_id: 'me', created_at: '2026-01-01T01:00:00Z' };
     },
-    project: unused, history: unused, ack: unused, image: unused, deleteImage: unused, create: unused, remove: unused, addMembers: unused, removeMember: unused, leave: unused,
+    project: unused, history: unused, ack: unused, image: unused, deleteImage: unused, create: unused, remove: unused, addMembers: unused, removeMember: unused, leave: unused, slack: unused,
   }), ports);
   const input = { profile: 'fixture', verify, resolve: async () => ({ cwd: '/fixture', projects: [] }),
     session: 'session', key: '0faf1898-ea66-41bb-8a09-6fa48381bdee', body: { to: 'peer', text: 'hello' } };
@@ -67,7 +67,7 @@ test('the receipt kept for a request\'s retries holds none of its images', async
       sent = new WeakRef(input.images!);
       return { id: 'msg_a', conversation_id: 'conv_a', text: input.text, seq: 1, sender_id: 'me', created_at: '2026-01-01T01:00:00Z' };
     },
-    project: unused, history: unused, ack: unused, image: unused, deleteImage: unused, create: unused, remove: unused, addMembers: unused, removeMember: unused, leave: unused,
+    project: unused, history: unused, ack: unused, image: unused, deleteImage: unused, create: unused, remove: unused, addMembers: unused, removeMember: unused, leave: unused, slack: unused,
   }), ports);
   let sent: WeakRef<object> | undefined;
   const send = () => team.send(user, { profile: 'fixture', verify, resolve: async () => ({ cwd: '/fixture', projects: [] }), session: 'session',

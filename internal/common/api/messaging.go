@@ -39,6 +39,8 @@ type Conversation struct {
 	CreatedAt   string            `json:"created_at"`
 	LastSeq     int64             `json:"last_seq"`
 	Unread      int               `json:"unread,omitempty"`
+	// SlackOn or SlackOff; absent while the reader has no Slack account bound.
+	Slack string `json:"slack,omitempty"`
 }
 
 type Message struct {
@@ -89,6 +91,10 @@ type CreateGroup struct {
 
 type AddMembers struct {
 	Members []string `json:"members"`
+}
+
+type GroupSlack struct {
+	On bool `json:"on"`
 }
 
 type MessagePage struct {

@@ -406,6 +406,20 @@ does a letter that never reached the session; an answer the session had already 
 and its round stays answered. The rounds within one host follow the same rule. The details are in
 [the mailbox README](../packages/messaging/src/mailbox/README.md).
 
+## A ticket's question in Slack
+
+A host's heartbeat lists the questions its tickets wait on for their owner: `null` while the host
+is still starting, `[]` for none. AIHub keeps those of an operator who bound Slack and is a member of the project
+(`slack_questions`), sends each once, and closes its message when it is no longer listed. A heartbeat
+only writes the store; the sending task talks to Slack. The pressed option, or the line written
+under the message, is kept in the same row and passed on as the query `answer` over the host's long
+poll, again at each heartbeat until the question is gone or the host refuses the answer. The host answers through
+the function its own page uses (`answerOwnerLetter`), and only a question it can find. A step
+agent reaches none of this: it holds no aihub key and no machine key.
+
+How a ticket ended, and a passed plan review, are read from `wi_events` after `slack_users.event_id`, which starts
+at the moment of binding. No message carries a button that starts a ticket.
+
 ## Station mailbox switch
 
 Station owns one `createMailbox` instance with banked admission: ordinary stopped
@@ -534,7 +548,8 @@ before acknowledging the source.
 | `internal/aihub/core` | aihub persistent layer: SQLite store (single writer, WAL), the work-item state machine, claim/session arbitration (one live session per work item, its hashed push secret and public fingerprint), the ready queue and the admin face. |
 | `internal/aihub/git` | aihub git surface: per-work-item bare-repo lifecycle, the git-http-backend smart-protocol proxy, session-secret auth (only the work item's live session secret pushes) and the pre-receive hook enforcing the capsule-chain invariants. |
 | `internal/aihub/memory` | Core-side memory store: memories kept in the database (`memories.content`) and FTS5-trigram full-text search. |
-| `internal/aihub/server` | The AIHub HTTP face: business endpoints, the admin face, the signed cross-machine machine face (inbox, query answer, progress/artifact relay), the messaging API (people's direct and group chats, and the images in them: files of the data directory's `chat-images/`, read by whoever reads the message and deleted by its sender alone; `/messages/ack` moves the caller's read cursor), the agent directory and agent mail (each host reports its sessions; a letter to an agent waits for the host that has it now and reaches it through the inbox, one for a side with no agent waits for its person; a round is read by its two people alone), the read-only project member face (`GET /projects/{id}/members`: the project's human members who share an active project with the caller, the people the caller's agents can write to, as id + display name only, gated by the project read — member or global admin, api-key scope applied; a step agent holds no aihub key and the daemon forwards no such route), the `/git/{wi}.git/...` proxy mount; Bearer API key auth on everything else, typed `api.Error` envelope. |
+| `internal/aihub/slack` | The Slack client: Web API calls, the Socket Mode connection AIHub dials out (acknowledge, then handle; ping, redial), and the text both ways (escape, cut, read what a person typed). `slacktest` is the fake Slack of the tests. |
+| `internal/aihub/server` | The AIHub HTTP face: business endpoints, the admin face, the signed cross-machine machine face (inbox, query answer, progress/artifact relay), the messaging API (people's direct and group chats, and the images in them: files of the data directory's `chat-images/`, read by whoever reads the message and deleted by its sender alone; `/messages/ack` moves the caller's read cursor), the agent directory and agent mail (each host reports its sessions; a letter to an agent waits for the host that has it now and reaches it through the inbox, one for a side with no agent waits for its person; a round is read by its two people alone), the read-only project member face (`GET /projects/{id}/members`: the project's human members who share an active project with the caller, the people the caller's agents can write to, as id + display name only, gated by the project read — member or global admin, api-key scope applied; a step agent holds no aihub key and the daemon forwards no such route), the `/git/{wi}.git/...` proxy mount; Bearer API key auth on everything else, typed `api.Error` envelope. `slack*.go` connect one Slack workspace: the Tokens in the data directory's `slack.json` (0600, never answered, never in a snapshot or a deploy backup), each user bound to one Slack account by a code, and two tasks beside the server, one receiving and one sending every 3 seconds: a chat's unread messages, once the oldest is 30 seconds old, as one private message, whose replies take the path of any other message; a step agent holds no aihub key and the daemon forwards no such route. |
 | `cmd/aihub` | The AIHub binary's entry: it hands its whole argv to `aihub.Main`. The shared server's image runs it as `/aihub`; a host's Bundle carries it as `station/aihub/aihub`. |
 | `internal/common/crashpoint` | The deterministic kill -9 of the crash tests (`PF_CRASH_AT`), at the AIHub store entries' named points. |
 

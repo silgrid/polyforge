@@ -38,7 +38,7 @@ function host(t: TestContext, { state, image = unused }: { state?: string; image
       return { id: `msg_${sent.length}`, seq: sent.length, sender_id: 'me', conversation_id: input.conversation_id || 'conv_a', text: input.text,
         created_at: '2026-01-01T01:00:00Z', ...(input.ai_drafted && { ai_drafted: true }) };
     },
-    project: unused, history: unused, ack: unused, image: unused, deleteImage: unused, create: unused, remove: unused, addMembers: unused, removeMember: unused, leave: unused,
+    project: unused, history: unused, ack: unused, image: unused, deleteImage: unused, create: unused, remove: unused, addMembers: unused, removeMember: unused, leave: unused, slack: unused,
   };
   const team = createTeam(() => hub, { drafts, connection: () => undefined });
   const list = () => team.list(user, { profile: 'hub', verify() {}, resolve: async () => ({ cwd: '/w', projects: [] }) }, signal);

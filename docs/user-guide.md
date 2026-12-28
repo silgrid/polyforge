@@ -140,7 +140,13 @@ The order the system actually runs:
    them, the ticket butler's conversation of the one you choose; it opens on the
    first ticket that waits for you. Pick an option of the question there, or type
    your answer. On the command line, `pf answer <id> --text "<your words>"`
-   delivers your reply to the active step or the ticket butler. A request for
+   delivers your reply to the active step or the ticket butler. Once your AIHub
+   is connected to Slack and your account is bound
+   ([Connect a team's Slack](install.md#connect-a-teams-slack)), the question
+   also reaches you there within seconds: press an option or reply under it, and
+   the ticket goes on. A host that is off takes the answer when it is back. Slack
+   also tells you when a ticket of yours is done, failed or waits for you to let
+   it run; that last word is given in Polyforge only. A request for
    owner-review is a decision for you, not permission to waive every subsequent
    failure.
 4. **Watch.** In the same panel, choose a step to read its session and to change
@@ -380,6 +386,24 @@ written after joining.
 
 A paired device sends, quotes and manages groups as the signed-in human; it
 has no 「@AI」, for it does not reach this host's sessions.
+
+### In Slack
+
+Once your AIHub is connected to Slack and you bound your account
+([connect a team's Slack](install.md#connect-a-teams-slack)), a message you have
+not read for 30 seconds reaches you there as a private message, in the sender's
+words. Whatever else is unread in the same chat comes in the same one; a picture
+is only named 「[图片]」. A chat left open on the screen counts as being read, so
+its messages do not go to Slack. Answer under that message, and your reply is in the chat
+under your name, as if you had written it here.
+
+- Replying counts as reading, up to the newest message Slack told you of. Seeing
+  it in Slack does not: the chat still shows it unread. What was already unread
+  before you bound the account is never sent, and a reply counts it as read too.
+- When a reply did not go out, the app says why under it: it looks like a secret,
+  it is too long, it carries a file, or you are no longer in the group.
+- 「有新消息时在 Slack 提醒我」 in a group's 「成员」 window turns Slack off for that
+  group, for you alone. Turned on again, it starts with the next message.
 
 ## What your agents wrote each other
 

@@ -20,6 +20,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/silgrid/polyforge/internal/aihub/server"
 	"github.com/silgrid/polyforge/internal/common/crashpoint"
 	"github.com/silgrid/polyforge/internal/version"
 )
@@ -38,6 +39,8 @@ var snapshotSkip = map[string]bool{
 	dbFile + "-wal":     true,
 	dbFile + "-shm":     true,
 	dbFile + "-journal": true,
+	// A restored copy must not connect as the app the original still is.
+	server.SlackFile: true,
 }
 
 // git never rewrites one in place, so a hard link is a true copy.

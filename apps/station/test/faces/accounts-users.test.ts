@@ -1,6 +1,6 @@
 // carries: packages/hub/src/users.ts apps/station/test/faces/accounts-projects-hub.ts apps/station/src/faces/accounts.ts
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm } from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -147,4 +147,48 @@ test('a write AIHub may have taken (a server-class failure) says the outcome is 
   assert.equal(unknown.body.error, '无法确认操作是否已生效，请刷新核对。');
   const refused = await f.post({ action: 'create', profile: 'public', displayName: 'bot2', kind: 'machine', role: 'writer' });
   assert.deepEqual([refused.status, refused.body.error, refused.body.outcome], [403, '只有 AIHub 管理员能管理用户。', 'refused']);
+});
+
+test('anybody reads the Slack of an AIHub, takes a code and unbinds; only an admin connects or disconnects it', async t => {
+  const f = await fixture(t, { cells: registryRows(['team', 'serving'], ['public', 'serving']), hubs: { team: hub('usr_admin'), public: hub('usr_zhang', { bound: true,
+    slack: { connected: true, workspace: 'GMI', online: false, reason: 'App Token 不对（invalid_auth）' } }) } });
+  const slack = async (profile: string) => (await f.get(`${api}/list?profile=${profile}&view=slack`)).body;
+  assert.deepEqual(await slack('public'), { connected: true, workspace: 'GMI', online: false, reason: 'App Token 不对（invalid_auth）', bound: true });
+  assert.deepEqual((await f.post({ action: 'slack-code', profile: 'public' })).body, { ok: true, code: '482913' });
+  assert.deepEqual((await f.post({ action: 'slack-unbind', profile: 'public' })).body, { ok: true });
+  assert.equal((await slack('public')).bound, false);
+  for (const change of [{ action: 'slack-connect', botToken: 'xoxb-1', appToken: 'xapp-1' }, { action: 'slack-disconnect' }]) {
+    const denied = await f.post({ profile: 'public', ...change });
+    assert.deepEqual([denied.status, denied.body.error, denied.body.outcome], [403, '只有 AIHub 管理员能接上或断开 Slack。', 'refused']);
+    assert.equal((await f.post({ profile: 'team', ...change }, {})).status, 403);
+  }
+  assert.deepEqual(await slack('team'), { connected: false, online: false, bound: false });
+  assert.deepEqual((await f.post({ action: 'slack-connect', profile: 'team', botToken: 'xoxb-1', appToken: 'xapp-1' })).body, { ok: true });
+  assert.deepEqual(f.hubs.calls().at(-1), { profile: 'team', request: 'PUT /api/v1/slack', body: { bot_token: 'xoxb-1', app_token: 'xapp-1' } });
+  assert.deepEqual(await slack('team'), { connected: true, workspace: 'GMI', online: true, bound: false });
+  assert.deepEqual((await f.post({ action: 'slack-disconnect', profile: 'team' })).body, { ok: true });
+  assert.deepEqual(await slack('team'), { connected: false, online: false, bound: false });
+});
+
+test('a Slack Token never reaches a log or an error', async t => {
+  const said: string[] = [];
+  for (const stream of [process.stdout, process.stderr]) {
+    const write = stream.write.bind(stream);
+    t.mock.method(stream, 'write', (chunk: string | Uint8Array, ...rest: []) => { said.push(chunk.toString()); return write(chunk, ...rest); });
+  }
+  const f = await fixture(t, { cells: registryRows(['team', 'serving'], ['public', 'serving']), hubs: { team: hub('usr_admin'), public: hub('usr_zhang') } });
+  const connect = (profile: string, extra: Record<string, unknown> = {}) =>
+    f.post({ action: 'slack-connect', profile, botToken: 'xoxb-secret', appToken: 'xapp-secret', ...extra });
+  const answers = [await connect('team'), await connect('public'), await connect('team', { appToken: 7 }), await connect('team', { note: 1 }), await connect('Bad')];
+  f.hubs.world.faults = { 'team/slack': { refuse: 'CORE-400', detail: 'Bot Token 不对（invalid_auth）', extra: { reason: 'SLACK_TOKEN' } } };
+  const refused = await connect('team');
+  assert.deepEqual([refused.status, refused.body.error, refused.body.outcome], [400, 'Bot Token 不对（invalid_auth）', 'refused']);
+  f.hubs.world.faults = { 'team/slack': { stderr: 'server exploded' } };
+  const unknown = await connect('team');
+  assert.equal(unknown.body.outcome, 'unknown');
+  assert.deepEqual(answers.map(({ status }) => status), [200, 403, 400, 400, 400]);
+  assert.doesNotMatch(JSON.stringify([answers, refused, unknown, said]), /secret/);
+  for (const entry of await readdir(f.hubs.root, { recursive: true, withFileTypes: true })) {
+    if (entry.isFile()) assert.doesNotMatch(await readFile(join(entry.parentPath, entry.name), 'utf8'), /-secret/, entry.name);
+  }
 });

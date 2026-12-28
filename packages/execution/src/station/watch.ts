@@ -167,7 +167,7 @@ export type InboxMail = {
 };
 
 export async function inboxLoop(client: Pick<AihubClient, 'inbox' | 'answerQuery'>, machine: string, root: string, guard: Guard, signal: AbortSignal,
-  log: (message: string) => void, mail?: InboxMail) {
+  log: (message: string) => void, mail?: InboxMail, answer?: (question: string, text: string) => Promise<unknown>) {
   let failure = '', online = true;
   while (!signal.aborted) {
     try {
@@ -183,6 +183,7 @@ export async function inboxLoop(client: Pick<AihubClient, 'inbox' | 'answerQuery
         const body: api.QueryAnswerBody = { holder_machine: machine };
         try {
           if (q.kind === 'artifact') body.artifact = await readArtifact(root, guard, q.work_item, q.artifact_path ?? '');
+          else if (q.kind === 'answer') await answer!(q.question_id ?? '', q.answer ?? '');
           else body.snapshot = snapshot(guard, q.work_item);
         } catch (error) { body.error = { code: 'CORE-404', detail: errorText(error) }; }
         await client.answerQuery(q.id, body);

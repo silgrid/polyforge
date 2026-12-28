@@ -253,6 +253,10 @@ The images go with their session: deleting it removes its directory, `images/` i
 
 `GET /api/team-message-images/{message}/{image}?profile=` reads one from AIHub, which judges whether the account may see the message: its own type, `private, max-age=31536000, immutable` and `nosniff`; an image never changes under its id, and the page asks for a deleted one no more. 404 once it is deleted or for a message the account may not see. The read ends when its page goes. `DELETE` on the same address deletes one image of the account's own message, 403 for anybody else's; deleting it again succeeds. The host keeps no copy.
 
+## Slack reminders of a group
+
+A group in `GET /api/team-messages` carries `slack: 'on' | 'off'` when the account bound Slack on that AIHub. `POST /api/team-groups/{id}/slack?profile=` with `{on: boolean}` sets the account's own reminders there and answers `{ok: true}`; 404 once it is not in the group. No step or task access.
+
 ## Event stream
 
 With the station bus installed, `POST /api/stream/<id>/watch` also accepts `{channel, topics: string[], since?: {epoch, seq}}`. This is a host-login channel, not available with a step token. Its `{channel, event}` carries one `Message` from `@polyforge/events` (including resets). A close removes the subscription; it uses neither a terminal nor a session slot.
@@ -403,8 +407,11 @@ Settings → AIHub → 用户 (`packages/hub/src/users.ts`, owner W:859) lets an
 | `GET /api/settings/users/list?profile` | – | `{users:[{id, displayName, email?, kind: human\|machine, role: writer\|admin, keys}], total}`; `keys` counts the user's API keys (metadata only) |
 | `GET /api/settings/users/list?profile&view=keys` | – | `{keys:[{id,user_id,project_id,revoked_at}]}`; metadata only, no key material |
 | `GET /api/settings/users/list?profile&view=machines` | – | `{machines:[{id,operator_id,stale,last_heartbeat_at}],primary_machine_id,current?}`; only machines the calling user operates, online ones first, then the latest heartbeat first; the primary is the calling user's, `""` if unset; `current` is this host's machine id on that connection and its hostname, absent when unavailable |
+| `GET /api/settings/users/list?profile&view=slack` | – | `{connected, workspace?, online, reason?, bound}`: the AIHub's Slack and whether the caller is bound; never a Token. Any user of the AIHub. No step or task access |
 | `POST /api/settings/users` | `{action:'create', profile, displayName, email?, kind, role}` or `{action:'key', profile, user}` | `{ok:true, user}` (the list's row) or `{ok:true, key:{id, name, plain}}` |
 | `POST /api/settings/users` | `{action:'revoke',profile,id}` or `{action:'primary',profile,machine}` | `{ok:true}`; same page login and explicit Origin as other user writes, AIHub decides permission. No step or task access. |
+| `POST /api/settings/users` | `{action:'slack-connect',profile,botToken,appToken}` or `{action:'slack-disconnect',profile}` | `{ok:true}`; AIHub admins only. The Tokens go through to AIHub: nothing on the host stores or logs them. 400 with AIHub's words when Slack refuses the Bot Token. No step or task access |
+| `POST /api/settings/users` | `{action:'slack-code',profile}` or `{action:'slack-unbind',profile}` | `{ok:true, code}` (six digits, to send in Slack as `/polyforge <code>` within 10 minutes) or `{ok:true}`; any user, for themselves. No step or task access |
 
 A write needs an explicit `Origin` equal to the origin the request matched, runs one at a time per Cell (409) and is checked first: a display name of 1–64 characters without control characters, `kind` `human` or `machine` (a human needs an email), `role` `writer` or `admin`, a user id of AIHub's form. Its errors carry `ok: false` and `outcome` (`refused`: AIHub or pf declined, nothing written; `unknown`: a server-class failure or a time limit), pf's `code` and its words as `detail`.
 

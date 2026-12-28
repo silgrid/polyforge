@@ -866,6 +866,12 @@
           "go": "Unread",
           "type": "int",
           "omitempty": true
+        },
+        {
+          "name": "slack",
+          "go": "Slack",
+          "type": "string",
+          "omitempty": true
         }
       ]
     },
@@ -1370,6 +1376,16 @@
         }
       ]
     },
+    "api/GroupSlack.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.GroupSlack",
+      "fields": [
+        {
+          "name": "on",
+          "go": "On",
+          "type": "bool"
+        }
+      ]
+    },
     "api/HolderInfo.schema.json": {
       "title": "github.com/silgrid/polyforge/internal/common/api.HolderInfo",
       "fields": [
@@ -1760,6 +1776,11 @@
           "go": "Live",
           "type": "*api.MachineLive",
           "omitempty": true
+        },
+        {
+          "name": "questions",
+          "go": "Questions",
+          "type": "[]api.MachineQuestion"
         }
       ]
     },
@@ -2003,6 +2024,44 @@
           "name": "artifact_path",
           "go": "ArtifactPath",
           "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "question_id",
+          "go": "QuestionID",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "answer",
+          "go": "Answer",
+          "type": "string",
+          "omitempty": true
+        }
+      ]
+    },
+    "api/MachineQuestion.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.MachineQuestion",
+      "fields": [
+        {
+          "name": "id",
+          "go": "ID",
+          "type": "string"
+        },
+        {
+          "name": "work_item",
+          "go": "WorkItem",
+          "type": "string"
+        },
+        {
+          "name": "text",
+          "go": "Text",
+          "type": "string"
+        },
+        {
+          "name": "options",
+          "go": "Options",
+          "type": "[]string",
           "omitempty": true
         }
       ]
@@ -3212,6 +3271,63 @@
           "name": "clean_pause",
           "go": "CleanPause",
           "type": "bool"
+        }
+      ]
+    },
+    "api/SlackCode.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.SlackCode",
+      "fields": [
+        {
+          "name": "code",
+          "go": "Code",
+          "type": "string"
+        }
+      ]
+    },
+    "api/SlackStatus.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.SlackStatus",
+      "fields": [
+        {
+          "name": "connected",
+          "go": "Connected",
+          "type": "bool"
+        },
+        {
+          "name": "workspace",
+          "go": "Workspace",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "online",
+          "go": "Online",
+          "type": "bool"
+        },
+        {
+          "name": "reason",
+          "go": "Reason",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "bound",
+          "go": "Bound",
+          "type": "bool"
+        }
+      ]
+    },
+    "api/SlackTokens.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.SlackTokens",
+      "fields": [
+        {
+          "name": "bot_token",
+          "go": "BotToken",
+          "type": "string"
+        },
+        {
+          "name": "app_token",
+          "go": "AppToken",
+          "type": "string"
         }
       ]
     },

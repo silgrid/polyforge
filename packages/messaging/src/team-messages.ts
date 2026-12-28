@@ -37,6 +37,7 @@ const groupGone = '此群聊已删除或你已不在群内。';
 const createUnknown = '无法确认群聊是否已创建，请刷新核对。';
 const deleteUnknown = '无法确认群聊是否已删除，请刷新核对。';
 const membersUnknown = '无法确认群成员是否已更改，请刷新核对。';
+const slackUnknown = '无法确认 Slack 提醒是否已更改，请刷新核对。';
 const imagesOversized = '最多发送 4 张图片，单张不超过 2 MB，合计不超过 4 MB。';
 const imagesInvalid = '图片无效，请选择 PNG、JPEG、GIF 或 WebP。';
 const imageGone = '图片已删除，或你看不到这条消息。';
@@ -51,7 +52,7 @@ type Preview = { text: string; createdAt: string; mine: boolean };
 type Direct = { id: string; kind: 'direct'; peer: string; name: string; unread: number; last?: Preview };
 type Group = {
   id: string; kind: 'group'; name: string; members: string[]; memberNames: Record<string, string>; createdBy: string;
-  unread: number; last?: Preview;
+  unread: number; last?: Preview; slack?: string;
 };
 type Conversation = Direct | Group;
 type Listed = Conversation & { lastSeq: number };
@@ -93,6 +94,7 @@ export type TeamHub = {
   addMembers(target: Target, conversation: string, members: string[]): Promise<unknown>;
   removeMember(target: Target, conversation: string, user: string): Promise<unknown>;
   leave(target: Target, conversation: string): Promise<unknown>;
+  slack(target: Target, conversation: string, on: boolean): Promise<unknown>;
 };
 export type TeamPorts = {
   drafts: Pick<Drafts, 'find' | 'sent'>;
@@ -157,7 +159,8 @@ function groupRow(row: api.Conversation, owner: string): Group | undefined {
     const name = row.member_names?.[member]?.trim();
     if (name) memberNames[member] = name;
   }
-  return { id: row.id, kind: 'group', name: row.name?.trim() ?? '', members, memberNames, createdBy: row.created_by ?? '', unread: row.unread ?? 0 };
+  return { id: row.id, kind: 'group', name: row.name?.trim() ?? '', members, memberNames, createdBy: row.created_by ?? '',
+    unread: row.unread ?? 0, ...(row.slack && { slack: row.slack }) };
 }
 
 function directRow(row: api.Conversation, owner: string): Direct | undefined {
@@ -494,6 +497,14 @@ function createTeamCell(hub: TeamHub, connection: () => { readonly apiKey: strin
       }
       throw groupRefusal(result) ?? new PfError('HTTP-502', membersUnknown, unknownOutcome);
     },
+
+    async setGroupSlack(target: Target, id: string, on: boolean, verify: Verify) {
+      const result = await hub.slack(target, id, on);
+      verify();
+      if (gone(result)) dropGroup(id);
+      if (answer(result)?.ok === true) return { ok: true };
+      throw groupRefusal(result) ?? new PfError('HTTP-502', slackUnknown, unknownOutcome);
+    },
   };
 }
 
@@ -589,5 +600,10 @@ export function createTeam(connect: (profile: string) => TeamHub, { drafts, conn
       return (cell, target) => cell.removeMember(target, id, user, verify);
     }),
     leaveGroup: operation<TeamInput & WithId>(({ id, verify }) => (cell, target) => cell.leaveGroup(target, id, verify)),
+    setGroupSlack: operation<TeamInput & WithId & Write>(({ id, body, verify }) => {
+      const { on } = body;
+      if (Object.keys(body).length !== 1 || typeof on !== 'boolean') throw new PfError('HTTP-400', '请说明是打开还是关掉。');
+      return (cell, target) => cell.setGroupSlack(target, id, on, verify);
+    }),
   };
 }

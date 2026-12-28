@@ -470,6 +470,74 @@ step 6); its projects then bind to workspaces beside the built-in AIHub's.
 A host's built-in AIHub is never deployed this way: it ships inside the
 host's Bundle and changes only with it.
 
+## Connect a team's Slack
+
+An AIHub connects to one Slack workspace. Each person binds their own Slack
+account to their AIHub user, and the app writes to them privately. The AIHub
+dials out to Slack (Socket Mode), so it needs no public address, only a way out
+to `slack.com`.
+
+An AIHub admin does this once:
+
+1. At <https://api.slack.com/apps> choose **Create New App › From a manifest**,
+   pick the workspace, and paste the JSON below.
+2. **Install App › Install to Workspace** gives the Bot Token (`xoxb-…`).
+3. **Basic Information › App-Level Tokens › Generate Token and Scopes**, with
+   the scope `connections:write`, gives the App Token (`xapp-…`).
+4. In the desktop's Settings › AIHub › the AIHub › **连接**, fill both Tokens
+   into **Slack** and press **连接**.
+
+```json
+{
+  "display_information": { "name": "Polyforge", "description": "队友找你、你的票停下来问你、做完了，都私信告诉你", "background_color": "#1f2937" },
+  "features": {
+    "app_home": { "home_tab_enabled": false, "messages_tab_enabled": true, "messages_tab_read_only_enabled": false },
+    "bot_user": { "display_name": "Polyforge", "always_online": false },
+    "slash_commands": [
+      { "command": "/polyforge", "description": "绑定你的 Polyforge 账号", "usage_hint": "设置里给的码", "should_escape": false }
+    ]
+  },
+  "oauth_config": { "scopes": { "bot": ["chat:write", "commands", "im:history"] } },
+  "settings": {
+    "event_subscriptions": { "bot_events": ["message.im"] },
+    "interactivity": { "is_enabled": true },
+    "org_deploy_enabled": false, "socket_mode_enabled": true, "token_rotation_enabled": false
+  }
+}
+```
+
+Then each person presses **绑定我的 Slack** in the same place and sends the
+line it shows (`/polyforge 482913`) in Slack within 10 minutes. The app answers
+with the name it bound and a private message. One Slack account belongs to one
+user. Binding is done on a computer; the messages reach Slack on a phone as
+well.
+
+What the app may do, and what it cannot:
+
+| Permission | Used for |
+| --- | --- |
+| `chat:write` | Write to a person privately, and change the app's own messages |
+| `commands` | `/polyforge <code>` |
+| `im:history` (event `message.im`) | Read what a person types to the app itself |
+| `connections:write` (App Token) | The AIHub's connection to Slack |
+
+It reads no channel, no conversation between people, no member list, no e-mail
+address and no file.
+
+Before connecting, know that:
+
+- What is sent through the app, messages and a work item's questions included,
+  is stored by Slack, and the workspace's admins may be able to read it.
+- The Tokens are kept in the AIHub's data directory and are in no snapshot and
+  no deploy backup. After a restore, or an upgrade that failed and went back by
+  itself, fill them in again; the bindings are still there, and everybody gets
+  the first private message again.
+- What someone types in Slack during the tens of seconds the AIHub restarts or
+  is offline may not arrive. Send it again when no reaction follows.
+- **断开** clears everybody's binding. **更换 Token** keeps them within the same
+  workspace, and clears them when the new Token is of another one. With a new
+  app in the same workspace, everybody gets the first private message again.
+
 ## Dependency-audit tools
 
 A machine that runs the full verification bar outside a container (a

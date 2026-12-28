@@ -138,6 +138,17 @@ func (s *Server) hLeaveGroup(w http.ResponseWriter, r *http.Request, idn *identi
 	return reply(w, http.StatusOK, map[string]any{"ok": true})
 }
 
+func (s *Server) hGroupSlack(w http.ResponseWriter, r *http.Request, idn *identity) error {
+	var req api.GroupSlack
+	if err := decodeBodyStrict(r, &req); err != nil {
+		return err
+	}
+	if err := s.Messages.SetGroupSlack(idn.UserID, r.PathValue("id"), req.On); err != nil {
+		return err
+	}
+	return reply(w, http.StatusOK, map[string]any{"ok": true})
+}
+
 func (s *Server) hDeleteGroup(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	if err := s.Messages.DeleteGroup(idn.UserID, r.PathValue("id")); err != nil {
 		return err

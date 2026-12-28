@@ -55,6 +55,7 @@ export interface StationWiring {
   workspaceState?(cwd: string): 'active' | 'disabled' | 'deleted';
   available(harness: Harness, use?: HarnessUse): Promise<boolean>;
   catalog?(harness: Harness, cwd: string): Promise<Catalog | null>;
+  answerQuestion(hub: string, id: string, text: string): Promise<unknown>;
   office?: Pick<PostOffice, 'attach' | 'detach' | 'faces' | 'starting' | 'receive' | 'sync'>;
   threshold(): number;
 }
@@ -397,7 +398,8 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     startQueries() {
       const { office } = station;
       queries ??= inboxLoop(client, machine, root, guard, controller.signal, log, office && {
-        faces: () => office.faces(hub), starting: () => office.starting(hub), receive: inbox => office.receive(hub, inbox), sync: () => office.sync(hub) });
+        faces: () => office.faces(hub), starting: () => office.starting(hub), receive: inbox => office.receive(hub, inbox), sync: () => office.sync(hub) },
+        (id, text) => station.answerQuestion(hub, id, text));
     },
   };
 }
@@ -420,6 +422,7 @@ export function activity(station: StationWiring, tasks: TaskSlots, get: () => Co
     },
     laneExclusive: async (_project, name) => !!(await get()?.lanes.read(name))?.header.exclusive,
     liveJobs: async () => get()?.activityRows() ?? [],
+    questions: () => get()?.questions() ?? null,
     liveSlots: async () => ({ max: max(), busy: running(), pending: pending(), tasks_max: tasks.max(), tasks_busy: runningTasks() }),
     startQueries: () => get()?.startQueries(),
     publish: (topic, kind, data) => station.bus.publish(topic, kind, data),

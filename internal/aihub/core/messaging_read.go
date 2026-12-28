@@ -163,7 +163,8 @@ func (m *MessageManager) ListConversations(callerID string, isAdmin bool) ([]api
 
 func (m *MessageManager) conversations(callerID, where string, args ...any) ([]api.Conversation, error) {
 	q := `SELECT c.id, c.kind, COALESCE(c.name,''), COALESCE(c.created_by,''), c.created_at,
-		COALESCE(MAX(msg.seq),0), COALESCE(cm.read_seq,0)
+		COALESCE(MAX(msg.seq),0), COALESCE(cm.read_seq,0),
+		CASE WHEN NOT EXISTS (SELECT 1 FROM slack_users WHERE user_id=cm.user_id) THEN '' WHEN cm.slack_off=1 THEN 'off' ELSE 'on' END
 		FROM conversations c
 		LEFT JOIN messages msg ON msg.conversation_id=c.id AND msg.seq>` + joinedAtSQL("c.id") + `
 		LEFT JOIN conversation_members cm ON cm.conversation_id=c.id AND cm.user_id=?1` + where +
@@ -177,7 +178,7 @@ func (m *MessageManager) conversations(callerID, where string, args ...any) ([]a
 	for rows.Next() {
 		var c api.Conversation
 		var read int64
-		if err := rows.Scan(&c.ID, &c.Kind, &c.Name, &c.CreatedBy, &c.CreatedAt, &c.LastSeq, &read); err != nil {
+		if err := rows.Scan(&c.ID, &c.Kind, &c.Name, &c.CreatedBy, &c.CreatedAt, &c.LastSeq, &read, &c.Slack); err != nil {
 			rows.Close()
 			return nil, err
 		}
