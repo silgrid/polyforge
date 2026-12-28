@@ -92,15 +92,15 @@ async function waitBeat(core: HubCore, delayMs: number, lastBeat: number | null,
 async function liveChanged(core: HubCore): Promise<boolean> {
   if (core.hb.liveKey === null) return true;
   try {
-    return liveKey(await core.ports.liveJobs()) !== core.hb.liveKey;
+    return liveKey(await core.ports.liveJobs(), core.ports.questions()) !== core.hb.liveKey;
   } catch {
     return false;
   }
 }
 
-export function liveKey(jobs: readonly api.MachineLiveJob[]): string {
-  return jobs
-    .map((j) => [j.wi, j.state, j.step ?? '', j.harness ?? '', j.public ? 'public' : ''].join('\t'))
+export function liveKey(jobs: readonly api.MachineLiveJob[], questions: readonly api.MachineQuestion[] | null = null): string {
+  return [...jobs.map((j) => [j.wi, j.state, j.step ?? '', j.harness ?? '', j.public ? 'public' : ''].join('\t')),
+    ...(questions ?? []).map((q) => q.id)]
     .sort(compareNames)
     .join('\n');
 }
@@ -123,7 +123,7 @@ export async function sendHeartbeat(core: HubCore): Promise<void> {
   let sent: string | null = null;
   try {
     req.live = await liveSummary(core);
-    sent = liveKey(req.live.jobs ?? []);
+    sent = liveKey(req.live.jobs ?? [], req.questions);
   } catch (err) {
     core.ports.log(`daemon: heartbeat live summary unreadable (the beat goes without it): ${errorText(err)}`);
   }
@@ -145,7 +145,7 @@ export function heartbeatRequest(core: HubCore, withFace: boolean): api.MachineH
     runtime_version: typeof __PF_VERSION__ === 'string' && __PF_VERSION__ ? __PF_VERSION__ : 'dev',
     mode: core.ports.heartbeatMode(),
     live_wi_ids: liveWIIDs(core.ports.jobs()),
-    questions: null,
+    questions: core.ports.questions(),
     public_key: core.machineKey?.publicKeyB64 ?? '',
     launcher: core.launcher,
   };

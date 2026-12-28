@@ -1,5 +1,5 @@
 import { laneOps, ownerInbox, OwnerLocalAddress, type Operation, type RunMembers } from '@polyforge/contract';
-import { ensureLaneSession, listLaneSessions, ownerReply } from '@polyforge/execution';
+import { answerOwnerLetter, ensureLaneSession, listLaneSessions } from '@polyforge/execution';
 import { LaneError, type workflow } from '@polyforge/workflow/host';
 import { pageKey } from './http.ts';
 import { HttpError, json, readJson, refused, writeError, type Data } from '../http.ts';
@@ -58,10 +58,7 @@ export function executionPages(services: StationServices, { lanes, custom, settl
       const scope = { hub: pair.profile, project: pair.project };
       const found = await services.mailbox.message(scope, id);
       if (!found || found.to === OwnerLocalAddress) continue;
-      const wi = found.to === 'owner' && !found.read && text !== undefined ? found.ref?.wi : undefined;
-      const connection = services.hubs.get(pair.profile);
-      const run = wi && connection?.guard.list().find(row => row.wi === wi);
-      return run && connection?.parkOf?.(run) ? connection.answerWaiting!(run.wi, text!) : ownerReply(services, scope, id, text);
+      return answerOwnerLetter(services, scope, found, text);
     }
     if (text !== undefined) for (const connection of services.hubs.values()) {
       const answered = await connection.answerWaiting?.(id, text);

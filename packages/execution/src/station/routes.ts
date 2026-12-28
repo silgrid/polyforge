@@ -4,7 +4,7 @@ import type { Bus } from '@polyforge/events';
 import { PfError } from '@polyforge/kernel';
 import type { Message, createMailbox } from '@polyforge/messaging';
 import type { Sessions } from '@polyforge/session/host';
-import type { Guard, runTools, ToolInputs, ToolPrincipal } from '../index.ts';
+import type { Guard, Run, runTools, ToolInputs, ToolPrincipal } from '../index.ts';
 import { ownerPaused } from './card-facts.ts';
 import type { Connection } from './connect.ts';
 
@@ -12,7 +12,8 @@ export interface EngineServices {
   mailbox: ReturnType<typeof createMailbox>;
   bus: Bus;
   sessions: Sessions;
-  hub(profile: string): { guard: Guard; tools: ReturnType<typeof runTools>; activityRows(): api.MachineLiveJob[] };
+  hub(profile: string): { guard: Guard; tools: ReturnType<typeof runTools>; activityRows(): api.MachineLiveJob[];
+    parkOf?(run: Run): 'parked' | 'paused' | undefined; answerWaiting?(wi: string, text: string): Promise<{ id: string } | undefined> };
   replyOwnerAnswer?(input: { scope: { hub: string; project: string }; mail: Message; text: string }): Promise<{ id: string }> | { id: string };
 }
 
@@ -78,6 +79,20 @@ export async function toolCall({ req, c, body }: EngineCall): Promise<unknown> {
     }
   }
   return c.tools.call(principal, path, body as ToolInputs[keyof ToolInputs], req.signal);
+}
+
+export async function answerOwnerLetter(services: EngineServices, scope: { hub: string; project: string }, mail: Message, text?: string) {
+  const { guard, parkOf, answerWaiting } = services.hub(scope.hub);
+  const wi = mail.to === 'owner' && !mail.read && text !== undefined ? mail.ref?.wi : undefined;
+  const run = wi && guard.list().find(row => row.wi === wi);
+  return run && parkOf?.(run) ? answerWaiting!(run.wi, text!) : ownerReply(services, scope, mail.id, text);
+}
+
+/** AIHub names a question by its id alone. */
+export async function answerQuestion(services: EngineServices, hub: string, id: string, text: string): Promise<unknown> {
+  const mail = services.mailbox.ownerInbox().find(row => row.id === id && row.hub === hub);
+  if (!mail?.project) throw new PfError('CORE-404', `Unknown question ${id}`);
+  return answerOwnerLetter(services, { hub, project: mail.project }, mail, text);
 }
 
 const invalidAckText = (text: unknown) => typeof text !== 'string' || !text.trim() || text.includes('\0');

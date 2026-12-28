@@ -13,7 +13,7 @@ import type { HubConfig } from './cellconfig.ts';
 
 export type HubActivity = Pick<HubPorts,
   'jobs' | 'queue' | 'runningSlots' | 'runningTasks' | 'tasksHeld' | 'heartbeatMode' | 'hostSlots' |
-  'setVerifyLimits' | 'hostPauseRefusal' | 'reconcileMapping' | 'laneExclusive' | 'liveJobs' | 'liveSlots' |
+  'setVerifyLimits' | 'hostPauseRefusal' | 'reconcileMapping' | 'laneExclusive' | 'liveJobs' | 'liveSlots' | 'questions' |
   'startQueries' | 'publish'>;
 
 export interface HostServices {

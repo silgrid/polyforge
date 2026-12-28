@@ -89,6 +89,7 @@ export interface FakeRuntime {
   liveJobs: api.MachineLiveJob[];
   liveSlots: api.MachineLiveSlots;
   liveFail: Error | null;
+  questions: api.MachineQuestion[] | null;
   liveReads: number;
   serverHolders?: Map<string, string>;
   reinstalls?: string[];
@@ -146,6 +147,7 @@ export function fakePorts(hub: HubClient, live: LiveState, rt: FakeRuntime, newH
     },
     liveSlots: async () => ({ ...rt.liveSlots }),
     liveCapabilities: () => [],
+    questions: () => rt.questions,
     serverHolder: (server) => rt.serverHolders?.get(server) ?? '',
     reinstall: (cause) => {
       (rt.reinstalls ??= []).push(cause);
@@ -212,6 +214,7 @@ export function testHubContext(o: TestHubOptions): TestHubContext {
     liveJobs: [],
     liveSlots: { max: 4, busy: 0, pending: 0, tasks_max: 2, tasks_busy: 0 },
     liveFail: null,
+    questions: null,
     liveReads: 0,
   };
   const core = new HubCore({
