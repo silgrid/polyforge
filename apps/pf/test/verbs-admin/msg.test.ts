@@ -130,6 +130,17 @@ test('msg: the usage drops analyze/prompt; they answer the unknown-action refusa
   }
 });
 
+test('msg send: a letter to user:<id>@aihub is refused outside a session, before any request', T, async () => {
+  const st = await fakeStation(() => ({ body: '{}' }));
+  try {
+    assert.deepEqual(await runPf(['msg', 'send', '--to', 'user:peer@aihub', '--text', 'hi'], { PF_DAEMON_SOCKET: st.socket }),
+      { code: 1, stdout: '', stderr: 'pf: msg send: user:<uid>@aihub is only available to an active interactive session\n' });
+    assert.deepEqual(st.seen, []);
+  } finally {
+    await st.close();
+  }
+});
+
 test('msg list and msg ack send their numbers as typed up to 2^53-1; one past it is refused before any request', T, async () => {
   const st = await fakeStation({
     'GET /profiles': noIndex,

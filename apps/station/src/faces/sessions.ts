@@ -85,7 +85,6 @@ export function sessionPages({ sessions, events, workspaces, workspacePlaces, fi
       verify();
       return json(res, 200, await host.permissions(verify));
     }
-    // {access: <point> | null}: the host login cookie only (authorizeRequest), which a step agent does not hold.
     const access = postedAccess(await readJson(req, 4096), ['access']);
     return json(res, 200, await host.configurePermissions(access, verify));
   }
