@@ -1,4 +1,3 @@
-/* 反馈问题 (FeedbackDialog.tsx). */
 .feedback-dialog textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; }
 .feedback-intro, .feedback-note { margin: 0 0 8px; color: var(--muted); }
 .feedback-summary { margin: -4px 0 8px; color: var(--muted); }

@@ -1,6 +1,5 @@
-// 添加工作空间: the host's real folders, each to register as a workspace. The sidebar's 「+」 opens them as a dialog, a tree
-// whose rows also rename, create a child or delete an empty folder; 设置 shows them as a page. Leaving either lets a
-// register it started finish with a toast.
+// The sidebar's 「+」 opens the host's folders as a dialog, 设置 shows them as a page. Leaving either lets a register it
+// started finish with a toast.
 import { Fragment, useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import type { CellRef, InitResult, Workspace, WorkspaceBrowse, WorkspaceDirectoryVerdict, Transport } from '@polyforge/contract';
@@ -54,7 +53,6 @@ type FoldersInput = Connected & {
   initialPath?: string; onAdded: (workspace: Workspace, closed: boolean) => void; onUnknown: () => void;
 };
 
-/** The folder shown, its rows and what can be done to them. */
 function useFolders({ transport, connectionKey, initialPath, onAdded, onUnknown }: FoldersInput) {
   const [initial] = useState(() => initialBrowseRequest(initialPath));
   const [browse, setBrowse] = useState<WorkspaceBrowse>(); const [pathInput, setPathInput] = useState(initial.path ?? '');
@@ -84,7 +82,7 @@ function useFolders({ transport, connectionKey, initialPath, onAdded, onUnknown 
     alive.current = true;
     void browseDirectory(initial.path, initial.hidden, initial.path !== undefined ? { hidden: false } : undefined);
     return () => { alive.current = false; request.current++; };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- it opens once on its initial directory
+  }, []); // it opens once on its initial directory
 
   const rows: DirectoryRow[] = browse ? [
     { kind: 'current', key: 'current', name: WORKSPACE_ADD_COPY.current, path: browse.path, verdict: browse, tag: verdictTag(browse) },
@@ -96,7 +94,7 @@ function useFolders({ transport, connectionKey, initialPath, onAdded, onUnknown 
   useEffect(() => {
     const at = rows.findIndex(row => row.key === activeKey);
     if (at >= 0) itemRefs.current[at]?.scrollIntoView({ block: 'nearest' });
-  }, [activeKey, browse]); // eslint-disable-line react-hooks/exhaustive-deps -- rows follow browse
+  }, [activeKey, browse]); // rows follow browse
 
   const actionsDisabled = !browse || busy || browsing || edit !== undefined || remove !== undefined;
   function moveRow(delta: number) {
@@ -216,7 +214,6 @@ function Crumbs({ path, disabled, onPick }: { path: string; disabled: boolean; o
     </Fragment>)}</nav>;
 }
 
-/** 设置's 添加工作空间: the folder shown and the ones in it, each added with one click. */
 export function WorkspaceAddPage(input: FoldersInput) {
   const { browse, rows, browsing, busy, fixing, error, browseDirectory, openRow, fix } = useFolders(input);
   const action = (row: Exclude<DirectoryRow, { kind: 'parent' }>, label: string) => row.verdict.state === 'ok'

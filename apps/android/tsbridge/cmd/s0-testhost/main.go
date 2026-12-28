@@ -1,6 +1,5 @@
-// Command s0-testhost is the S0 spike's test host (plan-android §8 S0): a tsnet node on a private Headscale tailnet
-// serving a small page on :80 (http) and :443 (https, a test-CA certificate), or with -direct a plain listener on the
-// host network (the "direct http://IP:port" case). The page reports whether the session cookie came back.
+// Command s0-testhost is a tsnet node on a private Headscale tailnet serving a small page on :80 and :443 (a test-CA
+// certificate), or with -direct on a plain listener. The page reports whether the session cookie came back.
 // Test tooling only: never used against a real tailnet.
 package main
 

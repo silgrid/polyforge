@@ -17,9 +17,9 @@ import java.net.NetworkInterface
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 
-/** The embedded tsnet node (one per process) and the Host callbacks Go calls. Foreground-only (A17). */
+/** One tsnet node per process, and the Host callbacks Go calls. */
 object TsNode : Host {
-    const val TAG = "PF-S0" // kept: s0/run-s0.sh and the S0 phone checklist read this tag
+    const val TAG = "PF-S0" // s0/run-s0.sh reads this tag
     private lateinit var app: Context
     private lateinit var store: StateCrypto
     private val exec = Executors.newSingleThreadExecutor { Thread(it, "tsnode") }
@@ -29,23 +29,21 @@ object TsNode : Host {
     @Volatile var authUrl = ""; private set
     /** Tsbridge's nodeInfo: loginName, tailnet, magicDNSSuffix, dnsName, ip4, keyExpiry, keyExpired (no secrets). */
     @Volatile var info: JSONObject = JSONObject(); private set
-    /** The control URL of the running node ("" = Tailscale's). */
+    /** The running node's ("" = Tailscale's). */
     @Volatile var control = ""; private set
     @Volatile var started = false; private set
     @Volatile var startError: String? = null; private set
-    @Volatile var startAt = 0L; private set          // elapsedRealtime of the last Start
-    @Volatile var runningAt = 0L; private set        // first Running after it
+    @Volatile var startAt = 0L; private set // elapsedRealtime of the last Start
+    @Volatile var runningAt = 0L; private set // first Running after it
     @Volatile var stateWrites = 0; private set
     @Volatile var networkChanges = 0; private set
     val listeners = CopyOnWriteArrayList<() -> Unit>()
     /**
-     * Every default-network callback (AND4): (kind, the default network after it or null). The shell's ConnectionWatch
-     * debounces and judges them; here they only nudge netmon. kind: available, lost, link, caps (transports or
-     * validation changed), blocked/unblocked (this app's network blocked, e.g. background restrictions).
+     * Every default-network callback: (kind, the default network after it or null); ConnectionWatch debounces and judges them.
+     * kind: available, lost, link, caps (transports or validation changed), blocked/unblocked (this app's network blocked).
      */
     val networkListeners = CopyOnWriteArrayList<(String, ConnectionWatch.Net?) -> Unit>()
     private lateinit var cm: ConnectivityManager
-    /** The default network as the callbacks last described it (null = none). */
     @Volatile var current: ConnectionWatch.Net? = null; private set
     @Volatile private var lastIface: String? = null
 
@@ -92,7 +90,6 @@ object TsNode : Host {
             nc?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true)
     }
 
-    /** Every network the phone has (diagnostics): handle, interface, transports, validated, default. */
     fun networks(): JSONArray {
         val out = JSONArray()
         try {
@@ -119,7 +116,6 @@ object TsNode : Host {
         networkListeners.forEach { it(kind, net) }
     }
 
-    /** Stale proxy tunnels (the watch: a real default-network change, a failed probe, a node restart). */
     fun closeTunnels(why: String) = exec.execute { if (started) Tsbridge.closeProxyTunnels(why) }
 
     fun defaultHostname(): String {
@@ -127,7 +123,7 @@ object TsNode : Host {
         return ("polyforge-$m").take(63).trimEnd('-')
     }
 
-    /** Starts the node on a worker thread; done(null) once Tsbridge.start returned (the proxy then exists). */
+    /** On a worker thread; done(null) once Tsbridge.start returned (the proxy then exists). */
     fun start(controlUrl: String, hostname: String, done: (String?) -> Unit) = exec.execute {
         if (started) { done(null); return@execute }
         try {
@@ -157,13 +153,13 @@ object TsNode : Host {
 
     fun login() = exec.execute { try { Tsbridge.login() } catch (e: Exception) { log("login: ${e.message}") } }
 
-    /** Logout at the control server; the node comes back in NeedsLogin with a fresh login link (Tsbridge.Logout). */
+    /** The node comes back in NeedsLogin with a fresh login link. */
     fun logout(done: (String?) -> Unit) = exec.execute {
         val err = try { Tsbridge.logout(); null } catch (e: Exception) { log("logout: ${e.message}"); e.message ?: "logout failed" }
         done(err)
     }
 
-    /** Clears the stored node state (another control server, or after a logout that could not reach it). Node closed. */
+    /** For another control server, or after a logout that could not reach it. */
     fun forget(done: () -> Unit) = exec.execute {
         if (started) { try { Tsbridge.close() } catch (_: Exception) { }; started = false; state = "Stopped" }
         store.clear(); info = JSONObject(); authUrl = ""
@@ -171,7 +167,7 @@ object TsNode : Host {
         notifyListeners(); done()
     }
 
-    /** The proxy allowlist, at once (a native request may follow right away; Tsbridge.setTargets only takes a lock). */
+    /** At once: a native request may follow right away, and Tsbridge.setTargets only takes a lock. */
     fun setTargets(csv: String) = Tsbridge.setTargets(csv)
 
     fun status(): JSONObject = try { JSONObject(Tsbridge.statusJSON()) } catch (e: Exception) { JSONObject().put("error", e.message) }
@@ -179,7 +175,7 @@ object TsNode : Host {
     fun storedKeys() = store.count()
     fun storeError() = store.lastError
 
-    // --- Host (called from Go threads) ---
+    // Called from Go threads.
     override fun readState(id: String): ByteArray = store.read(id)
     /** gomobile hands an empty Go slice over as null: tailscale deletes a key (a logged-out profile) by writing nil. */
     override fun writeState(id: String, data: ByteArray?) { store.write(id, data ?: ByteArray(0)); stateWrites++ }

@@ -10,8 +10,7 @@ import (
 )
 
 // PathsJSON says how the node reaches each host of csv (host names or tailnet IPs, comma-separated, a ":port" ignored):
-// direct, through a peer relay or through DERP (its region), whether the peer is online, how long ago the last
-// handshake was and the bytes each way. For 「复制诊断」: whether an address is in use, never the address; no key.
+// direct, a peer relay or DERP. For 「复制诊断」: whether an address is in use, never the address; no key.
 func PathsJSON(csv string) string {
 	mu.Lock()
 	s := srv
@@ -69,7 +68,6 @@ func peerPaths(st *ipnstate.Status, targets []string, now time.Time) []map[strin
 	return out
 }
 
-// targetHost is a target's host without its port or brackets.
 func targetHost(target string) string {
 	t := strings.TrimSpace(target)
 	if strings.HasPrefix(t, "[") {

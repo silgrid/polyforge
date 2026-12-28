@@ -1,13 +1,9 @@
-// 模型与 harness (design v2 §7): 现在在跑 — per harness and model, how many jobs run it now and how many of them
-// wait out a rate-limit backoff, from AIHub's live view (GET /api/dashboard/live, every 10 s).
-// A model's row opens 执行 at running filtered by it. The 24-hour and version tables need dispatch records, a later release.
 import type { DashboardLens, DashboardLive } from '@polyforge/contract';
 import { byModel, laterText } from './model.ts';
 import { HostError } from '@polyforge/ui/kit/browser';
 import { GapNote, Loading, ReadError } from './parts.tsx';
 import { dashboardPaths, readDashboard, refreshMs, usePolledRead } from './reads.ts';
 
-/** GET /api/dashboard/live, checked for its two lists. */
 async function readLive(path: string, signal: AbortSignal): Promise<DashboardLive> {
   const data = await readDashboard(path, signal) as Partial<DashboardLive>;
   if (!Array.isArray(data.jobs) || !Array.isArray(data.machines)) throw new HostError('主机返回了无效的实时数据。');

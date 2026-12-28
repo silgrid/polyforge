@@ -13,7 +13,6 @@
 .run-view :is([aria-label='决定台账'], [aria-label='整票决定']) code { display: block; }
 .run-view blockquote { margin: 4px 0; padding-inline-start: 8px; border-inline-start: 2px solid var(--line); color: var(--muted); }
 
-/* Step strip: equal columns down to 84 px, then horizontal scroll. */
 .run-steps { position: relative; z-index: 1; display: grid; flex: none; grid-auto-flow: column; grid-auto-columns: minmax(84px, 1fr); overflow-x: auto; margin-bottom: -13px; padding: 0 2px 1px; }
 .run-step-tab { position: relative; display: grid; justify-items: center; gap: 2px; min-width: 0; padding: 10px 4px 11px; border: var(--hair) solid transparent;
   border-bottom: 0; border-radius: var(--r12) var(--r12) 0 0; background: none; color: inherit; cursor: pointer; font: inherit; }
@@ -38,11 +37,10 @@
 .run-step-tab[data-state='running'] small { color: var(--green); }
 .run-step-tab small[data-back] { color: var(--amber); }
 
-/* Step card and its folded rows. */
 .run-step-detail { display: grid; gap: 0; min-width: 0; }
 .run-step-card { min-width: 0; border: var(--hair) solid var(--line); border-radius: var(--r12); background: var(--surface); }
 .run-step-card > :last-child { border-end-start-radius: var(--r12); border-end-end-radius: var(--r12); overflow: clip; }
-/* The 「下一轮」 button; its panel hangs over what is under the card. */
+/* Its panel hangs over what is under the card. */
 .run-step-card > .run-step-set { position: relative; padding: 7px 16px; border-top: var(--hair) solid var(--line); overflow: visible; }
 .run-step-set .step-next-panel { inset-inline-start: 16px; }
 .run-step-now { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; padding: 13px 16px; }
@@ -68,7 +66,7 @@
 .run-step-more-body { padding: 2px 16px 14px 104px; }
 .run-step-past-list { display: flex; flex-wrap: wrap; align-items: center; gap: max(8px, var(--phone-tap) - var(--phone-button)) 8px; }
 
-/* The running step row above the composer: its look is written with the button's own specificity, ahead of .session-view/.shell-button. */
+/* Written with the button's own specificity, ahead of .session-view/.shell-button. */
 .run-view .run-running-row { display: flex; align-items: center; gap: 9px; box-sizing: border-box; width: 100%; min-height: 44px; padding: 6px 12px;
   border: var(--hair) solid var(--line); border-radius: var(--r8); background: var(--green-bg); color: var(--green); font: inherit; text-align: start; }
 .run-view .run-running-row.run-running-tool { background: var(--sub); color: var(--muted); }
@@ -81,7 +79,6 @@
 .run-running-row .run-running-meta { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .run-running-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; corner-shape: round; background: currentColor; box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 22%, transparent); }
 
-/* Ticket butler section: one surface card inside the canvas flyout. */
 .run-ticket-butler { display: flex; flex-direction: column; gap: 0; box-sizing: border-box; min-width: 0;
   border: var(--hair) solid var(--line); border-radius: var(--r12); background: var(--surface); overflow: hidden; }
 .run-ticket-butler .ticket-butler-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 42px; padding: 0 8px 0 16px;
@@ -103,7 +100,6 @@
 .run-ticket-butler .ticket-butler-session > .session-view { flex: 1; min-height: 0; }
 .run-taking-over { margin: 0; font-weight: var(--pf-ui-medium); }
 
-/* Step session popover, aligned with the run view's content and height. */
 .run-step-popover:not(:popover-open) { display: none; }
 .run-step-popover:popover-open { display: flex; flex-direction: column; }
 .run-step-popover { width: auto; min-width: 0; max-width: none; max-height: none; padding: 0;

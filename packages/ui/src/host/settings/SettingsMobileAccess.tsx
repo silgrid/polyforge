@@ -5,24 +5,18 @@ import { Button, ErrorDetail, FoldRow, InlineField, InlineSwitch, SettingBlock, 
 import type { MobileAccessBridge, MobileAccessResult, MobileAccessState } from '@polyforge/ui/kit/browser';
 
 /*
- * 设置 › 主机 › 对外访问 › 手机's own network: the Mac app's built-in Tailscale node
- * (packages/ui/src/kit/page-bridge.ts MobileAccessBridge, the app's main/darwin-host-app.ts). The switch is host.json's
- * `tailscaleEnabled`; off stops the node, hides its 健康检查 row and leaves the phones without a way in. Logging in opens
- * the system browser, then the app configures Serve and rewrites the host's origin to the ts.net name; the pairing QR
- * code below then carries that address. A browser, a phone and an older app have no bridge: nothing shows. The state is
- * read on the app's own answer only — this page polls it while it is open.
+ * The Mac app's built-in Tailscale node (packages/ui/src/kit/page-bridge.ts MobileAccessBridge, the app's
+ * main/darwin-host-app.ts); without that bridge nothing shows. The switch is host.json's `tailscaleEnabled`: off stops the
+ * node, hides its 健康检查 row and leaves the phones without a way in.
  *
- * A remote Linux host instead pins its own self-signed certificate, which iPhone's Safari only opens after it is
- * installed and fully trusted: such a host (and only it) shows the download and steps below, before the pairing QR
- * code the phone then scans.
+ * A remote Linux host instead pins its own self-signed certificate, which iPhone's Safari only opens once it is installed
+ * and fully trusted: such a host (and only it) shows the download and steps before the pairing QR code.
  */
 
 const pollMs = 2_000;
-/** What this page may call of window.polyforgeClient (the app's bridge defines the rest elsewhere). */
 type Bridge = { mobileAccess?: MobileAccessBridge; workstations?: { list(): Promise<readonly { current: boolean; local: boolean }[]> } };
 const app = () => (window as Window & { polyforgeClient?: Bridge }).polyforgeClient;
 
-/** The node's phase in one sentence; 'serving' carries the phones' address, the rest say what to do. */
 export function mobileAccessText(state: MobileAccessState): { text: string; tone?: 'green' | 'amber' | 'red' } {
   switch (state.phase) {
     case 'off': return { text: '已关闭。', tone: 'amber' };
@@ -38,9 +32,7 @@ export function mobileAccessText(state: MobileAccessState): { text: string; tone
   }
 }
 
-/** A link as a QR code for a phone to scan: black on white in either theme, as cameras read it best. The host
- * pages may not read the settings module tree, so this is settings/qr.ts's own encoding, uqr (MIT, no dependencies)
- * with error correction M and a two-module quiet zone, run together into one path. */
+/** The host pages may not read the settings module tree, so this is settings/qr.ts's encoding again. */
 function certQrPath(value: string): { size: number; path: string } {
   const { size, data } = encode(value, { ecc: 'M', border: 2 });
   let path = '';
@@ -56,7 +48,7 @@ function certQrPath(value: string): { size: number; path: string } {
   return { size, path };
 }
 
-/** A link as a QR code for a phone to scan: black on white in either theme, as cameras read it best. */
+/** Black on white in either theme, as cameras read it best. */
 function CertQr({ value, label, className }: { value: string; label: string; className?: string }) {
   const { size, path } = certQrPath(value);
   return <svg className={className} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={label} shapeRendering="crispEdges">
@@ -65,7 +57,6 @@ function CertQr({ value, label, className }: { value: string; label: string; cla
   </svg>;
 }
 
-/** The iPhone install steps with the certificate's download QR code; the page has its host's own certificate. */
 export function IphoneCertInstall({ url }: { url: string }) {
   const row = useFold()('cert');
   return <SettingsSection title="在 iPhone 上安装证书" className="pf-set-untitled"><FoldRow {...row} name="iPhone 证书" note="iPhone 要先装它才能打开此主机"

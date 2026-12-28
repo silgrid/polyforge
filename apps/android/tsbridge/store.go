@@ -4,7 +4,7 @@ import (
 	"tailscale.com/ipn"
 )
 
-// hostStore is the ipn.StateStore backed by Kotlin (Keystore AES-GCM files in noBackupFilesDir, plan §2.7.3).
+// hostStore is the ipn.StateStore backed by Kotlin (Keystore AES-GCM files in noBackupFilesDir).
 type hostStore struct{}
 
 func (hostStore) ReadState(id ipn.StateKey) ([]byte, error) {

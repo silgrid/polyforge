@@ -10,7 +10,6 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 
-/** The tsnet state store (plan §2.7.3): sealed per key with AAD, nothing in clear, unreadable → absent (fresh login). */
 class StateCryptoTest {
     @get:Rule val tmp = TemporaryFolder()
     private val box = SoftwareBox()

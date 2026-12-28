@@ -1,9 +1,8 @@
 package dev.polyforge.android
 
 /**
- * Redroid build type only (TestHookActivity `pf.preview=<name>`): puts the shell's screens into canned states so
- * every redesigned screen can be screenshotted on Redroid (e2e/shots_and4.py) — Redroid has no camera, no device
- * approval, no key expiry on demand. Only UiModel changes; nothing is stored, no host is contacted.
+ * Canned screens for e2e/shots_and4.py: Redroid has no camera, no device approval, no key expiry on demand. Only UiModel
+ * changes; nothing is stored, no host is contacted.
  */
 object Previews {
     val names = listOf(
@@ -30,7 +29,6 @@ object Previews {
     private val connected = TsView(AppSettings.TsMode.EMBEDDED, true, Tailnet.Gate.Ready, "owner@example.com", "example.com",
         "xiaomi-15.tail1a2b3c.ts.net", Tailnet.Expiry.None, "polyforge-xiaomi-15", "", true)
 
-    /** A tailnet open on a slow link, 57 s in: Tailscale and login done, the page downloading (or starting). */
     private fun loading(started: Boolean): PageLoad.View {
         var t = 0L
         val l = PageLoad({ t })
@@ -43,7 +41,6 @@ object Previews {
         return l.view()!!
     }
 
-    /** The error state a stalled download or a fatal page start ends in (PageLoad's own sentences). */
     private fun failed(m: UiModel, cfg: PageLoad.Config, fatal: Boolean) {
         var t = 0L
         val l = PageLoad({ t }, cfg)
@@ -89,7 +86,6 @@ object Previews {
             "web-loading-start" -> { m.screen = Screen.Web; m.webHost = sample[0]; m.loading = loading(started = true) }
             "web-load-timeout" -> { m.screen = Screen.Web; m.webHost = sample[0]; failed(m, PageLoad.Config(), fatal = false) }
             "web-load-fatal" -> { m.screen = Screen.Web; m.webHost = sample[0]; failed(m, PageLoad.Config(), fatal = true) }
-            // CONN-BAR: a loaded page shows a recovery in its own connection bar; the shell's own note is on the loading screen.
             "web-reconnecting" -> { m.screen = Screen.Web; m.webHost = sample[0]; m.loading = loading(started = true); m.reconnecting = true }
             "web-error" -> { m.screen = Screen.Web; m.webHost = sample[0]; m.webErrorTitle = "连不上主机"; m.webError = ConnectionWatch.UNREACHABLE }
             "settings" -> { m.screen = Screen.Settings; m.keepAlive = false }

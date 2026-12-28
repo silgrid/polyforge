@@ -24,7 +24,6 @@ export type RunSettings = {
 };
 export type RunSettingsTarget = { wi: string; profile: string; readOnly: boolean };
 export type RunSettingsHook = (target: RunSettingsTarget) => RunSettings;
-/** What a ticket's page adds to its butler's session, as SessionPanel takes it. */
 export type ButlerSessionSlots = {
   beforeComposer?: ReactNode; transcriptEnd?: ReactNode; placeholder?: string;
   /** What the composer sends is the owner's formal answer, given to this instead of the session. */
@@ -37,14 +36,12 @@ export type RunTicketButler = {
   /** The ticket's running butler was opened: what its last opened session's composer holds goes to this one's. */
   onOpened?: (ticket: string, session: string) => void;
 };
-/** Shows a step's session, read-only. */
 export type RenderStep = (session: string, goTo?: GoTo) => ReactNode;
 export type RunViewProps = {
   snapshot?: RunSnapshot;
   hub: string;
   project: string;
   wi: string;
-  /** The ticket's title. */
   title?: string;
   labels: WorkLabels;
   catalogs?: SettingsHarnessCatalogs;
@@ -52,7 +49,6 @@ export type RunViewProps = {
   renderStep: RenderStep;
   /** The owner's unanswered questions of this ticket, asked here whatever state it is in. */
   asks?: readonly ButlerPending[];
-  /** The owner answered: the questions and the cards are read again. */
   onAnswered?: () => void;
   useSettings?: RunSettingsHook;
   ticketButler?: RunTicketButler;
@@ -66,11 +62,11 @@ const actionText: Record<RunDecisionView['action'], string> = {
   next: '推进', rework: '返工', accept: '送验', park: '暂停', done: '完成', fail: '失败',
 };
 
-/** The run's steps, their clock running; the step settings are read again when the run moves to another step. */
+/** The step settings are read again when the run moves to another step. */
 export function useRunSteps({ header, ledger, members }: RunSnapshot, settings?: RunSettings): RunSteps {
   const now = useNow(1000, true);
   // Every read brings members of its own, so their identity tells when they were read.
-  const readAt = useMemo(() => Date.now(), [members]); // eslint-disable-line react-hooks/exhaustive-deps
+  const readAt = useMemo(() => Date.now(), [members]);
   const view = useMemo(() => runSteps({ header, ledger, now, readAt, woken: members?.woken, quota: members?.quota, ...(settings ? { skip: settings.skipped } : {}) }),
     [header, ledger, now, readAt, members, settings?.skipped]);
   const stepKey = `${view.running ?? ''}|${view.current ?? ''}`;
@@ -83,7 +79,6 @@ export function useRunSteps({ header, ledger, members }: RunSnapshot, settings?:
   return view;
 }
 
-/** The shared run view: title-less body of the run detail, with steps, selected step card, ticket butler and the composer's step row. */
 export function RunView(props: RunViewProps) {
   const answers = useAnswers(props);
   if (!props.snapshot) return <div className="run-view">
@@ -326,7 +321,6 @@ function TicketButlerSection({ cell, project, wi, ticketButler, beforeComposer, 
   </section>;
 }
 
-/** What the sessions of a ticket's steps and butler say of it: its title, its steps' names and rounds as shown here, who writes letters. */
 export function useTicketWords(snapshot: RunSnapshot | undefined, title: string | undefined, { stepLabel }: WorkLabels): TicketWords {
   return useMemo(() => {
     if (!snapshot) return { stepLabel, title };

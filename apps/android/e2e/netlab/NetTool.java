@@ -2,7 +2,7 @@ import android.net.Network;
 import android.os.IBinder;
 import java.lang.reflect.Method;
 
-/** Redroid test helper (run with app_process as root): report a network's connectivity to make NetworkMonitor re-evaluate it. */
+/** Run with app_process as root: reports a network's connectivity to make NetworkMonitor re-evaluate it. */
 public class NetTool {
     public static void main(String[] a) throws Exception {
         Class<?> sm = Class.forName("android.os.ServiceManager");

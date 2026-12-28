@@ -24,10 +24,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.zip.ZipFile
 
-/**
- * The S0 self-check (plan-android §6.5 S0 items). Produces JSON the owner copies and pastes back. No secrets: no proxy
- * credential, no login link, no cookie values.
- */
+/** Produces JSON a person copies and pastes back. No secrets: no proxy credential, no login link, no cookie values. */
 class SelfCheck(private val a: S0Activity, private val cfg: S0Config) {
     private val checks = JSONArray()
 
@@ -42,7 +39,6 @@ class SelfCheck(private val a: S0Activity, private val cfg: S0Config) {
         out.put("app", JSONObject().put("version", BuildConfig.VERSION_NAME).put("buildType", BuildConfig.BUILD_TYPE))
         out.put("device", device())
 
-        // 1. native library + 16 KB alignment + page size
         val pageSize = Os.sysconf(OsConstants._SC_PAGESIZE)
         val elf = withContext(Dispatchers.IO) { elfAlignment() }
         check("native.loaded", pass(Tsbridge.proxyAddr().isNotEmpty() || TsNode.started), JSONObject().put("startError", TsNode.startError))
@@ -50,7 +46,6 @@ class SelfCheck(private val a: S0Activity, private val cfg: S0Config) {
         check("device.pageSize", if (pageSize == 16384L) "pass" else "info", JSONObject().put("pageSize", pageSize)
             .put("note", if (pageSize == 16384L) "16 KB device: library loaded" else "4 KB device: 16 KB load not exercised"))
 
-        // 2. WebView features
         val po = WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)
         val rb = WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE_REVERSE_BYPASS)
         val wv = WebViewCompat.getCurrentWebViewPackage(a)
@@ -59,7 +54,6 @@ class SelfCheck(private val a: S0Activity, private val cfg: S0Config) {
         check("webview.proxyOverride", pass(po), null)
         check("webview.reverseBypass", pass(rb), null)
 
-        // 3. node state (wait up to 90 s for Running)
         val t0 = SystemClock.elapsedRealtime()
         while (TsNode.state != "Running" && SystemClock.elapsedRealtime() - t0 < 90_000) {
             if (TsNode.authUrl.isNotEmpty() && SystemClock.elapsedRealtime() - t0 > 3_000) break
@@ -76,13 +70,11 @@ class SelfCheck(private val a: S0Activity, private val cfg: S0Config) {
         check("proxy.override", pass(a.proxyReady && a.proxyMode in setOf("reverse-bypass", "all-traffic")),
             JSONObject().put("mode", a.proxyMode).put("applyMs", a.proxyApplyMs).put("rules", a.proxyRules))
 
-        // 4. raw socket tests: another app on the phone talking to the proxy
         withContext(Dispatchers.IO) { rawProxyChecks() }
 
-        // 5. page loads
         val tailnetTargets = cfg.tailnetTargets()
         if (running) {
-            // AND-DIAG: is the path to the peer ready? (phone: first CONNECT right after Running failed)
+            // Right after Running the path to the peer may not be ready: the first CONNECT can fail.
             val probeUrl = cfg.tailnetHttps.ifEmpty { cfg.tailnet }
             if (probeUrl.isNotEmpty()) {
                 val probe = a.reconnect(probeUrl)
@@ -103,7 +95,6 @@ class SelfCheck(private val a: S0Activity, private val cfg: S0Config) {
             }, JSONObject().put("onReceivedHttpAuthRequest", a.authRequests.size).put("hosts", JSONArray(a.authRequests.map { it.substringBefore('|') }.distinct())))
         }
 
-        // 6. lifecycle + memory + network
         out.put("lifecycle", TsLifecycle.lastCycle?.let { JSONObject(it) } ?: JSONObject().put("note", "no background > ${cfg.bgCloseSec}s cycle yet"))
         TsLifecycle.lastCycle?.let { c ->
             val ms = (c["foregroundToRunningMs"] as? Long) ?: -1
@@ -118,18 +109,13 @@ class SelfCheck(private val a: S0Activity, private val cfg: S0Config) {
         for (i in 0 until checks.length()) when (checks.getJSONObject(i).getString("result")) { "fail" -> fails++; "pass" -> passes++ }
         out.put("summary", JSONObject().put("pass", passes).put("fail", fails))
         out.put("log", JSONArray(TsNode.recentLogs(60)))
-        // AND-DIAG: navigation events (URL + start/commit/finish/error), proxy events (each CONNECT: target, outcome,
-        // dial ms, retries, bytes) and the effective proxy rules — the next phone run is conclusive from the JSON alone.
         out.put("proxyRules", a.proxyRules)
         out.put("nav", JSONArray(synchronized(a.navEvents) { a.navEvents.toList().takeLast(80) }))
         out.put("proxyEvents", try { JSONArray(Tsbridge.proxyEventsJSON()) } catch (_: Exception) { JSONArray() })
         return out
     }
 
-    /**
-     * AND-DIAG: judged by S0Judge — each load must commit the target origin (any HTTP status = host reached; 404 gets
-     * the /app/ hint), and the route is proven by per-target proxy counters incl. bytes through a reused tunnel.
-     */
+    /** Judged by S0Judge: each load must commit the target origin, and the per-target proxy counters prove the route. */
     private suspend fun pageChecks(id: String, url: String, viaProxy: Boolean) {
         if (url.isBlank()) { check(id, "skip", "not configured"); return }
         val hp = Targets.parse(url)?.hostPort ?: ""
@@ -162,7 +148,7 @@ class SelfCheck(private val a: S0Activity, private val cfg: S0Config) {
             .put("note", "real host page: log in inside the WebView, reload, stay logged in = cookies work"))
     }
 
-    /** Per-target proxy counters for hostPort, plus allRequests = every request the proxy saw (direct check). */
+    /** Per-target counters, plus allRequests = every request the proxy saw (direct check). */
     private fun proxySnapshot(hostPort: String): JSONObject {
         val p = TsNode.status().optJSONObject("proxy") ?: return JSONObject()
         val t = p.optJSONObject("targets")?.optJSONObject(hostPort.lowercase()) ?: JSONObject()
@@ -210,7 +196,7 @@ class SelfCheck(private val a: S0Activity, private val cfg: S0Config) {
     private fun network(): JSONObject {
         val cm = a.getSystemService(ConnectivityManager::class.java)
         val caps = cm.getNetworkCapabilities(cm.activeNetwork)
-        // AND-DIAG: every network with its interface and transports (another VPN app shows up as a vpn network/tun*).
+        // Every network: another VPN app shows up as a vpn network/tun*.
         val all = JSONArray()
         @Suppress("DEPRECATION")
         for (n in cm.allNetworks) {
@@ -228,7 +214,7 @@ class SelfCheck(private val a: S0Activity, private val cfg: S0Config) {
             .put("networkChanges", TsNode.networkChanges)
     }
 
-    /** Reads the ELF program headers of libgojni.so (extracted dir, or the APK entry) → min p_align of PT_LOAD. */
+    /** The minimum p_align of PT_LOAD in libgojni.so (extracted dir, or the APK entry). */
     private fun elfAlignment(): JSONObject {
         val o = JSONObject()
         val ai = a.applicationInfo

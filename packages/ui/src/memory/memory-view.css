@@ -15,13 +15,11 @@
 .memory-content h1:focus { outline: 0; }
 .memory-columns {
   display: grid;
-  /* The list column's width is the list pages' one value (list-filters.css): as wide as the work items' list. */
+  /* list-filters.css has the width, so the list is as wide as the work items'. */
   grid-template: 30px auto / var(--list-columns);
   align-items: start;
   gap: 16px 14px;
 }
-/* As the work items' toolbar (list-filters.css .list-toolbar): 项目, 类型, then the search, a magnifier where the
-   column is narrow. */
 .memory-filters { grid-area: 1 / 1; }
 .memory-scope { margin-bottom: 10px; }
 .memory-list, .memory-detail { min-width: 0; border: var(--hair) solid var(--line); border-radius: var(--r8); }
@@ -67,8 +65,8 @@
 .memory-note p, .memory-detail-empty { color: var(--muted); font-size: calc(13px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
 .memory-detail .memory-note { padding-inline: 0; }
 
-/* Two columns: the heading, the search and the scope stay put; the list and the detail each scroll on their own (owner
-   2026-12-01), each only as tall as its content up to the columns' height. One column (below) keeps the page scrolling. */
+/* Two columns: the heading, the search and the scope stay put; the list and the detail each scroll on their own, only as
+   tall as their content up to the columns' height. One column (below) scrolls the page as a whole. */
 @media (min-width: 721px) {
   @container (min-width: 521px) {
     .memory-content { display: flex; flex-direction: column; height: 100%; }
@@ -98,9 +96,8 @@
   .memory-text { margin-top: 6px; }
 }
 
-/* The phone app (Android) in one column: a picked memory's detail takes the list's place until 返回列表 — the
-   back gesture presses it (mobile-shell.ts) —, as the work items' detail does; before a pick the list shows alone. A browser
-   keeps the two stacked. */
+/* The phone app in one column: a picked memory's detail takes the list's place until 返回列表, which the back gesture
+   presses (mobile-shell.ts). A browser keeps the two stacked. */
 .memory-detail-back { display: none; }
 @media (max-width: 720px) {
   :root[data-shell] .memory-detail-back { display: inline-flex; }

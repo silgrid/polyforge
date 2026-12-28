@@ -28,11 +28,6 @@ function placesFrom(key: string) {
     '.run-pane [role="tab"][aria-selected="true"]'];
 }
 
-/**
- * 「队列」: the tickets that have not started, section by section in the host's order. A draft is talked through, a
- * reviewed ticket confirmed, a ready or failed one submitted, a finished one closed once it is checked, all from its
- * card; the rest of the card opens the ticket.
- */
 export function QueueTab({ open, rows, truncated, shows, filtered, labels, expanded, reload, onOpen, onChat }: {
   open: boolean; rows: readonly CardRow[]; truncated: readonly CardsTruncated[];
   /** Whether the project filter shows a project's tickets; `filtered`: it shows one project alone. */

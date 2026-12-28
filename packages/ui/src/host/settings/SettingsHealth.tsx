@@ -18,15 +18,8 @@ import './settings-health.css';
 import { useReadAgain } from '@polyforge/ui/kit/browser';
 
 /*
- * 设置 › 主机 › 健康检查: 「开始检查」 has the shown host run `pf doctor --page`, read its services, Tailscale, download
- * origins, disks and umask (GET/POST /api/host/health, packages/host/src/host-health.ts), and in the Linux app its own
- * computer's AppArmor state (the readLinuxSandbox prop, polyforgeClient.linuxSandbox). health-view.ts makes the rows; the
- * page lists them in one card as they arrive, what needs care first with its sentence and its fix — a page to open or a
- * command to copy — and the rest folded in one line, 「正常 26 项」; a row's name opens its details, doctor's words under
- * 「原文」, a row of tools one part each with its own fix. A phone has cards of 需要处理 and 提醒 with the pages to go to (a
- * fix that opens a page the phone does not show is left out, by the desktopOnly prop) and, in that line, names and
- * sentences alone. The page never checks on its own: the
- * last check (kept by the host until it restarts) shows until the next one.
+ * GET/POST /api/host/health (packages/host/src/host-health.ts); health-view.ts makes the rows. The page never checks on its
+ * own: the last check (kept by the host until it restarts) shows until the next one.
  */
 
 const tones: Record<HealthStatus, BadgeTone | undefined> = { fail: 'red', warn: 'amber', pass: 'green', skip: undefined };
@@ -55,7 +48,6 @@ function RowAction({ action, onAct }: { action: HealthAction; onAct: Act }) {
   </span>;
 }
 
-/** A phone offers no way to a page it does not show (nav.tsx desktopOnly). */
 const offered = (action: HealthAction | undefined, phone: boolean, desktopOnly: DesktopOnly): action is HealthAction =>
   action !== undefined && !(phone && action.kind === 'open' && desktopOnly(action.page));
 
@@ -70,7 +62,6 @@ function PartItem({ part, phone, onAct, desktopOnly }: { part: HealthPart; phone
   </li>;
 }
 
-/** A phone's row: a card with its sentence, its parts and its fix. */
 function HealthItem({ row, onAct, desktopOnly }: { row: HealthRow; onAct: Act; desktopOnly: DesktopOnly }) {
   return <li className="pf-set-card pf-settings-health-row" role="group" aria-label={row.title} data-status={row.status}>
     <div className="pf-settings-health-head">
@@ -92,7 +83,6 @@ function Parts({ row, ...item }: { row: HealthRow; phone: boolean; onAct: Act; d
 
 const RowName = ({ row }: { row: HealthRow }) => <>{row.title}{row.connection && <span className="pf-settings-muted"> {row.connection}</span>}</>;
 
-/** The rows that are well or were not checked, in one line that opens them under it. */
 function WellRows({ rows, children }: { rows: readonly HealthRow[]; children: ReactNode }) {
   const { pass, skip } = healthCounts(rows);
   const [open, setOpen] = useState(false);
@@ -102,7 +92,6 @@ function WellRows({ rows, children }: { rows: readonly HealthRow[]; children: Re
     name={[pass && `正常 ${pass} 项`, skip && `未检查 ${skip} 项`].filter(Boolean).join(' · ')}>{children}</FoldRow>;
 }
 
-/** A desktop's list: a row that needs care says its sentence and fix; a row's name opens its parts and doctor's words. */
 function HealthList({ care, well, onAct, desktopOnly }: { care: HealthRow[]; well: HealthRow[]; onAct: Act; desktopOnly: DesktopOnly }) {
   const fold = useFold();
   const item = (row: HealthRow) => {
@@ -125,10 +114,7 @@ export function SettingsHealth({ connected, cells, navigate, desktopOnly, readLi
   connected: boolean; cells?: readonly SettingsCell[]; navigate: (page: SettingsPage, target?: SettingsTarget) => void;
   /** Which pages a phone does not show (the desktop's nav.tsx): a fix that opens one stays on the desktop. */
   desktopOnly: DesktopOnly;
-  /**
-   * The Linux app's own computer's sandbox state and the command that installs its AppArmor profile (the desktop's
-   * shared/linux-sandbox.ts), read once on mount; undefined without the app's bridge, and a failed read shows no row.
-   */
+  /** The Linux app's own computer, read once on mount; undefined without the app's bridge, and a failed read shows no row. */
   readLinuxSandbox?: () => Promise<LinuxSandboxHealth | undefined>;
 }) {
   const phone = usePhone();

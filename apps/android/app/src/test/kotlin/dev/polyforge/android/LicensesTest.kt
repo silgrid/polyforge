@@ -5,7 +5,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/** 开源许可 (S8): the parser, and the lists this build generated (build-aar.sh + the Gradle task) are complete. */
 class LicensesTest {
     private val apache = "Apache License\nVersion 2.0, January 2004"
 
@@ -22,7 +21,7 @@ class LicensesTest {
         assertEquals("Some License\nhttps://x/l", items.single { it.name == "x:y" }.text)
     }
 
-    /** The generated assets (testDebugUnitTest depends on generateDebugOpenSourceLicenses). */
+    /** testDebugUnitTest depends on generateDebugOpenSourceLicenses. */
     @Test fun generatedListsAreComplete() {
         val dir = File(System.getProperty("pf.licensesDir") ?: error("pf.licensesDir not set by the build"))
         val items = Licenses.parse(dir.resolve("go.json").readText(), dir.resolve("maven.json").readText(), dir.resolve("Apache-2.0.txt").readText())

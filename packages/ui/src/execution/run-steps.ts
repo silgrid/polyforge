@@ -39,7 +39,7 @@ type Attempt = { startedAt: string; startMs: number; open: boolean; endedMs?: nu
 type StepState = { attempt?: Attempt; round: number; reworks: number; sessions: RunStepSession[]; decisions: RunDecisionView[] };
 const wholeActions: readonly Decision['action'][] = ['accept', 'done', 'fail', 'park'];
 const budgetUnits: Record<string, number> = { ms: 1, s: 1_000, m: 60_000, h: 3_600_000 };
-/** A step budget such as 1h30m or 500ms as milliseconds; undefined when empty or malformed. */
+/** Such as 1h30m or 500ms; undefined when empty or malformed. */
 export function budgetToMs(budget: string | undefined): number | undefined {
   const value = budget?.trim();
   if (!value) return;

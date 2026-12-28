@@ -11,9 +11,8 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * Redroid E2E hooks (redroid build type only; declared exported="false" in src/redroid/AndroidManifest.xml, so only the
- * app itself or root can start it: the scripts use `adb shell su 0 am start -n dev.polyforge.android/.TestHookActivity`).
- * It queues the command for MainActivity and brings MainActivity up. Extras:
+ * Redroid E2E hooks, not exported, so only the app itself or root can start it: the scripts use `adb shell su 0 am start -n
+ * dev.polyforge.android/.TestHookActivity`. Extras:
  *   pf.control <url>   private Headscale instead of Tailscale (EmbeddedTs.changeControl, clears the node state)
  *   pf.tsMode, pf.bgCloseSec, pf.keepAlive, pf.preview, pf.theme, pf.tsLogin, pf.diag, pf.qrImage
  */
@@ -41,8 +40,7 @@ object TestHooks {
             File(a.filesDir, "diag.json").writeText(a.diagnostics().toString(2))
             Log.i(MainActivity.TAG, "test diagnostics written")
         }
-        // Redroid has no camera: a QR image the test put into the app's files goes through the same ZXing decoder as
-        // 「从图片识别」; the confirm page still needs the tap.
+        // Redroid has no camera: a QR image the test put into the app's files goes through the decoder of 「从图片识别」.
         val name = i.getStringExtra("pf.qrImage") ?: return
         val f = File(a.filesDir, name).canonicalFile
         if (f.parentFile != a.filesDir.canonicalFile || !f.exists()) return

@@ -6,9 +6,8 @@ import org.junit.Test
 import java.io.File
 
 /**
- * TESTA/AND4 security fix, as a regression gate over the sources (the built APKs are checked by e2e/check_apk_hooks.py):
- * the debug APK the owner installs must not contain test hooks other apps can reach, the test CA trust, or an exported
- * S0 screen. Hook code lives only in src/redroid (the local Redroid build type, never handed out).
+ * A gate over the sources (e2e/check_apk_hooks.py checks the built APKs): the debug APK must not contain test hooks other
+ * apps can reach, the test CA trust, or an exported self-check screen. Hook code lives only in src/redroid.
  */
 class SecurityGateTest {
     private val app = File(System.getProperty("user.dir")!!).let { if (File(it, "src/main").isDirectory) it else File(it, "app") }

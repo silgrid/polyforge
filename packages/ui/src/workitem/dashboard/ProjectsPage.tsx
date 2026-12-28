@@ -1,5 +1,3 @@
-// 项目 (design v1 §5.2, v2 §7): every project the key may read, and one project's members, repos, latest work
-// items, where this host maps it and what of it runs now. Read-only: changes are 「去设置 › 项目」.
 import type { DashboardOverview, DashboardProjectDetail, ProjectRole, Row } from '@polyforge/contract';
 import { workflowLabel } from '@polyforge/contract';
 import { statusLabel } from '../labels.tsx';
@@ -56,7 +54,6 @@ function Detail({ profile, name, overview, onItem, token }: {
   </div>;
 }
 
-/** No project to show: the sentence for an admin (none on the AIHub) or anyone else (a member of none), and the jump. */
 export function NoProjects({ aihub, admin }: { aihub: string; admin: boolean }) {
   return <div className="dash-empty-state">
     <p className="dash-empty">{admin ? `${aihub} 还没有项目。` : `你在 ${aihub} 上还不是任何项目的成员。`}</p>

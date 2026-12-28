@@ -12,15 +12,14 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * A host for JVM tests that answers the pairing and device API as specified (codes, Set-Cookie
- * attributes, the shared 8-failures-a-minute limit, one session per device, 401 on an unknown session). Only what the
- * shell sends is modelled. `legacy = true` behaves as a dev.25 host (no device API: 401 before any route). provenance-ok: the parameter's own name
+ * Answers the pairing and device API as specified; only what the shell sends is modelled.
+ * `legacy`: a host without the device API (401 before any route). provenance-ok: the parameter's own name
  * `name`: the name its origin carries, `localhost` for a second host the phone tells apart from one at 127.0.0.1.
  */
 class FakeHost(val password: String = "host-key", val legacy: Boolean = false, val name: String = "127.0.0.1") : AutoCloseable {
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
     val origin get() = "http://$name:${server.address.port}"
-    /** Every request: method, path, headers (lowercase names), body. */
+    /** Header names lowercase. */
     data class Seen(val method: String, val path: String, val headers: Map<String, String>, val body: String)
     val seen = CopyOnWriteArrayList<Seen>()
     private val rnd = SecureRandom()
@@ -35,15 +34,15 @@ class FakeHost(val password: String = "host-key", val legacy: Boolean = false, v
     val sessions = HashMap<String, String>()
     var failures = 0
     var full = false
-    /** Concurrency probe: the most device logins in flight at once. */
+    /** The most device logins in flight at once. */
     val inFlight = AtomicInteger(0)
     @Volatile var maxInFlight = 0
     @Volatile var loginDelayMs = 0L
     /** Set: a device login stays in flight until it opens. */
     @Volatile var loginGate: CountDownLatch? = null
-    /** GET /api/devices/ca: the host's own certificate as PEM; null = a host without one (404 no-host-ca). */
+    /** The host's own certificate as PEM; null = a host without one (404 no-host-ca). */
     @Volatile var caPem: String? = null
-    /** GET /api/alerts (a logged-in session): its answer; null = a host before alerts (404). */
+    /** null = a host without alerts (404). */
     @Volatile var alerts: JSONObject? = null
 
     init {
@@ -52,7 +51,6 @@ class FakeHost(val password: String = "host-key", val legacy: Boolean = false, v
         server.start()
     }
 
-    /** What the owner's settings page does: a ticket for `origin` (default this host's own). */
     fun ticket(forOrigin: String = origin): String { val t = token(); tickets[sha(t)] = forOrigin; return t }
 
     fun pairingUrl(t: String, forOrigin: String = origin, pin: String? = null) = "$forOrigin/app/pair#v1.$t" + (pin?.let { ".$it" } ?: "")
@@ -124,7 +122,6 @@ class FakeHost(val password: String = "host-key", val legacy: Boolean = false, v
             "/api/devices/ca" -> {
                 if (method != "GET") return err(ex, 405, null)
                 val pem = caPem ?: return err(ex, 404, "no-host-ca")
-                // The route's answer as the host writes it: the PEM and the fingerprint people compare.
                 return reply(ex, 200, JSONObject().put("ca", pem).put("fingerprint", PinnedCa.parse(pem)?.let(PinnedCa::display) ?: ""))
             }
             "/api/devices/claim" -> {

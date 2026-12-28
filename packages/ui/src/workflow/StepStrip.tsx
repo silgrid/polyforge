@@ -2,7 +2,7 @@ import { Fragment } from 'react';
 import type { LaneStep } from '@polyforge/contract';
 import './step-strip.css';
 
-/** A workflow's steps on one line, one of them shown; a dot marks the ones the project sets on their own. */
+/** `marked`: the steps the project sets on their own. */
 export function StepStrip({ steps, marked, selected, onSelect }: {
   steps: readonly LaneStep[]; marked: readonly boolean[]; selected?: number; onSelect: (index: number) => void;
 }) {

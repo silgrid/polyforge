@@ -6,9 +6,9 @@ import java.io.File
 import java.security.SecureRandom
 
 /**
- * A host this phone was paired with. `revoked`: the host refused the device credential (device removed, host key
- * rotated, AH §3.3 `device-invalid`); the credential is deleted and only a new scan brings the host back. `ca`: the
- * host's own certificate (PEM) pinned at pairing (PinnedCa), trusted for this host only; null = the system's roots.
+ * `revoked`: the host refused the device credential (device removed, host key rotated); only a new scan brings the host
+ * back. `ca`: the host's own certificate (PEM) pinned at pairing (PinnedCa), trusted for this host only; null = the
+ * system's roots.
  */
 data class Host(
     val id: String,
@@ -22,13 +22,13 @@ data class Host(
     val ca: String? = null,
 ) {
     val cleartext get() = Origins.isCleartext(origin)
-    /** The pinned certificate; null without one, or when the stored PEM is unreadable (then nothing beyond the system's is trusted). */
+    /** Null also when the stored PEM is unreadable: then nothing beyond the system's roots is trusted. */
     val pinnedCa get() = ca?.let(PinnedCa::parse)
 }
 
 /**
- * hosts.json under noBackupFilesDir (plan §3.3), written atomically. Holds no secret: the credentials live in
- * CredentialStore. At most one host per origin: a new pairing with a known origin replaces that host's device.
+ * hosts.json under noBackupFilesDir. Holds no secret: the credentials live in CredentialStore. At most one host per
+ * origin: a new pairing with a known origin replaces that host's device.
  */
 class HostStore(private val file: File) {
     private val rnd = SecureRandom()
@@ -40,7 +40,6 @@ class HostStore(private val file: File) {
     fun get(id: String) = all().firstOrNull { it.id == id }
     fun byOrigin(origin: String) = all().firstOrNull { it.origin == origin }
 
-    /** The host shown last (启动时直接进上次打开的主机), unless it was revoked. */
     fun lastOpened(): Host? = all().filter { !it.revoked && it.lastOpenedAt > 0 }.maxByOrNull { it.lastOpenedAt }
 
     fun newId(): String {
@@ -48,7 +47,7 @@ class HostStore(private val file: File) {
         return b.joinToString("") { "%02x".format(it) }
     }
 
-    /** Adds `host`, or replaces the host with the same id or origin (keeping that id). Returns the stored host. */
+    /** Replaces the host with the same id or origin (keeping that id). Returns the stored host. */
     @Synchronized
     fun put(host: Host): Host {
         val list = all().toMutableList()
@@ -69,7 +68,7 @@ class HostStore(private val file: File) {
         return list[i]
     }
 
-    /** The user's own name for a host; an empty one goes back to its address. */
+    /** An empty name goes back to the host's address. */
     fun rename(id: String, name: String) = update(id) { it.copy(name = name.trim().ifEmpty { Origins.displayName(it.origin) }) }
 
     @Synchronized

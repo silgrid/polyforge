@@ -10,18 +10,14 @@ import './settings-harness-env.css';
 import { useHarnessRead } from '../harness-read.ts';
 
 /*
- * 设置 › Harness › Pi / Claude Code › AGENTS.md: the Harness's global instructions file, from the host's
- * /api/settings/harness-instructions (packages/session/src/harness-instructions.ts; kept in step by
- * desktop/test/settings-harness-instructions.spec.ts and packages/session/test/harness-instructions.test.ts).
- *
- * GET → { claude: side, pi: side }, side { file, exists, content, version, error?, claudeMdRules? }. POST { harness, content, version }
- * → the read after it; a file changed since the read is refused (409) and the draft stays, so nothing is overwritten
- * unseen. A phone only says to edit it on a computer and reads nothing.
+ * The host's /api/settings/harness-instructions (packages/session/src/harness-instructions.ts). GET → { claude: side,
+ * pi: side }, side { file, exists, content, version, error?, claudeMdRules? }; POST { harness, content, version } → the read
+ * after it. A file changed since the read is refused (409) and the draft stays, so nothing is overwritten unseen.
  */
 
 type Side = { file: string; exists: boolean; content: string; version: string; error?: string; claudeMdRules?: boolean };
 type Snapshot = Record<Harness, Side>;
-/** An edit not saved yet, and the version of the file it started from (a save carries it). */
+/** `version`: of the file the edit started from; a save carries it. */
 type Draft = { text: string; version: string };
 
 const path = '/api/settings/harness-instructions';
@@ -31,7 +27,6 @@ function readSnapshot(value: unknown): Snapshot {
   return object(value) as Snapshot;
 }
 
-/** A Harness's AGENTS.md tab: one read each time it shows (a desktop's), then the file in a text area and 「保存」. */
 export function HarnessInstructions({ harness, active, disabled }: { harness: Harness; active: boolean; disabled: boolean }) {
   const phone = usePhone();
   const { load, setLoad, retry } = useHarnessRead(path, readSnapshot, active);

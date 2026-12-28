@@ -1,7 +1,4 @@
-/* 设置 › 主机 › 健康检查 (SettingsHealth.tsx): on a phone one card per row — its state, title and connection on one line
-   with its fix at the right, its sentence under it, its parts listed under that; a desktop's rows are kit/settings/rows.css's.
-   Colors are the client's tokens. */
-/* A desktop's list reaches the bottom of what 设置 shows: 76px is the page's head and the status line above the list. */
+/* The list reaches the bottom of what 设置 shows: 76px is the page's head and the status line above the list. */
 .pf-settings:not([data-phone]) .pf-settings-content:has(.pf-settings-health) { container-type: size; }
 .pf-settings:not([data-phone]) .pf-settings-health .pf-set-scroll[data-tall] { max-height: max(200px, 100cqh - 76px); }
 /* What a row under 「正常 N 项」 opens starts where its name does. */

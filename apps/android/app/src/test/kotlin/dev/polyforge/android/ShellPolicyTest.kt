@@ -46,7 +46,6 @@ class ShellPolicyTest {
         assertEquals("""{"t":"reply","id":9,"value":[]}""", Bridge.reply(9, org.json.JSONArray()))
         assertEquals(Bridge.Message.Theme("dark"), Bridge.parse("""{"t":"theme","value":"dark"}"""))
         assertNull(Bridge.parse("""{"t":"theme","value":"pink"}"""))
-        // 雾青: light with the page's canvas; a canvas that is no #rrggbb goes as none.
         assertEquals(Bridge.Message.Theme("light", 0xFFECF3F0.toInt()), Bridge.parse("""{"t":"theme","value":"light","canvas":"#ecf3f0"}"""))
         for (bad in listOf("\"ecf3f0\"", "\"#ecf3f\"", "\"#ecf3f0aa\"", "\"#ecf3fg\"", "\"red\"", "7", "null", "{}"))
             assertEquals(bad, Bridge.Message.Theme("light"), Bridge.parse("""{"t":"theme","value":"light","canvas":$bad}"""))
@@ -62,10 +61,6 @@ class ShellPolicyTest {
         assertEquals("""{"t":"keyboard","height":300}""", Bridge.keyboard(300))
     }
 
-    /**
-     * The page under the navigation bar: only a page that declared it (onBottomInset) gets the bottom inset, each change
-     * once; a new document has declared nothing until it does again.
-     */
     @Test fun theShellTellsADeclaringPageItsBottomInset() {
         val posted = mutableListOf<String>()
         val e = PageEdge { posted += it }
@@ -85,10 +80,6 @@ class ShellPolicyTest {
         assertEquals("""{"t":"inset","bottom":24}""", posted.last())
     }
 
-    /**
-     * The page and the keyboard: a page that declared it (onKeyboard) hears each final height once and has a WebView no
-     * inset pads; until it does, and again in a new document, the keyboard pads the WebView as before.
-     */
     @Test fun theShellTellsADeclaringPageTheKeyboardsFinalHeight() {
         val posted = mutableListOf<String>()
         val e = PageEdge { posted += it }
@@ -114,10 +105,6 @@ class ShellPolicyTest {
         assertEquals("one that comes under an open keyboard hears it", listOf("""{"t":"keyboard","height":320}"""), posted)
     }
 
-    /**
-     * The page's inset is the navigation bar the keyboard does not cover, in CSS pixels (dp); the whole bar for a page
-     * that hears the keyboard's height, whatever the keyboard does.
-     */
     @Test fun thePageBottomInsetIsTheUncoveredNavigationBar() {
         fun bottom(navPx: Int, imePx: Int, density: Float = 2.625f, web: WebBottom = WebBottom.KEYBOARD) = PageEdge.pageBottom(web, navPx, density) { imePx }
         assertEquals(48, bottom(navPx = 126, imePx = 0))
@@ -129,7 +116,6 @@ class ShellPolicyTest {
         assertEquals(48, PageEdge.pageBottom(WebBottom.NONE, 126, 2.625f) { throw AssertionError("the keyboard is read on none of its frames") })
     }
 
-    /** M-BRIDGE: saveFile and share as a header, ArrayBuffer messages and an end; replies carry objects. */
     @Test fun transferMessages() {
         assertEquals(Bridge.Message.Begin(4, Bridge.Kind.SAVE, "a.svg", "image/svg+xml"),
             Bridge.parse("""{"t":"save","name":"a.svg","mime":"image/svg+xml","id":4}"""))
@@ -153,7 +139,6 @@ class ShellPolicyTest {
             Bridge.saveCall("blob:http://h/1", "a\"b", ""))
     }
 
-    /** CONN-BAR: the shell's 「正在恢复连接」 reaches the page's one connection bar, each change once, a new document the current value. */
     @Test fun theShellReportsItsConnectionToThePage() {
         val posted = mutableListOf<String>()
         val c = PageConnection { posted += it }
@@ -168,12 +153,11 @@ class ShellPolicyTest {
         assertEquals(false, c.down)
     }
 
-    /** SHELLFIX: the system bars take the page's canvas; their icons are whichever of black and white reads better. */
     @Test fun systemBarsFollowThePageCanvas() {
         assertEquals(0xFFECF3F0.toInt(), SystemBars.canvas("#ecf3f0"))
         assertEquals(0xFF1E1E20.toInt(), SystemBars.canvas("#1E1E20"))
         for (bad in listOf("ecf3f0", "#ecf3f", "#ecf3f00", "#ecf3fg", "", null, 7)) assertNull("$bad", SystemBars.canvas(bad))
-        // 雾青, 浅色 and 深色's canvases (style.css --canvas), then the extremes and two mid colours.
+        // Three palettes' canvases (style.css --canvas), then the extremes and two mid colours.
         for ((hex, dark) in listOf("#ecf3f0" to true, "#f7f7f8" to true, "#1e1e20" to false, "#ffffff" to true, "#000000" to false,
             "#808080" to true, "#0000ff" to false)) assertEquals(hex, dark, SystemBars.darkIcons(SystemBars.canvas(hex)!!))
     }

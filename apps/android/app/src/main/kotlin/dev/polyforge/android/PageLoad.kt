@@ -5,27 +5,19 @@ import java.util.Locale
 import kotlin.math.roundToLong
 
 /**
- * Opening a host page (ANDLOAD; the owner's phone 2026-12-03: about 3 minutes of white page at 12–25 KB/s): what the
- * native loading screen shows from the tap to the page's first screen, and when it gives up. Pure (PageLoadTest);
- * MainActivity feeds it the open flow, WebShell's navigations and new documents, the page's boot marker (V/client README
- * 「页面启动标记」) and the embedded proxy's byte counter, and shows `view()` until `outcome` leaves Loading.
- *
- * - Ready: <html data-pf-boot="ready">; a page without the boot guard (window.__pfBoot; dev.26 hosts) once its document
- *   is complete. Only a document the shell saw start after the latest navigation counts (the bridge's hello), and only
- *   a marker read in that document: a load that was replaced (a reload) reports its own finish, which never counts.
- *   Nothing is decided from a fixed wait after a load.
- * - Failed: the page's fatal marker (any code); no byte for `stallMs` where bytes are counted (an https tailnet host
- *   through the embedded proxy: a slow link that keeps moving never times out); a loaded page that did not start within
- *   `startMs`; `capMs` of foreground time in the page phase. Clocks pause while the app is in the background (Android
- *   15+ blocks a background app's network). Before the page phase the open flow's own limits apply (awaitReady, HostApi).
+ * What the native loading screen shows until the page's first screen, and when it gives up. Pure (PageLoadTest).
+ * - Ready: <html data-pf-boot="ready">; a page without the boot guard (window.__pfBoot) once its document is complete.
+ *   Only a marker read in a document that started after the latest navigation counts (the bridge's hello): a load that a
+ *   reload replaced reports its own finish.
+ * - Failed: the page's fatal marker; no byte for `stallMs` where bytes are counted; a loaded page that did not start within
+ *   `startMs`; `capMs` in the page phase. Clocks pause in the background: Android 15+ blocks a background app's network.
  */
 class PageLoad(private val now: () -> Long, val cfg: Config = Config()) {
     /**
-     * stallMs 60 s: Chromium gives a proxy tunnel 10 s to connect and the ConnectionWatch's recovery (12 s quiet probe,
-     * then 3 × (10 s probe + 2 s)) settles within about 50 s; a minute without one byte in the foreground is a dead link,
-     * while 12 KB/s delivers a byte every few milliseconds. capMs 10 min: the owner's 1.8 MB page at 12–25 KB/s took about
-     * 3 min; 10 min still lets a 6 MB page through at 10 KB/s. startMs 60 s: a loaded page renders its first screen in
-     * well under a second.
+     * stallMs: Chromium gives a proxy tunnel 10 s to connect and the ConnectionWatch's recovery settles within about 50 s, so a
+     * minute without one byte is a dead link, while 12 KB/s delivers a byte every few milliseconds. capMs: a 1.8 MB page at
+     * 12–25 KB/s takes about 3 min; 10 min still lets a 6 MB page through at 10 KB/s. startMs: a loaded page renders its first
+     * screen in well under a second.
      */
     data class Config(val stallMs: Long = 60_000, val startMs: Long = 60_000, val capMs: Long = 10 * 60_000, val slowAfterMs: Long = 15_000)
 
@@ -35,10 +27,9 @@ class PageLoad(private val now: () -> Long, val cfg: Config = Config()) {
 
     enum class Mark { DONE, ACTIVE, PENDING }
     data class Row(val step: Step, val mark: Mark, val ms: Long?, val detail: String?)
-    /** `slow`: the page phase has taken a while, the screen explains why (first download, later from the cache). */
     data class View(val rows: List<Row>, val elapsedMs: Long, val slow: Boolean)
 
-    /** The boot marker as WebShell reads it: `root` = the page's #root exists (not an error page), `complete` = readyState. */
+    /** `root` = the page's #root exists (not an error page), `complete` = readyState. */
     data class Marker(val boot: String?, val fatal: String?, val message: String?, val guard: Boolean, val root: Boolean, val complete: Boolean) {
         companion object {
             /** evaluateJavascript's JSON of WebShell.BOOT_PROBE; null for anything else (no document, a script error). */
@@ -61,7 +52,7 @@ class PageLoad(private val now: () -> Long, val cfg: Config = Config()) {
     var outcome: Outcome = Outcome.Idle; private set
     /** The page itself is on its way (navigation issued), not a step before it. */
     val inPagePhase get() = outcome == Outcome.Loading && pagePhase
-    /** Transitions for 「复制诊断」 (`load`), oldest first. */
+    /** For 「复制诊断」, oldest first. */
     val log = ArrayDeque<String>()
 
     private var steps = emptyList<Step>()
@@ -86,7 +77,7 @@ class PageLoad(private val now: () -> Long, val cfg: Config = Config()) {
         while (log.size > 40) log.removeFirst()
     }
 
-    /** A new open: `steps` in order, the first one active, every clock from now; signals of the page before it do not count. */
+    /** Every clock starts from now; signals of the page before it do not count. */
     fun begin(steps: List<Step>) {
         this.steps = steps
         current = 0
@@ -101,7 +92,6 @@ class PageLoad(private val now: () -> Long, val cfg: Config = Config()) {
         record("begin ${steps.joinToString(",") { it.key }}")
     }
 
-    /** Moves on to `s` (the steps before it are done). */
     fun step(s: Step) {
         val i = steps.indexOf(s)
         if (outcome != Outcome.Loading || i < 0 || i == current) return
@@ -111,7 +101,7 @@ class PageLoad(private val now: () -> Long, val cfg: Config = Config()) {
         record("step ${s.key}")
     }
 
-    /** WebShell issued navigation `gen` for the page (load, reload): the page phase; a shown page loads again. */
+    /** A page that already showed loads again. */
     fun navigation(gen: Int) {
         if (outcome != Outcome.Loading) begin(listOf(Step.DOWNLOAD, Step.START))
         this.gen = gen
@@ -122,7 +112,7 @@ class PageLoad(private val now: () -> Long, val cfg: Config = Config()) {
         record("navigation $gen")
     }
 
-    /** The document of navigation `gen` exists (the bridge's hello from the page's origin). */
+    /** The bridge's hello from the page's origin. */
     fun document(gen: Int) {
         if (outcome != Outcome.Loading || gen != this.gen) return
         docGen = gen
@@ -130,26 +120,25 @@ class PageLoad(private val now: () -> Long, val cfg: Config = Config()) {
         record("document $gen")
     }
 
-    /** The page's script runs (it registered the back button: the first thing main.tsx does). */
+    /** The page registered the back button: the first thing main.tsx does. */
     fun script() {
         if (outcome != Outcome.Loading || docGen != gen) return
         step(Step.START)
         progress()
     }
 
-    /** A boot-marker reading from navigation `gen`'s document; anything else is ignored. */
     fun marker(gen: Int, m: Marker): Outcome {
         if (outcome != Outcome.Loading || gen != this.gen || docGen != gen) return outcome
         when {
             m.fatal != null -> fail("主机页面无法启动", "页面报告启动失败（代码 ${m.fatal}）：${(m.message ?: "").take(300)}", stop = false)
             m.boot == "ready" -> ready()
-            !m.guard && m.root && m.complete -> ready() // dev.26: no boot guard, its load event is all there is
+            !m.guard && m.root && m.complete -> ready() // no boot guard: the load event is all there is
             m.complete && loadedAt == null -> { loadedAt = now(); step(Step.START); progress(); record("loaded") }
         }
         return outcome
     }
 
-    /** The proxy's cumulative byte count for the host (null: not counted, e.g. a direct or plain-http host). */
+    /** `total` is cumulative; null: not counted, e.g. a direct or plain-http host. */
     fun bytes(total: Long?) {
         if (outcome != Outcome.Loading || !pagePhase) return
         if (total == null) { if (base == null) received = null; return }
@@ -170,7 +159,7 @@ class PageLoad(private val now: () -> Long, val cfg: Config = Config()) {
         record(if (on) "foreground" else "background")
     }
 
-    /** The timeouts (call about twice a second while Loading). */
+    /** Call about twice a second while Loading. */
     fun tick(): Outcome {
         if (outcome != Outcome.Loading || !pagePhase || !fg) return outcome
         val t = now()
@@ -187,7 +176,7 @@ class PageLoad(private val now: () -> Long, val cfg: Config = Config()) {
         return outcome
     }
 
-    /** A load in flight is not waited for (an error or a Tailscale gate is shown instead); other outcomes stay. */
+    /** An error or a Tailscale gate is shown instead; other outcomes stay. */
     fun cancel() {
         if (outcome != Outcome.Loading) return
         record("cancel")

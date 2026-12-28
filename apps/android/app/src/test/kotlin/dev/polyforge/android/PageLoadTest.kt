@@ -7,11 +7,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * ANDLOAD (owner's phone 2026-12-03: ~3 min of white page at 12–25 KB/s, then a false 「主机页面版本较旧」): the native
- * loading screen's model — steps, seconds waited, bytes; ready only from the page's own signals; never a fixed wait after
- * a load; a slow but moving download never times out, a stalled one does.
- */
 class PageLoadTest {
     private var t = 1_000_000L
     private val load = PageLoad({ t })
@@ -23,7 +18,6 @@ class PageLoadTest {
     private val dev26 = PageLoad.Marker(boot = null, fatal = null, message = null, guard = false, root = true, complete = true)
     private val errorPage = PageLoad.Marker(boot = null, fatal = null, message = null, guard = false, root = false, complete = true)
 
-    /** Opening a tailnet host: Tailscale 2 s, login 1 s, then the page's navigation `gen` and its document. */
     private fun openTailnet(gen: Int = 1) {
         load.begin(listOf(PageLoad.Step.TAILNET, PageLoad.Step.LOGIN, PageLoad.Step.DOWNLOAD, PageLoad.Step.START))
         pass(2_000); load.step(PageLoad.Step.LOGIN)
@@ -32,7 +26,7 @@ class PageLoadTest {
         pass(300); load.document(gen)
     }
 
-    /** The verdict at this moment (the model decides on its tick). */
+    /** The model decides on its tick. */
     private fun failure() = load.tick() as? PageLoad.Outcome.Failed
 
     @Test fun nothingLoadsBeforeBegin() {
@@ -123,10 +117,7 @@ class PageLoadTest {
         assertFalse("the page's own fatal screen stays loaded", f.stop)
     }
 
-    /**
-     * The owner's timeline (and Redroid baseline-bg): a reload while the first load runs; the replaced load's finish and
-     * a marker read in the old document must not count for the new navigation, and nothing decides from a fixed wait.
-     */
+    /** The replaced load's finish and a marker read in the old document must not count for the new navigation. */
     @Test fun signalsOfAReplacedNavigationAreIgnored() {
         openTailnet()
         pass(95_000); load.bytes(6_500_000)
@@ -140,7 +131,7 @@ class PageLoadTest {
         assertEquals(PageLoad.Outcome.Ready, load.marker(2, ready))
     }
 
-    /** Another host is opened: the WebView still shows the page before it until the new one's navigation. */
+    /** The WebView still shows the page before it until the new one's navigation. */
     @Test fun signalsOfThePageBeforeANewOpenAreIgnored() {
         openTailnet()
         assertEquals(PageLoad.Outcome.Ready, load.marker(1, ready))

@@ -2,27 +2,16 @@ package dev.polyforge.android
 
 import java.time.Instant
 
-/**
- * Pure rules of the embedded Tailscale node in the shell (plan §2.7, S9; JVM unit tests): which hosts it carries, the
- * ProxyController plan, what the node's state means for the user (login, device approval, key expiry), the D2 hint,
- * the node name.
- */
+/** Pure rules of the embedded Tailscale node in the shell (JVM unit tests). */
 object Tailnet {
-    /** Tailscale's admin console (device approval, key expiry); a custom control server's is `<control>/admin`. */
+    /** A custom control server's console is `<control>/admin`. */
     const val ADMIN_DEFAULT = "https://login.tailscale.com/admin/machines"
-    /** plan §2.7.3: warn this long before the node key expires. */
+    /** Warn this long before the node key expires. */
     const val EXPIRY_WARN_MS = 7L * 24 * 3600 * 1000
 
-    /**
-     * The hosts the embedded node carries in the 「内置」 mode: *.ts.net, 100.64.0.0/10, and names under the logged-in
-     * tailnet's MagicDNS suffix (a custom control server, e.g. Headscale, has its own; Origins.tailnetSuffix).
-     */
     fun carries(mode: AppSettings.TsMode, origin: String): Boolean = mode == AppSettings.TsMode.EMBEDDED && Origins.isTailnet(origin)
 
-    /**
-     * ProxyController plan (§2.7.2 step 5): the proxy rule, the reverse-bypass hosts (only they go through the proxy)
-     * and the proxy's host:port allowlist. null = no tailnet host: no override at all.
-     */
+    /** `hosts`: only they go through the proxy (reverse bypass). null = no tailnet host: no override at all. */
     data class ProxyPlan(val proxy: String, val hosts: List<String>, val allowlist: String)
 
     fun proxyPlan(proxyAddr: String, origins: List<String>): ProxyPlan? {
@@ -34,14 +23,13 @@ object Tailnet {
 
     fun adminUrl(control: String): String = if (control.isBlank()) ADMIN_DEFAULT else control.trim().trimEnd('/') + "/admin"
 
-    /** Key expiry as the shell shows it. */
     sealed class Expiry {
         object None : Expiry()
         data class Soon(val days: Int) : Expiry()
         object Expired : Expiry()
     }
 
-    /** `keyExpiry`: RFC 3339 from Tsbridge's nodeInfo ("" = the key does not expire). */
+    /** RFC 3339 from Tsbridge's nodeInfo ("" = the key does not expire). */
     fun expiry(nowMs: Long, keyExpiry: String?): Expiry {
         if (keyExpiry.isNullOrBlank()) return Expiry.None
         val at = try { Instant.parse(keyExpiry).toEpochMilli() } catch (_: Exception) { return Expiry.None }
@@ -59,7 +47,6 @@ object Tailnet {
         Expiry.Expired -> "内置 Tailscale 的登录已到期，请重新登录 Tailscale。"
     }
 
-    /** What the node's state means before a tailnet host can be opened. */
     sealed class Gate {
         object Ready : Gate()
         object Starting : Gate()
@@ -86,7 +73,6 @@ object Tailnet {
         is Gate.Failed -> g.message
     }
 
-    /** The gate's explanation under a title that already names it (AND4 screens). */
     fun gateDetail(g: Gate): String = when (g) {
         Gate.Ready -> "已连接"
         Gate.Starting -> "稍等片刻。"
@@ -95,18 +81,14 @@ object Tailnet {
         is Gate.Failed -> g.message
     }
 
-    /**
-     * A tailnet host (packages/identity/src/origins.ts) answers 403 when the phone's Tailscale
-     * account is not the host's. `hostSays` is the host's own sentence; the hint names the account the app is logged in
-     * with and the way out.
-     */
+    /** A tailnet host (packages/identity/src/origins.ts) answers 403 when the phone's Tailscale account is not the host's. */
     fun d2Hint(hostSays: String, loginName: String?): String {
         val who = if (loginName.isNullOrBlank()) "" else "App 内置 Tailscale 当前登录的账号是 $loginName。"
         val base = hostSays.ifBlank { "主机拒绝了这台手机的 Tailscale 账号。" }
         return "$base\n\n${who}请在「设置 → Tailscale」退出登录，再用与主机相同的 Tailscale 账号登录；或在主机「设置 → 主机 → 对外访问」放宽为 tailnet 所有成员。"
     }
 
-    /** plan §2.7.3 节点名: lowercase letters, digits, hyphens, ≤ 63, default `polyforge-<model>`. */
+    /** Lowercase letters, digits, hyphens, ≤ 63 (a DNS label); default `polyforge-<model>`. */
     fun nodeName(input: String?, model: String?): String {
         fun clean(s: String) = s.lowercase().replace(Regex("[^a-z0-9-]+"), "-").replace(Regex("-+"), "-").trim('-').take(63).trimEnd('-')
         val typed = clean(input.orEmpty())

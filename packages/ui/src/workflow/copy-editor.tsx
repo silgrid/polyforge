@@ -18,7 +18,6 @@ function replaceBody(md: string, body: string) {
 const laneConflict = (caught: unknown) => caught instanceof HttpError && caught.status === 409 && caught.payload.code === 'lane-conflict' && !runningConflict(caught);
 const laneBroken = (caught: unknown) => caught instanceof HttpError && caught.payload.code === 'lane-invalid';
 
-/** The edit-copy editor: LANE.md head form, step graph, Markdown body and brief files, debounced per-file writes. */
 export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, onSaved, onDiscarded }: {
   client: LaneClient; copyId: string; busy: boolean;
   onDirty?: (dirty: boolean) => void; onRunning?: () => void;

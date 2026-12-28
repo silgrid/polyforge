@@ -1,4 +1,3 @@
-// What holds a host off maintenance, in the page's words: the 调试 panel's host holds and session rows (host/debug/).
 import type { HostHold, SessionHold } from '@polyforge/contract';
 
 export const hostHoldLabels: Record<HostHold, string> = {

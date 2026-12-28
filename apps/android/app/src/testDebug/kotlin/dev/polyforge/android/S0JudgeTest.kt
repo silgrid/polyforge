@@ -6,13 +6,12 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** AND-DIAG: the self-check must judge the real navigation (phone runs 1+2), not whatever callback comes first. */
 class S0JudgeTest {
     private val url = "https://polyforge.tail0000.ts.net"
 
     @Test fun abortedPreviousNavigationDoesNotFinishTheNewLoad() {
-        // phone run 1: a navigation to the same URL is still in flight (tunnel dial pending); loadUrl aborts it and
-        // WebView posts a synthetic onPageFinished(url) (ERR_ABORTED compat) — no commit for our load yet.
+        // A navigation to the same URL is still in flight (tunnel dial pending); loadUrl aborts it and WebView posts a
+        // synthetic onPageFinished(url) (ERR_ABORTED compat), with no commit for our load yet.
         val g = NavGate(url)
         assertNull(g.onPageFinished(url, title = "about:blank"))
         assertFalse(g.done)
@@ -49,7 +48,7 @@ class S0JudgeTest {
     }
 
     @Test fun reusedTunnelCountsAsProxiedViaBytes() {
-        // phone run 2: the tunnel from an earlier HTTPS tap is reused — no new CONNECT, but bytes flow through it.
+        // The tunnel from an earlier load is reused: no new CONNECT, but bytes flow through it.
         val ok = NavGate.Result(url, "Polyforge", 120, null, 0, null, committed = true, committedUrl = "$url/app/")
         val v = S0Judge.page(listOf(ok, ok), viaProxy = true, route = S0Judge.Route(connects = 0, bytesDown = 4096, plainHttp = 0, otherProxyHits = 0), url = "$url/app/")
         assertEquals("pass", v.result)

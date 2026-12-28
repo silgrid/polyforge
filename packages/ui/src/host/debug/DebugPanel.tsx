@@ -1,10 +1,6 @@
-// The host page's 调试 panel (client README「调试面板」): a read-only view of this page's
-// connections to its host and of what the host holds — on a desktop the right side panel's fifth panel, one column,
-// 主机资源 on top (HostResources.tsx); on a phone 设置 › 主机 › 调试, without 主机资源. Opening it only reads: once a second
-// this page's own bookkeeping (shared/page-debug.ts, no request), and while it is shown and the page visible one
-// GET /api/workstation/debug every 2 s (and on a desktop GET /api/workstation/resources every 5 s). It starts, keeps or
-// reconnects nothing, writes no client state of its own, and shows states, counts and times only (titles from the page's
-// own list).
+// A read-only view of this page's connections to its host and of what the host holds (client README「调试面板」). It starts,
+// keeps or reconnects nothing and writes no client state; beside the page's own bookkeeping it makes one request, GET
+// /api/workstation/debug every 2 s while it is shown and the page visible.
 import { Component, useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { harnessFacts, hostHolds } from '@polyforge/contract';
@@ -31,16 +27,16 @@ import './debug-panel.css';
 export type DebugPanelProps = {
   /** `side`: the desktop's right side panel; `page`: 设置 › 主机 › 调试 on a phone. */
   variant: 'side' | 'page';
-  /** Whether it shows (a settings page not shown reads nothing). */
+  /** A settings page not shown reads nothing. */
   active: boolean;
-  /** A session's sidebar title, from the page's own list; on the screen only, never in the copy. */
+  /** From the page's own list; on the screen only, never in the copy. */
   titleOf: (id: string) => string | undefined;
   /** The versions the page has already read; nothing is requested for them. */
   versions: { client?: string; host?: string };
-  /** The page's own wiring (debug-state.ts DebugWiring): the shell's connection bar and event stream, which the panel reads but does not own. */
+  /** The shell's connection bar and event stream, which the panel reads but does not own. */
   wiring: DebugWiring;
   onClose?: () => void;
-  /** The side panel's 主机资源 card (a desktop's only). */
+  /** The 主机资源 card, a desktop's only. */
   resources?: boolean;
 };
 
@@ -55,7 +51,6 @@ const busyLabels: Record<keyof DebugSessionRow['busy'], string> = {
 const shortId = (id: string) => id.length > 10 ? `${id.slice(0, 8)}…` : id;
 const shown = () => document.visibilityState === 'visible';
 
-/** The page's surroundings, fixed for its life: its shell, the protocol it loaded over, https or not, loopback or not. */
 function readEnv(wiring: DebugWiring): PageEnv {
   const shell = phoneShell() ?? ((window as Window & { polyforgeClient?: unknown }).polyforgeClient ? 'mac-app' : 'browser');
   const navigation = performance.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined;
@@ -63,13 +58,12 @@ function readEnv(wiring: DebugWiring): PageEnv {
     loopback: loopbackHost(location.hostname) };
 }
 
-/** The connection bar's state on the browser's epoch clock; its first cause's words (`detail`) are never read. */
+/** On the browser's epoch clock; its first cause's words (`detail`) are never read. */
 function connectionView(): ConnectionView {
   const { down, since, sources, pending } = connectionSnapshot();
   return { down, since: down ? Math.round(Date.now() - (performance.now() - since)) : 0, sources: [...sources], pending };
 }
 
-/** A render failure stays inside the panel: one sentence, the page goes on. */
 class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
@@ -77,7 +71,6 @@ class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
 }
 
 export function DebugPanel(props: DebugPanelProps) {
-  // The side panel closes like the other four: ✕, its top bar icon, or Escape inside the side panel (App.tsx).
   if (props.variant === 'side') {
     return <aside id="debug-panel" className="shell-sidepanel debug-panel" data-variant="side" aria-label="调试">
       <Boundary><Panel {...props} /></Boundary>
@@ -102,7 +95,6 @@ function Panel({ variant, active, titleOf, versions, wiring, onClose, resources 
     document.addEventListener('visibilitychange', change);
     return () => document.removeEventListener('visibilitychange', change);
   }, [read]);
-  // Once a second while shown and visible: the page's own bookkeeping, no request.
   useEffect(() => {
     if (!active || !visible) return;
     read();
@@ -110,9 +102,9 @@ function Panel({ variant, active, titleOf, versions, wiring, onClose, resources 
     return () => clearInterval(timer);
   }, [active, visible, read]);
 
-  // The one request. Not PiWeb's (an unanswered request would take the connection bar's `request` link down) nor
-  // fetchWithLogin (a 401 would ask for the key): a full connection pool must not make the panel change the page, so it
-  // is the one link that does not report to connection-status.ts.
+  // Neither hostJson (an unanswered request would take the connection bar's `request` link down) nor fetchWithLogin (a 401
+  // would ask for the key): a full connection pool must not make the panel change the page, so it is the one link that does
+  // not report to connection-status.ts.
   usePoll(async signal => {
     const page = readPageDebug();
     const stream = page.stream && !page.stream.ended ? page.stream.id : null;
@@ -212,7 +204,7 @@ function PageSection({ input }: { input: DebugInput }) {
     <Row label="可见性" sub={page.visibility.trackingSince !== null ? joinParts([`隐藏过 ${page.visibility.hiddenCount} 次`,
       page.visibility.lastHiddenAt !== null && `上次隐藏于 ${ago(now - page.visibility.lastHiddenAt)}`]) : undefined}>
       {page.visibility.hidden ? '隐藏' : '可见'}</Row>
-    {/* Only when it has something to say: a connection that is fine is the header's 正常 (UI audit D-A1). */}
+    {/* Only when it has something to say: a connection that is fine is the header's 正常. */}
     {(connection.down || connection.pending > 0) && <Row label="连接状态" tone={connection.down ? 'warning' : undefined}
       sub={connection.pending ? `${connection.pending} 条消息待发送` : undefined}>
       {connection.down ? `断开 ${formatDuration(now - connection.since)}（${connection.sources.map(source => sourceLabels[source]).join('、')}）` : '已连接'}
@@ -231,7 +223,7 @@ function PageSection({ input }: { input: DebugInput }) {
   </Section>;
 }
 
-/** The poll's last round trips: the 5 s timeout is full height, on a square root; a failure is full and marked. */
+/** The 5 s timeout is full height, on a square root; a failure is full and marked. */
 function Spark({ samples }: { samples: ServerReading['samples'] }) {
   if (!samples.length) return null;
   return <svg className="debug-spark" viewBox={`0 0 ${samples.length * 4} 16`} preserveAspectRatio="none" aria-hidden="true">
@@ -288,7 +280,7 @@ function StreamSection({ input }: { input: DebugInput }) {
   </Section>;
 }
 
-/** Since the stream's last frame, against the 30 s after which the page reconnects; a mark at each 10 s heartbeat. */
+/** Since the last frame: a full bar is 30 s, with a mark at each 10 s. */
 function Freshness({ ageMs }: { ageMs: number }) {
   const fraction = Math.min(1, ageMs / 30_000);
   return <span className="debug-fresh" data-tone={ageMs >= 20_000 ? 'warning' : undefined} aria-hidden="true">
@@ -319,10 +311,7 @@ function HostSection({ input, name }: { input: DebugInput; name: (id: string) =>
   </Section>;
 }
 
-/**
- * What would hold off maintenance (a host update) now: the host's holds, then each locked session by name. The same
- * items a refused update names.
- */
+/** The same items a refused host update names. */
 function MaintenanceHolds({ snapshot, hostTime, name }: { snapshot: DebugSnapshot; hostTime: number; name: (id: string) => string }) {
   const { writes } = snapshot.holds;
   const items = hostHolds.filter(hold => hold === 'writes' ? writes.count > 0 : snapshot.holds[hold]).map(hold => hold === 'writes'

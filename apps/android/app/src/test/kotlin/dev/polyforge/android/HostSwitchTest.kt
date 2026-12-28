@@ -5,7 +5,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The page's host switcher (「乙」): the list it sees, what a switch does first, a failed switch's reason. */
 class HostSwitchTest {
     private fun host(id: String, name: String, origin: String, revoked: Boolean = false) =
         Host(id, name, origin, "d$id", "phone", addedAt = 1, revoked = revoked)
@@ -48,7 +47,6 @@ class HostSwitchTest {
         assertTrue(HostSwitch.ok().getBoolean("ok"))
     }
 
-    /** A host whose own login is still in the WebView (DeviceAuth.holds) is shown without another login. */
     @Test fun aHostThatStillHoldsItsLoginIsShownWithoutOne() {
         val hosts = listOf(a, c, d)
         assertEquals(HostSwitch.Plan.Show(c), HostSwitch.plan(c.id, hosts, current = a.id) { it == c })
@@ -67,7 +65,6 @@ class HostSwitchTest {
         assertEquals("failed", HostSwitch.code(HostApi.Failure.TooOld()))
     }
 
-    /** End to end against a host that is not there: DeviceAuth's failure maps to 'unreachable' and the credential stays. */
     @Test fun aHostThatDoesNotAnswerIsUnreachable() {
         val f = HostApi("http://127.0.0.1:9", transport = { _, _, _, _, _ -> throw java.net.ConnectException("refused") }).login(DeviceCredential("d", "c".repeat(43)))
         val failure = (f as HostApi.Result.Err).failure

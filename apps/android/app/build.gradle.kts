@@ -1,26 +1,21 @@
-// Polyforge Android shell (plan-android S5/S6/S9): Kotlin, native Compose screens + system WebView, tsbridge.aar
-// (../build-aar.sh): the embedded Tailscale node, the default 「Tailscale 连接方式」 since S9 (A20 go).
-// Build types:
-//   debug   – arm64-v8a, for the owner's phone (debug-signed).
+// tsbridge.aar comes from ../build-aar.sh. Build types:
+//   debug   – arm64-v8a, for a phone (debug-signed).
 //   redroid – x86_64, for the local Redroid test device; trusts the throwaway test CA given by -Ppf.testCa=<pem>
 //             (NSC debug-overrides, generated into build/, never checked in).
-// Both debug types also carry the S0 spike screen (src/s0, S0Activity) for the owner's S0 verdict and S9.
+// Both also carry the self-check screen (src/s0, S0Activity).
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// Oldest host Bundle this app pairs with (device API: AH, dev.26; HostApi.TooOld — the only version gate: every page is
-// opened after a device login, and the dev.26 page already registers onBack and reauth; its page has no boot marker, so
-// PageLoad takes its load event instead, ANDLOAD). The release kit reads this one line
-// (R/lib/android-pin.sh → android envelope minHost) and the home page shows 「主机需 <minHost> 或更新」: keep it a single
+// Oldest host Bundle this app pairs with (its device API; HostApi.TooOld is the only version gate). The release kit reads
+// this one line (tools/release/lib/android-pin.sh) and the home page shows 「主机需 <minHost> 或更新」: keep it a single
 // top-level literal and raise it when the app needs a newer host.
 val minHost = "0.3.0-dev.26"
 val testCa = providers.gradleProperty("pf.testCa").orNull
 
-// One property, -Ppf.devVersion=<X.Y.Z-dev.YYYYMMDD.N>, derives the dev-channel APK beside the release one: version,
-// .dev package suffix and「Polyforge Dev」. versionCode = YYMMDD*100+N needs N 1..99 to stay ordered within a day.
-// Without the property the release defaults below are unchanged.
+// -Ppf.devVersion=<X.Y.Z-dev.YYYYMMDD.N> makes the dev-channel APK, installed beside the release one. versionCode =
+// YYMMDD*100+N needs N 1..99 to stay ordered within a day.
 data class DevBuild(val versionName: String, val versionCode: Int)
 val devBuild = providers.gradleProperty("pf.devVersion").orNull?.let { raw ->
     val m = Regex("""^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)-dev\.([0-9]{8})\.([0-9]+)$""")
@@ -41,8 +36,7 @@ android {
         targetSdk = 36
         versionCode = devBuild?.versionCode ?: 9
         versionName = devBuild?.versionName ?: "0.3.0-rc.2"
-        // A20 = go (owner's real-phone S0, 2026-12-02): the embedded Tailscale node ships and is the default mode;
-        // 「使用手机上的 Tailscale App」 stays as the fallback setting.
+        // The embedded Tailscale node is the default mode; 「使用手机上的 Tailscale App」 is the fallback setting.
         buildConfigField("boolean", "EMBEDDED_TS_ENABLED", "true")
     }
 
@@ -70,7 +64,7 @@ android {
     }
 
     packaging {
-        // A19: native libs compressed in the APK (smaller download), extracted at install.
+        // Compressed in the APK (smaller download), extracted at install.
         jniLibs { useLegacyPackaging = true }
     }
 
@@ -86,7 +80,6 @@ android {
 
 kotlin { jvmToolchain(21) }
 
-// Generated NSC for the redroid build type: base config of main + debug-overrides trusting the test CA.
 if (testCa != null) {
     val xml = File(genRedroidRes, "xml/network_security_config.xml")
     val raw = File(genRedroidRes, "raw/s0_test_ca.pem")
@@ -109,9 +102,8 @@ if (testCa != null) {
     )
 }
 
-// 设置 → 开源许可 (plan §2.7.5, S8): every Maven module on the variant's runtime classpath with its POM license (parent POMs
-// followed), the Go modules linked into tsbridge.aar (../build-aar.sh → build/tsbridge/licenses-go.json) and the Apache
-// 2.0 text, as assets under licenses/. A module without a license fails the build: the list is complete or there is
+// 设置 → 开源许可: the Maven modules on the variant's runtime classpath, the Go modules linked into tsbridge.aar and the
+// Apache 2.0 text, as assets under licenses/. A module without a license fails the build: the list is complete or there is
 // no APK.
 abstract class OpenSourceLicenses : DefaultTask() {
     @get:Input abstract val components: ListProperty<String> // group:name:version
@@ -215,7 +207,7 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.12.4")
-    // A10: ZXing (Apache-2.0), no Google Play services.
+    // ZXing needs no Google Play services.
     implementation("com.journeyapps:zxing-android-embedded:4.3.0") { isTransitive = false }
     implementation("com.google.zxing:core:3.5.4")
     testImplementation("junit:junit:4.13.2")

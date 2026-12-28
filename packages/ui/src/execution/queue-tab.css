@@ -1,11 +1,9 @@
-/* 「队列」: one column of cards, each a button over the whole card with its own buttons on top. */
 .queue-section + .queue-section { margin-top: 14px; }
 .queue-cut { margin: 4px 0 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .queue-cards { display: grid; gap: 8px; margin: 0; padding: 6px 0 0; list-style: none; }
 .queue-card { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 10px 12px; border: var(--hair) solid var(--line);
   border-radius: var(--r12); background: var(--surface); }
 .queue-card:hover { background: var(--hover); }
-/* What a card is, by its ground; the blue edge below goes over it. */
 .queue-card[data-status='draft'] { border-style: dashed; background: var(--sub); }
 .queue-card[data-status='draft']:hover { background: color-mix(in srgb, var(--hover) 50%, var(--sub)); }
 .queue-card:is([data-status='queued'], [data-status='ready']) { border-color: color-mix(in srgb, var(--amber) 35%, var(--line));

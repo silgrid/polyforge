@@ -1,5 +1,3 @@
-/* 设置 › 主机 › Git 与 GitHub (SettingsGitHub.tsx): shared sections and rows (settings/ui.tsx); its flows in panels. Colors are
-   the client's tokens, so light and dark follow the root's data-theme. */
 .pf-settings-github { min-width: 0; }
 .pf-settings-github-scopes { display: flex; flex-wrap: wrap; gap: 4px; }
 .pf-settings-github-scopes code { padding: 1px 6px; border-radius: var(--r6); background: var(--sub); font-size: calc(12px * var(--pf-ui-scale, 1)); }

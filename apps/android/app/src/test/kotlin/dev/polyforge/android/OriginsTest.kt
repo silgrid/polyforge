@@ -87,7 +87,6 @@ class OriginsTest {
         assertFalse(Origins.externalAllowed("file:///sdcard/x"))
     }
 
-    /** AND4 (owner 2026-12-03): the host's own address QR (「对外访问」 block) is recognised, not taken for a pairing code. */
     @Test fun hostAddressCode() {
         assertEquals("https://pf.tail1.ts.net", Origins.hostAddressCode("https://pf.tail1.ts.net"))
         assertEquals("https://pf.tail1.ts.net", Origins.hostAddressCode("https://pf.tail1.ts.net/"))
@@ -97,10 +96,6 @@ class OriginsTest {
             "WIFI:S:home;T:WPA;P:secret;;", "https://u:p@pf.tail1.ts.net/", "hello", null)) assertNull(bad, Origins.hostAddressCode(bad))
     }
 
-    /**
-     * A preview (station preview.ts) opens in the app's own preview screen with the host's login,
-     * not in a Custom Tab: only the active host's /preview/<port>/ pages (the Mac app's isPreviewPage, workstation-url.ts).
-     */
     @Test fun aPreviewIsTheActiveHostsOwnPreviewPage() {
         val origin = "https://office.example.com:8443"
         for (u in listOf("$origin/preview/5173/", "$origin/preview/5173/src/main.ts?t=1#x", "$origin/preview/65535/")) {

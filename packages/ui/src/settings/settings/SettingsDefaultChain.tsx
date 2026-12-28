@@ -6,12 +6,8 @@ import { Empty } from '../../kit/settings/ui.tsx';
 import { SettingBlock, SettingsSection } from '../../kit/settings/layout.tsx';
 import { usePhone } from '../../kit/mobile-shell.ts';
 
-/*
- * 主机 › 主机默认回退链: host.default_models, the models a step tries in order when neither its lane nor the
- * workspace names its own. The page edits its ordered candidates in place.
- */
+/* host.default_models: what a step tries in order when neither its lane nor the workspace names models of its own. */
 
-/** `onOpenConnections`: where the host's model connections are added (Harness › 安装与登录). */
 export function DefaultChainSection({ props, onOpenConnections }: { props: SettingsViewProps; onOpenConnections?: () => void }) {
   const [announcement, setAnnouncement] = useState('');
   const { tiers, onSaveTier, workstation } = props;

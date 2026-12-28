@@ -24,7 +24,6 @@ const keyCheck = (value: string) => value.length > 4096 || /\s/.test(value) ? '�
 const sameAddress = (a: string, b?: string) => a.trim().replace(/\/+$/, '') === b;
 const addressPlaceholder = (protocol: string) => protocol === 'anthropic-messages' ? 'https://gateway.example.com' : 'https://gateway.example.com/v1';
 
-/** The protocol's address convention and the plain-HTTP warning under the address field. */
 function AddressHint() {
   const { draft } = useInlineGroup<{ address: string; protocol: ConnectionProtocol }>();
   return <p className="pf-settings-muted pf-settings-connection-hint">
@@ -33,7 +32,7 @@ function AddressHint() {
   </p>;
 }
 
-/** A row in a group that only reads: Claude Code's gateway speaks Anthropic Messages, nothing else. */
+/** Claude Code's gateway speaks Anthropic Messages, nothing else. */
 function FixedRow({ label, children }: { label: string; children: ReactNode }) {
   return <SettingRow label={label}><span className="pf-set-value">{children}</span></SettingRow>;
 }
@@ -41,11 +40,9 @@ function FixedRow({ label, children }: { label: string; children: ReactNode }) {
 type ConnectionTest = { pending: boolean; error?: string; detail?: string; run?: () => void };
 
 /**
- * A saved third-party connection edited in place, a block of its own: its name, protocol (Pi), address and key save as
- * one group. A new address needs the key again. 「测试连接」 asks the gateway with the saved key. 「删除连接」 sits at the
- * card's end and asks first; the host refuses while a model of it is in use (onRemove rejects with its reason). Its
- * confirmation closes at any time: the delete goes on; a refusal stays in the confirmation while it is
- * open (with `links` to where the model is used, S10), else comes as a toast. Esc or ×, never the card, closes it.
+ * A new address needs the key again. The host refuses a delete while a model of the connection is in use (onRemove rejects
+ * with its reason). The delete's confirmation closes at any time and the delete goes on: a refusal stays in it while it is
+ * open (with `links` to where the model is used), else comes as a toast.
  */
 export function ConnectionCard({ connection, harness, disabled, onEdit, onRemove, test, badge, use, links, fold }: {
   connection: EditableConnection;
@@ -55,10 +52,8 @@ export function ConnectionCard({ connection, harness, disabled, onEdit, onRemove
   onRemove?: () => Promise<void>;
   test: ConnectionTest;
   badge?: ReactNode;
-  /** Claude Code's gateway beside its accounts (session/HarnessAccount.tsx). */
   use?: ConnectionUse;
   links?: (message?: string) => ReactNode;
-  /** A desktop's row, its fields under it once open; a phone shows them all. */
   fold?: { open: boolean; onToggle: () => void };
 }) {
   const { id, version, name, protocol, address = '', hasApiKey } = connection;
@@ -130,19 +125,15 @@ export function ConnectionCard({ connection, harness, disabled, onEdit, onRemove
 }
 
 type AddDraft = { name: string; protocol: ConnectionProtocol; address: string; apiKey: string; models: readonly ConnectionModelPick[] };
-/** What a probe of a new connection sent, and the host's handle for its key (its add sends the handle, not the key again). */
+/** `keyRef`: the host's handle for the key, which the add sends instead of the key. */
 type Probed = { address: string; apiKey: string; keyRef?: string };
 
-/**
- * 「＋ 添加连接」: a third-party gateway — Pi's in any of its protocols, its models picked from the gateway's list;
- * Claude Code's one gateway. A preset provider's key is 「＋ 添加 API Key」 (AddProviderKey).
- */
+/** Pi takes any of its protocols, Claude Code one gateway. A preset provider's key is AddProviderKey's. */
 export function AddConnection({ harness, disabled, onAdd, onProbe, onAdded }: {
   harness: ConnectionHarness;
   disabled: boolean;
   onAdd?: (draft: ConnectionDraft) => Promise<void>;
   onProbe?: (input: ModelProbe) => Promise<ModelProbeResult>;
-  /** A desktop picks the models once the connection is saved. */
   onAdded?: (name: string) => void;
 }) {
   const phone = usePhone();
@@ -208,10 +199,7 @@ function AddFields({ harness, onProbe, probed }: {
 
 type KeyDraft = { provider: string; providerKey: string };
 
-/**
- * 「＋ 添加 API Key」 at the end of Pi's authorizations (S9): a provider Pi presets (its address and protocol) needs only
- * its key, written into Pi's auth.json. A provider authorized another way (OAuth) stays in Pi.
- */
+/** Pi presets a provider's address and protocol, so only its key is asked. A provider authorized by OAuth stays in Pi. */
 export function AddProviderKey({ disabled, authorizations, onSave }: {
   disabled: boolean; authorizations?: readonly SettingsPiAuthorization[];
   onSave?: (input: { provider: string; apiKey: string }) => Promise<void>;
@@ -248,7 +236,6 @@ function ProviderKeyFields({ authorizations, layout }: { authorizations?: readon
   </>;
 }
 
-/** The new connection's models: picked from the list the host reads with the typed address and key, or typed by hand. */
 function NewConnectionModels({ onProbe, probed }: {
   onProbe?: (input: ModelProbe) => Promise<ModelProbeResult>; probed: RefObject<Probed | undefined>;
 }) {
@@ -277,18 +264,14 @@ function NewConnectionModels({ onProbe, probed }: {
       ? [...draft.models.filter(model => model.id !== id), pickOf(id, listed)] : draft.models.filter(model => model.id !== id))} />;
 }
 
-/**
- * A saved Pi connection's models from its gateway's list (the host reads it with the saved key): each check adds a
- * model, each uncheck removes it, at once. Changes made while one saves go out together after it.
- */
+/** Each check or uncheck applies at once; changes made while one saves go out together after it. */
 export function ConnectionModelPicker({ connection, onProbe, onSetModels, onSaved, disabled, links }: {
   connection: EditableConnection;
   onProbe?: (input: ModelProbe) => Promise<ModelProbeResult>;
   onSetModels?: (input: SetModelsInput) => void | Promise<void>;
-  /** After each saved change (its ✓ shows here). */
   onSaved: () => void;
   disabled: boolean;
-  /** The jumps under a refusal because a model is in use (S10). */
+  /** The jumps under a refusal because a model is in use. */
   links?: (message?: string) => ReactNode;
 }) {
   const [state, setState] = useState<ProbeState>(onProbe ? { status: 'loading' } : { status: 'failed', reason: '主机不支持读取模型列表。' });
@@ -312,7 +295,7 @@ export function ConnectionModelPicker({ connection, onProbe, onSetModels, onSave
       if (live.current) setState({ status: 'done', models: result.models });
     }, failure => { if (live.current) setState({ status: 'failed', reason: errorText(failure) }); });
   }
-  useEffect(probe, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(probe, []);
 
   useEffect(() => {
     if (!desired || phase === 'saving' || !onSetModels) return;
@@ -338,7 +321,7 @@ export function ConnectionModelPicker({ connection, onProbe, onSetModels, onSave
       setDesired(undefined);
       setError(errorText(failure));
     });
-  }, [desired, phase, connection.version, savedKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [desired, phase, connection.version, savedKey]);
 
   const selected = desired ? [...desired] : saved;
   return <>

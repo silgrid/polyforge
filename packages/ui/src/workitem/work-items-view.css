@@ -17,9 +17,8 @@
   padding: 14px 20px 20px;
   background: var(--surface);
 }
-/* The page's title row (UI-COPY R2): 「工单｜任务」, then 建工单 at its end. The row keeps 建工单's height with or without
-   it (34px, 32px within 700px), so the page does not jump down when the list's read brings it, nor up on 任务, which
-   has none (work-items.spec.ts's filter row measured a 3px jump at 390px). */
+/* The row keeps 建工单's height with or without it (34px, 32px within 700px), so the page does not jump when the list's
+   read brings it, nor on 任务, which has none. */
 .work-navigation { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; min-height: 34px;
   margin-bottom: 16px; }
 .work-head-actions { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
@@ -53,10 +52,9 @@
 .work-segments button[aria-pressed='true'] { border-color: var(--line); background: var(--surface); color: var(--blue); }
 .work-page-head { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 12px; }
 .work-page-head > div { flex: 1 1 240px; min-width: 0; }
-/* The page's one primary action keeps the design's page-head size (index.html:16 .btn, 34px). */
 .work-head-actions .work-create-open { min-height: 34px; padding-inline: 14px; }
 .work-create-open .shell-icon { width: 16px; height: 16px; }
-/* A page-level alert the owner acts on stays inline, in the design's attention-card shape; receipts go to toast. */
+/* An alert the owner acts on stays inline; receipts go to toast. */
 .work-notice { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; padding: 6px 10px;
   border-inline-start: 2px solid var(--amber); border-radius: var(--r8); background: var(--amber-bg); font-size: calc(12px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
 .work-notice p { min-width: 0; margin: 0; }
@@ -64,14 +62,11 @@
 .work-notice-text { min-width: 0; }
 .work-page-head h1 { font-size: calc(21px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold); line-height: 27px; }
 .work-page-head p { margin-top: 4px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-/* The status filter lists every display status: keep its popover inside the window and scrollable on phones. */
+/* Every display status is listed: keep the popover inside the window and scrollable on phones. */
 .work-status-filter .checkbox-select-popup { max-width: calc(100vw - 24px); max-height: min(60vh, 560px); overflow: auto; }
-/* The list column's width is the list pages' one value (list-filters.css), so 工单 and 记忆 lists are equally wide. */
+/* list-filters.css has the width, so the 工单 and 记忆 lists are equally wide. */
 .work-columns { display: grid; grid-template-columns: var(--list-columns); align-items: start; gap: 16px 14px; }
 .work-list-pane, .work-detail { display: grid; gap: 16px; min-width: 0; }
-/* The filter row heads the list column only, so the detail column's top is level with it (design work.js:141). One row
-   (owner 2026-12-02), laid out by list-filters.css (.list-toolbar): 项目, 类型, 状态, then the search, which collapses to
-   a magnifier where the column is narrow. */
 .work-unavailable-scope { margin-bottom: 10px; }
 .work-card { min-width: 0; background: var(--surface); border: var(--hair) solid var(--line); border-radius: var(--r8); }
 .work-list ul { list-style: none; margin: 0; padding: 0; }
@@ -100,10 +95,9 @@
 .work-ref { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: calc(12px * var(--pf-ui-scale, 1)) var(--pf-font-mono); }
 .work-row-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .work-row-text strong { display: block; font-size: calc(14px * var(--pf-ui-scale, 1)); font-weight: 500; }
-/* A title takes at most two lines, then an ellipsis; the full title is the row title's tooltip. */
+/* The full title is the row title's tooltip. */
 .work-row-text .work-row-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .work-row-text small { display: block; margin-top: 3px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-/* The type tag leads the title, neutral in both themes; 普通 (the default lane) has none. */
 .work-type {
   display: inline-block;
   margin-inline-end: 6px;
@@ -162,9 +156,6 @@
 .work-execution-actions .work-link { min-height: 28px; padding-block: 2px; }
 .work-execution > header h2 { font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
 .work-execution-body { display: grid; gap: 16px; padding: 16px; }
-/* Comments: a thread under the steps, each comment's head (author, time), the comment a reply answers, then its text. */
-/* Run notes: one card above the comments, each note's kind, title and state, where and when, its text and evidence, then
-   the wrap's mark and a person's conclusion. */
 .work-comments > header, .work-run-notes > header { display: flex; align-items: baseline; gap: 8px; min-height: 42px; padding: 9px 11px; border-bottom: var(--hair) solid var(--line);
   background: var(--sub); border-radius: var(--r6) var(--r6) 0 0; }
 .work-comments > header h2, .work-run-notes > header h2 { font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
@@ -191,9 +182,8 @@
   white-space: pre-wrap; overflow-wrap: anywhere; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .work-run-notes .work-note { padding: 12px 14px; }
 
-/* Two columns: the page head, the filter row and the search stay put; the list and the detail each scroll on their own
-   (owner 2026-12-01). The list card is only as tall as its rows, up to the column's height. One column (below) keeps the
-   page scrolling as a whole. */
+/* Two columns: the page head and the filter row stay put, the list and the detail each scroll on their own. The list card
+   is only as tall as its rows, up to the column's height. One column (below) scrolls the page as a whole. */
 @media (min-width: 901px) {
   @container (min-width: 651px) {
     .work-content:has(> .work-columns) { display: flex; flex-direction: column; height: 100%; }
@@ -204,8 +194,7 @@
     .work-detail { align-content: start; min-height: 0; overflow: auto; overscroll-behavior: contain; }
   }
 }
-/* One column, the detail in the list's place: a phone, where it also takes the page head's, its own
-   title row 「← #1 标题」 heading it. */
+/* A phone: the detail takes the place of the list and of the page head, its own title row heading it. */
 @media (max-width: 900px) {
   .work-workspace[data-phone] .work-columns { grid-template-columns: minmax(0, 1fr); }
   .work-workspace[data-phone] .work-columns.has-selection > .work-list-pane,
@@ -220,9 +209,8 @@
   .work-workspace[data-phone] .work-content:has(.work-columns.has-selection) > .work-navigation { display: none; }
   .work-workspace[data-phone] .work-content .work-detail-back { display: inline-flex; }
 }
-/* The work page off a phone keeps the list and the detail side by side down to a 500px page — a window with the right
-   panel open (1280 wide: about 510px) included — the list at least 220px or 42% of the row; below that the detail takes
-   the list's place until 返回列表. A detail beside the list closes with 关闭详情 instead. */
+/* Off a phone the list and the detail stay side by side down to a 500px page: a 1280px window with the right panel open
+   leaves about 510px. Below that the detail takes the list's place until 返回列表. */
 .work-items-columns { grid-template-columns: minmax(min(220px, 42%), .68fr) minmax(0, 1.42fr); }
 @container (width >= 500px) {
   .work-workspace:not([data-phone]) > .work-content:has(> .work-items-columns) { display: flex; flex-direction: column; height: 100%; }
@@ -256,13 +244,11 @@
   .work-execution-actions .work-link { padding-inline: 3px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
   .work-execution-body { gap: 8px; padding: 0; }
 }
-/* A phone: 建工单 is the title row's 「＋」. */
 .work-workspace[data-phone] .work-head-actions .work-create-open { width: var(--phone-button); min-height: var(--phone-button); padding-inline: 0; }
 .work-workspace[data-phone] .work-detail-title { justify-content: start; }
 .work-workspace[data-phone] .work-detail-title h2 { flex: 1 1 auto; min-width: 0; }
 .work-workspace[data-phone] .work-detail-title .work-detail-back { flex: none; width: 40px; min-height: 40px; margin-inline-start: -8px; }
 
-/* 等你确认: what the ticket is about, its review, then the actions on one row. */
 .work-row-brief, .work-prep-brief { display: grid; gap: 2px; overflow-wrap: anywhere; }
 .work-row-brief { margin-top: 4px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .work-row-brief b { font-weight: var(--pf-ui-medium); color: inherit; }

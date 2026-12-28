@@ -37,7 +37,6 @@ export function useWorkstationConnections(scope: string | undefined, active: boo
   const [revision, setRevision] = useState(0);
   const epoch = useRef(0);
   const connectionScope = useRef<AbortController>(undefined);
-  /** What the last write answered. */
   const written = useRef<EditableConnection[]>([]);
   const turn = useRef<Promise<void>>(Promise.resolve());
   /** The versions this page's own changes replaced, each with the one after it. */
@@ -73,8 +72,8 @@ export function useWorkstationConnections(scope: string | undefined, active: boo
     try {
       rows = await readConnections(signal, input);
     } catch (failure) {
-      // Changed meanwhile: read again, so the next write names the current version. Only then — a read that fails too
-      // (offline) would leave the page nothing to edit.
+      // Changed meanwhile: read again, so the next write names the current version. Only then: a read that fails too (offline)
+      // would leave the page nothing to edit.
       if (failure instanceof HostError && failure.status === 409) setRevision(value => value + 1);
       throw failure;
     }
@@ -82,7 +81,7 @@ export function useWorkstationConnections(scope: string | undefined, active: boo
     written.current = rows;
     if (before === epoch.current) setLoad({ scope, rows });
   }
-  /** A model's change goes out after the page's one before it, on the version that one left: only someone else's change refuses it. */
+  /** Goes out after the page's change before it, on the version that one left: only someone else's change refuses it. */
   function inTurn(input: ConnectionRef, action: string) {
     const signal = connectionScope.current?.signal;
     const write = turn.current.then(async () => {

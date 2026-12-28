@@ -32,7 +32,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 V = os.path.dirname(ROOT)
 PKG = "dev.polyforge.android"
-# The Redroid lab (s0/redroid.sh): its container name prefix, its /24 and adb's loopback port — the dev.26 lab's by default.
+# The Redroid lab (s0/redroid.sh): its container name prefix, its /24 and adb's loopback port.
 PREFIX = os.environ.get("PF_REDROID_PREFIX", "pf286-d26-redroid")
 NET_BASE = os.environ.get("PF_REDROID_NET", "172.31.226")
 SERIAL = f"127.0.0.1:{os.environ.get('ADB_PORT', '15555')}"
@@ -76,7 +76,7 @@ def adb(*a, check_rc=False):
 
 def hook(*extras):
     """Redroid build only: E2E commands go to the non-exported TestHookActivity, started as root (TESTA/AND4 fix)."""
-    if os.environ.get("PF_LEGACY_HOOKS") == "1":  # dev.26 and older APKs (evidence runs): extras on the launcher
+    if os.environ.get("PF_LEGACY_HOOKS") == "1": # older APKs take the extras on the launcher
         return adb("shell", "am", "start", "-n", f"{PKG}/.MainActivity", *extras)
     return adb("shell", "su", "0", "am", "start", "-n", f"{PKG}/.TestHookActivity", *extras)
 
@@ -85,8 +85,6 @@ def shot(name):
     with open(os.path.join(SHOTS, f"{name}.png"), "wb") as f:
         f.write(subprocess.run(ADB + ["exec-out", "screencap", "-p"], capture_output=True).stdout)
 
-
-# ---------------------------------------------------------------- UI (uiautomator)
 
 LAST_XML = [""]
 
@@ -174,8 +172,6 @@ def back():
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
 
 
-# ---------------------------------------------------------------- logcat
-
 def lc():
     return adb("logcat", "-d", "-s", "PF-SHELL")
 
@@ -194,8 +190,6 @@ def wait_log(pattern, timeout=30, since=0):
 def log_mark():
     return len(lc().splitlines())
 
-
-# ---------------------------------------------------------------- page (DevTools protocol, debuggable build)
 
 def cdp(expr, gesture=False):
     pid = adb("shell", "pidof", PKG).strip()
@@ -230,13 +224,11 @@ def wait_page(origin, timeout=40):
             st = page_state()
             if st["url"] == origin + "/app/" and st["authenticated"] and st["rendered"]:
                 return st
-        except Exception as e:  # noqa: BLE001 - page still loading
+        except Exception as e: # page still loading
             st = {"error": str(e)[:200]}
         time.sleep(1)
     return st
 
-
-# ---------------------------------------------------------------- stations (the real V service)
 
 class Station:
     def __init__(self, name, port, key):
@@ -249,7 +241,7 @@ class Station:
     def start(self):
         for d in ("state/home", "work"):
             os.makedirs(os.path.join(self.dir, d), exist_ok=True)
-        # HOME inside the state directory, as in the image (station-preflight.ts).
+        # HOME inside the state directory, as on a real host.
         env = {"PATH": os.environ["PATH"], "HOME": os.path.join(self.dir, "state", "home"), "PF_STATION_PASSWORD": self.key,
                "PF_STATION_HOST": GW, "PF_STATION_PORT": str(self.port), "PF_STATION_ORIGIN": self.origin,
                "PF_STATION_STATE": os.path.join(self.dir, "state"), "PF_STATION_WORKSPACE": os.path.join(self.dir, "work"),
@@ -329,8 +321,6 @@ def top_activity():
     return m.group(1) if m else ""
 
 
-# ================================================================ the run
-
 def main():
     if not args.skip_web_build or not os.path.isdir(os.path.join(WORK, "web")):
         log("build the host page (client vite web build) into the work dir")
@@ -344,7 +334,7 @@ def main():
     a.start(); b.start()
     try:
         steps(a, b)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         check("unexpected", False, f"{type(e).__name__}: {e}")
         shot("zz-failure")
     finally:
@@ -378,7 +368,6 @@ def steps(a, b):
     shot("01b-settings")
     back()
 
-    # -- camera permission: denied, then granted on a device whose camera does not open
     tap_text("扫码添加")
     deny = wait_for(15, rid="com.android.permissioncontroller:id/permission_deny_button")
     check("02 camera permission asked on 扫码添加", deny is not None)
@@ -397,7 +386,6 @@ def steps(a, b):
     shot("04-camera-unusable")
     back()
 
-    # -- QR pairing with host A
     url_a = a.pairing_url()
     png_a = qr_png(url_a, "qr-a.png")
     feed_qr(png_a)
@@ -418,7 +406,6 @@ def steps(a, b):
     shot("06-host-a")
     dev_a = devs[0]["id"] if devs else None
 
-    # -- the same QR again: used ticket
     feed_qr(png_a)
     wait_for(text=a.origin)
     tap_text("添加")
@@ -430,7 +417,6 @@ def steps(a, b):
     check("08 list row with 明文 badge", row is not None and find(desc="badge-明文") is not None)
     shot("08-list-a")
 
-    # -- manual entry for host B (same IP, other port), cleartext confirmation
     tap_text("手动填写")
     tap(wait_for(desc="manual-address")); adb("shell", "input", "text", f"{GW}:{b.port}")
     tap(wait_for(desc="manual-key")); adb("shell", "input", "text", b.key)
@@ -446,7 +432,7 @@ def steps(a, b):
     check("10 manual entry paired B and loads it", st and st.get("authenticated") and len(devs_b) == 1 and st.get("device") == devs_b[0]["id"])
     shot("10-host-b")
 
-    # -- back button on B (2 hosts): the page closes its layers first (here its drawer), then the host list
+    # the page closes its layers first (here its drawer), then the host list
     mark = log_mark()
     cdp("document.querySelector('.shell-mobile-nav').click(); 1", gesture=True)
     time.sleep(1)
@@ -464,8 +450,8 @@ def steps(a, b):
     time.sleep(1)
     shot("11b-back-to-list")
 
-    # -- switching A ↔ B on one IP: each login is also kept under pi_web_session_<port>, the name the host
-    #    reads first, so neither host takes the other's login: the switches need no device login at all
+    # A ↔ B on one IP: each login is also kept under pi_web_session_<port>, the name the host reads first, so neither host
+    # takes the other's login and the switches need no device login at all
     good = True
     mark = log_mark()
     for s in (a, b, a):
@@ -484,18 +470,16 @@ def steps(a, b):
     check("12b A→B→A on one IP: no device login, each host's own login is still in the WebView (B21)", held == 3 and stored == 0,
           json.dumps({"opensWithoutLogin": held, "cookiesStored": stored}))
 
-    # -- cold start: straight into the last opened host (A)
     adb("shell", "am", "force-stop", PKG)
     adb("shell", "am", "start", "-n", f"{PKG}/.MainActivity")
     st = wait_page(a.origin)
     check("13 cold start opens the last host", st and st.get("authenticated"))
     shot("13-cold-start-a")
 
-    # -- a preview: the page's /preview/<port>/ link opens in the app's preview screen with A's login, not in a
-    #    Custom Tab; back returns to A's page as it was
+    # the page's /preview/<port>/ link opens in the app's preview screen with A's login; back returns to A's page as it was
     preview_step(a)
 
-    # -- re-auth after a lost login: A restarts without its session file; the page keeps running
+    # A restarts without its session file; the page keeps running
     cdp("window.__pfMarker = 'kept'; 1")
     a.stop()
     os.remove(os.path.join(a.dir, "state", "auth-sessions.json"))
@@ -508,9 +492,8 @@ def steps(a, b):
           json.dumps({"reauth": ln is not None, "authenticated": st.get("authenticated"), "marker": st.get("marker"), "reloads": len(started)}))
     shot("14-after-reauth")
 
-    # -- file chooser (onShowFileChooser): the throwaway station has no harness, so no session composer; inputs like
-    #    the composer's (SessionAttachments.tsx: <input type=file multiple>) are clicked with a user gesture. The image
-    #    one picks a real photo through the system photo picker; the document one is cancelled.
+    # The throwaway station has no harness, so no session composer: inputs like the composer's (<input type=file multiple>)
+    # are clicked with a user gesture. The image one picks a real photo, the document one is cancelled.
     pic = qr_png("polyforge upload test", "upload-test.png")
     adb("push", pic, "/sdcard/Pictures/pf-upload-test.png", check_rc=True)
     adb("shell", "content", "call", "--method", "scan_volume", "--uri", "content://media", "--arg", "external_primary")
@@ -547,7 +530,7 @@ def steps(a, b):
     check("15d cancelled picker hands back no file, page shown again", files == [] and PKG in top_activity(), json.dumps(files))
     adb("shell", "rm", "/sdcard/Pictures/pf-upload-test.png")
 
-    # -- revocation: the owner removes the phone on A; the next request's reauth gets device-invalid
+    # the owner removes the phone on A; the next request's reauth gets device-invalid
     mark = log_mark()
     status = a.remove_device(dev_a)
     ln = wait_log("device revoked by", 60, mark)
@@ -561,7 +544,6 @@ def steps(a, b):
     check("17 list marks A 已被移除", wait_for(desc="badge-已被移除") is not None)
     shot("17-list-revoked")
 
-    # -- remove A on the phone, open B as the only host: back goes to the background
     long_press(wait_for(desc=f"host-{a.origin}"))
     tap_text("移除此主机")
     tap_text("移除")
@@ -577,7 +559,6 @@ def steps(a, b):
     check("19 one host: second back goes to the background", wait_log("back: to background", 3, mark) is not None and PKG not in top_activity())
     shot("19-background")
 
-    # -- 移除此主机 for B tells the host
     adb("shell", "am", "start", "-n", f"{PKG}/.MainActivity")
     time.sleep(2)
     back()
@@ -589,7 +570,6 @@ def steps(a, b):
     check("20 phone-side removal deletes the device on the host", b.devices() == [] and wait_for(text="还没有主机") is not None)
     shot("20-empty-again")
 
-    # -- nothing secret in the app's log
     text = adb("logcat", "-d")
     secrets = [url_a.split("#v1.")[1], a.key, b.key]
     check("21 no ticket, host key or cookie value in logcat", not any(x in text for x in secrets) and "pi_web_session=" not in text)
@@ -606,7 +586,7 @@ class DevServer:
         seen = self.seen = []
 
         class Handler(http.server.BaseHTTPRequestHandler):
-            def do_GET(self):  # noqa: N802 - http.server's name
+            def do_GET(self): # http.server's name
                 seen.append({"path": self.path, "hostCookie": "pi_web_session" in (self.headers.get("cookie") or "")})
                 body = b"<!doctype html><title>pf preview</title><h1>pf preview ok</h1>"
                 self.send_response(200)
@@ -633,7 +613,6 @@ def preview_step(a):
         path = f"/preview/{dev.port}/"
         cdp("window.__pfMarker = 'before-preview'; 1")
         mark = log_mark()
-        # PreviewDialog.tsx's link: <a href="/preview/<port>/" target="_blank" rel="noopener noreferrer">
         cdp(f"(() => {{ const l = document.createElement('a'); l.href = '{path}'; l.target = '_blank'; l.rel = 'noopener noreferrer';"
             " document.body.append(l); l.click(); l.remove(); return 1; })()", gesture=True)
         opened = wait_log("preview opened", 15, mark)
@@ -650,8 +629,8 @@ def preview_step(a):
         st = page_state()
         check("13c back closes the preview: A's page as it was", PKG + "/.MainActivity" in top_activity() and st.get("authenticated")
               and st.get("marker") == "before-preview", json.dumps({"top": top_activity(), "marker": st.get("marker")}))
-        # the app's WebViews share one render process: when it goes with a preview open, the preview closes and the app
-        # (with the host page's own recovery) stays
+        # the app's WebViews share one render process: when it goes with a preview open, the preview closes and the app (with
+        # the host page's own recovery) stays
         mark = log_mark()
         cdp(f"(() => {{ const l = document.createElement('a'); l.href = '{path}'; l.target = '_blank'; l.rel = 'noopener noreferrer';"
             " document.body.append(l); l.click(); l.remove(); return 1; })()", gesture=True)
@@ -661,7 +640,7 @@ def preview_step(a):
         for r in renderers:
             adb("shell", "su", "0", "kill", "-9", r)
         closed = wait_log(r"preview: render process gone", 15, mark)
-        recovered = wait_log(r"(?<!preview: )render process gone \(crash", 15, mark)  # WebShell's
+        recovered = wait_log(r"(?<!preview: )render process gone \(crash", 15, mark) # WebShell's
         st = wait_page(a.origin)
         check("13d the render process gone with a preview open: the preview closes, the app stays, A's page reloads",
               reopened and renderers and closed is not None and recovered is not None and adb("shell", "pidof", PKG).strip() == pid

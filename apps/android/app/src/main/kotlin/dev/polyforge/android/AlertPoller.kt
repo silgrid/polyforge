@@ -14,30 +14,25 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Reads every paired host's open alert records once a minute while the app runs — in the foreground, or in the
- * background while 「后台保持连接」 keeps the process — and turns them into notifications (AlertWatch decides). The app
- * has no push service: a phone whose process is gone hears nothing until it runs again. A host that cannot be reached
- * or read changes nothing in the shade.
+ * Runs in the foreground, and in the background while 「后台保持连接」 keeps the process. The app has no push service: a phone
+ * whose process is gone hears nothing until it runs again. A host that cannot be read changes nothing in the shade.
  */
 class AlertPoller(
     private val hosts: () -> List<Host>,
-    /** DeviceAuth.cookie */
     private val cookie: suspend (hostId: String, fresh: Boolean) -> String?,
     private val read: (host: Host, cookie: String) -> HostApi.Result<List<AlertWatch.Cell>>,
     private val shade: Shade,
     private val muted: () -> Boolean,
     private val log: (String) -> Unit = {},
 ) {
-    /** The notification shade as the poller needs it. */
     interface Shade {
-        /** The keys of the alert notifications it shows. */
         fun shown(): Set<String>
         fun post(item: AlertWatch.Item)
-        /** The alert `key` is over: its notification goes, a quiet 「已恢复」 one takes its place. */
+        /** The alert's notification goes, a quiet 「已恢复」 one takes its place. */
         fun recover(key: String)
     }
 
-    /** One read of every host; none while muted with nothing in the shade: there is nothing to post or take away. */
+    /** No read while muted with nothing in the shade: there is nothing to post or take away. */
     suspend fun look() {
         if (muted() && shade.shown().isEmpty()) return
         for (host in hosts().filter { !it.revoked }) {
@@ -62,7 +57,6 @@ class AlertPoller(
         }
     }
 
-    /** Looks every EVERY_MS while `active` (the first look FIRST_MS after the start), until the scope ends. */
     fun start(scope: CoroutineScope, active: () -> Boolean): Job = scope.launch {
         delay(FIRST_MS)
         while (true) {
@@ -77,7 +71,6 @@ class AlertPoller(
     }
 }
 
-/** The shade on the phone: channel 「告警」 (heads-up) for an alert, channel 「告警已恢复」 (quiet) for its end. */
 class NotificationShade(private val ctx: Context) : AlertPoller.Shade {
     private val nm = ctx.getSystemService(NotificationManager::class.java)
 
@@ -133,5 +126,5 @@ class NotificationShade(private val ctx: Context) : AlertPoller.Shade {
     }
 }
 
-/** Android's log line for the poller (no secret: host ids, counts, failure classes). */
+/** No secret in it: host ids, counts, failure classes. */
 internal fun alertLog(line: String) { Log.i(NotificationShade.TAG, line) }

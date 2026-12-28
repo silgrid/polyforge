@@ -1,6 +1,4 @@
 // carries: packages/ui/src/workitem/dashboard/model.ts, packages/ui/src/workitem/dashboard/reads.ts, packages/ui/src/workitem/dashboard/*.tsx
-// The AIHub 大盘's pure parts (design v2): its numbers' words, a page's order and groups, and the
-// copy rules every one of its sentences keeps (B11).
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -14,14 +12,13 @@ import { formatDuration } from '../src/kit/format.ts';
 import { shownLens } from '../src/workitem/dashboard/model.ts';
 import { dashboardPaths } from '../src/workitem/dashboard/reads.ts';
 
-/** The words no page of this product shows (design v1 §10; tools/release/lib/common.sh PAGE_FORBIDDEN and more). */
+/** tools/release/lib/common.sh PAGE_FORBIDDEN and more. */
 const forbiddenWords = ['工作站', '客户端', '宿主机', 'Cell'];
 const row = (id: string, extra: Partial<Row> = {}): Row => ({ id, slug: `polyforge#${id.slice(3)}`, project: 'polyforge', goal: id, status: 'running', ...extra });
 
 test('the lens: an admin opens on 运维视角, anyone else on 只看我的, until a choice is saved', { timeout: 10_000 }, () => {
   assert.equal(shownLens(undefined, true), 'ops');
   assert.equal(shownLens(undefined, false), 'mine');
-  // Not known yet whether the key is an admin's: no lens, the page waits.
   assert.equal(shownLens(undefined, undefined), undefined);
   assert.equal(shownLens('mine', true), 'mine');
   assert.equal(shownLens('ops', false), 'ops');
@@ -42,7 +39,6 @@ test('spans of time are coarse and Chinese', { timeout: 10_000 }, () => {
   assert.equal(spanText(2 * 3600 + 34 * 60), '2 小时 34 分');
   assert.equal(spanText(3 * 86_400 + 2 * 3600), '3 天 2 小时');
   assert.equal(spanText(-5), '0 秒');
-  // The precise duration keeps its own words; both are the one formatter now.
   assert.equal(formatDuration(3 * 60_000 + 5_000), '3 分 5 秒');
   assert.equal(sinceText('2026-12-05T10:00:00Z', Date.parse('2026-12-05T10:25:00Z')), '25 分钟');
   assert.equal(sinceText(undefined, 0), undefined);
@@ -73,11 +69,9 @@ test('a current step past 60 minutes is overdue, exactly 60 is not; its start is
   assert.equal(stepOverdue(at('2026-12-05T10:59:59Z'), now), true);
   assert.equal(stepOverdue(at('2026-12-05T11:00:00.001Z'), now), false);
   assert.equal(stepOverdue(at('2026-12-05T10:59:59.999Z'), now), true);
-  // no known step start: never marked, however long the session ran (no live summary, or one without a start)
   assert.equal(stepOverdue(row('wi_2', { startedAt: '2026-12-05T01:00:00Z' }), now), false);
   assert.equal(stepOverdue(row('wi_3', { live: live() }), now), false);
   assert.equal(stepStartOf(row('wi_3', { live: live() })), undefined);
-  // this host's own job has no second source: the live summary is the one
   assert.equal(stepOverdue(row('wi_4', { local: {}, live: live({ stepStartedAt: '2026-12-05T10:00:00Z' }) }), now), true);
 });
 

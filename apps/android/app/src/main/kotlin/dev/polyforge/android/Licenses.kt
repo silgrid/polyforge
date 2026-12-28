@@ -3,9 +3,8 @@ package dev.polyforge.android
 import org.json.JSONObject
 
 /**
- * 设置 → 开源许可 (plan §2.7.5, S8): the generated lists (assets/licenses: go.json from build-aar.sh's golicenses,
- * maven.json from the Gradle task OpenSourceLicenses) as one sorted list. Go modules carry their license files verbatim;
- * Maven modules carry the POM's license name, Apache-2.0 ones show the bundled Apache 2.0 text.
+ * assets/licenses: go.json from build-aar.sh's golicenses, maven.json from the Gradle task OpenSourceLicenses. Go modules
+ * carry their license files verbatim; Maven modules the POM's license name, Apache-2.0 ones show the bundled text.
  */
 object Licenses {
     data class Item(val name: String, val version: String, val license: String, val source: String, val text: String)
