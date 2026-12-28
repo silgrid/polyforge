@@ -1,14 +1,5 @@
-// The workspace layout port against
-// internal/polyforge/workspace/layout_test.go, test for test and subtest
-// for subtest, plus TaskScratch's own cases (Go tests them from
-// internal/polyforge/task/w121_task_scratch_test.go) and TS-only cases
-// (exact refusal texts, invalid UTF-8 kept, rawBatchName). Fresh temp dirs
-// only.
-//
-// Times: Go's tests take time.Now() with nanoseconds; these take a whole
-// second (nowSec) so a backdated mtime set through utimes (a double of
-// seconds in libuv) lands exactly — "a batch exactly at the boundary"
-// must be exact.
+// Times are whole seconds (nowSec): utimes takes a double of seconds, so only those land exactly, and "a batch exactly
+// at the boundary" must be exact.
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
@@ -51,18 +42,16 @@ const SEC = 1_000_000_000n;
 const HOUR = 3600n * SEC;
 const DAY = 24n * HOUR;
 
-/** time.Now() truncated to a whole second, in Unix nanoseconds. */
+/** Truncated to a whole second, in Unix nanoseconds. */
 function nowSec(): bigint {
   return BigInt(Math.floor(Date.now() / 1000)) * SEC;
 }
 
-/** os.Chtimes(p, at, at) for a whole-second at. */
+/** For a whole-second at. */
 function chtimes(p: string, atNs: bigint): void {
   const s = Number(atNs / SEC);
   fs.utimesSync(p, s, s);
 }
-
-// --- TestInitFreshWorkspace ---
 
 test('TestInitFreshWorkspace: scratch/ and its categories, AGENTS.md with the convention, idempotent, no CLAUDE.md', (t) => {
   const ws = tempDir(t);
@@ -92,8 +81,6 @@ test('TestInitFreshWorkspace: scratch/ and its categories, AGENTS.md with the co
   assert.ok(enoent(path.join(ws, ClaudeNotes)), 'a fresh init created CLAUDE.md');
 });
 
-// --- TestInitKeepsHumanPartAndManagedListing ---
-
 test('TestInitKeepsHumanPartAndManagedListing: inserted into the managed listing, idempotent, an outdated section replaced in place', (t) => {
   const ws = tempDir(t);
   const orig = ManagedOpen + '\n## Workspace\n\n### polyforge\nrepo listing\n' + ManagedClose + '\n\n## My notes\n\nhuman text\n';
@@ -113,8 +100,6 @@ test('TestInitKeepsHumanPartAndManagedListing: inserted into the managed listing
   assert.equal(init(ws).notes_file, 'inserted');
   assert.equal(readFile(path.join(ws, ClaudeNotes)), versioned(want));
 });
-
-// --- refreshNotes ---
 
 test('a refresh rewrites only an outdated section', (t) => {
   const outdated = LayoutOpen + '\nold convention\n' + LayoutClose + '\n';
@@ -143,8 +128,6 @@ test('a refresh rewrites only an outdated section', (t) => {
   refreshNotes(path.join(ws, 'gone'));
 });
 
-// --- TestInitWithoutManagedBlockPrependsOne ---
-
 test('TestInitWithoutManagedBlockPrependsOne: a block-less notes file gets a managed block in front', (t) => {
   const ws = tempDir(t);
   writeFile(path.join(ws, ClaudeNotes), '# Human notes\n');
@@ -153,8 +136,6 @@ test('TestInitWithoutManagedBlockPrependsOne: a block-less notes file gets a man
   assert.ok(text.startsWith(ManagedOpen + '\n' + layoutBlock() + ManagedClose + '\n\n'), text);
   assert.ok(text.endsWith('# Human notes\n'), text);
 });
-
-// --- TestStrayEntries ---
 
 test('TestStrayEntries: entries outside the convention, sorted, with their destinations; an initialized workspace has none', (t) => {
   const ws = tempDir(t);
@@ -180,9 +161,7 @@ test('TestStrayEntries: entries outside the convention, sorted, with their desti
   assert.deepEqual(strayEntries(clean), [], 'an initialized workspace has strays');
 });
 
-// --- the scratch helpers: mtimeOnly, scratchBatch ---
-
-/** layout_test.go's mtimeOnly: the age judges by mtime alone (a test cannot backdate a ctime). */
+/** A test cannot backdate a ctime. */
 function mtimeOnly(t: TestContext): void {
   const orig = scratchSeams.changeTime;
   scratchSeams.changeTime = () => ZeroTimeNs;
@@ -191,14 +170,12 @@ function mtimeOnly(t: TestContext): void {
   });
 }
 
-/** layout_test.go's scratchBatch: ws/scratch/<name>/data.bin, every path's mtime set to at. */
+/** Every path's mtime is set to at. */
 function scratchBatch(ws: string, name: string, atNs: bigint): void {
   const p = path.join(ws, ScratchDir, name);
   writeFile(path.join(p, 'data.bin'), 'x');
   for (const q of [path.join(p, 'data.bin'), p]) chtimes(q, atNs);
 }
-
-// --- TestScratchCategoryClean ---
 
 test('TestScratchCategoryClean: a conforming tree, empty categories and no scratch/ report clean', (t) => {
   const now = nowSec();
@@ -216,8 +193,6 @@ test('TestScratchCategoryClean: a conforming tree, empty categories and no scrat
   assert.deepEqual([rep2.stale, rep2.stray], [[], []], 'empty categories must be clean');
   assert.deepEqual(scratch(tempDir(t), now, false), { stale: [], stray: [], skipped: [] }, 'no scratch/');
 });
-
-// --- TestScratchCategoryStrays ---
 
 test('TestScratchCategoryStrays: everything outside the categories is listed, at any age, never removed', (t) => {
   mtimeOnly(t);
@@ -243,8 +218,6 @@ test('TestScratchCategoryStrays: everything outside the categories is listed, at
   for (const p of [all[0]!, all[2]!, all[3]!, all[4]!]) assert.ok(!enoent(p), `prune removed the stray ${p}`);
 });
 
-// --- scratch/keep ---
-
 test('scratch/keep is never stale, stray or pruned', (t) => {
   mtimeOnly(t);
   const now = nowSec();
@@ -264,8 +237,6 @@ test('scratch/keep is never stale, stray or pruned', (t) => {
     assert.deepEqual(scratch(other, now, true), { stale: [], stray: [ScratchKeepDir], skipped: [] });
   }
 });
-
-// --- TestScratchCategoryRetention ---
 
 test('TestScratchCategoryRetention: per-category retention by the newest change of the subtree, the boundary kept, prune idempotent', (t) => {
   mtimeOnly(t);
@@ -294,8 +265,6 @@ test('TestScratchCategoryRetention: per-category retention by the newest change 
   assert.deepEqual(scratch(ws, now, true).stale, [], 'a second prune must be a no-op');
 });
 
-// --- TestScratchCategoryCtimeArrival ---
-
 test('TestScratchCategoryCtimeArrival: a backdated-mtime arrival is not stale (its ctime counts), in every category', (t) => {
   const ws = tempDir(t);
   const backdated = nowSec() - 30n * DAY;
@@ -319,8 +288,6 @@ test('a backdated-mtime arrival is not stale on a Mac either', (t) => {
   assert.deepEqual(scratch(ws, BigInt(Date.now()) * 1_000_000n, true).stale, []);
   assert.ok(!enoent(path.join(ws, ScratchDir, ScratchRawDir, 'arrival')), 'prune removed a fresh arrival');
 });
-
-// --- the early stop of the age scan ---
 
 test('a batch is not walked past its first fresh entry', (t) => {
   const ws = tempDir(t);
@@ -358,8 +325,6 @@ test('a batch is not walked past its first fresh entry', (t) => {
   assert.deepEqual(scan(true), { stale: ['raw/all-old'], stray: [], skipped: [] });
   assert.deepEqual(fs.readdirSync(path.join(ws, ScratchDir, ScratchRawDir)).sort(), ['first-fresh', 'last-at-the-boundary', 'last-fresh']);
 });
-
-// --- TestScratchCategorySymlinks ---
 
 test('TestScratchCategorySymlinks: a symlinked scratch refused; symlinked categories and batches are strays; the replacement race loses to the re-scan', (t) => {
   mtimeOnly(t);
@@ -405,8 +370,6 @@ test('TestScratchCategorySymlinks: a symlinked scratch refused; symlinked catego
   assert.ok(!enoent(path.join(outside, 'keep.txt')), 'the prune deleted through the replacement');
 });
 
-// --- TestInitMarkerEdgeCases ---
-
 test('TestInitMarkerEdgeCases/marker quoted in the human part is ignored', (t) => {
   const ws = tempDir(t);
   const human = '\n## notes\n\nthe section starts at `' + LayoutOpen + '` and ends at `' + LayoutClose + '`\n';
@@ -441,8 +404,6 @@ test('TestInitMarkerEdgeCases/symlinked CLAUDE.md: target written, link kept, mo
   assert.equal(fs.readdirSync(path.dirname(real)).length, 1, 'temp files left beside the target');
 });
 
-// --- TestLayoutSection ---
-
 test('TestLayoutSection: absent, no block, marker outside the block, in place, unclosed block', (t) => {
   const cases: [string, string, boolean, boolean, boolean][] = [
     ['absent', '', false, false, false],
@@ -465,8 +426,6 @@ test('TestLayoutSection: absent, no block, marker outside the block, in place, u
   }
 });
 
-// --- TestInitToleratesDirSyncFailure ---
-
 test('TestInitToleratesDirSyncFailure: a directory-fsync failure is tolerated, any other write failure reported', (t) => {
   const orig = layoutSeams.write;
   t.after(() => {
@@ -485,8 +444,6 @@ test('TestInitToleratesDirSyncFailure: a directory-fsync failure is tolerated, a
   };
   assert.throws(() => init(tempDir(t)), (err: Error) => err.message.includes('disk full'));
 });
-
-// --- TestInitNotesFileResolution ---
 
 const block = () => ManagedOpen + '\n' + layoutBlock() + ManagedClose + '\n';
 
@@ -539,8 +496,6 @@ for (const [link, target] of [[ClaudeNotes, AgentsNotes], [AgentsNotes, ClaudeNo
   });
 }
 
-// --- TestNotes ---
-
 test('TestNotes: the notes file resolution and the duplicate-block report', (t) => {
   const cases: [string, string, string, string, boolean][] = [
     ['neither', '', '', AgentsNotes, false],
@@ -558,8 +513,6 @@ test('TestNotes: the notes file resolution and the duplicate-block report', (t) 
   }
 });
 
-// --- TestIsRepoCloneAndRepoCloneDir ---
-
 test('TestIsRepoCloneAndRepoCloneDir: a .git directory or pointer file is a clone; RepoCloneDir is <ws>/.repo/<name>', (t) => {
   const ws = tempDir(t);
   const clone = path.join(ws, ReposDir, 'ra');
@@ -575,8 +528,6 @@ test('TestIsRepoCloneAndRepoCloneDir: a .git directory or pointer file is a clon
   assert.equal(repoCloneDir(ws, 'ra'), path.join(ws, '.repo', 'ra'));
 });
 
-// --- TaskScratch (Go: internal/polyforge/task/w121_task_scratch_test.go, the TaskScratch parts) ---
-
 test('task scratch creates scratch/tasks/<id>/ and scratch/raw/<yyyy-mm-dd-hhmmss>-<id>-<hex>/', async (t) => {
   const ws = tempDir(t);
   const now = nowSec();
@@ -587,7 +538,7 @@ test('task scratch creates scratch/tasks/<id>/ and scratch/raw/<yyyy-mm-dd-hhmms
   assert.equal(raw.length, 1, 'the raw batch was not created');
   assert.match(raw[0]!, /^\d{4}-\d{2}-\d{2}-\d{6}-tk_1-[0-9a-f]+$/);
   assert.equal(rawDir, path.join(ws, ScratchDir, ScratchRawDir, raw[0]!));
-  // a second task id beside it, and the same id again: the task dir is reused, a new raw batch is made
+  // the task dir is reused, a new raw batch is made
   await taskScratch(ws, 'tk_1', now);
   assert.equal(fs.readdirSync(path.join(ws, ScratchDir, ScratchRawDir)).length, 2);
 });
@@ -608,8 +559,6 @@ test('task scratch refuses a broken scratch and unsafe ids', async (t) => {
     message: `${path.join(ws2, ScratchDir, ScratchTasksDir, 'tk_2')} exists and is not a plain directory (a symlink or a file)`,
   });
 });
-
-// --- TS-only ---
 
 test('TS: rawBatchName is <yyyy-mm-dd-hhmmss, UTC>-<id>-<suffix>', () => {
   assert.equal(rawBatchName('tk', 1764834305_123456789n, 'abcd0123'), '2025-12-04-074505-tk-abcd0123');

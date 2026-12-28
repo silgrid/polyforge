@@ -1,8 +1,3 @@
-// The Host data-dir layout port against
-// internal/polyforge/cellcfg/layout_test.go, plus TS-only cases pinning
-// the refusal texts byte for byte and
-// initLayout's file. Fresh temp dirs only.
-
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
@@ -20,8 +15,6 @@ function tempDir(t: TestContext): string {
 }
 
 const hint = (dir: string) => `stop the host, run \`pf migrate cell-layout --apply --data-dir ${dir}\` with the pf of GitHub release v0.2.4 (the last one that has it), then start the host again`;
-
-// --- TS-only: the exact texts and files ---
 
 test('TS: the refusal texts name a way out that this release leaves open', (t) => {
   const old = tempDir(t);

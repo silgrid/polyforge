@@ -1,29 +1,7 @@
-// Anything meant to be SHARED — designs, reviews, decision sheets,
-// audits, experience — lives in aihub (a work item's content or a
-// memory), never in a file of the workspace. The workspace itself holds
-// only what is local:
-//
-//	<workspace>/
-//	  AGENTS.md         the workspace notes (polyforge-managed block + human part);
-//	                    a workspace without AGENTS.md keeps them in CLAUDE.md (notes)
-//	  .repo/<repo>/     clones for humans and interactive agents
-//	  capsules/<wi>/    work item workspaces (daemon-managed)
-//	  .polyforge/       polyforge-generated files only (no documents)
-//	  scratch/          disposable output in fixed categories:
-//	                    raw/ (raw data, 3 days), tasks/ (background
-//	                    tasks, 14 days), sessions/ (sessions, 14 days),
-//	                    keep/ (never cleaned);
-//	                    no loose file at its top level
-//	  www/              static pages for the browser, served by the host at
-//	                    /files/<workspace>/…; never cleaned
-//
-// Registration applies it, a host's start refreshes it (refreshNotes); `pf doctor` lints it (strayEntries, notes,
-// layoutSection, layoutSectionText, scratch). Nothing here moves or
-// deletes anything except scratch with prune.
-//
-// A notes file is a Go string: read as bytes (decodeGoString: an invalid
-// UTF-8 byte becomes a lone surrogate) and written back with
-// encodeGoString, so the human part's bytes survive a rewrite untouched.
+// The workspace convention; LAYOUT_BLOCK below states it for the reader of the notes file. Registration applies it, a
+// host's start refreshes it, `pf doctor` lints it. Nothing here moves or deletes anything, except scratch with prune.
+// A notes file may hold invalid UTF-8: each such byte is read as a lone surrogate and written back as it was, so the
+// human part survives a rewrite untouched.
 
 import * as fs from 'node:fs';
 import * as fsp from 'node:fs/promises';
@@ -33,40 +11,31 @@ import { diskBytes, codeOf, missing, layoutError, layoutEntries, layoutContents,
 
 type DirEntry = ReturnType<typeof layoutEntries>[number];
 
-// The local layout's names.
 export const ScratchDir = 'scratch';
 export const CapsulesDir = 'capsules';
 export const ReposDir = '.repo';
 export const GeneratedDir = '.polyforge';
 export const WwwDir = 'www';
 
-// The two names the workspace notes file goes by (notes picks one).
 export const AgentsNotes = 'AGENTS.md';
 export const ClaudeNotes = 'CLAUDE.md';
 
-// The scratch categories: scratch/'s fixed subdirectories, each named by
-// who writes into it and how long it keeps a batch. A
-// category's immediate subdirectory is one batch — the unit doctor judges
-// and --prune-scratch removes. Everything else under scratch/ is only
-// ever reported, never removed.
+// A category's immediate subdirectory is one batch, the unit doctor judges and --prune-scratch removes. Everything else
+// under scratch/ is only reported, never removed.
 export const ScratchRawDir = 'raw';
 export const ScratchTasksDir = 'tasks';
 export const ScratchSessionsDir = 'sessions';
-/** scratch/'s one subdirectory that is no category: what is in it is no batch and is never cleaned. */
+/** No category: what is in it is no batch and is never cleaned. */
 export const ScratchKeepDir = 'keep';
 const scratchDirs = [ScratchRawDir, ScratchTasksDir, ScratchSessionsDir, ScratchKeepDir];
 
 const HOUR_NS = 3_600_000_000_000n;
-/** The retentions, as Go's time.Duration: nanoseconds. */
+/** In nanoseconds. */
 export const RawMaxAge = 3n * 24n * HOUR_NS;
 export const TasksMaxAge = 14n * 24n * HOUR_NS;
 export const SessionsMaxAge = 14n * 24n * HOUR_NS;
 
-/**
- * isRepoClone reports whether dir is a git clone: its .git is a directory
- * (a clone) or a regular file (a linked worktree's pointer file). It is
- * the ONE clone-presence rule every check matches by.
- */
+/** .git is a directory, or a linked worktree's pointer file. Every check for a clone uses this one rule. */
 export function isRepoClone(dir: string): boolean {
   try {
     const fi = fs.lstatSync(diskBytes(join(dir, '.git')));
@@ -76,15 +45,13 @@ export function isRepoClone(dir: string): boolean {
   }
 }
 
-/** repoCloneDir answers the clone location of repo name under the workspace at ws: <ws>/.repo/<name>. */
 export function repoCloneDir(ws: string, name: string): string {
   return join(ws, ReposDir, name).replace(/\/$/, '');
 }
 
 /**
- * rootAllowed are the non-dot root entries of the convention. Every
- * dot-entry is tolerated too except the config backups strayEntries
- * names — those are disposable.
+ * Entries of the root that need no dot. Every dot-entry is tolerated too, except the config backups strayEntries names:
+ * those are disposable.
  */
 const rootAllowed: ReadonlySet<string> = new Set([
   CapsulesDir, ScratchDir, WwwDir, AgentsNotes, ClaudeNotes, 'CLAUDE.local.md',
@@ -92,36 +59,26 @@ const rootAllowed: ReadonlySet<string> = new Set([
   'go.work', 'go.work.sum',
 ]);
 
-/**
- * generatedAllowed are the entries tolerated under .polyforge/ that nothing
- * generates: the workspace's own lanes of an earlier version (workflows/) and
- * the v1 artifacts.
- */
+/** Tolerated under .polyforge/ though nothing generates them: earlier versions' lanes and artifacts. */
 const generatedAllowed: ReadonlySet<string> = new Set(['workflows', 'repo-map', 'watchers']);
 
-/** Stray is one entry outside the convention and where it should go (Go's Stray{Path, Dest}). */
+/** An entry outside the convention and where it should go. */
 export interface Stray {
   /** workspace-relative, e.g. "notes.md" or ".polyforge/design.md" */
   path: string;
-  /** the suggested destination (one of the Dest* values) */
+  /** one of the Dest* values */
   dest: string;
 }
 
-// The suggested destinations of a stray entry.
 export const DestAihub = 'aihub (its work item\'s content, or a doc.* memory)';
 export const DestScratch = 'scratch/';
 export const DestRepo = '.repo/';
 export const DestDir = 'scratch/ (share any documents in it through aihub)';
 
-/** docExt are the extensions treated as prose documents. */
+/** Treated as prose documents. */
 const docExt: ReadonlySet<string> = new Set(['.md', '.markdown', '.txt', '.pdf', '.html', '.rst', '.adoc']);
 
-/**
- * strayEntries lists the entries of the workspace root and of .polyforge/
- * that sit outside the convention, sorted by path. It reads only; a
- * missing root throws, a missing (or non-directory) .polyforge/ answers
- * nothing.
- */
+/** Sorted by path. Reads only; a missing root throws, a missing (or non-directory) .polyforge/ answers nothing. */
 export function strayEntries(root: string): Stray[] {
   const out: Stray[] = [];
   for (const e of layoutEntries(root)) {
@@ -159,9 +116,7 @@ function destFor(path: string, e: DirEntry): string {
   return docExt.has(e.name.slice(e.name.lastIndexOf('.')).toLowerCase()) ? DestAihub : DestScratch;
 }
 
-// The notes file markers: the polyforge-managed block (shared with the
-// repo listing a workspace may already carry) and, inside it, the layout
-// section owned by registration.
+// The managed block may also carry a repo listing; the layout section inside it is registration's.
 export const ManagedOpen = '<!-- polyforge:managed:version="1.0" -->';
 export const ManagedOpenPrefix = '<!-- polyforge:managed';
 export const ManagedClose = '<!-- /polyforge:managed -->';
@@ -215,22 +170,14 @@ const LAYOUT_BLOCK = [
   '',
 ].join('\n');
 
-/**
- * layoutBlock is the convention as registration writes it into the notes file
- * (markers included, a trailing newline). The scratch part is the one
- * source of the category names and retentions the contract tests hold the
- * skills and docs to.
- */
+/** Markers included. The contract tests hold the skills and docs to its category names and retentions. */
 export function layoutBlock(): string {
   return LAYOUT_BLOCK;
 }
 
 /**
- * ensureScratch creates scratch/, its fixed categories and keep/ under root and
- * answers the scratch path; created reports whether scratch/ itself was
- * made now. A scratch or a category that exists as anything but a plain
- * directory is refused — never followed, never moved away (the one rule
- * init applies and taskScratch reuses).
+ * `created`: scratch/ itself was made now. A scratch or a category that exists as anything but a plain directory is
+ * refused: never followed, never moved away.
  */
 export function ensureScratch(root: string): { dir: string; created: boolean } {
   const dir = join(root, ScratchDir);
@@ -240,7 +187,7 @@ export function ensureScratch(root: string): { dir: string; created: boolean } {
   return { dir, created };
 }
 
-/** ensureScratch on fs/promises (the engine side: no sync fs), the same steps and refusals. */
+/** For the engine, where sync fs is not allowed: the same steps and refusals. */
 export async function ensureScratchAsync(root: string): Promise<{ dir: string; created: boolean }> {
   const dir = join(root, ScratchDir);
   let created = false;
@@ -250,9 +197,8 @@ export async function ensureScratchAsync(root: string): Promise<{ dir: string; c
 }
 
 /**
- * ensurePlainDir on fs/promises. Unlike the sync twin it can interleave with a concurrent caller (two task spawns):
- * one that made p between this lstat and this mkdir leaves a plain directory, which is accepted as the sync twin
- * would have found it; anything else keeps the mkdir error.
+ * Unlike the sync twin it can run beside another caller: a plain directory made between the lstat and the mkdir is
+ * accepted; anything else keeps the mkdir error.
  */
 async function ensurePlainDirAsync(p: string): Promise<boolean> {
   let st: fs.BigIntStats;
@@ -272,7 +218,7 @@ async function ensurePlainDirAsync(p: string): Promise<boolean> {
   return false;
 }
 
-/** A plain directory at p, made 0o755 when missing (true = made now); anything else there is refused. */
+/** Made 0o755 when missing (true = made now); anything else there is refused. */
 function ensurePlainDir(p: string): boolean {
   let st: fs.BigIntStats;
   try {
@@ -287,7 +233,6 @@ function ensurePlainDir(p: string): boolean {
   return false;
 }
 
-/** InitResult reports what init did (Go's workspace.InitResult, keyed by its JSON names). */
 export interface InitResult {
   workspace: string;
   /** created | exists */
@@ -296,16 +241,14 @@ export interface InitResult {
   www: string;
   /** created | inserted | updated | unchanged */
   notes_file: string;
-  /** the notes file chosen (notes): AGENTS.md | CLAUDE.md */
+  /** the notes file chosen: AGENTS.md | CLAUDE.md */
   notes_path: string;
 }
 
 /**
- * init gives an existing workspace directory its local layout: scratch/,
- * www/ and the layout section of the notes file notes() picks (upsertLayout;
- * written atomically with its mode kept, through a symlink to its
- * target). A CLAUDE.md that carries a second polyforge-managed block
- * beside AGENTS.md is refused before anything is written. Idempotent.
+ * Idempotent. Writes scratch/, www/ and the notes file's layout section, atomically, keeping the file's mode and
+ * following a symlink to its target. A CLAUDE.md with a second managed block beside AGENTS.md is refused before
+ * anything is written.
  */
 export function init(root: string): InitResult {
   const res: InitResult = { workspace: root, scratch: '', www: '', notes_file: '', notes_path: '' };
@@ -341,7 +284,7 @@ export function init(root: string): InitResult {
     try {
       mode = fs.statSync(diskBytes(notesPath)).mode & 0o777;
     } catch {
-      // keep 0o644, as Go does when the Stat fails
+      // keep 0o644
     }
   }
   let up: { text: string; how: string };
@@ -357,22 +300,21 @@ export function init(root: string): InitResult {
 }
 
 /**
- * Brings a notes file that carries the layout section up to date (init);
- * one without it — nobody registered the directory, or somebody took the
- * section out — stays as it is.
+ * A notes file without the layout section stays as it is: nobody registered the directory, or somebody took the section
+ * out.
  */
 export function refreshNotes(root: string): void {
   if (layoutSection(join(root, notes(root).name)).has) init(root);
 }
 
-/** The layout files' writer (Go's layoutWrite test seam). */
+/** A seam: the tests make the write fail. */
 export const layoutSeams: { write: (path: string, data: Uint8Array, perm: number) => void } = {
   write: atomicWrite,
 };
 
 /**
- * A failed directory fsync after the rename is not an error: the file
- * is in place, and repeating initialization repairs a lost rename.
+ * A failed directory fsync after the rename is not an error: the file is in place, and repeating init repairs a lost
+ * rename.
  */
 function writeLayoutFile(path: string, data: Uint8Array, mode: number): void {
   try {
@@ -383,11 +325,8 @@ function writeLayoutFile(path: string, data: Uint8Array, mode: number): void {
 }
 
 /**
- * notes resolves the workspace notes file: AGENTS.md when it exists, else
- * CLAUDE.md when that exists, else AGENTS.md.
- * dup reports a CLAUDE.md that is a separate file beside AGENTS.md and
- * carries a polyforge-managed block of its own. Two names resolving to
- * the same file (a symlink either way) are one file, never a duplicate.
+ * AGENTS.md when it exists, else CLAUDE.md when that exists, else AGENTS.md. dup: a separate CLAUDE.md beside AGENTS.md
+ * carries a managed block of its own. Two names for one file (a symlink either way) are never a duplicate.
  */
 export function notes(root: string): { name: string; dup: boolean } {
   const agents = join(root, AgentsNotes);
@@ -422,11 +361,8 @@ export function notes(root: string): { name: string; dup: boolean } {
 }
 
 /**
- * layoutSection reports whether the notes file at path exists and, when
- * it does, whether its polyforge-managed block carries the layout section
- * (a layout marker outside the managed block does not count). A missing
- * file is {exists: false, has: false}. A managed block without its
- * closing marker throws, as init does.
+ * A layout marker outside the managed block does not count. A managed block without its closing marker throws, as init
+ * does.
  */
 export function layoutSection(path: string): { exists: boolean; has: boolean } {
   let raw: Buffer;
@@ -444,13 +380,8 @@ export function layoutSection(path: string): { exists: boolean; has: boolean } {
 }
 
 /**
- * layoutSectionText answers the notes file's layout section — the text
- * from its opening to its closing marker, both included, line endings
- * normalized to \n — and whether the file exists. A file without a
- * managed block, or a block without a layout section, answers
- * {text: "", exists: true}; a missing file {text: "", exists: false}; an
- * unclosed block or section throws. `pf doctor` compares the answer with
- * layoutBlock(): anything else is an outdated section.
+ * From its opening to its closing marker, line endings normalized to \n; "" when the file has none. An unclosed block
+ * or section throws. `pf doctor` compares it with layoutBlock(): anything else is outdated.
  */
 export function layoutSectionText(path: string): { text: string; exists: boolean } {
   let raw: Buffer;
@@ -474,9 +405,8 @@ export function layoutSectionText(path: string): { text: string; exists: boolean
 }
 
 /**
- * managedBlock locates the polyforge-managed block: its opening marker's
- * index and its closing marker's (-1, -1 when there is none). An unclosed
- * block answers its opening index, at = -1 and the refusal.
+ * The indexes of its opening and closing markers, -1 when there is none. An unclosed block answers its opening index
+ * and the refusal.
  */
 function managedBlock(text: string): { i: number; at: number; err: Error | null } {
   const i = text.indexOf(ManagedOpenPrefix);
@@ -488,18 +418,13 @@ function managedBlock(text: string): { i: number; at: number; err: Error | null 
   return { i, at: i + j, err: null };
 }
 
-/** strings.Count for a non-empty needle. */
 function count(s: string, needle: string): number {
   return s.split(needle).length - 1;
 }
 
 /**
- * upsertLayout answers the notes file text with the layout section in
- * place and how it got there (created | inserted | updated | unchanged).
- * The layout markers count only inside the polyforge-managed block (one
- * quoted in the human part is ignored); more than one layout section
- * there is refused. A CRLF file gets a CRLF section. absent = there is no
- * file (an empty file is not absent).
+ * Layout markers count only inside the managed block: one quoted in the human part is ignored. More than one section
+ * there is refused. A CRLF file gets a CRLF section. absent = there is no file; an empty file is not absent.
  */
 export function upsertLayout(text: string, absent: boolean): { text: string; how: string } {
   const nl = text.includes('\r\n') ? '\r\n' : '\n';
