@@ -58,7 +58,7 @@ async function serve(t: TestContext, root: string, stationOrigin = origin) {
   await mkdir(workspace);
   const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: stationOrigin, PF_STATION_WORKSPACE: workspace, PF_STATION_STATE: join(root, 'state') });
   const adapter: Adapter = { available: async () => true, start: async () => { throw new Error('Unexpected agent launch'); } };
-  const station = createStation(config, { pi: adapter, claude: adapter });
+  const station = createStation({ config, adapters: { pi: adapter, claude: adapter } });
   station.server.listen(0, '127.0.0.1');
   later(t, () => station.close());
   await once(station.server, 'listening');

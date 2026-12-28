@@ -207,10 +207,10 @@ if (args.includes('--version')) {
   async function serve() {
     const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: origin, PF_STATION_STATE: state, PF_STATION_WORKSPACE: cwd });
     const harnesses = createHarnesses(config, install, registry, home);
-    const station = createStation(config, {
+    const station = createStation({ config, adapters: {
       pi: createPiAdapter(() => harnesses.executable('pi')),
       claude: createClaudeAdapter(() => harnesses.executable('claude'), state),
-    }, harnesses);
+    }, harnesses });
     stations.push(station);
     station.server.listen(0, '127.0.0.1');
     await once(station.server, 'listening');

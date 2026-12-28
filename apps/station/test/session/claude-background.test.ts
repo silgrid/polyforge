@@ -102,8 +102,8 @@ test('/api/sessions/:id/background/:taskId/(transcript|output|stop|detach) for a
   const { adapter, emit } = stubAdapter(calls);
   const origin = new URL('http://127.0.0.1');
   const password = 'fixture-password';
-  const station = createStation({ password, origin, state: join(dir, 'state'), workspace, host: origin.hostname, port: 0, pf: '/nonexistent/pf' },
-    { claude: adapter, pi: { available: async () => true, start: async () => { throw new Error('Not used'); } } });
+  const station = createStation({ config: { password, origin, state: join(dir, 'state'), workspace, host: origin.hostname, port: 0, pf: '/nonexistent/pf' },
+    adapters: { claude: adapter, pi: { available: async () => true, start: async () => { throw new Error('Not used'); } } } });
   t.after(() => station.close());
   station.server.listen(0, origin.hostname);
   await once(station.server, 'listening');

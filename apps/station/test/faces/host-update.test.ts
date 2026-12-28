@@ -30,7 +30,7 @@ async function native(t: TestContext) {
   await writeFile(join(host, 'ops/op_1.jsonl'), '{"step":"commit","ev":"committed"}\n');
   const config = readConfig({ PF_STATION_STATE: state }, release);
   const adapter: Adapter = { available: async () => true, start: async () => { throw new Error('Unexpected agent launch'); } };
-  const station = createStation(config, { pi: adapter, claude: adapter }, undefined, undefined, { proc: join(root, 'proc'), cgroup: join(root, 'cgroup') });
+  const station = createStation({ config, adapters: { pi: adapter, claude: adapter }, resourceRoots: { proc: join(root, 'proc'), cgroup: join(root, 'cgroup') } });
   station.server.listen(0, '127.0.0.1');
   later(t, () => station.close());
   await once(station.server, 'listening');

@@ -76,7 +76,7 @@ async function fixture(t: TestContext) {
   const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: 'http://127.0.0.1',
     PF_STATION_STATE: join(root, 'state'), PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(root, 'absent-pf') });
   const bus = createBus();
-  const station = createStation(config, { pi: adapter, claude: adapter }, undefined, bus);
+  const station = createStation({ config, adapters: { pi: adapter, claude: adapter }, bus });
   await new Promise<void>(resolve => station.server.listen(0, '127.0.0.1', resolve));
   const address = station.server.address();
   assert.ok(address && typeof address === 'object');

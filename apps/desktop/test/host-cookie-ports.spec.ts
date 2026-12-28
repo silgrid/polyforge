@@ -25,7 +25,7 @@ async function host(port: number, password: string) {
   const origin = `http://localhost:${port}`;
   const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: origin, PF_STATION_STATE: join(root, 'state'),
     PF_STATION_WORKSPACE: join(root, 'work'), PF_STATION_PF: join(root, 'absent-pf') });
-  const served = createStation(config, { pi: adapter, claude: adapter });
+  const served = createStation({ config, adapters: { pi: adapter, claude: adapter } });
   served.server.listen(port, '127.0.0.1');
   await once(served.server, 'listening');
   const close = async () => { await served.close(); await rm(root, { recursive: true, force: true }); };

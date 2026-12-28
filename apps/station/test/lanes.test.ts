@@ -37,7 +37,7 @@ test('station startup clears what a cut-off save left, reads and writes nothing 
   config.customWorkflows = custom;
   config.pfCalls = await registeredFolders(state, [ws]);
   const adapter = { available: async () => false, start: async () => { throw new Error('unexpected session'); } };
-  const station = createStation(config, { pi: adapter, claude: adapter });
+  const station = createStation({ config, adapters: { pi: adapter, claude: adapter } });
   t.after(async () => { await station.close(); await rm(root, { recursive: true, force: true }); });
   await new Promise<void>(resolve => station.server.listen(0, '127.0.0.1', resolve));
   const address = station.server.address();

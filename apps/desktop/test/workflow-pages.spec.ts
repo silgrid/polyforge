@@ -35,7 +35,7 @@ test('real station scenario: built-in and custom workflows, detail, and deleting
   const face = scenario({ bus, mailbox: { service, scope }, workflow: { factory, custom } }); const config = readConfig({ PF_STATION_PASSWORD: 'fixture', PF_STATION_ORIGIN: 'http://127.0.0.1',
     PF_STATION_STATE: join(dir, 'state'), PF_STATION_WORKSPACE: dir, PF_STATION_PF: join(dir, 'missing') });
   const adapter = { available: async () => false, start: async () => { throw Error('unexpected session'); } };
-  const station = createStation(config, { pi: adapter, claude: adapter }, undefined, bus, { cgroup: dir, proc: dir }, face);
+  const station = createStation({ config, adapters: { pi: adapter, claude: adapter }, bus, resourceRoots: { cgroup: dir, proc: dir }, face });
   try {
     await new Promise<void>(resolve => station.server.listen(0, '127.0.0.1', resolve)); const address = station.server.address();
     if (!address || typeof address === 'string') throw Error('expected fixture port');

@@ -58,7 +58,7 @@ test('a release with a pair serves https on both listeners, all interfaces, with
     PF_STATION_PORT: String(port) }, release, hostTlsProbe);
   assert.equal(config.host, '0.0.0.0');
   assert.deepEqual(config.native?.tls, { cert: join(state, 'host/tls/server.crt'), key: join(state, 'host/tls/server.key') });
-  const served = createStation(config, { pi: adapter, claude: adapter });
+  const served = createStation({ config, adapters: { pi: adapter, claude: adapter } });
   served.server.listen(port, '0.0.0.0');
   await once(served.server, 'listening');
   served.previewServer!.listen(port + 1, '0.0.0.0');

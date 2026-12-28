@@ -75,9 +75,9 @@ process.stdout.write(JSON.stringify({ type: 'entry_appended', entry: { type: 'cu
   const noExtensions: NonNullable<Parameters<typeof createPiAdapter>[1]> = { launch: async () => undefined, startFailed: async () => false, status: async () => ({ state: 'pending' }) };
   const origin = new URL('http://127.0.0.1');
   const password = 'fixture-password';
-  const station = createStation({
+  const station = createStation({ config: {
     password, origin, state: input.stateDir, workspace: input.cwd, host: origin.hostname, port: 0, pf: '/nonexistent/pf',
-  }, { pi: createPiAdapter(undefined, noExtensions), claude: { available: async () => true, start: async () => { throw new Error('Not used'); } } });
+  }, adapters: { pi: createPiAdapter(undefined, noExtensions), claude: { available: async () => true, start: async () => { throw new Error('Not used'); } } } });
   later(t, () => station.close());
   station.server.listen(0, origin.hostname);
   await once(station.server, 'listening');
@@ -165,9 +165,9 @@ test('a watch on the page event stream subscribes and only a POST prompt starts 
   const counted = { ...pi, start: (...args: Parameters<typeof pi.start>) => { starts++; return pi.start(...args); } };
   const origin = new URL('http://127.0.0.1');
   const password = 'fixture-password';
-  const station = createStation({
+  const station = createStation({ config: {
     password, origin, state: input.stateDir, workspace: input.cwd, host: origin.hostname, port: 0, pf: '/nonexistent/pf',
-  }, { pi: counted, claude: { available: async () => false, start: async () => { throw new Error('Not used'); } } });
+  }, adapters: { pi: counted, claude: { available: async () => false, start: async () => { throw new Error('Not used'); } } } });
   later(t, () => station.close());
   station.server.listen(0, origin.hostname);
   await once(station.server, 'listening');

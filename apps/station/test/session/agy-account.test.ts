@@ -44,7 +44,7 @@ async function serve(t: TestContext) {
   const catalog = { reads: 0 };
   const adapter: Adapter = { available: async () => true, start: async () => { throw new Error('Unexpected launch'); },
     catalog: async () => { catalog.reads++; return { models: [] }; } };
-  const station = createStation(config, { pi: adapter, claude: adapter });
+  const station = createStation({ config, adapters: { pi: adapter, claude: adapter } });
   t.after(() => station.close());
   station.server.listen(0, '127.0.0.1');
   await once(station.server, 'listening');

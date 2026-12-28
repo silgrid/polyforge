@@ -78,8 +78,8 @@ await import(${JSON.stringify(join(dir, 'fixture-pi.mjs'))});
   const noExtensions: NonNullable<Parameters<typeof createPiAdapter>[1]> = { launch: async () => undefined, startFailed: async () => false, status: async () => ({ state: 'pending' }) };
   const origin = new URL('http://127.0.0.1');
   const password = 'fixture-password';
-  const station = createStation({ password, origin, state, workspace: cwd, host: origin.hostname, port: 0, pf: '/nonexistent/pf' },
-    { pi: createPiAdapter(undefined, noExtensions), claude: { available: async () => true, start: async () => { throw new Error('Not used'); } } });
+  const station = createStation({ config: { password, origin, state, workspace: cwd, host: origin.hostname, port: 0, pf: '/nonexistent/pf' },
+    adapters: { pi: createPiAdapter(undefined, noExtensions), claude: { available: async () => true, start: async () => { throw new Error('Not used'); } } } });
   t.after(() => station.close());
   station.server.listen(0, origin.hostname);
   await once(station.server, 'listening');

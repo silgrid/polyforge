@@ -38,8 +38,8 @@ async function fixture(t: TestContext) {
   });
   const config = readConfig({ PF_STATION_PASSWORD: 'fixture only', PF_STATION_ORIGIN: 'https://station.test',
     PF_STATION_STATE: join(root, 'state'), PF_STATION_WORKSPACE: workspace });
-  async function serve(adapters: Parameters<typeof createStation>[1] = { pi, claude }) {
-    const station = createStation(config, adapters);
+  async function serve(adapters: Parameters<typeof createStation>[0]['adapters'] = { pi, claude }) {
+    const station = createStation({ config, adapters });
     t.after(() => station.close());
     station.server.listen(0, '127.0.0.1');
     await once(station.server, 'listening');

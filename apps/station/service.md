@@ -24,7 +24,8 @@ Use `client(transport)(ownerInbox.list, {query:'for=owner&unread=true'})`
 and `client(transport)(ownerInbox.ack, {body:{id,reply}})` from `@polyforge/contract`.
 The page cannot choose another sender; the same mailbox acknowledges socket
 and HTTP calls. User conversations keep their original team-message routes.
-The station wires every mailbox path to the session service: `admitMail` uses the
+The station wires every mailbox path to the session service; the rules between them are in
+`packages/execution/src/station/ticket-mail.ts`: `admitMail` uses the
 session admission point (resuming a stopped ordinary session with its interactive
 profile, attaching a bound butler, waking a sleeping Step for a letter from its ticket) and
 `onAvailable` retries deferred pending mail (including the runtime's real steer-ready
@@ -89,7 +90,7 @@ the two workflow directories. The scenario uses `tools.paths` and
 call `/run/*`; `/step/plan`, `/step/run` and `/step/handoff` require the active
 step dispatch. The CLI executes commands between the two `/step/run` calls.
 
-Pass `face` as the sixth argument to `createStation` to mount the scenario page
+Pass `face` to `createStation` to mount the scenario page
 operations alongside the usual page service. `laneClient(transport)` supplies the editor's
 `LaneClient` over the `/api/lanes` routes (`laneOps`). Only the host login may manage lanes.
 A request names no workspace or project and never supplies

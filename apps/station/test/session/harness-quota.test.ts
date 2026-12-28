@@ -50,7 +50,7 @@ async function serve(t: TestContext) {
   const config = readConfig({ PF_STATION_PASSWORD: 'fixture password', PF_STATION_ORIGIN: 'http://127.0.0.1',
     PF_STATION_STATE: state, PF_STATION_WORKSPACE: workspace });
   const adapter: Adapter = { available: async () => true, start: async () => { throw new Error('Unexpected launch'); } };
-  const station = createStation(config, { pi: adapter, claude: adapter });
+  const station = createStation({ config, adapters: { pi: adapter, claude: adapter } });
   t.after(() => station.close());
   station.server.listen(0, '127.0.0.1');
   await once(station.server, 'listening');

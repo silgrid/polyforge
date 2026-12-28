@@ -63,8 +63,8 @@ test('the same on a station given no Antigravity of its own', T, async t => {
   const h = agyAccounts(t);
   setEnv(t, { PF_STATION_AGY: h.binary });
   const pi = createPiAdapter();
-  const station = createStation(readConfig({ PF_STATION_PASSWORD: 'fixture password', PF_STATION_ORIGIN: 'http://127.0.0.1',
-    PF_STATION_STATE: h.state, PF_STATION_WORKSPACE: h.workspace }), { pi, claude: pi });
+  const station = createStation({ config: readConfig({ PF_STATION_PASSWORD: 'fixture password', PF_STATION_ORIGIN: 'http://127.0.0.1',
+    PF_STATION_STATE: h.state, PF_STATION_WORKSPACE: h.workspace }), adapters: { pi, claude: pi } });
   later(t, () => station.close());
   await talk(t, h, station.services.sessions);
 });

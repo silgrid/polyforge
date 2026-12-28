@@ -88,7 +88,7 @@ const adapter = {
 const origin = `${h2 ? 'https' : 'http'}://127.0.0.1:${port}`;
 const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: origin, PF_STATION_STATE: join(root, 'state'),
   PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(root, 'absent-pf'), PF_STATION_WEB: web });
-const station = createStation(config, { pi: adapter, claude: adapter }, undefined, createBus());
+const station = createStation({ config, adapters: { pi: adapter, claude: adapter }, bus: createBus() });
 await new Promise(resolve => station.server.listen(0, '127.0.0.1', resolve));
 const upstream = station.server.address().port;
 

@@ -25,9 +25,9 @@ test('only the host login reads it, with GET and no query, from its own origin',
     PF_STATION_STATE: join(root, 'state'), PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(root, 'absent-pf') });
   config.pfCalls = offlinePf();
   const unused = async () => { throw new Error('no harness in this test'); };
-  const station = createStation(config, { pi: { available: async () => false, catalog: async () => null, start: unused },
-    claude: { available: async () => false, catalog: async () => null, start: unused } } as never, undefined, undefined,
-    { proc: join(root, 'proc'), cgroup: join(root, 'cgroup') });
+  const station = createStation({ config, adapters: { pi: { available: async () => false, catalog: async () => null, start: unused },
+    claude: { available: async () => false, catalog: async () => null, start: unused } } as never,
+    resourceRoots: { proc: join(root, 'proc'), cgroup: join(root, 'cgroup') } });
   await new Promise<void>(resolve => station.server.listen(0, '127.0.0.1', resolve));
   const address = station.server.address();
   assert.ok(address && typeof address === 'object');

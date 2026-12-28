@@ -24,7 +24,7 @@ export async function serveWorkspaceShellFixture(root: string, workspace: string
   config.pfCalls = await registeredFolders(config.state, registered);
   const store = new SessionStore(config.state);
   const ids = new Map([...sessions].map(([label, cwd]) => [label, store.create('pi', cwd).id]));
-  const station = createStation(config, { pi: adapter, claude: adapter });
+  const station = createStation({ config, adapters: { pi: adapter, claude: adapter } });
   if (frontend) {
     const handler = station.server.listeners('request')[0] as Frontend;
     station.server.off('request', handler);

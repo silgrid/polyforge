@@ -1,8 +1,9 @@
 import { parseProjectSettings } from '@polyforge/contract';
+import type { Connected } from '@polyforge/execution';
 import { errorText } from '@polyforge/kernel';
 import { ConfigConflict, readProjectSettings, saveProjectSettings } from '@polyforge/settings';
 import { HttpError, json, readJson } from '../http.ts';
-import type { Connected, StationServices } from '../services.ts';
+import type { StationServices } from '../services.ts';
 import type { PageBindings } from './page.ts';
 
 /** Any of the station's logged-in users reads and writes them. */

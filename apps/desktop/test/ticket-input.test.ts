@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/ticket-input.ts, packages/session/src/supervise/contract.ts, packages/session/src/task/classify.ts, packages/session/index.ts, packages/execution/src/tools/start.ts, packages/execution/src/guard/index.ts, apps/station/src/services.ts
+// carries: packages/ui/src/session/ticket-input.ts, packages/session/src/supervise/contract.ts, packages/session/src/task/classify.ts, packages/session/index.ts, packages/execution/src/tools/start.ts, packages/execution/src/guard/index.ts, packages/execution/src/station/ticket-mail.ts, apps/station/src/services.ts
 // The texts are the ones the host writes (packages/execution start.ts and butler/index.ts, packages/messaging model.ts),
 // shortened.
 import assert from 'node:assert/strict';
@@ -121,7 +121,8 @@ test('every reason the host ends a step with reads in Chinese', () => {
     ...written('packages/session/index.ts', /cause \?\? '([^']+)'/g, /\? '(aborted)'/g, /exitCause \?\? '([^']+)'/g),
     ...written('packages/execution/src/tools/start.ts', /cause: '([^']+)'/g, /startupExit \?\? '([^']+)'/g),
     ...written('packages/execution/src/guard/index.ts', /cause: '([^']+)'/g),
-    ...written('apps/station/src/services.ts', /\.ended\([^']*'([^']+)'\)/g, /cause \?\? '([^']+)'/g),
+    ...written('packages/execution/src/station/ticket-mail.ts', /\.ended\([^']*'([^']+)'\)/g),
+    ...written('apps/station/src/services.ts', /cause \?\? '([^']+)'/g),
     // A step ends with the kind of the event that ended it, and an older host's ledger has exit codes.
     'step.overtime', 'step.stalled', 'exit_0',
   ]);
