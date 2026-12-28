@@ -2,7 +2,7 @@
 import { forwards, HostConnection, hostSwitched } from '@polyforge/ui/kit/browser';
 import type { ChannelListener, ConnectedHost, Forward, PageStream } from '@polyforge/ui/kit/browser';
 import { noteWorkstation, type WorkstationDebug } from '@polyforge/ui/kit/requests';
-import { effectiveClaude, errorText, harnessLabel, harnessUsable, HostRefused, HostUnavailable, HttpError, runtimeCapability, TimedOut, WriteRefused } from '@polyforge/contract';
+import { effectiveClaude, errorText, harnessLabel, harnessUsable, HostRefused, HostUnavailable, HttpError, runtimeCapability, TimedOut, TurnRefused, WriteRefused } from '@polyforge/contract';
 import type { Action, Answer, Config, Dialog, Event, EventPacket, Harness, ImageAttachment, Input, Output, Session } from '@polyforge/contract';
 import { agentEvent, record } from '@polyforge/contract';
 import type { PageConnection } from '@polyforge/contract';
