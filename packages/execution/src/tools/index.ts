@@ -145,7 +145,7 @@ export function runTools(options: ToolOptions) {
     },
     '/run/decide': async (input: ToolInputs['/run/decide']) => {
       if (input.action === 'accept') throw new Error('Unknown decision');
-      if (input.action === 'park' && !input.question) throw new PfError(ERROR_CODES.ErrDaemonBadInput, '停票要带上问题（question）：写明要所有者答什么');
+      if (input.action === 'park' && !input.question?.trim()) throw new PfError(ERROR_CODES.ErrDaemonBadInput, '停票要带上问题（question）：写明要所有者答什么');
       if (input.action !== 'done') return decide(input);
       const { why, checks } = await checkDone(options, input);
       return { ...await decide({ ...input, why }), checks };

@@ -8,6 +8,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/silgrid/polyforge/internal/common/api"
 )
 
 func newSessionDaemon(t *testing.T, inst *v1Install, opts ...daemonOpt) *v1Daemon {
@@ -48,25 +51,18 @@ func sessionEnvironment(d *v1Daemon) []string {
 	return []string{"PF_STATION_PI=" + d.inst.fakepiPath, "PF_STATION_STATE=" + filepath.Join(d.dataDir, "station"), "PF_STATION_WORKSPACE=" + d.workspace}
 }
 
-// parkAsksNothing has the scripted butler of wi park without a question, so the park gives the claim up.
-func parkAsksNothing(t *testing.T, inst *v1Install, wi string) {
+// letClaimGo leaves a ticket that asks its owner as an older host's park without a question did: the claim given up, the run
+// still here. AIHub holds such tickets.
+func letClaimGo(t *testing.T, d *v1Daemon, wi string) {
 	t.Helper()
-	path := filepath.Join(inst.planDir, wi+".json")
-	raw, err := os.ReadFile(path)
-	if err != nil {
+	d.inst.waitWIStatus(t, wi, api.StatusPaused, 180*time.Second)
+	if err := d.inst.client.SessionEnd(wi, api.SessionEndRequest{SessionID: claimIntent(t, d, wi), Status: api.StatusParked}); err != nil {
 		t.Fatal(err)
 	}
-	var plan map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &plan); err != nil {
+	if err := os.Remove(filepath.Join(v1CellStateDir(d.dataDir), "capsules", ".claims", wi)); err != nil {
 		t.Fatal(err)
 	}
-	plan["park_asks_nothing"] = json.RawMessage(`true`)
-	if raw, err = json.Marshal(plan); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, raw, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	wantClaimGivenUp(t, d.inst, wi)
 }
 
 // wantClaimGivenUp checks a parked ticket at the hub: it waits for its owner, unclaimed and not claimable.

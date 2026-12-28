@@ -18,6 +18,7 @@ func TestBlockedResumeKeepsUncommittedTaskWork(t *testing.T) {
 
 	d := newSessionDaemon(t, inst)
 	capA := submitSessionPlan(t, d, wi)
+	letClaimGo(t, d, wi)
 	inst.waitWIStatus(t, wi, "parked", 180*time.Second)
 
 	repoA := filepath.Join(capA, "repos", "demo-src")

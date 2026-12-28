@@ -33,15 +33,15 @@ func fixHandoffs(t *testing.T, dir string) []parkHandoff {
 	return out
 }
 
-// A park that puts a question to the owner keeps the ticket claimed here, and the answer goes on in place. One that asks nothing
-// gives the claim up, and the answer starts the ticket again in a new capsule.
+// A park keeps the ticket claimed here, and the answer goes on in place. Once the claim is given up, the answer starts the
+// ticket again in a new capsule.
 func TestParkResumeAndCancel(t *testing.T) {
-	for _, asks := range []bool{true, false} {
-		t.Run(map[bool]string{true: "asking", false: "asking nothing"}[asks], func(t *testing.T) { parkResumeAndCancel(t, asks) })
+	for _, claimed := range []bool{true, false} {
+		t.Run(map[bool]string{true: "claimed", false: "given up"}[claimed], func(t *testing.T) { parkResumeAndCancel(t, claimed) })
 	}
 }
 
-func parkResumeAndCancel(t *testing.T, asks bool) {
+func parkResumeAndCancel(t *testing.T, claimed bool) {
 	inst := newV1Install(t)
 	const envWhy = "the build cache volume is full; free it, then pf answer"
 	resumed := unsubmittedWI(t, inst, "an environment park resumed", []map[string]any{
@@ -53,10 +53,6 @@ func parkResumeAndCancel(t *testing.T, asks bool) {
 	cancelled := unsubmittedWI(t, inst, "a question park cancelled", []map[string]any{
 		{"do": "envelope", "id": "fix", "outcome": "ask", "blocker": map[string]any{"reason": "question: " + question}},
 	})
-	if !asks {
-		parkAsksNothing(t, inst, resumed)
-		parkAsksNothing(t, inst, cancelled)
-	}
 	t.Cleanup(func() { killOrphans(resumed); killOrphans(cancelled) })
 	d := newSessionDaemon(t, inst)
 	d.start()
@@ -66,19 +62,10 @@ func parkResumeAndCancel(t *testing.T, asks bool) {
 		d.pf(t, "submit", wi)
 		dir := runNotesDir(d, wi)
 		t.Run("hub", func(t *testing.T) {
-			if asks {
-				inst.waitWIStatus(t, wi, "paused", 120*time.Second)
-				refuseClaim(t, inst, wi, "ALREADY_HELD")
-				waitUntil(t, 30*time.Second, "the park's reason on the ticket", func() bool {
-					return strings.Contains(wiRawWithEvents(t, inst, wi), kind+": "+why)
-				})
-				return
-			}
-			inst.waitWIStatus(t, wi, "parked", 120*time.Second)
-			wantClaimGivenUp(t, inst, wi)
-			waitUntil(t, 30*time.Second, "the hub's blocked note carrying the park's kind", func() bool {
-				raw := wiRawWithEvents(t, inst, wi)
-				return strings.Contains(raw, "parked:"+kind+": ") && strings.Contains(raw, why)
+			inst.waitWIStatus(t, wi, "paused", 120*time.Second)
+			refuseClaim(t, inst, wi, "ALREADY_HELD")
+			waitUntil(t, 30*time.Second, "the park's reason on the ticket", func() bool {
+				return strings.Contains(wiRawWithEvents(t, inst, wi), kind+": "+why)
 			})
 		})
 		var run struct{ Step, Status, Awaiting string }
@@ -104,6 +91,9 @@ func parkResumeAndCancel(t *testing.T, asks bool) {
 			}
 			return true
 		})
+		if !claimed {
+			letClaimGo(t, d, wi)
+		}
 	}
 	t.Run("resume", func(t *testing.T) {
 		park(t, resumed, "env", envWhy)
@@ -112,7 +102,7 @@ func parkResumeAndCancel(t *testing.T, asks bool) {
 		if got := fixHandoffs(t, runNotesDir(d, resumed)); len(got) != 2 || got[0].Status != "ask" || got[1].Status != "done" {
 			t.Fatalf("fix's hand-offs = %+v, want ask,done", got)
 		}
-		if aside := asideScenes(t, d.capsuleDir(resumed)); (len(aside) == 0) != asks {
+		if aside := asideScenes(t, d.capsuleDir(resumed)); (len(aside) == 0) != claimed {
 			t.Fatalf("former capsules set aside: %v", aside)
 		}
 	})
