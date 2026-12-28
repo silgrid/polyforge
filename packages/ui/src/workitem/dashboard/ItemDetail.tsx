@@ -1,7 +1,5 @@
-// A work item's read-only detail (design v1 §5.3, v2 §5): its AIHub row, its current step on any machine (its
-// host's live summary — step, harness and model), and its steps — this host's own job read every
-// 30 s, another machine's read once when the owner asks (the AIHub relays it, with a quota). The only ways out are
-// jumps: 「在「工单」中打开 ›」, 「去设置 › 工作空间」.
+// This host's own job is read every 30 s; another machine's steps once when the owner asks (the AIHub relays that read,
+// with a quota). Read-only: the only ways out are jumps.
 import { useEffect, useRef, useState } from 'react';
 import type { JobDetail } from '@polyforge/contract';
 import type { DashboardItem, DashboardProject, Row } from '@polyforge/contract';
@@ -15,10 +13,8 @@ import { itemNumber, itemTitle, machineLabel, modelText, sinceText, stepText, ti
 import { Loading, ReadError, SettingsJump, Tag } from './parts.tsx';
 import { dashboardPaths, readDashboard, refreshMs, usePolledRead } from './reads.ts';
 
-/** What a progress read found: the steps, or the host's note why there are none here. */
 type Progress = { note: string } | (JobDetail & { steps: JobDetail['steps'] });
 
-/** GET /api/dashboard/progress (the shape of /api/polyforge/watch), checked against the work item it asked for. */
 async function readProgress(path: string, signal: AbortSignal): Promise<Progress> {
   const data = await readDashboard(path, signal);
   const asked = new URL(path, 'http://dashboard.invalid').searchParams;
@@ -34,7 +30,6 @@ async function readProgress(path: string, signal: AbortSignal): Promise<Progress
   return { ...detail, steps: workflowSteps(detail) };
 }
 
-/** GET /api/dashboard/item, the row the panel was opened from. */
 async function readItem(path: string, signal: AbortSignal): Promise<DashboardItem> {
   const data = await readDashboard(path, signal) as Partial<DashboardItem>;
   if (!data.item) throw new HostError('主机返回的详情与所选工单不符。');
@@ -57,7 +52,6 @@ function Steps({ progress }: { progress: Progress }) {
 const at = (value: string | undefined) => (value && dateMinute(value)) || '—';
 
 export function ItemDetail({ phone = false, profile, row, now, project, onBack, onOpenWorkItem }: {
-  /** A phone: 「← #1 标题」 is the detail's one title row, the page's head hidden. */
   phone?: boolean;
   profile: string; row: Row; now: number; project?: DashboardProject;
   onBack: () => void; onOpenWorkItem?: (wi: string) => void;
@@ -68,7 +62,7 @@ export function ItemDetail({ phone = false, profile, row, now, project, onBack, 
   const local = Boolean(shown.local);
   const relayed = !local && Boolean(shown.machine) && (shown.status === 'running' || shown.status === 'parked');
   const progress = usePolledRead(local ? dashboardPaths.progress(profile, row.id) : undefined, readProgress, refreshMs.progress);
-  // Another machine's steps: one read per press, never again by itself (the relay's quota is shared with `pf watch`).
+  // One read per press, never again by itself: the relay's quota is shared with `pf watch`.
   const [once, setOnce] = useState<{ at: number; value?: Progress; error?: HostError; reading?: true }>();
   const abort = useRef<AbortController>(undefined);
   useEffect(() => () => abort.current?.abort(), []);
@@ -85,7 +79,6 @@ export function ItemDetail({ phone = false, profile, row, now, project, onBack, 
     }
   }
   const bound = Boolean(project?.bound.length);
-  // A field without a value is left out (UI-COPY R3: no 「—」 row).
   const fields = ([
     ['项目', shown.project], ['工作流', workflowLabel(shown.bundle) ?? '—'], ['优先级', shown.priority ?? '—'], ['提单人', shown.reporter ?? '—'],
     ['认领者', shown.assignee ?? '—'], ['创建', at(shown.createdAt)], ['更新', at(shown.updatedAt)], ['认领机器', machineLabel(shown) ?? '—'],

@@ -1,6 +1,4 @@
-// 执行池 (design v2 §6; slots and drain from the live view): no pools yet — an admin sees every
-// machine the AIHub knows, flat, with its slots and whether it takes work; anyone else the machines that run a work item
-// they may read. 「N 张 ›」 shows 执行 narrowed to that machine.
+// No pools yet: an admin sees every machine the AIHub knows, anyone else the machines that run a work item they may read.
 import type { DashboardMachine, DashboardMachines } from '@polyforge/contract';
 import { laterText } from './model.ts';
 import { formatDuration } from '../../kit/format.ts';
@@ -10,10 +8,9 @@ import { dashboardPaths, readDashboard, refreshMs, usePolledRead } from './reads
 
 const roles: Readonly<Record<string, string>> = { interactive: '收消息', runner: 'runner' };
 
-/** Why a machine takes no new work, from its live summary's drain. */
 const drains: Readonly<Record<string, string>> = { upgrade: '升级前已摘下', connection: '切换密钥中，暂不领新工单', remote: '已摘下' };
 
-/** Its slots in use and in all, the queued submits after them; why none when its version sends no live summary. */
+/** The queued submits follow the slots; a machine whose version sends no live summary has neither. */
 function slotsText(machine: DashboardMachine) {
   if (machine.live) {
     const { busy, max, pending } = machine.live.slots;

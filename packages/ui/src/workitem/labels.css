@@ -1,4 +1,3 @@
-/* The status badge of a work item, a step or a task (WorkStatus): one look, one set of colours on every page. */
 .work-status {
   display: inline-block;
   flex: 0 0 auto;

@@ -1,6 +1,5 @@
-// The work-item display vocabulary the pages and the panels share: a step's and a status' one label, the status badge
-// every page shows the same, a candidate's model line, a relative time. The run panels (ui/execution) receive these as
-// props (WorkLabels) from the desktop's composition: the packages cannot import each other.
+// The run panels (ui/execution) receive these as props (WorkLabels) from the desktop's composition: the packages cannot
+// import each other.
 import { candidateName, candidateText } from '@polyforge/ui/kit/state';
 import { relativeTime as formattedRelativeTime } from '../kit/session-time.ts';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
@@ -18,8 +17,7 @@ const stepLabels = new Map([
 ]);
 export const stepLabel = (name: string) => stepLabels.get(name) ?? name;
 
-// The one label of every status the pages show: a work item's display statuses, the AIHub's own statuses (a workflow
-// parked on its owner shows 搁置), a step's and a task's. A job waiting on this host's queue is 排队中.
+// Work items' display statuses, the AIHub's own (a workflow parked on its owner shows 搁置), a step's and a task's.
 const statuses = new Map<string, string>([
   ...workItemStatuses.map(s => [s.value, s.label] as [string, string]),
   ...workItemDisplayStatuses.map(s => [s.value, s.label] as [string, string]),
@@ -28,16 +26,13 @@ const statuses = new Map<string, string>([
   ['capped', '已达上限'], ['interrupted', '已中断'],
 ]);
 export const statusLabel = (status: string) => statuses.get(status) ?? (status || '未知');
-/** A work item that has ended: it runs no more. */
 export const endedStatus = (status: string) => terminalWorkItemStatuses.includes(status) || ['completed', 'cancelled'].includes(status);
 
-/** `claude:claude-opus-5-5:high` → `claude-opus-5-5 · Claude Code · 思考 高`; with the host's catalogs, the model's name too. */
+/** `claude:claude-opus-5-5:high` → `claude-opus-5-5 · Claude Code · 思考 高`; with the catalogs, the model's name too. */
 export const candidateLabel = (value: string, catalogs?: SettingsHarnessCatalogs) => candidateText(candidateName(value, catalogs));
 
-/** A work row's relative time: the one formatter's page style (kit/session-time), an ISO moment in, the row's words out. */
 export const relativeTime = (at: string, now = Date.now()) => formattedRelativeTime(Date.parse(at), now, 'page');
 
-/** A work item's, a step's or a task's status as its badge: one look and one set of colours on every page. */
 export function WorkStatus({ value }: { value: string }) {
   return <span className="work-status" data-status={value}>{statusLabel(value)}</span>;
 }

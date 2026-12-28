@@ -1,7 +1,4 @@
-// The left rail's 「AIHub」 page (design v2; what runs where comes from AIHub's live view):
-// one AIHub of this host and everything the host's saved key for it may read, as 运行态势 / 执行 / 执行池 / 项目 /
-// 模型与 harness, seen 运维视角 or 只看我的. It only reads (GET
-// /api/dashboard*); every change is a jump — 「去设置 ›」, 「在「工单」中打开 ›」 (v2 §15 B2).
+// The left rail's 「AIHub」 page. It only reads (GET /api/dashboard*); every change is a jump to 设置 or 工单.
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CellRef } from '@polyforge/contract';
 import type { DashboardLens, DashboardOverview, DashboardStatus, Row } from '@polyforge/contract';
@@ -29,25 +26,22 @@ import './dashboard.css';
 type Props = {
   /** Why nothing can be read (the host is not signed in), with the shell's sign-in action. */
   blocked?: string; connectionAction?: { label: string; run: () => void };
-  /** This host's AIHubs (the workspace index's Cells); undefined while that read runs. */
+  /** undefined while the workspace index is read. */
   cells?: readonly CellRef[]; cellsError?: string;
   openSettings: (page: SettingsPage, target?: SettingsTarget) => void;
-  /** 「在「工单」中打开 ›」, for a work item of a project this host maps. */
+  /** For a work item of a project this host maps. */
   onOpenWorkItem?: (wi: string) => void;
-  /** The page's saved choices, from the shell's one UI-state store, and how to change them. */
   saved: Pick<ClientState, 'dashboardAihub' | 'dashboardTab' | 'dashboardLens'>;
   save: (patch: Partial<Pick<ClientState, 'dashboardAihub' | 'dashboardTab' | 'dashboardLens'>>) => void;
 };
 
 const cellStates: Readonly<Record<string, string>> = { invalid: '配置无效', removed: '已移除', pending: '待应用' };
 
-/** Why this host cannot read AIHub `cell` now (v1 §5.2's global states), or undefined when it can. */
 function cellProblem(cell: CellRef, name: string) {
   if (cell.builtin === 'stopped' || cell.builtin === 'failed') return '内置 AIHub 未运行。';
   if (cell.state !== 'serving' && cell.state !== 'degraded') return `${name} 当前不可用：${cellStates[cell.state] ?? cell.state}。`;
 }
 
-/** GET /api/dashboard: the overview, or the reason it is not one. */
 async function readOverview(path: string, signal: AbortSignal): Promise<DashboardOverview> {
   const data = await readDashboard(path, signal) as Partial<DashboardOverview>;
   if (!data.issue && (!data.counts || typeof data.counts !== 'object' || !Array.isArray(data.attention) || !data.byProject)) {
@@ -65,13 +59,12 @@ export function DashboardView({ blocked, connectionAction, cells, cellsError, op
   const profile = hub?.profile;
   const name = profile ? aihubName(cells, profile) : '';
   const problem = hub && cellProblem(hub, name);
-  // A phone: 运行态势 and 我的工单 (只看我的's 执行) only, its own choice for the visit — the
-  // desktop's saved page and lens stay as they are.
+  // A phone shows 运行态势 and 我的工单 only and keeps its own choice for the visit: the desktop's saved page and lens stay.
   const phone = usePhone();
   const [phoneTab, setPhoneTab] = useState<DashboardTab>('overview');
   const tab: DashboardTab = phone ? phoneTab : saved.dashboardTab ?? 'overview';
   const [project, setProject] = useState('');
-  // Whether the key is an AIHub admin's, from this AIHub's last overview: the lens it opens on (v2 §18-Q3).
+  // From this AIHub's last overview: whether the key is an admin's decides the lens it opens on.
   const [me, setMe] = useState<{ profile: string; admin: boolean }>();
   const lens = phone ? 'mine' : shownLens(saved.dashboardLens, me?.profile === profile ? me?.admin : undefined);
   const [token, setToken] = useState(0);
@@ -82,7 +75,7 @@ export function DashboardView({ blocked, connectionAction, cells, cellsError, op
   useEffect(() => { if (profile && answer?.me) setMe({ profile, admin: answer.me.admin }); }, [profile, answer]);
   // Only an answer for the lens shown counts: while the lens is not known yet the page waits for it.
   const overview = answer && !answer.issue && lens !== undefined && answer.lens === lens ? answer : undefined;
-  // The project picker lists every readable project, read without a project filter (the last such list stays).
+  // Read without a project filter, so the picker lists every readable project (the last such list stays).
   const [names, setNames] = useState<{ profile?: string; list: string[] }>({ list: [] });
   useEffect(() => {
     if (profile && answer?.projects && !project) setNames({ profile, list: answer.projects.map(row => row.name) });
@@ -98,7 +91,6 @@ export function DashboardView({ blocked, connectionAction, cells, cellsError, op
     return found.length || current.profile !== profile ? { profile, list: [...new Set([...known, ...found])] } : current;
   }), [profile]);
   useEffect(() => { if (overview) onRows([...overview.attention, ...overview.recent ?? []]); }, [overview, onRows]);
-  // Another AIHub: its own projects, workflows and work items.
   useEffect(() => {
     setProject('');
     setSelected(undefined);
@@ -107,7 +99,7 @@ export function DashboardView({ blocked, connectionAction, cells, cellsError, op
   }, [profile]);
   const page = useRef<HTMLElement>(null);
   const label = useId();
-  // The sidebar opens and leaves this page: opening it moves focus to the page, so the next Tab reaches its controls.
+  // Focus moves to the page as the sidebar opens it, so the next Tab reaches its controls.
   useLayoutEffect(() => { page.current?.focus({ preventScroll: true }); }, []);
   const jumps = useMemo<SettingsJumps>(() => ({ profile, open: openSettings }), [profile, openSettings]);
 
@@ -167,10 +159,7 @@ export function DashboardView({ blocked, connectionAction, cells, cellsError, op
     <main ref={page} className="dash" aria-labelledby={label} tabIndex={-1} data-phone={phone || undefined}
       data-detail={phone && tab === 'active' && selected ? true : undefined}>
       <div className="dash-content">
-        {/* The title, then the AIHub it shows: the picker names only the AIHub, 「AIHub」 being its accessible name (UI-COPY
-            R1); the page says it only reads by having nothing that writes. */}
         <header className="dash-head">
-          {/* a phone: the sub-pages take the title's place, the title read aloud only (one row above the content) */}
           <h1 id={label} className={phone ? 'shell-visually-hidden' : undefined}>AIHub</h1>
           {phone && readable && !issue && tabs}
           {!blocked && profile && (hubs.length > 1
@@ -198,7 +187,6 @@ export function DashboardView({ blocked, connectionAction, cells, cellsError, op
         {!phone && !blocked && hubs.length > 0 && <div className="dash-bar">
           <SettingsJump jump={{ to: 'aihub' }} label="管理 AIHub 连接 ›" />
           {readable && <>
-            {/* 项目's own list picks the project there (R2) */}
             {tab !== 'projects' && <select className="dash-project-pick" aria-label="项目" value={project}
               onChange={event => { setProject(event.target.value); setSelected(undefined); setProjectShown(undefined); }}>
               <option value="">全部项目</option>{projectNames.map(item => <option key={item} value={item}>{item}</option>)}
