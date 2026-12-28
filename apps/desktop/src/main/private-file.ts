@@ -1,22 +1,19 @@
-// Private files in userData: one owner (this process's uid), mode 0600 in a 0700 directory, never a link. Written
-// through a temporary file and a rename, then the directory is synced; read without following a link and refused
-// unless it is a single-link regular file of this owner and mode. The remote host keys, the host list, the last host,
-// the SSH key and known_hosts, the update channel and a native host operation's intent all go through here.
+// Private files in userData (keys, host lists, SSH trust, a native operation's intent): this process's uid, mode 0600 in
+// a 0700 directory, never a link. Written through a rename and then a directory sync; read without following a link.
 import { constants } from 'node:fs';
 import type * as fsPromises from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { writeAsync } from '@polyforge/kernel';
 
-/** The file-system calls these helpers make; a test replaces one to make it fail. */
+/** The calls these helpers make; a test replaces one to make it fail. */
 export type PrivateFs = Pick<typeof fsPromises, 'open' | 'writeFile' | 'rename' | 'rm' | 'mkdir' | 'lstat'>;
 
-/** The uid that must own the files; absent off POSIX. */
+/** Absent off POSIX. */
 const uid = () => process.getuid?.();
 
-/** A file or directory that is not what a private one must be. */
 export class PrivateFileError extends Error {}
 
-/** A promise queue for a store's file work: each task starts once the one before it has settled. */
+/** Each task starts once the one before it has settled, however it ended. */
 export function serialQueue(): <T>(task: () => Promise<T>) => Promise<T> {
   let queue: Promise<unknown> = Promise.resolve();
   return task => {
@@ -31,10 +28,7 @@ async function syncDirectory(fs: PrivateFs, path: string): Promise<void> {
   try { await dir.sync(); } finally { await dir.close(); }
 }
 
-/**
- * Whether `path` is a 0700 directory of this uid (not a link); with `create`, a missing one is made (and its parent
- * synced). Throws a PrivateFileError for anything else there.
- */
+/** False: missing, and not made. Throws a PrivateFileError for anything else there. */
 export async function privateDirectory(fs: PrivateFs, path: string, create: boolean, message = 'Invalid private directory.'): Promise<boolean> {
   const st = await fs.lstat(path).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; });
   if (!st) {
@@ -47,18 +41,14 @@ export async function privateDirectory(fs: PrivateFs, path: string, create: bool
   return true;
 }
 
-/** Writes `bytes` to `path` (0600) through a temporary file and a rename, then syncs the file's directory. */
 export async function writePrivateAtomic(fs: PrivateFs, path: string, bytes: Uint8Array): Promise<void> {
   await writeAsync(path, bytes, 0o600, undefined, undefined, { ...fs, stat: fs.lstat, unlink: name => fs.rm(name, { force: true }) });
 }
 
-/**
- * The bytes of `path` if it is a regular 0600 file of this uid with one link and at most `maxBytes`; a missing file
- * rejects with ENOENT as is, anything else there with a PrivateFileError.
- */
+/** A missing file rejects with ENOENT as is, anything that is not a private file with a PrivateFileError. */
 export async function readPrivateFile(fs: PrivateFs, path: string, maxBytes: number, message = 'Invalid private file.'): Promise<Buffer> {
   const file = await fs.open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch((error: NodeJS.ErrnoException) => {
-    // O_NOFOLLOW on a link: ELOOP (Linux) or EMLINK / EFTYPE (BSD).
+        // O_NOFOLLOW on a link: ELOOP (Linux) or EMLINK / EFTYPE (BSD).
     throw error.code === 'ENOENT' ? error : new PrivateFileError(message);
   });
   try {

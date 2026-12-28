@@ -30,7 +30,7 @@ export const runFile: Run = (file, args) => new Promise(resolve => {
 export const darwinHostLogDir = (paths: DarwinHostPaths) => join(paths.hostDir, 'logs');
 
 export const spawnDetached = (argv: readonly string[], logFile?: string) => {
-  // hostop's output is the only place its startup failures show up; an unreadable log never stops the launch itself.
+    // hostop's output is the only place its startup failures show up.
   let log: number | undefined;
   try { log = logFile === undefined ? undefined : openHostLog(logFile); }
   catch { /* the launch is best-effort on its log */ }
@@ -40,8 +40,7 @@ export const spawnDetached = (argv: readonly string[], logFile?: string) => {
   } finally {
     if (log !== undefined) closeSync(log);
   }
-  // A missing release (an uninstall that already removed it) is reported by the operation log, not by a crash here.
-  // A failed spawn (a missing or non-executable file) never emits an exit: its error in the log is the only trace.
+    // A failed spawn (a missing release, a non-executable file) never emits an exit: its error in the log is the only trace.
   child.on('error', error => {
     if (logFile === undefined) return;
     try { appendFileSync(logFile, `${error instanceof Error ? error.message : String(error)}\n`); } catch { /* best-effort */ }
@@ -50,9 +49,7 @@ export const spawnDetached = (argv: readonly string[], logFile?: string) => {
   return child;
 };
 
-/** A previous app run's children: listeners on the built-in AIHub's and the host's page ports whose executable lies
- * under the install directory, and a tailscaled still holding the node's state directory (the app was killed -9: two
- * nodes cannot share one state directory). */
+/** Children a killed app left behind: two tailscaled cannot share one state directory, nor two services a port. */
 export async function clearStaleChildren(paths: DarwinHostPaths, port: number, run: Run = runFile,
   kill: (pid: number) => void = pid => process.kill(pid, 'SIGTERM')) {
   for (const p of [hostAihubPort(paths), port]) {
@@ -62,14 +59,13 @@ export async function clearStaleChildren(paths: DarwinHostPaths, port: number, r
       if (exe.startsWith(`${paths.install}/`)) kill(Number(pid));
     }
   }
-  // pgrep matches the full command line; the pattern is the state directory's path, so only the node's own
-  // --statedir/--socket arguments can name it.
+    // pgrep matches the full command line; only the node's own --statedir and --socket arguments name this path.
   const pattern = join(paths.state, 'tailscale').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const stale = await run('/usr/bin/pgrep', ['-f', pattern]);
   for (const pid of stale.stdout.split('\n').filter(line => /^\d+$/.test(line))) kill(Number(pid));
 }
 
-/** An interrupted host operation (its record says running, its process is gone) runs again from its recorded command. */
+/** The record says running but its process is gone: the recorded command runs again. */
 export function resumeInterruptedOp(paths: DarwinHostPaths, launch: (argv: readonly string[], logFile: string) => void =
   (argv, logFile) => spawnDetached(argv, logFile), alive = isHostOpOwnerAlive): boolean {
   if (!existsSync(paths.hostOp)) return false;
@@ -79,7 +75,7 @@ export function resumeInterruptedOp(paths: DarwinHostPaths, launch: (argv: reado
   return true;
 }
 
-/** The record a failed host operation left stuck, its process gone: hostop lets only a new install take it over. */
+/** hostop lets only a new install take a stuck record over. */
 export function stuckHostOp(paths: DarwinHostPaths): HostOpState | undefined {
   if (!existsSync(paths.hostOp)) return undefined;
   try {
@@ -88,16 +84,15 @@ export function stuckHostOp(paths: DarwinHostPaths): HostOpState | undefined {
   } catch { return undefined; }
 }
 
-/** Whether a host operation runs or is still to go on by itself: the app then neither quits nor replaces itself. */
+/** While a host operation runs or is still to go on by itself, the app neither quits nor replaces itself. */
 export const hostOpActive = (paths: DarwinHostPaths) => existsSync(paths.hostOp) && !stuckHostOp(paths);
 
-/** The last failure code in operation `id`'s log. */
 export function hostOpFailCode(paths: DarwinHostPaths, id: string): string | undefined {
   try { return parseHostOpEvents(readFileSync(join(paths.hostDir, 'ops', `${id}.jsonl`), 'utf8')).findLast(event => event.code)?.code; }
   catch { return undefined; }
 }
 
-/** Moves a dead owner's host-op.json aside as host-op.stale-<id>.json; no record is fine, an unreadable one throws. */
+/** Moves a dead owner's record aside; an unreadable one throws. */
 export function cleanupInterruptedOp(paths: DarwinHostPaths): void {
   if (!existsSync(paths.hostOp)) return;
   const state = parseHostOpState(readFileSync(paths.hostOp, 'utf8'));
@@ -112,7 +107,6 @@ export function hostPort(paths: DarwinHostPaths): number {
   return MAC_HOST_PORT;
 }
 
-/** The built-in AIHub's port as hostop recorded it (host.json `aihubPort`); 8420 until an installation chose another. */
 export function hostAihubPort(paths: DarwinHostPaths): number {
   try {
     const port = JSON.parse(readFileSync(join(paths.hostDir, 'host.json'), 'utf8')).aihubPort;
@@ -121,12 +115,11 @@ export function hostAihubPort(paths: DarwinHostPaths): number {
   return 8420;
 }
 
-/** The host's own engine answers on the state directory's socket with the state directory's config (hostop's own
- * pf calls take the same flags), so the menu's questions never reach an account's own pf. */
+/** The host's own engine by its own socket and config, so the menu's questions never reach an account's own pf. */
 const hostPfFlags = (paths: DarwinHostPaths) =>
   ['--config', join(paths.state, 'config', 'config.toml'), '--socket', join(paths.state, 'engine', 'daemon.sock')];
 
-/** What `pf --json ops status` says is running: a work item's step or a task round keeps the Mac awake. */
+/** A work item's step or a task round keeps the Mac awake. */
 export async function hostBusy(paths: DarwinHostPaths, run: Run = runFile): Promise<boolean> {
   const r = await run(join(paths.current, 'bin/pf'), [...hostPfFlags(paths), '--json', 'ops', 'status']);
   try {
@@ -135,24 +128,22 @@ export async function hostBusy(paths: DarwinHostPaths, run: Run = runFile): Prom
   } catch { return false; }
 }
 
-/** host.json's switch for the built-in Tailscale node: on unless it says false (the phones' way to this Mac). */
+/** On unless host.json says false. */
 export function hostTailscaleEnabled(paths: DarwinHostPaths): boolean {
   try { return JSON.parse(readFileSync(join(paths.hostDir, 'host.json'), 'utf8')).tailscaleEnabled !== false; }
   catch { /* not installed yet: on by default */ }
   return true;
 }
 
-/** Writes the switch into host.json atomically: the station's health row and the supervisor's next start read it. */
+/** Atomic: the station's health row and the supervisor's next start read it. */
 export function setHostTailscaleEnabled(paths: DarwinHostPaths, enabled: boolean): void {
   const file = join(paths.hostDir, 'host.json');
   const config = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
   writeFileAtomic(file, `${JSON.stringify({ ...config, tailscaleEnabled: enabled })}\n`, { mode: readMode(file) });
 }
 
-/** The node's name on the tailnet, offered as the login's default: the Mac's own hostname. */
 export const macHostName = () => hostname().replace(/\.local$/, '');
 
-/** One tailscale CLI call over the node's own socket: the release's CLI, no host state in the adapter. */
 export function darwinTailscaleCli(paths: DarwinHostPaths, run: Run = runFile): TailscaleCli {
   return async args => {
     const r = await run(tailscaleCliPath(paths.install), ['--socket', tailscaleSocket(paths.state), ...args]);
@@ -160,7 +151,7 @@ export function darwinTailscaleCli(paths: DarwinHostPaths, run: Run = runFile): 
   };
 }
 
-/** Starts the app-supervised AIHub and station after clearing a previous run's children and resuming an interrupted operation. */
+/** First clears a previous run's children and resumes an interrupted operation. */
 export async function startDarwinHost(paths: DarwinHostPaths, onCrashLoop: () => void, deps = {
   supervise: superviseDarwinHost, clear: clearStaleChildren, resume: resumeInterruptedOp,
 }) {
@@ -169,8 +160,7 @@ export async function startDarwinHost(paths: DarwinHostPaths, onCrashLoop: () =>
   await deps.clear(paths, port);
   deps.resume(paths);
   const env = { HOME: paths.home, PATH: systemPath, LANG: 'en_US.UTF-8' };
-  // The supervisor asks every tick, so the switch is read at most once a second: a write takes effect right away
-  // without a file read per poll.
+    // The supervisor asks every tick: at most one file read a second.
   let switchRead = 0;
   let nodeOn = hostTailscaleEnabled(paths);
   const nodeSwitch = () => {
@@ -183,7 +173,7 @@ export async function startDarwinHost(paths: DarwinHostPaths, onCrashLoop: () =>
     logDir: darwinHostLogDir(paths),
     hostOpActive: () => hostOpActive(paths),
     onCrashLoop,
-    // An uninstall takes the release away before the hold file: nothing may start (and write its log) after that.
+        // An uninstall takes the release away before the hold file: nothing may start (and write its log) after that.
     command: service => !existsSync(paths.current) ? undefined : service === 'aihub' ? {
       file: join(paths.current, 'bin/pf'),
       args: ['aihub', '--data-dir', join(paths.state, 'aihub/data'), '--listen', `127.0.0.1:${aihubPort}`],
@@ -200,7 +190,7 @@ export async function startDarwinHost(paths: DarwinHostPaths, onCrashLoop: () =>
   });
 }
 
-/** Holds the app awake (not the lid) while `busy` says work runs; checked every `ms`. */
+/** Holds the app awake (not the lid) while `busy` says work runs. */
 export function powerGuard(busy: () => Promise<boolean>, blocker: { start(type: 'prevent-app-suspension'): number; stop(id: number): void },
   every = (ms: number, tick: () => void) => { const t = setInterval(tick, ms); return () => clearInterval(t); }, ms = 30_000) {
   let id: number | undefined;
@@ -217,11 +207,11 @@ export function powerGuard(busy: () => Promise<boolean>, blocker: { start(type: 
 export type DarwinMenuState = {
   phase: 'absent' | 'unfinished' | 'running' | 'crashing' | 'operating';
   paused: boolean; openAtLogin: boolean; step?: string; offer?: string; previous?: string;
-  /** A development client with a non-development host installed: the host needs reinstalling. */
+    /** A development client with a non-development host installed. */
   reinstall?: boolean;
-  /** The installed host's next package is on its way, before the operation's own steps. */
+    /** The host package's download, before the operation's own steps. */
   downloading?: { received?: number; total?: number };
-  /** The app's own update is on its way; the host works on. */
+    /** The app's own update; the host works on. */
   appUpdate?: AppUpdateView;
 };
 export type DarwinMenuActions = {
@@ -258,7 +248,7 @@ export function darwinMenuItems(s: DarwinMenuState, a: DarwinMenuActions, appNam
   ];
 }
 
-/** The engine's last `pf daemon:` verdict since the latest supervisor start marker, plus the log tail. */
+/** The last `pf daemon:` line is the engine's own verdict, taken only from after the latest start marker. */
 export function stationLogExcerptText(text: string, lines = 20): string {
   const all = text.split('\n').filter(line => line.trim() !== '');
   const marker = all.findLastIndex(line => SERVICE_START_MARKER_RE.test(line));
@@ -268,19 +258,17 @@ export function stationLogExcerptText(text: string, lines = 20): string {
   return `${verdict !== undefined && !tail.includes(verdict) ? `${verdict}\n` : ''}${tail.join('\n')}`.slice(0, 8_000);
 }
 
-/** The station log as a failure view shows it: the engine's own verdict (its last `pf daemon:` line) and the tail. */
 export function stationLogExcerpt(paths: DarwinHostPaths, lines = 20): string {
   let text = '';
   try { text = readFileSync(join(darwinHostLogDir(paths), 'station.log'), 'utf8'); } catch { return ''; }
   return stationLogExcerptText(text, lines);
 }
 
-/** A log's last lines — hostop's own words for why it never came up. */
 export function hostLogTail(logFile: string, lines: number): string {
   try { return readFileSync(logFile, 'utf8').split('\n').filter(line => line.trim() !== '').slice(-lines).join('\n'); } catch { return ''; }
 }
 
-/** `pf pause --host` / `pf resume --host` on the running release; resolves whether the host is idle. */
+/** Resolves whether the host is idle. */
 export async function setHostPaused(paths: DarwinHostPaths, paused: boolean, run: Run = runFile): Promise<boolean> {
   const r = await run(join(paths.current, 'bin/pf'), [...hostPfFlags(paths), '--json', paused ? 'pause' : 'resume', '--host']);
   if (r.code !== 0) throw new Error(paused ? '无法暂停本机主机。' : '无法恢复本机主机。');

@@ -1,9 +1,6 @@
-// The Mac app's 「检查更新…」: reads the live signed mac manifest (<root>/mac/manifest.json, @polyforge/host) of the chosen
-// channel and every steadier one (channelsFrom), verifies each with the embedded key and compares the newest with this
-// app's release (appRelease) in the release order. A development app reads only the dev channel; other apps skip it.
-// Only a newer one is offered: switching to a channel whose newest is older waits for it to catch up. A click on 「更新」
-// downloads it and makes it ready while the host works on, has the host stop taking work, then quits; the new app takes
-// this one's place on the way out (app-replace.ts). No Squirrel: an ad-hoc signed app cannot update itself that way.
+// The Mac app's 「检查更新…」 reads the chosen channel and every steadier one. Only a newer release is offered: switching to
+// a channel whose newest is older waits for it to catch up. The new app is downloaded and made ready while the host works
+// on, and replaces this one as it quits (app-replace.ts); Squirrel cannot update an ad-hoc signed app.
 import { isDevVersion, newerRelease } from '@polyforge/contract';
 import type { ChannelPayload } from '@polyforge/contract';
 import { channelUrl, newestOnChannels } from '@polyforge/host';
@@ -16,40 +13,32 @@ export type AppUpdateOffer = { version: string; current: string };
 
 export type AppUpdateHost = {
   fetch: ChannelFetch;
-  /** The new-version dialog: whether to update now. */
   ask(offer: AppUpdateOffer): Promise<boolean>;
-  /** A native notice: up to date, or the check or the update failed. */
   notice(message: string): void;
-  /** How far the update is; undefined once it is ready or over. */
+    /** undefined once the update is ready or over. */
   show(view: AppUpdateView | undefined): void;
-  /** Makes the new app ready beside this one (prepareApp). */
   prepare(download: AppDownload, signal: AbortSignal, show: AppUpdateHost['show']): Promise<void>;
-  /** The host stops taking work; false when the user would not have its steps cut off. */
+    /** The host stops taking work; false when the user would not have its steps cut off. */
   pause(): Promise<boolean>;
-  /** Drops the app made ready. */
   discard(): Promise<void>;
-  /** Quits, the app made ready taking this one's place. */
   quit(): void;
-  /** The version this Mac's own host could be updated to, undefined for none: the host updates apart from the app. */
+    /** The version this Mac's own host could be updated to: the host updates apart from the app. */
   hostOffer(): Promise<string | undefined>;
-  /** The check or the update started or ended (index.ts relabels the menu item). */
+    /** The check or the update started or ended. */
   changed(): void;
 };
 
 const failed = '无法检查 Polyforge 更新。请检查网络后重试。';
 
-/** An update that failed, in the user's words: this app still runs. */
+/** The reason, in the user's words, and that this app still runs. */
 export const updateFailed = (reason: string) => `${reason}\n现在的版本还能用，也可以到 polyforge.silgrid.ai 重新安装。`;
 
 /**
- * The update check of an app of release `release` (undefined: a package without the local host, which has no release
- * and no check). One check at a time, the update it leads to included. The menu's 「检查更新…」 and Settings → 主机 →「镜像版本」
- * (on this Mac the host image ships inside the app) run it alike; it resolves with its outcome once its dialogs and the update end.
- * `channels` is read at each check: the user's choice may change between two.
+ * `release` undefined: a package without a release, which has no check. One check at a time, the update it leads to
+ * included. `channels` is read at each check, as the user's choice may change between two.
  */
 export function createAppUpdate(release: string | undefined, host: AppUpdateHost, channels: () => Channel[]) {
   let busy = false;
-  /** The update under way, until the new app is ready. */
   let preparing: AbortController | undefined;
   const selected = () => {
     const available = channels();
@@ -58,7 +47,7 @@ export function createAppUpdate(release: string | undefined, host: AppUpdateHost
       : available.filter(channel => channel.name !== 'dev');
   };
   async function update({ payload, channel }: { payload: ChannelPayload; channel: Channel }) {
-    // A development build's one file is its DMG; elsewhere `file` is a zip.
+        // A development build's one file is its DMG; elsewhere `file` is a zip.
     const { file, sha256 } = (payload.dmg ?? payload) as { file: string; sha256: string };
     const { signal } = preparing = new AbortController();
     host.changed();
@@ -75,12 +64,8 @@ export function createAppUpdate(release: string | undefined, host: AppUpdateHost
     get available() { return release !== undefined; },
     get busy() { return busy; },
     get updating() { return preparing !== undefined; },
-    /** Stops an update that is not ready yet: nothing of it stays. */
     cancel() { preparing?.abort(); },
-    /**
-     * The check without a dialog, a notice or the menu's relabelling (the background watch, watchAppUpdate): the newer
-     * release, null when the channel's is not newer, undefined when it cannot tell (offline, a bad manifest, no release).
-     */
+        /** The background watch's silent check: null when nothing is newer, undefined when it cannot tell. */
     async peek(): Promise<string | null | undefined> {
       if (release === undefined) return undefined;
       try {
@@ -118,17 +103,13 @@ export function createAppUpdate(release: string | undefined, host: AppUpdateHost
   };
 }
 
-/**
- * The newest mac app for this Mac among `channels` and the channel it is on. A channel without one (404, another
- * architecture) is passed over; any other failure throws, and so does finding none.
- */
+/** A channel without a mac app for this architecture is passed over; finding none on any throws. */
 async function newestApp(fetch: ChannelFetch, channels: Channel[]): Promise<{ payload: ChannelPayload; channel: Channel }> {
   const newest = await newestOnChannels(fetch, channels, 'mac/manifest.json', 'mac-app', payload => payload.arch === 'arm64');
   if (!newest) throw new Error('No mac app for this Mac on the channels.');
   return newest;
 }
 
-/** How often the background watch looks for a newer app, and again after a failed look. */
 export const APP_UPDATE_PERIOD_MS = 6 * 60 * 60 * 1000;
 export const APP_UPDATE_RETRY_MS = 30 * 60 * 1000;
 const APP_UPDATE_FIRST_MS = 60_000;
@@ -136,11 +117,8 @@ const APP_UPDATE_FIRST_MS = 60_000;
 type Timers = { setTimeout(run: () => void, ms: number): unknown; clearTimeout(timer: unknown): void };
 
 /**
- * The newer-version mark's app half: one watch in the main process for all host pages, so the channel is
- * read once per period whatever the number of windows. A minute after start, then every 6 hours (30 minutes after a look
- * that could not tell), `peek` looks; each change of the answer — a newer release, or null for none or unknown — goes to
- * `publish` (index.ts sends it to every host page). `set` takes the menu's own check's answer. It only finds: installing
- * stays the menu's 「检查更新…」, which asks first.
+ * The background watch: one for all host pages, so the channel is read once per period. `publish` gets each change of
+ * the answer, null for none or unknown; `set` takes the menu's own check's answer. It installs nothing.
  */
 export function watchAppUpdate(peek: () => Promise<string | null | undefined>, publish: (version: string | null) => void,
   timers: Timers = { setTimeout: (run, ms) => setTimeout(run, ms), clearTimeout: timer => clearTimeout(timer as NodeJS.Timeout) }) {

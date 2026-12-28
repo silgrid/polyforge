@@ -8,10 +8,7 @@ function restricted(): boolean {
   try { return readFileSync(LINUX_SANDBOX_SYSCTL, 'utf8').trim() === '1'; } catch { return false; }
 }
 
-/**
- * polyforgeClient.linuxSandbox on Linux: two read-only facts of this computer and the template's path beside the
- * executable. Electron IPC of this app's pages, not a host or AIHub route: a step agent cannot reach it.
- */
+/** Read-only facts of this computer for this app's own pages; Electron IPC, so a step agent cannot reach it. */
 export function registerLinuxSandbox(ipc: IpcMain): void {
   if (process.platform !== 'linux') return;
   ipc.handle(LINUX_SANDBOX_IPC, (): LinuxSandbox => ({

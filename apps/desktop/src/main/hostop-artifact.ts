@@ -4,7 +4,7 @@ import { isHostOpSource } from '@polyforge/host';
 import type { HostOpTransport } from './hostop-transport.ts';
 import { NativeClientError, type NativeHostErrorCode } from '../shared/native-remote.ts';
 
-// A digest from a channel envelope the main process verified.
+// The digest is from a channel envelope the main process verified.
 export type HostOpArtifact = {
   version: string; sha256: string;
   source: { type: 'channel'; url: string };
@@ -12,14 +12,12 @@ export type HostOpArtifact = {
 
 export type PrepareStage = 'download' | 'verify' | 'unpack';
 export type PrepareOptions = {
-  /** Poll spacing while the detached preparation runs; 660 s matches the former single-exec wait. */
   pollMs?: number; timeoutMs?: number;
   onStage?: (step: PrepareStage, state: 'running' | 'done' | 'fail', code?: NativeHostErrorCode) => void;
 };
 
-// Each line first checks whether its result is already there, so a rerun after any interruption is safe. The archive in
-// .dl/ is deleted once an update commits. The status file is small and its writes are atomic so a poll never sees
-// half a line.
+// Each line first checks whether its result is already there, so a rerun after any interruption is safe. The status
+// file's writes are atomic so a poll never sees half a line. The archive in .dl/ is deleted once an update commits.
 const prepare = `set -eu
 umask 077
 root=$1 version=$2 digest=$3 location=$4 lock=$5
@@ -101,8 +99,8 @@ function failureForCode(code: string): NativeClientError {
 
 const stages: readonly PrepareStage[] = ['download', 'verify', 'unpack'];
 
-/** Downloads the channel archive to the host and unpacks it into <releases>/<version>; returns that path. The work
- * runs detached on the server and is polled over short execs, so a dropped SSH connection does not cancel it. */
+/** Unpacks into <releases>/<version> and returns that path. The work runs detached on the server and is polled, so a
+ * dropped SSH connection does not cancel it. */
 export async function prepareHostOpRelease(transport: HostOpTransport, releasesDir: string, artifact: HostOpArtifact,
   options: PrepareOptions = {}): Promise<string> {
   const root = hostOpPath(releasesDir, 'releases directory');

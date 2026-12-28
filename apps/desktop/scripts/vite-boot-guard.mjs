@@ -1,14 +1,10 @@
-// Puts the host page's boot guard (src/renderer/boot-guard.js, README「页面启动标记」) first in <head> as a classic script:
-// built, it is assets/boot-guard-<hash>.js, so every server of the page that serves assets/ (the station, the Playwright
-// fixture, the Electron smokes) serves it too and browsers keep it like the other hashed files; on a dev server it is
-// served from the source. Used by vite.web.config.ts, test/serve-fixture.mjs and test/boot-fatal.spec.ts, each with
-// root src/renderer (no import.meta here: Playwright loads this file into a spec as CommonJS).
+// Puts boot-guard.js (README「页面启动标记」) first in <head> as a classic script: built, a hashed file under assets/, so
+// every server of the page serves it; on a dev server, the source. No import.meta: Playwright loads this file as CommonJS.
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const devPath = '/__pf-boot-guard.js';
-// Right after the page's CSP, before anything that loads: the guard must run before the bundle's script and stylesheet
-// can fail. A page without that meta gets it first in <head>.
+// Right after the page's CSP: the guard must run before the bundle's script and stylesheet can fail.
 const csp = /<meta http-equiv="Content-Security-Policy"[^>]*>/i;
 
 /** @returns {import('vite').Plugin} */

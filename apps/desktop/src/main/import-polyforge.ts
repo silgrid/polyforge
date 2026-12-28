@@ -1,7 +1,6 @@
-// Polyforge Dev's one-time import offer: read the channel client's saved hosts and SSH trust beside this userData and
-// copy the whitelist into an empty dev userData. Source files are only read; copies are private atomic writes.
-// The importing marker is written first and the host list last: an interruption leaves a resumable partial import,
-// never a half-copied target that looks finished or mixes the dev client's own identity with the source's.
+// Polyforge Dev's one-time import of the channel client's saved hosts and SSH trust into an empty dev userData. Source
+// files are only read. The importing marker is written first and the host list last: an interruption leaves a resumable
+// partial import, never a half-copied target that looks finished or mixes both clients' identities.
 import * as fs from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { writePrivateAtomic } from './private-file.ts';
@@ -48,7 +47,7 @@ async function hasSourceData(source: string): Promise<boolean> {
   return false;
 }
 
-/** Whether the dev userData already holds hosts, SSH trust or keys of its own (a partial import carries a marker). */
+/** A partial import carries a marker. */
 async function hasTargetData(userData: string): Promise<boolean> {
   if (await exists(join(userData, LIST_FILE))) return true;
   for (const name of SSH_FILES) if (await exists(join(userData, SSH_DIR, name))) return true;
@@ -78,8 +77,7 @@ async function writeMarker(userData: string, choice: MarkerChoice) {
   await writePrivateAtomic(fs, join(userData, IMPORT_MARKER), Buffer.from(`${JSON.stringify(body)}\n`));
 }
 
-/** Reads only; the launcher asks before anything is copied. A marker still `importing` keeps the offer available so
- * the run can finish the partial copy from where it stopped. */
+/** Reads only. A marker still `importing` keeps the offer available, so the run can finish the partial copy. */
 export async function importOffer({ appData, userData, appName }: {
   appData: string; userData: string; appName: string;
 }): Promise<ImportStatus> {
@@ -100,7 +98,7 @@ export async function importFromPolyforge({ appData, userData }: { appData: stri
     if (!await hasSourceData(source)) return { ok: false, message: '没有可导入的 Polyforge 数据。' };
     if (!marker.exists && await hasTargetData(userData)) return { ok: false, message: 'Polyforge Dev 已有自己的主机或 SSH 数据，不能覆盖导入。' };
 
-    // A resumed import into a target that already has its own SSH identity skips the SSH group as a whole.
+        // A resumed import into a target that already has its own SSH identity skips the SSH group as a whole.
     const skipSsh = marker.exists && marker.choice === 'importing' && await exists(join(userData, SSH_DIR, 'id_ed25519'));
     const rels: string[] = [];
     if (await exists(join(source, KEYS_DIR))) {
@@ -110,7 +108,7 @@ export async function importFromPolyforge({ appData, userData }: { appData: stri
       }
     }
     if (!skipSsh) for (const name of SSH_FILES) if (await exists(join(source, SSH_DIR, name))) rels.push(join(SSH_DIR, name));
-    // The host list goes last: only once every selected key and SSH file is in place does the target look like a host list.
+        // Last: only once every selected key and SSH file is in place does the target look like a host list.
     if (await exists(join(source, LIST_FILE))) rels.push(LIST_FILE);
 
     const previousMarker = marker.exists ? marker.bytes : undefined;

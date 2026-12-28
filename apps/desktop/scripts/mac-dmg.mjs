@@ -1,12 +1,6 @@
-// The Mac DMG: volume `Polyforge` with the signed Polyforge.app and an `Applications` link beside it, for
-// the browser download (open, drag the app onto Applications) and the in-app update. package-mac.mjs builds it from the
-// very bundle it zips; install-mac.sh keeps using the zip. No .DS_Store (window size, icon positions, background): Finder
-// shows its default view. The DMG is not signed itself and does not change Gatekeeper: an ad-hoc app is blocked on first
-// open from a DMG exactly as from the zip.
-//   Linux: an HFS+ image from mkfs.hfsplus (hfsprogs), filled by libdmg-hfsplus `hfsplus addall` (symlinks kept as
-//          symlinks, modes copied), compressed by `dmg build` with zlib blocks (UDZO); PF_DMG_TOOLS names the directory
-//          holding the three tools (README「macOS Apple Silicon」).
-//   macOS: hdiutil create -format UDZO from a folder with the same two entries.
+// The Mac DMG for the browser download and the in-app update; install-mac.sh keeps using the zip. It is not signed
+// itself: Gatekeeper blocks an ad-hoc app on first open from a DMG exactly as from the zip. On Linux the image is
+// mkfs.hfsplus's, filled and compressed by libdmg-hfsplus.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { accessSync, closeSync, constants, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readlinkSync, readSync, symlinkSync } from 'node:fs';
@@ -14,7 +8,6 @@ import { basename, join, resolve } from 'node:path';
 
 const LIBDMG = { dmg: 'dmg', hfsplus: 'hfsplus', mkfs: 'mkfs.hfsplus' };
 
-/** How this platform builds a DMG: hdiutil on macOS, else the PF_DMG_TOOLS directory's dmg, hfsplus and mkfs.hfsplus. */
 export function dmgTools(env, platform) {
   if (platform === 'darwin') return { kind: 'hdiutil' };
   if (!env.PF_DMG_TOOLS) {
@@ -29,7 +22,6 @@ export function dmgTools(env, platform) {
   return tools;
 }
 
-/** SHA-256 (hex) of a file, read in 1 MiB chunks. */
 export function fileSha256(path) {
   const hash = createHash('sha256');
   const buffer = Buffer.alloc(1 << 20);
@@ -42,10 +34,7 @@ export function fileSha256(path) {
   return hash.digest('hex');
 }
 
-/**
- * Every entry under DIR (DIR itself included, named PREFIX), sorted: `<path>\td <mode>`, `<path>\tf <mode> <sha256>`,
- * `<path>\tl <target>`. Two trees are the same bundle when these lines are equal.
- */
+/** Every entry under DIR, DIR included and named PREFIX. Two trees are the same bundle when these lines are equal. */
 export function treeOf(dir, prefix) {
   const lines = [];
   const walk = (path, name) => {
@@ -62,7 +51,6 @@ export function treeOf(dir, prefix) {
   return lines.sort();
 }
 
-/** Throws, naming the first differences, unless GOT and WANT (treeOf lines) are the same. */
 export function sameTree(got, want, what) {
   const has = new Set(got), wanted = new Set(want);
   const missing = want.filter(line => !has.has(line)), extra = got.filter(line => !wanted.has(line));
@@ -73,7 +61,7 @@ export function sameTree(got, want, what) {
 
 function run(command, args) {
   try {
-    // hfsplus prints a line or three per file: keep stdout out of the build log, show it only when the tool fails.
+        // hfsplus prints a line or three per file: show stdout only when the tool fails.
     execFileSync(command, args, { stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 1 << 28 });
   } catch (error) {
     const tail = String(error.stdout ?? '').trim().split('\n').slice(-5).join('\n');
@@ -81,7 +69,7 @@ function run(command, args) {
   }
 }
 
-/** HFS+ image size for APP: its blocks, one block per entry for the catalog, 10 % and 32 MiB headroom, whole MiB. */
+/** One block per entry for the catalog, then 10 % and 32 MiB headroom. */
 function volumeSize(app) {
   let bytes = 0;
   const walk = path => {
@@ -94,7 +82,7 @@ function volumeSize(app) {
   return Math.ceil((bytes * 1.1 + 32 * MiB) / MiB) * MiB;
 }
 
-/** Writes OUT (must not exist): a compressed DMG, volume VOLUME, holding APP and an Applications link. WORK: a new directory. */
+/** OUT and WORK must not exist. */
 export function buildDmg({ app, out, volume, tools, work }) {
   if (lstatSync(out, { throwIfNoEntry: false })) throw new Error(`${out} exists`);
   mkdirSync(work);
@@ -119,11 +107,7 @@ export function buildDmg({ app, out, volume, tools, work }) {
   run(tools.dmg, ['-c', 'zlib', 'build', image, out]);
 }
 
-/**
- * treeOf lines of everything on DMG's volume, read back the way a Mac would see it (hdiutil attach; on Linux `dmg
- * extract` then `hfsplus extractall`), without the hidden entries macOS may keep at its top (.fseventsd, .Trashes).
- * WORK: a new directory.
- */
+/** treeOf lines of DMG's volume, without the hidden entries macOS may keep at its top (.fseventsd, .Trashes). */
 export function dmgContents({ dmg, tools, work }) {
   mkdirSync(work);
   const root = join(work, 'root');

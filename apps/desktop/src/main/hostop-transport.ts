@@ -13,7 +13,7 @@ export interface HostOpTransport {
   exec(argv: readonly string[], stdin: string | null, deadline?: number): Promise<ExecResult>;
 }
 
-// The AIHub operations and a readdress run the current release's script: `from` names it, as for an uninstall.
+// `from` names the current release, whose script runs the operation; `to` the target's.
 export type HostOpRequest = Readonly<{
   id: string; releaseDir: string; releaseSource: HostOpSource; client: string;
 } & ({ to: string } & ({ kind: 'install'; address?: string; port?: number; aihubPort?: number } | { kind: 'upgrade' } |
@@ -41,8 +41,7 @@ export function buildHostOpArgv(op: HostOpRequest): string[] {
   const argv = [posix.join(dir, 'runtime/bin/node'), posix.join(dir, 'hostop/hostop.mjs'),
     op.kind, '--op', op.id, ...(op.kind === 'uninstall' ? ['--from', op.from] : 'to' in op ? ['--to', op.to] : []), '--client', op.client];
   if (op.kind === 'install' || op.kind === 'readdress') {
-    // The hostop CLI validates the same shape; a port may ride the address (a remote install's) or not (a bare name).
-    // The Mac app's own install names no address at all, a readdress always names one.
+        // The Mac app's own install names no address, a readdress always names one; a remote install's may carry a port.
     if (op.address !== undefined) {
       if (!hostAddress.test(op.address)) throw new Error('invalid host address');
       argv.push('--address', op.address);
@@ -55,7 +54,7 @@ export function buildHostOpArgv(op: HostOpRequest): string[] {
       if (!Number.isInteger(op.port) || op.port < 1024 || op.port > 65534) throw new Error('invalid host port');
       argv.push('--port', String(op.port));
     }
-    // The page, preview and AIHub listeners must differ; 8419/8420 are not reserved on their own.
+        // The page, preview and AIHub listeners must differ; 8419/8420 are not reserved on their own.
     if (op.aihubPort !== undefined) {
       if (!Number.isInteger(op.aihubPort) || op.aihubPort < 1024 || op.aihubPort > 65534 ||
           op.port !== undefined && (op.aihubPort === op.port || op.aihubPort === op.port + 1)) throw new Error('invalid AIHub port');
@@ -119,7 +118,7 @@ export type HostOpInspection =
   | { status: 'stuck' | 'running' | 'pid-unknown' | 'retry-limit'; state: HostOpState; events: HostOpEvent[] }
   | { status: 'busy' | 'interrupted'; state: HostOpState; events: HostOpEvent[] }
   | HostOpResume;
-/** The foreign candidate inspectSnapshot hands over: another client's operation, its owner not probed yet. */
+/** Another client's operation, its owner not probed yet. */
 type HostOpForeign = { status: 'foreign'; state: HostOpState; events: HostOpEvent[] };
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -175,7 +174,7 @@ function inspectSnapshot(op: Pick<HostOpRequest, 'id'>, files: HostOpFiles):
   try {
     state = files.stateJson === null ? null : parseHostOpState(files.stateJson);
   } catch (error) {
-    // Commit and rollback can be visible before the active record is archived.
+        // Commit and rollback can be visible before the active record is archived.
     if (completed) return { status: 'terminal', event: outcome, events };
     throw error;
   }
@@ -194,12 +193,12 @@ export async function inspectHostOp(transport: HostOpTransport, hostDir: string,
   recovery?: HostOpRecovery): Promise<HostOpInspection> {
   const view = inspectSnapshot(op, files);
   if (view.status === 'stuck') {
-    // A stuck record whose owner is gone is an interruption (old or foreign), not a live operation.
+        // A stuck record whose owner is gone is an interruption, not a live operation.
     const owner = await probeHostOpOwner(transport, view.state);
     return owner === 'dead' ? { status: 'interrupted', state: view.state, events: view.events } : view;
   }
   if (view.status !== 'active') {
-    // Another client's operation: probe its owner before calling it busy — a dead one is an interruption to show.
+        // Another client's operation: a dead owner makes it an interruption to show, not busy.
     if (view.status !== 'foreign') return view;
     const own = await readHostOpFiles(transport, hostDir, view.state.id);
     const events = parseHostOpEvents(own.eventJsonl);
@@ -221,7 +220,6 @@ export async function pollHostOp(transport: HostOpTransport, hostDir: string, op
   return inspectHostOp(transport, hostDir, op, await readHostOpFiles(transport, hostDir, op.id), recovery);
 }
 
-/** The operation host-op.json names, with its own event log — the busy detail a blocked client shows. */
 export async function readActiveHostOp(transport: HostOpTransport, hostDir: string):
   Promise<{ state: HostOpState; events: HostOpEvent[] } | null> {
   const dir = hostOpPath(hostDir, 'host state directory');
@@ -238,8 +236,8 @@ if [ -e "$hd/ops/$id.jsonl" ]; then e=1; fi
 if [ -e "$hd/host-op.last.json" ] && grep -qF -- "$id" "$hd/host-op.last.json"; then a=1; fi
 printf '{"state":%s,"events":%s,"archive":%s}\\n' "$s" "$e" "$a"`;
 
-/** Which records of `id` remain on the host: active state, event log, last archive. The event log alone does not
- * prove an operation is active (a waiting record with no terminal event expires when state and archive are gone). */
+/** The event log alone does not prove an operation is active: a waiting record with no terminal event expires when
+ * state and archive are gone. */
 export async function readHostRecords(transport: HostOpTransport, hostDir: string, id: string):
   Promise<{ state: boolean; events: boolean; archive: boolean }> {
   const dir = hostOpPath(hostDir, 'host state directory');
@@ -253,14 +251,14 @@ export async function readHostRecords(transport: HostOpTransport, hostDir: strin
   return { state: p.state === 1, events: p.events === 1, archive: p.archive === 1 };
 }
 
-// An uninstall whose bundle is already gone cannot replay itself; only the directory removal and the terminal remain.
+// An uninstall whose bundle is already gone cannot replay itself; only the directory removal and the terminal event remain.
 const finishUninstall = `set -eu
 if [ -x "$1" ] && [ -f "$2" ]; then exit 10; fi
 rm -rf -- "$3" "$4"
 printf '%s\n' "$5" >> "$6/ops/$7.jsonl"
 mv -f -- "$6/host-op.json" "$6/host-op.last.json"`;
 
-/** Runs the recorded command again with --resume, in the same detached way it was first started. */
+/** Detached, as it was first started. */
 export async function resumeHostOp(transport: HostOpTransport, mode: RemoteMode, decision: Pick<HostOpResume, 'state'>, hostDir: string): Promise<void> {
   const { state } = decision;
   const argv = [...state.cmd, '--resume'];

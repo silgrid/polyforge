@@ -1,8 +1,7 @@
-// The app's SSH files in userData/ssh/ (0700): one ed25519 key for every server (id_ed25519, OpenSSH format without a
-// passphrase, and id_ed25519.pub; both 0600), the servers' keys the user confirmed (known_hosts, OpenSSH's own format,
-// never ~/.ssh/known_hosts), the SSH targets of the hosts installed or connected over SSH (targets.json) and those of the
-// shared AIHubs this Mac upgrades (aihub-targets.json, by AIHub address). The same trust boundary as the
-// remote host keys: no keychain, no safeStorage. Writes go through one promise queue.
+// The app's SSH files in userData/ssh/: one ed25519 key for every server, the server keys the user confirmed (known_hosts
+// in OpenSSH's own format, never ~/.ssh/known_hosts), and the SSH targets of the hosts (targets.json) and of the shared
+// AIHubs (aihub-targets.json). Private files as the remote host keys: no keychain, no safeStorage. Writes go through one
+// promise queue.
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import * as fsPromises from 'node:fs/promises';
 import { join } from 'node:path';
@@ -23,21 +22,20 @@ const maxKeyBytes = 4096;
 const maxListBytes = 1024 * 1024;
 
 export type AppKey = {
-  /** 'ssh-ed25519 AAAA… polyforge-mac-YYYYMMDD' */
+    /** 'ssh-ed25519 AAAA… polyforge-mac-YYYYMMDD' */
   publicKey: string;
   fingerprint: string;
-  /** OpenSSH private key text, for ssh2. */
+    /** OpenSSH private key text, for ssh2. */
   privateKey: string;
-  /** The key file was unreadable and has been made again (once per app run). */
+    /** The key file was unreadable and has been made again (once per app run). */
   regenerated?: boolean;
 };
 
-/** known_hosts' name for a target: the host on port 22, else '[host]:port' (OpenSSH, not hashed). */
+/** The host alone on port 22, as OpenSSH; not hashed. */
 export function knownHostName(target: Pick<SshTarget, 'host' | 'port'>): string {
   return target.port === 22 ? target.host : `[${target.host}]:${target.port}`;
 }
 
-/** One known_hosts line as OpenSSH writes it. */
 export function knownHostLine(target: Pick<SshTarget, 'host' | 'port'>, blob: Buffer): string {
   return `${knownHostName(target)} ${keyType(blob)} ${blob.toString('base64')}`;
 }
@@ -52,10 +50,8 @@ const sshString = (data: Buffer | string) => {
   return Buffer.concat([length, bytes]);
 };
 
-/**
- * A new ed25519 key as OpenSSH writes it (openssh-key-v1, no passphrase). Made with Node's crypto rather than ssh2's
- * keygen, which drops a leading zero byte of the key (about one key in 128 comes out malformed).
- */
+/** openssh-key-v1, no passphrase. Made with Node's crypto: ssh2's keygen drops a leading zero byte of the key, so about one
+ * key in 128 comes out malformed. */
 export function newEd25519Key(comment: string): string {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   const pub = Buffer.from(publicKey.export({ format: 'jwk' }).x!, 'base64url');
@@ -64,7 +60,7 @@ export function newEd25519Key(comment: string): string {
   const blob = Buffer.concat([sshString('ssh-ed25519'), sshString(pub)]);
   const check = randomBytes(4);
   let secret = Buffer.concat([check, check, blob, sshString(Buffer.concat([seed, pub])), sshString(comment)]);
-  // Pad to the cipher block size (8 for 'none') with 1, 2, 3, …
+    // Pad to the cipher block size (8 for 'none') with 1, 2, 3, …
   const padding = Buffer.from(Array.from({ length: (8 - (secret.length % 8)) % 8 }, (_, index) => index + 1));
   secret = Buffer.concat([secret, padding]);
   const count = Buffer.alloc(4);
@@ -99,10 +95,7 @@ export class SshStore {
     return privateDirectory(this.fs, this.dir, true, 'Invalid SSH directory.');
   }
 
-  /**
-   * The app key, made on first use. A key file that is not a private regular file holding one ed25519 OpenSSH key is
-   * set aside as id_ed25519.invalid-<time> (with its .pub) and a new key is made; `regenerated` says so.
-   */
+    /** Made on first use. An unusable key file is set aside as id_ed25519.invalid-<time> (with its .pub) and a new key made. */
   appKey(): Promise<AppKey> {
     const pending = this.key ??= this.serial(() => this.loadKey());
     pending.catch(() => { if (this.key === pending) this.key = undefined; });
@@ -137,12 +130,12 @@ export class SshStore {
     const publicKey = `ssh-ed25519 ${blob.toString('base64')} ${name}`;
     const pub = join(this.dir, `${KEY_FILE}.pub`);
     const shown = await readPrivateFile(this.fs, pub, maxKeyBytes).catch(() => undefined);
-    // A convenience copy for the user; the private key is the truth.
+        // A convenience copy for the user; the private key is the truth.
     if (shown?.toString('utf8') !== `${publicKey}\n`) await writePrivateAtomic(this.fs, pub, Buffer.from(`${publicKey}\n`, 'utf8'));
     return { publicKey, fingerprint: fingerprint(blob), privateKey: text!, ...(regenerated && { regenerated }) };
   }
 
-  /** known_hosts as lines; a file that is not private is set aside (known_hosts.invalid-<time>) and read as empty. */
+    /** A file that is not private is set aside (known_hosts.invalid-<time>) and read as empty. */
   private async knownLines(): Promise<string[]> {
     await this.directory();
     const path = join(this.dir, KNOWN_HOSTS_FILE);
@@ -155,7 +148,6 @@ export class SshStore {
     return bytes ? bytes.toString('utf8').split('\n').filter(line => line.trim()) : [];
   }
 
-  /** The key remembered for `target`, if any. */
   knownHost(target: SshTarget): Promise<Buffer | undefined> {
     return this.serial(async () => {
       const name = knownHostName(target);
@@ -169,7 +161,7 @@ export class SshStore {
     });
   }
 
-  /** Remembers `blob` for `target`, replacing what was remembered for that name; other lines stay as they are. */
+    /** Replaces what was remembered for that name; other lines stay as they are. */
   rememberHost(target: SshTarget, blob: Buffer): Promise<void> {
     return this.serial(async () => {
       const name = knownHostName(target);
@@ -183,13 +175,12 @@ export class SshStore {
     return this.readTargetFile(TARGETS_FILE, isRemoteId);
   }
 
-  /** One target file's `{schema: 1, targets}` (targets.json, aihub-targets.json). */
   private writeTargetFile(file: string, targets: Record<string, SshTarget>): Promise<void> {
     const text = `${JSON.stringify({ schema: 1, targets }, null, 2)}\n`;
     return writePrivateAtomic(this.fs, join(this.dir, file), Buffer.from(text, 'utf8'));
   }
 
-  /** The SSH targets of hosts added over SSH, by host id; a damaged file reads as none (and is replaced at the next save). */
+    /** Damaged, it reads as none and is replaced at the next save. */
   targets(): Promise<Record<WorkstationId, SshTarget>> {
     return this.serial(() => this.readTargets());
   }
@@ -201,7 +192,7 @@ export class SshStore {
     });
   }
 
-  /** A target file's `{schema: 1, targets}` entries whose key passes `key` and whose value is a valid target. */
+    /** Only the entries whose key passes `key` and whose value is a valid target. */
   private async readTargetFile(file: string, key: (id: string) => boolean): Promise<Record<string, SshTarget>> {
     await this.directory();
     const bytes = await readPrivateFile(this.fs, join(this.dir, file), maxListBytes).catch(() => undefined);
@@ -217,12 +208,12 @@ export class SshStore {
     return targets;
   }
 
-  /** The shared AIHubs' SSH targets, by AIHub address (aihubAddress); a damaged file reads as none. */
+    /** A damaged file reads as none. */
   aihubTargets(): Promise<Record<string, SshTarget>> {
     return this.serial(() => this.readTargetFile(AIHUB_TARGETS_FILE, id => aihubAddress(id) === id));
   }
 
-  /** Saves `target` for the AIHub at `address` (any spelling of one origin is one entry); throws for a bad address. */
+    /** Any spelling of one origin is one entry; throws for a bad address. */
   saveAihubTarget(address: string, target: SshTarget): Promise<void> {
     const key = aihubAddress(address);
     if (!key) return Promise.reject(new Error('Invalid AIHub address.'));
@@ -233,7 +224,6 @@ export class SshStore {
     });
   }
 
-  /** Drops the AIHub's target; nothing happens when it has none. */
   forgetAihubTarget(address: string): Promise<void> {
     const key = aihubAddress(address);
     return this.serial(async () => {
@@ -244,7 +234,6 @@ export class SshStore {
     });
   }
 
-  /** Drops a removed host's target; nothing happens when it has none. */
   forgetTarget(id: WorkstationId): Promise<void> {
     return this.serial(async () => {
       const targets = await this.readTargets();
