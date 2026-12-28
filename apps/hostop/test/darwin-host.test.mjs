@@ -89,6 +89,23 @@ test('the Mac service watch probes the AIHub listener on the port the host confi
   rmSync(home, { recursive: true, force: true });
 });
 
+test('a Mac uninstall stops on the page port as recorded, a number or not, and on the default without a configuration', async t => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'hostop-darwin-')));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const account = { name: 'fixture', uid: 1000, home };
+  const layout = accountPaths(account);
+  const hostJson = join(layout.state, 'host/host.json');
+  mkdirSync(join(layout.state, 'host'), { recursive: true });
+  const stopped = [];
+  const p = darwinUninstallPlatform(account, layout, A, async () => ({ code: 0, stdout: '', stderr: '' }),
+    { async stop(port) { stopped.push(port); } });
+  for (const text of ['{"port":"30999"}', '{}', 'not json', undefined]) {
+    if (text === undefined) rmSync(hostJson); else writeFileSync(hostJson, text);
+    await p.stop();
+  }
+  assert.deepEqual(stopped, ['30999', undefined, 30143, 30143]);
+});
+
 test('a Mac install writes the host files with the Mac locale', async t => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'hostop-darwin-')));
   t.after(() => rmSync(home, { recursive: true, force: true }));

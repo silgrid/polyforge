@@ -1,8 +1,8 @@
-import { readFileSync, realpathSync } from 'node:fs';
+import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { userInfo } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { tailscaleCliPath, tailscaleSocket } from '@polyforge/host';
+import { readHostConfig, tailscaleCliPath, tailscaleSocket } from '@polyforge/host';
 import { OpError } from './operations.ts';
 import { accountPaths, command, node, type Account, type Command } from './linux.ts';
 import type { HostPaths, SupervisedServices } from './supervisor.ts';
@@ -28,10 +28,8 @@ export function darwinServices(state: string, cmd: Command = command, wait = sle
   };
   // Absent from an older host's configuration: the default port.
   const aihubPort = () => {
-    try {
-      const value = (JSON.parse(readFileSync(join(state, 'host/host.json'), 'utf8')) ?? {}).aihubPort;
-      return typeof value === 'number' ? value : 8420;
-    } catch { return 8420; }
+    const value = readHostConfig(join(state, 'host'))?.aihubPort;
+    return typeof value === 'number' ? value : 8420;
   };
   const listeners = (port: number) => Promise.all([listener(aihubPort()), listener(port)]);
   return {
@@ -56,8 +54,10 @@ export function darwinServices(state: string, cmd: Command = command, wait = sle
 
 export function darwinUninstallPlatform(account: Account, layout: HostPaths, version: string,
   cmd: Command = command, services = darwinServices(layout.state, cmd)): UninstallPlatform {
-  const host = join(layout.state, 'host');
-  const port = () => { try { return JSON.parse(readFileSync(join(host, 'host.json'), 'utf8')).port as number; } catch { return 30143; } };
+  const port = () => {
+    const config = readHostConfig(join(layout.state, 'host'));
+    return config ? config.port as number : 30143;
+  };
   return {
     ...uninstallActions(account, layout, version, cmd, services, port),
     async logout() {

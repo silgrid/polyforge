@@ -7,11 +7,11 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import test from 'node:test';
-import { currentOwner, isHostOpOwnerAlive } from '@polyforge/host';
+import { currentOwner, isHostOpOwnerAlive, readSupervisor } from '@polyforge/host';
 import { buildHostop } from '../build.mjs';
 import {
   createSupervisedServices, hostStatus, liveSupervisor, logTail, parseEnvFile, probePort, readCurrentVersion,
-  readSupervisor, serviceSpecs, startHost, stationIssueFromLog, systemPath,
+  readHostSettings, serviceSpecs, startHost, stationIssueFromLog, systemPath,
 } from '../supervisor.ts';
 
 const version = '0.3.0-rc.5';
@@ -300,6 +300,22 @@ test('service commands follow current with the documented environments, umasks a
   assert.equal(specs[0].command(), undefined);
   assert.equal(readCurrentVersion(paths.install), undefined);
 });
+test('a recorded port that is no port gives way to the default, each on its own', t => {
+  const state = mkdtempSync(join(tmpdir(), 'hostop-ports-'));
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  const hostJson = join(state, 'host', 'host.json');
+  mkdirSync(join(state, 'host'));
+  assert.deepEqual(readHostSettings(state), { port: 30141, aihubPort: 8420 });
+  for (const [text, ports] of [
+    ['{"port":"30999","aihubPort":8455}', { port: 30141, aihubPort: 8455 }],
+    ['{"port":30999,"aihubPort":70000}', { port: 30999, aihubPort: 8420 }],
+    ['not json', { port: 30141, aihubPort: 8420 }],
+  ]) {
+    writeFileSync(hostJson, text);
+    assert.deepEqual(readHostSettings(state), ports);
+  }
+});
+
 test('stationIssue reads only after the last start marker and log tails stay bounded', async t => {
   const root = mkdtempSync(join(tmpdir(), 'hostop-logs-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));

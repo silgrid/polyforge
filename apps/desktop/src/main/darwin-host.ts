@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import type { MenuItemConstructorOptions } from 'electron';
 import { readMode, writeFileAtomic } from '@polyforge/kernel';
 import {
-  isHostOpOwnerAlive, parseHostOpEvents, parseHostOpState, SERVICE_START_MARKER_RE, tailscaleCliPath, tailscaleSocket, tailscaledArgs,
-  type HostOpState, type TailscaleCli,
+  isHostOpOwnerAlive, parseHostOpEvents, parseHostOpState, readHostConfig, SERVICE_START_MARKER_RE, tailscaleCliPath, tailscaleSocket,
+  tailscaledArgs, type HostOpState, type TailscaleCli,
 } from '@polyforge/host';
 import type { AppUpdateView } from './app-replace.ts';
 import { openHostLog, superviseDarwinHost } from './darwin-supervisor.ts';
@@ -100,19 +100,13 @@ export function cleanupInterruptedOp(paths: DarwinHostPaths): void {
 }
 
 export function hostPort(paths: DarwinHostPaths): number {
-  try {
-    const port = JSON.parse(readFileSync(join(paths.hostDir, 'host.json'), 'utf8')).port;
-    if (Number.isInteger(port)) return port;
-  } catch { /* not installed yet */ }
-  return MAC_HOST_PORT;
+  const port = readHostConfig(paths.hostDir)?.port;
+  return Number.isInteger(port) ? port as number : MAC_HOST_PORT;
 }
 
 export function hostAihubPort(paths: DarwinHostPaths): number {
-  try {
-    const port = JSON.parse(readFileSync(join(paths.hostDir, 'host.json'), 'utf8')).aihubPort;
-    if (Number.isInteger(port)) return port;
-  } catch { /* not installed yet */ }
-  return 8420;
+  const port = readHostConfig(paths.hostDir)?.aihubPort;
+  return Number.isInteger(port) ? port as number : 8420;
 }
 
 /** The host's own engine by its own socket and config, so the menu's questions never reach an account's own pf. */
@@ -130,9 +124,7 @@ export async function hostBusy(paths: DarwinHostPaths, run: Run = runFile): Prom
 
 /** On unless host.json says false. */
 export function hostTailscaleEnabled(paths: DarwinHostPaths): boolean {
-  try { return JSON.parse(readFileSync(join(paths.hostDir, 'host.json'), 'utf8')).tailscaleEnabled !== false; }
-  catch { /* not installed yet: on by default */ }
-  return true;
+  return readHostConfig(paths.hostDir)?.tailscaleEnabled !== false;
 }
 
 /** Atomic: the station's health row and the supervisor's next start read it. */
