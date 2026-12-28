@@ -21,3 +21,19 @@ export async function hide(page: Page, hidden: boolean) {
     document.dispatchEvent(new Event('visibilitychange'));
   }, hidden);
 }
+
+/** The reads `matches` names get no answer until `restore`; the connection bar says so and the rest of the page keeps its answers. */
+export async function outage(page: Page, matches: (url: URL) => boolean) {
+  let down = true;
+  await page.route(matches, route => down ? route.abort('internetdisconnected') : route.fallback());
+  return {
+    /** The read `open` starts failed, and the page had time to say so. */
+    async during(open: () => Promise<void>) {
+      const failed = page.waitForEvent('requestfailed', { predicate: request => matches(new URL(request.url())) });
+      await open();
+      await failed;
+      await page.waitForTimeout(500);
+    },
+    restore() { down = false; },
+  };
+}

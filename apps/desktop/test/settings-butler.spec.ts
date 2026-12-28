@@ -3,14 +3,15 @@
 import { expect, test } from '@playwright/test';
 import type { Page, TestInfo } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
-import { goToSettings, settingsTab } from './settings-nav.ts';
+import { outage } from './page-requests.ts';
+import { goToSettings, projectEntry, settingsPage, settingsTab } from './settings-nav.ts';
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const cell = (id: string) => ({ id, name: id, state: 'serving', server: `https://${id}.example.test/`, limit: 0, effectiveLimit: 8,
   workspaces: [] });
 
-async function open(page: Page, butler: Record<string, unknown> | true) {
-  expect((await page.request.post('/__fixture/reset', { data: { butler, settings: { cells: [cell('default')], canAddCells: true, canWriteCells: true } } })).ok()).toBe(true);
+async function open(page: Page, butler: Record<string, unknown> | true, extra: Record<string, unknown> = {}) {
+  expect((await page.request.post('/__fixture/reset', { data: { ...extra, butler, settings: { cells: [cell('default')], canAddCells: true, canWriteCells: true } } })).ok()).toBe(true);
   await signIn(page);
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, '此主机');
@@ -49,4 +50,28 @@ test('票管家换会话 writes to the host; a value out of range or refused say
 test('a failed read says why', async ({ page }) => {
   const section = await open(page, { refuse: '管家服务未启动。' });
   await expect(section.getByRole('alert')).toHaveText('管家服务未启动。');
+});
+
+test('手册断网时打开，恢复后自己接着读；主机拒绝的照旧写原因', async ({ page }) => {
+  await open(page, true, { workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['polyforge'] }] }],
+    cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1' }] } });
+  const butler = settingsPage(page).getByRole('region', { name: /^票管家/ });
+  const book = butler.getByRole('group', { name: '手册内容', exact: true });
+  const openBook = async () => {
+    await (await projectEntry(page, 'polyforge')).click();
+    await settingsTab(page, '概况').click();
+    await butler.getByRole('button', { name: '修改', exact: true }).click();
+  };
+  const link = await outage(page, url => url.pathname === '/api/butler/handbook');
+  await link.during(openBook);
+  await expect(book.getByRole('status').first()).toHaveText('正在读取手册…');
+  await expect(book.getByRole('alert')).toHaveCount(0);
+  link.restore();
+  await expect(book.getByRole('textbox', { name: '项目手册', exact: true })).toHaveValue(/清理台账前先确认/, { timeout: 20_000 });
+
+  await page.reload();
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await page.route('**/api/butler/handbook?*', route => route.fulfill({ status: 403, json: { error: '没有权限读取手册。' } }));
+  await openBook();
+  await expect(book.getByRole('alert')).toHaveText('无法读取手册：没有权限读取手册。');
 });

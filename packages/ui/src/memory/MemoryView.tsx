@@ -11,7 +11,8 @@ import { ScopePicker, ScopeState, useScope } from '../kit/ScopePicker.tsx';
 import type { DataScope, ScopeWorkspaces } from '../kit/ScopePicker.tsx';
 import { Button, EmptyState } from '../kit/ui/index.ts';
 import { BackIcon } from '../kit/ui/icons.tsx';
-import { HostError, hostJson } from '../kit/host-login.ts';
+import { useReadAgain } from '../kit/after-outage.ts';
+import { connectionLost, HostError, hostJson } from '../kit/host-login.ts';
 import '../kit/list-filters.css';
 import './memory-view.css';
 
@@ -140,6 +141,7 @@ function MemoryDetail({ item, pair, workspace, target, sessionWorkspace, referen
 }) {
   const [result, setResult] = useState<{ memory: Memory } | { error: string }>();
   const [retry, setRetry] = useState(0);
+  const lost = useReadAgain(() => setRetry(count => count + 1));
   // Set by 引用到当前会话. The toggle and the references it changes render together, so a memory that is
   // still not referenced afterwards found no room in the draft.
   const [attached, setAttached] = useState(false);
@@ -154,10 +156,10 @@ function MemoryDetail({ item, pair, workspace, target, sessionWorkspace, referen
     void readDetail(item, pair, controller.signal).then(memory => {
       if (!controller.signal.aborted) setResult({ memory });
     }).catch(error => {
-      if (!controller.signal.aborted) setResult({ error: errorText(error) });
+      if (!controller.signal.aborted) connectionLost(error) ? lost() : setResult({ error: errorText(error) });
     });
     return () => controller.abort();
-  }, [item, pair, retry]);
+  }, [item, pair, retry, lost]);
 
   const row = result && 'memory' in result ? result.memory : item;
   return <>

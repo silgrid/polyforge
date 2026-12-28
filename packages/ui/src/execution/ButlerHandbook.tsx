@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { errorText } from '@polyforge/contract';
-import { dateMinute } from '@polyforge/ui/kit/browser';
+import { connectionLost, dateMinute, useReadAgain } from '@polyforge/ui/kit/browser';
 import { readHandbook, restoreHandbook, saveHandbook, type Handbook, type HandbookPart } from './butler-client.ts';
 import { Button, SettingBlock, useUnsavedText } from '@polyforge/ui/kit/components';
 import { Under } from '../kit/settings/rows.tsx';
@@ -20,13 +20,15 @@ export function ButlerHandbook({ cell, project }: { cell: string; project: strin
   const [read, setRead] = useState<{ value?: Handbook; error?: string }>();
   const [drafts, setDrafts] = useState<Partial<Record<Part, string>>>({});
   const [state, setState] = useState<{ busy?: true; note?: string; error?: string }>({});
+  const [again, setAgain] = useState(0);
+  const lost = useReadAgain(() => setAgain(value => value + 1));
   useEffect(() => {
     const controller = new AbortController();
     void readHandbook(cell, project, controller.signal).then(
       value => { if (!controller.signal.aborted) setRead({ value }); },
-      error => { if (!controller.signal.aborted) setRead({ error: errorText(error) }); });
+      error => { if (!controller.signal.aborted) connectionLost(error) ? lost() : setRead({ error: errorText(error) }); });
     return () => controller.abort();
-  }, [cell, project]);
+  }, [cell, project, again, lost]);
   const value = read?.value;
   const text = drafts[part] ?? value?.[part].text ?? '';
   const unsaved = (item: Part) => value !== undefined && drafts[item] !== undefined && drafts[item] !== value[item].text;

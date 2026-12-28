@@ -2,6 +2,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page, TestInfo } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
+import { outage } from './page-requests.ts';
 import { aihubRows, goToSettings, settingsPage, settingsTab, settingsTabs } from './settings-nav.ts';
 import { scopeChoices } from './scope-picker.ts';
 
@@ -253,4 +254,17 @@ test('a team AIHub\'s 高级: 配置文件 a row, and 移除 behind a confirm th
   await expect(confirm.getByRole('alert')).not.toHaveText('');
   await confirm.getByRole('button', { name: '取消', exact: true }).click();
   await expect(confirm).toHaveCount(0);
+});
+
+test('AIHub 主机列表断网时打开，恢复后自己接着读', async ({ page }) => {
+  await open(page, { settings: { cells: [publicCell], canAddCells: true, canWriteCells: true },
+    projects: { cells: [{ profile: 'public', state: 'serving', server: 'https://hub.example.test', me: 'usr_root', projects: [] }] } });
+  const link = await outage(page, url => url.pathname === '/api/settings/users/list' && url.searchParams.get('view') === 'machines');
+  await link.during(() => settingsTab(page, '高级').click());
+  const row = detail(page).locator('.pf-set-row').filter({ hasText: '主主机' });
+  await expect(row.getByRole('status')).toHaveText('正在读取…');
+  await expect(row.getByRole('button', { name: '重试' })).toHaveCount(0);
+  await expect(detail(page).getByRole('alert')).toHaveCount(0);
+  link.restore();
+  await expect(row.getByRole('combobox', { name: '主主机', exact: true })).toHaveValue('station-a', { timeout: 20_000 });
 });

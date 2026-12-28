@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { errorText, taskElapsed, workRow } from '@polyforge/contract';
 import type { CardRow, TaskRow, WorkRow } from '@polyforge/contract';
-import { hostJson, dateMinute, formatDuration } from '@polyforge/ui/kit/browser';
+import { connectionLost, hostJson, dateMinute, formatDuration, useReadAgain } from '@polyforge/ui/kit/browser';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
 import type { ReactNode } from 'react';
 import { cardRef, cardTitle } from './RunCards.tsx';
@@ -15,6 +15,8 @@ function TaskDetail({ row, catalogs, onOpenTask, labels }: {
 }) {
   const taskId = row.taskId ?? row.key;
   const [read, setRead] = useState<{ value?: WorkRow; error?: string }>();
+  const [again, setAgain] = useState(0);
+  const lost = useReadAgain(() => setAgain(value => value + 1));
   useEffect(() => {
     const controller = new AbortController();
     const path = `/api/polyforge/tasks/${encodeURIComponent(taskId)}?${new URLSearchParams({ profile: row.profile })}`;
@@ -25,11 +27,11 @@ function TaskDetail({ row, catalogs, onOpenTask, labels }: {
         const value = workRow(data.task, true);
         if (!controller.signal.aborted) setRead({ value });
       } catch (error) {
-        if (!controller.signal.aborted) setRead({ error: errorText(error) });
+        if (!controller.signal.aborted) connectionLost(error) ? lost() : setRead({ error: errorText(error) });
       }
     })();
     return () => controller.abort();
-  }, [taskId, row.profile]);
+  }, [taskId, row.profile, again, lost]);
   const detail = read?.value;
   const model = detail?.model ?? row.model;
   const elapsed = detail ? taskElapsed(detail) : undefined;
