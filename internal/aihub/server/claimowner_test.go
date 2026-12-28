@@ -2,12 +2,6 @@ package server
 
 // carries: internal/aihub/core/claimhold.go, internal/aihub/core/admin.go, internal/aihub/core/queue.go, internal/aihub/core/workitem.go
 
-// claimowner_test.go: over HTTP, a work item is claimed only by its
-// executor's primary machine; PUT /machines/{id}/primary names another
-// (only a machine the caller operates), GET /me shows it, the ready
-// queue's items view with machine says why another machine waits, and
-// PATCH assignee moves the work item to the new executor's machine.
-
 import (
 	"net/http"
 	"strings"
@@ -68,7 +62,6 @@ func TestClaimOwnerOverHTTP(t *testing.T) {
 		t.Fatalf("the later machine's claim: %d %s", code, raw)
 	}
 
-	// naming a machine: only one the caller operates
 	if code, raw := e.do(t, "PUT", "/api/v1/machines/other-host/primary", e.key, nil, nil); code != http.StatusForbidden {
 		t.Fatalf("naming another operator's machine: %d %s", code, raw)
 	}
@@ -79,7 +72,6 @@ func TestClaimOwnerOverHTTP(t *testing.T) {
 		t.Fatalf("held for the former primary: %q", h)
 	}
 
-	// a new executor: the other user's host claims
 	if code, raw := e.do(t, "PATCH", "/api/v1/work-items/"+wi, e.key, map[string]any{"assignee": otherID}, nil); code != http.StatusOK {
 		t.Fatalf("assign: %d %s", code, raw)
 	}

@@ -1,10 +1,6 @@
 package server
 
-// analysisfacts.go: the analysis facts' write (core/analysisfacts.go).
-// Reachability: a signed machine route; core admits only the machine
-// holding the ticket's live analysis lease. A step agent cannot reach it —
-// a step process holds no aihub key and no machine key, and the station's
-// /aihub proxy forwards no machine-face route.
+// Core admits only the machine holding the ticket's live analysis lease.
 
 import (
 	"net/http"

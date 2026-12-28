@@ -24,8 +24,6 @@ func TestScanCatchesRequiredShapes(t *testing.T) {
 	}
 }
 
-// Mask: every credential shape is replaced, the text
-// around it kept; a clean text passes unchanged.
 func TestMaskReplacesCredentialShapes(t *testing.T) {
 	gh := "ghp_" + strings.Repeat("Zz9", 12)
 	in := "push " + gh + " via https://deploy:pa55-word@proxy.example:3128/x and git://tok@h/r\n" +

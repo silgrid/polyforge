@@ -1,21 +1,5 @@
 package aihub
 
-// snapshot_test.go: `pf aihub snapshot` and `pf aihub restore`.
-//
-//   - a snapshot of a killed server's store carries the WAL's committed
-//     frames that were never checkpointed;
-//   - the immutable git objects are hard links, every other file a copy;
-//     the manifest carries integrity ok and the row counts;
-//   - a damaged database fails the snapshot (aihub-integrity-failed) and
-//     leaves no snapshot behind;
-//   - restore brings the snapshot's data back, keeps the current data dir
-//     aside and the snapshot itself intact, and the same command after it
-//     answers that it is done;
-//   - kill -9 at every step (S.partial synced; D.restore built, D aside,
-//     D.restore renamed) re-enters cleanly with the same command;
-//   - a tampered snapshot or a taken aside is refused, nothing moved;
-//   - both refuse beside a live server's lock.
-
 import (
 	"bytes"
 	"encoding/json"
@@ -28,7 +12,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// addUsers inserts n writer users named prefix-i through the Core.
 func addUsers(t *testing.T, dir, prefix string, n int) {
 	t.Helper()
 	db, err := core.Open(dir)
@@ -44,7 +27,6 @@ func addUsers(t *testing.T, dir, prefix string, n int) {
 	}
 }
 
-// countUsers answers the users row count of the store at dir.
 func countUsers(t *testing.T, dir string) int {
 	t.Helper()
 	db, err := core.OpenMigration(dir)
@@ -59,8 +41,8 @@ func countUsers(t *testing.T, dir string) int {
 	return n
 }
 
-// gitFixture writes a bare repo's shape under dir/git: two immutable
-// objects (a loose one, a pack and its index) and mutable files.
+// gitFixture writes a bare repo's shape: two immutable objects (a loose one, a pack and
+// its index) and mutable files.
 func gitFixture(t *testing.T, dir string) (immutable, mutable []string) {
 	t.Helper()
 	repo := filepath.Join("git", "wi_snap.git")
@@ -87,7 +69,6 @@ func gitFixture(t *testing.T, dir string) (immutable, mutable []string) {
 	return immutable, mutable
 }
 
-// sameFile answers whether two paths are one inode.
 func sameFile(t *testing.T, a, b string) bool {
 	t.Helper()
 	fa, err := os.Stat(a)
@@ -109,8 +90,8 @@ func TestAihubSnapshot(t *testing.T) {
 	t.Run("a killed server's WAL frames are carried", func(t *testing.T) {
 		dir := initStore(t)
 		base := countUsers(t, dir)
-		// the writer never checkpoints: its rows live only in the WAL
-		// when the crash image is taken
+		// the writer never checkpoints: its rows live only in the WAL when the crash
+		// image is taken
 		w, err := core.OpenMigration(dir)
 		if err != nil {
 			t.Fatal(err)
@@ -196,7 +177,6 @@ func TestAihubSnapshot(t *testing.T) {
 		if len(m.Schema) == 0 || m.Schema[0] != "v0.3.0" {
 			t.Fatalf("the manifest must carry the store's schema set: %v", m.Schema)
 		}
-		// a snapshot is never written over another
 		if code := snapshotMain([]string{"--data-dir", dir, "--out", snap}, &out, &errb); code == 0 {
 			t.Fatal("a snapshot over an existing one must refuse")
 		}
@@ -269,8 +249,8 @@ func TestAihubSnapshot(t *testing.T) {
 	})
 }
 
-// restoreWorld is a store with a snapshot S taken after `before` users,
-// then more users and a git object written after S.
+// restoreWorld is a store with a snapshot S, then more users and a git object written
+// after S.
 type restoreWorld struct {
 	dir, snap, aside string
 	before, after    int
@@ -293,9 +273,8 @@ func newRestoreWorld(t *testing.T) *restoreWorld {
 	return w
 }
 
-// converged asserts the restored state: D is the snapshot's data, the
-// aside holds the later data, the snapshot is intact, nothing is left
-// half way.
+// converged: D is the snapshot's data, the aside holds the later data, the snapshot is
+// intact and nothing is left half way.
 func (w *restoreWorld) converged(t *testing.T) {
 	t.Helper()
 	if n := countUsers(t, w.dir); n != w.before {
@@ -437,9 +416,8 @@ func TestAihubRestore(t *testing.T) {
 	})
 }
 
-// A chat image is one file for the store, its snapshot and the restored
-// store, and reads after the restore, also when its sender deleted it (the
-// file and all) after the snapshot; a file half written is not linked.
+// It also reads after its sender deleted it, file and all, after the snapshot; a file
+// half written is not linked.
 func TestSnapshotChatImagesAreLinkedAndReadAfterARestore(t *testing.T) {
 	dir := initStore(t)
 	addUsers(t, dir, "chat", 2)
@@ -498,7 +476,6 @@ func TestSnapshotChatImagesAreLinkedAndReadAfterARestore(t *testing.T) {
 	}
 }
 
-// TestImmutableGitObjectRe pins which git files a snapshot links.
 func TestImmutableGitObjectRe(t *testing.T) {
 	for rel, want := range map[string]bool{
 		"git/wi_a.git/objects/ab/" + strings.Repeat("0", 38):                    true,

@@ -1,8 +1,7 @@
 package server
 
-// actors_test.go — a server env with several actors for the identity
-// gates: alice and bob (human project writers, unscoped keys), alice's
-// key scoped to alpha, a machine user, carol (a human viewer of alpha)
+// A server env with several actors: alice and bob (human project writers, unscoped
+// keys), alice's key scoped to alpha, a machine user, carol (a human viewer of alpha)
 // and maint (alpha's maintainer).
 
 import (
@@ -15,9 +14,8 @@ import (
 type actorEnv struct {
 	*srvEnv
 	alice, bob, aliceScoped, machine, carol string
-	// maint maintains alpha.
-	maint, maintID string
-	aliceID, bobID string
+	maint, maintID                          string
+	aliceID, bobID                          string
 }
 
 func newActorEnv(t *testing.T) *actorEnv {
@@ -54,7 +52,6 @@ func newActorEnv(t *testing.T) *actorEnv {
 	return r
 }
 
-// reasonOf answers an error envelope's code and extra.reason.
 func reasonOf(body []byte) (string, string) {
 	var ae api.Error
 	_ = json.Unmarshal(body, &ae)

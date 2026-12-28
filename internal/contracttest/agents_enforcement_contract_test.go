@@ -2,10 +2,8 @@ package test
 
 // carries: AGENTS.md, internal/contracttest/agents_enforcement_contract_test.go
 
-// AGENTS.md says, for every rule, what keeps it — a lint, a test, the
-// release kit, review, or nothing yet — in its "Rule → enforcement" table.
-// A rule without a row, or a row naming a path or a test that is not there,
-// is red: a rule that names its guard keeps it.
+// A rule without a row in AGENTS.md's "Rule → enforcement" table, or a row naming a path
+// or a test that is not there, is red.
 
 import (
 	"os"
@@ -70,7 +68,6 @@ func TestAgentsEnforcementTableCoversEveryRule(t *testing.T) {
 		}
 	}
 
-	// Every path and test name a row cites exists.
 	tests := agentsGoTestNames(t, root)
 	for rule, rest := range rows {
 		for _, m := range agentsBacktickRe.FindAllStringSubmatch(rest, -1) {
@@ -89,7 +86,6 @@ func TestAgentsEnforcementTableCoversEveryRule(t *testing.T) {
 	}
 }
 
-// agentsGoTestNames answers the names of the Go tests under test/, internal/ and tools/.
 func agentsGoTestNames(t *testing.T, root string) map[string]bool {
 	t.Helper()
 	names := map[string]bool{}

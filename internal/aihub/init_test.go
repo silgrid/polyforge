@@ -1,18 +1,5 @@
 package aihub
 
-// init_test.go: the local init entry `pf aihub init`. TestAihubInit:
-// the plaintext lands in the 0600 --key-out file and matches the store's
-// unrevoked key; a step or task environment is refused; a retry
-// reissues (Q2) without duplicating the user; the bootstrap-admin key
-// file is neither read nor written; the entry refuses beside a live
-// server's lock; the plaintext never reaches stdout.
-//
-// TestAihubInitIdentityFlags: the defaults are exactly the dist
-// workstation's identity (writer, project workstation, the fixed key
-// name); the built-in hub's flags create an admin with no project,
-// found again by its email; every init records schema.json (one path:
-// no caller opts out).
-
 import (
 	"bytes"
 	"os"
@@ -24,8 +11,6 @@ import (
 	"github.com/silgrid/polyforge/internal/aihub/core"
 )
 
-// initRun runs `pf aihub init --data-dir D --key-out K` and answers
-// (exit, stdout, stderr).
 func initRun(t *testing.T, dataDir, keyOut string) (int, string, string) {
 	t.Helper()
 	var out, errb bytes.Buffer
@@ -84,8 +69,7 @@ func TestAihubInit(t *testing.T) {
 		if _, ok := keys[core.Sha256Hex(key)]; !ok {
 			t.Fatalf("the key file's plaintext must match the store's unrevoked key (store has %v)", keys)
 		}
-		// the plaintext is a credential: it must never reach stdout or
-		// the diagnostics
+		// the plaintext must never reach stdout or the diagnostics
 		if strings.Contains(out, key) || strings.Contains(errb, key) {
 			t.Fatal("the issued plaintext must never reach stdout or stderr")
 		}
@@ -147,8 +131,7 @@ func TestAihubInit(t *testing.T) {
 
 	t.Run("bootstrap-admin.key is neither read nor written", func(t *testing.T) {
 		dir := t.TempDir()
-		// a decoy from an unrelated earlier action: the entry must not
-		// consume or touch it
+		// a decoy from an unrelated earlier action: init must not touch it
 		decoy := filepath.Join(dir, "bootstrap-admin.key")
 		if err := os.WriteFile(decoy, []byte("decoy-not-a-real-key\n"), 0o600); err != nil {
 			t.Fatal(err)
@@ -210,8 +193,6 @@ func TestAihubInit(t *testing.T) {
 	})
 }
 
-// initIdentity reads the store's one user, its unrevoked key names and
-// its project memberships.
 func initIdentity(t *testing.T, dataDir string) (role, name, email string, keys, memberships []string) {
 	t.Helper()
 	db, err := core.Open(dataDir)
@@ -254,8 +235,6 @@ func TestAihubInitIdentityFlags(t *testing.T) {
 			strings.Join(keys, ",") != InitKeyName || strings.Join(members, ",") != InitProjectName+":maintainer" {
 			t.Fatalf("identity = role %s, name %s, email %s, keys %v, memberships %v — want the dist workstation's", role, name, email, keys, members)
 		}
-		// the default run records every embedded version, and the store
-		// passes the migrate check and the server's start gate
 		embedded, _ := embeddedVersions()
 		if got := recordedSchema(t, dir); strings.Join(got, ",") != strings.Join(embedded, ",") {
 			t.Fatalf("schema.json = %v, want %v", got, embedded)
@@ -292,7 +271,6 @@ func TestAihubInitIdentityFlags(t *testing.T) {
 		if projects != 0 {
 			t.Fatalf("an empty --project must create no project (found %d)", projects)
 		}
-		// the schema set: every embedded version the binary carries
 		embedded, _ := embeddedVersions()
 		got, ok, err := readSchema(dir)
 		if err != nil || !ok || strings.Join(got, ",") != strings.Join(embedded, ",") {
@@ -302,8 +280,7 @@ func TestAihubInitIdentityFlags(t *testing.T) {
 		if err != nil || fi.Mode().Perm() != 0o600 {
 			t.Fatalf("schema.json mode = %v (%v), want 0600", fi.Mode().Perm(), err)
 		}
-		// a re-run (a renamed owner) finds the same user; the same-named
-		// key is revoked and reissued
+		// a re-run (a renamed owner) finds the same user and reissues its key
 		out.Reset()
 		errb.Reset()
 		if code := initMain(args("Renamed"), nil, &out, &errb); code != 0 {
@@ -340,9 +317,9 @@ func TestAihubInitIdentityFlags(t *testing.T) {
 	})
 
 	t.Run("a failed init on a new store leaves its schema set recorded", func(t *testing.T) {
-		// the identity transaction fails after core.Open created the
-		// database: the store must still carry schema.json, or every later
-		// `migrate --check` refuses it as unrecorded
+		// the identity transaction fails after core.Open created the database:
+		// without schema.json every later `migrate --check` would refuse the
+		// store as unrecorded
 		dir := t.TempDir()
 		var out, errb bytes.Buffer
 		if code := initMain([]string{"--data-dir", dir, "--key-out", filepath.Join(t.TempDir(), "k"), "--project", "Bad Name"}, nil, &out, &errb); code != 1 {
@@ -357,8 +334,8 @@ func TestAihubInitIdentityFlags(t *testing.T) {
 	})
 
 	t.Run("an orphan schema.json without a database is replaced by the embedded set", func(t *testing.T) {
-		// a killed init can leave schema.json before core.Open created the
-		// database; a pf with another embedded set must still initialize
+		// a killed init can leave schema.json without a database; a pf with
+		// another embedded set must still initialize
 		dir := t.TempDir()
 		if err := writeSchema(dir, []string{"v0.99.0"}); err != nil {
 			t.Fatal(err)
@@ -373,12 +350,8 @@ func TestAihubInitIdentityFlags(t *testing.T) {
 	})
 }
 
-// TestAihubInitUserID — the built-in AIHub's delete: `--user-id` keeps the administrator's id across a new empty
-// store. Absent by its email, the user is created with exactly that id;
-// found with the same id, it is the plain re-run; found with another id
-// (or the id taken by another email), the init is refused
-// aihub-identity-mismatch with nothing written — a Cell never changes
-// its user in place, so a new id would strand the daemon's binding.
+// A new id for a known user would strand the daemon's binding, so a mismatch is
+// refused with nothing written.
 func TestAihubInitUserID(t *testing.T) {
 	args := func(dir, email, id string) []string {
 		return []string{"--data-dir", dir, "--key-out", filepath.Join(t.TempDir(), "k"), "--email", email,
@@ -467,10 +440,7 @@ func TestAihubInitUserID(t *testing.T) {
 	})
 }
 
-// TestAihubInitEnsureAdmin: the role-only form (`pf aihub init --role admin`,
-// no --key-out and no --user-id) sets an existing user's role by email, keeps
-// keys, users, projects and memberships as they are, repeats idempotently,
-// and writes nothing when the database or user is absent.
+// The role-only form: --role admin without --key-out and --user-id.
 func TestAihubInitEnsureAdmin(t *testing.T) {
 	t.Run("a writer becomes admin with keys and identity intact, and a repeat is the same", func(t *testing.T) {
 		dir := t.TempDir()

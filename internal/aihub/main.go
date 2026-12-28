@@ -1,19 +1,11 @@
-// Package aihub is the v1 server assembly behind `pf aihub`:
-// single-active, SQLite-backed, one HTTP port for the business face, the
-// admin face and the git proxy. Its one binary is cmd/aihub, which calls
-// Main with its whole argv; on a host `pf aihub <args>` hands <args> to
-// that binary (the Bundle's station/aihub/aihub) unchanged.
+// Package aihub assembles the AIHub server: single-active, SQLite-backed, one HTTP
+// port for the business face, the admin face and the git proxy.
 //
-// Entry-point reach: Main is the service host's server entry, run by a
-// human operator, the native service unit or the deployed container. It
-// holds no aihub client credential; step agents still reach memory only
-// through their station. The native server and the local store subcommands
-// (init, migrate, snapshot, restore, check) refuse step or task environments.
-// The local store subcommands hold service.lock and open no listener
-// (init.go, migrate.go, snapshot.go, check.go).
-//
-// Architecture: docs/design/polyforge-vnext/reference.md §4.
-// Modules: internal/aihub/{core,memory,git,server}.
+// Entry-point reach: a human operator, the native service unit or the deployed
+// container runs Main; it holds no aihub client credential, and step agents reach
+// memory only through their station. The native server and the local store
+// subcommands refuse step or task environments; the subcommands hold service.lock
+// and open no listener.
 package aihub
 
 import (
@@ -43,16 +35,12 @@ import (
 	"github.com/silgrid/polyforge/internal/version"
 )
 
-// lockDataDir takes the exclusive single-active lock. Uses an open file
-// descriptor held for the process lifetime (flock), matching the v0
-// service.lock discipline; a second aihub fails immediately.
+// lockDataDir takes the exclusive single-active lock, held for the process lifetime.
 //
-// The data dir is found or created under the swap lock (lockSwap), the
-// one `pf aihub restore` holds around its renames (review G-3): an
-// opener never sees D gone between restore's D → Q and D.restore → D,
-// and a D that is gone while D.restore exists — a restore killed between
-// the two — is refused aihub-restore-interrupted instead of becoming a
-// new empty store (the same restore command finishes it).
+// It finds or creates the data dir under the swap lock `pf aihub restore` holds
+// around its renames, so an opener never sees the dir gone between them. A dir that
+// is gone while D.restore exists is a restore killed halfway: it is refused
+// aihub-restore-interrupted instead of becoming a new empty store.
 func lockDataDir(dataDir string) (func(), error) {
 	dataDir = filepath.Clean(dataDir)
 	releaseSwap, err := lockSwap(dataDir)
@@ -87,12 +75,9 @@ func lockDataDir(dataDir string) (func(), error) {
 	}, nil
 }
 
-// lockSwap takes the swap lock of dataDir: an exclusive flock on its
-// parent directory, waited for. It is held only for a few syscalls — by
-// lockDataDir while it finds or creates the data dir and takes
-// service.lock, by restore around its renames — never for a process's
-// lifetime, so stores that share a parent never wait on one another for
-// long. A lock on the directory itself adds no file to the layout.
+// lockSwap is a flock on dataDir's parent directory, waited for and held only for a
+// few syscalls, so stores that share a parent never wait on one another for long. A
+// lock on the directory itself adds no file to the layout.
 func lockSwap(dataDir string) (func(), error) {
 	parent := filepath.Dir(filepath.Clean(dataDir))
 	if err := os.MkdirAll(parent, 0o750); err != nil {
@@ -118,29 +103,21 @@ func lockSwap(dataDir string) (func(), error) {
 	}, nil
 }
 
-// Flags carries the command-line configuration DefineFlags fills.
 type Flags struct {
 	dataDir     string
 	listen      string
 	janitorFreq time.Duration
-	// backupKeep: how many aihub-<time>.db database snapshots backups/
-	// keeps after each POST /api/v1/admin/backup (core.AdminManager.Backup).
+	// backupKeep: how many aihub-<time>.db files backups/ keeps after each
+	// POST /api/v1/admin/backup.
 	backupKeep int
-	// Machines liveness threshold for GET /api/v1/machines: 5× the
-	// daemon heartbeat default (60s). Tune to ≥5× the actual
-	// -heartbeat-every the fleet runs with.
-	staleAfter time.Duration
-	// --version / -version: print the build-injected version string
-	// (internal/version.Version, the git tag at build; "dev" un-injected)
-	// and exit 0 — before any data-dir lock or server start.
+	// staleAfter: 5× the daemon's heartbeat default (60s); tune it to at least
+	// 5× the -heartbeat-every the fleet runs with.
+	staleAfter  time.Duration
 	showVersion bool
 }
 
-// DefineFlags registers the `pf aihub` command-line flags on fs (Main
-// and the help-only CLI verb share it). These are the ONLY knobs the
-// server has: the HTTP pressure bounds (header
-// deadline, idle timeout, header size — internal/aihub/server) are
-// constants and are deliberately NOT registered here.
+// DefineFlags registers the only knobs the server has; its HTTP pressure bounds are
+// deliberately constants (internal/aihub/server).
 func DefineFlags(fs *flag.FlagSet) *Flags {
 	f := &Flags{
 		dataDir:     "/var/lib/polyforge/aihub",
@@ -158,13 +135,9 @@ func DefineFlags(fs *flag.FlagSet) *Flags {
 	return f
 }
 
-// Main executes `pf aihub <flags>` and returns the process exit code.
-// Fatal start-up errors exit through log.Fatalf as before.
 func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	// The local store subcommands — `pf aihub init`, and
-	// migrate, snapshot, restore and check — each with its own
-	// flag set, dispatched before the server's own flags so DefineFlags
-	// stays exactly the server's knobs (main_test.go pins that set).
+	// The local store subcommands have their own flag sets, so DefineFlags stays
+	// exactly the server's knobs (pinned by test).
 	if len(argv) > 0 {
 		switch argv[0] {
 		case "init":
@@ -246,10 +219,9 @@ func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	srv.Admin.BackupKeep = fl.backupKeep
 	httpSrv := server.NewHTTPServer(fl.listen, srv)
 
-	// Bind first, then migrate, then serve: a client connecting during the
-	// one-time memory content migration waits in the listen backlog
-	// instead of being refused, and no memory is served before its row
-	// carries its content.
+	// Bind first, then migrate, then serve: a client connecting during the memory
+	// content migration waits in the listen backlog instead of being refused, and no
+	// memory is served before its row carries its content.
 	ln, err := net.Listen("tcp", fl.listen)
 	if err != nil {
 		log.Fatalf("aihub: listen: %v", err)
@@ -260,11 +232,9 @@ func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	logMigration(rep)
 
-	// Converge an interrupted project delete: the per-WI bare git repos
-	// a committed delete recorded (admin_audit.wi_ids) are removed here
-	// when the request itself could not (a crash between the delete's
-	// commit and the removal). Idempotent; errors are logged, never
-	// fatal — the next start retries.
+	// Finish an interrupted project delete: remove the bare repos a committed delete
+	// recorded (admin_audit.wi_ids) and a crash left behind. Idempotent; errors are
+	// logged and the next start retries.
 	srv.ReplayDeletedRepos()
 
 	sweepCtx, stopSweep := context.WithCancel(context.Background())
@@ -305,8 +275,6 @@ func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// logMigration logs one content migration pass: the counts always, the
-// ids of every row that needed more than a copy.
 func logMigration(rep memory.MigrateReport) {
 	log.Printf("aihub: memory content migration: %d copied, %d adopted (file differed from content_sha), %d redact completed, %d missing, %d titles derived, in %s",
 		rep.Copied, len(rep.Adopted), len(rep.Redacted), len(rep.Missing), rep.Titled, rep.Elapsed.Round(time.Millisecond))
@@ -320,15 +288,11 @@ func logMigration(rep memory.MigrateReport) {
 	}
 }
 
-// bootstrapKeyFile is the data-dir file a fresh install writes the
-// bootstrap admin's plaintext api key to (0600).
 const bootstrapKeyFile = "bootstrap-admin.key"
 
-// bootstrapAdmin seeds the first admin identity on a fresh install and
-// writes its plaintext api key to <dataDir>/bootstrap-admin.key (0600).
-// The file is written before the seed commits, so a failed write seeds
-// nothing and the next start retries. Returns the key file path when it
-// seeded one, "" otherwise.
+// bootstrapAdmin seeds the first admin on a fresh install and answers the file its
+// plaintext key landed in, "" when it seeded none. The file is written before the
+// seed commits, so a failed write seeds nothing and the next start retries.
 func bootstrapAdmin(db *core.DB, dataDir string) string {
 	var n int
 	if err := db.QueryRow(`SELECT COUNT(*) FROM users`).Scan(&n); err != nil || n > 0 {
@@ -368,8 +332,7 @@ func bootstrapAdmin(db *core.DB, dataDir string) string {
 	return path
 }
 
-// writeKeyFile writes key to a fresh 0600 file at path (a leftover file
-// from an earlier, uncommitted bootstrap is replaced, never reused).
+// writeKeyFile replaces a leftover file from an uncommitted bootstrap, never reuses it.
 func writeKeyFile(path, key string) error {
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 		return err

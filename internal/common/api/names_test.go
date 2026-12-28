@@ -2,8 +2,6 @@ package api
 
 import "testing"
 
-// PathName builds a path/ref component only from a well-formed slug; any
-// other slug (or none) falls back to the id.
 func TestPathName(t *testing.T) {
 	for _, c := range []struct{ slug, want string }{
 		{"polyforge#140", "polyforge-140"},

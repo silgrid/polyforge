@@ -9,7 +9,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// Only authenticated Hub clients can reach the registry. Step routes do not proxy it.
 func (s *Server) registryRoutes(m *http.ServeMux) {
 	// Hosts up to 0.3.0-rc.5 fail their whole lane list without this answer; it goes when their support is dropped.
 	m.HandleFunc("GET /api/v1/workflows", s.auth(s.listLanes))

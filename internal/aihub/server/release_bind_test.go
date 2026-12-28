@@ -1,11 +1,5 @@
 package server
 
-// release_bind_test.go: binding the release lane is a maintainer's release
-// confirmation — never at create, only together with needs_owner → ready,
-// only by a maintainer or an admin; a bound work item reaches ready again
-// only from parked under the same gate, and never goes back to the prepare
-// phase.
-
 import (
 	"net/http"
 	"testing"
@@ -47,13 +41,11 @@ func TestReleaseLaneIsBoundOnlyByAMaintainersConfirmation(t *testing.T) {
 		return got.Status, b
 	}
 
-	// R1: filing on the release lane is refused, whoever files, whatever the status asked
 	for _, key := range []string{e.alice, e.maint, e.key} {
 		code, raw, _ := create(key, map[string]any{"project": "alpha", "goal": "ship v2", "bundle_name": "release"})
 		e.wantErr(t, "create on the release lane", code, raw, api.ErrCoreConflict, "RELEASE_NEEDS_CONFIRM", http.StatusConflict)
 	}
 
-	// a version ticket: unbound, through the prepare phase
 	code, raw, wi := create(e.alice, map[string]any{"project": "alpha", "goal": "发版 v2", "milestone": "v2", "attrs": map[string]any{"release": map[string]any{"milestone": "v2"}}})
 	if code != 201 {
 		t.Fatalf("create the version ticket: %d %s", code, raw)
@@ -62,7 +54,7 @@ func TestReleaseLaneIsBoundOnlyByAMaintainersConfirmation(t *testing.T) {
 		t.Fatalf("the gate's move to needs_owner: %d %s", code, raw)
 	}
 
-	// R2: binding alone, or with another move, is refused; a writer (even the reporter) may not confirm
+	// a writer, even the reporter, may not confirm
 	code, raw = e.do(t, "PATCH", "/api/v1/work-items/"+wi, e.maint, map[string]any{"bundle_name": "release"}, nil)
 	e.wantErr(t, "binding without the transition", code, raw, api.ErrCoreConflict, "RELEASE_NEEDS_CONFIRM", http.StatusConflict)
 	code, raw = e.do(t, "PATCH", "/api/v1/work-items/"+wi, e.maint, map[string]any{
@@ -76,7 +68,6 @@ func TestReleaseLaneIsBoundOnlyByAMaintainersConfirmation(t *testing.T) {
 		t.Fatalf("after the refusals: %s %q, want needs_owner unbound", st, b)
 	}
 
-	// the maintainer confirms: bound and ready in one write
 	if code, raw := confirm(e.maint, wi); code != 200 {
 		t.Fatalf("the maintainer's confirmation: %d %s", code, raw)
 	}
@@ -84,13 +75,11 @@ func TestReleaseLaneIsBoundOnlyByAMaintainersConfirmation(t *testing.T) {
 		t.Fatalf("after the confirmation: %s %q, want ready on release", st, b)
 	}
 
-	// R4: a bound version ticket does not go back to the prepare phase
 	code, raw = move(e.maint, wi, api.StatusReady, api.StatusNeedsOwner)
 	e.wantErr(t, "back to needs_owner", code, raw, api.ErrCoreConflict, "RELEASE_BOUND", http.StatusConflict)
 	code, raw = move(e.maint, wi, api.StatusReady, api.StatusDraft)
 	e.wantErr(t, "back to draft", code, raw, api.ErrCoreConflict, "RELEASE_BOUND", http.StatusConflict)
 
-	// R3: parked → ready is the maintainer's; parked → draft is refused
 	if _, err := e.db.Exec(`UPDATE work_items SET status=?1 WHERE id=?2`, api.StatusParked, wi); err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +94,6 @@ func TestReleaseLaneIsBoundOnlyByAMaintainersConfirmation(t *testing.T) {
 		t.Fatalf("after the resume: %s, want ready", st)
 	}
 
-	// the admin confirms too; other lanes stay as they were
 	_, _, wi2 := create(e.alice, map[string]any{"project": "alpha", "goal": "发版 v3", "milestone": "v3"})
 	if code, raw := move(e.alice, wi2, api.StatusDraft, api.StatusNeedsOwner); code != 200 {
 		t.Fatalf("to needs_owner: %d %s", code, raw)
@@ -122,9 +110,6 @@ func TestReleaseLaneIsBoundOnlyByAMaintainersConfirmation(t *testing.T) {
 	}
 }
 
-// TestKnownRedWaiverIsAMaintainers: a waiver needs a project maintainer or
-// an admin, a known red that is open or not fixed, a reason and an end
-// later than now; it lands in known_red.waived with who signed it.
 func TestKnownRedWaiverIsAMaintainers(t *testing.T) {
 	e := newActorEnv(t)
 	file := func(attrs map[string]any) string {

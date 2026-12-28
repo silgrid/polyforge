@@ -10,8 +10,6 @@ import (
 	"testing"
 )
 
-// sqlFrozenVersionRegexes returns every regex literal starting with ^v2\.
-// in text, stopping at whitespace or a shell/Go string delimiter.
 func sqlFrozenVersionRegexes(text string) []string {
 	const prefix = `^v2\.`
 	var out []string
@@ -30,10 +28,8 @@ func sqlFrozenVersionRegexes(text string) []string {
 	}
 }
 
-// TestSQLFrozenRetiredRegexIsSameEverywhere: deploy.sh (standalone on the
-// server), sql_frozen in the release kit, and the migrate executor carry
-// the one retired v2.x regex literally the same, and it classifies the
-// retired line's boundaries.
+// deploy.sh (standalone on the server), the release kit and the migrate executor must
+// carry the one retired v2.x regex literally.
 func TestSQLFrozenRetiredRegexIsSameEverywhere(t *testing.T) {
 	root := v1Root(t)
 	files := []string{".polyforge/deploy.sh", "tools/release/lib/aihub-build.sh", "internal/aihub/migrate.go"}
@@ -73,8 +69,6 @@ func TestSQLFrozenRetiredRegexIsSameEverywhere(t *testing.T) {
 	}
 }
 
-// TestGateQDeclaresSQLFrozen: the local gate's Q group runs the
-// sql_frozen wrapper with no escape hatch around it.
 func TestGateQDeclaresSQLFrozen(t *testing.T) {
 	raw := w68Raw(t, "tools/gate/groups.tsv")
 	const row = "item\tQ\tsql-frozen\tcmd\thost\tbash tools/gate/lib/sql-frozen.sh"

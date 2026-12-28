@@ -1,14 +1,5 @@
 package server
 
-// memory_browse_test.go: the browse mode of
-// GET /api/v1/memories/search — an empty q lists, the readable set
-// narrows, sort/limit/cursor behave per the ruling, unreadable and
-// unknown projects answer the same non-leaking CORE-404, nothing
-// readable is an empty page, the keyword answer stays cursor-free and
-// byte-identical in shape, q cannot be mixed with after/sort, and an
-// unreadable project costs no per-candidate membership query (the
-// guarantee, pinned with the counting driver).
-
 import (
 	"encoding/json"
 	"fmt"
@@ -20,7 +11,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// browseMems seeds n memories of typ in project and answers their ids.
 func browseMems(t *testing.T, e *srvEnv, project, typ, prefix string, n int, tags []string, visibility string) []string {
 	t.Helper()
 	ids := make([]string, 0, n)
@@ -40,8 +30,6 @@ func browseMems(t *testing.T, e *srvEnv, project, typ, prefix string, n int, tag
 	return ids
 }
 
-// browseGet runs one browse (empty-q) request and answers status, items
-// and cursor.
 func browseGet(t *testing.T, e *srvEnv, key, params string) (int, []string, string, string) {
 	t.Helper()
 	var r struct {
@@ -56,7 +44,6 @@ func browseGet(t *testing.T, e *srvEnv, key, params string) (int, []string, stri
 	for i, it := range r.Items {
 		ids[i] = it.ID
 	}
-	// total is the whole walk's size: never below the page.
 	if code == http.StatusOK && r.Total < len(r.Items) {
 		t.Fatalf("browse %q: total %d < len(items) %d: %s", params, r.Total, len(r.Items), raw)
 	}
@@ -69,7 +56,6 @@ func TestBrowseEmptyQListsReadableSet(t *testing.T) {
 	inAlpha := browseMems(t, e, "alpha", "experience.wrap", "W103 A", 2, nil, "project")
 	inBeta := browseMems(t, e, "beta", "fact.note", "W103 B", 1, nil, "project")
 
-	// An unscoped admin browses every project.
 	code, ids, _, raw := browseGet(t, e, e.key, "limit=20")
 	if code != http.StatusOK {
 		t.Fatalf("empty q = %d, want 200: %s", code, raw)
@@ -83,7 +69,6 @@ func TestBrowseEmptyQListsReadableSet(t *testing.T) {
 		}
 	}
 
-	// A member of alpha only (key unscoped) browses its readable set.
 	_, memberKey := memberUser(t, e, "w103-browse-member", "viewer")
 	code, ids, _, raw = browseGet(t, e, memberKey, "limit=20")
 	if code != http.StatusOK {
@@ -114,7 +99,7 @@ func TestBrowseSortAndUnknownSort(t *testing.T) {
 	if strings.Join(got, ",") != strings.Join([]string{ids[2], ids[1], ids[0]}, ",") {
 		t.Fatalf("default order = %v, want newest-updated first", got)
 	}
-	// Backdate the newest entry's created_at: sort=created must put it last.
+	// Backdate the newest entry: sort=created must put it last.
 	if _, err := e.db.Exec(`UPDATE memories SET created_at=?1 WHERE id=?2`,
 		"2020-01-01T00:00:00Z", ids[2]); err != nil {
 		t.Fatalf("backdate: %v", err)
@@ -194,12 +179,10 @@ func TestBrowseCursorWalkAndEdges(t *testing.T) {
 		t.Fatalf("walk sizes = %v over %d entries, want [20 20 5] over 45", sizes, len(seen))
 	}
 
-	// A malformed cursor is refused, never restarted.
 	code, _, _, raw := browseGet(t, e, e.key, "limit=2&after=not-a-cursor")
 	if code != http.StatusBadRequest || !strings.Contains(raw, api.ErrMemBadInput) {
 		t.Fatalf("malformed cursor = %d %s, want MEM-400", code, raw)
 	}
-	// A cursor issued under sort=created does not serve sort=updated.
 	_, _, createdCursor, _ := browseGet(t, e, e.key, "sort=created&limit=2")
 	if createdCursor == "" {
 		t.Fatal("created-sort page carries no cursor")
@@ -208,7 +191,6 @@ func TestBrowseCursorWalkAndEdges(t *testing.T) {
 	if code != http.StatusBadRequest || !strings.Contains(raw, api.ErrMemBadInput) {
 		t.Fatalf("sort-mismatched cursor = %d %s, want MEM-400", code, raw)
 	}
-	// A valid cursor past the end answers an empty page with no cursor.
 	_, _, lastCursor, _ := browseGet(t, e, e.key, "limit=44")
 	code, page, next, raw := browseGet(t, e, e.key, "limit=20&after="+lastCursor)
 	if code != http.StatusOK || len(page) != 1 || next != "" {
@@ -229,25 +211,19 @@ func TestBrowseFiltersTypeTagsVisibility(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("filtered browse = %d: %s", code, raw)
 	}
-	// The admin passes every visibility tier: the wrong-type and
-	// wrong-tag rows are gone, the tiered ones stay.
 	if len(ids) != 3 || !strings.Contains(raw, "W103 kept") {
 		t.Fatalf("type+tags browse = %d items, want the three tagged experience rows (admin sees every tier): %s", len(ids), raw)
 	}
 
-	// A non-admin member sees the project tiers only.
 	_, memberKey := memberUser(t, e, "w103-filter-member", "viewer")
 	_, ids, _, _ = browseGet(t, e, memberKey, "limit=50")
 	if len(ids) != 3 {
 		t.Fatalf("member browse = %d items, want the three project-tier rows", len(ids))
 	}
-	// The same filter through the member's eyes: the private/admin
-	// tiers drop out, the one kept row stays.
 	_, ids, _, _ = browseGet(t, e, memberKey, "type=experience.*&tags=a,b&limit=50")
 	if len(ids) != 1 {
 		t.Fatalf("member filtered browse = %d items, want the one kept row", len(ids))
 	}
-	// The total is the whole walk the caller may see, not the page.
 	for key, want := range map[string]int{e.key: 5, memberKey: 3} {
 		var r struct {
 			Total int `json:"total"`
@@ -262,7 +238,7 @@ func TestBrowseProjectGateAndNonLeak(t *testing.T) {
 	e := newSrvEnv(t)
 	seedBeta(t, e)
 	browseMems(t, e, "beta", "fact.note", "W103 hidden", 1, nil, "project")
-	_, memberKey := memberUser(t, e, "w103-gate-member", "viewer") // member of alpha only
+	_, memberKey := memberUser(t, e, "w103-gate-member", "viewer")
 
 	unreadable, rawUnreadable := e.do(t, "GET", "/api/v1/memories/search?project=beta", memberKey, nil, nil)
 	unknown, rawUnknown := e.do(t, "GET", "/api/v1/memories/search?project=nosuch", memberKey, nil, nil)
@@ -275,8 +251,7 @@ func TestBrowseProjectGateAndNonLeak(t *testing.T) {
 		t.Fatalf("the refusal lost its caller-supplied detail: %s", rawUnreadable)
 	}
 
-	// A caller with nothing readable gets an empty page, not an error.
-	_, nobody := memberUser(t, e, "w103-nobody", "") // no membership at all
+	_, nobody := memberUser(t, e, "w103-nobody", "")
 	code, ids, next, raw := browseGet(t, e, nobody, "limit=20")
 	if code != http.StatusOK || len(ids) != 0 || next != "" {
 		t.Fatalf("nothing-readable browse = %d %d items, want an empty 200 page: %s", code, len(ids), raw)
@@ -287,7 +262,6 @@ func TestBrowseKeywordPathStaysCursorFreeAndMixedParametersRefused(t *testing.T)
 	e := newSrvEnv(t)
 	browseMems(t, e, "alpha", "fact.note", "W103 keyword", 1, nil, "project")
 
-	// The keyword answer keeps the plain {items,total} shape: no cursor.
 	code, raw := e.do(t, "GET", "/api/v1/memories/search?q=browse&type=fact.*&tags=a&limit=5", e.key, nil, nil)
 	if code != http.StatusOK {
 		t.Fatalf("keyword search = %d: %s", code, raw)
@@ -315,11 +289,6 @@ func TestBrowseKeywordPathStaysCursorFreeAndMixedParametersRefused(t *testing.T)
 	}
 }
 
-// TestBrowseUnreadableProjectsCostNoMembershipQueryPerCandidate pins
-// the guarantee on the browse path: the statement count
-// and the project_members query count of one page do not grow with the
-// number of unreadable candidates (3 vs 300), and the membership query
-// runs exactly once.
 func TestBrowseUnreadableProjectsCostNoMembershipQueryPerCandidate(t *testing.T) {
 	var perUnreadable [2]struct{ total, membership int }
 	for i, unreadable := range []int{3, 300} {
@@ -346,9 +315,6 @@ func TestBrowseUnreadableProjectsCostNoMembershipQueryPerCandidate(t *testing.T)
 	}
 }
 
-// TestBrowseUpdatedBetweenPagesDoesNotDuplicateOrSkip drives the
-// moved-entry criterion through the API: the entry the page boundary
-// already passed does not reappear, the unmoved remainder does not skip.
 func TestBrowseUpdatedBetweenPagesDoesNotDuplicateOrSkip(t *testing.T) {
 	e := newSrvEnv(t)
 	ids := browseMems(t, e, "alpha", "fact.note", "W103 moved", 5, nil, "project")

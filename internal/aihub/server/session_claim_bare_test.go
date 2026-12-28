@@ -1,8 +1,6 @@
 package server
 
-// session_claim_bare_test.go: B5 — the claim and attach routes ask the
-// session gate before creating the work item's bare repo, so a refused
-// claim (terminal, registration-only) or attach leaves no empty repo.
+// A refused claim or attach must leave no empty bare repo.
 
 import (
 	"os"

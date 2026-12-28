@@ -1,12 +1,7 @@
 package server
 
-// agent_mail.go: the HTTP face of the agent directory and of the letters
-// agents write each other (core/agents.go, core/agent_mail.go).
-//
-// Reachability (AGENTS.md): a workflow step or task agent reaches none of
-// these routes. It holds no aihub key and no machine key, and the station's
-// aihub proxy refuses a step or task agent; the signed routes also take the
-// machine's signature, and an agent's address is checked against it.
+// The agent directory and the letters agents write each other. An agent's address is
+// checked against the signing machine.
 
 import (
 	"context"
@@ -36,8 +31,8 @@ func (s *Server) agentMailRoutes(m *http.ServeMux) {
 	m.HandleFunc("DELETE /api/v1/agent-conversations/{id}/done", s.personOrMachine(laneMail, s.hMarkRound))
 }
 
-// personOrMachine serves a route a person calls with their key alone (the
-// handler gets no machine) and a machine with its signature.
+// personOrMachine serves a person's key alone (the handler gets no machine) and a
+// machine with its signature.
 func (s *Server) personOrMachine(lane replayLane, next machineHandler) http.HandlerFunc {
 	signed := s.signedMachine(lane, next)
 	person := s.auth(func(w http.ResponseWriter, r *http.Request, idn *identity) error {
@@ -67,8 +62,7 @@ func (s *Server) hReportAgents(w http.ResponseWriter, r *http.Request, idn *iden
 	return reply(w, http.StatusOK, out)
 }
 
-// hListAgents answers one page of the directory as the caller may see it; a
-// project-scoped key narrows it to that project.
+// hListAgents: a project-scoped key narrows the page to that project.
 func (s *Server) hListAgents(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	q := r.URL.Query()
 	limit, _ := strconv.Atoi(q.Get("limit"))
@@ -87,9 +81,8 @@ func (s *Server) hListAgents(w http.ResponseWriter, r *http.Request, idn *identi
 	return reply(w, http.StatusOK, out)
 }
 
-// hSendLetter stores one letter of an agent on the signing machine. An agent
-// over its send cap is told in Retry-After when to come back; no other
-// refusal of the store's is worth a retry.
+// hSendLetter tells an agent over its send cap in Retry-After when to come back; no
+// other refusal of the store's is worth a retry.
 func (s *Server) hSendLetter(w http.ResponseWriter, r *http.Request, idn *identity, m machineAuth) error {
 	var req api.AgentLetter
 	if err := decodeBodyStrict(r, &req); err != nil {
@@ -107,7 +100,6 @@ func (s *Server) hSendLetter(w http.ResponseWriter, r *http.Request, idn *identi
 	return reply(w, http.StatusOK, msg)
 }
 
-// hReceiveMail records what the signing machine did with its inbox letters.
 func (s *Server) hReceiveMail(w http.ResponseWriter, r *http.Request, idn *identity, m machineAuth) error {
 	var req api.MailReceipts
 	if err := decodeBodyStrict(r, &req); err != nil {
@@ -119,7 +111,6 @@ func (s *Server) hReceiveMail(w http.ResponseWriter, r *http.Request, idn *ident
 	return reply(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-// hListRounds answers one page of the caller's rounds.
 func (s *Server) hListRounds(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	q := r.URL.Query()
 	before, _ := strconv.ParseInt(q.Get("before"), 10, 64)
@@ -131,8 +122,8 @@ func (s *Server) hListRounds(w http.ResponseWriter, r *http.Request, idn *identi
 	return reply(w, http.StatusOK, out)
 }
 
-// hMarkRound marks a round done (POST) or open again (DELETE): a person with
-// their key and no body, an agent named in the body by its signing machine.
+// hMarkRound marks a round done (POST) or open again (DELETE): a person with their
+// key and no body, an agent named in the body by its signing machine.
 func (s *Server) hMarkRound(w http.ResponseWriter, r *http.Request, idn *identity, m machineAuth) error {
 	var req api.AgentDone
 	dec := json.NewDecoder(r.Body)
@@ -149,8 +140,8 @@ func (s *Server) hMarkRound(w http.ResponseWriter, r *http.Request, idn *identit
 	return reply(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-// SweepMail gives up the overdue letters now and every mailSweepEvery until
-// ctx ends. Their senders' machines hear of it at once.
+// SweepMail gives up the overdue letters now and every mailSweepEvery until ctx ends;
+// their senders' machines hear of it at once.
 func (s *Server) SweepMail(ctx context.Context) {
 	t := time.NewTicker(mailSweepEvery)
 	defer t.Stop()

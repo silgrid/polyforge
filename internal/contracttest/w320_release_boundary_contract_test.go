@@ -1,17 +1,8 @@
 package test
 
-// w320_release_boundary_contract_test.go:
-// one audit, one command — the release's dependency audit is the scope
-// engine's own gate. release.sh takes its default audit command from the
-// repository audit plan and runs it verbatim after the binaries
-// build, unconditionally: the release runs no test gate (the green
-// integrate batch's own full-gate run is the test evidence), so nothing
-// can skip the audit. No hardcoded component audit
-// (`cd webui && npm audit …`) remains, and RELEASE_AUDIT_CMD still
-// replaces the whole gate. The old boundary wordings ("Two audits, two
-// scopes", "a reused green tag skips the test gate") are red.
-//
-// Run (targeted): GOWORK=off go test ./internal/contracttest/ -run '^TestReleaseBoundary' -count=1
+// The release's dependency audit is the scope engine's own gate, run after the binaries
+// build and never skipped: the release runs no test gate. RELEASE_AUDIT_CMD replaces the
+// whole audit.
 
 import (
 	"os"
@@ -29,11 +20,6 @@ func w320rbScript(t *testing.T) string {
 	return string(raw)
 }
 
-// TestReleaseBoundaryRunsTheEngineAudit pins the gate's behaviour: the
-// default audit command is the engine's own `audit` command, taken from its
-// full plan and run verbatim, placed after the binary build
-// and before anything is published, and never skipped by the test gate's
-// branches (RELEASE_TEST_CMD, a reused green tag).
 func TestReleaseBoundaryRunsTheEngineAudit(t *testing.T) {
 	script := w320rbScript(t)
 	if strings.Contains(script, "cd webui && npm audit") {

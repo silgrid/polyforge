@@ -1,12 +1,5 @@
 package server
 
-// runsummaries_test.go: a run summary is written only by the machine
-// holding the work item's session, only for a session end that is due;
-// its envelope is checked (schema tag, this work item, this machine, the
-// outcome, the lane, the times, the size); the same session and outcome
-// written again replace their row, another outcome or a later session adds
-// one; the lane columns carry the summary's own fields.
-
 import (
 	"crypto/ed25519"
 	"net/http"

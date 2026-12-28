@@ -1,12 +1,5 @@
 package server
 
-// w290_projects_list_test.go — GET /api/v1/projects is open
-// to every key and answers the caller's readable projects — an unscoped
-// admin key every project, any other key the projects its user is a member
-// of (any role), a project-scoped key (an admin's too) at most its own
-// project, an outsider an empty page, no key AUTH-401. The deactivated
-// default and the whole-project row shape stay.
-
 import (
 	"net/http"
 	"reflect"
@@ -32,8 +25,7 @@ func (l w290List) names() []string {
 	return out
 }
 
-// w290UserKey creates a writer-role human user and an api key for it
-// (scope "" = unscoped).
+// w290UserKey: scope "" = unscoped.
 func w290UserKey(t *testing.T, e *srvEnv, name, scope string) (string, string) {
 	t.Helper()
 	u, err := e.admin.CreateUser(name, name+"@example.com", "writer", "human")
@@ -90,8 +82,7 @@ func TestProjectsListByCaller(t *testing.T) {
 		{"member, deactivated included", memberKey, "/api/v1/projects?include_deactivated=1", []string{"alpha", "gamma"}, 2},
 		{"outsider", outsiderKey, "/api/v1/projects?include_deactivated=1", []string{}, 0},
 		{"member key scoped to alpha", scopedKey, "/api/v1/projects?include_deactivated=1", []string{"alpha"}, 1},
-		// the scope binds an admin's key too (readableProjects), the same
-		// rule the project read and the console's picker apply
+		// the scope binds an admin's key too
 		{"admin key scoped to beta", scopedAdmin.Plain, "/api/v1/projects?include_deactivated=1", []string{"beta"}, 1},
 	} {
 		var l w290List
@@ -107,9 +98,6 @@ func TestProjectsListByCaller(t *testing.T) {
 		}
 	}
 
-	// The member's rows are the whole project except settings, the same body
-	// GET /api/v1/projects/{id} answers: description, status and the
-	// membership rows with roles (the caller's own role among them).
 	var l w290List
 	if code, body := e.do(t, "GET", "/api/v1/projects?include_deactivated=1", memberKey, nil, &l); code != http.StatusOK {
 		t.Fatalf("member list: %d %s", code, body)
@@ -144,12 +132,10 @@ func TestProjectsListByCaller(t *testing.T) {
 		}
 	}
 
-	// No key: the shared AUTH-401, nothing listed.
 	code, body := e.do(t, "GET", "/api/v1/projects", "", nil, nil)
 	if code != http.StatusUnauthorized || !strings.Contains(string(body), api.ErrAuthUnauthorized) {
 		t.Fatalf("unauthenticated list: %d %s, want 401 %s", code, body, api.ErrAuthUnauthorized)
 	}
-	// A wrong key is the same 401.
 	if code, body := e.do(t, "GET", "/api/v1/projects", "pf_not_a_key", nil, nil); code != http.StatusUnauthorized {
 		t.Fatalf("wrong-key list: %d %s, want 401", code, body)
 	}

@@ -1,11 +1,5 @@
 package server
 
-// force_end_bases_test.go — who may end a held session besides an admin or
-// a project maintainer: the holding machine's current operator (a project
-// writer), and any project writer who names the holder and its session and
-// whose claim that the holder went silent AIHub confirms from its own
-// heartbeat record.
-
 import (
 	"testing"
 	"time"
@@ -23,8 +17,8 @@ type forceEndCase struct {
 	reader string // a project viewer's key
 }
 
-// newForceEndCase: a work item running on machine "mh", claimed by its
-// operator (a project writer), plus another writer and a viewer.
+// newForceEndCase: a work item running on machine "mh", claimed by its operator (a
+// project writer), plus another writer and a viewer.
 func newForceEndCase(t *testing.T) *forceEndCase {
 	t.Helper()
 	e := newSrvEnv(t)
@@ -105,17 +99,14 @@ func supersededPayload(t *testing.T, e *srvEnv, id string) map[string]any {
 
 func TestForceEndHolderOfflineNeedsTheHubsOwnHeartbeatPastTheFloor(t *testing.T) {
 	c := newForceEndCase(t)
-	// without evidence a writer is still refused
 	code, raw := c.e.do(t, "POST", c.path, c.writer, map[string]string{"reason": "x"}, nil)
 	wantRefusal(t, code, raw, 403, "AUTH-403", "")
-	// a viewer is refused even with evidence
 	code, raw = c.e.do(t, "POST", c.path, c.reader, offlineBody("mh", c.fp), nil)
 	wantRefusal(t, code, raw, 403, "AUTH-403", "")
 	// a heartbeat 4 minutes old is under the 5-minute floor
 	c.heartbeatAgo(t, 4*time.Minute)
 	code, raw = c.e.do(t, "POST", c.path, c.writer, offlineBody("mh", c.fp), nil)
 	wantRefusal(t, code, raw, 409, "CORE-409", "HOLDER_NOT_OFFLINE")
-	// a session or machine other than the one named
 	c.heartbeatAgo(t, 6*time.Minute)
 	code, raw = c.e.do(t, "POST", c.path, c.writer, offlineBody("mh", "fp_other"), nil)
 	wantRefusal(t, code, raw, 409, "CORE-409", "SESSION_CHANGED")
@@ -124,7 +115,6 @@ func TestForceEndHolderOfflineNeedsTheHubsOwnHeartbeatPastTheFloor(t *testing.T)
 	if s := c.status(t); s != "running" {
 		t.Fatalf("a refused force-end changed the work item: %s", s)
 	}
-	// 6 minutes of silence: admitted, the event names the basis and the evidence
 	if code, raw := c.e.do(t, "POST", c.path, c.writer, offlineBody("mh", c.fp), nil); code != 200 {
 		t.Fatalf("holder-offline force-end: %d %s", code, raw)
 	}

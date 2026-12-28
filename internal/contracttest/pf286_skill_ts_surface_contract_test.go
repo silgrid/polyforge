@@ -33,7 +33,6 @@ var pf286TSActions = map[string]map[string]bool{
 	"feedback": {"preview": true, "issue": true},
 }
 
-// pf286SkillFiles answers every file under skills/, by its slash path.
 func pf286SkillFiles(t *testing.T) []string {
 	t.Helper()
 	root := v1Root(t)
@@ -55,12 +54,10 @@ func pf286SkillFiles(t *testing.T) []string {
 	return out
 }
 
-// pf286CodeSpan matches a fenced block or an inline code span.
 var pf286CodeSpan = regexp.MustCompile("(?s)```.*?```|`[^`\n]+`")
 
-// pf286Invocation matches one `pf …` command inside a code span: the global
-// flags before the verb (a value flag with its value), the verb, and the
-// word after it.
+// pf286Invocation matches the global flags before the verb (a value flag with its value),
+// the verb, and the word after it.
 var pf286Invocation = regexp.MustCompile(`(?:^|[\s;&|(` + "`" + `])pf((?:\s+--(?:json|version)|\s+--(?:config|socket|user|profile)(?:=|\s+)\S+)*)\s+([a-z][a-z-]*)(?:\s+([a-z][a-z-]*))?`)
 
 func TestSkillVerbListMatchesCommandTable(t *testing.T) {
@@ -85,8 +82,7 @@ func TestSkillCommandsAreTSVerbs(t *testing.T) {
 		body := string(raw)
 		for _, at := range pf286CodeSpan.FindAllStringIndex(body, -1) {
 			span := body[at[0]:at[1]]
-			// "There is no `pf ship` verb": a span the prose negates names
-			// an absent verb on purpose.
+			// "There is no `pf ship` verb": the prose negates it
 			if strings.HasSuffix(body[:at[0]], "no ") {
 				continue
 			}
@@ -107,13 +103,12 @@ func TestSkillCommandsAreTSVerbs(t *testing.T) {
 func TestSkillRoutesTheReplacementPaths(t *testing.T) {
 	skill := w68Flat(t, "skills/polyforge/SKILL.md")
 	for _, want := range []string{
-		// the pending view (D1): no feed, a status read then a snapshot per work item
+		// a status read, then a snapshot per work item
 		"| what needs me / anything waiting on me / 有什么要我处理的 / 有哪些在等我 | `verbs/watch.md` (`pf watch --host`, then `pf watch <wi> --once` for each work item it shows waiting) |",
-		// errands (D10, O4): the session's own sub-agent, never a pf task
+		// the session's own sub-agent, never a pf task
 		"a read-only errand runs in the session's own sub-agent",
-		// Cells and keys (O1, O-a): the host page, never the CLI or the agent
+		// the host page, never the CLI or the agent
 		"Cells and their API keys are managed on the host page",
-		// the station's keeper (no session adapter starts anything)
 		"the host's own supervisor (on Linux) or the Mac app keeps the station running",
 	} {
 		if !strings.Contains(skill, want) {

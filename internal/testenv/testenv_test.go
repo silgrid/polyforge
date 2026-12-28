@@ -9,8 +9,6 @@ import (
 	"testing"
 )
 
-// The real-gitconfig guard compares content fingerprints: creating,
-// editing and deleting a guarded file must each change it.
 func TestFingerprintDetectsEveryChange(t *testing.T) {
 	dir := t.TempDir()
 	paths := []string{filepath.Join(dir, ".gitconfig"), filepath.Join(dir, "git", "config")}
@@ -39,8 +37,6 @@ func TestFingerprintDetectsEveryChange(t *testing.T) {
 	}
 }
 
-// Inside a Main-isolated binary the global git config is the scratch one
-// with the test identity, never the operator's.
 func TestMainIsolatesGitConfig(t *testing.T) {
 	gc := os.Getenv("GIT_CONFIG_GLOBAL")
 	if gc == "" || filepath.Dir(gc) != os.Getenv("HOME") {
@@ -55,8 +51,7 @@ func TestMainIsolatesGitConfig(t *testing.T) {
 	}
 }
 
-// Inside a Main-isolated binary no git command starts gc or maintenance by
-// itself: a detached one would outlive the test that ran the command.
+// A detached gc or maintenance would outlive the test that ran the command.
 func TestMainTurnsOffAutomaticGitHousekeeping(t *testing.T) {
 	for key, want := range map[string]string{"gc.auto": "0", "maintenance.auto": "false"} {
 		out, err := exec.Command("git", "config", "--global", "--get", key).Output()
@@ -66,8 +61,6 @@ func TestMainTurnsOffAutomaticGitHousekeeping(t *testing.T) {
 	}
 }
 
-// Inside a Main-isolated binary TMPDIR is the run's private dir (short,
-// under /tmp), so every temp entry a test makes is checked at exit.
 func TestMainIsolatesTmpdir(t *testing.T) {
 	tmp := os.TempDir()
 	if filepath.Dir(tmp) != "/tmp" || len(filepath.Base(tmp)) != 6 || !strings.HasPrefix(filepath.Base(tmp), "pf") {
@@ -75,7 +68,6 @@ func TestMainIsolatesTmpdir(t *testing.T) {
 	}
 }
 
-// leftovers names every entry, sorted, and caps a long list with a count.
 func TestLeftoversListsEntries(t *testing.T) {
 	dir := t.TempDir()
 	if got, err := leftovers(dir, 2); got != nil || err != nil {
@@ -97,9 +89,6 @@ func TestLeftoversListsEntries(t *testing.T) {
 	}
 }
 
-// The exit guard's null-device check: a regular file standing where the
-// null device should be, or nothing at all, is an error; the real null
-// device is not. It only reads (stat), never touches the real device.
 func TestNullDeviceGuard(t *testing.T) {
 	standIn := filepath.Join(t.TempDir(), "null")
 	if err := os.WriteFile(standIn, []byte("bash: line 1: x: command not found\n"), 0o644); err != nil {
@@ -116,25 +105,17 @@ func TestNullDeviceGuard(t *testing.T) {
 	}
 }
 
-// capsuleChild marks the re-exec'd helper of TestMainIsolatesPFCapsule: it
-// runs in a fresh process whose Main has isolated the environment.
+// capsuleChild marks a fresh process whose Main has isolated the environment.
 const capsuleChild = "TESTENV_CAPSULE_CHILD"
 
-// stationChild marks TestMainIsolatesStationState's fresh process; stationLive
-// carries the state directory it was started with.
+// stationLive carries the state directory the fresh process was started with.
 const (
 	stationChild = "TESTENV_STATION_CHILD"
 	stationLive  = "TESTENV_STATION_LIVE"
 )
 
-// A step process always carries PF_CAPSULE, its capsule root, and the
-// verify-scope engine reads it to resolve the default diff base from the
-// capsule's runtime-state/target-branch.json: a test that
-// inherits it judges against a branch its synthetic repository never built
-// and falls back to full. Main must keep it away from the tests and the
-// processes they start. The parent binary is already isolated and passes
-// TESTENV_ISOLATED on, so isolation is proven on a fresh process: one
-// started with PF_CAPSULE set and without the isolated-env marker.
+// This binary is already isolated, so isolation is proven on a fresh process started with
+// PF_CAPSULE set and without the isolated-env marker.
 func TestMainIsolatesPFCapsule(t *testing.T) {
 	if os.Getenv(capsuleChild) == "1" {
 		if got, ok := os.LookupEnv("PF_CAPSULE"); ok {
@@ -153,11 +134,6 @@ func TestMainIsolatesPFCapsule(t *testing.T) {
 	}
 }
 
-// TestMainIsolatesStationState: a polyforge host runs the tests with its
-// own station's settings in the environment (PF_STATION_STATE naming the
-// live state directory, PF_STATION_PF its pf, ...); a station a test starts
-// with the inherited environment would write that state. Proven on a fresh
-// process started with them set, as TestMainIsolatesPFCapsule does.
 func TestMainIsolatesStationState(t *testing.T) {
 	if os.Getenv(stationChild) == "1" {
 		live := os.Getenv(stationLive)
@@ -185,7 +161,6 @@ func TestMainIsolatesStationState(t *testing.T) {
 	}
 }
 
-// envWithout answers env minus every entry setting one of names.
 func envWithout(env []string, names ...string) []string {
 	var keep []string
 	for _, kv := range env {

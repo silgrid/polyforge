@@ -1,33 +1,25 @@
 package api
 
-// workflows.go: a work item's pinned lane (lane_pin) on the work-item
-// create and PATCH bodies, on the claim body (the first claim's backfill)
-// and on WorkItem. Lanes live on the hosts — installed in each host's
-// data directory or in a workspace — and never in AIHub, which keeps only
-// the pin beside the work item and never parses a lane.
+// Lanes live on the hosts, never in AIHub, which keeps only a work item's pin and
+// never parses a lane.
 
 import "regexp"
 
-// Lane pin sources: a lane of the executing host's installed lanes, by
-// content hash, and a workspace-local lane (only a host mapping that
-// workspace runs it). A stored pin of an earlier release may still name
-// "builtin" or "public": read, never written.
+// A lane installed on the executing host, by content hash, or a workspace-local
+// one, which only a host mapping that workspace runs. An older stored pin may
+// still say "builtin" or "public": read, never written.
 const (
 	LaneSourceInstalled = "installed"
 	LaneSourceWorkspace = "workspace"
 )
 
-// WorkflowNameRe is a lane's name rule.
 var WorkflowNameRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
 
-// WorkflowHashRe is a content hash: "sha256:" and 64 lowercase hex digits.
 var WorkflowHashRe = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
-// LanePin is a work item's pinned lane: written once by its first claim
-// (the executing host's lane of that name) and frozen from then on (the
-// bundle_name rule). Name equals the work item's bundle_name; Hash is the
-// lane directory's content hash. Version is set only on a public pin an
-// earlier release stored.
+// LanePin is written once by the work item's first claim and frozen from then on.
+// Name equals the work item's bundle_name; Hash is the lane directory's content
+// hash. Version is set only on an older public pin.
 type LanePin struct {
 	Source  string `json:"source"`
 	Name    string `json:"name"`

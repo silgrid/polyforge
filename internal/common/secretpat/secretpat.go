@@ -1,18 +1,14 @@
-// Package secretpat is the one secret-shape scanner aihub enforces before
-// a message row is stored (CORE-422). The patterns are the
-// plan's list: polyforge key prefixes, 64-hex runs, PEM private-key
-// blocks, and common cloud/LLM key shapes.
+// Package secretpat is the one secret-shape scanner; aihub runs it before a message is stored (CORE-422).
 package secretpat
 
 import "regexp"
 
-// Pattern is one named secret shape.
 type Pattern struct {
 	Name string
 	Re   *regexp.Regexp
 }
 
-// Patterns in scan order.
+// Patterns is in scan order.
 var Patterns = []Pattern{
 	{"polyforge_key", regexp.MustCompile(`pf_k1_[A-Za-z0-9]{16,}`)},
 	{"polyforge_short_key", regexp.MustCompile(`\bkey_[A-Za-z0-9]{12}`)},
@@ -26,8 +22,7 @@ var Patterns = []Pattern{
 	{"hex64", regexp.MustCompile(`\b[0-9a-fA-F]{64}\b`)},
 }
 
-// Scan answers the first matching pattern name, or ("", false) for clean
-// text. It runs before any conversation or message write.
+// Scan answers the first matching pattern's name.
 func Scan(text string) (string, bool) {
 	for _, p := range Patterns {
 		if p.Re.MatchString(text) {
@@ -37,13 +32,9 @@ func Scan(text string) (string, bool) {
 	return "", false
 }
 
-// masks are the credential shapes Mask replaces beside Patterns: the
-// userinfo of a URL (`scheme://user:pass@host`, `scheme://token@host`),
-// an assignment whose name says it holds a credential (`*API_KEY=`,
-// `*TOKEN=`, `*SECRET=`, `*PASSWORD=`, `*PASSWD=`) and the `--password
-// <value>` flag form — the shapes Pi Web masks in a command
-// (pi-web/lib/polyforge-status.ts). Over-masking costs only fidelity;
-// under-masking leaks, so the values are greedy.
+// masks are the shapes Mask replaces beside Patterns: a URL's userinfo, an
+// assignment whose name says it holds a credential, and the --password flag.
+// Over-masking costs only fidelity, under-masking leaks, so the values are greedy.
 var masks = []struct {
 	re   *regexp.Regexp
 	repl string
@@ -53,11 +44,7 @@ var masks = []struct {
 	{regexp.MustCompile(`(?i)(--password\s+)\S+`), "${1}***"},
 }
 
-// Mask answers text with every credential-shaped substring replaced: each
-// secret shape Patterns names by `[masked <name>]`, and the masks' shapes
-// (URL userinfo, credential assignments, the password flag) by `***`. A
-// text the daemon keeps or shows from a command's output (a run step's
-// output tail) passes through it.
+// Mask answers text with every credential-shaped substring replaced.
 func Mask(text string) string {
 	for _, m := range masks {
 		text = m.re.ReplaceAllString(text, m.repl)

@@ -1,12 +1,6 @@
 package server
 
-// httpserver_test.go: the production HTTP server's
-// pressure bounds — the three constants with no knob, no global
-// ReadTimeout/WriteTimeout, and the four behaviours over a real
-// http.Server on a loopback listener (httptest's config cannot inject
-// timeouts): a slow-header connection is closed without reaching a
-// handler, an oversized header answers 4xx, a slow body is not cut,
-// and a real inbox long-poll holds its full ?wait= window.
+// Over a real listener: httptest's config cannot inject timeouts.
 
 import (
 	"fmt"
@@ -19,9 +13,6 @@ import (
 	"time"
 )
 
-// serveBounded starts the given server on a loopback listener and
-// answers its base URL. The readHeader/idle/maxHeader bounds come from
-// the test's constructor values.
 func serveBounded(t *testing.T, srv *http.Server) string {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -33,11 +24,8 @@ func serveBounded(t *testing.T, srv *http.Server) string {
 	return "http://" + ln.Addr().String()
 }
 
-// TestNewHTTPServerBounds: the production constructor pins the three
-// constant bounds and leaves the global read/write deadlines at zero
-// (a global deadline would cut long git transfers and the 25s
-// long-poll); the injected constructor is the test seam for the same
-// fields, nothing else.
+// A global deadline would cut long git transfers and the 25s long-poll, so the global
+// read and write deadlines must stay zero.
 func TestNewHTTPServerBounds(t *testing.T) {
 	srv := NewHTTPServer(":8420", http.NotFoundHandler())
 	if srv.ReadHeaderTimeout != 10*time.Second {
@@ -58,10 +46,6 @@ func TestNewHTTPServerBounds(t *testing.T) {
 	}
 }
 
-// TestSlowHeaderConnectionClosed: a connection that never finishes its
-// header block is closed by the header deadline and never reaches a
-// handler. (Red on the pre- tree: without ReadHeaderTimeout
-// the read blocks indefinitely and this test times out instead.)
 func TestSlowHeaderConnectionClosed(t *testing.T) {
 	var handlerCalls atomic.Int32
 	srv := newHTTPServer(":0", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -74,7 +58,6 @@ func TestSlowHeaderConnectionClosed(t *testing.T) {
 		t.Fatalf("dial: %v", err)
 	}
 	defer conn.Close()
-	// A partial header that is never completed.
 	if _, err := io.WriteString(conn, "GET /api/v1/projects HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Slow: "); err != nil {
 		t.Fatalf("write partial header: %v", err)
 	}
@@ -95,9 +78,6 @@ func TestSlowHeaderConnectionClosed(t *testing.T) {
 	}
 }
 
-// TestOversizedHeaderRejected: a header block over the 64KiB constant is
-// answered 4xx without reaching a handler. (Red on the pre-
-// tree: without MaxHeaderBytes the server serves the request.)
 func TestOversizedHeaderRejected(t *testing.T) {
 	var handlerCalls atomic.Int32
 	srv := NewHTTPServer(":0", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -137,9 +117,7 @@ func TestOversizedHeaderRejected(t *testing.T) {
 	}
 }
 
-// TestSlowBodyNotCut: a request whose body trickles in over several
-// header-deadline windows is served in full — the bounds impose no
-// global read deadline on bodies (long git transfers rely on this).
+// Long git transfers rely on this.
 func TestSlowBodyNotCut(t *testing.T) {
 	const chunks = 6
 	srv := newHTTPServer(":0", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -177,16 +155,11 @@ func TestSlowBodyNotCut(t *testing.T) {
 	}
 }
 
-// TestInboxLongPollUnderBounds: a real signed inbox long-poll holds its
-// full ?wait= window and answers 200 through a listener bound by the
-// production constructor's header deadline — the proof that the bounds
-// do not cut the long-poll leg.
 func TestInboxLongPollUnderBounds(t *testing.T) {
 	e := newSrvEnv(t)
 	pub, priv := machineKey(t)
 	e.registerSigned(t, e.key, "m-bounded", pub, priv)
-	// The production constructor (10s header deadline, 25s idle bound);
-	// the poll's wait window is short (400ms) so the test stays fast.
+	// The production bounds, with a short poll so the test stays fast.
 	srv := NewHTTPServer(":0", e.srv)
 	base := serveBounded(t, srv)
 	start := time.Now()

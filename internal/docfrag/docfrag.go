@@ -1,19 +1,10 @@
-// Package docfrag keeps a file that many changes append to as a head plus
-// one fragment per work item: the file in the tree is the head, each
-// change writes its sections into a fragment file of its own (so parallel
-// changes never touch the same bytes), and a release assembles them —
-// the head followed by every fragment, byte for byte, in name order.
-//
-// What is fragmented is the repository's declaration, .polyforge/fragments.conf:
+// Package docfrag keeps a file that many changes append to as a head plus one
+// fragment per work item, so parallel changes never touch the same bytes; a release
+// appends the fragments, byte for byte. .polyforge/fragments.conf declares them:
 //
 //	doc=<file> <fragment directory>   one line per fragmented file
 //	section=<regexp>                  a section's heading line
 //	key=<regexp with one group>       the work item a heading names (adopt)
-//
-// A fragment is <dir>/<name>.md: optional blank lines, a heading line the
-// section regexp matches, anything after it, a final newline. The order is
-// natural by the name's leading number, then by the whole name; it needs no
-// git, so a release snapshot without history assembles the same bytes.
 package docfrag
 
 import (
@@ -28,24 +19,21 @@ import (
 	"strings"
 )
 
-// ConfPath is the declaration, relative to the repository root.
 const ConfPath = ".polyforge/fragments.conf"
 
-// Doc is one fragmented file and its fragment directory, both relative to
-// the repository root, slash-separated.
+// Doc's paths are relative to the repository root, slash-separated.
 type Doc struct {
 	Path string
 	Dir  string
 }
 
-// Conf is the repository's declaration; a missing file declares nothing.
+// Conf: a missing file declares nothing.
 type Conf struct {
 	Docs    []Doc
 	Section *regexp.Regexp
 	Key     *regexp.Regexp
 }
 
-// LoadConf reads root's declaration.
 func LoadConf(root string) (Conf, error) {
 	var c Conf
 	raw, err := os.ReadFile(filepath.Join(root, ConfPath))
@@ -117,8 +105,8 @@ func relPath(p string) (string, error) {
 	return c, nil
 }
 
-// Less orders fragment names: by their leading number when both have one
-// (a name with none comes after), then by the whole name.
+// Less needs no git history, so a release snapshot assembles the same order: by the
+// leading number (a name without one comes after), then by the whole name.
 func Less(a, b string) bool {
 	na, nb := leadingDigits(a), leadingDigits(b)
 	switch {
@@ -146,7 +134,6 @@ func leadingDigits(s string) string {
 	return s[:i]
 }
 
-// doc answers the declaration of rel, if any.
 func (c Conf) doc(rel string) (Doc, bool) {
 	for _, d := range c.Docs {
 		if d.Path == rel {
@@ -156,9 +143,8 @@ func (c Conf) doc(rel string) (Doc, bool) {
 	return Doc{}, false
 }
 
-// Fragments lists d's fragments, repository-relative, in assembly order;
-// anything else in the directory is refused rather than skipped, so a
-// misnamed fragment cannot silently drop out of a release.
+// Fragments is in assembly order. Anything else in the directory is refused rather
+// than skipped, so a misnamed fragment cannot silently drop out of a release.
 func Fragments(root string, c Conf, d Doc) ([]string, error) {
 	ents, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(d.Dir)))
 	if os.IsNotExist(err) {
@@ -189,7 +175,6 @@ func Fragments(root string, c Conf, d Doc) ([]string, error) {
 	return out, nil
 }
 
-// CheckFragment answers why b is not a fragment's shape, or nil.
 func (c Conf) CheckFragment(b []byte) error {
 	if len(b) == 0 || b[len(b)-1] != '\n' {
 		return fmt.Errorf("a fragment is non-empty and ends with a newline")
@@ -206,8 +191,7 @@ func (c Conf) CheckFragment(b []byte) error {
 	return fmt.Errorf("a fragment holds a section, not only blank lines")
 }
 
-// Compose answers rel as a release would assemble it: the file, then its
-// fragments. A file the declaration does not name is answered as it is.
+// Compose answers rel as a release would assemble it; an undeclared file is answered as it is.
 func Compose(root, rel string) ([]byte, error) {
 	c, err := LoadConf(root)
 	if err != nil {
@@ -236,9 +220,8 @@ func Compose(root, rel string) ([]byte, error) {
 	return out, nil
 }
 
-// Assemble writes every declared file's composition in place and deletes
-// the fragments it took; it answers the files it changed. Running it again
-// changes nothing.
+// Assemble writes every declared file's composition in place, deletes the fragments
+// it took and answers the files it changed.
 func Assemble(root string, c Conf) ([]string, error) {
 	var done []string
 	for _, d := range c.Docs {
@@ -267,10 +250,9 @@ func Assemble(root string, c Conf) ([]string, error) {
 	return done, nil
 }
 
-// Adopt moves the sections appended to d past its released bytes into
-// fragments, one per work item the key names (after that item's fragment
-// when it exists), and cuts d back to the released bytes. It answers the
-// fragments it wrote; on a refusal nothing is written.
+// Adopt moves the sections appended to d past its released bytes into fragments, one
+// per work item the key names (after that item's fragment when it exists), and cuts
+// d back. On a refusal nothing is written.
 func Adopt(root string, c Conf, d Doc, released []byte) ([]string, error) {
 	if c.Key == nil {
 		return nil, fmt.Errorf("%s declares no key=: adopt cannot name a fragment", ConfPath)
@@ -328,8 +310,8 @@ func Adopt(root string, c Conf, d Doc, released []byte) ([]string, error) {
 
 type section struct{ heading, text string }
 
-// split cuts text before each heading's run of preceding blank lines; text
-// before the first heading may only be blank.
+// split keeps the blank lines before a heading with its section; text before the
+// first heading may only be blank.
 func (c Conf) split(text string) ([]section, error) {
 	if text == "" {
 		return nil, nil
@@ -366,10 +348,8 @@ func (c Conf) split(text string) ([]section, error) {
 	return out, nil
 }
 
-// ReleasedHead answers why the file's head head cannot stand beside waiting
-// fragments: while any wait, the head is exactly the released bytes, so a
-// section appended to the file directly is caught. Once a release assembled
-// them there are none and the grown head passes.
+// ReleasedHead: while fragments wait, the head is exactly the released bytes, so a
+// section appended to the file directly is caught.
 func ReleasedHead(head, released []byte, frags []string) error {
 	if len(frags) == 0 || bytes.Equal(head, released) {
 		return nil
@@ -377,8 +357,7 @@ func ReleasedHead(head, released []byte, frags []string) error {
 	return fmt.Errorf("the file has bytes past its latest release while %d fragment(s) wait: a section was appended to it directly; run `go run ./tools/fragments adopt` to move it into a fragment", len(frags))
 }
 
-// LatestTag answers the latest release tag of tags in the release order
-// (packages/contract/src/release-order.mjs; "" when none is one).
+// LatestTag must order tags as packages/contract/src/release-order.mjs does.
 func LatestTag(tags []string) string {
 	best, bestKey := "", releaseKey{}
 	for _, t := range tags {
@@ -389,8 +368,7 @@ func LatestTag(tags []string) string {
 	return best
 }
 
-// LatestRelease answers the latest release tag in HEAD's history and rel's
-// bytes in it; a checkout without such a tag is an error, never a guess.
+// LatestRelease fails in a checkout without a release tag; it never guesses.
 func LatestRelease(root, rel string) (string, []byte, error) {
 	out, err := git(root, "tag", "--merged", "HEAD")
 	if err != nil {
@@ -417,7 +395,6 @@ func git(root string, args ...string) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// writeFile replaces p through a rename, keeping its mode (0644 when new).
 func writeFile(p string, b []byte) error {
 	mode := os.FileMode(0o644)
 	if st, err := os.Stat(p); err == nil {

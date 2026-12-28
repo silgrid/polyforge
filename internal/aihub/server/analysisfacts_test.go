@@ -2,11 +2,6 @@ package server
 
 // carries: internal/aihub/server/analysisfacts.go, internal/aihub/core/analysisfacts.go
 
-// analysisfacts_test.go: PUT /work-items/{id}/analysis-facts over HTTP —
-// a signed machine route only; the machine holding the ticket's analysis
-// lease writes, another machine is refused; the attrs route refuses the two
-// keys; the ready queue's items view carries them.
-
 import (
 	"encoding/json"
 	"fmt"
@@ -30,11 +25,9 @@ func TestAnalysisFactsRouteOverHTTP(t *testing.T) {
 		return map[string]any{"components": []string{"app:ui", "app:core"}, "foundational": true, "nonce": fmt.Sprint(n)}
 	}
 
-	// a member key alone is no machine
 	if code, raw := e.do(t, "PUT", path, e.key, body(), nil); code != http.StatusUnauthorized {
 		t.Fatalf("unsigned: %d %s, want 401", code, raw)
 	}
-	// no round yet
 	code, raw := e.doSigned(t, "PUT", path, e.key, "m-a", privA, 0, body())
 	if errCode, extra := leaseErrExtra(t, raw); code != http.StatusConflict || errCode != api.ErrCoreConflict || extra["reason"] != "ANALYSIS_LEASE_NOT_HELD" {
 		t.Fatalf("without the round: %d %s", code, raw)
@@ -43,18 +36,15 @@ func TestAnalysisFactsRouteOverHTTP(t *testing.T) {
 		map[string]any{"request_id": "facts_a", "work_item": wi}); code != http.StatusOK || g.Status != "granted" {
 		t.Fatalf("acquire: %d %s", code, raw)
 	}
-	// another machine of the same operator
 	code, raw = e.doSigned(t, "PUT", path, e.key, "m-b", privB, 0, body())
 	if _, extra := leaseErrExtra(t, raw); code != http.StatusConflict || extra["reason"] != "ANALYSIS_LEASE_NOT_HELD" {
 		t.Fatalf("not the holder: %d %s", code, raw)
 	}
-	// an unknown field is refused
 	code, raw = e.doSigned(t, "PUT", path, e.key, "m-a", privA, 0,
 		map[string]any{"components": []string{}, "foundational": false, "extra": 1})
 	if code != http.StatusBadRequest {
 		t.Fatalf("unknown field: %d %s, want 400", code, raw)
 	}
-	// the holder
 	code, raw = e.doSigned(t, "PUT", path, e.key, "m-a", privA, 0, body())
 	if code != http.StatusOK {
 		t.Fatalf("the holder: %d %s", code, raw)
@@ -69,7 +59,6 @@ func TestAnalysisFactsRouteOverHTTP(t *testing.T) {
 		t.Fatalf("answered attrs: %v", wiv.Attrs)
 	}
 
-	// the generic attrs route refuses either key, whoever signs
 	for _, key := range []string{"components", "foundational"} {
 		code, raw = e.doSigned(t, "PATCH", "/api/v1/work-items/"+wi+"/attrs", e.key, "m-a", privA, 0,
 			map[string]any{"key": key, "value": nil})
@@ -78,7 +67,6 @@ func TestAnalysisFactsRouteOverHTTP(t *testing.T) {
 		}
 	}
 
-	// the items view carries both
 	var q struct {
 		View  string `json:"view"`
 		Items []struct {

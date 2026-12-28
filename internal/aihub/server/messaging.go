@@ -1,18 +1,9 @@
 package server
 
-// messaging.go: the user-to-user messaging HTTP face.
-// All routes are Bearer-authenticated; read access is conversation member
-// (a global admin also reads a direct conversation it is not in, never
-// such a group), write access (send, ack, leave) member only, and adding
-// members to a group, removing them or deleting it its creator only. An
-// image is read by whoever reads its message and deleted by its sender only.
-// The strict decoders refuse unknown fields, so a message's only addresses
-// are a human user (`to`) and a conversation the sender belongs to
-// (`conversation_id`) — no WI/machine/broadcast/bulk address exists.
-// Reachability (AGENTS.md): every route here is a Bearer route — a
-// workflow step or task agent holds no aihub key, the daemon's data-plane
-// proxy refuses agent callers (DAEMON-403) and the CLI's step guard
-// refuses `pf msg` before any wire call, so none is step-reachable.
+// A conversation is read by its members; a global admin also reads a direct one it is
+// not in, never a group. Only members write, only a group's creator adds or removes
+// members or deletes it, and only its sender deletes an image. The strict decoders
+// refuse unknown fields, so no work item, machine or broadcast address exists.
 
 import (
 	"encoding/json"
@@ -24,8 +15,8 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// sendBodyMax bounds the send's body alone: its images' bytes
-// (api.MessageImagesMaxBytes) take a third more as base64.
+// sendBodyMax bounds the send's body alone: its images' bytes take a third more as
+// base64.
 const sendBodyMax = 8 << 20
 
 func decodeBodyStrict(r *http.Request, v any) error { return decodeBodyWithin(r, 1<<20, v) }
@@ -79,7 +70,6 @@ func (s *Server) hGetMessage(w http.ResponseWriter, r *http.Request, idn *identi
 	return reply(w, http.StatusOK, msg)
 }
 
-// hGetMessageImage answers one image's bytes.
 func (s *Server) hGetMessageImage(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	img, data, err := s.Admin.ReadImage(idn.UserID, r.PathValue("id"), r.PathValue("image"), idn.Role == "admin")
 	if err != nil {
@@ -91,7 +81,6 @@ func (s *Server) hGetMessageImage(w http.ResponseWriter, r *http.Request, idn *i
 	return nil
 }
 
-// hDeleteMessageImage deletes one image of the caller's own message.
 func (s *Server) hDeleteMessageImage(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	if err := s.Admin.DeleteImage(idn.UserID, r.PathValue("id"), r.PathValue("image"), idn.Role == "admin"); err != nil {
 		return err
@@ -110,8 +99,6 @@ func (s *Server) hAckMessage(w http.ResponseWriter, r *http.Request, idn *identi
 	return reply(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-// hCreateGroup creates one named group: the caller (its creator) plus the
-// body's members; it answers the conversation row.
 func (s *Server) hCreateGroup(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	var req api.CreateGroup
 	if err := decodeBodyStrict(r, &req); err != nil {
@@ -124,8 +111,6 @@ func (s *Server) hCreateGroup(w http.ResponseWriter, r *http.Request, idn *ident
 	return reply(w, http.StatusOK, conv)
 }
 
-// hGetConversation answers one conversation row (a member; an admin also
-// a direct one).
 func (s *Server) hGetConversation(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	conv, err := s.Admin.Conversation(idn.UserID, r.PathValue("id"), idn.Role == "admin")
 	if err != nil {
@@ -134,8 +119,6 @@ func (s *Server) hGetConversation(w http.ResponseWriter, r *http.Request, idn *i
 	return reply(w, http.StatusOK, conv)
 }
 
-// hAddGroupMembers adds the body's members to a group (its creator only)
-// and answers the conversation row.
 func (s *Server) hAddGroupMembers(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	var req api.AddMembers
 	if err := decodeBodyStrict(r, &req); err != nil {
@@ -148,8 +131,6 @@ func (s *Server) hAddGroupMembers(w http.ResponseWriter, r *http.Request, idn *i
 	return reply(w, http.StatusOK, conv)
 }
 
-// hRemoveGroupMember takes the path's user out of a group (its creator
-// only).
 func (s *Server) hRemoveGroupMember(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	if err := s.Admin.RemoveGroupMember(idn.UserID, r.PathValue("id"), r.PathValue("user")); err != nil {
 		return err
@@ -157,8 +138,6 @@ func (s *Server) hRemoveGroupMember(w http.ResponseWriter, r *http.Request, idn 
 	return reply(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-// hLeaveGroup removes the caller from a group; the caller's Bearer
-// credential decides the member row, no body names a user.
 func (s *Server) hLeaveGroup(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	if err := s.Admin.LeaveGroup(idn.UserID, r.PathValue("id")); err != nil {
 		return err
@@ -166,8 +145,6 @@ func (s *Server) hLeaveGroup(w http.ResponseWriter, r *http.Request, idn *identi
 	return reply(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-// hDeleteGroup deletes one group with its messages and member rows; the
-// caller's Bearer credential must be the group's creator.
 func (s *Server) hDeleteGroup(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	if err := s.Admin.DeleteGroup(idn.UserID, r.PathValue("id")); err != nil {
 		return err

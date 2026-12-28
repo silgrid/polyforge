@@ -1,11 +1,5 @@
 package server
 
-// w30_project_status_route_test.go — the project deactivation doors
-// over real HTTP (POST /api/v1/projects/{id}/deactivate and /restore):
-// the role matrix (global admin and the project's
-// maintainer may; a writer, a viewer, a non-member and a key scoped to
-// another project are refused; an unknown project answers CORE-404).
-
 import (
 	"net/http"
 	"strings"
@@ -14,17 +8,12 @@ import (
 	"github.com/silgrid/polyforge/internal/aihub/core"
 )
 
-// w30RouteUser is one principal of the matrix: a user, its project
-// role ("" = not a member) and its api key.
 type w30RouteUser struct {
 	id   string
 	role string
 	key  string
 }
 
-// w30RouteEnv assembles the matrix fixture: project w30 (empty), the
-// admin key, a maintainer, a writer, a viewer, a non-member, and a
-// maintainer key scoped to the OTHER project (the scope leak).
 func w30RouteEnv(t *testing.T) (*srvEnv, map[string]w30RouteUser) {
 	t.Helper()
 	e := newSrvEnv(t)
@@ -55,8 +44,7 @@ func w30RouteEnv(t *testing.T) (*srvEnv, map[string]w30RouteUser) {
 		}
 		users[name] = w30RouteUser{id: u.ID, role: role, key: issued.Plain}
 	}
-	// The scoped leak: a second maintainer key that may only reach
-	// "elsewhere".
+	// The same maintainer, through a key that only reaches "elsewhere".
 	scoped, err := e.admin.CreateAPIKey(users["w30-maintainer"].id, "scoped", elsewhereID)
 	if err != nil {
 		t.Fatalf("scoped key: %v", err)
@@ -65,7 +53,6 @@ func w30RouteEnv(t *testing.T) (*srvEnv, map[string]w30RouteUser) {
 	return e, users
 }
 
-// w30RouteProjectID answers a project's id through the admin read.
 func w30RouteProjectID(t *testing.T, e *srvEnv, name string) string {
 	t.Helper()
 	p, err := e.admin.GetProject(name)
@@ -75,12 +62,6 @@ func w30RouteProjectID(t *testing.T, e *srvEnv, name string) string {
 	return p.ID
 }
 
-// TestProjectDeactivateRouteAuthz: AC4 — the global admin and the
-// project's maintainer may deactivate and restore; a project writer, a
-// viewer, a non-member and a key scoped to another project are refused
-// AUTH-403; an unknown project answers CORE-404 from both doors. Every
-// case starts from the door's own entry state (the admin key resets
-// it), so one principal's success cannot answer for the next.
 func TestProjectDeactivateRouteAuthz(t *testing.T) {
 	e, users := w30RouteEnv(t)
 	type want struct {
@@ -100,8 +81,8 @@ func TestProjectDeactivateRouteAuthz(t *testing.T) {
 			if w.who != "admin" {
 				key = users[w.who].key
 			}
-			// Reset to the door's entry state: deactivate ignores a typed
-			// conflict, so the admin key converges both directions.
+			// Reset to the door's entry state, so one caller's success cannot answer for
+			// the next.
 			if door == "deactivate" {
 				e.do(t, "POST", "/api/v1/projects/w30/deactivate", e.key, nil, nil)
 				e.do(t, "POST", "/api/v1/projects/w30/restore", e.key, nil, nil)
@@ -116,7 +97,6 @@ func TestProjectDeactivateRouteAuthz(t *testing.T) {
 				t.Fatalf("%s by %s: refusal %s does not name the required role", door, w.who, body)
 			}
 		}
-		// Unknown project: CORE-404 for the admin key too.
 		code, body := e.do(t, "POST", "/api/v1/projects/prj_nope/"+door, e.key, nil, nil)
 		if code != http.StatusNotFound {
 			t.Fatalf("%s unknown project: %d %s, want 404", door, code, body)

@@ -1,12 +1,7 @@
 package test
 
-// helpers_test.go: the contract package's own copies of the three
-// readers its suites share with the acceptance package's staying files
-// (a directory of _test.go files exports nothing, so each package keeps
-// its own copy; the names and behaviour mirror test/v1_harness_test.go,
-// the former test/w68_build_step_rules_contract_test.go — whose only
-// content was this reader and which dissolved into this file — and
-// test/w246_skill_execution_intent_guard_test.go, whose users moved).
+// A directory of _test.go files exports nothing, so this package keeps its own copies of
+// readers test/ also has.
 
 import (
 	"os"
@@ -15,8 +10,6 @@ import (
 	"testing"
 )
 
-// v1Root is the module root (the tests run with cwd = the contract
-// package, two levels below it).
 func v1Root(t *testing.T) string {
 	t.Helper()
 	root, err := filepath.Abs(filepath.Join("..", ".."))
@@ -29,8 +22,8 @@ func v1Root(t *testing.T) string {
 	return root
 }
 
-// w68Flat reads a repo file and collapses every whitespace run to one
-// space, so line wrapping cannot make the text assertions brittle.
+// w68Flat collapses every whitespace run, so line wrapping cannot break the text
+// assertions.
 func w68Flat(t *testing.T, rel string) string {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(v1Root(t), filepath.FromSlash(rel)))
@@ -40,7 +33,6 @@ func w68Flat(t *testing.T, rel string) string {
 	return strings.Join(strings.Fields(string(b)), " ")
 }
 
-// w68Raw reads one repo-relative file whole (no flattening).
 func w68Raw(t *testing.T, rel string) string {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(v1Root(t), filepath.FromSlash(rel)))

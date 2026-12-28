@@ -1,12 +1,10 @@
 package server
 
-// followups.go: the follow-up ledger's HTTP face (core/followups.go).
-// Who may do what: a workflow step reports through the machine face of the
-// machine holding its work item's session; a member reports for a work
-// item it may decide on (its reporter, a project maintainer, an admin);
-// any reader lists; a project writer claims (a claim only ties the item to
-// work); a dismissal is a decision — a reporter of one of the item's
-// sources, a project maintainer or an admin. Reachability: see routes().
+// A step reports through the machine that holds its work item's session; a member
+// reports for a work item it may decide on (its reporter, a project maintainer, an
+// admin); any reader lists; a project writer claims, as a claim only ties the item to
+// work; a dismissal is a decision: a reporter of one of the item's sources, a project
+// maintainer or an admin.
 
 import (
 	"net/http"
@@ -109,8 +107,7 @@ func (s *Server) hListFollowups(w http.ResponseWriter, r *http.Request, idn *ide
 	return reply(w, http.StatusOK, out)
 }
 
-// followupGate resolves an item's project for a decision on it, hiding an
-// item of a project the caller cannot read.
+// followupGate hides an item of a project the caller cannot read.
 func (s *Server) followupGate(idn *identity, id string) (projectID string, reporters []string, err error) {
 	projectID, reporters, err = s.Followups.FollowupScope(id)
 	if err != nil {

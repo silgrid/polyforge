@@ -6,12 +6,8 @@ import (
 	"testing"
 )
 
-// TestAihubVersionFlag pins the --version flag on the server's only real
-// entry surface: the built cmd/aihub executable (cmd/aihub/main.go → Main;
-// on a host `pf aihub --version` hands the flag to it). The output is the
-// build-injected version string (ldflags -X, the git tag at build) and one
-// newline, byte for byte: deploy.sh, the rollback checks and the release
-// kit's pf step (tools/release/lib/steps/pf.sh) read it.
+// The output is the version and one newline, byte for byte: deploy.sh, the rollback
+// checks and the release kit's pf step (tools/release/lib/steps/pf.sh) read it.
 func TestAihubVersionFlag(t *testing.T) {
 	if testing.Short() {
 		t.Skip("build+exec integration test")

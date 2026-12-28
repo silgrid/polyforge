@@ -1,16 +1,5 @@
 package server
 
-// session_authz_test.go — the session routes behind the
-// shared work-item grant. session-verify requires read access and
-// session-attach/session-end require writer like claim — before body
-// decoding, so a non-member (even holding the correct live session
-// secret) gets the missing-work-item answer and no refusal writes
-// state. A de-membered holder stays running until a maintainer
-// force-end.
-//
-// The file is self-contained against the pre-change tree, so the
-// external oracle can run it red on the base and green on the branch.
-
 import (
 	"strings"
 	"testing"
@@ -19,7 +8,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// wibSession reads the raw session columns of a work item.
 func wibSession(t *testing.T, e *srvEnv, wiID string) (status, hash, fp, machine string) {
 	t.Helper()
 	if err := e.db.QueryRow(`SELECT status, COALESCE(session_hash,''), COALESCE(session_fingerprint,''),
@@ -30,9 +18,6 @@ func wibSession(t *testing.T, e *srvEnv, wiID string) (status, hash, fp, machine
 	return
 }
 
-// TestSessionRoutesConcealLeakedSecret: a non-member holding the
-// correct live session secret gets the missing-work-item answer on
-// verify, attach and end, and nothing changes.
 func TestSessionRoutesConcealLeakedSecret(t *testing.T) {
 	e := newSrvEnv(t)
 	id := createExecWIOverHTTP(t, e, "w74b leaked secret")
@@ -64,9 +49,6 @@ func TestSessionRoutesConcealLeakedSecret(t *testing.T) {
 	}
 }
 
-// TestSessionRoleGatesAndNormalFlows: a reader verifies but is AUTH-403
-// on attach and end with no state change; a writer member and an admin
-// keep the existing verify/attach/end behaviour.
 func TestSessionRoleGatesAndNormalFlows(t *testing.T) {
 	e := newSrvEnv(t)
 	id := createExecWIOverHTTP(t, e, "w74b role gates")
@@ -78,16 +60,12 @@ func TestSessionRoleGatesAndNormalFlows(t *testing.T) {
 	_, readerKey := memberUser(t, e, "w74b-reader", "viewer")
 	_, writerKey := memberUser(t, e, "w74b-writer", "writer")
 
-	// A reader verifies normally (the normal verify answer, no leak of
-	// anything a non-reader could not see — the reader is a member).
 	var resp api.SessionVerifyResponse
 	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/session-verify", readerKey,
 		map[string]string{"session_id": secret}, &resp); code != 200 || !resp.Matches ||
 		resp.Status != api.StatusRunning || resp.CurrentFingerprint != api.SessionFingerprint(secret) {
 		t.Fatalf("reader verify: %d %s %+v", code, raw, resp)
 	}
-	// A reader cannot attach or end: the route's AUTH-403, before any
-	// core diagnosis, with no state change.
 	for _, r := range []struct {
 		name, suffix string
 		body         any
@@ -117,8 +95,6 @@ func TestSessionRoleGatesAndNormalFlows(t *testing.T) {
 		t.Fatalf("refused reader session writes changed the WI: %d %s %+v", code, raw, wi)
 	}
 
-	// A writer member keeps the existing session flow: pause, attach back
-	// under the same secret, then end wrapped.
 	paused := createExecWIOverHTTP(t, e, "w74b writer flow")
 	psecret := strings.Repeat("28", 16)
 	if code, raw, _ := sessClaim(t, e, paused, psecret, "w74b-wf"); code != 200 {
@@ -155,8 +131,6 @@ func TestSessionRoleGatesAndNormalFlows(t *testing.T) {
 		t.Fatalf("writer end: %d %s", code, raw)
 	}
 
-	// An operator's pause (clean_pause) shows on the work item and refuses
-	// every attach.
 	paused = createExecWIOverHTTP(t, e, "w74b operator pause")
 	if code, raw, _ := sessClaim(t, e, paused, psecret, "w74b-op"); code != 200 {
 		t.Fatalf("claim: %d %s", code, raw)
@@ -174,18 +148,12 @@ func TestSessionRoleGatesAndNormalFlows(t *testing.T) {
 	refused("an attach after an operator's pause", "/session-attach", map[string]any{"session_id": psecret}, 409, api.ErrCoreConflict, "NOT_ATTACHABLE")
 	refused("a stale attach", "/session-attach", map[string]any{"session_id": stale}, 403, api.ErrCoreForbidden, "STALE_SESSION")
 
-	// A global admin outside the project is admitted by the admin role as
-	// before (verify on the first WI).
 	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/session-verify", e.key,
 		map[string]string{"session_id": secret}, &resp); code != 200 || !resp.Matches {
 		t.Fatalf("admin verify: %d %s %+v", code, raw, resp)
 	}
 }
 
-// TestDeMemberedHolderStaysRunningUntilForceEnd: a holder whose
-// membership is revoked sees a missing work item on verify and end; the
-// work item stays running with its session and events unchanged until a
-// maintainer force-ends it.
 func TestDeMemberedHolderStaysRunningUntilForceEnd(t *testing.T) {
 	e := newSrvEnv(t)
 	id := createExecWIOverHTTP(t, e, "w74b de-membered holder")
@@ -222,7 +190,6 @@ func TestDeMemberedHolderStaysRunningUntilForceEnd(t *testing.T) {
 		t.Fatalf("de-membered holder calls wrote events: %d -> %d", events, got)
 	}
 
-	// The accepted recovery: a maintainer force-end returns it to queued.
 	var view struct {
 		Status string `json:"status"`
 	}
