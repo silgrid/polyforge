@@ -30,7 +30,7 @@ export interface EngineLaunch {
   operatorAgentDir: string;
   /** --git-remote-base (test/dev; default <server>/git) */
   gitRemoteBase: string;
-  /** --launcher */
+  /** --launcher: claude, pi-web or non-interactive; not checked here. */
   launcher: string;
   /** --max-concurrent-jobs (host.max_jobs; 0 = the host's resource default) */
   maxConcurrentJobs: number;
