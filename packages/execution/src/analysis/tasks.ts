@@ -14,7 +14,7 @@ import {
   TaskRecord as Task,
   promptSummary,
   reportTail,
-} from '@polyforge/session/service';
+} from '@polyforge/session/host';
 import type { EngineResponse } from '@polyforge/contract/host';
 import { answerError, answerErrorOf, answerJSON, type RouteRequest } from '@polyforge/contract/host';
 import { forwardMemoryRead, forwardMemorySearchQuery, type StepHubContext } from '../step/index.ts';

@@ -1,7 +1,7 @@
 import { existsSync, unlinkSync } from 'node:fs';
 import { failure as refused, PfError } from '@polyforge/kernel';
 import { backgroundId, harnessFacts, matchWorkspace } from '@polyforge/contract';
-import { authorizedCwd, claudeConfigDir } from '@polyforge/settings/service';
+import { authorizedCwd, claudeConfigDir } from '@polyforge/settings/host';
 import { isHarness, maxSessionTitle, validId, validTitle, type Harness, type Session, type SessionStore } from '../store.ts';
 import { claudeTranscript } from '../adapters/claude-fork.ts';
 import type { ImageAttachment } from '../adapters/types.ts';

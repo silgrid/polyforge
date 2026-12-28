@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { sse } from '@polyforge/contract';
-import { createPiAdapter } from '@polyforge/session/service';
+import { createPiAdapter } from '@polyforge/session/host';
 import { createStation } from '../../src/station.ts';
 
 const startTime = (pid: number) => {

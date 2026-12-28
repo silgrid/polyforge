@@ -6,15 +6,15 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AihubClient, type HubAnswer, type HubExchange } from '@polyforge/hub';
-import { parseHeader, type LaneHeader as Lane } from '@polyforge/workflow';
+import { parseHeader, type LaneHeader as Lane } from '@polyforge/workflow/host';
 import { PfError } from '@polyforge/kernel';
 import { projectSettings } from '@polyforge/settings';
 import {
   Manager, TaskSlots as Slots, TaskStore as Store, type TaskRunner as Runner, type RunOutcome, type RunSpec,
   type TaskRecord as Task,
-} from '@polyforge/session/service';
+} from '@polyforge/session/host';
 import type { Claims } from '@polyforge/identity';
-import type { TaskDefaults as Defaults } from '@polyforge/session/service';
+import type { TaskDefaults as Defaults } from '@polyforge/session/host';
 import type { EngineResponse } from '@polyforge/contract/host';
 import { DEFAULT_PROFILE, type Identity } from '@polyforge/contract/host';
 import { Router } from '@polyforge/identity';

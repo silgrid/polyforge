@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { PfError } from '@polyforge/kernel';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import type { FrozenSettings } from '@polyforge/workspace';
-import { oweKey } from '@polyforge/workflow';
+import { oweKey } from '@polyforge/workflow/host';
 import { project as replay, type Guard, type Run } from '../guard/index.ts';
 import { checkKey, hasFile, isFresh, oweParts, owesOf, planFor } from './check.ts';
 import { evidence, handoffs, passed, type Evidence, type Heads } from './records.ts';

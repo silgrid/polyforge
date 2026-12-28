@@ -5,9 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createBus } from '@polyforge/events';
 import { createMailbox, butlerAddress } from '@polyforge/messaging';
-import { formatLane } from '@polyforge/workflow';
+import { formatLane } from '@polyforge/workflow/host';
 import { client, laneClient, ownerInbox, type CallRequest, type LaneFiles } from '@polyforge/contract';
-import { readConfig } from '@polyforge/settings/service';
+import { readConfig } from '@polyforge/settings/host';
 import { createStation } from '../src/station.ts';
 import { scenario } from '../src/faces/scenario.ts';
 

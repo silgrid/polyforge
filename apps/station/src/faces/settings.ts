@@ -1,9 +1,9 @@
-import type { createHarnesses } from '@polyforge/host/station';
+import type { createHarnesses } from '@polyforge/host/host';
 import { authorize } from '@polyforge/identity';
 import { isHarness, maxInstructionsRequestBytes, type Adapter, type createHarnessInstructions,
-  type createSessionDefaults, type createSubagentSettings, type Harness } from '@polyforge/session/service';
+  type createSessionDefaults, type createSubagentSettings, type Harness } from '@polyforge/session/host';
 import { maxClientStateRequestBytes, maxHarnessEnvRequestBytes, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes,
-  type createClientState, type createHarnessEnv, type createModelConnections } from '@polyforge/settings/service';
+  type createClientState, type createHarnessEnv, type createModelConnections } from '@polyforge/settings/host';
 import { HttpError, json, readJson, requestAborted } from '../http.ts';
 import type { createSettingsService } from '../settings/settings-service.ts';
 import { selectPage } from './http.ts';

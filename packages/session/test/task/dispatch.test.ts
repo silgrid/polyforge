@@ -9,7 +9,7 @@ import { chmod, mkdir, readFile, readdir, symlink, writeFile } from 'node:fs/pro
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseCandidate } from '../../src/harness/index.ts';
-import type { protocol } from '../../../contract/index.ts';
+import type { protocol } from '@polyforge/contract/host';
 import { procEnviron } from '../../src/runtime/proc/procinfo_linux.ts';
 import { daemonEnvAllowed } from '../../src/runtime/proc/env.ts';
 import { isStepEnvPfName } from '../../src/runtime/proc/stepenv.ts';

@@ -9,8 +9,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import type { Adapter, RuntimeInput } from '@polyforge/session/service';
-import { readConfig } from '@polyforge/settings/service';
+import type { Adapter, RuntimeInput } from '@polyforge/session/host';
+import { readConfig } from '@polyforge/settings/host';
 import { createStation } from '../../src/station.ts';
 import { pi, claude, presets } from './adapters.ts';
 

@@ -7,8 +7,8 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import type { Adapter } from '@polyforge/session/service';
-import { readConfig } from '@polyforge/settings/service';
+import type { Adapter } from '@polyforge/session/host';
+import { readConfig } from '@polyforge/settings/host';
 import { createStation } from '../../src/station.ts';
 import { later } from '../../../../test/fixtures/teardown.ts';
 

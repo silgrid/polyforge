@@ -5,7 +5,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createPiAdapter, sessions } from '@polyforge/session/service';
+import { createPiAdapter, sessions } from '@polyforge/session/host';
 import { later } from '../../../../test/fixtures/teardown.ts';
 import { owner } from '../../src/services.ts';
 import { claude } from './adapters.ts';

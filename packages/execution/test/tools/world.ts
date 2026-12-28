@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Guard, Slots, runTools, type ToolOptions } from '@polyforge/execution';
 import { type LaneHeader, type LanePin } from '@polyforge/contract';
-import { contentHash, formatLane, workflow } from '@polyforge/workflow';
+import { contentHash, formatLane, workflow } from '@polyforge/workflow/host';
 
 export function git(cwd: string, ...args: string[]) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();

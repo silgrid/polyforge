@@ -19,8 +19,8 @@ import { agentEvent, sse, TurnRefused, WriteRefused } from '@polyforge/contract'
 import { PageTransport } from '@polyforge/ui/kit/requests';
 import {
   allowAll, presets, sameAccess, DeliveryRefused, SessionStore, type Access, type Adapter, type RuntimeInput,
-} from '@polyforge/session/service';
-import { readConfig } from '@polyforge/settings/service';
+} from '@polyforge/session/host';
+import { readConfig } from '@polyforge/settings/host';
 import { createStation } from '../src/station.ts';
 import { maxUploadBytes } from '@polyforge/files';
 import { versionJSON } from '@polyforge/host';

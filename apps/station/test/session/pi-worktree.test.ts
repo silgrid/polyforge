@@ -7,7 +7,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { createPiAdapter } from '@polyforge/session/service';
+import { createPiAdapter } from '@polyforge/session/host';
 import { createStation } from '../../src/station.ts';
 import { later } from '../../../../test/fixtures/teardown.ts';
 import { gitIn, workstation } from './isolation-helpers.ts';

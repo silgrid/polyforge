@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { readConfig } from '@polyforge/settings/service';
+import { readConfig } from '@polyforge/settings/host';
 import { jsonApi, serve } from './http-station.ts';
 
 // A browser keeps cookies by host name, not port, so a login at an origin with an explicit port also goes under

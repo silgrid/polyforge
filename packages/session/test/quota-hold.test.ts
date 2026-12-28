@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createClaudeAdapter, createPiAdapter, sessions, type Adapter, type RuntimeInput } from '@polyforge/session/service';
+import { createClaudeAdapter, createPiAdapter, sessions, type Adapter, type RuntimeInput } from '@polyforge/session/host';
 import { markTurn } from '../src/adapters/types.ts';
 import { claudeAccounts, handClock } from '../../../test/fixtures/claude-accounts.mts';
 import { later } from '../../../test/fixtures/teardown.ts';

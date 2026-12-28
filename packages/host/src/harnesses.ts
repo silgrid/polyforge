@@ -10,7 +10,7 @@ import { agyCommandEnv, candidateHarnesses, compareVersions, harnessFacts, isCan
 import { conflictingWorkspace } from '@polyforge/workspace';
 import { object as record } from '@polyforge/contract';
 import { claudeStepEnv, type cli } from '@polyforge/contract/host';
-import { claudeConfigDir, readClaudeSettingsEnv } from '@polyforge/settings/service';
+import { claudeConfigDir, readClaudeSettingsEnv } from '@polyforge/settings/host';
 import { redactedDetail as redactedTail } from '@polyforge/kernel';
 export { redactedTail };
 import { messageOf, readCapped, runFile, StepFailure } from '@polyforge/kernel';

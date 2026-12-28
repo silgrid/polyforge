@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { steerPiSubagent } from '@polyforge/session/service';
+import { steerPiSubagent } from '@polyforge/session/host';
 import { extensionsRoot, extensionTools, piHome, pis, processEnv, real, subagentTools, textOf, toolsOf, type Reply, type Wire } from './real-pi.ts';
 
 const unknownAgent = '00000000-0000-4000-8000-000000000000';

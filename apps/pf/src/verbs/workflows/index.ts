@@ -3,7 +3,7 @@ import { statSync } from 'node:fs';
 import { LANE_FORMAT } from '@polyforge/contract';
 import { errorText } from '@polyforge/kernel';
 import type { CliContext, Verb } from '../../kernel/index.ts';
-import { authoringErrors, inspectLanes, readLaneDirectory, workflow } from '@polyforge/workflow';
+import { authoringErrors, inspectLanes, readLaneDirectory, workflow } from '@polyforge/workflow/host';
 import type { LaneHeader, LaneRead } from '@polyforge/contract';
 import { readHostFacts } from '@polyforge/execution';
 

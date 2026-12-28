@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { StepFailure } from '@polyforge/kernel';
-import { agyManagedLink, createAgyInstaller, createHarnesses, type AgyInstaller } from '@polyforge/host/station';
+import { agyManagedLink, createAgyInstaller, createHarnesses, type AgyInstaller } from '@polyforge/host/host';
 import { failures, fakeFetch, manifestFor, packageBytes, scratch } from '../../../../test/fixtures/agy-package.ts';
 import { pathWithout } from '../../../../test/ts/path.mts';
 

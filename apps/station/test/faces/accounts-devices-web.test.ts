@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { readConfig } from '@polyforge/settings/service';
+import { readConfig } from '@polyforge/settings/host';
 import { cookieOf, jsonApi, serve } from './http-station.ts';
 
 // A phone browser gets its 30-day sliding session as an HttpOnly cookie only: the page never sees a credential. Refused

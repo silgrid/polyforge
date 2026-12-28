@@ -9,7 +9,8 @@
   },
   "exports": {
     ".": "./index.ts",
-    "./model": "./src/index.ts"
+    "./host": "./index.ts",
+    "./model": "./src/model/index.ts"
   },
   "dependencies": {
     "@polyforge/contract": "0.0.0",

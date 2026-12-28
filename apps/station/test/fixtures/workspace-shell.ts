@@ -2,9 +2,9 @@ import { registeredFolders } from './workspaces.ts';
 import { lstatSync, mkdirSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
-import { SessionStore, type Adapter } from '@polyforge/session/service';
+import { SessionStore, type Adapter } from '@polyforge/session/host';
 import { contains } from '@polyforge/kernel';
-import { readConfig } from '@polyforge/settings/service';
+import { readConfig } from '@polyforge/settings/host';
 import { createStation } from '../../src/station.ts';
 
 export const fixturePassword = 'shell-fixture-password';

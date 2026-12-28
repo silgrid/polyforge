@@ -6,7 +6,7 @@ import { ERROR_CODES, type api } from '@polyforge/contract/host';
 import type { AihubClient } from '@polyforge/hub';
 import { asPfError, PfError, writeAsync } from '@polyforge/kernel';
 import type { freezeSettings } from '@polyforge/workspace';
-import { LaneError } from '@polyforge/workflow';
+import { LaneError } from '@polyforge/workflow/host';
 import { placeCapsule } from '../guard/index.ts';
 import { adoption } from './adopt.ts';
 

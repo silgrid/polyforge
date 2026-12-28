@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { AccountAction, HarnessAccounts, SignInAction } from '@polyforge/contract';
-import { accountProviders, createHarnessAccounts } from '@polyforge/session/service';
+import { accountProviders, createHarnessAccounts } from '@polyforge/session/host';
 import { later } from './teardown.ts';
 
 export type AgyRow = { event: 'run' | 'new' | 'resume' | 'prompt' | 'exit'; signIn: string; pid: number;

@@ -6,13 +6,13 @@ import { parseHostOpState } from '@polyforge/host';
 import { errorText } from '@polyforge/kernel';
 import { pfEnv } from './assemble.ts';
 import { configFile, defaultConfigPath } from '@polyforge/settings';
-import { createAntigravityAdapter, createClaudeAdapter, createPiAdapter, type Adapter, type Harness } from '@polyforge/session/service';
-import { agyManifestUrl, createAgyInstaller, createHarnesses } from '@polyforge/host/station';
-import { piVariables, type Config } from '@polyforge/settings/service';
+import { createAntigravityAdapter, createClaudeAdapter, createPiAdapter, type Adapter, type Harness } from '@polyforge/session/host';
+import { agyManifestUrl, createAgyInstaller, createHarnesses } from '@polyforge/host/host';
+import { piVariables, type Config } from '@polyforge/settings/host';
 import { assembleCalls } from './assemble.ts';
 import { createEngine, EngineRefusal, type EngineHost, type EngineLaunch, type EngineOptions } from './engine/index.ts';
 import { hostDataDir } from './engine/station.ts';
-import { customWorkflowsDir } from '@polyforge/workflow';
+import { customWorkflowsDir } from '@polyforge/workflow/host';
 import { createStation, workspaceRootsOf } from './station.ts';
 
 /** A readdress only restarts the station: it neither waits for idle nor resumes, so its record holds back no work. */

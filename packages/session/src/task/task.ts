@@ -4,7 +4,7 @@
 import { randomBytes } from 'node:crypto';
 import { elapsed } from '../record-time.ts';
 import { trimSpace } from '@polyforge/contract/host';
-import { go, protocol, type GoType } from '../../../contract/index.ts';
+import { go, protocol, type GoType } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
 
 export type State = 'running' | 'completed' | 'capped' | 'failed' | 'interrupted';

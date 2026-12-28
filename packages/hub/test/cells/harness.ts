@@ -8,7 +8,7 @@ import type { TestContext } from 'node:test';
 import { httpHub } from '../../../../test/ts/http-hub.mts';
 import { LiveState } from '../../src/config/liveconfig.ts';
 import { configFile, Plan, workspacePlan, type RuntimeConfig } from '@polyforge/settings';
-import type { api } from '../../../contract/index.ts';
+import type { api } from '@polyforge/contract/host';
 import type { Hub } from '@polyforge/contract/host';
 import {
   HubCore,

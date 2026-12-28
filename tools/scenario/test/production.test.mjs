@@ -13,7 +13,7 @@ import { select } from '../run.mjs';
 import { stationRuntime } from '../lib/runtime.mjs';
 import { startHub } from '../lib/hub.mjs';
 import { ticketClient } from '../lib/tickets.mjs';
-import { createPiAdapter } from '@polyforge/session/service';
+import { createPiAdapter } from '@polyforge/session/host';
 import { createBus } from '@polyforge/events';
 import { configFile } from '@polyforge/settings';
 import { Guard, pullRequests, runTools } from '@polyforge/execution';

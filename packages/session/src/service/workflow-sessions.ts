@@ -1,6 +1,6 @@
 import { failure as refused } from '@polyforge/kernel';
 import type { WorkflowSessionView } from '@polyforge/contract';
-import { authorizedCwd } from '@polyforge/settings/service';
+import { authorizedCwd } from '@polyforge/settings/host';
 import { agyNetworkRefusal } from '../access/antigravity.ts';
 import { isHarness, validWorkflowKey, type Harness, type Session, type SessionStore } from '../store.ts';
 import type { Principal, SessionOptions, Turns } from './turns.ts';

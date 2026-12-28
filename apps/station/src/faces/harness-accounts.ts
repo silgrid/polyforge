@@ -1,5 +1,5 @@
 import { harnessFacts, isCandidateHarness } from '@polyforge/contract';
-import { maxSignInRequestBytes, type createHarnessAccounts, type createHarnessQuota, type Harness, type Sessions } from '@polyforge/session/service';
+import { maxSignInRequestBytes, type createHarnessAccounts, type createHarnessQuota, type Harness, type Sessions } from '@polyforge/session/host';
 import { HttpError, json, readJson } from '../http.ts';
 import type { PageBindings, PageCall } from './page.ts';
 

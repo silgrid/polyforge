@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { topics } from '@polyforge/events';
-import { readConfig } from '@polyforge/settings/service';
+import { readConfig } from '@polyforge/settings/host';
 import { recordingHub } from '../../../test/ts/hub.mts';
 import { parseEngineArgs } from '../src/engine/index.ts';
 import { production } from '../src/production.ts';

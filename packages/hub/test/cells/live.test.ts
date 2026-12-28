@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { api } from '../../../contract/index.ts';
+import type { api } from '@polyforge/contract/host';
 import { heartbeatLoop, liveDrain, liveKey } from '../../src/cells/index.ts';
 import { tempDir, testHubContext } from './harness.ts';
 import { setHeartbeatEvery, waitFor } from './helpers-b.ts';

@@ -1,5 +1,5 @@
 import type { Plan } from '@polyforge/settings';
-import { laneOf } from '@polyforge/workflow';
+import { laneOf } from '@polyforge/workflow/host';
 import type { CreateWorkItemRequest } from '@polyforge/hub';
 import { CreateWorkItemRequest as CreateWorkItemRequestType } from '@polyforge/hub';
 import { candidates, type CwdCandidate } from '@polyforge/settings';

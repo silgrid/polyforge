@@ -2,7 +2,7 @@
 // covered only by an in-flight work item named by its polyforge/<project>-<seq> delivery branch; anything else warns. A
 // unit whose cover cannot be read is a skip note, never counted healthy. Never writes, never fetches.
 
-import { wistatus } from '../../../../contract/index.ts';
+import { wistatus } from '@polyforge/contract/host';
 import { join, normalize } from 'node:path';
 import { isRepoClone } from '@polyforge/workspace';
 import { asPfError, errorText } from '@polyforge/kernel';

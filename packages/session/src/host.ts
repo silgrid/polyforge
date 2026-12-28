@@ -5,7 +5,7 @@ import { allowAll, compileClaudeSession, sameAccess } from './access/index.ts';
 import type { Access } from './access/index.ts';
 import { accountNotice, DeliveryRefused, turnMark, usageReadyMark } from './adapters/types.ts';
 import type { AccessCapability, Adapter, ImageAttachment, InputSource, NextDispatchInput, Runtime } from './adapters/types.ts';
-import { authorizedCwd } from '@polyforge/settings/service';
+import { authorizedCwd } from '@polyforge/settings/host';
 import { toolImages } from './history-images.ts';
 import { object as record } from '@polyforge/contract';
 import { PfError, failure } from '@polyforge/kernel';

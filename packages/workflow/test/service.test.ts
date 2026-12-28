@@ -307,7 +307,7 @@ test('a removal cut short leaves no half lane: its name is free again and a buil
       return rm(path, options);
     };
     syncBuiltinESMExports();
-    const { workflow } = await import('@polyforge/workflow');
+    const { workflow } = await import('@polyforge/workflow/host');
     const [factory, custom, ifHash] = process.argv.slice(1);
     await workflow({ factory, custom }).lanes.remove('mine', { ifHash });`;
   const run = spawnSync(process.execPath, ['--conditions=source', '--input-type=module', '-e', code, factory, custom, hash], {
@@ -340,7 +340,7 @@ test('a first save that never finished does not hide a built-in that later takes
 test('a claim killed between its briefs and its header is not a frozen lane; the same claim again completes it', async t => {
   const { factory, root, custom, lanes } = await setup(t);
   const dest = join(root, 'claimed');
-  const code = "import { workflow } from '@polyforge/workflow'; const [factory, custom, dest] = process.argv.slice(1); await workflow({ factory, custom }).lanes.snapshot('alpha', dest);";
+  const code = "import { workflow } from '@polyforge/workflow/host'; const [factory, custom, dest] = process.argv.slice(1); await workflow({ factory, custom }).lanes.snapshot('alpha', dest);";
   const run = spawnSync(process.execPath, ['--conditions=source', '--input-type=module', '-e', code, factory, custom, dest], {
     cwd: join(import.meta.dirname, '../../..'), encoding: 'utf8', env: { ...process.env, PF_CRASH_AT: 'lane.briefs-published' },
   });

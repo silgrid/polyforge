@@ -1,5 +1,5 @@
 import { indexOf, normalizeServer } from '@polyforge/settings';
-import type { cli } from '../../../contract/index.ts';
+import type { cli } from '@polyforge/contract/host';
 import type { HubCore } from './core.ts';
 import { connectionNotice, missingCredential, pendingChange } from './drain.ts';
 import { degradedReason, heartbeatSnapshot, identityConflict } from './heartbeat.ts';

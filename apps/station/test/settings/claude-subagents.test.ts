@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import type { Catalog } from '@polyforge/contract';
-import { createSubagentSettings } from '@polyforge/session/service';
+import { createSubagentSettings } from '@polyforge/session/host';
 import { settingsStation } from './settings-station.ts';
 
 const noop = () => {};

@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { StuckError } from '@polyforge/session/service';
+import { StuckError } from '@polyforge/session/host';
 import { T, World, waitFor } from './fixtures.ts';
 
 test('each task inherits its supervision windows and reports a stuck attempt', T, async () => {

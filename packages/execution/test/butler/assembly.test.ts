@@ -7,8 +7,8 @@ import { test } from 'node:test';
 import { createBus, topics } from '@polyforge/events';
 import { pendingwrites } from '@polyforge/hub';
 import { butlerAddress, createMailbox } from '@polyforge/messaging';
-import { sessions, type Adapter } from '@polyforge/session/service';
-import { workflow, formatLane } from '@polyforge/workflow';
+import { sessions, type Adapter } from '@polyforge/session/host';
+import { workflow, formatLane } from '@polyforge/workflow/host';
 import { Guard, Slots, ticketButler, type ButlerTurn, type DecisionComment } from '../../src/index.ts';
 
 test('the scoped session gets frozen lane paths on workflow events without handbook or lane text, leaving mailbox unread untouched', async t => {

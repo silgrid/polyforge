@@ -1,4 +1,4 @@
-import type { TaskConfig as Config, Manager, TaskSlots as Slots } from '@polyforge/session/service';
+import type { TaskConfig as Config, Manager, TaskSlots as Slots } from '@polyforge/session/host';
 import type { Hub } from '@polyforge/contract/host';
 import type { AihubClient } from '@polyforge/hub';
 import type { StepHub } from '../step/index.ts';

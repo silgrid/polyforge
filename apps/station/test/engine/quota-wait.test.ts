@@ -9,7 +9,7 @@ import { test, type TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { topics } from '@polyforge/events';
 import type { Connection } from '@polyforge/execution';
-import { readConfig } from '@polyforge/settings/service';
+import { readConfig } from '@polyforge/settings/host';
 import { claudeAccounts, handClock } from '../../../../test/fixtures/claude-accounts.mts';
 import { writeProjectSettings } from '../../../../test/fixtures/project-settings.ts';
 import { later } from '../../../../test/fixtures/teardown.ts';

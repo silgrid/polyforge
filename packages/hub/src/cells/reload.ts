@@ -1,7 +1,7 @@
 import { isDeepStrictEqual as equal } from 'node:util';
 import { DefaultProfile, durationMs, Plan, resolveHost, validateOperatorAgentDir, type HostConfig, type RuntimeConfig } from '@polyforge/settings';
 import { compareNames } from './registry.ts';
-import { ERROR_CODES, type cli } from '../../../contract/index.ts';
+import { ERROR_CODES, type cli } from '@polyforge/contract/host';
 import { PfError, asPfError, durationNanos, errorText } from '@polyforge/kernel';
 import { connection, validateHub } from '../config/connection.ts';
 import type { HubCore } from './core.ts';

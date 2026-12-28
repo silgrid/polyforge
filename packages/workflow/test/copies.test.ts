@@ -201,7 +201,7 @@ test('clone copies a lane under a new identity; save validates the snapshot and 
 test('save crash seams leave a recoverable pending save and rerun deduplicates the version', async t => {
   const { factory, lanes, local, manifestPath } = await setup(t);
   const copy = await withValidNewCopy(lanes, 'crash');
-  const code = "import { workflow } from '@polyforge/workflow'; const [f, c, id] = process.argv.slice(1); await workflow({ factory: f, custom: c }).lanes.saveCopy(id);";
+  const code = "import { workflow } from '@polyforge/workflow/host'; const [f, c, id] = process.argv.slice(1); await workflow({ factory: f, custom: c }).lanes.saveCopy(id);";
   const root = join(import.meta.dirname, '../../..');
   const run = spawnSync(process.execPath, ['--conditions=source', '--input-type=module', '-e', code, factory, local, copy.id], {
     cwd: root, encoding: 'utf8', env: { ...process.env, PF_CRASH_AT: 'lane.version-appended' },
@@ -228,7 +228,7 @@ test('rename crash between the new and old published directories reruns to one l
   const edit = await lanes.openCopy({ kind: 'edit', name: 'custom' });
   const target = filesWithoutName('custom', 'renamed', ' renamed');
   await lanes.writeCopy(edit.id, { path: 'LANE.md', content: target['LANE.md']! });
-  const code = "import { workflow } from '@polyforge/workflow'; const [f, c, id] = process.argv.slice(1); await workflow({ factory: f, custom: c }).lanes.saveCopy(id);";
+  const code = "import { workflow } from '@polyforge/workflow/host'; const [f, c, id] = process.argv.slice(1); await workflow({ factory: f, custom: c }).lanes.saveCopy(id);";
   const root = join(import.meta.dirname, '../../..');
   const run = spawnSync(process.execPath, ['--conditions=source', '--input-type=module', '-e', code, factory, local, edit.id], {
     cwd: root, encoding: 'utf8', env: { ...process.env, PF_CRASH_AT: 'lane.rename-published' },

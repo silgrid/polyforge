@@ -2,8 +2,8 @@ import { agentRoundGroups } from '@polyforge/contract';
 import { PfRefusal, type AihubAgents, type api, type LocalAgent } from '@polyforge/contract/host';
 import { sessionIDOf } from '@polyforge/messaging';
 import { localAction, localFilter, localList, localSelf, localUserContext,
-  type AgentRounds, type Drafts, type LocalServices, type RoundsWanted } from '@polyforge/messaging/station';
-import type { Sessions } from '@polyforge/session/service';
+  type AgentRounds, type Drafts, type LocalServices, type RoundsWanted } from '@polyforge/messaging/host';
+import type { Sessions } from '@polyforge/session/host';
 import { cellsOf, scopePairs, type Cell, type WorkspaceScope } from '@polyforge/workspace';
 import { HttpError, json, queryKeys, readJson, requestAborted } from '../http.ts';
 import type { PageBindings, PageCall } from './page.ts';

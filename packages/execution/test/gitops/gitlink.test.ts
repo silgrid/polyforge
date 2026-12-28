@@ -7,7 +7,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { PfError } from '@polyforge/kernel';
 import { MaxBlobBytes } from '../../src/gitops/layout.ts';
-import { ERROR_CODES } from '../../../contract/index.ts';
+import { ERROR_CODES } from '@polyforge/contract/host';
 import { commitPush, isLocalGitlink } from '../../src/gitops/index.ts';
 import { refuseGitlink } from '../../src/gitops/gitops.ts';
 

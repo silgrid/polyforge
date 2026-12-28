@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { PfError } from '@polyforge/kernel';
-import { sessions, type Adapter, type RuntimeInput, type SessionOptions } from '@polyforge/session/service';
+import { sessions, type Adapter, type RuntimeInput, type SessionOptions } from '@polyforge/session/host';
 import { markTurn } from '../src/adapters/types.ts';
 import { piBackgroundTask } from '../src/pi-extensions.ts';
 import { registerSubagents } from '../src/pi-extensions/subagents/index.ts';

@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { DebugHolds, MaintenanceHold } from '@polyforge/contract';
-import type { createGitHub, createHarnesses } from '@polyforge/host/station';
-import type { createHarnessAccounts, Sessions } from '@polyforge/session/service';
+import type { createGitHub, createHarnesses } from '@polyforge/host/host';
+import type { createHarnessAccounts, Sessions } from '@polyforge/session/host';
 import type { WorkspaceShell } from './faces/files.ts';
 import type { PageCall } from './faces/page.ts';
 import { HttpError, json, readJson } from './http.ts';

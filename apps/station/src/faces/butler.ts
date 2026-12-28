@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { write } from '@polyforge/kernel';
 import { maxHandbookBytes } from '@polyforge/execution';
-import { butlerHandbookParts, isButlerHandbookPart, type workflow } from '@polyforge/workflow';
+import { butlerHandbookParts, isButlerHandbookPart, type workflow } from '@polyforge/workflow/host';
 import { owner, type StationServices } from '../services.ts';
 import { HttpError, json, readJson, type Data } from '../http.ts';
 import type { PageBindings, PageCall, PageHandler } from './page.ts';

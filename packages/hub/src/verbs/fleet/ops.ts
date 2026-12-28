@@ -2,7 +2,7 @@
 // a step: stepctx refuses them inside a workflow step or a task agent before any request, and the station's /aihub
 // proxy refuses a step or task token.
 
-import { api, decode } from '../../../../contract/index.ts';
+import { api, decode } from '@polyforge/contract/host';
 import { diagnosticString } from '@polyforge/kernel';
 import type { AihubClient } from '../../aihub/index.ts';
 

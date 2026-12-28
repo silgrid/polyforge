@@ -5,7 +5,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { errorText, spawnGrouped } from '@polyforge/kernel';
-import { CapabilitiesFile, parseCapabilities, type Capability } from '../../../contract/index.ts';
+import { CapabilitiesFile, parseCapabilities, type Capability } from '@polyforge/contract/host';
 
 /** What a check inherits from the station: no AIHub key, no step or task token. */
 export const CheckEnvAllowlist: readonly string[] = ['PATH', 'HOME', 'LANG', 'LC_ALL', 'TMPDIR', 'USER', 'TZ'];

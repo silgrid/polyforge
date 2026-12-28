@@ -6,13 +6,13 @@ import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import { candidatePicks } from '@polyforge/contract';
 import { butlerAddress } from '@polyforge/messaging';
-import { readConfig } from '@polyforge/settings/service';
+import { readConfig } from '@polyforge/settings/host';
 import { parseEngineArgs } from '../../src/engine/index.ts';
 import { production } from '../../src/production.ts';
 import { butlerPages } from '../../src/faces/butler.ts';
 import { executionPages } from '../../src/faces/execution.ts';
 import { signedIn } from './accounts-page.ts';
-import { workflow } from '@polyforge/workflow';
+import { workflow } from '@polyforge/workflow/host';
 import { recordingHub } from '../../../../test/ts/hub.mts';
 
 test('candidatePicks reads a chain candidate as session picks', () => {
