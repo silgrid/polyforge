@@ -432,7 +432,7 @@ Opt-in tests (skipped with a clear message unless their variable is set):
 write `/usr/local/bin/pf` (disposable hosts only).
 
 Minimal external dependencies: pure-Go SQLite (modernc.org/sqlite),
-yaml.v3, jsonschema, klauspost/compress, x/sys.
+yaml.v3, jsonschema, klauspost/compress, coder/websocket, x/sys.
 
 ## Contributing and change coverage
 

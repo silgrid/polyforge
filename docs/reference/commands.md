@@ -396,8 +396,8 @@ database by `VACUUM INTO` — a consistent copy that carries a killed
 server's committed WAL frames — whose `integrity_check` must answer `ok`
 (else `aihub-integrity-failed`, no snapshot left), the bare repos'
 immutable git objects (loose objects and `pack-*.pack/.idx/.rev/.bitmap/.mtimes`)
-and the chat images (`chat-images/`) as hard links, every other file of `D` but the lock and the live
-database files as a copy. `S/manifest.json` records the database's size,
+and the chat images (`chat-images/`) as hard links, every other file of `D` but the lock, the live
+database files and `slack.json` as a copy. `S/manifest.json` records the database's size,
 sha256 and integrity, every table's row count, the store's schema set
 and the pf version; the tree is built under `S.partial`, fsynced and
 renamed to `S`.
@@ -425,6 +425,11 @@ then finds the restored `D` locked). An opener that finds `D` gone with
 `D.restore` present — a restore killed between the renames — is refused
 `aihub-restore-interrupted` and creates nothing at `D` (it never starts on
 a new empty store there); the same `pf aihub restore` command finishes it.
+
+`slack.json` holds the two Slack Tokens and stays out of every snapshot. After
+a restore, also the one a failed upgrade does by itself, Slack shows as not
+connected: an admin fills in the Tokens again, and everybody's binding is
+still there ([connect a team's Slack](../install.md#connect-a-teams-slack)).
 
 ## `pf aihub check` — the quick integrity check
 
