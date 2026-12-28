@@ -34,8 +34,8 @@ async function fixture(t: { after(fn: () => unknown): void }) {
   await Promise.all([mkdir(state), mkdir(cwd)]);
   const station = settingsStation(cwd, join(root, 'config'));
   let catalogReads = 0;
-  const create = (options: { dataRoot?: string | null; pf?: Pf; models?: Catalog | null } = {}) => createSubagentSettings({
-    state, file: options.pf ? undefined : configFile(station.pf.configPath), dataRoot: options.dataRoot === null ? undefined : options.dataRoot ?? dataRoot,
+  const create = (options: { pf?: Pf; models?: Catalog | null } = {}) => createSubagentSettings({
+    state, file: options.pf ? undefined : configFile(station.pf.configPath), dataRoot,
     catalog: async () => { catalogReads++; return options.models === undefined ? catalog : options.models; },
   });
   const tiers = async (value: Record<string, string[]>) => station.state({ limit: 2, tiers: value });
@@ -122,12 +122,8 @@ test('the host default chain resolves to its first Pi model the catalog lists; a
   assert.deepEqual((await published()).subagents, { enabled: true, limit: 20, model: null });
 });
 
-test('without a data root (an outdated app or image) nothing is published and changes are refused; a failed publish fails the save', async t => {
+test('a failed publish fails the save', async t => {
   const { create, dataRoot, saved, state } = await fixture(t);
-  const offHome = create({ dataRoot: null });
-  assert.match((await offHome.read(noop)).issue ?? '', /当前主机版本不支持修改子代理设置/);
-  await assert.rejects(offHome.write({ harness: 'pi', field: 'limit', value: '3' }, noop), { httpStatus: 409 });
-  await assert.rejects(readdir(dataRoot), { code: 'ENOENT' });
   await mkdir(join(dataRoot, 'settings.json'), { recursive: true });
   await assert.rejects(create().write({ harness: 'pi', field: 'limit', value: '3' }, noop), { httpStatus: 503 });
   await assert.rejects(saved(), { code: 'ENOENT' });

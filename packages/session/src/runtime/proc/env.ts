@@ -1,5 +1,3 @@
-import { agyCommandEnv as agyCommandEnvFrom, agyManagedEnv, withAgyEnv } from '@polyforge/contract';
-
 // What a step or task process inherits from the station's own environment (stepenv.ts stepEnv). Never add a credential:
 // step harnesses take theirs from their own files (claude: the operator's ~/.claude; pi: the step agent dir's auth.json),
 // and aihub's key stays inside the station. The owner's Pi variables (设置 › Harness › 环境变量) are not inherited but
@@ -45,14 +43,3 @@ export function daemonEnvAllowed(name: string): boolean {
 }
 
 const allowedNames: ReadonlySet<string> = new Set(daemonEnvNames);
-
-export { agyManagedEnv, withAgyEnv };
-
-/**
- * For an agy command the station starts itself (login, status, logout, version probe, model catalog): the station's shared
- * HOME, without its passwords.
- */
-export function agyCommandEnv(base: NodeJS.ProcessEnv = process.env,
-  additions: Readonly<Record<string, string>> = {}): Record<string, string> {
-  return agyCommandEnvFrom(base, additions);
-}

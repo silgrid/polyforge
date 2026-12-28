@@ -1,9 +1,8 @@
 // Antigravity's quota: `agy usage --json`, which starts no conversation and spends none of it. Its JSON is undocumented,
 // so an answer of another shape is a failed query.
-import { object } from '@polyforge/contract';
+import { agyCommandEnv, object } from '@polyforge/contract';
 import type { QuotaMeter } from '@polyforge/contract';
 import { agyAccountArgs } from '../../agy-account.ts';
-import { agyCommandEnv } from '../../runtime/proc/env.ts';
 import { quotaAnswer, windowReading } from './command.ts';
 import type { QuotaSource } from './index.ts';
 
@@ -29,5 +28,5 @@ export function antigravityMeters(stdout: string): QuotaMeter[] {
 export const antigravityQuota = (select: () => string | undefined): QuotaSource => ({
   interval: 60,
   read: async ({ id }, { signal }) =>
-    antigravityMeters(await quotaAnswer(select(), [...agyAccountArgs(id), 'usage', '--json'], { env: agyCommandEnv(), signal })),
+    antigravityMeters(await quotaAnswer(select(), [...agyAccountArgs(id), 'usage', '--json'], { env: agyCommandEnv(process.env), signal })),
 });

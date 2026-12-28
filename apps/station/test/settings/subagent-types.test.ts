@@ -116,10 +116,3 @@ test('validation errors come back per field; invalid files on disk are listed wi
   assert.equal(listed[0].file, join(dataRoot, 'agents', 'broken.md'));
   assert.deepEqual(listed[0].fields.description, 'd');
 });
-
-test('without a data root (an outdated app or image) types cannot be written', async t => {
-  const { state } = await fixture(t);
-  const service = createSubagentSettings({ state, catalog: async () => null });
-  assert.equal((await refusal(service.writeType({ action: 'save', type: reviewer }, noop))).status, 409);
-  assert.deepEqual((await service.read(noop)).types.items, []);
-});

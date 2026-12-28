@@ -266,14 +266,14 @@ test('TestW51TrackerRecordsCompletedCallLatencies', { timeout: 5_000 }, () => {
     c.advance(6 * SEC);
     tr.turnEnded(false, '');
   }
-  assert.deepEqual(tr.snapshot(c.now).modelCallLatenciesMs, [6 * SEC, 6 * SEC, 6 * SEC]);
+  assert.deepEqual(tr.snapshot().modelCallLatenciesMs, [6 * SEC, 6 * SEC, 6 * SEC]);
   tr.waitingModel(); // the call in progress is recorded nowhere
   c.advance(2 * MIN);
-  assert.equal(tr.snapshot(c.now).modelCallLatenciesMs.length, 3);
+  assert.equal(tr.snapshot().modelCallLatenciesMs.length, 3);
   c.advance(MIN);
   tr.turnEnded(false, '');
   tr.observeTick(c.add(-MIN), 3 * MIN); // cutoff in the past, shift the unwatched span
-  const l = tr.snapshot(c.now).modelCallLatenciesMs;
+  const l = tr.snapshot().modelCallLatenciesMs;
   assert.equal(l.length, 4);
   assert.equal(l[3], 0, 'the gap-forgiven call loses the 3m gap');
 });

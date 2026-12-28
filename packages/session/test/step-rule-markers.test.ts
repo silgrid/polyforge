@@ -6,7 +6,8 @@ import test, { type TestContext } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createClaudeAdapter, createPiAdapter, sessions } from '@polyforge/session/service';
 import { claudeDispatch } from '../src/driver.ts';
-import { SUBAGENT_ENTRY_TYPE, SUBAGENT_ENV } from '../src/pi-extensions/subagents/runtime.ts';
+import { SUBAGENT_ENV } from '../src/pi-extensions/policy/policy.ts';
+import { SUBAGENT_ENTRY_TYPE } from '../src/pi-extensions/subagents/runtime.ts';
 import { registerSubagents } from '../src/pi-extensions/subagents/index.ts';
 import { fakePi } from '../src/pi-extensions/test/helpers.ts';
 

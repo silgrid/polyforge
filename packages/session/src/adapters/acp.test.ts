@@ -368,6 +368,17 @@ test('rich updates translate into segments, tool events, commands, mode, model a
   assert.equal(await live.exit, undefined);
 });
 
+test('a permission nobody answers is cancelled and its dialog closes at the deadline', opts, async t => {
+  const h = await environment(t);
+  const live = await h.launch();
+  const timers = t.mock.method(globalThis, 'setTimeout');
+  await live.runtime.prompt('permission');
+  const dialog = await waitEvent(live.events, event => event.type === 'extension_ui_request', 'permission dialog');
+  timers.mock.calls.find(call => call.arguments[1] === 30 * 60_000)!.arguments[0]();
+  await waitIdle(live.runtime);
+  assert.ok(live.events.some(event => event.type === 'extension_ui_closed' && event.id === dialog.id));
+});
+
 test('permission requests answer with protocol outcomes and cancellation clears pending approvals', opts, async t => {
   const h = await environment(t);
   const live = await h.launch();

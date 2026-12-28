@@ -19,11 +19,11 @@
   - 「全部放行」（或没有授权点）：内置工具 `read,bash,grep,find,ls,edit,write,ask_question` 加上面 7 个，argv 与 dev.30 逐字节相同，
     不加载策略扩展；Bundle 扩展加载失败时，本会话与之后的会话不带它们重来一次（自检记录）。
   - 其他软约束点：`--tools` 用编译出的内置工具（`files: read-only` 去掉 `edit`、`write`）加上面 7 个，Bundle 扩展的 `-e` 之后再加
-    `-e <pi-extensions/policy/index.ts>`，环境里放 `PF_PI_POLICY` 与 `PF_PI_POLICY_NONCE`（§12）。必须收到策略扩展的启动证明；
+    `-e <pi-extensions/policy/index.ts>`，环境里放 `PF_PI_POLICY`（§12）。
     **启动失败（包括策略或 Bundle 扩展加载失败）就是本会话失败，不退回不带扩展启动**（Bundle 扩展的失败照样记进自检，之后的会话不再带它们，但仍带策略）。
-  - 主机自己的环境里即使有 `PF_PI_POLICY`/`PF_PI_POLICY_NONCE` 也会被删掉：只有软约束点的启动才设置它们。
+  - 主机自己的环境里即使有 `PF_PI_POLICY` 也会被删掉：只有软约束点的启动才设置它们。
 - 工作项步骤的 Pi（pf 自己的 agent 目录，环境里有 `PF_STEP`）只加载 `subagents`，不加载 `bg-tasks`。
-- 终端里的 `pi` 不加载：加载点只有主机原生会话（`adapters/pi.ts` 的 `nativeArgs`）、步骤会话，以及策略下的子代理（§8、§12.5）。
+- 终端里的 `pi` 不加载：加载点只有主机原生会话（`adapters/pi.ts` 的 `nativeArgs`）、步骤会话，以及策略下的子代理（§8、§12.4）。
 - 环境变量 `POLYFORGE_SUBAGENT=1` 时 `subagents` 什么都不注册、不发握手：子 Pi 的环境带着它（§8），
   所以子代理即使在 bash 里自己跑 `pi -e …/subagents/index.ts` 也起不了子代理。主机自检与原生会话不带它。
 - 兼容：Pi 1.4.0 与 1.7.0 都实测过（`test/native.test.ts`）。扩展只用两版类型定义里都有的 API：
@@ -275,8 +275,8 @@ prompt）；10 分钟后会话仍忙则作为 follow-up 排队。每条工作只
   `POLYFORGE_SUBAGENT=1`。`--no-extensions` 与 `--tools <profile>` 保证子代理既拿不到 `Agent`、
   `steer_subagent`、`get_subagent_result`，也拿不到后台任务；`POLYFORGE_SUBAGENT` 挡住它在 bash 里自己 `pi -e` 加载本扩展。
 - 父会话在策略下（环境里有 `PF_PI_POLICY`）时，子 Pi 在 `--offline` 之后多一个 `-e <pi-extensions/policy/index.ts>`，
-  环境照样继承 `PF_PI_POLICY`/`PF_PI_POLICY_NONCE`；隔离 worktree 的子代理（§11）在 `files: workspace` 下把 `writeRoots`
-  换成它自己的 worktree cwd，`read-only` 不变（`subagents/runtime.ts` 的 `childArgs`/`childEnv`，§12.5）。没有策略时参数不变。
+  环境照样继承 `PF_PI_POLICY`；隔离 worktree 的子代理（§11）在 `files: workspace` 下把 `writeRoots`
+  换成它自己的 worktree cwd，`read-only` 不变（`subagents/runtime.ts` 的 `childArgs`/`childEnv`，§12.4）。没有策略时参数不变。
 - 子 Pi 的 stdin 是扩展经守护进程写 RPC 命令的管道。启动顺序：`set_steering_mode all` → `get_state`（取
   `sessionFile`）→ `prompt`。`agent_settled` 后队列为空就关 stdin（Pi 约 10 ms 内 exit 0）。退出码 0 但没走到
   这一步（自己退了）记为 `failed`；守护进程意外死掉时扩展关掉 stdin 并 SIGKILL 剩下的进程组。
@@ -490,26 +490,14 @@ isolation: worktree                 # 可选；Claude Code 在 git worktree 里�
 
 ### 12.1 输入与加载
 
-- `PF_PI_POLICY`：`compilePiSession(access, {cwd, readOnlyTools}).policy`（`PiPolicyConfig`）的 JSON；
-  `PF_PI_POLICY_NONCE`：本次启动的随机串。两者都不是凭据；扩展不开路由、套接字或文件，step agent 碰不到它们
+- `PF_PI_POLICY`：`compilePiSession(access, {cwd, readOnlyTools}).policy`（`PiPolicyConfig`）的 JSON。
+  它不是凭据；扩展不开路由、套接字或文件，step agent 碰不到它们
   （工作项步骤由同一扩展读取 `PF_STEP_ACCESS`）。
 - 解析是整份校验（`policy.ts` 的 `parsePolicy`）：缺键、多键、版本不是 1、取值越界、`writeRoots` 与 `files` 对不上、
   `unknownTools` 不是 `deny`，都在加载时抛错。**加载失败 Pi 直接退出**，会话起不来；主机不得退回「不带扩展启动」。
-- 扩展只用 Pi 1.4.0 与 1.7.0 都声明的 API：`on('tool_call' | 'session_start')`、`getActiveTools()`；上下文的 `cwd`、
-  `mode`、`hasUI`、`signal`、`ui.confirm`、`ui.notify`。`tool_call` 处理函数抛错时 Pi 拦下该调用（失败即拦）。
+- 扩展只用 Pi 1.4.0 与 1.7.0 都声明的 API：`on('tool_call')`；上下文的 `cwd`、`hasUI`、`signal`、`ui.confirm`。`tool_call` 处理函数抛错时 Pi 拦下该调用（失败即拦）。
 
-### 12.2 启动证明
-
-`session_start` 时（RPC 模式）发一条 `ctx.ui.notify(text, 'info')`，`text` 是 JSON：
-
-```json
-{"polyforgeExtension":"policy","nonce":"<PF_PI_POLICY_NONCE>","digest":"<sha256(PF_PI_POLICY 的 UTF-8 字节) 十六进制>","tools":["read","bash","…"],"hasUI":true}
-```
-
-`tools` 是 `pi.getActiveTools()`。主机核对 nonce、digest、`hasUI` 为真，且活动工具没有一个在它下发的 `--tools` 之外，
-才把这个授权点标成「当前生效」；没有这条证明或对不上，会话启动失败。
-
-### 12.3 判定表
+### 12.2 判定表
 
 工具按「做什么」分类（`policy.ts`）；表里没有、也不在只读名单里的工具一律拦下（默认拒绝未知工具），
 所以 Bundle 扩展、操作者自己的扩展、codemode 嵌套调用都绕不过去。
@@ -532,7 +520,7 @@ isolation: worktree                 # 可选；Claude Code 在 git worktree 里�
   标题 `pi 请求使用 <工具>`；命令的正文是命令本身，confirm 命中时加一行 `需确认的动作：<动作>（<命中的段>）`；写文件的正文是路径。
   中止本轮会撤掉对话框（当作拒绝）。没有 UI（`ctx.hasUI` 为假，例如 json/print 模式）时不问、直接拦。
 
-### 12.4 固定的拦截理由
+### 12.3 固定的拦截理由
 
 模型读到的工具结果就是理由原文，一律以 `session access: blocked: ` 开头（`policy.ts` 的 `reasons`）：
 
@@ -548,14 +536,14 @@ isolation: worktree                 # 可选；Claude Code 在 git worktree 里�
 | 子代理里要确认 | `<工具> needs the user's confirmation, which a subagent cannot ask for. Leave this step to the main session: say in your result what it should do.` |
 | 用户拒绝 | `the user declined this <工具> call.` |
 
-### 12.5 子代理
+### 12.4 子代理
 
-子代理以 `-e <policy/index.ts>` 加载同一个扩展，环境带着父进程的 `PF_PI_POLICY`/`PF_PI_POLICY_NONCE`（`childEnv` 继承；
-隔离 worktree 的子代理在 `files: workspace` 下以自己的 worktree cwd 为写入根，见 §8）。子 Pi 的启动证明发给父进程的扩展，没人核对。父进程的 `subagents/rpc-child.ts`
+子代理以 `-e <policy/index.ts>` 加载同一个扩展，环境带着父进程的 `PF_PI_POLICY`（`childEnv` 继承；
+隔离 worktree 的子代理在 `files: workspace` 下以自己的 worktree cwd 为写入根，见 §8）。父进程的 `subagents/rpc-child.ts`
 从不回答子 Pi 的 `extension_ui_request`，所以环境里 `POLYFORGE_SUBAGENT=1` 时，需要确认的调用一律拦下（理由见上表），
 不会挂住；deny、写入范围、未知工具照常。把确认转到父会话的对话框是以后的事。
 
-### 12.6 命令匹配与 Claude 规则的差异
+### 12.5 命令匹配与 Claude 规则的差异
 
 分段器与匹配器各只有一份，站点直接引用 `policy/guard-rules.ts` 和 `policy/match.ts`。命令按 `&& || ; | &` 与换行切段，去掉 `cd` 段、前缀赋值与
 `command/builtin/exec/env/nice/sudo/timeout/nohup` 包装，每段的词以一个空格连起来，整段对每条 glob 匹配（`*` 是唯一通配符）。

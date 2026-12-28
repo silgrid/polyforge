@@ -136,6 +136,8 @@ function userContent(frame: Frame): ClaudeForkEntry['content'] | undefined {
   return content.length ? content : undefined;
 }
 
+export type ClaudeConversation = ReturnType<typeof conversation>;
+
 /** The active chain is root first. Every row must be of session `source` and its cwd, with a unique UUID and its parent before it. */
 function conversation(text: string, source: ClaudeForkSource) {
   const rows = new Map<string, Row>();
@@ -184,15 +186,22 @@ function conversation(text: string, source: ClaudeForkSource) {
   return { rows, chain };
 }
 
-/** Native prompt UUIDs in active-chain order. */
-export async function listClaudeForkEntries(source: ClaudeForkSource): Promise<ClaudeForkEntry[]> {
+/** Empty when the session has no native transcript. */
+export async function readClaudeConversation(source: ClaudeForkSource): Promise<ClaudeConversation> {
   const project = await locate(source);
-  if (!project) return [];
-  const { chain } = conversation(await readTranscript(join(project, `${source.id}.jsonl`)), source);
+  return conversation(project ? await readTranscript(join(project, `${source.id}.jsonl`)) : '', source);
+}
+
+/** Native prompt UUIDs in active-chain order. */
+export function claudeForkEntries({ chain }: ClaudeConversation): ClaudeForkEntry[] {
   return chain.flatMap(row => {
     const content = userContent(row.frame);
     return content ? [{ entryId: row.id, content }] : [];
   });
+}
+
+export async function listClaudeForkEntries(source: ClaudeForkSource): Promise<ClaudeForkEntry[]> {
+  return claudeForkEntries(await readClaudeConversation(source));
 }
 
 function verifyPrefix(rows: Map<string, Row>, chain: Row[], at: number) {
@@ -277,14 +286,14 @@ function verifyPrefix(rows: Map<string, Row>, chain: Row[], at: number) {
  * config. Only the active prefix before `entryId` is published; the source's transcript and both stateDirs are untouched.
  */
 export async function forkClaudeSession(
-  source: ClaudeForkSource, destination: ClaudeForkDestination, entryId: string,
+  source: ClaudeForkSource, destination: ClaudeForkDestination, entryId: string, read?: ClaudeConversation,
 ): Promise<ClaudeForkResult> {
   if (!isUuid(source.id) || !isUuid(destination.id) || source.id.toLowerCase() === destination.id.toLowerCase() || !isUuid(entryId)) {
     throw new ClaudeForkError('invalid-input', 'Claude fork needs distinct session UUIDs and a native entry UUID.');
   }
   const project = await locate(source, destination.id);
   if (!project) throw new ClaudeForkError('invalid-entry', 'Claude source has no native transcript.');
-  const { rows, chain } = conversation(await readTranscript(join(project, `${source.id}.jsonl`)), source);
+  const { rows, chain } = read ?? await readClaudeConversation(source);
   const at = chain.findIndex(row => row.id === entryId && userContent(row.frame));
   if (at < 0) throw new ClaudeForkError('invalid-entry', 'Claude fork point is not a user prompt on the active chain.');
 
@@ -314,11 +323,9 @@ export async function forkClaudeSession(
  * 「从此处编辑」 in the same session: the native entry that `--resume-session-at` keeps up to, included, so that the next
  * prompt replaces `entryId` and all after it. The prefix must be as safe as a fork's; a first prompt has none to resume at.
  */
-export async function claudeRewindPoint(source: ClaudeForkSource, entryId: string): Promise<string> {
+export async function claudeRewindPoint(source: ClaudeForkSource, entryId: string, read?: ClaudeConversation): Promise<string> {
   if (!isUuid(entryId)) throw new ClaudeForkError('invalid-input', 'Claude rewind needs a native entry UUID.');
-  const project = await locate(source);
-  if (!project) throw new ClaudeForkError('invalid-entry', 'Claude source has no native transcript.');
-  const { rows, chain } = conversation(await readTranscript(join(project, `${source.id}.jsonl`)), source);
+  const { rows, chain } = read ?? await readClaudeConversation(source);
   const at = chain.findIndex(row => row.id === entryId && userContent(row.frame));
   if (at < 0) throw new ClaudeForkError('invalid-entry', 'Claude rewind point is not a user prompt on the active chain.');
   // Claude resumes no further back than its latest compaction.

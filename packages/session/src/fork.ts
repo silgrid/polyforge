@@ -1,13 +1,12 @@
 import { readFile, rm } from 'node:fs/promises';
-import { ClaudeForkError, claudeRewindPoint, forkClaudeSession, listClaudeForkEntries } from './adapters/claude-fork.ts';
+import { ClaudeForkError, claudeForkEntries, claudeRewindPoint, forkClaudeSession, readClaudeConversation,
+  type ClaudeConversation } from './adapters/claude-fork.ts';
 import { PiForkError, forkPiSession, forkPreview, listPiForkAnchors, rewindPiSession } from './adapters/pi-fork.ts';
 import { object as record } from '@polyforge/contract';
 import { PfError, failure } from '@polyforge/kernel';
 
 import { projectMessage, spoken } from './store.ts';
 import type { MessageProjection, Session, SessionStore } from './store.ts';
-
-type Anchor = { entryId: string; text: string; imageCount: number };
 
 function anchorMissing(): PfError {
   return failure(404, 'Fork point was not found on the active branch.', { accepted: false });
@@ -27,29 +26,30 @@ function nativeError(error: unknown): unknown {
   return error;
 }
 
-async function listForkAnchors(store: SessionStore, session: Session): Promise<Anchor[]> {
-  const source = { ...session, stateDir: store.runtimeDir(session.id) };
-  try {
-    if (session.harness === 'pi') return listPiForkAnchors(source);
-    return (await listClaudeForkEntries(source)).map(({ entryId, content }) => ({ entryId, ...forkPreview(content) }));
-  } catch (error) { throw nativeError(error); }
-}
-
 /**
  * The native prompt behind history row `rowId`, a user message. The native prompts on the active branch line up with the
  * projected ones from the start (a fork or a rewind keeps both on the same prefix). Every prompt up to the row must have
  * the same preview as its native counterpart: a projected prompt the runtime never recorded shifts the rest, and then
- * the row has no known native prompt.
+ * the row has no known native prompt. `claude` is the transcript as read here, for the caller to go on with.
  */
-async function nativePrompt(store: SessionStore, session: Session, rowId: string): Promise<string> {
+async function nativePrompt(store: SessionStore, session: Session, rowId: string): Promise<{ entryId: string; claude?: ClaudeConversation }> {
   const prompts = store.userRows(session.id, rowId);
   if (!prompts) throw anchorMissing();
-  const anchors = await listForkAnchors(store, session);
+  const source = { ...session, stateDir: store.runtimeDir(session.id) };
+  let claude: ClaudeConversation | undefined;
+  let anchors: ReturnType<typeof listPiForkAnchors>;
+  try {
+    if (session.harness === 'pi') anchors = listPiForkAnchors(source);
+    else {
+      claude = await readClaudeConversation(source);
+      anchors = claudeForkEntries(claude).map(({ entryId, content }) => ({ entryId, ...forkPreview(content) }));
+    }
+  } catch (error) { throw nativeError(error); }
   if (anchors.length < prompts.length || prompts.some((message, index) => {
     const { text, imageCount } = forkPreview(spoken(message));
     return anchors[index].text !== text || anchors[index].imageCount !== imageCount;
   })) throw anchorMissing();
-  return anchors[prompts.length - 1].entryId;
+  return { entryId: anchors[prompts.length - 1].entryId, claude };
 }
 
 /**
@@ -58,10 +58,10 @@ async function nativePrompt(store: SessionStore, session: Session, rowId: string
  * runtime starts with a truncating resume at `resumeAt` and records the next prompt; the caller cuts the projection then.
  */
 export async function rewindSession(store: SessionStore, session: Session, rowId: string): Promise<{ resumeAt?: string }> {
-  const entryId = await nativePrompt(store, session, rowId);
+  const { entryId, claude } = await nativePrompt(store, session, rowId);
   const source = { ...session, stateDir: store.runtimeDir(session.id) };
   try {
-    if (session.harness === 'claude') return { resumeAt: await claudeRewindPoint(source, entryId) };
+    if (claude) return { resumeAt: await claudeRewindPoint(source, entryId, claude) };
     rewindPiSession(source, entryId);
   } catch (error) {
     if (error instanceof ClaudeForkError && error.code === 'unsafe-prefix') {
@@ -75,25 +75,23 @@ export async function rewindSession(store: SessionStore, session: Session, rowId
 
 export async function forkSession(store: SessionStore, session: Session, rowId: string, verify: () => void): Promise<Session> {
   if (session.kind === 'workflow') throw failure(400, '工作流会话不能分叉。', { accepted: false });
-  const entryId = await nativePrompt(store, session, rowId);
+  const { entryId, claude } = await nativePrompt(store, session, rowId);
   verify();
   const source = { ...session, stateDir: store.runtimeDir(session.id) };
   const child = store.stage(session.harness, session.cwd, session);
   let transcriptPath: string | null = null;
   try {
     let history;
-    if (session.harness === 'pi') {
+    if (!claude) {
       const { history: prefix, anchor } = forkPiSession(source, child, entryId);
       history = store.forkHistory(session.id, prefix, message => {
         const { text, imageCount } = forkPreview(spoken(message));
         return text === anchor.text && imageCount === anchor.imageCount;
       });
     } else {
-      const anchors = await listClaudeForkEntries(source);
+      const anchors = claudeForkEntries(claude);
       const at = anchors.findIndex(anchor => anchor.entryId === entryId);
-      if (at < 0) throw anchorMissing();
-      verify();
-      ({ transcriptPath } = await forkClaudeSession(source, child, entryId));
+      ({ transcriptPath } = await forkClaudeSession(source, child, entryId, claude));
       const prefix = transcriptPath ? await claudePrefix(transcriptPath, anchors.slice(0, at)) : [];
       const content = JSON.stringify(anchors[at].content);
       history = store.forkHistory(session.id, prefix, message => JSON.stringify(message.content) === content);

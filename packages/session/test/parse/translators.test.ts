@@ -78,7 +78,7 @@ test('Claude heartbeats do not extend a tool: 31 minutes of heartbeats are tool_
       now = new Date(now.getTime() + 30_000);
       feed(`{"type":"tool_progress","tool_use_id":"${id}-heartbeat-${i}","tool_name":"${tool}","parent_tool_use_id":"${id}","elapsed_time_seconds":${30 * (i + 1)},"heartbeat":true}`);
     }
-    assert.equal(judge(tr.snapshot(now), now, 60_000)?.cause, CauseToolHung, tool);
+    assert.equal(judge(tr.snapshot(), now, 60_000)?.cause, CauseToolHung, tool);
     assert.deepEqual(rs.log, ['alive', `tool_start:${tool}:{"command":"sleep 3600"}`, ...Array(62).fill('alive')], tool);
   }
 });
