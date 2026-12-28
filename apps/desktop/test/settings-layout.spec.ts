@@ -104,6 +104,17 @@ test('the project list is read once for the menu and the pages', async ({ page }
   expect(await reads() - before).toBe(1);
 });
 
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  test('a dialog keeps its title bar: 41px', async ({ page }) => {
+    test.setTimeout(60_000);
+    expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
+    await page.goto('/');
+    await page.getByRole('button', { name: '设置主机', exact: true }).click();
+    expect(Math.round((await box(page.getByRole('dialog', { name: '主机设置' }).locator('.desktop-dialog-head'))).height)).toBe(41);
+  });
+});
+
 test('each column scrolls on its own: the content scrolls while the menu stays put', async ({ page }) => {
   test.setTimeout(60_000);
   await signIn(page);

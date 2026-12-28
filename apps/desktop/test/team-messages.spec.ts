@@ -364,11 +364,15 @@ test.beforeEach(async ({ page }) => {
 
 test('same-origin cookie inbox, unread counts, direct replies, and group conversations', async ({ page }, testInfo) => {
   threads.get(zhouId)![1].text = multiline.split('\n')[0];
+  await page.goto(origin);
   await toggle(page).click();
   await expect(panel(page).getByText('请先登录主机。')).toBeVisible();
   expect(calls).toEqual([]);
   notices = [];
-  await signIn(page, { origin });
+  // Through the form, so the open panel stays open.
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密钥', { exact: true }).fill('fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
   // The tool button counts both tabs: 3 team messages here, nothing for Agent.
   await expect(toggle(page)).toHaveAccessibleDescription('3 条未读');
   await expect(row(page, '周遥')).toHaveAccessibleDescription('2 条未读');
@@ -788,12 +792,21 @@ test('the AIHub follows the session\'s workspace until the owner picks one', asy
     expect(await scopeChoices(panel(page), 'AIHub')).toEqual({ '': ['lab', 'public'] });
     await pickScope(panel(page), 'lab', { label: 'AIHub' });
     await expect(panel(page).getByText('暂无联系人或会话', { exact: true })).toBeVisible();
-    await expect(row(page, '周遥')).toHaveCount(0);
-    // The panel reads one AIHub, the other one on its own.
-    expect(teamCalls().map(call => call.search)).toEqual([scope(), scope('lab')]);
     await rail(page).getByRole('button', { name: 'Claude 历史 Claude Code', exact: true }).click();
     await expect(scopeButton(panel(page), 'AIHub')).toHaveText('lab');
   } finally { workspaceIndex.workspaces.shift(); }
+});
+
+test('the panel reads one AIHub; another one is read on its own', async ({ page }) => {
+  await signIn(page, { origin });
+  await toggle(page).click();
+  await expect(row(page, '周遥')).toBeVisible();
+  expect(await scopeChoices(panel(page), 'AIHub')).toEqual({ '': ['public', 'lab'] });
+  await expect(scopeButton(panel(page), 'AIHub')).toHaveText('public');
+  await pickScope(panel(page), 'lab', { label: 'AIHub' });
+  await expect(panel(page).getByText('暂无联系人或会话', { exact: true })).toBeVisible();
+  await expect(row(page, '周遥')).toHaveCount(0);
+  expect(teamCalls().map(call => call.search)).toEqual([scope(), scope('lab')]);
 });
 
 // Work item links need App.tsx to pass onOpenWorkItem; the harness mounts the panel with it.

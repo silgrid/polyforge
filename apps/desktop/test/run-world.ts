@@ -1,7 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
-import { takesShots } from './passing-shots.ts';
 
 // The 运行态 panel on the fake host (butler-fixture.mjs): tickets in any state, one a project, and what they are asked.
 export const tool = (page: Page) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行态', exact: true });
@@ -139,7 +138,7 @@ export async function routeHistory(page: Page, session: string, messages: { role
 }
 /** In the three themes; `name` in parts. */
 export async function shot(page: Page, ...name: string[]) {
-  if (!takesShots) return;
+  if (process.env.CLIENT_SHOTS !== '1') return;
   for (const [theme, scheme] of [['浅色', 'light'], ['深色', 'dark'], ['雾青', 'mist']] as const) {
     await page.evaluate(value => document.documentElement.setAttribute('data-theme', value), scheme);
     await page.screenshot({ path: test.info().outputPath(`${name.join('-')}-${theme}.png`), animations: 'disabled' });

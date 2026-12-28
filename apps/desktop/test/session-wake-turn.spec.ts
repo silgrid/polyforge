@@ -2,7 +2,6 @@
 import { expect as quick, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
-import { takesShots } from './passing-shots.ts';
 
 // D24: a round the agent runs with no user message — woken by background work that ended — continues the turn before
 // it. Its notice stays in place, no second 「harness · 模型」 head appears (a changed model shows 「改用 X」), its reply
@@ -341,7 +340,7 @@ const asked: Row[] = [['w0', user('把开发版频道做完，合入前跑检查
 const beforeWake = ['user:把开发版频道做完', 'fold', 'head:Claude Code/Opus 5.5', 'say:开发版频道交给子 Agent 了'];
 /** In light and dark. */
 async function shot(page: Page, name: string) {
-  if (!takesShots) return;
+  if (process.env.CLIENT_SHOTS !== '1') return;
   for (const [theme, scheme] of [['浅色', 'light'], ['深色', 'dark']] as const) {
     await page.evaluate(value => document.documentElement.setAttribute('data-theme', value), scheme);
     await page.screenshot({ path: test.info().outputPath(`${name}-${theme}.png`), animations: 'disabled' });

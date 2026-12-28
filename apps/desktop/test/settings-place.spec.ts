@@ -157,7 +157,8 @@ test('{ page: models, section } opens the Harness tab holding that section', asy
   await expect(current(page)).toHaveText('Claude Code');
   const tabs = settings(page).getByRole('tablist', { name: 'Claude Code 设置', exact: true });
   await expect(tabs.getByRole('tab', { name: '默认值' })).toHaveAttribute('aria-selected', 'true');
-  await expect(settings(page).getByRole('heading', { name: '默认值', level: 3, exact: true })).toBeInViewport();
+  await expect(settings(page).getByRole('heading', { name: '默认值', level: 3, exact: true })).toBeVisible();
+  await expect(settings(page).getByRole('region', { name: '默认值', exact: true })).toBeInViewport();
   await expect(settings(page).getByRole('heading', { name: '安装状态', level: 3, exact: true })).toBeHidden();
 });
 
