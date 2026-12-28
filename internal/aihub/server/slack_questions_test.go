@@ -239,11 +239,15 @@ func TestSlackQuestionHostAway(t *testing.T) {
 	h.asks(t, q)
 	h.presses(t, h.lastPost(t), 0)
 	h.hears(t, "U1", "主机收下后票就接着跑", 3)
-	h.fake.Until("the query runs out", func() bool {
-		h.srv.pending.mu.Lock()
-		defer h.srv.pending.mu.Unlock()
-		return len(h.srv.pending.items) == 0
-	})
+	waiting := func(n int) func() bool {
+		return func() bool {
+			h.srv.pending.mu.Lock()
+			defer h.srv.pending.mu.Unlock()
+			return len(h.srv.pending.items) == n
+		}
+	}
+	h.fake.Until("the query", waiting(1))
+	h.fake.Until("the query runs out", waiting(0))
 	if late := h.takes(t, "50ms"); len(late) != 0 {
 		t.Fatalf("still handed out: %+v", late)
 	}
