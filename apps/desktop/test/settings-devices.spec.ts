@@ -14,7 +14,7 @@ type Devices = {
   /** The host certificate's pin, when the fixture plays a remote host serving its own https. */
   pin?: string;
   /** Requests in order: `POST pairing`, `DELETE pairing`, `DELETE <id>`. */
-  calls: string[]; urls: string[];
+  calls: string[]; urls: string[]; unreadable?: boolean;
 };
 
 const lan = 'http://192.168.1.20:30080';
@@ -38,6 +38,7 @@ async function serveDevices(page: Page, state: Devices) {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     const method = request.method();
+    if (state.unreadable) return route.fulfill({ status: 500, json: { error: 'x' } });
     if (path === '/api/devices' && method === 'GET') return route.fulfill({ json: { devices: state.devices, max: 32, canPair: state.canPair } });
     if (path === '/api/devices/pairing' && method === 'POST') {
       state.calls.push('POST pairing');
@@ -267,6 +268,12 @@ test('a phone\'s own page cannot add another phone and marks itself @host30', as
   await self.getByRole('button', { name: '移除 Galaxy S24', exact: true }).click();
   await expect(page.getByRole('dialog', { name: '移除「Galaxy S24」？' })).toContainText('这是此设备：移除后此页也会退出。');
   await page.getByRole('dialog', { name: '移除「Galaxy S24」？' }).getByRole('button', { name: '取消' }).click();
+});
+
+test('phones that cannot be read say why and can be read again', async ({ page }) => {
+  await open(page, { unreadable: true });
+  await expect(block(page).getByRole('button', { name: '重试' })).toBeVisible();
+  await expect(block(page).getByRole('link', { name: '下载安卓 App' })).toBeVisible();
 });
 
 /** The station answers /app/pair with the page itself (static.ts); the fixture serves it at /pair. */
