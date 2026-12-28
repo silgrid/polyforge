@@ -130,17 +130,13 @@ function wakeQueue(options: QueueOptions) {
     get idle() { return !busy && !pending.size; } };
 }
 
-/**
- * One project's program: reads the ready queue, starts what was submitted (and, with auto_run, whatever is claimable),
- * files the scheduled tickets and reminds the owner once of a ticket somebody asked for that waits too long.
- */
 export function projectProgram(options: ProgramOptions) {
   const { hub, project, machine, guard, bus, starts, onError } = options;
   const autoRun = options.settings?.auto_run === true;
   const wiTopic = topics.wi(hub, project);
   const waiting = new Map<string, { since: number; reminded: boolean }>();
   let ready = new Set<string>();
-  /** The ready tickets of the last read that nobody submitted, each with what holds it, for the cards alone. */
+  /** For the cards alone: the ready tickets of the last read that nobody submitted, each with what holds it. */
   let read: Pick<LocalQueueFacts, 'unread' | 'tickets'> = {};
   let told = '';
   let stopped = true;
@@ -258,7 +254,6 @@ export function projectProgram(options: ProgramOptions) {
     const opened = new Set(guard.list().filter(run => !returnedToDraft(run)).map(run => run.wi));
     return (wi: string) => opened.has(wi);
   }
-  /** The claimable tickets of the last read that no run took since. */
   function claimable() {
     const opened = taker();
     return [...ready].filter(wi => !opened(wi));

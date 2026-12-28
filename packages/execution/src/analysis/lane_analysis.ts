@@ -1,10 +1,7 @@
-// lane_analysis.ts — a lane's analysis on this Cell: its run summaries read from the AIHub, the statistics and findings
-// counted, and, only when there are findings, one ordinary task whose model turns them into
-// suggestions. The record is kept under <dataDir>/lane-analyses/; a GET resolves the finished task's report through
-// checkSuggestions, so a suggestion's evidence is always the counted finding's.
-//
-// Reach: the user face only. POST is refused to step and task tokens by the guard; the two GETs refuse them here,
-// since an analysis reads other work items' runs and the guard lets agents read.
+// A lane's statistics and findings are counted here; only when there are findings does one ordinary task's model turn them
+// into suggestions. A GET reads the finished task's report through checkSuggestions, so a suggestion's evidence is always
+// the counted finding's. The two GETs refuse step and task tokens here, since an analysis reads other work items' runs
+// and the guard lets agents read.
 
 import { randomBytes } from 'node:crypto';
 import { readdir, readFile, rm } from 'node:fs/promises';
@@ -23,7 +20,6 @@ import { taskWorkDir } from './tasks.ts';
 export const laneAnalysesDir = 'lane-analyses';
 /** Records kept per (project, lane); older ones are removed after each new one. */
 export const laneAnalysesKept = 20;
-/** The window an analysis reads when it names none. */
 export const laneAnalysisDefaultDays = 90;
 /** The most summaries one analysis reads (newest first); past it the record says truncated. */
 export const laneAnalysisMaxRows = 2000;
@@ -100,7 +96,6 @@ function parseRequest(body: Uint8Array): LaneAnalysisRequest | string {
   return o as unknown as LaneAnalysisRequest;
 }
 
-/** Every summary of the lane in the window, newest first, at most laneAnalysisMaxRows. */
 async function readSummaries(face: AnalysisFace, req: LaneAnalysisRequest, since: string, until: string):
   Promise<{ rows: RunSummary[]; truncated: boolean }> {
   const rows: RunSummary[] = [];
@@ -120,7 +115,7 @@ async function readSummaries(face: AnalysisFace, req: LaneAnalysisRequest, since
   }
 }
 
-/** The data the model reads: the version's block, every version's headline, the findings and the cases that fit. */
+/** The version's block, every version's headline, the findings and the cases that fit. */
 function facts(a: LaneAnalysis, block: LaneStatsBlock, cases: SampledCase[]): string {
   const versions = Object.fromEntries(a.stats.versions.map((v) => {
     const b = a.stats.by_version[v]!;
@@ -180,7 +175,6 @@ async function prune(face: AnalysisFace, project: string, lane: string): Promise
   for (const old of mine.slice(laneAnalysesKept)) await rm(recordPath(face, old.id), { force: true });
 }
 
-/** A running record whose task ended takes its outcome: the checked suggestions, or the failure. */
 function settle(face: AnalysisFace, id: string): Promise<LaneAnalysis | null> {
   return turn(face, async () => {
     const a = await load(face, id);
@@ -215,10 +209,7 @@ async function settleLoaded(face: AnalysisFace, a: LaneAnalysis): Promise<LaneAn
 
 const answer = (status: number, v: unknown) => answerJSON(status, JSON.stringify(v) + '\n');
 
-/**
- * POST /lane-analysis: reads, counts and, when there are findings, spawns the task; answers the record. An AIHub
- * without the run-summary route answers DAEMON-503 (nothing to read there), never an empty analysis.
- */
+/** An AIHub without the run-summary route answers DAEMON-503 (nothing to read there), never an empty analysis. */
 export async function laneAnalysisStartRoute(face: AnalysisFace, req: RouteRequest): Promise<EngineResponse> {
   const parsed = parseRequest(req.body);
   if (typeof parsed === 'string') return badInput(parsed);
@@ -270,7 +261,6 @@ export async function laneAnalysisStartRoute(face: AnalysisFace, req: RouteReque
   return answer(200, a);
 }
 
-/** GET /lane-analysis/{id}: the record, settled when its task has ended. */
 export async function laneAnalysisShowRoute(face: AnalysisFace, req: RouteRequest): Promise<EngineResponse> {
   const id = req.params.id ?? '';
   const a = idPattern.test(id) ? await settle(face, id) : null;
@@ -278,7 +268,7 @@ export async function laneAnalysisShowRoute(face: AnalysisFace, req: RouteReques
   return answer(200, a);
 }
 
-/** GET /lane-analysis?project=&lane=: this Cell's analyses of the lane, newest first, without their statistics. */
+/** Newest first, without their statistics. */
 export async function laneAnalysisListRoute(face: AnalysisFace, req: RouteRequest): Promise<EngineResponse> {
   const q = new URLSearchParams(req.rawQuery);
   const project = q.get('project') ?? '';

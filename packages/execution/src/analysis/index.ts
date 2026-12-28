@@ -1,9 +1,6 @@
-// Reach (project rule: every new entry states whether a step agent reaches it):
-//   - POST /task/cancel/{id}: the user face only — the guard refuses a step token and a task token;
-//   - GET /task/list, GET /task/show/{id}: any caller (reads);
-//   - GET /task/memories/search, GET /task/memories/{id}: a task token only, scoped to its running task's project;
-//   - POST /lane-analysis, GET /lane-analysis, GET /lane-analysis/{id}: the user face only — the guard refuses agents
-//     the POST; the GETs refuse them themselves (an analysis reads other work items' runs).
+// Reach: POST /task/cancel/{id} and the /lane-analysis routes are the user face's only (the guard refuses agents the POSTs;
+// the lane-analysis GETs refuse them themselves, since an analysis reads other work items' runs). GET /task/list and
+// /task/show/{id} answer any caller; /task/memories a task token only, scoped to its running task's project.
 // No route here hands an agent an AIHub credential: every hub call runs on the Cell's own client.
 
 import { socket } from '@polyforge/contract';
@@ -23,7 +20,6 @@ export type { LaneAnalysis, LaneAnalysisRequest } from './lane_analysis.ts';
 
 type Handler = (face: AnalysisFace, req: RouteRequest) => Promise<EngineResponse>;
 
-/** A Cell row served by the routed Cell's face. */
 function faceRoute(operation: import('@polyforge/contract').Operation, h: Handler): Route<AnalysisDeps> {
   return bindSocket<AnalysisDeps>(operation, 'cell', deps => req => {
     if (!req.hub) throw new Error(`${operation.path}: a Cell route reached without its Cell`);
@@ -31,7 +27,6 @@ function faceRoute(operation: import('@polyforge/contract').Operation, h: Handle
   });
 }
 
-/** The face's Cell rows. */
 export const ANALYSIS_ROUTES: readonly Route<AnalysisDeps>[] = Object.freeze([
   faceRoute(socket.getTaskList, (face) => taskListRoute(face)),
   faceRoute(socket.getTaskShow, taskShowRoute),
@@ -44,7 +39,6 @@ export const ANALYSIS_ROUTES: readonly Route<AnalysisDeps>[] = Object.freeze([
   faceRoute(socket.getLaneAnalysisById, laneAnalysisShowRoute),
 ]);
 
-/** Attaches the face's rows (ANALYSIS_ROUTES). */
 export function registerAnalysis(router: SocketRegistrar, deps: AnalysisDeps): void {
   for (const r of ANALYSIS_ROUTES) router.registerRoute(r.method, r.path, r.scope, r.handler(deps));
 }

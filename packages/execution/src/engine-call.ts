@@ -1,7 +1,5 @@
-// engine-call.ts — the engine face's call client: one request over any
-// EngineTransport — the station's in-process dispatcher or the CLI's socket — with its wire errors as typed PfErrors,
-// and the route client that carries the engine's operations. The CLI's socket dialer itself stays in the app
-// (apps/pf/src/transport/uds.ts); the call and its errors are the engine domain's.
+// One engine request over any EngineTransport, the station's in-process dispatcher or the CLI's socket, with its wire
+// errors as typed PfErrors. The CLI's socket dialer stays in apps/pf/src/transport/uds.ts.
 
 import { escapeWorkItemRef, op } from '@polyforge/hub';
 import type { AihubClient } from '@polyforge/hub';
@@ -12,16 +10,14 @@ import type { EngineTransport } from '@polyforge/contract/host';
 
 type RawJSON = Buffer;
 
-/** The decorative base URL of the station-mediated AIHub client (the socket is dialled; /aihub is the proxy route). */
+/** The host is never resolved: the socket is dialled, and /aihub is the station's proxy route. */
 export const proxyBase = 'http://pf-daemon/aihub';
-/** The decorative host of engine requests (Go: "http://daemon" + path). */
 export const engineHost = 'daemon';
-/** Go's DaemonClient timeout. */
 export const ENGINE_TIMEOUT_MS = 120_000;
-/** Go's hostIndex bound on GET /profiles. */
+/** The bound on GET /profiles. */
 export const INDEX_TIMEOUT_MS = 5_000;
 
-/** A request that did not complete (Go: *url.Error): `<Op> "<url>": <cause>`. */
+/** A request that did not complete: `<Op> "<url>": <cause>`. */
 export class RequestError extends Error {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
@@ -40,7 +36,6 @@ export class StationDownError extends PfError {
   }
 }
 
-/** One station socket route: its dial and the fail-closed refusal that may precede any dial. */
 export interface StationRoute {
   socket: string;
   token: string;
@@ -69,10 +64,8 @@ export interface CallOptions {
 }
 
 /**
- * Go DaemonClient.do: one engine request; a 2xx answer's body as is, any
- * other status a PfError (the envelope, else HTTP-<status> with the trimmed
- * body); a failed exchange a RequestError naming the call; a refusal the
- * transport answers before any dial (the resolver's) as it is.
+ * A 2xx answer's body as is; any other status is a PfError, a failed exchange a RequestError naming the call. A refusal
+ * the transport answers before any dial (the resolver's) passes through as it is.
  */
 export async function callEngine(engine: EngineTransport, method: string, path: string, opts: CallOptions = {}): Promise<RawJSON> {
   const target = opts.query ? `${path}?${opts.query}` : path;
@@ -94,7 +87,7 @@ export async function callEngine(engine: EngineTransport, method: string, path: 
   return Buffer.isBuffer(b) ? b : Buffer.from(b.buffer, b.byteOffset, b.byteLength);
 }
 
-/** Go parseWireError: the api.Error envelope of a non-2xx body, else HTTP-<status> with the trimmed body. */
+/** The api.Error envelope, else HTTP-<status> with the trimmed body. */
 export function parseWireError(status: number, body: Uint8Array): PfError {
   const text = Buffer.from(body.buffer, body.byteOffset, body.byteLength).toString('utf8');
   let ae: api.Error | undefined;

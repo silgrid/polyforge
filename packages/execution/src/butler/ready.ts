@@ -1,13 +1,11 @@
-// ready.ts — the lanes a project's schedule may file ready tickets on.
-
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ReposDir } from '@polyforge/workspace';
 
-/** The repository file that names the lanes a schedule may file ready, one `ready_lanes=a,b` line. */
+/** The repository file whose `ready_lanes=a,b` line names the lanes a schedule may file ready tickets on. */
 export const ButlerConf = '.polyforge/butler.conf';
 
-/** The `ready_lanes=` of one butler.conf text (null = the file declares none). */
+/** null = the file declares none. */
 export function readyLanesOf(text: string): string[] | null {
   let out: string[] | null = null;
   for (const raw of text.split('\n')) {
@@ -20,7 +18,7 @@ export function readyLanesOf(text: string): string[] | null {
   return out;
 }
 
-/** The lanes a schedule may file ready in the workspace at ws: what its clones declare (none declared: none). */
+/** What the workspace's clones declare (none declared: none). */
 export function readyLanes(ws: string): string[] {
   let names: string[] = [];
   try {

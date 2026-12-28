@@ -1,8 +1,6 @@
-// hostconfig.ts — this host's values for a declared environment: where it deploys to (the variables) and the keys
-// (the credentials), one file each under <config-dir>/envs/: <project>.<env>.vars and <project>.<env>.credentials.
-// Each is a JSON object of NAME → value, mode 0600, and written only by `pf ops envs set` and
-// `pf ops envs credential set`. Neither file is in the repository, on the AIHub or in a migration
-// package.
+// This host's values for a declared environment, under <config-dir>/envs/: <project>.<env>.vars and
+// <project>.<env>.credentials, each a JSON object of NAME → value at mode 0600. Neither file is ever in the repository, on
+// the AIHub or in a migration package.
 
 import { lstat, mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -12,25 +10,24 @@ import { envNameRe } from '../../../contract/index.ts';
 
 export type ValueKind = 'vars' | 'credentials';
 
-/** A value's name (the declaration's rule). */
+/** Must match the declaration's rule. */
 export const valueNameRe = /^[A-Z][A-Z0-9_]{1,63}$/;
 const projectRe = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
-/** The most bytes one value carries (a certificate fits). */
+/** A certificate fits. */
 export const MaxValueBytes = 16384;
 
-/** The directory of the host's environment values. */
 export function hostValuesDir(configDir: string): string {
   return join(configDir, 'envs');
 }
 
-/** The path of one values file; refuses a project or environment name a file name cannot carry safely. */
+/** Refuses a project or environment name a file name cannot carry safely. */
 export function hostValuesPath(configDir: string, project: string, env: string, kind: ValueKind): string {
   if (!projectRe.test(project) || project.endsWith('.git')) throw new PfError(ERROR_CODES.ErrDaemonBadInput, `project ${JSON.stringify(project)} is no project name`);
   if (!envNameRe.test(env)) throw new PfError(ERROR_CODES.ErrDaemonBadInput, `environment ${JSON.stringify(env)} wants ${envNameRe.source}`);
   return join(hostValuesDir(configDir), `${project}.${env}.${kind}`);
 }
 
-/** The values of one file ({} when it does not exist); throws when it is malformed. */
+/** {} when the file does not exist; throws when it is malformed. */
 export async function readHostValues(configDir: string, project: string, env: string, kind: ValueKind): Promise<Record<string, string>> {
   const path = hostValuesPath(configDir, project, env, kind);
   let st;
@@ -57,7 +54,7 @@ export async function readHostValues(configDir: string, project: string, env: st
   return out;
 }
 
-/** Sets one value ('' removes it), the file rewritten whole at 0600. */
+/** '' removes the value; the file is rewritten whole at 0600. */
 export async function setHostValue(configDir: string, project: string, env: string, kind: ValueKind, name: string, value: string): Promise<void> {
   if (!valueNameRe.test(name)) throw new PfError(ERROR_CODES.ErrDaemonBadInput, `${JSON.stringify(name)} wants ${valueNameRe.source}`);
   if (Buffer.byteLength(value, 'utf8') > MaxValueBytes || value.includes('\0')) throw new PfError(ERROR_CODES.ErrDaemonBadInput, `${name}: a value is at most ${MaxValueBytes} bytes and carries no NUL`);
