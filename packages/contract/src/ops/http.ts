@@ -215,7 +215,6 @@ export const httpOps = [
   pageJobs.cards,
   op('http', 'GET /api/polyforge/runs/{wi}', login),
   pageJobs.watch,
-  op('http', 'GET /api/polyforge/run', login),
   op('http', 'POST /api/polyforge/prep', login),
   pageJobs.readDispatch,
   pageJobs.writeDispatch,

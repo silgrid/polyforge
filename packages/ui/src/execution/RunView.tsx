@@ -10,7 +10,7 @@ import { SessionPopover, TicketWordsContext, type GoTo, type TicketWords } from 
 import { ButlerAsk, type WorkLabels } from './ButlerAsk.tsx';
 import { RetryButton } from './RetryButton.tsx';
 import { StoppedElsewhere } from './StoppedElsewhere.tsx';
-import { butlerStateLabels, readRunSummary, restartButler, type ButlerPending, type RunSummary } from './butler-client.ts';
+import { butlerStateLabels, restartButler, type ButlerPending } from './butler-client.ts';
 import { runSteps, stateIcon, stateText, stepWord, turnRounds, type RunDecisionView, type RunStepView, type RunSteps } from './run-steps.ts';
 import { useAnswers, type Answers } from './useAnswers.ts';
 import { useTicketButler } from './useTicketButler.ts';
@@ -346,14 +346,6 @@ function RunBody(props: RunViewProps & { snapshot: RunSnapshot; answers: Answers
   const selected = view.steps.find(step => step.id === selectedId) ?? view.steps[0];
   const selectedHeader = selected ? header.steps.find(step => step.id === selected.id) : undefined;
   const sessionStep = selectedHeader?.run === 'session';
-  const [summary, setSummary] = useState<RunSummary>();
-  useEffect(() => {
-    const controller = new AbortController();
-    readRunSummary(wi, hub, controller.signal).then(
-      value => { if (!controller.signal.aborted) setSummary(value); },
-      () => { /* The run detail is readable without the summary line. */ });
-    return () => controller.abort();
-  }, [wi, hub]);
   const placePopover = useCallback((box: HTMLElement) => {
     const host = root.current;
     if (!host) return;
@@ -386,8 +378,6 @@ function RunBody(props: RunViewProps & { snapshot: RunSnapshot; answers: Answers
   const { question, onAnswer, waiting } = answers;
   const words = useTicketWords(snapshot, props.title, labels);
   return <TicketWordsContext value={words}><div ref={root} className="run-view">
-    {summary && <p className="run-muted run-executor">{[summary.executor && `执行人 ${summary.executor}`,
-      summary.local === undefined ? undefined : summary.local ? '本机' : '其他机器'].filter(Boolean).join(' · ')}</p>}
     <TicketAsks answers={answers} labels={labels} alone={!ticketButler || composer === false} onSpeak={composer ? speak : undefined} />
     <StepStrip view={view} labels={labels} selectedId={selected?.id}
       waitingId={waiting ? view.defaultStep : undefined} onSelect={id => setManual(id)} />

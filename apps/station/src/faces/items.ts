@@ -1,5 +1,4 @@
 import { api, jsonOf, protocol, settled, wire, type Pf } from '@polyforge/contract/host';
-import { runView } from '@polyforge/execution';
 import { fleetLive, machinesList, projectsGet, projectsList } from '@polyforge/hub';
 import { readRegistry, readWhoami, type DefaultHub } from '@polyforge/hub/host';
 import { createMemoryService, type MemorySource } from '@polyforge/memory/host';
@@ -15,7 +14,6 @@ import type { CallContext } from '@polyforge/execution';
 import { checkPlacementProject } from '@polyforge/workspace';
 import { memoryJSONWithContent, readMemory, recall } from '@polyforge/memory';
 import { watchOnce, watchTranscript } from '@polyforge/execution';
-import { workflow } from '@polyforge/workflow';
 import { HttpError, readJson, verifyRefusal, writeError } from '../http.ts';
 import { page, type PageBindings, type PageHandler } from './page.ts';
 
@@ -59,7 +57,7 @@ export function items(pf: Pf, cwd: string, scope: WorkspaceScope, builtin: (() =
     machines: at => call('machines list', at, async ctx => jsonOf(await machinesList(ctx))),
   } });
   const source: WorkSource = {
-    ...reads, runView,
+    ...reads,
     localCards: at => localCards?.(at.profile) ?? emptyLocalCardFacts(),
     // Workspace lists require a routed mapping; the dashboard reads all projects visible to the key.
     queue: (at, input) => call('queue', at, async (ctx, cli) => {
@@ -69,12 +67,6 @@ export function items(pf: Pf, cwd: string, scope: WorkspaceScope, builtin: (() =
     tasks: at => call('task list', at, async ctx => jsonOf(await taskList(ctx))),
     task: (at, id) => call('task show', at, async ctx => jsonOf(await taskShow(ctx, { id }))),
     notes: (at, ref) => call('file note list', at, async ctx => wire(api.RunNotesList, await fileNoteList(ctx, { ref }))),
-    lane: (at, lane) => call('workflows show', at, async (_, cli) => {
-      const roots = await cli.laneRoots();
-      if (!roots) return;
-      const { header } = await workflow(roots).lanes.read(lane);
-      return { name: header.lane, max_rewinds: header.max_rework, steps: header.steps };
-    }),
     transcript: (at, input) => call('watch transcript', at, async ctx => jsonOf(await watchTranscript(ctx, input))),
     override: (at, input) => call(input.step ? 'override write' : 'override', at, async ctx => jsonOf((await override(ctx, input)).raw)),
     create: (at, input) => call('file create', at, async (ctx, cli) => {
@@ -116,7 +108,6 @@ export function items(pf: Pf, cwd: string, scope: WorkspaceScope, builtin: (() =
     'GET /api/polyforge/tasks/{id}': read('tasks'),
     'GET /api/polyforge/cards': read('cards'),
     'GET /api/polyforge/watch': read('watch'),
-    'GET /api/polyforge/run': read('run'),
     'POST /api/polyforge/prep': write('prep', 112 * 1024),
     'GET /api/polyforge/override': read('override'),
     'POST /api/polyforge/override': write('override', 4096),

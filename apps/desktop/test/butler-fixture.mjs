@@ -120,10 +120,6 @@ export function createButler(options, sessions, publish) {
       return send(response, { cards: [...state.cards, ...(state.analyses ?? []).filter(row => !row.version).map(analysisCard)
         .filter(card => !seen.has(card.key))], failures: [] });
     }
-    if (pathname === '/api/polyforge/run' && method === 'GET') {
-      return send(response, { run: { wi: searchParams.get('wi'), executor: '你', local: true,
-        overrides: { publish: { by: '你', at: minutes(5) } } } });
-    }
     if (pathname === '/api/inbox' && method === 'GET' && searchParams.get('for') === 'owner') {
       return send(response, messages.filter(item => !item.read));
     }
