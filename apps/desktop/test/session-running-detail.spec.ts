@@ -711,7 +711,7 @@ test('Settings → Harness → Pi says the extensions are on, not checked yet, o
     extensions = state;
     await page.reload();
     await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-    await openHarness();
+    await pickSettings(page, 'Harness', 'Pi');
   };
   await openHarness();
   const line = install.locator('.pf-settings-pi-extensions');

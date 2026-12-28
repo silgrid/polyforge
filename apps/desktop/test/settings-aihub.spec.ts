@@ -81,7 +81,6 @@ test('host fields only write in the writable host scope, without duplicating cap
   await expect(settings(page).getByLabel('工单并发上限', { exact: true })).toHaveCount(0);
   canWriteCapacity = true;
   await page.reload();
-  await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, '此主机');
   await settingsTab(page, '高级').click();
   await field.fill('/local/bin\n/bin');

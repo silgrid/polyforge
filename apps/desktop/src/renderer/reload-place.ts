@@ -1,5 +1,4 @@
 import { useEffect, useRef } from 'react';
-import { onPhone } from '@polyforge/ui/kit/browser';
 import type { SettingsPlace } from '@polyforge/ui/settings';
 
 export type CenterPage = 'conversation' | 'memory' | 'work-items' | 'workflows' | 'aihub';
@@ -20,7 +19,7 @@ export function useReloadPlace(place: ReloadPlace) {
   shown.current = place;
   useEffect(() => {
     window.addEventListener('pagehide', () => {
-      try { if (onPhone()) sessionStorage.setItem(key, JSON.stringify(shown.current)); } catch {}
+      try { sessionStorage.setItem(key, JSON.stringify(shown.current)); } catch {}
     });
   }, []);
 }
