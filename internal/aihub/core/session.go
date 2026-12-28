@@ -1,36 +1,9 @@
 package core
 
-// session.go — the v1.5 session-id ownership model:
-// docs/design/polyforge-vnext/reference.md §3 (the archived
-// v1.5-api-contract.md / v1.5-session-model.md hold the original rulings;
-// B1 pre-claim journal is client-side; B3 identity/credential split and
-// the M1–M5 rulings are enforced here).
-//
-//   - Claim  (POST .../claim, replaced handler): CAS in ONE transaction —
-//     status==queued AND session_hash IS NULL AND bundle present AND no
-//     unfinished blockers (M1 joint gate). Idempotent on the session
-//     secret itself (D4): the holder's repeated claim answers the same
-//     claim; a secret whose session was superseded, force-ended or
-//     ended answers CORE-403 STALE_SESSION.
-//   - Verify (POST .../session-verify): compare-only (B3): the hub stores
-//     only hex(sha256(session_id)); no state change, no secret echo.
-//   - Attach (POST .../session-attach): same-session resume of a paused
-//     WI (M3); clean_pause WIs refuse (operator pause is not
-//     auto-resumable).
-//   - ForceEnd (POST .../force-end-session): the recovery
-//     door — ends a stuck holder's session without its secret (WI ->
-//     queued, old secret fenced); the supersession event carries the OLD
-//     fingerprint (m4 audit). Any daemon then claims normally.
-//   - End (POST .../session-end): session-fenced terminal verdict; the
-//     session row is cleared entirely (M2: blocked = status blocked +
-//     cleared session, excluded from the claim gate).
-//   - Pause: the M3 pause transition for session-held WIs (session KEPT,
-//     status=paused, clean_pause set), reached as session-end's 4th
-//     verdict ("paused").
-//
-// The git push credential's session path (fencing-on-use, §1.6) lives in
-// owner.go's CheckSessionCredential and validates against the SAME stored
-// hash, so a claim here is the only thing that can make a push valid.
+// Who holds a work item: the one session whose secret the hub knows only as
+// hex(sha256(session_id)). The git push credential is checked against the same
+// stored hash (owner.go), so only a claim here can make a push valid. No answer
+// ever carries the secret or its hash; the fingerprint is the public handle.
 
 import (
 	"database/sql"
@@ -44,22 +17,17 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// SessionManager is the v1.5 ownership-arbitration face.
 type SessionManager struct{ db *DB }
 
 func NewSessionManager(db *DB) *SessionManager { return &SessionManager{db: db} }
 
-// queryRower is the shared read surface of *DB and *sql.Tx (the single
-// writer's snapshot is authoritative for every in-transaction recheck).
+// queryRower is *DB or *sql.Tx.
 type queryRower interface {
 	QueryRow(query string, args ...any) *sql.Row
 }
 
-// ---------------------------------------------------------------------------
-// Session row + public view (m4)
-
-// sessionRow is the session block of a work_items row (plus the fields
-// the claim/diagnosis paths need on the same read).
+// sessionRow is the session block of a work_items row, with what the claim
+// reads beside it.
 type sessionRow struct {
 	Status      string
 	Hash        sql.NullString
@@ -71,11 +39,8 @@ type sessionRow struct {
 	ProjectID   string
 }
 
-// sessionHeld reports whether the row carries a live session.
 func sessionHeld(r *sessionRow) bool { return r.Hash.Valid && r.Hash.String != "" }
 
-// loadSessionRow reads the session block (one query, works on *DB and
-// *sql.Tx alike). A missing WI is the typed CORE-404.
 func loadSessionRow(q queryRower, wiID string) (*sessionRow, error) {
 	var r sessionRow
 	err := q.QueryRow(`SELECT status, session_hash, session_fingerprint, session_machine,
@@ -92,9 +57,7 @@ func loadSessionRow(q queryRower, wiID string) (*sessionRow, error) {
 	return &r, nil
 }
 
-// SessionPublic is the m4 public audit block every WorkItem JSON response
-// carries. NEVER a hash, never the secret — the fingerprint is the public
-// handle (B3).
+// SessionPublic rides every work item answer: NEVER a hash, never the secret.
 type SessionPublic struct {
 	SessionFingerprint string `json:"session_fingerprint,omitempty"`
 	SessionMachine     string `json:"session_machine,omitempty"`
@@ -102,42 +65,31 @@ type SessionPublic struct {
 	CleanPause         bool   `json:"clean_pause"`
 }
 
-// WIView is a WorkItem with its public session audit block attached. It
-// marshals as the api.WorkItem JSON plus the SessionPublic fields
-// (embedded structs flatten); Phase 0's api.WorkItem itself is frozen and
-// gains nothing, so the block rides alongside it at the server boundary.
-// The frozen §4.6 repo inventory rides the same way: a
-// well-formed create must be observable on the WI view, not silently
-// discarded; it is omitted when the WI declared none.
+// WIView is a work item with its public session block and its repo inventory,
+// flattened beside the api.WorkItem fields.
 type WIView struct {
 	api.WorkItem
 	SessionPublic
 	RepoInventory []RepoDecl `json:"repo_inventory,omitempty"`
-	// WaitingFor is read-only and derived: the unfinished
-	// blockers (status other than wrapped) of a QUEUED work item — its
-	// `blocks` blockers and, for a bundle-bound parent, its children
-	// (via "child") — who it is waiting for. Never
-	// persisted, not a state; omitted when the WI waits on nobody.
+	// WaitingFor is derived, never stored: whom a ready work item waits for,
+	// its unfinished `blocks` blockers and a bound parent's children.
 	WaitingFor []WaitingBlocker `json:"waiting_for,omitempty"`
-	// Comments is the append-only comment thread of this
-	// work item in time (insertion) order. It rides every detail read;
-	// no edit or delete path exists.
+	// Comments is the whole thread in insertion order; there is no edit or
+	// delete.
 	Comments []api.Comment `json:"comments"`
-	// inv is the raw frozen inventory column (the ready queue's gate).
+	// inv is the raw repo_inventory column.
 	inv string
 }
 
-// WaitingBlocker is one entry of the derived waiting_for list (the wire
-// shape, api.WaitingBlocker). Via (additive) says why it
-// waits: "child" for a child of a bundle-bound parent; omitted for a
+// WaitingBlocker's Via is "child" for a child of a bundle-bound parent, empty
+// for a `blocks` edge.
 // `blocks` dependency edge.
 type WaitingBlocker = api.WaitingBlocker
 
-// waitingForBatch derives the waiting_for lists of many WIs in ONE query.
-// Only ready dependents carry one (the only status a claim starts
-// from); the relation and the release predicate are unfinishedBlockers'
-// (waitEdgesSQL; only done releases). A child that is also a `blocks`
-// blocker of its bound parent is listed once, as the child.
+// waitingForBatch derives the waiting_for lists of many work items in one
+// query. Only ready ones carry one: a claim starts from no other status. The
+// relation and release predicate must be unfinishedBlockers'. A child that is
+// also a `blocks` blocker is listed once, as the child.
 func (db *DB) waitingForBatch(ids []string) (map[string][]WaitingBlocker, error) {
 	out := map[string][]WaitingBlocker{}
 	if len(ids) == 0 {
@@ -176,18 +128,10 @@ func (db *DB) waitingForBatch(ids []string) (map[string][]WaitingBlocker, error)
 	return out, rows.Err()
 }
 
-// ---------------------------------------------------------------------------
-// Claim (reference.md §3.2)
-
-// resolveSessionMachine resolves the machine id a claim/attach records,
-// on the caller's own transaction snapshot: the id itself, unless a
-// machines row says another operator owns it, which is refused AUTH-403
-// with nothing written. A machine without a row or an operator yet is
-// recorded too: a claim may land before its first heartbeat, and only the
-// recorded name makes it the holder afterwards. Admins follow the same
-// rule — the ownership is the caller's, not the role's. An empty
-// machine_id (the attach default) keeps the recorded machine and never
-// reaches the machines table.
+// resolveSessionMachine refuses a machine another operator owns, admins
+// included. A machine without a row or an operator yet is recorded too: a claim
+// may land before its first heartbeat, and only the recorded name makes it the
+// holder afterwards. An empty id (attach) means the recorded machine stays.
 func resolveSessionMachine(q queryRower, machineID, callerID string) (string, error) {
 	if machineID == "" {
 		return "", nil
@@ -204,26 +148,17 @@ func resolveSessionMachine(q queryRower, machineID, callerID string) (string, er
 		"machine %s is registered to another operator; claim or attach with a --machine-id you operate", machineID)
 }
 
-// Claim executes the v1.5 CAS claim. callerIdentity is the api-key's
-// user id (the claim's assignee). The response carries the public
-// fingerprint only — the secret never echoes.
-//
-// The session secret is the replay key (D4): a claim whose answer was
-// lost is repeated with the same secret, and while that session holds the
-// WI the repeat answers the same claim, re-read from the row. A secret
-// whose session was superseded or ended is refused
-// STALE_SESSION: a superseded or ended session never claims again.
-// An idempotency_key an older daemon still sends is an unknown body field
-// and ignored by the decoder.
+// Claim: the session secret is the replay key. A claim whose answer was lost is
+// repeated with the same secret and answers the same claim while that session
+// holds the work item; a superseded or ended session never claims again.
 func (m *SessionManager) Claim(wiID string, req api.SessionClaimRequest, callerIdentity string) (*api.SessionClaim, error) {
 	if strings.TrimSpace(req.SessionID) == "" {
 		return nil, Fail(api.ErrCoreBadInput, "", "session_id required (the client-minted secret)")
 	}
 	hash := api.SessionHashHex(req.SessionID)
 	fp := api.SessionFingerprint(req.SessionID)
-	// The joint gate is diagnosed on the transaction's own snapshot and the
-	// guarded UPDATE writes it; the store has a single connection (Open:
-	// SetMaxOpenConns(1)), so nothing interleaves between the two.
+	// The gate and the guarded UPDATE share a transaction on the store's
+	// single connection, so nothing interleaves between the two.
 	tx, err := m.db.Begin()
 	if err != nil {
 		return nil, err
@@ -258,7 +193,7 @@ func (m *SessionManager) Claim(wiID string, req api.SessionClaimRequest, callerI
 	if n, _ := res.RowsAffected(); n == 0 {
 		return nil, Fail(api.ErrCoreConflict, "RACE_LOST", "state changed concurrently")
 	}
-	// the claim settles claim_for: whose host was to claim it is moot now
+	// Whose host was to claim it is moot now.
 	if err := dropAttrTx(tx, wiID, api.ClaimForKey); err != nil {
 		return nil, err
 	}
@@ -286,13 +221,10 @@ func (m *SessionManager) Claim(wiID string, req api.SessionClaimRequest, callerI
 	return claim, nil
 }
 
-// ClaimGate answers the refusal a claim with this secret would meet now
-// (nil: eligible, a holder's replay included), read on the store's own
-// snapshot with nothing written. The server asks it before creating the
-// work item's bare repo, so a refused claim (terminal, held, not queued,
-// dependency-blocked, registration-only) never leaves an empty repo;
-// Claim's own transaction stays the authority. A claim that passes here
-// and then loses the CAS race still created (idempotently) the repo.
+// ClaimGate answers the refusal a claim with this secret would meet now, with
+// nothing written. The server asks it before creating the work item's bare
+// repo, so a refused claim leaves no empty repo; Claim's own transaction stays
+// the authority.
 func (m *SessionManager) ClaimGate(wiID, sessionID, machineID string) error {
 	if strings.TrimSpace(sessionID) == "" {
 		return Fail(api.ErrCoreBadInput, "", "session_id required (the client-minted secret)")
@@ -301,10 +233,8 @@ func (m *SessionManager) ClaimGate(wiID, sessionID, machineID string) error {
 	return err
 }
 
-// claimGate is the claim's eligibility diagnosis on one snapshot: the
-// holder's replay (replay true), else STALE_SESSION for a secret that
-// claimed before, else the joint gate, blockers and bundle legs, and last
-// the project-wide holds (claimhold.go).
+// claimGate is the claim's eligibility on one snapshot; replay is true for the
+// session that already holds the work item.
 func claimGate(q holdQuerier, wiID, sessionID, machineID string) (*sessionRow, bool, error) {
 	hash := api.SessionHashHex(sessionID)
 	fp := api.SessionFingerprint(sessionID)
@@ -338,9 +268,6 @@ func claimGate(q holdQuerier, wiID, sessionID, machineID string) (*sessionRow, b
 	return row, false, nil
 }
 
-// claimAnswerTx assembles the claim answer of the session that holds row:
-// identity from the row, repos and the parked seal read on the same
-// snapshot.
 func claimAnswerTx(tx *sql.Tx, wiID string, row *sessionRow) (*api.SessionClaim, error) {
 	claim := &api.SessionClaim{
 		WorkItemID:         wiID,
@@ -358,9 +285,7 @@ func claimAnswerTx(tx *sql.Tx, wiID string, row *sessionRow) (*api.SessionClaim,
 	return claim, nil
 }
 
-// sessionClaimedBefore reports whether the session with fingerprint fp
-// ever claimed the work item: its session_claimed event is the durable
-// record.
+// sessionClaimedBefore reads the durable record: the session_claimed event.
 func sessionClaimedBefore(q queryRower, wiID, fp string) (bool, error) {
 	var one int
 	err := q.QueryRow(`SELECT 1 FROM wi_events WHERE work_item_id=?1 AND event_type='session_claimed'
@@ -371,18 +296,12 @@ func sessionClaimedBefore(q queryRower, wiID, fp string) (bool, error) {
 	return err == nil, err
 }
 
-// dependencyBlockedDetail is the DEPENDENCY_BLOCKED refusal text
-// (failed/canceled blockers keep the dependent waiting;
-// a bundle-bound parent waits for its children).
 const dependencyBlockedDetail = "work item has an unfinished blocking dependency or child " +
 	"(only a done blocker releases; see waiting_for: remove an edge with `pf file dep rm`, " +
 	"detach a child with `pf file edit <child> --parent \"\"`)"
 
-// diagnoseClaimGate is the M1 joint CAS gate's error face. Order matters:
-// terminal first (CORE-410), then session-held (the precise double-claim
-// diagnosis), then status; blockers and the bundle are checked after
-// these by the caller (the v1 precedence — DEPENDENCY_BLOCKED wins over
-// NOT_CLAIMABLE for a WI with both problems — is preserved).
+// diagnoseClaimGate: the order matters. Terminal first, then held, then status;
+// the caller checks blockers and the bundle after these.
 func diagnoseClaimGate(row *sessionRow) error {
 	if isTerminal(row.Status) {
 		return Fail(api.ErrCoreGone, "TERMINAL_STATE", "work item is in terminal state %s", row.Status)
@@ -398,8 +317,7 @@ func diagnoseClaimGate(row *sessionRow) error {
 	return nil
 }
 
-// diagnoseClaimBundle is the gate's bundle leg (registration tickets never
-// execute).
+// diagnoseClaimBundle: a registration ticket never executes.
 func diagnoseClaimBundle(row *sessionRow) error {
 	if !row.BundleName.Valid || row.BundleName.String == "" {
 		return Fail(api.ErrCoreConflict, "NOT_CLAIMABLE",
@@ -408,9 +326,6 @@ func diagnoseClaimBundle(row *sessionRow) error {
 	return nil
 }
 
-// projectReposTx reads the project's task-repo inventory on the claim's
-// own snapshot (the runtime clones each entry into the capsule before the
-// agent starts).
 func projectReposTx(tx queryRower, projectID string) ([]api.ProjectRepo, error) {
 	var reposJSON string
 	err := tx.QueryRow(`SELECT repos FROM projects WHERE id=?1`, projectID).Scan(&reposJSON)
@@ -432,13 +347,8 @@ func projectReposTx(tx queryRower, projectID string) ([]api.ProjectRepo, error) 
 	return repos, nil
 }
 
-// ---------------------------------------------------------------------------
-// Verify (reference.md §3.3, compare-only B3)
-
-// Verify compares the presented secret's hash against the stored one.
-// No state change, no event, no secret echo: the answer says whether the
-// caller's session is still the holder and — for a superseded daemon to
-// self-diagnose — who holds it now (public fingerprint only).
+// Verify only compares: a superseded daemon learns who holds the work item now
+// (public fingerprint) and can diagnose itself.
 func (m *SessionManager) Verify(wiID, sessionID string) (*api.SessionVerifyResponse, error) {
 	if strings.TrimSpace(sessionID) == "" {
 		return nil, Fail(api.ErrCoreBadInput, "", "session_id required")
@@ -459,13 +369,8 @@ func (m *SessionManager) Verify(wiID, sessionID string) (*api.SessionVerifyRespo
 	return resp, nil
 }
 
-// ---------------------------------------------------------------------------
-// Attach (reference.md §3.3, M3 same-session resume)
-
-// Attach resumes a paused WI under the SAME session: hash matches AND
-// status==paused AND clean_pause==0 → running. Machine/owner refresh to
-// the requester's values; session_started_at keeps the original claim
-// time (the session never changed).
+// Attach resumes a paused work item under the SAME session, so
+// session_started_at keeps the claim's time.
 func (m *SessionManager) Attach(wiID string, req api.SessionAttachRequest, callerIdentity string) (*api.SessionClaim, error) {
 	if strings.TrimSpace(req.SessionID) == "" {
 		return nil, Fail(api.ErrCoreBadInput, "", "session_id required")
@@ -480,9 +385,6 @@ func (m *SessionManager) Attach(wiID string, req api.SessionAttachRequest, calle
 	if err != nil {
 		return nil, err
 	}
-	// The recorded machine: the resolved ownership of the body's
-	// machine_id, or the row's own machine when the body
-	// names none.
 	machine := row.Machine.String
 	if req.MachineID != "" {
 		if machine, err = resolveSessionMachine(tx, req.MachineID, callerIdentity); err != nil {
@@ -516,12 +418,11 @@ func (m *SessionManager) Attach(wiID string, req api.SessionAttachRequest, calle
 		SessionFingerprint: row.Fingerprint.String,
 		MachineID:          machine,
 		BundleName:         row.BundleName.String,
-		ClaimedAt:          row.StartedAt.String, // the session's own start
+		ClaimedAt:          row.StartedAt.String,
 	}, nil
 }
 
-// AttachGate is ClaimGate for the attach route: the refusal an attach
-// with this secret would meet now, read with nothing written.
+// AttachGate is ClaimGate for the attach route.
 func (m *SessionManager) AttachGate(wiID, sessionID string) error {
 	if strings.TrimSpace(sessionID) == "" {
 		return Fail(api.ErrCoreBadInput, "", "session_id required")
@@ -530,8 +431,6 @@ func (m *SessionManager) AttachGate(wiID, sessionID string) error {
 	return err
 }
 
-// attachGate is the attach's eligibility diagnosis on one snapshot: the
-// secret holds the work item, which is paused and not clean-paused.
 func attachGate(q queryRower, wiID, sessionID string) (*sessionRow, error) {
 	row, err := loadSessionRow(q, wiID)
 	if err != nil {
@@ -549,41 +448,29 @@ func attachGate(q queryRower, wiID, sessionID string) (*sessionRow, error) {
 	return row, nil
 }
 
-// ---------------------------------------------------------------------------
-// Force end (v2-converge §6, §8 tier four)
-
-// ForceEnd is the admin/maintainer recovery door for a work item held by a
-// dead or stuck daemon: it ends the live session WITHOUT the holder's
-// secret, returning the WI to ready with the session row cleared. The old
-// holder is fenced by construction (its secret matches no
-// stored hash: git push -> GIT-401, session-end/pause/verify -> stale), and
-// any daemon then claims the ready WI through the ordinary claim path,
-// restoring progress from the capsule revision chain. Gate: running,
-// paused or wrapping (a session is held) and a non-empty reason. The
-// door is also where a lost host's or a stalled work item goes back to
-// ready (ForceEndGuarded). The session_superseded event carries the OLD
-// fingerprint (m4 audit).
+// ForceEnd is the recovery door for a work item held by a dead or stuck daemon:
+// it ends the session WITHOUT its secret and returns the work item to ready.
+// The old holder is fenced, as its secret matches no stored hash. The
+// session_superseded event carries the OLD fingerprint.
 func (m *SessionManager) ForceEnd(wiID, reason, callerIdentity string) error {
 	return m.ForceEndGuarded(wiID, reason, callerIdentity, ForceEndGuard{})
 }
 
-// ForceEndGuard is what a force-end must find in its own transaction
-// besides a held session: the right a caller rests on is judged against
-// the same snapshot the update is fenced on, so a session swapped or a
-// heartbeat landed between the caller's read and this write refuses.
+// ForceEndGuard is what a force-end must find in its own transaction: a session
+// swapped or a heartbeat landed between the caller's read and this write
+// refuses it.
 type ForceEndGuard struct {
-	// Basis is recorded on the event ("" records none).
+	// Basis is the right the caller rests on, recorded on the event.
 	Basis string
-	// HolderOperator, when set, must be the current operator of the
-	// machine holding the session.
+	// HolderOperator, when set, must be the holding machine's current
+	// operator.
 	HolderOperator string
-	// Offline, when set, must name the held session and its machine, and
-	// that machine's last heartbeat must be at least OfflineFloor old.
+	// Offline, when set, must name the held session and its machine, silent
+	// for at least OfflineFloor.
 	Offline      *api.HolderOffline
 	OfflineFloor time.Duration
 }
 
-// ForceEndGuarded is ForceEnd with the guard g checked in its transaction.
 func (m *SessionManager) ForceEndGuarded(wiID, reason, callerIdentity string, g ForceEndGuard) error {
 	if strings.TrimSpace(reason) == "" {
 		return Fail(api.ErrCoreBadInput, "", "reason required")
@@ -613,8 +500,8 @@ func (m *SessionManager) ForceEndGuarded(wiID, reason, callerIdentity string, g 
 		return err
 	}
 	now := Now()
-	// Fenced on the hash read in this snapshot: a concurrent end/swap
-	// refuses instead of ending someone else's fresh session.
+	// Fenced on the hash read above: a concurrent end or swap refuses instead
+	// of ending someone else's fresh session.
 	res, err := tx.Exec(`UPDATE work_items SET status='ready', session_hash=NULL, session_fingerprint=NULL,
 		session_machine=NULL, session_started_at=NULL, clean_pause=0,
 		waiting_on=NULL, updated_at=?1
@@ -650,8 +537,7 @@ func (m *SessionManager) ForceEndGuarded(wiID, reason, callerIdentity string, g 
 	return tx.Commit()
 }
 
-// checkForceEndGuard judges g against the held row; it answers the
-// offline evidence the event records (nil when g carries none).
+// checkForceEndGuard answers the offline evidence the event records.
 func checkForceEndGuard(tx txExecer, row *sessionRow, g ForceEndGuard) (map[string]any, error) {
 	if g.HolderOperator != "" {
 		var operator sql.NullString
@@ -692,17 +578,10 @@ func checkForceEndGuard(tx txExecer, row *sessionRow, g ForceEndGuard) (map[stri
 	}, nil
 }
 
-// ---------------------------------------------------------------------------
-// Session end (reference.md §3.3) and pause (M3)
-
-// parkedSealKey is the WI attrs key carrying the parked verdict's sealed
-// capsule head (v2-converge §7): {"head": sha, "machine": id}. It rides the
-// existing business attrs JSON. Set by End(parked) with a head, cleared by
-// every other End/Pause and by a return to draft, read by the claim answer
-// so a continue on a different machine can check its clone. Create, the
-// attrs write and a session end's attrs refuse the key (checkAttrs), so
-// only this file writes the seal; a missing or unreadable one only
-// disables the check (fail open).
+// parkedSealKey holds a parked work item's sealed capsule head, {"head": sha,
+// "machine": id}, so that a continue on another machine can check its clone.
+// Only this file writes it: checkAttrs refuses the key elsewhere. A missing or
+// unreadable seal only disables the check.
 const parkedSealKey = "parked_seal"
 
 type txExecer interface {
@@ -725,7 +604,6 @@ func loadAttrsTx(tx txExecer, wiID string) (map[string]any, error) {
 	return attrs, nil
 }
 
-// setParkedSealTx records (head != "") or clears (clear) the seal.
 func setParkedSealTx(tx txExecer, wiID, head, machine string, clear bool) error {
 	if head == "" && !clear {
 		return nil
@@ -750,9 +628,8 @@ func setParkedSealTx(tx txExecer, wiID, head, machine string, clear bool) error 
 	return err
 }
 
-// mergeAttrsTx merges set into the work item's attrs key by key (a nil
-// value deletes the key; every other attr stays) — the wrapped session
-// end's hand-off.
+// mergeAttrsTx merges set into the work item's attrs key by key; a nil value
+// deletes the key.
 func mergeAttrsTx(tx txExecer, wiID string, set map[string]any) error {
 	attrs, err := loadAttrsTx(tx, wiID)
 	if err != nil {
@@ -779,7 +656,6 @@ func mergeAttrsTx(tx txExecer, wiID string, set map[string]any) error {
 	return err
 }
 
-// parkedSealTx reads the recorded seal ("" when none).
 func parkedSealTx(tx txExecer, wiID string) (head, machine string) {
 	attrs, err := loadAttrsTx(tx, wiID)
 	if err != nil {
@@ -791,19 +667,12 @@ func parkedSealTx(tx txExecer, wiID string) (head, machine string) {
 	return head, machine
 }
 
-// End is the session-fenced verdict of the session holding the work item
-// (wistatus.go's session-end door): paused (Pause) and wrapping keep the
-// session; done (from wrapping only), failed, parked and draft clear it,
-// with the current step. parked also records the sealed head and sets
-// waiting_on owner; draft clears the parked seal. A repeated wrapping on
-// a work item already wrapping is the same verdict again: no write.
+// End: wrapping keeps the session; done, failed, parked and draft clear it. A
+// repeated wrapping on a work item already wrapping writes nothing.
 func (m *SessionManager) End(wiID string, req api.SessionEndRequest, callerIdentity string) error {
 	switch req.Status {
 	case api.StatusDone, api.StatusFailed, api.StatusParked, api.StatusWrapping, api.StatusDraft:
 	case api.StatusPaused:
-		// "paused" routes to the M3
-		// pause transition — the session is KEPT (restart attaches), the
-		// clean_pause flag rides the same atomic fenced UPDATE.
 		return m.Pause(wiID, req.SessionID, req.CleanPause, req.Note, callerIdentity)
 	default:
 		return Fail(api.ErrCoreBadInput, "", "status must be one of wrapping|done|failed|parked|paused|draft (got %q)", req.Status)
@@ -837,8 +706,8 @@ func (m *SessionManager) End(wiID string, req api.SessionEndRequest, callerIdent
 		return err
 	}
 	if req.Status == api.StatusWrapping && row.Status == api.StatusPaused && row.CleanPause {
-		// paused -> wrapping exists for a daemon replaying a close it had
-		// decided; an operator's pause is never wrapped up past the owner.
+		// This move exists for a daemon replaying a close it had decided; an
+		// operator's pause is never wrapped up past the owner.
 		return Fail(api.ErrCoreConflict, "ILLEGAL_TRANSITION",
 			"an operator-paused work item does not move to wrapping: resume it first")
 	}
@@ -857,9 +726,8 @@ func (m *SessionManager) End(wiID string, req api.SessionEndRequest, callerIdent
 	if req.Status == api.StatusParked {
 		sets = append(sets, "waiting_on='owner'")
 	}
-	// Fenced: the guarded hash and status in the WHERE are the fence — a
-	// session swapped or a status moved concurrently refuses instead of
-	// settling someone else's work item.
+	// The hash and status in the WHERE are the fence: a session swapped or a
+	// status moved concurrently refuses.
 	args = append(args, wiID, row.Hash.String, row.Status)
 	res, err := tx.Exec(`UPDATE work_items SET `+strings.Join(sets, ",")+` WHERE id=? AND session_hash=? AND status=?`, args...)
 	if err != nil {
@@ -881,10 +749,8 @@ func (m *SessionManager) End(wiID string, req api.SessionEndRequest, callerIdent
 		}
 		return tx.Commit()
 	}
-	// The parked verdict records the sealed head (+ the sealing machine,
-	// from the session row); any other verdict clears a stale seal. A
-	// parked verdict without a head (an abandoned claim) keeps the
-	// standing seal.
+	// A parked verdict without a head (an abandoned claim) keeps the standing
+	// seal; any other verdict clears it.
 	if err := setParkedSealTx(tx, wiID, req.HeadSHA, row.Machine.String, req.Status != api.StatusParked); err != nil {
 		return err
 	}
@@ -916,7 +782,6 @@ func (m *SessionManager) End(wiID string, req api.SessionEndRequest, callerIdent
 	return tx.Commit()
 }
 
-// dropAttrTx removes one top-level attrs key (no write when absent).
 func dropAttrTx(tx txExecer, wiID, key string) error {
 	attrs, err := loadAttrsTx(tx, wiID)
 	if err != nil {
@@ -934,8 +799,8 @@ func dropAttrTx(tx txExecer, wiID, key string) error {
 	return err
 }
 
-// clearHeldAttrsTx drops the attrs a session's end leaves stale: the
-// current step always, the parked seal too when seal is set.
+// clearHeldAttrsTx drops the attrs a session's end leaves stale: the current
+// step always, the parked seal too when seal is set.
 func clearHeldAttrsTx(tx txExecer, wiID string, seal bool) error {
 	attrs, err := loadAttrsTx(tx, wiID)
 	if err != nil {
@@ -958,11 +823,9 @@ func clearHeldAttrsTx(tx txExecer, wiID string, seal bool) error {
 	return err
 }
 
-// Pause is the M3 pause transition for session-held WIs, reached as
-// session-end's "paused" verdict (the merge amend): the session is KEPT
-// (a same-machine restart attaches back through it), status becomes
-// paused, and clean_pause records WHO paused — 1 = operator pause (never auto-resumed;
-// only a CLI unpause (or a force-end + re-claim) may resume), 0 = daemon shutdown.
+// Pause KEEPS the session, so a same-machine restart attaches back.
+// cleanPause records who paused: true = an operator, never auto-resumed;
+// false = a daemon shutdown.
 func (m *SessionManager) Pause(wiID, sessionID string, cleanPause bool, note, callerIdentity string) error {
 	if strings.TrimSpace(sessionID) == "" {
 		return Fail(api.ErrCoreBadInput, "", "session_id required")

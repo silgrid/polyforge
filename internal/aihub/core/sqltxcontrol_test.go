@@ -2,11 +2,10 @@ package core
 
 // carries: deploy/sql/*/upgrade.sql, internal/aihub/core/sqltxcontrol_test.go
 
-// sqltxcontrol_test.go: no deploy/sql upgrade.sql carries its own transaction
-// control. Both executors run a version's whole upgrade.sql inside ONE transaction they open themselves
-// (MigrateVersion's BEGIN IMMEDIATE here, deploy.sh's python runner there) and check the probe and expected_deltas
-// before they commit. A COMMIT (or BEGIN, END, ROLLBACK, SAVEPOINT, RELEASE) in the script would land part of it
-// outside that transaction, so a failure after it means more than "nothing applied, the version is absent".
+// Both executors run a version's whole upgrade.sql inside ONE transaction they
+// open themselves and check the probe and expected_deltas before they commit. A
+// transaction statement in the script would land part of it outside, so a
+// failure after it would no longer mean "nothing applied".
 
 import (
 	"fmt"
@@ -17,14 +16,13 @@ import (
 	deploysql "github.com/silgrid/polyforge/deploy/sql"
 )
 
-// sqlToken is one word (upper-cased) or ";" of a script, outside comments, string literals and quoted identifiers.
 type sqlToken struct {
 	word string
 	line int
 }
 
-// sqlTokens scans script into words and statement ends: "--" and "/* */" comments, '…' literals and "…", `…`,
-// […] identifiers are skipped (their newlines still counted).
+// sqlTokens skips comments, literals and quoted identifiers; their newlines
+// still count.
 func sqlTokens(script string) []sqlToken {
 	var out []sqlToken
 	line := 1
@@ -79,10 +77,9 @@ func sqlTokens(script string) []sqlToken {
 	return out
 }
 
-// sqlTxControl answers, as "line N: <word> …", each statement of script that is SQLite transaction control: one whose
-// first word is BEGIN, COMMIT, END, ROLLBACK, SAVEPOINT or RELEASE. A CREATE TRIGGER statement runs to its body's END
-// (CASE … END nested), so the body's BEGIN, END and statements are not read as the script's own; RAISE(ROLLBACK, …)
-// and ON CONFLICT ROLLBACK sit inside a statement and are not statements.
+// sqlTxControl answers, as "line N: <word> …", each statement of script that is
+// transaction control. A CREATE TRIGGER statement runs to its body's END, so the
+// body's own BEGIN and END are not the script's.
 func sqlTxControl(script string) []string {
 	var found []string
 	var stmt []sqlToken
@@ -127,8 +124,6 @@ func sqlTxControl(script string) []string {
 	return found
 }
 
-// TestUpgradeSQLCarriesNoTransactionControl: every embedded deploy/sql/<version>/upgrade.sql leaves the transaction
-// to its executor.
 func TestUpgradeSQLCarriesNoTransactionControl(t *testing.T) {
 	names, err := fs.Glob(deploysql.FS, "v*/upgrade.sql")
 	if err != nil || len(names) == 0 {
@@ -146,7 +141,6 @@ func TestUpgradeSQLCarriesNoTransactionControl(t *testing.T) {
 	t.Logf("%d upgrade.sql scripts checked", len(names))
 }
 
-// TestSQLTxControlReader pins what the reader counts as a transaction statement and what it does not.
 func TestSQLTxControlReader(t *testing.T) {
 	for _, c := range []struct {
 		name, script string

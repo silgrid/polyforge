@@ -1,13 +1,5 @@
 package core
 
-// lease_test.go: the generic lease base.
-// Every assertion pins the decided time semantics — server
-// clock, 300 s TTL and 60 s waiter liveness (the >= boundary on both),
-// FIFO by the server's first-seen sequence, one holder per (kind, key),
-// a token minted per grant and checked on renew/release, and request-id
-// idempotency across a store restart. The clock is injected: no test
-// sleeps.
-
 import (
 	"encoding/json"
 	"errors"
@@ -20,10 +12,8 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// leaseBase is the fixed server time every case starts from.
 var leaseBase = time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
 
-// fakeClock is the injected server clock.
 type fakeClock struct {
 	mu sync.Mutex
 	t  time.Time
@@ -41,7 +31,6 @@ func (c *fakeClock) Advance(d time.Duration) {
 	c.mu.Unlock()
 }
 
-// newLeaseEnv opens one store and manager at leaseBase.
 func newLeaseEnv(t *testing.T) (*LeaseManager, *DB, *fakeClock) {
 	t.Helper()
 	return newLeaseEnvAt(t, t.TempDir())
@@ -60,12 +49,10 @@ func newLeaseEnvAt(t *testing.T, dir string) (*LeaseManager, *DB, *fakeClock) {
 	return m, db, clk
 }
 
-// leaseReq is one caller's identity.
 func leaseReq(id, key, machine, wi string) LeaseRequest {
 	return LeaseRequest{Kind: "landing", Key: key, RequestID: id, MachineID: machine, WorkItemID: wi, OperatorID: "u1"}
 }
 
-// mustLeaseAcquire answers the grant or fails.
 func mustLeaseAcquire(t *testing.T, m *LeaseManager, req LeaseRequest) *LeaseGrant {
 	t.Helper()
 	g, err := m.Acquire(req)
@@ -75,7 +62,6 @@ func mustLeaseAcquire(t *testing.T, m *LeaseManager, req LeaseRequest) *LeaseGra
 	return g
 }
 
-// leaseWantErr asserts the typed refusal code and reason.
 func leaseWantErr(t *testing.T, err error, code, reason string) {
 	t.Helper()
 	if err == nil {
@@ -99,9 +85,6 @@ func leaseWantErr(t *testing.T, err error, code, reason string) {
 
 var leaseTokenShape = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-// TestLeaseFIFO pins the decided FIFO grant: one holder per key, the
-// queue served by the server's first-seen order, and every grant made in
-// the granted caller's own poll transaction.
 func TestLeaseFIFO(t *testing.T) {
 	m, _, clk := newLeaseEnv(t)
 	const key = "github.com/o/app\nmain"
@@ -122,8 +105,8 @@ func TestLeaseFIFO(t *testing.T) {
 	if c.Status != LeaseStatusQueued || c.Position != 2 {
 		t.Fatalf("third acquire = %+v, want queued position 2", c)
 	}
-	// A release frees the key but grants nothing: B is granted on its own
-	// next poll, C stays queued behind it.
+	// A release frees the key but grants nothing: the grant is made in the
+	// granted caller's own poll.
 	if _, err := m.Release(leaseReq("r-a", key, "m-a", "alpha#1"), a.Token); err != nil {
 		t.Fatalf("release A: %v", err)
 	}
@@ -139,8 +122,6 @@ func TestLeaseFIFO(t *testing.T) {
 	}
 }
 
-// TestLeaseKeysIndependent pins that different keys never block each
-// other: a held lease on K1 leaves K2 immediately grantable.
 func TestLeaseKeysIndependent(t *testing.T) {
 	m, _, _ := newLeaseEnv(t)
 	k1 := mustLeaseAcquire(t, m, leaseReq("r1", "k1", "m1", "alpha#1"))
@@ -153,10 +134,8 @@ func TestLeaseKeysIndependent(t *testing.T) {
 	}
 }
 
-// TestLeaseWaiterEviction pins the 60 s waiter liveness and its
-// boundary: a waiter whose last poll is exactly 60 s old is out of the
-// queue, and a later acquire with the same request id queues at the tail
-// — the old sequence position never comes back.
+// A waiter whose last poll is exactly the TTL old is out; the old sequence
+// position never comes back.
 func TestLeaseWaiterEviction(t *testing.T) {
 	m, _, clk := newLeaseEnv(t)
 	const key = "github.com/o/app\nmain"
@@ -181,16 +160,12 @@ func TestLeaseWaiterEviction(t *testing.T) {
 		t.Fatalf("C at t0+60 = %+v, want position 1 after B's eviction", c2)
 	}
 	leaseWantErr(t, func() error { _, err := m.Lookup("r-b", "m-b", "alpha#1"); return err }(), api.ErrCoreNotFound, "LEASE_NOT_QUEUED")
-	// B comes back: a new queue row, tail position — never the old head.
 	b2 := mustLeaseAcquire(t, m, leaseReq("r-b", key, "m-b", "alpha#1"))
 	if b2.Status != LeaseStatusQueued || b2.Position != 2 {
 		t.Fatalf("B re-queued = %+v, want queued 2 behind C", b2)
 	}
 }
 
-// TestLeaseExpiryHandover pins the 300 s lease: without renewal the
-// holder is out at exactly the TTL, the next waiter is granted on its own
-// poll with a new token, and the old token cannot touch the lease.
 func TestLeaseExpiryHandover(t *testing.T) {
 	m, _, clk := newLeaseEnv(t)
 	const key = "github.com/o/app\nmain"
@@ -213,9 +188,6 @@ func TestLeaseExpiryHandover(t *testing.T) {
 	}
 }
 
-// TestLeaseStaleToken pins the token check: a superseded token neither
-// renews nor releases, the new holder is untouched, and a lease that
-// already expired answers lost and frees the key.
 func TestLeaseStaleToken(t *testing.T) {
 	m, _, clk := newLeaseEnv(t)
 	const key = "github.com/o/app\nmain"
@@ -240,8 +212,6 @@ func TestLeaseStaleToken(t *testing.T) {
 	if got, err := m.Release(leaseReq("r-b", key, "m-b", "alpha#2"), b.Token); err != nil || got.Status != LeaseStatusReleased {
 		t.Fatalf("release B = %+v, %v", got, err)
 	}
-	// No holder: the old token's renew is lost, its release is the
-	// idempotent no-change success, and the key is free for the next poll.
 	leaseWantErr(t, func() error { _, err := m.Renew(leaseReq("r-a", key, "m-a", "alpha#1"), a.Token); return err }(),
 		api.ErrCoreConflict, "LEASE_LOST")
 	if got, err := m.Release(leaseReq("r-a", key, "m-a", "alpha#1"), a.Token); err != nil || got.Status != LeaseStatusReleased {
@@ -253,10 +223,6 @@ func TestLeaseStaleToken(t *testing.T) {
 	}
 }
 
-// TestLeaseRequestIDIdempotent pins request-id idempotency: the retry of
-// an acquire answers the same state (held after a grant, no second token),
-// lookup answers only the same machine and work item, and a different
-// request id for the same machine and ticket is a new queue entry.
 func TestLeaseRequestIDIdempotent(t *testing.T) {
 	m, _, _ := newLeaseEnv(t)
 	const key = "github.com/o/app\nmain"
@@ -281,9 +247,7 @@ func TestLeaseRequestIDIdempotent(t *testing.T) {
 	}
 }
 
-// TestLeaseRestartNoDoubleHolder pins the store restart: the holder
-// survives it, a later waiter still waits for the expiry, and the
-// (kind, key) primary key refuses a second holder row outright.
+// The (kind, key) primary key itself refuses a second holder row.
 func TestLeaseRestartNoDoubleHolder(t *testing.T) {
 	dir := t.TempDir()
 	const key = "github.com/o/app\nmain"
@@ -311,12 +275,8 @@ func TestLeaseRestartNoDoubleHolder(t *testing.T) {
 	}
 }
 
-// TestLeaseConcurrentAcquire pins AC1's "simultaneous" half: several
-// independent callers start on one barrier and race for one key. Exactly
-// one is granted, every other one is queued, no call errors, and the queue
-// positions are a distinct 1..n-1 — a read-then-write split (no single
-// compare-and-write transaction) turns the extra callers into errors or a
-// second grant.
+// A read-then-write split instead of one transaction turns the extra callers
+// into errors or a second grant.
 func TestLeaseConcurrentAcquire(t *testing.T) {
 	m, _, _ := newLeaseEnv(t)
 	const key = "github.com/o/app\nmain"
@@ -366,10 +326,6 @@ func TestLeaseConcurrentAcquire(t *testing.T) {
 	}
 }
 
-// TestLeaseLookupExpired pins the recovered daemon's read: a grant whose
-// TTL passed is not reported held. Before a new acquire takes the key, the
-// lookup answers CORE-409 LEASE_LOST; after that acquire the request id is
-// not a lease request at all (CORE-404).
 func TestLeaseLookupExpired(t *testing.T) {
 	m, _, clk := newLeaseEnv(t)
 	const key = "github.com/o/app\nmain"

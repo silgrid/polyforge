@@ -1,10 +1,5 @@
 package core
 
-// pf295_ready_items_test.go (QUEUE-LOAD): the items view
-// reads only queued rows, yet its executable segment is the full queue's —
-// the same members in the same order — and SlimReadyItems drops content
-// and attrs, adds content_facts and echoes the view.
-
 import (
 	"encoding/json"
 	"testing"
@@ -48,7 +43,7 @@ func TestItemsOnlyIsTheFullQueuesItems(t *testing.T) {
 	if err := env.WIs.AddDependency(bq, d, "blocks"); err != nil {
 		t.Fatal(err)
 	}
-	// running / paused: the segment membership reads the status column alone
+	// raw SQL: the segment membership reads the status column alone
 	for id, st := range map[string]string{run: "running", pau: "paused"} {
 		if _, err := env.DB.Exec(`UPDATE work_items SET status=?1 WHERE id=?2`, st, id); err != nil {
 			t.Fatal(err)
@@ -83,7 +78,7 @@ func TestItemsOnlyIsTheFullQueuesItems(t *testing.T) {
 			t.Fatalf("%s: items-only read running %d / paused %d rows", p, len(only.Running), len(only.Paused))
 		}
 		if p == "alpha" && (len(full.Running) != 1 || len(full.Paused) != 1 || len(full.Items) != 4 || full.Items[0].ID != bq || full.Items[1].ID != u) {
-			// the ready order: the waited-on blocker first, then the urgent one
+			// the waited-on blocker first, then the urgent one
 			t.Fatalf("alpha full queue: %d items (first %s %s), %d running, %d paused", len(full.Items), full.Items[0].Goal, full.Items[0].Priority, len(full.Running), len(full.Paused))
 		}
 		if p == "bravo" {
@@ -121,7 +116,6 @@ func TestItemsOnlyIsTheFullQueuesItems(t *testing.T) {
 			if !marked.Acceptance || !marked.Analysis {
 				t.Fatalf("the analysed ticket's facts = %+v", marked)
 			}
-			// slimming copies the rows: its input keeps the bodies
 			if only.Items[1].ID != u || only.Items[1].Content == nil {
 				t.Fatalf("SlimReadyItems cleared its input's content")
 			}

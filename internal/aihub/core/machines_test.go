@@ -1,11 +1,7 @@
 package core
 
-// machines_test.go: the machine-heartbeat permission model at
-// the Core level — the WRITE decision. The cryptographic verdict is the
-// server's (it verifies the signature, the ±300 s window and the replay
-// cache), so these tests construct proofs directly: a signed proof carries
-// the authenticated caller and the key the server verified, an unsigned one
-// only the caller (always refused).
+// The cryptographic verdict is the server's, so these tests construct proofs
+// directly.
 
 import (
 	"strings"
@@ -15,14 +11,12 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// signedProof / unsignedProof are the two server verdicts this package sees.
 func signedProof(callerID, keyB64 string) HeartbeatProof {
 	return HeartbeatProof{CallerID: callerID, Signed: true, KeyB64: keyB64}
 }
 
 func unsignedProof(callerID string) HeartbeatProof { return HeartbeatProof{CallerID: callerID} }
 
-// registerMachine performs one signed first registration.
 func registerMachine(t *testing.T, env *testEnv, machineID, operatorID, keyB64 string) *HeartbeatResult {
 	t.Helper()
 	res, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{MachineID: machineID, PublicKey: keyB64},
@@ -33,9 +27,7 @@ func registerMachine(t *testing.T, env *testEnv, machineID, operatorID, keyB64 s
 	return res
 }
 
-// seedMachineRow inserts a machines row by raw SQL (a shape without
-// user_id): operator and public key are NULL when their
-// argument is "".
+// seedMachineRow: operator and public key are NULL when their argument is "".
 func seedMachineRow(t *testing.T, env *testEnv, machineID, operatorID, publicKey string) {
 	t.Helper()
 	var op, pk any
@@ -51,7 +43,6 @@ func seedMachineRow(t *testing.T, env *testEnv, machineID, operatorID, publicKey
 	}
 }
 
-// machineField reads one machines column as a string (” for NULL).
 func machineField(t *testing.T, env *testEnv, machineID, column string) string {
 	t.Helper()
 	var v string
@@ -68,7 +59,6 @@ func TestHeartbeatRegistersOnceThenRefreshes(t *testing.T) {
 		t.Fatalf("first heartbeat must register with the caller as operator: %+v", h1)
 	}
 
-	// A repeat is a refresh in place, same operator.
 	h2, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{MachineID: "m-reg", RuntimeVersion: "v2.20.8"},
 		signedProof(env.UserID, "pk-reg"), nil)
 	if err != nil {
@@ -79,8 +69,7 @@ func TestHeartbeatRegistersOnceThenRefreshes(t *testing.T) {
 	}
 
 	// Registration mints no machine user and issues no api key: the daemon
-	// runs on its operator-issued key, and operator_id is the machine's one
-	// identity.
+	// runs on its operator-issued key.
 	var minted int
 	if err := env.DB.QueryRow(`SELECT COUNT(*) FROM users WHERE email LIKE '%@machines.local'`).Scan(&minted); err != nil {
 		t.Fatalf("count machine users: %v", err)
@@ -89,8 +78,6 @@ func TestHeartbeatRegistersOnceThenRefreshes(t *testing.T) {
 		t.Fatalf("machine registration minted %d @machines.local user(s)", minted)
 	}
 
-	// Timestamp refresh: backdate, heartbeat, observe the stamp move to
-	// ~now (server-stamped; the payload has no client timestamp field).
 	old := time.Now().UTC().Add(-time.Hour).Format(time.RFC3339Nano)
 	if _, err := env.DB.Exec(`UPDATE machines SET last_heartbeat_at=? WHERE id='m-reg'`, old); err != nil {
 		t.Fatalf("backdate: %v", err)
@@ -115,7 +102,6 @@ func TestHeartbeatRegistersOnceThenRefreshes(t *testing.T) {
 func TestHeartbeatLivenessProjectionKeepVsReplace(t *testing.T) {
 	env := newEnv(t)
 	proof := signedProof(env.UserID, "pk-live")
-	// Register with a full projection.
 	if _, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{
 		MachineID: "m-live", PublicKey: "pk-live", Mode: "interactive", Role: "interactive",
 		LiveWIIDs: []string{"wi_b", "wi_a"}, RuntimeVersion: "v1.5",
@@ -129,12 +115,11 @@ func TestHeartbeatLivenessProjectionKeepVsReplace(t *testing.T) {
 	if ms[0].Mode != "interactive" || ms[0].RuntimeVersion != "v1.5" {
 		t.Fatalf("projection lost: %+v", ms[0])
 	}
-	// live_wi_ids is stored (order preserved) and read back.
 	if len(ms[0].LiveWIIDs) != 2 || ms[0].LiveWIIDs[0] != "wi_b" || ms[0].LiveWIIDs[1] != "wi_a" {
 		t.Fatalf("live_wi_ids round-trip: %+v", ms[0].LiveWIIDs)
 	}
 
-	// Empty mode / nil live_wi_ids: KEEP the stored values.
+	// Empty mode / nil live_wi_ids KEEP the stored values.
 	if _, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{MachineID: "m-live"}, proof, nil); err != nil {
 		t.Fatalf("keep heartbeat: %v", err)
 	}
@@ -143,7 +128,7 @@ func TestHeartbeatLivenessProjectionKeepVsReplace(t *testing.T) {
 		t.Fatalf("empty payload must keep the stored projection: %+v", ms[0])
 	}
 
-	// Empty (non-nil) live_wi_ids: REPLACE with nothing held live.
+	// Empty (non-nil) live_wi_ids REPLACE with nothing held live.
 	if _, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{MachineID: "m-live", LiveWIIDs: []string{}}, proof, nil); err != nil {
 		t.Fatalf("replace heartbeat: %v", err)
 	}
@@ -155,9 +140,6 @@ func TestHeartbeatLivenessProjectionKeepVsReplace(t *testing.T) {
 		t.Fatalf("empty mode must keep stored mode: %+v", ms[0])
 	}
 
-	// The additive superseded_at read: a fresh machine
-	// carries no stamp; a supersession stamps it and the read model
-	// carries the stamp (the /api/v1 mapping ignores it).
 	if ms[0].SupersededAt != "" {
 		t.Fatalf("a never-superseded machine carries a supersession stamp: %+v", ms[0])
 	}
@@ -176,7 +158,6 @@ func TestHeartbeatLivenessProjectionKeepVsReplace(t *testing.T) {
 		t.Fatalf("the supersession stamp is not read back: %+v", ms[0])
 	}
 
-	// A new mode replaces; a second machine appears in the same listing.
 	if _, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{MachineID: "m-live", Mode: "drain"}, proof, nil); err != nil {
 		t.Fatalf("mode replace: %v", err)
 	}
@@ -192,7 +173,6 @@ func TestHeartbeatLivenessProjectionKeepVsReplace(t *testing.T) {
 	if ms[0].Mode != "drain" {
 		t.Fatalf("mode not replaced: %+v", ms[0])
 	}
-	// Oldest heartbeat first: m-live's last refresh predates m-two's row.
 	if ms[0].ID != "m-live" || ms[1].ID != "m-two" {
 		t.Fatalf("listing order (oldest heartbeat first): %s, %s", ms[0].ID, ms[1].ID)
 	}
@@ -205,18 +185,11 @@ func TestHeartbeatBadInput(t *testing.T) {
 	}
 }
 
-// TestHeartbeatOnlyTheOperatorHasEffect pins R3/R4/R9: another caller is the
-// machine_id collision refusal (whatever it sends), the operator's own beat
-// may move role/launcher/capability, and a different presented key is
-// AUTH-403 without effect.
 func TestHeartbeatOnlyTheOperatorHasEffect(t *testing.T) {
 	env := newEnv(t)
 	op1, op2 := env.UserID, env.UserIDB
 	registerMachine(t, env, "m-op", op1, "pk-A")
 
-	// A different authenticated user → AUTH-403 saying another operator
-	// and suggesting --machine-id, but naming no one (the
-	// collision refusal never discloses the operator's id).
 	_, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{
 		MachineID: "m-op", Role: "interactive", Force: true, Launcher: "claude",
 	}, signedProof(op2, "pk-B"), nil)
@@ -230,7 +203,6 @@ func TestHeartbeatOnlyTheOperatorHasEffect(t *testing.T) {
 		t.Fatalf("a non-operator beat changed the role to %q", got)
 	}
 
-	// The operator presenting a different key: AUTH-403, no rebind.
 	_, err = env.Admin.HeartbeatAuthorized(MachineHeartbeat{MachineID: "m-op", PublicKey: "pk-B"},
 		signedProof(op1, "pk-B"), nil)
 	if !IsCode(err, api.ErrAuthForbidden) {
@@ -240,7 +212,6 @@ func TestHeartbeatOnlyTheOperatorHasEffect(t *testing.T) {
 		t.Fatalf("the key was rebound to %q", got)
 	}
 
-	// The operator may move the role (no other interactive holder).
 	res, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{
 		MachineID: "m-op", Role: "interactive", Launcher: "claude",
 	}, signedProof(op1, "pk-A"), nil)
@@ -252,9 +223,6 @@ func TestHeartbeatOnlyTheOperatorHasEffect(t *testing.T) {
 	}
 }
 
-// TestHeartbeatNullKeyRowBindsOnlyTheSigningKey pins R8: a row with
-// no bound key binds the key that signed the binding beat; an unsigned or
-// wrongly signed beat leaves it unbound.
 func TestHeartbeatNullKeyRowBindsOnlyTheSigningKey(t *testing.T) {
 	env := newEnv(t)
 	seedMachineRow(t, env, "m-legacy", env.UserID, "")
@@ -284,9 +252,6 @@ func TestHeartbeatNullKeyRowBindsOnlyTheSigningKey(t *testing.T) {
 	}
 }
 
-// TestHeartbeatNullOperatorRowNeedsGateAndSignature pins R8's second half:
-// claiming a row without an operator is a registration act — the gate
-// admits the claimer and the beat must be signed by the key it presents.
 func TestHeartbeatNullOperatorRowNeedsGateAndSignature(t *testing.T) {
 	env := newEnv(t)
 	seedMachineRow(t, env, "m-claim", "", "")
@@ -311,7 +276,6 @@ func TestHeartbeatNullOperatorRowNeedsGateAndSignature(t *testing.T) {
 		}
 	}
 
-	// A signed beat from an eligible member claims the row.
 	res, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{MachineID: "m-claim", PublicKey: "pk-c"},
 		signedProof(env.UserID, "pk-c"), nil)
 	if err != nil {
@@ -328,10 +292,6 @@ func TestHeartbeatNullOperatorRowNeedsGateAndSignature(t *testing.T) {
 	}
 }
 
-// TestHeartbeatRefreshIgnoresTheGate pins R5 in the by-value gate's shape
-// the server evaluates the registration gate before the
-// core call, and core enforces the verdict only on the two registration
-// acts — a refresh ignores it, a claim still answers it.
 func TestHeartbeatRefreshIgnoresTheGate(t *testing.T) {
 	env := newEnv(t)
 	registerMachine(t, env, "m-refresh", env.UserID, "pk-r")
@@ -350,14 +310,6 @@ func TestHeartbeatRefreshIgnoresTheGate(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// one heartbeat is one transaction — the race loser answers
-// the sequential outcome, never CORE-500, never a rebind.
-
-// TestHeartbeatSequentialLostClaimAnd409Backstop: the deterministic
-// companions of the race — a lost claim answered sequentially changes
-// nothing, and a residual registration INSERT UNIQUE violation maps to
-// CORE-409 (the backstop), never CORE-500.
 func TestHeartbeatSequentialLostClaimAnd409Backstop(t *testing.T) {
 	env := newEnv(t)
 	seedMachineRow(t, env, "m-seq-claim", "", "")
@@ -377,9 +329,8 @@ func TestHeartbeatSequentialLostClaimAnd409Backstop(t *testing.T) {
 		t.Fatalf("lost claim rebound public_key to %q", got)
 	}
 
-	// The backstop: a row that slipped past the transaction's read (not
-	// reachable through HeartbeatAuthorized — one transaction serializes
-	// the two) still maps the UNIQUE violation to CORE-409.
+	// A row that slipped past the transaction's read is not reachable through
+	// HeartbeatAuthorized; the backstop is called directly.
 	seedMachineRow(t, env, "m-backstop", env.UserID, "pk-b")
 	tx, terr := env.DB.Begin()
 	if terr != nil {

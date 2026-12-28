@@ -1,17 +1,9 @@
 package core
 
-// seq_test.go: the per-project seq semantics. WIs are numbered
-// per project (aiterm#1 and defswitch#1 both
-// exist), so:
-//
-//   - create numbers each project from 1;
-//   - slugs always resolved by (project, seq), which is unique.
-
 import (
 	"testing"
 )
 
-// mustProject creates a second project and returns its id.
 func mustProject(t *testing.T, env *testEnv, name string) string {
 	t.Helper()
 	p, err := env.Admin.CreateProject(CreateProjectRequest{Name: name}, env.UserID)
@@ -21,8 +13,6 @@ func mustProject(t *testing.T, env *testEnv, name string) string {
 	return p.ID
 }
 
-// TestCreateSeqPerProject: two projects each number from 1; slugs
-// resolve by (project, seq); cross-project same-seq coexist.
 func TestCreateSeqPerProject(t *testing.T) {
 	env := newEnv(t)
 	beta := mustProject(t, env, "beta")
@@ -53,7 +43,6 @@ func TestCreateSeqPerProject(t *testing.T) {
 		t.Fatalf("second seqs = alpha %d, beta %d; both must be 2", a2.Seq, b2.Seq)
 	}
 
-	// Lookup by (project, seq) resolves each project's OWN #1/#2.
 	gotA, err := env.WIs.Get("alpha#1", GetOptions{})
 	if err != nil || gotA.ID != a1.ID {
 		t.Fatalf("alpha#1 resolved to %v (%v)", gotA, err)
@@ -62,8 +51,6 @@ func TestCreateSeqPerProject(t *testing.T) {
 	if err != nil || gotB.ID != b1.ID {
 		t.Fatalf("beta#1 resolved to %v (%v)", gotB, err)
 	}
-	// A foreign prefix does not leak: beta#2 is beta's second, never
-	// alpha's.
 	gotB2, err := env.WIs.Get("beta#2", GetOptions{})
 	if err != nil || gotB2.ID != b2.ID {
 		t.Fatalf("beta#2 resolved to %v (%v)", gotB2, err)

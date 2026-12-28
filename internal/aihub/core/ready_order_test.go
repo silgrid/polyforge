@@ -2,12 +2,6 @@ package core
 
 // carries: internal/aihub/core/queue.go, conformance/tables/ready-order.json
 
-// ready_order_test.go: the ready queue's executable segment holds to the
-// shared ready order (conformance/tables/ready-order.json, which the
-// host's readyOrder holds to as well), and waited_by counts the
-// unfinished work items waiting on a work item, directly or not, each
-// once — a finished one does not count.
-
 import (
 	"encoding/json"
 	"os"
@@ -91,7 +85,7 @@ func TestReadyQueueWaitedByAndRowAttrs(t *testing.T) {
 		got = append(got, r.Goal)
 		byID[r.Goal] = r
 	}
-	// root waits nobody and three wait on it (mid, leaf through mid, other)
+	// nobody waits on urgent, three wait on root (mid, leaf through mid, other)
 	if strings.Join(got, ",") != "root,urgent" {
 		t.Fatalf("executable order %v, want root (waited on by 3) before urgent", got)
 	}
@@ -101,7 +95,6 @@ func TestReadyQueueWaitedByAndRowAttrs(t *testing.T) {
 	if strings.Join(byID["root"].RequiredCapabilities, ",") != "gui" || strings.Join(byID["urgent"].RequiredCapabilities, ",") != MalformedCapability {
 		t.Fatalf("required_capabilities: %v / %v", byID["root"].RequiredCapabilities, byID["urgent"].RequiredCapabilities)
 	}
-	// a finished waiter does not count
 	if _, err := env.DB.Exec(`UPDATE work_items SET status=?1 WHERE id IN (?2, ?3)`, api.StatusCanceled, other.ID, leaf.ID); err != nil {
 		t.Fatal(err)
 	}

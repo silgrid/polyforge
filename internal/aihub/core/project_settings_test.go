@@ -1,8 +1,5 @@
 package core
 
-// project_settings_test.go: stored project settings — defaults, CAS writes,
-// validation, and omission from project lists.
-
 import (
 	"encoding/json"
 	"strconv"
