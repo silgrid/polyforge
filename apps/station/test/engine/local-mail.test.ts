@@ -10,7 +10,7 @@ import { mailboxEventKinds } from '../../src/events.ts';
 import { Guard, Slots, consumeOwnerAnswer, ownerAnswers, ownerReply, recordOwnerAnswer, revalidation, runTools } from '@polyforge/execution';
 import { owner, stationServices } from '../../src/services.ts';
 import { wiredServices } from './wired.ts';
-import { localAction, localUserContext } from '../../src/local.ts';
+import { localAction, localUserContext } from '@polyforge/messaging/station';
 import { executionRoutes } from '../../src/engine/routes.ts';
 import { canonicalAgentAddress, socket } from '@polyforge/contract';
 import type { RouteRequest } from '@polyforge/contract/host';

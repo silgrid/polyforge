@@ -43,7 +43,8 @@ to a new Step. Old owner acknowledgement with a ticket uses the same record path
 snapshot. Recovery includes read-but-pending inputs and migrated copies resolve the
 concrete session before the old logical box; remote agent addresses are refused.
 
-The Host-face local operations (`src/local.ts`, `src/faces/local.ts`) mount
+The Host-face local operations (`packages/messaging/src/local-mail.ts`, reached through
+`src/local.ts`, which tells who asks, and `src/faces/local.ts`) mount
 `GET /agent/self|list|show` and `POST /msg/local/send|reply|done` with
 `GET /msg/local/inbox|status` and `POST /msg/local/draft` through `bindSocket(..., 'host', ...)`, plus the
 pages `GET /api/local-agents` and `GET /api/aihub-agents` for a host login or a paired device,

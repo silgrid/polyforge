@@ -14,7 +14,8 @@ import { failure, PfError } from '@polyforge/kernel';
 import { owner, stationServices } from '../../src/services.ts';
 import { wiredServices } from './wired.ts';
 import { executionRoutes } from '../../src/engine/routes.ts';
-import { localAction, stationLocalContext } from '../../src/local.ts';
+import { localAction } from '@polyforge/messaging/station';
+import { stationLocalContext } from '../../src/local.ts';
 
 type Harness = 'pi' | 'claude' | 'antigravity';
 type PromptRecord = { id: string; step?: string; env?: Record<string, string | undefined>; text: string };
