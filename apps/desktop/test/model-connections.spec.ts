@@ -336,6 +336,7 @@ test('Pi add forms, discard by Esc or leaving, preset key, picking a saved conne
     await expect(picker.getByRole('alert')).toContainText('HTTP 404');
     const byHand = posted(page);
     await picker.getByLabel('手动输入模型 ID').fill('fixture-chat');
+    await expect(picker.getByLabel('手动输入模型 ID')).toHaveCSS('border-color', 'rgb(36, 91, 206)');
     await picker.getByLabel('手动输入模型 ID').press('Enter');
     expect((await byHand).request().postDataJSON()).toMatchObject({ action: 'set-models', add: [{ id: 'fixture-chat' }] });
     const [id] = Object.keys(JSON.parse(await readFile(modelsPath, 'utf8')).providers);
@@ -620,6 +621,7 @@ test.describe('on a phone', () => {
       await context.press('Enter');
       await expect(parameters.getByRole('alert')).toHaveText('上下文长度须为正整数，或留空。');
       await context.fill('200000');
+      await expect(context).toHaveCSS('border-color', 'rgb(36, 91, 206)');
       await parameters.getByRole('combobox', { name: '图片输入' }).selectOption('true');
       for (const level of ['低', '高', '极高']) await parameters.getByRole('checkbox', { name: level, exact: true }).check();
       const metadataSaved = posted(page);

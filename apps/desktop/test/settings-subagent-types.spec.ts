@@ -94,6 +94,7 @@ test('custom types: list with where the files live, invalid files with their err
   await expect(broken).toContainText('子代理不能再派子代理');
 
   const create = types(page).getByRole('button', { name: '新建类型', exact: true });
+  await expect(create.locator('svg')).toHaveCount(1);
   const list = (await types(page).locator('.pf-set-scroll').boundingBox())!;
   expect((await create.boundingBox())!.y).toBeGreaterThanOrEqual(list.y + list.height);
 

@@ -147,6 +147,7 @@ test('执行: running read whole and shown 25 a page; the others 25 a page with 
   await expectArrows(page);
   await expect(toolbar.getByRole('combobox', { name: '分组', exact: true }).locator('option')).toHaveText(
     ['不分组', '按项目分组', '按工作流分组', '按机器分组', '按步骤分组', '按 harness 分组', '按模型分组']);
+  expect((await toolbar.boundingBox())!.height, 'one line at 1440').toBeLessThan(40);
   const pager = dash(page).locator('.dash-pager');
   await expect(pager.locator('span')).toHaveText('第 1–25 条，共 112 条');
   await dash(page).getByRole('combobox', { name: '机器' }).selectOption('本机');

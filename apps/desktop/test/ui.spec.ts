@@ -170,6 +170,8 @@ test('surfaces measure as the design: dialog, fields, footer buttons, toast and 
   expect(await style(page, '.desktop-field-label', 'font-size')).toBe('12px');
   expect((await box(page, '.desktop-dialog input')).height).toBeGreaterThanOrEqual(30);
   expect(await style(page, '.desktop-dialog input', 'border-radius')).toBe('8px');
+  await expect(page.locator('.desktop-dialog input').first()).toBeFocused();
+  expect(await style(page, '.desktop-dialog input', 'border-color')).toBe('rgb(36, 91, 206)');
   expect(await page.locator('.desktop-dialog-body').evaluate(body => {
     const error = body.appendChild(Object.assign(document.createElement('p'), { className: 'desktop-form-error', textContent: '第一行' }));
     const single = error.getBoundingClientRect().height;
