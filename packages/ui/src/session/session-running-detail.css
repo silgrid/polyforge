@@ -56,7 +56,7 @@
   box-sizing: border-box;
   width: calc(min(var(--frame-width), var(--session-chat-width)) - 2 * var(--session-gutter));
   height: var(--session-detail-height, auto);
-  max-height: min(var(--session-detail-height, min(60vh, 560px)), calc(var(--frame-height) - 12px));
+  max-height: min(var(--session-detail-height, min(60dvh, 560px)), calc(var(--frame-height) - 12px));
   min-height: 0;
   margin-inline: auto;
   padding: 0;

@@ -158,7 +158,7 @@
 .pane-new-session-menu {
   position: fixed; inset: auto; margin: 0;
   display: none; flex-direction: column; gap: 1px; box-sizing: border-box; width: max-content; min-width: 180px;
-  max-width: min(320px, calc(100vw - 16px)); max-height: min(60vh, 420px); overflow: auto; padding: 4px;
+  max-width: min(320px, calc(100vw - 16px)); max-height: min(60dvh, 420px); overflow: auto; padding: 4px;
   border: var(--hair) solid var(--line); border-radius: var(--desktop-menu-radius); --hover: var(--glass-hover); --muted: var(--glass-muted); background: var(--glass); backdrop-filter: var(--glass-blur); color: var(--text);
   box-shadow: var(--desktop-menu-shadow);
 }
