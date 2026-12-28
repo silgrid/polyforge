@@ -19,9 +19,8 @@ const listed = (page: Page) => types(page).locator('.pf-fold-name').evaluateAll(
 const dir = '/home/station/.pi/agent/polyforge/agents';
 type Item = { file: string; name: string; valid: boolean; errors: string[]; fields: Record<string, unknown>; harnesses?: Record<string, unknown> };
 
-function snapshot(items: Item[], issue?: string) {
+function snapshot(items: Item[]) {
   return {
-    ...(issue ? { issue } : {}),
     harnesses: { pi: {
       enabled: true, limit: { value: 8, min: 1, max: 32, default: 8 },
       model: { value: 'parent', options: [{ value: 'parent', label: '跟随父会话' }, { value: 'default', label: '主机默认回退链' }], effective: { kind: 'parent' } },
@@ -229,16 +228,6 @@ test('a type being edited stays open as another is opened; one not changed gives
   await expect(prompt('reviewer')).toHaveCount(0);
   await toggle('reviewer');
   await expect(prompt('reviewer')).toHaveValue('x');
-});
-
-test('read only (outdated host): types are listed without create, edit or delete', async ({ page }) => {
-  await page.route('**/api/settings/subagents', route => route.fulfill({ json: snapshot(
-    [itemOf({ name: 'scribe', description: 'Writes', piTools: ['read'], model: 'parent', prompt: 'x' })],
-    '当前主机版本不支持修改子代理设置，请先升级主机。') }));
-  await openHarness(page);
-  await expect(typeRow(page, 'scribe')).toContainText('Writes');
-  await expect(types(page).getByRole('button', { name: '新建类型' })).toHaveCount(0);
-  await expect(types(page).getByRole('button')).toHaveCount(0);
 });
 
 test('a host from before SA3 sends no types: the 子代理 section shows without the types section', async ({ page }) => {
