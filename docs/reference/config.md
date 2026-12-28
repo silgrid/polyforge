@@ -321,9 +321,6 @@ harness environments and registration, subagent settings, client state,
 GitHub login and model connections keep their own files. Repository
 `.polyforge/*.conf` and environment declarations remain in their repositories.
 Environment values remain host-local, outside the public settings read.
-The deploy configuration file is named `deploy.env` for the default Cell and
-`deploy-<profile>.env` for a named one. `PF_CELL` is the Cell's name and
-`PF_DEPLOY_ENV` is the deploy configuration file that Cell's deploys read.
 
 ## Native Linux station
 

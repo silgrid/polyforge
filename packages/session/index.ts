@@ -34,7 +34,6 @@ export {
   Store as TaskStore, type Runner as TaskRunner, type SpawnSpec as TaskSpawnSpec,
 } from './src/task/index.ts';
 export { type Defaults as TaskDefaults } from './src/supervise/index.ts';
-export { EnvCellTargets } from './src/runtime/spawn/step-env-names.ts';
 export { stepEnvVars, reapOrphans } from './src/runtime/proc/index.ts';
 export { stepAgentDir, syncStepAgentDir } from './src/runtime/spawn/stepagentdir.ts';
 export type { TurnLimits } from './src/service/watch.ts';
@@ -47,7 +46,7 @@ export {
 } from './src/harness/antigravity.ts';
 export { agyNetworkRefusal, agySessionRefusal, agyStepRefusal, agyToolClass, agyPermission, antigravityPolicy } from './src/access/antigravity.ts';
 export { AgyTaskParser, AgyTaskTranslator, agyUsageTotal } from './src/parse/agy-task.ts';
-export { agyStepEnv, stepEnv, stepPath, type HubTarget, type StepEnv } from './src/runtime/proc/stepenv.ts';
+export { agyStepEnv, stepEnv, stepPath, type StepEnv } from './src/runtime/proc/stepenv.ts';
 export { SessionHost, journalBytes, journalEvents } from './src/host.ts';
 export { SessionStore } from './src/store.ts';
 export { allowAll, presets, sameAccess, normalize as normalizeAccess, compilePiSession } from './src/access/index.ts';

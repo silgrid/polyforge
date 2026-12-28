@@ -16,11 +16,6 @@ export function validName(name: string): string {
   return '';
 }
 
-export function deployEnvFileName(profile: string): string {
-  if (profile === DefaultProfile || profile === '') return 'deploy.env';
-  return `deploy-${profile}.env`;
-}
-
 export function unknownProfileDetail(profile: string, configDir: string): string {
   return `unknown profile ${goQuote(profile)}: no AIHub connection is configured under that name — add it in 设置 › AIHub (${join(configDir, 'config.toml')})`;
 }

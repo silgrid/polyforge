@@ -3,7 +3,7 @@ import { hostname } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import {
   configFile, dataDir as defaultDataDir, defaultConfigPath, defaultDaemonSocket, defaultMaxConcurrentJobs, DefaultProfile,
-  deployEnvFileName, durationMs, resolveHost,
+  durationMs, resolveHost,
   type HostConfig, type Plan, type RuntimeConfig,
 } from '@polyforge/settings';
 import { checkLayout, initLayout } from '@polyforge/workspace';
@@ -158,7 +158,7 @@ class Station implements EngineHost {
         const out = [];
         for (const e of this.#registry.sorted()) {
           if (e.hub === null || e.removed) continue;
-          out.push({ profile: e.profile, server: engineOf(e.hub).cfg.server, deployEnv: join(dirname(e.file), deployEnvFileName(e.profile)) });
+          out.push({ profile: e.profile, server: engineOf(e.hub).cfg.server });
         }
         return out;
       },

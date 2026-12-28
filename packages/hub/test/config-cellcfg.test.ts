@@ -5,7 +5,7 @@ import { mkdirSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   AmbiguousCwdError, conflicts, matchCwd, nested, normalizeServer, validName, configFile,
-  deployEnvFileName, unknownProfileDetail, type IndexEntry, type Party, type WorkspaceProjects,
+  unknownProfileDetail, type IndexEntry, type Party, type WorkspaceProjects,
 } from '@polyforge/settings';
 
 test('TestValidName', () => {
@@ -14,9 +14,7 @@ test('TestValidName', () => {
   assert.equal(validName('A'), 'profile "A" is not a valid name: it must match [a-z0-9][a-z0-9-]{0,31}');
 });
 
-test('TestFileNames', () => {
-  assert.equal(deployEnvFileName('default'), 'deploy.env');
-  assert.equal(deployEnvFileName('alpha'), 'deploy-alpha.env');
+test('TestUnknownProfileDetail', () => {
   assert.equal(unknownProfileDetail('x', '/c'),
     'unknown profile "x": no AIHub connection is configured under that name — add it in 设置 › AIHub (/c/config.toml)');
 });

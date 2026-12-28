@@ -116,16 +116,13 @@ header keys.
 | `PF_PARAM_<NAME>` | Effective string parameter, with the name uppercased. |
 
 The deploy procedure uses the connection's protocol names (Cell means hub).
-Check the target with the work item's Cell facts: `PF_CELL`, `PF_CELL_SERVER`
-and `PF_DEPLOY_ENV` and every serving Cell's facts: `PF_CELL_TARGETS`.
+Check the target with the work item's Cell facts: `PF_CELL` and `PF_CELL_SERVER`.
 See [deployment rules](release.md).
 
 | Variable | Meaning |
 | --- | --- |
 | `PF_CELL` | the Cell the work item belongs to: `default`, else the named Cell's profile |
 | `PF_CELL_SERVER` | that Cell's server as configured |
-| `PF_DEPLOY_ENV` | the deploy configuration file that Cell's deploys read |
-| `PF_CELL_TARGETS` | every serving Cell of this machine, one line each: its profile, its server and its deploy configuration file, tab-separated |
 
 ### Plan and run
 
