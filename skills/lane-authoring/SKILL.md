@@ -134,7 +134,7 @@ verdict: redo
   在场不等于通过：还要对照正文查退出码、提交、单元和命令覆盖。
 - `pf run decide <票> --next review --expect build@1 --why "快检通过" --evidence <证据号>`
   是一条决定的形状。用实际步骤和轮次；写清证据和理由，决定会记到工单。
-  返工用 `--rework <步骤>`，停票用 `--park --question '<一句话问题>'`（停票与提问是同一操作，工具把这句话作为唯一一条消息发到 owner 信箱），结束用 `--done` 或 `--fail`。
+  返工用 `--rework <步骤>`，停票用 `--park --question '<一句话问题>' --option '<选项>'`（有现成的选项就写出来，每个一个 `--option`；停票与提问是同一操作，工具把问题和选项作为唯一一条消息发到 owner 信箱），结束用 `--done` 或 `--fail`。
   先用 `pf run wrap` 登记收尾，再 `--done`：引擎核对通用三项和 `done`，没过就逐行列出缺什么，票的状态不变，补齐后再执行一次。
   `done` 的缺项和「合入的提交没验证过」可以引用 owner 的正式答复放行；还有东西在跑、收尾没登记不能放行。
   `pf msg send --to owner` 只提问，不替代停票；停票等答复用 decide 的 `--park --question` 一步完成。引用放行原话用 `--per-owner <消息号>`。
