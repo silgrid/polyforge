@@ -18,7 +18,8 @@ import type {
   ClientWorkstation, SshTarget, WorkstationChange, WorkstationDraft, WorkstationFailure, WorkstationId, WorkstationResult,
 } from '../shared/client-app-bridge.ts';
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
-import { pageName, TERM, WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { pageName, TERM } from '@polyforge/ui/kit/state';
+import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import { channelOf, isHostOpOwnerAlive, parseHostCert, parseHostOpState, webFetch } from '@polyforge/host';
 import { draftIssue, issueFailure, keyIssue } from '../shared/workstation-install.ts';
 import { appDisplayName, applicationMenu, nameApp } from './app-menu.ts';

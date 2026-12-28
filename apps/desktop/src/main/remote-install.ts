@@ -1,4 +1,3 @@
-import type { SshFailureCode } from '@polyforge/ui/kit/browser';
 // SSH logins for the native host setup and a shared AIHub's upgrade. The page sends structured values only, checked again
 // with the shared rules: every remote script is built here or in the modules it calls, so the page cannot run a command of
 // its own. ssh2 loads on first use.
@@ -14,12 +13,12 @@ import { NativeClientError, nativeStart, type NativeRemote } from './native-remo
 import type { NativeManage, NativePrepared, NativePreflight, NativeProgress, NativeRecoverOutcome, NativeRemoteProgress } from '../shared/native-remote.ts';
 import type { HostStartResult, HostStatus } from '@polyforge/host';
 import type {
-  SshAuth, SshFailure, SshHostKey, SshIdentity, SshResult, SshTarget, WorkstationId, WorkstationResult,
+  SshAuth, SshFailure, SshHostKey, SshIdentity, SshResult, SshTarget, WorkstationId, WorkstationResult, SshFailureCode,
 } from '../shared/client-app-bridge.ts';
 import {
   authorizedKeyCommand, parseRemoteMarker, parseSshTarget, remoteIssueFailure, ROOT_AUTHORIZED_KEYS, sshAuthIssue,
 } from '../shared/workstation-install.ts';
-import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import { isRecord, record } from '@polyforge/contract';
 import { AihubUpgrader } from './aihub-upgrade.ts';
 import { nativeUIFlow } from './remote-install-native.ts';

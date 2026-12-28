@@ -1,6 +1,6 @@
 import type { ClientHosts } from '../renderer/client-workstations.ts';
 import type { ClientWorkstation, WorkstationResult } from '../shared/client-app-bridge.ts';
-import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import type { LauncherWorkstation } from './bridge.ts';
 
 const notFound = (): Promise<WorkstationResult> => Promise.resolve({ ok: false, code: 'not-found', message: WORKSTATION_COPY.fail.notFound });

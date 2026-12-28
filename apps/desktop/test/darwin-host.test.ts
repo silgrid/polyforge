@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import ts from 'typescript';
 import type { MenuItemConstructorOptions } from 'electron';
-import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
 import {
   clearStaleChildren, darwinHostPaths, darwinMenuItems, hostAihubPort, hostBusy, hostLogTail, hostOpActive, hostPort, hostTailscaleEnabled,
   powerGuard, resumeInterruptedOp, setHostPaused, setHostTailscaleEnabled, spawnDetached, startDarwinHost, stationLogExcerpt, stationLogExcerptText,

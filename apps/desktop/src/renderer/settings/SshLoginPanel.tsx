@@ -5,7 +5,7 @@ import { parsePort, parseSshTarget } from '../../shared/workstation-install.ts';
 import { newAttemptId } from '../../shared/attempt-id.ts';
 import { settleRemote } from '../client-workstations.ts';
 import { ActionFeedback, Button, Field, useAction } from '@polyforge/ui/kit/components';
-import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { WORKSTATION_COPY } from '../../shared/workstation-copy.ts';
 import { CommandBlock, HostKeyCard } from './RemoteInstallSteps.tsx';
 import './settings-remote.css';
 import './native-wizard.css';

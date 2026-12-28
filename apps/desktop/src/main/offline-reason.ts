@@ -1,8 +1,7 @@
 // Why a saved remote host is offline: pure mappings from the answers the probes and sign-ins already give, so the
 // judgments can be tested without a network.
 import { clientMinVersion, compareHostVersions, isRecord, parseHostVersion } from '@polyforge/contract';
-import type { WorkstationOfflineReason, WorkstationStatus } from '@polyforge/ui/kit/browser';
-import type { WorkstationFailureCode } from '../shared/client-app-bridge.ts';
+import type { WorkstationFailureCode, WorkstationOfflineReason, WorkstationStatus } from '../shared/client-app-bridge.ts';
 
 /** `pinned`: the row pins the host's own certificate, so a TLS failure means the host now serves a different one. Codes the
  * reason lines say nothing about keep the plain offline badge. */

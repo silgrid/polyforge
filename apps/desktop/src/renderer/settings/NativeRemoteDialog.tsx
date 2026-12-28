@@ -6,7 +6,7 @@ import { nameIssue } from '../../shared/workstation-install.ts';
 import { newAttemptId } from '../../shared/attempt-id.ts';
 import { ActionFeedback, Button, Field, useAction } from '@polyforge/ui/kit/components';
 import { copyText, useNow } from '@polyforge/ui/kit/browser';
-import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { WORKSTATION_COPY } from '../../shared/workstation-copy.ts';
 import { BusyCard, CommandBlock, InstallStepBar, InstallStepList, InterruptedCard, PrepareStepList } from './RemoteInstallSteps.tsx';
 import { SshLoginPanel } from './SshLoginPanel.tsx';
 import type { SshConnected } from './SshLoginPanel.tsx';

@@ -5,9 +5,8 @@
 import type { ClientRequest, IncomingMessage, Net, Session } from 'electron';
 import { connect as tlsConnect } from 'node:tls';
 import { isIP } from 'node:net';
-import type { WorkstationStatus } from '@polyforge/ui/kit/browser';
-import type { WorkstationFailure, WorkstationFailureCode, WorkstationResult } from '../shared/client-app-bridge.ts';
-import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import type { WorkstationFailure, WorkstationFailureCode, WorkstationResult, WorkstationStatus } from '../shared/client-app-bridge.ts';
+import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 
 const { fail } = WORKSTATION_COPY;
 const PROBE_TIMEOUT = 5_000;

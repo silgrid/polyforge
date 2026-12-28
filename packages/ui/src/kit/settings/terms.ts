@@ -1,6 +1,13 @@
-// One name for one thing, used by every settings page. The host's own names (主机, 本机, 远程主机) are workstation-copy.ts
-// TERM, an AIHub's name is aihub-label.ts aihubName.
-import { TERM } from '../workstation-copy.ts';
+// One name for one thing, used by every settings page. An AIHub's name is aihub-label.ts aihubName.
+export const TERM = { host: '主机', local: '本机', remote: '远程主机' } as const;
+
+/** Memory for people: '22.4 GiB' from 1 GiB up (one decimal, '.0' dropped), else '512 MiB'. */
+export function memoryText(mib: number): string {
+  return mib >= 1024 ? `${(mib / 1024).toFixed(1).replace(/\.0$/, '')} GiB` : `${mib} MiB`;
+}
+
+/** The toast after an OOM kill in the host's cgroup. */
+export const HOST_OOM = `${TERM.host}内存不足，结束了一个进程。`;
 
 export const SETTINGS_TERMS = {
   /** The model's reasoning level (Pi's and Claude Code's Effort): never 「Effort」 alone; the first mention may add it. */

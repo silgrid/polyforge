@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
-import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
 import { signInLocalHost } from '../src/main/local-auth.ts';
 import type { LocalCookieSession } from '../src/main/local-auth.ts';
 import { LOCAL_ORIGIN } from '../src/shared/local-workstation-bridge.ts';

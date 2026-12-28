@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { HOST_OP_STEPS } from '@polyforge/host';
-import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { WORKSTATION_COPY } from '../../desktop/src/shared/workstation-copy.ts';
 
 const steps = new Set(HOST_OP_STEPS);
 const read = file => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');

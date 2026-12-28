@@ -3,7 +3,7 @@ import { useEffect, useId, useState } from 'react';
 import { useNow } from '@polyforge/ui/kit/browser';
 import type { SshFailure, SshHostKey, SshTarget } from '../../shared/client-app-bridge.ts';
 import type { NativeBusyOp } from '../../shared/native-remote.ts';
-import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { WORKSTATION_COPY } from '../../shared/workstation-copy.ts';
 import { hostKeyCheckCommand } from '../../shared/workstation-install.ts';
 import { copyText } from '@polyforge/ui/kit/browser';
 import { Button } from '@polyforge/ui/kit/components';

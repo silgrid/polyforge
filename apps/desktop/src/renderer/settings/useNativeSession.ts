@@ -3,7 +3,7 @@ import type { NativeProgress, NativeRequestAction } from '../../shared/native-re
 import type { NativeRemoteAction, NativeRemoteBridge, NativeSetupSsh } from '../../shared/native-remote-bridge.ts';
 import type { SshTarget } from '../../shared/client-app-bridge.ts';
 import { settleRemote } from '../client-workstations.ts';
-import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { WORKSTATION_COPY } from '../../shared/workstation-copy.ts';
 import { pollsItself } from './install-progress.ts';
 
 const { busy: busyCopy, install: installCopy, manage: manageCopy } = WORKSTATION_COPY;

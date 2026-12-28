@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import type { WorkstationId } from '../shared/client-app-bridge.ts';
 import { keyIssue, MAX_KEY_BYTES } from '../shared/workstation-install.ts';
 import type { WorkstationIssue } from '../shared/workstation-install.ts';
-import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import type { ProxyMode } from './host-proxy.ts';
 import { privateDirectory, readPrivateFile, serialQueue, writePrivateAtomic } from './private-file.ts';
 

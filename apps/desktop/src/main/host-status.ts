@@ -1,5 +1,4 @@
-import type { WorkstationOfflineReason, WorkstationStatus } from '@polyforge/ui/kit/browser';
-import type { WorkstationId, WorkstationResult } from '../shared/client-app-bridge.ts';
+import type { WorkstationId, WorkstationResult, WorkstationOfflineReason, WorkstationStatus } from '../shared/client-app-bridge.ts';
 import { offlineReasonOf } from './offline-reason.ts';
 import { failureStatus, probe } from './remote-auth.ts';
 import type { AuthRequest } from './remote-auth.ts';

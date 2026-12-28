@@ -20,7 +20,7 @@ import {
 import type { AppUpdateView } from './app-replace.ts';
 import { readLoginItem, writeLoginItem, type LoginItemApp } from './host-mode.ts';
 import { detectOtherPf } from './other-pf.ts';
-import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import type { LocalOpView } from '../launcher/bridge.ts';
 
 export type DarwinAppDeps = {
