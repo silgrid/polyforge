@@ -26,7 +26,7 @@ function MachinesList({ profile }: { profile: string }) {
     : !data ? <p role="status">正在读取…</p> : action.error && <ErrorDetail detail={action.detail}>{action.error}</ErrorDetail>;
   return <>{status && <SettingBlock>{status}</SettingBlock>}{data && <>
     <SettingRow label="当前主主机"><span className="pf-set-value">{data.primary_machine_id ? machineLabel(data, data.primary_machine_id) : '未设置'}</span></SettingRow>
-    {!data.machines.length && <SettingBlock><Empty>暂无主机</Empty></SettingBlock>}
+    {!data.machines.length && <SettingBlock><Empty>没有自己的主机</Empty></SettingBlock>}
     {data.machines.map(machine => <SettingRow key={machine.id} label={<span>{machineOption(data, machine)}</span>}>
       {data.primary_machine_id !== machine.id && <Button aria-label={`将 ${machine.id} 设为主主机`} disabled={action.pending}
         onClick={() => void action.run(async () => { await setPrimary(profile, machine.id); reload(); })}>设为主主机</Button>}
@@ -42,7 +42,7 @@ export function HubManagement({ profile }: { profile: string }) {
 export function PrimaryMachine({ profile }: { profile: string }) {
   const { data, reload, error } = useList(profile, listMachines);
   return <SettingRow label="主主机" error={error}>
-    {data ? <InlineSelect layout="bare" label="主主机" value={data.primary_machine_id || undefined} placeholder="未设置"
+    {data ? <InlineSelect layout="bare" label="主主机" value={data.primary_machine_id || undefined} placeholder={data.machines.length ? '未设置' : '没有自己的主机'}
       options={data.machines.map(machine => ({ value: machine.id, label: machineOption(data, machine) }))}
       onChange={id => setPrimary(profile, id).then(() => {})} />
       : error ? <Button size="small" onClick={reload}>重试</Button> : <span className="pf-set-value" role="status">正在读取…</span>}

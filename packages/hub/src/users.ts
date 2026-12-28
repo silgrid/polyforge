@@ -123,7 +123,7 @@ export function createUsers({ pf, cwd, registry: registryRead, builtin }: Accoun
     if (!answer) throw problem(502, '无法识别此 AIHub 返回的主机列表。');
     const self = record(me) as api.Me | undefined;
     const own = (answer.machines ?? []).filter(({ operator_id }) => operator_id === self?.id)
-      .sort((a, b) => Number(a.stale) - Number(b.stale) || Date.parse(b.last_heartbeat_at) - Date.parse(a.last_heartbeat_at));
+      .sort((a, b) => Date.parse(b.last_heartbeat_at) - Date.parse(a.last_heartbeat_at));
     const localId = line(hubRows(listed)?.find(row => row.profile === profile)?.row.machine_id);
     return { primary_machine_id: self?.primary_machine_id ?? '',
       ...(localId ? { current: { id: localId, hostname: hostname() } } : {}),
