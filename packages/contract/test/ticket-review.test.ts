@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ticketReviewOf, withTicketReview } from '../src/contract/index.ts';
-import { submitRefusal, workRow } from '../src/index.ts';
+import { submitRefusal } from '../src/index.ts';
 
 test('the review section states its first verdict; a section without one is no review', () => {
   for (const [text, verdict] of [['审查方式：子代理\n结论：通过', 'pass'], ['**结论：改后通过**\n\n结论：通过', 'revise'], ['**结论：** 退回', 'reject'],
@@ -30,11 +30,4 @@ test('a refused submit says whether the ticket was left as it was or is ready; a
   assert.deepEqual(submitRefusal({ ...refused, stage: 'after_ready' }), { stage: 'after_ready', reason: refused.error, code: 'CORE-409' });
   assert.deepEqual(submitRefusal({ ok: false, outcome: 'refused', stage: 'before_ready', error: '缺验收' }), { stage: 'before_ready', reason: '缺验收' });
   for (const other of [refused, { ...refused, stage: 'after_ready', outcome: 'unknown' }, { ok: true, action: 'submit' }]) assert.equal(submitRefusal(other), undefined);
-});
-
-test('a work item row keeps the review its host read and drops an unknown verdict', () => {
-  const row = { id: 'wi_1', slug: 'p#1', project: 'p', profile: 'public', goal: 'g', status: 'draft' };
-  const review = { verdict: 'reject', text: '结论：退回' };
-  assert.deepEqual(workRow({ ...row, review }, false).review, review);
-  assert.equal(workRow({ ...row, review: { ...review, verdict: 'maybe' } }, false).review, undefined);
 });

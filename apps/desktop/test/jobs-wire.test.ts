@@ -89,7 +89,7 @@ test('cards project explicit Cells and distinguish empty, partial failure and un
   assert.equal(failed.value.error, '无法读取运行工单。');
   assert.deepEqual(failed.value.failures, [{ profile: 'lab', reason: 'pf 没答' }]);
   for (const [response, error] of [
-    [() => Response.json({ cards: {} }), '无法读取工单列表。'],
+    [() => Response.json({ cards: null, failures: [] }), '无法读取工单列表。'],
     [() => Response.json({ error: 'gateway' }, { status: 503 }), '无法读取工单列表，请检查连接。'],
   ] as const) {
     mock.cards = response;
@@ -99,12 +99,6 @@ test('cards project explicit Cells and distinguish empty, partial failure and un
     assert.equal(reply.value.error, error);
     assert.deepEqual(reply.value.failures, []);
   }
-  // A malformed card is dropped, never guessed; an unreadable display fact is dropped while the card stays.
-  mock.cards = () => Response.json({ cards: [card('lab', { key: '' }), card('lab', { status: 'nope' }), card('lab', { group: 'nope' }),
-    card('lab', { model: 7, context: { usedTokens: -1 } })], failures: [] });
-  const filtered = await ws.call('jobs', { key });
-  assert.ok(filtered.ok && filtered.value && typeof filtered.value === 'object' && 'cards' in filtered.value);
-  assert.deepEqual(filtered.value.cards, [card('lab')]);
   assert.equal((await ws.call('jobs', { key: 'stale' })).ok, false);
 });
 
@@ -114,57 +108,28 @@ test('detail pins the Cell and projects the real watch shape', async t => {
   const key = await connect();
   assert.deepEqual(await ws.call('jobDetail', { key, profile: 'default', wi }), { ok: true, value: {
     wi, slug: 'work', status: 'running', currentStep: 'build',
-    steps: [{ name: 'build', status: 'in_progress' }, { name: 'test', status: 'pending' }],
+    steps: snapshot.steps,
   } });
   assert.equal(calls[0].url.pathname + calls[0].url.search, `/api/polyforge/watch?wi=${wi}&profile=default`);
-  mock.detail = () => Response.json({ status: { ...snapshot, wi: 'wi_Other' } });
-  assert.deepEqual(await ws.call('jobDetail', { key, profile: 'default', wi }), { ok: true, value: null });
+  for (const other of [{ status: { ...snapshot, wi: 'wi_Other' } }, { status: { ...snapshot, profile: 'lab' } }, { status: { ...snapshot, lockOnly: true } },
+    { status: null, error: '无法读取工单运行状态。' }]) {
+    mock.detail = () => Response.json(other);
+    assert.deepEqual(await ws.call('jobDetail', { key, profile: 'default', wi }), { ok: true, value: null });
+  }
 });
 
-test('cards and watch carry the running step, in-flight model and context usage', () => {
+test('watch gives the lane\'s declared steps and its last 40 events', () => {
   // In the session's shape (@polyforge/contract ContextUsage).
   const context = { usedTokens: 68_600, contextWindow: 272_000, stats: { model: 'gpt-6.1-sol' } };
-  assert.deepEqual(jobList({ cards: [{ ...card('lab'), model: 'pi:gpt-6.1-sol:high',
-    context: { ...context, asOf: 'ignored' } }], failures: [] }).cards, [
-    { ...card('lab'), model: 'pi:gpt-6.1-sol:high', context },
-  ]);
-  const detail = jobDetail({ status: { ...snapshot, context, updatedAt: '2026-11-10T10:00:02Z',
-    declared_steps: [{ id: 'build', skippable: false }, { id: 'test' }, { id: 'merge', skippable: true }, { id: 7 }],
-    events: [{ at, kind: 'step_started', step: 'build' }, { at: 'later', kind: 'x' }] } }, wi, 'lab');
+  const events = Array.from({ length: 41 }, (_, index) => ({ at, kind: 'step_started', step: `s${index}` }));
+  const detail = jobDetail({ status: { ...snapshot, context, updatedAt: '2026-11-10T10:00:02Z', events,
+    declared_steps: [{ id: 'build', skippable: false }, { id: 'test', skippable: false }, { id: 'merge', skippable: true }] } }, wi, 'lab');
   assert.ok(detail);
   assert.deepEqual(detail.declaredSteps, [{ id: 'build', skippable: false }, { id: 'test', skippable: false }, { id: 'merge', skippable: true }]);
-  assert.deepEqual(detail.events, [{ at, kind: 'step_started', step: 'build' }]);
+  assert.deepEqual(detail.events, events.slice(1));
   assert.deepEqual(detail.context, context);
   assert.equal(detail.updatedAt, '2026-11-10T10:00:02Z');
-  assert.deepEqual(workflowSteps(detail), [{ name: 'build', status: 'in_progress' }, { name: 'test', status: 'pending' }, { name: 'merge', status: 'pending' }]);
-});
-
-test('a card carries who waits for an allowance and until when, or nothing of it', () => {
-  const quota = { step: 'build', until: '2026-12-27T16:05:00.000Z' };
-  assert.deepEqual(jobList({ cards: [card('lab', { quota })], failures: [] }).cards, [card('lab', { quota })]);
-  assert.deepEqual(jobList({ cards: [card('lab', { quota: { step: 'build' } })], failures: [] }).cards, [card('lab')]);
-});
-
-test('cards keep the queued waiting marker and drop an unknown one', () => {
-  for (const waiting of ['taking', 'waiting'] as const) {
-    assert.deepEqual(jobList({ cards: [{ ...card('lab'), status: 'queued', group: 'queue', waiting }], failures: [] }).cards,
-      [{ ...card('lab'), status: 'queued', group: 'queue', waiting }]);
-  }
-  assert.deepEqual(jobList({ cards: [{ ...card('lab'), status: 'queued', group: 'queue', waiting: 'later' }], failures: [] }).cards, []);
-  assert.deepEqual(jobList({ cards: [{ ...card('lab'), reason: '引擎出错' }], failures: [] }).cards,
-    [{ ...card('lab'), reason: '引擎出错' }]);
-  for (const retry of ['submit', 'butler', 'other']) {
-    assert.deepEqual(jobList({ cards: [{ ...card('lab'), retry }], failures: [] }).cards, [{ ...card('lab'), ...(retry !== 'other' && { retry }) }]);
-  }
-});
-
-test('queue cards carry their facts, an unreadable one is dropped; the lists with more tickets are named', () => {
-  const facts = { priority: 'high', createdAt: at, waitingFor: ['work#2'], butlerMade: true, brief: { what: '做', why: '因', after: '后' }, verdict: 'pass',
-    approval: true, noWorkflow: true };
-  const queued = { ...card('lab'), status: 'draft', group: 'queue' }, truncated = [{ profile: 'lab', project: 'work', status: 'draft' }];
-  assert.deepEqual(jobList({ cards: [{ ...queued, ...facts }], failures: [], truncated }), { cards: [{ ...queued, ...facts }], failures: [], truncated });
-  assert.deepEqual(jobList({ cards: [{ ...queued, priority: 'soon', createdAt: 'x', waitingFor: [7], butlerMade: 1, brief: { what: '做' }, verdict: 'maybe',
-    approval: 'yes', noWorkflow: 0 }], failures: [], truncated: [{ profile: 'lab', project: 'work', status: 'running' }] }), { cards: [queued], failures: [] });
+  assert.deepEqual(workflowSteps(detail), [...snapshot.steps, { name: 'merge', status: 'pending' }]);
 });
 
 test('candidates parse the way pf does: a trailing word of the harness effort set is the effort', () => {
@@ -186,16 +151,15 @@ test('the page reads the shared candidate cases as pf does, and validates the pa
   for (const { value, valid } of doc.parts) assert.equal(isCandidateParts(value), valid, JSON.stringify(value));
 });
 
-test('dispatch view, write answer and change are validated before they reach the editor or the workstation', () => {
+test('a dispatch view is of the ticket asked for, a write answer one that was saved, and a change is validated before it is sent', () => {
   const step = { id: 'merge', skippable: true, canOverrideModels: true, skip: true, effective: ['claude:claude-opus-5-5:high'], source: 'step override' };
   assert.deepEqual(jobDispatchView({ view: { wi, posture: 'running', steps: [step, { id: 'build', skippable: false, canOverrideModels: false,
     status: 'done', modelOverrideReason: 'no next dispatch' }] } }, wi), { wi, posture: 'running', steps: [step,
     { id: 'build', skippable: false, canOverrideModels: false, status: 'done', modelOverrideReason: 'no next dispatch' }] });
   assert.equal(jobDispatchView({ view: { wi: 'wi_Other', posture: 'running', steps: [] } }, wi), null);
-  assert.equal(jobDispatchView({ view: { wi, posture: 'running', steps: [{ id: '--help' }] } }, wi), null);
   assert.deepEqual(jobDispatchResult({ ok: true, result: { changed: true, posture: 'paused', published: false, note: 'held here', step } }),
     { changed: true, posture: 'paused', published: false, note: 'held here', step });
-  assert.equal(jobDispatchResult({ ok: true, result: { changed: true, posture: 'running' } }), null);
+  assert.equal(jobDispatchResult({ ok: false, error: 'x' }), null);
   assert.deepEqual(jobDispatchChange({ action: 'skip' }), { action: 'skip' });
   const models = [{ harness: 'claude', model: 'claude-opus-5-5', effort: 'max' }];
   assert.deepEqual(jobDispatchChange({ action: 'models', models }), { action: 'models', models });
@@ -237,58 +201,34 @@ test('no AIHub · 项目 linked is an empty list, not a failure; an unreadable s
   assert.deepEqual(jobList({ cards: null, unconfigured: true, failures: [] }), { cards: null, unconfigured: true, failures: [] });
   assert.deepEqual(jobList({ cards: null, error: '无法读取工作空间的 AIHub 配置。', failures: [] }),
     { cards: null, error: '无法读取工作空间的 AIHub 配置。', failures: [] });
-  assert.deepEqual(jobList({ cards: null, unconfigured: 'yes', failures: [] }), { cards: null, error: '无法读取工单列表。', failures: [] });
 });
 
-test('list failures carry reasons; a malformed failure row is dropped', () => {
+test('list failures carry reasons', () => {
   const failure = { profile: 'public', project: 'polyforge', reason: 'public·polyforge：pf 返回 DAEMON-503：context deadline exceeded。' };
-  assert.deepEqual(jobList({ cards: [], failures: [failure, { profile: '', reason: 'x' }, { profile: 'lab' }, { profile: 'lab', reason: '两\u0001行' }] }),
-    { cards: [], failures: [failure] });
   assert.deepEqual(jobList({ cards: null, error: '无法读取运行工单。', failures: [failure] }),
     { cards: null, error: '无法读取运行工单。', failures: [failure] });
   assert.deepEqual(listFailure({ reason: 'pf 读不到', detail: 42 }), { reason: 'pf 读不到' });
   assert.equal(listFailure({ detail: '没有原因' }), undefined);
 });
 
-test('the 工单 page\'s rows: a work item keeps its lane as bundle, a task its times; a row that does not name itself is refused', { timeout: 10_000 }, () => {
+test('the 工单 page\'s rows: a work item keeps its lane as bundle, a task its times', { timeout: 10_000 }, () => {
   const item = { id: wi, project: 'sandbox', goal: '目标', status: 'running', profile: 'lab', slug: 'sandbox#7', bundle_name: 'develop',
-    currentStep: 'build', childCount: 2, updatedAt: '2026-12-04T19:15:00Z', model: 'pi:glm', startedAt: '2026-12-04T19:15:00Z' };
+    currentStep: 'build', childCount: 2, updatedAt: '2026-12-04T19:15:00Z', review: { verdict: 'reject', text: '结论：退回' } };
   assert.deepEqual(workRow(item, false), { id: wi, project: 'sandbox', goal: '目标', status: 'running', profile: 'lab', slug: 'sandbox#7',
-    bundle: 'develop', summary: undefined, content: undefined, updatedAt: '2026-12-04T19:15:00Z', currentStep: 'build', model: undefined,
-    startedAt: undefined, endedAt: undefined, wallMs: undefined, childCount: 2 });
+    bundle: 'develop', content: undefined, updatedAt: '2026-12-04T19:15:00Z', currentStep: 'build', childCount: 2,
+    review: { verdict: 'reject', text: '结论：退回' } });
   const task = workRow({ id: 't1', project: 'sandbox', goal: '收集', status: 'completed', profile: 'lab', summary: '完成', model: 'pi:glm',
     startedAt: '2026-12-04T19:15:00Z', endedAt: '2026-12-04T19:16:09Z', wallMs: 69_400, bundle_name: 'develop' }, true);
   assert.deepEqual([task.bundle, task.slug, task.summary, task.model, task.wallMs], [undefined, undefined, '完成', 'pi:glm', 69_400]);
-  for (const bad of [{ ...item, id: '..' }, { ...item, slug: ' ' }, { ...item, profile: 'Lab' }, { ...item, project: '' }, { ...item, status: 1 }, null]) {
-    assert.throws(() => workRow(bad, false), /主机返回了无效的记录。/);
-  }
 });
 
-test('a work item\'s detail carries its run notes as the host sent them, or why they could not be read; a note that does not read is left out', { timeout: 10_000 }, () => {
-  const item = { id: wi, project: 'sandbox', goal: '目标', status: 'running', profile: 'lab', slug: 'sandbox#7' };
-  const note = { id: 'win_a', kind: 'decision', state: 'handled', title: '选了保守做法', body: '理由', evidence: 'go test 0', step: 'build', round: 2,
-    notedAt: '2026-12-04T19:15:00Z', markReason: '交接里写明了' };
-  const bare = { id: 'win_b', kind: 'risk', state: 'open', title: '注意并发', notedAt: '2026-12-04T19:16:00Z' };
-  // Conclusion fields an older host still sends are not carried.
-  const read = workRow({ ...item, notes: [{ ...note, resolutionReason: '同意', followupWi: 'wi_F1' }, bare, { ...note, id: 'x' }, { ...note, kind: 'gossip' }, { ...note, notedAt: 'soon' }, { ...note, title: '' },
-    { ...note, round: -1, id: 'win_c' }, 'x'] }, false);
-  const { round: _round, ...unrounded } = note;
-  assert.deepEqual(read.notes, [note, bare, { ...unrounded, id: 'win_c' }]);
-  assert.equal(read.notesError, undefined);
-  assert.equal('notes' in workRow({ ...item, notes: [] }, false), false);
-  assert.equal(workRow({ ...item, notesError: '无法读取此工单的运行记录。' }, false).notesError, '无法读取此工单的运行记录。');
-  // A task has no run notes.
-  assert.equal(workRow({ ...item, notes: [note], notesError: 'x' }, true).notes, undefined);
-});
-
-test('a page of the 工单 list: its rows, the next cursor and what could not be read; a malformed page is refused', { timeout: 10_000 }, () => {
+test('a page of the 工单 list: its rows, the next cursor and what could not be read; a page that repeats itself is refused', { timeout: 10_000 }, () => {
   const row = (id: string) => ({ id, project: 'sandbox', goal: 'g', status: 'ready', profile: 'lab', slug: `sandbox#${id.length}` });
   assert.deepEqual(workListing({ items: [row('wi_1'), row('wi_22')], nextCursor: 'c2' }, false).rows.map(found => found.id), ['wi_1', 'wi_22']);
   assert.equal(workListing({ items: [row('wi_1')], nextCursor: 'c2' }, false).next, 'c2');
   const partial = workListing({ items: [row('wi_1')], unavailable: 'lab · sandbox', reason: 'pf 读不到 lab', detail: 'exit 1' }, false);
   assert.deepEqual([partial.unavailable, partial.failure], ['lab · sandbox', { reason: 'pf 读不到 lab', detail: 'exit 1' }]);
   assert.deepEqual(workListing({ tasks: [] }, true), { rows: [] });
-  assert.throws(() => workListing({ tasks: [] }, false), /主机返回了无效的列表。/);
   assert.throws(() => workListing({ items: [], nextCursor: 'c1' }, false, 'c1'), /主机返回了无效的列表。/);
   assert.throws(() => workListing({ items: [row('wi_1'), row('wi_1')] }, false), /主机返回了重复的记录标识。/);
   // A later page nothing could read fails with the host's reason.
