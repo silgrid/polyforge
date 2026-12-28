@@ -60,3 +60,32 @@ test('on a phone a session tab shows a spinner while it runs, amber while it wai
   await expect(mark(page, 'Pi 历史')).toHaveCount(0);
   await expect(mark(page, 'Claude 历史')).toHaveCount(0);
 });
+
+test('on a phone a sub-agent\'s box and its amber mark stay after the turn ends, and go once it is answered @phone-390-only', async ({ page, request }, info) => {
+  test.setTimeout(90_000);
+  await page.clock.install();
+  await fixture(request, 'reset', {});
+  await signIn(page);
+  await open(page, 'Claude 历史');
+  await page.getByRole('textbox', { name: '消息', exact: true }).fill('跑一下检查');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await shows(page, info, 'Claude 历史', 'running');
+  await fixture(request, 'dialog', { id: 'seed-claude', dialog: { id: 'agent-asks', method: 'select', title: 'claude 请求使用 Bash\nnpm test',
+    options: ['允许一次', '拒绝'], agent: '跑页面测试' } });
+  await page.clock.runFor(5_000);
+  await shows(page, info, 'Claude 历史', 'awaiting');
+  const card = page.locator('fieldset.session-dialog');
+  await expect(card.locator('.session-dialog-source')).toHaveText('会话「Claude 历史」 · 子 Agent「跑页面测试」');
+
+  await fixture(request, 'release', { id: 'seed-claude' });
+  await expect(page.getByText('流式回答完成', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
+  await expect(card).toBeVisible();
+  await page.clock.runFor(5_000);
+  await shows(page, info, 'Claude 历史', 'awaiting');
+  await page.screenshot({ path: info.outputPath('phone-agent-box.png') });
+  await card.getByRole('button', { name: '允许一次', exact: true }).click();
+  await expect(card).toHaveCount(0);
+  await page.clock.runFor(5_000);
+  await expect(mark(page, 'Claude 历史')).toHaveCount(0);
+});

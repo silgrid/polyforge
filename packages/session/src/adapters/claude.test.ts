@@ -203,6 +203,137 @@ test('a sub-agent\'s permission request names the sub-agent as the running list 
   await live.close();
 });
 
+const unpresented = 'Workstation cannot present this permission request';
+
+async function askingAgents(t: TestContext, options: { names: string[]; background?: boolean; mainAsks?: boolean },
+  launch: { kind?: RuntimeInput['kind']; dispatch?: RuntimeInput['dispatch'] } = {}) {
+  const h = await environment(t);
+  const log = join(h.root, launch.dispatch ? 'step.jsonl' : 'fixture.jsonl');
+  const s = await h.launch(undefined, undefined, launch.kind,
+    launch.dispatch && { ...launch.dispatch, env: { ...launch.dispatch.env, CLAUDE_FIXTURE_LOG: log } });
+  const records = async (): Promise<Frame[]> => (await readFile(log, 'utf8')).split('\n').slice(0, -1).map(line => JSON.parse(line));
+  const box = async (agent?: string) => {
+    for (const deadline = Date.now() + 5000; Date.now() < deadline; await pause(5)) {
+      const found = s.events.find(event => event.type === 'extension_ui_request' && event.agent === agent);
+      if (found) return found;
+    }
+    assert.fail(`no box from ${agent ?? 'the main agent'}: ${s.events.map(event => event.type).join(', ')}`);
+  };
+  const reply = async (name: string) => {
+    for (const deadline = Date.now() + 5000; Date.now() < deadline; await pause(5)) {
+      const found = turns(await records()).find(frame => frame.type === 'control_response' && frame.response.request_id === name);
+      if (found) return found.response.response;
+    }
+    assert.fail(`${name} got no answer`);
+  };
+  await s.runtime.prompt(`agents ${JSON.stringify(options)}`);
+  return {
+    ...s, box, reply,
+    closed: (dialog: Frame) => s.events.some(event => event.type === 'extension_ui_closed' && event.id === dialog.id),
+    asks: (name: string) => writeFile(join(h.cwd, `${name}-asks`), ''),
+    mainEnds: async () => {
+      const from = s.events.length;
+      await writeFile(join(h.cwd, 'main-ends'), '');
+      return s.event('agent_settled', from);
+    },
+    replied: async (name: string) => turns(await records()).some(frame => frame.type === 'control_response' && frame.response.request_id === name),
+  };
+}
+
+test('a sub-agent\'s box outlives the main turn and a later one, and its answer reaches the sub-agent; the main agent\'s own closes with the turn', testOptions, async t => {
+  const s = await askingAgents(t, { names: ['lint'], mainAsks: true });
+  await s.asks('lint');
+  const [box, own] = [await s.box('lint'), await s.box()];
+  await s.mainEnds();
+  assert.deepEqual([s.closed(box), s.closed(own)], [false, true]);
+  const from = s.events.length;
+  await s.runtime.prompt('hello');
+  await s.event('agent_settled', from);
+  assert.equal(s.closed(box), false);
+  await s.answer(box, { value: '允许一次' });
+  assert.deepEqual(await s.reply('lint'), {
+    behavior: 'allow', updatedInput: { command: 'npm test' }, toolUseID: 'lint-tool', decisionClassification: 'user_temporary',
+  });
+  assert.equal(s.closed(box), true);
+});
+
+test('a sub-agent that asks while the main session is idle gets a box and its answer', testOptions, async t => {
+  const s = await askingAgents(t, { names: ['lint'] });
+  await s.mainEnds();
+  await s.asks('lint');
+  await s.answer(await s.box('lint'), { value: '拒绝' });
+  const { behavior, message, toolUseID } = await s.reply('lint');
+  assert.deepEqual([behavior, message, toolUseID], ['deny', 'The user denied this in Workstation', 'lint-tool']);
+});
+
+test('two sub-agents\' boxes are answered apart and never expire; the main agent\'s does', testOptions, async t => {
+  const timers = t.mock.method(globalThis, 'setTimeout');
+  const s = await askingAgents(t, { names: ['lint', 'specs'], mainAsks: true });
+  const own = await s.box();
+  await s.asks('lint');
+  const lint = await s.box('lint');
+  await s.asks('specs');
+  const specs = await s.box('specs');
+  await s.answer(specs, { value: '允许一次' });
+  assert.equal((await s.reply('specs')).behavior, 'allow');
+  assert.deepEqual([await s.replied('lint'), s.closed(lint)], [false, false]);
+
+  const now = Date.now;
+  t.mock.method(Date, 'now', () => now() + 31 * 60_000);
+  for (const call of timers.mock.calls.filter(call => call.arguments[1] === 30 * 60_000)) call.arguments[0]();
+  assert.match((await s.reply('main')).message, /permission timeout/);
+  assert.deepEqual([s.closed(own), s.closed(lint)], [true, false]);
+  await s.answer(lint, { value: '允许一次' });
+  assert.equal((await s.reply('lint')).behavior, 'allow');
+});
+
+test('stopping a background sub-agent closes its box; stopping the main turn does not', testOptions, async t => {
+  const s = await askingAgents(t, { names: ['lint'] });
+  await s.asks('lint');
+  const box = await s.box('lint');
+  await s.runtime.abort();
+  assert.equal((await s.event('agent_settled')).aborted, true);
+  assert.equal(s.closed(box), false);
+  await s.runtime.stopTask!('agent-lint');
+  assert.equal((await s.event('extension_ui_closed')).id, box.id);
+  assert.equal(await s.replied('lint'), false);
+});
+
+test('a sub-agent\'s box can be answered while the main turn is stopping', testOptions, async t => {
+  const s = await askingAgents(t, { names: ['lint'] });
+  await s.asks('lint');
+  const box = await s.box('lint');
+  const stopping = s.runtime.abort();
+  await s.answer(box, { value: '允许一次' });
+  await stopping;
+  assert.equal((await s.reply('lint')).behavior, 'allow');
+});
+
+test('stopping the main turn closes the box of the sub-agent it waits for', testOptions, async t => {
+  const s = await askingAgents(t, { names: ['lint'], background: false });
+  await s.asks('lint');
+  const box = await s.box('lint');
+  await s.runtime.abort();
+  assert.equal((await s.event('agent_settled')).aborted, true);
+  assert.equal(s.closed(box), true);
+  assert.equal(await s.replied('lint'), false);
+});
+
+for (const [who, launch] of [['ticket butler', { kind: 'butler' }], ['step', { dispatch: { kind: 'step', env: { PF_WI_ID: 'wi' } } }]] as const) {
+  test(`a ${who}'s sub-agent gets no box while idle, and one shown during a turn is denied as the turn ends`, testOptions, async t => {
+    const s = await askingAgents(t, { names: ['lint', 'specs'] }, launch);
+    await s.asks('lint');
+    const box = await s.box('lint');
+    await s.mainEnds();
+    assert.equal((await s.reply('lint')).behavior, 'deny');
+    assert.equal(s.closed(box), true);
+    await s.asks('specs');
+    const { behavior, message } = await s.reply('specs');
+    assert.deepEqual([behavior, message], ['deny', unpresented]);
+    assert.equal(s.events.filter(event => event.type === 'extension_ui_request').length, 1);
+  });
+}
+
 test('reported Claude tasks hold the session\'s permissions after the parent turn settles, until they end', testOptions, async t => {
   const h = await environment(t);
   const live = await h.launch();

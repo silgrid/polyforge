@@ -581,9 +581,12 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     return json(response, { ok: true }) ?? true;
   }
   function end(row, aborted = false) {
-    if (row.dialog) emit(row.id, { type: 'extension_ui_closed', id: row.dialog.id });
-    row.dialog = undefined;
-    row.running = row.awaiting = false;
+    if (row.dialog && !row.dialog.agent) {
+      emit(row.id, { type: 'extension_ui_closed', id: row.dialog.id });
+      row.dialog = undefined;
+    }
+    row.running = false;
+    row.awaiting = Boolean(row.dialog);
     row.selfStarted = false;
     emit(row.id, { type: 'agent_end' });
     emit(row.id, { type: 'agent_settled', aborted });
@@ -928,7 +931,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
       }
       if (pathname === '/__fixture/dialog' && method === 'POST') {
         const row = rows.get(input.id);
-        if (!row?.running) return json(response, { error: 'Fixture turn is idle' }, 409);
+        if (!row?.running && !(row && input.dialog.agent)) return json(response, { error: 'Fixture turn is idle' }, 409);
         row.awaiting = true;
         if (row.dialog) emit(row.id, { type: 'extension_ui_closed', id: row.dialog.id });
         row.dialog = { type: 'extension_ui_request', ...input.dialog };

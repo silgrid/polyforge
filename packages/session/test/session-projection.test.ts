@@ -23,6 +23,7 @@ async function session(t: TestContext, onKilled?: () => void) {
   const store = new SessionStore(state);
   const { id } = store.create('claude', workspace);
   const starts: RuntimeInput[] = [];
+  const answers: string[] = [];
   const adapter: Adapter = {
     available: async () => true,
     async start(input) {
@@ -33,6 +34,7 @@ async function session(t: TestContext, onKilled?: () => void) {
           input.onEvent({ type: 'message_end', message: { role: 'user', content: text } });
         },
         async abort() { input.onEvent({ type: 'agent_settled', aborted: true }); },
+        async answer(id) { answers.push(id); },
         close() {},
       };
     },
@@ -47,7 +49,7 @@ async function session(t: TestContext, onKilled?: () => void) {
     const page = store.history(id, 50);
     return page.messages.map((row, index) => message(row) ?? historyTool(row, page.entryIds[index]));
   };
-  return { id, state, store, host, events, history, emit: starts[0].onEvent, exit: starts[0].onExit, stateDir: starts[0].stateDir };
+  return { id, state, store, host, events, history, answers, emit: starts[0].onEvent, exit: starts[0].onExit, stateDir: starts[0].stateDir };
 }
 
 test('tool rows keep bounded arguments and only an applied patch', async t => {
@@ -123,6 +125,21 @@ test('a sub-agent that outlives its call saves its final state once', async t =>
     assert.equal(row.agent?.result, 'Tests passed.');
   }
   assert.doesNotMatch(await readFile(join(stateDir, '..', 'history.jsonl'), 'utf8'), /Repeated|private-/);
+});
+
+test('a sub-agent\'s input request stays open past the turn and is still answered; the main agent\'s closes with it', async t => {
+  const { host, answers, emit } = await session(t);
+  const ask = (id: string, agent?: string) => emit({ type: 'extension_ui_request', id, method: 'select', title: 'Bash',
+    options: ['允许一次', '拒绝'], ...(agent && { agent }) });
+  ask('from-agent', '跑页面测试');
+  ask('from-main');
+  emit({ type: 'agent_settled' });
+  const open: Event[] = [];
+  host.subscribe(event => { if (event.type === 'extension_ui_request') open.push(event); })();
+  assert.deepEqual([host.status().running, host.status().awaitingInput, open.map(event => event.agent)], [false, true, ['跑页面测试']]);
+  await host.answer(String(open[0]!.id), { value: '允许一次' });
+  assert.deepEqual(answers, ['from-agent']);
+  assert.equal(host.status().awaitingInput, false);
 });
 
 test('message time, queue previews and context usage reach history, events, lease and restart', async t => {

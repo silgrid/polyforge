@@ -152,7 +152,7 @@ export function openLink({ transport, address, record, unavailable, cached, repl
         history.outdated();
         void history.read();
       }
-      if (watched(value) && attach && !history.opening && !watch.token && !watch.down && !watch.stopped) void watch.open().catch(() => undefined);
+      if (watched(value) && attach && !history.opening && !watch.token && !watch.down && (!watch.stopped || value.awaiting)) void watch.open().catch(() => undefined);
       if (!recovering && (!sending.waiting || sending.due)) void sending.flush();
       return value;
     } catch (failure) {
@@ -166,7 +166,7 @@ export function openLink({ transport, address, record, unavailable, cached, repl
   function stopped() {
     view.dispatchTools({ type: 'turn-end' });
     view.setPaused(true);
-    watch.stop();
+    if (!current.awaiting) watch.stop();
   }
 
   function receive({ watch: token, event }: EventPacket) {
@@ -283,7 +283,6 @@ export function openLink({ transport, address, record, unavailable, cached, repl
         view.dispatchTools({ type: 'turn-end' });
         view.setStopPending(false);
         view.setStopOverdue(false);
-        view.setDialogs([]);
         if (event.aborted) stopped();
         setBlocks({});
         void sync(false);

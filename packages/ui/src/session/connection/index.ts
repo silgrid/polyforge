@@ -384,7 +384,7 @@ export class Workstation {
         if (projected.type === 'dialog-closed') {
           watch.dialogs.delete(projected.id);
           this.attemptedAnswers.delete(this.answerKey(state, watch, projected.id));
-        } else if (projected.type === 'settled') watch.dialogs.clear();
+        }
         publish(projected);
       },
     };

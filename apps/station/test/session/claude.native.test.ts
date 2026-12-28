@@ -237,3 +237,90 @@ test('Claude CLI: a timer is reported as its turn ends, comes back with the sess
   await s.settled(from);
   assert.deepEqual(timers(from), [{ ...made, status: 'completed' }]);
 });
+
+async function askingAgent(t: TestContext, background: boolean) {
+  const asks = Promise.withResolvers<void>(), mainEnds = Promise.withResolvers<void>();
+  const results: Wire[] = [];
+  const { cwd, id, stateDir } = await claudeHome(t, await fakeClaudeApi(t, async body => {
+    if (!toolsOf(body).length) return [{ text: '好' }];
+    const all = JSON.stringify(body.messages);
+    const last = body.messages.findLast(message => message.role === 'user')!;
+    const got = Array.isArray(last.content) ? (last.content as Wire[]).filter(block => block.type === 'tool_result') : [];
+    if (all.includes('SUBWORK') && !all.includes('MAINWORK')) {
+      results.push(...got);
+      if (got.length) return [{ text: '子代理做完了' }];
+      await asks.promise;
+      return [{ tool: 'Bash', input: { command: 'echo done > ran.txt', description: 'write the file' } }];
+    }
+    if (got.length) {
+      await mainEnds.promise;
+      return [{ text: '派出去了' }];
+    }
+    if (all.includes('task-notification') || all.includes('SECOND')) return [{ text: '知道了' }];
+    return [{ tool: 'Agent', input: { description: '写文件', prompt: 'SUBWORK', subagent_type: 'general-purpose', run_in_background: background } }];
+  }));
+  const events: Wire[] = [];
+  const exited = Promise.withResolvers<Error | undefined>();
+  const runtime = await claude.start({ id, cwd, stateDir, access: presets.ask, onEvent: event => events.push(event), onExit: exited.resolve });
+  later(t, async () => {
+    asks.resolve();
+    mainEnds.resolve();
+    runtime.close();
+    await exited.promise;
+  });
+  await runtime.prompt('MAINWORK');
+  const event = (type: string, from = 0) => until(() => events.slice(from).find(item => item.type === type));
+  return { runtime, events, event, results, asks: asks.resolve, mainEnds: mainEnds.resolve,
+    closed: (box: Wire) => events.some(item => item.type === 'extension_ui_closed' && item.id === box.id),
+    async allow(box: Wire) {
+      assert.equal(box.agent, '写文件');
+      await runtime.answer!(String(box.id), { value: '允许一次' });
+      const result = await until(() => results[0]);
+      t.diagnostic(`sub-agent's result: ${JSON.stringify(result)}`);
+      assert.notEqual(result.is_error, true);
+      assert.equal(await readFile(join(cwd, 'ran.txt'), 'utf8'), 'done\n');
+    } };
+}
+
+test('Claude CLI: a sub-agent\'s box outlives the main turn and a later one; once allowed, its command runs', realClaude, async t => {
+  const s = await askingAgent(t, true);
+  s.asks();
+  const box = await s.event('extension_ui_request');
+  s.mainEnds();
+  await s.event('agent_settled');
+  const from = s.events.length;
+  await s.runtime.prompt('SECOND');
+  await s.event('agent_settled', from);
+  assert.equal(s.closed(box), false);
+  await s.allow(box);
+});
+
+test('Claude CLI: a sub-agent that asks while the main session is idle gets a box; once allowed, its command runs', realClaude, async t => {
+  const s = await askingAgent(t, true);
+  s.mainEnds();
+  await s.event('agent_settled');
+  s.asks();
+  await s.allow(await s.event('extension_ui_request'));
+});
+
+test('Claude CLI: a stop leaves a background sub-agent\'s box until that sub-agent is stopped', realClaude, async t => {
+  const s = await askingAgent(t, true);
+  s.asks();
+  const box = await s.event('extension_ui_request');
+  await s.runtime.abort();
+  assert.equal((await s.event('agent_settled')).aborted, true);
+  await delay(1_000);
+  assert.equal(s.closed(box), false);
+  await s.runtime.stopTask!(String((await s.event('background_task')).taskId));
+  await until(() => s.closed(box) || undefined);
+  assert.deepEqual(s.results, []);
+});
+
+test('Claude CLI: a stop closes the box of a foreground sub-agent', realClaude, async t => {
+  const s = await askingAgent(t, false);
+  s.asks();
+  const box = await s.event('extension_ui_request');
+  await s.runtime.abort();
+  assert.equal((await s.event('agent_settled')).aborted, true);
+  await until(() => s.closed(box) || undefined);
+});

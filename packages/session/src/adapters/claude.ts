@@ -171,7 +171,7 @@ function approvalTitle(request: Frame, input: Frame): string {
 type Approval = {
   nativeId: string;
   toolUseId: unknown;
-  background: boolean;
+  outlivesTurn: boolean;
   agent?: string;
   input: Frame;
   title: string;
@@ -181,8 +181,8 @@ type Approval = {
   step: number;
   freeText: boolean;
   dialogId?: string;
-  expiresAt: number;
-  timer: ReturnType<typeof setTimeout>;
+  expiresAt?: number;
+  timer?: ReturnType<typeof setTimeout>;
 };
 
 /** Claude takes one inline `--settings` object: the rules are joined into it and must not drop the subagent env. */
@@ -261,6 +261,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
   const calls = new CallProgress();
   const tools = new Map<string, ToolCall>();
   const approvals = new Map<string, Approval>();
+  const attended = !input.dispatch && input.kind !== 'butler';
   const background = claudeBackgroundWork(event => emit(event), tools);
   type Pending = {
     id: string;
@@ -567,7 +568,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
   function show(approval: Approval): void {
     const id = `claude-permission:${randomUUID()}`;
     approval.dialogId = id;
-    const base = { type: 'extension_ui_request', id, expiresAt: approval.expiresAt, ...(approval.agent && { agent: approval.agent }) };
+    const base = { type: 'extension_ui_request', id, ...(approval.expiresAt !== undefined && { expiresAt: approval.expiresAt }), ...(approval.agent && { agent: approval.agent }) };
     const question = approval.questions[approval.step];
     if (!question) {
       emit({ ...base, method: 'select', title: approval.title, options: [allowOnce, ...(approval.updates.length ? [allowSession] : []), deny] });
@@ -581,21 +582,25 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
 
   function approveRequest(nativeId: string, request: Frame): void {
     const ask = request.tool_name === 'AskUserQuestion' && isRecord(request.input) ? questions(request.input) : [];
-    if (!turn?.nativeActive || interrupt || typeof request.tool_name !== 'string' || !request.tool_name || !isRecord(request.input) ||
+    const agentId = typeof request.agent_id === 'string' && request.agent_id ? request.agent_id : undefined;
+    const outlivesTurn = attended && agentId !== undefined;
+    if ((!outlivesTurn && (!turn?.nativeActive || interrupt)) || typeof request.tool_name !== 'string' || !request.tool_name || !isRecord(request.input) ||
         (request.tool_name === 'AskUserQuestion' && !ask.length)) {
       void respond(nativeId, request.tool_use_id, { behavior: 'deny', message: 'Workstation cannot present this permission request' }).catch(fail);
       return;
     }
-    const agentId = typeof request.agent_id === 'string' && request.agent_id ? request.agent_id : undefined;
     const approval: Approval = {
-      nativeId, toolUseId: request.tool_use_id, background: !!request.agent_id,
+      nativeId, toolUseId: request.tool_use_id, outlivesTurn,
       ...(agentId && { agent: background.agentName(agentId) ?? agentId }),
       input: request.input, title: approvalTitle(request, request.input), updates: native ? sessionUpdates(request) : [],
-      questions: ask, answers: new Map(), step: 0, freeText: false, expiresAt: Date.now() + permissionTimeout,
-      timer: setTimeout(() => {
-        void refuse(approval, 'Workstation denied this: no answer within the permission timeout').catch(fail);
-      }, permissionTimeout).unref(),
+      questions: ask, answers: new Map(), step: 0, freeText: false,
     };
+    if (!outlivesTurn) {
+      approval.expiresAt = Date.now() + permissionTimeout;
+      approval.timer = setTimeout(() => {
+        void refuse(approval, 'Workstation denied this: no answer within the permission timeout').catch(fail);
+      }, permissionTimeout).unref();
+    }
     approvals.set(nativeId, approval);
     show(approval);
   }
@@ -686,7 +691,8 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     }
     tools.clear();
     for (const approval of approvals.values()) {
-      if (approval.background) void refuse(approval, 'The foreground turn ended before approval').catch(fail);
+      if (approval.outlivesTurn) continue;
+      if (approval.agent) void refuse(approval, 'The foreground turn ended before approval').catch(fail);
       else drop(approval);
     }
     if (raw.is_error === true || (typeof raw.subtype === 'string' && raw.subtype !== 'success')) {
@@ -934,8 +940,8 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     },
     async answer(id, value) {
       const approval = [...approvals.values()].find(candidate => candidate.dialogId === id);
-      if (!approval || interrupt || closing || exited) throw new Error('Claude permission request is no longer pending');
-      if (Date.now() >= approval.expiresAt) {
+      if (!approval || (interrupt && !approval.outlivesTurn) || closing || exited) throw new Error('Claude permission request is no longer pending');
+      if (approval.expiresAt !== undefined && Date.now() >= approval.expiresAt) {
         await refuse(approval, 'Workstation denied this: no answer within the permission timeout');
         throw new Error('Claude permission request expired');
       }

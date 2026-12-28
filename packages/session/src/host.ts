@@ -1136,7 +1136,7 @@ export class SessionHost {
     }
     this.turn = undefined;
     if (!this.delivering) this.sends = [];
-    for (const id of this.dialogs.keys()) this.closeDialog(id);
+    for (const [id, dialog] of this.dialogs) if (!dialog.event.agent) this.closeDialog(id);
   }
 
   private interrupt(slot: RuntimeSlot, message: string, exited = false): void {

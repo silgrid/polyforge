@@ -107,6 +107,67 @@ test('a running, waiting and finished session shows the same mark in its sidebar
   await marks(page, '活动甲', undefined);
 });
 
+test('a sub-agent\'s box stays once the main turn ends, is stopped, or the page reloads, and one click answers it', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.clock.install();
+  const { id } = await control(page, 'session', { name: '活动丁' }) as { id: string };
+  await page.goto(`${base}/app/`);
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密钥').fill('conn-fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await row(page, '活动丁').click();
+  await expect(tab(page, '活动丁')).toHaveAttribute('aria-selected', 'true');
+  const card = selected(page).locator('fieldset.session-dialog');
+  const asked = async (text: string) => {
+    await send(page, `hold ${text}`);
+    await marks(page, '活动丁', 'running');
+    await control(page, 'ask', { id, agent: '跑页面测试' });
+    await marks(page, '活动丁', 'awaiting');
+    await control(page, 'emit', { id, text: `${text}的回复` });
+  };
+  const waits = async (text: string) => {
+    await expect(selected(page).locator('.session-state')).toHaveText('等待权限或输入');
+    await expect(selected(page).getByRole('region', { name: '会话历史' })).toContainText(`${text}的回复`);
+    await expect(card.locator('.session-dialog-source')).toHaveText('会话「活动丁」 · 子 Agent「跑页面测试」');
+    await marks(page, '活动丁', 'awaiting');
+  };
+  const allow = async () => {
+    await card.getByRole('button', { name: '允许一次', exact: true }).click();
+    await expect(card).toHaveCount(0);
+    await marks(page, '活动丁', undefined);
+    await expect(selected(page).getByRole('alert')).toHaveCount(0);
+  };
+
+  await asked('第一轮');
+  await control(page, 'settle', { id });
+  await waits('第一轮');
+  await page.screenshot({ path: test.info().outputPath('desktop-1280-agent-box.png') });
+  await allow();
+
+  await asked('第二轮');
+  await control(page, 'settle', { id });
+  await waits('第二轮');
+  await layoutSaved(page, id);
+  await page.reload();
+  await waits('第二轮');
+  await allow();
+
+  await asked('第三轮');
+  await selected(page).getByRole('button', { name: '停止', exact: true }).click();
+  await expect(selected(page).locator('.session-state')).toHaveText('等待权限或输入');
+  await expect(selected(page).getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
+  await allow();
+
+  await send(page, 'hold 第四轮');
+  await marks(page, '活动丁', 'running');
+  await selected(page).getByRole('button', { name: '停止', exact: true }).click();
+  await expect(selected(page).locator('.session-state')).toHaveText('已暂停');
+  await control(page, 'ask', { id, agent: '跑页面测试' });
+  await page.clock.runFor(31_000);
+  await marks(page, '活动丁', 'awaiting');
+  await allow();
+});
+
 test('a run this page starts or ends shows in the sidebar at once, not at the next 5 s read of the list', async ({ page }) => {
   test.setTimeout(60_000);
   const { id } = await control(page, 'session', { name: '活动丙' }) as { id: string };

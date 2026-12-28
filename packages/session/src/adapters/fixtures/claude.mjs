@@ -554,6 +554,33 @@ function moveToBackground(requestId, toolUseId) {
   }, 30);
 }
 
+const askingAgents = new Map();
+function agentsThatAsk({ names, background = true, mainAsks = false }) {
+  const level = () => emit({ type: 'system', subtype: 'background_tasks_changed', tasks: background
+    ? [...askingAgents.keys()].map(name => ({ task_id: `agent-${name}`, task_type: 'local_agent', description: name })) : [] });
+  for (const name of names) {
+    const call = { type: 'tool_use', id: `toolu_${name}`, name: 'Agent', input: { description: name, prompt: 'Run the specs.', subagent_type: 'general-purpose' } };
+    emit({ type: 'assistant', parent_tool_use_id: null, message: { role: 'assistant', model: activeModel, content: [call] } });
+    emit({ type: 'system', subtype: 'task_started', task_id: `agent-${name}`, tool_use_id: call.id, task_type: 'local_agent', description: name,
+      subagent_type: 'general-purpose', is_backgrounded: background, spawn_depth: 1 });
+    askingAgents.set(name, status => {
+      askingAgents.delete(name);
+      emit({ type: 'system', subtype: 'task_notification', task_id: `agent-${name}`, tool_use_id: call.id, status, output_file: '', summary: '' });
+      level();
+    });
+    void released(`${name}-asks`).then(() => emit({ type: 'control_request', request_id: name, request: {
+      subtype: 'can_use_tool', tool_name: 'Bash', tool_use_id: `${name}-tool`, input: { command: 'npm test' }, agent_id: `agent-${name}`,
+    } }));
+  }
+  level();
+  if (mainAsks) permission('main');
+  void released('main-ends').then(() => finish('agents started'));
+}
+function withdrawAsk(name, status) {
+  emit({ type: 'control_cancel_request', request_id: name });
+  askingAgents.get(name)(status);
+}
+
 async function released(name) {
   while (!existsSync(join(process.cwd(), name))) {
     if (process.stdin.readableEnded || process.stdin.destroyed) process.exit(0);
@@ -876,6 +903,10 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
       emit({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['fixture result error'] });
       continue;
     }
+    if (prompt.startsWith('agents ')) {
+      agentsThatAsk(JSON.parse(prompt.slice(7)));
+      continue;
+    }
     if (['approve', 'suppress', 'withdraw', 'unsafe-suggestion', 'question', 'subagent-approve'].includes(prompt)) {
       pending = `native-${turn}`;
       const isQuestion = prompt === 'question';
@@ -960,6 +991,11 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
       }
       continue;
     }
+    if (frame.response.request_id === 'main') continue;
+    if (askingAgents.has(frame.response.request_id)) {
+      askingAgents.get(frame.response.request_id)('completed');
+      continue;
+    }
     assert.equal(frame.response.request_id, pending);
     assert.equal(frame.response.subtype, 'success');
     if (pending === `stop-${turn}`) {
@@ -1019,6 +1055,12 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
     if (frame.request.subtype === 'stop_task') {
       assert.deepEqual(Object.keys(frame.request).sort(), ['subtype', 'task_id']);
       const taskId = frame.request.task_id;
+      const asking = [...askingAgents.keys()].find(name => `agent-${name}` === taskId);
+      if (asking) {
+        emit({ type: 'control_response', response: { subtype: 'success', request_id: frame.request_id } });
+        withdrawAsk(asking, 'stopped');
+        continue;
+      }
       if (!liveShells.delete(taskId)) {
         emit({ type: 'control_response', response: { subtype: 'error', request_id: frame.request_id, error: `No running task ${taskId}` } });
         continue;
@@ -1060,7 +1102,9 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
       lifecycle(queued, 'started');
       continue;
     }
-    assert.ok(pending);
+    if (prompt.startsWith('agents ')) {
+      if (JSON.parse(prompt.slice(7)).background === false) for (const name of askingAgents.keys()) withdrawAsk(name, 'stopped');
+    } else assert.ok(pending);
     pending = undefined;
     emit({ type: 'control_response', response: { subtype: 'success', request_id: frame.request_id } });
     emit({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['interrupted'] });
