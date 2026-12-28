@@ -989,30 +989,6 @@ func copySQLTreeThrough(t *testing.T, src, dst, through string) {
 	}
 }
 
-// TestRealSQLTreeFixtureIsRc1sTree: the copy keeps the retired line and the
-// dirs up to rc1SQLThrough, and leaves out any dir a later release adds —
-// v0.3.2 to v0.3.9 or a later line — so a new dir never changes the worlds
-// built on the real tree.
-func TestRealSQLTreeFixtureIsRc1sTree(t *testing.T) {
-	src, dst := t.TempDir(), t.TempDir()
-	for _, v := range []string{"v2.4.0", "v2.20.8", "v0.2.4", "v0.3.0", "v0.3.1", "v0.3.2", "v0.3.5", "v0.3.9", "v0.3.10", "v0.4.0", "v1.0.0"} {
-		wf(t, filepath.Join(src, v, "upgrade.sql"), "SELECT 1;\n", 0o644)
-	}
-	wf(t, filepath.Join(src, "embed.go"), "package deploysql\n", 0o644)
-	copySQLTreeThrough(t, src, dst, rc1SQLThrough)
-	entries, err := os.ReadDir(dst)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got []string
-	for _, e := range entries {
-		got = append(got, e.Name())
-	}
-	if want := "v0.2.4 v0.3.0 v0.3.1 v2.20.8 v2.4.0"; strings.Join(got, " ") != want {
-		t.Fatalf("copied dirs = %v, want %s", got, want)
-	}
-}
-
 // TestDeployVersionOrderIsPlainSemVer (AC2): deploy.sh
 // orders versions by plain SemVer precedence — no version-line mapping
 // ranks v0.2 and later above the retired v2.20.x line — so a

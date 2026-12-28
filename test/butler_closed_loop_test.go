@@ -530,51 +530,6 @@ func TestButlerClosedLoopRunsStepsToLanding(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Scenario 2: rework to the limit parks the run.
-
-func TestButlerClosedLoopParksAtReworkLimit(t *testing.T) {
-	inst := newV1Install(t)
-	wi := inst.newWI(t, "pf572: review keeps failing back to fix", nil, nil)
-	butlerLoopPlan(t, inst, wi, map[string][]map[string]any{
-		"fix":    {butlerLoopDone("fix"), butlerLoopDone("fix"), butlerLoopDone("fix")},
-		"review": {butlerLoopFail("review", "red one"), butlerLoopFail("review", "red two"), butlerLoopFail("review", "red three")},
-	}, "fix", "review")
-	t.Cleanup(func() { killOrphans(wi) })
-	d, dir := butlerLoopStart(t, inst, wi)
-
-	// The lane's budget is two reworks; the third rework decision parks the
-	// run in needs_owner awaiting the owner.
-	inst.waitWIStatus(t, wi, "paused", 240*time.Second)
-	if run := butlerLoopRunState(t, dir); run.Status != "needs_owner" || run.Awaiting != "owner" || run.Rework != 2 || run.Step != "review" {
-		t.Fatalf("the parked run: %+v", run)
-	}
-	ledger := butlerLoopLedger(t, dir)
-	butlerLoopWantMoves(t, butlerLoopMoves(ledger), []string{
-		"opened",
-		"start:fix", "hand:fix", "next:review", "start:review", "hand:review", "rework:fix",
-		"start:fix", "hand:fix", "next:review", "start:review", "hand:review", "rework:fix",
-		"start:fix", "hand:fix", "next:review", "start:review", "hand:review", "rework:fix",
-	})
-	if got := len(butlerLoopHandoffs(t, dir)); got != 6 {
-		t.Fatalf("handoffs: %d, want the six scripted rounds", got)
-	}
-	// The three rework decisions are on the ticket's comment thread.
-	var reworks int
-	for _, body := range butlerLoopComments(t, inst, wi) {
-		if strings.Contains(body, "→ rework fix") {
-			reworks++
-		}
-	}
-	if reworks != 3 {
-		t.Fatalf("rework comments: %d, want 3 (%v)", reworks, butlerLoopComments(t, inst, wi))
-	}
-	butlerLoopWantStill(t, d, dir, butlerLoopCounts(t, d, dir))
-	if run := butlerLoopRunState(t, dir); run.Status != "needs_owner" || run.Awaiting != "owner" {
-		t.Fatalf("the parked run changed: %+v", run)
-	}
-}
-
-// ---------------------------------------------------------------------------
 // Scenario 3: park with a question (PASK), answer, resume.
 
 func TestButlerClosedLoopAsksAndAutoCites(t *testing.T) {

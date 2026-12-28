@@ -131,36 +131,3 @@ func pf468Primary(t *testing.T, inst *v1Install, machine string) {
 	machineOperation(t, inst, inst.adminKey, "machinesPrimary", machine, false)
 	checkPrimary(t, inst, inst.adminKey, machine)
 }
-
-// pf468AnyHost lifts every primary host until the returned restore runs: a
-// scenario that claims through the API for a machine that is no host.
-func pf468AnyHost(t *testing.T, inst *v1Install) (restore func()) {
-	t.Helper()
-	db := w11DB(t, inst)
-	defer db.Close()
-	saved := map[string]string{}
-	rows, err := db.Query(`SELECT id, primary_machine_id FROM users WHERE primary_machine_id IS NOT NULL`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for rows.Next() {
-		var id, m string
-		if err := rows.Scan(&id, &m); err != nil {
-			t.Fatal(err)
-		}
-		saved[id] = m
-	}
-	rows.Close()
-	if _, err := db.Exec(`UPDATE users SET primary_machine_id=NULL`); err != nil {
-		t.Fatal(err)
-	}
-	return func() {
-		db := w11DB(t, inst)
-		defer db.Close()
-		for id, m := range saved {
-			if _, err := db.Exec(`UPDATE users SET primary_machine_id=?1 WHERE id=?2`, m, id); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-}

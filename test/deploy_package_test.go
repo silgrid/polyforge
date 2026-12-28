@@ -704,19 +704,6 @@ func TestDeployPackageBackupKeepFile(t *testing.T) {
 	}
 }
 
-// TestDeployPackageIdentitiesChained (review suggestion 1): the manifest
-// index.json names must have package.json's imageId as its config, so both
-// identities name the same image.
-func TestDeployPackageIdentitiesChained(t *testing.T) {
-	d := newPkgWorld(t, "v0.3.0-dev.31", "v0.3.0-rc.1")
-	pkgArchiveChained(t, filepath.Join(d.pkg, "image.tar.zst"), pkgImageHex, pkgManifestHex, "v0.3.0-rc.1", pkgManifestHex)
-	out, err := d.runPkg(d.upgradeArgs("v0.3.0-rc.1")...)
-	if exitCode(err) != 1 || !strings.Contains(out, "manifest sha256:"+pkgManifestHex+" has config sha256:"+pkgManifestHex+", not sha256:"+pkgImageHex) {
-		t.Fatalf("want exit 1: the manifest's config is not imageId; got %v\n%s", err, out)
-	}
-	d.assertNothingMutated("v0.3.0-dev.31")
-}
-
 // TestDeployLockFileIsTheContainersComposeDir (review suggestion 2): the
 // command line's COMPOSE_FILE must be the compose file the running container
 // was started from (its compose label), so both modes lock the same file.

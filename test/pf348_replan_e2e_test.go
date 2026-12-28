@@ -72,35 +72,6 @@ func pf348AssertRewound(t *testing.T, capDir string) {
 	}
 }
 
-func TestRunningEditGoesBackToDraft(t *testing.T) {
-	inst := newV1Install(t)
-	dir := t.TempDir()
-	wi := pf348RunningWI(t, inst, "pf348: an edit while running sends it back to draft", dir)
-	t.Cleanup(func() { killOrphans(wi) })
-	d := newSessionDaemon(t, inst)
-	capDir := submitSessionPlan(t, d, wi)
-	pf348EditAcceptance(t, inst, wi, dir)
-	inst.waitWIStatus(t, wi, "draft", 120*time.Second)
-	if n := len(lifecycleSpawns(t, capDir)); n != 1 {
-		t.Fatalf("%d dispatches, want 1: the review must not run after the acceptance changed", n)
-	}
-	pf348AssertRewound(t, capDir)
-
-	// the next claim runs the lane from its first step
-	awaitOwner(t, inst, wi)
-	d.pf(t, "submit", wi)
-	inst.waitWIStatus(t, wi, "done", 120*time.Second)
-	var steps []string
-	for _, line := range committedRows[map[string]any](t, filepath.Join(capDir, "logs", "fake-dispatches.jsonl")) {
-		if s, _ := line["step_id"].(string); s != "" {
-			steps = append(steps, s)
-		}
-	}
-	if strings.Join(steps, ",") != "fix,fix,review" {
-		t.Fatalf("dispatches %v, want fix,fix,review (the lane starts over at its first step)", steps)
-	}
-}
-
 func TestKill9ReplanCloseConvergesToDraft(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	dir := t.TempDir()

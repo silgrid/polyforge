@@ -7,6 +7,7 @@ package test
 // step runs `pf step env deploy dev` in a project repository declaring
 // `.polyforge/envs/dev.json`.
 //
+//   - a deploy lacking the credential is refused naming it, and runs nothing;
 //   - the deploy's process gets the credential (the sha256 it writes
 //     outside the capsule matches) and the work item's attrs env_deploy
 //     records the run at the work item's commit;

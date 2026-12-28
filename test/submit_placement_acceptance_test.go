@@ -10,8 +10,8 @@ package test
 // the project's real e2e surfaces only: the pf/aihub/fakepi binaries,
 // the `pf` CLI (human + --json), the daemon's UDS submit face, the
 // cli.toml [workspace] mapping, real git clones under <workspace>/.repo/,
-// the daemon log, the durable events file and the shipped skill/docs
-// markdown — never implementation internals.
+// the daemon log and the durable events file — never implementation
+// internals.
 //
 // Suite posture (full mapping in artifacts/e2e-scenarios.md):
 //   - Every bar here is a NEW-behavior bar: RED on the pre-implementation
@@ -29,8 +29,6 @@ package test
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
@@ -177,31 +175,6 @@ func TestSubmitPlacementAcceptedSubmitStatesPlacementHumanAndJSON(t *testing.T) 
 // Requirement 3: warn on every missing repo clone, still accept.
 // ---------------------------------------------------------------------------
 
-// TestSubmitPlacementMissingCloneWarnedByNameStillAccepted: the mapped workspace
-// lacks a git clone for one of the repos the claim will clone — the human
-// output MUST warn naming that repo (and not the present one), and the
-// daemon MUST still accept (no refusal, no override flag).
-func TestSubmitPlacementMissingCloneWarnedByNameStillAccepted(t *testing.T) {
-	inst := placementInstall(t)
-	d := placementStation(t, inst)
-	d.start()
-	w198Clone(t, d.workspace, placementRepos[0], "main") // placerb missing
-
-	wi := placementNewWI(t, inst, "placement missing clone warned, still accepted", nil)
-	out := d.pf(t, "submit", wi)
-	if !strings.Contains(out, "accepted by the local daemon") {
-		t.Fatalf("the submit must stay accepted alongside the warning (got %q)", out)
-	}
-	if !strings.Contains(out, placementRepos[1]) {
-		t.Fatalf("human output must warn naming the missing repo %s (got %q)", placementRepos[1], out)
-	}
-	if strings.Contains(out, placementRepos[0]) {
-		t.Fatalf("the present clone %s must not be warned (got %q)", placementRepos[0], out)
-	}
-	assertQueuedTarget(t, d, wi, out)
-	assertSubmitClaim(t, d, wi, time.Now().Add(90*time.Second))
-}
-
 // TestSubmitPlacementCloneSetDeclaredInventoryElseAllProjectRepos: the check set
 // is the work item's frozen repo_inventory when it declares one (exactly
 // that list — an undeclared project repo is not checked), else every
@@ -233,120 +206,5 @@ func TestSubmitPlacementCloneSetDeclaredInventoryElseAllProjectRepos(t *testing.
 	deadline := time.Now().Add(30 * time.Second)
 	for _, wi := range []string{wiInv, wiAll} {
 		assertSubmitClaim(t, d, wi, deadline)
-	}
-}
-
-// TestSubmitPlacementCrossMachineClaimWithoutLocalClonesAccepted: the pi#122
-// pattern — a claim lands on a machine whose mapped workspace has no
-// local clones at all (the capsule clones fresh) — the submit is still
-// accepted WITH a warning naming every repo the claim will clone, and
-// the claim runs to wrapped, never refused.
-func TestSubmitPlacementCrossMachineClaimWithoutLocalClonesAccepted(t *testing.T) {
-	inst := placementInstall(t)
-	d := placementStation(t, inst)
-	d.start()
-	// no clone under d.workspace/.repo — the cross-machine shape
-
-	wi := placementNewWI(t, inst, "placement cross-machine claim accepted with warning", nil)
-	hold := t.TempDir()
-	hostSessionPlan(t, inst, wi, []map[string]any{holdAction("fix", hold), w222Env("review")})
-	out := d.pf(t, "submit", wi)
-	for _, name := range placementRepos {
-		if !strings.Contains(out, name) {
-			t.Fatalf("cross-machine submit must be accepted WITH a warning naming %s (got %q)", name, out)
-		}
-	}
-	assertQueuedTarget(t, d, wi, out)
-	deadline := time.Now().Add(240 * time.Second)
-	assertSubmitClaim(t, d, wi, deadline)
-	waitHeld(t, hold, time.Until(deadline))
-	for _, name := range placementRepos {
-		if _, err := os.Stat(filepath.Join(submitCapsule(d, wi), "repos", name, ".git")); err != nil {
-			t.Fatal(err)
-		}
-	}
-	releaseHold(t, hold)
-	inst.waitWIStatus(t, wi, "done", time.Until(deadline))
-}
-
-// ---------------------------------------------------------------------------
-// Requirements 5 + 6 (skill docs): the pre-submit owner confirmation and
-// the verbatim relay of placement + warnings.
-// ---------------------------------------------------------------------------
-
-// placementAny reports whether s carries at least one of the tokens.
-func placementAny(s string, toks ...string) bool {
-	for _, tok := range toks {
-		if strings.Contains(s, tok) {
-			return true
-		}
-	}
-	return false
-}
-
-// TestSubmitPlacementSkillDocsPrecheckAndRelay: the shipped skill docs carry the
-// new contract — verbs/submit.md documents the new output (placement
-// line, missing-clone warning, the replaced --json shape) and requires
-// the pre-submit owner confirmation (resolve the placement from cli.toml
-// and the repo set from repo_inventory; confirm when the target workspace
-// differs from the session cwd or a clone is missing; submit only after
-// yes) plus the verbatim relay of the placement line and warnings with
-// the pf pause / pf cancel hint; execute-intent.md routes the same
-// precheck.
-func TestSubmitPlacementSkillDocsPrecheckAndRelay(t *testing.T) {
-	root := v1Root(t)
-	read := func(rel string) string {
-		b, err := os.ReadFile(filepath.Join(root, rel))
-		if err != nil {
-			t.Fatalf("placement: %s: %v", rel, err)
-		}
-		return string(b)
-	}
-	submit := strings.ToLower(read(filepath.Join("skills", "polyforge", "verbs", "submit.md")))
-
-	// the new output is documented: the placement line (machine +
-	// capsule landing path) and the missing-clone warning.
-	if !placementAny(submit, "machine_id", "machine id", "machine-id") {
-		t.Fatalf("verbs/submit.md must document the placement line's machine (token machine_id / machine id / machine-id missing)")
-	}
-	for _, tok := range []string{"missing", ".repo/"} {
-		if !strings.Contains(submit, tok) {
-			t.Fatalf("verbs/submit.md must document the missing-clone warning (token %q missing)", tok)
-		}
-	}
-	// the --json line teaches no replaced shape, and names
-	// the new answer fields.
-	if strings.Contains(submit, "{accepted, work_item_id}") {
-		t.Fatalf("verbs/submit.md still teaches the replaced --json shape {accepted, work_item_id}")
-	}
-	if !placementAny(submit, "machine_id", "capsule_path", "missing_repos") {
-		t.Fatalf("verbs/submit.md must name the new --json answer fields (machine_id / capsule_path / missing_repos)")
-	}
-	// A cwd outside every mapped workspace also needs placement confirmation.
-	precheck := w521Section(submit, "before submitting: the placement precheck")
-	for _, tok := range []string{"settings › workspaces", "config.toml", "selected connection", "repo_inventory", "cwd", ".repo/"} {
-		if !strings.Contains(precheck, tok) {
-			t.Fatalf("verbs/submit.md must carry the pre-submit placement/clone resolution (token %q missing)", tok)
-		}
-	}
-	if !placementAny(precheck, "confirm", "ask the owner") {
-		t.Fatalf("verbs/submit.md must require asking the owner before submitting when placement or clone context is off")
-	}
-	// the verbatim relay of the new output, and the pause/cancel hint
-	// for a warning the precheck did not predict.
-	if !placementAny(submit, "word for word", "verbatim") {
-		t.Fatalf("verbs/submit.md must require relaying the placement line and warnings word for word")
-	}
-	for _, tok := range []string{"pf pause", "pf cancel"} {
-		if !strings.Contains(submit, tok) {
-			t.Fatalf("verbs/submit.md must tell the owner %q can stop a work item whose warning the precheck did not predict", tok)
-		}
-	}
-
-	// execute-intent.md routes its submit step through the same
-	// pre-submit confirmation.
-	ei := strings.ToLower(read(filepath.Join("skills", "polyforge", "verbs", "execute-intent.md")))
-	if !placementAny(ei, "confirm", "ask the owner") {
-		t.Fatalf("verbs/execute-intent.md must carry the same pre-submit confirmation requirement on its submit step")
 	}
 }

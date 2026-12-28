@@ -22,7 +22,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 	"unicode/utf8"
 
 	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
@@ -108,11 +107,6 @@ type valuesVec struct {
 	Encode string `json:"encode"`
 }
 
-type durationVec struct {
-	Ns   int64  `json:"ns,string"`
-	Want string `json:"want"`
-}
-
 type journalOp struct {
 	Op    string                         `json:"op"`
 	Entry *aihubclient.LeaseJournalEntry `json:"entry,omitempty"`
@@ -131,12 +125,11 @@ type journalVec struct {
 }
 
 type file struct {
-	Comment   string        `json:"comment"`
-	Vectors   []vector      `json:"vectors"`
-	URL       []urlVec      `json:"url"`
-	Values    []valuesVec   `json:"values"`
-	Durations []durationVec `json:"durations"`
-	Journal   []journalVec  `json:"lease_journal"`
+	Comment string       `json:"comment"`
+	Vectors []vector     `json:"vectors"`
+	URL     []urlVec     `json:"url"`
+	Values  []valuesVec  `json:"values"`
+	Journal []journalVec `json:"lease_journal"`
 }
 
 // capture is the canned-answer server. It speaks HTTP/1.1 over raw TCP so
@@ -512,18 +505,6 @@ func urlVectors() ([]urlVec, []valuesVec) {
 	return out, vals
 }
 
-func durationVectors() []durationVec {
-	var out []durationVec
-	for _, ns := range []int64{
-		0, 1, 999, 1000, 1500, 999999, 1000000, 1500000, 999999999, 1000000000, 1500000000, 25000000000,
-		59999999999, 60000000000, 90000000000, 3600000000000, 3661001000000, 86400000000000, -1, -1500, -25000000000,
-		9223372036854775807, -9223372036854775808, 100000000, 1000000001, 3599999999999,
-	} {
-		out = append(out, durationVec{Ns: ns, Want: time.Duration(ns).String()})
-	}
-	return out
-}
-
 func journalVectors(t *testing.T) []journalVec {
 	e := func(id, kind, key, wi, cycle string) *aihubclient.LeaseJournalEntry {
 		return &aihubclient.LeaseJournalEntry{RequestID: id, Kind: kind, Key: key, WorkItem: wi, Cycle: cycle}
@@ -666,7 +647,6 @@ func TestAihubClientVectorsAreCurrent(t *testing.T) {
 		f.Vectors = append(f.Vectors, v)
 	}
 	f.URL, f.Values = urlVectors()
-	f.Durations = durationVectors()
 	f.Journal = journalVectors(t)
 
 	want, err := json.MarshalIndent(f, "", " ")

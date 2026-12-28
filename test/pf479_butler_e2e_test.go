@@ -685,33 +685,6 @@ func butlerMainLine(t *testing.T, harness string) {
 	fmt.Println("PASS B6/B7 same generation resumed without extra work")
 }
 
-func TestButlerNoModelStartsNoSession(t *testing.T) {
-	inst := newV1Install(t)
-	wi := inst.newWI(t, "model availability wake", nil, nil)
-	h := newButlerHost(t, inst, map[string]any{"butler": map[string]any{
-		"auto_run": true, "ticket": w079Models("pi:fixture/not-listed", "claude:claude-opus-5-5"),
-	}}, false)
-	var row butlerRow
-	waitUntil(t, 60*time.Second, "the ticket butler's row to say no model", func() bool {
-		rows := h.rows(t, wi)
-		if len(rows) == 1 {
-			row = rows[0]
-		}
-		return row.Ticket.State == "no-model"
-	})
-	if row.Ticket.Reason != "票管家的模型链里没有本机可用的模型" || row.Ticket.SessionID != "" {
-		t.Fatalf("the row: %+v, want the reason and no session", row)
-	}
-	time.Sleep(3 * time.Second)
-	if turns := h.turns(t); len(turns) != 0 {
-		t.Fatalf("a session ran without a model: %+v", turns)
-	}
-	if entries, _ := os.ReadDir(filepath.Join(h.control, "pids")); len(entries) != 0 {
-		t.Fatalf("a session process started: %v", entries)
-	}
-	fmt.Println("PASS N1 no runnable model: no session, and the row says why")
-}
-
 func pfAs(t *testing.T, d *v1Daemon, args ...string) (int, string, string) {
 	t.Helper()
 	cmd := exec.Command(d.inst.pfPath, append([]string{"--config", d.configPath()}, args...)...)

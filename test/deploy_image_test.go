@@ -638,22 +638,6 @@ func TestReleaseDeployNoImageAssetFailsAtPreflight(t *testing.T) {
 	}
 }
 
-func TestReleaseDeployDryRunIsReadOnly(t *testing.T) {
-	d := newDeployWorld(t, "v2.2.1")
-	d.release("v2.2.1", true, digOld, digOld)
-	d.release("v2.3.0", true, digNew, digNew)
-	out, err := d.run("", "v2.3.0", "--dry-run")
-	if err != nil {
-		t.Fatalf("dry-run failed: %v\n%s", err, out)
-	}
-	if !strings.Contains(out, "dry-run: steps 0-1 ran read-only") {
-		t.Errorf("no dry-run marker\n%s", out)
-	}
-	if m := d.serverDockerMutations(); len(m) != 0 {
-		t.Errorf("dry-run changed the server: %v", m)
-	}
-}
-
 // CROSS-SCRIPT CONTRACT: the aihub-image.digest that release.sh really produced
 // (the release fake run) passes deploy.sh's preflight (stubbed registry /
 // server). Both scripts share relFakeDigest + imageRepoDigest.

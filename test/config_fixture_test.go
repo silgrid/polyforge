@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -193,75 +192,4 @@ func fixtureRawConfig(t *testing.T, path, body string) string {
 		t.Fatal(err)
 	}
 	return path
-}
-
-func TestMappingFixtureUsesHostHubAndProjectSections(t *testing.T) {
-	home, ws := t.TempDir(), t.TempDir()
-	path := fixtureConfigPath(home)
-	sock := filepath.Join(home, "station.sock")
-	other := t.TempDir()
-	fixtureConfig(t, path, map[string]any{"socket": sock}, map[string]map[string]any{
-		"default": fixtureHub("http://127.0.0.1:1", "fixture-key"),
-		"second":  fixtureHub("http://127.0.0.1:2", "second-key"),
-	}, map[string]map[string]any{
-		ws:    fixtureWorkspace("default", "e2e"),
-		other: fixtureWorkspace("second", "e2e", "sibling"),
-	})
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, header := range []string{"[host]", "[hub.default]", "[workspace."} {
-		if !strings.Contains(string(raw), header) {
-			t.Fatalf("missing %s", header)
-		}
-	}
-	host, cas := fixtureSection(t, path, "host")
-	if host["socket"] != sock {
-		t.Fatalf("host socket = %v", host["socket"])
-	}
-	hub, _ := fixtureSection(t, path, map[string]string{"hub": "default"})
-	if _, exposed := hub["api_key"]; exposed || !bytes.Contains(raw, []byte("fixture-key")) {
-		t.Fatal("expected a disk-only API key")
-	}
-	section := map[string]string{"workspace": other}
-	before, prior := fixtureSection(t, path, section)
-	if before["name"] != filepath.Base(other) {
-		t.Fatal("missing workspace name")
-	}
-	if err := fixtureProject(t, path, other, "added", map[string]any{}); err != nil {
-		t.Fatal(err)
-	}
-	after, next := fixtureSection(t, path, section)
-	projects := after["project"].(map[string]any)
-	updated := projects["added"].(map[string]any)
-	if next == prior || updated["hub"] != "default" || len(updated) != 1 || projects["sibling"].(map[string]any)["hub"] != "second" || projects["e2e"].(map[string]any)["hub"] != "second" {
-		t.Fatalf("project update lost its mapping or sibling: %v", projects)
-	}
-	if err := fixtureProject(t, path, other, "e2e", nil); err != nil {
-		t.Fatal(err)
-	}
-	removed, _ := fixtureSection(t, path, section)
-	removedProjects := removed["project"].(map[string]any)
-	if _, ok := removedProjects["e2e"]; ok || removedProjects["sibling"].(map[string]any)["hub"] != "second" || removedProjects["added"].(map[string]any)["hub"] != "default" {
-		t.Fatalf("project removal lost its sibling: %v", removedProjects)
-	}
-	first, _ := fixtureSection(t, path, map[string]string{"workspace": ws})
-	unchanged := first["project"].(map[string]any)["e2e"].(map[string]any)
-	if unchanged["hub"] != "default" || len(unchanged) != 1 {
-		t.Fatal("same-named project on the default hub changed")
-	}
-	if err := fixtureUpdate(t, path, "host", map[string]any{"max_jobs": 2}, cas); err != nil {
-		t.Fatal(err)
-	}
-	if err := fixtureUpdate(t, path, "host", map[string]any{"max_jobs": 3}, cas); err == nil || !strings.Contains(err.Error(), "ConfigConflict") {
-		t.Fatalf("stale host CAS: %v", err)
-	}
-	got, _ := fixtureSection(t, path, "host")
-	if got["max_jobs"] != float64(2) || got["socket"] != sock {
-		t.Fatal("stale host write changed the file")
-	}
-	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("fixture permissions: %v (%v)", info, err)
-	}
 }

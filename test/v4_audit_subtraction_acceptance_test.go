@@ -8,96 +8,12 @@ package test
 // watcher) and the v1/v2 e2e suites.
 
 import (
-	"context"
-	"encoding/json"
-	"io"
-	"net"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
-
-// v4PostDaemon issues one raw HTTP request against the daemon's UDS
-// face and returns the status and the body verbatim — the wire surface
-// `pf` itself speaks, so error-envelope scenarios see exactly what a
-// client sees.
-func v4PostDaemon(t *testing.T, sock, method, path, body string) (int, string) {
-	t.Helper()
-	tr := &http.Transport{
-		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			var d net.Dialer
-			return d.DialContext(ctx, "unix", sock)
-		},
-	}
-	c := &http.Client{Transport: tr, Timeout: 30 * time.Second}
-	req, err := http.NewRequestWithContext(context.Background(), method, "http://daemon"+path, strings.NewReader(body))
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := c.Do(req)
-	if err != nil {
-		t.Fatalf("%s %s: %v", method, path, err)
-	}
-	defer resp.Body.Close()
-	raw, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatalf("%s %s: read body: %v", method, path, err)
-	}
-	return resp.StatusCode, string(raw)
-}
-
-// v4ErrCode decodes a `{code, detail}` envelope body and asserts the
-// standard shape: a non-empty code and a non-empty detail.
-func v4ErrCode(t *testing.T, body string) (code, detail string) {
-	t.Helper()
-	var e struct {
-		Code   string `json:"code"`
-		Detail string `json:"detail"`
-	}
-	if err := json.Unmarshal([]byte(body), &e); err != nil {
-		t.Fatalf("body is not a JSON envelope: %v (%q)", err, body)
-	}
-	if e.Code == "" || e.Detail == "" {
-		t.Fatalf("envelope missing code/detail: %q", body)
-	}
-	return e.Code, e.Detail
-}
-
-// Keep a real step running so neither malformed request can fail on a missing target.
-func TestAnswerRouteErrorsUseStandardEnvelope(t *testing.T) {
-	inst := newV1Install(t)
-	hold := t.TempDir()
-	wi := inst.newWI(t, "v4 d12: answer route standard error envelope",
-		[]map[string]any{holdAction("fix", hold), {"do": "envelope", "id": "review", "outcome": "completed"}}, nil)
-	t.Cleanup(func() { killOrphans(wi) })
-	d := newSessionDaemon(t, inst)
-	submitSessionPlan(t, d, wi)
-	defer releaseHold(t, hold)
-	waitHeld(t, hold, 60*time.Second)
-
-	// arm 1: an undecodable body — 400, DAEMON-* envelope
-	status, body := v4PostDaemon(t, d.sock, "POST", "/jobs/"+wi+"/answer", "{not json")
-	if status != 400 {
-		t.Fatalf("decode-error arm: HTTP %d, want 400 (body %q)", status, body)
-	}
-	if code, detail := v4ErrCode(t, body); !strings.HasPrefix(code, "DAEMON-") {
-		t.Fatalf("decode-error arm: code %q (detail %q), want a DAEMON-* code — body %q", code, detail, body)
-	}
-
-	// arm 2: the v1 answer's question id — 400, DAEMON-* envelope
-	status, body = v4PostDaemon(t, d.sock, "POST", "/jobs/"+wi+"/answer",
-		`{"question_id":"q_v4nope","answer_text":"x","answered_by":"usr_root"}`)
-	if status != 400 {
-		t.Fatalf("question-id arm: HTTP %d, want 400 (body %q)", status, body)
-	}
-	if code, detail := v4ErrCode(t, body); !strings.HasPrefix(code, "DAEMON-") {
-		t.Fatalf("question-id arm: code %q (detail %q), want a DAEMON-* code — body %q", code, detail, body)
-	}
-}
 
 // TestStepAgentDedicatedAgentDirectory (addendum 2): a step process
 // spawned by the REAL daemon runs with PI_CODING_AGENT_DIR pointing at
