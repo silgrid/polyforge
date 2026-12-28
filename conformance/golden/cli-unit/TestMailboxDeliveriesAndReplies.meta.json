@@ -1,7 +1,7 @@
 {
-  "commit": "fb7f75baeb7e19f33b242c4c65aa3af764fbb08a",
-  "describe": "fb7f75b",
-  "pf_under_test": "station CLI on isolated replay sockets",
-  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestRunLifecycleAndEvidence,TestRunDecisionCursor,TestRunRepositoryResults,TestRunProjectQueries,TestRunLocalRefusals,TestStepPlanAndCommandLease,TestHandoffReportsAndContractErrors,TestMailboxDeliveriesAndReplies,TestMailboxArgumentBoundaries,TestDispatchAndActorBoundaries,TestHostDrainAndEventCursors,TestWorkflowHeaderDiagnostics",
-  "recorded_at": "2026-12-13T11:37:10.293Z"
+  "commit": "55148b955d4f7f16c11f93831dc9438d0203ca76",
+  "describe": "v0.3.0-dev.20261228.2-137-g55148b955",
+  "pf_under_test": "this tree's pf",
+  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestMailboxDeliveriesAndReplies",
+  "recorded_at": "2026-12-28T06:59:29.083Z"
 }

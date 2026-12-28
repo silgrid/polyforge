@@ -1054,7 +1054,8 @@ sender's fixed mailbox; a ticket that ends fails mail still pending for its memb
 and its butler, notifies the senders and marks its unanswered questions read. A
 letter to an ended ticket butler's fixed address is answered 「票已结束」. A question returns a message ID. `--option` is repeatable; a
 send is not a park. The butler records a separate decision to wait. Read the inbox
-before acknowledging an item. Do not confuse a mailbox ID with a team
+before acknowledging an item: `pf msg inbox` prints one line per letter,
+`pf --json msg inbox` the letters in full. Do not confuse a mailbox ID with a team
 conversation's sequence.
 
 ## `pf agent` and local messages

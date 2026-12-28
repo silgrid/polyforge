@@ -162,15 +162,11 @@ const msgVerb: Verb = {
         if (project.value) query.set('project', project.value);
         if (since.value) query.set('since', since.value);
         if (unread.value) query.set('unread', 'true');
-        if (agent.value) {
-          const raw = await (await localClient(cli))(socket.msgLocalInbox, { query });
-          finishRead(cli, raw, JSON.parse, (list: { id: string; from: string; to: string; status?: string; text: string }[]) => {
-            for (const m of list) cli.stdout.write(`${m.id}  ${m.from} -> ${m.to}  [${m.status ?? 'pending'}]  ${msgText(m.text)}\n`);
-          });
-          return;
-        }
-        const raw = await stationClient(withStationSession(await cli.engine(), cli.env))(socket.msgInbox, { query });
-        cli.stdout.write(raw.toString() + '\n');
+        const raw = agent.value ? await (await localClient(cli))(socket.msgLocalInbox, { query })
+          : await stationClient(withStationSession(await cli.engine(), cli.env))(socket.msgInbox, { query });
+        finishRead(cli, raw, JSON.parse, (list: { id: string; from: string; to: string; status?: string; text: string }[]) => {
+          for (const m of list) cli.stdout.write(`${m.id}  ${m.from} -> ${m.to}  [${m.status ?? 'pending'}]  ${msgText(m.text)}\n`);
+        });
         return;
       }
       case 'reply': {

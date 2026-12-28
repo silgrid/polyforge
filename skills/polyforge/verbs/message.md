@@ -140,7 +140,7 @@ pf msg send --to owner --title <question> [--option <label>]... [--about-wi <wi>
 pf msg reply <id> --text <text> | pf msg status <id>
 pf msg done <id> [--undo]
 pf msg inbox --agent [--since <id>] [--unread]
-pf msg inbox [--since <id>] [--unread] [--project <name>]
+pf msg inbox [--since <id>] [--unread] [--project <name>]   # one line per letter; --json: the letters in full
 pf msg ack --id <id> [--reply <text>] [--project <name>]
 pf msg draft <draft id> --text <text>
 pf msg send (--to <user> | --conversation <id>) --text <text> [--about-wi <wi>] [--reply-to <msg>]

@@ -83,7 +83,7 @@ test('the begin of a step run lasts as long as its shell allows, not the default
 });
 
 test('mail routes questions to owner and permits a step to send only to its own butler', async t => {
-  const st = await fakeStation(() => ({ body: '{"id":"mail"}' }));
+  const st = await fakeStation(r => ({ body: r.path.startsWith('/msg/inbox') ? '[]' : '{"id":"mail"}' }));
   t.after(() => st.close());
   const env = { ...step, PF_DAEMON_SOCKET: st.socket };
   assert.equal((await runPf(['msg', 'send', '--to', 'owner', '--title', 'Go?', '--option', 'Yes', '--option', 'No', '--about-wi', 'w'], { ...butler, PF_DAEMON_SOCKET: st.socket })).code, 0);
@@ -186,4 +186,17 @@ test('watch --bus reads the event bus; --events needs a number', async t => {
   const ticket = await runPf(['watch', '12', '--bus', '--once'], env);
   assert.deepEqual([ticket.code, ticket.stderr], [1, 'pf: watch: host and event watch take no work item\n']);
   assert.equal(st.seen.length, asked, 'a refused command asks the station nothing');
+});
+
+test('msg inbox prints one line per letter', async t => {
+  const body = JSON.stringify([
+    { id: 'm1', from: 'owner', to: 'butler', status: 'read', text: 'go\non' },
+    { id: 'm2', from: 'session:s', to: 'owner', text: 'done' },
+  ]);
+  const st = await fakeStation(() => ({ body }));
+  t.after(() => st.close());
+  const env = { PF_DAEMON_SOCKET: st.socket, PF_PROFILE: 'blue' };
+  const r = await runPf(['msg', 'inbox', '--project', 'demo'], env);
+  assert.deepEqual([r.code, r.stdout, r.stderr], [0, 'm1  owner -> butler  [read]  go on\nm2  session:s -> owner  [pending]  done\n', '']);
+  assert.equal((await runPf(['--json', 'msg', 'inbox', '--project', 'demo'], env)).stdout, body + '\n');
 });
