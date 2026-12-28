@@ -38,7 +38,17 @@ export function probeClaudeCommands(executable: string, args: string[], cwd: str
   });
 }
 
-function probeClaude<T>(executable: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, read: (reply: unknown) => T | null): Promise<T | null> {
+export function probeClaudeMcp(executable: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, timeoutMs: number): Promise<unknown[] | null> {
+  return probeClaude(executable, args, cwd, env, reply => {
+    const servers = record(reply)?.mcpServers;
+    if (!Array.isArray(servers)) return null;
+    return servers.some(server => record(server)?.status === 'pending') ? undefined : servers;
+  }, 'mcp_status', timeoutMs);
+}
+
+/** `read` answers undefined to have the question put again a second later. */
+function probeClaude<T>(executable: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, read: (reply: unknown) => T | null | undefined,
+  subtype = 'initialize', timeoutMs = 5000): Promise<T | null> {
   return new Promise(resolve => {
     const child = openClaude(executable, ['--no-session-persistence', '--permission-prompts', 'none', ...args], cwd, env, true);
     let bytes = 0;
@@ -53,7 +63,7 @@ function probeClaude<T>(executable: string, args: string[], cwd: string, env: No
       child.once('close', () => clearTimeout(kill));
       resolve(catalog);
     };
-    const timer = setTimeout(() => finish(null), 5000);
+    const timer = setTimeout(() => finish(null), timeoutMs);
     const bound = 1024 * 1024;
     const frames = attachClaude(child, ({ raw }, line) => {
       if (done) return;
@@ -61,9 +71,13 @@ function probeClaude<T>(executable: string, args: string[], cwd: string, env: No
       if (bytes > bound) return finish(null);
       const reply = record(raw.response);
       if (raw.type === 'control_response' && reply?.request_id === id) {
-        finish(reply.subtype === 'success' ? read(reply.response) : null);
+        const answer = reply.subtype === 'success' ? read(reply.response) : null;
+        if (answer !== undefined) return finish(answer);
+        bytes = 0;
+        setTimeout(ask, 1000);
       }
     }, { maxLineBytes: bound, onOverlong: () => finish(null), onExit: () => finish(null) });
-    void frames.write({ type: 'control_request', request_id: id, request: { subtype: 'initialize' } }).catch(() => finish(null));
+    const ask = () => { if (!done) void frames.write({ type: 'control_request', request_id: id, request: { subtype } }).catch(() => finish(null)); };
+    ask();
   });
 }

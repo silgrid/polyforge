@@ -122,6 +122,7 @@ const http = [
     'GET|POST /api/settings/connections',
     'POST /api/settings/connections/models',
     'GET|POST /api/settings/harness-env',
+    'GET|POST /api/settings/harness-mcp/{harness}',
     'GET|POST /api/settings/subagents',
     'POST /api/settings/subagents/types',
     'GET|POST /api/settings/session-defaults',

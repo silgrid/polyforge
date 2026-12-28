@@ -8,6 +8,7 @@ export { createSessionDefaults } from './src/session-defaults.ts';
 export { createSubagentSettings, claudeSettings } from './src/subagent-settings.ts';
 export { claudeTranscript } from './src/adapters/claude-fork.ts';
 export { accountProviders, createHarnessAccounts, maxSignInRequestBytes } from './src/harness/account/index.ts';
+export { createHarnessMcp } from './src/harness/mcp.ts';
 export { createHarnessQuota } from './src/harness/quota/index.ts';
 export { agyInstructionsLocation, agyInstructionsPath } from './src/harness-instructions.ts';
 export { agySkillDirectory, agySkillTarget } from './src/session-skills.ts';

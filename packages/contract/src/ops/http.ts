@@ -138,6 +138,8 @@ export const httpOps = [
   op('http', 'POST /api/settings/connections/models', login),
   op('http', 'GET /api/settings/harness-env', login),
   op('http', 'POST /api/settings/harness-env', login),
+  op('http', 'GET /api/settings/harness-mcp/{harness}', login),
+  op('http', 'POST /api/settings/harness-mcp/{harness}', login),
   op('http', 'GET /api/settings/subagents', login),
   op('http', 'POST /api/settings/subagents', login),
   op('http', 'POST /api/settings/subagents/types', login),
