@@ -1,8 +1,7 @@
-// A throwaway channel identity for tests: the dev private key never leaves the release machine.
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import type { Channel } from '@polyforge/host';
 
-/** A throwaway channel identity with its private key (the dev key never leaves the release machine). */
+/** A throwaway channel identity with its private key: the dev key never leaves the release machine. */
 export function testChannel(name = 'test'): { channel: Channel; envelope(payload: object | Buffer, keyName?: string): Buffer } {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   const der = publicKey.export({ type: 'spki', format: 'der' });

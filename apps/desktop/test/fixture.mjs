@@ -17,8 +17,8 @@ const seeds = [
 ];
 const baseRows = structuredClone(seeds);
 
-// Workspaces: the workstation root, its registration, pf's mappings per Cell and the directories on its disk a
-// registration finds. `reset({ workspaces })` overrides any part of it.
+// The workspace root, its registration, pf's mappings per Cell and the directories on its disk. `reset({ workspaces })`
+// overrides any part of it.
 const workspaceRoot = '/fixture';
 function fixtureWorkspaces(options = {}) {
   const protectedRows = options.protected === undefined ? []
@@ -30,14 +30,14 @@ function fixtureWorkspaces(options = {}) {
     unregistered: structuredClone(options.unregistered ?? []),
     cells: structuredClone(options.cells ?? [{ profile: 'default', state: 'serving', configHash: 'sha-1' }]),
     unavailable: options.unavailable,
-    // Plain directories under the root (registered paths and every ancestor are directories too).
+    // Registered paths and every ancestor are directories too.
     directories: new Set(options.directories ?? ['/fixture/alpha', '/fixture/beta', '/fixture/beta/inner']),
-    // Files exist on disk but are never listed as directories; creating a folder over one is refused.
+    // Never listed as directories; creating a folder over one is refused.
     files: new Set(options.files ?? []),
     home: options.home ?? workspaceRoot,
     platform: options.platform ?? 'linux',
     protected: protectedRows,
-    // Project candidates per Cell; `{ reason }` answers candidates: null.
+    // Per Cell; `{ reason }` answers candidates: null.
     candidates: options.candidates ?? { default: [{ name: 'polyforge', description: '主仓库' }, { name: 'sandbox' }] },
     // Projects the Hub can resolve.
     known: new Set(options.known ?? ['polyforge', 'sandbox', 'docs']),
@@ -51,10 +51,9 @@ function fixtureWorkspaces(options = {}) {
 }
 const insideOf = (path, parent) => path === parent || path.startsWith(`${parent}/`);
 
-// 设置 → Polyforge → 项目 (packages/hub/src/projects.ts): each Cell's AIHub as the host answers it after pf's
-// `whoami`, `projects list|get|create|patch --repos-json`, `projects members add|set-role|remove` and `users search`. AIHub's
-// rules hold: an admin or the project's maintainer manages members and repos, only humans are searched, a human with an
-// unscoped key creates and becomes maintainer, and no write leaves a project that had a maintainer without one.
+// 设置 → Polyforge → 项目 (packages/hub/src/projects.ts): each Cell's AIHub as the host answers it. AIHub's rules hold: an
+// admin or the project's maintainer manages members and repos, only humans are searched, a human with an unscoped key
+// creates and becomes maintainer, and no write leaves a project that had a maintainer without one.
 // `reset({ projects })` takes `{ users, cells }`; a cell is `{ profile, state, server, me, scope?, projects: [{ name,
 // description?, status?, members: [[userId, role]], repos?: [{ name, url, description? }] }] }`.
 const projectUsers = [
@@ -78,16 +77,14 @@ const projectText = {
 // pf trims a name and an address and refuses a blank one: such a list is shown read-only (reposBlock).
 const reposUnwritable = repos => repos.some(({ name, url }) => !name.trim() || !url.trim() || name !== name.trim() || url !== url.trim());
 
-// The host's built-in AIHub as the station's reads see it (packages/hub/src/host-aihub.ts): `reset({ aihub })` takes
-// `{ view }`, its state (state, pending?) the workspace index and the projects read carry. `settings` (any reset) answers
-// GET /api/settings as the station's settings read (cells, canAddCells, issues); without it, a host with no AIHub yet
-// (`{ cells: [] }`).
+// The host's built-in AIHub (packages/hub/src/host-aihub.ts): `reset({ aihub })` takes `{ view }`, its state (state,
+// pending?). `settings` (any reset) answers GET /api/settings; without it, a host with no AIHub yet.
 function createAihub(options) {
   const view = options && { state: 'disabled', ...structuredClone(options.view ?? {}) };
   return { running: () => view?.state === 'running' && !view.pending, view: () => view };
 }
 
-// `created(profile, name)`: a project created in the built-in AIHub's Cell, so the workspace routes (another fake of
+// `created(profile, name)`: a project created in the built-in AIHub's Cell, so that the workspace routes (another fake of
 // the same pf) can read and bind it as pf would.
 function createProjectsHub(options = {}, aihub, created) {
   const users = structuredClone(options.users ?? projectUsers);
@@ -118,7 +115,7 @@ function createProjectsHub(options = {}, aihub, created) {
   const refuse = (response, status, error, extra = {}) => send(response, { error, ...extra, ok: false, outcome: 'refused' }, status);
 
   function list() {
-    // The built-in AIHub (`builtin: true`) comes first; while it is not running pf is not asked (projects.ts).
+    // While the built-in AIHub is not running pf is not asked (projects.ts).
     const ordered = [...cells].sort((a, b) => Number(Boolean(b.builtin)) - Number(Boolean(a.builtin)));
     return { cells: ordered.map(cell => {
       const base = { profile: cell.profile, state: cell.state, ...(cell.server ? { server: cell.server } : {}), ...(cell.builtin ? { builtin: true } : {}) };
@@ -208,9 +205,8 @@ function createProjectsHub(options = {}, aihub, created) {
   }
 
   /**
-   * A repo change as the host makes it: its input rules, then pf's read of the list and the whole list written back
-   * (`--repos-json`, descriptions kept). An existing repo is the one of its name at the address the page showed (`was`); a
-   * description change names the description the page showed (`wasDescription`).
+   * pf reads the list and writes it back whole (`--repos-json`). An existing repo is the one of its name at the address the
+   * page showed (`was`); a description change names the description the page showed (`wasDescription`).
    */
   function repoWrite(response, cell, project, input) {
     const describes = input.action !== 'repo-remove' && input.description !== undefined;
@@ -247,10 +243,7 @@ function createProjectsHub(options = {}, aihub, created) {
     return send(response, { ok: true, detail: detail(cell, project) });
   }
 
-  /**
-   * 设置 › AIHub › 用户: each connection's identity and the admin's users and key operations.
-   * The users are this hub's, shared by every Cell; a key is counted on its user and its plaintext answered once.
-   */
+  /** The users are this hub's, shared by every Cell; a key is counted on its user and its plaintext answered once. */
   let keySerial = 0;
   const issued = [];
   const machines = { machines: [{ id: 'station-a', stale: false }, { id: 'station-b', stale: true }], primary_machine_id: 'station-a',
@@ -348,20 +341,14 @@ function createProjectsHub(options = {}, aihub, created) {
   return { route, usersRoute, mutate, settingsRoute };
 }
 
-/**
- * The renderer as the Playwright web server built it (playwright.config.ts CLIENT_FIXTURE_ASSETS), for a spec's own
- * fixture server: built once per run, before any spec, so no spec's hook builds it again.
- */
+/** Built once per run by the Playwright web server (playwright.config.ts CLIENT_FIXTURE_ASSETS), before any spec. */
 export function fixtureAssets() {
   const assets = process.env.CLIENT_FIXTURE_ASSETS;
   if (!assets) throw new Error('CLIENT_FIXTURE_ASSETS is not set: run the spec through playwright.config.ts, whose web server builds the renderer');
   return assets;
 }
 
-/**
- * The directory of the production web build (vite.web.config.ts), for a spec that serves it from a host of its own: one
- * build a run, made by slot 0's server on the first ask (serve-fixture.mjs).
- */
+/** The production web build (vite.web.config.ts): one a run, made by slot 0's server on the first ask (serve-fixture.mjs). */
 export async function webBuild() {
   const answer = await fetch(process.env.CLIENT_WEB_BUILD);
   if (!answer.ok) throw new Error(`the production web build failed: ${await answer.text()}`);
@@ -374,21 +361,17 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   let aihub, settingsRead; // the built-in AIHub (createAihub, when a test gives it) and GET /api/settings
   let rows, streams, calls, next, reject, eventFailures, offline, outageRejected, losePrompt, loseAnswer, startFails, lagEcho;
   let butler, job, jobMode, harnesses, harnessRegistry, clientState, spaces, deleteRefusals, background, detachable;
-  // 调试 (GET /api/workstation/debug): `reset({ debug })` takes `{ absent: true }` (404, a host before it),
-  // `{ dropSelf: true }` (the page's own stream missing from the answer) or `{ holds }` (host holds over the quiet ones;
-  // `writes.oldestAgeMs` gives the oldest write's age on the route /api/agent/:id).
+  // 调试 (GET /api/workstation/debug): `reset({ debug })` takes `{ absent: true }` (404, an older host), `{ dropSelf: true }`
+  // (the page's own stream missing) or `{ holds }` (host holds; `writes.oldestAgeMs` gives the oldest write's age).
   let debugOptions;
-  // 主机资源 (GET /api/workstation/resources, packages/host/src/host-resources.ts): `reset({ resources })` takes
-  // 'linux' (the default: the container's own limits), 'mac' (none on the container: the virtual machine's, `kernel`),
-  // 'none' (nothing readable) or 'absent' (404, a host before it). Its running counters grow with each read. A read with
-  // `?window=` adds the history of a host started `resourcesUptimeMs` ago (default 8 hours). `resourcesNow` (ms) is the
-  // host's clock at the reset, which the card's times are written in; it runs on from there (this process's by default).
+  // 主机资源 (GET /api/workstation/resources): `reset({ resources })` takes 'linux' (the default: the container's own limits),
+  // 'mac' (none on the container: the virtual machine's, `kernel`), 'none' (nothing readable) or 'absent' (404, an older
+  // host). Its counters grow with each read. `?window=` adds the history of a host started `resourcesUptimeMs` ago (8 hours
+  // by default); `resourcesNow` (ms) is the host's clock at the reset, and runs on from there.
   let resourcesLayout, resourcesReads, resourcesUsage, resourcesStartedAt, resourcesClockAhead;
-  // The first frame's `mine` on every page stream (`reset({ loginStreams })`, the host's count of the login's streams
-  // that the HTTP/1.1 hint reads); none by default, as a host before it.
+  // `reset({ loginStreams })`: the login's stream count in every first frame, which the HTTP/1.1 hint reads; none by default, as on an older host.
   let loginStreams;
-  // The first frame's `backgrounds` on every page stream (`reset({ backgrounds })`, `[{ session, task }]`): each session's
-  // background work running. None by default: a page that does not know it.
+  // `reset({ backgrounds })`, `[{ session, task }]`: the background work running in every first frame; none by default.
   let backgrounds;
   let fixtureLaneCopy = null;
   let fixtureLanes;
@@ -399,15 +382,14 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   const fixtureCopyView = () => fixtureLaneCopy && { ...fixtureLaneCopy, header: fixtureLane().header, errors: [],
     name: 'demo', summary: '演示流程' };
   let previewPorts; // 端口's list (GET /api/preview/ports, packages/files/src/preview.ts): `previewPorts`, none by default
-  // Ports whose dev server does not answer: the host's 502 page with its pf-preview-error marker (`previewDown`, PORTS);
-  // ports the host refuses (`previewDenied`: another user's, the host's own): its 403 page. A port in neither and not in
-  // previewPorts is the host's 404 page, as nothing listens there.
+  // `previewDown`: ports whose dev server does not answer (the host's 502 page with its pf-preview-error marker);
+  // `previewDenied`: ports the host refuses (its 403 page). A port in neither and not in previewPorts is its 404 page.
   let previewDown;
   let previewDenied;
-  // The host's preview origin the port list names (`previewOrigin`), where a 网页 tab loads; null by default.
+  // The host's preview origin, where a 网页 tab loads; null by default.
   let previewOrigin;
-  // The history's pictures (packages/session/src/history-images.ts): `<session>:<sha256>` → its type and bytes, kept from
-  // a prompt's images; `reset({ historyImages: [{ session, mimeType, data }] })` seeds more (a tool result's).
+  // The history's pictures: `<session>:<sha256>` → type and bytes, kept from a prompt's images;
+  // `reset({ historyImages: [{ session, mimeType, data }] })` seeds more (a tool result's).
   let historyImages;
   const keepImage = (session, { mimeType, data }) => {
     const bytes = Buffer.from(data, 'base64');
@@ -424,14 +406,13 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     calls = [];
     const fixtureRows = options.empty ? [] : structuredClone(baseRows);
     rows = new Map(fixtureRows.map(row => [row.id, { ...row, cwd: '/fixture/work', running: false }]));
-    // Extra listed sessions `{ id, name, cwd, harness? (pi), modified? }`, and last-activity times of the seeds. A row with
-    // `message` instead of `name` is unnamed: the list names it by that first message, as the host does.
+    // Extra listed sessions `{ id, name, cwd, harness? (pi), modified? }`. A row with `message` instead of `name` is unnamed:
+    // the list names it by that first message, as the host does.
     for (const { message, ...row } of options.sessions ?? []) rows.set(row.id, { harness: 'pi', ...row, context: [user(message ?? row.name)], running: false });
     for (const [id, modified] of Object.entries(options.modified ?? {})) if (rows.has(id)) rows.get(id).modified = modified;
-    // The sidebar's marks (station/src/station.ts): each row's latest message time (`lastMessageAt`, two hours
-    // ago unless given; a row whose messages grew since the last list read gets the read's time), its message count
-    // (`messageCounts`, the messages it holds unless given; null: not counted yet), how far it was seen (up to
-    // its latest message) and `archived` ids.
+    // The sidebar's marks: `lastMessageAt` (two hours ago unless given; a row whose messages grew since the last list read gets
+    // the read's time), `messageCounts` (the messages it holds unless given; null: not counted yet), how far each was seen (its
+    // latest message unless given) and `archived` ids.
     const earlier = Date.now() - 2 * 3_600_000;
     for (const row of rows.values()) {
       row.lastMessageAt = options.lastMessageAt?.[row.id] ?? earlier;
@@ -447,50 +428,44 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
       spaces.known.add(name);
       if (Array.isArray(spaces.candidates[profile])) spaces.candidates[profile].push({ name });
     });
-    // The workstation's failed start precondition, as GET /api/sessions reports it.
     loginStreams = options.loginStreams;
     backgrounds = options.backgrounds;
     historyImages = new Map();
     for (const image of options.historyImages ?? []) keepImage(image.session, image);
     if (options.pagination && rows.has('seed-pi')) rows.get('seed-pi').older = [user('更早的 Pi 记录')];
-    // Context usage the lease reports for seed-pi, and a native time on its first prompt.
+    // For seed-pi: the context usage its lease reports, and a native time on its first prompt.
     if (options.usage && rows.has('seed-pi')) rows.get('seed-pi').contextUsage = options.usage;
-    // The statistics that lease reports next to it, as `usageStats`.
+    // The statistics that lease reports next to it.
     if (options.usageStats && rows.has('seed-pi')) rows.get('seed-pi').usageStats = options.usageStats;
     if (options.timestamp && rows.has('seed-pi')) rows.get('seed-pi').context[0].timestamp = options.timestamp;
     next = 0;
-    // Each harness's install (GET/POST /api/harnesses), the only source of whether Claude Code can run. Without
-    // `harnesses`, Pi is installed, Claude Code is as `claude` says (default true; `unknown`: the read fails), and
-    // Antigravity is missing unless named.
+    // Each harness's install, the only source of whether Claude Code can run. Without `harnesses`, Pi is installed, Claude Code
+    // is as `claude` says (default true; `unknown`: the read fails), and Antigravity is missing.
     const claude = options.claude ?? true;
     harnesses = options.harnesses || claude !== 'unknown' ? new Map(['pi', 'claude', 'antigravity'].map(id => {
       const initial = options.harnesses ? options.harnesses[id]
         : id === 'antigravity' ? 'missing' : id === 'pi' || claude === true ? 'ready' : 'missing';
       return [id, typeof initial === 'object' ? { id, ...initial } : { id, state: initial ?? 'missing' }];
     })) : undefined;
-    // The host's npm registry for the harnesses (GET/POST /api/harnesses `registry`): npmmirror at first.
     harnessRegistry = { choice: 'npmmirror', url: 'https://registry.npmmirror.com/' };
     reject = options.reject ?? false;
-    // How many session deletes the workstation refuses before it accepts one (DELETE /api/sessions/<id>).
+    // How many session deletes the workstation refuses before it accepts one.
     deleteRefusals = options.deleteRefusals ?? 0;
-    // Pi background work by `<session>:<taskId>` (`/__fixture/background`): its task, log and sub-agent session.
+    // By `<session>:<taskId>` (`/__fixture/background`): its task, log and sub-agent session.
     background = new Map();
-    // Claude sub-agents' moves to the background by `<session>:<agentId>` (`/__fixture/detach`): a refusal, or the events
-    // the move reports.
+    // By `<session>:<agentId>` (`/__fixture/detach`): a refusal, or the events the move reports.
     detachable = new Map();
-    // The page's saved UI state, like the workstation's client-state.json; `clientState` seeds it.
     clientState = structuredClone(options.clientState ?? {});
     fixtureLaneCopy = null;
     fixtureLanes = options.lanes ?? null;
     losePrompt = options.losePrompt ?? false;
     loseAnswer = options.loseAnswer ?? false;
-    // The next prompt's runtime fails to start (host.ts dispatch): the host takes the prompt and runs the turn, echoes
-    // nothing, and ends it with the run error at /__fixture/start-failed.
+    // The host takes the prompt, echoes nothing, and ends the turn with the run error at /__fixture/start-failed.
     startFails = options.startFails ?? false;
-    // The page's stream runs behind the history (a proxy buffering it): a prompt's or steer's user message is in the
-    // history at once, its live echo held until /__fixture/lag-flush.
+    // The page's stream runs behind the history (a proxy buffering it): a prompt's or steer's user message is in the history at
+    // once, its live echo held until /__fixture/lag-flush.
     lagEcho = options.lagEcho ?? false;
-    // 运行态's butlers and run details (test/butler-fixture.mjs); without the option the host has no butler rows.
+    // Without the option the host has no butler rows.
     butler = options.butler ? createButler(options.butler === true ? {} : options.butler, rows, publish) : undefined;
     jobMode = options.jobMode;
     job = jobMode && {
@@ -519,8 +494,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     response.write('{"success":');
     setTimeout(() => response.destroy(), 25);
   }
-  // Page event streams (GET /api/stream), like the workstation's event-stream.ts: id → { response, channels }, a
-  // channel being { session } for a watch or { terminal } for a terminal. A session's events go to every channel watching it.
+  // Page event streams, like the workstation's event-stream.ts: id → { response, channels }, a channel being { session } for a
+  // watch or { terminal } for a terminal.
   let published = 0;
   const publish = (topic, kind) => {
     for (const page of streams.values()) for (const [channel, { topics }] of page.channels) {
@@ -531,8 +506,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     .filter(([, channel]) => channel.session === id).map(([name]) => ({ page, name })));
   // The last /__fixture/pace run: whether its events all went out, and when each did.
   let paced;
-  // `row.reply`: the reply streaming in the session, followed as the workstation's host follows it (live-reply.ts), so
-  // that a watch joining while it streams gets what the host sends one: its start, with the text so far.
+  // `row.reply` follows the streaming reply (live-reply.ts): a watch that joins meanwhile gets its start with the text so far.
   const emit = (id, value) => {
     const row = rows.get(id);
     // Like the host (host.ts stamp): a message it recorded names its history row (positions here, as the reads give them).
@@ -542,7 +516,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     for (const { page, name } of watchers(id)) event(page.response, { channel: name, event: value });
   };
   let pageSerial = 0;
-  // The host's resources as host-resources.ts answers them, for `resourcesLayout`; each read moves the counters on.
+  // Each read moves the counters on.
   function hostResources() {
     const n = ++resourcesReads;
     const now = Date.now() + resourcesClockAhead;
@@ -571,8 +545,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     };
   }
 
-  // The host sampler's history (host-resource-history.ts) for a window ending at `now`: 1-minute averages older than the
-  // last hour, 5 s points within it, nothing before the host started; waves on the time so each window looks different.
+  // As host-resource-history.ts keeps it: 1-minute averages older than the last hour, 5 s points within it.
   function resourcesHistory(window, now) {
     const span = { '5m': 300_000, '10m': 600_000, '15m': 900_000, '1h': 3_600_000, '6h': 21_600_000, '24h': 86_400_000 }[window];
     const from = Math.max(now - span, resourcesStartedAt);
@@ -589,8 +562,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     return { span: window, since: resourcesStartedAt, points };
   }
 
-  // The host's 调试 snapshot (packages/host/src/debug-snapshot.ts) from this fixture's streams, all of one login, and
-  // its sessions running or watched.
+  // All streams are of one login.
   function debugSnapshot(self) {
     const now = Date.now();
     const mine = [...streams].filter(([id]) => !(debugOptions.dropSelf && id === self)).map(([id, page]) => {
@@ -614,7 +586,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
       terminals: { running, detached: 0, max: 8 }, sessions: { rows: sessions, omitted: 0 } };
   }
   function streamRoute(response, method, pathname, input) {
-    // Every page's terminals, as the workstation counts them and closes them all before an update.
+    // The workstation counts every page's terminals and closes them all before an update.
     if (pathname === '/api/workstation/terminals' && (method === 'GET' || method === 'DELETE')) {
       const terminals = [...streams.values()].flatMap(page => [...page.channels]
         .filter(([, channel]) => channel.terminal).map(([name]) => ({ page, name })));
@@ -630,7 +602,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
       const id = `page-${++pageSerial}`;
       streams.set(id, { response, channels: new Map(), openedAt: Date.now() });
       response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
-      // The host's heartbeat (station/src/event-stream.ts heartbeatMs): a quiet spec keeps its stream.
+      // The host's heartbeat (event-stream.ts heartbeatMs): a quiet spec keeps its stream.
       const beat = setInterval(() => { if (!response.writableEnded) event(response, { type: 'heartbeat' }); }, 2_000);
       beat.unref();
       response.on('close', () => { clearInterval(beat); streams.delete(id); });
@@ -670,8 +642,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
       if (row.running && row.reply) send(row.reply.start());
       return json(response, { ok: true }) ?? true;
     }
-    // A fake terminal: a prompt naming its directory (HOME, `~`, without a session; else the session's, or its folder
-    // `path`), then its input echoed. A stream runs at most 4.
+    // A fake terminal: a prompt naming its directory (HOME, `~`, without a session; else the session's, or its folder `path`),
+    // then its input echoed. A stream runs at most 4.
     const base64 = text => Buffer.from(text).toString('base64');
     if (input?.type === 'open') {
       const row = input.session === undefined ? undefined : rows.get(input.session);
@@ -699,12 +671,12 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   }
 
   const matchSpace = cwd => spaces.list.filter(item => insideOf(cwd, item.path)).sort((a, b) => b.path.length - a.path.length)[0]?.path;
-  // Like the workstation (workspaces.ts deletedAt): outside every registered workspace, the deleted one cwd lay in.
+  // Like workspaces.ts deletedAt: outside every registered workspace, the deleted one cwd lay in.
   const deletedAt = cwd => matchSpace(cwd) ? undefined
     : spaces.deleted.filter(item => insideOf(cwd, item.path)).sort((a, b) => b.path.length - a.path.length)[0]?.name;
   const disabledAt = cwd => Boolean(spaces.list.find(item => item.path === matchSpace(cwd))?.disabled);
   function index() {
-    // The built-in AIHub's Cell carries the hub's state (workspaces.ts asks host-aihub.ts).
+    // The built-in AIHub's Cell carries the hub's state.
     const hub = aihub.view();
     const cells = spaces.cells.map(cell => cell.builtin && hub ? { ...cell, builtin: hub.pending ? 'starting' : hub.state } : cell);
     return { root: workspaceRoot, hostRoot: null, workspaces: spaces.list, unregistered: spaces.unregistered, cells,
@@ -717,7 +689,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     }
     return { ok: true, profile, notesFile: 'AGENTS.md', memoryPolicy: profile ? 'unchanged' : 'unmapped' };
   }
-  // Like the workstation (workspaces.ts conflictsOf): the projects Cell `profile` maps to a directory other than `path`.
+  // Like workspaces.ts conflictsOf: the projects Cell `profile` maps to a directory other than `path`.
   function conflictsOf(path, profile, projects) {
     return [...spaces.list.flatMap(item => item.bindings.map(row => ({ ...row, path: item.path, name: item.name }))),
       ...spaces.unregistered.map(row => ({ ...row, name: null }))]
@@ -725,7 +697,6 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
       .flatMap(row => row.projects.filter(project => projects.includes(project)).map(project => ({ profile, project, path: row.path, name: row.name })));
   }
   const conflictText = ({ profile, project, path, name }) => `项目 ${project} 已绑定到工作空间 ${name ?? path}（AIHub ${profile}）。`;
-  // The workspace routes of wave2-plan-v2 §2, on fixture state.
   function workspaceRoute(request, response, method, pathname, searchParams, input) {
     const normalize = path => path.length > 1 ? path.replace(/\/+$/, '') || '/' : path;
     const realPath = path => { let at = normalize(path); for (let d = 0; d < 16 && spaces.aliases[at]; d++) at = normalize(spaces.aliases[at]); return at; };
@@ -931,7 +902,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
       const workspace = registered(path);
       const cell = spaces.cells.find(item => item.profile === profile);
       if (!workspace || !cell) return json(response, { error: 'Workspace or Cell not found.' }, 404);
-      // Like the workstation: a project the Cell maps elsewhere is refused unless the request releases that directory.
+      // A project the Cell maps elsewhere is refused unless the request releases that directory.
       const conflicts = conflictsOf(path, profile, projects);
       const held = conflicts.filter(item => !release.includes(item.path));
       if (held.length) return json(response, { error: held.map(conflictText).join('\n'), conflicts: held }, 409);
@@ -942,7 +913,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
       }
       const refused = spaces.bindRefusals.shift();
       if (refused) return json(response, { ...refused, source: 'pf' }, 409);
-      // Each released directory gives the projects up first (a Cell may end up with no mapping: unbound).
+      // Each released directory gives the projects up first; a Cell may end up with no mapping (unbound).
       for (const at of new Set(conflicts.map(item => item.path))) {
         for (const owner of [registered(at), ...spaces.unregistered.filter(row => row.path === at)]) {
           if (!owner) continue;
@@ -969,8 +940,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
       if (pathname === '/__fixture/web-build' && method === 'GET') return json(response, { dir: await buildWeb() });
       if (pathname === '/__fixture/trace' && method === 'GET') return json(response, calls);
       if (pathname === '/__fixture/butler' && method === 'GET') return json(response, butler?.writes() ?? []);
-      // 端口: the ports, and a dev server's page under /preview/<port>/ (the host forwards it, preview.ts), or the host's
-      // 502 page for a port in previewDown.
+      // The host forwards /preview/<port>/ to the dev server (preview.ts).
       if (pathname === '/api/preview/ports' && method === 'GET') return json(response, { ports: previewPorts, origin: previewOrigin });
       const preview = /^\/preview\/([1-9][0-9]*)\//.exec(pathname);
       if (preview && method === 'GET') {
@@ -985,7 +955,6 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
         return response.end(`<!doctype html><title>dev server ${preview[1]}</title><h1>fixture preview ${pathname}</h1>`);
       }
-      // The open page streams and their channels.
       if (pathname === '/__fixture/streams' && method === 'GET') {
         return json(response, [...streams.values()].map(page => Object.fromEntries(page.channels)));
       }
@@ -995,7 +964,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           row.state = 'ready';
           row.updateStatus = input.error ? 'failed' : row.version === input.version ? 'up-to-date' : 'updated';
           row.error = input.error;
-          // `detail`: what the host reports beside the reason (harnesses.ts: the step, its error, npm's output).
+          // What the host reports beside the reason (harnesses.ts: the step, its error, npm's output).
           row.detail = input.detail;
           delete row.startedAt;
           if (!input.error) row.version = input.version;
@@ -1012,8 +981,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
       if (pathname === '/__fixture/release' && method === 'POST') {
         const row = rows.get(input?.id);
         if (!row?.running) return json(response, { error: 'Fixture turn is idle' }, 409);
-        // `reply`: the turn's last message (role, content, model), else the fixture's own answer; `entryId`: the row a
-        // spec's routed history holds it under, which its live event names.
+        // `reply`: the turn's last message, else the fixture's own answer; `entryId`: the row a spec's routed history holds it
+        // under, which its live event names.
         const reply = { ...input.reply ?? assistant('流式回答完成'), ...(input.entryId ? { entryId: input.entryId } : {}) };
         row.context.push(reply);
         const text = reply.content.map(block => block.text ?? '').join('');
@@ -1041,8 +1010,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         end(row, true);
         return json(response, { ok: true });
       }
-      // The turn's model failed for good: its row in the history (packages/session/src/adapters/types.ts turnErrorNotice,
-      // `text` as the host words it), the error that row says, and the turn's end.
+      // The turn's model failed for good: its row in the history (packages/session/src/adapters/types.ts turnErrorNotice), the
+      // error that row says, and the turn's end.
       if (pathname === '/__fixture/turn-error' && method === 'POST') {
         const row = rows.get(input?.id);
         if (!row?.running) return json(response, { error: 'Fixture turn is idle' }, 409);
@@ -1060,8 +1029,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         emit(row.id, row.dialog);
         return json(response, { ok: true });
       }
-      // `events` one after another, each `everyMs` after the last, timed here rather than by a spec's requests (whose own
-      // timing a loaded machine stretches); answers at once and `{done}` from /__fixture/paced once the last went out.
+      // `events` one after another, each `everyMs` after the last, timed here because a loaded machine stretches a spec's own
+      // requests; answers at once and `{done}` from /__fixture/paced once the last went out.
       if (pathname === '/__fixture/pace' && method === 'POST') {
         if (!rows.has(input?.id) || !Array.isArray(input.events)) return json(response, { error: 'Fixture session not found' }, 404);
         const events = [...input.events];
@@ -1083,8 +1052,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           rows.get(input.id).contextUsage = { usedTokens, contextWindow };
           rows.get(input.id).usageStats = stats;
         }
-        // `history`: a row the host recorded with no live event of its own (a Pi wake-up's notice row), stored first; a
-        // message_end with it is that row's live event.
+        // `history`: a row the host recorded with no live event of its own (a Pi wake-up's notice row), stored first; a message_end
+        // with it is that row's live event.
         if (input.history) {
           rows.get(input.id).context.push(input.history);
           if (input.event?.type === 'message_end') input.event.message = input.history;
@@ -1093,24 +1062,22 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         if (input.event?.type === 'agent_start') {
           const row = rows.get(input.id);
           row.running = true;
-          // A Claude turn with no prompt is one Claude started by itself: it takes no steer (claude.ts wake()).
+          // A Claude turn with no prompt takes no steer (claude.ts wake()).
           row.selfStarted = row.harness === 'claude';
         }
         emit(input.id, input.event);
         return json(response, { ok: true });
       }
-      // A host-wide frame, like event-stream.ts's broadcast: every open page stream gets the body, outside any channel.
+      // Every open page stream gets the body, outside any channel (event-stream.ts's broadcast).
       if (pathname === '/__fixture/broadcast' && method === 'POST') {
         for (const page of streams.values()) event(page.response, input);
         return json(response, { ok: true, streams: streams.size });
       }
-      // One event of a topic, as the host's bus publishes it to the pages that watch it.
       if (pathname === '/__fixture/publish' && method === 'POST') {
         publish(input.topic, input.kind);
         return json(response, { ok: true });
       }
-      // A watch that dies unseen: the session's channels stop getting its events, the page stream stays open and says
-      // nothing (a phone back from sleep with no visibility change).
+      // A watch that dies unseen: the page stream stays open and says nothing (a phone back from sleep with no visibility change).
       if (pathname === '/__fixture/mute' && method === 'POST') {
         for (const { page, name } of watchers(input?.id)) page.channels.delete(name);
         return json(response, { ok: true });
@@ -1118,7 +1085,6 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
       if (pathname === '/__fixture/drop' && method === 'POST') {
         eventFailures = input?.failures ?? 0;
         if (input?.missedText) rows.get(input.id).context.push(assistant(input.missedText));
-        // A dropped connection: every page stream watching the session ends, with all its channels.
         for (const { page } of watchers(input?.id)) page.response.end();
         return json(response, { ok: true });
       }
@@ -1135,8 +1101,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         const item = background.get(slot) ?? { log: Buffer.alloc(0) };
         background.set(slot, { ...item, task: input.task, log: Buffer.concat([item.log, Buffer.from(input.log ?? '')]),
           ...(input.transcript ? { transcript: input.transcript } : {}),
-          // SA4: an isolated sub-agent's worktree as the host reads it (`worktree`), and a removal it refuses (`worktreeRefusal`;
-          // null withdraws it).
+          // An isolated sub-agent's worktree, and a removal the host refuses (`worktreeRefusal`; null withdraws it).
           ...(input.worktree ? { worktree: input.worktree } : {}), ...('worktreeRefusal' in input ? { worktreeRefusal: input.worktreeRefusal } : {}) });
         emit(input.id, { type: 'background_task', ...input.task });
         return json(response, { ok: true });
@@ -1153,7 +1118,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         return json(response, { ok: true });
       }
       if (pathname.startsWith('/api/')) {
-        // The call trace records the workstation commands; saving UI state is not one of them.
+        // Saving UI state is not a workstation command.
         if (pathname !== '/api/client-state') calls.push({ method, pathname, type: input?.type, harness: input?.harness, action: input?.action,
           ...(input?.editOf !== undefined ? { editOf: input.editOf } : {}),
           ...(pathname.startsWith('/api/stream/') ? { session: input?.session, topics: input?.topics, channel: input?.channel } : {}),
@@ -1164,7 +1129,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           response.end('Fixture workstation unavailable');
           return;
         }
-        // The workstation's browser login (service/station.ts, auth.ts): only the session cookie authenticates.
+        // Only the session cookie authenticates.
         const auth = /(?:^|; )pi_web_session=fixture\.token(?:;|$)/.test(request.headers.cookie ?? '');
         if (pathname === '/api/version') return json(response, { version: '0.3.0-rc.5', minClient: '0.3.0-rc.5' });
         if (pathname === '/api/web-auth') {
@@ -1176,8 +1141,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           if (input?.password !== password) return json(response, { error: 'Incorrect workstation password.' }, 401);
           return json(response, { ok: true }, 200, { 'set-cookie': cookie('fixture.token', 43200) });
         }
-        // As station.ts answers a lost login: from its login check, before any route ran (`accepted: false`), and on a
-        // write in the write error contract.
+        // As station.ts answers a lost login: from its login check, before any route ran (`accepted: false`), and on a write in the
+        // write error contract.
         if (!auth) return json(response, { error: '主机登录已失效，请重新登录。', accepted: false,
           ...(method !== 'GET' && method !== 'HEAD' ? { ok: false, outcome: 'refused' } : {}) }, 401);
         if (pathname === '/api/workstation/debug') {
@@ -1208,7 +1173,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           if (!harnesses) return json(response, { error: 'No harness snapshot' }, 503);
           const snapshot = () => ({ harnesses: [...harnesses.values()], registry: harnessRegistry });
           if (method === 'GET') return json(response, snapshot());
-          // `{registry}`: the host's npm registry, as harnesses.ts registryUrl takes it (https, no credentials, root with `/`).
+          // As harnesses.ts registryUrl takes it: https, no credentials, root with `/`.
           if (method === 'POST' && input && Object.hasOwn(input, 'registry')) {
             const named = { npmmirror: 'https://registry.npmmirror.com/', npmjs: 'https://registry.npmjs.org/' };
             let url = named[input.registry];
@@ -1247,9 +1212,9 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         }
         if (butler?.route(response, method, pathname, searchParams, input)) return;
         if (pathname === '/api/inbox' && method === 'GET') return json(response, []);
-        // The update card: no version to update to and no update; a spec that shows the card routes its own.
+        // A spec that shows the update card routes its own.
         if (method === 'GET' && (pathname === '/api/host/update' || pathname === '/api/host/update/candidate')) return json(response, null);
-        // The composer's 「@」 menu (apps/station/src/faces/local.ts); a spec that needs sessions routes its own.
+        // A spec that needs sessions in the 「@」 menu routes its own.
         if (pathname === '/api/local-agents' || pathname === '/api/aihub-agents') return json(response, { agents: [] });
         if (pathname === '/api/butler' && method === 'GET') return json(response, { rows: [], handoverThreshold: 600_000 });
         if (pathname === '/api/polyforge/cards' && method === 'GET') {
@@ -1279,7 +1244,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         const settingsRoute = /^\/api\/projects\/([^/]+)\/([^/]+)\/settings$/.exec(pathname);
         if (settingsRoute) return projectsHub.settingsRoute(request, response, method,
           decodeURIComponent(settingsRoute[1]), decodeURIComponent(settingsRoute[2]), input);
-        // A signed-in account's quota, never queried; a spec that shows one routes its own.
+        // Never queried; a spec that shows a quota routes its own.
         if (/^\/api\/settings\/accounts\/\w+\/quota$/.test(pathname)) return json(response, { supported: true, interval: 0, accounts: {} });
         if (pathname === '/api/settings/projects' || pathname.startsWith('/api/settings/projects/')) {
           return projectsHub.route(request, response, method, pathname, searchParams, input);
@@ -1290,8 +1255,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         if (pathname === '/api/workspaces' || pathname.startsWith('/api/workspaces/')) {
           return workspaceRoute(request, response, method, pathname, searchParams, input);
         }
-        // The data views' reads answer for the Cell·项目 pairs the requested workspace maps (one memory and one work
-        // item per pair), so a view shows data exactly when its scope has pairs.
+        // One memory and one work item for each Cell·项目 pair the requested workspace maps, so that a view shows data exactly when
+        // its scope has pairs.
         const memoryId = /^\/api\/memory\/(mem_[\w-]+)$/.exec(pathname)?.[1];
         if ((memoryId || ['/api/memory', '/api/polyforge/work-items', '/api/polyforge/tasks'].includes(pathname)) && method === 'GET') {
           const workspace = spaces.list.find(item => item.path === searchParams.get('workspace'));
@@ -1306,9 +1271,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           }
           if (pathname === '/api/polyforge/tasks') return json(response, { tasks: [], pairs });
           if (pathname === '/api/memory') return json(response, { items: pairs.map(memory) });
-          // The host's paged summary list (work-items.ts): one draft work item per pair (no lane), newest
-          // first, in the views that hold a draft (all, the page's default; active; a comma-separated status list with draft);
-          // `cursor` continues after a page's `nextCursor`, 50 rows a page.
+          // One draft work item per pair, newest first, in the views that hold a draft; `cursor` continues after a page's
+          // `nextCursor`, 50 rows a page.
           const view = searchParams.get('status') ?? 'active';
           const listed = ['active', 'all'].includes(view) || view.split(',').includes('draft') ? pairs.map(({ profile, project }, at) => ({ id: `wi_fixture${at + 10}`,
             slug: `${project}#${at + 10}`, project, profile, goal: `检查 ${project} 的发布说明`, status: 'draft',
@@ -1399,11 +1363,10 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           return json(response, { success: true, sessionId: id, harness: input.harness });
         }
         if (streamRoute(response, method, pathname, input)) return;
-        // The host's routes for Pi background work (pi-extensions/PROTOCOL.md §7): a log excerpt like `bg_output` (at most
-        // `maxBytes`, the tail or the bytes before `before`, from a character boundary), a stop, a sub-agent's session.
+        // The host's routes for Pi background work (pi-extensions/PROTOCOL.md §7). A log excerpt is at most `maxBytes`, the tail or
+        // the bytes before `before`, from a character boundary.
         const [, owner, taskId, part] = /^\/api\/sessions\/([^/]+)\/background\/([^/]+)\/(output|stop|detach|steer|transcript|worktree)$/.exec(pathname) ?? [];
-        // A Claude sub-agent's move to the background (station.ts detach), as /__fixture/detach set it; with none set the
-        // host answers as one without the route does.
+        // As /__fixture/detach set it; with none set the host answers as one without the route does.
         if (part === 'detach') {
           const plan = detachable.get(`${owner}:${taskId}`);
           if (!plan || method !== 'POST') return json(response, { error: 'Session not found.' }, 404);
@@ -1419,7 +1382,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
             const end = searchParams.has('before') ? Math.min(Number(searchParams.get('before')), total) : total;
             let start = Math.max(0, end - Math.min(Number(searchParams.get('maxBytes') ?? 8192), 8192));
             while (start < end && (item.log[start] & 0xc0) === 0x80) start++;
-            // The host's excerpt (pi-background.ts piBackgroundOutput): whole characters and their byte range only.
+            // Whole characters and their byte range only (pi-background.ts piBackgroundOutput).
             return json(response, { text: item.log.subarray(start, end).toString('utf8'), startByte: start, endByte: end, totalBytes: total });
           }
           if (part === 'stop' && method === 'POST') {
@@ -1428,7 +1391,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
             emit(owner, { type: 'background_task', ...item.task });
             return json(response, { ok: true });
           }
-          // A steer for a running sub-agent (pi-steer.ts): queued at once; it shows in the session once the test reseeds it.
+          // Queued at once; it shows in the session once the test reseeds it.
           if (part === 'steer' && method === 'POST') {
             if (item.task.status !== 'running' || item.task.steerable !== true) {
               return json(response, { ok: false, outcome: 'refused', error: '子 Agent 已经结束或不接受插话。' }, 409);
@@ -1436,7 +1399,6 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
             item.steers = [...item.steers ?? [], input?.message];
             return json(response, { ok: true, disposition: 'queued' });
           }
-          // An isolated sub-agent's worktree (pi-worktree.ts): its state, and the owner's removal once the agent ended.
           if (part === 'worktree' && item.worktree && method === 'GET') return json(response, item.worktree);
           if (part === 'worktree' && item.worktree && method === 'POST') {
             if (input?.action !== 'remove') return json(response, { ok: false, outcome: 'refused', error: 'Expected {"action": "remove"}.' }, 400);
@@ -1452,7 +1414,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           }
           return json(response, { error: 'Unsupported fixture background endpoint' }, 404);
         }
-        // GET /api/sessions/<id>/images/<sha256>.<ext>: a history image, as history-images.ts serves it.
+        // A history image, as history-images.ts serves it.
         const image = /^\/api\/sessions\/([^/]+)\/images\/([0-9a-f]{64})\.(png|jpg|gif|webp)$/.exec(pathname);
         if (image && method === 'GET') {
           const kept = historyImages.get(`${image[1]}:${image[2]}`);
@@ -1464,12 +1426,11 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         }
         const [, family, id, resource] = /^\/api\/(agent|sessions)\/([^/]+)(?:\/([^/]+))?$/.exec(pathname) ?? [];
         const row = rows.get(id);
-        // A session's sub-agent worktrees still on disk (pi-worktree.ts piSessionWorktrees), for the delete confirmation.
+        // For the delete confirmation (pi-worktree.ts piSessionWorktrees).
         const keptWorktrees = () => [...background].filter(([slot, item]) => slot.startsWith(`${id}:`) && item.worktree &&
           item.worktree.state !== 'removed');
         if (family === 'sessions' && resource === 'file-index' && method === 'GET') {
           if (!row) return json(response, { error: 'Session not found.' }, 404);
-          // The composer's 「@」 menu (packages/files/src/files.ts indexSessionFiles).
           return json(response, { files: ['README.md', 'docs/plan.md', 'docs/my notes/todo.md', 'src/app.ts', 'src/lib/chat.ts',
             'src/components/ChatInput.tsx'], truncated: false });
         }
@@ -1477,8 +1438,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           if (!row) return json(response, { error: 'Session not found.' }, 404);
           return json(response, { worktrees: row.harness === 'pi' ? keptWorktrees().map(([, item]) => item.worktree) : [] });
         }
-        // The sidebar's rename, archive and seen mark (PATCH) and its delete for good (POST …/delete), as the workstation
-        // answers them: one change at a time, a running session stopped before its archive or delete.
+        // As the workstation answers them: one change at a time, a running session stopped before its archive or delete.
         if (family === 'sessions' && ((!resource && method === 'PATCH') || (resource === 'delete' && method === 'POST'))) {
           const refuse = (status, error) => json(response, { error, ok: false, outcome: 'refused' }, status);
           if (!row) return refuse(404, 'Session not found.');
@@ -1518,7 +1478,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
             seenAt: row.seenAt });
         }
         if (family === 'sessions' && !resource && method === 'DELETE') {
-          // The workstation deletes only a session nobody used; it refuses any other and deletes nothing.
+          // The workstation deletes only a session nobody used.
           const refuse = (status, error) => json(response, { error, ok: false, outcome: 'refused' }, status);
           if (!row) return refuse(404, 'Session not found.');
           if (deleteRefusals > 0) {
@@ -1553,8 +1513,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         }
         if (input?.type === 'abort') { end(row, true); return json(response, { success: true, data: null }); }
         if (input?.type === 'resume') return json(response, { success: true });
-        // The 「/」 palette's list (packages/session/src/host.ts commands): Pi's extension commands and skills, Claude's own
-        // commands and skills, the page's /compact among them as Claude Code lists it.
+        // Pi's extension commands and skills, Claude's own commands and skills, /compact among them as Claude Code lists it.
         if (input?.type === 'get_commands') {
           return json(response, { commands: row.harness === 'claude' ? [
             { name: 'compact', description: 'Clear conversation history but keep a summary in context', source: 'command' },

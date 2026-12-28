@@ -1,8 +1,6 @@
-// Range-capable HTTPS test server for the segfetch conformance tests (plan-distribution v2 §5.1 fixture).
-// Node 24 stdlib only. Usage: node test-server.mjs --dir DIR --cert PEM --key PEM --log FILE
-// Prints the listening port on stdout. Serves DIR/<file> under paths of the form /<options>/<file> (<file> may
-// contain subdirectories; no dot-only segments), where
-// <options> is "-" or a comma-separated list:
+// Range-capable HTTPS test server for the segfetch tests.
+// Usage: node test-server.mjs --dir DIR --cert PEM --key PEM --log FILE; prints the listening port on stdout.
+// Serves DIR/<file> under /<options>/<file> (<file> may contain subdirectories), where <options> is "-" or a comma-separated list:
 //   norange        ignore Range, always 200 with the whole file
 //   rangelost      honour only bytes=0-0 (the probe); other ranges get 200 with the whole file
 //   badrange       answer segment ranges with a 206 whose Content-Range is shifted by one byte
@@ -13,8 +11,9 @@
 //   status=C:N     the first N requests get status C (e.g. 503:2); later ones are served normally
 //   refuse=O       404 for the range that starts at byte O, the probe left out
 //   redirect       302 to the same file without options
-// Every request appends one JSON line to the log when its response closes: {path, range, status, http, bytes, conn, alpn,
-// peak, start, end}, start and end in ms of this server's clock (performance.now()): the request's arrival and close.
+// Each request is one JSON line in the log when its response closes: {path, range, status, http, bytes, conn, alpn, peak,
+// start, end}, start and end in ms of this server's clock.
+// long-ok: the option table is this server's whole interface.
 import { appendFileSync, readFileSync, statSync } from 'node:fs';
 import https from 'node:https';
 import { join } from 'node:path';
@@ -35,8 +34,8 @@ function once(key, limit) {
   return true;
 }
 
-// Like dl.polyforge.silgrid.ai the server would accept h2; it records what the client offered (alpn) and answers
-// with http/1.1 (or nothing, then the client falls back to HTTP/1.1 without ALPN).
+// Like the real download server this one would accept h2: it records what the client offered (alpn) and answers with
+// http/1.1, or nothing, and the client falls back to HTTP/1.1 without ALPN.
 const server = https.createServer({ cert: readFileSync(values.cert), key: readFileSync(values.key),
   ALPNCallback: ({ protocols }) => { offered.push(protocols.join(' ')); return protocols.includes('http/1.1') ? 'http/1.1' : undefined; } }, (req, res) => {
   const record = { path: req.url, range: req.headers.range ?? null, http: req.httpVersion, conn: req.socket.pfId, status: 0, bytes: 0,

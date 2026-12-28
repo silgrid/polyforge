@@ -1,18 +1,11 @@
-// Acceptance driver for upgrading a shared AIHub from the Mac app, run by hand against a TEST AIHub
-// (never a shared or public one): the main process's own AihubUpgrader, with a real SSH login (ssh2, the app-key
-// path) to the AIHub's server and the real server scripts, so the server downloads the channel files over HTTPS,
-// checks them and runs deploy.sh --on-server there. Only the channel pointer is local: a one-time channel key
-// (fixtures/channel-keys.ts) signs an aihub envelope for the files in KIRI_FILES, and aihubSource verifies it as it
-// verifies the real channel's. Not part of any test suite: it needs Docker and a prepared server.
-//
+// Upgrades a TEST AIHub from the app's own AihubUpgrader over a real SSH login, with the real server scripts. Run by hand:
+// it needs Docker and a prepared server, never a shared or public one. Only the channel pointer is local, signed with a
+// one-time key. Exits 0 when every run ended ok; upgrade drills first, as the upgrader requires.
 //   node test/aihub-upgrade-kiri.mjs drill|upgrade
 //   KIRI_HOST, KIRI_PORT   the server's sshd (user root, key KIRI_KEY; its host key fingerprint KIRI_FP is trusted)
-//   KIRI_FILES             a directory with polyforge-aihub-<v>-amd64.tar.zst, its .json description (the release
-//                          step's: imageId, manifestDigest, aihub.sha256) and polyforge-aihub-deploy-<v>.tar.gz
+//   KIRI_FILES             a directory with the release step's aihub archive, its .json description and the deploy package
 //   KIRI_ORIGIN            where the server downloads them: <origin>/channels/rc/aihub/amd64/<file>
 //   KIRI_VERSION           the version to offer (SemVer without the v)
-// upgrade drills first (the upgrader takes an upgrade only for the version and backups the drill named). Prints the
-// check, every phase change and each run's outcome, plan and last lines; exits 0 when every run ended ok.
 import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';

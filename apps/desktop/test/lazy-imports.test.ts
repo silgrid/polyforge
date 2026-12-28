@@ -1,8 +1,7 @@
 // carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/lazy-view.tsx
 // A view App.tsx loads through lazyView() is its own chunk only while no module imports it by value: one static import
-// anywhere in the page's code puts it, and all it imports, in the first screen's bundle (lazy-views.spec.ts sees that
-// in a browser; this finds it in the source). The list is read from App.tsx's lazyView() calls, not
-// kept by hand. A view's own lazy parts (settings/nav.tsx) are imported back by their chunk's modules, so they are out.
+// anywhere puts it, and all it imports, in the first screen's bundle. A view's own lazy parts (settings/nav.tsx) are
+// imported back by their chunk's modules, so they are out.
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -23,7 +22,7 @@ function sources(dir: string): string[] {
 
 const parse = (file: string) => ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true,
   file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
-/** A relative specifier as a file path; a query (`?of=…`) is not part of the module's name. */
+/** As a file path; a query (`?of=…`) is not part of the module's name. */
 const target = (from: string, specifier: string) => specifier.startsWith('@polyforge/ui/')
   ? fileURLToPath(import.meta.resolve(specifier))
   : specifier.startsWith('.') ? resolve(dirname(from), specifier.replace(/\?.*$/, '')) : undefined;
@@ -44,7 +43,7 @@ function lazyModules(file: string, source: ts.SourceFile): string[] {
   return found;
 }
 
-/** The modules a file imports or re-exports by value; type-only imports bring no code. */
+/** By value: type-only imports bring no code. */
 function staticImports(file: string, source: ts.SourceFile): string[] {
   const found: string[] = [];
   for (const statement of source.statements) {

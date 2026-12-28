@@ -36,7 +36,6 @@ function Icon({ name }: { name: keyof typeof paths }) {
 const scoped = new URLSearchParams(location.search).get('scope') ?? '/workspace/polyforge';
 const scope = { workspace: scoped === 'none' ? undefined : scoped };
 
-// The 运行态 pane on its own, connected through the browser transport, with the work page's focus wired the way App does.
 // The decisions App injects into the work page: ui/execution's parts.
 const decide: ComponentProps<typeof WorkItemsView>['decide'] = (item, workspace, onDecided, chat) => !item.version
   ? <PrepDecision item={item} workspace={workspace} chat={chat} onDecided={onDecided} />
@@ -85,7 +84,7 @@ function Fixture() {
   const query = new URLSearchParams(location.search);
   const [view, setView] = useState(query.get('view') === 'memory' ? 'memory' : 'work');
   const [opened, setOpened] = useState('');
-  // The shell's workspaces; 「主机有变化」 moves them as a change on the host would: the page reads its list again.
+  // 「主机有变化」 moves them as a change on the host would: the page reads its list again.
   const workspaces = useFixtureWorkspaces();
   // The session 「在会话里建」 or 「在会话里聊」 asked for, the way App's newSession gets it.
   const [session, setSession] = useState('');
@@ -100,7 +99,7 @@ function Fixture() {
           onClick={() => setView('work')}><Icon name="jobs" />工单</button>
         <button className="shell-button shell-memory-nav" type="button" aria-current={view === 'memory' ? 'page' : undefined}
           onClick={() => setView('memory')}><Icon name="folder" />记忆</button>
-        {/* The shell's session list: a session row is how the sidebar leaves these pages (no 「返回会话」, owner 2026-12-02). */}
+        {/* A session row of the shell's list is how the sidebar leaves these pages. */}
         <button className="shell-button" type="button" aria-current={view === 'session' ? 'page' : undefined}
           onClick={() => setView('session')}>当前会话</button>
         <button className="shell-visually-hidden" type="button" onClick={workspaces.changed}>主机有变化</button>

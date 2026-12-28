@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
-# Linux tests for the generated install-mac.sh, with stubs for the macOS-only commands (uname, sw_vers, sysctl,
-# ditto, codesign, pgrep, osascript, open, xattr) and the segfetch test server as the download site.
-# Network namespace only:
-#   unshare -n sh -c 'ip link set lo up && exec "$@"' netns site/test/install-mac.test.sh
-# Runs the script under dash (as /bin/sh would be on Linux) and bash --posix (macOS /bin/sh is bash in POSIX mode).
-# What this cannot show (real Mac only): see site/README.md "只能在真 Mac 上验证".
+# Linux tests for the generated install-mac.sh, with stubs for the macOS-only commands and the segfetch test server as
+# the download site, under dash and bash --posix (macOS /bin/sh is bash in POSIX mode). Network namespace only:
+#   unshare -n sh -c 'ip link set lo up && exec "$@"' netns apps/site/test/install-mac.test.sh
+# What this cannot show (real Mac only): apps/site/README.md 「只能在真 Mac 上验证」.
 # shellcheck disable=SC2016,SC2034,SC2086,SC2010 # check() evals single-quoted assertions; $sh may be "bash --posix"
 set -u
 here=$(cd -- "$(dirname -- "$0")" && pwd -P)
@@ -27,7 +25,7 @@ export CURL_CA_BUNDLE=$work/cert.pem
 mac=$work/srv/channels/rc/mac
 mkdir -p "$mac" "$work/srv/keys"
 
-# app ZIP: Polyforge.app with a marker; > 4 MiB so the download is segmented.
+# Larger than 4 MiB so that the download is segmented.
 mkzip() { # out marker [extra-top-level-file]
   python3 - "$@" <<'PY'
 import os, sys, zipfile
@@ -49,7 +47,7 @@ for _ in $(seq 50); do [ -s "$work/port" ] && break; sleep 0.1; done
 port=$(cat "$work/port"); [ -n "$port" ] || exit 2
 DL=https://127.0.0.1:$port/-
 
-# release: version zip-marker [extra] → site in $work/site-<version>, fixture key in $work/fx-<version>
+# release VERSION ZIP-MARKER [EXTRA]: the site in $work/site-<version>, its key in $work/fx-<version>
 release() {
   local v=$1 f=Polyforge-$1-arm64.zip
   mkzip "$mac/$f" "$2" ${3:+"$3"}
@@ -63,7 +61,6 @@ release 0.3.0-dev.90 evil extra.txt
 script=$work/site-0.3.0-dev.25/install-mac.sh
 F=Polyforge-0.3.0-dev.25-arm64.zip
 
-# stubs
 stub=$work/stub; mkdir -p "$stub"
 calls=$work/calls
 cat > "$stub/uname" <<'EOF'
@@ -114,7 +111,7 @@ EOF
 chmod +x "$stub"/* "$work"/stub-*/*
 
 # inst NAME SHELL [args...]: run the script with a fresh HOME and app dir (unless KEEP=1); sets rc.
-# Extra env: EXTRA_PATH (stub dir before the others), PIPE=1 (script on stdin like curl | sh).
+# EXTRA_PATH: a stub dir before the others; PIPE=1: the script on stdin like curl | sh.
 inst() {
   local name=$1 sh=$2; shift 2
   H=$work/case-$name/home A=$work/case-$name/Applications T=$A/Polyforge.app
@@ -158,10 +155,10 @@ for shname in ${INSTALL_TEST_SHELLS:-dash bash}; do
   KEEP=1 STUB_RUNNING=3 inst replace "$sh"
   check 'I3 replace a running app: exit 0, quit asked, new app, old removed' '[ $rc = 0 ] && grep -q "^osascript -e quit app \"Polyforge\"" "$calls" && [ "$(marker)" = new ] && ! leftovers'
 
-  # I4..I6 reuse a cached ZIP (no download) so that sleep can be stubbed.
+  # A cached ZIP means no download, so that sleep can be stubbed.
   seed() { rm -rf "$work/case-$1"; mkdir -p "$work/case-$1/home/Library/Caches/Polyforge/install" "$work/case-$1/Applications"
     cp "$mac/$F" "$work/case-$1/home/Library/Caches/Polyforge/install/"; T=$work/case-$1/Applications/Polyforge.app; old_app; }
-  # The app stops the local host for up to 90 s before it quits (MCL): the script waits 120 s.
+  # The app stops the local host for up to 90 s before it quits: the script waits 120 s.
   seed slowquit; KEEP=1 STUB_RUNNING=100 EXTRA_PATH=$work/stub-sleep inst slowquit "$sh"
   check 'I3b app quits after 100 s (stopping the local host): exit 0, new app' '[ $rc = 0 ] && [ "$(marker)" = new ] && ! leftovers'
   seed noquit; KEEP=1 STUB_RUNNING=999 EXTRA_PATH=$work/stub-sleep inst noquit "$sh"

@@ -13,7 +13,7 @@ const { fail } = WORKSTATION_COPY;
 type Call = Parameters<AuthRequest>[0];
 type Answer = { status: number; body?: unknown; retryAfter?: string } | AuthNetworkError;
 
-/** A host that answers each call with the next of `answers` and records the calls. */
+/** Answers each call with the next of `answers` and records the calls. */
 function host(...answers: Answer[]) {
   const calls: Call[] = [];
   const request: AuthRequest = async call => {

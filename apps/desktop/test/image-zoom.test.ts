@@ -1,7 +1,4 @@
 // carries: packages/ui/src/kit/image-zoom.ts
-// The image zoom's arithmetic (ImageZoom.tsx): the fit (a vector picture's too), zoom around a point, the pan clamp,
-// the double-click toggle, pinch, wheel, the double tap, the download name and which Markdown image sources the page
-// shows.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
@@ -10,7 +7,7 @@ import {
 } from '@polyforge/ui/kit/browser';
 import type { Frame, Size, View } from '@polyforge/ui/kit/browser';
 
-/** The stage's frame under the toolbar: 1200 × 700 at (16, 56). */
+/** The stage's frame under the toolbar. */
 const frame: Frame = { left: 16, top: 56, width: 1200, height: 700 };
 const photo: Size = { width: 2400, height: 1600 };
 const icon: Size = { width: 120, height: 80 };
@@ -20,7 +17,7 @@ const under = (view: View, at: { x: number; y: number }) => ({ x: (at.x - view.x
 
 test('the open image fits the frame whole, keeps its proportions, sits centred, and a small one is not blown up', () => {
   const fit = fitView(photo, frame);
-  // 2400 × 1600 in 1200 × 700: the height decides, 700 / 1600.
+  // The height decides.
   near(fit.scale, 700 / 1600, 'scale');
   near(fit.y, frame.top, 'top');
   near(fit.x, frame.left + (frame.width - photo.width * fit.scale) / 2, 'left');
@@ -37,12 +34,12 @@ test('the open image fits the frame whole, keeps its proportions, sits centred, 
 test('a vector picture (a diagram, an SVG file) fits the frame whole however small it is: it stays sharp when larger', () => {
   const diagram = { ...icon, vector: true };
   const fit = fitView(diagram, frame);
-  // 120 × 80 in 1200 × 700: blown up until the height meets the frame's, 700 / 80.
+  // Blown up until the height meets the frame's.
   near(fit.scale, 700 / 80, 'scale');
   near(fit.y, frame.top, 'top');
   near(fit.x, frame.left + (frame.width - 120 * fit.scale) / 2, 'left');
   assert.equal(isZoomed(fit, diagram, frame), false);
-  // A large one fits as an image does; the zoom goes from the fit to eight times it, a double click to twice it.
+  // The zoom goes from the fit to eight times it, a double click to twice it.
   near(fitView({ ...photo, vector: true }, frame).scale, 700 / 1600);
   near(zoomLimits(diagram, frame).max, fit.scale * 8);
   near(toggleView(fit, { x: 600, y: 400 }, diagram, frame).scale, fit.scale * 2);
@@ -68,18 +65,15 @@ test('zooming keeps the image point under the pointer in place, within the fit a
 
 test('panning stops where the image would leave the frame: a larger image always covers it, a smaller one stays centred', () => {
   const view = zoomView(fitView(photo, frame), 1, { x: 616, y: 406 }, photo, frame);
-  // Dragged far right and down: the image's top-left corner stops at the frame's.
   const far = clampView({ ...view, x: 5_000, y: 5_000 }, photo, frame);
   assert.equal(far.x, frame.left);
   assert.equal(far.y, frame.top);
-  // Far left and up: its bottom-right corner stops at the frame's.
   const back = clampView({ ...view, x: -9_000, y: -9_000 }, photo, frame);
   assert.equal(back.x + photo.width, frame.left + frame.width);
   assert.equal(back.y + photo.height, frame.top + frame.height);
   // At the fit the width is smaller than the frame's: that axis stays centred whatever the drag.
   const fit = fitView(photo, frame);
   assert.deepEqual(clampView({ ...fit, x: 900, y: -300 }, photo, frame), fit);
-  // In between, a drag moves the image as far as it can go.
   const moved = clampView({ ...view, x: view.x + 10, y: view.y - 10 }, photo, frame);
   assert.equal(moved.x, view.x + 10);
   assert.equal(moved.y, view.y - 10);
@@ -123,7 +117,6 @@ test('the wheel zooms in for a turn away, out for a turn back; a trackpad pinch 
 test('two fingers zoom by their spread around their midpoint and pan as it moves', () => {
   const fit = fitView(photo, frame);
   const start = [{ x: 500, y: 400 }, { x: 700, y: 400 }] as const;
-  // Spread to twice the distance around the same midpoint.
   const spread = pinchView(fit, start, [{ x: 400, y: 400 }, { x: 800, y: 400 }], photo, frame);
   near(spread.scale, fit.scale * 2);
   const mid = { x: 600, y: 400 };
@@ -132,7 +125,7 @@ test('two fingers zoom by their spread around their midpoint and pan as it moves
   // The same spread with the midpoint moved 30 px left: the image follows.
   const moved = pinchView(fit, start, [{ x: 370, y: 400 }, { x: 770, y: 400 }], photo, frame);
   near(moved.x, spread.x - 30);
-  // Fingers on one spot: nothing to divide by, nothing changes.
+  // Fingers on one spot: nothing to divide by.
   assert.deepEqual(pinchView(fit, [mid, mid], [mid, mid], photo, frame), fit);
 });
 
@@ -153,7 +146,6 @@ test('a download is named after the attachment, with the extension its type need
   assert.equal(imageFileName('', 'image/gif'), '图片.gif');
   assert.equal(imageFileName(undefined, 'image/jpeg'), '图片.jpg');
   assert.equal(imageFileName('  ', undefined), '图片');
-  // A name never brings a folder or a control character along.
   assert.equal(imageFileName('../a/b\\c\u0007.png', 'image/png'), 'c.png');
 });
 

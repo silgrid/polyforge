@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 
-// The 运行态 panel on the fake host (butler-fixture.mjs): tickets in any state, one a project, and what they are asked.
+// The 运行态 panel on the fake host (butler-fixture.mjs).
 export const tool = (page: Page) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行态', exact: true });
 export const pane = (page: Page) => page.getByRole('complementary', { name: '运行态', exact: true });
 export const conversation = (page: Page) => pane(page).getByRole('region', { name: '票管家对话', exact: true });
@@ -14,7 +14,6 @@ export const stepFlyout = (page: Page) => page.locator('dialog.step-flyout');
 export const ask = (root: Page | Locator, title: RegExp) => root.getByRole('article', { name: title });
 export const toQueue = (page: Page) => pane(page).getByRole('tab', { name: /^队列/ }).click();
 export const toRunning = (page: Page) => pane(page).getByRole('tab', { name: /^运行态/ }).click();
-/** One of the 队列 tab's cards, whole. */
 export const queueCard = (page: Page, ref: string) => pane(page).getByRole('region', { name: '队列卡片' }).getByRole('listitem').filter({ has: page.getByRole('button', { name: new RegExp(`^${ref} `) }) });
 /** Where the parts of a 队列 card's first line and its title are painted, its buttons in order. */
 export const headOf = (card: Locator) => card.evaluate(node => {
@@ -32,7 +31,7 @@ export type Ticket = {
   wi: string; slug?: string; goal?: string; pending?: unknown[];
   /** The run stopped and waits for its owner. */
   waiting?: boolean;
-  /** Its butler; null: none. */
+  /** null: no butler. */
   ticket?: Change | null; card?: Change;
   /** What its run did after it opened. */
   changes?: Change[];
@@ -44,7 +43,7 @@ export function cardFor({ wi, slug = 'polyforge#500', goal = '登录页修复', 
 }
 const waits = (wi: string, slug: string, status: string, goal: string, more: Change = {}) => ({ key: `wi:default:${wi}`, wi, slug, goal, status, group: 'queue',
   profile: 'default', workspace: '/fixture/work', project: slug.split('#')[0]!, priority: 'normal', createdAt: at(0), ...more });
-/** Tickets in every state of the 队列 tab, in the host's order. */
+/** One in every state of the 队列 tab, in the host's order. */
 export const queueCards = () => [
   waits('wi_fail', 'polyforge#610', 'start_failed', '发版工具剩余四处：升级说明收编、续跑读状态', { reason: '主机已暂停', retry: 'submit' }),
   waits('wi_line', 'polyforge#611', 'queued', '编码成检查：集成时的标题要带票号', { reason: '前置票还没完成：polyforge#610', waitingFor: ['polyforge#610', 'polyforge#612'] }),
@@ -75,7 +74,7 @@ export function world(...tickets: Ticket[]) {
         ...(item.waiting ? [{ kind: 'decision', action: 'park', why: '返工次数已用完' }] : [])].map((change, index) => ({ seq: index + 1, at: at(index), change })) }])) };
 }
 
-/** A run on the develop lane's steps whose `woken` ones a letter woke. */
+/** `woken`: the steps a letter woke. */
 export function wokenRun(wi: string, changes: Change[], woken: Record<string, { session: string; live: boolean; model?: string }>) {
   const lane = { project: 'polyforge', header: { ...header, steps: [{ id: 'build', run: 'session', budget: '180m' }, { id: 'review', run: 'session', budget: '60m', metric: 'review' },
     { id: 'sync', run: 'tool:sync' }, { id: 'verify', run: 'session' }, { id: 'publish', run: 'tool:publish' }, { id: 'merge', run: 'tool:merge' }] } };
@@ -86,10 +85,10 @@ export const catalogs = {
   pi: [{ id: 'glm-5.3', name: 'GLM 5.3', provider: 'zai', efforts: ['off', 'low', 'medium', 'high'] }],
   claude: [{ id: 'claude-opus-5-5', name: 'Opus 5.5', efforts: ['low', 'medium', 'high'] }],
 };
-/** Signs in with `butler` as the host's state and opens the panel; answers what the page sends to a session from then on. */
+/** `butler` is the host's state; answers what the page sends to a session from then on. */
 export async function openPane(page: Page, butler: Record<string, unknown>, cells: Record<string, unknown>[] = []) {
-  // One route stays for the whole test: Chromium can lose a request in flight when a one-shot route (`times: 1`) was the
-  // last one and interception goes off with it.
+  // One route stays for the whole test: Chromium can lose a request in flight when a one-shot route (`times: 1`) was the last
+  // one and interception goes off with it.
   await page.route('**/__stays-routed', route => route.continue());
   // A second call signs in again.
   await page.context().clearCookies();
@@ -109,7 +108,7 @@ export async function openPane(page: Page, butler: Record<string, unknown>, cell
   return prompts;
 }
 export const writes = async (page: Page) => (await page.request.get('/__fixture/butler')).json() as Promise<Record<string, unknown>[]>;
-/** Tells the page that the tickets, their runs, their butlers and their cards may have changed. */
+/** The tickets, their runs, their butlers and their cards may have changed. */
 export async function broadcast(page: Page) {
   // A page just opened may not listen yet: a notice sent then reaches nobody.
   let streams: Record<string, { topics?: string[] }>[] = [];
@@ -121,7 +120,7 @@ export async function broadcast(page: Page) {
     if (topics?.length) await page.request.post('/__fixture/broadcast', { data: { channel, event: { epoch: 'e', seq: Math.floor(Math.random() * 1e6) } } });
   }
 }
-/** `count` messages in a butler's session, taller than the panel. */
+/** Taller than the panel. */
 export const longHistory = (page: Page, session: string, count = 40) => page.route(new RegExp(`/api/sessions/${session}(\\?|$)`), route => route.fulfill({ json: {
   sessionId: session, context: { entryIds: Array.from({ length: count }, (_, index) => `m${index}`), hasMore: false,
     messages: Array.from({ length: count }, (_, index) => ({ role: index % 2 ? 'assistant' : 'user', ...(index % 2 ? {} : { requestId: `r${index}` }),
@@ -145,7 +144,7 @@ export async function shot(page: Page, name: string) {
   }
 }
 
-/** The two counts on the 运行态 button as boxes from its centre: what waits for the owner, and what runs. */
+/** The boxes of the button's two counts from its centre: what waits for the owner, and what runs. */
 const toolCounts = (page: Page) => tool(page).evaluate(button => {
   const { left, top, width, height } = button.getBoundingClientRect();
   const from = (name: string) => {
@@ -156,7 +155,7 @@ const toolCounts = (page: Page) => tool(page).evaluate(button => {
   return { attention: from('shell-tool-attention-count'), running: from('shell-tool-count') };
 });
 
-/** With both counts, then only the red one: the red at the button's top right, the running one at its bottom right, apart. */
+/** The red one at the button's top right, the running one at its bottom right, apart. */
 export async function expectCountCorners(page: Page) {
   const running: Ticket = { wi: 'wi_a', slug: 'polyforge#500', goal: '登录页修复' };
   const waiting: Ticket = { wi: 'wi_c', slug: 'docs#700', goal: '安装说明分页', waiting: true };

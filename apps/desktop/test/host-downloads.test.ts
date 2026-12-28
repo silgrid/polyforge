@@ -10,7 +10,6 @@ import type { HostDownload } from '../src/main/host-downloads.ts';
 const origin = 'https://host.example.ts.net';
 const download = `${origin}/api/sessions/s-1_A/file-download?path=${encodeURIComponent('迁移/数据包.tar.gz')}`;
 
-/** A stand-in for Electron's DownloadItem: the test plays its progress and its end. */
 function fakeItem(name: string, total: number) {
   const item = Object.assign(new EventEmitter(), {
     received: 0, savePath: '', dialog: undefined as { title?: string; defaultPath?: string } | undefined,
@@ -24,7 +23,7 @@ test('a host page downloads only its own host\'s session files and the pictures 
   assert.equal(allowsHostDownload(origin, [download]), true);
   assert.equal(allowsHostDownload(`${origin}/`, [`${origin}/api/sessions/x/file-download`]), true);
   assert.equal(allowsHostDownload('http://127.0.0.1:30141', ['http://127.0.0.1:30141/api/sessions/x/file-download?path=a']), true);
-  // A session diagram's 「SVG」 (renderer/MarkdownDiagram.tsx): a blob: the page made, so of the page's own origin.
+  // A session diagram's 「SVG」 (MarkdownDiagram.tsx): a blob the page made, so of the page's own origin.
   assert.equal(allowsHostDownload(origin, ['blob:https://host.example.ts.net/0b5e1c2a-7d1f-4f43-9a51-1d2c3b4a5f60'], 'image/svg+xml;charset=utf-8'), true);
   assert.equal(allowsHostDownload('http://127.0.0.1:30141', ['blob:http://127.0.0.1:30141/1234'], 'image/svg+xml'), true);
   for (const urls of [
@@ -47,7 +46,6 @@ test('a host page downloads only its own host\'s session files and the pictures 
     ['blob:https://host.example.ts.net:8443/1234'],
     ['blob:https://host.example.ts.net/1234', 'https://other.example/payload.bin'],
     ['not a url'],
-    // Allowed at first, redirected elsewhere.
     [download, 'https://other.example/payload.bin'],
   ]) assert.equal(allowsHostDownload(origin, urls), false, JSON.stringify(urls));
   assert.equal(allowsHostDownload('not an origin', [download]), false);
@@ -63,7 +61,6 @@ test('a file of the workspace\'s static pages downloads, from the host\'s origin
     ['http://host.example.ts.net:8444/files/osp-ws/a.zip'],
     [`${previewOrigin}/preview/5173/a.zip`],
     [`${previewOrigin}/files/osp-ws/..%2f..%2fapi/x`],
-    // A redirect that ends elsewhere.
     [`${previewOrigin}/files/osp-ws/a.zip`, 'https://other.example/a.zip'],
   ]) assert.equal(allowsHostDownload(origin, urls, 'application/octet-stream'), false, JSON.stringify(urls));
 });
@@ -89,7 +86,7 @@ test('an allowed download opens the save panel in Downloads, shows progress, and
   assert.deepEqual(finished, ['/Users/me/Downloads/数据包.tar.gz']);
   b.emit('done', {}, 'interrupted');
   assert.deepEqual(failed, ['「notes.txt」没有下载完：连接中断或主机拒绝了下载。请重新下载。']);
-  // Only a download of unknown size runs: indeterminate; a cancelled save panel ends it without a word.
+  // Unknown size: indeterminate. A cancelled save panel ends it without a word.
   assert.equal(progress.at(-1), 2);
   c.emit('done', {}, 'cancelled');
   assert.equal(progress.at(-1), -1);
@@ -122,7 +119,7 @@ test('an image the page holds — a blob of its own host, of an image type — d
 
 test('「打开原图」: a host page opens its own image blob in a window that runs no script; every other window stays refused', () => {
   const main = readFileSync('src/main/index.ts', 'utf8');
-  // The launcher's own handler comes first in the file (it opens only the tailnet's login site); the host pages' is last.
+  // The launcher's own handler comes first in the file; the host pages' is last.
   const handler = main.slice(main.lastIndexOf('contents.setWindowOpenHandler(({ url }) => {'));
   assert.match(handler.slice(0, 900), /if \(isPageBlob\(origin, url\)\) return \{ action: 'allow', overrideBrowserWindowOptions: imageWindow \};/);
   assert.match(handler.slice(0, 900), /return \{ action: 'deny' \};/);

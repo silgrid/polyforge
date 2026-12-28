@@ -1,6 +1,4 @@
 // carries: packages/ui/src/session/file-fuzzy.ts
-// The composer's 「@」 file menu, ported from pi-web lib/file-fuzzy.ts: where an @ token
-// starts, how the index is ranked and what a chosen entry writes.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildAtInsertText, buildEntriesFromFiles, extractAtQuery, filterFileEntries } from '@polyforge/ui/session/model';
@@ -42,7 +40,7 @@ test('a name ranks exact, prefix, substring, path, then letters in order; a quer
   assert.deepEqual(paths('chat.ts'), ['src/lib/chat.ts', 'src/components/ChatInput.tsx']);
   assert.deepEqual(paths('chinp'), ['src/components/ChatInput.tsx']);
   assert.deepEqual(paths('readme.md'), ['README.md']);
-  // Drilling down: after `@src/` the folder's own entries, not the folder.
+  // After `@src/` the folder's own entries, not the folder.
   assert.deepEqual(paths('src/'), ['src/components', 'src/lib', 'src/app.ts', 'src/components/ChatInput.tsx', 'src/lib/chat.ts']);
   assert.deepEqual(paths('zzz'), []);
 });

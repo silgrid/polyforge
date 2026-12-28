@@ -15,7 +15,7 @@ test('a file is shown by its name', () => {
   assert.equal(fileKind('events.jsonl'), 'code');
   assert.equal(fileKind('notes.txt'), 'text');
   assert.equal(fileKind('LICENSE'), 'text');
-  // An SVG's source is highlighted as markup (the file view's 源码).
+  // The file view's 源码 of an SVG.
   assert.equal(codeLanguageForPath('icon.svg'), 'markup');
   assert.equal(codeLanguageForPath('notes.txt'), undefined);
   assert.deepEqual(['a.ts', 'b.md', 'c.json', 'd.webp', 'e.svg', 'f.toml', '.env', 'Makefile', 'g.txt'].map(fileIcon),

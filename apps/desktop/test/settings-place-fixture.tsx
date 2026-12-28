@@ -8,10 +8,8 @@ import type { SettingsPlace, SettingsViewProps } from '@polyforge/ui/settings';
 import { useUsersAccess } from '@polyforge/ui/hub';
 import '../src/renderer/style.css';
 
-// 设置 opened at a place, as App opens it with openSettings(page, target): the place is the page's `place` query (JSON),
-// the settings read and the project routes are the browser fixture's (test/fixture.mjs), signed in by the spec. As App,
-// the page installs the phone apps' shell (a spec's fake bridge makes it a phone app with a back button), and closing
-// 设置 leaves 「设置已关闭」. A browser's 「退出此浏览器」 (onSignOut) closes it as well.
+// 设置 opened at the page's `place` query (JSON), as App opens it with openSettings(page, target). As App, the page installs
+// the phone apps' shell (a spec's fake bridge makes it a phone app with a back button); closing 设置 leaves 「设置已关闭」.
 const place = JSON.parse(new URLSearchParams(location.search).get('place') ?? '{}') as SettingsPlace;
 installMobileShell();
 

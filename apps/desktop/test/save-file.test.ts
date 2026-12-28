@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { appSavesFiles, clipboardReadable, readClipboardText, saveFile } from '@polyforge/ui/kit/browser';
 import type { AppFileResult, AppFileSource } from '@polyforge/ui/kit/browser';
 
-/** A container with just what saveFile's <a download> uses: the link it appends, clicks and removes. */
+/** Just what saveFile's <a download> uses. */
 function fakeContainer() {
   const events: string[] = [];
   const links: { href: string; download: string; hidden: boolean }[] = [];

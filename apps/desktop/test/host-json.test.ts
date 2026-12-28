@@ -2,9 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { HostError, hostJsonFrom, hostText, loginFetch } from '@polyforge/ui/kit/browser';
 
-// hostJson: the pages' one JSON request to their host. Every failure is a HostError in the page's words: no answer,
-// a proxy that could not reach the host (502/503/504 without the host's JSON), a lost login (with the renewal's reason),
-// or the host's own refusal. A write without an answer may have taken effect: its outcome is unknown, never a failure.
+// Every failure is a HostError in the page's words. A write without an answer may have taken effect: its outcome is
+// unknown, never a failure.
 
 type Init = RequestInit & { timeoutMs?: number };
 const answering = (answer: (path: string, init: Init) => Response | Promise<Response>) => {
@@ -15,7 +14,7 @@ const answering = (answer: (path: string, init: Init) => Response | Promise<Resp
   };
   return { send, sent };
 };
-/** Never answers: rejects once the request's own signal (its timeout) aborts, as fetch does. */
+/** Rejects once the request's own signal (its timeout) aborts, as fetch does. */
 const silent = (_path: string, init: Init) => new Promise<Response>((_resolve, reject) => {
   const signal = init.timeoutMs === undefined ? init.signal : AbortSignal.any([...init.signal ? [init.signal] : [], AbortSignal.timeout(init.timeoutMs)]);
   signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
@@ -56,7 +55,7 @@ test('a write that times out or loses its connection has an unknown outcome, not
   const lost = await failure(hostJsonFrom(proxied.send)('/api/host/aihub', { method: 'POST', body: { action: 'stop' } }));
   assert.ok(lost instanceof HostError);
   assert.deepEqual([lost.status, lost.outcome, lost.message], [502, 'unknown', hostText.unknown]);
-  // The host said it does not know (a 5xx without its reason, or its write outcome 'unknown', U5).
+  // The host said it does not know: a 5xx without its reason, or its write outcome 'unknown'.
   for (const answer of [Response.json({}, { status: 500 }), Response.json({ error: '投递超时。', ok: false, outcome: 'unknown' }, { status: 409 })]) {
     const unsure = await failure(hostJsonFrom(answering(() => answer).send)('/api/team-messages', { method: 'POST', body: {} }));
     assert.ok(unsure instanceof HostError);
@@ -87,7 +86,7 @@ test('a lost login the renewal could not restore shows the renewal\'s reason, no
   const error = await failure(hostJsonFrom(loginFetch(send, () => relogin))('/api/polyforge/work-items?workspace=w'));
   assert.ok(error instanceof HostError);
   assert.deepEqual([error.status, error.message], [401, reason]);
-  // Without a renewal (none set up), the host's own words.
+  // Without a renewal, the host's own words.
   const bare = await failure(hostJsonFrom(loginFetch(send, () => undefined))('/api/memory'));
   assert.ok(bare instanceof HostError);
   assert.equal(bare.message, '主机登录已失效，请重新登录。');
@@ -100,11 +99,9 @@ test('a refusal keeps the host\'s words, code and detail; a write refused wrote 
   assert.ok(refused instanceof HostError);
   assert.deepEqual([refused.message, refused.status, refused.code, refused.detail, refused.outcome, refused.body.field],
     ['仓库地址已存在。', 409, 'repo-exists', 'pf: CORE-409', 'refused', 'url']);
-  // No words of its own: the status.
   const plain = await failure(hostJsonFrom(answering(() => new Response('', { status: 404 })).send)('/api/devices'));
   assert.ok(plain instanceof HostError);
   assert.deepEqual([plain.message, plain.status, plain.outcome], ['主机请求失败（HTTP 404）。', 404, undefined]);
-  // An answer that is no JSON object.
   const garbled = await failure(hostJsonFrom(answering(() => new Response('[]', { status: 200 })).send)('/api/devices'));
   assert.ok(garbled instanceof HostError);
   assert.equal(garbled.message, hostText.invalid);

@@ -1,4 +1,3 @@
-// The menu bar item's icon (main/menu-bar.ts).
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { menuBarIcon } from '../src/main/menu-bar.ts';

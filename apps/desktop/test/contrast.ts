@@ -1,5 +1,5 @@
-// The contrast of a text with what is really painted behind it: on a see-through, blurred surface the styles alone do
-// not say the colour, so the text turns transparent, the page is captured, and the worst pixel behind it counts.
+// On a see-through, blurred surface the styles alone do not say the colour behind a text: the text turns transparent, the
+// page is captured, and the worst pixel behind it counts.
 import type { Locator } from '@playwright/test';
 
 export interface Contrast { text: string; ratio: number }
@@ -15,7 +15,7 @@ export async function contrasts(root: Locator): Promise<Contrast[]> {
       const range = document.createRange();
       range.selectNodeContents(nodes[0]!);
       const { x, y, width, height } = range.getClientRects()[0] ?? new DOMRect();
-      // What is really there: not scrolled out of the surface, nor under something else.
+      // Neither scrolled out of the surface nor under something else.
       const top = document.elementFromPoint(x + width / 2, y + height / 2);
       if (width < 2 || height < 2 || !top || !part.contains(top)) return [];
       canvas.fillStyle = getComputedStyle(part).color;

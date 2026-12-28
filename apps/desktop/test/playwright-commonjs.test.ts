@@ -1,8 +1,6 @@
-// Playwright compiles the specs and every module they reach (the station's service modules included, through the
-// specs' station fixtures) as CommonJS, where import.meta does not exist: one such module fails the collection of the
-// whole suite (`Cannot use 'import.meta' outside a module`). A
-// module that needs its own location takes it from its caller instead, as src.ts does for the station (config.skill,
-// config.ociFixup).
+// Playwright compiles the specs and every module they reach (the station's service modules included) as CommonJS, where
+// import.meta does not exist: one such module fails the collection of the whole suite. A module that needs its own
+// location takes it from its caller, as src.ts does for the station (config.skill).
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -11,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '..', '..', '..');
-// Static relative imports and re-exports (type-only ones included: harmless, and the walk stays simple).
+// Type-only ones included: harmless, and the walk stays simple.
 const imports = /(?:^|\n)\s*(?:import|export)\s[^'"]*?from\s*['"](\.{1,2}\/[^'"]+)['"]|(?:^|\n)\s*import\s*['"](\.{1,2}\/[^'"]+)['"]/g;
 const withoutComments = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
 

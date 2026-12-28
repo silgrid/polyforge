@@ -8,7 +8,7 @@ import { deflateRawSync } from 'node:zlib';
 import FailureEvidence, { readZip, traceConsole } from './failure-evidence-reporter.mjs';
 import { smokeEvidence } from './smoke-evidence.mjs';
 
-/** A zip as Playwright's writer lays one out: local headers with data descriptors, sizes in the central directory. */
+/** As Playwright's writer lays one out: local headers with data descriptors, sizes in the central directory. */
 function zip(entries: [string, string, 'stored' | 'deflate'][]) {
   const locals: Buffer[] = [];
   const centrals: Buffer[] = [];
@@ -125,7 +125,7 @@ test('with parallel workers a failed test gets the slice of its own slot\'s fixt
     const logs = [join(root, 'fixture-31866.log'), join(root, 'fixture-31886.log')];
     await writeFile(logs[0], 'GET /slot0-before 200\n');
     await writeFile(logs[1], 'GET /slot1-before 200\n');
-    // playwright.config.ts hands the logs over in CLIENT_FIXTURE_LOGS, slot i at entry i (path.delimiter between).
+    // As playwright.config.ts hands them over: slot i at entry i.
     process.env.CLIENT_FIXTURE_LOGS = logs.join(delimiter);
     const reporter = new FailureEvidence();
     reporter.onBegin({ projects: [{ outputDir: out }], rootDir: root });
@@ -177,7 +177,6 @@ test('smokeEvidence: nothing on success; on failure the error, the logs and ever
     const index = JSON.parse(await readFile(join(dir, 'index.json'), 'utf8'));
     assert.deepEqual(index.pages, [{ label: 'host-1', url: 'http://127.0.0.1:1/app/', screenshot: 'host-1.png',
       boot: { boot: 'fatal', fatal: 'asset-load', detail: { code: 'asset-load', message: '无法加载 x', at: 't' } } }]);
-    // A new run starts from an empty directory.
     smokeEvidence('demo', { root });
     await assert.rejects(readdir(dir), { code: 'ENOENT' });
   } finally {

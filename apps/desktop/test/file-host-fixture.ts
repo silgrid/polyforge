@@ -1,5 +1,5 @@
-// The fixture host for the specs that open real files: its session file routes are the host's own
-// (packages/files/src/files.ts) over a temporary directory of each test.
+// The fixture host whose session file routes are the host's own (packages/files/src/files.ts) over a temporary directory
+// of each test.
 import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
@@ -17,16 +17,15 @@ import { json } from './page-fixture.ts';
 import { createFixture, fixtureAssets } from './fixture.mjs';
 
 /**
- * `root` is the host's workspace, `work` in it the directory of the fixture's session seed-pi; both are new for each test.
- * `places`: the host's registered workspaces, read by their ids and searched. `assets`: a page built for the spec.
+ * `root` is the host's workspace, `work` in it the directory of the fixture's session seed-pi. `places`: the host's
+ * registered workspaces, read by their ids and searched. `assets`: a page built for the spec.
  */
 export function fileHost({ places = () => [], assets = async () => fixtureAssets() }: {
   places?: () => { id: string; name: string; path: string }[]; assets?: (info: TestInfo) => Promise<string> } = {}) {
   const host = {
     origin: '', root: '', work: '',
-    /** The path of every file-download request. */
     downloads: [] as string[],
-    /** Writes a file under `work`, its directories with it. */
+    /** Under `work`. */
     put(path: string, content: string | Buffer) {
       mkdirSync(dirname(join(host.work, path)), { recursive: true });
       writeFileSync(join(host.work, path), content);

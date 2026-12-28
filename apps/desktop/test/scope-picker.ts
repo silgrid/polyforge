@@ -1,6 +1,4 @@
 // carries: packages/ui/src/kit/ScopePicker.tsx, packages/ui/src/kit/CheckboxSelect.tsx
-// The data views' one scope dropdown (D26-E2, owner 2026-12-02): a button 「项目：…」 (「AIHub：…」 for the team messages'
-// Cells) opening a popover of radio buttons grouped under each workspace's name.
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 
@@ -9,11 +7,11 @@ const pageOf = (root: Root) => 'keyboard' in root ? root : root.page();
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 export const scopeGroup = (root: Root) => root.getByRole('group', { name: '数据范围' });
-/** The dropdown's button; `label` 项目, or AIHub where it picks a Cell. */
+/** `label` is 项目, or AIHub where it picks a Cell. */
 export const scopeButton = (root: Root, label = '项目') => scopeGroup(root).getByRole('button', { name: new RegExp(`^${label}：`) });
 export const scopeMenu = (root: Root, label = '项目') => scopeGroup(root).getByRole('group', { name: label, exact: true });
 
-/** Opens the dropdown (if closed) and picks `choice`, in the group of `workspace` when given. */
+/** `workspace`: the group to pick in. */
 export async function pickScope(root: Root, choice: string, { workspace, label = '项目' }: { workspace?: string; label?: string } = {}) {
   const button = scopeButton(root, label);
   if (await button.getAttribute('aria-expanded') !== 'true') await button.click();
@@ -23,7 +21,7 @@ export async function pickScope(root: Root, choice: string, { workspace, label =
   await expect(menu).toHaveCount(0);
 }
 
-/** The dropdown's choices by workspace group (`''`: a list without groups, the global view); opened, read and closed. */
+/** By workspace group (`''`: a list without groups, the global view). */
 export async function scopeChoices(root: Root, label = '项目') {
   await scopeButton(root, label).click();
   const menu = scopeMenu(root, label);
@@ -38,12 +36,12 @@ export async function scopeChoices(root: Root, label = '项目') {
   return result;
 }
 
-/** Expects the dropdown to read workspace `name`: its tooltip is 「<workspace> · <choice>」. */
+/** The dropdown's tooltip is 「<workspace> · <choice>」. */
 export async function expectScopeWorkspace(root: Root, name: string, label = '项目') {
   await expect(scopeButton(root, label)).toHaveAttribute('title', new RegExp(`^${escape(name)} · `));
 }
 
-/** No dropdown shows an arrow (owner 2026-12-24): neither the platform's on a select nor one drawn on a button. */
+/** Neither the platform's on a select nor one drawn on a button. */
 export async function expectNoArrows(page: Page) {
   const found = await page.locator('select:visible, .list-filter-select:visible').evaluateAll(items => items.map(item => {
     const style = getComputedStyle(item);

@@ -6,7 +6,7 @@ import { filterSessions, hideRules } from '@polyforge/ui/kit/browser';
 
 type Sent = { method: string; body?: Record<string, unknown>; keepalive?: boolean };
 
-/** A workstation double that merges PATCH bodies key by key, like the service. */
+/** Merges PATCH bodies key by key, like the service. */
 function workstation(saved: Record<string, unknown> = {}) {
   const sent: Sent[] = [];
   const replies = { read: 200, write: 200 };
@@ -49,34 +49,29 @@ test('only known, valid saved values are taken', () => {
   }), {
     theme: 'dark', chatFontSize: '18', chatContentWidth: 'tiled', compact: true, leftSidebarWidth: 300,
     conversationPanel: 'files', paneLayout: { tree: {} },
-    // The session directory itself is always open: a saved '' is dropped.
-    // The removed browser-only tier suggestions (workflowTiers, Settings → Polyforge → Workflow) are not read back.
+    // The session directory itself is always open: a saved '' is dropped. workflowTiers is a key no page reads.
     fileTrees: { s1: ['docs'] },
     fileTabs: { s1: { paths: ['a.md', 'b.ts'], active: 'b.ts' }, s2: { paths: ['c.md'], active: '' } },
     dataWorkspace: '/workspace/polyforge', sessionHideRules: ['Execute', 'execute', 'Review'], showFilteredSessions: true, sessionRecentDays: 30,
   });
-  // 调试 is the side panel's fifth; an older page drops it the way this one drops 'drawer'.
+  // An unknown panel is dropped, as an older page drops a newer one's.
   assert.deepEqual(decodeClientState({ conversationPanel: 'debug', memoryPanel: 'debug' }), { conversationPanel: 'debug', memoryPanel: 'debug' });
-  // The removed general-conversation list is not read back; out-of-range or relative values keep their defaults.
+  // Out-of-range or relative values keep their defaults.
   assert.deepEqual(decodeClientState({ dataWorkspace: 'relative', sessionRecentDays: 400, showFilteredSessions: 'yes' }), {});
   assert.deepEqual(decodeClientState({ sessionRecentDays: 1.5 }), {});
-  // The files panel's tree beside the file: its width and whether it is hidden.
   assert.deepEqual(decodeClientState({ fileTreeWidth: 240, fileTreeHidden: true }), { fileTreeWidth: 240, fileTreeHidden: true });
   assert.deepEqual(decodeClientState({ fileTreeWidth: -1, fileTreeHidden: 'yes' }), {});
-  // The workflow edit page's conversation column, as a share of the page.
+  // A share of the page's width.
   assert.deepEqual(decodeClientState({ workflowSessionShare: 0.62 }), { workflowSessionShare: 0.62 });
   for (const workflowSessionShare of [0, 1, -0.2, 480, '0.5']) assert.deepEqual(decodeClientState({ workflowSessionShare }), {});
-  // The sidebar's 已注销的工作空间 fold.
   assert.deepEqual(decodeClientState({ deletedWorkspacesFolded: true }), { deletedWorkspacesFolded: true });
   assert.deepEqual(decodeClientState({ deletedWorkspacesFolded: false }), { deletedWorkspacesFolded: false });
   assert.deepEqual(decodeClientState({ deletedWorkspacesFolded: 'yes' }), {});
-  // The sidebar's polyforge card fold.
   assert.deepEqual(decodeClientState({ polyforgeFolded: true }), { polyforgeFolded: true });
   assert.deepEqual(decodeClientState({ polyforgeFolded: false }), { polyforgeFolded: false });
   assert.deepEqual(decodeClientState({ polyforgeFolded: 'yes' }), {});
   assert.deepEqual(decodeClientState({ sessionRecentDays: 0 }), { sessionRecentDays: 0 });
-  // The client's theme defaults to and may be saved as 'system' (follow the OS). The removed AIHub page's own theme
-  // (aihubTheme) is not read back.
+  // aihubTheme is a key no page reads.
   assert.equal(defaultClientState.theme, 'system');
   assert.deepEqual(decodeClientState({ theme: 'system', aihubTheme: 'dark' }), { theme: 'system' });
   assert.equal('aihubTheme' in defaultClientState, false);
@@ -89,7 +84,7 @@ test('only known, valid saved values are taken', () => {
 test('the AIHub page keeps its AIHub, sub-page and lens; unknown values are dropped', { timeout: 10_000 }, () => {
   assert.deepEqual(decodeClientState({ dashboardAihub: 'team-a', dashboardTab: 'pools', dashboardLens: 'mine', dashboardPanel: 'jobs' }),
     { dashboardAihub: 'team-a', dashboardTab: 'pools', dashboardLens: 'mine', dashboardPanel: 'jobs' });
-  // 模型与 harness, 用量, 操作记录 are not dev.30 sub-pages (design v2 §18-Q1); a profile is a Cell name.
+  // 模型与 harness, 用量 and 操作记录 are no sub-pages; a profile is a Cell name.
   assert.deepEqual(decodeClientState({ dashboardAihub: '../x', dashboardTab: 'usage', dashboardLens: 'all', dashboardPanel: 'side' }), {});
   for (const key of ['dashboardAihub', 'dashboardTab', 'dashboardLens']) assert.equal(key in defaultClientState, false, key);
 });
@@ -156,8 +151,7 @@ test('a failed save is sent again with the newest values; a refused value is dro
   assert.deepEqual(station.patches().at(-1), { chatSendKey: 'modifier' });
 });
 
-// C3 (SETFIX): 设置's ✓ follows the host's answer. A save goes out at once and settles with it; one the host
-// did not store says why, and one it may store later stays pending for the next save or load.
+// 设置's ✓ follows the host's answer: a save the host may store later stays pending for the next save or load.
 test('a save settles with the host\'s answer: stored, refused, not reached, or not sent before the saved state is known', async () => {
   const station = workstation();
   const store = new ClientStateStore(station.request);
@@ -256,7 +250,7 @@ test('saved lists stay bounded', () => {
   assert.ok(JSON.stringify(trees).length <= 32 * 1024 || Object.keys(trees).length === 1);
   assert.equal(Object.keys(trees).at(-1), 'big');
 
-  // Open file tabs: ten per session, sixteen sessions, 32 KB in all; a session without tabs is removed.
+  // Ten per session, sixteen sessions, 32 KB in all.
   let tabs = {};
   for (let index = 0; index < 20; index++) tabs = withFileTabs(tabs, `s${index}`, { paths: [`f${index}.md`], active: `f${index}.md` });
   assert.deepEqual(Object.keys(tabs), Array.from({ length: 16 }, (_, index) => `s${index + 4}`));

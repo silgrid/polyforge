@@ -36,7 +36,7 @@ function release(paths: ReturnType<typeof darwinHostPaths>, version: string, c: 
   mkdirSync(join(paths.releases, version), { recursive: true });
   writeFileSync(join(paths.releases, version, '.release.json'), JSON.stringify({ version, source: { type: 'channel', sha256: sha(c) } }));
 }
-/** A home with A installed, and `more` releases unpacked beside it. */
+/** A installed, and `more` releases unpacked beside it. */
 function installed(t: TestContext, more: Record<string, string> = {}) {
   const paths = home(t);
   for (const [version, c] of Object.entries({ [A]: 'a', ...more })) release(paths, version, c);
@@ -48,16 +48,15 @@ const progress = (paths: ReturnType<typeof home>, id: string, step: string, ev: 
   writeFileSync(join(paths.hostDir, 'ops', `${id}.jsonl`), `${JSON.stringify({ t: 'now', attempt: 1, step, ev, code })}\n`);
 };
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
-/** Polls that each wait until the test lets them go, so an operation moves only then: `ready` waits for the next, `next` opens it. */
+/** An operation moves only when the test lets a poll go: `ready` waits for the next, `next` opens it. */
 function gated() {
   const gates: (() => void)[] = [];
   const ready = async () => { while (!gates.length) await tick(); };
   return { wait: () => new Promise<void>(resolve => { gates.push(resolve); }), ready, async next() { await ready(); gates.shift()!(); } };
 }
 
-/** A darwinLocalHost with this file's standing deps, A installed and B unpacked beside it unless `over` brings its `paths`;
- * `over` patches what each test needs (its hostop reports an exit when the launch handle is patched in — the early-exit
- * window needs the real handle). */
+/** A installed and B unpacked beside it unless `over` brings its `paths`. Its hostop reports an exit when the launch handle is
+ * patched in: the early-exit window needs the real handle. */
 function loneHost(t: TestContext, over: Partial<DarwinAppDeps> = {}) {
   const paths = over.paths ?? installed(t, { [B]: 'b' });
   const login = { settings: { openAtLogin: false }, getLoginItemSettings() { return this.settings; }, setLoginItemSettings(s: { openAtLogin: boolean }) { this.settings = s; } };
@@ -289,7 +288,7 @@ test('op() shows the launcher\'s local operation from its start to its failed en
   await host.boot();
   assert.equal(host.op(), undefined);
   host.actions.install();
-  // The operation starts with its kind, its version and its start time; the step arrives with the first poll.
+  // The step arrives with the first poll.
   await polls.ready();
   const running = host.op()!;
   assert.equal(running.kind, 'upgrade');
@@ -299,7 +298,7 @@ test('op() shows the launcher\'s local operation from its start to its failed en
   await polls.next();
   await polls.ready();
   assert.deepEqual(host.op(), { ...running, step: 'host-files' });
-  // The recorded failure keeps the last step, and the launcher shows its code with the station log's own verdict.
+  // The launcher shows the failure's code with the station log's own verdict.
   mkdirSync(join(paths.hostDir, 'logs'), { recursive: true });
   writeFileSync(join(paths.hostDir, 'logs', 'station.log'),
     'pf daemon: refusing to start: no engine\nstation line\nstation tail\n');
@@ -354,7 +353,7 @@ test('the install\'s download shows in the row\'s view, and a package that fails
   });
   await host.boot();
   host.actions.install();
-  // The view exists from the first moment, before anything has arrived: the row's button cannot start a second one.
+  // The view exists before anything has arrived: the row's button cannot start a second one.
   const started = host.op()!;
   assert.equal(started.kind, 'install');
   assert.equal(started.done, undefined);
@@ -370,7 +369,7 @@ test('the install\'s download shows in the row\'s view, and a package that fails
   const failed = host.op()!;
   assert.equal(failed.done, 'failed');
   assert.equal(failed.code, '主机安装包校验失败，已拒绝更新。');
-  // The launcher consumes the end state after showing it once: a reopened page shows no operation at all.
+  // The launcher shows the end state once.
   host.clearOp();
   assert.equal(host.op(), undefined);
 });
@@ -478,9 +477,9 @@ test('the app update first pauses the local host and refuses while a host operat
   reply(true);
   assert.equal(await f.host.pauseForUpdate(), true);
   reply(false);
-  // Not idle: the user neither forces nor waits, so the update is dropped and the host takes work again.
+  // Not idle, and the user neither forces nor waits: the update is dropped and the host takes work again.
   assert.equal(await f.host.pauseForUpdate(), false);
-  // Every call names the host's own engine: its config file and socket, not any account-wide defaults.
+  // The host's own config file and socket, not the account-wide defaults.
   const flags = `--config ${join(f.paths.state, 'config', 'config.toml')} --socket ${join(f.paths.state, 'engine', 'daemon.sock')}`;
   assert.deepEqual(readFileSync(join(f.paths.home, 'pf.log'), 'utf8').trim().split('\n'),
     [`${flags} --json pause --host`, `${flags} --json pause --host`, `${flags} --json resume --host`]);
@@ -488,7 +487,7 @@ test('the app update first pauses the local host and refuses while a host operat
   assert.equal(await f.host.pauseForUpdate(), false);
 });
 
-/** A darwinLocalHost whose node answers from an offline stand-in CLI (no tailnet, no binaries). */
+/** The node answers from an offline stand-in CLI (no tailnet, no binaries). */
 function nodeApp(t: TestContext, cli: TailscaleCli, launched: (readonly string[])[], opened: string[], ipc?: string[]) {
   const paths = installed(t);
   writeFileSync(join(paths.hostDir, 'host.json'), JSON.stringify({ port: 30143 }));
@@ -575,7 +574,7 @@ test('a local install beside the account\'s own running pf says so once and stil
   }
 });
 
-/** A hostop that exits at once: `logText` lands in its log, and `opEvent` (the full event) its record. */
+/** Exits at once: `logText` lands in its log, `opEvent` (the full event) in its record. */
 function exitingLaunch(logText?: string, opEvent?: Record<string, unknown>): NonNullable<DarwinAppDeps['launch']> {
   return (argv, logFile) => {
     mkdirSync(dirname(logFile), { recursive: true });
@@ -622,11 +621,10 @@ test('spawnDetached appends the child\'s output to the log, creating the state\'
 test('the local offer rules: channel identity must match the client, a dev client reinstalls a non-dev host', () => {
   const channel = { version: B, sha256: sha('b'), platform: 'darwin/arm64' as const, url: 'https://dl.example/x.tar' };
   const devChannel = { version: '0.3.0-dev.20261215.1', sha256: sha('d'), platform: 'darwin/arm64' as const, url: 'https://dl.example/dev.tar' };
-  // A channel client takes only a non-development channel candidate newer than installed.
   assert.equal(localHostOffer(A, '0.3.0-rc.5', channel)?.version, B);
   assert.equal(localHostOffer(B, '0.3.0-rc.5', channel), undefined);
   assert.equal(localHostOffer(A, '0.3.0-rc.5', devChannel), undefined);
-  // A development client never takes the ordinary channel, only the dev channel; a non-dev host needs reinstalling.
+  // A development client never takes the ordinary channel; a host that is no development build needs reinstalling.
   assert.equal(localHostOffer(A, '0.3.0-dev.20261215.2', channel), undefined);
   assert.equal(localHostOffer(A, '0.3.0-dev.20261215.2', devChannel)?.version, devChannel.version);
   assert.equal(localHostOffer('0.3.0-dev.20261216.1', '0.3.0-dev.20261215.2', devChannel), undefined);
@@ -662,7 +660,6 @@ test('the station log excerpt carries the last pf daemon line and the tail; the 
   assert.equal(excerpt[0], 'pf daemon: refusing to start: no engine');
   assert.equal(excerpt.length, 21);
   assert.equal(excerpt.at(-1), 'line 24');
-  // The verdict inside the tail is not named twice.
   writeFileSync(file, 'first\npf daemon: down\nlast');
   assert.equal(stationLogExcerpt(paths), 'first\npf daemon: down\nlast');
   assert.equal(stationLogExcerpt(paths), readFileSync(file, 'utf8'));
@@ -759,8 +756,8 @@ test('a failed spawn writes its error into the log and emits no exit', async t =
 });
 
 test('the local host wiring reports the release version, not the package version', () => {
-  // The packaged app's own version is Resources/release.json's; the injected clientVersion of these unit tests
-  // cannot see the wiring in main/index.ts.
+  // The packaged app's own version is Resources/release.json's; the clientVersion these tests inject cannot see the wiring in
+  // main/index.ts.
   const source = ts.createSourceFile('index.ts', readFileSync(new URL('../src/main/index.ts', import.meta.url), 'utf-8'),
     ts.ScriptTarget.Latest, true);
   const versions: string[] = [];
@@ -818,7 +815,7 @@ test('an operation begun before the app started is followed to its end, its proc
 test('a resume clicked while the app still boots leaves one follower of the interrupted install', async t => {
   const paths = home(t);
   const cmd = ['/r/node', '/r/hostop.mjs', 'install', '--op', 'op_1'];
-  // A first install interrupted before `current` exists, its process gone and its record not stuck.
+  // A first install interrupted before `current` exists.
   writeFileSync(paths.hostOp, interruptedOp({ kind: 'install', from: undefined, to: B, cmd }));
   progress(paths, 'op_1', 'host-files', 'step');
   const launched: (readonly string[])[] = [];
@@ -836,7 +833,6 @@ test('a resume clicked while the app still boots leaves one follower of the inte
     },
     launch(argv) {
       launched.push(argv);
-      // The resumed hostop takes over the record with a live owner.
       writeFileSync(paths.hostOp, interruptedOp({ ...currentOwner(), kind: 'install', from: undefined, to: B, cmd }));
     },
     wait: () => new Promise(resolve => { if (existsSync(paths.hostDir)) setTimeout(resolve, 5); }),
@@ -866,7 +862,7 @@ test('resuming a dead local operation follows the same poll loop to its end and 
     start: async () => { starts += 1; return { quit: async () => true }; },
     launch(argv) {
       launched.push(argv);
-      // The resumed hostop takes over the record (no dead host-op.json left) and logs its progress.
+      // The resumed hostop takes over the record and logs its progress.
       rmSync(paths.hostOp, { force: true });
       progress(paths, argv[4]!, 'host-files', 'step');
     },
@@ -903,7 +899,7 @@ test('resume refuses a stuck record and an absent record without starting anythi
   assert.equal(launched, 0);
 });
 
-/** This Mac with an operation a failed run left stuck; `ends` is what each launched hostop leaves behind. */
+/** An operation a failed run left stuck; `ends` is what each launched hostop leaves behind. */
 function stuckHost(t: TestContext, { offer, ends, record = {}, current = true }:
   { offer?: string; ends: 'committed' | 'failed' | 'no-claim'; record?: object; current?: boolean }) {
   const paths = installed(t, { [B]: 'b' });
@@ -936,7 +932,7 @@ function stuckHost(t: TestContext, { offer, ends, record = {}, current = true }:
 }
 
 test('an install that did not finish says so with its reason, and 重新安装 runs an install that takes it over', async t => {
-  // The channel has a newer host: it is installed. Without one, the installed version is installed again.
+  // Without a newer host on the channel, the installed version is installed again.
   for (const [offer, version] of [[B, B], [undefined, A]] as const) {
     const f = stuckHost(t, { offer, ends: 'committed' });
     await f.host.boot();
@@ -985,7 +981,6 @@ test('a reinstall whose hostop exits without its own record ends failed, whateve
   f.host.actions.install();
   await t.waitFor(() => assert.equal(f.host.op()?.interrupted?.code, 'hostop-exited-early'), { timeout: 20_000 });
   assert.equal(f.host.op()?.log, 'hostop: blocked');
-  // The row takes the next click.
   await f.menu('本机主机安装没有完成');
   f.host.actions.install();
   await t.waitFor(() => assert.equal(f.launched.length, 2), { timeout: 20_000 });
@@ -1031,7 +1026,7 @@ test('a stuck record stops neither the app update nor the quit; a running operat
   assert.equal(active!(), false);
 });
 
-/** An installed host at A with B on the channel as a real package: its download, polls and steps move only when the test says. */
+/** A installed and B on the channel as a real package: its download, polls and steps move only when the test says. */
 function updatingHost(t: TestContext, over: Partial<DarwinAppDeps> = {}) {
   const paths = installed(t);
   const unpacked = mkdtempSync(join(tmpdir(), 'darwin-host-package-'));
@@ -1053,7 +1048,7 @@ function updatingHost(t: TestContext, over: Partial<DarwinAppDeps> = {}) {
     launch(argv) { launched.push(argv); event('host-files', 'step'); },
     ...over,
   });
-  // t.waitFor polls for good when its time runs out during an async check
+  // t.waitFor polls for good when its time runs out during an async check.
   const until = async (check: () => void | Promise<void>) => {
     for (const end = Date.now() + 20_000; ; await new Promise(resolve => setTimeout(resolve, 50))) {
       try { return await check(); } catch (error) { if (Date.now() > end) throw error; }
@@ -1079,7 +1074,6 @@ test('an uninstall confirmed after an update began does not run, and says why', 
   answer.resolve({ deleteData: true });
   await f.until(() => assert.deepEqual(notes, ['本机主机操作进行中，请等它完成后再卸载。']));
   assert.equal(f.launched.length, 0);
-  // The update goes on to its own end.
   await f.push(0, f.half * 2);
   await f.until(() => assert.equal(f.launched.length, 1));
   assert.equal(f.launched[0][2], 'upgrade');
@@ -1100,7 +1094,6 @@ test('the menu shows the download of an update started there, and takes no secon
   await f.until(() => assert.equal(f.head(), '主机操作进行中'));
   f.event('verify', 'rolled-back');
   await f.nextPoll();
-  // The end gives the menu its items back.
   await f.until(() => assert.equal(labels(f.menus.at(-1)!).includes(`更新本机主机到 ${B}`), true));
   assert.equal(f.head(), '本机主机运行中');
 });
@@ -1115,7 +1108,7 @@ test('the menu follows the version the app\'s own check reads', async t => {
   assert.equal(labels(f.menus.at(-1)!).includes(`更新本机主机到 ${B}`), true);
 });
 
-/** This Mac's host idle in the app, as its page's click starts an update: the record and the events hostop writes, and the 2 s look for one. */
+/** The app idle, as its page's click starts an update: the record and the events hostop writes, and the 2 s look for one. */
 async function pageUpdate(t: TestContext) {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const notes: string[] = [];
@@ -1175,7 +1168,6 @@ test('the menu shows the app\'s download and cancels it', async t => {
   await f.host.boot();
   const before = labels(f.menus.at(-1)!);
   f.host.showAppUpdate({ received: 45, total: 100 });
-  // The host works on meanwhile: the rest of the menu stays.
   assert.deepEqual(labels(f.menus.at(-1)!), ['正在下载应用更新… 45%', '取消更新', ...before.slice(1)]);
   (f.menus.at(-1)![1]!.click as () => void)();
   assert.equal(cancelled, 1);

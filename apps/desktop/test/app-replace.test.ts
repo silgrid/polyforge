@@ -15,7 +15,7 @@ const dmg = Buffer.from('the disk image'), sha256 = createHash('sha256').update(
 
 const { TMPDIR } = process.env, base = tmpdir();
 afterEach(() => { if (TMPDIR === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = TMPDIR; });
-/** An installed app in a folder of its own, and the image's volume with the new one beside its Applications link. */
+/** The image's volume has the new app beside its Applications link. */
 function fixture(t: TestContext) {
   const root = mkdtempSync(join(base, 'app-replace-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -44,7 +44,7 @@ function fixture(t: TestContext) {
     app, folder, temp, tool, prepare, shown,
     version: (path = app) => readFileSync(join(path, 'Contents/version'), 'utf8'),
     log: () => existsSync(log) ? readFileSync(log, 'utf8').trimEnd().split('\n') : [],
-    /** The app's own process: it replaces the app on its way out, says how that went, and ends a moment later. */
+    /** The app's own process: it replaces the app on its way out and ends a moment later. */
     async quit() {
       const child = spawn(process.execPath, [...process.execArgv.filter(arg => !arg.startsWith('--test')), '--input-type=module', '-e', `
         import { writeFileSync } from 'node:fs';
@@ -109,7 +109,6 @@ test('a failure before the quit leaves the app alone', T, async t => {
   await copying;
   alone(copy);
 
-  // Prepared, then the user would not have the host's steps cut off.
   const dropped = fixture(t);
   await dropped.prepare();
   await discardApp(dropped.app);

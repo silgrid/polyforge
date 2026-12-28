@@ -1,9 +1,6 @@
-// The host's /api/dashboard* routes for the AIHub 大盘 specs (apps/station/service.md「AIHub 大盘」, the wire
-// shapes of @polyforge/contract dashboard.ts), answered from fixed data in the page's own routes; everything else is the browser
-// fixture (fixture.mjs). Ten machines' worth of work: 112 running, 3 paused, 6 blocked, 37 queued on AIHub `default`;
-// 只看我的 keeps what the AIHub's mine=any would (filed by or assigned to 林): 40 running, 1 paused, 1 blocked, 8 queued.
-// dev.31: every running row on a reporting machine carries its live summary (ci-1, ci-2, gcp-a and this host's dev-1);
-// mac-test runs dev.29 and reports none.
+// The host's /api/dashboard* routes for the AIHub 大盘 specs, answered from fixed data in the page's own routes; everything
+// else is the browser fixture (fixture.mjs). Every running row on a reporting machine carries its live summary; mac-test
+// reports none.
 import type { Page } from '@playwright/test';
 import type {
   AttentionRow, DashboardActive, DashboardGap, DashboardIssue, DashboardLive, DashboardMachines, DashboardOverview, DashboardProject, DashboardStatus, Row,
@@ -17,7 +14,6 @@ const bundles = ['develop', 'epic', 'release'];
 const machines = ['ci-1', 'ci-2', 'mac-test', 'gcp-a'];
 const titles = ['设置页回归清单', '模型清单重构', '安装脚本修复超时', '发布清单修复超时', '连接状态条补测试', '周报导出回归', '价格表修复超时'];
 
-/** This host's own job: the one 本机 job of the fixture. */
 export const localRow: Row = {
   id: 'wi_286', slug: 'polyforge#286', project: 'polyforge', goal: '新 App 首期架构与最小闭环', status: 'running', bundle: 'develop', priority: 'P1',
   createdAt: minutesAgo(600), updatedAt: minutesAgo(2), reporter: 'usr_lin', assignee: 'usr_lin', machine: 'dev-1', startedAt: minutesAgo(9),
@@ -26,7 +22,6 @@ export const localRow: Row = {
     throttled: false },
 };
 
-/** The live summary a reporting machine sends of running row `index`: steps, harnesses and models in turn; some rate-limited. */
 function liveOf(index: number): RowLive {
   const claude = index % 2 === 0;
   return { state: 'running', step: ['build', 'verify', 'review'][index % 3]!, round: index % 5 === 0 ? 2 : 1,
@@ -59,10 +54,7 @@ const queued = (): Row[] => Array.from({ length: 37 }, (_, index) => ({
   ...(index === 1 ? { landingLock: { state: 'waiting', positions: [{ repo: 'web', branch: 'main', position: 2 }] } } : {}),
 }));
 
-/**
- * Running rows whose current step started at a known moment relative to `at` (ms): over 60 minutes, exactly 60, the
- * heartbeat's live face past 60 (FLEET), and one whose step start is unknown though its session runs for 5 hours.
- */
+/** Rows whose current step has run over 60 minutes, exactly 60 and past 60 with a live heartbeat, and one whose step start is unknown. */
 export function stepRows(at: number): Row[] {
   const iso = (minutes: number, seconds = 0) => new Date(at - minutes * 60_000 - seconds * 1000).toISOString();
   const base = (n: number, goal: string): Row => ({ id: `wi_s${n}`, slug: `polyforge#${n}`, project: 'polyforge', goal, status: 'running', bundle: 'develop',
@@ -79,11 +71,9 @@ export function stepRows(at: number): Row[] {
 export type DashState = {
   admin: boolean;
   projectScope?: string;
-  /** The overview's whole-read failure. */
   issue?: DashboardIssue;
-  /** A part of the overview that could not be read. */
   gap?: DashboardGap;
-  /** The key reads no project (a member of none). */
+  /** The key is a member of no project. */
   noProjects?: boolean;
   rows: Record<DashboardStatus, Row[]>;
 };
@@ -101,7 +91,7 @@ const projectRows = (state: DashState): DashboardProject[] => [
   { id: 'prj_legacy', name: 'legacy', status: 'deactivated', myRole: null, memberCount: 1, repoCount: 0, canManage: state.admin, bound: [] },
 ].filter(project => !state.noProjects && (!state.projectScope || project.name === state.projectScope)) as DashboardProject[];
 
-/** The AIHub's mine=any for 林: filed by or assigned to me (a claim assigns the machine's operator, so my machines' too). */
+/** The AIHub's mine=any: a claim assigns the machine's operator, so my machines' rows are mine too. */
 const mine = (row: Row) => row.reporter === me.id || row.assignee === me.id;
 const staleMachines = ['mac-test'];
 
@@ -143,7 +133,7 @@ function overview(state: DashState, url: URL): DashboardOverview {
   };
 }
 
-/** A page's cursor: deliberately full of characters a URL must escape, so passing it back unchanged is visible. */
+/** Full of characters a URL must escape, so that a cursor not passed back unchanged is visible. */
 export const cursorOf = (from: number) => `c/${from}+=&x`;
 const fromCursor = (cursor: string | null) => cursor ? Number(cursor.slice(2).split('+')[0]) : 0;
 
@@ -156,7 +146,7 @@ function active(state: DashState, url: URL): DashboardActive {
   const bundle = url.searchParams.get('bundle');
   const rows = state.rows[status].filter(row => (!project || row.project === project) && (!bundle || row.bundle === bundle)
     && (!state.projectScope || row.project === state.projectScope) && (lens === 'ops' || mine(row)));
-  // dev.31: running is every running work item at once, with its live summary
+  // Running is every running work item at once, with its live summary.
   if (status === 'running') return { profile, status, lens, readAt, items: rows };
   const from = fromCursor(url.searchParams.get('cursor'));
   const items = rows.slice(from, from + 25);
@@ -178,7 +168,7 @@ function machinesOf(state: DashState, url: URL): DashboardMachines {
   ] };
 }
 
-/** GET /api/dashboard/live: the running rows' live summaries, and (an admin) the reporting machines. */
+/** The reporting machines are for an admin only. */
 function liveOfState(state: DashState, url: URL): DashboardLive {
   const profile = url.searchParams.get('profile')!;
   const lens = url.searchParams.get('lens') === 'mine' ? 'mine' : 'ops';
@@ -195,7 +185,7 @@ const steps = (wi: string, slug: string, local: boolean) => ({ status: { wi, slu
 
 export type DashRequest = { method: string; path: string; params: Record<string, string> };
 
-/** Answers /api/dashboard* from `state` (change it to change the next answer); `requests` lists every call in order. */
+/** Change `state` to change the next answer; `requests` lists every call in order. */
 export async function routeDashboard(page: Page, state: DashState) {
   const requests: DashRequest[] = [];
   await page.route(/\/api\/dashboard(\/[a-z]+)?(\?.*)?$/, async route => {

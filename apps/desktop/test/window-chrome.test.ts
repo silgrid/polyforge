@@ -9,7 +9,7 @@ import {
   windowOptions,
 } from '../src/main/window-chrome.ts';
 
-// A stand-in for ipcRenderer: records what the preload sends and lets the test play the main process.
+// Records what the preload sends and lets the test play the main process.
 function fakeIpc(fullScreen: unknown = false) {
   const sent: unknown[][] = [];
   const ipc = Object.assign(new EventEmitter(), {
@@ -20,15 +20,14 @@ function fakeIpc(fullScreen: unknown = false) {
 }
 
 test('the macOS client windows inset their title bar and centre the traffic lights in the brand row', () => {
-  // One set of options for the launcher and the workstation window: their traffic lights sit at the same place.
+  // The launcher and the workstation window share them: their traffic lights sit at the same place.
   assert.deepEqual(windowOptions('darwin', false), {
     title: 'Polyforge', backgroundColor: '#f7f7f8', titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 12, y: 16 },
     vibrancy: 'under-window', visualEffectState: 'active',
   });
   assert.equal(windowOptions('darwin', false, 'Polyforge Dev').title, 'Polyforge Dev');
-  // AppKit's buttons are 16 high: the same gap above and below them in the 48-px top of the brand block, where its mark
-  // and name centre (app-shell.css --shell-lights-height), and the launcher's top strip of the same height; the toolbar
-  // beside the brand block stays 42.
+  // AppKit's buttons are 16 high: the same gap above and below them in the 48-px top of the brand block (app-shell.css
+  // --shell-lights-height) and in the launcher's top strip of the same height; the toolbar beside the brand block stays 42.
   assert.equal(TRAFFIC_LIGHT_ROW_HEIGHT, 48);
   const shell = readFileSync(new URL('../src/renderer/app-shell.css', import.meta.url), 'utf8');
   assert.match(shell, /^\s*--shell-lights-height: 48px;$/m);
@@ -119,7 +118,6 @@ test('setThemeSource carries the page\'s canvas, a #rrggbb colour, and drops any
 
   const { ipc, sent } = fakeIpc();
   const setThemeSource = themeSourceSetter(ipc);
-  // 雾青: light, with its canvas.
   setThemeSource('light', '#ecf3f0');
   for (const value of invalid) setThemeSource('light', value as never);
   assert.deepEqual(sent, [[WINDOW_THEME_SOURCE, 'light', '#ecf3f0'], ...invalid.map(() => [WINDOW_THEME_SOURCE, 'light', undefined])]);

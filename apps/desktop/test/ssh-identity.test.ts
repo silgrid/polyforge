@@ -1,6 +1,4 @@
-// The app's SSH files (main/ssh-identity.ts): the ed25519 key, known_hosts, targets.json and aihub-targets.json under
-// userData/ssh/, all
-// private. Where OpenSSH's ssh-keygen is installed, the key and known_hosts are checked against it too.
+// Where OpenSSH's ssh-keygen is installed, the key and known_hosts are checked against it too.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmod, chown, link, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
@@ -28,7 +26,6 @@ test('the app key is made once: ed25519 in OpenSSH format, 0600 files in a 0700 
   assert.equal(await mode(join(ssh, KEY_FILE)), 0o600);
   assert.equal(await mode(join(ssh, `${KEY_FILE}.pub`)), 0o600);
   assert.equal(await readFile(join(ssh, `${KEY_FILE}.pub`), 'utf8'), `${key.publicKey}\n`);
-  // Another start reads the same key.
   assert.deepEqual(await new SshStore(dir).appKey(), key);
   if (keygen) {
     assert.equal(execFileSync(keygen, ['-y', '-f', join(ssh, KEY_FILE)], { encoding: 'utf8' }).trim(), key.publicKey);
@@ -98,7 +95,6 @@ test('known_hosts: OpenSSH lines by host and [host]:port, a replacement touches 
   assert.equal(knownHostLine(lab, blobB), `[10.0.0.5]:2222 ssh-ed25519 ${blobB.toString('base64')}`);
   assert.equal(await mode(file), 0o600);
   if (keygen) {
-    // OpenSSH finds both by name in the app's file.
     assert.match(execFileSync(keygen, ['-F', '[10.0.0.5]:2222', '-f', file], { encoding: 'utf8' }), /\[10\.0\.0\.5\]:2222 ssh-ed25519/);
     assert.match(execFileSync(keygen, ['-lf', file], { encoding: 'utf8' }), new RegExp(fingerprint(blobA).replace(/[+/]/g, '\\$&')));
   }
@@ -143,7 +139,7 @@ test('aihub-targets.json keeps a shared AIHub\'s SSH target by its address, apar
     'http://10.0.0.5:8080': { host: '10.0.0.5', port: 2222, user: 'admin' },
   });
   assert.deepEqual(Object.keys(await store.targets()), ['r-0123456789abcdef'], 'the hosts\' file is untouched');
-  // Saved again under the same address (written any way that normalizes to it): replaced.
+  // The same address, written any way that normalizes to it, is replaced.
   await store.saveAihubTarget('https://HUB.example.com/', { host: 'hub-ssh.example.com', port: 22, user: 'root' });
   assert.deepEqual((await store.aihubTargets())['https://hub.example.com'], { host: 'hub-ssh.example.com', port: 22, user: 'root' });
   await store.forgetAihubTarget('http://10.0.0.5:8080');

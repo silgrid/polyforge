@@ -9,7 +9,7 @@ const settle = () => new Promise<void>(resolve => setImmediate(resolve));
 
 type Envelope = ReturnType<typeof testChannel>['envelope'];
 
-/** An app that answers the dialog with `later` and whose check ends there; `over` is what a test looks at. */
+/** An app that answers the dialog with `later`. */
 const appHost = (over: Partial<AppUpdateHost>): AppUpdateHost => ({
   fetch: async () => ({ status: 404, body: Buffer.alloc(0) }), ask: async () => false, notice() {}, show() {}, async prepare() {},
   pause: async () => true, async discard() {}, quit() {}, hostOffer: async () => undefined, changed() {}, ...over,
@@ -68,12 +68,12 @@ test('the host stops taking work only after the new app is ready', async () => {
   assert.deepEqual(after(f.calls), [['prepare', url], ['show', 'preparing'], ['show', undefined], ['pause'], ['quit']]);
   assert.deepEqual([f.update.busy, f.update.updating], [false, false]);
 
-  // The user would not have the host's steps cut off: the app stays, and so does nothing of the new one.
+  // The user would not have the host's steps cut off.
   const kept = fixture({ ask: async () => true, async pause() { return false; } });
   await kept.update.check();
   assert.deepEqual(after(kept.calls).map(call => (call as unknown[])[0]), ['prepare', 'show', 'discard']);
 
-  // The user quits while the host's steps are waited for: the app does not come back as the new one.
+  // The user quits while the host's steps are waited for.
   const quitting: ReturnType<typeof fixture> = fixture({ ask: async () => true, async pause() { quitting.update.cancel(); return true; } });
   await quitting.update.check();
   assert.deepEqual(after(quitting.calls).map(call => (call as unknown[])[0]), ['prepare', 'show', 'discard']);
@@ -83,7 +83,6 @@ test('the package is the manifest\'s DMG', async () => {
   const dmg = { file: 'Polyforge-0.3.0-rc.6-arm64.dmg', size: 1, sha256: 'd'.repeat(64) };
   for (const [payload, download] of [
     [{ dmg }, { url: `https://dl.example.test/channels/rc/mac/${dmg.file}`, sha256: dmg.sha256 }],
-    // A development build's one file is its DMG.
     [{ file: 'Polyforge-dev-arm64.dmg' }, { url: 'https://dl.example.test/channels/rc/mac/Polyforge-dev-arm64.dmg', sha256: 'a'.repeat(64) }],
   ] as const) {
     const { update, calls } = fixture({ ask: async () => true, live: envelope => envelope(macPayload('0.3.0-rc.6', payload)) });
@@ -158,7 +157,6 @@ test('a non-development app reads the chosen channel and every steadier one, nev
   assert.deepEqual(result, { status: 'offered', current: '0.3.0-rc.4', version: '0.3.0' });
   assert.match(String(calls[0]), /\/channels\/release\/mac\//);
   assert.deepEqual(asked, ['https://dl.example.test/channels/rc/mac/manifest.json', 'https://dl.example.test/channels/release/mac/manifest.json']);
-  // An unreadable dev channel does not affect a non-development app.
   ({ result, asked } = await run({ dev: 503, rc: '0.3.0-rc.5' }));
   assert.equal(result.status, 'offered');
   assert.ok(!asked.some(url => url.includes('/channels/dev/')));
@@ -168,7 +166,6 @@ test('a non-development app reads the chosen channel and every steadier one, nev
   // A tie goes to the chosen channel, the first one read.
   ({ calls } = await run({ rc: '0.3.0-rc.4', release: '0.3.0-rc.4' }, '0.3.0-rc.3'));
   assert.match(String(calls[0]), /\/channels\/rc\/mac\//);
-  // A mac app for another architecture is passed over like a missing one, even when it is newer.
   ({ result, calls } = await run({ rc: '0.3.0-rc.5 x64', release: '0.3.0-rc.4' }, '0.3.0-rc.3'));
   assert.deepEqual(result, { status: 'offered', current: '0.3.0-rc.3', version: '0.3.0-rc.4' });
   assert.match(String(calls[0]), /\/channels\/release\/mac\//);
@@ -252,7 +249,6 @@ test('the check answers its outcome (Settings → 主机 →「镜像版本」 s
   await first;
 });
 
-// The newer-version mark: peek() is the check without any dialog, for the background watch.
 test('peek finds a newer app without a dialog or notice, says null when none, and undefined when it cannot tell', { timeout: 10_000 }, async () => {
   const newer = fixture();
   assert.equal(await newer.update.peek(), '0.3.0-rc.6');
@@ -267,7 +263,7 @@ test('peek finds a newer app without a dialog or notice, says null when none, an
   assert.deepEqual(none.calls, []);
 });
 
-/** A fake clock for watchAppUpdate: the pending timers, run by hand. */
+/** The pending timers, run by hand. */
 function clock() {
   let now = 0;
   const timers = new Map<number, { at: number; run: () => void }>();
@@ -298,15 +294,14 @@ test('the watch checks once a minute after start, then every 6 hours, a failure 
   assert.equal(watch.version, '0.3.0-dev.27');
   assert.deepEqual(published, ['0.3.0-dev.27']);
   assert.deepEqual(time.pending(), [APP_UPDATE_PERIOD_MS]);
-  // The same answer is no change.
   await time.advance(APP_UPDATE_PERIOD_MS);
   assert.deepEqual(published, ['0.3.0-dev.27']);
-  // It cannot tell (offline): no mark, and again sooner.
+  // Offline: no mark, and again sooner.
   await time.advance(APP_UPDATE_PERIOD_MS);
   assert.equal(watch.version, null);
   assert.deepEqual(published, ['0.3.0-dev.27', null]);
   assert.deepEqual(time.pending(), [APP_UPDATE_RETRY_MS]);
-  // The menu's own check answers too (set), and the watch keeps its one timer.
+  // The menu's own check answers too, and the watch keeps its one timer.
   watch.set('0.3.0-dev.28');
   assert.deepEqual(published, ['0.3.0-dev.27', null, '0.3.0-dev.28']);
   await time.advance(APP_UPDATE_RETRY_MS);

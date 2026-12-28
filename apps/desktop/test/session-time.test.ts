@@ -1,7 +1,6 @@
 // carries: packages/ui/src/kit/session-time.ts
-// A phone's quiet times: of the messages that write a time — a prompt, a turn's answer — each less than
-// ten minutes after the last time written goes without; a reply before the answer and a message without a time neither
-// write one nor move the last.
+// Of the messages that write a time — a prompt, a turn's answer — each less than ten minutes after the last time written goes
+// without; a reply before the answer and a message without a time neither write one nor move the last.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { quietTimes } from '@polyforge/ui/kit/browser';
@@ -15,7 +14,6 @@ test('a time shows ten minutes or more after the last one shown, not after the m
   // One a minute for a quarter of an hour: the first, then the one ten minutes on.
   const rows = Array.from({ length: 16 }, (_, n) => at(n % 2 ? 'assistant' : 'user', `m${n}`, n));
   assert.deepEqual(quiet(rows), rows.map(row => row.text).filter(text => !['m0', 'm10'].includes(text)));
-  // Exactly ten minutes shows; a minute less does not.
   assert.deepEqual(quiet([at('user', 'a', 0), at('assistant', 'b', 9), at('user', 'c', 10)]), ['b']);
 });
 

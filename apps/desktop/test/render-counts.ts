@@ -1,5 +1,5 @@
 // carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionTools.tsx
-// How often a long session's messages render, for session-stream-render.spec.ts and mobile-keyboard-slide.spec.ts.
+// How often a long session's messages render.
 
 type Counts = { commits: number; completed: number; streaming: number; transcripts: number; keys: string[] };
 declare global { interface Window { __renderCounts: Counts; __renderWalk: boolean } }
@@ -50,7 +50,7 @@ export type Row = [string, Record<string, unknown>];
 const at = (n: number) => Date.UTC(2026, 11, 1, 2, 0, 0) + n * 1_000;
 const key = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
-/** About 500 messages over 240 turns: Markdown replies, every tenth turn with a reply and a tool call in its process. */
+/** About 500 messages over 240 turns, every tenth turn with a reply and a tool call in its process. */
 export function longHistory(): Row[] {
   const rows: Row[] = [];
   for (let turn = 0; turn < 240; turn++) {

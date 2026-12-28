@@ -1,6 +1,5 @@
 // carries: apps/desktop/src/main/index.ts, apps/desktop/src/main/remote-install.ts
-// Same-origin/saved-id SSH repairs update the saved row (key, pinned certificate, target) instead of refusing it;
-// the host id and name stay and a refusal comes back with its own message.
+// An SSH repair of the same origin or saved id updates the saved row instead of refusing it; the host's id and name stay.
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

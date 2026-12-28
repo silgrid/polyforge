@@ -18,16 +18,15 @@ test('a file is editable whole, with its version, writable, and one kind of line
   assert.deepEqual(editBase({ text: '', truncated: false, version: v1, writable: true }), { text: '', version: v1, eol: 'lf' });
   assert.deepEqual([lineEnding('one line'), lineEnding('a\r\nb'), lineEnding('a\r\nb\n'), lineEnding('a\rb'), lineEnding('a\nb\r')],
     ['lf', 'crlf', undefined, undefined, undefined]);
-  // Read-only, with the reason the panel shows.
   assert.deepEqual(editBase({ text: 'a', truncated: true }), { readOnly: '超过 256 KB 的文件只读。' });
   assert.deepEqual(editBase({ text: 'a', truncated: false, version: v1, writable: false }),
     { readOnly: '主机不能改写此文件（无写入权限、有其他硬链接或会话只读），只读。' });
-  // A host that offers no edit (no version): read-only as the panel always was, nothing to explain.
+  // A host that offers no edit (no version): nothing to explain.
   assert.deepEqual(editBase({ text: 'a', truncated: false }), { readOnly: null });
   assert.deepEqual(editBase({ text: 'a\r\nb\n', truncated: false, version: v1, writable: true }), { readOnly: '文件混用了 CRLF 与 LF 换行，只读。' });
 });
 
-/** A save sender whose answers the test releases one by one. */
+/** The test releases the answers one by one. */
 function host() {
   const sent: { id: string; path: string; text: string; version: string }[] = [];
   const pending: ((outcome: SaveOutcome) => void)[] = [];
@@ -52,7 +51,6 @@ test('an edit is dirty until saved; the save sends the file\'s line breaks again
   edits.load('s1', 'a.txt', base('one\ntwo\n', v1, 'crlf'));
   assert.equal(isDirty(edits.get('s1', 'a.txt')), false);
   assert.deepEqual(edits.dirtyPaths('s1'), []);
-  // Nothing to save: no request.
   await edits.save('s1', 'a.txt');
   assert.equal(sent.length, 0);
   edits.edit('s1', 'a.txt', 'one\n2\n');
@@ -61,7 +59,6 @@ test('an edit is dirty until saved; the save sends the file\'s line breaks again
   assert.equal(edits.anyDirty(), true);
   // The same snapshot until something changes (useSyncExternalStore).
   assert.equal(edits.dirtyPaths('s1'), edits.dirtyPaths('s1'));
-  // Back to the file's text: clean again.
   edits.edit('s1', 'a.txt', 'one\ntwo\n');
   assert.deepEqual(edits.dirtyPaths('s1'), []);
   edits.edit('s1', 'a.txt', 'one\n2\n');
@@ -76,7 +73,6 @@ test('an edit is dirty until saved; the save sends the file\'s line breaks again
   const saved = edits.get('s1', 'a.txt')!;
   assert.deepEqual([saved.base, saved.saving, saved.outcome, isDirty(saved)], [base('one\n2\n', v2, 'crlf'), false, { kind: 'saved' }, false]);
   assert.equal(edits.anyDirty(), false);
-  // The next save starts from the saved version.
   edits.edit('s1', 'a.txt', 'one\n2\n3\n');
   assert.equal(edits.get('s1', 'a.txt')?.outcome, undefined);
   const next = edits.save('s1', 'a.txt');
@@ -110,7 +106,6 @@ test('a file changed elsewhere: the save answers changed; 仍然覆盖 sends * a
   await first;
   assert.deepEqual(edits.get('s1', 'a.txt')?.outcome, { kind: 'changed' });
   assert.equal(isDirty(edits.get('s1', 'a.txt')), true);
-  // 仍然覆盖.
   const forced = edits.save('s1', 'a.txt', { overwrite: true });
   await answer({ kind: 'saved', version: v2 });
   await forced;
@@ -158,7 +153,6 @@ test('a new read replaces a clean edit and keeps an unsaved one; edits are per s
   // 刷新文件 after the agent wrote it: the unsaved edit stays against the version it started from.
   edits.load('s1', 'a.txt', base('agent', v3));
   assert.deepEqual([edits.get('s1', 'a.txt')?.text, edits.get('s1', 'a.txt')?.base.version], ['mine', v2]);
-  // Another session's file of the same path is its own.
   edits.load('s2', 'a.txt', base('other'));
   assert.equal(edits.get('s2', 'a.txt')?.text, 'other');
   edits.load('s2', 'b.txt', base('b'));
@@ -220,17 +214,15 @@ test('Tab and Shift+Tab indent the caret, a selection within a line, and whole l
     const change = indentSelection(value, start, end, unit, outdent);
     return change && { text: value.slice(0, change.from) + change.text + value.slice(change.to), start: change.start, end: change.end };
   };
-  // A caret: the unit at the caret.
   assert.deepEqual(apply('ab', 1, 1, '  ', false), { text: 'a  b', start: 3, end: 3 });
   // A selection within a line is replaced, as in VS Code.
   assert.deepEqual(apply('abc', 0, 2, '\t', false), { text: '\tc', start: 1, end: 1 });
-  // Across lines: each non-empty line, the lines stay selected; the line where a selection ends at its start is left.
+  // Across lines each non-empty line is indented; the line where a selection ends at its start is left.
   assert.deepEqual(apply('a\n\nb\nc', 0, 4, '  ', false), { text: '  a\n\n  b\nc', start: 0, end: 8 });
   assert.deepEqual(apply('a\nb\nc', 0, 4, '  ', false), { text: '  a\n  b\nc', start: 0, end: 7 });
-  // Shift+Tab takes one level off each line: a tab, or up to the unit's width of spaces.
   assert.deepEqual(apply('    a\n  b\n\tc', 0, 12, '    ', true), { text: 'a\nb\nc', start: 0, end: 5 });
   assert.deepEqual(apply('x\n      y', 6, 6, '\t', true), { text: 'x\n  y', start: 2, end: 2 });
   assert.deepEqual(apply('x\n    y', 7, 7, '  ', true), { text: 'x\n  y', start: 5, end: 5 });
-  // Nothing to take off: no change (no empty undo step).
+  // No change, so no empty undo step.
   assert.equal(apply('a\nb', 0, 3, '  ', true), undefined);
 });

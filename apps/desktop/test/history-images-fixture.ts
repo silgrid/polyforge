@@ -1,6 +1,5 @@
-// The session of history-images.spec.ts: Pi 历史 as a host keeps
-// it with pictures — a prompt whose image is kept, a read whose result holds a picture, a row an older host wrote with
-// only the marker, and one left out over the limit. The bytes live in the fixture host (fixture.mjs historyImages).
+// Pi 历史 with a prompt's kept image, a tool result's picture, an older host's row with only the marker, and one left out
+// over the limit. The bytes live in the fixture host (fixture.mjs historyImages).
 import { createHash } from 'node:crypto';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { tiledPng } from './image-zoom-fixture.ts';
@@ -12,14 +11,12 @@ const reference = (bytes: Buffer, width: number, height: number) =>
   ({ type: 'image', sha256: sha(bytes), mimeType: 'image/png', size: bytes.length, width, height });
 const toolKey = 'c0ffee00-0000-4000-8000-0000000000a1';
 
-/** Resets the fixture host with both pictures kept for seed-pi. */
 export async function resetWithImages(request: APIRequestContext) {
   const historyImages = [sentPhoto, toolShot].map(bytes => ({ session: 'seed-pi', mimeType: 'image/png', data: bytes.toString('base64') }));
   const response = await request.post('/__fixture/reset', { data: { historyImages } });
   if (!response.ok()) throw new Error('fixture reset failed');
 }
 
-/** Pi 历史's history page as the host answers it once the pictures are kept. */
 export async function routeImageHistory(page: Page) {
   const messages = [
     { role: 'user', content: [{ type: 'text', text: '旧主机记下的图' }, { type: 'image' }] },

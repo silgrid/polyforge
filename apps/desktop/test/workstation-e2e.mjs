@@ -16,7 +16,7 @@ import { expectBooted } from './boot-marker.mjs';
 import { pickSettings, settingsGroup, settingsPage } from './settings-nav.ts';
 import { smokeEvidence } from './smoke-evidence.mjs';
 
-/** 工作空间 › 项目's 「放一个项目进来」: a choice names the AIHub's profile and its project. */
+/** A choice names the AIHub's profile and its project. */
 const takeProject = (page, hub, project) =>
   page.getByRole('combobox', { name: '放一个项目进来', exact: true }).selectOption(JSON.stringify([hub, project]));
 
@@ -49,7 +49,7 @@ async function closeServer(server) {
   await closed;
 }
 
-/** The engine's GET /status on its unix socket: the HTTP status, 0 while nothing answers. */
+/** GET /status on the engine's unix socket: the HTTP status, 0 while nothing answers. */
 function engineStatus(socketPath) {
   return new Promise(resolve => {
     const req = request({ socketPath, path: '/status', headers: { connection: 'close' } }, res => {
@@ -61,7 +61,7 @@ function engineStatus(socketPath) {
   });
 }
 
-/** One request of the owner's own pf on the engine's unix socket (no token: the default Cell): the status and JSON answer. */
+/** One request of the owner's own pf (no token: the default Cell): the status and JSON answer. */
 function engineCall(socketPath, method, path, body) {
   return new Promise((resolve, reject) => {
     const data = body === undefined ? undefined : JSON.stringify(body);
@@ -79,11 +79,10 @@ function engineCall(socketPath, method, path, body) {
   });
 }
 
-// The station runs its engine in process: every pf call of the pages is the real TS pf over
-// the real engine's Router, and each Cell's AIHub business reaches a fake AIHub here. Each Cell has its own AIHub (the
-// engine refuses two Cells on one AIHub server, and one directory's project in two Cells) with its own projects:
-// default runs polyforge's work items (its key is an AIHub admin's), memory-e2e keeps sandbox's memory, messages-e2e
-// holds the team conversation of teamroom, the project the test binds it to.
+// The station runs its engine in process: every pf call of the pages is the real TS pf over the real engine's Router. Each
+// Cell has a fake AIHub of its own with its own projects (the engine refuses two Cells on one AIHub server, and one
+// directory's project in two Cells): default runs polyforge's work items (its key is an AIHub admin's), memory-e2e keeps
+// sandbox's memory, messages-e2e holds the team conversation of teamroom, the project the test binds it to.
 const owner = 'usr_e2e';
 const peer = 'usr_colleague';
 const conversation = 'conv_fixture1';
@@ -101,11 +100,10 @@ const workRow = { id: 'wi_fixture1', slug: 'polyforge#286', project: 'polyforge'
 const progressPath = `/api/v1/work-items/${workRow.id}/progress-query`;
 const initialMessage = { id: 'msg_fixture1', seq: 1, sender_id: peer, conversation_id: conversation, created_at: createdAt, text: '请确认主机升级安排。' };
 
-// The AIHub 大盘's work items (polyforge, the default Cell), filed when its part of the run starts: one for this station's
-// own engine to claim — its fix step parks it on a question for the owner —, 26 running on another machine (with workRow,
-// 27: two pages of 执行), one paused on a machine whose heartbeat stopped, one parked, two ready to be
-// claimed — the first filed by the key's user, so 只看我的 counts it — and one registered ticket without a workflow, which
-// no queue counts.
+// The AIHub 大盘's work items: one for this station's own engine to claim (its fix step parks it on a question for the
+// owner), 26 running on another machine (with workRow 27: two pages of 执行), one paused on a machine whose heartbeat stopped,
+// one parked, two ready to be claimed — the first filed by the key's user, so 只看我的 counts it — and one registered ticket
+// without a workflow, which no queue counts.
 const remoteMachine = 'm-remote-1';
 const staleMachine = 'm-remote-2';
 const stepQuestion = '请确认：要继续修复吗？';
@@ -128,26 +126,25 @@ function dashboardItems(now) {
     row(314, 'ready', '只登记的工单', { bundle_name: null }),
   ];
 }
-/** The fake AIHub's cursor of the page that ends with the work item `id`. */
+/** The cursor of the page that ends with the work item `id`. */
 const hubCursor = id => Buffer.from(id).toString('base64url');
 
-/** One fake AIHub's answer to a request of `cell`'s engine: [status, JSON body] or [status, text, content type]. */
+/** The answer to a request of `cell`'s engine: [status, JSON body] or [status, text, content type]. */
 function hubAnswer(hubs, cell, method, path, query, body) {
   const projects = hubProjects[cell];
   const project = name => projects.find(row => row.name === decodeURIComponent(name));
   const missing = what => [404, { code: 'CORE-404', detail: `${what} not found` }];
   let match;
-  // The engine's heartbeat (the station's machine row; no machine_face_version: no cross-machine face). This AIHub keeps
-  // live summaries (dev.31: telemetry_version 1), so the station's next beats carry its jobs; it keeps the last one.
+  // No machine_face_version: no cross-machine face. telemetry_version 1: this AIHub keeps live summaries, so the station's
+  // next beats carry its jobs.
   if (method === 'POST' && path === '/api/v1/machines/heartbeat') {
     const beat = hubs.beats[cell] = JSON.parse(body);
     if (beat.live) hubs.live[cell] = { machine: beat.machine_id, receivedAt: Date.now(), summary: beat.live };
     return [200, { registered: true, machine_id: beat.machine_id, operator_id: owner, telemetry_version: 1 }];
   }
-  // The fleet's live view (dev.31): the machines whose summary this AIHub keeps — the beats of this Cell's station; the
-  // other machines of the work items never beat here, as hosts of a version that sends none —, each job on one of this
-  // AIHub's work items, narrowed by project (name or id) and mine (the station's operator is the key's user). The
-  // default Cell's key is an admin's unscoped one: every kept machine, with its operator, slots and drain.
+  // The fleet's live view: only the beats of this Cell's station, as the other machines never beat here (hosts of a version
+  // that sends no summary). The default Cell's key is an admin's unscoped one: every kept machine, with its operator, slots
+  // and drain.
   if (method === 'GET' && path === '/api/v1/fleet/live') {
     const admin = cell === 'default';
     const mine = query.get('mine') ?? '';
@@ -186,17 +183,16 @@ function hubAnswer(hubs, cell, method, path, query, body) {
     const row = project(match[1]);
     return row ? [200, { ...row, status: 'active' }] : missing(`project ${match[1]}`);
   }
-  // Memory: memory-e2e keeps one sandbox memory.
+  // memory-e2e keeps one sandbox memory.
   if (method === 'GET' && path === '/api/v1/memories/search') {
     return [200, { items: cell === 'memory-e2e' && query.get('project') === 'sandbox' ? [memoryItem] : [], next_cursor: '' }];
   }
   if (method === 'GET' && cell === 'memory-e2e' && path === `/api/v1/memories/${memoryItem.id}`) {
     return query.get('format') === 'content' ? [200, '确认主机健康后再切换。', 'text/plain; charset=utf-8'] : [200, memoryItem];
   }
-  // Work items: default holds hubs.items. Its lists filter by project, status, workflow and (dev.31) mine — the key's
-  // user filed it, is its assignee or operates the machine of its session: this Cell's station —, newest first, `limit` a
-  // page with the cursor of the next, the applied mine echoed; a summary row has no body but says who filed and claimed
-  // the work item and where it runs.
+  // Lists filter by project, status, workflow and mine — the key's user filed it, is its assignee or operates the machine of
+  // its session: this Cell's station —, newest first, the applied mine echoed; a summary row has no body but says who filed
+  // and claimed the work item and where it runs.
   const full = path === '/api/v1/work-items';
   if (method === 'GET' && (full || path === '/api/v1/work-items/summary')) {
     const wanted = (name, value) => !query.get(name) || query.get(name) === value;
@@ -246,8 +242,8 @@ function hubAnswer(hubs, cell, method, path, query, body) {
       return [200, row];
     }
   }
-  // Machines, an admin's read: the Cell's station as its last heartbeat told it, and every other machine that holds a
-  // work item — staleMachine's heartbeat stopped a quarter of an hour ago.
+  // An admin's read: the Cell's station as its last heartbeat told it, and every other machine that holds a work item —
+  // staleMachine's heartbeat stopped a quarter of an hour ago.
   if (method === 'GET' && path === '/api/v1/machines') {
     if (cell !== 'default') return [403, { code: 'AUTH-403', detail: 'admin only' }];
     const { machine_id: station, runtime_version, mode, launcher, role } = hubs.beats[cell];
@@ -259,7 +255,7 @@ function hubAnswer(hubs, cell, method, path, query, body) {
     });
     return [200, { machines, stale_after_seconds: 180, count: machines.length }];
   }
-  // Team messages: only messages-e2e has conversations.
+  // Only messages-e2e has conversations.
   if (cell === 'messages-e2e') {
     const last = hubs.sent.length + 1;
     if (method === 'GET' && path === '/api/v1/conversations') {
@@ -279,7 +275,6 @@ function hubAnswer(hubs, cell, method, path, query, body) {
   // The read-only relay uses POST. No remote holder is connected; do not return a made-up snapshot.
   if (cell === 'default' && method === 'POST' && path === progressPath && !query.size &&
       body === JSON.stringify({ work_item: workRow.id })) return missing(`progress for ${workRow.id}`);
-  // A work item's detail reads its own run notes: none on any of default's work items.
   if (method === 'GET' && cell === 'default' && (match = /^\/api\/v1\/work-items\/([^/]+)\/notes$/.exec(path)) &&
     hubs.items.some(item => item.id === match[1])) return [200, { notes: [], tickets: [] }];
   hubs.unexpected.push(`${cell} ${method} ${path}`);
@@ -287,10 +282,9 @@ function hubAnswer(hubs, cell, method, path, query, body) {
 }
 
 /**
- * One fake AIHub per Cell on its own loopback port. `requests` logs every request (`<cell> <METHOD> <path>?<query>
- * <body>`) for the assertions on what the engine sent, `keys` each Cell's Authorization headers, `unexpected` the
- * requests no fixture answers, `items` the default Cell's work items, `beats` each Cell's last heartbeat and `live` the
- * last live summary each Cell's station sent.
+ * One fake AIHub per Cell on its own loopback port. `requests` logs every request (`<cell> <METHOD> <path>?<query> <body>`),
+ * `keys` each Cell's Authorization headers, `unexpected` the requests no fixture answers, `items` the default Cell's work
+ * items, `beats` each Cell's last heartbeat and `live` the last live summary each Cell's station sent.
  */
 async function startHubs() {
   const hubs = { urls: {}, servers: [], requests: [], keys: new Set(), sent: [], unexpected: [], items: [workRow],
@@ -321,10 +315,8 @@ async function writeCells(file, hubs) {
   }
 }
 
-/**
- * The engine's lanes (--workflows-dir; it refuses to start when one does not load): a fixture lane of two steps
- * (fix → review) written here, with the shared steps, skills and fragments it resolves (_shared).
- */
+/** The engine refuses to start when a lane does not load: a fixture lane of two steps (fix → review), with the shared steps,
+ * skills and fragments it resolves (_shared). */
 async function prepareLanes(lanes) {
   await cp(join(repoDir, 'workflows', '_butler'), join(lanes, '_butler'), { recursive: true });
   await cp(join(repoDir, 'workflows', '_shared'), join(lanes, '_shared'), { recursive: true });
@@ -356,8 +348,8 @@ async function prepareFixtures(root) {
   const fixtures = fileURLToPath(new URL('../../../packages/session/src/adapters/fixtures/', import.meta.url));
   const pi = join(root, 'pi.mjs');
   const claude = join(root, 'claude.mjs');
-  // The existing Pi fixture only echoes the user role. Add one assistant frame
-  // to its normal RPC turn in this copy so the browser can verify both roles.
+  // The Pi fixture only echoes the user role: this copy adds one assistant frame to its normal RPC turn, so that the browser
+  // can verify both roles.
   const source = await readFile(join(fixtures, 'pi.mjs'), 'utf8');
   const afterEcho = '      process.stdout.write(bytes.subarray(cut));';
   assert.equal(source.split(afterEcho).length, 2, 'Pi fixture must contain one echo insertion point');
@@ -481,10 +473,7 @@ async function verifyExchange(page, { prompt, reply }) {
   await check(mainPane(page).getByRole('status').filter({ hasText: /^空闲$/ })).toBeVisible();
 }
 
-/**
- * An image-only prompt as the history shows it (history-images.ts): the picture the workstation kept, read from its image
- * route, which zooms on a click and closes on Esc; then the reply.
- */
+/** The picture the workstation kept, read from its image route, zooms on a click and closes on Esc. */
 async function verifyImageExchange(page, reply) {
   const picture = mainPane(page).getByRole('region', { name: '会话历史' }).getByRole('list', { name: '消息图片', exact: true })
     .getByRole('button', { name: '放大查看：消息图片 1', exact: true });
@@ -499,10 +488,8 @@ async function verifyImageExchange(page, reply) {
   await check(mainPane(page).getByRole('status').filter({ hasText: /^空闲$/ })).toBeVisible();
 }
 
-/**
- * A new session opens as a tab from its workspace's sidebar 「+」 (Pi first); another Harness is chosen in the composer's
- * Harness chip before the first message, which moves the tab to a session of that Harness and deletes the left one.
- */
+/** A new session opens with Pi; another Harness chosen before the first message moves the tab to a session of that Harness
+ * and deletes the left one. */
 async function createSession(page, workspaceName, harness) {
   let created = await postResponse(page, '/api/agent/new', 'ensure_session',
     () => page.getByRole('button', { name: `在 ${workspaceName} 新建会话`, exact: true }).click());
@@ -524,17 +511,14 @@ async function createSession(page, workspaceName, harness) {
 
 async function run() {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'polyforge-workstation-e2e-')));
-  // A failure leaves screenshots and logs in evidence/workstation-e2e/ (smoke-evidence.mjs, README「失败证据」).
   const evidence = smokeEvidence('workstation-e2e');
   const password = randomBytes(24).toString('hex');
   // No workspace exists in the settings until the page registers it.
   const workspace = join(root, 'workspace');
   const project = join(workspace, 'project');
   const web = join(root, 'web');
-  // Pi and Claude keep their configuration in the default places under the service's HOME, which the station's start
-  // precondition wants on the state volume (station-preflight.ts). pf's Host and Cell files live there too
-  // (~/.config/polyforge), and the engine's data dir, socket and built-in lanes beside it: nothing reads this machine's
-  // own HOME, config or station.
+  // Pi's, Claude's and pf's configuration live in the default places under a HOME of the service's own, the engine's data
+  // dir, socket and lanes beside it: nothing reads this machine's own HOME, config or station.
   const home = join(root, 'state', 'home');
   const configDir = join(home, '.config', 'polyforge');
   const data = join(root, 'data');
@@ -551,7 +535,7 @@ async function run() {
     if (!service) return;
     const { child, exited } = service;
     service = undefined;
-    // SIGTERM drains the engine (W72) beside the pages; the launcher waits 65 s for it.
+    // SIGTERM drains the engine beside the pages.
     const force = setTimeout(() => child.kill('SIGKILL'), 30_000);
     try {
       child.kill('SIGTERM');
@@ -597,8 +581,8 @@ async function run() {
       '-subj', `/CN=${host}`, '-addext', `subjectAltName=IP:${host}`, '-keyout', key, '-out', cert,
     ], { stdio: ['ignore', 'ignore', 'pipe'], timeout });
 
-    // src.ts requires a nonzero port. Reserve an OS-assigned port and reuse it
-    // only after the original service exits. The HTTPS origin stays fixed.
+    // src.ts requires a nonzero port: an OS-assigned one is reserved and reused only after the first service exits, so that the
+    // HTTPS origin stays fixed.
     const tls = { key: await readFile(key), cert: await readFile(cert) };
     const probe = httpServer();
     const port = await listen(probe);
@@ -621,14 +605,13 @@ async function run() {
     const origin = `https://${host}:${proxyPort}`;
     console.log(`Workstation HTTPS test origin ${origin}`);
 
-    // The station as the launcher starts it (launcher/components.mjs startStation): the engine's launch flags, the
-    // engine in process; ready once the pages listen and the engine's socket answers GET /status.
+    // The engine runs in the station's process: ready once the pages listen and its socket answers GET /status.
     async function startService() {
       const child = spawn(process.execPath, ['--conditions=source', '--disable-warning=ExperimentalWarning', 'src.ts',
         '--config', configPath, '--data-dir', data, '--workflows-dir', laneDir, '--git-remote-base', gitRemotes,
         '--pi-bin', pi, '--heartbeat-every', '1s'], {
         cwd: serviceDir, stdio: ['ignore', 'pipe', 'pipe'], env: {
-          // Node's directory, the fixtures', then the system's (python3, flock, sh beside a Node that is not /usr/bin's)
+          // Node's directory, the fixtures', then the system's (python3, flock, sh beside a Node that is not /usr/bin's).
           PATH: `${dirname(process.execPath)}:${join(root, 'bin')}:/usr/bin:/bin`,
           GIT_AUTHOR_NAME: 'E2E', GIT_AUTHOR_EMAIL: 'e2e@example.invalid', GIT_COMMITTER_NAME: 'E2E', GIT_COMMITTER_EMAIL: 'e2e@example.invalid',
           HOME: home,
@@ -644,7 +627,7 @@ async function run() {
           PF_STATION_PI: pi,
           PF_STATION_PI_FIXTURE_TRANSCRIPT: '1',
           PF_STATION_CLAUDE: claude,
-          // No Bundle's pf: this host runs from a source tree (settings-service.ts installedBundle).
+          // No installed Bundle: this host runs from a source tree.
           PF_STATION_PF: join(root, 'absent-pf'),
           PF_STATION_CLAUDE_FIXTURE_LOG: claudeLog,
         },
@@ -677,7 +660,6 @@ async function run() {
       page = evidence.watchPage(await context.newPage(), 'host');
       page.setDefaultTimeout(timeout);
       await page.goto(`${origin}/app/`);
-      // The built page started: ready, never fatal (boot-marker.mjs, README「页面启动标记」).
       await expectBooted(page);
       return context;
     }
@@ -752,10 +734,9 @@ async function run() {
     const beforeBinding = registered();
     await sidebar.getByRole('button', { name: '设置', exact: true }).click();
     const bindDialog = page.getByRole('dialog', { name: '设置', exact: true });
-    // Workspaces are a settings page of their own; the menu lists them under 工作空间.
     await pickSettings(page, '工作空间', /^project/);
     await settingsPage(page).getByRole('tab', { name: '项目', exact: true }).click();
-    // The project chosen is the workspace's at once: choosing saves.
+    // Choosing saves.
     const [bound] = await Promise.all([
       page.waitForResponse(response => new URL(response.url()).pathname === '/api/workspaces/binding' && response.request().method() === 'PUT'),
       takeProject(settingsPage(page), 'messages-e2e', 'teamroom'),
@@ -772,7 +753,7 @@ async function run() {
     assert.equal(updated, await bindingHash());
     assert.notEqual(registered().cas, beforeBinding.cas);
     assert.equal(registered().value.project.teamroom.hub, 'messages-e2e');
-    // Binding writes only the hub mapping; project memory policy lives in the project's own settings file, not config.toml.
+    // Project memory policy lives in the project's own settings file, not config.toml.
     assert.deepEqual(policies(), []);
     assert.deepEqual(Object.keys(registered().value.project.teamroom), ['hub']);
     const staleBinding = await page.request.put(`${origin}/api/workspaces/binding`, {
@@ -799,9 +780,8 @@ async function run() {
       // Before the runtime reports, the model title names only the requested model.
       await check(model).not.toHaveAttribute('title', /运行时/);
       const permission = mainPane(page).getByRole('button', { name: /^会话权限，/ });
-      // The menu is the host's preset table for this harness (GET …/permissions): the presets by name and strength
-      // tag, all startable here (Pi's under the policy extension); a preset this host cannot start would be listed, not
-      // choosable, with the host's own reason.
+      // The menu is the host's preset table for this harness, all startable here (Pi's under the policy extension); one this host
+      // cannot start would be listed, not choosable, with the host's own reason.
       const permissionsRead = await page.request.get(`${origin}/api/sessions/${id}/permissions`);
       assert.equal(permissionsRead.status(), 200);
       const table = await permissionsRead.json();
@@ -892,7 +872,7 @@ async function run() {
 
     await page.getByRole('button', { name: new RegExp(`^${exchanges[0].prompt} `) }).click();
     await send(page, piId, 'browser-queue');
-    // 排队 waits in the page for the turn's end (Pi's as Claude's): nothing goes to the host, and 撤销 takes it out.
+    // 排队 waits in the page for the turn's end (Pi's as Claude's): nothing goes to the host.
     let queuedPosts = 0;
     const countQueued = request => { if (request.method() === 'POST' && request.postData()?.includes('请在本轮结束后执行')) queuedPosts++; };
     page.on('request', countQueued);
@@ -986,7 +966,7 @@ async function run() {
     await preview.getByRole('button', { name: '插入草稿', exact: true }).click();
     await check(composer).toHaveValue(/@docs\/README\.md/);
     await composer.fill('');
-    // 「能编辑」: the source is edited in place and saved into the session's directory (files.ts PUT file-text).
+    // The source is edited in place and saved into the session's directory (files.ts PUT file-text).
     const readme = join(project, 'docs', 'README.md');
     await preview.getByRole('button', { name: '源码', exact: true }).click();
     const editor = preview.getByRole('textbox', { name: '编辑 README.md', exact: true });
@@ -1016,8 +996,8 @@ async function run() {
     await page.getByRole('button', { name: '记忆', exact: true }).click();
     await check(page.getByRole('heading', { name: '记忆', exact: true })).toBeVisible();
     await check(page.getByRole('complementary', { name: '运行态', exact: true })).toHaveCount(0);
-    // The memory page starts in the session's workspace, the only one registered; its memories live in the memory-e2e
-    // Cell's project, picked in the one 项目 dropdown (radio buttons under the workspace's name).
+    // The memory page starts in the session's workspace, the only one registered; its memories live in the memory-e2e Cell's
+    // project.
     const memoryScope = page.getByRole('group', { name: '数据范围', exact: true });
     await check(memoryScope.getByRole('combobox')).toHaveCount(0);
     await memoryScope.getByRole('button', { name: /^项目：/ }).click();
@@ -1029,7 +1009,7 @@ async function run() {
     await check(memoryDetail.getByText('确认主机健康后再切换。', { exact: true })).toBeVisible();
     await memoryDetail.getByRole('button', { name: '引用到当前会话', exact: true }).click();
     await check(memoryDetail.getByRole('button', { name: '取消引用', exact: true })).toBeVisible();
-    // The sidebar's row of the active (Claude) session leaves the memory page (no 「返回会话」, owner 2026-12-02).
+    // The sidebar's row of the active (Claude) session leaves the memory page.
     await sidebar.getByRole('button', { name: / Claude Code$/ }).click();
     await check(page.getByRole('list', { name: '已附上的记忆', exact: true })).toContainText('已附上记忆 · 部署检查表');
     await check(composer).toHaveValue('');
@@ -1044,14 +1024,13 @@ async function run() {
     await workList.getByRole('button', { name: /验证工单与运行侧栏/ }).click();
     const workDetail = page.getByRole('region', { name: '工单详情', exact: true });
     await check(workDetail).toContainText('验证工单详情来自主机。');
-    // The merged step view (ui#21) reads the run ledger alone: a work item this host holds no run of
-    // says so, and none of its per-step settings render here — the dashboard keeps the Hub-asked view.
+    // The merged step view reads the run ledger alone: a work item this host holds no run of says so, and shows no per-step
+    // settings here.
     await check(workDetail.getByRole('region', { name: '执行步骤', exact: true })
       .getByText('本机没有此工单的运行记录，没有可读的执行步骤。', { exact: true })).toBeVisible();
     await check(workDetail.getByRole('region', { name: '步骤设置', exact: true })).toHaveCount(0);
     assert.deepEqual(hubs.unexpected, []);
     await page.getByRole('navigation', { name: '工作分类', exact: true }).getByRole('button', { name: '任务', exact: true }).click();
-    // The engine's task list: no task ran on this station.
     await check(page.getByRole('region', { name: '任务列表', exact: true })).toContainText('暂无任务');
     await sidebar.getByRole('button', { name: / Claude Code$/ }).click();
     await check(composer).toBeVisible();
@@ -1063,7 +1042,7 @@ async function run() {
     // pf run from source carries no release stamp (__PF_VERSION__): the engine's version is dev.
     assert.equal(settingsState.version, 'dev');
     assert.deepEqual(settingsState.cells.map(cell => [cell.id, cell.state]), [['default', 'serving'], ['memory-e2e', 'serving'], ['messages-e2e', 'serving']]);
-    // The lanes are not in the settings but on the rail's 工作流 page: the host's one set.
+    // The lanes are not in the settings but on the rail's 工作流 page.
     assert.equal(Object.hasOwn(settingsState, 'workflows'), false);
     await sidebar.getByRole('button', { name: '工作流', exact: true }).click();
     const installedLane = page.getByRole('navigation', { name: '工作流列表', exact: true }).getByRole('region', { name: '已保存的工作流', exact: true })
@@ -1093,7 +1072,7 @@ async function run() {
     const nativeLogin = authorization.getByRole('region', { name: 'Claude Code 登录', exact: true });
     await check(piSettings).toHaveAttribute('aria-current', 'page');
     await check(nativeLogin).toHaveCount(0);
-    // 添加连接 opens a blank third-party form in place (a preset provider's key is 「添加 API Key」); Enter adds it.
+    // A blank third-party form in place; a preset provider's key is 「添加 API Key」.
     await authorization.getByRole('button', { name: '添加连接', exact: true }).click();
     const connectionEditor = authorization.getByRole('group', { name: '添加连接', exact: true });
     await check(connectionEditor.getByRole('tab')).toHaveCount(0);
@@ -1107,7 +1086,6 @@ async function run() {
     assert.equal(connectionReceipt.status(), 200);
     assert.deepEqual(connectionReceipt.request().postDataJSON().models, []);
     await check(connectionEditor).toHaveCount(0);
-    // It goes to 模型 with the new connection's picker open.
     const connectionIndex = await page.request.get(`${origin}/api/settings/connections`);
     assert.equal(connectionIndex.status(), 200);
     const connectionIndexText = await connectionIndex.text();
@@ -1116,9 +1094,8 @@ async function run() {
     assert.ok(addedConnection?.hasApiKey);
     assert.deepEqual(addedConnection.models, []);
     const savedPiConnection = authorization.getByRole('region', { name: '连接 测试第三方连接', exact: true });
-    // A Harness's tabs (dev.31 SETLAYOUT): 安装与登录 (its authorization), 模型, 默认值.
     const harnessTab = name => harnessSettings.getByRole('tab', { name, exact: true });
-    // 选择模型: the host cannot reach this gateway's list, so the model ID is typed by hand and added at once.
+    // The host cannot reach this gateway's list, so the model ID is typed by hand and added at once.
     await check(harnessTab('模型')).toHaveAttribute('aria-selected', 'true');
     const modelGroup = detail.getByRole('region', { name: '已配置连接 · 测试第三方连接', exact: true });
     const picker = modelGroup.getByRole('group', { name: '测试第三方连接 · 选择模型', exact: true });
@@ -1131,7 +1108,6 @@ async function run() {
     assert.deepEqual(modelReceipt.request().postDataJSON(), {
       action: 'set-models', id: addedConnection.id, version: addedConnection.version, add: [{ id: 'fixture-third-party' }],
     });
-    // The model's own row; the picker stays open.
     await check(modelGroup.getByRole('group', { name: 'fixture-third-party', exact: true })).toBeVisible();
     console.log('PASS browser adds a Pi connection in place and its first model by hand without returning its API key');
 
@@ -1158,8 +1134,8 @@ async function run() {
     const defaultModel = defaults.getByRole('combobox', { name: '模型', exact: true });
     const defaultEffort = defaults.getByRole('combobox', { name: '思考', exact: true });
     const piDefault = JSON.stringify(['fixture', 'pi-standard']);
-    // Each default saves on change, one after the other, while the select already shows it: a new session reads what the
-    // host saved, so wait for both saves (a quick model-then-Effort change keeps both).
+    // Each default saves on change, one after the other, while the select already shows it: a new session reads what the host
+    // saved, so wait for both saves (a quick model-then-Effort change keeps both).
     const defaultSaved = field => page.waitForResponse(response => response.request().method() === 'POST' &&
       new URL(response.url()).pathname === '/api/settings/session-defaults' && response.request().postDataJSON()?.field === field);
     const modelDefaultSaved = defaultSaved('model');
@@ -1206,13 +1182,12 @@ async function run() {
     await team.getByRole('region', { name: '联系人分组' }).getByRole('button', { name: /测试同事/ }).click();
     const teamHistory = team.getByRole('list', { name: '会话消息', exact: true });
     await check(teamHistory.getByText('请确认主机升级安排。', { exact: true })).toBeVisible();
-    // Opening the conversation acknowledges the newest shown message through POST …/read; reading is pure.
+    // Opening the conversation acknowledges the newest shown message; reading is pure.
     await check.poll(() => hubs.requests.filter(line => line.startsWith('messages-e2e POST /api/v1/messages/ack ')))
       .toEqual([`messages-e2e POST /api/v1/messages/ack ${JSON.stringify({ conversation_id: conversation, seq: 1 })}`]);
     // The page knows its owner from the Cell's AIHub (whoami): this Cell's file names no user_id.
     assert.ok(hubs.requests.includes('messages-e2e GET /api/v1/me'));
     await check(page.getByRole('button', { name: '团队消息', exact: true })).not.toHaveAccessibleDescription(/未读/);
-    // 「@AI」 offers this host's sessions; closing the window hands nothing over.
     await team.getByRole('button', { name: '@AI', exact: true }).click();
     const chooser = page.getByRole('dialog', { name: '@ 哪个会话？', exact: true });
     await check(chooser.getByText('带上 1 条消息', { exact: true })).toBeVisible();
@@ -1254,8 +1229,8 @@ async function run() {
     const clientStatePath = join(root, 'state', 'client-state.json');
     await check.poll(async () => JSON.parse(await readFile(clientStatePath, 'utf8').catch(() => '{}')).theme).toBe('dark');
     assert.ok(JSON.parse(await readFile(clientStatePath, 'utf8')).paneLayout, 'the pane layout is saved with the theme');
-    // The only browser storage the page writes is the tab's own list of running terminals to attach again after a
-    // reload (WorkspaceShell keepTabs, keyed by its address): 「终端 1」 above still runs with the Shell panel closed.
+    // The only browser storage the page writes is the tab's own list of running terminals to attach again after a reload
+    // (WorkspaceShell keepTabs, keyed by its address): 「终端 1」 above still runs with the Shell panel closed.
     const storage = await page.evaluate(() => ({
       local: Object.keys(localStorage),
       session: Object.fromEntries(Object.keys(sessionStorage).map(key => [key, JSON.parse(sessionStorage.getItem(key))])),
@@ -1302,7 +1277,7 @@ async function run() {
     assert.deepEqual(launches.map(frame => frame.args.slice(-2)), [['--session-id', claudeId], ['--resume', claudeId]]);
     console.log('PASS Claude resumes the original native transcript on the first send after restart');
 
-    // A user message's own actions (pi-web): 新会话 forks before it, 从此处编辑 continues the same session from before it.
+    // 新会话 forks before the message, 从此处编辑 continues the same session from before it.
     const userMessage = text => mainPane(page).getByRole('region', { name: '会话历史' }).locator('article[data-role="user"]')
       .filter({ has: page.getByText(text, { exact: true }) });
     for (const [exchange, anchor] of [[exchanges[0], 'browser-queue'], [exchanges[1], 'approve']]) {
@@ -1327,7 +1302,6 @@ async function run() {
       assert.deepEqual(await (await page.request.get(sourceUrl)).json(), before);
       console.log(`PASS ${exchange.harness} browser fork preserves the prefix, creates a new session, and preserves source history`);
 
-      // The fork's tab is open: edit its first prompt in place.
       await userMessage(exchange.prompt).hover();
       await userMessage(exchange.prompt).getByRole('button', { name: '从此处编辑', exact: true }).click();
       const input = page.locator('.shell-center').getByRole('textbox', { name: '消息', exact: true });
@@ -1348,8 +1322,7 @@ async function run() {
         // Claude keeps the conversation up to an entry before the prompt; a first prompt has none.
         assert.equal(edited.status(), 409);
         assert.equal((await edited.json()).accepted, false);
-        // The refused message stays where it went with the reason, 重试 and 改后重发; 改后重发 puts the
-        // draft and its staged edit back in the composer.
+        // The refused message stays where it went with the reason; 改后重发 puts the draft and its staged edit back in the composer.
         const refused = transcript.locator('article[data-pending]').filter({ hasText: rewritten });
         await check(refused.getByRole('alert').filter({ hasText: '新会话' })).toBeVisible();
         await check(input).toHaveValue('');
@@ -1362,7 +1335,7 @@ async function run() {
       }
     }
 
-    // A10: submit claims the item and opens its run at once; fix asks, then the butler pauses it.
+    // Submit claims the item and opens its run at once; fix asks, then the butler pauses it.
     const filed = dashboardItems(Date.now());
     const localItem = filed[0];
     hubs.items.push(...filed);
@@ -1413,7 +1386,7 @@ async function run() {
     const dashSettings = page.getByRole('dialog', { name: '设置', exact: true });
     const dashSettingsAt = dashSettings.getByRole('navigation', { name: '设置分类', exact: true }).locator('[aria-current="page"]');
     const dashSettingsTab = dashSettings.getByRole('tablist').locator('[aria-selected="true"]');
-    // Nothing on the page writes: no operation button, none named for a change, and none of the words a page may not say.
+    // No operation button, none named for a change, and none of the words a page may not say.
     const expectReadOnly = async () => {
       await check(dash.locator('.dash-loading')).toHaveCount(0);
       await check(dash.locator('.dash-op')).toHaveCount(0);
@@ -1422,7 +1395,7 @@ async function run() {
       for (const word of ['工作站', '客户端', '宿主机', 'Cell']) assert.ok(!text.includes(word), `the AIHub page says ${word}`);
     };
 
-    // 运行态势: the page opens on the first AIHub, and — its key being an AIHub admin's — on 运维视角.
+    // 运维视角 because the page's key is an AIHub admin's.
     await rail.getByRole('button', { name: 'AIHub', exact: true }).click();
     await check(dash.getByRole('combobox', { name: 'AIHub', exact: true })).toHaveValue('default');
     await check(dash.getByText('以 E2E 身份（管理员）')).toBeVisible();
@@ -1444,9 +1417,8 @@ async function run() {
     await check(byProject.getByRole('cell')).toHaveText(['27', '2', '1', '已绑定']);
     await expectReadOnly();
 
-    // 执行 at 运行中 (dev.31): every running work item at once — one read at the AIHub, no cursor —, the longest-running
-    // first and 25 a page here, each with what its host's live summary says: the other machine sends none (its version
-    // says so).
+    // Every running work item at once — one read at the AIHub, no cursor —, the longest-running first and 25 a page here. The
+    // other machine's version sends no live summary.
     await dashTab('执行').click();
     await check(dashStatus(/^运行中/)).toHaveText('运行中 27');
     await check(dashRows).toHaveCount(25);
@@ -1474,13 +1446,13 @@ async function run() {
     await dashStatus(/^搁置/).click();
     await check(dashRows.locator('.dash-ref')).toHaveText(['#311']);
     await check(dashRows.first().locator('td[data-label="机器"]')).toHaveText('—');
-    // The queue lists what can run, the longest wait first: the registered ticket #314 has no workflow. provenance-ok: #314 is this suite's fixture work item in its fake AIHub, not a work item reference.
+    // The longest wait first; the registered ticket #314 has no workflow. provenance-ok: #314 is this suite's fixture work item in its fake AIHub, not a work item reference.
     await dashStatus(/^就绪/).click();
     await check(dashStatus(/^就绪/)).toHaveText('就绪（可执行） 2');
     await check(dashRows.locator('.dash-ref')).toHaveText(['#313', '#312']);
     await expectReadOnly();
 
-    // 执行池: an admin's key reads every machine — this station (its heartbeat), the other one and the stale one.
+    // An admin's key reads every machine.
     await dashTab('执行池').click();
     const machines = dash.getByRole('table', { name: '机器', exact: true });
     const machineRow = id => machines.getByRole('row').filter({ has: page.getByRole('rowheader', { name: id, exact: true }) });
@@ -1488,7 +1460,7 @@ async function run() {
     await check(machineRow(staleMachine).locator('td[data-label="心跳"]')).toHaveText(/^失联 /);
     await check(machineRow(remoteMachine).locator('td[data-label="正在执行"]')).toHaveText('26 张 ›');
     await expectReadOnly();
-    // 「N 张 ›」 filters running jobs by machine. A paused ticket occupies no slot.
+    // A paused ticket occupies no slot.
     await check(machineRow(stationMachine).getByRole('button', { name: /张 ›$/ })).toHaveCount(0);
     await machineRow(remoteMachine).getByRole('button', { name: '26 张 ›', exact: true }).click();
     await check(dashTab('执行')).toHaveAttribute('aria-current', 'page');
@@ -1497,7 +1469,6 @@ async function run() {
     await dash.getByRole('button', { name: `清除「仅看：机器：${remoteMachine}」`, exact: true }).click();
     await check(pager.locator('span')).toHaveText('第 1–25 条，共 27 条');
 
-    // 项目: the project's members, where this host maps it and its latest work items; changes are 「去设置 ›」.
     await dashTab('项目').click();
     await dash.getByRole('navigation', { name: '项目列表', exact: true }).getByRole('button', { name: /^polyforge/ }).click();
     const projectDetail = dash.getByRole('region', { name: '项目详情', exact: true });
@@ -1517,8 +1488,8 @@ async function run() {
     await check(dashSettingsTab).toHaveText('项目');
     await dashSettings.getByRole('button', { name: '关闭设置', exact: true }).click();
 
-    // 只看我的 (the AIHub's mine=any): what the key's user filed, was assigned or runs on this station — the claimed work
-    // item and two of the other machine's running, #312 waiting in the queue. provenance-ok: #312 is this suite's fixture work item in its fake AIHub, not a work item reference.
+    // What the key's user filed, was assigned or runs on this station: the claimed work item, two of the other machine's
+    // running, and #312 waiting in the queue. provenance-ok: #312 is this suite's fixture work item in its fake AIHub, not a work item reference.
     await dashTab('运行态势').click();
     await lens.getByRole('button', { name: '只看我的', exact: true }).click();
     await check(lens.getByRole('button', { name: '只看我的', exact: true })).toHaveAccessibleDescription('我提的、指派给我的、在我的机器上跑的。');
@@ -1529,7 +1500,7 @@ async function run() {
     await lens.getByRole('button', { name: '运维视角', exact: true }).click();
     await check(metric('运行中')).toHaveText('27');
 
-    // A10: the owner's question lives in the mailbox, not the read-only dashboard.
+    // The owner's question lives in the mailbox, not the read-only dashboard.
     await dashTab('执行').click();
     await dashStatus(/^暂停/).click();
     await dashList.getByRole('row', { name: /#301/ }).getByRole('button').click();
@@ -1539,16 +1510,15 @@ async function run() {
     await check(dashDetail).toContainText('大盘端到端的工单。');
     await check(dashDetail.locator('.dash-empty')).toHaveText('此工单当前不在执行，没有可读的步骤。');
     await expectReadOnly();
-    // Up to here the page only read: every /api/dashboard* request was a GET, each route but a local job's progress (this
-    // station has no running steps) was asked, and the station asked the AIHub for nothing but reads (its
-    // engine's own heartbeat and session check aside).
+    // Up to here the page only read: each route but a local job's progress (this station has no running steps) was asked with a
+    // GET, and the station asked the AIHub for nothing but reads.
     page.off('request', noteDashRead);
     assert.deepEqual([...new Set(dashReads)].sort(), ['GET /api/dashboard', 'GET /api/dashboard/active', 'GET /api/dashboard/item',
       'GET /api/dashboard/machines', 'GET /api/dashboard/project']);
     assert.deepEqual(hubWrites(), []);
     console.log('PASS the AIHub page reads this station\'s AIHub: 运行态势, 执行 with the live view, 执行池, 项目, both lenses and 去设置, GET only');
 
-    // pf answer must reach the project mailbox, reattach the holder and resume the very same step session.
+    // The answer must reach the project mailbox, reattach the holder and resume the very same step session.
     const writesBefore = hubWrites().length;
     const answerMark = hubs.requests.length;
     const replied = await promisify(execFile)(process.execPath, ['--conditions=source', '--disable-warning=ExperimentalWarning',
@@ -1583,18 +1553,15 @@ async function run() {
     console.log('PASS the ticket butler of a submitted ticket starts its step, asks the owner, frees the slot and resumes fix on reply (A10)');
 
     await page.goto(`${origin}/app/`);
-    // The reload reopens this workstation's last panes and tabs.
     await check(page.getByRole('tab', { selected: true }).first()).toBeVisible();
 
-    // Every Cell reached only its own AIHub, with only its own key, and asked nothing the fixtures do not answer.
     assert.deepEqual([...hubs.keys].sort(), ['default Bearer fixture-key-default', 'memory-e2e Bearer fixture-key-memory',
       'messages-e2e Bearer fixture-key-messages']);
     assert.deepEqual(hubs.unexpected, []);
-    // Nothing asks an AIHub for run notes across work items: nobody concludes a note.
+    // Nobody concludes a run note, so nothing asks an AIHub for them across work items.
     assert.equal(hubs.requests.some(line => / GET \/api\/v1\/notes/.test(line)), false);
     console.log('PASS each Cell talks to its own AIHub with its own key');
 
-    // Signing out is 此主机's 「退出此浏览器」, asked first (the station menu lists workstations only).
     await page.getByRole('button', { name: '设置', exact: true }).first().click();
     const signOutSettings = page.getByRole('dialog', { name: '设置', exact: true });
     await pickSettings(page, '主机', '此主机');

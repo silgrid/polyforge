@@ -1,5 +1,3 @@
-// A remote host partition's proxy (main/host-proxy.ts): the mode saved for that host; isTailnetOrigin tells a
-// tailnet origin from a directly reachable one.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { HostPartitions, isTailnetOrigin } from '../src/main/host-proxy.ts';
@@ -24,13 +22,11 @@ test('the saved mode is applied before a partition\'s first request and again af
   await partitions.prepare(session, origin);
   await partitions.prepare(session, origin);
   assert.deepEqual(calls, ['verify:true', 'system']);
-  // 直连: the new mode, the open connections closed.
   config = 'direct';
   await partitions.changed(session, origin);
   assert.deepEqual(calls.slice(2), ['direct', 'close']);
   await partitions.prepare(session, origin);
   assert.equal(calls.length, 4);
-  // Back to the system proxy.
   config = 'system';
   await partitions.changed(session, origin);
   assert.deepEqual(calls.slice(4), ['system', 'close']);

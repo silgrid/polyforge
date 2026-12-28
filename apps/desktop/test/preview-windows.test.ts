@@ -1,6 +1,4 @@
 // carries: apps/desktop/src/main/preview-windows.ts
-// The Mac app's windows for the preview addresses a host page opens (main/preview-windows.ts): one for each host and
-// address, at the front and loaded anew when it is opened again; and links off the host, one a second to the browser.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createPreviewWindows, oncePerSecond } from '../src/main/preview-windows.ts';
@@ -9,7 +7,7 @@ const T = { timeout: 10_000 };
 const origin = 'http://127.0.0.1:30143';
 const preview = 'http://127.0.0.1:30144';
 
-/** A stand-in for a preview window: what was asked of it, and its page's address (none until it commits one). */
+/** What was asked of the window, and its page's address (none until it commits one). */
 function fakeWindow() {
   const calls: string[] = [];
   let closed = () => {};
@@ -45,7 +43,7 @@ test('an address opened again brings its window forward, loaded anew; another ad
     return first.calls;
   };
   assert.deepEqual(again(report), ['reload', 'show', 'focus']);
-  // Through the host's own origin, which sends it on: the same page.
+  // The host's own origin sends it on: the same page.
   assert.deepEqual(again(`${origin}/files/acme/report/`), ['reload', 'show', 'focus']);
   // The user went elsewhere in it: the address asked for comes back.
   for (const elsewhere of [`${report}b.html`, `${report}#c`]) {

@@ -7,7 +7,7 @@ import type { StepFlyoutProps } from '@polyforge/ui/execution';
 import { StepSettings } from '@polyforge/ui/workspace';
 import '../src/renderer/settings-view.css';
 
-// The step flyout beside a panel with a plain row of step buttons: a run sent back once, now in its second review.
+// A run sent back once, now in its second review.
 const today = new Date();
 const at = (hours: number, minutes: number) => new Date(today.getFullYear(), today.getMonth(), today.getDate(), hours, minutes).toISOString();
 const header = { steps: [{ id: 'build', run: 'session', budget: '180m' }, { id: 'review', run: 'session', budget: '60m' }, { id: 'sync', run: 'tool:sync', budget: '20m' },

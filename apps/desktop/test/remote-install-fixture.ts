@@ -1,7 +1,5 @@
-// The fake SSH host of the remote-install tests (main/remote-install.ts) against ssh2's own Server on 127.0.0.1. Each
-// exec runs the real script in /bin/sh (its own process group, as sshd starts it), with a stand-in for id, and the
-// server's /root/.ssh moved into a temporary directory. Imported by each remote-install-*.test.ts, which node runs in a
-// process of its own.
+// The fake SSH host of the remote-install tests: ssh2's own Server on 127.0.0.1. Each exec runs the real script in /bin/sh
+// (its own process group, as sshd starts it), with a stand-in for id and /root/.ssh moved into a temporary directory.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
@@ -36,21 +34,20 @@ function makeBin(dir: string) {
   return bin;
 }
 
-/** A result's failure code; undefined for a success. */
 export const code = (result: object) => (result as { code?: string }).code;
 export const hostKey = () => newEd25519Key('host');
 const children = new Set<ChildProcess>();
 
 type ServerOptions = {
   hostKeys?: string[];
-  /** Methods the server takes; default publickey and password. */
+  /** Default publickey and password. */
   methods?: string[];
   password?: string;
   /** false: the server ignores authorized_keys (sshd's StrictModes or AuthorizedKeysFile elsewhere). */
   acceptKeys?: boolean;
   env?: Record<string, string>;
   port?: number;
-  /** Answers an exec script without spawning it on the host; undefined runs the script as usual. */
+  /** Answers an exec script without running it; undefined runs the script as usual. */
   exec?: (script: string) => { stdout?: string; stderr?: string; code?: number } | undefined;
 };
 type Exec = { script: string; stdin: string[]; pgid?: number };
@@ -140,11 +137,10 @@ export async function sshServer(options: ServerOptions = {}) {
   return {
     dir, port, execs, authorized, blob,
     target: { host: '127.0.0.1', port, user: 'root' },
-    /** The SSH connections open now. */
     get open() { return connections.size; },
     /** Every login the server has accepted. */
     get logins() { return logins; },
-    /** Ends every SSH connection, as a network drop would. */
+    /** As a network drop would. */
     drop() { for (const connection of connections) connection.end(); },
     close() {
       for (const connection of connections) connection.end();
@@ -186,12 +182,10 @@ export async function session(core: RemoteInstaller, server: Server, owner = 1) 
   return (result as { session: string }).session;
 }
 
-/** `promise`'s value, or 'stuck' when it takes longer than `ms`. */
 export function within<T>(ms: number, promise: Promise<T>): Promise<T | 'stuck'> {
   return Promise.race([promise, new Promise<'stuck'>(resolve => setTimeout(resolve, ms, 'stuck').unref())]);
 }
 
-/** Waits until `ready()` holds, polling every 20 ms; false after `ms`. */
 export async function until(ready: () => boolean, ms = 5000): Promise<boolean> {
   for (const end = Date.now() + ms; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 20))) if (ready()) return true;
   return ready();

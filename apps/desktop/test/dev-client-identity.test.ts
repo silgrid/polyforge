@@ -23,7 +23,6 @@ test('the local dev client gets its own appId, productName and Electron userData
   assert.deepEqual(dev, { appId: 'dev.polyforge.client.dev', productName: 'Polyforge Dev' });
   assert.notEqual(dev.appId, rc.appId);
   assert.notEqual(dev.productName, rc.productName);
-  // Electron takes app.name and the default userData directory from the packaged top-level productName.
   const args = identityArgs(true);
   assert.ok(args.includes(`--config.appId=${DEV_APP_ID}`));
   assert.ok(args.includes(`--config.productName=${DEV_PRODUCT_NAME}`));

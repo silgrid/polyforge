@@ -1,6 +1,6 @@
 // carries: apps/desktop/src/main/index.ts
-// A host page's 安装/启动 of this Mac's host (CLIENT_WORKSTATIONS.localAction): the launcher takes the window and tells
-// the progress and the failure; the action runs once, only for the shown host page, and only install or start.
+// A host page's 安装/启动 of this Mac's host: the launcher takes the window, and the action runs once, only for the shown
+// host page.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';

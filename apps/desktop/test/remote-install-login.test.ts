@@ -1,5 +1,3 @@
-// The SSH login (main/remote-install.ts) against the fake host of remote-install-fixture.ts: host keys, password and
-// key logins, unreachable targets, and what a closed dialog leaves behind.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
@@ -61,7 +59,6 @@ test('a changed server key is refused with both fingerprints until the user conf
       hostKey: { algorithm: 'ssh-ed25519', fingerprint: fingerprint(second.blob) },
       knownHostKey: { algorithm: 'ssh-ed25519', fingerprint: fingerprint(first.blob) },
     });
-    // A trust without replace, or a replace for another key, changes nothing.
     assert.equal(code(await core.connect(1, { ...login, trust: fingerprint(second.blob) })), 'host-changed');
     assert.equal(code(await core.connect(1, { ...login, trust: fingerprint(first.blob), replace: true })), 'host-changed');
     assert.equal((await core.connect(1, { ...login, trust: fingerprint(second.blob), replace: true })).ok, true);
@@ -106,7 +103,6 @@ test('a password login adds the app key once (0700 / 0600), checks it, and is ne
     assert.deepEqual(execFileSync('stat', ['-c', '%a', join(server.authorized, '..'), server.authorized], { encoding: 'utf8' }).trim().split('\n'), ['700', '600']);
     // The password reached the server only as the login: no script carries it.
     assert.ok(server.execs.every(exec => !exec.script.includes('pa ss') && exec.stdin.length === 0));
-    // Now the key logs in by itself.
     assert.equal((await core.connect(1, { ...server.target, auth: { method: 'key' } })).ok, true);
   } finally { await server.close(); }
 });
@@ -142,7 +138,7 @@ test('nothing reaches the SSH port: unreachable; a bad target or auth is a form 
 });
 
 test('closing the dialog abandons its login: close(attempt) drops the connection at once, and no session is left', async () => {
-  // A server that takes the TCP connection, reads and never says a word: the login would wait for its ready timeout.
+  // The server takes the TCP connection and never says a word: the login would wait for its ready timeout.
   const sockets = new Set<Socket>();
   const silent = createServer(socket => {
     sockets.add(socket);
@@ -163,7 +159,6 @@ test('closing the dialog abandons its login: close(attempt) drops the connection
     assert.equal(code(await within(2000, login) as object), 'cancelled');
     assert.ok(Date.now() - began < 2000, `${Date.now() - began} ms`);
     assert.ok(await until(() => sockets.size === 0), 'the server still has the connection');
-    // A page that goes away abandons its logins too.
     const again = core.connect(1, { ...target, auth: { method: 'key' }, attempt: 'b'.repeat(32) });
     assert.ok(await until(() => sockets.size === 1));
     core.closeOwner(1);

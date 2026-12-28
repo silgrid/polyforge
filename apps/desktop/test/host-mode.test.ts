@@ -1,4 +1,3 @@
-// The Mac app's login item (main/host-mode.ts).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readLoginItem, writeLoginItem } from '../src/main/host-mode.ts';

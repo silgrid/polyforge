@@ -1,13 +1,10 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016,SC2034 # check() evals its single-quoted assertion later
-# Conformance tests for site/segfetch.sh against test-server.mjs (local HTTPS, self-signed).
-# Network namespace only:
-#   unshare -n sh -c 'ip link set lo up && exec "$@"' netns site/test/segfetch.test.sh
-# SEGFETCH_TEST_SHELLS (default "dash bash") picks the shells segfetch.sh runs under (bash runs as --posix); a path
-# to a wrapper works too, e.g. one that runs bash 3.2.57 (the macOS /bin/sh) in POSIX mode. With more than one shell,
-# each shell's cases run at once in a run of their own (its own server, files and request log; no case depends on
-# another shell's), and each run's output is printed whole, in the order given, when all have ended.
-# Exit 0 when every case passes.
+# Conformance tests for segfetch.sh against test-server.mjs (local HTTPS, self-signed). Network namespace only:
+#   unshare -n sh -c 'ip link set lo up && exec "$@"' netns apps/site/test/segfetch.test.sh
+# SEGFETCH_TEST_SHELLS (default "dash bash") picks the shells segfetch.sh runs under (bash runs as --posix); a path to a
+# wrapper works too, e.g. one that runs bash 3.2.57 (the macOS /bin/sh) in POSIX mode. Several shells run at once, each
+# with its own server, files and request log, and their outputs are printed whole, one after the other.
 set -u
 here=$(cd -- "$(dirname -- "$0")" && pwd -P)
 seg=$here/../segfetch.sh
@@ -47,7 +44,7 @@ size() { wc -c < "$1" | tr -d ' '; }
 S20=$(size "$work/srv/f20.bin") H20=$(sha "$work/srv/f20.bin")
 S30=$(size "$work/srv/f30.bin") H30=$(sha "$work/srv/f30.bin")
 S1=$(size "$work/srv/f1.bin") H1=$(sha "$work/srv/f1.bin")
-# $work/slow/wc waits 0.3 s first: on PATH it makes segfetch's file-size reads (sf_len) slow, as on a loaded host
+# On PATH this makes segfetch's file-size reads (sf_len) slow, as on a loaded host.
 mkdir "$work/slow"
 printf '#!/bin/sh\nsleep 0.3\nexec %s "$@"\n' "$(command -v wc)" > "$work/slow/wc" && chmod +x "$work/slow/wc"
 log=$work/requests.log
@@ -58,7 +55,7 @@ port=$(cat "$work/port")
 [ -n "$port" ] || { echo 'server did not start' >&2; exit 2; }
 O=https://127.0.0.1:$port
 
-# run SHELL [args...]: runs segfetch, sets rc, out (stdout), last (last stderr line). Fresh log per run.
+# run SHELL [args...]: runs segfetch on a fresh log; sets rc, out (stdout), last (last stderr line).
 run() {
   local sh=$1; shift
   : > "$log"
@@ -71,9 +68,9 @@ parts_bytes() { cat "$1".d/*/[0-9]* 2>/dev/null | wc -c; }
 # resumed_at K: number of range requests that start K bytes into a 10-way segment of f20.bin
 resumed_at() { grep -o '"range":"bytes=[0-9]*' "$log" | cut -d= -f2 | awk -v k="$1" -v seg=$((S20 / 10)) '$1 % seg == k' | wc -l; }
 curls_left() { pgrep -f "curl.*127.0.0.1:$port" > /dev/null; }
-# served: body bytes the server sent in this run, the probe's left out
+# served: the body bytes the server sent in this run, without the probe's
 served() { grep -v '"range":"bytes=0-0"' "$log" | grep -o '"bytes":[0-9]*' | cut -d: -f2 | awk '{ s += $1 } END { print s + 0 }'; }
-# xfer_ms: the transfer on the server's clock: ms from the first request but the probe arriving to the last one closing
+# xfer_ms: ms on the server's clock from the first request but the probe arriving to the last one closing
 xfer_ms() { node -e 'const r = require("fs").readFileSync(process.argv[1], "utf8").trim().split("\n").map(l => JSON.parse(l))
   .filter(x => x.range !== "bytes=0-0"); console.log(Math.max(...r.map(x => x.end)) - Math.min(...r.map(x => x.start)))' "$log"; }
 
@@ -197,9 +194,8 @@ for shname in "${shells[@]}"; do
   check 'C13 exit 0, stale directory gone' '[ $rc = 0 ] && [ ! -e "$d/o.bin.d" ]'
 
   echo '-- C14 10 connections are faster than 1 under a per-connection limit'
-  # The 3x is taken over the transfer on the server's clock (xfer_ms), the part parallel connections speed up. The fixed
-  # costs around it (process starts, 1 s polls, joining and hashing) grow on a loaded host; end to end, 10 connections
-  # only have to be faster.
+  # The 3x is taken on the server's clock (xfer_ms): the fixed costs around the transfer (process starts, 1 s polls,
+  # joining, hashing) grow on a loaded host, so end to end 10 connections only have to be faster.
   t0=$(date +%s%N); run "$sh" "$S20" "$H20" "$d/p10.bin" "$O/rate=2000000/f20.bin"; t10=$(( ($(date +%s%N) - t0) / 1000000 ))
   rc10=$rc x10=$(xfer_ms)
   t0=$(date +%s%N); run "$sh" -n 1 "$S20" "$H20" "$d/p1.bin" "$O/rate=2000000/f20.bin"; t1=$(( ($(date +%s%N) - t0) / 1000000 ))

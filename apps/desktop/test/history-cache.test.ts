@@ -13,7 +13,6 @@ test('the page remembers the last eight sessions it showed, the one shown longes
   keepHistory('k:s8', history('s8'));
   assert.equal(cachedHistory('k:s1'), undefined);
   for (const n of [0, 2, 3, 4, 5, 6, 7, 8]) assert.equal(cachedHistory(`k:s${n}`)?.entryIds[0], `s${n}`);
-  // A newer history of a session replaces its older one.
   keepHistory('k:s8', history('s8b'));
   assert.equal(cachedHistory('k:s8')?.entryIds[0], 's8b');
   assert.equal(cachedHistory('other:s8'), undefined);

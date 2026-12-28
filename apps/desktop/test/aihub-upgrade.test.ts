@@ -1,8 +1,5 @@
 // carries: apps/desktop/src/main/aihub-upgrade.ts
-// The shared AIHub's 「升级…」 job of the Mac main process: its connection is a fake whose run() executes
-// the real remote scripts in sh against a temp work directory (fixtures/aihub-server.ts: fake curl and docker, a fake
-// deploy.sh in the package). Drill first, then the upgrade of that drill; the job follows the detached run's log
-// through dropped connections and an app restart, and maps deploy.sh's exit codes to its outcome.
+// The connection is a fake whose run() executes the real remote scripts in sh (fixtures/aihub-server.ts).
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
@@ -23,7 +20,6 @@ const machine = execFileSync('uname', ['-m'], { encoding: 'utf8' }).trim();
 
 type Server = ReturnType<typeof server>;
 
-/** One running container with entrypoint /aihub, named aihub, printing v0.3.0-dev.31 (`count` of them). */
 function aihubDocker(s: Server, count = 1) {
   const ids = Array.from({ length: count }, (_, n) => `c${n}`).join(' ');
   s.write('docker', '#!/bin/sh\nwhile [ "$1" = --host ]; do shift 2; done\nlast=; for a; do last=$a; done\ncase "$1 $*" in\n' +
@@ -34,15 +30,11 @@ function aihubDocker(s: Server, count = 1) {
     '  *) exit 1 ;;\nesac\n');
 }
 
-/** A drill's deploy.sh: its plan names one old backup to delete. */
 const planned = (version: string, exit = 0, tail = '') => '#!/bin/sh\necho "args: $*"\necho "== step 0: preflight =="\n' +
   `printf "@plan\\tfrom\\tv0.3.0-dev.31\\n@plan\\tto\\tv${version}\\n@plan\\tprune\\t${prune}\\n"\n` +
   `echo "== step 7: verify =="\n${tail}${exit === 0 ? `echo "deployed=v${version} previous=v0.3.0-dev.31"\n` : ''}exit ${exit}\n`;
 
-/**
- * The upgrader against server `s`: logins hand out a connection running scripts in sh. `drop(n)`: the n-th run is
- * lost (the connection dropped); `refuse()`: logins fail while it says so.
- */
+/** `drop(n)`: the n-th run is lost with its connection; `refuse()`: logins fail while it says so. */
 function upgrader(s: Server, source: AihubSource | null, options: { drop?: (n: number, script: string) => boolean; refuse?: () => boolean } = {}) {
   const events: (AihubUpgradeJob | null)[] = [];
   const logins: SshTarget[] = [];
@@ -72,7 +64,6 @@ function upgrader(s: Server, source: AihubSource | null, options: { drop?: (n: n
     work: s.work,
   };
   const core = new AihubUpgrader(deps);
-  /** The job's outcome, within 15 s. */
   const outcome = async () => {
     for (let n = 0; n < 500; n++) {
       const job = core.job(hub);
@@ -117,10 +108,7 @@ test('「检查」 reads the server and the channel for its arch, and starts not
   assert.deepEqual(await core.check(hub), { ok: false, code: 'remote-failed', message: '服务器上没有 Docker。' });
 });
 
-/**
- * Takes docker off the server's PATH (the server has none): the fake goes, and a directory of this host's holding a real
- * one (a CI runner's /usr/bin) gives way to a copy of it without docker.
- */
+/** Takes docker off the server's PATH: a directory of this host's that holds a real one (a CI runner's /usr/bin) gives way to a copy without it. */
 function rmDocker(s: Server) {
   execFileSync('rm', ['-f', `${s.bin}/docker`]);
   s.env.PATH = s.env.PATH.split(':').map(dir => existsSync(join(dir, 'docker')) ? withoutDocker(s, dir) : dir).join(':');
@@ -144,7 +132,6 @@ test('a drill first, then only the upgrade of that drill: its version and the ol
   const source = publish(s, '0.3.0-rc.1', 0, planned('0.3.0-rc.1'));
   const { core, events, outcome } = upgrader(s, source);
 
-  // No drill yet: refused before anything runs.
   assert.deepEqual(await core.start(hub, { kind: 'upgrade', version: '0.3.0-rc.1', confirmPrune: [prune] }),
     { ok: false, code: 'invalid', message: '请先完成这个版本的演习。' });
   assert.equal(core.job(hub), null);
@@ -163,7 +150,6 @@ test('a drill first, then only the upgrade of that drill: its version and the ol
   assert.deepEqual([...new Set(phases)].slice(0, 2), ['connect', 'download'], phases.join());
   assert.equal(phases.at(-1), 'verify');
 
-  // The drill named a backup to delete: the upgrade must confirm exactly it, and the drill's version.
   assert.equal((await core.start(hub, { kind: 'upgrade', version: '0.3.0-rc.1' }) as SshFailure).message, '要删除的旧备份与演习计划不一致，请重新演习。');
   assert.equal((await core.start(hub, { kind: 'upgrade', version: '0.3.0-beta.2', confirmPrune: [prune] }) as SshFailure).message, '请先完成这个版本的演习。');
   assert.equal((await core.start(hub, { kind: 'upgrade', version: '0.3.0-rc.1', container: 'aihub', confirmPrune: [prune] }) as SshFailure).message,
@@ -181,7 +167,6 @@ test('a drill first, then only the upgrade of that drill: its version and the ol
     upgraded.lines.join('\n'));
   assert.ok(upgraded.finished! >= upgraded.started);
 
-  // An upgrade uses up its drill.
   assert.equal((await core.start(hub, { kind: 'upgrade', version: '0.3.0-rc.1', confirmPrune: [prune] }) as SshFailure).message, '请先完成这个版本的演习。');
   assert.equal(core.dismiss(hub), true);
   assert.equal(core.job(hub), null);
@@ -212,7 +197,7 @@ test('refusals before the run: several containers without a pick, another channe
   for (let n = 0; n < 300 && !core.job(hub)?.lines.length; n++) await new Promise(resolve => setTimeout(resolve, 30));
   assert.ok(core.job(hub)?.lines.includes('container: aihub-c1'), JSON.stringify(core.job(hub)));
 
-  // Another app (or this one after a restart) finds the run going: a new run is refused, following it is not.
+  // Another app, or this one after a restart, finds the run going: a new run is refused, following it is not.
   const other = upgrader(s, source);
   await other.core.start(hub, { kind: 'drill', version: '0.3.0-rc.1', container: 'aihub' });
   assert.deepEqual((await other.outcome()).result, { ok: false, code: 'busy', message: '服务器上已有一次演习或升级在进行，请等它结束。' });
@@ -240,7 +225,6 @@ test('the job follows the run through dropped connections; a login refused for l
   let follows = 0;
   let refusing = 0;
   const dropping = upgrader(s, source, {
-    // The second and third reads of the log lose the connection; the next two logins fail.
     drop: (_n, script) => script.includes('say total') && [2, 3].includes(++follows) && (refusing = 2) > 0,
     refuse: () => refusing-- > 0,
   });
@@ -286,7 +270,6 @@ test('deploy.sh\'s outcome: 10 rolled back, 11 unknown, 3 locked, 1 refused with
     assert.equal(result.code, code, `exit ${exit}`);
     assert.match(result.message, message);
     assert.match(result.detail ?? '', /deploy: /, 'the log\'s last lines are the detail');
-    // A failed drill is no drill: the upgrade stays refused.
     core.dismiss(hub);
     assert.equal((await core.start(hub, { kind: 'upgrade', version: '0.3.0-rc.1', confirmPrune: [prune] }) as SshFailure).message, '请先完成这个版本的演习。');
   }

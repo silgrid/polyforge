@@ -15,9 +15,9 @@ import '../src/renderer/style.css';
 import '../src/renderer/app-shell.css';
 import '@polyforge/ui/kit/components';
 
-// The page's transport, as App has it: every terminal is a channel of its one event stream.
+// As App has it: every terminal is a channel of the page's one event stream.
 const transport = workstationTransport(() => new PageTransport(location.origin, 'browser'));
-/** As App passes it (once for the page's life): a new lazy view each render would remount the panel's runs. */
+/** Once for the page's life, as App passes it: a new lazy view each render would remount the panel's runs. */
 const shellLazy = { view: lazyView, copy: loadCopy };
 
 function Fixture() {
@@ -26,9 +26,9 @@ function Fixture() {
   const [open, setOpen] = useState(true);
   const [key, setKey] = useState<string>();
   const [settings, setSettings] = useState(false);
-  // As App has them: the page's preferences live in the host's client state, read once signed in.
+  // The page's preferences live in the host's client state, read once signed in.
   const [state, store] = useClientState();
-  // As App shows it: 设置 › 外观's theme on the page, which 跟随界面 follows.
+  // 设置 › 外观's theme on the page, which 跟随界面 follows.
   const theme = useDocumentTheme(state.theme);
   return <div className="workstation-app" style={{ height: '100vh' }}>
     <nav>
