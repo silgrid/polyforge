@@ -15,7 +15,5 @@ export const EnvContainerEngine = 'PF_CONTAINER_ENGINE';
 
 export const EnvCell = 'PF_CELL';
 export const EnvCellServer = 'PF_CELL_SERVER';
-export const EnvDeployEnv = 'PF_DEPLOY_ENV';
-export const EnvCellTargets = 'PF_CELL_TARGETS';
 
 export { EnvStepAccess } from '../../access/index.ts';

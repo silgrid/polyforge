@@ -379,7 +379,7 @@ whole gate with `pf ops exclusive -- bash tools/gate/run.sh`.
   run on pull requests. `.github/workflows/pf-ticket-ref.yml` runs one
   job, `ticket-ref`, on every pull request's opening, title edit, push and
   reopening (the section below). Neither releases anything:
-  `.polyforge/release.sh` is the only release entry.
+  `tools/release/dev-release.sh` is the only release entry.
 - **The default branch's rules.** `main` cannot be deleted or force-pushed,
   takes changes through pull requests only, merges them as merge commits
   (squash and rebase are off), and requires the `ticket-ref` check; the

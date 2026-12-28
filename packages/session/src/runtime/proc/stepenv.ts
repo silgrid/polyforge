@@ -6,7 +6,7 @@ import { PfError, lookPath } from '@polyforge/kernel';
 import { EnvScratchDir, EnvScratchRawDir } from '@polyforge/workspace';
 
 import {
-  EnvCapsule, EnvCell, EnvCellServer, EnvCellTargets, EnvCommitTrailer, EnvContainerEngine, EnvDeployEnv, EnvLaneDir,
+  EnvCapsule, EnvCell, EnvCellServer, EnvCommitTrailer, EnvContainerEngine, EnvLaneDir,
   EnvPython, EnvRound, EnvSharedDir, EnvSpawn, EnvStep, EnvStepAccess, EnvToolWindow,
 } from '../spawn/step-env-names.ts';
 import { EnvStepToken, EnvTaskToken } from '@polyforge/identity';
@@ -17,7 +17,7 @@ import { daemonEnvAllowed, envNameRe } from './env.ts';
 export const STEP_ENV_PF_NAMES: readonly string[] = Object.freeze([
   'PF_WI_ID', 'PF_DAEMON_ID', 'PF_DAEMON_SOCKET', EnvRound, EnvStep, EnvSpawn, EnvToolWindow,
   EnvCapsule, EnvLaneDir, EnvSharedDir, EnvPython,
-  EnvCell, EnvCellServer, EnvDeployEnv, EnvCellTargets, EnvContainerEngine,
+  EnvCell, EnvCellServer, EnvContainerEngine,
   'PF_TASK_ID', EnvScratchDir, EnvScratchRawDir,
   EnvStepToken, EnvTaskToken, EnvStepAccess, EnvCommitTrailer, 'POLYFORGE_CONFIG_DIR', 'PF_STATION_WORKSPACES',
   'PF_STEP_WORKSPACE_RULES',
@@ -69,31 +69,20 @@ export function agyStepEnv(input: StepEnvInput): Record<string, string> {
   return stepEnv({ ...input, additions: { ...input.additions, ...agyManagedEnv } });
 }
 
-export interface HubTarget {
-  profile: string;
-  server: string;
-  deployEnv: string;
-}
-
 export interface StepEnv {
   commandPath: string;
   pfDir: string;
   python: string;
   hub: string;
   hubServer: string;
-  deployEnv: string;
-  hubTargets: readonly HubTarget[] | null;
   containerEngine: string;
 }
 
 export function stepEnvVars(e: StepEnv): Record<string, string> {
-  const lines = (e.hubTargets ?? []).map((t) => `${t.profile}\t${t.server}\t${t.deployEnv}`);
   const vars: Record<string, string> = {
     [EnvPython]: e.python,
     [EnvCell]: e.hub,
     [EnvCellServer]: e.hubServer,
-    [EnvDeployEnv]: e.deployEnv,
-    [EnvCellTargets]: lines.join('\n'),
   };
   if (e.containerEngine !== '') vars[EnvContainerEngine] = e.containerEngine;
   return vars;

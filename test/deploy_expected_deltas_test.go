@@ -35,8 +35,7 @@ func newDeltaWorld(t *testing.T, deltas string) *deployWorld {
 	}
 	d.git("add", "-A")
 	d.git("commit", "-q", "-m", "sql")
-	d.release("v2.2.1", true, digOld, digOld)
-	d.release("v2.3.0", true, digNew, digNew)
+	d.release("v2.2.1", "v2.3.0")
 	if err := os.RemoveAll(filepath.Join(d.repo, "deploy", "sql")); err != nil {
 		t.Fatal(err)
 	}

@@ -42,8 +42,6 @@ class HostApi(
         class NeedsHostKey : Failure("只有用主机密钥登录的会话才能生成配对码。")
         class Server(status: Int, hostSays: String) : Failure(hostSays.ifBlank { "主机出错（HTTP $status）。" })
         class Invalid(what: String) : Failure("主机的应答无法识别（$what）。")
-        class LoggedOut : Failure("主机登录已失效。")
-        class NoAlerts : Failure("主机版本过旧，不支持告警通知。")
     }
 
     sealed class Result<out T> {
@@ -108,17 +106,6 @@ class HostApi(
         val sc = r.setCookie ?: return null
         if (sc.substringBefore(';').substringAfter('=').isBlank()) return null
         return Session(sc, r.body?.optLong("expiresAt") ?: 0)
-    }
-
-    fun alerts(cookie: String): Result<List<AlertWatch.Cell>> = guard {
-        val r = call("GET", "/api/alerts", cookie = cookie)
-        when {
-            r.status == 401 -> Result.Err(Failure.LoggedOut())
-            r.status == 404 -> Result.Err(Failure.NoAlerts())
-            else -> common(r)?.let { Result.Err(it) }
-                ?: if (r.status != 200) Result.Err(Failure.Server(r.status, hostSays(r)))
-                else AlertWatch.parse(r.body!!)?.let { Result.Ok(it) } ?: Result.Err(Failure.Invalid("alerts"))
-        }
     }
 
     fun probe(): Result<Probe> = guard {

@@ -17,7 +17,9 @@
 #           reads the private key. --version is the live index's (optional). Nothing changed: stops after stage.
 #   dev-publish  the changed series of the dev-build files in --from, to channel dev; no build, preflight or gates. The version
 #           is read from the files and must be newer than the channel's. Refuses when no series differs from the live channel
-#           (--resume skips that). Publishing the AIHub series creates the annotated tag v<VERSION> here; it is never pushed.
+#           (--resume skips that).
+#   A host, full or dev-publish run that publishes the AIHub series creates the annotated tag v<VERSION> in this clone (never
+#   on channel test); it is never pushed.
 #   --from DIR          the six files with their .sha256 and .content-digest sidecars and the Android source snapshot; AIHub
 #                       files are optional, but all five or none
 #   --channel CH        the distribution channel to publish (release, rc or dev; no default)

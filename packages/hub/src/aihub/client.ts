@@ -813,10 +813,6 @@ export class AihubClient {
     return this.#call('POST', '/api/v1/messages/ack', new GoTypedBody(api.AckMessage, { conversation_id: convID, seq: seq as number }));
   }
 
-  alertsRaw(all: boolean): Promise<Buffer | null> {
-    return this.#raw('GET', '/api/v1/alerts' + (all ? '?state=all' : ''));
-  }
-
   addNote(id: string, req: api.RunNoteAdd): Promise<api.RunNote> {
     return this.#signedTyped(api.RunNote, 'POST', '/api/v1/work-items/' + wi(id) + '/notes', new GoTypedBody(api.RunNoteAdd, req));
   }

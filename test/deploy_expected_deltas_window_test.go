@@ -69,7 +69,7 @@ func TestDeployDeclaredTableStaysGuardedAfterTheSwap(t *testing.T) {
 func newMultiDeltaWorld(t *testing.T) *deployWorld {
 	t.Helper()
 	d := newDeployWorld(t, "v2.2.1")
-	for i, v := range []string{"v2.3.0", "v2.4.0"} {
+	for i, v := range []string{"v2.3.0", "v2.3.1"} {
 		n := i + 1
 		dir := filepath.Join(d.repo, "deploy", "sql", v)
 		wf(t, filepath.Join(dir, "upgrade.sql"), fmt.Sprintf(
@@ -82,9 +82,7 @@ func newMultiDeltaWorld(t *testing.T) *deployWorld {
 	}
 	d.git("add", "-A")
 	d.git("commit", "-q", "-m", "multi-sql")
-	d.release("v2.2.1", true, digOld, digOld)
-	d.release("v2.3.0", true, digNew, digNew)
-	d.release("v2.4.0", true, digNew, digNew)
+	d.release("v2.2.1", "v2.3.0", "v2.3.1")
 	if err := os.RemoveAll(filepath.Join(d.repo, "deploy", "sql")); err != nil {
 		t.Fatal(err)
 	}
@@ -94,13 +92,13 @@ func newMultiDeltaWorld(t *testing.T) *deployWorld {
 func TestDeploySumsDeclarationsOfEveryAppliedVersion(t *testing.T) {
 	d := newMultiDeltaWorld(t)
 	seedUsers(t, d, 2, 3)
-	out, err := d.run("", "v2.4.0", "--confirm", "v2.4.0")
+	out, err := d.run("", "v2.3.1", "--confirm", "v2.3.1")
 	if err != nil {
 		t.Fatalf("two summing declarations were not accepted: %v\n%s", err, out)
 	}
 	for _, want := range []string{
 		"table users: declared delta -2 matched",
-		"deployed=v2.4.0 previous=v2.2.1",
+		"deployed=v2.3.1 previous=v2.2.1",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q\n%s", want, out)
@@ -109,7 +107,7 @@ func TestDeploySumsDeclarationsOfEveryAppliedVersion(t *testing.T) {
 	if m, h := usersShapes(t, d.dbPath()); m != 0 || h != 3 {
 		t.Errorf("users after the deploy: machines=%d humans=%d, want 0/3\n%s", m, h, out)
 	}
-	if n := sqlRuns(d, "v2.3.0-rollback.sql") + sqlRuns(d, "v2.4.0-rollback.sql"); n != 0 {
+	if n := sqlRuns(d, "v2.3.0-rollback.sql") + sqlRuns(d, "v2.3.1-rollback.sql"); n != 0 {
 		t.Errorf("rollback SQL ran on the summed-delta path (%d)\n%s", n, d.logOf("log-ssh"))
 	}
 }
