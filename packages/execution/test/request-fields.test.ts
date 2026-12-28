@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { GoRawJSON, PfError } from '@polyforge/kernel';
 import { requestText, stepArgs, type ArgSpec } from '../src/request.ts';
+import { checkOp, type Op } from '../src/step/ops.ts';
 
 test('step args reject an unknown key, a wrong shape', () => {
   const recall = (spec: ArgSpec, text: string) => stepArgs(new GoRawJSON(text), spec);
@@ -39,6 +40,9 @@ test('step args decode a batch of ops: nested unknown keys refused, each op valu
   assert.throws(() => batch('{"ops":"x"}'), /"ops" must be a list/);
   const ops = batch('{"ops":[{"verb":"file","key":"K"},{"verb":"attrs","if":{"a":{"b":1}},"value":{"z":[null,{"y":"<"}]}}]}').ops;
   assert.deepEqual(JSON.parse(JSON.stringify(ops)), [{ verb: 'file', key: 'K' }, { verb: 'attrs', if: { a: { b: 1 } }, value: { z: [null, { y: '<' }] } }]);
+  const [removal] = batch('{"ops":[{"verb":"attrs","target":"wi_1","name":"note","value":null}]}').ops as Op[];
+  assert.equal(removal!.value!.text, 'null', 'a null value removes the attrs key');
+  assert.equal(checkOp(removal!), null);
 });
 
 test('analysis input ignores extra keys but names malformed fields', () => {
