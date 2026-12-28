@@ -83,9 +83,7 @@ func (s *Server) takeSlackReply(ctx context.Context, client *slack.Client, who c
 	if err != nil {
 		return true, unsentWhy(who.UserID, err)
 	}
-	if told > 0 {
-		_ = s.Messages.Acknowledge(who.UserID, api.AckMessage{ConversationID: conv, Seq: told})
-	}
+	_ = s.Messages.Acknowledge(who.UserID, api.AckMessage{ConversationID: conv, Seq: told})
 	return true, ""
 }
 

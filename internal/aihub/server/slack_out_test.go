@@ -113,6 +113,12 @@ func TestSlackMessageOutWait(t *testing.T) {
 	e.call(t, 200, "POST", "/api/v1/messages/ack", chen.key, api.AckMessage{ConversationID: read.ConversationID, Seq: read.Seq}, nil)
 	tell(read, time.Hour)
 	e.toldMessage(t, chen, 1)
+	oldest := e.sendMessage(t, lin, api.SendMessage{To: chen.id, Text: "先说的"})
+	e.sendMessage(t, lin, api.SendMessage{To: chen.id, Text: "刚说的"})
+	tell(oldest, 30*time.Second)
+	if _, shown := e.toldMessage(t, chen, 2); shown != "*林* 给你发了 2 条消息：\n>先说的\n>刚说的\n" {
+		t.Fatalf("30 seconds after the oldest Slack shows %q", shown)
+	}
 }
 
 func TestSlackMessageOutMerge(t *testing.T) {
