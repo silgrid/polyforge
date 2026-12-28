@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { errorText, type Harness, type LaneClient, type LaneRead, type Session } from '@polyforge/contract';
 import { WorkflowCopyEditor } from '../index.ts';
-import { SidebarResize } from '@polyforge/ui/kit/components';
+import { BackIcon, Button, SidebarResize } from '@polyforge/ui/kit/components';
 
 export type WorkflowEditorPlace = { copyId: string; title?: string; harness: Harness };
 export type WorkflowSessionRequest = { id: string; harness: Harness };
@@ -61,7 +61,7 @@ export function WorkflowEditor({ copyId, title, harness, registerUnsaved, ensure
   const sessionWidth = clampWidth(room * sessionShare);
   return <section className="wf-editor" aria-label="工作流编辑页">
     <header className="wf-editor-head">
-      {onBack && <button type="button" className="wf-back" onClick={onBack}>‹ 工作流</button>}
+      {onBack && <Button kind="plain" className="wf-back" icon={<BackIcon />} onClick={onBack}>返回列表</Button>}
       <h1>{title || '编辑工作流'}</h1>
       <span className="pf-tag">{copyId}</span>
     </header>

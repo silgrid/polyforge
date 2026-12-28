@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { errorText, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneRead } from '@polyforge/contract';
 import { connectionLost, failedText, usePhone, useReadAgain } from '@polyforge/ui/kit/browser';
-import { Button, Dialog, EmptyState, ErrorDetail, Field, useScope, type ScopeActions, type ScopeWorkspaces } from '@polyforge/ui/kit/components';
+import { Button, Dialog, EmptyState, ErrorDetail, Field, ListSearch, useScope, type ScopeActions, type ScopeWorkspaces } from '@polyforge/ui/kit/components';
 import { isBuiltin, pendingSave } from '../index.ts';
 import { improvementPrompt, type Suggestion } from './lane-analysis-client.ts';
 import { LaneAnalysisDialog } from './workflow-analysis.tsx';
@@ -9,6 +9,8 @@ import { WorkflowDetail, entryVersion, type DetailState } from './workflow-detai
 import { WorkflowEditor, type EnsureWorkflowSession, type RegisterUnsaved, type RenderWorkflowSession, type WorkflowEditorPlace } from './workflow-editor.tsx';
 import './workflow-view.css';
 
+const searchIcon = <svg className="shell-icon" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3"
+  strokeLinecap="round"><path d="M11 11l3 3M12 7.4a4.6 4.6 0 1 1-9.2 0 4.6 4.6 0 0 1 9.2 0Z" /></svg>;
 const copyKindText: Record<LaneCopySummary['kind'], string> = { new: '新建', edit: '编辑副本', clone: '克隆' };
 
 function useNarrow(limit = 900) {
@@ -271,8 +273,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
             </header>
             <div className={`wf-layout${selectedName ? ' has-selection' : ''}`}>
               <nav className="wf-list" aria-label="工作流列表">
-                <input type="search" aria-label="搜索工作流" placeholder="搜索工作流" value={query}
-                  onChange={event => setQuery(event.target.value)}/>
+                <div className="list-toolbar"><ListSearch label="搜索工作流" value={query} onChange={setQuery} icon={searchIcon} /></div>
                 {list.error && <div className="wf-list-error" role="alert">
                   <ErrorDetail>{list.error}</ErrorDetail>
                   <Button size="small" onClick={reload}>重试</Button>

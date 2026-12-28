@@ -82,7 +82,7 @@
   .memory-text { margin-top: 6px; }
 }
 
-.memory-detail-back { display: none; }
+.memory-detail .memory-detail-back { display: none; }
 @media (max-width: 720px) {
   :root[data-shell] .memory-detail-back { display: inline-flex; }
   :root[data-shell] .memory-columns:has(> .memory-detail[data-picked]) > :is(.memory-filters, .memory-list),
@@ -90,5 +90,6 @@
   :root[data-shell] .memory-columns:not(:has(> .memory-detail[data-picked])) .memory-row[aria-current]:not(:hover) {
     background: transparent; }
 }
-.memory-detail .memory-detail-back { gap: 4px; min-height: 40px; margin: -8px 0 4px -6px; padding-inline: 6px; color: var(--blue); font-size: calc(13px * var(--pf-ui-scale, 1)); }
-.memory-detail-back .shell-icon { width: 14px; height: 14px; }
+.memory-detail .memory-detail-back { min-height: 40px; margin: -8px 0 4px -6px; color: var(--blue); font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.memory-detail .memory-detail-back.shell-icon-button { float: inline-start; width: 40px; margin: -8px 4px -8px -8px; color: var(--muted); }
+.memory-detail-back .shell-icon { width: 16px; height: 16px; }

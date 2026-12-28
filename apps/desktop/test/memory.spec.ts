@@ -110,6 +110,13 @@ test('authenticated memory columns, labels, search and pagination leave split dr
   await expect(memoryList(page).getByRole('button', { name: /首期路线图/ }).locator('small')).toHaveText('事实 · 昨天');
   await memoryList(page).getByRole('button', { name: /连接名称和标识分开/ }).click();
   await expect(memoryDetail(page).getByText(rows[1].text)).toBeVisible();
+  const toList = memoryDetail(page).getByRole('button', { name: '返回列表', exact: true });
+  await page.evaluate(() => { document.documentElement.dataset.shell = 'macos'; });
+  for (const [width, visible] of [[721, false], [720, true], [1440, false]] as const) {
+    await page.setViewportSize({ width, height: 980 });
+    await expect(toList, `at ${width}`).toBeVisible({ visible });
+  }
+  await page.evaluate(() => { delete document.documentElement.dataset.shell; });
   await expect(memoryDetail(page).getByTitle('rule.ui', { exact: true })).toHaveText('规则');
   const [list, detail] = await Promise.all([memoryList(page).boundingBox(), memoryDetail(page).boundingBox()]);
   expect(list!.x + list!.width).toBeLessThan(detail!.x);
