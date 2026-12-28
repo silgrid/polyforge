@@ -1,0 +1,7 @@
+#!/bin/sh
+# macOS open <app>: starts it apart from the caller. Written down: whether the app that asked had ended by then.
+old=$(cat /run/rig/app.pid)
+if [ -e "/proc/$old/exe" ]; then was=running; else was=ended; fi
+nohup "$1/Contents/MacOS/polyforge-client" --no-sandbox --disable-gpu --password-store=basic >> /run/rig/out/client.log 2>&1 &
+echo $! > /run/rig/app.pid
+echo "$was $1" >> /run/rig/open.log
