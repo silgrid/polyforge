@@ -255,6 +255,27 @@ test.describe('in the page, a phone browser', () => {
     await fitsWidth(page);
   });
 
+  test('Harness › Pi on a phone: MCP only says to set it up on a computer, and asks nothing @phone-390-only', async ({ page }) => {
+    test.setTimeout(90_000);
+    const calls: string[] = [];
+    await page.route('**/api/settings/harness-mcp/*', route => {
+      calls.push(route.request().method());
+      return route.fulfill({ json: { servers: [{ name: 'docs', address: 'docs.example.test' }] } });
+    });
+    await signInWith(page);
+    await open(page);
+    await go(page, 'Harness');
+    await settings(page).getByRole('navigation', { name: 'Harness 列表' }).getByRole('button', { name: 'Pi', exact: true }).click();
+    await level(page, 'Pi', '设置 › Harness', '返回 Harness');
+    const mcp = settings(page).getByRole('region', { name: 'MCP', exact: true });
+    await mcp.scrollIntoViewIfNeeded();
+    await expect(mcp).toContainText('MCP 请在电脑上设置。');
+    await expect(mcp.getByRole('button')).toHaveCount(0);
+    expect(calls).toEqual([]);
+    await fitsWidth(page);
+    await page.screenshot({ path: test.info().outputPath('mcp-phone.png') });
+  });
+
   test('Harness › Claude Code on a phone: AGENTS.md only says to edit it on a computer, and reads nothing @phone-390-only', async ({ page }) => {
     test.setTimeout(90_000);
     const reads: string[] = [];

@@ -25,6 +25,7 @@ import { invalidateSessionOptions } from '../../models/useSessionOptions.ts';
 import { usePhone } from '../../kit/mobile-shell.ts';
 import { HarnessEnv } from './HarnessEnv.tsx';
 import { HarnessInstructions } from './HarnessInstructions.tsx';
+import { HarnessMcp } from './HarnessMcp.tsx';
 import { HarnessSubagents } from './SettingsSubagents.tsx';
 
 export const harnesses: readonly Harness[] = candidateHarnesses;
@@ -162,7 +163,8 @@ function InstallFailure({ reason, detail, alert }: { reason?: string; detail?: s
 const harnessTabs = [
   { id: 'setup', label: '安装与登录', sections: ['install', 'auth'] }, { id: 'models', label: '模型', sections: ['models'] },
   { id: 'defaults', label: '默认值', sections: ['defaults'] }, { id: 'subagents', label: '子代理', sections: ['subagents', 'types'] },
-  { id: 'env', label: '环境变量', sections: ['env'] }, { id: 'instructions', label: 'AGENTS.md', sections: ['instructions'] },
+  { id: 'env', label: '环境变量', sections: ['env'] }, { id: 'mcp', label: 'MCP', sections: ['mcp'] },
+  { id: 'instructions', label: 'AGENTS.md', sections: ['instructions'] },
 ] as const satisfies readonly PageTab<string>[];
 type HarnessTab = typeof harnessTabs[number]['id'];
 
@@ -176,7 +178,7 @@ export function SettingsModels({ props, active, harness: initial, place, account
 }) {
   const [harness, setHarness] = useState<Harness>(initial ?? 'pi');
   const subagents = harnessFacts[harness].features.subagents;
-  const tabs = harnessTabs.map(row => ({ ...row, hidden: row.id === 'subagents' && !subagents }));
+  const tabs = harnessTabs.map(row => ({ ...row, hidden: row.id === 'subagents' && !subagents || row.id === 'mcp' && harness === 'antigravity' }));
   const [tab, setTab] = usePageTab<HarnessTab>('harness', tabs, place);
   const phone = usePhone();
   const [picking, setPicking] = useState<string>();
@@ -420,6 +422,9 @@ export function SettingsModels({ props, active, harness: initial, place, account
       <TabPanel id="env">
         <HarnessEnv harness={harness} disabled={disabled} active={active && (phone ? !level.list : tab === 'env')} />
       </TabPanel>
+      {harness !== 'antigravity' && <TabPanel id="mcp">
+        <HarnessMcp key={harness} harness={harness} disabled={disabled} active={active && (phone ? !level.list : tab === 'mcp')} />
+      </TabPanel>}
       <TabPanel id="instructions">
         <HarnessInstructions harness={harness} disabled={disabled} active={active && (phone ? !level.list : tab === 'instructions')} />
       </TabPanel>
