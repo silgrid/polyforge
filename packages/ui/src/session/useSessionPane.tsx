@@ -2,7 +2,7 @@ import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, us
 import type { BackgroundTask, ContextUsage, ModelRef } from '@polyforge/contract';
 import { hostBackground, onHostBackground } from '../kit/background-store.ts';
 import { connectionSnapshot, subscribeConnection } from '../kit/connection-status.ts';
-import { AnswerLost, CommandOutcomeUnknown, errorText, harnessFacts, harnessLabel, HostRefused, HostUnavailable, runtimeCapability, TurnRefused } from '@polyforge/contract';
+import { errorText, harnessFacts, harnessLabel, HostRefused, runtimeCapability } from '@polyforge/contract';
 import type { Answer, DeliveryMode, EventPacket, History, ImageAttachment, Lease, Message, ReplyStamp } from '@polyforge/contract';
 import { connectionLink } from '../kit/connection-status.ts';
 import type { ConnectionLink } from '../kit/connection-status.ts';
@@ -40,15 +40,16 @@ import { usePhone } from '../kit/mobile-shell.ts';
 import { quietTimes } from '../kit/session-time.ts';
 import { sendQueue } from './send-queue.ts';
 import type { QueuedMessage } from './send-queue.ts';
-import { deliveryFor, draftOf, fromQueued, nextToSend, pendingStatus, restoreDraft, takeBack } from './pending-send.ts';
+import { draftOf, pendingStatus, restoreDraft, takeBack } from './pending-send.ts';
 import type { PendingDraft, PendingSend } from './pending-send.ts';
 import { call } from '../kit/transport.ts';
 import { createHistory, emptyHistory } from './live/history.ts';
 import type { Arrivals } from './live/history.ts';
+import { createSending } from './live/sending.ts';
 import { createWatch, watched } from './live/watch.ts';
 import { toast } from '../kit/ui/index.ts';
 import { FeedbackContext } from '../kit/feedback/context.ts';
-import { reportPrompt, reportSaysNone } from './session-report.ts';
+import { reportPrompt } from './session-report.ts';
 import { composeMessage, messageLimit } from './composer-state.ts';
 import type { ComposerState } from './composer-state.ts';
 import { readingPositions } from './reading-position.ts';
@@ -62,15 +63,6 @@ const noTasks: readonly BackgroundTask[] = [];
 const messageKey = (message: Message, index: number) => message.entryId !== undefined ? `entry-${message.entryId}` : `index-${index}`;
 const emptyQueue = { steeringCount: 0, followUpCount: 0, steering: [] as string[], followUp: [] as string[] };
 
-/**
- * The request IDs whose echo this page saw: a lost answer for one of them does not queue it again. Page-wide, as the send
- * queue is: a send outlives its view (a tab switch).
- */
-const echoed = new Set<string>();
-/** A feedback summary waiting on the session's turn. `started`: the send began. */
-type SummaryAsked = { requestId: string; armed: boolean; started: boolean; answer: string; resolve: (value: string | undefined) => void };
-/** The session's state changed between the read a send was based on and the send. */
-class StateChanged extends Error {}
 
 export function useSessionPane({ transport, session, connection, onSettled, onActivity, onToolEnd, composer, updateComposer, onFork, fork, onForgetFork,
   sendKey = 'enter', showThinking = true, location, harnessChoice, onManageConnections, onNewSession, readOnly, record = false, landmark = 'region',
@@ -95,11 +87,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const [streaming, setStreaming] = useState(false);
   // It has text, not thinking alone.
   const [speaking, setSpeaking] = useState(false);
-  // `waitingSince`: when the host took a prompt this page sent, the model silent since. `heardModel`: the model has
-  // answered the latest prompt with a frame of its own (or the turn ended), so a late answer from the host starts no
-  // wait.
+  // When the host took a prompt this page sent, the model silent since.
   const [waitingSince, setWaitingSince] = useState<number>();
-  const heardModel = useRef(true);
   // Thinking alone shows the streamed row only while 显示思考过程 is on.
   useLayoutEffect(() => {
     reply.showThinking = showThinking;
@@ -130,9 +119,6 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const sending = pending?.phase === 'sending';
   // Read by the stream's handlers, whose effect does not restart for the composer.
   const pendingNow = useRef(pending);
-  const summaryAsked = useRef<SummaryAsked | null>(null);
-  const retryWaiting = useRef(false);
-  const retryAt = useRef(0);
   // In the composer state App.tsx keeps per session, so it survives the remount of a tab switch.
   const paused = Boolean(composer.paused);
   const composerUpdate = useRef(updateComposer);
@@ -185,6 +171,10 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const api = useRef<{
     /** A message that cannot go now stays queued. */
     flush: () => Promise<void>;
+    /** For the answer to the message about to go as `requestId`: '' when no problem was found, undefined when none came. */
+    summary: (requestId: string) => Promise<string | undefined>;
+    /** What stands at the end of the conversation changed. */
+    placed: (pending: PendingSend | undefined) => void;
     /** No message stands at the end of the conversation any more. */
     freed: () => void;
     /** As the last status read said. */
@@ -228,36 +218,17 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     return () => clearTimeout(timer);
   }, [stopPending, status.running]);
 
-  /** '' when no problem was found, undefined when no answer came. */
-  const settleSummary = (value: string | undefined, only?: SummaryAsked) => {
-    const current = summaryAsked.current;
-    if (!current || (only && current !== only)) return;
-    summaryAsked.current = null;
-    current.resolve(value);
-  };
-
   useEffect(() => {
     let current = idle;
     let serial = 0;
     let lastSync = 0;
     let recordEnded = false;
-    let flushing = false;
-    // The sent message whose turn ended (or a status read found idle) before its echo was seen: the next history read
-    // says whether the runtime took it in, and `lastNotice`, the turn's run error, why not.
-    let settledFor: string | undefined;
-    let settledAborted = false;
-    // The last turn this view saw end was stopped: what it had not taken in never will be.
-    let lastStopped = false;
-    // This view saw the turn end (its `settled` event), with no run error: a message it ran without an echo went.
-    let settledSeen = false;
-    let lastNotice = '';
-    // A status read or a watch reported whether the session runs: until then a message queued for a turn's end waits.
+    // A status read or a watch reported it.
     let leased = false;
     let refusal = '';
-    const outbox = sendQueue();
     const address = { key, id };
     const scope = { transport, address, view: { setHistory, setLive, setReadFailure, setLoading, setPaging, setError, setReady, setStreamError, setRetrying,
-      dispatchTools }, closed: false };
+      setWaitingSince, dispatchTools }, closed: false };
     const showError = (failure: unknown) => { if (!scope.closed && !connectionLost(failure)) setError(errorText(failure)); };
     const setBlocks = (next: Blocks | ((blocks: Blocks) => Blocks), stamp?: ReplyStamp, thoughts?: Blocks) => {
       setStreaming(reply.update(next, stamp, thoughts));
@@ -267,8 +238,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       running: () => current.running,
       clearReply: () => setBlocks({}),
       onRead(value) {
-        heard(value);
-        void flush();
+        sending.heard(value);
+        void sending.flush();
       },
       onFailure: outageOrError });
     const watch = createWatch(scope, {
@@ -292,78 +263,12 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
         return lease;
       },
       poll,
-      queued: () => Boolean(nextToSend(outbox.list(id))),
-      flush: () => void flush(),
+      queued: () => sending.queued,
+      flush: () => void sending.flush(),
     });
-
-    /** The host showed the message: it leaves the end of the conversation, and the send queue if it waited there. */
-    function shown(requestId: string) {
-      echoed.add(requestId);
-      outbox.remove(id, requestId);
-      composerUpdate.current(current => current.pending?.requestId === requestId ? { ...current, pending: undefined } : current);
-    }
-
-    /**
-     * The host names the send a user message echoes by its request ID (host.ts stamp), also after a resend with that
-     * ID, or after a reload. A read after its turn ended without that echo fails it.
-     */
-    function heard(value?: History, echo?: Message) {
-      // The turns name every user message of the session: one the reply since has pushed off the page read is heard too.
-      const users = echo ? [echo] : [...value?.messages ?? [], ...value?.turns ?? []];
-      const summary = summaryAsked.current;
-      if (summary && users.some(message => message.requestId === summary.requestId)) summary.started = true;
-      const named = new Set(users.flatMap(message => message.requestId ?? []));
-      for (const entry of outbox.list(id)) {
-        if (!named.has(entry.requestId)) continue;
-        echoed.add(entry.requestId);
-        outbox.remove(id, entry.requestId);
-      }
-      if (value) orphaned(named);
-      const sent = pendingNow.current;
-      if (!sent) return;
-      const requestId = sent.requestId;
-      if (named.has(requestId)) {
-        settledFor = undefined;
-        shown(requestId);
-        return;
-      }
-      if (!value || settledFor !== requestId || sent.phase !== 'sent') return;
-      settledFor = undefined;
-      // A turn that ended cleanly ran it without an echo of its own (Pi's /compact, adapters/pi.ts); one that reported
-      // a run error or was stopped first never took it in. A turn that ended while no view watched it (a tab switch)
-      // told this one neither: whether it went is checked against the history.
-      const reason = lastNotice || (settledAborted ? '回合已停止，这条消息没有送达。' : '');
-      if (!reason && settledSeen) return shown(requestId);
-      if (!reason) {
-        composerUpdate.current(current => current.pending?.requestId === requestId && current.pending.phase === 'sent'
-          ? { ...current, pending: { ...current.pending, phase: 'unknown' } } : current);
-        return;
-      }
-      // The run error says it under the message: the notice above the composer goes.
-      setError(current => current === lastNotice ? '' : current);
-      composerUpdate.current(current => current.pending?.requestId === requestId && current.pending.phase === 'sent'
-        ? { ...current, pending: { ...current.pending, phase: 'failed', error: reason } } : current);
-    }
-
-    /** The turn ended, or the session reads idle, while the sent message waits for its echo: the history says if it went. */
-    function settledBeforeEcho() {
-      const sent = pendingNow.current;
-      if (!sent || (sent.phase !== 'sent' && sent.phase !== 'sending')) return false;
-      settledFor = sent.requestId;
-      return true;
-    }
-
-    /**
-     * A stopped turn never took it in; a turn that ended unseen (a tab switch) may have: whether it went is checked
-     * against the history.
-     */
-    function orphaned(named: ReadonlySet<string>) {
-      if (current.running || current.awaiting || !leased) return;
-      for (const entry of outbox.list(id)) {
-        if (entry.state !== 'delivered' || named.has(entry.requestId)) continue;
-        outbox.update(id, entry.requestId, lastStopped ? { state: 'failed', error: '回合已停止，这条消息没有送达。' } : { state: 'unknown' });
-      }
-    }
+    const sending = createSending(scope, { pendingNow, composerUpdate, activity, unavailable: Boolean(unavailable), watch, history: rows,
+      session: { get lease() { return current; }, get known() { return leased; } },
+      readStatus: () => void sync(false) });
 
     /**
      * A read made to recover a lost connection fails with the outage: its cause goes to the session link (streamError,
@@ -397,17 +302,14 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     function refused(text: string) {
       watch.cleared();
       setError(refusal = text);
-      // What waited to go fails, with 重试, rather than wait for a connection that is there.
-      const next = nextToSend(outbox.list(id));
-      if (next) outbox.update(id, next.requestId, next.went ? { state: 'unknown' } : { state: 'failed', error: text });
+      sending.refused(text);
     }
 
     /** A record view also checks an idle Step until a run ends. 30 s while the host refuses the read. */
     function syncDue() {
       if (refusal) return Date.now() - lastSync >= 30_000;
-      const retryDue = retryWaiting.current && Date.now() >= retryAt.current;
       return Date.now() - lastSync >= (current.running || (record && !recordEnded) ? 2_500
-        : retryWaiting.current ? (retryDue ? 0 : 2_500) : nextToSend(outbox.list(id)) ? 2_500 : 30_000);
+        : sending.waiting ? (sending.due ? 0 : 2_500) : sending.queued ? 2_500 : 30_000);
     }
 
     function poll() { if (syncDue()) void sync(); }
@@ -428,20 +330,15 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
         const finished = current.running && !value.running;
         report(value);
         if (value.contextUsage) setUsage(value.contextUsage);
-        // The host took the message and runs no turn: the turn ended unseen, or a resend got the first one's answer.
-        if (!value.running && !value.awaiting && pendingNow.current?.phase === 'sent' && settledFor === undefined && settledBeforeEcho()) {
-          settledAborted = false;
-          settledSeen = false;
-          void rows.read();
-        }
+        sending.status(value);
         if (record && (finished || watch.token && !watched(value))) { recordEnded = true; watch.detach(); }
         if (finished && !recovering) {
-          modelHeard();
+          sending.modelHeard();
           rows.outdated();
           void rows.read();
         }
         if (watched(value) && attach && !rows.opening && !watch.token && !watch.down && !watch.stopped) void watch.open().catch(() => undefined);
-        if (!recovering && (!retryWaiting.current || Date.now() >= retryAt.current)) void flush();
+        if (!recovering && (!sending.waiting || sending.due)) void sending.flush();
         return value;
       } catch (failure) {
         if (scope.closed || serial !== revision) return;
@@ -461,15 +358,14 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       if (scope.closed || token !== watch.token) return;
       switch (event.type) {
         case 'connected': {
-          const summary = summaryAsked.current;
-          if (summary?.armed && !event.resumed) settleSummary(undefined, summary);
+          if (!event.resumed) sending.missed();
           // What the view showed running may have ended.
           const gap = watch.connected(event);
           if (!event.resumed) activity.clear();
           rows.connected(Boolean(event.resumed));
           if (event.resumed) {
             watch.ready(true);
-            void flush();
+            void sending.flush();
             break;
           }
           if (gap) {
@@ -492,7 +388,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
           } else if (watch.recovering) void sync(false, true);
           setDialogs([]);
           watch.ready(false);
-          void flush();
+          void sending.flush();
           break;
         }
         case 'background': {
@@ -501,7 +397,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
           break;
         }
         case 'dialog':
-          modelHeard();
+          sending.modelHeard();
           setDialogs(items => [...items.filter(item => item.dialog.id !== event.dialog.id), { dialog: event.dialog, watch: token, attempted: event.attempted }]);
           void sync(false);
           break;
@@ -516,8 +412,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
           void sync(false);
           break;
         case 'started':
-          waitForModel();
-          lastStopped = false;
+          sending.started();
           setTurnFailed(false);
           // A retry starts so too: the at-work line keeps saying it until the model writes.
           activity.restart();
@@ -533,37 +428,35 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
         case 'snapshot':
           rows.written(true);
           // Pi starts its reply as the request goes out, before the model wrote anything: only words end the wait.
-          if (Object.values(event.blocks).some(Boolean) || Object.values(event.thinking ?? {}).some(Boolean)) modelHeard();
+          if (Object.values(event.blocks).some(Boolean) || Object.values(event.thinking ?? {}).some(Boolean)) sending.modelHeard();
           setBlocks(event.blocks, event.reply, event.thinking);
           break;
         case 'thinking-delta':
-          modelHeard();
+          sending.modelHeard();
           setStreaming(reply.think(event.index, event.text));
           break;
         case 'delta':
-          modelHeard();
+          sending.modelHeard();
           setBlocks(parts => ({ ...parts, [event.index]: (parts[event.index] ?? '') + event.text }));
           break;
         case 'text-end': setBlocks(parts => ({ ...parts, [event.index]: event.text })); break;
         case 'activity':
-          modelHeard();
+          sending.modelHeard();
           activity.set(event);
           break;
         case 'activity-end': activity.end(event.index); break;
         case 'message':
           if (event.message.role === 'assistant') {
-            modelHeard();
+            sending.modelHeard();
             rows.written();
             setBlocks({});
           }
           rows.add(event.message);
-          if (event.message.role === 'user') heard(undefined, event.message);
-          const summaryNow = summaryAsked.current;
-          if (summaryNow?.started && event.message.role === 'assistant' && event.message.text.trim()) summaryNow.answer = event.message.text;
+          sending.message(event.message);
           break;
         case 'tool': {
           // A background sub-agent's progress is no word of the turn's own model.
-          if (event.phase !== 'agent') modelHeard();
+          if (event.phase !== 'agent') sending.modelHeard();
           if (event.phase === 'start') activity.endCall(event.toolCallId);
           rows.tool(event);
           if (event.phase === 'end') {
@@ -577,15 +470,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
           break;
         case 'usage': setUsage(event.usage); break;
         case 'settled':
-          modelHeard();
-          const summaryDone = summaryAsked.current;
-          if (summaryDone) settleSummary(event.aborted || lastNotice.trim() !== '' || !summaryDone.answer.trim() ? undefined
-            : reportSaysNone(summaryDone.answer) ? '' : summaryDone.answer, summaryDone);
-          lastStopped = Boolean(event.aborted);
-          if (settledBeforeEcho()) {
-            settledAborted = Boolean(event.aborted);
-            settledSeen = true;
-          }
+          sending.settled(event.aborted);
           setQueue(emptyQueue);
           activity.clear();
           dispatchTools({ type: 'turn-end' });
@@ -599,7 +484,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
           notify.current.onSettled?.();
           break;
         case 'notice':
-          lastNotice = event.text;
+          sending.notice(event.text);
           if (!event.recorded) setError(event.text);
           if (current.running) setTurnFailed(true);
           break;
@@ -618,127 +503,11 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       }
     }
 
-    /** `change` undefined: gone. */
-    function mark(requestId: string, change: Partial<PendingSend> | undefined) {
-      composerUpdate.current(current => current.pending?.requestId === requestId
-        ? { ...current, pending: change && { ...current.pending, ...change } } : current);
-    }
-
-    /**
-     * One message at a time, in the order the user sent them: the first not yet sent, once every one before it reached
-     * the host and the message at the end of the conversation is taken. It runs again whenever what the session takes
-     * may have changed: a status read, a turn's end, the connection back, an echo. A prompt stands at the end of the
-     * conversation while it goes; a steer or follow-up stays in the queue until its echo.
-     */
-    async function flush() {
-      if (scope.closed || flushing || watch.down || watch.recovering || unavailable) return;
-      const entry = nextToSend(outbox.list(id));
-      const direct = entry !== undefined && outbox.direct(entry.requestId);
-      // A direct one never went before and takes the session for idle: it waits for no read. The rest run again once the
-      // connection is back (subscribeConnection below).
-      if (!direct && (rows.opening || !leased || connectionSnapshot().sources.includes('request'))) return;
-      if (retryWaiting.current && Date.now() < retryAt.current) return;
-      retryWaiting.current = false;
-      if (!entry) return;
-      const requestId = entry.requestId;
-      if (echoed.has(requestId)) {
-        outbox.remove(id, requestId);
-        return void flush();
-      }
-      const mode = deliveryFor(entry, { running: current.running, awaiting: current.awaiting });
-      // A prompt takes the end of the conversation: the message still there leaves it first.
-      const end = pendingNow.current;
-      if (mode === 'wait' || (end && (mode === 'prompt' || end.phase !== 'sent'))) return;
-      const delivery = mode === 'prompt' ? undefined : mode;
-      flushing = true;
-      outbox.update(id, requestId, { state: 'sending', went: mode });
-      const sent: PendingSend = { ...fromQueued(entry, outbox.draft(requestId)), ...(direct && { direct }) };
-      if (!delivery) composerUpdate.current(now => now.pending ? now : { ...now, pending: sent });
-      const requeue = (change: Partial<QueuedMessage>) => {
-        outbox.update(id, requestId, { state: 'held', went: entry.went, ...change });
-        if (!delivery) mark(requestId, undefined);
-      };
-      let next = true;
-      try {
-        await send(entry.text, entry.images, delivery, delivery ? undefined : entry.editOf,
-          { id: requestId, ...(entry.went && { retry: true as const }) });
-        if (echoed.has(requestId) || !delivery) outbox.remove(id, requestId);
-        else outbox.update(id, requestId, { state: 'delivered', went: undefined });
-        if (!delivery) took(requestId);
-      } catch (failure) {
-        if (echoed.has(requestId)) outbox.remove(id, requestId);
-        else if (failure instanceof AnswerLost) requeue({ went: mode });
-        else if (failure instanceof HostUnavailable) requeue({});
-        // Refused into the running turn: it goes once the session is idle. Nothing ran under its request ID.
-        else if (failure instanceof TurnRefused) {
-          requeue({ afterTurn: true, went: undefined });
-          if (failure.waitAvailability) {
-            retryWaiting.current = true;
-            retryAt.current = Date.now() + 1_000;
-            next = false;
-          }
-        }
-        // The session moved on since it was read: it goes as the session takes it now.
-        else if (failure instanceof StateChanged) requeue({ went: undefined });
-        // An unknown outcome is the user's to check, also once the view or its stream went.
-        else if ((watch.down || scope.closed) && !(failure instanceof CommandOutcomeUnknown)) requeue({});
-        else {
-          next = false;
-          const unknown = failure instanceof CommandOutcomeUnknown;
-          if (delivery) outbox.update(id, requestId, { went: entry.went, ...unknown ? { state: 'unknown' } : { state: 'failed', error: errorText(failure) } });
-          else {
-            outbox.remove(id, requestId);
-            mark(requestId, unknown ? { phase: 'unknown' } : { phase: 'failed', error: errorText(failure) });
-          }
-        }
-      } finally { flushing = false; }
-      if (next) void flush();
-    }
-
-    function took(requestId: string) {
-      waitForModel();
-      if (echoed.has(requestId)) return;
-      mark(requestId, { phase: 'sent' });
-      if (settledFor === requestId) void rows.read();
-    }
-
-    function waitForModel() {
-      if (!heardModel.current) setWaitingSince(since => since ?? Date.now());
-    }
-
-    function modelHeard() {
-      heardModel.current = true;
-      setWaitingSince(undefined);
-      activity.retrying(undefined);
-    }
-
-    /** `retry`: it went before and its outcome is unknown (the host answers a request ID once). */
-    async function send(text: string, images: ImageAttachment[], delivery: DeliveryMode | undefined, editOf: string | undefined,
-      request: { id: string; retry?: true }) {
-      lastNotice = '';
-      if (!delivery) heardModel.current = false;
-      // The watch has taken the session's link down: the message waits for the connection.
-      try { await watch.open(); } catch (failure) { throw new HostUnavailable(errorText(failure), { cause: failure }); }
-      if (scope.closed || !watch.token) throw new Error('会话已切换或断开。');
-      // A resend of an unknown outcome is not checked: if it ran, the session moved on.
-      if (!request.retry && (current.awaiting || current.running !== Boolean(delivery))) throw new StateChanged('会话状态已变化，请核对后重试。');
-      const putBack = editOf === undefined ? undefined : rows.editFrom(editOf);
-      const summary = summaryAsked.current;
-      if (summary && request.id === summary.requestId) summary.armed = true;
-      try {
-        await call(transport, 'send', { ...address, watch: watch.token, text, images, delivery, editOf,
-          requestId: request.id, ...(request.retry && { retry: true as const }) });
-      } catch (failure) {
-        if (!scope.closed && !(failure instanceof CommandOutcomeUnknown)) putBack?.();
-        throw failure;
-      } finally { if (!scope.closed) void sync(false); }
-    }
-
     const unsubscribe = transport.onEvent(receive);
     const unsubscribeQueue = subscribeConnection(() => {
       if (connectionSnapshot().down) return;
       if (rows.stale && !watch.down && !watch.recovering) void rows.read();
-      void flush();
+      void sending.flush();
     });
     const unsubscribeLogin = onLoginRenewed(() => { if (refusal) void sync(); });
     const opened = sync();
@@ -746,16 +515,18 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       const value = await opened;
       if (scope.closed || rows.opening) return;
       if (value && watched(value) && !watch.token && !watch.down && !watch.stopped) void watch.open().catch(() => undefined);
-      void flush();
+      void sending.flush();
     });
     const timer = setInterval(() => {
       if (document.visibilityState === 'visible') poll();
     }, 2_500);
 
     api.current = {
-      flush,
+      flush: sending.flush,
+      summary: sending.summary,
+      placed: sending.placed,
       freed() {
-        if (watch.token) void flush();
+        if (watch.token) void sending.flush();
         // The session's other view may have sent it: its turn runs, and this one reads that now, not at its next poll.
         else if (!rows.opening) void sync();
       },
@@ -791,19 +562,13 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       unsubscribeQueue();
       unsubscribeLogin();
       unsubscribe();
-      settleSummary(undefined);
+      sending.dispose();
       api.current = null;
       watch.dispose();
     };
   }, [transport, key, id, unavailable, session.harness, reply, record]);
 
-  useEffect(() => {
-    const summary = summaryAsked.current;
-    if (!summary) return;
-    if (pending && pending.requestId === summary.requestId) {
-      if (pending.phase === 'failed' || pending.phase === 'unknown') settleSummary(undefined, summary);
-    } else if (!summary.started) settleSummary(undefined, summary);
-  }, [pending]);
+  useEffect(() => { api.current?.placed(pending); }, [pending]);
 
   const sessionOptions = useSessionOptions(transport, key, id, `${session.harness}\n${session.cwd}`,
     !record && !unavailable && !session.archived, leaseKnown, status.running);
@@ -1179,12 +944,10 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   /** '' or undefined when no summary came. */
   function summarize(): Promise<string | undefined> {
     if (summaryRefusal || !api.current) return Promise.resolve(undefined);
-    settleSummary(undefined);
     const requestId = randomUuid();
-    const { promise, resolve } = Promise.withResolvers<string | undefined>();
-    summaryAsked.current = { requestId, armed: false, started: false, answer: '', resolve };
+    const summary = api.current.summary(requestId);
     sendOutsideDraft(requestId, reportPrompt);
-    return promise;
+    return summary;
   }
   const actions = <div className="session-send-group">
     <div className="session-actions">

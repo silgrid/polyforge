@@ -15,6 +15,7 @@ export type PaneView = {
   setReady: Setter<boolean>;
   setStreamError: Setter<string>;
   setRetrying: Setter<boolean>;
+  setWaitingSince: Setter<number | undefined>;
   dispatchTools: Dispatch<ToolAction>;
 };
 
