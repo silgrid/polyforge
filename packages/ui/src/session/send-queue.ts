@@ -63,20 +63,29 @@ export function createSendQueue(storage: Store | undefined, count: (pending: num
   const drafts = new Map<string, PendingDraft>();
   // By request ID, in memory only: one read back after a reload may have gone before, so it waits for the history.
   const directs = new Set<string>();
+  // Request IDs this page held: what else the storage holds is another window's.
+  const held = new Set<string>();
   let revealed: string | undefined;
-  try {
-    const saved: unknown = JSON.parse(storage?.getItem(storageKey) ?? '[]');
-    for (const value of Array.isArray(saved) ? saved : []) {
-      const message = parse(value);
-      if (message && !messages.some(item => item.requestId === message.requestId)) messages.push(message);
-    }
-  } catch { /* an unreadable queue is an empty one */ }
+  /** What the storage holds that this page never did. */
+  function others(): QueuedMessage[] {
+    try {
+      const saved: unknown = JSON.parse(storage?.getItem(storageKey) ?? '[]');
+      return (Array.isArray(saved) ? saved : []).flatMap(value => parse(value) ?? []).filter(item => !held.has(item.requestId));
+    } catch { return []; /* an unreadable queue is an empty one */ }
+  }
+  for (const message of others()) {
+    if (held.has(message.requestId)) continue;
+    held.add(message.requestId);
+    messages.push(message);
+  }
   messages.sort((a, b) => a.seq - b.seq);
 
   // An empty queue leaves nothing in the browser.
   function save() {
+    for (const { requestId } of messages) held.add(requestId);
+    const kept = [...others(), ...messages];
     try {
-      if (messages.length) storage?.setItem(storageKey, JSON.stringify(messages));
+      if (kept.length) storage?.setItem(storageKey, JSON.stringify(kept));
       else storage?.removeItem(storageKey);
     } catch { /* kept in memory only */ }
   }
