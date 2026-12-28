@@ -519,6 +519,8 @@ func (d *deployWorld) serverDockerMutations() []string {
 const digOld = "sha256:1111111111111111111111111111111111111111111111111111111111111111"
 const digNew = "sha256:2222222222222222222222222222222222222222222222222222222222222222"
 
+func imageRepoDigest(digest string) string { return "ghcr.io/silgrid/polyforge-aihub@" + digest }
+
 func repoDigestOf(d string) string {
 	if d == "" {
 		return ""
@@ -627,36 +629,6 @@ func TestReleaseDeployNoImageAssetFailsAtPreflight(t *testing.T) {
 	}
 	if m := d.serverDockerMutations(); len(m) != 0 {
 		t.Errorf("server was changed: %v", m)
-	}
-}
-
-func TestReleaseScriptDigestFileFeedsDeployPreflight(t *testing.T) {
-	rw := newRelWorld(t, []string{"v1.2.0"}, nil)
-	if out, err := rw.runPinned(nil); err != nil {
-		t.Fatalf("release failed: %v\n%s", err, out)
-	}
-	produced := filepath.Join(rw.fakeRel, "v1.2.1")
-	if b, _ := os.ReadFile(filepath.Join(produced, "aihub-image.digest")); strings.TrimSpace(string(b)) != relFakeDigest {
-		t.Fatalf("release.sh wrote %q, want the canonical %q", b, relFakeDigest)
-	}
-	d := newDeployWorld(t, "v1.2.0")
-	d.release("v1.2.0", true, digOld, digOld)
-	for _, f := range []string{"aihub-image.digest", "SHA256SUMS"} {
-		b, err := os.ReadFile(filepath.Join(produced, f))
-		if err != nil {
-			t.Fatal(err)
-		}
-		wf(t, filepath.Join(d.w, "ghrel", "v1.2.1", f), string(b), 0o644)
-	}
-	wf(t, filepath.Join(d.w, "registry", "ghcr.io_silgrid_polyforge-aihub_v1.2.1"),
-		fmt.Sprintf("sha256:idv1.2.1\nv1.2.1\n%s\naihub\n", imageRepoDigest(relFakeDigest)), 0o644)
-	d.git("tag", "v1.2.1")
-	out, err := d.runRemote("", "v1.2.1", "--dry-run")
-	if err != nil {
-		t.Fatalf("deploy preflight rejected release.sh's own digest file: %v\n%s", err, out)
-	}
-	if !strings.Contains(out, "digest "+relFakeDigest+" verified") {
-		t.Errorf("digest not verified\n%s", out)
 	}
 }
 

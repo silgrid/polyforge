@@ -129,7 +129,7 @@ only dispatches):
   made while no deploy runs.
 
 This repository's own procedures are the authority for everything they
-do. The header comments of [.polyforge/release.sh](../../.polyforge/release.sh)
+do. The header comments of `.polyforge/release.sh`
 and [.polyforge/deploy.sh](../../.polyforge/deploy.sh) carry their usage, exit
 codes, environment and hard constraints;
 [what the two scripts rely on](#what-releasesh-and-deploysh-rely-on) explains
