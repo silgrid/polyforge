@@ -5,7 +5,7 @@ import { hostJson } from '@polyforge/ui/kit/browser';
 import type { ScopeWorkspaces } from '@polyforge/ui/kit/components';
 import { useWorkspaceRead } from '@polyforge/ui/workspace';
 
-const transport = { call: async () => ({ ok: true, value: workspaceIndex(await hostJson('/api/workspaces')) }) } as unknown as Transport;
+const transport = { call: async () => workspaceIndex(await hostJson('/api/workspaces')) } as unknown as Transport;
 
 /** `changed`: an operation on the host changed the workspaces or a Cell. */
 export function useFixtureWorkspaces(connected = true): ScopeWorkspaces & { changed: () => void } {

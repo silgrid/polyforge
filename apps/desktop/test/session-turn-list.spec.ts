@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/TurnRail.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/session-history.ts, packages/ui/src/session/session-view.css, packages/ui/src/session/connection/index.ts, packages/contract/src/wire/client/page-client.ts
+// carries: packages/ui/src/session/TurnRail.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/session-history.ts, packages/ui/src/session/session-view.css, packages/ui/src/session/connection/index.ts, packages/ui/src/kit/browser/host-connection.ts, packages/contract/src/wire/client/page-client.ts
 // On a desktop (turn-list.ts); mobile-session-turn-list.spec.ts has the phones.
 import { expect as quick, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';

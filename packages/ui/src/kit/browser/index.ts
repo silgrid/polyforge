@@ -1,5 +1,6 @@
 export * from '../action.ts';
 export * from '../after-outage.ts';
+export * from './host-connection.ts';
 export * from './page-stream.ts';
 export * from '../aihub-label.ts';
 export * from '../background-store.ts';

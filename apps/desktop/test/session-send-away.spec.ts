@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/App.tsx, packages/ui/src/session/connection/index.ts, packages/ui/src/session/SessionSender.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/send-queue.ts, packages/ui/src/session/pending-send.ts
+// carries: apps/desktop/src/renderer/App.tsx, packages/ui/src/session/connection/index.ts, packages/ui/src/kit/browser/host-connection.ts, packages/ui/src/session/SessionSender.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/send-queue.ts, packages/ui/src/session/pending-send.ts
 import { expect as baseExpect, test } from '@playwright/test';
 import type { APIRequestContext, Page, Request, Route } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
