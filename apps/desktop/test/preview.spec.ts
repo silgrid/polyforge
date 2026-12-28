@@ -458,7 +458,7 @@ test('a reply\'s static page opens a 网页 tab; the same report goes back to it
   expect(new URL((await tabOf(page, reportBase).locator('iframe').getAttribute('src'))!).origin).toBe(preview);
   outOfReach(await reach(page.frames().find(each => each.url() === `${preview}/files/work/report/`)!));
 
-  // Its page has no title, so the tab is called by its folder.
+  // This report's page has no title, so the tab is called by its folder.
   await backToSession(page);
   await link(page, '性能对比').click();
   await expect(shownPage(page, compareBase).getByRole('heading')).toHaveText('性能对比', slow);

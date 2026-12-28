@@ -279,7 +279,7 @@ test('the host menu\'s 检查 opens the check window with status, logs, the fire
   await expect(dialog.getByRole('tabpanel')).toHaveText('station tail line');
   await expect(dialog.getByRole('button', { name: '启动', exact: true })).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => Reflect.get(window, 'nativeActions'))).toContainEqual({ action: 'status' });
-  // Its owner is dead: 管理主机, never 启动.
+  // A paused host whose operation lost its owner offers 管理主机, never 启动.
   await dialog.getByLabel('关闭').click();
   await page.evaluate(() => (window as unknown as { setHostStatus(value: Record<string, unknown>): void }).setHostStatus({
     hold: true, hostOp: { id: 'op-1', kind: 'upgrade', phase: 'running', step: 'start', attempt: 1, client: 'box', ownerAlive: false },

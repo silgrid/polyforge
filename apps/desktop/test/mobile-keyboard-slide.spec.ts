@@ -483,7 +483,7 @@ test('a dialog opened from over the keyboard glides down after it, without a jum
   });
   expect(tops.at(-1)! - tops[0]!).toBeGreaterThan(20);
   expect(new Set(tops.map(Math.round)).size, 'places on the way').toBeGreaterThan(5);
-  // It grows into the room the keyboard leaves, never up over the screen's edge first.
+  // The dialog grows into the room the keyboard leaves, never up over the screen's edge first.
   for (const [n, top] of tops.entries()) if (n) expect(top).toBeGreaterThanOrEqual(tops[n - 1]! - 1);
 });
 

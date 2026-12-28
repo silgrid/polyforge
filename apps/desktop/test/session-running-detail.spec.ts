@@ -374,7 +374,7 @@ test('by keyboard: rows open their details over the list, Esc closes the detail,
   await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');
   await expect(drawer.getByRole('heading', { level: 2 })).toHaveText('npm run job-2');
-  // Its row ends while its detail is open: the focus goes back to the button of the list, which stays.
+  // The row ends while its detail is open: the focus goes back to the button of the list, which stays.
   await seed(request, { ...jobs(3)[1], status: 'completed' });
   await expect(list.getByRole('listitem')).toHaveCount(2);
   await expect(status(drawer)).toHaveText('已完成');
@@ -613,8 +613,8 @@ test('a background sub-agent\'s drawer shows its description, profile, status, t
   await expect(item).toBeFocused();
   await expect(page.locator('.session-state [role=status]')).toHaveText('运行中');
 
-  // It ends while open: the call left running reads unknown, the session is read once more, and the result section says
-  // it has none (its card holds none).
+  // The sub-agent ends while open: the call left running reads unknown, the session is read once more, and the result
+  // section says it has none (its card holds none).
   await item.click();
   await expect(status(drawer)).toHaveText('运行中');
   const answer = { role: 'assistant', content: [{ type: 'text', text: '三处说明都已核对。' }] };

@@ -1870,7 +1870,7 @@ test('drafts in the agent index: 本机 has those that are not sent, 写好了�
     .toEqual(['和张三的聊天 → Pi 历史', '处理中', '和李四的聊天 → Pi 历史', '写好了，没发']);
   await expect(roundRow(page, '测试环境周四').locator('.agent-round-state')).toHaveAttribute('data-asks');
   await expect(roundRow(page, '旧字段可以保留').locator('.agent-round-state')).not.toHaveAttribute('data-asks');
-  // They wait in 本机 and count as nothing unread.
+  // The drafts wait in 本机 and count as nothing unread.
   await expect(agentTab(page)).toHaveAccessibleDescription('4 条未读');
   await groupHead(page, '已归档').click();
   await expect(roundRow(page, '联调定周四')).toContainText('已发送');
@@ -2056,10 +2056,10 @@ test('agent index: a round given to a session says so and counts as unread no mo
   const state = roundRow(page, '联调脚本报 401').locator('.agent-round-state');
   await expect(state).toHaveText('已交给「Pi 历史」');
   await expect(state).not.toHaveAttribute('data-asks');
-  // However long that is, the title above keeps its room.
+  // However long the state is, the title above keeps its room.
   const titleWidth = async (title: string) => (await roundRow(page, title).locator('strong').boundingBox())!.width;
   expect(Math.abs(await titleWidth('联调脚本报 401') - await titleWidth('第 2 块要改数据库字段'))).toBeLessThanOrEqual(1);
-  // It stands in its group, the others still ask.
+  // The round stays in its group; the others still ask.
   await expect(groupHead(page, '待处理')).toHaveText('待处理3');
   await expect(roundRow(page, '第 2 块要改数据库字段').locator('.agent-round-state')).toHaveText('待处理');
   await expect(agentTab(page)).toHaveAccessibleDescription('3 条未读');

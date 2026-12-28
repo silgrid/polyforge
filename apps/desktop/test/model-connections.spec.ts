@@ -191,7 +191,8 @@ test('third-party connections: Pi speaks three protocols, Claude Code one gatewa
     expect(await receipt.text()).not.toContain(piKey);
     await expect(form).toHaveCount(0);
 
-    // It shows the new connection on 模型, its picker open with the gateway's list, read by the host with the saved key.
+    // The save leads to 模型, the new connection's picker open with the gateway's list, read by the host with the saved
+    // key.
     await expect(page.getByRole('tab', { name: '模型', exact: true })).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByRole('group', { name: '连接', exact: true }).getByRole('radio', { name: piName, exact: true })).toBeChecked();
     const group = models.getByRole('region', { name: `已配置连接 · ${piName}` });

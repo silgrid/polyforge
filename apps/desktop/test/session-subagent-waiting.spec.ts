@@ -2,7 +2,7 @@
 import { expect, test } from '@playwright/test';
 import { subagentWaiting } from './session-quiet.ts';
 
-// It waits on background commands of its own; its panel lists them.
+// The sub-agent waits on background commands of its own; its panel lists them.
 
 test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);

@@ -121,7 +121,7 @@ for (const { device, phone, use } of [
     await shot(page, '6-running-again');
     await box.getByRole('button', { name: '关闭步骤浮框' }).click();
 
-    // Its ledger has no waits: a step that kept to its limit is not called over it for them.
+    // The step's ledger has no waits: a step that kept to its limit is not called over it for them.
     await finish();
     await tool(page).click();
     await detail.getByRole('tab', { name: '构建 完成', exact: true }).click();

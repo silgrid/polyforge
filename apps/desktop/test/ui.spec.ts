@@ -141,7 +141,7 @@ test('a toast opens above an open dialog, and an error toast is an alert', async
   await about.getByRole('button', { name: '复制版本号' }).click();
   const message = page.locator('.desktop-toast');
   await expect(message).toHaveText('版本号已复制');
-  // Its padding paints the plain surface, not the surface under the dialog's scrim.
+  // The toast's padding paints the plain surface, not the surface under the dialog's scrim.
   const rect = (await message.boundingBox())!;
   expect(await pixel(page, rect.x + 4, rect.y + rect.height / 2)).toEqual([255, 255, 255]);
   await about.getByRole('button', { name: '完成' }).click();

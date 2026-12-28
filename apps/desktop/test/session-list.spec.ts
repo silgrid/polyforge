@@ -166,7 +166,7 @@ test('delete asks first, naming the session and the harness file it removes; its
   expect(deletes).toEqual(['/api/sessions/seed-pi/delete']);
   await expect(row(page, 'Pi 历史 Pi')).toHaveCount(0);
   await expect(selected(page).getByRole('tab', { name: /Pi 历史/ })).toHaveCount(0);
-  // Its draft went with it: nothing is left for a reload to ask about.
+  // The deleted session's draft went with it: nothing is left for a reload to ask about.
   const asked: string[] = [];
   page.on('dialog', dialog => { asked.push(dialog.type()); void dialog.accept(); });
   await page.reload();

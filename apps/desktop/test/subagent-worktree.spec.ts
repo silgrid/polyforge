@@ -48,7 +48,7 @@ test('the drawer of an isolated sub-agent shows its worktree; once it ended and 
   await expect(panel.locator('dd')).toHaveText([branch, path, '子 Agent 正在其中工作', '无改动']);
   await expect(panel.getByRole('button', { name: '移除 worktree' })).toHaveCount(0);
 
-  // It ends with changes, so the host keeps the worktree; the drawer reads it again.
+  // The sub-agent ends with changes, so the host keeps the worktree; the drawer reads it again.
   await seed(request, { task: { ...task, status: 'completed', steerable: undefined, worktree: { path, branch, state: 'kept' } },
     worktree: { agentId, path, branch, base, state: 'kept', changes } });
   await expect(panel.locator('dd')).toHaveText([branch, path, '已保留（有改动）', '2 个文件 +12 −3，未跟踪文件 1 个，分支上 1 个提交']);

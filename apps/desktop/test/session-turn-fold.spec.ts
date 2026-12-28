@@ -215,7 +215,7 @@ test('the 后台 button lists the running sub-agents with their time and opens t
     expect((await emit(request, { type: 'tool_execution_start', ...identity(n), args: { description: `核对第 ${n} 部分`, run_in_background: true } })).ok()).toBe(true);
     expect((await emit(request, { type: 'subagent_update', ...identity(n), agent: running })).ok()).toBe(true);
   }
-  // Its neutral pill keeps its own colours, also hovered, and the list takes no room above the composer.
+  // The 后台 button's neutral pill keeps its own colours, also hovered, and the list takes no room above the composer.
   await expect.poll(() => meta(page)).toEqual({ state: '运行中', background: ['后台 2'] });
   await expect(toggle).toHaveAccessibleName('后台：2 个子 Agent 或任务在运行');
   const look = () => toggle.evaluate(node => [getComputedStyle(node).backgroundColor, getComputedStyle(node).color]);

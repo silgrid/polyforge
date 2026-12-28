@@ -1340,7 +1340,7 @@ test('主机默认回退链 without a model connection points to 安装与登录
   await expectFits(page, '主机默认回退链 without connections');
   await page.screenshot({ path: info.outputPath('client-settings-default-chain-no-connections.png') });
   await chain.getByRole('button', { name: '去安装与登录 ›' }).click();
-  // It lands on 授权状态（登录）, where a connection is added.
+  // The button lands on 授权状态（登录）, where a connection is added.
   await expect(harnessSection(page, '授权状态（登录）')).toBeInViewport();
   // Nothing was written: the default Cell's file is as it was, and pf asked no reload.
   expect(hostFile()).toBe(before);

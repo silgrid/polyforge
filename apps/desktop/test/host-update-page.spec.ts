@@ -102,7 +102,7 @@ test('an update that goes back while the page follows it says so and does not re
   expect(loads).toBe(0);
 });
 
-/** Its host list and the update calls an older host's page makes to the app. */
+/** The Mac app's bridge: its host list and the update calls an older host's page makes to the app. */
 const macApp = (page: Page, local: boolean) => fakeMacApp(page, undefined, ({ rows }, local) => {
   const calls: string[] = [];
   Object.assign(window, { __updateCalls: calls });

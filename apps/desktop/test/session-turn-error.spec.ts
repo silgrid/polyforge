@@ -21,7 +21,7 @@ test('the retries count on the at-work line; the turn ends in its error row, whi
   await page.reload();
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Pi 历史/ }).click();
   await expectErrorRow(page, info, 'reload');
-  // It folds as any other turn: no round is named.
+  // Read back, the turn folds as any other: no round is named.
   await expect(fold(page).last()).toHaveAccessibleName(/1 次工具调用/);
   await expect(fold(page).last()).toHaveAttribute('aria-expanded', 'false');
 });

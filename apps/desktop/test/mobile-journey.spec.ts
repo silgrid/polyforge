@@ -306,7 +306,7 @@ async function journey(page: Page) {
   await expect(settings(page)).toHaveCount(0);
   await expect(dash(page).getByRole('region', { name: '我的运行中', exact: true })).toBeVisible();
 
-  // And back to the session left open.
+  // Back to the session left open.
   await navButton(page).tap();
   await drawer(page).getByTitle('Pi 历史', { exact: true }).tap();
   await expect(composer(page)).toBeVisible();

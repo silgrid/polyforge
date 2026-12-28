@@ -375,7 +375,7 @@ test('a wake that ends without a word is one line under the answer, live, read b
   await page.setViewportSize({ width: 1280, height: 720 });
   await emit(request, 'seed-claude', { type: 'tool_execution_end', toolCallId: 'call-43', toolName: 'Bash', toolKey: key(43), isError: false,
     result: { content: [{ type: 'text', text: 'ok' }] } });
-  // Its last message is thinking alone: the line says it thinks, and the thought folds with the calls.
+  // The wake's last message is thinking alone: the line says it thinks, and the thought folds with the calls.
   for (const step of [{ type: 'thinking_start' }, { type: 'thinking_delta', delta: '等检查跑完。' }]) {
     await emit(request, 'seed-claude', { type: 'message_update', assistantMessageEvent: { ...step, contentIndex: 0 } });
   }

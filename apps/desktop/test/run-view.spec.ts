@@ -1138,7 +1138,7 @@ test('面板的步骤浮框: 关掉再打开，停在上次读到的那条', asy
   const box = stepFlyout(page), read = box.getByText('第 11 条记录', { exact: true });
   const fromTop = async () => (await read.boundingBox())!.y - (await box.locator('.session-thread').boundingBox())!.y;
   await stepCell(page, '审查').click();
-  // It opens at its end, before anything was read in it.
+  // The step's record opens at its end, before anything was read in it.
   await expect(box.getByText('第 39 条记录', { exact: true })).toBeInViewport();
   await read.evaluate(node => node.scrollIntoView({ block: 'start' }));
   await expect(read).toBeInViewport();

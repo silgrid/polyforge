@@ -769,7 +769,7 @@ test('a workspace header shows its folder, its name over its projects, and its c
   expect(countBox.x).toBeGreaterThanOrEqual(nameBox.x + nameBox.width);
   expect(countBox.x + countBox.width).toBeLessThanOrEqual(workPlus.x);
   expect(Math.abs(workPlus.x + workPlus.width - (generalPlus.x + generalPlus.width))).toBeLessThanOrEqual(1);
-  // It takes the count's place, still left of the 「+」, not drawn over the header button.
+  // The workspace menu takes the count's place, still left of the 「+」, not drawn over the header button.
   await workHead.hover();
   await expect(count).toBeHidden();
   const summary = rail(page).locator('summary[aria-label="work 工作空间菜单"]');

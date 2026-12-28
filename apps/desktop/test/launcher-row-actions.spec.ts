@@ -274,7 +274,7 @@ async function openRows(page: Page, phase: 'running' | 'unfinished', openResult:
 }
 
 test('an install that did not finish says why on 本机\'s row and offers only 重新安装', async ({ page }, info) => {
-  // Or a screenshot may catch a colour transition half way.
+  // A screenshot may otherwise catch a colour transition half way.
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await openRows(page, 'unfinished');
   await emitLocalOp(page, { kind: 'install', startedAt: '2026-12-24T08:00:00.000Z',

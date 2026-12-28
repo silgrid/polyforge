@@ -190,7 +190,7 @@ test('队列页签：六种状态分四段，照主机的顺序，各有自己�
   const buttons = (ref: string) => queueCard(page, ref).locator('.desktop-button');
   await expect(queueCard(page, 'polyforge#610')).toHaveText(/没跑起来.*主机已暂停/);
   await expect(buttons('polyforge#610')).toHaveText(['重试']);
-  // It waits for two tickets; the reason names one.
+  // This ticket waits for two others; the reason names one.
   await expect(queueCard(page, 'polyforge#611').locator('p')).toHaveText(['前置票还没完成：polyforge#610', '等 polyforge#612 完成']);
   await expect(queueCard(page, 'sandbox#90').locator('p')).toHaveText(['正在开跑']);
   await expect(buttons('polyforge#611')).toHaveCount(0);
@@ -359,7 +359,7 @@ test('「确认并开跑」连按只提交一次，成功后在排队中；被�
 
 test('做完的票在「等你核对」：写明已经做完，没有「开跑」；红数算上它', async ({ page }) => {
   await openWorld(page, { ...queueWorld(), cards: queueCards().filter(card => card.wi === 'wi_check') });
-  // It alone is reason enough for the panel to open at the queue.
+  // A ticket waiting for the owner's check is alone reason enough for the panel to open at the queue.
   await expect(tabOf(page, /^队列/)).toHaveAttribute('aria-selected', 'true');
   await expect(tool(page).locator('.shell-tool-attention-count')).toHaveText('1');
   await expect(tabOf(page, /^队列/).getByLabel('1 张等你核对、等你确认或没跑起来')).toHaveText('1');
@@ -616,14 +616,14 @@ test('打开停在哪个页签：有卡住的在运行态，否则有等你的�
   await open(/#500/);
   await on(/^运行态/);
   await expect(cardOf(page, 'polyforge#500')).toHaveAttribute('aria-pressed', 'true');
-  // Its project was filtered out.
+  // The ticket's project was filtered out.
   await page.getByRole('button', { name: '工单入口', exact: true }).click();
   await open(/#611/);
   await on(/^队列/);
   await expect(region(page).getByRole('button', { name: /^polyforge#611/ })).toBeInViewport();
   const flyout = page.getByRole('dialog', { name: '运行详情 polyforge#611' });
   await expect(flyout).toBeVisible();
-  // It started meanwhile: its number opens its own conversation, and its detail does not come back by itself.
+  // The ticket started meanwhile: its number opens its own conversation, and its detail does not come back by itself.
   cards = [...running, { ...queueCards()[1], status: 'running', group: 'running', reason: undefined }];
   await broadcast(page);
   await expect(flyout).toHaveCount(0);

@@ -137,8 +137,8 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
   await expect(page.getByRole('button', { name: '发送', exact: true })).toBeInViewport();
   await fitsWidth(page);
   await shot(page, info, '06-attach');
-  // Its answer, not just the request: the fixture starts the turn when it handles the prompt, and /__fixture/release
-  // refuses a turn that has not started (409).
+  // Wait for the answer, not just the request: the fixture starts the turn when it handles the prompt, and
+  // /__fixture/release refuses a turn that has not started (409).
   const prompt = page.waitForResponse(item => item.request().method() === 'POST' && item.url().endsWith('/api/agent/seed-pi')
     && item.request().postDataJSON()?.type === 'prompt');
   await page.getByRole('button', { name: '发送', exact: true }).click();

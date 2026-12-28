@@ -16,7 +16,7 @@ test.use({ viewport: { width: 1440, height: 980 } });
 const created = (page: Page) => page.waitForRequest(request => new URL(request.url()).pathname === '/api/agent/new');
 const cwdOf = (request: Request) => (request.postDataJSON() as { cwd: string }).cwd;
 
-/** Its project is chosen: the workspace's one. */
+/** The workspace's one project is chosen. */
 async function openCreate(page: Page) {
   await page.getByRole('button', { name: '工单入口' }).click();
   await expect(page.getByRole('region', { name: '工单列表', exact: true }).getByRole('button', { name: /#10/ })).toBeVisible();

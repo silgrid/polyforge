@@ -162,7 +162,8 @@ test('an SVG without colours of its own draws in the theme\'s text colour, light
     + '<text x="12" y="25">深浅都可见</text><circle class="dot" cx="140" cy="20" r="6"/></svg>';
   const scripts: string[] = [];
   page.on('request', request => { if (request.resourceType() === 'script') scripts.push(new URL(request.url()).pathname); });
-  // Its <style> and style attribute apply through the CSSOM: the page's CSP (style-src 'self') refuses them as markup.
+  // The picture's <style> and style attribute apply through the CSSOM: the page's CSP (style-src 'self') refuses them
+  // as markup.
   const markdown = await reply(page, `主题：\n\n${fence('svg', svg)}`);
   const picture = markdown.getByRole('img', { name: 'SVG 图' });
   const colours = () => picture.evaluate(host => {

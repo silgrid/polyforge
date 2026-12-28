@@ -186,7 +186,7 @@ test('updates installed Pi and Claude Code and displays the version read back fr
   const pi = installation(page, 'pi');
   const claude = installation(page, 'claude');
   await expect(pi.getByRole('status')).toHaveText('已安装 · 1.0.0');
-  // It downloads, so its icon is not the one a refresh has.
+  // An update downloads, so its icon is not the one a refresh has.
   const update = pi.getByRole('button', { name: '更新到最新版', exact: true });
   await update.click();
   await expect(update).toBeDisabled();
