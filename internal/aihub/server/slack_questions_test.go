@@ -221,14 +221,15 @@ func TestSlackQuestionAnswer(t *testing.T) {
 func TestSlackQuestionOtherPerson(t *testing.T) {
 	h := newQuestionHost(t)
 	h.questionHost(t, "li", "U2")
-	h.asks(t, h.question(t, "A"))
+	h.reports(t, []api.MachineQuestion{h.question(t, "A")})
+	h.fake.Type("U1", "还没问就打的字", nil)
+	h.hears(t, "U1", "没有送出", 2)
+	h.srv.sendSlack(t.Context())
 	asked := h.lastPost(t)
 	h.fake.Click("U2", asked.TS, questionButtons(t, asked)[0].Value)
 	h.hears(t, "U2", "这条已经处理过了", 2)
 	h.fake.Type("U2", "A", map[string]any{"thread_ts": asked.TS})
 	h.hears(t, "U2", "没有送出", 3)
-	h.fake.Type("U1", "别的事", nil)
-	h.hears(t, "U1", "没有送出", 3)
 	h.presses(t, asked, 0)
 	h.takesAnswer(t, "A")
 }
