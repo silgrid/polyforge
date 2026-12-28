@@ -59,7 +59,7 @@ import { createAgentIndex } from '@polyforge/messaging/station';
 import { localPages } from './faces/local.ts';
 import { files, createPreview, rawReply, serveFrame, createWww, WorkspaceShell } from './faces/files.ts';
 import { items } from './faces/items.ts';
-import { mountedPages, pageFailure, pageKey, pageRows, selectPage } from './faces/http.ts';
+import { mountedPages, pageFailure, pageKey, selectPage } from './faces/http.ts';
 import type { scenario } from './faces/scenario.ts';
 import { respond, type PageCall, type PageBindings } from './faces/page.ts';
 
@@ -106,7 +106,6 @@ export function workspaceRootsOf(file: ReturnType<typeof configFile>): () => rea
 export function createStation(config: Config, nativeAdapters: Partial<Record<Harness, Adapter>> & { pi: Adapter; claude: Adapter }, providedHarnesses?: ReturnType<typeof createHarnesses>,
   bus?: Bus, resourceRoots?: { cgroup: string; proc: string }, extra?: ReturnType<typeof scenario>,
   runtime?: { launch?: EngineLaunch; log: EngineOptions['log']; env?: NodeJS.ProcessEnv }) {
-  const rows = pageRows;
   const startedAt = Date.now();
   const { state, workspace, web } = config;
   const factory = config.factoryWorkflows ?? 'workflows';
@@ -451,11 +450,10 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
 
   /**
    * 403 for another origin, or a frame of any page: a dev page in a frame of the host origin would be the host page's
-   * own origin. 401 without a host login.
+   * own origin.
    */
-  function previewRefusal(req: IncomingMessage, origin: URL): 401 | 403 | undefined {
+  function previewRefusal(req: IncomingMessage, origin: URL): 403 | undefined {
     if (!sameOrigin(req, origin) || embedded.has(String(req.headers['sec-fetch-dest']))) return 403;
-
   }
 
   /**
@@ -464,13 +462,12 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
    * as a page, or frames the frame page, never by a fetch, a subresource or a frame of a dev page itself. The login is
    * the host origin's cookie.
    */
-  function previewOriginRefusal(req: IncomingMessage, origin: URL, home: URL, frame: boolean): 401 | 403 | undefined {
+  function previewOriginRefusal(req: IncomingMessage, origin: URL, home: URL, frame: boolean): 403 | undefined {
     const dest = req.headers['sec-fetch-dest'];
     const sameSite = (req.method === 'GET' || req.method === 'HEAD') && req.headersDistinct.origin === undefined &&
       req.headers['sec-fetch-site'] === 'same-site' && req.headers['sec-fetch-mode'] === 'navigate' &&
       (dest === 'document' || (frame && dest === 'iframe'));
     if (!sameOrigin(req, origin) && !sameSite) return 403;
-
   }
 
   const image = sessionImageRoute((id, name) => store.imagePath(id, name));
@@ -510,7 +507,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
       retryClaimed: (profile, wi) => services.hubs.get(profile)?.retryClaimed?.(wi), closed: services.sources.closed }),
     ...files(preview, readRoot, writeRoot, filePlace, fileReadOnly),
     ...hostPages(pf, workspace, workspaces.scope, state, github, health, debugSources, resourceSampler,
-      { drafts: services.drafts }, hostUpdate, resourceRoots),
+      { drafts: services.drafts, connection: profile => services.hubs.get(profile)?.client }, hostUpdate, resourceRoots),
     ...localPages({ directory: services.directory, mailbox: services.mailbox, office: services.office, drafts: services.drafts, sessions: services.sessions, rounds,
       scope: workspaces.scope, workspaceOf: workspaces.workspaceOf, hubs: () => services.hubs,
       ticketSlug,
@@ -630,12 +627,9 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
     const verify = () => authorizeRequest(token);
     if (method === 'GET') return json(res, 200, modelConnections.read(verify));
-    if (method === 'POST') {
-      const body = await readJson(req, maxModelConnectionsRequestBytes);
-      verify();
-      return json(res, 200, catalogsChanged(await modelConnections.write(body, verify)));
-    }
-    throw new HttpError(405, 'Method not allowed.');
+    const body = await readJson(req, maxModelConnectionsRequestBytes);
+    verify();
+    return json(res, 200, catalogsChanged(await modelConnections.write(body, verify)));
   }
 
   async function models(call: PageCall) {
@@ -653,14 +647,11 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
     const verify = () => authorizeRequest(token);
     if (method === 'GET') return json(res, 200, harnessEnv.read(verify));
-    if (method === 'POST') {
-      const body = await readJson(req, maxHarnessEnvRequestBytes);
-      verify();
-      // A paired phone (its app or its browser) never gets a value: its page only says to edit them on a computer.
-      if (body.action === 'reveal' && !authorize(call.principal, selectPage('http', 'POST', url.pathname, !!config.native, true)!.operation)) throw new HttpError(403, '环境变量的值请在电脑上查看。');
-      return json(res, 200, harnessEnv.write(body, verify));
-    }
-    throw new HttpError(405, 'Method not allowed.');
+    const body = await readJson(req, maxHarnessEnvRequestBytes);
+    verify();
+    // A paired phone (its app or its browser) never gets a value: its page only says to edit them on a computer.
+    if (body.action === 'reveal' && !authorize(call.principal, selectPage('http', 'POST', url.pathname, !!config.native, true)!.operation)) throw new HttpError(403, '环境变量的值请在电脑上查看。');
+    return json(res, 200, harnessEnv.write(body, verify));
   }
 
   async function instructions(call: PageCall) {
@@ -680,12 +671,9 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
     const verify = () => authorizeRequest(token);
     if (method === 'GET') return json(res, 200, await subagentSettings.read(verify));
-    if (method === 'POST') {
-      const body = await readJson(req, 4096);
-      verify();
-      return json(res, 200, await subagentSettings.write(body, verify));
-    }
-    throw new HttpError(405, 'Method not allowed.');
+    const body = await readJson(req, 4096);
+    verify();
+    return json(res, 200, await subagentSettings.write(body, verify));
   }
 
   async function types(call: PageCall) {
@@ -703,12 +691,9 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
     const verify = () => authorizeRequest(token);
     if (method === 'GET') return json(res, 200, await sessionDefaults.read(verify));
-    if (method === 'POST') {
-      const body = await readJson(req, 4096);
-      verify();
-      return json(res, 200, catalogsChanged(await sessionDefaults.write(body, verify)));
-    }
-    throw new HttpError(405, 'Method not allowed.');
+    const body = await readJson(req, 4096);
+    verify();
+    return json(res, 200, catalogsChanged(await sessionDefaults.write(body, verify)));
   }
 
   async function settingsPage(call: PageCall) {
@@ -716,19 +701,16 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     const method = call.operation.method;
     const verify = () => authorizeRequest(token);
     if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
-    if (url.pathname === '/api/settings' && method === 'GET') return json(res, 200, await settings.read(verify));
-    if (url.pathname === '/api/settings/config' && method === 'POST') {
-      const input = await readJson(req, 24 * 1024);
-      if ((input.kind === 'cell-add' || input.kind === 'cell-rotate-key' || input.kind === 'cell-server' || input.kind === 'cell-remove') && req.headers.origin !== origin.origin) {
-        throw new HttpError(403, 'Workstation Origin required.');
-      }
-      verify();
-      const written = await settings.write(input, verify, requestAborted(res));
-      // Published subagents can inherit the host model chain.
-      if (input.kind === 'tier') void subagentSettings.refresh();
-      return json(res, 200, written);
+    if (method === 'GET') return json(res, 200, await settings.read(verify));
+    const input = await readJson(req, 24 * 1024);
+    if ((input.kind === 'cell-add' || input.kind === 'cell-rotate-key' || input.kind === 'cell-server' || input.kind === 'cell-remove') && req.headers.origin !== origin.origin) {
+      throw new HttpError(403, 'Workstation Origin required.');
     }
-    throw new HttpError(405, 'Method not allowed.');
+    verify();
+    const written = await settings.write(input, verify, requestAborted(res));
+    // Published subagents can inherit the host model chain.
+    if (input.kind === 'tier') void subagentSettings.refresh();
+    return json(res, 200, written);
   }
 
   async function statePage(call: PageCall) {
@@ -736,12 +718,9 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     const method = call.operation.method;
     if (url.search) throw new HttpError(400, 'Client state does not accept query parameters.');
     if (method === 'GET') return json(res, 200, clientState.read());
-    if (method === 'PATCH') {
-      const patch = await readJson(req, maxClientStateRequestBytes);
-      authorizeRequest(token);
-      return json(res, 200, clientState.write(patch));
-    }
-    throw new HttpError(405, 'Method not allowed.');
+    const patch = await readJson(req, maxClientStateRequestBytes);
+    authorizeRequest(token);
+    return json(res, 200, clientState.write(patch));
   }
 
   async function terminals(call: PageCall) {
@@ -749,8 +728,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     const method = call.operation.method;
     if (url.search) throw new HttpError(400, 'Terminals do not accept query parameters.');
     if (method === 'GET') return json(res, 200, { running: workspaceShell.running });
-    if (method === 'DELETE') return json(res, 200, { ok: true, closed: await workspaceShell.closeAll() });
-    throw new HttpError(405, 'Method not allowed.');
+    return json(res, 200, { ok: true, closed: await workspaceShell.closeAll() });
   }
 
   async function webAuth(call: PageCall) {
@@ -768,21 +746,18 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
       revokeInactive();
       return json(res, 200, { ok: true });
     }
-    if (method === 'POST') {
-      const checkLimit = () => {
-        const retry = auth.retryAfter(origin);
-        if (!retry) return;
-        res.setHeader('retry-after', retry);
-        throw new HttpError(429, 'Too many login attempts.');
-      };
-      checkLimit();
-      const { password } = await readJson(req);
-      checkLimit();
-      if (!auth.login(req, res, password, origin)) throw new HttpError(401, 'Incorrect workstation password.');
-      revokeInactive(false);
-      return json(res, 200, { ok: true });
-    }
-    throw new HttpError(405, 'Method not allowed.');
+    const checkLimit = () => {
+      const retry = auth.retryAfter(origin);
+      if (!retry) return;
+      res.setHeader('retry-after', retry);
+      throw new HttpError(429, 'Too many login attempts.');
+    };
+    checkLimit();
+    const { password } = await readJson(req);
+    checkLimit();
+    if (!auth.login(req, res, password, origin)) throw new HttpError(401, 'Incorrect workstation password.');
+    revokeInactive(false);
+    return json(res, 200, { ok: true });
   }
 
   async function streamOpen(call: PageCall) {
@@ -980,7 +955,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     if (api && !sameOrigin(req, origin)) throw refused(403, '请求来源不被允许。');
     const token = auth.authenticated(req, previewOf) ?? '';
     const principal = { kind: !token ? 'none' as const : devices.sessionDevice(token) ? 'device' as const : 'user' as const };
-    const match = selectPage(face, method!, path, !!config.native, false, rows);
+    const match = selectPage(face, method!, path, !!config.native);
     if (!match) {
       if (api && !token) throw refused(401, loginRequired, { accepted: false });
       throw refused(404, 'Not found.');
@@ -1028,7 +1003,6 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     }
   }
 
-  const failure = pageFailure;
   // Only a preview's upgrade (a dev server's WebSocket) is one; any other request that asks for one is served as plain.
   // shouldUpgradeCallback is Node 24's, which @types/node 22 does not declare: passed as a variable.
   // The TLS pair is read now: readConfig saw both files, and one gone since fails the boot naming the directory.
@@ -1038,9 +1012,9 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
   const onRequest = (req: IncomingMessage, res: ServerResponse) => {
     res.setHeader('cache-control', 'no-store');
     res.setHeader('x-content-type-options', 'nosniff');
-    void Promise.resolve().then(() => requestIds.run(requestKey(req), res, () => handle(req, res), failure)).catch(error => {
+    void Promise.resolve().then(() => requestIds.run(requestKey(req), res, () => handle(req, res), pageFailure)).catch(error => {
       if (res.headersSent || res.destroyed) { res.destroy(); return; }
-      const { status, value } = failure(error);
+      const { status, value } = pageFailure(error);
       json(res, status, value);
     });
   };
@@ -1056,7 +1030,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
       if (refusal) return rawReply(socket, refusal, refusal === 401 ? loginRequired : '请求来源不被允许。');
       void preview.upgrade(req, socket, head, url, origin).catch(() => socket.destroy());
     } catch (error) {
-      const { status, value } = failure(error);
+      const { status, value } = pageFailure(error);
       rawReply(socket, status, String(value.error));
     }
   };
@@ -1091,6 +1065,6 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
   }
 
   void services.reconcile();
-  const operations = mountedPages(pages, previewPages, onUpgrade, rows);
+  const operations = mountedPages(pages, previewPages, onUpgrade);
   return { server, previewServer, close, origins, operations, services };
 }

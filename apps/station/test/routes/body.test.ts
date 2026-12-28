@@ -8,6 +8,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createEngine, parseEngineArgs } from '../../src/engine/index.ts';
+import { headless } from '../engine/headless.ts';
 
 const T = { timeout: 60_000 };
 
@@ -38,7 +39,8 @@ test('an analysis route: a wrong-kind body is DAEMON-400 naming the field, a JSO
   const launch = parseEngineArgs(['--config', config, '--workflows-dir', join(home, 'workflows'), '--data-dir', join(home, 'data'),
     '--socket', join(home, 'station.sock'), '--machine-id', 'fixture', '--server', 'http://127.0.0.1:9', '--api-key', 'fixture',
     '--heartbeat-every', '0']);
-  const engine = await createEngine(launch, { home, cwd: home, env: { HOME: home, PATH: process.env.PATH }, log() {} });
+  const opts = { home, cwd: home, env: { HOME: home, PATH: process.env.PATH }, log() {} };
+  const engine = await createEngine(launch, opts, headless(launch, opts));
   try {
     await engine.start();
     const post = async (body: string) => answer(await engine.router.dispatch({ method: 'POST', path: '/ticket/review',

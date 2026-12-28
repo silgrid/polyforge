@@ -3,7 +3,7 @@ import { ensureLaneSession, listLaneSessions, ownerReply } from '@polyforge/exec
 import { LaneError, type workflow } from '@polyforge/workflow';
 import { pageKey } from './http.ts';
 import { HttpError, json, readJson, refused, writeError, type Data } from '../http.ts';
-import { owner, type StationServices } from '../services.ts';
+import type { StationServices } from '../services.ts';
 import { LaneRequestError, laneAnswer, laneErrorCode, laneErrorStatus, parseLaneBody } from './lane-requests.ts';
 import type { PageBindings, PageCall } from './page.ts';
 
@@ -53,11 +53,7 @@ export function executionPages(services: StationServices, { lanes, custom, settl
   bind(ownerInbox.list, async ({ url }) => {
     const q = url.searchParams;
     if (q.get('for') !== 'owner') throw new HttpError(400, 'Expected owner inbox');
-    const [first] = all();
-    if (!first) return [];
-    const { profile: hub, project } = first.pair;
-    const messages = await services.mailbox.for(owner, { hub, project }).inbox('owner', {
-      since: q.get('since') ?? undefined, unread: q.get('unread') === 'true' });
+    const messages = services.mailbox.ownerInbox({ since: q.get('since') ?? undefined, unread: q.get('unread') === 'true' });
     return messages.filter(m => m.hub !== undefined && m.project !== undefined && services.hubs.get(m.hub)?.projects.rows.has(m.project));
   });
   bind(ownerInbox.ack, async ({ principal }, { id, reply: text }) => {

@@ -8,7 +8,7 @@ import type { Identity } from '@polyforge/contract/host';
 import { configFile } from '@polyforge/settings';
 import { createEngine } from '../../src/engine/host.ts';
 import { parseEngineArgs } from '../../src/engine/launch.ts';
-import { headless } from '../../src/headless.ts';
+import { headless } from './headless.ts';
 import { recordingHub } from '../../../../test/ts/hub.mts';
 
 const T = { timeout: 60_000 };

@@ -12,7 +12,7 @@ import { defaultMaxConcurrentJobs } from '@polyforge/settings';
 import { writeProjectSettings } from '../../../../test/fixtures/project-settings.ts';
 
 const T = { timeout: 60_000 };
-const MAIN = fileURLToPath(new URL('../../src/main.ts', import.meta.url));
+const MAIN = fileURLToPath(new URL('./main.ts', import.meta.url));
 const WORKFLOWS = fileURLToPath(new URL('../../../../workflows', import.meta.url));
 
 interface World {

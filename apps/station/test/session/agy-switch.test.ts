@@ -1,4 +1,4 @@
-// carries: apps/station/src/production.ts apps/station/src/station.ts apps/station/src/headless.ts packages/session/src/host.ts packages/session/src/agy-account.ts packages/session/src/adapters/acp.ts
+// carries: apps/station/src/production.ts apps/station/src/station.ts apps/station/test/engine/headless.ts packages/session/src/host.ts packages/session/src/agy-account.ts packages/session/src/adapters/acp.ts
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -8,7 +8,7 @@ import { readConfig } from '@polyforge/settings/service';
 import { agyAccounts } from '../../../../test/fixtures/agy-accounts.mts';
 import { later } from '../../../../test/fixtures/teardown.ts';
 import { defaultLaunch } from '../../src/engine/index.ts';
-import { headless } from '../../src/headless.ts';
+import { headless } from '../engine/headless.ts';
 import { owner } from '../../src/services.ts';
 import { createStation } from '../../src/station.ts';
 import { agyStation, setEnv } from './claude-station.ts';

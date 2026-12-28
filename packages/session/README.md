@@ -15,9 +15,9 @@ not a request. No new network operation is mounted here. Session refusals are
 - `await deliver(principal, { id, text, mode?, images?, sendId? }, signal?)`
   starts a turn, or hands a running one the message before its next model call
   (`mode: 'followUp'`, Pi only: once the turn ends). Delivery is
-  acceptance, not completion. Subscribe before sending. The event sink receives
-  `(session/<id>, 'session.row', frame)` and `step.ended` for a step turn end,
-  including aborted and interrupted turns. The caller decides whether it got a handoff.
+  acceptance, not completion. Subscribe before sending. `publish` receives
+  `(session/<id>, 'session.row', frame)`, which the station hands to the mailbox and keeps
+  off the event bus, and `step.ended` for a step turn end, including aborted and interrupted turns. The caller decides whether it got a handoff.
 - `turn(principal, {id,text}, signal?)` waits for the whole turn and rejects on prompt error, abort or exit. `deliver` only admits a prompt or queues a busy delivery.
 - `start` with `butler: {cell,project,wi,generation}` persists the generation, not its launch variables. Resume with a freshly issued interactive `profile.env`. Rotate by stopping the old id and starting a new generation.
 - Workflow editing sessions are stored sessions of kind `workflow` bound to `{id}`,

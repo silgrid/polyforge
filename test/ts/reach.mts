@@ -12,6 +12,7 @@ import { readConfig } from '../../packages/settings/index.ts';
 import { createStation } from '../../apps/station/src/station.ts';
 import { createEngine, parseEngineArgs } from '../../apps/station/src/engine/index.ts';
 import { selectPage } from '../../apps/station/src/faces/http.ts';
+import { headless } from '../../apps/station/test/engine/headless.ts';
 
 const root = await mkdtemp(join(tmpdir(), 'station-reach-'));
 const workspace = join(root, 'workspace');
@@ -32,9 +33,11 @@ name = "workspace"
 hub = "default"
 `, { mode: 0o600 });
   const env = { HOME: root, XDG_CONFIG_HOME: root, PATH: process.env.PATH ?? '' };
-  const engine = await createEngine(parseEngineArgs(['--config', config, '--data-dir', join(root, 'data'),
+  const launch = parseEngineArgs(['--config', config, '--data-dir', join(root, 'data'),
     '--workflows-dir', workflows,
-    '--pi-bin', join(root, 'pi'), '--claude-bin', join(root, 'claude')]), { home: root, cwd: root, env, log: () => {} });
+    '--pi-bin', join(root, 'pi'), '--claude-bin', join(root, 'claude')]);
+  const opts = { home: root, cwd: root, env, log: () => {} };
+  const engine = await createEngine(launch, opts, headless(launch, opts));
   const bus = createBus();
   const stationConfig = readConfig({ PF_STATION_PASSWORD: 'fixture', PF_STATION_ORIGIN: 'https://fixture.test',
     PF_STATION_WORKSPACE: workspace, PF_STATION_STATE: join(root, 'state'), PF_STATION_PF: join(root, 'pf') });

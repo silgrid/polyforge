@@ -1,4 +1,4 @@
-// carries: apps/station/src/production.ts apps/station/src/station.ts apps/station/src/headless.ts packages/session/src/host.ts packages/session/src/claude-account.ts
+// carries: apps/station/src/production.ts apps/station/src/station.ts apps/station/test/engine/headless.ts packages/session/src/host.ts packages/session/src/claude-account.ts
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -7,7 +7,7 @@ import type { Sessions } from '@polyforge/session/service';
 import { claudeAccounts, gateway, type ClaudeRow } from '../../../../test/fixtures/claude-accounts.mts';
 import { later } from '../../../../test/fixtures/teardown.ts';
 import { defaultLaunch } from '../../src/engine/index.ts';
-import { headless } from '../../src/headless.ts';
+import { headless } from '../engine/headless.ts';
 import { owner } from '../../src/services.ts';
 import { claudeStation } from './claude-station.ts';
 

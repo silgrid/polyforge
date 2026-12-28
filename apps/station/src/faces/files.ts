@@ -140,6 +140,7 @@ export function createWww(options: Parameters<typeof staticFiles>[0]) {
       return;
     }
     if (found.kind === 'missing') return notFound(res, home);
+    if (found.kind === 'shared') return notFound(res, home, `有两个工作空间的文件夹都叫 ${found.name}，请在设置里改掉一个。`);
     const file = await open(found.path, 'r').catch(() => undefined);
     if (!file) return notFound(res, home);
     res.writeHead(200, { 'content-type': contentType(found.path), 'content-length': found.size });
@@ -171,8 +172,8 @@ export function createWww(options: Parameters<typeof staticFiles>[0]) {
     page(res, 403, '请求来源不被允许', ['静态文件链接只能从主机页面打开，或直接输入到地址栏。']);
   }
 
-  function notFound(res: ServerResponse, home: URL): void {
-    page(res, 404, '找不到这个文件', ['地址的格式是 /files/<工作空间>/<路径>，文件在该工作空间的 www/ 目录里；目录打开其中的 index.html。'],
+  function notFound(res: ServerResponse, home: URL, reason = '地址的格式是 /files/<工作空间>/<路径>，文件在该工作空间的 www/ 目录里；目录打开其中的 index.html。'): void {
+    page(res, 404, '找不到这个文件', [reason],
       { actions: [{ href: `${home.origin}/app/`, text: '返回主机' }] });
   }
 

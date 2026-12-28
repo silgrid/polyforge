@@ -45,6 +45,17 @@ const run = { wi: 'one', lane: { project: 'demo' }, step: 'build', round: 2, sta
 
 const userFrame = (requestId: string) => ({ type: 'message_end', message: { role: 'user', requestId } });
 
+test('所有者收件箱不用项目：每个项目的提问都在，可以只看没读的', async t => {
+  const { service, agent } = fixture(t);
+  const { id } = await agent.send(me, 'owner', { text: 'first' });
+  await service.for(butler, other).send(peer, 'owner', { text: 'second' });
+  const texts = (rows: Message[]) => rows.map(({ hub, text }) => [hub, text]);
+  assert.deepEqual(texts(service.ownerInbox()), [['red', 'first'], ['blue', 'second']]);
+  await service.for(user, scope).ack('owner', id);
+  assert.deepEqual(texts(service.ownerInbox({ unread: true })), [['blue', 'second']]);
+  assert.deepEqual(texts(service.ownerInbox({ since: id })), [['blue', 'second']]);
+});
+
 test('busy owner mail keeps its author and waits for the matching user echo, not admission', async t => {
   const { state } = fixture(t);
   const calls: string[] = [];

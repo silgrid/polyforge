@@ -41,7 +41,7 @@ function host(t: TestContext, { state, image = unused }: { state?: string; image
     },
     project: unused, history: unused, ack: unused, image: unused, deleteImage: unused, create: unused, remove: unused, addMembers: unused, removeMember: unused, leave: unused,
   };
-  const team = createTeam(() => hub, { drafts });
+  const team = createTeam(() => hub, { drafts, connection: () => undefined });
   const list = () => team.list(user, { profile: 'hub', verify() {}, resolve: async () => ({ cwd: '/w', projects: [] }) }, signal);
   let key = 0;
   const send = (body: Record<string, unknown>, requested = `0faf1898-ea66-41bb-8a09-${String(++key).padStart(12, '0')}`) =>

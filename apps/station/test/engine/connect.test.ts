@@ -8,7 +8,7 @@ import { writeProjectSettings } from '../../../../test/fixtures/project-settings
 import { recordingHub } from '../../../../test/ts/hub.mts';
 import type { Connection } from '@polyforge/execution';
 import { createEngine, parseEngineArgs } from '../../src/engine/index.ts';
-import { headless } from '../../src/headless.ts';
+import { headless } from './headless.ts';
 
 /** AIHub's own copy of every project's settings differs from what this host may use. */
 async function twoProjects(t: TestContext) {

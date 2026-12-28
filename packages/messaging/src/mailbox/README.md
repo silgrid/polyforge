@@ -26,7 +26,7 @@ delivery wraps the model prompt with the source, message id and reply-by-id line
 formal owner text is kept verbatim. `recover()` rechecks pending ordinary mail without
 reviving archived objects, and an unresolved logical butler stays pending.
 
-Forward `session.row` events to `service.sessionRow(sessionId, event)`: only a user
+Hand the sessions' `session.row` frames, which are not on the bus, to `service.sessionRow(sessionId, event)`: only a user
 `message_end` whose `requestId` matches a stored input confirms delivery, setting
 `delivered` without marking it read. A Step holds its ordinary mail while the brief is
 not yet accepted; `resume(id, 'formal')` replays formal owner answers before the brief,
@@ -68,7 +68,8 @@ returns a `Mailbox`. `butlerAddress(scope)` is `butler:<hub>/<project>`. Ordinar
 mail goes through `service.local(actor)` from `user:owner@localhost` or a concrete
 `session:<id>`; ordinary mail never uses the formal `owner` address. A butler may send
 to owner, other butlers and its project's sessions and read/ack only its own box; with
-`wi` it reads/acknowledges only that ticket's mail in the logical box.
+`wi` it reads/acknowledges only that ticket's mail in the logical box. `ownerInbox(query?)`
+reads the formal `owner` box, which every project of this host shares.
 
 A project has no butler of its own, so a letter to `butler:<hub>/<project>` goes by the
 ticket it names:

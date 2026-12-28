@@ -12,7 +12,7 @@ import { formatLane } from '@polyforge/workflow';
 import { recordingHub } from '../../../../test/ts/hub.mts';
 import { later } from '../../../../test/fixtures/teardown.ts';
 import { createEngine, parseEngineArgs } from '../../src/engine/index.ts';
-import { headless } from '../../src/headless.ts';
+import { headless } from './headless.ts';
 
 const T = { timeout: 60_000 };
 const script = fileURLToPath(new URL('../../../../packages/session/test/fixtures/session-script.mjs', import.meta.url));

@@ -262,7 +262,7 @@ func tsStationDevEntry() []string {
 	if err != nil {
 		root = ".."
 	}
-	return []string{node, "--conditions=source", filepath.Join(root, "apps", "station", "src", "main.ts")}
+	return []string{node, "--conditions=source", filepath.Join(root, "apps", "station", "test", "engine", "main.ts")}
 }
 
 func commandPrefix(env string, def ...string) []string {

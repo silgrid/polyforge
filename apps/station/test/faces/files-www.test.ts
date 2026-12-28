@@ -47,7 +47,12 @@ async function station(t: TestContext, env: Record<string, string> = { PF_STATIO
   assert.equal(login.status, 200, login.text);
   const cookie = [login.headers['set-cookie']!].flat().map(line => line.split(';', 1)[0]).find(c => c.startsWith('pi_web_session_30153='))!;
   assert.ok(cookie);
-  return { port, demo, cookie,
+  const share = async () => {
+    const twin = join(workspace, 'nested', 'demo');
+    await mkdir(twin, { recursive: true });
+    await registeredFolders(state, [twin]);
+  };
+  return { port, demo, cookie, share,
     at: (path: string, headers: Record<string, string> = {}, method = 'GET') => send(port, method, path, { host: previewHost, cookie, ...headers }) };
 }
 
@@ -107,6 +112,17 @@ test('the login and the origin: no login 401, another site 403, the host origin 
     assert.equal(moved.status, 302);
     assert.equal(moved.headers.location, `${preview}/files/demo/report/?a=1`);
   }
+});
+
+test('两个同名的工作空间文件夹：404 页说清楚原因', T, async t => {
+  const { at, share } = await station(t);
+  await share();
+  for (const path of ['/files/demo', '/files/demo/report/', '/files/demo/report/assets/a.css']) {
+    const reply = await at(path);
+    assert.equal(reply.status, 404, path);
+    assert.match(reply.text, /有两个工作空间的文件夹都叫 demo，请在设置里改掉一个/, path);
+  }
+  assert.doesNotMatch((await at('/files/other/')).text, /文件夹都叫/);
 });
 
 test('without a preview origin the host origin serves no static file', T, async t => {

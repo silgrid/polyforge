@@ -61,12 +61,6 @@ export function production(config: Config, launch: EngineLaunch | undefined, opt
       await engine.start();
       current = engine;
       failures = 0;
-      void engine.done.then(code => {
-        current = undefined;
-        down = `stopped with exit code ${code}`;
-        if (code !== 0) process.exitCode = code;
-        void close();
-      });
     } catch (error) {
       down = errorText(error);
       opts.log(`pf daemon: ${error instanceof EngineRefusal ? 'refusing to start: ' : ''}${down}`);

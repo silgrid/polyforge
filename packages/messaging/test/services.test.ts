@@ -11,13 +11,33 @@ const user = { kind: 'user' } as const;
 const signal = new AbortController().signal;
 const verify = () => {};
 const unused = () => assert.fail('unexpected hub call');
-const ports = { drafts: { find: () => undefined, sent() {} } };
+const ports = { drafts: { find: () => undefined, sent() {} }, connection: () => undefined };
 
 test('unavailable scope leaves a readable empty listing, but refuses writes', async () => {
   const team = createTeam(() => { throw new Error('unexpected lookup'); }, ports);
   const input = { profile: 'fixture', verify, resolve: async () => { throw new PfError('HTTP-503', 'offline'); } };
   assert.deepEqual(await team.list(user, input, signal), { contacts: [], conversations: [], projects: [], owner: null, unavailable: 'offline' });
   await assert.rejects(team.createGroup(user, { ...input, body: { name: 'test', members: ['peer'] } }, signal), { code: 'HTTP-503' });
+});
+
+test('同一个连接只问一次身份，换密钥重问', async () => {
+  let asked = 0, owner: string | undefined = 'me', connection = { apiKey: 'first' };
+  const team = createTeam(() => ({
+    async who() { asked++; return { owner }; }, contacts: async () => ({ contacts: [] }), conversations: async () => ({ conversations: [] }),
+    async create() { return { id: 'conv_g', kind: 'group', name: 'g', members: [owner, 'peer'], created_by: owner }; },
+    project: unused, history: unused, ack: unused, send: unused, image: unused, deleteImage: unused, remove: unused, addMembers: unused, removeMember: unused, leave: unused,
+  }), { ...ports, connection: () => connection });
+  const input = { profile: 'fixture', verify, resolve: async () => ({ cwd: '/fixture', projects: [] }) };
+  const listed = async () => (await team.list(user, input, signal)).owner;
+  assert.deepEqual([await listed(), await listed()], ['me', 'me']);
+  await team.createGroup(user, { ...input, body: { name: 'g', members: ['peer'] } }, signal);
+  assert.equal(asked, 1, 'a refresh and a write use what the connection answered');
+  connection.apiKey = 'second';
+  owner = 'someone-else';
+  assert.deepEqual([await listed(), await listed(), asked], ['someone-else', 'someone-else', 2], 'a new key is asked for');
+  connection = { apiKey: 'second' };
+  owner = undefined;
+  assert.deepEqual([await listed(), await listed(), asked], [null, null, 4], 'a new connection is asked, and again while it does not say');
 });
 
 test('a retry reuses the send and its receipt after the first caller disconnects', async () => {

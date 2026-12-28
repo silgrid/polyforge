@@ -127,7 +127,7 @@ test('static pages resolve only a unique workspace’s www tree, with directory 
   assert.deepEqual(await find('/files/demo/'), { kind: 'file', path: join(tree, 'index.html'), size: 4 });
   assert.deepEqual(await find('/files/demo/outside'), { kind: 'missing' });
   roots.push({ path: join(cwd, 'other', 'demo') });
-  assert.deepEqual(await find('/files/demo/'), { kind: 'missing' });
+  assert.deepEqual(await find('/files/demo/'), { kind: 'shared', name: 'demo' });
 });
 
 test('the preview list and frame use opposite ends of the configured origin pair', async t => {

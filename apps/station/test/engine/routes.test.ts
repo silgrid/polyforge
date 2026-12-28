@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { setImmediate, setTimeout as delay } from 'node:timers/promises';
 import { createEngine, type EngineHost } from '../../src/engine/host.ts';
 import { parseEngineArgs } from '../../src/engine/launch.ts';
-import { headless } from '../../src/headless.ts';
+import { headless } from './headless.ts';
 import { writeProjectSettings } from '../../../../test/fixtures/project-settings.ts';
 import { recordingHub } from '../../../../test/ts/hub.mts';
 import { refusalReason, releaseEvents, type Connection } from '@polyforge/execution';

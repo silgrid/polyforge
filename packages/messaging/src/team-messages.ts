@@ -99,8 +99,12 @@ export type TeamHub = {
   removeMember(target: Target, conversation: string, user: string): Promise<unknown>;
   leave(target: Target, conversation: string): Promise<unknown>;
 };
-/** What a send needs of the host: the drafts of its sessions. */
-export type TeamPorts = { drafts: Pick<Drafts, 'find' | 'sent'> };
+export type TeamPorts = {
+  /** The replies this host's sessions drafted. */
+  drafts: Pick<Drafts, 'find' | 'sent'>;
+  /** Undefined while the Cell is not connected. Its key can change while it stays. */
+  connection(profile: string): { readonly apiKey: string } | undefined;
+};
 
 function declined(result: unknown): result is PfRefusal {
   return result instanceof PfRefusal && result.declined;
@@ -229,16 +233,23 @@ function validGroup(input: Data): { name: string; members: string[] } {
 }
 
 /** Each Cell has its own identity, previews and in-flight sends. */
-function createTeamCell(hub: TeamHub) {
+function createTeamCell(hub: TeamHub, connection: () => { readonly apiKey: string } | undefined) {
   const sends = new Set<string>();
 
   const { history } = hub;
 
+  let known: { connection: object; key: string; owner: string } | undefined;
   /**
    * The user the Cell's AIHub key answers for (`pf whoami`), as whom AIHub sends and lists. Not the local user_id: a
    * Cell added in Settings has none, and one that is set may name someone else.
    */
-  const readOwner = hub.who;
+  async function readOwner(target: Target): Promise<{ owner?: string }> {
+    const now = connection(), key = now?.apiKey ?? '';
+    if (known && known.connection === now && known.key === key) return known;
+    const { owner } = await hub.who(target);
+    if (now && owner) known = { connection: now, key, owner };
+    return { owner };
+  }
 
   async function readContacts(target: Target, owner: string): Promise<Contact[] | undefined> {
     // the contacts are the members of the projects the Cell's mapping names
@@ -533,7 +544,7 @@ type WithImage = { message: string; image: string };
 type Write = { body: Data };
 type Cell = ReturnType<typeof createTeamCell>;
 
-export function createTeam(connect: (profile: string) => TeamHub, { drafts }: TeamPorts) {
+export function createTeam(connect: (profile: string) => TeamHub, { drafts, connection }: TeamPorts) {
   const cells = new Map<string, Cell>();
   const requests = new Map<string, { fingerprint: string; receipt: Promise<Data>; expiresAt: number }>();
 
@@ -550,7 +561,7 @@ export function createTeam(connect: (profile: string) => TeamHub, { drafts }: Te
       }
       verify();
       let cell = cells.get(profile);
-      if (!cell) cells.set(profile, cell = createTeamCell(connect(profile)));
+      if (!cell) cells.set(profile, cell = createTeamCell(connect(profile), () => connection(profile)));
       const result = await invoke(cell, { ...resolved, signal });
       verify();
       return result;
