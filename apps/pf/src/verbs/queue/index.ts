@@ -115,7 +115,7 @@ const queueVerb: Verb = {
       attrs: (fs.lookup('attr')!.value as StringList).items, limit: fs.changed('limit') ? int(fs, 'limit') : undefined, after: str(fs, 'after'),
       mine: fs.changed('mine') ? str(fs, 'mine') : undefined,
     };
-    queueFilter(input);
+    queueFilter(input); // for its checks alone: a refusal comes before any config is resolved or request sent
     cli.bindProject(project); // --project names its Cell in a shared directory
     const merged = project === '' && input.readable !== true;
     if (merged) {
