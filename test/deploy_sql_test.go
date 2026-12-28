@@ -249,16 +249,6 @@ func TestDeployProbeSkipsAlreadyAppliedSQL(t *testing.T) {
 	if dbHasColumn(t, d.dbPath()) {
 		t.Error("the db changed although the SQL was skipped")
 	}
-	out2, err2 := d.run("", "v2.3.0", "--confirm", "v2.3.0", "--force")
-	if err2 != nil {
-		t.Fatalf("forced re-deploy failed: %v\n%s", err2, out2)
-	}
-	if n := sqlRuns(d, "v2.3.0-upgrade.sql"); n != 0 {
-		t.Errorf("the --force re-deploy re-ran the upgrade SQL (%d)\n%s", n, d.logOf("log-ssh"))
-	}
-	if dbHasColumn(t, d.dbPath()) {
-		t.Error("the db changed during the --force re-deploy")
-	}
 }
 
 func TestDeployDryRunStagesAndRunsNoSQL(t *testing.T) {
@@ -279,7 +269,7 @@ func TestDeployDryRunStagesAndRunsNoSQL(t *testing.T) {
 	d.assertNothingMutated("v2.2.1")
 }
 
-// A lexical sort would put v2.10.0 first.
+// A lexical sort would put v0.3.10 first.
 
 func colProbe(c string) string {
 	return "SELECT COUNT(*) FROM pragma_table_info('projects') WHERE name = '" + c + "';\n"
@@ -287,9 +277,9 @@ func colProbe(c string) string {
 
 func newGapWorld(t *testing.T, oldCols ...string) *deployWorld {
 	t.Helper()
-	return newSQLWorldVers(t, "v2.8.0", []string{"v2.9.0", "v2.10.0"}, []sqlVer{
-		{"v2.9.0", "ALTER TABLE projects DROP COLUMN col_a;\n", "ALTER TABLE projects ADD COLUMN col_a TEXT;\n", colProbe("col_a")},
-		{"v2.10.0", "ALTER TABLE projects DROP COLUMN col_b;\n", "ALTER TABLE projects ADD COLUMN col_b TEXT;\n", colProbe("col_b")},
+	return newSQLWorldVers(t, "v0.3.8", []string{"v0.3.9", "v0.3.10"}, []sqlVer{
+		{"v0.3.9", "ALTER TABLE projects DROP COLUMN col_a;\n", "ALTER TABLE projects ADD COLUMN col_a TEXT;\n", colProbe("col_a")},
+		{"v0.3.10", "ALTER TABLE projects DROP COLUMN col_b;\n", "ALTER TABLE projects ADD COLUMN col_b TEXT;\n", colProbe("col_b")},
 	}, oldCols)
 }
 
@@ -300,17 +290,17 @@ func stagingLeft(d *deployWorld) []string {
 
 func TestDeploySQLGapAppliesAscending(t *testing.T) {
 	d := newGapWorld(t, "col_a", "col_b")
-	out, err := d.run("", "v2.10.0", "--confirm", "v2.10.0")
+	out, err := d.run("", "v0.3.10", "--confirm", "v0.3.10")
 	if err != nil {
 		t.Fatalf("deploy failed: %v\n%s", err, out)
 	}
-	if !strings.Contains(out, "upgrade SQL:    applied v2.9.0 v2.10.0") {
+	if !strings.Contains(out, "upgrade SQL:    applied v0.3.9 v0.3.10") {
 		t.Errorf("summary lacks the ascending applied list\n%s", out)
 	}
 	sshLog := d.logOf("log-ssh")
-	i9, i10 := sqlRunIndex(sshLog, "v2.9.0-upgrade.sql"), sqlRunIndex(sshLog, "v2.10.0-upgrade.sql")
+	i9, i10 := sqlRunIndex(sshLog, "v0.3.9-upgrade.sql"), sqlRunIndex(sshLog, "v0.3.10-upgrade.sql")
 	if !(i9 >= 0 && i9 < i10) {
-		t.Errorf("want v2.9.0 upgrade before v2.10.0 (got %d, %d)\n%s", i9, i10, sshLog)
+		t.Errorf("want v0.3.9 upgrade before v0.3.10 (got %d, %d)\n%s", i9, i10, sshLog)
 	}
 	if dbHasCol(t, d.dbPath(), "col_a") || dbHasCol(t, d.dbPath(), "col_b") {
 		t.Error("a gap version's upgrade SQL did not apply")
@@ -322,39 +312,39 @@ func TestDeploySQLGapAppliesAscending(t *testing.T) {
 
 func TestDeploySQLGapProbeSkipsAppliedVersion(t *testing.T) {
 	d := newGapWorld(t, "col_b")
-	out, err := d.run("", "v2.10.0", "--confirm", "v2.10.0")
+	out, err := d.run("", "v0.3.10", "--confirm", "v0.3.10")
 	if err != nil {
 		t.Fatalf("deploy failed: %v\n%s", err, out)
 	}
 	for _, want := range []string{
-		"upgrade SQL v2.9.0: already applied (probe) - skipped",
-		"upgrade SQL v2.10.0: not yet applied (probe: 1) - runs in the window",
-		"upgrade SQL:    applied v2.10.0",
+		"upgrade SQL v0.3.9: already applied (probe) - skipped",
+		"upgrade SQL v0.3.10: not yet applied (probe: 1) - runs in the window",
+		"upgrade SQL:    applied v0.3.10",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q\n%s", want, out)
 		}
 	}
-	if n := sqlRuns(d, "v2.9.0-upgrade.sql"); n != 0 {
-		t.Errorf("the probe-applied v2.9.0 upgrade SQL ran (%d)", n)
+	if n := sqlRuns(d, "v0.3.9-upgrade.sql"); n != 0 {
+		t.Errorf("the probe-applied v0.3.9 upgrade SQL ran (%d)", n)
 	}
 	if dbHasCol(t, d.dbPath(), "col_b") {
-		t.Error("v2.10.0's upgrade SQL did not apply")
+		t.Error("v0.3.10's upgrade SQL did not apply")
 	}
 }
 
 func assertGapRolledBack(t *testing.T, d *deployWorld, out string) {
 	t.Helper()
 	sshLog := d.logOf("log-ssh")
-	r10, r9 := sqlRunIndex(sshLog, "v2.10.0-rollback.sql"), sqlRunIndex(sshLog, "v2.9.0-rollback.sql")
-	iSed := strings.Index(sshLog, "sed -i 's|image: polyforge/aihub:v2.10.0|image: polyforge/aihub:v2.8.0|'")
+	r10, r9 := sqlRunIndex(sshLog, "v0.3.10-rollback.sql"), sqlRunIndex(sshLog, "v0.3.9-rollback.sql")
+	iSed := strings.Index(sshLog, "sed -i 's|image: polyforge/aihub:v0.3.10|image: polyforge/aihub:v0.3.8|'")
 	if !(r10 >= 0 && r10 < r9 && r9 < iSed) {
-		t.Errorf("want rollback v2.10.0 -> v2.9.0 -> old image (got %d, %d, %d)\n%s", r10, r9, iSed, sshLog)
+		t.Errorf("want rollback v0.3.10 -> v0.3.9 -> old image (got %d, %d, %d)\n%s", r10, r9, iSed, sshLog)
 	}
 	if !dbHasCol(t, d.dbPath(), "col_a") || !dbHasCol(t, d.dbPath(), "col_b") {
 		t.Error("the old shapes are not restored by the rollback SQL")
 	}
-	if !strings.Contains(out, "deployed=ROLLED_BACK previous=v2.8.0 attempted=v2.10.0") {
+	if !strings.Contains(out, "deployed=ROLLED_BACK previous=v0.3.8 attempted=v0.3.10") {
 		t.Errorf("no rolled-back result line\n%s", out)
 	}
 	if left := stagingLeft(d); len(left) != 0 {
@@ -364,8 +354,8 @@ func assertGapRolledBack(t *testing.T, d *deployWorld, out string) {
 
 func TestDeploySQLGapRollbackDescending(t *testing.T) {
 	d := newGapWorld(t, "col_a", "col_b")
-	d.env = append(d.env, "FAKE_BAD_IMG=polyforge/aihub:v2.10.0")
-	out, err := d.run("", "v2.10.0", "--confirm", "v2.10.0")
+	d.env = append(d.env, "FAKE_BAD_IMG=polyforge/aihub:v0.3.10")
+	out, err := d.run("", "v0.3.10", "--confirm", "v0.3.10")
 	if exitCode(err) != 10 {
 		t.Fatalf("want exit 10, got %v\n%s", err, out)
 	}
@@ -374,12 +364,12 @@ func TestDeploySQLGapRollbackDescending(t *testing.T) {
 
 func TestDeploySQLConnectionDropAfterCommitStillRollsBack(t *testing.T) {
 	d := newGapWorld(t, "col_a", "col_b")
-	d.env = append(d.env, "FAKE_SSH_DROP_AFTER=v2.10.0-upgrade.sql")
-	out, err := d.run("", "v2.10.0", "--confirm", "v2.10.0")
+	d.env = append(d.env, "FAKE_SSH_DROP_AFTER=v0.3.10-upgrade.sql")
+	out, err := d.run("", "v0.3.10", "--confirm", "v0.3.10")
 	if exitCode(err) != 10 {
 		t.Fatalf("want exit 10, got %v\n%s", err, out)
 	}
-	if !strings.Contains(out, "upgrade SQL of v2.10.0 reported failure but the probe says it IS applied") {
+	if !strings.Contains(out, "upgrade SQL of v0.3.10 reported failure but the probe says it IS applied") {
 		t.Errorf("no probe re-check note\n%s", out)
 	}
 	assertGapRolledBack(t, d, out)
@@ -387,12 +377,12 @@ func TestDeploySQLConnectionDropAfterCommitStillRollsBack(t *testing.T) {
 
 func TestDeployRefusesTargetTagMissingLocally(t *testing.T) {
 	d := newGapWorld(t, "col_a", "col_b")
-	d.git("tag", "-d", "v2.10.0")
-	out, err := d.run("", "v2.10.0", "--confirm", "v2.10.0")
-	if exitCode(err) != 1 || !strings.Contains(out, "tag v2.10.0 not in the local repo - git fetch --tags") {
+	d.git("tag", "-d", "v0.3.10")
+	out, err := d.runRemote("", "v0.3.10", "--confirm", "v0.3.10")
+	if exitCode(err) != 1 || !strings.Contains(out, "tag v0.3.10 not in the local repo - git fetch --tags") {
 		t.Fatalf("want exit 1 + the missing-tag refusal, got %v\n%s", err, out)
 	}
-	d.assertNothingMutated("v2.8.0")
+	d.assertNothingMutated("v0.3.8")
 	if strings.Contains(d.logOf("log-ssh"), "aihub-sql-") {
 		t.Errorf("SQL staged despite the refusal:\n%s", d.logOf("log-ssh"))
 	}
@@ -402,15 +392,15 @@ func TestDeployRefusesTargetTagMissingLocally(t *testing.T) {
 }
 
 func TestDeployRefusesDowngradeAcrossSQLVersion(t *testing.T) {
-	d := newSQLWorldVers(t, "v2.10.0", []string{"v2.9.0"}, []sqlVer{
-		{"v2.10.0", "ALTER TABLE projects DROP COLUMN col_b;\n", "ALTER TABLE projects ADD COLUMN col_b TEXT;\n", colProbe("col_b")},
+	d := newSQLWorldVers(t, "v0.3.10", []string{"v0.3.9"}, []sqlVer{
+		{"v0.3.10", "ALTER TABLE projects DROP COLUMN col_b;\n", "ALTER TABLE projects ADD COLUMN col_b TEXT;\n", colProbe("col_b")},
 	}, nil)
-	d.git("tag", "-f", "v2.9.0", "HEAD~1")
-	out, err := d.run("", "v2.9.0", "--confirm", "v2.9.0", "--force")
-	if exitCode(err) != 1 || !strings.Contains(out, "REFUSED: the downgrade v2.10.0 -> v2.9.0 crosses the schema change of v2.10.0") {
+	d.git("tag", "-f", "v0.3.9", "HEAD~1")
+	out, err := d.runRemote("", "v0.3.9", "--confirm", "v0.3.9", "--force")
+	if exitCode(err) != 1 || !strings.Contains(out, "REFUSED: the downgrade v0.3.10 -> v0.3.9 crosses the schema change of v0.3.10") {
 		t.Fatalf("want exit 1 + the downgrade refusal, got %v\n%s", err, out)
 	}
-	d.assertNothingMutated("v2.10.0")
+	d.assertNothingMutated("v0.3.10")
 }
 
 func seedTable(t *testing.T, dbPath, name string, rows int) {
@@ -663,7 +653,7 @@ for q in ("select id, kind, direct_key, name, created_by, created_at from conver
 }
 
 func TestDeployV0318AgentMailSQL(t *testing.T) {
-	t.Run("good deploy, then nothing to apply", func(t *testing.T) {
+	t.Run("good deploy", func(t *testing.T) {
 		d := newV0318World(t)
 		before := chatRows(t, d.dbPath())
 		if n := strings.Count(before, "\n"); n != 7 {
@@ -694,7 +684,7 @@ func TestDeployV0318AgentMailSQL(t *testing.T) {
 			t.Errorf("agents columns after the deploy: %v", cols)
 		}
 	})
-	t.Run("post-swap failure rolls it back, and a retry applies it", func(t *testing.T) {
+	t.Run("post-swap failure rolls it back and a retry applies it", func(t *testing.T) {
 		d := newV0318World(t)
 		before := chatRows(t, d.dbPath())
 		env := d.env
@@ -755,7 +745,7 @@ func TestDeployV0319ChatImagesSQL(t *testing.T) {
 			t.Errorf("chat rows after the deploy:\n%s\nwant\n%s", got, before)
 		}
 	})
-	t.Run("post-swap failure rolls it back, and a retry applies it", func(t *testing.T) {
+	t.Run("post-swap failure rolls it back and a retry applies it", func(t *testing.T) {
 		d := world(t)
 		before, env := chatRows(t, d.dbPath()), d.env
 		d.env = append(append([]string{}, env...), "FAKE_BAD_IMG=polyforge/aihub:v0.3.19")

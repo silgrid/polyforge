@@ -118,7 +118,7 @@ func (d *deployWorld) assertSecondUntouched(oldVer string) {
 func TestDeployPreflightListsEveryTarget(t *testing.T) {
 	d := newReadyWorld(t)
 	d.twoTargetEnv(t, "default", "http://fakehost:8080")
-	out, err := d.run("", "--preflight")
+	out, err := d.runRemote("", "--preflight")
 	if err != nil {
 		t.Fatalf("a two-target preflight failed: %v\n%s", err, out)
 	}
@@ -146,7 +146,7 @@ func TestDeployTargetsSingleTargetBehavesAsPolyforge75(t *testing.T) {
 		"PF_CELL_TARGETS="+cellTargetsVar(
 			[3]string{"default", "http://fakehost:8080", filepath.Join(d.w, "cfg", "deploy-default.env")},
 			[3]string{"public", "http://fakehost2:8080", pubEnv}))
-	out, err := d.run("", "v2.3.0", "--dry-run")
+	out, err := d.runRemote("", "v2.3.0", "--dry-run")
 	if err != nil || !strings.Contains(out, "dry-run: steps 0-1 ran read-only") {
 		t.Fatalf("one target must run the polyforge#75 path: %v\n%s", err, out)
 	}
@@ -154,7 +154,7 @@ func TestDeployTargetsSingleTargetBehavesAsPolyforge75(t *testing.T) {
 		t.Errorf("one target is no list: nothing of the multi-target mode may show:\n%s", out)
 	}
 	d.assertSecondUntouched("v2.2.1")
-	out, err = d.run("", "--preflight")
+	out, err = d.runRemote("", "--preflight")
 	if err != nil || !strings.Contains(out, "deploy: preflight OK (target root@fakehost2)") {
 		t.Fatalf("one target keeps the polyforge#75 preflight wording: %v\n%s", err, out)
 	}
@@ -171,7 +171,7 @@ func TestDeployTargetsNoDeployEnvRefusesAsPolyforge75(t *testing.T) {
 		"PF_CELL_TARGETS="+cellTargetsVar(
 			[3]string{"default", "http://fakehost:8080", filepath.Join(d.w, "cfg", "deploy.env")},
 			[3]string{"public", "http://fakehost2:8080", missing}))
-	out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0")
+	out, err := d.runRemote("", "v2.3.0", "--confirm", "v2.3.0")
 	if exitCode(err) != 1 || !strings.Contains(out, "REFUSED - PF_DEPLOY_ENV names "+missing) || !strings.Contains(out, "does not exist") {
 		t.Fatalf("zero targets must refuse exactly as polyforge#75: %v\n%s", err, out)
 	}
@@ -190,7 +190,7 @@ func TestDeployTargetsCellNotInListRefused(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			d := newReadyWorld(t)
 			d.twoTargetEnv(t, "staging", "http://stage.example:8080")
-			out, err := d.run("", args...)
+			out, err := d.runRemote("", args...)
 			if exitCode(err) != 1 || !strings.Contains(out, "REFUSED") {
 				t.Fatalf("want exit 1 + REFUSED, got %v\n%s", err, out)
 			}
@@ -224,7 +224,7 @@ func TestDeployTargetsWrongServerRefused(t *testing.T) {
 				t.Fatal(err)
 			}
 			wf(t, pubEnv, strings.Replace(string(b), "AIHUB_HOST=root@fakehost2", "AIHUB_HOST=root@fakehost", 1), 0o600)
-			out, err := d.run("", args...)
+			out, err := d.runRemote("", args...)
 			if exitCode(err) != 1 || !strings.Contains(out, "REFUSED") {
 				t.Fatalf("want exit 1 + REFUSED, got %v\n%s", err, out)
 			}
@@ -269,7 +269,7 @@ func (d *deployWorld) secondCompose() string {
 func TestDeployTargetsSequentialTwoHosts(t *testing.T) {
 	d := newReadyWorld(t)
 	d.twoTargetEnv(t, "public", "http://fakehost2:8080")
-	out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0")
+	out, err := d.runRemote("", "v2.3.0", "--confirm", "v2.3.0")
 	if err != nil {
 		t.Fatalf("a two-target deploy failed: %v\n%s", err, out)
 	}
@@ -305,7 +305,7 @@ func TestDeployTargetsFailureStopsAndMarksRest(t *testing.T) {
 	d := newReadyWorld(t)
 	d.twoTargetEnv(t, "public", "http://fakehost2:8080")
 	d.env = append(d.env, "FAKE_FAIL_UP_IMG=polyforge/aihub2:v2.3.0")
-	out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0")
+	out, err := d.runRemote("", "v2.3.0", "--confirm", "v2.3.0")
 	if exitCode(err) != 10 {
 		t.Fatalf("want exit 10 (the failed target's), got %v\n%s", err, out)
 	}
@@ -329,7 +329,7 @@ func TestDeployTargetsSuccessNotRolledBackOnLaterFailure(t *testing.T) {
 	if err := os.Remove(filepath.Join(d.secondWorld(), "dk-server", "container")); err != nil {
 		t.Fatal(err)
 	}
-	out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0")
+	out, err := d.runRemote("", "v2.3.0", "--confirm", "v2.3.0")
 	if exitCode(err) != 1 {
 		t.Fatalf("want exit 1 (the failed target's), got %v\n%s", err, out)
 	}
@@ -344,7 +344,7 @@ func TestDeployTargetsSuccessNotRolledBackOnLaterFailure(t *testing.T) {
 func TestDeployTargetsAlreadyDeployedSkip(t *testing.T) {
 	d := newReadyWorld(t)
 	d.twoTargetEnvAt(t, "default", "http://fakehost:8080", "v2.3.0")
-	out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0")
+	out, err := d.runRemote("", "v2.3.0", "--confirm", "v2.3.0")
 	if err != nil {
 		t.Fatalf("an already-deployed target must not fail the run: %v\n%s", err, out)
 	}
@@ -366,7 +366,7 @@ func TestDeployForeignVersionLineRefused(t *testing.T) {
 			t.Run(running+" "+name, func(t *testing.T) {
 				d := newDeployWorld(t, running)
 				d.release("v2.3.0", true, digNew, digNew)
-				out, err := d.run("", args...)
+				out, err := d.runRemote("", args...)
 				if exitCode(err) != 1 || !strings.Contains(out, "REFUSED") {
 					t.Fatalf("want exit 1 + REFUSED for a foreign running line, got %v\n%s", err, out)
 				}
@@ -384,7 +384,7 @@ func TestDeployForeignVersionLineRefused(t *testing.T) {
 func TestDeployTargetsForeignLineMarksNotChanged(t *testing.T) {
 	d := newReadyWorld(t)
 	d.twoTargetEnvAt(t, "default", "http://fakehost:8080", "v2.2.1-gmi.1")
-	out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0")
+	out, err := d.runRemote("", "v2.3.0", "--confirm", "v2.3.0")
 	if exitCode(err) != 1 {
 		t.Fatalf("want exit 1 (the refused target's), got %v\n%s", err, out)
 	}
@@ -413,7 +413,7 @@ func TestDeployTargetsSameBackupRootRefused(t *testing.T) {
 				t.Fatal(err)
 			}
 			wf(t, pubEnv, strings.Replace(string(b), "BACKUP_ROOT="+filepath.Join(d.secondWorld(), "backups"), "BACKUP_ROOT="+shared, 1), 0o600)
-			out, err := d.run("", args...)
+			out, err := d.runRemote("", args...)
 			if exitCode(err) != 1 || !strings.Contains(out, "REFUSED") {
 				t.Fatalf("want exit 1 + REFUSED, got %v\n%s", err, out)
 			}
@@ -447,7 +447,7 @@ func TestDeployTargetsMissingHostRefusedBeforeNetwork(t *testing.T) {
 				t.Fatal(err)
 			}
 			wf(t, pubEnv, strings.Replace(string(b), "AIHUB_HOST=root@fakehost2\n", "", 1), 0o600)
-			out, err := d.run("", args...)
+			out, err := d.runRemote("", args...)
 			if exitCode(err) != 1 || !strings.Contains(out, "REFUSED") {
 				t.Fatalf("want exit 1 + REFUSED, got %v\n%s", err, out)
 			}

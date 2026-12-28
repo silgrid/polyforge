@@ -24,7 +24,7 @@ func httpsWorld(t *testing.T, probe string, extra ...string) *deployWorld {
 
 func TestDeployHTTPSFrontFirstEnable(t *testing.T) {
 	d := httpsWorld(t, "ok")
-	out, err := d.run("", "v2.3.0", "--dry-run")
+	out, err := d.runRemote("", "v2.3.0", "--dry-run")
 	if err != nil {
 		t.Fatalf("dry-run: %v\n%s", err, out)
 	}
@@ -46,7 +46,7 @@ func TestDeployHTTPSFrontFirstEnable(t *testing.T) {
 		t.Fatalf("the dry-run edited the compose file:\n%s", d.composeText())
 	}
 
-	out, err = d.run("", "v2.3.0", "--confirm", "v2.3.0")
+	out, err = d.runRemote("", "v2.3.0", "--confirm", "v2.3.0")
 	if err != nil {
 		t.Fatalf("deploy: %v\n%s", err, out)
 	}
@@ -122,7 +122,7 @@ func TestDeployHTTPSPreflightRefuses(t *testing.T) {
 			}
 			for _, args := range [][]string{{"v2.3.0", "--dry-run"}, {"v2.3.0", "--confirm", "v2.3.0"}} {
 				d := httpsWorld(t, c.probe, extra...)
-				out, err := d.run("", args...)
+				out, err := d.runRemote("", args...)
 				if exitCode(err) != 1 || !strings.Contains(out, "REFUSED (HTTPS preflight)") || !strings.Contains(out, c.want) {
 					t.Fatalf("%v: want exit 1 + an HTTPS preflight refusal naming %q, got %v\n%s", args, c.want, err, out)
 				}
@@ -144,7 +144,7 @@ func TestDeployHTTPSRunningFrontAndThePlainPort(t *testing.T) {
 	}
 	t.Run("local closes the plain port to the outside once HTTPS answers", func(t *testing.T) {
 		d := front(t, "ok", "AIHUB_PLAIN_PORT=local")
-		out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0")
+		out, err := d.runRemote("", "v2.3.0", "--confirm", "v2.3.0")
 		if err != nil {
 			t.Fatalf("deploy: %v\n%s", err, out)
 		}
@@ -158,7 +158,7 @@ func TestDeployHTTPSRunningFrontAndThePlainPort(t *testing.T) {
 		d2env := append([]string{}, d.env...)
 		d.env = append(d2env, "AIHUB_PLAIN_PORT=open")
 		d.release("v2.3.1", true, digNew, digNew)
-		if out, err := d.run("", "v2.3.1", "--confirm", "v2.3.1"); err != nil {
+		if out, err := d.runRemote("", "v2.3.1", "--confirm", "v2.3.1"); err != nil {
 			t.Fatalf("deploy back to open: %v\n%s", err, out)
 		}
 		if cf := d.composeText(); !strings.Contains(cf, `    ports: ["8080:8080"]`) {
@@ -167,14 +167,14 @@ func TestDeployHTTPSRunningFrontAndThePlainPort(t *testing.T) {
 	})
 	t.Run("an invalid certificate refuses", func(t *testing.T) {
 		d := front(t, "tls")
-		out, err := d.run("", "v2.3.0", "--dry-run")
+		out, err := d.runRemote("", "v2.3.0", "--dry-run")
 		if exitCode(err) != 1 || !strings.Contains(out, "the certificate is not valid") {
 			t.Fatalf("want exit 1 + the certificate refusal, got %v\n%s", err, out)
 		}
 	})
 	t.Run("local before any front answers refuses", func(t *testing.T) {
 		d := httpsWorld(t, "ok", "AIHUB_PLAIN_PORT=local")
-		out, err := d.run("", "v2.3.0", "--dry-run")
+		out, err := d.runRemote("", "v2.3.0", "--dry-run")
 		if exitCode(err) != 1 || !strings.Contains(out, "AIHUB_PLAIN_PORT=local closes the plain :8080") {
 			t.Fatalf("want exit 1 + the local-first refusal, got %v\n%s", err, out)
 		}
@@ -182,7 +182,7 @@ func TestDeployHTTPSRunningFrontAndThePlainPort(t *testing.T) {
 	t.Run("a front serving another domain refuses", func(t *testing.T) {
 		d := front(t, "ok")
 		wf(t, filepath.Join(d.w, "srv", "compose", "Caddyfile"), "old.example.com {\n\treverse_proxy aihub:8080\n}\n", 0o644)
-		out, err := d.run("", "v2.3.0", "--dry-run")
+		out, err := d.runRemote("", "v2.3.0", "--dry-run")
 		if exitCode(err) != 1 || !strings.Contains(out, "aihub-https is running for old.example.com") {
 			t.Fatalf("want exit 1 + the domain-change refusal, got %v\n%s", err, out)
 		}
@@ -196,7 +196,7 @@ func TestDeployHTTPSConfigChecks(t *testing.T) {
 		{"AIHUB_PLAIN_PORT=closed", "AIHUB_PLAIN_PORT must be open or local"},
 	} {
 		d := httpsWorld(t, "ok", c.env)
-		out, err := d.run("", "v2.3.0", "--dry-run")
+		out, err := d.runRemote("", "v2.3.0", "--dry-run")
 		if exitCode(err) != 2 || !strings.Contains(out, c.want) {
 			t.Fatalf("%s: want exit 2 + %q, got %v\n%s", c.env, c.want, err, out)
 		}
@@ -209,7 +209,7 @@ func TestDeployWithoutDomainLeavesTheDeployAsItWas(t *testing.T) {
 	d.release("v2.3.0", true, digNew, digNew)
 	d.env = append(d.env, "AIHUB_PLAIN_PORT=local")
 	for _, args := range [][]string{{"v2.3.0", "--dry-run"}, {"v2.3.0", "--confirm", "v2.3.0"}} {
-		out, err := d.run("", args...)
+		out, err := d.runRemote("", args...)
 		if err != nil {
 			t.Fatalf("%v: %v\n%s", args, err, out)
 		}

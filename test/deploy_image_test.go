@@ -5,6 +5,7 @@ package test
 // lines: image ID, version, repo digest and layout.
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -67,6 +68,9 @@ case "$1" in
     exit 0 ;;
   save) shift; [ "$1" = -o ] && { cp "$S/img/$(key "$3")" "$2.body"; { echo "$3"; cat "$2.body"; } > "$2"; rm -f "$2.body"; }; exit 0 ;;
   load) cat > "$S/load.in"
+        if [ -n "$FAKE_KILL_LOCK_ON_LOAD" ] && [ "$FAKE_KILL_LOCK_ON_LOAD" = package ]; then
+          lp=$(cat "$FAKE_W/lockpid"); pkill -KILL -P "$lp"; kill -KILL "$lp"; sleep 0.3
+        fi
         # an image archive (the --package path: a docker-format tar whose
         # manifest.json names the config blob = the image ID, its tags, and a
         # fake.txt "version\nlayout"): registered under each tag and its ID -
@@ -225,6 +229,22 @@ fi
 exec sh -c "$*"
 `
 
+// deploy.sh runs every command of its server through sh -c: this logs each one.
+const fakeSh = `#!/bin/sh
+[ "$1" = -c ] && [ $# = 2 ] || exec /bin/sh "$@"
+cmd="$2"
+echo "ssh $cmd" >> "$FAKE_W/log-ssh"
+case "$cmd" in flock\ -n*) echo $$ > "$FAKE_W/lockpid" ;; esac
+if [ -n "$FAKE_SSH_DROP_AFTER" ]; then
+  case "$cmd" in *"$FAKE_SSH_DROP_AFTER"*) /bin/sh -c "$cmd" >/dev/null 2>&1; exit 255 ;; esac
+fi
+if [ -n "$FAKE_SQLITE_VERSION" ] && [ "$cmd" = "python3 -" ]; then
+  case "$(cat)" in *sqlite3.sqlite_version*) echo "$FAKE_SQLITE_VERSION"; exit 0 ;; esac
+fi
+[ -z "$FAKE_MISSING_TOOL" ] || cmd="command() { [ \"\$2\" = $FAKE_MISSING_TOOL ] && return 1; type \"\$2\" >/dev/null 2>&1; }; $cmd"
+exec /bin/sh -c "$cmd"
+`
+
 const fakeSCP = `#!/bin/sh
 while [ $# -gt 0 ]; do case "$1" in -o) shift 2 ;; *) break ;; esac; done
 for last; do :; done
@@ -279,6 +299,7 @@ type deployWorld struct {
 	w      string
 	path   string
 	repo   string
+	pkg    string
 	script string
 	env    []string
 }
@@ -344,6 +365,12 @@ func newDeployWorld(t *testing.T, oldVer string) *deployWorld {
 	wf(t, filepath.Join(bin, "gh"), fakeGH, 0o755)
 	wf(t, filepath.Join(bin, "curl"), fakeCurl, 0o755)
 	wf(t, filepath.Join(bin, "pf"), fakePF, 0o755)
+	server := filepath.Join(w, "bin-server")
+	for _, c := range []string{"ssh", "scp", "gh"} {
+		wf(t, filepath.Join(server, c), noSSH, 0o755)
+	}
+	wf(t, filepath.Join(server, "sh"), fakeSh, 0o755)
+	wf(t, filepath.Join(server, "hostname"), "#!/bin/sh\necho fakehost\n", 0o755)
 	sdk := filepath.Join(w, "dk-server")
 	wf(t, filepath.Join(sdk, "img", "aihub-app_aihub"), fmt.Sprintf("sha256:old%s\n%s\n\naihub\n", oldVer, oldVer), 0o644)
 	wf(t, filepath.Join(sdk, "container"), "aihub-app_aihub\n", 0o644)
@@ -364,7 +391,19 @@ c.commit()`
 	}
 	compose := filepath.Join(w, "srv", "compose", "docker-compose.yml")
 	wf(t, compose, "services:\n  aihub:\n    image: polyforge/aihub:"+oldVer+"\n    ports:\n      - \"8080:8080\"\n  other:\n    image: busybox\n", 0o644)
-	wf(t, filepath.Join(sdk, "inspect.json"), `[{"Config":{"Labels":{"com.docker.compose.project.config_files":"`+compose+`"}}}]`, 0o644)
+	inspect, _ := json.Marshal([]map[string]any{{
+		"Name": "/aihub",
+		"Config": map[string]any{"Labels": map[string]string{
+			"com.docker.compose.project":              "aihub-app",
+			"com.docker.compose.project.config_files": compose,
+			"com.docker.compose.project.working_dir":  filepath.Dir(compose),
+			"com.docker.compose.service":              "aihub",
+		}},
+		"Mounts":          []map[string]string{{"Type": "bind", "Source": data, "Destination": "/data"}},
+		"NetworkSettings": map[string]any{"Ports": map[string]any{"8080/tcp": []map[string]string{{"HostIp": "0.0.0.0", "HostPort": "8080"}}}},
+	}})
+	wf(t, filepath.Join(sdk, "inspect.json"), string(inspect), 0o644)
+	d.pkg = filepath.Join(w, "pkg")
 	d.path = bin + ":" + os.Getenv("PATH")
 	d.repo = filepath.Join(w, "deployer")
 	for _, f := range []string{".polyforge/deploy.sh", "deploy/Dockerfile"} {
@@ -400,7 +439,51 @@ func (d *deployWorld) setRunningLayout(layout string) {
 	wf(d.t, f, strings.Join(append(lines[:3], layout, ""), "\n"), 0o644)
 }
 
+// run upgrades from the deploy package of the version args[0] names: the SQL of its tag's tree, the tags as the
+// released versions.
 func (d *deployWorld) run(stdin string, args ...string) (string, error) {
+	d.t.Helper()
+	d.pack(args[0])
+	cmd := d.serverCmd(append(args, "--on-server", "--package", d.pkg)...)
+	cmd.Stdin = strings.NewReader(stdin)
+	var b bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &b, &b
+	err := cmd.Run()
+	return b.String(), err
+}
+
+func (d *deployWorld) serverCmd(args ...string) *exec.Cmd {
+	cmd := exec.Command("sh", append([]string{"./deploy.sh"}, args...)...)
+	cmd.Dir = d.pkg
+	cmd.Env = append(append([]string{}, d.env...), "PATH="+filepath.Join(d.w, "bin-server")+":"+d.path, "FAKE_SIDE=server")
+	return cmd
+}
+
+func (d *deployWorld) pack(tag string) {
+	d.t.Helper()
+	if err := os.RemoveAll(d.pkg); err != nil {
+		d.t.Fatal(err)
+	}
+	b, err := os.ReadFile(d.script)
+	if err != nil {
+		d.t.Fatal(err)
+	}
+	wf(d.t, filepath.Join(d.pkg, "deploy.sh"), string(b), 0o755)
+	if err := os.MkdirAll(filepath.Join(d.pkg, "sql"), 0o755); err != nil {
+		d.t.Fatal(err)
+	}
+	if d.git("ls-tree", tag, "deploy/sql") != "" {
+		d.git("archive", "-o", filepath.Join(d.w, "sql.tar"), tag+":deploy/sql")
+		if out, err := exec.Command("tar", "-xf", filepath.Join(d.w, "sql.tar"), "-C", filepath.Join(d.pkg, "sql")).CombinedOutput(); err != nil {
+			d.t.Fatalf("tar: %v\n%s", err, out)
+		}
+	}
+	d.packImage(tag)
+	wf(d.t, filepath.Join(d.pkg, "released-versions"), d.git("tag", "-l")+"\n", 0o644)
+	d.seal()
+}
+
+func (d *deployWorld) runRemote(stdin string, args ...string) (string, error) {
 	cmd := exec.Command("sh", append([]string{d.script}, args...)...)
 	cmd.Env = d.env
 	cmd.Stdin = strings.NewReader(stdin)
@@ -447,7 +530,7 @@ func TestReleaseDeployImagePullSwap(t *testing.T) {
 	d := newDeployWorld(t, "v2.2.1")
 	d.release("v2.2.1", true, digOld, digOld)
 	d.release("v2.3.0", true, digNew, digNew)
-	out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0")
+	out, err := d.runRemote("", "v2.3.0", "--confirm", "v2.3.0")
 	if err != nil {
 		t.Fatalf("deploy failed: %v\n%s", err, out)
 	}
@@ -518,7 +601,7 @@ func TestReleaseDeployDigestMismatchStopsBeforeServerChange(t *testing.T) {
 	d := newDeployWorld(t, "v2.2.1")
 	d.release("v2.2.1", true, digOld, digOld)
 	d.release("v2.3.0", true, digNew, digOld)
-	out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0")
+	out, err := d.runRemote("", "v2.3.0", "--confirm", "v2.3.0")
 	if err == nil {
 		t.Fatalf("deploy must fail on a digest mismatch\n%s", out)
 	}
@@ -538,7 +621,7 @@ func TestReleaseDeployNoImageAssetFailsAtPreflight(t *testing.T) {
 	d := newDeployWorld(t, "v2.2.1")
 	d.release("v2.2.1", true, digOld, digOld)
 	d.release("v2.3.0", false, "", "")
-	out, err := d.run("", "v2.3.0", "--dry-run")
+	out, err := d.runRemote("", "v2.3.0", "--dry-run")
 	if err == nil || !strings.Contains(out, "has no asset aihub-image.digest") {
 		t.Fatalf("expected a clean preflight failure, err=%v\n%s", err, out)
 	}
@@ -568,7 +651,7 @@ func TestReleaseScriptDigestFileFeedsDeployPreflight(t *testing.T) {
 	wf(t, filepath.Join(d.w, "registry", "ghcr.io_silgrid_polyforge-aihub_v1.2.1"),
 		fmt.Sprintf("sha256:idv1.2.1\nv1.2.1\n%s\naihub\n", imageRepoDigest(relFakeDigest)), 0o644)
 	d.git("tag", "v1.2.1")
-	out, err := d.run("", "v1.2.1", "--dry-run")
+	out, err := d.runRemote("", "v1.2.1", "--dry-run")
 	if err != nil {
 		t.Fatalf("deploy preflight rejected release.sh's own digest file: %v\n%s", err, out)
 	}
@@ -587,7 +670,7 @@ func TestDeployRejectsNonCanonicalDigestFile(t *testing.T) {
 			d := newDeployWorld(t, "v2.2.1")
 			d.release("v2.2.1", true, digOld, digOld)
 			d.release("v2.3.0", true, content, digNew)
-			out, err := d.run("", "v2.3.0", "--dry-run")
+			out, err := d.runRemote("", "v2.3.0", "--dry-run")
 			if err == nil || !strings.Contains(out, "is not sha256:<64 hex>") {
 				t.Fatalf("expected a canonical-format refusal: %v\n%s", err, out)
 			}

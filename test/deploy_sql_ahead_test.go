@@ -68,7 +68,7 @@ func TestDeployTargetTakesItsTagsTreeNotTheRepos(t *testing.T) {
 			if c.flag != "" {
 				args = append(args, c.flag)
 			}
-			out, err := d.run("", args...)
+			out, err := d.runRemote("", args...)
 			if err != nil {
 				t.Fatalf("dry-run %s -> %s: %v\n%s", c.running, c.target, err, out)
 			}
@@ -91,14 +91,14 @@ func TestDeployTargetTakesItsTagsTreeNotTheRepos(t *testing.T) {
 func TestDeployDowngradeComparesTheTwoTrees(t *testing.T) {
 	t.Run("rc.1 back to dev.31: the same dirs, allowed with --force", func(t *testing.T) {
 		d := realTreeWorld(t, "v0.3.0-rc.1", "v0.3.0-dev.31")
-		out, err := d.run("", "v0.3.0-dev.31", "--dry-run", "--force")
+		out, err := d.runRemote("", "v0.3.0-dev.31", "--dry-run", "--force")
 		if err != nil || strings.Contains(out, "REFUSED") || !strings.Contains(out, "WARNING: downgrade v0.3.0-rc.1 -> v0.3.0-dev.31") {
 			t.Fatalf("want an allowed downgrade: %v\n%s", err, out)
 		}
 	})
 	t.Run("v0.3.1 back to an rc whose tree carries v0.3.1: allowed with --force", func(t *testing.T) {
 		d := realTreeWorld(t, "v0.3.1", "v0.3.0-rc.1")
-		out, err := d.run("", "v0.3.0-rc.1", "--dry-run", "--force")
+		out, err := d.runRemote("", "v0.3.0-rc.1", "--dry-run", "--force")
 		if err != nil || strings.Contains(out, "REFUSED") {
 			t.Fatalf("the rc's binary carries v0.3.1's schema: want the downgrade allowed: %v\n%s", err, out)
 		}
@@ -116,7 +116,7 @@ func TestDeployDowngradeComparesTheTwoTrees(t *testing.T) {
 		d.git("add", "-A")
 		d.git("commit", "-q", "-m", "sql v0.3.2")
 		d.release("v0.3.0-rc.2", true, digNew, digNew)
-		out, err := d.run("", "v0.3.0-rc.1", "--dry-run", "--force")
+		out, err := d.runRemote("", "v0.3.0-rc.1", "--dry-run", "--force")
 		if exitCode(err) != 1 || !strings.Contains(out, "REFUSED: the downgrade v0.3.0-rc.2 -> v0.3.0-rc.1 crosses the schema change of v0.3.2") {
 			t.Fatalf("want exit 1 + REFUSED naming v0.3.2, got %v\n%s", err, out)
 		}
@@ -167,7 +167,7 @@ func TestDeployRefusesAShippedSQLDirThatChanged(t *testing.T) {
 	for name, extra := range map[string][]string{"plain": nil, "--force": {"--force"}} {
 		t.Run(name, func(t *testing.T) {
 			d := frozenWorld(t)
-			out, err := d.run("", append([]string{"v0.3.0-rc.2", "--confirm", "v0.3.0-rc.2"}, extra...)...)
+			out, err := d.runRemote("", append([]string{"v0.3.0-rc.2", "--confirm", "v0.3.0-rc.2"}, extra...)...)
 			if exitCode(err) != 1 || !strings.Contains(out, "REFUSED: deploy/sql/v0.3.1 changed after v0.3.0-rc.1 shipped it") {
 				t.Fatalf("want exit 1 + the frozen-dir refusal, got %v\n%s", err, out)
 			}
@@ -230,7 +230,7 @@ func TestDeployCandidatesReview(t *testing.T) {
 		if err := os.Remove(filepath.Join(d.repo, ".git", "objects", h[:2], h[2:])); err != nil {
 			t.Fatalf("drop the tree object: %v", err)
 		}
-		out, err := d.run("", "v0.3.0-rc.1", "--dry-run", "--force")
+		out, err := d.runRemote("", "v0.3.0-rc.1", "--dry-run", "--force")
 		if exitCode(err) != 1 || !strings.Contains(out, "cannot list deploy/sql of v0.3.0-rc.2") {
 			t.Fatalf("want exit 1 + the unreadable-tree refusal, got %v\n%s", err, out)
 		}
@@ -249,7 +249,7 @@ func TestDeployFrozenSQLDirCommentOnlyAndRetired(t *testing.T) {
 		d.git("add", "-A")
 		d.git("commit", "-q", "-m", "comment-only edit of v0.3.1")
 		d.release("v0.3.0-rc.2", true, digNew, digNew)
-		out, err := d.run("", "v0.3.0-rc.2", "--dry-run")
+		out, err := d.runRemote("", "v0.3.0-rc.2", "--dry-run")
 		if exitCode(err) != 1 || !strings.Contains(out, "REFUSED: deploy/sql/v0.3.1 changed after v0.3.0-rc.1 shipped it") {
 			t.Fatalf("want exit 1 + the frozen-dir refusal, got %v\n%s", err, out)
 		}
@@ -265,7 +265,7 @@ func TestDeployFrozenSQLDirCommentOnlyAndRetired(t *testing.T) {
 		d.git("add", "-A")
 		d.git("commit", "-q", "-m", "comment-only edit of retired v2.4.0")
 		d.release("v0.3.0-rc.2", true, digNew, digNew)
-		out, err := d.run("", "v0.3.0-rc.2", "--dry-run")
+		out, err := d.runRemote("", "v0.3.0-rc.2", "--dry-run")
 		if err != nil || strings.Contains(out, "REFUSED") {
 			t.Fatalf("want the retired v2.x edit allowed, got %v\n%s", err, out)
 		}

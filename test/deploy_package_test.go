@@ -20,10 +20,7 @@ const pkgManifestHex = "aff531e2a4d087a752d65d72580e6470750a5b655863fb9098b30f42
 
 const noSSH = "#!/bin/sh\necho \"$0 $*\" >> \"$FAKE_W/log-nossh\"\nexit 97\n"
 
-type pkgWorld struct {
-	*deployWorld
-	pkg string
-}
+type pkgWorld struct{ *deployWorld }
 
 func pkgArchive(t *testing.T, path, configHex, version string, manifests ...string) {
 	t.Helper()
@@ -68,24 +65,7 @@ func newPkgWorld(t *testing.T, oldVer, newVer string, sqls ...sqlVer) *pkgWorld 
 	if _, err := exec.LookPath("zstd"); err != nil {
 		t.Skip("zstd not available")
 	}
-	d := &pkgWorld{deployWorld: newDeployWorld(t, oldVer)}
-	wf(t, filepath.Join(d.w, "bin", "ssh"), noSSH, 0o755)
-	wf(t, filepath.Join(d.w, "bin", "scp"), noSSH, 0o755)
-	data := filepath.Join(d.w, "srv", "data", "aihub")
-	compose := filepath.Join(d.w, "srv", "compose", "docker-compose.yml")
-	inspect, _ := json.Marshal([]map[string]any{{
-		"Name": "/aihub",
-		"Config": map[string]any{"Labels": map[string]string{
-			"com.docker.compose.project":              "aihub-app",
-			"com.docker.compose.project.config_files": compose,
-			"com.docker.compose.project.working_dir":  filepath.Dir(compose),
-			"com.docker.compose.service":              "aihub",
-		}},
-		"Mounts":          []map[string]string{{"Type": "bind", "Source": data, "Destination": "/data"}},
-		"NetworkSettings": map[string]any{"Ports": map[string]any{"8080/tcp": []map[string]string{{"HostIp": "0.0.0.0", "HostPort": "8080"}}}},
-	}})
-	wf(t, filepath.Join(d.w, "dk-server", "inspect.json"), string(inspect), 0o644)
-	d.pkg = filepath.Join(d.w, "pkg")
+	d := &pkgWorld{newDeployWorld(t, oldVer)}
 	b, err := os.ReadFile(filepath.Join("..", ".polyforge", "deploy.sh"))
 	if err != nil {
 		t.Fatal(err)
@@ -101,16 +81,21 @@ func newPkgWorld(t *testing.T, oldVer, newVer string, sqls ...sqlVer) *pkgWorld 
 		wf(t, filepath.Join(dir, "rollback.sql"), v.rollback, 0o644)
 		wf(t, filepath.Join(dir, "probe.sql"), v.probe, 0o644)
 	}
-	pkgArchive(t, filepath.Join(d.pkg, "image.tar.zst"), pkgImageHex, newVer, pkgManifestHex)
-	d.packageJSON(strings.TrimPrefix(newVer, "v"), "amd64", "sha256:"+pkgImageHex)
+	d.packImage(newVer)
 	wf(t, filepath.Join(d.pkg, "released-versions"), oldVer+"\n"+newVer+"\n", 0o644)
 	d.seal()
 	d.env = append(withoutEnv(d.env, "AIHUB_HOST", "AIHUB_DATA", "COMPOSE_FILE", "COMPOSE_PROJECT", "DEPLOY_LOCK_FILE", "BACKUP_ROOT", "DEPLOY_REMOTE_IS"),
-		"FAKE_SIDE=server", "AIHUB_CONTAINER=aihub")
+		"AIHUB_CONTAINER=aihub")
 	return d
 }
 
-func (d *pkgWorld) seal() {
+func (d *deployWorld) packImage(version string) {
+	d.t.Helper()
+	pkgArchive(d.t, filepath.Join(d.pkg, "image.tar.zst"), pkgImageHex, version, pkgManifestHex)
+	d.packageJSON(strings.TrimPrefix(version, "v"), "amd64", "sha256:"+pkgImageHex)
+}
+
+func (d *deployWorld) seal() {
 	d.t.Helper()
 	cmd := exec.Command("sh", "-c", "find . -type f ! -path ./SHA256SUMS | sed 's|^\\./||' | LC_ALL=C sort | xargs -r sha256sum")
 	cmd.Dir = filepath.Join(d.pkg, "sql")
@@ -137,7 +122,7 @@ func (d *pkgWorld) setInspect(change func(c map[string]any)) {
 	wf(d.t, f, string(out), 0o644)
 }
 
-func (d *pkgWorld) packageJSON(version, arch, imageID string, manifestDigest ...string) {
+func (d *deployWorld) packageJSON(version, arch, imageID string, manifestDigest ...string) {
 	md := "sha256:" + pkgManifestHex
 	if len(manifestDigest) > 0 {
 		md = manifestDigest[0]
@@ -148,9 +133,7 @@ func (d *pkgWorld) packageJSON(version, arch, imageID string, manifestDigest ...
 }
 
 func (d *pkgWorld) runPkg(args ...string) (string, error) {
-	cmd := exec.Command("sh", append([]string{"./deploy.sh"}, args...)...)
-	cmd.Dir = d.pkg
-	cmd.Env = d.env
+	cmd := d.serverCmd(args...)
 	var b bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &b, &b
 	err := cmd.Run()
@@ -387,9 +370,8 @@ func TestDeployPackageLockHeld(t *testing.T) {
 
 func TestDeployPackageKilledBeforeBackupRerunSucceeds(t *testing.T) {
 	d := newPkgWorld(t, "v0.3.0-dev.31", "v0.3.0-rc.1")
-	cmd := exec.Command("sh", append([]string{"./deploy.sh"}, d.upgradeArgs("v0.3.0-rc.1")...)...)
-	cmd.Dir = d.pkg
-	cmd.Env = append(d.env, "FAKE_KILL9_ON_CP=1")
+	cmd := d.serverCmd(d.upgradeArgs("v0.3.0-rc.1")...)
+	cmd.Env = append(cmd.Env, "FAKE_KILL9_ON_CP=1")
 	var b bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &b, &b
 	if err := cmd.Start(); err != nil {
@@ -442,7 +424,7 @@ func TestDeployLockFileIsComposeDir(t *testing.T) {
 	d.release("v2.2.1", true, digOld, digOld)
 	d.release("v2.3.0", true, digNew, digNew)
 	d.env = append(withoutEnv(d.env, "DEPLOY_LOCK_FILE"), "DEPLOY_LOCK_FILE="+filepath.Join(d.w, "srv", "deploy.lock"))
-	out, err := d.run("", "v2.3.0", "--dry-run")
+	out, err := d.runRemote("", "v2.3.0", "--dry-run")
 	if exitCode(err) != 2 || !strings.Contains(out, "DEPLOY_LOCK_FILE must be "+filepath.Join(d.w, "srv", "compose", ".deploy.lock")) {
 		t.Fatalf("want exit 2 naming the compose dir's lock file, got %v\n%s", err, out)
 	}
@@ -453,7 +435,7 @@ func TestDeployDryRunPrintsPlanLines(t *testing.T) {
 	d := newDeployWorld(t, "v2.2.1")
 	d.release("v2.2.1", true, digOld, digOld)
 	d.release("v2.3.0", true, digNew, digNew)
-	out, err := d.run("", "v2.3.0", "--dry-run")
+	out, err := d.runRemote("", "v2.3.0", "--dry-run")
 	if err != nil {
 		t.Fatalf("dry-run failed: %v\n%s", err, out)
 	}
@@ -619,9 +601,46 @@ func TestDeployLockFileIsTheContainersComposeDir(t *testing.T) {
 	other := filepath.Join(d.w, "elsewhere", "docker-compose.yml")
 	wf(t, filepath.Join(d.w, "dk-server", "inspect.json"),
 		`[{"Config":{"Labels":{"com.docker.compose.project.config_files":"`+other+`"}}}]`, 0o644)
-	out, err := d.run("", "v2.3.0", "--dry-run")
+	out, err := d.runRemote("", "v2.3.0", "--dry-run")
 	if exitCode(err) != 1 || !strings.Contains(out, "the container aihub was started from "+other) {
 		t.Fatalf("want exit 1 naming the container's compose file, got %v\n%s", err, out)
 	}
 	d.assertNothingMutated("v2.2.1")
+}
+
+func TestDeployPackageLeavesTheHTTPSFrontAlone(t *testing.T) {
+	doc, err := os.ReadFile(filepath.Join("..", "docs", "reference", "release.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rest, found := strings.Cut(string(doc), "```yaml\n  aihub-https:\n")
+	block, _, closed := strings.Cut(rest, "```\n")
+	if !found || !closed {
+		t.Fatal("docs/reference/release.md has no aihub-https service to paste")
+	}
+	front := "  aihub-https:\n" + block
+	for _, c := range []struct {
+		name string
+		env  []string
+		exit int
+	}{
+		{"upgrade", nil, 0},
+		{"rollback", []string{"FAKE_BAD_IMG=polyforge/aihub:v0.3.0-rc.1"}, 10},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := newPkgWorld(t, "v0.3.0-dev.31", "v0.3.0-rc.1")
+			wf(t, filepath.Join(d.w, "srv", "compose", "docker-compose.yml"), d.composeText()+front, 0o644)
+			d.env = append(d.env, c.env...)
+			out, err := d.runPkg(d.upgradeArgs("v0.3.0-rc.1")...)
+			if exitCode(err) != c.exit {
+				t.Fatalf("want exit %d, got %v\n%s", c.exit, err, out)
+			}
+			if !strings.HasSuffix(d.composeText(), front) {
+				t.Errorf("the HTTPS front's service changed:\n%s", d.composeText())
+			}
+			if l := d.logOf("log-docker"); strings.Contains(l, "aihub-https") {
+				t.Errorf("the HTTPS front's container was touched:\n%s", l)
+			}
+		})
+	}
 }

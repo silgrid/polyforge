@@ -22,7 +22,7 @@ func TestDeployCellTargetCheckRefusesMismatch(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := cellWorld(t, "http://other.example:8080")
-			out, err := d.run("", args...)
+			out, err := d.runRemote("", args...)
 			if exitCode(err) != 1 || !strings.Contains(out, "REFUSED") {
 				t.Fatalf("want exit 1 + REFUSED, got %v\n%s", err, out)
 			}
@@ -47,7 +47,7 @@ func TestDeployCellTargetCheckResolvesAlias(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			d := cellWorld(t, "http://fakehost:8080",
 				"FAKE_SSH_G_HOSTNAME=fakehost", "AIHUB_HOST=root@"+host)
-			out, err := d.run("", "v2.3.0", "--dry-run")
+			out, err := d.runRemote("", "v2.3.0", "--dry-run")
 			if err != nil || !strings.Contains(out, "dry-run: steps 0-1 ran read-only") {
 				t.Fatalf("a matching Cell server must let the dry-run run: %v\n%s", err, out)
 			}
@@ -58,7 +58,7 @@ func TestDeployCellTargetCheckResolvesAlias(t *testing.T) {
 
 func TestDeployCellTargetCheckPreflight(t *testing.T) {
 	bad := cellWorld(t, "http://other.example:8080")
-	out, err := bad.run("", "--preflight")
+	out, err := bad.runRemote("", "--preflight")
 	if exitCode(err) != 1 || !strings.Contains(out, "preflight FAILED") ||
 		!strings.Contains(out, "fakehost") || !strings.Contains(out, "other.example") {
 		t.Fatalf("a mismatched target must fail the preflight naming both sides, got %v\n%s", err, out)
@@ -66,7 +66,7 @@ func TestDeployCellTargetCheckPreflight(t *testing.T) {
 	bad.assertNothingMutated("v2.2.1")
 
 	good := cellWorld(t, "http://fakehost:8080")
-	out, err = good.run("", "--preflight")
+	out, err = good.runRemote("", "--preflight")
 	if err != nil || !strings.Contains(out, "preflight OK (target fakehost)") {
 		t.Fatalf("a matching target must keep the preflight OK, got %v\n%s", err, out)
 	}
@@ -88,7 +88,7 @@ func TestDeployCellTargetCheckFileSourcedTarget(t *testing.T) {
 		} {
 			d := worldDeployFile("root@fakehost")
 			d.env = append(d.env, "PF_CELL_SERVER=http://other.example:8080")
-			out, err := d.run("", args...)
+			out, err := d.runRemote("", args...)
 			if exitCode(err) != 1 || !strings.Contains(out, "REFUSED") {
 				t.Fatalf("%s: want exit 1 + REFUSED, got %v\n%s", name, err, out)
 			}
@@ -106,7 +106,7 @@ func TestDeployCellTargetCheckFileSourcedTarget(t *testing.T) {
 	t.Run("file-sourced match lets the dry-run run", func(t *testing.T) {
 		d := worldDeployFile("root@fakehost")
 		d.env = append(d.env, "PF_CELL_SERVER=http://fakehost:8080")
-		out, err := d.run("", "v2.3.0", "--dry-run")
+		out, err := d.runRemote("", "v2.3.0", "--dry-run")
 		if err != nil || !strings.Contains(out, "dry-run: steps 0-1 ran read-only") {
 			t.Fatalf("a matching Cell file must let the dry-run run: %v\n%s", err, out)
 		}
@@ -115,7 +115,7 @@ func TestDeployCellTargetCheckFileSourcedTarget(t *testing.T) {
 	t.Run("the environment still wins over the file", func(t *testing.T) {
 		d := worldDeployFile("root@fakehost")
 		d.env = append(d.env, "PF_CELL_SERVER=http://fakehost:8080", "AIHUB_HOST=root@mismatch.example")
-		out, err := d.run("", "v2.3.0", "--dry-run")
+		out, err := d.runRemote("", "v2.3.0", "--dry-run")
 		if exitCode(err) != 1 || !strings.Contains(out, "REFUSED") || !strings.Contains(out, "mismatch.example") {
 			t.Fatalf("the merged AIHUB_HOST (the environment's) is what the check compares, got %v\n%s", err, out)
 		}
@@ -133,7 +133,7 @@ func TestDeployCellTargetCheckSkippedWithoutCell(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := newReadyWorld(t)
-			out, err := d.run("", args...)
+			out, err := d.runRemote("", args...)
 			if err != nil {
 				t.Fatalf("a manual run must be unaffected: %v\n%s", err, out)
 			}

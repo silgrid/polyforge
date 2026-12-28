@@ -258,50 +258,47 @@ lines (`from`, `to`, `sql`, `backup`, `prune`).
 
 ### Domain and HTTPS (域名与 HTTPS)
 
-A shared AIHub can be served at a domain over HTTPS: set
-`AIHUB_DOMAIN=<host name>` (for example `aihub.example.com`; no scheme,
-port or path) in the deploy configuration, and add the domain's DNS `A`
-record pointing at the server's public address first. The command line
-deploy then keeps a Caddy front before the AIHub: the compose service
-`aihub-https`, which `deploy.sh` writes at the end of the server's compose
-file and rewrites whole on every deploy. It listens on 80, 443 and
-443/udp, gets the domain's Let's Encrypt certificate and renews it by
-itself, answers plain HTTP with a redirect, and proxies to the AIHub
-service. Its `Caddyfile`, its `aihub-https/data` (the certificates) and
-`aihub-https/config` dirs and a `deploy-probe` dir sit beside the compose
-file and persist across deploys and rollbacks. The image is
-Caddy pinned in `deploy.sh` (`caddy:2.10.2-alpine` by digest), pulled on the
-deploying machine and shipped to the server like the AIHub's image, under
-the local tag `polyforge/aihub-https:caddy-2.10.2-alpine` — the server
-never pulls. The front is (re)created after step 7's checks, and the
-domain is fetched once more; a front that does not answer yet is a
-warning, not a rollback, since the AIHub itself is verified.
+A shared AIHub is served at a domain over HTTPS by a Caddy container beside
+it, set up once by hand; no script writes or checks it. An upgrade recreates
+only the AIHub's service, so the front, its certificates and its settings stay
+as they are.
 
-Step 0 — the dry-run included — checks from the deploying machine that
-the domain reaches the server: the server holds a one-time token and the
-deploy fetches it through the domain. While no front runs yet, a throwaway
-listener on the server answers on 80 and 443 for at most 30 seconds; once
-the front runs, the fetch goes through it over HTTPS and its certificate
-is checked. The deploy refuses, changing nothing, when the domain does not
-resolve, when 80 or 443 cannot be reached, when another machine answers
-(the address it answered from is named), when the certificate is not
-valid, or when 80 or 443 is taken on the server by another program. Run
-the deploy from a machine outside the server's network: the check is
-made from where the deploy runs.
+1. Add the domain's DNS `A` record pointing at the server's public address,
+   and open ports 80 and 443 to the internet.
+2. Add this service to the compose file the AIHub was started from, under
+   `services:`, after the AIHub's. It must be that same file: `deploy.sh`
+   refuses an AIHub whose project has more than one.
 
-The plain `:8080` stays published while the domain is new
-(`AIHUB_PLAIN_PORT=open`, the default; the plan says so). Once
-`https://<domain>/` works and the hosts point at it, set
-`AIHUB_PLAIN_PORT=local` and deploy again: the AIHub's `8080` is then bound
-to the server's loopback address only (the deploy's own polls on the
-server still reach it). `local` is
-refused while no front answers for the domain, so both ways in never
-close at once; `open` publishes `8080` again. A front serving another
-domain is changed by hand (stop `aihub-https`, then deploy). Server mode
-(`--on-server`, the Mac app's 「升级…」) does not manage the front: it
-refuses `AIHUB_DOMAIN`, and leaves an existing `aihub-https` block as it
-is. Without `AIHUB_DOMAIN` none of this runs and the deploy's output and
-compose edit are unchanged.
+```yaml
+  aihub-https:
+    image: docker.io/library/caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
+    container_name: aihub-https
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./aihub-https/data:/data
+      - ./aihub-https/config:/config
+```
+
+3. Write `Caddyfile` beside the compose file, with your domain and the AIHub's
+   service name:
+
+```
+aihub.example.com
+reverse_proxy aihub:8080
+```
+
+4. Start it with the project name the AIHub runs under (`docker compose ls`
+   lists it): `docker compose -p <project> up -d --no-deps aihub-https`. Caddy
+   gets the domain's certificate and renews it by itself, and answers plain
+   HTTP with a redirect; `docker logs aihub-https` says why when it cannot.
+   The certificates are kept in `aihub-https/data`.
+5. Once `https://<domain>/` answers and every host points at it, close the
+   plain port to the outside: change the AIHub's `ports` to
+   `["127.0.0.1:8080:8080"]` and run
+   `docker compose -p <project> up -d --no-deps aihub` (seconds of downtime).
+   Keep the port on the loopback address: an upgrade checks the AIHub there.
 
 The deploy configuration follows the work item's Cell: the daemon gives
 every step process its Cell's facts — `PF_CELL` (the Cell's name),

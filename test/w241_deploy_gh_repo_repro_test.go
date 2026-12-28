@@ -19,7 +19,7 @@ func w241RunDryRun(t *testing.T, d *deployWorld, extra ...string) string {
 		kept = append(kept, kv)
 	}
 	d.env = append(kept, extra...)
-	out, err := d.run("", "v2.3.0", "--dry-run", "--confirm", "v2.3.0")
+	out, err := d.runRemote("", "v2.3.0", "--dry-run", "--confirm", "v2.3.0")
 	if err != nil {
 		t.Fatalf("dry-run failed: %v\n%s", err, out)
 	}

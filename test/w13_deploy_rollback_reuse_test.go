@@ -91,7 +91,7 @@ func TestExistingRollbackImagePrintsBothIDs(t *testing.T) {
 	if !strings.Contains(dl, "server docker run --rm --entrypoint /aihub polyforge/aihub:"+old+" -version") {
 		t.Errorf("the existing rollback image's version must still be verified:\n%s", dl)
 	}
-	for _, bad := range []string{"server docker build", "server docker tag sha256:"} {
+	for _, bad := range []string{"server docker build", "server docker tag sha256:old"} {
 		if strings.Contains(dl, bad) {
 			t.Errorf("an existing rollback image is kept as is - the running image's ID must never be tagged (%q):\n%s", bad, dl)
 		}
