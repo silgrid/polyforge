@@ -1,11 +1,8 @@
-// PfError carries api.Error's code, detail and extra; its message is Go's Error() ("CODE: detail", the bare detail
-// when the code is empty), httpStatus the code's numeric suffix (400–599, else 500), toAPIError() the envelope a
-// refusal travels in. AihubError (aihub) extends it under its own name. asPfError finds
-// one down a chain of `cause` links — WrappedError's included.
+// A refusal travels as code, detail and extra; its message is "CODE: detail", or the bare detail when the code is
+// empty.
 
 /**
- * A JSON text kept as written, like json.RawMessage: encoded compacted (and
- * HTML-escaped when the encoder escapes HTML), never re-ordered.
+ * A JSON text kept as written: encoded compacted (and HTML-escaped when the encoder escapes HTML), never re-ordered.
  */
 export class GoRawJSON {
   readonly text: string;
@@ -15,7 +12,7 @@ export class GoRawJSON {
 }
 
 
-/** api.Error.HTTPStatus: the code's numeric suffix when it is 400–599, else 500. */
+/** The code's numeric suffix when it is 400–599, else 500. */
 export function httpStatusOf(code: string): number {
   if (code.length < 4 || code[code.length - 4] !== '-') return 500;
   const digits = code.slice(-3);
@@ -24,11 +21,10 @@ export function httpStatusOf(code: string): number {
   return n < 400 || n > 599 ? 500 : n;
 }
 
-/** A typed refusal: api.Error's code/detail/extra. */
 export class PfError extends Error {
   readonly code: string;
   readonly detail: string;
-  /** the envelope's extra, as written (json.RawMessage); undefined when absent */
+  /** as written; undefined when absent */
   readonly extra: GoRawJSON | undefined;
   constructor(code: string, detail: string, extra?: GoRawJSON, options?: ErrorOptions) {
     super(code === '' ? detail : `${code}: ${detail}`, options);
@@ -38,12 +34,11 @@ export class PfError extends Error {
     this.extra = extra;
   }
 
-  /** api.Error.HTTPStatus: the code's numeric suffix when it is 400–599, else 500. */
   get httpStatus(): number {
     return httpStatusOf(this.code);
   }
 
-  /** The api.Error envelope (detail and extra omitted when empty, as Go's omitempty does). */
+  /** Detail and extra are omitted when empty. */
   toAPIError() {
     const e: { code: string; detail?: string; extra?: GoRawJSON } = { code: this.code };
     if (this.detail !== '') e.detail = this.detail;
@@ -52,7 +47,7 @@ export class PfError extends Error {
   }
 }
 
-/** errors.As(err, *api.Error): the first PfError down err's `cause` chain (WrappedError links included); null when none. */
+/** The first PfError down err's `cause` chain; null when none. */
 export function asPfError(err: unknown): PfError | null {
   const seen = new Set<unknown>();
   let e: unknown = err;
@@ -64,18 +59,17 @@ export function asPfError(err: unknown): PfError | null {
   return null;
 }
 
-/** An HTTP-status refusal: `HTTP-<status>` with its detail and, when given, the extra envelope. */
 export function failure(status: number, detail: string, extra?: Record<string, unknown>): PfError {
   return new PfError(`HTTP-${status}`, detail, extra && new GoRawJSON(JSON.stringify(extra)));
 }
 
-/** cli.go exitCode: 2 for a typed refusal whose code is 5xx, else 1. */
+/** 2 for a typed refusal whose code is 5xx, else 1. */
 export function exitCode(err: unknown): number {
   const ae = asPfError(err);
   return ae !== null && ae.httpStatus >= 500 ? 2 : 1;
 }
 
-/** A wrapped error that keeps the typed cause reachable (Go's %w). */
+/** Keeps the typed cause reachable. */
 export class WrappedError extends Error {
   readonly cause: unknown;
   constructor(prefix: string, cause: unknown) {
@@ -85,12 +79,12 @@ export class WrappedError extends Error {
   }
 }
 
-/** An error's text: its message, or String(e) for a thrown non-Error (the one spelling of that conversion). */
+/** The one spelling of this conversion. */
 export function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-/** errors.As over WrappedError chains. */
+/** Follows WrappedError links only, never a plain `cause`. */
 export function asError<T extends Error>(err: unknown, cls: abstract new (...args: never[]) => T): T | null {
   let e: unknown = err;
   while (e !== undefined && e !== null) {

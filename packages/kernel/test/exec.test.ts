@@ -20,7 +20,6 @@ function file(dir: string, name: string, mode: number, body = '#!/bin/sh\n'): st
   return p;
 }
 
-/** Both forms answer the same: the sync one and the async one. */
 async function both(name: string, pathValue: string): Promise<string | null> {
   const a = lookPathSync(name, pathValue);
   assert.equal(await lookPath(name, pathValue), a, `${name} on ${pathValue}: sync and async differ`);

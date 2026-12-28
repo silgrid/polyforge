@@ -80,9 +80,9 @@ export function writeHooked(path: string, data: Uint8Array, perm: number, before
 }
 
 /**
- * Replaces `path` with `text`: a new 0600 file in the same directory, `.<file name>.<n>.tmp` unless `tempName` names
- * it, is written, fsynced and renamed over `path`; `beforeRename` runs between the fsync and the rename, and its own
- * failure removes the temporary file and is rethrown as it was. `mode` replaces 0600 exactly, whatever the umask.
+ * A new 0600 file in the same directory (`.<file name>.<n>.tmp` unless `tempName` names it) is written, fsynced and
+ * renamed over `path`. `beforeRename` runs between the fsync and the rename; its failure removes the temporary file and
+ * is rethrown as it was. `mode` replaces 0600 exactly, whatever the umask.
  */
 export function writeFileAtomic(path: string, text: string, { tempName, beforeRename, mode }: {
   tempName?: string; beforeRename?: () => void; mode?: number;

@@ -1,13 +1,13 @@
 import { stripVTControlCharacters } from 'node:util';
 
-/** A pattern to mask and its replacement. */
+/** The pattern and its replacement. */
 export type Mask = readonly [RegExp, string];
-/** A URL's credentials (`//user:secret@`). */
+/** `//user:secret@` */
 export const urlCredentials: Mask = [/(\/\/)[^/\s:@]+:[^/\s@]+@/g, '$1***@'];
 
 /**
- * A tool's output for a failure's detail: ANSI escapes gone (unless `ansi: false`), each path shortened to its label,
- * `masks` applied in order, its last 40 non-empty lines, at most 8000 characters.
+ * For a failure's detail: ANSI escapes gone (unless `ansi: false`), each path shortened to its label, `masks` applied
+ * in order.
  */
 export function redactedTail(text: string, masks: readonly Mask[], paths: readonly (readonly [string | undefined, string])[] = [],
   { ansi = true } = {}): string {
@@ -17,10 +17,7 @@ export function redactedTail(text: string, masks: readonly Mask[], paths: readon
   return out.split('\n').map(line => line.trimEnd()).filter(Boolean).slice(-40).join('\n').slice(-8000);
 }
 
-/**
- * The last lines of a tool's output, for a failure's detail: the scratch and HOME paths shortened, and anything that
- * looks like a credential (npm auth settings, tokens, a password in a URL, an Authorization value) masked.
- */
+/** The scratch and HOME paths shortened, and anything that looks like a credential masked. */
 export function redactedDetail(text: string, paths: readonly [string | undefined, string][] = []): string {
   return redactedTail(text, npmMasks, paths, { ansi: false });
 }
