@@ -153,9 +153,9 @@ test('delete asks first, naming the session and the harness file it removes; its
 
   await menu(page, 'Pi 历史', '删除');
   const confirm = page.getByRole('dialog', { name: '删除会话' });
-  await expect(confirm).toContainText('删除会话「Pi 历史」？');
-  await expect(confirm).toContainText('将从主机删除它的全部消息记录，以及 Pi 自己的会话文件（会话 JSONL），删除后无法恢复。工作目录里的文件不受影响。');
-  await expect(confirm).toContainText('只想从列表里收起，可以改用「归档」。');
+  await expect(confirm).toContainText('Pi 历史');
+  await expect(confirm).toContainText('消息记录会永久删除，包括 Pi 自己保存的那份。工作目录的文件不受影响。');
+  await expect(confirm).toContainText('只想收起，可以用「归档」。');
   await confirm.getByRole('button', { name: '取消', exact: true }).click();
   await expect(confirm).toHaveCount(0);
   expect(deletes).toEqual([]);
@@ -176,7 +176,19 @@ test('delete asks first, naming the session and the harness file it removes; its
 
   // A Claude session names Claude Code's own transcript.
   await menu(page, 'Claude 历史', '删除');
-  await expect(confirm).toContainText('Claude Code 自己的会话文件（~/.claude/projects 下的会话 JSONL，之后不能再用 claude --resume 打开）');
+  await expect(confirm).toContainText('包括 Claude Code 自己保存的那份');
+});
+
+test('the delete confirmation cuts a long title at two lines and shows all of it on hover', async ({ page, request }) => {
+  await start(page, request);
+  const title = '@你是谁？ 你在看下 polyforge 项目 [要联系的会话] - 地址 agent:9f8d2669-b8e7-4bbe-afae-4c0891671ff2@localhost';
+  await menu(page, 'Pi 历史', '重命名');
+  await renameField(page).fill(title);
+  await renameField(page).press('Enter');
+  await menu(page, title, '删除');
+  const name = page.getByRole('dialog', { name: '删除会话' }).locator('.session-delete-name');
+  await expect(name).toHaveAttribute('title', title);
+  expect(await name.evaluate(node => Math.round(node.getBoundingClientRect().height / parseFloat(getComputedStyle(node).lineHeight)))).toBe(2);
 });
 
 test('a delete the host refuses after its confirmation closed says so in a toast; the session stays', async ({ page, request }) => {
@@ -216,12 +228,12 @@ test('a delete that finishes after its confirmation closed (Esc, owner 12-03) re
   await expect(confirm).toHaveCount(0);
   // Opened while the first delete still runs, this confirmation is not closed by it.
   await menu(page, 'Claude 历史', '删除');
-  await expect(confirm).toContainText('删除会话「Claude 历史」？');
+  await expect(confirm).toContainText('Claude 历史');
   gate.resolve();
   await expect(row(page, 'Pi 历史 Pi')).toHaveCount(0);
   // The first delete's dialog was gone when it ended, so a toast tells.
   await expect(page.locator('.desktop-toast')).toHaveText('已删除。');
-  await expect(confirm).toContainText('删除会话「Claude 历史」？');
+  await expect(confirm).toContainText('Claude 历史');
   await expect(confirm.getByRole('button', { name: '删除', exact: true })).toBeEnabled();
   await confirm.getByRole('button', { name: '取消', exact: true }).click();
   await expect(confirm).toHaveCount(0);
@@ -321,8 +333,8 @@ test('deleting a running session says it will be stopped first; confirming stops
   await expect(item(page, 'Pi 历史 Pi').locator('[data-activity="running"]')).toBeVisible({ timeout: 12_000 });
   await menu(page, 'Pi 历史', '删除');
   const confirm = page.getByRole('dialog', { name: '删除会话' });
-  await expect(confirm).toContainText('会话正在运行：确认后会先停止它（本轮未完成的回复、待答的提问和后台任务都会中止），再删除。');
-  await expect(confirm).not.toContainText('改用「归档」');
+  await expect(confirm).toContainText('会话正在运行，会先停止再删除。');
+  await expect(confirm).not.toContainText('归档');
   const removed = page.waitForRequest(request => request.method() === 'POST' && new URL(request.url()).pathname === '/api/sessions/seed-pi/delete');
   await confirm.getByRole('button', { name: '删除', exact: true }).click();
   await removed;

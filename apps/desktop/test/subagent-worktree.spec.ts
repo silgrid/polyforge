@@ -120,7 +120,7 @@ test('deleting a session lists its kept worktrees and removes them only when ask
   await expect(list.getByRole('listitem')).toHaveText([`${branch}${path}`, `${second.branch}${second.path}`]);
   const removeToo = confirm.getByRole('checkbox', { name: '同时移除这 2 个子代理工作树' });
   await expect(removeToo).not.toBeChecked();
-  await expect(confirm).toContainText('不勾选时它们留在主机上，之后只能在终端里用 git worktree remove 移除。');
+  await expect(confirm).toContainText('移除时，没提交的改动一起删，有提交的分支留着。');
   await confirm.getByRole('button', { name: '取消', exact: true }).click();
 
   const refusal = 'git could not remove the worktree: locked';
@@ -161,7 +161,7 @@ test('deleting a session without kept worktrees, or leaving them, asks as before
     const confirm = page.getByRole('dialog', { name: '删除会话' });
     if (title === 'Pi 历史') await expect(confirm.getByRole('checkbox', { name: '同时移除这 1 个子代理工作树' })).not.toBeChecked();
     else {
-      await expect(confirm).toContainText('删除会话「Claude 历史」？');
+      await expect(confirm).toContainText('Claude 历史');
       await expect(confirm.getByRole('checkbox')).toHaveCount(0);
     }
     await confirm.getByRole('button', { name: '删除', exact: true }).click();
