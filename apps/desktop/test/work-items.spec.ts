@@ -3357,3 +3357,31 @@ test('已结束的票只读显示最新一代归档票管家会话', async ({ pa
   await expect(record.getByText('只读', { exact: true })).toBeVisible();
   await expect(record.getByLabel('消息', { exact: true })).toHaveCount(0);
 });
+
+test('a ticket\'s 反馈 still offers its conversation', async ({ page }) => {
+  const previews: Record<string, unknown>[] = [];
+  await mock(page);
+  await page.route('**/api/feedback/preview', route => {
+    const body = route.request().postDataJSON() as { wi?: string; profile?: string; include?: string[] };
+    previews.push(body);
+    return route.fulfill({ json: { draft: { kind: 'bug', versions: { pf: 'v0.3.0' }, items: [
+      { id: 'system', label: 'System', content: 'os: linux', bytes: 8, keep: true },
+      ...(body.include?.includes('chat') ? [{ id: 'chat', label: 'Step agent conversation', content: 'step review: running', bytes: 20, keep: true }] : []),
+    ] } } });
+  });
+  await page.goto(url + '?app=1');
+  await page.getByRole('button', { name: '工单入口' }).click();
+  await list(page).getByRole('button', { name: /#286/ }).click();
+  await detail(page).getByRole('region', { name: '执行步骤', exact: true })
+    .getByRole('button', { name: '反馈', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '反馈问题', exact: true });
+  await expect(dialog).toBeVisible();
+  const chat = dialog.getByRole('checkbox', { name: '附上聊天内容' });
+  await expect(chat).toBeVisible();
+  await expect(chat).not.toBeChecked();
+  await expect.poll(() => previews.at(-1)).toMatchObject({ wi: 'wi_286', profile: 'public', include: [] });
+  await chat.check();
+  // Ticking it asks the host again with the work item and the chat choice.
+  await expect.poll(() => previews.at(-1)).toMatchObject({ wi: 'wi_286', profile: 'public', include: ['chat'] });
+  await expect(dialog.locator('.feedback-item').filter({ hasText: '聊天内容' })).toContainText('step review: running');
+});
