@@ -15,8 +15,6 @@ steps:
       - file: artifacts/plan.md
       - file: artifacts/build/units.json
       - file: artifacts/build/change-analysis.json
-      - evidence: unit-red
-      - evidence: unit-green
       - evidence: fast
   - id: review
     run: session
@@ -138,7 +136,7 @@ merge（或跳过合并时的 publish）成功后，由票管家按手册「收�
    同一张票同一个检查第二次偶发，当真红处理。
 4. **早就红**：只有在目标分支的基线 head 上用同一命令复现出同样的失败（有证据号），才算早就红；否则算本票的红。
 5. **先红后绿**：只认本票、对应步骤和仓库的同一单元；续开或返工前的轮次也算，看提交，不看轮次。核对提交顺序和实际测试命令：测试提交上 `expect=fail` 且退出码非零，后续实现提交上同一命令 `expect=pass` 且退出码为 0。单元提交可能只在 worktree 里跑过，证据按那个提交查。
-   `run check` 按当前 head 判断，历史红绿记录可能显示 `stale`；须用 `run evidence --head` 按上述提交逐条核实，不要求实现头上再跑红。证据缺失、与提交不符或无法核实都退回 build。
+   `run check` 不查红绿记录；须用 `run evidence --head` 按上述提交逐条核实，不要求实现头上再跑红。证据缺失、与提交不符或无法核实都退回 build。
 6. 不替步骤补产物，不手工合并，不改写已有提交历史，不读凭据。
 7. **审过才能合**：进 sync 前，本票的每个改动都要被 review 按提交审过一次，单元审或正式轮都算。sync 带进来的目标分支提交和冲突解决不回 review，由 verify 在最终 head 上验证。
 
