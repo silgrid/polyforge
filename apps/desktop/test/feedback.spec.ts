@@ -1,4 +1,4 @@
-// carries: packages/ui/src/host/feedback/*, packages/ui/src/kit/ui/ErrorDetail.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/useThreadScroll.ts, packages/ui/src/session/live/*, packages/ui/src/session/composer-state.ts, packages/ui/src/session/reading-position.ts, packages/ui/src/session/session-panel-props.ts, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/host/src/feedback.ts
+// carries: packages/ui/src/host/feedback/*, packages/ui/src/kit/ui/ErrorDetail.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/useThreadScroll.ts, packages/ui/src/session/live/*, packages/ui/src/session/composer-state.ts, packages/ui/src/session/reading-position.ts, packages/ui/src/session/session-panel-props.ts, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/host/src/feedback/service.ts
 import { expect, test } from '@playwright/test';
 import type { Browser, Page } from '@playwright/test';
 import { json, signIn, tlsFixture } from './page-fixture.ts';
@@ -10,7 +10,7 @@ import { pfHttpError } from '../../station/src/http.ts';
 import { PfRefusal } from '@polyforge/contract/host';
 import { stubScope } from '../../station/test/data-routes.ts';
 
-// The real route (packages/host/src/feedback.ts) over a scripted `pf feedback`; the spec answers for github.com, so
+// The real route (packages/host/src/feedback/service.ts) over a scripted `pf feedback`; the spec answers for github.com, so
 // nothing leaves. The issue is public: what the draft carries can be left out item by item, and chat and code start
 // unticked.
 type Previewed = { wi: string; step: string; include: string[]; errorCode: string };

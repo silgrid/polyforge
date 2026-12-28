@@ -28,7 +28,7 @@ const state = {
   v: 1, id: String(op.id), kind: op.kind as HostOpRequest['kind'], from: '0.3.0-rc.5', to: String(op.to),
   source: op.releaseSource as HostOpSource, cmd, pid: 41237, pidStart, bootId, attempt: 1,
   client: op.client, phase: 'running', step: 'migrate', touched: true,
-  snapshot: '20261211T093210Z-0.3.0-rc.5-to-0.3.0-rc.6', created: [op.releaseDir], startedAt: '2026-12-11T09:30:00Z',
+  snapshot: '20261211T093210Z-0.3.0-rc.5-to-0.3.0-rc.6', startedAt: '2026-12-11T09:30:00Z',
 };
 const event = (ev: string, extra = {}) => ({
   t: '2026-12-11T09:30:00Z', attempt: 1, step: 'migrate', ev, detail: 'fixture detail', ...extra,

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { linuxPlatform, versionName } from '../linux.ts';
+import { hostPlatform, versionName } from '../linux.ts';
 import { runLifecycle } from '../operations.ts';
 import { claimHostOp, readHostOp } from '../state.ts';
 
@@ -255,7 +255,7 @@ test('a committed operation deletes the versions older than the previous one and
   symlinkSync(`releases/${dev(11)}`, join(install, 'current'));
   mkdirSync(host, { recursive: true });
   writeFileSync(join(host, 'previous.json'), JSON.stringify({ version: dev(10), current: dev(11), snapshot: 'snap-b' }));
-  const p = linuxPlatform({ name: 'fixture', uid: 1000, home }, { id: 'op_older', kind: 'upgrade' }, async () => assert.fail('no command'));
+  const p = hostPlatform({ name: 'fixture', uid: 1000, home }, { id: 'op_older', kind: 'upgrade' }, async () => assert.fail('no command'));
 
   p.dropOlder();
   assert.deepEqual(readdirSync(releases).sort(), ['.dl', dev(10), dev(11), dev(12), `${dev(12)}.partial`].sort());

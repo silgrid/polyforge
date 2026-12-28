@@ -29,7 +29,7 @@ test('the versioned request CLI submits only to the same-account operation state
           return { uid: process.getuid() };
         };
         export const accountPaths = () => (${JSON.stringify({ install, state })});
-        export const linuxPlatform = () => { throw Error('request must not use the lifecycle platform'); };
+        export const hostPlatform = () => { throw Error('request must not use the lifecycle platform'); };
       ` }));
     } }]);
   const cli = (args, env = {}, runtime = node) => {

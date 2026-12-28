@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { X509Certificate } from 'node:crypto';
-import { addressShape, command, installAddressIssue, installHostCert, linuxPlatform, originOf } from '../linux.ts';
+import { addressShape, command, installAddressIssue, installHostCert, hostPlatform, originOf } from '../linux.ts';
 import { hostTlsPaths, parseHostCert } from '@polyforge/host';
 
 const unix = { skip: process.platform === 'win32' && 'needs the system openssl' };
@@ -59,7 +59,7 @@ test('an install that names no address keeps the origin and the pair the host al
     `${JSON.stringify({ port: 30143, aihubPort: 8420, origin: 'https://host.tailnet.ts.net', preview: 'https://host.tailnet.ts.net:8443' })}\n`);
   const none = async () => { throw new Error('no command expected'); };
   const app = { lang: 'C.UTF-8', start: async () => {}, stop: async () => {}, isActive: async () => false, restartIdentity: async () => null };
-  const p = linuxPlatform({ name: 'fixture', uid: 1000, home }, { id: 'op_keep', kind: 'install' }, none, app);
+  const p = hostPlatform({ name: 'fixture', uid: 1000, home }, { id: 'op_keep', kind: 'install' }, none, app);
   await p.installFiles();
   const record = JSON.parse(readFileSync(join(host, 'host.json'), 'utf8'));
   assert.equal(record.origin, 'https://host.tailnet.ts.net');
@@ -69,7 +69,7 @@ test('an install that names no address keeps the origin and the pair the host al
 
 test('the preflight of an install that will sign refuses a host without openssl', async () => {
   const calls = [];
-  const p = linuxPlatform({ name: 'root', home: '/root', uid: 0 }, { id: 'op_openssl', kind: 'install', address: '192.0.2.10:8443' },
+  const p = hostPlatform({ name: 'root', home: '/root', uid: 0 }, { id: 'op_openssl', kind: 'install', address: '192.0.2.10:8443' },
     async (file, args) => { calls.push([file, ...args]); return { code: 1, stdout: '', stderr: 'not installed' }; });
   await assert.rejects(p.preflight(p.current(), B), /hostop-openssl-missing/);
   assert.deepEqual(calls.map(([file]) => file), ['openssl']);
@@ -93,7 +93,7 @@ test('a preflight inspects only the release an operation goes to, not the one it
   const { home, install } = macHome(t);
   const none = async () => { throw new Error('no command expected'); };
   const app = { lang: 'C.UTF-8', start: async () => {}, stop: async () => {}, isActive: async () => false, restartIdentity: async () => null };
-  const p = linuxPlatform({ name: 'fixture', uid: 1000, home }, { id: 'op_to', kind: 'upgrade' }, none, app);
+  const p = hostPlatform({ name: 'fixture', uid: 1000, home }, { id: 'op_to', kind: 'upgrade' }, none, app);
   await p.preflight(A, B);
   rmSync(join(install, 'releases', B, 'station/station.mjs'));
   await assert.rejects(p.preflight(A, B), /hostop-release-invalid/);
@@ -106,7 +106,7 @@ test('a Mac install with an address still writes the loopback origin and signs n
   mkdirSync(join(state, 'host'), { recursive: true, mode: 0o700 });
   const none = async () => { throw new Error('no command expected'); };
   const app = { lang: 'en_US.UTF-8', start: async () => {}, stop: async () => {}, isActive: async () => false, restartIdentity: async () => null };
-  const p = linuxPlatform({ name: 'fixture', uid: 1000, home }, { id: 'op_mac', kind: 'install', port: 30143, address: '192.0.2.10:8443' }, none, app);
+  const p = hostPlatform({ name: 'fixture', uid: 1000, home }, { id: 'op_mac', kind: 'install', port: 30143, address: '192.0.2.10:8443' }, none, app);
   await p.installFiles();
   const record = JSON.parse(readFileSync(join(state, 'host/host.json'), 'utf8'));
   assert.equal(record.origin, 'http://127.0.0.1:30143');

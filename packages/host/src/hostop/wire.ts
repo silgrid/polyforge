@@ -61,7 +61,6 @@ export interface HostOpState extends HostOpOwner {
   step: string;
   touched: boolean;
   snapshot?: string;
-  created: string[];
   startedAt: string;
   attempt: number;
   request?: HostOpRequest;

@@ -1,8 +1,8 @@
 import { object as record, type Principal } from '@polyforge/contract';
 import { PfError } from '@polyforge/kernel';
 import { cellOutOfScope, cellsOf, isProfile, scopePairs, scopeUnavailable, workspaceParam, type WorkspaceScope } from '@polyforge/workspace';
-import type { IssueResult, PreviewInput } from './verbs/feedback/ops.ts';
-import { item as draftItem, type Draft } from './feedback/index.ts';
+import type { IssueResult, PreviewInput } from '../verbs/feedback/ops.ts';
+import { item as draftItem, type Draft } from './index.ts';
 
 type Data = Record<string, unknown>;
 type Input = { body: Data; verify(): void };

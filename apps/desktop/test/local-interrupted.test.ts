@@ -10,7 +10,7 @@ import { parseHostOpState } from '@polyforge/host';
 import { mainFactory } from './main-source.ts';
 
 const state = { v: 1, id: 'op-fixture', kind: 'install', cmd: [], client: 'app', phase: 'running', step: 'host-files',
-  touched: false, created: [], startedAt: '2026-12-16T00:00:00.000Z', attempt: 1, pid: 1, pidStart: '', bootId: '',
+  touched: false, startedAt: '2026-12-16T00:00:00.000Z', attempt: 1, pid: 1, pidStart: '', bootId: '',
   from: '0.3.0-rc.4', to: '0.3.0-rc.5' };
 const paths = { hostOp: '/tmp/host-op.json', hostDir: '/tmp' };
 
