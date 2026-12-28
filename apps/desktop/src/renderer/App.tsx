@@ -24,7 +24,7 @@ import './lazy-styles.ts?of=@polyforge/ui/workflow/page';
 import './lazy-styles.ts?of=@polyforge/ui/host/debug';
 import { emptyComposer, SessionPanel, SessionSender, SessionView, toggleReference, unsentSteering, type ComposerState } from '@polyforge/ui/session/pane';
 import { SidebarResize } from '@polyforge/ui/kit/components';
-import { rightSidebarMin } from '@polyforge/ui/kit/browser';
+import { rightSidebarMin } from './sidebar-width.ts';
 import { OpenInFilesContext } from '@polyforge/ui/kit/browser';
 import { NewSessionMenu, SessionPicker } from '@polyforge/ui/session/pane';
 import { SessionPanes } from '@polyforge/ui/session/pane';
@@ -40,14 +40,14 @@ import { TeamMessages } from '@polyforge/ui/messaging';
 import { WorkspaceShell } from '@polyforge/ui/files/shell';
 import { lazyView, loadCopy, LoadDialog, LoadState } from './lazy-view.tsx';
 import { Button, ConfirmActionDialog, Dialog, ErrorDetail, Field, toast } from '@polyforge/ui/kit/components';
-import { ThemeMenu } from '@polyforge/ui/kit/components';
+import { ThemeMenu } from './ThemeMenu.tsx';
 import './app-shell.css';
 import { SessionNavigation } from './pages/SessionNavigation.tsx';
 import { SettingsPageView } from './pages/SettingsPageView.tsx';
 import { remoteInstallBridge } from './client-workstations.ts';
 import { hostUpdateHttp } from './host-update-http.ts';
 import { HostUpdateDot, NativeHostUpdate } from './NativeHostUpdateCard.tsx';
-import { readableTitle, sendQueue } from '@polyforge/ui/session/model';
+import { readableTitle, removedWorkspaceLabel, sendQueue } from '@polyforge/ui/session/model';
 import { useDesktop, deskTools, phoneTools, panelLabels, panelIcons, workspaceTags } from './useDesktop.tsx';
 import { useChatAsking, useRoundTaking } from './session-chooser.tsx';
 import { useTicketChat } from './ticket-chat.tsx';
@@ -154,7 +154,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     mobileNavButton, viewport, workItemFocus, setWorkItemFocus, runningJobFocus, setRunningJobFocus, navFromBack,
     setCenterPage, conversations, stationMenu, connection, harnessOptions, reportTeamUnread,
     onConversationPage, memoryOpen, workItemsOpen, workflowsOpen, aihubOpen, panel, panelOpen, jobsOpened, butlers, cards, attention, leftWidth,
-    railFolded, rightMax, rightWidth, shellStyle, workspaceState, workspaceIndex, removedWorkspaceLabel,
+    railFolded, rightMax, rightWidth, shellStyle, workspaceState, workspaceIndex,
     removedWorkspaceTitle, registered, placed, panes, session, groupLabel, narrow,
     activity, erasingRunning, keptWorktrees, station, localStation, currentDirectory, dataScope,
     settingsScope, workstationSettings, sessionTitle, debugVersions, dataConnectionAction, addWorkspaceAction, dataBlocked,

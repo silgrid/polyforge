@@ -1,8 +1,8 @@
-// carries: packages/ui/src/kit/sidebar-width.ts, packages/ui/src/files/file-ide-layout.ts
+// carries: apps/desktop/src/renderer/sidebar-width.ts, packages/ui/src/files/file-ide-layout.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fileIdeLayout, fileSplitMin, fileTreeMin, fileViewMin } from '@polyforge/ui/files/model';
-import { rightSidebarMax, shownRightSidebarWidth } from '@polyforge/ui/kit/browser';
+import { rightSidebarMax, shownRightSidebarWidth } from '../src/renderer/sidebar-width.ts';
 
 test('the right panel reaches 60% of the viewport while the center keeps 340px beside the rail and its handle', () => {
   // 60% (864) binds; 1440 − 224 − 5 − 340 = 871.

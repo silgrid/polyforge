@@ -1,7 +1,7 @@
 import type { ComponentType } from 'react';
-import { roveFocus, useMenu } from './menu.ts';
-import { themeChoices } from './ui/theme.ts';
-import type { ThemeChoice } from './ui/theme.ts';
+import { roveFocus, useMenu } from '@polyforge/ui/kit/browser';
+import { themeChoices } from '@polyforge/ui/kit/theme';
+import type { ThemeChoice } from '@polyforge/ui/kit/theme';
 
 /** 跟随系统 has its own half-filled mark, so the button tells it from a fixed palette. */
 const choiceIcons = { system: 'auto', light: 'sun', mist: 'mist', dark: 'moon' } as const;

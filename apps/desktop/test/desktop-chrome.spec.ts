@@ -1,4 +1,4 @@
-// carries: packages/ui/src/kit/desktop-surfaces.css, apps/desktop/src/renderer/settings-view.css, packages/ui/src/kit/ui/window-chrome.ts, packages/ui/src/kit/ui/theme.ts, apps/desktop/src/renderer/main.tsx, apps/desktop/src/renderer/tokens.css, apps/desktop/src/renderer/style.css, apps/desktop/src/renderer/app-shell.css, packages/ui/src/kit/client-state.ts, apps/desktop/src/shared/client-app-bridge.ts, packages/ui/src/kit/ThemeMenu.tsx, packages/ui/src/session/SessionRows.tsx
+// carries: packages/ui/src/kit/desktop-surfaces.css, apps/desktop/src/renderer/settings-view.css, apps/desktop/src/renderer/apply-window-chrome.ts, packages/ui/src/kit/ui/theme.ts, apps/desktop/src/renderer/main.tsx, apps/desktop/src/renderer/tokens.css, apps/desktop/src/renderer/style.css, apps/desktop/src/renderer/app-shell.css, packages/ui/src/kit/client-state.ts, apps/desktop/src/shared/client-app-bridge.ts, apps/desktop/src/renderer/ThemeMenu.tsx, packages/ui/src/session/SessionRows.tsx
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';

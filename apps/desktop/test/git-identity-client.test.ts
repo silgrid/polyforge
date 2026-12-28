@@ -1,10 +1,9 @@
-// carries: packages/ui/src/host/git-identity-client.ts, packages/host/src/git-identity.ts
+// carries: packages/host/src/git-identity.ts
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { conditionText } from '@polyforge/ui/host/git-identity';
 import { createGitIdentity } from '@polyforge/host/station';
 
 test('the page reads what the real route answers for the owner sample, field by field', { timeout: 60_000 }, async t => {
@@ -32,10 +31,4 @@ test('the page reads what the real route answers for the owner sample, field by 
   assert.equal(status.git.state, 'ready');
   assert.equal(status.file, '~/.gitconfig');
   assert.equal(status.managedDir, join(home, '.config/polyforge/git-identity') + '/');
-});
-
-test('an include\'s condition as the page shows it', () => {
-  assert.equal(conditionText(''), '总是');
-  assert.equal(conditionText('hasconfig:remote.*.url:git@github.com:GMISWE/**'), '远程地址 git@github.com:GMISWE/**');
-  assert.equal(conditionText('gitdir:~/work/'), 'gitdir:~/work/');
 });

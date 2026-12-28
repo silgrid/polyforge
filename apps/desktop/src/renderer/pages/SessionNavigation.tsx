@@ -5,14 +5,15 @@ import { prepareRefresh, reloadAnyway } from '../refresh-check.ts';
 import { SettingsVersionPopover } from '../settings/SettingsVersionPopover.tsx';
 import { PortsButton, PortsPopover } from '@polyforge/ui/files/shell';
 import { RailMenu } from '@polyforge/ui/kit/components';
+import { deletedKey, directoryKey, directoryLabel, groupKey, workspaceKey } from '@polyforge/ui/session/model';
 import { SessionRow } from '@polyforge/ui/session/pane';
-import { RailFlyout } from '@polyforge/ui/kit/components';
+import { RailFlyout } from '../RailFlyout.tsx';
 import { BackIcon, ConfirmDialog } from '@polyforge/ui/kit/components';
 import { FeedbackContext } from '@polyforge/ui/kit/browser';
 import brandMark from '../pwa/favicon.svg';
 import { HostUpdateDot } from '../NativeHostUpdateCard.tsx';
 import { Icon } from './ShellIcon.tsx';
-import { type useDesktop, workspaceKey, deletedKey, directoryKey, directoryLabel, workspaceTags } from '../useDesktop.tsx';
+import { type useDesktop, workspaceTags } from '../useDesktop.tsx';
 
 /** `hostUpdate` is mounted here also while the rail is closed or folded, so its polling goes on; `updateMark`: its word for that rail. */
 export function SessionNavigation({ state, hostUpdate, updateMark }: { state: ReturnType<typeof useDesktop>; hostUpdate?: ReactNode; updateMark?: string }) {
@@ -20,7 +21,7 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
     generalExpanded, setGeneralExpanded, workspacesExpanded, setWorkspacesExpanded, showFilter, setShowFilter, listError,
     mobileNav, filterInput, connection, loadWorkspaces, onConversationPage, memoryOpen, workItemsOpen,
     workflowsOpen, aihubOpen, railFolded, foldRail, railTitle, workspaceState, workspaceIndex, removedWorkspaceTitle, root,
-    session, sessionPlace, groupKey, filteredCount, agedCount, term, activity,
+    session, sessionPlace, filteredCount, agedCount, term, activity,
     archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, workspaceGroups, openGroup,
     generalOpen, workspacesOpen, polyforgeOpen, deletedOpen, shownCount, workstationSettings, debugVersions, sessionTitle,
     canCreate, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems, showWorkflows,

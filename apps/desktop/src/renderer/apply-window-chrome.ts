@@ -1,6 +1,6 @@
-import type { PageBridge } from '../page-bridge.ts';
-import { appThemeSource } from './theme.ts';
-import type { ThemeChoice } from './theme.ts';
+import type { PageBridge } from '@polyforge/ui/kit/browser';
+import { appThemeSource } from '@polyforge/ui/kit/theme';
+import type { ThemeChoice } from '@polyforge/ui/kit/theme';
 
 type Bridge = Partial<PageBridge>;
 const bridge = () => (window as Window & { polyforgeClient?: Bridge }).polyforgeClient;
