@@ -11,8 +11,8 @@ Stage new files first: the input is the tracked tree, read from disk. The
 module table is `.polyforge/arch.tsv`: module, path prefix, layer, allowed
 imports. Above layer zero, the three foundations are implicit. Layer zero has
 only its explicit edges. Even permitted peers cannot depend on each other in
-both directions. A UI domain may use its domain model through the public
-index; use the contract client for data. Desktop imports UI through exact
+both directions. A UI domain may use its domain model through the package's
+`./model` entry; use the contract client for data. Desktop imports UI through exact
 workspace exports where `./domain/path` targets the tracked
 `./src/domain/path/index.ts` in that UI domain. A domain package has up to
 three entries: `.`, `./host` (host code only) and `./model` (for screens). Relative paths,
