@@ -1,10 +1,6 @@
 export * from './guard/index.ts';
 export { stampSessionWriter } from './step/writerstamp.ts';
 export * from './tools/index.ts';
-export * from './workflow/analysis.ts';
-export * from './workflow/prep.ts';
-export * from './workflow/laneanalysis.ts';
-export * from './workflow/lane-session.ts';
 export { engineDownText, engineRetryMs, engineRetrySoonMs, engineTextPrefix } from './engine-state.ts';
 export * from './engine-call.ts';
 export * from './actor.ts';

@@ -44,14 +44,14 @@ export async function noteVerb(sc: StepCall, verb: string, raw: GoRawJSON | unde
       if (title === '' || /[\r\n]/.test(title)) return answerError(ERROR_CODES.ErrDaemonBadInput, 'note: --title is one non-empty line');
       const text: Required<AddArgs> = { kind, title, body: a.body ?? '', evidence: a.evidence ?? '' };
       // A step a letter woke outside its turn is in no round.
-      const round = sc.j.attempt && startsOf(sc.cell.guard.ledger(sc.j.wi), sc.j.step);
+      const round = sc.j.round && startsOf(sc.cell.guard.ledger(sc.j.wi), sc.j.step);
       const req: api.RunNoteAdd = {
         ...text,
         step: sc.j.step,
         round,
-        spawn: sc.j.attempt,
+        spawn: sc.j.round,
         noted_at: sc.call.at,
-        dedup: noteDedup(sc.j.wi, sc.j.step, round, sc.j.attempt, text),
+        dedup: noteDedup(sc.j.wi, sc.j.step, round, sc.j.round, text),
       };
       const n = await hub.addNote(sc.j.wi, req).catch(hubRefusal);
       return answerJSON(200, JSON.stringify(n));

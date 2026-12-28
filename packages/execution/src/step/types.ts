@@ -6,8 +6,7 @@ export interface StepJob {
   model: string;
   project: string;
   step: string;
-  /** the dispatch's spawn ordinal */
-  attempt: number;
+  round: number;
   capsuleDir: string;
   session?: string;
 }

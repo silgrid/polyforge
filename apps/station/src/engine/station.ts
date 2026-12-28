@@ -105,7 +105,7 @@ class Station implements EngineHost {
       });
     }
     registerAnalysis(r, { face: c => this.#connection(c).analysis });
-    registerReview(r, { face: c => this.#connection(c).analysis });
+    registerReview(r, { face: c => this.#connection(c).analysis, ports: c => this.#connection(c).review });
     for (const row of executionRoutes) r.registerRoute(row.method, row.path, row.scope, row.handler({
       services: this.#services, connection: c => this.#connection(c),
     }));

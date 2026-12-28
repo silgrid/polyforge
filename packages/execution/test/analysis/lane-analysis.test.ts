@@ -34,7 +34,7 @@ const start = (w: World, body: Record<string, unknown>) =>
   w.req('POST', '/lane-analysis', JSON.stringify({ project: 'proj', lane: 'develop', since, until, ...body }));
 
 test('findings start one task; its answer keeps only the suggestions that name a finding, with the finding\'s evidence', T, async () => {
-  const w = await new World().start();
+  const w = new World();
   try {
     w.hub.runSummaries = [summary(1), summary(2, { bad: true }), summary(3, { bad: true }), summary(4, { bad: true, parked: true }),
       summary(5, { lane: 'other', bad: true })];
@@ -74,7 +74,7 @@ test('findings start one task; its answer keeps only the suggestions that name a
 });
 
 test('a lane with nothing found is answered without a model; too few tickets say so', T, async () => {
-  const w = await new World().start();
+  const w = new World();
   try {
     w.hub.runSummaries = [summary(1), summary(2), summary(3)];
     const clean = await start(w, {});
@@ -90,7 +90,7 @@ test('a lane with nothing found is answered without a model; too few tickets say
 });
 
 test('a version is analyzed apart: the troubled v1 does not speak for a clean v2', T, async () => {
-  const w = await new World().start();
+  const w = new World();
   try {
     w.hub.runSummaries = [summary(1, { bad: true }), summary(2, { bad: true }), summary(3, { bad: true }),
       summary(4, { version: 2 }), summary(5, { version: 2 }), summary(6, { version: 2 })];
@@ -108,7 +108,7 @@ test('a version is analyzed apart: the troubled v1 does not speak for a clean v2
 });
 
 test('a failed task fails the analysis, and an answer without suggestions JSON is a failure, not "no suggestion"', T, async () => {
-  const w = await new World().start();
+  const w = new World();
   try {
     w.hub.runSummaries = [summary(1, { bad: true }), summary(2, { bad: true }), summary(3)];
     w.runner.custom = async () => ({ result: { report: 'I could not decide.', tokens: 3, tokenCapped: false }, err: null });
@@ -128,7 +128,7 @@ test('a failed task fails the analysis, and an answer without suggestions JSON i
 });
 
 test('bad requests and an unmapped project are refused', T, async () => {
-  const w = await new World().start();
+  const w = new World();
   try {
     assert.equal((await start(w, { lane: 'Bad Lane' })).code, 400);
     assert.equal((await start(w, { surprise: 1 })).code, 400);
@@ -142,7 +142,7 @@ test('bad requests and an unmapped project are refused', T, async () => {
 });
 
 test('step and task tokens reach none of the three routes', T, async () => {
-  const w = await new World().start();
+  const w = new World();
   try {
     w.hub.runSummaries = [summary(1), summary(2), summary(3)];
     const a = (await start(w, {})).json;
@@ -161,7 +161,7 @@ test('step and task tokens reach none of the three routes', T, async () => {
 });
 
 test('only the newest analyses of a lane are kept', T, async () => {
-  const w = await new World().start();
+  const w = new World();
   try {
     w.hub.runSummaries = [summary(1), summary(2), summary(3)];
     let clock = Date.parse('2026-12-21T00:00:00Z');

@@ -41,7 +41,7 @@ for (const binary of ['script', 'fakepi', 'fakeclaude']) test(`after kill -9 of 
   assert.ok(await alive(agent), 'the quiet step outlived the killed station (setsid)');
 
   const restarted = new TokenRegistry();
-  await reapOrphans({ wi, capsuleDir: c.dir, daemonID: 'm-g3', boundMs: 5_000, log: () => {} });
+  await reapOrphans({ wi, daemonID: 'm-g3', boundMs: 5_000, log: () => {} });
   await waitGone(agent);
   assert.equal(restarted.resolve('Bearer ' + token), null, 'the orphan token resolves after the restart');
 });

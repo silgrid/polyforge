@@ -6,7 +6,7 @@ import { StuckError } from '@polyforge/session/service';
 import { T, World, waitFor } from './fixtures.ts';
 
 test('each task inherits its supervision windows and reports a stuck attempt', T, async () => {
-  const w = await new World({ manager: 'production', limits: { silenceMs: 7 * 60_000, toolMs: 11 * 60_000 } }).start();
+  const w = new World({ manager: 'production', limits: { silenceMs: 7 * 60_000, toolMs: 11 * 60_000 } });
   try {
     const candidates = ['pi:w72/first', 'pi:w72/second'];
     w.candidates = candidates;
@@ -35,7 +35,7 @@ test('each task inherits its supervision windows and reports a stuck attempt', T
 });
 
 test('TaskListShowContextLifecycle: both read faces carry a running task\'s context, neither once it ended', T, async () => {
-  const w = await new World({ manager: 'production' }).start();
+  const w = new World({ manager: 'production' });
   try {
     w.runner.custom = async (signal, spec) => {
       spec.onContext?.({ tokens: 4300, model: 'openai/m1', as_of: '2026-11-22T10:00:00Z' });
@@ -64,7 +64,6 @@ test('TaskListShowContextLifecycle: both read faces carry a running task\'s cont
 test('a stopping station admits no task', T, async () => {
   const w = new World({ manager: 'production' });
   try {
-    await w.start();
     w.shuttingDown = true;
     await assert.rejects(w.tasks.spawn({ project: 'proj', prompt: 'too late' }), /DAEMON-410/);
   } finally {

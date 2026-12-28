@@ -10,10 +10,10 @@ import { writeAsync } from '@polyforge/kernel';
 import { AihubError } from '@polyforge/hub';
 import { ERROR_CODES } from '../../../contract/index.ts';
 import { conciseRule, taskProhibitedActions, ErrNotFound, StateCapped, StateCompleted, StateRunning, type TaskRecord as Task } from '@polyforge/session/service';
-import { checkSuggestions, laneFindings, laneStats, laneVerdict, sampleCases, versionRows, type Finding, type LaneStats, type LaneStatsBlock, type RunSummary, type SampledCase, type Suggestion } from '../index.ts';
+import { checkSuggestions, laneFindings, laneStats, laneVerdict, sampleCases, versionRows, type Finding, type LaneStats, type LaneStatsBlock, type RunSummary, type SampledCase, type Suggestion } from './lane-stats.ts';
 import type { EngineResponse } from '@polyforge/contract/host';
 import { answerError, answerJSON, type RouteRequest } from '@polyforge/contract/host';
-import type { AnalysisFace } from './face.ts';
+import type { CellTaskFace } from './face.ts';
 import { LaneAnalysisPrompt } from './lane_analysis_prompt.ts';
 import { taskWorkDir } from './tasks.ts';
 
@@ -96,7 +96,7 @@ function parseRequest(body: Uint8Array): LaneAnalysisRequest | string {
   return o as unknown as LaneAnalysisRequest;
 }
 
-async function readSummaries(face: AnalysisFace, req: LaneAnalysisRequest, since: string, until: string):
+async function readSummaries(face: CellTaskFace, req: LaneAnalysisRequest, since: string, until: string):
   Promise<{ rows: RunSummary[]; truncated: boolean }> {
   const rows: RunSummary[] = [];
   let after = '';
@@ -130,22 +130,22 @@ function facts(a: LaneAnalysis, block: LaneStatsBlock, cases: SampledCase[]): st
 }
 
 // One turn at a time per Cell over the records: a settle racing a prune would write a removed record back.
-const turns = new WeakMap<AnalysisFace, Promise<unknown>>();
-function turn<R>(face: AnalysisFace, run: () => Promise<R>): Promise<R> {
+const turns = new WeakMap<CellTaskFace, Promise<unknown>>();
+function turn<R>(face: CellTaskFace, run: () => Promise<R>): Promise<R> {
   const next = (turns.get(face) ?? Promise.resolve()).then(run, run);
   turns.set(face, next.catch(() => undefined));
   return next;
 }
 
-function recordPath(face: AnalysisFace, id: string): string {
+function recordPath(face: CellTaskFace, id: string): string {
   return join(face.ports.dataDir, laneAnalysesDir, id + '.json');
 }
 
-async function save(face: AnalysisFace, a: LaneAnalysis): Promise<void> {
+async function save(face: CellTaskFace, a: LaneAnalysis): Promise<void> {
   await writeAsync(recordPath(face, a.id), Buffer.from(JSON.stringify(a)), 0o600);
 }
 
-async function load(face: AnalysisFace, id: string): Promise<LaneAnalysis | null> {
+async function load(face: CellTaskFace, id: string): Promise<LaneAnalysis | null> {
   try {
     return JSON.parse(await readFile(recordPath(face, id), 'utf8')) as LaneAnalysis;
   } catch {
@@ -153,7 +153,7 @@ async function load(face: AnalysisFace, id: string): Promise<LaneAnalysis | null
   }
 }
 
-async function all(face: AnalysisFace): Promise<LaneAnalysis[]> {
+async function all(face: CellTaskFace): Promise<LaneAnalysis[]> {
   let names: string[];
   try {
     names = await readdir(join(face.ports.dataDir, laneAnalysesDir));
@@ -170,19 +170,19 @@ async function all(face: AnalysisFace): Promise<LaneAnalysis[]> {
   return out.sort((x, y) => (x.created_at < y.created_at ? 1 : x.created_at > y.created_at ? -1 : 0));
 }
 
-async function prune(face: AnalysisFace, project: string, lane: string): Promise<void> {
+async function prune(face: CellTaskFace, project: string, lane: string): Promise<void> {
   const mine = (await all(face)).filter((a) => a.project === project && a.lane === lane);
   for (const old of mine.slice(laneAnalysesKept)) await rm(recordPath(face, old.id), { force: true });
 }
 
-function settle(face: AnalysisFace, id: string): Promise<LaneAnalysis | null> {
+function settle(face: CellTaskFace, id: string): Promise<LaneAnalysis | null> {
   return turn(face, async () => {
     const a = await load(face, id);
     return a === null ? null : settleLoaded(face, a);
   });
 }
 
-async function settleLoaded(face: AnalysisFace, a: LaneAnalysis): Promise<LaneAnalysis> {
+async function settleLoaded(face: CellTaskFace, a: LaneAnalysis): Promise<LaneAnalysis> {
   if (a.state !== 'running' || a.task_id === null) return a;
   let t: Task;
   try {
@@ -209,7 +209,7 @@ async function settleLoaded(face: AnalysisFace, a: LaneAnalysis): Promise<LaneAn
 
 const answer = (status: number, v: unknown) => answerJSON(status, JSON.stringify(v) + '\n');
 
-export async function laneAnalysisStartRoute(face: AnalysisFace, req: RouteRequest): Promise<EngineResponse> {
+export async function laneAnalysisStartRoute(face: CellTaskFace, req: RouteRequest): Promise<EngineResponse> {
   const parsed = parseRequest(req.body);
   if (typeof parsed === 'string') return badInput(parsed);
   let dir: string;
@@ -257,7 +257,7 @@ export async function laneAnalysisStartRoute(face: AnalysisFace, req: RouteReque
   return answer(200, a);
 }
 
-export async function laneAnalysisShowRoute(face: AnalysisFace, req: RouteRequest): Promise<EngineResponse> {
+export async function laneAnalysisShowRoute(face: CellTaskFace, req: RouteRequest): Promise<EngineResponse> {
   const id = req.params.id ?? '';
   const a = idPattern.test(id) ? await settle(face, id) : null;
   if (a === null) return answerError(ERROR_CODES.ErrDaemonNotFound, `lane analysis ${id} not found`);
@@ -265,7 +265,7 @@ export async function laneAnalysisShowRoute(face: AnalysisFace, req: RouteReques
 }
 
 /** Newest first, without their statistics. */
-export async function laneAnalysisListRoute(face: AnalysisFace, req: RouteRequest): Promise<EngineResponse> {
+export async function laneAnalysisListRoute(face: CellTaskFace, req: RouteRequest): Promise<EngineResponse> {
   const q = new URLSearchParams(req.rawQuery);
   const project = q.get('project') ?? '';
   const lane = q.get('lane') ?? '';

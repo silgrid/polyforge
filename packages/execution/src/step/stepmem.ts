@@ -116,7 +116,7 @@ export async function stepRememberAs(cell: StepHubContext, j: StepJob, req: Step
     // another machine — answers the summary its first dispatch stored instead of storing a second
     idempotency_key: stepmem.idempotencyKey(j.wi, j.step, 0),
     writer_kind: 'step',
-    writer_details: { work_item: j.wi, step: j.step, attempt: j.attempt, model: model === '' ? null : model },
+    writer_details: { work_item: j.wi, step: j.step, attempt: j.round, model: model === '' ? null : model },
   };
   const hub: StepHub = cell.hub;
   let stored: Buffer | null;

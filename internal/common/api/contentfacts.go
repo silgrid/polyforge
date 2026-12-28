@@ -11,7 +11,7 @@ var (
 	analysisHeading   = regexp.MustCompile(`(?i)^##\s+(?:analysis\b|分析)`)
 )
 
-// Must match the checks on full items (contentFactsOf in packages/execution).
+// Must match the checks on full items (contentFactsOf in packages/workitem).
 func ContentFactsOf(content string) ContentFacts {
 	lines := strings.Split(content, "\n")
 	facts := ContentFacts{Acceptance: hasAcceptance(lines)}

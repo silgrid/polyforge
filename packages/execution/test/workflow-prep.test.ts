@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { confDeclared, laneFitProblems } from '../src/index.ts';
+import { confDeclared, laneFitProblems } from '../src/review/ticket-review.ts';
 import { parkedPredecessors } from '../../contract/index.ts';
 
 const T = { timeout: 10_000 };

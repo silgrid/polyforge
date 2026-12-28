@@ -45,7 +45,7 @@ function rawExchange(sock: string, method: string, path: string, body: string, b
 }
 
 test('the user face reaches the review route; task and dead tokens are refused', T, async (t) => {
-  const w = await new World().start();
+  const w = new World();
   t.after(() => w.dispose());
   const tokens = new TokenRegistry();
   const server = await fixtureSocket(t, { socket: join(w.root, 'daemon.sock'), router: w.router, tokens });

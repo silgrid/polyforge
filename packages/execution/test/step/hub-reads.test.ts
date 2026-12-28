@@ -8,7 +8,7 @@ import { Fixture } from './fixtures.ts';
 function caller(f: Fixture): StepCall {
   return {
     cell: f.cell, started: '', grants: { verbs: ['get', 'list'] }, previous: [],
-    j: { wi: f.wi, slug: 'proj#1', model: f.model, project: 'proj', step: f.step, attempt: 1, capsuleDir: f.capDir },
+    j: { wi: f.wi, slug: 'proj#1', model: f.model, project: 'proj', step: f.step, round: 1, capsuleDir: f.capDir },
     call: { kind: 'call', seq: 1, at: '', round: 1, step: f.step, verb: 'hub' },
   };
 }

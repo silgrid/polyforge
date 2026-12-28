@@ -18,7 +18,7 @@ import type { TaskDefaults as Defaults } from '@polyforge/session/service';
 import type { EngineResponse } from '@polyforge/contract/host';
 import { DEFAULT_PROFILE, type Identity } from '@polyforge/contract/host';
 import { Router } from '@polyforge/identity';
-import { AnalysisFace, newTaskManager, registerAnalysis, type AnalysisTasks } from '../../src/analysis/index.ts';
+import { CellTaskFace, newTaskManager, registerAnalysis, type AnalysisTasks } from '../../src/analysis/index.ts';
 import { registerReview } from '../../src/review/index.ts';
 
 export const T = { timeout: 60_000 };
@@ -431,7 +431,7 @@ export class World {
   hub!: Hub;
   runner!: GateRunner;
   slots!: Slots;
-  face!: AnalysisFace;
+  face!: CellTaskFace;
   tasks!: AnalysisTasks;
   router!: Router;
   readonly logs: string[] = [];
@@ -465,10 +465,9 @@ export class World {
     this.slots = new Slots();
     this.slots.setMax(2);
     const client = opts.machine === undefined ? this.hub.client : this.hub.clientFor(opts.machine);
-    this.face = new AnalysisFace({
+    this.face = new CellTaskFace({
       hub: client,
       dataDir: this.dataDir,
-      root: join(this.dataDir, 'runs'),
       slots: this.slots,
       shuttingDown: () => self.shuttingDown,
       execDisabledRefusal: () => (self.execDisabled === '' ? null : new PfError('DAEMON-409', 'execution is disabled on this machine: ' + self.execDisabled)),
@@ -477,9 +476,6 @@ export class World {
         if (project !== 'proj') throw new Error(`no [workspace] maps project ${project}`);
         return self.ws;
       },
-      laneOf: (_project, bundle) => laneOf(self.wf, bundle),
-      settings: (project) => projectSettings(this.configPath, 'default', project),
-      log: (line) => self.logs.push(line),
     });
     const hooks = this.face.taskHooks();
     const resolve = async (project: string): Promise<string[]> => {
@@ -499,12 +495,14 @@ export class World {
     }
     this.router = new Router({ hubs: { resolve: (profile) => ({ profile }) } });
     registerAnalysis(this.router, { face: () => this.face });
-    registerReview(this.router, { face: () => this.face });
-  }
-
-  async start(): Promise<this> {
-    await this.face.load();
-    return this;
+    registerReview(this.router, { face: () => this.face, ports: () => ({
+      hub: client,
+      workspaceFor: (project) => this.face.ports.workspaceFor(project),
+      laneOf: (_project, bundle) => laneOf(self.wf, bundle),
+      settings: (project) => projectSettings(this.configPath, 'default', project),
+      log: (line) => self.logs.push(line),
+      now: () => this.face.now(),
+    }) });
   }
 
   /** identity defaults to the user face. */

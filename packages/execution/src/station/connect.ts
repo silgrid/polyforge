@@ -14,12 +14,13 @@ import type { createMailbox } from '@polyforge/messaging';
 import { configFile, projectSettings, UnmappedError } from '@polyforge/settings';
 import { ExecRunner, TaskStore, claudeConfigDir, stepAgentDir, syncStepAgentDir, type Harness, type Sessions, type TaskSlots } from '@polyforge/session/service';
 import { customWorkflowsDir, laneRegistry, workflow } from '@polyforge/workflow';
-import { SessionClaims } from '@polyforge/workitem';
+import { contentFactsOf, SessionClaims } from '@polyforge/workitem';
 import { freezeSettings, isRepoClone, registeredWorkspacePaths, repoCloneDir } from '@polyforge/workspace';
-import { AnalysisFace, Guard, capsuleDir, contentFactsOf, newTaskManager, placeCapsule, productionSteps, pullRequests,
-  returnedToDraft, runTools, type Slots, type Snapshot } from '../index.ts';
+import { CellTaskFace, Guard, capsuleDir, newTaskManager, placeCapsule, productionSteps, pullRequests,
+  returnedToDraft, runTools, type ReviewPorts, type Slots, type Snapshot } from '../index.ts';
 import { ticketAnswers } from './answers.ts';
 import { laneClaims } from './laneclaim.ts';
+import { laneSessionPort } from './lane-session.ts';
 import { ticketMembers } from './members.ts';
 import { cleanupEndedTicket, neverOpened, ticketProgress, unmapped } from './progress.ts';
 import { projectDrivers } from './projects.ts';
@@ -28,7 +29,6 @@ import { revalidation } from './revalidate.ts';
 import { claimHeld, refusalReason, ticketStarts, type TicketStarts } from './starts.ts';
 import { ticketViews } from './views.ts';
 import { inboxLoop } from './watch.ts';
-import { laneSessionPort } from '../workflow/lane-session.ts';
 
 const exec = promisify(execFile);
 const ALIGNMENT_INTERVAL_MS = 60_000;
@@ -135,11 +135,12 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     pendingwrites: pendingwrites.decisionWrites(root, client),
     stop: (_, id, cause) => tools.close(id, cause),
   });
-  const analysis = new AnalysisFace({ root, hub: client, dataDir: cfg.dataDir, slots: taskSlots,
+  const analysis = new CellTaskFace({ hub: client, dataDir: cfg.dataDir, slots: taskSlots,
     shuttingDown: () => controller.signal.aborted, execDisabledRefusal: () => c.execDisabledRefusal(),
-    drainRefusal: () => paused() ?? drainRefusal(c.core), workspaceFor: workspace,
+    drainRefusal: () => paused() ?? drainRefusal(c.core), workspaceFor: workspace });
+  const review: ReviewPorts = { hub: client, workspaceFor: workspace,
     laneOf: (_project, name) => headers.find(row => row.lane === name) ?? null,
-    settings: project => projectSettings(cfg.configPath, hub, project), log });
+    settings: project => projectSettings(cfg.configPath, hub, project), log };
   const stepAgent = { harnessRoot: cfg.harnessRoot || cfg.dataDir,
     operatorAgentDir: cfg.operatorAgentDir, operatorAgentDirExplicit: cfg.operatorAgentDirExplicit };
   const tasks = newTaskManager(analysis, { store: new TaskStore(cfg.dataDir),
@@ -317,7 +318,6 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     await manual.load();
     await catalogue();
     await syncStepAgentDir(stepAgent);
-    await analysis.load();
     await tasks.recover();
     await manual.reconcile(checks.manualGone);
   }
@@ -365,7 +365,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   function verify() {
     return verifying ??= recheck().finally(() => { verifying = undefined; });
   }
-  return { root, client, hub, guard, tools, quotaOf: members.quotaOf, manual, projects, claims, tasks, analysis, ...views, verify,
+  return { root, client, hub, guard, tools, quotaOf: members.quotaOf, manual, projects, claims, tasks, analysis, review, ...views, verify,
     starts, lanes, recover, reconcile, stop, workspace, machine, settings, directory: members.directory, memberMailbox: members.mailbox,
     projectOf: members.projectOf,
     /** Makes sure the ticket has a capsule here, for words kept in it before it runs. */

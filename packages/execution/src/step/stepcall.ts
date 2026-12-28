@@ -47,7 +47,7 @@ function notTurn(sc: StepCall): PfError {
 async function serve(sc: StepCall, verb: string, args: GoRawJSON): Promise<EngineResponse> {
   const write = verb === 'remember' || verb === 'env.deploy' || verb === 'followup.add' ||
     (verb.startsWith('hub.') && isHubWrite(verb.slice(4)));
-  if (sc.j.attempt === 0 && write) throw notTurn(sc);
+  if (sc.j.round === 0 && write) throw notTurn(sc);
   switch (verb) {
     case 'recall': return recallVerb(sc, args);
     case 'memory.show': {
@@ -123,7 +123,7 @@ export function productionSteps(cell: ProductionSteps): StepServices {
         throw new PfError(ERROR_CODES.ErrDaemonInternal, `Call was not run: ${error}`);
       }
       const grants = frozenLane(run.lane).header.steps.find(s => s.id === step)?.hub ?? { verbs: [] };
-      const j = { wi, project, step, attempt: round, capsuleDir, session, slug: String(run.lane.slug ?? ''), model };
+      const j = { wi, project, step, round, capsuleDir, session, slug: String(run.lane.slug ?? ''), model };
       const sc: StepCall = { j, cell, started: at, call, grants, previous: writes(lines, round) };
       // A deploy runs for minutes and changes nothing this queue owns: the owner's pause does not wait for it.
       if (verb === 'env.deploy') return () => answered(sc);

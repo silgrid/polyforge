@@ -31,7 +31,7 @@ export function runRecovery({ c, station, root, guard, claims, tools, starts, wo
       if (wi.includes('.quarantined.')) continue;
       const dir = capsuleDir(root, wi);
       if (!existsSync(join(dir, 'ledger.jsonl'))) continue;
-      await reapOrphans({ wi, daemonID: machine, capsuleDir: dir });
+      await reapOrphans({ wi, daemonID: machine });
       tickets.push(wi);
     }
     // Recovery can publish and resume sessions. Check ownership before replaying the ledger.
@@ -53,7 +53,7 @@ export function runRecovery({ c, station, root, guard, claims, tools, starts, wo
       const missing = files.map(file => join(dir, 'lane', file)).find(path => !existsSync(path));
       if (!missing) continue;
       pending.delete(wi);
-      if (!opened) await reapOrphans({ wi, daemonID: machine, capsuleDir: dir });
+      if (!opened) await reapOrphans({ wi, daemonID: machine });
       let quarantine = '';
       const note = existsSync(dir) ? `lane snapshot missing: ${missing}` : `capsule missing: ${dir}`;
       // Replay publishes the worktree. Keep a damaged copy out of both replay and the next checkout.

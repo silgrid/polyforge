@@ -7,8 +7,6 @@ import { cleanup, cleanupBoundMs } from './cleanup.ts';
 
 export interface ReapOptions {
   wi: string;
-  /** Unused: the marker sweep needs no capsule path. */
-  capsuleDir: string;
   /** PF_DAEMON_ID. */
   daemonID: string;
   /** Default cleanupBoundMs. */

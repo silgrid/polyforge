@@ -5,7 +5,7 @@ import { taskWorkDir } from './tasks.ts';
 
 const shuttingDownText = 'daemon is shutting down (DAEMON-410)';
 
-export class AnalysisFace {
+export class CellTaskFace {
   readonly ports: AnalysisPorts;
   #tasks: AnalysisTasks | null = null;
   #held = 0;
@@ -19,8 +19,6 @@ export class AnalysisFace {
   constructor(ports: AnalysisPorts) {
     this.ports = ports;
   }
-
-  async load(): Promise<void> {}
 
   /** Once; newTaskManager does it. */
   bindTasks(tasks: AnalysisTasks): void {

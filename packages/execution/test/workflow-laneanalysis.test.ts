@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import {
   checkSuggestions, laneFindings, laneStats, laneVerdict, latestPerCapsule, nearestRank, RunSummarySchema, sampleCases, versionRows,
   type RunSummary,
-} from '../src/workflow/laneanalysis.ts';
+} from '../src/analysis/lane-stats.ts';
 
 type Step = RunSummary['steps'][number];
 type Round = RunSummary['review']['rounds'][number];
