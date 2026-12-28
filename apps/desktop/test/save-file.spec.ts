@@ -154,6 +154,8 @@ test('the Android app\'s shim streams a file as a header, ArrayBuffer chunks and
     const history = await openReply(page);
     await expect(page.locator('html')).toHaveAttribute('data-shell', 'android');
 
+    // The page read the app's hosts when it opened, for this one's name: only the file's messages from here.
+    await page.evaluate(() => { window.__native.length = 0; });
     // 「SVG」 in the app: one header, the file's bytes, an end with their count.
     await svgButton(history).click();
     await expect.poll(async () => (await transfers(page)).length).toBe(3);
@@ -251,6 +253,8 @@ test('the iPhone app\'s shim hands the app a host route as its URL and bytes as 
   await page.addInitScript(iosShim(origin));
   const history = await openReply(page);
   await expect(page.locator('html')).toHaveAttribute('data-shell', 'ios');
+  // The page read the app's hosts when it opened, for this one's name: only the file's messages from here.
+  await page.evaluate(() => { window.__native.length = 0; });
   await svgButton(history).click();
   await expect.poll(async () => (await transfers(page)).length).toBe(3);
   const [header, chunk, end] = await transfers(page);

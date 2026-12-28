@@ -430,6 +430,7 @@ test('the Android app switches hosts from the top bar: its saved hosts, a failur
     expect((await summary.boundingBox())!.x).toBeLessThan((await tool(page, '运行态').boundingBox())!.x);
     await expect(page.getByRole('group', { name: '工作区工具' }).getByRole('button')).toHaveCount(5);
     await fitsWidth(page);
+    await expect(summary).toHaveAccessibleName('切换主机，当前为 开发机');
 
     await summary.click();
     const hosts = menu.getByRole('group', { name: '主机' });
@@ -445,7 +446,8 @@ test('the Android app switches hosts from the top bar: its saved hosts, a failur
     for (const row of await hosts.getByRole('button').all()) expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await fitsWidth(page);
     await shot(page, info, '14-hosts');
-    expect(await calls()).toEqual(['list']);
+    // Read when the page opened, then as the menu did.
+    expect(await calls()).toEqual(['list', 'list']);
     // Back closes an open host menu first.
     expect(await back(page)).toBe(true);
     await expect(hosts).toBeHidden();
@@ -464,8 +466,52 @@ test('the Android app switches hosts from the top bar: its saved hosts, a failur
     await summary.click();
     await hosts.getByRole('button', { name: '添加主机…', exact: true }).click();
     await expect(hosts).toBeHidden();
-    expect(await calls()).toEqual(['list', 'list', 'switch h2', 'list', 'list', 'open list']);
+    expect(await calls()).toEqual(['list', 'list', 'list', 'switch h2', 'list', 'list', 'open list']);
   });
+
+// The app's own name for the host, without the menu being opened: read when the page opens, and again when
+// the app's host list, where it is renamed, gives the page back. The app only hides the page meanwhile, so that return is
+// no visibilitychange or focus, but a resize: the list and the page make room for the navigation bar differently.
+test('改过的主机名字：打开页面就在左上角和输入框下面，在主机列表里改名后退回来两处都跟着变，终端标签还在', async ({ page }) => {
+  await page.addInitScript(() => {
+    (window as unknown as { __hostName: string }).__hostName = '工作站';
+    // A running terminal the page kept before a reload (WorkspaceShell.tsx keepTabs).
+    sessionStorage.setItem(`polyforge.workspace-shell.${location.origin}`, JSON.stringify([{ n: 3, host: '00000000-0000-4000-8000-000000000000' }]));
+    Object.defineProperty(window, 'polyforgeClient', { value: Object.freeze({
+      platform: 'android', version: '0.3.0-test',
+      onBack(listener: () => boolean) { window.__pfBack = listener; return () => undefined; },
+      async listHosts() {
+        return [{ id: 'h1', name: (window as unknown as { __hostName: string }).__hostName, origin: location.origin, current: true, status: 'online' }];
+      },
+      async switchHost() { return { ok: true }; },
+      openHostList() {},
+    }) });
+  });
+  await signIn(page);
+  await navButton(page).click();
+  await rail(page).getByRole('button', { name: 'Pi 历史' }).click();
+  const button = page.getByRole('banner').locator('.shell-station-menu summary');
+  const place = page.locator('.session-location > span[title]');
+  await expect(button).toHaveText('工作站');
+  await expect(place).toHaveText(/ · 工作站$/);
+  await tool(page, '终端').click();
+  const tab = page.getByRole('complementary', { name: '终端', exact: true }).getByRole('tab', { name: '终端 3' });
+  await expect(tab).toBeVisible();
+  expect(await back(page)).toBe(true);
+
+  const { width, height } = page.viewportSize()!;
+  await page.setViewportSize({ width, height: height - 48 });
+  await page.evaluate(() => { (window as unknown as { __hostName: string }).__hostName = '办公室'; });
+  await page.setViewportSize({ width, height });
+  await expect(button).toHaveText('办公室');
+  await expect(place).toHaveText(/ · 办公室$/);
+  // Under another name after a reload, the tab is still the one kept for this address.
+  await page.addInitScript(() => { (window as unknown as { __hostName: string }).__hostName = '机房'; });
+  await page.reload();
+  await expect(button).toHaveText('机房');
+  await tool(page, '终端').click();
+  await expect(tab).toBeVisible();
+});
 
 // Outside the bridge's contract a switch may throw (a broken app): the page still says so, in one general sentence, and
 // the menu takes the next choice.
@@ -498,9 +544,9 @@ test('a host switch that throws says 切换主机失败 with its reason, and the
   await expect.poll(toasts).toEqual(['切换主机失败：桥断开', '切换主机失败：桥断开']);
 });
 
-// Before the menu first opens the button has only the page's own address: a tailnet name is its first label, as the
-// session's place line does (session-place.ts), the full address in its title; opened, the app's name for the host, cut
-// to its first label too when it is a tailnet name, as is every row's name and address in the list. The button shows its
+// Until the app's list is read the button has the page's own address: a tailnet name is its first label, as the session's
+// place line does (session-place.ts), the full address in its title; then the app's name for the host, cut to its first
+// label too when it is a tailnet name, as is every row's name and address in the list. The button shows its
 // icon, its state's dot and the name; the name gives way with an ellipsis, then below 370 px the icon, never
 // the tools.
 test('at a tailnet address the top bar\'s host button shows the short name, from the page\'s address and then the app\'s list, never a tailnet suffix',

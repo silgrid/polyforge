@@ -118,9 +118,9 @@ test.describe(`iPhone ${width}×${height}`, () => {
       const app = (window as unknown as { polyforgeClient: Record<string, unknown> }).polyforgeClient;
       return { platform: app.platform, version: app.version, workstations: 'workstations' in app };
     })).toEqual({ platform: 'ios', version, workstations: false });
-    // The page registered onBack (the edge swipe asks it first) right after the shim's hello, then set the app's theme
-    // to its own.
-    expect(await messages(page)).toEqual([{ t: 'hello' }, { t: 'onBack' }, { t: 'theme', value: 'system' }]);
+    // The page registered onBack (the edge swipe asks it first) right after the shim's hello, then read the app's
+    // hosts for this one's name and set the app's theme to its own.
+    expect(await messages(page)).toEqual([{ t: 'hello' }, { t: 'onBack' }, { t: 'hosts' }, { t: 'theme', value: 'system' }]);
     // The phone apps offer the files panel and the terminal too (dev.30 M-NAV), the same on the iPhone.
     await expect(tool(page, '文件')).toBeVisible();
     await expect(tool(page, '终端')).toBeVisible();

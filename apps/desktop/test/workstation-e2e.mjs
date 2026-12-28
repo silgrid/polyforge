@@ -1262,13 +1262,13 @@ async function run() {
     await check.poll(async () => JSON.parse(await readFile(clientStatePath, 'utf8').catch(() => '{}')).theme).toBe('dark');
     assert.ok(JSON.parse(await readFile(clientStatePath, 'utf8')).paneLayout, 'the pane layout is saved with the theme');
     // The only browser storage the page writes is the tab's own list of running terminals to attach again after a
-    // reload (WorkspaceShell keepTabs, keyed by host name): 「终端 1」 above still runs with the Shell panel closed.
+    // reload (WorkspaceShell keepTabs, keyed by its address): 「终端 1」 above still runs with the Shell panel closed.
     const storage = await page.evaluate(() => ({
       local: Object.keys(localStorage),
       session: Object.fromEntries(Object.keys(sessionStorage).map(key => [key, JSON.parse(sessionStorage.getItem(key))])),
     }));
     assert.deepEqual(storage.local, []);
-    assert.deepEqual(Object.keys(storage.session), [`polyforge.workspace-shell.${new URL(origin).host}`]);
+    assert.deepEqual(Object.keys(storage.session), [`polyforge.workspace-shell.${new URL(origin).origin}`]);
     const keptTerminals = Object.values(storage.session)[0];
     assert.equal(keptTerminals.length, 1);
     assert.deepEqual(Object.keys(keptTerminals[0]).sort(), ['host', 'n']);

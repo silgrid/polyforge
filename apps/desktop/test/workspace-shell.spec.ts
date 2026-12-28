@@ -136,7 +136,7 @@ test('a dropped stream: the terminal shows it is reconnecting, comes back with i
     await expect.poll(() => page.evaluate(async () => (await (await fetch('/api/workstation/terminals')).json()).running)).toBe(0);
 
     // A terminal the host does not run (a restarted host, or one detached more than 30 minutes) says so after a reload.
-    await page.evaluate(() => sessionStorage.setItem('polyforge.workspace-shell.Fixture',
+    await page.evaluate(() => sessionStorage.setItem(`polyforge.workspace-shell.${location.origin}`,
       JSON.stringify([{ n: 3, host: '00000000-0000-4000-8000-000000000000' }])));
     await page.reload();
     await page.getByRole('button', { name: '连接' }).click();
