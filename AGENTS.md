@@ -47,8 +47,8 @@ below as a blocking finding.
   and its line in the doctor verb's enumeration, are deleted in the same
   change.
 - **Release and deploy.** The shared aihub server ships before the hosts'
-  Bundles of the same release, only through `.polyforge/release.sh` and
-  `.polyforge/deploy.sh`; a host's built-in AIHub changes only with its Bundle.
+  Bundles of the same release: published by `tools/release/dev-release.sh`,
+  upgraded by `.polyforge/deploy.sh`; a host's built-in AIHub changes only with its Bundle.
   A `deploy/sql/<version>` directory is frozen from the first tag that carries
   it, dev and rc tags included, comments and whitespace too: a later change, or
   data an older AIHub cannot read, ships as a new version directory. The default
@@ -195,7 +195,7 @@ keeps one row per rule and every path and test a row names real.
 | Supervision | test | the supervisor's restart policy, `apps/hostop/test/supervisor.test.mjs`; an upgrade started from the page outlives the station it stops, `apps/hostop/test/page-update.test.mjs`; the spawned environment's allowlist, `packages/session/test/env-policy.test.ts` |
 | No backward-compatibility code | review | — |
 | doctor and workspace layout | test, review | `packages/host/test/health-registry.test.ts` pins check order and the `skills/polyforge/verbs/doctor.md` enumeration; `packages/host/test/verbs-doctor/host.test.ts` checks the probes |
-| Release and deploy | test, release kit, branch rules | `test/deploy_sql_test.go` and `test/deploy_sql_ahead_test.go`; the kit's preflight refuses an edited shipped `deploy/sql` directory (`tools/release/lib/aihub-build.sh`, sql_frozen), as `.polyforge/deploy.sh` does, retired v2.x excepted; the local gate's `Q.sql-frozen` runs `sql_frozen` at merge time (`tools/gate/lib/sql-frozen.sh`), and `internal/contracttest` pins the one retired-version regex in deploy.sh, aihub-build.sh and internal/aihub/migrate.go; the default branch's rules require `.github/workflows/pf-ticket-ref.yml`'s check (`TestTicketRefCIJob` pins its name); a maintainer's direct push: review |
+| Release and deploy | test, release kit, branch rules | `test/deploy_sql_test.go` and `test/deploy_sql_ahead_test.go`; the kit's preflight refuses an edited shipped `deploy/sql` directory (`tools/release/lib/aihub-build.sh`, sql_frozen), retired v2.x excepted; the local gate's `Q.sql-frozen` runs `sql_frozen` at merge time (`tools/gate/lib/sql-frozen.sh`), and `internal/contracttest` pins the one retired-version regex in deploy.sh, aihub-build.sh and internal/aihub/migrate.go; the default branch's rules require `.github/workflows/pf-ticket-ref.yml`'s check (`TestTicketRefCIJob` pins its name); a maintainer's direct push: review |
 | Module boundaries | lint, test | `tools/archlint/archlint.mjs` checks `.polyforge/arch.tsv` in `Q.arch-lint` — import edges and layers, an application's production code (`src`) importing no other application (test harnesses boot the apps they test), no relative import into another package (a package is reached by its name or its declared exports); `tools/archlint/arch.test.mjs` exercises the checks |
 | Test names | lint, review | `tools/archlint/archlint.mjs` checks IDs; behavior: review |
 | Comments | lint, review | `tools/commentlint` with `.polyforge/comment-lint.conf`, the local gate's `Q.comment-lint-all` item (`tools/gate/groups.tsv`): a work item number, a ruling date, a design section number, a retired source's path, a banner line or a block over 3 lines without `long-ok: <reason>` fails, a version warns |

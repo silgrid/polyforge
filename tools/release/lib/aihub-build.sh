@@ -70,7 +70,7 @@ released_versions() {
       awk -F '\t' '$1 ~ /^[0-9]+\.[0-9]+\.[0-9]+/ { print "v" $1 }' "$state_dir/releases.tsv"
   } | LC_ALL=C sort -u
 }
-# deploy.sh --on-server has no git to compare: this check is the only one that an already shipped deploy/sql dir is
+# deploy.sh has no git to compare: this check is the only one that an already shipped deploy/sql dir is
 # unchanged.
 sql_frozen() {
   local repo=$1 c=$2 v want rev got bad=0 dirs

@@ -678,5 +678,33 @@ ok 'AIHub 存在但内容未变：只发有变化系列，跳过 aihub，不打 
 R18=$(run_at 18)
 ok 'AIHub 未变：plan 不含 aihub 指针，线上 aihub 留 v14，无 tag v18' bash -c '! git -C "$1" rev-parse -q --verify "refs/tags/v$4" > /dev/null && ! jq -e ".pointers | keys | any(startswith(\"dl/channels/dev/aihub/\"))" "$2/channel/plan.json" > /dev/null && [[ $(jq -r .payload "$3/dl/channels/dev/aihub/arm64/manifest.json" | base64 -d | jq -r .version) == "$5" ]]' _ "$TAG" "$R18" "$VMROOT" "$v18" "$v14"
 
+openssl genpkey -algorithm ed25519 -out "$T/test-key.pem" 2> /dev/null
+openssl pkey -in "$T/test-key.pem" -pubout -out "$T/test-pub.pem" 2> /dev/null
+publish_channel() (
+  local ch=$1 key=key pub=pub name=dev f=$T/in12 step
+  export VERSION=$2 DIST_CHANNEL=$1 W=$T/ch-$2 L=$T/ch-$2/logs DRY=0 DIST_MAX_DISK_PCT=101 ENVELOPE_MJS=$KITDIR/lib/envelope.mjs
+  [[ $ch != test ]] || { key=test-key; pub=test-pub; name="test"; }
+  export DIST_KEY=$T/$key.pem DIST_PUBKEY=$T/$pub.pem DIST_KEY_NAME=$name
+  mkdir -p "$L" "$W/channel-input" "$W/aihub"
+  make_aihub "$REPO" "$W/aihub" "$VERSION" ai12
+  if [[ ${3:-aihub} == aihub ]]; then
+    # shellcheck source=../../lib/common.sh
+    (. "$TAG/tools/release/lib/common.sh"; aihub_items "$W" "$VERSION")
+  else
+    jq -cn --arg f "$f/Polyforge-$v12-linux-amd64.tar.gz" --arg n "Polyforge-$VERSION-linux-amd64.tar.gz" '{kind: "linux-client", arch: "amd64", file: $f, name: $n, payload: {}}'
+  fi | jq -s --arg c "$ch" --arg v "$VERSION" '{channel: $c, version: $v, items: .}' > "$W/channel-input/items.json"
+  git -C "$TAG" rev-parse "${4:-HEAD}" > "$W/source-commit.txt"
+  for step in stage rehearse publish-vm; do bash "$TAG/tools/release/lib/steps/$step.sh" || return; done
+)
+channel_tag_is() { publish_channel "$1" "$2" aihub "$3" && [[ $(git -C "$TAG" cat-file -t "refs/tags/v$2") == tag && $(git -C "$TAG" rev-parse "refs/tags/v$2^{commit}") == "$(git -C "$TAG" rev-parse "$3")" ]]; }
+channel_no_tag() { publish_channel "$@" && ! git -C "$TAG" rev-parse -q --verify "refs/tags/v$2" > /dev/null; }
+ok 'rc 频道发布 AIHub：打 annotated tag，指向冻结的提交' channel_tag_is rc 0.3.0-rc.90 HEAD~1
+ok 'release 频道发布 AIHub：打 annotated tag，指向冻结的提交' channel_tag_is release 0.3.0 HEAD~1
+ok 'test 频道发布 AIHub：不打 tag' channel_no_tag test 0.3.0-rc.91
+ok 'rc 频道发布不含 AIHub：不打 tag' channel_no_tag rc 0.3.0-rc.92 linux-client
+git -C "$TAG" tag -a -m wrong v0.3.0-rc.93 HEAD~1
+blocked 'rc 频道发布 AIHub：tag 已存在但指向别的提交 → 拒绝' '标签 .* 已存在并指向' publish_channel rc 0.3.0-rc.93
+ok '被拒后 rc 频道的 aihub 指针仍是 rc.90' bash -c '[[ $(jq -r .payload "$1/dl/channels/rc/aihub/arm64/manifest.json" | base64 -d | jq -r .version) == 0.3.0-rc.90 ]]' _ "$VMROOT"
+
 printf '\ndev-channel-test：通过 %d 失败 %d\n' "$pass" "$fail"
 (( fail == 0 ))

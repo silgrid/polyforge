@@ -32,7 +32,7 @@ const isolatedTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pf'));
     POLYFORGE_DATA_DIR: path.join(isolatedHome, '.local', 'share', 'polyforge'),
     TMPDIR: isolatedTmp,
   });
-  for (const k of ['PF_DAEMON_SOCKET', 'PF_WI_ID', 'PF_DAEMON_ID', 'POLYFORGE_MACHINE_ID', 'GOTMPDIR', 'PF_CELL', 'PF_CELL_SERVER', 'PF_DEPLOY_ENV', 'PF_CELL_TARGETS', 'PF_CAPSULE']) {
+  for (const k of ['PF_DAEMON_SOCKET', 'PF_WI_ID', 'PF_DAEMON_ID', 'POLYFORGE_MACHINE_ID', 'GOTMPDIR', 'PF_CELL', 'PF_CELL_SERVER', 'PF_CAPSULE']) {
     delete process.env[k];
   }
   process.on('exit', () => {
