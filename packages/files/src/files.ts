@@ -4,8 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { constants, type Stats } from 'node:fs';
 import { access, lstat, link, mkdir, open, opendir, realpath, rename, rmdir, unlink, type FileHandle } from 'node:fs/promises';
 import { dirname, extname, isAbsolute, join } from 'node:path';
-import { PfError, failure, readDirectoryEntries, validDirectoryName } from '@polyforge/kernel';
-import { contains } from './access.ts';
+import { PfError, contains, failure, readDirectoryEntries, validDirectoryName } from '@polyforge/kernel';
 import { matchesMime, type Mime } from '@polyforge/contract/host';
 import { matchWorkspace } from '@polyforge/contract';
 

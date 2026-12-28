@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join } from 'node:path';
+import { contains } from '@polyforge/kernel';
 import { readSmallFile } from './state-file.ts';
 import type { Pf } from '@polyforge/contract/host';
 
@@ -42,11 +43,6 @@ export type Config = {
   /** The host's custom workflows, edit copies and changed handbooks, in the engine's data dir. */
   customWorkflows?: string;
 };
-
-export function contains(root: string, path: string): boolean {
-  const rel = relative(root, path);
-  return !isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`);
-}
 
 function directory(path: string): string {
   const canonical = realpathSync(path);

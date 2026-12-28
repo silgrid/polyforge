@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, realpathSync, statSync } from 'node:fs';
 import { basename, isAbsolute, join, relative, sep } from 'node:path';
-import { WORKSPACES_ENV } from '../common.ts';
+import { isWithin, WORKSPACES_ENV } from '../common.ts';
 
 /**
  * `Agent{isolation: "worktree"}` (PROTOCOL.md §11.1); the host imports this module too (pi-worktree.ts), so it uses only
@@ -61,11 +61,6 @@ export interface WorktreeRecord extends WorktreeInfo {
   changes?: WorktreeChanges;
   /** A cleanup that failed: the worktree stays. */
   error?: string;
-}
-
-function contains(root: string, path: string): boolean {
-  const rel = relative(root, path);
-  return rel !== '' && !isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`);
 }
 
 /** No prompts, English messages, no repository forced from outside. */
@@ -160,9 +155,9 @@ export async function createWorktree(input: { cwd: string; agentId: string; root
     const detail = error instanceof GitFailed && /dubious ownership/.test(error.message) ? ` (${firstLine(error.message)})` : '';
     throw new WorktreeRefused(`Agent isolation: the session's directory ${input.cwd} is not inside a git checkout${detail}; isolation needs a git repository. Run the agent without isolation.`);
   }
-  const workspace = workspaces.filter(path => contains(path, toplevel)).sort((a, b) => b.length - a.length)[0];
+  const workspace = workspaces.filter(path => isWithin(path, toplevel)).sort((a, b) => b.length - a.length)[0];
   if (!workspace) {
-    throw new WorktreeRefused(workspaces.some(path => toplevel === path || contains(toplevel, path))
+    throw new WorktreeRefused(workspaces.some(path => toplevel === path || isWithin(toplevel, path))
       ? `Agent isolation: the git repository ${toplevel} holds the whole registered workspace; isolation needs a repository inside a workspace.`
       : `Agent isolation: the git repository ${toplevel} is outside the registered workspace${workspaces.length === 1 ? ` ${workspaces[0]}` : 's'}.`);
   }
@@ -331,9 +326,9 @@ export function readWorktreeRecord(value: unknown): WorktreeRecord | undefined {
 /** Whether this module made `record` under `root`. The host checks this before it touches anything. */
 export function plausibleWorktree(record: WorktreeInfo, root: string): boolean {
   const dir = join(root, WORKTREES_DIR);
-  return relative(dir, record.path).split(sep).length === 1 && contains(dir, record.path) &&
+  return relative(dir, record.path).split(sep).length === 1 && isWithin(dir, record.path) &&
     /^polyforge\/agent-[A-Za-z0-9-]{1,64}$/.test(record.branch) && /^[0-9a-f]{40,64}$/.test(record.base) &&
-    contains(root, record.repo) && !contains(dir, record.repo) && (record.cwd === record.path || contains(record.path, record.cwd));
+    isWithin(root, record.repo) && !isWithin(dir, record.repo) && (record.cwd === record.path || isWithin(record.path, record.cwd));
 }
 
 export async function registeredWorktree(repo: string, path: string): Promise<boolean> {

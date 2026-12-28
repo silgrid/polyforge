@@ -7,6 +7,7 @@ import { jsonOf, type Pf } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
 import { reload } from '../settings/reload.ts';
 import { HttpError, json, queryKeys, readJson, requestAborted, verifyRefusal, writeError, type Data } from '../http.ts';
+import { httpErrorOf } from './http.ts';
 import { page, type PageBindings, type PageCall, type PageHandler } from './page.ts';
 
 export function sameOrigin(req: IncomingMessage, origin: URL): boolean {
@@ -113,11 +114,7 @@ export function hubPages(pf: Pf, cwd: string, builtin?: () => Promise<DefaultHub
       const result = await operation(call.principal, { body, verify }, requestAborted(call.res));
       json(call.res, 200, result);
     } catch (error) {
-      if (error instanceof PfError) {
-        const extra = error.extra && JSON.parse(error.extra.text);
-        throw writeError(new HttpError(error.httpStatus, error.detail, extra));
-      }
-      throw writeError(error);
+      throw writeError(error instanceof PfError ? httpErrorOf(error) : error);
     }
   };
   return {

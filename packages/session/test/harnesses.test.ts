@@ -517,3 +517,53 @@ test('Antigravity override, PATH minimum and adapter availability share one effe
   assert.deepEqual([badFacts.found, badFacts.version, badFacts.version_error],
     [true, undefined, 'Antigravity 的命令没有报告受支持的版本。']);
 });
+
+test('Antigravity shows its download while it installs, and an update that changes nothing says so', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'harness-agy-flow-'));
+  const restore = restoreEnv(['PF_STATION_AGY']);
+  t.after(async () => { restore(); await rm(root, { recursive: true, force: true }); });
+  delete process.env.PF_STATION_AGY;
+  t.mock.method(console, 'error', () => {});
+  const [workspace, home] = [join(root, 'workspace'), join(root, 'home')];
+  await Promise.all([mkdir(workspace), mkdir(join(home, '.local', 'bin'), { recursive: true })]);
+  const env = { PATH: join(root, 'nothing') };
+  const without = createHarnesses({ workspace }, undefined, undefined, home, { env });
+  t.after(() => without.close());
+  await without.initialize('antigravity', () => {});
+  assert.deepEqual((await without.snapshot()).harnesses[2],
+    { id: 'antigravity', command: 'agy', state: 'failed', error: 'Antigravity 的安装执行器未配置。' });
+
+  const versions: (string | undefined)[] = [];
+  let finish!: (error?: Error) => void;
+  const harnesses = createHarnesses({ workspace }, undefined, undefined, home, { env, agyInstaller: {
+    owns: () => versions.length > 0,
+    install: async ({ currentVersion, progress }) => {
+      versions.push(currentVersion);
+      progress?.(3, 9);
+      await new Promise<void>((resolve, reject) => { finish = error => error ? reject(error) : resolve(); });
+      await writeFile(join(home, '.local', 'bin', 'agy'), '#!/bin/sh\necho 1.6.1\n', { mode: 0o755 });
+      return { version: '1.6.1', changed: currentVersion === undefined };
+    } } });
+  t.after(() => harnesses.close());
+  const row = async () => (await harnesses.snapshot()).harnesses[2];
+  const end = async (error?: Error) => {
+    const settled = new Promise<void>(resolve => harnesses.onSettled(resolve));
+    finish(error);
+    await settled;
+    return row();
+  };
+  const base = { id: 'antigravity', command: 'agy' };
+  const ready = { ...base, state: 'ready', version: '1.6.1', source: 'managed' };
+  await harnesses.initialize('antigravity', () => {});
+  const { startedAt, ...installing } = await row();
+  assert.deepEqual(installing, { ...base, state: 'installing', progress: { received: 3, total: 9 } });
+  assert.equal(typeof startedAt, 'number');
+  assert.deepEqual(await end(), ready);
+  await harnesses.update('antigravity', () => {});
+  const { startedAt: _again, ...updating } = await row();
+  assert.deepEqual(updating, { ...base, state: 'installing', version: '1.6.1', updateStatus: 'updating', progress: { received: 3, total: 9 } });
+  assert.deepEqual(await end(), { ...ready, updateStatus: 'up-to-date' });
+  await harnesses.update('antigravity', () => {});
+  assert.deepEqual(await end(new Error('offline')), { ...ready, updateStatus: 'failed', error: '更新时出错：offline' });
+  assert.deepEqual(versions, [undefined, '1.6.1', '1.6.1']);
+});

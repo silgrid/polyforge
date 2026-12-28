@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { polyforgeDataRoot, procStartTime } from '../common.ts';
+import { polyforgeDataRoot, procStartTime, wholeCharacters } from '../common.ts';
 import { formatOutput, registerBgTasks } from '../bg-tasks/index.ts';
 import { BG_OUTPUT_MAX_BYTES, BG_TASK_ENTRY_TYPE, BG_TASK_NOTIFICATION_TYPE } from '../bg-tasks/protocol.ts';
 import type { BgSupervisorResult, BgSupervisorSpawnOptions, BgSupervisorTask } from '../bg-tasks/supervisor.ts';
@@ -186,6 +186,13 @@ test('bg_output returns the log tail within the 8 KiB budget, range and path inc
   const formatted = formatOutput('x', { text: 'b'.repeat(9000) + 'END', startByte: 0, endByte: 9003, totalBytes: 9003, logPath: '/l', truncated: false });
   assert.ok(Buffer.byteLength(formatted.content[0].text) <= BG_OUTPUT_MAX_BYTES);
   assert.match(formatted.content[0].text, /END\n--- log: \/l \(bytes \d+-9003 of 9003, tail excerpt\)$/);
+});
+
+test('a log window leaves out a character either end cuts and says which bytes it holds', () => {
+  const bytes = Buffer.from('é猫🐈');
+  assert.deepEqual(wholeCharacters(bytes, 0), { text: 'é猫🐈', startByte: 0, endByte: 9 });
+  assert.deepEqual(wholeCharacters(bytes.subarray(1, 8), 1), { text: '猫', startByte: 2, endByte: 5 });
+  assert.deepEqual(wholeCharacters(Buffer.alloc(0), 4), { text: '', startByte: 4, endByte: 4 });
 });
 
 test('session_start turns this session\'s orphaned running records into interrupted, without a wake; a live wrapper is left alone', async t => {

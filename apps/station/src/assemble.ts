@@ -12,7 +12,7 @@ import type { Identity } from '@polyforge/contract/host';
 import { engineDownText } from '@polyforge/execution';
 import { bindRegistry } from '@polyforge/hub/host';
 import { pfConfigEnvironment, pfConcurrency, pfQueueLimit, pfBusy, pfTimedOut, PfRefusal, type Pf, type PfCallOptions } from '@polyforge/contract/host';
-import { record, type Data } from './http.ts';
+import { errorExtra } from './faces/http.ts';
 
 const maxDetail = 2000;
 
@@ -43,10 +43,8 @@ function refusalOf(op: string, error: unknown, secret?: string): PfRefusal {
   const context = error instanceof ParkError ? clean(error.message, secret) : undefined;
   const cause = error instanceof ParkError ? error.cause : error;
   const typed = asPfError(cause);
-  let extra: Data | undefined;
-  try { extra = typed?.extra ? record(JSON.parse(typed.extra.text)) : undefined; } catch { extra = undefined; }
   const detail = typed ? clean(typed.detail || typed.code, secret) : clean(cause instanceof Error ? cause.message : String(cause), secret);
-  return new PfRefusal(op, { code: typed?.code, detail, extra, context, declined: exitCode(cause) === 1 }, { cause: error });
+  return new PfRefusal(op, { code: typed?.code, detail, extra: typed ? errorExtra(typed) : undefined, context, declined: exitCode(cause) === 1 }, { cause: error });
 }
 
 function slots() {

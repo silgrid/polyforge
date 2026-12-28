@@ -12,10 +12,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
 	"reflect"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -92,45 +92,30 @@ func (m *WIManager) WriteAttr(idOrSlug string, req api.AttrsWriteRequest, actor,
 			return nil, err
 		}
 	}
-	attrs, err := loadAttrsTx(tx, id)
-	if err != nil {
-		return nil, err
-	}
-	if err := checkKnownRedWaiver(map[string]any{req.Key: value}, attrs); err != nil {
-		return nil, err
-	}
-	paths := make([]string, 0, len(conds))
-	for p := range conds {
-		paths = append(paths, p)
-	}
-	sort.Strings(paths)
-	for _, p := range paths {
-		if got := attrAt(attrs, p); !reflect.DeepEqual(got, conds[p]) {
-			gotJSON, _ := json.Marshal(got)
-			wantJSON, _ := json.Marshal(conds[p])
-			return nil, Fail(api.ErrCoreConflict, ReasonAttrsIfMismatch, "attrs.%s is %s, not %s: the write is fenced on it and nothing was written", p, gotJSON, wantJSON)
+	set := map[string]any{req.Key: value}
+	if err := updateAttrsTx(tx, id, func(attrs map[string]any) error {
+		if err := checkKnownRedWaiver(set, attrs); err != nil {
+			return err
 		}
-	}
-	if value == nil {
-		delete(attrs, req.Key)
-	} else if req.Key == knownRedKey {
-		attrs[req.Key] = keepKnownRedWaiver(attrs, value)
-	} else {
-		attrs[req.Key] = value
-	}
-	blob, err := json.Marshal(attrs)
-	if err != nil {
+		for _, p := range slices.Sorted(maps.Keys(conds)) {
+			if got := attrAt(attrs, p); !reflect.DeepEqual(got, conds[p]) {
+				gotJSON, _ := json.Marshal(got)
+				wantJSON, _ := json.Marshal(conds[p])
+				return Fail(api.ErrCoreConflict, ReasonAttrsIfMismatch, "attrs.%s is %s, not %s: the write is fenced on it and nothing was written", p, gotJSON, wantJSON)
+			}
+		}
+		mergeAttrs(attrs, set)
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 	now := Now()
 	// The step mark is progress, not an edit: updated_at (a content write's
 	// compare-and-set) stays.
-	if stepMark {
-		if _, err := tx.Exec(`UPDATE work_items SET attrs=?1 WHERE id=?2`, string(blob), id); err != nil {
+	if !stepMark {
+		if _, err := tx.Exec(`UPDATE work_items SET updated_at=?1 WHERE id=?2`, now, id); err != nil {
 			return nil, err
 		}
-	} else if _, err := tx.Exec(`UPDATE work_items SET attrs=?1, updated_at=?2 WHERE id=?3`, string(blob), now, id); err != nil {
-		return nil, err
 	}
 	payload := map[string]any{"key": req.Key, "machine_id": machine}
 	// The step history is replayed from these events, so the mark's value

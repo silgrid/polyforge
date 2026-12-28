@@ -37,11 +37,13 @@ export function mountedPages(http: PageBindings, preview: PageBindings, upgrade:
   return operations;
 }
 
+/** What a refusal carries besides its status and detail. */
+export const errorExtra = (error: PfError) => error.extra && record(JSON.parse(error.extra.text));
+
+export const httpErrorOf = (error: PfError) => new HttpError(error.httpStatus, error.detail, errorExtra(error));
+
 export function pageFailure(error: unknown) {
-  if (error instanceof PfError) {
-    const extra = error.extra && record(JSON.parse(error.extra.text));
-    return { status: error.httpStatus, value: { error: error.detail, ...extra } };
-  }
+  if (error instanceof PfError) return { status: error.httpStatus, value: { error: error.detail, ...errorExtra(error) } };
   if (error instanceof HttpError) return { status: error.status, value: { error: error.message, ...error.extra } };
   return { status: 500, value: { error: 'Workstation could not complete the request.' } };
 }

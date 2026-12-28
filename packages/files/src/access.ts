@@ -1,11 +1,6 @@
 import { realpathSync, statSync } from 'node:fs';
-import { isAbsolute, relative, sep } from 'node:path';
-import { failure, PfError } from '@polyforge/kernel';
-
-export function contains(root: string, path: string): boolean {
-  const name = relative(root, path);
-  return !(isAbsolute(name) || name === '..' || name.startsWith(`..${sep}`));
-}
+import { isAbsolute } from 'node:path';
+import { contains } from '@polyforge/kernel';
 
 export function authorizedCwd(root: string, path: string): string | undefined {
   if (!isAbsolute(path) || path.length > 4096) return;

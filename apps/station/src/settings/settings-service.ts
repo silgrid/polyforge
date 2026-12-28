@@ -1,5 +1,4 @@
-import { constants } from 'node:fs';
-import { access, open, realpath } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { hubNamePattern, object as record, nameProviders, readCandidate, type Catalog } from '@polyforge/contract';
@@ -15,10 +14,10 @@ import { PfError } from '@polyforge/kernel';
 import { piCatalog } from '@polyforge/session';
 import { workspaces } from '@polyforge/workspace';
 import { inspectLanes } from '@polyforge/workflow';
+import { httpErrorOf } from '../faces/http.ts';
 import { HttpError, type Data } from '../http.ts';
 import { post, reload } from './reload.ts';
 
-const maxBytes = 4 * 1024 * 1024;
 const readTimeoutMs = 5000;
 
 function executionDisabledReason(value: unknown) {
@@ -53,28 +52,14 @@ function publicClaudeModels(catalog: Catalog | null) {
 
 async function readPiAuthorizations(): Promise<PiAuthorization[] | undefined> {
   try {
-    const target = await realpath(join(homedir(), '.pi', 'agent', 'auth.json'));
-    const file = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-    try {
-      const before = await file.stat({ bigint: true });
-      if (!before.isFile() || before.size > BigInt(maxBytes)) return;
-      const bytes = Buffer.alloc(Number(before.size));
-      for (let offset = 0; offset < bytes.length;) {
-        const { bytesRead } = await file.read(bytes, offset, bytes.length - offset, offset);
-        if (!bytesRead) return;
-        offset += bytesRead;
-      }
-      const after = await file.stat({ bigint: true });
-      if (after.ctimeNs !== before.ctimeNs || after.mtimeNs !== before.mtimeNs || after.size !== before.size) return;
-      const data = record(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)));
-      if (!data) return;
-      return Object.entries(data).flatMap(([provider, value]): PiAuthorization[] => {
-        const entry = record(value);
-        if (!entry || !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/.test(provider)) return [];
-        const method = entry.type === 'api_key' ? 'api-key' : entry.type === 'oauth' ? 'oauth' : 'unknown';
-        return [{ provider, method }];
-      });
-    } finally { await file.close(); }
+    const data = record(JSON.parse(await readFile(join(homedir(), '.pi', 'agent', 'auth.json'), 'utf8')));
+    if (!data) return;
+    return Object.entries(data).flatMap(([provider, value]): PiAuthorization[] => {
+      const entry = record(value);
+      if (!entry || !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/.test(provider)) return [];
+      const method = entry.type === 'api_key' ? 'api-key' : entry.type === 'oauth' ? 'oauth' : 'unknown';
+      return [{ provider, method }];
+    });
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
   }
@@ -211,12 +196,7 @@ export function createSettingsService({ pf, cwd, selectPi, catalogClaude, catalo
         if (error instanceof PfRefusal) throw new HttpError(pfStatus(error), error.detail,
           { ...(input.kind !== 'cell-rotate-key' && { source: 'pf' }), ...(error.code && { code: error.code }) });
         // The settings and hub packages refuse with PfError; the page's answer keeps its status, detail and extra.
-        if (error instanceof PfError) {
-          let extra: Data | undefined;
-          if (error.extra) { try { extra = record(JSON.parse(error.extra.text)); } catch { extra = undefined; } }
-          throw new HttpError(error.httpStatus, error.detail, extra);
-        }
-        throw error;
+        throw error instanceof PfError ? httpErrorOf(error) : error;
       } finally { writing = false; }
     },
     async read(verify: () => void) {

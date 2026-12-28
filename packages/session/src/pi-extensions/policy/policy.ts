@@ -5,8 +5,9 @@
  */
 
 import { lstatSync, realpathSync } from 'node:fs';
-import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isWithin } from '../common.ts';
 import { parseCommandSegments } from './guard-rules.ts';
 import { matchWith } from './match.ts';
 
@@ -178,11 +179,6 @@ export function realTarget(path: string, realpath: (path: string) => string = re
   }
 }
 
-function within(root: string, path: string): boolean {
-  const rel = relative(root, path);
-  return rel === '' || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`));
-}
-
 const clip = (text: string, max = 400) => text.length > max ? `${text.slice(0, max - 1)}…` : text;
 const title = (tool: string) => `pi 请求使用 ${tool}`;
 
@@ -196,7 +192,10 @@ function judgeFile(policy: PolicyConfig & { readOnlyRoots?: readonly string[] },
     let target: string | undefined;
     try { target = realTarget(toolPath(raw, where.cwd, where.home), realpath, where.lstat ?? lstatSync); } catch { target = undefined; }
     if (target === undefined) return { kind: 'block', reason: reasons.unresolved(raw) };
-    const includes = (root: string) => within(realTarget(root, realpath, where.lstat ?? lstatSync) ?? resolve(root), target!);
+    const includes = (root: string) => {
+      const real = realTarget(root, realpath, where.lstat ?? lstatSync) ?? resolve(root);
+      return target === real || isWithin(real, target!);
+    };
     if (policy.readOnlyRoots?.some(includes)) return { kind: 'block', reason: reasons.readOnly() };
     if (policy.writeRoots && !policy.writeRoots.some(includes)) return { kind: 'block', reason: reasons.outside(raw) };
   }

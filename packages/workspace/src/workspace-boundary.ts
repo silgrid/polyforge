@@ -1,5 +1,5 @@
+import { contains } from '@polyforge/kernel';
 import type { ConfigFile } from '@polyforge/settings';
-import { contains } from '@polyforge/settings/service';
 
 /** One contains the other, either way round. */
 export function conflictingWorkspace(path: string, workspaces: readonly string[]): string | undefined {

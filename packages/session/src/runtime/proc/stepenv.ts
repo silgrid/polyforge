@@ -3,7 +3,7 @@
 // dropped, so even a renamed variable cannot smuggle it; then the additions are appended. A PF_* or POLYFORGE_* name in
 // them must be one the contract names, never a PF_* glob: the station's own environment carries PF_STATION_PASSWORD.
 
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { lstat, mkdir, readdir, readlink, rename, rm, stat, symlink } from 'node:fs/promises';
 import { delimiter, dirname, join, resolve } from 'node:path';
 
@@ -74,14 +74,13 @@ export function stepEnv(input: StepEnvInput): Record<string, string> {
       throw new PfError('', `stepEnv: ${name} is not a step environment name (workflow-contract.md "The step interface")`);
     }
   }
-  const secrets = input.secrets.filter((s) => s !== '').map((s) => Buffer.from(s));
   const out: Record<string, string> = {};
   for (const [name, value] of Object.entries(base)) {
     if (value === undefined || !daemonEnvAllowed(name)) continue;
     // an inherited copy of a name the additions set never reaches the child (the step env's PATH
     // replaces the station's)
     if (isPolyforgeName(name) || Object.hasOwn(additions, name)) continue;
-    if (!equalsASecret(value, secrets)) out[name] = value;
+    if (value === '' || !input.secrets.includes(value)) out[name] = value;
   }
   return Object.assign(out, additions);
 }
@@ -89,14 +88,6 @@ export function stepEnv(input: StepEnvInput): Record<string, string> {
 /** The ordinary step environment plus the managed agy switches: no other inherited name, no AIHub credential. */
 export function agyStepEnv(input: StepEnvInput): Record<string, string> {
   return stepEnv({ ...input, additions: { ...input.additions, ...agyManagedEnv } });
-}
-
-/** Compared in constant time per secret. */
-function equalsASecret(value: string, secrets: readonly Buffer[]): boolean {
-  const v = Buffer.from(value);
-  let leak = false;
-  for (const s of secrets) if (s.length === v.length && timingSafeEqual(s, v)) leak = true;
-  return leak;
 }
 
 export interface HubTarget {

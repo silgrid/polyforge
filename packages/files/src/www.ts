@@ -1,6 +1,6 @@
 import { lstat, realpath } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
-import { contains } from './access.ts';
+import { contains } from '@polyforge/kernel';
 
 // `/files/<workspace>/<path>` serves a file of that workspace's www/ folder, where a session puts the pages it makes
 // for the browser; <workspace> is the registered workspace's folder name. Only the preview origin serves them, so such

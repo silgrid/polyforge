@@ -2,8 +2,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { errorText } from '@polyforge/kernel';
-import { GeneratedDir, isRepoClone, repoCloneDir, ReposDir } from '@polyforge/workspace';
-import { readDir } from './gofs.ts';
+import { GeneratedDir } from '@polyforge/workspace';
+import { mappedClones } from './clones.ts';
 import type { DoctorRun } from './ladder.ts';
 import { runBounded } from './proc.ts';
 import { row, startStation, type DoctorCheck, type DoctorCheckItem, type Row } from './report.ts';
@@ -33,36 +33,27 @@ export async function hostRequiresRow(workspaces: readonly string[], stepPath: s
   const notes: string[] = [];
   const items: DoctorCheckItem[] = [];
   let declared = 0;
-  for (const ws of workspaces) {
-    let entries;
+  for (const { ws, name: repo, dir: clone, isDir } of mappedClones(workspaces)) {
+    if (!isDir) continue;
+    const who = `\`${repo}\` (${ws})`;
+    let reqs;
     try {
-      entries = readDir(join(ws, ReposDir));
-    } catch {
+      reqs = hostRequiresOf(readFileSync(join(clone, GeneratedDir, 'verify-scope.conf'), 'utf8'));
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') notes.push(`${who}: cannot read host prerequisites: ${errorText(err)}`);
       continue;
     }
-    for (const e of entries) {
-      const clone = repoCloneDir(ws, e.name);
-      if (!e.isDir || !isRepoClone(clone)) continue;
-      const who = `\`${e.name}\` (${ws})`;
-      let reqs;
-      try {
-        reqs = hostRequiresOf(readFileSync(join(clone, GeneratedDir, 'verify-scope.conf'), 'utf8'));
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') notes.push(`${who}: cannot read host prerequisites: ${errorText(err)}`);
+    for (const q of reqs) {
+      declared++;
+      const [line, verdict] = await probeHostRequire(clone, stepPath, q.probe, timeoutMs, env);
+      const hint = q.hint !== '' ? { hint: q.hint } : {};
+      if (verdict === '') {
+        met.push(`${who}: ${q.name} — ${line}`);
+        items.push({ subject: `${repo} (${ws})`, name: q.name, status: 'pass', detail: line, ...hint });
         continue;
       }
-      for (const q of reqs) {
-        declared++;
-        const [line, verdict] = await probeHostRequire(clone, stepPath, q.probe, timeoutMs, env);
-        const hint = q.hint !== '' ? { hint: q.hint } : {};
-        if (verdict === '') {
-          met.push(`${who}: ${q.name} — ${line}`);
-          items.push({ subject: `${e.name} (${ws})`, name: q.name, status: 'pass', detail: line, ...hint });
-          continue;
-        }
-        items.push({ subject: `${e.name} (${ws})`, name: q.name, status: 'fail', detail: `probe \`${q.probe}\` ${verdict}`, ...hint });
-        unmet.push(`${who}: ${q.name} — probe \`${q.probe}\` ${verdict} — install: ${q.hint}`);
-      }
+      items.push({ subject: `${repo} (${ws})`, name: q.name, status: 'fail', detail: `probe \`${q.probe}\` ${verdict}`, ...hint });
+      unmet.push(`${who}: ${q.name} — probe \`${q.probe}\` ${verdict} — install: ${q.hint}`);
     }
   }
   const satisfied = met.length > 0 ? '; satisfied: ' + met.join('; ') : '';

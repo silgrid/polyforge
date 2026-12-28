@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { realpath, rename, unlink, writeFile } from 'node:fs/promises';
+import { realpath, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { object as record } from '@polyforge/contract';
-import { failure } from '@polyforge/kernel';
+import { failure, writeFileAtomic } from '@polyforge/kernel';
 import { refused } from './errors.ts';
 import { openRecordFile, piWorkDir, readPiRecord } from './pi-background.ts';
 import { procStartTime } from './pi-extensions/common.ts';
@@ -59,12 +59,9 @@ export async function steerPiSubagent(sessionId: string, agentId: string, messag
   }
   const id = randomUUID();
   const request = join(inbox, `${id}.req.json`);
-  const temporary = join(inbox, `${id}.tmp`);
   try {
-    await writeFile(temporary, JSON.stringify({ message }), { flag: 'wx', mode: 0o600 });
-    await rename(temporary, request);
+    writeFileAtomic(request, JSON.stringify({ message }), { tempName: `${id}.tmp` });
   } catch {
-    await unlink(temporary).catch(() => {});
     throw refused(409, '无法写入插话请求，插话未送达。');
   }
   const answerPath = join(inbox, `${id}.ack.json`);
