@@ -75,8 +75,7 @@ func supervisedStart(t *testing.T, d *v1Daemon, wi string) string {
 	return dir
 }
 
-// Guard commits and harness RPCs are independent witnesses. In particular a
-// resume uses the original session id, not a new process's ordinal.
+// Guard commits and harness RPCs are independent witnesses. A resume uses the original session id, not a new process's ordinal.
 func supervisedDispatches(t *testing.T, dir string, ends ...string) []supervisedEntry {
 	t.Helper()
 	var starts []supervisedEntry
@@ -121,8 +120,8 @@ func supervisedDispatches(t *testing.T, dir string, ends ...string) []supervised
 	return starts
 }
 
-// Only the project model needs additional choices. Every step still runs
-// through the station's own session adapter and the regular fakepi binary.
+// Only the butler's model needs further choices. Every step still runs through the station's own session adapter and the regular
+// fakepi binary.
 func supervisedButler(t *testing.T, d *v1Daemon) {
 	t.Helper()
 	pi := filepath.Join(t.TempDir(), "pi")

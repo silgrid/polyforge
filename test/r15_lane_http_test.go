@@ -17,7 +17,7 @@ func laneCopyMd(name string) string {
 	return fmt.Sprintf("---\nformat: 1\nlane: %s\nsummary: %s lane\nsteps:\n  - {id: work, run: session, brief: do.md}\n---\nbody %s\n", name, name, name)
 }
 
-// newLaneHost starts a station process serving both the UDS face and the host pages, logged in to its pages.
+// newLaneHost serves both the UDS face and the host pages, logged in to its pages.
 func newLaneHost(t *testing.T, inst *v1Install, extraEnv ...string) *butlerHost {
 	t.Helper()
 	entry := tsStationHost{argv: []string{"node", "--conditions=source", filepath.Join(v1Root(t), "apps", "station", "src", "src.ts")}}

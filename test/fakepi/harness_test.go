@@ -7,7 +7,6 @@ import (
 	"testing"
 )
 
-// pathOf answers the last PATH value of an environment.
 func pathOf(env []string) string {
 	p := ""
 	for _, kv := range env {
@@ -18,8 +17,6 @@ func pathOf(env []string) string {
 	return p
 }
 
-// Every scripted command sees the harness's bin dir first on PATH, so a
-// bare `pf` is the binary under test, never the machine's installed CLI.
 func TestHarnessEnvPutsTheBinDirFirst(t *testing.T) {
 	exe, err := os.Executable()
 	if err != nil {

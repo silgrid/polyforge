@@ -1,14 +1,8 @@
 package test
 
-// deploy_sql_ahead_test.go — deploy.sh applies the schema its target
-// carries: every
-// deploy/sql/<v> directory of the target's own tree that sorts after the
-// target (and after the running version) on the target's major line is an
-// upgrade candidate its probe judges, as `pf aihub migrate` compares the
-// embedded set with the store — so v0.3.0-rc.1 (and a dev target) brings
-// deploy/sql/v0.3.1 to a shared AIHub, never a retired v2.x directory; and
-// a downgrade is refused only when the running version's tree carries a
-// deploy/sql directory the target's tree does not.
+// deploy.sh applies the schema its target's tree carries: a deploy/sql dir past the target's own version is a candidate too, as
+// in `pf aihub migrate`, so v0.3.0-rc.1 brings v0.3.1; a retired v2.x dir never is. A downgrade is refused only when the running
+// tree has a dir the target lacks.
 
 import (
 	"os"
@@ -18,7 +12,6 @@ import (
 	"testing"
 )
 
-// aheadCandidates answers the dry-run's SQL candidate list.
 func aheadCandidates(t *testing.T, out string) string {
 	t.Helper()
 	const line = "upgrade SQL candidates (dry-run - the probes run at deploy time): "
@@ -29,9 +22,7 @@ func aheadCandidates(t *testing.T, out string) string {
 	return strings.TrimSpace(strings.SplitN(out[i+len(line):], "\n", 2)[0])
 }
 
-// realTreeWorld: the server runs running; the deployer repo carries the
-// real deploy/sql tree (retired v2.x and v0.2.x directories included),
-// released as running and as each of tags, all on that one tree.
+// realTreeWorld releases running and every tag on one tree, the real deploy/sql with its retired dirs.
 func realTreeWorld(t *testing.T, running string, tags ...string) *deployWorld {
 	t.Helper()
 	d := newDeployWorld(t, running)
@@ -47,11 +38,8 @@ func realTreeWorld(t *testing.T, running string, tags ...string) *deployWorld {
 
 func TestDeployTargetCarriesItsAheadSchema(t *testing.T) {
 	for _, c := range []struct{ name, running, target, want string }{
-		// the shared AIHubs today: dev.31 running, the beta's rc target
 		{"an rc target over dev.31", "v0.3.0-dev.31", "v0.3.0-rc.1", "v0.3.0 v0.3.1"},
-		// a dev target likewise (must not leave v0.3.1 out)
 		{"a dev target over a dev build", "v0.3.0-dev.30", "v0.3.0-dev.31", "v0.3.0 v0.3.1"},
-		// the formal release after the beta: its own tag's dir and the one ahead
 		{"the formal release over the rc", "v0.3.0-rc.1", "v0.3.0", "v0.3.0 v0.3.1"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -67,10 +55,7 @@ func TestDeployTargetCarriesItsAheadSchema(t *testing.T) {
 	}
 }
 
-// TestDeployTargetTakesItsTagsTreeNotTheRepos: a dir the repository grows
-// after the target's tag — committed later and present in the working tree
-// deploy.sh runs from — is no candidate of that target, upgrade or
-// downgrade: deploy.sh lists the target tag's own tree.
+// The working tree deploy.sh runs from may hold dirs that were added after the target's tag, so the tag's own tree is listed.
 func TestDeployTargetTakesItsTagsTreeNotTheRepos(t *testing.T) {
 	for _, c := range []struct{ name, running, target, flag, want string }{
 		{"an rc target over dev.31", "v0.3.0-dev.31", "v0.3.0-rc.1", "", "v0.3.0 v0.3.1"},
@@ -124,7 +109,7 @@ func TestDeployDowngradeComparesTheTwoTrees(t *testing.T) {
 		}
 	})
 	t.Run("a running tree with a dir the target lacks: refused even with --force", func(t *testing.T) {
-		// rc.2 runs; its tree carries a v0.3.2 dir (ahead of it, no tag of its own) that rc.1's tree lacks
+		// rc.2's tree carries a v0.3.2 dir, ahead of it and without a tag of its own, which rc.1 lacks.
 		d := newDeployWorld(t, "v0.3.0-rc.2")
 		copyRealSQLTree(t, d)
 		d.git("add", "-A")
@@ -145,9 +130,6 @@ func TestDeployDowngradeComparesTheTwoTrees(t *testing.T) {
 	})
 }
 
-// ---- review of phase 2 (12-06): a shipped dir is frozen; no dir is skipped silently; fail closed ----
-
-// colIn answers whether table has col in the fixture db.
 func colIn(t *testing.T, dbPath, table, col string) bool {
 	t.Helper()
 	py := "import sqlite3, sys\nprint(sys.argv[3] in [r[1] for r in sqlite3.connect(sys.argv[1]).execute('pragma table_info(%s)' % sys.argv[2])])"
@@ -158,9 +140,7 @@ func colIn(t *testing.T, dbPath, table, col string) bool {
 	return strings.TrimSpace(string(out)) == "True"
 }
 
-// frozenWorld: rc.1 runs on a store that took the real v0.3.1; afterwards
-// deploy/sql/v0.3.1/upgrade.sql is edited (a column more) and rc.2 is
-// released on that tree.
+// frozenWorld: the store took the real v0.3.1, whose upgrade.sql is then edited in rc.2's tree.
 func frozenWorld(t *testing.T) *deployWorld {
 	t.Helper()
 	d := newDeployWorld(t, "v0.3.0-rc.1")
@@ -208,7 +188,7 @@ func TestDeployRefusesAShippedSQLDirThatChanged(t *testing.T) {
 
 func TestDeployCandidatesReview(t *testing.T) {
 	t.Run("a dir between running and target without a local tag still runs", func(t *testing.T) {
-		// dev.30 runs; v0.4.0 is the target; no v0.3.0 or v0.3.1 tag was ever fetched here
+		// No v0.3.0 or v0.3.1 tag was ever fetched here.
 		d := realTreeWorld(t, "v0.3.0-dev.30", "v0.4.0")
 		out, err := d.run("", "v0.4.0", "--dry-run")
 		if err != nil {
@@ -242,7 +222,7 @@ func TestDeployCandidatesReview(t *testing.T) {
 		}
 	})
 	t.Run("the running tree cannot be read: a downgrade is refused, never allowed", func(t *testing.T) {
-		// rc.2 runs with a v0.3.2 dir rc.1 lacks; the object of rc.2's deploy/sql tree is missing (a partial clone)
+		// rc.2 has a v0.3.2 dir that rc.1 lacks, and its deploy/sql tree object is missing, as in a partial clone.
 		d := newDeployWorld(t, "v0.3.0-rc.2")
 		copyRealSQLTree(t, d)
 		d.git("add", "-A")
@@ -266,10 +246,7 @@ func TestDeployCandidatesReview(t *testing.T) {
 	})
 }
 
-// TestDeployFrozenSQLDirCommentOnlyAndRetired: the frozen comparison is
-// byte for byte (a comment-only edit of a shipped dir is refused too), while
-// the retired internal v2.x dirs are outside the freeze exactly as they are
-// outside the upgrade-SQL candidates.
+// The comparison is byte for byte; the retired v2.x dirs are outside the freeze, as they are outside the candidates.
 func TestDeployFrozenSQLDirCommentOnlyAndRetired(t *testing.T) {
 	t.Run("a comment-only edit of a shipped non-retired dir is refused", func(t *testing.T) {
 		d := realTreeWorld(t, "v0.3.0-rc.1")

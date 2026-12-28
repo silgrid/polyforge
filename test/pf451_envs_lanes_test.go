@@ -2,19 +2,8 @@
 
 package test
 
-// pf451_envs_lanes_test.go: a step deploys a declared personal environment
-// through the station — one real AIHub, one station, a fake agent whose
-// step runs `pf step env deploy dev` in a project repository declaring
-// `.polyforge/envs/dev.json`.
-//
-//   - a deploy lacking the credential is refused naming it, and runs nothing;
-//   - the deploy's process gets the credential (the sha256 it writes
-//     outside the capsule matches) and the work item's attrs env_deploy
-//     records the run at the work item's commit;
-//   - the step process's own environment carries neither the credential's
-//     name nor its value, and no byte of the capsule, the station's data
-//     dir (the step sessions and transcripts included), the workspace or
-//     the AIHub's data dir and tables does.
+// A step deploys a declared personal environment through the station. The deploy's process gets the credential; the step's own
+// environment, the capsule, the station's data dir, the workspace and the AIHub must never carry it.
 
 import (
 	"crypto/sha256"
@@ -38,7 +27,6 @@ func TestStepEnvDeployKeepsTheCredentialOutOfTheStep(t *testing.T) {
 	d.start()
 	outDir := t.TempDir()
 	pf450MustPf(t, inst, d, "", "set", "dev", "OUT_DIR="+outDir)
-	// without its credential the deploy is refused by name and runs nothing
 	_, errOut, code := pf450Pf(t, inst, d, "", "deploy", "dev")
 	if _, err := os.Stat(filepath.Join(outDir, "token.sha")); code == 0 || err == nil ||
 		!strings.Contains(errOut, "env dev: missing credential DEPLOY_TOKEN") || strings.Contains(errOut, "OUT_DIR") {
@@ -82,13 +70,11 @@ func TestStepEnvDeployKeepsTheCredentialOutOfTheStep(t *testing.T) {
 	if !strings.Contains(string(deployOut), "env dev (personal) at "+remote.head[:12]+": ok") || !strings.Contains(string(deployOut), "deploying with [masked credential]") || !strings.Contains(string(deployOut), "exit=0") {
 		t.Fatalf("pf step env deploy printed:\n%s\n%s", deployOut, d.logTail())
 	}
-	// the deploy's process had the credential
 	sha, err := os.ReadFile(filepath.Join(outDir, "token.sha"))
 	sum := sha256.Sum256([]byte(pf450Token))
 	if err != nil || strings.TrimSpace(string(sha)) != hex.EncodeToString(sum[:]) {
 		t.Fatalf("the deploy's credential hash %q (%v), want sha256 of the credential", sha, err)
 	}
-	// the step's own environment had neither the name nor the value
 	stepEnv, err := os.ReadFile(filepath.Join(capsule, "artifacts", "step-env.txt"))
 	if err != nil || !strings.Contains(string(stepEnv), "PF_STEP_TOKEN=") {
 		t.Fatalf("the step's environment was not captured: %v\n%s", err, stepEnv)
@@ -96,8 +82,8 @@ func TestStepEnvDeployKeepsTheCredentialOutOfTheStep(t *testing.T) {
 	if strings.Contains(string(stepEnv), "DEPLOY_TOKEN") || strings.Contains(string(stepEnv), pf450Token) {
 		t.Fatal("the step process's environment carries the credential")
 	}
-	// nowhere else: the capsule (the call ledger, the fake agent's journal), the station (sessions, transcripts, log),
-	// the workspace, the AIHub
+	// Nowhere else: the capsule (the call ledger, the fake agent's journal), the station (sessions, transcripts, log), the
+	// workspace, the AIHub.
 	for _, root := range []string{capsule, d.dataDir, d.workspace, inst.dataDir} {
 		if hits := pf450Leaks(t, root, pf450Token); len(hits) > 0 {
 			t.Errorf("files carry the credential: %v", hits)

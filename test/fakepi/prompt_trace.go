@@ -1,10 +1,7 @@
 package main
 
-// prompt_trace.go: the prompt facts fakepi and the claude persona journal
-// for every prompt they are handed — a trace an engine
-// under test is compared on without its prompt text being byte-equal
-// (paths and stamps differ): the sha256 within one run, the level-1
-// headings (the prompt's fixed parts, in order) across implementations.
+// The prompt facts both personas journal. Paths and stamps make the text differ between runs, so prompts are compared by their
+// level-1 headings; the digest is for use within one run.
 
 import (
 	"crypto/sha256"
@@ -12,14 +9,11 @@ import (
 	"strings"
 )
 
-// promptDigest answers the hex sha256 of a prompt.
 func promptDigest(prompt string) string {
 	sum := sha256.Sum256([]byte(prompt))
 	return hex.EncodeToString(sum[:])
 }
 
-// promptHeadings answers a prompt's level-1 markdown headings in order,
-// fenced blocks skipped (never nil: an empty list).
 func promptHeadings(prompt string) []string {
 	out := []string{}
 	fenced := false

@@ -1,11 +1,8 @@
 // carries: tools/install.sh
 package test
 
-// tools/install.sh on main is a stand-in: v0.2 machines and Pi Web still
-// fetch it from main, so it downloads the v0.2 installer from release/v0.2
-// and runs it with the caller's arguments, environment and stdin, passing
-// its exit status back. A stub curl on PATH serves a recording installer;
-// nothing reaches the network.
+// tools/install.sh on main is a stand-in: machines on v0.2 still fetch it from there, so it runs the v0.2 installer from
+// release/v0.2. A stub curl serves a recording installer; nothing reaches the network.
 
 import (
 	"context"
@@ -31,9 +28,7 @@ func newStandinWorld(t *testing.T, curlExit int) *standinWorld {
 	if err := os.MkdirAll(w.bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// the served installer records its argv, one env entry and its stdin,
-	// then exits 3 (the v0.2 installer's "refused" status) so the pass-back
-	// of a non-zero status is visible
+	// It exits 3, so that the pass-back of a non-zero status is visible.
 	installer := "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$W/argv\"\nprintf '%s' \"$PF_INSTALL_REPO\" > \"$W/env\"\ncat > \"$W/stdin\"\necho v02-installer-ran\nexit 3\n"
 	if err := os.WriteFile(filepath.Join(w.dir, "served.sh"), []byte(installer), 0o644); err != nil {
 		t.Fatal(err)
@@ -50,8 +45,7 @@ func newStandinWorld(t *testing.T, curlExit int) *standinWorld {
 	return w
 }
 
-// run starts bash with args (the stand-in as a file, or `-s` reading it
-// from stdin) in an environment of its own, never the test's.
+// run uses an environment of its own, never the test's.
 func (w *standinWorld) run(t *testing.T, stdin string, args ...string) (string, string, int) {
 	t.Helper()
 	bash, err := exec.LookPath("bash")
@@ -95,10 +89,6 @@ func readStandin(t *testing.T, w *standinWorld) string {
 	return string(b)
 }
 
-// TestInstallShStandinRunsReleaseV02Installer: run as a file, the stand-in
-// fetches release/v0.2's installer, hands it the arguments and the
-// environment unchanged, and exits with its status; its first line says
-// where the v0.2 installer went.
 func TestInstallShStandinRunsReleaseV02Installer(t *testing.T) {
 	w := newStandinWorld(t, 0)
 	readStandin(t, w)
@@ -121,9 +111,7 @@ func TestInstallShStandinRunsReleaseV02Installer(t *testing.T) {
 	}
 }
 
-// TestInstallShStandinPipedLikeTheDocumentedCommand: `curl … | bash -s --
-// <key> <host>` reads the stand-in from stdin; the installer gets the
-// arguments and an empty stdin, never the rest of the script.
+// Piped into bash the stand-in reads itself from stdin; the installer must not get the rest of the script as its own stdin.
 func TestInstallShStandinPipedLikeTheDocumentedCommand(t *testing.T) {
 	w := newStandinWorld(t, 0)
 	src := readStandin(t, w)
@@ -140,9 +128,7 @@ func TestInstallShStandinPipedLikeTheDocumentedCommand(t *testing.T) {
 	}
 }
 
-// TestInstallShStandinPassesTheStdinKey: Pi Web runs a downloaded copy as
-// `bash install.sh - <host>` with the key on stdin; the key reaches the
-// installer's stdin, not any argv.
+// The key comes on stdin and must not show up in any argv.
 func TestInstallShStandinPassesTheStdinKey(t *testing.T) {
 	w := newStandinWorld(t, 0)
 	readStandin(t, w)
@@ -161,8 +147,6 @@ func TestInstallShStandinPassesTheStdinKey(t *testing.T) {
 	}
 }
 
-// TestInstallShStandinDownloadFailureRunsNothing: a failed download exits
-// non-zero, names the URL and runs no installer.
 func TestInstallShStandinDownloadFailureRunsNothing(t *testing.T) {
 	w := newStandinWorld(t, 7)
 	readStandin(t, w)

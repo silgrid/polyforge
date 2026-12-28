@@ -10,8 +10,7 @@ import (
 	"time"
 )
 
-// hostProc is one station process: where it lives, how it starts and how it
-// ends. The daemon fixtures embed it and add their own argv and environment.
+// hostProc is one station process; the daemon fixtures embed it and add their own argv and environment.
 type hostProc struct {
 	t                      *testing.T
 	sock, dataDir, logPath string
@@ -26,7 +25,7 @@ func (p *hostProc) flags(piBin, workflowsDir string, more ...string) []string {
 		"--data-dir", p.dataDir,
 		"--workflows-dir", workflowsDir,
 		"--pi-bin", piBin,
-		// never the host's real claude (a test opts in with its own --claude-bin)
+		// Never the host's real claude; a test opts in with its own --claude-bin.
 		"--claude-bin", "/nonexistent/claude-test-guard",
 	}, more...)
 }
@@ -44,14 +43,13 @@ func hostEnv(home, xdg string, more ...string) []string {
 		"PATH=" + os.Getenv("PATH"),
 		"HOME=" + home,
 		"XDG_CONFIG_HOME=" + xdg,
-		// the fakepi orphan watchdog's pid (see proc_hygiene_test.go)
+		// The pid fakepi watches (proc_hygiene_test.go).
 		fakepiTestPIDEnv + "=" + os.Getenv(fakepiTestPIDEnv),
 	}, hostGitIdentity...)
 	return append(env, more...)
 }
 
-// setStationWorkspace names the workspace in the release entry's own
-// /usr/bin/env assignment, which takes precedence over cmd.Env.
+// setStationWorkspace changes the release entry's own /usr/bin/env assignment, which takes precedence over cmd.Env.
 func setStationWorkspace(cmd *exec.Cmd, workspace string) {
 	for i, arg := range cmd.Args {
 		if strings.HasPrefix(arg, "PF_STATION_WORKSPACE=") {
@@ -60,8 +58,6 @@ func setStationWorkspace(cmd *exec.Cmd, workspace string) {
 	}
 }
 
-// spawn starts cmd, a station of host's kind, in its own process group with
-// its output in the log.
 func (p *hostProc) spawn(host engineHost, cmd *exec.Cmd) {
 	p.t.Helper()
 	logf, err := os.Create(p.logPath)
@@ -83,23 +79,19 @@ func (p *hostProc) spawn(host engineHost, cmd *exec.Cmd) {
 	}()
 }
 
-// awaitUp fails the test unless the station answers within bound
-// (awaitAnsweredFace).
 func (p *hostProc) awaitUp(bound time.Duration) {
 	p.t.Helper()
 	answered, exited, werr := awaitAnsweredFace(p.sock, time.Now().Add(bound), p.exit)
 	switch {
 	case exited:
-		p.cmd = nil // self-exited: the cleanup stop() must no-op
+		p.cmd = nil // it exited by itself: stop() must be a no-op
 		p.t.Fatalf("daemon exited during startup: %v (log tail: %s)", werr, p.logTail())
 	case !answered:
 		p.t.Fatalf("daemon never answered on %s within %v (log tail: %s)", p.sock, bound, p.logTail())
 	}
 }
 
-// awaitStarted waits up to bound for either the station to answer
-// (served=true) or its start to fail (served=false, with the log output and
-// the exit code). A station that does neither fails the test.
+// awaitStarted waits for the station to answer or for its start to fail; doing neither fails the test.
 func (p *hostProc) awaitStarted(bound time.Duration) (served bool, output string, code int) {
 	p.t.Helper()
 	answered, exited, degraded, werr := awaitStart(p.sock, p.logPath, time.Now().Add(bound), p.exit)
@@ -123,7 +115,6 @@ func (p *hostProc) awaitStarted(bound time.Duration) (served bool, output string
 	return false, "", 0
 }
 
-// logTail returns the last ~4KB of the daemon log for failure messages.
 func (p *hostProc) logTail() string {
 	raw, err := os.ReadFile(p.logPath)
 	if err != nil {
@@ -135,9 +126,7 @@ func (p *hostProc) logTail() string {
 	return string(raw)
 }
 
-// stop terminates the daemon process: SIGTERM first (the graceful path
-// when the process is mid-run), group SIGKILL fallback, then a group kill
-// for any straggler left in the daemon's process group. Idempotent.
+// stop sends SIGTERM first, then kills what is left of the process group. Idempotent.
 func (p *hostProc) stop() {
 	if p.cmd == nil || p.cmd.Process == nil {
 		return
@@ -153,16 +142,14 @@ func (p *hostProc) stop() {
 	p.cmd = nil
 }
 
-// crash kills the daemon process hard (SIGKILL) — the crash-restart
-// scenarios need the agents to survive.
+// crash kills the daemon alone: the crash scenarios need the agents to survive.
 func (p *hostProc) crash() {
 	p.t.Helper()
 	if p.cmd == nil || p.cmd.Process == nil {
 		p.t.Fatal("crash: daemon not running")
 	}
-	// a push the daemon's monitor had in flight is a git child that
-	// outlives the SIGKILL and keeps writing the WI's bare repo: collect
-	// those children first and let them drain after the kill
+	// A push in flight is a git child that outlives the SIGKILL and goes on writing the bare repo: collect those children first and
+	// let them end after the kill.
 	gits := gitDescendants(p.cmd.Process.Pid)
 	_ = p.cmd.Process.Kill()
 	<-p.exit
@@ -170,8 +157,6 @@ func (p *hostProc) crash() {
 	waitPIDsGone(gits, 10*time.Second)
 }
 
-// pfCommand prepares the real pf CLI against inst with apiKey and, when sock
-// names one, that daemon.
 func pfCommand(t *testing.T, inst *v1Install, apiKey, sock string, args ...string) *exec.Cmd {
 	t.Helper()
 	cmd := exec.Command(inst.pfPath, append([]string{"--config", hermeticConfigPath(t)}, args...)...)
@@ -182,8 +167,6 @@ func pfCommand(t *testing.T, inst *v1Install, apiKey, sock string, args ...strin
 	return cmd
 }
 
-// runPf runs a prepared pf command and answers its streams apart and its
-// exit code.
 func runPf(t *testing.T, cmd *exec.Cmd) (stdout, stderr string, code int) {
 	t.Helper()
 	var out, errOut strings.Builder
@@ -191,7 +174,6 @@ func runPf(t *testing.T, cmd *exec.Cmd) (stdout, stderr string, code int) {
 	return out.String(), errOut.String(), code
 }
 
-// runPfMixed is runPf with both streams in one text.
 func runPfMixed(t *testing.T, cmd *exec.Cmd) (string, int) {
 	t.Helper()
 	var out strings.Builder

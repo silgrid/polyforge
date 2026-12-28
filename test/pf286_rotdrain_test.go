@@ -3,10 +3,8 @@
 
 package test
 
-// A same-identity key rotation applies at once (owner ruling D18), so a held step is
-// never parked on a dead key: after the rotation, kill -9 or a replaced AIHub store, the
-// station must tell a surviving claim from a work item that is gone without writing to
-// the replacement store.
+// A same-user key rotation applies at once, so a held step is never parked on a dead key. After the rotation, a kill -9 or a
+// replaced AIHub store, the station must tell a surviving claim from a work item that is gone without writing to the new store.
 
 import (
 	"encoding/json"
@@ -19,7 +17,7 @@ import (
 	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 )
 
-// rotdrainKey mints a usr_root key on inst's AIHub: its id (to revoke it) and its plain value.
+// rotdrainKey mints a usr_root key: its id, to revoke it, and its plain value.
 func rotdrainKey(t *testing.T, inst *v1Install, name string) (string, string) {
 	t.Helper()
 	raw, err := inst.client.CreateApiKey(aihubclient.ApiKeyCreateRequest{UserID: "usr_root", Name: name})
@@ -42,16 +40,15 @@ func rotdrainKey(t *testing.T, inst *v1Install, name string) (string, string) {
 type rotdrainRig struct {
 	h     *w348Host
 	alpha *v1Install
-	// ws is alpha's workspace, which holds the capsule of wi
+	// ws is alpha's workspace, which holds the capsule of wi.
 	ws    string
 	plans string
 	wi    string
 	k1ID  string
-	// earlierLogs holds the station logs of this test's earlier starts: every start truncates the log file
+	// earlierLogs holds the logs of this test's earlier starts: every start truncates the log file.
 	earlierLogs string
 }
 
-// stationLog is everything the station logged in this test: the earlier starts' logs, then the current one.
 func (r *rotdrainRig) stationLog() string {
 	raw, _ := os.ReadFile(r.h.logPath)
 	return r.earlierLogs + string(raw)
@@ -91,15 +88,13 @@ func startHeldJob(t *testing.T, alpha *v1Install, key string, limit int, before,
 	return &rotdrainRig{h: h, alpha: alpha, ws: wsAlpha, plans: plans, wi: wi}
 }
 
-// bind reloads a same-user key onto alpha: the verified rotation applies at once (D18),
-// and the answer says so. It answers the reload's body.
 func (r *rotdrainRig) bind(t *testing.T, key string) string {
 	t.Helper()
 	r.h.patch(map[string]string{"hub": "alpha"}, map[string]any{"api_key": key})
 	return engineReloadOK(t, r.h.sock, "alpha")
 }
 
-// replaceStore restarts alpha's AIHub on its port over an empty data dir: a fresh store with the same usr_root.
+// replaceStore restarts alpha's AIHub on its port over an empty store with the same usr_root.
 func (r *rotdrainRig) replaceStore(t *testing.T) {
 	t.Helper()
 	r.alpha.stopAihub()
@@ -110,9 +105,6 @@ func (r *rotdrainRig) replaceStore(t *testing.T) {
 	r.alpha.client = aihubclient.New(r.alpha.url, r.alpha.adminKey)
 }
 
-// waitSwitched waits until alpha's connection record names key as the effective one
-// with no change pending and no check due (the drain chain's pending_api_key and
-// reverify_held fields are gone with it).
 func (r *rotdrainRig) waitSwitched(t *testing.T, key string, bound time.Duration) {
 	t.Helper()
 	w348WaitProfiles(t, r.h, "alpha switched", func(rows map[string]map[string]any) bool {
@@ -135,7 +127,7 @@ func (r *rotdrainRig) waitSwitched(t *testing.T, key string, bound time.Duration
 	t.Fatalf("alpha's connection record never settled on the new key with no check due (fields: %s; log tail: %s)", rotdrainFields(last), r.h.logTail())
 }
 
-// rotdrainFields names the record's keys (never its values: they are credentials).
+// rotdrainFields names the record's keys, never its values: they are credentials.
 func rotdrainFields(raw string) string {
 	var rec map[string]any
 	if json.Unmarshal([]byte(raw), &rec) != nil {
@@ -148,8 +140,7 @@ func rotdrainFields(raw string) string {
 	return strings.Join(names, ",")
 }
 
-// waitReleased waits until alpha holds no job of wi, and checks the job was released (capsule quarantined, the
-// reason in the station log), never blocked or parked on the refused key.
+// waitReleased wants the job released (capsule quarantined, the reason in the log), never blocked or parked on the refused key.
 func (r *rotdrainRig) waitReleased(t *testing.T, bound time.Duration) {
 	t.Helper()
 	deadline := time.Now().Add(bound)
@@ -198,11 +189,10 @@ func TestRotDrainParkedJobSwitchesOnRejectedKey(t *testing.T) {
 	hold := t.TempDir()
 	r := newRotdrainRig(t, hold, "")
 	_, k2 := rotdrainKey(t, r.alpha, "rotdrain-k2")
-	// a 401 reissue: the old key dies first, then the new one is bound
+	// A reissue after a 401: the old key dies first, then the new one is bound.
 	if _, err := r.alpha.client.RevokeApiKey(r.k1ID); err != nil {
 		t.Fatalf("revoke the old key: %v", err)
 	}
-	// The rotation applies at once (D18) even with the old key already refused.
 	if applied := r.bind(t, k2); !strings.Contains(applied, `"key":"api_key","class":"connection-change","status":"applied"`) ||
 		!strings.Contains(applied, "the verified api_key (same Hub user) is the Cell's credential now") {
 		t.Fatalf("the reload did not report the key applied at once: %s", applied)
@@ -217,7 +207,7 @@ func TestRotDrainParkedJobSwitchesOnRejectedKey(t *testing.T) {
 }
 
 func TestRotDrainKill9RejectedKeyKeepsTheParkedJob(t *testing.T) { // suite: kill9
-	// the crash ends the holding process: fix's second dispatch holds again
+	// The crash ends the holding process: fix's second dispatch holds again.
 	before, after := t.TempDir(), t.TempDir()
 	r := newRotdrainRig(t, before, after)
 	_, k2 := rotdrainKey(t, r.alpha, "rotdrain-k2")

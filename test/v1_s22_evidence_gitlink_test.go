@@ -6,8 +6,8 @@ import (
 	"time"
 )
 
-// Put the nested repo outside repos/ so the real capsule index sees it.
-// Hold review still: only retries of the same sequence measure backoff.
+// The nested repo lies outside repos/, so the real capsule index sees it. Review holds still: only retries of the same sequence
+// measure the backoff.
 func TestLocalGitlinkPrecheckAndRetryBackoff(t *testing.T) {
 	inst := newV1Install(t)
 	hold := t.TempDir()
@@ -19,8 +19,7 @@ func TestLocalGitlinkPrecheckAndRetryBackoff(t *testing.T) {
 	d := newSessionDaemon(t, inst)
 	t.Cleanup(func() { killOrphans(wi) })
 	dir := submitSessionPlan(t, d, wi)
-	// The ticket butler advances from the fix hand-off to review; wait for
-	// review's hold instead of racing it with manual decisions.
+	// The butler advances from the fix hand-off to review; wait for review's hold instead of racing it with manual decisions.
 	deadline := time.Now().Add(30 * time.Second)
 	waitHeld(t, hold, time.Until(deadline))
 	if got := strings.TrimSpace(gitRun(t, dir, "-C", "poison", "rev-parse", "--show-prefix")); got != "" {

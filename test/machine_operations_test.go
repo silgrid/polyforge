@@ -9,8 +9,7 @@ import (
 	"testing"
 )
 
-// Exercise the dashboard and settings operations with the station's HTTP transport.
-// Only fixture input on stdin carries the temporary Hub key.
+// Only the fixture input on stdin carries the temporary Hub key.
 const machineOperations = `
 import { readFileSync } from 'node:fs';
 import { AihubClient, AihubError, machinesList, machinesPrimary, whoami } from '@polyforge/hub';

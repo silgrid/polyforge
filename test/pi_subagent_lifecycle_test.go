@@ -113,8 +113,7 @@ func newLifecycleModelService(t *testing.T) *lifecycleModelService {
 	return m
 }
 
-// anyUserTextStartsWith looks at every user message: the last one of a tool-result turn no longer shows the worker's "Task:"
-// prompt.
+// anyUserTextStartsWith looks at every user message: in a tool-result turn the last one is not the worker's "Task:" prompt.
 func anyUserTextStartsWith(body map[string]any, prefix string) bool {
 	msgs, _ := body["messages"].([]any)
 	for _, m := range msgs {

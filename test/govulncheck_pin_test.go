@@ -1,23 +1,8 @@
 package test
 
-// govulncheck_pin_test.go: the repository pins the dependency-audit gate's
-// scanner, govulncheck (golang.org/x/vuln/cmd/govulncheck), to one release,
-// and every place that names a release agrees with the verify image's pin.
-//
-//   - .polyforge/Dockerfile.verify `go install …/govulncheck@v<x.y.z>`: the
-//     scanner the full gate runs in its container (the local gate's
-//     AU.govulncheck-pin reads it there); a host's image carries none;
-//   - every `govulncheck@v<x.y.z>` / `golang.org/x/vuln@v<x.y.z>` in a tracked
-//     file: the install command pf doctor's `audit tools` row prints
-//     (packages/host/src/verbs/doctor/host.ts), the gate's tool-missing hint
-//     (tools/audit-deps), docs/install.md, the skill's
-//     doctor page and the tests asserting them.
-//
-// The places in mustName carry the pin today and must keep carrying it, so
-// dropping one is caught as well as a stale one. conformance/golden/ is the Go
-// pf's recorded output (history, not a pin) and is not read.
-//
-// Run (targeted): GOWORK=off go test ./test/ -run '^TestGovulncheckPin' -count=1
+// Every place that names a govulncheck release must agree with the pin in .polyforge/Dockerfile.verify, the scanner the gate runs.
+// The places in mustName must keep naming one, so that dropping it is caught as well. conformance/golden/ is recorded output and
+// is not read.
 
 import (
 	"os"

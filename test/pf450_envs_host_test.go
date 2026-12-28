@@ -2,13 +2,8 @@
 
 package test
 
-// pf450_envs_host_test.go: a personal environment deployed on processes
-// only — one real AIHub, one station, `pf ops envs` against its socket, a
-// project repository declaring `.polyforge/envs/dev.json`.
-//
-// A station killed mid-deploy restarts with the run `interrupted`, the
-// deploy's process group killed, and the environment free to deploy again;
-// nothing reruns by itself. The helpers here also serve pf451.
+// A station killed in the middle of a deploy restarts with the run `interrupted`, the deploy's process group killed and the
+// environment free again; nothing reruns by itself.
 
 import (
 	"bytes"
@@ -27,9 +22,8 @@ import (
 
 const pf450Token = "pf450-cred-Hq7Lx2Vb9Rz4Kt6M"
 
-// pf450Remote is a project repository declaring the personal environment
-// dev: its deploy writes the credential's sha256 under $OUT_DIR, echoes the
-// credential, and while $OUT_DIR/hold exists records its pid and waits.
+// pf450Remote declares the environment dev, whose deploy writes the credential's sha256 under $OUT_DIR, echoes the credential, and
+// waits while $OUT_DIR/hold exists.
 func pf450Remote(t *testing.T) taskRemote {
 	t.Helper()
 	dir := t.TempDir()
@@ -56,8 +50,6 @@ func pf450Remote(t *testing.T) taskRemote {
 	return taskRemote{dir: dir, url: "file://" + dir, head: strings.TrimSpace(gitRun(t, dir, "rev-parse", "HEAD"))}
 }
 
-// pf450Pf runs `pf ops envs ...` as a human session through d's socket,
-// with stdin.
 func pf450Pf(t *testing.T, inst *v1Install, d *v1Daemon, stdin string, args ...string) (string, string, int) {
 	t.Helper()
 	home := t.TempDir()
@@ -79,7 +71,6 @@ func pf450MustPf(t *testing.T, inst *v1Install, d *v1Daemon, stdin string, args 
 	return out
 }
 
-// pf450Leaks names every file under root whose bytes carry needle.
 func pf450Leaks(t *testing.T, root, needle string) []string {
 	t.Helper()
 	var hits []string
@@ -95,7 +86,6 @@ func pf450Leaks(t *testing.T, root, needle string) []string {
 	return hits
 }
 
-// pf450TableDump answers every row of every table of the AIHub database as text.
 func pf450TableDump(t *testing.T, inst *v1Install) string {
 	t.Helper()
 	db := w11DB(t, inst)
@@ -207,7 +197,7 @@ func TestEnvDeployKill9MarksInterruptedAndFreesTheLock(t *testing.T) { // suite:
 		t.Fatal("the interrupted deploy ran again by itself")
 	}
 
-	// the lock is free: the next deploy runs (the restarted station reads a fresh config dir: set the values again)
+	// The restarted station reads a fresh config dir, so the values are set again.
 	if err := os.Remove(filepath.Join(outDir, "hold")); err != nil {
 		t.Fatal(err)
 	}

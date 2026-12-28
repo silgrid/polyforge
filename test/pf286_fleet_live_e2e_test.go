@@ -1,8 +1,7 @@
 // carries: packages/hub/src/cells/heartbeat.ts, apps/station/src/engine/connect.ts, apps/station/src/engine/watch.ts, internal/aihub/server/fleet.go
 package test
 
-// Measure from the local transition, not from submission or the claim:
-// each change must reach the Hub in a debounced heartbeat.
+// Measure from the local change, not from the submission or the claim: each change must reach the Hub in a debounced heartbeat.
 
 import (
 	"encoding/json"
@@ -14,8 +13,7 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// fleetLiveOf reads the live view with the install's admin key (nil on any
-// hiccup: the caller polls).
+// fleetLiveOf answers nil on any hiccup: the caller polls.
 func fleetLiveOf(inst *v1Install) *api.FleetLive {
 	req, err := http.NewRequest("GET", inst.url+"/api/v1/fleet/live", nil)
 	if err != nil {
@@ -38,7 +36,6 @@ func fleetLiveOf(inst *v1Install) *api.FleetLive {
 	return &l
 }
 
-// fleetMachineOf answers the view's row of machine (nil = not listed).
 func fleetMachineOf(l *api.FleetLive, machine string) *api.FleetLiveMachine {
 	if l == nil {
 		return nil
@@ -51,7 +48,6 @@ func fleetMachineOf(l *api.FleetLive, machine string) *api.FleetLiveMachine {
 	return nil
 }
 
-// fleetJobOf answers the view's job of wi on machine (nil = not listed).
 func fleetJobOf(l *api.FleetLive, machine, wi string) *api.FleetLiveJob {
 	m := fleetMachineOf(l, machine)
 	if m == nil {
@@ -65,8 +61,7 @@ func fleetJobOf(l *api.FleetLive, machine, wi string) *api.FleetLiveJob {
 	return nil
 }
 
-// fleetFollows waits for the station to show a change (local), then requires
-// the live view to show it (view) within 10 s of that moment.
+// fleetFollows wants the live view to show a change within 10 s of the station showing it.
 func fleetFollows(t *testing.T, inst *v1Install, what string, localBound time.Duration, local func() bool, view func(*api.FleetLive) bool) {
 	t.Helper()
 	waitUntil(t, localBound, "the station shows "+what, local)
@@ -96,8 +91,7 @@ func TestFleetLiveFollowsAJobWithinTenSeconds(t *testing.T) {
 	d := newSessionDaemon(t, inst)
 	t.Cleanup(func() { releaseHold(t, hold) })
 	d.start()
-	// the first beat carries no summary; its receipt's telemetry_version brings
-	// the next beat forward with one (an idle machine: no job)
+	// The first beat carries no summary; its receipt's telemetry_version brings the next one forward with it.
 	waitUntil(t, 30*time.Second, "the machine's first live summary", func() bool {
 		m := fleetMachineOf(fleetLiveOf(inst), d.machineID)
 		return m != nil && m.Slots != nil && len(m.Jobs) == 0
@@ -123,14 +117,12 @@ func TestFleetLiveFollowsAJobWithinTenSeconds(t *testing.T) {
 		}
 		return snap.Execution.CurrentStep
 	}
-	// 1 start: running at fix
 	fleetFollows(t, inst, "the job running at fix", 60*time.Second,
 		func() bool { return jobState() == "running" && currentStep() == "fix" },
 		func(l *api.FleetLive) bool {
 			j := fleetJobOf(l, d.machineID, wi)
 			return j != nil && j.State == "running" && j.Step == "fix" && j.Harness == "pi" && j.StepStartedAt != ""
 		})
-	// 2 the step change
 	waitHeld(t, hold, 60*time.Second)
 	releaseHold(t, hold)
 	fleetFollows(t, inst, "the job running at review", 60*time.Second,
@@ -139,7 +131,6 @@ func TestFleetLiveFollowsAJobWithinTenSeconds(t *testing.T) {
 			j := fleetJobOf(l, d.machineID, wi)
 			return j != nil && j.Step == "review"
 		})
-	// 3 the end: the job leaves the view
 	fleetFollows(t, inst, "the job ended", 120*time.Second,
 		func() bool { return jobState() == "" },
 		func(l *api.FleetLive) bool {

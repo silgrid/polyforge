@@ -2,10 +2,7 @@ package main
 
 import "testing"
 
-// A by-step plan (plan.ByStep) picks each dispatch's action by its step and
-// the step's dispatch count, never by the work item's spawn ordinal: a
-// scenario scripts a lane without presuming the order the driver
-// dispatches its steps in.
+// The choice must not depend on the work item's spawn ordinal: a scenario presumes nothing about the order of the steps.
 func TestByStepPlanPicksTheStepsKthAction(t *testing.T) {
 	pl := plan{
 		ByStep: map[string][]planAction{
@@ -35,9 +32,7 @@ func TestByStepPlanPicksTheStepsKthAction(t *testing.T) {
 		}
 	}
 
-	// the step's dispatch count: the journal's distinct spawn ordinals of
-	// the same step up to this one (a re-derived spawn line repeats its
-	// ordinal and counts once)
+	// A repeated spawn line keeps its ordinal and counts once.
 	journal := []spawnJournalEntry{
 		{Step: "build", SpawnN: 1}, {Step: "review", SpawnN: 2}, {Step: "build", SpawnN: 3},
 		{Step: "review", SpawnN: 4}, {Step: "review", SpawnN: 4}, {Step: "review", SpawnN: 5},

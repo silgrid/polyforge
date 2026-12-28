@@ -12,9 +12,8 @@ import (
 	"github.com/silgrid/polyforge/conformance/go/oracle/observe"
 )
 
-// Individual AUTH-401 responses are not a queue health transition. The
-// station log must keep one durable signal and the hub event must identify
-// the project without attributing the denial to a ticket.
+// A single AUTH-401 is no change of the queue's health: the log keeps one durable signal, and the hub event names the project
+// without blaming a ticket.
 func queueDenials(t *testing.T, d *v1Daemon) int {
 	t.Helper()
 	n := 0
@@ -33,10 +32,7 @@ func queueDenials(t *testing.T, d *v1Daemon) int {
 func TestAutoPullKeyRevokedQueueFetchDenied(t *testing.T) {
 	inst := newV1Install(t)
 
-	// The daemon's machine identity: a dedicated machine user + key, so
-	// "admin revokes the daemon's current api-key" is semantically exact
-	// (revoking the bootstrap admin key would strand the test's own
-	// admin face).
+	// A key of its own: revoking the bootstrap admin key would strand the test itself.
 	var user struct{ ID string }
 	out, err := inst.client.CreateUser(aihubclient.UserCreateRequest{DisplayName: "drain machine", UserType: "machine", Role: "writer"})
 	if err != nil || json.Unmarshal(out, &user) != nil || user.ID == "" {
@@ -63,8 +59,6 @@ func TestAutoPullKeyRevokedQueueFetchDenied(t *testing.T) {
 		t.Fatal("api-keys create incomplete")
 	}
 
-	// The wave member: claimed by the drain wave; its step holds for the
-	// rest of the test.
 	hold := t.TempDir()
 	wiA := inst.newWI(t, "drain wave member holds", nil, nil)
 
@@ -82,13 +76,10 @@ func TestAutoPullKeyRevokedQueueFetchDenied(t *testing.T) {
 		t.Fatal("project auto_run was not applied")
 	}
 
-	// Determinism guard: the key is still valid, so no denial signal
-	// exists yet.
 	if n := queueDenials(t, d); n != 0 {
 		t.Fatalf("pre-revoke denial events: %d", n)
 	}
 
-	// Mid-run: the admin revokes the daemon's current api key.
 	if _, err := inst.client.RevokeApiKey(issued.Token.ID); err != nil {
 		t.Fatalf("revoke machine key: %v", err)
 	}
@@ -118,8 +109,6 @@ func TestAutoPullKeyRevokedQueueFetchDenied(t *testing.T) {
 		t.Fatalf("want exactly one durable denial signal: %v", err)
 	}
 
-	// 不崩: the process is alive, the UDS face still answers, auto
-	// is still on.
 	st := d.status(t)
 	if !st.Auto {
 		t.Fatalf("daemon left auto mode after key revocation: %+v", st)
@@ -128,7 +117,6 @@ func TestAutoPullKeyRevokedQueueFetchDenied(t *testing.T) {
 		t.Fatalf("daemon exited after key revocation (log tail: %s)", d.logTail())
 	}
 
-	// The held member is undisturbed: its first dispatch still runs fix.
 	dir := filepath.Join(v1CellStateDir(d.dataDir), "capsules", wiA)
 	x := recoveryRunAt(dir)
 	if x.Status != "active" || x.Step != "fix" || x.Round != 1 || x.Session == "" {

@@ -20,8 +20,6 @@ func TestGracefulShutdown(t *testing.T) {
 	capDir := submitSessionPlan(t, d, wi)
 	recoverySpawns(t, capDir, 1, 30*time.Second)
 
-	// The session fingerprint BEFORE the shutdown (T4's identity pair
-	// with the one captured below).
 	sessBefore := inst.sessionOf(t, wi)
 	if sessBefore.Fingerprint == "" {
 		t.Fatal("running work item carries no session")
@@ -33,7 +31,6 @@ func TestGracefulShutdown(t *testing.T) {
 	if !d.exitedWithin(90 * time.Second) {
 		t.Fatalf("daemon process did not exit after shutdown (log tail: %s)", d.logTail())
 	}
-	// One read of the log attributes the exit to its cause.
 	if log := string(w22Read(t, d.logPath)); !regexp.MustCompile(`(?i)shutdown[^/\n]*(sigterm|signal[^\n]*15)`).MatchString(log) {
 		t.Fatalf("the log names no signal as the shutdown's cause (log tail: %s)", d.logTail())
 	}
@@ -42,9 +39,7 @@ func TestGracefulShutdown(t *testing.T) {
 		t.Fatalf("orphan step processes survived the graceful shutdown: %v", pids)
 	}
 
-	// The work item is NOT closed server-side: shutdown leaves the
-	// session row in place (status running, clean_pause=false — the
-	// M3 marker the next start attaches to).
+	// Shutdown leaves the session in place, for the next start to attach to.
 	if st := inst.wiStatus(t, wi); st != "running" {
 		t.Fatalf("work item status after shutdown: %q, want running", st)
 	}
@@ -59,8 +54,7 @@ func TestGracefulShutdown(t *testing.T) {
 	restartSameDaemon(t, d, "daemon2.log")
 	inst.waitWIStatus(t, wi, "done", 180*time.Second)
 
-	// T4: the restart attached to the SAME session the shutdown kept
-	// (verify matches → recover-resume), and the wrap cleared it.
+	// The restart attached to the session the shutdown kept, and the wrap cleared it.
 	if sess := inst.sessionOf(t, wi); sess.Fingerprint != "" {
 		t.Fatalf("wrapped work item still names session %q", sess.Fingerprint)
 	}

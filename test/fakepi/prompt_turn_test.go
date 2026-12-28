@@ -1,12 +1,7 @@
 package main
 
-// prompt_turn_test.go: a spawn scripted with an error_turn or end_turn
-// answers its prompt with that turn ITSELF — one turn, the way pi answers
-// a prompt — and never with a greeting turn first: a greeting ending
-// normally ahead of the scripted turn can under load eat
-// the supervisor's rule-1 grace and leave the greeting judged
-// ended_without_result instead of the scripted error being judged
-// model_error.
+// A scripted error_turn or end_turn is itself the answer to the prompt, never preceded by a greeting: a greeting that ends normally
+// first could be judged ended_without_result before the scripted error is judged model_error.
 
 import (
 	"bytes"
@@ -20,7 +15,6 @@ import (
 
 func TestMain(m *testing.M) { testenv.Main(m) }
 
-// capture redirects the record stream for the test.
 func capture(t *testing.T) *bytes.Buffer {
 	t.Helper()
 	var buf bytes.Buffer
@@ -31,8 +25,7 @@ func capture(t *testing.T) *bytes.Buffer {
 	return &buf
 }
 
-// turns answers the agent_end records of the stream: each one's stop
-// reason ("" = ended normally) and assistant text.
+// turns answers each agent_end's stop reason ("" = ended normally) and text.
 func turns(t *testing.T, out string) (stops, texts []string) {
 	t.Helper()
 	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
@@ -81,8 +74,6 @@ func TestErrorTurnAnswersThePromptWithoutAGreeting(t *testing.T) {
 	if err != nil || !strings.Contains(string(journal), `"type":"error_turn"`) {
 		t.Fatalf("journal %q (%v), want the error_turn entry", journal, err)
 	}
-	// a second prompt to the same process gets the greeting: the scripted
-	// turn fires once
 	out.Reset()
 	d.answerPrompt("p2", "again")
 	if stops, texts := turns(t, out.String()); len(stops) != 1 || stops[0] != "" || !strings.Contains(texts[0], "instruction received") {
