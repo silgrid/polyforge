@@ -1,12 +1,8 @@
-import { rm } from 'node:fs/promises';
-import { join } from 'node:path';
 import { ERROR_CODES, answerError, type EngineResponse } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
 import type { AnalysisPorts, AnalysisTasks, TaskHooks } from './deps.ts';
 import { taskWorkDir } from './tasks.ts';
 
-/** The files under the Cell's data dir that nothing reads any more; removed at startup. */
-const retiredFiles = ['analysis-queue.json', 'analysis-leases.json'];
 const shuttingDownText = 'daemon is shutting down (DAEMON-410)';
 
 export class AnalysisFace {
@@ -24,9 +20,7 @@ export class AnalysisFace {
     this.ports = ports;
   }
 
-  async load(): Promise<void> {
-    await Promise.all(retiredFiles.map(name => rm(join(this.ports.dataDir, name), { force: true })));
-  }
+  async load(): Promise<void> {}
 
   /** Once; newTaskManager does it. */
   bindTasks(tasks: AnalysisTasks): void {

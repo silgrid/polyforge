@@ -173,9 +173,16 @@ export type InboxMail = {
 /** The one long poll of a connection: AIHub's queries, answered first, and the letters to this host's sessions. */
 export async function inboxLoop(client: Pick<AihubClient, 'inbox' | 'answerQuery'>, machine: string, root: string, guard: Guard, signal: AbortSignal,
   log: (message: string) => void, mail?: InboxMail) {
+  let failure = '', online = true;
   while (!signal.aborted) {
     try {
-      const inbox = await client.inbox(mail?.faces() ?? 'queries', mail?.starting() ? 1000 : 25000);
+      const inbox = await client.inbox(mail?.faces() ?? 'queries', mail?.starting() ? 1000 : 25000)
+        .catch(error => { online = false; throw error; });
+      if (!online) {
+        log('AIHub 连上了');
+        online = true;
+        failure = '';
+      }
       for (const q of inbox.queries ?? []) {
         if (signal.aborted) return;
         const body: api.QueryAnswerBody = { holder_machine: machine };
@@ -188,8 +195,11 @@ export async function inboxLoop(client: Pick<AihubClient, 'inbox' | 'answerQuery
       if (signal.aborted) return;
       await mail?.receive(inbox);
       void mail?.sync().catch(error => log(errorText(error)));
+      failure = '';
     } catch (error) {
-      log(errorText(error));
+      const text = errorText(error);
+      if (text !== failure) log(text);
+      failure = text;
       await sleep(1000, undefined, { signal }).catch(() => {});
     }
   }

@@ -38,8 +38,8 @@ zero=0000000000000000000000000000000000000000
 reject() { echo "aihub: $*" >&2; exit 1; }
 
 while read -r old new ref; do
-  # Task-repo WIP namespace (polyforge#167): a scratch snapshot of a task
-  # repo's uncommitted work, superseded (non-fast-forward) or deleted at
+  # Task-repo WIP namespace: a scratch snapshot of a task repo's
+  # uncommitted work, superseded (non-fast-forward) or deleted at
   # every close. Deletion and force are allowed; only the objects new to
   # the repo face the carrier blob limit; no gitlink invariant.
   case "$ref" in refs/pf-wip/*)
