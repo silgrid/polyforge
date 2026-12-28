@@ -119,9 +119,10 @@ export async function toolCommand(argv: string[], call: Call, signal?: AbortSign
     return send({ wi, step: positionals[0] });
   }
   if (path === '/run/evidence' || path === '/run/sync' || path === '/run/merge') {
-    const { values, positionals } = parse(tail, path === '/run/evidence' ? ['--step', '--label', '--head'] : path === '/run/merge' ? ['--heads'] : [], path === '/run/sync' ? ['--continue'] : []);
+    const { values, positionals } = parse(tail, path === '/run/evidence' ? ['--step', '--label', '--head'] : path === '/run/merge' ? ['--heads', '--per-owner'] : [], path === '/run/sync' ? ['--continue'] : []);
     if (positionals.length) throw new Error('Unexpected argument');
-    if (values.heads) return send({ wi, heads: JSON.parse(textOf(values.heads as string)) });
+    if (path === '/run/merge') return send({ wi, ...(values.heads && { heads: JSON.parse(textOf(values.heads as string)) }),
+      ...(values['per-owner'] && { perOwner: values['per-owner'] }) });
     return send({ wi, ...values });
   }
   if (tail.length || !['/run/start', '/run/stop', '/run/show', '/run/publish', '/run/wrap'].includes(path)) throw new Error('Unknown tool or argument');
@@ -152,7 +153,7 @@ export const verbs: Record<string, Verb> = {
       '       pf run evidence <wi> [--step ID] [--label LABEL] [--head HEAD]\n' +
       '       pf run check <wi> <step>\n' +
       '       pf run decide <wi> (--next STEP|--rework STEP|--park --question TEXT [--option LABEL]...|--done|--fail) --why TEXT --expect STEP@ROUND [--evidence ID]... [--per-owner ID]\n' +
-      '       pf run sync <wi> [--continue] | pf run merge <wi> [--heads JSON]\n' +
+      '       pf run sync <wi> [--continue] | pf run merge <wi> [--heads JSON] [--per-owner ID]\n' +
       '       pf run landings | release-object [--project NAME] [--from REF] [--to REF]\n' +
       '       pf run known-red [list|open|close] [--project NAME] [--data JSON]',
     setup() {},

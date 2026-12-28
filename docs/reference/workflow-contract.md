@@ -295,7 +295,7 @@ ready answers, and sends the question with them to the owner's inbox in the
 same operation — exactly one message per park, never a separate send. The host keeps the ticket claimed (`paused` at AIHub)
 and goes on with the answer in place. An owner question sent with `pf msg send --to
 owner` does not park the item. When acting on permission, `--per-owner
-MESSAGE_ID` names the owner's message. Only `--done` checks it: anything but
+MESSAGE_ID` names the owner's message. `--done` and `pf run merge` check it: anything but
 the owner's formal answer on this item is refused. `--rework` records the ID
 unchecked. Neither judges whether the words waive these particular failures:
 the butler must read the referenced words. `pf step handoff` creates no private
@@ -345,9 +345,35 @@ ticket workflow's `settings.step` snapshot of project setting
 
 The merge tool waits for the target branch's required status checks from its branch rules (legacy branch protection counts as no required checks), polling every 5 seconds within one 90-second budget shared across repositories. A required check with no record on the commit counts as pending; `pass` and `skipping` pass and other finished states fail. A failed or timed-out required check is named in the error and never merged; an aborted call stops waiting. Non-required checks neither delay nor block the merge and are listed with their states in the merge result. After waiting it rechecks the landing lock and the target branch.
 
-Without `--heads`, the tool takes the head of the last evidence record, and
+#### Before a merge
+
+Before the merge tool starts, and before the first of several repositories is
+merged, it checks by the rules of [completing a run](#completing-a-run):
+
+1. Each entry of the lane's `done` that a step before the merge step owes. An
+   entry only a later step owes waits for `--done`.
+2. For each repository still to be merged, this ticket has passing evidence or a
+   `done` handoff on its current head. A repository without changes, or whose PR
+   is already merged, is not checked. Skipping the verify step does not lift
+   this: a merge commit that sync made has no proof until the owner waives it.
+
+With no repository left to merge neither is checked, so a repeated call can
+finish recording a landing; `--done` still checks it. In human mode the check
+comes before `waiting`. A refusal has the form shown below and changes nothing:
+the tool does not start and the landing lock stays. Supply what is missing and
+run the merge again.
+
+`pf run merge <wi> --heads JSON --per-owner MESSAGE_ID` waives missing items; the
+merge result lists them in `waived`, and `--done` needs the message again. It
+does not waive a head that differs from `--heads`, a lost landing lock, a moved
+target or a failed required check.
+
+`--heads` says which heads to merge: one that is not the current head is refused.
+Without `--heads`, the tool also takes the head of the last evidence record, and
 refuses when that record did not pass, whatever passed before it. With no
 evidence at all it takes the head of the last handoff that ended `done`.
+
+#### After a merge
 
 For either merge route, check `merged` and the returned `commit` for each
 changed repository before reporting a landing. Confirmed landings enter
@@ -364,7 +390,8 @@ run with `pf run decide <wi> --done`.
 
 ### Completing a run
 
-`--done` is checked before it is recorded. Every lane gets three checks:
+`--done` is checked before it is recorded, whatever the merge already checked.
+Every lane gets three checks:
 
 1. No step session or tool is running and no woken step is live.
 2. The work item has a `wrap_report`.

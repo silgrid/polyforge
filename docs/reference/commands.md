@@ -97,7 +97,7 @@ The station returns JSON for these tools.
 | `pf run check <wi> <step>` | Check what the step owes against current repository heads. |
 | `pf run decide <wi> --expect STEP@ROUND --why TEXT ACTION` | Record one decision for that step and round. `--park` requires `--question TEXT` and takes `--option LABEL` for each ready answer; `--done` is checked first (below). |
 | `pf run sync <wi> [--continue]` | Synchronize the working branches, or continue after resolving conflicts. Answers `waiting` while another ticket has the landing lock. |
-| `pf run publish <wi>` / `pf run merge <wi> [--heads JSON]` | Publish or merge the specified work. |
+| `pf run publish <wi>` / `pf run merge <wi> [--heads JSON] [--per-owner ID]` | Publish or merge the specified work. The merge is checked first (below). |
 | `pf run wrap <wi>` | Write the wrap report and follow-ups; refuses while a step or tool is running, marks the item `wrapping` before writing follow-ups, and with no closing session takes the conclusion from `artifacts/wrap.md`. The ticket butler runs it before `--done`. |
 | `pf run stop <wi>` | Stop the current step and all awake member sessions for this ticket, for now. |
 | `pf run landings`, `pf run known-red [list\|open\|close]`, `pf run release-object` | Read project landings, manage known failures or select the release object. A ticket butler reads its own project; anyone else supplies `--project NAME`. `open` and `close` take one record in `--data`, as JSON or `@file`: `{"wi","tests","batch","source"}` to open (`source` is `l2` or `l3`), `{"wi","state","batch"}` to close (`state` is `fixed` or `not_fixed`); what they mean is in the [integrate lane](../../workflows/integrate/steps/full-gate.md). |
@@ -133,6 +133,15 @@ other two; the message must be the owner's formal answer on this ticket
 (`DAEMON-400` otherwise), and the waived items are appended to the recorded
 `--why`. An AIHub that does not answer is `DAEMON-503`: decide again later. See
 [completing a run](workflow-contract.md#completing-a-run).
+
+`pf run merge` is checked by the same rules before it starts: the entries of the
+lane's `done` that a step before the merge owes, and passing evidence or a `done`
+handoff on the head of each repository still to be merged. The refusal has the
+same form and changes nothing, so supply what is missing and run it again.
+`--per-owner MESSAGE_ID`, given with `--heads`, waives these items under the same
+rule for the message, and the result lists them in `waived`. It does not waive a
+head that differs from `--heads`, a lost landing lock, a moved target or a failed
+required check. See [before a merge](workflow-contract.md#before-a-merge).
 
 Use the frozen project settings returned by `pf run show`; they are the
 ticket workflow's snapshot of project setting `workflows.<lane>.step.merge.*`.

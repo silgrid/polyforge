@@ -48,6 +48,7 @@ description: 在 Polyforge 主机上新建、复制、修改、校验或恢复�
   `done: [{handoff: verdict}, {evidence: plan-light}]`。票管家执行 `pf run decide --done` 时引擎逐项核对，
   缺一项就拒绝；不写只查通用三项：没有步骤或工具在跑、收尾已登记、合入的是验证过的提交。
   - 每一项都要有步骤在 `owes` 里写了它，否则保存和校验时报「没有步骤会产出它」。
+  - 由 merge 之前的步骤欠的条目，合并前就查一遍，缺了不合；merge 之后的步骤才产出的，只在 `--done` 时查。
   - `file` 看文件在不在；`handoff` 看那一步最后一次交接是不是 done、有没有这个字段，评审结论 `redo` 不算有；
     `evidence` 要在最终提交上跑过并通过，同一项检查以最后一次为准。
   - 只写每条正常路都会产出的东西。`unit-red`、`unit-green` 这类证据跑在中途的提交上，
@@ -57,7 +58,7 @@ description: 在 Polyforge 主机上新建、复制、修改、校验或恢复�
 
 写了 `done` 就按四条路各走一遍，确认每一项到最后都有，有条件才走的步骤尤其要看：
 
-1. 正常：从第一步走到合入，每一项由哪一步产出。
+1. 正常：从第一步走到合入，每一项由哪一步产出；写在 merge 之前的步骤，合并时就得有。
 2. 返工：退回再来一轮后，产出它的步骤会不会重跑，证据是不是跑在新提交上。
 3. 失败：某一步失败、改走别的路时，还能不能产出。做不到就别写进 `done`，或让那条路也产出。
 4. 空批次：没有东西可做时，结论文件是否照写。
@@ -137,6 +138,7 @@ verdict: redo
   返工用 `--rework <步骤>`，停票用 `--park --question '<一句话问题>' --option '<选项>'`（有现成的选项就写出来，每个一个 `--option`；停票与提问是同一操作，工具把问题和选项作为唯一一条消息发到 owner 信箱），结束用 `--done` 或 `--fail`。
   先用 `pf run wrap` 登记收尾，再 `--done`：引擎核对通用三项和 `done`，没过就逐行列出缺什么，票的状态不变，补齐后再执行一次。
   `done` 的缺项和「合入的提交没验证过」可以引用 owner 的正式答复放行；还有东西在跑、收尾没登记不能放行。
+  `pf run merge` 动手前也按同样的规则查：merge 之前的步骤欠的 `done` 条目，和每个要合入的提交有没有通过的证据或 done 交接。没过就不合，放行用 `pf run merge <票> --heads … --per-owner <消息号>`。
   `pf msg send --to owner` 只提问，不替代停票；停票等答复用 decide 的 `--park --question` 一步完成。引用放行原话用 `--per-owner <消息号>`。
 - 同步、发布、合入、收尾用 `pf run sync|publish|merge|wrap`，不是让步骤手工代做。
   工具步骤启动前会停掉醒着的步骤，先等在回复的步骤回完；需要时用 `pf run stop`
@@ -204,7 +206,8 @@ build → review → sync → verify → publish → merge，由票管家收尾�
   pf run sync <票> --continue；解决不了就问人。同步完成再验证。
 - verify：核对计划中的每条命令和当前提交的结果。本票导致的红退回 build。
 - publish：验证通过后用 pf run publish；若项目跳过合并则直接收尾。
-- merge：再核对 verify 与提交，用 pf run merge；人工模式等人合入再核实。
+- merge：再核对 verify 与提交，用 pf run merge；引擎先查 done 的条目和提交有没有验证过，
+  缺项补齐再跑，补不上问人；人工模式等人合入再核实。
 - 收尾：不派会话。由票管家写 artifacts/wrap.md 与 artifacts/wrap/wrap.json，
   用 pf run wrap 登记结果与跟进事项，再用 pf run decide --done 完成。
 
