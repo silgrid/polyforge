@@ -298,7 +298,7 @@ export function WorkspaceAdd({ onClose, ...input }: FoldersInput & { onClose: ()
             <span className="workspace-add-dir-icon" aria-hidden="true">📁</span><span className="workspace-add-dir-name">{row.name}</span>
             {row.tag && <span className="workspace-add-dir-tag">{row.tag}</span>}
             <span className="workspace-add-row-actions">
-              <Button size="small" className="workspace-add-row-action workspace-add-row-more" aria-label={WORKSPACE_ADD_COPY.more} aria-expanded={open} onClick={event => { event.stopPropagation(); setMenu(open ? undefined : row.key); }}>⋯</Button>
+              <Button size="small" className="workspace-add-row-action workspace-add-row-more" data-tap="side" aria-label={WORKSPACE_ADD_COPY.more} aria-expanded={open} onClick={event => { event.stopPropagation(); setMenu(open ? undefined : row.key); }}>⋯</Button>
               <span className="workspace-add-row-menu">
                 {!link && <Button size="small" className="workspace-add-row-action" disabled={actionsDisabled || !canModify} title={!canModify ? verdictNote(row.verdict) : undefined} onClick={event => { event.stopPropagation(); startRename(row); }}>{WORKSPACE_ADD_COPY.rename}</Button>}
                 <Button size="small" className="workspace-add-row-action" disabled={actionsDisabled || !canCreate} title={!canCreate ? verdictNote(row.verdict) : undefined} onClick={event => { event.stopPropagation(); startCreate(row); }}>{WORKSPACE_ADD_COPY.create}</Button>

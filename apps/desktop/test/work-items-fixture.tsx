@@ -11,7 +11,7 @@ import { availableLanes, projectSettings } from '../src/renderer/lanes.ts';
 import type { Connection, Session as ContractSession } from '@polyforge/contract';
 import { useDispatchModels, useJobRunSettings, WorkExecution } from '../src/renderer/pages/work-execution.tsx';
 import { ToastHost } from '@polyforge/ui/kit/components';
-import { FeedbackContext } from '@polyforge/ui/kit/browser';
+import { FeedbackContext, installMobileShell } from '@polyforge/ui/kit/browser';
 import { call } from '@polyforge/ui/kit/browser';
 import { workstationTransport } from '../src/renderer/workstation-transport.ts';
 import { FixturePageState, useFixtureWorkspaces } from './fixture-workspaces.ts';
@@ -122,6 +122,7 @@ function Fixture() {
 }
 
 async function renderFixture() {
+  installMobileShell();
   const root = createRoot(document.getElementById('root')!);
   if (new URLSearchParams(location.search).has('pane')) {
     const transport = workstationTransport(() => new PageTransport(location.origin, 'browser'));

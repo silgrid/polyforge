@@ -55,12 +55,12 @@ export function DialogCard({ request: { dialog, attempted }, session, onAnswer }
         {dialog.method === 'editor' && <textarea aria-label={dialog.title} maxLength={100_000} value={text} onChange={event => setText(event.target.value)} />}
         <div className="session-actions">
           {dialog.method === 'confirm' ? <>
-            <button type="button" className="primary" aria-label="确认" onClick={() => void submit({ confirmed: true })}>允许本次</button>
-            <button type="button" onClick={() => void submit({ confirmed: false })}>拒绝</button>
+            <button type="button" className="primary" data-tap aria-label="确认" onClick={() => void submit({ confirmed: true })}>允许本次</button>
+            <button type="button" data-tap onClick={() => void submit({ confirmed: false })}>拒绝</button>
           </> : <>
-            {dialog.method === 'select' ? dialog.options.map((option, index) => <button key={index} type="button" onClick={() => void submit({ value: option })}>{option}</button>)
-              : <button type="button" className="primary" onClick={() => void submit({ value: text })}>提交答复</button>}
-            <button type="button" onClick={() => void submit({ cancelled: true })}>取消答复</button>
+            {dialog.method === 'select' ? dialog.options.map((option, index) => <button key={index} type="button" data-tap onClick={() => void submit({ value: option })}>{option}</button>)
+              : <button type="button" className="primary" data-tap onClick={() => void submit({ value: text })}>提交答复</button>}
+            <button type="button" data-tap onClick={() => void submit({ cancelled: true })}>取消答复</button>
           </>}
         </div>
         {expired && <p role="status">请求期限已过。</p>}

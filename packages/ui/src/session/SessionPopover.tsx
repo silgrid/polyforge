@@ -6,6 +6,7 @@ import './session-running-detail.css';
 export type SessionPopoverProps = {
   label: string;
   buttonClassName?: string;
+  buttonTap?: boolean;
   buttonContent: ReactNode;
   popoverClassName?: string;
   maxWidth?: number;
@@ -36,7 +37,7 @@ export function clipToPanes(box: HTMLElement) {
   box.style.clipPath = `inset(${cuts.join(' ')})`;
 }
 
-export function SessionPopover({ label, buttonClassName, buttonContent, popoverClassName = 'session-popover',
+export function SessionPopover({ label, buttonClassName, buttonTap, buttonContent, popoverClassName = 'session-popover',
   maxWidth = 420, maxHeight = 360, place: placeCustom, wide, above, under, children, slot, onGone }: SessionPopoverProps) {
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -113,7 +114,7 @@ export function SessionPopover({ label, buttonClassName, buttonContent, popoverC
     close();
     focusToggle();
   };
-  const trigger = <button ref={toggle} type="button" className={buttonClassName} aria-label={label}
+  const trigger = <button ref={toggle} type="button" className={buttonClassName} data-tap={buttonTap} aria-label={label}
     aria-expanded={open} aria-controls={popupId} popoverTarget={popupId}
     onKeyDown={event => { if (open) closeOnEscape(event); }}
     onClick={event => { event.preventDefault(); setOpen(!open); }}>

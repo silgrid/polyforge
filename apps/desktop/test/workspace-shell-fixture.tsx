@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { PageTransport } from '@polyforge/ui/kit/requests';
 import { useClientState } from '@polyforge/ui/kit/state';
 import { ConnectionBar } from '../src/renderer/ConnectionBar.tsx';
-import { handleBack } from '@polyforge/ui/kit/browser';
+import { handleBack, installMobileShell } from '@polyforge/ui/kit/browser';
 import { mergePreferences, terminalPreferences } from '@polyforge/ui/kit/state';
 import { SettingsView } from '../src/renderer/SettingsView.tsx';
 import { call } from '@polyforge/ui/kit/browser';
@@ -54,4 +54,5 @@ function Fixture() {
 
 // A phone app's back button or gesture, as installMobileShell hands it to handleBack (the specs call it).
 Object.assign(window, { shellFixtureBack: () => handleBack() });
+installMobileShell();
 createRoot(document.getElementById('root')!).render(<Fixture />);

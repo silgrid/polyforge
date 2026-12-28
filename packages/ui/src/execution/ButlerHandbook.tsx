@@ -44,7 +44,7 @@ export function ButlerHandbook({ cell, project }: { cell: string; project: strin
     : ['本机所有项目共用', value[part].modified && '已修改', value[part].factoryUpdated && '出厂有更新'].filter(Boolean).join(' · '));
   return <Under label="手册内容"><SettingBlock className="butler-handbook">
     <div className="pf-inline-segments" role="radiogroup" aria-label="手册">
-      {parts.map(item => <label key={item} data-checked={part === item || undefined}>
+      {parts.map(item => <label key={item} data-tap data-checked={part === item || undefined}>
         <input type="radio" name="handbook-part" checked={part === item} onChange={() => { setPart(item); setState({}); }} />
         <span>{labels[item]}</span></label>)}
     </div>

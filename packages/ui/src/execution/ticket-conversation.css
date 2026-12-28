@@ -35,7 +35,7 @@
 .run-conv-down > p { margin: 0 0 6px; }
 .run-conv-wait { display: flex; align-items: center; gap: 8px; color: var(--muted); }
 .run-conv-wait > i { flex: none; box-sizing: border-box; width: 16px; height: 16px; border: 2px solid color-mix(in srgb, var(--green) 25%, transparent);
-  border-top-color: var(--green); border-radius: 50%; corner-shape: round; animation: run-step-spin 1.1s linear infinite; }
+  border-top-color: var(--green); border-radius: 50%; corner-shape: round; animation: pf-spin 1.1s linear infinite; }
 .run-conv-bones { display: grid; gap: 10px; }
 .run-conv-bones > i { height: 12px; border-radius: var(--r8); background: var(--hover); }
 .run-conv-bones > i:nth-child(2) { width: 82%; }

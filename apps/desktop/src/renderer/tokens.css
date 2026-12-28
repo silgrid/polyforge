@@ -67,8 +67,7 @@
   --pf-ui-medium: 500;
   --pf-ui-bold: 500;
 }
-@media (max-width: 700px) and (pointer: coarse) { :root { --phone-tap: 44px; } }
-html[data-shell] { --phone-tap: 44px; }
+html[data-handheld] { --phone-tap: 44px; }
 [data-theme='dark'] {
   color-scheme: dark;
   --canvas: #1e1e20;

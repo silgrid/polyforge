@@ -728,12 +728,12 @@ function TextSnapshot({ snapshot, font, status, onCopy, onEmpty, onClose }: {
   return <section className="workspace-shell-snapshot" aria-label="选择文字">
     <div className="workspace-shell-snapshot-head">
       <span>快照 · 不随终端更新</span>
-      <button type="button" className="workspace-shell-key" {...keep} onPointerDown={event => {
+      <button type="button" className="workspace-shell-key" data-tap {...keep} onPointerDown={event => {
         keepFocus(event);
         touched.current = selected();
       }} onClick={copySelected}>复制所选</button>
-      <button type="button" className="workspace-shell-key" {...keep} onClick={() => onCopy(snapshot.all)}>复制全部</button>
-      <button type="button" className="workspace-shell-key" {...keep} onClick={onClose}>关闭</button>
+      <button type="button" className="workspace-shell-key" data-tap {...keep} onClick={() => onCopy(snapshot.all)}>复制全部</button>
+      <button type="button" className="workspace-shell-key" data-tap {...keep} onClick={onClose}>关闭</button>
     </div>
     {snapshot.rows > snapshotRows && <p className="workspace-shell-snapshot-note" role="note">
       只显示最后 {snapshotRows} 行（共 {snapshot.rows} 行），「复制全部」复制全部内容。</p>}
@@ -760,10 +760,10 @@ function KeyBar({ armed, disabled, typing, onKey, onModifier, onPaste, onKeyboar
   armed: Modifiers; disabled: boolean; typing: boolean; onKey: (key: string) => void;
   onModifier: (name: keyof Modifiers) => void; onPaste: () => void; onKeyboard: () => void;
 }) {
-  const key = ([label, name, value]: [string, string, string]) => <button key={value} type="button" className="workspace-shell-key"
+  const key = ([label, name, value]: [string, string, string]) => <button key={value} type="button" className="workspace-shell-key" data-tap
     aria-label={name === label ? undefined : name} disabled={disabled} onPointerDown={keepFocus} onMouseDown={keepFocus}
     onClick={() => onKey(value)}>{label}</button>;
-  const modifier = (name: keyof Modifiers, label: string) => <button type="button" className="workspace-shell-key" aria-pressed={armed[name]}
+  const modifier = (name: keyof Modifiers, label: string) => <button type="button" className="workspace-shell-key" data-tap aria-pressed={armed[name]}
     disabled={disabled} onPointerDown={keepFocus} onMouseDown={keepFocus} onClick={() => onModifier(name)}>{label}</button>;
   return <div className="workspace-shell-keybar" role="toolbar" aria-label="按键条">
     <div className="workspace-shell-keys">
@@ -771,10 +771,10 @@ function KeyBar({ armed, disabled, typing, onKey, onModifier, onPaste, onKeyboar
       {modifier('ctrl', 'Ctrl')}
       {modifier('alt', 'Alt')}
       {barMoves.map(key)}
-      <button type="button" className="workspace-shell-key" disabled={disabled} onPointerDown={keepFocus} onMouseDown={keepFocus}
+      <button type="button" className="workspace-shell-key" data-tap disabled={disabled} onPointerDown={keepFocus} onMouseDown={keepFocus}
         onClick={onPaste}>粘贴</button>
     </div>
-    <button type="button" className="workspace-shell-key workspace-shell-keyboard" aria-label={typing ? '收起键盘' : '打开键盘'}
+    <button type="button" className="workspace-shell-key workspace-shell-keyboard" data-tap aria-label={typing ? '收起键盘' : '打开键盘'}
       title={typing ? '收起键盘' : '打开键盘'} onPointerDown={keepFocus} onMouseDown={keepFocus} onClick={onKeyboard}>{keyboardIcon}</button>
   </div>;
 }
