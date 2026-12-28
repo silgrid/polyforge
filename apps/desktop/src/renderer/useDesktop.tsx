@@ -47,6 +47,7 @@ import { setAppThemeSource, toast, useDocumentTheme } from '@polyforge/ui/kit/co
 import { sendQueue } from '@polyforge/ui/session/model';
 const autoSignInKey = 'polyforge.signInAgain';
 
+export type HandedLetter = Pick<ComposerState, 'letter' | 'letterCount'>;
 type ShellDialog = 'connect' | 'choose' | 'workstation' | 'workspace-add' | 'preview';
 /** The keys of the sidebar's groups: a workspace, a deleted workspace by its name, an uninitialized directory. */
 const workspaceKey = (path: string) => `w:${path}`;
@@ -851,11 +852,11 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     if (place.deletedWorkspace) clientStore.update({ deletedWorkspacesFolded: false });
   }
 
-  /** `text`: goes after what the session's message box holds, which takes the focus. */
-  function openSession(row: Session, pane = layout.selected, text?: string) {
+  /** `text`: goes after what the session's message box holds, which takes the focus. `letter`: in place of the one it holds. */
+  function openSession(row: Session, pane = layout.selected, text = '', letter?: HandedLetter) {
     setCenterPage('conversation');
-    if (connection && text) {
-      updateSessionComposer(connection.key, row.id, current => ({ ...current, draft: draftWith(current.draft, text) }));
+    if (connection && (text || letter)) {
+      updateSessionComposer(connection.key, row.id, current => ({ ...current, ...letter, draft: draftWith(current.draft, text) }));
       focusNewSession.current = row.id;
     }
     revealInNavigation(row);
@@ -964,7 +965,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   /** The new session's Harness can change in the composer until the first message. `first`: what it starts with, else this
    * host's usual Harness. */
   function newSession(pane = layout.selected, cwd = contextCwd(pane), draft?: string, first?: { harness: Harness; requested: HarnessPicks },
-    opened?: (row: Session) => void) {
+    opened?: (row: Session) => void, letter?: HandedLetter) {
     if (!connection || harnessSetup.loading) return;
     setCenterPage('conversation');
     setDialog(undefined);
@@ -977,7 +978,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
       return;
     }
     void startSession(cwd, harness, (row, key) => {
-      if (draft) updateSessionComposer(key, row.id, current => ({ ...current, draft }));
+      if (draft || letter) updateSessionComposer(key, row.id, current => ({ ...current, ...letter, draft: draft ?? '' }));
       opened?.(row);
       if (cwd === root) setGeneralExpanded(true);
       else setExpandedGroup(groupKey(placed(row)));

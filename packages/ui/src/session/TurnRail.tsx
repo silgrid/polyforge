@@ -2,6 +2,7 @@ import { useContext, useImperativeHandle, useLayoutEffect, useMemo, useState } f
 import type { Ref, RefObject } from 'react';
 import type { Message } from '@polyforge/contract';
 import { sentAttachments } from '../kit/session-upload.ts';
+import { ownWords } from './quoted-message.ts';
 import { TicketWordsContext } from './TicketInput.tsx';
 import { readTicketInput } from './ticket-input.ts';
 import type { TicketMembers } from './ticket-input.ts';
@@ -27,7 +28,7 @@ export function TurnRail({ turns, seeking, targetPrefix, rail, thread, follow, t
   const labels = useMemo(() => turns.map(({ text, message }, index) => {
     // Who gave a ticket's input its whole text says: a turn not loaded has its number alone.
     const input = ticketInputs && message ? readTicketInput(message, words, members).at(-1)! : undefined;
-    const said = input ? `${input.who}：${sentAttachments(input.line).text}` : ticketInputs ? '' : sentAttachments(text).text;
+    const said = input ? `${input.who}：${sentAttachments(input.line).text}` : ticketInputs ? '' : sentAttachments(ownWords(text)).text;
     const preview = excerpt(said, 72);
     return `第 ${index + 1} 轮${preview ? `：${preview}` : ''}`;
   }), [turns, ticketInputs, words, members]);

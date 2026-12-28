@@ -3,6 +3,7 @@ import type { ComposerAttachment } from './SessionAttachments.tsx';
 import type { QueuedMessage, SendKind } from './send-queue.ts';
 import { addMention } from './session-mentions.ts';
 import type { SessionMention } from './session-mentions.ts';
+import { splitLetter } from './quoted-message.ts';
 import type { MemoryReference } from './composer-state.ts';
 
 /**
@@ -15,7 +16,7 @@ import type { MemoryReference } from './composer-state.ts';
 export type PendingPhase = 'sending' | 'sent' | 'unknown' | 'failed';
 
 /** What the composer held when it went, for 改后重发 and the queue's 编辑 and 撤销. */
-export type PendingDraft = { draft: string; attachments: ComposerAttachment[]; references: MemoryReference[]; mentions?: SessionMention[]; editing?: string };
+export type PendingDraft = { draft: string; letter?: string; attachments: ComposerAttachment[]; references: MemoryReference[]; mentions?: SessionMention[]; editing?: string };
 
 export type PendingSend = {
   requestId: string;
@@ -35,7 +36,7 @@ export type PendingSend = {
 /** As far as the queue keeps it. */
 export function draftOf(entry: Pick<QueuedMessage, 'text' | 'images' | 'editOf'>): PendingDraft {
   return {
-    draft: entry.text,
+    ...splitLetter(entry.text),
     attachments: entry.images.map((image, index) => ({ kind: 'image' as const, image, name: `图片 ${index + 1}`,
       size: Math.floor(image.data.length * 3 / 4) })),
     references: [],
@@ -125,15 +126,16 @@ export function takeBack(entries: readonly QueuedMessage[], requestId: string): 
 
 /**
  * A draft written since goes after the message. The memory reference comes back unless the composer holds one again
- * (one per session), and the staged edit unless its outcome is unknown (`unsure`): that edit may have moved the session
- * already.
+ * (one per session), a letter likewise, and the staged edit unless its outcome is unknown (`unsure`): that edit may
+ * have moved the session already.
  */
 export function restoreDraft<T extends PendingDraft>(
   current: T, restore: PendingDraft, unsure = false): T {
-  const { draft, attachments, references, mentions, editing } = restore;
+  const { draft, letter, attachments, references, mentions, editing } = restore;
   return {
     ...current,
     draft: current.draft.trim() ? `${draft.trimEnd()}\n\n${current.draft}` : draft,
+    ...(letter && !current.letter && { letter }),
     attachments: [...attachments, ...current.attachments],
     references: current.references.length ? current.references : references,
     ...(mentions?.length && { mentions: (current.mentions ?? []).reduce(addMention, mentions) }),

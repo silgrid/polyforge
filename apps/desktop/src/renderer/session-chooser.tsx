@@ -2,12 +2,13 @@
 // hands its messages over at once.
 import { useRef, useState, type ReactNode } from 'react';
 import { errorText, harnessLabel, type Session, type Workspace } from '@polyforge/contract';
-import { askForDraft, takingWords, type ChatAsk, type TakenRound } from '@polyforge/ui/messaging';
+import { askForDraft, letterLeft, takingWords, type ChatAsk, type TakenRound } from '@polyforge/ui/messaging';
 import { relativeTime, useNow } from '@polyforge/ui/kit/browser';
 import { Dialog, toast, useClosed } from '@polyforge/ui/kit/components';
 import { firstUsable } from '@polyforge/ui/models';
+import { readQuoted } from '@polyforge/ui/session/model';
 import { SessionPicker, SessionPickPopover } from '@polyforge/ui/session/pane';
-import { workspaceTags, type useDesktop } from './useDesktop.tsx';
+import { workspaceTags, type HandedLetter, type useDesktop } from './useDesktop.tsx';
 import { Icon } from './pages/ShellIcon.tsx';
 
 export type Desktop = ReturnType<typeof useDesktop>;
@@ -33,10 +34,10 @@ export function useChosenSession(state: Desktop, onClose: () => void) {
     if (state.viewport <= 1000) state.setPanel('closed', 'conversation');
   };
   return {
-    open(row: Session, words: string) { leave(); void state.openSession(row, layout.selected, words); },
-    create(path: string, words: string, opened?: (row: Session) => void) {
+    open(row: Session, words: string, letter?: HandedLetter) { leave(); void state.openSession(row, layout.selected, words, letter); },
+    create(path: string, words: string, opened?: (row: Session) => void, letter?: HandedLetter) {
       leave();
-      void state.newSession(layout.selected, path, words, defaultModel(state), opened);
+      void state.newSession(layout.selected, path, words, defaultModel(state), opened, letter);
     },
     canCreate: canStart(state),
   };
@@ -129,6 +130,7 @@ function ChatAsking({ state, ask: { anchor, asked, onMore, onStarted }, onClose 
 
 function RoundTaking({ state, anchor, taken, onClose }: { state: Desktop; anchor: HTMLElement; taken: TakenRound; onClose: () => void }) {
   const { profile } = taken.round;
+  const letter = { letter: takingWords(taken), letterCount: taken.letters.length };
   const chosen = useChosenSession(state, onClose);
   // Only a session of a workspace bound to that AIHub can answer over it; one of this host answers a letter from here.
   const { workspaces, props } = useChoices(state, onClose, row => profile === undefined || row.bindings.some(binding => binding.profile === profile));
@@ -136,6 +138,11 @@ function RoundTaking({ state, anchor, taken, onClose }: { state: Desktop; anchor
   const rows = state.pickable.map(state.placed).filter(row => !row.deletedWorkspace && (profile === undefined || paths.has(row.workspace ?? '')));
   return <SessionPickPopover {...props} anchor={anchor} title="用哪个会话处理？" count={taken.letters.length} rows={rows} disabled={!chosen.canCreate}
     empty={unreadWorkspaces(state) ?? (workspaces.length || profile === undefined ? '还没有会话，可以新建一个。' : `没有工作空间绑定 AIHub「${profile}」的项目，回不了这封信。`)}
-    onOpen={(row, wish) => { taken.onTaken(row.id); chosen.open(row, takingWords(taken, wish)); }}
-    onCreate={(path, wish) => chosen.create(path, takingWords(taken, wish), row => taken.onTaken(row.id))} />;
+    onOpen={(row, wish) => {
+      const before = state.composers?.sessions.get(row.id)?.letter;
+      if (before) letterLeft(row.id, readQuoted(before)!.signal!);
+      taken.onTaken(row.id);
+      chosen.open(row, wish.trim(), letter);
+    }}
+    onCreate={(path, wish) => chosen.create(path, wish.trim(), row => taken.onTaken(row.id), letter)} />;
 }

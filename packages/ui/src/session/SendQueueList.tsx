@@ -1,6 +1,7 @@
 import { forwardRef } from 'react';
 import { kindLabel, queueLine } from './pending-send.ts';
 import type { QueueContext } from './pending-send.ts';
+import { ownWords } from './quoted-message.ts';
 import type { QueuedMessage } from './send-queue.ts';
 
 type Props = {
@@ -24,10 +25,11 @@ export const SendQueueList = forwardRef<HTMLElement, Props>(function SendQueueLi
     {entries.length > 0 && <ol aria-label="待发送的消息">{entries.map((entry, index) => {
       const line = queueLine(entries, index, context);
       const going = entry.state === 'sending';
+      const text = ownWords(entry.text);
       const why = going ? '已开始发送，不能撤销' : undefined;
       return <li key={entry.requestId} data-state={entry.state} data-kind={entry.kind}>
         <span className="session-send-kind">{kindLabel(entry.kind)}</span>
-        <span className="session-send-text" title={entry.text}>{entry.text.split('\n')[0] || (entry.images.length ? '[图片]' : '')}</span>
+        <span className="session-send-text" title={text}>{text.split('\n')[0] || (entry.images.length ? '[图片]' : '')}</span>
         {line.text && <span className="session-send-state" role={line.alert ? 'alert' : 'status'}>{line.text}</span>}
         {entry.state !== 'delivered' && <span className="session-send-actions">
           {entry.state === 'unknown' && <button type="button" className="session-link" disabled={!canRefresh} onClick={onCheck}>刷新核对</button>}

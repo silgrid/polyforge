@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import type { AgentIndex, AgentRound } from '@polyforge/contract';
 
 export const roundKey = ({ id, profile = '' }: Pick<AgentRound, 'id' | 'profile'>) => `${profile}/${id}`;
@@ -18,29 +18,35 @@ function storeTaken(taken: Taken) {
   } catch { /* storage denied: this page only */ }
 }
 
-const replacing = new Set<(left: string, next: string) => void>();
+let marks = storedTaken();
+const listeners = new Set<() => void>();
+function keep(next: Taken) {
+  marks = next;
+  storeTaken(next);
+  for (const listener of listeners) listener();
+}
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
 /** What was given to session `left` is given to `next`. */
-export function sessionReplaced(left: string, next: string) { for (const replace of replacing) replace(left, next); }
+export function sessionReplaced(left: string, next: string) {
+  keep(Object.fromEntries(Object.entries(marks).map(([key, mark]) => [key, mark.session === left ? { ...mark, session: next } : mark])));
+}
+/** `session` is not to answer the letter `signal` after all. */
+export function letterLeft(session: string, signal: string) {
+  keep(Object.fromEntries(Object.entries(marks).filter(([, mark]) => mark.session !== session || mark.lastId !== signal)));
+}
 
 /**
  * `sessionName`: how a session is called that can still answer. One is over with a new letter, once the round waits no
  * more, or without its session.
  */
 export function useTakenRounds(sessionName: (id: string) => string | undefined) {
-  const [taken, setTaken] = useState(storedTaken);
-  const keep = (next: Taken) => { setTaken(next); storeTaken(next); };
-  useEffect(() => {
-    const replace = (left: string, next: string) => {
-      if (Object.values(taken).some(({ session }) => session === left)) {
-        keep(Object.fromEntries(Object.entries(taken).map(([key, mark]) => [key, mark.session === left ? { ...mark, session: next } : mark])));
-      }
-    };
-    replacing.add(replace);
-    return () => void replacing.delete(replace);
-  }, [taken]);
+  const taken = useSyncExternalStore(subscribe, () => marks);
   return {
     any: Object.keys(taken).length > 0,
-    take: ({ lastId, ...round }: Pick<AgentRound, 'id' | 'profile' | 'lastId'>, session: string) => keep({ ...taken, [roundKey(round)]: { lastId, session } }),
+    take: ({ lastId, ...round }: Pick<AgentRound, 'id' | 'profile' | 'lastId'>, session: string) => keep({ ...marks, [roundKey(round)]: { lastId, session } }),
     by(round: Pick<AgentRound, 'id' | 'profile' | 'lastId'> & { state?: AgentRound['state'] }): { session: string; name: string } | undefined {
       const mark = round.state === 'pending' ? taken[roundKey(round)] : undefined;
       const name = mark?.lastId === round.lastId ? sessionName(mark.session) : undefined;

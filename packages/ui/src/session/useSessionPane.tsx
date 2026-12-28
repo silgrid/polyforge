@@ -46,6 +46,7 @@ import { FeedbackContext } from '../kit/feedback/context.ts';
 import { reportPrompt } from './session-report.ts';
 import { composeMessage, messageLimit } from './composer-state.ts';
 import type { ComposerState } from './composer-state.ts';
+import { readQuoted, splitLetter } from './quoted-message.ts';
 import { messageKey, readingPositions } from './reading-position.ts';
 import { useThreadScroll } from './useThreadScroll.ts';
 import type { PanelProps } from './session-panel-props.ts';
@@ -54,7 +55,7 @@ const noCatalog: readonly never[] = [];
 const noTasks: readonly BackgroundTask[] = [];
 
 export function useSessionPane({ transport, session, connection, onSettled, onActivity, onToolEnd, composer, updateComposer, onFork, fork, onForgetFork,
-  sendKey = 'enter', showThinking = true, location, harnessChoice, onManageConnections, onNewSession, readOnly, record = false, landmark = 'region',
+  sendKey = 'enter', showThinking = true, location, harnessChoice, onManageConnections, onLetterLeft, onNewSession, readOnly, record = false, landmark = 'region',
   label = '当前会话', showLocation = true, onAnswer, placeholder, ticketInputs = false, goTo }: PanelProps) {
   const { id } = session;
   const { key } = connection;
@@ -103,7 +104,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const [loading, setLoading] = useState(true);
   const [paging, setPaging] = useState(false);
   const [ready, setReady] = useState(false);
-  const { draft, attachments, references, mentions, attaching, editing, pending } = composer;
+  const { draft, letter, letterCount, attachments, references, mentions, attaching, editing, pending } = composer;
   // The conversation's history and the session's controls hold still until the host answers.
   const sending = pending?.phase === 'sending';
   // Read by the stream's handlers, whose effect does not restart for the composer.
@@ -242,7 +243,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const forkAllowed = session.harness !== 'unknown' && harnessFacts[session.harness].features.fork;
   const canFork = canOperate && forkAllowed && !workflow;
   const canDeliver = canCompose && status.running;
-  const hasDraft = Boolean(draft.trim() || attachments.length || references.length || mentions?.length);
+  const hasDraft = Boolean(letter || draft.trim() || attachments.length || references.length || mentions?.length);
   // /compact goes as the message it is: the host compacts a Pi session on it (adapters/pi.ts) and Claude Code reads it
   // itself.
   const ownCommands = paletteCommands([], { canCreate: Boolean(onNewSession) });
@@ -257,8 +258,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   }
   async function submitAnswer(give: NonNullable<typeof onAnswer>) {
     if (answering || !draft.trim()) return;
-    if (attaching || attachments.length || references.length || mentions?.length) {
-      setError(mentions?.length ? '正式答复只收文字：请先移除附件、记忆引用和要联系的会话。' : '正式答复只收文字：请先移除附件和记忆引用。');
+    if (attaching || letter || attachments.length || references.length || mentions?.length) {
+      setError(`正式答复只收文字：请先移除${letter ? '来信、' : ''}附件${mentions?.length ? '、记忆引用和要联系的会话' : '和记忆引用'}。`);
       return;
     }
     setAnswering(true);
@@ -277,7 +278,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   async function submit(delivery?: DeliveryMode, command?: string) {
     if (onAnswer && command === undefined) return submitAnswer(onAnswer);
     const body = command ?? draft;
-    const attached = attachments.length > 0 || references.length > 0 || Boolean(mentions?.length);
+    const attached = Boolean(letter) || attachments.length > 0 || references.length > 0 || Boolean(mentions?.length);
     const own = builtinDraft(body, ownCommands);
     if (own && own.name !== 'compact' && !attached) { runCommand(own.name); return; }
     if (own?.name === 'compact') {
@@ -287,7 +288,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       }
       // An attachment would become the compaction's instructions, or turn it into a prompt (a picture): it stays here.
       if (attached) {
-        setError(`压缩上下文不能带${mentions?.length ? '附件、记忆引用或要联系的会话' : '附件或记忆引用'}：请先移除它们，或改成普通消息发送。`);
+        setError(`压缩上下文不能带${letter ? '来信、' : ''}${mentions?.length ? '附件、记忆引用或要联系的会话' : '附件或记忆引用'}：请先移除它们，或改成普通消息发送。`);
         return;
       }
       // A session whose runtime refuses /compact (a butler session) would stop on it.
@@ -298,8 +299,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       }
     }
     if (!(delivery ? canDeliver : canSend && !noModels && !switching) || (command === undefined && !hasDraft) || !api.current || sessionOptions.savingRef.current) return;
-    const sent = { draft, attachments, references, mentions, editing: delivery ? undefined : editing };
-    const text = composeMessage(body, attachments, references, mentions);
+    const sent = { draft, letter, attachments, references, mentions, editing: delivery ? undefined : editing };
+    const text = composeMessage((letter ?? '') + body, attachments, references, mentions);
     if (text.length > messageLimit) {
       setError('消息超过 100,000 字符，请缩短草稿或移除记忆引用。');
       return;
@@ -307,10 +308,11 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     const images: ImageAttachment[] = attachments.flatMap(item => item.kind === 'image' ? [item.image] : []);
     const requestId = randomUuid();
     const restore: PendingDraft = { draft: sent.draft, attachments: sent.attachments, references: sent.references,
-      ...(sent.mentions && { mentions: sent.mentions }), ...(sent.editing !== undefined && { editing: sent.editing }) };
+      ...(sent.letter && { letter: sent.letter }), ...(sent.mentions && { mentions: sent.mentions }), ...(sent.editing !== undefined && { editing: sent.editing }) };
     updateComposer(current => ({
       ...current,
       draft: current.draft === sent.draft ? '' : current.draft,
+      ...(current.letter === sent.letter && { letter: undefined, letterCount: undefined }),
       attachments: current.attachments === sent.attachments ? [] : current.attachments,
       references: current.references === sent.references ? [] : current.references,
       mentions: current.mentions === sent.mentions ? undefined : current.mentions,
@@ -327,6 +329,13 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     const direct = message.kind === 'prompt' && !offline && canSubmit && (free || again);
     outbox.add({ ...message, session: id, state: 'held' }, again, restore, direct);
     void api.current?.flush();
+  }
+
+  /** `next`: the letter in its place. */
+  function letterOut(left?: string, next?: string) {
+    const signalOf = (text?: string) => text && readQuoted(text)!.signal;
+    const signal = signalOf(left);
+    if (signal && signal !== signalOf(next)) onLetterLeft?.(signal);
   }
 
   /** Undefined when it can. */
@@ -368,6 +377,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
 
   function restore() {
     if (!pending) return;
+    if (letter) letterOut(pending.restore.letter, letter);
     clearPending(pending, current => restoreDraft(current, pending.restore, pending.phase === 'unknown'));
     setError('');
     input.current?.focus({ preventScroll: true });
@@ -383,6 +393,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     const draft = outbox.draft(entry.requestId) ?? draftOf(entry);
     outbox.remove(id, entry.requestId);
     if (recall) {
+      if (letter) letterOut(draft.letter, letter);
       updateComposer(current => restoreDraft(current, draft, entry.state === 'unknown' || Boolean(entry.went)));
       input.current?.focus({ preventScroll: true });
     }
@@ -400,7 +411,9 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   function editFrom(message: Message) {
     if (!message.entryId) return;
     const entryId = message.entryId;
-    updateComposer(current => ({ ...current, draft: message.text, editing: entryId }));
+    const words = splitLetter(message.text);
+    letterOut(letter, words.letter);
+    updateComposer(current => ({ ...current, letter: undefined, letterCount: undefined, ...words, editing: entryId }));
     setError('');
     input.current?.focus({ preventScroll: true });
   }
@@ -626,6 +639,11 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     updateComposer(current => ({ ...current, references: current.references.filter(item => item.id !== reference) }));
     input.current?.focus({ preventScroll: true });
   }
+  function removeLetter() {
+    letterOut(letter);
+    updateComposer(current => ({ ...current, letter: undefined, letterCount: undefined }));
+    input.current?.focus({ preventScroll: true });
+  }
   function removeMention(address: string) {
     updateComposer(current => ({ ...current, mentions: current.mentions?.filter(item => item.address !== address) }));
     input.current?.focus({ preventScroll: true });
@@ -637,11 +655,11 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     relayRefusal, relay, historyPull, historyPullUp, historyConnecting, retryHistory, streaming, speaking,
     messages, catalogModels, editable, forkable, fork, messageActions, canRetry, retry, restore, harness, working, turns, detailCard,
     shownDetail, messageLocks, composer, updateComposer, onForgetFork, harnessChoice, onManageConnections,
-    readOnly, showLocation, unavailable, attachments, references, mentions, attaching, editing, sending, stopPending, stopOverdue,
+    readOnly, showLocation, unavailable, letter, letterCount, attachments, references, mentions, attaching, editing, sending, stopPending, stopOverdue,
     dialogs, tasks, error, usage, input, summaryId, summaryToggle, summaryOpen, setSummaryOpen, feedback, sessionOptions,
     noModels, permissions, queuedMessages, queuePanel, offline, canOperate, canFork, submit, dropQueued, retryQueued, cancelEdit,
     addAttachments, stop, canRefresh, refreshHistory, answer, state, needsConfirmation, summaryRefusal, summarize, forkPhase, showStop,
     stopping, stopDisabled, resume, resuming, resumeFailed, retrying, elsewhere, place, unstarted, switching, composerOpen, composerForm, menus,
     draft, hasDraft, canSend, canDeliver, answering, onAnswer, sendKey, placeholder, inputRef,
-    removeReference, removeMention, showThinking, landmark, record };
+    removeReference, removeMention, removeLetter, showThinking, landmark, record };
 }

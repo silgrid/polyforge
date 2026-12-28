@@ -36,7 +36,7 @@ import { OpenWebTabContext, PreviewOriginContext } from '@polyforge/ui/kit/brows
 import { hostBackground, UnsentDraftContext, unsentKinds } from '@polyforge/ui/kit/browser';
 import type { UnsentKind } from '@polyforge/ui/kit/browser';
 import { WorkRefs } from '@polyforge/ui/kit/components';
-import { TeamMessages } from '@polyforge/ui/messaging';
+import { letterLeft, TeamMessages } from '@polyforge/ui/messaging';
 import { WorkspaceShell } from '@polyforge/ui/files/shell';
 import { lazyView, loadCopy, LoadDialog, LoadState } from './lazy-view.tsx';
 import { Button, ConfirmActionDialog, Dialog, ErrorDetail, Field, toast } from '@polyforge/ui/kit/components';
@@ -124,7 +124,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
       const current = composerRef.current;
       if (!current) return false;
       for (const composer of current.sessions.values()) {
-        if (composer.draft.trim() || composer.attachments.length || composer.references.length || composer.mentions?.length) return true;
+        if (composer.draft.trim() || composer.attachments.length || composer.references.length || composer.mentions?.length || composer.letter) return true;
         // A message that did not go, or may not have, is on this page alone.
         if (composer.pending?.phase === 'failed' || composer.pending?.phase === 'unknown') return true;
       }
@@ -183,6 +183,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     onSettled: () => void refresh(connection.key), onActivity: () => void readList(connection.key),
     composer: composers?.sessions.get(row.id) ?? emptyComposer,
     updateComposer: (update: (current: ComposerState) => ComposerState) => updateSessionComposer(connection.key, row.id, update),
+    onLetterLeft: (signal: string) => letterLeft(row.id, signal),
   });
   const ticketChat = useTicketChat(state);
   const roundTaking = useRoundTaking(state);
@@ -224,14 +225,14 @@ export function App({ transport }: { transport: BrowserTransport }) {
       const from = ticketSessions.current.get(ticket);
       ticketSessions.current.set(ticket, to);
       if (!from || from === to) return;
-      const typed = ({ draft, attachments, references, mentions }: ComposerState) =>
-        Boolean(draft || attachments.length || references.length || mentions?.length);
+      const typed = ({ draft, letter, attachments, references, mentions }: ComposerState) =>
+        Boolean(draft || letter || attachments.length || references.length || mentions?.length);
       const { sessions } = composerRef.current ?? {};
       const left = sessions?.get(from), there = sessions?.get(to);
       if (!left || !typed(left) || (there && typed(there))) return;
-      const { draft, attachments, references, mentions } = left;
-      updateSessionComposer(connection.key, to, current => ({ ...current, draft, attachments, references, mentions }));
-      updateSessionComposer(connection.key, from, current => ({ ...current, draft: '', attachments: [], references: [], mentions: undefined }));
+      const { draft, letter, letterCount, attachments, references, mentions } = left;
+      updateSessionComposer(connection.key, to, current => ({ ...current, draft, letter, letterCount, attachments, references, mentions }));
+      updateSessionComposer(connection.key, from, current => ({ ...current, draft: '', letter: undefined, letterCount: undefined, attachments: [], references: [], mentions: undefined }));
     },
     renderSession: (session, slots) => <SessionPanel {...slots} transport={transport} connection={connection}
       sessionId={session.id} session={session} record={session.archived}
