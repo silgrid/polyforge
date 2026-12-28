@@ -212,7 +212,7 @@ function DeregisterWorkspace({ workspace, deregister, onClose, onRemoved }: {
     <Button kind="primary" type="submit" disabled={action.pending}>{action.pending ? '正在注销…' : '注销'}</Button>
   </>}>
     <p>注销工作空间 <strong>{workspace.name}</strong>（<code>{workspace.path}</code>）？</p>
-    <p>移除登记和项目映射；目录和文件都保留，会话变为只读历史。会话里的定时任务会停掉。</p>
+    <p>移除登记和项目映射；目录和文件都保留，会话变为只读。定时任务和等额度的步骤会停。</p>
     {action.error && <p className="pf-settings-error" role="alert" style={{ whiteSpace: 'pre-line' }}>{action.error}</p>}
   </Dialog>;
 }

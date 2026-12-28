@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { Page, TestInfo } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 import { outage } from './page-requests.ts';
-import { aihubRows, goToSettings, settingsPage, settingsTab, settingsTabs } from './settings-nav.ts';
+import { aihubRows, goToSettings, projectEntry, settingsPage, settingsTab, settingsTabs } from './settings-nav.ts';
 import { scopeChoices } from './scope-picker.ts';
 
 // The fixture answers GET /api/settings, and the built-in AIHub's state in the workspace index and the projects read,
@@ -240,6 +240,16 @@ test('a team AIHub\'s 高级: 配置文件 a row, and 移除 behind a confirm th
   await expect(confirm.getByRole('alert')).not.toHaveText('');
   await confirm.getByRole('button', { name: '取消', exact: true }).click();
   await expect(confirm).toHaveCount(0);
+});
+
+test('项目设置断网时打开，恢复后自己接着读', async ({ page }) => {
+  await open(page, { settings: { cells: [{ ...publicCell, id: 'default', name: 'default' }], canAddCells: true, canWriteCells: true } });
+  const link = await outage(page, url => /^\/api\/projects\/.*\/settings$/.test(url.pathname));
+  await link.during(async () => { await (await projectEntry(page, 'polyforge')).click(); await settingsTab(page, '工作流').click(); });
+  await expect(settingsPage(page).getByRole('button', { name: '重试' })).toHaveCount(0);
+  await expect(settingsPage(page).getByRole('alert')).toHaveCount(0);
+  link.restore();
+  await expect(settingsPage(page).getByRole('combobox', { name: '默认工作流', exact: true })).toBeVisible({ timeout: 20_000 });
 });
 
 test('AIHub 主机列表断网时打开，恢复后自己接着读', async ({ page }) => {

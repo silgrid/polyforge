@@ -85,9 +85,9 @@ export function WorkflowPage({ workspaces, blocked, ensureSession, renderSession
     client.read(selectedName).then(read => {
       if (active) setDetail({ loading: false, read });
     }, error => {
-      if (active) setDetail({ loading: false, error: errorText(error) });
+      if (active) connectionLost(error) ? lost() : setDetail({ loading: false, error: errorText(error) });
     }); return () => { active = false; };
-  }, [client, selectedName, reloadTick, readTick]);
+  }, [client, selectedName, reloadTick, readTick, lost]);
   function openEditor(copyId: string, title?: string) {
     setPageError(''); setEditor({ copyId, ...(title ? { title } : {}), harness: 'pi' });
   }

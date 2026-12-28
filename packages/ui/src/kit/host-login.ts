@@ -392,8 +392,13 @@ export async function sceneRequest({ face, method, path, body, signal }: CallReq
   if (body !== undefined) headers.set('content-type', 'application/json');
   if (method !== 'GET') headers.set('idempotency-key', randomUuid());
   const response = await authenticated(path, { method, signal, headers, body: JSON.stringify(body),
-    credentials: 'same-origin', redirect: 'error', cache: 'no-store' });
-  const value: unknown = await response.json();
-  if (!response.ok) throw new HttpError(nonempty(record(value).error) ?? hostText.failed(response.status), response.status, record(value));
+    credentials: 'same-origin', redirect: 'error', cache: 'no-store' })
+    .catch((cause: unknown) => { throw method !== 'GET' || signal?.aborted ? cause : unanswered(cause); });
+  const { status } = response;
+  const value: unknown = await response.json().catch((cause: unknown) => { if (response.ok) throw cause; });
+  const said = nonempty(record(value).error);
+  // As hostJsonFrom: a proxy that could not reach the host service.
+  if (method === 'GET' && !said && (status === 502 || status === 503 || status === 504)) throw unanswered(undefined, hostUnavailableText(status));
+  if (!response.ok) throw new HttpError(said ?? hostText.failed(status), status, record(value));
   return value;
 }
