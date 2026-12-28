@@ -107,7 +107,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
   const workspaces = createWorkspaces({ pf, root: workspace, state, installRoot: config.native?.installRoot,
     builtin: aihub.defaultHub, activity: {
     busy: path => services.sessions.busyHolds(path),
-    sessions: path => [...store.sessions.values()].filter(session => inside(session.cwd, path)).length,
+    sessions: path => [...store.sessions.values()].filter(session => inside(session.cwd, path) && !store.blank(session)).length,
     stop: path => services.sessions.stopInside(path),
   } });
   function draftRoot(cwd: string): string | undefined {

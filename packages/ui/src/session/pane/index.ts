@@ -4,7 +4,7 @@ export * from '../SessionRows.tsx';
 export * from '../SessionSender.tsx';
 export * from '../SessionTools.tsx';
 export * from '../SessionView.tsx';
-export { appendedDraft, emptyComposer, toggleReference, type ComposerState } from '../composer-state.ts';
+export { appendedDraft, emptyComposer, toggleReference, unsentContent, type ComposerState } from '../composer-state.ts';
 export { forkUnknownText, type ForkAttempt, type GoTo, type ToolEnd } from '../session-panel-props.ts';
 export { unsentSteering } from '../SessionRunningDetail.tsx';
 export { SessionPickPopover } from '../SessionPickPopover.tsx';

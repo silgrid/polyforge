@@ -213,15 +213,16 @@ test('sidebar plus opens a tab directly in the selected pane and preserves navig
   } finally { releaseFirst(); }
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-1');
   await expect(composer(page)).toBeFocused();
-  await expect(projectRows.getByRole('button', { name: '新会话 Pi', exact: true })).toHaveAttribute('aria-current', 'true');
+  await expect(projectRows.getByRole('button', { name: 'Pi 历史 Pi', exact: true })).toBeVisible();
+  await expect(projectRows.getByRole('button', { name: '新会话 Pi', exact: true })).toHaveCount(0);
   await expect(page.locator('.conversation-pane').first()).toHaveAttribute('data-session', 'seed-pi');
 
   await generalAdd.click();
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-2');
   await expect(composer(page)).toBeFocused();
   await expect(dialog).toHaveCount(0);
-  await expect(generalRows.getByRole('button', { name: '新对话 Pi', exact: true })).toHaveAttribute('aria-current', 'true');
-  await expect(selected(page).getByRole('tab', { name: '新会话', exact: true })).toBeVisible();
+  await expect(generalRows).toHaveText('暂无对话');
+  await expect(selected(page).getByRole('tab', { name: '新会话', exact: true }).first()).toBeVisible();
   expect(requests).toEqual([
     { type: 'ensure_session', cwd: '/fixture/work', harness: 'pi' },
     { type: 'ensure_session', cwd: '/fixture', harness: 'pi' },
@@ -800,7 +801,7 @@ test('a new tab takes its workspace from the context and starts general outside 
   await rail(page).getByRole('button', { name: '临时目录会话 Pi', exact: true }).click();
   await plus().click();
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-2');
-  await expect(rail(page).locator('.shell-general-rows').getByRole('button', { name: '新对话 Pi', exact: true })).toHaveAttribute('aria-current', 'true');
+  await expect(rail(page).locator('.shell-general-rows')).toHaveText('暂无对话');
   await plus().click();
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-3');
   await rail(page).getByRole('button', { name: '在 alpha 新建会话', exact: true }).click();
@@ -826,7 +827,9 @@ test('a session made before the workspaces are read keeps its group open once th
   read.resolve();
   await expect(rail(page).getByRole('button', { name: '在 alpha 新建会话', exact: true })).toBeVisible();
   await expect(project(page, '/fixture/work')).toHaveAttribute('aria-expanded', 'true');
-  await expect(rail(page).getByRole('button', { name: '新会话 Pi', exact: true })).toHaveAttribute('aria-current', 'true');
+  await composer(page).fill('第一句话');
+  await selected(page).getByRole('button', { name: '发送', exact: true }).click();
+  await expect(rail(page).getByRole('button', { name: '第一句话 Pi', exact: true })).toHaveAttribute('aria-current', 'true');
 });
 
 test('before its first message a new tab switches Harness in the composer, deletes the left session, and the first message uses it', async ({ page, request }) => {
@@ -861,8 +864,7 @@ test('before its first message a new tab switches Harness in the composer, delet
   await expect(chip).toHaveText('Claude Code');
   await expect(composer(page)).toHaveValue('先写好的草稿');
   await expect(composer(page)).toHaveAttribute('placeholder', '消息…输入 / 使用命令，输入 @ 查找会话或文件');
-  await expect(rail(page).getByRole('button', { name: '新会话 Pi', exact: true })).toHaveCount(0);
-  await expect(rail(page).getByRole('button', { name: / Claude Code$/ }).and(page.locator('[aria-current="true"]'))).toHaveCount(1);
+  await expect(rail(page).getByRole('button', { name: /^新会话 / })).toHaveCount(0);
   const deletes = async () => (await trace(page)).filter(row => row.method === 'DELETE').map(row => row.pathname);
   await expect.poll(deletes).toEqual(['/api/sessions/fixture-1']);
 
@@ -885,7 +887,7 @@ test('before its first message a new tab switches Harness in the composer, delet
   await expect(composer(page)).toHaveValue('先写好的草稿');
   await expect.poll(deletes).toEqual(['/api/sessions/fixture-1', '/api/sessions/fixture-2', '/api/sessions/fixture-3',
     '/api/sessions/fixture-4', '/api/sessions/fixture-5']);
-  await expect(rail(page).getByRole('button', { name: '新会话 Claude Code', exact: true })).toHaveCount(1);
+  await expect(rail(page).getByRole('button', { name: /^新会话 / })).toHaveCount(0);
   await expect(page.locator('.desktop-toast')).toHaveCount(0);
   expect(requests).toEqual([
     { type: 'ensure_session', cwd: '/fixture/work', harness: 'pi' },
@@ -1000,7 +1002,7 @@ test('a real Antigravity App session switches back, picks a strength model and p
   await expect(selected(page).getByRole('button', { name: '新会话', exact: true })).toHaveCount(0);
 });
 
-test('a refused delete of the left session keeps the new one, leaves the old one listed and only says so in a toast', async ({ page, request }) => {
+test('a refused delete of the left session keeps the new one, keeps the old one out of the list and only says so in a toast', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: { deleteRefusals: 2,
     workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [] }] } } })).ok()).toBe(true);
   await signIn(page);
@@ -1020,7 +1022,8 @@ test('a refused delete of the left session keeps the new one, leaves the old one
   await page.getByRole('option', { name: 'pi', exact: true }).click();
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-3');
   await expect(page.locator('.desktop-toast')).toHaveText('空会话删除失败：会话正在运行，不能删除。');
-  await expect(rail(page).getByRole('button', { name: '新会话 Claude Code', exact: true })).toBeVisible();
+  await page.waitForResponse(response => new URL(response.url()).pathname === '/api/sessions');
+  await expect(rail(page).getByRole('button', { name: /^新会话 / })).toHaveCount(0);
   await expect(composer(page)).toHaveValue('草稿');
   await selected(page).getByRole('button', { name: '发送', exact: true }).click();
   await expect(selected(page).locator('[data-streaming]')).toBeVisible();

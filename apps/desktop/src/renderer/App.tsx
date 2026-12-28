@@ -22,7 +22,7 @@ import './lazy-styles.ts?of=@polyforge/ui/memory';
 import './lazy-styles.ts?of=@polyforge/ui/workitem';
 import './lazy-styles.ts?of=@polyforge/ui/workflow/page';
 import './lazy-styles.ts?of=@polyforge/ui/host/debug';
-import { appendedDraft, emptyComposer, SessionPanel, SessionSender, SessionView, toggleReference, unsentSteering, type ComposerState } from '@polyforge/ui/session/pane';
+import { appendedDraft, emptyComposer, SessionPanel, SessionSender, SessionView, toggleReference, unsentContent, unsentSteering, type ComposerState } from '@polyforge/ui/session/pane';
 import { SidebarResize } from '@polyforge/ui/kit/components';
 import { rightSidebarMin } from './sidebar-width.ts';
 import { OpenInFilesContext } from '@polyforge/ui/kit/browser';
@@ -112,15 +112,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   }, []);
   useEffect(() => {
     const offFiles = registerRefreshParticipant({ id: '文件栏', dirty: () => fileEdits.anyDirty() });
-    const offComposer = registerRefreshParticipant({ id: '普通会话输入', dirty: () => {
-      const current = composerRef.current;
-      if (!current) return false;
-      for (const composer of current.sessions.values()) {
-        if (composer.draft.trim() || composer.attachments.length || composer.references.length || composer.mentions?.length || composer.letter) return true;
-        if (composer.pending?.phase === 'failed' || composer.pending?.phase === 'unknown') return true;
-      }
-      return false;
-    } });
+    const offComposer = registerRefreshParticipant({ id: '普通会话输入', dirty: () => [...composerRef.current?.sessions.values() ?? []].some(unsentContent) });
     const offSteering = registerRefreshParticipant({ id: '插话', dirty: () => {
       const { live, sessions } = hostBackground();
       const running = (session: string, taskId: string) => !live || Boolean(sessions.get(session)?.some(task => task.taskId === taskId));
@@ -150,7 +142,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     referenceTarget, openWorkItem, sessionRefs, openTask, canCreate, pickable, updateSessionComposer, open,
     openHostDialog, signIn, addedWorkspace, openSettings, closeMobileNav, setPanel, setTheme, togglePanel, closePanel,
     previewOrigin, webTabs, openWebTab, resizeSidebar, openSession, configure, closeConnect, refresh, readList, eraseSession,
-    recordFork, forkFrom, continueSession, newSession, switchHarness, all } = state;
+    recordFork, forkFrom, continueSession, newSession, switchHarness, all, dispatchFromPanes, closing, closeBlank } = state;
   const [updateMark, setUpdateMark] = useState<string>();
   const outbox = sendQueue();
   const queuedBehind = useSyncExternalStore(outbox.subscribe, () => panes.flatMap(pane => pane.tabs.flatMap(tab => {
@@ -265,7 +257,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
         <div ref={conversations} className="shell-conversations" data-page-open={!onConversationPage} inert={!onConversationPage}>
           <PreviewOriginContext.Provider value={previewOrigin}>
           <OpenWebTabContext.Provider value={webTabs ? openWebTab : undefined}><WorkRefs.Provider value={sessionRefs}>
-          <SessionPanes layout={layout} dispatch={dispatchPanes} connected={Boolean(connection)} view={phone ? 'phone' : narrow ? 'single' : 'split'}
+          <SessionPanes layout={layout} dispatch={dispatchFromPanes} connected={Boolean(connection)} view={phone ? 'phone' : narrow ? 'single' : 'split'}
             minPaneWidth={Number(preferences.paneMinWidth)} icon={Icon} activity={activity}
             onOpen={openSession} onAdd={panes.length > 1 ? pane => open('choose', pane) : canCreate ? newSession : undefined}
             renderContent={(pane, row) => connection && row ? <SessionView key={`${connection.key}:${row.id}`} {...paneProps(connection, row)}
@@ -477,6 +469,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
           ? `：${archiving.subject.stops.join('、')}` : '它还在跑的东西，定时任务也会停'}。</p>
         {archiving.subject.timers && <p>取消归档后再发一句话，循环的定时任务会接着跑。</p>}
       </>} />}
+    <ConfirmActionDialog action={closing} title="关掉这个会话？" confirmLabel="关掉" onConfirm={closeBlank}
+      body={<p>还没发出或保存的内容会丢掉。</p>} />
     <HostMemoryNotice onHostNotice={onHostNotice} />
   </div></FeedbackProvider></UnsentDraftContext.Provider></PageStateContext.Provider>;
 }

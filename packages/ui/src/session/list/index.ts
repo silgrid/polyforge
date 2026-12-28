@@ -109,7 +109,7 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     if (!connection) return;
     const key = connection.key;
     const title = await call(transport, 'renameSession', { key, id: row.id, name });
-    if (currentConnectionKey.current === key) patchSession(key, row.id, { title });
+    if (currentConnectionKey.current === key) patchSession(key, row.id, { title, blank: undefined });
   }
 
   async function setArchived(row: Session, archived: boolean) {

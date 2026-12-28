@@ -1173,9 +1173,10 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
             row.lastMessageAt = Date.now();
           }
           return json(response, {
-            sessions: [...rows.values()].filter(row => !row.kind && (row.context.length || row.harness === 'claude' || row.harness === 'antigravity'))
+            sessions: [...rows.values()].filter(row => !row.kind)
               .map(({ id, cwd, name, context, harness, modified, lastMessageAt, messages, seenAt, archived }) => ({ id, cwd, harness,
                 name: name ?? context[0]?.content[0].text ?? '新会话', archived, lastMessageAt, seenAt,
+                ...(name === undefined && !context.length && { blank: true }),
                 ...(messages !== null && { messageCount: messages ?? context.filter(row => row.role === 'user' || row.role === 'assistant').length }),
                 workspace: matchSpace(cwd) ?? null, general: cwd === workspaceRoot, ...(modified ? { modified } : {}),
                 ...(deletedAt(cwd) ? { deletedWorkspace: deletedAt(cwd) } : {}) })),

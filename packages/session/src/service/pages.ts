@@ -62,7 +62,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
         id: session.id, cwd: session.cwd, harness: session.harness, createdAt: session.createdAt, modified: store.modified(session),
         name: session.title ?? session.firstMessage ?? '新会话', archived: session.archived === true,
         ...(isPublic(session) && { public: true }), lastMessageAt, messageCount: store.messageCount(session), seenAt: session.seenAt ?? seenSince.get(session.id), interrupted: status?.interrupted ?? session.inFlight,
-        workspace, general: session.cwd === root,
+        workspace, general: session.cwd === root, ...(store.blank(session) && { blank: true }),
         ...(deleted && { deletedWorkspace: deleted }),
       };
     });
@@ -295,7 +295,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
           if (!facts.features.fork) throw refused(400, `${facts.displayName} does not support message edit.`, { accepted: false });
           if (!validId(input.editOf) || input.streamingBehavior !== undefined) throw refused(400, 'Invalid message to edit from.', { accepted: false });
           const rowId = input.editOf;
-          await host.edit(message, images, rowId, () => rewindSession(store, session, rowId), verify, sendId);
+          await host.edit(message, images, rowId, () => rewindSession(store, session, rowId, message), verify, sendId);
         } else if (input.streamingBehavior === undefined) {
           const result = await admit({ id: session.id, text: message, images, ...(sendId ? { sendId } : {}), source: 'user' });
           if (result.outcome === 'deferred') throw admissionDeferredFailure(result);

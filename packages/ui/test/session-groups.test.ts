@@ -37,6 +37,14 @@ test('an archived session is listed under 已归档 only', () => {
   assert.equal(groups.archivedCount, 1);
 });
 
+test('a session nothing was said in is in no group, picker or count, open in a tab or not', () => {
+  const groups = group([row('kept'), row('blank', { blank: true }), row('blank-open', { blank: true }), row('blank-archived', { blank: true, archived: true })],
+    { rules: ['blank'], inUse: ['blank-open'] });
+  assert.deepEqual(ids(groups.workspaceGroups[0].rows), ['kept']);
+  assert.deepEqual(ids(groups.pickable), ['kept']);
+  assert.deepEqual([groups.shownCount, groups.filteredCount, groups.archivedCount, groups.archivedGroups], [1, 0, 0, []]);
+});
+
 test('a disabled workspace and its sessions are not listed, archived ones and pickers included', () => {
   const groups = group([row('off', { workspace: '/w/off' }), row('off-archived', { workspace: '/w/off', archived: true })]);
   assert.deepEqual(groups.workspaceGroups.map(item => item.path), ['/w/a']);
