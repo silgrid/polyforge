@@ -1,13 +1,10 @@
 // carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/session/SessionPanes.tsx, packages/ui/src/session/SessionRows.tsx, packages/ui/src/session/session-activity.ts, packages/ui/src/session/session-panes.css, apps/desktop/src/renderer/app-shell.css
-// A session tab's status mark on a phone at 390: the sidebar row's mark
-// (session-activity.spec.ts checks both against a real host) before the title in the phone's tab bar — a spinner while
-// the session runs, amber while it waits for an answer, a green dot once it ended while another tab was shown, gone
-// when its tab is opened again. The mark stays inside the bar and the tab keeps its 140 px.
+// The tab's mark is the sidebar row's (session-activity.spec.ts checks both against a real host): it stays inside the
+// bar and the tab keeps its 140 px.
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page, TestInfo } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 
-/** A directory for the marks' screenshots (review only). */
 const shots = process.env.TAB_ACTIVITY_SHOTS;
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const navButton = (page: Page) => page.getByRole('button', { name: '会话导航', exact: true });
@@ -25,7 +22,7 @@ async function open(page: Page, title: string) {
   await expect(tab(page, title)).toHaveAttribute('aria-selected', 'true');
 }
 
-/** Session `name`'s tab shows `activity` (the sidebar reads the host's list every 5 s), inside the bar, before the title. */
+/** The sidebar reads the host's list every 5 s. */
 async function shows(page: Page, info: TestInfo, name: string, activity: 'running' | 'awaiting' | 'unread') {
   await expect(mark(page, name)).toHaveAttribute('data-activity', activity, { timeout: 12_000 });
   await expect(tab(page, name)).toHaveAccessibleDescription({ running: '运行中', awaiting: '等待答复', unread: '有新消息' }[activity]);
@@ -57,7 +54,7 @@ test('on a phone a session tab shows a spinner while it runs, amber while it wai
   await page.clock.runFor(5_000);
   await shows(page, info, 'Pi 历史', 'awaiting');
 
-  // Another tab is shown when the run ends: the green dot; opening the tab again clears it.
+  // The green dot marks a run that ended while another tab was shown.
   await open(page, 'Claude 历史');
   await fixture(request, 'release', { id: 'seed-pi' });
   await page.clock.runFor(5_000);

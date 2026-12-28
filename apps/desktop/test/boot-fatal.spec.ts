@@ -1,6 +1,5 @@
 // carries: apps/desktop/src/renderer/boot-guard.js, apps/desktop/src/renderer/boot-status.tsx, apps/desktop/src/renderer/main.tsx, apps/desktop/src/renderer/index.html, apps/desktop/scripts/vite-boot-guard.mjs, apps/desktop/vite.web.config.ts, apps/desktop/test/serve-fixture.mjs, apps/desktop/test/boot-marker.mjs
-// The host page's fatal-start marker (README「页面启动标记」): a normal start is ready and never fatal; each way the page
-// can fail to start sets data-pf-fatal=<code>, window.__pfFatal and the 「页面无法启动」 screen, once.
+// data-pf-fatal marks a page that could not start (README「页面启动标记」): each way to fail sets its code, once.
 import { createServer as createHttpServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join, resolve } from 'node:path';
@@ -28,7 +27,6 @@ test('a normal start marks the page ready and never fatal, and later errors do n
   await expect.poll(() => errors.length).toBe(2);
   expect(await readBoot(page)).toEqual({ boot: 'ready', fatal: null, detail: null });
   await expect(screen(page)).toHaveCount(0);
-  // A reload starts the same way.
   await page.reload();
   expect(await waitForBoot(page)).toEqual({ boot: 'ready', fatal: null, detail: null });
 });
@@ -43,7 +41,6 @@ test('a bundle that does not load: asset-load, with the address and a reload but
   await expect(screen(page)).toBeVisible();
   await expect(screen(page)).toContainText('asset-load');
   await expect(page.locator('#root')).toBeHidden();
-  // 「重新加载」 loads the page again: with the bundle back it starts.
   await page.unroute(bundle);
   await screen(page).getByRole('button', { name: '重新加载', exact: true }).click();
   expect(await waitForBoot(page)).toEqual({ boot: 'ready', fatal: null, detail: null });

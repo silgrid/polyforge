@@ -1,11 +1,8 @@
 // carries: packages/identity/src/auth.ts, apps/station/src/station.ts, packages/identity/src/devices.ts
-// Two hosts at one address on two ports (one server, two hosts),
-// two real host services opened in one browser. A browser keeps cookies by host name, not by port (RFC 6265 §8.5), so
-// a browser's login must carry the port in its cookie's name: one plain pi_web_session per host name would let each
-// login overwrite the other host's, signing in to one signing the other out, and a phone browser's 30-day pairing (a
-// cookie and nothing else) with it. The host sets a browser's login as
-// pi_web_session_<port> (packages/identity/src/auth.ts); the identity tests pin the cookies themselves
-// (apps/station/test/faces/accounts-session-cookie-ports.test.ts).
+// A browser keeps cookies by host name, not by port (RFC 6265 §8.5): with one plain pi_web_session, two hosts at one
+// address would sign each other out, and a phone browser's 30-day pairing, which is only a cookie, would go with it.
+// The host therefore names a browser's login pi_web_session_<port> (packages/identity/src/auth.ts);
+// apps/station/test/faces/accounts-session-cookie-ports.test.ts pins the cookies themselves.
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { request } from 'node:http';
@@ -23,7 +20,7 @@ const day = 24 * 3600_000;
 type Host = Awaited<ReturnType<typeof host>>;
 const hosts: Host[] = [];
 
-/** A host at http://localhost:<port> with its own key and state, as the Linux installer runs one per Compose project. */
+/** As the Linux installer runs one per Compose project: its own key and state. */
 async function host(port: number, password: string) {
   const root = await mkdtemp(join(tmpdir(), 'pf-cookie-ports-'));
   await mkdir(join(root, 'work'));
@@ -33,7 +30,7 @@ async function host(port: number, password: string) {
   const served = createStation(config, { pi: adapter, claude: adapter });
   served.server.listen(port, '127.0.0.1');
   await once(served.server, 'listening');
-  /** A request the way a phone app or a dev.30 page's login left it: no Fetch Metadata. */
+  /** Without Fetch Metadata, as a phone app's own login sends it. */
   const native = (method: string, path: string, body?: unknown, cookie?: string) =>
     new Promise<{ status: number; setCookie: string[]; body: Record<string, unknown> }>((resolve, reject) => {
       const data = body === undefined ? undefined : JSON.stringify(body);
@@ -56,16 +53,15 @@ test.describe.configure({ mode: 'serial' });
 test.beforeAll(async () => {
   hosts.push(await host(fixturePort + 17, 'office-key-0123456789'), await host(fixturePort + 18, 'lab-key-0123456789'));
 });
-// Gone before the next file of this worker slot starts a server of its own.
+// The next file of this worker slot starts a server of its own, so these must be gone.
 test.afterAll(async () => { for (const each of hosts.splice(0)) await each.close(); });
 
-/** The page's own view of its login (GET /api/web-auth, which a page makes each time it opens). */
+/** GET /api/web-auth, which a page makes each time it opens. */
 async function status(page: Page, at: Host): Promise<Record<string, unknown>> {
   await page.goto(`${at.origin}/api/web-auth`);
   return JSON.parse(await page.locator('body').innerText());
 }
 
-/** The host key typed into the page's login form: a same-origin POST /api/web-auth. */
 async function signIn(page: Page, at: Host): Promise<void> {
   await page.goto(`${at.origin}/api/web-auth`);
   expect(await page.evaluate(async password => (await fetch('/api/web-auth', { method: 'POST',
@@ -78,7 +74,7 @@ test('two hosts at one address on two ports: signing in to one keeps the other s
   const page = await context.newPage();
   await signIn(page, office);
   await signIn(page, lab);
-  // Each host's login under its port's name too; the plain name holds the last one (the native clients' cookie).
+  // The plain name holds the last login: it is the native clients' cookie.
   expect((await context.cookies()).map(cookie => cookie.name).sort())
     .toEqual(['pi_web_session', `pi_web_session_${lab.port}`, `pi_web_session_${office.port}`].sort());
   expect((await status(page, office)).authenticated, 'the office host is still signed in after signing in to the lab host').toBe(true);
@@ -90,7 +86,7 @@ test('two hosts at one address on two ports: signing in to one keeps the other s
 
 test('a phone browser paired before dev.31 (the old cookie only) stays paired, and the other host at the address no longer ends it', async ({ browser }) => {
   const [office, lab] = hosts;
-  // The 30-day web device cookie as a dev.30 host set it: pi_web_session, nothing else.
+  // A 30-day web device cookie under the plain name only.
   const login = await office.native('POST', '/api/web-auth', { password: office.password });
   const pairing = await office.native('POST', '/api/devices/pairing', {}, login.setCookie[0].split(';', 1)[0]);
   const ticket = /#v1\.([A-Za-z0-9_-]{43})$/.exec(String(pairing.body.url))![1];

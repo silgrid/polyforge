@@ -3,8 +3,7 @@ import { expect, test } from '@playwright/test';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { signIn } from './page-fixture.ts';
 
-// The host broadcasts `{type:'host-memory', oomKills, limitMiB}` on every open page stream after an OOM kill in its
-// cgroup (packages/memory/src/host-memory.ts); the page shows one toast per count.
+// Broadcast on every open page stream after an OOM kill in the host's cgroup (packages/memory/src/host-memory.ts).
 
 const text = WORKSTATION_COPY.resources.oom;
 
@@ -13,7 +12,7 @@ test('a host-memory frame on the page stream shows one toast per OOM kill count'
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await signIn(page);
-  // Every toast the page opens, in order, however short it stays.
+  // Every toast, in order, however short it stays.
   await page.evaluate(() => {
     const shown: string[] = [];
     (window as unknown as { __toasts: string[] }).__toasts = shown;
@@ -25,7 +24,7 @@ test('a host-memory frame on the page stream shows one toast per OOM kill count'
   });
   const toasts = () => page.evaluate(() => (window as unknown as { __toasts: string[] }).__toasts);
 
-  // A terminal opens the page's stream; its echo shows when the frames sent before it have been read.
+  // A terminal opens the page's stream; its echo shows once the frames sent before it have been read.
   await page.getByRole('button', { name: '终端', exact: true }).click();
   const shell = page.getByRole('complementary', { name: '终端', exact: true });
   await expect(shell.getByRole('status')).toHaveText('已连接');
@@ -45,13 +44,13 @@ test('a host-memory frame on the page stream shows one toast per OOM kill count'
   await expect(notice).toHaveAttribute('role', 'alert');
   expect(await toasts()).toEqual([text]);
 
-  // The same count again (the same kill) and a frame the page does not know show nothing.
+  // The same count is the same kill.
   await broadcast({ type: 'host-memory', oomKills: 3, limitMiB: 8192 });
   await broadcast({ type: 'host-later', value: 1 });
   await echo('first-sync');
   expect(await toasts()).toEqual([text]);
 
-  // A later kill is a new toast; the terminal on the same stream keeps running.
+  // The terminal on the same stream keeps running.
   await broadcast({ type: 'host-memory', oomKills: 4, limitMiB: null });
   await expect.poll(toasts).toEqual([text, text]);
   await echo('second-sync');

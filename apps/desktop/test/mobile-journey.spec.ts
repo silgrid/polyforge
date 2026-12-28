@@ -1,10 +1,7 @@
 // carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/mobile-shell.ts, apps/desktop/src/renderer/WorkstationMenu.tsx, apps/desktop/src/renderer/SettingsView.tsx, packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/FileView.tsx, packages/ui/src/files/WorkspaceShell.tsx, packages/ui/src/session/ComposerMenus.tsx, packages/ui/src/session/SessionPanes.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/workflow/**, packages/ui/src/workitem/dashboard/*, apps/desktop/src/shared/client-app-bridge.ts, apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt
-// One walk through the whole host page in the Android app (dev.30 M-E2E), at 390: the page's features one after another in one page load, each left through the app's back, where the
-// mobile-*.spec.ts beside this one check a feature each. The bridge is the app's own document-start shim (from
-// ShellPolicy.kt) over a fake native side that keeps the app's saved hosts and its
-// clipboard: the host menu → 设置 and its pages → files (tree, a file read only) → the terminal's key bar and 粘贴
-// through the app → the composer's 「/」 and 「@」, the tabs' width, a turn marker's jump → 工作流,
-// read-only → the AIHub page's 「⋯ → 管理 AIHub 连接」 (a phone keeps the main things).
+// One walk through the whole host page in one page load, each place left through the app's back; the mobile-*.spec.ts
+// beside this one check a feature each. The bridge is the app's own document-start shim (from ShellPolicy.kt) over a
+// fake native side.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { dashState, routeDashboard } from './aihub-dashboard-fixture.ts';
@@ -35,8 +32,10 @@ const composer = (page: Page) => page.getByRole('textbox', { name: '消息', exa
 const workflows = (page: Page) => page.getByRole('main', { name: '工作流', exact: true });
 const dash = (page: Page) => page.getByRole('main', { name: 'AIHub', exact: true });
 const sent = (page: Page) => page.evaluate(() => window.__journeySent);
-/** `read`'s value, or undefined when the reload a switch starts (the shim's location.reload) cuts the evaluate off: a poll
- * that waits for that reload reads again instead of failing (expect.poll stops at the first thrown error). */
+/**
+ * Undefined when the reload a switch starts (the shim's location.reload) cuts the evaluate off: expect.poll stops at
+ * the first thrown error, so a poll that waits for the reload has to read again instead.
+ */
 const unlessReloading = <T>(read: Promise<T>) => read.catch((error: Error) => {
   if (/Execution context was destroyed/.test(error.message)) return undefined;
   throw error;
@@ -44,9 +43,9 @@ const unlessReloading = <T>(read: Promise<T>) => read.catch((error: Error) => {
 const calls = async (page: Page) => (await sent(page)).flatMap(m => m.t === 'call' ? [m.method] : ['clipboard', 'hosts', 'switch', 'hostList'].includes(m.t ?? '') ? [m.t] : []);
 
 /**
- * The app around the page: its native side, which keeps two saved hosts (the shown one in sessionStorage, as the app
- * keeps it across the page it loads after a switch), its clipboard, and its back button as `window.__journeyBack`;
- * then the app's own shim over it.
+ * The app around the page: its native side keeps two saved hosts (the shown one in sessionStorage, as the app keeps it
+ * across the page it loads after a switch), its clipboard, and its back button as `window.__journeyBack`; then the
+ * app's own shim over it.
  */
 async function phoneApp(page: Page) {
   await page.addInitScript(pasted => {
@@ -58,7 +57,7 @@ async function phoneApp(page: Page) {
         { id: 'h2', name: '办公室', origin: location.origin, current: shown === 'h2', status: 'online' },
         { id: 'h3', name: '机房', origin: 'https://lab.example.ts.net', current: false, status: 'offline', detail: '主机没有响应' }];
     };
-    /** The app's answer to a switch; a host it reaches is loaded in place of this page. */
+    /** A host the app reaches is loaded in place of this page. */
     const change = (host: string) => {
       if (host === 'h3') return { ok: false, code: 'unreachable', message: '连不上「机房」：主机没有响应。' };
       sessionStorage.setItem('journey-host', host);
@@ -90,10 +89,9 @@ async function phoneApp(page: Page) {
   await page.addInitScript(androidShim('0.3.0-dev.30'));
 }
 
-/** One press of the app's back button; true when the page handled it. */
+/** True when the page handled it. */
 const back = (page: Page) => page.evaluate(() => window.__journeyBack!());
 
-/** Nothing reaches past the window's right edge. */
 async function fitsWidth(page: Page, where: string) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth), where).toBeLessThanOrEqual(page.viewportSize()!.width);
 }
@@ -129,15 +127,14 @@ async function journey(page: Page) {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
 
-  // ── The app opens a host it has logged in: the host page, known as this app's.
+  // The app opens a host it has logged in: the page is known as this app's.
   await signIn(page);
   await expect(page.locator('html')).toHaveAttribute('data-shell', 'android');
   await fitsWidth(page, 'the host page');
   // Nothing open: the app's back goes on to the app's own list.
   expect(await back(page)).toBe(false);
 
-  // ── The top bar's host menu: the app's saved hosts; one that cannot be reached stays here and says why, back closes
-  // the menu, and a reached one is loaded by the app.
+  // The host menu: a host that cannot be reached stays here and says why, a reached one is loaded by the app.
   const hostMenu = page.getByRole('banner').locator('.shell-station-menu');
   const hosts = hostMenu.getByRole('group', { name: '主机' });
   await hostMenu.locator('summary').tap();
@@ -168,7 +165,7 @@ async function journey(page: Page) {
   expect(await back(page)).toBe(true);
   await expect(hosts).toBeHidden();
 
-  // ── The drawer's 设置: its list, each group's first page and back up, then out to the page it was opened from.
+  // 设置: its list, each group's first page and back up, then out to the page it was opened from.
   await navButton(page).tap();
   await drawer(page).getByRole('button', { name: '设置', exact: true }).tap();
   await settingsLevel(page, '设置');
@@ -176,7 +173,7 @@ async function journey(page: Page) {
     ['连接', '设置 › AIHub']]) {
     await settingsNav(page).getByRole('button', { name, exact: true }).tap();
     await settingsLevel(page, name, path);
-    // The app signs in itself: no page offers to sign this phone out.
+    // The app signs in itself, so no page offers to sign this phone out.
     await expect(settings(page).getByRole('button', { name: /退出此浏览器|退出登录/ })).toHaveCount(0);
     expect(await back(page), `back from 设置 › ${name}`).toBe(true);
     await settingsLevel(page, '设置');
@@ -189,7 +186,7 @@ async function journey(page: Page) {
   expect(await back(page)).toBe(true);
   await expect(settings(page)).toHaveCount(0);
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-  // ── Two sessions open as tabs: a long title is cut at 140 px, the short one keeps its width.
+  // Two tabs: a long title is cut at 140 px, the short one keeps its width.
   if (await drawer(page).isVisible()) expect(await back(page)).toBe(true);
   for (const title of [longTitles[0], 'Pi 历史']) {
     await navButton(page).tap();
@@ -202,7 +199,7 @@ async function journey(page: Page) {
   await expect(page.getByRole('region', { name: '会话历史' }).getByText('第 30 答')).toBeVisible();
   await fitsWidth(page, 'the session');
 
-  // ── Files: the tree, a file read only, and back one level at a time to the session.
+  // Files: back goes one level at a time.
   await tool(page, '文件').tap();
   await expect(tree(page)).toBeVisible();
   expect((await explorer(page).boundingBox())!.width).toBe(width);
@@ -218,7 +215,7 @@ async function journey(page: Page) {
   await expect(explorer(page)).toBeHidden();
   await expect(composer(page)).toBeVisible();
 
-  // ── The terminal: the key bar types without taking the keyboard, 粘贴 reads the app's clipboard; back closes it.
+  // The terminal: the key bar types without taking the keyboard, 粘贴 reads the app's clipboard.
   await tool(page, '终端').tap();
   await expect(terminal(page).getByRole('status')).toHaveText('已连接');
   expect((await terminal(page).boundingBox())!.width).toBe(width);
@@ -238,7 +235,7 @@ async function journey(page: Page) {
   expect(await back(page)).toBe(true);
   await expect(terminal(page)).toBeHidden();
 
-  // ── The session: 「/」 and 「@」 open over the message box and a tap writes the choice; a turn marker jumps to its turn.
+  // The session: 「/」 and 「@」 open over the message box; a turn marker jumps to its turn.
   const message = composer(page);
   await message.tap();
   await message.pressSequentially('/');
@@ -274,8 +271,7 @@ async function journey(page: Page) {
   await expect(page.getByRole('region', { name: '会话历史' }).getByText('第一问')).toBeInViewport();
   await fitsWidth(page, 'the session after its menus');
 
-  // ── 工作流 reads only on a phone: the list (a local lane marked 本地), a lane's steps, nothing to create,
-  // copy, edit, restore or delete.
+  // 工作流 is read only on a phone; a local lane is marked 本地.
   await navButton(page).tap();
   await drawer(page).getByRole('button', { name: '工作流', exact: true }).tap();
   await expect(drawer(page)).toBeHidden();
@@ -290,13 +286,12 @@ async function journey(page: Page) {
   await expect(lanes).toBeHidden();
   await expect(workflows(page).getByRole('button', { name: /^(复制为草稿|复制|编辑|删除…?|换成出厂版本…|保留我的)$/ })).toHaveCount(0);
   await fitsWidth(page, 'a workflow');
-  // The app's back leaves the lane for the list, as 返回列表 does.
+  // The app's back does what 返回列表 does.
   expect(await back(page), 'back from a workflow').toBe(true);
   await expect(lanes).toBeVisible();
   expect(workflowWrites).toEqual([]);
 
-  // ── The AIHub page, only mine: 「⋯ → 管理 AIHub 连接」 opens 设置 at that AIHub; back goes up to 连接's list, 设置's
-  // list, then out to the AIHub page.
+  // The AIHub page: from its AIHub in 设置, back goes up to 连接's list, 设置's list, then out.
   await navButton(page).tap();
   await drawer(page).getByRole('button', { name: 'AIHub', exact: true }).tap();
   await expect(dash(page).getByRole('region', { name: '我的运行中', exact: true })).toBeVisible();
@@ -312,7 +307,7 @@ async function journey(page: Page) {
   await expect(settings(page)).toHaveCount(0);
   await expect(dash(page).getByRole('region', { name: '我的运行中', exact: true })).toBeVisible();
 
-  // ── And back to the session left open, by the drawer.
+  // And back to the session left open.
   await navButton(page).tap();
   await drawer(page).getByTitle('Pi 历史', { exact: true }).tap();
   await expect(composer(page)).toBeVisible();

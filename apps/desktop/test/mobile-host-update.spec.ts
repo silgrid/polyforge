@@ -1,5 +1,5 @@
 // carries: apps/desktop/src/renderer/native-host-update-card.css, apps/desktop/src/renderer/NativeHostUpdateCard.tsx, apps/desktop/src/renderer/host-update-http.ts
-// On a phone the host page updates its host from the drawer: the card is at its foot, a dot on its button while it is closed.
+// On a phone the host's update card is at the drawer's foot, a dot on the drawer's button while it is closed.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { candidate, expectAtRailFoot, expectMark, fakeHostUpdate, followUpdate, interrupted, navButton, offer, openHostPage, summary, updating } from './host-update-fixture.ts';
@@ -44,7 +44,6 @@ test('the card is in the drawer only, over its foot, and a dot on the closed dra
   await shot(page, 'interrupted');
   await page.reload();
   await expectMark(navButton(page), '主机更新中断', true);
-  // 「关闭」 ends it, and the drawer opens a session as before.
   await navButton(page).tap();
   await updating(page).getByRole('button', { name: '关闭', exact: true }).tap();
   await expect(updating(page)).toHaveCount(0);

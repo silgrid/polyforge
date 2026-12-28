@@ -1,9 +1,6 @@
 // carries: packages/ui/src/kit/ImageZoom.tsx, packages/ui/src/kit/image-zoom.ts, packages/ui/src/kit/image-zoom.css, packages/ui/src/kit/MarkdownDiagram.tsx, packages/ui/src/kit/markdown-diagram.css, packages/ui/src/kit/svg-sanitize.ts, packages/ui/src/kit/mermaid-render.ts
-// A reply's ```svg and ```mermaid pictures zoom (owner 2026-12-05), on a desktop at 1280: a click (or Enter) on the
-// picture opens it in the image zoom, the whole window wide however small it is; it is the sanitised SVG itself, drawn
-// again at every zoom (a vector edge stays one or two pixels wide), never a bitmap; the wheel zooms around the
-// pointer; Esc, × and a click beside it close, focus back on the picture. 「SVG」 in the card's head still saves it.
-// Screenshots go to PF_DIAGZOOM_SHOTS when it is set.
+// The zoom shows the sanitised SVG itself, redrawn at every zoom and never a bitmap, so a vector edge stays one or two
+// pixels wide. PF_DIAGZOOM_SHOTS names a directory for review pictures.
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -12,10 +9,10 @@ import { edgeRamp, fraction, imageBox, routeReply } from './image-zoom-fixture.t
 import { signIn } from './page-fixture.ts';
 
 const shots = process.env.PF_DIAGZOOM_SHOTS;
-/** The stage's padding (image-zoom.css): the frame the picture fits into. */
+/** The stage's padding in image-zoom.css. */
 const inset = { top: 64, side: 16, bottom: 16 };
 const fence = (language: string, code: string) => ['```' + language, code, '```'].join('\n');
-// 200 × 100, a dark bar on white from 40% to 60% of its width; its script and event attributes go (svg-sanitize.ts).
+// The bar runs from 40% to 60% of the width. The script and the event attributes must go (svg-sanitize.ts).
 const sketch = '<svg viewBox="0 0 200 100" onload="window.__svgRan = 1"><script>window.__svgRan = 2</script>'
   + '<rect width="200" height="100" fill="#ffffff"/><rect x="80" y="20" width="40" height="60" fill="#000000" onclick="window.__svgRan = 3"/></svg>';
 const flow = 'graph LR\n  A[提交] --> B[集成分支] --> C[发布]';
@@ -32,7 +29,7 @@ async function openSession(page: Page) {
   return page.getByRole('region', { name: '会话历史' });
 }
 
-/** What the zoom shows: the sanitised SVG in the picture's shadow root, no bitmap of it anywhere in the dialog. */
+/** The sanitised SVG is in the picture's shadow root. */
 const drawing = (dialog: Locator, name: string) => dialog.getByRole('img', { name, exact: true }).evaluate(host => {
   const root = host.shadowRoot!;
   const all = [...root.querySelectorAll('*')];
@@ -53,22 +50,20 @@ test('a reply\'s SVG picture opens the window wide, stays a vector at every zoom
     await routeReply(page, ['草图：', '', fence('svg', sketch), '', '流程：', '', fence('mermaid', flow)].join('\n'));
     const history = await openSession(page);
     const trigger = history.getByRole('button', { name: '放大查看：SVG 图', exact: true });
-    // The picture itself is the button, still the accessible image; 「SVG」 stays in the card's head.
     await expect(trigger.getByRole('img', { name: 'SVG 图', exact: true }).locator('rect').last()).toHaveAttribute('fill', '#000000');
     await expect(history.getByRole('button', { name: '下载文件 (SVG)', exact: true }).first()).toBeVisible();
     expect(await trigger.evaluate(element => (element as HTMLElement).tabIndex)).toBe(0);
 
-    // Keyboard: Enter opens it, the close button takes focus.
     await trigger.focus();
     await page.keyboard.press('Enter');
     const dialog = page.getByRole('dialog', { name: '图片预览：SVG 图' });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole('button', { name: '关闭', exact: true })).toBeFocused();
-    // A picture offers no 打开原图 or 下载 of its own: the card's 「SVG」 saves it.
+    // The card's 「SVG」 saves it, so the zoom has no 打开原图 or 下载.
     await expect(dialog.getByRole('button', { name: '下载', exact: true })).toHaveCount(0);
     await expect(dialog.getByRole('button', { name: '打开原图', exact: true })).toHaveCount(0);
 
-    // The fit: 200 × 100 blown up to the frame's width, centred.
+    // 200 × 100 blown up to the frame's width, centred.
     const frame = { width: 1280 - 2 * inset.side, height: 800 - inset.top - inset.bottom };
     const fit = await imageBox(dialog);
     expect(fit.width).toBeCloseTo(frame.width, 0);
@@ -78,14 +73,14 @@ test('a reply\'s SVG picture opens the window wide, stays a vector at every zoom
     const fitted = await drawing(dialog, 'SVG 图');
     expect(fitted).toEqual({ svg: 1, script: 0, events: [], bitmaps: 0, drawn: fitted.drawn });
     expect(fitted.drawn).toBeCloseTo(fit.width, 0);
-    // The bar's left edge, six times its own size: sharp, as a vector redrawn at this size is.
+    // The bar's left edge at six times its own size.
     const edge = (box: { x: number; y: number; width: number; height: number }) => ({ x: box.x + box.width * 0.4, y: box.y + box.height / 2 });
     const sharpAtFit = await edgeRamp(page, edge(fit));
     expect(sharpAtFit.contrast).toBeGreaterThan(200);
     expect(sharpAtFit.ramp).toBeLessThanOrEqual(2);
     await shoot(page, 'desktop-diagram-open');
 
-    // The wheel away zooms in around the pointer; the edge, now over twelve times its own size, is as sharp.
+    // The wheel zooms around the pointer; the edge is now over twelve times its own size.
     const pointer = { x: fit.x + fit.width * 0.45, y: fit.y + fit.height * 0.5 };
     await page.mouse.move(pointer.x, pointer.y);
     for (let turn = 0; turn < 3; turn++) await page.mouse.wheel(0, -200);
@@ -98,13 +93,11 @@ test('a reply\'s SVG picture opens the window wide, stays a vector at every zoom
     expect(sharpZoomed.contrast).toBeGreaterThan(200);
     expect(sharpZoomed.ramp).toBeLessThanOrEqual(2);
     await shoot(page, 'desktop-diagram-zoomed');
-    // A click on the picture neither closes it nor runs anything of the source's.
     await page.mouse.click(pointer.x, pointer.y);
     await page.waitForTimeout(350);
     await expect(dialog).toBeVisible();
     expect(await page.evaluate(() => (window as Window & { __svgRan?: number }).__svgRan)).toBeUndefined();
 
-    // Esc closes, focus back on the picture; ×; a click beside it.
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
     await expect(trigger).toBeFocused();
@@ -119,7 +112,6 @@ test('a reply\'s SVG picture opens the window wide, stays a vector at every zoom
     await expect(dialog).toBeHidden();
     await expect(trigger).toBeFocused();
 
-    // The mermaid picture zooms the same: its drawing, sanitised, the window wide.
     const chart = history.getByRole('button', { name: '放大查看：mermaid 图', exact: true });
     await expect(chart.getByRole('img').locator('text').filter({ hasText: '发布' })).toHaveCount(1, { timeout: 15_000 });
     await chart.click();

@@ -1,8 +1,6 @@
 // carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css, apps/desktop/src/renderer/WorkstationMenu.tsx, packages/ui/src/session/SessionPanes.tsx, packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/session-view.css, packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/RunFlyout.tsx, packages/ui/src/workitem/dashboard/*, apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/settings/nav.tsx, packages/ui/src/settings/SettingsInterface.tsx, packages/ui/src/hub/SettingsPolyforge.tsx, packages/ui/src/host/settings/SettingsGitHub.tsx, packages/ui/src/kit/mobile-shell.ts, packages/ui/src/kit/ScopePicker.tsx, packages/ui/src/workflow/**, packages/ui/src/host/settings/SettingsHealth.tsx, apps/desktop/test/phone-fixture.ts, packages/ui/src/workitem/WorkItemParts.tsx, packages/ui/src/execution/**
-// The phone keeps the main things (the UI audit's scope table): a desktop-only entry is not
-// on a phone at all — the drawer's workspace menu, 「下次派发设置」, AIHub's ops view and
-// its management, and 设置's desktop pages and rows. Sessions open as tabs in one pane (no split), the top bar names
-// none, and a message's time shows only ten minutes or more after the last time shown (session-time.ts quietTimes).
+// A desktop-only entry is not on a phone at all. A message's time shows only ten minutes or more after the last time
+// shown (session-time.ts quietTimes).
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { drawer, fromDrawer, openPhoneApp, phoneReset } from './phone-fixture.ts';
@@ -18,7 +16,6 @@ const settingsNav = (page: Page) => settings(page).getByRole('navigation', { nam
 
 test('the top bar: the host, four tools and the theme menu, no session name; tabs open, switch and close; the drawer adds a workspace', async ({ page }) => {
   const tools = page.getByRole('group', { name: '工作区工具' }).getByRole('button');
-  // The host button carries its state's dot: the page connected, green.
   await expect(page.locator('.shell-station-menu summary .shell-station-dot')).toBeVisible();
   await expect(page.locator('.shell-station-menu summary .shell-station-dot')).toHaveAttribute('data-state', 'on');
 
@@ -32,7 +29,7 @@ test('the top bar: the host, four tools and the theme menu, no session name; tab
   expect(host.width).toBeGreaterThanOrEqual(40);
   expect(host.x).toBeGreaterThanOrEqual(nav.x + nav.width);
   expect(host.x + host.width).toBeLessThanOrEqual(first.x);
-  // Each session opened is a tab; a tap switches, 「×」 closes. One pane: no switcher, split or 关闭窗格.
+  // One pane: no switcher, split or 关闭窗格.
   const tabs = page.getByRole('tablist', { name: '会话标签' });
   await expect(tabs.getByRole('tab')).toHaveText(['Pi 历史', 'Claude 历史']);
   await expect(tabs.getByRole('tab', { name: 'Claude 历史', exact: true })).toHaveAttribute('aria-selected', 'true');
@@ -42,15 +39,14 @@ test('the top bar: the host, four tools and the theme menu, no session name; tab
   await page.getByRole('button', { name: '关闭 Claude 历史', exact: true }).click();
   await expect(tabs.getByRole('tab')).toHaveText(['Pi 历史']);
   await expect(page.locator('.pane-tabbar :is(summary[aria-label="窗格布局"], summary[aria-label="切换会话窗格"], .pane-close)')).toHaveCount(0);
-  // The pane is the session under its tab: its message box at the screen's foot.
+  // The pane's message box is at the screen's foot.
   const box = (await page.getByRole('textbox', { name: '消息', exact: true }).first().boundingBox())!;
   expect(box.y + box.height).toBeGreaterThan(page.viewportSize()!.height * 0.8);
-  // Of the thread's turns a minute or so apart (minutes 1 to 17), the first says its time, then 第 6 问 ten minutes on.
+  // Turns a minute or so apart (minutes 1 to 17): the first says its time, then 第 6 问 ten minutes on.
   const times = page.locator('.conversation-pane[data-selected="true"] .session-message').filter({ has: page.locator('time:visible') });
   await expect(times).toHaveCount(2);
   await expect(times.first()).toContainText('第一问');
   await expect(times.last()).toContainText('第 6 问');
-  // The drawer, where sessions are opened.
   await page.getByRole('button', { name: '会话导航', exact: true }).click();
   await expect(page.locator('#session-navigation')).toHaveClass(/is-open/);
   await expect(drawer(page).locator('summary[aria-label$="工作空间菜单"]')).toHaveCount(0);
@@ -62,7 +58,6 @@ test('AIHub on a phone: 运行态势 and 我的工单 only, its actions under �
   await fromDrawer(page, 'AIHub');
   const dash = page.getByRole('main', { name: 'AIHub', exact: true });
   await expect(dash.getByRole('navigation', { name: 'AIHub 子页' }).getByRole('button')).toHaveText(['运行态势', '我的工单']);
-  // 运行态势's cards (UI audit H-B5): running, ready, lost and throttled.
   await expect(dash.locator('.dash-overview > .dash-metrics > .dash-metric')).toHaveCount(4);
   expect(await dash.locator('.dash-overview > .dash-metrics > .dash-metric').evaluateAll(cards => cards.map(card => card.getAttribute('aria-label'))))
     .toEqual(['我的运行中', '我的就绪', '失联', '限流中']);
@@ -97,7 +92,7 @@ test('设置 lists no desktop page; 外观, 连接 and Git 与 GitHub show no de
   await settings(page).getByRole('button', { name: '返回设置列表', exact: true }).click();
   await settingsNav(page).getByRole('button', { name: '连接', exact: true }).click();
   await expect(settings(page).getByRole('button', { name: '添加 AIHub', exact: true })).toHaveCount(0);
-  // An AIHub's 工作空间映射 lists the workspace, with no way to 工作空间, a page a phone does not list.
+  // 工作空间 is a page a phone does not list, so nothing leads to it.
   await settings(page).getByRole('navigation', { name: 'AIHub 列表', exact: true }).getByRole('button', { name: /^default/ }).click();
   await expect(settings(page).getByRole('region', { name: '工作空间映射' })).toContainText('polyforge');
   await expect(settings(page).getByRole('button', { name: /^(编辑|去工作空间映射) ›$/ })).toHaveCount(0);
@@ -120,8 +115,8 @@ test('no workspace: 记忆 offers 添加工作空间 on a phone too, 工作流 l
   await expect(page.getByRole('navigation', { name: '工作流列表' }).getByRole('button', { name: /^develop/ })).toBeVisible();
 });
 
-// The phone app wider than a phone (turned sideways, a tablet): still a phone — one pane under its tab bar — while the
-// rail stays beside the page above 760 px and a saved split shows only its selected pane.
+// The phone app turned sideways or on a tablet is still a phone: one pane under its tab bar. The rail stays beside the
+// page above 760 px, and a saved split shows only its selected pane.
 test('wide, sideways: the rail beside the session, the session under its tab and usable @phone-390-only', async ({ page }) => {
   await page.setViewportSize({ width: 844, height: 390 });
   await openPhoneApp(page);

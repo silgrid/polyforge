@@ -1,9 +1,7 @@
 // carries: apps/desktop/src/renderer/SettingsView.tsx, packages/ui/src/kit/settings/ui.tsx, apps/desktop/src/renderer/settings/nav.tsx, packages/ui/src/kit/settings/types.ts, apps/desktop/src/renderer/settings-view.css, packages/ui/src/kit/settings/inline.tsx, packages/ui/src/kit/settings/inline.css, packages/ui/src/settings/SettingsInterface.tsx, packages/ui/src/kit/mobile-shell.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/test/settings-place-fixture.tsx, packages/ui/src/kit/settings/terms.ts, apps/desktop/src/renderer/settings/SettingsRemote.tsx, apps/desktop/src/renderer/settings/SettingsDevices.tsx, apps/desktop/src/renderer/settings/SettingsWorkstations.tsx, packages/ui/src/settings/settings/SettingsModels.tsx, packages/ui/src/kit/ui/Dialog.tsx
-// 设置 on a phone: geometry tests run at each width, state-only assertions at 390 (playwright.config.ts); two levels on the whole
-// screen, from the desktop's one navigation table (settings/nav.tsx) — its groups listed, then one page under ← with its
-// title and path. ←, Esc and the phone app's back go up one level and close 设置 from the list; opened at a page, it
-// shows that page. A row keeps a narrow control on its label's line and puts a wide one under the label. An action that
-// cuts this phone off says so first (owner Q1), in a sheet at the screen's foot; the app's pages have no 「退出此浏览器」.
+// The phone's two levels come from the desktop's one navigation table (settings/nav.tsx): its groups listed, then one
+// page under ←. A row keeps a narrow control on its label's line and puts a wide one under the label. An action that
+// cuts this phone off says so first; the app's pages have no 「退出此浏览器」.
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -22,7 +20,7 @@ const nav = (page: Page) => settings(page).getByRole('navigation', { name: '设�
 const go = (page: Page, name: string) => nav(page).getByRole('button', { name, exact: true }).click();
 const head = (page: Page) => settings(page).locator('.pf-settings-head');
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
-/** The navigation's groups as listed: each its title ('' for none), then its pages (a phone's row also says its value). */
+/** Each group's title ('' for none), then its pages; a phone's row also says its value. */
 const listed = (page: Page) => nav(page).getByRole('group').evaluateAll(groups => groups.map(group =>
   [group.querySelector('.pf-settings-nav-title')?.textContent ?? '', ...[...group.querySelectorAll('button')].map(row => row.ariaLabel ?? row.textContent)]));
 
@@ -32,7 +30,6 @@ async function box(locator: Locator) {
   return found!;
 }
 
-/** Nothing reaches past the window's right edge. */
 async function fitsWidth(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
 }
@@ -48,7 +45,7 @@ async function level(page: Page, title: string, path: string | undefined, backNa
 }
 
 test.describe('in the page, a phone browser', () => {
-  /** Signs in to the fixture host, its state reset to `data` (test/fixture.mjs reset). */
+  /** `data` resets the fixture host's state (test/fixture.mjs reset). */
   async function signInWith(page: Page, data: Record<string, unknown> = {}) {
     expect((await page.request.post('/__fixture/reset', { data })).ok()).toBe(true);
     await signIn(page);
@@ -67,7 +64,7 @@ test.describe('in the page, a phone browser', () => {
     const { width, height } = page.viewportSize()!;
     expect(await box(settings(page))).toEqual({ x: 0, y: 0, width, height });
     await level(page, '设置', undefined, '关闭设置');
-    // 界面, 主机 and AIHub under their titles, Harness untitled; no desktop page (工作空间 is a computer's).
+    // Harness's group has no title; 工作空间 is a computer's page.
     await expect(nav(page).locator('.pf-settings-nav-title')).toHaveText(['界面', '主机', 'AIHub']);
     const phoneList = await listed(page);
     expect(phoneList.map(([title, first]) => [title, first])).toEqual([['界面', '外观'], ['主机', '此主机'], ['', 'Harness'], ['AIHub', '连接']]);

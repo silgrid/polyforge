@@ -17,7 +17,7 @@ const rows = [
   { id: 'custom', title: '自定义类型', project: 'Sandbox', type: 'notes.custom', updatedAt: yesterday, text: '原样显示未知类型。' },
   { id: 'web-note', title: '网页端约定', project: 'web', type: 'rule.ui', updatedAt: today, text: '网页端只读。' },
 ];
-// The App's sessions run in /fixture/work; the harness scopes to /workspace/polyforge. Both map the same Pairs.
+// The App's sessions run in /fixture/work, the harness scopes to /workspace/polyforge. Both map the same Pairs.
 const workspaceIndex = (session = '/fixture/work') => ({
   root: '/workspace', hostRoot: null,
   workspaces: [
@@ -27,7 +27,7 @@ const workspaceIndex = (session = '/fixture/work') => ({
   unregistered: [], cells: [{ profile: 'public', state: 'serving', configHash: 'a' }, { profile: 'lab', state: 'serving', configHash: 'b' }],
 });
 
-/** The workstation's memory routes: one Pair per request, named by profile and project. */
+/** One Pair per request, named by profile and project. */
 function readMemory(url: URL): { body: unknown; status?: number } {
   const { searchParams } = url;
   const project = searchParams.get('project');
@@ -52,7 +52,7 @@ let memoryMode: 'ready' | 'unavailable' | 'empty';
 let noWorkspaces: boolean;
 let memoryRequests: { path: string; search: string; authenticated: boolean }[];
 const host = tlsFixture((request, response, { url, authenticated }) => {
-  // The registered workspaces: the fixture sessions' directory is one of them.
+  // The fixture sessions' directory is one of the registered workspaces.
   if (url.pathname === '/api/workspaces' && request.method === 'GET') {
     if (!authenticated) return json(response, {}, 401);
     return json(response, noWorkspaces ? { ...workspaceIndex(), workspaces: [] } : workspaceIndex());
@@ -72,7 +72,7 @@ const selected = (page: Page) => page.locator('.conversation-pane[data-selected=
 const composer = (page: Page, sessionId: string) => page.locator(`.conversation-pane[data-session="${sessionId}"]`)
   .getByRole('textbox', { name: '消息', exact: true });
 const insert = (page: Page) => memoryDetail(page).getByRole('button', { name: /^(引用到当前会话|取消引用)$/ });
-/** Leaves the page through the sidebar's row of session `name` (no 「返回会话」, owner 2026-12-02). */
+/** Leaves the page through the sidebar's row of session `name`. */
 const back = (page: Page, name: string) => openSession(page, name);
 const query = (values: Record<string, string>) => `?${new URLSearchParams(values)}`;
 
@@ -103,16 +103,15 @@ test('authenticated memory columns, labels, search and pagination leave split dr
   await expect(memoryNav(page)).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('heading', { name: '记忆', exact: true })).toBeFocused();
   await expect(page.getByRole('region', { name: '会话分屏区域' })).toHaveCount(0);
-  // The session's workspace and its first Cell·项目 are the default scope.
   await expectScopeWorkspace(page, 'polyforge');
   await expect(scopeButton(page)).toHaveText('Polyforge');
   await expectNoArrows(page);
   await expect(page.locator('.shell-station-menu summary svg')).toHaveCount(1);
   expect(await scopeChoices(page)).toEqual({ polyforge: ['public.Polyforge', 'public.Sandbox'], web: ['lab.web'] });
-  // Two rows leave the list's end in view: the next page is read by itself, and the end says the list is complete.
+  // Two rows leave the list's end in view, so the next page is read by itself.
   await expect(memoryList(page).getByRole('button', { name: /首期路线图/ })).toBeVisible();
   await expect(memoryList(page).locator('.list-end')).toHaveText('已全部加载');
-  // The picker names the one project read: a row says only its type and date (UI-COPY R2).
+  // The picker names the one project read, so a row says only its type and date.
   await expect(memoryList(page).getByRole('button', { name: /首期平台评审/ }).locator('small')).toHaveText('设计 · 今天');
   await expect(memoryList(page).getByRole('button', { name: /首期路线图/ }).locator('small')).toHaveText('事实 · 昨天');
   await memoryList(page).getByRole('button', { name: /连接名称和标识分开/ }).click();
@@ -122,7 +121,7 @@ test('authenticated memory columns, labels, search and pagination leave split dr
   expect(list!.x + list!.width).toBeLessThan(detail!.x);
   expect(list!.y - detail!.y).toBe(46);
   await page.screenshot({ path: testInfo.outputPath('client-memory-columns-1440x980.png') });
-  // The reference goes to the selected session's composer as a pill; the draft text is untouched.
+  // The draft text is untouched.
   await insert(page).click();
   await expect(insert(page)).toHaveText('取消引用');
   await expect(memoryDetail(page).getByRole('status')).toHaveText('已引用到「Claude 历史」。');
@@ -152,7 +151,6 @@ test('authenticated memory columns, labels, search and pagination leave split dr
     { path: '/api/memory/identity%20%232', search: query(pair), authenticated: true },
   ]));
 
-  // Sent, the message ends in the memory it refers to.
   const prompt = page.waitForRequest(item => item.method() === 'POST' && item.url().endsWith('/api/agent/seed-claude') && item.postDataJSON()?.type === 'prompt');
   await selected(page).getByRole('button', { name: '发送', exact: true }).click();
   expect((await prompt).postDataJSON().message).toBe(`右侧草稿\n\n［引用记忆］${rows[1].title}\n${rows[1].text}`);
@@ -164,7 +162,6 @@ test('disconnected, empty, unreadable and workspace-less memory have distinct st
   await expect(page.getByRole('main', { name: '记忆', exact: true }).getByText('请先登录主机。')).toBeVisible();
   await expect(page.getByRole('button', { name: '登录主机', exact: true })).toBeVisible();
   expect(memoryRequests).toEqual([]);
-  // Signed out, the page's own 「登录主机」 signs in and the page stays.
   await page.getByRole('button', { name: '登录主机', exact: true }).click();
   await page.getByLabel('主机密钥').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
@@ -187,7 +184,6 @@ test('disconnected, empty, unreadable and workspace-less memory have distinct st
   await memoryNav(page).click();
   await expect(team).toBeHidden();
   await expect(memoryList(page).getByText('暂无记忆', { exact: true })).toBeVisible();
-  // On a phone the sidebar is the drawer the menu button opens.
   await mobileNav.click();
   await back(page, 'Pi 历史');
   await expect(team).toBeVisible();
@@ -202,7 +198,7 @@ test('disconnected, empty, unreadable and workspace-less memory have distinct st
   await back(page, 'Pi 历史');
   noWorkspaces = true;
   await memoryNav(page).click();
-  // No workspace yet: the memory and work pages show the same empty state, whose button opens the add-workspace dialog.
+  // The memory and work pages show the same empty state; its button opens the add-workspace dialog.
   const memoryPage = page.getByRole('main', { name: '记忆', exact: true });
   await expect(memoryPage.getByText('暂无工作空间', { exact: true })).toBeVisible();
   // Until then the page listed the workspaces it had, so it read once more.
@@ -227,11 +223,12 @@ test('a memory read without an answer is the connection bar\'s alone; one the ho
   await page.waitForTimeout(500);
   await expect(memoryList(page).getByRole('alert')).toHaveCount(0);
   await expect(memoryList(page)).not.toContainText('Failed to fetch');
-  // Once the host answers again (the page asks it by itself while the read waits), the list reads again.
+  // The page asks the host by itself while the read waits.
   await page.unroute(url => url.pathname === '/api/memory');
   await page.route(url => url.pathname === '/api/memory', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{"items":' }));
   await expect(memoryList(page).getByRole('alert')).toContainText('主机返回了无效的响应。', { timeout: 20_000 });
-  // A proxy in front of the host (Caddy, tailscale serve) that cannot reach it answers 502 without the host's JSON: no answer either.
+  // A proxy in front of the host (Caddy, tailscale serve) that cannot reach it answers 502 without the host's JSON:
+  // that is no answer either.
   await page.unroute(url => url.pathname === '/api/memory');
   await page.route(url => url.pathname === '/api/memory', route => route.fulfill({ status: 502, contentType: 'text/html', body: '<h1>502</h1>' }));
   const proxied = page.waitForResponse(response => new URL(response.url()).pathname === '/api/memory' && response.status() === 502);
@@ -263,7 +260,7 @@ test('workspaces read without an answer: the page waits without a word of its ow
   await expect(main.getByRole('alert')).toHaveCount(0);
 });
 
-// The harness owns the reference state App.tsx keeps per session, so the toggle contract is tested without the shell.
+// The harness stands in for App.tsx, which keeps the reference state per session.
 test.describe('memory references and scope', () => {
   let vite: Awaited<ReturnType<typeof viteHarness>>;
   let harness: string;
@@ -346,7 +343,6 @@ test.describe('memory references and scope', () => {
     await expect(insert(page)).toHaveCount(0);
     await expect(memoryDetail(page).getByRole('status'))
       .toHaveText('此记忆属于工作空间「polyforge」，只能引用到该工作空间的会话。');
-    // The memories of the session's own workspace can be referenced.
     await pickScope(page, 'lab.web', { workspace: 'web' });
     await expect(scopeButton(page)).toHaveText('web');
     await expect(memoryDetail(page).getByRole('heading', { name: '网页端约定' })).toBeVisible();
@@ -391,7 +387,6 @@ test.describe('memory references and scope', () => {
     await page.goto(`${harness}&hub=1`);
     await expect(memoryDetail(page).getByText(rows[0].text)).toBeVisible();
     await expect(insert(page)).toHaveCount(0);
-    // No workspace to pick: one list without groups.
     expect(await scopeChoices(page)).toEqual({ '': ['public.Polyforge', 'public.Sandbox', 'lab.web'] });
     await pickScope(page, 'public.Sandbox');
     await memoryList(page).getByRole('button', { name: /自定义类型/ }).click();

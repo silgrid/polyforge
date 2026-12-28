@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test';
 import { agyUsed, expectApart, expectInUse, link, main, openAccounts, serveAccounts, work } from './claude-accounts-fixture.ts';
 import { expectFits, meter } from './harness-quota-fixture.ts';
 
-// 设置 › Harness › Antigravity › 授权状态 with several accounts: Claude Code's rows (claude-accounts.spec.ts), no gateway.
+// 授权状态 with several accounts and no gateway, on Antigravity; Claude Code's own rows are claude-accounts.spec.ts.
 
 const switched = '正在跑的这一轮用原来的账号跑完，各会话从下一条消息起用新账号。换的时候，会话开着的开发服务器会停掉。';
 const serve = (page: Page, options: Parameters<typeof serveAccounts>[1] = {}) => serveAccounts(page, { harness: 'antigravity', ...options });
@@ -39,7 +39,6 @@ test('an Antigravity account is added, signed in to, renamed, signed out and rem
   await expect(meter(row('默认账号'), 'Claude and GPT models 每周')).toHaveText('Claude and GPT models 每周已用 63%12:45 重置');
   for (const name of ['默认账号', '工作账号']) await expectFits(row(name));
   await expectApart(auth, ['默认账号', '工作账号']);
-  // The one in use is switched away from first.
   await row('默认账号').locator('summary').click();
   await expect(row('默认账号').getByRole('menuitem')).toHaveText(['改名', '重新登录']);
   await page.keyboard.press('Escape');
@@ -58,7 +57,7 @@ test('an Antigravity account is added, signed in to, renamed, signed out and rem
 });
 
 test('the first switch between Antigravity accounts says the conversations go along; cancelled it changes nothing, confirmed it is not said again', async ({ page }) => {
-  // Said already of a gateway: that is another warning.
+  // The gateway warning was dismissed already; switching accounts has a warning of its own.
   await page.addInitScript(() => localStorage.setItem('polyforge.gateway-warned', '1'));
   const host = await serve(page, { rows: [main, work], quotas: { default: agyUsed(100, 63), work: agyUsed(12, 0) } });
   const { auth, row } = await open(page);
@@ -80,7 +79,6 @@ test('the first switch between Antigravity accounts says the conversations go al
   await enable('默认账号').click();
   await expect(row('默认账号').getByText(switched, { exact: true })).toBeVisible();
   await expect(page.getByRole('dialog', { name: /^改用/ })).toHaveCount(0);
-  // Nor after the page is loaded again, on this device.
   await page.reload();
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await page.getByRole('dialog', { name: '设置', exact: true }).getByRole('button', { name: 'Antigravity', exact: true }).click();

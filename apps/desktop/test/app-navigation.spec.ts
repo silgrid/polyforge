@@ -54,7 +54,6 @@ test('work-item navigation opens a full-width central page and the toolbar contr
   const workPage = page.locator('.shell-center-page');
   await workNav.click();
   await expect(workNav).toHaveAttribute('aria-current', 'page');
-  // No breadcrumb (UI-COPY R4): the page's own title names it.
   await expect(page.getByRole('navigation', { name: '面包屑' })).toHaveCount(0);
   await expect(workPage.getByRole('heading', { level: 1, name: '工单', exact: true })).toBeAttached();
   await expect(workPage).toBeVisible();
@@ -78,13 +77,12 @@ test('work-item navigation opens a full-width central page and the toolbar contr
   await expect(page.getByRole('heading', { name: '记忆', exact: true })).toBeFocused();
   await workNav.click();
   await expect(memoryNav).not.toHaveAttribute('aria-current', 'page');
-  // Entering the page focuses the page itself, so the next Tab reaches its section tabs.
+  // Focus on the page itself: the next Tab reaches its section tabs.
   await expect(page.getByRole('main', { name: '工作', exact: true })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('navigation', { name: '工作分类' }).getByRole('button', { name: '工单', exact: true })).toBeFocused();
   await expect(workPage.getByRole('button', { name: '返回会话' })).toHaveCount(0);
-  // No 「返回会话」 (owner 2026-12-02): the sidebar's session row leaves the page; focus stays on that row, and the
-  // selected session and both drafts are kept.
+  // The sidebar's session row is the way back; focus stays on it, and the selected session and both drafts are kept.
   const claudeRow = rail(page).getByRole('button', { name: 'Claude 历史', exact: false });
   await claudeRow.click();
   await expect(claudeRow).toBeFocused();
@@ -103,8 +101,7 @@ test('Shell toolbar opens and closes the terminal panel for the active workstati
   await tool.click();
   await expect(tool).toHaveAttribute('aria-expanded', 'true');
   await expect(shell).toBeVisible();
-  // On the host's own page opening Shell starts a terminal in the workspace root; its 「+」 menu offers the open
-  // session's directory.
+  // On the host's own page Shell starts in the workspace root, not in the open session's directory.
   await expect(shell.getByRole('tab', { name: /^终端 1/ })).toHaveAttribute('title', / · 工作空间根目录 · 运行中$/);
   await shell.locator('summary[aria-label="新建终端的位置"]').click();
   await expect(shell.getByRole('menuitem', { name: '在会话目录新建终端', exact: true })).toHaveAttribute('title', '/fixture/work');
@@ -113,16 +110,15 @@ test('Shell toolbar opens and closes the terminal panel for the active workstati
   await expect(shell).toBeHidden();
 });
 
-// CU4: the four <details> menus (host, pane layout, a rail row's 「⋯」, the terminal's 「+」 place) share one rule: Esc closes
-// the menu and puts the focus back on its button; the focus leaving it closes it too.
+// The four <details> menus share one rule.
 test('the host, pane, rail and terminal menus close on Esc (focus back on the button) and when the focus leaves', async ({ page }) => {
   await signIn(page);
   await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
   await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '终端', exact: true }).click();
   const shell = page.getByRole('complementary', { name: '终端', exact: true });
   await expect(shell.getByRole('tab', { name: /^终端 1/ })).toBeVisible();
-  // A terminal that becomes ready takes the focus (WorkspaceShell.tsx, terminal-ready): wait for it, or it lands in the
-  // middle of the loop below and closes whichever menu is open (seen under load, serial and parallel alike).
+  // A terminal that becomes ready takes the focus (WorkspaceShell.tsx, terminal-ready): wait for it, or under load it
+  // lands in the middle of the loop below and closes whichever menu is open.
   await expect(shell.locator('.xterm-helper-textarea')).toBeFocused();
   const menus = {
     host: page.locator('details.shell-station-menu'),
@@ -149,8 +145,7 @@ test('the host, pane, rail and terminal menus close on Esc (focus back on the bu
   }
 });
 
-// Owner 12-05 (dev30-backlog §3): the sidebar's top block is as tall as the toolbar and the session tab bar together, so
-// its bottom line continues the tab bar's; one interface font size up keeps them together.
+// The top block is as tall as the toolbar and the session tab bar together, so its bottom line continues the tab bar's.
 test('the sidebar\'s top block ends where the session tab bar ends, at the default and a larger interface font', async ({ page }, testInfo) => {
   await signIn(page);
   await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
@@ -167,7 +162,7 @@ test('the sidebar\'s top block ends where the session tab bar ends, at the defau
     expect(Math.abs(brand - tabs), step).toBeLessThanOrEqual(1);
     await page.screenshot({ path: testInfo.outputPath(`rail-top-${step}.png`), clip: { x: 0, y: 0, width: 760, height: 160 } });
   }
-  // A phone-wide window: the sidebar is a drawer over the page, its top block still ending on the tab bar's line.
+  // Phone-wide, the sidebar is a drawer over the page; its top block still ends on the tab bar's line.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: '会话导航', exact: true }).click();
   await expect(rail(page)).toBeVisible();
@@ -219,7 +214,6 @@ test('sidebar plus opens a tab directly in the selected pane and preserves navig
   await expect(dialog).toHaveCount(0);
   await expect(generalRows.getByRole('button', { name: '新对话 Pi', exact: true })).toHaveAttribute('aria-current', 'true');
   await expect(selected(page).getByRole('tab', { name: '新会话', exact: true })).toBeVisible();
-  // A general conversation runs in the workstation root; a workspace session in its directory.
   expect(requests).toEqual([
     { type: 'ensure_session', cwd: '/fixture/work', harness: 'pi' },
     { type: 'ensure_session', cwd: '/fixture', harness: 'pi' },
@@ -233,10 +227,10 @@ test('sidebar plus opens a tab directly in the selected pane and preserves navig
   const renamed = generalRows.getByRole('button', { name: '普通对话保留归属 Pi', exact: true });
   await expect(renamed).toBeVisible();
   await expect(rail(page).getByRole('region', { name: '未初始化目录' })).toHaveCount(0);
-  // The workstation marks the session general by its cwd; nothing about it is kept in the page state.
+  // The workstation tells a general session by its cwd.
   expect(await savedState(page)).not.toHaveProperty('generalSessions');
-  // The reload reopens the layout the workstation keeps. The page saves it 300 ms after the last change; a reload
-  // sooner leaves it to the write sent on leaving, which can reach the workstation after the reloaded page's read.
+  // The page saves the layout 300 ms after the last change. An earlier reload leaves it to the write sent on leaving,
+  // which can reach the workstation after the reloaded page's read.
   await expect.poll(async () => JSON.stringify((await savedState(page)).paneLayout)).toContain('"active":"fixture-2"');
   await page.reload();
   await expect(renamed).toBeVisible();
@@ -253,7 +247,6 @@ test('a reload reopens the last panes and tabs of this workstation and skips ses
   await rail(page).getByRole('button', { name: 'Claude 历史', exact: false }).click();
   await rail(page).getByRole('button', { name: '未知会话', exact: false }).click();
   await selected(page).getByRole('tab', { name: 'Claude 历史', exact: true }).click();
-  // The workstation keeps the layout; the browser keeps nothing.
   await expect.poll(async () => JSON.stringify((await savedState(page)).paneLayout)).toContain('"active":"seed-claude"');
   expect(await browserStorage(page)).toEqual({ local: [], session: [] });
 
@@ -316,16 +309,14 @@ test.describe(`on a ${screens[0].name}`, () => {
 
     await rail(page).getByRole('button', { name: '设置', exact: true }).click();
     const settings = page.getByRole('dialog', { name: '设置', exact: true });
-    // 外观 holds the sizes and the layout (S3); a choice of a few short options is segments (C10).
     await settings.getByRole('slider', { name: '对话字号' }).fill('18');
     await settings.getByRole('group', { name: /^会话宽度/ }).getByRole('radio', { name: '窄', exact: true }).check();
-    // 600–1980 px: at its widest, two panes take 1980 px each and the split scrolls.
+    // At its widest (1980), two panes do not fit and the split scrolls.
     await settings.getByRole('textbox', { name: '窗格最小宽度' }).fill('1980');
     await settings.getByRole('textbox', { name: '窗格最小宽度' }).press('Enter');
     await settings.getByRole('switch', { name: '紧凑列表' }).check();
     await settings.getByRole('button', { name: '使用偏好', exact: true }).click();
     await settings.getByRole('group', { name: '发送', exact: true }).getByRole('radio', { name: 'Ctrl / ⌘ + Enter', exact: true }).check();
-    // Placeholders that never worked are gone (owner 2026-12-02, Q8 #1): no 通知 switch, no 账户 category.
     await expect(settings.getByRole('switch', { name: '接收权限与工单问题提醒' })).toHaveCount(0);
     await expect(settings.getByRole('navigation', { name: '设置分类' }).getByRole('group')).toHaveCount(5);
     await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
@@ -338,7 +329,6 @@ test.describe(`on a ${screens[0].name}`, () => {
       expect(await page.locator('.conversation-pane').evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().width))))
         .toEqual([1980, 1980]);
       await expect(page.locator('.app-shell')).toHaveAttribute('data-compact', 'true');
-      // Two lines, told apart yet tighter than the 44 px without it.
       const height = (await row.boundingBox())!.height;
       expect(height).toBeGreaterThanOrEqual(36);
       expect(height).toBeLessThanOrEqual(38 * screen.scale);
@@ -352,7 +342,7 @@ test.describe(`on a ${screens[0].name}`, () => {
   });
 });
 
-// 设置 › 外观 › 对话字号 is pi-web's slider (12–24 px, step 1, ↺ back to 14); 窗格最小宽度 there is a number, 600–1980 in tens.
+// 12–24 px in steps of 1, 14 by default; 窗格最小宽度 is 600–1980 in tens.
 test('the chat font size slider steps by keyboard, sizes the conversation as it moves, persists, and resets to 14', async ({ page }) => {
   await signIn(page);
   await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
@@ -374,7 +364,7 @@ test('the chat font size slider steps by keyboard, sizes the conversation as it 
   await expect(shown).toHaveText('14 px');
   await expect(reset).toBeDisabled();
 
-  // Home and End go to the ends, the arrows step 1 px; the conversation follows each step, the dialog still open.
+  // The conversation follows each step while the dialog is still open.
   await slider.focus();
   await page.keyboard.press('Home');
   await expect(slider).toHaveValue('12');
@@ -421,9 +411,9 @@ test('the chat font size slider steps by keyboard, sizes the conversation as it 
   await expect.poll(async () => (await savedState(page)).paneMinWidth).toBe('600');
 });
 
-// 设置 → 外观 → 界面字号: the sidebar title's size, 11–18 px; the rest of the interface text follows in
-// proportion, the conversation text does not. A 高清屏 (devicePixelRatio ≥ 1.5) keeps the design (12 px, the rows' 550);
-// a 普通屏 starts at 13 px, takes the regular weight for small text and nothing under 11 px; each keeps its own value.
+// 界面字号 is the sidebar title's size (11–18 px); the rest of the interface scales with it, the conversation does not. A
+// 高清屏 (devicePixelRatio ≥ 1.5) keeps the design: 12 px, the rows' 550. A 普通屏 starts at 13 px with the regular weight
+// for small text and nothing under 11 px. Each kind of screen keeps its own value.
 test('the UI font size scales the interface text but not the conversation, and each kind of screen keeps its own', async ({ page, browser, baseURL }) => {
   await signIn(page);
   await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
@@ -431,8 +421,7 @@ test('the UI font size scales the interface text but not the conversation, and e
   const title = (at: Page) => rail(at).locator('.shell-session-title').first();
   const meta = rail(page).locator('.shell-session-meta').first();
   const body = (at: Page) => at.locator('.conversation-pane .session-message[data-role="assistant"] .session-message-body').first();
-  // The current row's title (Pi 历史, opened above) is of medium weight where the screen allows it; its time line 11px regular
-  // at the design's 12, so 11 × 13/12 here.
+  // The time line is 11 px at the design's 12, so 11 × 13/12 here.
   await expect.poll(() => type(title(page))).toBe('13px 400');
   await expect.poll(() => type(meta)).toBe('11.9167px 400');
   await expect.poll(() => type(body(page))).toBe('14px 400');
@@ -455,9 +444,8 @@ test('the UI font size scales the interface text but not the conversation, and e
   await expect.poll(() => savedState(page)).toMatchObject({ uiFontSizeStandard: '15' });
   expect((await savedState(page)).uiFontSizeHighDpi).toBeUndefined();
 
-  // The window moving to a 高清屏 and back: the value kept for each kind of screen applies at once. Chromium's emulated
-  // device scale alone does not re-evaluate media queries (a real move between screens does), so the move nudges the
-  // window's height by a pixel and back.
+  // Chromium's emulated device scale alone does not re-evaluate media queries (a real move between screens does), so
+  // the move nudges the window's height by a pixel and back.
   const cdp = await page.context().newCDPSession(page);
   const screen = async (deviceScaleFactor: number) => {
     for (const height of [979, 980]) await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height, deviceScaleFactor, mobile: false });
@@ -474,7 +462,6 @@ test('the UI font size scales the interface text but not the conversation, and e
   await expect(slider).toHaveValue('15');
   await expect.poll(() => type(title(page))).toBe('15px 400');
 
-  // A browser on a 高清屏 (device scale 2) and one on a 普通屏 (1) each get their own value back from the host.
   for (const [deviceScaleFactor, expected] of [[2, '11px 500'], [1, '15px 400']] as const) {
     const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 980 }, deviceScaleFactor });
     try {
@@ -513,7 +500,8 @@ test('a fresh browser profile gets the preferences, panels and panes back from t
   await expect.poll(async () => JSON.stringify((await savedState(page)).paneLayout)).toContain('"active":"seed-claude"');
   expect(await browserStorage(page)).toEqual({ local: [], session: [] });
 
-  // The desktop app opens a workstation in a memory-only profile: after a restart there is no cookie and no browser storage.
+  // The desktop app opens a workstation in a memory-only profile: after a restart it has no cookie and no browser
+  // storage.
   const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 980 } });
   try {
     const next = await context.newPage();
@@ -542,21 +530,19 @@ test('the jobs tool counts running work items; the top bar has no breadcrumb', a
   await expect(tool(page, '运行态').locator('.shell-tool-count')).toHaveText('1');
   await expect(tool(page, '运行态')).toHaveAccessibleDescription('1 个工单进行中');
   expect((await request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
-  // No toolbar refresh or workstation shortcut: the list refreshes by pulling past its top with the wheel.
   await expect(page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: /刷新会话|主机设置/ })).toHaveCount(0);
-  // Nor does the station menu: the pull and the refresh after each reply keep the list current. On the host's own
-  // page it lists that host only, by its host and port (本机 names the Mac's own host); signing out is on Settings → 主机.
+  // The station menu has no refresh either: the pull and the refresh after each reply keep the list current. On the
+  // host's own page it lists that host only, by host and port (本机 is the Mac's own host).
   const stationMenu = page.locator('.shell-station-menu summary');
   await stationMenu.click();
   await expect(page.locator('.shell-station-popover').getByRole('button')).toHaveText([/^127\.0\.0\.1:\d+/]);
-  // The current workstation is chosen already: picking it closes the menu and opens nothing.
   await page.locator('.shell-station-popover').getByRole('button', { name: /^127\.0\.0\.1:\d+/ }).click();
   await expect(page.locator('.shell-station-popover')).toBeHidden();
   await expect(stationMenu).toBeFocused();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   const list = rail(page).getByLabel('会话列表', { exact: true });
   await list.hover();
-  // Scrolling down is no pull; a wheel gesture ends after 300ms without events.
+  // Scrolling down is no pull; a wheel gesture ends after 300 ms without events.
   await page.mouse.wheel(0, 30);
   await page.waitForTimeout(500);
   await expect(tool(page, '运行态').locator('.shell-tool-count')).toHaveText('1');
@@ -615,7 +601,7 @@ test('side panels take focus, close with Esc, keep a choice per page, and make c
 test('Esc that ends an input method composition in a panel text box keeps the panel open', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: { jobMode: 'ack', butler: true } })).ok()).toBe(true);
   await signIn(page);
-  // The ticket butler's composer beside the panel.
+  // Typing in the ticket butler's composer beside the panel.
   await jobsPanel(page).getByRole('button', { name: /^polyforge#473/ }).click();
   const reply = jobsPanel(page).getByRole('region', { name: '票管家对话' }).getByRole('textbox', { name: '消息' });
   await reply.fill('选第二个方案');
@@ -627,7 +613,6 @@ test('Esc that ends an input method composition in a panel text box keeps the pa
     await expect(topJobs(page)).toHaveAttribute('aria-expanded', 'true');
   }
   await expect(reply).toHaveValue('选第二个方案');
-  // The step's flyout closes first, then the panel.
   await jobsPanel(page).getByRole('button', { name: /^审查，/ }).click();
   const step = page.locator('dialog.step-flyout');
   await expect(step).toBeVisible();
@@ -691,7 +676,6 @@ test('工作空间 folds every workspace group at once, as 对话 folds its rows
   await expect(project(page, '/fixture/work')).toBeVisible();
   await expect(general).toHaveAttribute('aria-expanded', 'false');
 
-  // Folded, a search still lists the workspace sessions it matches; opening one keeps 工作空间 open after the search.
   await spaces.click();
   await expect(groups).toHaveCount(0);
   const filterToggle = rail(page).getByRole('button', { name: '筛选会话', exact: true });
@@ -729,7 +713,6 @@ test('the sidebar groups sessions into workspaces with their Cell projects, gene
   await project(page, '/fixture/scratch/tmp').click();
   await expect(loose.getByRole('button', { name: '临时目录会话 Pi', exact: true })).toBeVisible();
 
-  // Any directory, however deep, can be registered.
   await expect(loose.getByRole('button', { name: '将 /fixture/scratch/tmp 添加为工作空间', exact: true })).toBeVisible();
 });
 
@@ -744,8 +727,7 @@ test('a workspace header shows its folder, its name over its projects, and its c
   const workRow = rail(page).getByRole('button', { name: 'Pi 历史 Pi', exact: true });
   const generalRow = rail(page).locator('.shell-general-rows').getByRole('button', { name: '根目录闲聊 Pi', exact: true });
 
-  // A session row's icon and title start the same distance right of its group header's first icon (a workspace's folder,
-  // 对话's chevron) in both groups, with a 1px guide line between that icon and the row.
+  // In both groups a session row starts the same distance right of its group header's first icon.
   const indent = async (head: Locator, row: Locator) => {
     const left = (await box(head.locator('svg').first())).x;
     const guide = await row.evaluate(node => {
@@ -767,8 +749,8 @@ test('a workspace header shows its folder, its name over its projects, and its c
   expect(general.color).toBe(work.color);
   for (const edge of ['guide', 'icon', 'title'] as const) expect(Math.abs(general[edge] - work[edge])).toBeLessThanOrEqual(1);
 
-  // The workspace header: a folder (no arrow: whether it is open shows by its rows), then the name over its
-  // 「AIHub · 项目」 line. Its name stands a level above a session's title: bold and a pixel larger, both in the text colour.
+  // The folder has no arrow: whether it is open shows by its rows. The name stands a level above a session's title,
+  // bold and a pixel larger.
   const icons = workHead.locator('svg');
   await expect(icons).toHaveCount(1);
   const name = workHead.locator('.shell-workspace-name');
@@ -786,7 +768,7 @@ test('a workspace header shows its folder, its name over its projects, and its c
   expect(header.size).toBeGreaterThan(title.size);
   expect(header.color).toBe(title.color);
 
-  // Count then 「+」 on the right; the 「+」 is the rightmost control of both groups, in one column.
+  // The 「+」 is the rightmost control of both groups, in one column.
   const count = workHead.locator('.shell-group-count');
   await expect(count).toHaveText('3');
   const countBox = await box(count);
@@ -795,8 +777,7 @@ test('a workspace header shows its folder, its name over its projects, and its c
   expect(countBox.x).toBeGreaterThanOrEqual(nameBox.x + nameBox.width);
   expect(countBox.x + countBox.width).toBeLessThanOrEqual(workPlus.x);
   expect(Math.abs(workPlus.x + workPlus.width - (generalPlus.x + generalPlus.width))).toBeLessThanOrEqual(1);
-  // Under the pointer the workspace menu takes the count's place, still left of the 「+」, beside the header button
-  // rather than drawn over it.
+  // It takes the count's place, still left of the 「+」, not drawn over the header button.
   await workHead.hover();
   await expect(count).toBeHidden();
   const summary = rail(page).locator('summary[aria-label="work 工作空间菜单"]');
@@ -806,7 +787,7 @@ test('a workspace header shows its folder, its name over its projects, and its c
   expect(menu.x + menu.width).toBeLessThanOrEqual(workPlus.x);
   const toggle = await box(workHead);
   expect(menu.x).toBeGreaterThanOrEqual(toggle.x + toggle.width);
-  // Away from the pointer the count is back; Tab from the header button reaches the ⋯, which takes the same place.
+  // Reached by Tab from the header button, the ⋯ takes the same place.
   await page.mouse.move(1000, 700);
   await expect(count).toBeVisible();
   await workHead.focus();
@@ -827,7 +808,6 @@ test('a new tab takes its workspace from the context and starts general outside 
   page.on('request', request => { if (new URL(request.url()).pathname === '/api/agent/new') requests.push(request.postDataJSON()); });
   const plus = () => selected(page).getByRole('button', { name: '新建标签', exact: true });
 
-  // The pane's session is in the workspace work: the new tab starts there.
   await rail(page).getByRole('button', { name: '未知会话', exact: false }).click();
   await plus().click();
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-1');
@@ -838,7 +818,6 @@ test('a new tab takes its workspace from the context and starts general outside 
   await plus().click();
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-2');
   await expect(rail(page).locator('.shell-general-rows').getByRole('button', { name: '新对话 Pi', exact: true })).toHaveAttribute('aria-current', 'true');
-  // From a general conversation the next one is general again; a group's 「+」 uses its own workspace.
   await plus().click();
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-3');
   await rail(page).getByRole('button', { name: '在 alpha 新建会话', exact: true }).click();
@@ -862,7 +841,6 @@ test('before its first message a new tab switches Harness in the composer, delet
   const chip = selected(page).getByRole('button', { name: '选择 Harness', exact: true });
   const tabs = selected(page).getByRole('tab');
   await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
-  // A session with messages offers no Harness choice.
   await expect(selected(page).getByRole('button', { name: '选择模型', exact: true })).toBeVisible();
   await expect(chip).toHaveCount(0);
 
@@ -879,7 +857,7 @@ test('before its first message a new tab switches Harness in the composer, delet
   await expect(menu.getByRole('option', { name: 'pi', exact: true })).toHaveAttribute('aria-selected', 'true');
   await menu.getByRole('option', { name: 'Claude Code', exact: true }).click();
 
-  // The tab keeps its place and draft, now on a Claude Code session; the left Pi session, which nobody used, is deleted.
+  // The left Pi session, which nobody used, is deleted.
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-2');
   await expect(tabs).toHaveCount(2);
   await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
@@ -891,7 +869,6 @@ test('before its first message a new tab switches Harness in the composer, delet
   const deletes = async () => (await trace(page)).filter(row => row.method === 'DELETE').map(row => row.pathname);
   await expect.poll(deletes).toEqual(['/api/sessions/fixture-1']);
 
-  // Back to pi and on to Claude Code again: each switch starts a session and deletes the one it left.
   await chip.click();
   await page.getByRole('option', { name: 'pi', exact: true }).click();
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-3');
@@ -900,7 +877,6 @@ test('before its first message a new tab switches Harness in the composer, delet
   await page.getByRole('option', { name: 'Claude Code', exact: true }).click();
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-4');
   await expect(composer(page)).toHaveValue('先写好的草稿');
-  // To Antigravity and back to Claude Code: the draft keeps and the left sessions go.
   await chip.click();
   await page.getByRole('option', { name: 'antigravity', exact: true }).click();
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-5');
@@ -925,13 +901,12 @@ test('before its first message a new tab switches Harness in the composer, delet
 
   await selected(page).getByRole('button', { name: '发送', exact: true }).click();
   await expect(selected(page).locator('[data-streaming]')).toBeVisible();
-  // Once the conversation has its first message, the Harness is fixed.
   await expect(chip).toHaveCount(0);
   expect((await trace(page)).filter(row => row.type === 'prompt').map(row => row.pathname)).toEqual(['/api/agent/fixture-6']);
   expect((await page.request.post('/__fixture/release', { data: { id: 'fixture-6' } })).ok()).toBe(true);
   await expect(rail(page).getByRole('button', { name: '先写好的草稿 Claude Code', exact: true })).toBeVisible();
 
-  // The session picker of a split pane opens a new tab directly too, in that pane; an empty pane starts a general one.
+  // In a split, the picker's new tab goes to that pane.
   await split(page);
   await selected(page).getByRole('button', { name: '选择会话', exact: true }).click();
   await page.getByRole('dialog', { name: '在当前窗格打开会话' }).getByRole('button', { name: '新建会话', exact: true }).click();
@@ -1046,7 +1021,7 @@ test('a refused delete of the left session keeps the new one, leaves the old one
   await expect(selected(page).getByRole('tab')).toHaveCount(1);
   await expect(chip).toHaveText('Claude Code');
   await expect(composer(page)).toHaveValue('草稿');
-  // Back to pi, refused again: the left Claude Code session (listed by the workstation) stays in the sidebar.
+  // The Claude Code session left behind is one the workstation lists, so it stays in the sidebar.
   await chip.click();
   await page.getByRole('option', { name: 'pi', exact: true }).click();
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-3');
@@ -1069,7 +1044,7 @@ test('the workspace menu opens Settings at its rows (Q6): 重命名 at the name,
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   const detail = settingsPage(page);
   const menu = async (name: string, item: string) => {
-    // As a pointer user: the ⋯ takes the count's slot once the header is hovered.
+    // The ⋯ takes the count's slot once the header is hovered.
     const summary = rail(page).locator(`summary[aria-label="${name} 工作空间菜单"]`);
     await rail(page).locator('.shell-directory-head').filter({ has: page.locator(`summary[aria-label="${name} 工作空间菜单"]`) }).hover();
     await summary.click();
@@ -1104,7 +1079,6 @@ test('the sidebar filter hides sessions by rule and last activity, shows the hid
   await rail(page).getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   await settings.getByRole('button', { name: '使用偏好', exact: true }).click();
-  // A rule is added in place, a blank or known one refused; it is then a row with its ×.
   const add = settings.getByRole('button', { name: '添加隐藏规则', exact: true });
   const word = settings.getByRole('textbox', { name: '关键词', exact: true });
   await add.click();
@@ -1133,7 +1107,7 @@ test('the sidebar filter hides sessions by rule and last activity, shows the hid
   await expect(settings.getByText('隐藏含「EXECUTE」的会话', { exact: true })).toBeVisible();
   await expect(settings.getByRole('switch', { name: '显示已隐藏的会话' })).toBeChecked();
   await settings.getByRole('switch', { name: '显示已隐藏的会话' }).uncheck();
-  // A day count out of range is refused in red and not saved; Esc puts the saved one back, as does focus leaving.
+  // Out of range: said in red and not saved. Esc, or the focus leaving, puts the saved value back.
   const days = settings.getByRole('textbox', { name: '只显示最近几天', exact: true });
   await expect(days).toHaveValue('15');
   await days.fill('400');
@@ -1149,7 +1123,7 @@ test('the sidebar filter hides sessions by rule and last activity, shows the hid
   await expect(days).toHaveValue('15');
   await days.fill('0');
   await days.press('Enter');
-  // 0 is no limit, shown as such.
+  // 0 is no limit.
   await expect(days).toHaveValue('');
   await expect(days).toHaveAttribute('placeholder', '不限');
   await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
@@ -1181,7 +1155,7 @@ test('已注销的工作空间 sits at the foot of the session list and folds as
   await expect(fold).toHaveAttribute('aria-expanded', 'true');
   await expect(group).toBeVisible();
 
-  // At the foot: the section and the note under it end where the list ends, well below 对话 on a short list.
+  // On a short list the section sits at the foot, well below 对话.
   const bottomOf = async (locator: Locator) => { const value = (await locator.boundingBox())!; return value.y + value.height; };
   const atFoot = async () => {
     const listBox = (await list.boundingBox())!;
@@ -1210,12 +1184,10 @@ test('已注销的工作空间 sits at the foot of the session list and folds as
   expect(await look(fold)).toEqual(await look(spaces));
   await spaces.click();
 
-  // The fold is the host's page state, as the sidebar filter is: a reload keeps it folded.
   await expect.poll(async () => (await savedState(page)).deletedWorkspacesFolded).toBe(true);
   await page.reload();
   await expect(fold).toHaveAttribute('aria-expanded', 'false');
   await expect(group).toHaveCount(0);
-  // Folded, a search still lists what it matches.
   await rail(page).getByRole('button', { name: '筛选会话', exact: true }).click();
   await rail(page).getByRole('textbox', { name: '筛选会话', exact: true }).fill('旧空间');
   await expect(gone.getByRole('button', { name: /^旧空间里的会话/ })).toBeVisible();
@@ -1235,7 +1207,7 @@ test('the brand names the connected host\'s version and opens its version popove
   await page.route('**/api/version', route => route.fulfill({ json: { version: '0.3.0-dev.18', minClient: '0.3.0-dev.1' } }));
   const brand = rail(page).locator('.shell-brand');
   await page.goto('/');
-  // Not connected: the name alone, no version, nothing to open.
+  // Not connected: there is no version.
   await expect(brand).toHaveText('Polyforge');
   await expect(brand.locator('small, button, summary, a, [tabindex]')).toHaveCount(0);
   await brand.click();
@@ -1255,7 +1227,6 @@ test('the brand names the connected host\'s version and opens its version popove
   await expect(panel.getByRole('link', { name: '查看发布' })).toHaveCount(0);
   await expect(brand.locator('.shell-brand-news')).toHaveCount(0);
   await expect(trigger).toHaveAttribute('aria-expanded', 'true');
-  // Under the brand, left edges aligned, inside the window.
   const button = (await trigger.boundingBox())!;
   const box = (await panel.boundingBox())!;
   expect(box.y - (button.y + button.height)).toBeGreaterThan(0);
@@ -1263,7 +1234,6 @@ test('the brand names the connected host\'s version and opens its version popove
   expect(Math.abs(box.x - button.x)).toBeLessThan(1);
   expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
   await page.screenshot({ path: info.outputPath('brand-version.png') });
-  // Esc closes it and hands focus back to the brand.
   await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();
   await expect(trigger).toBeFocused();
@@ -1285,7 +1255,7 @@ test('the brand shows the app icon beside the name, centred on it, signed out an
   }
 });
 
-// Once on each kind of screen, the design's values through ./screens.ts (a 普通屏 shows them at 13/12).
+// The design's values go through ./screens.ts: a 普通屏 shows them at 13/12.
 for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
   test.use({ deviceScaleFactor: screen.deviceScaleFactor });
   test('the sidebar takes the design\'s type: 550 links, regular session rows, 12px/700 section titles, a plain count and 11px time lines', async ({ page, request }) => {
@@ -1299,10 +1269,8 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
     for (const item of [rail(page).getByRole('button', { name: '工单入口' }), rail(page).getByRole('button', { name: '设置', exact: true })]) {
       expect(await type(item)).toMatchObject({ size: fontSize(screen, 12), weight: fontWeight(screen, 550, 12) });
     }
-    // A session row in the regular weight: its workspace's bold name stands above it.
     expect(await type(row)).toMatchObject({ size: fontSize(screen, 12), weight: '400' });
-    // 工作空间 and 对话 are one level of section title: both 12px/700 in the muted colour, each with
-    // its chevron, the two chevrons and the two names in one column.
+    // 工作空间 and 对话 are one level of section title, their chevrons and names in one column.
     const spaces = rail(page).getByRole('button', { name: '工作空间', exact: true });
     const general = rail(page).getByRole('button', { name: '对话', exact: true });
     for (const item of [spaces, general]) expect(await type(item)).toMatchObject({ size: fontSize(screen, 12), weight: fontWeight(screen, 700, 12) });
@@ -1323,8 +1291,8 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
   });
 });
 
-// A desktop window as narrow as a phone is not a phone (a phone is the phone app, or a touch browser up to
-// 700 px, mobile-shell.ts onPhone): the session tab bar, the theme menu and the drawer's workspace ⋯ stay.
+// A window as narrow as a phone is not a phone: that is the phone app, or a touch browser up to 700 px (mobile-shell.ts
+// onPhone).
 test('a desktop window at a phone\'s width keeps the desktop: the tab bar, the theme menu and the workspace ⋯', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page);
@@ -1342,7 +1310,7 @@ const ticket = { wi: 'wi_636', slug: 'polyforge#636', profile: 'default', projec
 const words = '用聊票技能和我聊 polyforge#636：先用三句话说清这张票要做什么，再一起把没定的地方定下来。';
 const chatDialog = (page: Page) => page.getByRole('dialog', { name: '选择会话开聊' });
 
-/** A picture for a review, in the directory TICKET_CHAT_SHOTS names. */
+/** TICKET_CHAT_SHOTS names a directory for review pictures. */
 async function shot(page: Page, name: string) {
   if (!process.env.TICKET_CHAT_SHOTS) return;
   if (page.viewportSize()!.width > 1000) await page.setViewportSize({ width: 1280, height: 800 });
@@ -1350,9 +1318,7 @@ async function shot(page: Page, name: string) {
 }
 
 const draftOf = (over: Partial<typeof ticket> = {}) => ({ ...ticket, key: `wi:default:${over.wi ?? ticket.wi}`, goal: '队列页签', status: 'draft', group: 'queue', ...over });
-/** One draft of each project the cases talk about. */
 const drafts = [draftOf(), ...['tools', 'fresh', 'gone'].map(project => draftOf({ wi: `wi_${project}`, slug: `${project}#1`, project }))];
-/** 「开聊」 on the ticket's card in 「队列」, wherever the page is. */
 async function startChat(page: Page, slug = ticket.slug) {
   if (await topJobs(page).getAttribute('aria-expanded') !== 'true') await topJobs(page).click();
   await jobsPanel(page).getByRole('tab', { name: /^队列/ }).click();
@@ -1410,7 +1376,7 @@ test('a ticket\'s talk offers only its project\'s main sessions, and says why th
   await shot(page, 'choice');
   await page.keyboard.press('Escape');
   await expect(chatDialog(page)).toHaveCount(0);
-  // The other project of the shared workspace lists the same sessions; none of `site`.
+  // `tools` shares its workspace, so its picker lists the same sessions and none of `site`.
   await startChat(page, 'tools#1');
   expect((await titles.allTextContents()).sort()).toEqual(['Claude 历史', 'Pi 历史', '未知会话']);
   await page.keyboard.press('Escape');
@@ -1427,7 +1393,6 @@ test('a talk in an existing session goes after its draft, once, the cursor at it
   await signIn(page);
   await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
   await composer(page).fill('还没发的话');
-  // From another page of the shell, twice.
   await rail(page).getByRole('button', { name: '记忆', exact: true }).click();
   for (const _ of [1, 2]) {
     await startChat(page);
@@ -1438,7 +1403,7 @@ test('a talk in an existing session goes after its draft, once, the cursor at it
     await expect(composer(page)).toBeFocused();
     expect(await cursor(page)).toEqual([words.length + 7, words.length + 7]);
   }
-  // A session no pane shows yet opens with the words alone.
+  // The session is in no pane yet.
   await startChat(page);
   await chatDialog(page).getByRole('button', { name: /站点会话/ }).click();
   await expect(selected(page)).toHaveAttribute('data-session', 'site');

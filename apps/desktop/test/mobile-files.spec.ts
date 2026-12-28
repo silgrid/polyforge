@@ -1,10 +1,7 @@
 // carries: packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/FileView.tsx, packages/ui/src/files/file-explorer.css, packages/ui/src/files/file-view.css, packages/ui/src/kit/mobile-shell.ts, packages/ui/src/kit/file-download.ts, packages/ui/src/kit/save-file.ts
-// The files panel as a phone's whole-screen page (dev.30 M-FILES; design client-phone-files, -file-view): the tree and
-// a file — two levels the phone app's back steps out of one at a time; a phone only reads a file, one the host may
-// replace too (editing is a computer's or a tablet's); 「⋯ → 下载」 saves through the page's one save
-// (save-file.ts): the app's saveFile where the app offers one (the app says where the file went), else the browser's
-// downloads. Once per phone width (playwright.config.ts phone-*).
-// Screenshots go to PF_MFILES_SHOTS when it is set.
+// A phone only reads a file, one the host may replace too: editing is a computer's or a tablet's. 「下载」 goes through
+// save-file.ts: the app's saveFile where the app offers one, else the browser's downloads. PF_MFILES_SHOTS names a
+// directory for review pictures.
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -26,13 +23,13 @@ const explorer = (page: Page) => page.getByRole('complementary', { name: '文件
 const tree = (page: Page) => explorer(page).getByRole('navigation', { name: '项目文件树' });
 const row = (page: Page, name: string) => tree(page).getByRole('button', { name, exact: true });
 const button = (page: Page, name: string) => explorer(page).getByRole('button', { name, exact: true });
-/** The file's ⋯ (a <summary>, which has no button role). */
+/** A <summary> has no button role. */
 const more = (page: Page) => explorer(page).locator('summary[aria-label="更多操作"]');
 
 const plan = '# 计划\n\n- 第一步\n';
 const hostFiles = (): Record<string, HostFile> => ({ 'plan.md': { text: plan }, 'main.ts': { text: 'export const answer = 42;\n' } });
 
-/** The Android app, with `saveFile` when `saves`: it records each call and answers window.__fileSaveAnswer. */
+/** `saves`: the app has a saveFile, which records each call and answers window.__fileSaveAnswer. */
 const phoneApp = (page: Page, saves: boolean) => fakeAndroidApp(page, (_app, saves) => {
   window.__fileSaves = [];
   window.__fileSaveAnswer = { ok: true };
@@ -57,7 +54,6 @@ async function routeDownloads(page: Page, files: Record<string, HostFile>) {
   });
 }
 
-/** Signs in, opens the seeded Pi session and its files page. */
 async function openFiles(page: Page) {
   await signIn(page);
   // The session list is a drawer at a phone's width, a sidebar in a phone app turned sideways.
@@ -94,7 +90,7 @@ test('in the phone app the files page goes tree → file, reads the file only, a
   await openFiles(page);
   const width = page.viewportSize()!.width;
 
-  // The tree: the whole width below the top bar, finger-sized rows, no tabs.
+  // The whole width below the top bar, finger-sized rows, no tabs.
   const panel = await box(explorer(page));
   expect(panel.x).toBe(0);
   expect(panel.width).toBe(width);
@@ -104,7 +100,7 @@ test('in the phone app the files page goes tree → file, reads the file only, a
   await expectFinger(row(page, 'plan.md'), { box: 40 });
   await shot(page, 'mfiles-01-tree');
 
-  // The file, read only though the host may replace it: back, its name and path, ⋯; the rendered Markdown, no 编辑.
+  // Read only, though the host may replace it.
   await row(page, 'plan.md').tap();
   await expect(explorer(page).getByRole('heading', { name: 'plan.md', level: 2 })).toBeVisible();
   await expect(tree(page)).toBeHidden();
@@ -115,7 +111,6 @@ test('in the phone app the files page goes tree → file, reads the file only, a
     expect(control.x + control.width).toBeLessThanOrEqual(width);
   }
   await shot(page, 'mfiles-02-view');
-  // Its source, from ⋯, is read only too.
   await more(page).tap();
   await explorer(page).getByRole('menuitem', { name: '显示源码', exact: true }).tap();
   await expect(explorer(page).getByText('第一步')).toBeVisible();
@@ -128,7 +123,7 @@ test('in the phone app the files page goes tree → file, reads the file only, a
   await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '文件', exact: true }).tap();
   await expect(explorer(page).getByRole('heading', { name: 'plan.md', level: 2 })).toBeVisible();
 
-  // Back: the file → the tree (its row marked), the tree → the panel closes.
+  // Back: from the file to the tree, its row marked, then the panel closes.
   expect(await pressBack(page)).toBe(true);
   await expect(tree(page)).toBeVisible();
   await expect(row(page, 'plan.md')).toHaveAttribute('aria-current', 'true');
@@ -136,7 +131,7 @@ test('in the phone app the files page goes tree → file, reads the file only, a
   await expect(explorer(page)).toBeHidden();
 });
 
-// A phone app turned sideways is wider than the phone layout (700 px) and still a phone: it reads a file only.
+// Sideways it is wider than the phone layout (700 px) and still a phone.
 test('in the phone app turned sideways a file is still read only @phone-390-only', async ({ page }) => {
   await page.setViewportSize({ width: 844, height: 390 });
   await phoneApp(page, false);
@@ -161,7 +156,7 @@ test('in the phone app 「⋯ → 下载」 hands the app the host route, which 
   await openFiles(page);
   await row(page, 'plan.md').tap();
 
-  // ⋯: the other view, 下载, 插入到草稿, 复制路径; back closes the menu before it leaves the file.
+  // Back closes the menu before it leaves the file.
   await more(page).tap();
   const menu = explorer(page).getByRole('menu', { name: '更多操作' });
   await expect(menu.getByRole('menuitem')).toHaveText(['显示源码', '下载', '插入到草稿', '复制路径']);
@@ -171,7 +166,6 @@ test('in the phone app 「⋯ → 下载」 hands the app the host route, which 
   await expect(menu).toBeHidden();
   await expect(explorer(page).getByRole('heading', { name: 'plan.md', level: 2 })).toBeVisible();
 
-  // 显示源码 shows the text read-only; 显示预览 renders it again.
   await more(page).tap();
   await menu.getByRole('menuitem', { name: '显示源码', exact: true }).tap();
   await expect(explorer(page).locator('.file-code')).toContainText('- 第一步');
@@ -185,7 +179,7 @@ test('in the phone app 「⋯ → 下载」 hands the app the host route, which 
   await expect.poll(() => page.evaluate(() => window.__fileSaves)).toEqual([
     { url: `/api/sessions/seed-pi/file-download?${new URLSearchParams({ path: 'plan.md' })}`, name: 'plan.md', mime: '' },
   ]);
-  // The app tells (Android's 「已存到「下载」 · 打开」): the page adds nothing.
+  // The app says where the file went, so the page adds nothing.
   await expect(explorer(page).getByRole('alert')).toHaveCount(0);
   await expect(explorer(page).getByText('已开始下载')).toHaveCount(0);
 
@@ -218,8 +212,8 @@ test('in a phone\'s browser 「⋯ → 下载」 hands the file to the browser\'
   await expect(explorer(page).getByRole('alert')).toHaveCount(0);
 });
 
-// A touch screen wider than a phone edits (a tablet in a browser); left unsaved as it turns into a phone's width, the
-// file says so on the phone and is saved or dropped from there — the edit is not left where nobody sees it.
+// A tablet in a browser edits. An edit left unsaved as the screen turns into a phone's width is not left where nobody
+// sees it: the file says so and is saved or dropped from there.
 test('in a touch browser a file edited wider than a phone and left unsaved says so at a phone\'s width, saved from there @phone-390-only', async ({ page }) => {
   const files = hostFiles();
   const saves = await editableHost(page, files);

@@ -1,6 +1,5 @@
 // carries: packages/ui/src/kit/image-attachments.ts
-// The chat's smaller copy of a large image (shrinkImage), run in a real browser: the pictures are drawn there, so the
-// decoding, the scaling and the encoding are the browser's own.
+// shrinkImage in a real browser: the decoding, the scaling and the encoding are the browser's own.
 import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
@@ -20,7 +19,7 @@ test.beforeEach(async ({ page }) => {
   await page.addScriptTag({ content: bundle });
 });
 
-/** What the page makes of a file: the prepared image, its own size, and its colour at the middle of each edge; or why not. */
+/** The prepared image, its own size and its colour at the middle of each edge; or why there is none. */
 async function shrink(page: Page, { name, type, bytes }: Input) {
   return page.evaluate(async ({ name, type, base64 }) => {
     const { shrinkImage } = (window as unknown as { attachments: Attachments }).attachments;
@@ -63,7 +62,7 @@ async function draw(page: Page, width: number, height: number, type: string, { g
   }, { width, height, type, grain, clear, quality }), 'base64');
 }
 
-/** The JPEG with an EXIF block that says it is to be shown turned a quarter clockwise, as a phone held upright writes. */
+/** Adds an EXIF block that says the picture is shown turned a quarter clockwise, as a phone held upright writes it. */
 function turned(jpeg: Buffer): Buffer {
   const exif = Buffer.from('457869660000' + '4d4d002a00000008' + '0001' + '011200030000000100060000' + '00000000', 'hex');
   const head = Buffer.from([0xff, 0xe1, 0, exif.length + 2]);
@@ -110,14 +109,14 @@ test('a small picture goes as it is', async ({ page }) => {
 });
 
 test('a picture whose smaller copy would be the larger file goes as it is', async ({ page }) => {
-  // Written once at a low quality already: at the copy's own, its grain takes more even scaled down.
+  // Low quality already: written again at the copy's own quality, its grain takes more bytes even scaled down.
   const bytes = await draw(page, 3000, 1500, 'image/jpeg', { grain: 90, quality: 0.2 });
   expect(await shrink(page, { name: 'a.jpg', type: 'image/jpeg', bytes }))
     .toMatchObject({ kept: true, width: 3000, image: { mimeType: 'image/jpeg', size: bytes.length } });
 });
 
 test('without WebP the copy is a JPEG, white where the picture is see-through', async ({ page }) => {
-  // As Safari answers a type it cannot write: a PNG.
+  // Safari answers a type it cannot write with a PNG.
   await page.evaluate(() => {
     const write = HTMLCanvasElement.prototype.toBlob;
     HTMLCanvasElement.prototype.toBlob = function (done, type, quality) {
@@ -126,14 +125,14 @@ test('without WebP the copy is a JPEG, white where the picture is see-through', 
   });
   const picture = await shrink(page, { name: 'a.png', type: 'image/png', bytes: await draw(page, 3000, 1500, 'image/png', { grain: 24 }) });
   expect(picture).toMatchObject({ width: 2896, height: 1448, image: { mimeType: 'image/jpeg' } });
-  // Nearly transparent grain: a large PNG that a JPEG without a white ground would turn black.
+  // A JPEG has no transparency: without a white ground this would turn black.
   const clear = await shrink(page, { name: 'b.png', type: 'image/png', bytes: await draw(page, 3000, 1500, 'image/png', { grain: 6, clear: true }) });
   expect(clear.image!.mimeType).toBe('image/jpeg');
   for (const channel of clear.top!.slice(0, 3)) expect(channel).toBeGreaterThan(235);
 });
 
 test('a GIF is never written again, whatever its size', async ({ page }) => {
-  // One 1 × 1 frame, then a comment block over and over up to 600 KB.
+  // One 1 × 1 frame, then comment blocks up to 600 KB.
   const gif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
   const comment = Buffer.concat([Buffer.from([0x21, 0xfe, 255]), Buffer.alloc(255, 65), Buffer.from([0])]);
   const bytes = Buffer.concat([gif.subarray(0, -1), ...Array.from({ length: 2400 }, () => comment), gif.subarray(-1)]);

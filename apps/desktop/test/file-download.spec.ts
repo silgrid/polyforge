@@ -1,12 +1,9 @@
 // carries: apps/station/src/faces/files.ts, packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/FileView.tsx, packages/ui/src/kit/file-download.ts, packages/ui/src/kit/save-file.ts, packages/ui/src/files/file-explorer.css, packages/ui/src/files/file-view.css, packages/files/src/files.ts
-// The files panel's 「下载」 against the real file routes (packages/files/src/files.ts) over real files: a file row's
-// download button and the open file's 「下载」 hand the file to the browser's downloads (its bytes checked by sha256),
-// a refusal reads in words, and a phone (390) taps the same button without hovering. With a phone app that saves files
-// (dev.30 M-BRIDGE) the same button hands the app the host route instead, its failure in the panel's words. Screenshots go to
-// PF_DLFILE_SHOTS when it is set. The package was written an hour ago, as a host's files
-// usually were, and each 「下载」 still asks the host, its one-byte read included: the fixture answers no-store as
-// station.ts answers every request. Without it a browser keeps the read's answer fresh for a tenth of the file's age
-// (heuristic freshness from last-modified) and a refusal after a first download would go unsaid.
+// The real file routes (packages/files/src/files.ts) over real files. The package was written an hour ago, as a host's
+// files usually were, and the fixture answers no-store as station.ts does: otherwise a browser keeps the first read
+// fresh for a tenth of the file's age (heuristic freshness from last-modified), and a refusal after a first download
+// would go unsaid. In a phone app that saves files 「下载」 hands the app the host route. PF_DLFILE_SHOTS names a directory
+// for review pictures.
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
@@ -39,7 +36,6 @@ async function openPanel(page: Page, phone = false) {
   await expect(row(page, '迁移')).toBeVisible();
 }
 
-/** Downloads through `click`: the browser's download, its suggested name and its bytes' sha256. */
 async function downloaded(page: Page, click: () => Promise<void>) {
   const [download] = await Promise.all([page.waitForEvent('download'), click()]);
   const path = await download.path();
@@ -54,7 +50,7 @@ test.beforeEach(async ({ page }) => {
   utimesSync(join(host.work, '迁移', packageName), anHourAgo, anHourAgo);
   host.put('README.md', '# 说明\n\n迁移包在 迁移/ 目录。\n');
   host.put('notes.txt', 'notes');
-  // One column (the tree a tab): a right panel dragged to 389px, below the 520px split the default opens with.
+  // One column (the tree a tab): 389 px is below the 520 px split.
   await host.reset(page, { clientState: { rightSidebarWidth: 389 } });
 });
 
@@ -70,7 +66,6 @@ test('a file row and the open file download the file as it is on the host; a ref
   expect(fromRow).toEqual({ name: packageName, sha: sha(packageBytes), failure: null });
   await expect(explorer(page).getByRole('alert')).toHaveCount(0);
 
-  // A binary file opens without a preview; its bar's 「下载」 fetches it.
   await row(page, packageName).click();
   const view = explorer(page).locator('.file-view');
   await expect(view).toContainText('二进制文件');
@@ -78,7 +73,7 @@ test('a file row and the open file download the file as it is on the host; a ref
   expect(fromView).toEqual({ name: packageName, sha: sha(packageBytes), failure: null });
   await shoot(page, '02-file-view-download-1440');
 
-  // Gone from the host after the listing: no download starts, the panel says why.
+  // Gone from the host after the listing.
   await explorer(page).getByRole('tab', { name: 'work' }).click();
   rmSync(join(host.work, 'notes.txt'));
   let started = false;
@@ -91,7 +86,7 @@ test('a file row and the open file download the file as it is on the host; a ref
   expect(started).toBe(false);
   await alert.getByRole('button', { name: '关闭提示', exact: true }).click();
   await expect(alert).toHaveCount(0);
-  // Each 「下载」 asked the host twice, its one-byte read and the download itself, none answered by the browser's cache.
+  // Twice each: the one-byte read and the download itself, none answered by the browser's cache.
   expect(host.downloads).toEqual([`迁移/${packageName}`, `迁移/${packageName}`, `迁移/${packageName}`, `迁移/${packageName}`, 'notes.txt']);
 });
 
@@ -117,7 +112,7 @@ test('with a phone app that saves files the row hands the app the host route; it
     const win = window as unknown as { __saves: unknown[]; __saveAnswer: unknown };
     win.__saves = [];
     win.__saveAnswer = { ok: true };
-    // saveFile only (no phone platform): the desktop file panel stays, the save goes to the app.
+    // saveFile only, no phone platform: the desktop file panel stays and the save goes to the app.
     Object.defineProperty(window, 'polyforgeClient', { value: Object.freeze({
       async saveFile(source: { url?: string }, name: string, mime: string) { win.__saves.push({ source, name, mime }); return win.__saveAnswer; },
     }) });
@@ -132,7 +127,7 @@ test('with a phone app that saves files the row hands the app the host route; it
   await expect.poll(saves).toEqual([{
     source: { url: `/api/sessions/seed-pi/file-download?${new URLSearchParams({ path: `迁移/${packageName}` })}` }, name: packageName, mime: '',
   }]);
-  // The app says where the file went; the panel adds nothing. A failure the app reports, with the host's status, reads in words.
+  // The app itself says where the file went, so the panel adds nothing; a failure the app reports reads in words.
   await expect(explorer(page).getByRole('alert')).toHaveCount(0);
   await expect(explorer(page).getByRole('status').filter({ hasText: '已开始下载' })).toHaveCount(0);
   await page.evaluate(() => {
@@ -163,7 +158,7 @@ test.describe('phone 390', () => {
     await row(page, packageName).tap();
     const view = explorer(page).locator('.file-view');
     await expect(view).toContainText('二进制文件');
-    // A phone's file has its 下载 under ⋯ (M-FILES, mobile-files.spec.ts).
+    // A phone's file has its 下载 under ⋯.
     await view.locator('summary[aria-label="更多操作"]').tap();
     await expect(view.getByRole('menuitem', { name: '下载', exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);

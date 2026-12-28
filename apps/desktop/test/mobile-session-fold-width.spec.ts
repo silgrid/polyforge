@@ -4,8 +4,7 @@ import type { Page } from '@playwright/test';
 import { emit, fold, open, routeHistory, thread } from './session-quiet.ts';
 import { expect, send, working } from './session-turn-error.ts';
 
-// Nothing in a session's thread makes it slide sideways on a phone: a fold's line longer than the screen ends in an
-// ellipsis, and the at-work line cuts a long tool name or description. Each test sizes the page itself, at every phone width.
+// Nothing in a session's thread may make it slide sideways. Each test sizes the page itself, at every phone width.
 const widths = [360, 390, 412];
 
 const text = (value: string) => [{ type: 'text', text: value }];
@@ -24,7 +23,7 @@ function wokenTurn(): [string, Record<string, unknown>][] {
   return rows.map((row, index) => [`row-${index}`, row]);
 }
 
-/** The thread at `width`: how far it slides sideways, and how far `line` reaches past the message column. */
+/** How far the thread slides sideways at `width`, and how far `line` reaches past the message column. */
 async function fit(page: Page, width: number, line: string) {
   await page.setViewportSize({ width, height: 800 });
   return thread(page).evaluate((element, line) => ({ sideways: element.scrollWidth - element.clientWidth,
@@ -59,7 +58,7 @@ test('the at-work line cuts a long tool name and the thread does not slide sidew
   const line = working(page);
   await expect(line).toContainText(`正在写 ${toolName} 参数`);
   await expectCut(page, name => info.outputPath(`writing-${name}.png`));
-  // A command's description is cut the same way, its time beside it whole.
+  // Cut the same way, its time beside it whole.
   const description = '把整个安卓应用从干净目录重新打一遍并核对所有签名与渠道包';
   await emit(request, 'seed-pi', { type: 'tool_execution_start', toolCallId: 'call-1', toolName: 'Bash', toolKey: key(721),
     args: { command: './build-android.sh --release --all-channels', description }, startedAt: Date.now() - 125_000 });
@@ -68,7 +67,7 @@ test('the at-work line cuts a long tool name and the thread does not slide sidew
   await expectCut(page, name => info.outputPath(`running-${name}.png`));
 });
 
-/** At every phone width the at-work line stays one line in the screen: what it names cut with an ellipsis, its detail whole. */
+/** What the at-work line names is cut with an ellipsis, its detail whole. */
 async function expectCut(page: Page, shot: (name: string) => string) {
   const line = working(page);
   for (const width of widths) {

@@ -5,14 +5,12 @@ import { expectApart, expectInUse, main, openAccounts, serveAccounts, used, work
 import { button, expectFinger, iconButton, missed } from './finger-target.ts';
 import { expectFits } from './harness-quota-fixture.ts';
 
-// Several Claude Code accounts and a gateway on a phone, whose width the project sets.
-
 const long = '一个名字特别特别长长长长长长长长长长长长长长长的公司订阅账号';
 const sideways = (page: Page) => page.evaluate(() => {
   const content = document.querySelector('.pf-settings-content')!;
   return Math.max(document.documentElement.scrollWidth - innerWidth, content.scrollWidth - content.clientWidth);
 });
-/** The gateway's 「API 网关」: not cut short, and under none of its buttons. */
+/** Not cut short, and under none of its buttons. */
 const expectWhole = async (gateway: Locator) => {
   const kind = gateway.getByText('· API 网关', { exact: true });
   await expect(kind).toBeVisible();
@@ -37,7 +35,7 @@ test('the rows, an open ⋯, a name being changed and a sign-in fit the width, e
   await expectFinger(row('工作账号').locator('summary'), iconButton);
   await row('工作账号').locator('summary').click();
   for (const item of await row('工作账号').getByRole('menuitem').all()) expect((await item.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
-  // The menu lies over the rows after it: its last item takes the tap.
+  // The menu lies over the rows after it.
   await row('工作账号').getByRole('menuitem', { name: '移除', exact: true }).tap();
   const dialog = page.getByRole('dialog', { name: '移除「工作账号」？' });
   await expect(dialog).toBeVisible();

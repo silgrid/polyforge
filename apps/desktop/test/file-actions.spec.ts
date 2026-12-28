@@ -1,8 +1,5 @@
 // carries: packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/file-explorer.css, packages/ui/src/files/file-entry.ts, packages/ui/src/files/WorkspaceShell.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/session/connection/index.ts
-// The file tree's row menu: a right click (a trackpad's two-finger press) or a row's 「⋯」 opens 新建文件, 新建文件夹,
-// 重命名, 删除, 复制路径 and 在终端打开; a name is typed in place, a delete is confirmed first and a name already taken
-// is refused where it was typed. A row lights up whole, as a sidebar row. The host's /api/sessions/<id>/file-entry is a
-// fake tree in the page (packages/files/src/files.ts is its own suite's).
+// The host's /api/sessions/<id>/file-entry is a fake tree in the page; packages/files/src/files.ts is its own suite's.
 import { expect, test } from '@playwright/test';
 import type { Page, Request } from '@playwright/test';
 import { routeFiles } from './file-explorer-fixture.ts';
@@ -15,7 +12,7 @@ const filesTool = (page: Page) => page.getByRole('group', { name: '工作区工�
 
 type Change = { method: string; body?: Record<string, unknown>; path?: string | null };
 
-/** A tree of the session directory in the page: its listing and its changes, refusing a name already there. */
+/** The session directory's tree: its listing and its changes, refusing a name already there. */
 async function fakeTree(page: Page) {
   const entries = new Map<string, 'file' | 'directory'>([['docs', 'directory'], ['docs/guide.md', 'file'], ['README.md', 'file'], ['src', 'directory']]);
   const changes: Change[] = [];
@@ -88,7 +85,6 @@ test('a right click opens the row menu; 新建文件 and 新建文件夹 type th
   await page.emulateMedia({ colorScheme: 'light' });
   await menu(page).getByRole('menuitem', { name: '新建文件', exact: true }).click();
   await expect(menu(page)).toHaveCount(0);
-  // The folder opens and the name is typed at the top of its rows.
   const name = explorer(page).getByRole('textbox', { name: '新文件的名称' });
   await expect(name).toBeFocused();
   await expect(row(page, 'guide.md')).toBeVisible();
@@ -104,7 +100,6 @@ test('a right click opens the row menu; 新建文件 and 新建文件夹 type th
   await explorer(page).getByRole('textbox', { name: '新文件夹的名称' }).press('Enter');
   await expect(row(page, 'assets')).toBeVisible();
   expect(changes.at(-1)?.body).toEqual({ parent: '', name: 'assets', kind: 'directory' });
-  // A name already taken is refused where it was typed; Esc gives up.
   await explorer(page).locator('.file-explorer-tree').click({ button: 'right', position: { x: 60, y: 300 } });
   await expect(menu(page).getByRole('menuitem')).toHaveText(['新建文件', '新建文件夹', '复制路径', '在终端打开']);
   await menu(page).getByRole('menuitem', { name: '新建文件', exact: true }).click();
@@ -157,7 +152,6 @@ test('删除 asks first, naming the path and that a folder goes with all inside 
   await dialog.getByRole('button', { name: '删除', exact: true }).click();
   await expect(row(page, 'docs')).toHaveCount(0);
   expect(changes.filter(change => change.method === 'DELETE')).toEqual([{ method: 'DELETE', body: undefined, path: 'docs' }]);
-  // A file's confirmation names only the file.
   await row(page, 'README.md').click({ button: 'right' });
   await menu(page).getByRole('menuitem', { name: '删除', exact: true }).click();
   await expect(page.getByRole('dialog', { name: '删除 README.md？' })).toContainText('将删除 README.md。删除后无法恢复');
@@ -182,7 +176,6 @@ test('the keyboard opens the same menu from a row\'s 「⋯」: arrows move, Esc
   await page.keyboard.press('Escape');
   await expect(menu(page)).toHaveCount(0);
   await expect(more).toBeFocused();
-  // 复制路径 copies the absolute path and leaves the focus on the 「⋯」.
   await page.keyboard.press('Enter');
   await menu(page).getByRole('menuitem', { name: '复制路径', exact: true }).press('Enter');
   await expect(page.getByRole('status').filter({ hasText: '已复制路径 /fixture/work/src' })).toBeVisible();

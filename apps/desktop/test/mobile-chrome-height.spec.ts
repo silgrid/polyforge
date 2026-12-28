@@ -1,10 +1,7 @@
 // carries: apps/desktop/src/renderer/app-shell.css, packages/ui/src/session/SessionPanes.tsx, packages/ui/src/session/tab-drag.ts, packages/ui/src/session/session-panes.css, packages/ui/src/workitem/work-items-view.css, packages/ui/src/session/session-view.css
-// The phone's chrome 15% shorter (owner 2026-12-03, MOBH), once per phone width (playwright.config.ts phone-*), 844 px
-// tall: on a phone's touch screen the top bar, the session tab bar and every side panel's tab header keep 85% of
-// their old height, in whole pixels, and their controls shrink with them yet stay 32 px targets at least; the work
-// page's 工单/任务 tabs are 32 px, pressed over 44. The top bar names no session; its four tools are 36 px wide. The row under the message box is 32 px.
-// The safe areas of an installed web app stay outside the bar. A desktop keeps its sizes
-// (side-panel.spec.ts, desktop-chrome.spec.ts). A session tab is at most 140 px there (session-tabs.ts).
+// On a phone's touch screen the bars keep 85% of `before`, in whole pixels; their controls shrink with them yet stay 32
+// px targets at least. The work page's 工单/任务 tabs are 32 px, pressed over 44. The safe areas of an installed web app
+// stay outside the bar. A desktop keeps its sizes (side-panel.spec.ts, desktop-chrome.spec.ts).
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { fakeAndroidApp } from './fake-bridges.ts';
@@ -13,7 +10,7 @@ import { rangePreferences } from '@polyforge/ui/kit/state';
 import { signIn } from './page-fixture.ts';
 import { checkTabs, dragTab, longTitles, setScale, tabSessions } from './session-tabs.ts';
 
-/** The heights before (dev.27 at 390×844, touch), and 85% of each. */
+/** The full heights; a phone's bars keep 85% of each. */
 const before = { topbar: 48, topControl: 44, tabbar: 42, tabControl: 38 } as const;
 const shorter = (px: number) => Math.round(px * .85);
 const target = 32;
@@ -27,7 +24,7 @@ const tool = (page: Page, name: string) => page.getByRole('group', { name: '工�
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const navButton = (page: Page) => page.getByRole('button', { name: '会话导航', exact: true });
 
-/** Each of `controls` is `height` tall (a 32 px target at least) and lies inside `bar`. */
+/** Each control is `height` tall (a 32 px target at least) and lies inside `bar`. */
 async function controlsInside(bar: Locator, controls: Locator, height?: number) {
   const outer = await box(bar);
   const all = await controls.all();
@@ -106,10 +103,9 @@ test('the work page\'s 工单/任务 tabs are 32 px tall and pressed over 44 @ph
   for (const tab of await tabs.getByRole('button').all()) await expectFinger(tab, button);
 });
 
-// The drawer's rows: the brand 42 px; the four pages in one row, 36 px; a section title 32 px and its buttons with it; a
-// workspace, a session (no gap between two) and the buttons in them 36 px; the foot's icons 40 px. The workspace's name
-// 14 px bold, a session's title 13 px in the regular weight. Every row stays clickable across its whole width and an
-// icon button in it is 44 px wide.
+// The drawer's rows: brand 42 px, the four pages in one row 36, a section title 32, a workspace or a session and its
+// buttons 36 with no gap, the foot's icons 40. Every row stays clickable across its whole width and an icon button in
+// it is 44 px wide.
 const row = 36;
 const titleRow = 32;
 const footIcon = 40;
@@ -123,7 +119,7 @@ test('the drawer\'s rows: the pages in one row, sessions and workspaces 36 px, s
   const top = async (locator: Locator) => (await box(locator)).top;
   const brand = await box(drawer.locator('.shell-brand'));
   expect(brand.height).toBe(42);
-  // The four pages side by side right under the brand, with no title of their own; equal in width, touching.
+  // Right under the brand, with no title of their own; equal in width, touching.
   await expect(drawer.getByRole('button', { name: 'polyforge', exact: true })).toHaveCount(0);
   const links = pages.map(name => drawer.getByRole('button', { name, exact: true }));
   const cells = await Promise.all(links.map(link => link.evaluate(element => element.getBoundingClientRect().toJSON() as DOMRect)));
@@ -144,7 +140,7 @@ test('the drawer\'s rows: the pages in one row, sessions and workspaces 36 px, s
     expect(Math.round((await box(drawer.getByRole('button', { name, exact: true }))).height), name).toBe(titleRow);
   }
   expect(Math.round((await box(drawer.locator('.shell-projects-heading').first())).height)).toBe(titleRow);
-  // 设置, 端口 and 反馈问题 as icons side by side at the drawer's foot's right end, each 44 × 40 px, named and titled.
+  // At the right end of the drawer's foot, each 44 × 40 px.
   const footer = drawer.locator('.shell-rail-footer');
   const refresh = drawer.locator('.shell-brand').getByRole('button', { name: '刷新页面', exact: true });
   await expect(refresh).toHaveAttribute('title', '刷新页面');
@@ -160,7 +156,7 @@ test('the drawer\'s rows: the pages in one row, sessions and workspaces 36 px, s
   }
   const reload = await rect(refresh);
   expect([Math.round(reload.width), Math.round(reload.height)]).toEqual([iconWidth, footIcon]);
-  // Beside the name and version, neither of them cut, inside the drawer.
+  // Beside the name and version, neither of them cut.
   const name = drawer.locator('.shell-brand-button');
   expect((await rect(name)).right).toBeLessThanOrEqual(reload.left);
   expect(await name.locator('.shell-brand-text').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
@@ -191,12 +187,11 @@ test('the drawer\'s rows: the pages in one row, sessions and workspaces 36 px, s
   expect(await css(workspace, '.shell-workspace-name', 'font-weight')).toBe('500');
   expect(await css(sessions.first(), '.shell-session-title', 'font-size')).toBe('13px');
   expect(await css(sessions.first(), '.shell-session-title', 'font-weight')).toBe('400');
-  // An icon button is 44 px wide.
   const width = (locator: Locator) => locator.evaluate(element => element.getBoundingClientRect().width);
   for (const button of await drawer.locator(':is(.shell-icon-button, .shell-group-menu summary):visible').all()) {
     expect(await width(button), String(button)).toBeGreaterThanOrEqual(iconWidth);
   }
-  // A session's menu keeps a finger's rows: 删除 is one of them.
+  // A menu keeps a finger's rows.
   await drawer.locator('.shell-session-item summary').first().click();
   const items = drawer.getByRole('menu').getByRole('menuitem');
   await expect(items).toHaveText(['重命名', '归档', '删除']);
@@ -246,8 +241,8 @@ test('the page links at the largest interface font stand in two rows, none cut, 
 });
 
 test('the phone apps keep their safe areas: the bar sits below the status bar at its shorter height @phone-390-only', async ({ page }) => {
-  // The Android app pads its WebView itself (no inset); an installed web app leaves the status bar and the
-  // home indicator to env(safe-area-inset-*): Chromium's override stands in for an iPhone with a Dynamic Island.
+  // The Android app pads its WebView itself, so there is no inset; an installed web app leaves the status bar and the
+  // home indicator to env(safe-area-inset-*). Chromium's override stands in for an iPhone with a Dynamic Island.
   await fakeAndroidApp(page);
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 59, bottom: 34, left: 0, right: 0 } });
@@ -261,7 +256,7 @@ test('the phone apps keep their safe areas: the bar sits below the status bar at
   expect((await box(page.locator('.shell-topbar'))).top).toBe(0);
 });
 
-// A phone's tabs: at most 140 px at scale 1 (desktop 180, session-panes.spec.ts), so a 390 px bar shows two and a bit.
+// At most 140 px at scale 1 (desktop 180, session-panes.spec.ts), so a 390 px bar shows two and a bit.
 test('a session tab is at most 140 px wide on a phone and grows with the interface font, with no icon', async ({ page, request }, info) => {
   const titles = [...longTitles, '你好，查天气'];
   expect((await request.post('/__fixture/reset', { data: { clientState: { uiFontSizeHighDpi: '12' }, sessions: tabSessions(titles) } })).ok()).toBe(true);
@@ -307,7 +302,7 @@ test('a tab held for half a second is dragged, a swipe still scrolls the tab bar
   await expect(tab(1)).toHaveAttribute('aria-selected', 'true');
   expect(await order()).toBe('1 2 3 4 5');
 
-  // Held, then moved: the bar stays and the tab goes.
+  // Held first, so the move drags the tab instead of scrolling the bar.
   const release = await dragTab(page, tab(2), { x: x + 30, y: middle }, 700);
   expect(await scrolled()).toBe(0);
   await expect(bar.locator('.pane-drop')).toHaveCount(1);
@@ -327,8 +322,7 @@ test('a tab held for half a second is dragged, a swipe still scrolls the tab bar
   expect(await order()).toBe(kept);
 });
 
-// The row under the message box (添加附件, model, Effort, 权限, the context use) 32 px instead of 39: its chips 30 px
-// tall, each still at least 44 px wide.
+// The row under the message box is 添加附件, model, Effort, 权限 and the context use.
 test('the row under the message box is 32 px, its chips 30 px tall and a finger wide', async ({ page }) => {
   await signInByTouch(page);
   await openSession(page);

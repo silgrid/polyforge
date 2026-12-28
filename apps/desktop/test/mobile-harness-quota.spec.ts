@@ -6,8 +6,6 @@ import { at, expectFits, long, meter, ok, serveQuota } from './harness-quota-fix
 import { signIn } from './page-fixture.ts';
 import { settingsDialog, settingsNav } from './settings-nav.ts';
 
-// The account and its quota on a phone, whose width the project sets.
-
 const balance: QuotaMeter = { type: 'balance', label: '余额', total: '123456789.00', unit: 'CNY',
   parts: [{ label: '充值', total: '123456000.00' }, { label: '赠送', total: '789.00' }] };
 const quota: HarnessQuota = { supported: true, interval: 30, nextAt: at(26, 10, 27), note: '官方没有说明能不能定时查，默认关闭',

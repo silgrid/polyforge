@@ -11,8 +11,8 @@ import { createGitIdentity } from '@polyforge/host/station';
 import { identityPages } from '../../station/src/faces/host.ts';
 import { signedIn } from '../../station/test/faces/accounts-page.ts';
 
-// 设置 › 主机 › Git 与 GitHub › 提交身份 against the real route (packages/host/src/git-identity.ts) and a real git, its HOME a temporary
-// directory: nothing reads or writes the machine's own ~/.gitconfig.
+// The real route (packages/host/src/git-identity.ts) and a real git, its HOME a temporary directory: nothing touches
+// the machine's own ~/.gitconfig.
 const company = 'owner@gmicloud.example';
 const noreply = '1234+owner@users.noreply.github.com';
 const ownerSample = `[user]\n\tname = Owner Name\n\temail = ${noreply}\n`
@@ -29,10 +29,9 @@ const host = tlsFixture((request, response, { url, origin, verify }) => {
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const region = (page: Page) => settings(page).getByRole('region', { name: 'Git 与 GitHub 设置', exact: true });
-/** 提交身份, the page's first section (this fixture serves no GitHub route: that section says it cannot read). */
+/** This fixture serves no GitHub route, so the page's other section says it cannot read. */
 const identitySection = (page: Page) => region(page).getByRole('region', { name: '提交身份', exact: true });
 
-/** The committer email a real git resolves in a fresh repository whose origin is url. */
 function resolvedEmail(url: string): string {
   const repo = mkdtempSync(join(root, 'repo-'));
   const env = { HOME: home, PATH: process.env.PATH ?? '', GIT_CONFIG_NOSYSTEM: '1' };
@@ -64,7 +63,6 @@ test('the owner sample shows its hand-written includes read-only; rules are adde
   writeFileSync(join(home, '.gitconfig-gmicloud'), `[user]\n\temail = ${company}\n`);
   await openGitIdentity(page);
   const view = region(page);
-  // Two tabs: 提交身份 first, then the GitHub account and gh.
   await expect(settingsTabs(page)).toHaveText(['提交身份', 'GitHub']);
   await expect(view.getByRole('heading', { level: 3 })).toHaveText(['提交身份', '按仓库地址', '手工配置（只读）']);
   const defaults = view.getByRole('group', { name: '默认身份', exact: true });
@@ -79,13 +77,11 @@ test('the owner sample shows its hand-written includes read-only; rules are adde
   ]);
   await expect(manual.getByRole('textbox')).toHaveCount(0);
 
-  // add
   await view.getByRole('button', { name: '添加规则' }).click();
   const draft = view.getByRole('group', { name: '新规则', exact: true });
   await draft.getByLabel('仓库地址').fill('https://gitlab.example.com/team/');
   await draft.getByLabel('邮箱').fill('team@example.com');
   await draft.getByLabel('邮箱').press('Enter');
-  // Its row says who; the name opens its fields under it.
   const row = view.getByRole('button', { name: /^gitlab\.example\.com\/team/ });
   const rule = view.getByRole('group', { name: '规则 gitlab.example.com/team', exact: true });
   await expect(row).toContainText('Owner Name · team@example.com');
@@ -95,7 +91,7 @@ test('the owner sample shows its hand-written includes read-only; rules are adde
   expect(resolvedEmail('https://github.com/GMISWE/app')).toBe(company);
   await expectFits(page, 'the added rule', { width: 1280, height: 800 });
 
-  // a pattern the owner wrote by hand is refused in place
+  // A pattern the owner already wrote by hand.
   await view.getByRole('button', { name: '添加规则' }).click();
   await draft.getByLabel('仓库地址').fill('github.com/GMISWE');
   await draft.getByLabel('邮箱').fill('x@example.com');
@@ -103,7 +99,6 @@ test('the owner sample shows its hand-written includes read-only; rules are adde
   await expect(draft).toContainText('已在手工配置里');
   await draft.getByLabel('邮箱').press('Escape');
 
-  // edit
   await row.click();
   await expect(row).toHaveAttribute('aria-expanded', 'true');
   await expect(rule.getByLabel('仓库地址')).toHaveValue('gitlab.example.com/team');
@@ -111,13 +106,11 @@ test('the owner sample shows its hand-written includes read-only; rules are adde
   await rule.getByLabel('邮箱').press('Enter');
   await expect.poll(() => resolvedEmail('https://gitlab.example.com/team/app')).toBe('team2@example.com');
 
-  // remove, after the confirmation
   await view.getByRole('button', { name: '删除规则 gitlab.example.com/team' }).click();
   const confirm = page.getByRole('dialog', { name: '删除规则 gitlab.example.com/team？' });
   await confirm.getByRole('button', { name: '删除规则', exact: true }).click();
   await expect(row).toHaveCount(0);
   expect(readFileSync(join(home, '.gitconfig'), 'utf8')).toBe(ownerSample);
-  // no word the page must not show
   await expect(view).not.toContainText(/工作站|客户端|宿主机|Cell/);
 });
 

@@ -8,7 +8,7 @@ import type { Row } from './session-quiet.ts';
 import { settingsDialog } from './settings-nav.ts';
 import { chooseTheme } from './theme-mist-fixture.ts';
 
-// 设置 › Harness › Claude Code › 授权状态 with several accounts and a gateway, one of them in use.
+// Several accounts and a gateway, one of them in use.
 
 const switched = '正在跑的这一轮用原来的账号跑完，各会话从下一条消息起用新账号。';
 const gateway = { name: '团队网关' };
@@ -34,7 +34,6 @@ test('the interval stands apart from the accounts', async ({ page }) => {
   const { auth, row } = await openAccounts(page);
   await expect(row('连接 团队网关').getByText('使用中', { exact: true })).toBeVisible();
   await expectApart(auth, ['默认账号', '工作账号', '连接 团队网关']);
-  // The gateway's name reads as an account's, API 网关 as its organization, 使用中 right after them.
   await expect(row('连接 团队网关').locator('.pf-account-name')).toHaveText('团队网关· API 网关');
   const name = (region: string, text: string) => row(region).getByText(text, { exact: true });
   const type = (region: string, text: string) => name(region, text).evaluate(node => {
@@ -120,7 +119,6 @@ test('改名 and 移除: the name is changed in place, a removal asks first and 
   await expect(row('公司订阅')).toBeVisible();
   await menu('公司订阅', '移除');
   await dialog.getByRole('button', { name: '移除', exact: true }).click();
-  // The one left reads as one account does.
   await expect(row('Claude Code 登录')).toBeVisible();
   await expect(dialog).toHaveCount(0);
   expect(host.posts).toEqual([{ action: 'rename', account: 'work', name: '公司订阅' }, { action: 'remove', account: 'work' }]);
@@ -163,7 +161,7 @@ for (const [theme, label] of [['light', '浅色'], ['dark', '深色'], ['mist', 
     await settingsDialog(page).getByRole('button', { name: 'Claude Code', exact: true }).click();
     const readable = async (name: string, least: number) => {
       await expectInUse(auth, name);
-      // A switch reads the settings again: a line above the rows comes and goes, and they move.
+      // After a switch the settings are read again: a line above the rows comes and goes, and they move.
       await expect(settingsDialog(page).locator('.pf-settings-page-head').getByRole('button', { name: '刷新', exact: true })).toBeEnabled();
       const found = await contrasts(row(name));
       expect(found.length, name).toBeGreaterThanOrEqual(least);
@@ -203,7 +201,6 @@ test('添加账号 names it, then signs in to it; signed in, it waits to be take
   const added = row('工作账号');
   await expect(added.getByRole('link', { name: link, exact: true })).toBeVisible();
   await expect(row('默认账号').getByLabel('Claude Code 登录步骤')).toHaveCount(0);
-  // One sign-in at a time.
   await expect(auth.getByRole('button', { name: '添加账号', exact: true })).toBeDisabled();
   await row('默认账号').locator('summary').click();
   await expect(row('默认账号').getByRole('menuitem', { name: '重新登录', exact: true })).toBeDisabled();
@@ -215,7 +212,6 @@ test('添加账号 names it, then signs in to it; signed in, it waits to be take
   await expect(row('默认账号').getByText('使用中', { exact: true })).toBeVisible();
   await expect(added.getByRole('button', { name: '启用 工作账号', exact: true })).toBeVisible();
   expect(host.posts).toEqual([{ action: 'add', name: '工作账号' }, { action: 'start', account: 'new-1' }, { action: 'input', id: 'login-1', input: 'fixture-code' }]);
-  // What the host refuses is said on the row it was asked of.
   host.refuse = '此账号还没有登录。';
   await added.getByRole('button', { name: '启用 工作账号', exact: true }).click();
   await expect(added.getByRole('alert')).toHaveText('此账号还没有登录。');
@@ -237,7 +233,7 @@ test('a new account\'s quota shows once it signed in', async ({ page }) => {
   await added.getByRole('button', { name: '提交', exact: true }).click();
   await expect(added.getByText('正在查询额度…', { exact: true })).toBeVisible();
   await expect(meter(row('默认账号'), '每周')).toBeVisible();
-  // Read every 2 seconds meanwhile, not every 15.
+  // Meanwhile the quota is read every 2 seconds instead of every 15.
   const reads = host.quotaReads;
   await expect.poll(() => host.quotaReads, { timeout: 20_000 }).toBeGreaterThanOrEqual(reads + 3);
   host.querying = undefined;
@@ -267,7 +263,7 @@ test('a session says which account a message goes to in a small line before it, 
   expect(await top('后台任务还在跑，这条先用原来的账号')).toBeLessThan(await top('接着改'));
   expect(await top('改好了。')).toBeLessThan(await top('已改用「工作账号」'));
   expect(await top('已改用「工作账号」')).toBeLessThan(await top('再跑一次测试'));
-  // The line of a turn that has just begun shows with its message, not once the turn is over.
+  // The line belongs to a turn that has just begun and shows with its message, not once the turn is over.
   await expect(page.locator('.session-state')).toHaveText('空闲');
   rows.push(['n3', note('已改用「团队网关」')]);
   await page.getByLabel('消息', { exact: true }).fill('写个小结');
