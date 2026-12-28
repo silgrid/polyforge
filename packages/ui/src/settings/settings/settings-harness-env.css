@@ -16,6 +16,16 @@
   gap: 0;
 }
 
+/* A long name keeps its line: the value field is short, and its buttons stay beside it. */
+.pf-settings .pf-settings-env-row .pf-set-row-control:not(:has(> .pf-inline-error)) {
+  flex: none;
+  flex-wrap: nowrap;
+}
+
+.pf-settings .pf-settings-env-row .pf-set-row-control .pf-inline-input {
+  width: 140px;
+}
+
 .pf-settings-env-actions,
 .pf-settings-env-broken {
   display: flex;
