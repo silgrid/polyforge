@@ -517,9 +517,8 @@ async function run() {
   const workspace = join(root, 'workspace');
   const project = join(workspace, 'project');
   const web = join(root, 'web');
-  // Pi's, Claude's and pf's configuration, the engine's data dir, socket and built-in lanes all live under the service's
-  // HOME, which the station's start precondition wants on the state volume (station-preflight.ts): nothing reads this
-  // machine's own HOME, config or station.
+  // Pi's, Claude's and pf's configuration live in the default places under a HOME of the service's own, the engine's data
+  // dir, socket and lanes beside it: nothing reads this machine's own HOME, config or station.
   const home = join(root, 'state', 'home');
   const configDir = join(home, '.config', 'polyforge');
   const data = join(root, 'data');
@@ -536,7 +535,7 @@ async function run() {
     if (!service) return;
     const { child, exited } = service;
     service = undefined;
-    // SIGTERM drains the engine beside the pages; the launcher waits 65 s for it.
+    // SIGTERM drains the engine beside the pages.
     const force = setTimeout(() => child.kill('SIGKILL'), 30_000);
     try {
       child.kill('SIGTERM');
@@ -606,8 +605,7 @@ async function run() {
     const origin = `https://${host}:${proxyPort}`;
     console.log(`Workstation HTTPS test origin ${origin}`);
 
-    // As the launcher starts it (launcher/components.mjs startStation): ready once the pages listen and the engine's socket
-    // answers GET /status.
+    // The engine runs in the station's process: ready once the pages listen and its socket answers GET /status.
     async function startService() {
       const child = spawn(process.execPath, ['--conditions=source', '--disable-warning=ExperimentalWarning', 'src.ts',
         '--config', configPath, '--data-dir', data, '--workflows-dir', laneDir, '--git-remote-base', gitRemotes,
@@ -629,7 +627,7 @@ async function run() {
           PF_STATION_PI: pi,
           PF_STATION_PI_FIXTURE_TRANSCRIPT: '1',
           PF_STATION_CLAUDE: claude,
-          // This host runs from a source tree (settings-service.ts installedBundle).
+          // No installed Bundle: this host runs from a source tree.
           PF_STATION_PF: join(root, 'absent-pf'),
           PF_STATION_CLAUDE_FIXTURE_LOG: claudeLog,
         },

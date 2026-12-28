@@ -23,7 +23,7 @@ const index = {
 test('the workspace index is taken whole or refused', () => {
   assert.deepEqual(workspaceIndex(index), index);
   assert.deepEqual(workspaceIndex({ ...index, unavailable: 'pf 不可读' }).unavailable, 'pf 不可读');
-  // A workstation without PF_STATION_WORKSPACE_HOST says null.
+  // null: the workstation does not know it.
   assert.equal(workspaceIndex({ ...index, hostRoot: null }).hostRoot, null);
   for (const broken of [
     { ...index, root: 'workspace' },

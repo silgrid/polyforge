@@ -14,8 +14,8 @@ export async function centre(target: Locator): Promise<Point> {
  * The region a press at `point` lands in, as Electron decides it: only elements whose own -webkit-app-region is set mark
  * one (it is not inherited), and a later one wins where they overlap — the page in tree order, then the open modal
  * dialogs. `underneath` leaves the dialogs out.
- * Not modelled: a modal <dialog> marked itself frees the whole window in Electron (measured, 45.5), so the specs keep dialogs unmarked and
- * mark their head band (desktop-surfaces.css).
+ * Not modelled: a modal <dialog> marked itself frees the whole window in Electron (measured, 45.5), so the specs keep
+ * dialogs unmarked and mark their head band (desktop-surfaces.css).
  */
 export function regionAt(page: Page, point: Point, { underneath = false } = {}): Promise<string> {
   return page.evaluate(({ x, y, underneath }) => {
