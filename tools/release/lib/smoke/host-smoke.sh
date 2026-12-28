@@ -20,7 +20,7 @@
 # (also when two clients ask at once), and a container restart leaves everything stopped until start-host restores it.
 # Exit 0 only when both accounts pass.
 set -euo pipefail
-usage() { sed -n '5,13p' "$0" >&2; exit 2; }
+usage() { sed -n '/^# Usage:/,/^set -euo pipefail$/p' "$0" | sed '$d' >&2; exit 2; }
 src='' commit='' artifact='' runtime='' tailscale='' web='' hostop='' version='' min_client='' work='' prefix=''
 while (( $# )); do
   [[ $# -ge 2 ]] || usage

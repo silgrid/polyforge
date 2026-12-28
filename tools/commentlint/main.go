@@ -14,6 +14,7 @@
 //
 //	fail=<name>|<regexp>   a hit fails the run
 //	warn=<name>|<regexp>   a hit is reported only
+//	long=<n>               a comment block over n lines fails, unless a line of it says "long-ok: <reason>"
 //	allow=<regexp>         text taken out before matching (a public upstream link)
 //	include=<glob>         judge only matching paths (default: every path)
 //	exclude=<glob>         never judge matching paths (* within a segment, ** across)
@@ -73,6 +74,7 @@ type conf struct {
 	rules            []rule
 	allow            []*regexp.Regexp
 	include, exclude []*regexp.Regexp
+	long             int // a comment block's most lines; 0 leaves them unjudged
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
@@ -191,6 +193,10 @@ func loadConf(rev string) (conf, bool, error) {
 				return c, false, fmt.Errorf("%s: %v", at, err)
 			}
 			c.rules = append(c.rules, rule{name: name, fail: k == "fail", re: re})
+		case "long":
+			if c.long, err = strconv.Atoi(v); err != nil || c.long < 1 {
+				return c, false, fmt.Errorf("%s: long= wants a number of lines", at)
+			}
 		case "allow":
 			re, err := regexp.Compile(v)
 			if err != nil {
@@ -309,11 +315,7 @@ func (s *fullScan) count(c conf, rev string, stdout io.Writer) int {
 // rule: the form the gate switches to once the cleanup is done.
 func (s *fullScan) check(c conf, rev string, stdout io.Writer) int {
 	fmt.Fprintf(stdout, "commentlint -all-check %s: %d failing and %d warning comment line(s) among %d line(s) in %d file(s) carrying provenance (%s)\n", rev, s.fails, s.warns, s.hits, len(s.file), confPath)
-	for i, h := range s.failing {
-		if i == 40 {
-			fmt.Fprintf(stdout, "… %d more failing line(s)\n", len(s.failing)-40)
-			break
-		}
+	for _, h := range s.failing {
 		fmt.Fprintf(stdout, "%s:%d: comment provenance (%s): %s\n", h.path, h.line, h.rule, trunc(h.text))
 	}
 	s.report(c, stdout)
@@ -395,6 +397,14 @@ func scanAll(c conf, rev string) (*fullScan, error) {
 			lines = append(lines, n)
 		}
 		sort.Ints(lines)
+		for _, b := range c.longBlocks(blobs[p], cm) {
+			s.rule["long"]++
+			s.hits++
+			s.fails++
+			s.failing = append(s.failing, fullHit{p, b.line, "long", fmt.Sprintf("%d lines, at most %d", b.lines, c.long)})
+			bump(s.file, p, true)
+			bump(s.dir, dirOf(p), true)
+		}
 		for _, n := range lines {
 			hs := c.hits(cm[n])
 			if len(hs) == 0 {
@@ -426,6 +436,40 @@ func scanAll(c conf, rev string) (*fullScan, error) {
 		return s.failing[i].line < s.failing[j].line
 	})
 	return s, nil
+}
+
+const longOK = "long-ok:"
+
+type block struct{ line, lines int }
+
+// longBlocks answers the runs of comment-only lines longer than the conf allows. A carries: line is a program's input
+// and not counted; a block that says "long-ok: <reason>" passes.
+func (c conf) longBlocks(src []byte, cm map[int]string) []block {
+	if c.long == 0 {
+		return nil
+	}
+	var out []block
+	run, first, ok := 0, 0, false
+	for i, text := range append(strings.Split(string(src), "\n"), "") {
+		text = strings.TrimSpace(text)
+		if text == "" || strings.HasPrefix(text, "#!") || strings.TrimSpace(cm[i+1]) != text {
+			if run > c.long && !ok {
+				out = append(out, block{first, run})
+			}
+			run, ok = 0, false
+			continue
+		}
+		if run == 0 {
+			first = i + 1
+		}
+		if _, reason, found := strings.Cut(text, longOK); found && strings.TrimSpace(reason) != "" {
+			ok = true
+		}
+		if !strings.Contains(text, "carries:") {
+			run++
+		}
+	}
+	return out
 }
 
 // dirOf answers the area a path's counts roll up to: the first two
@@ -682,13 +726,28 @@ func scanC(src []byte, l string, addSpan func(int, string)) {
 	}
 }
 
+var heredocRe = regexp.MustCompile(`^<<-?[ \t]*(['"]?)([A-Za-z_][A-Za-z0-9_]*)(['"]?)`)
+
+// heredocEnd answers the offset past the here-document of word that starts at i, or i when no line ends it (a shift).
+func heredocEnd(src []byte, i int, word string) int {
+	for j := i; j < len(src); {
+		l := firstLine(src[j:])
+		if j += len(l) + 1; string(bytes.TrimLeft(l, "\t")) == word {
+			return min(j, len(src))
+		}
+	}
+	return i
+}
+
 // scanHash reads # comments: a # outside quotes at the start of a line or
 // after a blank. Python's triple-quoted strings and shell's multi-line
-// quotes carry over lines; elsewhere a quote ends with its line.
+// quotes and here-documents carry over lines; elsewhere a quote ends with
+// its line.
 func scanHash(src []byte, python, shell bool, addSpan func(int, string)) {
 	line := 1
 	n := len(src)
 	var quote string
+	var docs []string // the here-documents that start at the next line
 	for i := 0; i < n; i++ {
 		ch := src[i]
 		if quote != "" {
@@ -712,6 +771,18 @@ func scanHash(src []byte, python, shell bool, addSpan func(int, string)) {
 		switch {
 		case ch == '\n':
 			line++
+			for _, word := range docs {
+				end := heredocEnd(src, i+1, word)
+				line += bytes.Count(src[i+1:end], []byte("\n"))
+				i = end - 1
+			}
+			docs = nil
+		case shell && !python && bytes.HasPrefix(src[i:], []byte("<<<")):
+			i += 2
+		case shell && !python && ch == '<' && heredocRe.Match(src[i:]):
+			m := heredocRe.FindSubmatch(src[i:])
+			docs = append(docs, string(m[2]))
+			i += len(m[0]) - 1
 		case ch == '#' && (i == 0 || src[i-1] == ' ' || src[i-1] == '\t' || src[i-1] == '\n'):
 			j := i
 			for j < n && src[j] != '\n' {

@@ -119,5 +119,5 @@ down() {
 
 case ${1:-} in
   up) up ;; down) down ;; status) status ;;
-  *) sed -n '2,20p' "$0"; exit 2 ;;
+  *) sed -n '2,/^set -euo pipefail$/p' "$0" | sed '$d'; exit 2 ;;
 esac

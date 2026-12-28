@@ -6,7 +6,7 @@ set -eu
 REMOTE="${GREEN_TAG_REMOTE:-origin}"
 
 die() { echo "green-tag: $*" >&2; exit 2; }
-usage() { sed -n '3p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '/^# Usage:/s/^# //p' "$0" >&2; exit 2; }
 
 # remote_green: "<name> <tag object> <commit>" per annotated green tag on the
 # remote (a lightweight tag of that name is no marker); non-zero when the
