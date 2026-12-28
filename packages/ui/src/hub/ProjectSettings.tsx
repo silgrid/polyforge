@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { DEFAULT_WORKFLOW, errorText } from '@polyforge/contract';
 import type { FilingRule, LaneEntry, LaneHeader, LaneStep, ProjectSettings, StepSettings } from '@polyforge/contract';
 import { ChainField, chainText } from '../kit/model-chain.tsx';
@@ -10,8 +10,8 @@ import { Empty, failureDetail, ReadState, useSettingsAction } from '../kit/setti
 import type { PageTab } from '../kit/settings/ui.tsx';
 import { useUnsavedText } from '../kit/settings/unsaved.ts';
 import type { SettingsViewProps } from '../kit/settings/types.ts';
-import { useReadAgain } from '../kit/after-outage.ts';
-import { connectionLost, hostJson } from '../kit/host-login.ts';
+import { useScopedRead } from '../kit/after-outage.ts';
+import { hostJson } from '../kit/host-login.ts';
 import { readProjectSettings, writeProjectSettings } from './projects-client.ts';
 import type { ProjectSettingsRecord } from './projects-client.ts';
 
@@ -22,78 +22,53 @@ export const projectTabs = [
   { id: 'members', label: '成员', sections: ['members'] },
 ] as const satisfies readonly PageTab<string>[];
 
-type State = {
-  loading: boolean;
-  record?: ProjectSettingsRecord;
-  error?: string;
-  detail?: string;
-  saving: boolean;
-};
+const failed = (error: unknown) => ({ error: errorText(error), detail: failureDetail(error) || undefined });
 
 /**
  * Every write goes out under the revision read; a 409 rereads and asks for a retry. Writes take turns: each changes the
  * newest settings. `revision` counts the page's 「刷新」.
  */
 export function useProjectSettings(profile: string, project: string, revision: number) {
-  const [state, setState] = useState<State>({ loading: true, saving: false });
-  const abort = useRef<AbortController>(undefined);
-  const alive = useRef(true);
+  const read = useCallback((signal: AbortSignal) => readProjectSettings(profile, project, signal), [profile, project]);
+  const { current, loading, refresh, wrote } = useScopedRead(JSON.stringify([profile, project]), true, read, failed);
+  const [saving, setSaving] = useState(false);
+  const [unsaved, setUnsaved] = useState<ReturnType<typeof failed>>();
   const turn = useRef(Promise.resolve());
   const newest = useRef<ProjectSettingsRecord>(undefined);
+  useLayoutEffect(() => { newest.current = current?.data; }, [current?.data]);
+  const reload = () => { setUnsaved(undefined); refresh(); };
+  const seen = useRef(revision);
   useEffect(() => {
-    alive.current = true;
-    return () => { alive.current = false; abort.current?.abort(); };
-  }, []);
-  const lost = useReadAgain(() => load());
-  const read = useCallback(async (quiet = false) => {
-    abort.current?.abort();
-    const controller = new AbortController();
-    abort.current = controller;
-    if (!quiet) setState(previous => ({ ...previous, loading: true, error: undefined, detail: undefined }));
-    try {
-      const record = await readProjectSettings(profile, project, controller.signal);
-      if (controller.signal.aborted || !alive.current) return;
-      newest.current = record;
-      setState(previous => ({ ...previous, loading: false, record, error: undefined, detail: undefined }));
-    } catch (failure) {
-      if (controller.signal.aborted || !alive.current) return;
-      if (connectionLost(failure)) lost();
-      else setState(previous => ({ ...previous, loading: false, error: errorText(failure), detail: failureDetail(failure) || undefined }));
-    }
-  }, [profile, project, lost]);
-  const load = useCallback(() => {
-    abort.current?.abort();
-    turn.current = turn.current.then(() => read());
-  }, [read]);
-  useEffect(() => { load(); return () => abort.current?.abort(); }, [load, revision]);
+    if (seen.current === revision) return;
+    seen.current = revision;
+    reload();
+  }, [revision]);
 
   /** `clearing` writes settings nobody can read back without their unknown keys. */
-  const save = useCallback((change: (settings: ProjectSettings) => ProjectSettings, clearing = false) => {
+  const save = (change: (settings: ProjectSettings) => ProjectSettings, clearing = false) => {
+    const show = (record: ProjectSettingsRecord) => { newest.current = record; wrote(() => record); };
     const run = turn.current.then(async () => {
-      const current = newest.current;
-      const settings = clearing ? current?.problems?.rest : current?.settings;
-      if (!current || !settings) throw new Error(current ? '项目设置有问题，修好后再改。' : '项目设置尚未读取。');
-      setState(previous => ({ ...previous, saving: true }));
+      const held = newest.current;
+      const settings = clearing ? held?.problems?.rest : held?.settings;
+      if (!held || !settings) throw new Error(held ? '项目设置有问题，修好后再改。' : '项目设置尚未读取。');
+      setSaving(true);
       try {
-        const record = await writeProjectSettings(profile, project, { settings: change(settings), expected_rev: current.settings_rev });
-        newest.current = record;
-        if (alive.current) setState(previous => ({ ...previous, saving: false, record, error: undefined, detail: undefined }));
+        show(await writeProjectSettings(profile, project, { settings: change(settings), expected_rev: held.settings_rev }));
+        setUnsaved(undefined);
       } catch (failure) {
-        const status = (failure as { status?: number }).status;
-        if (status === 409) {
-          if (alive.current) setState(previous => ({ ...previous, saving: false }));
-          await read(true);
+        if ((failure as { status?: number }).status === 409) {
+          await readProjectSettings(profile, project).then(show, refresh);
           throw new Error('项目设置已被他人修改，已重新读取，请重试。');
         }
-        if (alive.current) setState(previous => ({ ...previous, saving: false, error: errorText(failure), detail: failureDetail(failure) || undefined }));
+        setUnsaved(failed(failure));
         throw failure;
-      }
+      } finally { setSaving(false); }
     });
     turn.current = run.catch(() => {});
     return run;
-  }, [profile, project, read]);
+  };
 
-  return { ...state, reload: load, save };
+  return { loading, saving, record: current?.data, ...unsaved ?? (loading ? undefined : current?.failure), reload, save };
 }
 
 export type ProjectSettingsState = ReturnType<typeof useProjectSettings>;
@@ -122,27 +97,12 @@ function withoutEmpty<T extends object>(value: T): T | undefined {
 
 type WorkflowLane = { name: string; source: 'factory' | 'workspace'; header?: LaneHeader; error?: string };
 
-function useWorkflowLanes() {
-  const [state, setState] = useState<{ loading: boolean; lanes?: WorkflowLane[]; error?: string }>({ loading: true });
-  const [readTick, setReadTick] = useState(0);
-  const reload = () => setReadTick(value => value + 1);
-  const lost = useReadAgain(reload);
-  useEffect(() => {
-    const controller = new AbortController();
-    setState(previous => ({ loading: true, lanes: previous.lanes, error: undefined }));
-    hostJson('/api/lanes', { signal: controller.signal }).then(row => {
-      if (controller.signal.aborted) return;
-      const entries = Array.isArray(row.lanes) ? row.lanes as LaneEntry[] : [];
-      const lanes = entries.filter(entry => entry.source === 'factory' || entry.source === 'workspace')
-        .map(entry => ({ name: entry.name, source: entry.source as WorkflowLane['source'],
-          ...(entry.header ? { header: entry.header } : {}), ...(entry.error ? { error: entry.error } : {}) }));
-      setState({ loading: false, lanes });
-    }, failure => {
-      if (!controller.signal.aborted) connectionLost(failure) ? lost() : setState({ loading: false, error: errorText(failure) });
-    });
-    return () => controller.abort();
-  }, [readTick, lost]);
-  return { ...state, reload };
+async function readLanes(signal: AbortSignal): Promise<WorkflowLane[]> {
+  const row = await hostJson('/api/lanes', { signal });
+  const entries = Array.isArray(row.lanes) ? row.lanes as LaneEntry[] : [];
+  return entries.filter(entry => entry.source === 'factory' || entry.source === 'workspace')
+    .map(entry => ({ name: entry.name, source: entry.source as WorkflowLane['source'],
+      ...(entry.header ? { header: entry.header } : {}), ...(entry.error ? { error: entry.error } : {}) }));
 }
 
 /*
@@ -294,19 +254,19 @@ function WorkflowsTab({ state, catalogs, hostModels, initialWorkflow, renderLane
       onChange={async checked => { await saveButler(state, () => ({ auto_run: checked || undefined })); }} />
   </SettingRow>;
   const workflows = settings.workflows ?? {};
-  const read = useWorkflowLanes();
+  const { current: read, loading, refresh } = useScopedRead('lanes', true, readLanes, errorText);
+  const lanes = read?.data;
   const [selection, setSelection] = useState<{ lane?: string; step?: string }>({});
   const selectId = useId();
-  if (read.error || !read.lanes) return <PageBody>
+  if (!lanes) return <PageBody>
     <SettingsSection title="步骤">
-      {read.error ? <ReadState error={read.error} what="工作流" onRetry={read.reload} />
-        : <ReadState loading what="工作流" />}
+      <ReadState loading={loading} error={read?.failure} what="工作流" onRetry={refresh} />
     </SettingsSection>
     <SettingsSection>{autoRun}</SettingsSection>
   </PageBody>;
 
-  const builtin = read.lanes.filter(row => row.source === 'factory');
-  const locals = read.lanes.filter(row => row.source === 'workspace');
+  const builtin = lanes.filter(row => row.source === 'factory');
+  const locals = lanes.filter(row => row.source === 'workspace');
   const ordered = [...builtin, ...locals];
   const initial = initialWorkflow ? ordered.find(row => row.name === initialWorkflow) : undefined;
   const stored = settings.default_workflow;

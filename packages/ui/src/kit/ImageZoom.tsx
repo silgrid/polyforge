@@ -4,7 +4,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactNode, RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { errorText } from '@polyforge/contract';
+import { errorText, messageImageTypes } from '@polyforge/contract';
 import { fetchWithLogin } from './host-login.ts';
 import { clampView, dataImage, fitView, imageFileName, isDoubleTap, isZoomed, pinchView, toggleView, wheelView } from './image-zoom.ts';
 import type { Frame, ImageMime, ImageSize, Point, View } from './image-zoom.ts';
@@ -19,7 +19,6 @@ const copy = {
   failed: '图片无法显示。', originalFailed: '无法打开原图', downloadFailed: '无法下载图片',
   offline: '无法连接主机。', notImage: '主机返回的不是图片。', refused: (status: number) => `主机未返回图片（HTTP ${status}）。`,
 };
-const imageTypes = new Set<string>(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 
 /** `src`: a data URL, or the host's own address. `name`: what a download takes. */
 export type ZoomImage = { src: string; alt?: string; name?: string; mime?: ImageMime };
@@ -41,7 +40,7 @@ async function imageBlob(image: ZoomImage): Promise<Blob> {
     throw new Error(copy.refused(response.status));
   }
   const header = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
-  const type = image.mime ?? (header && imageTypes.has(header) ? header : undefined);
+  const type = image.mime ?? (header && messageImageTypes.includes(header) ? header : undefined);
   if (!type) {
     await response.body?.cancel().catch(() => undefined);
     throw new Error(copy.notImage);

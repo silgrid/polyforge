@@ -1,85 +1,12 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
+import { roveFocus, useMenu } from './menu.ts';
 import './list-filters.css';
 
 /** Offered above the options, e.g. 全部 (every value). */
 export type CheckboxPreset = { label: string; values: readonly string[] };
 
 const sameSet = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every(value => b.includes(value));
-
-/** What both dropdowns share. `focusOnOpen` picks the input a keyboard opening focuses. */
-function usePopover(selector: string, focusOnOpen: (inputs: HTMLInputElement[]) => HTMLInputElement | undefined) {
-  const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const popup = useRef<HTMLDivElement>(null);
-  const focusFirst = useRef(false);
-  const inputs = () => Array.from(popup.current?.querySelectorAll<HTMLInputElement>(`${selector}:not(:disabled)`) ?? []);
-
-  useEffect(() => {
-    if (!open) return;
-    if (focusFirst.current) {
-      focusFirst.current = false;
-      focusOnOpen(inputs())?.focus();
-    }
-    const outside = (target: EventTarget | null) => !(target instanceof Node && root.current?.contains(target));
-    const pointer = (event: PointerEvent) => { if (outside(event.target)) setOpen(false); };
-    const focus = (event: FocusEvent) => { if (outside(event.target)) setOpen(false); };
-    // Esc wherever focus is, e.g. on the page after a press on the popover's padding. In the capture phase, so the
-    // shell's own Esc (closing a side panel, App.tsx) sees it handled and leaves the panel holding this dropdown open.
-    const key = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      event.preventDefault();
-      setOpen(false);
-      trigger.current?.focus();
-    };
-    document.addEventListener('pointerdown', pointer, true);
-    document.addEventListener('focusin', focus, true);
-    document.addEventListener('keydown', key, true);
-    return () => {
-      document.removeEventListener('pointerdown', pointer, true);
-      document.removeEventListener('focusin', focus, true);
-      document.removeEventListener('keydown', key, true);
-    };
-  }, [open]);
-
-  function close() {
-    setOpen(false);
-    trigger.current?.focus();
-  }
-  const triggerProps = {
-    ref: trigger, type: 'button' as const, 'aria-haspopup': 'true' as const, 'aria-expanded': open,
-    onKeyDown(event: KeyboardEvent) {
-      if (event.key === 'ArrowDown' && !open) {
-        event.preventDefault();
-        focusFirst.current = true;
-        setOpen(true);
-      }
-    },
-    onClick(event: MouseEvent) {
-      // A keyboard click (Enter, Space) has detail 0 and moves focus into the popover; a pointer click leaves it on the
-      // button.
-      focusFirst.current = event.detail === 0;
-      setOpen(value => !value);
-    },
-  };
-  /** `more` handles any other key first and returns whether it did. */
-  function onPopupKey(event: KeyboardEvent, more?: (event: KeyboardEvent, list: HTMLInputElement[]) => boolean) {
-    const list = inputs();
-    if (more?.(event, list)) return;
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      close();
-    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      // Also keeps a radio's own arrow keys from checking the next one: a choice is made with Space or Enter.
-      event.preventDefault();
-      const at = list.indexOf(document.activeElement as HTMLInputElement);
-      list[(at + (event.key === 'ArrowDown' ? 1 : list.length - 1)) % list.length]?.focus();
-    }
-  }
-  return { open, root, popup, triggerProps, close, onPopupKey };
-}
 
 /** At least one option stays selected: the last checked box, and a preset already in effect, are disabled. */
 export function CheckboxSelect({ label, options, selected, onChange, summary, spoken = summary, presets = [], className }: {
@@ -95,8 +22,7 @@ export function CheckboxSelect({ label, options, selected, onChange, summary, sp
   presets?: readonly CheckboxPreset[];
   className?: string;
 }) {
-  const id = useId();
-  const { open, root, popup, triggerProps, onPopupKey } = usePopover('input[type="checkbox"]', list => list[0]);
+  const { id, open, root, popup, items, triggerProps } = useMenu('input', (list, byKey) => { if (byKey) list[0]?.focus(); });
   const change = (values: string[]) => {
     onChange(values);
     // A box the change disables drops focus: keep it in the popover.
@@ -110,10 +36,10 @@ export function CheckboxSelect({ label, options, selected, onChange, summary, sp
   };
 
   return <div ref={root} className={`checkbox-select${className ? ` ${className}` : ''}`}>
-    <button {...triggerProps} className="list-filter-select checkbox-select-button" aria-label={`${label}：${spoken}`}
-      title={selected.join('、')} aria-controls={open ? id : undefined}>{summary}</button>
+    <button {...triggerProps} aria-haspopup="true" className="list-filter-select checkbox-select-button" aria-label={`${label}：${spoken}`}
+      title={selected.join('、')}>{summary}</button>
     {open && <div ref={popup} id={id} className="checkbox-select-popup" role="group" aria-label={label}
-      tabIndex={-1} onKeyDown={event => onPopupKey(event)}>
+      tabIndex={-1} onKeyDown={event => roveFocus(event, items())}>
       {presets.map(preset => {
         const active = sameSet(preset.values, selected);
         return <label key={preset.label} className="checkbox-select-option checkbox-select-preset">
@@ -151,28 +77,24 @@ export function ChoiceSelect({ label, groups, value, onChange, summary, spoken, 
   disabled?: boolean;
   className?: string;
 }) {
-  const id = useId();
   const choices = groups.flatMap(group => group.choices);
-  const { open, root, popup, triggerProps, close, onPopupKey } = usePopover('input[type="radio"]',
-    list => list.find(input => input.checked) ?? list[0]);
+  const { id, open, root, popup, items, triggerProps, close } = useMenu('input', (list, byKey) => {
+    if (byKey) (list.find(input => (input as HTMLInputElement).checked) ?? list[0])?.focus();
+  });
   const choose = (next: string) => {
     if (next !== value) onChange(next);
     close();
   };
   const said = spoken ?? choices.find(choice => choice.value === value)?.label ?? summary;
-  const more = (event: KeyboardEvent, list: HTMLInputElement[]) => {
+  const keyDown = (event: KeyboardEvent) => {
+    const list = items() as HTMLInputElement[];
+    // Also keeps a radio's own arrow keys from checking the next one: a choice is made with Space or Enter.
+    if (roveFocus(event, list)) return;
     const at = list.indexOf(document.activeElement as HTMLInputElement);
     if (event.key === 'Enter' && at >= 0) {
       event.preventDefault();
       choose(list[at].value);
-      return true;
-    }
-    if (event.key === 'Home' || event.key === 'End') {
-      event.preventDefault();
-      list[event.key === 'Home' ? 0 : list.length - 1]?.focus();
-      return true;
-    }
-    if (event.key.length === 1 && event.key !== ' ' && !event.altKey && !event.ctrlKey && !event.metaKey) {
+    } else if (event.key.length === 1 && event.key !== ' ' && !event.altKey && !event.ctrlKey && !event.metaKey) {
       const letter = event.key.toLocaleLowerCase();
       const text = (input: HTMLInputElement) => (input.closest('label')?.textContent ?? '').toLocaleLowerCase();
       const next = [...list.slice(at + 1), ...list.slice(0, at + 1)].find(input => text(input).startsWith(letter));
@@ -180,9 +102,7 @@ export function ChoiceSelect({ label, groups, value, onChange, summary, spoken, 
         event.preventDefault();
         next.focus();
       }
-      return true;
     }
-    return false;
   };
   const radio = (choice: Choice) => <label key={choice.value} className="checkbox-select-option" title={choice.title}>
     {/* On click, not change: a click on the checked one closes the popover too. */}
@@ -191,10 +111,10 @@ export function ChoiceSelect({ label, groups, value, onChange, summary, spoken, 
   </label>;
 
   return <div ref={root} className={`checkbox-select choice-select${className ? ` ${className}` : ''}`}>
-    <button {...triggerProps} className="list-filter-select checkbox-select-button" aria-label={`${label}：${said}`}
-      title={title} disabled={disabled} aria-controls={open ? id : undefined}>{summary}</button>
+    <button {...triggerProps} aria-haspopup="true" className="list-filter-select checkbox-select-button" aria-label={`${label}：${said}`}
+      title={title} disabled={disabled}>{summary}</button>
     {open && <div ref={popup} id={id} className="checkbox-select-popup choice-select-popup" role="group" aria-label={label}
-      tabIndex={-1} onKeyDown={event => onPopupKey(event, more)}>
+      tabIndex={-1} onKeyDown={keyDown}>
       {groups.map(group => group.label === undefined ? group.choices.map(radio)
         : <div key={group.key} className="choice-select-group" role="group" aria-label={group.label}>
           <div className="choice-select-heading" aria-hidden="true" title={group.label}>{group.label}</div>

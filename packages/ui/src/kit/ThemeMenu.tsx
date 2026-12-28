@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import type { ComponentType, KeyboardEvent } from 'react';
+import type { ComponentType } from 'react';
+import { roveFocus, useMenu } from './menu.ts';
 import { themeChoices } from './ui/theme.ts';
 import type { ThemeChoice } from './ui/theme.ts';
 
@@ -8,51 +8,16 @@ const choiceIcons = { system: 'auto', light: 'sun', mist: 'mist', dark: 'moon' }
 type ThemeIcon = ComponentType<{ name: (typeof choiceIcons)[ThemeChoice] | 'check' }>;
 
 export function ThemeMenu({ value, onChange, icon: Icon }: { value: ThemeChoice; onChange: (choice: ThemeChoice) => void; icon: ThemeIcon }) {
-  const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
-  const menuId = useId();
+  const { id, open, setOpen, root, popup, items, triggerProps, close } = useMenu('button',
+    list => list.find(item => item.ariaChecked === 'true')?.focus({ preventScroll: true }));
   const label = themeChoices.find(([choice]) => choice === value)?.[1] ?? themeChoices[0][1];
 
-  useEffect(() => {
-    if (!open) return;
-    box.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus({ preventScroll: true });
-    const outside = (event: PointerEvent) => { if (!box.current?.contains(event.target as Node)) setOpen(false); };
-    document.addEventListener('pointerdown', outside, true);
-    return () => document.removeEventListener('pointerdown', outside, true);
-  }, [open]);
-
-  function close() {
-    setOpen(false);
-    button.current?.focus({ preventScroll: true });
-  }
-
-  function navigate(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      close();
-      return;
-    }
-    if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
-    event.preventDefault();
-    const items = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')];
-    const at = items.indexOf(document.activeElement as HTMLButtonElement);
-    const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
-      : (at + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
-    items[next]?.focus();
-  }
-
-  return <div ref={box} className="shell-theme-menu"
+  return <div ref={root} className="shell-theme-menu"
     onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
-    <button ref={button} type="button" className="shell-button shell-icon-button shell-theme" aria-label={`主题：${label}`}
-      title={`主题：${label}`} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined}
-      onClick={() => setOpen(!open)} onKeyDown={event => {
-        if (event.key === 'ArrowDown' && !open) { event.preventDefault(); setOpen(true); }
-      }}>
+    <button {...triggerProps} aria-haspopup="menu" className="shell-button shell-icon-button shell-theme" aria-label={`主题：${label}`} title={`主题：${label}`}>
       <Icon name={choiceIcons[value]} />
     </button>
-    {open && <div id={menuId} className="shell-group-popover shell-theme-popover" role="menu" aria-label="主题" onKeyDown={navigate}>
+    {open && <div ref={popup} id={id} className="shell-group-popover shell-theme-popover" role="menu" aria-label="主题" onKeyDown={event => roveFocus(event, items())}>
       {themeChoices.map(([choice, name]) => <button key={choice} type="button" role="menuitemradio" tabIndex={-1}
         className="shell-button" aria-checked={choice === value} onClick={() => { close(); onChange(choice); }}>
         <Icon name={choiceIcons[choice]} /><span>{name}</span>{choice === value && <Icon name="check" />}

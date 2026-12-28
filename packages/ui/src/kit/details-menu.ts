@@ -1,5 +1,6 @@
 // For the <details> menus. Esc puts the focus back on the menu's summary, where a dialog opened next returns it.
 import type { FocusEvent, KeyboardEvent } from 'react';
+import { roveFocus } from './menu.ts';
 
 export function closeMenu(menu: HTMLDetailsElement) {
   menu.open = false;
@@ -15,8 +16,9 @@ export const menuClosing = {
     if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
   },
   onKeyDown(event: KeyboardEvent<HTMLDetailsElement>) {
-    if (event.key !== 'Escape' || !event.currentTarget.open) return;
+    const menu = event.currentTarget;
+    if (!menu.open || roveFocus(event, [...menu.querySelectorAll<HTMLElement>('button:enabled')]) || event.key !== 'Escape') return;
     event.preventDefault();
-    closeMenu(event.currentTarget);
+    closeMenu(menu);
   },
 };

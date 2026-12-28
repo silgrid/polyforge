@@ -1,5 +1,5 @@
 import { useId, useRef, type ReactNode } from 'react';
-import type { ImageAttachment } from '@polyforge/contract';
+import { messageImageTypes, type ImageAttachment } from '@polyforge/contract';
 import { AttachmentList } from '../kit/AttachmentList.tsx';
 import { checkImageLimits, imageLimits, imageMime, invalidImageText, readBase64 } from '../kit/image-attachments.ts';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
@@ -14,10 +14,9 @@ export type ComposerAttachment = { name: string; size: number } & (
 const maxAttachments = 8;
 const maxAttachmentBytes = 20 * 1024 * 1024;
 const maxFileBytes = 10 * 1024 * 1024;
-const imageTypes = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 const attachmentLimitText = '每条消息最多 8 个附件，合计不超过 20 MB。';
 
-const isImage = (file: File) => imageTypes.has(file.type);
+const isImage = (file: File) => messageImageTypes.includes(file.type);
 
 /** Throws the message to show; uploads are checked only here. */
 export function checkAttachmentLimits(current: readonly ComposerAttachment[], files: readonly File[]): void {

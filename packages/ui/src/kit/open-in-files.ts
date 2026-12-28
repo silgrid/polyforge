@@ -2,7 +2,7 @@
 // tree unfolded down to the file, the line scrolled to and marked. Nothing changes on screen until the host confirmed
 // the path; a failure only comes back, in words the caller may show.
 import { createContext, useContext } from 'react';
-import { sessionFileDownloadUrl } from './file-download.ts';
+import { probeFile } from './file-download.ts';
 import { fetchWithLogin } from './host-login.ts';
 
 /**
@@ -43,13 +43,14 @@ export function useOpenInFiles(): OpenInFiles | undefined {
 export type FileReveal = { place: string; path: string; kind: 'file' | 'directory'; line?: number; serial: number };
 
 // As the host's (packages/files/src/files.ts requestPath).
-const maxPathBytes = 4096;
 const maxPathDepth = 64;
-const validName = (name: string) => Boolean(name) && new TextEncoder().encode(name).byteLength <= 255 &&
+const bytes = (text: string) => new TextEncoder().encode(text).byteLength;
+export const validPathLength = (path: string) => bytes(path) <= 4096;
+export const validName = (name: string) => Boolean(name) && bytes(name) <= 255 &&
   !/^[A-Za-z]:|[/\\\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(name);
 
 /** Resolves `.` and `..` in `/`-separated names; undefined when a `..` climbs above the start, unless `root` keeps it there. */
-function resolveNames(names: readonly string[], root = false): string[] | undefined {
+export function resolveNames(names: readonly string[], root = false): string[] | undefined {
   const result: string[] = [];
   for (const name of names) {
     if (!name || name === '.') continue;
@@ -78,7 +79,7 @@ export function sessionRelativePath(cwd: string, path: string): { path: string }
     if (!names) return { reason: 'outside' };
   }
   const relative = names.join('/');
-  if (names.length > maxPathDepth || !names.every(validName) || new TextEncoder().encode(relative).byteLength > maxPathBytes) {
+  if (names.length > maxPathDepth || !names.every(validName) || !validPathLength(relative)) {
     return { reason: 'invalid' };
   }
   return { path: relative };
@@ -88,20 +89,14 @@ export function sessionRelativePath(cwd: string, path: string): { path: string }
 export type PathProbe = (sessionId: string, path: string) =>
   Promise<{ kind: 'file' | 'directory' } | { status: number } | { network: true }>;
 
-/**
- * A one-byte read of the download route (with the page's renewal of a lost login, as 「下载」 does) tells a regular file;
- * its 404 — missing, or not a regular file — then a listing tells a directory.
- */
+/** The download route tells a regular file; on its 404 — missing, or not a regular file — a listing tells a directory. */
 export const probeSessionPath: PathProbe = async (sessionId, path) => {
-  const init = { credentials: 'same-origin', redirect: 'error', timeoutMs: 30_000 } as const;
   try {
-    if (path) {
-      const file = await fetchWithLogin(sessionFileDownloadUrl(sessionId, path), { ...init, headers: { range: 'bytes=0-0' } });
-      await file.body?.cancel().catch(() => undefined);
-      if (file.status === 200 || file.status === 206) return { kind: 'file' };
-      if (file.status !== 404) return { status: file.status };
-    }
-    const listing = await fetchWithLogin(`/api/sessions/${encodeURIComponent(sessionId)}/files?${new URLSearchParams({ path })}`, init);
+    const status = path ? await probeFile(sessionId, path) : 404;
+    if (status === 200) return { kind: 'file' };
+    if (status !== 404) return { status };
+    const listing = await fetchWithLogin(`/api/sessions/${encodeURIComponent(sessionId)}/files?${new URLSearchParams({ path })}`,
+      { credentials: 'same-origin', redirect: 'error', timeoutMs: 30_000 });
     await listing.body?.cancel().catch(() => undefined);
     return listing.ok ? { kind: 'directory' } : { status: listing.status };
   } catch {

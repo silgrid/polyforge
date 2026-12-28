@@ -6,7 +6,7 @@ import { WorkflowPage } from '../src/renderer/pages/WorkflowPage.tsx';
 import type { WorkflowSessionRequest } from '../src/renderer/workflow-editor.tsx';
 import { prepareRefresh } from '../src/renderer/refresh-check.ts';
 import { ToastHost } from '@polyforge/ui/kit/components';
-import { useFixtureWorkspaces } from './fixture-workspaces.ts';
+import { FixturePageState, useFixtureWorkspaces } from './fixture-workspaces.ts';
 import '../src/renderer/style.css';
 import '../src/renderer/app-shell.css';
 const query = new URLSearchParams(location.search);
@@ -67,4 +67,4 @@ function Fixture() {
 
 // As main.tsx does: a phone app (its user agent token) is known before the page renders.
 installMobileShell();
-createRoot(document.getElementById('root')!).render(<Fixture />);
+createRoot(document.getElementById('root')!).render(<FixturePageState><Fixture /></FixturePageState>);

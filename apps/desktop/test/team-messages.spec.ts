@@ -793,6 +793,20 @@ test('the AIHub follows the session\'s workspace until the owner picks one', asy
   } finally { workspaceIndex.workspaces.shift(); }
 });
 
+test('one UI state for the page: the panel follows a workspace picked on the work items page', async ({ page }) => {
+  workspaceIndex.workspaces.push({ path: other, name: 'other', bindings: [{ profile: 'lab', projects: ['lab'] }] });
+  let reads = 0;
+  page.on('request', request => { if (request.method() === 'GET' && new URL(request.url()).pathname === '/api/client-state') reads++; });
+  await signIn(page, { origin });
+  const signedIn = reads;
+  await rail(page).getByRole('button', { name: '工单入口', exact: true }).click();
+  await toggle(page).click();
+  await expect(scopeButton(panel(page), 'AIHub')).toHaveText('public');
+  await pickScope(page.locator('.shell-center'), '全部项目', { workspace: 'other' });
+  await expect(scopeButton(panel(page), 'AIHub')).toHaveText('lab');
+  expect(reads, 'the views read no state of their own').toBe(signedIn);
+});
+
 test('the panel reads one AIHub; another one is read on its own', async ({ page }) => {
   await signIn(page, { origin });
   await toggle(page).click();

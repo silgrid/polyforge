@@ -8,7 +8,7 @@ import { cellLabel } from '../kit/aihub-label.ts';
 import { ChoiceSelect } from '../kit/CheckboxSelect.tsx';
 import { ScopePicker, useScope } from '../kit/ScopePicker.tsx';
 import type { DataScope, Scope, ScopeWorkspaces } from '../kit/ScopePicker.tsx';
-import { useClientState } from '../kit/client-state.ts';
+import { usePageState } from '../kit/client-state.ts';
 import { AttachmentList } from '../kit/AttachmentList.tsx';
 import { pastedFiles, type PreparedImage } from '../kit/image-attachments.ts';
 import { SidebarResize } from '../kit/SidebarResize.tsx';
@@ -183,24 +183,17 @@ function CreateGroup({ params, contacts, onClose, onCreated, onUnknown }: {
  * Until the owner picks one it is the first of the session's workspace, then of the one last picked in a data view (as
  * useScope chooses a workspace), then the first there is.
  */
-function useHub(session: DataScope | undefined, enabled: boolean, workspaces: ScopeWorkspaces): Scope {
-  const range = useScope(undefined, 'cell', workspaces, enabled);
-  const [{ dataWorkspace }, clientStore] = useClientState();
-  const [stateKnown, setStateKnown] = useState(false);
+function useHub(session: DataScope | undefined, workspaces: ScopeWorkspaces): Scope {
+  const range = useScope(undefined, 'cell', workspaces);
+  const { state: { dataWorkspace }, settled } = usePageState();
   const [picked, setPicked] = useState<string>();
-  useEffect(() => {
-    if (!enabled) return;
-    let current = true;
-    void clientStore.load().finally(() => { if (current) setStateKnown(true); });
-    return () => { current = false; };
-  }, [enabled, clientStore]);
   const at = (path?: string) => range.workspaces.find(row => row.path === path);
   const home = (at(session?.workspace) ?? at(dataWorkspace))?.bindings.find(binding => binding.projects.length)?.profile;
   const option = range.options.find(row => row.key === picked) ?? range.options.find(row => row.profile === home) ?? range.option;
   const profile = option?.profile;
   // Renewed with every index read, as useScope's own.
   const params = useMemo(() => ({ ...profile && { profile } }), [range.params, profile]);
-  const waits = range.status.kind === 'ready' && !home && !stateKnown;
+  const waits = range.status.kind === 'ready' && !home && !settled;
   return { ...range, ...waits && { status: { kind: 'loading' } }, option, params: params as Scope['params'], selectOption: setPicked };
 }
 
@@ -210,7 +203,7 @@ function useHub(session: DataScope | undefined, enabled: boolean, workspaces: Sc
  */
 export function TeamMessages({ scope, workspaces, onOpenSession, onTakeRound, ...props }: Props) {
   const { open, blocked, icon: Icon, onClose, onUnread, contactsWidth } = props;
-  const range = useHub(scope, !blocked, workspaces);
+  const range = useHub(scope, workspaces);
   const { status } = range;
   const ready = !blocked && status.kind === 'ready';
   const [refreshSlot, setRefreshSlot] = useState<HTMLDivElement | null>(null);

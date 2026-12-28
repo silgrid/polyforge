@@ -1,8 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { errorText, taskElapsed, workRow } from '@polyforge/contract';
-import type { CardRow, TaskRow, WorkRow } from '@polyforge/contract';
-import { connectionLost, hostJson, dateMinute, formatDuration, useReadAgain } from '@polyforge/ui/kit/browser';
+import type { CardRow, TaskRow } from '@polyforge/contract';
+import { hostJson, dateMinute, formatDuration, useScopedRead } from '@polyforge/ui/kit/browser';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
 import type { ReactNode } from 'react';
 import { cardRef, cardTitle } from './RunCards.tsx';
@@ -14,25 +14,14 @@ function TaskDetail({ row, catalogs, onOpenTask, labels }: {
   row: CardRow; catalogs?: SettingsHarnessCatalogs; onOpenTask?: (task: TaskRow) => void; labels: WorkLabels;
 }) {
   const taskId = row.taskId ?? row.key;
-  const [read, setRead] = useState<{ value?: WorkRow; error?: string }>();
-  const [again, setAgain] = useState(0);
-  const lost = useReadAgain(() => setAgain(value => value + 1));
-  useEffect(() => {
-    const controller = new AbortController();
-    const path = `/api/polyforge/tasks/${encodeURIComponent(taskId)}?${new URLSearchParams({ profile: row.profile })}`;
-    void (async () => {
-      try {
-        const data = await hostJson(path, { signal: controller.signal });
-        if (data.error !== undefined) throw new Error('无法读取任务详情。');
-        const value = workRow(data.task, true);
-        if (!controller.signal.aborted) setRead({ value });
-      } catch (error) {
-        if (!controller.signal.aborted) connectionLost(error) ? lost() : setRead({ error: errorText(error) });
-      }
-    })();
-    return () => controller.abort();
-  }, [taskId, row.profile, again, lost]);
-  const detail = read?.value;
+  const path = `/api/polyforge/tasks/${encodeURIComponent(taskId)}?${new URLSearchParams({ profile: row.profile })}`;
+  const read = useCallback(async (signal: AbortSignal) => {
+    const data = await hostJson(path, { signal });
+    if (data.error !== undefined) throw new Error('无法读取任务详情。');
+    return workRow(data.task, true);
+  }, [path]);
+  const { current } = useScopedRead(path, true, read, errorText);
+  const detail = current?.data;
   const model = detail?.model ?? row.model;
   const elapsed = detail ? taskElapsed(detail) : undefined;
   const report = detail?.content || detail?.summary;
@@ -46,8 +35,8 @@ function TaskDetail({ row, catalogs, onOpenTask, labels }: {
       {elapsed !== undefined && <><dt>已运行</dt><dd>{formatDuration(elapsed)}</dd></>}
     </dl>
     <section className="run-section" aria-label="报告摘要"><h4>报告摘要</h4>
-      {!read ? <p className="run-muted" role="status">正在读取任务详情…</p>
-        : read.error ? <p className="run-error" role="alert">无法读取任务详情：{read.error}</p>
+      {!current ? <p className="run-muted" role="status">正在读取任务详情…</p>
+        : current.failure ? <p className="run-error" role="alert">无法读取任务详情：{current.failure}</p>
         : report ? <pre className="run-log" tabIndex={0}>{report}</pre> : <p className="run-muted">暂无报告输出</p>}</section>
     {onOpenTask && <div className="run-actions"><button type="button" className="shell-button" onClick={() => onOpenTask({
       id: taskId, profile: row.profile, project: row.project, status: detail?.status ?? row.status, goal: detail?.goal ?? row.goal ?? '',

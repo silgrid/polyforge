@@ -54,14 +54,6 @@ export function quietTimes<T extends { role: string; timestamp?: number }>(messa
   return quiet;
 }
 
-const pad = (value: number) => String(value).padStart(2, '0');
-
-/** 2026-12-02 14:03:05, for a tooltip. */
-export function absoluteTime(at: number): string {
-  const date = new Date(at);
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
-}
-
 // One clock per cadence, shared by everything that reads it, ticking while anything does. Read while nothing ticks it,
 // it is renewed once it is a cadence old, so a reader that just started never shows an old time.
 type Clock = { now: number; timer?: ReturnType<typeof setInterval>; subscribe: (listener: () => void) => () => void; read: () => number };

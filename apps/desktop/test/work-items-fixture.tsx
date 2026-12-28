@@ -14,7 +14,7 @@ import { ToastHost } from '@polyforge/ui/kit/components';
 import { FeedbackContext } from '@polyforge/ui/kit/browser';
 import { call } from '@polyforge/ui/kit/browser';
 import { workstationTransport } from '../src/renderer/workstation-transport.ts';
-import { useFixtureWorkspaces } from './fixture-workspaces.ts';
+import { FixturePageState, useFixtureWorkspaces } from './fixture-workspaces.ts';
 import '../src/renderer/style.css';
 import '../src/renderer/app-shell.css';
 
@@ -126,11 +126,11 @@ async function renderFixture() {
   if (new URLSearchParams(location.search).has('pane')) {
     const transport = workstationTransport(() => new PageTransport(location.origin, 'browser'));
     const connection = await call(transport, 'connect', { address: location.origin, auth: 'none', password: '' });
-    root.render(<PaneFixture transport={transport} connection={connection} />);
+    root.render(<FixturePageState><PaneFixture transport={transport} connection={connection} /></FixturePageState>);
     return;
   }
   if (!new URLSearchParams(location.search).has('app')) {
-    root.render(<Fixture />);
+    root.render(<FixturePageState><Fixture /></FixturePageState>);
     return;
   }
   const { App } = await import('../src/renderer/App.tsx');

@@ -2,7 +2,7 @@ import type { FitAddon } from '@xterm/addon-fit';
 import type { ITerminalOptions, ITheme, Terminal } from '@xterm/xterm';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type {
-  ComponentType, CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode, RefObject,
+  ComponentType, CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode,
   SyntheticEvent,
 } from 'react';
 import { connectionLink, retryConnections } from '@polyforge/ui/kit/browser';
@@ -15,7 +15,7 @@ import { useBackLayer, usePhone } from '@polyforge/ui/kit/browser';
 import { clipboardReadable, readClipboardText } from '@polyforge/ui/kit/browser';
 import { terminalFontFamily } from '@polyforge/ui/kit/state';
 import type { TerminalPreferences } from '@polyforge/ui/kit/state';
-import { SidePanelTabs, sidePanelTabId } from '@polyforge/ui/kit/components';
+import { ContextMenu, SidePanelTabs, sidePanelTabId } from '@polyforge/ui/kit/components';
 import { terminalPanelStyle, terminalTheme } from '@polyforge/ui/kit/state';
 import { comboLabel, keyBytes, withFirstKey } from './terminal-keys.ts';
 import type { Modifiers } from './terminal-keys.ts';
@@ -600,7 +600,6 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
   // On a phone the menu leaves the soft keyboard as it was.
   function act(work: (terminal: Terminal) => void) {
     const terminal = view.current;
-    setMenu(undefined);
     if (!terminal) return;
     work(terminal);
     if (!phone) terminal.focus();
@@ -675,7 +674,7 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
         if (view.current) void paste(view.current);
       }} onModifier={name => arm({ ...armedNow.current, [name]: !armedNow.current[name] })} onKeyboard={toggleKeyboard} />
     </>}
-    {menu && <TerminalMenu at={menu} bounds={run} phone={phone} onClose={focus => {
+    {menu && <ContextMenu className="workspace-shell-context" label="终端菜单" at={menu} bounds={run} keepFocus={phone} onClose={focus => {
       setMenu(undefined);
       if (focus) view.current?.focus();
     }} items={phone ? [
@@ -777,56 +776,6 @@ function KeyBar({ armed, disabled, typing, onKey, onModifier, onPaste, onKeyboar
     </div>
     <button type="button" className="workspace-shell-key workspace-shell-keyboard" aria-label={typing ? '收起键盘' : '打开键盘'}
       title={typing ? '收起键盘' : '打开键盘'} onPointerDown={keepFocus} onMouseDown={keepFocus} onClick={onKeyboard}>{keyboardIcon}</button>
-  </div>;
-}
-
-type MenuItem = { label: string; keys?: string; disabled?: boolean; title?: string; run: () => void };
-
-/** On a phone it takes no focus, so the soft keyboard stays where it is. */
-function TerminalMenu({ at, bounds, items, phone, onClose }: {
-  at: { x: number; y: number }; bounds: RefObject<HTMLDivElement | null>; items: MenuItem[]; phone: boolean; onClose: (focus: boolean) => void;
-}) {
-  const box = useRef<HTMLDivElement>(null);
-  const close = useRef(onClose);
-  close.current = onClose;
-  useLayoutEffect(() => {
-    const element = box.current;
-    const outer = bounds.current;
-    if (!element || !outer) return;
-    element.style.left = `${Math.max(4, Math.min(at.x, outer.clientWidth - element.offsetWidth - 4))}px`;
-    element.style.top = `${Math.max(4, Math.min(at.y, outer.clientHeight - element.offsetHeight - 4))}px`;
-    if (!phone) element.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
-  }, [at, bounds, phone]);
-  useEffect(() => {
-    if (!phone) return;
-    const outside = (event: PointerEvent) => { if (!box.current?.contains(event.target as Node)) close.current(false); };
-    document.addEventListener('pointerdown', outside, true);
-    return () => document.removeEventListener('pointerdown', outside, true);
-  }, [phone]);
-  function move(event: ReactKeyboardEvent<HTMLDivElement>) {
-    const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
-    const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-    const target = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: buttons.length - 1 }[event.key];
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      onClose(true);
-    } else if (event.key === 'Tab') {
-      event.preventDefault();
-      onClose(true);
-    } else if (target !== undefined && buttons.length) {
-      event.preventDefault();
-      buttons[(target + buttons.length) % buttons.length].focus();
-    }
-  }
-  const keep = phone ? { onPointerDown: keepFocus, onMouseDown: keepFocus } : {};
-  return <div ref={box} className="shell-group-popover workspace-shell-context" role="menu" aria-label="终端菜单"
-    // -1: a click on a disabled item keeps the focus in the menu.
-    tabIndex={-1} onKeyDown={move} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) onClose(false); }} {...keep}>
-    {items.map(item => <button key={item.label} type="button" role="menuitem" className="shell-button" disabled={item.disabled}
-      title={item.title} aria-keyshortcuts={item.keys?.replace('⌘', 'Meta+').replace('Ctrl', 'Control')} onClick={item.run} {...keep}>
-      <span>{item.label}</span>{item.keys && <kbd aria-hidden="true">{item.keys}</kbd>}
-    </button>)}
   </div>;
 }
 
