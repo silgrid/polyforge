@@ -206,10 +206,8 @@ whole gate with `pf ops exclusive -- bash tools/gate/run.sh`.
   checks the plan lists in `deferred` for missing capabilities are not owed.
 - **Full** (`--tier full`): integration checks including full commands and
   the applicable dependency audit. `group=` labels the declared groups
-  that can run in parallel (polyforge#253);
-  `full_parallel=` is the repository's parallelism declaration. Neither
-  reduces the required evidence. With a tracked `.polyforge/Dockerfile.verify`
-  the plan includes Docker build and run argv instead of a separate runner;
+  that can run in parallel; it does not reduce the required evidence. With a
+  tracked `.polyforge/Dockerfile.verify` the plan includes Docker build and run argv instead of a separate runner;
   a command named by `host=` runs in the host checkout instead, and a plan
   with no container command adds no image build. On a host that itself runs in
   a container the checkout is mounted at the path the Docker machine has for

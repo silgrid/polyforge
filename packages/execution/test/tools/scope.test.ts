@@ -11,6 +11,12 @@ test('check_capability is a known key and ignores an audit-prefixed name like ot
   assert.deepEqual(diagnostics, ["conf ignores check_capability for 'audit'"]);
 });
 
+test('没有程序读的检查配置键会提示', () => {
+  const diagnostics: string[] = [];
+  planDeclarations('env_umask=022\nenv_tool=node\nnot_runnable_rule=go|x|y\nbase_setup=make\nrunner=complete\nrerun=a|b\nfull_parallel=2\n', diagnostics);
+  assert.deepEqual(diagnostics, ['not_runnable_rule', 'base_setup', 'runner', 'rerun', 'full_parallel'].map(key => `conf ignores unknown key ${key}`));
+});
+
 const header = { format: 1 as const, summary: 'planning', lane: 'work', steps: [{ id: 'work', run: 'session' as const, brief: 'work.md' }] };
 
 test('a mapped imported suite keeps its transitive importers but the runner never selects itself', async t => {
