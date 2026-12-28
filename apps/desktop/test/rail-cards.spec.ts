@@ -108,6 +108,7 @@ test('folded, the strip\'s three cards open their flyouts on hover, focus or a p
   await card('对话').focus();
   const talks = flyout('对话');
   await expect(talks.getByRole('button', { name: '根目录闲聊 Pi', exact: true })).toBeVisible();
+  await expect(talks.locator('.shell-general-rows')).toHaveCSS('margin-inline-start', '12px');
   await expect(talks.getByRole('button', { name: '新建对话', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(talks).toHaveCount(0);

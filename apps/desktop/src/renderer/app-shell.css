@@ -291,7 +291,7 @@
 .app-shell[data-rail-folded] .shell-flyout .shell-rail-label { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
 .app-shell[data-rail-folded] .shell-flyout .shell-rail-links .shell-button { justify-content: start; padding-inline: 6px; }
 .shell-flyout .shell-workspace > .shell-directory-head > .shell-directory-toggle { padding-inline-start: 6px; }
-.shell-flyout .shell-workspace > .shell-directory-rows { margin-inline-start: 12px; }
+.shell-flyout :is(.shell-workspace > .shell-directory-rows, .shell-general-rows) { margin-inline-start: 12px; }
 
 .shell-topbar {
   grid-column: 3;
