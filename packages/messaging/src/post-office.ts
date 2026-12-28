@@ -500,10 +500,10 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
       return Promise.all(asked.map(async line => ({ profile: line.profile, user: line.user(), agents: [], more: false,
         ...await partOf(() => search(line, selector, { not_machine: line.machine })) })));
     },
-    /** The owner's rounds at every AIHub but the host's own, the latest first. */
-    async roundsThere(wanted: Record<RoundFilter, number>): Promise<RoundsThere[]> {
+    /** The owner's rounds at every AIHub but the host's own, or at the one named, the latest first. */
+    async roundsThere(wanted: Record<RoundFilter, number>, profile?: string): Promise<RoundsThere[]> {
       const states = Object.keys(wanted) as RoundFilter[], asked = states.filter(state => wanted[state] > 0);
-      return Promise.all([...lines.values()].filter(line => !line.builtin).map(async line => {
+      return Promise.all([...lines.values()].filter(line => !line.builtin && (profile === undefined || line.profile === profile)).map(async line => {
         const none = { pending: [], open: [], done: [] }, zero = { pending: 0, open: 0, done: 0 };
         return { profile: line.profile, machine: line.machine, user: line.user(), rows: none, total: zero,
           ...await partOf(async () => {

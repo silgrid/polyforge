@@ -82,6 +82,8 @@ let pictures: Map<string, { mime: string; bytes: Buffer }>;
 /** An image is answered once this is over. */
 let imageGate: Promise<void> | undefined;
 let missingHubs: AgentIndex['missing'];
+/** The AIHubs that carry letters. */
+let connected: string[];
 /** What the team inbox asked: the agents' rounds beside it belong to no Cell. */
 const teamCalls = () => calls.filter(call => !call.path.startsWith('/api/agent-rounds') && !call.path.startsWith('/api/message-drafts'));
 /** A ticket that did not start, as the host writes the reminder; an old one has neither `slug` nor `reason`. */
@@ -135,9 +137,11 @@ function replyRound({ id, first, state, changedAt, name, session, sessionName, m
 function agentIndex(asked: URLSearchParams): AgentIndex {
   const groupOf = ({ state, profile }: Round): AgentRoundGroup => state === 'pending' ? state : state === 'done' || state === 'sent' ? 'done' : profile ? 'away' : 'local';
   const silent = (profile?: string) => missingHubs.some(hub => hub.profile === profile);
-  const rows = [...rounds, ...replies.map(replyRound)].filter(row => (!pairedDevice || row.profile) && !silent(row.profile)).sort((a, b) => Date.parse(b.lastAt) - Date.parse(a.lastAt));
-  const total = Object.fromEntries((['pending', 'away', 'done'] as const).map(group => [group, rows.filter(row => row.profile && groupOf(row) === group).length]));
-  return { missing: missingHubs, hubs: silent('public') ? [] : [{ profile: 'public', total }], notices: pairedDevice ? [] : notices, groups: Object.fromEntries((['pending', 'away', ...pairedDevice ? [] : ['local'], 'done'] as const).map(group => {
+  const one = asked.get('profile'), own = !pairedDevice && one === null, asksOf = (profile?: string) => one === null || profile === one;
+  const rows = [...rounds, ...replies.map(replyRound)].filter(row => (own || row.profile) && asksOf(row.profile) && !silent(row.profile)).sort((a, b) => Date.parse(b.lastAt) - Date.parse(a.lastAt));
+  const total = (profile: string) => Object.fromEntries((['pending', 'away', 'done'] as const).map(group => [group, rows.filter(row => row.profile === profile && groupOf(row) === group).length]));
+  return { missing: missingHubs.filter(hub => asksOf(hub.profile)), hubs: connected.filter(profile => asksOf(profile) && !silent(profile)).map(profile => ({ profile, total: total(profile) })),
+    notices: own ? notices : [], groups: Object.fromEntries((['pending', 'away', ...own ? ['local'] : [], 'done'] as const).map(group => {
     const own = rows.filter(row => groupOf(row) === group);
     return [group, { total: own.length, rows: own.slice(0, Number(asked.get(group))).map(({ letters: _letters, before: _before, ...row }) => row) }];
   })) };
@@ -353,6 +357,7 @@ test.beforeEach(async ({ page }) => {
   imageGate = undefined;
   pictures = new Map();
   missingHubs = [];
+  connected = ['public'];
   notices = [{ id: 'failure:reply:demo:me:r1', text: 'Delivery failed for r1: session-not-found', at: at('09:49'), read: false, session: '同名实例' }];
   expect((await page.request.post(`${origin}/__fixture/reset`, { data: { backgrounds: null } })).ok()).toBe(true);
 });
@@ -897,7 +902,7 @@ test('the reply box continues a Markdown list on Enter and an empty item ends it
   expect(posts()).toEqual([]);
 });
 
-// One row at the top (the tabs, 团队's AIHub, 刷新, ×), and nothing in it moves when the tab changes; nothing runs past the
+// One row at the top (the tabs, the AIHub, 刷新, ×), and nothing in it moves when the tab changes; nothing runs past the
 // panel at a phone's width or in the narrowest and the widest panel.
 for (const [name, width, panelWidth] of [['desktop', 1440], ['narrowest', 1440, 'Home'], ['widest', 1440, 'End'],
   ['390', 390], ['360', 360]] as const) {
@@ -905,6 +910,7 @@ for (const [name, width, panelWidth] of [['desktop', 1440], ['narrowest', 1440, 
     if (width !== 1440) await page.setViewportSize({ width, height: 844 });
     workspaceIndex.workspaces.push({ path: other, name: 'other', bindings: [{ profile: 'an-aihub-with-a-rather-long-name', projects: ['x'] }] });
     index[0].unread = 120;
+    connected = ['public', 'an-aihub-with-a-rather-long-name'];
     const long = '一个名字特别长的会话，长到这一行怎么也放不下，还带着没有空格的英文 averyveryverylongwordwithoutanyspaces';
     rounds = [round('msg-long', named(long, 'seed-pi'), named(long), 'answered', [[named(long), long, at('09:00')]])];
     await signIn(page, { origin });
@@ -943,6 +949,13 @@ for (const [name, width, panelWidth] of [['desktop', 1440], ['narrowest', 1440, 
     await expect(scopeButton(panel(page), 'AIHub')).toHaveCount(0);
     await expect(roundRows(page, '本机')).toHaveCount(1);
     expect(await items()).toEqual(team);
+    // Agent's own AIHub fits the same row, and takes nothing from it.
+    await pickHub(page, 'an-aihub-with-a-rather-long-name');
+    const agent = await items();
+    expect(agent.slice(0, 5)).toEqual(team.slice(0, 5));
+    inOrder([agent[0], agent[1], agent[2], await box(hubPicker(page)), agent[3], agent[4]]);
+    expect(await fits()).toBe(true);
+    await pickHub(page, '全部');
     await roundRows(page, '本机').click();
     await expect(openRound(page).getByRole('listitem')).toBeVisible();
     expect(await fits()).toBe(true);
@@ -2154,6 +2167,93 @@ test('agent index: an AIHub that does not answer keeps the rows and counts it la
   await agentTab(page).click();
   await expect(missing).toBeVisible();
   expect(await heads()).toEqual(['待处理3', '本机23']);
+});
+
+/** Beside the sample of `public`, `lab` has two that wait, the latest of all in 其他主机, 24 older ones there and one done. */
+function twoHubs(): Round[] {
+  connected = ['public', 'lab'];
+  const main = named('Pi 历史', 'seed-pi'), wang = theirs('王五', '压测');
+  const lab = (id: string, from: AgentParty, to: AgentParty, state: AgentRound['state'], text: string, time: string) =>
+    round(id, from, to, state, [[from, text, time]], { profile: 'lab' });
+  return [...sampleRounds(), lab('conv_key', wang, you, 'pending', '压测机的磁盘快满了', at('09:43')), lab('conv_quota', wang, you, 'pending', '配额还剩多少', at('09:20')),
+    lab('conv_new', main, wang, 'waiting', '压测报告发我一份', at('09:44')), lab('conv_end', main, wang, 'done', '压测排在周三', at('09:10')),
+    ...Array.from({ length: 24 }, (_, n) => lab(`conv_old_${n}`, main, wang, 'answered', `压测第 ${24 - n} 轮`, new Date(Date.parse(at('10:00')) - (30 + n) * 86_400_000).toISOString()))];
+}
+const hubPicker = (page: Page) => panel(page).getByRole('button', { name: /^AIHub：/ });
+async function pickHub(page: Page, name: string) {
+  await hubPicker(page).click();
+  await panel(page).getByRole('group', { name: 'AIHub', exact: true }).getByRole('radio', { name, exact: true }).click();
+  await expect(hubPicker(page)).toHaveText(name);
+}
+const agentHeads = (page: Page) => texts(agentList(page).getByRole('heading'));
+const listEnd = (page: Page) => agentList(page).locator('.team-messages-contact-list').evaluate(node => { node.scrollTop = node.scrollHeight; });
+
+test('agent index: with two AIHubs each round over one names it, and one can be picked; the unread count stays', async ({ page }) => {
+  await openAgent(page, twoHubs());
+  await expect(hubPicker(page)).toHaveText('全部');
+  await expect(roundRow(page, '压测机的磁盘快满了').locator('.agent-round-hub')).toHaveText('lab');
+  await expect(roundRow(page, '联调脚本报 401').locator('.agent-round-hub')).toHaveText('public');
+  await expect(roundRow(page, '第 2 块要改数据库字段').locator('.agent-round-hub')).toHaveCount(0);
+  await expect(roundRows(page, '本机').first().locator('.agent-round-hub')).toHaveCount(0);
+  expect(await agentHeads(page)).toEqual(['待处理5', '其他主机27', '本机23', '已归档2']);
+  await expect(agentTab(page)).toHaveAccessibleDescription('6 条未读');
+
+  await pickHub(page, 'lab');
+  await expect.poll(() => agentHeads(page)).toEqual(['待处理2', '其他主机25', '已归档1']);
+  await expect(roundRows(page, '待处理').locator('strong')).toHaveText(['压测机的磁盘快满了', '配额还剩多少']);
+  await expect(agentList(page).getByRole('button', { name: '系统提醒', exact: true })).toHaveCount(0);
+  await expect(agentList(page).locator('.agent-round-hub')).toHaveCount(0);
+  await expect(agentTab(page)).toHaveAccessibleDescription('6 条未读');
+  await listEnd(page);
+  await expect(roundRows(page, '其他主机')).toHaveCount(25);
+  expect((await texts(roundRows(page, '其他主机').locator('small'))).filter(line => !line!.includes('王五'))).toEqual([]);
+
+  // Closed and opened again it is 全部.
+  await toggle(page).click();
+  await expect(panel(page)).toBeHidden();
+  await toggle(page).click();
+  await expect(hubPicker(page)).toHaveText('全部');
+  await expect.poll(() => agentHeads(page)).toEqual(['待处理5', '其他主机27', '本机23', '已归档2']);
+});
+
+test('agent index: what a session was given at one AIHub stays given while another is picked, and one marked there counts no more', async ({ page }) => {
+  await openAgent(page, twoHubs());
+  const refresh = () => panel(page).getByRole('button', { name: '刷新 Agent', exact: true }).click();
+  await roundRow(page, '联调脚本报 401').click();
+  await giveTo(page, /^Pi 历史/);
+  await expect(agentTab(page)).toHaveAccessibleDescription('5 条未读');
+  await pickHub(page, 'lab');
+  // The open round is of the other AIHub: it closes with its row.
+  await expect(openRound(page).getByText('从右侧选一件事', { exact: true })).toBeVisible();
+  await expect.poll(() => agentHeads(page)).toEqual(['待处理2', '其他主机25', '已归档1']);
+  await refresh();
+  await expect(agentTab(page)).toHaveAccessibleDescription('5 条未读');
+
+  await roundRow(page, '压测机的磁盘快满了').click();
+  await openRound(page).getByRole('button', { name: '办完了', exact: true }).click();
+  await expect(agentTab(page)).toHaveAccessibleDescription('4 条未读');
+  await expect.poll(() => agentHeads(page)).toEqual(['待处理1', '其他主机25', '已归档2']);
+  await roundRow(page, '配额还剩多少').click();
+  // A letter that came meanwhile, and the picked AIHub silent since: its rows stay and it is named.
+  rounds.push(round('msg-late', butler640, you, 'pending', [[butler640, '刚到的一件', at('09:50')]]));
+  missingHubs = [{ profile: 'lab', reason: 'AIHub「lab」没有答复' }];
+  await refresh();
+  await expect(agentList(page).getByText('没有列全：AIHub「lab」没有答复', { exact: true })).toBeVisible();
+  await expect.poll(() => agentHeads(page)).toEqual(['待处理1', '其他主机25', '已归档2']);
+  await expect(agentTab(page)).toHaveAccessibleDescription('5 条未读');
+  await expect(openRound(page).locator('.agent-round-parties')).toHaveText('王五的「压测」 → 你待处理');
+
+  await pickHub(page, '全部');
+  await expect(roundRow(page, '联调脚本报 401').locator('.agent-round-state')).toHaveText('已交给「Pi 历史」');
+  await expect(roundRow(page, '刚到的一件')).toBeVisible();
+  await expect(agentTab(page)).toHaveAccessibleDescription('5 条未读');
+});
+
+test('agent index: with one AIHub there is nothing to pick and no AIHub named', async ({ page }) => {
+  await openAgent(page);
+  await expect(roundRow(page, '联调脚本报 401')).toBeVisible();
+  await expect(hubPicker(page)).toHaveCount(0);
+  await expect(agentList(page).locator('.agent-round-hub')).toHaveCount(0);
 });
 
 test('agent index: the open round follows what happens to it while its groups are folded', async ({ page }) => {

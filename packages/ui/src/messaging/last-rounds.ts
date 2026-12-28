@@ -15,3 +15,11 @@ export function withLastRounds(next: AgentIndex, before: AgentIndex | undefined,
   }));
   return { ...next, hubs: [...next.hubs, ...silent], groups };
 }
+
+/** What `index` has of one AIHub: as good as its own answer until that one comes. */
+export function roundsAt({ groups, missing, hubs }: AgentIndex, profile: string): AgentIndex {
+  const own = <T extends { profile?: string }>(rows: T[] = []) => rows.filter(row => row.profile === profile);
+  const at = own(hubs);
+  return { missing: own(missing), hubs: at, notices: [], groups: Object.fromEntries((['pending', 'away', 'done'] as const)
+    .map(group => [group, { total: at[0]?.total[group] ?? 0, rows: own(groups[group]?.rows) }])) };
+}

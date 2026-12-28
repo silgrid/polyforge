@@ -110,11 +110,11 @@ export function localPages(svc: LocalServices & LocalPagePorts): PageBindings {
     'GET /api/local-agents/show': call => host(call, ctx => localAction(svc, ctx, 'show', { query: call.url.searchParams })),
     'GET /api/agent-rounds': async call => {
       const query = call.url.searchParams;
-      queryKeys(query, agentRoundGroups);
+      queryKeys(query, [...agentRoundGroups, 'profile']);
       const wanted = Object.fromEntries(agentRoundGroups.map(group => [group, Number(query.get(group) ?? 0)])) as RoundsWanted;
       if (Object.values(wanted).some(count => !Number.isInteger(count) || count < 0 || count > maxRounds)) throw new HttpError(400, '要读的条数无效。');
       call.verify();
-      json(call.res, 200, await svc.rounds.list(wanted, call.principal.kind === 'user'));
+      json(call.res, 200, await svc.rounds.list(wanted, call.principal.kind === 'user', query.get('profile') ?? undefined));
     },
     'GET /api/agent-rounds/{id}': call => round(call, async (id, profile) => ({ letters: await svc.rounds.letters(id, profile) })),
     'POST /api/agent-rounds/{id}/done': async call => {

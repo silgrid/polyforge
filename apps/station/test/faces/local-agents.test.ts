@@ -225,16 +225,18 @@ test('a paired device reads both session lists as the host\'s owner does, and no
 test('the agent rounds: as many of each group as asked for, a round by its AIHub, and nothing of this host for a device', { timeout }, async t => {
   const { raw, read } = await serve(t);
   await raw('/api/agent-rounds?pending=20&local=10');
+  await raw('/api/agent-rounds?away=20&profile=red');
   await raw('/api/agent-rounds/conv_1?profile=red');
   await raw('/api/agent-rounds/m-1/done', { method: 'POST', body: { done: false } });
-  assert.deepEqual(read, [['list', { pending: 20, away: 0, local: 10, done: 0 }, true], ['letters', 'conv_1', 'red'], ['done', 'm-1', false, undefined]]);
+  assert.deepEqual(read, [['list', { pending: 20, away: 0, local: 10, done: 0 }, true, undefined],
+    ['list', { pending: 0, away: 20, local: 0, done: 0 }, true, 'red'], ['letters', 'conv_1', 'red'], ['done', 'm-1', false, undefined]]);
   for (const path of ['/api/agent-rounds?pending=x', '/api/agent-rounds?pending=-1', '/api/agent-rounds?all=1']) assert.equal((await raw(path)).status, 400);
   assert.equal((await raw('/api/agent-rounds/m-1/done', { method: 'POST', body: {} })).status, 400);
 
   const device = await serve(t, {}, {}, 'device');
   assert.equal((await device.raw('/api/agent-rounds?pending=20')).status, 200);
   assert.equal((await device.raw('/api/agent-rounds/conv_1/done?profile=red', { method: 'POST', body: { done: true } })).status, 200);
-  assert.deepEqual(device.read, [['list', { pending: 20, away: 0, local: 0, done: 0 }, false], ['done', 'conv_1', true, 'red']]);
+  assert.deepEqual(device.read, [['list', { pending: 20, away: 0, local: 0, done: 0 }, false, undefined], ['done', 'conv_1', true, 'red']]);
   assert.equal((await device.raw('/api/agent-rounds/m-1')).status, 403);
   assert.equal((await device.raw('/api/agent-rounds/m-1/done', { method: 'POST', body: { done: true } })).status, 403);
 });
