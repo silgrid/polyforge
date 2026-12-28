@@ -75,23 +75,31 @@ export async function openOnBundleRefusal(hub: AihubClient, req: CreateWorkItemR
   return new PfError(ae.code, msg, ae.extra);
 }
 
-export interface FileCreateInput {
-  req: CreateWorkItemRequest;
-  /** the caller has judged the cutoff itself, or overrides it */
+interface CutoffInput {
+  /** keeps the milestone past its version's cutoff */
   afterCutoff?: boolean;
+  /** called before the write; milestone null: none */
+  onRedirect?(to: { milestone: string | null; cutoff_at: string }): void;
+}
+
+export interface FileCreateInput extends CutoffInput {
+  req: CreateWorkItemRequest;
 }
 
 /** Past the version's cutoff: the version's next milestone (null: none). A version ticket itself is never moved. */
-export async function cutoffMilestone(ctx: WorkContext, project: string, milestone: string, attrs: Record<string, unknown> | null | undefined, afterCutoff: boolean): Promise<{ milestone: string | null; redirected: boolean; cutoff_at: string }> {
+async function cutoffMilestone(ctx: WorkContext, project: string, milestone: string, attrs: Record<string, unknown> | null | undefined, afterCutoff: boolean): Promise<{ milestone: string | null; redirected: boolean; cutoff_at: string }> {
   if (releasePlanOf(attrs ?? null).plan !== null) return { milestone, redirected: false, cutoff_at: '' };
   return ctx.cutoff(ctx.hub, project, milestone, Date.now(), afterCutoff);
 }
 
 /** An exclusive lane's OPEN_ON_BUNDLE refusal names the open work item. */
-export const fileCreate: Op<FileCreateInput, RawJSON> = async (ctx, { req, afterCutoff }) => {
+export const fileCreate: Op<FileCreateInput, RawJSON> = async (ctx, { req, afterCutoff, onRedirect }) => {
   if (req.milestone && req.project) {
     const d = await cutoffMilestone(ctx, req.project, req.milestone, req.attrs, afterCutoff ?? false);
-    if (d.redirected) req = { ...req, milestone: d.milestone };
+    if (d.redirected) {
+      onRedirect?.(d);
+      req = { ...req, milestone: d.milestone };
+    }
   }
   let created: Buffer | null;
   try {
@@ -138,20 +146,21 @@ export const fileShow: Op<FileShowInput, FileShowResult> = async (ctx, { ref, de
 };
 
 /** body holds only the fields the caller gives; null clears milestone, waiting_on, bundle_name, parent_id. */
-export interface FileEditInput {
+export interface FileEditInput extends CutoffInput {
   ref: string;
   body: Record<string, unknown>;
-  /** as FileCreateInput.afterCutoff */
-  afterCutoff?: boolean;
 }
 
 /** The refusal is AIHub's as it is. A lane bound to a draft needs fileReadyExempt after. */
-export const fileEdit: Op<FileEditInput, RawJSON> = async (ctx, { ref, body, afterCutoff }) => {
+export const fileEdit: Op<FileEditInput, RawJSON> = async (ctx, { ref, body, afterCutoff, onRedirect }) => {
   if (typeof body.milestone === 'string' && body.milestone !== '' && !afterCutoff) {
     const wi = await ctx.hub.getWorkItem(ref);
     if (wi.milestone !== body.milestone) {
       const d = await cutoffMilestone(ctx, wi.project, body.milestone, wi.attrs, false);
-      if (d.redirected) body = { ...body, milestone: d.milestone };
+      if (d.redirected) {
+        onRedirect?.(d);
+        body = { ...body, milestone: d.milestone };
+      }
     }
   }
   return raw(await ctx.hub.patchWorkItem(ref, body));

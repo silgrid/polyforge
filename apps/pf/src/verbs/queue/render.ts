@@ -1,43 +1,22 @@
-import { type api, type cli, wistatus } from '@polyforge/contract/host';
+import type { api, cli } from '@polyforge/contract/host';
 import { requiresAcceptance } from '@polyforge/workflow';
-import { workedBySession, type LaneHeader as Lane } from '@polyforge/contract';
-import { contentFactsOf } from '@polyforge/execution';
-import { parkedPredecessors } from '@polyforge/contract/host';
+import type { LaneHeader as Lane } from '@polyforge/contract';
+import { contentFacts, markNeedsInteraction as markRows } from '@polyforge/workitem';
 import type { Writer } from '../../kernel/flag.ts';
-import { trimSpace } from '@polyforge/contract/host';
 import { type MemorySearchHit, nullable, orDash, printTable, renderMemories, truncate } from '../../render/index.ts';
 import { leaseProjectionLine, waitingText } from '../../shared/wi.ts';
 
 /** The wire work item, the session fields and pf queue's own marks. */
 export type WIView = Partial<cli.WIView>;
 
-/** A summary row's own content_facts, else its content's. */
-export function contentFacts(it: WIView): api.ContentFacts {
-  return it.content_facts ?? contentFactsOf(it.content ?? '');
-}
-
 const acceptanceMissingLabel = '需要交互：缺验收';
 const analysisMissingLabel = '需要交互：未分析';
 const childFailedLabel = '需要交互：子票失败';
 const blockerParkedLabel = '前置被搁置';
 
-const waitingViaChild = 'child';
-
-/** The acceptance and analysis marks go on an execution ticket in preparation whose lane requires acceptance; a lane that cannot be read does. */
-export async function markNeedsInteraction(items: WIView[], laneOf: (bundle: string) => Promise<Lane | null> | null): Promise<void> {
-  for (const it of items) {
-    const facts = contentFacts(it);
-    const bundle = it.bundle_name;
-    const laneRequires = wistatus.PrepStatuses.includes(it.status ?? '') && bundle !== null && bundle !== undefined && trimSpace(bundle) !== '' &&
-      requiresAcceptance(await laneOf(bundle));
-    it.acceptance_missing = laneRequires && !facts.acceptance;
-    it.analysis_missing = laneRequires && !workedBySession(bundle) && !facts.analysis;
-    it.child_failed = false;
-    for (const b of it.waiting_for ?? []) {
-      if (b.via === waitingViaChild && (b.status === 'failed' || b.status === 'canceled')) it.child_failed = true;
-    }
-    it.blocker_parked = parkedPredecessors((it.waiting_for ?? []).map((b) => ({ slug: b.slug ?? '', status: b.status ?? '', via: b.via ?? '' }))).length > 0;
-  }
+/** A lane that cannot be read requires acceptance. */
+export function markNeedsInteraction(items: WIView[], laneOf: (bundle: string) => Promise<Lane | null> | null): Promise<void> {
+  return markRows(items, async (bundle) => requiresAcceptance(await laneOf(bundle)));
 }
 
 function wiRow(it: WIView): string[] {

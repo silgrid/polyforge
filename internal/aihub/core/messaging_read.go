@@ -9,14 +9,14 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-func (m *AdminManager) Conversation(callerID, convID string, isAdmin bool) (*api.Conversation, error) {
+func (m *MessageManager) Conversation(callerID, convID string, isAdmin bool) (*api.Conversation, error) {
 	if _, err := m.conversationAccess(callerID, convID, isAdmin); err != nil {
 		return nil, err
 	}
 	return m.conversationRow(callerID, convID)
 }
 
-func (m *AdminManager) conversationRow(callerID, convID string) (*api.Conversation, error) {
+func (m *MessageManager) conversationRow(callerID, convID string) (*api.Conversation, error) {
 	list, err := m.conversations(callerID, ` WHERE c.id=?2`, convID)
 	if err != nil {
 		return nil, err
@@ -31,7 +31,7 @@ func (m *AdminManager) conversationRow(callerID, convID string) (*api.Conversati
 // answers its kind. An admin also reads a direct conversation it is not in, but
 // a group only as a member; a round of agent letters has no members and is its
 // two people's alone.
-func (m *AdminManager) conversationAccess(callerID, convID string, isAdmin bool) (string, error) {
+func (m *MessageManager) conversationAccess(callerID, convID string, isAdmin bool) (string, error) {
 	var kind string
 	err := m.db.QueryRow(`SELECT kind FROM conversations WHERE id=?1`, convID).Scan(&kind)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -90,7 +90,7 @@ func scanMessage(row interface{ Scan(...any) error }) (api.Message, error) {
 	return msg, err
 }
 
-func (m *AdminManager) Page(callerID, convID string, isAdmin bool, after, before int64, limit int) (*api.MessagePage, error) {
+func (m *MessageManager) Page(callerID, convID string, isAdmin bool, after, before int64, limit int) (*api.MessagePage, error) {
 	if _, err := m.conversationAccess(callerID, convID, isAdmin); err != nil {
 		return nil, err
 	}
@@ -147,7 +147,7 @@ func (m *AdminManager) Page(callerID, convID string, isAdmin bool, after, before
 
 // Get: a group's message from before the caller joined is CORE-404, as an
 // unknown one.
-func (m *AdminManager) Get(callerID, messageID string, isAdmin bool) (*api.Message, error) {
+func (m *MessageManager) Get(callerID, messageID string, isAdmin bool) (*api.Message, error) {
 	var convID string
 	var msg api.Message
 	err := m.db.QueryRow(`SELECT conversation_id FROM messages WHERE id=?1`, messageID).Scan(&convID)
@@ -171,7 +171,7 @@ func (m *AdminManager) Get(callerID, messageID string, isAdmin bool) (*api.Messa
 // ListConversations answers the caller's own conversations; to an admin also
 // every direct one, never a group it is not in. The unread count leaves out the
 // caller's own messages, and a group's from before the caller joined.
-func (m *AdminManager) ListConversations(callerID string, isAdmin bool) ([]api.Conversation, error) {
+func (m *MessageManager) ListConversations(callerID string, isAdmin bool) ([]api.Conversation, error) {
 	// A row without the caller's own member row is another pair's direct
 	// conversation or a group the caller is not in.
 	where := ` WHERE cm.user_id IS NOT NULL`
@@ -183,7 +183,7 @@ func (m *AdminManager) ListConversations(callerID string, isAdmin bool) ([]api.C
 
 // conversations answers the rows the where clause selects; ?1 is the caller,
 // later placeholders are args.
-func (m *AdminManager) conversations(callerID, where string, args ...any) ([]api.Conversation, error) {
+func (m *MessageManager) conversations(callerID, where string, args ...any) ([]api.Conversation, error) {
 	q := `SELECT c.id, c.kind, COALESCE(c.name,''), COALESCE(c.created_by,''), c.created_at,
 		COALESCE(MAX(msg.seq),0), COALESCE(cm.read_seq,0)
 		FROM conversations c
@@ -230,7 +230,7 @@ func (m *AdminManager) conversations(callerID, where string, args ...any) ([]api
 	return out, nil
 }
 
-func (m *AdminManager) conversationMembers(convID string) ([]string, map[string]string, error) {
+func (m *MessageManager) conversationMembers(convID string) ([]string, map[string]string, error) {
 	// The map is always non-nil (JSON {}, never null), and an empty display
 	// name keeps its key.
 	rows, err := m.db.Query(`SELECT cm.user_id, COALESCE(u.display_name,'')
@@ -255,7 +255,7 @@ func (m *AdminManager) conversationMembers(convID string) ([]string, map[string]
 
 // Acknowledge only ever moves the caller's read cursor forward. A round of
 // agent letters keeps no read cursor.
-func (m *AdminManager) Acknowledge(callerID string, req api.AckMessage) error {
+func (m *MessageManager) Acknowledge(callerID string, req api.AckMessage) error {
 	if req.Seq <= 0 {
 		return Fail(api.ErrCoreBadInput, "", "seq must be a positive message sequence")
 	}

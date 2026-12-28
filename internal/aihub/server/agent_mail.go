@@ -53,7 +53,7 @@ func (s *Server) hReportAgents(w http.ResponseWriter, r *http.Request, idn *iden
 	if err := decodeBody(r, &req); err != nil {
 		return err
 	}
-	out, err := s.Admin.ReportAgents(m.MachineID, m.OperatorID, req)
+	out, err := s.Messages.ReportAgents(m.MachineID, m.OperatorID, req)
 	if err != nil {
 		return err
 	}
@@ -71,7 +71,7 @@ func (s *Server) hListAgents(w http.ResponseWriter, r *http.Request, idn *identi
 	if idn.KeyScope != nil {
 		scope = *idn.KeyScope
 	}
-	out, err := s.Admin.ListAgents(idn.UserID, core.AgentFilter{
+	out, err := s.Messages.ListAgents(idn.UserID, core.AgentFilter{
 		Project: q.Get("project"), Machine: q.Get("machine"), NotMachine: q.Get("not_machine"),
 		WorkItem: q.Get("wi"), Q: q.Get("q"), Closed: closed, Limit: limit, After: q.Get("after"), Scope: scope,
 	})
@@ -88,11 +88,11 @@ func (s *Server) hSendLetter(w http.ResponseWriter, r *http.Request, idn *identi
 	if err := decodeBodyStrict(r, &req); err != nil {
 		return err
 	}
-	msg, err := s.Admin.SendLetter(m.MachineID, m.OperatorID, req)
+	msg, err := s.Messages.SendLetter(m.MachineID, m.OperatorID, req)
 	if err != nil {
 		var ae *api.Error
 		if errors.As(err, &ae) && ae.Code == api.ErrCoreTooMany {
-			w.Header().Set("Retry-After", strconv.Itoa(s.Admin.LetterRetryAfter(req.FromAgent, time.Now())))
+			w.Header().Set("Retry-After", strconv.Itoa(s.Messages.LetterRetryAfter(req.FromAgent, time.Now())))
 		}
 		return err
 	}
@@ -105,7 +105,7 @@ func (s *Server) hReceiveMail(w http.ResponseWriter, r *http.Request, idn *ident
 	if err := decodeBodyStrict(r, &req); err != nil {
 		return err
 	}
-	if err := s.Admin.ReceiveMail(m.MachineID, m.OperatorID, req); err != nil {
+	if err := s.Messages.ReceiveMail(m.MachineID, m.OperatorID, req); err != nil {
 		return err
 	}
 	return reply(w, http.StatusOK, map[string]any{"ok": true})
@@ -115,7 +115,7 @@ func (s *Server) hListRounds(w http.ResponseWriter, r *http.Request, idn *identi
 	q := r.URL.Query()
 	before, _ := strconv.ParseInt(q.Get("before"), 10, 64)
 	limit, _ := strconv.Atoi(q.Get("limit"))
-	out, err := s.Admin.ListRounds(idn.UserID, q.Get("state"), before, limit)
+	out, err := s.Messages.ListRounds(idn.UserID, q.Get("state"), before, limit)
 	if err != nil {
 		return err
 	}
@@ -134,7 +134,7 @@ func (s *Server) hMarkRound(w http.ResponseWriter, r *http.Request, idn *identit
 	if (req.Agent != "") != (m.MachineID != "") {
 		return core.Fail(api.ErrAuthUnauthorized, "", "an agent marks a conversation over its machine's signature, naming itself in the body; a person with their key alone")
 	}
-	if err := s.Admin.MarkRound(idn.UserID, m.MachineID, req.Agent, r.PathValue("id"), r.Method == http.MethodPost); err != nil {
+	if err := s.Messages.MarkRound(idn.UserID, m.MachineID, req.Agent, r.PathValue("id"), r.Method == http.MethodPost); err != nil {
 		return err
 	}
 	return reply(w, http.StatusOK, map[string]any{"ok": true})
@@ -146,7 +146,7 @@ func (s *Server) SweepMail(ctx context.Context) {
 	t := time.NewTicker(mailSweepEvery)
 	defer t.Stop()
 	for {
-		if n, err := s.Admin.ExpireMail(time.Now()); err != nil {
+		if n, err := s.Messages.ExpireMail(time.Now()); err != nil {
 			log.Printf("aihub: agent mail sweep: %v", err)
 		} else if n > 0 {
 			s.pending.signal()

@@ -6,7 +6,7 @@ import { sessionLane } from '@polyforge/contract';
 import { api, cli as cliT, decode, ERROR_CODES, replyString, wistatus } from '@polyforge/contract/host';
 import { asPfError, PfError, WrappedError } from '@polyforge/kernel';
 import { answer, hubWrap, ownerMessageLine, ParkError, stationToken, type AnswerInput, type AnswerResult } from '@polyforge/execution';
-import { claimTicket, submitAcceptanceCheck, submitPrecheck, submitReady, submitRefusal, submitTicket, wiDisplayName, type LaneRequires } from '@polyforge/workitem';
+import { submitAcceptanceCheck, submitAdopted, submitPrecheck, submitRefusal, submitTicket, wiDisplayName, type AdoptOutput, type LaneRequires } from '@polyforge/workitem';
 import { ExitStatus, type Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import { parseCommandArgs, FlagSet } from '../../kernel/flag.ts';
@@ -109,63 +109,26 @@ function printSubmitted(cli: CliContext, name: string, sr: cliT.SubmitResponse):
   return true;
 }
 
-/** The `adopt` object of `pf submit --adopt-capsule --json`. */
-interface AdoptOutput {
-  work_item_id: string;
-  source_work_item: string;
-  lane: string;
-  head: string;
-  current_step: string;
-  workflow_status: string;
-  steps_done: string[] | null;
-  task_refs: string[] | null;
-  wip_refs: string[] | null;
-  lane_bound: boolean;
-}
-
-/** The acceptance check and the plan review do not apply to an adopted chain. */
 async function submitAdopt(cli: CliContext, id: string, bundle: string, priority: string, models: string[] | null): Promise<void> {
   if (cli.step !== '') {
     throw new PfError(ERROR_CODES.ErrDaemonForbidden, `pf submit --adopt-capsule refused inside a workflow step: adopting a capsule chain is the owner's move (${stepModeNote(cli.env)})`);
   }
   const abs = resolve(cli.cwd, bundle);
   const ctx = await cli.opContext();
-  const { name } = await submitPrecheck(ctx.hub, id);
-  const raw = await d.adoptCapsule(ctx.engine, id, abs);
-  let ad: Partial<cliT.AdoptResponse> = {};
-  let decodeErr = '<nil>';
-  try {
-    ad = decode(cliT.AdoptResponse, text(raw)) ?? {};
-  } catch (e) {
-    decodeErr = (e as Error).message;
-  }
-  if (decodeErr !== '<nil>' || !ad.lane) throw new Error(`submit: the daemon's adopt answer is not one (${decodeErr}): ${text(raw)}`);
-  const out: AdoptOutput = {
-    work_item_id: ad.work_item_id ?? '', source_work_item: ad.source_work_item ?? '', lane: ad.lane, head: ad.head ?? '',
-    current_step: ad.current_step ?? '', workflow_status: ad.workflow_status ?? '',
-    steps_done: ad.steps_done ?? null, task_refs: ad.task_refs ?? null, wip_refs: ad.wip_refs ?? null, lane_bound: false,
-  };
-  if ((ad.bound_lane ?? '') === '') {
-    await ctx.hub.patchWorkItem(id, { bundle_name: ad.lane });
-    out.lane_bound = true;
-  }
-  // read again: the binding above is a write, and the move to ready is fenced by the ticket as read
-  const { wi } = await submitPrecheck(ctx.hub, id);
-  if (wi !== null) await submitReady(ctx.hub, wi, name);
-  const sraw = await claimTicket(ctx, id, name, { priority, models });
-  const combined = Buffer.from(JSON.stringify({ ...objectOf(sraw), adopt: out }));
+  const { name, adopt, raw } = await submitAdopted(ctx, { wi: id, bundle: abs, priority, models });
+  const combined = Buffer.from(JSON.stringify({ ...objectOf(raw), adopt }));
   finishRead(cli, combined, source => decode(cliT.SubmitResponse, source), (sr) => {
     if (!sr.accepted) return false;
-    cli.stdout.write(adoptLine(name, ad) + '\n');
+    cli.stdout.write(adoptLine(name, adopt) + '\n');
     return printSubmitted(cli, name, sr);
   }, true);
 }
 
-function adoptLine(name: string, ad: Partial<cliT.AdoptResponse>): string {
-  let head = ad.head ?? '';
+function adoptLine(name: string, ad: AdoptOutput): string {
+  let head = ad.head;
   if (Buffer.byteLength(head, 'utf8') > 12) head = Buffer.from(head, 'utf8').subarray(0, 12).toString('utf8');
   const at = ad.current_step ? 'resumes at step ' + ad.current_step : 'resumes at the first step';
-  let line = `adopted capsule ${head} of ${ad.source_work_item ?? ''} into ${name}: lane ${ad.lane ?? ''}, ${at}`;
+  let line = `adopted capsule ${head} of ${ad.source_work_item} into ${name}: lane ${ad.lane}, ${at}`;
   for (const [label, names] of [['done', ad.steps_done], ['task repos', ad.task_refs], ['uncommitted work', ad.wip_refs]] as const) {
     if (names && names.length > 0) line += `, ${label}: ${names.join(', ')}`;
   }

@@ -43,7 +43,7 @@ func (w roundWorld) exec(t *testing.T, q string, args ...any) {
 
 func (w roundWorld) names(t *testing.T, reader string) string {
 	t.Helper()
-	page, err := w.Admin.Page(reader, "conv_r", false, 0, 0, 10)
+	page, err := w.Messages.Page(reader, "conv_r", false, 0, 0, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,23 +57,23 @@ func (w roundWorld) names(t *testing.T, reader string) string {
 func TestAgentRoundIsReadByItsTwoPeopleOnly(t *testing.T) {
 	w := newRoundWorld(t)
 	for _, reader := range []string{w.alice, w.bob} {
-		page, err := w.Admin.Page(reader, "conv_r", false, 0, 0, 10)
+		page, err := w.Messages.Page(reader, "conv_r", false, 0, 0, 10)
 		if err != nil || len(page.Messages) != 2 || page.LastSeq != 2 {
 			t.Fatalf("a side reads the round: %+v %v", page, err)
 		}
-		if m, err := w.Admin.Get(reader, "msg_1", false); err != nil || m.Text != "please look" {
+		if m, err := w.Messages.Get(reader, "msg_1", false); err != nil || m.Text != "please look" {
 			t.Fatalf("a side reads one letter: %+v %v", m, err)
 		}
 	}
 	for name, reader := range map[string]string{"a third person": w.carol, "an admin": w.UserID} {
 		admin := reader == w.UserID
-		if _, err := w.Admin.Page(reader, "conv_r", admin, 0, 0, 10); !IsCode(err, api.ErrAuthForbidden) {
+		if _, err := w.Messages.Page(reader, "conv_r", admin, 0, 0, 10); !IsCode(err, api.ErrAuthForbidden) {
 			t.Fatalf("%s reads the round: %v, want AUTH-403", name, err)
 		}
-		if _, err := w.Admin.Get(reader, "msg_1", admin); !IsCode(err, api.ErrAuthForbidden) {
+		if _, err := w.Messages.Get(reader, "msg_1", admin); !IsCode(err, api.ErrAuthForbidden) {
 			t.Fatalf("%s reads a letter: %v, want AUTH-403", name, err)
 		}
-		if _, err := w.Admin.Conversation(reader, "conv_r", admin); !IsCode(err, api.ErrAuthForbidden) {
+		if _, err := w.Messages.Conversation(reader, "conv_r", admin); !IsCode(err, api.ErrAuthForbidden) {
 			t.Fatalf("%s reads the row: %v, want AUTH-403", name, err)
 		}
 	}
@@ -84,7 +84,7 @@ func TestAgentRoundOfAButlerIsItsMachinesPersons(t *testing.T) {
 	wi := mustCreateExecWI(t, w.testEnv, "a ticket with a butler", nil, "")
 	w.exec(t, `UPDATE conversations SET to_agent='butler:'||?1 WHERE id='conv_r'`, wi)
 	reads := func(who string) bool {
-		_, err := w.Admin.Page(who, "conv_r", false, 0, 0, 10)
+		_, err := w.Messages.Page(who, "conv_r", false, 0, 0, 10)
 		if err != nil && !IsCode(err, api.ErrAuthForbidden) {
 			t.Fatal(err)
 		}
@@ -125,7 +125,7 @@ func TestAgentLetterShowsAPrivateSessionsFirstWordsToItsOwnerOnly(t *testing.T) 
 	if got, want := w.names(t, w.bob), "alice/ | bob/what bob typed first"; got != want {
 		t.Fatalf("bob sees %q, want %q", got, want)
 	}
-	one, err := w.Admin.Get(w.bob, "msg_1", false)
+	one, err := w.Messages.Get(w.bob, "msg_1", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +135,7 @@ func TestAgentLetterShowsAPrivateSessionsFirstWordsToItsOwnerOnly(t *testing.T) 
 	if string(raw) != want {
 		t.Fatalf("a letter on the wire:\n%s\nwant\n%s", raw, want)
 	}
-	if two, err := w.Admin.Get(w.bob, "msg_2", false); err != nil || two.UndeliveredAt != "t9" || two.DeliveredAt != "" || two.FromStart {
+	if two, err := w.Messages.Get(w.bob, "msg_2", false); err != nil || two.UndeliveredAt != "t9" || two.DeliveredAt != "" || two.FromStart {
 		t.Fatalf("an undelivered letter: %+v %v", two, err)
 	}
 	w.exec(t, `UPDATE agents SET name='release' WHERE id='sa'`)
@@ -154,57 +154,57 @@ func TestAgentRoundStaysOutOfTheChat(t *testing.T) {
 		who   string
 		admin bool
 	}{{w.alice, false}, {w.bob, false}, {w.UserID, true}} {
-		if list, err := w.Admin.ListConversations(c.who, c.admin); err != nil || len(list) != 0 {
+		if list, err := w.Messages.ListConversations(c.who, c.admin); err != nil || len(list) != 0 {
 			t.Fatalf("a chat list with a round in it: %+v %v", list, err)
 		}
 	}
-	if row, err := w.Admin.Conversation(w.bob, "conv_r", false); err != nil || row.Unread != 0 || row.Kind != api.ConversationKindAgent {
+	if row, err := w.Messages.Conversation(w.bob, "conv_r", false); err != nil || row.Unread != 0 || row.Kind != api.ConversationKindAgent {
 		t.Fatalf("a round's row: %+v %v", row, err)
 	}
-	if err := w.Admin.Acknowledge(w.bob, api.AckMessage{ConversationID: "conv_r", Seq: 2}); !IsCode(err, api.ErrCoreBadInput) {
+	if err := w.Messages.Acknowledge(w.bob, api.AckMessage{ConversationID: "conv_r", Seq: 2}); !IsCode(err, api.ErrCoreBadInput) {
 		t.Fatalf("marking a round read: %v, want CORE-400", err)
 	}
-	if err := w.Admin.Acknowledge(w.carol, api.AckMessage{ConversationID: "conv_r", Seq: 2}); !IsCode(err, api.ErrAuthForbidden) {
+	if err := w.Messages.Acknowledge(w.carol, api.AckMessage{ConversationID: "conv_r", Seq: 2}); !IsCode(err, api.ErrAuthForbidden) {
 		t.Fatalf("a third person marking a round read: %v, want AUTH-403", err)
 	}
 	for _, who := range []string{w.alice, w.bob, w.carol, w.UserID} {
-		if _, err := w.Admin.Send(who, api.SendMessage{ConversationID: "conv_r", Text: "hello"}); !IsCode(err, api.ErrAuthForbidden) {
+		if _, err := w.Messages.Send(who, api.SendMessage{ConversationID: "conv_r", Text: "hello"}); !IsCode(err, api.ErrAuthForbidden) {
 			t.Fatalf("a chat message into a round: %v, want AUTH-403", err)
 		}
-		if err := w.Admin.DeleteGroup(who, "conv_r"); !IsCode(err, api.ErrAuthForbidden) {
+		if err := w.Messages.DeleteGroup(who, "conv_r"); !IsCode(err, api.ErrAuthForbidden) {
 			t.Fatalf("deleting a round as a group: %v, want AUTH-403", err)
 		}
-		if err := w.Admin.RemoveGroupMember(who, "conv_r", w.bob); !IsCode(err, api.ErrAuthForbidden) {
+		if err := w.Messages.RemoveGroupMember(who, "conv_r", w.bob); !IsCode(err, api.ErrAuthForbidden) {
 			t.Fatalf("removing a person from a round: %v, want AUTH-403", err)
 		}
 	}
-	sent, err := w.Admin.Send(w.alice, api.SendMessage{To: w.bob, Text: "hi"})
+	sent, err := w.Messages.Send(w.alice, api.SendMessage{To: w.bob, Text: "hi"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	read, err := w.Admin.Get(w.bob, sent.ID, false)
+	read, err := w.Messages.Get(w.bob, sent.ID, false)
 	if err != nil || !reflect.DeepEqual(read, sent) {
 		t.Fatalf("a person's message reads back as %+v (%v), want %+v", read, err, sent)
 	}
 	w.exec(t, `UPDATE messages SET ai_drafted=1 WHERE id=?1`, sent.ID)
-	if page, err := w.Admin.Page(w.bob, sent.ConversationID, false, 0, 0, 10); err != nil || len(page.Messages) != 1 || !page.Messages[0].AIDrafted {
+	if page, err := w.Messages.Page(w.bob, sent.ConversationID, false, 0, 0, 10); err != nil || len(page.Messages) != 1 || !page.Messages[0].AIDrafted {
 		t.Fatalf("a drafted message's mark: %+v %v", page, err)
 	}
 }
 
 func TestChatListLeavesOutAgents(t *testing.T) {
 	w := newRoundWorld(t)
-	direct, err := w.Admin.Send(w.alice, api.SendMessage{To: w.bob, Text: "hi"})
+	direct, err := w.Messages.Send(w.alice, api.SendMessage{To: w.bob, Text: "hi"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	group, err := w.Admin.CreateGroup(w.alice, api.CreateGroup{Name: "team", Members: []string{w.bob}})
+	group, err := w.Messages.CreateGroup(w.alice, api.CreateGroup{Name: "team", Members: []string{w.bob}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	w.exec(t, `INSERT INTO messages(id, conversation_id, sender_id, text, created_at, from_agent, from_start)
 		VALUES ('msg_3','conv_r',?1,'one more','t4','agent:sa',1)`, w.alice)
-	list, err := w.Admin.ListConversations(w.bob, false)
+	list, err := w.Messages.ListConversations(w.bob, false)
 	if err != nil || len(list) != 2 {
 		t.Fatalf("bob's list: %+v %v", list, err)
 	}
@@ -222,7 +222,7 @@ func TestChatListLeavesOutAgents(t *testing.T) {
 			t.Fatalf("a list with letters in it: %+v", c)
 		}
 	}
-	if list, err := w.Admin.ListConversations(w.UserID, true); err != nil || len(list) != 1 || list[0].LastSeq != direct.Seq {
+	if list, err := w.Messages.ListConversations(w.UserID, true); err != nil || len(list) != 1 || list[0].LastSeq != direct.Seq {
 		t.Fatalf("the admin's list: %+v %v, want the direct conversation alone", list, err)
 	}
 }
@@ -231,7 +231,7 @@ func TestMessageBounds(t *testing.T) {
 	env := newEnv(t)
 	bob := groupUsers(t, env, "bob")[0]
 	send := func(n int) error {
-		_, err := env.Admin.Send(env.UserID, api.SendMessage{To: bob, Text: strings.Repeat("m", n)})
+		_, err := env.Messages.Send(env.UserID, api.SendMessage{To: bob, Text: strings.Repeat("m", n)})
 		return err
 	}
 	if err := send(16384); err != nil {

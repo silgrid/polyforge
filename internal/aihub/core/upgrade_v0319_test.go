@@ -90,14 +90,14 @@ func TestV0319GoExecutorThenAnImageInAnOldGroup(t *testing.T) {
 		t.Fatalf("a second migrate: applied %v, %v (want skipped)", applied, err)
 	}
 	env := newEnvAt(t, dataDir)
-	env.Admin.DataDir = dataDir
+	env.Messages.DataDir = dataDir
 	png := []byte("\x89PNG\r\n\x1a\nold group")
-	sent, err := env.Admin.Send("u-bob", api.SendMessage{ConversationID: "conv_g", Text: "图", ReplyTo: "msg_5",
+	sent, err := env.Messages.Send("u-bob", api.SendMessage{ConversationID: "conv_g", Text: "图", ReplyTo: "msg_5",
 		Images: []api.SendMessageImage{{Mime: "image/png", Data: png}}})
 	if err != nil || len(sent.Images) != 1 {
 		t.Fatalf("a send to the upgraded group: %+v %v", sent, err)
 	}
-	if _, got, err := env.Admin.ReadImage("u-alice", sent.ID, sent.Images[0].ID, false); err != nil || !bytes.Equal(got, png) {
+	if _, got, err := env.Messages.ReadImage("u-alice", sent.ID, sent.Images[0].ID, false); err != nil || !bytes.Equal(got, png) {
 		t.Fatalf("the image reads back as %q %v", got, err)
 	}
 	if _, err := env.DB.Exec(`DELETE FROM messages WHERE id=?1`, sent.ID); err != nil {

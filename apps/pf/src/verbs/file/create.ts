@@ -15,7 +15,7 @@ import { finishRead } from '../../render/index.ts';
 import { rawMembers } from '@polyforge/contract/host';
 import { readStdin, readValueOrStdin } from '../../shared/input.ts';
 import { checkPlacementProject, unboundProjectRequired } from '@polyforge/workspace';
-import { cutoffMilestone, fileCreate, fileReadyExempt } from '@polyforge/workitem';
+import { fileCreate, fileReadyExempt } from '@polyforge/workitem';
 import { isButler } from '@polyforge/execution';
 import { renderWIDetail } from './render.ts';
 
@@ -250,14 +250,10 @@ export async function runCreate(cli: CliContext, args: string[]): Promise<void> 
     if (advisory !== '') cli.stderr.write(advisory);
   }
   const ctx = await cli.opContext();
-  if (req.milestone && !afterCutoff.value) {
-    const d = await cutoffMilestone(ctx, req.project, req.milestone, req.attrs, false);
-    if (d.redirected) {
-      cli.stderr.write(`milestone ${req.milestone} closed for new work at ${d.cutoff_at}: filed ${d.milestone ? `into ${d.milestone}` : 'without a milestone'} (--after-cutoff keeps ${req.milestone})\n`);
-      req.milestone = d.milestone;
-    }
-  }
-  const raw = await fileCreate(ctx, { req, afterCutoff: true });
+  const raw = await fileCreate(ctx, {
+    req, afterCutoff: afterCutoff.value,
+    onRedirect: (to) => cli.stderr.write(`milestone ${req.milestone} closed for new work at ${to.cutoff_at}: filed ${to.milestone ? `into ${to.milestone}` : 'without a milestone'} (--after-cutoff keeps ${req.milestone})\n`),
+  });
   finishRead(cli, raw, source => decode(clic.WIView, source), (wi) => {
     cli.stdout.write('\n');
     renderWIDetail(cli.stdout, wi);

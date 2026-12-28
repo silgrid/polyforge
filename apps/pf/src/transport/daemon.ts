@@ -23,11 +23,6 @@ export function sessionNotes(engine: EngineTransport, wi: string): Promise<RawJS
   return stationClient(engine)(routes.getJobsSessionNotes, { params: { wi } });
 }
 
-/** Stages the exported capsule chain (an absolute path the station reads) for wi's next claim. */
-export function adoptCapsule(engine: EngineTransport, wi: string, bundle: string): Promise<RawJSON> {
-  return stationClient(engine)(routes.postJobsAdopt, { params: { wi }, body: { bundle } });
-}
-
 export function resumeWorkItem(engine: EngineTransport, wi: string, user: string): Promise<RawJSON> {
   return stationClient(engine)(routes.postJobsResumePaused, { params: { wi }, body: withOrigin({}, user) });
 }

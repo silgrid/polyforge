@@ -9,6 +9,7 @@ import (
 	"errors"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/silgrid/polyforge/internal/common/api"
@@ -23,11 +24,27 @@ const (
 	aboutWIMaxBytes = 200
 )
 
+type MessageManager struct {
+	db *DB
+
+	// flood is the anti-flood window (60 messages per sender per rolling
+	// 60 s). In memory: a restart resetting it is accepted.
+	floodMu sync.Mutex
+	flood   map[string][]time.Time
+
+	// DataDir holds chat-images/, the files of the messages' images.
+	DataDir string
+}
+
+func NewMessageManager(db *DB) *MessageManager {
+	return &MessageManager{db: db, flood: map[string][]time.Time{}}
+}
+
 // Send stores one message. The address is exactly one of req.To (the pair's
 // direct conversation, created by its first message) and req.ConversationID.
 // The images' files are written before the transaction that names them; a send
 // refused or failed after that takes them away again.
-func (m *AdminManager) Send(senderID string, req api.SendMessage) (*api.Message, error) {
+func (m *MessageManager) Send(senderID string, req api.SendMessage) (*api.Message, error) {
 	if strings.TrimSpace(senderID) == "" {
 		return nil, Fail(api.ErrAuthUnauthorized, "", "sender required")
 	}
@@ -136,7 +153,7 @@ func (m *AdminManager) Send(senderID string, req api.SendMessage) (*api.Message,
 		AboutWI: req.AboutWI, ReplyTo: req.ReplyTo, CreatedAt: now, AIDrafted: req.AIDrafted, Images: images}, nil
 }
 
-func (m *AdminManager) allowSend(senderID string, now time.Time) bool {
+func (m *MessageManager) allowSend(senderID string, now time.Time) bool {
 	m.floodMu.Lock()
 	defer m.floodMu.Unlock()
 	if m.flood == nil {
