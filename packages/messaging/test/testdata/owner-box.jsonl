@@ -14,10 +14,6 @@
 {"status":"ready-wait:local:wi_7:2026-12-20T08:06:00.000Z","state":"delivered","at":"2026-12-20T08:06:00.000Z"}
 {"id":"ready-wait:local:wi_8:2026-12-20T08:07:00.000Z","from":"user:owner@localhost","to":"user:owner@localhost","text":"demo#8 就绪超过 30 分钟还没开跑：没有提交，项目也没开自动开跑","at":"2026-12-20T08:07:00.000Z","read":false,"status":"delivered","source":"system","notice":true,"hub":"local","project":"demo","ref":{"wi":"wi_8"}}
 {"status":"ready-wait:local:wi_8:2026-12-20T08:07:00.000Z","state":"delivered","at":"2026-12-20T08:07:00.000Z"}
-{"id":"ready-wait:local:wi_9:2026-12-20T08:08:00.000Z","from":"user:owner@localhost","to":"user:owner@localhost","text":"demo#9 就绪超过 30 分钟还没开跑：没有提交，项目也没开自动开跑","at":"2026-12-20T08:08:00.000Z","read":false,"status":"delivered","source":"system","notice":true,"hub":"local","project":"demo","ref":{"wi":"wi_9"}}
-{"status":"ready-wait:local:wi_9:2026-12-20T08:08:00.000Z","state":"delivered","at":"2026-12-20T08:08:00.000Z"}
-{"id":"ready-wait:local:wi_9:2026-12-20T08:09:00.000Z","from":"user:owner@localhost","to":"user:owner@localhost","text":"demo#9 就绪超过 30 分钟还没开跑：没有提交，项目也没开自动开跑","at":"2026-12-20T08:09:00.000Z","read":false,"status":"delivered","source":"system","notice":true,"hub":"local","project":"demo","ref":{"wi":"wi_9"}}
-{"status":"ready-wait:local:wi_9:2026-12-20T08:09:00.000Z","state":"delivered","at":"2026-12-20T08:09:00.000Z"}
 {"id":"ready-wait:local:wi_9:2026-12-20T08:10:00.000Z","from":"user:owner@localhost","to":"user:owner@localhost","text":"demo#9 就绪超过 30 分钟还没开跑：没有提交，项目也没开自动开跑","at":"2026-12-20T08:10:00.000Z","read":false,"status":"delivered","source":"system","notice":true,"hub":"local","project":"demo","ref":{"wi":"wi_9"}}
 {"status":"ready-wait:local:wi_9:2026-12-20T08:10:00.000Z","state":"delivered","at":"2026-12-20T08:10:00.000Z"}
 {"id":"ready-wait:local:wi_20:2026-12-20T08:11:00.000Z","from":"user:owner@localhost","to":"user:owner@localhost","text":"gone#20 就绪超过 30 分钟还没开跑：没有提交，项目也没开自动开跑","at":"2026-12-20T08:11:00.000Z","read":false,"status":"delivered","source":"system","notice":true,"hub":"local","project":"gone","ref":{"wi":"wi_20"}}
