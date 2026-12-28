@@ -264,15 +264,15 @@
 
 .shell-polyforge-card { flex: none; margin-bottom: 6px; padding-bottom: 6px; border-bottom: var(--hair) solid var(--line); }
 .shell-polyforge-card .shell-rail-links { padding-bottom: 0; margin-bottom: 0; border-bottom: 0; }
-.shell-rail-links .shell-button { padding-inline-start: 25px; }
+.shell-rail-links .shell-button { padding-inline-start: 15px; }
 .app-shell[data-phone] .shell-polyforge-card { margin-bottom: 0; padding-block: 2px; }
 .app-shell[data-phone] .shell-rail-links { display: flex; flex-wrap: wrap; gap: 0; }
 .app-shell[data-phone] .shell-rail-links .shell-button { flex: 1 0 clamp(25%, (3em + 20px - 25%) * 999, 50%); justify-content: center;
   gap: 4px; min-height: 36px; padding-inline: 0; white-space: nowrap; }
 :is(.shell-workspace, .shell-directory-section .shell-directory, .shell-deleted-section .shell-directory) > .shell-directory-head > .shell-directory-toggle {
-  padding-inline-start: 25px; }
-.shell-workspace > .shell-directory-rows { margin-inline-start: 31px; }
-.shell-general-rows { margin-inline-start: 12px; }
+  padding-inline-start: 15px; }
+.shell-workspace > .shell-directory-rows { margin-inline-start: 17px; }
+.shell-general-rows { margin-inline-start: 8px; }
 .app-shell[data-rail-folded] .shell-polyforge-card { display: none; }
 .shell-fold-strip { display: grid; gap: 2px; justify-items: center; }
 .shell-fold-card > .shell-icon-button { width: 36px; min-height: 32px; }
@@ -467,6 +467,7 @@
   :is(.shell-rail, .pf-settings, .run-conv-tools) .shell-group-popover .shell-button { min-height: 44px; }
   .shell-rail :is(.shell-session-row, .shell-workspace .shell-directory-toggle) { padding-block: 2px; }
   .shell-rail :is(.shell-session-text, .shell-workspace-label) { line-height: 1.15; }
+  .shell-rail .shell-session-text { gap: 2px; }
   .shell-rail .shell-session-title { font-size: calc(13px * var(--pf-ui-scale, 1)); }
   .shell-rail .shell-workspace-name { font-size: calc(14px * var(--pf-ui-scale, 1)); }
   .shell-brand { margin-bottom: 0; font-size: calc(15px * var(--pf-ui-scale, 1)); }
