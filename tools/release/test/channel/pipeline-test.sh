@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The channel steps (stage, rehearse, publish-vm, prune-vm) end to end against a fake VM: a temp pf-channel root reached only through a
-# copy of vm/files/pf-channel-ssh, with fake ssh (sets SSH_ORIGINAL_COMMAND as sshd does; FAKE_SSH_DROP=<verb> loses that command), rsync, curl and lsattr. Throwaway key and
+# copy of vm/files/pf-channel-ssh, with fake ssh (sets SSH_ORIGINAL_COMMAND as sshd does; FAKE_SSH_DROP=<verb> loses that command, FAKE_STATUS=<jq filter> edits the status answers), rsync, curl and lsattr. Throwaway key and
 # mirror: no VM, no network. The bash -c snippets read their own $1.. at run time: single quotes are meant.
 # shellcheck disable=SC2016
 set -uo pipefail
@@ -30,7 +30,9 @@ cat > "$T/bin/ssh" <<EOF
 # fake ssh: the last argument is the remote command; run it through the forced command as sshd would
 for a; do last=\$a; done
 [[ -z \${FAKE_SSH_DROP:-} || \$last != "\$FAKE_SSH_DROP"* ]] || { echo 'fake ssh: connection lost' >&2; exit 255; }
-SSH_ORIGINAL_COMMAND=\$last exec sh $T/target/pf-channel-ssh
+export SSH_ORIGINAL_COMMAND=\$last
+[[ \$last != status* ]] || { set -o pipefail; sh $T/target/pf-channel-ssh | jq "\${FAKE_STATUS:-.}"; exit; }
+exec sh $T/target/pf-channel-ssh
 EOF
 cat > "$T/bin/rsync" <<EOF
 #!/bin/bash
@@ -149,6 +151,10 @@ ok 'v7：rehearse 跨挂载点（同 st_dev、硬链接被拒）→ 完整复制
   ! ln "$(find "$2" -type f -print -quit)" "$1/link-probe" 2> /dev/null || { echo "setup: link() works, not cross-mount"; exit 1; }
   out=$(bash "$3" 2>&1); rc=$?; printf "%s\n" "$out"
   [[ $rc == 0 && $out == *"完整复制"* ]]' _ "$T/w7" "$MIRROR_ROOT" "$LIB/steps/rehearse.sh"
+vm_before=$(cd "$VMROOT" && find . -type f | sort)
+rc_is 'v7：VM 上的 pf-channel 不是 kit 的 → 停' 1 in_w 7 env FAKE_STATUS='.helpers["pf-channel"] = "0"' bash "$LIB/steps/publish-vm.sh"
+rc_is 'v7：VM 剩余空间不够 → 停' 1 in_w 7 env FAKE_STATUS='.disk_free_bytes = 1' bash "$LIB/steps/publish-vm.sh"
+ok 'v7：两次都停在上传之前，VM 上什么都没多' test "$vm_before" = "$(cd "$VMROOT" && find . -type f | sort)"
 rc_is 'v7：公网后检查失败 → 回退，exit 10' 10 in_w 7 env FAKE_CURL_CORRUPT=1 bash "$LIB/steps/publish-vm.sh"
 ok 'v7 回退后 VM 指针仍是 v6' test "$(vm_pointer_version mac)" = "$base-dev.6"
 ok 'v7 回退后镜像目录与 VM 相同' bash -c 'diff <(cd "$1/dl" && find . -type f -exec sha256sum {} + | sort) <(cd "$2/dl" && find . -type f -exec sha256sum {} + | sort)' _ "$VMROOT" "$MIRROR_ROOT"

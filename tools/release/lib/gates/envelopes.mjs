@@ -12,8 +12,7 @@ const { verifyEnvelope } = await import(pathToFileURL(envelopeMjs).href);
 const pub = createPublicKey(readFileSync(pemPath));
 let pass = 0, fail = 0;
 const walk = (d) => readdirSync(d).flatMap((n) => statSync(join(d, n)).isDirectory() ? walk(join(d, n)) : [join(d, n)]);
-let dl = [];
-try { dl = walk(join(root, 'dl')).filter((f) => f.endsWith('.json')).sort(); } catch { /* no dl/: a site-only upload */ }
+const dl = walk(join(root, 'dl')).filter((f) => f.endsWith('.json')).sort();
 for (const f of dl) {
   try {
     const v = verifyEnvelope(readFileSync(f), pub, { keyId }).payload;

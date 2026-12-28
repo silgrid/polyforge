@@ -54,9 +54,8 @@ UI = {
     "cleartext": "明文连接", "revoked": "已被主机移除", "back_to_list": "返回主机列表",
     "manual_address": "manual-address", "manual_key": "manual-key", "badge_revoked": "badge-已被移除",
 }
-# The page's boot marker, read over CDP as apps/desktop/test/boot-marker.mjs readBoot() does: a page with the guard
-# (src/renderer/boot-guard.js, window.__pfBoot) must reach data-pf-boot="ready" with no data-pf-fatal; one without it must show the
-# app shell and no main.standalone[role=alert].
+# The page's boot marker, read over CDP as apps/desktop/test/boot-marker.mjs readBoot() does: the page has the guard
+# (src/renderer/boot-guard.js, window.__pfBoot) and reaches data-pf-boot="ready" with no data-pf-fatal.
 BOOT_PROBE = """(() => {
   const d = document.documentElement.dataset;
   const f = window.__pfFatal;
@@ -76,14 +75,14 @@ SHELL_PROBE = """(async () => {
 
 
 def boot_verdict(marker):
-    """(ok, detail) of a BOOT_PROBE result: fatal never; with the guard the page must be ready."""
+    """(ok, detail) of a BOOT_PROBE result: no fatal, the guard there, the page ready."""
     if not isinstance(marker, dict):
         return False, "读不到页面状态"
     if marker.get("fatal"):
         return False, f"致命启动标记 {marker['fatal']}：{(marker.get('fatalMessage') or '')[:160]}"
-    if marker.get("guard"):
-        return (marker.get("boot") == "ready"), f"data-pf-boot={marker.get('boot')}"
-    return True, "页面没有启动标记（TESTB 之前构建的页面）：只核对应用外壳与旧的致命画面"
+    if not marker.get("guard"):
+        return False, "页面没有启动保护（window.__pfBoot）"
+    return (marker.get("boot") == "ready"), f"data-pf-boot={marker.get('boot')}"
 
 
 # pure helpers (self-tested)
@@ -648,7 +647,7 @@ def self_test():
     expect("boot: ready with the guard", boot_verdict({"guard": True, "boot": "ready", "fatal": None})[0])
     expect("boot: guard still pending → not ok", not boot_verdict({"guard": True, "boot": None, "fatal": None})[0])
     expect("boot: data-pf-fatal → not ok", not boot_verdict({"guard": True, "boot": "fatal", "fatal": "asset-load", "fatalMessage": "x"})[0])
-    expect("boot: a pre-TESTB page without the guard → ok (app shell checked elsewhere)", boot_verdict({"guard": False, "boot": None, "fatal": None})[0])
+    expect("boot: 页面没有启动保护 → 失败", not boot_verdict({"guard": False, "boot": None, "fatal": None})[0])
     expect("boot: the old standalone alert → not ok", not boot_verdict({"guard": False, "boot": None, "fatal": "standalone"})[0])
     expect("boot: no state → not ok", not boot_verdict(None)[0])
     argv = station_argv("/r/station", "/w/state")

@@ -14,6 +14,7 @@ import { login } from '../../../../apps/desktop/src/main/ssh-session.ts';
 import { nativeUIFlow } from '../../../../apps/desktop/src/main/remote-install-native.ts';
 import type { NativeProgress, NativeStart } from '../../../../apps/desktop/src/shared/native-remote.ts';
 import type { NativeHostCandidate } from '../../../../apps/desktop/src/main/native-host-catalogue.ts';
+import { killAtEachStep, terminal } from './kill-steps.ts';
 
 const config = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 const { host, port, user, container, clientVersion, minClient, urlBase, versions, hashes, work } = config;
@@ -23,7 +24,6 @@ const known = Buffer.from(config.hostKey, 'base64');
 const privateKey = readFileSync(config.privateKey, 'utf8');
 const install = root ? '/opt/polyforge' : `/home/${user}/.local/lib/polyforge`;
 const state = root ? '/var/lib/polyforge/station' : `/home/${user}/.local/state/polyforge/station`;
-const terminal = new Set(['committed', 'rolled-back', 'failed']);
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 const fail = (message: string): never => { throw new Error(message); };
 
@@ -280,27 +280,13 @@ async function main() {
 
   // 4. manual rollback, with SSH dropped and the operation killed -9 at every step it reaches
   await start(session, await previous(session));
-  const killed = new Set<string>();
-  for (;;) {
-    const progress = await session.remote.poll();
-    if (progress && terminal.has(progress.status)) {
-      if (progress.status === 'failed') fail(`interrupted rollback failed: ${progress.reason ?? ''}`);
-      break;
-    }
-    const step = progress?.events.at(-1)?.step;
-    if (step && !killed.has(step)) {
-      killed.add(step);
-      try { kill9(); } catch { /* the step may have ended between the poll and the kill */ }
-      session.connection.destroy();
-      session = await open(join(work, 'profile'));
-    } else if (progress?.status === 'blocked' && !progress.busy) {
-      fail(`interrupted rollback blocked: ${progress.reason ?? ''}`);
-    }
-    await sleep(1_000);
-  }
+  const killed = await killAtEachStep(() => session.remote.poll(), kill9, async () => {
+    session.connection.destroy();
+    session = await open(join(work, 'profile'));
+  }, () => sleep(1_000));
   const rolled = current();
   if (marker() !== token) fail('interrupted rollback lost the AIHub data');
-  say(`manual rollback, killed at ${killed.size} step(s) (${[...killed].join(', ')}), ended on ${rolled}`);
+  say(`manual rollback, killed at ${killed.length} step(s) (${killed.join(', ')}), ended on ${rolled}`);
 
   // 5. two clients rerun the same interrupted operation at once: one attempt runs it
   const upTo = rolled === versions.a ? versions.b : versions.a;
