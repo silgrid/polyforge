@@ -1,4 +1,4 @@
-// carries: packages/session/src/pi-steer.ts apps/station/src/station.ts packages/session/src/pi-extensions.ts
+// carries: packages/session/src/pi-steer.ts apps/station/src/faces/sessions.ts packages/session/src/pi-extensions.ts
 // A stand-in answers for the extension, whose side is pi-extensions/test/subagents.test.ts.
 import assert from 'node:assert/strict';
 import { GoRawJSON } from '@polyforge/kernel';

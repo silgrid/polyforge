@@ -1,4 +1,4 @@
-// carries: apps/station/src/services.ts apps/station/src/station.ts apps/station/src/faces/execution.ts packages/execution/src/station/connect.ts packages/execution/src/station/projects.ts packages/session/index.ts
+// carries: apps/station/src/services.ts packages/execution/src/station/ticket-mail.ts apps/station/src/station.ts apps/station/src/faces/execution.ts packages/execution/src/station/connect.ts packages/execution/src/station/answers.ts packages/execution/src/station/members.ts packages/execution/src/station/projects.ts packages/execution/src/station/ticket-butler-session.ts packages/session/src/service/turns.ts
 // A ticket on the production host, its steps and its butler on a Claude Code account whose allowance runs out: only the
 // command, the AIHub and the clock are the test's.
 import assert from 'node:assert/strict';

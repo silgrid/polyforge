@@ -1,4 +1,4 @@
-// carries: packages/session/src/pi-steer.ts apps/station/src/station.ts packages/session/src/pi-extensions.ts
+// carries: packages/session/src/pi-steer.ts apps/station/src/station.ts apps/station/src/faces/sessions.ts packages/session/src/pi-extensions.ts
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';

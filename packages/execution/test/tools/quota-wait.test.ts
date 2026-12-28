@@ -1,4 +1,4 @@
-// carries: packages/execution/src/tools/start.ts packages/execution/src/guard/index.ts packages/session/index.ts
+// carries: packages/execution/src/tools/start.ts packages/execution/src/guard/index.ts packages/session/src/service/turns.ts
 // A step whose Claude Code account runs out at night: the ticket stays where it is and the same session goes on after the reset.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';

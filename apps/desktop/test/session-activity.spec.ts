@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/session/SessionRows.tsx, packages/ui/src/session/SessionPanes.tsx, packages/ui/src/session/session-activity.ts, packages/ui/src/session/session-panes.css, apps/desktop/src/renderer/app-shell.css, apps/station/src/station.ts, packages/session/src/host.ts
+// carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/session/SessionRows.tsx, packages/ui/src/session/SessionPanes.tsx, packages/ui/src/session/session-activity.ts, packages/ui/src/session/session-panes.css, apps/desktop/src/renderer/app-shell.css, apps/station/src/faces/sessions.ts, packages/session/src/host.ts
 // A real host service (test/conn-host-server.mjs): the marks come from the host's own list (its running and waiting
 // ids, how far each session was seen). The sidebar row and the tab must show the same mark at every step.
 import { spawn } from 'node:child_process';

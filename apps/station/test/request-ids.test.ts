@@ -1,4 +1,4 @@
-// carries: apps/station/src/request-ids.ts apps/station/src/station.ts apps/station/src/http.ts
+// carries: apps/station/src/request-ids.ts apps/station/src/station.ts apps/station/src/faces/sessions.ts apps/station/src/http.ts
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';

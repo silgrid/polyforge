@@ -1,4 +1,4 @@
-// carries: packages/session/src/harness-instructions.ts apps/station/src/station.ts
+// carries: packages/session/src/harness-instructions.ts apps/station/src/station.ts apps/station/src/faces/settings.ts
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { lstat, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';

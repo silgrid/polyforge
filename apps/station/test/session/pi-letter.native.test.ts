@@ -1,4 +1,4 @@
-// carries: packages/session/index.ts packages/session/src/adapters/pi.ts packages/session/src/pi-extensions/*
+// carries: packages/session/src/service/turns.ts packages/session/src/adapters/pi.ts packages/session/src/pi-extensions/*
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';

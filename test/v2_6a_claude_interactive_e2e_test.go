@@ -1,4 +1,4 @@
-// carries: packages/session/src/adapters/claude.ts, packages/session/index.ts, packages/execution/src/tools/start.ts, test/fakepi/claude.go
+// carries: packages/session/src/adapters/claude.ts, packages/session/src/service/turns.ts, packages/execution/src/tools/start.ts, test/fakepi/claude.go
 
 package test
 

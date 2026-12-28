@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/*, apps/desktop/src/shared/*, packages/ui/src/**, apps/station/*
+// carries: apps/desktop/src/renderer/*, apps/desktop/src/shared/*, apps/desktop/src/main/native-remote.ts, packages/ui/src/**, apps/station/*
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';

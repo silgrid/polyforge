@@ -1,4 +1,4 @@
-// carries: packages/settings/src/client-state.ts, packages/settings/src/state-file.ts, apps/station/src/station.ts
+// carries: packages/settings/src/client-state.ts, packages/settings/src/state-file.ts, apps/station/src/station.ts, apps/station/src/faces/settings.ts
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import fs from 'node:fs';

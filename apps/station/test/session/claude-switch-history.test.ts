@@ -1,4 +1,4 @@
-// carries: apps/station/src/production.ts apps/station/src/station.ts apps/station/test/engine/headless.ts packages/session/src/host.ts packages/session/src/claude-account.ts
+// carries: apps/station/src/production.ts apps/station/src/faces/sessions.ts apps/station/test/engine/headless.ts packages/session/src/host.ts packages/session/src/claude-account.ts
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
