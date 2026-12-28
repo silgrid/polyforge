@@ -70,7 +70,7 @@ func chatPost(dm string, chat core.SlackChat) slack.Post {
 // takeSlackReply sends who's reply under such a message to its conversation. known is false when m.Thread is none of
 // them; say is what to tell the person there, "" for nothing.
 func (s *Server) takeSlackReply(ctx context.Context, client *slack.Client, who core.SlackPerson, m slack.Message) (known bool, say string) {
-	conv, unread, err := s.Slack.ToldIn(who.UserID, m.Thread)
+	conv, told, err := s.Slack.ToldIn(who.UserID, m.Thread)
 	if err == nil && conv == "" {
 		return false, ""
 	}
@@ -83,8 +83,8 @@ func (s *Server) takeSlackReply(ctx context.Context, client *slack.Client, who c
 	if err != nil {
 		return true, unsentWhy(who.UserID, err)
 	}
-	if unread > 0 {
-		_ = s.Messages.Acknowledge(who.UserID, api.AckMessage{ConversationID: conv, Seq: unread})
+	if told > 0 {
+		_ = s.Messages.Acknowledge(who.UserID, api.AckMessage{ConversationID: conv, Seq: told})
 	}
 	return true, ""
 }

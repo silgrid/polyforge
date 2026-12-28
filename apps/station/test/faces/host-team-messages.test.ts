@@ -93,6 +93,7 @@ function verbOf(req: FakeRequest): string {
   if (req.method === 'POST' && req.path === '/api/v1/conversations') return 'group-create';
   if (conversation && req.path.includes('/members')) return req.method === 'POST' ? 'group-add' : 'group-remove';
   if (conversation && req.path.endsWith('/leave')) return 'group-leave';
+  if (conversation && req.path.endsWith('/slack')) return 'group-slack';
   if (req.method === 'DELETE' && conversation) return 'group-delete';
   return 'unknown';
 }
@@ -127,7 +128,7 @@ async function fixture(t: TestContext, options: { unreadable?: boolean; pairs?: 
       default: return refusal('CORE-501', `fixture: no ${verb} reply`);
     }
   };
-  for (const method of ['GET', 'POST', 'DELETE']) station.hub(method, '/api/v1/{rest...}', answer);
+  for (const method of ['GET', 'POST', 'PUT', 'DELETE']) station.hub(method, '/api/v1/{rest...}', answer);
   const pairs = (options.pairs ?? defaultPairs)(a, b);
   const { scope, state } = stubScope(options.unreadable ? undefined : pairs, [a, b]);
   const draftsSent: string[] = [];
@@ -746,6 +747,22 @@ test('groups: why a member change did not happen is said', async t => {
   await f.replies({ ...listing, 'group-remove': refuse('CORE-404', `user "${peer}" is not a member of group ${groupId}`), 'group-add': json({ ok: true }) });
   assert.match((await f.raw(at(`${members}/${peer}`), { method: 'DELETE' })).body.error, /is not a member/);
   assert.equal((await f.raw(at(members), { method: 'POST', body: { members: [peer] } })).body.outcome, 'unknown');
+});
+
+test('groups: Slack reminders show only where AIHub names them, and a member turns their own off and on', async t => {
+  const f = await fixture(t), slack = `${groupsApi}/${groupId}/slack`;
+  const listing = { list: json({ conversations: [{ ...group, slack: 'off' }, { ...group, id: 'conv_plain' }] }), preview: json({ messages: [], last_seq: 0 }) };
+  await f.replies({ ...listing, 'group-slack': json({ ok: true }) });
+  assert.deepEqual((await f.raw(at(api))).body.conversations, [{ ...projectedGroup, slack: 'off' }, { ...projectedGroup, id: 'conv_plain' }]);
+  for (const on of [false, true]) {
+    assert.deepEqual(await f.raw(at(slack), { method: 'POST', body: { on } }), { status: 200, body: { ok: true } });
+    assert.equal((await f.calls()).at(-1), `PUT /api/v1/conversations/${groupId}/slack ${JSON.stringify({ on })}`);
+  }
+  const before = (await f.calls()).length;
+  for (const body of [{}, { on: 'off' }, { on: true, user: peer }]) assert.equal((await f.raw(at(slack), { method: 'POST', body })).status, 400);
+  assert.equal((await f.calls()).length, before);
+  await f.replies({ ...listing, 'group-slack': refuse('AUTH-403', 'not a member') });
+  assert.deepEqual(await f.raw(at(slack), { method: 'POST', body: { on: true } }), { status: 404, body: { error: '此群聊已删除或你已不在群内。' } });
 });
 
 const png = (size: number) => Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), randomBytes(size - 8)]);

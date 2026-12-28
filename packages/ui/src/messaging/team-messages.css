@@ -169,7 +169,7 @@
 .team-messages-switch > input:checked { background: var(--blue); }
 .team-messages-switch > input:checked::before { transform: translateX(14px); }
 .team-messages-switch > input:disabled { opacity: .5; cursor: default; }
-@media (max-width: 700px) { .team-messages-switch { min-height: var(--phone-field); } }
+@media (max-width: 700px) { .team-messages-switch { min-height: var(--phone-tap); } }
 @media (forced-colors: active) { .team-messages-switch > input { appearance: auto; width: 20px; } .team-messages-switch > input::before { content: none; } }
 .team-messages-removal-error { margin-top: 8px; }
 .team-messages-card { border: var(--hair) solid var(--line); border-radius: var(--r8); background: var(--sub); }

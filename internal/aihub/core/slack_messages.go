@@ -71,14 +71,14 @@ func (m *SlackManager) Told(userID, convID, ts string, seq int64) error {
 	return tx.Commit()
 }
 
-// ToldIn is the conversation the Slack message ts told userID of, "" for none. unread is the newest message Slack told
-// them of there, 0 once they read it; they may have left and joined anew, which tells them of nothing yet.
-func (m *SlackManager) ToldIn(userID, ts string) (convID string, unread int64, err error) {
+// ToldIn is the conversation the Slack message ts told userID of, "" for none, and the newest message Slack told them of
+// there: 0 when they left, even if they joined anew.
+func (m *SlackManager) ToldIn(userID, ts string) (convID string, told int64, err error) {
 	err = m.db.QueryRow(`SELECT p.conversation_id, COALESCE(cm.slack_seq,0) FROM slack_posts p
-		LEFT JOIN conversation_members cm ON cm.conversation_id=p.conversation_id AND cm.user_id=p.user_id AND cm.slack_seq>cm.read_seq
-		WHERE p.user_id=?1 AND p.ts=?2`, userID, ts).Scan(&convID, &unread)
+		LEFT JOIN conversation_members cm ON cm.conversation_id=p.conversation_id AND cm.user_id=p.user_id
+		WHERE p.user_id=?1 AND p.ts=?2`, userID, ts).Scan(&convID, &told)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = nil
 	}
-	return convID, unread, err
+	return convID, told, err
 }
