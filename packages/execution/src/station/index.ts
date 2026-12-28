@@ -5,6 +5,7 @@ export { localRunFacts, ownerPaused, unmappedReason } from './card-facts.ts';
 export * from './laneclaim.ts';
 export * from './projects.ts';
 export * from './starts.ts';
+export { ticketMail, type Connected, type FormalCell } from './ticket-mail.ts';
 export * from './completion.ts';
 export * from './revalidate.ts';
 export * from './watch.ts';
