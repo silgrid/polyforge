@@ -1,9 +1,5 @@
 package server
 
-// fleet_test.go (FLEET-HUB): the summary rows' four
-// ownership fields, the lists' ?mine=, the heartbeat's live summary and the
-// in-memory table it fills, and GET /api/v1/fleet/live's visibility.
-
 import (
 	"bytes"
 	"crypto/ed25519"
@@ -22,8 +18,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// fleetClaim claims wiID with key on machine (a session id unique per call)
-// and fails on a refusal.
 func fleetClaim(t *testing.T, e *srvEnv, key, wiID, machine string) {
 	t.Helper()
 	sum := sha256.Sum256([]byte(wiID + machine))
@@ -34,9 +28,6 @@ func fleetClaim(t *testing.T, e *srvEnv, key, wiID, machine string) {
 	}
 }
 
-// TestFleetSummaryRowsCarryOwnership: a summary row carries the full row's
-// reporter and assignee, and — while a session holds it — the session's
-// machine and start, read off the same columns.
 func TestFleetSummaryRowsCarryOwnership(t *testing.T) {
 	e := newSrvEnv(t)
 	userID, userKey := memberUser(t, e, "fleet-runner", "writer")
@@ -106,8 +97,6 @@ func TestFleetSummaryRowsCarryOwnership(t *testing.T) {
 	}
 }
 
-// fleetIDs answers the ids of a list answer's items and its "mine" echo
-// (nil when absent).
 func fleetIDs(t *testing.T, e *srvEnv, path, key string) (code int, ids []string, mine *string, raw []byte) {
 	t.Helper()
 	var ans struct {
@@ -136,10 +125,6 @@ func sortedOf(ids ...string) []string {
 	return out
 }
 
-// TestFleetListMine: ?mine= narrows both work-item lists to the caller's
-// own — reported, assigned, ran (the current session's machine is one the
-// caller operates) or any — within the readable projects, echoes the value
-// it applied, and refuses an unknown one.
 func TestFleetListMine(t *testing.T) {
 	e := newSrvEnv(t)
 	userID, userKey := memberUser(t, e, "fleet-mine", "writer")
@@ -155,8 +140,7 @@ func TestFleetListMine(t *testing.T) {
 	}
 	assigned := createExecWIOverHTTP(t, e, "mine assigned and ran")
 	fleetClaim(t, e, userKey, assigned, "m-fleet-mine")
-	// ran without being assigned: a session on the user's machine whose
-	// assignee is someone else (set in the store: a claim assigns its caller).
+	// ran without being assigned: set in the store, as a claim assigns its caller
 	ranOnly := createExecWIOverHTTP(t, e, "mine ran only")
 	fleetClaim(t, e, userKey, ranOnly, "m-fleet-mine")
 	if _, err := e.db.Exec(`UPDATE work_items SET assignee=?1 WHERE id=?2`, e.adminID, ranOnly); err != nil {
@@ -164,7 +148,7 @@ func TestFleetListMine(t *testing.T) {
 	}
 	others := createExecWIOverHTTP(t, e, "someone else's")
 	fleetClaim(t, e, e.key, others, "m-fleet-root")
-	// reported by the user in a project the user cannot read: never listed.
+	// reported by the user in a project they cannot read: never listed
 	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}, e.adminID); err != nil {
 		t.Fatal(err)
 	}
@@ -194,14 +178,12 @@ func TestFleetListMine(t *testing.T) {
 				t.Fatalf("%s?mine=%s does not echo it: %s", base, mine, raw)
 			}
 		}
-		// combined with another filter, and for another caller
 		if _, got, _, raw := fleetIDs(t, e, base+"?mine=any&status=ready", userKey); strings.Join(got, ",") != reported.ID {
 			t.Fatalf("%s?mine=any&status=ready: %v (%s)", base, got, raw)
 		}
 		if _, got, _, raw := fleetIDs(t, e, base+"?mine=assigned", e.key); strings.Join(got, ",") != strings.Join(sortedOf(others, ranOnly), ",") {
 			t.Fatalf("%s?mine=assigned as the admin: %v (%s)", base, got, raw)
 		}
-		// no mine: no narrowing and no echo
 		code, got, echo, raw := fleetIDs(t, e, base, userKey)
 		if code != http.StatusOK || echo != nil || len(got) != 4 {
 			t.Fatalf("%s without mine: %d %v echo %v (%s)", base, code, got, echo, raw)
@@ -216,7 +198,6 @@ func TestFleetListMine(t *testing.T) {
 	}
 }
 
-// fleetBeat sends one signed heartbeat of machine with live (nil = none).
 func fleetBeat(t *testing.T, e *srvEnv, key, machine string, priv ed25519.PrivateKey, live any) (int, []byte) {
 	t.Helper()
 	body := map[string]any{"machine_id": machine, "live_wi_ids": []string{}, "runtime_version": "v0.3.0-dev.31"}
@@ -226,7 +207,6 @@ func fleetBeat(t *testing.T, e *srvEnv, key, machine string, priv ed25519.Privat
 	return e.doSigned(t, "POST", hbPath, key, machine, priv, 0, body)
 }
 
-// fleetLiveOf is one machine's live summary with jobs on wis.
 func fleetLiveOf(asOf string, wis ...string) map[string]any {
 	jobs := []map[string]any{}
 	for i, wi := range wis {
@@ -237,7 +217,6 @@ func fleetLiveOf(asOf string, wis ...string) map[string]any {
 		"drain": "", "jobs": jobs}
 }
 
-// fleetGet reads GET /api/v1/fleet/live.
 func fleetGet(t *testing.T, e *srvEnv, key, query string) (int, api.FleetLive, []byte) {
 	t.Helper()
 	var ans api.FleetLive
@@ -250,17 +229,13 @@ func fleetGet(t *testing.T, e *srvEnv, key, query string) (int, api.FleetLive, [
 	return code, ans, raw
 }
 
-// fleetClock pins the server's live-table clock; the returned func moves it.
+// fleetClock pins the live table's clock; the returned func moves it.
 func fleetClock(e *srvEnv, start time.Time) func(time.Duration) {
 	now := start
 	e.srv.live.now = func() time.Time { return now }
 	return func(d time.Duration) { now = now.Add(d) }
 }
 
-// TestFleetHeartbeatLive: a heartbeat answers telemetry_version 1 with or
-// without a live summary, a live summary leaves the old fields' handling as
-// it was, and a summary AIHub cannot keep — an as_of that is no RFC 3339
-// time, or one over 256 KiB — refuses the whole beat and writes nothing.
 func TestFleetHeartbeatLive(t *testing.T) {
 	e := newSrvEnv(t)
 	userID, userKey := memberUser(t, e, "fleet-hb", "writer")
@@ -309,10 +284,6 @@ func TestFleetHeartbeatLive(t *testing.T) {
 	}
 }
 
-// TestFleetLiveTable: the table keeps one summary per machine, drops one
-// older than the kept, marks a machine stale past two heartbeat periods
-// (120 s) and forgets it past the machines' stale threshold (300 s); a
-// restarted AIHub starts empty.
 func TestFleetLiveTable(t *testing.T) {
 	e := newSrvEnv(t)
 	_, userKey := memberUser(t, e, "fleet-tbl", "writer")
@@ -326,7 +297,6 @@ func TestFleetLiveTable(t *testing.T) {
 	if code, raw := fleetBeat(t, e, userKey, "m-fleet-tbl", priv, fleetLiveOf("2026-12-05T10:00:05Z", wi1, wi2)); code != 200 {
 		t.Fatalf("beat: %d %s", code, raw)
 	}
-	// an older summary (a beat that crossed a newer one in flight) is dropped
 	if code, raw := fleetBeat(t, e, userKey, "m-fleet-tbl", priv, fleetLiveOf("2026-12-05T10:00:04Z", wi1)); code != 200 {
 		t.Fatalf("older beat: %d %s", code, raw)
 	}
@@ -335,7 +305,6 @@ func TestFleetLiveTable(t *testing.T) {
 		ans.Machines[0].Stale || ans.Machines[0].AgeSeconds != 0 || ans.StaleAfterSeconds != 120 || ans.DropAfterSeconds != 300 {
 		t.Fatalf("after an older summary: %s", raw)
 	}
-	// a newer one replaces it whole
 	move(10 * time.Second)
 	if code, raw := fleetBeat(t, e, userKey, "m-fleet-tbl", priv, fleetLiveOf("2026-12-05T10:00:15.5Z", wi2)); code != 200 {
 		t.Fatalf("newer beat: %d %s", code, raw)
@@ -369,7 +338,6 @@ func TestFleetLiveTable(t *testing.T) {
 		t.Fatalf("a forgotten machine's next summary is kept: %s", raw)
 	}
 
-	// a restarted AIHub (a new server on the same store) starts empty
 	gitMgr, err := git.NewManager(e.dataDir, core.NewOwnerManager(e.db))
 	if err != nil {
 		t.Fatal(err)
@@ -390,9 +358,8 @@ func TestFleetLiveTable(t *testing.T) {
 	}
 }
 
-// fleetScene is the visibility fixture: projects alpha and beta; machine
-// m-fleet-1 (operated by op, a writer of both) runs wA (alpha, reported by
-// op), wA2 (alpha, assigned to member) and wB (beta), plus a work item no
+// fleetScene: m-fleet-1 (operated by op, a writer of alpha and beta) runs wA (alpha,
+// reported by op), wA2 (alpha, assigned to member) and wB (beta), plus a work item no
 // AIHub holds; m-fleet-2 (the admin's) is idle. member is an alpha viewer.
 type fleetScene struct {
 	e                            *srvEnv
@@ -461,7 +428,6 @@ func newFleetScene(t *testing.T) *fleetScene {
 	return s
 }
 
-// fleetView flattens an answer to "machine:wi,wi" entries in order.
 func fleetView(ans api.FleetLive) []string {
 	var out []string
 	for _, m := range ans.Machines {
@@ -474,11 +440,6 @@ func fleetView(ans api.FleetLive) []string {
 	return out
 }
 
-// TestFleetLiveVisibility: an unscoped admin key reads the whole fleet
-// (operator, slots, drain, idle machines); every other key — a member, a
-// key scoped to a project, an admin's included — reads the jobs of the work
-// items it may read and the ids of the machines running them, nothing else
-// of a machine; the readable set is the work-item list's own.
 func TestFleetLiveVisibility(t *testing.T) {
 	s := newFleetScene(t)
 	e := s.e
@@ -516,7 +477,6 @@ func TestFleetLiveVisibility(t *testing.T) {
 				t.Fatalf("%s sees %s of a machine: %s", c.name, k, raw)
 			}
 		}
-		// the same readable set as the work-item list
 		_, listed, _, _ := fleetIDs(t, e, "/api/v1/work-items", c.key)
 		var seen []string
 		for _, m := range ans.Machines {
@@ -536,8 +496,7 @@ func TestFleetLiveVisibility(t *testing.T) {
 		}
 	}
 
-	// filters: a project or mine filter drops machines without a match,
-	// the admin view's idle ones too; machine narrows to one machine
+	// a filter drops the admin view's idle machines too
 	if _, ans, raw := fleetGet(t, e, e.key, "?project=beta"); !ans.AdminView || strings.Join(fleetView(ans), " ") != "m-fleet-1:"+s.wB {
 		t.Fatalf("admin ?project=beta: %s", raw)
 	}
@@ -559,9 +518,6 @@ func TestFleetLiveVisibility(t *testing.T) {
 	}
 }
 
-// TestFleetLiveMine: ?mine= narrows the live jobs as it narrows the lists
-// — ran here is the machine whose heartbeat carried the job — echoes the
-// value and refuses an unknown one.
 func TestFleetLiveMine(t *testing.T) {
 	s := newFleetScene(t)
 	e := s.e

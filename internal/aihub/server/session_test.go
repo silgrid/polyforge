@@ -1,8 +1,5 @@
 package server
 
-// session_test.go — session-verify over real HTTP (never the secret in
-// an answer), the parked seal, and a claim whose bare repo cannot be made.
-
 import (
 	"encoding/json"
 	"os"
@@ -13,8 +10,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// seedSessionMachine ensures a machines row for machine owned by
-// operatorID.
 func seedSessionMachine(t *testing.T, e *srvEnv, machine, operatorID string) {
 	t.Helper()
 	if _, err := e.db.Exec(`INSERT OR IGNORE INTO machines(id, last_heartbeat_at, role, operator_id)
@@ -23,9 +18,7 @@ func seedSessionMachine(t *testing.T, e *srvEnv, machine, operatorID string) {
 	}
 }
 
-// sessClaim performs a session claim over HTTP and returns the decoded
-// envelope plus the raw body. The claim runs as the admin key, so the
-// shared "m1" fixture is seeded caller-owned first.
+// sessClaim claims as the admin key, so the shared "m1" machine is seeded owned by it.
 func sessClaim(t *testing.T, e *srvEnv, wiID, secret, key string) (int, []byte, api.SessionClaimResponse) {
 	t.Helper()
 	seedSessionMachine(t, e, "m1", e.adminID)
@@ -42,7 +35,6 @@ func sessClaim(t *testing.T, e *srvEnv, wiID, secret, key string) (int, []byte, 
 	return code, raw, out
 }
 
-// errEnvelope decodes the typed error body.
 func errEnvelope(t *testing.T, raw []byte) (string, string) {
 	t.Helper()
 	var envl struct {
@@ -59,7 +51,6 @@ func errEnvelope(t *testing.T, raw []byte) (string, string) {
 	return envl.Code, extra.Reason
 }
 
-// createExecWIOverHTTP creates an execution ticket and returns its id.
 func createExecWIOverHTTP(t *testing.T, e *srvEnv, goal string) string {
 	t.Helper()
 	var wi struct {
@@ -72,7 +63,6 @@ func createExecWIOverHTTP(t *testing.T, e *srvEnv, goal string) string {
 	return wi.ID
 }
 
-// eventsOf reads the WI timeline over HTTP.
 func eventsOf(t *testing.T, e *srvEnv, wiID string) []map[string]any {
 	t.Helper()
 	var wi struct {
@@ -91,7 +81,6 @@ func TestSessionVerifyOverHTTP(t *testing.T) {
 	id := createExecWIOverHTTP(t, e, "verify over http")
 	secret := "21212121212121212121212121212121"
 
-	// Unheld: matches=false, no current fingerprint, clean_pause=false.
 	var resp api.SessionVerifyResponse
 	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/session-verify", e.key,
 		map[string]string{"session_id": secret}, &resp); code != 200 {
@@ -101,7 +90,6 @@ func TestSessionVerifyOverHTTP(t *testing.T) {
 	} else if strings.Contains(string(raw), secret) {
 		t.Fatalf("verify echoes the secret: %s", raw)
 	}
-	// Claim, then verify both ways.
 	if code, raw, _ := sessClaim(t, e, id, secret, "sv-1"); code != 200 {
 		t.Fatalf("claim: %d %s", code, raw)
 	}
@@ -117,7 +105,6 @@ func TestSessionVerifyOverHTTP(t *testing.T) {
 		resp.CurrentFingerprint != api.SessionFingerprint(secret) {
 		t.Fatalf("verify mismatch wrong: %+v", resp)
 	}
-	// Unknown WI: 404; empty body: 400.
 	if code, _ := e.do(t, "POST", "/api/v1/work-items/wi_nosuchthing/session-verify", e.key,
 		map[string]string{"session_id": secret}, nil); code != 404 {
 		t.Fatalf("unknown WI verify: %d", code)
@@ -128,14 +115,11 @@ func TestSessionVerifyOverHTTP(t *testing.T) {
 	}
 }
 
-// TestBlockedSealHeadRoundTrip (v2-converge §7): the blocked verdict's
-// head_sha is recorded with the sealing machine and answered on the next
-// claim; a non-blocked close clears it (no stale seal on later claims); a
-// blocked verdict without a head (an abandoned claim) keeps the standing
-// seal.
+// A parked verdict without a head (an abandoned claim) keeps the standing seal; every
+// other close clears it.
 func TestBlockedSealHeadRoundTrip(t *testing.T) {
 	e := newSrvEnv(t)
-	// a create cannot plant the seal: only the blocked close writes it
+	// a create cannot plant the seal: only the parked close writes it
 	if code, raw := e.do(t, "POST", "/api/v1/work-items", e.key, map[string]any{
 		"project": "alpha", "goal": "fake seal", "bundle_name": "demo-bundle",
 		"attrs": map[string]any{"parked_seal": map[string]any{"head": "abc123", "machine": "m9"}},
@@ -168,14 +152,12 @@ func TestBlockedSealHeadRoundTrip(t *testing.T) {
 	if code != 200 || second.Claim.SealedHead != "abc123" || second.Claim.SealedMachine != "m1" {
 		t.Fatalf("the claim must answer the sealed head + machine: %d %s", code, raw)
 	}
-	// an abandoned claim (blocked, no head) keeps the standing seal
 	end(s2, map[string]string{"status": "parked", "note": "refused"})
 	unblock()
 	_, _, third := sessClaim(t, e, id, s3, "seal-3")
 	if third.Claim.SealedHead != "abc123" {
 		t.Fatalf("a head-less blocked verdict must keep the seal: %+v", third.Claim)
 	}
-	// a pause clears it
 	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/session-end", e.key,
 		map[string]any{"session_id": s3, "status": "paused", "clean_pause": true}, nil); code != 200 {
 		t.Fatalf("pause: %d %s", code, raw)
@@ -191,10 +173,7 @@ func TestBlockedSealHeadRoundTrip(t *testing.T) {
 	}
 }
 
-// TestClaimRefusedWithoutChainCommitsNothing (CR-8): the bare repo is
-// created before the claim transaction, so a hub that cannot create it
-// refuses the claim with nothing committed — the work item stays queued
-// for the retry, no claim waits on an idempotency-cache replay.
+// The bare repo comes before the claim transaction, so the work item stays claimable.
 func TestClaimRefusedWithoutChainCommitsNothing(t *testing.T) {
 	e := newSrvEnv(t)
 	id := createExecWIOverHTTP(t, e, "no chain")

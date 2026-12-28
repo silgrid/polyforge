@@ -1,10 +1,7 @@
 package server
 
-// machineinbox_test.go: the relay registry must broadcast, not wake one
-// arbitrary long-poll. Every daemon holds a queries poll and an
-// interactive multi-machine daemon also holds a messages poll, so a
-// one-slot wake would hand a holder's query to a different machine's
-// poll and leave the addressed holder asleep.
+// The relay registry must broadcast: a one-slot wake would hand a holder's query to
+// another machine's poll and leave the addressed holder asleep.
 
 import (
 	"net/http"
@@ -17,10 +14,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// TestQueryRegistryBroadcastWakesEveryWaiter registers three concurrent
-// waiters on the current broadcast channel and enqueues one query: all
-// three must wake (red on the 1-slot shared channel, where only one
-// receiver is handed the token).
 func TestQueryRegistryBroadcastWakesEveryWaiter(t *testing.T) {
 	q := newQueryRegistry()
 	const waiters = 3
@@ -55,9 +48,6 @@ func TestQueryRegistryBroadcastWakesEveryWaiter(t *testing.T) {
 	}
 }
 
-// TestQueryRegistryAddressedHolderTakesOnlyItsQuery keeps the routing
-// half: another machine's take sees nothing, the addressed holder gets it
-// once.
 func TestQueryRegistryAddressedHolderTakesOnlyItsQuery(t *testing.T) {
 	q := newQueryRegistry()
 	q.add(&pendingQuery{
@@ -76,18 +66,9 @@ func TestQueryRegistryAddressedHolderTakesOnlyItsQuery(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// the expiry/answer race — first-wins delivery, never a
-// blocking send. Deterministic (plan D6): the post-race state is forced
-// directly, no timing race is required to expose the block.
-
-// TestQueryAnswerAfterExpiryNoticeDoesNotBlock forces the post-race state:
-// the registry still knows the query (deadline in the future) but its
-// 1-slot waiter already holds the expiry notice an expiring take sent
-// after the holder's get — where a naive answer path would block
-// forever at p.Waiter <- res. The answer must return promptly with 200
-// (the holder's own HTTP answer), and the waiter must still hold exactly
-// the one result it already had (first wins).
+// The race is forced, not timed: the registry still knows the query, but its one-slot
+// waiter already holds the expiry notice. A naive answer would block there forever;
+// this one must answer 200 and leave the first result in place.
 func TestQueryAnswerAfterExpiryNoticeDoesNotBlock(t *testing.T) {
 	e := newSrvEnv(t)
 	waiter := make(chan *queryResult, 1)
@@ -121,11 +102,8 @@ func TestQueryAnswerAfterExpiryNoticeDoesNotBlock(t *testing.T) {
 	}
 }
 
-// TestQueryRegistryExpiryIsFirstWinsAndPrompt walks the faithful sequence
-// (plan D6 B): get before the deadline → deadline passes → take expires
-// and delivers the notice after releasing q.mu → the query is gone; and
-// take with a FULL waiter returns promptly — no send, blocking or not,
-// may happen while q.mu is held.
+// A take whose waiter is full must return promptly too: nothing may send while q.mu
+// is held.
 func TestQueryRegistryExpiryIsFirstWinsAndPrompt(t *testing.T) {
 	q := newQueryRegistry()
 	waiter := make(chan *queryResult, 1)
@@ -134,7 +112,7 @@ func TestQueryRegistryExpiryIsFirstWinsAndPrompt(t *testing.T) {
 	if q.get("q-faith") == nil {
 		t.Fatal("get before the deadline lost the query")
 	}
-	time.Sleep(50 * time.Millisecond) // the deadline passes
+	time.Sleep(50 * time.Millisecond)
 	if got := q.take("other"); len(got) != 0 {
 		t.Fatalf("an expired query was handed out: %+v", got)
 	}
@@ -150,7 +128,6 @@ func TestQueryRegistryExpiryIsFirstWinsAndPrompt(t *testing.T) {
 		t.Fatal("the expired query is still registered")
 	}
 
-	// take with a full waiter: prompt, and the original result stays.
 	full := make(chan *queryResult, 1)
 	full <- &queryResult{Err: &api.Error{Code: api.ErrCoreUpstream, Detail: "already here"}}
 	q.add(&pendingQuery{ID: "q-full", Kind: "progress", Holder: "h",

@@ -1,15 +1,8 @@
 package server
 
-// workitem_route_test.go — the authorization regression
-// that covers EVERY work-item-addressed route automatically. The route
-// list is derived from the literal m.HandleFunc patterns registered in
-// routes() (server.go is parsed, not a hand list), so a newly added
-// work-item route without the access gate fails this test. For one
-// reference the suite first captures what every route answers while no
-// work item resolves to it, then creates a work item that resolves to
-// that same reference and requires byte-identical answers from a caller
-// without access: a non-member, or a key scoped to another project. Which
-// role may do what is roles_matrix_test.go's.
+// Every work-item route must conceal a work item from a caller without access. The
+// route list is parsed from routes() in server.go, so a new route without the gate
+// fails here.
 
 import (
 	"crypto/ed25519"
@@ -22,21 +15,16 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// w74rRoute is one literal work-item-addressed route registration.
 type w74rRoute struct {
 	method  string
 	pattern string
 	signed  bool
 }
 
-// w74rHandleFuncRe matches the literal registrations inside routes():
-// method, path pattern and the auth wrapper (auth, or signedMachine with
-// its replay lane — A2).
+// w74rHandleFuncRe matches the literal registrations inside routes().
 var w74rHandleFuncRe = regexp.MustCompile(
 	`m\.HandleFunc\("([A-Z]+) (/api/v1/work-items/\{id\}[^"]*)", s\.(auth\(|signedMachine\(lane\w+, )s\.h\w+\)\)`)
 
-// w74rParseRoutes answers every work-item-addressed route a routes()
-// source registers, in registration order.
 func w74rParseRoutes(source string) []w74rRoute {
 	var out []w74rRoute
 	for _, m := range w74rHandleFuncRe.FindAllStringSubmatch(source, -1) {
@@ -45,7 +33,6 @@ func w74rParseRoutes(source string) []w74rRoute {
 	return out
 }
 
-// w74rServerRoutes reads the live routes() source of server.go.
 func w74rServerRoutes(t *testing.T) []w74rRoute {
 	t.Helper()
 	raw, err := os.ReadFile("server.go")
@@ -66,20 +53,17 @@ func w74rServerRoutes(t *testing.T) []w74rRoute {
 	return w74rParseRoutes(body[:j])
 }
 
-// w74rPath instantiates a route pattern for one reference.
 func w74rPath(r w74rRoute, ref string) string {
 	p := strings.ReplaceAll(r.pattern, "{id}", ref)
 	p = strings.ReplaceAll(p, "{blocking}", "wi_w74r_blocker")
 	return strings.ReplaceAll(p, "{kind}", "blocks")
 }
 
-// wiaNorm blanks the echoed reference so the existing and the missing
-// answer compare byte-for-byte.
+// wiaNorm blanks the echoed reference, so two answers compare byte for byte.
 func wiaNorm(body []byte, ref string) string { return strings.ReplaceAll(string(body), ref, "<ref>") }
 
-// wiaConcealed proves one route's answer for an existing work item is
-// byte-identical (modulo the echoed reference) to its answer for a
-// missing reference: 404 CORE-404, no work-item state or holder data.
+// wiaConcealed requires a route's answer for an existing work item to be the one for a
+// missing reference, apart from the echoed reference.
 func wiaConcealed(t *testing.T, e *srvEnv, key, ref, missing, name, method, suffix string, body any) {
 	t.Helper()
 	sm, bm := e.do(t, method, "/api/v1/work-items/"+missing+suffix, key, body, nil)
@@ -97,7 +81,6 @@ func wiaConcealed(t *testing.T, e *srvEnv, key, ref, missing, name, method, suff
 	}
 }
 
-// wiaEventCount answers the WI's event count straight from the store.
 func wiaEventCount(t *testing.T, e *srvEnv, wiID string) int {
 	t.Helper()
 	var n int
@@ -107,10 +90,6 @@ func wiaEventCount(t *testing.T, e *srvEnv, wiID string) int {
 	return n
 }
 
-// TestWorkItemRouteEnumeratorFindsNewRoute: the enumerator derives its
-// list from the literal HandleFunc patterns, so a newly added literal
-// work-item route is discovered without editing any hand list — and a
-// non-work-item registration stays out.
 func TestWorkItemRouteEnumeratorFindsNewRoute(t *testing.T) {
 	src := `func (s *Server) routes() {
 	m := http.NewServeMux()
@@ -140,18 +119,12 @@ func TestWorkItemRouteEnumeratorFindsNewRoute(t *testing.T) {
 	}
 }
 
-// TestWorkItemRouteCoverageConceals: for one reference, every enumerated
-// work-item-addressed route answers a caller without access exactly as
-// it answers while no work item resolves to that reference — same
-// status, same code, byte-identical body.
 func TestWorkItemRouteCoverageConceals(t *testing.T) {
 	e := newSrvEnv(t)
 	routes := w74rServerRoutes(t)
 	if len(routes) < 15 {
 		t.Fatalf("the enumerator found only %d work-item routes — the parse is broken: %+v", len(routes), routes)
 	}
-	// The registered set must contain the known doors; a future route
-	// joins them automatically through the same enumeration.
 	for _, want := range []string{
 		"/api/v1/work-items/{id}", "/api/v1/work-items/{id}/cancel",
 		"/api/v1/work-items/{id}/wrap", "/api/v1/work-items/{id}/claim",
@@ -172,18 +145,15 @@ func TestWorkItemRouteCoverageConceals(t *testing.T) {
 		}
 	}
 
-	// The reference: the PathName form "<project>-<seq>" of a work item
-	// that does not exist yet, so the very same reference is first
-	// missing and then resolves.
+	// The PathName form of a work item that does not exist yet, so the very same
+	// reference is first missing and then resolves.
 	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "w74cov"}, e.adminID); err != nil {
 		t.Fatalf("project: %v", err)
 	}
 	ref := "w74cov-1"
-	// Two callers without access: a non-member, and a member of the target
-	// project whose key is scoped to another one. Each has two machines of
-	// its own for the signed relay routes (the missing and the existing
-	// capture of one route must not share a signature, or the replay cache
-	// refuses the second as a replay).
+	// A non-member, and a member of the project whose key is scoped to another one.
+	// Each has two machines for the signed relay routes: the missing and the
+	// existing capture must not share a signature, or the second is a replay.
 	outID, outKey := memberUser(t, e, "w74r-nonmember", "")
 	scopedID, _ := memberUser(t, e, "w74r-scoped", "")
 	viewerID, viewerKey := memberUser(t, e, "w74r-viewer", "")
@@ -216,8 +186,6 @@ func TestWorkItemRouteCoverageConceals(t *testing.T) {
 	}
 	sid := strings.Repeat("5a", 16)
 
-	// The body each route gets. A GET/DELETE never decodes it; the POST
-	// bodies are the shapes the gates never reach.
 	bodyOf := func(r w74rRoute) any {
 		switch {
 		case r.pattern == "/api/v1/work-items/{id}" && r.method == "PATCH":
@@ -245,8 +213,7 @@ func TestWorkItemRouteCoverageConceals(t *testing.T) {
 		}
 		return e.do(t, r.method, path, c.key, bodyOf(r), nil)
 	}
-	// A memory's work_item_id is a reference too: one attributed to a work
-	// item the key cannot read answers like one attributed to a missing one.
+	// A memory's work_item_id is a reference too.
 	remember := func() (int, []byte) {
 		return e.do(t, "POST", "/api/v1/memories", scoped.Plain, map[string]any{
 			"project": "w74own", "type": "fact.note", "visibility": "project",
@@ -254,7 +221,6 @@ func TestWorkItemRouteCoverageConceals(t *testing.T) {
 		}, nil)
 	}
 
-	// Phase 1: no work item resolves to the reference yet.
 	missing := make(map[string][]byte)
 	for _, c := range callers {
 		for _, r := range routes {
@@ -270,7 +236,6 @@ func TestWorkItemRouteCoverageConceals(t *testing.T) {
 		t.Fatalf("a memory on a missing work item: %d %s, want 404 %s", code, missingMemory, api.ErrCoreNotFound)
 	}
 
-	// Phase 2: a running work item now resolves to the same reference.
 	var created struct {
 		ID string `json:"id"`
 	}
@@ -294,13 +259,11 @@ func TestWorkItemRouteCoverageConceals(t *testing.T) {
 	if code, body := remember(); code != 404 || string(body) != string(missingMemory) {
 		t.Fatalf("a memory on an unreadable work item: %d %s; on a missing one: %s", code, body, missingMemory)
 	}
-	// The scoped key still reaches its own project.
 	for _, path := range []string{"/api/v1/projects/w74own", "/api/v1/work-items?project=w74own"} {
 		if code, raw := e.do(t, "GET", path, scoped.Plain, nil, nil); code != 200 {
 			t.Fatalf("the scoped key's own project: GET %s = %d %s", path, code, raw)
 		}
 	}
-	// A viewer is no outsider: it reads, and a write is the route's AUTH-403.
 	for _, suffix := range []string{"", "/dependencies"} {
 		if code, raw := e.do(t, "GET", "/api/v1/work-items/"+created.ID+suffix, viewerKey, nil, nil); code != 200 {
 			t.Fatalf("viewer GET %s: %d %s", suffix, code, raw)
@@ -313,7 +276,6 @@ func TestWorkItemRouteCoverageConceals(t *testing.T) {
 		}
 	}
 
-	// The probes wrote nothing and queued no relay.
 	if st2, hash2, fp2, machine2 := wibSession(t, e, created.ID); st != api.StatusRunning || st2 != st || hash2 != hash || fp2 != fp || machine2 != machine {
 		t.Fatalf("coverage probes changed the session: %q/%q/%q/%q -> %q/%q/%q/%q", st, hash, fp, machine, st2, hash2, fp2, machine2)
 	}

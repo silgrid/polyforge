@@ -1,9 +1,5 @@
 package server
 
-// Server tests: the auth matrix (no key / wrong key / right key), the
-// typed error-envelope shape, and the claim → git-credential →
-// session-end flow over real HTTP.
-
 import (
 	"bytes"
 	"crypto/ed25519"
@@ -51,9 +47,7 @@ func newSrvEnv(t *testing.T) *srvEnv {
 	return newSrvEnvWithDB(t, dataDir, db)
 }
 
-// newSrvEnvWithDB assembles the server env over an existing database
-// handle (querycount_test.go opens the core schema through the counting
-// driver and hands it in; the caller owns the handle's cleanup).
+// newSrvEnvWithDB: the caller owns the handle's cleanup.
 func newSrvEnvWithDB(t *testing.T, dataDir string, db *core.DB) *srvEnv {
 	t.Helper()
 	admin := core.NewAdminManager(db)
@@ -78,7 +72,7 @@ func newSrvEnvWithDB(t *testing.T, dataDir string, db *core.DB) *srvEnv {
 	return &srvEnv{srv: srv, ts: ts, db: db, dataDir: dataDir, admin: admin, key: issued.Plain, adminID: u.ID}
 }
 
-// do performs an authenticated request; out receives the decoded body.
+// do also takes a create and a close through the extra steps a real client makes.
 func (e *srvEnv) do(t *testing.T, method, path, key string, body any, out any) (int, []byte) {
 	t.Helper()
 	if method == "POST" && strings.HasSuffix(path, "/session-end") {
@@ -93,8 +87,8 @@ func (e *srvEnv) do(t *testing.T, method, path, key string, body any, out any) (
 	if method != "POST" || path != "/api/v1/work-items" || code != http.StatusCreated || !filesOnALane(body) {
 		return code, raw
 	}
-	// Filing on a lane is a create and the move to ready (the CLI's two
-	// calls): a bound create a test makes is answered ready, as filed.
+	// Filing on a lane is a create and the move to ready: a bound create a test
+	// makes is answered ready.
 	var wi struct {
 		ID string `json:"id"`
 	}
@@ -110,7 +104,6 @@ func (e *srvEnv) do(t *testing.T, method, path, key string, body any, out any) (
 	return code, raw
 }
 
-// asFields answers a request body as its JSON object.
 func asFields(body any) (map[string]any, bool) {
 	b, err := json.Marshal(body)
 	if err != nil {
@@ -120,8 +113,6 @@ func asFields(body any) (map[string]any, bool) {
 	return m, json.Unmarshal(b, &m) == nil && m != nil
 }
 
-// filesOnALane answers whether a create body binds a lane and names no
-// status of its own.
 func filesOnALane(body any) bool {
 	m, ok := asFields(body)
 	if !ok {
@@ -170,7 +161,6 @@ func (e *srvEnv) doRaw(t *testing.T, method, path, key string, body any, out any
 
 func TestAuthMatrix(t *testing.T) {
 	e := newSrvEnv(t)
-	// Seed one WI as admin.
 	var created map[string]any
 	code, body := e.do(t, "POST", "/api/v1/work-items", e.key,
 		map[string]string{"project": "alpha", "goal": "auth matrix"}, &created)
@@ -178,7 +168,6 @@ func TestAuthMatrix(t *testing.T) {
 		t.Fatalf("create: %d %s", code, body)
 	}
 
-	// No key → 401 with the typed envelope.
 	code, raw := e.do(t, "GET", "/api/v1/work-items", "", nil, nil)
 	if code != http.StatusUnauthorized {
 		t.Fatalf("no key: %d", code)
@@ -191,11 +180,9 @@ func TestAuthMatrix(t *testing.T) {
 		t.Fatalf("wrong envelope: %s", raw)
 	}
 
-	// Wrong key → 401.
 	if code, _ := e.do(t, "GET", "/api/v1/work-items", "bogus-key", nil, nil); code != http.StatusUnauthorized {
 		t.Fatalf("wrong key: %d", code)
 	}
-	// Revoked key → 401.
 	u2, _ := e.admin.CreateUser("temp", "t@example.com", "writer", "human")
 	k2, _ := e.admin.CreateAPIKey(u2.ID, "t", "")
 	if code, _ := e.do(t, "GET", "/api/v1/work-items", k2.Plain, nil, nil); code != http.StatusOK {
@@ -205,7 +192,6 @@ func TestAuthMatrix(t *testing.T) {
 	if code, _ := e.do(t, "GET", "/api/v1/work-items", k2.Plain, nil, nil); code != http.StatusUnauthorized {
 		t.Fatalf("revoked key accepted: %d", code)
 	}
-	// Right key → 200.
 	if code, _ := e.do(t, "GET", "/api/v1/work-items", e.key, nil, nil); code != http.StatusOK {
 		t.Fatalf("right key: %d", code)
 	}
@@ -213,7 +199,6 @@ func TestAuthMatrix(t *testing.T) {
 
 func TestErrorEnvelopeShape(t *testing.T) {
 	e := newSrvEnv(t)
-	// 404 on an unknown WI: typed CORE-404, code+detail in the body.
 	code, raw := e.do(t, "GET", "/api/v1/work-items/wi_nosuchthing", e.key, nil, nil)
 	if code != http.StatusNotFound {
 		t.Fatalf("status: %d %s", code, raw)
@@ -226,7 +211,6 @@ func TestErrorEnvelopeShape(t *testing.T) {
 	if err := json.Unmarshal(raw, &envl); err != nil || envl.Code != "CORE-404" || envl.Detail == "" {
 		t.Fatalf("bad envelope: %s", raw)
 	}
-	// 400 with a machine-readable reason rides in Extra.
 	code, raw = e.do(t, "POST", "/api/v1/work-items", e.key,
 		map[string]string{"project": "alpha", "goal": ""}, nil)
 	if code != http.StatusBadRequest {
@@ -235,7 +219,6 @@ func TestErrorEnvelopeShape(t *testing.T) {
 	if err := json.Unmarshal(raw, &envl); err != nil || envl.Code != "CORE-400" {
 		t.Fatalf("bad envelope: %s", raw)
 	}
-	// Non-admin on the admin face → AUTH-403.
 	outsider, _ := e.admin.CreateUser("out", "out@example.com", "writer", "human")
 	okey, _ := e.admin.CreateAPIKey(outsider.ID, "o", "")
 	if code, raw = e.do(t, "POST", "/api/v1/users", okey.Plain,
@@ -249,10 +232,7 @@ func TestErrorEnvelopeShape(t *testing.T) {
 
 func TestClaimFlowOverHTTP(t *testing.T) {
 	e := newSrvEnv(t)
-	// The "m1" fixture's machines row is owned by the admin caller.
 	seedSessionMachine(t, e, "m1", e.adminID)
-	// Create an EXECUTION ticket (bundle_name set): only execution tickets
-	// are claimable.
 	var wi struct {
 		ID string `json:"id"`
 	}
@@ -260,7 +240,6 @@ func TestClaimFlowOverHTTP(t *testing.T) {
 		map[string]any{"project": "alpha", "goal": "claim flow", "bundle_name": "demo-bundle"}, &wi); code != 201 || wi.ID == "" {
 		t.Fatalf("create: %d %s", code, raw)
 	}
-	// A REGISTRATION ticket answers CORE-409 NOT_CLAIMABLE.
 	var reg struct {
 		ID string `json:"id"`
 	}
@@ -276,8 +255,7 @@ func TestClaimFlowOverHTTP(t *testing.T) {
 		map[string]any{"session_id": "aaaa1111bbbb2222cccc3333dddd4444"}, &envl); code != 409 || envl.Code != "CORE-409" || !strings.Contains(string(envl.Extra), "NOT_CLAIMABLE") {
 		t.Fatalf("registration claim: %d %s", code, raw)
 	}
-	// Session claim over HTTP: the response carries claim + work_item and
-	// NEVER the secret (B3) nor any hash.
+	// The answer never carries the secret nor any hash.
 	if code, _ := e.do(t, "POST", "/api/v1/work-items/"+wi.ID+"/claim", e.key, map[string]string{"machine_id": "m1"}, nil); code != 400 {
 		t.Fatalf("a claim without a session_id: %d, want 400", code)
 	}
@@ -299,8 +277,7 @@ func TestClaimFlowOverHTTP(t *testing.T) {
 			CleanPause         bool   `json:"clean_pause"`
 		} `json:"work_item"`
 	}
-	// idempotency_key: an older daemon still sends it; the claim accepts
-	// and ignores it.
+	// idempotency_key: an older daemon still sends it; the claim ignores it.
 	code, raw := e.do(t, "POST", "/api/v1/work-items/"+wi.ID+"/claim", e.key,
 		map[string]string{"session_id": secret, "machine_id": "m1", "idempotency_key": "http-1"}, &resp)
 	if code != 200 {
@@ -312,21 +289,17 @@ func TestClaimFlowOverHTTP(t *testing.T) {
 	if strings.Contains(string(raw), secret) || strings.Contains(string(raw), "session_hash") {
 		t.Fatalf("claim response leaks the secret or the hash: %s", raw)
 	}
-	// #5: the bundle name rides the claim object itself (the runtime
-	// reads it from resp.Claim, never from resp.WorkItem).
 	if resp.Claim.BundleName != "demo-bundle" {
 		t.Fatalf("claim bundle name wrong: %+v", resp.Claim)
 	}
 	if resp.WorkItem.Status != "running" {
 		t.Fatalf("work item not running after claim: %+v", resp.WorkItem)
 	}
-	// The WorkItem JSON carries the m4 public audit block (never a hash).
 	if resp.WorkItem.SessionFingerprint != resp.Claim.SessionFingerprint ||
 		resp.WorkItem.SessionMachine != "m1" ||
 		resp.WorkItem.SessionStartedAt == "" || resp.WorkItem.CleanPause {
 		t.Fatalf("work item session audit fields wrong: %+v", resp.WorkItem)
 	}
-	// Idempotent replay (D4): the SAME key answers the SAME claim.
 	var replay struct {
 		Claim struct {
 			SessionFingerprint string `json:"session_fingerprint"`
@@ -339,13 +312,11 @@ func TestClaimFlowOverHTTP(t *testing.T) {
 	if replay.Claim.SessionFingerprint != resp.Claim.SessionFingerprint {
 		t.Fatalf("idempotent replay returned a different session: %+v", replay.Claim)
 	}
-	// A second claim without a key: ALREADY_HELD.
 	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+wi.ID+"/claim", e.key,
 		map[string]string{"session_id": "ffffffffffffffffffffffffffffffff"}, &envl); code != 409 || !strings.Contains(string(envl.Extra), "ALREADY_HELD") {
 		t.Fatalf("double claim not refused: %d %s", code, raw)
 	}
-	// The bare repo exists and the git face answers with the session
-	// secret as the push password (info/refs over the same server).
+	// The session secret is the git face's push password.
 	gitURL := fmt.Sprintf("%s/git/%s.git/info/refs?service=git-upload-pack", e.ts.URL, wi.ID)
 	req, _ := http.NewRequest("GET", strings.Replace(gitURL, "http://", "http://"+wi.ID+":"+secret+"@", 1), nil)
 	gresp, err := http.DefaultClient.Do(req)
@@ -356,7 +327,6 @@ func TestClaimFlowOverHTTP(t *testing.T) {
 	if gresp.StatusCode != http.StatusOK {
 		t.Fatalf("git info/refs with session secret: %d", gresp.StatusCode)
 	}
-	// Wrong secret -> 401.
 	req, _ = http.NewRequest("GET", strings.Replace(gitURL, "http://", "http://"+wi.ID+":nope@", 1), nil)
 	gresp, err = http.DefaultClient.Do(req)
 	if err != nil {
@@ -366,8 +336,6 @@ func TestClaimFlowOverHTTP(t *testing.T) {
 	if gresp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("git info/refs with bad secret: %d", gresp.StatusCode)
 	}
-	// session-end: wrapped; the session row is fully cleared, then the
-	// git face refuses (no live session).
 	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+wi.ID+"/session-end", e.key,
 		map[string]string{"session_id": secret, "status": "done", "note": "done"}, nil); code != 200 {
 		t.Fatalf("session-end: %d %s", code, raw)
@@ -418,10 +386,6 @@ func TestMemoryOverHTTP(t *testing.T) {
 	if code, raw := e.do(t, "GET", "/api/v1/memories/search?q=brown+fox", e.key, nil, &search); code != 200 || search.Total != 1 {
 		t.Fatalf("search: %d %s", code, raw)
 	}
-	// Per-id read (the faces `pf memory show` consume):
-	// the default face is metadata only (no body); ?format=content is the
-	// bare body as text/markdown (no front-matter; metadata lives on the
-	// JSON face).
 	var meta map[string]any
 	if code, raw := e.do(t, "GET", "/api/v1/memories/"+created.ID, e.key, nil, &meta); code != 200 || meta["id"] != created.ID {
 		t.Fatalf("get metadata: %d %s", code, raw)
@@ -429,7 +393,6 @@ func TestMemoryOverHTTP(t *testing.T) {
 	if _, has := meta["content"]; has {
 		t.Fatalf("metadata face must not carry the body: %v", meta)
 	}
-	// The body, "---" lines included, is returned whole.
 	const dashed = "intro\n---\nnot a delimiter\n---\ntail\n"
 	var dcreated struct {
 		ID string `json:"id"`
@@ -443,7 +406,6 @@ func TestMemoryOverHTTP(t *testing.T) {
 	if code, raw := e.do(t, "GET", "/api/v1/memories/"+dcreated.ID+"?format=content", e.key, nil, nil); code != 200 || string(raw) != dashed {
 		t.Fatalf("dashed body: %d %q, want %q", code, raw, dashed)
 	}
-	// Redact: both read faces are a 404 and no search finds it.
 	if code, _ := e.do(t, "POST", "/api/v1/memories/"+created.ID+"/redact", e.key, nil, nil); code != 200 {
 		t.Fatalf("redact: %d", code)
 	}
@@ -457,11 +419,8 @@ func TestMemoryOverHTTP(t *testing.T) {
 	}
 }
 
-// TestMemoryDBOnlyOverHTTP: a memory is served from the database alone,
-// and an idempotent replay with the same key
-// answers the original entry whose body reads back verbatim (the step
-// summary write compares it with what it sent); after a redact the body
-// is never served and the entry leaves search.
+// A replay with the same key must answer the original body verbatim: the step
+// summary write compares it with what it sent.
 func TestMemoryDBOnlyOverHTTP(t *testing.T) {
 	e := newSrvEnv(t)
 	const body = "## Step summary\n\nthe wrap lesson about wallabies\n"
@@ -494,10 +453,6 @@ func TestMemoryDBOnlyOverHTTP(t *testing.T) {
 	}
 }
 
-// TestMemoryWorkItemSlug: the attributing work item of a
-// memory write accepts the "<project>#<seq>" slug the other faces accept
-// and stores the canonical id; an unknown id or slug answers a typed
-// CORE-404, never the insert's foreign-key failure as a 500.
 func TestMemoryWorkItemSlug(t *testing.T) {
 	e := newSrvEnv(t)
 	var wi struct {
@@ -548,8 +503,6 @@ func TestMemoryWorkItemSlug(t *testing.T) {
 		}
 	}
 
-	// A memory belongs to one project: a readable work item of another
-	// project is refused as bad input.
 	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}, e.adminID); err != nil {
 		t.Fatalf("project beta: %v", err)
 	}
@@ -559,9 +512,8 @@ func TestMemoryWorkItemSlug(t *testing.T) {
 		}
 	}
 
-	// No existence leak: a writer on beta who is NOT a member of alpha
-	// gets, for alpha's existing work item (slug or id), exactly the
-	// answer an unknown work item gets — before the project check.
+	// No existence leak: a writer of beta who is no member of alpha gets, for
+	// alpha's work item, exactly the answer an unknown one gets.
 	outsider, err := e.admin.CreateUser("out3", "out3@example.com", "writer", "human")
 	if err != nil {
 		t.Fatalf("outsider: %v", err)
@@ -585,11 +537,7 @@ func TestMemoryWorkItemSlug(t *testing.T) {
 		}
 	}
 
-	// No existence leak through the key scope either (A1):
-	// a key scoped to beta, held by a writer of BOTH projects, names
-	// alpha's existing work item in a beta memory and gets exactly the
-	// unknown-work-item answer — the scope, not the membership, conceals
-	// it (never the scope's AUTH-403, which only an existing one got).
+	// Nor through the key scope: here the scope, not the membership, conceals it.
 	both, err := e.admin.CreateUser("both3", "both3@example.com", "writer", "human")
 	if err != nil {
 		t.Fatalf("two-project writer: %v", err)
@@ -614,16 +562,11 @@ func TestMemoryWorkItemSlug(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Management face over HTTP: the six endpoints the CLI verbs call.
-
 func TestAdminFaceEndpointsOverHTTP(t *testing.T) {
 	e := newSrvEnv(t)
-	// A non-admin caller for the 403 matrix.
 	outsider, _ := e.admin.CreateUser("plain", "plain@example.com", "writer", "human")
 	okey, _ := e.admin.CreateAPIKey(outsider.ID, "o", "")
 
-	// users get / patch.
 	var u struct {
 		ID          string `json:"id"`
 		DisplayName string `json:"display_name"`
@@ -645,12 +588,10 @@ func TestAdminFaceEndpointsOverHTTP(t *testing.T) {
 	if code, _ := e.do(t, "PATCH", "/api/v1/users/"+outsider.ID, e.key, map[string]string{"role": "bogus"}, nil); code != 400 {
 		t.Fatalf("users patch bad role: %d", code)
 	}
-	// Back to writer: the 403 matrix below depends on the non-admin role.
 	if code, _ := e.do(t, "PATCH", "/api/v1/users/"+outsider.ID, e.key, map[string]string{"role": "writer"}, nil); code != 200 {
 		t.Fatalf("users patch back to writer: %d", code)
 	}
 
-	// api-keys list: metadata only, never material or hash.
 	issued, _ := e.admin.CreateAPIKey(outsider.ID, "listed", "")
 	var keys struct {
 		Items []struct {
@@ -676,7 +617,6 @@ func TestAdminFaceEndpointsOverHTTP(t *testing.T) {
 		t.Fatalf("issued key not listed: %s", raw)
 	}
 
-	// projects patch: the description first.
 	var p struct {
 		ID          string `json:"id"`
 		Description string `json:"description"`
@@ -689,9 +629,7 @@ func TestAdminFaceEndpointsOverHTTP(t *testing.T) {
 		map[string]any{"description": "first"}, &p); code != 200 || p.Description != "first" {
 		t.Fatalf("projects patch description: %d %s", code, raw)
 	}
-	// Membership: the admin — alpha's creator, so its maintainer — hands
-	// it to u2: upsert u2 as maintainer and remove itself in one request
-	// (removal runs after upsert, so alpha never lacks a maintainer).
+	// Removal runs after upsert, so alpha never lacks a maintainer.
 	u2, _ := e.admin.CreateUser("maint", "maint@example.com", "writer", "human")
 	mk, _ := e.admin.CreateAPIKey(u2.ID, "m", "")
 	if code, raw := e.do(t, "PATCH", "/api/v1/projects/alpha", e.key,
@@ -699,21 +637,16 @@ func TestAdminFaceEndpointsOverHTTP(t *testing.T) {
 			"remove_members": []string{e.adminID}}, &p); code != 200 || len(p.Members) != 1 || p.Members[0].UserID != u2.ID {
 		t.Fatalf("members add: %d %s", code, raw)
 	}
-	// The maintainer (non-admin) may patch; a writer member may not.
 	if code, raw := e.do(t, "PATCH", "/api/v1/projects/alpha", mk.Plain,
 		map[string]any{"description": "by the maintainer"}, &p); code != 200 || p.Description != "by the maintainer" {
 		t.Fatalf("maintainer patch: %d %s", code, raw)
 	}
-	// projects get: membership OR admin (the doctor projectsCheck and the
-	// repo-units scan read it with the config's key; a non-member's read
-	// stays hidden behind the not-found detail, like every other read).
 	if code, raw := e.do(t, "GET", "/api/v1/projects/alpha", mk.Plain, nil, &p); code != 200 || p.ID == "" {
 		t.Fatalf("member gets project: %d %s", code, raw)
 	}
 	if code, _ := e.do(t, "GET", "/api/v1/projects/alpha", okey.Plain, nil, nil); code != 404 {
 		t.Fatalf("outsider gets project: %d (want the hidden 404)", code)
 	}
-	// A bad member role or unknown user is a clean 400/404.
 	if code, _ := e.do(t, "PATCH", "/api/v1/projects/alpha", e.key,
 		map[string]any{"members": []map[string]string{{"user_id": u2.ID, "role": "owner"}}}, nil); code != 400 {
 		t.Fatalf("bad member role: %d", code)
@@ -722,10 +655,6 @@ func TestAdminFaceEndpointsOverHTTP(t *testing.T) {
 		map[string]any{"members": []map[string]string{{"user_id": "usr_nosuch", "role": "writer"}}}, nil); code != 404 {
 		t.Fatalf("unknown member user: %d", code)
 	}
-	// Explicit remove list. The project's only maintainer cannot leave it
-	// maintainer-less (CORE-409 LAST_MAINTAINER, nothing
-	// written); with the admin made maintainer in the same request the
-	// removal goes through.
 	if code, raw := e.do(t, "PATCH", "/api/v1/projects/alpha", e.key,
 		map[string]any{"remove_members": []string{u2.ID}}, nil); code != 409 || !strings.Contains(string(raw), "LAST_MAINTAINER") {
 		t.Fatalf("removing the last maintainer: %d %s, want 409 LAST_MAINTAINER", code, raw)
@@ -748,7 +677,6 @@ func TestAdminFaceEndpointsOverHTTP(t *testing.T) {
 		t.Fatalf("unknown project patch: %d", code)
 	}
 
-	// backup: snapshot file lands under <dataDir>/backups.
 	var bk struct {
 		Backup string `json:"backup"`
 	}
@@ -759,7 +687,6 @@ func TestAdminFaceEndpointsOverHTTP(t *testing.T) {
 		t.Fatalf("snapshot file missing: %v", err)
 	}
 
-	// Non-admin callers are refused on every new admin endpoint.
 	for _, tc := range []struct {
 		method, path string
 		body         any
@@ -775,14 +702,12 @@ func TestAdminFaceEndpointsOverHTTP(t *testing.T) {
 	}
 }
 
-// TestApiKeyScopeField: the CLI sends the scope as project_id and
-// the key must actually be scoped (not minted GLOBAL).
+// The CLI sends the scope as project_id: the key must not be minted global.
 func TestApiKeyScopeField(t *testing.T) {
 	e := newSrvEnv(t)
 	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}, e.adminID); err != nil {
 		t.Fatal(err)
 	}
-	// Seed one WI per project.
 	var wi struct {
 		ID string `json:"id"`
 	}
@@ -798,16 +723,15 @@ func TestApiKeyScopeField(t *testing.T) {
 	betaID := wi.ID
 
 	target, _ := e.admin.CreateUser("scoped", "scoped@example.com", "writer", "human")
-	// The target is a writer on alpha: scoping must be the ONLY thing that
-	// keeps the key off beta (a plain membership denial would 404-fold).
+	// A writer on alpha, so that scoping alone keeps the key off beta (a plain
+	// membership denial would be a 404).
 	if err := e.admin.AddMember(e.adminProjectID(t, "alpha"), target.ID, "writer"); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.admin.AddMember(e.adminProjectID(t, "beta"), target.ID, "writer"); err != nil {
 		t.Fatal(err)
 	}
-	// BIDIRECTIONAL: the real client (which sends project_id) against the
-	// real server.
+	// The real client, which sends project_id, against the real server.
 	client := aihubclient.New(e.ts.URL, e.key)
 	raw, err := client.CreateApiKey(aihubclient.ApiKeyCreateRequest{UserID: target.ID, ProjectID: strPtrTest("alpha")})
 	if err != nil {
@@ -819,10 +743,8 @@ func TestApiKeyScopeField(t *testing.T) {
 	if err := json.Unmarshal(raw, &issued); err != nil || issued.Plain == "" {
 		t.Fatalf("no plaintext in issue response: %s", raw)
 	}
-	// The key is genuinely scoped: its own project reads fine; on another
-	// project's work item the key sees the same missing-work-item answer as
-	// an unknown reference (the scope mismatch conceals the
-	// object, it does not announce it).
+	// On another project's work item the key sees what an unknown reference gets:
+	// the scope mismatch conceals the object.
 	if code, _ := e.do(t, "GET", "/api/v1/work-items/"+alphaID, issued.Plain, nil, nil); code != 200 {
 		t.Fatalf("scoped key denied on its own project: %d", code)
 	}
@@ -836,10 +758,7 @@ func TestApiKeyScopeField(t *testing.T) {
 
 func strPtrTest(s string) *string { return &s }
 
-// TestMemorySearchExcerpt (F6): the search face's additive excerpt
-// extension — a caller that names an excerpt length gets each hit with a
-// bounded content prefix attached (content_excerpt); a plain search
-// keeps the exact v0 answer shape (no excerpt key at all).
+// A plain search must not grow an excerpt key.
 func TestMemorySearchExcerpt(t *testing.T) {
 	e := newSrvEnv(t)
 	if code, raw := e.do(t, "POST", "/api/v1/memories", e.key, map[string]any{
@@ -849,7 +768,6 @@ func TestMemorySearchExcerpt(t *testing.T) {
 		t.Fatalf("create memory: %d %s", code, raw)
 	}
 
-	// Plain search: the v0 shape, no excerpt key on the row.
 	var plain struct {
 		Items []map[string]any `json:"items"`
 	}
@@ -860,7 +778,6 @@ func TestMemorySearchExcerpt(t *testing.T) {
 		t.Fatalf("plain search must not carry an excerpt: %v", plain.Items[0])
 	}
 
-	// GET with an excerpt: a bounded rune prefix of the authority content.
 	var with struct {
 		Items []struct {
 			ID             string `json:"id"`
@@ -876,27 +793,20 @@ func TestMemorySearchExcerpt(t *testing.T) {
 
 }
 
-// doSigned sends one machine-face-signed request over the exact bytes it
-// writes to the environment's own listener, in the five-line form with no
-// X-PF-Nonce (METHOD\nPATH\nsha256(body)\nTS\nmachine_id): the form a
-// host older than its AIHub signs, so every test using it also pins that
-// the form is still accepted and still replay-checked by signature.
-// priv == nil sends the request with no X-PF-* header at all — the
-// heartbeat transition shape.
+// doSigned signs the five-line form without X-PF-Nonce, the one a host older than
+// its AIHub signs, so every test using it pins that the form is still accepted and
+// replay-checked. priv == nil sends no X-PF-* header at all.
 func (e *srvEnv) doSigned(t *testing.T, method, path, key, machineID string, priv ed25519.PrivateKey, ts int64, body any) (int, []byte) {
 	t.Helper()
 	return e.doSignedTo(t, e.ts.URL, method, path, key, machineID, priv, ts, body)
 }
 
-// doSignedNonce is doSigned in the nonce form (X-PF-Nonce, six lines).
 func (e *srvEnv) doSignedNonce(t *testing.T, method, path, key, machineID string, priv ed25519.PrivateKey, ts int64, nonce string, body any) (int, []byte) {
 	t.Helper()
 	return e.doSignedWith(t, e.ts.URL, method, path, key, machineID, priv, ts, nonce, body)
 }
 
-// doSignedTo is doSigned against an explicit base URL (httpserver_test
-// drives signed requests at a second listener bound by the server
-// constructor's pressure bounds).
+// doSignedTo is doSigned against an explicit base URL.
 func (e *srvEnv) doSignedTo(t *testing.T, baseURL, method, path, key, machineID string, priv ed25519.PrivateKey, ts int64, body any) (int, []byte) {
 	t.Helper()
 	return e.doSignedWith(t, baseURL, method, path, key, machineID, priv, ts, "", body)
@@ -926,7 +836,7 @@ func (e *srvEnv) doSignedWith(t *testing.T, baseURL, method, path, key, machineI
 		if ts == 0 {
 			ts = time.Now().Unix()
 		}
-		// The signature covers r.URL.Path (machineface.go), never the query.
+		// The signature covers r.URL.Path, never the query.
 		signPath := path
 		if i := strings.IndexByte(signPath, '?'); i >= 0 {
 			signPath = signPath[:i]
@@ -950,8 +860,6 @@ func (e *srvEnv) doSignedWith(t *testing.T, baseURL, method, path, key, machineI
 	return resp.StatusCode, buf.Bytes()
 }
 
-// machineKey answers a fresh Ed25519 identity and its base64 wire spelling
-// (the machine face's public_key encoding).
 func machineKey(t *testing.T) (string, ed25519.PrivateKey) {
 	t.Helper()
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
@@ -961,10 +869,6 @@ func machineKey(t *testing.T) (string, ed25519.PrivateKey) {
 	return base64.StdEncoding.EncodeToString(pub), priv
 }
 
-// TestPatchRecordsRequestingUserAsActor pins a PATCH records
-// the authenticated requesting user as the wi_content_updated event's
-// actor — read back through GET ?include=events — with the payload
-// unchanged (empty; no backfill of historical events).
 func TestPatchRecordsRequestingUserAsActor(t *testing.T) {
 	e := newSrvEnv(t)
 	var created map[string]any
@@ -994,9 +898,6 @@ func TestPatchRecordsRequestingUserAsActor(t *testing.T) {
 	}
 }
 
-// TestAdminListTotalIsTheRowCount (C9e): an admin list answers one capped
-// page, and its total is the true row count — never the page length — so
-// a capped answer is distinguishable from a complete one.
 func TestAdminListTotalIsTheRowCount(t *testing.T) {
 	e := newSrvEnv(t)
 	var before struct {

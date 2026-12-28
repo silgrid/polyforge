@@ -1,21 +1,8 @@
 package server
 
-// w30_deactivated_readonly_test.go — AC2/AC5: a
-// deactivated project is READ-ONLY on the server. Every write that does
-// work on it — creating or modifying work items, comments, submits and
-// claims (the auto-claim rides the same claim door), resume execution,
-// the terminal verdicts, the recovery door, dependency edges, the
-// machine face's attrs write and memory writes — answers CORE-403 with
-// the typed PROJECT_DEACTIVATED reason, BEFORE any state changes; every
-// read keeps answering under the existing permissions (a non-member's
-// read stays the concealed CORE-404); and once the project is restored
-// the same operations are accepted again immediately (AC5).
-//
-// The deactivated project carries one real wrapped work item (its
-// readable history) and one SQL-seeded queued work item — the state the
-// 409 deactivation rule makes unreachable through the API alone, seeded
-// directly so the claim/verdict doors have a live target to be refused
-// on.
+// The frozen project carries one wrapped work item and one queued one seeded through
+// SQL: a project with a queued ticket cannot be deactivated, but the claim and
+// verdict doors need a live target to refuse.
 
 import (
 	"encoding/json"
@@ -27,19 +14,14 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// w30FrozenEnv assembles the deactivated fixture: project "frozen" with
-// a wrapped execution ticket, a memory and a comment (its history), then
-// deactivated through the real door, then a queued work item seeded
-// through SQL (the only way it can exist — AC3's 409 keeps the API from
-// creating one). It answers the env, the admin key, the queued work
-// item's id, the wrapped work item's id and the seeded memory's id.
+// w30FrozenEnv answers the env, the queued work item's id, the wrapped one's and the
+// memory's.
 func w30FrozenEnv(t *testing.T) (*srvEnv, string, string, string) {
 	t.Helper()
 	e := newSrvEnv(t)
 	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "frozen"}, e.adminID); err != nil {
 		t.Fatalf("create frozen: %v", err)
 	}
-	// A real wrapped history: create, claim, comment, end.
 	var created map[string]any
 	code, body := e.do(t, "POST", "/api/v1/work-items", e.key,
 		map[string]any{"project": "frozen", "goal": "frozen history", "bundle_name": "demo-bundle"}, &created)
@@ -71,12 +53,11 @@ func w30FrozenEnv(t *testing.T) (*srvEnv, string, string, string) {
 		t.Fatalf("create memory: %d %s", code, body)
 	}
 	memID, _ := mem["id"].(string)
-	// Deactivate through the real door (every work item is terminal).
 	code, body = e.do(t, "POST", "/api/v1/projects/frozen/deactivate", e.key, nil, nil)
 	if code != http.StatusOK {
 		t.Fatalf("deactivate frozen: %d %s", code, body)
 	}
-	// The queued target the API cannot create anymore.
+	// Through SQL: the API refuses to create it now.
 	frozen, err := e.admin.GetProject("frozen")
 	if err != nil {
 		t.Fatal(err)
@@ -90,8 +71,6 @@ func w30FrozenEnv(t *testing.T) (*srvEnv, string, string, string) {
 	return e, queued, wrapped, memID
 }
 
-// w30AssertDeactivated asserts one refusal is the typed PROJECT_DEACTIVATED
-// CORE-403 naming the project.
 func w30AssertDeactivated(t *testing.T, door string, code int, body []byte) {
 	t.Helper()
 	if code != http.StatusForbidden {
@@ -117,10 +96,6 @@ func w30AssertDeactivated(t *testing.T, door string, code int, body []byte) {
 	}
 }
 
-// TestDeactivatedReadOnlyMatrix: every write door of a deactivated
-// project answers the typed refusal and changes nothing; every read keeps
-// answering; restoring the project makes the same operations work
-// again at once (AC5).
 func TestDeactivatedReadOnlyMatrix(t *testing.T) {
 	e, queued, wrapped, memID := w30FrozenEnv(t)
 
@@ -151,14 +126,11 @@ func TestDeactivatedReadOnlyMatrix(t *testing.T) {
 		code, body := e.do(t, d.method, d.path, e.key, d.body, nil)
 		w30AssertDeactivated(t, d.name, code, body)
 	}
-	// The machine face's attrs write, signed like the daemon's: the same
-	// typed refusal.
 	priv, _ := signedMachineFor(t, e, "m_w30_ro", e.adminID)
 	code, body := e.doSigned(t, "PATCH", "/api/v1/work-items/"+queued+"/attrs",
 		e.key, "m_w30_ro", priv, 0, map[string]any{"key": "x", "value": "y"})
 	w30AssertDeactivated(t, "machine attrs", code, body)
 
-	// Nothing changed: the target is still queued and unheld.
 	var view struct {
 		Status string `json:"status"`
 	}
@@ -166,7 +138,6 @@ func TestDeactivatedReadOnlyMatrix(t *testing.T) {
 		t.Fatalf("the refused doors changed the work item: %d %s (%q)", code, body, view.Status)
 	}
 
-	// The reads keep answering under the existing permissions.
 	var list struct {
 		Items []map[string]any `json:"items"`
 		Total int              `json:"total"`
@@ -189,8 +160,7 @@ func TestDeactivatedReadOnlyMatrix(t *testing.T) {
 	if code, body := e.do(t, "GET", "/api/v1/memories/"+memID, e.key, nil, nil); code != http.StatusOK {
 		t.Fatalf("memory read while deactivated: %d %s", code, body)
 	}
-	// The permission boundary is unchanged: a non-member's read stays the
-	// concealed CORE-404, never the deactivation answer.
+	// A non-member's read stays the concealed 404, never the deactivation answer.
 	okey := w30NonMemberKey(t, e)
 	if code, _ := e.do(t, "GET", "/api/v1/work-items/"+wrapped, okey, nil, nil); code != http.StatusNotFound {
 		t.Fatalf("a non-member's read of a deactivated project answers %d, want the concealed 404", code)
@@ -200,7 +170,6 @@ func TestDeactivatedReadOnlyMatrix(t *testing.T) {
 		t.Fatalf("a non-member's write of a deactivated project answers %d, want the membership 403 first", code)
 	}
 
-	// Restore: the same operations are accepted again immediately (AC5).
 	if code, body := e.do(t, "POST", "/api/v1/projects/frozen/restore", e.key, nil, nil); code != http.StatusOK {
 		t.Fatalf("restore frozen: %d %s", code, body)
 	}
@@ -216,8 +185,6 @@ func TestDeactivatedReadOnlyMatrix(t *testing.T) {
 	}
 }
 
-// w30NonMemberKey creates a user outside every project and answers its
-// api key.
 func w30NonMemberKey(t *testing.T, e *srvEnv) string {
 	t.Helper()
 	u, err := e.admin.CreateUser("w30-outsider", "w30-outsider@w30.invalid", "writer", "human")

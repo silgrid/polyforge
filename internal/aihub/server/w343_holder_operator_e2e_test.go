@@ -2,10 +2,8 @@
 
 package server
 
-// w343_holder_operator_e2e_test.go — the operator of the machine holding a
-// blocked work item may resume and cancel it: what those events record, and
-// what a refused member is told. Which roles may is roles_matrix_test.go's,
-// who the holder is core/holder_operator_test.go's.
+// What the holder operator's resume and cancel record, and what a refused member is
+// told. Which roles may is roles_matrix_test.go's.
 
 import (
 	"encoding/json"
@@ -15,10 +13,9 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// w343Held files a work item as the admin (so the base bases do not apply to
-// the caller under test), claims it on machine with its operator's own key and
-// closes it blocked — with head as the blocked seal when it is not empty. The
-// machine's current operator is then the blocked work item's only holder.
+// w343Held files the work item as the admin, so no other basis applies to the caller
+// under test, claims it on machine with its operator's key and parks it; head, when
+// set, is the parked seal.
 func w343Held(t *testing.T, e *srvEnv, goal, secret, machine, operator, key, head string) string {
 	t.Helper()
 	seedSessionMachine(t, e, machine, operator)
@@ -41,7 +38,6 @@ func w343Held(t *testing.T, e *srvEnv, goal, secret, machine, operator, key, hea
 	return id
 }
 
-// w343Status answers the work item's status straight from the store.
 func w343Status(t *testing.T, e *srvEnv, id string) string {
 	t.Helper()
 	var st string
@@ -51,7 +47,7 @@ func w343Status(t *testing.T, e *srvEnv, id string) string {
 	return st
 }
 
-// w343Event answers the LAST event of typ, read back over HTTP.
+// w343Event answers the last event of typ.
 func w343Event(t *testing.T, e *srvEnv, id, typ string) map[string]any {
 	t.Helper()
 	_, events := wiEvents(t, e, id)
@@ -62,7 +58,6 @@ func w343Event(t *testing.T, e *srvEnv, id, typ string) map[string]any {
 	return evs[len(evs)-1]
 }
 
-// w343Payload answers an event's payload object ({} for a null payload).
 func w343Payload(t *testing.T, ev map[string]any) map[string]any {
 	t.Helper()
 	if ev["payload"] == nil {
@@ -75,7 +70,6 @@ func w343Payload(t *testing.T, ev map[string]any) map[string]any {
 	return p
 }
 
-// w343Refusal decodes a typed refusal body.
 func w343Refusal(t *testing.T, raw []byte) api.Error {
 	t.Helper()
 	var e api.Error
@@ -85,7 +79,6 @@ func w343Refusal(t *testing.T, raw []byte) api.Error {
 	return e
 }
 
-// w343Resume and w343Cancel drive the two widened doors.
 func w343Resume(t *testing.T, e *srvEnv, id, key string, body any) (int, []byte) {
 	t.Helper()
 	return e.do(t, "POST", "/api/v1/work-items/"+id+"/resume-parked", key, body, nil)
@@ -96,7 +89,6 @@ func w343Cancel(t *testing.T, e *srvEnv, id, key string) (int, []byte) {
 	return e.do(t, "POST", "/api/v1/work-items/"+id+"/cancel", key, map[string]any{}, nil)
 }
 
-// S7 — a holder-only resume records the basis and machine id on wi_resumed.
 func TestMachineRightsHolderOnlyResumeAudit(t *testing.T) {
 	e := newSrvEnv(t)
 	op, opKey := memberUser(t, e, "w343-s7-operator", "writer")
@@ -117,9 +109,8 @@ func TestMachineRightsHolderOnlyResumeAudit(t *testing.T) {
 		t.Errorf("wi_resumed actor is %v, want the caller %s", ev["actor"], op)
 	}
 
-	// guard rail: an overlapping reporter basis leaves the payload exactly
-	// today's shape — no basis, no machine_id (the holder is not the sole
-	// basis).
+	// With an overlapping reporter basis neither is recorded: holding the machine
+	// is not the sole basis.
 	overlap := w343Held(t, e, "s7 overlap resume", strings.Repeat("b2", 16), "m-s7-admin", e.adminID, e.key, "")
 	if code, raw := w343Resume(t, e, overlap, e.key, map[string]any{"to": "ready"}); code != 200 {
 		t.Fatalf("the reporter's own resume answered %d %s, want 200", code, raw)
@@ -133,8 +124,6 @@ func TestMachineRightsHolderOnlyResumeAudit(t *testing.T) {
 	}
 }
 
-// S8 — a holder-only cancel records the basis and machine id on
-// work_item_canceled.
 func TestMachineRightsHolderOnlyCancelAudit(t *testing.T) {
 	e := newSrvEnv(t)
 	op, opKey := memberUser(t, e, "w343-s8-operator", "writer")
@@ -153,9 +142,6 @@ func TestMachineRightsHolderOnlyCancelAudit(t *testing.T) {
 	}
 }
 
-// S9 — a refused member is told which machine holds the work item, on both
-// doors; the detail names the machine and its operator's right and never the
-// holder operator's user id.
 func TestMachineRightsRefusalNamesHoldingMachine(t *testing.T) {
 	e := newSrvEnv(t)
 	op, opKey := memberUser(t, e, "w343-s9-operator", "writer")
