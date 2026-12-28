@@ -1,6 +1,4 @@
-// The page transport : the workstation connection's own HTTP mechanics — the login
-// cookie or the browser session, a lost login renewed once, the request's own time, the page's request link and the
-// tracked fetch — under the typed calls (contract's PageClient), which name every route.
+// The HTTP mechanics under the typed calls (contract's PageClient), which name every route.
 import { pageFetch } from './page-fetch.ts';
 import { hostUnavailableText, untouched, type Method } from '../http-outcome.ts';
 import { HttpError, HostUnavailable, pageAuth, randomUuid, record, TimedOut } from '@polyforge/contract';
@@ -13,20 +11,19 @@ const string = (value: unknown) => typeof value === 'string' ? value : '';
 const errorDetail = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 /**
- * Signs the page's host in again after a lost login (renderer/host-login.ts); a rejection's message is why it could
- * not, and becomes the request's lost-login error.
+ * Signs in again after a lost login (host-login.ts); a rejection's message is why it could not, and becomes the
+ * request's lost-login error.
  */
 export type Relogin = () => Promise<void>;
 
-/** The request's own time: `signal` stops it beside its timeout (a timeout starts with each attempt). */
+/** A timeout starts with each attempt. */
 const deadlineOf = (signal: AbortSignal | undefined, timeoutMs: number | undefined): () => AbortSignal =>
   () => signal ? (timeoutMs === undefined ? signal : AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]))
     : AbortSignal.timeout(timeoutMs ?? 25_000);
 
 /**
- * The page's transport to one host: every request same-origin or with the host's own login cookie, no redirect, no
- * cache, its attempts counted in the 调试 panel (page-debug.ts) and its losses on the request link (request-links.ts).
- * The typed calls (contract's PageClient) send through `request` below.
+ * Every request is same-origin or carries the host's own login cookie, follows no redirect and uses no cache. The typed
+ * calls send through `request` below.
  */
 export class PageTransport extends PageClient {
   private readonly lifetime = new AbortController();
@@ -36,7 +33,7 @@ export class PageTransport extends PageClient {
   private readonly mode: boolean | 'browser';
   private readonly fetchImpl: typeof fetch;
   private readonly relogin?: Relogin;
-  // Its `request` link of the connection bar (request-links.ts): down while requests get no answer.
+  // Down while requests get no answer (request-links.ts).
   private link?: RequestReporter;
 
   constructor(origin: string, mode: boolean | 'browser' = false, fetchImpl: typeof fetch = globalThis.fetch.bind(globalThis), relogin?: Relogin) {
@@ -44,7 +41,7 @@ export class PageTransport extends PageClient {
       this.request(path, method as Method, body, deadlineOf(signal, timeoutMs), stream, false, key));
     this.origin = origin;
     this.mode = mode;
-    // Each attempt is in the 调试 panel's count of the page's requests (page-debug.ts), up to its answer's headers.
+    // For the 调试 panel (page-debug.ts).
     this.fetchImpl = trackedFetch(fetchImpl);
     this.relogin = relogin;
   }
@@ -56,7 +53,7 @@ export class PageTransport extends PageClient {
     this.link = undefined;
   }
 
-  /** No answer: the request link goes down; its probe asks the host something cheap, so an idle page notices the way back. */
+  /** The link's probe asks the host something cheap, so an idle page notices the way back. */
   private unanswered(detail: string) {
     if (this.lifetime.signal.aborted) return;
     this.link ??= requestReporter(() => this.request(pageAuth.read.path, 'GET', undefined, () => AbortSignal.timeout(probeTimeoutMs))
@@ -127,7 +124,7 @@ export class PageTransport extends PageClient {
     throw new HttpError(`主机请求失败（HTTP ${response.status}）${detail ? `：${detail}` : ''}`, response.status, result);
   }
 
-  /** Waits for the new login; a failed one is the request's lost login, with the reason. */
+  /** A failed login is the request's lost login, with the reason. */
   private async renew(lost: HttpError) {
     const closed = Promise.withResolvers<never>();
     const onClose = () => closed.reject(new Error('主机已断开。'));

@@ -1,4 +1,3 @@
-/* What a desktop's settings row opens under itself (rows.tsx), and the lists whose rows do. */
 .pf-settings .pf-set-list { margin: 0; padding: 0; list-style: none; }
 .pf-settings :is(.pf-set-list > li + li, .pf-set-list + .pf-set-row, .pf-set-scroll > * + *, .pf-set-under, .pf-set-under + *,
   :is(.pf-set-row, .pf-fold, .pf-set-block, .pf-inline-group) + .pf-fold, .pf-fold + :is(.pf-set-row, .pf-set-block)) {

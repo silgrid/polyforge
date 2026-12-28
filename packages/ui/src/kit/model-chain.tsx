@@ -44,7 +44,6 @@ function rowKeys(candidates: readonly string[]) {
   });
 }
 
-/** The models the host's connections offer as chain candidates, named as the pages name them. */
 export function connectionModels(catalogs: SettingsHarnessCatalogs | undefined): { models: PickerModel[]; effortEnding: string[] } {
   const rows = connectedModels(catalogs);
   return {
@@ -177,7 +176,7 @@ function RowControls({ candidate, index, candidates, catalogs, accept, pending, 
 export type RowWords = { rank: string; note?: string };
 const plainWords = (index: number): RowWords => ({ rank: index === 0 ? '首选' : `回退 ${index}` });
 
-/** The ordered chain rows: keyboard and pointer reordering, delete buttons, and a refusal under a row. */
+/** A refusal shows under its row. */
 export function CandidateList({ candidates, catalogs, label, editable, pending, hintId, onMove, onRemove, refusal, renderRow,
   rowWords, atLeastOne, listRef }: {
   candidates: readonly string[]; catalogs: SettingsHarnessCatalogs | undefined; label: (candidate: string) => string; editable: boolean;
@@ -257,9 +256,8 @@ export function CandidateList({ candidates, catalogs, label, editable, pending, 
 }
 
 /**
- * A complete model chain editor for one setting: reorder/delete rows, add candidates from the host's connections, and
- * confirm removals. Host and project chains share the same rows and picker. `accept` narrows the candidates offered
- * (task models leave out harnesses that cannot run tasks).
+ * Reorders and deletes rows, adds candidates from the host's connections, and confirms removals. `accept` narrows the
+ * candidates offered (task models leave out harnesses that cannot run tasks).
  */
 export function ChainField({ candidates, catalogs, editable, pending, onSave, empty, addLabel = '添加模型', accept,
   removeTitle = '删除模型？', removeNote, readOnlyHelp, onAnnounce, lastRemovedText, noConnectionsText, onOpenConnections, atLeastOne,

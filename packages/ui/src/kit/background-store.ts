@@ -3,10 +3,9 @@ import { backgroundTask } from '@polyforge/contract';
 import { validId } from './http-outcome.ts';
 
 /**
- * Every session's background work still running, as the host's frames outside any channel report it
- * (station/src/event-stream.ts): the `backgrounds` of a page stream's first frame, then `background` per report. `live`
- * from that snapshot until the stream ends (Workstation's stream hook calls lost()); a host that sends no snapshot
- * never makes it live, and the views keep what their own watches report.
+ * As the host's frames outside any channel report it (station/src/event-stream.ts): the `backgrounds` of a page
+ * stream's first frame, then `background` per report. `live` from that snapshot until the stream ends; a host that
+ * sends no snapshot never makes it live, and the views keep what their own watches report.
  */
 export type HostBackground = { live: boolean; sessions: ReadonlyMap<string, readonly BackgroundTask[]> };
 
@@ -20,7 +19,6 @@ function publish(next: HostBackground) {
   for (const listener of listeners) try { listener(); } catch { /* not told */ }
 }
 
-/** The running tasks of one session, others' left as they were. */
 function withTask(sessions: ReadonlyMap<string, readonly BackgroundTask[]>, session: string, task: BackgroundTask) {
   const next = new Map(sessions);
   const tasks = [...(sessions.get(session) ?? none).filter(item => item.taskId !== task.taskId), ...task.status === 'running' ? [task] : []];
@@ -29,7 +27,7 @@ function withTask(sessions: ReadonlyMap<string, readonly BackgroundTask[]>, sess
   return next;
 }
 
-/** One host-wide frame; frames of other types are not this store's. */
+/** Frames of other types are not this store's. */
 export function hostBackgroundFrame(frame: Record<string, unknown>) {
   if (frame.type === 'stream' && Array.isArray(frame.backgrounds)) {
     let sessions: ReadonlyMap<string, readonly BackgroundTask[]> = new Map();
@@ -46,7 +44,7 @@ export function hostBackgroundFrame(frame: Record<string, unknown>) {
   }
 }
 
-/** The page's stream ended: what it reported may be out of date until the next stream's snapshot. */
+/** What the stream reported may be out of date until the next stream's snapshot. */
 export function hostBackgroundLost() {
   if (state.live) publish({ live: false, sessions: state.sessions });
 }
@@ -55,7 +53,7 @@ export function hostBackground(): HostBackground {
   return state;
 }
 
-/** Hears the store change (useSyncExternalStore). Returns the unsubscribe. */
+/** For useSyncExternalStore; returns the unsubscribe. */
 export function onHostBackground(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };

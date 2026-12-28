@@ -6,8 +6,8 @@ const lines = (text: string): PhrasingContent[] => text.split(/\r?\n/)
 const paragraph = (text: string): Paragraph => ({ type: 'paragraph', children: lines(text) });
 
 /**
- * A remark plugin: every line break in the text is one on the page, a list's items keep the numbers they were given, and
- * what Markdown would not show is text: pasted HTML, a link's definition (`[注意]: 明天`), a footnote nobody refers to.
+ * Every line break in the text is one on the page, a list's items keep the numbers they were given, and what Markdown
+ * would not show is text: pasted HTML, a link's definition (`[注意]: 明天`), a footnote nobody refers to.
  */
 export function remarkAsWritten() {
   return (tree: Root, file: { toString(): string }) => {
@@ -19,13 +19,12 @@ export function remarkAsWritten() {
   };
 }
 
-/** Collects the footnotes the text refers to. */
 function footnotes(node: Nodes, referred: Set<string>): void {
   if (node.type === 'footnoteReference') referred.add(node.identifier);
   if ('children' in node) for (const child of node.children) footnotes(child, referred);
 }
 
-/** `shown`: whether the page shows this footnote, as it does the first of a name that is referred to. */
+/** `shown`: the page shows only the first footnote of a name that is referred to. */
 function visit(node: Parent, source: (node: Nodes) => string, shown: (note: FootnoteDefinition) => boolean): void {
   const inText = node.type === 'paragraph' || node.type === 'heading';
   node.children = node.children.flatMap((child): RootContent[] => {

@@ -12,16 +12,15 @@ import type { DashboardTab } from './dashboard/model.ts';
 
 export type { ThemeChoice };
 
-// The page's UI state lives on the workstation that serves it (`/api/client-state`), not in
-// browser storage: the desktop app opens workstations in memory-only profiles, so anything
-// kept in the browser is gone after a restart. Values load after sign-in and save shortly
-// after each change; the service merges the saved keys with what other windows wrote.
+// The page's UI state lives on the workstation that serves it, not in browser storage: the desktop app opens
+// workstations in memory-only profiles, so anything kept in the browser is gone after a restart. The service merges the
+// saved keys with what other windows wrote.
 export const clientStatePath = '/api/client-state';
 const saveDelayMs = 300;
 const maxFileTrees = 16;
 const maxExpandedPaths = 128;
 const maxFileTreeBytes = 32 * 1024;
-/** Open file tabs per session in the files panel. */
+/** Per session. */
 export const maxFileTabs = 10;
 const maxFileTabSessions = 16;
 const maxFileTabBytes = 32 * 1024;
@@ -31,46 +30,42 @@ export type SidePanelChoice = 'jobs' | 'messages' | 'files' | 'shell' | 'debug' 
 export type FileTabs = { paths: readonly string[]; active: string };
 
 export type ClientState = ShellPreferences & {
-  /** The client's theme; `system` (the default) follows the operating system. */
+  /** `system` (the default) follows the operating system. */
   theme: ThemeChoice;
   leftSidebarWidth?: number;
   rightSidebarWidth?: number;
   contactsWidth?: number;
-  /** The files panel's tree width when it shows beside the file (FileExplorer.tsx), and whether the tree is hidden there. */
+  /** When the tree shows beside the file (FileExplorer.tsx). */
   fileTreeWidth?: number;
   fileTreeHidden?: boolean;
-  /** The workflow edit page's conversation column, as a share (0–1) of its two columns; unset is half. */
+  /** The conversation column's share (0–1); unset is half. */
   workflowSessionShare?: number;
-  /** The side panel each center page shows; unset follows the page's default. */
+  /** Unset follows the page's default. */
   conversationPanel?: SidePanelChoice;
   memoryPanel?: SidePanelChoice;
   workItemsPanel?: SidePanelChoice;
   workflowsPanel?: SidePanelChoice;
   dashboardPanel?: SidePanelChoice;
-  /** The left rail's AIHub page (dashboard/): the AIHub it shows (a Cell's profile), its sub-page, and the lens the owner
-   * picked last (unset: 运维视角 for an AIHub admin, 只看我的 for anyone else). */
+  /** `dashboardAihub`: a Cell's profile. An unset lens is 运维视角 for an AIHub admin, 只看我的 for anyone else. */
   dashboardAihub?: string;
   dashboardTab?: DashboardTab;
   dashboardLens?: DashboardLens;
-  /** The last panes and tabs (see `savePaneLayout`); `restorePaneLayout` checks it against the session list. */
+  /** See `savePaneLayout`; `restorePaneLayout` checks it against the session list. */
   paneLayout?: unknown;
-  /** The workspace the data views' ScopePicker last picked; it falls back to it when the current session has none. */
+  /** Used when the current session has none. */
   dataWorkspace?: string;
-  /** The 设置 page shown last, where 设置 opens next (S17); App checks it against the pages it has. */
+  /** Where 设置 opens next; App checks it against the pages it has. */
   settingsPage?: string;
-  /** Sidebar filter (see ./session-filter.ts): keywords hiding a session by name or first message, case-insensitive. */
+  /** Keywords hiding a session by name or first message (./session-filter.ts), case-insensitive. */
   sessionHideRules: readonly string[];
-  /** Lists the sessions the rules hide as well. */
   showFilteredSessions: boolean;
-  /** Lists only sessions from the last N days; 0 lists all. */
+  /** In days; 0 lists all. */
   sessionRecentDays: number;
-  /** The sidebar's 已注销的工作空间 folded: kept here so a reload keeps it; unset is unfolded. */
   deletedWorkspacesFolded?: boolean;
-  /** The sidebar's polyforge card folded: kept here so a reload keeps it; unset is unfolded. */
   polyforgeFolded?: boolean;
-  /** Expanded directories of the file panel per session, relative to its working directory (always open itself). */
+  /** Per session, relative to its working directory (always open itself). */
   fileTrees: Readonly<Record<string, readonly string[]>>;
-  /** Open file tabs of the file panel per session, in tab order; `active` is the shown file, '' the tree. */
+  /** Per session, in tab order; `active` '' is the tree. */
   fileTabs: Readonly<Record<string, FileTabs>>;
 };
 
@@ -83,7 +78,7 @@ const panelChoices = new Set<unknown>(['jobs', 'messages', 'files', 'shell', 'de
 const strings = (value: unknown): string[] | undefined =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : undefined;
 
-/** Keeps the saved values this page understands; anything else stays at its default. */
+/** Anything this page does not understand stays at its default. */
 export function decodeClientState(raw: unknown): Partial<ClientState> {
   const saved = record(raw);
   const result: Partial<ClientState> = {};
@@ -134,7 +129,7 @@ export function decodeClientState(raw: unknown): Partial<ClientState> {
   return result;
 }
 
-/** Records one session's expanded paths as the most recent, dropping the oldest sessions past the limits. */
+/** As the most recent, dropping the oldest sessions past the limits. */
 export function withFileTree(trees: ClientState['fileTrees'], session: string, expanded: readonly string[]): Record<string, readonly string[]> {
   const entries = [...Object.entries(trees).filter(([key]) => key !== session), [session, expanded.slice(-maxExpandedPaths)] as const]
     .slice(-maxFileTrees);
@@ -142,10 +137,7 @@ export function withFileTree(trees: ClientState['fileTrees'], session: string, e
   return Object.fromEntries(entries);
 }
 
-/**
- * Records one session's open file tabs as the most recent, dropping the oldest sessions past the limits;
- * a session without open files is removed.
- */
+/** As the most recent, dropping the oldest sessions past the limits; a session without open files is removed. */
 export function withFileTabs(all: ClientState['fileTabs'], session: string, tabs: FileTabs): Record<string, FileTabs> {
   const paths = tabs.paths.slice(-maxFileTabs);
   const entries: [string, FileTabs][] = Object.entries(all).filter(([key]) => key !== session);
@@ -164,7 +156,7 @@ type Request = (input: string, init: RequestInit) => Promise<Response>;
 
 export class ClientStateStore {
   #values = defaultClientState;
-  /** Keys changed here and not yet saved. A load keeps their local value and saves it. */
+  /** Changed here and not yet saved: a load keeps their local value and saves it. */
   #dirty = new Set<keyof ClientState>();
   #synced = false;
   #generation = 0;
@@ -201,7 +193,7 @@ export class ClientStateStore {
     }
   }
 
-  /** Reads the saved state after sign-in. Resolves false when the workstation cannot provide it; nothing is saved then. */
+  /** After sign-in. Resolves false when the workstation cannot provide the state; nothing is saved then. */
   async load(): Promise<boolean> {
     const generation = ++this.#generation;
     this.#synced = false;
@@ -223,22 +215,22 @@ export class ClientStateStore {
     return true;
   }
 
-  /** Saves what is pending and stops saving until the next successful load (sign-out, lost login). */
+  /** For a sign-out or a lost login: nothing is saved until the next successful load. */
   detach() {
     void this.flush();
     ++this.#generation;
     this.#synced = false;
   }
 
-  /** Sends the pending keys. `leaving` sends at once with `keepalive`, for a page that is being hidden or closed. */
+  /** `leaving` sends at once with `keepalive`, for a page that is being hidden or closed. */
   flush(leaving = false): Promise<void> {
     return this.#send(leaving).then(() => undefined);
   }
 
   /**
-   * A change made in 设置: applied at once as `update` does, and sent at once. Resolves once the host has stored it;
-   * rejects with why it has not (the page still shows the change): not sent before the saved state is known, refused
-   * (400/413, never sent again), or not reached (sent again with the next save or load).
+   * For a change made in 设置: applied at once as `update` does. Resolves once the host has stored it; rejects with why
+   * it has not (the page still shows the change): not sent before the saved state is known, refused (400/413, never
+   * sent again), or not reached (sent again with the next save or load).
    */
   async save(patch: Partial<ClientState>): Promise<void> {
     this.update(patch);
@@ -256,8 +248,8 @@ export class ClientStateStore {
   }
 
   /**
-   * A change of 设置 that shows only once the host has stored it. Rejects with why it has not: then the page keeps what
-   * the host holds, and the change is not sent again.
+   * For a change of 设置 that shows only once the host has stored it. After a rejection the page keeps what the host
+   * holds, and the change is not sent again.
    */
   async saveFirst(patch: Partial<ClientState>): Promise<void> {
     if (!this.#synced) throw new Error('没有保存：还没读到主机上的界面设置。');
@@ -272,7 +264,7 @@ export class ClientStateStore {
     for (const listener of this.#listeners) listener();
   }
 
-  /** The host's status for one write; 0 when it was not reached. */
+  /** 0 when the host was not reached. */
   async #patch(body: string, leaving: boolean): Promise<number> {
     try {
       return (await this.#request(clientStatePath, {
@@ -282,7 +274,7 @@ export class ClientStateStore {
     } catch { return 0; }
   }
 
-  /** Sends the pending keys; resolves with the host's status (0: not reached), undefined when nothing was sent. */
+  /** Resolves with the host's status (0: not reached), undefined when nothing was sent. */
   #send(leaving: boolean): Promise<number | undefined> {
     clearTimeout(this.#timer);
     this.#timer = undefined;
@@ -304,7 +296,6 @@ export class ClientStateStore {
   }
 }
 
-/** One store per page, saved when the page is hidden or closed. */
 export function useClientState() {
   const [store] = useState(() => new ClientStateStore());
   const state = useSyncExternalStore(store.subscribe, store.snapshot);

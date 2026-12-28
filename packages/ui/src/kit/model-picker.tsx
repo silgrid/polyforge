@@ -8,7 +8,6 @@ import type { InlinePhase } from './settings/inline.tsx';
 
 const modelIdPattern = /^[a-zA-Z0-9][a-zA-Z0-9._:/@-]{0,159}$/;
 
-/** A gateway's model list as read through the host: not read yet, reading, read, or refused with the host's reason. */
 export type ProbeState = { status: 'idle' } | { status: 'loading' } | { status: 'done'; models: readonly PickerModel[] }
   | { status: 'failed'; reason: string };
 
@@ -19,7 +18,7 @@ export type ProbeState = { status: 'idle' } | { status: 'loading' } | { status: 
  */
 export type PickerModel = GatewayModel & { detail?: string };
 
-/** The metadata a gateway's list reported for a model, as the pick written to models.json; absent fields keep Pi's default. */
+/** Absent fields keep Pi's default. */
 export function pickOf(id: string, models: readonly GatewayModel[] = []): ConnectionModelPick {
   const listed = models.find(model => model.id === id);
   return { id, ...(listed?.contextTokens ? { contextTokens: listed.contextTokens } : {}),
@@ -41,11 +40,11 @@ export function ModelPicker({ label, state, selected, onToggle, onProbe, probeDi
   state: ProbeState;
   selected: readonly string[];
   onToggle: (id: string, checked: boolean) => void;
-  /** Reads the list (again); absent when the caller reads it by itself. */
+  /** Absent when the caller reads it by itself. */
   onProbe?: () => void;
   probeDisabled?: boolean;
   disabled?: boolean;
-  /** A picker that saves each change (a saved connection's models): its saving state and refusal. */
+  /** For a picker that saves each change (a saved connection's models). */
   phase?: InlinePhase;
   error?: string;
   typed?: boolean;

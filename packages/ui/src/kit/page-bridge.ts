@@ -1,23 +1,19 @@
 /**
- * How the Mac app draws its window: an inset title bar keeps the traffic lights over the page's top left, `width` px
- * wide, and lets the page's toolbar move the window. Older apps and browsers have none.
+ * An inset title bar keeps the traffic lights over the page's top left, `width` px wide, and lets the page's toolbar
+ * move the window. Older apps and browsers have none.
  */
 export type WindowChrome = {
   titleBar: 'inset';
   trafficLights: { width: number };
-  /** Whether the window was full screen when the page loaded; macOS hides the traffic lights there. */
+  /** macOS hides the traffic lights in full screen. */
   fullScreen: boolean;
-  /** Calls `listener` each time the window enters or leaves full screen; returns the unsubscribe function. */
+  /** Returns the unsubscribe. */
   onFullScreenChange(listener: (fullScreen: boolean) => void): () => void;
   /** The page draws a glass sidebar: the app lets the system's material show under this page. Older apps have none. */
   glassRail?(): void;
 };
 export type WorkstationStatus = 'online' | 'offline' | 'host-mismatch' | 'unchecked';
-/**
- * Why a saved remote host is offline: the reasons the existing probes and sign-ins already classify — a host that
- * cannot be reached (firewall the row's port and the one after it, the preview port), a pinned certificate the host
- * does not serve, a host version this client cannot work with, or a saved key the host refused.
- */
+/** An unreachable host needs the row's port and the one after it (the preview port) let through the firewall. */
 export type WorkstationOfflineReason = 'unreachable' | 'cert-untrusted' | 'cert-mismatch' | 'incompatible' | 'auth-expired' | 'https-required' | 'disconnected';
 export type SshFailureCode =
   | 'invalid' | 'busy' | 'not-found' | 'unreachable' | 'timeout'
@@ -51,20 +47,19 @@ export type PageBridge = {
   readClipboard?(): Promise<{ text: string; truncated: boolean } | null>;
 };
 
-// ---- The Mac app's built-in Tailscale node (设置 › 主机 › 对外访问 › 手机) ----
-
-/** The node's one state as the 手机 section reads it: 'off' the switch is off; 'wait-login' a browser login runs;
- * 'publish' login reached Running and Serve plus the address rewrite are under way; the rest are the node's own
- * health answers (tailscale-node.ts tailscaleHealth). */
+/**
+ * The Mac app's built-in Tailscale node, for 设置 › 对外访问 › 手机. 'publish': the login reached Running, Serve and the
+ * address rewrite are under way; from 'signed-out' on they are the node's own health answers
+ * (packages/host/src/tailscale-node.ts tailscaleHealth).
+ */
 export type MobileAccessPhase = 'off' | 'wait-login' | 'publish' | 'signed-out' | 'not-running' | 'unavailable' |
   'no-certificate' | 'serve-unavailable' | 'serve-not-ready' | 'serving';
 export type MobileAccessState = {
   /** host.json's switch (default on). */
   enabled: boolean;
   phase: MobileAccessPhase;
-  /** This Mac's own hostname, the login's default node name. */
+  /** The login's default node name. */
   hostName: string;
-  /** The login link while a browser login waits for the user. */
   loginUrl?: string;
   /** The node's ts.net name once it runs with an HTTPS certificate. */
   dnsName?: string;
@@ -74,7 +69,7 @@ export type MobileAccessCode = 'busy' | 'login-timeout' | 'login-failed' | 'not-
   'serve-status-failed' | 'port-conflict' | 'serve-failed' | 'op-failed';
 export type MobileAccessResult = { ok: true } | { ok: false; code: MobileAccessCode; message: string };
 export type MobileAccessBridge = {
-  /** The node's state as the app last read it. */
+  /** As the app last read it. */
   state(): Promise<MobileAccessState>;
   /** Writes host.json's switch: off stops the node and hides its health row; on starts it again. */
   setEnabled(enabled: boolean): Promise<MobileAccessResult>;

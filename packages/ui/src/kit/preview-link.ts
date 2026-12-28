@@ -1,20 +1,12 @@
-// A reply's preview links : the host forwards /preview/<port>/ to a dev
-// server inside it (packages/files/src/preview.ts), and the session rules ask an agent to give that bare path as the
-// link (service adapters/session-rules.ts). Such a path in a reply — in its text, its inline code or a link's href — and
-// the dev server's own local address under it (http://localhost:<port>/preview/<port>/…, as a dev server prints it)
-// open through the page's own host in a new tab (SafeSessionMarkdown.tsx): the path is relative, so the browser, the
-// phone and the Mac app each reach it through the address they reach the host by. Unlike file paths (file-link.ts),
-// plain text is scanned for these. A workspace's static page, /files/<workspace>/…, is such a link too: the host serves
-// it from that workspace's www/ on its preview origin (packages/files/src/www.ts). Both kinds open in a 网页 tab
-// (previewTarget), on a phone a static page only.
+// The host forwards /preview/<port>/ to a dev server on it (packages/files/src/preview.ts), and the session rules ask
+// an agent to give that bare path as the link (packages/session/src/adapters/session-rules.ts). The path is relative,
+// so each client reaches it through the address it reaches the host by. Unlike file paths (file-link.ts), plain text is
+// scanned for these. A workspace's static page, /files/<workspace>/…, is such a link too (packages/files/src/www.ts).
+// Both kinds open in a 网页 tab (previewTarget), on a phone a static page only.
 import type { Parent, PhrasingContent, Root, RootContent } from 'mdast';
 
-/** Who started a listener (端口): a session by id, the host's terminal, a step by its work item. */
 export type PortOwner = { kind: 'session'; id: string } | { kind: 'terminal' } | { kind: 'work-item'; id: string };
-/**
- * One row of the 「端口」 list (GET /api/preview/ports): a port, the command and folder of its listener and who started
- * it (null: unknown, also from a host that names no owner).
- */
+/** A row of the 「端口」 list (GET /api/preview/ports). `owner` null: unknown, also from a host that names no owner. */
 export type PreviewPort = { port: number; process: string | null; cwd: string | null; owner: PortOwner | null };
 
 const portOf = (digits: string | undefined) => {
@@ -23,10 +15,7 @@ const portOf = (digits: string | undefined) => {
 };
 const localHosts = new Set(['localhost', '127.0.0.1', '[::1]']);
 
-/**
- * A static file address `/files/<workspace>/…` as written, or undefined: one that resolves out of /files/ (a dot
- * segment) or hides a separator in an escape is none.
- */
+/** Undefined for one that resolves out of /files/ (a dot segment) or hides a separator in an escape. */
 export function filesHref(text: string): string | undefined {
   if (/\s/.test(text) || !/^\/files\/[^/]+\//.test(text) || /%(?:2f|5c)/i.test(text)) return;
   const dotted = text.split(/[?#]/, 1)[0].split('/').some(name => /^(?:\.|%2e){1,2}$/i.test(name));
@@ -34,8 +23,8 @@ export function filesHref(text: string): string | undefined {
 }
 
 /**
- * The host path a preview address names: the bare `/preview/<port>/…`, or the dev server's local URL with the same port;
- * or a static file address (filesHref).
+ * The bare `/preview/<port>/…`, a dev server's local URL with the same port (as it prints it), or a static file
+ * address.
  */
 export function previewHref(text: string): string | undefined {
   if (/\s/.test(text)) return;
@@ -55,7 +44,7 @@ export function previewHref(text: string): string | undefined {
 // after the port; a sentence's closing punctuation stays text.
 const inProse = /(?<![\w/:.@-])\/(?:preview\/([1-9][0-9]{0,4})|files\/[\w\-.~%]+)\/[\w\-.~%/?#=&+:@!$*,;]*/g;
 
-/** `text` cut into plain pieces and preview links, in order; one plain piece when it names none. */
+/** One plain piece when it names none. */
 export function splitPreviewText(text: string): ({ text: string } | { href: string; text: string })[] {
   const pieces: ({ text: string } | { href: string; text: string })[] = [];
   let at = 0;
@@ -70,7 +59,7 @@ export function splitPreviewText(text: string): ({ text: string } | { href: stri
   return pieces;
 }
 
-/** A remark plugin: the preview paths in a reply's text become links; a link's text and code are left alone. */
+/** A link's text and code are left alone. */
 export function remarkPreviewLinks() {
   return (tree: Root) => visit(tree);
 }
@@ -135,8 +124,8 @@ export function previewTarget(text: string): PreviewTarget | undefined {
 }
 
 /**
- * `address` for reading: its escaped words, spaces and punctuation as they are. What would mean something else in an
- * address, is not seen or is no text stays escaped.
+ * Its escaped words, spaces and punctuation as they are. What would mean something else in an address, is not seen or
+ * is no text stays escaped.
  */
 export function readableAddress(address: string): string {
   return address.replace(/(?:%[0-9a-f]{2})+/gi, escaped => {
@@ -149,7 +138,7 @@ export function readableAddress(address: string): string {
   });
 }
 
-/** The address `text` stands for in a tab of `base` that shows it by readableAddress: the base as it is, the rest escaped. */
+/** The reverse of readableAddress for a tab of `base`: the base as it is, the rest escaped. */
 export function writtenAddress(text: string, base: string): string {
   const shown = readableAddress(base);
   return (text.startsWith(shown) ? `${base}${text.slice(shown.length)}` : text)
@@ -159,7 +148,6 @@ export function writtenAddress(text: string, base: string): string {
 /** The port of a dev server's base; undefined for a static page's. */
 export const basePort = (base: string) => portOf(/^\/preview\/([^/]+)$/.exec(base)?.[1]);
 
-/** What a page of `base` without a title is called: 端口 N, or its folder's or file's name. */
 export function baseName(base: string): string {
   const port = basePort(base);
   if (port) return `端口 ${port}`;
@@ -167,7 +155,7 @@ export function baseName(base: string): string {
   try { return decodeURIComponent(name); } catch { return name; }
 }
 
-/** baseName for a static page's path, a file no tab shows among them; undefined for any other path. */
+/** For a static page's path, a file no tab shows among them; undefined for any other path. */
 export function pageName(pathname: string): string | undefined {
   const base = filesHref(pathname) && filesBase(pathname);
   return base ? baseName(base) : undefined;
@@ -175,7 +163,7 @@ export function pageName(pathname: string): string | undefined {
 
 const ownerId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 
-/** A row's owner as the host names it; null for none, or for one this page does not know. */
+/** Null for none, or for one this page does not know. */
 function portOwner(value: unknown): PortOwner | null {
   if (typeof value !== 'object' || value === null) return null;
   const { kind, id } = value as Record<string, unknown>;
@@ -184,9 +172,9 @@ function portOwner(value: unknown): PortOwner | null {
 }
 
 /**
- * The port list as GET /api/preview/ports answers it, and the host's preview origin, where the 网页 tab loads a port
- * (another origin than the page: the host's name on another port, packages/identity/src/origins.ts); null when the host
- * names none. Undefined when it is not such an answer.
+ * `origin`: the host's preview origin, where the 网页 tab loads a port (the host's name on another port, so another
+ * origin than the page: packages/identity/src/origins.ts); null when the host names none. Undefined when it is not such
+ * an answer.
  */
 export function previewList(value: Record<string, unknown>): { ports: PreviewPort[]; origin: string | null } | undefined {
   const { ports, origin } = value;
@@ -203,5 +191,4 @@ export function previewList(value: Record<string, unknown>): { ports: PreviewPor
   return { ports: rows, origin: named ? named.origin : null };
 }
 
-/** A preview address `href` (/preview/<port>/…) at the host's preview origin; as it is without one. */
 export const atPreviewOrigin = (href: string, origin: string | null | undefined) => origin ? `${origin}${href}` : href;

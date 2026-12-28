@@ -1,26 +1,23 @@
-// SVG markup as a picture in the page: ```svg fences, mermaid's output and .svg files (MarkdownDiagram.tsx). Loaded on
-// first use, with DOMPurify (MPL-2.0 or Apache-2.0).
-//
+// SVG markup as a picture in the page (MarkdownDiagram.tsx). Loaded on first use, with DOMPurify (MPL-2.0 or
+// Apache-2.0).
 // DOMPurify's SVG profile drops script, event attributes and foreignObject; on top of it only #fragment references stay
 // (href, xlink:href, url()). The picture is mounted in a shadow root of its own, so its <style> rules and ids cannot
 // reach the page or another picture. Its style attributes and <style> rules go in through the CSSOM: the page's CSP
 // (style-src 'self') refuses inline style markup, and a constructed sheet is not markup.
 import DOMPurify from 'dompurify';
 
-/** The largest SVG source shown as a picture; a larger one stays source. */
+/** A larger one stays source. */
 export const maxSvgBytes = 200 * 1024;
 
 export type SvgFailure = 'oversized' | 'invalid' | 'empty';
 
-/** A sanitised picture, ready to mount any number of times (mountSvg clones it). */
+/** Mounted any number of times (mountSvg clones it). */
 export interface SvgPicture {
   /** The <svg> in an inert document, with no style attribute or <style> element left. */
   template: SVGSVGElement;
-  /** Its <style> rules, cleaned, or none. */
   sheet?: CSSStyleSheet;
   /** Its style attributes, cleaned: [index in document order from the root, declarations]. */
   styles: [number, string][];
-  /** Its <title>, if any. */
   title?: string;
 }
 
@@ -31,7 +28,7 @@ const xlinkNamespace = 'http://www.w3.org/1999/xlink';
 let purifier: ReturnType<typeof DOMPurify> | undefined;
 const purify = () => purifier ??= DOMPurify(window);
 
-/** Whether a CSS value refers to anything but a fragment of the picture: url(#id) stays, every other url() goes. */
+/** url(#id) stays, every other url() goes. */
 const fragmentUrl = /url\(\s*(["']?)#[^"'()\s]*\1\s*\)/gi;
 const externalUrl = (value: string) => /url\s*\(/i.test(value.replace(fragmentUrl, ''));
 
@@ -103,7 +100,7 @@ export function sanitizeSvg(code: string, { xml }: { xml: boolean }): SvgPicture
     FORBID_TAGS: ['foreignObject', 'script'],
     RETURN_DOM_FRAGMENT: true,
   });
-  // null: markup DOMPurify could not parse (typed since DOMPurify 3.5), which shows nothing either.
+  // null: markup DOMPurify could not parse, which shows nothing either.
   const template = Array.from(fragment?.children ?? []).find((node): node is SVGSVGElement => node instanceof SVGSVGElement);
   if (!template) return 'empty';
 
@@ -193,8 +190,8 @@ function baseSheet() {
 }
 
 /**
- * The picture as an SVG file (a diagram's 「SVG」): the sanitised markup with its cleaned style attributes and rules back
- * in it, without the page's sizing and theme defaults.
+ * The sanitised markup with its cleaned style attributes and rules back in it, without the page's sizing and theme
+ * defaults.
  */
 export function svgFile(picture: SvgPicture): string {
   const svg = picture.template.cloneNode(true) as SVGSVGElement;
@@ -208,7 +205,7 @@ export function svgFile(picture: SvgPicture): string {
   return new XMLSerializer().serializeToString(svg);
 }
 
-/** Shows a picture in the host's shadow root, replacing what was there. */
+/** Replaces what was there. */
 export function mountSvg(host: HTMLElement, picture: SvgPicture) {
   const root = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
   root.adoptedStyleSheets = picture.sheet ? [baseSheet(), picture.sheet] : [baseSheet()];

@@ -1,14 +1,12 @@
-// How the page polls (CU10): reads repeat while the page is visible; a hidden page reads nothing and reads
-// at once when it shows again.
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { DependencyList } from 'react';
 
 const shown = () => document.visibilityState === 'visible';
 
 /**
- * Calls `read` every `everyMs` while the page is visible, and at once when it shows again; never while its previous call
- * still runs. It is also called at once whenever `deps` change, unless `now` is false. `everyMs` undefined: no repeats,
- * only that first call. `read` gets a signal that aborts when `deps` change or the view goes: a late answer is dropped.
+ * Reads while the page is visible, and at once when it shows again; never while its previous call still runs. It is
+ * also called at once whenever `deps` change, unless `now` is false. `everyMs` undefined: only that first call. `read`
+ * gets a signal that aborts when `deps` change or the view goes: a late answer is dropped.
  */
 export function usePoll(read: (signal: AbortSignal) => unknown, everyMs: number | undefined, deps: DependencyList, now = true) {
   const latest = useRef(read);
@@ -31,7 +29,7 @@ export function usePoll(read: (signal: AbortSignal) => unknown, everyMs: number 
       clearInterval(timer);
       document.removeEventListener('visibilitychange', tick);
     };
-  }, [everyMs, ...deps]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [everyMs, ...deps]);
 }
 
 /**

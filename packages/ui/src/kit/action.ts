@@ -1,12 +1,12 @@
 import { errorText } from '@polyforge/contract';
 
-/** A running action shows its caller's "what is happening" sentence only once it passes this delay. */
+/** A running action shows its caller's "what is happening" sentence only past this delay. */
 export const ACTION_SLOW_MS = 300;
 
 export type ActionRunOptions = {
-  /** Identifies the button/action for `active`/`isBusy` and `ActionFeedback at`; default ''. */
+  /** For `active`/`isBusy` and `ActionFeedback at`; default ''. */
   key?: string;
-  /** Shown beside the button once the action has run longer than ACTION_SLOW_MS. */
+  /** Shown beside the button past ACTION_SLOW_MS. */
   slow?: string;
   /** The caller reports its own failures: a rejection is caught but not recorded in `error`. */
   handled?: boolean;
@@ -23,7 +23,7 @@ export type ActionSnapshot = {
 export type ActionStore = {
   getSnapshot(): ActionSnapshot;
   subscribe(listener: () => void): () => void;
-  /** Runs one action at a time; a second call while one runs is ignored and returns undefined. */
+  /** A second call while one runs is ignored and returns undefined. */
   run<T>(work: () => Promise<T> | T, options?: ActionRunOptions | string): Promise<T | undefined>;
   clearError(): void;
   dispose(): void;
@@ -31,7 +31,7 @@ export type ActionStore = {
 
 const idle: ActionSnapshot = { busy: false, active: '', slow: '', error: '', failed: '' };
 
-/** The one async-action state machine shared by the React hook and non-React pages (the launcher). */
+/** Shared by the React hook and non-React pages (the launcher). */
 export function createAction(): ActionStore {
   let snapshot: ActionSnapshot = idle;
   const listeners = new Set<() => void>();

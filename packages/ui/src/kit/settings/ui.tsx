@@ -11,26 +11,13 @@ import { settingsScopeText } from './terms.ts';
 import type { SettingsScope } from './terms.ts';
 import type { SettingsTarget } from './types.ts';
 
-/*
- * 设置's shared parts (layout rules: settings-inventory §1.3).
- *
- * A page is an ObjectPage: one title line (the object's name, its state badge, its actions), its tabs, then the tab's
- * TabPanel of cards from layout.tsx (SettingsSection / SettingsCard / SettingRow; a long list in a ScrollList). A page's
- * own read shows once, atop it (ReadState); its destructive actions sit at its end. A panel (.pf-settings-panel) holds a flow in
- * progress. Errors are the one class .pf-settings-error, under the row that caused them.
- *
- * Buttons (inventory §3.2):
- * 1. At most one primary a screen, for the one step this page is for; closing 设置 is ×/Esc, never a primary.
- * 2. A destructive action's entry is a small secondary button (or in a row's 「⋯」), at its block's
- *    end on a line of its own, never beside an everyday button; red is only the confirm dialog's confirm key. Every
- *    删除 / 移除 asks first; a switch or a check applies at once.
- * 3. A button sits by what it acts on: a row's at the row's right, a section's at its head's right, a page's at the
- *    page head's right. A global action (sign this browser out, refresh everything) is in no section.
- * 4. A button says verb + object; two buttons of one name doing different things get different names.
- * 5. Peers show which one leads. Refreshing is always 「刷新」 at its section head's right and reads that section again.
- * Feedback: a saved value shows its row's ✓ (inline.tsx); an action's result is one sentence under its button. There
- * is no footer line and no 「完成」.
- */
+/* A page is an ObjectPage: a title line, its tabs, then the tab's cards (layout.tsx). Its own read shows once, atop
+   it (ReadState); errors are .pf-settings-error, under the row that caused them.
+   Buttons: at most one primary a screen, the one step the page is for (closing 设置 never is). A destructive action's
+   entry is a small secondary button (or in a row's 「⋯」) on a line of its own at its block's end; red is only the
+   confirm dialog's confirm key, and every 删除 / 移除 asks first. A button sits at the right of what it acts on: a row,
+   a section's head, the page's head. Two buttons of one name doing different things get different names. 「刷新」 reads
+   its section again. */
 
 const icons = {
   settings: 'M2 4h12M2 8h12m-12 4h12M6 2.5v3m4 1v3m-5 1v3',
@@ -44,7 +31,6 @@ const icons = {
   spark: 'M8 1.6 9.8 6l4.6 2-4.6 2L8 14.4 6.2 10 1.6 8l4.6-2Z',
   plus: 'M8 2.5v11M2.5 8h11',
   refresh: 'M13.3 6.4a5.5 5.5 0 1 0-.7 4.4m.7-7.4v3.2H10',
-  // pi-web's ↺ (GeneralSettings.tsx 设置 slider reset), scaled to 16.
   reset: 'M2 8a6 6 0 1 0 6-6 6.5 6.5 0 0 0-4.5 1.8L2 5.3M2 2v3.3h3.3',
   link: 'm10 10 3.2-3.2a2.4 2.4 0 0 0-3.4-3.4L7.2 6m-1.3 0L2.7 9.2a2.4 2.4 0 0 0 3.4 3.4L8.8 10m-2.5-.3 3.3-3.3',
   chevron: 'm3.5 6 4.5 4 4.5-4',
@@ -58,9 +44,7 @@ const icons = {
   phone: 'M4.8 1.8h6.4c.4 0 .7.3.7.7v11c0 .4-.3.7-.7.7H4.8c-.4 0-.7-.3-.7-.7v-11c0-.4.3-.7.7-.7Zm2.4 10.4h1.6',
   globe: 'M8 1.8a6.2 6.2 0 1 0 0 12.4A6.2 6.2 0 0 0 8 1.8ZM1.8 8h12.4M8 1.8c1.7 1.7 2.5 3.8 2.5 6.2s-.8 4.5-2.5 6.2C6.3 12.5 5.5 10.4 5.5 8s.8-4.5 2.5-6.2Z',
   code: 'M5.5 4.5 2 8l3.5 3.5m5-7L14 8l-3.5 3.5M9.2 3 6.8 13',
-  // A bug: 调试 (debug/DebugPanel.tsx).
   bug: 'M5.5 6.6a2.5 2.5 0 0 1 5 0v3.6a2.5 2.5 0 0 1-5 0ZM5.5 8.4H2.8m10.4 0h-2.7m-5 2.4-2 1.5m7-1.5 2 1.5M5.7 5.4 3.9 4m6.4 1.4L12.1 4M6.6 4.3 5.9 2.6m3.5 1.7.7-1.7',
-  // Two figures: 子代理 (agents a session starts).
   agents: 'M5.6 3.2a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm5.4 1.2a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 0 0 0-3.2ZM1.8 12.8c.4-2.2 1.9-3.6 3.8-3.6s3.4 1.4 3.8 3.6m.9-3.4c1.9-.4 3.6.8 4 3.4',
   more: 'M2.9 8a.6.6 0 1 0 1.2 0 .6.6 0 1 0-1.2 0m4.5 0a.6.6 0 1 0 1.2 0 .6.6 0 1 0-1.2 0m4.5 0a.6.6 0 1 0 1.2 0 .6.6 0 1 0-1.2 0',
 } as const;
@@ -72,11 +56,11 @@ export function Icon({ name }: { name: IconName }) {
     strokeWidth="1.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={icons[name]} /></svg>;
 }
 
-/** Settings uses the client's one button; pass an icon as <Icon name=…/>. */
+/** Pass an icon as <Icon name=…/>. */
 export { Button };
 
 export type BadgeTone = 'blue' | 'green' | 'amber' | 'red';
-/** A short state beside a title or a row: 运行中, 已停止 … `tone` omitted reads neutral. */
+/** `tone` omitted reads neutral. */
 export function StatusBadge({ label, tone }: { label: ReactNode; tone?: BadgeTone }) {
   return <span className="pf-settings-badge" data-tone={tone}>{label}</span>;
 }
@@ -89,10 +73,7 @@ const frameTitle = createContext<string | undefined>(undefined);
 export const FrameTitle = ({ value, children }: { value?: string; children: ReactNode }) =>
   <frameTitle.Provider value={value}>{children}</frameTitle.Provider>;
 
-/**
- * A phone's head keeps the page's actions (「刷新」) at its right (no row of its own under
- * the page's description): PageHead puts them there while the head says its title.
- */
+/** A phone's head keeps the page's actions at its right (no row of their own under the page's description). */
 const frameActions = createContext<HTMLElement | null>(null);
 export const FrameActions = ({ value, children }: { value: HTMLElement | null; children: ReactNode }) =>
   <frameActions.Provider value={value}>{children}</frameActions.Provider>;
@@ -106,21 +87,20 @@ export const PageScope = ({ value, children }: { value?: SettingsScope; children
   <pageScope.Provider value={value}>{children}</pageScope.Provider>;
 
 /**
- * A page that lists objects beside the one it shows (Harness, AIHub › 连接 and 项目, 工作空间) on a phone (SettingsView,
- * SettingsView): its list, or one object on the whole screen a level deeper, the object's name in the head over its
- * path (设置 › Harness). A desktop shows the two side by side: both flags are false there and `open` does nothing.
+ * Lists objects beside the one it shows (Harness, AIHub › 连接 and 项目, 工作空间) on a phone: its list, or one object on the
+ * whole screen a level deeper, the object's name in the head over its path (设置 › Harness). A desktop shows the two side
+ * by side: both flags are false there and `open` does nothing.
  */
 export type DetailLevel = {
-  /** A phone shows the page's list: the object's part hides. */
+  /** The object's part hides. */
   list: boolean;
-  /** A phone shows the object: the list, and the page's own head, hide. */
+  /** The list, and the page's own head, hide. */
   detail: boolean;
-  /** A row of the list was picked: a phone goes in to its object. */
   open: () => void;
   /** The object is gone (deleted, removed): a phone goes back to the list. */
   close: () => void;
 };
-/** What the frame gives the page shown: its level, and where the page names the object it shows (undefined: none). */
+/** `name`: the page names the object it shows (undefined: none). */
 export type DetailFrame = DetailLevel & { name: (title: string | undefined) => void };
 const desktopLevel: DetailFrame = { list: false, detail: false, open: () => {}, close: () => {}, name: () => {} };
 const detailFrame = createContext<DetailFrame>(desktopLevel);
@@ -128,8 +108,7 @@ export const DetailFrameProvider = ({ value, children }: { value: DetailFrame; c
   <detailFrame.Provider value={value}>{children}</detailFrame.Provider>;
 
 /**
- * The level a page that lists objects shows, `title` the name of the object it shows (the head's title a level deeper;
- * undefined while it shows none: a phone then stays on the list).
+ * `title`: the head's title a level deeper; undefined while the page shows no object: a phone then stays on the list.
  */
 export function useDetailLevel(title: string | undefined): DetailLevel {
   const level = useContext(detailFrame);
@@ -142,8 +121,8 @@ export function useDetailLevel(title: string | undefined): DetailLevel {
 }
 
 /**
- * A page's title line: its name, its state badge and its page-wide actions. A phone's says where the page writes and one
- * line more under it, and leaves out a title its head already shows (its badge, line and actions stay).
+ * A phone's says where the page writes and one line more under it, and leaves out a title its head already shows (its
+ * badge, line and actions stay).
  */
 export function PageHead({ title, badge, description, actions, object }: {
   title: string; badge?: { label: ReactNode; tone?: BadgeTone }; actions?: ReactNode;
@@ -171,14 +150,14 @@ export function PageHead({ title, badge, description, actions, object }: {
   </header>;
 }
 
-/** Where a section's values are written, beside its title where it is not the page's (owner Q5, 12-06): one of the four of terms.ts. */
+/** Beside a section's title where it is not the page's. */
 export function ScopeTag({ scope }: { scope: SettingsScope }) {
   return <small className="pf-settings-scope-tag">{settingsScopeText(scope)}</small>;
 }
 
 /**
- * A read's state, the one way every page shows it (CU5): 「正在读取…」 while it runs; a failure in one sentence, the
- * host's words under 「详情」, and 「重试」 when it can be read again. Nothing once read.
+ * Every page shows a read's state this way: 「正在读取…」 while it runs; a failure in one sentence, the host's words under
+ * 「详情」, and 「重试」 when it can be read again. Nothing once read.
  */
 export function ReadState({ loading, error, detail, onRetry, what = '' }: {
   loading?: boolean; error?: string; detail?: string; onRetry?: () => void; what?: string;
@@ -191,12 +170,12 @@ export function ReadState({ loading, error, detail, onRetry, what = '' }: {
   </div>;
 }
 
-/** One notice atop a page; `tone` error reads red and is announced (`role`, alert for an error, else note). */
+/** `role` defaults to alert for an error, else note. */
 export type PageNotice = { id: string; tone?: 'error' | 'note'; role?: 'alert' | 'note' | 'status'; content: ReactNode };
 
 /**
- * The page's one notice place (rule 7): the first notice shows, the rest fold into 「另有 N 条」. Notices that are
- * undefined are left out, so a page lists every notice it may have.
+ * The first notice shows, the rest fold into 「另有 N 条」. Notices that are undefined are left out, so a page lists every
+ * notice it may have.
  */
 export function PageNotices({ notices }: { notices: readonly (PageNotice | false | undefined | null)[] }) {
   const shown = notices.filter((notice): notice is PageNotice => Boolean(notice));
@@ -212,10 +191,10 @@ export function PageNotices({ notices }: { notices: readonly (PageNotice | false
   </div>;
 }
 
-/** What a download has so far: bytes received, and the whole when the server said it. */
+/** `total`: when the server said it. */
 export type Download = { received: number; total?: number };
 
-/** A download's bar: filled to received / total, sliding while the total is unknown. */
+/** Slides while the total is unknown. */
 export function DownloadBar({ download }: { download?: Download }) {
   const share = download?.total ? download.received / download.total : undefined;
   return <div className="pf-settings-download-bar" role="progressbar" aria-label="下载进度" aria-valuemin={0} aria-valuemax={100}
@@ -288,7 +267,7 @@ export function ObjectPage<T extends string>({ title, badge, description, action
   </PageBody>;
 }
 
-/** A tab's part of an ObjectPage. It stays mounted while another tab shows; several may share a tab. */
+/** It stays mounted while another tab shows; several may share a tab. */
 export function TabPanel({ id, children }: { id: string; children: ReactNode }) {
   const shown = useContext(shownTab);
   return shown === undefined ? <>{children}</> : <div role="tabpanel" hidden={shown !== id}>{children}</div>;
@@ -314,13 +293,12 @@ export function PageTabs<T extends string>({ label, tabs, value, disabled, onCha
 
 export const choices = (entries: readonly (readonly [string, string])[]) => entries.map(([value, label]) => ({ value, label }));
 
-/** pf's or the host's own words a refusal carries, for ErrorDetail's `detail` (the client's one reader of them). */
 export { failureDetail };
 
 /**
- * A page's one-off actions (CM10): one runs at a time (a second is ignored while one runs), `current` names the one in
- * progress, a failure keeps its sentence, the host's detail and which action failed; `done` is the result sentence the
- * last finished action left (shown under its button, C2-A). run(work) is the unnamed action.
+ * One action runs at a time (a second is ignored while one runs); a failure keeps its sentence, the host's detail and
+ * which action failed; `done` is the result sentence the last finished action left (shown under its button). run(work)
+ * is the unnamed action.
  */
 export function useSettingsAction<A extends string = string>() {
   const running = useRef(false);
@@ -349,17 +327,13 @@ export function useSettingsAction<A extends string = string>() {
   }
 
   return {
-    /** Any action is running. */
     pending: current !== undefined,
     /** The running action ('' for an unnamed one). */
     current,
-    /** Whether `action` is the one running. */
     busy: (action: A) => current === action,
     error: failure?.error ?? '',
     detail: failure?.detail ?? '',
-    /** The action whose failure `error` is. */
     failed: failure?.action,
-    /** The result sentence of the action that finished last, and which one. */
     done: done?.text ?? '',
     doneAction: done?.action,
     run,
