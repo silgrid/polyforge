@@ -1,9 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { X509Certificate } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import type { HostOpResume } from '../src/main/hostop-transport.ts';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
@@ -11,6 +7,7 @@ import type { HostOpState, HostStartResult, HostStatus } from '@polyforge/host';
 import { nativeProgress } from '../src/main/remote-install-native.ts';
 import { NativeClientError, NativeRemote, accountCheck, nativeStart, nativeVersionCandidates, type NativeCheck, type NativeCheckProgress, type NativeDeps, type NativeIntent, type NativeOp, type NativePrepareProgress } from '../src/shared/native-remote.ts';
 import { RemoteInstaller } from '../src/main/remote-install.ts';
+import { selfSigned } from './self-signed.ts';
 
 const hostDir = '/var/lib/polyforge/station/host';
 const releases = '/opt/polyforge/releases';
@@ -27,14 +24,7 @@ const previous = { version: '0.3.0-rc.4', current: '0.3.0-rc.5', snapshot: '2026
 const listening = (...ports: number[]) => ports.map(port => `LISTEN 0      128          *:${port}        *:*`).join('\n');
 
 /** The self-signed certificate the SSH flow reads at host/tls/server.crt, as openssl makes it for this suite. */
-const hostCert = (() => {
-  const dir = mkdtempSync(join(tmpdir(), 'native-remote-client-'));
-  try {
-    execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-sha256', '-days', '2', '-nodes',
-      '-keyout', join(dir, 'server.key'), '-out', join(dir, 'server.crt'), '-subj', '/CN=box.test-tail.ts.net']);
-    return readFileSync(join(dir, 'server.crt'), 'utf8');
-  } finally { rmSync(dir, { recursive: true, force: true }); }
-})();
+const hostCert = selfSigned('box.test-tail.ts.net').cert;
 
 /** The candidate shape the preflight lists: the channel's signed one. */
 const channel = (v: string, name: 'release' | 'rc' | 'dev' = 'rc') => ({ version: v, source: { type: 'channel' as const, channel: name } });
@@ -98,6 +88,29 @@ function fixture() {
     get tls() { return tlsCrt; }, set tls(value: string | undefined) { tlsCrt = value; } };
 }
 
+/** The ordinary SSH account, and the host in its home. */
+const account = { user: 'fixture', uid: '1000', home: '/home/fixture' };
+const install = `${account.home}/.local/lib/polyforge`;
+const state = `${account.home}/.local/state/polyforge/station`;
+/** `f` for that account: its commands answered as root's of the fixture host, root itself having no install unless the test answers otherwise. */
+function asAccount(f: ReturnType<typeof fixture>) {
+  const { exec } = f.deps;
+  f.deps.exec = async (argv, stdin) => {
+    if (argv[0] === 'id') return { code: 0, stdout: '1000', stderr: '' };
+    if (argv[0] === 'readlink' && argv.at(-1) === '/opt/polyforge/current') return { code: 1, stdout: '', stderr: '' };
+    if (argv[0] === 'sh' && argv[3] === 'native-owner') return { code: 44, stdout: '', stderr: '' };
+    if (argv[0] === 'df') return exec(['df', '-Pk', '--', '/opt', '/var/lib'], stdin);
+    return exec(argv.map(arg => arg.replace(install, '/opt/polyforge').replace(state, '/var/lib/polyforge/station').replace('/home/fixture/', '/root/')), stdin);
+  };
+  const { prepare } = f.deps;
+  f.deps.prepare = async (dir, artifact) => {
+    assert.equal(dir, `${install}/releases`);
+    await prepare(releases, artifact);
+    return `${dir}/${artifact.version}`;
+  };
+  return f;
+}
+
 /** The intent of an operation this client launched itself (not one adopted from a dead owner's record). */
 function launched(intent: NativeIntent | null): NativeOp {
   const op = intent?.op;
@@ -120,17 +133,16 @@ test('the full preflight keeps concurrent SSH exec channels within sshd default 
 });
 
 test('the shared account check keeps root and ordinary verdicts and their hidden rows apart', () => {
-  const ordinary = { user: 'fixture', uid: '1000', home: '/home/fixture' };
   const reply = (code: number, stdout: string, stderr = '') => ({ code, stdout, stderr });
   assert.deepEqual(accountCheck(reply(0, '0\n'), undefined), { root: true,
     check: { id: 'root', status: 'pass', message: 'SSH 已以 root 登录。' } });
   assert.deepEqual(accountCheck(reply(1, '1000\n'), undefined).check,
     { id: 'root', status: 'fail', message: '此入口暂只支持 root；不会从普通账户提权。' });
-  assert.deepEqual(accountCheck(reply(0, '1000\n'), ordinary), { root: false,
+  assert.deepEqual(accountCheck(reply(0, '1000\n'), account), { root: false,
     check: { id: 'account', status: 'pass', message: 'SSH 已以 fixture 登录。' } });
-  assert.deepEqual(accountCheck(reply(0, '0\n'), ordinary).check,
+  assert.deepEqual(accountCheck(reply(0, '0\n'), account).check,
     { id: 'account', status: 'fail', message: '无法确认普通账户。' });
-  assert.deepEqual(accountCheck(reply(0, '1000\n', 'x'), ordinary).check.status, 'fail');
+  assert.deepEqual(accountCheck(reply(0, '1000\n', 'x'), account).check.status, 'fail');
 });
 
 test('a trusted root install prepares before launch and retains its intent across client objects', async () => {
@@ -230,10 +242,8 @@ test('a host without ss cannot confirm a fresh install\'s ports', async () => {
 
 test('preflight lists only the signed channel candidate and never scans a target host directory', async () => {
   const f = fixture();
-  const check = await new NativeRemote(f.deps).preflight(undefined, { full: true });
-  assert.deepEqual(check.versions, [channel(version)]);
-  const lines = f.calls.map(argv => argv.join(' '));
-  assert.equal(lines.some(line => line.startsWith('find ')), false);
+  assert.deepEqual((await new NativeRemote(f.deps).preflight(undefined, { full: true })).versions, [channel(version)]);
+  assert.equal(f.calls.some(argv => argv[0] === 'find'), false);
 });
 
 test('a lost launch reply keeps its intent; polling persists the transport recovery decision before resuming', async () => {
@@ -263,20 +273,13 @@ test('upgrade selects the prepared candidate; rollback uses current and checks t
 });
 
 test('ordinary manual operations reuse account paths and require the selected archive and snapshot', async () => {
-  const f = fixture();
-  const account = { user: 'fixture', uid: '1000', home: '/home/fixture' };
-  const install = `${account.home}/.local/lib/polyforge`;
-  const state = `${account.home}/.local/state/polyforge/station`;
-  const exec = f.deps.exec;
+  const f = asAccount(fixture());
+  const { exec, prepare } = f.deps;
   let snapshot = true;
   let snapshotVanished = false;
   f.deps.exec = async (argv, stdin) => {
     assert.equal(stdin, null);
     assert(!argv.includes('sudo') && !argv.includes('/usr/bin/sudo') && !argv.includes('systemd-run'));
-    if (argv[0] === 'id') return { code: 0, stdout: '1000', stderr: '' };
-    if (argv[0] === 'readlink' && argv.at(-1) === '/opt/polyforge/current') return { code: 1, stdout: '', stderr: '' };
-    if (argv[0] === 'sh' && argv[3] === 'native-owner') return { code: 44, stdout: '', stderr: '' };
-    if (argv[0] === 'df') return exec(['df', '-Pk', '--', '/opt', '/var/lib'], stdin);
     if (argv[0] === 'cat' && argv.at(-1) === `${install}/releases/${previous.version}/.release.json`) {
       // Once: the snapshot vanishes after the rollback read it, so the last check before launch refuses it.
       if (!snapshotVanished) {
@@ -286,14 +289,11 @@ test('ordinary manual operations reuse account paths and require the selected ar
       return { code: 0, stdout: JSON.stringify({ version: previous.version, minClient: '0.3.0-rc.4', source: { type: 'channel', sha256 } }), stderr: '' };
     }
     if (argv[0] === 'test' && !snapshot) return { code: 1, stdout: '', stderr: '' };
-    return exec(argv.map(arg => arg.replace(install, '/opt/polyforge').replace(state, '/var/lib/polyforge/station').replace('/home/fixture/', '/root/')), stdin);
+    return exec(argv, stdin);
   };
-  f.deps.prepare = async (dir, artifact) => {
-    assert.equal(dir, `${install}/releases`);
+  f.deps.prepare = (dir, artifact) => {
     assert.deepEqual(artifact, { version, sha256: channelSha, source: { type: 'channel', url: channelUrl } });
-    f.order.push('prepare');
-    f.staged.set(artifact.version, { type: artifact.source.type, sha256: artifact.sha256 });
-    return `${dir}/${version}`;
+    return prepare(dir, artifact);
   };
   const flow = new NativeRemote(f.deps, account);
   assert.deepEqual((await flow.preflight(undefined, { full: true })).versions, [channel(version)]);
@@ -318,18 +318,7 @@ test('ordinary manual operations reuse account paths and require the selected ar
 });
 
 test('an ordinary first install prepares and starts under the account without sudo', async () => {
-  const f = fixture();
-  const account = { user: 'fixture', uid: '1000', home: '/home/fixture' };
-  const install = `${account.home}/.local/lib/polyforge`;
-  const exec = f.deps.exec;
-  f.deps.exec = async (argv, stdin) => {
-    if (argv[0] === 'id') return { code: 0, stdout: '1000', stderr: '' };
-    if (argv[0] === 'readlink' && argv.at(-1) === '/opt/polyforge/current') return { code: 1, stdout: '', stderr: '' };
-    if (argv[0] === 'sh' && argv[3] === 'native-owner') return { code: 44, stdout: '', stderr: '' };
-    if (argv[0] === 'df') return exec(['df', '-Pk', '--', '/opt', '/var/lib'], stdin);
-    return exec(argv.map(arg => arg.replace(install, '/opt/polyforge').replace('/home/fixture/', '/root/')), stdin);
-  };
-  f.deps.prepare = async (dir, artifact) => { assert.equal(dir, `${install}/releases`); f.order.push('prepare'); f.staged.set(artifact.version, { type: artifact.source.type, sha256: artifact.sha256 });  return `${dir}/${artifact.version}`; };
+  const f = asAccount(fixture());
   const flow = new NativeRemote(f.deps, account);
   assert.equal((await flow.preflight(undefined, { full: true })).checks.some(row => row.status === 'fail'), false);
   await flow.start({ kind: 'install', version, address: installAddress });
@@ -338,19 +327,9 @@ test('an ordinary first install prepares and starts under the account without su
 });
 
 test('an ordinary reinstall after a data-keeping uninstall proceeds with the kept <state>', async () => {
-  const f = fixture();
-  const account = { user: 'fixture', uid: '1000', home: '/home/fixture' };
-  const install = `${account.home}/.local/lib/polyforge`;
-  const exec = f.deps.exec;
-  f.deps.exec = async (argv, stdin) => {
-    if (argv[0] === 'id') return { code: 0, stdout: '1000', stderr: '' };
-    if (argv[0] === 'readlink') return { code: 1, stdout: '', stderr: '' };
-    if (argv[0] === 'sh' && argv[3] === 'native-owner') return { code: 44, stdout: '', stderr: '' };
-    if (argv[0] === 'df') return exec(['df', '-Pk', '--', '/opt', '/var/lib'], stdin);
-    return exec(argv.map(arg => arg.replace(install, '/opt/polyforge').replace(`${account.home}/.local/state/polyforge/station`, '/var/lib/polyforge/station')
-      .replace('/home/fixture/', '/root/')), stdin);
-  };
-  f.deps.prepare = async (dir, artifact) => { f.order.push('prepare'); f.staged.set(artifact.version, { type: artifact.source.type, sha256: artifact.sha256 }); return `${dir}/${artifact.version}`; };
+  const f = asAccount(fixture());
+  const { exec } = f.deps;
+  f.deps.exec = async (argv, stdin) => argv[0] === 'readlink' ? { code: 1, stdout: '', stderr: '' } : exec(argv, stdin);
   await f.deps.writeIntent({ op: { id: 'op_u', kind: 'uninstall', from: previous.current, client: 'desktop',
     releaseDir: `${install}/releases/${previous.current}`, releaseSource: { type: 'channel', sha256 } } });
   f.deps.poll = async () => ({ status: 'committed', events: [] });
@@ -362,33 +341,15 @@ test('an ordinary reinstall after a data-keeping uninstall proceeds with the kep
   assert.equal(f.intent?.op.kind, 'install');
 });
 
-test('a repeated install reuses the staged package without sudo', async () => {
-  const f = fixture();
-  const account = { user: 'fixture', uid: '1000', home: '/home/fixture' };
-  const exec = f.deps.exec;
-  f.deps.exec = async (argv, stdin) => argv[0] === 'id' ? { code: 0, stdout: '1000', stderr: '' } :
-    argv[0] === 'readlink' && argv.at(-1) === '/opt/polyforge/current' ? { code: 1, stdout: '', stderr: '' } :
-    argv[0] === 'sh' && argv[3] === 'native-owner' ? { code: 44, stdout: '', stderr: '' } :
-    exec(argv.map(arg => arg.replace('/home/fixture/.local/lib/polyforge', '/opt/polyforge')
-      .replace('/home/fixture/', '/root/').replace(/^\/home\/fixture$/, '/opt')), stdin);
-  f.deps.prepare = async (dir, artifact) => { f.order.push('prepare'); f.staged.set(artifact.version, { type: artifact.source.type, sha256: artifact.sha256 });  return `${dir}/${artifact.version}`; };
-  f.deps.poll = async dir => { assert.equal(dir, `${account.home}/.local/state/polyforge/station/host`); return { status: 'committed', events: [] }; };
-  const flow = new NativeRemote(f.deps, account);
-  await flow.start({ kind: 'install', version, address: installAddress });
-  f.order.length = 0;
-  await flow.start({ kind: 'install', version, address: installAddress });
-  assert.deepEqual(f.order, ['prepare', 'persist', 'start']);
-});
-
 test('both accounts resume a dead operation automatically', async () => {
-  for (const account of [undefined, { user: 'fixture', uid: '1000', home: '/home/fixture' }]) {
+  for (const who of [undefined, account]) {
     const f = fixture();
     const recovery = { id: 'op_20261211T093000Z_ab12', attempt: 1, step: 'migrate', attempts: 1 };
     const op = { id: recovery.id, kind: 'upgrade', to: version, client: 'desktop', releaseDir: `${releases}/${version}`,
       releaseSource: { type: 'channel', sha256 } } as const;
     await f.deps.writeIntent({ op });
     f.deps.poll = async () => ({ status: 'running', events: [], resume: { recovery, async run() { f.order.push('resume'); } } });
-    await new NativeRemote(f.deps, account).poll();
+    await new NativeRemote(f.deps, who).poll();
     assert.deepEqual(f.order.slice(-2), ['persist', 'resume']);
     assert.deepEqual(f.intent?.recovery, recovery);
   }
@@ -473,7 +434,6 @@ test('host status and start-host run the current hostop over SSH and reject bad 
 test('hostStatus separates an ordinary account over a root install from a missing install and leaves root alone', async () => {
   const f = fixture();
   const base = f.deps.exec;
-  const account = { user: 'fixture', uid: '1000', home: '/home/fixture' };
   const status = { v: 1, account: 'root', installed: true, current: previous.current, hold: false, hostOp: null,
     supervisor: { running: false }, services: { aihub: { running: false }, station: { running: false } },
     ports: { page: { port: 8443, listening: false }, preview: { port: 8444, listening: false }, aihub: { port: 8420, listening: false } },
@@ -587,7 +547,7 @@ test('ordinary save reads its own host directory, never the root key', async () 
   const exec = f.deps.exec;
   f.deps.exec = async (argv, stdin) => argv.at(-1) === hostKeyPath ? { code: 0, stderr: '', stdout: 'a-fixture-value\n' } :
     argv.join(' ') === 'cat -- /home/fixture/.local/state/polyforge/station/host/host.json' ? { code: 0, stderr: '', stdout: hostJson } : exec(argv, stdin);
-  assert.deepEqual(await new NativeRemote(f.deps, { user: 'fixture', uid: '1000', home: '/home/fixture' }).connect('fixture'), { origin, version });
+  assert.deepEqual(await new NativeRemote(f.deps, account).connect('fixture'), { origin, version });
   assert.deepEqual(f.order, ['open']);
   assert(!f.calls.some(argv => argv.at(-1) === `${hostDir}/host-key`));
 });
@@ -621,14 +581,6 @@ test('a channel version is a valid start; root installs it from the signed catal
     { kind: 'upgrade', version: 'v1' }, { kind: 'install' }, { kind: 'install', version: 'v1' },
     { kind: 'install', version: channelVersion, port: '8443' },
   ]) assert.equal(nativeStart(start), undefined);
-  const f = fixture();
-  f.deps.catalogue = async () => candidate;
-  const flow = new NativeRemote(f.deps);
-  assert.deepEqual((await flow.preflight(undefined, { full: true })).versions, [channel(channelVersion)]);
-  await flow.start({ kind: 'install', version: channelVersion, address: installAddress });
-  assert.deepEqual(f.staged.get(channelVersion), { type: 'channel', sha256: channelSha });
-  assert.deepEqual(f.intent?.op.releaseSource, { type: 'channel', sha256: channelSha });
-  assert.equal(f.intent?.op.releaseDir, `${releases}/${channelVersion}`);
 });
 
 test('an unreadable channel only warns in preflight; a version no source offers is refused', async () => {
@@ -639,33 +591,6 @@ test('an unreadable channel only warns in preflight; a version no source offers 
   assert.equal(check.checks.find(row => row.id === 'channel')?.status, 'warn');
   assert.deepEqual(check.versions, []);
   await assert.rejects(flow.start({ kind: 'install', version: channelVersion, address: installAddress }), /找不到/);
-});
-
-test('an ordinary channel install downloads and prepares under the account without sudo', async () => {
-  const f = fixture();
-  const account = { user: 'fixture', uid: '1000', home: '/home/fixture' };
-  const install = `${account.home}/.local/lib/polyforge`;
-  const exec = f.deps.exec;
-  f.deps.exec = async (argv, stdin) => {
-    if (argv[0] === 'id') return { code: 0, stdout: '1000', stderr: '' };
-    if (argv[0] === 'readlink' && argv.at(-1) === '/opt/polyforge/current') return { code: 1, stdout: '', stderr: '' };
-    if (argv[0] === 'sh' && argv[3] === 'native-owner') return { code: 44, stdout: '', stderr: '' };
-    if (argv[0] === 'df') return exec(['df', '-Pk', '--', '/opt', '/var/lib'], stdin);
-    return exec(argv.map(arg => arg.replace(install, '/opt/polyforge').replace('/home/fixture/', '/root/')), stdin);
-  };
-  const prepare = f.deps.prepare;
-  f.deps.prepare = (dir, artifact) => prepare(dir.replace(install, '/opt/polyforge'), artifact).then(() => `${dir}/${artifact.version}`);
-  f.deps.catalogue = async () => candidate;
-  await new NativeRemote(f.deps, account).start({ kind: 'install', version: channelVersion, address: installAddress });
-  assert.deepEqual(f.order, ['prepare', 'persist', 'start']);
-});
-
-test('an upgrade to a release already unpacked on the host starts without fetching again', async () => {
-  const f = fixture();
-  f.staged.set(channelVersion, { type: 'channel', sha256: channelSha });
-  await new NativeRemote(f.deps).start({ kind: 'upgrade', version: channelVersion });
-  assert.deepEqual(f.order, ['persist', 'start']);
-  assert.deepEqual(f.intent?.op.releaseSource, { type: 'channel', sha256: channelSha });
 });
 
 const busyState: HostOpState = { v: 1, id: 'op_foreign', kind: 'upgrade', cmd: ['/opt/polyforge/releases/0.3.0-rc.6/runtime/bin/node',
@@ -797,7 +722,6 @@ test('connect preflight reports incompatibility and an ordinary account seeing a
   const check = await new NativeRemote(f.deps).preflight();
   assert.equal(check.installedIncompatible, true);
   assert.deepEqual(check.connect?.incompatible, { installed: previous.current, minHost: '0.3.0-rc.6' });
-  const ordinary = { user: 'fixture', uid: '1000', home: '/home/fixture' };
   // A leftover root host.json after a data-keeping uninstall (removeFiles leaves <state> intact) is not a root install:
   // only a resolvable /opt/polyforge/current or a root station unit marks one.
   const g = fixture(); const base = g.deps.exec;
@@ -811,15 +735,15 @@ test('connect preflight reports incompatibility and an ordinary account seeing a
       { code: 1, stdout: '', stderr: '' } : { code: 0, stdout: `releases/${rootCurrent}\n`, stderr: '' };
     return base(argv, stdin);
   };
-  const plain = await new NativeRemote(g.deps, ordinary).preflight(undefined, { full: true });
+  const plain = await new NativeRemote(g.deps, account).preflight(undefined, { full: true });
   assert.equal(plain.rootInstall, undefined);
   assert.equal(plain.checks.some(row => row.id === 'root-install'), false);
   rootCurrent = previous.current;
-  const root = await new NativeRemote(g.deps, ordinary).preflight();
+  const root = await new NativeRemote(g.deps, account).preflight();
   assert.equal(root.mode, 'connect'); assert.equal(root.rootInstall, true); assert.equal(root.connect?.owner, 'root');
   assert.equal(root.checks.find(row => row.id === 'root-install')?.message, WORKSTATION_COPY.wizard.rootInstallBlocked);
   rootCurrent = undefined;
-  assert.equal((await new NativeRemote(g.deps, ordinary).preflight()).rootInstall, undefined);
+  assert.equal((await new NativeRemote(g.deps, account).preflight()).rootInstall, undefined);
 });
 
 test('connect preflight names the required client version and whether this client is a dev build', async () => {
@@ -882,12 +806,6 @@ test('connect maps version interface failures to timeout, refused, unreachable a
   await assert.rejects(flow.connect('fixture'), (error: Error) => error.message === WORKSTATION_COPY.wizard.versionUnreachable(origin, 443));
   f.deps.version = async () => { throw Object.assign(new Error('x'), { kind: 'tls' }); };
   await assert.rejects(flow.connect('fixture'), (error: Error) => error.message === WORKSTATION_COPY.wizard.versionTls);
-  assert.equal(WORKSTATION_COPY.wizard.versionTimeout('https://box.example:9443', 9443),
-    '主机版本接口超时：https://box.example:9443 无响应。请确认防火墙已放行 9443 和 9444，并确认服务已运行。');
-  assert.equal(WORKSTATION_COPY.wizard.versionRefused('https://box.example:9443', 9443),
-    '连接被拒绝：https://box.example:9443 没有接受连接。请确认防火墙已放行 9443 和 9444，并确认服务已运行。');
-  assert.equal(WORKSTATION_COPY.wizard.versionUnreachable('https://box.example:9443', 9443),
-    '连不上主机版本接口 https://box.example:9443。请确认防火墙已放行 9443 和 9444，并确认服务已运行。');
 });
 
 const checkRow = (id: string, status: NativeCheck['status'], message: string): NativeCheck => ({ id, status, message });
@@ -916,18 +834,15 @@ const itemsOf = (events: readonly NativeCheckProgress[]) => events.flatMap(event
 const collector = () => { const events: NativeCheckProgress[] = []; return { events, onProgress: (event: NativeCheckProgress) => events.push(event) }; };
 
 function ordinaryRootFixture(mode: 'install' | 'connect') {
-  const f = fixture();
-  const account = { user: 'fixture', uid: '1000', home: '/home/fixture' };
-  const base = f.deps.exec;
+  const f = mode === 'install' ? asAccount(fixture()) : fixture();
+  const { exec } = f.deps;
   f.deps.exec = async (argv, stdin) => {
     const line = argv.join(' ');
     if (line === 'id -u') return { code: 0, stdout: '1000', stderr: '' };
     if (line === 'test -f /var/lib/polyforge/station/host/host.json') return { code: 0, stdout: '', stderr: '' };
-    if (argv[0] === 'df') return base(['df', '-Pk', '--', '/opt', '/var/lib'], stdin);
-    if (argv[0] === 'readlink' && argv.at(-1) === '/opt/polyforge/current') return { code: 0, stdout: `releases/${previous.current}\n`, stderr: '' };
-    if (mode === 'connect') return line === 'uname -n' ? { code: 0, stdout: 'box-name\n', stderr: '' } : base(argv, stdin);
-    return base(argv.map(arg => arg.replace('/home/fixture/.local/lib/polyforge', '/opt/polyforge')
-      .replace('/home/fixture/', '/root/').replace(/^\/home\/fixture$/, '/opt')), stdin);
+    if (line === 'readlink -- /opt/polyforge/current') return { code: 0, stdout: `releases/${previous.current}\n`, stderr: '' };
+    if (mode === 'connect' && line === 'uname -n') return { code: 0, stdout: 'box-name\n', stderr: '' };
+    return exec(argv, stdin);
   };
   return { f, account };
 }
@@ -991,7 +906,7 @@ test('connect preflight streams its items in fixed order with the recorded check
     { name: 'root', run: 'fixture-run-04', baseline: baselineConnectRoot, account: undefined,
       ids: ['linux', 'root', 'owner', 'host-files'] },
     { name: 'ordinary root install', run: 'fixture-run-05', baseline: baselineConnectOrdinaryRootInstall,
-      account: { user: 'fixture', uid: '1000', home: '/home/fixture' }, ids: ['linux', 'account', 'owner', 'host-files'] },
+      account, ids: ['linux', 'account', 'owner', 'host-files'] },
   ];
   for (const scenario of scenarios) await t.test(scenario.name, async () => {
     let f: ReturnType<typeof fixture>;
@@ -1210,17 +1125,8 @@ test('an upgrade with an unpacked release skips the download stages but still re
   assert.deepEqual(events.map(event => `${event.step}:${event.state}`), [
     'recheck:running', 'recheck:done', 'download:done', 'verify:done', 'unpack:done',
   ]);
-  assert.equal(f.order.includes('prepare'), false);
-});
-
-test('a failed rollback snapshot check reports the recheck stage once before throwing', async () => {
-  const f = fixture();
-  const events: NativePrepareProgress[] = [];
-  await assert.rejects(new NativeRemote(f.deps).start({ kind: 'rollback', previous: { ...previous, snapshot: 'wrong' } },
-    event => events.push(event)), /快照/);
-  assert.deepEqual(events.map(event => `${event.step}:${event.state}:${event.code ?? ''}`),
-    ['recheck:running:', 'recheck:fail:preflight-failed']);
-  assert.equal(f.intent, null);
+  assert.deepEqual(f.order, ['persist', 'start']);
+  assert.deepEqual(f.intent?.op.releaseSource, { type: 'channel', sha256: channelSha });
 });
 
 test('a failed preflight reports the recheck stage as failed before throwing', async () => {

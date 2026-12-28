@@ -158,7 +158,6 @@ async function fakeHost(label, hostKey, { tls = false, hostName = '127.0.0.1', b
 const launcherApi = ['abortWorkstation', 'addWorkstation', 'dark', 'editWorkstation', 'forceQuit', 'importOffer', 'importRun', 'importSkip', 'localAction', 'manageWorkstation',
   'nativeSetup', 'onLocalOp', 'onQuit', 'onStatus', 'onTheme', 'onWorkstations', 'openWorkstation', 'refreshWorkstations', 'removeWorkstation', 'testWorkstation',
   'workstations'];
-const addressKey = 'polyforge.workstation.address';
 const partition = origin => `workstation-${createHash('sha256').update(origin).digest('hex')}`;
 /** 「添加远程主机」 › 「连接已有主机」. */
 async function openManualForm(launcher) {
@@ -313,12 +312,6 @@ try {
   await expect(launcher.getByRole('button', { name: '添加远程主机', exact: true })).toBeVisible();
   await openManualForm(launcher);
   assert.deepEqual(await launcher.evaluate(() => window.polyforgeLauncher.workstations()), []);
-  // The previous release's saved address is not read, and not migrated.
-  await launcher.evaluate(([name, value]) => localStorage.setItem(name, value), [addressKey, office.origin]);
-  await quit(app);
-  app = await electron.launch(launchOptions);
-  launcher = await app.firstWindow();
-  await expect((await openManualForm(launcher)).getByLabel('主机地址', { exact: true })).toHaveValue('');
   // The launcher page follows the app's theme on the client's --canvas token.
   const launcherCanvas = () => launcher.evaluate(() => getComputedStyle(document.body).backgroundColor);
   const canvas = { dark: 'rgb(30, 30, 32)', light: 'rgb(247, 247, 248)' };
@@ -405,7 +398,7 @@ try {
   assert.equal((await stat(join(userData, 'remote-workstation-keys', officeId))).mode & 0o777, 0o600);
   assert.deepEqual(await readFile(join(userData, 'remote-workstation-keys', officeId)), Buffer.concat([Buffer.from([0]), Buffer.from(office.key)]));
   await expect.poll(() => readFile(join(userData, 'last-workstation'), 'utf8')).toBe(`${officeId}\n`);
-  assert.deepEqual(await launcher.evaluate(() => Object.entries(localStorage)), [[addressKey, office.origin]]);
+  assert.deepEqual(await launcher.evaluate(() => Object.entries(localStorage)), []);
   assert.deepEqual(await cookies(app, office.origin), [['pi_web_session', false, 'strict']]);
 
   assert.deepEqual(await remote.evaluate(() => Object.fromEntries(
@@ -985,7 +978,7 @@ try {
   assert.equal((await client(plainPage, `test(${JSON.stringify({ origin: vault.origin, key: vault.key })})`)).code, 'tls');
   await quit(app);
   for (const end of tunnels) end.destroy();
-  console.log('PASS: SSH login bridge (pure-JS ssh2 in the bundle, app key and known_hosts files, host key confirmation, a closed session refused, hidden window refused), Electron launcher host list, no address migration, checked adds (HTTP and trusted HTTPS, TLS, offline, redirect, timeout, Host mismatch, rate limit), main-process login past the Origin check, private key files, per-host system proxy or direct, an untrusted HTTPS host refused, window switch and reuse, per-window theme, removal with partition cleanup, automatic sign-in again, navigation limits, web pages off the host in the system browser at most one a second, a static page in a window of its own, one for each address and named by its title or folder, host page clipboard granted and other permissions refused, 「连接设置」, start into the last host, offline at start, system title bar and the first-paint theme cache');
+  console.log('PASS: SSH login bridge (pure-JS ssh2 in the bundle, app key and known_hosts files, host key confirmation, a closed session refused, hidden window refused), Electron launcher host list, checked adds (HTTP and trusted HTTPS, TLS, offline, redirect, timeout, Host mismatch, rate limit), main-process login past the Origin check, private key files, per-host system proxy or direct, an untrusted HTTPS host refused, window switch and reuse, per-window theme, removal with partition cleanup, automatic sign-in again, navigation limits, web pages off the host in the system browser at most one a second, a static page in a window of its own, one for each address and named by its title or folder, host page clipboard granted and other permissions refused, 「连接设置」, start into the last host, offline at start, system title bar and the first-paint theme cache');
 } catch (error) {
   await evidence.fail(error);
   throw error;

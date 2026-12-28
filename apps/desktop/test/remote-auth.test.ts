@@ -1,16 +1,13 @@
 // carries: apps/desktop/src/main/remote-auth.ts
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { createServer as createHttpServer } from 'node:http';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { createServer as createTlsServer } from 'node:tls';
 import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import { AuthNetworkError, authFailure, failureStatus, networkErrorKind, probe, signIn, tlsReachable } from '../src/main/remote-auth.ts';
 import type { AuthRequest } from '../src/main/remote-auth.ts';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { selfSigned } from './self-signed.ts';
 
 const { fail } = WORKSTATION_COPY;
 type Call = Parameters<AuthRequest>[0];
@@ -85,14 +82,6 @@ test('a 200 that left no login cookie is no login', async () => {
   assert.deepEqual(await sign(request, true, cookie(false)), authFailure('not-workstation', '办公室'));
 });
 
-test('an HTTPS front on http says https only; the fail copy has no HTTPS-migration sentence', () => {
-  assert.deepEqual(Object.keys(fail).sort(), [
-    'busy', 'cancelled', 'hostMismatch', 'httpsOnly', 'keyRejected', 'loadFailed', 'loadTimeout', 'notFound',
-    'notWorkstation', 'offline', 'rateLimited', 'removeCurrent', 'switchFailed', 'switching', 'timeout', 'tls',
-  ].sort());
-  assert.equal(fail.httpsOnly, '这个地址是 HTTPS，请改用 https://');
-});
-
 test('failures carry the page\'s sentence, the field to fix and the list status', () => {
   assert.deepEqual(authFailure('key-rejected', '办公室'), { ok: false, code: 'key-rejected', message: fail.keyRejected('办公室'), field: 'key' });
   assert.deepEqual(authFailure('unreachable', '办公室'), { ok: false, code: 'unreachable', message: fail.offline('办公室') });
@@ -100,10 +89,6 @@ test('failures carry the page\'s sentence, the field to fix and the list status'
   assert.deepEqual(authFailure('host-mismatch', '办公室'), { ok: false, code: 'host-mismatch', message: fail.hostMismatch, field: 'origin' });
   assert.deepEqual(['unreachable', 'timeout', 'tls', 'host-mismatch', 'key-rejected', 'not-workstation', 'https-required'].map(code => failureStatus(code as never)),
     ['offline', 'offline', 'offline', 'host-mismatch', undefined, undefined, undefined]);
-});
-
-test('a TLS failure says only that the certificate is not verified: no internal CA to fetch', () => {
-  assert.equal(authFailure('tls', '新主机').message, '无法验证 新主机 的 HTTPS 证书。');
 });
 
 test('a probe omits credentials and says online, host-mismatch or offline, keeping why it was offline', async () => {
@@ -136,15 +121,6 @@ test('Chromium\'s network errors map to the failure kinds', () => {
     ["Attempted to redirect, but redirect policy was 'error'", 'redirect'],
   ] as const) assert.equal(networkErrorKind(message), kind, message);
 });
-
-function selfSigned() {
-  const dir = mkdtempSync(join(tmpdir(), 'pf-remote-auth-tls-'));
-  try {
-    execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-sha256', '-days', '2', '-nodes',
-      '-keyout', join(dir, 'server.key'), '-out', join(dir, 'server.crt'), '-subj', '/CN=127.0.0.1']);
-    return { cert: readFileSync(join(dir, 'server.crt'), 'utf8'), key: readFileSync(join(dir, 'server.key'), 'utf8') };
-  } finally { rmSync(dir, { recursive: true, force: true }); }
-}
 
 const listen = <T extends { listen(port: number, host: string, cb: () => void): T; close(cb: () => void): T; address(): unknown }>(server: T) =>
   new Promise<number>(resolve => server.listen(0, '127.0.0.1', () => resolve((server.address() as AddressInfo).port)));

@@ -2,31 +2,21 @@
 // A dead owner's local host-op.json waits for resume or clean instead of blocking start forever: the view, the
 // action answers and the stale-record rename are the same decisions the launcher sees.
 import assert from 'node:assert/strict';
-import { mkdtempSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { stripTypeScriptTypes } from 'node:module';
+import { mkdtempSync, existsSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import ts from 'typescript';
 import { cleanupInterruptedOp, darwinHostPaths } from '../src/main/darwin-host.ts';
 import { parseHostOpState } from '@polyforge/host';
+import { mainFactory } from './main-source.ts';
 
-const file = new URL('../src/main/index.ts', import.meta.url);
-const source = ts.createSourceFile(file.pathname, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
-function named(name: string): ts.FunctionDeclaration {
-  for (const statement of source.statements) {
-    if (ts.isFunctionDeclaration(statement) && statement.name?.text === name) return statement;
-  }
-  throw new Error(`${name} not found in main/index.ts`);
-}
 const state = { v: 1, id: 'op-fixture', kind: 'install', cmd: [], client: 'app', phase: 'running', step: 'host-files',
   touched: false, created: [], startedAt: '2026-12-16T00:00:00.000Z', attempt: 1, pid: 1, pidStart: '', bootId: '',
   from: '0.3.0-rc.4', to: '0.3.0-rc.5' };
 const paths = { hostOp: '/tmp/host-op.json', hostDir: '/tmp' };
 
 function interruptedFactory(alive: boolean, present = true) {
-  return new Function('existsSync', 'darwinPaths', 'parseHostOpState', 'readFileSync', 'isHostOpOwnerAlive', 'localKinds',
-    `${stripTypeScriptTypes(named('localHostInterrupted').getText(source))}\nreturn localHostInterrupted;`)(
+  return mainFactory('localHostInterrupted', 'existsSync', 'darwinPaths', 'parseHostOpState', 'readFileSync', 'isHostOpOwnerAlive', 'localKinds')(
     () => present, paths, () => ({ ...state }), () => '{}', () => alive, new Set(['install', 'upgrade', 'rollback', 'uninstall']));
 }
 
@@ -37,17 +27,15 @@ test('a dead owner record is the launcher interrupted view; alive or absent reco
   assert.equal(interruptedFactory(true)(), null);
   assert.equal(interruptedFactory(false, false)(), null);
   // A stuck record is an unfinished install (darwin-host-app.ts), never one to resume or clean.
-  const stuck = new Function('existsSync', 'darwinPaths', 'parseHostOpState', 'readFileSync', 'isHostOpOwnerAlive', 'localKinds',
-    `${stripTypeScriptTypes(named('localHostInterrupted').getText(source))}\nreturn localHostInterrupted;`)(
+  const stuck = mainFactory('localHostInterrupted', 'existsSync', 'darwinPaths', 'parseHostOpState', 'readFileSync', 'isHostOpOwnerAlive', 'localKinds')(
     () => true, paths, () => ({ ...state, phase: 'stuck' }), () => '{}', () => false, new Set(['install']));
   assert.equal(stuck(), null);
 });
 
 function actionFactory(opts: { present?: boolean; alive?: boolean; resume?: boolean; cleanError?: string } = {}) {
   const calls: string[] = [];
-  const action = new Function('darwinPaths', 'existsSync', 'readFileSync', 'parseHostOpState', 'isHostOpOwnerAlive', 'failText',
-    'WORKSTATION_COPY', 'cleanupInterruptedOp', 'announce', 'notFound',
-    `${stripTypeScriptTypes(named('localHostAction').getText(source))}\nreturn localHostAction;`)(
+  const action = mainFactory('localHostAction', 'darwinPaths', 'existsSync', 'readFileSync', 'parseHostOpState', 'isHostOpOwnerAlive', 'failText',
+    'WORKSTATION_COPY', 'cleanupInterruptedOp', 'announce', 'notFound')(
     paths, () => opts.present ?? true, () => '{}', () => ({ ...state }), () => opts.alive ?? false,
     { busy: '本机正在启动或更新，请稍候。' }, { localHost: { startInterrupted: '上次本机主机操作中断；请选择续跑或清理记录。',
       cannotResume: '这条中断记录不能续跑；请清理记录后重试。' }, manage: { failed: '操作失败，请重试。' } },

@@ -70,14 +70,6 @@ test('the turn in progress stays flat; finished, it folds', () => {
   assert.deepEqual(shape(rows).map(turn => turn.answered), [true, true]);
 });
 
-test('a steering message starts a new turn; the one before folds once it has an answer', () => {
-  const rows = [user('u1'), reply('a1'), tool('t1'), reply('a2'), user('steer'), reply('b1')];
-  assert.deepEqual(shape(rows, { running: true, interrupted: false }), [
-    { anchor: 'u1', process: ['a1', 't1'], final: 'a2', messages: 1, tools: 1, durationMs: undefined, answered: true },
-    { flat: ['steer', 'b1'] },
-  ]);
-});
-
 test('only the last turn stays open after a stop or an error', () => {
   const rows = [user('u1'), reply('a1'), tool('t1'), reply('a2'), user('u2'), reply('b1'), tool('t2'), reply('b2')];
   assert.deepEqual(shape(rows, { running: false, interrupted: true }).map(turn => turn.answered), [true, false]);

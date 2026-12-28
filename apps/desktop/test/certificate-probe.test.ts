@@ -1,22 +1,14 @@
 // carries: apps/desktop/src/main/certificate-probe.ts
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { X509Certificate } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer as createTlsServer } from 'node:tls';
 import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { probeServerCertificate } from '../src/main/certificate-probe.ts';
 import { parseHostCert } from '@polyforge/host';
+import { selfSigned } from './self-signed.ts';
 
-const dir = mkdtempSync(join(tmpdir(), 'pf-cert-probe-'));
-execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-sha256', '-days', '2', '-nodes',
-  '-keyout', join(dir, 'server.key'), '-out', join(dir, 'server.crt'), '-subj', '/CN=127.0.0.1']);
-const cert = readFileSync(join(dir, 'server.crt'), 'utf8');
-const key = readFileSync(join(dir, 'server.key'), 'utf8');
-process.on('exit', () => rmSync(dir, { recursive: true, force: true }));
+const { cert, key } = selfSigned();
 
 test('probeServerCertificate reads the leaf PEM, fingerprint and expiry month from a self-signed TLS server', async () => {
   const server = createTlsServer({ cert, key }, socket => socket.end());

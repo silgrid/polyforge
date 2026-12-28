@@ -47,3 +47,10 @@ test('a saved id whose origin still matches updates its own row', async () => {
     ['saveTarget', old.id, target],
   ]);
 });
+
+test('a refused repin leaves the saved row and its SSH target unchanged', async () => {
+  const f = binding([old]);
+  await assert.rejects(f.run({ savedId: old.id, origin: old.origin, replaceHost: async () =>
+    ({ ok: false, code: 'key-rejected', message: '主机密钥不对。' }) }), /主机密钥不对。/);
+  assert.deepEqual(f.events, []);
+});

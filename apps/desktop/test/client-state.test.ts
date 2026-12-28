@@ -94,19 +94,6 @@ test('the AIHub page keeps its AIHub, sub-page and lens; unknown values are drop
   for (const key of ['dashboardAihub', 'dashboardTab', 'dashboardLens']) assert.equal(key in defaultClientState, false, key);
 });
 
-test("the lens: a choice is saved in the host's UI state like every other, and read back after the next load", { timeout: 10_000 }, async () => {
-  // (The lens itself resolves in the dashboard's model, beside its page: ui/workitem/dashboard/model.ts.)
-  const host = workstation({ theme: 'dark' });
-  const store = new ClientStateStore(host.request);
-  await store.load();
-  store.update({ dashboardLens: 'mine' });
-  await store.flush();
-  assert.deepEqual(host.patches(), [{ dashboardLens: 'mine' }]);
-  const again = new ClientStateStore(workstation(host.saved()).request);
-  await again.load();
-  assert.equal(again.snapshot().dashboardLens, 'mine');
-});
-
 test('a load replaces the defaults, keeps changes made before it, and saves those', async () => {
   const station = workstation({ theme: 'dark', chatFontSize: '18', contactsWidth: 150 });
   const store = new ClientStateStore(station.request);

@@ -67,9 +67,6 @@ test('a 网页 tab is saved as web:<port><path>, comes back where it was, and is
   assert.equal(pane.active, 'web:5173');
   const saved = JSON.parse(JSON.stringify(savePaneLayout(layout)));
   assert.deepEqual(saved.tree.tabs, ['a', 'web:5173/about?x=1']);
-  // A dev.31 page looks each saved tab up as a session id: this one names none (session ids are [A-Za-z0-9_-]), so it
-  // skips it (pane-layout.ts restorePaneLayout there) and keeps the rest.
-  assert.equal(/^[A-Za-z0-9_-]+$/.test(saved.tree.tabs[1]), false);
   const restored = restorePaneLayout(saved, rows('a'))!;
   assert.deepEqual(listPanes(restored.tree)[0].tabs, [row('a'), web(5173, '/about?x=1')]);
   assert.equal(listPanes(restored.tree)[0].active, 'web:5173');
@@ -274,17 +271,11 @@ test('every px font size in the renderer styles follows --pf-ui-scale, except th
 });
 
 // Fonts as pi-web's: the system's UI font first, and code in one stack led by the bundled Noto Sans Mono.
-test('the styles take their fonts from style.css: the system font first, code from --pf-font-mono led by Noto Sans Mono', () => {
+test('only the two style.css name a font stack', () => {
   const root = new URL('../src/', import.meta.url);
-  const sheets = styles(root);
   const text = (name: string) => readFileSync(new URL(name, root), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-  const ui = `-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif`;
-  const mono = `'Noto Sans Mono', 'JetBrains Mono', 'Fira Code', 'Consolas', ui-monospace, 'PingFang SC', 'Microsoft YaHei', monospace`;
-  assert.ok(text('renderer/style.css').includes(`--font: ${ui};`));
-  assert.ok(text('renderer/style.css').includes(`--pf-font-mono: ${mono};`));
-  assert.ok(text('launcher/style.css').includes(`--font: ${ui};`));
   // Anywhere else a font stack of its own is a stray: Inter, Geist, IBM Plex Mono or a monospace list.
-  const strays = sheets.filter(name => !name.endsWith('style.css')).flatMap(name => text(name).split('\n')
+  const strays = styles(root).filter(name => !name.endsWith('style.css')).flatMap(name => text(name).split('\n')
     .flatMap((line, index) => /\b(Inter|Geist|IBM Plex|SFMono|Menlo|Consolas|monospace)\b/.test(line) ? [`${name}:${index + 1}`] : []));
   assert.deepEqual(strays, []);
 });

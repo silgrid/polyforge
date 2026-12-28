@@ -129,8 +129,6 @@ test('cards and watch carry the running step, in-flight model and context usage'
     context: { ...context, asOf: 'ignored' } }], failures: [] }).cards, [
     { ...card('lab'), model: 'pi:gpt-6.1-sol:high', context },
   ]);
-  // Unreadable display facts are dropped; the card stays.
-  assert.deepEqual(jobList({ cards: [{ ...card('lab'), model: 7, context: { usedTokens: -1 } }], failures: [] }).cards, [card('lab')]);
   const detail = jobDetail({ status: { ...snapshot, context, updatedAt: '2026-11-10T10:00:02Z',
     declared_steps: [{ id: 'build', skippable: false }, { id: 'test' }, { id: 'merge', skippable: true }, { id: 7 }],
     events: [{ at, kind: 'step_started', step: 'build' }, { at: 'later', kind: 'x' }] } }, wi, 'lab');

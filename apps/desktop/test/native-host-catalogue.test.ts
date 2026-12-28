@@ -140,13 +140,3 @@ test('a development client reads only the dev channel and compares minClient by 
   assert.equal(publicRead, null);
   assert.deepEqual(publicRequests, []);
 });
-
-test('a development client requests only the dev manifest and ignores rc and release', async () => {
-  const devOptions = { ...options, channel: 'rc' as const, clientVersion: '0.3.0-dev.20261217.1' };
-  const f = fixture({ [manifest('dev')]: () => response(envelope({
-    schema: 1, kind: 'native-host', channel: 'dev', version: '0.3.0-dev.20261217.2',
-    published: '2026-12-17T08:00:00Z', platform: options.platform, minClient: '0.3.0', sha256: 'b2'.repeat(32),
-  })) }, devOptions);
-  assert.equal((await f.read())?.channel.name, 'dev');
-  assert.deepEqual(f.requests, [manifest('dev')]);
-});

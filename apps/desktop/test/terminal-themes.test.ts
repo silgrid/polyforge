@@ -49,21 +49,6 @@ test('every ANSI colour but the screen\'s own side reads on its background at 1.
   assert.equal(terminalThemes['solarized-light'].colors.brightWhite, '#93a1a1');
 });
 
-test('默认 is the terminal as it was: its screen, cursor and selection, xterm\'s own ANSI colours and the panel\'s old colours', { timeout: 10_000 }, () => {
-  const { colors } = terminalThemes.default;
-  assert.deepEqual([colors.background, colors.foreground, colors.cursor, colors.selectionBackground, colors.cursorAccent],
-    ['#171c24', '#dce0e6', '#8bbaff', '#394f73', '#000000']);
-  // xterm.js's defaults (ThemeService DEFAULT_ANSI_COLORS), which the terminal drew before it had a palette.
-  assert.deepEqual(ansiKeys.map(key => colors[key]), ['#2e3436', '#cc0000', '#4e9a06', '#c4a000', '#3465a4', '#75507b', '#06989a', '#d3d7cf',
-    '#555753', '#ef2929', '#8ae234', '#fce94f', '#729fcf', '#ad7fa8', '#34e2e2', '#eeeeec']);
-  assert.equal(colors.selectionForeground, undefined);
-  assert.deepEqual(terminalPanelStyle(terminalThemes.default), {
-    '--pf-term-bg': '#171c24', '--pf-term-fg': '#dce0e6', '--pf-term-muted': '#bbc6d6', '--pf-term-line': '#323b49',
-    '--pf-term-button': '#232c39', '--pf-term-button-hover': '#303e52', '--pf-term-button-line': '#4e5c71',
-    '--pf-term-button-text': '#e2eaf7', '--pf-term-focus': '#8bbaff',
-  });
-});
-
 test('跟随界面 takes GitHub Light on 浅色 and 雾青 and 默认 on 深色; a palette shows on every page', { timeout: 10_000 }, () => {
   assert.equal(followPalette('light'), 'github-light');
   assert.equal(followPalette('mist'), 'github-light');

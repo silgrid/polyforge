@@ -194,14 +194,7 @@ test('a temporary availability refusal keeps its waiting flag through the transp
   await assert.rejects(call(replying({ ok: false, error: '等可用', outcome: 'refused', afterTurn: true, waitAvailability: true }), 'send', send),
     (error: Error) => error instanceof TurnRefused && error.message === '等可用' && error.waitAvailability);
   await assert.rejects(call(replying({ ok: false, error: '等这一轮', outcome: 'refused', afterTurn: true }), 'send', send),
-    (error: Error) => error instanceof TurnRefused && !error.waitAvailability);
-});
-
-test('a refusal until the turn ends crosses the page\'s transport as one', { timeout: 5_000 }, async () => {
-  const replying = (reply: object) => ({ call: async () => reply }) as unknown as Transport;
-  const send = { key: 'k', id: 's1', watch: 'w', text: '插话', images: [] };
-  await assert.rejects(call(replying({ ok: false, error: '等这一轮', outcome: 'refused', afterTurn: true }), 'send', send),
-    (error: Error) => error instanceof TurnRefused && error.message === '等这一轮');
+    (error: Error) => error instanceof TurnRefused && error.message === '等这一轮' && !error.waitAvailability);
   await assert.rejects(call(replying({ ok: false, error: '拒绝', outcome: 'refused' }), 'send', send),
     (error: Error) => error instanceof WriteRefused && !(error instanceof TurnRefused));
 });

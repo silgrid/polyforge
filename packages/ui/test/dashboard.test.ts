@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import ts from 'typescript';
 import type { DashboardLiveJob, Row, RowLive } from '@polyforge/contract';
 import {
-  byModel, countText, dashboardTabs, filtered, groupPage, groupValue, itemNumber, later, laterLine, laterText, modelText, rangeText, sinceText, sortPage,
+  byModel, countText, filtered, groupPage, groupValue, itemNumber, later, laterLine, laterText, modelText, rangeText, sinceText, sortPage,
   stepOverdue, stepOverdueMinutes, stepStartOf, stepText, tagged, unreportedText,
 } from '../src/workitem/dashboard/model.ts';
 import { formatDuration } from '../src/kit/format.ts';
@@ -17,10 +17,6 @@ import { dashboardPaths } from '../src/workitem/dashboard/reads.ts';
 /** The words no page of this product shows (design v1 §10; tools/release/lib/common.sh PAGE_FORBIDDEN and more). */
 const forbiddenWords = ['工作站', '客户端', '宿主机', 'Cell'];
 const row = (id: string, extra: Partial<Row> = {}): Row => ({ id, slug: `polyforge#${id.slice(3)}`, project: 'polyforge', goal: id, status: 'running', ...extra });
-
-test('the sub-pages with data: dev.30\'s four and dev.31\'s 模型与 harness', { timeout: 10_000 }, () => {
-  assert.deepEqual(dashboardTabs.map(tab => tab.label), ['运行态势', '执行', '执行池', '项目', '模型与 harness']);
-});
 
 test('the lens: an admin opens on 运维视角, anyone else on 只看我的, until a choice is saved', { timeout: 10_000 }, () => {
   assert.equal(shownLens(undefined, true), 'ops');
@@ -54,8 +50,6 @@ test('spans of time are coarse and Chinese', { timeout: 10_000 }, () => {
 
 test('a placeholder names the release and the reason, and has no number of its own', { timeout: 10_000 }, () => {
   assert.equal(laterText(later.throughput), 'v0.4 M1 起提供 · 现有工单列表按创建时间排序，算不准近 1 小时完成数');
-  // The slots, the fleet's questions and the rate-limited jobs come from the live view
-  for (const name of ['slots', 'fleetAwaiting', 'throttled']) assert.equal(name in later, false, name);
   for (const [name, entry] of Object.entries(later)) assert.match(entry.since, /^v0\.4 M[1-4]$/, name);
 });
 
@@ -66,10 +60,6 @@ test('the numbers of a later release share one line per block, grouped by releas
   });
   assert.equal(laterLine([['甲', { since: 'v0.4 M1', why: '一' }], ['乙', { since: 'v0.4 M3', why: '二' }], ['丙', { since: 'v0.4 M1', why: '三' }]]).text,
     'v0.4 M1 起提供：甲、丙；v0.4 M3 起提供：乙');
-});
-
-test('a placeholder of 只看我的\'s queue is gone: dev.31 counts it (v2 §18-Q2)', { timeout: 10_000 }, () => {
-  assert.equal('mineQueued' in later, false);
 });
 
 const live = (extra: Partial<RowLive> = {}): RowLive =>

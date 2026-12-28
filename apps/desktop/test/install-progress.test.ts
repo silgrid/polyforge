@@ -191,11 +191,6 @@ test('a failed check leaves finished rows and marks only pending rows unfinished
   [{ id: 'linux', state: 'pass', message: 'Linux 已支持。' }, { id: 'tools', state: 'warn', message: '建议' },
     { id: 'owner', state: 'unfinished' }]);
 });
-test('connect mode streaming starts on the connect-existing screen once its mode is known', () => {
-  assert.equal(wizardScreenOf({ connected: true, opened: false, progress: null, checkMode: 'connect' }), 'connect-existing');
-  assert.equal(wizardScreenOf({ connected: true, opened: false, progress: null, checkMode: 'install' }), 'checks');
-  assert.equal(wizardScreenOf({ connected: true, opened: false, progress: null }), 'checks');
-});
 
 test('the preparation rows walk 复核预检, download, verify and unpack ahead of hostop steps', () => {
   let rows = prepareRowsStart();

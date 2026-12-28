@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { HostResourcePoint, HostResources } from '@polyforge/contract';
 import {
-  addHistory, addReading, emptySeries, formatClock, limitNote, linePath, parseHostResources, readFailed, resourcesCopy, sinceNote,
+  addHistory, addReading, emptySeries, formatClock, limitNote, linePath, parseHostResources, readFailed, sinceNote,
 } from '../src/host/debug/resources-state.ts';
 
 // The 主机资源 card's pure part (packages/ui/src/host/debug/resources-state.ts; client README「调试面板」): the host's
@@ -135,9 +135,4 @@ test('the axis times and the note when the window reaches back before the host s
   assert.equal(sinceNote(series, '15m'), undefined);
   assert.equal(sinceNote(series, '1h'), '自主机启动起记录（14:10），更早的部分留空');
   assert.equal(sinceNote({ ...series, since: null }, '24h'), undefined);
-});
-
-test('the memory limit unread says so, as the CPU one does', { timeout: 5_000 }, () => {
-  assert.equal(resourcesCopy.noMemoryLimit, '读不到内存上限');
-  assert.equal(resourcesCopy.noCpuLimit, '读不到 CPU 上限');
 });

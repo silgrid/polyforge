@@ -1,14 +1,12 @@
 // carries: apps/desktop/src/main/local-auth.ts, apps/desktop/src/main/index.ts
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { stripTypeScriptTypes } from 'node:module';
 import { test } from 'node:test';
-import ts from 'typescript';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { signInLocalHost } from '../src/main/local-auth.ts';
 import type { LocalCookieSession } from '../src/main/local-auth.ts';
 import { LOCAL_ORIGIN } from '../src/shared/local-workstation-bridge.ts';
+import { mainFactory } from './main-source.ts';
 
 test('the local host signs in with the current host key each time and rewrites the cookie', async () => {
   const seen: string[] = [];
@@ -52,17 +50,8 @@ test('the local host signs in with the current host key each time and rewrites t
     { ok: false, code: 'unreachable', message: WORKSTATION_COPY.localHost.notStarted });
 });
 
-const file = new URL('../src/main/index.ts', import.meta.url);
-const source = ts.createSourceFile(file.pathname, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
-function named(name: string): ts.FunctionDeclaration {
-  for (const statement of source.statements) {
-    if (ts.isFunctionDeclaration(statement) && statement.name?.text === name) return statement;
-  }
-  throw new Error(`${name} not found in main/index.ts`);
-}
-const factory = new Function('remotes', 'notFound', 'darwinLocal', 'signInLocalHost', 'WORKSTATION_COPY', 'allHosts',
-  'LOCAL_ID', 'authFailure', 'signInRemote', 'noteResult',
-  `${stripTypeScriptTypes(named('signInAgain').getText(source))}\nreturn signInAgain;`);
+const factory = mainFactory('signInAgain', 'remotes', 'notFound', 'darwinLocal', 'signInLocalHost', 'WORKSTATION_COPY', 'allHosts',
+  'LOCAL_ID', 'authFailure', 'signInRemote', 'noteResult');
 
 function mainFixture(running = true) {
   const calls: string[] = [];
@@ -114,8 +103,8 @@ test('opening a local host that did not start answers with the station log\'s en
   ] as const) {
     const dropped: unknown[] = [];
     const host = { contents: { session: {} } };
-    const open = new Function('darwinLocal', 'switching', 'quitting', 'hosts', 'LOCAL_ID', 'LOCAL_ORIGIN', 'createHostView', 'signInLocalHost',
-      'dropHost', 'stationLogExcerpt', 'darwinPaths', `${stripTypeScriptTypes(named('openNativeLocal').getText(source))}\nreturn openNativeLocal;`)(
+    const open = mainFactory('openNativeLocal', 'darwinLocal', 'switching', 'quitting', 'hosts', 'LOCAL_ID', 'LOCAL_ORIGIN', 'createHostView', 'signInLocalHost',
+      'dropHost', 'stationLogExcerpt', 'darwinPaths')(
       { running: true }, false, false, new Map(), 'local', LOCAL_ORIGIN, () => host, async () => signedIn, (view: unknown) => { dropped.push(view); }, () => log, {});
     assert.deepEqual(await open(), expected);
     assert.deepEqual(dropped, [host]);
