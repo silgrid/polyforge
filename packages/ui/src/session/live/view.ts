@@ -1,0 +1,24 @@
+import type { Dispatch, SetStateAction } from 'react';
+import type { History, Message, Transport } from '@polyforge/contract';
+import type { ToolAction } from '../tool-runs.ts';
+
+type Setter<T> = Dispatch<SetStateAction<T>>;
+
+/** The pane's state that the connection sets. */
+export type PaneView = {
+  setHistory: Setter<History>;
+  setLive: Setter<Message[]>;
+  setReadFailure: Setter<string | undefined>;
+  setLoading: Setter<boolean>;
+  setPaging: Setter<boolean>;
+  setError: Setter<string>;
+  dispatchTools: Dispatch<ToolAction>;
+};
+
+/** One connection of a pane to its session. `closed`: another one took its place, or the pane went. */
+export type Scope = {
+  readonly transport: Transport;
+  readonly address: { key: string; id: string };
+  readonly view: PaneView;
+  readonly closed: boolean;
+};

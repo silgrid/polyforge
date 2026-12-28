@@ -67,7 +67,7 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
           <MessageLocks.Provider value={messageLocks}>
           <FileLinkProvider value={fileLinks.open}>
           <HistoryImageSession.Provider value={id}>
-          <SessionTools runs={tools} history={history} live={live} arrivals={arrivals.current} renderMessage={renderMessage} renderHead={renderHead}
+          <SessionTools runs={tools} history={history} live={live} arrivals={arrivals.current.of} renderMessage={renderMessage} renderHead={renderHead}
             replying={replying} speaking={speaking}
             streamed={streamedRow}
             // A prompt the harness has not echoed yet stands after the transcript: the at-work line goes under it.

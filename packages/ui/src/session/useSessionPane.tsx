@@ -18,9 +18,7 @@ import type { Blocks, MessageActions } from './SessionMessage.tsx';
 import { TicketInputRow, TicketWordsContext, useTicketMembers } from './TicketInput.tsx';
 import type { Turn } from './TurnRail.tsx';
 import { TurnActivity } from './TurnActivity.tsx';
-import { reuseHistory } from './history-reuse.ts';
-import { HeardRows, historyBefore, joinEarlier, keepLoadedHistory, keepWake, recentHistory } from './session-history.ts';
-import type { HeardRow } from './session-history.ts';
+import { recentHistory } from './session-history.ts';
 import { cachedHistory, keepHistory } from './history-cache.ts';
 import { useSessionPermissions } from './SessionPermissions.tsx';
 import { emptyToolRuns, reduceToolRuns } from './tool-runs.ts';
@@ -45,6 +43,8 @@ import type { QueuedMessage } from './send-queue.ts';
 import { deliveryFor, draftOf, fromQueued, nextToSend, pendingStatus, restoreDraft, takeBack } from './pending-send.ts';
 import type { PendingDraft, PendingSend } from './pending-send.ts';
 import { call } from '../kit/transport.ts';
+import { createHistory, emptyHistory } from './live/history.ts';
+import type { Arrivals } from './live/history.ts';
 import { toast } from '../kit/ui/index.ts';
 import { FeedbackContext } from '../kit/feedback/context.ts';
 import { reportPrompt, reportSaysNone } from './session-report.ts';
@@ -57,32 +57,16 @@ import type { PanelProps } from './session-panel-props.ts';
 
 const idle: Lease = { running: false, awaiting: false };
 const watched = (lease: Lease) => lease.running || lease.awaiting || Boolean(lease.background);
-const empty: History = { messages: [], tools: [], entryIds: [], hasMore: false };
 /** A lost session's next try, the last one again and again until it is back. */
 const retryDelays = [300, 900, 1_800, 4_000, 8_000, 10_000];
 /** A watch that lasted this long was back for good: the next loss starts from the first delay. */
 const stableStreamMs = 15_000;
-// The first read of a session shown from nothing holds fewer rows, so it shows sooner; the earlier ones follow as the
-// thread scrolls up, and later reads hold the host's default.
-const firstPage = 20;
 const noCatalog: readonly never[] = [];
 const noTasks: readonly BackgroundTask[] = [];
 /** Away this long (a phone asleep, the app in the background), a watch that looks connected is watched again on return. */
 const wakeAfterMs = 20_000;
 const messageKey = (message: Message, index: number) => message.entryId !== undefined ? `entry-${message.entryId}` : `index-${index}`;
 const emptyQueue = { steeringCount: 0, followUpCount: 0, steering: [] as string[], followUp: [] as string[] };
-
-/**
- * The read is the truth for what came before it started (`arrived` at or before `seen`): a message it leaves out lies
- * before its tail, and kept it would show after the whole history. Of those that came since, it drops the ones it
- * holds, by the row the host recorded each under (host.ts stamp).
- */
-function remainingMessages(history: Pick<History, 'entryIds'>, live: Message[], arrived: WeakMap<Message, number>, seen: number) {
-  const held = new Set(history.entryIds);
-  const left = live.filter(message => (arrived.get(message) ?? Number.MAX_SAFE_INTEGER) > seen
-    && (message.entryId === undefined || !held.has(message.entryId)));
-  return left.length === live.length ? live : left;
-}
 
 /**
  * The request IDs whose echo this page saw: a lost answer for one of them does not queue it again. Page-wide, as the send
@@ -107,13 +91,11 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     const kept = cachedHistory(`${key}:${id}`);
     return kept && recentHistory(kept, readingPositions.get(`${key}:${id}`)?.anchor?.key.slice('entry-'.length));
   });
-  const [history, setHistory] = useState<History>(cached ?? empty);
+  const [history, setHistory] = useState<History>(cached ?? emptyHistory);
   // '' when the connection is down.
   const [readFailure, setReadFailure] = useState<string>();
   const [live, setLive] = useState<Message[]>([]);
-  // The turn in progress shows live messages and calls interleaved as they happened.
-  const arrival = useRef(0);
-  const arrivals = useRef(new WeakMap<Message, number>());
+  const arrivals = useRef<Arrivals>({ last: 0, of: new WeakMap() });
   const [reply] = useState(() => new StreamedReply());
   const [activity] = useState(() => new TurnActivity());
   const [streaming, setStreaming] = useState(false);
@@ -261,16 +243,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   };
 
   useEffect(() => {
-    let closed = false;
     let current = idle;
     let serial = 0;
-    let historyRead = 0;
-    let historyView = cached ?? empty;
-    // A remembered history may hold earlier pages, which a read of the latest rows keeps.
-    let paged = Boolean(cached);
-    let historyShown = Boolean(cached);
-    const heardRows = new HeardRows();
-    let pagePending: Promise<void> | undefined;
     let lastSync = 0;
     let recordEnded = false;
     let streamFailed = false;
@@ -297,27 +271,23 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     let lastNotice = '';
     // A status read or a watch reported whether the session runs: until then a message queued for a turn's end waits.
     let leased = false;
-    // It goes again once the connection is back.
-    let historyStale = false;
     let refusal = '';
-    // The status read beside the first history read shows the composer's model and permission at once, but leaves the
-    // watch and the queue to the read's end: a queued message goes only once a history says whether it went.
-    let opening = true;
-    // What streamed before an outage is out of date, but stays on screen until something replaces it in the same
-    // render: the reply's live snapshot, or a history read once the turn has ended. Clearing it first would leave the
-    // thread without the reply until the read came back.
-    let staleStream = false;
-    // The history read's number when a new watch connected; undefined once a snapshot came. The host replays the reply
-    // being written in the same answer as `connected`, so a later read that finds no `snapshot` came means none is
-    // being written: the stale one goes with that read.
-    let replayRead: number | undefined;
     const outbox = sendQueue();
     const address = { key, id };
-    const showError = (failure: unknown) => { if (!closed && !connectionLost(failure)) setError(errorText(failure)); };
+    const scope = { transport, address, view: { setHistory, setLive, setReadFailure, setLoading, setPaging, setError, dispatchTools }, closed: false };
+    const showError = (failure: unknown) => { if (!scope.closed && !connectionLost(failure)) setError(errorText(failure)); };
     const setBlocks = (next: Blocks | ((blocks: Blocks) => Blocks), stamp?: ReplyStamp, thoughts?: Blocks) => {
       setStreaming(reply.update(next, stamp, thoughts));
       setSpeaking(reply.text !== '');
     };
+    const rows = createHistory(scope, { cached, arrivals, toolRuns, keepPlace: () => scroll.keepPlace(),
+      running: () => current.running,
+      clearReply: () => setBlocks({}),
+      onRead(value) {
+        heard(value);
+        void flush();
+      },
+      onFailure: outageOrError });
 
     /** The host showed the message: it leaves the end of the conversation, and the send queue if it waited there. */
     function shown(requestId: string) {
@@ -388,61 +358,13 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       }
     }
 
-    async function readHistory(recovering = false) {
-      const revision = ++historyRead;
-      const seen = arrival.current;
-      const heardRead = heardRows.read();
-      try {
-        const value = await call(transport, 'history', historyShown ? address : { ...address, tail: firstPage });
-        if (closed || historyRead !== revision) return false;
-        opening = false;
-        historyStale = false;
-        historyShown = true;
-        setReadFailure(undefined);
-        const runs = new Map([...toolRuns.current.previous, ...toolRuns.current.current.values()].map(run => [run.key, run]));
-        const woken = keepWake(historyView, heardRows.following.flatMap((row): HeardRow[] => {
-          if (typeof row !== 'string') return [{ message: row }];
-          const run = runs.get(row);
-          return run ? [{ tool: { ...run, status: run.status === 'running' ? 'unknown' as const : run.status } }] : [];
-        }), value, paged);
-        const loaded = woken === value && paged ? keepLoadedHistory(historyView, value) : woken;
-        if (loaded === value) paged = false;
-        heardRead(loaded);
-        // They do not render again (history-reuse.ts).
-        historyView = reuseHistory(historyView, loaded);
-        setHistory(historyView);
-        if (staleStream && (!current.running || (replayRead !== undefined && revision > replayRead))) {
-          staleStream = false;
-          replayRead = undefined;
-          setBlocks({});
-        }
-        // A refreshed page would not show the live calls of earlier turns the read does not hold.
-        dispatchTools({ type: 'history', keys: new Set(historyView.tools.map(tool => tool.key)), before: seen });
-        // The history may hold messages that never came over the stream.
-        setLive(messages => remainingMessages(historyView, messages, arrivals.current, seen));
-        heard(value);
-        void flush();
-        return true;
-      } catch (failure) {
-        if (historyRead !== revision) return false;
-        opening = false;
-        if (!recovering && connectionLost(failure)) historyStale = true;
-        // With nothing shown the failure takes the thread's place, with its retry.
-        if (!historyShown) {
-          if (!closed) setReadFailure(connectionLost(failure) ? '' : errorText(failure));
-          if (recovering) outageOrError(failure, recovering);
-        } else outageOrError(failure, recovering);
-        return false;
-      } finally { if (!closed && historyRead === revision) setLoading(false); }
-    }
-
     /**
      * A read made to recover a lost connection fails with the outage: its cause goes to the session link (streamError,
      * the connection bar's), not to the session's own notices.
      */
     function outageOrError(failure: unknown, recovering: boolean) {
       if (!recovering) showError(failure);
-      else if (streamFailed && !closed) setStreamError(errorText(failure));
+      else if (streamFailed && !scope.closed) setStreamError(errorText(failure));
     }
 
     function report(value: Lease) {
@@ -465,7 +387,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       // The view keeps what it shows until the host says it keeps none of what was missed.
       if (watcher && watcher.token === connectedToken) resumeToken = watcher.token;
       connectedToken = undefined;
-      replayRead = undefined;
+      rows.lost();
       if (watcher) {
         watcher.reject(new Error(text));
         void call(transport, 'unwatch', { key, watch: watcher.token }).catch(() => undefined);
@@ -523,7 +445,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
      */
     async function rewatch() {
       const old = watcher;
-      if (!old || closed) return true;
+      if (!old || scope.closed) return true;
       const token = old.token === connectedToken ? old.token : undefined;
       watcher = undefined;
       connectedToken = undefined;
@@ -534,7 +456,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       if (token) {
         resumeToken = token;
         await closing;
-        if (closed || watcher) return true;
+        if (scope.closed || watcher) return true;
       }
       try {
         await watch(token, Boolean(token));
@@ -558,7 +480,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
      */
     function wake(fresh: boolean) {
       const long = backFromAway();
-      if (closed || document.visibilityState !== 'visible') return;
+      if (scope.closed || document.visibilityState !== 'visible') return;
       if (streamFailed) return onVisibility();
       if (fresh || long) void rewatch();
       if (syncDue()) void sync();
@@ -567,15 +489,15 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     /** Now, not after the rest of the backoff. */
     function onVisibility() {
       if (document.visibilityState !== 'visible') away();
-      else if (!closed && !streamFailed && backFromAway()) void rewatch();
-      if (!closed && document.visibilityState === 'visible' && !streamFailed && syncDue()) void sync();
-      if (closed || document.visibilityState !== 'visible' || !streamFailed) return scheduleRecovery();
+      else if (!scope.closed && !streamFailed && backFromAway()) void rewatch();
+      if (!scope.closed && document.visibilityState === 'visible' && !streamFailed && syncDue()) void sync();
+      if (scope.closed || document.visibilityState !== 'visible' || !streamFailed) return scheduleRecovery();
       retryAttempt = 0;
       void recover();
     }
 
     function scheduleRecovery() {
-      if (closed || retryInFlight || retryTimer !== undefined) return;
+      if (scope.closed || retryInFlight || retryTimer !== undefined) return;
       if (!streamFailed || document.visibilityState !== 'visible') {
         setRetrying(false);
         return;
@@ -589,7 +511,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     }
 
     async function recover() {
-      if (closed || retryInFlight) return;
+      if (scope.closed || retryInFlight) return;
       clearTimeout(retryTimer);
       retryTimer = undefined;
       retryInFlight = true;
@@ -600,7 +522,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
         let fresh = false;
         if (resumeToken) {
           try { fresh = !await watch(resumeToken, true); } catch { return false; }
-          if (closed) return false;
+          if (scope.closed) return false;
           if (!fresh) {
             setError('');
             void sync(false);
@@ -608,11 +530,11 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
           }
         }
         // A new watch has already replaced what was streaming (its `connected`), and may have streamed since.
-        if (!fresh) staleStream = true;
+        if (!fresh) rows.outdated();
         // The lease first: the history read then knows whether the turn ended and the stale reply can go with it.
         const lease = await sync(false, true);
-        const loaded = Boolean(lease) && await readHistory(true);
-        if (closed) return false;
+        const loaded = Boolean(lease) && await rows.read(true);
+        if (scope.closed) return false;
         if (!lease || !loaded) return false;
         setError('');
         // With something to follow, or to send, the session is back once its watch connects, not before.
@@ -639,23 +561,23 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       const { promise, resolve, reject } = Promise.withResolvers<boolean>();
       watcher = { token, promise, resolve, reject };
       void call(transport, 'watch', { ...address, watch: token, ...(resume && { resume: true as const }) }).catch(failure => {
-        if (!closed && watcher?.token === token) failed(errorText(failure));
+        if (!scope.closed && watcher?.token === token) failed(errorText(failure));
       });
       return promise;
     }
 
     async function sync(attach = true, recovering = false) {
-      if (closed || unavailable || (!recovering && streamFailed)) return;
+      if (scope.closed || unavailable || (!recovering && streamFailed)) return;
       lastSync = Date.now();
       const revision = ++serial;
       try {
         const value = await call(transport, 'status', address);
-        if (closed || serial !== revision) return;
+        if (scope.closed || serial !== revision) return;
         if (refusal) {
           const said = refusal;
           refusal = '';
           setError(now => now === said ? '' : now);
-          void readHistory();
+          void rows.read();
         }
         const finished = current.running && !value.running;
         report(value);
@@ -664,19 +586,19 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
         if (!value.running && !value.awaiting && pendingNow.current?.phase === 'sent' && settledFor === undefined && settledBeforeEcho()) {
           settledAborted = false;
           settledSeen = false;
-          void readHistory();
+          void rows.read();
         }
         if (record && (finished || watcher && !watched(value))) { recordEnded = true; detachWatch(); }
         if (finished && !recovering) {
           modelHeard();
-          staleStream = true;
-          void readHistory();
+          rows.outdated();
+          void rows.read();
         }
-        if (watched(value) && attach && !opening && !watcher && !streamFailed && !suspended) void watch().catch(() => undefined);
+        if (watched(value) && attach && !rows.opening && !watcher && !streamFailed && !suspended) void watch().catch(() => undefined);
         if (!recovering && (!retryWaiting.current || Date.now() >= retryAt.current)) void flush();
         return value;
       } catch (failure) {
-        if (closed || serial !== revision) return;
+        if (scope.closed || serial !== revision) return;
         if (failure instanceof HostRefused) refused(errorText(failure));
         else if (attach && !streamFailed) failed(errorText(failure));
         else outageOrError(failure, recovering);
@@ -695,7 +617,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     }
 
     function receive({ watch: token, event }: EventPacket) {
-      if (closed || token !== watcher?.token) return;
+      if (scope.closed || token !== watcher?.token) return;
       switch (event.type) {
         case 'connected': {
           const summary = summaryAsked.current;
@@ -705,11 +627,10 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
           // It asked to catch up and the host keeps none of what it missed: what the view showed running may have ended.
           const gap = resumeToken !== undefined && !event.resumed;
           resumeToken = undefined;
-          if (!event.resumed) heardRows.lose();
           streamFailed = false;
           setStreamError('');
           if (!event.resumed) activity.clear();
-          replayRead = event.resumed ? undefined : historyRead;
+          rows.connected(Boolean(event.resumed));
           if (event.resumed) {
             setReady(true);
             watcher.resolve(true);
@@ -718,12 +639,12 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
           }
           if (gap) {
             dispatchTools({ type: 'stream-gap' });
-            staleStream = true;
+            rows.outdated();
             // The turn ended while the view was away: the read that holds the whole reply replaces the stale one.
             if (!event.running) {
               ++serial;
               report({ ...current, running: false });
-              void readHistory();
+              void rows.read();
             }
           }
           if (event.running) {
@@ -732,7 +653,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
             report({ ...current, running: true });
             // Its start and the rows recorded since the last read (a wake-up's notice row, finished replies) reached no
             // live event of this watch.
-            void readHistory();
+            void rows.read();
           } else if (retryInFlight) void sync(false, true);
           setReady(true);
           setDialogs([]);
@@ -771,13 +692,12 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
           report({ running: true, awaiting: false });
           void sync(false);
           // A turn that background work woke starts with its notice row (store.ts), which no live event carries.
-          void readHistory();
+          void rows.read();
           break;
         case 'retry': activity.retrying(event); break;
         case 'retry-end': activity.retrying(undefined); break;
         case 'snapshot':
-          staleStream = false;
-          replayRead = undefined;
+          rows.written(true);
           // Pi starts its reply as the request goes out, before the model wrote anything: only words end the wait.
           if (Object.values(event.blocks).some(Boolean) || Object.values(event.thinking ?? {}).some(Boolean)) modelHeard();
           setBlocks(event.blocks, event.reply, event.thinking);
@@ -799,15 +719,10 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
         case 'message':
           if (event.message.role === 'assistant') {
             modelHeard();
-            staleStream = false;
+            rows.written();
             setBlocks({});
           }
-          // A read that ran ahead of the stream holds it already.
-          if (event.message.entryId === undefined || !historyView.entryIds.includes(event.message.entryId)) {
-            arrivals.current.set(event.message, ++arrival.current);
-            if (event.message.entryId !== undefined) heardRows.add({ ...event.message, entryId: event.message.entryId });
-            setLive(messages => [...messages, event.message]);
-          }
+          rows.add(event.message);
           if (event.message.role === 'user') heard(undefined, event.message);
           const summaryNow = summaryAsked.current;
           if (summaryNow?.started && event.message.role === 'assistant' && event.message.text.trim()) summaryNow.answer = event.message.text;
@@ -815,12 +730,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
         case 'tool': {
           // A background sub-agent's progress is no word of the turn's own model.
           if (event.phase !== 'agent') modelHeard();
-          const seq = ++arrival.current;
-          if (event.phase === 'start') {
-            activity.endCall(event.toolCallId);
-            if (event.toolKey !== undefined) heardRows.add(event.toolKey);
-          }
-          dispatchTools(event.phase === 'start' ? { ...event, seenAt: Date.now(), seq } : { ...event, seq });
+          if (event.phase === 'start') activity.endCall(event.toolCallId);
+          rows.tool(event);
           if (event.phase === 'end') {
             notify.current.onToolEnd?.({ toolCallId: event.toolCallId, toolName: event.toolName, isError: Boolean(event.isError),
               ...(event.output !== undefined ? { output: event.output } : {}) });
@@ -850,7 +761,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
           if (event.aborted) stopped();
           setBlocks({});
           void sync(false);
-          void readHistory();
+          void rows.read();
           notify.current.onSettled?.();
           break;
         case 'notice':
@@ -864,7 +775,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
             detachWatch();
             streamFailed = false;
             setStreamError('');
-            void readHistory();
+            void rows.read();
             break;
           }
           activity.clear();
@@ -892,12 +803,12 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
      * conversation while it goes; a steer or follow-up stays in the queue until its echo.
      */
     async function flush() {
-      if (closed || flushing || streamFailed || retryInFlight || unavailable) return;
+      if (scope.closed || flushing || streamFailed || retryInFlight || unavailable) return;
       const entry = nextToSend(outbox.list(id));
       const direct = entry !== undefined && outbox.direct(entry.requestId);
       // A direct one never went before and takes the session for idle: it waits for no read. The rest run again once the
       // connection is back (subscribeConnection below).
-      if (!direct && (opening || !leased || connectionSnapshot().sources.includes('request'))) return;
+      if (!direct && (rows.opening || !leased || connectionSnapshot().sources.includes('request'))) return;
       if (retryWaiting.current && Date.now() < retryAt.current) return;
       retryWaiting.current = false;
       if (!entry) return;
@@ -942,7 +853,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
         // The session moved on since it was read: it goes as the session takes it now.
         else if (failure instanceof StateChanged) requeue({ went: undefined });
         // An unknown outcome is the user's to check, also once the view or its stream went.
-        else if ((streamFailed || closed) && !(failure instanceof CommandOutcomeUnknown)) requeue({});
+        else if ((streamFailed || scope.closed) && !(failure instanceof CommandOutcomeUnknown)) requeue({});
         else {
           next = false;
           const unknown = failure instanceof CommandOutcomeUnknown;
@@ -960,7 +871,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       waitForModel();
       if (echoed.has(requestId)) return;
       mark(requestId, { phase: 'sent' });
-      if (settledFor === requestId) void readHistory();
+      if (settledFor === requestId) void rows.read();
     }
 
     function waitForModel() {
@@ -980,32 +891,19 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       if (!delivery) heardModel.current = false;
       // failed() has taken the session's link down: the message waits for the connection.
       try { await watch(); } catch (failure) { throw new HostUnavailable(errorText(failure), { cause: failure }); }
-      if (closed || !watcher) throw new Error('会话已切换或断开。');
+      if (scope.closed || !watcher) throw new Error('会话已切换或断开。');
       // A resend of an unknown outcome is not checked: if it ran, the session moved on.
       if (!request.retry && (current.awaiting || current.running !== Boolean(delivery))) throw new StateChanged('会话状态已变化，请核对后重试。');
-      // 「从此处编辑」 shows the session as it continues; a refused send puts the replaced messages back.
-      const before = historyView;
-      if (editOf !== undefined) {
-        ++historyRead;
-        historyView = historyBefore(historyView, editOf);
-        heardRows.lose();
-        setHistory(historyView);
-        setLive([]);
-      }
+      const putBack = editOf === undefined ? undefined : rows.editFrom(editOf);
       const summary = summaryAsked.current;
       if (summary && request.id === summary.requestId) summary.armed = true;
       try {
         await call(transport, 'send', { ...address, watch: watcher.token, text, images, delivery, editOf,
           requestId: request.id, ...(request.retry && { retry: true as const }) });
       } catch (failure) {
-        if (editOf !== undefined && !closed && !(failure instanceof CommandOutcomeUnknown)) {
-          historyView = before;
-          setHistory(before);
-          // Messages of the last turn not yet in that view come back with the workstation's history.
-          void readHistory();
-        }
+        if (!scope.closed && !(failure instanceof CommandOutcomeUnknown)) putBack?.();
         throw failure;
-      } finally { if (!closed) void sync(false); }
+      } finally { if (!scope.closed) void sync(false); }
     }
 
     const unsubscribe = transport.onEvent(receive);
@@ -1020,14 +918,14 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     window.addEventListener('online', onOnline);
     const unsubscribeQueue = subscribeConnection(() => {
       if (connectionSnapshot().down) return;
-      if (historyStale && !streamFailed && !retryInFlight) void readHistory();
+      if (rows.stale && !streamFailed && !retryInFlight) void rows.read();
       void flush();
     });
     const unsubscribeLogin = onLoginRenewed(() => { if (refusal) void sync(); });
     const opened = sync();
-    void readHistory().then(async () => {
+    void rows.read().then(async () => {
       const value = await opened;
-      if (closed || opening) return;
+      if (scope.closed || rows.opening) return;
       if (value && watched(value) && !watcher && !streamFailed && !suspended) void watch().catch(() => undefined);
       void flush();
     });
@@ -1040,18 +938,18 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       freed() {
         if (watcher) void flush();
         // The session's other view may have sent it: its turn runs, and this one reads that now, not at its next poll.
-        else if (!opening) void sync();
+        else if (!rows.opening) void sync();
       },
       async stop() {
         try { return await call(transport, 'stop', address); }
-        finally { if (!closed) void sync(false); }
+        finally { if (!scope.closed) void sync(false); }
       },
       async resume() {
-        if (closed) return;
+        if (scope.closed) return;
         await watch();
-        if (closed || !watcher) throw new Error('会话已切换或断开。');
+        if (scope.closed || !watcher) throw new Error('会话已切换或断开。');
         try { await call(transport, 'resume', { ...address, watch: watcher.token }); }
-        finally { if (!closed) void sync(false); }
+        finally { if (!scope.closed) void sync(false); }
       },
       async refresh() {
         setError('');
@@ -1059,46 +957,17 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
         if (streamFailed) return (await recover()) === true;
         // The watch may look connected and be dead.
         const watched = await rewatch();
-        const loaded = await readHistory();
+        const loaded = await rows.read();
         return Boolean(await sync()) && loaded && watched;
       },
       idle: () => !current.running && !current.awaiting,
-      async older(from) {
-        // Back to a turn: after the page on its way, which may hold it.
-        while (from && pagePending) await pagePending;
-        if (from && historyView.entryIds.includes(from)) return { joined: true };
-        const before = historyView.before;
-        if (closed || pagePending || !historyView.hasMore || !before) return { joined: false };
-        const { promise, resolve } = Promise.withResolvers<void>();
-        pagePending = promise;
-        setPaging(true);
-        setError('');
-        try {
-          const page = await call(transport, 'history', { ...address, before, ...(from && { from }) });
-          if (closed) return { joined: false };
-          // They may have been read again meanwhile, and start earlier or later than when this page was asked for.
-          const joined = joinEarlier(page, historyView, before);
-          if (!joined) return { joined: false };
-          scroll.keepPlace();
-          paged = true;
-          historyView = joined;
-          setHistory(historyView);
-          return { joined: true, refused: false };
-        } catch (failure) {
-          showError(failure);
-          return { joined: false, refused: !connectionLost(failure) };
-        } finally {
-          pagePending = undefined;
-          resolve();
-          if (!closed) setPaging(false);
-        }
-      },
+      older: rows.older,
       async answer(request, answer) {
         await call(transport, 'answer', { ...address, watch: request.watch, requestId: request.dialog.id, answer });
       },
     };
     return () => {
-      closed = true;
+      scope.closed = true;
       clearInterval(timer);
       clearTimeout(retryTimer);
       document.removeEventListener('visibilitychange', onVisibility);
@@ -1420,7 +1289,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     setLoading(true);
     void refresh();
   }
-  useEffect(() => { if (history !== empty) keepHistory(`${key}:${id}`, history); }, [history, key, id]);
+  useEffect(() => { if (history !== emptyHistory) keepHistory(`${key}:${id}`, history); }, [history, key, id]);
   // A lost live connection is the page's connection bar's to say (ConnectionBar.tsx), not this pane's: the pane reports
   // it as its `session` link, and the bar's 「立即重试」 runs the pane's refresh, also between its own tries.
   const retryStream = useRef<() => void>(undefined);
