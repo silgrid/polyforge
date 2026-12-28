@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { createBus, topics, type Message } from '@polyforge/events';
 import { Guard, Slots } from '@polyforge/execution';
-import type { Adapter } from '@polyforge/session/service';
+import type { Adapter } from '@polyforge/session/host';
 import { bindEventSources, pollEvents } from '../src/events.ts';
 import { owner, stationServices } from '../src/services.ts';
 

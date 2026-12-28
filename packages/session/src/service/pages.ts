@@ -1,7 +1,7 @@
 import { existsSync, unlinkSync } from 'node:fs';
 import { failure as refused, PfError } from '@polyforge/kernel';
 import { backgroundId, harnessFacts, matchWorkspace } from '@polyforge/contract';
-import { authorizedCwd } from '@polyforge/settings/service';
+import { authorizedCwd, claudeConfigDir } from '@polyforge/settings/host';
 import { isHarness, maxSessionTitle, validId, validTitle, type Harness, type Session, type SessionStore } from '../store.ts';
 import { claudeTranscript } from '../adapters/claude-fork.ts';
 import type { ImageAttachment } from '../adapters/types.ts';
@@ -10,7 +10,6 @@ import { piBackgroundOutput, piBackgroundTranscript, piOutputLimit, piTranscript
 import { steerMessage, steerPiSubagent } from '../pi-steer.ts';
 import { piSessionWorktrees, piSubagentWorktree, removePiSubagentWorktree } from '../pi-worktree.ts';
 import { forkSession, rewindSession } from '../fork.ts';
-import { claudeConfigDir } from '../runtime/spawn/index.ts';
 import { admissionDeferredFailure, admissionFailure, requireWorkflowHostSession, type Principal, type Ref, type SessionOptions, type Turns } from './turns.ts';
 
 // The write routes' refusals carry {ok, outcome} and the agent commands' {accepted: false}, the page's exact shape, as

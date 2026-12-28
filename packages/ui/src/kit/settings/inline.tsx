@@ -100,7 +100,7 @@ export function InlineStatus({ phase, dirty, onRevert, hint, label }: {
     {phase === 'saving' && <span className="pf-inline-spin" role="status" aria-label="正在保存" />}
     {phase === 'saved' && !dirty && <span className="pf-inline-saved" role="status" aria-label="已保存"><Icon name="check" /></span>}
     {dirty && phase !== 'saving' && hint && <small className="pf-inline-hint">{hint}</small>}
-    {dirty && phase !== 'saving' && onRevert && <button type="button" className="pf-inline-revert"
+    {dirty && phase !== 'saving' && onRevert && <button type="button" className="pf-inline-revert" data-tap="wide"
       aria-label={label ? `撤销「${label}」的修改` : '撤销修改'} title="撤销（Esc）"
       // Keeps the caret where it is, so the click is not a focus leaving the field.
       onMouseDown={event => event.preventDefault()} onClick={onRevert}><Icon name="close" /></button>}
@@ -576,7 +576,7 @@ export function InlineRange({ value, min, max, step, reset, onChange, id: ownId,
       aria-describedby={describedBy(helpId, instant.error ? errorId : undefined)} disabled={off}
       onChange={event => settle(Number(event.target.value), rangeRest)} />
     <output className="pf-inline-range-value" htmlFor={id}>{instant.value === undefined ? '—' : `${shown} px`}</output>
-    <button type="button" className="pf-inline-range-reset" aria-label={`重置${row.label}`} title={`恢复默认 ${reset} px`}
+    <button type="button" className="pf-inline-range-reset" data-tap="wide" aria-label={`重置${row.label}`} title={`恢复默认 ${reset} px`}
       disabled={off || shown === reset} onClick={() => settle(reset, 0)}><Icon name="reset" /></button>
   </InstantShell>;
 }
@@ -592,7 +592,7 @@ export function InlineRadio({ label, value, options, onChange, disabled, descrip
   const errorId = `${name}-error`;
   const described = describedBy(helpId, instant.error ? errorId : undefined);
   const segments = <div className="pf-inline-segments">
-    {options.map(option => <label key={option.value} data-checked={option.value === instant.value || undefined}>
+    {options.map(option => <label key={option.value} data-tap data-checked={option.value === instant.value || undefined}>
       <input type="radio" name={name} value={option.value} checked={option.value === instant.value}
         onChange={() => instant.change(option.value)} />
       <span>{option.label}</span>
@@ -688,7 +688,7 @@ export function InlineAdd<V extends Values>({ label, groupLabel, disabled, value
     {open ? <InlineGroup adding autoFocus label={groupLabel ?? label} values={values} validate={validate} hint={hint}
       onSave={async draft => { await onSave(draft); show(false, true); }} onCancel={left => show(false, !left)}>
       {children}
-    </InlineGroup> : <button ref={button} type="button" className="pf-inline-add-button" disabled={disabled} onClick={() => show(true)}>
+    </InlineGroup> : <button ref={button} type="button" className="pf-inline-add-button" data-tap disabled={disabled} onClick={() => show(true)}>
       <Icon name="plus" />{label}</button>}
   </div>;
 }

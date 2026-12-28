@@ -9,7 +9,7 @@ import { type LaneHeader, type LanePin } from '@polyforge/contract';
 import { type api, hasAnalysis, hasAcceptance } from '@polyforge/contract/host';
 import { laneClaims, type LaneClaimOptions } from '../../src/index.ts';
 import { freezeSettings } from '@polyforge/workspace';
-import { formatLane, workflow } from '@polyforge/workflow';
+import { formatLane, workflow } from '@polyforge/workflow/host';
 
 const pin: LanePin = { name: 'demo', source: 'workspace', version: 0, hash: 'sha256:' + 'c'.repeat(64) };
 const header: LaneHeader = { lane: 'demo', format: 1, summary: 'test', steps: [{ id: 'sync', run: 'tool:sync' }] };
@@ -145,7 +145,7 @@ test('a claim killed while freezing its lane leaves the ticket ready and without
   t.after(() => rm(root, { recursive: true, force: true }));
   const roots = await realLane(root), capsules = join(root, 'capsules');
   // Only the claim request moves a ticket out of ready and pins it: the killed process must not have sent it.
-  const code = `import { laneClaims } from '@polyforge/execution'; import { workflow } from '@polyforge/workflow';
+  const code = `import { laneClaims } from '@polyforge/execution'; import { workflow } from '@polyforge/workflow/host';
     const { roots, root, item } = JSON.parse(process.argv[1]);
     await laneClaims({ root, machineID: 'here', workspace: () => root + '/ws', settings: () => ({}), contentFactsOf: () => ({ acceptance: true, analysis: true }), lanes: workflow(roots).lanes,
       hub: { getWorkItem: async () => item, sessionClaim: async () => { process.stdout.write('claimed'); throw new Error('unexpected'); } } }).claim(item.id);`;

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { Guard } from '@polyforge/execution';
-import type { Adapter } from '@polyforge/session/service';
+import type { Adapter } from '@polyforge/session/host';
 import { owner } from '../../src/services.ts';
 import { wiredServices } from './wired.ts';
 import { transcript } from '@polyforge/execution';

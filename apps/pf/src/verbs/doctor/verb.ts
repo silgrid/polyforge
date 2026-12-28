@@ -8,7 +8,7 @@ import { extensionsPointer, type Verb } from '../../kernel/command.ts';
 import { stationToken } from '@polyforge/execution';
 import { newProxyClient, udsTransport } from '../../transport/index.ts';
 import { callEngine } from '@polyforge/execution';
-import { inspectLanes, laneHeaders, missingLanes, missingLanesText } from '@polyforge/workflow';
+import { inspectLanes, laneHeaders, missingLanes, missingLanesText } from '@polyforge/workflow/host';
 import { workItems } from '../../shared/response.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import { type FlagSet } from '../../kernel/flag.ts';

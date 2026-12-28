@@ -28,8 +28,8 @@
 .step-next-models .pf-settings-candidate { display: grid; grid-template: 'rank body grip drop' auto 'rank note grip drop' auto / 34px minmax(0, 1fr) auto auto;
   align-items: center; gap: 0 4px; min-height: 0; padding: 6px 4px 6px 10px; border-radius: var(--r12); }
 .step-next-models .pf-settings-candidate:hover { background: var(--hover); }
-.step-next-models .pf-settings-candidate > small, .step-next-models .pf-settings-chain-model > small { grid-area: rank; align-self: start; padding-top: 5px;
-  color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.step-next-models :is(.pf-settings-candidate, .pf-settings-chain-model) > small { grid-area: rank; align-self: start; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.step-next-models .pf-settings-candidate > small { padding-top: 5px; }
 .step-next-models .pf-settings-candidate > .session-picker-group { grid-area: body; margin-inline-start: -7px; }
 .step-next-models .pf-settings-candidate .session-chip { color: var(--text); font-size: inherit; }
 .step-next-models .pf-settings-candidate .session-chip[data-picker='model'] { max-width: 170px; }
@@ -37,7 +37,7 @@
 .step-next-models .pf-settings-candidate > .pf-settings-handle { grid-area: grip; width: 24px; height: 28px; border-color: transparent; background: none; color: var(--muted); }
 .step-next-models .pf-settings-candidate > .desktop-button { grid-area: drop; padding-inline: 8px; color: var(--muted); font-weight: 400; }
 .step-next-models .pf-settings-candidate > .pf-settings-chain-model { display: grid; grid-column: 1 / -1; grid-template-columns: 34px minmax(0, 1fr); gap: 0 4px; }
-.step-next-models .pf-settings-chain-model > small { grid-row: 1; padding-top: 0; }
+.step-next-models .pf-settings-chain-model > small { grid-row: 1; }
 .step-next-models .pf-settings-chain-model > .pf-settings-muted { grid-column: 2; margin: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .step-next-models .pf-inline-add { margin: 0; }
 .step-next-models .pf-inline-add-button { width: 100%; justify-content: flex-start; padding: 8px 10px; border: 0; border-radius: var(--r12); color: var(--blue); }

@@ -6,7 +6,7 @@ import { barCopy, hiddenBar, nextBar, poolHint, protocolOf } from './connection-
 import type { BarState } from './connection-bar-state.ts';
 import { CloseIcon } from '@polyforge/ui/kit/components';
 import { Button } from '@polyforge/ui/kit/components';
-import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import './connection-bar.css';
 import { revealSendQueue } from '@polyforge/ui/session/model';
 

@@ -1,6 +1,6 @@
 import { join, resolve } from 'node:path';
 import { configFile, defaultConfigPath } from '@polyforge/settings';
-import { createAntigravityAdapter, createClaudeAdapter, createPiAdapter, type Adapter, type Harness } from '@polyforge/session/service';
+import { createAntigravityAdapter, createClaudeAdapter, createPiAdapter, type Adapter, type Harness } from '@polyforge/session/host';
 import type { EngineLaunch, EngineOptions } from '../../src/engine/index.ts';
 import { stationServices } from '../../src/services.ts';
 import { workspaceRootsOf } from '../../src/station.ts';

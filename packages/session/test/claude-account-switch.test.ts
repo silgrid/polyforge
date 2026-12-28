@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { claudeSignInEnv } from '@polyforge/contract/host';
-import { createClaudeAdapter, createPiAdapter, sessions } from '@polyforge/session/service';
+import { createClaudeAdapter, createPiAdapter, sessions } from '@polyforge/session/host';
 import { TokenRegistry } from '@polyforge/identity';
 import { parseCandidate } from '../src/harness/index.ts';
 import { SessionHost } from '../src/host.ts';

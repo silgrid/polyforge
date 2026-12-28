@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
-import { formatLane } from '@polyforge/workflow';
+import { formatLane } from '@polyforge/workflow/host';
 import { writeProjectSettings } from '../../../../test/fixtures/project-settings.ts';
 import { recordingHub } from '../../../../test/ts/hub.mts';
 import type { Connection } from '@polyforge/execution';

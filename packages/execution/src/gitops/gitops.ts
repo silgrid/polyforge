@@ -11,7 +11,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { PfError, errorText, utf8Prefix, writeAsync } from '@polyforge/kernel';
-import { ERROR_CODES, decode } from '../../../contract/index.ts';
+import { ERROR_CODES, decode } from '@polyforge/contract/host';
 import { CapsuleJSON, DirRepos, GitignoreContent, Identity } from './layout.ts';
 import { ctxError, environ, exitCode, runGitCtx, wrapError, type GitResult } from './exec.ts';
 import { seams } from './seams.ts';

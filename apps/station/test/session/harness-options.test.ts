@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { pi, claude } from './adapters.ts';
-import { readConfig } from '@polyforge/settings/service';
+import { readConfig } from '@polyforge/settings/host';
 import { createStation } from '../../src/station.ts';
 
 async function fixture(t: TestContext) {

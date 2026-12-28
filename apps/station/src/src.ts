@@ -2,7 +2,7 @@ import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { EngineUsageError, parseEngineArgs, type EngineLaunch } from './engine/index.ts';
-import { readConfig } from '@polyforge/settings/service';
+import { readConfig } from '@polyforge/settings/host';
 import { withHomebrewBin, withUserBin, errorText } from '@polyforge/kernel';
 import { production } from './production.ts';
 import { hostTlsProbe } from './station.ts';

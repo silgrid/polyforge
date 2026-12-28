@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { WORKSTATION_COPY } from '../../shared/workstation-copy.ts';
 import { Dialog, PageTabs } from '@polyforge/ui/kit/components';
 import type { ClientHosts } from '../client-workstations.ts';
 import { NativeRemoteDialog } from './NativeRemoteDialog.tsx';

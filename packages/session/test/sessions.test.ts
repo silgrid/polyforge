@@ -6,7 +6,7 @@ import test from 'node:test';
 import { setImmediate as tick } from 'node:timers/promises';
 import { harnessFacts, reasonCode } from '@polyforge/contract';
 import { PfError } from '@polyforge/kernel';
-import { sessions, type Adapter, type RuntimeInput } from '@polyforge/session/service';
+import { sessions, type Adapter, type RuntimeInput } from '@polyforge/session/host';
 
 const principal = { kind: 'butler' } as const;
 

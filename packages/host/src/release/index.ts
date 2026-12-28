@@ -1,9 +1,9 @@
 // The release gate's reads against AIHub: everything a version ticket is judged on.
 
-import { api, decode } from '../../../contract/index.ts';
+import { api, decode } from '@polyforge/contract/host';
 import { AihubError, type AihubClient, type WorkItemFilter } from '@polyforge/hub';
 import { BatchAttr, KnownRedAttr, TerminalStatuses, cutoffDecision, evaluateReleaseGate, manualChecksOf, rulingsOf, type GateNote, type GateWorkItem } from '@polyforge/contract/host';
-import { releasePlanOf, type GateResult, type ReleasePlan } from '../../../contract/index.ts';
+import { releasePlanOf, type GateResult, type ReleasePlan } from '@polyforge/contract/host';
 
 export type ReleaseHub = Pick<AihubClient, 'getWorkItem' | 'listWorkItemsFilteredRaw' | 'workItemNotesRaw'>;
 

@@ -8,7 +8,7 @@ import { aihubAddress, planPrune } from '../../shared/aihub-upgrade.ts';
 import type { AihubCheck, AihubContainer, AihubUpgradeJob, AihubUpgradePhase } from '../../shared/aihub-upgrade.ts';
 import { AIHUB_UPGRADE_COPY } from '../../shared/aihub-upgrade-copy.ts';
 import type { RemoteInstall, SshFailure, SshTarget } from '../../shared/client-app-bridge.ts';
-import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { WORKSTATION_COPY } from '../../shared/workstation-copy.ts';
 import { nativeSetupSsh, remoteInstallBridge, settleRemote } from '../client-workstations.ts';
 import { Dialog, ErrorDetail } from '@polyforge/ui/kit/components';
 import { SshLoginPanel } from './SshLoginPanel.tsx';

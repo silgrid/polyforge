@@ -1,4 +1,4 @@
-// carries: packages/session/src/harnesses.ts
+// carries: packages/host/src/harnesses.ts
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { rmSync } from 'node:fs';
@@ -9,7 +9,6 @@ import { test } from 'node:test';
 import { configFile } from '@polyforge/settings';
 import { registeredWorkspacePaths } from '@polyforge/workspace';
 import { createHarnesses, harnessPath, nodeRefusal } from '../src/harnesses.ts';
-import { createAntigravityAdapter } from '../src/harness/antigravity.ts';
 import { pathWithout } from '../../../test/ts/path.mts';
 
 const piPackage = '@earendil-works/pi-coding-agent';
@@ -449,73 +448,6 @@ printf 'agy 1.6.1\\n'
   t.after(() => harnesses.close());
   assert.equal((await harnesses.antigravity.status()).state, 'ready');
   assert.equal((await readFile(log, 'utf8')).trim(), '1|1|/dev/null');
-});
-
-test('Antigravity override, PATH minimum and adapter availability share one effective source', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'harness-agy-effective-'));
-  const restore = restoreEnv(['PF_STATION_AGY']);
-  t.after(async () => { restore(); await rm(root, { recursive: true, force: true }); });
-  delete process.env.PF_STATION_AGY;
-  const workspace = join(root, 'workspace');
-  const home = join(root, 'home');
-  const pathBin = join(root, 'path-bin');
-  const cell = { piBin: '/nonexistent/pi', claudeBin: '/nonexistent/claude', harnessRoot: join(root, 'harness-root'), profile: '' };
-  await Promise.all([mkdir(workspace), mkdir(home), mkdir(pathBin)]);
-  await writeFile(join(pathBin, 'agy'), '#!/bin/sh\nprintf "1.6.0\\n"\n', { mode: 0o755 });
-  const old = createHarnesses({ workspace }, undefined, undefined, home, { env: { PATH: pathBin } });
-  t.after(() => old.close());
-  assert.deepEqual(await old.antigravity.status(), { id: 'antigravity', command: 'agy', state: 'failed',
-    source: 'external', error: '已安装的 Antigravity 1.6.0 低于最低支持版本 1.6.1。' });
-  assert.equal(await old.ready('antigravity'), false);
-  const oldAdapter = createAntigravityAdapter(() => old.executable('antigravity'), root, () => old.ready('antigravity'));
-  assert.equal(await oldAdapter.available(), false);
-  const oldFacts = (await old.statuses(cell)).antigravity;
-  assert.deepEqual([oldFacts.found, oldFacts.version, oldFacts.version_error, oldFacts.verified, oldFacts.min_version],
-    [true, '1.6.0', '已安装的 Antigravity 1.6.0 低于最低支持版本 1.6.1。', undefined, '1.6.1']);
-  await assert.rejects(oldAdapter.start({ id: 'old', cwd: workspace, stateDir: join(root, 'old-state'), access: undefined,
-    onEvent() {}, onExit() {} }), /not available/);
-
-  const override = join(root, 'override-agy');
-  await writeFile(override, '#!/bin/sh\nprintf "1.6.1\\n"\n', { mode: 0o755 });
-  process.env.PF_STATION_AGY = override;
-  const overridden = createHarnesses({ workspace }, undefined, undefined, home, { env: { PATH: pathBin },
-    agyInstaller: { owns: () => false, install: async () => { throw new Error('override must not install'); } } });
-  t.after(() => overridden.close());
-  assert.match(overridden.executable('antigravity') ?? '', /override-agy$/);
-  assert.deepEqual(await overridden.antigravity.status(), { id: 'antigravity', command: 'agy', state: 'ready',
-    version: '1.6.1', source: 'external' });
-  assert.equal(await overridden.ready('antigravity'), true);
-  const adapter = createAntigravityAdapter(() => overridden.executable('antigravity'), root, () => overridden.ready('antigravity'));
-  assert.equal(await adapter.available(), true);
-  const overrideFacts = (await overridden.statuses(cell)).antigravity;
-  assert.deepEqual([overrideFacts.version, overrideFacts.verified, overrideFacts.version_error], ['1.6.1', true, undefined]);
-  await overridden.update('antigravity', () => {});
-  const updated = await overridden.antigravity.status();
-  assert.equal(updated.updateStatus, 'failed');
-  assert.match(updated.error ?? '', /PF_STATION_AGY/);
-  const lowOverride = join(root, 'override-1.6.0');
-  await writeFile(lowOverride, '#!/bin/sh\nprintf "agy 1.6.0\\n"\n', { mode: 0o755 });
-  process.env.PF_STATION_AGY = lowOverride;
-  const oldOverride = createHarnesses({ workspace }, undefined, undefined, home, { env: { PATH: pathBin } });
-  t.after(() => oldOverride.close());
-  assert.deepEqual(await oldOverride.antigravity.status(), { id: 'antigravity', command: 'agy', state: 'failed',
-    source: 'external', error: '已安装的 Antigravity 1.6.0 低于最低支持版本 1.6.1。' });
-  assert.equal(await oldOverride.ready('antigravity'), false);
-  const oldOverrideAdapter = createAntigravityAdapter(() => oldOverride.executable('antigravity'), root, () => oldOverride.ready('antigravity'));
-  assert.equal(await oldOverrideAdapter.available(), false);
-  const lowFacts = (await oldOverride.statuses(cell)).antigravity;
-  assert.deepEqual([lowFacts.found, lowFacts.version, lowFacts.version_error, lowFacts.verified],
-    [true, '1.6.0', '已安装的 Antigravity 1.6.0 低于最低支持版本 1.6.1。', undefined]);
-  const broken = join(root, 'broken-agy');
-  await writeFile(broken, '#!/bin/sh\nexit 3\n', { mode: 0o755 });
-  process.env.PF_STATION_AGY = broken;
-  const unreadable = createHarnesses({ workspace }, undefined, undefined, home, { env: { PATH: pathBin } });
-  t.after(() => unreadable.close());
-  assert.equal((await unreadable.antigravity.status()).state, 'failed');
-  assert.equal(await unreadable.ready('antigravity'), false);
-  const badFacts = (await unreadable.statuses(cell)).antigravity;
-  assert.deepEqual([badFacts.found, badFacts.version, badFacts.version_error],
-    [true, undefined, 'Antigravity 的命令没有报告受支持的版本。']);
 });
 
 test('Antigravity shows its download while it installs, and an update that changes nothing says so', async t => {

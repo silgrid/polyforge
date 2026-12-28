@@ -63,7 +63,7 @@
 .work-page-head h1 { font-size: calc(21px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold); line-height: 27px; }
 .work-page-head p { margin-top: 4px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 /* Every display status is listed: keep the popover inside the window and scrollable on phones. */
-.work-status-filter .checkbox-select-popup { max-width: calc(100vw - 24px); max-height: min(60vh, 560px); overflow: auto; }
+.work-status-filter .checkbox-select-popup { max-width: calc(100vw - 24px); max-height: min(60dvh, 560px); overflow: auto; }
 /* list-filters.css has the width, so the 工单 and 记忆 lists are equally wide. */
 .work-columns { display: grid; grid-template-columns: var(--list-columns); align-items: start; gap: 16px 14px; }
 .work-list-pane, .work-detail { display: grid; gap: 16px; min-width: 0; }
@@ -113,7 +113,6 @@
   white-space: nowrap;
 }
 .work-row-text small:empty { display: none; }
-.work-detail { gap: 16px; }
 .work-detail-empty { display: grid; place-items: center; min-height: 230px; }
 .work-detail-summary { display: grid; justify-items: start; gap: 16px; padding: 15px 16px; overflow-wrap: anywhere; }
 .work-detail-title { display: flex; width: 100%; align-items: center; gap: 8px; justify-content: space-between; }
@@ -144,8 +143,7 @@
   overflow-wrap: anywhere;
 }
 .work-callout > strong { display: block; font-weight: var(--pf-ui-medium); }
-.work-callout > strong + p { margin-top: 5px; }
-.work-callout > strong + p { white-space: pre-wrap; }
+.work-callout > strong + p { margin-top: 5px; white-space: pre-wrap; }
 .work-note { display: grid; justify-items: center; gap: 8px; padding: 22px 12px; color: var(--muted); text-align: center; font-size: calc(13px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
 .work-note .desktop-error { color: var(--red); }
 .work-note-hint { display: block; margin-top: 4px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
@@ -227,8 +225,7 @@
 }
 @media (max-width: 700px) {
   .work-content { padding: 8px 12px 20px; background: transparent; }
-  .work-navigation { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; min-height: 36px;
-    margin-bottom: 8px; }
+  .work-navigation { gap: 6px; min-height: 36px; margin-bottom: 8px; }
   .work-content .work-link { min-height: 40px; }
   .work-page-head { margin-bottom: 8px; }
   .work-columns, .work-list-pane, .work-detail { row-gap: 6px; }

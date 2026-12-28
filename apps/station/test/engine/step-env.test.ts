@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { formatLane } from '@polyforge/workflow';
+import { formatLane } from '@polyforge/workflow/host';
 import { recordingHub } from '../../../../test/ts/hub.mts';
 import { later } from '../../../../test/fixtures/teardown.ts';
 import { createEngine, parseEngineArgs } from '../../src/engine/index.ts';

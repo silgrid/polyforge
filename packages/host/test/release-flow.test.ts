@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AihubError } from '@polyforge/hub';
-import type { api } from '../../contract/index.ts';
+import type { api } from '@polyforge/contract/host';
 import { checkVersionTicket, milestoneAfterCutoff, type ReleaseHub } from '../src/release/index.ts';
 
 type WI = api.WorkItem;

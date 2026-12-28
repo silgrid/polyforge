@@ -7,7 +7,7 @@ import type { HubEngine } from '@polyforge/hub/host';
 import type { TokenRegistry } from '@polyforge/identity';
 import { errorText, PfError } from '@polyforge/kernel';
 import { InvalidSettings, type ProjectSettings } from '@polyforge/settings';
-import type { workflow } from '@polyforge/workflow';
+import type { workflow } from '@polyforge/workflow/host';
 import { projectProgram, readyLanes, ticketOpen, type Guard, type Run, type TicketButlerOptions } from '../index.ts';
 import type { StationWiring } from './connect.ts';
 import type { TicketStarts } from './starts.ts';

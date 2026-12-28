@@ -12,7 +12,7 @@ let phase = 'loading production station';
 async function main() {
   const { production } = await import('../../../apps/station/src/production.ts');
   const { parseEngineArgs } = await import('../../../apps/station/src/engine/index.ts');
-  const { readConfig } = await import('@polyforge/settings/service');
+  const { readConfig } = await import('@polyforge/settings/host');
   phase = 'configuring isolated Hub';
   const config = readConfig({ PF_STATION_PASSWORD: crypto.randomUUID(), PF_STATION_ORIGIN: 'http://127.0.0.1',
     PF_STATION_STATE: join(home, 'station'), PF_STATION_WORKSPACE: home, PF_STATION_PF: binaries.pf });

@@ -8,7 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { AihubError } from '@polyforge/hub';
 import { createMailbox, deliveryText, type LocalAddress, type Message } from '@polyforge/messaging';
 import type { MessageDraft } from '@polyforge/contract/host';
-import { createAgentIndex, createPostOffice, type AgentIndexPorts } from '@polyforge/messaging/station';
+import { createAgentIndex, createPostOffice, type AgentIndexPorts } from '@polyforge/messaging/host';
 import { FakeAihub } from './fake-aihub.ts';
 
 const id = (n: number) => `${n}faf1898-ea66-41bb-8a09-6fa48381bdee`;

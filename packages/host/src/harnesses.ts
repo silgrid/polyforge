@@ -5,13 +5,12 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { homebrewBin, lookPathSync, errorText, writeAsync } from '@polyforge/kernel';
-import type { cli } from '../../contract/index.ts';
 import { agyCommandEnv, candidateHarnesses, compareVersions, harnessFacts, isCandidateHarness, minimumAgyVersion, satisfiesRange,
-  type AgyInstallInput, type AgyInstaller, type AgyInstallResult } from '@polyforge/contract';
+  type AgyInstaller, type CandidateHarness as Harness } from '@polyforge/contract';
 import { conflictingWorkspace } from '@polyforge/workspace';
 import { object as record } from '@polyforge/contract';
-import type { Harness } from './store.ts';
-import { claudeStepEnv } from '@polyforge/contract/host';
+import { claudeStepEnv, type cli } from '@polyforge/contract/host';
+import { claudeConfigDir, readClaudeSettingsEnv } from '@polyforge/settings/host';
 import { redactedDetail as redactedTail } from '@polyforge/kernel';
 export { redactedTail };
 import { messageOf, readCapped, runFile, StepFailure } from '@polyforge/kernel';
@@ -29,15 +28,12 @@ const labels = Object.fromEntries(candidateHarnesses.map(id => [id, harnessFacts
  * are tested from Pi 1.4.0 on, and Claude Code 2.1.326 is the first that answers `get_context_usage`.
  */
 export const minimumHarnessVersions: Readonly<Record<Harness, string>> = { pi: '1.4.0', claude: '2.1.326', antigravity: minimumAgyVersion };
-export { minimumAgyVersion };
-export type { AgyInstallInput, AgyInstallResult, AgyInstaller };
 const antigravityId = 'antigravity' as const;
-export type AntigravitySource = 'managed' | 'external';
+type AntigravitySource = 'managed' | 'external';
 /** `startedAt`: when an install or update in progress began (epoch ms). `command`, `source`, `progress`: Antigravity's only. */
 type Row = { id: Harness; command?: string; state: 'missing' | 'installing' | 'ready' | 'failed'; version?: string;
   source?: AntigravitySource; error?: string; detail?: string; updateStatus?: UpdateResult['updateStatus'] | 'updating';
   progress?: { received: number; total?: number }; startedAt?: number };
-export type AntigravityRow = Row;
 /** Any other choice is an https address of the owner's. */
 export const npmRegistries = { npmmirror: 'https://registry.npmmirror.com/', npmjs: 'https://registry.npmjs.org/' } as const;
 const registryFile = 'harness-registry.json';
@@ -367,7 +363,6 @@ async function claudeSettingsRules(path: string): Promise<{ rules?: Record<strin
  * The permission rule counts are facts only: under dontAsk a deny or ask rule refuses the step's matching tool call.
  */
 async function claudeConfigFacts(root: string, ccDir: string, cl: cli.HarnessStatus): Promise<void> {
-  const { readClaudeSettingsEnv } = await import('./runtime/spawn/claudespawn.ts');
   cl.harness_dirs = {
     step_agent: dirFact(join(root, 'step-agent')),
     step_agent_sessions: dirFact(join(root, 'step-agent-sessions')),
@@ -734,8 +729,6 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
       base_url_env: setOrUnset(process.env.ANTHROPIC_BASE_URL),
       background_tasks: 'on for steps (the step waits for them), disabled for tasks (CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1)',
     };
-    // Only the status report needs the step runtime, which itself imports the session entry point.
-    const { claudeConfigDir } = await import('./runtime/spawn/stepagentdir.ts');
     const ccDir = claudeConfigDir();
     await claudeConfigFacts(cell.harnessRoot, ccDir, cl);
     cl.config_root = ccDir;

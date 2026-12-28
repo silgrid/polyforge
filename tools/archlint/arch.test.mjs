@@ -79,7 +79,7 @@ test('exact workspace exports resolve to their tracked files without granting ac
       name: '@polyforge/session',
       exports: {
         '.': './src/index.ts',
-        './service': './index.ts',
+        './host': './index.ts',
         './api': { source: './index.ts', default: './dist/api.mjs' },
         './impl': './src/private.ts',
         './*': { source: './src/*/index.ts', default: './dist/*.mjs' },
@@ -93,7 +93,7 @@ test('exact workspace exports resolve to their tracked files without granting ac
     'packages/kernel/src/index.ts': `import '@polyforge/session/api';`,
     'apps/pf/src/main.ts': `
       import '@polyforge/session';
-      import '@polyforge/session/service';
+      import '@polyforge/session/host';
       import '@polyforge/session/impl';
       import '@polyforge/session/driver';`,
     'apps/pf/src/other.ts': `import '../../../packages/session/src/service/index.ts';`,

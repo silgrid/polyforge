@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import type { Adapter, RuntimeInput } from '@polyforge/session/service';
+import type { Adapter, RuntimeInput } from '@polyforge/session/host';
 import { createStation } from '../../src/station.ts';
 
 type Event = Record<string, any>;

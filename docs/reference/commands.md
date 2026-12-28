@@ -95,7 +95,7 @@ The station returns JSON for these tools.
 | `pf run start <wi>` | Claim the item and freeze its lane and project settings. |
 | `pf run evidence <wi> [--step ID] [--label LABEL] [--head HEAD]` | Read recorded evidence, optionally filtered. |
 | `pf run check <wi> <step>` | Check what the step owes against current repository heads. |
-| `pf run decide <wi> --expect STEP@ROUND --why TEXT ACTION` | Record one decision for that step and round. `--park` requires `--question TEXT`; `--done` is checked first (below). |
+| `pf run decide <wi> --expect STEP@ROUND --why TEXT ACTION` | Record one decision for that step and round. `--park` requires `--question TEXT` and takes `--option LABEL` for each ready answer; `--done` is checked first (below). |
 | `pf run sync <wi> [--continue]` | Synchronize the working branches, or continue after resolving conflicts. Answers `waiting` while another ticket has the landing lock. |
 | `pf run publish <wi>` / `pf run merge <wi> [--heads JSON]` | Publish or merge the specified work. |
 | `pf run wrap <wi>` | Write the wrap report and follow-ups; refuses while a step or tool is running, marks the item `wrapping` before writing follow-ups, and with no closing session takes the conclusion from `artifacts/wrap.md`. The ticket butler runs it before `--done`. |
@@ -107,7 +107,8 @@ A decision takes exactly one action: `--next STEP`, `--rework STEP`,
 with repeated `--evidence ID`; a decision that cites none automatically
 references the step's latest recorded evidence. `--park` requires
 `--question TEXT` and sends that question to the owner's inbox in the same
-operation — exactly one message per park, never a separate send. Once
+operation — exactly one message per park, never a separate send. Write each
+ready answer as an `--option LABEL`: the page shows it as a button. Once
 `max_rework` is spent, `--rework` parks the run as `needs_owner` and sends no
 question: ask the owner. `--rework STEP --per-owner MESSAGE_ID` then returns
 to that step without parking. It still counts, so the next return without a

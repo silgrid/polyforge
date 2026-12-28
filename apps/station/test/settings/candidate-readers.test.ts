@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { claudeEfforts } from '@polyforge/contract';
-import { piCandidate } from '@polyforge/settings/service';
-import { claudeSettings } from '@polyforge/session/service';
+import { piCandidate } from '@polyforge/settings/host';
+import { claudeSettings } from '@polyforge/session/host';
 const { claudeCandidate } = claudeSettings;
 
 type Parts = { harness: string; model: string; effort: string } | null;

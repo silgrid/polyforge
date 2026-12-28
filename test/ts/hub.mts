@@ -1,6 +1,6 @@
 import { createServer, request, type IncomingHttpHeaders } from 'node:http';
 import type { TestContext } from 'node:test';
-import { workflow } from '@polyforge/workflow';
+import { workflow } from '@polyforge/workflow/host';
 import { newProxyClient } from '../../apps/pf/src/transport/index.ts';
 
 export function laneReader(factory: string, custom: string) {

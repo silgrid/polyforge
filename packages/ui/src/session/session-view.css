@@ -1302,43 +1302,6 @@
   padding-left: 18px;
 }
 
-.session-file-choices {
-  display: grid;
-  gap: 4px;
-}
-
-.session-file-choices > p {
-  margin: 0;
-}
-
-.session-notice.session-file-choices ul {
-  display: grid;
-  gap: 2px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.session-view .session-file-choice {
-  width: 100%;
-  min-height: 24px;
-  padding: 2px 6px;
-  color: var(--text);
-  font-family: var(--pf-font-mono);
-  font-size: calc(12px * var(--pf-ui-scale, 1));
-  text-align: start;
-  overflow-wrap: anywhere;
-}
-
-.session-file-choice-workspace {
-  margin-inline-end: 2px;
-  color: var(--muted);
-}
-
-.session-file-choices > .session-link {
-  justify-self: start;
-}
-
 .session-view .history-note {
   color: var(--muted);
   font-size: calc(12px * var(--pf-ui-scale, 1));

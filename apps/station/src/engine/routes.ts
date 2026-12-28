@@ -1,15 +1,11 @@
-import { candidatePicks, modelRef, parseAddress, socket, toolOps, type LaneHeader, type Operation } from '@polyforge/contract';
-import { answerJSON, bindSocket, type Hub, type RouteRequest, type protocol } from '@polyforge/contract/host';
-import { topics } from '@polyforge/events';
-import type { HubEngine } from '@polyforge/hub/host';
-import { readPiModels } from '@polyforge/settings';
-import { jobTicket, openParkDoor, ownerPaused, ownerReply, readArtifact, remoteWatch, snapshot, toolCall,
-  transcript, type Connection } from '@polyforge/execution';
+import { socket, toolOps, type Operation } from '@polyforge/contract';
+import { answerJSON, bindSocket, type Hub, type RouteRequest } from '@polyforge/contract/host';
+import { ackLetter, changeSettings, jobTicket, readArtifact, readLetters, remoteWatch, sendLetter, settingsView, snapshot, toolCall,
+  transcript, type Connection, type MailContext } from '@polyforge/execution';
 import { PfError } from '@polyforge/kernel';
-import { agyStepRefusal } from '@polyforge/session/service';
-import { butlerAddress, type Content, type LocalAddress, type MailPrincipal, type Project } from '@polyforge/messaging';
-import { localAction, sendAway, type LocalServices } from '@polyforge/messaging/station';
-import { override, overrideView, paramsView } from '@polyforge/workspace';
+import type { LocalAddress, Project } from '@polyforge/messaging';
+import { localAction, type LocalServices } from '@polyforge/messaging/station';
+import { paramsView } from '@polyforge/workspace';
 import { pollEvents } from '../events.ts';
 import { formalParty, stationLocalContext, stationSessionID } from '../local.ts';
 import { record, type Data } from '../http.ts';
@@ -46,9 +42,6 @@ function optionalScope(call: Call): Project | undefined {
   if (!call.c.projects.rows.has(project)) throw bad('Expected a mapped project');
   return { hub: call.c.hub, project };
 }
-type MailContext = { kind: 'step' | 'butler' | 'user' | 'agent'; address: LocalAddress; scope?: Project;
-  principal?: MailPrincipal; session?: string; wi?: string };
-type MailCall = MailContext;
 function mail(call: Call): MailContext {
   const { req, c, services, body, query } = call;
   const who = req.identity;
@@ -77,17 +70,6 @@ function mail(call: Call): MailContext {
   return { kind: who.kind as 'step' | 'butler', address: party.address, scope, principal: party.principal, session: who.claims.session,
     ...(party.wi && { wi: party.wi }) };
 }
-function hubUserId(value: string): string | undefined {
-  const parsed = parseAddress(value);
-  if (parsed?.kind === 'user') return parsed.domain === 'aihub' ? parsed.id : undefined;
-  return /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(value) ? value : undefined;
-}
-function formalBox(call: Call, ctx: MailContext) {
-  if (!ctx.scope) throw bad('Expected a mapped project');
-  const principal: MailPrincipal = ctx.kind === 'step' ? { kind: 'step', session: ctx.session! } :
-    ctx.kind === 'butler' ? { kind: 'butler', ...(ctx.wi && { wi: ctx.wi }) } : { kind: 'user' };
-  return { address: ctx.address, scope: ctx.scope, box: call.services.mailbox.for(principal, ctx.scope) };
-}
 export const executionRoutes = [
   ...toolOps.map(op => route(op, toolCall)),
   bindSocket<Context>(socket.events, 'host', deps => async req => result(await pollEvents(deps.services.bus, new URLSearchParams(req.rawQuery), req.signal))),
@@ -101,95 +83,9 @@ export const executionRoutes = [
     const { id, state } = services.drafts.write(stationSessionID(services, req.headers), body);
     return { id, state };
   }),
-  route(socket.msgSend, async call => {
-    const ctx = mail(call);
-    const { to, from } = call.body;
-    if (typeof to !== 'string') throw bad('Expected message address');
-    if (from !== undefined && from !== ctx.address && !(ctx.kind === 'user' && from === 'user:owner@localhost')) {
-      throw new PfError('AUTH-403', 'Wrong sender');
-    }
-    const claims = call.req.identity.kind === 'user' ? undefined : call.req.identity.claims;
-    const named = (call.body as Content).ref?.wi ?? claims?.wi;
-    // A letter names its ticket by id or slug.
-    const run = named ? call.c.guard.list().find(row => row.wi === named || row.lane.slug === named) : undefined;
-    const about = run?.wi ?? named;
-    const content: Content = { ...call.body as Content, ...(about && { ref: { ...(call.body as Content).ref, wi: about } }) };
-    // What the writer itself gave, not the ticket its credential names.
-    const said = { ...((call.body as Content).ref?.wi && { ref: content.ref }), ...(content.options && { options: content.options }) };
-    if (ctx.kind === 'butler' && ctx.session) {
-      const away = await sendAway(localServices(call.services), { kind: 'butler', actor: { kind: 'butler', address: `session:${ctx.session}` }, scope: ctx.scope },
-        to, content.text, { ...said, scope: ctx.scope, ...(claims?.wi && { workItem: claims.wi }) });
-      if (away) return away;
-    }
-    if (ctx.kind === 'step' || ctx.kind === 'butler') {
-      const { address, box, scope } = formalBox(call, ctx);
-      if (ctx.kind === 'butler' && ctx.session && (to === 'butler' || to === butlerAddress(scope))) {
-        // From its session: another ticket's butler answers that session, not the address all butlers share.
-        const { id, to: taker } = await call.services.mailbox.local({ kind: 'butler', address: `session:${ctx.session}`, generation: claims!.spawnN }).send({
-          to: butlerAddress(scope), text: content.text, ref: content.ref, scope });
-        return { id, to: taker };
-      }
-      return box.send(address, to === 'butler' ? butlerAddress(scope) : to as LocalAddress, content);
-    }
-    let target = to;
-    if (to === 'butler') {
-      // The ticket a person or a session names says which project's butler, whatever project they write from.
-      if (run && call.c.projects.rows.has(run.lane.project)) ctx.scope = { hub: call.c.hub, project: run.lane.project };
-      if (!ctx.scope) throw bad('Expected a mapped project');
-      target = butlerAddress(ctx.scope);
-    }
-    if (ctx.kind === 'agent') {
-      // A person named by the user id alone, as in a chat: the letter waits for them to pick a session.
-      const person = target === 'owner' || target.includes(':') ? undefined : hubUserId(target);
-      const away = await sendAway(localServices(call.services), { kind: 'session', actor: { kind: 'agent', address: ctx.address },
-        ...(call.req.identity.kind === 'user' && call.req.identity.profile && { profile: call.req.identity.profile }) },
-      person ? `user:${person}@aihub` : target, content.text, { ...said, ...(ctx.scope && { scope: ctx.scope }) });
-      if (away) return away;
-      const sent = await call.services.mailbox.local({ kind: 'agent', address: ctx.address }).send({
-        to: target, text: content.text, ...(content.ref && { ref: content.ref }),
-        ...(content.options && { options: content.options }), ...(ctx.scope && { scope: ctx.scope }) });
-      return { id: sent.id, to: sent.to };
-    }
-    if (to === 'owner') throw new PfError('CORE-400', 'Use user:owner@localhost for ordinary human mail.');
-    const sent = await call.services.mailbox.local({ kind: 'user' }).send({
-      to: target, text: content.text, ...(content.ref && { ref: content.ref }),
-      ...(content.options && { options: content.options }), ...(ctx.scope && { scope: ctx.scope }) });
-    return { id: sent.id, to: sent.to };
-  }),
-  route(socket.msgInbox, call => {
-    const ctx = mail(call);
-    const target = call.query.get('for');
-    const query = { unread: call.query.get('unread') === 'true', since: call.query.get('since') ?? undefined };
-    if (ctx.kind === 'agent') {
-      if (target && target !== ctx.address) throw new PfError('AUTH-403', 'Mailbox out of scope');
-      return call.services.mailbox.local({ kind: 'agent', address: ctx.address }).inbox(query);
-    }
-    if (ctx.kind === 'user' && !call.query.get('project') && !target) {
-      return call.services.mailbox.local({ kind: 'user' }).inbox(query);
-    }
-    const { address, box } = formalBox(call, ctx);
-    if (target && target !== address) throw new PfError('AUTH-403', 'Mailbox out of scope');
-    return box.inbox(address, query);
-  }),
-  route(socket.msgAck, async call => {
-    const ctx = mail(call);
-    const { id, reply: text } = call.body;
-    if (typeof id !== 'string' || (text !== undefined && typeof text !== 'string')) throw bad('Expected id and optional reply');
-    if (ctx.kind === 'agent') {
-      const box = call.services.mailbox.local({ kind: 'agent', address: ctx.address });
-      return typeof text === 'string' ? box.reply(id, { text }) : box.read(id).then(() => ({}));
-    }
-    if (ctx.kind === 'user') {
-      if (ctx.scope) {
-        const found = await call.services.mailbox.message(ctx.scope, id);
-        if (found) return ownerReply(call.services, ctx.scope, id, text);
-      }
-      const box = call.services.mailbox.local({ kind: 'user' });
-      return typeof text === 'string' ? box.reply(id, { text }) : box.read(id).then(() => ({}));
-    }
-    const { scope, box, address } = formalBox(call, ctx);
-    return address === 'owner' ? ownerReply(call.services, scope, id, text) : box.ack(address, id, text);
-  }),
+  route(socket.msgSend, call => sendLetter(call, mail(call))),
+  route(socket.msgInbox, call => readLetters(call, mail(call))),
+  route(socket.msgAck, call => ackLetter(call, mail(call))),
   route(socket.postStepCall, ({ c, req, body }) => {
     if (req.identity.kind !== 'step') throw new PfError('AUTH-403', 'Expected a step');
     const { wi, session } = req.identity.claims;
@@ -205,55 +101,12 @@ export const executionRoutes = [
   jobTicket(socket.postJobsAnswer, route, async ({ c, body }, wi) => {
     if (typeof body.answer_text !== 'string' || Object.keys(body).some(k => !['answer_text', 'answered_by', 'wake', 'origin'].includes(k))) throw bad('Expected answer_text');
     if (typeof body.answered_by !== 'string' || !body.answered_by.trim()) throw bad('Expected answered_by');
-    if (!c.guard.list().some(run => run.wi === wi)) return c.answerMore(wi, body.answer_text, body.answered_by);
-    const run = c.guard.get(wi);
-    const park = c.parkOf(run);
-    if (park && !body.wake) return { status: 'parked', at: '', kind: '', step: run.step, spawn_n: run.round, delivered: false, park, wake: park };
-    if (park === 'parked' && body.wake !== park) throw new PfError('DAEMON-409', 'Expected a parked work item');
-    if (park === 'paused' && body.wake !== park) throw new PfError('DAEMON-409', 'The paused session has not been released for resume');
-    return c.answer(run, body.answer_text, body.answered_by);
+    return c.answerTicket(wi, body.answer_text, body.answered_by, body.wake);
   }),
-  jobTicket(socket.postJobsCancel, route, async ({ c, services }, wi) => {
-    if (c.guard.list().some(run => run.wi === wi)) await c.tools.cancel(wi);
-    else {
-      await c.client.cancelWorkItem(wi);
-      const project = c.claims.projectOf(wi);
-      // The letters it took while it was being set up have no butler to wait for.
-      try { if (project !== undefined) await services.mailbox.expireTicket({ hub: c.hub, project }, wi); }
-      finally {
-        c.claims.forget(wi);
-        c.starts.cancel(wi);
-      }
-    }
-    return c.client.getWorkItem(wi);
-  }),
-  jobTicket(socket.postJobsPause, route, async ({ c }, wi) => {
-    const manual = c.manual.holds(wi);
-    if (manual) await c.manual.pause(wi); else await c.tools.pause(wi);
-    return { work_item_id: wi, outcome: manual ? 'session_paused' : 'sealed', status: 'paused' };
-  }),
-  jobTicket(socket.postJobsResumePaused, route, async ({ c }, wi) => {
-    if (c.manual.holds(wi)) {
-      await c.manual.resume(wi);
-      return { resumed: true, work_item_id: wi, outcome: 'session_attached' };
-    }
-    const run = c.guard.get(wi);
-    if (run.awaiting === 'owner' && !c.claims.sessionID(wi)) throw new PfError('DAEMON-409', 'A parked work item requires a new claim');
-    if (ownerPaused(c.guard, run)) {
-      await openParkDoor({ hub: c.client }, wi, 'paused', false);
-      if (!await c.mayAttach(wi)) throw new PfError('DAEMON-409', 'The paused session has not been released for resume');
-    }
-    if (run.status === 'needs_owner') await c.tools.resume(wi);
-    return { resumed: run.status === 'needs_owner', work_item_id: wi, outcome: run.status === 'active' ? 'already_live' : run.status === 'needs_owner' ? 'attached' : 'closed' };
-  }),
-  jobTicket(socket.postJobsWrap, route, async ({ c }, wi) => {
-    if (c.manual.holds(wi)) {
-      const { slug } = await c.manual.wrap(wi);
-      return { work_item_id: wi, slug, outcome: 'session_closed', status: 'done' };
-    }
-    await c.tools.ownerWrap(wi);
-    return { work_item_id: wi, outcome: 'sealed', status: 'done' };
-  }),
+  jobTicket(socket.postJobsCancel, route, ({ c }, wi) => c.cancel(wi)),
+  jobTicket(socket.postJobsPause, route, ({ c }, wi) => c.pause(wi)),
+  jobTicket(socket.postJobsResumePaused, route, ({ c }, wi) => c.resumePaused(wi)),
+  jobTicket(socket.postJobsWrap, route, ({ c }, wi) => c.wrap(wi)),
   route(socket.postJobsSessionClaim, async ({ c, req, body }) => {
     c.admission();
     const { work_item_id, slug, project, state, claimed_at } = await c.manual.claim(req.params.wi, body.approve === true);
@@ -261,48 +114,8 @@ export const executionRoutes = [
   }),
   jobTicket(socket.postJobsSessionNote, route, ({ c, body }, wi) => c.manual.note(wi, body as Parameters<typeof c.manual.note>[1])),
   jobTicket(socket.getJobsSessionNotes, route, ({ c }, wi) => c.manual.notes(wi)),
-  jobTicket(socket.postJobsOverrides, route, async ({ c, req, services, body }, wi) => {
-    const request = body as unknown as protocol.OverrideWriteRequest;
-    const { cfg } = req.hub as HubEngine;
-    const available = request.models && await readPiModels(cfg.harnessRoot || cfg.dataDir);
-    // Only the capsule push for this ledger entry counts, not a periodic retry of a previous revision.
-    let seq = 0, published = false;
-    const stop = services.bus.subscribe([topics.run(c.hub, wi)], null, event => {
-      if ('kind' in event && event.kind === 'published' && record(event.data)?.seq === seq) published = true;
-    });
-    try {
-      const result = await c.guard.settings(wi, run => {
-        const change = override(run, request);
-        if (request.skip != null && c.guard.ledger(wi).some(({ change }) => change.kind === 'step.started' && change.step === request.step)) {
-          throw new PfError('DAEMON-409', `Step ${request.step} has already started.`);
-        }
-        if (request.models) for (const candidate of change.result.step.models!) {
-          const pick = candidatePicks(candidate);
-          if (!pick || !modelRef(pick.requested.model)) throw bad(`Invalid model candidate: ${candidate}`);
-          if (pick.harness === 'pi' && !available?.has(pick.model)) throw bad(`Pi model ${pick.model} is not in step-agent/models.json.`);
-          const spec = (run.lane.header as LaneHeader | undefined)?.steps?.find(step => step.id === request.step);
-          const refusal = pick.harness === 'antigravity' ? agyStepRefusal(spec?.access as Parameters<typeof agyStepRefusal>[0]) : undefined;
-          if (refusal) throw bad(refusal);
-        }
-        if (run.awaiting === 'owner' && !c.claims.sessionID(wi)) {
-          change.result.step.pending = true;
-          change.result.note = 'recorded locally for the next claim';
-          return { ...change, defer: request.step };
-        }
-        seq = run.seq + 1;
-        return change;
-      });
-      return { ...result, published };
-    } finally { stop(); }
-  }),
-  jobTicket(socket.getJobsOverrides, route, ({ c }, wi) => {
-    const run = c.guard.get(wi);
-    const pending = c.guard.pendingSettings(run);
-    if (!pending) return overrideView(run);
-    const view = overrideView({ ...run, settings: pending.settings });
-    for (const step of view.steps ?? []) if (pending.steps.includes(step.id)) step.pending = true;
-    return view;
-  }),
+  jobTicket(socket.postJobsOverrides, route, changeSettings),
+  jobTicket(socket.getJobsOverrides, route, settingsView),
   jobTicket(socket.getJobsParams, route, ({ c }, wi) => paramsView(c.guard.get(wi))),
   route(socket.getJobsWatch, async ({ c, req, query }) => {
     const ref = req.params.wi;

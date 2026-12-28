@@ -131,18 +131,18 @@ function OpenedAt({ turn, render }: { turn?: number | null; render: (goTo?: GoTo
   return render(goTo);
 }
 
-function StepSessionPopover({ title, label, session, turn, renderStep, place, className, content, slot }: {
+function StepSessionPopover({ title, label, session, turn, renderStep, place, className, tap, content, slot }: {
   title: string; label: string; session: string; renderStep: RenderStep;
   /** Opens at the start of this turn's round; null: at the latest. Without it, where the session was last read. */
   turn?: number | null;
-  place: (box: HTMLElement) => void; className: string; content: ReactNode; slot?: HTMLElement | null;
+  place: (box: HTMLElement) => void; className: string; tap?: boolean; content: ReactNode; slot?: HTMLElement | null;
 }) {
-  return <SessionPopover label={label} buttonClassName={className} buttonContent={content}
+  return <SessionPopover label={label} buttonClassName={className} buttonTap={tap} buttonContent={content}
     popoverClassName="session-popover run-step-popover" place={place} slot={slot}>
     {({ close, focusToggle }) => <>
       <header className="run-step-popover-head">
         <b>{title}</b><span className="run-pill">只读</span>
-        <button type="button" className="run-step-popover-close" aria-label="关闭步骤会话"
+        <button type="button" className="run-step-popover-close" data-tap="wide" aria-label="关闭步骤会话"
           onClick={() => { close(); focusToggle(); }}>✕</button>
       </header>
       <div className="run-step-popover-body"><OpenedAt turn={turn} render={goTo => renderStep(session, goTo)} /></div>
@@ -244,7 +244,7 @@ function StepCard({ step, sessionStep, labels, catalogs, place, renderStep, sett
           const sessionLabel = `第 ${index + 1} 次 · ${dateMinute(item.at)}`;
           return <StepSessionPopover key={`${item.session}:${index}`} title={`${label} · 第 ${item.round} 轮`}
             label={sessionLabel} session={item.session} turn={index + 1 < step.sessions.length ? item.turn : null}
-            renderStep={renderStep} place={place} className="shell-button run-session-button" content={sessionLabel} />;
+            renderStep={renderStep} place={place} className="shell-button run-session-button" tap content={sessionLabel} />;
         })}
       </div>
     </details>}
@@ -299,7 +299,7 @@ function TicketButlerSection({ cell, project, wi, ticketButler, beforeComposer, 
     <header className="ticket-butler-head">
       <h3>票管家</h3>
       {state && <span className="run-pill ticket-butler-state" data-state={running?.state ?? 'archived'}>{state}</span>}
-      {running && <button type="button" className="run-icon-button" aria-label="重启票管家"
+      {running && <button type="button" className="run-icon-button" data-tap="wide" aria-label="重启票管家"
         title={restarting.busy ? '正在重启…' : '重启票管家'} disabled={restarting.busy} onClick={() => void restart()}>
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"
           strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

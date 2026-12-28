@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/WorkstationMenu.tsx, apps/desktop/src/renderer/client-workstations.ts, apps/desktop/src/renderer/settings/WorkstationDialog.tsx, apps/desktop/src/renderer/settings/SettingsWorkstations.tsx, apps/desktop/src/renderer/workstations.css, apps/desktop/src/shared/workstation-install.ts, packages/ui/src/kit/workstation-copy.ts
+// carries: apps/desktop/src/renderer/WorkstationMenu.tsx, apps/desktop/src/renderer/client-workstations.ts, apps/desktop/src/renderer/settings/WorkstationDialog.tsx, apps/desktop/src/renderer/settings/SettingsWorkstations.tsx, apps/desktop/src/renderer/workstations.css, apps/desktop/src/shared/workstation-install.ts, apps/desktop/src/shared/workstation-copy.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { expectSettingsPage, goToSettings, settingsGroup, settingsPage, settingsTabs } from './settings-nav.ts';
@@ -225,7 +225,7 @@ test('the row of a host being opened turns a spinner at once, in the open menu, 
   await row.click();
   await expect(row.locator('.desktop-button-spinner')).toBeVisible();
   await expect(spinner).toHaveCount(1);
-  expect(await spinner.evaluate(node => getComputedStyle(node).animationName)).toBe('desktop-button-spin');
+  expect(await spinner.evaluate(node => getComputedStyle(node).animationName)).toBe('pf-spin');
   await expect(row).toHaveText('实验室http://lab.example.com:30141');
   await expect(options(page).getByRole('button', { name: /^办公室 Linux/ })).toHaveAttribute('aria-disabled', 'true');
   // 「正在打开」 is for a screen reader only.

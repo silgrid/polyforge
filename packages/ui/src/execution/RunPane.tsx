@@ -194,7 +194,7 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cards, 
     const head = `${failure.profile}${failure.project ? `·${failure.project}` : ''}`;
     return failure.reason.startsWith(`${head}：`) ? failure.reason : `${head}：${failure.reason}`;
   }).join('；');
-  const chip = (value: string, name: ReactNode, count: number) => <button type="button" key={value} className="run-project-tab"
+  const chip = (value: string, name: ReactNode, count: number) => <button type="button" key={value} className="run-project-tab" data-tap
     aria-pressed={value === project} onClick={() => setProject(value)}>{name} <small>{count}</small></button>;
   const nameOf = (item: ButlerRow) => projects.filter(other => other.project === item.project).length > 1 ? `${item.project} · ${item.cell}` : item.project;
   const broken = projects.flatMap(item => item.unread ? [{ ...item, unread: item.unread }] : []);

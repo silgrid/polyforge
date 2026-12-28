@@ -3,7 +3,7 @@ import { socket } from '@polyforge/contract';
 import { bindSocket, answerError, answerJSON, ERROR_CODES, cli, marshal, type Route, type RouteHandler } from '@polyforge/contract/host';
 import { version, contractRange } from '@polyforge/host';
 import { durationText } from '@polyforge/kernel';
-import { customWorkflowsDir } from '@polyforge/workflow';
+import { customWorkflowsDir } from '@polyforge/workflow/host';
 import { faceStatus, reloadStatusSnapshot, type HubRegistry, type HubEngine } from '@polyforge/hub/host';
 import type { HarnessCell } from './host.ts';
 import type { Connection } from '@polyforge/execution';

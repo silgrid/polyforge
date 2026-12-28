@@ -283,7 +283,7 @@ function SteerBox({ held: { draft, sent }, update, send, transcript, reason, hin
             submit();
           }} />
         <div className="session-send-group"><div className="session-actions">
-          <button type="submit" className="primary session-command session-send" aria-label="发送"
+          <button type="submit" className="primary session-command session-send" data-tap aria-label="发送"
             title={sending ? '上一条插话排队后可发送' : hint}
             disabled={Boolean(reason) || !text || tooLong || sending}><SessionIcon name="send" /></button>
         </div></div>

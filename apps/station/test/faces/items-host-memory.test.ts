@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { sse } from '@polyforge/contract';
 import { createEventStreams } from '../../src/event-stream.ts';
-import { memoryLimitMiB, oomKillCount, selfCgroupPath, watchHostMemory, type HostMemoryFrame } from '@polyforge/host/station';
+import { memoryLimitMiB, oomKillCount, selfCgroupPath, watchHostMemory, type HostMemoryFrame } from '@polyforge/host/host';
 
 type WorkspaceShell = Parameters<typeof createEventStreams>[0]['shells'];
 

@@ -1,5 +1,5 @@
 import type { api, cli } from '@polyforge/contract/host';
-import { requiresAcceptance } from '@polyforge/workflow';
+import { requiresAcceptance } from '@polyforge/workflow/host';
 import type { LaneHeader as Lane } from '@polyforge/contract';
 import { contentFacts, markNeedsInteraction as markRows } from '@polyforge/workitem';
 import type { Writer } from '../../kernel/flag.ts';

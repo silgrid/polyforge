@@ -8,8 +8,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { ensureHostCert } from '@polyforge/host';
-import type { Adapter } from '@polyforge/session/service';
-import { readConfig } from '@polyforge/settings/service';
+import type { Adapter } from '@polyforge/session/host';
+import { readConfig } from '@polyforge/settings/host';
 import { createStation, hostTlsProbe } from '../src/station.ts';
 import { jsonApi } from './faces/http-station.ts';
 

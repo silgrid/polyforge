@@ -1,7 +1,7 @@
 import { socket as routes } from '@polyforge/contract';
 import { jsonOf } from '@polyforge/contract/host';
 import type { EngineTransport } from '@polyforge/contract/host';
-import type { LaneRoots } from '@polyforge/workflow';
+import type { LaneRoots } from '@polyforge/workflow/host';
 import { stationClient } from './engine-call.ts';
 import type { CallContext } from './call-context.ts';
 

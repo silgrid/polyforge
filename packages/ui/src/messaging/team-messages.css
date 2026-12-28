@@ -132,10 +132,9 @@
 .team-messages-strip button.team-messages-link { min-height: 26px; padding-inline: 2px; }
 .team-messages-strip-end { flex: none; display: flex; gap: 10px; margin-inline-start: auto; }
 .team-messages-strip > p { flex-basis: 100%; color: var(--red); overflow-wrap: anywhere; }
-.team-messages-spinner { flex: none; width: 12px; height: 12px; border: 2px solid var(--blue); border-right-color: transparent; border-radius: 50%; corner-shape: round; animation: team-messages-spin 1s linear infinite; }
+.team-messages-spinner { flex: none; width: 12px; height: 12px; border: 2px solid var(--blue); border-right-color: transparent; border-radius: 50%; corner-shape: round; animation: pf-spin 1s linear infinite; }
 .team-messages-strip[data-one-line] { flex-wrap: nowrap; }
 .team-messages-strip[data-one-line] > span[role='status'] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@keyframes team-messages-spin { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: reduce) { .team-messages-spinner { animation: none; } }
 .team-messages-reply textarea { width: 100%; min-height: calc(56px * var(--pf-ui-scale, 1)); max-height: calc(100px * var(--pf-ui-scale, 1)); resize: vertical; }
 .team-messages-send { display: flex; align-items: center; gap: 8px; min-width: 0; }

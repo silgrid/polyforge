@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { cutoffDecision, evaluateReleaseGate, frozenLandings, knownRedVerdict, latestBatch, manualChecksOf, rulingsProblems, unbatchedLandings, type GateInputs, type GateNote, type GateWorkItem } from '@polyforge/contract/host';
-import { releasePlanOf, releaseTicketDraft, renderGateSection, setPlanEntries, stampOf } from '../../contract/index.ts';
+import { releasePlanOf, releaseTicketDraft, renderGateSection, setPlanEntries, stampOf } from '@polyforge/contract/host';
 
 interface Vectors {
   batch_selection: { name: string; branch: string; items: GateWorkItem[]; want: { ok: boolean; code?: string; batch?: string; result?: string; main?: Record<string, string> } }[];

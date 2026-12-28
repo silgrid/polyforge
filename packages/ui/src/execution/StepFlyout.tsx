@@ -99,11 +99,11 @@ export function StepFlyout({ step, run, ledger, waiting = false, labels, catalog
       <div className="step-flyout-head">
         <b>{name}</b><span className="step-flyout-state" data-state={past ? 'past' : waiting ? 'stopped' : step.state}>{state}</span>
         {facts && <span className="step-flyout-facts">{facts}</span>}
-        <button type="button" className="run-icon-button" aria-label="关闭步骤浮框" onClick={close}>✕</button>
+        <button type="button" className="run-icon-button" data-tap="wide" aria-label="关闭步骤浮框" onClick={close}>✕</button>
       </div>
       <div className="step-flyout-model">
         {session && rounds.length > 1 ? <span className="step-flyout-rounds" role="group" aria-label="看哪一轮">
-          {rounds.map(({ round: n, turn }) => <button key={n} type="button" aria-pressed={n === round}
+          {rounds.map(({ round: n, turn }) => <button key={n} type="button" data-tap aria-pressed={n === round}
             onClick={() => setPicked({ step: step.id, round: n, goTo: n < step.round ? { turn } : {} })}>第 {n} 轮</button>)}
         </span> : started && <span>第 {round} 轮</span>}
         {!session ? <span>不用模型，由程序执行</span>

@@ -127,14 +127,14 @@ export function TicketConversation({ row, asks, onAnswered, onBack, onOpenWorkIt
   const title = cardTitle(row), words = useTicketWords(snapshot, title, labels);
   return <TicketWordsContext value={words}><section ref={root} className="run-conv" aria-label="票管家对话">
     <header className="run-conv-head">
-      {onBack && <button type="button" className="run-icon-button run-conv-back" aria-label="返回卡片列表" onClick={onBack}>‹</button>}
+      {onBack && <button type="button" className="run-icon-button run-conv-back" data-tap="wide" aria-label="返回卡片列表" onClick={onBack}>‹</button>}
       <div className="run-conv-who"><b title={cardRef(row)}>{cardRef(row)}</b>{labels.workStatus({ value: row.status })}</div>
       <div className="run-conv-tools">
-        <button type="button" className="run-icon-button" aria-label="重启票管家" title={butler.restarting.busy ? '正在重启…' : '重启票管家'}
+        <button type="button" className="run-icon-button" data-tap="wide" aria-label="重启票管家" title={butler.restarting.busy ? '正在重启…' : '重启票管家'}
           disabled={!running || down || starting || opening || butler.restarting.busy} onClick={() => void butler.restart().then(() => requestAnimationFrame(settle))}>
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"
             strokeLinejoin="round" aria-hidden="true"><path d="M13.2 8A5.2 5.2 0 1 1 11.4 4.1M11.6 1.6v2.7H8.9" /></svg></button>
-        {onOpenWorkItem && <button type="button" className="shell-button" onClick={() => onOpenWorkItem(wi)}>打开工单</button>}
+        {onOpenWorkItem && <button type="button" className="shell-button" data-tap onClick={() => onOpenWorkItem(wi)}>打开工单</button>}
       </div>
       <h2 title={title}>{title}</h2>
       {row.reason && !down && <p className="run-conv-reason">{row.reason}</p>}
@@ -159,7 +159,7 @@ export function TicketConversation({ row, asks, onAnswered, onBack, onOpenWorkIt
           {!starting && !opening && end}
         </div>
         <form className="run-conv-composer"><textarea aria-label="消息" placeholder={hint} disabled />
-          <button type="submit" className="primary" aria-label="发送" disabled>↑</button></form>
+          <button type="submit" className="primary" data-tap aria-label="发送" disabled>↑</button></form>
       </>}
     </div>
   </section></TicketWordsContext>;

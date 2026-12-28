@@ -4,7 +4,7 @@ import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { createAntigravityAdapter, createPiAdapter, sessions } from '@polyforge/session/service';
+import { createAntigravityAdapter, createPiAdapter, sessions } from '@polyforge/session/host';
 import { agyAccounts } from '../../../test/fixtures/agy-accounts.mts';
 import { later } from '../../../test/fixtures/teardown.ts';
 

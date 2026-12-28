@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { isCandidateHarness as isHarness, type Catalog, type Harness } from '@polyforge/contract';
 import type { ConfigFile } from '@polyforge/settings';
 import { chainIssue, defaultChainOption, claudeSubagentSettings, resolvePiModel, publishedModel, loadSubagentSettings,
-  saveSubagentSettings, type PiModelChoice, type PiSubagentValues } from '@polyforge/settings/service';
+  saveSubagentSettings, type PiModelChoice, type PiSubagentValues } from '@polyforge/settings/host';
 import { writeFileAtomic } from '@polyforge/settings';
 import { errorText, PfError } from '@polyforge/kernel';
 import { compileClaudeAgents, publishClaudeAgents, readTypes, typesNameDefault, typesSnapshot, writeType } from './subagent-types.ts';

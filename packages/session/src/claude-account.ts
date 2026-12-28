@@ -6,9 +6,9 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { firstAccount, gatewayAccount, object } from '@polyforge/contract';
 import { claudeLoginOnly } from '@polyforge/contract/host';
-import { claudeGateway } from '@polyforge/settings/service';
+import { claudeGateway } from '@polyforge/settings/host';
 import { savedAccounts } from './harness/account/saved.ts';
-import { claudeConfigDir } from './runtime/spawn/stepagentdir.ts';
+import { claudeConfigDir } from '@polyforge/settings/host';
 
 const sharedDirs = ['projects', 'skills', 'plugins', 'agents', 'commands', 'rules', 'agent-memory', 'output-styles', 'workflows',
   'tasks', 'file-history', 'plans'];

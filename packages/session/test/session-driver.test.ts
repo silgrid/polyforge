@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { PfError } from '@polyforge/kernel';
-import { createClaudeAdapter, createPiAdapter, sessions, type SessionOptions, type Sessions } from '@polyforge/session/service';
+import { createClaudeAdapter, createPiAdapter, sessions, type SessionOptions, type Sessions } from '@polyforge/session/host';
 import { later } from '../../../test/fixtures/teardown.ts';
 
 const principal = { kind: 'butler' };

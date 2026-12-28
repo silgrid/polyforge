@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { copyText } from '@polyforge/ui/kit/browser';
 import { Button } from '@polyforge/ui/kit/components';
-import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { WORKSTATION_COPY } from '../../shared/workstation-copy.ts';
 import './settings-version.css';
 
 type Props = {

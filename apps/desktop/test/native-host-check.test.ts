@@ -8,7 +8,7 @@ import { hostBusyMessage, hostReady, hostVerdict } from '../src/shared/host-read
 import type { NativeDesktop } from '../src/main/remote-install-native.ts';
 import { SshStore } from '../src/main/ssh-identity.ts';
 import { fingerprint } from '../src/main/ssh-session.ts';
-import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
 import { code, installer, session, sshServer, until } from './remote-install-fixture.ts';
 
 const hostId = 'r-0123456789abcdef';

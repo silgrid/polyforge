@@ -51,14 +51,13 @@ h1 { font-size: 15px; font-weight: var(--pf-ui-bold); line-height: 1.35; }
   content: '';
   position: absolute;
   inset: 0 auto 0 0;
-  width: 45%;
+  width: 30%;
   border-radius: 2px;
   background: var(--blue);
   animation: sweep 1.3s ease-in-out infinite;
 }
 .progress.indeterminate { grid-template-columns: minmax(0, 1fr); }
 .progress.indeterminate i:not(:first-child) { display: none; }
-.progress.indeterminate i:first-child::after { width: 30%; }
 @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(240%); } }
 @media (prefers-reduced-motion: reduce) {
   .progress.indeterminate i:first-child::after { animation: none; width: 50%; }

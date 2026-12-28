@@ -5,7 +5,7 @@ import { readFile, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { writeAsync, PfError, errorText } from '@polyforge/kernel';
 import { instantNanos } from '../record-time.ts';
-import { decode, marshal } from '../../../contract/index.ts';
+import { decode, marshal } from '@polyforge/contract/host';
 import { RetentionAgeMs, RetentionMaxEntries, Task } from './task.ts';
 
 export const ReportsDirName = 'task-reports';

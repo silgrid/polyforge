@@ -29,6 +29,18 @@ test('a park hands its question to the owner inbox and cites the step it decides
   assert.deepEqual(decision.evidence, ['e-red']);
 });
 
+test("a park's question carries its options, and the decision record does not", async t => {
+  const w = world(t, header);
+  await w.start();
+  const options = [{ id: '1', label: '放行（推荐）' }, { id: '2', label: '退回' }];
+  await w.tools.call(butler(w.wi), '/run/decide',
+    { wi: w.wi, action: 'park', question: '红灯可以放行吗？', options, why: 'check red', expect: w.guard.get(w.wi) });
+  assert.deepEqual(w.calls.filter(c => c.startsWith('ask ')), [`ask owner 红灯可以放行吗？ {"wi":"${w.wi}"} ${JSON.stringify(options)}`]);
+  const decision = w.guard.ledger(w.wi).at(-1)!.change;
+  assert.ok(decision.kind === 'decision' && decision.action === 'park');
+  assert.equal('options' in decision, false);
+});
+
 test('an explicit citation replaces the automatic one', async t => {
   const w = world(t, header);
   await w.start();

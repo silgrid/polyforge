@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createClaudeAdapter, createPiAdapter, sessions } from '@polyforge/session/service';
+import { createClaudeAdapter, createPiAdapter, sessions } from '@polyforge/session/host';
 import { claudeDispatch } from '../src/driver.ts';
 import { SUBAGENT_ENV } from '../src/pi-extensions/policy/policy.ts';
 import { SUBAGENT_ENTRY_TYPE } from '../src/pi-extensions/subagents/runtime.ts';

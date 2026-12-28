@@ -5,7 +5,7 @@
   /* The sidebar's brand block: the toolbar and the session tab bar together, so its bottom line continues the tab bar's. It
      follows both where they change on touch; a phone's drawer has its own (below). */
   --shell-brand-height: calc(var(--shell-toolbar-height) + var(--shell-tabs-height));
-  /* TRAFFIC_LIGHT_ROW_HEIGHT (main/window-chrome.ts): with the inset title bar the brand's mark and name centre in the lights'
+  /* TRAFFIC_LIGHT_ROW_HEIGHT (shared/window-chrome.ts): with the inset title bar the brand's mark and name centre in the lights'
      row, not in the whole block. */
   --shell-lights-height: 48px;
   display: grid;
@@ -523,9 +523,9 @@
    The drawer shows as many sessions as it can, its rows below the 44 px touch floor on purpose: a row stays a target across
    its whole width, and an icon button in it is 44 px wide. */
 @media (max-width: 700px) and (pointer: coarse) {
-  .shell-top-tools .shell-icon-button, .shell-mobile-nav { width: 44px; height: 37px; }
+  .shell-mobile-nav { width: 44px; height: 37px; }
   /* Room for the host and the menu button beside the four tools. */
-  .shell-top-tools .shell-icon-button { width: 36px; }
+  .shell-top-tools .shell-icon-button { width: 36px; height: 37px; }
   .shell-station-menu summary { min-height: 37px; }
   .shell-station-popover .shell-button { min-height: 44px; }
   .shell-rail { padding-bottom: var(--pf-safe-bottom); }

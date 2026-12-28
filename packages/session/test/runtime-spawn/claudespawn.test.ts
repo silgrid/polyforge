@@ -5,8 +5,9 @@ import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   claudeBashTimeouts, claudeBashTimeoutEnv, claudeIsolationArgs,
-  claudeToolArgs, readClaudeSettingsEnv, withEnv,
+  claudeToolArgs, withEnv,
 } from '../../src/runtime/spawn/index.ts';
+import { readClaudeSettingsEnv } from '@polyforge/settings/host';
 import { claudeHome, setEnv, tempDir } from './helpers.ts';
 import { launchEnvironment } from '../../src/driver.ts';
 

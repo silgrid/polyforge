@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import type { api } from '@polyforge/contract/host';
 import { AihubError, AihubTransportError } from '@polyforge/hub';
-import type { Adapter } from '@polyforge/session/service';
+import type { Adapter } from '@polyforge/session/host';
 import { TokenRegistry, Router } from '@polyforge/identity';
 import { listenStation } from '../../src/faces/socket.ts';
 import { executionRoutes } from '../../src/engine/routes.ts';

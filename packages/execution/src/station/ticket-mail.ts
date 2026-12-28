@@ -3,7 +3,7 @@ import type { AihubClient } from '@polyforge/hub';
 import { errorText, PfError } from '@polyforge/kernel';
 import { deliveryText, formalOwner, sameDispatch, sessionIDOf, type DirectoryContribution, type LocalAddress, type MailboxPorts,
   type MailDispatch, type MemberMailboxPort, type Message, type Project, type createMailbox } from '@polyforge/messaging';
-import type { Session, Sessions, TurnLimits } from '@polyforge/session/service';
+import type { Session, Sessions, TurnLimits } from '@polyforge/session/host';
 import { ticketOpen, type Guard, type LedgerEntry, type Run, type runTools } from '../index.ts';
 import { ownerAnswers, recordOwnerAnswer } from './owner-answers.ts';
 import type { projectDrivers } from './projects.ts';

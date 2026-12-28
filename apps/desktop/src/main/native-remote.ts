@@ -2,7 +2,7 @@ import { clientMinVersion, compareHostVersions, isDevVersion, isRecord, parseHos
 import { randomBytes } from 'node:crypto';
 import { parseHostCert } from '@polyforge/host';
 import type { HostOpState, HostStartResult, HostStatus } from '@polyforge/host';
-import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import { certExpiry } from '../shared/cert-expiry.ts';
 import { HOST_READY_POLL_MS, HOST_READY_TIMEOUT_MS, hostBusyMessage, hostReady } from '../shared/host-ready.ts';
 import { NATIVE_CHECK_ORDER } from '../shared/native-remote-bridge.ts';

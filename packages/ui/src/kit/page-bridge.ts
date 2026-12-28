@@ -12,16 +12,6 @@ export type WindowChrome = {
   /** The page draws a glass sidebar: the app lets the system's material show under this page. */
   glassRail(): void;
 };
-export type WorkstationStatus = 'online' | 'offline' | 'host-mismatch' | 'unchecked';
-/** An unreachable host needs the row's port and the one after it (the preview port) let through the firewall. */
-export type WorkstationOfflineReason = 'unreachable' | 'cert-untrusted' | 'cert-mismatch' | 'incompatible' | 'auth-expired' | 'https-required' | 'disconnected';
-export type SshFailureCode =
-  | 'invalid' | 'busy' | 'not-found' | 'unreachable' | 'timeout'
-  | 'host-unknown' | 'host-changed'
-  | 'auth-rejected' | 'password-not-allowed' | 'key-not-accepted'
-  | 'not-root' | 'disconnected' | 'cancelled' | 'remote-failed' | 'install-failed'
-  /** A shared AIHub's upgrade did not become healthy; the AIHub runs its previous version again. */
-  | 'rolled-back';
 
 /**
  * What a phone app saves: a route of the page's own host (`url`: '/api/…', or the same URL absolute; the app

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { claudeAgentsFile } from './adapters/claude-subagents.ts';
-import type { ClaudeEffective } from '@polyforge/settings/service';
+import type { ClaudeEffective } from '@polyforge/settings/host';
 import { object as record } from '@polyforge/contract';
 import { failure } from '@polyforge/kernel';
 import type { Data } from './errors.ts';

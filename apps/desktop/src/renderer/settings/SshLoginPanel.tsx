@@ -5,7 +5,7 @@ import { parsePort, parseSshTarget } from '../../shared/workstation-install.ts';
 import { newAttemptId } from '../../shared/attempt-id.ts';
 import { settleRemote } from '../client-workstations.ts';
 import { ActionFeedback, Button, Field, useAction } from '@polyforge/ui/kit/components';
-import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { WORKSTATION_COPY } from '../../shared/workstation-copy.ts';
 import { CommandBlock, HostKeyCard } from './RemoteInstallSteps.tsx';
 import './settings-remote.css';
 import './native-wizard.css';
@@ -57,6 +57,7 @@ export function SshLoginPanel({ ssh, initial, chooseAccount, submitLabel, trustL
   const [failure, setFailure] = useState<SshFailure>();
   const [verified, setVerified] = useState(false);
   const [problem, setProblem] = useState('');
+  const [connected, setConnected] = useState(false);
   const attempt = useRef<string | undefined>(undefined);
   const fingerprint = failure?.code === 'host-unknown' || failure?.code === 'host-changed' ? failure : undefined;
   const action = useAction();
@@ -104,11 +105,14 @@ export function SshLoginPanel({ ssh, initial, chooseAccount, submitLabel, trustL
       // The dialog owns the session once onConnected runs; only a failed connect closes it.
       attempt.current = undefined;
       setFailure(undefined);
+      setConnected(true);
       try {
         await onConnected({ session: result.session, target: { host: target.host, port: target.port, user: target.user }, hostKey: result.hostKey });
       } catch (failed) {
         void ssh?.close(result.session).catch(() => {});
         throw failed;
+      } finally {
+        setConnected(false);
       }
     }, { key: 'connect', slow: pendingLabel });
     onSettled?.();
@@ -192,7 +196,7 @@ export function SshLoginPanel({ ssh, initial, chooseAccount, submitLabel, trustL
     <footer className="native-wizard-foot">
       {fingerprint === undefined && <span className="native-wizard-hint">{hint ?? (target.ok ? '' : manageStyle ? manageCopy.invalidTarget : wizardCopy.connectBlocked)}</span>}
       {fingerprint === undefined
-        ? (cancelLabel !== undefined && onCancel && <Button onClick={onCancel}>{cancelLabel}</Button>)
+        ? (cancelLabel !== undefined && onCancel && <Button onClick={onCancel} disabled={connected}>{cancelLabel}</Button>)
         : (backLabel !== undefined && onBack
           ? <Button onClick={() => { clearFailure(); onBack(); }} disabled={pending}>{backLabel}</Button>
           : cancelLabel !== undefined && onCancel && <Button onClick={() => { clearFailure(); onCancel(); }}>{backLabel ?? cancelLabel}</Button>)}

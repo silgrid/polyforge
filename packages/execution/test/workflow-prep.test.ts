@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { confDeclared, laneFitProblems } from '../src/review/ticket-review.ts';
-import { parkedPredecessors } from '../../contract/index.ts';
+import { parkedPredecessors } from '@polyforge/contract/host';
 
 const T = { timeout: 10_000 };
 

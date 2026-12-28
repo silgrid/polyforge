@@ -1,7 +1,7 @@
 import { configFile, DefaultProfile, normalizeServer, validName, type RuntimeConfig } from '@polyforge/settings';
 import { validateHub } from '../config/connection.ts';
 import { diagnosticString } from '@polyforge/kernel';
-import { ERROR_CODES, type cli } from '../../../contract/index.ts';
+import { ERROR_CODES, type cli } from '@polyforge/contract/host';
 import { PfError, errorText } from '@polyforge/kernel';
 import type { Hub } from '@polyforge/contract/host';
 import { prepareServerChange, setConnNotice, verifyCandidateKey } from './drain.ts';

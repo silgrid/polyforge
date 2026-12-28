@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import type { TestContext } from 'node:test';
 import type { AccountAction, HarnessAccounts, SignInAction } from '@polyforge/contract';
-import { readConfig } from '@polyforge/settings/service';
+import { readConfig } from '@polyforge/settings/host';
 import { agyAccounts } from '../../../../test/fixtures/agy-accounts.mts';
 import { claudeAccounts } from '../../../../test/fixtures/claude-accounts.mts';
 import { later } from '../../../../test/fixtures/teardown.ts';

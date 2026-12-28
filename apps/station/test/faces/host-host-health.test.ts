@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { readConfig } from '@polyforge/settings/service';
+import { readConfig } from '@polyforge/settings/host';
 import { pageApi } from './http-station.ts';
 const unix = { skip: process.platform === 'win32' && 'needs sh', timeout: 30_000 };
 type Data = Record<string, unknown>;

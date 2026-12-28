@@ -19,7 +19,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
-import { butlerAddress } from '@polyforge/messaging';
+import { butlerAddress, type Content } from '@polyforge/messaging';
 import { capsuleDir, returnedToDraft, type Guard, type Decision, type Expect, type Run, type LedgerEntry } from '../guard/index.ts';
 import { evidence, handoff, handoffs, validateHandoff, type HandoffInput } from './records.ts';
 
@@ -42,7 +42,7 @@ export type ToolInputs = {
   '/run/show': Ticket;
   '/run/check': Ticket & { step: string };
   '/run/evidence': Ticket & { step?: string; label?: string; head?: string };
-  '/run/decide': Ticket & Omit<Decision, 'kind' | 'released'> & { expect: Expect; question?: string };
+  '/run/decide': Ticket & Omit<Decision, 'kind' | 'released'> & { expect: Expect; question?: string; options?: Content['options'] };
   '/run/stop': Ticket;
   '/run/sync': Ticket & { continue?: boolean };
   '/run/publish': Ticket;
@@ -74,7 +74,7 @@ export function runTools(options: ToolOptions) {
   const { command, cleanup } = commands(options);
   const life = lifecycle(options, cleanup);
   async function decide(input: ToolInputs['/run/decide']) {
-    const { wi, expect, question, ...rest } = input;
+    const { wi, expect, question, options: choices, ...rest } = input;
     const decision = { ...rest } as Omit<Decision, 'kind'>;
     // Only decide sets released, from perOwner; a caller value must not become the permission record.
     delete decision.released;
@@ -100,7 +100,7 @@ export function runTools(options: ToolOptions) {
       if (question !== undefined) {
         if (!options.mailbox) throw new Error('Mailbox service unavailable');
         const scope = { hub: options.hub, project: run.lane.project };
-        await options.mailbox.for({ kind: 'butler' }, scope).send(butlerAddress(scope), 'owner', { text: question, ref: { wi } });
+        await options.mailbox.for({ kind: 'butler' }, scope).send(butlerAddress(scope), 'owner', { text: question, ref: { wi }, options: choices });
       }
       return { run, ledgerSeq: run.seq };
     } finally {

@@ -1,5 +1,5 @@
 import type { HostStatus } from '@polyforge/host';
-import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { WORKSTATION_COPY } from './workstation-copy.ts';
 
 /** 检查窗口与自动启动轮询共用这一份。 */
 export function hostReady(status: HostStatus): boolean {

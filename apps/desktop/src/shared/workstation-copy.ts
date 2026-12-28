@@ -1,17 +1,11 @@
 // Each name for a host comes from TERM, so a rename changes TERM only. The host preload never imports this file. The
-// install and busy step and kind keys stay aligned with packages/host's HOST_OP_STEPS and HostOpKind, which packages/ui
-// may not import: a missing kind fails the pages' typecheck, a missing step apps/hostop/test/step-names.test.mjs.
-import type { SshFailureCode, WorkstationStatus } from './page-bridge.ts';
+// install and busy step and kind keys stay aligned with packages/host's HOST_OP_STEPS and HostOpKind: a missing kind fails the
+// pages' typecheck, a missing step apps/hostop/test/step-names.test.mjs.
+import { TERM } from '@polyforge/ui/kit/state';
+import type { SshFailureCode, WorkstationStatus } from './client-app-bridge.ts';
 
-
-export const TERM = { host: '主机', local: '本机', remote: '远程主机' } as const;
 /** A label after Chinese text: a space before one that starts with a Latin letter. */
 const spaced = (label: string) => /^[A-Za-z]/.test(label) ? ` ${label}` : label;
-
-/** Memory for people: '22.4 GiB' from 1 GiB up (one decimal, '.0' dropped), else '512 MiB'. */
-export function memoryText(mib: number): string {
-  return mib >= 1024 ? `${(mib / 1024).toFixed(1).replace(/\.0$/, '')} GiB` : `${mib} MiB`;
-}
 
 const rootOnly = '第一期需要用 root 登录部署。';
 
@@ -446,10 +440,6 @@ export const WORKSTATION_COPY = {
     devSource: '来自开发频道',
     /** Why a candidate below this client's minimum host version is grayed out. */
     needNewerHost: (need: string) => `低于本应用需要的最低主机版本 ${need}，暂不能安装`,
-  },
-  resources: {
-    /** HostMemoryNotice's toast after an OOM kill in the host's cgroup. */
-    oom: `${TERM.host}内存不足，结束了一个进程。`,
   },
   rowMenu: {
     more: (name: string) => `${name} 的更多操作`,

@@ -12,7 +12,7 @@ import type { TestContext } from 'node:test';
 import { createSettingsService } from '../src/settings/settings-service.ts';
 import { answer, override } from '@polyforge/execution';
 import { readHostFacts } from '@polyforge/execution';
-import { inspectLanes } from '@polyforge/workflow';
+import { inspectLanes } from '@polyforge/workflow/host';
 import { answerJSON } from '@polyforge/contract/host';
 import { Router } from '@polyforge/identity';
 import { listenStation } from '../src/faces/socket.ts';

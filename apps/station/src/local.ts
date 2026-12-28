@@ -1,7 +1,7 @@
 import type { Claims, Identity } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
 import { butlerAddress, type LocalAddress, type MailPrincipal, type Project } from '@polyforge/messaging';
-import { localButlerContext, localSessionContext, localStepContext, localUserContext, type LocalActorContext } from '@polyforge/messaging/station';
+import { localButlerContext, localSessionContext, localStepContext, localUserContext, type LocalActorContext } from '@polyforge/messaging/host';
 import type { StationServices } from './services.ts';
 
 /** Of the pages it reaches at all, a device reads what the host user does. */

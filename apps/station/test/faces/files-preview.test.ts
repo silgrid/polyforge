@@ -14,7 +14,7 @@ import type { TestContext } from 'node:test';
 import { parseListeners } from '@polyforge/files';
 import { createPreview } from '../../src/faces/files.ts';
 import { later } from '../../../../test/fixtures/teardown.ts';
-import { readConfig } from '@polyforge/settings/service';
+import { readConfig } from '@polyforge/settings/host';
 import { listener, useTable } from './files-listeners.ts';
 import { cookieOf, freePort, send, serve, upstream } from './http-station.ts';
 import { openWebSocket } from './files-preview-ws.ts';

@@ -5,9 +5,8 @@ import type {
   ComponentType, CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode,
   SyntheticEvent,
 } from 'react';
-import { connectionLink, retryConnections } from '@polyforge/ui/kit/browser';
-import { errorText } from '@polyforge/contract';
-import type { Event, TerminalCommand, Transport } from '@polyforge/contract';
+import { retryConnections } from '@polyforge/ui/kit/browser';
+import type { Transport } from '@polyforge/contract';
 import { randomUuid } from '@polyforge/contract';
 import { copyText } from '@polyforge/ui/kit/browser';
 import { menuClosing } from '@polyforge/ui/kit/browser';
@@ -17,9 +16,9 @@ import { terminalFontFamily } from '@polyforge/ui/kit/state';
 import type { TerminalPreferences } from '@polyforge/ui/kit/state';
 import { ContextMenu, SidePanelTabs, sidePanelTabId } from '@polyforge/ui/kit/components';
 import { terminalPanelStyle, terminalTheme } from '@polyforge/ui/kit/state';
+import { connectTerminal } from './terminal-connection.ts';
 import { comboLabel, keyBytes, withFirstKey } from './terminal-keys.ts';
 import type { Modifiers } from './terminal-keys.ts';
-import { call } from '@polyforge/ui/kit/browser';
 import type { Theme } from '@polyforge/ui/kit/theme';
 import '@xterm/xterm/css/xterm.css';
 import './workspace-shell.css';
@@ -42,20 +41,6 @@ type Tab = { n: number; run: string; session?: Session; status: Status; notice: 
 
 /** The host's cap for a page's event stream. */
 const maxTerminals = 4;
-/** An input is sent whole or not at all. */
-const maxPendingBytes = 64 * 1024;
-const queueFullText = '终端输入队列已满，此次输入未发送。';
-const tooLargeText = '一次输入超过终端的输入上限（64 KB），未发送；请分段粘贴。';
-const connectionTimeoutMs = 20_000;
-/**
- * The host keeps a detached terminal for 30 minutes (workspace-shell.ts detachedGraceMs) and answers `gone` after; the
- * page stops trying a little later.
- */
-const reconnectMs = 30 * 60_000 + 15_000;
-const retryDelaysMs = [250, 1_000, 2_000, 4_000, 8_000];
-const retryMaxMs = 10_000;
-const goneText = '终端已结束：主机已重启，或断开超过 30 分钟。';
-const encoder = new TextEncoder();
 const statusLabel: Record<Status, string> = { connecting: '正在连接', reconnecting: '正在重新连接', ready: '运行中', exited: '已退出', error: '出错' };
 const mac = /Mac|iP(hone|ad|od)/.test(navigator.platform);
 const copyKeys = mac ? '⌘C' : 'Ctrl+C';
@@ -152,23 +137,8 @@ function dimensions(terminal: Terminal) {
   return { cols: Math.min(400, Math.max(2, terminal.cols)), rows: Math.min(200, Math.max(1, terminal.rows)) };
 }
 
-function exitLabel(event: Extract<Event, { type: 'terminal-exit' }>): string {
-  switch (event.reason) {
-    case 'output-limit': return '终端已达到输出上限。';
-    case 'timeout': return '终端会话已到期。';
-    case 'shutdown': return '主机正在关闭。';
-    case 'update': return '主机更新前已关闭终端。';
-    case 'failed': return '主机终端进程异常退出。';
-    case 'moved': return '终端已在另一个页面接回。';
-    default: return typeof event.code === 'number' ? `终端已退出（${event.code}）。` : '终端已退出。';
-  }
-}
-
 /**
- * long-ok: what a run keeps alive and what a phone needs.
- * Unmounting stops the terminal, so a run stays mounted while its tab lives, hidden when another is shown. When the
- * stream drops the host keeps the terminal running, and the run attaches it again on a new stream, asking for the
- * output after the bytes it has; mounted with the tab's `host` (a reloaded page), from its first kept byte.
+ * Unmounting stops the terminal, so a run stays mounted while its tab lives, hidden when another is shown.
  * On a phone it adds what a touch screen lacks (KeyBar, TextSnapshot: a finger cannot drag xterm's selection) and two
  * fixes for the soft keyboard, below. None of its buttons takes the focus from the terminal, so the keyboard stays
  * where it is.
@@ -227,30 +197,6 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
   useEffect(() => {
     const element = container.current;
     if (!element) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    const run = tab.run;
-    // Each attach takes a new channel: the one it replaces may still be open on a stream that stalled, until the host
-    // moves the terminal off it.
-    let channel = tab.run;
-    const address = () => ({ key: connection, terminal: channel });
-    let ready = false;
-    // The host ended the terminal: nothing is left to close.
-    let ended = false;
-    // An attach asks for the output after these bytes.
-    let host = tab.host;
-    let received = 0;
-    // Counts the attaches: input queued for an earlier one fails with its stream and is dropped, not reported.
-    let generation = 0;
-    let deadline = 0;
-    let retries = 0;
-    // Attempts after the deadline: a laptop that slept past it gets a few on waking, so the host can answer `gone`.
-    let late = 0;
-    // An earlier attach that answers late must not undo a newer one.
-    let attempt = 0;
-    let retryTimer: ReturnType<typeof setTimeout> | undefined;
-    let pendingBytes = 0;
-    let queue = Promise.resolve();
     // There is nothing to send input to before the host's terminal-ready.
     const terminal = new xterm.Terminal({
       ...latest.current, disableStdin: true, screenReaderMode: true, lineHeight: 1.25, theme: palette.current,
@@ -319,168 +265,6 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
     textarea.addEventListener('blur', blurred);
     textarea.enterKeyHint = 'send';
 
-    const close = () => {
-      if (!ended) void call(transport, 'closeTerminal', { ...address(), ...(host && { host }) }).catch(() => undefined);
-      ended = true;
-    };
-    let readyTimer: ReturnType<typeof setTimeout> | undefined;
-    // Set while the run tries to attach its terminal again; the connection bar's 「立即重试」 starts the next attempt now
-    // instead of after the pause.
-    let reconnecting = false;
-    const link = connectionLink('terminal', () => {
-      if (!reconnecting || signal.aborted) return;
-      clearTimeout(readyTimer);
-      clearTimeout(retryTimer);
-      start();
-    });
-    const finish = (next: 'exited' | 'error', message: string) => {
-      if (signal.aborted) return;
-      clearTimeout(readyTimer);
-      clearTimeout(retryTimer);
-      controller.abort();
-      link.dispose();
-      close();
-      terminal.options.disableStdin = true;
-      setInputNotice('');
-      report.current(run, next, message);
-    };
-    /** Tries again after a growing pause until the host's grace is over. */
-    const reconnect = () => {
-      if (signal.aborted) return;
-      clearTimeout(readyTimer);
-      clearTimeout(retryTimer);
-      if (ready) {
-        ready = false;
-        generation++;
-        terminal.options.disableStdin = true;
-        setInputNotice('');
-      }
-      reconnecting = true;
-      link.down();
-      if (!deadline) {
-        deadline = Date.now() + reconnectMs;
-        report.current(run, 'reconnecting');
-      }
-      if (Date.now() >= deadline && ++late > 3) {
-        ended = true;
-        finish('exited', '无法重新连接主机，终端已断开。');
-        return;
-      }
-      retryTimer = setTimeout(start, retryDelaysMs[retries] ?? retryMaxMs);
-      retries++;
-    };
-    const start = () => {
-      if (signal.aborted) return;
-      const attaching = host;
-      const mine = ++attempt;
-      if (attaching) channel = randomUuid();
-      readyTimer = setTimeout(() => attaching ? reconnect() : finish('error', '终端连接超时。'), connectionTimeoutMs);
-      void call(transport, 'openTerminal', {
-        ...address(), ...dimensions(terminal),
-        ...(attaching ? { attach: { terminal: attaching, since: received } }
-          : tab.session && { id: tab.session.id, ...(tab.session.path && { path: tab.session.path }) }),
-      }).then(result => {
-        if (result !== 'gone' || mine !== attempt) return;
-        ended = true;
-        finish('exited', goneText);
-      }, (error: unknown) => {
-        if (mine !== attempt) return;
-        if (attaching) return reconnect();
-        ended = true;
-        finish('error', errorText(error));
-      });
-    };
-    // 「超过上限」 stays when the queue drains: what was queued before it (the resize sent on ready, say) finishing says
-    // nothing about it. A resize is no input: the note itself refits the terminal.
-    const clearRefusal = () => setInputNotice(current => current === queueFullText || current === tooLargeText ? '' : current);
-    /**
-     * All of one input's commands (a paste's requests), or none when they do not fit: half a paste would run its
-     * complete lines and drop the rest.
-     */
-    const enqueue = (...commands: TerminalCommand[]) => {
-      if (!ready || signal.aborted) return;
-      const costs = commands.map(command => command.type === 'input' ? encoder.encode(command.data).length + 64 : 64);
-      const total = costs.reduce((sum, cost) => sum + cost, 0);
-      // Half a paste would run its complete lines and drop the rest.
-      if (pendingBytes + total > maxPendingBytes) {
-        setInputNotice(total > maxPendingBytes ? tooLargeText : queueFullText);
-        return;
-      }
-      if (commands.some(command => command.type === 'input')) clearRefusal();
-      const current = generation;
-      commands.forEach((command, index) => {
-        pendingBytes += costs[index];
-        queue = queue.then(async () => {
-          if (!signal.aborted && current === generation) await call(transport, 'terminalInput', { ...address(), ...command });
-        }).catch((error: unknown) => {
-          if (current !== generation) return;
-          // Input fails first when the network went (the stream may take its idle timeout to end): the terminal is
-          // attached again, not ended; the input is lost.
-          if (host) reconnect();
-          else finish('error', errorText(error));
-        }).finally(() => {
-          pendingBytes -= costs[index];
-          if (!pendingBytes) setInputNotice(current => current === queueFullText ? '' : current);
-        });
-      });
-    };
-    const unsubscribe = transport.onEvent(({ watch, event }) => {
-      if (watch !== channel || signal.aborted) return;
-      if (event.type === 'terminal-ready' && !ready) {
-        ready = true;
-        clearTimeout(readyTimer);
-        // The host's buffer is bounded, and a detach can outlast it.
-        if (event.offset !== undefined && event.offset > received) {
-          terminal.write(`${received ? '\r\n' : ''}\x1b[2m[更早的输出超出主机缓冲，未能恢复]\x1b[0m\r\n`);
-        }
-        if (event.terminal && event.offset !== undefined) {
-          received = event.offset;
-          if (host !== event.terminal) reportHost.current(run, event.terminal);
-          host = event.terminal;
-        }
-        deadline = 0;
-        retries = 0;
-        late = 0;
-        reconnecting = false;
-        link.up();
-        terminal.options.disableStdin = false;
-        enqueue({ type: 'resize', ...dimensions(terminal) });
-        report.current(run, 'ready');
-        if (!element.closest('[hidden]')) terminal.focus();
-      } else if (event.type === 'terminal-output' && ready) {
-        const bytes = Uint8Array.from(atob(event.data), character => character.charCodeAt(0));
-        received += bytes.length;
-        terminal.write(bytes);
-      } else if (event.type === 'terminal-exit') {
-        ended = true;
-        finish(event.reason === 'failed' ? 'error' : 'exited', exitLabel(event));
-      } else if (event.type === 'lost') {
-        // A host that names no terminal ends the session with the stream.
-        if (host) return reconnect();
-        ended = true;
-        finish('exited', '终端连接已断开。');
-      }
-    });
-    const onData = terminal.onData(input => {
-      let data = input;
-      if (consumed) {
-        // The first data after a composition began with a sticky modifier is that composition, committed.
-        if (data.startsWith(consumed)) data = data.slice(consumed.length);
-        consumed = '';
-        if (!data) return;
-      }
-      // Preserve full Unicode characters while bounding each paste request.
-      const commands: TerminalCommand[] = [];
-      for (let start = 0; start < data.length;) {
-        let end = Math.min(data.length, start + 2048);
-        const last = data.charCodeAt(end - 1);
-        if (end < data.length && last >= 0xd800 && last <= 0xdbff) end--;
-        commands.push({ type: 'input', data: data.slice(start, end) });
-        start = end;
-      }
-      enqueue(...commands);
-    });
-    const onResize = terminal.onResize(() => enqueue({ type: 'resize', ...dimensions(terminal) }));
     // A hidden run has no size: it fits once shown. xterm drops the selection when the rows change, and on a phone they
     // change whenever the soft keyboard opens or closes (a double tap opens it), so a selection whose columns stay is
     // put back.
@@ -498,18 +282,32 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
     const observer = new ResizeObserver(resize);
     observer.observe(element);
     resize();
-    // The host keeps the terminals of a page that goes away (a reload too) for a page to attach.
-    if (host) deadline = Date.now() + reconnectMs;
-    start();
+    const link = connectTerminal({
+      transport, connection, run: tab.run, session: tab.session, host: tab.host, size: () => dimensions(terminal),
+      onOutput: data => terminal.write(data),
+      onHost: host => reportHost.current(tab.run, host),
+      onStatus: (status, message) => {
+        terminal.options.disableStdin = status !== 'ready';
+        report.current(tab.run, status, message);
+        if (status === 'ready' && !element.closest('[hidden]')) terminal.focus();
+      },
+      onNotice: setInputNotice,
+    });
+    const onData = terminal.onData(input => {
+      let data = input;
+      if (consumed) {
+        // The first data after a composition began with a sticky modifier is that composition, committed.
+        if (data.startsWith(consumed)) data = data.slice(consumed.length);
+        consumed = '';
+        if (!data) return;
+      }
+      link.send(data);
+    });
+    const onResize = terminal.onResize(link.resize);
     return () => {
-      clearTimeout(readyTimer);
-      clearTimeout(retryTimer);
       clearTimeout(hintTimer.current);
       clearTimeout(press.current?.timer);
-      controller.abort();
       link.dispose();
-      close();
-      unsubscribe();
       element.removeEventListener('beforeinput', typed, true);
       observer.disconnect();
       onData.dispose();
@@ -728,12 +526,12 @@ function TextSnapshot({ snapshot, font, status, onCopy, onEmpty, onClose }: {
   return <section className="workspace-shell-snapshot" aria-label="选择文字">
     <div className="workspace-shell-snapshot-head">
       <span>快照 · 不随终端更新</span>
-      <button type="button" className="workspace-shell-key" {...keep} onPointerDown={event => {
+      <button type="button" className="workspace-shell-key" data-tap {...keep} onPointerDown={event => {
         keepFocus(event);
         touched.current = selected();
       }} onClick={copySelected}>复制所选</button>
-      <button type="button" className="workspace-shell-key" {...keep} onClick={() => onCopy(snapshot.all)}>复制全部</button>
-      <button type="button" className="workspace-shell-key" {...keep} onClick={onClose}>关闭</button>
+      <button type="button" className="workspace-shell-key" data-tap {...keep} onClick={() => onCopy(snapshot.all)}>复制全部</button>
+      <button type="button" className="workspace-shell-key" data-tap {...keep} onClick={onClose}>关闭</button>
     </div>
     {snapshot.rows > snapshotRows && <p className="workspace-shell-snapshot-note" role="note">
       只显示最后 {snapshotRows} 行（共 {snapshot.rows} 行），「复制全部」复制全部内容。</p>}
@@ -760,10 +558,10 @@ function KeyBar({ armed, disabled, typing, onKey, onModifier, onPaste, onKeyboar
   armed: Modifiers; disabled: boolean; typing: boolean; onKey: (key: string) => void;
   onModifier: (name: keyof Modifiers) => void; onPaste: () => void; onKeyboard: () => void;
 }) {
-  const key = ([label, name, value]: [string, string, string]) => <button key={value} type="button" className="workspace-shell-key"
+  const key = ([label, name, value]: [string, string, string]) => <button key={value} type="button" className="workspace-shell-key" data-tap
     aria-label={name === label ? undefined : name} disabled={disabled} onPointerDown={keepFocus} onMouseDown={keepFocus}
     onClick={() => onKey(value)}>{label}</button>;
-  const modifier = (name: keyof Modifiers, label: string) => <button type="button" className="workspace-shell-key" aria-pressed={armed[name]}
+  const modifier = (name: keyof Modifiers, label: string) => <button type="button" className="workspace-shell-key" data-tap aria-pressed={armed[name]}
     disabled={disabled} onPointerDown={keepFocus} onMouseDown={keepFocus} onClick={() => onModifier(name)}>{label}</button>;
   return <div className="workspace-shell-keybar" role="toolbar" aria-label="按键条">
     <div className="workspace-shell-keys">
@@ -771,10 +569,10 @@ function KeyBar({ armed, disabled, typing, onKey, onModifier, onPaste, onKeyboar
       {modifier('ctrl', 'Ctrl')}
       {modifier('alt', 'Alt')}
       {barMoves.map(key)}
-      <button type="button" className="workspace-shell-key" disabled={disabled} onPointerDown={keepFocus} onMouseDown={keepFocus}
+      <button type="button" className="workspace-shell-key" data-tap disabled={disabled} onPointerDown={keepFocus} onMouseDown={keepFocus}
         onClick={onPaste}>粘贴</button>
     </div>
-    <button type="button" className="workspace-shell-key workspace-shell-keyboard" aria-label={typing ? '收起键盘' : '打开键盘'}
+    <button type="button" className="workspace-shell-key workspace-shell-keyboard" data-tap aria-label={typing ? '收起键盘' : '打开键盘'}
       title={typing ? '收起键盘' : '打开键盘'} onPointerDown={keepFocus} onMouseDown={keepFocus} onClick={onKeyboard}>{keyboardIcon}</button>
   </div>;
 }

@@ -6,7 +6,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { parseProcStat } from '../../../packages/kernel/index.ts';
+import { parseProcStat } from '@polyforge/kernel';
 import { currentOwner, isHostOpOwnerAlive, lockCommand, lockHeldExit } from '@polyforge/host';
 import { claimHostOp, readHostOp, readHostOpEvents, requestHostOp } from '../state.ts';
 

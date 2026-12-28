@@ -7,7 +7,7 @@ import type { Guard } from '../index.ts';
 import { AihubTransportError, type AihubClient } from '@polyforge/hub';
 import { stepOriginRefusal } from '@polyforge/identity';
 import { asPfError, errorText, GoRawJSON, PfError, write } from '@polyforge/kernel';
-import type { Sessions } from '@polyforge/session/service';
+import type { Sessions } from '@polyforge/session/host';
 import type { FrozenSettings } from '@polyforge/workspace';
 
 // the engine turns and the history are read as this owner

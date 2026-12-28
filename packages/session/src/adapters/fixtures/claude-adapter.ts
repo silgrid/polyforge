@@ -1,6 +1,5 @@
 // PF_STATION_CLAUDE names the fixture CLI, or a real one by path or by name on PATH.
-import { createHarnesses } from '../../harnesses.ts';
+import { lookPathSync } from '@polyforge/kernel';
 import { createClaudeAdapter } from '../claude.ts';
 
-const harnesses = createHarnesses({ workspace: '/nonexistent-test-workspace' });
-export const claude = createClaudeAdapter(() => harnesses.executable('claude'), '/nonexistent-test-state');
+export const claude = createClaudeAdapter(() => lookPathSync(process.env.PF_STATION_CLAUDE?.trim() || 'claude', process.env.PATH ?? '') ?? undefined, '/nonexistent-test-state');

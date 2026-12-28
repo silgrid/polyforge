@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseHeader } from '@polyforge/workflow';
+import { parseHeader } from '@polyforge/workflow/host';
 import { repoRoot } from '../helpers.ts';
 import { pf, startBench } from './bench.ts';
 

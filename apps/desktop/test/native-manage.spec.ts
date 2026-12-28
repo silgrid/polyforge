@@ -520,3 +520,57 @@ test('the manage window the launcher opens can upgrade and uninstall through the
   await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContainEqual(
     { action: 'uninstall', version: '0.3.0-rc.5' });
 });
+
+async function openRepin(page: Page) {
+  await page.addInitScript(pageStub, { manage: installedManage });
+  await page.addInitScript(() => {
+    const client = Reflect.get(window, 'polyforgeClient');
+    const { connect } = client.remoteInstall;
+    const login = Promise.withResolvers<void>(), save = Promise.withResolvers<void>();
+    Object.assign(window, { finishLogin: login.resolve, finishSave: save.resolve });
+    client.remoteInstall.connect = async (input: unknown) => {
+      const result = await connect(input);
+      await login.promise;
+      return result;
+    };
+    client.nativeRemote.action = async (_id: string, input: unknown) => {
+      Reflect.get(window, 'nativeActions').push(input);
+      await save.promise;
+      return { ok: true };
+    };
+  });
+  expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
+  expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
+  await page.goto('/');
+  await page.locator('.shell-station-menu > summary').click();
+  await page.getByRole('button', { name: '管理 docker-host…' }).click();
+  const detail = settingsPage(page);
+  await detail.getByRole('button', { name: '通过 SSH 重新钉证书' }).click();
+  await detail.getByRole('textbox', { name: 'SSH 地址' }).fill('198.51.100.20');
+  await detail.getByRole('button', { name: '通过 SSH 连接并更新' }).click();
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toHaveLength(1);
+  return detail;
+}
+
+test('重新钉证书: 取消 works during the login and is off while the certificate is being saved', async ({ page }) => {
+  const detail = await openRepin(page);
+  const cancel = detail.getByRole('button', { name: '取消' });
+  await expect(cancel).toBeEnabled();
+  await page.evaluate(() => Reflect.get(window, 'finishLogin')());
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'nativeActions'))).toContainEqual(
+    { action: 'open', name: 'docker-host', savedId: 'r-docker' });
+  await expect(cancel).toBeDisabled();
+  await page.evaluate(() => Reflect.get(window, 'finishSave')());
+  await expect(detail.getByText('已重新钉证书。')).toBeVisible();
+});
+
+test('重新钉证书: the login goes on when the page renders again', async ({ page }) => {
+  const detail = await openRepin(page);
+  await page.setViewportSize({ width: 1111, height: 801 });
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await page.evaluate(() => {
+    Reflect.get(window, 'finishLogin')();
+    Reflect.get(window, 'finishSave')();
+  });
+  await expect(detail.getByText('已重新钉证书。')).toBeVisible();
+});

@@ -8,7 +8,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
-import { createClaudeAdapter, createPiAdapter, sessions } from '@polyforge/session/service';
+import { createClaudeAdapter, createPiAdapter, sessions } from '@polyforge/session/host';
 import { later } from '../../../../test/fixtures/teardown.ts';
 import { fakeClaudeApi, toolsOf, type Block, type Wire } from './fake-claude-api.ts';
 

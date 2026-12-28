@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { formatLane } from '@polyforge/workflow';
+import { formatLane } from '@polyforge/workflow/host';
 import { recordingHub } from '../../../../test/ts/hub.mts';
 import { createEngine, parseEngineArgs } from '../../src/engine/index.ts';
 import { headless } from './headless.ts';

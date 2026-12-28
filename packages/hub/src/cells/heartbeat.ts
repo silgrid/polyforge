@@ -7,7 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 declare const __PF_VERSION__: string | undefined;
 import { waitDuration } from '../aihub/target.ts';
 import { compareNames } from './registry.ts';
-import type { api } from '../../../contract/index.ts';
+import type { api } from '@polyforge/contract/host';
 import { asPfError, errorText } from '@polyforge/kernel';
 import type { HubCore, HubJob } from './core.ts';
 import { missingCredential, pendingChange } from './drain.ts';

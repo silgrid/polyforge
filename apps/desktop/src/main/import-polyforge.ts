@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { writePrivateAtomic } from './private-file.ts';
 import { IMPORT_OFFER } from '../launcher/bridge.ts';
 import type { ImportResult as BridgeImportResult, ImportStatus } from '../launcher/bridge.ts';
-import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 
 export { IMPORT_OFFER };
 export type ImportResult =

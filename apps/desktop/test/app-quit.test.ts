@@ -8,7 +8,7 @@ import { applicationMenu } from '../src/main/app-menu.ts';
 import { QUIT_PATIENCE_MS, quitFlow } from '../src/main/app-quit.ts';
 import type { HostMode } from '../src/main/app-quit.ts';
 import type { QuitView } from '../src/launcher/bridge.ts';
-import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
 
 type Event = { preventDefault(): void; prevented: boolean };
 const event = (): Event => ({ prevented: false, preventDefault() { this.prevented = true; } });

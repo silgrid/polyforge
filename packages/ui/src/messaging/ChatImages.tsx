@@ -57,7 +57,7 @@ export function ImagePicker({ button, reading, error, onPick }: {
       event.currentTarget.value = '';
       if (files.length) onPick(files);
     }} />
-    <button ref={button} type="button" className="shell-button shell-icon-button team-messages-picker" aria-label="添加图片"
+    <button ref={button} type="button" className="shell-button shell-icon-button team-messages-picker" data-tap="wide" aria-label="添加图片"
       title="添加图片，也可以直接粘贴" onClick={() => input.current?.click()}><SessionIcon name="image" /></button>
     {text && <p className="team-messages-picker-note" role={!reading && error ? 'alert' : 'status'}>{text}</p>}
   </>;

@@ -14,7 +14,7 @@ import { mkdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { ERROR_CODES, type api } from '@polyforge/contract/host';
 import { PfError, asPfError, errorText, mask, writeAsync } from '@polyforge/kernel';
-import { checkEnvDecl, EnvDeclDir, envNameOf, type EnvDecl, type EnvStep } from '../../../contract/index.ts';
+import { checkEnvDecl, EnvDeclDir, envNameOf, type EnvDecl, type EnvStep } from '@polyforge/contract/host';
 import { CheckEnvAllowlist } from '@polyforge/hub/host';
 import { readHostValues } from './hostconfig.ts';
 import { runGit } from '../taskrepo/index.ts';

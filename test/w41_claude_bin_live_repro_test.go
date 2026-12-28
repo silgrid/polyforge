@@ -1,4 +1,4 @@
-// carries: apps/station/src/engine/status.ts, packages/hub/src/cells/reload.ts, packages/session/src/harnesses.ts
+// carries: apps/station/src/engine/status.ts, packages/hub/src/cells/reload.ts, packages/host/src/harnesses.ts
 package test
 
 import (

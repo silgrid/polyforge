@@ -12,7 +12,8 @@ import { type TokenRegistry } from '@polyforge/identity';
 import { asPfError, errorText, PfError } from '@polyforge/kernel';
 import type { createMailbox } from '@polyforge/messaging';
 import { configFile, projectSettings, UnmappedError } from '@polyforge/settings';
-import { ExecRunner, TaskStore, claudeConfigDir, stepAgentDir, syncStepAgentDir, type Harness, type Sessions, type TaskSlots } from '@polyforge/session/service';
+import { claudeConfigDir } from '@polyforge/settings/service';
+import { ExecRunner, TaskStore, stepAgentDir, syncStepAgentDir, type Harness, type Sessions, type TaskSlots } from '@polyforge/session/service';
 import { customWorkflowsDir, laneRegistry, workflow } from '@polyforge/workflow';
 import { contentFactsOf, SessionClaims } from '@polyforge/workitem';
 import { freezeSettings, isRepoClone, registeredWorkspacePaths, repoCloneDir } from '@polyforge/workspace';
@@ -59,6 +60,7 @@ export interface StationWiring {
   available(harness: Harness, use?: HarnessUse): Promise<boolean>;
   /** null: unavailable right now. */
   catalog?(harness: Harness, cwd: string): Promise<Catalog | null>;
+  piExecutable(): string | undefined;
   office?: Pick<PostOffice, 'attach' | 'detach' | 'faces' | 'starting' | 'receive' | 'sync'>;
   threshold(): number;
 }
@@ -279,6 +281,33 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     } });
   const projects = projectDrivers(c, station, guard, tokens, root, handbook, settings, { starts, taking: wi => manual.taking(wi),
     park: ({ wi, step, round }, why, question) => tools.call({ kind: 'user' }, '/run/decide', { wi, action: 'park', why, question, expect: { step, round } }) });
+  async function cancel(wi: string) {
+    if (guard.list().some(run => run.wi === wi)) await tools.cancel(wi);
+    else {
+      await client.cancelWorkItem(wi);
+      const project = claims.projectOf(wi);
+      // The letters it took while it was being set up have no butler to wait for.
+      try { if (project !== undefined) await mailbox.expireTicket({ hub, project }, wi); }
+      finally {
+        claims.forget(wi);
+        starts.cancel(wi);
+      }
+    }
+    return client.getWorkItem(wi);
+  }
+  async function pause(wi: string) {
+    const held = manual.holds(wi);
+    if (held) await manual.pause(wi); else await tools.pause(wi);
+    return { work_item_id: wi, outcome: held ? 'session_paused' : 'sealed', status: 'paused' };
+  }
+  async function wrap(wi: string) {
+    if (manual.holds(wi)) {
+      const { slug } = await manual.wrap(wi);
+      return { work_item_id: wi, slug, outcome: 'session_closed', status: 'done' };
+    }
+    await tools.ownerWrap(wi);
+    return { work_item_id: wi, outcome: 'sealed', status: 'done' };
+  }
   const link: Link = { c, station, root, guard, claims, manual, tools, starts, projects, workspace, admission };
   const members = ticketMembers(link);
   const progress = ticketProgress(link);
@@ -374,8 +403,8 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       const item = await client.getWorkItem(wi);
       placeCapsule(root, workspace(item.project), item);
     },
-    admission, mayAttach: progress.mayAttach, submit, retryClaimed, parkOf: answers.parkOf, answer: answers.answer, answerMore: answers.answerMore,
-    answerWaiting: answers.answerWaiting, ownerAnswerRecorded: answers.ownerAnswerRecorded, released: checks.released,
+    admission, mayAttach: progress.mayAttach, submit, retryClaimed, cancel, pause, wrap, parkOf: answers.parkOf, answer: answers.answer, answerTicket: answers.answerTicket,
+    resumePaused: answers.resumePaused, answerWaiting: answers.answerWaiting, ownerAnswerRecorded: answers.ownerAnswerRecorded, released: checks.released,
     turnLimits() {
       const { silenceWindowMs, toolWindowMs, modelErrorGraceMs } = cfg.supervision;
       // The guard owns the lane budget, which can exceed the host timeout.

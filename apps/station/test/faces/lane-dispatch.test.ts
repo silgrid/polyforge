@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { laneOps, type LaneFiles } from '@polyforge/contract';
-import { formatLane, LaneError } from '@polyforge/workflow';
+import { formatLane, LaneError } from '@polyforge/workflow/host';
 import { executionPages } from '../../src/faces/execution.ts';
 import { laneAnswer } from '../../src/faces/lane-requests.ts';
 import { scenario } from '../../src/faces/scenario.ts';

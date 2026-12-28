@@ -5,9 +5,9 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { createGitHub } from '@polyforge/host/station';
+import { createGitHub } from '@polyforge/host/host';
 import { setTimeout as delay } from 'node:timers/promises';
-import { readConfig } from '@polyforge/settings/service';
+import { readConfig } from '@polyforge/settings/host';
 import { pageApi } from './http-station.ts';
 import { later } from '../../../../test/fixtures/teardown.ts';
 test('the station serves the GitHub routes to a signed-in page only', async t => {

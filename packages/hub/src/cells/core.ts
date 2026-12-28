@@ -5,7 +5,7 @@ import type { KeyObject } from 'node:crypto';
 import type { CallOptions, Forwarded } from '../aihub/index.ts';
 import type { RuntimeConfig, Plan } from '@polyforge/settings';
 import type { LiveState } from '../config/liveconfig.ts';
-import type { api, cli } from '../../../contract/index.ts';
+import type { api, cli } from '@polyforge/contract/host';
 import type { MachineKey } from './files.ts';
 import type { MachineFaceState } from './machineface.ts';
 import { AsyncLock } from './lock.ts';

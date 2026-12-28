@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { createBus } from '@polyforge/events';
 import { Guard, Slots } from '@polyforge/execution';
-import { workflow } from '@polyforge/workflow';
+import { workflow } from '@polyforge/workflow/host';
 import { scenarioTools } from '../lib/tools.ts';
 import { select } from '../run.mjs';
 import { assemble, prepare } from '../lib/replay.mjs';

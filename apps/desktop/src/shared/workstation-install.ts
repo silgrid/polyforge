@@ -3,7 +3,8 @@
 // copy and what the main process runs are one text.
 import type { RemoteInstallField, SshFailure, SshTarget, WorkstationDraft, WorkstationFailure } from './client-app-bridge.ts';
 import { LOCAL_ORIGIN } from './local-workstation-bridge.ts';
-import { TERM, WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { TERM } from '@polyforge/ui/kit/state';
+import { WORKSTATION_COPY } from './workstation-copy.ts';
 
 const { err } = WORKSTATION_COPY;
 

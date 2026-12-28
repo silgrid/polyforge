@@ -1,6 +1,6 @@
 import { candidateHarnesses, harnessFacts, isCandidateHarness as isHarness, providerLabel, sameModel } from '@polyforge/contract';
 import type { Catalog, Harness, HarnessPicks, ModelRef } from '@polyforge/contract';
-import { loadSessionDefaults, saveSessionDefaults } from '@polyforge/settings/service';
+import { loadSessionDefaults, saveSessionDefaults } from '@polyforge/settings/host';
 import { PfError } from '@polyforge/kernel';
 import { allowAll, sameAccess } from './access/index.ts';
 import type { Access } from './access/index.ts';

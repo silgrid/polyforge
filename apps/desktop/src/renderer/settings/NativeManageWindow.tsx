@@ -10,7 +10,7 @@ import { BusyCard, InstallStepBar, InstallStepList, InterruptedCard } from './Re
 import { SshLoginPanel } from './SshLoginPanel.tsx';
 import { installStageOf, outcomeOf } from './install-progress.ts';
 import { useNativeSession } from './useNativeSession.ts';
-import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { WORKSTATION_COPY } from '../../shared/workstation-copy.ts';
 import './settings-remote.css';
 import './native-manage.css';
 

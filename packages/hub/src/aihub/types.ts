@@ -1,6 +1,6 @@
 // The client's own wire types: field order and omitempty as the Go server declares them.
 
-import { api, go, type GoType } from '../../../contract/index.ts';
+import { api, go, type GoType } from '@polyforge/contract/host';
 
 export interface CreateWorkItemRequest {
   project?: string;

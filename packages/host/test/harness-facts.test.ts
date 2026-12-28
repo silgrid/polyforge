@@ -1,11 +1,11 @@
-// carries: packages/session/src/harnesses.ts
+// carries: packages/host/src/harnesses.ts
 // set/unset and present/absent only, never a value.
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { cli, marshal } from '../../contract/index.ts';
+import { cli, marshal } from '@polyforge/contract/host';
 import { claudeVersionAtLeast, createHarnesses, minimumHarnessVersions, type HarnessCell } from '../src/harnesses.ts';
 import { pathWithout } from '../../../test/ts/path.mts';
 
