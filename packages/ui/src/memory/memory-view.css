@@ -10,7 +10,7 @@
   container-type: inline-size;
   background: var(--canvas);
 }
-.memory-content { max-width: 1440px; min-height: 100%; margin-inline: auto; padding: 14px 20px 20px; background: var(--surface); }
+.memory-content { max-width: 1800px; min-height: 100%; margin-inline: auto; padding: 14px 20px 20px; background: var(--surface); }
 .memory-content h1 { margin: 0 0 10px; font-size: calc(22px * var(--pf-ui-scale, 1)); line-height: 30px; font-weight: var(--pf-ui-bold); }
 .memory-content h1:focus { outline: 0; }
 .memory-columns {

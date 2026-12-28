@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css, packages/ui/src/workspace/WorkspaceAdd.tsx, packages/ui/src/workspace/workspace-add.css, packages/ui/src/kit/session-filter.ts, packages/contract/src/wire/client/workspace-wire.ts, packages/ui/src/session/pane-layout.ts, packages/ui/src/kit/shell-preferences.ts, packages/ui/src/kit/client-state.ts, packages/ui/src/kit/pull-refresh.ts, apps/brand/icon-small.svg, apps/desktop/src/renderer/ThemeMenu.tsx, packages/ui/src/session/list/index.ts, apps/desktop/src/renderer/ticket-chat.tsx, packages/ui/src/session/PanePicker.tsx, packages/ui/src/session/pane-picker.ts, packages/ui/src/kit/session-opening.*, packages/ui/src/models/model-label.ts, apps/desktop/src/renderer/refresh-check.ts, apps/desktop/src/renderer/useHostConnection.ts, packages/ui/src/session/model/session-groups.ts
+// carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css, packages/ui/src/workspace/WorkspaceAdd.tsx, packages/ui/src/workspace/workspace-add.css, packages/ui/src/kit/session-filter.ts, packages/contract/src/wire/client/workspace-wire.ts, packages/ui/src/session/pane-layout.ts, packages/ui/src/kit/shell-preferences.ts, packages/ui/src/kit/client-state.ts, packages/ui/src/kit/pull-refresh.ts, apps/brand/icon-small.svg, apps/desktop/src/renderer/ThemeMenu.tsx, packages/ui/src/session/list/index.ts, apps/desktop/src/renderer/ticket-chat.tsx, packages/ui/src/session/PanePicker.tsx, packages/ui/src/session/pane-picker.ts, packages/ui/src/kit/session-opening.*, packages/ui/src/models/model-label.ts, apps/desktop/src/renderer/refresh-check.ts, apps/desktop/src/renderer/useHostConnection.ts, packages/ui/src/session/model/session-groups.ts, packages/ui/src/workitem/work-items-view.css, packages/ui/src/memory/memory-view.css, packages/ui/src/workitem/dashboard/dashboard.css, packages/ui/src/workflow/page/workflow-view.css
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { button as finger, expectFinger, missed } from './finger-target.ts';
@@ -88,6 +88,23 @@ test('work-item navigation opens a full-width central page and the toolbar contr
   await expect(composer(page)).toHaveValue('另一个窗格的草稿');
   await expect(page.locator('.conversation-pane[data-session="seed-pi"]').getByRole('textbox', { name: '消息', exact: true }))
     .toHaveValue('返回会话后的草稿');
+});
+
+test('四个页面内容一样宽: 1800px in a 2560 window, the full pane at 1440, the same edges on each', async ({ page }) => {
+  await signIn(page);
+  const pages = [['工单入口', '.work-content:not(.wf-content)'], ['记忆', '.memory-content'], ['AIHub', '.dash-content'], ['工作流', '.wf-content']];
+  for (const width of [2560, 1440]) {
+    await page.setViewportSize({ width, height: 980 });
+    const pane = (await page.locator('.shell-main').boundingBox())!;
+    const content = Math.min(1800, pane.width);
+    const x = pane.x + (pane.width - content) / 2;
+    for (const [name, selector] of pages) {
+      await rail(page).getByRole('button', { name, exact: true }).click();
+      await expect(page.locator(selector)).toBeVisible();
+      const box = (await page.locator(selector).boundingBox())!;
+      expect({ name, x: box.x, width: box.width }).toEqual({ name, x, width: content });
+    }
+  }
 });
 
 test('Shell toolbar opens and closes the terminal panel for the active workstation transport', async ({ page }) => {
